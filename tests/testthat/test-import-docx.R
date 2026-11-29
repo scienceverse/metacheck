@@ -291,3 +291,66 @@ test_that("a document part at a non-conventional path is still found", {
   expect_false(is.null(parts$document))
   expect_match(xml2::xml_text(parts$document), "Found at a renamed path", fixed = TRUE)
 })
+
+test_that("authors come from docProps/core.xml's dc:creator when nothing in the body names them (Quarto)", {
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "word"), recursive = TRUE)
+  dir.create(file.path(tmp, "docProps"))
+  writeLines(paste0(
+    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:body><w:p><w:r><w:t>No author is named in the body text.</w:t></w:r></w:p></w:body></w:document>"
+  ), file.path(tmp, "word", "document.xml"))
+  writeLines(paste0(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><cp:coreProperties ",
+    "xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" ",
+    "xmlns:dc=\"http://purl.org/dc/elements/1.1/\">",
+    "<dc:creator>Jane Doe; John Smith</dc:creator></cp:coreProperties>"
+  ), file.path(tmp, "docProps", "core.xml"))
+
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(p$author$given, c("Jane", "John"))
+  expect_equal(p$author$family, c("Doe", "Smith"))
+})
+
+test_that("the abstract is recognised by Quarto's own \"Abstract Title\" style name, not only \"Heading 1\"", {
+  # Quarto's docx template marks the abstract's own heading with a custom
+  # style whose english name is "Abstract Title", not a numbered Heading
+  # style; .word_blocks() must not mistake it for the article's title
+  # (it ends in "Title", like a journal template's "Article Title" style)
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "word"), recursive = TRUE)
+  writeLines(paste0(
+    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:body>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>The Real Title</w:t></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"AbstractTitle\"/></w:pPr><w:r><w:t>Abstract</w:t></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Abstract\"/></w:pPr><w:r><w:t>The abstract's own text.</w:t></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Introduction</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t>Body text, not part of the abstract.</w:t></w:r></w:p>",
+    "</w:body></w:document>"
+  ), file.path(tmp, "word", "document.xml"))
+  writeLines(paste0(
+    "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:style w:styleId=\"Title\" w:type=\"paragraph\"><w:name w:val=\"Title\"/></w:style>",
+    "<w:style w:styleId=\"AbstractTitle\" w:type=\"paragraph\"><w:name w:val=\"Abstract Title\"/></w:style>",
+    "<w:style w:styleId=\"Abstract\" w:type=\"paragraph\"><w:name w:val=\"Abstract\"/></w:style>",
+    "<w:style w:styleId=\"Heading1\" w:type=\"paragraph\"><w:name w:val=\"heading 1\"/></w:style>",
+    "</w:styles>"
+  ), file.path(tmp, "word", "styles.xml"))
+
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(p$info$title, "The Real Title")
+  expect_equal(p$info$abstract, "The abstract's own text.")
+})

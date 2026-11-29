@@ -458,3 +458,19 @@ test_that("read - JATS: plain-text links, reference links, MathML statistics", {
   expect_true(any(e$lhs == "N" & e$comp == "=" & e$rhs == "40"))
   expect_false(any(p$eq$rhs %in% "0)"))
 })
+
+test_that("read - a real Quarto JATS export (format: jats)", {
+  # rendered by `quarto render --to jats` from a .qmd with YAML author/
+  # affiliation/corresponding/abstract/keywords, a citeproc reference, a
+  # table and an equation -- unmodified beyond ASCII-safe entities
+  p <- read(fmt("quarto_jats.xml"))
+  expect_equal(p$info$title, "A Quarto Test Article")
+  expect_equal(p$author$family, c("Doe", "Smith"))
+  expect_equal(p$author$corresponding, c(TRUE, FALSE))
+  expect_equal(p$author$email[1], "jane.doe@example.edu")
+  expect_match(p$info$abstract, "^This is the abstract")
+  expect_equal(nrow(p$bib), 1)
+  expect_equal(p$bib$doi, "10.1234/example.2020.001")
+  expect_equal(nrow(p$table), 1)
+  expect_equal(nrow(p$eq), 1)
+})

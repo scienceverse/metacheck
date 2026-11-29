@@ -9,9 +9,12 @@
 # citation manager wrote the document (Zotero, Mendeley, EndNote, or
 # Word's own "Manage Sources"), structurally rather than as flattened
 # body text (see R/import-docx-refs-*.R), and rendered as JATS
-# `<element-citation>` fragments for `meta$extra_refs`. The blocks and
-# metadata are then read as a paper the same way every other format
-# without JATS's structure is (`.blocks_to_bibr12()`, R/import-xml-blocks.R).
+# `<element-citation>` fragments for `meta$extra_refs`. Author names come
+# from docProps/core.xml's dc:creator (e.g. Quarto writes one there): no
+# part of the body names authors structurally the way a citation
+# manager's fields name references. The blocks and metadata are then
+# read as a paper the same way every other format without JATS's
+# structure is (`.blocks_to_bibr12()`, R/import-xml-blocks.R).
 
 #' Convert a real .docx file (a ZIP archive) to a paper
 #' @param xml_path path to the .docx file
@@ -61,6 +64,19 @@
   refs <- .docx_refs_extract_all(parts$document, parts$custom_xml, bib_lines)
   extra_refs <- vapply(seq_along(refs), \(i) .docx_ref_to_element_citation(refs[[i]], paste0("r", i)), character(1))
 
-  meta <- list(title_markup = if (nzchar(title)) title else NULL, version = "docx", extra_refs = as.list(extra_refs))
+  # authors: nothing in the body names them structurally (unlike a
+  # citation manager's references), so document-properties metadata is
+  # the only source; dc:creator is semicolon-separated full names
+  authors <- list()
+  if (!is.null(parts$core_props)) {
+    creator <- xml2::xml_text(xml2::xml_find_first(parts$core_props, ".//creator"))
+    if (!is.na(creator) && nzchar(trimws(creator))) {
+      names <- trimws(strsplit(creator, ";")[[1]])
+      authors <- lapply(names[nzchar(names)], \(n) list(literal = n))
+    }
+  }
+
+  meta <- list(title_markup = if (nzchar(title)) title else NULL, version = "docx",
+               authors = authors, extra_refs = as.list(extra_refs))
   .blocks_to_bibr12(xml_path, blocks, meta, "word_docx")
 }

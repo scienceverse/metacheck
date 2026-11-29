@@ -88,8 +88,10 @@
     name <- styles[sid] %NA% tolower(sid)
     m <- regmatches(name, regexec("^(heading|titre|.berschrift|t.tulo|kop|titolo|nadpis|otsikko|rubrik)\\s*([1-9])$", name))[[1]]
     if (length(m)) return(as.integer(m[3]))
-    # a journal template's title style ("MDPI_1.2 title", "Article Title")
-    if (grepl("(^|[ _.])(article )?(title|titre|titel|titulo|titolo)$", iconv(name, "UTF-8", "ASCII//TRANSLIT", sub = ""))) {
+    # a journal template's title style ("MDPI_1.2 title", "Article Title"),
+    # not a part's own labelled heading ("Abstract Title", Quarto's docx)
+    if (!grepl("^abstract", name) &&
+        grepl("(^|[ _.])(article )?(title|titre|titel|titulo|titolo)$", iconv(name, "UTF-8", "ASCII//TRANSLIT", sub = ""))) {
       return(0L)
     }
     if (name %in% c("title", "titre", "titel", "titulo", "t\u00EDtulo", "titolo")) return(0L)
