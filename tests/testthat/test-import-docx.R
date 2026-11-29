@@ -1,0 +1,293 @@
+# Real .docx files produced by Zotero and Mendeley (not hand-built test
+# XML), to validate the citation-manager reference parsers against genuine
+# software output; see tests/testthat/fixtures/docx/README.md.
+docxfile <- function(name) test_path("fixtures", "docx", name)
+
+test_that("read - a real Zotero-authored .docx", {
+  p <- read(docxfile("zotero_citations.docx"))
+  expect_true(.is_paper(p))
+  expect_true(paper_validate(p))
+
+  # the 3 citations' structured CSL-JSON data, not a plain-text fallback
+  b <- p$bib
+  expect_equal(nrow(b), 3)
+  expect_true(all(b$bib_type == "journal_article"))
+  expect_true("10.1007/s00382-013-1683-2" %in% b$doi)
+  expect_true("10.5194/gmd-9-3751-2016" %in% b$doi)
+  expect_true("10.1002/2016gl069961" %in% b$doi)
+
+  # the rendered bibliography is read structurally (its own reference,
+  # section_type "references"), not also duplicated as flattened body
+  # prose: only one row has this reference's printed text, and it is in
+  # the references section, not the article's own body
+  hit <- grep("Geophys. Res. Lett", p$text$text, fixed = TRUE)
+  expect_equal(length(hit), 1)
+  expect_equal(p$section$section_type[p$text$section_id[hit]], "references")
+})
+
+test_that("read - a real Mendeley-authored .docx", {
+  p <- read(docxfile("mendeley_citations.docx"))
+  expect_true(.is_paper(p))
+
+  b <- p$bib
+  expect_equal(nrow(b), 4)
+  expect_true("10.1145/1929887.1929902" %in% b$doi)
+  hit <- grep("ACM Inroads", p$text$text, fixed = TRUE)
+  expect_equal(length(hit), 1)
+  expect_equal(p$section$section_type[p$text$section_id[hit]], "references")
+})
+
+test_that(".docx_publication_type", {
+  expect_equal(.docx_publication_type("article-journal"), "article-journal")
+  expect_equal(.docx_publication_type("Journal Article"), "article-journal")
+  expect_equal(.docx_publication_type("JournalArticle"), "article-journal")
+  expect_equal(.docx_publication_type("book-section"), "book")
+  expect_equal(.docx_publication_type(NA_character_), NA_character_)
+})
+
+test_that(".docx_ref_to_element_citation", {
+  ref <- list(authors = list(list(family = "Smith", given = "A. B.", literal = NA_character_)),
+              title = "A study of tests", source = "Test Journal", year = "2020",
+              volume = "3", issue = "1", fpage = "1", lpage = "10",
+              doi = "10.1234/tj.2020.1", url = NA_character_, publication_type = "article-journal")
+  frag <- .docx_ref_to_element_citation(ref, "r1")
+  cit <- xml2::read_xml(frag)
+  expect_equal(xml2::xml_attr(cit, "id"), "r1")
+  el <- xml2::xml_find_first(cit, ".//element-citation")
+  expect_equal(xml2::xml_attr(el, "publication-type"), "article-journal")
+  expect_equal(xml2::xml_text(xml2::xml_find_first(el, ".//surname")), "Smith")
+  expect_equal(xml2::xml_text(xml2::xml_find_first(el, ".//pub-id")), "10.1234/tj.2020.1")
+})
+
+test_that(".docx_starts_bibliography and .docx_strip_bibliography", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:p><w:r><w:t>Some text.</w:t></w:r></w:p>",
+    "<w:p><w:r><w:instrText>ADDIN ZOTERO_BIBL {} CSL_BIBLIOGRAPHY</w:instrText></w:r>",
+    "<w:r><w:t>Ref one.</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t>Ref two.</w:t></w:r></w:p>",
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  stripped <- .docx_strip_bibliography(body)
+  ps <- xml2::xml_find_all(stripped, "./p")
+  expect_equal(length(ps), 1)
+  expect_match(.word_inline(ps[[1]]), "Some text")
+})
+
+test_that("equations: OMML is read as MathML, wrapped as a JATS formula", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">",
+    "<w:p><w:r><w:t xml:space=\"preserve\">the equation </w:t></w:r>",
+    "<m:oMath><m:f><m:fPr/><m:num><m:r><m:t>a</m:t></m:r></m:num>",
+    "<m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath></w:p></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  p_node <- xml2::xml_find_first(body, "./p")
+  inl <- .word_inline(p_node)
+  expect_match(inl, "<inline-formula>", fixed = TRUE)
+  expect_match(inl, "mfrac", fixed = TRUE)
+  expect_no_match(inl, "^<\\?xml")
+})
+
+test_that("equations: a radical with no visible degree is a square root (msqrt), not an empty mroot", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">",
+    "<w:p><m:oMath><m:rad><m:radPr/><m:deg/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad></m:oMath></w:p></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  p_node <- xml2::xml_find_first(body, "./p")
+  inl <- .word_inline(p_node)
+  expect_match(inl, "<msqrt>", fixed = TRUE)
+  expect_no_match(inl, "mroot", fixed = TRUE)
+})
+
+test_that("equations: a radical with a visible degree is mroot", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">",
+    "<w:p><m:oMath><m:rad><m:radPr/><m:deg><m:r><m:t>3</m:t></m:r></m:deg>",
+    "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad></m:oMath></w:p></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  p_node <- xml2::xml_find_first(body, "./p")
+  inl <- .word_inline(p_node)
+  expect_match(inl, "<mroot>", fixed = TRUE)
+})
+
+test_that("tables: merged cells (gridSpan, vMerge) are expanded", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:tbl>",
+    "<w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:tc></w:tr>",
+    "<w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr>",
+    "</w:tbl></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  tbl <- xml2::xml_find_first(body, ".//tbl")
+  grid <- .docx_table_grid(tbl, character(0))
+  expect_equal(grid[[1]], c("Header", "Header"))
+  expect_equal(grid[[2]], c("A1", "B1"))
+})
+
+test_that("read - a synthetic .docx: title, table, footnote, hyperlink, equation", {
+  skip_if_not(file.exists(docxfile("zotero_citations.docx")), "fixture not present")
+  tmp <- withr::local_tempdir()
+  utils::unzip(docxfile("zotero_citations.docx"), exdir = tmp)
+
+  ns <- paste0(
+    "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" ",
+    "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+  )
+  body <- paste0(
+    "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>A Synthetic Test Manuscript Title</w:t></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Results</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t xml:space=\"preserve\">The effect was significant. See </w:t></w:r>",
+    "<w:r><w:footnoteReference w:id=\"2\"/></w:r>",
+    "<w:hyperlink r:id=\"rIdHL\"><w:r><w:t>our repository</w:t></w:r></w:hyperlink>",
+    "<w:r><w:t>.</w:t></w:r></w:p>",
+    "<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t>Header spans two</w:t></w:r></w:p></w:tc></w:tr>",
+    "<w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+  )
+  new_doc <- paste0("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document ", ns,
+                     "><w:body>", body, "</w:body></w:document>")
+  writeLines(new_doc, file.path(tmp, "word", "document.xml"), useBytes = TRUE)
+
+  fn <- paste0(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:footnotes ", ns, ">",
+    "<w:footnote w:id=\"-1\" w:type=\"separator\"><w:p/></w:footnote>",
+    "<w:footnote w:id=\"0\" w:type=\"continuationSeparator\"><w:p/></w:footnote>",
+    "<w:footnote w:id=\"2\"><w:p><w:r><w:t>A footnote.</w:t></w:r></w:p></w:footnote>",
+    "</w:footnotes>"
+  )
+  writeLines(fn, file.path(tmp, "word", "footnotes.xml"), useBytes = TRUE)
+
+  rels_path <- file.path(tmp, "word", "_rels", "document.xml.rels")
+  rels_txt <- paste(readLines(rels_path, warn = FALSE), collapse = "\n")
+  rels_txt <- sub(
+    "</Relationships>",
+    paste0("<Relationship Id=\"rIdHL\" ",
+           "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" ",
+           "Target=\"https://example.org/repo\" TargetMode=\"External\"/></Relationships>"),
+    rels_txt, fixed = TRUE
+  )
+  writeLines(rels_txt, rels_path, useBytes = TRUE)
+
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(p$info$title, "A Synthetic Test Manuscript Title")
+  expect_equal(nrow(p$footnote), 1)
+  expect_equal(nrow(p$table), 1)
+  # the merged header cell ("Header spans two", gridSpan 2) is kept in
+  # both columns the merge visually covers
+  expect_equal(p$table$contents[[1]][[1]], c("Header spans two / A1", "Header spans two / B1"))
+  expect_true("https://example.org/repo" %in% p$url$href)
+})
+
+test_that("tables: gridBefore/gridAfter keep a row's cells under the right columns", {
+  # a row missing its first grid column (e.g. a ragged-left table of
+  # varying row widths) is not a cell: its text must not slide left under
+  # the wrong header
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:tbl>",
+    "<w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr>",
+    "<w:tr><w:trPr><w:gridBefore w:val=\"1\"/></w:trPr>",
+    "<w:tc><w:p><w:r><w:t>only-B</w:t></w:r></w:p></w:tc></w:tr>",
+    "</w:tbl></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  tbl <- xml2::xml_find_first(body, ".//tbl")
+  grid <- .docx_table_grid(tbl, character(0))
+  expect_equal(grid[[1]], c("A", "B"))
+  expect_equal(grid[[2]], c("", "only-B"))
+})
+
+test_that("figures: a VML (legacy) image is recognised, not only a DrawingML blip", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:v=\"urn:schemas-microsoft-com:vml\">",
+    "<w:p><w:r><w:pict><v:shape><v:imagedata r-id=\"rId1\"/></v:shape></w:pict></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Caption1\"/></w:pPr><w:r><w:t>Figure 1. A legacy image.</w:t></w:r></w:p>",
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  styles_txt <- paste0(
+    "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:style w:styleId=\"Caption1\"><w:name w:val=\"Caption\"/></w:style></w:styles>"
+  )
+  f2 <- withr::local_tempfile(fileext = ".xml")
+  writeLines(styles_txt, f2)
+  styles <- .xml_read_plain(f2)
+  caption_id <- .docx_style_id_for_name(styles, "Caption")
+  blocks <- .docx_body_blocks(body, character(0), integer(0), character(0), caption_id)
+  figs <- Filter(\(b) identical(b$type, "fig"), blocks)
+  expect_equal(length(figs), 1)
+  expect_match(figs[[1]]$caption, "A legacy image", fixed = TRUE)
+})
+
+test_that("a soft hyphen is kept as a character, not dropped", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:p><w:r><w:t xml:space=\"preserve\">co</w:t></w:r><w:r><w:softHyphen/></w:r>",
+    "<w:r><w:t>operate</w:t></w:r></w:p></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  p_node <- xml2::xml_find_first(body, "./p")
+  inl <- .word_inline(p_node)
+  expect_equal(inl, paste0("co", intToUtf8(0xAD), "operate"))
+})
+
+test_that("a document part at a non-conventional path is still found", {
+  # efetch-style indirection, here for the main document part: its real
+  # path is resolved from the package's root relationships, not assumed
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "word"), recursive = TRUE)
+  dir.create(file.path(tmp, "_rels"))
+  writeLines(paste0(
+    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">",
+    "<Relationship Id=\"rId1\" ",
+    "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" ",
+    "Target=\"/word/document2.xml\"/></Relationships>"
+  ), file.path(tmp, "_rels", ".rels"))
+  writeLines(paste0(
+    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:body><w:p><w:r><w:t>Found at a renamed path.</w:t></w:r></w:p></w:body></w:document>"
+  ), file.path(tmp, "word", "document2.xml"))
+
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  # all.files = TRUE: _rels/.rels is a dotfile, left out of list.files()
+  # by default (and so out of the archive) otherwise
+  utils::zip(out, list.files(".", recursive = TRUE, all.files = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  parts <- .docx_read_parts(out)
+  expect_false(is.null(parts$document))
+  expect_match(xml2::xml_text(parts$document), "Found at a renamed path", fixed = TRUE)
+})

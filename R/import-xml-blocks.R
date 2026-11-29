@@ -235,6 +235,9 @@
 #'   (paragraphs as markup), `keywords`, `doi`, `journal`, `issn`,
 #'   `publisher`, `volume`, `issue`, `fpage`, `lpage`, `date` (ISO 8601),
 #'   `language`, `license_url`, `article_type`, `refs` (references as markup),
+#'   `extra_refs` (`<ref>` elements already built, e.g. from a citation
+#'   manager's structured fields, spliced into `<ref-list>` as given),
+#'   `extra_meta` (raw XML spliced into `<article-meta>` as given),
 #'   `version` (the format, for the producer's version)
 #' @returns the JATS article as a string
 #' @noRd
@@ -383,6 +386,9 @@
     }
     sprintf("<ref id=\"r%d\"><mixed-citation>%s</mixed-citation></ref>", k, r)
   }, character(1))
+  # references already built from a citation manager's structured fields
+  # (an <element-citation>, not plain text): given whole, not re-derived
+  ref_xml <- c(ref_xml, as.character(meta$extra_refs %||% list()))
 
   # front matter ----
   authors <- meta$authors %||% list()

@@ -9,9 +9,13 @@
 #' registers with CrossRef, also for the society journals Wiley publishes).
 #' The format of an XML file is recognised from its first
 #' element; a file in another format is not read, with a warning that names
-#' its first element.
+#' its first element. A real Word file (.docx, a ZIP archive) is read
+#' directly, with its reference list taken from whichever citation manager
+#' (Zotero, Mendeley, EndNote, Word's own "Manage Sources") wrote it, when
+#' one did (see `.docx_to_bibr12()`).
 #'
-#' @param file_path path to a single directory containing XML and/or JSON files, or a vector of XML/JSON paths
+#' @param file_path path to a single directory containing XML, JSON and/or
+#'   DOCX files, or a vector of such paths
 #' @param include_images whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)
 #' @param recursive whether to read files in subfolders (files should have unique paper_ids, or errors can occur)
 #'
@@ -25,7 +29,7 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   if (length(file_path) == 1 && dir.exists(file_path)) {
     dir_path <- file_path
     file_path <- list.files(dir_path,
-                            pattern = "\\.(json|xml)$",
+                            pattern = "\\.(json|xml|docx)$",
                             recursive = recursive,
                             full.names = TRUE)
   }
@@ -47,6 +51,8 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
         .read_bibr(fp, include_images)
       } else if (grepl("\\.xml$", fp, ignore.case = TRUE)) {
         .read_xml_fulltext(fp)
+      } else if (grepl("\\.docx$", fp, ignore.case = TRUE)) {
+        .docx_to_bibr12(fp)
       }
     }, error = \(e) {
       logger("read", e$message)

@@ -13,6 +13,10 @@ test_that("grobid_to_bibr", {
 }, "mock")
 
 test_that("1 paper, fail", {
+  # empty: fails to parse under both the strict TEI route and the lenient
+  # publisher-XML recovery route (a malformed-but-recoverable TEI fragment no
+  # longer fails here, now that .read_xml_fulltext() reads such files on
+  # purpose; see #741)
   xml_file <- test_path("fixtures", "problems", "corrupt.xml")
   expect_warning(paper <- grobid_to_bibr(xml_file, NULL))
   expect_null(paper)

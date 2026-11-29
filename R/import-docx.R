@@ -1,0 +1,66 @@
+# Word (.docx): a real ZIP archive, read directly ----
+#
+# Unlike R/import-office.R's `.word_to_bibr12()` (a single-file XML
+# package, already flattened), a real .docx is unzipped first (see
+# R/import-docx-unzip.R); the body is read into blocks with
+# R/import-office.R's own `.word_blocks()`/`.word_inline()`, plus merged
+# table cells and figure captions `.word_blocks()` does not read (see
+# R/import-docx-sections.R); the reference list is read from whichever
+# citation manager wrote the document (Zotero, Mendeley, EndNote, or
+# Word's own "Manage Sources"), structurally rather than as flattened
+# body text (see R/import-docx-refs-*.R), and rendered as JATS
+# `<element-citation>` fragments for `meta$extra_refs`. The blocks and
+# metadata are then read as a paper the same way every other format
+# without JATS's structure is (`.blocks_to_bibr12()`, R/import-xml-blocks.R).
+
+#' Convert a real .docx file (a ZIP archive) to a paper
+#' @param xml_path path to the .docx file
+#' @returns a paper object in bibr export schema 12.x form
+#' @noRd
+.docx_to_bibr12 <- function(xml_path) {
+  parts <- .docx_read_parts(xml_path)
+  if (is.null(parts$document)) stop("the Word file has no word/document.xml", call. = FALSE)
+
+  body <- xml2::xml_find_first(parts$document, ".//body")
+  if (inherits(body, "xml_missing")) stop("the Word file has no body", call. = FALSE)
+
+  st <- if (is.null(parts$styles)) list() else xml2::xml_find_all(parts$styles, ".//style")
+  ids <- vapply(st, \(s) xml2::xml_attr(s, "w-styleId") %NA% "", "")
+  styles <- stats::setNames(vapply(st, \(s) tolower(xml2::xml_attr(xml2::xml_find_first(s, "./name"), "w-val") %NA% ""), ""), ids)
+  outline <- stats::setNames(vapply(st, \(s) {
+    suppressWarnings(as.integer(xml2::xml_attr(xml2::xml_find_first(s, "./pPr/outlineLvl"), "w-val")))
+  }, integer(1)), ids)
+  outline <- outline[!is.na(outline) & outline < 9]
+  links <- parts$rels
+  caption_style_id <- .docx_style_id_for_name(parts$styles, "Caption")
+
+  # the rendered bibliography's lines, for the fallback reference parser,
+  # read before the body is stripped of them
+  bib_lines <- character(0)
+  ps <- xml2::xml_find_all(body, "./p")
+  starts <- vapply(ps, .docx_starts_bibliography, logical(1))
+  if (any(starts)) {
+    from <- which(starts)[1]
+    bib_lines <- vapply(ps[from:length(ps)], \(p) .tei_squish(.word_inline(p, links)), character(1))
+    bib_lines <- bib_lines[nzchar(bib_lines)]
+  }
+
+  body_stripped <- .docx_strip_bibliography(body)
+  blocks <- .docx_body_blocks(body_stripped, styles, outline, links, caption_style_id)
+  blocks <- c(blocks, .docx_note_blocks(parts$footnotes, parts$endnotes, links))
+
+  # the title: a paragraph in the "Title" style, else docProps/core.xml's
+  is_title <- vapply(blocks, \(b) identical(b$type, "title"), TRUE)
+  title <- if (any(is_title)) blocks[[which(is_title)[1]]]$text else ""
+  blocks <- blocks[!is_title]
+  if (!nzchar(title) && !is.null(parts$core_props)) {
+    t <- xml2::xml_text(xml2::xml_find_first(parts$core_props, ".//title"))
+    if (!is.na(t) && !grepl("\\.(docx?|indd)$", t) && !.blk_not_title(t)) title <- .tei_esc(.tei_squish(t))
+  }
+
+  refs <- .docx_refs_extract_all(parts$document, parts$custom_xml, bib_lines)
+  extra_refs <- vapply(seq_along(refs), \(i) .docx_ref_to_element_citation(refs[[i]], paste0("r", i)), character(1))
+
+  meta <- list(title_markup = if (nzchar(title)) title else NULL, version = "docx", extra_refs = as.list(extra_refs))
+  .blocks_to_bibr12(xml_path, blocks, meta, "word_docx")
+}

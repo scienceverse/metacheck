@@ -73,7 +73,9 @@
     "ojs"
   } else if (local %in% c("book", "book-part-wrapper", "book-part")) {
     "bits"
-  } else if (local == "article") {
+  } else if (local %in% c("article", "pmc-articleset")) {
+    # efetch wraps a single article in <pmc-articleset>, even fetched one at a
+    # time; the <article> inside it is found by .jats_to_tei()/.jats_to_bibr12()
     "jats"
   } else if (local == "doc" && grepl("\\ssps=", first)) {
     "scielo_sps"
@@ -739,7 +741,9 @@
     hit <- regmatches(hrefs, regexpr("10\\.[0-9]{4,}/[^[:space:]]+", hrefs))
     if (length(hit)) doi <- hit[[1]]
   }
-  is_journal <- ptype %in% c("journal", "article", "periodical") ||
+  # "article-journal" is the CSL type value, written by Pandoc/Quarto's JATS
+  # writer and any tool built on citeproc or CSL-JSON
+  is_journal <- ptype %in% c("journal", "article", "periodical", "article-journal", "journal-article") ||
     (!nzchar(ptype) && nzchar(volume) && nzchar(source) && !nzchar(chapter))
   level <- if (is_journal) "j" else "m"
 
@@ -821,7 +825,11 @@
 #'   metadata TEI has no place for, for the paper's info table)
 #' @noRd
 .jats_to_tei <- function(xml) {
+  # the article itself: at the root, or (efetch's <pmc-articleset>) its only
+  # child; a document whose root is already <article> (the ordinary case)
+  # does not pay for the slower //article search
   art <- xml2::xml_find_first(xml, "/article")
+  if (inherits(art, "xml_missing")) art <- xml2::xml_find_first(xml, "//article")
   if (inherits(art, "xml_missing")) art <- xml2::xml_root(xml)
   front <- xml2::xml_find_first(art, "./front")
   meta_node <- xml2::xml_find_first(front, "./article-meta")
@@ -1166,7 +1174,11 @@
   # what the file declares beyond the text (12.6), read before the TEI
   # translation moves statement sections out of the body; the id maps only
   # matter for citations, which this plain text does not keep
+  # the article itself: at the root, or (efetch's <pmc-articleset>) its only
+  # child; a document whose root is already <article> (the ordinary case)
+  # does not pay for the slower //article search
   art <- xml2::xml_find_first(xml, "/article")
+  if (inherits(art, "xml_missing")) art <- xml2::xml_find_first(xml, "//article")
   if (inherits(art, "xml_missing")) art <- xml2::xml_root(xml)
   no_ids <- list(bib = character(0), fig = character(0), tab = character(0),
                  foot = character(0))

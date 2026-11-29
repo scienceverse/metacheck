@@ -29,7 +29,7 @@
     if (nm == "r") {
       txt <- paste(vapply(xml2::xml_children(ch), \(k) {
         switch(xml2::xml_name(k), t = .tei_esc(xml2::xml_text(k)), tab = " ", br = " ", cr = " ",
-               noBreakHyphen = "-", sym = "", "")
+               noBreakHyphen = "-", softHyphen = intToUtf8(0xAD), sym = "", "")
       }, character(1)), collapse = "")
       if (!nzchar(txt)) next
       rpr <- xml2::xml_find_first(ch, "./rPr")
@@ -50,6 +50,14 @@
       } else inner)
     } else if (nm %in% c("ins", "smartTag", "fldSimple", "sdt", "sdtContent", "customXml", "moveTo")) {
       out <- c(out, .word_inline(ch, links))
+    } else if (nm == "oMathPara") {
+      for (m in xml2::xml_find_all(ch, "./oMath")) {
+        mml <- as.character(.omml_to_mathml(m, "block"), options = "no_declaration")
+        out <- c(out, sprintf("<disp-formula>%s</disp-formula>", mml))
+      }
+    } else if (nm == "oMath") {
+      mml <- as.character(.omml_to_mathml(ch, "inline"), options = "no_declaration")
+      out <- c(out, sprintf("<inline-formula>%s</inline-formula>", mml))
     }
   }
   paste(out, collapse = "")

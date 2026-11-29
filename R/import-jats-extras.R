@@ -401,7 +401,8 @@
     uri <- c(xml2::xml_attr(r, "vocab-term-identifier"), xml2::xml_attr(r, "content-type"))
     term <- sub("^.*/contributor-roles/([a-z-]+)/?$", "\\1", uri[!is.na(uri) & grepl("credit.*contributor-roles", uri)])
     list(role = role[nzchar(role)],
-         credit = unique(paste0("https://credit.niso.org/contributor-roles/", term, "/")))
+         credit = unique(paste0("https://credit.niso.org/contributor-roles/", term, "/")),
+         corresponding = identical(xml2::xml_attr(cb, "corresp"), "yes"))
   })
   affs <- xml2::xml_find_all(art, paste0("//aff[not(ancestor::ref-list)]", own))
   aff_ror <- stats::setNames(vapply(affs, \(a) {
@@ -509,12 +510,13 @@
   }
   if (length(ex$funding)) paper$funding <- rows(ex$funding, "funding")
 
-  # authors: roles and CRediT roles, in byline order
+  # authors: roles, CRediT roles and corresponding status, in byline order
   n <- min(nrow(paper$author), length(ex$author_roles))
   for (i in seq_len(n)) {
     paper$author$role[[i]] <- ex$author_roles[[i]]$role
     cr <- ex$author_roles[[i]]$credit
     paper$author$credit_roles[[i]] <- cr[grepl("^https://credit\\.niso\\.org/contributor-roles/[a-z-]+/$", cr)]
+    paper$author$corresponding[i] <- ex$author_roles[[i]]$corresponding
   }
   # affiliations: the ROR ID declared for the same text
   if (nrow(paper$affiliation)) {

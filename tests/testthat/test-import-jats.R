@@ -18,6 +18,35 @@ test_that(".xml_format", {
   expect_warning(read(other), "not an XML format metacheck reads")
 })
 
+test_that("read - JATS wrapped in efetch's <pmc-articleset> (#741)", {
+  wrapped <- withr::local_tempfile(fileext = ".xml")
+  xml <- readLines(fmt("jats_cases.xml"))
+  decl <- grepl("^<\\?xml", xml)
+  writeLines(c(xml[decl], "<pmc-articleset>", xml[!decl], "</pmc-articleset>"), wrapped)
+
+  expect_equal(.xml_format(wrapped)$format, "jats")
+  p <- read(wrapped)
+  expect_true(.is_paper(p))
+  expect_equal(p$author$family, c("Smith", "Jones"))
+  expect_equal(p$bib$bib_type[1:2], c("journal_article", "book"))
+})
+
+test_that("read - JATS: publication-type=\"article-journal\" is a journal article (#740)", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group>",
+    "<article-title>Test</article-title></title-group></article-meta></front>",
+    "<back><ref-list><ref id=\"r1\"><element-citation publication-type=\"article-journal\">",
+    "<person-group person-group-type=\"author\"><name><surname>Lee</surname>",
+    "<given-names>D</given-names></name></person-group>",
+    "<article-title>An earlier study</article-title><source>Earlier Journal</source>",
+    "<year>2020</year><volume>10</volume><fpage>11</fpage><lpage>20</lpage>",
+    "</element-citation></ref></ref-list></back></article>"), f)
+
+  p <- read(f)
+  expect_equal(p$bib$bib_type, "journal_article")
+})
+
 test_that("read - JATS", {
   p <- read(fmt("jats_cases.xml"))
   expect_true(.is_paper(p))
@@ -58,6 +87,8 @@ test_that("read - JATS", {
   expect_equal(p$author$family, c("Smith", "Jones"))
   expect_equal(p$author$email[1], "anna.smith@example.org")
   expect_equal(p$author$orcid[1], "https://orcid.org/0000-0002-1825-0097")
+  # corresp="yes" on Smith's <contrib> (#739)
+  expect_equal(p$author$corresponding, c(TRUE, FALSE))
   expect_equal(nrow(p$affiliation), 2)
   expect_match(p$affiliation$text[1], "^Department of Psychology, Test University, Netherlands$")
 
