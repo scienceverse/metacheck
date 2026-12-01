@@ -27,6 +27,7 @@
 .bibr12_cols <- list(
   metadata = c(
     title = "chr", abstract = "chr", keywords = "chr[]", doi = "chr",
+    title_formatted = "chr", abstract_formatted = "chr", # 12.6: inline formatting
     pmid = "chr", pmcid = "chr", arxiv = "chr", language = "chr",
     paper_type = "chr", oecd_l1 = "chr", oecd_l2 = "chr", journal = "chr",
     volume = "chr", issue = "chr", first_page = "chr", last_page = "chr",
@@ -63,7 +64,8 @@
   ),
   url = c(
     url_id = "int", href = "chr", link_text = "chr", text_id = "int",
-    start = "int", end = "int"
+    start = "int", end = "int",
+    table_id = "int" # 12.5: a link printed in a table cell
   ),
   bib = c(
     bib_id = "int", text_id = "int", bib_type = "chr", doi = "chr",
@@ -388,6 +390,8 @@
     out <- .bibr12_df(columns, .bibr12_cols[[tbl]], n = NROW(df))
     # a 12.0 export has none of the 12.6 columns: its strict schema rejects them
     if (identical(version, "12.0")) out <- out[setdiff(names(out), .bibr12_v126$cols[[tbl]])]
+    # nor has a 12.6 export the columns only metacheck keeps
+    if (identical(version, "12.6")) out <- out[setdiff(names(out), .bibr12_metacheck_only$cols[[tbl]])]
     out
   })
 
@@ -457,6 +461,9 @@
   if (identical(version, "12.0")) {
     metadata <- metadata[setdiff(names(metadata), .bibr12_v126$cols$metadata)]
   }
+  if (identical(version, "12.6")) {
+    metadata <- metadata[setdiff(names(metadata), .bibr12_metacheck_only$cols$metadata)]
+  }
 
   source <- list(
     file_name = as.character(info$file_name[[1]]),
@@ -493,31 +500,56 @@
     ),
     tables[c("author", "affiliation", "funding", "text", "section", "url",
              "bib", "xref", "figure", "table", "footnote", "eq",
-             if (identical(version, "12.6")) .bibr12_v126$tables,
+             # in bibr's order; .bibr12_metacheck_only$tables are left out
+             if (identical(version, "12.6")) {
+               c("supplement", "subject", "contributor", "review", "review_text")
+             },
              "metadata_match", "affiliation_match", "funding_match",
              "bib_match")],
     list(extraction = extraction)
   )
 }
 
-# What bibr export schema 12.6 added: the columns of existing tables (and of
-# the metadata), and the new tables, in the order bibr writes them. A 12.0
-# export leaves all of them out.
+# What metacheck reads beyond bibr export schema 12.0: the columns of existing
+# tables (and of the metadata), and the new tables, in the order bibr writes
+# them. A 12.0 export leaves all of them out.
 .bibr12_v126 <- list(
   cols = list(
-    metadata = c("article_type", "received_date", "revised_date", "accepted_date",
+    metadata = c("title_formatted", "abstract_formatted",
+                 "article_type", "received_date", "revised_date", "accepted_date",
                  "copyright_statement", "copyright_holder", "copyright_year",
                  "significance_statement", "ai_statement",
                  "open_practices_statement", "word_count", "figure_count",
                  "table_count", "ref_count", "page_count"),
     affiliation = "ror",
     funding = c("funder_doi", "recipients"),
+    url = "table_id",
     bib = "relation",
     figure = "alt_text",
     table = "header_rows"
   ),
   tables = c("subject", "related", "contributor", "supplement", "review",
              "review_text")
+)
+
+# What a publisher's XML declares that bibr export schema 12.6 has no place
+# for: metacheck keeps it on the paper it reads, and leaves it out of the 12.6
+# export it writes, whose strict schema rejects unknown keys. Everything else
+# in .bibr12_v126 is in bibr's 12.6 schema
+# (https://bibr.org/schema/bibr-export-v12.schema.json).
+.bibr12_metacheck_only <- list(
+  cols = list(
+    metadata = c("received_date", "revised_date", "accepted_date",
+                 "copyright_statement", "copyright_holder", "copyright_year",
+                 "significance_statement", "ai_statement",
+                 "open_practices_statement", "word_count", "figure_count",
+                 "table_count", "ref_count", "page_count"),
+    funding = "recipients",
+    bib = "relation",
+    figure = "alt_text",
+    table = "header_rows"
+  ),
+  tables = "related"
 )
 
 #' Normalize DOIs for bibr 12.x: bare and lowercase, NA when not a DOI
