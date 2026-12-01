@@ -465,10 +465,15 @@
     metadata <- metadata[setdiff(names(metadata), .bibr12_metacheck_only$cols$metadata)]
   }
 
+  # bibr's input formats; another (a publisher's own XML, "xml") is written
+  # as "unknown", as the paper keeps it
+  formats <- c("pdf", "docx", "jats", "tei", "html", "epub", "unknown")
+  input_format <- as.character(info$input_format[[1]])
+  if (!input_format %in% formats) input_format <- "unknown"
   source <- list(
     file_name = as.character(info$file_name[[1]]),
     sha256 = as.character(info$sha256[[1]] %||% NA),
-    input_format = as.character(info$input_format[[1]])
+    input_format = input_format
   )
 
   extraction <- paper$extraction

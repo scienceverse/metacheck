@@ -63,3 +63,11 @@ test_that("read - a bibr 12.x export without the 12.6 tables has them empty", {
     expect_equal(NROW(p[[tbl]]), 0L, info = tbl)
   }
 })
+
+test_that("paper_write - a format bibr does not list is written as unknown", {
+  p <- read(xml_fmt("wiley_cases.xml"))
+  out <- withr::local_tempdir()
+  x <- jsonlite::read_json(paper_write(p, "wiley", out, "12.0"))
+  expect_equal(x$source$input_format, "unknown")
+  expect_equal(p$info$input_format, "xml")
+})
