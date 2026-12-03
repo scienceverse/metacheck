@@ -457,6 +457,12 @@
            confproc = , conference = "conference_paper", NA_character_)
   }, "")
 
+  # a reference's PubMed id, which PubMed Central adds to its references
+  bib_pmid <- vapply(refs, \(r) {
+    id <- m1(r, ".//pub-id[@pub-id-type='pmid']")
+    if (grepl("^[0-9]+$", id)) id else NA_character_
+  }, "")
+
   # a reference's web address: its link, else an address printed in it; not a
   # DOI link (the DOI has its own column)
   bib_url <- vapply(refs, \(r) {
@@ -491,7 +497,7 @@
        supplement = supp, review = review, review_text = review_text,
        funding = funding, author_roles = author_roles, aff_ror = aff_ror,
        fig_alt = fig_alt, fig_image_file = fig_image_file, table_grid = table_grid, bib_relation = bib_relation,
-       bib_url = bib_url, bib_kind = bib_kind, formulas = formulas, sec_types = sec_types)
+       bib_url = bib_url, bib_pmid = bib_pmid, bib_kind = bib_kind, formulas = formulas, sec_types = sec_types)
 }
 
 #' Add what `.jats_extras()` read to a paper, which becomes 12.6
@@ -549,6 +555,7 @@
   }
   if (nrow(paper$bib) == length(ex$bib_relation)) paper$bib$relation <- ex$bib_relation
   if (nrow(paper$bib) == length(ex$bib_url)) paper$bib$url <- ex$bib_url
+  if (nrow(paper$bib) == length(ex$bib_pmid)) paper$bib$pmid <- ex$bib_pmid
   if (nrow(paper$bib) == length(ex$bib_kind)) {
     k <- !is.na(ex$bib_kind)
     paper$bib$bib_type[k] <- ex$bib_kind[k]

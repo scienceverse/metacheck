@@ -7,7 +7,8 @@
 read(file_path, include_images = FALSE, recursive = FALSE)
 }
 \arguments{
-\item{file_path}{path to a single directory containing XML and/or JSON files, or a vector of XML/JSON paths}
+\item{file_path}{path to a single directory containing XML, JSON and/or
+DOCX files, or a vector of such paths}
 
 \item{include_images}{whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)}
 
@@ -26,7 +27,10 @@ Retrieval API) and Wiley's XML (WileyML, from the text-mining links Wiley
 registers with CrossRef, also for the society journals Wiley publishes).
 The format of an XML file is recognised from its first
 element; a file in another format is not read, with a warning that names
-its first element.
+its first element. A real Word file (.docx, a ZIP archive) is read
+directly, with its reference list taken from whichever citation manager
+(Zotero, Mendeley, EndNote, Word's own "Manage Sources") wrote it, when
+one did (see \code{.docx_to_bibr12()}).
 }
 \examples{
 paper <- read(demofile("xml"))

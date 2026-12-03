@@ -70,9 +70,47 @@
       "items": {
         "$ref": "#/$defs/review_text"
       }
+    },
+    "complement": {
+      "description": "metacheck: the values add_xml() filled from another XML version of the same article, one row per value; not part of a bibr export",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/complement"
+      }
     }
   },
   "$defs": {
+    "complement": {
+      "type": "object",
+      "required": [
+        "table",
+        "file"
+      ],
+      "properties": {
+        "table": {
+          "description": "The table of the paper the value is in",
+          "type": "string"
+        },
+        "id": {
+          "description": "The row's id in that table (bib_id, author_id, ...); null for the info table",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "column": {
+          "description": "The column filled; null when the whole row was added",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "description": "The file the value is from",
+          "type": "string"
+        }
+      }
+    },
     "info": {
       "properties": {
         "sha256": {
