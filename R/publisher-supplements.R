@@ -250,6 +250,86 @@ supplement_files <- function(paper, lookup = TRUE, cache = FALSE) {
   supp
 }
 
+#' List the Image Files of a Paper's Figures
+#'
+#' A figure in a publisher's XML never holds its own picture: `<fig>` gives a
+#' label and caption, and a `<graphic>` child names the image file, which the
+#' publisher hosts next to the article, not inside the XML (bibr export
+#' schema 12.6, `paper$figure$image_file`; see R/import-jats-extras.R). This
+#' is not a repository or deposit of the authors' own files -- it is the
+#' publisher's own copy of the figure, resolved the same way
+#' [supplement_files()] resolves a supplementary file: the address the XML
+#' gives, else PubMed Central's copy when the article is there, else no
+#' address at all for a publisher (Wiley, SAGE) whose site refuses automatic
+#' downloads.
+#'
+#' There is no workflow yet that downloads or uses the files this returns;
+#' calling it is the only way anything is looked up.
+#'
+#' @param paper a paper object or paperlist object
+#' @param lookup whether to ask the web: Europe PMC for the article's PubMed
+#'   Central copy
+#' @param cache whether to keep Europe PMC's answers in the lasting cache
+#'
+#' @returns a data frame with a row per figure that names an image file:
+#'   `paper_id`, `figure_id`, `file_name`, `file_url` (NA when the file
+#'   cannot be downloaded), `label`, `caption`, `source` (where the address
+#'   is from), `page_url` (the page a reader can get the file from)
+#' @export
+#' @examples
+#' paper <- read(demofile("xml"))
+#' figure_files(paper, lookup = FALSE)
+figure_files <- function(paper, lookup = TRUE, cache = FALSE) {
+  empty <- data.frame(paper_id = character(0), figure_id = integer(0),
+                      file_name = character(0), file_url = character(0),
+                      label = character(0), caption = character(0),
+                      source = character(0), page_url = character(0))
+  fig <- tryCatch(paper_table(paper, "figure"), error = \(e) NULL)
+  if (!is.data.frame(fig) || !nrow(fig) || !"image_file" %in% names(fig)) return(empty)
+  fig <- fig[!is.na(fig$image_file) & nzchar(fig$image_file), , drop = FALSE]
+  if (!nrow(fig)) return(empty)
+  info <- tryCatch(paper_table(paper, "info"), error = \(e) NULL)
+  if (!is.data.frame(info) || !"doi" %in% names(info)) return(empty)
+
+  ids <- unique(fig$paper_id)
+  doi <- stats::setNames(info$doi[match(ids, info$paper_id)], ids)
+  pmcid_cache <- stats::setNames(rep(NA_character_, length(ids)), ids)
+
+  rows <- lapply(seq_len(nrow(fig)), function(j) {
+    id <- fig$paper_id[j]
+    d <- doi[[id]] %||% NA_character_
+    out <- data.frame(paper_id = id, figure_id = fig$figure_id[j],
+                      file_name = fig$image_file[j], file_url = NA_character_,
+                      label = fig$label[j], caption = fig$caption[j],
+                      source = NA_character_,
+                      page_url = if (!is.na(d)) .supplement_page(d, fig$image_file[j]) else NA_character_)
+    if (is.na(d) || !nzchar(d)) {
+      out$source <- "no address for automatic download"
+      return(out)
+    }
+    # PubMed Central's copy, when the article is there: the same inline
+    # image is usually also served from the article's own figure page
+    pmcid <- pmcid_cache[[id]]
+    if (is.na(pmcid) && isTRUE(lookup)) {
+      pmcid <- .europepmc_supplements(d, cache = cache)
+      pmcid_cache[[id]] <<- pmcid
+    }
+    if (!is.na(pmcid) && nzchar(pmcid)) {
+      out$file_url <- paste0("https://www.ebi.ac.uk/europepmc/webservices/rest/", pmcid,
+                             "/supplementaryFiles?includeInlineImage=true")
+      out$source <- "Europe PMC"
+      out$page_url <- paste0("https://europepmc.org/article/PMC/", pmcid)
+    } else {
+      out$source <- "no address for automatic download"
+    }
+    out
+  })
+  out <- do.call(rbind, rows)
+  out <- out[!duplicated(out[c("paper_id", "figure_id", "file_name")]), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
 #' repo_check's report on the supplementary files
 #'
 #' @param supp the supplementary files, with `copy_of` (see

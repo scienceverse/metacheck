@@ -532,6 +532,13 @@
             "string",
             "null"
           ]
+        },
+        "image_file": {
+          "description": "bibr 12.6: the image file's name, from the input's own graphic reference; the publisher hosts the file itself, it is not embedded in the input",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

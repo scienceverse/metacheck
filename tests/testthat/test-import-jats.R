@@ -155,6 +155,74 @@ test_that("read - JATS", {
   expect_false("METACHECK_SOURCE_IS_TEI" %in% codes)
 })
 
+test_that("read - JATS: a cross-reference to a missing table/figure is kept, not dropped", {
+  # rid points at a table-wrap/fig that was never defined (e.g. it only
+  # exists in supplementary material, which is excluded on purpose, or the
+  # id is simply wrong) -- the xref row must survive with a NA target
+  # rather than erroring or vanishing
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group>",
+    "<article-title>Test</article-title></title-group></article-meta></front>",
+    "<body><p>See <xref ref-type=\"table\" rid=\"t99\">Table 1</xref> and ",
+    "<xref ref-type=\"fig\" rid=\"f99\">Figure 1</xref>.</p></body></article>"), f)
+
+  p <- read(f)
+  expect_true(.is_paper(p))
+  expect_equal(nrow(p$table), 0)
+  expect_equal(nrow(p$figure), 0)
+
+  x <- p$xref
+  expect_equal(sort(x$xref_type), c("figure", "table"))
+  expect_true(all(is.na(x$target_id)))
+})
+
+test_that("read - JATS: PubMed Central's forms (#743, #744, #745)", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article xmlns:xlink=\"http://www.w3.org/1999/xlink\" ",
+    "xmlns:ali=\"http://www.niso.org/schemas/ali/1.0/\">",
+    "<front><article-meta><article-id pub-id-type=\"doi\">10.1234/abc</article-id>",
+    "<title-group><article-title>Test paper</article-title></title-group>",
+    # the licence only in <ali:license_ref>, no xlink:href on <license>
+    "<permissions><license><ali:license_ref>https://creativecommons.org/licenses/by/4.0/",
+    "</ali:license_ref><license-p>Open access.</license-p></license></permissions>",
+    "</article-meta></front>",
+    "<body><sec><title>Intro</title><p>Water is H<sub>2</sub>O.</p></sec></body>",
+    "<back><fn-group>",
+    # a statement's title as the bold first words of its paragraph
+    "<fn fn-type=\"other\"><p><bold>Ethics:</bold> Approval was granted by the board.</p></fn>",
+    "<fn fn-type=\"other\"><p><bold>Artificial Intelligence</bold>: No AI tools were used.</p></fn>",
+    "<fn fn-type=\"other\"><title>Funding</title><p>Funded by X.</p></fn>",
+    # bold first words that name no statement stay in the footnote
+    "<fn id=\"fn1\"><p><bold>Note:</bold> an ordinary footnote.</p></fn>",
+    "</fn-group><ref-list>",
+    # tagged parts with nothing between them
+    "<ref id=\"r1\"><mixed-citation publication-type=\"journal\">",
+    "<name><surname>Rhim</surname><given-names>AD</given-names></name>, ",
+    "<name><surname>Mirek</surname><given-names>ET</given-names></name>, ",
+    "<etal>et al</etal><article-title>Dissemination of H<sub>2</sub>O</article-title>. ",
+    "<source>Cell</source>. <year>2012</year>;<volume>148</volume>:<fpage>349</fpage>. ",
+    "<pub-id pub-id-type=\"doi\">10.1016/j.cell.2011.11.025</pub-id>",
+    "<pub-id pub-id-type=\"pmid\">22265420</pub-id>",
+    "<pub-id pub-id-type=\"pmcid\">PMC3266542</pub-id></mixed-citation></ref>",
+    "</ref-list></back></article>"), f)
+
+  p <- read(f)
+  expect_equal(p$info$license_url, "https://creativecommons.org/licenses/by/4.0/")
+
+  expect_equal(p$info$ethics_statement, "Approval was granted by the board.")
+  expect_equal(p$info$ai_statement, "No AI tools were used.")
+  expect_equal(p$info$funding_statement, "Funded by X.")
+  expect_true(any(grepl("Note: an ordinary footnote", p$text$text, fixed = TRUE)))
+
+  ref <- p$text$text[grepl("Rhim", p$text$text)]
+  expect_equal(ref, paste(
+    "Rhim AD, Mirek ET, et al Dissemination of H2O. Cell. 2012;148:349.",
+    "10.1016/j.cell.2011.11.025 22265420 PMC3266542"))
+  expect_equal(p$bib$doi, "10.1016/j.cell.2011.11.025")
+})
+
 test_that("read - JATS variants: APA and CERMINE", {
   # APA's Journal Archive DTD: ids on the citations, affiliations by the
   # author's rid, figures labelled with a number only

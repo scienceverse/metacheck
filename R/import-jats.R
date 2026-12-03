@@ -677,6 +677,82 @@
   paste0("<table>", paste(tei_rows, collapse = ""), "</table>")
 }
 
+#' The text of an element, with a space between tagged parts that touch
+#'
+#' PubMed Central tags the parts of a mixed citation with nothing between
+#' them (`<surname>Rhim</surname><given-names>AD</given-names>`, `<etal>`
+#' followed by the title, a DOI followed by a PMID), so the text of the
+#' elements alone runs together ("RhimAD", "22265420PMC3266542", #744). Two
+#' neighbouring elements with no text between them get a space, at any
+#' depth. Formatting elements and `<x>` (punctuation the publisher wrote
+#' out) are part of the running text and get none ("H<sub>2</sub>O").
+#'
+#' @param node an XML element
+#' @returns character string (not squished)
+#' @noRd
+.jats_spaced_text <- function(node) {
+  running <- c("italic", "bold", "sub", "sup", "sc", "underline", "monospace",
+               "roman", "sans-serif", "strike", "overline", "styled-content",
+               "x", "i", "b")
+  out <- character(0)
+  prev_part <- FALSE
+  for (ch in xml2::xml_contents(node)) {
+    type <- xml2::xml_type(ch)
+    if (type == "element") {
+      name <- xml2::xml_name(ch)
+      # a formula's symbols touch on purpose: its text as it is
+      formula <- name %in% c("inline-formula", "disp-formula", "math", "tex-math")
+      part <- !formula && !name %in% running
+      if (part && prev_part) out <- c(out, " ")
+      out <- c(out, if (formula) xml2::xml_text(ch) else .jats_spaced_text(ch))
+      prev_part <- part
+    } else if (type %in% c("text", "cdata")) {
+      out <- c(out, xml2::xml_text(ch))
+      prev_part <- FALSE
+    }
+  }
+  paste(out, collapse = "")
+}
+
+#' Make the bold first words of a statement footnote its title
+#'
+#' PubMed Central rewrites a publisher's statement footnotes (SAGE's
+#' `<fn><title>Ethics</title><p>...`) with the title as the bold first words
+#' of the paragraph (`<fn><p><bold>Ethics:</bold> ...`), so the footnote has
+#' no label and was not recognised as a statement (#745). A bold or italic
+#' opening that ends in a colon is a label, not words of the text; it
+#' becomes the footnote's `<title>` when the footnote has no label or title
+#' of its own and the words name a statement (`.jats_back_type()`,
+#' `.jats_extra_statement()`). Any other footnote is left as it is, so
+#' "Note:" stays in its footnote's text. Changes the document in place,
+#' before `.jats_extras()` and `.jats_to_tei()` read the footnotes.
+#'
+#' @param art the article element of a JATS document
+#' @returns `art`, invisibly
+#' @noRd
+.jats_fn_titles <- function(art) {
+  fns <- xml2::xml_find_all(art, paste0(
+    "//fn[not(ancestor::table-wrap-foot) and not(ancestor::table-wrap)]",
+    "[not(./label) and not(./title)]"))
+  for (f in fns) {
+    b <- xml2::xml_find_first(f, paste0(
+      "./p[1]/*[1][self::bold or self::italic]",
+      "[not(preceding-sibling::text()[normalize-space()])]"))
+    if (inherits(b, "xml_missing")) next
+    lab <- .tei_squish(xml2::xml_text(b))
+    after <- xml2::xml_find_first(b, "following-sibling::node()[1][self::text()]")
+    colon_after <- !inherits(after, "xml_missing") && grepl("^\\s*:", xml2::xml_text(after))
+    if (!grepl(":$", lab) && !colon_after) next
+    lab <- .tei_squish(sub(":$", "", lab))
+    if (!nzchar(lab)) next
+    if (.jats_back_type("", lab) == "annex" && is.na(.jats_extra_statement(lab))) next
+    if (colon_after) xml2::xml_text(after) <- sub("^\\s*:", "", xml2::xml_text(after))
+    xml2::xml_remove(b)
+    xml2::xml_add_child(f, "title", lab, .where = 0)
+  }
+  invisible(art)
+}
+
 #' A JATS reference as Grobid's `<biblStruct>`
 #'
 #' @param ref a JATS `<ref>` element
@@ -750,7 +826,7 @@
   # the reference as printed: a mixed citation's text; an element citation's
   # parts, joined in the order of an APA reference; the printed text itself
   # when the file gives it as a second citation (Elsevier)
-  raw <- .tei_squish(xml2::xml_text(cit))
+  raw <- .tei_squish(.jats_spaced_text(cit))
   printed <- xml2::xml_find_first(ref, "./mixed-citation[@specific-use='source-text']")
   if (!inherits(printed, "xml_missing")) {
     raw <- .tei_squish(xml2::xml_text(printed))
@@ -1092,7 +1168,11 @@
   pd <- pub_date()
   license <- xml2::xml_find_first(meta_node, ".//permissions/license")
   license_url <- if (inherits(license, "xml_missing")) "" else xml2::xml_attr(license, "href") %||% ""
-  if (is.na(license_url) || !nzchar(license_url)) license_url <- m1(meta_node, ".//permissions//license_ref")
+  # <ali:license_ref>: xml_ns_strip() removes default namespaces only, so the
+  # element keeps its prefix and is found by its local name (#743)
+  if (is.na(license_url) || !nzchar(license_url)) {
+    license_url <- m1(meta_node, ".//permissions//*[local-name()='license_ref']")
+  }
   stmt_text <- function(type) {
     d <- back_divs[[type]]
     if (!length(d)) return(NA_character_)
@@ -1182,6 +1262,8 @@
   if (inherits(art, "xml_missing")) art <- xml2::xml_root(xml)
   no_ids <- list(bib = character(0), fig = character(0), tab = character(0),
                  foot = character(0))
+  # PubMed Central's statement footnotes get their title back (#745)
+  .jats_fn_titles(art)
   extras <- .jats_extras(art, no_ids)
   conv <- .jats_to_tei(xml)
 

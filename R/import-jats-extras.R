@@ -415,6 +415,14 @@
   in_supp <- "[not(ancestor::supplementary-material)]"
   figs <- xml2::xml_find_all(art, paste0("//fig", in_supp, own))
   fig_alt <- vapply(figs, \(f) m1(f, ".//alt-text"), "")
+  # the image file the publisher hosts for this figure (never embedded in
+  # the XML itself); basename only, as .jats_inline() discards the href
+  fig_image_file <- vapply(figs, \(f) {
+    g <- xml2::xml_find_first(f, ".//graphic | .//inline-graphic")
+    if (inherits(g, "xml_missing")) return(NA_character_)
+    href <- xml2::xml_attr(g, "href")
+    if (is.na(href) || !nzchar(href)) NA_character_ else basename(sub("[?#].*$", "", href))
+  }, NA_character_)
   tabs <- xml2::xml_find_all(art, paste0("//table-wrap", in_supp, own))
   table_grid <- lapply(tabs, \(tw) {
     t <- xml2::xml_find_first(tw, ".//table")
@@ -482,7 +490,7 @@
   list(metadata = md, subject = subj, related = rel, contributor = contrib,
        supplement = supp, review = review, review_text = review_text,
        funding = funding, author_roles = author_roles, aff_ror = aff_ror,
-       fig_alt = fig_alt, table_grid = table_grid, bib_relation = bib_relation,
+       fig_alt = fig_alt, fig_image_file = fig_image_file, table_grid = table_grid, bib_relation = bib_relation,
        bib_url = bib_url, bib_kind = bib_kind, formulas = formulas, sec_types = sec_types)
 }
 
@@ -525,6 +533,9 @@
   # figures and tables are in the same order as in the file
   if (nrow(paper$figure) == length(ex$fig_alt)) {
     paper$figure$alt_text <- ifelse(nzchar(ex$fig_alt), ex$fig_alt, NA_character_)
+  }
+  if (nrow(paper$figure) == length(ex$fig_image_file)) {
+    paper$figure$image_file <- ex$fig_image_file
   }
   if (nrow(paper$table) == length(ex$table_grid)) {
     for (i in seq_along(ex$table_grid)) {

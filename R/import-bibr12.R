@@ -82,7 +82,8 @@
   figure = c(
     figure_id = "int", label = "chr", section_id = "int", text_id = "int",
     image = "chr", caption = "chr", page_number = "int",
-    alt_text = "chr" # 12.6
+    alt_text = "chr", # 12.6
+    image_file = "chr" # 12.6
   ),
   table = c(
     table_id = "int", label = "chr", section_id = "int", text_id = "int",
@@ -513,7 +514,7 @@
     affiliation = "ror",
     funding = c("funder_doi", "recipients"),
     bib = "relation",
-    figure = "alt_text",
+    figure = c("alt_text", "image_file"),
     table = "header_rows"
   ),
   tables = c("subject", "related", "contributor", "supplement", "review",
