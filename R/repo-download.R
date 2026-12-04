@@ -2831,13 +2831,15 @@ download_repo_files <- function(files,
     # repository's archive, matched by the path in each address, when the
     # archive is worth it (.storage_archive_skip(): enough files wanted, and
     # not much more data than they hold), else one by one.
-    gh_raw <- .github_raw_parts(files$file_url[remaining])
+    # the rows as they are now: `remaining` shrinks inside the loop
+    behind_rows <- remaining
+    gh_raw <- .github_raw_parts(files$file_url[behind_rows])
     behind <- !is.na(gh_raw$repo) &
-      !grepl("github\\.com", files$repo_url[remaining] %||% "", ignore.case = TRUE)
+      !grepl("github\\.com", files$repo_url[behind_rows] %||% "", ignore.case = TRUE)
     gh_key <- paste(gh_raw$repo, gh_raw$ref, sep = "@")
     for (key in unique(gh_key[behind])) {
       sel <- which(behind & gh_key == key)
-      ridx <- remaining[sel]
+      ridx <- behind_rows[sel]
       repo_name <- gh_raw$repo[sel[1]]
       zip_url <- sprintf("https://api.github.com/repos/%s/zipball/%s", repo_name,
                          utils::URLencode(gh_raw$ref[sel[1]], reserved = TRUE))

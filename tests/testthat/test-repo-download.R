@@ -1729,6 +1729,51 @@ test_that("download_repo_files fetches a GitHub repository behind an OSF project
   expect_length(one_by_one, 2)
 })
 
+test_that("two GitHub repositories behind OSF projects each get their own rows and paths", {
+  # the rows of the second repository were read from the list of rows still
+  # wanted after the first archive had shortened it: its files were matched
+  # to other files' paths, or its archive was never requested
+  behind <- function(osf, gh, prefix) {
+    x <- data.frame(
+      repo_url = osf,
+      file_name = sprintf("%s%02d.R", prefix, 1:60),
+      file_size = 2000, provider = "github", osf_node = sub(".*/", "", osf),
+      storage_size = 60 * 2000, storage_n = 60L, file_location = NA_character_)
+    x$file_path <- paste0("code/", x$file_name)
+    x$file_url <- paste0("https://raw.githubusercontent.com/", gh, "/main/", x$file_path)
+    x
+  }
+  files <- rbind(behind("https://osf.io/gh1d1", "lab/first", "a"),
+                 behind("https://osf.io/gh2d1", "lab/second", "b"))
+  for (r in unique(files$repo_url)) unlink(metacheck:::.repo_cache_subdir(r), recursive = TRUE)
+  calls <- list()
+  deliver_all <- TRUE
+  local_mocked_bindings(
+    .download_zip_to_cache = function(files, row_idx, zip_url, ..., rel_paths = NULL) {
+      calls[[length(calls) + 1L]] <<- list(url = zip_url, rows = row_idx, rel = rel_paths)
+      got <- if (deliver_all) row_idx else row_idx[1:30]
+      files$file_location[got] <- files$.cache_path[got]
+      files
+    },
+    .download_one = function(url, dest, ...) "not downloaded in this test",
+    .package = "metacheck"
+  )
+  # every archive delivers all its rows
+  dl <- suppressMessages(download_repo_files(files, max_file_size = 10, max_download_size = 100))
+  expect_equal(vapply(calls, `[[`, "", "url"),
+               sprintf("https://api.github.com/repos/lab/%s/zipball/main", c("first", "second")))
+  expect_equal(calls[[2]]$rows, 61:120)
+  expect_equal(calls[[2]]$rel, files$file_path[61:120])
+
+  # each archive delivers half of its rows
+  calls <- list(); deliver_all <- FALSE
+  dl <- suppressWarnings(suppressMessages(
+    download_repo_files(files, max_file_size = 10, max_download_size = 100)))
+  expect_length(calls, 2)
+  expect_equal(calls[[2]]$rows, 61:120)
+  expect_equal(calls[[2]]$rel, files$file_path[61:120])
+})
+
 # #508: the OSF moved its storage to Oracle, which refuses a pre-signed address
 # that also carries an Authorization header (HTTP 400). The token used to
 # follow every redirect (unrestricted_auth); now the first redirect, to the
