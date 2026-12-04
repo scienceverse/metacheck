@@ -128,13 +128,13 @@ read_stat_tables <- function(path) {
   doc <- tryCatch(xml2::read_html(hp[[1]]), error = function(e) NULL)
   if (is.null(doc)) return(list())
 
-  tables <- xml2::xml_find_all(doc, "//table")
+  tables <- .xml_all(doc, "//table")
   if (length(tables) == 0) return(list())
 
   out <- lapply(seq_along(tables), function(i) {
     tb <- tables[[i]]
     # The analysis heading: the nearest <h1>-<h4> that precedes this table.
-    heads <- xml2::xml_find_all(
+    heads <- .xml_all(
       tb, "preceding::*[self::h1 or self::h2 or self::h3 or self::h4]")
     analysis <- if (length(heads))
       trimws(xml2::xml_text(heads[[length(heads)]])) else NA_character_
@@ -579,13 +579,13 @@ read_stat_tables <- function(path) {
 # non-empty label. Data rows are the <td> rows; spacer (all-empty) columns are
 # dropped, and remaining columns aligned to the chosen header positionally.
 .stat_table_parse <- function(tb) {
-  rows <- xml2::xml_find_all(tb, ".//tr")
+  rows <- .xml_all(tb, ".//tr")
   if (length(rows) == 0) return(NULL)
 
-  row_cells <- lapply(rows, function(r) xml2::xml_find_all(r, "./th | ./td"))
+  row_cells <- lapply(rows, function(r) .xml_all(r, "./th | ./td"))
   is_th_row <- vapply(rows, function(r)
-    length(xml2::xml_find_all(r, "./td")) == 0 &&
-    length(xml2::xml_find_all(r, "./th")) > 0, logical(1))
+    length(.xml_all(r, "./td")) == 0 &&
+    length(.xml_all(r, "./th")) > 0, logical(1))
 
   # Expand one <tr>'s cells to a GRID vector, repeating each cell's text across
   # its colspan. JASP/jamovi headers use colspan=2 while data cells use colspan=1
@@ -1011,7 +1011,7 @@ read_stat_tables <- function(path) {
         doc <- tryCatch(
           xml2::read_html(paste(unlist(html), collapse = "")),
           error = function(e) NULL)
-        tbs <- if (!is.null(doc)) xml2::xml_find_all(doc, "//table") else NULL
+        tbs <- if (!is.null(doc)) .xml_all(doc, "//table") else NULL
         if (!is.null(tbs) && length(tbs)) {
           for (tb in tbs) {
             parsed <- tryCatch(.stat_table_parse(tb), error = function(e) NULL)

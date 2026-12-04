@@ -183,8 +183,8 @@
   # <code> node concatenates all descendant text regardless of how many spans
   # it is split across, so both shapes yield the same result: the chunk's
   # original plain-text source.
-  classic <- xml2::xml_find_all(doc, "//pre[@class='r']/code")
-  source_div_code <- xml2::xml_find_all(
+  classic <- .xml_all(doc, "//pre[@class='r']/code")
+  source_div_code <- .xml_all(
     doc, "//pre[contains(concat(' ', @class, ' '), ' sourceCode ')" |>
       paste0(" and contains(concat(' ', @class, ' '), ' r ')]/code"))
   chunks <- c(classic, source_div_code)

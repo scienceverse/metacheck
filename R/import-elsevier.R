@@ -42,7 +42,7 @@
 #' @noRd
 .els_text <- function(node, xpath = ".") {
   if (inherits(node, "xml_missing")) return("")
-  n <- xml2::xml_find_first(node, xpath)
+  n <- .xml_first(node, xpath)
   if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
 }
 
@@ -52,17 +52,17 @@
 #' nameend) and the order of the colspec elements, row spans from morerows.
 #' @noRd
 .els_cals_to_xhtml <- function(tgroup) {
-  cols <- xml2::xml_attr(xml2::xml_find_all(tgroup, "./colspec"), "colname")
-  for (entry in xml2::xml_find_all(tgroup, ".//entry")) {
+  cols <- xml2::xml_attr(.xml_all(tgroup, "./colspec"), "colname")
+  for (entry in .xml_all(tgroup, ".//entry")) {
     st <- match(xml2::xml_attr(entry, "namest"), cols)
     en <- match(xml2::xml_attr(entry, "nameend"), cols)
     if (!is.na(st) && !is.na(en) && en > st) xml2::xml_set_attr(entry, "colspan", en - st + 1)
     mr <- suppressWarnings(as.integer(xml2::xml_attr(entry, "morerows")))
     if (!is.na(mr) && mr > 0) xml2::xml_set_attr(entry, "rowspan", mr + 1)
-    xml2::xml_set_name(entry, if (length(xml2::xml_find_all(entry, "ancestor::thead"))) "th" else "td")
+    xml2::xml_set_name(entry, if (length(.xml_all(entry, "ancestor::thead"))) "th" else "td")
   }
-  for (row in xml2::xml_find_all(tgroup, ".//row")) xml2::xml_set_name(row, "tr")
-  xml2::xml_remove(xml2::xml_find_all(tgroup, "./colspec | ./spanspec"))
+  for (row in .xml_all(tgroup, ".//row")) xml2::xml_set_name(row, "tr")
+  xml2::xml_remove(.xml_all(tgroup, "./colspec | ./spanspec"))
   xml2::xml_set_name(tgroup, "table")
 }
 
@@ -73,32 +73,32 @@
 #' @noRd
 .els_rename <- function(art, kind) {
   ren <- function(xpath, name) {
-    for (n in xml2::xml_find_all(art, xpath)) xml2::xml_set_name(n, name)
+    for (n in .xml_all(art, xpath)) xml2::xml_set_name(n, name)
   }
   # formulas: displayed ones in <display>, the rest inline
-  for (f in xml2::xml_find_all(art, ".//formula")) {
+  for (f in .xml_all(art, ".//formula")) {
     disp <- identical(xml2::xml_name(xml2::xml_parent(f)), "display")
     xml2::xml_set_name(f, if (disp) "disp-formula" else "inline-formula")
   }
   # cross-references: JATS names the kind of target
-  for (x in xml2::xml_find_all(art, ".//cross-ref | .//cross-refs")) {
+  for (x in .xml_all(art, ".//cross-ref | .//cross-refs")) {
     rid <- strsplit(xml2::xml_attr(x, "refid") %||% "", "\\s+")[[1]]
     type <- unname(kind[rid[rid %in% names(kind)]])[1]
     xml2::xml_set_name(x, "xref")
     xml2::xml_set_attr(x, "rid", paste(rid, collapse = " "))
     if (!is.na(type %||% NA)) xml2::xml_set_attr(x, "ref-type", type)
   }
-  for (x in xml2::xml_find_all(art, ".//inter-ref")) {
+  for (x in .xml_all(art, ".//inter-ref")) {
     xml2::xml_set_name(x, "ext-link")
     xml2::xml_set_attr(x, "href", xml2::xml_attr(x, "xlink-href"))
   }
   # a non-breaking or thin space element is a space
-  for (x in xml2::xml_find_all(art, ".//hsp | .//vsp")) {
+  for (x in .xml_all(art, ".//hsp | .//vsp")) {
     xml2::xml_set_name(x, "x")
     xml2::xml_text(x) <- " "
   }
-  xml2::xml_remove(xml2::xml_find_all(art, ".//float-anchor | .//e-component | .//alt-text"))
-  for (tg in xml2::xml_find_all(art, ".//tgroup")) .els_cals_to_xhtml(tg)
+  xml2::xml_remove(.xml_all(art, ".//float-anchor | .//e-component | .//alt-text"))
+  for (tg in .xml_all(art, ".//tgroup")) .els_cals_to_xhtml(tg)
   ren(".//section", "sec")
   ren(".//section-title", "title")
   ren(".//para | .//simple-para | .//note-para", "p")
@@ -116,23 +116,23 @@
 #' @returns the JATS article as a string
 #' @noRd
 .elsevier_to_jats <- function(xml) {
-  core <- xml2::xml_find_first(xml, "//coredata")
-  art <- xml2::xml_find_first(xml, "//serial-item/*[1] | //nonserial-item/*[1]")
+  core <- .xml_first(xml, "//coredata")
+  art <- .xml_first(xml, "//serial-item/*[1] | //nonserial-item/*[1]")
   if (inherits(art, "xml_missing")) {
     stop("the Elsevier XML has no article text (originalText), only its metadata",
          call. = FALSE)
   }
-  head <- xml2::xml_find_first(art, "./head")
-  body <- xml2::xml_find_first(art, "./body")
-  tail <- xml2::xml_find_first(art, "./tail")
-  floats <- xml2::xml_find_first(art, "./floats")
+  head <- .xml_first(art, "./head")
+  body <- .xml_first(art, "./body")
+  tail <- .xml_first(art, "./tail")
+  floats <- .xml_first(art, "./floats")
   esc <- .tei_esc
   wrap <- function(tag, x) if (nzchar(x)) sprintf("<%s>%s</%s>", tag, esc(x), tag) else ""
   str <- function(nodes) paste(vapply(nodes, as.character, character(1)), collapse = "\n")
 
   # the kind of each id a cross-reference can point to
   kind_of <- function(xpath, type) {
-    ids <- xml2::xml_attr(xml2::xml_find_all(art, xpath), "id")
+    ids <- xml2::xml_attr(.xml_all(art, xpath), "id")
     stats::setNames(rep(type, length(ids)), ids)[!is.na(ids)]
   }
   kind <- c(kind_of(".//bib-reference", "bibr"), kind_of(".//figure", "fig"),
@@ -142,26 +142,26 @@
   # authors and affiliations (before renaming) ----
   contribs <- character(0)
   affs <- character(0)
-  for (g in xml2::xml_find_all(head, "./author-group")) {
-    group_affs <- xml2::xml_attr(xml2::xml_find_all(g, "./affiliation"), "id")
-    for (a in xml2::xml_find_all(g, "./affiliation")) {
+  for (g in .xml_all(head, "./author-group")) {
+    group_affs <- xml2::xml_attr(.xml_all(g, "./affiliation"), "id")
+    for (a in .xml_all(g, "./affiliation")) {
       txt <- .els_text(a, "./textfn")
       if (!nzchar(txt)) {
         tmp <- .xml_copy(a)
-        xml2::xml_remove(xml2::xml_find_all(tmp, "./label"))
+        xml2::xml_remove(.xml_all(tmp, "./label"))
         txt <- .tei_squish(xml2::xml_text(tmp))
       }
       affs <- c(affs, sprintf("<aff id=\"%s\">%s</aff>", .tei_attr(xml2::xml_attr(a, "id") %||% ""), esc(txt)))
     }
-    for (au in xml2::xml_find_all(g, "./author")) {
-      rid <- xml2::xml_attr(xml2::xml_find_all(au, "./cross-ref"), "refid")
+    for (au in .xml_all(g, "./author")) {
+      rid <- xml2::xml_attr(.xml_all(au, "./cross-ref"), "refid")
       rid <- unlist(strsplit(rid[!is.na(rid)], "\\s+"))
       # an author who points to none of the group's affiliations has them all
       if (!any(rid %in% group_affs)) rid <- c(rid, group_affs[!is.na(group_affs)])
       orcid <- xml2::xml_attr(au, "orcid") %||% NA_character_
       email <- .els_text(au, "./e-address[@type='email' or not(@type)]")
       # CRediT roles, with the vocabulary's link
-      roles <- vapply(xml2::xml_find_all(au, "./contributor-role"), \(r) {
+      roles <- vapply(.xml_all(au, "./contributor-role"), \(r) {
         uri <- xml2::xml_attr(r, "role")
         sprintf("<role%s>%s</role>",
                 if (!is.na(uri)) sprintf(" vocab-term-identifier=\"%s\"", .tei_attr(uri)) else "",
@@ -178,17 +178,17 @@
   }
 
   # references (before renaming) ----
-  refs <- vapply(xml2::xml_find_all(art, ".//bib-reference"), \(b) {
+  refs <- vapply(.xml_all(art, ".//bib-reference"), \(b) {
     id <- xml2::xml_attr(b, "id") %||% ""
     printed <- .els_text(b, "./source-text")
-    r <- xml2::xml_find_first(b, ".//reference")
+    r <- .xml_first(b, ".//reference")
     if (inherits(r, "xml_missing")) {
       other <- .els_text(b, ".//other-ref")
       if (!nzchar(other)) other <- printed
       return(sprintf("<ref id=\"%s\"><mixed-citation>%s</mixed-citation></ref>", .tei_attr(id), esc(other)))
     }
     persons <- function(xpath, type) {
-      p <- xml2::xml_find_all(r, xpath)
+      p <- .xml_all(r, xpath)
       if (!length(p)) return("")
       names <- vapply(p, \(x) {
         if (xml2::xml_name(x) == "collaboration") return(wrap("collab", .tei_squish(xml2::xml_text(x))))
@@ -197,9 +197,9 @@
       }, character(1))
       sprintf("<person-group person-group-type=\"%s\">%s</person-group>", type, paste(names, collapse = ""))
     }
-    host <- xml2::xml_find_first(r, "./host")
-    issue <- xml2::xml_find_first(host, "./issue")
-    book <- xml2::xml_find_first(host, "./edited-book | ./book")
+    host <- .xml_first(r, "./host")
+    issue <- .xml_first(host, "./issue")
+    book <- .xml_first(host, "./edited-book | ./book")
     is_journal <- !inherits(issue, "xml_missing")
     title <- .els_text(r, "./contribution/title/maintitle")
     source <- if (is_journal) {
@@ -211,7 +211,7 @@
     year <- .els_text(host, ".//date")
     doi <- .els_text(host, "./doi")
     if (!nzchar(doi)) doi <- .els_text(r, ".//doi")
-    url <- xml2::xml_attr(xml2::xml_find_first(r, ".//inter-ref"), "xlink-href")
+    url <- xml2::xml_attr(.xml_first(r, ".//inter-ref"), "xlink-href")
     cit <- paste0(
       sprintf("<element-citation publication-type=\"%s\">", if (is_journal) "journal" else if (!inherits(book, "xml_missing")) "book" else "other"),
       persons("./contribution/authors/author | ./contribution/authors/collaboration", "author"),
@@ -234,22 +234,22 @@
   }, character(1))
 
   # abstract and keywords (before renaming) ----
-  abstracts <- xml2::xml_find_all(head, "./abstract")
+  abstracts <- .xml_all(head, "./abstract")
   cls <- xml2::xml_attr(abstracts, "class")
   main <- abstracts[cls %in% c("author", NA)]
   if (!length(main)) main <- abstracts[!cls %in% c("author-highlights", "graphical", "teaser")]
-  keywords <- xml2::xml_find_all(head, "./keywords[not(@class) or @class='keyword']/keyword")
+  keywords <- .xml_all(head, "./keywords[not(@class) or @class='keyword']/keyword")
   kwd <- vapply(keywords, \(k) wrap("kwd", .tei_squish(xml2::xml_text(k))), character(1))
   # other keyword groups (JEL codes) are subject terms
-  other_kwd <- vapply(xml2::xml_find_all(head, "./keywords[@class and not(@class='keyword')]"), \(g) {
-    terms <- vapply(xml2::xml_find_all(g, "./keyword"), \(k) wrap("kwd", .tei_squish(xml2::xml_text(k))), "")
+  other_kwd <- vapply(.xml_all(head, "./keywords[@class and not(@class='keyword')]"), \(g) {
+    terms <- vapply(.xml_all(g, "./keyword"), \(k) wrap("kwd", .tei_squish(xml2::xml_text(k))), "")
     sprintf("<kwd-group kwd-group-type=\"%s\">%s</kwd-group>",
             .tei_attr(tolower(xml2::xml_attr(g, "class"))), paste(terms, collapse = ""))
   }, character(1))
 
   # dates, copyright, handling editor, funders (before renaming) ----
   date_xml <- function(name, type) {
-    d <- xml2::xml_find_all(head, paste0("./", name))
+    d <- .xml_all(head, paste0("./", name))
     if (!length(d)) return("")
     d <- d[[length(d)]] # the last revision
     y <- xml2::xml_attr(d, "year")
@@ -262,24 +262,24 @@
   history <- paste0(date_xml("date-received", "received"), date_xml("date-revised", "rev-recd"),
                     date_xml("date-accepted", "accepted"))
   if (nzchar(history)) history <- paste0("<history>", history, "</history>")
-  cr <- xml2::xml_find_first(art, "./item-info/copyright")
+  cr <- .xml_first(art, "./item-info/copyright")
   copyright <- paste0(
     wrap("copyright-statement", .els_text(core, "./copyright")),
     if (!inherits(cr, "xml_missing") && !is.na(xml2::xml_attr(cr, "year"))) wrap("copyright-year", xml2::xml_attr(cr, "year")) else "",
     if (!inherits(cr, "xml_missing")) wrap("copyright-holder", .tei_squish(xml2::xml_text(cr))) else "")
-  editors <- vapply(xml2::xml_find_all(head, "./miscellaneous"), \(m) {
+  editors <- vapply(.xml_all(head, "./miscellaneous"), \(m) {
     t <- .tei_squish(xml2::xml_text(m))
     if (!grepl("^(handling|associate|action|guest)? ?editor", t, ignore.case = TRUE)) return("")
     sprintf("<fn fn-type=\"edited-by\"><p>%s</p></fn>", esc(t))
   }, character(1))
   editors <- editors[nzchar(editors)]
-  funders <- vapply(xml2::xml_find_all(xml, "//funding-list/funding"), \(f) {
+  funders <- vapply(.xml_all(xml, "//funding-list/funding"), \(f) {
     name <- .els_text(f, "./funding-agency")
     if (!nzchar(name)) name <- .els_text(f, "./funding-agency-matched-string")
     if (!nzchar(name)) return("")
     # SciVal's funder ids are the Crossref Funder Registry's
     fid <- regmatches(.els_text(f, "./funding-agency-id"), regexpr("[0-9]{9,}$", .els_text(f, "./funding-agency-id")))
-    awards <- vapply(xml2::xml_find_all(f, "./funding-id"), \(a) wrap("award-id", .tei_squish(xml2::xml_text(a))), "")
+    awards <- vapply(.xml_all(f, "./funding-id"), \(a) wrap("award-id", .tei_squish(xml2::xml_text(a))), "")
     sprintf("<award-group><funding-source><institution-wrap><institution>%s</institution>%s</institution-wrap></funding-source>%s</award-group>",
             esc(name),
             if (length(fid)) sprintf("<institution-id institution-id-type=\"doi\">10.13039/%s</institution-id>", fid) else "",
@@ -289,12 +289,12 @@
   funding_xml <- if (length(funders)) paste0("<funding-group>", paste(funders, collapse = ""), "</funding-group>") else ""
 
   # declared section roles become JATS section types
-  for (s in xml2::xml_find_all(art, ".//section[@role]")) {
+  for (s in .xml_all(art, ".//section[@role]")) {
     xml2::xml_set_attr(s, "sec-type", xml2::xml_attr(s, "role"))
   }
   # supplementary components: their label and description, before the
   # renaming drops them from the text
-  supp <- vapply(xml2::xml_find_all(art, ".//e-component"), \(e) {
+  supp <- vapply(.xml_all(art, ".//e-component"), \(e) {
     sprintf("<supplementary-material>%s%s</supplementary-material>",
             wrap("label", .els_text(e, "./label")),
             if (nzchar(.els_text(e, "./alt-text"))) sprintf("<caption><p>%s</p></caption>", esc(.els_text(e, "./alt-text"))) else "")
@@ -303,8 +303,8 @@
   # the article's own elements, renamed to JATS ----
   .els_rename(art, kind)
   for (a in main) {
-    xml2::xml_remove(xml2::xml_find_all(a, "./title")) # "Abstract"
-    for (s in xml2::xml_find_all(a, "./abstract-sec")) xml2::xml_set_name(s, "sec")
+    xml2::xml_remove(.xml_all(a, "./title")) # "Abstract"
+    for (s in .xml_all(a, "./abstract-sec")) xml2::xml_set_name(s, "sec")
   }
   abstract <- if (length(main)) {
     paste0("<abstract>", paste(vapply(xml2::xml_children(main[[1]]), as.character, character(1)), collapse = ""), "</abstract>")
@@ -319,18 +319,18 @@
       as.character(n)
     }, character(1))
   }
-  back <- c(back, stmt(xml2::xml_find_all(art, ".//data-availability"), "data-availability"))
-  back <- c(back, stmt(xml2::xml_find_all(art, ".//conflict-of-interest"), "COI-statement"))
-  for (a in xml2::xml_find_all(art, ".//acknowledgment")) {
+  back <- c(back, stmt(.xml_all(art, ".//data-availability"), "data-availability"))
+  back <- c(back, stmt(.xml_all(art, ".//conflict-of-interest"), "COI-statement"))
+  for (a in .xml_all(art, ".//acknowledgment")) {
     xml2::xml_set_name(a, "ack")
     back <- c(back, as.character(a))
   }
-  for (ap in xml2::xml_find_all(art, ".//appendices")) {
-    for (s in xml2::xml_find_all(ap, "./sec")) xml2::xml_set_name(s, "app")
+  for (ap in .xml_all(art, ".//appendices")) {
+    for (s in .xml_all(ap, "./sec")) xml2::xml_set_name(s, "app")
     xml2::xml_set_name(ap, "app-group")
     back <- c(back, as.character(ap))
   }
-  sections <- if (inherits(body, "xml_missing")) "" else str(xml2::xml_find_all(body, "./sections/*"))
+  sections <- if (inherits(body, "xml_missing")) "" else str(.xml_all(body, "./sections/*"))
 
   # floats ----
   fig_tab <- if (inherits(floats, "xml_missing")) list() else xml2::xml_children(floats)
@@ -338,14 +338,14 @@
     name <- xml2::xml_name(f)
     id <- .tei_attr(xml2::xml_attr(f, "id") %||% "")
     label <- .els_text(f, "./label")
-    cap <- xml2::xml_find_first(f, "./caption")
+    cap <- .xml_first(f, "./caption")
     cap <- if (inherits(cap, "xml_missing")) "" else paste0("<caption>", paste(vapply(xml2::xml_children(cap), as.character, character(1)), collapse = ""), "</caption>")
     if (name == "figure") {
       return(sprintf("<fig id=\"%s\">%s%s</fig>", id, wrap("label", label), cap))
     }
     if (name == "table") {
-      tab <- xml2::xml_find_first(f, "./table")
-      foot <- xml2::xml_find_all(f, "./legend | ./fn")
+      tab <- .xml_first(f, "./table")
+      foot <- .xml_all(f, "./legend | ./fn")
       foot <- if (length(foot)) {
         paste0("<table-wrap-foot>", paste(vapply(foot, \(x) {
           xml2::xml_set_name(x, "fn")
@@ -370,7 +370,7 @@
     sprintf("<pub-date pub-type=\"ppub\"><day>%s</day><month>%s</month><year>%s</year></pub-date>",
             substr(date, 9, 10), substr(date, 6, 7), substr(date, 1, 4))
   } else ""
-  title_node <- xml2::xml_find_first(head, "./title")
+  title_node <- .xml_first(head, "./title")
   title <- if (inherits(title_node, "xml_missing")) esc(ct("title")) else
     paste(vapply(xml2::xml_contents(title_node), as.character, character(1)), collapse = "")
   front <- paste0(

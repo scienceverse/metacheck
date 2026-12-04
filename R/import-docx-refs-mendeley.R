@@ -23,7 +23,7 @@
 #' @returns a parsed JSON list, or NULL if not a Mendeley Cite citation
 #' @noRd
 .mendeley_parse_sdt_citation <- function(sdt_node) {
-  tag_node <- xml2::xml_find_first(sdt_node, ".//tag")
+  tag_node <- .xml_first(sdt_node, ".//tag")
   if (inherits(tag_node, "xml_missing")) return(NULL)
   tag_val <- xml2::xml_attr(tag_node, "w-val")
   if (is.na(tag_val) || !grepl("^MENDELEY_CITATION_v3_", tag_val)) return(NULL)

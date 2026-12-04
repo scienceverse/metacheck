@@ -16,7 +16,7 @@
 .html_to_bibr12 <- function(xml_path) {
   txt <- .xml_text_utf8(xml_path)
   html <- xml2::read_html(txt, options = c("RECOVER", "NOERROR", "NOWARNING", "HUGE"))
-  body <- xml2::xml_find_first(html, "//body")
+  body <- .xml_first(html, "//body")
   if (inherits(body, "xml_missing")) body <- xml2::xml_root(html)
   page_text <- .tei_squish(xml2::xml_text(body))
   if (nchar(page_text) < 2000 && grepl("\\b(404|403|500|not found|forbidden|access denied|error|no encontrad|n\u00E3o encontrad|unauthori[sz]ed)\\b",
@@ -26,7 +26,7 @@
   meta_tag <- function(names) {
     v <- character(0)
     for (n in names) {
-      v <- c(v, xml2::xml_attr(xml2::xml_find_all(html, sprintf(
+      v <- c(v, xml2::xml_attr(.xml_all(html, sprintf(
         "//meta[translate(@name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')='%s']", tolower(n))), "content"))
     }
     .tei_squish(v[!is.na(v) & nzchar(trimws(v))])
@@ -54,25 +54,25 @@
         t <- inl(ch)
         if (nzchar(.blk_plain(t))) add(.blk_p(t))
       } else if (nm %in% c("ul", "ol")) {
-        items <- vapply(xml2::xml_find_all(ch, "./li"), inl, "")
+        items <- vapply(.xml_all(ch, "./li"), inl, "")
         items <- items[nzchar(items)]
         if (length(items)) add(.blk_list(as.list(items), ordered = nm == "ol"))
       } else if (nm == "dl") {
-        dts <- xml2::xml_find_all(ch, "./dt")
-        items <- vapply(dts, \(d) paste0(inl(d), ": ", inl(xml2::xml_find_first(d, "following-sibling::dd[1]"))), "")
+        dts <- .xml_all(ch, "./dt")
+        items <- vapply(dts, \(d) paste0(inl(d), ": ", inl(.xml_first(d, "following-sibling::dd[1]"))), "")
         if (length(items)) add(.blk_list(as.list(items)))
       } else if (nm == "table") {
-        rows <- lapply(xml2::xml_find_all(ch, ".//tr"), \(r) vapply(xml2::xml_find_all(r, "./td | ./th"), inl, ""))
-        cap <- xml2::xml_find_first(ch, "./caption")
+        rows <- lapply(.xml_all(ch, ".//tr"), \(r) vapply(.xml_all(r, "./td | ./th"), inl, ""))
+        cap <- .xml_first(ch, "./caption")
         add(.blk_table(rows, if (inherits(cap, "xml_missing")) "" else inl(cap),
-                       length(xml2::xml_find_all(ch, ".//thead/tr"))))
+                       length(.xml_all(ch, ".//thead/tr"))))
       } else if (nm == "figure") {
-        cap <- xml2::xml_find_first(ch, ".//figcaption")
+        cap <- .xml_first(ch, ".//figcaption")
         if (!inherits(cap, "xml_missing")) add(.blk_fig(inl(cap)))
       } else {
         # a container: its own text (written without <p>) is a paragraph
         kids <- tolower(xml2::xml_name(xml2::xml_children(ch)))
-        own <- xml2::xml_text(xml2::xml_find_all(ch, "./text()"))
+        own <- xml2::xml_text(.xml_all(ch, "./text()"))
         if (any(nzchar(trimws(own))) && !any(kids %in% block_names)) {
           t <- inl(ch)
           if (nzchar(.blk_plain(t))) add(.blk_p(t))
@@ -106,7 +106,7 @@
     version = "html"
   )
   if (!nzchar(meta$title)) {
-    t <- xml2::xml_text(xml2::xml_find_first(html, "//head/title"))
+    t <- xml2::xml_text(.xml_first(html, "//head/title"))
     if (!is.na(t)) meta$title <- .tei_squish(t)
   }
   # the references the page lists as meta tags replace those in its text

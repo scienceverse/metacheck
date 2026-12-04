@@ -730,9 +730,9 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   html <- xml2::read_html(page_text, encoding = "UTF-8")
 
   # get file list
-  file_names <- xml2::xml_find_all(html, "//p [@class='file_name']") |>
+  file_names <- .xml_all(html, "//p [@class='file_name']") |>
     xml2::xml_text()
-  # filedesc <- xml2::xml_find_all(html, "//p [@class='preview_link']") |> # blocked out, seems gone after website redesign?
+  # filedesc <- .xml_all(html, "//p [@class='preview_link']") |> # blocked out, seems gone after website redesign?
   #   xml2::xml_text()
   # filedesc <- filedesc[filedesc!=""]
 
@@ -741,7 +741,7 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   # file_name <p> tags above, so they're paired positionally. These file_ids
   # (plus box_id and reference below) are what download_files.php needs to
   # generate the zip -- see rbox_file_download().
-  file_ids <- xml2::xml_find_all(
+  file_ids <- .xml_all(
     html, "//input[@type='checkbox'][starts-with(@name, 'file')]"
   ) |>
     xml2::xml_attr("value")
@@ -753,13 +753,13 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   )
   obj$files <- list(file_list)
 
-  obj$box_id <- xml2::xml_find_first(html, "//input[@id='box_id']") |>
+  obj$box_id <- .xml_first(html, "//input[@id='box_id']") |>
     xml2::xml_attr("value")
-  obj$reference <- xml2::xml_find_first(html, "//input[@id='reference']") |>
+  obj$reference <- .xml_first(html, "//input[@id='reference']") |>
     xml2::xml_attr("value")
 
   # get info from bottom table
-  body <- xml2::xml_find_all(html, "//body") |>
+  body <- .xml_all(html, "//body") |>
     rvest::html_text2() # xml2::xml_text()
 
   # section borders

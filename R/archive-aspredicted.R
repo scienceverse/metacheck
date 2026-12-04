@@ -437,7 +437,7 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
   html <- httr2::resp_body_string(resp) |>
     xml2::read_html()
 
-  body <- xml2::xml_find_all(html, "//body") |>
+  body <- .xml_all(html, "//body") |>
     rvest::html_text2() # xml2::xml_text()
 
   if (grepl("CLICK after solving captcha", body, fixed = TRUE)) {
@@ -446,7 +446,7 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
     return(obj)
   }
 
-  obj$AP_title <- xml2::xml_find_first(html, "//h3 //b //i") |>
+  obj$AP_title <- .xml_first(html, "//h3 //b //i") |>
     xml2::xml_text()
 
   # Section headings, in the wording of version 2.00 and, where it differs,

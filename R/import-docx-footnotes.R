@@ -17,12 +17,12 @@
 .docx_note_blocks <- function(footnotes_xml, endnotes_xml, links) {
   one_part <- function(part, tag) {
     if (is.null(part)) return(list())
-    nodes <- xml2::xml_find_all(part, paste0(".//", tag, "[not(@w-type)]"))
+    nodes <- .xml_all(part, paste0(".//", tag, "[not(@w-type)]"))
     blocks <- list()
     for (n in nodes) {
       id <- suppressWarnings(as.integer(xml2::xml_attr(n, "w-id")))
       if (is.na(id) || id < 1L) next
-      txt <- .tei_squish(paste(vapply(xml2::xml_find_all(n, ".//p"), \(p) .word_inline(p, links), ""), collapse = " "))
+      txt <- .tei_squish(paste(vapply(.xml_all(n, ".//p"), \(p) .word_inline(p, links), ""), collapse = " "))
       if (nzchar(.blk_plain(txt))) blocks[[length(blocks) + 1L]] <- .blk_note(txt, as.character(id))
     }
     blocks

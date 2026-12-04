@@ -341,14 +341,14 @@
   # MathML elements keep their mml: prefix when the namespaces are stripped,
   # so they are found by their local name
   math <- if (xml2::xml_name(node) == "math") node else
-    xml2::xml_find_first(node, ".//*[local-name()='math']")
+    .xml_first(node, ".//*[local-name()='math']")
   if (!inherits(math, "xml_missing")) return(.mathml_text(math))
-  tex <- xml2::xml_find_first(node, ".//*[local-name()='tex-math']")
+  tex <- .xml_first(node, ".//*[local-name()='tex-math']")
   if (!inherits(tex, "xml_missing")) return(.tei_squish(xml2::xml_text(tex)))
   # a formula printed as an image: its number ("1") is not its text
-  if (length(xml2::xml_find_all(node, "./label"))) {
+  if (length(.xml_all(node, "./label"))) {
     node <- .xml_copy(node)
-    xml2::xml_remove(xml2::xml_find_all(node, "./label"))
+    xml2::xml_remove(.xml_all(node, "./label"))
   }
   .tei_squish(xml2::xml_text(node))
 }
@@ -507,7 +507,7 @@
   # An element with running text, or with only inline elements (a funding
   # statement with links in it), is one paragraph.
   kids <- xml2::xml_children(node)
-  text_kids <- xml2::xml_find_all(node, "./text()")
+  text_kids <- .xml_all(node, "./text()")
   has_text <- any(nzchar(trimws(xml2::xml_text(text_kids))))
   if (!length(kids) || has_text || !any(xml2::xml_name(kids) %in% .jats_blocks)) {
     m <- .tei_squish(.jats_inline(node, ids))
@@ -531,8 +531,8 @@
 #' @noRd
 .jats_head <- function(node, ids) {
   # a box has its title in its caption
-  title <- xml2::xml_find_first(node, "./title | ./caption/title")
-  label <- xml2::xml_find_first(node, "./label")
+  title <- .xml_first(node, "./title | ./caption/title")
+  label <- .xml_first(node, "./label")
   head <- if (inherits(title, "xml_missing")) "" else .tei_markup_text(.jats_inline(title, ids))
   n <- if (inherits(label, "xml_missing")) "" else .tei_squish(xml2::xml_text(label))
   # "1." is written n="1", as Grobid writes it: the full stop inside the
@@ -572,7 +572,7 @@
       flush()
       divs <- c(divs, .jats_flatten(ch, ids, .jats_head(ch, ids)))
       # paragraphs after a subsection stay under this section's title
-    } else if (name == "boxed-text" && length(xml2::xml_find_all(ch, "./sec"))) {
+    } else if (name == "boxed-text" && length(.xml_all(ch, "./sec"))) {
       # a box with sections of its own (PLOS, eLife's appendices): read as a
       # section under the box's title. As a block of paragraphs its sections
       # were skipped with all their text (235 of 14,228 files).
@@ -655,12 +655,12 @@
 #' @noRd
 .jats_table_tei <- function(table, ids) {
   if (inherits(table, "xml_missing")) return("")
-  rows <- xml2::xml_find_all(table, ".//tr")
+  rows <- .xml_all(table, ".//tr")
   if (!length(rows)) return("")
   grid <- list()
   pending <- list() # column -> list(text, rows left) for row spans
   for (r in seq_along(rows)) {
-    cells <- xml2::xml_find_all(rows[[r]], "./th | ./td")
+    cells <- .xml_all(rows[[r]], "./th | ./td")
     out <- character(0)
     col <- 1L
     place <- function() {
@@ -751,16 +751,16 @@
 #' @returns `art`, invisibly
 #' @noRd
 .jats_fn_titles <- function(art) {
-  fns <- xml2::xml_find_all(art, paste0(
+  fns <- .xml_all(art, paste0(
     "//fn[not(ancestor::table-wrap-foot) and not(ancestor::table-wrap)]",
     "[not(./label) and not(./title)]"))
   for (f in fns) {
-    b <- xml2::xml_find_first(f, paste0(
+    b <- .xml_first(f, paste0(
       "./p[1]/*[1][self::bold or self::italic]",
       "[not(preceding-sibling::text()[normalize-space()])]"))
     if (inherits(b, "xml_missing")) next
     lab <- .tei_squish(xml2::xml_text(b))
-    after <- xml2::xml_find_first(b, "following-sibling::node()[1][self::text()]")
+    after <- .xml_first(b, "following-sibling::node()[1][self::text()]")
     colon_after <- !inherits(after, "xml_missing") && grepl("^\\s*:", xml2::xml_text(after))
     if (!grepl(":$", lab) && !colon_after) next
     lab <- .tei_squish(sub(":$", "", lab))
@@ -768,7 +768,7 @@
     # a footnote of type "other" at the end of the article is kept under its
     # label, whatever the label names (see .jats_to_tei())
     back_other <- identical(tolower(xml2::xml_attr(f, "fn-type")), "other") &&
-      length(xml2::xml_find_all(f, "ancestor::fn-group[parent::back]")) > 0
+      length(.xml_all(f, "ancestor::fn-group[parent::back]")) > 0
     if (!back_other && .jats_back_type("", lab) == "annex" && is.na(.jats_extra_statement(lab))) next
     if (colon_after) xml2::xml_text(after) <- sub("^\\s*:", "", xml2::xml_text(after))
     xml2::xml_remove(b)
@@ -784,24 +784,24 @@
 #' @returns TEI markup
 #' @noRd
 .jats_bibl <- function(ref, id) {
-  cit <- xml2::xml_find_first(ref, ".//element-citation | .//mixed-citation | .//citation | .//nlm-citation")
+  cit <- .xml_first(ref, ".//element-citation | .//mixed-citation | .//citation | .//nlm-citation")
   if (inherits(cit, "xml_missing")) cit <- ref
   ptype <- tolower(xml2::xml_attr(cit, "publication-type") %||%
                      xml2::xml_attr(cit, "citation-type") %||% "")
   if (is.na(ptype)) ptype <- ""
   one <- function(xpath) {
-    n <- xml2::xml_find_first(cit, xpath)
+    n <- .xml_first(cit, xpath)
     if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
   }
   persons <- function(xpath) {
-    nodes <- xml2::xml_find_all(cit, xpath)
+    nodes <- .xml_all(cit, xpath)
     vapply(nodes, \(p) {
       if (xml2::xml_name(p) == "collab") {
         return(sprintf("<persName><surname>%s</surname></persName>",
                        .tei_esc(.tei_squish(xml2::xml_text(p)))))
       }
-      sur <- .tei_squish(xml2::xml_text(xml2::xml_find_first(p, "./surname")))
-      giv <- .tei_squish(xml2::xml_text(xml2::xml_find_first(p, "./given-names")))
+      sur <- .tei_squish(xml2::xml_text(.xml_first(p, "./surname")))
+      giv <- .tei_squish(xml2::xml_text(.xml_first(p, "./given-names")))
       if (is.na(sur) || !nzchar(sur)) sur <- .tei_squish(xml2::xml_text(p))
       if (is.na(giv)) giv <- ""
       sprintf("<persName><forename>%s</forename><surname>%s</surname></persName>",
@@ -836,7 +836,7 @@
   publisher <- one("./publisher-name")
   doi <- one(".//pub-id[@pub-id-type='doi'] | .//object-id[@pub-id-type='doi']")
   if (!nzchar(doi)) {
-    links <- xml2::xml_find_all(cit, ".//ext-link | .//uri")
+    links <- .xml_all(cit, ".//ext-link | .//uri")
     hrefs <- c(xml2::xml_attr(links, "href"), xml2::xml_text(links))
     hit <- regmatches(hrefs, regexpr("10\\.[0-9]{4,}/[^[:space:]]+", hrefs))
     if (length(hit)) doi <- hit[[1]]
@@ -851,7 +851,7 @@
   # parts, joined in the order of an APA reference; the printed text itself
   # when the file gives it as a second citation (Elsevier)
   raw <- .tei_squish(.jats_spaced_text(cit))
-  printed <- xml2::xml_find_first(ref, "./mixed-citation[@specific-use='source-text']")
+  printed <- .xml_first(ref, "./mixed-citation[@specific-use='source-text']")
   if (!inherits(printed, "xml_missing")) {
     raw <- .tei_squish(xml2::xml_text(printed))
   } else if (xml2::xml_name(cit) == "element-citation") {
@@ -906,7 +906,7 @@
 .jats_aff_text <- function(aff) {
   aff <- .xml_copy(aff)
   # the institution's identifiers (ROR, Ringgold) are not part of its name
-  xml2::xml_remove(xml2::xml_find_all(aff, ".//label | .//sup[not(ancestor::institution)] | .//institution-id"))
+  xml2::xml_remove(.xml_all(aff, ".//label | .//sup[not(ancestor::institution)] | .//institution-id"))
   parts <- xml2::xml_children(aff)
   named <- parts[xml2::xml_name(parts) %in% c("institution", "institution-wrap",
                                               "addr-line", "city", "state",
@@ -928,17 +928,17 @@
   # the article itself: at the root, or (efetch's <pmc-articleset>) its only
   # child; a document whose root is already <article> (the ordinary case)
   # does not pay for the slower //article search
-  art <- xml2::xml_find_first(xml, "/article")
-  if (inherits(art, "xml_missing")) art <- xml2::xml_find_first(xml, "//article")
+  art <- .xml_first(xml, "/article")
+  if (inherits(art, "xml_missing")) art <- .xml_first(xml, "//article")
   if (inherits(art, "xml_missing")) art <- xml2::xml_root(xml)
-  front <- xml2::xml_find_first(art, "./front")
-  meta_node <- xml2::xml_find_first(front, "./article-meta")
-  journal_node <- xml2::xml_find_first(front, "./journal-meta")
-  body <- xml2::xml_find_first(art, "./body")
-  back <- xml2::xml_find_first(art, "./back")
+  front <- .xml_first(art, "./front")
+  meta_node <- .xml_first(front, "./article-meta")
+  journal_node <- .xml_first(front, "./journal-meta")
+  body <- .xml_first(art, "./body")
+  back <- .xml_first(art, "./back")
   m1 <- function(node, xpath) {
     if (inherits(node, "xml_missing")) return("")
-    n <- xml2::xml_find_first(node, xpath)
+    n <- .xml_first(node, xpath)
     if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
   }
 
@@ -947,14 +947,14 @@
   # responses PLOS and eLife add as sub-articles
   own <- "[not(ancestor::sub-article) and not(ancestor::response)]"
   in_supp <- "[not(ancestor::supplementary-material)]"
-  figs <- xml2::xml_find_all(art, paste0("//fig", in_supp, own))
-  tabs <- xml2::xml_find_all(art, paste0("//table-wrap", in_supp, own))
-  refs <- xml2::xml_find_all(art, paste0("//ref-list//ref", own))
-  fns <- xml2::xml_find_all(art, paste0("//fn[not(ancestor::table-wrap-foot) and not(ancestor::table-wrap)]", own))
+  figs <- .xml_all(art, paste0("//fig", in_supp, own))
+  tabs <- .xml_all(art, paste0("//table-wrap", in_supp, own))
+  refs <- .xml_all(art, paste0("//ref-list//ref", own))
+  fns <- .xml_all(art, paste0("//fn[not(ancestor::table-wrap-foot) and not(ancestor::table-wrap)]", own))
   fn_type <- tolower(xml2::xml_attr(fns, "fn-type"))
   fn_label <- vapply(fns, \(f) m1(f, "./label | ./title"), character(1))
   in_notes <- vapply(fns, \(f) {
-    length(xml2::xml_find_all(f, "ancestor::author-notes | ancestor::fn-group[parent::back]")) > 0
+    length(.xml_all(f, "ancestor::author-notes | ancestor::fn-group[parent::back]")) > 0
   }, logical(1))
   # a statement (conflicts, funding, contributions...): back matter; any
   # other footnote is a footnote. Only the type the publisher declares or
@@ -985,7 +985,7 @@
   # list of the authors' ORCIDs stays out: they are given with the authors
   # (516 of 517 in 265 files).
   in_back <- vapply(fns, \(f) {
-    length(xml2::xml_find_all(f, "ancestor::fn-group[parent::back]")) > 0
+    length(.xml_all(f, "ancestor::fn-group[parent::back]")) > 0
   }, logical(1))
   back_other <- in_back & fn_type %in% "other" & !is_stmt &
     is.na(xml2::xml_attr(fns, "custom-type")) & !grepl("^orcid", tolower(fn_label))
@@ -998,7 +998,7 @@
     jid <- xml2::xml_attr(nodes, "id")
     # APA puts a reference's id on its citation, not on <ref>
     inner <- vapply(nodes, \(n) {
-      xml2::xml_attr(xml2::xml_find_first(n, "./*[@id]"), "id") %||% NA_character_
+      xml2::xml_attr(.xml_first(n, "./*[@id]"), "id") %||% NA_character_
     }, character(1))
     jid[is.na(jid)] <- inner[is.na(jid)]
     tid <- paste0(prefix, seq_along(nodes) - 1L)
@@ -1013,13 +1013,13 @@
   if (nzchar(subtitle)) title <- paste0(sub("[:.]$", "", title), ": ", subtitle)
   doi <- m1(meta_node, "./article-id[@pub-id-type='doi']")
 
-  affs <- xml2::xml_find_all(art, paste0("//aff[not(ancestor::ref-list)]", own))
+  affs <- .xml_all(art, paste0("//aff[not(ancestor::ref-list)]", own))
   aff_text <- stats::setNames(vapply(affs, .jats_aff_text, character(1)),
                               xml2::xml_attr(affs, "id"))
   corresp_email <- m1(meta_node, ".//author-notes//email | .//corresp//email")
-  contribs <- xml2::xml_find_all(meta_node, ".//contrib-group/contrib[not(@contrib-type) or @contrib-type='author']")
+  contribs <- .xml_all(meta_node, ".//contrib-group/contrib[not(@contrib-type) or @contrib-type='author']")
   authors <- vapply(contribs, \(cb) {
-    nm <- xml2::xml_find_first(cb, "./name | ./string-name | ./name-alternatives/name")
+    nm <- .xml_first(cb, "./name | ./string-name | ./name-alternatives/name")
     if (inherits(nm, "xml_missing")) return("") # a group author
     given <- m1(nm, "./given-names")
     family <- m1(nm, "./surname")
@@ -1028,11 +1028,11 @@
     if (!nzchar(email) && identical(xml2::xml_attr(cb, "corresp"), "yes")) email <- corresp_email
     orcid <- m1(cb, "./contrib-id[@contrib-id-type='orcid']")
     # a link to the affiliation, or (APA) the author's own rid attribute
-    rid <- c(xml2::xml_attr(xml2::xml_find_all(cb, "./xref[@ref-type='aff']"), "rid"),
+    rid <- c(xml2::xml_attr(.xml_all(cb, "./xref[@ref-type='aff']"), "rid"),
              xml2::xml_attr(cb, "rid"))
     rid <- unlist(strsplit(rid[!is.na(rid)], "\\s+"))
     aff <- unname(aff_text[rid[rid %in% names(aff_text)]])
-    own <- xml2::xml_find_first(cb, "./aff")
+    own <- .xml_first(cb, "./aff")
     if (!length(aff) && !inherits(own, "xml_missing")) aff <- .jats_aff_text(own)
     if (!length(aff) && length(aff_text) == 1) aff <- unname(aff_text)
     paste0(
@@ -1049,11 +1049,11 @@
 
   # the authors' keywords: a typed group (research organism, JEL codes, an
   # assessment's terms) holds subject terms (see .jats_extras())
-  kwd <- xml2::xml_find_all(meta_node, paste0(
+  kwd <- .xml_all(meta_node, paste0(
     ".//kwd-group[not(@kwd-group-type) or @kwd-group-type='author' or ",
     "@kwd-group-type='author-keywords' or @kwd-group-type='author-generated']/kwd"))
   keywords <- vapply(kwd, \(k) .tei_squish(xml2::xml_text(k)), character(1))
-  abstracts <- xml2::xml_find_all(meta_node, "./abstract")
+  abstracts <- .xml_all(meta_node, "./abstract")
   if (length(abstracts) > 1) {
     plain <- abstracts[is.na(xml2::xml_attr(abstracts, "abstract-type"))]
     abstracts <- if (length(plain)) plain else abstracts[1]
@@ -1068,7 +1068,7 @@
   # matter (see .statement_heading())
   body_stmts <- list()
   if (!inherits(body, "xml_missing")) {
-    for (s in xml2::xml_find_all(body, "./sec")) {
+    for (s in .xml_all(body, "./sec")) {
       type <- .statement_heading(.jats_head(s, ids)$head)
       if (is.na(type)) next
       body_stmts[[length(body_stmts) + 1L]] <- list(
@@ -1080,7 +1080,7 @@
 
   # floats ----
   caption_markup <- function(node) {
-    cap <- xml2::xml_find_first(node, "./caption")
+    cap <- .xml_first(node, "./caption")
     if (inherits(cap, "xml_missing")) return("")
     parts <- vapply(xml2::xml_children(cap), \(k) .tei_squish(.jats_inline(k, ids)), character(1))
     paste(parts[nzchar(parts)], collapse = " ")
@@ -1091,7 +1091,7 @@
     number <- sub("[.:]$", "", number)
     desc <- caption_markup(node)
     if (is_table) {
-      foot <- xml2::xml_find_all(node, "./table-wrap-foot//p | ./table-wrap-foot/fn[not(p)]")
+      foot <- .xml_all(node, "./table-wrap-foot//p | ./table-wrap-foot/fn[not(p)]")
       foot <- vapply(foot, \(f) .tei_squish(.jats_inline(f, ids)), character(1))
       if (length(foot)) desc <- paste(c(desc, foot[nzchar(foot)]), collapse = " ")
     }
@@ -1106,7 +1106,7 @@
             if (is_table) " type=\"table\"" else "",
             if (is_table) "tab_" else "fig_", i - 1L,
             .tei_esc(head), .tei_esc(number), desc,
-            if (is_table) .jats_table_tei(xml2::xml_find_first(node, ".//table"), ids) else "")
+            if (is_table) .jats_table_tei(.xml_first(node, ".//table"), ids) else "")
   }
   fig_tei <- vapply(seq_along(figs), \(i) float_tei(figs[[i]], i, FALSE), character(1))
   tab_tei <- vapply(seq_along(tabs), \(i) float_tei(tabs[[i]], i, TRUE), character(1))
@@ -1115,7 +1115,7 @@
   # a copy of an element without its label, to read its text
   without_label <- function(node) {
     tmp <- .xml_copy(node)
-    xml2::xml_remove(xml2::xml_find_all(tmp, "./label | ./title"))
+    xml2::xml_remove(.xml_all(tmp, "./label | ./title"))
     tmp
   }
   note_tei <- vapply(seq_along(notes), \(i) {
@@ -1155,22 +1155,22 @@
   # conflict-of-interest, data, preregistration and funding statements in one
   # such paragraph): an "Author Note", as Grobid reads the printed author note
   if (!inherits(meta_node, "xml_missing")) {
-    an <- xml2::xml_find_all(meta_node, "./author-notes/p")
+    an <- .xml_all(meta_node, "./author-notes/p")
     ps <- unlist(lapply(an, .jats_paragraphs, ids = ids))
     if (length(ps)) add_back("acknowledgement", list(list(head = "Author Note", n = "", ps = ps)))
   }
   # statements in the front matter: the funding statement, and named fields
   # (PLOS: "Data Availability") ----
   if (!inherits(meta_node, "xml_missing")) {
-    for (fs in xml2::xml_find_all(meta_node, ".//funding-group/funding-statement")) {
+    for (fs in .xml_all(meta_node, ".//funding-group/funding-statement")) {
       ps <- .jats_paragraphs(fs, ids)
       if (!length(ps)) ps <- paste0("<p>", .tei_squish(.jats_inline(fs, ids)), "</p>")
       add_back("funding", list(list(head = "Funding", n = "", ps = ps)))
     }
-    for (cm in xml2::xml_find_all(meta_node, ".//custom-meta")) {
+    for (cm in .xml_all(meta_node, ".//custom-meta")) {
       name <- m1(cm, "./meta-name")
       type <- .jats_back_type(xml2::xml_attr(cm, "id"), name)
-      value <- xml2::xml_find_first(cm, "./meta-value")
+      value <- .xml_first(cm, "./meta-value")
       if (type == "annex" || inherits(value, "xml_missing")) next
       m <- .tei_squish(.jats_inline(value, ids))
       if (nzchar(m)) add_back(type, list(list(head = name, n = "", ps = paste0("<p>", m, "</p>"))))
@@ -1194,7 +1194,7 @@
 
   # the metadata TEI has no place for ----
   pub_date <- function() {
-    dates <- xml2::xml_find_all(meta_node, "./pub-date")
+    dates <- .xml_all(meta_node, "./pub-date")
     if (!length(dates)) return(c(NA_character_, NA_character_))
     type <- paste(xml2::xml_attr(dates, "pub-type"), xml2::xml_attr(dates, "date-type"))
     pick <- order(!grepl("epub", type), !grepl("ppub|pub", type))[1]
@@ -1208,7 +1208,7 @@
     c(iso, if (nzchar(y)) y else NA_character_)
   }
   pd <- pub_date()
-  license <- xml2::xml_find_first(meta_node, ".//permissions/license")
+  license <- .xml_first(meta_node, ".//permissions/license")
   license_url <- if (inherits(license, "xml_missing")) "" else xml2::xml_attr(license, "href") %||% ""
   # <ali:license_ref>: xml_ns_strip() removes default namespaces only, so the
   # element keeps its prefix and is found by its local name (#743)
@@ -1299,8 +1299,8 @@
   # the article itself: at the root, or (efetch's <pmc-articleset>) its only
   # child; a document whose root is already <article> (the ordinary case)
   # does not pay for the slower //article search
-  art <- xml2::xml_find_first(xml, "/article")
-  if (inherits(art, "xml_missing")) art <- xml2::xml_find_first(xml, "//article")
+  art <- .xml_first(xml, "/article")
+  if (inherits(art, "xml_missing")) art <- .xml_first(xml, "//article")
   if (inherits(art, "xml_missing")) art <- xml2::xml_root(xml)
   no_ids <- list(bib = character(0), fig = character(0), tab = character(0),
                  foot = character(0))

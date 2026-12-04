@@ -35,17 +35,17 @@
         txt <- .tei_squish(.blk_inline(ch, rules))
         if (nzchar(.blk_plain(txt))) add(.blk_p(txt))
       } else if (nm == "L") {
-        items <- vapply(xml2::xml_find_all(ch, "./LI"), \(li) {
-          b <- xml2::xml_find_first(li, "./LBody")
+        items <- vapply(.xml_all(ch, "./LI"), \(li) {
+          b <- .xml_first(li, "./LBody")
           .tei_squish(.blk_inline(if (inherits(b, "xml_missing")) li else b, rules))
         }, "")
         if (length(items)) add(.blk_list(as.list(items[nzchar(items)])))
       } else if (nm == "Table") {
-        rows <- lapply(xml2::xml_find_all(ch, ".//TR"), \(r) {
-          vapply(xml2::xml_find_all(r, "./TH | ./TD"), \(c) .tei_squish(.blk_inline(c, rules)), "")
+        rows <- lapply(.xml_all(ch, ".//TR"), \(r) {
+          vapply(.xml_all(r, "./TH | ./TD"), \(c) .tei_squish(.blk_inline(c, rules)), "")
         })
-        if (length(rows)) add(.blk_table(rows, head_rows = sum(vapply(xml2::xml_find_all(ch, ".//TR"),
-          \(r) length(xml2::xml_find_all(r, "./TH")) > 0 && !length(xml2::xml_find_all(r, "./TD")), TRUE))))
+        if (length(rows)) add(.blk_table(rows, head_rows = sum(vapply(.xml_all(ch, ".//TR"),
+          \(r) length(.xml_all(r, "./TH")) > 0 && !length(.xml_all(r, "./TD")), TRUE))))
       } else {
         # Part, Sect, Art, Div, Span and other containers
         walk(ch)
@@ -54,10 +54,10 @@
   }
   walk(xml2::xml_root(xml))
   m1 <- function(xpath) {
-    n <- xml2::xml_find_first(xml, xpath)
+    n <- .xml_first(xml, xpath)
     if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
   }
-  creators <- vapply(xml2::xml_find_all(xml, "//xmpmeta//creator//li"), \(n) .tei_squish(xml2::xml_text(n)), "")
+  creators <- vapply(.xml_all(xml, "//xmpmeta//creator//li"), \(n) .tei_squish(xml2::xml_text(n)), "")
   meta <- list(title = m1("//xmpmeta//title//li"),
                authors = lapply(creators[nzchar(creators)], \(n) list(literal = n)),
                version = "acrobat-tagged-pdf")
@@ -80,7 +80,7 @@
                 skip = c("label", "graphic"), space = "br")
   inl <- function(n) .tei_squish(.blk_inline(n, rules))
   m1 <- function(node, xpath) {
-    n <- xml2::xml_find_first(node, xpath)
+    n <- .xml_first(node, xpath)
     if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
   }
   # body
@@ -90,7 +90,7 @@
     for (ch in xml2::xml_children(node)) {
       nm <- tolower(xml2::xml_name(ch))
       if (nm %in% c("sec", "subsec")) {
-        t <- xml2::xml_find_first(ch, "./sectitle")
+        t <- .xml_first(ch, "./sectitle")
         if (!inherits(t, "xml_missing")) add(.blk_h(inl(t), depth + 1L))
         walk(ch, depth + 1L)
       } else if (nm == "sectitle") {
@@ -99,46 +99,46 @@
         txt <- inl(ch)
         if (nzchar(.blk_plain(txt))) add(.blk_p(txt))
       } else if (nm == "list") {
-        items <- vapply(xml2::xml_find_all(ch, "./li"), inl, "")
+        items <- vapply(.xml_all(ch, "./li"), inl, "")
         if (length(items)) add(.blk_list(as.list(items)))
       } else if (nm %in% c("tabwrap", "table")) {
-        rows <- lapply(xml2::xml_find_all(ch, ".//tr"), \(r) vapply(xml2::xml_find_all(r, "./td | ./th"), inl, ""))
-        cap <- xml2::xml_find_first(ch, ".//caption")
+        rows <- lapply(.xml_all(ch, ".//tr"), \(r) vapply(.xml_all(r, "./td | ./th"), inl, ""))
+        cap <- .xml_first(ch, ".//caption")
         add(.blk_table(rows, if (inherits(cap, "xml_missing")) "" else inl(cap),
-                       length(xml2::xml_find_all(ch, ".//thead/tr"))))
+                       length(.xml_all(ch, ".//thead/tr"))))
       } else if (nm %in% c("figgrp", "fig")) {
-        cap <- xml2::xml_find_first(ch, ".//caption")
+        cap <- .xml_first(ch, ".//caption")
         if (!inherits(cap, "xml_missing")) add(.blk_fig(inl(cap)))
       } else {
         walk(ch, depth)
       }
     }
   }
-  body <- xml2::xml_find_first(root, ".//xmlbody")
+  body <- .xml_first(root, ".//xmlbody")
   walk(if (inherits(body, "xml_missing")) root else body, 0L)
-  refs <- vapply(xml2::xml_find_all(root, ".//refs/ref | .//ref[not(ancestor::refs)]"), \(r) {
+  refs <- vapply(.xml_all(root, ".//refs/ref | .//ref[not(ancestor::refs)]"), \(r) {
     tmp <- .xml_copy(r)
-    xml2::xml_remove(xml2::xml_find_all(tmp, "./label"))
+    xml2::xml_remove(.xml_all(tmp, "./label"))
     inl(tmp)
   }, "")
   lang <- xml2::xml_attr(root, "language") %NA% ""
-  abs_nodes <- xml2::xml_find_all(root, ".//xmlabstr | .//abstract")
+  abs_nodes <- .xml_all(root, ".//xmlabstr | .//abstract")
   abs_lang <- xml2::xml_attr(abs_nodes, "language")
   main <- abs_nodes[abs_lang %in% c(lang, NA)]
   if (!length(main)) main <- abs_nodes
   abstract <- if (length(main)) {
-    ps <- xml2::xml_find_all(main[[1]], ".//p")
+    ps <- .xml_all(main[[1]], ".//p")
     if (length(ps)) vapply(ps, inl, "") else inl(main[[1]])
   } else character(0)
-  kw_groups <- xml2::xml_find_all(root, ".//kwdgrp")
+  kw_groups <- .xml_all(root, ".//kwdgrp")
   kw_lang <- xml2::xml_attr(kw_groups, "language")
   kg <- kw_groups[kw_lang %in% c(lang, NA)]
   if (!length(kg)) kg <- kw_groups
-  aff <- stats::setNames(vapply(xml2::xml_find_all(root, ".//normaff | .//aff"), \(a) {
+  aff <- stats::setNames(vapply(.xml_all(root, ".//normaff | .//aff"), \(a) {
     t <- m1(a, "./orgname")
     if (nzchar(t)) paste(c(t, m1(a, "./city"), m1(a, "./country")), collapse = ", ") |> sub(pattern = "(, )+$", replacement = "") else .tei_squish(xml2::xml_text(a))
-  }, ""), xml2::xml_attr(xml2::xml_find_all(root, ".//normaff | .//aff"), "id"))
-  authors <- lapply(xml2::xml_find_all(root, ".//authors/pauthor | .//author[fname]"), \(a) {
+  }, ""), xml2::xml_attr(.xml_all(root, ".//normaff | .//aff"), "id"))
+  authors <- lapply(.xml_all(root, ".//authors/pauthor | .//author[fname]"), \(a) {
     rid <- strsplit(xml2::xml_attr(a, "rid") %NA% "", "\\s+")[[1]]
     list(given = m1(a, "./fname"), family = m1(a, "./surname"),
          orcid = xml2::xml_attr(a, "authorid") %NA% m1(a, "./authorid"),
@@ -149,9 +149,9 @@
   if (grepl("^[0-9]{8}$", date)) date <- sub("^([0-9]{4})([0-9]{2})([0-9]{2})$", "\\1-\\2-\\3", date)
   date <- sub("-00(-00)?$", "", date)
   meta <- list(
-    title_markup = { t <- xml2::xml_find_first(root, ".//doctitle"); if (inherits(t, "xml_missing")) NULL else inl(t) },
+    title_markup = { t <- .xml_first(root, ".//doctitle"); if (inherits(t, "xml_missing")) NULL else inl(t) },
     authors = authors, abstract = abstract[nzchar(.blk_plain(abstract))],
-    keywords = if (length(kg)) vapply(xml2::xml_find_all(kg[[1]], ".//kwd"), \(k) .tei_squish(xml2::xml_text(k)), "") else character(0),
+    keywords = if (length(kg)) vapply(.xml_all(kg[[1]], ".//kwd"), \(k) .tei_squish(xml2::xml_text(k)), "") else character(0),
     doi = m1(root, ".//doi"), journal = at("jtitle"), issn = if (nzchar(at("eissn"))) at("eissn") else at("issn"),
     publisher = at("pubname"), volume = at("volid"), issue = at("issueno"),
     fpage = at("fpage"), lpage = at("lpage"), date = date, language = lang,
@@ -236,11 +236,11 @@
 #' @noRd
 .pdf2xml_to_bibr12 <- function(xml_path) {
   xml <- .xml_read_plain(xml_path)
-  fonts <- xml2::xml_find_all(xml, "//fontspec")
+  fonts <- .xml_all(xml, "//fontspec")
   font_size <- stats::setNames(as.numeric(xml2::xml_attr(fonts, "size")), xml2::xml_attr(fonts, "id"))
-  pages <- xml2::xml_find_all(xml, "//page")
+  pages <- .xml_all(xml, "//page")
   d <- do.call(rbind, lapply(seq_along(pages), \(k) {
-    t <- xml2::xml_find_all(pages[[k]], ".//text")
+    t <- .xml_all(pages[[k]], ".//text")
     if (!length(t)) return(NULL)
     num <- function(a) suppressWarnings(as.numeric(xml2::xml_attr(t, a)))
     data.frame(page = k, x = num("left"), y = num("top"), w = num("width"),
@@ -258,16 +258,16 @@
 #' @noRd
 .aps_to_bibr12 <- function(xml_path) {
   xml <- .xml_read_plain(xml_path)
-  pages <- xml2::xml_find_all(xml, "//Page")
+  pages <- .xml_all(xml, "//Page")
   d <- do.call(rbind, lapply(seq_along(pages), \(k) {
-    g <- xml2::xml_find_all(pages[[k]], ".//Glyphs")
+    g <- .xml_all(pages[[k]], ".//Glyphs")
     if (!length(g)) return(NULL)
     tr <- strsplit(xml2::xml_attr(g, "RenderTransform") %||% rep("1 0 0 1 0 0", length(g)), "\\s+")
     num <- function(i) vapply(tr, \(v) suppressWarnings(as.numeric(v[i])), numeric(1))
-    size <- suppressWarnings(as.numeric(xml2::xml_attr(xml2::xml_find_first(g, "./Font"), "SizePoints")))
-    w <- suppressWarnings(as.numeric(xml2::xml_attr(xml2::xml_find_first(g, "./Size"), "Width")))
+    size <- suppressWarnings(as.numeric(xml2::xml_attr(.xml_first(g, "./Font"), "SizePoints")))
+    w <- suppressWarnings(as.numeric(xml2::xml_attr(.xml_first(g, "./Size"), "Width")))
     data.frame(page = k, x = num(5), y = num(6), w = w, size = size,
-               text = xml2::xml_text(xml2::xml_find_first(g, "./Text")))
+               text = xml2::xml_text(.xml_first(g, "./Text")))
   }))
   if (is.null(d)) stop("the page description holds no text", call. = FALSE)
   d$size[is.na(d$size)] <- stats::median(d$size, na.rm = TRUE)
@@ -283,9 +283,9 @@
 #' @noRd
 .ocr_lines_to_bibr12 <- function(xml_path) {
   xml <- .xml_read_plain(xml_path)
-  pars <- xml2::xml_find_all(xml, "//par")
+  pars <- .xml_all(xml, "//par")
   blocks <- lapply(pars, \(p) {
-    lines <- .tei_squish(xml2::xml_text(xml2::xml_find_all(p, ".//line | .//row")))
+    lines <- .tei_squish(xml2::xml_text(.xml_all(p, ".//line | .//row")))
     lines <- lines[nzchar(lines)]
     if (!length(lines)) return(NULL)
     txt <- lines[1]
@@ -304,7 +304,7 @@
 #' @noRd
 .segments_to_bibr12 <- function(xml_path) {
   xml <- .xml_read_plain(xml_path)
-  words <- xml2::xml_text(xml2::xml_find_all(xml, "//segment"))
+  words <- xml2::xml_text(.xml_all(xml, "//segment"))
   txt <- .tei_squish(paste(words, collapse = " "))
   if (!nzchar(txt)) stop("the file holds no words", call. = FALSE)
   # without lines or paragraphs, the text is split at the part names a
@@ -324,15 +324,15 @@
   xml <- .xml_read_plain(xml_path)
   rules <- list(italic = "i", bold = "b", sup = "sup", sub = "sub", skip = character(0), space = character(0))
   blocks <- list()
-  for (cell in xml2::xml_find_all(xml, "//Cell/Data")) {
-    for (b in xml2::xml_find_all(cell, ".//br")) xml2::xml_replace(b, xml2::read_xml("<x>@@PARA@@</x>"))
+  for (cell in .xml_all(xml, "//Cell/Data")) {
+    for (b in .xml_all(cell, ".//br")) xml2::xml_replace(b, xml2::read_xml("<x>@@PARA@@</x>"))
     pieces <- strsplit(.blk_inline(cell, rules), "@@PARA@@", fixed = TRUE)[[1]]
     for (p in pieces) {
       p <- .tei_squish(p)
       if (nzchar(.blk_plain(p))) blocks[[length(blocks) + 1L]] <- .blk_p(p)
     }
   }
-  title <- xml2::xml_text(xml2::xml_find_first(xml, "//DocumentProperties/Title"))
+  title <- xml2::xml_text(.xml_first(xml, "//DocumentProperties/Title"))
   if (is.na(title) || grepl("\\.(indd|docx?|pdf)\\s*$", title, ignore.case = TRUE)) title <- ""
   .blocks_to_bibr12(xml_path, blocks, list(title = title, version = "spreadsheet"), "spreadsheet")
 }

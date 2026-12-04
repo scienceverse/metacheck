@@ -50,7 +50,7 @@
 #' A text run (m:r/m:t) as mi/mn/mo tokens, one per run of the same kind
 #' @noRd
 .omml_add_run <- function(r_node, parent) {
-  text <- paste0(xml2::xml_text(xml2::xml_find_all(r_node, ".//t")), collapse = "")
+  text <- paste0(xml2::xml_text(.xml_all(r_node, ".//t")), collapse = "")
   if (!nzchar(text)) return(invisible(NULL))
   chars <- strsplit(text, "")[[1]]
   kind_of <- function(ch) if (grepl("^[0-9]$", ch)) "mn" else if (grepl("^[A-Za-z]$", ch)) "mi" else "mo"
@@ -66,15 +66,15 @@
 #' @noRd
 .omml_add_fraction <- function(f_node, parent) {
   mfrac <- xml2::xml_add_child(parent, "mfrac")
-  .omml_add_mrow_for(xml2::xml_find_first(f_node, "./num"), mfrac)
-  .omml_add_mrow_for(xml2::xml_find_first(f_node, "./den"), mfrac)
+  .omml_add_mrow_for(.xml_first(f_node, "./num"), mfrac)
+  .omml_add_mrow_for(.xml_first(f_node, "./den"), mfrac)
 }
 
 #' msub/msup/msubsup, each child wrapped in its own mrow
 #' @noRd
 .omml_add_script <- function(node, parent, mathml_tag, tags) {
   wrapper <- xml2::xml_add_child(parent, mathml_tag)
-  for (tag in tags) .omml_add_mrow_for(xml2::xml_find_first(node, paste0("./", tag)), wrapper)
+  for (tag in tags) .omml_add_mrow_for(.xml_first(node, paste0("./", tag)), wrapper)
 }
 
 #' @noRd
@@ -86,24 +86,24 @@
 #' A radical: msqrt when its degree is hidden or empty, mroot otherwise
 #' @noRd
 .omml_add_radical <- function(rad_node, parent) {
-  deg_hide <- xml2::xml_find_first(rad_node, "./radPr/degHide")
+  deg_hide <- .xml_first(rad_node, "./radPr/degHide")
   deg_hidden <- !inherits(deg_hide, "xml_missing") &&
     !xml2::xml_attr(deg_hide, "m-val") %in% c("0", "false")
-  deg_node <- xml2::xml_find_first(rad_node, "./deg")
+  deg_node <- .xml_first(rad_node, "./deg")
   # a plain square root's degree box is blank even when degHide is absent
   # or false (not every writer sets it)
   if (!deg_hidden) {
     deg_hidden <- inherits(deg_node, "xml_missing") ||
       !nzchar(trimws(xml2::xml_text(deg_node)))
   }
-  base_node <- xml2::xml_find_first(rad_node, "./e")
+  base_node <- .xml_first(rad_node, "./e")
   if (deg_hidden) {
     sqrt_node <- xml2::xml_add_child(parent, "msqrt")
     .omml_convert_children(base_node, sqrt_node)
   } else {
     root_node <- xml2::xml_add_child(parent, "mroot")
     .omml_add_mrow_for(base_node, root_node)
-    .omml_add_mrow_for(xml2::xml_find_first(rad_node, "./deg"), root_node)
+    .omml_add_mrow_for(.xml_first(rad_node, "./deg"), root_node)
   }
 }
 
@@ -111,10 +111,10 @@
 #' sign, places sub/sup as msubsup/msub/msup when shown
 #' @noRd
 .omml_add_nary <- function(nary_node, parent) {
-  chr_node <- xml2::xml_find_first(nary_node, "./naryPr/chr")
+  chr_node <- .xml_first(nary_node, "./naryPr/chr")
   op_char <- if (inherits(chr_node, "xml_missing")) intToUtf8(0x222b) else xml2::xml_attr(chr_node, "m-val")
-  sub_node <- xml2::xml_find_first(nary_node, "./sub")
-  sup_node <- xml2::xml_find_first(nary_node, "./sup")
+  sub_node <- .xml_first(nary_node, "./sub")
+  sup_node <- .xml_first(nary_node, "./sup")
   has_sub <- !inherits(sub_node, "xml_missing")
   has_sup <- !inherits(sup_node, "xml_missing")
   mrow <- xml2::xml_add_child(parent, "mrow")
@@ -134,19 +134,19 @@
   } else {
     xml2::xml_add_child(mrow, "mo", op_char)
   }
-  .omml_convert_children(xml2::xml_find_first(nary_node, "./e"), mrow)
+  .omml_convert_children(.xml_first(nary_node, "./e"), mrow)
 }
 
 #' A delimiter (m:d: parentheses/brackets around an expression)
 #' @noRd
 .omml_add_delimiter <- function(d_node, parent) {
-  beg_node <- xml2::xml_find_first(d_node, "./dPr/begChr")
-  end_node <- xml2::xml_find_first(d_node, "./dPr/endChr")
+  beg_node <- .xml_first(d_node, "./dPr/begChr")
+  end_node <- .xml_first(d_node, "./dPr/endChr")
   beg_char <- (if (inherits(beg_node, "xml_missing")) NA_character_ else xml2::xml_attr(beg_node, "m-val")) %NA% "("
   end_char <- (if (inherits(end_node, "xml_missing")) NA_character_ else xml2::xml_attr(end_node, "m-val")) %NA% ")"
   mrow <- xml2::xml_add_child(parent, "mrow")
   xml2::xml_add_child(mrow, "mo", beg_char)
-  for (e_node in xml2::xml_find_all(d_node, "./e")) .omml_add_mrow_for(e_node, mrow)
+  for (e_node in .xml_all(d_node, "./e")) .omml_add_mrow_for(e_node, mrow)
   xml2::xml_add_child(mrow, "mo", end_char)
 }
 

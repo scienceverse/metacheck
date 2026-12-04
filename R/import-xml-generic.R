@@ -119,7 +119,7 @@
   blocks <- list()
   add <- function(b) blocks[[length(blocks) + 1L]] <<- b
   # the units: elements with text of their own, outside another unit
-  units <- xml2::xml_find_all(xml, "//*[text()[normalize-space()]][not(ancestor::*[text()[normalize-space()]])]")
+  units <- .xml_all(xml, "//*[text()[normalize-space()]][not(ancestor::*[text()[normalize-space()]])]")
   for (u in units) {
     kind <- .generic_kind(xml2::xml_name(u))
     # the unit's own name, else its parent's ("<abstract><content>")

@@ -39,13 +39,13 @@
 #' @returns a list in the same shape `.zotero_csl_to_ref()` returns
 #' @noRd
 .endnote_record_to_ref <- function(record) {
-  authors <- lapply(xml2::xml_find_all(record, ".//contributors/authors/author"), \(a) {
+  authors <- lapply(.xml_all(record, ".//contributors/authors/author"), \(a) {
     parts <- strsplit(xml2::xml_text(a), ",\\s*")[[1]]
     list(family = parts[1] %||% NA_character_, given = if (length(parts) > 1) parts[2] else NA_character_,
          literal = NA_character_)
   })
   text1 <- function(xpath) {
-    n <- xml2::xml_find_first(record, xpath)
+    n <- .xml_first(record, xpath)
     if (inherits(n, "xml_missing")) NA_character_ else xml2::xml_text(n)
   }
   pages <- .docx_pages_split(text1(".//pages"))

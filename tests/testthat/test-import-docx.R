@@ -43,6 +43,8 @@ test_that(".docx_publication_type", {
   expect_equal(.docx_publication_type("JournalArticle"), "article-journal")
   expect_equal(.docx_publication_type("book-section"), "book")
   expect_equal(.docx_publication_type(NA_character_), NA_character_)
+  # a type that is not in the list is unknown, and does not stop the paper
+  expect_equal(.docx_publication_type("patent"), NA_character_)
 })
 
 test_that(".docx_ref_to_element_citation", {
@@ -353,4 +355,72 @@ test_that("the abstract is recognised by Quarto's own \"Abstract Title\" style n
   p <- .docx_to_bibr12(out)
   expect_equal(p$info$title, "The Real Title")
   expect_equal(p$info$abstract, "The abstract's own text.")
+})
+
+test_that("headings made by hand: a short bold or centred paragraph is a heading", {
+  para <- function(text, bold = FALSE, centred = FALSE, style = NULL) {
+    paste0("<w:p><w:pPr>", if (!is.null(style)) paste0("<w:pStyle w:val=\"", style, "\"/>"),
+           if (centred) "<w:jc w:val=\"center\"/>", "</w:pPr><w:r>",
+           if (bold) "<w:rPr><w:b/></w:rPr>", "<w:t>", text, "</w:t></w:r></w:p>")
+  }
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "word"), recursive = TRUE)
+  writeLines(paste0(
+    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>",
+    para("A Study of Headings Made by Hand", bold = TRUE, centred = TRUE),
+    para("Jane Doe", centred = TRUE),
+    para("Abstract", bold = TRUE),
+    para("The abstract's own text is one sentence long."),
+    para("Introduction", style = "Heading2"),
+    para("The introduction is not part of the abstract, although its heading has a lower level."),
+    para("Method", centred = TRUE),
+    para("Forty people took part in the study, which lasted an hour."),
+    para("Results", bold = TRUE),
+    para("The effect was large and in the direction that was predicted."),
+    para("A whole sentence in bold, which is too long to be a heading because it ends in a full stop.", bold = TRUE),
+    para("Daftar Pustaka", bold = TRUE),
+    para("Doe, J. (2020). A first article about headings. Journal of Tests, 1(2), 3-4."),
+    para("Smith, J. (2021). A second article about headings. Journal of Tests, 2(3), 5-6."),
+    "</w:body></w:document>"
+  ), file.path(tmp, "word", "document.xml"))
+  writeLines(paste0(
+    "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:style w:styleId=\"Heading2\" w:type=\"paragraph\"><w:name w:val=\"heading 2\"/></w:style>",
+    "</w:styles>"
+  ), file.path(tmp, "word", "styles.xml"))
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(p$info$input_format, "docx")
+  expect_equal(p$info$title, "A Study of Headings Made by Hand")
+  # the abstract ends at the next heading, whatever its level
+  expect_equal(p$info$abstract, "The abstract's own text is one sentence long.")
+  expect_true(all(c("Introduction", "Method", "Results") %in% p$section$header))
+  # the author's line above the abstract and the bold sentence are text
+  expect_false(any(grepl("Jane Doe|whole sentence", p$section$header)))
+  expect_true(any(grepl("whole sentence in bold", p$text$text)))
+  # the reference list under its Indonesian heading
+  expect_equal(nrow(p$bib), 2)
+})
+
+test_that("a reference list's heading is recognised in other languages", {
+  for (h in c("References", "REFERENCES CITED", "Daftar Pustaka", "Kaynak\u00e7a", "Bibliographie",
+              "Literaturverzeichnis", "\u53c2\u8003\u6587\u732e", "\u0421\u043f\u0438\u0441\u043e\u043a \u043b\u0438\u0442\u0435\u0440\u0430\u0442\u0443\u0440\u044b")) {
+    expect_equal(.blk_heading_kind(h), "references", info = h)
+  }
+  expect_equal(.blk_heading_kind("Abstrak"), "abstract")
+  expect_equal(.blk_heading_kind("Kata Kunci:"), "keywords")
+  expect_true(is.na(.blk_heading_kind("Pendahuluan")))
+})
+
+test_that("a search without namespaces gives what xml2's own search gives", {
+  doc <- .xml_read_plain(txt = "<w:a xmlns:w=\"urn:x\"><w:b w:val=\"1\"/><w:b w:val=\"2\"><w:c/></w:b></w:a>")
+  expect_equal(xml2::xml_attr(.xml_all(doc, ".//b"), "w-val"), c("1", "2"))
+  expect_equal(xml2::xml_attr(.xml_first(doc, ".//b[c]"), "w-val"), "2")
+  expect_s3_class(.xml_first(doc, ".//none"), "xml_missing")
+  expect_length(.xml_all(doc, ".//none"), 0)
 })

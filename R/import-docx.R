@@ -24,14 +24,14 @@
   parts <- .docx_read_parts(xml_path)
   if (is.null(parts$document)) stop("the Word file has no word/document.xml", call. = FALSE)
 
-  body <- xml2::xml_find_first(parts$document, ".//body")
+  body <- .xml_first(parts$document, ".//body")
   if (inherits(body, "xml_missing")) stop("the Word file has no body", call. = FALSE)
 
-  st <- if (is.null(parts$styles)) list() else xml2::xml_find_all(parts$styles, ".//style")
+  st <- if (is.null(parts$styles)) list() else .xml_all(parts$styles, ".//style")
   ids <- vapply(st, \(s) xml2::xml_attr(s, "w-styleId") %NA% "", "")
-  styles <- stats::setNames(vapply(st, \(s) tolower(xml2::xml_attr(xml2::xml_find_first(s, "./name"), "w-val") %NA% ""), ""), ids)
+  styles <- stats::setNames(vapply(st, \(s) tolower(xml2::xml_attr(.xml_first(s, "./name"), "w-val") %NA% ""), ""), ids)
   outline <- stats::setNames(vapply(st, \(s) {
-    suppressWarnings(as.integer(xml2::xml_attr(xml2::xml_find_first(s, "./pPr/outlineLvl"), "w-val")))
+    suppressWarnings(as.integer(xml2::xml_attr(.xml_first(s, "./pPr/outlineLvl"), "w-val")))
   }, integer(1)), ids)
   outline <- outline[!is.na(outline) & outline < 9]
   links <- parts$rels
@@ -40,7 +40,7 @@
   # the rendered bibliography's lines, for the fallback reference parser,
   # read before the body is stripped of them
   bib_lines <- character(0)
-  ps <- xml2::xml_find_all(body, "./p")
+  ps <- .xml_all(body, "./p")
   starts <- vapply(ps, .docx_starts_bibliography, logical(1))
   if (any(starts)) {
     from <- which(starts)[1]
@@ -49,7 +49,8 @@
   }
 
   body_stripped <- .docx_strip_bibliography(body)
-  blocks <- .docx_body_blocks(body_stripped, styles, outline, links, caption_style_id)
+  blocks <- .docx_body_blocks(body_stripped, styles, outline, links, caption_style_id,
+                              .word_style_traits(st))
   blocks <- c(blocks, .docx_note_blocks(parts$footnotes, parts$endnotes, links))
 
   # the title: a paragraph in the "Title" style, else docProps/core.xml's
@@ -57,7 +58,7 @@
   title <- if (any(is_title)) blocks[[which(is_title)[1]]]$text else ""
   blocks <- blocks[!is_title]
   if (!nzchar(title) && !is.null(parts$core_props)) {
-    t <- xml2::xml_text(xml2::xml_find_first(parts$core_props, ".//title"))
+    t <- xml2::xml_text(.xml_first(parts$core_props, ".//title"))
     if (!is.na(t) && !grepl("\\.(docx?|indd)$", t) && !.blk_not_title(t)) title <- .tei_esc(.tei_squish(t))
   }
 
@@ -69,7 +70,7 @@
   # the only source; dc:creator is semicolon-separated full names
   authors <- list()
   if (!is.null(parts$core_props)) {
-    creator <- xml2::xml_text(xml2::xml_find_first(parts$core_props, ".//creator"))
+    creator <- xml2::xml_text(.xml_first(parts$core_props, ".//creator"))
     if (!is.na(creator) && nzchar(trimws(creator))) {
       names <- trimws(strsplit(creator, ";")[[1]])
       authors <- lapply(names[nzchar(names)], \(n) list(literal = n))
@@ -78,5 +79,7 @@
 
   meta <- list(title_markup = if (nzchar(title)) title else NULL, version = "docx",
                authors = authors, extra_refs = as.list(extra_refs))
-  .blocks_to_bibr12(xml_path, blocks, meta, "word_docx")
+  # a Word file is not a publisher's XML (open_practices reads badges only
+  # from those)
+  .blocks_to_bibr12(xml_path, blocks, meta, "word_docx", input_format = "docx")
 }

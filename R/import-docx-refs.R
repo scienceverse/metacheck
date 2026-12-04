@@ -107,7 +107,8 @@
     thesis = "thesis", report = "report", webpage = "website",
     "web page" = "website", website = "website"
   )
-  map[[t]] %||% NA_character_
+  # a type that is not in the list is unknown (`map[[t]]` stopped the paper)
+  if (t %in% names(map)) map[[t]] else NA_character_
 }
 
 #' A citation-manager reference list as a JATS `<element-citation>`

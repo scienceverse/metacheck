@@ -20,7 +20,7 @@
 #' @noRd
 .docx_rels_by_type <- function(rels_path, owner_dir) {
   if (is.null(rels_path) || !file.exists(rels_path)) return(character(0))
-  r <- xml2::xml_find_all(.xml_read_plain(rels_path), ".//Relationship")
+  r <- .xml_all(.xml_read_plain(rels_path), ".//Relationship")
   type <- sub("^.*/relationships/", "", xml2::xml_attr(r, "Type"))
   target <- xml2::xml_attr(r, "Target")
   resolved <- ifelse(startsWith(target, "/"), sub("^/", "", target),
@@ -73,7 +73,7 @@
   rels <- if (!length(doc_rels)) character(0) else {
     # re-read with ids (not just by type), for links .word_inline() resolves
     rels_xml <- read_part(file.path(dirname(doc_path), "_rels", paste0(basename(doc_path), ".rels")))
-    r <- xml2::xml_find_all(rels_xml, ".//Relationship")
+    r <- .xml_all(rels_xml, ".//Relationship")
     stats::setNames(xml2::xml_attr(r, "Target"), xml2::xml_attr(r, "Id"))
   }
 

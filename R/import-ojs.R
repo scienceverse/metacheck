@@ -17,12 +17,12 @@
 #' @noRd
 .ojs_meta <- function(xml) {
   root <- xml2::xml_root(xml)
-  pub <- xml2::xml_find_first(root, "./publication[last()]")
+  pub <- .xml_first(root, "./publication[last()]")
   src <- if (inherits(pub, "xml_missing")) root else pub
   lang <- xml2::xml_attr(root, "locale") %NA% (xml2::xml_attr(src, "locale") %NA% "")
   # the text in the article's own language when the export has several
   local1 <- function(xpath) {
-    nodes <- xml2::xml_find_all(src, xpath)
+    nodes <- .xml_all(src, xpath)
     if (!length(nodes)) return(NULL)
     loc <- xml2::xml_attr(nodes, "locale")
     nodes[[if (any(loc %in% lang)) which(loc %in% lang)[1] else 1]]
@@ -32,24 +32,24 @@
   html_paras <- function(x) {
     if (!nzchar(x)) return(character(0))
     h <- xml2::read_html(paste0("<div>", x, "</div>"))
-    ps <- xml2::xml_find_all(h, "//p")
+    ps <- .xml_all(h, "//p")
     v <- if (length(ps)) .tei_squish(xml2::xml_text(ps)) else .tei_squish(xml2::xml_text(h))
     .tei_esc(v[nzchar(v)])
   }
   abs_node <- local1("./abstract")
-  authors <- lapply(xml2::xml_find_all(src, "./author | ./authors/author"), \(a) {
+  authors <- lapply(.xml_all(src, "./author | ./authors/author"), \(a) {
     m <- function(xp) .rec1(a, xp)
     list(given = trimws(paste(m("./givenname | ./firstname"), m("./middlename"))),
          family = m("./familyname | ./lastname"), email = m("./email"), orcid = m("./orcid"),
-         affs = vapply(xml2::xml_find_all(a, "./affiliation"), \(f) .tei_squish(xml2::xml_text(f)), "")[1])
+         affs = vapply(.xml_all(a, "./affiliation"), \(f) .tei_squish(xml2::xml_text(f)), "")[1])
   })
-  kw <- c(vapply(xml2::xml_find_all(src, "./keywords/keyword | ./subjects/subject"), \(k) .tei_squish(xml2::xml_text(k)), ""),
+  kw <- c(vapply(.xml_all(src, "./keywords/keyword | ./subjects/subject"), \(k) .tei_squish(xml2::xml_text(k)), ""),
           trimws(unlist(strsplit(txt("./indexing/subject"), "[;,]"))))
   doi <- .rec1(src, "./id[@type='doi'] | ./id[@advice='update'][contains(., '10.')]")
   if (!nzchar(doi)) doi <- .rec1(root, "./id[@type='doi']")
   pages <- strsplit(.rec1(src, "./pages"), "\\s*[-\u2013]\\s*")[[1]]
-  issue <- xml2::xml_find_first(src, "./issue_identification")
-  if (inherits(issue, "xml_missing")) issue <- xml2::xml_find_first(root, "./issue_identification")
+  issue <- .xml_first(src, "./issue_identification")
+  if (inherits(issue, "xml_missing")) issue <- .xml_first(root, "./issue_identification")
   list(
     title = txt("./title"), subtitle = txt("./subtitle"), authors = authors,
     abstract = if (is.null(abs_node)) character(0) else html_paras(xml2::xml_text(abs_node)),
@@ -58,7 +58,7 @@
     date = if (nzchar(.rec1(src, "./date_published"))) .rec1(src, "./date_published") else xml2::xml_attr(src, "date_published") %NA% .rec1(issue, "./year"),
     fpage = if (length(pages)) pages[1] else "", lpage = if (length(pages) > 1) pages[2] else "",
     language = sub("_.*$", "", lang),
-    refs = vapply(xml2::xml_find_all(src, "./citations/citation"), \(c) .tei_esc(.tei_squish(xml2::xml_text(c))), ""),
+    refs = vapply(.xml_all(src, "./citations/citation"), \(c) .tei_esc(.tei_squish(xml2::xml_text(c))), ""),
     version = if (grepl("pkp.sfu.ca", xml2::xml_attr(root, "schemaLocation") %NA% "") || !inherits(pub, "xml_missing")) "ojs-3" else "ojs-2"
   )
 }
@@ -70,7 +70,7 @@
 .ojs_to_bibr12 <- function(xml_path) {
   xml <- .xml_read_plain(xml_path)
   meta <- .ojs_meta(xml)
-  embeds <- xml2::xml_find_all(xml, "//embed")
+  embeds <- .xml_all(xml, "//embed")
   type_of <- function(e) {
     p <- xml2::xml_parent(e)
     tolower(paste(xml2::xml_attr(e, "mime_type"), xml2::xml_attr(e, "filename"),

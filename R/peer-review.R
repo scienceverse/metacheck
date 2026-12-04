@@ -150,7 +150,7 @@ crossref_peer_reviews <- function(doi) {
     if (!grepl("<sub-article", txt, fixed = TRUE)) return(NULL)
     xml <- xml2::read_xml(txt, options = "HUGE")
     xml2::xml_ns_strip(xml)
-    art <- xml2::xml_find_first(xml, "//article")
+    art <- .xml_first(xml, "//article")
     ex <- .jats_extras(art, list(bib = character(0), fig = character(0), tab = character(0), foot = character(0)))
     if (!length(ex$review)) return(NULL)
     one <- function(x) if (is.null(x) || !length(x)) NA else x[[1]]

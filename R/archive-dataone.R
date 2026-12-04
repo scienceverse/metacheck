@@ -475,15 +475,15 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     return(obj)
   }
 
-  title <- xml2::xml_text(xml2::xml_find_first(doc, ".//*[local-name()='title']"))
-  creators <- xml2::xml_find_all(doc, ".//*[local-name()='creator']")
+  title <- xml2::xml_text(.xml_first(doc, ".//*[local-name()='title']"))
+  creators <- .xml_all(doc, ".//*[local-name()='creator']")
   # %empty_or% (not %||%) because a name part can come back as a length-zero
   # value rather than NULL; vapply(..., character(1)) requires exactly
   # length 1 from every call.
   # a missing name part is NA, which %empty_or% does not replace, so a
   # surname-only creator was "NA Smith" (U40)
   name_part <- function(cr, part) {
-    v <- xml2::xml_text(xml2::xml_find_first(cr, sprintf(".//*[local-name()='%s']", part)))
+    v <- xml2::xml_text(.xml_first(cr, sprintf(".//*[local-name()='%s']", part)))
     if (length(v) == 0 || is.na(v)) "" else trimws(v)
   }
   authors <- vapply(creators, function(cr) {
@@ -494,8 +494,8 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     if (nzchar(full)) full else if (nzchar(org)) org else NA_character_
   }, character(1))
 
-  pub_date <- xml2::xml_text(xml2::xml_find_first(doc, ".//*[local-name()='pubDate']"))
-  license  <- xml2::xml_text(xml2::xml_find_first(doc, ".//*[local-name()='intellectualRights']"))
+  pub_date <- xml2::xml_text(.xml_first(doc, ".//*[local-name()='pubDate']"))
+  license  <- xml2::xml_text(.xml_first(doc, ".//*[local-name()='intellectualRights']"))
 
   obj$title <-            title %empty_or% NA_character_
   obj$doi <-              pid
@@ -516,17 +516,17 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   # file-level note in archive-dataone.R). Every verified host serves its own
   # objects at the same "<api_base>object/<pid>" path the metadata document
   # itself just came from, so that is used for file_url instead.
-  entities <- xml2::xml_find_all(
+  entities <- .xml_all(
     doc,
     ".//*[local-name()='dataTable' or local-name()='otherEntity' or
           local-name()='spatialVector' or local-name()='spatialRaster']"
   )
   files <- lapply(entities, function(e) {
-    p <- xml2::xml_find_first(e, ".//*[local-name()='physical']")
+    p <- .xml_first(e, ".//*[local-name()='physical']")
     if (!is.na(p)) {
-      name <- xml2::xml_text(xml2::xml_find_first(p, ".//*[local-name()='objectName']"))
-      size <- xml2::xml_text(xml2::xml_find_first(p, ".//*[local-name()='size']"))
-      url  <- xml2::xml_text(xml2::xml_find_first(p, ".//*[local-name()='url']"))
+      name <- xml2::xml_text(.xml_first(p, ".//*[local-name()='objectName']"))
+      size <- xml2::xml_text(.xml_first(p, ".//*[local-name()='size']"))
+      url  <- xml2::xml_text(.xml_first(p, ".//*[local-name()='url']"))
       # A PID can hold slashes, so in a .../resolve/<pid> URL all of what follows
       # counts: verified live 2026-10-31 on data.piscoweb.org, where
       # doi:10.6085/AA/marine_ltm.21.1 is found and marine_ltm.21.1 gives 404.
@@ -550,7 +550,7 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     # SHA1-looking id on records that DO have <physical>, seen on the same
     # host) is NOT a resolvable object PID -- confirmed live to 404 -- so it
     # is left as no file_url rather than guessed at.
-    name <- xml2::xml_text(xml2::xml_find_first(e, ".//*[local-name()='entityName']"))
+    name <- xml2::xml_text(.xml_first(e, ".//*[local-name()='entityName']"))
     raw_id <- xml2::xml_attr(e, "id") %empty_or% NA_character_
     pid <- if (!is.na(raw_id) && grepl("^urn-uuid-", raw_id, perl = TRUE)) {
       sub("^urn-uuid-", "urn:uuid:", raw_id)
@@ -577,7 +577,7 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   # blank was never looked up before either, and its pid comes from a URL
   # (still percent-encoded) rather than from a node-local id.
   no_physical <- vapply(entities, \(e) {
-    is.na(xml2::xml_find_first(e, ".//*[local-name()='physical']"))
+    is.na(.xml_first(e, ".//*[local-name()='physical']"))
   }, logical(1))
   no_id <- vapply(files, \(f) is.na(f$pid), logical(1))
   need <- which(no_physical | no_id)

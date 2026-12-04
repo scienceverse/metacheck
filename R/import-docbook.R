@@ -24,7 +24,7 @@
 #' DocBook's inline markup, with emphasis role="bold" as bold
 #' @noRd
 .docbook_inline <- function(node) {
-  for (e in xml2::xml_find_all(node, ".//emphasis[@role='bold' or @role='strong']")) {
+  for (e in .xml_all(node, ".//emphasis[@role='bold' or @role='strong']")) {
     xml2::xml_set_name(e, "strong")
   }
   .tei_squish(.blk_inline(node, .docbook_inline_rules))
@@ -46,25 +46,25 @@
     if (nm %in% c("title", "subtitle", "titleabbrev", "info", "articleinfo", "sectioninfo",
                   "sect1info", "sect2info", "indexterm", "anchor", "remark")) next
     if (nm %in% sections) {
-      t <- xml2::xml_find_first(ch, "./title | ./info/title")
+      t <- .xml_first(ch, "./title | ./info/title")
       if (!inherits(t, "xml_missing")) add(.blk_h(.docbook_inline(t), depth + 1L))
       for (b in .docbook_blocks(ch, depth + 1L)) add(b)
     } else if (nm %in% c("bibliography", "bibliodiv", "bibliolist")) {
-      t <- xml2::xml_find_first(ch, "./title")
+      t <- .xml_first(ch, "./title")
       add(.blk_h(if (inherits(t, "xml_missing")) "References" else .docbook_inline(t), depth + 1L))
-      for (e in xml2::xml_find_all(ch, ".//bibliomixed | .//biblioentry | .//bibliomisc[not(ancestor::biblioentry) and not(ancestor::bibliomixed)]")) {
+      for (e in .xml_all(ch, ".//bibliomixed | .//biblioentry | .//bibliomisc[not(ancestor::biblioentry) and not(ancestor::bibliomixed)]")) {
         add(.blk_ref(.docbook_inline(e)))
       }
     } else if (nm %in% c("para", "simpara")) {
       # footnotes are notes; lists or tables inside a paragraph are blocks
-      for (fn in xml2::xml_find_all(ch, ".//footnote")) {
-        add(.blk_note(paste(vapply(xml2::xml_find_all(fn, ".//para | .//simpara"), .docbook_inline, ""), collapse = " "),
+      for (fn in .xml_all(ch, ".//footnote")) {
+        add(.blk_note(paste(vapply(.xml_all(fn, ".//para | .//simpara"), .docbook_inline, ""), collapse = " "),
                       xml2::xml_attr(fn, "label") %NA% ""))
       }
       inner <- xml2::xml_children(ch)
       if (any(xml2::xml_name(inner) %in% block_kids)) {
         tmp <- .xml_copy(ch)
-        xml2::xml_remove(xml2::xml_find_all(tmp, paste0("./", block_kids, collapse = " | ")))
+        xml2::xml_remove(.xml_all(tmp, paste0("./", block_kids, collapse = " | ")))
         txt <- .docbook_inline(tmp)
         if (nzchar(.blk_plain(txt))) add(.blk_p(txt))
         for (b in .docbook_blocks(ch, depth)) add(b)
@@ -73,31 +73,31 @@
         if (nzchar(.blk_plain(txt))) add(.blk_p(txt))
       }
     } else if (nm == "formalpara") {
-      t <- xml2::xml_find_first(ch, "./title")
-      p <- xml2::xml_find_first(ch, "./para")
+      t <- .xml_first(ch, "./title")
+      p <- .xml_first(ch, "./para")
       add(.blk_p(paste0(if (!inherits(t, "xml_missing")) paste0("<bold>", .docbook_inline(t), "</bold> ") else "",
                         if (!inherits(p, "xml_missing")) .docbook_inline(p) else "")))
     } else if (nm %in% c("itemizedlist", "orderedlist")) {
-      items <- vapply(xml2::xml_find_all(ch, "./listitem"), \(li) {
-        ps <- xml2::xml_find_all(li, ".//para | .//simpara")
+      items <- vapply(.xml_all(ch, "./listitem"), \(li) {
+        ps <- .xml_all(li, ".//para | .//simpara")
         if (length(ps)) paste(vapply(ps, .docbook_inline, ""), collapse = " ") else .docbook_inline(li)
       }, "")
       if (length(items)) add(.blk_list(as.list(items), ordered = nm == "orderedlist"))
     } else if (nm == "variablelist") {
-      items <- vapply(xml2::xml_find_all(ch, "./varlistentry"), \(v) {
-        paste0(.docbook_inline(xml2::xml_find_first(v, "./term")), ": ",
-               paste(vapply(xml2::xml_find_all(v, "./listitem//para"), .docbook_inline, ""), collapse = " "))
+      items <- vapply(.xml_all(ch, "./varlistentry"), \(v) {
+        paste0(.docbook_inline(.xml_first(v, "./term")), ": ",
+               paste(vapply(.xml_all(v, "./listitem//para"), .docbook_inline, ""), collapse = " "))
       }, "")
       if (length(items)) add(.blk_list(as.list(items)))
     } else if (nm %in% c("table", "informaltable")) {
-      rows <- lapply(xml2::xml_find_all(ch, ".//row | .//tr"), \(r) {
-        vapply(xml2::xml_find_all(r, "./entry | ./td | ./th"), .docbook_inline, "")
+      rows <- lapply(.xml_all(ch, ".//row | .//tr"), \(r) {
+        vapply(.xml_all(r, "./entry | ./td | ./th"), .docbook_inline, "")
       })
-      n_head <- length(xml2::xml_find_all(ch, ".//thead/row | .//thead/tr"))
-      t <- xml2::xml_find_first(ch, "./title | ./caption")
+      n_head <- length(.xml_all(ch, ".//thead/row | .//thead/tr"))
+      t <- .xml_first(ch, "./title | ./caption")
       add(.blk_table(rows, if (inherits(t, "xml_missing")) "" else .docbook_inline(t), n_head))
     } else if (nm %in% c("figure", "informalfigure")) {
-      t <- xml2::xml_find_first(ch, "./title | .//caption")
+      t <- .xml_first(ch, "./title | .//caption")
       if (!inherits(t, "xml_missing")) add(.blk_fig(.docbook_inline(t)))
     } else if (nm %in% c("programlisting", "literallayout", "screen")) {
       add(.blk_p(.tei_esc(.tei_squish(xml2::xml_text(ch)))))
@@ -119,27 +119,27 @@
 .docbook_to_bibr12 <- function(xml_path) {
   xml <- .xml_read_plain(xml_path)
   root <- xml2::xml_root(xml)
-  info <- xml2::xml_find_first(root, "./info | ./articleinfo | ./bookinfo")
+  info <- .xml_first(root, "./info | ./articleinfo | ./bookinfo")
   m1 <- function(node, xpath) {
     if (inherits(node, "xml_missing")) return("")
-    n <- xml2::xml_find_first(node, xpath)
+    n <- .xml_first(node, xpath)
     if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
   }
   title <- m1(root, "./title")
   if (!nzchar(title)) title <- m1(info, "./title")
-  authors <- if (inherits(info, "xml_missing")) list() else lapply(xml2::xml_find_all(info, ".//author"), \(a) {
+  authors <- if (inherits(info, "xml_missing")) list() else lapply(.xml_all(info, ".//author"), \(a) {
     list(given = m1(a, ".//firstname | .//givenname"), family = m1(a, ".//surname"),
          literal = if (!nzchar(m1(a, ".//surname"))) m1(a, "./personname | .") else "",
          email = m1(a, ".//email"),
-         affs = vapply(xml2::xml_find_all(a, ".//affiliation"), \(f) .tei_squish(xml2::xml_text(f)), ""))
+         affs = vapply(.xml_all(a, ".//affiliation"), \(f) .tei_squish(xml2::xml_text(f)), ""))
   })
   abstract <- if (inherits(info, "xml_missing")) character(0) else
-    vapply(xml2::xml_find_all(info, "./abstract//para | ./abstract//simpara"), .docbook_inline, "")
+    vapply(.xml_all(info, "./abstract//para | ./abstract//simpara"), .docbook_inline, "")
   meta <- list(
     title = title, subtitle = m1(info, "./subtitle"), authors = authors,
     abstract = abstract[nzchar(abstract)],
     keywords = if (inherits(info, "xml_missing")) character(0) else
-      vapply(xml2::xml_find_all(info, ".//keyword"), \(k) .tei_squish(xml2::xml_text(k)), ""),
+      vapply(.xml_all(info, ".//keyword"), \(k) .tei_squish(xml2::xml_text(k)), ""),
     doi = m1(info, ".//biblioid[@class='doi'] | .//biblioid[contains(., '10.')]"),
     date = m1(info, "./pubdate | ./date"),
     language = xml2::xml_attr(root, "lang") %NA% (xml2::xml_attr(root, "xml-lang") %NA% ""),

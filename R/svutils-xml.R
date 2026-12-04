@@ -9,7 +9,7 @@
 #' @returns text
 #' @keywords internal
 .xml_find_text <- function(xml, xpath, join = NULL) {
-  text <- xml2::xml_find_all(xml, xpath) |>
+  text <- .xml_all(xml, xpath) |>
     xml2::xml_text(trim = TRUE) |>
     gsub(" +", " ", x = _)
 

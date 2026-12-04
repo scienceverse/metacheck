@@ -26,7 +26,7 @@
 #' @returns TRUE if `p` carries a bibliography field's instruction text
 #' @noRd
 .docx_starts_bibliography <- function(p) {
-  instr <- paste(xml2::xml_text(xml2::xml_find_all(p, ".//instrText")), collapse = "")
+  instr <- paste(xml2::xml_text(.xml_all(p, ".//instrText")), collapse = "")
   if (!nzchar(instr)) return(FALSE)
   grepl("ADDIN\\s+ZOTERO_BIBL", instr) ||
     grepl("ADDIN\\s+(Mendeley\\s+)?Bibliography", instr, ignore.case = TRUE) ||
@@ -48,7 +48,7 @@
 #' @noRd
 .docx_strip_bibliography <- function(body) {
   body <- xml2::xml_new_root(body, .copy = TRUE) # a fresh, standalone copy
-  ps <- xml2::xml_find_all(body, "./p")
+  ps <- .xml_all(body, "./p")
   starts <- vapply(ps, .docx_starts_bibliography, logical(1))
   if (!any(starts)) return(body)
   from <- which(starts)[1]
@@ -73,20 +73,20 @@
 #' @returns a list of character vectors, one per row, all the same length
 #' @noRd
 .docx_table_grid <- function(tbl_node, links) {
-  row_nodes <- xml2::xml_find_all(tbl_node, "./tr")
+  row_nodes <- .xml_all(tbl_node, "./tr")
   int_attr <- function(node, xpath) {
-    n <- xml2::xml_find_first(node, xpath)
+    n <- .xml_first(node, xpath)
     if (inherits(n, "xml_missing")) 0L else suppressWarnings(as.integer(xml2::xml_attr(n, "w-val"))) %NA% 0L
   }
   rows <- lapply(row_nodes, \(tr) {
     before <- int_attr(tr, "./trPr/gridBefore")
     after <- int_attr(tr, "./trPr/gridAfter")
     cells <- rep(list(list(text = "", continues = FALSE)), max(before, 0L))
-    for (tc in xml2::xml_find_all(tr, "./tc")) {
-      text <- .tei_squish(paste(vapply(xml2::xml_find_all(tc, ".//p"), \(p) .word_inline(p, links), ""), collapse = " "))
-      span_node <- xml2::xml_find_first(tc, ".//gridSpan")
+    for (tc in .xml_all(tr, "./tc")) {
+      text <- .tei_squish(paste(vapply(.xml_all(tc, ".//p"), \(p) .word_inline(p, links), ""), collapse = " "))
+      span_node <- .xml_first(tc, ".//gridSpan")
       span <- if (inherits(span_node, "xml_missing")) 1L else suppressWarnings(as.integer(xml2::xml_attr(span_node, "w-val"))) %NA% 1L
-      vmerge_node <- xml2::xml_find_first(tc, ".//vMerge")
+      vmerge_node <- .xml_first(tc, ".//vMerge")
       continues <- !inherits(vmerge_node, "xml_missing") &&
         (is.na(xml2::xml_attr(vmerge_node, "w-val")) || identical(xml2::xml_attr(vmerge_node, "w-val"), "continue"))
       cells <- c(cells, rep(list(list(text = text, continues = continues)), max(span, 1L)))
@@ -110,7 +110,7 @@
 #' @noRd
 .docx_is_caption <- function(p, caption_style_id) {
   if (is.na(caption_style_id) || !nzchar(caption_style_id)) return(FALSE)
-  sid <- xml2::xml_attr(xml2::xml_find_first(p, "./pPr/pStyle"), "w-val")
+  sid <- xml2::xml_attr(.xml_first(p, "./pPr/pStyle"), "w-val")
   !is.na(sid) && identical(sid, caption_style_id)
 }
 
@@ -125,7 +125,7 @@
 #' @noRd
 .docx_style_id_for_name <- function(styles_xml, name) {
   if (is.null(styles_xml)) return(NA_character_)
-  for (n in xml2::xml_find_all(styles_xml, ".//style/name")) {
+  for (n in .xml_all(styles_xml, ".//style/name")) {
     if (identical(tolower(xml2::xml_attr(n, "w-val") %NA% ""), tolower(name))) {
       return(xml2::xml_attr(xml2::xml_parent(n), "w-styleId"))
     }
@@ -141,18 +141,18 @@
 #'
 #' @param body the body node (prefixes removed), with any rendered
 #'   bibliography already stripped (see `.docx_strip_bibliography()`)
-#' @param styles,outline see `.word_blocks()`
+#' @param styles,outline,traits see `.word_blocks()`
 #' @param links named vector: relationship id -> address
 #' @param caption_style_id the style id for "Caption", or NA
 #' @returns a list of blocks (see R/import-xml-blocks.R)
 #' @noRd
-.docx_body_blocks <- function(body, styles, outline, links, caption_style_id) {
-  blocks <- .word_blocks(body, styles, outline, links)
+.docx_body_blocks <- function(body, styles, outline, links, caption_style_id, traits = NULL) {
+  blocks <- .word_hand_headings(.word_blocks(body, styles, outline, links, traits))
 
   # tables: .word_blocks() already added one block per tbl, in document
   # order, without merged-cell expansion; replace its rows with the
   # expanded grid, matched up to the tbl nodes in the same order
-  tbls <- xml2::xml_find_all(body, ".//tbl")
+  tbls <- .xml_all(body, ".//tbl")
   ti <- 0L
   for (i in seq_along(blocks)) {
     if (!identical(blocks[[i]]$type, "table")) next
@@ -165,13 +165,13 @@
   # paragraph when it is styled "Caption" (a table's caption is the
   # paragraph above it; a figure's is the paragraph below, Word's own
   # convention for each)
-  ps <- xml2::xml_find_all(body, "./p")
+  ps <- .xml_all(body, "./p")
   fig_blocks <- list()
   for (i in seq_along(ps)) {
     p <- ps[[i]]
     # a modern drawing's blip, or (an older document, or an embedded object's
     # preview) VML's imagedata
-    has_image <- length(xml2::xml_find_all(p, ".//*[local-name()='blip' or local-name()='imagedata']")) > 0
+    has_image <- length(.xml_all(p, ".//*[local-name()='blip' or local-name()='imagedata']")) > 0
     if (!has_image) next
     caption <- ""
     if (i < length(ps) && .docx_is_caption(ps[[i + 1L]], caption_style_id)) {

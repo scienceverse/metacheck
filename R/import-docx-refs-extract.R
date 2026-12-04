@@ -17,7 +17,7 @@
 #' @noRd
 .docx_refs_extract_all <- function(document, custom_xml = list(), bibliography_lines = character(0)) {
   fields <- .docx_find_fields(document)
-  sdt_nodes <- xml2::xml_find_all(document, ".//sdt")
+  sdt_nodes <- .xml_all(document, ".//sdt")
 
   refs <- list()
   has_word_native_citation <- FALSE
@@ -35,7 +35,7 @@
     }
     endnote_xml <- .endnote_parse_citation(f$instr, f$begin_node)
     if (!is.null(endnote_xml)) {
-      refs <- c(refs, lapply(xml2::xml_find_all(endnote_xml, ".//Cite/record"), .endnote_record_to_ref))
+      refs <- c(refs, lapply(.xml_all(endnote_xml, ".//Cite/record"), .endnote_record_to_ref))
       next
     }
     if (.word_native_is_citation_field(f$instr)) has_word_native_citation <- TRUE

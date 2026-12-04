@@ -15,15 +15,15 @@
 #' @returns a list of fields, each `list(instr, begin_node, result_nodes)`
 #' @noRd
 .docx_find_fields <- function(document) {
-  all_runs <- xml2::xml_find_all(document, ".//r")
+  all_runs <- .xml_all(document, ".//r")
   fields <- list()
   state <- "outside"
   current_instr <- character(0)
   current_begin <- NULL
   current_result <- list()
   for (run in all_runs) {
-    fld_char <- xml2::xml_find_first(run, "./fldChar")
-    instr_text <- xml2::xml_find_first(run, "./instrText")
+    fld_char <- .xml_first(run, "./fldChar")
+    instr_text <- .xml_first(run, "./instrText")
     if (!inherits(fld_char, "xml_missing")) {
       type <- xml2::xml_attr(fld_char, "w-fldCharType")
       if (identical(type, "begin")) {
@@ -65,7 +65,7 @@
 #' @noRd
 .docx_field_data_text <- function(begin_node) {
   if (is.null(begin_node)) return(NA_character_)
-  fld_data <- xml2::xml_find_first(begin_node, "./fldData")
+  fld_data <- .xml_first(begin_node, "./fldData")
   if (inherits(fld_data, "xml_missing")) return(NA_character_)
   rawToChar(base64enc::base64decode(xml2::xml_text(fld_data)))
 }

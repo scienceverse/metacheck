@@ -17,7 +17,7 @@
 .word_native_extract_refs <- function(custom_xml) {
   refs <- list()
   for (doc in custom_xml) {
-    for (s in xml2::xml_find_all(doc, ".//*[local-name()='Source']")) {
+    for (s in .xml_all(doc, ".//*[local-name()='Source']")) {
       refs[[length(refs) + 1L]] <- .word_native_source_to_ref(s)
     }
   }
@@ -27,13 +27,13 @@
 #' @noRd
 .word_native_source_to_ref <- function(source_node) {
   text1 <- function(xpath) {
-    n <- xml2::xml_find_first(source_node, xpath)
+    n <- .xml_first(source_node, xpath)
     if (inherits(n, "xml_missing")) NA_character_ else xml2::xml_text(n)
   }
-  authors <- lapply(xml2::xml_find_all(source_node, ".//*[local-name()='Author']//*[local-name()='Person']"), \(p) {
+  authors <- lapply(.xml_all(source_node, ".//*[local-name()='Author']//*[local-name()='Person']"), \(p) {
     node_text <- function(n) if (inherits(n, "xml_missing")) NA_character_ else xml2::xml_text(n)
-    list(family = node_text(xml2::xml_find_first(p, "./*[local-name()='Last']")),
-         given = node_text(xml2::xml_find_first(p, "./*[local-name()='First']")),
+    list(family = node_text(.xml_first(p, "./*[local-name()='Last']")),
+         given = node_text(.xml_first(p, "./*[local-name()='First']")),
          literal = NA_character_)
   })
   pages <- .docx_pages_split(text1(".//*[local-name()='Pages']"))

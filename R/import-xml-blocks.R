@@ -11,6 +11,27 @@
 # the references are recognised here, in every language the readers met
 # (English, Spanish, Portuguese, French, German, Dutch, Italian).
 
+#' Search a document that has no namespaces
+#'
+#' `.xml_first()` and `.xml_all()` collect the document's
+#' namespaces before every search, by walking through the whole document. A
+#' reader does tens of thousands of searches, so a Word file with many
+#' elements took minutes. A document read by `.xml_read_plain()` has no
+#' namespaces, and a search path without prefixes does not use them, so these
+#' give the same result without the walk.
+#'
+#' @param x a node or set of nodes
+#' @param xpath the search path, without prefixes
+#' @returns as `.xml_first()` and `.xml_all()`
+#' @noRd
+.xml_first <- function(x, xpath) xml2::xml_find_first(x, xpath, ns = .xml_no_ns)
+
+#' @rdname dot-xml_first
+#' @noRd
+.xml_all <- function(x, xpath) xml2::xml_find_all(x, xpath, ns = .xml_no_ns)
+
+.xml_no_ns <- structure(character(0), names = character(0), class = "xml_namespace")
+
 #' An XML file as UTF-8 text, with namespace prefixes removed
 #'
 #' Reads a file in any encoding (UTF-8, UTF-16 with its byte order mark, or
@@ -77,10 +98,10 @@
   pat <- paste0("<(/?)(", paste(special, collapse = "|"), ")(?=[\\s/>])")
   txt <- gsub(pat, "<\\1xprot-\\2", txt, perl = TRUE, ignore.case = TRUE)
   html <- xml2::read_html(txt, options = c("RECOVER", "NOERROR", "NOWARNING", "HUGE", "NOBLANKS"))
-  for (n in xml2::xml_find_all(html, "//*[starts-with(local-name(), 'xprot-')]")) {
+  for (n in .xml_all(html, "//*[starts-with(local-name(), 'xprot-')]")) {
     xml2::xml_set_name(n, sub("^xprot-", "", xml2::xml_name(n)))
   }
-  top <- xml2::xml_find_all(html, "/html/body/*")
+  top <- .xml_all(html, "/html/body/*")
   if (!length(top)) stop("the file could not be parsed as XML", call. = FALSE)
   if (length(top) == 1) return(xml2::xml_new_root(top[[1]]))
   doc <- xml2::xml_new_root("document")
@@ -184,9 +205,17 @@
 
 # Headings that name a part of an article, in the languages met
 .blk_heading_words <- list(
-  abstract = "^(abstract|summary|resumen|resumo|r[e\u00e9]sum[e\u00e9]|zusammenfassung|samenvatting|riassunto|sommario|sintesi)$",
-  keywords = "^(key ?words|keywords|palabras clave|palavras[- ]chave|mots[- ]cl[e\u00e9]s|schl[u\u00fc]sselw[o\u00f6]rter|trefwoorden|parole chiave|descriptores|descritores)$",
-  references = "^(references?|reference list|bibliography|literature cited|works cited|cited literature|literature|referencias( bibliogr[a\u00e1]ficas)?|refer[e\u00ea]ncias( bibliogr[a\u00e1]ficas)?|bibliograf[i\u00ed]a|bibliografia|r[e\u00e9]f[e\u00e9]rences( bibliographiques)?|literatur(verzeichnis)?|literatuur|riferimenti bibliografici)$"
+  abstract = "^(abstract|summary|resumen|resumo|r[e\u00e9]sum[e\u00e9]|zusammenfassung|samenvatting|riassunto|sommario|sintesi|abstrak|abstraksi|ringkasan|intisari|[o\u00f6]zet|streszczenie|abstrakt|tiivistelm[a\u00e4]|sammanfattning|sammendrag|\u0430\u043d\u043d\u043e\u0442\u0430\u0446\u0438\u044f|\u6458\u8981)$",
+  keywords = "^(key ?words|keywords|palabras clave|palavras[- ]chave|mots[- ]cl[e\u00e9]s|schl[u\u00fc]sselw[o\u00f6]rter|trefwoorden|parole chiave|descriptores|descritores|kata kunci|anahtar (kelimeler|s[o\u00f6]zc[u\u00fc]kler)|s[l\u0142]owa kluczowe|nyckelord|\u043a\u043b\u044e\u0447\u0435\u0432\u044b\u0435 \u0441\u043b\u043e\u0432\u0430|\u5173\u952e\u8bcd)$",
+  references = paste0("^(references?|reference list|bibliography|literature cited|works cited|cited literature|literature|referencias( bibliogr[a\u00e1]ficas)?|refer[e\u00ea]ncias( bibliogr[a\u00e1]ficas)?|bibliograf[i\u00ed]a|bibliografia|r[e\u00e9]f[e\u00e9]rences( bibliographiques)?|literatur(verzeichnis)?|literatuur|riferimenti bibliografici|",
+    # further forms in English, and the heading in other languages
+    "references cited|cited references|list of references|references and notes|",
+    "bibliographie|quellen(verzeichnis)?|referenzen|referenties|literatuurlijst|riferimenti|",
+    "daftar pustaka|daftar rujukan|daftar referensi|referensi|kepustakaan|pustaka|rujukan|",
+    "kaynak[c\u00e7]a|kaynaklar|literatura|seznam literatury|bibliografie|referin[t\u021b]e|",
+    "referenser|referanser|referencer|litteratur|l[a\u00e4]hteet|irodalom|hivatkoz[a\u00e1]sok|",
+    "\u0431\u0438\u0431\u043b\u0438\u043e\u0433\u0440\u0430\u0444\u0438\u044f|(\u0441\u043f\u0438\u0441\u043e\u043a )?\u043b\u0438\u0442\u0435\u0440\u0430\u0442\u0443\u0440[\u0430\u044b]|",
+    "\u53c2\u8003\u6587\u732e|\u53c3\u8003\u6587\u737b|\u5f15\u7528\u6587\u732e|\ucc38 ?\uace0 ?\ubb38 ?\ud5cc|\u0627\u0644\u0645\u0631\u0627\u062c\u0639|\u0645\u0646\u0627\u0628\u0639)$")
 )
 
 #' What a heading names: "abstract", "keywords", "references", or NA
@@ -269,7 +298,11 @@
     if (!is.na(kind)) {
       j <- i + 1L
       got <- character(0)
-      while (j <= length(blocks) && !(blocks[[j]]$type == "h" && blocks[[j]]$level <= b$level)) {
+      # an abstract ends at the next heading of any level: in a Word file
+      # made by Quarto or Pandoc the abstract's heading is level 1 and the
+      # sections' are level 2, and the whole paper was read as its abstract
+      while (j <= length(blocks) && !(blocks[[j]]$type == "h" &&
+                                      (kind == "abstract" || blocks[[j]]$level <= b$level))) {
         bj <- blocks[[j]]
         if (bj$type %in% c("p", "ref")) got <- c(got, bj$text)
         if (bj$type == "list") got <- c(got, unlist(bj$items))
@@ -450,10 +483,11 @@
 #' @param xml_path the file the blocks were read from
 #' @param blocks,meta see `.jats_from_blocks()`
 #' @param producer the reader's name, for `extraction$producer`
+#' @param input_format the kind of file, for `info$input_format`
 #' @returns a paper object in bibr export schema 12.x form
 #' @noRd
-.blocks_to_bibr12 <- function(xml_path, blocks, meta, producer) {
+.blocks_to_bibr12 <- function(xml_path, blocks, meta, producer, input_format = "xml") {
   jats <- .jats_from_blocks(blocks, meta)
   xml <- xml2::read_xml(jats, options = "HUGE")
-  .jats_to_bibr12(xml_path, xml = xml, input_format = "xml", producer = producer)
+  .jats_to_bibr12(xml_path, xml = xml, input_format = input_format, producer = producer)
 }

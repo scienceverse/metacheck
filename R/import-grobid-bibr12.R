@@ -58,14 +58,14 @@
   }
 
   # floats, notes and references, in document (TEI) order ----
-  floats <- xml2::xml_find_all(xml, "//figure")
+  floats <- .xml_all(xml, "//figure")
   is_tab <- xml2::xml_attr(floats, "type") %in% "table"
-  notes <- xml2::xml_find_all(xml, "//note[@place='foot']")
-  bibs <- xml2::xml_find_all(xml, "//listBibl //biblStruct")
+  notes <- .xml_all(xml, "//note[@place='foot']")
+  bibs <- .xml_all(xml, "//listBibl //biblStruct")
 
   # body: sentences as .grobid_to_bibr() makes them, without floats and notes
   body_xml <- xml2::read_xml(as.character(xml))
-  xml2::xml_find_all(body_xml, "//figure | //note[@place='foot']") |>
+  .xml_all(body_xml, "//figure | //note[@place='foot']") |>
     xml2::xml_remove()
   body <- .tei_text(body_xml)
   sec <- dplyr::count(body, section_id, header, section_type)
@@ -76,7 +76,7 @@
   sec_header <- sapply(sec$header, \(h) {
     if (is.na(h)) return(NA_character_)
     x <- paste0("<p>", h, "</p>") |> xml2::read_xml()
-    head <- xml2::xml_find_first(x, "//head")
+    head <- .xml_first(x, "//head")
     if (length(head) == 0) return(xml2::xml_text(x))
     header <- xml2::xml_text(head)
     n <- xml2::xml_attr(head, "n")
@@ -151,7 +151,7 @@
   float_page <- vapply(floats, \(f) {
     coords <- xml2::xml_attr(f, "coords")
     if (is.na(coords)) {
-      coords <- xml2::xml_attr(xml2::xml_find_first(f, ".//graphic"), "coords")
+      coords <- xml2::xml_attr(.xml_first(f, ".//graphic"), "coords")
     }
     page <- suppressWarnings(as.integer(sub(",.*", "", coords)))
     if (!is.na(page) && page >= 1) page else NA_integer_
@@ -226,7 +226,7 @@
     if (is.na(f)) return(NULL)
     r <- paste0("<p>", f, "</p>") |>
       xml2::read_html() |>
-      xml2::xml_find_all("//ref")
+      .xml_all("//ref")
     if (length(r) == 0) return(NULL)
     dplyr::tibble(
       type = xml2::xml_attr(r, "type"),
@@ -325,7 +325,7 @@
   # metadata ----
   keywords <- .xml_find_text(xml, ".//textClass/keywords/term")
   if (identical(keywords, "")) keywords <- character(0)
-  abstract <- xml2::xml_find_all(xml, ".//abstract //p") |>
+  abstract <- .xml_all(xml, ".//abstract //p") |>
     xml2::xml_text() |>
     squish() |>
     paste(collapse = " ")
@@ -346,9 +346,9 @@
   )
 
   # extraction: Grobid produced it, metacheck converted it ----
-  app <- xml2::xml_find_first(xml, "//teiHeader//application[@ident='GROBID']")
+  app <- .xml_first(xml, "//teiHeader//application[@ident='GROBID']")
   if (inherits(app, "xml_missing")) {
-    app <- xml2::xml_find_first(xml, "//teiHeader//application")
+    app <- .xml_first(xml, "//teiHeader//application")
   }
   app_name <- na_if_empty(tolower(xml2::xml_attr(app, "ident")))
   app_version <- na_if_empty(xml2::xml_attr(app, "version"))

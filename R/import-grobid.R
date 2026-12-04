@@ -537,7 +537,7 @@ grobid_to_bibr <- function(xml_path,
   div <- text <- NULL # ugh cmdcheck
 
   ## abstract ----
-  p <- xml2::xml_find_all(xml, ".//abstract //p")
+  p <- .xml_all(xml, ".//abstract //p")
   abst_table <- dplyr::tibble(
     header = "Abstract",
     #text = xml2::xml_text(p),
@@ -547,13 +547,13 @@ grobid_to_bibr <- function(xml_path,
   )
 
   ## body ----
-  divs <- xml2::xml_find_all(xml, "//text //body //div")
+  divs <- .xml_all(xml, "//text //body //div")
   div_text <- lapply(seq_along(divs), \(i){
     div <- divs[[i]]
-    h <- xml2::xml_find_first(div, ".//head")
+    h <- .xml_first(div, ".//head")
     header <- as.character(h)
     if (is.na(header)) header <- sprintf("[div-%02d]", i)
-    p <- xml2::xml_find_all(div, ".//p")
+    p <- .xml_all(div, ".//p")
     if (length(p) == 0) p <- header
 
     df <- dplyr::tibble(
@@ -566,18 +566,18 @@ grobid_to_bibr <- function(xml_path,
   })
 
   # back matter ----
-  back <- xml2::xml_find_all(xml, "//back //div")
+  back <- .xml_all(xml, "//back //div")
   types <- xml2::xml_attr(back, "type") |>
     setdiff(c(NA, "references"))
   back_text <- lapply(types, function(t) {
     str <- paste0("//back //div[@type='", t, "'] //div")
-    divs <- xml2::xml_find_all(xml, str)
+    divs <- .xml_all(xml, str)
     b_text <- lapply(seq_along(divs), \(i){
       div <- divs[[i]]
-      h <- xml2::xml_find_first(div, ".//head")
+      h <- .xml_first(div, ".//head")
       header <- as.character(h)
       paragraphs <- .xml_find_text(div, ".//p")
-      x <- xml2::xml_find_all(div, ".//p")
+      x <- .xml_all(div, ".//p")
       df <- dplyr::tibble(
         header = header,
         #text = xml2::xml_text(x),
@@ -602,11 +602,11 @@ grobid_to_bibr <- function(xml_path,
 
   ## add figures and tables ----
   # TODO: get sentences with internal refs to figs
-  figs <- xml2::xml_find_all(xml, "//figure")
+  figs <- .xml_all(xml, "//figure")
   figtbl <- lapply(figs, \(fig) {
     figid <- xml2::xml_attr(fig, "id")
-    formatted <- xml2::xml_find_first(fig, ".//figDesc")
-    h <- xml2::xml_find_first(fig, ".//head")
+    formatted <- .xml_first(fig, ".//figDesc")
+    h <- .xml_first(fig, ".//head")
     header <- as.character(h)
 
     dplyr::tibble(
@@ -620,7 +620,7 @@ grobid_to_bibr <- function(xml_path,
   figtbl <- figtbl %||% dplyr::tibble()
 
   ## add footnotes ----
-  notes <- xml2::xml_find_all(xml, "//note[@place='foot']")
+  notes <- .xml_all(xml, "//note[@place='foot']")
   notetbl <- lapply(notes, \(note) {
     noteid <- xml2::xml_attr(note, "id")
     dplyr::tibble(
@@ -689,7 +689,7 @@ grobid_to_bibr <- function(xml_path,
 #' @return authors table
 #' @keywords internal
 .tei_authors <- function(xml, all_affiliations = FALSE) {
-  author_nodes <- xml2::xml_find_all(xml, "//sourceDesc //author[persName]")
+  author_nodes <- .xml_all(xml, "//sourceDesc //author[persName]")
   authors <- lapply(seq_along(author_nodes), function(i) {
     a <- author_nodes[[i]]
 
@@ -726,7 +726,7 @@ grobid_to_bibr <- function(xml_path,
 #' @return bib table
 #' @keywords internal
 .tei_bib <- function(xml) {
-  refs <- xml2::xml_find_all(xml, "//listBibl //biblStruct")
+  refs <- .xml_all(xml, "//listBibl //biblStruct")
 
   if (length(refs) > 0) {
     bib_table <- lapply(refs, .xml2bib) |>
@@ -807,13 +807,13 @@ grobid_to_bibr <- function(xml_path,
 .tei_table_contents <- function(tab_node) {
   if (is.null(tab_node) || (length(tab_node) == 1 && is.na(tab_node))) return(NULL)
 
-  rows <- xml2::xml_find_all(tab_node, ".//row")
+  rows <- .xml_all(tab_node, ".//row")
   if (length(rows) == 0) return(NULL)
 
   # Expand one <row>'s cells to a grid vector, repeating a cell's text across
   # its `cols` span (default 1 when absent/invalid).
   grid_of <- function(row) {
-    cells <- xml2::xml_find_all(row, ".//cell")
+    cells <- .xml_all(row, ".//cell")
     if (length(cells) == 0) return(character(0))
     txt <- xml2::xml_text(cells, trim = TRUE) |> gsub("\\s+", " ", x = _)
     span <- vapply(cells, function(c) {
@@ -908,7 +908,7 @@ grobid_to_bibr <- function(xml_path,
 
   b$title <- .xml_find1_text(ref, ".//title[@level='a']")
 
-  b$authors <- xml2::xml_find_all(ref, ".//author //persName") |>
+  b$authors <- .xml_all(ref, ".//author //persName") |>
     lapply(\(a) {
       forename <- .xml_find_text(a, ".//forename", join = " ")
       surname <- .xml_find_text(a, ".//surname", join = " ")
@@ -916,7 +916,7 @@ grobid_to_bibr <- function(xml_path,
       paste0(surname, ", ", forename)
     }) |> paste(collapse = "; ")
 
-  b$editors <- xml2::xml_find_all(ref, ".//editor //persName") |>
+  b$editors <- .xml_all(ref, ".//editor //persName") |>
     lapply(\(a) {
       forename <- .xml_find_text(a, ".//forename", join = " ")
       surname <- .xml_find_text(a, ".//surname", join = " ")
@@ -929,12 +929,12 @@ grobid_to_bibr <- function(xml_path,
   b$booktitle <- .xml_find1_text(ref, ".//title[@level='m']")
 
   # imprint
-  imprint <- xml2::xml_find_first(ref, ".//imprint")
+  imprint <- .xml_first(ref, ".//imprint")
   b$publisher <- .xml_find1_text(imprint, ".//publisher")
   b$year <- .xml_find1_text(imprint, ".//date[@type='published']")
   b$volume <- .xml_find1_text(imprint, ".//biblScope[@unit='volume']")
   b$issue <- .xml_find1_text(imprint, ".//biblScope[@unit='issue']")
-  page_unit <- xml2::xml_find_first(imprint, ".//biblScope[@unit='page']")
+  page_unit <- .xml_first(imprint, ".//biblScope[@unit='page']")
   if (!is.na(page_unit)) {
     pages <- xml2::xml_text(page_unit)
     if (pages == "") {
@@ -959,7 +959,7 @@ grobid_to_bibr <- function(xml_path,
     b$container <- b$journal
     if (is.null(b$year) | !nzchar(b$year)) {
       # b$bibtype <- "unpublished"
-      note <- xml2::xml_find_first(ref, ".//note") |> xml2::xml_text()
+      note <- .xml_first(ref, ".//note") |> xml2::xml_text()
       b$year <- note %||% "no year"
     }
   } else if (!is.null(b$booktitle) & nzchar(b$booktitle)) {
