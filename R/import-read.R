@@ -275,12 +275,10 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     # }
   }
 
-  # ensure all expected columns exist and have correct types
-  # (JSON may drop all-NA columns or read them back as logical)
-  paper <- .paper_repair_text(paper)
-  paper <- .paper_coerce(paper)
-
-  paper
+  # the older form is brought to the 12.x form every paper has (see
+  # R/import-bibr10.R), which also repairs the text and sets the columns'
+  # types
+  .bibr10_to_bibr12(paper, basename(file_path))
 }
 
 

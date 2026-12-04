@@ -85,20 +85,7 @@
   }, USE.NAMES = FALSE)
   sec_header[grepl("^\\[div-\\d+\\]$", sec_header)] <- NA_character_
 
-  section_types <- c(
-    acknowledgement = "acknowledgment", annex = "appendix",
-    availability = "data_availability", conflict = "coi",
-    contribution = "author_contributions", foot = "footnote"
-  )
-  sec_type <- sec$section_type
-  mapped <- !is.na(sec_type) & sec_type %in% names(section_types)
-  sec_type[mapped] <- section_types[sec_type[mapped]]
-  sec_type[!is.na(sec_type) & !sec_type %in% c(
-    "title", "abstract", "intro", "method", "results", "discussion",
-    "references", "acknowledgment", "funding", "keywords", "endnote",
-    "appendix", "data_availability", "author_contributions", "coi",
-    "ethics", "footnote", "table", "figure", "unknown"
-  )] <- "unknown"
+  sec_type <- .bibr12_section_type(sec$section_type)
 
   sections <- list(
     section_id = seq_along(sec$section_id),

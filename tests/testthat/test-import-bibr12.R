@@ -232,25 +232,47 @@ test_that("a bibr export from a later 12.x reads, with what it adds", {
   expect_equal(paper$extraction$fields$data_availability$state, "extracted")
 })
 
-test_that("files without a schema_version read in the older format", {
-  paper <- read(demofile("json"))
+test_that("a file in metacheck's older form is brought to the 12.x form", {
+  # the demo paper as it was stored before (bibr 10.0, made from Grobid's
+  # output), and the same paper made anew from that output
+  old <- test_path("fixtures", "formats", "bibr10_to_err_is_human.json")
+  paper <- read(old)
+  new <- .grobid_to_bibr(demofile("xml"))
   expect_true(paper_validate(paper))
-  for (path in c(demofile("json"),
-                 system.file("demos", "golden_bibr_10_2.json",
-                             package = "metacheck"))) {
-    paper <- read(path)
-    expect_false(.is_bibr12(paper))
-    expect_null(paper$extraction)
-    expect_false(is.na(paper$info$title))
+  expect_true(.is_bibr12(paper))
+  expect_equal(paper$extraction$producer$name, "grobid")
+  expect_equal(paper$extraction$warnings[[1]]$code, "METACHECK_FROM_OLDER_FORM")
+  expect_equal(paper$info$title, new$info$title)
+  expect_setequal(names(paper), names(new))
+  for (tbl in names(new)) {
+    if (is.data.frame(new[[tbl]])) expect_setequal(names(paper[[tbl]]), names(new[[tbl]]))
   }
+  # numbered from 1, and a citation names the row it cites in target_id
+  expect_equal(paper$section, new$section)
+  expect_equal(paper$bib$bib_id, 1:5)
+  cols <- c("xref_id", "target_id", "xref_type", "contents", "text_id")
+  expect_equal(paper$xref[cols], new$xref[cols])
+  # captions and footnotes: text without a section that the tables point at
+  expect_equal(paper$figure$label, new$figure$label)
+  expect_true(all(is.na(paper$text$section_id[paper$text$text_id %in%
+    c(paper$figure$text_id, paper$table$text_id, paper$footnote$text_id)])))
+  expect_equal(nrow(paper$footnote), 1)
+  # the Crossref matches that were stored
+  expect_equal(paper$bib_match$bib_id, 2:4)
+  expect_equal(paper$bib_match$service, rep("crossref", 3))
+
+  # another older layout is not read
+  expect_error(.read_bibr(system.file("demos", "golden_bibr_10_2.json",
+                                      package = "metacheck")),
+               "older form of bibr output that metacheck no longer reads")
 
   # a folder can hold both
   dir <- withr::local_tempdir()
-  file.copy(demofile("json"), file.path(dir, "demo.json"))
+  file.copy(old, file.path(dir, "demo.json"))
   file.copy(bibr12("platform_12_1"), file.path(dir, "platform.json"))
   papers <- read(dir)
   expect_length(papers, 2)
-  expect_equal(unname(vapply(papers, .is_bibr12, logical(1))), c(FALSE, TRUE))
+  expect_equal(unname(vapply(papers, .is_bibr12, logical(1))), c(TRUE, TRUE))
 })
 
 test_that("only bibr schema 12.x is read from files with a schema_version", {
@@ -333,7 +355,7 @@ test_that("paper_write keeps its default output", {
   expect_true(file.exists(json_path))
 
   # 12.0 needs a 12.x paper
-  expect_error(paper_write(demopaper(), save_path = save_path,
+  expect_error(paper_write(paper("older"), save_path = save_path,
                            schema_version = "12.0"),
                "metacheck's older format")
   expect_error(paper_write(paper, save_path = save_path,

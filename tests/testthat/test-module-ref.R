@@ -38,8 +38,9 @@ test_that("ref_miscitation", {
 
   mod_output <- module_run(paper, module, db = db)
   expect_equal(mod_output$table$doi[[1]], test_doi)
+  # the bib_id of the miscited reference
   expect_equal(mod_output$summary_table$`miscite_10.1037/0003-066x.54.6.408`,
-               1)
+               2)
 
   ## all matched papers are reported
   db <- data.frame(
@@ -258,8 +259,9 @@ test_that("ref_consistency reports a citation to a missing reference, and reads 
   # a citation with a bib_id that is not in the bibliography was never
   # reported, and an older bibr export ("bib" xrefs) had no citations at all
   p <- demopaper()
-  x <- p$xref[p$xref$xref_type == "bibr", ][1, ]
-  x$xref_id <- 99L; x$contents <- "(Nobody, 1900)"
+  x <- p$xref[p$xref$xref_type == "bib", ][1, ]
+  x$xref_id <- max(p$xref$xref_id) + 1L
+  x$target_id <- 99L; x$contents <- "(Nobody, 1900)"
   p$xref <- rbind(p$xref, x)
   mo <- module_run(p, "ref_consistency")
   expect_equal(mo$summary_table$n_missing, 1)
