@@ -261,9 +261,13 @@ test_that("a file in metacheck's older form is brought to the 12.x form", {
   expect_equal(paper$bib_match$bib_id, 2:4)
   expect_equal(paper$bib_match$service, rep("crossref", 3))
 
-  # another older layout is not read
-  expect_error(.read_bibr(system.file("demos", "golden_bibr_10_2.json",
-                                      package = "metacheck")),
+  # another older layout (here: sentences without ids) is not read
+  other <- withr::local_tempfile(fileext = ".json")
+  jsonlite::write_json(
+    list(paper_id = "other", info = list(title = "T"),
+         text = data.frame(text = "A sentence.", section = "intro")),
+    other, auto_unbox = TRUE)
+  expect_error(.read_bibr(other),
                "older form of bibr output that metacheck no longer reads")
 
   # a folder can hold both
