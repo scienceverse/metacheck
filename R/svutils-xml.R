@@ -67,8 +67,22 @@
   # "Fig. 1</ref>" -> "Fig.1"; U16)
   num_pre_op <- sprintf("\\s+([\u00B20-9.]+\\s*[%s])", sub("<", "", operators, fixed = TRUE))
 
+  # web addresses are set aside while the text is repaired: a repair meant
+  # for a statistic also matched inside an address ("github.com/ajrp2/..."
+  # got a superscript two, as did "http://R2.amc.nl"), in the text and in the
+  # link's target alike. Each address is replaced by a mark the repairs
+  # cannot match, and put back at the end.
   xml_text <- readLines(path, warn = FALSE) |>
     paste(collapse = "\n") |>
+    gsub("(https?://)\\s+", "\\1", x = _) # whitespace in url
+  mark <- c(intToUtf8(0xE000), intToUtf8(0xE001))
+  at <- gregexpr("(?:https?|ftp)://[^\\s<>\"']+", xml_text, perl = TRUE)
+  addresses <- regmatches(xml_text, at)[[1]]
+  if (length(addresses)) {
+    regmatches(xml_text, at) <- list(paste0(mark[1], seq_along(addresses), mark[2]))
+  }
+
+  xml_text <- xml_text |>
     # gsub(' xmlns="http://www.tei-c.org/ns/1.0"', "",
     #      x = _, fixed = TRUE
     # ) |>
@@ -96,13 +110,19 @@
     gsub("\\bg\\s+z\\b",                 "gz", x = _) |> # gz
     gsub("\\bBF\\s+([10]{2})\\b",        "BF\\1", x = _) |> # BF 10; BF 01
 
-    gsub("(https?://)\\s+", "\\1", x = _) |> # whitespace in url
     pdf_fix("(\\d\\.)\\s+(\\d)", "\\1\\2", x = _) |> # #. #
     gsub("\\b[Ff]ig\\. (\\D?\\d)", "Fig \\1", x = _) |>
     gsub("\\b[Ff]igure\\. (\\d)", "Figure \\1", x = _) |>
     gsub("\\b[Tt]ab\\. (\\d)", "Tab \\1", x = _) |>
     gsub("\\b[Tt]able\\. (\\d)", "Table \\1", x = _) |>
     gsub("</ref><ref", "</ref> <ref", x = _, fixed = TRUE)
+
+  if (length(addresses)) {
+    at <- gregexpr(paste0(mark[1], "[0-9]+", mark[2]), xml_text)
+    marks <- regmatches(xml_text, at)[[1]]
+    n <- as.integer(gsub("[^0-9]", "", marks))
+    regmatches(xml_text, at) <- list(addresses[n])
+  }
 
   xml2::read_xml(xml_text) |>
     xml2::xml_ns_strip() #strip tei namsapce to make find simpler

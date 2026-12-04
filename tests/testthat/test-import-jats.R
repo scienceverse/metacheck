@@ -330,6 +330,47 @@ test_that("read - links in the cells of a table are in the url table", {
   expect_true("https://zenodo.org/records/123456" %in% read(w)$url$href)
 })
 
+test_that("read - JATS: a box with sections, and addresses kept as written", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article xmlns:xlink=\"http://www.w3.org/1999/xlink\"><front><article-meta>",
+    "<title-group><article-title>Boxes</article-title></title-group>",
+    "</article-meta></front>",
+    "<body><sec><title>Intro</title><p>Before the box.</p>",
+    "<boxed-text><label>Box 1</label><caption><title>Recommendations</title></caption>",
+    "<sec><title>For funders</title><p>Explain the project, see ",
+    "<ext-link xlink:href=\"https://doi.org/10.5281/zenodo.16810770\">",
+    "https://doi.org/10.5281/zenodo.16810770</ext-link>.</p>",
+    "<sec><title>In detail</title><p>A deeper point.</p></sec></sec>",
+    "</boxed-text>",
+    # a box without sections stays a block of paragraphs
+    "<boxed-text><p>A plain box.</p></boxed-text>",
+    "<p>After the box, rp2 = .12. The code is at ",
+    "<ext-link xlink:href=\"https://github.com/ajrp2/ss_classifier\">",
+    "https://github.com/ajrp2/ss_classifier</ext-link> and http://R2.amc.nl.</p>",
+    "</sec></body></article>"), f)
+
+  p <- read(f)
+  expect_true(paper_validate(p))
+  # the box's label and title are its heading
+  expect_true(all(c("Box 1 Recommendations", "For funders", "In detail") %in% p$section$header))
+  sec_of <- function(words) {
+    id <- p$text$section_id[grepl(words, p$text$text, fixed = TRUE)]
+    p$section$header[match(id, p$section$section_id)]
+  }
+  expect_equal(sec_of("Explain the project"), "For funders")
+  expect_equal(sec_of("A deeper point."), "In detail")
+  expect_equal(sec_of("A plain box."), "Intro")
+  expect_true("https://doi.org/10.5281/zenodo.16810770" %in% p$url$href)
+
+  # a statistic is repaired, a web address is not
+  after <- p$text$text[grepl("After the box", p$text$text, fixed = TRUE)]
+  expect_match(after, paste0("rp", intToUtf8(0xB2), " = .12"), fixed = TRUE)
+  expect_true("https://github.com/ajrp2/ss_classifier" %in% p$url$href)
+  expect_true(any(grepl("https://github.com/ajrp2/ss_classifier", p$text$text, fixed = TRUE)))
+  expect_true(any(grepl("http://R2.amc.nl", p$text$text, fixed = TRUE)))
+})
+
 test_that("read - JATS variants: APA and CERMINE", {
   # APA's Journal Archive DTD: ids on the citations, affiliations by the
   # author's rid, figures labelled with a number only

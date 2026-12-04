@@ -530,7 +530,8 @@
 #' A section title as plain text, with its label as Grobid's `n`
 #' @noRd
 .jats_head <- function(node, ids) {
-  title <- xml2::xml_find_first(node, "./title")
+  # a box has its title in its caption
+  title <- xml2::xml_find_first(node, "./title | ./caption/title")
   label <- xml2::xml_find_first(node, "./label")
   head <- if (inherits(title, "xml_missing")) "" else .tei_markup_text(.jats_inline(title, ids))
   n <- if (inherits(label, "xml_missing")) "" else .tei_squish(xml2::xml_text(label))
@@ -571,6 +572,12 @@
       flush()
       divs <- c(divs, .jats_flatten(ch, ids, .jats_head(ch, ids)))
       # paragraphs after a subsection stay under this section's title
+    } else if (name == "boxed-text" && length(xml2::xml_find_all(ch, "./sec"))) {
+      # a box with sections of its own (PLOS, eLife's appendices): read as a
+      # section under the box's title. As a block of paragraphs its sections
+      # were skipped with all their text (235 of 14,228 files).
+      flush()
+      divs <- c(divs, .jats_flatten(ch, ids, .jats_head(ch, ids)))
     } else {
       cur$ps <- c(cur$ps, .jats_paragraphs(ch, ids))
     }
