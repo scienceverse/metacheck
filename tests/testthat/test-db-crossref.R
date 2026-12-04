@@ -394,3 +394,24 @@ test_that(".crossref_parse_item reads a record with null fields (U13)", {
   expect_equal(out$DOI, "10.1/x")
   expect_false("volume" %in% names(out))
 })
+
+test_that("crossref_query and add_bib_match without a connection (M-1)", {
+  local_mocked_bindings(online = \(...) FALSE)
+
+  # text references: one row each, in the same column as when online
+  ref <- c("ref one", "ref two")
+  expect_message(obs <- crossref_query(ref), "offline")
+  expect_equal(obs$ref, ref)
+  expect_equal(obs$DOI, c(NA_character_, NA_character_))
+  expect_equal(obs$error, c("offline", "offline"))
+
+  # a reference table: one row per reference
+  paper <- demopaper()
+  paper$bib$doi[] <- NA
+  expect_message(obs <- crossref_query(paper$bib), "offline")
+  expect_equal(nrow(obs), nrow(paper$bib))
+
+  # two or more references without a DOI stopped add_bib_match()
+  suppressMessages(paper_bm <- add_bib_match(paper))
+  expect_equal(nrow(paper_bm$bib_match), 0)
+})

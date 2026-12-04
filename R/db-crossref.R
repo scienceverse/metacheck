@@ -384,7 +384,11 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
 
   if (!online("api.crossref.org")) {
     message("Crossref is offline")
-    return(data.frame(bib_text = ref, DOI = NA, error = "offline"))
+    # one row per reference; a reference table is by now a list of one-row
+    # tables, which data.frame() spread over the columns of a single row
+    out <- data.frame(DOI = rep(NA_character_, length(ref)), error = "offline")
+    if (is.character(ref)) out <- cbind(data.frame(ref = ref), out)
+    return(out)
   }
 
   # build requests in parallel
