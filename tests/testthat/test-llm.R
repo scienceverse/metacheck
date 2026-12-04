@@ -450,6 +450,23 @@ test_that("llm(): a failed call keeps the other answers; sanitised, numeric and 
   expect_equal(llm(c(1, 2), "Say something")$answer, c("answer to 1", "answer to 2"))
 })
 
+test_that("llm(): when every text is NA, every answer is NA (C-2)", {
+  # stopped with "object 'structured' not found": the variable was used
+  # before it was made
+  llm_use(TRUE)
+  withr::defer(llm_use(FALSE))
+  withr::local_options(metacheck.llm.cache = FALSE)
+  r <- llm(NA_character_, "Say something", model = "groq/x")
+  expect_equal(nrow(r), 1)
+  expect_equal(r$answer, NA_character_)
+
+  # with a type, no answer column is added
+  type <- ellmer::type_object(a = ellmer::type_string())
+  r <- llm(c(NA, NA), "Say something", type = type, model = "groq/x")
+  expect_equal(nrow(r), 2)
+  expect_null(r$answer)
+})
+
 test_that("llm() bounds each request by llm_timeout() and stops retrying after it (tue_datamanager_check#4)", {
   # ellmer's 5-minute default with 3 tries, times 5 attempts, let one answer
   # take over an hour, and a job hung at "Querying LLM"

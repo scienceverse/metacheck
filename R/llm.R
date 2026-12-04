@@ -93,6 +93,9 @@ llm <- function(text, system_prompt,
   unique_text <- .llm_sanitise_text(unique_text)
   ncalls <- length(unique_text)
 
+  # check if json schema type is set for a structured return
+  structured <- !is.null(type)
+
   if (ncalls == 0 && nrow(text) == 0) stop("No calls to the LLM")
   if (ncalls == 0) {
     # every text is NA: nothing to ask, every answer is missing
@@ -140,9 +143,6 @@ llm <- function(text, system_prompt,
   }, error = \(e) {
     stop("Misspecified params argument:\n", e$message, call. = FALSE)
   })
-
-  # check if json schema type is set for a structured return
-  structured <- !is.null(type)
 
   # ollama checks ----
   use_ollama_native <- FALSE
