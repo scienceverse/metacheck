@@ -1179,6 +1179,26 @@ test_that("repro_run_scripts reads a missing package in curly quotes as dependen
   expect_equal(out$outcome, "dependency_unavailable")
 })
 
+test_that("repro_run_scripts reads a script's own error about a time-out as an error of the code", {
+  # the words "timed out" in the script's own error message made the outcome
+  # timed_out, as if the script had run past the time limit
+  skip_if_not_installed("callr")
+  root <- withr::local_tempdir()
+  writeLines('stop("the request to the server timed out")', file.path(root, "own_message.R"))
+  writeLines("Sys.sleep(60)", file.path(root, "too_slow.R"))
+  run_tbl <- data.frame(file_name = c("own_message.R", "too_slow.R"),
+                        script_path = file.path(root, c("own_message.R", "too_slow.R")),
+                        run_dir = root)
+  out <- suppressMessages(repro_run_scripts(run_tbl[1, ], order = "own_message.R", timeout = 60))
+  expect_equal(out$outcome, "errored")
+  expect_equal(out$error_type, "runtime")
+  expect_match(out$error, "the request to the server timed out", fixed = TRUE)
+
+  # a script that does run past the limit is still timed_out
+  slow <- suppressMessages(repro_run_scripts(run_tbl[2, ], order = "too_slow.R", timeout = 2))
+  expect_equal(slow$outcome, "timed_out")
+})
+
 test_that("repro_run_scripts marks a skipped file without running it", {
   root <- withr::local_tempdir()
   writeLines("x <- 1", file.path(root, "skip_me.R"))

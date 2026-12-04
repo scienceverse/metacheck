@@ -7391,8 +7391,9 @@ repro_run_scripts <- function(run_tbl, order, lib_dir = NULL, timeout = 600,
     # callr signals a timeout with a classed condition; a script error arrives as
     # a callr "error in processx"/"callr_error" carrying the child's message.
     if (inherits(out, "condition")) {
-      is_timeout <- inherits(out, "callr_timeout_error") ||
-        grepl("timed? ?out", conditionMessage(out), ignore.case = TRUE)
+      # only callr's own class says the time limit was passed: the message also
+      # holds the script's own error text, which may say "timed out" itself
+      is_timeout <- inherits(out, "callr_timeout_error")
       msg <- conditionMessage(out)
       # Classify the error. An "object 'X' not found" is special: it usually
       # means the script expected a variable an earlier (unrun / separately-run)
