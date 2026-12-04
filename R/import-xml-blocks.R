@@ -288,6 +288,44 @@
       blocks[[i]] <- .blk_h(b$text, 1L)
     }
   }
+  # also when it is an item of a list (a heading numbered by the list:
+  # "6. References"): the list is divided there
+  is_part <- function(x) nchar(.blk_plain(x)) < 60 && !is.na(.blk_heading_kind(x))
+  divided <- list()
+  for (b in blocks) {
+    items <- if (b$type == "list") unlist(b$items) else character(0)
+    part <- vapply(items, is_part, TRUE, USE.NAMES = FALSE)
+    if (!any(part)) {
+      divided <- c(divided, list(b))
+      next
+    }
+    run <- cumsum(part)
+    for (r in unique(run)) {
+      these <- items[run == r]
+      if (r > 0) {
+        divided <- c(divided, list(.blk_h(these[1], 1L)))
+        these <- these[-1]
+      }
+      if (length(these)) {
+        rest <- b
+        rest$items <- as.list(these)
+        divided <- c(divided, list(rest))
+      }
+    }
+  }
+  blocks <- divided
+  has_year <- function(x) grepl("(^|[^0-9])(1[6-9]|20)[0-9]{2}([^0-9]|$)", .blk_plain(x))
+  # the entries of a reference list set as a table (a number in the first
+  # column, the reference in the next), when most rows have a year
+  table_refs <- function(b) {
+    rows <- vapply(b$rows, \(r) {
+      r <- unlist(r)
+      if (length(r) > 1 && grepl("^[[(]?[0-9]{0,3}[])]?[.]?$", trimws(.blk_plain(r[1])))) r <- r[-1]
+      .tei_squish(paste(r, collapse = " "))
+    }, character(1))
+    rows <- rows[nzchar(.blk_plain(rows))]
+    if (length(rows) && mean(vapply(rows, has_year, TRUE)) >= 0.5) rows else character(0)
+  }
 
   # the abstract, keywords and references, by their headings ----
   keep <- rep(TRUE, length(blocks))
@@ -298,14 +336,51 @@
     if (!is.na(kind)) {
       j <- i + 1L
       got <- character(0)
+      taken <- i
+      in_sub <- FALSE
       # an abstract ends at the next heading of any level: in a Word file
       # made by Quarto or Pandoc the abstract's heading is level 1 and the
       # sections' are level 2, and the whole paper was read as its abstract
-      while (j <= length(blocks) && !(blocks[[j]]$type == "h" &&
-                                      (kind == "abstract" || blocks[[j]]$level <= b$level))) {
+      ends <- function(j) {
+        blocks[[j]]$type == "h" && (kind == "abstract" || blocks[[j]]$level <= b$level)
+      }
+      # a reference list divided under subheadings ("Journals", "Books"):
+      # no entry stands under the list's own heading, and most paragraphs
+      # under the next heading have a year
+      subdivided <- function(j) {
+        if (kind != "references" || (length(got) && !in_sub)) return(FALSE)
+        if (!is.na(.blk_heading_kind(blocks[[j]]$text))) return(FALSE)
+        k <- j + 1L
+        under <- character(0)
+        while (k <= length(blocks) && blocks[[k]]$type != "h") {
+          if (blocks[[k]]$type %in% c("p", "ref")) under <- c(under, blocks[[k]]$text)
+          if (blocks[[k]]$type == "list") under <- c(under, unlist(blocks[[k]]$items))
+          k <- k + 1L
+        }
+        length(under) > 0 && mean(vapply(under, has_year, TRUE)) >= 0.5
+      }
+      while (j <= length(blocks)) {
         bj <- blocks[[j]]
-        if (bj$type %in% c("p", "ref")) got <- c(got, bj$text)
-        if (bj$type == "list") got <- c(got, unlist(bj$items))
+        if (ends(j)) {
+          if (!subdivided(j)) break
+          in_sub <- TRUE
+          taken <- c(taken, j)
+          j <- j + 1L
+          next
+        }
+        more <- if (bj$type %in% c("p", "ref")) {
+          bj$text
+        } else if (bj$type == "list") {
+          unlist(bj$items)
+        } else if (bj$type == "table" && kind == "references") {
+          table_refs(bj)
+        } else {
+          character(0)
+        }
+        got <- c(got, more)
+        # what is not an entry (a figure or table placed after the list)
+        # stays in the paper
+        if (length(more) || kind != "references" || bj$type == "h") taken <- c(taken, j)
         j <- j + 1L
       }
       if (kind == "abstract" && !length(abstract) && length(got)) {
@@ -318,7 +393,14 @@
         keep[i:(j - 1L)] <- FALSE
       } else if (kind == "references") {
         refs <- c(refs, got)
-        keep[i:(j - 1L)] <- FALSE
+        keep[taken] <- FALSE
+        # a footnote placed after the list is still a footnote
+        for (k in setdiff(seq(i, j - 1L), taken)) {
+          if (blocks[[k]]$type == "note") {
+            notes <- c(notes, sprintf("<fn>%s<p>%s</p></fn>", wrap("label", blocks[[k]]$label %||% ""), blocks[[k]]$text))
+            keep[k] <- FALSE
+          }
+        }
       }
       i <- j
       next

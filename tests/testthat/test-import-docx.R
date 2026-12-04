@@ -424,3 +424,57 @@ test_that("a search without namespaces gives what xml2's own search gives", {
   expect_s3_class(.xml_first(doc, ".//none"), "xml_missing")
   expect_length(.xml_all(doc, ".//none"), 0)
 })
+
+test_that("a reference list is found under a list item, in a table and under subheadings", {
+  n_refs <- function(blocks) {
+    xml <- xml2::read_xml(.jats_from_blocks(blocks, list(title = "A title that is long enough")))
+    list(refs = length(.xml_all(xml, "//ref")), xml = xml)
+  }
+  ref1 <- "Doe, J. (2020). A first article about headings. Journal of Tests, 1, 3-4."
+  ref2 <- "Smith, J. (2021). A second article about headings. Journal of Tests, 2, 5-6."
+  text <- .blk_p("A paragraph of the body that is not a reference at all.")
+
+  # the heading is the last item of a numbered list
+  items <- list(type = "list", ordered = TRUE, items = list("A point of the conclusion", "References"))
+  r <- n_refs(list(.blk_h("Conclusion", 1L), text, items, .blk_p(ref1), .blk_p(ref2)))
+  expect_equal(r$refs, 2)
+  expect_equal(xml2::xml_text(.xml_all(r$xml, "//list-item")), "A point of the conclusion")
+
+  # the list is a table with the number in the first column; a table
+  # without years after it stays in the paper
+  refs_table <- .blk_table(list(c("[1]", ref1), c("[2]", ref2)))
+  other_table <- .blk_table(list(c("Group", "Mean"), c("A", "1.5")))
+  r <- n_refs(list(.blk_h("Method", 1L), text, .blk_h("References", 1L), refs_table, other_table))
+  expect_equal(r$refs, 2)
+  expect_false(grepl("[1]", xml2::xml_text(.xml_first(r$xml, "//ref")), fixed = TRUE))
+  expect_length(.xml_all(r$xml, "//table-wrap"), 1)
+
+  # the list is divided under subheadings; the section after it is not
+  r <- n_refs(list(.blk_h("References", 1L), .blk_h("Journals", 1L), .blk_p(ref1),
+                   .blk_h("Books", 1L), .blk_p(ref2), .blk_h("Appendix", 1L), text))
+  expect_equal(r$refs, 2)
+  expect_equal(xml2::xml_text(.xml_all(r$xml, "//sec/title")), "Appendix")
+
+  # a footnote placed after the list is still a footnote
+  r <- n_refs(list(.blk_h("References", 1L), .blk_p(ref1), .blk_note("The text of a footnote.", "1")))
+  expect_equal(r$refs, 1)
+  expect_length(.xml_all(r$xml, "//fn"), 1)
+})
+
+test_that("a paragraph in the title style below the text is a heading", {
+  blocks <- list(list(type = "title", text = "The Title of the Paper"), .blk_p("Text of the paper."),
+                 list(type = "title", text = "References"), .blk_p("Doe, J. (2020). An article."))
+  out <- .word_hand_headings(blocks)
+  expect_equal(vapply(out, \(b) b$type, ""), c("title", "p", "h", "p"))
+})
+
+test_that("a web address after a character outside the basic plane is put back in its place", {
+  tei <- withr::local_tempfile(fileext = ".xml")
+  writeLines(enc2utf8(paste0(
+    "<TEI xmlns=\"http://www.tei-c.org/ns/1.0\"><text><body><div><p>The letter \U0001d6fd and \U0001d6fc, ",
+    "see <ref type=\"url\" target=\"https://osf.io/abc12\">https://osf.io/abc12</ref> for the data.</p>",
+    "</div></body></text></TEI>")), tei, useBytes = TRUE)
+  xml <- .xml_read_grobid(tei, pdf_repairs = FALSE)
+  expect_equal(xml2::xml_attr(.xml_first(xml, "//ref"), "target"), "https://osf.io/abc12")
+  expect_equal(xml2::xml_text(.xml_first(xml, "//ref")), "https://osf.io/abc12")
+})

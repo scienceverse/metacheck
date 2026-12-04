@@ -146,6 +146,23 @@
 #' @returns the blocks, without the `hand` mark
 #' @noRd
 .word_hand_headings <- function(blocks) {
+  # a paragraph in the title style is the title only at the top of the
+  # document: below the first text, or when it names a part ("References"),
+  # it is a heading the author set in that style (it was left out as a
+  # second title, with the references under it)
+  in_body <- FALSE
+  for (i in seq_along(blocks)) {
+    b <- blocks[[i]]
+    if (identical(b$type, "title")) {
+      if (in_body || !is.na(.blk_heading_kind(b$text))) {
+        blocks[[i]] <- .blk_h(b$text, 1L)
+        in_body <- TRUE
+      }
+    } else if (b$type %in% c("h", "p", "list", "table")) {
+      in_body <- TRUE
+    }
+  }
+
   is_hand <- vapply(blocks, \(b) !is.null(b$hand), TRUE)
   if (!any(is_hand)) return(blocks)
 

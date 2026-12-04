@@ -118,7 +118,11 @@
     gsub("</ref><ref", "</ref> <ref", x = _, fixed = TRUE)
 
   if (length(addresses)) {
-    at <- gregexpr(paste0(mark[1], "[0-9]+", mark[2]), xml_text)
+    # perl = TRUE: R's default search counts a character outside the basic
+    # plane (a mathematical letter, an emoji) as two on Windows, so after
+    # such a character the marks were found one place off, and an address
+    # was put back over the "<" of the next tag
+    at <- gregexpr(paste0(mark[1], "[0-9]+", mark[2]), xml_text, perl = TRUE)
     marks <- regmatches(xml_text, at)[[1]]
     n <- as.integer(gsub("[^0-9]", "", marks))
     regmatches(xml_text, at) <- list(addresses[n])

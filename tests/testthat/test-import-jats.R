@@ -690,3 +690,28 @@ test_that("read - a real Quarto JATS export (format: jats)", {
   expect_equal(nrow(p$table), 1)
   expect_equal(nrow(p$eq), 1)
 })
+
+test_that("Springer Nature's JATS: access rights are no funding statement, and a section inside the ethics section keeps its own type (#753)", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><journal-meta><journal-title-group><journal-title>A Journal</journal-title>",
+    "</journal-title-group></journal-meta><article-meta>",
+    "<title-group><article-title>A paper from Springer Nature</article-title></title-group>",
+    "<custom-meta-group>",
+    "<custom-meta><meta-name>article-grants-type</meta-name><meta-value>OpenChoice</meta-value></custom-meta>",
+    "<custom-meta><meta-name>metadata-grant</meta-name><meta-value>OpenAccess</meta-value></custom-meta>",
+    "<custom-meta><meta-name>Data Availability</meta-name><meta-value>All data are in the paper.</meta-value></custom-meta>",
+    "</custom-meta-group></article-meta></front>",
+    "<body><sec><title>Introduction</title><p>The text of the paper.</p></sec></body>",
+    "<back><sec sec-type=\"ethics-statement\">",
+    "<sec sec-type=\"COI-statement\"><title>Competing interests</title>",
+    "<p>The authors declare no competing interests.</p></sec>",
+    "<sec><title>Ethics approval</title><p>The board approved the study.</p></sec>",
+    "</sec></back></article>"), f)
+  p <- read(f)
+  expect_true(is.na(p$info$funding_statement))
+  expect_false(any(grepl("grant", p$section$header)))
+  expect_equal(p$info$coi_statement, "The authors declare no competing interests.")
+  expect_equal(p$info$ethics_statement, "The board approved the study.")
+  expect_equal(p$info$data_availability, "All data are in the paper.")
+})

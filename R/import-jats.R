@@ -1132,6 +1132,29 @@
     if (!length(divs)) return()
     back_divs[[type]] <<- c(back_divs[[type]], divs)
   }
+  # a section or notes element of the back matter, typed by what it
+  # declares or by its title. A section inside it with a type of its own is
+  # read under that type: Springer Nature puts the competing interests
+  # (sec-type "COI-statement") in an untitled section of type
+  # "ethics-statement", and they were read as the ethics statement (#753).
+  back_section <- function(node) {
+    h <- .jats_head(node, ids)
+    declared <- xml2::xml_attr(node, if (xml2::xml_name(node) == "sec") "sec-type" else "notes-type")
+    type <- .jats_back_type(declared, h$head)
+    kids <- .xml_all(node, "./sec")
+    kid_type <- vapply(kids, \(k) {
+      .jats_back_type(xml2::xml_attr(k, "sec-type"), .jats_head(k, ids)$head)
+    }, character(1))
+    own <- !kid_type %in% c("annex", type)
+    if (any(own)) {
+      rest <- .xml_copy(node)
+      xml2::xml_remove(.xml_all(rest, "./sec")[own])
+      add_back(type, .jats_flatten(rest, ids, h))
+      for (k in kids[own]) back_section(k)
+    } else {
+      add_back(type, .jats_flatten(node, ids, h))
+    }
+  }
   if (!inherits(back, "xml_missing")) {
     for (ch in xml2::xml_children(back)) {
       name <- xml2::xml_name(ch)
@@ -1144,9 +1167,7 @@
       } else if (name == "app") {
         add_back("annex", .jats_flatten(ch, ids, .jats_head(ch, ids)))
       } else if (name %in% c("sec", "notes")) {
-        h <- .jats_head(ch, ids)
-        declared <- xml2::xml_attr(ch, if (name == "sec") "sec-type" else "notes-type")
-        add_back(.jats_back_type(declared, h$head), .jats_flatten(ch, ids, h))
+        back_section(ch)
       }
     }
   }
@@ -1173,6 +1194,10 @@
       value <- .xml_first(cm, "./meta-value")
       if (type == "annex" || inherits(value, "xml_missing")) next
       m <- .tei_squish(.jats_inline(value, ids))
+      # a value of one word is a setting, not a statement: Springer Nature
+      # lists its access rights as "metadata-grant" = "OpenAccess", which
+      # became seven funding sections and the funding statement (#753)
+      if (!grepl("[[:space:]]", .tei_squish(xml2::xml_text(value)))) next
       if (nzchar(m)) add_back(type, list(list(head = name, n = "", ps = paste0("<p>", m, "</p>"))))
     }
   }
