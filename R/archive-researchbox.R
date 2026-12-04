@@ -40,7 +40,7 @@
 rbox_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("researchbox\\.org", href, ignore.case = TRUE))
 
   # a peer-review link's passcode is part of the link: without it a box that

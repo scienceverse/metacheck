@@ -67,7 +67,7 @@ handle_links <- function(paper) {
   none <- data.frame(paper_id = character(0), href = character(0), repo_type = character(0),
                      handle = character(0), text_id = integer(0))
   href <- text <- NULL
-  found_href <- paper_table(paper, "url")
+  found_href <- .paper_links(paper)
   found_href <- found_href[grepl(.handle_rx, found_href$href %||% character(0), perl = TRUE), , drop = FALSE]
   in_text <- text_search(paper, .handle_rx, return = "match", perl = TRUE, include_refs = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))

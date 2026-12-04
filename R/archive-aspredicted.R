@@ -11,7 +11,7 @@
 aspredicted_links <- function(paper) {
   href <- text <- NULL
 
-  found <- paper_table(paper, "url") |>
+  found <- .paper_links(paper) |>
     dplyr::filter(grepl("aspredicted\\.org", href, ignore.case = TRUE))
   # also a link written in the text that GROBID did not mark, or marked cut off
   # at a line-end hyphen ("https://aspre-"), as osf_links() reads the text for

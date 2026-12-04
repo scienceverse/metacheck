@@ -498,7 +498,7 @@
 dataverse_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(.dataverse_host_regex(), href, ignore.case = TRUE))
 
   # A bare mention (no scheme, e.g. "dataverse.harvard.edu/dataset.xhtml?...")

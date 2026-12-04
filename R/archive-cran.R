@@ -43,7 +43,7 @@ cran_links <- function(paper) {
   none <- data.frame(paper_id = character(0), href = character(0), package = character(0),
                      repo_type = character(0), link = character(0), text_id = integer(0))
   href <- text <- NULL
-  found_href <- paper_table(paper, "url")
+  found_href <- .paper_links(paper)
   found_href <- found_href[grepl(.cran_rx, found_href$href %||% character(0), perl = TRUE), , drop = FALSE]
   in_text <- text_search(paper, .cran_rx, return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))

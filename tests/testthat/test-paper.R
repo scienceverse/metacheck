@@ -383,3 +383,20 @@ test_that("the names of known sites broken by a line-end hyphen are joined in th
   p <- test_paper("Our data are at fig-share.com/articles/123.")
   expect_match(paper_table(p, "text")$text[1], "figshare.com/articles/123", fixed = TRUE)
 })
+
+test_that("made-up papers have the 12.x form; a link finder lists a link once", {
+  expect_true(paper_validate(paper("x")))
+  u <- "https://osf.io/abcde"
+  p <- test_paper(text = paste("The data are at", u, "for all."), url = u)
+  expect_true(paper_validate(p))
+  expect_true(metacheck:::.is_bibr12(p))
+  expect_equal(names(p), names(demopaper()))
+  # the link is marked and also written in the text
+  links <- osf_links(p)
+  expect_equal(nrow(links), 1)
+  expect_equal(names(links)[[1]], "href")
+  # the same for a paper read from a file
+  expect_false(any(duplicated(osf_links(demopaper())$href)))
+  # no papers: no rows
+  expect_equal(nrow(paper_table(paperlist(), "info")), 0)
+})

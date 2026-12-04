@@ -93,7 +93,7 @@ dataone_links <- function(paper) {
   doi_prefixes <- stats::na.omit(doi_prefixes)
   doi_regex <- paste(gsub("\\.", "\\\\.", doi_prefixes), collapse = "|")
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(paste0(host_regex, "|", doi_regex), href, ignore.case = TRUE))
 
   # KNB's own real landing pages use a "#view/doi:..." fragment, not a

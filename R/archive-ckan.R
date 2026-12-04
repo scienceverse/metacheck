@@ -65,7 +65,7 @@ ckan_links <- function(paper) {
   if (!length(hosts)) return(empty)
   rx <- paste(gsub("\\.", "\\\\.", hosts), collapse = "|")
   path <- "(?:/data/[a-z]{2})?/(?:dataset|#/metadata)/[-A-Za-z0-9_]+"
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(paste0("(?:", rx, ")", path), href, ignore.case = TRUE, perl = TRUE))
   bare <- text_search(paper, paste0("(?:https?://)?(?:www\\.)?(?:", rx, ")", path),
                       return = "match", perl = TRUE) |>

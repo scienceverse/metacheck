@@ -355,7 +355,9 @@ test_that("paper_write keeps its default output", {
   expect_true(file.exists(json_path))
 
   # 12.0 needs a 12.x paper
-  expect_error(paper_write(paper("older"), save_path = save_path,
+  older <- paper("older")
+  older$info$schema_version <- NA_character_
+  expect_error(paper_write(older, save_path = save_path,
                            schema_version = "12.0"),
                "metacheck's older format")
   expect_error(paper_write(paper, save_path = save_path,

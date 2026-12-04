@@ -281,8 +281,8 @@
 #' @returns a paper object
 #' @noRd
 .bibr12_paper <- function(paper_id, info, tables, extraction) {
-  paper <- paper(paper_id)
-  paper$info <- info
+  paper <- structure(list(paper_id = paper_id, info = info),
+                     class = c("scivrs_paper", "list"))
   for (tbl in names(.bibr12_tables)) {
     paper[[.bibr12_tables[[tbl]]]] <- .bibr12_df(tables[[tbl]] %||% list(),
                                                  .bibr12_cols[[tbl]])

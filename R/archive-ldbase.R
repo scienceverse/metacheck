@@ -44,7 +44,7 @@
 ldbase_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("ldbase\\.org|10\\.33009/", href, ignore.case = TRUE))
 
   other_ldbase <- text_search(paper, .ldbase_regex(), return = "match", perl = TRUE) |>

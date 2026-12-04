@@ -66,7 +66,7 @@ dryad_links <- function(paper) {
   alt_prefixes <- setdiff(.dryad_doi_prefixes(), "10.5061")
   alt_prefix_regex <- paste(gsub("\\.", "\\\\.", alt_prefixes), collapse = "|")
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(paste0("datadryad\\.org|10\\.5061/dryad|", alt_prefix_regex, "/"),
                         href, ignore.case = TRUE))
 

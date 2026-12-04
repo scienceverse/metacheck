@@ -46,7 +46,7 @@
 mendeley_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("data\\.mendeley\\.com|10\\.17632/", href, ignore.case = TRUE))
 
   mendeley_bare_regex <- paste0(

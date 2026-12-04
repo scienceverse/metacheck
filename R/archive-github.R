@@ -3,7 +3,7 @@
 # 12.x paper is the integer url_id, so no GitHub or GitLab link was ever
 # found (U196).
 .url_hrefs <- function(paper) {
-  urls <- paper_table(paper, "url")
+  urls <- .paper_links(paper)
   if ("href" %in% names(urls)) urls$text <- urls$href
   urls
 }

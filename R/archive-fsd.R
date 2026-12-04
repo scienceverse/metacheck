@@ -64,7 +64,7 @@ fsd_links <- function(paper) {
     "|(?:https?://)?doi\\.org/10\\.60686/[A-Za-z0-9.-]+",
     "|(?:https?://)?urn\\.fi/urn:nbn:fi:fsd:[A-Za-z0-9.-]+"
   )
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(fsd_regex, href, ignore.case = TRUE, perl = TRUE))
 
   fsd_bare_regex <- "FSD[0-9]{3,6}"

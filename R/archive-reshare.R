@@ -82,7 +82,7 @@ eprints_links <- function(paper) {
   href <- text <- NULL
   host_regex <- .eprints_host_regex()
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(paste0(host_regex, "|10\\.5255/ukda-sn"), href, ignore.case = TRUE))
 
   bare_regex <- paste0(
@@ -144,7 +144,7 @@ eprints_links <- function(paper) {
 reshare_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("reshare\\.ukdataservice\\.ac\\.uk|10\\.5255/ukda-sn",
                         href, ignore.case = TRUE))
 
