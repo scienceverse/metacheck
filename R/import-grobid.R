@@ -187,19 +187,20 @@ convert_grobid <- function(file_path, save_path,
 
 #' Convert Grobid TEI XML file to bibr format
 #'
-#' A publisher's full-text XML (JATS, Elsevier) is converted as [read()]
-#' reads it, and saved as a bibr 12.0 file whatever `schema_version` is.
+#' The paper is in bibr export schema 12.x form, with the same tables and
+#' columns as a paper read from a publisher's XML, and is saved as a bibr
+#' 12.0 file. A publisher's full-text XML (JATS, Elsevier) is converted as
+#' [read()] reads it.
 #'
 #' @param xml_path the path to the XML file
 #' @param save_path directory or file path to save to; set to NULL to return a paper
 #'   object. There is no default, because CRAN does not allow writing into the
 #'   working directory unless you ask for it
 #' @param crossref_lookup whether to look up references in crossref
-#' @param schema_version NULL (the default) converts as before; "12.0" makes
-#'   a paper in bibr export schema 12.x form and saves a bibr 12.0 file (see
-#'   [paper_write()]). Its source is the PDF Grobid read when it is next to
-#'   the XML (published.pdf for published.pdf.tei.xml or published.xml), else
-#'   the XML file.
+#' @param schema_version NULL or "12.0", which mean the same: the paper is
+#'   in bibr export schema 12.x form (see [paper_write()]). Its source is the
+#'   PDF Grobid read when it is next to the XML (published.pdf for
+#'   published.pdf.tei.xml or published.xml), else the XML file.
 #'
 #' @returns a paper object
 #' @export
@@ -261,9 +262,8 @@ grobid_to_bibr <- function(xml_path,
     # or save paper and return file name
     # save here instead of after iteration so batches can be cancelled with partial return
     file_name <- basename(xml_path1) |> gsub("\\.xml$", "", x = _)
-    # a publisher's XML gives a paper in bibr 12.x form, written as 12.0
-    json_path <- paper_write(p, file_name, save_path,
-                             if (publisher) "12.0" else schema_version)
+    # the paper is in bibr 12.x form, written as 12.0
+    json_path <- paper_write(p, file_name, save_path, "12.0")
     return(json_path)
   })
 
@@ -341,8 +341,8 @@ grobid_to_bibr <- function(xml_path,
 #'
 #' @param xml_path path to a single XML file
 #' @param pb a progress bar passed from `grobid_to_bibr()`
-#' @param schema_version NULL (the default) converts as before; "12.0" makes
-#'   a paper in bibr export schema 12.x form (see `grobid_to_bibr()`)
+#' @param schema_version NULL or "12.0", which mean the same (see
+#'   `grobid_to_bibr()`)
 #'
 #' @returns a paper object
 #' @export
@@ -351,200 +351,9 @@ grobid_to_bibr <- function(xml_path,
 #' paper <- .grobid_to_bibr(demofile("xml"))
 #' paper$info$title
 .grobid_to_bibr <- function(xml_path, pb = NULL, schema_version = NULL) {
-  header <- section_type <- NULL
-
-  if (!is.null(schema_version)) {
-    return(.grobid_to_bibr12(xml_path, schema_version))
-  }
-
-  schema <- .paper_schema()
-  m <- regexec("(?<=\\(v)[\\d\\.]+", schema$description, perl = TRUE)
-  bibr_version = regmatches(schema$description, m)[[1]]
-  what <- basename(xml_path)
-
-  if (is.null(pb)) {
-    pb <- pb(NA, "(:spin) Converting (:what)")
-    on.exit(pb$terminate())
-    pb$tick(0, list(step = "", what = what))
-  }
-
-  # xml_text <- readLines(xml_path, warn = FALSE) |>
-  #   paste(collapse = "\n") |>
-  #   # fixes a glitch that stops grobid xml from being read
-  #   gsub(' xmlns="http://www.tei-c.org/ns/1.0"', "",
-  #        x = _, fixed = TRUE
-  #   ) |>
-  #   gsub("Fig\\. (\\d{1,2})(\\s*\\.)?", "Fig \\1", x = _) |>
-  #   gsub("Figure\\. (\\d{1,2})(\\s*\\.)?", "Figure \\1", x = _) |>
-  #   gsub("Tab\\. (\\d{1,2})(\\s*\\.)?", "Tab \\1", x = _) |>
-  #   gsub("Table\\. (\\d{1,2})(\\s*\\.)?", "Table \\1", x = _)
-  #
-  # xml <- xml2::read_xml(xml_text)
-
-  xml <- .xml_read_grobid(xml_path)
-
-  file_hash <- substr(tools::md5sum(xml_path), 1, 16)[[1]]
-  paper_id <- basename(xml_path) |> sub("\\.xml", "", x = _)
-  paper <- paper(paper_id)
-
-  # info ----
-  title <- .xml_find1_text(xml, ".//titleStmt/title")
-  #abstract <- .xml_find1_text(xml, ".//abstract")
-  keywords <- .xml_find_text(xml, ".//textClass/keywords/term")
-  if (keywords[[1]] == "") keywords <- c()
-  # the paper's own DOI is in the TEI header; searching the whole document
-  # gave a paper without one its first reference's DOI (U17)
-  doi <- .xml_find1_text(xml, ".//teiHeader//idno[@type='DOI']")
-  grobid_version <- xml |>
-    xml2::xml_find_first(".//application[@ident='GROBID']") |>
-    xml2::xml_attr("version")
-  if (is.na(grobid_version)) {
-    input_format <- "Unknown TEI XML"
-  } else {
-    input_format <- paste("grobid", grobid_version)
-  }
-
-  paper$info <- dplyr::tibble(
-    title = title %||% "",
-    keywords = I(list(keywords)),
-    doi = doi,
-    file_hash = file_hash,
-    input_format = input_format,
-    file_name = xml_path,
-    bibr_version = bibr_version,
-    paper_type = "unknown",
-    paper_type_confidence = 0,
-    oecd_l1 = NA_character_,
-    oecd_l2 = NA_character_,
-    oecd_confidence = NA_real_
-  )
-
-  # author ----
-  paper$author <- .tei_authors(xml)
-
-  # text ----
-  paper$text  <- .tei_text(xml)
-
-  # section ----
-  sec <- dplyr::count(paper$text, section_id, header, section_type)
-
-  # remove empty headers and sectin columns
-  empty_headers <- (paper$text$formatted == paper$text$header) |> sapply(isTRUE)
-  paper$text <- paper$text[!empty_headers, ]
-  paper$text$header <- NULL
-  paper$text$section_type <- NULL
-
-  # turn headers into section list
-  header <- sapply(sec$header, \(h) {
-    if (is.na(h)) return(NA_character_)
-
-    x <- paste0("<p>", h, "</p>") |> xml2::read_xml()
-    head <- xml2::xml_find_first(x, "//head")
-
-    if (length(head) == 0) return(xml2::xml_text(x))
-
-    header <- xml2::xml_text(head)
-    n <- xml2::xml_attr(head, "n")
-    if (!is.na(n)) header <- paste(n, header)
-
-    return(header)
-  })
-
-  paper$section <- dplyr::tibble(
-    section_id = sec$section_id,
-    header = header,
-    parent_section_id = rep(NA_integer_, nrow(sec)),
-    section_type = sec$section_type,
-    classification_score = rep(NA_real_, nrow(sec))
-  )
-
-  # figure ----
-  fig_sec <- paper$section[paper$section$section_type == "figure", ]$section_id
-  paper$figure <- dplyr::tibble(
-    figure_id = seq_along(fig_sec),
-    section_id = fig_sec,
-    image = rep(NA_character_, length(fig_sec)),
-    page_number = rep(NA_integer_, length(fig_sec))
-  )
-
-  # table ----
-  tab_sec <- paper$section[paper$section$section_type == "table", ]$section_id
-  paper$table <- dplyr::tibble(
-    table_id = seq_along(tab_sec),
-    section_id = tab_sec,
-    html = rep(NA_character_, length(tab_sec)),
-    contents = vector("list", length(tab_sec)),
-    page_number = rep(NA_integer_, length(tab_sec))
-  )
-
-  # add html + contents
-  tabs <- xml2::xml_find_all(xml, "//figure[@type='table']")
-  if (length(tabs) == nrow(paper$table)) {
-    for (i in seq_along(tabs)) {
-      tab_node <- xml2::xml_find_first(tabs[[i]], ".//table")
-      paper$table$html[[i]] <- paste(tab_node)
-      paper$table$contents[[i]] <- .tei_table_contents(tab_node)
-    }
-  }
-
-  # bib ----
-  paper$bib <- .tei_bib(xml)
-
-  # append references to section and text and replace with text_id
-  if (nrow(paper$bib) > 0) {
-    section_id <- max(c(0, paper$section$section_id)) + 1
-    sec_add <- dplyr::tibble(section_id = section_id,
-                   header = "References",
-                   section_type = "references")
-    paper$section <- dplyr::bind_rows(paper$section, sec_add)
-    text_ids <- max(c(0, paper$text$text_id)) + seq_along(paper$bib$bib_text)
-    p_ids <- max(c(0, paper$text$paragraph_id)) + seq_along(paper$bib$bib_text)
-    text_add <- dplyr::tibble(
-      text_id = text_ids,
-      paragraph_id = p_ids,
-      section_id = section_id,
-      text = paper$bib$bib_text,
-      page_number = NA_integer_
-    )
-    paper$text <- dplyr::bind_rows(paper$text, text_add)
-    paper$bib$text_id <- text_ids
-  }
-  paper$bib$bib_text <- NULL
-
-  # xref ----
-  paper$xref <- .tei_xrefs(text_table = paper$text)
-
-  # url ----
-  paper$url <- .tei_url(text_table = paper$text)
-
-  # fix URLs in text that have rogue spaces
-  paper$url$href <- gsub("\\s", "", paper$url$href) # href should never have a space
-  paper$url$href <- gsub("\\.$", "", paper$url$href) # fix urls with . at end
-  same <- gsub("^https?://", "", paper$url$href) ==
-    gsub("^https?://", "", gsub("\\s", "", paper$url$link_text))
-  # a link without text is left alone: "" as a pattern stopped gsub(), and NA
-  # made every sentence NA (U17)
-  for (i in which(!is.na(paper$url$link_text) & nzchar(paper$url$link_text %||% "") &
-                    !is.na(paper$url$href))) {
-    # only in the URL's own row, once: replaced in every row, a short link
-    # text ("osf") was also replaced inside other links (U28)
-    row <- which(paper$text$text_id == paper$url$text_id[[i]])
-    paper$text$text[row] <- sub(paper$url$link_text[[i]],
-         paper$url$href[[i]],
-         paper$text$text[row], fixed = TRUE)
-  }
-  paper$url$link_text[same] <- NA_character_
-
-  # eq ----
-  paper$eq <- extract_eq(paper)
-  paper$eq$paper_id <- NULL
-
-  # .process_full_text() repairs the main text only; the reference list is
-  # repaired here, as every other reader does (see .repair_links())
-  paper <- .paper_repair_text(paper)
-  paper <- .paper_coerce(paper)
-
-  return(paper)
+  # Grobid's output is read in bibr export schema 12.x form, with the same
+  # tables and columns as a publisher's XML
+  .grobid_to_bibr12(xml_path, schema_version %||% "12.0")
 }
 
 
@@ -908,81 +717,6 @@ grobid_to_bibr <- function(xml_path,
   })
 
   dplyr::bind_rows(authors)
-}
-
-#' Get cross references from text table
-#'
-#' @param text_table The text table for the paper
-#'
-#' @return xrefs table
-#' @keywords internal
-.tei_xrefs <- function(text_table) {
-  xref_type <- NULL
-
-  null_table <- dplyr::tibble(
-    xref_id =  character(0),
-    xref_type = character(0),
-    contents =  character(0),
-    text_id = integer(0)
-  )
-
-  if (nrow(text_table) == 0) return(null_table)
-
-  xrefs <- mapply(\(f, text_id) {
-    if (is.na(f)) return(null_table)
-    ref <- paste0("<p>", f, "</p>") |>
-      xml2::read_html() |>
-      xml2::xml_find_all("//ref")
-
-    if (length(ref) == 0) return(null_table)
-
-    dplyr::tibble(
-      xref_id =  sapply(ref, xml2::xml_attr, "target"),
-      xref_type = sapply(ref, xml2::xml_attr, "type"),
-      contents =  sapply(ref, xml2::xml_text),
-      text_id = text_id
-    )
-  }, f = text_table$formatted, text_id = text_table$text_id, SIMPLIFY = FALSE) |>
-    dplyr::bind_rows() |>
-    dplyr::filter(xref_type != "url")
-
-  xrefs$xref_id <- gsub("\\D", "", xrefs$xref_id) |> as.integer()
-
-  return(xrefs)
-}
-
-#' Get URLs from text table
-#'
-#' @param text_table The text table for the paper
-#'
-#' @return xrefs table
-#' @keywords internal
-.tei_url <- function(text_table) {
-  null_table <- dplyr::tibble(
-    href =  character(0),
-    link_text =  character(0),
-    text_id = integer(0)
-  )
-
-  if (nrow(text_table) == 0) return(null_table)
-
-  urls <- mapply(\(f, text_id) {
-    if (is.na(f)) return(null_table)
-    url <- paste0("<p>", f, "</p>") |>
-      xml2::read_html() |>
-      xml2::xml_find_all("//ref[@type='url']")
-
-    if (length(url) == 0) return(null_table)
-
-    dplyr::tibble(
-      href =  sapply(url, xml2::xml_attr, "target"),
-      link_text =  sapply(url, xml2::xml_text),
-      text_id = text_id
-    )
-  }, f = text_table$formatted, text_id = text_table$text_id, SIMPLIFY = FALSE) |>
-    dplyr::bind_rows()
-
-  return(urls)
 }
 
 #' Get bibliography from TEI type XML

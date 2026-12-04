@@ -337,8 +337,8 @@ open_practices <- function(paper) {
 #'
 #' @param paper a paper object or paperlist object
 #' @returns a data frame with a row per paper: `paper_id`, `badge_data`,
-#'   `badge_materials` and `badge_prereg` (TRUE or FALSE for a paper with a
-#'   subject table, NA for a paper without one)
+#'   `badge_materials` and `badge_prereg` (TRUE or FALSE for a paper read
+#'   from a publisher's XML, else NA)
 #' @noRd
 .open_practices_badges <- function(paper) {
   ids <- paper_id(paper)
@@ -347,6 +347,9 @@ open_practices <- function(paper) {
   for (i in seq_along(papers)) {
     s <- papers[[i]]$subject
     if (!is.data.frame(s) || !all(c("scheme", "term") %in% names(s))) next
+    # only a publisher's XML can declare a badge: a paper read from a PDF or
+    # a Word file has the same, empty, table and does not say
+    if (!papers[[i]]$info$input_format %in% c("jats", "xml")) next
     # the badge's code ("open-data") or its name ("Open Data")
     b <- tolower(paste(s$term, s$code %||% "")[s$scheme %in% "open-science-badge"])
     out$badge_data[i] <- any(grepl("data", b))
