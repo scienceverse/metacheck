@@ -709,6 +709,17 @@ repro_run_scripts_py <- function(run_tbl, order, lib_dir = NULL,
         stdout = "", stderr = "", elapsed = elapsed)))
     }
 
+    # processx::run() gives no error at the time limit; it reports it in `timeout`
+    if (isTRUE(res$timeout)) {
+      message("[repro/py]   <- '", fn, "' done in ", round(elapsed, 1), "s (timed out)")
+      return(data.frame(file_name = fn, outcome = "timed_out", error = .repro_timeout_text(timeout),
+                        # stopped by the time left for all scripts, not its own limit (#581)
+                        error_type = if (isTRUE(cut_by_deadline)) "deadline" else "timeout",
+                        undefined_var = NA_character_,
+                        stdout = trimws(res$stdout %||% ""), stderr = trimws(res$stderr %||% ""), elapsed = elapsed) |>
+               dplyr::mutate(script_lines = list(exec_lines), captures = list(NULL)))
+    }
+
     so <- trimws(res$stdout %||% "")
     se <- trimws(res$stderr %||% "")
     message("[repro/py]   <- '", fn, "' done in ", round(elapsed, 1), "s (",

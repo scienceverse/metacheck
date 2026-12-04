@@ -2248,6 +2248,27 @@ test_that("repro_run_scripts_py does NOT classify a missing import as dependency
   expect_false(identical(out$error_type, "dependency_unavailable"))
 })
 
+test_that("repro_run_scripts_py records a script stopped at its time limit as timed_out", {
+  skip_if(!nzchar(.repro_find_python()), "needs Python")
+
+  root <- withr::local_tempdir()
+  script <- file.path(root, "slow.py")
+  writeLines(c("import time", "print('start', flush=True)", "time.sleep(30)"), script)
+  run_tbl <- data.frame(file_name = "slow.py", script_path = script, run_dir = root)
+
+  out <- suppressMessages(repro_run_scripts_py(run_tbl, order = "slow.py", timeout = 2))
+  expect_equal(out$outcome, "timed_out")
+  expect_equal(out$error, "timed out after 2s")
+  expect_equal(out$error_type, "timeout")
+  expect_equal(out$stdout, "start")
+
+  # stopped by the time left for all scripts together, not by its own limit
+  out <- suppressMessages(repro_run_scripts_py(run_tbl, order = "slow.py", timeout = 600,
+                                               deadline = Sys.time() + 2))
+  expect_equal(out$outcome, "timed_out")
+  expect_equal(out$error_type, "deadline")
+})
+
 
 # Python statistical-output extraction (py_stat_output mechanism) ----
 # Unit-level test of the EXTRACTION step the module's py_stat_output block
