@@ -223,6 +223,113 @@ test_that("read - JATS: PubMed Central's forms (#743, #744, #745)", {
   expect_equal(p$bib$doi, "10.1016/j.cell.2011.11.025")
 })
 
+test_that("read - JATS: footnotes of type other at the end of the article", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article xmlns:xlink=\"http://www.w3.org/1999/xlink\"><front><article-meta>",
+    "<title-group><article-title>End notes</article-title></title-group>",
+    "<contrib-group><contrib contrib-type=\"author\"><name><surname>Smith</surname>",
+    "<given-names>Anna</given-names></name></contrib></contrib-group>",
+    # in the author notes "other" is a note about an author
+    "<author-notes><fn fn-type=\"other\"><p>Anna Smith is now in Leiden.</p></fn></author-notes>",
+    "</article-meta></front>",
+    "<body><sec><title>Intro</title><p>The text.</p></sec></body>",
+    "<back><fn-group>",
+    # the publisher's form, and PubMed Central's with the label in bold
+    "<fn fn-type=\"other\"><title>Authors' Note</title><p>The data are at ",
+    "<ext-link xlink:href=\"https://osf.io/epf3x/\">https://osf.io/epf3x/</ext-link>.</p></fn>",
+    "<fn fn-type=\"other\"><p><bold>Supplemental Material:</bold> The code is at ",
+    "github.com/someone/project.</p></fn>",
+    "<fn fn-type=\"other\"><p><bold>ORCID iD:</bold> Anna Smith ",
+    "<ext-link xlink:href=\"https://orcid.org/0000-0002-1825-0097\">",
+    "https://orcid.org/0000-0002-1825-0097</ext-link></p></fn>",
+    # no label in words: a footnote of the text
+    "<fn fn-type=\"other\"><label>1</label><p>A numbered remark.</p></fn>",
+    "<fn fn-type=\"other\"><p>This article is a direct submission.</p></fn>",
+    "</fn-group></back></article>"), f)
+
+  p <- read(f)
+  expect_true(paper_validate(p))
+  sec_of <- function(words) {
+    id <- p$text$section_id[grepl(words, p$text$text, fixed = TRUE)]
+    p$section[match(id, p$section$section_id), ]
+  }
+  note <- sec_of("The data are at")
+  expect_equal(note$header, "Authors' Note")
+  expect_equal(note$section_type, "appendix")
+  supp <- sec_of("The code is at")
+  expect_equal(supp$header, "Supplemental Material")
+  expect_equal(supp$section_type, "appendix")
+
+  # the links are where the modules look for them
+  expect_true(any(grepl("osf.io/epf3x", osf_links(p)$href, fixed = TRUE)))
+  expect_true(any(grepl("github.com/someone/project", github_links(p)$href, fixed = TRUE)))
+
+  # footnotes of the text
+  expect_true(any(grepl("A numbered remark.", p$text$text, fixed = TRUE)))
+  expect_true(any(grepl("This article is a direct submission.", p$text$text, fixed = TRUE)))
+  expect_false("1" %in% p$section$header)
+
+  # left out: the authors' ORCIDs, given with the authors, and a note about
+  # an author
+  expect_false(any(grepl("0000-0002-1825-0097", p$text$text, fixed = TRUE)))
+  expect_false(any(grepl("now in Leiden", p$text$text, fixed = TRUE)))
+})
+
+test_that("read - links in the cells of a table are in the url table", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article xmlns:xlink=\"http://www.w3.org/1999/xlink\"><front><article-meta>",
+    "<title-group><article-title>Table links</article-title></title-group>",
+    "</article-meta></front>",
+    "<body><sec><title>Methods</title><p>The text.</p>",
+    # a label and no caption, as eLife's key resources table
+    "<table-wrap id=\"keyresource\"><label>Key resources table</label><table>",
+    "<thead><tr><th>Resource</th><th>Source</th></tr></thead><tbody>",
+    "<tr><td>Software</td><td><ext-link xlink:href=\"https://github.com/someone/project\">",
+    "the code</ext-link></td></tr>",
+    "<tr><td>Data</td><td><ext-link xlink:href=\"https://osf.io/epf3x/\">https://osf.io/epf3x/",
+    "</ext-link></td></tr>",
+    # a number is no web address
+    "<tr><td>Paper</td><td><ext-link ext-link-type=\"pmid\" xlink:href=\"17510286\">17510286",
+    "</ext-link></td></tr>",
+    "</tbody></table></table-wrap>",
+    "<table-wrap id=\"t1\"><label>Table 1</label><caption><p>Scores, see ",
+    "<ext-link xlink:href=\"https://zenodo.org/records/123456\">the data</ext-link>.</p></caption>",
+    "<table><tbody><tr><td><uri>https://zenodo.org/records/123456</uri></td></tr></tbody></table>",
+    "</table-wrap></sec></body></article>"), f)
+
+  p <- read(f)
+  expect_true(paper_validate(p))
+  key <- p$text$text_id[p$text$text == "Key resources table"]
+  expect_equal(p$table$text_id[[1]], key)
+  cell <- p$url[p$url$text_id == key, ]
+  expect_equal(cell$href, c("https://github.com/someone/project", "https://osf.io/epf3x/"))
+  expect_equal(cell$link_text, c("the code", NA))
+  expect_true(all(is.na(cell$start)))
+  expect_true(any(grepl("someone/project", github_links(p)$href, fixed = TRUE)))
+  expect_true(any(grepl("osf.io/epf3x", osf_links(p)$href, fixed = TRUE)))
+  # the caption's own link is not listed a second time for the cell
+  expect_equal(sum(grepl("zenodo.org/records/123456", p$url$href, fixed = TRUE)), 1)
+
+  # Elsevier's and Wiley's forms are read the same way
+  x <- readLines(fmt("elsevier_cases.xml"), warn = FALSE)
+  x <- sub("<entry>M</entry>", paste0(
+    "<entry>M <ce:inter-ref xlink:href=\"https://github.com/els/cell\" xlink:type=\"simple\">",
+    "code</ce:inter-ref></entry>"), x, fixed = TRUE)
+  e <- withr::local_tempfile(fileext = ".xml")
+  writeLines(x, e)
+  expect_true("https://github.com/els/cell" %in% read(e)$url$href)
+
+  x <- readLines(fmt("wiley_cases.xml"), warn = FALSE)
+  x <- sub("<entry colname=\"col2\">12.1</entry>", paste0(
+    "<entry colname=\"col2\">12.1 <url href=\"https://zenodo.org/records/123456\">data</url></entry>"),
+    x, fixed = TRUE)
+  w <- withr::local_tempfile(fileext = ".xml")
+  writeLines(x, w)
+  expect_true("https://zenodo.org/records/123456" %in% read(w)$url$href)
+})
+
 test_that("read - JATS variants: APA and CERMINE", {
   # APA's Journal Archive DTD: ids on the citations, affiliations by the
   # author's rid, figures labelled with a number only

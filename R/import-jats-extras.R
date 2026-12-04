@@ -440,6 +440,17 @@
     }, "")
     c(list(head), rows[-seq_len(n_head)])
   })
+  # the links in a table's cells: the cells are stored as their words, so
+  # the address behind a link was lost, and one printed in full was in no
+  # text the modules search (4,784 addresses in 369 of 11,680 files; eLife's
+  # "key resources" tables name a study's software and data this way)
+  table_links <- lapply(tabs, \(tw) {
+    links <- xml2::xml_find_all(tw, ".//table//ext-link | .//table//uri")
+    href <- vapply(links, .jats_href, "")
+    text <- .tei_squish(xml2::xml_text(links))
+    keep <- !is.na(href) & !duplicated(href)
+    list(href = href[keep], link_text = text[keep])
+  })
   refs <- xml2::xml_find_all(art, paste0("//ref-list//ref", own))
   bib_relation <- vapply(refs, \(r) {
     su <- tolower(paste(xml2::xml_attr(xml2::xml_find_all(r, ".//*[@specific-use]"), "specific-use"), collapse = " "))
@@ -496,7 +507,7 @@
   list(metadata = md, subject = subj, related = rel, contributor = contrib,
        supplement = supp, review = review, review_text = review_text,
        funding = funding, author_roles = author_roles, aff_ror = aff_ror,
-       fig_alt = fig_alt, fig_image_file = fig_image_file, table_grid = table_grid, bib_relation = bib_relation,
+       fig_alt = fig_alt, fig_image_file = fig_image_file, table_grid = table_grid, table_links = table_links, bib_relation = bib_relation,
        bib_url = bib_url, bib_pmid = bib_pmid, bib_kind = bib_kind, formulas = formulas, sec_types = sec_types)
 }
 
@@ -561,6 +572,7 @@
     paper$bib$bib_type[k] <- ex$bib_kind[k]
   }
   paper <- .text_links(paper)
+  if (nrow(paper$table) == length(ex$table_links)) paper <- .table_links(paper, ex$table_links)
   paper <- .mathml_eq(paper, ex$formulas)
   # section types the publisher declares, for a heading that names one
   # section; statements keep the type their heading gave them
@@ -577,6 +589,45 @@
   }
   paper$info$schema_version <- "12.6"
   .paper_coerce(paper)
+}
+
+#' The links in the cells of tables, added to the url table
+#'
+#' A link in a table belongs to no sentence, so its row has the table's own
+#' place in the text (`table$text_id`, its caption) and no position. An
+#' address the caption's own rows already give is not added again.
+#'
+#' @param paper a paper in 12.x form
+#' @param links per table, a list with `href` and `link_text`
+#' @returns the paper, with url rows added
+#' @noRd
+.table_links <- function(paper, links) {
+  key <- function(x) tolower(sub("/+$", "", sub("^(https?|ftp)://", "", x)))
+  known <- paste(paper$url$text_id, key(paper$url$href))
+  add <- list()
+  for (i in seq_along(links)) {
+    tid <- paper$table$text_id[[i]]
+    if (is.na(tid)) next
+    for (k in seq_along(links[[i]]$href)) {
+      h <- links[[i]]$href[[k]]
+      id <- paste(tid, key(h))
+      if (id %in% known) next
+      known <- c(known, id)
+      txt <- links[[i]]$link_text[[k]]
+      add[[length(add) + 1L]] <- list(
+        href = h, link_text = if (!nzchar(txt) || key(txt) == key(h)) NA_character_ else txt,
+        text_id = tid, start = NA_integer_, end = NA_integer_)
+    }
+  }
+  if (!length(add)) return(paper)
+  new <- .bibr12_df(lapply(stats::setNames(nm = names(.bibr12_cols$url)), \(c) lapply(add, \(a) a[[c]])),
+                    .bibr12_cols$url, n = length(add))
+  url <- rbind(paper$url, new)
+  url <- url[order(url$text_id, url$start), ]
+  url$url_id <- seq_len(nrow(url))
+  rownames(url) <- NULL
+  paper$url <- url
+  paper
 }
 
 #' Web addresses printed as plain text, added to the url table

@@ -461,13 +461,24 @@
 #' @noRd
 .jats_link <- function(node, ids) {
   text <- .jats_inline(node, ids)
+  href <- .jats_href(node)
+  if (is.na(href)) return(text)
+  sprintf("<ref type=\"url\" target=\"%s\">%s</ref>", .tei_attr(href), text)
+}
+
+#' The web address of a JATS link (`<ext-link>`, `<uri>`)
+#'
+#' @param node a JATS link element
+#' @returns the address, a DOI as its doi.org address; NA when the link
+#'   gives no web address (a PubMed or GenBank number is not a link)
+#' @noRd
+.jats_href <- function(node) {
   href <- xml2::xml_attr(node, "href")
   if (is.na(href) || !nzchar(trimws(href))) href <- xml2::xml_text(node)
   href <- trimws(href)
   if (grepl("^10\\.[0-9]{4,}/", href)) href <- paste0("https://doi.org/", href)
-  # a PubMed or GenBank number is not a link
-  if (!grepl("^(https?|ftp)://|^www\\.", href, ignore.case = TRUE)) return(text)
-  sprintf("<ref type=\"url\" target=\"%s\">%s</ref>", .tei_attr(href), text)
+  if (!grepl("^(https?|ftp)://|^www\\.", href, ignore.case = TRUE)) return(NA_character_)
+  href
 }
 
 #' The paragraphs of a block element, as TEI `<p>` markup
@@ -724,7 +735,9 @@
 #' becomes the footnote's `<title>` when the footnote has no label or title
 #' of its own and the words name a statement (`.jats_back_type()`,
 #' `.jats_extra_statement()`). Any other footnote is left as it is, so
-#' "Note:" stays in its footnote's text. Changes the document in place,
+#' "Note:" stays in its footnote's text; only at the end of the article, in
+#' a footnote of type "other", is every such opening a title. Changes the
+#' document in place,
 #' before `.jats_extras()` and `.jats_to_tei()` read the footnotes.
 #'
 #' @param art the article element of a JATS document
@@ -745,7 +758,11 @@
     if (!grepl(":$", lab) && !colon_after) next
     lab <- .tei_squish(sub(":$", "", lab))
     if (!nzchar(lab)) next
-    if (.jats_back_type("", lab) == "annex" && is.na(.jats_extra_statement(lab))) next
+    # a footnote of type "other" at the end of the article is kept under its
+    # label, whatever the label names (see .jats_to_tei())
+    back_other <- identical(tolower(xml2::xml_attr(f, "fn-type")), "other") &&
+      length(xml2::xml_find_all(f, "ancestor::fn-group[parent::back]")) > 0
+    if (!back_other && .jats_back_type("", lab) == "annex" && is.na(.jats_extra_statement(lab))) next
     if (colon_after) xml2::xml_text(after) <- sub("^\\s*:", "", xml2::xml_text(after))
     xml2::xml_remove(b)
     xml2::xml_add_child(f, "title", lab, .where = 0)
@@ -953,7 +970,21 @@
   about_people <- in_notes & (fn_type %in% c("corresp", "equal", "present-address", "current-aff",
                                              "deceased", "other", "edited-by") |
                                 !is.na(xml2::xml_attr(fns, "custom-type")))
-  is_note <- !is_stmt & !about_people
+  # at the end of the article "other" is no note about an author: it is any
+  # footnote without a type of its own (SAGE: "Authors' Note", "Supplemental
+  # Material", with the addresses of data and code; PLOS and BMJ:
+  # "Provenance"; 719 footnotes in 550 of 14,228 files). Under a label in
+  # words it is a section of the back matter, else a footnote of the text. A
+  # list of the authors' ORCIDs stays out: they are given with the authors
+  # (516 of 517 in 265 files).
+  in_back <- vapply(fns, \(f) {
+    length(xml2::xml_find_all(f, "ancestor::fn-group[parent::back]")) > 0
+  }, logical(1))
+  back_other <- in_back & fn_type %in% "other" & !is_stmt &
+    is.na(xml2::xml_attr(fns, "custom-type")) & !grepl("^orcid", tolower(fn_label))
+  about_people <- about_people & !back_other
+  is_annex <- back_other & grepl("[[:alpha:]]{3}", fn_label)
+  is_note <- !is_stmt & !about_people & !is_annex
   is_note[is.na(is_note)] <- TRUE
 
   id_map <- function(nodes, prefix) {
@@ -1060,6 +1091,10 @@
     head <- sub("[.:]$", "", label)
     # APA labels a float with its number only ("1")
     if (grepl("^[A-Z]?[0-9]", head)) head <- paste(if (is_table) "Table" else "Figure", head)
+    # a table with a label and no caption (eLife's "Key resources table"):
+    # the label is its line in the text, so the table has a place there for
+    # the links in its cells (.table_links())
+    if (is_table && !nzchar(desc) && nzchar(head)) desc <- .tei_esc(head)
     sprintf("<figure%s xml:id=\"%s%d\"><head>%s</head><label>%s</label><figDesc>%s</figDesc>%s</figure>",
             if (is_table) " type=\"table\"" else "",
             if (is_table) "tab_" else "fig_", i - 1L,
@@ -1134,7 +1169,7 @@
       if (nzchar(m)) add_back(type, list(list(head = name, n = "", ps = paste0("<p>", m, "</p>"))))
     }
   }
-  for (i in which(is_stmt)) {
+  for (i in which(is_stmt | is_annex)) {
     f <- fns[[i]]
     lab <- m1(f, "./label | ./title")
     tmp <- without_label(f)
@@ -1142,7 +1177,7 @@
     if (!length(ps) && nzchar(.tei_squish(xml2::xml_text(tmp)))) {
       ps <- paste0("<p>", .tei_squish(.jats_inline(tmp, ids)), "</p>")
     }
-    add_back(fn_stmt_type[[i]], list(list(head = lab, n = "", ps = ps)))
+    add_back(if (is_annex[[i]]) "annex" else fn_stmt_type[[i]], list(list(head = lab, n = "", ps = ps)))
   }
   back_tei <- vapply(names(back_divs), \(t) {
     sprintf("<div type=\"%s\">%s</div>", t, .tei_divs(back_divs[[t]]))
