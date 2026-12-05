@@ -214,6 +214,36 @@ test_that("convert_grobid", {
   expect_error(convert_grobid(filename), "Files do not exist")
 }, "mock")
 
+test_that("convert_grobid - a folder: an empty one gives a warning, and the page and consolidate arguments reach each file", {
+  local_mocked_bindings(.grobid_isalive = function(api_url, error = TRUE) TRUE)
+  empty <- withr::local_tempdir()
+  expect_warning(xmls <- convert_grobid(empty, empty, api_url = "https://grobid.example.org"),
+                 "There are no PDF files in the directory")
+  expect_equal(xmls, character(0))
+
+  # two PDFs, and a file whose name only contains ".pdf"
+  dir <- withr::local_tempdir()
+  for (name in c("a.pdf", "b.PDF", "notes.pdf.txt")) writeLines("%PDF-1.5", file.path(dir, name))
+  out <- withr::local_tempdir()
+  sent <- list()
+  httr2::local_mocked_responses(function(req) {
+    sent[[length(sent) + 1L]] <<- req$body$data
+    httr2::response(body = charToRaw("<TEI/>"))
+  })
+  xmls <- suppressMessages(
+    convert_grobid(dir, out, api_url = "https://grobid.example.org", start_page = 2, end_page = 5,
+                   consolidate_citations = 1, consolidate_header = 1, consolidate_funders = 1)
+  )
+  expect_equal(sort(basename(xmls)), c("a.xml", "b.xml"))
+  expect_equal(length(sent), 2)
+  field <- function(name) vapply(sent, \(d) as.character(d[[name]]), "")
+  expect_equal(field("start"), c("2", "2"))
+  expect_equal(field("end"), c("5", "5"))
+  expect_equal(field("consolidateCitations"), c("1", "1"))
+  expect_equal(field("consolidateHeader"), c("1", "1"))
+  expect_equal(field("consolidateFunders"), c("1", "1"))
+})
+
 test_that("invalid URL error", {
   filename <- demofile("pdf")
   expect_error(suppressWarnings(

@@ -75,8 +75,8 @@ convert_grobid <- function(file_path, save_path,
         file_path = pdf,
         save_path = sp,
         api_url = api_url,
-        start = start_page,
-        end = end_page,
+        start_page = start_page,
+        end_page = end_page,
         consolidate_citations = consolidate_citations,
         consolidate_header = consolidate_header,
         consolidate_funders = consolidate_funders
@@ -111,15 +111,18 @@ convert_grobid <- function(file_path, save_path,
 
     return(invisible(xmls)) # invisible to prioritize formatted print at the end
   } else if (dir.exists(file_path)) {
-    pdfs <- list.files(file_path, "\\.pdf",
+    pdfs <- list.files(file_path, "\\.pdf$",
                        full.names = TRUE,
                        recursive = TRUE,
                        ignore.case = TRUE
     )
     if (length(pdfs) == 0) {
       warning("There are no PDF files in the directory ", file_path)
+      return(invisible(character(0)))
     }
-    xmls <- convert_grobid(pdfs, save_path, api_url)
+    xmls <- convert_grobid(pdfs, save_path, api_url, start_page, end_page,
+                           consolidate_citations, consolidate_header,
+                           consolidate_funders)
     return(invisible(xmls))
   }
 
