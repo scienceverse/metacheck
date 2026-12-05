@@ -7,7 +7,9 @@
 data_check_pii_values(x, broad_min_frac = 0.3)
 }
 \arguments{
-\item{x}{a vector (coerced to character)}
+\item{x}{a vector (coerced to character)
+(data_check passes the values counted once by \code{.text_precount()},
+which gives the same result)}
 
 \item{broad_min_frac}{for broad patterns, the minimum fraction of non-empty
 values that must match for the column to be flagged (currently unused)}

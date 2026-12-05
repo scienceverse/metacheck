@@ -7,7 +7,9 @@
 data_check_numeric_in_text(x, threshold = 0.8, n_max = 10)
 }
 \arguments{
-\item{x}{a character or factor vector}
+\item{x}{a character or factor vector
+(data_check passes the values counted once by \code{.text_precount()},
+which gives the same result)}
 
 \item{threshold}{minimum fraction of non-empty values that must parse as
 numeric for the column to be considered "mostly numeric"}

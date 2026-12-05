@@ -1883,6 +1883,43 @@ test_that("the column checks count each value as often as it occurs (#554)", {
   expect_true(data_check_empty(c(NA, "", rep("  ", 10)))$problem)
 })
 
+test_that("the column checks give the same result on values counted once (.text_precount)", {
+  cols <- list(
+    c(" a", "a", "A", NA, "", "12", " 12 ", "x@example.org"),
+    factor(c("yes", "Yes ", "no", NA)),
+    as.Date("2020-01-01") + 0:3,
+    c(TRUE, NA, FALSE),
+    list("a", 1, NA, "a "),
+    c(NA_character_, ""),
+    c(1.5, NA, 3),
+    character(0))
+  for (x in cols) {
+    xt <- .text_precount(x)
+    expect_equal(data_check_empty(xt), data_check_empty(x))
+    expect_equal(data_check_case_issues(xt), data_check_case_issues(x))
+    expect_equal(data_check_whitespace(xt), data_check_whitespace(x))
+    expect_equal(data_check_numeric_in_text(xt), data_check_numeric_in_text(x))
+    expect_equal(data_check_pii_values(xt), data_check_pii_values(x))
+    expect_equal(data_check_pii_freetext(xt), data_check_pii_freetext(x))
+  }
+  # numbers and columns without values are not counted
+  expect_identical(.text_precount(c(1.5, NA)), c(1.5, NA))
+  expect_identical(.text_precount(character(0)), character(0))
+  xt <- .text_precount(c(" a", "a", "b", NA, " a", "a "))
+  expect_equal(.text_counts(xt), .text_counts(c(" a", "a", "b", NA, " a", "a ")))
+  expect_equal(.text_counts(xt, trim = FALSE),
+               .text_counts(c(" a", "a", "b", NA, " a", "a "), trim = FALSE))
+})
+
+test_that(".numeric_col_fraction counts the columns that hold only numbers", {
+  df <- data.frame(a = c("1", " 2 ", ""), b = c("x", "1", "2"), c = c("", NA, ""),
+                   d = c("1e3", "-4", "3.5"))
+  expect_equal(.numeric_col_fraction(df), 0.5)
+  # a table without a text column
+  expect_equal(.numeric_col_fraction(data.frame(a = 1:2, b = c(NA, NA))), 0.5)
+  expect_equal(.numeric_col_fraction(data.frame()), 0)
+})
+
 test_that(".parse_comma_numeric reads commas that can only separate thousands", {
   # "1,200,000" was NA, and "12,500" next to it 12.5
   expect_equal(.parse_comma_numeric(c("1,200,000", "950", "12,500", "3,400.50", NA)),

@@ -1091,9 +1091,10 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         data_col_stats(x_for_stats, df[[j]])
       }))
 
+      # (only the five values shown are turned into text, not the whole column)
       sample_vals <- vapply(df, function(col) {
-        v <- as.character(col[!is.na(col)])
-        if (length(v) == 0) "" else paste(utils::head(v, 5), collapse = " | ")
+        v <- as.character(utils::head(col[!is.na(col)], 5))
+        if (length(v) == 0) "" else paste(v, collapse = " | ")
       }, character(1))
 
       # Values data_read_head had to re-interpret as Latin-1 because their
@@ -1884,6 +1885,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     for (j in seq_along(df)) {
       col <- names(df)[j]
       x <- df[[j]]
+      # the distinct values of a text column, counted once for the checks
+      # below that work on them
+      xt <- .text_precount(x)
       lbl <- label_of(file, col)
       col_finds <- list()
 
@@ -1942,14 +1946,14 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # numeric column, not a genuine categorical — so if that fires, skip
         # the case check, which would treat every distinct number as a
         # spurious "level".
-        nt <- data_check_numeric_in_text(x)
+        nt <- data_check_numeric_in_text(xt)
         if (nt$problem) {
           col_finds[["Numeric as text"]] <- nt$message
         } else {
-          cc <- data_check_case_issues(x)
+          cc <- data_check_case_issues(xt)
           if (cc$problem) col_finds[["Case issues"]] <- cc$message
         }
-        ws <- data_check_whitespace(x)
+        ws <- data_check_whitespace(xt)
         if (ws$problem) col_finds[["Whitespace"]] <- ws$message
       }
       # An all-missing column (a variable that never recorded anything) is
@@ -1980,7 +1984,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       #
       # data_check_constant() itself is correct and is KEPT as an exported
       # function.
-      emp <- data_check_empty(x)
+      emp <- data_check_empty(xt)
       if (emp$problem) {
         col_finds[["Empty column"]] <- emp$message
       }
@@ -2039,7 +2043,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       # Personal / disclosure information (PII): flag columns that may hold
       # data that should not be shared openly. Reported as "review before
       # sharing" prompts, never echoing the matching value.
-      pv <- data_check_pii_values(x)
+      pv <- data_check_pii_values(xt)
       if (pv$problem) col_finds[["Personal info (values)"]] <- pv$message
       # with the values, which confirm a word such as "phone" or "ip" (#648)
       pn <- data_check_pii_name(col, x)
@@ -2050,7 +2054,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       pg <- data_check_pii_geo(col, x, sibling_names = names(df))
       if (pg$problem) col_finds[["Geographic coordinates"]] <- pg$message
       if (!is.numeric(x)) {
-        pf <- data_check_pii_freetext(x)
+        pf <- data_check_pii_freetext(xt)
         if (pf$problem) col_finds[["Free-text (may hold PII)"]] <- pf$message
       }
 

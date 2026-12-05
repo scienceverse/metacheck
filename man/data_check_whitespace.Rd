@@ -7,7 +7,9 @@
 data_check_whitespace(x)
 }
 \arguments{
-\item{x}{a character or factor vector}
+\item{x}{a character or factor vector
+(data_check passes the values counted once by \code{.text_precount()},
+which gives the same result)}
 }
 \value{
 list(problem, message, values)

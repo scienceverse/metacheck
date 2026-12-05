@@ -1014,6 +1014,8 @@ data_format <- function(ext) {
 # a plain vector (a data frame or list inside the table) is turned into text
 # first, as before. A number written as text has no spaces to trim.
 .text_counts <- function(x, trim = TRUE) {
+  # a column that was counted before (.text_precount())
+  if (inherits(x, "text_counted")) return(if (trim) x$trimmed else x$raw)
   if (!is.atomic(x)) x <- as.character(x)
   if (!length(x)) return(list(values = character(0), n = integer(0)))
   u <- unique(x)
@@ -1022,6 +1024,26 @@ data_format <- function(ext) {
   if (trim && !.plain_number(x)) s <- trimws(s)
   s_u <- unique(s)
   list(values = s_u, n = as.vector(rowsum(n, match(s, s_u))))
+}
+
+# The distinct text values of a column, counted once for the column checks
+# that each call .text_counts() on it (data_check_empty(),
+# data_check_case_issues(), data_check_whitespace(),
+# data_check_numeric_in_text(), data_check_pii_values() and
+# data_check_pii_freetext()): data_check runs them in turn on the same column,
+# and each counted its values again. A column of numbers, which those checks
+# do not turn into text, and a column without values are given back as they
+# are.
+.text_precount <- function(x) {
+  if (is.numeric(x) || !length(x) || inherits(x, "text_counted")) return(x)
+  raw <- .text_counts(x, trim = FALSE)
+  s <- trimws(raw$values)
+  s_u <- unique(s)
+  structure(list(raw = raw,
+                 trimmed = list(values = s_u,
+                                n = as.vector(rowsum(raw$n, match(s, s_u)))),
+                 length = length(x)),
+            class = "text_counted")
 }
 
 # A plain column of numbers, not one with a class of its own (such as a date
@@ -1045,6 +1067,8 @@ data_format <- function(ext) {
     suppressWarnings(as.numeric(gsub(",", ".", s, fixed = TRUE)))
   }
   if (!is.atomic(x)) return(parse(as.character(x)))
+  # a plain number needs no text
+  if (.plain_number(x)) return(as.numeric(x))
   u <- unique(x)
   parse(as.character(u))[match(x, u)]
 }
@@ -2701,6 +2725,11 @@ txt_classify_content <- function(path) {
 .xlsx_empty_text_cell <- paste0(
   '(<c\\b[^>]*?)\\st="s"',
   '([^>]*?(?:/>|>(?:<f\\b[^>]*/>|<f\\b[^>]*>[^<]*</f>)?</c>))')
+# The same cell from its mark on: a sheet without it has no such cell. (The
+# pattern above first tries every "<c" of the sheet, which took as long as
+# half of reading a large file.)
+.xlsx_empty_text_cell_mark <-
+  '\\st="s"[^>]*?(?:/>|>(?:<f\\b[^>]*/>|<f\\b[^>]*>[^<]*</f>)?</c>)'
 
 # A copy of an .xlsx file without the cells of .xlsx_empty_text_cell's
 # pattern, or the path itself when no sheet has one.
@@ -2712,9 +2741,12 @@ txt_classify_content <- function(path) {
     on.exit(close(con))
     rawToChar(readBin(con, "raw", members$Length[members$Name == m]))
   }
-  bad <- sheets[vapply(sheets, function(m)
-    grepl(.xlsx_empty_text_cell, read_member(m), perl = TRUE, useBytes = TRUE),
-    logical(1))]
+  bad <- sheets[vapply(sheets, function(m) {
+    x <- read_member(m)
+    # the pattern of the whole cell only for a sheet that has the mark
+    grepl(.xlsx_empty_text_cell_mark, x, perl = TRUE, useBytes = TRUE) &&
+      grepl(.xlsx_empty_text_cell, x, perl = TRUE, useBytes = TRUE)
+  }, logical(1))]
   if (!length(bad) || !requireNamespace("zip", quietly = TRUE)) return(path)
   dir <- tempfile("xlsx_repair_")
   utils::unzip(path, exdir = dir)
@@ -3419,16 +3451,16 @@ data_col_type <- function(col_name, values) {
                 is_numeric = TRUE))
   }
 
-  x_sub  <- .parse_comma_numeric(x_noNA)
+  # the values as numbers, worked out once
+  num_vec <- .parse_comma_numeric(values)
+  x_sub  <- num_vec[!is.na(values)]
   pct_ok <- sum(!is.na(x_sub)) / n_noNA
   if (pct_ok >= 0.95) {
-    num_vec <- .parse_comma_numeric(values)
     return(list(col_type = "continuous_comma_decimal", ambiguous = FALSE,
                 numeric_values = num_vec, n_coerced = sum(is.na(x_sub)),
                 is_numeric = FALSE))
   }
   if (pct_ok >= 0.80) {
-    num_vec <- .parse_comma_numeric(values)
     return(list(col_type = "continuous_outliers_excluded", ambiguous = FALSE,
                 numeric_values = num_vec, n_coerced = sum(is.na(x_sub)),
                 is_numeric = FALSE))
@@ -5863,6 +5895,8 @@ data_check_constant <- function(x, threshold = 0.99) {
 #' artifact, and it is invisible to [data_check_constant()] which strips NAs.
 #'
 #' @param x a vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @returns list(problem, message, values)
 #' @author Daniel Lakens and Levi Baruch
 #' @export
@@ -5870,7 +5904,8 @@ data_check_constant <- function(x, threshold = 0.99) {
 #' data_check_empty(c(NA, NA, NA))$message
 data_check_empty <- function(x) {
   none <- list(problem = FALSE, message = "", values = NULL)
-  n <- length(x)
+  # (the number of values of a column counted before, see .text_precount())
+  n <- if (inherits(x, "text_counted")) x$length else length(x)
   if (n == 0) return(none)
   filled <- if (is.numeric(x)) !is.na(x) else {
     v <- .text_counts(x)$values    # each distinct value once (#554)
@@ -5941,6 +5976,8 @@ data_check_spss_filter <- function(col, x) {
 #' e.g. "Male" and "male" -- likely the same category entered inconsistently.
 #'
 #' @param x a character or factor vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @returns list(problem, message, values)
 #' @author Daniel Lakens and Levi Baruch
 #' @export
@@ -5969,6 +6006,8 @@ data_check_case_issues <- function(x) {
 #' affected values in a character/factor column.
 #'
 #' @param x a character or factor vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @returns list(problem, message, values)
 #' @export
 #' @keywords internal
@@ -5999,6 +6038,8 @@ data_check_whitespace <- function(x) {
 #' indicate a reader problem rather than a data problem.
 #'
 #' @param x a character or factor vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @param threshold minimum fraction of non-empty values that must parse as
 #'   numeric for the column to be considered "mostly numeric"
 #' @param n_max max number of non-numeric values to list
@@ -6365,6 +6406,8 @@ data_check_colname_collisions <- function(col_names) {
 #' retained for future patterns but is currently unused.)
 #'
 #' @param x a vector (coerced to character)
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @param broad_min_frac for broad patterns, the minimum fraction of non-empty
 #'   values that must match for the column to be flagged (currently unused)
 #' @returns list(problem, message, values) -- `values` is the matched pattern
@@ -6684,6 +6727,8 @@ data_check_pii_geo <- function(col_name, x, sibling_names = NULL) {
 #'   titles or rules are prose that describes things.
 #'
 #' @param x a character or factor vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @param min_median_chars typical (median) length above which a column may be
 #'   free text
 #' @param min_unique_frac minimum fraction of distinct values (prose is rarely
@@ -6949,7 +6994,7 @@ data_check_demographic <- function(col_name, x) {
 # the `unit` facet, inferred separately.
 .concept_is_rt <- function(col_name, x) {
   if (!grepl(.RT_NAME_RE, tolower(col_name), perl = TRUE)) return(FALSE)
-  num <- suppressWarnings(as.numeric(gsub(",", ".", as.character(x), fixed = TRUE)))
+  num <- .parse_comma_numeric(x)   # each distinct value once
   num <- num[!is.na(num)]
   if (length(num) < 3) return(TRUE)          # name is strong enough on its own
   # Durations are non-negative; a column with many negatives is not an RT.
@@ -7011,8 +7056,12 @@ data_check_demographic <- function(col_name, x) {
   # total classification pass, ~10x every other column. Skipping straight to
   # 0 for a numeric column changes no result, only the time to reach it.
   if (is.numeric(v)) return(0)
-  v <- as.character(v)
-  v <- v[!is.na(v) & nzchar(v)]
+  # each distinct value once, weighed by how often it occurs (as in
+  # .text_counts()): a column of 50,000 dates was parsed value by value
+  tc <- .text_counts(v, trim = FALSE)
+  keep <- !is.na(tc$values) & nzchar(tc$values)
+  v <- tc$values[keep]
+  n <- tc$n[keep]
   if (!length(v)) return(0)
   # strptime (as.POSIXct's parser) hard-errors -- rather than returning NA --
   # on an input string longer than ~1000 characters (R's internal strptime
@@ -7027,7 +7076,7 @@ data_check_demographic <- function(col_name, x) {
   best <- 0
   for (f in fmts) {
     p <- suppressWarnings(as.POSIXct(v, format = f, tz = "UTC"))
-    best <- max(best, mean(!is.na(p)))
+    best <- max(best, sum(n[!is.na(p)]) / sum(n))
     if (best >= 1) break
   }
   best
@@ -7168,6 +7217,12 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   x_noNA <- values[!is.na(values)]
   n_noNA <- length(x_noNA)
   n_unique <- length(unique(x_noNA))
+  # the values as numbers, worked out once: three places below need them
+  num_noNA <- NULL
+  as_num <- function() {
+    if (is.null(num_noNA)) num_noNA <<- .parse_comma_numeric(x_noNA)
+    num_noNA
+  }
 
   # representation + measurement_level from the (untangled) col_type.
   f <- .coltype_to_facets(ct, prim$is_numeric)
@@ -7176,7 +7231,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
 
   # A constant/binary column's representation is decided by its actual storage.
   if (is.na(representation) && n_noNA > 0) {
-    num <- .parse_comma_numeric(x_noNA)
+    num <- as_num()
     representation <- if (mean(!is.na(num)) >= 0.8) "numeric" else "text"
   }
 
@@ -7255,7 +7310,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   # be nominal ABOUT, and gets its own stub entry downstream.
   if (is.na(measurement_level) && !isTRUE(prim$is_numeric) &&
       !identical(representation, "empty") && length(x_noNA) > 0) {
-    nn <- .parse_comma_numeric(x_noNA)
+    nn <- as_num()
     # "Does not parse as numeric" is judged on the values actually present, so a
     # mostly-text column with a few stray numbers still counts as text.
     if (mean(!is.na(nn)) < 0.5) measurement_level <- "nominal"
@@ -7264,7 +7319,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   # unit: implied by a few concepts; NA otherwise.
   unit <- NA_character_
   if (identical(concept, "reaction_time")) {
-    num <- .parse_comma_numeric(x_noNA)
+    num <- as_num()
     num <- num[!is.na(num) & num > 0]
     # Median RT above ~100 is almost certainly milliseconds; below, seconds.
     unit <- if (length(num) > 0 && stats::median(num) >= 100) "milliseconds"
@@ -7667,13 +7722,14 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
 # every drop, so no drop improves it and nothing is promoted -- the correct outcome.
 .numeric_col_fraction <- function(df) {
   if (is.null(df) || ncol(df) == 0 || nrow(df) == 0) return(0)
-  ok <- vapply(df, function(col) {
-    v <- trimws(as.character(col))
-    v <- v[nzchar(v) & !is.na(v)]
-    if (length(v) == 0) return(FALSE)
-    all(!is.na(.as_num_safe(v)))
-  }, logical(1))
-  mean(ok)
+  # all cells at once: for each column separately it took 1.2 ms per column,
+  # up to five times for a file
+  m <- as.matrix(df)
+  v <- trimws(m)
+  dim(v) <- dim(m)   # (lost when the table holds no text column)
+  filled <- nzchar(v) & !is.na(v)
+  is_num <- !is.na(.as_num_safe(v))
+  mean(colSums(filled) > 0 & colSums(filled & !is_num) == 0)
 }
 
 # Fraction of a row's non-empty cells that repeat another cell in the same row.
