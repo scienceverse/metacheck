@@ -39,14 +39,9 @@
 
   # the rendered bibliography's lines, for the fallback reference parser,
   # read before the body is stripped of them
-  bib_lines <- character(0)
   ps <- .xml_all(body, "./p")
-  starts <- vapply(ps, .docx_starts_bibliography, logical(1))
-  if (any(starts)) {
-    from <- which(starts)[1]
-    bib_lines <- vapply(ps[from:length(ps)], \(p) .tei_squish(.word_inline(p, links)), character(1))
-    bib_lines <- bib_lines[nzchar(bib_lines)]
-  }
+  bib_lines <- vapply(ps[.docx_bibliography_rows(ps)], \(p) .tei_squish(.word_inline(p, links)), character(1))
+  bib_lines <- bib_lines[nzchar(bib_lines)]
 
   body_stripped <- .docx_strip_bibliography(body)
   blocks <- .docx_body_blocks(body_stripped, styles, outline, links, caption_style_id,

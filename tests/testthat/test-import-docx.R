@@ -79,6 +79,58 @@ test_that(".docx_starts_bibliography and .docx_strip_bibliography", {
   expect_match(.word_inline(ps[[1]]), "Some text")
 })
 
+test_that("text after a rendered bibliography stays in the paper", {
+  # the bibliography field opens in the first reference's paragraph and
+  # closes in the last; a web address inside it is a field of its own
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:p><w:r><w:t>Some text.</w:t></w:r></w:p>",
+    "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>",
+    "<w:r><w:instrText>ADDIN ZOTERO_BIBL {} CSL_BIBLIOGRAPHY</w:instrText></w:r>",
+    "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>",
+    "<w:r><w:t>Ref one.</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t>Ref two. </w:t></w:r>",
+    "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>",
+    "<w:r><w:instrText>HYPERLINK \"https://example.org\"</w:instrText></w:r>",
+    "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>",
+    "<w:r><w:t>https://example.org</w:t></w:r>",
+    "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+    "<w:p><w:r><w:t>Ref three.</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+    "<w:p><w:r><w:t>Appendix text.</w:t></w:r></w:p>",
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  expect_equal(.docx_bibliography_rows(xml2::xml_find_all(body, "./p")), 2:4)
+  ps <- xml2::xml_find_all(.docx_strip_bibliography(body), "./p")
+  expect_equal(vapply(ps, .word_inline, ""), c("Some text.", "Appendix text."))
+
+  # a whole file: an appendix after the Zotero bibliography
+  skip_if_not(file.exists(docxfile("zotero_citations.docx")), "fixture not present")
+  tmp <- withr::local_tempdir()
+  utils::unzip(docxfile("zotero_citations.docx"), exdir = tmp)
+  doc_path <- file.path(tmp, "word", "document.xml")
+  doc <- paste(readLines(doc_path, warn = FALSE, encoding = "UTF-8"), collapse = "
+")
+  appendix <- paste0(
+    "<w:p><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:r><w:t>Appendix A</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t>The full wording of every item of the questionnaire is given here.</w:t></w:r></w:p>"
+  )
+  doc <- sub("<w:sectPr", paste0(appendix, "<w:sectPr"), doc, fixed = TRUE)
+  writeLines(enc2utf8(doc), doc_path, useBytes = TRUE)
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(nrow(p$bib), 3)
+  in_appendix <- p$text$section_id %in% p$section$section_id[p$section$header %in% "Appendix A"]
+  expect_match(p$text$text[in_appendix], "full wording of every item")
+})
+
 test_that("equations: OMML is read as MathML, wrapped as a JATS formula", {
   txt <- paste0(
     "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
