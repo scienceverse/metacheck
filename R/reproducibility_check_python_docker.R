@@ -208,7 +208,7 @@ repro_install_deps_py_docker <- function(install_deps, lib_dir,
         sprintf('  printf \'{"package":"%s","source":"%s","installed":true,"message":""}\\n\' >> "$OUT"',
                pkg, src),
         'else',
-        sprintf('  ERR=$(tr -d \'\\n\' < /tmp/err_%d.txt | sed \'s/"/\\\\"/g\')', i),
+        .repro_py_docker_err_line(sprintf("/tmp/err_%d.txt", i)),
         sprintf('  printf \'{"package":"%s","source":"%s","installed":false,"message":"%%s"}\\n\' "$ERR" >> "$OUT"',
                pkg, src),
         'fi')
@@ -273,6 +273,17 @@ repro_install_deps_py_docker <- function(install_deps, lib_dir,
   out$via_archive <- FALSE
   out$category <- NA_character_
   out
+}
+
+# The line of the install script that reads pip's error text from `file` into
+# $ERR, for the "message" of the JSON line written next. Line ends, tabs and
+# carriage returns become spaces, other control characters are removed, and
+# backslashes and double quotes are escaped: with only the quotes escaped, a
+# Windows path or a tab in pip's text gave a line that could not be read as
+# JSON, and the reason for the failure was lost.
+.repro_py_docker_err_line <- function(file) {
+  sprintf('  ERR=$(tr \'\\n\\r\\t\' \'   \' < %s | tr -d \'\\000-\\037\' | sed -e \'s/\\\\/\\\\\\\\/g\' -e \'s/"/\\\\"/g\')',
+          file)
 }
 
 #' Run Python scripts, in order, each in an isolated Docker container

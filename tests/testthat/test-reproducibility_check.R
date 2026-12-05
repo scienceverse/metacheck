@@ -2269,6 +2269,26 @@ test_that("repro_run_scripts_py records a script stopped at its time limit as ti
   expect_equal(out$error_type, "deadline")
 })
 
+test_that("pip's error text with a backslash or a tab still gives a JSON line that can be read", {
+  skip_if_not_installed("processx")
+  skip_if_not(nzchar(Sys.which("sh")), "no sh to run the line of the install script")
+  d <- withr::local_tempdir()
+  con <- file(file.path(d, "err.txt"), "wb")
+  writeLines(c("ERROR: Failed building wheel for foo", "  File \"C:\\temp\\setup.py\", line 3",
+               "\tgcc: error: unrecognized option"), con)
+  close(con)
+  # the line under test, and the line that follows it in the install script
+  con <- file(file.path(d, "driver.sh"), "wb")
+  writeLines(c(.repro_py_docker_err_line("err.txt"),
+               "printf '{\"installed\":false,\"message\":\"%s\"}\\n' \"$ERR\" > res.jsonl"), con)
+  close(con)
+  processx::run("sh", "driver.sh", wd = d)
+  res <- jsonlite::fromJSON(readLines(file.path(d, "res.jsonl"), warn = FALSE))
+  expect_false(res$installed)
+  expect_match(res$message, "File \"C:\\temp\\setup.py\", line 3", fixed = TRUE)
+  expect_match(res$message, "gcc: error: unrecognized option", fixed = TRUE)
+})
+
 
 # Python statistical-output extraction (py_stat_output mechanism) ----
 # Unit-level test of the EXTRACTION step the module's py_stat_output block
