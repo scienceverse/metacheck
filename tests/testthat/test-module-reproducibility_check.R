@@ -1079,6 +1079,25 @@ test_that("execute = TRUE: a script that uses what another script defines runs a
   }
 })
 
+test_that("execute = TRUE: after a corrected order the light follows it, and the report warns (P2-15)", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  d <- withr::local_tempdir()
+  writeLines("x <- 3", file.path(d, "make.R"))
+  writeLines("stopifnot(x > 0)", file.path(d, "analysis.R"))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
+                                    execute = TRUE))
+  expect_equal(mo$run_results$outcome, c("ran_ok", "ran_ok"))
+  # the light was yellow for the first order's missing ordering signal
+  expect_equal(mo$traffic_light, "green")
+  # the repair is named, as the setwd() and library() repairs are
+  rep <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(rep, "**Order of the scripts**", fixed = TRUE)
+  expect_match(rep, "Reproducible after correcting the order: analysis.R.", fixed = TRUE)
+  expect_match(mo$summary_text, "1 script ran only after we corrected the order of the scripts", fixed = TRUE)
+  expect_equal(mo$modifications$detail[mo$modifications$change_type == "loaded_first"], "make.R")
+})
+
 test_that("execute = TRUE: scripts that ask a person, or need what a person's computer has (#568)", {
   skip_if_quick()
   skip_if_not_installed("callr")

@@ -2244,6 +2244,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         # "no ordering signal" or cycle beside the corrected table (#648, K8f)
         cycle <- attr(order_tbl2, "cycle") %||% character(0)
         ambiguous_order <- ambiguous_order && isTRUE(attr(order_tbl2, "ambiguous"))
+        # the light as well: it kept the first order's cycle or missing
+        # ordering signal, beside a text that named neither (P2-15). The
+        # corrected order is reported as a repair (report_order, below).
+        tl_clean <- parse_errs == 0 && length(cycle) == 0 && !ambiguous_order &&
+          sum(ambiguous_n) == 0
+        # the later passes sort by the order the scripts were last run in
+        run_order_names <- run_order2
         run_tbl <- run_tbl2       # so downstream setwd/family/injection detail (#391) reflects pass 2
         reran <- TRUE
         reran_for_reorder <- length(extra_edges) > 0
@@ -2904,6 +2911,34 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         paste(reran_bits, collapse = "; ")))
     }
 
+    # The corrected order, reported like the library() and setwd() repairs:
+    # which script was run after which, and which scripts ran once it was. A
+    # script that only runs after another script the deposit does not name
+    # is reproducible only after that repair (P2-15).
+    report_order <- if (isTRUE(attr(run_results, "reran_for_reorder")) && length(run_after) > 0) {
+      ok_after_order <- intersect(
+        names(run_after), run_results$file_name[run_results$outcome == "ran_ok"])
+      c(sprintf(
+        paste0("**%d script%s use%s objects that another script makes.** The ",
+               "deposit does not state the order in which its scripts must be ",
+               "run. To run %s we worked out from the error which script makes ",
+               "the object, and ran that script first. Any such script that then ",
+               "ran is **reproducible only after running the scripts in an order ",
+               "the deposit does not state, and this needs to be fixed**: let ",
+               "the script `source()` the script it needs, state the order in a ",
+               "README, or add a main script that runs the others in order."),
+        length(run_after), plural(length(run_after)),
+        plural(length(run_after), "s", ""),
+        plural(length(run_after), "it", "them")),
+        if (length(ok_after_order) > 0) sprintf(
+          "Reproducible after correcting the order: %s.",
+          paste(ok_after_order, collapse = ", ")),
+        scroll_table(data.frame(
+          Script = names(run_after),
+          `Run first` = vapply(run_after, function(d) paste(d, collapse = ", "), character(1)),
+          check.names = FALSE), maxrows = 10))
+    } else NULL
+
     # setwd() warning. A script that only runs after we strip a setwd() is
     # "reproducible after ignoring a setwd() that should not be in the code".
     setwd_rows <- if (exists("run_tbl", inherits = FALSE) &&
@@ -3049,6 +3084,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                 scroll_table(exec_table, maxrows = 15),
                 if (!is.null(report_undef)) c("**Undefined-variable errors**", report_undef),
                 if (!is.null(report_nodep)) c("**Dependency-unavailable errors**", report_nodep),
+                if (!is.null(report_order)) c("**Order of the scripts**", report_order),
                 if (!is.null(report_setwd)) c("**`setwd()` in the code**", report_setwd),
                 if (exists("run_tbl", inherits = FALSE)) .repro_slash_report(run_tbl),
                 # what else we changed to run the code, so the authors can fix it themselves
@@ -3162,6 +3198,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       if (n_by_src_sum > 0) sprintf(
         " (%d more %s run by another script with `source()`)", n_by_src_sum,
         plural(n_by_src_sum, "is", "are")) else ""),
+    # the light can be green after a corrected order: say that it was needed (P2-15)
+    if (isTRUE(execute) && !is.null(run_results) && isTRUE(attr(run_results, "reran_for_reorder")) &&
+        exists("run_after", inherits = FALSE) && length(run_after) > 0) sprintf(
+      "%d script%s ran only after we corrected the order of the scripts, which the deposit does not state.",
+      length(run_after), plural(length(run_after))),
     # did not reproduce, lacked a package or program, out of time, or could not
     # be checked automatically (#580)
     if (isTRUE(execute) && n_run_own > 0) .repro_groups_sentence(run_results),
