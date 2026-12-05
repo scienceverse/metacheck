@@ -129,3 +129,28 @@ test_that("a record whose archive did not answer is 'unreachable', not 'unfound'
   i <- seq_archive_info("https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-6487")
   expect_equal(i$error, "unfound")
 })
+
+test_that("sequence archive records: second title source, one-word names, no samples, empty fields (A2-5)", {
+  # (a) an ArrayExpress title given only among the study's own attributes
+  j <- list(attributes = list(list(name = "Title", value = "Top level title"),
+                              list(name = "ReleaseDate", value = "2020-01-02")),
+            section = list(attributes = list(), subsections = list()))
+  local_mocked_bindings(.seq_fetch = function(url) list(
+    text = as.character(jsonlite::toJSON(j, auto_unbox = TRUE)), unreachable = FALSE))
+  x <- .seq_arrayexpress_info("https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-6487")
+  expect_equal(x$title, "Top level title")
+  expect_equal(x$publication_date, "2020-01-02")
+
+  # (b) a contributor of one word is written once; (d) no institute and no
+  # summary give NA, as the other archives do; (c) no sample is 0 samples
+  txt <- paste0("^SERIES = GSE149523\n!Series_title = A title\n",
+                "!Series_contributor = Manish,V,Bais\n!Series_contributor = Consortium\n")
+  local_mocked_bindings(.seq_fetch = function(url) list(text = txt, unreachable = FALSE),
+                        .seq_get = function(url) if (grepl("ftp", url)) NULL else txt,
+                        .seq_geo_suppl_bytes = function(acc) NA_real_)
+  x <- .seq_geo_info("https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE149523")
+  expect_equal(x$creators, "Manish Bais; Consortium")
+  expect_true(is.na(x$organisation))
+  expect_true(is.na(x$description))
+  expect_equal(seq_archive_size(x)$units, 0)
+})

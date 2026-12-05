@@ -155,6 +155,10 @@ seq_archive_links <- function(paper, max_n = 25) {
   as.character(out)
 }
 
+# The first value, or NULL when there is none. `x[1]` of an empty vector is
+# NA, not NULL, so `x[1] %||% other` never reached `other`.
+.seq_first <- function(x) if (length(x)) x[[1]] else NULL
+
 # One GEO series -> one row
 .seq_geo_info <- function(url) {
   acc <- .seq_acc_of(url)
@@ -172,12 +176,18 @@ seq_archive_links <- function(paper, max_n = 25) {
   }
   # "Manish,V,Bais" -> "Manish Bais"
   people <- unique(c(tag("Series_contributor"), tag("Series_contact_name")))
-  people <- vapply(strsplit(people, ","), \(p) paste(p[nzchar(p)][c(1, length(p[nzchar(p)]))], collapse = " "), "")
-  obj$title <- tag("Series_title")[1] %||% NA_character_
+  # a name of one word (a consortium) is written once
+  people <- vapply(strsplit(people, ","), \(p) {
+    p <- p[nzchar(p)]
+    paste(unique(p[c(1, length(p))]), collapse = " ")
+  }, "")
+  obj$title <- .seq_first(tag("Series_title")) %||% NA_character_
   obj$creators <- if (length(people)) paste(unique(people), collapse = "; ") else NA_character_
-  obj$organisation <- paste(tag("Series_contact_institute"), collapse = "; ")
-  obj$publication_date <- .seq_date(tag("Series_submission_date")[1] %||% NA)
-  obj$description <- substr(paste(tag("Series_summary"), collapse = " "), 1, 2000)
+  institutes <- tag("Series_contact_institute")
+  obj$organisation <- if (length(institutes)) paste(institutes, collapse = "; ") else NA_character_
+  obj$publication_date <- .seq_date(.seq_first(tag("Series_submission_date")) %||% NA)
+  summary <- tag("Series_summary")
+  obj$description <- if (length(summary)) substr(paste(summary, collapse = " "), 1, 2000) else NA_character_
   dois <- .seq_pubmed_dois(tag("Series_pubmed_id"))
   if (length(dois)) obj$related <- paste(paste0("IsSupplementTo:", dois), collapse = " | ")
   obj
@@ -240,11 +250,12 @@ seq_archive_links <- function(paper, max_n = 25) {
   authors <- unlist(lapply(flat[type_of == "author"], \(s) val(s$attributes, "Name")))
   orgs <- unlist(lapply(flat[type_of %in% c("organization", "organisation")], \(s) val(s$attributes, "Name")))
   pubs <- flat[type_of == "publication"]
-  obj$title <- val(sec$attributes, "Title")[1] %||% val(j$attributes, "Title")[1] %||% NA_character_
-  obj$description <- substr(val(sec$attributes, "Description")[1] %||% NA_character_, 1, 2000)
+  obj$title <- .seq_first(val(sec$attributes, "Title")) %||%
+    .seq_first(val(j$attributes, "Title")) %||% NA_character_
+  obj$description <- substr(.seq_first(val(sec$attributes, "Description")) %||% NA_character_, 1, 2000)
   obj$creators <- if (length(authors)) paste(unique(authors), collapse = "; ") else NA_character_
   obj$organisation <- if (length(orgs)) paste(unique(orgs), collapse = "; ") else NA_character_
-  obj$publication_date <- .seq_date(val(j$attributes, "ReleaseDate")[1] %||% NA)
+  obj$publication_date <- .seq_date(.seq_first(val(j$attributes, "ReleaseDate")) %||% NA)
   dois <- unlist(lapply(pubs, \(s) tolower(val(s$attributes, "DOI"))))
   dois <- c(dois, .seq_pubmed_dois(unlist(lapply(pubs, \(s) val(s$attributes, "PubMed ID")))))
   dois <- unique(dois[!is.na(dois) & nzchar(dois)])
@@ -367,7 +378,9 @@ seq_archive_size <- function(info) {
     } else if (type %in% "geo") {
       t <- .seq_get(paste0("https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=", acc, "&targ=self&form=text&view=brief"))
       if (!is.null(t)) {
-        out$units <- length(gregexpr("(?m)^!Series_sample_id", t, perl = TRUE)[[1]])
+        # gregexpr() gives -1 when nothing matches, which is no sample
+        found <- gregexpr("(?m)^!Series_sample_id", t, perl = TRUE)[[1]]
+        out$units <- sum(found > 0)
         out$unit <- "samples"
         out$bytes <- .seq_geo_suppl_bytes(acc)
       }
