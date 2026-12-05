@@ -1769,16 +1769,35 @@ data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) 
   out <- rep(NA_character_, length(paths))
   if (!length(paths) || is.null(paper) || !.is_paper(paper)) return(out)
   tok <- "(?<![a-z0-9])%s([0-9]{1,2})([a-z]?)(?![a-z0-9])"
-  label_of <- function(letter) vapply(paths, function(path) {
-    if (is.na(path) || !nzchar(path)) return(NA_character_)
-    parts <- strsplit(tolower(gsub("\\\\", "/", path)), "/", fixed = TRUE)[[1]]
-    parts[length(parts)] <- tools::file_path_sans_ext(parts[length(parts)])
-    for (part in rev(parts)) {
-      m <- regmatches(part, regexec(sprintf(tok, letter), part, perl = TRUE))[[1]]
-      if (length(m)) return(paste0("ex", as.integer(m[2]), m[3]))
-    }
-    NA_character_
-  }, character(1), USE.NAMES = FALSE)
+  low <- tolower(gsub("\\\\", "/", paths))
+  # Each distinct path that can hold the label is read once, and the folder
+  # and file names of all paths are searched together (as in
+  # .data_group_from_path(), #702): for each path and letter separately this
+  # took two minutes for 100,000 files.
+  label_of <- function(letter) {
+    lab <- rep(NA_character_, length(paths))
+    cand <- !is.na(paths) & nzchar(paths) &
+      grepl(sprintf(tok, letter), low, perl = TRUE)
+    if (!any(cand)) return(lab)
+    todo <- unique(low[cand])
+    parts <- strsplit(todo, "/", fixed = TRUE)
+    len <- lengths(parts)
+    flat <- unlist(parts, use.names = FALSE)
+    path_i <- rep(seq_along(parts), len)
+    pos <- sequence(len)
+    is_file <- pos == len[path_i]
+    flat[is_file] <- tools::file_path_sans_ext(flat[is_file])
+    m <- regmatches(flat, regexec(sprintf(tok, letter), flat, perl = TRUE))
+    hit <- which(lengths(m) > 0)
+    # the file name first, then its folders from the innermost out
+    hit <- hit[order(path_i[hit], -pos[hit])]
+    hit <- hit[!duplicated(path_i[hit])]
+    found <- rep(NA_character_, length(todo))
+    found[path_i[hit]] <- vapply(m[hit], function(x)
+      paste0("ex", as.integer(x[2]), x[3]), character(1))
+    lab[cand] <- found[match(low[cand], todo)]
+    lab
+  }
   text <- tryCatch(paste(paper$text$text, collapse = " "), error = function(e) "")
   for (kind in list(c(letter = "e", word = "experiment"),
                     c(letter = "s", word = "study"))) {
