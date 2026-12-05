@@ -279,6 +279,17 @@ test_that("llm_model_list", {
   })
 }, "mock")
 
+test_that("llm_model_list checks the connection once, not once for each platform (C-12)", {
+  n <- 0
+  local_mocked_bindings(online = function(...) {
+    n <<- n + 1
+    FALSE
+  })
+  m <- llm_model_list(c("groq", "openai", "anthropic"))
+  expect_equal(n, 1)
+  expect_equal(nrow(m), 0)
+})
+
 test_that(".llm_model_list_groq", {
   expect_true(is.function(metacheck:::.llm_model_list_groq))
 

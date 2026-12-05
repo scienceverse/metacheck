@@ -749,9 +749,13 @@ llm_model_list <- function(platform = NULL) {
     stop("Invalid platforms: ", paste(invalid, collapse = ", "))
   }
 
+  # the connection is checked once, not once for each platform (without
+  # internet each check is three tries); ollama is local and needs none
+  is_online <- if (any(platform != "ollama")) online() else TRUE
+
   # get models and ignore errors, add platform name
   models <- lapply(platform, \(p) {
-    if (p != "ollama" && !online()) {
+    if (p != "ollama" && !is_online) {
       return(NULL)
     }
     tryCatch({
