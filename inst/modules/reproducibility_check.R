@@ -2335,9 +2335,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           repro_materialize_layout(new_plan, structure_df, sandbox_root,
                                    deadline = .repro_clock_deadline(total_timeout))
           fetched_after <- structure_df$file_name[got]
+          # the scripts whose error names a fetched file: by the file's own name,
+          # as the error may give another folder, or none, than the repository's path
+          fetched_base <- tolower(basename(gsub("\\\\", "/", fetched_after)))
           redo <- run_results$file_name[stopped][vapply(which(stopped), function(i)
-            any(vapply(tolower(fetched_after), grepl, logical(1),
-                       x = tolower(paste(run_results$error[i], run_results$stderr[i])), fixed = TRUE)),
+            any(tolower(.repro_unopened_files(paste(run_results$error[i], run_results$stderr[i]))) %in% fetched_base),
             logical(1))]
           if (length(redo)) {
             .dbg("re-running ", length(redo), " script(s) with the fetched file(s): ", paste(redo, collapse = ", "))
@@ -3847,10 +3849,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
             repro_materialize_layout(plan[!is.na(plan$source) & plan$source %in% structure_df$file_location[got], , drop = FALSE],
                                      structure_df, sandbox_root,
                                      deadline = .repro_clock_deadline(total_timeout))
-            got_names <- tolower(structure_df$file_name[got])
+            # by the file's own name, as for R above
+            got_names <- tolower(basename(gsub("\\\\", "/", structure_df$file_name[got])))
             redo <- py_run_results$file_name[py_stopped][vapply(which(py_stopped), function(i)
-              any(vapply(got_names, grepl, logical(1),
-                         x = tolower(paste(py_run_results$error[i], py_run_results$stderr[i])), fixed = TRUE)),
+              any(tolower(.repro_unopened_files(paste(py_run_results$error[i], py_run_results$stderr[i]))) %in% got_names),
               logical(1))]
             if (length(redo)) {
               res3 <- .repro_later_pass(run_py(py_run_tbl[py_run_tbl$file_name %in% redo, , drop = FALSE],

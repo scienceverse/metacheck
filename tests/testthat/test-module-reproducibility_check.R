@@ -1016,6 +1016,43 @@ test_that("execute = TRUE: a file the code names, or a script could not open, is
   expect_equal(outcome[["built.R"]], "ran_ok")
 })
 
+test_that("execute = TRUE: after a file is fetched, only the scripts that could not open it run again", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  paper <- test_paper()
+  d <- withr::local_tempdir()
+  # names built while the script runs; "slate.csv" ends in the fetched file's name
+  writeLines(c('f <- paste0(substr("xla", 2, 3), "te.csv")', 'x <- read.csv(f)', 'stopifnot(nrow(x) > 0)'),
+             file.path(d, "built.R"))
+  writeLines(c('f <- paste0(substr("xsla", 2, 4), "te.csv")', 'x <- read.csv(f)'), file.path(d, "other.R"))
+  code_tbl <- rbind(code_tbl_row(paper, "built.R", file.path(d, "built.R")),
+                    code_tbl_row(paper, "other.R", file.path(d, "other.R")))
+  structure_df <- data.frame(paper_id = paper_id(paper), repo_url = "https://zenodo.org/records/1",
+                             file_name = "late.csv", file_path = "late.csv",
+                             file_url = "https://zenodo.org/f/2",
+                             file_location = NA_character_, file_size = 100)
+  local_mocked_bindings(download_repo_files = function(files, ...) {
+    files$file_location <- vapply(files$file_name, function(f) {
+      p <- file.path(withr::local_tempdir(.local_envir = globalenv()), f)
+      file.copy(repro_fixture("data.csv"), p); p }, character(1), USE.NAMES = FALSE)
+    files
+  })
+  # the scripts the runner is given, each time it is called
+  started <- list()
+  run_scripts <- repro_run_scripts
+  local_mocked_bindings(repro_run_scripts = function(run_tbl, ...) {
+    started[[length(started) + 1]] <<- run_tbl$file_name
+    run_scripts(run_tbl, ...)
+  })
+  fake_code <- fake_module_output("code_check", code_tbl, paper)
+  fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
+  mo <- suppressMessages(module_run(fake_code, "reproducibility_check", execute = TRUE))
+  outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
+  expect_equal(started, list(c("built.R", "other.R"), "built.R"))
+  expect_equal(outcome[["built.R"]], "ran_ok")
+  expect_equal(outcome[["other.R"]], "errored")
+})
+
 test_that("execute = TRUE: a path to a folder the deposit lacks finds the file of its name (#568)", {
   skip_if_quick()
   skip_if_not_installed("callr")
