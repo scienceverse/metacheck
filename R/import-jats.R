@@ -954,11 +954,7 @@
   journal_node <- .xml_first(front, "./journal-meta")
   body <- .xml_first(art, "./body")
   back <- .xml_first(art, "./back")
-  m1 <- function(node, xpath) {
-    if (inherits(node, "xml_missing")) return("")
-    n <- .xml_first(node, xpath)
-    if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
-  }
+  m1 <- .xml_text1
 
   # ids: JATS id -> TEI id, for cross-references ----
   # the article itself: not the peer reviews, decision letters and author

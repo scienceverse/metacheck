@@ -32,6 +32,32 @@
 
 .xml_no_ns <- structure(character(0), names = character(0), class = "xml_namespace")
 
+#' The text of the first node a search path finds, spaces tidied; "" when absent
+#'
+#' Every reader had a copy of this (`.xml_text1()`, `.xml_text1()`, and a local
+#' `m1()` in four readers); they are one function now (I-14).
+#'
+#' @param node a node; NULL or a missing node gives ""
+#' @param xpath the search path, without prefixes; "." is the node itself
+#' @returns a string
+#' @noRd
+.xml_text1 <- function(node, xpath = ".") {
+  if (is.null(node) || inherits(node, "xml_missing")) return("")
+  n <- .xml_first(node, xpath)
+  if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
+}
+
+#' A text inside an element, escaped; "" for an empty text
+#'
+#' The readers of Elsevier, Wiley and plain XML each had this as a local
+#' `wrap()`; they are one function now (I-14).
+#'
+#' @param tag the element's name
+#' @param x the text
+#' @returns a string
+#' @noRd
+.xml_wrap <- function(tag, x) if (nzchar(x)) sprintf("<%s>%s</%s>", tag, .tei_esc(x), tag) else ""
+
 #' An XML file as UTF-8 text, with namespace prefixes removed
 #'
 #' Reads a file in any encoding (UTF-8, UTF-16 with its byte order mark, or
@@ -273,7 +299,7 @@
 .jats_from_blocks <- function(blocks, meta = list()) {
   esc <- .tei_esc
   get <- function(x) { v <- meta[[x]]; if (is.null(v) || !length(v) || is.na(v[1])) "" else as.character(v[1]) }
-  wrap <- function(tag, x) if (nzchar(x)) sprintf("<%s>%s</%s>", tag, esc(x), tag) else ""
+  wrap <- .xml_wrap
   abstract <- meta$abstract %||% character(0)
   keywords <- meta$keywords %||% character(0)
   refs <- meta$refs %||% character(0)

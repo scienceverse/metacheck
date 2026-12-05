@@ -38,14 +38,6 @@
   xml2::read_xml(txt, options = "HUGE")
 }
 
-#' The text of an element, squished; "" when absent
-#' @noRd
-.els_text <- function(node, xpath = ".") {
-  if (inherits(node, "xml_missing")) return("")
-  n <- .xml_first(node, xpath)
-  if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
-}
-
 #' A CALS table (Elsevier's tgroup/row/entry) as an XHTML table (tr/td)
 #'
 #' Column spans come from an entry's first and last column names (namest,
@@ -127,7 +119,7 @@
   tail <- .xml_first(art, "./tail")
   floats <- .xml_first(art, "./floats")
   esc <- .tei_esc
-  wrap <- function(tag, x) if (nzchar(x)) sprintf("<%s>%s</%s>", tag, esc(x), tag) else ""
+  wrap <- .xml_wrap
   str <- function(nodes) paste(vapply(nodes, as.character, character(1)), collapse = "\n")
 
   # the kind of each id a cross-reference can point to
@@ -145,7 +137,7 @@
   for (g in .xml_all(head, "./author-group")) {
     group_affs <- xml2::xml_attr(.xml_all(g, "./affiliation"), "id")
     for (a in .xml_all(g, "./affiliation")) {
-      txt <- .els_text(a, "./textfn")
+      txt <- .xml_text1(a, "./textfn")
       if (!nzchar(txt)) {
         tmp <- .xml_copy(a)
         xml2::xml_remove(.xml_all(tmp, "./label"))
@@ -159,7 +151,7 @@
       # an author who points to none of the group's affiliations has them all
       if (!any(rid %in% group_affs)) rid <- c(rid, group_affs[!is.na(group_affs)])
       orcid <- xml2::xml_attr(au, "orcid") %||% NA_character_
-      email <- .els_text(au, "./e-address[@type='email' or not(@type)]")
+      email <- .xml_text1(au, "./e-address[@type='email' or not(@type)]")
       # CRediT roles, with the vocabulary's link
       roles <- vapply(.xml_all(au, "./contributor-role"), \(r) {
         uri <- xml2::xml_attr(r, "role")
@@ -168,8 +160,8 @@
                 esc(.tei_squish(xml2::xml_text(r))))
       }, character(1))
       contribs <- c(contribs, paste0(
-        "<contrib contrib-type=\"author\"><name>", wrap("surname", .els_text(au, "./surname")),
-        wrap("given-names", .els_text(au, "./given-name")), "</name>",
+        "<contrib contrib-type=\"author\"><name>", wrap("surname", .xml_text1(au, "./surname")),
+        wrap("given-names", .xml_text1(au, "./given-name")), "</name>",
         if (!is.na(orcid) && nzchar(orcid)) sprintf("<contrib-id contrib-id-type=\"orcid\">%s</contrib-id>", esc(orcid)) else "",
         wrap("email", email), paste(roles, collapse = ""),
         paste0(sprintf("<xref ref-type=\"aff\" rid=\"%s\"/>", .tei_attr(rid)), collapse = ""),
@@ -180,10 +172,10 @@
   # references (before renaming) ----
   refs <- vapply(.xml_all(art, ".//bib-reference"), \(b) {
     id <- xml2::xml_attr(b, "id") %||% ""
-    printed <- .els_text(b, "./source-text")
+    printed <- .xml_text1(b, "./source-text")
     r <- .xml_first(b, ".//reference")
     if (inherits(r, "xml_missing")) {
-      other <- .els_text(b, ".//other-ref")
+      other <- .xml_text1(b, ".//other-ref")
       if (!nzchar(other)) other <- printed
       return(sprintf("<ref id=\"%s\"><mixed-citation>%s</mixed-citation></ref>", .tei_attr(id), esc(other)))
     }
@@ -192,8 +184,8 @@
       if (!length(p)) return("")
       names <- vapply(p, \(x) {
         if (xml2::xml_name(x) == "collaboration") return(wrap("collab", .tei_squish(xml2::xml_text(x))))
-        paste0("<name>", wrap("surname", .els_text(x, "./surname")),
-               wrap("given-names", .els_text(x, "./given-name")), "</name>")
+        paste0("<name>", wrap("surname", .xml_text1(x, "./surname")),
+               wrap("given-names", .xml_text1(x, "./given-name")), "</name>")
       }, character(1))
       sprintf("<person-group person-group-type=\"%s\">%s</person-group>", type, paste(names, collapse = ""))
     }
@@ -201,16 +193,16 @@
     issue <- .xml_first(host, "./issue")
     book <- .xml_first(host, "./edited-book | ./book")
     is_journal <- !inherits(issue, "xml_missing")
-    title <- .els_text(r, "./contribution/title/maintitle")
+    title <- .xml_text1(r, "./contribution/title/maintitle")
     source <- if (is_journal) {
-      .els_text(issue, "./series/title/maintitle")
+      .xml_text1(issue, "./series/title/maintitle")
     } else {
-      .els_text(book, "./title/maintitle")
+      .xml_text1(book, "./title/maintitle")
     }
-    if (!is_journal && !nzchar(source) && !nzchar(title)) source <- .els_text(host, ".//maintitle")
-    year <- .els_text(host, ".//date")
-    doi <- .els_text(host, "./doi")
-    if (!nzchar(doi)) doi <- .els_text(r, ".//doi")
+    if (!is_journal && !nzchar(source) && !nzchar(title)) source <- .xml_text1(host, ".//maintitle")
+    year <- .xml_text1(host, ".//date")
+    doi <- .xml_text1(host, "./doi")
+    if (!nzchar(doi)) doi <- .xml_text1(r, ".//doi")
     url <- xml2::xml_attr(.xml_first(r, ".//inter-ref"), "xlink-href")
     cit <- paste0(
       sprintf("<element-citation publication-type=\"%s\">", if (is_journal) "journal" else if (!inherits(book, "xml_missing")) "book" else "other"),
@@ -218,12 +210,12 @@
       persons(".//editors/editor", "editor"),
       if (!is_journal && !inherits(book, "xml_missing") && nzchar(title)) wrap("chapter-title", title) else wrap("article-title", title),
       wrap("source", source), wrap("year", year),
-      wrap("volume", .els_text(issue, "./series/volume-nr")),
-      wrap("issue", .els_text(issue, "./issue-nr")),
-      wrap("fpage", .els_text(host, "./pages/first-page")),
-      wrap("lpage", .els_text(host, "./pages/last-page")),
-      wrap("elocation-id", .els_text(host, "./article-number")),
-      wrap("publisher-name", .els_text(host, ".//publisher/name")),
+      wrap("volume", .xml_text1(issue, "./series/volume-nr")),
+      wrap("issue", .xml_text1(issue, "./issue-nr")),
+      wrap("fpage", .xml_text1(host, "./pages/first-page")),
+      wrap("lpage", .xml_text1(host, "./pages/last-page")),
+      wrap("elocation-id", .xml_text1(host, "./article-number")),
+      wrap("publisher-name", .xml_text1(host, ".//publisher/name")),
       if (nzchar(doi)) sprintf("<pub-id pub-id-type=\"doi\">%s</pub-id>", esc(doi)) else "",
       if (!is.na(url) && nzchar(url %||% "")) sprintf("<ext-link href=\"%s\">%s</ext-link>", .tei_attr(url), esc(url)) else "",
       "</element-citation>",
@@ -264,7 +256,7 @@
   if (nzchar(history)) history <- paste0("<history>", history, "</history>")
   cr <- .xml_first(art, "./item-info/copyright")
   copyright <- paste0(
-    wrap("copyright-statement", .els_text(core, "./copyright")),
+    wrap("copyright-statement", .xml_text1(core, "./copyright")),
     if (!inherits(cr, "xml_missing") && !is.na(xml2::xml_attr(cr, "year"))) wrap("copyright-year", xml2::xml_attr(cr, "year")) else "",
     if (!inherits(cr, "xml_missing")) wrap("copyright-holder", .tei_squish(xml2::xml_text(cr))) else "")
   editors <- vapply(.xml_all(head, "./miscellaneous"), \(m) {
@@ -274,11 +266,11 @@
   }, character(1))
   editors <- editors[nzchar(editors)]
   funders <- vapply(.xml_all(xml, "//funding-list/funding"), \(f) {
-    name <- .els_text(f, "./funding-agency")
-    if (!nzchar(name)) name <- .els_text(f, "./funding-agency-matched-string")
+    name <- .xml_text1(f, "./funding-agency")
+    if (!nzchar(name)) name <- .xml_text1(f, "./funding-agency-matched-string")
     if (!nzchar(name)) return("")
     # SciVal's funder ids are the Crossref Funder Registry's
-    fid <- regmatches(.els_text(f, "./funding-agency-id"), regexpr("[0-9]{9,}$", .els_text(f, "./funding-agency-id")))
+    fid <- regmatches(.xml_text1(f, "./funding-agency-id"), regexpr("[0-9]{9,}$", .xml_text1(f, "./funding-agency-id")))
     awards <- vapply(.xml_all(f, "./funding-id"), \(a) wrap("award-id", .tei_squish(xml2::xml_text(a))), "")
     sprintf("<award-group><funding-source><institution-wrap><institution>%s</institution>%s</institution-wrap></funding-source>%s</award-group>",
             esc(name),
@@ -296,8 +288,8 @@
   # renaming drops them from the text
   supp <- vapply(.xml_all(art, ".//e-component"), \(e) {
     sprintf("<supplementary-material>%s%s</supplementary-material>",
-            wrap("label", .els_text(e, "./label")),
-            if (nzchar(.els_text(e, "./alt-text"))) sprintf("<caption><p>%s</p></caption>", esc(.els_text(e, "./alt-text"))) else "")
+            wrap("label", .xml_text1(e, "./label")),
+            if (nzchar(.xml_text1(e, "./alt-text"))) sprintf("<caption><p>%s</p></caption>", esc(.xml_text1(e, "./alt-text"))) else "")
   }, character(1))
 
   # the article's own elements, renamed to JATS ----
@@ -337,7 +329,7 @@
   float_jats <- vapply(fig_tab, \(f) {
     name <- xml2::xml_name(f)
     id <- .tei_attr(xml2::xml_attr(f, "id") %||% "")
-    label <- .els_text(f, "./label")
+    label <- .xml_text1(f, "./label")
     cap <- .xml_first(f, "./caption")
     cap <- if (inherits(cap, "xml_missing")) "" else paste0("<caption>", paste(vapply(xml2::xml_children(cap), as.character, character(1)), collapse = ""), "</caption>")
     if (name == "figure") {
@@ -359,11 +351,11 @@
   }, character(1))
 
   # metadata ----
-  ct <- function(name) .els_text(core, paste0("./", name))
+  ct <- function(name) .xml_text1(core, paste0("./", name))
   doi <- ct("doi")
   date <- ct("coverDate")
-  lic <- .els_text(core, "./openaccessUserLicense")
-  pmid <- .els_text(xml, "//pubmed-id")
+  lic <- .xml_text1(core, "./openaccessUserLicense")
+  pmid <- .xml_text1(xml, "//pubmed-id")
   issn <- ct("issn")
   if (grepl("^[0-9]{7}[0-9Xx]$", issn)) issn <- paste0(substr(issn, 1, 4), "-", substr(issn, 5, 8))
   pub_date_xml <- if (grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", date)) {
