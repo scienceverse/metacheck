@@ -2475,14 +2475,16 @@ repro_missing_inputs <- function(refs, plan, structure_df, skipped = NULL) {
   # Never guesses across a large distance — a near-miss is surfaced as a
   # candidate for a human to confirm, not silently treated as a match.
   all_candidates <- unique(struct_base)
+  # prepared once for the whole listing, not again for every missing file
+  cand_ext <- tolower(tools::file_ext(all_candidates))
+  cand_key <- .repro_name_key(all_candidates)
   find_similar <- function(b) {
     if (length(all_candidates) == 0) return(NA_character_)
     ext <- tolower(tools::file_ext(b))
-    cand_ext <- tolower(tools::file_ext(all_candidates))
     # The same name in another format counts only between data formats: x.csv
     # and x.html sharing a name is a coincidence.
     key <- .repro_name_key(b)
-    stem_hit <- all_candidates[.repro_name_key(all_candidates) == key & nzchar(key) &
+    stem_hit <- all_candidates[cand_key == key & nzchar(key) &
                                  cand_ext != ext & ext %in% .repro_data_exts &
                                  cand_ext %in% .repro_data_exts]
     if (length(stem_hit) > 0) return(stem_hit[[1]])
@@ -2503,7 +2505,6 @@ repro_missing_inputs <- function(refs, plan, structure_df, skipped = NULL) {
     # (10.1111/1365-2435.14714), VideoData.csv for FSVideoData.csv
     # (10.1111/1365-2435.14431) (#575, item 11). Same extension, a name of at
     # least four letters or digits, and only the one file with the shortest piece.
-    cand_key <- .repro_name_key(all_candidates)
     if (nchar(key) < 4) return(NA_character_)
     short <- ifelse(nchar(cand_key) < nchar(key), cand_key, key)
     long <- ifelse(nchar(cand_key) < nchar(key), key, cand_key)
