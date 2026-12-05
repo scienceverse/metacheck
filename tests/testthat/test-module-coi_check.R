@@ -170,3 +170,15 @@ test_that("coi_check: the notice rule holds for each paper of a list (E-13b)", {
   expect_equal(mo$traffic_light, "red")
   expect_equal(mo$summary_table$notice, c("a correction notice", NA))
 })
+
+test_that("coi_check takes eLife's statement as Europe PMC writes it (E-6)", {
+  # <sec><title>Competing interests</title><fn-group><fn> without type or
+  # label: the statement was read as a footnote, and coi_check gave only
+  # the heading
+  llm_use(FALSE)
+  p <- read(test_path("fixtures", "formats", "europepmc_cases.xml"))
+  expect_equal(p$info$coi_statement, "No competing interests declared.")
+  mo <- suppressMessages(module_run(p, "coi_check"))
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$table$text, "Competing interests No competing interests declared.")
+})

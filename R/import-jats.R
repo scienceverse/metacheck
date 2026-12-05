@@ -1001,9 +1001,20 @@
     b <- .jats_back_type(t, l)
     if (b == "annex") NA_character_ else b
   }, fn_type, fn_label, USE.NAMES = FALSE)
+  # a footnote without type or label in a group under a statement's heading
+  # is that statement, under that heading. Europe PMC writes eLife's back
+  # matter so (<sec><title>Competing interests</title><fn-group><fn>): as a
+  # footnote, the statement was lost to its section and to the modules
+  group_head <- vapply(fns, \(f) {
+    m1(f, "ancestor::fn-group[1]/title | ancestor::fn-group[1]/parent::sec/title")
+  }, character(1))
+  group_type <- vapply(group_head, .statement_heading, character(1), USE.NAMES = FALSE)
+  by_group <- is.na(fn_type) & !nzchar(fn_label) & !in_notes & !is.na(group_type)
+  fn_stmt_type[by_group] <- group_type[by_group]
+  fn_label[by_group] <- group_head[by_group]
   # a note about one author ("contributed equally", a present address) is no
   # statement, whatever its words
-  is_stmt <- !is.na(fn_stmt_type) & (in_notes | !is.na(fn_type)) &
+  is_stmt <- !is.na(fn_stmt_type) & (in_notes | !is.na(fn_type) | by_group) &
     !fn_type %in% c("corresp", "equal", "present-address", "current-aff", "deceased", "edited-by")
   # notes about the authors and editors are not footnotes of the text; the
   # editors and reviewers they name are contributors (see .jats_extras())
@@ -1026,6 +1037,16 @@
   is_annex <- back_other & grepl("[[:alpha:]]{3}", fn_label)
   is_note <- !is_stmt & !about_people & !is_annex
   is_note[is.na(is_note)] <- TRUE
+  # the section that held only such statements is left out where it stands,
+  # so its heading is not left there without its text
+  secs <- lapply(fns[by_group & is_stmt], \(f) .xml_first(f, "ancestor::fn-group[1]/parent::sec"))
+  secs <- Filter(\(sec) !inherits(sec, "xml_missing"), secs)
+  for (sec in secs[!duplicated(vapply(secs, xml2::xml_path, character(1)))]) {
+    other <- .xml_all(sec, paste0("./*[not(self::title or self::label or self::fn-group)] | ",
+                                  "./fn-group/*[not(self::title or self::fn)] | ",
+                                  "./fn-group/fn[@fn-type or label or title]"))
+    if (!length(other)) xml2::xml_remove(sec)
+  }
 
   id_map <- function(nodes, prefix) {
     jid <- xml2::xml_attr(nodes, "id")
@@ -1242,15 +1263,24 @@
       if (nzchar(m)) add_back(type, list(list(head = name, n = "", ps = paste0("<p>", m, "</p>"))))
     }
   }
+  last_group <- ""
   for (i in which(is_stmt | is_annex)) {
     f <- fns[[i]]
-    lab <- m1(f, "./label | ./title")
+    lab <- fn_label[[i]]
     tmp <- without_label(f)
     ps <- unlist(lapply(xml2::xml_children(tmp), .jats_paragraphs, ids = ids))
     if (!length(ps) && nzchar(.tei_squish(xml2::xml_text(tmp)))) {
       ps <- paste0("<p>", .tei_squish(.jats_inline(tmp, ids)), "</p>")
     }
-    add_back(if (is_annex[[i]]) "annex" else fn_stmt_type[[i]], list(list(head = lab, n = "", ps = ps)))
+    type <- if (is_annex[[i]]) "annex" else fn_stmt_type[[i]]
+    # the statements of one group under one heading are one section
+    n <- length(back_divs[[type]])
+    if (by_group[[i]] && n && identical(last_group, paste(type, lab))) {
+      back_divs[[type]][[n]]$ps <- c(back_divs[[type]][[n]]$ps, ps)
+    } else {
+      add_back(type, list(list(head = lab, n = "", ps = ps)))
+    }
+    last_group <- if (by_group[[i]]) paste(type, lab) else ""
   }
   back_tei <- vapply(names(back_divs), \(t) {
     sprintf("<div type=\"%s\">%s</div>", t, .tei_divs(back_divs[[t]]))

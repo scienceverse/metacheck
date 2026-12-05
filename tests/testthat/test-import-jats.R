@@ -809,3 +809,31 @@ test_that("Europe PMC's JATS: editors in a group typed as editors are contributo
   expect_equal(p$author$family, c("Lee", "Kim"))
   expect_equal(p$contributor$family, "Park")
 })
+
+test_that("Europe PMC's JATS: a statement in a group under the statement's heading is that statement (E-6)", {
+  # Europe PMC writes eLife's back matter in the body, each statement as a
+  # footnote without type or label: <sec><title>Competing interests</title>
+  # <fn-group><fn><p>No competing interests declared.</p></fn></fn-group></sec>
+  p <- read(fmt("europepmc_cases.xml"))
+  expect_equal(p$info$coi_statement, "No competing interests declared.")
+  coi <- p$section$section_id[p$section$header %in% "Competing interests"]
+  expect_length(coi, 1)
+  expect_equal(p$section$section_type[p$section$section_id == coi], "coi")
+  expect_equal(p$text$text[p$text$section_id %in% coi], "No competing interests declared.")
+  con <- p$section$section_id[p$section$header %in% "Author contributions"]
+  expect_length(con, 1)
+  expect_equal(p$section$section_type[p$section$section_id == con], "author_contributions")
+  expect_equal(p$text$text[p$text$section_id %in% con], c("Conceptualization, Writing - original draft.", "Formal analysis."))
+  # neither statement is a footnote any more
+  expect_false(any(p$text$text[p$text$text_id %in% p$footnote$text_id] %in%
+                     c("No competing interests declared.", "Formal analysis.")))
+  # a footnote of the text under an ordinary heading stays a footnote
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group><article-title>Test</article-title></title-group>",
+    "</article-meta></front><body><sec><title>Methods</title><p>We ran a study.</p>",
+    "<fn-group><fn id=\"fn1\"><p>The task is described elsewhere.</p></fn></fn-group></sec></body></article>"), f)
+  p <- read(f)
+  expect_equal(p$text$text[p$text$text_id %in% p$footnote$text_id], "The task is described elsewhere.")
+  expect_true(is.na(p$info$coi_statement))
+})
