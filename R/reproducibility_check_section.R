@@ -65,8 +65,12 @@
     .repro_failure_reason(outcome, msg)
   key <- vapply(seq_along(msg), \(i) .repro_error_line(msg[[i]], python = is_py[[i]], max_chars = 5000), character(1))
   err <- outcome %in% "errored"
-  writes <- if ("writes" %in% names(tbl)) strsplit(tolower(ifelse(is.na(tbl$writes), "", tbl$writes)), ",\\s*") else
-    vector("list", nrow(tbl))
+  # the module's table holds the files each script writes as a list column; a
+  # text column with names separated by commas is read as well
+  writes <- if ("writes" %in% names(tbl)) lapply(tbl$writes, function(w) {
+    w <- tolower(unlist(strsplit(as.character(w), ",\\s*")))
+    w[!is.na(w) & nzchar(w)]
+  }) else vector("list", nrow(tbl))
   mi_base <- tolower(mi$basename %||% character(0))
   status <- mi$status %||% character(0)
   detail <- mi$detail %||% character(0)

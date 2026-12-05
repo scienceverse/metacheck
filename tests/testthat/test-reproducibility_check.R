@@ -4986,6 +4986,11 @@ test_that("a missing file a script makes under a built name, or in another langu
                              NA), stderr = NA_character_, reason = c("file", NA))
   adv <- paste(.repro_advice(tbl, rr, c("errored", "ran_ok"), mi = data.frame()), collapse = "\n")
   expect_match(adv, "<code>a.R</code> needs <code>fullfit&#95;M2.rds</code>, which <code>b.R</code> makes.", fixed = TRUE)
+  # the module gives the files a script writes as a list column: two or more files
+  tbl_list <- data.frame(file_name = c("a.R", "b.R"))
+  tbl_list$writes <- list(character(0), c("clean.csv", "fullfit_%s.rds"))
+  adv_list <- paste(.repro_advice(tbl_list, rr, c("errored", "ran_ok"), mi = data.frame()), collapse = "\n")
+  expect_match(adv_list, "<code>a.R</code> needs <code>fullfit&#95;M2.rds</code>, which <code>b.R</code> makes.", fixed = TRUE)
   tbl2 <- data.frame(file_name = "a.R", writes = "")
   rr2 <- data.frame(error = "Error in file(file, \"rt\") : cannot open file 'arima_standardised.csv': No such file or directory",
                     stderr = NA_character_, reason = "file")
