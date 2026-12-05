@@ -133,7 +133,11 @@
     # paper's reported "p < .001" could then only match at the wrong site (via
     # the censored branch's any-value fallback for an unrecognised name) or
     # not at all.
-    grepl("^p$|^pval$|p-value|p value|pr\\(>", n)                     ~ "p",
+    # "p.value", "p_value" and "pvalue" are the names broom, JASP and scipy
+    # give a p-value; JASP's "pearson_p.value" is the p-value of a
+    # correlation, and was taken for the correlation itself by the "pearson"
+    # rule further down.
+    grepl("^p$|^pval$|p-value|p value|p[._]value$|^pvalue$|pr\\(>", n) ~ "p",
     # No case existed for "df" at all before this -- a standalone reported
     # "df = X" (extract-tests.R's own .TEST_SATELLITES lists "df" as valid
     # outside the t(df)/F(df1,df2) parenthetical form) could never match a
@@ -195,7 +199,8 @@
     grepl("^\u03b2|beta|standardi|^std\\.?coef$", n)                       ~ "beta",
     grepl("^b$|estimate|unstandardi", n)                              ~ "b",
     grepl("^se$|std\\. error|standard error", n)                     ~ "se",
-    grepl("^m$|^mean$", n)                                            ~ "mean",
+    # "mean of x" and "mean in group a" are the estimates t.test() prints
+    grepl("^m$|^mean$|^mean (of|in group) ", n)                       ~ "mean",
     grepl("^sd$|std\\. dev", n)                                       ~ "sd",
     grepl("^n$|^ns$|sample size", n)                                  ~ "n",
     grepl("^\u03b1|alpha|cronbach", n)                                     ~ "alpha",
@@ -239,8 +244,14 @@
     # generic ci_lower/ci_upper family and val_in() tries either candidate --
     # matching whichever one the reported bound actually equals, rather than
     # silently picking one and missing the CI whenever it was the other.
-    grepl("^lcl$|^ci_?lower$|^conf\\.?low$|^ci\\.lb$|^cilow$|^cil$|^ciles$", n) ~ "ci_lower",
-    grepl("^ucl$|^ci_?upper$|^conf\\.?high$|^ci\\.ub$|^cihig?h?$|^ciu$|^ciues$", n) ~ "ci_upper",
+    # "lower"/"upper" (effsize::cohen.d(), JASP), "Lower Bound"/"Upper Bound"
+    # (SPSS), "ci.lower"/"ci.upper" (lavaan), "lower.CL"/"upper.CL" (emmeans),
+    # "lb"/"ub", "lowerCI..."/"upperCI..." and "ciupp" (JASP) name a bound in
+    # full, and went to the general "ci" family below, which never matches.
+    grepl(paste0("^lcl$|^ci_?lower$|^conf\\.?low$|^ci\\.lb$|^cilow$|^cil$|^ciles$",
+                 "|^lower([ .]?(bound|ci|cl))?$|^ci\\.lower$|^lb$|^lowerci"), n) ~ "ci_lower",
+    grepl(paste0("^ucl$|^ci_?upper$|^conf\\.?high$|^ci\\.ub$|^cihig?h?$|^ciu$|^ciues$",
+                 "|^upper([ .]?(bound|ci|cl))?$|^ci\\.upper$|^ub$|^upperci|^ciupp$"), n) ~ "ci_upper",
     grepl("ci|lower|upper|interval", n)                               ~ "ci",
     TRUE ~ NA_character_
   )

@@ -551,3 +551,33 @@ test_that("Stata and Mplus values get a statistic type (S-2)", {
   expect_equal(l$statistic, c("t", "df", "Sig. (2-tailed)"))
   expect_equal(l$stato_label, c("t-statistic", "number of degrees of freedom", "p-value"))
 })
+
+test_that("p-values, means and interval bounds of common outputs have their family (S-3)", {
+  expect_equal(.stat_family(c("pearson_p.value", "spearman_p.value", "p.value", "p_value", "pvalue")), rep("p", 5))
+  expect_equal(.stat_family(c("mean of x", "mean in group a")), c("mean", "mean"))
+  expect_equal(.stat_family(c("lower", "Lower Bound", "ci.lower", "lower.CL", "lb", "lowerCI")), rep("ci_lower", 6))
+  expect_equal(.stat_family(c("upper", "Upper Bound", "ci.upper", "upper.CL", "ub", "upperCI", "ciUpp")), rep("ci_upper", 7))
+  # a name that only contains such a word keeps its family
+  expect_equal(.stat_family(c("pearson_estimate", "mean difference", "upper limit", "lower quartile")),
+               c("r", "meandiff", "ci", "ci"))
+
+  reported <- function(...) {
+    tt <- data.frame(paper_id = "p", test_no = 1L, text_id = 1L, sentence = "s")
+    tt$components <- I(list(list(...)))
+    tt
+  }
+  comp <- function(name, value, pos) list(name = name, comp = "=", value = value, df = NA, sentence_pos = pos)
+  # effsize::cohen.d() prints the bounds as "lower" and "upper"
+  cd <- c("Cohen's d", "", "d estimate: 0.1811285 (negligible)", "95 percent confidence interval:",
+          "    lower     upper ", "-0.760357  1.122614 ")
+  long <- stat_results_long(read_r_output(cd), source_file = "c.R")
+  m <- match_reported_output(reported(comp("d", "0.18", 1L), comp("95% CI", "[-0.76, 1.12]", 2L)), long, evidence = "any")
+  expect_equal(m$n_matched, 3L)
+  # JASP names the p-value of a correlation "pearson_p.value"
+  long <- data.frame(source_file = "a.jasp", test_id = "a_a1_x", analysis = "Correlation", row_label = "x - y",
+                     statistic = c("pearson_estimate", "pearson_p.value", "sample.size"),
+                     value = c("0.4512", "0.0031", "40"))
+  m <- match_reported_output(reported(comp("r", ".45", 1L), comp("p", ".003", 2L)), long)
+  expect_equal(m$n_matched, 2L)
+  expect_true(m$found)
+})
