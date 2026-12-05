@@ -565,3 +565,31 @@ test_that("a web address after a character outside the basic plane is put back i
   expect_equal(xml2::xml_attr(.xml_first(xml, "//ref"), "target"), "https://osf.io/abc12")
   expect_equal(xml2::xml_text(.xml_first(xml, "//ref")), "https://osf.io/abc12")
 })
+
+test_that("bold or italic that is switched off is not read as on (I-14)", {
+  run <- function(prop) paste0("<w:r><w:rPr>", prop, "</w:rPr><w:t>word</w:t></w:r>")
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:p>", run("<w:b/>"), "</w:p>",
+    "<w:p>", run("<w:b w:val=\"true\"/>"), "</w:p>",
+    "<w:p>", run("<w:b w:val=\"off\"/>"), "</w:p>",
+    "<w:p>", run("<w:b w:val=\"0\"/>"), "</w:p>",
+    "<w:p>", run("<w:b w:val=\"false\"/>"), "</w:p>",
+    "<w:p>", run("<w:i w:val=\"off\"/>"), "</w:p>",
+    "<w:p>", run("<w:i w:val=\"none\"/>"), "</w:p>",
+    "<w:p>", run(""), "</w:p>",
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  ps <- xml2::xml_find_all(body, "./p")
+  obs <- vapply(ps, .word_inline, "")
+  expect_equal(obs, c("<bold>word</bold>", "<bold>word</bold>", rep("word", 6)))
+
+  # the same rule where headings are detected
+  b <- function(val) xml2::xml_find_first(ps[[val]], "./r/rPr/b")
+  expect_true(.word_on(b(1)))
+  expect_false(.word_on(b(3)))
+  expect_true(is.na(.word_on(b(8))))
+})

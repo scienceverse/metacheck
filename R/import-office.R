@@ -21,8 +21,8 @@
 .word_inline <- function(node, links = character(0)) {
   out <- character(0)
   on <- function(rpr, name) {
-    n <- .xml_first(rpr, paste0("./", name))
-    !inherits(n, "xml_missing") && !(xml2::xml_attr(n, "w-val") %NA% "true") %in% c("0", "false", "none")
+    # one rule for "on", shared with the heading detection (.word_on())
+    isTRUE(.word_on(.xml_first(rpr, paste0("./", name))))
   }
   for (ch in xml2::xml_children(node)) {
     nm <- xml2::xml_name(ch)
