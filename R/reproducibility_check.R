@@ -1852,14 +1852,14 @@ repro_run_order <- function(files, extra_edges = NULL) {
   # common length and compared component-wise, which sorts Exp1_02 < Exp2_1
   # correctly. Files with no digits sort last, then alphabetically.
   digit_runs <- lapply(base_name, function(b)
-    as.integer(regmatches(b, gregexpr("[0-9]+", b))[[1]]))
+    as.numeric(regmatches(b, gregexpr("[0-9]+", b))[[1]]))
   has_num <- vapply(digit_runs, length, integer(1)) > 0
   maxk <- max(0L, vapply(digit_runs, length, integer(1)))
   # A matrix of padded numeric keys (NA-padded so no-digit names go last).
   num_key <- if (maxk > 0)
     do.call(rbind, lapply(digit_runs, function(v)
-      c(v, rep(NA_integer_, maxk - length(v))))) else
-    matrix(NA_integer_, nrow = n, ncol = 1)
+      c(v, rep(NA_real_, maxk - length(v))))) else
+    matrix(NA_real_, nrow = n, ncol = 1)
   tie_key <- function(v) {
     args <- c(lapply(seq_len(ncol(num_key)), function(k) num_key[v, k]),
               list(base_name[v]))

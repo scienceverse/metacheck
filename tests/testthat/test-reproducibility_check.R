@@ -395,6 +395,18 @@ test_that("repro_run_order orders by read-after-write dependency", {
   expect_equal(out$depends_on[out$file_name == "analysis.R"], "prep.R")
 })
 
+test_that("repro_run_order orders file names with a number of more than nine digits", {
+  # such a number gave a warning and the file lost its place in the order
+  files <- data.frame(file_name = c("run_20240131120000.R", "run_20230131120000.R", "notes.R"))
+  files$reads   <- list(character(0), character(0), character(0))
+  files$writes  <- list(character(0), character(0), character(0))
+  files$sources <- list(character(0), character(0), character(0))
+  expect_no_warning(out <- repro_run_order(files))
+  ord <- stats::setNames(out$order, out$file_name)
+  expect_lt(ord[["run_20230131120000.R"]], ord[["run_20240131120000.R"]])
+  expect_lt(ord[["run_20240131120000.R"]], ord[["notes.R"]])
+})
+
 test_that("repro_run_order orders by source() edges", {
   files <- data.frame(file_name = c("main.R", "helper.R"))
   files$reads   <- list(character(0), character(0))
