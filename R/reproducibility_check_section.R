@@ -185,15 +185,7 @@
       "succeed. Check that the record lists every package the scripts load."), sep = "\n\n")
 
   # A package the code loads that was not there, which the install did not know of
-  pkg_of <- function(m) {
-    q1 <- "['\"`\u2018]"; q2 <- "['\"`\u2019]"
-    hit <- regmatches(m, regexec(paste0("(?:no package called|No module named) ", q1, "([^'\"`\u2019]+)", q2, "|",
-                                        "[Pp]lease install the ", q1, "([^'\"`\u2019]+)", q2, " package|",
-                                        "[Tt]he package ", q1, "([^'\"`\u2019]+)", q2, " (?:\\([^)]*\\) )?is required|",
-                                        "requires the ", q1, "([^'\"`\u2019]+)", q2, " package"), m, perl = TRUE))[[1]]
-    hit <- hit[-1][nzchar(hit[-1])]
-    if (length(hit)) hit[[1]] else NA_character_
-  }
+  pkg_of <- .repro_pkg_named
   missing_pkg <- setdiff(which(err & reason %in% "package"), covered)
   mp <- vapply(missing_pkg, \(i) pkg_of(msg[[i]]), character(1))
   block("missing_pkg", missing_pkg, "A package was not installed.",
@@ -365,6 +357,22 @@
             scripts = sort(covered))
 }
 
+# The package an error says is missing, NA when it names none: R's and Python's
+# own messages, the requests of packages ("Please install the 'x' package"),
+# and the forms of .repro_missing_pkg_names(), which the module uses to decide
+# that a package was not available. The advice and the table of scripts both
+# use it, so they name the same package.
+.repro_pkg_named <- function(m) {
+  if (is.na(m)) return(NA_character_)
+  q1 <- "['\"`\u2018]"; q2 <- "['\"`\u2019]"
+  hit <- regmatches(m, regexec(paste0("(?:no package called|No module named) ", q1, "([^'\"`\u2019]+)", q2, "|",
+                                      "[Pp]lease install the ", q1, "([^'\"`\u2019]+)", q2, " package|",
+                                      "[Tt]he package ", q1, "([^'\"`\u2019]+)", q2, " (?:\\([^)]*\\) )?is required|",
+                                      "requires the ", q1, "([^'\"`\u2019]+)", q2, " package"), m, perl = TRUE))[[1]]
+  hit <- hit[-1][nzchar(hit[-1])]
+  if (length(hit)) hit[[1]] else .repro_missing_pkg_names(m)
+}
+
 # Text for a table cell, shown as it is: HTML-escaped, and the characters
 # Markdown would read as formatting (or "|", which ends a table cell) written
 # as HTML character references.
@@ -434,9 +442,9 @@
     if (!nzchar(err)) err <- .repro_error_line(rr$error[[i]], python = is_py[[i]])
     se <- rr$stderr[[i]] %||% ""
     if (is.na(se)) se <- ""
-    pkg <- regmatches(se, regexpr(paste0("(no package called|No module named) ",
-                                         "['\"\u2018]([^'\"\u2019]+)['\"\u2019]"), se))
-    pkg <- if (length(pkg)) sub(".*['\"\u2018]([^'\"\u2019]+)['\"\u2019].*", "\\1", pkg) else ""
+    er <- rr$error[[i]] %||% ""
+    if (is.na(er)) er <- ""
+    pkg <- .repro_pkg_named(paste(er, se)) %|na|% ""
     inputs <- strsplit(tbl$unresolved_inputs[[i]] %||% NA_character_, ", ", fixed = TRUE)[[1]]
     inputs <- inputs[!is.na(inputs) & nzchar(inputs)]
     res <- switch(outcome[[i]],
@@ -512,6 +520,8 @@
   counted <- !outcome %in% .repro_not_own_outcomes
   n_r <- sum(!is_py & counted)
   n_py <- sum(is_py & counted)
+  # a script whose package could not be installed was started too
+  n_started <- sum(counted & outcome %in% c(.repro_started_outcomes, "dependency_unavailable"))
   scripts <- paste(c(
     if (n_r) sprintf("%d R script%s", n_r, plural(n_r)),
     if (n_py) sprintf("%d Python script%s", n_py, plural(n_py))), collapse = " and ")
@@ -521,6 +531,9 @@
   # in the order they depend on each other" (#648)
   intro <- if (!nzchar(scripts))
     "We ran none of the paper's code files: none of them is a script with a result of its own."
+  # as the module's summary, which says "ran none of them" (#648)
+  else if (n_started == 0)
+    sprintf("We started none of the paper's %s: the table below gives the reason for each.", scripts)
   else sprintf(
     "We ran the paper's %s in the order they depend on each other, %s, for at most %s minute%s per script.%s",
     scripts, how, format(round(timeout / 60, 1)), plural(round(timeout / 60, 1)),

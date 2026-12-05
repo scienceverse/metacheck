@@ -3494,6 +3494,30 @@ test_that(".repro_checklist_section leaves function files and tests out of the c
   expect_match(out, "no script in the deposit uses them", fixed = TRUE)
 })
 
+test_that(".repro_checklist_section names the missing package in every form, and says when no script was started", {
+  tb <- data.frame(file_name = "a.R", run_order = 1, outcome = "dependency_unavailable",
+                   not_runnable_reason = NA_character_, unresolved_inputs = NA_character_, setwd_removed = 0)
+  row_for <- function(error, stderr) {
+    rr <- data.frame(file_name = "a.R", outcome = "dependency_unavailable", stderr = stderr, error = error)
+    .repro_checklist_section(tb, rr, install_missing = TRUE)
+  }
+  # the forms .repro_missing_pkg_names() knows, and a message that is only in `error`
+  expect_match(row_for("there is no package called 'ecodeal'", ""), "It needs the R package ecodeal,", fixed = TRUE)
+  expect_match(row_for(NA, "Error: Package `see` required for this function to work.\nExecution halted"),
+               "It needs the R package see,", fixed = TRUE)
+  expect_match(row_for(NA, "Error: The rnaturalearthdata package needs to be installed.\nExecution halted"),
+               "It needs the R package rnaturalearthdata,", fixed = TRUE)
+  expect_match(row_for(NA, "Error in `f()`:\n! The package \"broom.helpers\" (>= 1.20.0) is required.\nExecution halted"),
+               "It needs the R package broom.helpers,", fixed = TRUE)
+  # no script was started: the opening sentence does not say they were run
+  tb2 <- data.frame(file_name = c("a.R", "c.py"), run_order = 1:2, outcome = "skipped_missing_inputs",
+                    not_runnable_reason = NA_character_, unresolved_inputs = c("data.csv", "x.csv"), setwd_removed = 0)
+  rr2 <- data.frame(file_name = tb2$file_name, outcome = tb2$outcome, stderr = NA_character_, error = NA_character_)
+  out <- .repro_checklist_section(tb2, rr2)
+  expect_match(out, "We started none of the paper's 1 R script and 1 Python script", fixed = TRUE)
+  expect_no_match(out, "We ran the paper's", fixed = TRUE)
+})
+
 test_that(".repro_py_parses marks Python 2 code apart from other syntax errors (#568)", {
   skip_if(!nzchar(.repro_find_python()), "needs Python")
   out <- .repro_py_parses(list(ok = "x = 1", py2 = 'print "a"', ex = c("try:", "    x = 1", "except E, e:", "    pass"),
