@@ -70,6 +70,8 @@ Suggests:
     processx,
     remotes,
     rmarkdown,
+    sf,
+    archive,
     testthat (>= 3.0.0),
     rstudioapi,
     withr,
