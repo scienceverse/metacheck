@@ -687,3 +687,17 @@ test_that("Stata: list rows are output, 1,234 is one number, Prob > F is a p-val
   expect_equal(l$value[l$statistic == "F"], "20.26")
   expect_equal(l$value[l$statistic == "p"], "0.0000")
 })
+
+test_that("Mplus: 999.000 for a fixed parameter is no test statistic or p-value (S-10)", {
+  o <- withr::local_tempfile(fileext = ".out")
+  writeLines(c("Mplus VERSION 8.8", "", "INPUT INSTRUCTIONS", "", "  MODEL: f BY y1 y2;", "", "MODEL RESULTS", "",
+               "                                                    Two-Tailed",
+               "                    Estimate       S.E.  Est./S.E.    P-Value", "",
+               " F        BY",
+               "    Y1                 1.000      0.000    999.000    999.000",
+               "    Y2                 0.832      0.093      8.946      0.000", ""), o)
+  l <- stat_results_long(import_mplus_output(o), source_file = "m.out")
+  expect_false(any(l$value == "999.000"))
+  expect_equal(l$value[l$row_label == "F BY Y1"], c("1.000", "0.000"))
+  expect_equal(l$value[l$row_label == "F BY Y2"], c("0.832", "0.093", "8.946", "0.000"))
+})

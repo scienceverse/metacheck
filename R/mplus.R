@@ -303,6 +303,10 @@
   df <- as.data.frame(body, stringsAsFactors = FALSE)
   nm <- trimws(header); nm[!nzchar(nm)] <- paste0("V", which(!nzchar(nm)))
   names(df) <- make.unique(nm)
+  # 999.000 is what Mplus prints for a parameter that was fixed, not a result:
+  # it was stored as a test statistic and as a p-value
+  fixed <- names(df) == "Est./S.E." | grepl("P-Value$", names(df))
+  df[fixed] <- lapply(df[fixed], function(x) { x[trimws(x) == .MPLUS_FIXED_SENTINEL] <- ""; x })
   if (has_group) df <- cbind(data.frame(group = group_col, stringsAsFactors = FALSE), df)
   if (has_level) df <- cbind(data.frame(level = level_col, stringsAsFactors = FALSE), df)
   if (!any(vapply(df, function(c_) any(.mplus_is_numlike(c_)), logical(1))))
