@@ -56,9 +56,10 @@ repository), invisibly. Columns: \code{path}, \code{size}, \code{sha256}, \code{
 \description{
 Writes the files of one repository folder of the downloaded-repository cache
 (see \code{\link[=repo_cache_dir]{repo_cache_dir()}}) to a compact archive: a list of contents and a few
-files compressed with xz. Files that are not data, code, documentation or
-output are left out (images, sound, video, programs); every other file is
-stored, and \code{\link[=repo_archive_unpack]{repo_archive_unpack()}} restores it. \code{repo_dir} is only read.
+files compressed with xz. Images, sound, video, fonts and 3D models are
+left out; every other file is stored, also settings files and compiled
+programs that the code of the repository may need to run, and
+\code{\link[=repo_archive_unpack]{repo_archive_unpack()}} restores it. \code{repo_dir} is only read.
 }
 \details{
 An archive (a \code{.zip} or tar file) is never stored itself. It is unpacked,

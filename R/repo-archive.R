@@ -49,10 +49,23 @@
   "wav", "mp3", "flac", "ogg", "m4a", "aac", "wma", "aif", "aiff",
   "mp4", "avi", "mov", "mkv", "wmv", "webm", "m4v", "mpg", "mpeg")
 
-# data_classify_files() classes that are stored. "unknown" is stored because it
-# holds data in formats the classifier has no rule for (.lfmm, .img, .nexus):
-# leaving it out would lose data.
-.archive_keep_types <- c("data", "code", "documentation", "output", "unknown")
+# The types of metacheck::file_types that are a picture, sound, video, font or
+# 3D model. A file of the class "materials" (data_classify_files()) with one
+# of these types is not stored.
+.archive_media_types <- c("image", "audio", "video", "font", "3D")
+
+# Whether a file is left out because of what it is: a file of the class
+# "materials" that is a picture, sound, video, font or 3D model. Every other
+# file is stored. The whole class "materials" was left out before, and with it
+# files that code needs to run: settings files a script reads (phyluce.conf,
+# c3p0.properties, .env), compiled modules it loads (.pyd, .so, .dll, .jar,
+# .mexw64), makefile parts, and the .gitkeep that is the only file of a folder
+# the scripts write their results to. "unknown" is stored because it holds
+# data in formats the classifier has no rule for (.lfmm, .img, .nexus).
+.archive_left_out <- function(path, type) {
+  ft <- metacheck::file_types$type[match(tolower(tools::file_ext(path)), metacheck::file_types$ext)]
+  type %in% "materials" & ft %in% .archive_media_types
+}
 
 # The tags of the first image directory of a .tif file, as a numeric vector
 # named by tag number. A value is given for a tag that holds one short or long
@@ -231,8 +244,8 @@
 }
 
 # Whether unpacking the 7-Zip or RAR file `source` makes the archive smaller:
-# it holds a file that is not stored (an image, sound or video, or a class
-# that is not kept), or a .tif file, which is a picture or a grid that is
+# it holds a file that is not stored (an image, sound, video, font or 3D
+# model), or a .tif file, which is a picture or a grid that is
 # stored without its compression. A file with only data and code is left
 # whole: it is compressed about as strongly as a block of this archive, and
 # unpacking it to compress it again costs much time for nothing.
@@ -241,7 +254,7 @@
   if (is.null(m)) return(FALSE)
   ext <- tolower(tools::file_ext(m$path))
   type <- data_classify_files(basename(m$path), file_path = m$path)
-  any(ext %in% c(.archive_media_ext, "tif", "tiff") | !(type %in% .archive_keep_types))
+  any(ext %in% c(.archive_media_ext, "tif", "tiff") | .archive_left_out(m$path, type))
 }
 
 # Whether the file `source` (path `rel` in the repository) is an archive that
@@ -343,8 +356,8 @@
   ext <- tolower(tools::file_ext(out$path))
   unpacked <- out$reason != ""
 
-  out$keep <- out$type %in% .archive_keep_types & !unpacked
-  out$reason[!out$keep & !unpacked] <- paste0("class ", out$type[!out$keep & !unpacked], " is not stored")
+  out$keep <- !.archive_left_out(out$path, out$type) & !unpacked
+  out$reason[!out$keep & !unpacked] <- "image, sound, video, font or 3D model"
 
   is_tif <- ext %in% c("tif", "tiff") & !unpacked
   if (any(is_tif)) {
@@ -645,9 +658,10 @@
 #'
 #' Writes the files of one repository folder of the downloaded-repository cache
 #' (see [repo_cache_dir()]) to a compact archive: a list of contents and a few
-#' files compressed with xz. Files that are not data, code, documentation or
-#' output are left out (images, sound, video, programs); every other file is
-#' stored, and [repo_archive_unpack()] restores it. `repo_dir` is only read.
+#' files compressed with xz. Images, sound, video, fonts and 3D models are
+#' left out; every other file is stored, also settings files and compiled
+#' programs that the code of the repository may need to run, and
+#' [repo_archive_unpack()] restores it. `repo_dir` is only read.
 #'
 #' An archive (a `.zip` or tar file) is never stored itself. It is unpacked,
 #' and the files in it are stored at the path `<archive>.contents/<file>`,

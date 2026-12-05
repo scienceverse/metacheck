@@ -303,3 +303,35 @@ test_that("a .7z file is unpacked only when it holds files that are not stored",
   expect_identical(readLines(file.path(dest, "mixed.7z.contents", "sub", "values.csv")),
                    readLines(file.path(src, "with_picture", "sub", "values.csv")))
 })
+
+test_that("an archive keeps the files code needs to run and leaves out only media", {
+  repo <- withr::local_tempdir()
+  dir.create(file.path(repo, "model_output", "fits"), recursive = TRUE)
+  dir.create(file.path(repo, "lib"))
+  writeLines("x <- 1", file.path(repo, "analysis.R"))
+  writeLines("[paths]", file.path(repo, "phyluce.conf"))
+  writeLines("user=a", file.path(repo, "c3p0.properties"))
+  writeLines("KEY=1", file.path(repo, ".env"))
+  writeLines("all:", file.path(repo, "rules.mk"))
+  file.create(file.path(repo, "model_output", "fits", ".gitkeep"))
+  for (f in c("lib/_fast.pyd", "lib/fast.so", "lib/fast.dll", "lib/tool.jar", "lib/f.mexw64"))
+    writeBin(as.raw(c(0, 1, 2, 3, 0, 9)), file.path(repo, f))
+  for (f in c("plot.png", "tone.wav", "clip.mp4", "face.ttf", "part.stl"))
+    writeBin(as.raw(c(0, 1, 2, 3, 0, 9)), file.path(repo, f))
+
+  arc <- file.path(withr::local_tempdir(), "archive")
+  x <- repo_archive_pack(repo, arc, quiet = TRUE)
+  expect_setequal(x$path[!x$keep], c("plot.png", "tone.wav", "clip.mp4", "face.ttf", "part.stl"))
+  expect_true(all(nzchar(x$reason[!x$keep])))
+  expect_true(all(x$keep[x$path %in% c("phyluce.conf", "c3p0.properties", ".env", "rules.mk",
+                                       "model_output/fits/.gitkeep", "lib/_fast.pyd", "lib/fast.so",
+                                       "lib/fast.dll", "lib/tool.jar", "lib/f.mexw64")]))
+
+  # restored: the folder the scripts write to exists again, the module is byte for byte the same
+  out <- withr::local_tempdir()
+  repo_archive_unpack(arc, out, quiet = TRUE)
+  expect_true(dir.exists(file.path(out, "model_output", "fits")))
+  expect_equal(unname(tools::md5sum(file.path(out, "lib", "_fast.pyd"))),
+               unname(tools::md5sum(file.path(repo, "lib", "_fast.pyd"))))
+  expect_false(file.exists(file.path(out, "plot.png")))
+})
