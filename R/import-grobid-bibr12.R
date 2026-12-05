@@ -107,7 +107,7 @@
   }
 
   # captions and footnotes: one text row each, with no section ----
-  desc <- lapply(floats, xml2::xml_find_first, ".//figDesc")
+  desc <- lapply(floats, .xml_first, ".//figDesc")
   caption <- vapply(desc, \(d) {
     if (inherits(d, "xml_missing")) NA_character_ else squish(xml2::xml_text(d))
   }, character(1)) |> na_if_empty()
@@ -169,7 +169,7 @@
     caption = caption[!is_tab],
     page_number = float_page[!is_tab]
   )
-  table_nodes <- lapply(floats[is_tab], xml2::xml_find_first, ".//table")
+  table_nodes <- lapply(floats[is_tab], .xml_first, ".//table")
   table <- list(
     table_id = seq_len(sum(is_tab)),
     label = float_label[is_tab],
