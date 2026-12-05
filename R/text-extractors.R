@@ -404,7 +404,7 @@ extract_eq <- function(paper) {
   )
 
   eq <- paper |>
-    text_search(operators) |>
+    text_search(paste0("[", op, "]")) |>
     text_search(pattern,
                 return = "match",
                 perl = TRUE,
