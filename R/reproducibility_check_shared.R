@@ -346,3 +346,50 @@
       detail = sprintf("made the folder %s, where the script writes, and ran it once more", folders_made$folder)))
   rows
 }
+
+# Outcomes that say nothing about the code, given to scripts that stopped with
+# an error: the container did not start, the script waited for a person, the
+# network is off (both only in Docker), the memory ran out, or a file was not
+# downloaded. Such a script keeps no kind of error. Then every script gets a
+# message, a reason and the group it is counted in. Gives list(run_results,
+# not_downloaded, lfs_stopped). Used after the R and after the Python scripts
+# ran; `lang` is "R" or "Python".
+.repro_relabel_outcomes <- function(run_results, code_text_list, lang, sandbox, structure_df,
+                                    sandbox_root, from_report) {
+  said <- function() paste(run_results$error, run_results$stderr)
+  relabel <- function(rows, outcome) {
+    run_results$outcome[rows] <<- outcome
+    run_results$error_type[rows] <<- NA_character_
+  }
+  # A script whose container never started says nothing about the script.
+  if (sandbox == "docker")
+    relabel(run_results$outcome == "errored" & .repro_docker_failed(said()), "docker_failed")
+  # A script that stopped because nobody could answer it says nothing about the code.
+  relabel(run_results$outcome == "errored" &
+            (.repro_needs_person_error(said()) |
+               # a program that needs its arguments from the person running it (#568)
+               .repro_needs_arguments(code_text_list[run_results$file_name], said(), lang,
+                                      out = run_results$stdout)),
+          "needs_a_person")
+  # Stopped because the network is off, which says nothing about the code either.
+  if (sandbox == "docker")
+    relabel(run_results$outcome == "errored" & .repro_needs_internet_error(said()), "needs_internet")
+  # Ran out of the memory each script may use (#578, item 8; see .repro_out_of_memory())
+  relabel(run_results$outcome == "errored" & .repro_out_of_memory(said()), "out_of_memory")
+  # Stopped on a file the repository lists but that we did not download, such
+  # as one over the size limit: the script could not be tried (#568).
+  not_downloaded <- .repro_not_downloaded(run_results, structure_df)
+  relabel(run_results$file_name %in% not_downloaded$script, "not_downloaded")
+  # Always a message, and a reason for each script that did not run through.
+  no_message <- run_results$outcome == "errored" & !grepl("\\S", paste0(run_results$error, run_results$stderr))
+  run_results$error[no_message] <- "the script stopped without a message"
+  run_results$reason <- .repro_failure_reason(run_results$outcome, said())
+  # stopped on a Git LFS pointer the deposit has no file for: a missing file (#568)
+  lfs_stopped <- .repro_lfs_stopped(run_results, sandbox_root)
+  run_results$reason[run_results$file_name %in% names(lfs_stopped)] <- "file"
+  run_results$reason[.repro_from_report_failed(run_results, from_report)] <- "from_report"
+  # ran, did not reproduce, a package or program not available, out of time,
+  # or could not be checked automatically (#580)
+  run_results$checked <- .repro_check_group(run_results$outcome, run_results$reason, said())
+  list(run_results = run_results, not_downloaded = not_downloaded, lfs_stopped = lfs_stopped)
+}

@@ -248,3 +248,42 @@ test_that(".repro_rewrite_rows, .repro_setwd_rows and .repro_later_rows give the
   expect_equal(.repro_later_rows(NULL, copies[0, ], copies[0, ], data.frame(script = "b.R", folder = "results"))$change_type,
                "folder_made")
 })
+
+test_that(".repro_relabel_outcomes gives outcomes that say nothing about the code, and a reason and group", {
+  root <- withr::local_tempdir()
+  rr <- run_rows(
+    c("ok.py", "asks.py", "fails.py", "mute.py", "big.py"),
+    c("ran_ok", "errored", "errored", "errored", "errored"),
+    stderr = c("", "EOFError: EOF when reading a line", "ValueError: no", "",
+               "FileNotFoundError: [Errno 2] No such file or directory: 'big.bin'"),
+    error_type = c(NA, "runtime", "runtime", "runtime", "missing_file"))
+  code <- list("ok.py" = "print(1)", "asks.py" = "x = input()", "fails.py" = "raise ValueError('no')",
+               "mute.py" = "import sys", "big.py" = "open('big.bin')")
+  listing <- data.frame(file_name = "big.bin", file_location = NA_character_, file_size = 9e9)
+  out <- .repro_relabel_outcomes(rr, code, "Python", "process", listing, root, character(0))
+  r <- out$run_results
+  expect_equal(r$outcome, c("ran_ok", "needs_a_person", "errored", "errored", "not_downloaded"))
+  # an outcome given here keeps no kind of error; an error of the code keeps its kind
+  expect_equal(r$error_type, c(NA, NA, "runtime", "runtime", NA))
+  expect_equal(r$error[4], "the script stopped without a message")
+  expect_equal(out$not_downloaded$script, "big.py")
+  expect_equal(out$lfs_stopped, list())
+  expect_true(all(c("reason", "checked") %in% names(r)))
+  expect_equal(r$reason, .repro_failure_reason(r$outcome, paste(r$error, r$stderr)))
+  expect_equal(r$checked, .repro_check_group(r$outcome, r$reason, paste(r$error, r$stderr)))
+
+  # the rules for a container apply in Docker only
+  net <- run_rows("net.R", "errored", error = "cannot open URL 'https://example.org/x.csv'", error_type = "runtime")
+  off <- .repro_needs_internet_error(paste(net$error, net$stderr))
+  skip_if_not(off, "the message is not one the network rule knows")
+  expect_equal(.repro_relabel_outcomes(net, list("net.R" = "x"), "R", "process", NULL, root, character(0))$run_results$outcome,
+               "errored")
+  in_docker <- .repro_relabel_outcomes(net, list("net.R" = "x"), "R", "docker", NULL, root, character(0))$run_results
+  expect_equal(in_docker$outcome, "needs_internet")
+  expect_identical(in_docker$error_type, NA_character_)
+
+  # code recovered from a knitted report that failed: the reason says so
+  rep_rr <- run_rows("report.R", "errored", error = "Error: boom", error_type = "runtime")
+  expect_equal(.repro_relabel_outcomes(rep_rr, list("report.R" = "stop('boom')"), "R", "process", NULL, root,
+                                       "report.R")$run_results$reason, "from_report")
+})

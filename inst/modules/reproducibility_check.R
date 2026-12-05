@@ -2403,52 +2403,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     sniffed <- !is.na(sniff_i) & !is.na(sniff_type[sniff_i]) &
       run_results$outcome != "run_by_source"   # functions a script sources were used
     run_results$outcome[sniffed] <- sniff_type[sniff_i[sniffed]]
-    # A script whose container never started says nothing about the script.
-    if (sandbox == "docker") {
-      no_container <- run_results$outcome == "errored" &
-        .repro_docker_failed(paste(run_results$error, run_results$stderr))
-      run_results$outcome[no_container] <- "docker_failed"
-      run_results$error_type[no_container] <- NA_character_
-    }
-    # A script that stopped because nobody could answer it says nothing about the code.
-    asks_person <- run_results$outcome == "errored" &
-      (.repro_needs_person_error(paste(run_results$error, run_results$stderr)) |
-         # a program that needs its arguments from the person running it (#568)
-         .repro_needs_arguments(code_text_list[run_results$file_name],
-                                paste(run_results$error, run_results$stderr), "R",
-                                out = run_results$stdout))
-    run_results$outcome[asks_person] <- "needs_a_person"
-    run_results$error_type[asks_person] <- NA_character_
-    # Stopped because the network is off, which says nothing about the code either.
-    if (sandbox == "docker") {
-      off_line <- run_results$outcome == "errored" &
-        .repro_needs_internet_error(paste(run_results$error, run_results$stderr))
-      run_results$outcome[off_line] <- "needs_internet"
-      run_results$error_type[off_line] <- NA_character_
-    }
-    # Ran out of the memory each script may use, which says nothing about the code
-    # either (#578, item 8; see .repro_out_of_memory())
-    oom <- run_results$outcome == "errored" & .repro_out_of_memory(paste(run_results$error, run_results$stderr))
-    run_results$outcome[oom] <- "out_of_memory"
-    run_results$error_type[oom] <- NA_character_
-    # Stopped on a file the repository lists but that we did not download, such
-    # as one over the size limit: the script could not be tried (#568).
-    r_not_downloaded <- .repro_not_downloaded(run_results, structure_df)
-    nd_rows <- run_results$file_name %in% r_not_downloaded$script
-    run_results$outcome[nd_rows] <- "not_downloaded"
-    run_results$error_type[nd_rows] <- NA_character_
-    # Always a message, and a reason for each script that did not run through.
-    no_message <- run_results$outcome == "errored" & !grepl("\\S", paste0(run_results$error, run_results$stderr))
-    run_results$error[no_message] <- "the script stopped without a message"
-    run_results$reason <- .repro_failure_reason(run_results$outcome, paste(run_results$error, run_results$stderr))
-    # stopped on a Git LFS pointer the deposit has no file for: a missing file (#568)
-    r_lfs_stopped <- .repro_lfs_stopped(run_results, sandbox_root)
-    run_results$reason[run_results$file_name %in% names(r_lfs_stopped)] <- "file"
-    run_results$reason[.repro_from_report_failed(run_results, from_report)] <- "from_report"
-    # ran, did not reproduce, a package or program not available, out of time,
-    # or could not be checked automatically (#580)
-    run_results$checked <- .repro_check_group(run_results$outcome, run_results$reason,
-                                              paste(run_results$error, run_results$stderr))
+    # Outcomes that say nothing about the code (the container did not start, the
+    # script waited for a person, no network, no memory, a file that was not
+    # downloaded), then a message, a reason and a group for every script: the
+    # same step as for Python below (.repro_relabel_outcomes()).
+    r_relabelled <- .repro_relabel_outcomes(run_results, code_text_list, "R", sandbox, structure_df,
+                                            sandbox_root, from_report)
+    run_results <- r_relabelled$run_results
+    r_not_downloaded <- r_relabelled$not_downloaded
+    r_lfs_stopped <- r_relabelled$lfs_stopped
 
     # A predicted missing file no longer counts for a script that ran through.
     tl <- .repro_static_light(
@@ -3730,36 +3693,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_not_read]] <- "not_read"
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_empty]] <- "empty"
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_server]] <- "needs_a_person"
-      if (sandbox == "docker") py_run_results$outcome[py_run_results$outcome == "errored" &
-        .repro_docker_failed(paste(py_run_results$error, py_run_results$stderr))] <- "docker_failed"
-      py_run_results$outcome[py_run_results$outcome == "errored" &
-        (.repro_needs_person_error(paste(py_run_results$error, py_run_results$stderr)) |
-           # a program that needs its arguments from the person running it (#568)
-           .repro_needs_arguments(py_code_text_list[py_run_results$file_name],
-                                  paste(py_run_results$error, py_run_results$stderr), "Python",
-                                  out = py_run_results$stdout))] <- "needs_a_person"
-      if (sandbox == "docker")
-        py_run_results$outcome[py_run_results$outcome == "errored" &
-          .repro_needs_internet_error(paste(py_run_results$error, py_run_results$stderr))] <- "needs_internet"
-      # ran out of memory (#578, item 8; as for R above)
-      py_run_results$outcome[py_run_results$outcome == "errored" &
-        .repro_out_of_memory(paste(py_run_results$error, py_run_results$stderr))] <- "out_of_memory"
-      # stopped on a file we did not download (#568; as for R above)
-      py_not_downloaded <- .repro_not_downloaded(py_run_results, structure_df)
-      py_run_results$outcome[py_run_results$file_name %in% py_not_downloaded$script] <- "not_downloaded"
-      # a script given one of these outcomes here did not fail on its code, so it
-      # keeps no kind of error (as for R above)
+      # the outcomes that say nothing about the code, and a message, a reason
+      # and a group for every script, as for R above (.repro_relabel_outcomes())
+      py_relabelled <- .repro_relabel_outcomes(py_run_results, py_code_text_list, "Python", sandbox,
+                                               structure_df, sandbox_root, from_report)
+      py_run_results <- py_relabelled$run_results
+      py_not_downloaded <- py_relabelled$not_downloaded
+      py_lfs_stopped <- py_relabelled$lfs_stopped
+      # a server, which was given needs_a_person above, did not fail on its code
+      # either, so it keeps no kind of error; R has no such rule
       py_no_type <- py_run_results$outcome != py_outcome_before & py_run_results$outcome %in%
         c("docker_failed", "needs_a_person", "needs_internet", "out_of_memory", "not_downloaded")
       py_run_results$error_type[py_no_type] <- NA_character_
-      py_no_message <- py_run_results$outcome == "errored" & !grepl("\\S", paste0(py_run_results$error, py_run_results$stderr))
-      py_run_results$error[py_no_message] <- "the script stopped without a message"
-      py_run_results$reason <- .repro_failure_reason(py_run_results$outcome, paste(py_run_results$error, py_run_results$stderr))
-      py_lfs_stopped <- .repro_lfs_stopped(py_run_results, sandbox_root)
-      py_run_results$reason[py_run_results$file_name %in% names(py_lfs_stopped)] <- "file"
-      py_run_results$reason[.repro_from_report_failed(py_run_results, from_report)] <- "from_report"
-      py_run_results$checked <- .repro_check_group(py_run_results$outcome, py_run_results$reason,
-                                                   paste(py_run_results$error, py_run_results$stderr))
     }
     if (!is.null(py_run_results))
       .dbg("[repro/py] execution finished. outcomes: ",
