@@ -187,6 +187,10 @@ read_r_output <- function(text, source_label = NA_character_, code_lines = NULL)
   strip_ws <- function(x) gsub("[[:space:]]+", "", x)
   code_stripped <- strip_ws(code_norm)
 
+  # The line of the statement before: the same statement on a later line
+  # (t.test(a) on lines 2, 4 and 6) is looked up after it. Each of them got
+  # the first line, so their results were mixed under one test_id.
+  last_line <- 0L
   chunks <- lapply(seq_along(starts), function(k) {
     seg <- lines[starts[k]:ends[k]]
     # The statement is the ">" line and the "+" lines right after it: every
@@ -199,8 +203,10 @@ read_r_output <- function(text, source_label = NA_character_, code_lines = NULL)
     first_stmt_line <- stmt[nzchar(stmt)][1]
     line <- if (!is.na(first_stmt_line) && length(first_stmt_line)) {
       m <- which(code_stripped == strip_ws(first_stmt_line))
-      if (length(m)) m[[1]] else NA_integer_
+      later <- m[m > last_line]
+      if (length(later)) later[[1]] else if (length(m)) m[[1]] else NA_integer_
     } else NA_integer_
+    if (!is.na(line)) last_line <<- max(last_line, line)
     # Keep the echoed CALL, not just the line it was on. The printed output of
     # an htest has already discarded what produced it -- a bare "W" is
     # Shapiro-Wilk's W after shapiro.test() but the rank sum after

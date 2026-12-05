@@ -622,3 +622,18 @@ test_that("a sentence's statistics go to the analysis where most of them fit (S-
   expect_equal(m$n_matched, 4L)
   expect_true(m$found)
 })
+
+test_that("the same R statement on several lines keeps each line (S-6)", {
+  # every t.test(a) got the line of the first, so their results shared one id
+  code <- c("a <- rnorm(20)", "t.test(a)", "a <- a + 5", "t.test(a)", "a <- a + 5", "t.test(a)")
+  out <- c("> a <- rnorm(20)", "> t.test(a)", "t = 0.82578, df = 19, p-value = 0.4192",
+           "> a <- a + 5", "> t.test(a)", "t = 21.95, df = 19, p-value = 5.6e-15",
+           "> a <- a + 5", "> t.test(a)", "t = 43.07, df = 19, p-value < 2.2e-16")
+  ch <- .r_echo_chunks(out, code)
+  expect_equal(vapply(ch, function(x) x$line, 1L), c(2L, 4L, 6L))
+  l <- stat_results_long(read_r_output(out, "s.R", code_lines = code), source_file = "s.R")
+  expect_equal(length(unique(l$test_id[l$statistic == "t"])), 3L)
+  # a statement that stands once in the code and is echoed again keeps its line
+  ch <- .r_echo_chunks(c("> f(1)", "[1] 1", "> g(2)", "[1] 2", "> f(1)", "[1] 1"), c("f(1)", "g(2)"))
+  expect_equal(vapply(ch, function(x) x$line, 1L), c(1L, 2L, 1L))
+})
