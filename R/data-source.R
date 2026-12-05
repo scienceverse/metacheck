@@ -383,7 +383,10 @@
   f$n_chars <- cnt(nchar(txt))
 
   # title and abstract, and the headings
-  abstract <- vapply(ids, \(i) paste(txt[pid == i & is_abstract], collapse = " "), character(1))
+  # each paper's sentences, found once: comparing every sentence with every
+  # paper took 47 seconds for 4,000 papers
+  by_paper <- split(seq_along(pid), factor(pid, levels = ids))
+  abstract <- vapply(by_paper, \(r) paste(txt[r[is_abstract[r]]], collapse = " "), character(1))
   # recycle0: an empty paper list has no ids, and paste() would still give
   # one " . ", so the table of signs could not be made
   ta <- paste(title, ".", abstract, recycle0 = TRUE)
@@ -391,7 +394,7 @@
   f$comment_title <- as.integer(.ds_has(.ds_comment_title, title))
   f$existing_ta <- as.integer(.ds_has(.ds_existing, ta))
   f$named_ta <- as.integer(.ds_has(.ds_named, ta, ignore.case = FALSE))
-  heads <- lapply(ids, \(i) { h <- unique(header[pid == i]); h[nzchar(h)] })
+  heads <- lapply(unname(by_paper), \(r) { h <- unique(header[r]); h[nzchar(h)] })
   f$head_participants <- vapply(heads, \(h) sum(.ds_has(.ds_head_participants, h)), integer(1))
   f$head_method <- vapply(heads, \(h) sum(.ds_has(.ds_head_method, h)), integer(1))
   f$named_head <- vapply(heads, \(h) sum(.ds_has(.ds_named, h, ignore.case = FALSE)), integer(1))
