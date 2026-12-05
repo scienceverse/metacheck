@@ -1847,6 +1847,18 @@ test_that("the column checks count each value as often as it occurs (#554)", {
   expect_true(data_check_empty(c(NA, "", rep("  ", 10)))$problem)
 })
 
+test_that(".parse_comma_numeric reads commas that can only separate thousands", {
+  # "1,200,000" was NA, and "12,500" next to it 12.5
+  expect_equal(.parse_comma_numeric(c("1,200,000", "950", "12,500", "3,400.50", NA)),
+               c(1200000, 950, 12500, 3400.5, NA))
+  expect_equal(.parse_comma_numeric("-1,000,000"), -1e6)
+  expect_equal(data_col_type("income", c("1,200,000", "950", "12,500"))$numeric_values,
+               c(1200000, 950, 12500))
+  # without such a value a comma is a decimal comma, as before
+  expect_equal(.parse_comma_numeric(c("1,200", "950", "12,5")), c(1.2, 950, 12.5))
+  expect_equal(.parse_comma_numeric(c("1,5,3", "1.200,5")), c(NA_real_, NA_real_))
+})
+
 test_that("data_check reads every sheet of a spreadsheet that holds a table (#555)", {
   skip_if_not_installed("openxlsx")
   withr::local_options(metacheck.llm.use = FALSE)

@@ -1032,13 +1032,21 @@ data_format <- function(ext) {
 .plain_number <- function(x) is.numeric(x) && !is.object(x)
 
 # as.numeric(gsub(",", ".", as.character(x), fixed = TRUE)), with the text
-# work done once per distinct value (see .text_counts()).
+# work done once per distinct value (see .text_counts()). When a value of the
+# column shows that its commas separate thousands, they are removed instead:
+# "1,200,000" became NA and, next to it, "12,500" became 12.5.
 .parse_comma_numeric <- function(x) {
-  if (!is.atomic(x))
-    return(suppressWarnings(as.numeric(gsub(",", ".", as.character(x), fixed = TRUE))))
+  parse <- function(s) {
+    # "1,200,000" and "3,400.50" can only be thousands separators; "1,200"
+    # alone can also be a decimal comma, and is read as one
+    grouped <- grepl("^-?\\d{1,3}(,\\d{3})+(\\.\\d+)?$", s)
+    if (any(grouped & grepl(",.*[,.]", s)))
+      s[grouped] <- gsub(",", "", s[grouped], fixed = TRUE)
+    suppressWarnings(as.numeric(gsub(",", ".", s, fixed = TRUE)))
+  }
+  if (!is.atomic(x)) return(parse(as.character(x)))
   u <- unique(x)
-  p <- suppressWarnings(as.numeric(gsub(",", ".", as.character(u), fixed = TRUE)))
-  p[match(x, u)]
+  parse(as.character(u))[match(x, u)]
 }
 
 # stats::median(nchar(as.character(x))), with the text work done once per
