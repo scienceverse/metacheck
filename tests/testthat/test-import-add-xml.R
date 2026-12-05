@@ -121,7 +121,8 @@ test_that("add_xml fills what a paper lacks from another version", {
     both <- add_xml(papers, c(publisher, jats_version(dir, "paper9.xml", doi = "10.1234/nine"))),
     "1 of 2 XML files match no paper_id")
   expect_equal(both$paper1$info$ai_statement, "No AI was used.")
-  expect_null(both$paper2$complement)
+  # a paper no file matches has an empty complement table
+  expect_equal(nrow(both$paper2$complement), 0)
   from_read <- add_xml(papers, read(publisher))
   expect_equal(from_read$paper1$complement[1:3], both$paper1$complement[1:3])
   expect_true(all(from_read$paper1$complement$file == "paper1.xml"))
@@ -159,5 +160,37 @@ test_that("add_xml does not fill from another article", {
     "<fn-group><fn fn-type=\"other\"><title>Ethics</title><p>Approved.</p></fn></fn-group>"))
   p <- read(a)
   expect_warning(out <- add_xml(p, b), "is not the article of paper 'a'")
-  expect_equal(out, p)
+  # nothing filled, and an empty complement table
+  expect_equal(out[names(p)], p[names(p)])
+  expect_equal(nrow(out$complement), 0)
+  expect_equal(names(out$complement), c("table", "id", "column", "file"))
+})
+
+test_that("add_xml always gives a complement table, also when nothing could be used", {
+  dir <- withr::local_tempdir()
+  a <- jats_version(dir, "a.xml", doi = "10.1234/abc")
+  p <- read(a)
+  empty_log <- function(x) is.data.frame(x$complement) && nrow(x$complement) == 0
+
+  # a file read() cannot read
+  bad <- file.path(dir, "bad.xml")
+  writeLines("not XML at all", bad)
+  expect_warning(out <- add_xml(p, bad), "Could not read bad.xml")
+  expect_true(empty_log(out))
+
+  # no file at all
+  expect_true(empty_log(add_xml(p, character(0))))
+
+  # a paper list: a paper no file matches, and a file that matches no paper
+  b <- jats_version(dir, "b.xml", doi = "10.1234/xyz")
+  pl <- read(c(a, b))
+  other <- jats_version(withr::local_tempdir(), "c.xml", doi = "10.1234/c")
+  expect_message(out <- add_xml(pl, other), "1 of 1 XML files match no paper_id")
+  expect_true(all(vapply(out, empty_log, logical(1))))
+  expect_s3_class(out, "scivrs_paperlist")
+
+  # one paper of the list filled: the other still has its (empty) table
+  a2 <- jats_version(withr::local_tempdir(), "a.xml", doi = "10.1234/abc")
+  out <- add_xml(pl, a2)
+  expect_true(all(vapply(out, \(x) is.data.frame(x$complement), logical(1))))
 })
