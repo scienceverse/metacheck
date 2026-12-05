@@ -2666,184 +2666,152 @@ download_repo_files <- function(files,
     # as a bare "10.5061/dryad.x" with no doi.org in front, and those fell
     # back to file-by-file. Any repo_url .dryad_doi() can read a Dryad DOI from
     # is now taken, the same test the loop below already applied.
-    cand_repos <- unique(files$repo_url[remaining])
-    dryad_repos <- cand_repos[vapply(cand_repos, function(r) {
-      doi <- tryCatch(.dryad_doi(r), error = \(e) NA_character_)
-      length(doi) == 1 && !is.na(doi) && nzchar(doi)
-    }, logical(1), USE.NAMES = FALSE)]
-    for (repo in dryad_repos) {
-      ridx <- intersect(remaining, which(files$repo_url == repo))
-      if (length(ridx) == 0) next
-      doi <- tryCatch(.dryad_doi(repo), error = \(e) NA_character_)
-      if (is.na(doi) || !nzchar(doi %||% "")) next
-      encoded <- utils::URLencode(paste0("doi:", doi), reserved = TRUE)
-      zip_url <- sprintf("https://datadryad.org/api/v2/datasets/%s/download", encoded)
-      zip_bytes <- .archive_size_estimate(files, repo)
-      expected_bytes <- sum(as.numeric(files$file_size[ridx]), na.rm = TRUE)
+    # One attempt to fetch the rows `ridx` as one archive: the steps every kind
+    # of archive below shares. `skip_why` is why the archive is not used (NA
+    # when it is used); the rows the archive does not deliver stay in
+    # `remaining` for the file-by-file loop below. `...` goes to
+    # .download_zip_to_cache(). These steps were written out five times, once
+    # per kind of archive.
+    try_archive <- function(ridx, label, zip_url, skip_why, ...) {
+      if (!is.na(skip_why)) {
+        message(sprintf(
+          "Skipping zip for %s (%s); downloading its files individually.",
+          label, skip_why))
+        return(invisible(NULL))
+      }
+      # These rows are not cached, so a location they carry is out of date;
+      # cleared, a location after the zip means the zip wrote that file.
+      # Kept, a row the zip did not deliver counted as done and was never
+      # fetched (U74).
+      files$file_location[ridx] <<- NA_character_
+      message(sprintf("Downloading %s as zip (%d file%s)...",
+                      label, length(ridx), plural(length(ridx))))
+      files <<- .download_zip_to_cache(files, ridx, zip_url,
+                                       timeout_s = zip_timeout_s,
+                                       max_bytes = archive_cap,
+                                       skip_on_api_limit = skip_on_api_limit, ...)
+      remaining <<- setdiff(remaining, ridx[!is.na(files$file_location[ridx])])
+      invisible(NULL)
+    }
 
-      # Request-COUNT decision: take the archive when most of the dataset's
-      # files are wanted or more than 50 are (the per-request latency then
-      # outweighs a little wasted data) -- but Dryad additionally gates on a
-      # QUOTA-aware threshold, because Dryad (confirmed
-      # 2026-09-01 against its own open-source rate-limit config,
-      # datadryad/dryad-app config/initializers/rack_attack.rb +
-      # config/app_config.yml) runs the zip and per-file download paths
-      # through two INDEPENDENT per-IP quota buckets with very different
-      # sizes: zip_downloads_per_day = 100, file_downloads_per_day = 500 (5x
-      # more headroom), each tracked under its own Rack::Attack cache key
-      # regardless of how many bytes/files a request involves. The plain
-      # request-count logic (worth_it) always prefers zip once a
-      # dataset's wanted files are >=half of it (true for nearly every
-      # real dataset, since callers almost always want "all of it") -- which
-      # means EVERY Dryad dataset routes through the strict 100/day zip
-      # bucket while the far larger 500/day file bucket sits unused.
-      #
-      # Threshold raised from 4 to 12 files on 2026-09-01, mid-corpus-run:
-      # even with the original threshold of 4, the ZIP BUCKET'S HOURLY CAP
-      # (20/hour, separate from and much tighter than the 100/day ceiling)
-      # was still being tripped repeatedly -- confirmed live against the
-      # real Cooper-validation corpus run, batch 29, hitting the same
-      # 5-file dataset on three consecutive restarts because the hourly
-      # bucket had no time to recover between them (restarting the SCRIPT
-      # does not reset the HOST's quota clock; only real elapsed time does).
-      # Recomputed against the corpus data on disk at the time (873 Dryad
-      # datasets): threshold 4 -> 190 zip requests corpus-wide (9.5/hour
-      # average if spent over the minimum 2 zip-days, i.e. routinely
-      # exceeding the 20/hour ceiling on its own even before accounting for
-      # a real run's uneven, bursty pacing); threshold 12 -> only 33 zip
-      # requests corpus-wide (1.6/hour average), a much larger safety
-      # margin against the hourly wall specifically. This trades away some
-      # of the daily-quota-optimality the threshold-sweep analysis found
-      # (12 is not the sweep's minimum-day threshold, 3-6 was) for
-      # practical hourly headroom that matters more once a real run is
-      # actually hitting the hourly cap repeatedly -- a deliberate,
-      # observed-behaviour-driven adjustment, not a re-run of that sweep.
-      n_wanted   <- length(ridx)
+    # Dryad's own reason not to take the archive, or NA.
+    #
+    # Request-COUNT decision: take the archive when most of the dataset's
+    # files are wanted or more than 50 are (the per-request latency then
+    # outweighs a little wasted data) -- but Dryad additionally gates on a
+    # QUOTA-aware threshold, because Dryad (confirmed
+    # 2026-09-01 against its own open-source rate-limit config,
+    # datadryad/dryad-app config/initializers/rack_attack.rb +
+    # config/app_config.yml) runs the zip and per-file download paths
+    # through two INDEPENDENT per-IP quota buckets with very different
+    # sizes: zip_downloads_per_day = 100, file_downloads_per_day = 500 (5x
+    # more headroom), each tracked under its own Rack::Attack cache key
+    # regardless of how many bytes/files a request involves. The plain
+    # request-count logic (worth_it) always prefers zip once a
+    # dataset's wanted files are >=half of it (true for nearly every
+    # real dataset, since callers almost always want "all of it") -- which
+    # means EVERY Dryad dataset routes through the strict 100/day zip
+    # bucket while the far larger 500/day file bucket sits unused.
+    #
+    # Threshold raised from 4 to 12 files on 2026-09-01, mid-corpus-run:
+    # even with the original threshold of 4, the ZIP BUCKET'S HOURLY CAP
+    # (20/hour, separate from and much tighter than the 100/day ceiling)
+    # was still being tripped repeatedly -- confirmed live against the
+    # real Cooper-validation corpus run, batch 29, hitting the same
+    # 5-file dataset on three consecutive restarts because the hourly
+    # bucket had no time to recover between them (restarting the SCRIPT
+    # does not reset the HOST's quota clock; only real elapsed time does).
+    # Recomputed against the corpus data on disk at the time (873 Dryad
+    # datasets): threshold 4 -> 190 zip requests corpus-wide (9.5/hour
+    # average if spent over the minimum 2 zip-days, i.e. routinely
+    # exceeding the 20/hour ceiling on its own even before accounting for
+    # a real run's uneven, bursty pacing); threshold 12 -> only 33 zip
+    # requests corpus-wide (1.6/hour average), a much larger safety
+    # margin against the hourly wall specifically. This trades away some
+    # of the daily-quota-optimality the threshold-sweep analysis found
+    # (12 is not the sweep's minimum-day threshold, 3-6 was) for
+    # practical hourly headroom that matters more once a real run is
+    # actually hitting the hourly cap repeatedly -- a deliberate,
+    # observed-behaviour-driven adjustment, not a re-run of that sweep.
+    dryad_few <- function(repo, ridx) {
+      n_wanted <- length(ridx)
       # na.rm: a row without a repo_url made this NA, and with 13-50 wanted
       # files the if() below stopped with "missing value where TRUE/FALSE
       # needed" (U74)
-      record_n   <- sum(files$repo_url == repo, na.rm = TRUE)
-      size_why   <- .archive_size_refusal(zip_bytes, max_download_size, mb)
-      quota_worth_it <- n_wanted > 12L
-      worth_it <- (n_wanted > 50L || record_n <= 2L * n_wanted) && quota_worth_it
-      if (!is.na(size_why) || !worth_it) {
-        why <- if (!is.na(size_why)) size_why
-        else if (!quota_worth_it)
-          sprintf("only %d file%s wanted -- Dryad's zip quota (100/day) is 5x stricter than its per-file quota (500/day), not worth spending on a small dataset",
-                  n_wanted, plural(n_wanted))
-        else
-          sprintf("dataset holds %d files for %d wanted (>2x) and wanted <= 50",
-                  record_n, n_wanted)
-        message(sprintf(
-          "Skipping zip for %s (%s); downloading its files individually.",
-          repo, why))
-        next   # leaves ridx in `remaining` for the file-by-file loop below
-      }
-
-      # These rows are not cached, so a location they carry is out of date;
-      # cleared, a location after the zip means the zip wrote that file.
-      # Kept, a row the zip did not deliver counted as done and was never
-      # fetched (U74).
-      files$file_location[ridx] <- NA_character_
-      message(sprintf("Downloading %s as zip (%d file%s)...",
-                      repo, length(ridx), plural(length(ridx))))
-      files <- .download_zip_to_cache(files, ridx, zip_url,
-                                      strip_dir = FALSE,
-                                      req_func = .dryad_headers,
-                                      timeout_s = zip_timeout_s,
-                                      max_bytes = archive_cap,
-                                      skip_on_api_limit = skip_on_api_limit,
-                                      expected_bytes = expected_bytes)
-      remaining <- setdiff(remaining, ridx[!is.na(files$file_location[ridx])])
+      record_n <- sum(files$repo_url == repo, na.rm = TRUE)
+      if (n_wanted <= 12L)
+        return(sprintf("only %d file%s wanted -- Dryad's zip quota (100/day) is 5x stricter than its per-file quota (500/day), not worth spending on a small dataset",
+                       n_wanted, plural(n_wanted)))
+      if (!(n_wanted > 50L || record_n <= 2L * n_wanted))
+        return(sprintf("dataset holds %d files for %d wanted (>2x) and wanted <= 50",
+                       record_n, n_wanted))
+      NA_character_
     }
 
-    # ── GitHub: API zipball ─────────────────────────────────────────────────────
-    gh_repos <- unique(files$repo_url[
-      remaining[grepl("github\\.com", files$repo_url[remaining], ignore.case = TRUE)]])
-    for (repo in gh_repos) {
-      ridx <- intersect(remaining, which(files$repo_url == repo))
-      if (length(ridx) == 0) next
-      # The name only, without github_repo()'s HEAD request to github.com: the
-      # repository was already confirmed when it was listed, and the zipball
-      # request below answers 404 by itself (one request saved per repository,
-      # 2026-10-13).
-      clean_repo <- tryCatch(.github_repo_name(repo), error = \(e) NULL)
-      if (is.null(clean_repo)) next
-      # Omitting the ref makes GitHub use the default branch.
-      zip_url <- sprintf("https://api.github.com/repos/%s/zipball", clean_repo)
-      size_why <- .archive_size_refusal(.archive_size_estimate(files, repo),
-                                        max_download_size, mb)
-      if (!is.na(size_why)) {
-        message(sprintf(
-          "Skipping zip for %s (%s); downloading its files individually.",
-          repo, size_why))
-        next   # leaves ridx in `remaining` for the file-by-file loop below
+    # The repositories fetched as one archive of the whole repository, tried
+    # in this order. `zip_url` gives the archive's address for a repo_url, or
+    # NA when the repo_url is not of this kind; `strip_dir` and `req_func` go
+    # to .download_zip_to_cache(); `skip_why` is a reason of the kind's own
+    # not to take the archive, asked after the size rule that applies to all.
+    repo_archives <- list(
+      dryad = list(
+        zip_url = function(repo) {
+          doi <- tryCatch(.dryad_doi(repo), error = \(e) NA_character_)
+          if (length(doi) != 1 || is.na(doi) || !nzchar(doi)) return(NA_character_)
+          sprintf("https://datadryad.org/api/v2/datasets/%s/download",
+                  utils::URLencode(paste0("doi:", doi), reserved = TRUE))
+        },
+        strip_dir = FALSE, req_func = .dryad_headers, skip_why = dryad_few),
+      # GitHub: API zipball
+      github = list(
+        zip_url = function(repo) {
+          if (!grepl("github\\.com", repo, ignore.case = TRUE)) return(NA_character_)
+          # The name only, without github_repo()'s HEAD request to github.com: the
+          # repository was already confirmed when it was listed, and the zipball
+          # request below answers 404 by itself (one request saved per repository,
+          # 2026-10-13).
+          name <- tryCatch(.github_repo_name(repo), error = \(e) NULL)
+          # Omitting the ref makes GitHub use the default branch.
+          if (is.null(name)) NA_character_
+          else sprintf("https://api.github.com/repos/%s/zipball", name)
+        },
+        strip_dir = TRUE, req_func = .github_config),
+      # GitLab: repository archive.zip
+      # GitLab's archive.zip does not support HTTP Range requests (confirmed
+      # live: a Range header request comes back 200, not 206, accept-ranges:
+      # none) and streams with no Content-Length, so like the others its size
+      # is estimated from the listed file sizes.
+      gitlab = list(
+        zip_url = function(repo) {
+          if (!grepl("gitlab\\.com", repo, ignore.case = TRUE)) return(NA_character_)
+          # The path only, without gitlab_repo()'s HEAD request (see GitHub
+          # above for why).
+          path <- tryCatch(.gitlab_repo_path(repo), error = \(e) NULL)
+          # Omitting sha makes GitLab use the default branch.
+          if (is.null(path)) NA_character_
+          else sprintf("https://gitlab.com/api/v4/projects/%s/repository/archive.zip",
+                       .gitlab_project_id(path))
+        },
+        # strip_dir = TRUE: like GitHub's zipball, GitLab's archive.zip wraps
+        # every entry in a single top-level folder
+        # ("namespace-project-<ref>-<sha>/..."), which must be stripped so the
+        # extracted paths match the plain repo-relative paths already recorded
+        # in `files` from gitlab_tree_files().
+        strip_dir = TRUE, req_func = .gitlab_config))
+    for (kind in repo_archives) {
+      for (repo in unique(files$repo_url[remaining])) {
+        if (is.na(repo)) next
+        zip_url <- kind$zip_url(repo)
+        if (is.na(zip_url)) next
+        ridx <- intersect(remaining, which(files$repo_url == repo))
+        if (length(ridx) == 0) next
+        skip_why <- .archive_size_refusal(.archive_size_estimate(files, repo),
+                                          max_download_size, mb)
+        if (is.na(skip_why) && !is.null(kind$skip_why)) skip_why <- kind$skip_why(repo, ridx)
+        try_archive(ridx, repo, zip_url, skip_why,
+                    strip_dir = kind$strip_dir, req_func = kind$req_func,
+                    expected_bytes = sum(as.numeric(files$file_size[ridx]), na.rm = TRUE))
       }
-      expected_bytes <- sum(as.numeric(files$file_size[ridx]), na.rm = TRUE)
-      # These rows are not cached, so a location they carry is out of date;
-      # cleared, a location after the zip means the zip wrote that file.
-      # Kept, a row the zip did not deliver counted as done and was never
-      # fetched (U74).
-      files$file_location[ridx] <- NA_character_
-      message(sprintf("Downloading %s as zip (%d file%s)...",
-                      repo, length(ridx), plural(length(ridx))))
-      files <- .download_zip_to_cache(files, ridx, zip_url,
-                                      strip_dir = TRUE,
-                                      req_func = .github_config,
-                                      timeout_s = zip_timeout_s,
-                                      max_bytes = archive_cap,
-                                      skip_on_api_limit = skip_on_api_limit,
-                                      expected_bytes = expected_bytes)
-      remaining <- setdiff(remaining, ridx[!is.na(files$file_location[ridx])])
-    }
-
-    # ── GitLab: repository archive.zip ──────────────────────────────────────────
-    # GitLab's archive.zip does not support HTTP Range requests (confirmed
-    # live: a Range header request comes back 200, not 206, accept-ranges:
-    # none) and streams with no Content-Length, so like the others its size
-    # is estimated from the listed file sizes.
-    gl_repos <- unique(files$repo_url[
-      remaining[grepl("gitlab\\.com", files$repo_url[remaining], ignore.case = TRUE)]])
-    for (repo in gl_repos) {
-      ridx <- intersect(remaining, which(files$repo_url == repo))
-      if (length(ridx) == 0) next
-      # The path only, without gitlab_repo()'s HEAD request (see the GitHub
-      # loop above for why).
-      clean_repo <- tryCatch(.gitlab_repo_path(repo), error = \(e) NULL)
-      if (is.null(clean_repo)) next
-      proj_id <- .gitlab_project_id(clean_repo)
-      # Omitting sha makes GitLab use the default branch.
-      zip_url <- sprintf("https://gitlab.com/api/v4/projects/%s/repository/archive.zip",
-                         proj_id)
-      size_why <- .archive_size_refusal(.archive_size_estimate(files, repo),
-                                        max_download_size, mb)
-      if (!is.na(size_why)) {
-        message(sprintf(
-          "Skipping zip for %s (%s); downloading its files individually.",
-          repo, size_why))
-        next   # leaves ridx in `remaining` for the file-by-file loop below
-      }
-      expected_bytes <- sum(as.numeric(files$file_size[ridx]), na.rm = TRUE)
-      # These rows are not cached, so a location they carry is out of date;
-      # cleared, a location after the zip means the zip wrote that file.
-      # Kept, a row the zip did not deliver counted as done and was never
-      # fetched (U74).
-      files$file_location[ridx] <- NA_character_
-      message(sprintf("Downloading %s as zip (%d file%s)...",
-                      repo, length(ridx), plural(length(ridx))))
-      # strip_dir = TRUE: like GitHub's zipball, GitLab's archive.zip wraps
-      # every entry in a single top-level folder
-      # ("namespace-project-<ref>-<sha>/..."), which must be stripped so the
-      # extracted paths match the plain repo-relative paths already recorded
-      # in `files` from gitlab_tree_files().
-      files <- .download_zip_to_cache(files, ridx, zip_url,
-                                      strip_dir = TRUE,
-                                      req_func = .gitlab_config,
-                                      timeout_s = zip_timeout_s,
-                                      max_bytes = archive_cap,
-                                      skip_on_api_limit = skip_on_api_limit,
-                                      expected_bytes = expected_bytes)
-      remaining <- setdiff(remaining, ridx[!is.na(files$file_location[ridx])])
     }
 
     # ── GitHub storage behind an OSF project: API zipball (#675) ────────────
@@ -2866,31 +2834,15 @@ download_repo_files <- function(files,
       sel <- which(behind & gh_key == key)
       ridx <- behind_rows[sel]
       repo_name <- gh_raw$repo[sel[1]]
-      zip_url <- sprintf("https://api.github.com/repos/%s/zipball/%s", repo_name,
-                         utils::URLencode(gh_raw$ref[sel[1]], reserved = TRUE))
-      label <- sprintf("github.com/%s (linked to %s)", repo_name, files$repo_url[ridx[1]])
-      # the archive holds the whole repository, not only the files wanted (#679)
-      expected_bytes <- .storage_size_estimate(files, ridx)
-      skip_why <- .storage_archive_skip(files, ridx, max_download_size, mb)
-      if (!is.na(skip_why)) {
-        message(sprintf(
-          "Skipping zip for %s (%s); downloading its files individually.",
-          label, skip_why))
-        next   # leaves ridx in `remaining` for the file-by-file loop below
-      }
-      # see the GitHub loop above for why the locations are cleared
-      files$file_location[ridx] <- NA_character_
-      message(sprintf("Downloading %s as zip (%d file%s)...",
-                      label, length(ridx), plural(length(ridx))))
-      files <- .download_zip_to_cache(files, ridx, zip_url,
-                                      strip_dir = TRUE,
-                                      req_func = .github_config,
-                                      timeout_s = zip_timeout_s,
-                                      max_bytes = archive_cap,
-                                      skip_on_api_limit = skip_on_api_limit,
-                                      expected_bytes = expected_bytes,
-                                      rel_paths = gh_raw$path[sel])
-      remaining <- setdiff(remaining, ridx[!is.na(files$file_location[ridx])])
+      try_archive(ridx,
+                  sprintf("github.com/%s (linked to %s)", repo_name, files$repo_url[ridx[1]]),
+                  sprintf("https://api.github.com/repos/%s/zipball/%s", repo_name,
+                          utils::URLencode(gh_raw$ref[sel[1]], reserved = TRUE)),
+                  .storage_archive_skip(files, ridx, max_download_size, mb),
+                  strip_dir = TRUE, req_func = .github_config,
+                  # the archive holds the whole repository, not only the files wanted (#679)
+                  expected_bytes = .storage_size_estimate(files, ridx),
+                  rel_paths = gh_raw$path[sel])
     }
 
     # ── OSF Storage: one zip per component (#675) ──────────────────────────
@@ -2913,34 +2865,14 @@ download_repo_files <- function(files,
                                 vapply(remaining, is_osfstorage, logical(1))]
     for (node in unique(osf_node[osf_zip_rows])) {
       ridx <- osf_zip_rows[osf_node[osf_zip_rows] == node]
-      n_wanted <- length(ridx)
-      label <- sprintf("OSF Storage of osf.io/%s", node)
-      skip_why <- .storage_archive_skip(files, ridx, max_download_size, mb)
-      if (!is.na(skip_why)) {
-        message(sprintf(
-          "Skipping zip for %s (%s); downloading its files individually.",
-          label, skip_why))
-        next   # leaves ridx in `remaining` for the file-by-file loop below
-      }
-      zip_url <- sprintf("https://files.osf.io/v1/resources/%s/providers/osfstorage/?zip=",
-                         node)
-      # the time limit follows the whole storage, which the zip holds, and its
-      # number of files, as the OSF builds the zip file by file (#679)
-      expected_bytes <- .storage_size_estimate(files, ridx)
-      expected_files <- suppressWarnings(max(as.numeric(files$storage_n[ridx]), na.rm = TRUE))
-      # see the GitHub loop above for why the locations are cleared
-      files$file_location[ridx] <- NA_character_
-      message(sprintf("Downloading %s as zip (%d file%s)...",
-                      label, n_wanted, plural(n_wanted)))
-      files <- .download_zip_to_cache(files, ridx, zip_url,
-                                      strip_dir = FALSE,
-                                      req_func = .osf_headers,
-                                      timeout_s = zip_timeout_s,
-                                      max_bytes = archive_cap,
-                                      skip_on_api_limit = skip_on_api_limit,
-                                      expected_bytes = expected_bytes,
-                                      expected_files = expected_files)
-      remaining <- setdiff(remaining, ridx[!is.na(files$file_location[ridx])])
+      try_archive(ridx, sprintf("OSF Storage of osf.io/%s", node),
+                  sprintf("https://files.osf.io/v1/resources/%s/providers/osfstorage/?zip=", node),
+                  .storage_archive_skip(files, ridx, max_download_size, mb),
+                  strip_dir = FALSE, req_func = .osf_headers,
+                  # the time limit follows the whole storage, which the zip holds, and its
+                  # number of files, as the OSF builds the zip file by file (#679)
+                  expected_bytes = .storage_size_estimate(files, ridx),
+                  expected_files = suppressWarnings(max(as.numeric(files$storage_n[ridx]), na.rm = TRUE)))
     }
 
     # ── File-by-file for ResearchBox / zip fallbacks ────────────────────────────
