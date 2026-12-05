@@ -203,6 +203,11 @@ test_that("data_check_constant flags constant and near-constant columns", {
   expect_true(r$problem)
   expect_true(r$near)
   expect_false(data_check_constant(c(rep("a", 5), rep("b", 5)))$problem)
+  # a factor level that no value has is not a second value
+  r <- data_check_constant(factor(rep("a", 12), levels = c("a", "b")))
+  expect_true(r$problem)
+  expect_false(r$near)
+  expect_match(r$message, "Column is constant", fixed = TRUE)
 })
 
 test_that("data_check_empty flags all-missing columns", {
@@ -2126,6 +2131,24 @@ test_that(".data_group_from_path() reads only paths that can hold a study label,
   expect_equal(.data_group_from_path(p),
                c("ex1", "pilot1", "pilot1a", "ex2", NA, "ex2", NA, NA, NA, NA, "ex1"))
   expect_equal(.data_group_from_path(character(0)), character(0))
+})
+
+test_that("data_check counts a Git LFS pointer once when a file listing is set aside", {
+  llm_use(FALSE)
+  # after a table that lists the other files was set aside as documentation,
+  # the pointer was counted again as a file that was "not downloaded"
+  d <- withr::local_tempdir()
+  writeLines(c("version https://git-lfs.github.com/spec/v1", "oid sha256:ab", "size 734003200"),
+             file.path(d, "large_data.csv"))
+  utils::write.csv(data.frame(id = 1:12, score = 12:1), file.path(d, "study1.csv"),
+                   row.names = FALSE)
+  writeLines("notes", file.path(d, "notes.txt"))
+  utils::write.csv(data.frame(type = c("data", "data", "doc"),
+                              file = c("large_data.csv", "study1.csv", "notes.txt")),
+                   file.path(d, "files.csv"), row.names = FALSE)
+  dc <- suppressMessages(module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE))
+  expect_match(dc$summary_text, "1 file is a Git LFS pointer")
+  expect_no_match(dc$summary_text, "not downloaded")
 })
 
 test_that("data_check names Git LFS pointers and opens zips inside zips (#700)", {

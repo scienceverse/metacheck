@@ -1159,7 +1159,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       is_tabular_data <- all_files$data_type == "data" &
         !is.na(all_files$data_format) & all_files$data_format == "tabular"
       n_tabular_all <- sum(is_tabular_data)
-      n_no_local    <- sum(is_tabular_data & !has_local)
+      # (not a Git LFS pointer, which has its own line in the summary)
+      n_no_local    <- sum(is_tabular_data & !has_local & !is_lfs)
     }
 
     # LLM tier (rules-first, LLM fills gaps): for columns whose *concept* the
@@ -2523,7 +2524,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # same bug already fixed above for the main summary_table.
   dv_paper_ids <- data.frame(
     paper_id = unique(c(column_n_dv_by_paper$paper_id,
-                        n_spreadsheet_files_by_paper$paper_id)) %||%
+                        n_spreadsheet_files_by_paper$paper_id)) %empty_or%
       .pid(columns_df))
   dv_summary_table <- dv_paper_ids |>
     dplyr::left_join(column_n_dv_by_paper, by = "paper_id") |>

@@ -29,6 +29,43 @@ test_that("parse_codebook reads a structured CSV codebook", {
 
 # ── DDI: value labels / code lists, missing scheme, question ──────────────────
 
+test_that("parse_codebook leaves out blank rows of a spreadsheet codebook", {
+  skip_if_not_installed("writexl")
+  skip_if_not_installed("readxl")
+  # an empty cell of a spreadsheet is NA: a blank row became a variable "NA"
+  f <- withr::local_tempfile(fileext = ".xlsx")
+  writexl::write_xlsx(data.frame(Variable = c("age", NA, "sex", NA),
+                                 Label = c("Age in years", NA, "Sex", NA)), f)
+  cb <- parse_codebook(f)
+  expect_equal(cb$codebook_variable, c("age", "sex"))
+  expect_equal(cb$label, c("Age in years", "Sex"))
+})
+
+test_that("parse_codebook gives a JSON codebook named .csv its group", {
+  d <- withr::local_tempdir()
+  js <- '[{"name":"age","label":"Age in years"},{"name":"sex","label":"Sex"}]'
+  writeLines(js, file.path(d, "cb.json"))
+  writeLines(js, file.path(d, "cb.csv"))
+  as_json <- parse_codebook(file.path(d, "cb.json"), group = "ex1")
+  as_csv <- parse_codebook(file.path(d, "cb.csv"), group = "ex1")
+  expect_equal(as_json$group, c("ex1", "ex1"))
+  expect_equal(as_csv$group, as_json$group)
+  expect_equal(as_csv$codebook_variable, as_json$codebook_variable)
+})
+
+test_that("parse_qsf gives a matrix row without text the wording of the question", {
+  f <- withr::local_tempfile(fileext = ".qsf")
+  writeLines(paste0(
+    '{"SurveyEntry":{"SurveyName":"Demo"},"SurveyElements":[',
+    '{"Element":"SQ","Payload":{"QuestionText":"Rate each statement",',
+    '"DataExportTag":"M","QuestionType":"Matrix","Selector":"Likert",',
+    '"Choices":{"1":{"Display":"I am calm"},"2":{"Display":""}},',
+    '"Answers":{"1":{"Display":"No"},"2":{"Display":"Yes"}}}}]}'), f)
+  q <- parse_qsf(f)
+  expect_equal(q$codebook_variable, c("M_1", "M_2"))
+  expect_equal(q$label, c("I am calm", "Rate each statement"))
+})
+
 test_that("value-label JSON round-trips through encode/decode", {
   s <- metacheck:::.encode_value_labels(c(1, 2, -99),
                                         c("Male", "Female", "Refused"))

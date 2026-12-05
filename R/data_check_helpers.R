@@ -4496,7 +4496,10 @@ normalize_label <- function(x) {
   if (is.null(df) || nrow(df) == 0 || ncol(df) < 2) return(NULL)
   cols <- .find_codebook_cols(names(df))
   if (is.null(cols)) return(NULL)
-  rows <- df[nzchar(trimws(as.character(df[[cols$var_col]]))), , drop = FALSE]
+  # (an empty cell is NA when read from a spreadsheet, and nzchar(NA) is TRUE:
+  # a blank row became a variable named NA)
+  var_name <- trimws(as.character(df[[cols$var_col]]))
+  rows <- df[!is.na(var_name) & nzchar(var_name), , drop = FALSE]
   if (nrow(rows) == 0) return(NULL)
   # Drop a CONTENT-FREE repeat: a variable name that already appeared in an
   # earlier row, restated here with a blank label. Some codebook exports
@@ -4799,6 +4802,10 @@ normalize_label <- function(x) {
 #'
 #' @param path path to a codebook/readme file
 #' @param header_lookahead rows to scan for a header in multi-level CSVs
+#' @param observed a named list that gives, for a variable name, a sample of
+#'   the values of that column in the data, so that a value label written as
+#'   text ("M = Male") can be told from its reverse ("Male = M"); empty (the
+#'   default) leaves such cells unparsed
 #' @param group the file's study/experiment group (data_check's
 #'   `structure_df$group` for this file), scoping the definitions it yields to
 #'   that ONE study. `NA_character_` (the default) leaves them unscoped, which
@@ -4850,7 +4857,14 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
         }, error = function(e) "")
         if (first %in% c("[", "{")) {
           jres <- .extract_json_codebook(path, src)
-          if (!is.null(jres)) return(within(jres, parse_method <- "structured"))
+          if (!is.null(jres)) {
+            jres$parse_method <- "structured"
+            # this leaves the function before the group is set below, so it
+            # is set here (the same file named .json got it, named .csv not)
+            if ("group" %in% names(jres) && !is.na(group) && nzchar(group))
+              jres$group <- group
+            return(jres)
+          }
         }
         sep <- if (ext == "tsv") "\t" else .sniff_delimiter(path)
         # A UTF-8 BOM (EF BB BF) must be declared, not repaired downstream. It is
@@ -5234,7 +5248,8 @@ parse_qsf <- function(path) {
       vl <- .qsf_value_labels(answers)
       for (code in names(choices)) {
         stmt <- .qsf_option_display(choices[[code]])
-        add(export_col(code), stmt %||% qtext, tag, vl,
+        # (an item without text is NA, not NULL, so %||% never fell back)
+        add(export_col(code), if (is.na(stmt)) qtext else stmt, tag, vl,
             question = qtext)
       }
     } else if (is_multi && !is.null(choices) && length(choices)) {
@@ -5242,7 +5257,7 @@ parse_qsf <- function(path) {
       # label = the choice; question = the shared stem.
       for (code in names(choices)) {
         opt <- .qsf_option_display(choices[[code]])
-        add(export_col(code), opt %||% qtext, tag,
+        add(export_col(code), if (is.na(opt)) qtext else opt, tag,
             question = qtext)
       }
     } else if (!is.null(choices) && length(choices)) {
@@ -5885,6 +5900,8 @@ data_check_outliers <- function(x, k = 1.5, n_max = 10) {
 #' data_check_constant(rep(1, 40))$message
 data_check_constant <- function(x, threshold = 0.99) {
   x <- x[!is.na(x)]
+  # (a level that no value has counted as a second value: "near-constant")
+  if (is.factor(x)) x <- droplevels(x)
   if (length(x) == 0)
     return(list(problem = FALSE, message = "", values = NULL, near = FALSE))
   tab <- sort(table(x), decreasing = TRUE)
