@@ -201,6 +201,37 @@ test_that("module_run: a name at the top of a module's file does not replace mod
   expect_equal(out$summary_table, data.frame(paper_id = paper$paper_id))
 })
 
+test_that("module_run: @importFrom with several functions or on several lines (C-5)", {
+  # two functions on one line: the second "was not there"; two lines:
+  # module_run() stopped with "the condition has length > 1"
+  module_lines <- function(func, import, body) {
+    c("#' Imports", "#'", "#' @description", "#' Test.", "#'", import,
+      "#'", "#' @param paper a paper", "#' @returns a list",
+      paste0(func, " <- function(paper) { ", body, " }"))
+  }
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+
+  mod <- file.path(dir, "one_line.R")
+  writeLines(module_lines(
+    "one_line", "#' @importFrom tools file_ext file_path_sans_ext",
+    "list(summary_text = paste(file_ext('a.txt'), file_path_sans_ext('a.txt')))"
+  ), mod)
+  expect_equal(module_info(mod)$importFrom,
+               list(c("tools", "file_ext", "file_path_sans_ext")))
+  expect_equal(module_run(paper, mod)$summary_text, "txt a")
+
+  mod <- file.path(dir, "two_lines.R")
+  writeLines(module_lines(
+    "two_lines",
+    c("#' @importFrom tools file_ext file_path_sans_ext", "#' @importFrom stats sd"),
+    "list(summary_text = paste(file_ext('a.txt'), file_path_sans_ext('a.txt'), sd(1:3)))"
+  ), mod)
+  expect_equal(module_info(mod)$importFrom,
+               list(c("tools", "file_ext", "file_path_sans_ext"), c("stats", "sd")))
+  expect_equal(module_run(paper, mod)$summary_text, "txt a 1")
+})
+
 test_that("chaining modules - one paper", {
   paper <- demopaper()
 

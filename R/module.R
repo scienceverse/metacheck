@@ -67,17 +67,19 @@ module_run <- function(paper, module, ...) {
     }
   }
 
-  # loading required functions
+  # The module's file is read into an environment of its own, so that a name
+  # the file defines at its top level (`info`, `paper`, `results`) cannot
+  # replace a variable of module_run() itself
+  mod_env <- new.env(parent = environment())
+
+  # loading required functions: each is given to the module's environment
   for (imp in info[["importFrom"]]) {
     pkg <- .pkg_name(imp[[1]])
     for (arg in imp[-1]) {
-      if (!require(pkg,
-        quietly = TRUE,
-        warn.conflicts = FALSE,
-        character.only = TRUE,
-        include.only = arg
-      ) ||
-        !exists(arg)) {
+      fun <- if (requireNamespace(pkg, quietly = TRUE)) {
+        tryCatch(getExportedValue(pkg, arg), error = \(e) NULL)
+      }
+      if (is.null(fun)) {
         problem <- .pkg_problem(pkg)
         stop(
           "The function '", pkg, "::", arg, "' is required, but ",
@@ -86,6 +88,7 @@ module_run <- function(paper, module, ...) {
           call. = FALSE
         )
       }
+      assign(arg, fun, envir = mod_env)
     }
   }
 
@@ -93,11 +96,6 @@ module_run <- function(paper, module, ...) {
   # orig_wd <- getwd()
   # on.exit(setwd(orig_wd))
   # dirname(module_path) |> setwd()
-
-  # The module's file is read into an environment of its own, so that a name
-  # the file defines at its top level (`info`, `paper`, `results`) cannot
-  # replace a variable of module_run() itself
-  mod_env <- new.env(parent = environment())
 
   #tryCatch(basename(module_path) |> source(local = TRUE),
   tryCatch(module_path |> source(local = mod_env),
@@ -329,7 +327,7 @@ module_info <- function(module) {
     info[[n]] <- val
   }
 
-  if (is.vector(info$importFrom)) {
+  if (is.character(info$importFrom)) {
     info$importFrom <- list(info$importFrom)
   }
 
