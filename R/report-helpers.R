@@ -1090,7 +1090,8 @@ metacheck::report_table(table, %s, %s, %s)
 #' `DT::datatable()` widget -- no JavaScript at all, so the report stays safe
 #' to email. Every row is kept and reachable by scrolling (just like the full
 #' report's paginated widget, just without the JS), except for a pathologically
-#' large table, which is truncated to `.report_table_simple_max_rows` rows with
+#' large table, which is truncated to 500 rows (or to the option
+#' `metacheck.report_max_rows`, when that is set higher) with
 #' a note, so one huge table cannot make the report unboundedly large.
 #'
 #' @param table the data frame to show in a table, or a vector for a list
@@ -1206,10 +1207,16 @@ report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE)
     }
   }
 
+  # a user who sets metacheck.report_max_rows above the cap gets that many
+  # rows here too, as in the full report (R-15; the cap overruled the option)
+  max_rows <- max(
+    .report_table_simple_max_rows,
+    .report_limit_option("metacheck.report_max_rows", 100L)
+  )
   n_total <- nrow(table)
-  truncated <- n_total > .report_table_simple_max_rows
+  truncated <- n_total > max_rows
   if (truncated) {
-    table <- utils::head(table, .report_table_simple_max_rows)
+    table <- utils::head(table, max_rows)
   }
 
   kbl <- knitr::kable(table, format = "html", escape = isTRUE(escape),
@@ -1248,7 +1255,7 @@ report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE)
 
   note <- if (truncated) sprintf(
     "\n\n*Showing the first %d of %d rows.*\n",
-    .report_table_simple_max_rows, n_total) else ""
+    max_rows, n_total) else ""
 
   # asis_output(), not a bare string: this is the last value of an R chunk
   # with no `results: 'asis'` chunk option, and knitr auto-print()s a plain

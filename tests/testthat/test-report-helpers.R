@@ -403,6 +403,22 @@ test_that("report_table in simple mode returns a static table with no JS widget"
   ))
   expect_equal(lengths(regmatches(txt, gregexpr("<tr>", txt))), max_rows + 1)
 
+  # the option metacheck.report_max_rows raises the cap when set above it
+  # (R-15), and does not lower it when set below
+  withr::local_options(metacheck.report_max_rows = max_rows + 50)
+  txt <- as.character(report_table(huge, maxrows = 10))
+  expect_true(grepl(
+    sprintf("Showing the first %d of %d rows", max_rows + 50, max_rows + 100),
+    txt
+  ))
+  withr::local_options(metacheck.report_max_rows = max_rows + 200)
+  txt <- as.character(report_table(huge, maxrows = 10))
+  expect_false(grepl("Showing the first", txt, fixed = TRUE))
+  expect_equal(lengths(regmatches(txt, gregexpr("<tr>", txt))), max_rows + 101)
+  withr::local_options(metacheck.report_max_rows = 10)
+  txt <- as.character(report_table(huge, maxrows = 10))
+  expect_true(grepl(sprintf("Showing the first %d of", max_rows), txt))
+
   report_type("full")
 })
 
