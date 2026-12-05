@@ -415,3 +415,57 @@ test_that("crossref_query and add_bib_match without a connection (M-1)", {
   suppressMessages(paper_bm <- add_bib_match(paper))
   expect_equal(nrow(paper_bm$bib_match), 0)
 })
+
+test_that("a DOI or reference given more than once is requested once (M-8)", {
+  # count the addresses that are requested
+  requested <- 0
+  batch_query <- .batch_query
+  local_mocked_bindings(.batch_query = \(urls, ...) {
+    requested <<- requested + length(urls)
+    batch_query(urls, ...)
+  })
+
+  # crossref_doi
+  doi <- c("10.1177/0956797614520714", "10.1177/fake")
+  once <- crossref_doi(doi)
+  requested <- 0
+  obs <- crossref_doi(doi[c(1, 2, 1, 2, 2)])
+  expect_equal(requested, 2)
+  expect_equal(obs, once[c(1, 2, 1, 2, 2), ], ignore_attr = TRUE)
+  expect_equal(rownames(obs), as.character(1:5))
+
+  # crossref_query
+  ref <- c("Lakens, D., Mesquida, C., Rasti, S., & Ditroilo, M. (2024). The benefits of preregistration and Registered Reports. Evidence-Based Toxicology, 2(1).",
+           "DeBruine, L. (2027) I haven't written this paper. Journal of Journals.")
+  once <- crossref_query(ref)
+  requested <- 0
+  obs <- crossref_query(ref[c(2, 1, 2)])
+  expect_equal(requested, 2)
+  expect_equal(obs$ref, ref[c(2, 1, 2)])
+  expect_equal(obs$DOI, once$DOI[c(2, 1, 2)])
+
+  # datacite_doi
+  doi <- c("10.5281/zenodo.2669586", "10.5281/zenodo.3564348")
+  once <- datacite_doi(doi)
+  requested <- 0
+  obs <- datacite_doi(doi[c(1, 1, 2)])
+  expect_equal(requested, 2)
+  expect_equal(obs, once[c(1, 1, 2), ], ignore_attr = TRUE)
+
+  # openalex_doi
+  doi <- c("10.1177/0956797613520608", "10.1177/0956797614522816")
+  once <- openalex_doi(doi)
+  requested <- 0
+  obs <- openalex_doi(doi[c(2, 1, 2)])
+  expect_equal(requested, 2)
+  expect_equal(obs, once[c(2, 1, 2)])
+}, "mock")
+
+test_that("openalex_doi and crossref_doi without a connection answer as before for repeated DOIs (M-8)", {
+  local_mocked_bindings(online = \(...) FALSE)
+  doi <- c("10.1/a", "10.1/a")
+  expect_message(obs <- openalex_doi(doi), "offline")
+  expect_equal(obs, list(DOI = doi, error = "offline"))
+  expect_message(obs <- crossref_doi(doi), "offline")
+  expect_equal(obs, data.frame(DOI = doi, error = "offline"))
+})

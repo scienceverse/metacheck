@@ -22,6 +22,13 @@ datacite_doi <- function(doi) {
     ))
   }
 
+  # a DOI that is given more than once is requested once
+  if (is.character(doi) && anyDuplicated(doi)) {
+    u <- unique(doi)
+    res <- datacite_doi(u)
+    return(res[match(doi, u), , drop = FALSE])
+  }
+
   # build requests for non-NA DOIs, perform in parallel
   cleaned <- doi_clean(doi)
   is_valid <- !is.na(doi)
@@ -191,6 +198,16 @@ crossref_doi <- function(doi, select = c(
   if (.is_paper(doi) || .is_paper_list(doi)) {
     papers <- doi
     doi <- paper_table(papers, "info", "doi")$doi
+  }
+
+  # a DOI that is given more than once (the same reference in several papers)
+  # is requested once
+  if (is.character(doi) && anyDuplicated(doi)) {
+    u <- unique(doi)
+    res <- crossref_doi(u, select)
+    res <- res[match(doi, u), , drop = FALSE]
+    rownames(res) <- NULL
+    return(res)
   }
 
   if (!online("api.crossref.org")) {
@@ -430,8 +447,13 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
   # 3 req/s here, vs 10 req/s for single-record works/{doi} lookups
   # (https://www.crossref.org/blog/announcing-changes-to-rest-api-rate-limits/,
   # effective 2025-12-01; verified with mailto identified above)
-  resps <- .batch_query(urls, msg = "Querying CrossRef",
+  # an address that occurs more than once (the same reference in several
+  # papers) is requested once
+  urls <- unlist(urls)
+  unique_urls <- unique(urls)
+  resps <- .batch_query(unique_urls, msg = "Querying CrossRef",
                         throttle_capacity = 3, throttle_fill_time_s = 1)
+  resps <- resps[match(urls, unique_urls)]
 
   table <- lapply(seq_along(ref), \(i) {
     r <- if (is.character(ref[[i]])) {
@@ -723,6 +745,15 @@ openalex_doi <- function(doi, select = NULL) {
   if (.is_paper(doi) || .is_paper_list(doi)) {
     papers <- doi
     doi <- paper_table(papers, "info", "doi")$doi
+  }
+
+  # a DOI that is given more than once is requested once
+  if (is.character(doi) && anyDuplicated(doi)) {
+    u <- unique(doi)
+    res <- openalex_doi(u, select)
+    # the offline answer is one list for all DOIs, not one entry per DOI
+    if (!is.null(names(res))) return(list(DOI = doi, error = res$error))
+    return(res[match(doi, u)])
   }
 
   if (!online("api.openalex.org")) {
