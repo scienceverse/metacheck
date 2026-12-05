@@ -38,6 +38,21 @@
        valid = unique(raw_urls[!is.na(raw_urls)]))
 }
 
+# .info_links_input() for ckan_info(), cran_info() and icpsr_info(), which
+# look up no empty link: a vector is read as text and loses its empty links,
+# as it did when these functions returned one row per link; a table keeps
+# every row, and the rows without a link get no record.
+.info_links_input_text <- function(x, id_col, name) {
+  if (!is.data.frame(x)) {
+    x <- unique(stats::na.omit(as.character(x)))
+    x <- x[nzchar(x)]
+  }
+  input <- .info_links_input(x, id_col, name)
+  input$valid <- unique(as.character(input$valid))
+  input$valid <- input$valid[nzchar(input$valid)]
+  input
+}
+
 # The table of .info_links_input() with the records `info` joined to it by
 # the link; a column both have gets `suffix` in the records.
 .info_links_join <- function(input, info, name, suffix) {

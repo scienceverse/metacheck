@@ -106,7 +106,10 @@ icpsr_links <- function(paper) {
 #' @returns a data frame with a row per address: `icpsr_url`, `doi`, `title`,
 #'   `creators` (names separated by "; "), `publication_date`, `description`,
 #'   `resource_type`, `related` (`<relation>:<DOI>` pairs), and `error`
-#'   ("unfound" when DataCite has no such DOI)
+#'   ("unfound" when DataCite has no such DOI). Given a table, that table
+#'   with these columns joined to it: one row per row of the table, all its
+#'   columns kept, the addresses under the name they have in the table; a
+#'   column the table already has gets `.icpsr` after its name in the record
 #' @export
 #'
 #' @examples
@@ -114,13 +117,16 @@ icpsr_links <- function(paper) {
 #' if (online("api.datacite.org")) icpsr_info("https://doi.org/10.3886/E195681V1")
 #' }
 icpsr_info <- function(icpsr_url, id_col = 1, pb = NULL, cache = FALSE) {
-  urls <- if (is.data.frame(icpsr_url)) icpsr_url[[id_col]] else icpsr_url
-  urls <- unique(stats::na.omit(as.character(urls)))
-  urls <- urls[nzchar(urls)]
+  # a vector or a table of links (.info_links_input())
+  input <- .info_links_input_text(icpsr_url, id_col, "icpsr_url")
+  urls <- input$valid
   empty <- data.frame(icpsr_url = character(0), doi = character(0), title = character(0),
                       creators = character(0), publication_date = character(0), description = character(0),
                       resource_type = character(0), related = character(0), error = character(0))
-  if (!length(urls)) return(empty)
+  if (!length(urls)) {
+    if (!is.data.frame(icpsr_url)) return(empty)
+    return(.info_links_join(input, empty, "icpsr_url", ".icpsr"))
+  }
   one <- function(u, resp) {
     doi <- .icpsr_doi_of(u)
     obj <- data.frame(icpsr_url = u, doi = doi, title = NA_character_, creators = NA_character_,
@@ -157,5 +163,7 @@ icpsr_info <- function(icpsr_url, id_col = 1, pb = NULL, cache = FALSE) {
       if (isTRUE(cache) && .repo_info_ok(rows[[i]])) .repo_info_cache_put("icpsr", urls[[i]], rows[[i]])
     }
   }
-  dplyr::bind_rows(rows)
+  # the records joined to the links as given, so repeated links and the
+  # other columns of a table come back
+  .info_links_join(input, dplyr::bind_rows(rows), "icpsr_url", ".icpsr")
 }

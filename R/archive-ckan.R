@@ -124,7 +124,11 @@ ckan_links <- function(paper) {
 #' @returns a data frame with one row per link: `ckan_url`, `ckan_id`,
 #'   `title`, `doi`, `license`, `authors`, a list-column `files` (a data frame
 #'   per link with `file_name`, `file_path`, `file_url`, `file_size`,
-#'   `format`) and `error` (NA, or why the link could not be listed)
+#'   `format`) and `error` (NA, or why the link could not be listed). Given a
+#'   table, that table with these columns joined to it: one row per row of
+#'   the table, all its columns kept, the links under the name they have in
+#'   the table; a column the table already has gets `.ckan` after its name in
+#'   the record
 #' @export
 #' @examples
 #' \donttest{
@@ -138,12 +142,14 @@ ckan_info <- function(ckan_url, id_col = 1, pb = NULL, cache = FALSE) {
     pb$tick(0, list(what = "CKAN Retrieve"))
     on.exit(pb$terminate())
   }
-  urls <- if (is.data.frame(ckan_url)) ckan_url[[id_col]] else ckan_url
-  urls <- unique(stats::na.omit(as.character(urls)))
-  urls <- urls[nzchar(urls)]
+  # a vector or a table of links (.info_links_input())
+  input <- .info_links_input_text(ckan_url, id_col, "ckan_url")
+  urls <- input$valid
   if (!length(urls)) {
-    return(data.frame(ckan_url = character(0), ckan_id = character(0), title = character(0),
-                      doi = character(0), license = character(0), error = character(0)))
+    empty <- data.frame(ckan_url = character(0), ckan_id = character(0), title = character(0),
+                        doi = character(0), license = character(0), error = character(0))
+    if (!is.data.frame(ckan_url)) return(empty)
+    return(.info_links_join(input, empty, "ckan_url", ".ckan"))
   }
   rows <- lapply(urls, function(u) {
     id <- .ckan_id(u)
@@ -154,7 +160,9 @@ ckan_info <- function(ckan_url, id_col = 1, pb = NULL, cache = FALSE) {
     res
   })
   pb$tick(0, list(what = "...CKAN retrieval complete!"))
-  dplyr::bind_rows(rows)
+  # the records joined to the links as given, so repeated links and the
+  # other columns of a table come back
+  .info_links_join(input, dplyr::bind_rows(rows), "ckan_url", ".ckan")
 }
 
 # One CKAN dataset -> one row (see ckan_info())
