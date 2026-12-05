@@ -2796,6 +2796,36 @@ test_that("an effectsize result is captured, typed as Cohen's d with its interva
   expect_true("\u03b7\u00b2" %in% names(rec$rows[[1]]$stats))
 })
 
+test_that("summary(lm) is captured with the model's F, degrees of freedom, p and R squared (S-7)", {
+  # only the coefficients were kept, so "F(1, 48) = 7.31, R2 = .132" was not found
+  set.seed(1)
+  d <- data.frame(x = rnorm(50))
+  d$y <- 0.5 * d$x + rnorm(50)
+  s <- summary(lm(y ~ x, d))
+  rec <- .r_capture_value(s, "summary(m)")
+  expect_equal(vapply(rec$rows, function(r) r$label, ""), c("(Intercept)", "x", "Model"))
+  expect_equal(rec$rows[[2]]$stats$Estimate, s$coefficients[["x", "Estimate"]])
+  st <- rec$rows[[3]]$stats
+  expect_equal(names(st), c("F", "df1", "df2", "p", "R-squared", "Adj. R-squared"))
+  expect_equal(c(st$F, st$df1, st$df2), unname(s$fstatistic))
+  expect_equal(st$p, anova(lm(y ~ x, d))[["Pr(>F)"]][1])
+  expect_equal(st[["R-squared"]], s$r.squared)
+  rec$line <- 3L
+  rec$call_text <- "summary(m)"
+  long <- stat_results_long(.r_captures_to_tables(list(rec), source_label = "a.R"), source_file = "a.R")
+  expect_true(all(nzchar(long$stato_iri[long$row_label == "Model"])))
+  tt <- data.frame(paper_id = "p", test_no = 1L, text_id = 1L, sentence = "s")
+  tt$components <- I(list(list(
+    list(name = "F", comp = "=", value = sprintf("%.2f", s$fstatistic[[1]]), df = "(1, 48)", sentence_pos = 1L),
+    list(name = "R2", comp = "=", value = sprintf("%.3f", s$r.squared), df = NA, sentence_pos = 2L),
+    list(name = "p", comp = "<", value = ".01", df = NA, sentence_pos = 3L))))
+  m <- match_reported_output(tt, long)
+  expect_equal(m$n_matched, 5L)
+  # a glm has no F line: its coefficients only, as before
+  g <- .r_capture_value(summary(glm(am ~ wt, binomial, mtcars)), "summary(g)")
+  expect_equal(vapply(g$rows, function(r) r$label, ""), c("(Intercept)", "wt"))
+})
+
 test_that("a value exactly halfway matches both of its correct roundings", {
   # The mean of these 8 numbers is exactly 13.625: "M = 13.63" (rounding half
   # up, as people do) was not found, because the output value was rounded
