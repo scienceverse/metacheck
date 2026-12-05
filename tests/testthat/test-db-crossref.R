@@ -13,7 +13,7 @@ test_that("add_bib_match", {
   paper <- test_paper("No refs")
   paper_bm <- add_bib_match(paper)
   expect_equal(nrow(paper_bm$bib), 0)
-  expect_equal(paper_bm$bib_match, NULL)
+  expect_equal(nrow(paper_bm$bib_match), 0)
 
   # skip_api("api.labs.crossref.org")
 

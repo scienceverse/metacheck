@@ -43,7 +43,7 @@
 researchdata4tu_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("data\\.4tu\\.nl|10\\.4121/", href, ignore.case = TRUE))
 
   fourtu_bare_regex <- paste0(

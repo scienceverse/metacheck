@@ -78,7 +78,7 @@ osf_api_check <- function(osf_api = getOption("metacheck.osf.api"),
 osf_links <- function(paper) {
   href <- text <- NULL
 
-  urls <- paper_table(paper, "url")
+  urls <- .paper_links(paper)
   urls$href <- gsub("\\s", "", urls$href) # temp fix for urls with spaces
   osf <- grepl("osf\\.io", urls$href, ignore.case = TRUE)
   found_href <- urls[osf, ]

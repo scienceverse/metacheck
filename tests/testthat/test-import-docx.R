@@ -1,0 +1,480 @@
+# Real .docx files produced by Zotero and Mendeley (not hand-built test
+# XML), to validate the citation-manager reference parsers against genuine
+# software output; see tests/testthat/fixtures/docx/README.md.
+docxfile <- function(name) test_path("fixtures", "docx", name)
+
+test_that("read - a real Zotero-authored .docx", {
+  p <- read(docxfile("zotero_citations.docx"))
+  expect_true(.is_paper(p))
+  expect_true(paper_validate(p))
+
+  # the 3 citations' structured CSL-JSON data, not a plain-text fallback
+  b <- p$bib
+  expect_equal(nrow(b), 3)
+  expect_true(all(b$bib_type == "journal_article"))
+  expect_true("10.1007/s00382-013-1683-2" %in% b$doi)
+  expect_true("10.5194/gmd-9-3751-2016" %in% b$doi)
+  expect_true("10.1002/2016gl069961" %in% b$doi)
+
+  # the rendered bibliography is read structurally (its own reference,
+  # section_type "references"), not also duplicated as flattened body
+  # prose: only one row has this reference's printed text, and it is in
+  # the references section, not the article's own body
+  hit <- grep("Geophys. Res. Lett", p$text$text, fixed = TRUE)
+  expect_equal(length(hit), 1)
+  expect_equal(p$section$section_type[p$text$section_id[hit]], "references")
+})
+
+test_that("read - a real Mendeley-authored .docx", {
+  p <- read(docxfile("mendeley_citations.docx"))
+  expect_true(.is_paper(p))
+
+  b <- p$bib
+  expect_equal(nrow(b), 4)
+  expect_true("10.1145/1929887.1929902" %in% b$doi)
+  hit <- grep("ACM Inroads", p$text$text, fixed = TRUE)
+  expect_equal(length(hit), 1)
+  expect_equal(p$section$section_type[p$text$section_id[hit]], "references")
+})
+
+test_that(".docx_publication_type", {
+  expect_equal(.docx_publication_type("article-journal"), "article-journal")
+  expect_equal(.docx_publication_type("Journal Article"), "article-journal")
+  expect_equal(.docx_publication_type("JournalArticle"), "article-journal")
+  expect_equal(.docx_publication_type("book-section"), "book")
+  expect_equal(.docx_publication_type(NA_character_), NA_character_)
+  # a type that is not in the list is unknown, and does not stop the paper
+  expect_equal(.docx_publication_type("patent"), NA_character_)
+})
+
+test_that(".docx_ref_to_element_citation", {
+  ref <- list(authors = list(list(family = "Smith", given = "A. B.", literal = NA_character_)),
+              title = "A study of tests", source = "Test Journal", year = "2020",
+              volume = "3", issue = "1", fpage = "1", lpage = "10",
+              doi = "10.1234/tj.2020.1", url = NA_character_, publication_type = "article-journal")
+  frag <- .docx_ref_to_element_citation(ref, "r1")
+  cit <- xml2::read_xml(frag)
+  expect_equal(xml2::xml_attr(cit, "id"), "r1")
+  el <- xml2::xml_find_first(cit, ".//element-citation")
+  expect_equal(xml2::xml_attr(el, "publication-type"), "article-journal")
+  expect_equal(xml2::xml_text(xml2::xml_find_first(el, ".//surname")), "Smith")
+  expect_equal(xml2::xml_text(xml2::xml_find_first(el, ".//pub-id")), "10.1234/tj.2020.1")
+})
+
+test_that(".docx_starts_bibliography and .docx_strip_bibliography", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:p><w:r><w:t>Some text.</w:t></w:r></w:p>",
+    "<w:p><w:r><w:instrText>ADDIN ZOTERO_BIBL {} CSL_BIBLIOGRAPHY</w:instrText></w:r>",
+    "<w:r><w:t>Ref one.</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t>Ref two.</w:t></w:r></w:p>",
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  stripped <- .docx_strip_bibliography(body)
+  ps <- xml2::xml_find_all(stripped, "./p")
+  expect_equal(length(ps), 1)
+  expect_match(.word_inline(ps[[1]]), "Some text")
+})
+
+test_that("equations: OMML is read as MathML, wrapped as a JATS formula", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">",
+    "<w:p><w:r><w:t xml:space=\"preserve\">the equation </w:t></w:r>",
+    "<m:oMath><m:f><m:fPr/><m:num><m:r><m:t>a</m:t></m:r></m:num>",
+    "<m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath></w:p></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  p_node <- xml2::xml_find_first(body, "./p")
+  inl <- .word_inline(p_node)
+  expect_match(inl, "<inline-formula>", fixed = TRUE)
+  expect_match(inl, "mfrac", fixed = TRUE)
+  expect_no_match(inl, "^<\\?xml")
+})
+
+test_that("equations: a radical with no visible degree is a square root (msqrt), not an empty mroot", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">",
+    "<w:p><m:oMath><m:rad><m:radPr/><m:deg/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad></m:oMath></w:p></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  p_node <- xml2::xml_find_first(body, "./p")
+  inl <- .word_inline(p_node)
+  expect_match(inl, "<msqrt>", fixed = TRUE)
+  expect_no_match(inl, "mroot", fixed = TRUE)
+})
+
+test_that("equations: a radical with a visible degree is mroot", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">",
+    "<w:p><m:oMath><m:rad><m:radPr/><m:deg><m:r><m:t>3</m:t></m:r></m:deg>",
+    "<m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad></m:oMath></w:p></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  p_node <- xml2::xml_find_first(body, "./p")
+  inl <- .word_inline(p_node)
+  expect_match(inl, "<mroot>", fixed = TRUE)
+})
+
+test_that("tables: merged cells (gridSpan, vMerge) are expanded", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:tbl>",
+    "<w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:tc></w:tr>",
+    "<w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr>",
+    "</w:tbl></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  tbl <- xml2::xml_find_first(body, ".//tbl")
+  grid <- .docx_table_grid(tbl, character(0))
+  expect_equal(grid[[1]], c("Header", "Header"))
+  expect_equal(grid[[2]], c("A1", "B1"))
+})
+
+test_that("read - a synthetic .docx: title, table, footnote, hyperlink, equation", {
+  skip_if_not(file.exists(docxfile("zotero_citations.docx")), "fixture not present")
+  tmp <- withr::local_tempdir()
+  utils::unzip(docxfile("zotero_citations.docx"), exdir = tmp)
+
+  ns <- paste0(
+    "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" ",
+    "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+  )
+  body <- paste0(
+    "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>A Synthetic Test Manuscript Title</w:t></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Results</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t xml:space=\"preserve\">The effect was significant. See </w:t></w:r>",
+    "<w:r><w:footnoteReference w:id=\"2\"/></w:r>",
+    "<w:hyperlink r:id=\"rIdHL\"><w:r><w:t>our repository</w:t></w:r></w:hyperlink>",
+    "<w:r><w:t>.</w:t></w:r></w:p>",
+    "<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t>Header spans two</w:t></w:r></w:p></w:tc></w:tr>",
+    "<w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+  )
+  new_doc <- paste0("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document ", ns,
+                     "><w:body>", body, "</w:body></w:document>")
+  writeLines(new_doc, file.path(tmp, "word", "document.xml"), useBytes = TRUE)
+
+  fn <- paste0(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:footnotes ", ns, ">",
+    "<w:footnote w:id=\"-1\" w:type=\"separator\"><w:p/></w:footnote>",
+    "<w:footnote w:id=\"0\" w:type=\"continuationSeparator\"><w:p/></w:footnote>",
+    "<w:footnote w:id=\"2\"><w:p><w:r><w:t>A footnote.</w:t></w:r></w:p></w:footnote>",
+    "</w:footnotes>"
+  )
+  writeLines(fn, file.path(tmp, "word", "footnotes.xml"), useBytes = TRUE)
+
+  rels_path <- file.path(tmp, "word", "_rels", "document.xml.rels")
+  rels_txt <- paste(readLines(rels_path, warn = FALSE), collapse = "\n")
+  rels_txt <- sub(
+    "</Relationships>",
+    paste0("<Relationship Id=\"rIdHL\" ",
+           "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" ",
+           "Target=\"https://example.org/repo\" TargetMode=\"External\"/></Relationships>"),
+    rels_txt, fixed = TRUE
+  )
+  writeLines(rels_txt, rels_path, useBytes = TRUE)
+
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(p$info$title, "A Synthetic Test Manuscript Title")
+  expect_equal(nrow(p$footnote), 1)
+  expect_equal(nrow(p$table), 1)
+  # the merged header cell ("Header spans two", gridSpan 2) is kept in
+  # both columns the merge visually covers
+  expect_equal(p$table$contents[[1]][[1]], c("Header spans two / A1", "Header spans two / B1"))
+  expect_true("https://example.org/repo" %in% p$url$href)
+})
+
+test_that("tables: gridBefore/gridAfter keep a row's cells under the right columns", {
+  # a row missing its first grid column (e.g. a ragged-left table of
+  # varying row widths) is not a cell: its text must not slide left under
+  # the wrong header
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:tbl>",
+    "<w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr>",
+    "<w:tr><w:trPr><w:gridBefore w:val=\"1\"/></w:trPr>",
+    "<w:tc><w:p><w:r><w:t>only-B</w:t></w:r></w:p></w:tc></w:tr>",
+    "</w:tbl></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  tbl <- xml2::xml_find_first(body, ".//tbl")
+  grid <- .docx_table_grid(tbl, character(0))
+  expect_equal(grid[[1]], c("A", "B"))
+  expect_equal(grid[[2]], c("", "only-B"))
+})
+
+test_that("figures: a VML (legacy) image is recognised, not only a DrawingML blip", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
+    "xmlns:v=\"urn:schemas-microsoft-com:vml\">",
+    "<w:p><w:r><w:pict><v:shape><v:imagedata r-id=\"rId1\"/></v:shape></w:pict></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Caption1\"/></w:pPr><w:r><w:t>Figure 1. A legacy image.</w:t></w:r></w:p>",
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  styles_txt <- paste0(
+    "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:style w:styleId=\"Caption1\"><w:name w:val=\"Caption\"/></w:style></w:styles>"
+  )
+  f2 <- withr::local_tempfile(fileext = ".xml")
+  writeLines(styles_txt, f2)
+  styles <- .xml_read_plain(f2)
+  caption_id <- .docx_style_id_for_name(styles, "Caption")
+  blocks <- .docx_body_blocks(body, character(0), integer(0), character(0), caption_id)
+  figs <- Filter(\(b) identical(b$type, "fig"), blocks)
+  expect_equal(length(figs), 1)
+  expect_match(figs[[1]]$caption, "A legacy image", fixed = TRUE)
+})
+
+test_that("a soft hyphen is kept as a character, not dropped", {
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:p><w:r><w:t xml:space=\"preserve\">co</w:t></w:r><w:r><w:softHyphen/></w:r>",
+    "<w:r><w:t>operate</w:t></w:r></w:p></w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  p_node <- xml2::xml_find_first(body, "./p")
+  inl <- .word_inline(p_node)
+  expect_equal(inl, paste0("co", intToUtf8(0xAD), "operate"))
+})
+
+test_that("a document part at a non-conventional path is still found", {
+  # efetch-style indirection, here for the main document part: its real
+  # path is resolved from the package's root relationships, not assumed
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "word"), recursive = TRUE)
+  dir.create(file.path(tmp, "_rels"))
+  writeLines(paste0(
+    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">",
+    "<Relationship Id=\"rId1\" ",
+    "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" ",
+    "Target=\"/word/document2.xml\"/></Relationships>"
+  ), file.path(tmp, "_rels", ".rels"))
+  writeLines(paste0(
+    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:body><w:p><w:r><w:t>Found at a renamed path.</w:t></w:r></w:p></w:body></w:document>"
+  ), file.path(tmp, "word", "document2.xml"))
+
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  # all.files = TRUE: _rels/.rels is a dotfile, left out of list.files()
+  # by default (and so out of the archive) otherwise
+  utils::zip(out, list.files(".", recursive = TRUE, all.files = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  parts <- .docx_read_parts(out)
+  expect_false(is.null(parts$document))
+  expect_match(xml2::xml_text(parts$document), "Found at a renamed path", fixed = TRUE)
+})
+
+test_that("authors come from docProps/core.xml's dc:creator when nothing in the body names them (Quarto)", {
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "word"), recursive = TRUE)
+  dir.create(file.path(tmp, "docProps"))
+  writeLines(paste0(
+    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:body><w:p><w:r><w:t>No author is named in the body text.</w:t></w:r></w:p></w:body></w:document>"
+  ), file.path(tmp, "word", "document.xml"))
+  writeLines(paste0(
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><cp:coreProperties ",
+    "xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" ",
+    "xmlns:dc=\"http://purl.org/dc/elements/1.1/\">",
+    "<dc:creator>Jane Doe; John Smith</dc:creator></cp:coreProperties>"
+  ), file.path(tmp, "docProps", "core.xml"))
+
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(p$author$given, c("Jane", "John"))
+  expect_equal(p$author$family, c("Doe", "Smith"))
+})
+
+test_that("the abstract is recognised by Quarto's own \"Abstract Title\" style name, not only \"Heading 1\"", {
+  # Quarto's docx template marks the abstract's own heading with a custom
+  # style whose english name is "Abstract Title", not a numbered Heading
+  # style; .word_blocks() must not mistake it for the article's title
+  # (it ends in "Title", like a journal template's "Article Title" style)
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "word"), recursive = TRUE)
+  writeLines(paste0(
+    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:body>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>The Real Title</w:t></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"AbstractTitle\"/></w:pPr><w:r><w:t>Abstract</w:t></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Abstract\"/></w:pPr><w:r><w:t>The abstract's own text.</w:t></w:r></w:p>",
+    "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Introduction</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t>Body text, not part of the abstract.</w:t></w:r></w:p>",
+    "</w:body></w:document>"
+  ), file.path(tmp, "word", "document.xml"))
+  writeLines(paste0(
+    "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:style w:styleId=\"Title\" w:type=\"paragraph\"><w:name w:val=\"Title\"/></w:style>",
+    "<w:style w:styleId=\"AbstractTitle\" w:type=\"paragraph\"><w:name w:val=\"Abstract Title\"/></w:style>",
+    "<w:style w:styleId=\"Abstract\" w:type=\"paragraph\"><w:name w:val=\"Abstract\"/></w:style>",
+    "<w:style w:styleId=\"Heading1\" w:type=\"paragraph\"><w:name w:val=\"heading 1\"/></w:style>",
+    "</w:styles>"
+  ), file.path(tmp, "word", "styles.xml"))
+
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(p$info$title, "The Real Title")
+  expect_equal(p$info$abstract, "The abstract's own text.")
+})
+
+test_that("headings made by hand: a short bold or centred paragraph is a heading", {
+  para <- function(text, bold = FALSE, centred = FALSE, style = NULL) {
+    paste0("<w:p><w:pPr>", if (!is.null(style)) paste0("<w:pStyle w:val=\"", style, "\"/>"),
+           if (centred) "<w:jc w:val=\"center\"/>", "</w:pPr><w:r>",
+           if (bold) "<w:rPr><w:b/></w:rPr>", "<w:t>", text, "</w:t></w:r></w:p>")
+  }
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "word"), recursive = TRUE)
+  writeLines(paste0(
+    "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>",
+    para("A Study of Headings Made by Hand", bold = TRUE, centred = TRUE),
+    para("Jane Doe", centred = TRUE),
+    para("Abstract", bold = TRUE),
+    para("The abstract's own text is one sentence long."),
+    para("Introduction", style = "Heading2"),
+    para("The introduction is not part of the abstract, although its heading has a lower level."),
+    para("Method", centred = TRUE),
+    para("Forty people took part in the study, which lasted an hour."),
+    para("Results", bold = TRUE),
+    para("The effect was large and in the direction that was predicted."),
+    para("A whole sentence in bold, which is too long to be a heading because it ends in a full stop.", bold = TRUE),
+    para("Daftar Pustaka", bold = TRUE),
+    para("Doe, J. (2020). A first article about headings. Journal of Tests, 1(2), 3-4."),
+    para("Smith, J. (2021). A second article about headings. Journal of Tests, 2(3), 5-6."),
+    "</w:body></w:document>"
+  ), file.path(tmp, "word", "document.xml"))
+  writeLines(paste0(
+    "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:style w:styleId=\"Heading2\" w:type=\"paragraph\"><w:name w:val=\"heading 2\"/></w:style>",
+    "</w:styles>"
+  ), file.path(tmp, "word", "styles.xml"))
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(p$info$input_format, "docx")
+  expect_equal(p$info$title, "A Study of Headings Made by Hand")
+  # the abstract ends at the next heading, whatever its level
+  expect_equal(p$info$abstract, "The abstract's own text is one sentence long.")
+  expect_true(all(c("Introduction", "Method", "Results") %in% p$section$header))
+  # the author's line above the abstract and the bold sentence are text
+  expect_false(any(grepl("Jane Doe|whole sentence", p$section$header)))
+  expect_true(any(grepl("whole sentence in bold", p$text$text)))
+  # the reference list under its Indonesian heading
+  expect_equal(nrow(p$bib), 2)
+})
+
+test_that("a reference list's heading is recognised in other languages", {
+  for (h in c("References", "REFERENCES CITED", "Daftar Pustaka", "Kaynak\u00e7a", "Bibliographie",
+              "Literaturverzeichnis", "\u53c2\u8003\u6587\u732e", "\u0421\u043f\u0438\u0441\u043e\u043a \u043b\u0438\u0442\u0435\u0440\u0430\u0442\u0443\u0440\u044b")) {
+    expect_equal(.blk_heading_kind(h), "references", info = h)
+  }
+  expect_equal(.blk_heading_kind("Abstrak"), "abstract")
+  expect_equal(.blk_heading_kind("Kata Kunci:"), "keywords")
+  expect_true(is.na(.blk_heading_kind("Pendahuluan")))
+})
+
+test_that("a search without namespaces gives what xml2's own search gives", {
+  doc <- .xml_read_plain(txt = "<w:a xmlns:w=\"urn:x\"><w:b w:val=\"1\"/><w:b w:val=\"2\"><w:c/></w:b></w:a>")
+  expect_equal(xml2::xml_attr(.xml_all(doc, ".//b"), "w-val"), c("1", "2"))
+  expect_equal(xml2::xml_attr(.xml_first(doc, ".//b[c]"), "w-val"), "2")
+  expect_s3_class(.xml_first(doc, ".//none"), "xml_missing")
+  expect_length(.xml_all(doc, ".//none"), 0)
+})
+
+test_that("a reference list is found under a list item, in a table and under subheadings", {
+  n_refs <- function(blocks) {
+    xml <- xml2::read_xml(.jats_from_blocks(blocks, list(title = "A title that is long enough")))
+    list(refs = length(.xml_all(xml, "//ref")), xml = xml)
+  }
+  ref1 <- "Doe, J. (2020). A first article about headings. Journal of Tests, 1, 3-4."
+  ref2 <- "Smith, J. (2021). A second article about headings. Journal of Tests, 2, 5-6."
+  text <- .blk_p("A paragraph of the body that is not a reference at all.")
+
+  # the heading is the last item of a numbered list
+  items <- list(type = "list", ordered = TRUE, items = list("A point of the conclusion", "References"))
+  r <- n_refs(list(.blk_h("Conclusion", 1L), text, items, .blk_p(ref1), .blk_p(ref2)))
+  expect_equal(r$refs, 2)
+  expect_equal(xml2::xml_text(.xml_all(r$xml, "//list-item")), "A point of the conclusion")
+
+  # the list is a table with the number in the first column; a table
+  # without years after it stays in the paper
+  refs_table <- .blk_table(list(c("[1]", ref1), c("[2]", ref2)))
+  other_table <- .blk_table(list(c("Group", "Mean"), c("A", "1.5")))
+  r <- n_refs(list(.blk_h("Method", 1L), text, .blk_h("References", 1L), refs_table, other_table))
+  expect_equal(r$refs, 2)
+  expect_false(grepl("[1]", xml2::xml_text(.xml_first(r$xml, "//ref")), fixed = TRUE))
+  expect_length(.xml_all(r$xml, "//table-wrap"), 1)
+
+  # the list is divided under subheadings; the section after it is not
+  r <- n_refs(list(.blk_h("References", 1L), .blk_h("Journals", 1L), .blk_p(ref1),
+                   .blk_h("Books", 1L), .blk_p(ref2), .blk_h("Appendix", 1L), text))
+  expect_equal(r$refs, 2)
+  expect_equal(xml2::xml_text(.xml_all(r$xml, "//sec/title")), "Appendix")
+
+  # a footnote placed after the list is still a footnote
+  r <- n_refs(list(.blk_h("References", 1L), .blk_p(ref1), .blk_note("The text of a footnote.", "1")))
+  expect_equal(r$refs, 1)
+  expect_length(.xml_all(r$xml, "//fn"), 1)
+})
+
+test_that("a paragraph in the title style below the text is a heading", {
+  blocks <- list(list(type = "title", text = "The Title of the Paper"), .blk_p("Text of the paper."),
+                 list(type = "title", text = "References"), .blk_p("Doe, J. (2020). An article."))
+  out <- .word_hand_headings(blocks)
+  expect_equal(vapply(out, \(b) b$type, ""), c("title", "p", "h", "p"))
+})
+
+test_that("a web address after a character outside the basic plane is put back in its place", {
+  tei <- withr::local_tempfile(fileext = ".xml")
+  writeLines(enc2utf8(paste0(
+    "<TEI xmlns=\"http://www.tei-c.org/ns/1.0\"><text><body><div><p>The letter \U0001d6fd and \U0001d6fc, ",
+    "see <ref type=\"url\" target=\"https://osf.io/abc12\">https://osf.io/abc12</ref> for the data.</p>",
+    "</div></body></text></TEI>")), tei, useBytes = TRUE)
+  xml <- .xml_read_grobid(tei, pdf_repairs = FALSE)
+  expect_equal(xml2::xml_attr(.xml_first(xml, "//ref"), "target"), "https://osf.io/abc12")
+  expect_equal(xml2::xml_text(.xml_first(xml, "//ref")), "https://osf.io/abc12")
+})

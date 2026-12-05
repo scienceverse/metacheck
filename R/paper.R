@@ -37,26 +37,13 @@ paper <- function(id = NULL, ...) {
     id <- unname(tools::md5sum(tmp)) |> substr(1, 14)
   }
 
-  paper <- list(
-    paper_id = id
-  )
-  class(paper) <- c("scivrs_paper", "list")
-
-  schema <- .paper_schema()
-
-  for (tbl in setdiff(schema$required, "paper_id")) {
-    ref <- schema$properties[[tbl]]$`$ref` %||%
-      schema$properties[[tbl]]$items$`$ref`
-    def <- strsplit(ref, "/")[[1]][[3]]
-    cols <- schema$`$defs`[[def]]$properties |> names()
-
-    paper[[tbl]] <- data.frame()
-    for (col in cols) {
-      paper[[tbl]][[col]] <- character(0)
-    }
-  }
-
-  paper <- .paper_coerce(paper)
+  # an empty paper in the form every reader gives (bibr export schema 12.x):
+  # the same tables and columns as a paper read from a file
+  producer <- list(name = "metacheck",
+                   version = as.character(utils::packageVersion("metacheck")))
+  info <- .bibr12_info(list(), list(), "12.0", producer)
+  paper <- .bibr12_paper(id, info, list(),
+                         list(producer = producer, warnings = list()))
 
   invisible(paper)
 }
@@ -132,38 +119,26 @@ paperlist <- function(..., merge_duplicates = FALSE) {
 #' # to test a paper with a specific URL
 #' p <- test_paper("https://osf.io/abcde")
 test_paper <- function(text = LETTERS, url = character(0)) {
-  p <- paper()
+  empty <- paper()
+  text <- as.character(text)
+  url <- as.character(url)
 
-  p$text <- dplyr::tibble(
-    text_id = seq_along(text),
-    section_id = 0,
-    paragraph_id = 0,
-    text = as.character(text),
-    formatted = as.character(text)
+  # one section holding every text; ids count from 1, as in a paper read
+  # from a file
+  tables <- list(
+    text = list(text = text, text_id = seq_along(text),
+                paragraph_id = rep(1L, length(text)),
+                section_id = rep(1L, length(text)), formatted = text),
+    section = list(section_id = 1L, header = "Test", section_type = "unknown"),
+    url = list(url_id = seq_along(url), href = url, text_id = seq_along(url))
   )
 
-  p$section <- dplyr::tibble(
-    section_id = 0,
-    header = "Test",
-    parent_section_id = NA_integer_,
-    section_type = "unknown",
-    classification_score = 0
-  )
+  info <- empty$info
+  info$title <- "Test Paper"
+  info$file_hash <- empty$paper_id
+  info$input_format <- "test"
 
-  # Fill a row of the info table paper() already built from the schema, rather
-  # than replacing it with a narrower one. Overwriting dropped every column not
-  # set here -- including `doi`, which report_qmd() reads, so building a report
-  # from a test paper warned "Unknown or uninitialised column" on every run.
-  p$info[1, ] <- NA
-  p$info$title <- "Test Paper"
-  p$info$file_hash <- p$paper_id
-  p$info$input_format <- "test"
-
-  p$url <- dplyr::tibble(
-    href = url,
-    link_text = NA_character_,
-    text_id = seq_along(url)
-  )
+  p <- .bibr12_paper(empty$paper_id, info, tables, empty$extraction)
 
   return(p)
 }
@@ -547,7 +522,10 @@ paper_table <- function(paper, table, cols = NULL) {
   # or logical ones once text_search() added them: joins on paper_id and
   # string functions on text stopped nearly every module (U79). An empty
   # paper's tables are typed and have no rows.
-  if (length(paper) == 0) paper <- list(paper())
+  # (the info table of an empty paper has one row, which is left out: there
+  # is no paper)
+  no_papers <- length(paper) == 0
+  if (no_papers) paper <- list(paper())
 
   # add paper_id to tables
   table_list <- lapply(paper, `[[`, table)
@@ -559,6 +537,7 @@ paper_table <- function(paper, table, cols = NULL) {
   }
 
   merged_table <- dplyr::bind_rows(table_list)
+  if (no_papers) merged_table <- merged_table[0, , drop = FALSE]
   # the names of known sites broken by a line-end hyphen, joined (see
   # .known_host_unbroken())
   if (identical(table, "text") && "text" %in% names(merged_table))
@@ -572,6 +551,17 @@ paper_table <- function(paper, table, cols = NULL) {
   dplyr::as_tibble(merged_table)
 }
 
+
+# The links marked in a paper, for the functions that look for links to one
+# site (osf_links(), github_links(), ...): the url table with the address
+# first and without url_id, start and end. Those three differ between a
+# marked link and the same address found in the text, so a link that is both
+# was listed twice; and with url_id first, a function that reads the address
+# from the first column of the links it is given (dataverse_info(
+# dataverse_links(paper)), and the like) read the row number.
+.paper_links <- function(paper) {
+  paper_table(paper, "url", c("href", "link_text", "text_id"))
+}
 
 # The sites whose links the checks look for: repositories, registries and
 # DOIs. None of their names holds a hyphen.
@@ -667,6 +657,29 @@ paper_id <- function(paper) {
 .paper_is_empty <- function(paper) {
   if (!.is_paper(paper) && !.is_paper_list(paper)) return(FALSE)
   nrow(paper_table(paper, "text")) == 0 && nrow(paper_table(paper, "bib")) == 0
+}
+
+# What kind of notice a paper is, when it is a notice about another article
+# and not an article itself: a correction (correction, corrigendum, erratum),
+# an addendum, a retraction or an expression of concern. From the article
+# type the publisher declares (`info$article_type`, in a paper read from a
+# publisher's XML). Such a notice reports no study, so a module that asks for
+# a funding or conflict-of-interest statement, or for shared data, should not
+# count their absence against it: in 400 Psychological Science papers, 15 of
+# the 24 papers without a conflict-of-interest statement were such notices.
+# Returns one value per paper, named by paper id: the kind, in words ("a
+# correction notice"), or NA for an article or a paper without a declared type.
+.paper_notice <- function(paper) {
+  ids <- paper_id(paper)
+  out <- stats::setNames(rep(NA_character_, length(ids)), ids)
+  info <- tryCatch(paper_table(paper, "info"), error = function(e) NULL)
+  if (!is.data.frame(info) || !all(c("paper_id", "article_type") %in% names(info))) return(out)
+  type <- tolower(as.character(info$article_type[match(ids, info$paper_id)]))
+  out[grepl("^(correction|corrigend|errat)", type)] <- "a correction notice"
+  out[grepl("^addend", type)] <- "an addendum"
+  out[grepl("^(partial-)?retraction", type)] <- "a retraction notice"
+  out[grepl("^expression-of-concern", type)] <- "an expression of concern"
+  out
 }
 
 # The result of a text or reference module for an empty input (see

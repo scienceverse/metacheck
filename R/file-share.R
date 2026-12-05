@@ -64,7 +64,7 @@ file_share_links <- function(paper) {
   href <- text <- NULL
   none <- data.frame(href = character(0), service = character(0))
   rx <- .file_share_regex()
-  found_href <- paper_table(paper, "url")
+  found_href <- .paper_links(paper)
   found_href <- found_href[grepl(rx, found_href$href %||% character(0), perl = TRUE), , drop = FALSE]
   in_text <- text_search(paper, .file_share_regex_archived(), return = "match", perl = TRUE,
                          include_refs = TRUE) |>

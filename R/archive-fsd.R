@@ -64,7 +64,7 @@ fsd_links <- function(paper) {
     "|(?:https?://)?doi\\.org/10\\.60686/[A-Za-z0-9.-]+",
     "|(?:https?://)?urn\\.fi/urn:nbn:fi:fsd:[A-Za-z0-9.-]+"
   )
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(fsd_regex, href, ignore.case = TRUE, perl = TRUE))
 
   fsd_bare_regex <- "FSD[0-9]{3,6}"
@@ -231,10 +231,10 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
   # RECORD itself also has its own titlStmt under docDscr (its title is
   # "DDI description: <study title>", not the study's own title), so this
   # must be anchored at stdyDscr specifically, not a bare //titl.
-  stdy_titl <- xml2::xml_find_first(doc, "//stdyDscr/citation/titlStmt/titl")
+  stdy_titl <- .xml_first(doc, "//stdyDscr/citation/titlStmt/titl")
   obj$FSD_title <- if (!is.na(stdy_titl)) xml2::xml_text(stdy_titl) else NA_character_
 
-  doi_node <- xml2::xml_find_first(
+  doi_node <- .xml_first(
     doc, "//stdyDscr/citation/titlStmt/IDNo[@agency='DOI']")
   obj$FSD_doi <- if (!is.na(doi_node)) xml2::xml_text(doi_node) else NA_character_
 
@@ -243,15 +243,15 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
   # style license string; reported as-is rather than reinterpreted, since
   # the lettered categories are FSD's own internal scheme, not a standard
   # this package should try to re-derive.
-  restrctn <- xml2::xml_find_first(doc, "//stdyDscr/dataAccs/useStmt/restrctn")
+  restrctn <- .xml_first(doc, "//stdyDscr/dataAccs/useStmt/restrctn")
   obj$FSD_access <- if (!is.na(restrctn)) xml2::xml_text(restrctn) else NA_character_
 
   # File inventory: one fileDscr per data file. name/format/case/variable
   # counts only -- no download URI exists in this record at all (see file
   # header comment), so there is no file_url/size-in-bytes to carry here.
-  file_nodes <- xml2::xml_find_all(doc, "//fileDscr")
+  file_nodes <- .xml_all(doc, "//fileDscr")
   .node_text <- function(n, path) {
-    v <- xml2::xml_find_first(n, path)
+    v <- .xml_first(n, path)
     if (is.na(v)) NA_character_ else xml2::xml_text(v)
   }
   file_list <- if (length(file_nodes) == 0) {

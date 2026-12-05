@@ -11,8 +11,8 @@
 
 \item{pb}{a progress bar passed from \code{grobid_to_bibr()}}
 
-\item{schema_version}{NULL (the default) converts as before; "12.0" makes
-a paper in bibr export schema 12.x form (see \code{grobid_to_bibr()})}
+\item{schema_version}{NULL or "12.0", which mean the same (see
+\code{grobid_to_bibr()})}
 }
 \value{
 a paper object

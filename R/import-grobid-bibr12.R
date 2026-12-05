@@ -14,15 +14,17 @@
 #'
 #' @param xml_path path to a single XML file
 #' @param schema_version the export schema version ("12.0")
+#' @param pdf_repairs passed to `.xml_read_grobid()`: FALSE for TEI translated
+#'   from a publisher's XML, whose numbers a PDF never split
 #' @returns a paper object
 #' @noRd
-.grobid_to_bibr12 <- function(xml_path, schema_version = "12.0") {
+.grobid_to_bibr12 <- function(xml_path, schema_version = "12.0", pdf_repairs = TRUE) {
   if (!identical(schema_version, "12.0")) {
     stop("schema_version must be NULL or \"12.0\"", call. = FALSE)
   }
   section_id <- header <- section_type <- NULL # cmdcheck
 
-  xml <- .xml_read_grobid(xml_path)
+  xml <- .xml_read_grobid(xml_path, pdf_repairs = pdf_repairs)
 
   warnings <- list()
   warn <- function(code, message) {
@@ -56,14 +58,14 @@
   }
 
   # floats, notes and references, in document (TEI) order ----
-  floats <- xml2::xml_find_all(xml, "//figure")
+  floats <- .xml_all(xml, "//figure")
   is_tab <- xml2::xml_attr(floats, "type") %in% "table"
-  notes <- xml2::xml_find_all(xml, "//note[@place='foot']")
-  bibs <- xml2::xml_find_all(xml, "//listBibl //biblStruct")
+  notes <- .xml_all(xml, "//note[@place='foot']")
+  bibs <- .xml_all(xml, "//listBibl //biblStruct")
 
   # body: sentences as .grobid_to_bibr() makes them, without floats and notes
   body_xml <- xml2::read_xml(as.character(xml))
-  xml2::xml_find_all(body_xml, "//figure | //note[@place='foot']") |>
+  .xml_all(body_xml, "//figure | //note[@place='foot']") |>
     xml2::xml_remove()
   body <- .tei_text(body_xml)
   sec <- dplyr::count(body, section_id, header, section_type)
@@ -74,7 +76,7 @@
   sec_header <- sapply(sec$header, \(h) {
     if (is.na(h)) return(NA_character_)
     x <- paste0("<p>", h, "</p>") |> xml2::read_xml()
-    head <- xml2::xml_find_first(x, "//head")
+    head <- .xml_first(x, "//head")
     if (length(head) == 0) return(xml2::xml_text(x))
     header <- xml2::xml_text(head)
     n <- xml2::xml_attr(head, "n")
@@ -83,20 +85,7 @@
   }, USE.NAMES = FALSE)
   sec_header[grepl("^\\[div-\\d+\\]$", sec_header)] <- NA_character_
 
-  section_types <- c(
-    acknowledgement = "acknowledgment", annex = "appendix",
-    availability = "data_availability", conflict = "coi",
-    contribution = "author_contributions", foot = "footnote"
-  )
-  sec_type <- sec$section_type
-  mapped <- !is.na(sec_type) & sec_type %in% names(section_types)
-  sec_type[mapped] <- section_types[sec_type[mapped]]
-  sec_type[!is.na(sec_type) & !sec_type %in% c(
-    "title", "abstract", "intro", "method", "results", "discussion",
-    "references", "acknowledgment", "funding", "keywords", "endnote",
-    "appendix", "data_availability", "author_contributions", "coi",
-    "ethics", "footnote", "table", "figure", "unknown"
-  )] <- "unknown"
+  sec_type <- .bibr12_section_type(sec$section_type)
 
   sections <- list(
     section_id = seq_along(sec$section_id),
@@ -162,7 +151,7 @@
   float_page <- vapply(floats, \(f) {
     coords <- xml2::xml_attr(f, "coords")
     if (is.na(coords)) {
-      coords <- xml2::xml_attr(xml2::xml_find_first(f, ".//graphic"), "coords")
+      coords <- xml2::xml_attr(.xml_first(f, ".//graphic"), "coords")
     }
     page <- suppressWarnings(as.integer(sub(",.*", "", coords)))
     if (!is.na(page) && page >= 1) page else NA_integer_
@@ -237,7 +226,7 @@
     if (is.na(f)) return(NULL)
     r <- paste0("<p>", f, "</p>") |>
       xml2::read_html() |>
-      xml2::xml_find_all("//ref")
+      .xml_all("//ref")
     if (length(r) == 0) return(NULL)
     dplyr::tibble(
       type = xml2::xml_attr(r, "type"),
@@ -301,11 +290,14 @@
   url_span <- span(urls$text_id, href) # the text now prints each href
 
   # authors and their affiliations ----
-  au <- .tei_authors(xml)
+  au <- .tei_authors(xml, all_affiliations = TRUE)
   n_au <- nrow(au)
   au_col <- function(col) au[[col]] %||% rep(NA, n_au)
-  aff <- na_if_empty(au_col("affiliation"))
-  aff_text <- unique(aff[!is.na(aff)])
+  # every affiliation of an author, not only the first: an author with two
+  # affiliations lost the second (Grobid and publisher XML alike)
+  affs <- au[["affiliations"]] %||% rep(list(character(0)), n_au)
+  aff_text <- unique(unlist(affs))
+  aff_text <- aff_text[!is.na(aff_text) & nzchar(aff_text)]
   orcid <- as.character(au_col("orcid"))
   orcid_pattern <- "[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]"
   # the first ORCID: the greedy ".*(" kept an author's last one (U28)
@@ -327,13 +319,13 @@
   affiliation <- list(
     affiliation_id = seq_along(aff_text),
     text = aff_text,
-    author_ids = lapply(aff_text, \(a) which(aff %in% a))
+    author_ids = lapply(aff_text, \(a) which(vapply(affs, \(x) a %in% x, logical(1))))
   )
 
   # metadata ----
   keywords <- .xml_find_text(xml, ".//textClass/keywords/term")
   if (identical(keywords, "")) keywords <- character(0)
-  abstract <- xml2::xml_find_all(xml, ".//abstract //p") |>
+  abstract <- .xml_all(xml, ".//abstract //p") |>
     xml2::xml_text() |>
     squish() |>
     paste(collapse = " ")
@@ -354,9 +346,9 @@
   )
 
   # extraction: Grobid produced it, metacheck converted it ----
-  app <- xml2::xml_find_first(xml, "//teiHeader//application[@ident='GROBID']")
+  app <- .xml_first(xml, "//teiHeader//application[@ident='GROBID']")
   if (inherits(app, "xml_missing")) {
-    app <- xml2::xml_find_first(xml, "//teiHeader//application")
+    app <- .xml_first(xml, "//teiHeader//application")
   }
   app_name <- na_if_empty(tolower(xml2::xml_attr(app, "ident")))
   app_version <- na_if_empty(xml2::xml_attr(app, "version"))

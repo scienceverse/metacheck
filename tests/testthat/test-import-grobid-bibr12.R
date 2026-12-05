@@ -119,10 +119,19 @@ test_that("Grobid 12.0 without an extraction time: the conversion time", {
   expect_lt(abs(difftime(completed_at, Sys.time(), units = "mins")), 10)
 })
 
-test_that("grobid_to_bibr keeps its default output", {
+test_that("grobid_to_bibr gives the 12.x form by default", {
+  # the same tables and columns as a publisher's XML; Grobid and its version
+  # are the producer
   paper <- grobid_to_bibr(demofile("xml"), NULL)
-  expect_null(paper$extraction)
-  expect_match(paper$info$input_format, "^grobid ")
+  expect_equal(paper, grobid_to_bibr(demofile("xml"), NULL, schema_version = "12.0"))
+  expect_equal(paper$extraction$producer$name, "grobid")
+  expect_match(paper$extraction$producer$version, "^[0-9]+[.][0-9]+")
+  expect_equal(paper$info$input_format, "pdf")
+  jats <- read(test_path("fixtures", "formats", "jats_cases.xml"))
+  expect_setequal(names(paper), names(jats))
+  for (tbl in names(paper)) {
+    if (is.data.frame(paper[[tbl]])) expect_setequal(names(paper[[tbl]]), names(jats[[tbl]]))
+  }
 
   expect_error(grobid_to_bibr(demofile("xml"), NULL, schema_version = "11"),
                "schema_version must be NULL or \"12.0\"")

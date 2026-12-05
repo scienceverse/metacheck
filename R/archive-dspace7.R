@@ -211,7 +211,7 @@ dspace7_links <- function(paper) {
   href <- text <- NULL
   host_regex <- .dspace7_host_regex()
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(host_regex, href, ignore.case = TRUE))
 
   ds7_bare_regex <- paste0(

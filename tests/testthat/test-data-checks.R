@@ -1971,3 +1971,38 @@ test_that("unnamed, empty columns at the right end of a table are left out (#695
   writeLines(c(paste0("id,score", strrep(",", 50)), paste0("1,3", strrep(",", 50)), paste0("2,4", strrep(",", 50))), f)
   expect_equal(ncol(data_read_head(f, n_rows = Inf)), 2)
 })
+
+test_that("tables beyond max_previews_size are kept with their first 1000 rows (#733)", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  set.seed(4)
+  for (s in 1:2) {
+    df <- data.frame(participant_id = 1:1500, rt = round(rnorm(1500, 600, 80)),
+                     age = sample(18:60, 1500, TRUE))
+    utils::write.csv(df, file.path(d, "data", paste0("study", s, ".csv")), row.names = FALSE)
+  }
+
+  # by default both tables are kept whole
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(unname(vapply(mo$previews, nrow, integer(1))), c(1500L, 1500L))
+  expect_equal(nrow(mo$previews_partial), 0L)
+
+  # room for one table and a half: the second is kept with its first 1000 rows
+  one_mb <- as.numeric(utils::object.size(mo$previews[[1]])) / 1e6
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE,
+                   max_previews_size = 1.5 * one_mb)
+  expect_equal(unname(vapply(mo$previews, nrow, integer(1))), c(1500L, 1000L))
+  expect_equal(mo$previews_partial$source_file, names(mo$previews)[2])
+  expect_equal(mo$previews_partial$n_rows, 1500L)
+  expect_equal(mo$previews_partial$kept_rows, 1000L)
+  # its columns are still described from all its rows
+  partial <- mo$table[mo$table$source_file == names(mo$previews)[2], ]
+  expect_true(all(partial$n == 1500))
+  expect_true(any(grepl("could not be kept whole in memory", mo$report, fixed = TRUE)))
+
+  # with no room at all, each table keeps its first 1000 rows
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE,
+                   max_previews_size = 0)
+  expect_equal(unname(vapply(mo$previews, nrow, integer(1))), c(1000L, 1000L))
+})

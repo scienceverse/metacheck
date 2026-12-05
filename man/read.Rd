@@ -2,12 +2,13 @@
 % Please edit documentation in R/import-read.R
 \name{read}
 \alias{read}
-\title{Read in grobid XML or bibr JSON}
+\title{Read in bibr JSON, grobid XML or a publisher's XML}
 \usage{
 read(file_path, include_images = FALSE, recursive = FALSE)
 }
 \arguments{
-\item{file_path}{path to a single directory containing XML and/or JSON files, or a vector of XML/JSON paths}
+\item{file_path}{path to a single directory containing XML, JSON and/or
+DOCX files, or a vector of such paths}
 
 \item{include_images}{whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)}
 
@@ -17,7 +18,19 @@ read(file_path, include_images = FALSE, recursive = FALSE)
 a paper or paperlist
 }
 \description{
-Read in grobid XML or bibr JSON
+Reads the JSON bibr writes, the TEI XML Grobid writes, and the full-text
+XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
+versions and the older NLM DTDs, as PLOS, Frontiers, eLife, SAGE, Taylor &
+Francis, APA, MDPI, Springer Nature, PubMed Central and many others
+deliver it, and as CERMINE writes it), Elsevier's XML (from its Article
+Retrieval API) and Wiley's XML (WileyML, from the text-mining links Wiley
+registers with CrossRef, also for the society journals Wiley publishes).
+The format of an XML file is recognised from its first
+element; a file in another format is not read, with a warning that names
+its first element. A real Word file (.docx, a ZIP archive) is read
+directly, with its reference list taken from whichever citation manager
+(Zotero, Mendeley, EndNote, Word's own "Manage Sources") wrote it, when
+one did (see \code{.docx_to_bibr12()}).
 }
 \examples{
 paper <- read(demofile("xml"))

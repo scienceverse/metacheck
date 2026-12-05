@@ -72,7 +72,7 @@ invenio_links <- function(paper) {
   zen <- .zenodo_links_only(paper)
   other <- setdiff(.invenio_hosts(), "zenodo.org")
   rx <- paste(gsub("\\.", "\\\\.", other), collapse = "|")
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(rx, href, ignore.case = TRUE))
   bare <- text_search(paper, paste0("(?:https?://)?(?:www\\.)?(?:", rx, ")/(?:records?|doi)/[-A-Za-z0-9.:/_]+[A-Za-z0-9]"),
                       return = "match", perl = TRUE) |>
@@ -128,7 +128,7 @@ invenio_links <- function(paper) {
 .zenodo_links_only <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("zenodo\\.org|10\\.5281/zenodo", href, ignore.case = TRUE))
 
   zen_bare_regex <- paste0(

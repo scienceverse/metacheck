@@ -223,7 +223,7 @@ figshare_links <- function(paper) {
     gsub("\\.", "\\\\.", c("10.6084", names(.figshare_doi_prefix_hosts()))),
     collapse = "|"
   )
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(paste0(host_regex, "|", doi_prefix_regex), href, ignore.case = TRUE))
 
   fs_bare_regex <- paste0(

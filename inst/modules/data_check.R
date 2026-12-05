@@ -131,6 +131,17 @@
 #'   one paper's repository -- confirmed live 2026-09-07 against a real
 #'   Zenodo record (SAPFLUXNET, ~4000 files) that took hours and multiple GB
 #'   of memory. See [download_repo_files()]'s own parameter of the same name.
+#' @param max_previews_size largest total size in memory, in MB, of the tables
+#'   data_check keeps after reading them (default 1000), for its data-quality
+#'   checks, the report's data preview and later modules (returned as
+#'   `previews`). Each file is still read whole and its columns are described
+#'   from all its rows; a table that would take the kept tables over this size
+#'   is kept with its first 1000 rows only, and is listed in `previews_partial`.
+#'   The checks that read the kept tables (outliers, missing-value codes,
+#'   constant columns, keys, careless responding, codebook_check's scales)
+#'   then see only those rows of it. Without a limit, the 147 eBird tables of
+#'   one Dryad deposit (10.1111/1365-2656.13345) filled the memory of a 32 GB
+#'   computer. Set `Inf` for no limit.
 #' @param osf_max_requests the largest number of requests to the OSF for
 #'   listing one OSF project, passed to `repo_check()` when this module runs it
 #'   (default 50; `Inf` for no limit). A project listed only in part is named
@@ -174,6 +185,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                        max_file_size = 100,
                        max_download_size = 500,
                        max_files_per_repo = 100000,
+                       max_previews_size = 1000,
                        osf_max_requests = 50,
                        cache = FALSE,
                        skip_on_api_limit = FALSE,
@@ -235,7 +247,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   data_file_tabset <- function(previews, preview_rows = 100L) {
     file_tabset(names(previews), function(f) {
       df <- previews[[f]]
-      n_full <- nrow(df)
+      # a table kept with its first rows only (max_previews_size) has more rows
+      n_full <- c(previews_partial$n_rows[previews_partial$source_file == f], nrow(df))[1]
       shown  <- utils::head(df, preview_rows)
       c(
         scroll_table(shown, maxrows = 10),
@@ -899,6 +912,11 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # re-reading. Keyed by `source_file` (the file name, or its path where
   # several files share a name).
   file_previews <- list()
+  # The size in memory of the tables kept so far, in MB, and the tables kept
+  # with their first rows only once they would exceed `max_previews_size` (#733)
+  previews_mb <- 0
+  previews_partial <- data.frame(paper_id = character(0), source_file = character(0),
+                                 n_rows = integer(0), kept_rows = integer(0))
   if (nrow(data_files) > 0) {
     pb_cols <- pb(nrow(data_files), ":what [:bar] :current/:total")
     pb_cols$tick(0, list(what = ""))
@@ -1028,7 +1046,20 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       dplyr::bind_rows(lapply(seq_along(tables), function(tb) {
       df <- tables[[tb]]$df
       cls <- tables[[tb]]$cls
-      file_previews[[table_keys[tb]]] <<- df
+      # Every table kept whole stayed in memory until the module ended, so a
+      # deposit of many large tables ran out of memory (#733). The columns below
+      # are still described from the whole table.
+      kept <- df
+      df_mb <- as.numeric(utils::object.size(df)) / 1e6
+      if (previews_mb + df_mb > max_previews_size && nrow(df) > 1000) {
+        kept <- .head_keep_attrs(df, 1000)
+        previews_partial <<- dplyr::bind_rows(previews_partial, data.frame(
+          paper_id = as.character(f$paper_id %||% .pid(all_files)),
+          source_file = table_keys[tb], n_rows = nrow(df), kept_rows = nrow(kept)))
+        df_mb <- as.numeric(utils::object.size(kept)) / 1e6
+      }
+      previews_mb <<- previews_mb + df_mb
+      file_previews[[table_keys[tb]]] <<- kept
 
       getf <- function(field) vapply(cls, function(c) {
         v <- c[[field]]; if (is.null(v) || is.na(v)) NA_character_ else v
@@ -1407,6 +1438,14 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       "#### Data Files",
       data_file_tabset(file_previews)
     )
+    if (nrow(previews_partial) > 0) {
+      n_part <- nrow(previews_partial)
+      report <- c(report, sprintf(
+        "%d table%s could not be kept whole in memory, where all kept tables together may take %s MB (`max_previews_size`): %s. The columns are described from all rows, but the data-quality checks below, and later modules, saw only the first 1000 rows of %s.",
+        n_part, plural(n_part), .cap_num(max_previews_size),
+        paste(previews_partial$source_file, collapse = ", "),
+        plural(n_part, "this table", "these tables")))
+    }
   }
 
   if (n_columns > 0) {
@@ -1798,6 +1837,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       doc_sheets = doc_sheets,
       structure = all_files,
       previews = file_previews,
+      previews_partial = previews_partial,
       gated_repos = listing_gated,
       count_refused = count_refused,
       manifest_path = manifest_path,
@@ -2538,6 +2578,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     qualtrics = qualtrics_df,
     structure = all_files,          # per-file classification, for codebook_check
     previews = file_previews,       # full read data frames
+    # tables kept with their first rows only (max_previews_size, #733)
+    previews_partial = previews_partial,
     gated_repos = listing_gated,    # repos found but not listable (size gate, ...)
     # repos refused for their number of files (max_files_per_repo), whose rows
     # `structure` no longer has: the later checks name them (#706)

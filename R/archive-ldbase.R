@@ -44,7 +44,7 @@
 ldbase_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("ldbase\\.org|10\\.33009/", href, ignore.case = TRUE))
 
   other_ldbase <- text_search(paper, .ldbase_regex(), return = "match", perl = TRUE) |>
@@ -253,7 +253,7 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
 # (title, licence) and its DOI field.
 .ldbase_page_meta <- function(html) {
   out <- list(title = NA_character_, doi = NA_character_, license = NA_character_)
-  ld <- xml2::xml_find_all(html, "//script[@type='application/ld+json']") |>
+  ld <- .xml_all(html, "//script[@type='application/ld+json']") |>
     xml2::xml_text()
   for (txt in ld) {
     j <- tryCatch(jsonlite::fromJSON(txt, simplifyVector = FALSE), error = \(e) NULL)
@@ -265,10 +265,10 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
     }
   }
   if (is.na(out$title)) {
-    h1 <- xml2::xml_find_first(html, "//h1") |> xml2::xml_text()
+    h1 <- .xml_first(html, "//h1") |> xml2::xml_text()
     if (!is.na(h1)) out$title <- trimws(sub("^[^:]+:\\s*", "", h1))
   }
-  doi_txt <- xml2::xml_find_all(html, "//div[contains(@class,'field--name-field-doi')]//a/@href") |>
+  doi_txt <- .xml_all(html, "//div[contains(@class,'field--name-field-doi')]//a/@href") |>
     xml2::xml_text()
   doi <- regmatches(doi_txt, regexpr("10\\.33009/[^\\s\"'<>]+", doi_txt, perl = TRUE))
   if (length(doi)) out$doi <- doi[[1]]
@@ -279,13 +279,13 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
 # tree, below the project itself (the tree item marked current), child
 # projects included.
 .ldbase_project_items <- function(html) {
-  hrefs <- xml2::xml_find_all(
+  hrefs <- .xml_all(
     html, "//li[contains(@class,'project-tree-view-item-current')]//a/@href") |>
     xml2::xml_text()
   # Without the tree (a page layout change), fall back to every item link on
   # the page, which may be only the most recent ones.
   if (!length(hrefs))
-    hrefs <- xml2::xml_find_all(html, "//a/@href") |> xml2::xml_text()
+    hrefs <- .xml_all(html, "//a/@href") |> xml2::xml_text()
   hrefs <- hrefs[grepl("^/(datasets|code|documents)/", hrefs)]
   if (!length(hrefs)) return(character(0))
   urls <- vapply(paste0("https://ldbase.org", hrefs), .ldbase_page_url, character(1))
@@ -297,7 +297,7 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
 # file field (see the file header). Returns file_name, file_url, file_path,
 # item_type, item_url; 0 rows for an item stored elsewhere.
 .ldbase_item_files <- function(html, item_url) {
-  hrefs <- xml2::xml_find_all(html, paste0(
+  hrefs <- .xml_all(html, paste0(
     "//div[contains(@class,'field--name-field-file-upload') or ",
     "contains(@class,'field--name-field-code-file') or ",
     "contains(@class,'field--name-field-document-file')]//a/@href")) |>

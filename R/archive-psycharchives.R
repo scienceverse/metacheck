@@ -126,7 +126,7 @@ dspace_links <- function(paper) {
   href <- text <- NULL
   host_regex <- .dspace_legacy_host_regex()
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(host_regex, href, ignore.case = TRUE))
 
   ds_bare_regex <- paste0(
@@ -153,7 +153,7 @@ dspace_links <- function(paper) {
 .dspace_legacy_doi_links <- function(paper) {
   href <- text <- NULL
   doi_rx <- "(?:https?://)?(?:dx\\.)?(?:doi\\.org/)?(10\\.23668/[-._;()/:A-Za-z0-9]+[A-Za-z0-9])"
-  in_url <- paper_table(paper, "url")
+  in_url <- .paper_links(paper)
   in_url <- in_url[grepl(doi_rx, in_url$href, perl = TRUE, ignore.case = TRUE), , drop = FALSE]
   in_text <- text_search(paper, doi_rx, return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))
@@ -191,7 +191,7 @@ psycharchives_links <- function(paper) {
 
   # Match both the psycharchives.org item pages and the hdl.handle.net handle
   # form (20.500.12034/...) that resolves to the same item.
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("psycharchives\\.org|20\\.500\\.12034/", href,
                         ignore.case = TRUE))
 

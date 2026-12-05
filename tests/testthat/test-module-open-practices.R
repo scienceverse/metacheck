@@ -96,3 +96,75 @@ test_that("open_practices: a list counts papers without a statement, on-request 
   mo3 <- module_run(test_paper("Data are available ON REQUEST from the authors."), "open_practices")
   expect_match(mo3$summary_text, "only on request", fixed = TRUE)
 })
+
+test_that("open_practices: the badges a publisher's XML declares", {
+  # jats_cases.xml declares the Open Data badge, and no other
+  mo <- module_run(read(test_path("fixtures", "formats", "jats_cases.xml")), "open_practices")
+  st <- mo$summary_table
+  expect_true(st$badge_data)
+  expect_false(st$badge_materials)
+  expect_false(st$badge_prereg)
+  expect_true(any(grepl("open-science badge Open Data", mo$report, fixed = TRUE)))
+
+  # a paper read from a PDF does not say: NA, and no line in the report
+  mo <- module_run(read(demofile("xml")), "open_practices")
+  expect_true(is.na(mo$summary_table$badge_data))
+  expect_false(any(grepl("badge", mo$report)))
+})
+
+test_that("open_practices: a badge wins over a search that finds nothing", {
+  # jats_cases.xml has the Open Data badge, and no sentence the search counts
+  mo <- module_run(read(test_path("fixtures", "formats", "jats_cases.xml")), "open_practices")
+  st <- mo$summary_table
+  expect_true(st$data_open)
+  expect_equal(st$data_source, "metadata")
+  expect_true(is.na(st$materials_source))
+  expect_true(any(grepl("according to the Open Data badge", mo$report, fixed = TRUE)))
+
+  # a sentence without a badge: the text's answer alone
+  p <- test_paper("All data are available at https://osf.io/abcde.")
+  st <- module_run(p, "open_practices")$summary_table
+  expect_true(st$data_open)
+  expect_equal(st$data_source, "text")
+})
+
+test_that("open_practices: the licence and author contributions", {
+  # JATS: a CC BY licence; CRediT roles declared and a contributions note
+  st <- module_run(read(test_path("fixtures", "formats", "jats_cases.xml")), "open_practices")$summary_table
+  expect_equal(st$license, "CC BY 4.0")
+  expect_true(st$license_open)
+  expect_true(st$contributions)
+  expect_true(st$contributions_credit)
+  expect_equal(st$contributions_source, "both")
+
+  # Wiley: a contributions section in plain words
+  st <- module_run(read(test_path("fixtures", "formats", "wiley_cases.xml")), "open_practices")$summary_table
+  expect_equal(st$contributions_source, "text")
+  expect_false(st$contributions_credit)
+
+  # a paper without metadata
+  st <- module_run(test_paper("We ran a study."), "open_practices")$summary_table
+  expect_true(is.na(st$license_open))
+  expect_false(st$contributions)
+})
+
+test_that(".article_license and the CRediT role names", {
+  # the module's own helpers
+  env <- new.env(parent = asNamespace("metacheck"))
+  sys.source(metacheck:::module_find("open_practices"), envir = env)
+  lic <- function(u) env$.article_license(list(info = data.frame(license_url = u)))
+  expect_equal(lic("https://creativecommons.org/licenses/by-nc-nd/4.0/")$name, "CC BY-NC-ND 4.0")
+  expect_equal(lic("http://creativecommons.org/publicdomain/zero/1.0/")$name, "CC0 1.0")
+  expect_true(lic("https://creativecommons.org/licenses/by/3.0/igo/")$open)
+  expect_false(lic("http://onlinelibrary.wiley.com/termsAndConditions#vor")$open)
+  expect_true(is.na(lic(NA_character_)$open))
+  # two CRediT role names in a contributions section: CRediT
+  p <- test_paper(c("A.B.: Conceptualization, Methodology.", "C.D.: Writing - original draft."))
+  p$section$header <- "Author contributions"
+  expect_true(env$.contributions_declared(p)$credit)
+  p <- test_paper("A.B. designed the study and C.D. wrote the paper.")
+  p$section$header <- "Author contributions"
+  con <- env$.contributions_declared(p)
+  expect_true(con$text)
+  expect_false(con$credit)
+})

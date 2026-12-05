@@ -450,7 +450,7 @@
   label_var_id <- xml2::xml_attr(node, "labelVariable")
   values <- var$values
   if (!is.na(label_var_id)) {
-    label_ref <- xml2::xml_find_first(
+    label_ref <- .xml_first(
       xml2::xml_root(node),
       sprintf(".//*[@id=%s]", shQuote(label_var_id, type = "sh")))
     if (!is.na(label_ref)) {
@@ -485,7 +485,7 @@
 # and (in principle) variables can reference each other -- mirrors the
 # retry-until-no-progress loop in decode_spvdx_table().
 .spvdx_read_all_series <- function(root, data) {
-  var_nodes <- xml2::xml_find_all(
+  var_nodes <- .xml_all(
     root, "./*[local-name()='sourceVariable' or local-name()='derivedVariable']")
   series <- list()
   remaining <- seq_along(var_nodes)
@@ -521,7 +521,7 @@
 # here by just taking every OTHER reference (the categories ones), since the
 # constant(0) placeholders never carry real category identity of their own.
 .spvdx_nest_series_ids <- function(nest_node) {
-  refs <- xml2::xml_find_all(nest_node, "./*[local-name()='variableReference']")
+  refs <- .xml_all(nest_node, "./*[local-name()='variableReference']")
   vapply(refs, function(r) xml2::xml_attr(r, "ref"), character(1))
 }
 
@@ -546,9 +546,9 @@
     root <- xml2::xml_root(doc)
     series <- .spvdx_read_all_series(root, data)
 
-    graph <- xml2::xml_find_first(root, "./*[local-name()='graph']")
-    cross <- xml2::xml_find_first(graph, ".//*[local-name()='cross']")
-    nests <- xml2::xml_find_all(cross, "./*[local-name()='nest']")
+    graph <- .xml_first(root, "./*[local-name()='graph']")
+    cross <- .xml_first(graph, ".//*[local-name()='cross']")
+    nests <- .xml_all(cross, "./*[local-name()='nest']")
     if (length(nests) != 2)
       stop("spv legacy: expected exactly 2 nests (rows, columns), found ", length(nests))
 
@@ -563,7 +563,7 @@
     # sourceVariables), mirroring add_dimensions() only building a dimension
     # from series with n_values > 0 categories worth distinguishing.
     is_real_dim <- function(id) {
-      node <- xml2::xml_find_first(root, sprintf(".//*[@id=%s]", shQuote(id, type = "sh")))
+      node <- .xml_first(root, sprintf(".//*[@id=%s]", shQuote(id, type = "sh")))
       !is.na(node) && xml2::xml_name(node) == "sourceVariable"
     }
     col_ids <- Filter(is_real_dim, col_ids)
@@ -571,7 +571,7 @@
     if (!length(col_ids) && !length(row_ids))
       stop("spv legacy: no real dimension series found")
 
-    labeling <- xml2::xml_find_first(graph, ".//*[local-name()='interval']/*[local-name()='labeling']")
+    labeling <- .xml_first(graph, ".//*[local-name()='interval']/*[local-name()='labeling']")
     cell_id <- xml2::xml_attr(labeling, "variable")
     cell_series <- series[[cell_id]]
     if (is.null(cell_series)) stop("spv legacy: no cell series '", cell_id, "'")
@@ -585,7 +585,7 @@
       stop("spv legacy: dimension/cell series length mismatch")
 
     dim_names <- make.unique(vapply(seq_along(dim_ids), function(i) {
-      nm <- xml2::xml_attr(xml2::xml_find_first(
+      nm <- xml2::xml_attr(.xml_first(
         root, sprintf(".//*[@id=%s]", shQuote(dim_ids[i], type = "sh"))), "label")
       if (!is.na(nm) && nzchar(nm)) nm else paste0("dim", i)
     }, character(1)))
@@ -667,7 +667,7 @@
 # Returns the case data's own values (list of list(d, s)) for that variable,
 # or NULL if the reference cannot be resolved.
 .spvviz_resolve_variable <- function(root, var_id, data) {
-  node <- xml2::xml_find_first(root, sprintf(".//*[@id=%s]", shQuote(var_id, type = "sh")))
+  node <- .xml_first(root, sprintf(".//*[@id=%s]", shQuote(var_id, type = "sh")))
   if (is.na(node) || xml2::xml_name(node) != "sourceVariable") return(NULL)
   source_name <- xml2::xml_attr(node, "sourceName")
   source <- xml2::xml_attr(node, "source")
@@ -712,19 +712,19 @@
 # variable's own `label`/`shortLabel` display name, then its raw source
 # name), and the chart's own <labelFrame> title.
 .spvviz_axis_label <- function(root, axis_id_suffix, var_id, var_source_name) {
-  ax <- xml2::xml_find_first(root, sprintf(
+  ax <- .xml_first(root, sprintf(
     ".//*[local-name()='axis' and contains(@id, %s)]", shQuote(axis_id_suffix, type = "sh")))
   from_axis <- if (is.na(ax)) NA_character_ else {
-    lbl <- xml2::xml_find_first(ax, ".//*[local-name()='label']//*[local-name()='text']")
+    lbl <- .xml_first(ax, ".//*[local-name()='label']//*[local-name()='text']")
     if (is.na(lbl)) NA_character_ else xml2::xml_text(lbl)
   }
-  var_node <- xml2::xml_find_first(root, sprintf(".//*[@id=%s]", shQuote(var_id, type = "sh")))
+  var_node <- .xml_first(root, sprintf(".//*[@id=%s]", shQuote(var_id, type = "sh")))
   from_var <- if (is.na(var_node)) NA_character_ else
     (xml2::xml_attr(var_node, "label") %NA% xml2::xml_attr(var_node, "shortLabel")) %||% NA_character_
   from_axis %NA% from_var %NA% var_source_name
 }
 .spvviz_chart_title <- function(root, fallback) {
-  node <- xml2::xml_find_first(root, ".//*[local-name()='labelFrame']//*[local-name()='text']")
+  node <- .xml_first(root, ".//*[local-name()='labelFrame']//*[local-name()='text']")
   if (!is.na(node)) xml2::xml_text(node) else fallback
 }
 
@@ -758,7 +758,7 @@
   # relabel lookup .spvviz_decode_boxplot_source() uses for the
   # embeddedSource case, keyed off the SAME <relabel from="N" to="label"/>
   # convention under the category's own sourceVariable node.
-  relabels <- xml2::xml_find_all(x_node, ".//*[local-name()='relabel']")
+  relabels <- .xml_all(x_node, ".//*[local-name()='relabel']")
   code_to_label <- if (length(relabels)) stats::setNames(
     vapply(relabels, xml2::xml_attr, character(1), attr = "to"),
     vapply(relabels, xml2::xml_attr, character(1), attr = "from")) else character(0)
@@ -779,12 +779,12 @@
 }
 
 .spvviz_decode_boxplot_source <- function(root, source_id) {
-  es <- xml2::xml_find_first(root, sprintf(
+  es <- .xml_first(root, sprintf(
     ".//*[local-name()='embeddedSource' and @id=%s]", shQuote(source_id, type = "sh")))
   if (is.na(es)) return(NULL)
-  col_names <- strsplit(xml2::xml_text(xml2::xml_find_first(es, ".//*[local-name()='names']")), ";", fixed = TRUE)[[1]]
+  col_names <- strsplit(xml2::xml_text(.xml_first(es, ".//*[local-name()='names']")), ";", fixed = TRUE)[[1]]
   if (!setequal(col_names, c("Category", "Label", "Tooltips", "Value"))) return(NULL)
-  rows <- xml2::xml_find_all(es, ".//*[local-name()='row']")
+  rows <- .xml_all(es, ".//*[local-name()='row']")
   if (!length(rows)) return(NULL)
   cells <- strsplit(xml2::xml_text(rows), ";", fixed = TRUE)
   if (any(vapply(cells, length, integer(1)) != length(col_names))) return(NULL)
@@ -796,9 +796,9 @@
   # attribute), not from this table's own "Label" column (which is a
   # DIFFERENT field -- an optional per-row annotation, empty in the file
   # this was ported from).
-  cat_var <- xml2::xml_find_first(root, ".//*[local-name()='sourceVariable' and @sourceName='Category']")
+  cat_var <- .xml_first(root, ".//*[local-name()='sourceVariable' and @sourceName='Category']")
   relabels <- if (!is.na(cat_var))
-    xml2::xml_find_all(cat_var, ".//*[local-name()='relabel']") else xml2::xml_missing()
+    .xml_all(cat_var, ".//*[local-name()='relabel']") else xml2::xml_missing()
   code_to_label <- stats::setNames(
     vapply(relabels, xml2::xml_attr, character(1), attr = "to"),
     vapply(relabels, xml2::xml_attr, character(1), attr = "from"))
@@ -817,8 +817,8 @@
 # rows dropped, or NULL if the mark has no x/y reference or either series
 # fails to resolve.
 .spvviz_decode_xy <- function(mark_node, root, data) {
-  x_ref <- xml2::xml_attr(xml2::xml_find_first(mark_node, "./*[local-name()='x']"), "variable")
-  y_ref <- xml2::xml_attr(xml2::xml_find_first(mark_node, "./*[local-name()='y']"), "variable")
+  x_ref <- xml2::xml_attr(.xml_first(mark_node, "./*[local-name()='x']"), "variable")
+  y_ref <- xml2::xml_attr(.xml_first(mark_node, "./*[local-name()='y']"), "variable")
   if (is.na(x_ref) || is.na(y_ref)) return(NULL)
 
   x_var <- .spvviz_resolve_variable(root, x_ref, data)
@@ -876,15 +876,15 @@
     doc <- xml2::read_xml(xml_raw)
     root <- xml2::xml_root(doc)
 
-    point <- xml2::xml_find_first(root, ".//*[local-name()='point']")
-    interval <- xml2::xml_find_first(root, ".//*[local-name()='interval']")
-    schema <- xml2::xml_find_first(root, ".//*[local-name()='schema']")
+    point <- .xml_first(root, ".//*[local-name()='point']")
+    interval <- .xml_first(root, ".//*[local-name()='interval']")
+    schema <- .xml_first(root, ".//*[local-name()='schema']")
 
     if (!is.na(point)) {
       df <- .spvviz_decode_xy(point, root, data)
       if (is.null(df)) stop("spv chart: could not resolve <point> x/y series")
       attr(df, "spv_chart_fits") <- Filter(Negate(is.null), lapply(
-        xml2::xml_find_all(root, ".//*[local-name()='functionGuide']"),
+        .xml_all(root, ".//*[local-name()='functionGuide']"),
         .spvviz_function_guide))
       attr(df, "spv_chart_type") <- "point"
     } else if (!is.na(interval)) {
@@ -892,11 +892,11 @@
       if (is.null(df)) stop("spv chart: could not resolve <interval> x/y series")
       attr(df, "spv_chart_type") <- "interval"
     } else if (!is.na(schema)) {
-      x_ref <- xml2::xml_attr(xml2::xml_find_first(schema, "./*[local-name()='x']"), "variable")
-      y_ref <- xml2::xml_attr(xml2::xml_find_first(schema, "./*[local-name()='y']"), "variable")
+      x_ref <- xml2::xml_attr(.xml_first(schema, "./*[local-name()='x']"), "variable")
+      y_ref <- xml2::xml_attr(.xml_first(schema, "./*[local-name()='y']"), "variable")
       if (is.na(x_ref) || is.na(y_ref)) stop("spv chart: <schema> missing x/y variable reference")
-      x_node <- xml2::xml_find_first(root, sprintf(".//*[@id=%s]", shQuote(x_ref, type = "sh")))
-      y_node <- xml2::xml_find_first(root, sprintf(".//*[@id=%s]", shQuote(y_ref, type = "sh")))
+      x_node <- .xml_first(root, sprintf(".//*[@id=%s]", shQuote(x_ref, type = "sh")))
+      y_node <- .xml_first(root, sprintf(".//*[@id=%s]", shQuote(y_ref, type = "sh")))
       if (is.na(x_node) || is.na(y_node)) stop("spv chart: <schema> variable id not found")
       source_id <- xml2::xml_attr(x_node, "source")
       # Try the inline embeddedSource shape first (needs no case `data` at
@@ -1742,7 +1742,7 @@ spv_assemble_table <- function(dims, axes, cells, title = NA_character_,
 # state to carry into the NEXT sibling document.
 .spvsx_walk_heading <- function(node, command_name, syntax) {
   out <- list()
-  children <- xml2::xml_find_all(node, "./*[local-name()='container' or local-name()='heading']")
+  children <- .xml_all(node, "./*[local-name()='container' or local-name()='heading']")
   for (child in children) {
     tag <- xml2::xml_name(child)
     if (tag == "heading") {
@@ -1763,7 +1763,7 @@ spv_assemble_table <- function(dims, axes, cells, title = NA_character_,
     # container: exactly one content child per structure-xml.grammar's
     # `container => label (table | container_text | graph | model | object |
     # image | tree)`.
-    content <- xml2::xml_find_first(child, "./*[local-name()!='label']")
+    content <- .xml_first(child, "./*[local-name()!='label']")
     if (is.na(content) || inherits(content, "xml_missing")) next
     ctag <- xml2::xml_name(content)
 
@@ -1782,13 +1782,13 @@ spv_assemble_table <- function(dims, axes, cells, title = NA_character_,
     }
 
     if (ctag == "table") {
-      ts <- xml2::xml_find_first(content, "./*[local-name()='tableStructure']")
+      ts <- .xml_first(content, "./*[local-name()='tableStructure']")
       bin_member <- if (!is.na(ts)) {
-        dp <- xml2::xml_find_first(ts, "./*[local-name()='dataPath']")
+        dp <- .xml_first(ts, "./*[local-name()='dataPath']")
         if (!is.na(dp)) xml2::xml_text(dp) else NA_character_
       } else NA_character_
       xml_member <- if (!is.na(ts)) {
-        p <- xml2::xml_find_first(ts, "./*[local-name()='path']")
+        p <- .xml_first(ts, "./*[local-name()='path']")
         if (!is.na(p)) xml2::xml_text(p) else NA_character_
       } else NA_character_
 
@@ -1814,8 +1814,8 @@ spv_assemble_table <- function(dims, axes, cells, title = NA_character_,
       # description (axes, fitted-curve formulas, titles), read by
       # .spv_decode_chart() in the same way .spv_decode_legacy_table() reads
       # a legacy table's detail-xml.
-      dp <- xml2::xml_find_first(content, "./*[local-name()='dataPath']")
-      p  <- xml2::xml_find_first(content, "./*[local-name()='path']")
+      dp <- .xml_first(content, "./*[local-name()='dataPath']")
+      p  <- .xml_first(content, "./*[local-name()='path']")
       out[[length(out) + 1L]] <- list(
         command_name = .na_or(xml2::xml_attr(content, "commandName"), command_name),
         syntax = syntax,
@@ -1839,7 +1839,7 @@ spv_assemble_table <- function(dims, axes, cells, title = NA_character_,
 # text extracted -- matching decode_embedded_html()'s approach in spv.c,
 # minus the font-style/markup reconstruction that port deliberately skips.
 .spvsx_html_text <- function(text_node) {
-  html_node <- xml2::xml_find_first(text_node, "./*[local-name()='html']")
+  html_node <- .xml_first(text_node, "./*[local-name()='html']")
   if (is.na(html_node)) return(NA_character_)
   raw <- xml2::xml_text(html_node)
   if (!nzchar(trimws(raw))) return(NA_character_)
@@ -1852,8 +1852,8 @@ spv_assemble_table <- function(dims, axes, cells, title = NA_character_,
   # xml2 knows nothing about) -- confirmed against a real file, where the
   # raw stylesheet text otherwise prefixes every extracted syntax string.
   # Removed before extracting the visible text.
-  div <- xml2::xml_find_first(doc, "//div")
-  xml2::xml_remove(xml2::xml_find_all(div, ".//style"))
+  div <- .xml_first(doc, "//div")
+  xml2::xml_remove(.xml_all(div, ".//style"))
   txt <- xml2::xml_text(div)
   trimws(gsub("[ \t]+\n", "\n", txt))
 }
