@@ -5469,7 +5469,8 @@ match_column_labels <- function(columns_df, codebook_vars_df) {
 # fat-finger patterns: a repeated digit (33 -> 3, 55 -> 5), a doubled/trailing
 # digit (25 -> 2 or 5), a dropped/added minus, or an extra leading digit.
 .scale_typo_of <- function(v, lo, hi) {
-  if (is.na(v) || v %in% lo:hi) return(NA_integer_)
+  # (v %in% lo:hi wrote out every whole number in the range)
+  if (is.na(v) || (v >= lo && v <= hi && (v - lo) == round(v - lo))) return(NA_integer_)
   cand <- integer(0)
   av <- abs(v)
   # The digit-manipulation candidates below (each single digit; drop the
@@ -5568,13 +5569,30 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
   if (!is.numeric(x)) return(none)
   xv <- x[!is.na(x) & !is.nan(x) & is.finite(x)]
   if (length(xv) == 0) return(none)
+  declared_num <- if (!is.null(declared)) as.numeric(declared) else numeric(0)
 
   # -- Establish the valid range: ground truth, else inferred scale ------------
   interval <- FALSE   # TRUE: valid values are the interval [lo, hi]
+  contiguous <- FALSE # TRUE: valid values are every whole number from lo to hi
+  extra <- numeric(0) # documented codes for missing data: valid, not scale points
   if (!is.null(valid_values) && length(valid_values)) {
     vv <- sort(unique(as.numeric(valid_values)))
     vv <- vv[is.finite(vv)]
     if (length(vv) == 0) return(none)
+
+    # A documented code for missing data (99 = "no answer") is a valid value,
+    # but not a point of the scale: with it among the scale points, "1, 7, 99"
+    # and "1 to 7, 99" became the scale 1-99 as soon as one value lay between
+    # 7 and 99, so a 55 was not reported. Such a code is one that is declared
+    # as missing or is in `sentinels`, and that does not continue the run of
+    # whole numbers of the other codes (in 1 to 99, the 97 to 99 are points).
+    miss_like <- vv %in% c(declared_num, sentinels)
+    run <- cumsum(c(TRUE, diff(vv) != 1))
+    detached <- miss_like & !(run %in% run[!miss_like])
+    if (any(detached) && sum(!detached) >= 2L) {
+      extra <- vv[detached]
+      vv <- vv[!detached]
+    }
 
     # Some codebooks carry only the labeled anchor points of a bounded rating
     # scale (e.g., 1/9 for a 1-9 semantic differential, or 1/5/9 when a middle
@@ -5586,25 +5604,22 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
     vv_int <- all(vv == round(vv))
     if (vv_int && length(vv) >= 2L && diff(range(vv)) >= 2L) {
       x_int <- sort(unique(xv[xv == round(xv)]))
-      has_interior <- any(x_int > min(vv) & x_int < max(vv) & !(x_int %in% vv))
-      valid_set <- if (has_interior) seq.int(min(vv), max(vv)) else vv
-    } else {
-      valid_set <- vv
+      x_int <- x_int[!x_int %in% extra]
+      contiguous <- any(x_int > min(vv) & x_int < max(vv) & !(x_int %in% vv))
     }
+    valid_set <- vv
 
     lo <- min(valid_set); hi <- max(valid_set)
+    if (!contiguous)
+      contiguous <- all(valid_set == round(valid_set)) &&
+        length(valid_set) >= 2L && all(diff(valid_set) == 1)
 
     # For contiguous non-negative rating scales, anchor a sparsely observed
     # floor to the natural start (0 when 0 is observed, otherwise 1).
-    is_contig_int <- all(valid_set == round(valid_set)) &&
-      length(valid_set) >= 2L && all(diff(valid_set) == 1)
-    if (is_contig_int && lo >= 0) {
+    if (contiguous && lo >= 0) {
       x_int <- sort(unique(xv[xv == round(xv)]))
       natural_floor <- if (0 %in% x_int) 0 else 1
-      if (lo > natural_floor && lo <= natural_floor + 2L) {
-        lo <- natural_floor
-        valid_set <- seq.int(lo, hi)
-      }
+      if (lo > natural_floor && lo <= natural_floor + 2L) lo <- natural_floor
     }
   } else if (!is.null(valid_range) && length(valid_range) == 2 &&
              all(is.finite(valid_range))) {
@@ -5613,11 +5628,19 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
     # not a set of scale points: lo:hi made 1.5, 2.5, ... and the message's
     # "%d" stopped on it (U55). Whole-number bounds keep the scale points.
     interval <- lo != round(lo) || hi != round(hi)
-    valid_set <- if (interval) c(lo, hi) else lo:hi
+    contiguous <- !interval
+    valid_set <- c(lo, hi)
   } else {
     lo <- hi <- valid_set <- NULL   # signals "run inference below"
   }
-  in_scale <- function(v) if (interval) v >= lo & v <= hi else v %in% valid_set
+  # the whole numbers from lo to hi are not written out: lo:hi for the codes
+  # 1, 7 and 99999999 took 42 seconds
+  in_scale <- function(v) {
+    ok <- if (interval) v >= lo & v <= hi
+          else if (contiguous) v >= lo & v <= hi & v == round(v)
+          else v %in% valid_set
+    ok | v %in% extra
+  }
 
   # -- Ground truth must actually explain most of the data ---------------------
   # A declared range that covers only a small slice of the column is very likely
@@ -5627,6 +5650,7 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
   if (!is.null(valid_set) && mean(in_scale(xv)) < min_ground_truth_coverage) {
     lo <- hi <- valid_set <- NULL
     interval <- FALSE
+    extra <- numeric(0)
   }
 
   if (is.null(valid_set) && !isTRUE(infer)) return(none)
@@ -5634,7 +5658,7 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
     sc <- .detect_likert_scale(xv)
     if (is.null(sc)) return(none)          # not a scale -> no range to violate
     lo <- sc$lo; hi <- sc$hi
-    valid_set <- lo:hi
+    contiguous <- TRUE
   }
 
   out <- sort(unique(xv[!in_scale(xv)]))
@@ -5643,7 +5667,6 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
                 lower = lo, upper = hi, classes = character(0)))
 
   # -- Classify each out-of-scale value ----------------------------------------
-  declared_num <- if (!is.null(declared)) as.numeric(declared) else numeric(0)
   classify <- function(v) {
     if (v %in% declared_num) return("missing")
     if (v %in% sentinels)    return("missing")

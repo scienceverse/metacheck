@@ -164,6 +164,35 @@ test_that("data_check_scale_values flags out-of-scale values and classifies them
   expect_false(data_check_scale_values(numeric(0))$problem)
 })
 
+test_that("data_check_scale_values: a documented missing-data code does not widen the scale", {
+  # a codebook that lists 1 to 7 and 99 ("no answer"): a 55 was not reported,
+  # because every whole number from 1 to 99 became valid
+  x <- c(rep(1:7, 10), 55, 99)
+  for (valid in list(c(1, 7, 99), c(1:7, 99))) {
+    r <- data_check_scale_values(x, declared = 99, valid_values = valid,
+                                 infer = FALSE)
+    expect_true(r$problem)
+    expect_equal(r$values, 55)       # the documented 99 itself is valid
+    expect_equal(c(r$lower, r$upper), c(1, 7))
+  }
+  # also when the code is not declared as missing, but is a usual one
+  r <- data_check_scale_values(x, valid_values = c(1:7, 99), infer = FALSE)
+  expect_equal(r$values, 55)
+
+  # a missing-data code that continues the scale is a scale point: 97 to 99
+  # of a 1-99 scale
+  r <- data_check_scale_values(c(rep(1:99, 2), 150), valid_values = 1:99,
+                               infer = FALSE)
+  expect_equal(r$values, 150)
+  expect_equal(c(r$lower, r$upper), c(1, 99))
+
+  # codes far apart: the whole numbers between them are not written out
+  # (this took 42 seconds and gigabytes of memory)
+  r <- data_check_scale_values(c(rep(1:7, 10), 55),
+                               valid_values = c(1, 7, 99999999))
+  expect_equal(r$values, 55)
+})
+
 test_that("data_check_constant flags constant and near-constant columns", {
   r <- data_check_constant(rep(5, 10))
   expect_true(r$problem)
