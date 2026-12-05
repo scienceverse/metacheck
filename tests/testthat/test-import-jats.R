@@ -762,3 +762,28 @@ test_that("Springer Nature's JATS: access rights are no funding statement, and a
   expect_equal(p$info$ethics_statement, "The board approved the study.")
   expect_equal(p$info$data_availability, "All data are in the paper.")
 })
+
+test_that("Europe PMC's JATS: editors in a group typed as editors are contributors, not authors (E-1)", {
+  # Europe PMC types the group, not the person:
+  # <contrib-group content-type="editor"><contrib>
+  p <- read(fmt("europepmc_cases.xml"))
+  expect_equal(p$author$family, c("Doe", "Roe"))
+  # (the reviewer is named in the decision letter)
+  expect_equal(p$contributor$family, c("Editorson", "Senior", "Reviewer"))
+  expect_equal(p$contributor$role[[1]], "Reviewing Editor")
+  expect_equal(p$contributor$role[[2]], "editor")
+  expect_equal(p$affiliation$text, "Department of Testing, University of Example, Eindhoven, Netherlands")
+
+  # an untyped contributor in an untyped group is an author, as before
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group><article-title>Test</article-title></title-group>",
+    "<contrib-group><contrib><name><surname>Lee</surname><given-names>Dana</given-names></name></contrib>",
+    "<contrib contrib-type=\"author\"><name><surname>Kim</surname><given-names>Jo</given-names></name></contrib>",
+    "<contrib contrib-type=\"editor\"><name><surname>Park</surname><given-names>Ed</given-names></name></contrib>",
+    "</contrib-group></article-meta></front>",
+    "<body><p>The text.</p></body></article>"), f)
+  p <- read(f)
+  expect_equal(p$author$family, c("Lee", "Kim"))
+  expect_equal(p$contributor$family, "Park")
+})

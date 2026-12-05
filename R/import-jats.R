@@ -919,6 +919,25 @@
           .tei_esc(raw))
 }
 
+#' Which contributors are authors
+#'
+#' A contributor is an author when its own type is "author" or absent and
+#' the group it stands in is not one of editors or reviewers. Europe PMC
+#' types the group, not the person (`<contrib-group content-type="editor">`
+#' around an untyped `<contrib>`), and its editors were read as authors.
+#'
+#' @param contribs `<contrib>` elements
+#' @returns a logical vector, one value per element
+#' @noRd
+.jats_is_author <- function(contribs) {
+  own <- tolower(xml2::xml_attr(contribs, "contrib-type"))
+  group <- vapply(contribs, \(cb) {
+    g <- xml2::xml_parent(cb)
+    tolower(paste(xml2::xml_attr(g, "content-type") %NA% "", xml2::xml_attr(g, "contrib-type") %NA% ""))
+  }, character(1))
+  (is.na(own) | own == "author") & !grepl("editor|review|referee", group)
+}
+
 #' The text of an affiliation, without its label
 #' @noRd
 .jats_aff_text <- function(aff) {
@@ -1031,7 +1050,8 @@
   aff_text <- stats::setNames(vapply(affs, .jats_aff_text, character(1)),
                               xml2::xml_attr(affs, "id"))
   corresp_email <- m1(meta_node, ".//author-notes//email | .//corresp//email")
-  contribs <- .xml_all(meta_node, ".//contrib-group/contrib[not(@contrib-type) or @contrib-type='author']")
+  contribs <- .xml_all(meta_node, ".//contrib-group/contrib")
+  contribs <- contribs[.jats_is_author(contribs)]
   authors <- vapply(contribs, \(cb) {
     nm <- .xml_first(cb, "./name | ./string-name | ./name-alternatives/name")
     if (inherits(nm, "xml_missing")) return("") # a group author
