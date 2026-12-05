@@ -459,3 +459,12 @@ test_that("a README that says it accompanies the paper counts when the first aut
   expect_equal(short("Li"), "own_this")
   expect_equal(short("Wu"), "own_this")
 })
+
+test_that("a GitHub address with capital letters in the host is read like any other", {
+  # the repository's name was not found in "https://GitHub.com/...", so the
+  # whole address, with the account's name, was searched for the author's name
+  x <- own1(source = "text", repo_type = "github", context = "Code is at the link.",
+            repo_url = c("https://github.com/smith2023/tools", "https://GitHub.com/smith2023/tools"))
+  expect_equal(x$ownership_reason[2], x$ownership_reason[1])
+  expect_equal(x$ownership[2], x$ownership[1])
+})

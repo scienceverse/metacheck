@@ -918,3 +918,14 @@ test_that("the README's variable tables are found for data files with one name i
   expect_true("### `data/scan2/study-log_data.csv`" %in% readme)
   expect_equal(sum(readme == "| rt | Reaction time in ms |  |"), 2)
 })
+
+test_that(".FAIR_repo_file_list names a file without a path by its file name", {
+  p <- withr::local_tempfile(fileext = ".json")
+  s <- data.frame(file_name = c("a.csv", "b.R"), file_path = c("data/a.csv", NA),
+                  data_type = c("data", "code"))
+  .FAIR_repo_file_list(s, "pid", p)
+  expect_equal(jsonlite::fromJSON(p)$files$file_path, c("data/a.csv", "b.R"))
+  # a table without the column
+  .FAIR_repo_file_list(s[, c("file_name", "data_type")], "pid", p)
+  expect_equal(jsonlite::fromJSON(p)$files$file_path, c("a.csv", "b.R"))
+})

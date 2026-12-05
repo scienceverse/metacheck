@@ -199,7 +199,10 @@
   hit <- match(entries$path, table_paths)
   data_type <- col(sub, "data_type")[hit]
   doc_role <- col(sub, "doc_role")[hit]
-  entries$type_txt <- ifelse(is.na(hit) | entries$is_dir, "",
+  # nothing for a file that was not classified (a table without data_type):
+  # "NA NA" was printed after it
+  entries$type_txt <- ifelse(is.na(hit) | entries$is_dir |
+                               is.na(.tree_type_label(data_type, doc_role)), "",
                              paste(.tree_type_icon(data_type, doc_role),
                                    .tree_type_label(data_type, doc_role)))
   entries$study <- ifelse(is.na(hit), "", dplyr::coalesce(col(sub, "group")[hit], ""))

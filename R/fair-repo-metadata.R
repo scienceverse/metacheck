@@ -970,10 +970,12 @@
 .FAIR_repo_file_list <- function(structure_df, pid, path) {
   col <- function(nm) structure_df[[nm]] %||% rep(NA_character_, nrow(structure_df))
   loc <- col("file_location")
+  # the file's name where it has no path (NA, which %||% does not replace)
+  path_or_name <- ifelse(is.na(col("file_path")), col("file_name"), col("file_path"))
   files <- lapply(seq_len(nrow(structure_df)), function(i) {
     size <- if (!is.na(loc[i]) && file.exists(loc[i])) file.size(loc[i]) else NA
     Filter(Negate(is.null), list(
-      file_path = col("file_path")[i] %||% col("file_name")[i],
+      file_path = path_or_name[i],
       file_size = if (!is.na(size)) size,
       data_type = col("data_type")[i]))
   })

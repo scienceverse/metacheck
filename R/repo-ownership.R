@@ -865,7 +865,8 @@
   # README that says it accompanies this paper
   first_author <- gsub("[^a-z]", "", .own_ascii(fam[1] %||% ""))
   repo_name <- tolower(ifelse(x$repo_type %in% c("github", "gitlab"),
-    sub("^(?:https?://)?(?:www\\.)?git(?:hub|lab)[^/]*/[^/]+/([^/?#]+).*$", "\\1", href, perl = TRUE), ""))
+    sub("^(?:https?://)?(?:www\\.)?git(?:hub|lab)[^/]*/[^/]+/([^/?#]+).*$", "\\1", href, perl = TRUE,
+        ignore.case = TRUE), ""))
   yr <- if (is.na(pf$year)) NA_character_ else as.character(pf$year)
   named_after <- vapply(seq_len(n), \(i) {
     fa <- first_author
