@@ -46,6 +46,10 @@
   data    = "data",
   code    = "code",
   stats   = "code",       # SPSS/SAS/Stata syntax -> code
+  # a questionnaire saved by a survey program (LimeSurvey .lss, ...) is what
+  # the participant saw; a Qualtrics .qsf is documentation by its own rule in
+  # .ext_registry, because parse_qsf() can read it as a codebook
+  survey  = "materials",
   exec    = "materials",  # exe/dll/app/... -> materials (runnable, not analytic)
   config  = "materials",  # yaml/ini/toml/... -> materials
   audio   = "materials",

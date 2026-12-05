@@ -176,3 +176,18 @@ test_that("check_file_naming() compares numbering only among the files of one fo
   # names given without folders are compared with each other, as before
   expect_equal(check_file_naming(c("fig1.png", "fig10.png"))$rule, "zero-padding")
 })
+
+test_that("the files of survey programs have the type survey", {
+  survey <- c("qsf", "lss", "lsa", "lsg", "lsq", "lsl", "sss", "mdd", "fmf", "qes", "epx")
+  expect_equal(unname(filetype(paste0("study.", survey))), rep("survey", length(survey)))
+  expect_equal(unname(filetype("Study.QSF")), "survey")
+  # one type per extension, so a join on the extension adds no rows
+  expect_false(any(duplicated(metacheck::file_types$ext)))
+
+  # in the data check a questionnaire is materials; a Qualtrics file, which
+  # parse_qsf() reads as a codebook, stays documentation
+  cl <- data_classify_files(c("study1.qsf", "study1.lss", "study1.qes"))
+  expect_equal(cl, c("documentation", "materials", "materials"))
+  # .dcf is not a survey file: RStudio writes its publishing records in it
+  expect_true(is.na(filetype("Document.dcf")))
+})

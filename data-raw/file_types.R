@@ -67,6 +67,24 @@ extensions[["font"]] <- data.frame(
 extensions[["stats"]] <- data.frame(
   ext = c( "sas", "por", "jasp", "sps", "spss", "DO", "spv", "spo")
 )
+# The file a survey program saves a questionnaire in: the questions, the answer
+# options with their codes and the flow, so both materials and a codebook. Only
+# formats with an extension of their own, each confirmed in the maker's
+# documentation; programs that save a questionnaire as .xml, .xlsx, .json or
+# .csv (SoSci Survey, formr, REDCap, XLSForm) cannot be told by the extension.
+#   qsf                 Qualtrics survey
+#   lss lsa lsg lsq lsl LimeSurvey: survey structure, survey archive (with the
+#                       responses), question group, question, label set
+#   sss                 Triple-S definition file
+#   mdd                 IBM/Unicom Data Collection questionnaire definition
+#   fmf                 CSPro forms (not its dictionary, .dcf: that extension
+#                       is also the publishing record RStudio writes, the only
+#                       .dcf files in 2,645 cached repositories)
+#   qes epx             EpiData / Epi Info questionnaire; EpiData project
+extensions[["survey"]] <- data.frame(
+  ext = c("qsf", "lss", "lsa", "lsg", "lsq", "lsl", "sss", "mdd", "fmf",
+          "qes", "epx")
+)
 
 for (nm in names(extensions)) {
   extensions[[nm]]$type <- nm
