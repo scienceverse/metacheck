@@ -665,93 +665,31 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(dataverse_url)) {
-    table <- dataverse_url
-    table$dataverse_url <- table[[id_col]]
-    # A caller passing dataverse_links()'s own output back in (the
-    # documented, normal usage) already has dataverse_host/dataverse_doi
-    # columns of its own; ids below recomputes both independently, and
-    # left joining ids onto a table that already has those names produces
-    # .x/.y-suffixed duplicates instead of plain columns -- silently
-    # breaking the SECOND join further down (by = c("dataverse_host",
-    # "dataverse_doi")), which then errors with "must be present in the
-    # data" only when a dataset isn't found (confirmed live 2026-09-19).
-    # Dropped here so ids's own recomputed values are always what flows
-    # through, never stale/duplicated ones. Same fix applied identically
-    # across every archive-*.R file sharing this table/ids/left_join shape
-    # (4tu, dataone, dryad, figshare, mendeley, reshare, zenodo).
-    table$dataverse_host <- NULL
-    table$dataverse_doi <- NULL
-  } else {
-    raw_urls <- unique(dataverse_url) |> stats::na.omit()
-    table <- data.frame(dataverse_url = raw_urls)
-  }
-
-  parsed <- .dataverse_parse(table$dataverse_url)
-  ids <- data.frame(
-    dataverse_url = table$dataverse_url,
-    dataverse_host = parsed$host,
-    dataverse_doi = parsed$doi
-  ) |> unique()
-  ids <- ids[!is.na(ids$dataverse_url), , drop = FALSE]
-  valid <- ids[!is.na(ids$dataverse_host) & !is.na(ids$dataverse_doi), , drop = FALSE]
-  # One query per DATASET, not per url: dataverse_links() routinely returns
-  # two different urls for one dataset -- the dataset.xhtml link itself plus
-  # the bare DOI its own other_dv_doi pattern finds INSIDE that same link --
-  # and `ids` (unique on url, host and doi together) keeps both, so the loop
-  # below fetched the same dataset JSON twice (measured 2026-10-13 on Harvard
-  # doi:10.7910/DVN/SVVULN). The join further down is keyed on (host, doi)
-  # alone, so every url still receives the one result.
-  valid <- valid[!duplicated(valid[, c("dataverse_host", "dataverse_doi")]), , drop = FALSE]
-
-  if (nrow(valid) == 0) {
-    ("No valid Dataverse links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "dataverse_url"))
-  }
-
-  # Only the first link's host was checked: with that host unreachable the
-  # whole call stopped, although the other hosts could be read.
-  if (!.any_host_online(valid$dataverse_host)) {
-    stop(paste(unique(valid$dataverse_host), collapse = ", "), " seems to be offline")
-  }
-
-  paste0(
-    "Starting Dataverse retrieval for ",
-    nrow(valid), " dataset",
-    ifelse(nrow(valid) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", nrow(valid))
-  for (i in seq_len(nrow(valid))) {
-    # Dataverse has no single host (see this file's own top-of-file
-    # comment), so the cache key must include the installation, not just
-    # the DOI -- the same DOI-shaped string is meaningless without it.
-    ckey <- paste(valid$dataverse_host[[i]], valid$dataverse_doi[[i]])
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("dataverse", ckey, need = "related") else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .dataverse_info(valid$dataverse_host[[i]], valid$dataverse_doi[[i]], pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("dataverse", ckey, id_info[[i]])
-    }
-  }
-
-  info <- do.call(dplyr::bind_rows, id_info)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "dataverse_url") |>
-    dplyr::left_join(info, by = c("dataverse_host", "dataverse_doi"), suffix = c("", ".dataverse"))
-
-  paste0("...Dataverse retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  # The identifiers are the installation and the DOI together: Dataverse has
+  # no single host (see this file's own top-of-file comment), so the same
+  # DOI-shaped string is meaningless without the installation, also as the
+  # name a record is stored under. One query is made per DATASET, not per
+  # url: dataverse_links() routinely returns two different urls for one
+  # dataset -- the dataset.xhtml link itself plus the bare DOI its own
+  # other_dv_doi pattern finds INSIDE that same link (measured 2026-10-13 on
+  # Harvard doi:10.7910/DVN/SVVULN); every url still receives the one result.
+  .repo_info_table(
+    dataverse_url, id_col, url_col = "dataverse_url",
+    id_name = c("dataverse_host", "dataverse_doi"),
+    id_fun = function(urls) {
+      parsed <- .dataverse_parse(urls)
+      data.frame(parsed$host, parsed$doi)
+    },
+    fetch = .dataverse_info, label = "Dataverse", unit = "dataset",
+    cache = cache, pb = pb, cache_host = "dataverse", need = "related", as_text = FALSE,
+    # Only the first link's host was checked: with that host unreachable the
+    # whole call stopped, although the other hosts could be read.
+    check = function(valid) {
+      if (!.any_host_online(valid$dataverse_host)) {
+        stop(paste(unique(valid$dataverse_host), collapse = ", "), " seems to be offline")
+      }
+    },
+    key = function(host, doi) paste(host, doi))
 }
 
 #' Retrieve info from one Dataverse dataset

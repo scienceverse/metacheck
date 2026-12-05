@@ -623,172 +623,100 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(figshare_url)) {
-    table <- figshare_url
-    table$figshare_url <- table[[id_col]]
-    # A caller passing figshare_links()'s own output back in (the
-    # documented, normal usage) already has a figshare_id column of its
-    # own; ids below recomputes it independently, and left joining ids
-    # onto a table that already has that name produces figshare_id.x/.y
-    # suffixes instead of a plain figshare_id column -- silently breaking
-    # the SECOND join further down (by = "figshare_id"), which then errors
-    # with "must be present in the data" only when an article isn't found
-    # (confirmed live 2026-09-19). Dropped here so ids's own recomputed
-    # values are always what flows through, never stale/duplicated ones.
-    # Same fix applied identically across every archive-*.R file sharing
-    # this table/ids/left_join shape (dataone, dataverse, dryad, mendeley,
-    # reshare, zenodo).
-    table$figshare_id <- NULL
-  } else {
-    # as.character() first: a list of links (a list column of a table) made
-    # data.frame() give one column per link, and the joins below stopped
-    raw_urls <- unique(as.character(figshare_url))
-    raw_urls <- raw_urls[!is.na(raw_urls)]
-    table <- data.frame(figshare_url = raw_urls)
-  }
-
-  ids <- data.frame(
-    figshare_url = table$figshare_url,
-    figshare_id = .figshare_id(table$figshare_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$figshare_url), , drop = FALSE]
-
-  # A PROJECT url (figshare.com/projects/<name>/<id>) has no article id of
-  # its own -- .figshare_id() correctly returns NA for it, since a project
-  # bundles multiple articles rather than being one. Expand each such url
-  # into one row per article the project actually contains (one project url
-  # -> N article-id rows, the same shape as if the paper had cited N
-  # separate article urls directly), via the public projects/{id}/articles
-  # endpoint. A project with zero articles, or one .figshare_project_id()
-  # fails to resolve at all, simply contributes no rows here and its url
-  # stays NA in `ids` -- reported the same way any other unresolvable
-  # Figshare link already is, not a special case.
-  unresolved <- is.na(ids$figshare_id)
-  if (any(unresolved)) {
-    project_urls <- ids$figshare_url[unresolved]
-    project_ids <- .figshare_project_id(project_urls)
-    has_project <- !is.na(project_ids)
-    if (any(has_project)) {
-      project_rows <- Map(function(url, proj_id) {
-        article_ids <- .figshare_group_articles("project", proj_id, host = host, pb = pb)
-        if (length(article_ids) == 0) return(NULL)
-        data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
-      }, project_urls[has_project], project_ids[has_project])
-      project_rows <- project_rows[!vapply(project_rows, is.null, logical(1))]
-      if (length(project_rows) > 0) {
-        # Drop the original NA-id placeholder rows for urls that just
-        # successfully expanded into real article rows, so a project ends
-        # up as N article rows, not N+1 (the extra one carrying no id, no
-        # title, no doi -- confirmed live: without this, figshare_info() on
-        # a project url returned 9 rows for an 8-article project).
-        expanded_urls <- unique(vapply(project_rows, function(r) r$figshare_url[[1]], character(1)))
-        ids <- ids[!(ids$figshare_url %in% expanded_urls & is.na(ids$figshare_id)), , drop = FALSE]
-        ids <- dplyr::bind_rows(ids, do.call(rbind, project_rows)) |> unique()
+  # The links that name no article: a project or a collection is replaced by
+  # its articles, and a DOI without a readable id is looked up
+  expand <- function(ids) {
+    unresolved <- is.na(ids$figshare_id)
+    if (any(unresolved)) {
+      project_urls <- ids$figshare_url[unresolved]
+      project_ids <- .figshare_project_id(project_urls)
+      has_project <- !is.na(project_ids)
+      if (any(has_project)) {
+        project_rows <- Map(function(url, proj_id) {
+          article_ids <- .figshare_group_articles("project", proj_id, host = host, pb = pb)
+          if (length(article_ids) == 0) return(NULL)
+          data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
+        }, project_urls[has_project], project_ids[has_project])
+        project_rows <- project_rows[!vapply(project_rows, is.null, logical(1))]
+        if (length(project_rows) > 0) {
+          # Drop the original NA-id placeholder rows for urls that just
+          # successfully expanded into real article rows, so a project ends
+          # up as N article rows, not N+1 (the extra one carrying no id, no
+          # title, no doi -- confirmed live: without this, figshare_info() on
+          # a project url returned 9 rows for an 8-article project).
+          expanded_urls <- unique(vapply(project_rows, function(r) r$figshare_url[[1]], character(1)))
+          ids <- ids[!(ids$figshare_url %in% expanded_urls & is.na(ids$figshare_id)), , drop = FALSE]
+          ids <- dplyr::bind_rows(ids, do.call(rbind, project_rows)) |> unique()
+        }
       }
     }
-  }
 
-  # A COLLECTION url (figshare.com/collections/<name>/<id>) is expanded the
-  # same way a project is, just above -- see .figshare_collection_id()'s
-  # header comment (issue #434) for why collections are a separate resource
-  # type from projects despite the identical expansion shape.
-  unresolved <- is.na(ids$figshare_id)
-  if (any(unresolved)) {
-    collection_urls <- ids$figshare_url[unresolved]
-    collection_ids <- .figshare_collection_id(collection_urls)
-    has_collection <- !is.na(collection_ids)
-    if (any(has_collection)) {
-      collection_rows <- Map(function(url, coll_id) {
-        article_ids <- .figshare_group_articles("collection", coll_id, host = host, pb = pb)
-        if (length(article_ids) == 0) return(NULL)
-        data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
-      }, collection_urls[has_collection], collection_ids[has_collection])
-      collection_rows <- collection_rows[!vapply(collection_rows, is.null, logical(1))]
-      if (length(collection_rows) > 0) {
-        expanded_urls <- unique(vapply(collection_rows, function(r) r$figshare_url[[1]], character(1)))
-        ids <- ids[!(ids$figshare_url %in% expanded_urls & is.na(ids$figshare_id)), , drop = FALSE]
-        ids <- dplyr::bind_rows(ids, do.call(rbind, collection_rows)) |> unique()
+    # A COLLECTION url (figshare.com/collections/<name>/<id>) is expanded the
+    # same way a project is, just above -- see .figshare_collection_id()'s
+    # header comment (issue #434) for why collections are a separate resource
+    # type from projects despite the identical expansion shape.
+    unresolved <- is.na(ids$figshare_id)
+    if (any(unresolved)) {
+      collection_urls <- ids$figshare_url[unresolved]
+      collection_ids <- .figshare_collection_id(collection_urls)
+      has_collection <- !is.na(collection_ids)
+      if (any(has_collection)) {
+        collection_rows <- Map(function(url, coll_id) {
+          article_ids <- .figshare_group_articles("collection", coll_id, host = host, pb = pb)
+          if (length(article_ids) == 0) return(NULL)
+          data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
+        }, collection_urls[has_collection], collection_ids[has_collection])
+        collection_rows <- collection_rows[!vapply(collection_rows, is.null, logical(1))]
+        if (length(collection_rows) > 0) {
+          expanded_urls <- unique(vapply(collection_rows, function(r) r$figshare_url[[1]], character(1)))
+          ids <- ids[!(ids$figshare_url %in% expanded_urls & is.na(ids$figshare_id)), , drop = FALSE]
+          ids <- dplyr::bind_rows(ids, do.call(rbind, collection_rows)) |> unique()
+        }
       }
     }
-  }
 
-  # A DOI under one of .figshare_doi_lookup_prefixes()'s hosts (VTechData,
-  # USDA Ag Data Commons) carries no numeric article id anywhere in its own
-  # text -- see .figshare_id()'s header comment and issue #465. Resolved
-  # here via the API's own doi= lookup instead, the same one-url-at-a-time
-  # shape as the project/collection expansions above (a bare article id, not
-  # one that bundles several, so each resolves to at most one row rather
-  # than N).
-  unresolved <- is.na(ids$figshare_id)
-  if (any(unresolved)) {
-    lookup_urls <- ids$figshare_url[unresolved]
-    lookup_dois <- .figshare_doi_lookup_doi(lookup_urls)
-    has_doi <- !is.na(lookup_dois)
-    if (any(has_doi)) {
-      resolved_ids <- vapply(lookup_dois[has_doi], function(doi) {
-        .figshare_doi_lookup(doi, host = host, pb = pb) %||% NA_character_
-      }, character(1))
-      doi_rows <- data.frame(
-        figshare_url = lookup_urls[has_doi],
-        figshare_id = resolved_ids,
-        stringsAsFactors = FALSE
-      )
-      doi_rows <- doi_rows[!is.na(doi_rows$figshare_id), , drop = FALSE]
-      if (nrow(doi_rows) > 0) {
-        expanded_urls <- unique(doi_rows$figshare_url)
-        ids <- ids[!(ids$figshare_url %in% expanded_urls & is.na(ids$figshare_id)), , drop = FALSE]
-        ids <- dplyr::bind_rows(ids, doi_rows) |> unique()
+    # A DOI under one of .figshare_doi_lookup_prefixes()'s hosts (VTechData,
+    # USDA Ag Data Commons) carries no numeric article id anywhere in its own
+    # text -- see .figshare_id()'s header comment and issue #465. Resolved
+    # here via the API's own doi= lookup instead, the same one-url-at-a-time
+    # shape as the project/collection expansions above (a bare article id, not
+    # one that bundles several, so each resolves to at most one row rather
+    # than N).
+    unresolved <- is.na(ids$figshare_id)
+    if (any(unresolved)) {
+      lookup_urls <- ids$figshare_url[unresolved]
+      lookup_dois <- .figshare_doi_lookup_doi(lookup_urls)
+      has_doi <- !is.na(lookup_dois)
+      if (any(has_doi)) {
+        resolved_ids <- vapply(lookup_dois[has_doi], function(doi) {
+          .figshare_doi_lookup(doi, host = host, pb = pb) %||% NA_character_
+        }, character(1))
+        doi_rows <- data.frame(
+          figshare_url = lookup_urls[has_doi],
+          figshare_id = resolved_ids,
+          stringsAsFactors = FALSE
+        )
+        doi_rows <- doi_rows[!is.na(doi_rows$figshare_id), , drop = FALSE]
+        if (nrow(doi_rows) > 0) {
+          expanded_urls <- unique(doi_rows$figshare_url)
+          ids <- ids[!(ids$figshare_url %in% expanded_urls & is.na(ids$figshare_id)), , drop = FALSE]
+          ids <- dplyr::bind_rows(ids, doi_rows) |> unique()
+        }
       }
     }
+
+    ids
   }
 
-  valid_ids <- unique(stats::na.omit(ids$figshare_id))
-
-  if (length(valid_ids) == 0) {
-    ("No valid Figshare links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "figshare_url"))
-  }
-
-  paste0(
-    "Starting Figshare retrieval for ",
-    length(valid_ids), " article",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_ids))
-  for (i in seq_along(valid_ids)) {
-    id <- valid_ids[[i]]
-    # host is part of the key: researchdata4tu_info() reuses this same
-    # worker against a DIFFERENT host (data.4tu.nl), whose ids are not
-    # guaranteed distinct from api.figshare.com's own id space.
-    ckey <- paste(host, id)
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("figshare", ckey, need = "related") else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .figshare_info(id, host = host, pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("figshare", ckey, id_info[[i]])
-    }
-  }
-
-  # (`error` is always a column: NA for a record that was read)
-  info <- .info_error_col(do.call(dplyr::bind_rows, id_info))
-
-  data <- table |>
-    dplyr::left_join(ids, by = "figshare_url") |>
-    dplyr::left_join(info, by = "figshare_id", suffix = c("", ".figshare"))
-
-  paste0("...Figshare retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  .repo_info_table(
+    figshare_url, id_col, url_col = "figshare_url",
+    id_name = "figshare_id", id_fun = .figshare_id,
+    fetch = function(id, pb) .figshare_info(id, host = host, pb = pb),
+    label = "Figshare", unit = "article",
+    cache = cache, pb = pb, cache_host = "figshare", need = "related",
+    ids_step = expand,
+    key = function(id) paste(host, id),
+    after = .info_error_col)
 }
 
 #' Retrieve info from one Figshare article

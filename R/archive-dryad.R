@@ -217,44 +217,17 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(dryad_url)) {
-    table <- dryad_url
-    table$dryad_url <- table[[id_col]]
-    # A caller passing dryad_links()'s own output back in (the documented,
-    # normal usage) already has a dryad_doi column of its own; ids below
-    # recomputes it independently, and left joining ids onto a table that
-    # already has that name produces dryad_doi.x/.y suffixes instead of a
-    # plain dryad_doi column -- silently breaking the SECOND join further
-    # down (by = "dryad_doi"), which then errors with "must be present in
-    # the data" only when a dataset isn't found (confirmed live 2026-09-19).
-    # Dropped here so ids's own recomputed values are always what flows
-    # through, never stale/duplicated ones. Same fix applied identically
-    # across every archive-*.R file sharing this table/ids/left_join shape
-    # (dataone, dataverse, figshare, mendeley, reshare, zenodo).
-    table$dryad_doi <- NULL
-  } else {
-    # as.character() first: a list of links (a list column of a table) made
-    # data.frame() give one column per link, and the joins below stopped
-    raw_urls <- unique(as.character(dryad_url))
-    raw_urls <- raw_urls[!is.na(raw_urls)]
-    table <- data.frame(dryad_url = raw_urls)
-  }
-
-  ids <- data.frame(
-    dryad_url = table$dryad_url,
-    dryad_doi = .dryad_doi(table$dryad_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$dryad_url), , drop = FALSE]
-
   # A sharing link carries no DOI; ask Dryad where it leads (#484). One that
   # leads nowhere keeps its reason, which repo_check reports.
   share_error <- character(0)
-  is_share <- is.na(ids$dryad_doi) & !is.na(.dryad_share_token(ids$dryad_url))
-  for (k in which(is_share)) {
-    res <- .dryad_share_doi(ids$dryad_url[[k]])
-    ids$dryad_doi[[k]] <- res$doi
-    if (!is.na(res$error)) share_error[[ids$dryad_url[[k]]]] <- res$error
+  follow_share <- function(ids) {
+    is_share <- is.na(ids$dryad_doi) & !is.na(.dryad_share_token(ids$dryad_url))
+    for (k in which(is_share)) {
+      res <- .dryad_share_doi(ids$dryad_url[[k]])
+      ids$dryad_doi[[k]] <- res$doi
+      if (!is.na(res$error)) share_error[[ids$dryad_url[[k]]]] <<- res$error
+    }
+    ids
   }
   add_share_error <- function(d) {
     if (length(share_error) == 0) return(d)
@@ -264,58 +237,18 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     d
   }
 
-  valid_dois <- unique(stats::na.omit(ids$dryad_doi))
-
-  if (length(valid_dois) == 0) {
-    ("No valid Dryad links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(add_share_error(dplyr::left_join(table, ids, by = "dryad_url")))
-  }
-
-  paste0(
-    "Starting Dryad retrieval for ",
-    length(valid_dois), " dataset",
-    ifelse(length(valid_dois) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_dois))
-  for (i in seq_along(valid_dois)) {
-    doi <- valid_dois[[i]]
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("dryad", doi, need = "related") else NULL
-    # A listing stored before the paging fix (0.3.3.1) has no `files_total`:
-    # it holds only Dryad's first page of 20 files, so it is not reused, and
-    # Dryad is asked again (#506). Neither is one marked incomplete.
-    if (!is.null(cached) && (!"files_total" %in% names(cached) ||
-                             isTRUE(cached$files_incomplete)))
-      cached <- NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .dryad_info(doi, pb = pb)
-      # An incomplete listing (see .dryad_list_files()) is not cached: a
-      # cached copy would be replayed on every later run, turning a page
-      # that failed once into files that are never seen again.
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]) &&
-          !isTRUE(id_info[[i]]$files_incomplete))
-        .repo_info_cache_put("dryad", doi, id_info[[i]])
-    }
-  }
-
-  info <- do.call(dplyr::bind_rows, id_info)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "dryad_url") |>
-    dplyr::left_join(info, by = "dryad_doi", suffix = c("", ".dryad"))
-  data <- add_share_error(data)
-
-  paste0("...Dryad retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  # A listing stored before `files_total` existed has the first page of
+  # files only, and one marked incomplete is asked for again; an incomplete
+  # listing is not stored
+  .repo_info_table(
+    dryad_url, id_col, url_col = "dryad_url",
+    id_name = "dryad_doi", id_fun = .dryad_doi,
+    fetch = .dryad_info, label = "Dryad", unit = "dataset",
+    cache = cache, pb = pb, cache_host = "dryad", need = "related",
+    ids_step = follow_share,
+    stored_ok = function(record) "files_total" %in% names(record) && !isTRUE(record$files_incomplete),
+    store_ok = function(record) !isTRUE(record$files_incomplete),
+    finish = add_share_error)
 }
 
 #' Retrieve info from one Dryad dataset

@@ -137,64 +137,116 @@ repo_info_cache_clear <- function() {
   info
 }
 
-# The part zenodo_info(), reshare_info() and mendeley_info() share: from the
-# links given to one row per link with the record's information.
+# The part the *_info() functions share: from the links given to one row per
+# link with the record's information.
 #
 # `x` is a vector or list of links, or a table with the links in column
-# `id_col`. A table keeps its columns; a vector is read as text, once per
-# link, without NA (a list too: a list column given to data.frame() makes one
-# column per link). A table that already has a column named `id_name` (the
+# `id_col`. A table keeps its columns. A vector is used once per link,
+# without NA; with `as_text` it is read as text first (a list too: a list
+# column given to data.frame() makes one column per link).
+#
+# With `id_name` the links are turned into identifiers: `id_fun` gives the
+# identifier of each link (a vector, or for several names in `id_name` a data
+# frame with a column for each), the result gets the link in the column
+# `url_col` and the identifiers in `id_name`, and the records are joined by
+# the identifiers. A table that already has a column named in `id_name` (the
 # *_links() functions give one) loses it first: the identifiers are worked
 # out again here, and joining them to a table that has that name gave
 # <id>.x and <id>.y columns, on which the second join stopped when a record
-# was not found.
+# was not found. Without `id_name` the link itself is the identifier: the
+# table is left as it is, and the records are joined by `url_col` to its
+# column of links.
 #
-# `url_col` and `id_name` name the link and identifier columns of the result,
-# `id_fun` gives the identifier of each link, `fetch(id, pb = pb)` the one-row
-# table of one record. `label` and `unit` are the words for the progress
-# text. With `cache = TRUE` a record is read from and written to the stored
-# listings under `cache_host` (see .repo_info_cache_get(); `need` names
-# columns a stored record must have); a failed lookup is not stored.
-.repo_info_table <- function(x, id_col, url_col, id_name, id_fun, fetch, label, unit,
-                             cache, pb, cache_host, need = NULL) {
-  if (is.data.frame(x)) {
-    table <- x
-    table[[url_col]] <- table[[id_col]]
-    table[[id_name]] <- NULL
-  } else {
-    raw_urls <- unique(as.character(x))
-    table <- stats::setNames(data.frame(raw_urls[!is.na(raw_urls)]), url_col)
-  }
+# `fetch(<identifiers>, pb = pb)` gives the one-row table of one record.
+# `label` and `unit` are the words for the progress text. With `cache = TRUE`
+# a record is read from and written to the stored listings under
+# `cache_host` (see .repo_info_cache_get(); `need` names columns a stored
+# record must have); a failed lookup is not stored.
+#
+# What differs between platforms is given as a function, each optional:
+# * `ids_step(ids)` returns the table of links and identifiers after a step
+#   of its own between working out the identifiers and reading the records
+#   (Figshare lists the articles of a project, Dryad follows a sharing link);
+# * `check(valid)` is called with the identifiers that will be read, before
+#   the first is read (it stops when none of their hosts answers);
+# * `key(<identifiers>)` gives the name a record is stored under (default:
+#   the identifier), NA for a record that is not stored; a stored record of
+#   a link that is its own identifier gets that link in `url_col`;
+# * `stored_ok(record)` says whether a stored record may be used, and
+#   `store_ok(record)` whether a record that was read may be stored;
+# * `after(info)` is applied to the records before they are joined;
+# * `finish(data)` is applied to the result, also when no link was valid.
+# `suffix` is added to a record's column that the given table has too.
+.repo_info_table <- function(x, id_col, url_col, fetch, label, unit, cache, pb, cache_host,
+                             id_name = NULL, id_fun = NULL, need = NULL, as_text = TRUE,
+                             ids_step = NULL, check = NULL, key = NULL,
+                             stored_ok = NULL, store_ok = NULL, after = NULL,
+                             finish = NULL, suffix = paste0(".", cache_host)) {
+  say <- function(...) pb$tick(0, tokens = list(what = paste0(...)))
+  done <- function(data) if (is.null(finish)) data else finish(data)
+  by_link <- is.null(id_name)
 
-  ids <- unique(stats::setNames(
-    data.frame(table[[url_col]], id_fun(table[[url_col]])),
-    c(url_col, id_name)))
-  ids <- ids[!is.na(ids[[url_col]]), , drop = FALSE]
-  valid_ids <- unique(stats::na.omit(ids[[id_name]]))
+  if (by_link) {
+    input <- .info_links_input(x, id_col, url_col)
+    valid <- input$valid
+    # the identifier(s) of each record, as the arguments of fetch() and key()
+    valid_ids <- lapply(valid, list)
+  } else {
+    if (is.data.frame(x)) {
+      table <- x
+      table[[url_col]] <- table[[id_col]]
+      for (name in id_name) table[[name]] <- NULL
+    } else if (as_text) {
+      raw_urls <- unique(as.character(x))
+      table <- stats::setNames(data.frame(raw_urls[!is.na(raw_urls)]), url_col)
+    } else {
+      raw_urls <- unique(x) |> stats::na.omit()
+      table <- do.call(data.frame, stats::setNames(list(raw_urls), url_col))
+    }
+
+    id_values <- id_fun(table[[url_col]])
+    id_values <- stats::setNames(if (is.data.frame(id_values)) as.list(id_values) else list(id_values), id_name)
+    ids <- unique(do.call(data.frame, c(stats::setNames(list(table[[url_col]]), url_col), id_values)))
+    ids <- ids[!is.na(ids[[url_col]]), , drop = FALSE]
+    if (!is.null(ids_step)) ids <- ids_step(ids)
+    # one lookup per record, not per link: two links may name one record
+    valid <- unique(ids[stats::complete.cases(ids[id_name]), id_name, drop = FALSE])
+    valid_ids <- lapply(seq_len(nrow(valid)), \(i) unname(as.list(valid[i, , drop = FALSE])))
+  }
 
   if (length(valid_ids) == 0) {
-    pb$tick(0, tokens = list(what = paste("No valid", label, "links")))
-    return(dplyr::left_join(table, ids, by = url_col))
+    say("No valid ", label, " links")
+    return(done(if (by_link) input$table else dplyr::left_join(table, ids, by = url_col)))
   }
+  if (!is.null(check)) check(valid)
 
-  pb$tick(0, tokens = list(what = paste0(
-    "Starting ", label, " retrieval for ", length(valid_ids), " ", unit,
-    ifelse(length(valid_ids) == 1, "", "s"), "...")))
+  say("Starting ", label, " retrieval for ", length(valid_ids), " ", unit,
+      ifelse(length(valid_ids) == 1, "", "s"), "...")
 
   id_info <- lapply(valid_ids, function(id) {
-    cached <- if (isTRUE(cache)) .repo_info_cache_get(cache_host, id, need = need) else NULL
-    if (!is.null(cached)) return(cached)
-    res <- fetch(id, pb = pb)
-    if (isTRUE(cache) && .repo_info_ok(res)) .repo_info_cache_put(cache_host, id, res)
+    ckey <- if (is.null(key)) id[[1]] else do.call(key, id)
+    stored <- isTRUE(cache) && !is.na(ckey)
+    cached <- if (stored) .repo_info_cache_get(cache_host, ckey, need = need) else NULL
+    if (!is.null(cached) && !is.null(stored_ok) && !stored_ok(cached)) cached <- NULL
+    if (!is.null(cached)) {
+      if (by_link && !is.null(key)) cached[[url_col]] <- id[[1]]
+      return(cached)
+    }
+    res <- do.call(fetch, c(id, list(pb = pb)))
+    if (stored && .repo_info_ok(res) && (is.null(store_ok) || store_ok(res)))
+      .repo_info_cache_put(cache_host, ckey, res)
     res
   })
 
-  data <- table |>
-    dplyr::left_join(ids, by = url_col) |>
-    dplyr::left_join(dplyr::bind_rows(id_info), by = id_name,
-                     suffix = c("", paste0(".", cache_host)))
+  info <- dplyr::bind_rows(id_info)
+  if (!is.null(after)) info <- after(info)
+  data <- if (by_link) .info_links_join(input, info, url_col, suffix) else
+    table |>
+      dplyr::left_join(ids, by = url_col) |>
+      dplyr::left_join(info, by = id_name, suffix = c("", suffix))
+  data <- done(data)
 
-  pb$tick(0, tokens = list(what = paste0("...", label, " retrieval complete!")))
+  say("...", label, " retrieval complete!")
 
   data
 }

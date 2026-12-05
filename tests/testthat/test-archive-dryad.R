@@ -379,3 +379,72 @@ test_that("dryad_links keeps a hyphen inside a newer Dryad DOI (#634)", {
   expect_equal(obs$href, "https://doi.org/10.15146/5xcp-0d46")
   expect_equal(unname(obs$dryad_doi), "10.15146/5xcp-0d46")
 })
+
+test_that(".repo_info_table: several identifiers, and the steps a platform gives as functions (A1-15)", local({
+  withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
+  said <- character(0)
+  bar <- list(tick = function(n, tokens) said <<- c(said, tokens$what))
+  asked <- character(0)
+  # links "host/id"; the record of a host and an id
+  ids_of <- function(urls) data.frame(sub("/.*$", "", urls), ifelse(grepl("/", urls), sub("^.*/", "", urls), NA))
+  fetch <- function(host, id, pb) {
+    asked <<- c(asked, paste(host, id))
+    out <- data.frame(the_host = host, the_id = id, title = paste("T", id), n = nchar(id))
+    if (id == "gone") out$error <- "unfound"
+    out
+  }
+  run <- function(x, ...) .repo_info_table(
+    x, 1, url_col = "the_url", id_name = c("the_host", "the_id"), id_fun = ids_of, fetch = fetch,
+    label = "Test", unit = "record", cache = TRUE, pb = bar, cache_host = "testhost", ...)
+
+  # two links of one record are read once; NA is left out of a vector
+  got <- run(c("h1/a", "h1/a", "h2/a", NA, "h1/gone", "nothing"), as_text = FALSE,
+             key = function(host, id) paste(host, id))
+  expect_equal(asked, c("h1 a", "h2 a", "h1 gone"))
+  # (a vector that is not read as text keeps the note of na.omit(), as before)
+  expect_equal(as.vector(got$the_url), c("h1/a", "h2/a", "h1/gone", "nothing"))
+  expect_equal(got$title, c("T a", "T a", "T gone", NA))
+  expect_equal(got$error, c(NA, NA, "unfound", NA))
+  expect_equal(said, c("Starting Test retrieval for 3 records...", "...Test retrieval complete!"))
+  # stored under the name `key` gives; the record that failed is not stored
+  expect_setequal(list.files(getOption("metacheck.repo_info_cache.dir")),
+                  c("testhost_h1_a.rds", "testhost_h2_a.rds"))
+
+  # stored records are used; `stored_ok` refuses one, `store_ok` keeps the
+  # new answer out of the store
+  asked <- character(0)
+  got <- run(c("h1/a", "h2/a"), key = function(host, id) paste(host, id),
+             stored_ok = function(record) record$the_host != "h2", store_ok = function(record) FALSE)
+  expect_equal(asked, "h2 a")
+  expect_equal(got$title, c("T a", "T a"))
+
+  # `ids_step` changes the identifiers before the records are read, `check`
+  # sees the identifiers that will be read, `after` the records, `finish`
+  # the result, and `suffix` names a record's column the table has too
+  asked <- character(0)
+  seen <- NULL
+  got <- run(data.frame(link = c("h3/x", "h3/y"), title = c("own 1", "own 2"), the_id = "old"),
+             key = function(host, id) NA,
+             ids_step = function(ids) { ids$the_id[ids$the_id == "y"] <- "z"; ids },
+             check = function(valid) seen <<- valid,
+             after = function(info) { info$extra <- "e"; info },
+             finish = function(data) { data$done <- TRUE; data },
+             suffix = ".rec")
+  expect_equal(asked, c("h3 x", "h3 z"))
+  expect_equal(seen$the_id, c("x", "z"))
+  expect_equal(names(got), c("link", "title", "the_url", "the_host", "the_id", "title.rec", "n", "extra", "done"))
+  expect_equal(got$the_id, c("x", "z"))
+  expect_equal(got$title.rec, c("T x", "T z"))
+  # a key of NA: nothing is stored
+  expect_false(any(grepl("h3", list.files(getOption("metacheck.repo_info_cache.dir")))))
+
+  # `check` can stop the call before a record is read; `finish` is applied
+  # also when no link names a record
+  asked <- character(0)
+  expect_error(run("h4/a", check = function(valid) stop("the host seems to be offline")), "offline")
+  expect_length(asked, 0)
+  said <- character(0)
+  got <- run(c("nothing", NA), finish = function(data) { data$done <- TRUE; data })
+  expect_equal(got, data.frame(the_url = "nothing", the_host = "nothing", the_id = NA, done = TRUE))
+  expect_equal(said, "No valid Test links")
+}))
