@@ -1042,7 +1042,14 @@ zenodo_upload <- function(folders,
     ## publish, only when explicitly asked ----
     doi <- dep$metadata$prereserve_doi$doi %||% NA_character_
     published <- FALSE
-    if (isTRUE(publish) && isTRUE(meta_ok)) {
+    # a record with a file missing is left as a draft: publishing cannot be
+    # undone on Zenodo, and a draft can still be completed or deleted
+    all_uploaded <- uploaded == length(file_lists[[i]])
+    if (isTRUE(publish) && isTRUE(meta_ok) && !all_uploaded) {
+      warning(sprintf("%s was left as a draft, because not every file was uploaded.",
+                      basename(folder)), call. = FALSE)
+    }
+    if (isTRUE(publish) && isTRUE(meta_ok) && all_uploaded) {
       pub <- tryCatch({
         resp <- httr2::request(sprintf("%s/deposit/depositions/%s/actions/publish",
                                        api, dep_id)) |>

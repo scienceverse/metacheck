@@ -251,3 +251,35 @@ test_that("zenodo_upload(as_zip = TRUE) leaves skipped files out of the zip (U47
   expect_equal(utils::unzip(zf, list = TRUE)$Name, "Study/data.csv")
   expect_equal(res$files_skipped, 1L)
 })
+
+
+test_that("zenodo_upload(publish = TRUE) leaves a record with a failed file as a draft (A2-1)", {
+  withr::local_options(metacheck.zenodo.pat.sandbox = "fake-token")
+  folder <- file.path(withr::local_tempdir(), "Study")
+  dir.create(folder)
+  writeLines("a", file.path(folder, "a.csv"))
+  writeLines("b", file.path(folder, "b.csv"))
+  asked <- character(0)
+  httr2::local_mocked_responses(function(req) {
+    asked <<- c(asked, req$url)
+    create <- grepl("deposit/depositions$", req$url)
+    body <- if (create)
+      '{"id": 1, "links": {"bucket": "https://sandbox.zenodo.org/api/files/b1"}, "metadata": {}}'
+    else '{"id": 1, "links": {}, "metadata": {}}'
+    status <- if (grepl("b.csv", req$url, fixed = TRUE)) 500 else if (create) 201 else 200
+    httr2::response(status, headers = list(`Content-Type` = "application/json"),
+                    body = charToRaw(body))
+  })
+  warned <- character(0)
+  res <- withCallingHandlers(
+    suppressMessages(zenodo_upload(folder, ask = FALSE, as_zip = FALSE, publish = TRUE)),
+    warning = function(w) {
+      warned <<- c(warned, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+  expect_true(any(grepl("failed to upload", warned)))
+  expect_true(any(grepl("left as a draft", warned)))
+  expect_false(any(grepl("actions/publish", asked)))
+  expect_false(res$published)
+  expect_equal(res$files_uploaded, 1L)
+})
