@@ -369,7 +369,9 @@ figshare_links <- function(paper) {
     paste0("(?:", host_regex, ")/articles/(?:dataset|[a-z]+)/[^/]+/([0-9]+)"),
     paste0("(?:", host_regex, ")/articles/[^/]+/([0-9]+)"),
     paste0("(?:", host_regex, ")/articles/([0-9]+)"),
-    "ndownloader\\.figshare\\.com/files/([0-9]+)",
+    # ndownloader.figshare.com/files/<n> is not read: <n> is the number of a
+    # file, not of an article, and was asked for as /v2/articles/<n>. Such a
+    # link is reported as a Figshare link that could not be resolved.
     # Anchored on a non-digit boundary after the id (a following "." or
     # ".vN", or end-of-string), not end-of-string alone: a trailing
     # sentence period from ordinary prose ("...19095317.v1.") is common

@@ -46,6 +46,7 @@ test_that(".figshare_id", {
     "https://figshare.com/articles/18093368",
     "https://doi.org/10.6084/m9.figshare.18093368",
     "10.6084/m9.figshare.18093368.v1",
+    # a file's download address: 12345 is a file number, not an article (A2-7)
     "https://ndownloader.figshare.com/files/12345",
     "https://figshare.com/projects/some_project/133332",  # project, not an article
     "https://figshare.com/s/5e01cc0cae4cf3e2e14f",         # share link, opaque hash
@@ -85,7 +86,7 @@ test_that(".figshare_id", {
   ids <- .figshare_id(figshare_url)
   expect_equal(unname(ids), c(
     "18093368", "18093368", "18093368", "18093368", "18093368",
-    "12345", NA, NA, NA, NA,
+    NA, NA, NA, NA, NA,
     "6934484", "19095317", "14122688", "14618526",
     "25808182", "13712533"
   ))
