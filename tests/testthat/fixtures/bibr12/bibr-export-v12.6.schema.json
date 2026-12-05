@@ -436,6 +436,21 @@
             "null"
           ]
         },
+        "relation": {
+          "default": null,
+          "description": "What the cited work is to the paper, when the input declares it: 'supplements' for the paper's own data, code or materials cited in the reference list (JATS specific-use 'isSupplementedBy', a data citation), 'preprint' for the paper's own preprint, 'other'. Omitted when the input declares nothing.",
+          "enum": [
+            "supplements",
+            "preprint",
+            "other",
+            null
+          ],
+          "title": "Relation",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "series": {
           "default": null,
           "description": "Book or report series.",
@@ -2081,6 +2096,15 @@
       "additionalProperties": false,
       "description": "One figure.",
       "properties": {
+        "alt_text": {
+          "default": null,
+          "description": "The figure's text alternative (a description for screen readers) as the input gives it (JATS alt-text). Omitted when absent.",
+          "title": "Alt Text",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "caption": {
           "default": null,
           "description": "Caption as printed, starting with its label when one is printed ('Figure 2. Mean ratings\u2026').",
@@ -2101,6 +2125,15 @@
           "description": "The whole figure as a data URI naming its media type (data:image/jpeg;base64,...); a figure detected as several panel crops is composited from them, with white between panels. Null unless images are requested.",
           "pattern": "^data:[a-z]+/[a-z0-9.+-]+;base64,",
           "title": "Image",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image_file": {
+          "default": null,
+          "description": "The name of the figure's image file as the input gives it (JATS graphic xlink:href, e.g. 'pone.0123456.g001.tif'), with which it can be found among the article's files. Omitted when absent.",
+          "title": "Image File",
           "type": [
             "string",
             "null"
@@ -2281,6 +2314,15 @@
           "minimum": 1,
           "title": "Funding Id",
           "type": "integer"
+        },
+        "recipients": {
+          "default": [],
+          "description": "Names of the award's recipients as the input declares them (JATS principal-award-recipient). Omitted when empty.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Recipients",
+          "type": "array"
         }
       },
       "required": [
@@ -2688,6 +2730,25 @@
             "null"
           ]
         },
+        "accepted_date": {
+          "default": null,
+          "description": "When the paper was accepted, in the same form. Omitted when absent.",
+          "pattern": "^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$",
+          "title": "Accepted Date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ai_statement": {
+          "default": null,
+          "description": "Statement on the use of generative AI in the research or the writing, as printed. Omitted when absent.",
+          "title": "Ai Statement",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "article_type": {
           "default": null,
           "description": "The publisher's own article type, as the input declares it (JATS article-type), lowercase, e.g. 'research-article' or 'correction'. paper_type is bibr's own classification. Omitted when the input declares none.",
@@ -2715,6 +2776,33 @@
             "null"
           ]
         },
+        "copyright_holder": {
+          "default": null,
+          "description": "Copyright holder, as declared. Omitted when absent.",
+          "title": "Copyright Holder",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "copyright_statement": {
+          "default": null,
+          "description": "Copyright statement, as printed. Omitted when absent.",
+          "title": "Copyright Statement",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "copyright_year": {
+          "default": null,
+          "description": "Copyright year, as declared. Omitted when absent.",
+          "title": "Copyright Year",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "data_availability": {
           "default": null,
           "description": "Data-availability statement text, as printed.",
@@ -2739,6 +2827,16 @@
           "title": "Ethics Statement",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "figure_count": {
+          "default": null,
+          "description": "Figure count the input declares. Omitted when absent.",
+          "minimum": 0,
+          "title": "Figure Count",
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -2906,6 +3004,25 @@
             "null"
           ]
         },
+        "open_practices_statement": {
+          "default": null,
+          "description": "Open-practices statement, as printed: which data, materials and preregistrations are shared and where (Psychological Science's 'Open Practices'). data_availability holds a data-availability statement of its own. Omitted when absent.",
+          "title": "Open Practices Statement",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page_count": {
+          "default": null,
+          "description": "Page count the input declares. Omitted when absent.",
+          "minimum": 0,
+          "title": "Page Count",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "paper_type": {
           "default": null,
           "description": "Paper type from bibr's classifier; null when not classified. Its confidence is extraction.diagnostics.paper_classification.paper_type_confidence.",
@@ -2973,6 +3090,55 @@
             "null"
           ]
         },
+        "received_date": {
+          "default": null,
+          "description": "When the journal received the manuscript, as ISO 8601 (YYYY, YYYY-MM or YYYY-MM-DD), as precise as the input gives it. Omitted when absent.",
+          "pattern": "^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$",
+          "title": "Received Date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ref_count": {
+          "default": null,
+          "description": "Reference count the input declares. Omitted when absent.",
+          "minimum": 0,
+          "title": "Ref Count",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "revised_date": {
+          "default": null,
+          "description": "When the last revision was received, in the same form. Omitted when absent.",
+          "pattern": "^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$",
+          "title": "Revised Date",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "significance_statement": {
+          "default": null,
+          "description": "A statement of the paper's relevance or public significance, as printed ('Statement of Relevance', 'Public Significance Statement'). Omitted when absent.",
+          "title": "Significance Statement",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "table_count": {
+          "default": null,
+          "description": "Table count the input declares. Omitted when absent.",
+          "minimum": 0,
+          "title": "Table Count",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "title": {
           "description": "Paper title; null when none was found.",
           "title": "Title",
@@ -2996,6 +3162,16 @@
           "title": "Volume",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "word_count": {
+          "default": null,
+          "description": "Word count the input declares. Omitted when absent.",
+          "minimum": 0,
+          "title": "Word Count",
+          "type": [
+            "integer",
             "null"
           ]
         }
@@ -3961,6 +4137,72 @@
       "title": "RegionExport",
       "type": "object"
     },
+    "RelatedExport": {
+      "additionalProperties": false,
+      "description": "One work the input declares related to the paper: the article a\ncorrection corrects or a retraction retracts, a commentary's target, the\npaper's preprint, a companion article, a peer-review report.",
+      "properties": {
+        "doi": {
+          "default": null,
+          "description": "The related work's DOI, bare and lowercase.",
+          "pattern": "^10\\.[0-9]{4,9}/[^\\sA-Z]+$",
+          "title": "Doi",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "related_id": {
+          "description": "Primary key; 1-based position in document order.",
+          "minimum": 1,
+          "title": "Related Id",
+          "type": "integer"
+        },
+        "relation": {
+          "description": "What the related work is to the paper: 'corrects' (the paper is a correction of it), 'retracts', 'expression_of_concern_for', 'comments_on', 'replies_to', 'companion', 'preprint' (the paper's preprint), 'peer_review' (a review of the paper), 'supplement', 'other'.",
+          "enum": [
+            "corrects",
+            "retracts",
+            "expression_of_concern_for",
+            "comments_on",
+            "replies_to",
+            "companion",
+            "preprint",
+            "peer_review",
+            "supplement",
+            "other"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "title": {
+          "default": null,
+          "description": "The related work's title, as printed.",
+          "title": "Title",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "default": null,
+          "description": "The related work's URL.",
+          "title": "Url",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "related_id",
+        "relation",
+        "doi",
+        "url",
+        "title"
+      ],
+      "title": "RelatedExport",
+      "type": "object"
+    },
     "ReviewExport": {
       "additionalProperties": false,
       "description": "One peer-review document published with the paper: a decision letter,\nreferee report, author response or assessment. Its paragraphs are in\n``review_text[]``, never in ``text[]``.",
@@ -4572,6 +4814,16 @@
           },
           "title": "Contents",
           "type": "array"
+        },
+        "header_rows": {
+          "default": null,
+          "description": "How many of the first rows of contents are header rows, as the input marks them (a JATS or HTML thead). Omitted when the input does not mark them; contents' first row is the header then.",
+          "minimum": 1,
+          "title": "Header Rows",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "html": {
           "default": null,
@@ -5484,6 +5736,18 @@
       "minLength": 1,
       "title": "Paper Id",
       "type": "string"
+    },
+    "related": {
+      "default": null,
+      "description": "Works the input declares related: corrected or retracted articles, the preprint, companions, peer-review reports. Omitted when it declares none.",
+      "items": {
+        "$ref": "#/$defs/RelatedExport"
+      },
+      "title": "Related",
+      "type": [
+        "array",
+        "null"
+      ]
     },
     "review": {
       "default": null,

@@ -400,8 +400,6 @@
     out <- .bibr12_df(columns, .bibr12_cols[[tbl]], n = NROW(df))
     # a 12.0 export has none of the 12.6 columns: its strict schema rejects them
     if (identical(version, "12.0")) out <- out[setdiff(names(out), .bibr12_v126$cols[[tbl]])]
-    # nor has a 12.6 export the columns only metacheck keeps
-    if (identical(version, "12.6")) out <- out[setdiff(names(out), .bibr12_metacheck_only$cols[[tbl]])]
     out
   })
 
@@ -471,9 +469,6 @@
   if (identical(version, "12.0")) {
     metadata <- metadata[setdiff(names(metadata), .bibr12_v126$cols$metadata)]
   }
-  if (identical(version, "12.6")) {
-    metadata <- metadata[setdiff(names(metadata), .bibr12_metacheck_only$cols$metadata)]
-  }
 
   # bibr's input formats; another (a publisher's own XML, "xml") is written
   # as "unknown", as the paper keeps it
@@ -515,9 +510,10 @@
     ),
     tables[c("author", "affiliation", "funding", "text", "section", "url",
              "bib", "xref", "figure", "table", "footnote", "eq",
-             # in bibr's order; .bibr12_metacheck_only$tables are left out
+             # in bibr's order
              if (identical(version, "12.6")) {
-               c("supplement", "subject", "contributor", "review", "review_text")
+               c("supplement", "subject", "related", "contributor", "review",
+                 "review_text")
              },
              "metadata_match", "affiliation_match", "funding_match",
              "bib_match")],
@@ -525,9 +521,10 @@
   )
 }
 
-# What metacheck reads beyond bibr export schema 12.0: the columns of existing
-# tables (and of the metadata), and the new tables, in the order bibr writes
-# them. A 12.0 export leaves all of them out.
+# What bibr export schema 12.6 added to 12.0: the columns of existing tables
+# (and of the metadata), and the new tables. A 12.0 export leaves all of them
+# out; a 12.6 export writes them all, so a paper read from a publisher's XML,
+# written and read back, keeps everything metacheck read from it.
 .bibr12_v126 <- list(
   cols = list(
     metadata = c("title_formatted", "abstract_formatted",
@@ -545,26 +542,6 @@
   ),
   tables = c("subject", "related", "contributor", "supplement", "review",
              "review_text")
-)
-
-# What a publisher's XML declares that bibr export schema 12.6 has no place
-# for: metacheck keeps it on the paper it reads, and leaves it out of the 12.6
-# export it writes, whose strict schema rejects unknown keys. Everything else
-# in .bibr12_v126 is in bibr's 12.6 schema
-# (https://bibr.org/schema/bibr-export-v12.schema.json).
-.bibr12_metacheck_only <- list(
-  cols = list(
-    metadata = c("received_date", "revised_date", "accepted_date",
-                 "copyright_statement", "copyright_holder", "copyright_year",
-                 "significance_statement", "ai_statement",
-                 "open_practices_statement", "word_count", "figure_count",
-                 "table_count", "ref_count", "page_count"),
-    funding = "recipients",
-    bib = "relation",
-    figure = c("alt_text", "image_file"),
-    table = "header_rows"
-  ),
-  tables = "related"
 )
 
 #' Normalize DOIs for bibr 12.x: bare and lowercase, NA when not a DOI
