@@ -141,12 +141,18 @@ explain_error <- function(msg) {
       "interrupted or timed out). Please try again in a few minutes."))
   }
   m <- tolower(msg)
+  # A status number counts only next to the word HTTP or status ("HTTP 413",
+  # "Status: 500"): searched for anywhere, the digits were also found in the
+  # name of a temporary file or in a size, and gave wrong advice.
+  status <- function(codes) {
+    grepl(sprintf("(http|status)[^0-9]{0,12}(%s)([^0-9]|$)", codes), m)
+  }
   if (grepl("reached.*time limit|timeout|timed out", m)) {
     return(paste0("The server took too long and stopped this report. This ",
       "usually means a very large PDF or a slow external service. Please try ",
       "again in a few minutes, or with a smaller PDF."))
   }
-  if (grepl("entity too large|payload too large|413|maximum upload", m)) {
+  if (grepl("entity too large|payload too large|maximum upload", m) || status("413")) {
     return(sprintf(paste0("Your PDF is too large to process (the limit is %d MB). ",
       "Please upload a smaller PDF -- for example, remove large embedded images, ",
       "or upload only the manuscript text."), MAX_UPLOAD_MB))
@@ -156,7 +162,7 @@ explain_error <- function(msg) {
       "Please try again in a few minutes, or switch the conversion server in ",
       "the Options tab."))
   }
-  if (grepl("internal server error|500|bad request|400|unprocessable", m)) {
+  if (grepl("internal server error|bad request|unprocessable", m) || status("500|400")) {
     return(paste0("Your PDF could not be converted. It may be scanned (image-only, ",
       "with no selectable text), password-protected, corrupted, or not a real ",
       "PDF. Please upload a text-based PDF of the manuscript."))
@@ -165,7 +171,7 @@ explain_error <- function(msg) {
     return(paste0("No readable PDF was found in your upload. Please make sure ",
       "you selected a valid .pdf file and try again."))
   }
-  if (grepl("api[_ ]?key|unauthor|401|403", m)) {
+  if (grepl("api[_ ]?key|unauthor", m) || status("401|403")) {
     return(paste0("The optional LLM power check could not authenticate with the ",
       "provider. Please disable the LLM power check in the Options tab, or try ",
       "the other provider."))
