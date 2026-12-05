@@ -3550,8 +3550,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   py_local_paths <- py_files$file_path %||% py_files$file_name
   py_local_paths <- gsub("\\\\", "/", ifelse(is.na(py_local_paths) | !nzchar(py_local_paths),
                                              py_files$file_name, py_local_paths))
-  py_local_modules <- unique(c(tools::file_path_sans_ext(basename(py_local_paths)),
-                               unlist(strsplit(dirname(py_local_paths), "/", fixed = TRUE))))
+  py_local_modules <- .repro_py_local_modules(py_code_text_list, py_local_paths)
   py_install_deps <- py_install_deps[!py_install_deps$package %in% py_local_modules, , drop = FALSE]
   n_py_deps <- nrow(py_install_deps)
 

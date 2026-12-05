@@ -2703,6 +2703,23 @@ test_that("a requirements.txt install from a repository keeps its package name, 
   expect_equal(deps$ref[deps$package == "numpy"], "numpy==1.26")
 })
 
+test_that(".repro_py_local_modules counts a folder as a module only when it is a package or imported through", {
+  # a folder that only has a package's name is no module of the repository
+  expect_setequal(.repro_py_local_modules(
+    list(c("import helper", "import matplotlib.pyplot as plt"), "import numpy as np"),
+    c("matplotlib/main.py", "matplotlib/helper.py")), c("main", "helper"))
+  # imported through: from utils import helpers, import src.utils.helpers
+  expect_setequal(.repro_py_local_modules(list("from utils import helpers", "import numpy"),
+                                          c("run.py", "utils/helpers.py")), c("run", "helpers", "utils"))
+  expect_setequal(.repro_py_local_modules(list("import src.utils.helpers as h", "import numpy"),
+                                          c("run.py", "src\\utils\\helpers.py")),
+                  c("run", "helpers", "src", "utils"))
+  # a package: the folder holds __init__.py
+  expect_setequal(.repro_py_local_modules(list("import mypkg", "from .core import f", "x = 1"),
+                                          c("run.py", "mypkg/__init__.py", "mypkg/core.py")),
+                  c("run", "core", "mypkg"))
+})
+
 test_that("match_reported_output: missing or empty test_id, Inf values, a paper list (U142)", {
   # a missing test_id beside a jamovi residuals row made a site named NA and
   # stopped the call; "" could not be looked up; Inf compared as NA

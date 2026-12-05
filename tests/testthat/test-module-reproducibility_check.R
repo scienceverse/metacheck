@@ -860,6 +860,15 @@ test_that("static analysis: a Python name joined to a variable is not predicted 
   expect_equal(mo$table$unresolved_inputs, "absent.csv")
 })
 
+test_that("static analysis: a Python package is still to be installed when a folder of the deposit has its name", {
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "matplotlib"))
+  writeLines(c("import matplotlib.pyplot as plt", "print(1)"), file.path(d, "matplotlib", "main.py"))
+  file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d))
+  expect_equal(mo$summary_table$repro_deps, 1)
+})
+
 test_that("execute = TRUE: a predicted missing file does not colour the light of a script that ran (#568)", {
   skip_if_quick()
   skip_if_not_installed("callr")

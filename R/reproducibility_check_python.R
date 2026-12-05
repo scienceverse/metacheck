@@ -308,6 +308,33 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
   unique(out)
 }
 
+# The names of the repository's own Python modules, which are not packages to
+# install: every file's name, every folder that is a package (it holds
+# __init__.py), and every folder the code imports through to a file or folder
+# it holds (`from utils import helpers`, with utils/helpers.py). A folder that
+# only has a package's name is none: with matplotlib/fig1.py and `import
+# matplotlib.pyplot`, matplotlib was not installed and the script stopped.
+# `code_text_list` is the code of the files, `paths` their paths in the repository.
+.repro_py_local_modules <- function(code_text_list, paths) {
+  paths <- gsub("\\\\", "/", paths)
+  stems <- tools::file_path_sans_ext(basename(paths))
+  dirs <- dirname(paths)
+  # "folder file" and "folder subfolder" for all that the repository holds
+  held <- unique(c(paste(basename(dirs), stems), paste(basename(dirname(dirs)), basename(dirs))))
+  # each import in full: "a.b" for `import a.b` and for `from a import b`
+  dotted <- unique(unlist(lapply(code_text_list, function(txt) {
+    txt <- txt[!grepl("^\\s*#", txt)]
+    m1 <- regmatches(txt, regexec("^\\s*import\\s+([A-Za-z0-9_., ]+)", txt))
+    m2 <- regmatches(txt, regexec("^\\s*from\\s+([A-Za-z0-9_.]+)\\s+import\\s+([A-Za-z0-9_, ()*]+)", txt))
+    c(unlist(lapply(m1, function(m) if (length(m) > 1) trimws(sub("\\s+as\\s+.*$", "", strsplit(m[[2]], ",")[[1]])))),
+      unlist(lapply(m2, function(m) if (length(m) > 2)
+        paste0(m[[2]], ".", trimws(sub("\\s+as\\s+.*$", "", strsplit(gsub("[()]", "", m[[3]]), ",")[[1]]))))))
+  })))
+  through <- unlist(lapply(strsplit(as.character(dotted), ".", fixed = TRUE), function(p)
+    if (length(p) > 1) p[-length(p)][paste(p[-length(p)], p[-1]) %in% held]))
+  unique(c(setdiff(stems, "__init__"), basename(dirs[stems == "__init__"]), through))
+}
+
 # A stand-in for get_ipython(), which only exists inside IPython: without it a
 # notebook's `if "google.colab" in str(get_ipython()):` stops with a NameError. Its
 # methods (run_line_magic, system) do nothing, as the commands are left out too.
