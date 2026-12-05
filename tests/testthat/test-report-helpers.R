@@ -324,6 +324,23 @@ test_that("report_table", {
   obs <- report_table(table, colwidths)
   expect_equal(obs$x$options$columnDefs[[1]]$targets, 1)
   expect_equal(obs$x$options$columnDefs[[1]]$width, "4em")
+
+  # a vector is a table of one column without a name (R-11)
+  expect_no_error(obs <- report_table(LETTERS))
+  expect_equal(obs$x$data[[1]], LETTERS)
+  expect_equal(names(obs$x$data), "")
+
+  # a column name may break at "_"; not in an escaped table, where the tag
+  # was shown as text (R-11)
+  table <- data.frame(a_b = "x")
+  expect_equal(names(report_table(table)$x$data), "a_<wbr>b")
+  expect_equal(names(report_table(table, escape = TRUE)$x$data), "a_b")
+  report_type("simple")
+  expect_match(as.character(report_table(table)), "a_<wbr>b", fixed = TRUE)
+  obs <- as.character(report_table(table, escape = TRUE))
+  expect_false(grepl("wbr", obs, fixed = TRUE))
+  expect_match(as.character(report_table(LETTERS)), "<td style=\"text-align:left;\"> Z </td>", fixed = TRUE)
+  report_type("full")
 })
 
 test_that("report_table in simple mode returns a static table with no JS widget", {

@@ -1107,6 +1107,13 @@ metacheck::report_table(table, %s, %s, %s)
 #' @examples
 #' report_table(iris)
 report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE) {
+  # a vector is shown as a table of one column without a name, as in
+  # scroll_table()
+  if (is.atomic(table)) {
+    table <- data.frame(table)
+    colnames(table) <- ""
+  }
+
   # replace line breaks with <br>
   # by position: a blank or repeated column name is not found by name, so
   # those columns kept their line breaks (U131)
@@ -1117,8 +1124,9 @@ report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE)
     }
   }
 
-  # let col names break at _
-  names(table) <- gsub("_", "_<wbr>", names(table))
+  # let col names break at _ (not in an escaped table, which would show the
+  # tag as text)
+  if (!isTRUE(escape)) names(table) <- gsub("_", "_<wbr>", names(table))
 
   if (.report_is_static(report_type())) {
     return(.report_table_static(table, colwidths, maxrows, escape))
