@@ -3584,6 +3584,15 @@ test_that(".run_download_want leaves out media from hosts that send files one by
                                    "https://zenodo.org/records/1"))
   expect_equal(.run_download_want(files), c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE))
   expect_length(.run_download_want(files[0, ]), 0)
+
+  # a Dryad dataset is fetched as one archive however the paper links it:
+  # by its DOI (the usual form) it was not recognised, and its images and
+  # documents were left out
+  dryad <- data.frame(file_name = "figure1.png", file_path = "figure1.png",
+                      repo_url = c("https://doi.org/10.5061/dryad.8sf7m0cjc",
+                                   "https://datadryad.org/stash/dataset/doi:10.5061/dryad.8sf7m0cjc",
+                                   "https://osf.io/abcde", NA))
+  expect_equal(.run_download_want(dryad), c(TRUE, TRUE, FALSE, FALSE))
 })
 
 test_that("code_check fetches what a run needs in its own first download (#568)", {

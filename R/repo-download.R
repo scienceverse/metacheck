@@ -1762,8 +1762,18 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
                  files$file_name %||% "", ignore.case = TRUE)
   # a GitHub repository linked to an OSF project is fetched as one archive too,
   # known by its files' addresses (#675)
-  whole_archive <- grepl("github\\.com|gitlab\\.com|datadryad\\.org",
-                         files$repo_url %||% "", ignore.case = TRUE) |
+  repo <- as.character(files$repo_url %||% rep("", nrow(files)))
+  # A Dryad dataset by any address download_repo_files() takes it by
+  # (.dryad_doi()): papers link Dryad as "doi.org/10.5061/dryad...", which
+  # the text "datadryad.org" does not match, so images and documents of such
+  # a dataset were left out here although its archive brings them anyway.
+  repos <- unique(repo[!is.na(repo)])
+  dryad <- repos[vapply(repos, function(r) {
+    doi <- tryCatch(.dryad_doi(r), error = \(e) NA_character_)
+    length(doi) == 1 && !is.na(doi) && nzchar(doi)
+  }, logical(1), USE.NAMES = FALSE)]
+  whole_archive <- grepl("github\\.com|gitlab\\.com|datadryad\\.org", repo, ignore.case = TRUE) |
+    repo %in% dryad |
     grepl("^https?://raw\\.githubusercontent\\.com/", files$file_url %||% "",
           ignore.case = TRUE)
   (!media | whole_archive) & !.in_renv_folder(files)
