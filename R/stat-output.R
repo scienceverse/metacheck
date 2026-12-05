@@ -238,7 +238,7 @@ stat_results_long <- function(tables, paper_id = NA_character_,
     # a listing of data ("subjID | session | choice | outcome", 125 rows), not
     # results: 29,483 values in 35 such tables of 118 runs (#648, K8e).
     # (an .spv table, see below, has one generic "value" column instead)
-    spv_table <- !is.null(tb$syntax)
+    spv_table <- !is.null(attr(df, "spv_row_dims"))
     if (!spv_table && any(is_row_no) && nrow(df) > 20 && !any(typed_col)) return(NULL)
     stat_cols <- stat_cols[typed_col | !no_name | spv_table]
     if (!length(stat_cols)) return(NULL)
@@ -248,15 +248,17 @@ stat_results_long <- function(tables, paper_id = NA_character_,
     # single generic "value" column -- the statistic's own NAME sits as a
     # cell value inside one of the label columns (conventionally one named
     # "Statistics"), never as a column header the way JASP/jamovi/R report
-    # it. `tb$syntax` is set only for .spv-produced tables (see .spv_read()),
-    # so it doubles as the shape signal here without needing a separate flag.
+    # it. Both .spv readers give the table the attribute `spv_row_dims`, and
+    # that is the sign of this shape. `tb$syntax` is no sign of it: the Stata
+    # and Mplus readers set it too, and their tables name each statistic in a
+    # column header.
     # When present, the "Statistics"-named label column (falling back to the
     # first label column if none is literally named that, since a table like
     # UNIANOVA's "Between Subjects Factors" genuinely has no such column and
     # types nothing) supplies the row's real statistic identity via
     # .spv_stato_type_label(), and headers[[ci]] (always the literal string
     # "value") is never used for typing.
-    is_spv <- !is.null(tb$syntax)
+    is_spv <- spv_table
     stats_col <- if (is_spv) {
       exact <- label_cols[tolower(trimws(headers[label_cols])) == "statistics"]
       if (length(exact)) exact[[1]] else NA_integer_

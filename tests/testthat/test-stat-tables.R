@@ -525,3 +525,29 @@ test_that("kable tables, metafor's marked columns and lavaan's blocks are read (
   # a printed table's rows are no "label  value" lines
   expect_equal(nrow(rd(c("   ", "     0  1", "  a 13  7", "  b 11  9"))[grepl("^a", rd(c("   ", "     0  1", "  a 13  7", "  b 11  9"))$statistic), ]), 0L)
 })
+
+test_that("Stata and Mplus values get a statistic type (S-2)", {
+  # a table with a `syntax` field was taken as an .spv table, which has no
+  # column headers to type; the Stata and Mplus readers set that field too
+  o <- withr::local_tempfile(fileext = ".out")
+  writeLines(c("Mplus VERSION 8.8", "", "INPUT INSTRUCTIONS", "", "  MODEL: f BY y1 y2;", "", "MODEL RESULTS", "",
+               "                                                    Two-Tailed",
+               "                    Estimate       S.E.  Est./S.E.    P-Value", "",
+               " F        BY",
+               "    Y1                 0.900      0.100      9.000      0.000",
+               "    Y2                 0.832      0.093      8.946      0.000", ""), o)
+  l <- stat_results_long(import_mplus_output(o), source_file = "m.out")
+  expect_equal(nrow(l), 8L)
+  expect_true(all(nzchar(l$stato_label)))
+  expect_equal(unique(l$stato_label[l$statistic == "Estimate"]), "estimate")
+  expect_equal(unique(l$stato_label[l$statistic == "S.E."]), "standard error of the mean")
+
+  # an .spv table is still typed by the cells of its "Statistics" column
+  spv <- list(list(analysis = "T-Test", title = "One-Sample Test", syntax = "T-TEST.", is_chart = FALSE,
+                   data = structure(data.frame(Statistics = c("t", "df", "Sig. (2-tailed)"), Variables = "score",
+                                               value = c("2.31", "40", "0.026")),
+                                    spv_row_dims = "Variables", spv_col_dims = "Statistics")))
+  l <- stat_results_long(spv, source_file = "x.spv")
+  expect_equal(l$statistic, c("t", "df", "Sig. (2-tailed)"))
+  expect_equal(l$stato_label, c("t-statistic", "number of degrees of freedom", "p-value"))
+})
