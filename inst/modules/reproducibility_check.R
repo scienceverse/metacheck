@@ -2070,9 +2070,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           timeout = timeout, parses = parses_named,
           failed_deps = failed_deps, deadline = script_deadline)
       }
-      if (!length(run_by_source)) return(res)
+      # only the sourced scripts in the table given: a later pass, which runs
+      # some scripts again, got a row for every sourced script, so it never
+      # counted as a pass that ran nothing
+      sourced <- intersect(names(run_by_source), tbl$file_name)
+      if (!length(sourced)) return(res)
       by_src <- data.frame(
-        file_name = names(run_by_source), outcome = "run_by_source",
+        file_name = sourced, outcome = "run_by_source",
         error = "", error_type = NA_character_, undefined_var = NA_character_,
         stdout = "", stderr = "", elapsed = 0)
       by_src$script_lines <- rep(list(character(0)), nrow(by_src))
@@ -2426,7 +2430,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
             repro_install_deps_docker(more, lib_dir, image = docker_image, timeout = more_limit,
                                       deposit_pkgs = .repro_deposit_packages(sandbox_root, new_pkgs))
             else repro_install_deps(more, lib_dir, cran_to_main_lib = cran_install_main,
-                                    deadline = if (inherits(total_timeout, "POSIXct")) Sys.time() + more_limit)
+                                    # as for the first install: a limit when one was asked for
+                                    deadline = if (!is.null(install_timeout) || inherits(total_timeout, "POSIXct"))
+                                      Sys.time() + more_limit)
           install_results <- dplyr::bind_rows(install_results, got)
           failed_deps <- unique(c(failed_deps, got$package[!got$installed]))
           ok <- stopped_pkg & named %in% got$package[got$installed]
@@ -3314,8 +3320,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     old_default_rows <- if (exists("old_defaults_used", inherits = FALSE) && length(old_defaults_used))
       data.frame(file_name = rep(names(old_defaults_used), lengths(old_defaults_used)),
                  change_type = "old_default",
-                 detail = c(factors = "text read as factors, as before R 4.0",
-                            latin1 = "data files read as Latin-1")[unlist(old_defaults_used, use.names = FALSE)])
+                 detail = unname(c(factors = "text read as factors, as before R 4.0",
+                                   latin1 = "data files read as Latin-1")[unlist(old_defaults_used, use.names = FALSE)]))
     stan_rows_mod <- if (exists("stan_rows", inherits = FALSE)) stan_rows
     later_rows <- if (exists("r_written_later", inherits = FALSE) && length(r_written_later))
       data.frame(file_name = rep(names(r_written_later), lengths(r_written_later)),

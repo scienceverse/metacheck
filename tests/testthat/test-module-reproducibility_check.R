@@ -603,6 +603,37 @@ test_that("without a record of versions nothing is installed by default", {
   expect_match(paste(mo$checklist_section, collapse = "\n"), "We did not install packages", fixed = TRUE)
 })
 
+test_that("execute = TRUE: install_timeout also limits a package installed after a script stopped on it", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  d <- withr::local_tempdir()
+  # a package no script loads by name, so it is only known from the error
+  writeLines('loadNamespace(paste0("nota", "pkgxyz"))', file.path(d, "analysis.R"))
+  deadlines <- list()
+  local_mocked_bindings(repro_install_deps = function(install_deps, lib_dir, ..., deadline = NULL) {
+    deadlines <<- c(deadlines, list(deadline))
+    data.frame(package = install_deps$package, source = install_deps$source, installed = FALSE,
+               message = "not available", via_archive = FALSE, category = NA_character_)
+  })
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE,
+                                    install_missing = TRUE, install_timeout = 300))
+  expect_length(deadlines, 1)
+  expect_s3_class(deadlines[[1]], "POSIXct")
+  expect_equal(mo$run_results$outcome, "dependency_unavailable")
+})
+
+test_that("execute = TRUE: the rows of `modifications` for old defaults have no row names of their own", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  d <- withr::local_tempdir()
+  # droplevels() of a text column works only when text is read as factors
+  writeLines(c('d <- read.csv("data.csv")', 'd$g <- droplevels(d[[1]])'), file.path(d, "old.R"))
+  writeLines(c("g,x", "a,1", "b,2"), file.path(d, "data.csv"))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  expect_true("old_default" %in% mo$modifications$change_type)
+  expect_equal(rownames(mo$modifications), as.character(seq_len(nrow(mo$modifications))))
+})
+
 test_that("a run without execute says what a run would install, and installs nothing", {
   d <- recorded_folder("library(R6)", list(R6 = "2.4.0"))
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
