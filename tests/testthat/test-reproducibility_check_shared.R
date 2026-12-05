@@ -363,3 +363,41 @@ test_that(".repro_fetch_unopened fetches a listed file a script could not open a
   expect_identical(out$plan, "old plan")
   expect_identical(out$run_results, rr)
 })
+
+test_that(".repro_later_pass_prepare names the scripts to run again and .repro_later_pass_finish notes what ran", {
+  root <- withr::local_tempdir()
+  dir.create(file.path(root, "code"))
+  writeLines("x", file.path(root, "code", "a.R"))
+  before <- .repro_sandbox_names(root)
+  # another script wrote the file a.R stopped on, after a.R ran
+  writeLines("1", file.path(root, "code", "made.csv"))
+  rr <- run_rows(c("a.R", "b.R"), c("errored", "ran_ok"),
+                 error = c("cannot open file 'made.csv': No such file or directory", ""))
+  run_tbl <- data.frame(file_name = c("a.R", "b.R"), script_path = file.path(root, "code", c("a.R", "b.R")),
+                        run_dir = file.path(root, "code"))
+  none <- data.frame(script = character(0), folder = character(0))
+  p <- .repro_later_pass_prepare(rr, run_tbl, root, before, list(), none)
+  expect_equal(p$later, list("a.R" = "made.csv"))
+  expect_equal(p$redo, "a.R")
+  expect_equal(nrow(p$placed), 0L)
+  expect_equal(nrow(p$from_deposit), 0L)
+  expect_equal(nrow(p$made), 0L)
+  # a script that already ran again for that file does not run a third time
+  p2 <- .repro_later_pass_prepare(rr, run_tbl, root, before, list("a.R" = "MADE.csv"), none)
+  expect_length(p2$later, 0L)
+  expect_length(p2$redo, 0L)
+
+  f <- .repro_later_pass_finish(rr, run_rows("a.R", "ran_ok"), p$later, list(), list())
+  expect_equal(f$ran, "a.R")
+  expect_equal(f$written_later, list("a.R" = "made.csv"))
+  expect_equal(f$seen, list("a.R" = "made.csv"))
+  expect_equal(f$run_results$outcome, c("ran_ok", "ran_ok"))
+  expect_equal(f$run_results$file_name, c("a.R", "b.R"))
+  # no time to run it again: nothing is noted, and the row says so
+  f2 <- .repro_later_pass_finish(rr, run_rows("a.R", "skipped_time_limit"), p$later, list(), list(),
+                                 order_names = c("b.R", "a.R"))
+  expect_length(f2$ran, 0L)
+  expect_length(f2$written_later, 0L)
+  expect_equal(f2$run_results$file_name, c("b.R", "a.R"))
+  expect_equal(f2$run_results$outcome, c("ran_ok", "skipped_time_limit"))
+})

@@ -2238,9 +2238,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                                c(intersect(run_now, redo), setdiff(redo, run_now))))
       # a script given the old defaults but no time is skipped_time_limit, not
       # the failure the old defaults were meant to fix (#581)
-      run_results <- dplyr::bind_rows(run_results[!run_results$file_name %in% res_old$file_name, , drop = FALSE],
-                                      res_old)
-      run_results <- run_results[order(match(run_results$file_name, run_now)), , drop = FALSE]
+      run_results <- .repro_merge_rerun(run_results, res_old, run_now)
     }
 
     # A file a script could not open, which the repository lists but which was
@@ -2277,18 +2275,12 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     r_pkgs_tried <- character(0)
     r_pkgs_installed <- data.frame(script = character(0), package = character(0))
     for (pass in 1:5) {
-      names_after <- .repro_sandbox_names(sandbox_root)
-      later <- .repro_written_later(run_results, r_names_before, names_after)
-      later <- later[vapply(names(later), function(s)
-        length(setdiff(tolower(later[[s]]), tolower(r_seen[[s]]))) > 0, logical(1))]
-      # a file written in another folder is copied to where the script looks
-      r_placed <- rbind(r_placed, .repro_place_written(later, run_results, run_tbl, sandbox_root,
-                                                       r_names_before, names_after))
-      from_deposit <- .repro_place_from_deposit(run_results, run_tbl, sandbox_root, r_names_before)
-      r_deposit_placed <- rbind(r_deposit_placed, from_deposit)
-      made <- .repro_make_failed_write_folders(run_results, run_tbl, sandbox_root,
-                                               split(r_folders_made$folder, r_folders_made$script))
-      r_folders_made <- rbind(r_folders_made, made)
+      # what both languages do before a pass: see .repro_later_pass_prepare()
+      r_pass <- .repro_later_pass_prepare(run_results, run_tbl, sandbox_root, r_names_before,
+                                          r_seen, r_folders_made)
+      r_placed <- rbind(r_placed, r_pass$placed)
+      r_deposit_placed <- rbind(r_deposit_placed, r_pass$from_deposit)
+      r_folders_made <- rbind(r_folders_made, r_pass$made)
       # A script that now stops on a function no script defines gets library()
       # lines for it, as the corrective run gives them for the first run's errors
       # only (#592; see .repro_more_library_lines()).
@@ -2347,23 +2339,19 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           run_results$error_type[no] <- "dependency_unavailable"
         }
       }
-      redo <- unique(c(names(later), from_deposit$script, made$script, names(more_libs), pkg_redo))
+      redo <- unique(c(r_pass$redo, names(more_libs), pkg_redo))
       if (!length(redo)) break
       .dbg("re-running ", length(redo), " script(s) that stopped on a file another script wrote, ",
            "the deposit holds elsewhere, a folder a write needed, a missing function or a ",
            "package installed now: ", paste(redo, collapse = ", "))
-      res4 <- .repro_later_pass(run_r_scripts(run_tbl[run_tbl$file_name %in% redo, , drop = FALSE],
-                            c(intersect(run_order_names, redo), setdiff(redo, run_order_names))))
-      ran4 <- res4$file_name[res4$outcome != "skipped_time_limit"]
-      for (s in intersect(names(later), ran4)) {
-        r_written_later[[s]] <- unique(c(r_written_later[[s]], later[[s]]))
-        r_seen[[s]] <- unique(c(r_seen[[s]], later[[s]]))
-      }
-      # a script this pass was to run but had no time for is skipped_time_limit,
-      # not the failure the pass was meant to fix (#581)
-      run_results <- dplyr::bind_rows(run_results[!run_results$file_name %in% res4$file_name, , drop = FALSE], res4)
-      run_results <- run_results[order(match(run_results$file_name, run_order_names)), , drop = FALSE]
-      if (!length(ran4)) break
+      # the new results take the place of the old, in the order the scripts ran
+      # in (.repro_later_pass_finish())
+      r_done <- .repro_later_pass_finish(run_results, r_run_again(redo), r_pass$later,
+                                         r_written_later, r_seen, run_order_names)
+      run_results <- r_done$run_results
+      r_written_later <- r_done$written_later
+      r_seen <- r_done$seen
+      if (!length(r_done$ran)) break
     }
     attr(run_results, "reran_for_order") <- reran
     attr(run_results, "reran_for_reorder") <- reran_for_reorder
@@ -3531,36 +3519,23 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # a folder a write stopped on is made (#591; see the R loop above)
       py_folders_made <- data.frame(script = character(0), folder = character(0))
       for (pass in 1:5) {
-        names_after <- .repro_sandbox_names(sandbox_root)
-        later <- .repro_written_later(py_run_results, py_names_before, names_after)
-        later <- later[vapply(names(later), function(s)
-          length(setdiff(tolower(later[[s]]), tolower(py_seen[[s]]))) > 0, logical(1))]
-        # a file written in another folder is copied to where the script looks
-        py_placed <- rbind(py_placed, .repro_place_written(later, py_run_results, py_run_tbl, sandbox_root,
-                                                           py_names_before, names_after))
-        from_deposit <- .repro_place_from_deposit(py_run_results, py_run_tbl, sandbox_root, py_names_before)
-        py_deposit_placed <- rbind(py_deposit_placed, from_deposit)
-        made <- .repro_make_failed_write_folders(py_run_results, py_run_tbl, sandbox_root,
-                                                 split(py_folders_made$folder, py_folders_made$script))
-        py_folders_made <- rbind(py_folders_made, made)
-        redo <- unique(c(names(later), from_deposit$script, made$script))
+        py_pass <- .repro_later_pass_prepare(py_run_results, py_run_tbl, sandbox_root, py_names_before,
+                                             py_seen, py_folders_made)
+        py_placed <- rbind(py_placed, py_pass$placed)
+        py_deposit_placed <- rbind(py_deposit_placed, py_pass$from_deposit)
+        py_folders_made <- rbind(py_folders_made, py_pass$made)
+        redo <- py_pass$redo
         if (!length(redo)) break
         .dbg("[repro/py] re-running ", length(redo), " script(s) that stopped on a file another script wrote, ",
              "the deposit holds elsewhere, or a folder a write needed: ", paste(redo, collapse = ", "))
-        res4 <- .repro_later_pass(run_py(py_run_tbl[py_run_tbl$file_name %in% redo, , drop = FALSE],
-                       c(intersect(py_run_order_names, redo), setdiff(redo, py_run_order_names))))
+        res4 <- py_run_again(redo)
         if (is.null(res4)) break
-        ran4 <- res4$file_name[res4$outcome != "skipped_time_limit"]
-        for (s in intersect(names(later), ran4)) {
-          py_written_later[[s]] <- unique(c(py_written_later[[s]], later[[s]]))
-          py_seen[[s]] <- unique(c(py_seen[[s]], later[[s]]))
-        }
-        # a script this pass was to run but had no time for is skipped_time_limit,
-        # not the failure the pass was meant to fix (#581)
-        keep_order <- py_run_results$file_name
-        py_run_results <- dplyr::bind_rows(py_run_results[!py_run_results$file_name %in% res4$file_name, , drop = FALSE], res4)
-        py_run_results <- py_run_results[order(match(py_run_results$file_name, keep_order)), , drop = FALSE]
-        if (!length(ran4)) break
+        # the rows keep the order they had; the R loop sorts them by the run order
+        py_done <- .repro_later_pass_finish(py_run_results, res4, py_pass$later, py_written_later, py_seen)
+        py_run_results <- py_done$run_results
+        py_written_later <- py_done$written_later
+        py_seen <- py_done$seen
+        if (!length(py_done$ran)) break
       }
     }
     # Code written for Python 2 runs again with Python 2.7, with its own packages
@@ -3614,9 +3589,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           # a script not started for lack of time says so, not "python2" (#568)
           py_ran_py2 <- res2$file_name[res2$outcome != "skipped_time_limit"]
           py2_tried <- res2$file_name
-          keep_order <- py_run_results$file_name
-          py_run_results <- dplyr::bind_rows(py_run_results[!py_run_results$file_name %in% res2$file_name, , drop = FALSE], res2)
-          py_run_results <- py_run_results[order(match(py_run_results$file_name, keep_order)), , drop = FALSE]
+          py_run_results <- .repro_merge_rerun(py_run_results, res2)
         }
       }
     }

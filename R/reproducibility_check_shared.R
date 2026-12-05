@@ -457,3 +457,42 @@
   out$run_results <- .repro_merge_rerun(run_results, run_again(redo), run_order_names)
   out
 }
+
+# One of the later passes, before its scripts run again: a script that stopped
+# on a file another script wrote later, on a file the deposit holds in another
+# folder, or on a write into a folder that is not there (#568, #575, #591).
+# The files are copied to where the scripts looked and the folders are made
+# here. `seen` gives, by script, the files it stopped on when it was run again
+# before, and `folders_made` the folders made in earlier passes: a script runs
+# again only for something new. Gives list(later, placed, from_deposit, made,
+# redo); `redo` names the scripts to run again. Used for R and Python scripts.
+.repro_later_pass_prepare <- function(run_results, run_tbl, sandbox_root, names_before, seen, folders_made) {
+  names_after <- .repro_sandbox_names(sandbox_root)
+  later <- .repro_written_later(run_results, names_before, names_after)
+  later <- later[vapply(names(later), function(s)
+    length(setdiff(tolower(later[[s]]), tolower(seen[[s]]))) > 0, logical(1))]
+  # a file written in another folder is copied to where the script looks
+  placed <- .repro_place_written(later, run_results, run_tbl, sandbox_root, names_before, names_after)
+  from_deposit <- .repro_place_from_deposit(run_results, run_tbl, sandbox_root, names_before)
+  made <- .repro_make_failed_write_folders(run_results, run_tbl, sandbox_root,
+                                           split(folders_made$folder, folders_made$script))
+  list(later = later, placed = placed, from_deposit = from_deposit, made = made,
+       redo = unique(c(names(later), from_deposit$script, made$script)))
+}
+
+# One of the later passes, after its scripts ran again with results `res`: the
+# files each script waited for are noted for the scripts that did run, and the
+# new results take the place of the old (see .repro_merge_rerun() for
+# `order_names`). Gives list(run_results, written_later, seen, ran); `ran`
+# names the scripts that had time to run. Used for R and Python scripts.
+.repro_later_pass_finish <- function(run_results, res, later, written_later, seen, order_names = NULL) {
+  ran <- res$file_name[res$outcome != "skipped_time_limit"]
+  for (s in intersect(names(later), ran)) {
+    written_later[[s]] <- unique(c(written_later[[s]], later[[s]]))
+    seen[[s]] <- unique(c(seen[[s]], later[[s]]))
+  }
+  # a script this pass was to run but had no time for is skipped_time_limit,
+  # not the failure the pass was meant to fix (#581)
+  list(run_results = .repro_merge_rerun(run_results, res, order_names),
+       written_later = written_later, seen = seen, ran = ran)
+}
