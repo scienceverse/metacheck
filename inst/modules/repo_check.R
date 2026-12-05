@@ -165,7 +165,9 @@
 #'   goes on where the listing stopped (see [osf_info()]). A project part of
 #'   whose listing the OSF refused, also when asked again, is named there too
 #'   (`reason` "refused by the OSF" in `partial_repos`, `listing_short` TRUE
-#'   in `ownership`).
+#'   in `ownership`). A Dryad dataset or LDbase project whose host could not
+#'   list every file is named in `partial_repos` with the `reason` "listing
+#'   incomplete".
 #' @param max_file_size,max_download_size the download limits, in MB, for
 #'   ResearchBox boxes, which are listed by downloading them (defaults 100 and
 #'   500, as in data_check and code_check). With a ResearchBox API key only
@@ -656,6 +658,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # OSF projects part of whose listing the OSF refused, also when asked
   # again (`listing_short`, see osf_info(); #681)
   osf_short_urls <- character(0)
+  # Dryad datasets and LDbase projects whose host could not list every file
+  # (`files_incomplete`, see dryad_info() and ldbase_info())
+  host_short_urls <- character(0)
   # The links whose listing holds whole storages: the linked item is a
   # project, component or registration (not a single file or folder), listed
   # with its contents and in full. Only their files count towards a storage's
@@ -1669,6 +1674,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         dryad_meta_df <- meta_rows(.dryad_info_tbl, "dryad_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url,
                                         .dryad_info_tbl, "dryad_url")
+        host_short_urls <- c(host_short_urls, .dryad_info_tbl$dryad_url[
+          .dryad_info_tbl$files_incomplete %in% TRUE])
       }
 
       dryad_files_df <- record_files(.dryad_info_tbl, "dryad_url", \(f, i) {
@@ -1838,6 +1845,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         ldbase_meta_df <- meta_rows(.ldbase_info_tbl, "ldbase_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url,
                                         .ldbase_info_tbl, "ldbase_url")
+        host_short_urls <- c(host_short_urls, .ldbase_info_tbl$ldbase_url[
+          .ldbase_info_tbl$files_incomplete %in% TRUE])
       }
 
       ldbase_files_df <- record_files(.ldbase_info_tbl, "ldbase_url", \(d, i) list(
@@ -2923,7 +2932,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # and `listing_short` in `ownership`. A project with both is named for the
   # refusal: the part listed is then not kept for a next run to go on with,
   # so running the check again is what helps.
-  part_urls <- intersect(unique(c(osf_short_urls, osf_cut_urls)),
+  # A Dryad dataset or LDbase project whose host could not list every file
+  # is named here too (reason "listing incomplete"): only a warning said so.
+  host_short_urls <- unique(as.character(host_short_urls[!is.na(host_short_urls)]))
+  part_urls <- intersect(unique(c(osf_short_urls, osf_cut_urls, host_short_urls)),
                          c(repos$repo_url, all_files$repo_url))
   # one row for every paper that links the project, with that paper's files
   part <- unique(as.data.frame(repos[repos$repo_url %in% part_urls, c("paper_id", "repo_url"), drop = FALSE]))
@@ -2937,8 +2949,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     files_listed = vapply(seq_len(nrow(part)), \(i) sum(
       all_files$repo_url %in% part$repo_url[[i]] &
         (is.na(part$paper_id[[i]]) | all_files$paper_id %in% part$paper_id[[i]])), integer(1)),
-    reason = ifelse(part$repo_url %in% osf_short_urls, "refused by the OSF", "request limit"))
+    reason = ifelse(part$repo_url %in% host_short_urls, "listing incomplete",
+                    ifelse(part$repo_url %in% osf_short_urls, "refused by the OSF", "request limit")))
   if (nrow(partial_repos) > 0) {
+    host_part <- partial_repos[partial_repos$reason == "listing incomplete", , drop = FALSE]
     cut_part <- partial_repos[partial_repos$reason == "request limit", , drop = FALSE]
     short_part <- partial_repos[partial_repos$reason == "refused by the OSF", , drop = FALSE]
     report_partial <- c(
@@ -2957,7 +2971,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         "The OSF refused part of the listing of %s, also when asked again, so what this report says about %s files describes only the part that was listed. Run the check again later.",
         paste(sprintf("%s (%d %s listed)", short_part$repo_url, short_part$files_listed,
                       plural(short_part$files_listed, "file", "files")), collapse = ", "),
-        if (nrow(short_part) == 1) "its" else "their")
+        if (nrow(short_part) == 1) "its" else "their"),
+      if (nrow(host_part) > 0) sprintf(
+        "The host could not list every file of %s, so what this report says about %s files describes only the part that was listed. Run the check again later.",
+        paste(sprintf("%s (%d %s listed)", host_part$repo_url, host_part$files_listed,
+                      plural(host_part$files_listed, "file", "files")), collapse = ", "),
+        if (nrow(host_part) == 1) "its" else "their")
     ) |> paste(collapse = "\n\n")
     summary_partial <- c(
       if (nrow(cut_part) > 0) sprintf(
@@ -2965,7 +2984,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         nrow(cut_part), plural(nrow(cut_part), "project", "projects")),
       if (nrow(short_part) > 0) sprintf(
         "We listed only part of %d OSF %s, because the OSF refused part of the listing; run the check again.",
-        nrow(short_part), plural(nrow(short_part), "project", "projects")))
+        nrow(short_part), plural(nrow(short_part), "project", "projects")),
+      if (nrow(host_part) > 0) sprintf(
+        "We listed only part of %d %s, because the host could not list every file; run the check again.",
+        nrow(host_part), plural(nrow(host_part), "repository", "repositories")))
   } else {
     report_partial <- NULL
     summary_partial <- NULL

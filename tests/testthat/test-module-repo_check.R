@@ -975,6 +975,50 @@ test_that(".cap_report_partial words a refused listing apart from a cut one (#68
   expect_match(w[2], "osf_max_requests", fixed = TRUE)
 })
 
+test_that("a listing its host could not give in full is named in the report, the download warning and the other checks (A2-6)", {
+  # LDbase could not read one item of the project: only a warning said so
+  u <- "https://ldbase.org/projects/55d2face-9550-48e2-990f-c04bfe6dded5"
+  ldbase_mock <- function(ldbase_url, ...) {
+    d <- data.frame(ldbase_url = ldbase_url, doi = NA_character_, license = NA_character_,
+                    files_incomplete = TRUE)
+    d$files <- list(data.frame(file_name = c("data.csv", "analysis.R"),
+                               file_path = c("Study/data.csv", "Study/analysis.R"),
+                               file_url = paste0("https://ldbase.org/f/", 1:2)))
+    d
+  }
+  local_mocked_bindings(online = \(...) TRUE, ldbase_info = ldbase_mock)
+  paper <- test_paper(text = paste("Data and code:", u))
+  mo <- suppressWarnings(suppressMessages(module_run(paper, "repo_check", peek_zips = FALSE)))
+  expect_equal(mo$partial_repos$repo_url, u)
+  expect_equal(mo$partial_repos$reason, "listing incomplete")
+  expect_equal(mo$partial_repos$files_listed, 2L)
+  r <- paste(mo$report, collapse = "\n")
+  expect_match(r, "Partly Listed Repositories", fixed = TRUE)
+  expect_match(r, "The host could not list every file of", fixed = TRUE)
+  expect_match(mo$summary_text, "because the host could not list every file", fixed = TRUE)
+  # not worded as an OSF project at the request limit
+  expect_false(grepl("osf_max_requests", r, fixed = TRUE))
+
+  # a complete listing is not named
+  local_mocked_bindings(ldbase_info = function(...) { d <- ldbase_mock(...); d$files_incomplete <- FALSE; d })
+  mo <- suppressWarnings(suppressMessages(module_run(paper, "repo_check", peek_zips = FALSE)))
+  expect_equal(nrow(mo$partial_repos), 0)
+
+  # the texts of the download warning and of code_check and data_check
+  partial <- data.frame(paper_id = "p", repo_url = u, files_listed = 2L, reason = "listing incomplete")
+  x <- .repos_not_listed_text(partial, NULL, character(0))
+  expect_match(x$report[3], "the host could not list every file (2 files listed)", fixed = TRUE)
+  expect_match(x$summary, "the host could not list every file", fixed = TRUE)
+  expect_false(grepl("request limit", paste(c(x$report, x$summary), collapse = " "), fixed = TRUE))
+  w <- character(0)
+  withCallingHandlers(
+    suppressMessages(metacheck:::.cap_report_partial(partial, u)),
+    warning = \(x) { w <<- c(w, conditionMessage(x)); invokeRestart("muffleWarning") })
+  expect_length(w, 1)
+  expect_match(w, "the host could not list every file", fixed = TRUE)
+  expect_false(grepl("osf_max_requests", w, fixed = TRUE))
+})
+
 test_that(".cap_report_partial warns once per partly listed repository that is downloaded from", {
   partial <- data.frame(paper_id = "p", repo_url = c("https://osf.io/abcde", "https://osf.io/abcde", "https://osf.io/zzzzz"),
                         files_listed = c(3L, 3L, 1L))

@@ -340,14 +340,20 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     refused <- (partial$reason %||% rep(NA_character_, n_part)) %in% "refused by the OSF"
     n <- partial$files_listed %||% rep(NA_integer_, n_part)
     listed <- ifelse(is.na(n), "", sprintf(" (%d file%s listed)", n, ifelse(n == 1, "", "s")))
-    part_line <- ifelse(refused,
+    # a host other than the OSF that could not list every file (Dryad, LDbase)
+    incomplete <- (partial$reason %||% rep(NA_character_, n_part)) %in% "listing incomplete"
+    part_line <- ifelse(incomplete,
+      sprintf("- %s: the host could not list every file%s. Run the check again later.",
+              partial$repo_url, listed),
+      ifelse(refused,
       sprintf("- %s: the OSF refused part of the listing, also when asked again%s. Run the check again later.",
               partial$repo_url, listed),
       sprintf("- %s: the listing stopped at the request limit%s. Run the check again with `cache = TRUE` to list the next part, or raise `osf_max_requests`.",
-              partial$repo_url, listed))
+              partial$repo_url, listed)))
     part_why <- sprintf("%s (%s)", partial$repo_url,
-                        ifelse(refused, "the OSF refused part of the listing",
-                               "listed in part: the request limit was reached"))
+                        ifelse(incomplete, "the host could not list every file",
+                               ifelse(refused, "the OSF refused part of the listing",
+                                      "listed in part: the request limit was reached")))
   }
   gated_line <- gated_why <- character(0)
   if (n_gated > 0) {
