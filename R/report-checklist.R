@@ -211,15 +211,17 @@
     tryCatch(module_info(mo$module)$source, error = \(e) NULL)
   })
   sources <- Filter(Negate(is.null), sources)
+  # a paper whose info table has no rows has a zero-length doi, which stopped
+  # the `if` below ("missing value where TRUE/FALSE needed")
+  doi <- paper$info$doi
+  doi <- if (length(doi) == 0 || is.na(doi[[1]])) "" else doi[[1]]
   meta <- c(
     as.character(Sys.Date()),
     paste("Metacheck", utils::packageVersion("metacheck")),
     vapply(names(sources), \(m) {
       sprintf("module %s (commit %s)", m, substr(sources[[m]]$sha, 1, 7))
     }, character(1)),
-    if (!is.na(paper$info$doi %||% NA) && nzchar(paper$info$doi)) {
-      paste("DOI", paper$info$doi)
-    }
+    if (nzchar(doi)) paste("DOI", doi)
   )
 
   # metacheck's logo, and any logo a module gives (`logo`, a file path)
