@@ -43,10 +43,6 @@ zenodo_links <- function(paper) {
     unique()
 }
 
-.invenio_host_regex <- function() {
-  paste(gsub("\\.", "\\\\.", .invenio_hosts()), collapse = "|")
-}
-
 #' Find Invenio Repository Links in Papers
 #'
 #' Get all links to records on Zenodo (see [zenodo_links()]) and on the other
