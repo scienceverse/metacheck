@@ -410,3 +410,18 @@ test_that("ref_accuracy compares DOIs without the link before them, and accepts 
   expect_no_warning(press <- module_run(p, "ref_accuracy")$table)
   expect_false(press$year_mismatch[press$bib_id == id])
 })
+
+test_that("ref_miscitation gives no warning when none of the listed papers is cited (M-6)", {
+  paper <- demopaper()
+  db <- data.frame(doi = "10.1234/not.cited", reftext = "Ref", warning = "Warn")
+  expect_no_warning(mo <- module_run(paper, "ref_miscitation", db = db))
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(nrow(mo$table), 0)
+
+  # two references with the same DOI: the lowest bib_id is reported
+  test_doi <- "10.1037/0003-066x.54.6.408"
+  paper$bib$doi[paper$bib$bib_id %in% c(2, 4)] <- test_doi
+  db <- data.frame(doi = test_doi, reftext = "Ref", warning = "Warn")
+  expect_no_warning(mo <- module_run(paper, "ref_miscitation", db = db))
+  expect_equal(mo$summary_table[[paste0("miscite_", test_doi)]], 2)
+})
