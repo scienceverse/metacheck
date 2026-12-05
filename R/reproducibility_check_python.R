@@ -95,7 +95,7 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
   src <- rep("pypi", length(pkgs))
   ref <- rep(NA_character_, length(pkgs))
   src[is_base] <- "base"
-  m <- match(tolower(pkgs), pins$package)
+  m <- match(.repro_py_norm_name(pkgs), pins$package)
   has_pin <- !is.na(m) & !is_base
   ref[has_pin] <- pins$requirement[m[has_pin]]
 
@@ -139,6 +139,10 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
     "cookielib", "exceptions", "__builtin__", "sets", "thread", "dummy_thread", "anydbm",
     "dumbdbm", "gdbm", "whichdb", "copy_reg", "repr", "xmlrpclib", "htmlentitydefs")
 }
+
+# A package name as PyPI compares names: "-", "_" and "." are the same
+# character, and capitals are ignored ("scikit_learn" is "scikit-learn").
+.repro_py_norm_name <- function(x) gsub("[-_.]+", "-", tolower(x))
 
 # The pip name for each import name (only the top-level module counts, so
 # "sklearn.linear_model" gives "scikit-learn").
@@ -339,8 +343,10 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
 #'
 #' @param manifest_text character vector of the manifest file's lines, or NULL
 #'
-#' @returns a data frame with `package` (lowercased, as PyPI names are
-#'   case-insensitive) and `requirement` (the requirement text, for
+#' @returns a data frame with `package` (in lower case with "-" for "_" and
+#'   ".", as PyPI compares names, see `.repro_py_norm_name()`; for an install
+#'   from a repository or web address the name after `#egg=`, and such a line
+#'   without a name is left out) and `requirement` (the requirement text, for
 #'   `repro_install_deps_py()`/`repro_install_deps_py_docker()` to pass to
 #'   `pip install` verbatim). Empty frame when `manifest_text` is NULL/empty.
 #' @keywords internal
@@ -367,11 +373,16 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
   # requirement (regmatches() dropped non-matches, which misaligned the two
   # columns and stopped data.frame()).
   name_pat <- "^([A-Za-z0-9][A-Za-z0-9._-]*)"
+  # an install from a repository or web address ("git+https://...") names its
+  # package after "#egg="; its leading identifier is "git" or "https"
+  egg_pat <- "^[A-Za-z0-9+]+://.*#egg=([A-Za-z0-9][A-Za-z0-9._-]*).*$"
+  is_egg <- grepl(egg_pat, reqs)
+  is_url <- grepl("^[A-Za-z0-9+]+://", reqs)
   hit <- regexpr(name_pat, reqs, perl = TRUE)
-  ok <- hit > 0
+  name <- ifelse(is_egg, sub(egg_pat, "\\1", reqs), substr(reqs, 1, pmax(attr(hit, "match.length"), 0)))
+  ok <- (hit > 0 & !is_url) | is_egg
   if (!any(ok)) return(empty)
-  name <- substr(reqs[ok], 1, attr(hit, "match.length")[ok])
-  data.frame(package = tolower(name), requirement = reqs[ok]) |> unique()
+  data.frame(package = .repro_py_norm_name(name[ok]), requirement = reqs[ok]) |> unique()
 }
 
 # The requirement strings a pyproject.toml declares (see

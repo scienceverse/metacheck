@@ -2688,6 +2688,21 @@ test_that(".repro_py_manifest_pins reads only pyproject.toml's dependencies (U23
                c("numpy==1.26", "pandas>=2.0"))
 })
 
+test_that("a requirements.txt install from a repository keeps its package name, and '_' equals '-' in a name", {
+  manifest <- c("git+https://github.com/scikit-maad/scikit-maad.git#egg=maad",
+                "scikit_learn==1.0.2", "ruamel_yaml==0.17", "numpy==1.26",
+                "https://example.org/noname.whl", "pkg @ https://example.org/pkg.whl")
+  pins <- .repro_py_manifest_pins(manifest)
+  # the name after "#egg=", not "git"; an address without a name is left out
+  expect_equal(pins$package, c("maad", "scikit-learn", "ruamel-yaml", "numpy", "pkg"))
+  deps <- repro_dependencies_py(c("import sklearn", "import maad", "import numpy", "import ruamel.yaml"),
+                                manifest)
+  expect_equal(deps$ref[deps$package == "scikit-learn"], "scikit_learn==1.0.2")
+  expect_equal(deps$ref[deps$package == "maad"], manifest[1])
+  expect_equal(deps$ref[deps$package == "ruamel.yaml"], "ruamel_yaml==0.17")
+  expect_equal(deps$ref[deps$package == "numpy"], "numpy==1.26")
+})
+
 test_that("match_reported_output: missing or empty test_id, Inf values, a paper list (U142)", {
   # a missing test_id beside a jamovi residuals row made a site named NA and
   # stopped the call; "" could not be looked up; Inf compared as NA
