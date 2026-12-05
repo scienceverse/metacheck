@@ -589,6 +589,28 @@ test_that("format_ref", {
   expect_equal(obs, bib)
 })
 
+test_that("format_ref's help examples run and format every reference (E-9)", {
+  # the example format_ref(paper$bib$ref[1:2]) gave the text "NULL": a
+  # paper's bib table has no column ref
+  rd <- system.file("man", "format_ref.Rd", package = "metacheck")
+  skip_if(!nzchar(rd), "the help files are only in the source folder")
+  ex <- withr::local_tempfile(fileext = ".R")
+  tools::Rd2ex(rd, ex)
+  env <- new.env(parent = environment())
+  shown <- list()
+  for (e in parse(ex)) {
+    # citation("metacheck") warns when the package is loaded from its folder
+    v <- suppressWarnings(withVisible(eval(e, env)))
+    if (v$visible) shown <- c(shown, list(v$value))
+  }
+  expect_gt(length(shown), 0)
+  for (s in shown) {
+    expect_type(s, "character")
+    expect_false(any(s %in% c("NULL", "")))
+    expect_true(all(grepl("<em>", s)))
+  }
+})
+
 test_that("link(type = 'doi') gives no link for a missing DOI (U8)", {
   # sprintf() made NA into a link to https://doi.org/NA
   expect_true(is.na(link(c("10.1/x", NA), type = "doi")[2]))

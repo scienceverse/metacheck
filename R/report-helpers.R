@@ -1448,8 +1448,18 @@ link <- function(url, text = url, new_window = TRUE, type = "") {
 #' bib_mc <- utils::toBibtex(mc)
 #' format_ref(bib_mc)
 #'
-#' paper <- demopaper()
-#' format_ref(paper$bib$ref[1:2])
+#' # a reference made with bibentry(), and two references at once
+#' ref <- bibentry(
+#'   bibtype = "Article",
+#'   title = paste("Improving transparency, falsifiability, and rigor by making",
+#'                 "hypothesis tests machine-readable"),
+#'   author = c(person("Daniel", "Lakens"), person("Lisa M.", "DeBruine")),
+#'   journal = "Advances in Methods and Practices in Psychological Science",
+#'   year = 2021, volume = 4, number = 2, pages = "2515245920970949",
+#'   doi = "10.1177/2515245920970949"
+#' )
+#' format_ref(ref)
+#' format_ref(c(ref, mc))
 format_ref <- function(bib) {
   if (!all(sapply(bib, inherits, "bibentry"))) {
     # try parsing as bibtex
