@@ -809,7 +809,7 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   # a whole reported test could have been produced. Pre-parse values + families.
   sf <- out_long$source_file %||% rep(NA_character_, nrow(out_long))
   an <- out_long$analysis    %||% rep("(all)", nrow(out_long))
-  ovals <- vapply(out_long$value, function(x) .norm_value(x)$num, numeric(1))
+  ovals <- .norm_num(out_long$value)
   # A cell written "< .001" (JASP, jamovi, R's "<2e-16") holds a value below
   # the number read from it, not that number
   olt <- grepl("^\\s*<", out_long$value)

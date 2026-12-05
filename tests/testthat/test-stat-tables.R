@@ -701,3 +701,20 @@ test_that("Mplus: 999.000 for a fixed parameter is no test statistic or p-value 
   expect_equal(l$value[l$row_label == "F BY Y1"], c("1.000", "0.000"))
   expect_equal(l$value[l$row_label == "F BY Y2"], c("0.832", "0.093", "8.946", "0.000"))
 })
+
+test_that(".norm_num reads a vector as .norm_value reads each value (S-12)", {
+  vals <- c("4.512", "38", "< .001", "<2e-16", ".05", "-0.3", "1,234", "1,234.5", "0,05", "1.234,5", "\u22120.16",
+            "NaN", "abc", "", NA, "1.8 x 10 -6", "2.2e-16", "12%", "0.05*", " > .05")
+  expect_identical(.norm_num(vals), unname(vapply(vals, function(x) .norm_value(x)$num, numeric(1))))
+  expect_identical(.norm_num(character(0)), numeric(0))
+  # a table with a combined df cell and a repeated header keeps its form
+  tb <- list(list(analysis = "Anova", title = "Anova", line = 2L, line_seq = 1L, call_fn = "aov_car",
+                  data = data.frame(Effect = c("a", "b"), df = c("2, 560", "1, 280"), F = c("3.1", "4.2"),
+                                    F = c("1", "2"), check.names = FALSE)))
+  l <- stat_results_long(tb, "p", "a.R")
+  expect_s3_class(l, "data.frame", exact = TRUE)
+  expect_equal(l$statistic, rep(c("df1", "df2", "F", "F"), 2))
+  expect_equal(l$value, c("2", "560", "3.1", "1", "1", "280", "4.2", "2"))
+  expect_equal(anyDuplicated(l$result_id), 0L)
+  expect_equal(length(unique(l$test_id)), 2L)
+})

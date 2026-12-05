@@ -264,6 +264,16 @@ stat_results_long <- function(tables, paper_id = NA_character_,
       if (length(exact)) exact[[1]] else NA_integer_
     } else NA_integer_
 
+    # The same for every row of the table, so computed once before the rows:
+    # the id part of each statistic column, and its type. Disambiguate a
+    # statistic name repeated within a ROW (e.g. a coefficients matrix with a
+    # duplicated header) with a trailing counter, same intent as
+    # .stat_result_ids()'s locator disambiguation above — so the per-cell id
+    # below is unique even in that edge case.
+    stat_slugs <- vapply(headers[stat_cols], .stat_sanitize_id, character(1))
+    stat_slugs <- stats::ave(stat_slugs, stat_slugs, FUN = function(x)
+      if (length(x) == 1) x else paste0(x, "_", seq_along(x)))
+    col_typ <- if (is_spv) NULL else lapply(headers[stat_cols], stato_type_column, tb$call_fn)
     per_row <- lapply(seq_len(nrow(df)), function(ri) {
       # For an .spv table, the "Statistics" column's own value IS the
       # statistic name (typed separately below), not part of the row's
@@ -275,13 +285,7 @@ stat_results_long <- function(tables, paper_id = NA_character_,
                          collapse = " ")
       row_label <- trimws(gsub("\\s+", " ", row_label))
       row_id <- paste0(base_ids[[ti]], "_r", ri)
-      # Disambiguate a statistic name repeated within this ROW (e.g. a
-      # coefficients matrix with a duplicated header) with a trailing counter,
-      # same intent as .stat_result_ids()'s locator disambiguation above — so
-      # the per-cell id below is unique even in that edge case.
-      stat_slugs <- vapply(headers[stat_cols], .stat_sanitize_id, character(1))
-      stat_slugs <- stats::ave(stat_slugs, stat_slugs, FUN = function(x)
-        if (length(x) == 1) x else paste0(x, "_", seq_along(x)))
+      row_test_id <- .stat_test_id(tb, source_file, base_ids[[ti]], row_label)
       cells <- lapply(seq_along(stat_cols), function(si) {
         ci <- stat_cols[si]
         val <- trimws(as.character(df[ri, ci]))
@@ -296,7 +300,7 @@ stat_results_long <- function(tables, paper_id = NA_character_,
         typ <- if (is_spv)
           (if (!is.na(stats_col)) .spv_stato_type_label(stat_name) else
              list(annotationValue = "", termSource = "", termAccession = ""))
-          else stato_type_column(headers[[ci]], tb$call_fn)
+          else col_typ[[si]]
         # A model summary's "Correlation of Fixed Effects" table has one
         # column PER PREDICTOR, header'd with that predictor's own (often
         # R-truncated) name — "(Intr)", "abs_wn" for abs_own — never a
@@ -328,48 +332,48 @@ stat_results_long <- function(tables, paper_id = NA_character_,
         combined_df <- .split_combined_df(val, typ)
         if (!is.null(combined_df)) {
           return(dplyr::bind_rows(lapply(combined_df, function(cd)
-            data.frame(paper_id = paper_id,
-                       source_file = source_file,
-                       test_id = .stat_test_id(tb, source_file, base_ids[[ti]],
-                                               row_label),
-                       result_id = .stat_sanitize_id(paste0(
-                         row_id, "_", stat_slugs[si], "_", cd$name)),
-                       analysis = tb$analysis %||% NA_character_,
-                       table_title = tb$title %||% NA_character_,
-                       row_label = row_label,
-                       statistic = cd$name,
-                       stato_label = cd$typ$annotationValue,
-                       stato_iri = cd$typ$termAccession,
-                       value = cd$value,
-                       model_ref = tb$model_ref %||% NA_character_))))
+            list(paper_id = paper_id,
+                 source_file = source_file,
+                 test_id = row_test_id,
+                 result_id = .stat_sanitize_id(paste0(
+                   row_id, "_", stat_slugs[si], "_", cd$name)),
+                 analysis = tb$analysis %||% NA_character_,
+                 table_title = tb$title %||% NA_character_,
+                 row_label = row_label,
+                 statistic = cd$name,
+                 stato_label = cd$typ$annotationValue,
+                 stato_iri = cd$typ$termAccession,
+                 value = cd$value,
+                 model_ref = tb$model_ref %||% NA_character_))))
         }
-        data.frame(paper_id = paper_id,
-                   source_file = source_file,
-                   test_id = .stat_test_id(tb, source_file, base_ids[[ti]],
-                                           row_label),
-                   # ONE CELL: the row's id plus this cell's own (disambiguated)
-                   # statistic slug, so every result in the file is unique —
-                   # not just every ROW (several statistics share one row).
-                   result_id = .stat_sanitize_id(paste0(row_id, "_", stat_slugs[si])),
-                   analysis = tb$analysis %||% NA_character_,
-                   table_title = tb$title %||% NA_character_,
-                   row_label = row_label,
-                   statistic = stat_name,
-                   stato_label = typ$annotationValue,
-                   stato_iri = typ$termAccession,
-                   value = val,
-                   # The fitted-model object this table's call operated on
-                   # (e.g. "m_vid"), resolved through simple assignment chains
-                   # by read_r_output() — NA for JASP/jamovi tables (no R call
-                   # produced them) and for any R call read_r_output() could
-                   # not resolve to a bare object reference.
-                   model_ref = tb$model_ref %||% NA_character_)
+        # a list, not a data frame: one data frame per value took most of
+        # the time of a large table; bind_rows() makes the rows from the lists
+        list(paper_id = paper_id,
+             source_file = source_file,
+             test_id = row_test_id,
+             # ONE CELL: the row's id plus this cell's own (disambiguated)
+             # statistic slug, so every result in the file is unique —
+             # not just every ROW (several statistics share one row).
+             result_id = .stat_sanitize_id(paste0(row_id, "_", stat_slugs[si])),
+             analysis = tb$analysis %||% NA_character_,
+             table_title = tb$title %||% NA_character_,
+             row_label = row_label,
+             statistic = stat_name,
+             stato_label = typ$annotationValue,
+             stato_iri = typ$termAccession,
+             value = val,
+             # The fitted-model object this table's call operated on
+             # (e.g. "m_vid"), resolved through simple assignment chains
+             # by read_r_output() — NA for JASP/jamovi tables (no R call
+             # produced them) and for any R call read_r_output() could
+             # not resolve to a bare object reference.
+             model_ref = tb$model_ref %||% NA_character_)
       })
       dplyr::bind_rows(Filter(Negate(is.null), cells))
     })
     dplyr::bind_rows(per_row)
   })
-  out <- dplyr::bind_rows(Filter(Negate(is.null), rows))
+  out <- as.data.frame(dplyr::bind_rows(Filter(Negate(is.null), rows)))
   if (!nrow(out)) empty else out
 }
 

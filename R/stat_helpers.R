@@ -172,20 +172,7 @@
   s <- trimws(as.character(x %||% ""))
   cens <- ""
   if (grepl("^[<>]", s)) { cens <- substr(s, 1, 1); s <- trimws(sub("^[<>]\\s*", "", s)) }
-  # an en dash or em dash before a number is a minus sign ("\u20130.16" was NA)
-  s <- sub("^[\u2013\u2014](?=\\s*[0-9.])", "-", s, perl = TRUE)
-  # a decimal comma: "0,05" was read as 5, "12,5" as 125 and "1.234,5" as
-  # 1.2345; "1,234" and "1,234.5" stay thousands
-  if (grepl("^-?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]+$", s)) {
-    s <- sub(",", ".", gsub(".", "", s, fixed = TRUE), fixed = TRUE)
-  } else if (grepl("^-?[0-9]*,[0-9]+$", s) && !grepl("^-?[1-9][0-9]{0,2},[0-9]{3}$", s)) {
-    s <- sub(",", ".", s, fixed = TRUE)
-  }
-  s <- gsub(",", "", s)
-  # "1.8 x 10 -6" was read as 1.8, so a reported p never matched its own
-  # output (#642)
-  s <- .sci_text(s, ten_power = ten_power)
-  s <- sub("[^0-9.eE+-].*$", "", s)
+  s <- .norm_num_text(s, ten_power = ten_power)
   dm <- regmatches(s, regexpr("\\.[0-9]+", s))
   dec <- if (length(dm)) nchar(dm) - 1L else 0L
   # the exponent counts: 1.5e-05 has 6 decimals, not 1, which gave a
@@ -195,6 +182,36 @@
   s2 <- sub("^(-?)\\.", "\\10.", s)
   num <- suppressWarnings(as.numeric(s2))
   list(num = num, dec = dec, censored = cens)
+}
+
+# The text of a number as R reads it, for .norm_value() and .norm_num(): the
+# rules stand here once. `s` is a vector of value strings without their "<" or
+# ">"; what follows the number (a unit, a star) is cut off.
+.norm_num_text <- function(s, ten_power = FALSE) {
+  # an en dash or em dash before a number is a minus sign ("\u20130.16" was NA)
+  s <- sub("^[\u2013\u2014](?=\\s*[0-9.])", "-", s, perl = TRUE)
+  # a decimal comma: "0,05" was read as 5, "12,5" as 125 and "1.234,5" as
+  # 1.2345; "1,234" and "1,234.5" stay thousands
+  dot_thousands <- grepl("^-?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]+$", s)
+  s[dot_thousands] <- sub(",", ".", gsub(".", "", s[dot_thousands], fixed = TRUE), fixed = TRUE)
+  decimal_comma <- !dot_thousands & grepl("^-?[0-9]*,[0-9]+$", s) &
+    !grepl("^-?[1-9][0-9]{0,2},[0-9]{3}$", s)
+  s[decimal_comma] <- sub(",", ".", s[decimal_comma], fixed = TRUE)
+  s <- gsub(",", "", s)
+  # "1.8 x 10 -6" was read as 1.8, so a reported p never matched its own
+  # output (#642)
+  s <- .sci_text(s, ten_power = ten_power)
+  sub("[^0-9.eE+-].*$", "", s)
+}
+
+# The numbers of a whole vector of value strings: what .norm_value(x)$num gives
+# for each, read in one pass. match_reported_output() read the output values
+# one at a time, which took most of its time on a large output.
+.norm_num <- function(x) {
+  s <- trimws(as.character(x))
+  s <- trimws(sub("^[<>]\\s*", "", s))
+  s <- .norm_num_text(s)
+  suppressWarnings(as.numeric(sub("^(-?)\\.", "\\10.", s)))
 }
 
 # A bracketed interval, as extract_eq() captures a CI: "[.16, .29]" (the
