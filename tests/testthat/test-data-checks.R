@@ -2237,3 +2237,28 @@ test_that("data_check checks both of two columns that have the same name", {
   expect_equal(pii$column, "contact")
   expect_equal(mo$demographics$column, "age")
 })
+
+test_that("data_check checks a trial-level file it can read like other data files (DC-3)", {
+  llm_use(FALSE)
+  # a jsPsych file was held out of every check, though nothing else read it:
+  # its column of e-mail addresses was not reported
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  writeLines(c("rt,trial_type,trial_index,email",
+               paste0(500 + 1:12, ",html-keyboard-response,", 0:11, ",person", 1:12, "@example.org")),
+             file.path(d, "data", "task.csv"))
+  # an Inquisit file is not read as a table: recognised, and said to be unchecked
+  writeLines(c(paste("date", "time", "subject", "blockcode", "trialcode", "latency", sep = "\t"),
+               paste(1, 2, 3, "b", "t", 400, sep = "\t")), file.path(d, "data", "task.iqdat"))
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(mo$summary_table$data_file_n, 1)
+  expect_equal(mo$summary_table$column_n, 4)
+  pii <- mo$findings[mo$findings$column %in% "email", ]
+  expect_true(all(pii$source_file == "task.csv"))
+  expect_true("Personal info (values)" %in% pii$check)
+  expect_match(mo$summary_text, "2 trial-level data files", fixed = TRUE)
+  expect_match(mo$summary_text, "they are checked like other data files", fixed = TRUE)
+  expect_match(mo$summary_text, "1 of them is in a format we cannot read as a table, so it was not checked",
+               fixed = TRUE)
+})

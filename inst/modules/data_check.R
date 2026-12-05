@@ -863,17 +863,18 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       isTRUE(tryCatch(.bh_is_trial_level_file(p), error = function(e) FALSE)),
       logical(1))
   trial_level_files <- all_files$file_name[is_trial_level]
-  # Make the manifest honest about these: they are not unread "raw" data, they
-  # are processed by the Behaverse path and merged into paradata/<instrument>.json
-  # by convert_psychds(). psychds_check calls data_format() fresh on the
-  # EXTENSION (not this column) to plan conversions, so relabelling here cannot
-  # misroute anything — it only changes what the manifest reports.
-  all_files$data_format[is_trial_level] <- "trial_level"
+  # The functions named above (convert_psychds(), .bh_read_file()) are not in
+  # the package, so a file held out here was read by nothing: a jsPsych file
+  # with a column of e-mail addresses was absent from every check. Until a
+  # reader for these formats exists, a trial-level file that data_read_head()
+  # can read gets the checks of any other data file (DC-3). The label
+  # "trial_level" is kept only for a file that is not read as a table (an
+  # .iqdat): the manifest then says what it is, where it said "raw".
+  all_files$data_format[is_trial_level & !is_tabular_data] <- "trial_level"
 
-  data_files <- all_files[is_tabular_data & has_local & !is_trial_level, ,
-                          drop = FALSE]
+  data_files <- all_files[is_tabular_data & has_local, , drop = FALSE]
 
-  n_tabular_all <- sum(is_tabular_data & !is_trial_level)
+  n_tabular_all <- sum(is_tabular_data)
   n_no_local <- sum(is_tabular_data & !has_local & !is_lfs)
 
   # File names detected as manifests (a table-of-contents listing other repo
@@ -1397,17 +1398,22 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     paste(names(non_tabular_files), collapse = ", ")
   ) else NULL
 
-  # Trial-level files (E-Prime / Inquisit / jsPsych / Behaverse) held out of the
-  # per-file tabular extraction: they are per-participant fragments of an
-  # instrument, merged per instrument into Behaverse paradata/<instrument>.json by
-  # convert_psychds() rather than reported as many separate datasets.
+  # Trial-level files (E-Prime / Inquisit / jsPsych / Behaverse) are named in
+  # the summary: they are per-participant records of a task, which explains a
+  # deposit with many small data files. They are checked like other data
+  # files (DC-3); one that is not read as a table is said to be unchecked.
   n_trial_level <- length(unique(trial_level_files))
-  summary_trial_level <- if (n_trial_level > 0) sprintf(
+  n_trial_unread <- length(unique(all_files$file_name[is_trial_level & !is_tabular_data]))
+  summary_trial_level <- if (n_trial_level > 0) paste0(sprintf(
     paste0("%d trial-level data file%s (E-Prime / Inquisit / jsPsych / Behaverse) ",
-           "%s recognised. These are per-participant records of a behavioural task, ",
-           "so they are not listed as separate datasets. Nothing is deleted."),
+           "%s recognised. These are per-participant records of a behavioural task; ",
+           "they are checked like other data files."),
     n_trial_level, plural(n_trial_level),
-    if (n_trial_level == 1) "was" else "were"
+    if (n_trial_level == 1) "was" else "were"),
+    if (n_trial_unread > 0) sprintf(
+      " %d of them %s in a format we cannot read as a table, so %s not checked.",
+      n_trial_unread, plural(n_trial_unread, "is", "are"),
+      plural(n_trial_unread, "it was", "they were")) else ""
   ) else NULL
 
   report <- c(
@@ -1609,7 +1615,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # always returns just the first paper's id on a paperlist.
   data_file_n_by_paper <- if (nrow(all_files) > 0) {
     all_files |>
-      dplyr::mutate(.__is_tab = is_tabular_data & !is_trial_level) |>
+      dplyr::mutate(.__is_tab = is_tabular_data) |>
       dplyr::summarise(data_file_n = sum(.__is_tab), .by = paper_id)
   } else {
     data.frame(paper_id = character(0), data_file_n = integer(0))
