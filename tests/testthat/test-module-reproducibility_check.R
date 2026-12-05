@@ -44,6 +44,23 @@ test_that("reproducibility_check is registered and returns na with no code files
   expect_equal(nrow(mo$table), 0)
 })
 
+test_that("a paper without code gets the same summary columns and elements as a paper with code", {
+  with_code <- withr::local_tempdir()
+  file.copy(repro_fixture(c("ok.R", "data.csv")), with_code)
+  no_code <- withr::local_tempdir()
+  file.copy(repro_fixture("data.csv"), no_code)
+  run <- function(d) suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
+                                                 local_only = TRUE))
+  a <- run(with_code)
+  b <- run(no_code)
+  expect_equal(names(b$summary_table), names(a$summary_table))
+  expect_setequal(names(b), names(a))
+  # stacked, a paper without code has 0 where a paper whose code was not run has 0
+  expect_equal(b$summary_table$repro_ran_ok, a$summary_table$repro_ran_ok)
+  expect_equal(b$summary_table$repro_scripts_n, a$summary_table$repro_scripts_n)
+  expect_equal(nrow(b$modifications), 0)
+})
+
 test_that("static analysis: a runnable single script is green with no execution", {
   paper <- test_paper()
   code_tbl <- code_tbl_row(paper, "ok.R", repro_fixture("ok.R"))

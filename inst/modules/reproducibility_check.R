@@ -1225,25 +1225,41 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       secondary
     ) |> paste("\n- ", x = _, collapse = "")
 
+    # the same columns and elements as for a paper with code (see the end of this
+    # function), so the results of several papers can be stacked: nothing was
+    # run, so the counts of the run are NA here and 0 after na_replace
+    run_counts <- .repro_run_counts(NULL)
     resp <- list(
       table = data.frame(),
-      summary_table = data.frame(
+      summary_table = cbind(data.frame(
         paper_id = .pid(structure_df, code_tbl),
         repro_code_n = 0L, repro_runnable = 0L,
         repro_missing_inputs = 0L, repro_deps = 0L,
+        repro_ran_ok = NA_integer_,
         repro_tests_reported = if (!is.null(em$summary)) em$summary$n_tests else NA_integer_,
         repro_tests_matched  = if (!is.null(em$summary)) em$summary$n_found else NA_integer_
-      ),
+      ), run_counts),
       na_replace = c(repro_code_n = 0, repro_runnable = 0,
-                     repro_missing_inputs = 0, repro_deps = 0),
+                     repro_missing_inputs = 0, repro_deps = 0,
+                     repro_ran_ok = 0,
+                     stats::setNames(rep(0, ncol(run_counts)), names(run_counts))),
       traffic_light = tl,
       summary_text = summary_text,
       # Even a no-R-code paper can have self-reproducible JASP/jamovi output —
       # carry the extracted results, the reported-vs-reproduced match, and
       # both reports out.
       report = c(extra_report, self_repro_report, em$report),
+      brief = FALSE,
+      run_results = NULL,
+      install_results = NULL,
+      recorded_versions = NULL,
       stat_output = stat_output,
-      match_table = em$table_raw %||% NULL
+      match_table = em$table_raw %||% NULL,
+      modifications = data.frame(file_name = character(0), change_type = character(0),
+                                 detail = character(0)),
+      artifacts = NULL,
+      environment = NULL,
+      checklist_section = NULL
     )
     # A NAMED LIST ELEMENT, not an attribute -- see the main return path's own
     # comment near the end of this function for why: module_run() copies only
