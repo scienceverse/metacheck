@@ -28,6 +28,8 @@
 
 * Reading papers: Word text whose bold or italic is switched off with `w:val="off"` is no longer read as bold or italic. `.grobid_to_bibr()` lost its unused argument `pb`.
 
+* A paper read from a publisher's XML is written as valid bibr export schema 12.6, the one paper format bibr and metacheck share (https://bibr.org/schema/bibr-export-v12.schema.json). bibr 12.6 has `supplement`, `subject`, `contributor`, `review` and `review_text`, `metadata.article_type`, `affiliation.ror` and `funding.funder_doi`, as metacheck reads them. What else the XML declares (received, revised and accepted dates, copyright, the significance, AI and open-practices statements, declared counts, funding recipients, `bib.relation`, figure text alternatives, table header rows and the `related` table) stays on the paper and in the modules that use it, but is left out of the 12.6 file, whose strict schema rejects keys it does not define (`.bibr12_metacheck_only`). A format bibr does not list (a publisher's own XML, `info$input_format` "xml") is written as `source.input_format` "unknown". Reading a bibr 12.x file now keeps `url$table_id` (12.5: a link printed in a table cell) and `info$title_formatted` and `info$abstract_formatted` (12.6: inline formatting), which were dropped.
+
 * `logger`, `plumber`, `uuid` and `webutils`, which the web service in `inst/plumber` uses, are declared under Suggests.
 
 # metacheck 0.5.1
