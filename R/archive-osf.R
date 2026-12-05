@@ -1220,7 +1220,7 @@ osf_file_download <- function(osf_id,
   # old "files" behaviour under a name that says what it is for; "zip" is kept
   # because it is still the right answer when you want whole nodes but also
   # want the file listing (to filter, or to verify).
-  if (identical(mode, "select")) mode <- "select"
+  if (identical(mode, "files")) mode <- "select"
   # The documentation offers NULL as "no restriction", but NULL reaches the
   # size gates below as length-zero, where is.finite(NULL) is logical(0) and
   # `if` then errors with "missing value where TRUE/FALSE needed". Normalising
