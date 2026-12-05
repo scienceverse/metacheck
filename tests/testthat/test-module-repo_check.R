@@ -1522,3 +1522,75 @@ test_that("repo_check's summary table has the same columns with and without repo
   expect_equal(with_repo$useless_files$paper_id, paper$paper_id)
   expect_equal(with_repo$useless_files$file_path, "__MACOSX/._data.csv")
 })
+
+test_that(".repo_standard_files gives each platform's listing in one form (A2-15)", {
+  # one record with two files in each platform's own listing; the second file
+  # has no size, and no known extension
+  listing <- list(
+    zenodo = list(list(key = "data.csv", size = 10, links = list(self = "https://z/1")),
+                  list(key = "notes")),
+    dataverse = list(list(label = "data.csv", directoryLabel = "sub", dataFile = list(id = 1, filesize = 10)),
+                     list(label = "notes", dataFile = list(id = 2), restricted = TRUE)),
+    figshare = list(list(name = "data.csv", size = 10, download_url = "https://f/1"), list(name = "notes")),
+    researchdata4tu = list(list(name = "data.csv", size = 10, download_url = "https://f/1"), list(name = "notes")),
+    dryad = list(list(path = "data.csv", size = 10, `_links` = list(`stash:download` = list(href = "/api/v2/files/1/download"))),
+                 list(path = "notes")),
+    reshare = list(list(filename = "data.csv", filesize = 10, uri = "http://r/1"), list(filename = "notes")),
+    mendeley = list(list(filename = "data.csv", content_details = list(size = 10, download_url = "https://m/1")),
+                    list(filename = "notes")),
+    dataone = list(list(key = "data.csv", size = 10, pid = "urn:uuid:1 a"), list(key = "notes", pid = NA_character_)),
+    ldbase = data.frame(file_name = c("data.csv", "notes"), file_path = c("Study/data.csv", "notes"),
+                        file_url = c("https://l/1", NA)),
+    ckan = data.frame(file_name = c("data.csv", "notes"), file_path = c("data.csv", "notes"),
+                      file_url = c("https://c/1", NA), file_size = c(10, NA)))
+  url <- c(zenodo = "https://z/1", dataverse = "https://dataverse.harvard.edu/api/access/datafile/1",
+           figshare = "https://f/1", researchdata4tu = "https://f/1",
+           dryad = "https://datadryad.org/api/v2/files/1/download", reshare = "https://r/1",
+           mendeley = "https://m/1",
+           dataone = "https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn%3Auuid%3A1%20a",
+           ldbase = "https://l/1", ckan = "https://c/1")
+  for (service in names(listing)) {
+    info <- data.frame(link = c("https://example.org/a", "https://example.org/b"),
+                       dataverse_host = "dataverse.harvard.edu", dataone_host = "knb.ecoinformatics.org",
+                       storage_size = c(123, NA))
+    # the second record has no files
+    info$files <- list(listing[[service]], NULL)
+    got <- .repo_standard_files(info, "link", service)
+    expect_equal(got$repo_url, rep("https://example.org/a", 2), label = service)
+    expect_equal(got$file_name, c("data.csv", "notes"), label = service)
+    expect_equal(got$file_url, c(url[[service]], if (service == "dataverse") "https://dataverse.harvard.edu/api/access/datafile/2" else NA),
+                 label = service)
+    expect_equal(got$file_size, c(if (service == "ldbase") NA_real_ else 10, NA), label = service)
+    expect_equal(got$file_location, c(NA_character_, NA_character_), label = service)
+    # a type from the extension; none for a name without one
+    expect_equal(got$file_type, c("data", NA), label = service)
+    path <- switch(service, dataverse = c("sub/data.csv", "notes"), ldbase = c("Study/data.csv", "notes"),
+                   c("data.csv", "notes"))
+    expect_equal(got$file_path, path, label = service)
+    more <- switch(service, dataverse = "file_restricted", dryad = "repo_size", character(0))
+    expect_equal(names(got), c("repo_url", "file_name", "file_path", "file_url", "file_location", "file_size",
+                               more, "file_type"), label = service)
+  }
+  # Dryad's size of the whole dataset is on each of its files; Dataverse's
+  # column for restricted files is there only when a file is restricted
+  info <- data.frame(link = "https://example.org/a", storage_size = 123, dataverse_host = "dataverse.harvard.edu")
+  info$files <- list(listing$dryad)
+  expect_equal(.repo_standard_files(info, "link", "dryad")$repo_size, c(123, 123))
+  info$files <- list(listing$dataverse)
+  expect_equal(.repo_standard_files(info, "link", "dataverse")$file_restricted, c(FALSE, TRUE))
+  info$files <- list(listing$dataverse[1])
+  expect_false("file_restricted" %in% names(.repo_standard_files(info, "link", "dataverse")))
+  # no rows, no column of files, no files at all, and a platform it does not know
+  empty <- data.frame(repo_name = character(0))
+  expect_identical(.repo_standard_files(info[0, ], "link", "zenodo"), empty)
+  expect_identical(.repo_standard_files(info["link"], "link", "zenodo"), empty)
+  info$files <- list(NULL)
+  expect_equal(nrow(.repo_standard_files(info, "link", "zenodo")), 0)
+  info$files <- list(listing$zenodo)
+  expect_error(.repo_standard_files(info, "link", "elsewhere"), "no file listing is known")
+})
+
+test_that(".repo_file_type reads the type from the extension (A2-15)", {
+  expect_equal(.repo_file_type(c("a.csv", "sub.dir/b.R", "c.CSV", "README", "sub.dir/README", "d.xyz9", NA)),
+               c("data", "code", "data", NA, NA, NA, NA))
+})

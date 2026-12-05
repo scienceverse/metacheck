@@ -559,52 +559,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     repos$repo_error[fill] <<- conditionMessage(e)
   }
 
-  # A file's type from its extension (`file_types`); NA without a known one
-  ext_type <- function(file_name) {
-    base <- basename(file_name)
-    ext <- tolower(sub("^.*\\.", "", base))
-    ext[!is.na(file_name) & !grepl("\\.", base)] <- NA_character_
-    metacheck::file_types$type[match(ext, metacheck::file_types$ext)]
-  }
-  # The files of the records in a platform's *_info() table (`tbl`, its links
-  # in the column `url_col`) as rows of the file table. `entry(f, i)` gives one
-  # file `f` of record `i` as a list with file_name, file_url and file_size,
-  # file_path when it differs from the name, and any further column; when a
-  # record's files are a data frame, `entry` gets the data frame. One data
-  # frame is made per record, not per file (5000 files: 3.4 s before, 0.06 s).
-  record_files <- function(tbl, url_col, entry) {
-    if (!nrow(tbl) || !"files" %in% names(tbl)) return(data.frame(repo_name = character(0)))
-    rows <- lapply(seq_len(nrow(tbl)), function(i) {
-      files_i <- tbl$files[[i]]
-      if (is.null(files_i) || NROW(files_i) == 0) return(NULL)
-      e <- if (is.data.frame(files_i)) entry(files_i, i) else {
-        per <- lapply(files_i, entry, i = i)
-        nm <- names(per[[1]])
-        lapply(stats::setNames(nm, nm), \(k) unlist(lapply(per, `[[`, k)))
-      }
-      more <- e[setdiff(names(e), c("file_name", "file_path", "file_url", "file_size"))]
-      out <- data.frame(
-        repo_url = as.character(tbl[[url_col]][[i]]),
-        file_name = as.character(e$file_name),
-        file_path = as.character(e$file_path %||% e$file_name),
-        file_url = e$file_url,
-        file_location = NA_character_,
-        file_size = e$file_size
-      )
-      if (length(more)) cbind(out, as.data.frame(more)) else out
-    })
-    out <- dplyr::bind_rows(rows)
-    out$file_type <- if (nrow(out) > 0) ext_type(out$file_name) else character(0)
-    out
-  }
-  # a field of a listing as one text or number; NA when it is missing or empty
-  na_chr <- function(v) as.character(v %empty_or% NA_character_)
-  na_num <- function(v) as.numeric(v %empty_or% NA_real_)
-  figshare_entry <- \(f, i) list(
-    file_name = na_chr(f$name),
-    # the file's folder within the record, where the listing gives one
-    file_path = as.character(f$path %empty_or% f$name %empty_or% NA_character_),
-    file_url = na_chr(f$download_url), file_size = na_num(f$size))
+  # The files of a platform's records as rows of the file table are made by
+  # .repo_standard_files() (R/repo-files.R), which knows each platform's
+  # own listing.
 
   ## OSF ----
   osf_urls <- repos |>
@@ -1574,10 +1531,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .zenodo_info, "zenodo_url")
       }
 
-      zenodo_files_df <- record_files(.zenodo_info, "zenodo_url", \(f, i) list(
-        file_name = na_chr(f$key),
-        file_url = if (!is.null(f$links) && length(f$links$self) > 0) as.character(f$links$self) else NA_character_,
-        file_size = na_num(f$size)))
+      zenodo_files_df <- .repo_standard_files(.zenodo_info, "zenodo_url", "zenodo")
     }, error = fail_links(zenodo_urls))
   }
 
@@ -1606,19 +1560,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .dv_info, "dataverse_url")
       }
 
-      dv_files_df <- record_files(.dv_info, "dataverse_url", \(f, i) {
-        # name, size and URL; a file Dataverse converted on upload (a .tab
-        # made from a .sav) as it was uploaded (#582)
-        fe <- .dataverse_file_entry(f, .dv_info$dataverse_host[[i]])
-        # file_path holds the file's folder within the dataset (A2-4)
-        list(file_name = fe$name, file_path = fe$path, file_url = fe$url,
-             file_size = fe$size, file_restricted = isTRUE(f$restricted))
-      })
-      # A restricted file is listed but served only on request, so
-      # download_repo_files() does not ask for it. The column exists only
-      # when a file needs it.
-      if ("file_restricted" %in% names(dv_files_df) && !any(dv_files_df$file_restricted))
-        dv_files_df$file_restricted <- NULL
+      dv_files_df <- .repo_standard_files(.dv_info, "dataverse_url", "dataverse")
     }, error = fail_links(dv_urls))
   }
 
@@ -1647,7 +1589,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .fs_info, "figshare_url")
       }
 
-      fs_files_df <- record_files(.fs_info, "figshare_url", figshare_entry)
+      fs_files_df <- .repo_standard_files(.fs_info, "figshare_url", "figshare")
     }, error = fail_links(fs_urls))
   }
 
@@ -1680,16 +1622,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
           .dryad_info_tbl$files_incomplete %in% TRUE])
       }
 
-      dryad_files_df <- record_files(.dryad_info_tbl, "dryad_url", \(f, i) {
-        dl_href <- f$`_links`$`stash:download`$href %empty_or% NA_character_
-        list(file_name = na_chr(f$path),
-             file_url = if (!is.na(dl_href)) paste0("https://datadryad.org", dl_href) else NA_character_,
-             file_size = na_num(f$size),
-             # Dryad's own total for the dataset (storageSize), which
-             # .archive_size_estimate() prefers over summing the listed files
-             repo_size = as.numeric((.dryad_info_tbl$storage_size %||%
-                                     rep(NA_real_, nrow(.dryad_info_tbl)))[[i]]))
-      })
+      dryad_files_df <- .repo_standard_files(.dryad_info_tbl, "dryad_url", "dryad")
     }, error = fail_links(dryad_urls))
   }
 
@@ -1724,10 +1657,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .reshare_info_tbl, "reshare_url")
       }
 
-      reshare_files_df <- record_files(.reshare_info_tbl, "reshare_url", \(f, i) list(
-        file_name = na_chr(f$filename),
-        file_url = sub("^http://", "https://", f$uri %empty_or% NA_character_),
-        file_size = na_num(f$filesize)))
+      reshare_files_df <- .repo_standard_files(.reshare_info_tbl, "reshare_url", "reshare")
     }, error = fail_links(reshare_urls))
   }
 
@@ -1756,7 +1686,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .fourtu_info, "researchdata4tu_url")
       }
 
-      fourtu_files_df <- record_files(.fourtu_info, "researchdata4tu_url", figshare_entry)
+      fourtu_files_df <- .repo_standard_files(.fourtu_info, "researchdata4tu_url", "researchdata4tu")
     }, error = fail_links(fourtu_urls))
   }
 
@@ -1781,10 +1711,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .mendeley_info, "mendeley_url")
       }
 
-      mendeley_files_df <- record_files(.mendeley_info, "mendeley_url", \(f, i) {
-        cd <- f$content_details %||% list()
-        list(file_name = na_chr(f$filename), file_url = na_chr(cd$download_url), file_size = na_num(cd$size))
-      })
+      mendeley_files_df <- .repo_standard_files(.mendeley_info, "mendeley_url", "mendeley")
     }, error = fail_links(mendeley_urls))
   }
 
@@ -1811,19 +1738,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .dataone_info_tbl, "dataone_url")
       }
 
-      dataone_hosts <- .dataone_hosts()
-      dataone_files_df <- record_files(.dataone_info_tbl, "dataone_url", \(f, i) {
-        host <- .dataone_info_tbl$dataone_host[[i]]
-        api_base <- NULL
-        for (h in dataone_hosts) if (identical(h$host, host)) api_base <- h$api_base
-        # A file's download url is built from the SAME host's own
-        # "object/<pid>" endpoint the dataset's metadata document came from
-        list(file_name = na_chr(f$key),
-             file_url = if (!is.null(api_base) && length(f$pid) > 0 && !is.na(f$pid))
-               paste0("https://", host, api_base, "object/", utils::URLencode(f$pid, reserved = TRUE))
-             else NA_character_,
-             file_size = na_num(f$size))
-      })
+      dataone_files_df <- .repo_standard_files(.dataone_info_tbl, "dataone_url", "dataone")
     }, error = fail_links(dataone_urls))
   }
 
@@ -1851,8 +1766,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
           .ldbase_info_tbl$files_incomplete %in% TRUE])
       }
 
-      ldbase_files_df <- record_files(.ldbase_info_tbl, "ldbase_url", \(d, i) list(
-        file_name = d$file_name, file_path = d$file_path, file_url = d$file_url, file_size = NA_real_))
+      ldbase_files_df <- .repo_standard_files(.ldbase_info_tbl, "ldbase_url", "ldbase")
     }, error = fail_links(ldbase_urls))
   }
 
@@ -1878,8 +1792,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .ckan_info_tbl, "ckan_url")
       }
 
-      ckan_files_df <- record_files(.ckan_info_tbl, "ckan_url", \(d, i) list(
-        file_name = d$file_name, file_path = d$file_path, file_url = d$file_url, file_size = d$file_size))
+      ckan_files_df <- .repo_standard_files(.ckan_info_tbl, "ckan_url", "ckan")
     }, error = fail_links(ckan_urls))
   }
 
