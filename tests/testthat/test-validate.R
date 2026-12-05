@@ -9,9 +9,25 @@ test_that("accuracy", {
   expect_equal(a$correct_rejections, 40)
   expect_equal(a$accuracy, 0.8)
   expect_equal(a$sensitivity, 0.8)
-  expect_equal(a$specificity, 0.2)
+  expect_equal(a$specificity, 0.8)
   expect_equal(round(a$d_prime, 2), 1.68)
   expect_equal(a$beta, 1)
+})
+
+test_that("accuracy: sensitivity and specificity are proportions of the counts (C-3)", {
+  # specificity was the false-alarm rate, and sensitivity the value adjusted
+  # for d-prime (0.5 instead of 1 when there is one hit and no miss)
+  exp <- c(TRUE, FALSE, FALSE, FALSE, FALSE)
+  obs <- c(TRUE, TRUE, FALSE, FALSE, FALSE)
+  a <- accuracy(exp, obs)
+  expect_equal(a$hits, 1)
+  expect_equal(a$misses, 0)
+  expect_equal(a$false_alarms, 1)
+  expect_equal(a$correct_rejections, 3)
+  expect_equal(a$sensitivity, 1)
+  expect_equal(a$specificity, 0.75)
+  # d-prime still uses the adjusted hit rate
+  expect_equal(a$d_prime, stats::qnorm(0.5) - stats::qnorm(0.25))
 })
 
 test_that("validate", {
