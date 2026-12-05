@@ -1606,6 +1606,19 @@ test_that(".code_not_text() names files whose content is no code (#700)", {
   expect_match(r[2], "PNG image")
   expect_match(r[3], "HTML page")
   expect_true(all(is.na(r[4:5])))
+
+  # text that code_read() reads was refused: a script that starts with "BZh"
+  # as "a compressed file", UTF-16 without a byte order mark as "binary data" (K-6)
+  writeLines(c("BZhang <- 1", "x <- 2"), file.path(d, "bzh.R"))
+  writeBin(iconv("* Stata\nuse a.dta\n", "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]], file.path(d, "utf16_nobom.do"))
+  expect_true(is.na(.code_not_text(file.path(d, "bzh.R"))))
+  expect_true(is.na(.code_not_text(file.path(d, "utf16_nobom.do"))))
+  expect_equal(code_read(file.path(d, "bzh.R")), c("BZhang <- 1", "x <- 2"))
+  # still refused: data saved without compression, and bzip2 data
+  saveRDS(1:10, file.path(d, "plain.R"), compress = FALSE)
+  saveRDS(1:10, file.path(d, "bz.R"), compress = "bzip2")
+  expect_match(.code_not_text(file.path(d, "plain.R")), "binary data")
+  expect_match(.code_not_text(file.path(d, "bz.R")), "compressed file")
 })
 
 test_that("code_check names the code files it did not check, with the reason (#700)", {

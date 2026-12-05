@@ -312,21 +312,23 @@ code_read <- function(file_path) {
 # Why a file named as code is not code, from its first bytes, or NA when it
 # is text. A file was taken for what its name says: saved R data and a PNG
 # image named .R showed 0 code lines and no error, and an HTML page named .py
-# was read as Python (#700). A file starting with a byte order mark of
-# UTF-16 is text (it has zero bytes between its letters).
+# was read as Python (#700). Whether a file is compressed or binary is decided
+# by .binary_kind_raw(), as code_read() decides it: UTF-16 text, with or
+# without a byte order mark, is text (it has zero bytes between its letters),
+# and so is a script whose first letters are "BZh".
 .code_not_text <- function(path) {
   b <- tryCatch(readBin(path, "raw", 8192L), error = function(e) raw(0))
   if (!length(b)) return(NA_character_)
   starts <- function(m) length(b) >= length(m) && identical(b[seq_along(m)], m)
-  if (starts(as.raw(c(0xff, 0xfe))) || starts(as.raw(c(0xfe, 0xff)))) return(NA_character_)
-  if (starts(as.raw(c(0x1f, 0x8b))) || starts(as.raw(c(0x42, 0x5a, 0x68))) ||
-      starts(as.raw(c(0xfd, 0x37, 0x7a, 0x58, 0x5a))))
-    return("it is a compressed file (such as saved R data), not code")
   if (starts(as.raw(c(0x89, 0x50, 0x4e, 0x47)))) return("it is a PNG image, not code")
   if (starts(charToRaw("%PDF"))) return("it is a PDF file, not code")
   if (starts(as.raw(c(0x50, 0x4b, 0x03, 0x04)))) return("it is a zip archive, not code")
-  if (any(b == as.raw(0))) return("it holds binary data, not text")
-  head_txt <- rawToChar(b[seq_len(min(length(b), 1024L))])
+  kind <- .binary_kind_raw(b)
+  if (identical(kind, "binary")) return("it holds binary data, not text")
+  if (!is.na(kind)) return("it is a compressed file (such as saved R data), not code")
+  # without the zero bytes of UTF-16, which rawToChar() does not take
+  head_b <- b[seq_len(min(length(b), 1024L))]
+  head_txt <- rawToChar(head_b[head_b != as.raw(0)])
   if (grepl("^[[:space:]]*<(!doctype html|html)", head_txt, ignore.case = TRUE, useBytes = TRUE))
     return("it is an HTML page, not code")
   NA_character_
