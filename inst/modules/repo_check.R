@@ -2062,8 +2062,13 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                         paste("path", all_files$repo_url, file_path_dedup, sep = "\x01")))
     dupes <- duplicated(dedup_key)
     all_files <- all_files[!dupes, ]
-    # keep repos with explicit errors (e.g. gated/private) in summary/reporting
-    in_files <- repos$repo_url %in% all_files$repo_url | !is.na(repos$repo_error)
+    # keep repos with explicit errors (e.g. gated/private) in summary/reporting,
+    # and the deposits whose files are not listed by design (sequence and
+    # expression archives, CRAN, ICPSR), which have sections of their own
+    # below: dropped here beside the publisher's supplementary files, the
+    # paper counted as one with supplementary files and nothing else
+    unlisted <- repos$repo_type %in% c("geo", "ena", "arrayexpress", "cran", "icpsr")
+    in_files <- repos$repo_url %in% all_files$repo_url | !is.na(repos$repo_error) | unlisted
     repos <- repos[in_files, ]
   }
 
@@ -2482,7 +2487,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     (!is.na(supp_listed$file_url) |
        (if ("archive_member" %in% names(supp_listed)) !is.na(supp_listed$archive_member) else FALSE)), , drop = FALSE]
   supp_n_of <- function(ids) vapply(ids, \(id) sum(supp_listed$paper_id %in% id), integer(1), USE.NAMES = FALSE)
-  # supplementary files and nothing else (no repository, no local folder, no
+  # supplementary files and nothing else (no repository, no archive, CRAN or
+  # ICPSR deposit -- these are still in `repos` here --, no local folder, no
   # deposit set aside): as for a paper without links to repositories
   if (any(is_supp_repo) && nrow(repos) == 0 && nrow(all_files) == 0 && nrow(files_not_checked) == 0) {
     return(no_repo_info(list(files = supp_listed, to_check = supp_to_check, n_of = supp_n_of,

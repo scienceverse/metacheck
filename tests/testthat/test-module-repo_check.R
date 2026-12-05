@@ -1606,3 +1606,68 @@ test_that(".repo_standard_files gives the same table without rows whether or not
   unread$error <- c(NA, "unfound")
   expect_identical(names(.repo_standard_files(unread, "link", "figshare")), "file_type")
 })
+
+test_that("an archive or CRAN deposit beside the publisher's supplementary files is listed (E-11)", {
+  # the paper's own GEO series and its own R package, with and without a
+  # supplementary file the publisher hosts; no request leaves the computer
+  doi_url <- "https://doi.org/10.1371/journal.pbio.0000001"
+  geo_url <- "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE149523"
+  supp <- data.frame(paper_id = NA_character_, repo_url = doi_url, file_name = "S1_Data.csv",
+                     file_path = "S1_Data.csv", file_url = paste0(doi_url, ".s001"), file_size = 1000,
+                     label = "S1 Data", caption = "Raw counts", source = "address in the XML",
+                     page_url = doi_url, holds = NA_character_)
+  with_supp <- TRUE
+  local_mocked_bindings(
+    supplement_files = function(paper, lookup = TRUE, cache = FALSE) {
+      if (!with_supp) return(supp[0, ])
+      supp$paper_id <- paper_id(paper)
+      supp
+    },
+    seq_archive_info = function(seq_url, ...) data.frame(
+      seq_url = geo_url, accession = "GSE149523", repo_type = "geo", title = "Leaf fungal microbiome",
+      creators = "Acer Vanwallendael; David Lowry", organisation = "Michigan State University",
+      publication_date = "2021-05-10", description = "Sequencing of leaf samples",
+      resource_type = "Dataset", related = NA_character_, error = NA_character_),
+    seq_archive_size = function(info) data.frame(seq_url = geo_url, units = 12L, unit = "samples", bytes = 5e6),
+    cran_info = function(cran_url, ...) data.frame(
+      cran_url = .cran_url("leafmicro"), package = "leafmicro", title = "Leaf Microbiome Tools",
+      creators = "Acer Vanwallendael; David Lowry", version = "1.0.0", publication_date = "2021-05-10",
+      error = NA_character_),
+    data_group_llm = function(...) NULL)
+  local_mocked_bindings(req_perform = function(req, ...) httr2::response(status_code = 503),
+                        .package = "httr2")
+  make_paper <- function(text) {
+    p <- test_paper(text = text)
+    p$info$doi <- "10.1371/journal.pbio.0000001"
+    p$info$title <- "Host genotype controls ecological change in the leaf fungal microbiome"
+    p$author <- data.frame(paper_id = paper_id(p), author_id = 1:2,
+                           family = c("Vanwallendael", "Lowry"), given = c("Acer", "David"))
+    p
+  }
+  run <- function(p) module_run(p, "repo_check", references = FALSE, peek_zips = FALSE)
+  report_of <- function(mo) paste(unlist(mo$report), collapse = " ")
+
+  geo <- make_paper("Data availability. Our sequencing data have been deposited in GEO under accession GSE149523.")
+  for (with_supp in c(TRUE, FALSE)) {
+    mo <- run(geo)
+    expect_equal(mo$summary_table$archive_own_n, 1L)
+    expect_equal(mo$summary_table$supplement_n, as.integer(with_supp))
+    expect_equal(mo$summary_table$repo_n, 0)
+    expect_equal(mo$archive_deposits$accession, "GSE149523")
+    expect_match(report_of(mo), "Sequence and expression archives", fixed = TRUE)
+    expect_no_match(report_of(mo), "We found no links to repositories", fixed = TRUE)
+    expect_match(paste(mo$summary_text, collapse = " "), "GEO: GSE149523", fixed = TRUE)
+    if (with_supp) {
+      expect_match(report_of(mo), "Supplementary files hosted by the publisher", fixed = TRUE)
+      expect_equal(mo$supplement_files$file_name, "S1_Data.csv")
+      expect_true("S1_Data.csv" %in% mo$table$file_name)
+    }
+  }
+
+  with_supp <- TRUE
+  cran <- make_paper("We developed the R package leafmicro, available at https://CRAN.R-project.org/package=leafmicro.")
+  mo <- run(cran)
+  expect_equal(mo$summary_table$cran_own_n, 1L)
+  expect_equal(mo$summary_table$supplement_n, 1L)
+  expect_match(report_of(mo), "R packages on CRAN", fixed = TRUE)
+})
