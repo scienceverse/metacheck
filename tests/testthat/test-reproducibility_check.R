@@ -5100,3 +5100,19 @@ test_that("a test none of whose values is evidence takes no part in the comparis
   expect_equal(nrow(m), 1L)
   expect_match(m$reported, "alpha=0.86", fixed = TRUE)
 })
+
+test_that("the per-paper counts and the table by repository count the same scripts (P-12)", {
+  # a Docker failure, an unread file and files that were only inspected are
+  # not scripts with a result of their own in either place
+  tb <- data.frame(
+    repo_name = c("a", "a", "a", "a", "b", "b", "b", "b"),
+    outcome = c("ran_ok", "errored", "docker_failed", "not_read",
+                "ran_ok", "static_defines_functions", "static_empty", "run_by_source"),
+    error = "", stderr = "")
+  expect_equal(.repro_run_counts(tb)$repro_scripts_n, 3)
+  out <- paste(.repro_by_repository(tb), collapse = "\n")
+  # repository a: 2 scripts, 1 ran to the end; repository b: 1 script, 1 ran
+  out <- gsub("[[:space:]]", "", out)
+  expect_match(out, "Scripts=2:1", fixed = TRUE)
+  expect_match(out, '"Rantotheend"=c(1L,1L)', fixed = TRUE)
+})

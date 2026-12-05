@@ -4785,6 +4785,12 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
                              "defines_functions", "not_analysis",
                              "static_defines_functions", "static_not_analysis",
                              "not_downloaded", "empty", "static_empty")
+# The same, with a Docker failure and a file not read on our side: what the
+# per-paper counts (.repro_run_counts()) and the table by repository
+# (.repro_by_repository()) leave out. Each had a list of its own, and the
+# table counted a Docker failure and an unread file as scripts that failed
+# (P-12).
+.repro_not_counted_outcomes <- c(.repro_not_own_outcomes, "docker_failed", "not_read")
 # Outcomes of scripts that were started. The summary said "We assessed AND ran
 # 32 Python code files" when none was started (#648).
 .repro_started_outcomes <- c("ran_ok", "errored", "timed_out", "needs_a_person", "needs_internet",
@@ -4908,10 +4914,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   outcome <- run_results$outcome
   reason <- if ("reason" %in% names(run_results)) run_results$reason else
     .repro_failure_reason(outcome, paste(run_results$error, run_results$stderr))
-  counted <- !outcome %in% c("run_by_source", "run_by_import", "jags_model", "not_r_content",
-                             "defines_functions", "not_analysis", "docker_failed",
-                             "not_downloaded", "not_read", "empty") &
-    !is.na(outcome)
+  counted <- !outcome %in% .repro_not_counted_outcomes & !is.na(outcome)
   fails <- vapply(.repro_reason_levels, function(r) sum(counted & reason %in% r), integer(1))
   group <- run_results$checked %||% .repro_check_group(
     outcome, reason, paste(run_results$error %||% "", run_results$stderr %||% ""))
@@ -4927,9 +4930,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
 # authors' own, and skipping those would hide 575 real failures (#568, item 8).
 .repro_by_repository <- function(table) {
   if (is.null(table) || !nrow(table) || !all(c("repo_name", "outcome") %in% names(table))) return(NULL)
-  counted <- !table$outcome %in% c("run_by_source", "run_by_import", "jags_model", "not_r_content",
-                                   "defines_functions", "not_analysis", "not_downloaded", "empty") &
-    !is.na(table$outcome)
+  counted <- !table$outcome %in% .repro_not_counted_outcomes & !is.na(table$outcome)
   repos <- table$repo_name[counted]
   if (length(unique(repos[!is.na(repos)])) < 2) return(NULL)
   ok <- table$outcome[counted] == "ran_ok"
