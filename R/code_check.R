@@ -539,155 +539,35 @@ code_lang <- function(file_name) {
   all_files
 }
 
-# For every ".spv" file in `all_files`, download it (reusing the same
-# download_repo_files() path/cache/size-cap options code_check() already
-# uses for .sps/.R/etc.), recover its embedded SPSS syntax as a sibling
-# ".sps" file (.spv_export_syntax(), R/spv.R), and append ONE synthetic
-# row per recovered ".sps" to the returned data.frame. That row then flows
-# through the REST of code_check() completely unmodified: code_lang()
-# already maps ".sps" -> "SPSS", so the recovered syntax is read, checked for
-# comments/absolute paths/library lines, etc. exactly like any author-saved
-# .sps file would be -- a .spv itself is still never checked as code (it
-# stays classed data_type = "output"; see .data_check_types()), only the
-# syntax RECOVERED from it becomes a checked code file.
+# For every output file in `all_files` whose name matches `ext_regex`:
+# download it (reusing the same download_repo_files() path/cache/size-cap
+# options code_check() already uses for .sps/.R/etc.), recover its syntax as
+# a sibling code file with `export` (which returns the new file's path, or
+# NA), and append ONE synthetic row per recovered code file to the returned
+# data.frame. That row then flows through the REST of code_check() completely
+# unmodified: code_lang() maps the recovered file's extension to its language,
+# so the recovered syntax is read, checked for comments/absolute paths/library
+# lines, etc. exactly like any author-saved code file would be. The output
+# file itself is still never checked as code (it stays classed
+# data_type = "output"; see .data_check_types()), only the syntax RECOVERED
+# from it becomes a checked code file.
 #
 # Files that fail to download, don't decode, or have no recoverable syntax
-# are silently skipped (no row added) -- an .spv with no usable syntax is not
-# an error, since most of its content is legitimately just rendered tables.
-.code_expand_spv <- function(all_files, max_file_size, max_download_size,
-                             cache, skip_on_api_limit = FALSE,
-                             max_files_per_repo = Inf) {
-  is_spv <- grepl("\\.spv$", all_files$file_name, ignore.case = TRUE)
-  if (!any(is_spv)) return(all_files)
-
-  spv_files <- all_files[is_spv, , drop = FALSE]
-  need_dl <- is.na(spv_files$file_location) | !nzchar(spv_files$file_location %||% "")
-  if (any(need_dl) && "file_url" %in% names(spv_files)) {
-    # The FULL listing (for the file count and the choice of files for the budget, #699) (all_files), not just this
-    # spv-only subset -- see download_repo_files()'s repo_listing roxygen.
-    dl <- tryCatch(
-      download_repo_files(spv_files[need_dl, , drop = FALSE],
-                          max_file_size = max_file_size,
-                          max_download_size = max_download_size, cache = cache,
-                          max_files_per_repo = max_files_per_repo,
-                          repo_listing = all_files,
-                          skip_on_api_limit = skip_on_api_limit),
-      error = function(e) NULL)
-    if (!is.null(dl)) spv_files$file_location[need_dl] <- dl$file_location
-  }
-
-  new_rows <- list()
-  for (i in seq_len(nrow(spv_files))) {
-    loc <- spv_files$file_location[i]
-    if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
-    sps_path <- tryCatch(.spv_export_syntax(loc), error = function(e) NA_character_)
-    if (is.na(sps_path)) next
-
-    row <- spv_files[i, , drop = FALSE]
-    row$file_name <- basename(sps_path)
-    row$file_path <- file.path(dirname(spv_files$file_path[i] %||% spv_files$file_name[i]),
-                               "code", basename(sps_path))
-    # the output file it came from (FAIR_repo() keeps the code, and says so)
-    row$recovered_from <- spv_files$file_path[i] %||% spv_files$file_name[i]
-    row$file_location <- sps_path
-    row$file_url <- NA_character_
-    row$file_size <- file.size(sps_path)
-    new_rows[[length(new_rows) + 1L]] <- row
-  }
-  if (!length(new_rows)) return(all_files)
-  dplyr::bind_rows(all_files, new_rows)
-}
-
-# For every ".smcl" file in `all_files`, download it (reusing the same
-# download_repo_files() path/cache/size-cap options code_check() already
-# uses for .sps/.R/etc.), recover its echoed Stata syntax as a sibling
-# ".do" file (.smcl_export_syntax(), R/stata.R), and append ONE synthetic
-# row per recovered ".do" to the returned data.frame. That row then flows
-# through the REST of code_check() completely unmodified: code_lang()
-# already maps ".do" -> "Stata", so the recovered syntax is read, checked
-# for comments/absolute paths/library lines, etc. exactly like any
-# author-saved .do file would be -- a .smcl itself is still never checked
-# as code (it stays classed data_type = "output"; see
-# .data_check_types()), only the syntax RECOVERED from it becomes a
-# checked code file. Mirrors .code_expand_spv() exactly; the one real
-# difference is that a .smcl's command echo IS its own verbatim syntax (no
-# separate structure element to recover it from, unlike .spv).
-#
-# Files that fail to download, don't parse, or have no recoverable syntax
-# are silently skipped (no row added) -- a .smcl with no usable syntax is
-# not an error, since most of its content is legitimately just rendered
-# tables and log bookkeeping.
-.code_expand_smcl <- function(all_files, max_file_size, max_download_size,
-                              cache, skip_on_api_limit = FALSE,
-                              max_files_per_repo = Inf) {
-  is_smcl <- grepl("\\.smcl$", all_files$file_name, ignore.case = TRUE)
-  if (!any(is_smcl)) return(all_files)
-
-  smcl_files <- all_files[is_smcl, , drop = FALSE]
-  need_dl <- is.na(smcl_files$file_location) | !nzchar(smcl_files$file_location %||% "")
-  if (any(need_dl) && "file_url" %in% names(smcl_files)) {
-    # The FULL listing (for the file count and the choice of files for the budget, #699) (all_files), not just this
-    # smcl-only subset -- see download_repo_files()'s repo_listing roxygen.
-    dl <- tryCatch(
-      download_repo_files(smcl_files[need_dl, , drop = FALSE],
-                          max_file_size = max_file_size,
-                          max_download_size = max_download_size, cache = cache,
-                          max_files_per_repo = max_files_per_repo,
-                          repo_listing = all_files,
-                          skip_on_api_limit = skip_on_api_limit),
-      error = function(e) NULL)
-    if (!is.null(dl)) smcl_files$file_location[need_dl] <- dl$file_location
-  }
-
-  new_rows <- list()
-  for (i in seq_len(nrow(smcl_files))) {
-    loc <- smcl_files$file_location[i]
-    if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
-    do_path <- tryCatch(.smcl_export_syntax(loc), error = function(e) NA_character_)
-    if (is.na(do_path)) next
-
-    row <- smcl_files[i, , drop = FALSE]
-    row$file_name <- basename(do_path)
-    row$file_path <- file.path(dirname(smcl_files$file_path[i] %||% smcl_files$file_name[i]),
-                               "code", basename(do_path))
-    # the output file it came from (FAIR_repo() keeps the code, and says so)
-    row$recovered_from <- smcl_files$file_path[i] %||% smcl_files$file_name[i]
-    row$file_location <- do_path
-    row$file_url <- NA_character_
-    row$file_size <- file.size(do_path)
-    new_rows[[length(new_rows) + 1L]] <- row
-  }
-  if (!length(new_rows)) return(all_files)
-  dplyr::bind_rows(all_files, new_rows)
-}
-
-# For every ".out" file in `all_files`, download it (reusing the same
-# download_repo_files() path/cache/size-cap options code_check() already
-# uses for .sps/.R/etc.), recover its own verbatim "INPUT INSTRUCTIONS"
-# block as a sibling ".inp" file (.mplus_export_syntax(), R/mplus.R), and
-# append ONE synthetic row per recovered ".inp" to the returned data.frame.
-# Mirrors .code_expand_spv()/.code_expand_smcl() exactly; like .smcl (and
-# unlike .spv), a .out's syntax is already verbatim text sitting right in
-# the file, not something decoded from a separate binary structure. A .out
-# itself is still never checked as code (it stays classed data_type =
-# "output"; see .fixed_ext_type in R/data_check_helpers.R), only the syntax
-# RECOVERED from it becomes a checked code file.
-#
-# Files that fail to download, don't parse, or have no recoverable syntax
-# are silently skipped (no row added) -- should not happen for a genuine
-# Mplus .out (INPUT INSTRUCTIONS is always present), but a malformed or
-# truncated download is not an error worth surfacing here.
-.code_expand_mplus <- function(all_files, max_file_size, max_download_size,
-                               cache, skip_on_api_limit = FALSE,
-                               max_files_per_repo = Inf) {
-  is_out <- grepl("\\.out$", all_files$file_name, ignore.case = TRUE)
+# are silently skipped (no row added) -- an output file with no usable syntax
+# is not an error, since most of its content is legitimately just rendered
+# tables.
+.code_expand_output <- function(all_files, ext_regex, export,
+                                max_file_size, max_download_size,
+                                cache, skip_on_api_limit = FALSE,
+                                max_files_per_repo = Inf) {
+  is_out <- grepl(ext_regex, all_files$file_name, ignore.case = TRUE)
   if (!any(is_out)) return(all_files)
 
   out_files <- all_files[is_out, , drop = FALSE]
   need_dl <- is.na(out_files$file_location) | !nzchar(out_files$file_location %||% "")
   if (any(need_dl) && "file_url" %in% names(out_files)) {
     # The FULL listing (for the file count and the choice of files for the budget, #699) (all_files), not just this
-    # out-only subset -- see download_repo_files()'s repo_listing roxygen.
+    # subset -- see download_repo_files()'s repo_listing roxygen.
     dl <- tryCatch(
       download_repo_files(out_files[need_dl, , drop = FALSE],
                           max_file_size = max_file_size,
@@ -703,22 +583,40 @@ code_lang <- function(file_name) {
   for (i in seq_len(nrow(out_files))) {
     loc <- out_files$file_location[i]
     if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
-    inp_path <- tryCatch(.mplus_export_syntax(loc), error = function(e) NA_character_)
-    if (is.na(inp_path)) next
+    code_path <- tryCatch(export(loc), error = function(e) NA_character_)
+    if (is.na(code_path)) next
 
     row <- out_files[i, , drop = FALSE]
-    row$file_name <- basename(inp_path)
+    row$file_name <- basename(code_path)
     row$file_path <- file.path(dirname(out_files$file_path[i] %||% out_files$file_name[i]),
-                               "code", basename(inp_path))
+                               "code", basename(code_path))
     # the output file it came from (FAIR_repo() keeps the code, and says so)
     row$recovered_from <- out_files$file_path[i] %||% out_files$file_name[i]
-    row$file_location <- inp_path
+    row$file_location <- code_path
     row$file_url <- NA_character_
-    row$file_size <- file.size(inp_path)
+    row$file_size <- file.size(code_path)
     new_rows[[length(new_rows) + 1L]] <- row
   }
   if (!length(new_rows)) return(all_files)
   dplyr::bind_rows(all_files, new_rows)
+}
+
+# SPSS output (".spv"): its embedded syntax is recovered as a ".sps" file
+# (.spv_export_syntax(), R/spv.R).
+.code_expand_spv <- function(all_files, ...) {
+  .code_expand_output(all_files, "\\.spv$", .spv_export_syntax, ...)
+}
+
+# A Stata log (".smcl"): the commands it echoes are its own verbatim syntax,
+# recovered as a ".do" file (.smcl_export_syntax(), R/stata.R).
+.code_expand_smcl <- function(all_files, ...) {
+  .code_expand_output(all_files, "\\.smcl$", .smcl_export_syntax, ...)
+}
+
+# Mplus output (".out"): its verbatim "INPUT INSTRUCTIONS" block is recovered
+# as an ".inp" file (.mplus_export_syntax(), R/mplus.R).
+.code_expand_mplus <- function(all_files, ...) {
+  .code_expand_output(all_files, "\\.out$", .mplus_export_syntax, ...)
 }
 
 # For every ".html" file in `all_files`, download it (reusing the same
