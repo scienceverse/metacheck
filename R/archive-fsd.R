@@ -121,29 +121,15 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  # handle list of links
-  if (is.data.frame(fsd_url)) {
-    table <- fsd_url
-    id_col_name <- colnames(table[id_col])
-    raw_urls <- table[[id_col]]
-  } else {
-    id_col_name <- "fsd_url"
-    raw_urls <- unique(fsd_url) |> stats::na.omit()
-    table <- data.frame(fsd_url = raw_urls)
-  }
-
-  # remove blank, missing, duplicate, or invalid IDs
-  ids <- data.frame(
-    fsd_url = raw_urls
-  )
-  ids <- ids[!is.na(ids$fsd_url), , drop = FALSE] |> unique()
-  valid_ids <- unique(ids$fsd_url)
+  # a vector or a table of links (.info_links_input())
+  input <- .info_links_input(fsd_url, id_col, "fsd_url")
+  valid_ids <- input$valid
 
   if (length(valid_ids) == 0) {
     ("No valid FSD links") |>
       list(what = _) |>
       pb$tick(0, tokens = _)
-    return(table)
+    return(input$table)
   }
 
   # iterate over valid IDs
@@ -170,16 +156,10 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     id_info[[i]] <- info
   }
 
-  info <- id_info |>
-    do.call(dplyr::bind_rows, args = _) |>
-    dplyr::left_join(ids, by = "fsd_url")
-
-  # reduplicate and add original table info
-  by <- stats::setNames("fsd_url", id_col_name)
-  data <- dplyr::left_join(table, info,
-    by = by,
-    suffix = c("", ".fsd")
-  )
+  # the records joined to the links as given, so repeated links and the
+  # other columns of a table come back
+  data <- .info_links_join(input, do.call(dplyr::bind_rows, id_info),
+                           "fsd_url", ".fsd")
 
   paste0("...FSD retrieval complete!") |>
     list(what = _) |>

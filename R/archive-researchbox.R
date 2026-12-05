@@ -19,6 +19,33 @@
   )
 }
 
+# What the *_info() functions of ResearchBox, AsPredicted and FSD are given: a
+# vector of links, or a table with the links in column `id_col`. Returns the
+# table to join the records to (for a vector: one column called `name`, with
+# each link once and no NA), the name of its column of links, and the links
+# to look up (`valid`).
+.info_links_input <- function(x, id_col, name) {
+  if (is.data.frame(x)) {
+    table <- x
+    id_col_name <- colnames(table[id_col])
+    raw_urls <- table[[id_col]]
+  } else {
+    id_col_name <- name
+    raw_urls <- unique(x) |> stats::na.omit()
+    table <- stats::setNames(data.frame(raw_urls), name)
+  }
+  list(table = table, id_col_name = id_col_name,
+       valid = unique(raw_urls[!is.na(raw_urls)]))
+}
+
+# The table of .info_links_input() with the records `info` joined to it by
+# the link; a column both have gets `suffix` in the records.
+.info_links_join <- function(input, info, name, suffix) {
+  dplyr::left_join(input$table, info,
+                   by = stats::setNames(name, input$id_col_name),
+                   suffix = c("", suffix))
+}
+
 #' Find ResearchBox Links in Papers
 #'
 #' Get all ResearchBox links: real hyperlinks from the paper's own `url`
@@ -412,29 +439,15 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  # handle list of links
-  if (is.data.frame(rb_url)) {
-    table <- rb_url
-    id_col_name <- colnames(table[id_col])
-    raw_urls <- table[[id_col]]
-  } else {
-    id_col_name <- "rb_url"
-    raw_urls <- unique(rb_url) |> stats::na.omit()
-    table <- data.frame(rb_url = raw_urls)
-  }
-
-  # remove blank, missing, duplicate, or invalid IDs
-  ids <- data.frame(
-    rb_url = raw_urls
-  )
-  ids <- ids[!is.na(ids$rb_url), , drop = FALSE] |> unique()
-  valid_ids <- unique(ids$rb_url)
+  # a vector or a table of links (.info_links_input())
+  input <- .info_links_input(rb_url, id_col, "rb_url")
+  valid_ids <- input$valid
 
   if (length(valid_ids) == 0) {
     ("No valid ResearchBox links") |>
       list(what = _) |>
       pb$tick(0, tokens = _)
-    return(table)
+    return(input$table)
   }
 
   # iterate over valid IDs
@@ -464,16 +477,10 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
     }
   }
 
-  info <- id_info |>
-    do.call(dplyr::bind_rows, args = _) |>
-    dplyr::left_join(ids, by = "rb_url")
-
-  # reduplicate and add original table info
-  by <- stats::setNames("rb_url", id_col_name)
-  data <- dplyr::left_join(table, info,
-    by = by,
-    suffix = c("", ".rb")
-  )
+  # the records joined to the links as given, so repeated links and the
+  # other columns of a table come back
+  data <- .info_links_join(input, do.call(dplyr::bind_rows, id_info),
+                           "rb_url", ".rb")
 
   paste0("...ResearchBox retrieval complete!") |>
     list(what = _) |>

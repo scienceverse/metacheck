@@ -74,27 +74,13 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
     stop("AsPredicted.org seems to be offline")
   }
 
-  # handle list of links
-  if (is.data.frame(ap_url)) {
-    table <- ap_url
-    id_col_name <- colnames(table[id_col])
-    raw_urls <- table[[id_col]]
-  } else {
-    id_col_name <- "ap_url"
-    raw_urls <- unique(ap_url) |> stats::na.omit()
-    table <- data.frame(ap_url = raw_urls)
-  }
-
-  # remove blank, missing, duplicate, or invalid IDs
-  ids <- data.frame(
-    ap_url = raw_urls
-  )
-  ids <- ids[!is.na(ids$ap_url), , drop = FALSE] |> unique()
-  valid_ids <- unique(ids$ap_url)
+  # a vector or a table of links (.info_links_input())
+  input <- .info_links_input(ap_url, id_col, "ap_url")
+  valid_ids <- input$valid
 
   if (length(valid_ids) == 0) {
     message("No valid AsPredicted links")
-    return(table)
+    return(input$table)
   }
 
   # iterate over valid IDs
@@ -129,16 +115,10 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
     id_info[[i]] <- ap
   }
 
-  info <- id_info |>
-    do.call(dplyr::bind_rows, args = _) |>
-    dplyr::left_join(ids, by = "ap_url")
-
-  # reduplicate and add original table info
-  by <- stats::setNames("ap_url", id_col_name)
-  data <- dplyr::left_join(table, info,
-    by = by,
-    suffix = c("", ".ap")
-  )
+  # the records joined to the links as given, so repeated links and the
+  # other columns of a table come back
+  data <- .info_links_join(input, do.call(dplyr::bind_rows, id_info),
+                           "ap_url", ".ap")
 
   message("...AsPredicted retrieval complete!")
 
