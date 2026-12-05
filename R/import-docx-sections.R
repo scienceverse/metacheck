@@ -2,14 +2,13 @@
 #
 # .word_blocks()/.word_inline() (R/import-office.R) already turn a Word
 # body into blocks: heading levels (by style name, in many languages, and
-# by outline level), paragraphs, lists, tables (without merged-cell
-# expansion) and inline formatting (bold/italic/sup/sub/hyperlinks,
+# by outline level), paragraphs, lists, tables (merged cells repeated,
+# see `.docx_table_grid()` below) and inline formatting (bold/italic/sup/sub/hyperlinks,
 # tracked changes already resolved as accept-all since a deletion's text
 # is in a <del> this walk never visits). What is still missing for a real
 # .docx, read here: Zotero/Mendeley/EndNote/Word's rendered bibliography
 # excluded from body text (it is read structurally instead, see
-# R/import-docx-refs.R), merged table cells expanded, figures, and
-# endnotes.
+# R/import-docx-refs.R), figures, and endnotes.
 
 #' Does this paragraph start a rendered bibliography field?
 #'
@@ -95,8 +94,8 @@
 #' cell: a row with no cell in the first/last N grid columns, e.g. a
 #' ragged-left table of varying row widths) are empty columns, so a row's
 #' cells line up under the right columns instead of sliding left.
-#' `.word_blocks()`'s own table reading keeps none of these, so content is
-#' lost or columns are misaligned.
+#' `.word_blocks()` reads every table of the body through this function;
+#' a table inside a cell is part of that cell's text.
 #'
 #' @param tbl_node a tbl node (prefixes removed)
 #' @param links named vector: relationship id -> address (for inline
@@ -167,8 +166,8 @@
 #' Build blocks for a real .docx document body
 #'
 #' Reuses `.word_blocks()`/`.word_inline()` (R/import-office.R) for
-#' headings, paragraphs, lists and inline markup; adds merged-cell table
-#' expansion and figure captions, which `.word_blocks()` does not read.
+#' headings, paragraphs, lists, tables and inline markup; adds figure
+#' captions, which `.word_blocks()` does not read.
 #'
 #' @param body the body node (prefixes removed), with any rendered
 #'   bibliography already stripped (see `.docx_strip_bibliography()`)
@@ -179,18 +178,6 @@
 #' @noRd
 .docx_body_blocks <- function(body, styles, outline, links, caption_style_id, traits = NULL) {
   blocks <- .word_hand_headings(.word_blocks(body, styles, outline, links, traits))
-
-  # tables: .word_blocks() already added one block per tbl, in document
-  # order, without merged-cell expansion; replace its rows with the
-  # expanded grid, matched up to the tbl nodes in the same order
-  tbls <- .xml_all(body, ".//tbl")
-  ti <- 0L
-  for (i in seq_along(blocks)) {
-    if (!identical(blocks[[i]]$type, "table")) next
-    ti <- ti + 1L
-    if (ti > length(tbls)) break
-    blocks[[i]]$rows <- .docx_table_grid(tbls[[ti]], links)
-  }
 
   # figures: a paragraph with a drawing's image, captioned by the next
   # paragraph when it is styled "Caption" (a table's caption is the

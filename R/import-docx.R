@@ -3,8 +3,8 @@
 # Unlike R/import-office.R's `.word_to_bibr12()` (a single-file XML
 # package, already flattened), a real .docx is unzipped first (see
 # R/import-docx-unzip.R); the body is read into blocks with
-# R/import-office.R's own `.word_blocks()`/`.word_inline()`, plus merged
-# table cells and figure captions `.word_blocks()` does not read (see
+# R/import-office.R's own `.word_blocks()`/`.word_inline()`, plus
+# figure captions `.word_blocks()` does not read (see
 # R/import-docx-sections.R); the reference list is read from whichever
 # citation manager wrote the document (Zotero, Mendeley, EndNote, or
 # Word's own "Manage Sources"), structurally rather than as flattened

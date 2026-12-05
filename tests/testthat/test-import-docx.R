@@ -196,6 +196,30 @@ test_that("tables: merged cells (gridSpan, vMerge) are expanded", {
   expect_equal(grid[[2]], c("A1", "B1"))
 })
 
+test_that("tables: a table inside a cell does not shift the contents of later tables", {
+  para <- function(t) sprintf("<w:p><w:r><w:t>%s</w:t></w:r></w:p>", t)
+  cell <- function(inner) sprintf("<w:tc>%s</w:tc>", inner)
+  tbl <- function(...) sprintf("<w:tbl>%s</w:tbl>", paste0("<w:tr>", c(...), "</w:tr>", collapse = ""))
+  inner <- tbl(paste0(cell(para("inner 1")), cell(para("inner 2"))))
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    tbl(paste0(cell(para("outer A")), cell(paste0(para("outer B"), inner))),
+        paste0(cell(para("outer C")), cell(para("outer D")))),
+    para("Some text between the two tables."),
+    tbl(paste0(cell(para("second 1")), cell(para("second 2"))),
+        paste0(cell(para("second 3")), cell(para("second 4")))),
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  blocks <- .docx_body_blocks(body, character(0), integer(0), character(0), NA_character_)
+  tables <- blocks[vapply(blocks, \(b) identical(b$type, "table"), TRUE)]
+  expect_equal(length(tables), 2)
+  expect_equal(tables[[1]]$rows, list(c("outer A", "outer B inner 1 inner 2"), c("outer C", "outer D")))
+  expect_equal(tables[[2]]$rows, list(c("second 1", "second 2"), c("second 3", "second 4")))
+})
+
 test_that("read - a synthetic .docx: title, table, footnote, hyperlink, equation", {
   skip_if_not(file.exists(docxfile("zotero_citations.docx")), "fixture not present")
   tmp <- withr::local_tempdir()
