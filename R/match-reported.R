@@ -86,177 +86,43 @@
 # Coarse statistic family for a name, both sides. NA when unrecognised -- used to
 # (a) drop junk reported rows whose "name" is prose/a variable, and (b) prefer a
 # type-consistent output cell when matching.
+#
+# The answer comes from the one table of statistic names, .STAT_VOCAB
+# (R/stato-map.R), which also gives an output value its type, so the two
+# typing paths (display vs. matching) read the same rows. The rows are tried
+# in this order, and the first that fits decides:
+#   1. the patterns tried on the name "as written" (jamovi's stat[stud],
+#      stat[welc], stat[mann], where the bracket says which statistic it is);
+#   2. the KEY rows: the name, without a trailing jamovi bracket (p[hf] -> p,
+#      es[stud] -> es; see .stato_strip_variant()), is a key of the table. Its
+#      family is then the one the table states, also when that is none;
+#   3. the other patterns, in the order of the table, on the name without its
+#      bracket.
+# The name is compared in small letters, without spaces around it and with
+# each run of white space as one space.
 .stat_family <- function(name) {
   n <- tolower(trimws(name %||% ""))
   n <- gsub("[[:space:]]+", " ", n)
-  # jamovi's t-test tables name their primary test-statistic column literally
-  # "stat", with the bracket naming WHICH test produced it (not a correction
-  # of the same quantity) -- see stato-map.R's identical handling for the full
-  # justification and the tag confirmation. This must be resolved BEFORE the
-  # generic strip below, which would otherwise reduce "stat[stud]" to the
-  # unmapped bare "stat" and lose the one thing that says what it even is.
   n_pre_strip <- n
-  # Every OTHER jamovi bracket suffix (df[stud], p[stud], md[stud], es[stud],
-  # cil[stud]/ciu[stud]/ciles[stud]/ciues[stud], f[gg]/p[hf] sphericity
-  # corrections, ...) names a correction/variant of the SAME quantity, so
-  # stripping it and classifying the bare prefix is correct -- mirroring
-  # .stato_strip_variant() (R/stato-map.R), which this reuses so the two
-  # typing paths (display vs. matching) cannot silently diverge again. This
-  # was previously ASSUMED to already work ("the generic cases below still
-  # resolve correctly once ... bare post-strip names [are] passed through")
-  # without the strip actually being implemented here -- confirmed as a real
-  # bug against a real corpus paper: p[stud] and es[stud] both returned NA
-  # (unrecognised) with no strip, which meant a reported t/p/d test could
-  # match its own t (once the stat[stud] fix above landed) but never its own
-  # p or d, because the output side's p[stud]/es[stud] cells were invisible
-  # to the type-gated match in val_in().
   n <- .stato_strip_variant(n)
-  dplyr::case_when(
-    grepl("^stat\\[(stud|welc)\\]$", n_pre_strip)                     ~ "t",
-    n_pre_strip == "stat[mann]"                                       ~ "W",
-    # Pr(>F) / Pr(>|t|) / Pr(>|z|) / Pr(>Chi) are ALWAYS a p-value column --
-    # R's anova()/aov()/summary() print the test statistic the p-value belongs
-    # to inside the parens (">F" for an F-test row, ">|t|" for a coefficient
-    # row, ...), but that names which test the p-value IS FOR, not the
-    # p-value's own type. This must be checked BEFORE the F/t/chisq anchor
-    # clauses below, or "Pr(>F)" is claimed by the "^pr\\(>f" branch there and
-    # typed family "F" -- which silently blocks the reported p from ever
-    # matching it (val_in()'s type-gate requires a "p"-family cell), even
-    # though the exact right value sits at the exact right site. Confirmed
-    # against a real corpus paper: an aov() table's own "F value"/"Pr(>F)"
-    # pair at one test_id, where F matched (F stayed correctly typed below)
-    # but p never could, until this line moved p-value recognition first.
-    # "pval" is metafor::rma()'s own column name (its "Model Results" table
-    # header), confirmed by reproducing rma()'s real print output -- no space,
-    # hyphen, or "Pr(>" wrapper, so it fell through every other pattern here to
-    # NA (unrecognised) without this explicit case, and a meta-analysis
-    # paper's reported "p < .001" could then only match at the wrong site (via
-    # the censored branch's any-value fallback for an unrecognised name) or
-    # not at all.
-    # "p.value", "p_value" and "pvalue" are the names broom, JASP and scipy
-    # give a p-value; JASP's "pearson_p.value" is the p-value of a
-    # correlation, and was taken for the correlation itself by the "pearson"
-    # rule further down.
-    grepl("^p$|^pval$|p-value|p value|p[._]value$|^pvalue$|pr\\(>", n) ~ "p",
-    # No case existed for "df" at all before this -- a standalone reported
-    # "df = X" (extract-tests.R's own .TEST_SATELLITES lists "df" as valid
-    # outside the t(df)/F(df1,df2) parenthetical form) could never match a
-    # df cell on the output side, jamovi's own included (df[stud] strips to
-    # bare "df" above and fell through to NA with no case to catch it).
-    # "df1"/"df2" are the anchor's OWN parenthetical df, once split by
-    # .norm_df() (an F-test's "F(2, 2159)" -> numerator/denominator) -- kept
-    # as a SEPARATE, narrower family from generic "df" because the output
-    # side genuinely distinguishes them too (stato-map.R's own df1 ->
-    # STATO:0000498 "numerator degrees of freedom", df2 -> STATO:0000527
-    # "denominator", both distinct STATO classes from the generic df/
-    # STATO:0000069): a numerator df of 2 must never be allowed to match a
-    # denominator-df cell that also happens to equal 2.
-    grepl("^df1$", n)                                                 ~ "df1",
-    grepl("^df2$", n)                                                 ~ "df2",
-    grepl("^df$", n)                                                  ~ "df",
-    # "tval" and "zval" are metafor::rma()'s (#648)
-    grepl("^t($| |-|value|stat)|^tval$", n) | n == "student's t" |
-      grepl("t-?test|student'?s t", n)                                ~ "t",
-    grepl("^f($| |-|value| change)", n) |
-      grepl("\\banova\\b|f-?test", n)                                 ~ "F",
-    grepl("chi|\u03c7|x-squared|x\u00b2|goodness of fit", n)                    ~ "chisq",
-    grepl("^z($| |value)|^zval$", n)                                  ~ "z",
-    grepl("^w$|wilcoxon|mann-whitney", n)                             ~ "W",
-    grepl("^u$", n)                                                   ~ "U",
-    grepl("^q$", n)                                                   ~ "Q",
-    # "es" bare is jamovi's own t-test "Effect Size" column name (its own
-    # bracket-tag, e.g. es[stud], is stripped above like every other jamovi
-    # variant suffix) -- jamovi's effect-size column defaults to Cohen's d and
-    # stato-map.R's stato_type_column() already treats bare "es" as an effect
-    # size estimate unconditionally, so typing it "d" here for matching is
-    # the same assumption already made on the display-typing side, not a new
-    # one. Confirmed against a real corpus paper: a ttestOneS table's
-    # es[stud] value rounded exactly to the manuscript's own reported
-    # Cohen's d.
-    grepl("cohen'?s d|^d$|^ds$|^es$|effect size", n)                  ~ "d",
-    grepl("hedge", n)                                                 ~ "g",
-    # "mean of the differences" is what R's paired t-test prints: a mean
-    # difference, which the paper reports as one, not a group mean
-    grepl("mean difference|^mean of the differences$|^md$", n)        ~ "meandiff",
-    grepl("^median|^med$", n)                                         ~ "median",
-    # "(^|[^a-z])eta": an unanchored "eta" wrongly matched INSIDE "beta" (b-ETA)
-    # and "meta", so every reported beta was mistyped as eta-squared and could
-    # never match a real beta cell. Requiring the character before "eta" to be
-    # either the string start or a non-letter excludes both without needing a
-    # regex word-boundary (which "beta" would still satisfy, since b is itself
-    # a word character adjacent to "eta" with no boundary between them).
-    grepl("\u03b7|\u03b7p\u00b2|(^|[^a-z])eta", n)                                   ~ "eta2",
-    grepl("\u03c9|omega", n)                                               ~ "omega2",
-    grepl("odds", n)                                                  ~ "or",
-    grepl("^rb$|rank.?biserial|biserial", n)                          ~ "rb",
-    grepl("bf|bayes", n)                                              ~ "bf",
-    grepl("^r$|correlation|pearson|^rs$", n)                          ~ "r",
-    grepl("^rho|^\u03c1|spearman", n)                                      ~ "rho",
-    # "stdcoef" is the common column name a hand-written standardisation helper
-    # gives a standardised coefficient (e.g. the widely copied stdCoef.merMod()
-    # snippet for lme4 models, which has no built-in standardised-beta output);
-    # it names the same quantity as "beta"/"standardized" without either word
-    # in it, so it needs its own case rather than relying on the substring
-    # checks below to catch it.
-    grepl("^\u03b2|beta|standardi|^std\\.?coef$", n)                       ~ "beta",
-    grepl("^b$|estimate|unstandardi", n)                              ~ "b",
-    grepl("^se$|std\\. error|standard error", n)                     ~ "se",
-    # "mean of x" and "mean in group a" are the estimates t.test() prints
-    grepl("^m$|^mean$|^mean (of|in group) ", n)                       ~ "mean",
-    grepl("^sd$|std\\. dev", n)                                       ~ "sd",
-    grepl("^n$|^ns$|sample size", n)                                  ~ "n",
-    grepl("^\u03b1|alpha|cronbach", n)                                     ~ "alpha",
-    # R-squared / marginal-conditional R2 (MuMIn::r.squaredGLMM() prints
-    # "R2m"/"R2c"; psychometric::CI.Rsq() prints "Rsq" for the point estimate).
-    grepl("^r2m?c?$|^rsq$|r-?squared|r sq(uared)?$", n)                ~ "rsq",
-    # CI bounds: the reporting side writes "95% CI"/"lower"/"upper"/"interval";
-    # the output side (psychometric::CI.Rsq() and similar) prints the bound
-    # names "LCL"/"UCL" bare, with no "lower"/"upper" substring, so those are
-    # matched explicitly. ci_lower/ci_upper are .norm_interval()'s own component
-    # names for a reported bracketed CI ("[.16, .29]") split into two bounds.
-    # "conf.low"/"conf.high" are broom::tidy()'s (and broom.mixed's) own bound
-    # names -- extremely common in modern tidyverse-style R analysis code -- and
-    # neither contains "lower"/"upper"/"ci"/"interval", so without this explicit
-    # case every broom-derived CI bound returned NA here and could never match,
-    # confirmed against a real corpus paper whose Experiment2.R output carried
-    # conf.low/conf.high at the exact site its reported CI should have matched.
-    # "ci.lb"/"ci.ub" are metafor::rma()'s own bound names (its "Model Results"
-    # table header), confirmed by reproducing rma()'s real print output.
-    # "cilow"/"cihig" are jamovi's OWN bound names (no separator at all between
-    # "ci" and "low"/"hig") -- confirmed against a real corpus paper's .omv
-    # t-test output. None of these contain "lower"/"upper"/"ci_"/"conf" with a
-    # separator, so without these explicit cases each fell through to the
-    # GENERIC "ci" catch-all below (since "ci.lb"/"cilow" both still contain
-    # the substring "ci") -- and a generic "ci"-typed output cell can NEVER
-    # match a reported CI bound, because .norm_interval() (the reporting side)
-    # always splits a bracketed CI into the SPECIFIC ci_lower/ci_upper
-    # families, never the generic "ci"; the strict type-gate in
-    # match_reported_output()'s val_in() requires an EXACT family match, so a
-    # bound typed only "ci" was invisible to every reported CI regardless of
-    # its actual value.
-    # "cil"/"ciu"/"ciles"/"ciues" are jamovi's OWN bound names after this
-    # function's own .stato_strip_variant() strip above (cil[stud] -> "cil",
-    # ciles[stud] -> "ciles") -- jamovi's t-test table can report a CI on BOTH
-    # the mean difference (cil/ciu) AND the effect size (ciles/ciues: "ci
-    # [for the] es") as two DIFFERENT intervals in the same table, confirmed
-    # against a real corpus paper's ttestOneS output (cil/ciu = [0.34, 0.56]
-    # around md=0.45; ciles/ciues = [0.35, 0.59] around es=0.47 -- visibly not
-    # the same interval). A manuscript's single reported "95% CI = [x, y]"
-    # gives no way to tell which of the two it names, so both map to the same
-    # generic ci_lower/ci_upper family and val_in() tries either candidate --
-    # matching whichever one the reported bound actually equals, rather than
-    # silently picking one and missing the CI whenever it was the other.
-    # "lower"/"upper" (effsize::cohen.d(), JASP), "Lower Bound"/"Upper Bound"
-    # (SPSS), "ci.lower"/"ci.upper" (lavaan), "lower.CL"/"upper.CL" (emmeans),
-    # "lb"/"ub", "lowerCI..."/"upperCI..." and "ciupp" (JASP) name a bound in
-    # full, and went to the general "ci" family below, which never matches.
-    grepl(paste0("^lcl$|^ci_?lower$|^conf\\.?low$|^ci\\.lb$|^cilow$|^cil$|^ciles$",
-                 "|^lower([ .]?(bound|ci|cl))?$|^ci\\.lower$|^lb$|^lowerci"), n) ~ "ci_lower",
-    grepl(paste0("^ucl$|^ci_?upper$|^conf\\.?high$|^ci\\.ub$|^cihig?h?$|^ciu$|^ciues$",
-                 "|^upper([ .]?(bound|ci|cl))?$|^ci\\.upper$|^ub$|^upperci|^ciupp$"), n) ~ "ci_upper",
-    grepl("ci|lower|upper|interval", n)                               ~ "ci",
-    TRUE ~ NA_character_
-  )
+
+  v <- .STAT_VOCAB
+  fam <- rep(NA_character_, length(n))
+  decided <- rep(FALSE, length(n))
+  by_patterns <- function(rows, on) {
+    for (i in rows) {
+      hit <- !decided & grepl(v$pattern[[i]], on)
+      fam[hit] <<- v$family[[i]]
+      decided[hit] <<- TRUE
+    }
+  }
+  by_patterns(which(v$tried_on == "as written"), n_pre_strip)
+  key_row <- match(n, v$key[!is.na(v$key)])
+  is_key <- !decided & !is.na(key_row)
+  fam[is_key] <- v$family[!is.na(v$key)][key_row[is_key]]
+  decided[is_key] <- TRUE
+  by_patterns(which(v$tried_on == "without bracket"), n)
+  fam
 }
 
 # Recompose a paper's eq table into whole tests: one row per (text_id, grp_id),

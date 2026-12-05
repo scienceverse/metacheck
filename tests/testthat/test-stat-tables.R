@@ -906,3 +906,48 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   expect_equal(row("partial eta squared"), c("mcSTAT:partialEtaSquared", "partial eta-squared", "eta2"))
   expect_equal(row("ss"), c("mcSTAT:sumOfSquares", "sum of squares", NA))
 })
+
+test_that(".stat_family() takes its answer from the table of statistic names (S-13)", {
+  # 1,653 names (the keys of the table, the headers and statistic names of the
+  # readers' outputs, the names papers report, headers as SPSS, JASP, jamovi,
+  # R, Stata and Mplus print them) with the family each had before the table
+  # was made. A family decides which reported statistics are compared with
+  # which output values, so none may change without being meant: when one is
+  # changed on purpose, change its line in the file too.
+  ref <- utils::read.csv(test_path("fixtures", "formats", "stat_family_reference.csv"), encoding = "UTF-8",
+                         na.strings = "", colClasses = "character")
+  expect_equal(nrow(ref), 1653L)
+  now <- .stat_family(ref$label)
+  differs <- which(!((is.na(now) & is.na(ref$family)) | (!is.na(now) & !is.na(ref$family) & now == ref$family)))
+  expect_equal(ref$label[differs], character(0))
+  # one name at a time gives the same as all names in one call
+  some <- seq(1, nrow(ref), by = 7)
+  expect_identical(vapply(ref$label[some], .stat_family, "", USE.NAMES = FALSE), now[some])
+
+  # a key's family is the one its row states
+  keys <- .STAT_VOCAB[!is.na(.STAT_VOCAB$key), ]
+  expect_identical(.stat_family(keys$key), keys$family)
+  expect_identical(.stat_family(toupper(paste0("  ", keys$key, " "))), keys$family)
+
+  # the name as written first, then the key, then the patterns
+  expect_equal(.stat_family(c("stat[stud]", "stat[welc]", "stat[mann]", "stat[bf]", "stat")),
+               c("t", "t", "W", NA, NA))
+  expect_equal(.stat_family(c("p[hf]", "df[stud]", "es[stud]", "cil[stud]", "ciues[stud]")),
+               c("p", "df", "d", "ci_lower", "ci_upper"))
+  expect_equal(.stat_family(c("Cohen's d", "95% CI", "t-test", "Pr(>F)", "Std. Error Mean", "Mean  Difference",
+                              "mean of the differences", "Sig. (2-tailed)", "df1", "Partial Eta Squared")),
+               c("d", "ci", "t", "p", "se", "meandiff", "meandiff", NA, "df1", "eta2"))
+  # what is no name of a statistic has no family
+  expect_identical(.stat_family(c(NA, "", "condition", "V1")), rep(NA_character_, 4))
+  expect_identical(.stat_family(NULL), NA_character_)
+  expect_identical(.stat_family(character(0)), character(0))
+
+  # the row of a key decides, also when it states no family: the patterns are
+  # for names the table does not list
+  v <- .STAT_VOCAB
+  v$family[which(v$key == "p")] <- "df"
+  v$family[which(v$key == "t value")] <- NA
+  testthat::local_mocked_bindings(.STAT_VOCAB = v)
+  expect_equal(.stat_family(c("p", "P", "p[hf]", "p-values")), c("df", "df", "df", "p"))
+  expect_equal(.stat_family(c("t value", "t values")), c(NA, "t"))
+})
