@@ -319,6 +319,8 @@ github_files <- function(repo, dir = "",
     file_lists <- lapply(unique_repos, github_files, dir = dir, recursive = recursive)
     info <- do.call(dplyr::bind_rows, args = file_lists)
     orig <- data.frame(repo = repo)
+    # none of the names is a repository: there is no table to join
+    if (!"repo" %in% names(info)) return(orig)
     df <- dplyr::left_join(orig, info, by = "repo")
 
     return(df)

@@ -288,6 +288,12 @@ test_that("github_files: empty folder and single file; github_languages on an er
   expect_true(is.na(github_languages("owner/repo")$language))
 })
 
+test_that("github_files: several names, none of them a repository", {
+  # stopped with "Join columns in `y` must be present in the data"
+  expect_no_error(files <- github_files(c("notarepo", "alsonot")))
+  expect_equal(files, data.frame(repo = c("notarepo", "alsonot")))
+})
+
 test_that("github_links finds hyperlinks in a bibr 12.x paper (U196)", {
   # text_search() searched the url table's first column, the integer url_id
   p <- suppressWarnings(.grobid_to_bibr(demofile("xml"), schema_version = "12.0"))
