@@ -1340,3 +1340,68 @@ test_that("repo_check leaves out private files row by row, and keeps distinct fi
   expect_false("secret.csv" %in% mo$table$file_name)
   expect_equal(sum(mo$table$file_name == "readme.txt"), 2)
 })
+
+test_that("repo_check lists an OSF project with one file next to a registration (K-8)", {
+  # the names of the lookup of registrations became row names: "row names
+  # contain missing values", and every OSF link was reported as failed
+  osf_info_mock <- function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE, ...) {
+    if (grepl("bbbbb", osf_url))
+      return(data.frame(osf_url = osf_url, osf_type = "registrations", parent = "ccccc",
+                        kind = NA_character_, public = TRUE, name = NA_character_,
+                        path = NA_character_, download_url = NA_character_, size = NA_real_,
+                        filetype = NA_character_, provider = NA_character_))
+    f <- paste0("data_", sub("^.*/", "", osf_url), ".csv")
+    data.frame(osf_url = osf_url, osf_type = c("nodes", "files"), parent = NA_character_,
+               kind = c(NA, "file"), public = TRUE, name = c(NA, f),
+               path = c(NA, paste0("/", f)), download_url = c(NA, paste0("https://osf.io/download/", f)),
+               size = c(NA, 10), filetype = c(NA, "data"), provider = c(NA, "osfstorage"))
+  }
+  local_mocked_bindings(online = \(...) TRUE, osf_info = osf_info_mock)
+  paper <- test_paper(text = c("Data: https://osf.io/aaaaa", "Preregistration: https://osf.io/bbbbb"))
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_setequal(mo$table$file_name, c("data_aaaaa.csv", "data_ccccc.csv"))
+  expect_false(any(grepl("row names", mo$gated_repos$repo_error)))
+
+  # in a list of papers, the project a registration was made from belongs to
+  # the paper that links the registration, not to the first paper with an OSF link
+  a <- test_paper(text = "Data: https://osf.io/aaaaa")
+  b <- test_paper(text = "Data: https://osf.io/bbbbb")
+  a$paper_id <- "paperA"
+  b$paper_id <- "paperB"
+  mo <- module_run(paperlist(a, b), "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_equal(mo$table$paper_id[mo$table$repo_url == "https://osf.io/ccccc"], "paperB")
+  expect_equal(mo$table$paper_id[mo$table$repo_url == "https://osf.io/aaaaa"], "paperA")
+  expect_equal(mo$summary_table$files_n[match(c("paperA", "paperB"), mo$summary_table$paper_id)], c(1, 1))
+})
+
+test_that("repo_check counts the README files it checked, and gives every paper its own partly listed project (K-8)", {
+  # the count was taken before useless files were left out: "1 README file"
+  # for the copy macOS makes
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "__MACOSX"))
+  writeLines("x,y\n1,2", file.path(d, "data.csv"))
+  writeLines("junk", file.path(d, "__MACOSX", "._README.md"))
+  mo <- module_run(test_paper(), "repo_check", local_path = d, local_only = TRUE)
+  expect_match(mo$summary_text, "We found 0 README files", fixed = TRUE)
+  expect_equal(mo$summary_table$files_readme, 0)
+
+  # two papers link the same project, listed in part: one row for each paper,
+  # with that paper's files (it was one row, with the files of both)
+  osf_info_mock <- function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE, max_requests = Inf, ...) {
+    d <- data.frame(osf_url = osf_url, osf_id = "abcde", osf_type = c("nodes", "files", "files"),
+                    parent = NA_character_, kind = c(NA, "file", "file"), public = TRUE,
+                    name = c("A study", "data.csv", "README.md"), path = c(NA, "/data.csv", "/README.md"),
+                    download_url = c(NA, "https://osf.io/download/fghij", "https://osf.io/download/fghik"),
+                    size = c(NA, 10, 5), filetype = c(NA, "data", "text"), provider = c(NA, "osfstorage", "osfstorage"))
+    d$listing_cut <- TRUE
+    d
+  }
+  local_mocked_bindings(online = \(...) TRUE, osf_info = osf_info_mock)
+  a <- test_paper(text = "Data: https://osf.io/abcde")
+  b <- test_paper(text = "Data: https://osf.io/abcde")
+  a$paper_id <- "paperA"
+  b$paper_id <- "paperB"
+  mo <- module_run(paperlist(a, b), "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_setequal(mo$partial_repos$paper_id, c("paperA", "paperB"))
+  expect_equal(mo$partial_repos$files_listed, c(2L, 2L))
+})

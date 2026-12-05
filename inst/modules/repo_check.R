@@ -685,7 +685,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         # registered from (the real, reusable location), not the registration
         # URL the manuscript happened to cite.
         file_repo_url <- osf_file_list$repo_name
-        remapped <- reg_url_to_parent[file_repo_url]
+        remapped <- unname(reg_url_to_parent[file_repo_url])
         has_parent <- !is.na(remapped)
         file_repo_url[has_parent] <- remapped[has_parent]
 
@@ -762,6 +762,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         fill <- !is.na(hit) & is.na(repos$repo_error)
         repos$repo_error[fill] <- why[hit[fill]]
       }
+      # which paper links which OSF address, before the registrations are
+      # removed: the project a registration was made from belongs to the
+      # paper that links the registration
+      osf_linked <- unique(repos[repos$repo_type %in% "osf", c("paper_id", "repo_url"), drop = FALSE])
       osf_to_remove <- osf_info |>
         dplyr::filter(!is.na(osf_type),
                       !osf_type %in% c("nodes", "files", "private", osf_failed_types)) |>
@@ -911,51 +915,40 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       # reg_url_to_parent remapping above) is a milder note than one with no
       # files anywhere: the content is not actually lost, just its permanent
       # (parent-project) home is inaccessible.
-      if (length(parent_urls_all) > 0) {
-        missing_parent_rows <- setdiff(parent_urls_all, repos$repo_url)
-        if (length(missing_parent_rows) > 0) {
-          has_files <- missing_parent_rows %in% osf_files_df$repo_url
-          repo_err <- rep(NA_character_, length(missing_parent_rows))
-          is_closed <- missing_parent_rows %in% closed_parent_urls
-          # For the "files mirrored" case the report needs to name WHICH
-          # registration the files actually came from (reg_url_to_parent is
-          # keyed the other way round: registration URL -> parent URL), so
-          # invert it and fold the registration URL(s) into the error string
-          # itself — `repos` has no spare column to carry it separately
-          # without rippling into repo_tbl/summary_table construction below.
-          reg_for_parent <- vapply(missing_parent_rows, function(p) {
-            regs <- names(reg_url_to_parent)[reg_url_to_parent == p]
-            paste(regs, collapse = ", ")
-          }, character(1))
-          repo_err[is_closed & has_files]  <- paste0(
+      if (length(reg_url_to_parent) > 0) {
+        via <- dplyr::inner_join(
+          osf_linked,
+          data.frame(repo_url = names(reg_url_to_parent), parent = unname(reg_url_to_parent)),
+          by = "repo_url", relationship = "many-to-many")
+        via <- via[!paste(via$paper_id, via$parent) %in% paste(repos$paper_id, repos$repo_url), , drop = FALSE]
+        if (nrow(via) > 0) {
+          # the registration(s) each paper's files came from, for the report
+          regs <- tapply(via$repo_url, paste(via$paper_id, via$parent), paste, collapse = ", ")
+          new <- unique(via[, c("paper_id", "parent")])
+          has_files <- new$parent %in% osf_files_df$repo_url
+          is_closed <- new$parent %in% closed_parent_urls
+          repo_err <- rep(NA_character_, nrow(new))
+          repo_err[is_closed & has_files] <- paste0(
             "closed registration source (files retrieved from registration: ",
-            reg_for_parent[is_closed & has_files], ")")
+            regs[paste(new$paper_id, new$parent)][is_closed & has_files], ")")
           repo_err[is_closed & !has_files] <- "closed registration source"
           repos <- dplyr::bind_rows(
             repos,
-            data.frame(
-              paper_id = osf_paper_id,
-              repo_url = missing_parent_rows,
-              repo_type = "osf",
-              repo_error = repo_err
-            )
-          )
+            data.frame(paper_id = new$paper_id, repo_url = new$parent,
+                       repo_type = "osf", repo_error = repo_err))
         }
       }
 
       # Registrations with no `parent` at all (should not normally happen):
       # their files were left keyed to the registration's own URL above, so
-      # give that URL back a repos row rather than losing it to the removal
-      # filter above with nowhere for its files to land.
-      orphan_reg_urls <- setdiff(
-        unique(osf_files_df$repo_url[osf_files_df$repo_url %in% osf_urls]),
-        repos$repo_url)
-      if (length(orphan_reg_urls) > 0) {
+      # give that URL back a repos row, for each paper that links it.
+      orphan <- osf_linked[osf_linked$repo_url %in% osf_files_df$repo_url, , drop = FALSE]
+      orphan <- orphan[!paste(orphan$paper_id, orphan$repo_url) %in% paste(repos$paper_id, repos$repo_url), , drop = FALSE]
+      if (nrow(orphan) > 0) {
         repos <- dplyr::bind_rows(
           repos,
-          data.frame(paper_id = osf_paper_id, repo_url = orphan_reg_urls,
-                    repo_type = "osf", repo_error = NA_character_)
-        )
+          data.frame(paper_id = orphan$paper_id, repo_url = orphan$repo_url,
+                     repo_type = "osf", repo_error = NA_character_))
       }
     }, error = \(e) {
       # A failure anywhere in this block (network error, auth failure, rate
@@ -3190,7 +3183,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   ## missing READMEs ----
-  readme_n <- sum(is_readme)
+  readme_n <- sum(repos$files_readme)
   # only repositories that were listed (see `unchecked` above)
   repo_no_readme <- sum(repos$files_readme == 0 & !unchecked)
   summary_readme <- sprintf(
@@ -3304,11 +3297,19 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # so running the check again is what helps.
   part_urls <- intersect(unique(c(osf_short_urls, osf_cut_urls)),
                          c(repos$repo_url, all_files$repo_url))
+  # one row for every paper that links the project, with that paper's files
+  part <- unique(as.data.frame(repos[repos$repo_url %in% part_urls, c("paper_id", "repo_url"), drop = FALSE]))
+  # a project with files but without a row in `repos` keeps its row, without a paper
+  no_row <- setdiff(part_urls, part$repo_url)
+  if (length(no_row) > 0) part <- rbind(part, data.frame(paper_id = NA_character_, repo_url = no_row))
+  part <- part[order(match(part$repo_url, part_urls)), , drop = FALSE]
   partial_repos <- data.frame(
-    paper_id = repos$paper_id[match(part_urls, repos$repo_url)],
-    repo_url = part_urls,
-    files_listed = vapply(part_urls, \(u) sum(all_files$repo_url %in% u), integer(1), USE.NAMES = FALSE),
-    reason = ifelse(part_urls %in% osf_short_urls, "refused by the OSF", "request limit"))
+    paper_id = part$paper_id,
+    repo_url = part$repo_url,
+    files_listed = vapply(seq_len(nrow(part)), \(i) sum(
+      all_files$repo_url %in% part$repo_url[[i]] &
+        (is.na(part$paper_id[[i]]) | all_files$paper_id %in% part$paper_id[[i]])), integer(1)),
+    reason = ifelse(part$repo_url %in% osf_short_urls, "refused by the OSF", "request limit"))
   if (nrow(partial_repos) > 0) {
     cut_part <- partial_repos[partial_repos$reason == "request limit", , drop = FALSE]
     short_part <- partial_repos[partial_repos$reason == "refused by the OSF", , drop = FALSE]

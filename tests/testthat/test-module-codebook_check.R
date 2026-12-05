@@ -419,6 +419,29 @@ test_that("an acronym is matched only at word boundaries", {
     "Meaning in Everyday Scale (MES)", "the MES was administered first"))
 })
 
+test_that("an acronym that is also an ordinary word is matched only in its capitals (K-8)", {
+  found <- function(name, acronym, text)
+    grepl(.cbc$.scale_text_pattern(name, acronym), text, perl = TRUE, ignore.case = TRUE)
+  # BRIEF, TOLD, FAST and BIAS matched "brief", "told", "fast" and "bias"
+  txt <- "We told participants to be brief; investigating bias was fast."
+  expect_false(found("Behavior Rating Inventory of Executive Function", "BRIEF", txt))
+  expect_false(found("Test of Language Development", "TOLD", txt))
+  expect_true(found("Behavior Rating Inventory of Executive Function", "BRIEF", "Parents filled in the BRIEF."))
+  # the name in any capitals, as whole words
+  expect_true(found("Grit Scale", NA, "the grit scale was used"))
+  expect_false(found("Grit Scale", NA, "the integrit scales"))
+  # a name with a colon, brackets or a dash matches its own text
+  for (nm in c("Conners 3: Parent Rating Scale", "Beck Depression Inventory (Second Edition)",
+               "Trail-Making Test", "Raven's Advanced Progressive Matrices"))
+    expect_true(found(nm, NA, paste("we used the", nm, "here")), info = nm)
+  # every name of the two dictionaries matches itself
+  for (dict in list(.cbc$.scale_dictionary(), .cbc$.task_dictionary())) {
+    self <- vapply(seq_len(nrow(dict)), function(i)
+      found(dict$name[i], dict$acronym[i], paste("we used the", dict$name[i], "here")), logical(1))
+    expect_equal(sum(!self), 0)
+  }
+})
+
 test_that("a task named in the paper is found by the task dictionary", {
   p <- test_paper(c("Participants completed a Stroop task.",
                     "Reaction times were recorded."))
@@ -800,4 +823,25 @@ test_that("the model's match to a codebook variable without a label does not lab
   out <- .cbc$codebook_match_llm(labels_df, data.frame(), cb, model = "x", params = list())$labels_df
   expect_equal(out$label_status, c("llm", "unlabelled"))
   expect_equal(out$label[1], "First question")
+})
+
+test_that("a column the model matches in two batches of codebook variables is matched and counted once (K-8)", {
+  calls <- 0L
+  testthat::local_mocked_bindings(llm = function(...) {
+    calls <<- calls + 1L
+    # 60 variables are sent in two batches of 50 and 10; one answer for each
+    r <- data.frame(column_name = "anx_tot", codebook_variable = if (calls == 1L) "var001" else "var055")
+    attr(r, "llm") <- list(model = "fake")
+    r
+  })
+  labels_df <- data.frame(paper_id = "p", source_file = "d.csv", column_name = "anx_tot",
+                          label = NA_character_, codebook_variable = NA_character_,
+                          label_source = NA_character_, label_status = "unlabelled",
+                          label_method = NA_character_)
+  cb <- data.frame(paper_id = "p", codebook_variable = sprintf("var%03d", 1:60),
+                   label = sprintf("label %d", 1:60), codebook_source = "cb.csv")
+  out <- .cbc$codebook_match_llm(labels_df, data.frame(), cb, model = "x", params = list())
+  expect_equal(calls, 2L)
+  expect_equal(out$n_matched, 1)
+  expect_equal(out$labels_df$codebook_variable, "var001")
 })

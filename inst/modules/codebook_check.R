@@ -1220,14 +1220,14 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 .scale_text_pattern <- function(name, acronym) {
   toks <- unlist(strsplit(name, "[^A-Za-z0-9]+"))
   toks <- toks[nzchar(toks)]
-  name_pat <- paste(vapply(toks, function(t)
-    gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", t), character(1)),
-    collapse = "[\\s._/'’-]*")
-  parts <- name_pat
-  if (!is.na(acronym) && nzchar(acronym)) {
-    a <- gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", acronym)
-    parts <- c(parts, paste0("\\b", a, "\\b"))
-  }
+  # the name as whole words; its words are joined by the same class the name
+  # was split on, so that every name matches itself (colons, brackets, dashes)
+  parts <- if (length(toks)) paste0("\\b", paste(.zenodo_regex_escape(toks),
+    collapse = "[^A-Za-z0-9]*"), "\\b") else character(0)
+  # the acronym as a whole word in the capitals the dictionary gives it: BRIEF,
+  # TOLD, FAST and BIAS are ordinary words too
+  if (!is.na(acronym) && nzchar(acronym))
+    parts <- c(parts, paste0("(?-i:\\b", .zenodo_regex_escape(acronym), "\\b)"))
   paste(parts, collapse = "|")
 }
 
@@ -3525,7 +3525,10 @@ codebook_match_llm <- function(labels_df, columns_df, codebook_vars_df,
           pnv <- normalize_varname(resp$codebook_variable[k])
           if (!pnc %in% norm_col[unlabelled_idx] || !pnv %in% norm_unmatched) next
           var_row <- which(norm_unmatched == pnv)[1]
-          rows <- unlabelled_idx[norm_col[unlabelled_idx] == pnc]
+          # only the columns still without a label: a column matched in an
+          # earlier batch was matched again, and counted twice
+          rows <- unlabelled_idx[norm_col[unlabelled_idx] == pnc &
+                                   labels_df$label_status[unlabelled_idx] == "unlabelled"]
           if (length(rows) == 0 || is.na(var_row)) next
           labels_df$label[rows]             <- unmatched_vars$label[var_row]
           labels_df$codebook_variable[rows] <- unmatched_vars$codebook_variable[var_row]
