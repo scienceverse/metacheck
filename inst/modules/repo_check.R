@@ -3509,7 +3509,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # split() drops: the summary named the naming problems, while
   # summary_table$naming_issues was 0 and naming_issues had no rows, so
   # data_check saw none either (#650). NA is kept as a group of its own.
-  naming_issues_by_paper_list <- if (nrow(all_files) > 0) {
+  naming_issues_by_paper_list <- if (nrow(all_files) > 0 && length(unique(all_files$paper_id)) == 1) {
+    # one paper: its files are all the files, checked above
+    pf <- naming_issues
+    if (nrow(pf) > 0) pf$paper_id <- all_files$paper_id[[1]]
+    list(pf)
+  } else if (nrow(all_files) > 0) {
     split(all_files, addNA(factor(all_files$paper_id), ifany = TRUE)) |>
       lapply(function(df) {
         pf <- check_file_naming(
