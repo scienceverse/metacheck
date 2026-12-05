@@ -263,12 +263,22 @@ llm <- function(text, system_prompt,
   # iterate over the text ----
   responses <- lapply(seq_along(unique_text), function(i) {
     key <- if (use_cache)
-      .llm_cache_key(unique_text[i], system_prompt, type, model, params) else NULL
+      .llm_cache_key(unique_text[i], system_prompt, type, model, params,
+                     reasoning_api_args) else NULL
     if (!is.null(key)) {
       hit <- .llm_cache_get(key)
       if (!is.null(hit)) {
         pb$tick()
-        return(hit$df)
+        df <- hit$df
+        if (structured && nrow(df) > 0) {
+          # the stored rows carry the text they were made for; a text that
+          # differs from it only by a removed character has the same key
+          df$.join_key. <- orig_text[i]
+          # an answer stored without capture_reasoning has no such column
+          if (isTRUE(capture_reasoning) && is.null(df$.reasoning))
+            df$.reasoning <- hit$thinking %||% NA_character_
+        }
+        return(df)
       }
     }
     # Each request waits at most llm_timeout() (ellmer's own default is 5

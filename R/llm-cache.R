@@ -91,13 +91,16 @@ llm_cache_clear <- function() {
 # The payload is serialised to a canonical byte stream (xdr = version-stable,
 # ascii = no embedded object addresses) and md5-summed via a temp file, so no
 # external hashing dependency is needed.
-.llm_cache_key <- function(text, system_prompt, type, model, params) {
+.llm_cache_key <- function(text, system_prompt, type, model, params, api_args = list()) {
   p <- if (length(params)) params[order(names(params))] else params
   payload <- list(
     text = text, system_prompt = system_prompt, model = model,
     type = if (is.null(type)) NULL else utils::capture.output(print(type)),
     params = p
   )
+  # what is sent beside params (the reasoning setting); left out when there
+  # is none, so the keys of answers stored before stay the same
+  if (length(api_args)) payload$api_args <- api_args[order(names(api_args))]
   raw <- serialize(payload, connection = NULL, ascii = TRUE, xdr = TRUE)
   # without the header fields that record the R version that wrote it
   # (lines 3 and 4 of the ascii form): with them, an R upgrade changed every
