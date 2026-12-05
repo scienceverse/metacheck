@@ -337,7 +337,8 @@
     review[[length(review) + 1L]] <- list(
       review_type = rtype, title = title,
       round = if (is.na(rnd)) NA_integer_ else rnd + 1L, date = date,
-      doi = .bibr12_doi(m1(stub, "./article-id[@pub-id-type='doi']")),
+      # Europe PMC gives a sub-article a <front> with its own <article-meta>
+      doi = .bibr12_doi(m1(stub, "./article-id[@pub-id-type='doi'] | ./article-meta/article-id[@pub-id-type='doi']")),
       url = NA_character_, contributor_ids = list(as.integer(cids)))
     for (k in seq_along(ps)) {
       review_text[[length(review_text) + 1L]] <- list(

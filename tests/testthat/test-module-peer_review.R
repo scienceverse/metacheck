@@ -142,3 +142,24 @@ test_that("peer_review says so when PubPeer does not answer (M-9)", {
   expect_equal(mo$traffic_light, "fail")
   expect_match(paste(mo$summary_text, collapse = " "), "PubPeer", fixed = TRUE)
 })
+
+test_that("peer_review: a review in Europe PMC's XML is not listed twice (E-4)", {
+  # Europe PMC gives a sub-article a <front> with its own <article-meta>, and
+  # the DOIs of the reviews were not read, so the documents Crossref
+  # registers were listed once more
+  p <- read(test_path("fixtures", "formats", "europepmc_cases.xml"))
+  expect_equal(p$review$doi, paste0("10.7554/elife.00001.sa", 0:2))
+  cr <- data.frame(article_doi = "10.7554/elife.00001", doi = paste0("10.7554/elife.00001.sa", 0:2),
+                   review_type = c("editor_report", "decision_letter", "author_response"),
+                   stage = "pre-publication", round = 1L, date = "2023-01-13", reviewer = NA_character_,
+                   title = NA_character_, url = NA_character_)
+  local_mocked_bindings(
+    pubpeer_comments = \(doi) data.frame(doi = doi, total_comments = 0, url = NA_character_, users = NA_character_),
+    crossref_peer_reviews = \(...) cr,
+    .europepmc_peer_reviews = \(...) NULL
+  )
+  mo <- suppressMessages(module_run(p, "peer_review"))
+  expect_equal(nrow(mo$table), 3)
+  expect_equal(mo$table$source, rep("xml, crossref", 3))
+  expect_match(mo$summary_text, "we found 3 documents, 3 with their text")
+})
