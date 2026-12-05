@@ -63,25 +63,8 @@
   NULL   # more than two comma-separated parts: not a recognised df shape
 }
 
-# Statistic family for an output value's STATO type label (stat_results_long()'s
-# `stato_label`), used only when .stat_family() does not recognise the value's
-# own name. An exact list of unambiguous types, not .stat_family() run on the
-# label: the label's wording misleads its patterns ("standard error of
-# estimate" reads as an estimate, "Bayesian information criterion" as a Bayes
-# factor, "regression coefficient" as a confidence interval).
-.stato_label_family <- c(
-  "t-statistic"                       = "t",
-  "p-value"                           = "p",
-  "number of degrees of freedom"      = "df",
-  "numerator degrees of freedom"      = "df1",
-  "denominator degrees of freedom"    = "df2",
-  "F-statistic"                       = "F",
-  "Chi-Squared statistic"             = "chisq",
-  "Z-statistic"                       = "z",
-  "Pearson's correlation coefficient" = "r",
-  "Spearman's rank correlation coefficient" = "rho",
-  "Cohen's d"                         = "d"
-)
+# .stato_label_family is defined in R/stato-map.R, beside the table of
+# statistic names.
 
 # Coarse statistic family for a name, both sides. NA when unrecognised -- used to
 # (a) drop junk reported rows whose "name" is prose/a variable, and (b) prefer a

@@ -951,3 +951,39 @@ test_that(".stat_family() takes its answer from the table of statistic names (S-
   expect_equal(.stat_family(c("p", "P", "p[hf]", "p-values")), c("df", "df", "df", "p"))
   expect_equal(.stat_family(c("t value", "t values")), c(NA, "t"))
 })
+
+test_that("the type of a header or an .spv label is read from the table of statistic names (S-13)", {
+  # stato_type_column() and .spv_stato_type_label() looked a key up in two
+  # maps and wrote the same list out five times
+  expect_equal(.stat_key_id(c("t", "ss", "no such key", NA)),
+               c("STATO:0000176", "mcSTAT:sumOfSquares", NA, NA))
+  expect_equal(.stato_term("STATO:0000700"),
+               list(annotationValue = "p-value", termSource = "STATO",
+                    termAccession = "http://purl.obolibrary.org/obo/STATO_0000700"))
+  expect_equal(.stato_term("mcSTAT:sumOfSquares"),
+               list(annotationValue = "sum of squares", termSource = "metacheck",
+                    termAccession = paste0(.MC_STAT_NS, "sumOfSquares")))
+
+  # every key gets the type of its row, as a header and as an .spv label
+  keys <- .STAT_VOCAB[!is.na(.STAT_VOCAB$key), ]
+  for (f in list(stato_type_column, .spv_stato_type_label)) {
+    typed <- lapply(keys$key, f)
+    expect_equal(vapply(typed, function(x) x$annotationValue, ""), keys$label)
+    expect_equal(vapply(typed, function(x) x$termSource, ""),
+                 ifelse(startsWith(keys$id, "STATO:"), "STATO", "metacheck"))
+  }
+  # the cases with rules of their own
+  expect_equal(stato_type_column("stat[stud]")$annotationValue, "t-statistic")
+  expect_equal(stato_type_column("stat[mann]")$annotationValue, "Wilcoxon rank sum statistic")
+  expect_equal(stato_type_column("p[hf]")$annotationValue, "p-value")
+  expect_equal(stato_type_column("W", "shapiro.test")$annotationValue, "Shapiro-Wilk W statistic")
+  expect_equal(stato_type_column("mean in group a")$annotationValue, "sample mean")
+  expect_equal(stato_type_column("sample.size.2")$annotationValue, "study group population size")
+  expect_equal(stato_type_column("Some Header"), list(annotationValue = "Some Header", termSource = "",
+                                                      termAccession = ""))
+  expect_equal(stato_type_column(NA), list(annotationValue = NA_character_, termSource = "", termAccession = ""))
+  expect_equal(.spv_stato_type_label("Type III Sum of Squares")$annotationValue, "sum of squares")
+  expect_equal(.spv_stato_type_label("t-test for Equality of Means / Sig. (2-tailed)")$annotationValue, "p-value")
+  expect_equal(.spv_stato_type_label("Hypothesis Test / Wald Chi-Square")$annotationValue, "Wald statistic")
+  expect_equal(.spv_stato_type_label("Error(group)")$termSource, "")
+})

@@ -2,9 +2,11 @@
 # from JASP (.jasp), jamovi (.omv) and executed R output.
 #
 # FOUR-TIER typing (see stato_type_column):
-#   1. a column name -> a verified STATO class IRI (.STATO_MAP + .STATO_LABELS);
-#   2. a column name -> a metacheck-minted term (.MC_STAT_MAP + .MC_STAT_LABELS)
-#      for statistics STATO has no class for;
+#   1. a column name -> a verified STATO class IRI (a key of the table
+#      .STAT_VOCAB with a "STATO:" identifier + .STATO_LABELS);
+#   2. a column name -> a metacheck-minted term (a key of .STAT_VOCAB with a
+#      "mcSTAT:" identifier + .MC_STAT_LABELS) for statistics STATO has no
+#      class for;
 #   3. the same, after stripping a trailing variant/correction suffix
 #      (f[gg], p[hf], stat[stud]) -- see .stato_strip_variant();
 #   4. FALLBACK: no class at all -> the column's own header text is the type
@@ -954,6 +956,30 @@
   stats::setNames(sub("^mcSTAT:", "", rows$id), rows$key)
 })
 
+# Statistic family for an output value's STATO type label (stat_results_long()'s
+# `stato_label`), used by match_reported_output() only when .stat_family()
+# does not recognise the value's own name: a key without a family in the table
+# above ("sig. (2-tailed)", "num df", "pholm"), or a name typed from the call
+# that produced it (the "statistic" of a printed scipy result). An exact list
+# of unambiguous types, not .stat_family() run on the label: the label's
+# wording misleads its patterns ("standard error of estimate" reads as an
+# estimate, "Bayesian information criterion" as a Bayes factor, "regression
+# coefficient" as a confidence interval). It is the one other place where a
+# family is decided, and stands here so that both are in one file.
+.stato_label_family <- c(
+  "t-statistic"                       = "t",
+  "p-value"                           = "p",
+  "number of degrees of freedom"      = "df",
+  "numerator degrees of freedom"      = "df1",
+  "denominator degrees of freedom"    = "df2",
+  "F-statistic"                       = "F",
+  "Chi-Squared statistic"             = "chisq",
+  "Z-statistic"                       = "z",
+  "Pearson's correlation coefficient" = "r",
+  "Spearman's rank correlation coefficient" = "rho",
+  "Cohen's d"                         = "d"
+)
+
 # .stato_strip_variant() is defined in R/stat_helpers.R (one copy only, #482).
 
 # ── call-aware disambiguation (R output) ─────────────────────────────────────
@@ -1075,6 +1101,28 @@
   if (is.na(i)) NA_character_ else unname(tbl[[i]])
 }
 
+# The identifier of a label key in the table of statistic names, NA when the
+# table has no such key (the pattern rows of the table have no key, and a
+# missing name is not looked up among them).
+.stat_key_id <- function(key) {
+  .STAT_VOCAB$id[match(key, .STAT_VOCAB$key, incomparables = NA)]
+}
+
+# The type of an identifier ("STATO:<number>" or "mcSTAT:<term>") in the form
+# stato_type_column() returns. This list was written out five times, once for
+# each place an identifier was found.
+.stato_term <- function(id) {
+  if (startsWith(id, "mcSTAT:")) {
+    term <- sub("^mcSTAT:", "", id)
+    return(list(annotationValue = unname(.MC_STAT_LABELS[[term]]),
+                termSource = "metacheck",
+                termAccession = paste0(.MC_STAT_NS, term)))
+  }
+  list(annotationValue = unname(.STATO_LABELS[[id]]),
+       termSource = "STATO",
+       termAccession = paste0("http://purl.obolibrary.org/obo/", sub(":", "_", id)))
+}
+
 #' Type a result-table column by its header, with a guaranteed fallback
 #'
 #' Maps a JASP/jamovi/R result-table column header to a STATO ontology class
@@ -1139,18 +1187,7 @@ stato_type_column <- function(header, call_fn = NULL) {
   # information than the header alone (we know shapiro.test's W IS Shapiro-
   # Wilk's W), so it settles cases the header-only tables must leave untyped.
   hit <- .stato_by_call(key, call_fn)
-  if (!is.na(hit)) {
-    if (startsWith(hit, "mcSTAT:")) {
-      term <- sub("^mcSTAT:", "", hit)
-      return(list(annotationValue = unname(.MC_STAT_LABELS[[term]] %||% header),
-                  termSource = "metacheck",
-                  termAccession = paste0(.MC_STAT_NS, term)))
-    }
-    return(list(annotationValue = unname(.STATO_LABELS[[hit]] %||% header),
-                termSource = "STATO",
-                termAccession = paste0("http://purl.obolibrary.org/obo/",
-                                       sub(":", "_", hit))))
-  }
+  if (!is.na(hit)) return(.stato_term(hit))
 
   # jamovi's t-test tables (ttestOneS/ttestIS/ttestPS) name their primary
   # test-statistic column literally "stat", with the bracket naming WHICH
@@ -1167,37 +1204,18 @@ stato_type_column <- function(header, call_fn = NULL) {
   # gap already documented above for wilcox.test(), so it reuses that same
   # minted term (mcSTAT:wilcoxonW -- R's wilcox.test() prints the identical
   # rank-sum statistic for two independent samples).
-  if (grepl("^stat\\[(stud|welc)\\]$", key))
-    return(list(annotationValue = unname(.STATO_LABELS[["STATO:0000176"]]),
-                termSource = "STATO",
-                termAccession = "http://purl.obolibrary.org/obo/STATO_0000176"))
-  if (identical(key, "stat[mann]"))
-    return(list(annotationValue = unname(.MC_STAT_LABELS[["wilcoxonW"]]),
-                termSource = "metacheck",
-                termAccession = paste0(.MC_STAT_NS, "wilcoxonW")))
+  if (grepl("^stat\\[(stud|welc)\\]$", key)) return(.stato_term("STATO:0000176"))
+  if (identical(key, "stat[mann]")) return(.stato_term("mcSTAT:wilcoxonW"))
 
   # Candidate keys: the header as written, then the same with a trailing
   # variant/correction suffix removed (f[gg], p[hf]) -- see
-  # .stato_strip_variant(). Both vocabularies are consulted for each, STATO
-  # first, so a real STATO class always wins over a minted one.
+  # .stato_strip_variant(). A key names one statistic, of STATO or minted by
+  # metacheck (see .STAT_VOCAB).
   keys <- unique(c(key, .stato_strip_variant(key)))
 
   for (k in keys) {
-    if (k %in% names(.STATO_MAP)) {
-      id <- .STATO_MAP[[k]]
-      return(list(
-        annotationValue = unname(.STATO_LABELS[[id]] %||% header),
-        termSource = "STATO",
-        termAccession = paste0("http://purl.obolibrary.org/obo/",
-                               sub(":", "_", id))))
-    }
-    if (k %in% names(.MC_STAT_MAP)) {
-      term <- .MC_STAT_MAP[[k]]
-      return(list(
-        annotationValue = unname(.MC_STAT_LABELS[[term]] %||% header),
-        termSource = "metacheck",
-        termAccession = paste0(.MC_STAT_NS, term)))
-    }
+    id <- .stat_key_id(k)
+    if (!is.na(id)) return(.stato_term(id))
   }
 
   # No class in either vocabulary -- keep the header as a nominal label.
@@ -1213,7 +1231,7 @@ stato_type_column <- function(header, call_fn = NULL) {
 #' dimension column (e.g. a row where the "Statistics" column reads
 #' `"Sig. (2-tailed)"` and `value` is `0.037`) -- there is no header to type at
 #' all. This types that row from its OWN category value instead, reusing the
-#' SAME `.STATO_MAP`/`.MC_STAT_MAP` dictionaries `stato_type_column()` draws
+#' SAME keys of the table `.STAT_VOCAB` that `stato_type_column()` draws
 #' on (SPSS's row labels and JASP/jamovi's column headers name the same
 #' statistics, just positioned differently in the table), plus SPSS-specific
 #' normalisation `stato_type_column()` has no reason to apply (stripping a
@@ -1277,9 +1295,7 @@ stato_type_column <- function(header, call_fn = NULL) {
   # column names). Tried ONLY after the exact full key and the two specific
   # strips above fail, so a full-string match (e.g. "sig. (2-tailed)", which
   # has no "/") always wins first.
-  full_key <- key
-  if (grepl(" / ", key) &&
-      !(full_key %in% names(.STATO_MAP)) && !(full_key %in% names(.MC_STAT_MAP))) {
+  if (grepl(" / ", key) && is.na(.stat_key_id(key))) {
     key <- trimws(sub("^.*/\\s*", "", key))
   }
 
@@ -1295,18 +1311,7 @@ stato_type_column <- function(header, call_fn = NULL) {
   if (grepl("^error(\\(|$)", key))
     return(list(annotationValue = trimws(label), termSource = "", termAccession = ""))
 
-  hit <- NULL
-  if (key %in% names(.STATO_MAP)) hit <- .STATO_MAP[[key]]
-  else if (key %in% names(.MC_STAT_MAP)) hit <- paste0("mcSTAT:", .MC_STAT_MAP[[key]])
-
-  if (is.null(hit)) return(list(annotationValue = trimws(label), termSource = "", termAccession = ""))
-  if (startsWith(hit, "mcSTAT:")) {
-    term <- sub("^mcSTAT:", "", hit)
-    return(list(annotationValue = unname(.MC_STAT_LABELS[[term]] %||% label),
-                termSource = "metacheck",
-                termAccession = paste0(.MC_STAT_NS, term)))
-  }
-  list(annotationValue = unname(.STATO_LABELS[[hit]] %||% label),
-       termSource = "STATO",
-       termAccession = paste0("http://purl.obolibrary.org/obo/", sub(":", "_", hit)))
+  id <- .stat_key_id(key)
+  if (is.na(id)) return(list(annotationValue = trimws(label), termSource = "", termAccession = ""))
+  .stato_term(id)
 }
