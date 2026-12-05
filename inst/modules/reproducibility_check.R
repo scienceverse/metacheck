@@ -2862,114 +2862,29 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
 
     # Undefined-variable errors, called out explicitly: an "object 'X' not found"
     # usually means the script is a snippet expecting a variable another script
-    # defines, rather than a standalone program.
-    undef <- run_results[!is.na(run_results$error_type) &
-                         run_results$error_type == "undefined_variable", ,
-                         drop = FALSE]
-    # "Defined in <file>" per row, from the definer_lookup built during the
-    # corrective re-run step above — covers a symbol left unresolved there too
-    # (0 or >1 definers, so no reorder edge was added), not just the ones that
-    # got reordered. Blank when the symbol is not defined anywhere in the
-    # paper's code at all (a genuine bug, not a sourcing/order gap).
-    undef_defined_in <- if (nrow(undef) > 0)
-      vapply(seq_len(nrow(undef)), function(i)
-        definer_lookup[[paste0(undef$file_name[i], "||", undef$undefined_var[i])]] %||% "",
-        character(1)) else character(0)
-    report_undef <- if (nrow(undef) > 0) c(sprintf(
-      paste0("**%d script%s failed on an undefined variable or function** (`object ",
-             "'...' not found` / `could not find function \"...\"`). This typically ",
-             "means the script expects a variable or function that another script ",
-             "defines — i.e. it is meant to be sourced into a larger session, not ",
-             "run on its own — or the symbol is simply never created. When another ",
-             "of the paper's own script files defines the same name, this is called ",
-             "out below as a likely sourcing/copy-paste gap. Each is counted as an ",
-             "error (red)."),
-      nrow(undef), plural(nrow(undef))),
-      scroll_table(data.frame(
-        File = undef$file_name,
-        `Missing variable` = undef$undefined_var,
-        `Defined in` = ifelse(nzchar(undef_defined_in), undef_defined_in,
-                              "(not defined anywhere in the paper's code)"),
-        check.names = FALSE), maxrows = 10)) else NULL
+    # defines, rather than a standalone program. "Defined in <file>" per row
+    # comes from the definer_lookup built during the corrective re-run step
+    # above; it covers a symbol left unresolved there too (0 or >1 definers, so
+    # no reorder edge was added), not just the ones that got reordered.
+    report_undef <- .repro_undefined_report(run_results, definer_lookup, "R")
 
     # Dependency-unavailable errors, called out explicitly: a script that
     # library()/require()s a package neither live CRAN nor the CRAN Archive
     # could provide never got to run its own analysis. Reported separately from
     # "errored" and NOT counted toward the traffic light, since this is an
     # availability problem, not a bug in the paper's code.
-    nodep <- run_results[!is.na(run_results$error_type) &
-                         run_results$error_type == "dependency_unavailable", ,
-                         drop = FALSE]
-    report_nodep <- if (nrow(nodep) > 0) c(sprintf(
-      paste0("**%d script%s could not run because %s own dependency is ",
-             "unavailable** — the package failed to install from both live ",
-             "CRAN and the CRAN Archive (or a GitHub/URL source could not be ",
-             "resolved). This is an infrastructure limitation, not a defect in ",
-             "the paper's code, so it does **not** force the traffic light red."),
-      nrow(nodep), plural(nrow(nodep)), plural(nrow(nodep), "its", "their")),
-      scroll_table(data.frame(
-        File = nodep$file_name,
-        check.names = FALSE), maxrows = 10)) else NULL
+    report_nodep <- .repro_no_dependency_report(run_results, "R")
 
-    exec_table <- data.frame(
-      File    = run_results$file_name,
-      Outcome = run_results$outcome,
-      Detail  = ifelse(!is.na(run_results$error_type),
-                       run_results$error_type, ""),
-      `Time (s)` = round(run_results$elapsed, 1),
-      check.names = FALSE)
+    exec_table <- .repro_exec_table(run_results)
 
-    # For EVERY script (not just failures) offer a collapsed dropdown holding the
-    # output the run generated — stdout (the analysis results the script printed)
-    # followed by stderr (warnings / the error that stopped it). This is the
-    # reproduction transcript: what the code actually produced when run. Each
-    # stream is tail-capped so a very chatty script cannot bloat the HTML; the
-    # FULL, untruncated output is always kept in the returned result object (see
-    # the note below). The `.truncated` flag signals when a cap actually fired.
-    max_lines <- 5000L
-    .truncated <- FALSE
-    tail_cap <- function(txt) {
-      if (is.null(txt) || !nzchar(txt)) return(character(0))
-      lines <- strsplit(txt, "\n", fixed = TRUE)[[1]]
-      if (length(lines) > max_lines) {
-        .truncated <<- TRUE
-        lines <- c(sprintf("... [%d earlier lines omitted — see full output in the result object] ...",
-                           length(lines) - max_lines),
-                   utils::tail(lines, max_lines))
-      }
-      lines
-    }
-    output_blocks <- unlist(lapply(seq_len(nrow(run_results)), function(i) {
-      so <- tail_cap(run_results$stdout[i])
-      se <- tail_cap(run_results$stderr[i])
-      # A file that never ran (skipped / not parsed) has no transcript to show.
-      if (length(so) == 0 && length(se) == 0 &&
-          !nzchar(run_results$error[i] %||% "")) return(NULL)
-      # Four-backtick fences (Pandoc idiom) so a stray ``` line in the captured
-      # output cannot prematurely close the block and corrupt the report.
-      body <- character(0)
-      if (length(so) > 0)
-        body <- c(body, "**Output (stdout):**",
-                  "````", so, "````")
-      if (length(se) > 0)
-        body <- c(body, "**Messages / errors (stderr):**",
-                  "````", se, "````")
-      if (length(body) == 0 && nzchar(run_results$error[i] %||% ""))
-        body <- c("````", run_results$error[i], "````")
-      collapse_section(
-        paste(body, collapse = "\n"),
-        title = sprintf("Output — %s (%s)",
-                        run_results$file_name[i], run_results$outcome[i]))
-    }), use.names = FALSE)
-
-    # Note pointing to the full, untruncated output — shown only when a cap fired.
-    truncation_note <- if (isTRUE(.truncated)) sprintf(
-      paste0("*Output shown here is capped at the last %d lines per stream to ",
-             "keep the report readable. The complete, untruncated output of every ",
-             "script is stored in the module result: ",
-             "`reproducibility_check_output$run_results$stdout` (and `$stderr`), ",
-             "one row per script.*"),
-      max_lines) else NULL
+    # For EVERY script (not just failures) a collapsed dropdown holding the
+    # output the run generated: the reproduction transcript. Each stream is
+    # tail-capped so a very chatty script cannot bloat the HTML; the FULL,
+    # untruncated output is always kept in the returned result object, and a
+    # note points to it when a cap fired (.repro_output_blocks()).
+    r_output <- .repro_output_blocks(run_results)
+    output_blocks <- r_output$blocks
+    truncation_note <- r_output$note
 
     report <- c(report, "#### Execution", report_exec,
                 scroll_table(exec_table, maxrows = 15),
@@ -4183,85 +4098,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           check.names = FALSE), maxrows = 10))
     } else NULL
 
-    py_undef <- py_run_results[!is.na(py_run_results$error_type) &
-                               py_run_results$error_type == "undefined_variable", ,
-                               drop = FALSE]
-    py_undef_defined_in <- if (nrow(py_undef) > 0)
-      vapply(seq_len(nrow(py_undef)), function(i)
-        py_definer_lookup[[paste0(py_undef$file_name[i], "||", py_undef$undefined_var[i])]] %||% "",
-        character(1)) else character(0)
-    py_report_undef <- if (nrow(py_undef) > 0) c(sprintf(
-      paste0("**%d script%s failed on an undefined name** (`NameError`). This ",
-             "typically means the script expects a variable, function, or ",
-             "class that another script defines — i.e. it is meant to be run ",
-             "alongside a larger set of scripts, not on its own — or the name ",
-             "is simply never created. When another of the paper's own ",
-             "script files defines the same name, this is called out below as ",
-             "a likely ordering/copy-paste gap. Each is counted as an error ",
-             "(red)."),
-      nrow(py_undef), plural(nrow(py_undef))),
-      scroll_table(data.frame(
-        File = py_undef$file_name,
-        `Missing name` = py_undef$undefined_var,
-        `Defined in` = ifelse(nzchar(py_undef_defined_in), py_undef_defined_in,
-                              "(not defined anywhere in the paper's code)"),
-        check.names = FALSE), maxrows = 10)) else NULL
-
-    py_nodep <- py_run_results[!is.na(py_run_results$error_type) &
-                               py_run_results$error_type == "dependency_unavailable", ,
-                               drop = FALSE]
-    py_report_nodep <- if (nrow(py_nodep) > 0) c(sprintf(
-      paste0("**%d script%s could not run because %s own dependency is ",
-             "unavailable** — the package failed to `pip install`. This is an ",
-             "infrastructure limitation, not a defect in the paper's code, so ",
-             "it does **not** force the traffic light red."),
-      nrow(py_nodep), plural(nrow(py_nodep)), plural(nrow(py_nodep), "its", "their")),
-      scroll_table(data.frame(File = py_nodep$file_name, check.names = FALSE),
-                  maxrows = 10)) else NULL
-
-    py_exec_table <- data.frame(
-      File    = py_run_results$file_name,
-      Outcome = py_run_results$outcome,
-      Detail  = ifelse(!is.na(py_run_results$error_type), py_run_results$error_type, ""),
-      `Time (s)` = round(py_run_results$elapsed, 1),
-      check.names = FALSE)
-
-    py_max_lines <- 5000L
-    py_truncated <- FALSE
-    py_tail_cap <- function(txt) {
-      if (is.null(txt) || !nzchar(txt)) return(character(0))
-      lines <- strsplit(txt, "\n", fixed = TRUE)[[1]]
-      if (length(lines) > py_max_lines) {
-        py_truncated <<- TRUE
-        lines <- c(sprintf("... [%d earlier lines omitted — see full output in the result object] ...",
-                           length(lines) - py_max_lines),
-                   utils::tail(lines, py_max_lines))
-      }
-      lines
-    }
-    py_output_blocks <- unlist(lapply(seq_len(nrow(py_run_results)), function(i) {
-      so <- py_tail_cap(py_run_results$stdout[i])
-      se <- py_tail_cap(py_run_results$stderr[i])
-      if (length(so) == 0 && length(se) == 0 &&
-          !nzchar(py_run_results$error[i] %||% "")) return(NULL)
-      body <- character(0)
-      if (length(so) > 0) body <- c(body, "**Output (stdout):**", "````", so, "````")
-      if (length(se) > 0) body <- c(body, "**Messages / errors (stderr):**", "````", se, "````")
-      if (length(body) == 0 && nzchar(py_run_results$error[i] %||% ""))
-        body <- c("````", py_run_results$error[i], "````")
-      collapse_section(
-        paste(body, collapse = "\n"),
-        title = sprintf("Output — %s (%s)",
-                        py_run_results$file_name[i], py_run_results$outcome[i]))
-    }), use.names = FALSE)
-
-    py_truncation_note <- if (isTRUE(py_truncated)) sprintf(
-      paste0("*Output shown here is capped at the last %d lines per stream to ",
-             "keep the report readable. The complete, untruncated output of every ",
-             "script is stored in the module result: ",
-             "`reproducibility_check_output$run_results$stdout` (and `$stderr`), ",
-             "one row per script.*"),
-      py_max_lines) else NULL
+    # the same blocks as for R above, in Python's words where they differ
+    py_report_undef <- .repro_undefined_report(py_run_results, py_definer_lookup, "Python")
+    py_report_nodep <- .repro_no_dependency_report(py_run_results, "Python")
+    py_exec_table <- .repro_exec_table(py_run_results)
+    py_output <- .repro_output_blocks(py_run_results)
+    py_output_blocks <- py_output$blocks
+    py_truncation_note <- py_output$note
 
     py_report <- c(py_report, "#### Execution", py_report_exec,
                    scroll_table(py_exec_table, maxrows = 15),

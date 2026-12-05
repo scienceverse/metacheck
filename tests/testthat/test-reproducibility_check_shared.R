@@ -152,3 +152,60 @@ test_that(".repro_missing_inputs_text says what is missing, before and after a r
   expect_equal(ran$reported$basename, c("b.csv", "c.csv"))
   expect_match(.repro_missing_inputs_text(mi[2, ], TRUE)$text, "1 input file the code reads is in the deposit", fixed = TRUE)
 })
+
+test_that(".repro_undefined_report names the scripts that define a name, in the words of each language", {
+  rr <- run_rows(c("a.R", "b.R", "c.R"), c("errored", "errored", "ran_ok"),
+                 error_type = c("undefined_variable", "undefined_variable", NA), undefined_var = c("x", "y", NA))
+  lookup <- list("a.R||x" = "define.R")
+  r <- paste(.repro_undefined_report(rr, lookup, "R"), collapse = "\n")
+  expect_match(r, "**2 scripts failed on an undefined variable or function** (`object '...' not found`", fixed = TRUE)
+  expect_match(r, "Missing variable", fixed = TRUE)
+  expect_no_match(r, "Missing name", fixed = TRUE)
+  expect_match(r, "define.R", fixed = TRUE)
+  expect_match(r, "(not defined anywhere in the paper's code)", fixed = TRUE)
+  py <- paste(.repro_undefined_report(rr[1, ], lookup, "Python"), collapse = "\n")
+  expect_match(py, "**1 script failed on an undefined name** (`NameError`)", fixed = TRUE)
+  expect_match(py, "Missing name", fixed = TRUE)
+  expect_no_match(py, "Missing variable", fixed = TRUE)
+  expect_null(.repro_undefined_report(rr[3, ], lookup, "R"))
+  expect_null(.repro_undefined_report(rr[3, ], list(), "Python"))
+})
+
+test_that(".repro_no_dependency_report names where the package was looked for", {
+  rr <- run_rows(c("a.R", "b.R"), c("dependency_unavailable", "ran_ok"), error_type = c("dependency_unavailable", NA))
+  r <- paste(.repro_no_dependency_report(rr, "R"), collapse = "\n")
+  expect_match(r, "**1 script could not run because its own dependency is unavailable**", fixed = TRUE)
+  expect_match(r, "live CRAN and the CRAN Archive", fixed = TRUE)
+  py <- paste(.repro_no_dependency_report(rbind(rr, rr[1, ]), "Python"), collapse = "\n")
+  expect_match(py, "**2 scripts could not run because their own dependency is unavailable**", fixed = TRUE)
+  expect_match(py, "failed to `pip install`", fixed = TRUE)
+  expect_null(.repro_no_dependency_report(rr[2, ], "R"))
+})
+
+test_that(".repro_exec_table and .repro_output_blocks show each script's run", {
+  rr <- run_rows(c("a.py", "b.py", "c.py", "d.py"), c("ran_ok", "errored", "not_parsed", "errored"),
+                 stdout = c("one\ntwo", "", "", ""), stderr = c("", "Traceback\nValueError: no", "", ""),
+                 error = c("", "ValueError: no", "", "only an error"),
+                 error_type = c(NA, "runtime", NA, NA), elapsed = c(0.123, 1.26, 0, 0.5))
+  expect_equal(.repro_exec_table(rr), data.frame(
+    File = rr$file_name, Outcome = rr$outcome, Detail = c("", "runtime", "", ""),
+    `Time (s)` = c(0.1, 1.3, 0, 0.5), check.names = FALSE))
+
+  out <- .repro_output_blocks(rr)
+  # a file that was not run has no block
+  expect_length(out$blocks, 3L)
+  expect_null(out$note)
+  expect_match(out$blocks[1], "Output \u2014 a.py (ran_ok)", fixed = TRUE)
+  expect_match(out$blocks[1], "**Output (stdout):**\n````\none\ntwo\n````", fixed = TRUE)
+  expect_no_match(out$blocks[1], "stderr", fixed = TRUE)
+  expect_match(out$blocks[2], "**Messages / errors (stderr):**\n````\nTraceback\nValueError: no\n````", fixed = TRUE)
+  # no output at all: the error itself
+  expect_match(out$blocks[3], "````\nonly an error\n````", fixed = TRUE)
+
+  # long output is cut to its last lines, and a note says where the rest is
+  rr$stdout[1] <- paste(seq_len(12), collapse = "\n")
+  cut <- .repro_output_blocks(rr, max_lines = 10L)
+  expect_match(cut$blocks[1], "... [2 earlier lines omitted \u2014 see full output in the result object] ...\n3\n4", fixed = TRUE)
+  expect_match(cut$note, "capped at the last 10 lines per stream", fixed = TRUE)
+  expect_null(.repro_output_blocks(rr[0, ])$blocks)
+})

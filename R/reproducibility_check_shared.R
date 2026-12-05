@@ -167,3 +167,122 @@
          n, plural(n), plural(n, "is", "are")),
        table = data.frame(File = missing_inputs$basename, Status = missing_inputs$status, Reason = missing_inputs$detail))
 }
+
+# The lines of the report on scripts that stopped on a name that is not
+# defined: such a script usually expects a name another script defines.
+# `definer_lookup` gives, by "<script>||<name>", the scripts that define the
+# name; a name no script defines is said to be defined nowhere. NULL when no
+# script stopped this way. The sentence and the heading of the column differ
+# between the languages (`lang` is "R" or "Python").
+.repro_undefined_report <- function(run_results, definer_lookup, lang = "R") {
+  undef <- run_results[!is.na(run_results$error_type) &
+                         run_results$error_type == "undefined_variable", , drop = FALSE]
+  if (nrow(undef) == 0) return(NULL)
+  defined_in <- vapply(seq_len(nrow(undef)), function(i)
+    definer_lookup[[paste0(undef$file_name[i], "||", undef$undefined_var[i])]] %||% "",
+    character(1))
+  sentence <- if (lang == "Python")
+    paste0("**%d script%s failed on an undefined name** (`NameError`). This ",
+           "typically means the script expects a variable, function, or ",
+           "class that another script defines — i.e. it is meant to be run ",
+           "alongside a larger set of scripts, not on its own — or the name ",
+           "is simply never created. When another of the paper's own ",
+           "script files defines the same name, this is called out below as ",
+           "a likely ordering/copy-paste gap. Each is counted as an error ",
+           "(red).") else
+    paste0("**%d script%s failed on an undefined variable or function** (`object ",
+           "'...' not found` / `could not find function \"...\"`). This typically ",
+           "means the script expects a variable or function that another script ",
+           "defines — i.e. it is meant to be sourced into a larger session, not ",
+           "run on its own — or the symbol is simply never created. When another ",
+           "of the paper's own script files defines the same name, this is called ",
+           "out below as a likely sourcing/copy-paste gap. Each is counted as an ",
+           "error (red).")
+  shown <- data.frame(
+    File = undef$file_name,
+    Missing = undef$undefined_var,
+    `Defined in` = ifelse(nzchar(defined_in), defined_in,
+                          "(not defined anywhere in the paper's code)"),
+    check.names = FALSE)
+  names(shown)[2] <- if (lang == "Python") "Missing name" else "Missing variable"
+  c(sprintf(sentence, nrow(undef), plural(nrow(undef))), scroll_table(shown, maxrows = 10))
+}
+
+# The lines of the report on scripts that could not run because a package
+# they need could not be installed: reported apart from the errors, and not
+# counted for the traffic light, since it is not a fault of the paper's code.
+# NULL when there is no such script. The sentence names where the package was
+# looked for, which differs between the languages (`lang`).
+.repro_no_dependency_report <- function(run_results, lang = "R") {
+  nodep <- run_results[!is.na(run_results$error_type) &
+                         run_results$error_type == "dependency_unavailable", , drop = FALSE]
+  if (nrow(nodep) == 0) return(NULL)
+  sentence <- if (lang == "Python")
+    paste0("**%d script%s could not run because %s own dependency is ",
+           "unavailable** — the package failed to `pip install`. This is an ",
+           "infrastructure limitation, not a defect in the paper's code, so ",
+           "it does **not** force the traffic light red.") else
+    paste0("**%d script%s could not run because %s own dependency is ",
+           "unavailable** — the package failed to install from both live ",
+           "CRAN and the CRAN Archive (or a GitHub/URL source could not be ",
+           "resolved). This is an infrastructure limitation, not a defect in ",
+           "the paper's code, so it does **not** force the traffic light red.")
+  c(sprintf(sentence, nrow(nodep), plural(nrow(nodep)), plural(nrow(nodep), "its", "their")),
+    scroll_table(data.frame(File = nodep$file_name, check.names = FALSE), maxrows = 10))
+}
+
+# The table of the report with a row for each script that was to run: its
+# outcome, the kind of error and the seconds it took. Used for R and Python.
+.repro_exec_table <- function(run_results) {
+  data.frame(
+    File = run_results$file_name,
+    Outcome = run_results$outcome,
+    Detail = ifelse(!is.na(run_results$error_type), run_results$error_type, ""),
+    `Time (s)` = round(run_results$elapsed, 1),
+    check.names = FALSE)
+}
+
+# For every script that left output, a folded block of the report with what it
+# printed and then its messages and errors: what the code gave when it was
+# run. Each of the two is cut to its last `max_lines` lines, so a script that
+# prints a lot does not fill the report; the whole output stays in the result.
+# Gives list(blocks, note); `note` says where the whole output is, and is NULL
+# when nothing was cut. Used for R and Python scripts.
+.repro_output_blocks <- function(run_results, max_lines = 5000L) {
+  truncated <- FALSE
+  tail_cap <- function(txt) {
+    if (is.null(txt) || !nzchar(txt)) return(character(0))
+    lines <- strsplit(txt, "\n", fixed = TRUE)[[1]]
+    if (length(lines) > max_lines) {
+      truncated <<- TRUE
+      lines <- c(sprintf("... [%d earlier lines omitted — see full output in the result object] ...",
+                         length(lines) - max_lines),
+                 utils::tail(lines, max_lines))
+    }
+    lines
+  }
+  blocks <- unlist(lapply(seq_len(nrow(run_results)), function(i) {
+    so <- tail_cap(run_results$stdout[i])
+    se <- tail_cap(run_results$stderr[i])
+    # a file that never ran (skipped, not parsed) has no output to show
+    if (length(so) == 0 && length(se) == 0 &&
+        !nzchar(run_results$error[i] %||% "")) return(NULL)
+    # four backticks, so a ``` line in the output does not close the block
+    body <- character(0)
+    if (length(so) > 0) body <- c(body, "**Output (stdout):**", "````", so, "````")
+    if (length(se) > 0) body <- c(body, "**Messages / errors (stderr):**", "````", se, "````")
+    if (length(body) == 0 && nzchar(run_results$error[i] %||% ""))
+      body <- c("````", run_results$error[i], "````")
+    collapse_section(
+      paste(body, collapse = "\n"),
+      title = sprintf("Output — %s (%s)", run_results$file_name[i], run_results$outcome[i]))
+  }), use.names = FALSE)
+  note <- if (isTRUE(truncated)) sprintf(
+    paste0("*Output shown here is capped at the last %d lines per stream to ",
+           "keep the report readable. The complete, untruncated output of every ",
+           "script is stored in the module result: ",
+           "`reproducibility_check_output$run_results$stdout` (and `$stderr`), ",
+           "one row per script.*"),
+    max_lines) else NULL
+  list(blocks = blocks, note = note)
+}
