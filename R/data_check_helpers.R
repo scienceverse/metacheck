@@ -2302,20 +2302,35 @@ txt_classify_content <- function(path) {
 }
 
 .sniff_delimiter <- function(path) {
-  line <- character(0)
   con  <- file(path, "r")
   on.exit(close(con))
-  for (i in seq_len(10)) {
-    line <- .utf8_lines(readLines(con, n = 1, warn = FALSE))
-    if (length(line) == 0) break
-    l <- trimws(line)
-    if (nchar(l) > 0 && !startsWith(l, "#")) break
+  # the next line that is not blank or a comment, of at most 10 lines
+  next_line <- function() {
+    line <- character(0)
+    for (i in seq_len(10)) {
+      line <- .utf8_lines(readLines(con, n = 1, warn = FALSE))
+      if (length(line) == 0) break
+      l <- trimws(line)
+      if (nchar(l) > 0 && !startsWith(l, "#")) break
+    }
+    line
   }
+  line <- next_line()
   if (length(line) == 0) return(",")
   candidates <- c(",", ";", "\t", "|")
-  counts <- vapply(candidates, function(d)
-    nchar(line) - nchar(gsub(d, "", line, fixed = TRUE)), integer(1))
-  if (max(counts) == 0) "," else candidates[which.max(counts)]
+  # a delimiter inside a quoted value does not separate fields
+  n_sep <- function(l) vapply(candidates, function(d)
+    max(.count_fields(l, d) - 1L, 0L), integer(1))
+  counts <- n_sep(line)
+  if (max(counts) == 0) return(",")
+  # a delimiter that occurs as often in the next line is preferred: a comma
+  # in one column name of a tab-separated file does not make it a csv
+  second <- next_line()
+  if (length(second)) {
+    same <- counts > 0 & n_sep(second) == counts
+    if (any(same)) counts[!same] <- 0L
+  }
+  candidates[which.max(counts)]
 }
 
 # Does a .csv look separated by spaces rather than commas? .sniff_delimiter()
@@ -2382,16 +2397,13 @@ txt_classify_content <- function(path) {
 .blob_row_min_bytes <- 4096L
 
 .count_fields <- function(line, sep) {
-  # Number of top-level fields: split on `sep` only when outside double quotes.
-  chars <- strsplit(line, "", fixed = TRUE)[[1]]
-  if (length(chars) == 0) return(0L)
-  in_quote <- FALSE
-  fields <- 1L
-  for (ch in chars) {
-    if (ch == "\"") in_quote <- !in_quote
-    else if (!in_quote && ch == sep) fields <- fields + 1L
-  }
-  fields
+  # Number of top-level fields: `sep` counts only outside double quotes.
+  # (On the bytes of the line at once: a loop over its characters took 1.8
+  # seconds for one cell of 5.8 MB.)
+  b <- charToRaw(line)
+  if (length(b) == 0) return(0L)
+  outside <- cumsum(b == charToRaw("\"")) %% 2L == 0L
+  1L + sum(b == charToRaw(sep) & outside)
 }
 
 .is_single_field_blob <- function(path, sep) {

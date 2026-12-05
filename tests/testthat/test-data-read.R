@@ -18,6 +18,37 @@ test_that("data_read_head reads delimited text and detects the delimiter", {
   expect_equal(nrow(dft), 2)
 })
 
+test_that("data_read_head finds the delimiter when column names hold commas", {
+  # the comma was chosen because it occurs most often in the first line, so
+  # the file was read as one column and none of its columns was checked
+  semi <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c('"Age, years";"Score, raw, total";id', "23;5;1", "24;6;2"), semi)
+  expect_equal(.sniff_delimiter(semi), ";")
+  expect_equal(names(data_read_head(semi, n_rows = Inf)),
+               c("Age, years", "Score, raw, total", "id"))
+
+  tab <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("id\tnote, long, with, commas\tcond", "1\tx\ta", "2\ty\tb"), tab)
+  expect_equal(.sniff_delimiter(tab), "\t")
+
+  # a comma-separated file with semicolons inside a quoted value stays a csv
+  txt <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id,comment", '1,"well; it was fine; really"', "2,ok"), txt)
+  expect_equal(.sniff_delimiter(txt), ",")
+  # semicolons with decimal commas
+  dec <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id;rt;acc", "1;501,5;0,81", "2;503,0;0,82"), dec)
+  expect_equal(.sniff_delimiter(dec), ";")
+})
+
+test_that(".count_fields counts a delimiter only outside double quotes", {
+  expect_equal(.count_fields("", ","), 0L)
+  expect_equal(.count_fields("a", ","), 1L)
+  expect_equal(.count_fields('"a,b",c', ","), 2L)
+  expect_equal(.count_fields('"a""b,c",d,,', ","), 4L)
+  expect_equal(.count_fields("caf\u00e9;\"x;y\";z", ";"), 3L)
+})
+
 test_that("data_read_head honours n_rows", {
   csv <- withr::local_tempfile(fileext = ".csv")
   utils::write.csv(data.frame(a = 1:100), csv, row.names = FALSE)
