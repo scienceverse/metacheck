@@ -130,7 +130,7 @@
   if (!nzchar(details)) return("")
   if (!nzchar(title)) title <- "Show details"
   sprintf("<details><summary>%s</summary>\n\n::: {.fold}\n\n%s\n\n:::\n\n</details>",
-          .spv_html_escape(title), details)
+          .stat_html_escape(title), details)
 }
 
 # One block for a check that needs work: its tag, title and section, then
@@ -235,9 +235,9 @@
     PAGETITLE = gsub('(["\\\\])', "\\\\\\1", paste(c(title, subtitle[nzchar(subtitle)]), collapse = ": ")),
     FONT_DATA_URI = font,
     LOGOS = paste(logos, collapse = ""),
-    TITLE = .spv_html_escape(title),
-    SUBTITLE = .spv_html_escape(subtitle),
-    META = .spv_html_escape(paste(meta, collapse = " \u00B7 "))
+    TITLE = .stat_html_escape(title),
+    SUBTITLE = .stat_html_escape(subtitle),
+    META = .stat_html_escape(paste(meta, collapse = " \u00B7 "))
   )
   for (token in names(fill)) {
     head <- paste(strsplit(head, paste0("{{", token, "}}"), fixed = TRUE)[[1]],

@@ -365,7 +365,7 @@
 # Markdown would read as formatting (or "|", which ends a table cell) written
 # as HTML character references.
 .repro_cell <- function(x) {
-  x <- .spv_html_escape(x)
+  x <- .stat_html_escape(x)
   for (ch in c("\\", "|", "*", "_", "`", "$", "[", "]", "~", "^")) {
     x <- gsub(ch, sprintf("&#%d;", utf8ToInt(ch)), x, fixed = TRUE)
   }

@@ -96,8 +96,7 @@ report_type <- function(report_type = NULL) {
 # files to show, with attribute "note": the line telling the reader that only
 # part is shown (NULL when all are shown).
 .report_file_tabs <- function(files) {
-  n_max <- suppressWarnings(as.integer(getOption("metacheck.report_max_file_tabs", 20L)))
-  if (length(n_max) != 1 || is.na(n_max) || n_max < 1L) n_max <- 20L
+  n_max <- .report_limit_option("metacheck.report_max_file_tabs", 20L)
   shown <- utils::head(files, n_max)
   attr(shown, "note") <- if (length(files) > n_max) {
     sprintf("*Showing the first %d of %d files.*", n_max, length(files))
