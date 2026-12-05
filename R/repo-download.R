@@ -437,6 +437,38 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   out
 }
 
+# One GET request for JSON that never stops its caller. Six functions each
+# built "request, no error for a refusing status, perform, NULL when the
+# request fails" by hand (the REST requests of DSpace 6 and 7, DataONE's
+# sizes, DSpace 7's handle lookup and the two lookups of a handle's
+# registered address). What each of them sent is kept, through the arguments:
+# `plain` leaves out .mc_request()'s stall limits, `timeout` is the whole
+# request's limit in seconds, `accept` asks for JSON in the Accept header,
+# `follow = FALSE` does not follow a redirect, `check_type = FALSE` reads a
+# body the server did not label as JSON.
+#
+# `get` says what is returned: "json", the parsed body of a 200 answer and
+# NULL for any other status; "body", the parsed body whatever the status (the
+# Handle System gives its answer code in the body of a 404); "response", the
+# response itself. NULL in each case when the request failed or the body
+# could not be read.
+.json_get <- function(url, get = c("json", "body", "response"), plain = FALSE,
+                      timeout = NULL, accept = TRUE, follow = TRUE, check_type = TRUE) {
+  get <- match.arg(get)
+  tryCatch({
+    req <- if (plain) httr2::request(url) else .mc_request(url)
+    if (accept) req <- httr2::req_headers(req, Accept = "application/json")
+    if (!is.null(timeout)) req <- httr2::req_timeout(req, timeout)
+    if (!follow) req <- httr2::req_options(req, followlocation = FALSE)
+    resp <- req |>
+      httr2::req_error(is_error = \(resp) FALSE) |>
+      httr2::req_perform()
+    if (get == "response") return(resp)
+    if (get == "json" && httr2::resp_status(resp) != 200) return(NULL)
+    httr2::resp_body_json(resp, check_type = check_type)
+  }, error = \(e) NULL)
+}
+
 # TRUE when one or more of `hosts` can be found on the web (see online()).
 # The *_info() functions that ask several hosts stop only when none of them
 # can be found, which is what a computer without a connection gives; one host

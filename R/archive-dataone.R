@@ -309,16 +309,9 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   url <- paste0("https://", host, api_base, "query/solr/?q=",
                 utils::URLencode(q, reserved = TRUE),
                 "&fl=id,fileName,size&rows=1000&wt=json")
-  rec <- tryCatch({
-    resp <- httr2::request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_timeout(30) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    # KNB labels this reply text/json, which resp_body_json() refuses by default
-    # (checked live 2026-10-31); without check_type every query counted as failed.
-    if (httr2::resp_status(resp) != 200) NULL else httr2::resp_body_json(resp, check_type = FALSE)
-  }, error = \(e) NULL)
+  # KNB labels this reply text/json, which resp_body_json() refuses by default
+  # (checked live 2026-10-31); without check_type every query counted as failed.
+  rec <- .json_get(url, plain = TRUE, timeout = 30, check_type = FALSE)
 
   docs <- rec$response$docs
   if (!is.list(docs) || length(docs) == 0) return(numeric(0))

@@ -452,14 +452,8 @@
   # NULL = the lookup itself failed (network error, unreadable reply): not
   # memoised, so a later call can try again. A readable reply -- with or
   # without a URL in it -- is a definite answer and is memoised.
-  rec <- tryCatch({
-    resp <- httr2::request(paste0("https://doi.org/api/handles/",
-                                  utils::URLencode(doi), "?type=URL")) |>
-      httr2::req_timeout(30) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    httr2::resp_body_json(resp)
-  }, error = \(e) NULL)
+  rec <- .json_get(paste0("https://doi.org/api/handles/", utils::URLencode(doi), "?type=URL"),
+                   get = "body", plain = TRUE, timeout = 30, accept = FALSE)
 
   urls <- vapply(rec$values %||% list(), \(v) {
     if (identical(v$type, "URL")) as.character(v$data$value %empty_or% NA_character_)

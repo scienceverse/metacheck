@@ -2088,3 +2088,45 @@ test_that(".id_from_patterns gives the first group of the first pattern that mat
   expect_equal(.id_from_patterns(list("12", "other"), patterns), c("12", NA))
   expect_equal(.id_from_patterns(factor("12"), patterns), "12")
 })
+
+test_that(".json_get gives the parsed answer, the answer of any status, or the response, and NULL on failure (A2-12)", {
+  json <- function(x, status = 200L, type = "application/json") httr2::response(
+    status, headers = list(`Content-Type` = type),
+    body = charToRaw(jsonlite::toJSON(x, auto_unbox = TRUE)))
+  sent <- NULL
+  answer <- NULL
+  httr2::local_mocked_responses(function(req) { sent <<- req; answer(req) })
+
+  answer <- function(req) json(list(a = 1))
+  expect_equal(.json_get("https://x.example/a b"), list(a = 1))
+  # the address is encoded and JSON is asked for, as .psycharchives_rest() did
+  expect_equal(sent$url, "https://x.example/a%20b")
+  expect_equal(sent$headers$Accept, "application/json")
+  expect_equal(sent$options$low_speed_time, 60L)
+  # what the other callers sent: no stall limits, a time limit, no Accept
+  # header, no following of a redirect
+  .json_get("https://x.example/a", plain = TRUE, timeout = 30, accept = FALSE, follow = FALSE)
+  expect_null(sent$options$low_speed_time)
+  expect_equal(sent$options$timeout_ms, 30000)
+  expect_null(sent$headers$Accept)
+  expect_false(sent$options$followlocation)
+
+  # another status: NULL for "json", the body for "body", the response itself
+  answer <- function(req) json(list(responseCode = 100), 404L)
+  expect_null(.json_get("https://x.example/a"))
+  expect_equal(.json_get("https://x.example/a", get = "body"), list(responseCode = 100))
+  expect_equal(httr2::resp_status(.json_get("https://x.example/a", get = "response")), 404L)
+
+  # a body the server does not call JSON is read only with check_type = FALSE
+  answer <- function(req) json(list(a = 1), type = "text/json")
+  expect_null(.json_get("https://x.example/a"))
+  expect_equal(.json_get("https://x.example/a", check_type = FALSE), list(a = 1))
+
+  # a request that fails, or a body that is no JSON, is NULL and no error
+  answer <- function(req) stop("could not connect")
+  expect_null(.json_get("https://x.example/a"))
+  expect_null(.json_get("https://x.example/a", get = "response"))
+  answer <- function(req) httr2::response(200L, headers = list(`Content-Type` = "application/json"),
+                                          body = charToRaw("<html>"))
+  expect_null(.json_get("https://x.example/a"))
+})

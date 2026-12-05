@@ -479,15 +479,7 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 # that never passed one keeps its exact prior behaviour. Kept internal and
 # unexported; mirrors the httr2 error handling used elsewhere.
 .psycharchives_rest <- function(path, host = "www.psycharchives.org") {
-  url <- paste0("https://", host, "/rest", path)
-  tryCatch({
-    resp <- .mc_request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    if (httr2::resp_status(resp) != 200) return(NULL)
-    httr2::resp_body_json(resp)
-  }, error = \(e) NULL)
+  .json_get(paste0("https://", host, "/rest", path))
 }
 
 #' Retrieve public file list from PsychArchives by URL

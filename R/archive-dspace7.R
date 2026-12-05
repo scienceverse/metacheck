@@ -366,14 +366,10 @@ dspace7_links <- function(paper) {
 #   request itself failed)
 .handle_registered_url <- function(handle, api = "https://doi.org/api/handles/") {
   url <- paste0(api, utils::URLencode(handle, reserved = TRUE), "?type=URL")
-  resp <- tryCatch(
-    httr2::request(url) |>
-      httr2::req_timeout(30) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform(),
-    error = \(e) NULL)
-  if (is.null(resp)) return(list(url = NA_character_, ok = FALSE))
-  body <- tryCatch(httr2::resp_body_json(resp, check_type = FALSE), error = \(e) NULL)
+  # NULL when the request failed or the answer could not be read: no code,
+  # so `ok` is FALSE below
+  body <- .json_get(url, get = "body", plain = TRUE, timeout = 30, accept = FALSE,
+                    check_type = FALSE)
   code <- body$responseCode %||% NA
   if (identical(as.integer(code), 1L)) {
     vals <- Filter(\(v) identical(v$type, "URL"), body$values %||% list())
@@ -446,14 +442,7 @@ dspace7_links <- function(paper) {
 # relative to the installation's /server/api; `url` instead takes a full
 # address, for following a `_links.next` page link as given.
 .dspace7_rest <- function(path, host, url = paste0("https://", host, "/server/api", path)) {
-  tryCatch({
-    resp <- .mc_request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    if (httr2::resp_status(resp) != 200) return(NULL)
-    httr2::resp_body_json(resp)
-  }, error = \(e) NULL)
+  .json_get(url)
 }
 
 # The uuid of the item a handle names, from /pid/find without following its
@@ -468,13 +457,7 @@ dspace7_links <- function(paper) {
 .dspace7_find_uuid <- function(host, handle) {
   url <- paste0("https://", host, "/server/api/pid/find?id=",
                 utils::URLencode(handle, reserved = TRUE))
-  resp <- tryCatch(
-    .mc_request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_options(followlocation = FALSE) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform(),
-    error = \(e) NULL)
+  resp <- .json_get(url, get = "response", follow = FALSE)
   if (is.null(resp)) return(NA_character_)
 
   status <- httr2::resp_status(resp)
