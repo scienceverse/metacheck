@@ -1297,6 +1297,8 @@ osf_file_download <- function(osf_id,
             x, " resulted in an error:\n  ",
             e$message, "\n"
           )
+          # no rows for this project; the other projects are still returned
+          NULL
         }
       )
     }) |>

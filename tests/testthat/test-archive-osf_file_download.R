@@ -731,3 +731,23 @@ test_that("mode = 'files' is the old name of mode = 'select'", {
   expect_true(by_files$downloaded[by_files$osf_id == "file1"])
   expect_equal(by_files, run("select"))
 })
+
+test_that("one project that stops with an error does not stop the others", {
+  # the error handler returned the text of its warning, which bind_rows()
+  # refused ("Argument 2 must be a data frame"), so every project was lost
+  local_mocked_bindings(
+    osf_type = function(guid) rep("nodes", length(guid)),
+    .osf_download_all = function(osf_id, download_to, ...) {
+      if (osf_id == "fghij") stop("disk full")
+      data.frame(folder = osf_id, osf_project = osf_id, files = 1L,
+                 downloaded = TRUE)
+    }
+  )
+  download_to <- withr::local_tempdir()
+  expect_warning(
+    dl <- suppressMessages(
+      osf_file_download(c("abcde", "fghij", "klmno"), download_to,
+                        mode = "all", metadata = FALSE)),
+    "fghij resulted in an error")
+  expect_equal(dl$osf_project, c("abcde", "klmno"))
+})
