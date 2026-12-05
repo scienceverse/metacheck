@@ -384,3 +384,29 @@ test_that("ref_pubpeer leaves Statcheck's comment out of the count (#695, point 
   expect_equal(mo$table$users[mo$table$doi == dois[2]], "A. Reader")
   expect_match(paste(mo$report, collapse = " "), "Commenters", fixed = TRUE)
 })
+
+test_that("ref_accuracy compares DOIs without the link before them, and accepts a year that is no number (M-5)", {
+  p <- demopaper()
+  k <- which(p$bib$bib_id %in% p$bib_match$bib_id &
+               !is.na(p$bib$doi) & nzchar(p$bib$doi))[1]
+  id <- p$bib$bib_id[k]
+  before <- module_run(p, "ref_accuracy")$table
+  expect_false(before$doi_mismatch[before$bib_id == id])
+
+  # the same DOI written as a link, in capitals, was called a different DOI
+  p$bib$doi[k] <- paste0("https://doi.org/", toupper(p$bib$doi[k]))
+  after <- module_run(p, "ref_accuracy")$table
+  expect_false(after$doi_mismatch[after$bib_id == id])
+
+  # a different DOI is still reported
+  p$bib$doi[k] <- "https://doi.org/10.1234/another"
+  other <- module_run(p, "ref_accuracy")$table
+  expect_true(other$doi_mismatch[other$bib_id == id])
+
+  # "in press" gave the warning "NAs introduced by coercion"
+  p <- demopaper()
+  p$bib$year <- as.character(p$bib$year)
+  p$bib$year[k] <- "in press"
+  expect_no_warning(press <- module_run(p, "ref_accuracy")$table)
+  expect_false(press$year_mismatch[press$bib_id == id])
+})
