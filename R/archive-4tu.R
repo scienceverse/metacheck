@@ -162,6 +162,8 @@ researchdata4tu_links <- function(paper) {
 #'   API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -234,7 +236,8 @@ researchdata4tu_info <- function(researchdata4tu_url, id_col = 1, pb = NULL,
       names(info)[names(info) == "figshare_id"] <- "researchdata4tu_id"
       info
     },
-    suffix = ".researchdata4tu")
+    suffix = ".researchdata4tu",
+    cols = .figshare_info_cols)
 }
 
 #' Set or get a 4TU.ResearchData API token

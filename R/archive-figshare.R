@@ -588,6 +588,14 @@ figshare_links <- function(paper) {
   NA_character_
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.figshare_info_cols <- c(
+  title = "character", doi = "character", publication_date = "character",
+  updated_date = "character", authors = "list", orcids = "character",
+  resource_type = "character", description = "character",
+  related = "character", license = "character", files = "list")
+
 #' Retrieve info from Figshare by URL
 #'
 #' @param figshare_url a Figshare URL or DOI, or a table containing them
@@ -604,6 +612,8 @@ figshare_links <- function(paper) {
 #'
 #' @returns a data frame of information; the column `error` gives the
 #'   reason a record could not be read, and is `NA` for a record that was read
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -716,7 +726,8 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     cache = cache, pb = pb, cache_host = "figshare", need = "related",
     ids_step = expand,
     key = function(id) paste(host, id),
-    after = .info_error_col)
+    after = .info_error_col,
+    cols = .figshare_info_cols)
 }
 
 #' Retrieve info from one Figshare article

@@ -1594,3 +1594,15 @@ test_that(".repo_file_type reads the type from the extension (A2-15)", {
   expect_equal(.repo_file_type(c("a.csv", "sub.dir/b.R", "c.CSV", "README", "sub.dir/README", "d.xyz9", NA)),
                c("data", "code", "data", NA, NA, NA, NA))
 })
+
+test_that(".repo_standard_files gives the same table without rows whether or not unread records have the column files (A2-16b)", {
+  unread <- data.frame(link = c("https://example.org/a", "https://example.org/b"), error = "unfound")
+  before <- .repo_standard_files(unread, "link", "figshare")
+  unread$title <- NA_character_
+  unread$files <- list(NULL, NULL)
+  expect_identical(.repo_standard_files(unread, "link", "figshare"), before)
+  expect_identical(before, data.frame(repo_name = character(0)))
+  # a record that was read and has no files is not such a table
+  unread$error <- c(NA, "unfound")
+  expect_identical(names(.repo_standard_files(unread, "link", "figshare")), "file_type")
+})

@@ -176,6 +176,15 @@ dryad_links <- function(paper) {
   list(doi = doi, error = error)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.dryad_info_cols <- c(
+  title = "character", doi = "character", publication_date = "character",
+  updated_date = "character", authors = "list", orcids = "character",
+  description = "character", related = "character", license = "character",
+  files = "list", storage_size = "numeric", files_total = "numeric",
+  files_incomplete = "logical")
+
 #' Retrieve info from Dryad by URL
 #'
 #' @param dryad_url a Dryad dataset URL or DOI, or a table containing them
@@ -199,6 +208,8 @@ dryad_links <- function(paper) {
 #'   (`datadryad.org/stash/share/...`) is followed to the dataset it leads to;
 #'   one that leads nowhere has its reason in `error`, as a dataset that
 #'   could not be found does.
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -248,7 +259,8 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     ids_step = follow_share,
     stored_ok = function(record) "files_total" %in% names(record) && !isTRUE(record$files_incomplete),
     store_ok = function(record) !isTRUE(record$files_incomplete),
-    finish = add_share_error)
+    finish = add_share_error,
+    cols = .dryad_info_cols)
 }
 
 #' Retrieve info from one Dryad dataset

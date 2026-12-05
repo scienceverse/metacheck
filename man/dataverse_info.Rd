@@ -22,6 +22,8 @@ installation's API. Off by default.}
 }
 \value{
 a data frame of information
+When no record of a call could be read, the result still has the columns
+of a record that was read, empty (\code{NA}), and each reason in \code{error}.
 }
 \description{
 Retrieve info from Dataverse by URL

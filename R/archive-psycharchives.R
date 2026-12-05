@@ -214,6 +214,13 @@ psycharchives_links <- function(paper) {
     unique()
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.psycharchives_info_cols <- c(
+  PA_title = "character", PA_authors = "character", PA_doi = "character",
+  PA_type = "character", PA_rights = "character", PA_license = "character",
+  PA_date = "character", PA_abstract = "character", files = "list")
+
 #' Retrieve info from PsychArchives by URL
 #'
 #' @param pa_url a PsychArchives URL (item page, handle, or hdl.handle.net link),
@@ -226,6 +233,8 @@ psycharchives_links <- function(paper) {
 #'   [repo_info_cache_clear()]); default `FALSE`
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -303,6 +312,7 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   info <- id_info |>
     do.call(dplyr::bind_rows, args = _) |>
+    .info_same_columns(.psycharchives_info_cols) |>
     dplyr::left_join(ids, by = "pa_url")
 
   # reduplicate and add original table info

@@ -95,6 +95,16 @@
 # made per record, not per file (5000 files: 3.4 s before, 0.06 s).
 .repo_standard_files <- function(info, url_col, service) {
   if (!nrow(info) || !"files" %in% names(info)) return(data.frame(repo_name = character(0)))
+  # A table in which no record was read gives the table without rows that it
+  # gave when unread records had no column `files`, so that repo_check's
+  # empty tables keep the order of their columns. The unread records of
+  # Zenodo, LDbase and CKAN had the column already, and their empty table is
+  # made below, as before.
+  got_files <- c("dataverse", "figshare", "researchdata4tu", "dryad", "reshare", "mendeley", "dataone")
+  if (service %in% got_files && "error" %in% names(info) && !anyNA(info$error) &&
+      all(vapply(info$files, \(f) is.null(f) || NROW(f) == 0, NA))) {
+    return(data.frame(repo_name = character(0)))
+  }
   entry <- .repo_file_entry(service, info)
   rows <- lapply(seq_len(nrow(info)), function(i) {
     files_i <- info$files[[i]]

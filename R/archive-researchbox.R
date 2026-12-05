@@ -368,6 +368,17 @@ rbox_token <- function(token = NULL) {
   list(ok = FALSE, error = error, body = body)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.rbox_info_cols <- c(
+  files = "list", box_id = "character", reference = "character",
+  RB_target = "character", RB_license = "character", RB_public = "character",
+  RB_authors = "character", RB_abstract = "character", title = "character",
+  RB_title = "character", RB_status = "character",
+  RB_paper_doi = "character", RB_zenodo_doi = "character",
+  RB_paper_authors = "character", RB_license_url = "character",
+  RB_last_modified = "character")
+
 #' Retrieve info from ResearchBox by URL
 #'
 #' With an API key set (see [rbox_token()]), each box costs two API requests:
@@ -395,6 +406,8 @@ rbox_token <- function(token = NULL) {
 #'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
 #'   functions; `RB_title` holds the same values, is kept for now and will be
 #'   removed
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -423,7 +436,8 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
     cache = cache, pb = pb, cache_host = "researchbox",
     key = .rbox_id,
     after = function(info) .info_title_col(.info_error_col(info), "RB_title"),
-    suffix = ".rb")
+    suffix = ".rb",
+    cols = .rbox_info_cols)
 }
 
 #' Retrieve info from ResearchBox by URL

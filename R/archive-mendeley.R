@@ -95,6 +95,13 @@ mendeley_links <- function(paper) {
   .id_from_patterns(mendeley_url, patterns)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.mendeley_info_cols <- c(
+  title = "character", doi = "character", description = "character",
+  publication_date = "character", updated_date = "character",
+  authors = "list", license = "character", files = "list")
+
 #' Retrieve info from Mendeley Data by URL
 #'
 #' @param mendeley_url a Mendeley Data URL or DOI, or a table containing them
@@ -107,6 +114,8 @@ mendeley_links <- function(paper) {
 #'   API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -127,7 +136,8 @@ mendeley_info <- function(mendeley_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   .repo_info_table(mendeley_url, id_col, url_col = "mendeley_url", id_name = "mendeley_id",
                    id_fun = .mendeley_id, fetch = .mendeley_info, label = "Mendeley Data",
-                   unit = "dataset", cache = cache, pb = pb, cache_host = "mendeley")
+                   unit = "dataset", cache = cache, pb = pb, cache_host = "mendeley",
+                   cols = .mendeley_info_cols)
 }
 
 #' Retrieve info from one Mendeley Data dataset

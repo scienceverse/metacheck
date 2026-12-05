@@ -631,6 +631,14 @@ dataverse_links <- function(paper) {
   data.frame(host = host, doi = doi, stringsAsFactors = FALSE)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.dataverse_info_cols <- c(
+  title = "character", doi = "character", publication_date = "character",
+  updated_date = "character", authors = "list", orcids = "character",
+  description = "character", related = "character", license = "character",
+  files = "list")
+
 #' Retrieve info from Dataverse by URL
 #'
 #' @param dataverse_url a Dataverse dataset URL (or DOI, if `host` is also
@@ -644,6 +652,8 @@ dataverse_links <- function(paper) {
 #'   installation's API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -683,7 +693,8 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
         stop(paste(unique(valid$dataverse_host), collapse = ", "), " seems to be offline")
       }
     },
-    key = function(host, doi) paste(host, doi))
+    key = function(host, doi) paste(host, doi),
+    cols = .dataverse_info_cols)
 }
 
 #' Retrieve info from one Dataverse dataset

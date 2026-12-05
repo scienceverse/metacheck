@@ -80,6 +80,12 @@ fsd_links <- function(paper) {
     unique()
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.fsd_info_cols <- c(
+  title = "character", FSD_title = "character", FSD_doi = "character",
+  FSD_access = "character", files = "list")
+
 #' Retrieve info from FSD by URL
 #'
 #' Lists a Finnish Social Science Data Archive study's title, DOI, access
@@ -103,6 +109,8 @@ fsd_links <- function(paper) {
 #'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
 #'   functions; `FSD_title` holds the same values, is kept for now and will be
 #'   removed
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -129,7 +137,8 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     fetch = function(url, pb) .fsd_info(url), label = "FSD", unit = "item",
     cache = cache, pb = pb, cache_host = "fsd",
     after = function(info) .info_title_col(.info_error_col(info), "FSD_title"),
-    suffix = ".fsd")
+    suffix = ".fsd",
+    cols = .fsd_info_cols)
 }
 
 #' Retrieve info from FSD by URL

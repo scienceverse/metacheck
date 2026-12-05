@@ -342,6 +342,89 @@ test_that("*_info() always has the column error, NA for a record that was read (
   }
 })
 
+test_that("a record that was not read has the columns of one that was (A2-16)", {
+  # the single-record functions return only the identifier and `error` for a
+  # record they cannot read; Zenodo, CKAN, CRAN, ICPSR, LDbase and the
+  # sequence archives returned every column already
+  unread <- function(...) {
+    obj <- data.frame(...)
+    obj$error <- "unfound"
+    obj
+  }
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    .any_host_online = function(...) TRUE,
+    rbox_token = function(...) "",
+    .aspredicted_warn_if_no_key = function() NULL,
+    .researchdata4tu_pat = function(...) "",
+    .dataverse_info = function(host, doi, ...) unread(dataverse_host = host, dataverse_doi = doi),
+    .dataone_info = function(pid, host, ...) unread(dataone_host = host, dataone_pid = pid),
+    .dryad_info = function(dryad_doi, ...) unread(dryad_doi = dryad_doi),
+    .figshare_info = function(figshare_id, ...) unread(figshare_id = as.character(figshare_id)),
+    .mendeley_info = function(mendeley_id, ...) unread(mendeley_id = mendeley_id),
+    .reshare_info = function(reshare_id, ...) unread(reshare_id = as.character(reshare_id)),
+    .psycharchives_info = function(pa_url, ...) unread(pa_url = pa_url),
+    .rbox_info = function(rb_url, ...) unread(rb_url = rb_url),
+    .aspredicted_info = function(ap_url, ...) unread(ap_url = ap_url),
+    .fsd_info = function(fsd_url, ...) unread(fsd_url = fsd_url))
+  cases <- list(
+    dataverse_info = list("https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/GGDUND", .dataverse_info_cols),
+    dataone_info = list("https://knb.ecoinformatics.org/view/doi:10.5063/PG1Q4B", .dataone_info_cols),
+    dryad_info = list("https://doi.org/10.5061/dryad.t76hdr81n", .dryad_info_cols),
+    figshare_info = list("https://figshare.com/articles/dataset/x/123456", .figshare_info_cols),
+    researchdata4tu_info = list("https://data.4tu.nl/articles/dataset/some_title/16766929", .figshare_info_cols),
+    mendeley_info = list("https://data.mendeley.com/datasets/vjtxybrc28/1", .mendeley_info_cols),
+    reshare_info = list("http://reshare.ukdataservice.ac.uk/854001", .reshare_info_cols),
+    psycharchives_info = list("https://hdl.handle.net/20.500.12034/1", .psycharchives_info_cols),
+    rbox_info = list("https://researchbox.org/801", .rbox_info_cols),
+    aspredicted_info = list("https://aspredicted.org/ve2qn.pdf", .aspredicted_info_cols),
+    fsd_info = list("https://services.fsd.tuni.fi/catalogue/FSD2653", .fsd_info_cols))
+  kind <- function(x) if (is.list(x)) "list" else typeof(x)
+  for (f in names(cases)) {
+    cols <- cases[[f]][[2]]
+    cols[cols == "numeric"] <- "double"
+    info <- suppressMessages(get(f)(cases[[f]][[1]]))
+    expect_equal(nrow(info), 1, label = f)
+    expect_identical(info$error, "unfound", label = f)
+    # every column of a read record, of the same kind, and `error` last
+    expect_true(all(names(cols) %in% names(info)), label = f)
+    expect_identical(vapply(info[names(cols)], kind, ""), cols, label = f)
+    expect_identical(names(info)[[ncol(info)]], "error", label = f)
+    # empty in each of them: NA, and no entry in a list column
+    empty <- vapply(info[names(cols)], \(x) if (is.list(x)) is.null(x[[1]]) else is.na(x), NA)
+    expect_true(all(empty), label = f)
+    # the same for a table of links
+    info <- suppressMessages(get(f)(data.frame(href = c(cases[[f]][[1]], NA), extra = 1:2)))
+    expect_true(all(c("extra", names(cols), "error") %in% names(info)), label = f)
+    expect_equal(nrow(info), 2, label = f)
+  }
+})
+
+test_that(".info_same_columns adds only what is missing (A2-16)", {
+  cols <- c(title = "character", files = "list", n = "numeric", ok = "logical", k = "integer")
+  # a table that has the columns is returned as it is
+  full <- data.frame(id = "a", title = "T", n = 1, ok = TRUE, k = 2L, error = NA_character_)
+  full$files <- list(data.frame(name = "x"))
+  expect_identical(.info_same_columns(full, cols), full)
+  # missing columns are added after the others, and `error` comes last
+  got <- .info_same_columns(data.frame(id = c("a", "b"), error = "unfound", title = c("T", NA)), cols)
+  expect_identical(names(got), c("id", "title", "files", "n", "ok", "k", "error"))
+  expect_identical(got$title, c("T", NA))
+  expect_identical(got$files, list(NULL, NULL))
+  expect_identical(got$n, c(NA_real_, NA_real_))
+  expect_identical(got$ok, c(NA, NA))
+  expect_identical(got$k, c(NA_integer_, NA_integer_))
+  # a table with a record that was read is returned as it is, also when that
+  # record lacks a column (one stored before the column existed)
+  part <- data.frame(id = c("a", "b"), title = c("T", NA), error = c(NA, "unfound"))
+  expect_identical(.info_same_columns(part, cols), part)
+  expect_identical(.info_same_columns(part[1, c("id", "title")], cols), part[1, c("id", "title")])
+  # no rows, and no table
+  none <- data.frame(id = character(0), error = character(0))
+  expect_identical(.info_same_columns(none, cols), none)
+  expect_null(.info_same_columns(NULL, cols))
+})
+
 test_that("a stored Dryad listing from before the paging fix is fetched again (#506)", local({
   withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
   doi <- "10.5061/dryad.m8j17"

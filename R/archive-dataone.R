@@ -210,6 +210,12 @@ dataone_links <- function(paper) {
   NA_character_
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.dataone_info_cols <- c(
+  title = "character", doi = "character", publication_date = "character",
+  authors = "list", license = "character", files = "list")
+
 #' Retrieve info from DataONE by URL
 #'
 #' @param dataone_url a DataONE URL or DOI, or a table containing them (e.g.,
@@ -222,6 +228,8 @@ dataone_links <- function(paper) {
 #'   host's API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -256,7 +264,8 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
         stop(paste(unique(valid$dataone_host), collapse = ", "), " seems to be offline")
       }
     },
-    key = function(host, pid) paste(host, pid))
+    key = function(host, pid) paste(host, pid),
+    cols = .dataone_info_cols)
 }
 
 # One file's byte size via a HEAD request against its own object/<pid>

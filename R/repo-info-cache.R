@@ -122,6 +122,32 @@ repo_info_cache_clear <- function() {
   info
 }
 
+# The records of an *_info() function with every column a record that was
+# read has. `cols` names those columns and the kind of each ("character",
+# "numeric", "integer", "logical" or "list"). The single-record functions
+# return only the identifier and `error` for a record they could not read, so
+# a call in which no record was read gave a table without title, doi, files
+# and so on, and callers had to test for each column (.zenodo_unread() made
+# the full row for Zenodo only). A column that is missing is added with NA,
+# or with an empty entry (NULL) for a list column, which is what binding an
+# unread record to a read one already gave; `error` is then the last column.
+# Only a table in which no record was read is changed: with a read record in
+# it the columns are there already, and a record stored before a column
+# existed is not given an empty one (repo_check reads the first column it
+# finds of several, and an empty `orcids` would hide the ORCID iDs that such
+# a record has in `authors`).
+.info_same_columns <- function(info, cols) {
+  if (is.null(cols) || !is.data.frame(info) || !nrow(info)) return(info)
+  if (!"error" %in% names(info) || anyNA(info$error)) return(info)
+  missing <- setdiff(names(cols), names(info))
+  if (!length(missing)) return(info)
+  for (col in missing) {
+    info[[col]] <- if (cols[[col]] == "list") vector("list", nrow(info)) else
+      as.vector(rep(NA, nrow(info)), mode = cols[[col]])
+  }
+  info[c(setdiff(names(info), "error"), "error")]
+}
+
 # The records of rbox_info(), aspredicted_info() and fsd_info() with the
 # title in the column `title`, as in the other *_info() functions, and also
 # in the column it had before (`old`: "RB_title", "AP_title", "FSD_title"),
@@ -223,11 +249,14 @@ repo_info_cache_clear <- function() {
 # * `after(info)` is applied to the records before they are joined;
 # * `finish(data)` is applied to the result, also when no link was valid.
 # `suffix` is added to a record's column that the given table has too.
+# `cols` are the columns of a read record and the kind of each: when no
+# record was read, the records get them, empty (see .info_same_columns()).
 .repo_info_table <- function(x, id_col, url_col, fetch, label, unit, cache, pb, cache_host,
                              id_name = NULL, id_fun = NULL, need = NULL, as_text = TRUE,
                              ids_step = NULL, check = NULL, key = NULL,
                              stored_ok = NULL, store_ok = NULL, after = NULL,
-                             finish = NULL, suffix = paste0(".", cache_host)) {
+                             finish = NULL, suffix = paste0(".", cache_host),
+                             cols = NULL) {
   say <- function(...) pb$tick(0, tokens = list(what = paste0(...)))
   done <- function(data) if (is.null(finish)) data else finish(data)
   by_link <- is.null(id_name)
@@ -286,6 +315,7 @@ repo_info_cache_clear <- function() {
 
   info <- dplyr::bind_rows(id_info)
   if (!is.null(after)) info <- after(info)
+  info <- .info_same_columns(info, cols)
   data <- if (by_link) .info_links_join(input, info, url_col, suffix) else
     table |>
       dplyr::left_join(ids, by = url_col) |>

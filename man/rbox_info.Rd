@@ -22,6 +22,8 @@ a data frame of information; the column \code{error} gives the
 reason a record could not be read, and is \code{NA} for a record that was read. The title is in the column \code{title}, as in the other \verb{*_info()}
 functions; \code{RB_title} holds the same values, is kept for now and will be
 removed
+When no record of a call could be read, the result still has the columns
+of a record that was read, empty (\code{NA}), and each reason in \code{error}.
 }
 \description{
 With an API key set (see \code{\link[=rbox_token]{rbox_token()}}), each box costs two API requests:

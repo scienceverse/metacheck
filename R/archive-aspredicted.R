@@ -27,6 +27,19 @@ aspredicted_links <- function(paper) {
   dplyr::bind_rows(found, in_text)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.aspredicted_info_cols <- c(
+  title = "character", AP_title = "character", AP_authors = "character",
+  AP_created = "character", AP_data = "character",
+  AP_hypotheses = "character", AP_key_dv = "character",
+  AP_conditions = "character", AP_analyses = "character",
+  AP_outliers = "character", AP_secondary = "character",
+  AP_sample_size = "character", AP_anything_else = "character",
+  AP_version = "character", AP_registered = "character",
+  AP_anonymous = "logical", AP_number = "character", AP_status = "character",
+  AP_authors_count = "integer", AP_bundle = "character")
+
 #' Retrieve info from AsPredicted by URL
 #'
 #' With a ResearchBox API key set (see [rbox_token()]), each preregistration
@@ -66,6 +79,8 @@ aspredicted_links <- function(paper) {
 #'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
 #'   functions; `AP_title` holds the same values, is kept for now and will be
 #'   removed
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -131,7 +146,8 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE, pb = N
   # other columns of a table come back
   # (`error` is always a column: NA for a record that was read)
   # and the title is in `title`, also for a record stored with `AP_title` only
-  info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "AP_title")
+  info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "AP_title") |>
+    .info_same_columns(.aspredicted_info_cols)
   data <- .info_links_join(input, info, "ap_url", ".ap")
 
   say("...AsPredicted retrieval complete!")

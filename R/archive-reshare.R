@@ -227,6 +227,13 @@ reshare_links <- function(paper) {
   return(NA_character_)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.reshare_info_cols <- c(
+  title = "character", record_type = "character", doi = "character",
+  publication_date = "character", updated_date = "character",
+  authors = "list", license = "character", files = "list")
+
 #' Retrieve info from ReShare by URL
 #'
 #' @param reshare_url a ReShare URL or DOI, or a table containing them (e.g.,
@@ -239,6 +246,8 @@ reshare_links <- function(paper) {
 #'   API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -264,7 +273,8 @@ reshare_info <- function(reshare_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   .repo_info_table(reshare_url, id_col, url_col = "reshare_url", id_name = "reshare_id",
                    id_fun = .reshare_id, fetch = .reshare_info, label = "ReShare",
-                   unit = "deposit", cache = cache, pb = pb, cache_host = "reshare")
+                   unit = "deposit", cache = cache, pb = pb, cache_host = "reshare",
+                   cols = .reshare_info_cols)
 }
 
 #' Retrieve info from one ReShare deposit
