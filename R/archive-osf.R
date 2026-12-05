@@ -860,6 +860,8 @@ osf_get_all_pages <- function(url, page_end = Inf) {
       # multi-page path, because a listing that fits in one page can still come
       # back short.
       total1 <- content$links$meta$total %||% content$meta$total
+      # the total counts the whole listing, also the pages before this one
+      if (!is.null(total1)) total1 <- total1 - .osf_items_before(url, content)
       if (!is.null(total1) && is.finite(total1) && nrow(out) < total1) {
         logger("osf_get_all_pages",
                list(url = url, expected = total1, got = nrow(out)))
@@ -970,7 +972,8 @@ osf_get_all_pages <- function(url, page_end = Inf) {
   # other signal, and a silently incomplete listing is the worst failure this
   # code can produce, because every later step reports success on the subset.
   got <- if (is.data.frame(out)) nrow(out) else length(out)
-  expected <- min(total, per_page * page_end)
+  # the pages before the first one asked for are not part of what was asked
+  expected <- min(total, per_page * page_end) - per_page * (current_page - 1)
   if (is.finite(expected) && got < expected) {
     logger("osf_get_all_pages",
            list(url = url, expected = expected, got = got))
@@ -981,6 +984,18 @@ osf_get_all_pages <- function(url, page_end = Inf) {
   }
 
   out
+}
+
+# The number of items on the pages before the one `url` asks for (0 for
+# page 1, or when the page or the page size is not known). The OSF's total
+# counts the whole listing, so a listing that starts at a later page
+# (osf_preprint_list(page_start = 2)) holds this many items fewer.
+.osf_items_before <- function(url, content) {
+  page <- regmatches(url, regexpr("(?<=[?&]page=)\\d+", url, perl = TRUE))
+  page <- suppressWarnings(as.numeric(page))
+  per_page <- content$links$meta$per_page %||% content$meta$per_page
+  if (!length(page) || is.na(page) || is.null(per_page)) return(0)
+  (page - 1) * per_page
 }
 
 # Fetch and parse a single OSF API page. Returns the parsed content (a list

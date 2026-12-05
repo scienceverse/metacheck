@@ -550,6 +550,43 @@ test_that("osf_get_all_pages marks a listing short when a later page fails on th
   expect_false(is.null(attr(out, "osf_incomplete")))
 })
 
+test_that("osf_get_all_pages does not call a listing short that starts at a later page", {
+  # the OSF's total counts every page, so pages 2 to 3 of 1000 items (20
+  # items) were reported as "only 20 of the 30 items"
+  one_page <- function(drop = integer(0)) function(url) {
+    p <- as.integer(regmatches(url, regexpr("(?<=[?&]page=)[0-9]+", url, perl = TRUE)))
+    if (!length(p)) p <- 1L
+    if (p %in% drop) return(metacheck:::.osf_error_result("request_failed"))
+    next_url <- if (grepl("page=", url)) {
+      sub("page=[0-9]+", paste0("page=", p + 1), url)
+    } else paste0(url, "?page=2")
+    list(data = data.frame(id = sprintf("id%04d", (p - 1) * 10 + 1:10)),
+         links = list(`next` = if (p < 100) next_url,
+                      meta = list(total = 1000, per_page = 10)))
+  }
+  withr::local_options(metacheck.osf.delay = 0)
+  url <- "https://api.osf.io/v2/preprints/"
+
+  local_mocked_bindings(.osf_get_one_page = one_page())
+  # several pages, from page 2
+  expect_no_warning(out <- osf_get_all_pages(paste0(url, "?page=2"), 3))
+  expect_equal(out$id, sprintf("id%04d", 11:30))
+  expect_null(attr(out, "osf_incomplete"))
+  # the last page alone
+  expect_no_warning(out <- osf_get_all_pages(paste0(url, "?page=100")))
+  expect_equal(nrow(out), 10)
+  expect_null(attr(out, "osf_incomplete"))
+  # from page 1, as before
+  expect_no_warning(out <- osf_get_all_pages(url, 3))
+  expect_equal(nrow(out), 30)
+
+  # a page that fails is still reported, with the numbers of what was asked
+  local_mocked_bindings(.osf_get_one_page = one_page(drop = 4))
+  expect_warning(out <- osf_get_all_pages(paste0(url, "?page=2"), 5),
+                 "only 30 of the 40 items")
+  expect_equal(attr(out, "osf_incomplete"), c(expected = 40, got = 30))
+})
+
 test_that("osf_info - view_only", {
   skip_if_offline("api.osf.io")
 
