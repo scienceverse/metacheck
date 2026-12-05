@@ -209,3 +209,42 @@ test_that(".repro_exec_table and .repro_output_blocks show each script's run", {
   expect_match(cut$note, "capped at the last 10 lines per stream", fixed = TRUE)
   expect_null(.repro_output_blocks(rr[0, ])$blocks)
 })
+
+test_that(".repro_rewrite_rows, .repro_setwd_rows and .repro_later_rows give the rows of `modifications`", {
+  rewrites <- list(
+    "a.R" = data.frame(ref = c("C:/x/data.csv", "two.csv", "gone.csv"), target = c("data.csv", "sub/two.csv", NA),
+                       matched = c(TRUE, TRUE, FALSE), ambiguous = c(FALSE, TRUE, FALSE)),
+    "b.R" = data.frame(ref = character(0), target = character(0), matched = logical(0), ambiguous = logical(0)),
+    "c.R" = NULL)
+  no_names <- data.frame(file_name = character(0), name_in_code = character(0), name_in_deposit = character(0))
+  expect_equal(.repro_rewrite_rows(rewrites, no_names),
+               data.frame(file_name = "a.R", change_type = "path_rewrite", detail = "\"C:/x/data.csv\" -> \"data.csv\""))
+  named <- data.frame(file_name = "b.R", name_in_code = "Data.CSV", name_in_deposit = "data.csv")
+  rows <- .repro_rewrite_rows(rewrites, named)
+  expect_equal(rows$change_type, c("path_rewrite", "name_corrected"))
+  expect_equal(rows$detail[2], "\"Data.CSV\" -> \"data.csv\"")
+  expect_equal(nrow(.repro_rewrite_rows(list(), no_names)), 0L)
+
+  expect_null(.repro_setwd_rows(NULL))
+  expect_null(.repro_setwd_rows(data.frame(file_name = "a.R")))
+  run_tbl <- data.frame(file_name = c("a.py", "b.py", "c.py"), setwd_removed = c(2L, 0L, 1L),
+                        setwd_paths = c("/home/a, /home/b", "", ""))
+  expect_equal(.repro_setwd_rows(run_tbl),
+               data.frame(file_name = "a.py", change_type = "setwd_removed", detail = c("/home/a", "/home/b")))
+  expect_null(.repro_setwd_rows(run_tbl[2:3, ]))
+
+  expect_null(.repro_later_rows(list(), NULL, NULL, NULL))
+  copies <- data.frame(script = "a.R", file = "x.csv", from = "out/x.csv", to = "code/x.csv")
+  rows <- .repro_later_rows(list("a.R" = c("x.csv", "y.csv")), copies, copies,
+                            data.frame(script = "b.R", folder = "results"))
+  expect_equal(rows$file_name, c("a.R", "a.R", "a.R", "a.R", "b.R"))
+  expect_equal(rows$change_type, c("run_again", "run_again", "output_copied", "file_placed", "folder_made"))
+  expect_equal(rows$detail, c(
+    "run once more after another script wrote x.csv", "run once more after another script wrote y.csv",
+    "copied out/x.csv, written by another script, to code/x.csv",
+    "copied out/x.csv, of the deposit, to code/x.csv, where the script looked, and ran it once more",
+    "made the folder results, where the script writes, and ran it once more"))
+  # only a folder was made
+  expect_equal(.repro_later_rows(NULL, copies[0, ], copies[0, ], data.frame(script = "b.R", folder = "results"))$change_type,
+               "folder_made")
+})

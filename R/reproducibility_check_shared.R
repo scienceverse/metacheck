@@ -286,3 +286,63 @@
     max_lines) else NULL
   list(blocks = blocks, note = note)
 }
+
+# Rows of `modifications` for the changes known without running the code: a
+# row for each path in the code that was rewritten to a file of the deposit
+# (`rewrite_list`, by script), and for each name spelled otherwise in the code
+# than in the deposit (`name_corrections`). Used for R and Python scripts.
+.repro_rewrite_rows <- function(rewrite_list, name_corrections) {
+  rows <- dplyr::bind_rows(lapply(names(rewrite_list), function(fn) {
+    d <- rewrite_list[[fn]]
+    if (is.null(d) || !nrow(d)) return(NULL)
+    good <- d$matched & !d$ambiguous & !is.na(d$target) & nzchar(d$target %||% "")
+    if (!any(good)) return(NULL)
+    data.frame(file_name = fn, change_type = "path_rewrite",
+               detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]))
+  }))
+  # a name in the code spelled otherwise than in the deposit, for the authors
+  if (nrow(name_corrections))
+    rows <- dplyr::bind_rows(rows, data.frame(
+      file_name = name_corrections$file_name, change_type = "name_corrected",
+      detail = sprintf('"%s" -> "%s"', name_corrections$name_in_code, name_corrections$name_in_deposit)))
+  rows
+}
+
+# Rows of `modifications` for the setwd() or os.chdir() calls taken out of the
+# scripts that were written to run (`run_tbl`), a row for each folder such a
+# call named; NULL when there is none. Python's os.chdir() has the same
+# change_type as R's setwd(), "setwd_removed": it is the same change, and what
+# reads this column looks for that name.
+.repro_setwd_rows <- function(run_tbl) {
+  if (is.null(run_tbl) || !"setwd_paths" %in% names(run_tbl)) return(NULL)
+  hit <- run_tbl$setwd_removed > 0 & nzchar(run_tbl$setwd_paths %||% "")
+  if (!any(hit)) return(NULL)
+  dplyr::bind_rows(lapply(which(hit), function(i)
+    data.frame(file_name = run_tbl$file_name[i], change_type = "setwd_removed",
+               detail = strsplit(run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]])))
+}
+
+# Rows of `modifications` for what the later passes did: a script run once
+# more after another script wrote its file (`written_later`, by script), a
+# file copied to where a script looked (`placed`, `deposit_placed`), and a
+# folder made for a script's write (`folders_made`). An argument that is NULL
+# (a run that stopped before the later passes) gives no rows; NULL when there
+# are none at all. Used for R and Python scripts.
+.repro_later_rows <- function(written_later, placed, deposit_placed, folders_made) {
+  rows <- if (length(written_later))
+    data.frame(file_name = rep(names(written_later), lengths(written_later)),
+               change_type = "run_again",
+               detail = paste("run once more after another script wrote",
+                              unlist(written_later, use.names = FALSE)))
+  if (!is.null(placed) && nrow(placed))
+    rows <- rbind(rows, data.frame(file_name = placed$script, change_type = "output_copied",
+      detail = sprintf("copied %s, written by another script, to %s", placed$from, placed$to)))
+  if (!is.null(deposit_placed) && nrow(deposit_placed))
+    rows <- rbind(rows, data.frame(file_name = deposit_placed$script, change_type = "file_placed",
+      detail = sprintf("copied %s, of the deposit, to %s, where the script looked, and ran it once more",
+                       deposit_placed$from, deposit_placed$to)))
+  if (!is.null(folders_made) && nrow(folders_made))
+    rows <- rbind(rows, data.frame(file_name = folders_made$script, change_type = "folder_made",
+      detail = sprintf("made the folder %s, where the script writes, and ran it once more", folders_made$folder)))
+  rows
+}

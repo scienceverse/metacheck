@@ -3060,19 +3060,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # are part of the STATIC analysis — surfaced here regardless of `execute`.
   # setwd()/font/library() detail only exists once repro_write_scripts()
   # has actually written the scripts, which only happens when execute = TRUE.
-  rw_rows <- dplyr::bind_rows(lapply(names(rewrite_list), function(fn) {
-    d <- rewrite_list[[fn]]
-    if (is.null(d) || !nrow(d)) return(NULL)
-    good <- d$matched & !d$ambiguous & !is.na(d$target) & nzchar(d$target %||% "")
-    if (!any(good)) return(NULL)
-    data.frame(file_name = fn, change_type = "path_rewrite",
-              detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]))
-  }))
-  # a name in the code spelled otherwise than in the deposit, for the authors
-  if (nrow(name_corrections))
-    rw_rows <- dplyr::bind_rows(rw_rows, data.frame(
-      file_name = name_corrections$file_name, change_type = "name_corrected",
-      detail = sprintf('"%s" -> "%s"', name_corrections$name_in_code, name_corrections$name_in_deposit)))
+  rw_rows <- .repro_rewrite_rows(rewrite_list, name_corrections)
   if (sum(lengths(r_choices_filled)) > 0)
     rw_rows <- dplyr::bind_rows(rw_rows, data.frame(
       file_name = rep(names(r_choices_filled), lengths(r_choices_filled)), change_type = "file_choice_filled",
@@ -3082,14 +3070,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     run_after_rows <- if (exists("run_after", inherits = FALSE) && length(run_after))
       data.frame(file_name = rep(names(run_after), lengths(run_after)), change_type = "loaded_first",
                  detail = unlist(run_after, use.names = FALSE))
-    setwd_rows_mod <- if (exists("run_tbl", inherits = FALSE) &&
-                          "setwd_paths" %in% names(run_tbl)) {
-      hit <- run_tbl$setwd_removed > 0 & nzchar(run_tbl$setwd_paths %||% "")
-      if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
-        data.frame(file_name = run_tbl$file_name[i], change_type = "setwd_removed",
-                  detail = strsplit(run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]])))
-      else NULL
-    } else NULL
+    setwd_rows_mod <- .repro_setwd_rows(if (exists("run_tbl", inherits = FALSE)) run_tbl)
 
     # a lib.loc folder on the authors' computer, removed (#594)
     lib_loc_rows_mod <- if (exists("run_tbl", inherits = FALSE) &&
@@ -3143,21 +3124,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                  detail = unname(c(factors = "text read as factors, as before R 4.0",
                                    latin1 = "data files read as Latin-1")[unlist(old_defaults_used, use.names = FALSE)]))
     stan_rows_mod <- if (exists("stan_rows", inherits = FALSE)) stan_rows
-    later_rows <- if (exists("r_written_later", inherits = FALSE) && length(r_written_later))
-      data.frame(file_name = rep(names(r_written_later), lengths(r_written_later)),
-                 change_type = "run_again",
-                 detail = paste("run once more after another script wrote",
-                                unlist(r_written_later, use.names = FALSE)))
-    if (exists("r_placed", inherits = FALSE) && nrow(r_placed))
-      later_rows <- rbind(later_rows, data.frame(file_name = r_placed$script, change_type = "output_copied",
-        detail = sprintf("copied %s, written by another script, to %s", r_placed$from, r_placed$to)))
-    if (exists("r_deposit_placed", inherits = FALSE) && nrow(r_deposit_placed))
-      later_rows <- rbind(later_rows, data.frame(file_name = r_deposit_placed$script, change_type = "file_placed",
-        detail = sprintf("copied %s, of the deposit, to %s, where the script looked, and ran it once more",
-                         r_deposit_placed$from, r_deposit_placed$to)))
-    if (exists("r_folders_made", inherits = FALSE) && nrow(r_folders_made))
-      later_rows <- rbind(later_rows, data.frame(file_name = r_folders_made$script, change_type = "folder_made",
-        detail = sprintf("made the folder %s, where the script writes, and ran it once more", r_folders_made$folder)))
+    later_rows <- .repro_later_rows(
+      if (exists("r_written_later", inherits = FALSE)) r_written_later,
+      if (exists("r_placed", inherits = FALSE)) r_placed,
+      if (exists("r_deposit_placed", inherits = FALSE)) r_deposit_placed,
+      if (exists("r_folders_made", inherits = FALSE)) r_folders_made)
     if (exists("r_pkgs_installed", inherits = FALSE) && nrow(r_pkgs_installed))
       later_rows <- rbind(later_rows, data.frame(file_name = r_pkgs_installed$script, change_type = "package_installed",
         detail = sprintf("installed %s, which the error named and no script loads, and ran it once more",
@@ -4189,18 +4160,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   if (!is.null(py_dup_report)) py_report <- c(py_report, py_dup_report)
 
-  py_rw_rows <- dplyr::bind_rows(lapply(names(py_rewrite_list), function(fn) {
-    d <- py_rewrite_list[[fn]]
-    if (is.null(d) || !nrow(d)) return(NULL)
-    good <- d$matched & !d$ambiguous & !is.na(d$target) & nzchar(d$target %||% "")
-    if (!any(good)) return(NULL)
-    data.frame(file_name = fn, change_type = "path_rewrite",
-              detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]))
-  }))
-  if (nrow(py_name_corrections))
-    py_rw_rows <- dplyr::bind_rows(py_rw_rows, data.frame(
-      file_name = py_name_corrections$file_name, change_type = "name_corrected",
-      detail = sprintf('"%s" -> "%s"', py_name_corrections$name_in_code, py_name_corrections$name_in_deposit)))
+  py_rw_rows <- .repro_rewrite_rows(py_rewrite_list, py_name_corrections)
   # notebook commands left out, and the stand-in for get_ipython(), for the authors
   if (sum(lengths(py_commands_removed)) > 0)
     py_rw_rows <- dplyr::bind_rows(py_rw_rows, data.frame(
@@ -4213,39 +4173,16 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       detail = "a stand-in for get_ipython() that does nothing"))
 
   py_modifications <- if (isTRUE(execute)) {
-    # Reusing "setwd_removed" as the change_type label for os.chdir() removal
-    # too — same underlying concept (working-directory override stripped
-    # before running), and downstream consumers of this column key on
-    # change_type strings, so a new label would need a second case
-    # everywhere this column is read; see R/reproducibility_check_python.R
-    # for the Python os.chdir() detection itself.
-    py_setwd_rows_mod <- if (exists("py_run_tbl", inherits = FALSE) &&
-                            "setwd_paths" %in% names(py_run_tbl)) {
-      hit <- py_run_tbl$setwd_removed > 0 & nzchar(py_run_tbl$setwd_paths %||% "")
-      if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
-        data.frame(file_name = py_run_tbl$file_name[i], change_type = "setwd_removed",
-                  detail = strsplit(py_run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]])))
-      else NULL
-    } else NULL
+    # os.chdir() calls taken out have the change_type of R's setwd(),
+    # "setwd_removed" (see .repro_setwd_rows())
+    py_setwd_rows_mod <- .repro_setwd_rows(if (exists("py_run_tbl", inherits = FALSE)) py_run_tbl)
     py_slash_rows_mod <- if (exists("py_run_tbl", inherits = FALSE)) .repro_slash_rows(py_run_tbl)
     py2_rows_mod <- if (length(py_ran_py2)) data.frame(
       file_name = py_ran_py2, change_type = "python2",
       detail = paste0("run with Python 2.7 (", .repro_docker_image_py2() %||% "", ")"))
-    py_later_rows <- if (length(py_written_later))
-      data.frame(file_name = rep(names(py_written_later), lengths(py_written_later)),
-                 change_type = "run_again",
-                 detail = paste("run once more after another script wrote",
-                                unlist(py_written_later, use.names = FALSE)))
-    if (nrow(py_placed))
-      py_later_rows <- rbind(py_later_rows, data.frame(file_name = py_placed$script, change_type = "output_copied",
-        detail = sprintf("copied %s, written by another script, to %s", py_placed$from, py_placed$to)))
-    if (nrow(py_deposit_placed))
-      py_later_rows <- rbind(py_later_rows, data.frame(file_name = py_deposit_placed$script, change_type = "file_placed",
-        detail = sprintf("copied %s, of the deposit, to %s, where the script looked, and ran it once more",
-                         py_deposit_placed$from, py_deposit_placed$to)))
-    if (exists("py_folders_made", inherits = FALSE) && nrow(py_folders_made))
-      py_later_rows <- rbind(py_later_rows, data.frame(file_name = py_folders_made$script, change_type = "folder_made",
-        detail = sprintf("made the folder %s, where the script writes, and ran it once more", py_folders_made$folder)))
+    py_later_rows <- .repro_later_rows(
+      py_written_later, py_placed, py_deposit_placed,
+      if (exists("py_folders_made", inherits = FALSE)) py_folders_made)
     dplyr::bind_rows(py_rw_rows, py_setwd_rows_mod, py_slash_rows_mod, py2_rows_mod, py_later_rows)
   } else py_rw_rows
   if (is.null(py_modifications) || !nrow(py_modifications))
