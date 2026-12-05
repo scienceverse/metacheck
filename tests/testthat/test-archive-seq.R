@@ -154,3 +154,41 @@ test_that("sequence archive records: second title source, one-word names, no sam
   expect_true(is.na(x$description))
   expect_equal(seq_archive_size(x)$units, 0)
 })
+
+test_that("seq_archive_size keeps the other sizes when one ENA answer cannot be read (E-10)", {
+  info <- data.frame(
+    seq_url = c("https://www.ebi.ac.uk/ena/browser/view/PRJNA000001",
+                "https://www.ebi.ac.uk/ena/browser/view/PRJNA000002",
+                "https://www.ebi.ac.uk/ena/browser/view/PRJNA000003",
+                "https://www.ebi.ac.uk/ena/browser/view/PRJNA770129",
+                "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE149523"),
+    accession = c("PRJNA000001", "PRJNA000002", "PRJNA000003", "PRJNA770129", "GSE149523"),
+    repo_type = c("ena", "ena", "ena", "ena", "geo"),
+    study = c(NA, NA, NA, "PRJNA770129", NA))
+  header <- "run_accession\tfastq_bytes\tsubmitted_bytes\n"
+  answer <- function(body) httr2::response(status_code = 200, body = charToRaw(body))
+  local_mocked_bindings(req_perform = function(req, ...) {
+    u <- req$url
+    # an empty answer, a file report without runs, a message instead of a report
+    if (grepl("PRJNA000001", u)) return(httr2::response(status_code = 200, body = raw(0)))
+    if (grepl("PRJNA000002", u)) return(answer(header))
+    if (grepl("PRJNA000003", u)) return(answer('[{"message":"No results."}]'))
+    if (grepl("PRJNA770129", u)) return(answer(paste0(header, "SRR1\t100;200\t\nSRR2\t\t300\n")))
+    if (grepl("ftp.ncbi", u)) return(answer("<a>x</a> 2020-01-01 10:00  550K\n"))
+    if (grepl("GSE149523", u)) return(answer("^SERIES = GSE149523\n!Series_sample_id = GSM1\n!Series_sample_id = GSM2\n"))
+    httr2::response(status_code = 404)
+  }, .package = "httr2")
+
+  expect_null(.seq_fetch("https://www.ebi.ac.uk/ena/portal/api/filereport?accession=PRJNA000001")$text)
+  s <- seq_archive_size(info)
+  expect_equal(s$seq_url, info$seq_url)
+  expect_equal(s$units, c(NA, 0L, NA, 2L, 2L))
+  expect_equal(s$unit, c(NA, "runs", NA, "runs", "samples"))
+  expect_equal(s$bytes, c(NA, 0, NA, 600, 550000))
+
+  # any other error in one record: NA for that record alone
+  local_mocked_bindings(.seq_geo_suppl_bytes = function(acc) stop("an unreadable listing"))
+  s <- seq_archive_size(info)
+  expect_equal(s$units, c(NA, 0L, NA, 2L, NA))
+  expect_equal(s$bytes, c(NA, 0, NA, 600, NA))
+})
