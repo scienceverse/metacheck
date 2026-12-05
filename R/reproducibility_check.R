@@ -1856,8 +1856,7 @@ repro_run_order <- function(files, extra_edges = NULL) {
   # caller can flag it as lower-confidence, per issue #392.
   attr(out, "fuzzy_sources") <- if (length(fuzzy_sources))
     data.frame(from = vapply(fuzzy_sources, `[[`, character(1), 1),
-              to   = vapply(fuzzy_sources, `[[`, character(1), 2),
-              stringsAsFactors = FALSE) else
+               to = vapply(fuzzy_sources, `[[`, character(1), 2)) else
     data.frame(from = character(0), to = character(0))
   # Every source() edge, exact and fuzzy: `from` is the sourced file, `to` the
   # file that sources it. The module uses it to run a sourced script only
@@ -2157,7 +2156,7 @@ repro_file_io <- function(code_text_list, lang = "R") {
     # data input.
     reads <- setdiff(reads, srcs)
 
-    data.frame(file_name = fname[k], stringsAsFactors = FALSE) |>
+    data.frame(file_name = fname[k]) |>
       (\(d) { d$reads <- list(unique(reads)); d$writes <- list(unique(writes))
               d$sources <- list(unique(srcs))
               d$source_refs <- list(src_refs[!duplicated(srcs)]); d })()
@@ -2221,7 +2220,7 @@ repro_defined_vars <- function(code_text_list) {
     m2 <- regmatches(nc, regexpr(assign_fn, nc, perl = TRUE))
     v2 <- sub(paste0(assign_fn, ".*"), "\\1", m2, perl = TRUE)
     defines <- unique(c(v1[nzchar(v1)], v2[nzchar(v2)]))
-    data.frame(file_name = fname[k], stringsAsFactors = FALSE) |>
+    data.frame(file_name = fname[k]) |>
       (\(d) { d$defines <- list(defines); d })()
   })
   dplyr::bind_rows(rows)
