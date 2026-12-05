@@ -846,6 +846,22 @@ test_that(".data_source_keys", {
   expect_equal(.data_source_keys(character(0)), character(0))
 })
 
+test_that("a table with column names but no rows is set aside without describing its columns (#756)", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  # a jsPsych result file read as a table: one column per field, no rows
+  writeLines(paste(sprintf("trial_%d", 1:2000), collapse = ","), file.path(d, "empty.csv"))
+  utils::write.csv(data.frame(x = 1:20, y = 20:1), file.path(d, "full.csv"), row.names = FALSE)
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  st <- mo$structure
+  expect_false(st$tabular_usable[st$file_name == "empty.csv"])
+  expect_equal(st$non_tabular_reason[st$file_name == "empty.csv"],
+               "the file has no data rows or columns")
+  expect_true(st$tabular_usable[st$file_name == "full.csv"])
+  expect_equal(unique(mo$table$source_file), "full.csv")
+})
+
 test_that("data_check reads every file when several share a name", {
   llm_use(FALSE)
   d <- withr::local_tempdir()

@@ -954,6 +954,15 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # `ratio` with concept NA; with it, `ordinal` / `likert`.
         if (data_check_is_qualtrics(df)) df <- data_strip_qualtrics_header(df)
 
+        # A table without rows has nothing to describe, and is not usable
+        # (.tabular_usable()): it is set aside before its columns are
+        # described. A file of JSON read as a table has no rows and a column
+        # per field (#756: 222 jsPsych result files in one box, each 0 rows
+        # by about 12,000 columns, took 6 seconds each to describe, only to
+        # be set aside afterwards).
+        if (nrow(df) == 0)
+          return(list(manifest = FALSE, df = df, cls = list(), usable = .tabular_usable(list(), df)))
+
         # Which columns form a rating-scale block (a run of consecutive
         # same-prefix columns sharing a response range)? Computed once per table
         # here, because it needs the whole data frame — a single column cannot

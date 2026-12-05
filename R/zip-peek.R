@@ -1438,7 +1438,8 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
 # `exdir`, at the same paths utils::unzip() would write. For the members
 # unzip() cannot take out by name (see .unzip_list()). Each member's bytes
 # are checked against the size the archive records. A name that would write
-# outside `exdir` ("..", or a path from the root) is skipped. Returns the
+# outside `exdir` ("..", or a drive letter) is skipped; one that starts with
+# "/" is written without it (.zip_member_path()). Returns the
 # written path per name, NA when it was not written, with the reason for each
 # NA in the attribute "reason" (.zip_unpack_reason()). `disk` gives, per name,
 # the path under `exdir` to write to when it is not the name itself
@@ -1461,7 +1462,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   for (k in seq_along(names)) {
     m <- match(names[k], cd$name)
     e <- cd[m, , drop = FALSE]
-    rel <- gsub("\\\\", "/", names[k])
+    rel <- .zip_member_path(names[k])
     if (is.na(m)) {
       reason[k] <- "not in the archive"
       next
@@ -1537,6 +1538,15 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   disk
 }
 
+# The path a member of a zip is written to, inside the folder it is unpacked
+# into: its name with "/" between folders, without a "/" at its start. A zip
+# program that stores the path from the root ("/raw_data.zip": two zips of
+# ResearchBox box 7922) means a path inside the archive; the zip programs of
+# Info-ZIP and Python write it without the "/" too. Such a member was never
+# unpacked, so the box's raw data were not read (#756). A ".." folder or a
+# drive letter still leads outside (.zip_unsafe_path()).
+.zip_member_path <- function(name) sub("^/+", "", gsub("\\\\", "/", name))
+
 # Whether a member's name (with "/" between folders) would write outside the
 # folder it is unpacked into: a ".." folder, or a path from the root or a
 # drive letter. Such a member is never unpacked.
@@ -1597,7 +1607,9 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   if (!length(name)) return(out)
 
   i <- match(name, entries$Name)
-  rel <- gsub("\\\\", "/", name)
+  # a name that starts with "/" is written inside the folder, without it
+  # (.zip_member_path(), #756)
+  rel <- .zip_member_path(name)
   unsafe <- .zip_unsafe_path(rel)
   out$reason[is.na(i)] <- "not in the archive"
   out$reason[!is.na(i) & unsafe] <- "its path leads outside the folder"
@@ -1606,19 +1618,28 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # unzip() writes its scrambled bytes, at the recorded size, without a word
   cd <- .zip_list_local(path, tail_bytes = min(file.size(path), 64 * 2^20))
   encrypted <- if (!is.null(cd$encrypted)) cd$name[cd$encrypted %in% TRUE] else character(0)
-  # a name with "\" is written by unzip() as one file on Linux, not in folders
+  # a name with "\" is written by unzip() as one file on Linux, not in folders;
+  # one that starts with "/" is taken out by its position, under its name
+  # without the "/" (#756); one that not every system allows is written under
+  # another name (#752)
   disk <- rel
-  disk[!is.na(i)] <- .archive_disk_path(entries$Name)[i[!is.na(i)]]
+  disk[!is.na(i)] <- .archive_disk_path(.zip_member_path(entries$Name))[i[!is.na(i)]]
   plain <- ok & entries$Stored[i] == name & !grepl("\\", name, fixed = TRUE) &
-    !name %in% encrypted & disk == rel
+    !name %in% encrypted & disk == name
   dir.create(exdir, showWarnings = FALSE, recursive = TRUE)
   target <- file.path(exdir, disk)
   if (any(plain)) {
     # every member at once when all are wanted and all can be (faster than
-    # naming thousands of members)
+    # naming thousands of members). Members named one by one are unpacked by
+    # the zip package when it is installed: utils::unzip() searches the
+    # whole list of members for each name it is given, which took 0.14
+    # seconds per member in a zip of 30,123 files, so the 11,497 members
+    # data_check wanted from it took 27 minutes; the zip package took 13
+    # seconds for 4,000 of them (#756).
     whole <- is.null(files) && all(plain) && isTRUE(all_plain)
     tryCatch(suppressWarnings(
       if (whole) utils::unzip(path, exdir = exdir)
+      else if (requireNamespace("zip", quietly = TRUE)) zip::unzip(path, files = name[plain], exdir = exdir)
       else utils::unzip(path, files = name[plain], exdir = exdir)),
       error = function(e) NULL)
   }
@@ -1764,7 +1785,15 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # an archive inside the archive is kept too, so data_check opens it in turn
   # (zips inside zips were not opened, #700)
   inner_archive <- .is_zip(base) | .is_tar_archive(base) | .is_single_compress(base)
-  (((types %in% c("data", "code") |
+  # other people's software the archive bundles is not unpacked (#756):
+  # nothing in a folder a package manager fills (node_modules), and code in
+  # the other folders that hold it (vendor/, third_party/; see
+  # .is_others_code_path()), which data_check calls materials. With the file
+  # name alone it was code: 11,497 of the 30,123 files of one jsPsych
+  # project, almost all in node_modules, were unpacked one by one.
+  others <- .in_installed_software_folder(name) |
+    (types == "code" & .is_others_code_path(name, is_code = types == "code"))
+  !others & (((types %in% c("data", "code") |
        (types == "documentation" & !is.na(roles) & roles %in% c("codebook", "readme"))) &
       !(types %in% skip_types)) | inner_archive) &
     !grepl("(^|/)__MACOSX/", name) & !.is_useless_file(name)
@@ -1987,7 +2016,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   entries <- entries[!grepl("/$", entries$Name), , drop = FALSE]
   # where each file is written: under another name when its own is not
   # allowed on every system (#752)
-  entries$Disk <- .archive_disk_path(entries$Name)
+  entries$Disk <- .archive_disk_path(.zip_member_path(entries$Name))
   on_disk <- function(x) entries$Disk[match(x, entries$Name)]
   keep <- .archive_keep(entries$Name, skip_types)
   over <- keep & entries$Length > max_bytes

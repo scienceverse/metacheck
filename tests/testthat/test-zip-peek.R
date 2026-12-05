@@ -501,6 +501,55 @@ test_that("a file whose name Windows does not allow is unpacked under another na
   check_rows(suppressMessages(suppressWarnings(metacheck:::.expand_tar(tgz, row(tgz)))), "names.tar.gz")
 })
 
+test_that("a zip member whose name starts with '/' is written inside the folder (#756)", {
+  # ResearchBox box 7922 stores two zips as "/raw_data.zip": never unpacked
+  z <- file.path(withr::local_tempdir(), "rooted.zip")
+  writeBin(.test_zip_members(list(
+    list(name = charToRaw("/raw_data.csv"), data = charToRaw("r\n1\n")),
+    list(name = charToRaw("a.csv"), data = charToRaw("a\n")),
+    list(name = charToRaw("../evil.txt"), data = charToRaw("evil\n")),
+    list(name = charToRaw("C:/drive.txt"), data = charToRaw("d\n")))), z)
+  ex <- file.path(withr::local_tempdir(), "out")
+  res <- metacheck:::.unzip_all(z, ex)
+  path <- stats::setNames(res$path, res$name)
+  expect_equal(normalizePath(path[["/raw_data.csv"]]), normalizePath(file.path(ex, "raw_data.csv")))
+  expect_equal(readLines(file.path(ex, "raw_data.csv")), c("r", "1"))
+  expect_true(file.exists(file.path(ex, "a.csv")))
+  # a ".." folder or a drive letter still leads outside
+  expect_true(is.na(path[["../evil.txt"]]))
+  expect_true(is.na(path[["C:/drive.txt"]]))
+  # asked for by its name
+  ex2 <- withr::local_tempdir()
+  res2 <- metacheck:::.unzip_all(z, ex2, files = "/raw_data.csv")
+  expect_equal(list.files(ex2), "raw_data.csv")
+  expect_equal(metacheck:::.zip_member_path(c("/a/b.csv", "\\x.csv", "c.csv")), c("a/b.csv", "x.csv", "c.csv"))
+})
+
+test_that("many members named one by one are all unpacked (#756)", {
+  # utils::unzip() searched the whole zip for each name; the zip package is
+  # used when it is installed
+  skip_if_not_installed("zip")
+  src <- withr::local_tempdir()
+  n <- sprintf("f%03d.csv", 1:300)
+  for (f in n) writeLines(f, file.path(src, f))
+  z <- file.path(withr::local_tempdir(), "many.zip")
+  zip::zipr(z, file.path(src, n))
+  ex <- withr::local_tempdir()
+  res <- metacheck:::.unzip_all(z, ex, files = n[1:250])
+  expect_false(anyNA(res$path))
+  expect_setequal(list.files(ex), n[1:250])
+  expect_equal(readLines(file.path(ex, "f007.csv")), "f007.csv")
+})
+
+test_that("other people's software in an archive is not unpacked (#756)", {
+  name <- c("exp/node_modules/lodash/index.js", "exp/node_modules/lodash/package.json",
+            "exp/node_modules/lodash/README.md", "exp/site-packages/pkg/data.csv",
+            "exp/vendor/lib.js", "exp/external/survey.csv", "exp/src/experiment.js",
+            "exp/src/stimuli.json", "data/raw.csv", "exp/node_modules/inner.zip")
+  keep <- metacheck:::.archive_keep(name, "materials")
+  expect_equal(keep, c(FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE))
+})
+
 test_that(".tar_unescape gives back the bytes a tar stores", {
   latin1 <- c(charToRaw("Th"), as.raw(0xfc), charToRaw("ringen.csv"))
   expect_identical(charToRaw(metacheck:::.tar_unescape("Th\\374ringen.csv")), latin1)

@@ -133,6 +133,59 @@ test_that("an archive inside an archive is unpacked, a damaged one is stored as 
   expect_false(.archive_is_unpackable(file.path(repo, "outer.zip"), "sheet.xlsx"))
 })
 
+test_that("a zip whose member names start with '/' is unpacked, not stored whole (#756)", {
+  # a stored member, written byte by byte as in test-zip-peek.R
+  le <- function(x, n) as.raw((x %/% 256^(0:(n - 1))) %% 256)
+  nm <- charToRaw("/raw_data.csv"); dat <- charToRaw("a,b\n1,2\n")
+  fixed <- c(le(20, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 2), le(metacheck:::.crc32(dat), 4),
+             le(length(dat), 4), le(length(dat), 4), le(length(nm), 2), le(0, 2))
+  local <- c(as.raw(c(0x50, 0x4b, 0x03, 0x04)), fixed, nm, dat)
+  central <- c(as.raw(c(0x50, 0x4b, 0x01, 0x02)), le(20, 2), fixed, le(0, 2), le(0, 2),
+               le(0, 2), le(0, 4), le(0, 4), nm)
+  end <- c(as.raw(c(0x50, 0x4b, 0x05, 0x06)), le(0, 2), le(0, 2), le(1, 2), le(1, 2),
+           le(length(central), 4), le(length(local), 4), le(0, 2))
+  dir <- withr::local_tempdir()
+  writeBin(c(local, central, end), file.path(dir, "box.zip"))
+  sel <- metacheck:::.archive_select(dir, withr::local_tempdir())
+  expect_equal(sel$reason[sel$path == "box.zip"], "archive: its files are stored instead")
+  expect_true("box.zip.contents/raw_data.csv" %in% sel$path)
+})
+
+test_that("files a program adds and installed software are not stored (#756)", {
+  repo <- withr::local_tempdir()
+  src <- withr::local_tempdir()
+  dir.create(file.path(src, "__MACOSX"))
+  dir.create(file.path(src, "task", "node_modules", "jspsych"), recursive = TRUE)
+  utils::write.csv(datasets::iris, file.path(src, "a.csv"))
+  writeLines("x", file.path(src, "__MACOSX", "._a.csv"))
+  writeLines("x <- 1", file.path(src, "task", "node_modules", "jspsych", "index.js"))
+  writeLines("x <- 1", file.path(src, "task", "experiment.js"))
+  zipfile <- file.path(repo, "deposit.zip")
+  withr::with_dir(src, utils::zip(zipfile, c("a.csv", "__MACOSX/._a.csv",
+    "task/node_modules/jspsych/index.js", "task/experiment.js"), flags = "-q"))
+  skip_if_not(file.exists(zipfile), "no zip program")
+  writeLines("x", file.path(repo, ".DS_Store"))
+
+  x <- .archive_select(repo)
+  keep <- stats::setNames(x$keep, x$path)
+  why <- stats::setNames(x$reason, x$path)
+  expect_true(keep[["deposit.zip.contents/a.csv"]])
+  expect_true(keep[["deposit.zip.contents/task/experiment.js"]])
+  expect_false(keep[["deposit.zip.contents/__MACOSX/._a.csv"]])
+  expect_match(why[["deposit.zip.contents/__MACOSX/._a.csv"]], "^not for a repository")
+  expect_false(keep[[".DS_Store"]])
+  expect_false(keep[["deposit.zip.contents/task/node_modules/jspsych/index.js"]])
+  expect_match(why[["deposit.zip.contents/task/node_modules/jspsych/index.js"]], "installed software")
+
+  # only a file that can be an archive by its name is opened
+  expect_equal(.archive_maybe_archive(c("a.zip", "b.tar.gz", "c.7z", "d.RAR", "README",
+                                        "e.csv", "f.xlsx", ".archive_members/123.csv")),
+               c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE))
+  expect_equal(.archive_not_stored(c("__MACOSX/a.csv", "x/.DS_Store", "renv/library/R/a.R",
+                                     "lib/site-packages/b.py", "data/a.csv")),
+               c(TRUE, TRUE, TRUE, TRUE, FALSE))
+})
+
 test_that("a .tif is stored only when it is a grid with coordinates", {
   tif <- function(path, tag) {
     # a little-endian TIFF with one directory entry
