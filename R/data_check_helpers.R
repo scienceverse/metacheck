@@ -46,9 +46,10 @@
   data    = "data",
   code    = "code",
   stats   = "code",       # SPSS/SAS/Stata syntax -> code
-  # a questionnaire saved by a survey program (LimeSurvey .lss, ...) is what
-  # the participant saw; a Qualtrics .qsf is documentation by its own rule in
-  # .ext_registry, because parse_qsf() can read it as a codebook
+  # a questionnaire saved by a survey program (Triple-S .sss, ...) is what the
+  # participant saw; a Qualtrics .qsf and a LimeSurvey .lss are documentation
+  # by their own rule in .ext_registry, because parse_qsf() and parse_lss()
+  # can read them as a codebook
   survey  = "materials",
   exec    = "materials",  # exe/dll/app/... -> materials (runnable, not analytic)
   config  = "materials",  # yaml/ini/toml/... -> materials
@@ -495,6 +496,9 @@
     # doc_role "codebook") makes it download under the default
     # `download = "data"` and routes it into codebook_check's parser.
     r("qsf",  "documentation"),
+    # A LimeSurvey survey-structure file (.lss) is the same for LimeSurvey:
+    # parse_lss() reads its questions and coded answer options.
+    r("lss",  "documentation"),
     # A Stata plain-text log (`log using foo.log`, the un-marked-up sibling
     # of .smcl -- both come from Stata's own `log using` command) is treated
     # as documentation for now: no confirmed real-corpus example exists to
@@ -970,7 +974,7 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
     # convert_psychds()'s target_of() -- see psychds_check.R.
     grepl("^(licen[sc]e|copying)($|\\.)", tolower(base)) ~ "license",
     cat_raw == "codebook" ~ "codebook",
-    ext == "qsf" ~ "codebook",
+    ext %in% c("qsf", "lss") ~ "codebook",
     is_doc ~ "supplemental",
     .default = NA_character_
   )
@@ -4992,6 +4996,11 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
         # its own parse_method ("qsf"), preserved by the override below.
         parse_qsf(path)
       },
+      lss = {
+        # A LimeSurvey survey-structure file, read in the same way; it sets
+        # its own parse_method ("lss").
+        parse_lss(path)
+      },
       pdf = {
         # Gated: only PDFs whose opening pages already show variable definitions
         # are handed to the LLM (see .pdf_codebook_lines). character(0) means
@@ -5252,6 +5261,233 @@ parse_qsf <- function(path) {
   out
 }
 
+# -- LimeSurvey survey-structure (.lss) parsing --------------------------------
+# A .lss is XML: a <document> with one element per database table (questions,
+# subquestions, answers, groups, surveys, ...), each holding <fields> and
+# <rows>. Up to LimeSurvey 3 the wording is in the tables themselves (columns
+# `question` and `answer`, one row per language); from LimeSurvey 4 it is in
+# the tables question_l10ns and answer_l10ns. The exported data column is the
+# question code (`title`); a question with subquestions gives one column per
+# subquestion, named <title>_<subquestion code> in the R, SPSS and Stata
+# exports (the CSV export writes <title>[<subquestion code>]). Checked on
+# survey files of LimeSurvey 2.05, 3, 4, 5 and 6 from research deposits.
+
+# One table of a .lss as a data frame of text columns; NULL when it has no rows.
+.lss_table <- function(x, name) {
+  rows <- xml2::xml_find_all(x, sprintf("/document/%s/rows/row", name))
+  if (!length(rows)) return(NULL)
+  fields <- xml2::xml_text(xml2::xml_find_all(x, sprintf("/document/%s/fields/fieldname", name)))
+  if (!length(fields)) return(NULL)
+  out <- lapply(fields, function(f) xml2::xml_text(xml2::xml_find_first(rows, paste0("./", f))))
+  names(out) <- fields
+  as.data.frame(out, check.names = FALSE)
+}
+
+# The rows of one language; all rows when the table has no language column.
+.lss_language <- function(df, lang) {
+  if (is.null(df) || !"language" %in% names(df)) return(df)
+  keep <- df$language %in% lang
+  if (!any(keep)) keep <- df$language %in% df$language[1]
+  df[keep, , drop = FALSE]
+}
+
+# The answers of the question types whose answer options are fixed by
+# LimeSurvey and so are not written in the file.
+.lss_fixed_answers <- list(
+  "5" = c("1" = "1", "2" = "2", "3" = "3", "4" = "4", "5" = "5"),
+  A = c("1" = "1", "2" = "2", "3" = "3", "4" = "4", "5" = "5"),
+  B = stats::setNames(as.character(1:10), 1:10),
+  C = c(Y = "Yes", U = "Uncertain", N = "No"),
+  E = c(I = "Increase", S = "Same", D = "Decrease"),
+  G = c(F = "Female", M = "Male"),
+  Y = c(Y = "Yes", N = "No"),
+  M = c(Y = "Yes"),
+  P = c(Y = "Yes")
+)
+
+#' Parse a LimeSurvey survey-structure file (.lss) into codebook variables
+#'
+#' Reads the questions, subquestions and answer options of a LimeSurvey survey
+#' and returns one row per data column the export would produce, in the same
+#' form as [parse_qsf()], so the rows join the codebook and scale checks
+#' unchanged. The wording is taken in the survey's base language.
+#'
+#' Column names: a question without subquestions uses its code; a question with
+#' subquestions gives `<code>_<subquestion code>`; an array with two axes
+#' `<code>_<row code>_<column code>`; a dual-scale array `<code>_<row code>_0`
+#' and `_1`; a ranking question `<code>_1`, `<code>_2`, ...; the text field of
+#' "Other" `<code>_other`, and a comment field `<code>_comment` or
+#' `<code>_<subquestion code>comment`.
+#'
+#' @param path path to a `.lss` file
+#'
+#' @returns a data.frame of variable definitions (`codebook_variable`, `label`,
+#'   `codebook_source`, `group`, `value_labels`, `missing_values`, `question`,
+#'   `coding_instructions`, `scale_group`, `parse_method`), or `NULL` when the
+#'   file is not a LimeSurvey survey or has no questions.
+#' @export
+#' @keywords internal
+#' @examples
+#' # a minimal LimeSurvey file with one question
+#' lss <- tempfile(fileext = ".lss")
+#' writeLines('<?xml version="1.0" encoding="UTF-8"?>
+#' <document><LimeSurveyDocType>Survey</LimeSurveyDocType>
+#' <questions><fields><fieldname>qid</fieldname><fieldname>parent_qid</fieldname>
+#' <fieldname>type</fieldname><fieldname>title</fieldname>
+#' <fieldname>question</fieldname><fieldname>language</fieldname></fields>
+#' <rows><row><qid>1</qid><parent_qid>0</parent_qid><type>N</type>
+#' <title>age</title><question>How old are you?</question>
+#' <language>en</language></row></rows></questions></document>', lss)
+#' parse_lss(lss)
+parse_lss <- function(path) {
+  if (!file.exists(path)) return(NULL)
+  src <- basename(path)
+  x <- tryCatch(xml2::read_xml(path), error = function(e) NULL)
+  if (is.null(x)) return(NULL)
+  doctype <- xml2::xml_text(xml2::xml_find_first(x, "/document/LimeSurveyDocType"))
+  if (!doctype %in% "Survey") return(NULL)
+
+  q <- .lss_table(x, "questions")
+  if (is.null(q) || !all(c("qid", "type", "title") %in% names(q))) return(NULL)
+  sq <- .lss_table(x, "subquestions")
+  ans <- .lss_table(x, "answers")
+
+  # the base language of the survey; without one, the first language listed
+  lang <- xml2::xml_text(xml2::xml_find_first(x, "/document/surveys/rows/row/language"))
+  if (is.na(lang) || !nzchar(lang))
+    lang <- xml2::xml_text(xml2::xml_find_first(x, "/document/languages/language"))
+
+  # the wording: in the tables themselves (to LimeSurvey 3) or in the
+  # *_l10ns tables (from LimeSurvey 4)
+  q <- .lss_language(q, lang)
+  sq <- .lss_language(sq, lang)
+  ans <- .lss_language(ans, lang)
+  q_l10n <- .lss_language(.lss_table(x, "question_l10ns"), lang)
+  a_l10n <- .lss_language(.lss_table(x, "answer_l10ns"), lang)
+  wording <- function(df) {
+    if (is.null(df)) return(df)
+    if (!"question" %in% names(df))
+      df$question <- if (is.null(q_l10n)) NA_character_ else
+        q_l10n$question[match(df$qid, q_l10n$qid)]
+    df$question <- vapply(df$question, .qsf_strip_html, character(1), USE.NAMES = FALSE)
+    df
+  }
+  q <- wording(q)
+  sq <- wording(sq)
+  if (!is.null(ans)) {
+    if (!"answer" %in% names(ans))
+      ans$answer <- if (is.null(a_l10n) || !"aid" %in% names(ans)) NA_character_ else
+        a_l10n$answer[match(ans$aid, a_l10n$aid)]
+    ans$answer <- vapply(ans$answer, .qsf_strip_html, character(1), USE.NAMES = FALSE)
+  }
+
+  # very old files keep the subquestions in the table of questions
+  num <- function(v) suppressWarnings(as.numeric(v))
+  if ("parent_qid" %in% names(q)) {
+    is_sub <- !q$parent_qid %in% c("0", "", NA)
+    if (any(is_sub)) sq <- dplyr::bind_rows(sq, q[is_sub, , drop = FALSE])
+    q <- q[!is_sub, , drop = FALSE]
+  }
+  if (!nrow(q)) return(NULL)
+  col <- function(df, name) if (name %in% names(df)) df[[name]] else rep(NA_character_, nrow(df))
+
+  # the order of the survey: the groups, then the questions in each
+  grp <- .lss_table(x, "groups")
+  g_order <- if (!is.null(grp) && all(c("gid", "group_order") %in% names(grp)))
+    num(grp$group_order[match(col(q, "gid"), grp$gid)]) else rep(0, nrow(q))
+  q <- q[order(g_order, num(col(q, "question_order"))), , drop = FALSE]
+
+  subs_of <- function(qid, scale = NULL) {
+    if (is.null(sq)) return(NULL)
+    s <- sq[sq$parent_qid %in% qid, , drop = FALSE]
+    if (!is.null(scale)) s <- s[num(col(s, "scale_id")) %in% scale | (scale == 0 & is.na(num(col(s, "scale_id")))), , drop = FALSE]
+    s[order(num(col(s, "question_order"))), , drop = FALSE]
+  }
+  answers_of <- function(qid, type, scale = 0) {
+    fixed <- .lss_fixed_answers[[type]]
+    if (!is.null(fixed)) return(.encode_value_labels(names(fixed), unname(fixed)))
+    if (is.null(ans)) return(NA_character_)
+    a <- ans[ans$qid %in% qid, , drop = FALSE]
+    sc <- num(col(a, "scale_id"))
+    a <- a[sc %in% scale | (scale == 0 & is.na(sc)), , drop = FALSE]
+    if (!nrow(a)) return(NA_character_)
+    a <- a[order(num(col(a, "sortorder"))), , drop = FALSE]
+    .encode_value_labels(a$code, a$answer)
+  }
+
+  rows <- list()
+  add <- function(var, label, scale_group, value_labels = NA_character_, question = NULL) {
+    var <- trimws(as.character(var))
+    if (is.na(var) || !nzchar(var)) return(invisible())
+    rows[[length(rows) + 1L]] <<- data.frame(
+      codebook_variable = var,
+      label = label %NA% (question %||% NA_character_),
+      codebook_source = src,
+      group = NA_character_,
+      value_labels = value_labels %||% NA_character_,
+      missing_values = NA_character_,
+      question = question %||% label %||% NA_character_,
+      coding_instructions = NA_character_,
+      scale_group = scale_group
+    )
+  }
+
+  for (i in seq_len(nrow(q))) {
+    type <- q$type[i]
+    tag <- trimws(q$title[i])
+    qid <- q$qid[i]
+    qtext <- q$question[i]
+    if (is.na(tag) || !nzchar(tag) || type %in% "X") next  # X shows text only
+
+    if (type %in% c("A", "B", "C", "E", "F", "H", "M", "P", "Q", "K")) {
+      # one column per subquestion; the answers are shared
+      s <- subs_of(qid)
+      vl <- if (type %in% c("Q", "K")) NA_character_ else answers_of(qid, type)
+      for (k in seq_len(NROW(s))) {
+        add(paste0(tag, "_", s$title[k]), s$question[k], tag, vl, question = qtext)
+        if (type %in% "P")
+          add(paste0(tag, "_", s$title[k], "comment"), s$question[k], tag, question = qtext)
+      }
+      if (!NROW(s)) add(tag, qtext, tag, vl)
+    } else if (type %in% c(":", ";")) {
+      # an array with two axes: a column per row and column of the array
+      sy <- subs_of(qid, 0)
+      sx <- subs_of(qid, 1)
+      for (k in seq_len(NROW(sy))) {
+        if (!NROW(sx)) add(paste0(tag, "_", sy$title[k]), sy$question[k], tag, question = qtext)
+        for (m in seq_len(NROW(sx)))
+          add(paste0(tag, "_", sy$title[k], "_", sx$title[m]),
+              paste(c(sy$question[k], sx$question[m])[!is.na(c(sy$question[k], sx$question[m]))], collapse = ": "),
+              tag, question = qtext)
+      }
+    } else if (type %in% "1") {
+      # a dual-scale array: two columns per subquestion, each with its answers
+      s <- subs_of(qid)
+      for (k in seq_len(NROW(s))) for (scale in 0:1)
+        add(paste0(tag, "_", s$title[k], "_", scale), s$question[k], tag,
+            answers_of(qid, type, scale), question = qtext)
+    } else if (type %in% "R") {
+      # a ranking: a column per rank, each holding the code of an answer
+      vl <- answers_of(qid, type)
+      n <- if (is.null(ans)) 0 else sum(ans$qid %in% qid)
+      if (!n) n <- NROW(subs_of(qid))
+      for (k in seq_len(n)) add(paste0(tag, "_", k), qtext, tag, vl)
+      if (!n) add(tag, qtext, tag, vl)
+    } else {
+      # one column: text, number, date, or one answer from a list
+      add(tag, qtext, tag, answers_of(qid, type))
+      if (type %in% "O") add(paste0(tag, "_comment"), qtext, tag)
+    }
+    # the text field of "Other"
+    if (col(q, "other")[i] %in% "Y") add(paste0(tag, "_other"), qtext, tag)
+  }
+
+  if (!length(rows)) return(NULL)
+  out <- dplyr::bind_rows(rows)
+  out$parse_method <- "lss"
+  out
+}
+
 # Map free-text experiment context strings to canonical group codes, e.g.
 # "Experiment 1" -> "ex1", "Study 2a" -> "ex2a", "Pilot 1" -> "pilot1".
 .infer_group <- function(context_str) {
@@ -5496,7 +5732,7 @@ match_column_labels <- function(columns_df, codebook_vars_df) {
   qsf_rows <- if (all(c("scale_group", "question") %in% names(codebook_vars_df))) {
     keep <- if ("parse_method" %in% names(codebook_vars_df))
       !is.na(codebook_vars_df$parse_method) &
-        codebook_vars_df$parse_method == "qsf" else
+        codebook_vars_df$parse_method %in% c("qsf", "lss") else
       rep(TRUE, nrow(codebook_vars_df))
     sg <- codebook_vars_df$scale_group
     which(keep & !is.na(sg) & nzchar(sg))
@@ -5525,8 +5761,14 @@ match_column_labels <- function(columns_df, codebook_vars_df) {
       label_out[i]        <- codebook_vars_df$question[r]
       cbk_var_out[i]      <- codebook_vars_df$scale_group[r]
       src_out[i]          <- codebook_vars_df$codebook_source[r]
-      label_method_out[i] <- "qsf_question_tag"
-      vl_out[i]   <- codebook_vars_df$value_labels[r]
+      # A LimeSurvey column that is not named as the survey names it was
+      # renamed by the authors (B3niveaux_PS for the subquestion code SQPS),
+      # who often recode it as well (Y to 1), so the question is given but not
+      # the coded answers, which would flag every value as out of range.
+      from_lss <- "parse_method" %in% names(codebook_vars_df) &&
+        codebook_vars_df$parse_method[r] %in% "lss"
+      label_method_out[i] <- if (from_lss) "lss_question_tag" else "qsf_question_tag"
+      vl_out[i]   <- if (from_lss) NA_character_ else codebook_vars_df$value_labels[r]
       q_out[i]    <- codebook_vars_df$question[r]
       sg_out[i]   <- codebook_vars_df$scale_group[r]
     }

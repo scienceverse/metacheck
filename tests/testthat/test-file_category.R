@@ -184,10 +184,10 @@ test_that("the files of survey programs have the type survey", {
   # one type per extension, so a join on the extension adds no rows
   expect_false(any(duplicated(metacheck::file_types$ext)))
 
-  # in the data check a questionnaire is materials; a Qualtrics file, which
-  # parse_qsf() reads as a codebook, stays documentation
+  # in the data check a questionnaire is materials; a Qualtrics or LimeSurvey
+  # file, which parse_qsf() and parse_lss() read as a codebook, is documentation
   cl <- data_classify_files(c("study1.qsf", "study1.lss", "study1.qes"))
-  expect_equal(cl, c("documentation", "materials", "materials"))
+  expect_equal(cl, c("documentation", "documentation", "materials"))
   # .dcf is not a survey file: RStudio writes its publishing records in it
   expect_true(is.na(filetype("Document.dcf")))
 })

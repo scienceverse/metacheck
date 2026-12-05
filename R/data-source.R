@@ -178,7 +178,7 @@
 # signs in the results of other modules
 .ds_col_id <- r"---(^(participant|subject|subj|ppt|pp|pid|prolific|worker|response|respondent|user)_?(id|nr|no|num|number|code)?$|^(id|sub|ppn|responseid|workerid|prolific_pid)$)---"
 .ds_col_sim <- r"---(^(iter|iteration|rep|replication|seed|nsim|n_sim|sim|bias|rmse|mse|coverage|true_\w+|power|type_?1|alpha)(_|\d|$))---"
-.ds_file_material <- r"---(\.(qsf|psyexp|psydat|osexp|iqx|jasp|ebs\d?|es\d?)$|jspsych|consent|debrief|questionnaire|survey|stimul|instruction|ethic|irb|information[ _-]?sheet|recruit)---"
+.ds_file_material <- r"---(\.(qsf|lss|psyexp|psydat|osexp|iqx|jasp|ebs\d?|es\d?)$|jspsych|consent|debrief|questionnaire|survey|stimul|instruction|ethic|irb|information[ _-]?sheet|recruit)---"
 .ds_file_sim <- r"---(simulat|\bsim[_-]|_sim\b|monte)---"
 .ds_prereg_people <- r"---(participant|recruit|prolific|mturk|respondent|sample\s+of|students|patients|children|adults)---"
 .ds_human_concepts <- c("age", "gender", "race", "reaction_time", "likert", "accuracy")
