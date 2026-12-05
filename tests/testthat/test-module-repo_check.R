@@ -1213,6 +1213,23 @@ test_that("repo_check reports the symbolic links of a GitLab repository (#700)",
   expect_match(mo$report, "We left out 1 symbolic link", fixed = TRUE, all = FALSE)
 })
 
+test_that("a file without a known extension has no type in the table and is \"other\" in the report (A1-18b)", {
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    gitlab_tree_files = function(repo) {
+      list(gated = FALSE, reason = NA_character_, default_branch = "main", license = NA_character_,
+           files = .tree_files_table(repo, "a/b", c("analysis.R", "model.joblib"),
+                                     "https://gitlab.com/a/b/-/raw/main/", size = 10))
+    }
+  )
+  paper <- test_paper(text = "Our code is at https://gitlab.com/a/b")
+  mo <- module_run(paper, "repo_check", references = FALSE)
+  expect_equal(mo$table$file_type[match(c("analysis.R", "model.joblib"), mo$table$file_name)], c("code", NA))
+  files_tbl <- grep("model.joblib", mo$report, fixed = TRUE, value = TRUE)
+  expect_match(files_tbl, "other", fixed = TRUE, all = FALSE)
+  expect_false(any(grepl('"NA"', files_tbl, fixed = TRUE)))
+})
+
 test_that("repo_check reports why a ResearchBox box could not be downloaded", {
   # rbox_file_download() lists each box that failed in its "failed" attribute;
   # repo_check used to give every box the same reason when all of them failed

@@ -331,6 +331,21 @@ test_that("github_files checks once that the repository exists, not once per fol
   expect_in(files$clean_repo, "owner/repo")
 })
 
+test_that("a file without a known extension has a missing type, not the word file (A1-18b)", {
+  tbl <- .tree_files_table("o/r", "o/r", c("LICENSE", "a.csv", "model.joblib"), "https://raw/")
+  expect_equal(tbl$type, c(NA, "data", NA))
+  # github_files(): a folder is "dir", a file without a known extension NA
+  local_mocked_bindings(github_repo = function(repo, ...) "owner/repo")
+  answer <- list(
+    list(name = "src", path = "src", type = "dir", size = 0),
+    list(name = "LICENSE", path = "LICENSE", download_url = "u", type = "file", size = 3),
+    list(name = "x.R", path = "x.R", download_url = "u", type = "file", size = 3))
+  local_mocked_bindings(req_perform = function(req, ...) httr2::response_json(200, body = answer),
+                        .package = "httr2")
+  files <- github_files("owner/repo")
+  expect_equal(files$type[match(c("src", "LICENSE", "x.R"), files$name)], c("dir", NA, "code"))
+})
+
 test_that("github_links finds hyperlinks in a bibr 12.x paper (U196)", {
   # text_search() searched the url table's first column, the integer url_id
   p <- suppressWarnings(.grobid_to_bibr(demofile("xml"), schema_version = "12.0"))

@@ -394,12 +394,15 @@ github_files <- function(repo, dir = "",
     }) |>
     tolower()
   files <- dplyr::left_join(files, metacheck::file_types, by = "ext")
-  files$type[is.na(files$type)] <- files$ft[is.na(files$type)]
+  # a folder is "dir"; a file whose extension is not in `file_types` keeps a
+  # missing type, as in every other archive
+  is_dir <- is.na(files$type) & files$ft %in% "dir"
+  files$type[is_dir] <- "dir"
   files$ft <- NULL
 
   # get dir contents if recursive ----
   if (isTRUE(recursive)) {
-    subdirs <- files$path[files$type == "dir"]
+    subdirs <- files$path[files$type %in% "dir"]
     if (length(subdirs)) {
       dir_contents <- lapply(subdirs, \(subdir) {
         # message(subdir)
@@ -589,7 +592,7 @@ github_tree_files <- function(repo) {
 }
 
 # The table of files of a GitHub or GitLab tree listing: repo, clean_repo,
-# name, path, download_url, size and type (from metacheck::file_types, "file"
+# name, path, download_url, size and type (from metacheck::file_types, NA
 # for an extension that is not in it). `paths` are the files' paths,
 # `raw_base` the address their paths are added to, `size` their sizes.
 .tree_files_table <- function(repo, clean_repo, paths, raw_base, size = NA_real_) {
@@ -612,12 +615,9 @@ github_tree_files <- function(repo) {
     name = basename(paths),
     path = paths,
     download_url = paste0(raw_base, enc_paths),
-    size = size,
-    ft = "file")
+    size = size)
   files_df$ext <- tolower(tools::file_ext(files_df$name))
   files_df <- dplyr::left_join(files_df, metacheck::file_types, by = "ext")
-  files_df$type[is.na(files_df$type)] <- files_df$ft[is.na(files_df$type)]
-  files_df$ft <- NULL
   files_df$ext <- NULL
   files_df
 }

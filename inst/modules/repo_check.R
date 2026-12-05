@@ -1171,8 +1171,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                          lapply(gh_results, \(r) if (!isTRUE(r$gated)) r$files else NULL))
     if (length(good_files) > 0) {
       github_file_list <- dplyr::bind_rows(good_files)
+      # (a file without a known extension has a missing type and is kept)
       github_file_list <- github_file_list[
-        !is.na(github_file_list$type) & github_file_list$type != "dir", , drop = FALSE]
+        !(github_file_list$type %in% "dir"), , drop = FALSE]
       if (nrow(github_file_list) > 0) {
         github_files_df <- dplyr::tibble(
           repo_url      = github_file_list$repo,
@@ -1301,8 +1302,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                             lapply(gl_results, \(r) if (!isTRUE(r$gated)) r$files else NULL))
     if (length(good_gl_files) > 0) {
       gitlab_file_list <- dplyr::bind_rows(good_gl_files)
+      # (a file without a known extension has a missing type and is kept)
       gitlab_file_list <- gitlab_file_list[
-        !is.na(gitlab_file_list$type) & gitlab_file_list$type != "dir", , drop = FALSE]
+        !(gitlab_file_list$type %in% "dir"), , drop = FALSE]
       if (nrow(gitlab_file_list) > 0) {
         gitlab_files_df <- dplyr::tibble(
           repo_url      = gitlab_file_list$repo,
@@ -2027,12 +2029,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         pk <- tryCatch(zip_peek(d$file_url[[i]], cache = cache, skip_on_api_limit = skip_on_api_limit,
                                 size = if ("file_size" %in% names(d)) d$file_size[[i]] else NULL),
                        error = \(e) NULL)
-        if (!is.data.frame(pk) || !nrow(pk)) return(NA_character_)
-        ft <- metacheck::file_types$type[match(tolower(tools::file_ext(pk$name)), metacheck::file_types$ext)]
-        ifelse(is.na(ft), "file", ft)
+        # NULL for a zip that could not be read; a member without a known
+        # extension has a missing type, which is not a failure
+        if (!is.data.frame(pk) || !nrow(pk)) return(NULL)
+        metacheck::file_types$type[match(tolower(tools::file_ext(pk$name)), metacheck::file_types$ext)]
       })
-      inner <- unlist(inner)
-      if (length(inner) && !anyNA(inner)) kinds[[j]] <- c(k[!k %in% "archive"], inner)
+      if (length(inner) && !any(vapply(inner, is.null, NA))) kinds[[j]] <- c(k[!k %in% "archive"], unlist(inner))
     }
     no_data <-vapply(kinds, \(k) !any(k %in% c("data", "code", "stats", "archive")), NA)
     listed <- lengths(kinds) > 0
@@ -2279,9 +2281,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         # (files_data / files_code / files_zip all key on this column).
         if ("file_type" %in% names(rows)) {
           ext <- tolower(tools::file_ext(rows$file_name))
-          ft  <- metacheck::file_types$type[
+          rows$file_type <- metacheck::file_types$type[
             match(ext, metacheck::file_types$ext)]
-          rows$file_type <- ifelse(is.na(ft), "file", ft)
         }
         expanded[[length(expanded) + 1L]] <- rows
         consumed <- c(consumed, i)
@@ -3253,6 +3254,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                   File = file,
                   Size = file_size,
                   Type = file_type)
+  # a file without a known extension has no type; the table says "other"
+  report_tbl$Type[is.na(report_tbl$Type)] <- "other"
 
   # human-readable sizes. Some repos (e.g. OSF) return no size for a file, so
   # guard against NA/non-positive values: format.object_size() does `if (x <= 0)`
