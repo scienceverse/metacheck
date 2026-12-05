@@ -428,9 +428,10 @@ repro_dependencies <- function(code_text, lang = "R") {
 #' @returns a data frame with one row per detected write call: `call_text` (the
 #'   full original call), `replacement` (the full replacement call text, or
 #'   `NA` when unresolved), `redirected_name` (the basename the write now
-#'   targets, for the read-side basename search to also check), and `line`
-#'   (1-based line the call starts on). Empty frame when the script has no
-#'   resolvable write calls.
+#'   targets, for the read-side basename search to also check), `target` (the
+#'   path as the call writes it, when it is a quoted literal; `NA` for a
+#'   variable or a built path), and `line` (1-based line the call starts on).
+#'   Empty frame when the script has no resolvable write calls.
 #' @keywords internal
 #' @param lang `"R"` (default) or `"Python"` — selects the write-function
 #'   names matched, and (for the path-like-variable scan) the assignment
@@ -448,7 +449,7 @@ repro_dependencies <- function(code_text, lang = "R") {
 #'   alone (see `hit` below).
 .repro_redirect_writes <- function(code_text, lang = "R") {
   empty <- data.frame(call_text = character(0), replacement = character(0),
-                      redirected_name = character(0), line = integer(0))
+                      redirected_name = character(0), target = character(0), line = integer(0))
   if (is.null(code_text) || length(code_text) == 0) return(empty)
   nc <- code_remove_comments(code_text, lang)
   joined <- paste(nc, collapse = "\n")
@@ -498,8 +499,19 @@ repro_dependencies <- function(code_text, lang = "R") {
   assigns <- Filter(function(x) length(x) == 3, am)
   path_like_vars <- character(0)
   var_ext <- character(0)
+  # the calls that build a path; shared with the inline-argument branch below
+  path_build_pat <- if (identical(lang, "Python"))
+    "^(os\\.path\\.join|pathlib\\.Path|Path)\\s*\\(" else
+    "^(paste0|paste|sprintf|file\\.path)\\s*\\("
+  lit_pat <- "^(['\"])((?:[^'\"\\\\]|\\\\.)*)\\1$"
   for (a in assigns) {
-    ext <- .repro_path_like_ext(a[[3]])
+    rhs <- trimws(a[[3]])
+    # a variable holds a path only when it is given a quoted string or a built
+    # path: `d <- read.csv("../data/raw.csv")` holds data, and `write.csv(d,
+    # "../data/clean.csv")` took `d` for the target, so the data frame was
+    # replaced by the output path and the file written held that text (#759)
+    if (!grepl(lit_pat, rhs, perl = TRUE) && !grepl(path_build_pat, rhs, perl = TRUE)) next
+    ext <- .repro_path_like_ext(rhs)
     if (!is.na(ext)) { path_like_vars[[a[[2]]]] <- TRUE; var_ext[[a[[2]]]] <- ext }
   }
 
@@ -541,18 +553,18 @@ repro_dependencies <- function(code_text, lang = "R") {
       val <- sub("^[.a-zA-Z][.a-zA-Z0-9_]*\\s*=\\s*(?!=)", "", trimws(arg$text), perl = TRUE)
       val <- trimws(val)
 
-      lit <- regexpr("^(['\"])((?:[^'\"\\\\]|\\\\.)*)\\1$", val, perl = TRUE)
+      lit <- regexpr(lit_pat, val, perl = TRUE)
       if (lit != -1) {
         target <- substr(val, 2, nchar(val) - 1)
         if (grepl("\\.[A-Za-z0-9]{1,8}$", target)) {
-          hit <- list(start = arg$start, end = arg$end,
+          hit <- list(start = arg$start, end = arg$end, target = target,
                       redirected = basename(gsub("\\\\", "/", target)))
           break
         }
         next
       }
       if (grepl("^[.a-zA-Z][.a-zA-Z0-9_]*$", val) && !is.na(path_like_vars[val])) {
-        hit <- list(start = arg$start, end = arg$end,
+        hit <- list(start = arg$start, end = arg$end, target = NA_character_,
                     redirected = paste0(val, var_ext[[val]]))
         break
       }
@@ -569,9 +581,6 @@ repro_dependencies <- function(code_text, lang = "R") {
       # call" marker to gate on for either (an f-string is not a call at
       # all), so per this function's own `lang` docs, those are left
       # unresolved rather than guessed at.
-      path_build_pat <- if (identical(lang, "Python"))
-        "^(os\\.path\\.join|pathlib\\.Path|Path)\\s*\\(" else
-        "^(paste0|paste|sprintf|file\\.path)\\s*\\("
       if (grepl(path_build_pat, val, perl = TRUE)) {
         ext <- .repro_path_like_ext(val)
         if (!is.na(ext)) {
@@ -580,7 +589,7 @@ repro_dependencies <- function(code_text, lang = "R") {
           # this write's position in the script is used instead, so two
           # different inline-built writes in the same file do not collide on
           # an identical redirected basename.
-          hit <- list(start = arg$start, end = arg$end,
+          hit <- list(start = arg$start, end = arg$end, target = NA_character_,
                       redirected = paste0("write_", k, ext))
           break
         }
@@ -593,7 +602,7 @@ repro_dependencies <- function(code_text, lang = "R") {
                        substr(args_text, hit$end + 1L, nchar(args_text)))
     data.frame(call_text = call_text,
               replacement = paste0(fn_name, "(", new_args, ")"),
-              redirected_name = hit$redirected, line = line)
+              redirected_name = hit$redirected, target = hit$target, line = line)
   })
   rows <- Filter(Negate(is.null), rows)
   if (length(rows) == 0) return(empty)
@@ -5296,6 +5305,28 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
          sprintf(" Setting %s in the code itself solves this.", paste(fix, collapse = " or ")))
 }
 
+# Which write calls leave the package: `wr` is a .repro_redirect_writes() result
+# and `run_dir` the folder the script runs from, from the top. A write to an
+# absolute path or to `~` leaves it; a relative path is counted from `run_dir`,
+# and leaves only when it ends above the top. Every path with "../" counted as
+# leaving, so "../data/clean.csv" written from code/ went to output/, and a
+# later script reading data/clean.csv found an old copy or nothing (#759). A
+# built path or a variable is judged by its first quoted part that holds a folder.
+.repro_write_leaves <- function(wr, run_dir = ".") {
+  vapply(seq_len(nrow(wr)), function(k) {
+    p <- wr$target[k]
+    if (is.na(p)) {
+      q <- regmatches(wr$call_text[k], gregexpr("[\"'][^\"'\n]*[/\\\\][^\"'\n]*[\"']", wr$call_text[k]))[[1]]
+      if (!length(q)) return(FALSE)
+      p <- gsub("^[\"']|[\"']$", "", q[[1]])
+    }
+    p <- gsub("\\\\", "/", p)
+    if (grepl("^([A-Za-z]:/|/|~)", p)) return(TRUE)
+    if (!grepl("^\\.\\./", p)) return(FALSE)
+    is.na(.repro_norm_rel(if (run_dir %in% c(".", "")) p else file.path(run_dir, p)))
+  }, logical(1))
+}
+
 # Make the folders of the relative paths in write calls, counted from where the
 # script runs. Never above the sandbox. `wr` is a .repro_redirect_writes() result.
 # A folder held in a variable that a write call uses counts too, given the
@@ -5394,8 +5425,9 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
 #'   before.
 #' @param writes_in_place if `TRUE` (the package layout), a write stays where
 #'   the code puts it, so a later script finds the file where it expects it;
-#'   only a write to an absolute path or out of the package is redirected to
-#'   `output/`. A quoted relative path whose folder exists from the script's
+#'   only a write to an absolute path or out of the package (a relative path
+#'   that, counted from the folder the script runs from, ends above the top) is
+#'   redirected to `output/`. A quoted relative path whose folder exists from the script's
 #'   own folder (or its `.Rproj` folder) but not from the top is first
 #'   rewritten to its path from the top, for reads and writes alike.
 #'   `FALSE` (default) redirects every write, as before.
@@ -5421,6 +5453,8 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
 #'   because they lay under the folder of a removed `setwd()`, as
 #'   "before -> after", joined by "; "; see `.repro_strip_setwd_folder()`),
 #'   `setwd_paths` (comma-joined paths those calls named, for the warning),
+#'   `writes_redirected` (the writes sent to `output/`, as "before -> after",
+#'   joined by "; "),
 #'   `family_replaced` (count of `family =`/`base_family =` named-font
 #'   arguments replaced with `"sans"`, so a plot call does not fail with
 #'   "invalid font type" for a font not registered on the machine running the
@@ -5505,22 +5539,24 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
     # In the package layout a write stays where the code puts it, so a later
     # script reads the file where it expects it; only a write to an absolute
     # path (the author's computer) or out of the package goes to output/.
-    if (isTRUE(writes_in_place) && nrow(wr) > 0) {
-      outside <- grepl("[\"']([A-Za-z]:[/\\\\]|/|~|\\.\\.[/\\\\])", wr$call_text, perl = TRUE)
-      wr <- wr[outside, , drop = FALSE]
-    }
+    if (isTRUE(writes_in_place) && nrow(wr) > 0)
+      wr <- wr[.repro_write_leaves(wr, run_dir), , drop = FALSE]
     # A write stays in place, so a folder the deposit lacks must exist: an empty
     # output folder is often not deposited, and the write stopped (#568, item 20).
     if (isTRUE(writes_in_place)) .repro_make_write_folders(all_wr, root, run_dir, txt)
+    writes_redirected <- character(0)
     if (nrow(wr) > 0) {
       joined_txt <- paste(txt, collapse = "\n")
+      # output/ is at the root, so from a folder below it the path goes up first
+      ups <- if (run_dir == ".") "" else strrep("../", length(strsplit(run_dir, "/", fixed = TRUE)[[1]]))
       for (k in seq_len(nrow(wr))) {
-        # output/ is at the root, so from a folder below it the path goes up first
-        ups <- if (run_dir == ".") "" else strrep("../", length(strsplit(run_dir, "/", fixed = TRUE)[[1]]))
         repl <- gsub("{{REPRO_OUTPUT}}", paste0(ups, "output/"), wr$replacement[k], fixed = TRUE)
         joined_txt <- .repro_replace_call(joined_txt, wr$call_text[k], repl, all = FALSE)
       }
       txt <- strsplit(joined_txt, "\n", fixed = TRUE)[[1]]
+      # recorded for `$modifications`, which did not list a redirected write (#759)
+      writes_redirected <- sprintf("%s -> %s", ifelse(is.na(wr$target), wr$redirected_name, wr$target),
+                                   paste0(ups, "output/", wr$redirected_name))
     }
 
     # Replace setwd() lines so they cannot override the sandbox wd. Record
@@ -5628,6 +5664,7 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
                setwd_folder_removed = paste(under_setwd$paths, collapse = "; "),
                setwd_paths = paste(setwd_paths, collapse = ", "),
                lib_loc_removed = paste(lib_loc$paths, collapse = "; "),
+               writes_redirected = paste(writes_redirected, collapse = "; "),
                family_replaced = family_n,
                family_detail = paste(
                  sprintf("%s -> \"sans\"", family_matches), collapse = "; "),
@@ -5899,8 +5936,9 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
 
 # The modifications rows for the Windows paths repro_write_scripts() changed, one
 # per path, and for the paths it made relative to the working folder because
-# they lay under the folder of a removed setwd() (`path_rewrite`, #578, item 3);
-# NULL when there were none.
+# they lay under the folder of a removed setwd() (`path_rewrite`, #578, item 3),
+# and for the writes it sent to output/ (`write_redirected`, #759); NULL when
+# there were none.
 .repro_slash_rows <- function(run_tbl) {
   if (is.null(run_tbl) || !nrow(run_tbl)) return(NULL)
   rows_of <- function(col, type, detail) {
@@ -5913,7 +5951,9 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
   }
   out <- dplyr::bind_rows(
     rows_of("setwd_folder_removed", "path_rewrite", \(p) paste(p, "(under the folder of a removed setwd())")),
-    rows_of("slashes_fixed", "windows_path", \(p) sprintf("%s -> %s", p, gsub("\\\\\\\\", "/", p))))
+    rows_of("slashes_fixed", "windows_path", \(p) sprintf("%s -> %s", p, gsub("\\\\\\\\", "/", p))),
+    # a write sent to output/ was not listed (#759)
+    rows_of("writes_redirected", "write_redirected", identity))
   if (!nrow(out)) NULL else out
 }
 

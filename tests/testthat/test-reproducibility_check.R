@@ -5146,3 +5146,56 @@ test_that(".repro_install_error_rows gives every package as not installed (P2-16
   expect_equal(out$category, c("install_error", "install_error"))
   expect_match(out$message, "the installation stopped on our side: no Docker", fixed = TRUE)
 })
+
+test_that(".repro_redirect_writes takes a variable for a path only when it is given one (#759)", {
+  # `processed_data <- read.csv("../data/raw.csv")` made processed_data a path
+  # variable, so the data frame in the write call was replaced by the output
+  # path, and the file written held that text
+  code <- c('processed_data <- read.csv("../data/raw.csv")',
+            'processed_data$z <- processed_data$x + processed_data$y',
+            'write.csv(processed_data, "../data/clean.csv", row.names = FALSE)')
+  res <- .repro_redirect_writes(code, "R")
+  expect_equal(res$replacement,
+               'write.csv(processed_data, "{{REPRO_OUTPUT}}clean.csv", row.names = FALSE)')
+  expect_equal(res$target, "../data/clean.csv")
+  # a quoted string or a built path still makes a path variable
+  res <- .repro_redirect_writes(c('out <- "results/a.csv"', 'f <- paste0("results/", id, ".rds")',
+                                  'write.csv(d, out)', 'saveRDS(d, f)'), "R")
+  expect_equal(res$redirected_name, c("out.csv", "f.rds"))
+  expect_true(all(is.na(res$target)))
+  res <- .repro_redirect_writes(c('df = pd.read_csv("../data/raw.csv")', 'df.to_csv("../data/clean.csv")'), "Python")
+  expect_equal(res$replacement, 'to_csv("{{REPRO_OUTPUT}}clean.csv")')
+})
+
+test_that(".repro_write_leaves counts a relative write from the script's folder (#759)", {
+  wr <- .repro_redirect_writes(c('write.csv(d, "../data/clean.csv")', 'write.csv(d, "../../elsewhere.csv")',
+                                 'write.csv(d, "C:/Users/a/x.csv")', 'write.csv(d, "~/x.csv")',
+                                 'write.csv(d, "out/x.csv")', 'ggsave(paste0("../figs/", n, ".png"))',
+                                 'ggsave(paste0("../../figs/", n, ".png"))'), "R")
+  expect_equal(.repro_write_leaves(wr, "code"), c(FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE))
+  expect_equal(.repro_write_leaves(wr, "."), c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE))
+  expect_equal(.repro_write_leaves(wr, "a/b"), c(FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE))
+})
+
+test_that("repro_write_scripts keeps a write to ../ inside the package and lists the redirected ones (#759)", {
+  root <- withr::local_tempdir()
+  code <- list(clean.R = c('d <- read.csv("../data/raw.csv")',
+                           'write.csv(d, "../data/clean.csv", row.names = FALSE)',
+                           'write.csv(d, "../../elsewhere.csv")',
+                           'saveRDS(d, "/home/author/d.rds")'))
+  rw <- list(clean.R = repro_rewrite_paths(code$clean.R, "clean.R", NULL))
+  out <- repro_write_scripts(code, rw, NULL, root, writes_in_place = TRUE,
+                             script_paths = "code/clean.R", run_dirs = "code")
+  txt <- readLines(file.path(root, "code", "clean.R"))
+  expect_equal(txt[2], 'write.csv(d, "../data/clean.csv", row.names = FALSE)')
+  expect_equal(txt[3], 'write.csv(d, "../output/elsewhere.csv")')
+  expect_equal(txt[4], 'saveRDS(d, "../output/d.rds")')
+  expect_equal(out$writes_redirected,
+               "../../elsewhere.csv -> ../output/elsewhere.csv; /home/author/d.rds -> ../output/d.rds")
+  rows <- .repro_slash_rows(out)
+  expect_equal(rows$change_type, c("write_redirected", "write_redirected"))
+  expect_equal(rows$detail, c("../../elsewhere.csv -> ../output/elsewhere.csv", "/home/author/d.rds -> ../output/d.rds"))
+  # a write at the top of a package is judged from there
+  out <- repro_write_scripts(code, rw, NULL, root, writes_in_place = TRUE)
+  expect_match(readLines(file.path(root, "clean.R"))[2], 'write.csv(d, "output/clean.csv"', fixed = TRUE)
+})

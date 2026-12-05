@@ -64,8 +64,9 @@ before.}
 
 \item{writes_in_place}{if \code{TRUE} (the package layout), a write stays where
 the code puts it, so a later script finds the file where it expects it;
-only a write to an absolute path or out of the package is redirected to
-\verb{output/}. A quoted relative path whose folder exists from the script's
+only a write to an absolute path or out of the package (a relative path
+that, counted from the folder the script runs from, ends above the top) is
+redirected to \verb{output/}. A quoted relative path whose folder exists from the script's
 own folder (or its \code{.Rproj} folder) but not from the top is first
 rewritten to its path from the top, for reads and writes alike.
 \code{FALSE} (default) redirects every write, as before.}
@@ -96,6 +97,8 @@ one name per call, joined by "; "; see \code{.repro_replace_screen_calls()}),
 because they lay under the folder of a removed \code{setwd()}, as
 "before -> after", joined by "; "; see \code{.repro_strip_setwd_folder()}),
 \code{setwd_paths} (comma-joined paths those calls named, for the warning),
+\code{writes_redirected} (the writes sent to \verb{output/}, as "before -> after",
+joined by "; "),
 \code{family_replaced} (count of \verb{family =}/\verb{base_family =} named-font
 arguments replaced with \code{"sans"}, so a plot call does not fail with
 "invalid font type" for a font not registered on the machine running the

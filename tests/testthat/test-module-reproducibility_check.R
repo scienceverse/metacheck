@@ -2031,3 +2031,28 @@ test_that("`modifications` lists only the paths that were changed, as paths_rewr
   expect_equal(unique(rw$detail), "\"C:/Users/author/project/data/other.csv\" -> \"data/other.csv\"")
   expect_equal(nrow(rw), sum(mo$table$paths_rewritten))
 })
+
+test_that("execute = TRUE: a cleaning script in code/ writes into data/, and the write is kept there (#759)", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  root <- withr::local_tempdir()
+  dir.create(file.path(root, "code")); dir.create(file.path(root, "data"))
+  writeLines(c("x,y", "1,2", "3,4"), file.path(root, "data", "raw.csv"))
+  writeLines(c('processed_data <- read.csv("../data/raw.csv")',
+               'processed_data$z <- processed_data$x + processed_data$y',
+               'write.csv(processed_data, "../data/clean.csv", row.names = FALSE)',
+               'write.csv(processed_data, "../../outside.csv", row.names = FALSE)'),
+             file.path(root, "code", "clean.R"))
+  mo <- suppressMessages(module_run(NULL, "reproducibility_check", local_path = root,
+                                    execute = TRUE, keep_sandbox = TRUE, timeout = 60))
+  expect_equal(mo$run_results$outcome, "ran_ok")
+  # the data frame stays the data frame, and the write inside the package stays
+  expect_equal(readLines(file.path(mo$sandbox, "code", "clean.R"))[3:4],
+               c('write.csv(processed_data, "../data/clean.csv", row.names = FALSE)',
+                 'write.csv(processed_data, "../output/outside.csv", row.names = FALSE)'))
+  expect_equal(read.csv(file.path(mo$sandbox, "data", "clean.csv"))$z, c(3, 7))
+  expect_equal(read.csv(file.path(mo$sandbox, "output", "outside.csv"))$z, c(3, 7))
+  # the redirected write is listed, a path that stays the same is not
+  expect_equal(mo$modifications$change_type, "write_redirected")
+  expect_equal(mo$modifications$detail, "../../outside.csv -> ../output/outside.csv")
+})
