@@ -60,7 +60,8 @@ aspredicted_links <- function(paper) {
 #'   preregistration already looked up (see [repo_info_cache_clear()])
 #'   instead of asking again. Off by default.
 #'
-#' @returns a data frame of information
+#' @returns a data frame of information; the column `error` gives the
+#'   reason a record could not be read, and is `NA` for a record that was read
 #' @export
 #' @examples
 #' \donttest{
@@ -117,7 +118,8 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
 
   # the records joined to the links as given, so repeated links and the
   # other columns of a table come back
-  data <- .info_links_join(input, do.call(dplyr::bind_rows, id_info),
+  # (`error` is always a column: NA for a record that was read)
+  data <- .info_links_join(input, .info_error_col(do.call(dplyr::bind_rows, id_info)),
                            "ap_url", ".ap")
 
   message("...AsPredicted retrieval complete!")

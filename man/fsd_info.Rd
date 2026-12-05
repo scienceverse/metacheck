@@ -20,7 +20,8 @@ same study instead of re-querying FSD (see \code{\link[=repo_info_cache_clear]{r
 default \code{FALSE}}
 }
 \value{
-a data frame of information
+a data frame of information; the column \code{error} gives the
+reason a record could not be read, and is \code{NA} for a record that was read
 }
 \description{
 Lists a Finnish Social Science Data Archive study's title, DOI, access

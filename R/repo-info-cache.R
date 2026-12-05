@@ -111,6 +111,17 @@ repo_info_cache_clear <- function() {
   TRUE
 }
 
+# The records of an *_info() function with the column `error` that every
+# such function returns: NA for a record that was read. The single-record
+# functions add `error` only after a failure, so a call in which nothing
+# failed had no such column, and callers had to test for its presence.
+.info_error_col <- function(info) {
+  if (is.data.frame(info) && !"error" %in% names(info)) {
+    info$error <- rep(NA_character_, nrow(info))
+  }
+  info
+}
+
 # The part zenodo_info(), reshare_info() and mendeley_info() share: from the
 # links given to one row per link with the record's information.
 #

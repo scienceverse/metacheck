@@ -19,7 +19,8 @@ preregistration already looked up (see \code{\link[=repo_info_cache_clear]{repo_
 instead of asking again. Off by default.}
 }
 \value{
-a data frame of information
+a data frame of information; the column \code{error} gives the
+reason a record could not be read, and is \code{NA} for a record that was read
 }
 \description{
 With a ResearchBox API key set (see \code{\link[=rbox_token]{rbox_token()}}), each preregistration

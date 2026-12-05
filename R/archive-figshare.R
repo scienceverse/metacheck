@@ -602,7 +602,8 @@ figshare_links <- function(paper) {
 #'   already looked up (see [repo_info_cache_clear()]) instead of re-querying the
 #'   API. Off by default.
 #'
-#' @returns a data frame of information
+#' @returns a data frame of information; the column `error` gives the
+#'   reason a record could not be read, and is `NA` for a record that was read
 #' @export
 #' @examples
 #' \donttest{
@@ -776,7 +777,8 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     }
   }
 
-  info <- do.call(dplyr::bind_rows, id_info)
+  # (`error` is always a column: NA for a record that was read)
+  info <- .info_error_col(do.call(dplyr::bind_rows, id_info))
 
   data <- table |>
     dplyr::left_join(ids, by = "figshare_url") |>

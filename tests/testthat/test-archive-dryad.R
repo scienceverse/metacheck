@@ -313,6 +313,35 @@ test_that("*_info() takes a list of links, as zenodo_info() does (A2-8)", {
   }
 })
 
+test_that("*_info() always has the column error, NA for a record that was read (A1-19a)", {
+  # OSF, ResearchBox, AsPredicted, FSD and Figshare had the column only when
+  # a record had failed; CKAN, CRAN, ICPSR and Zenodo always had it
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    rbox_token = function(...) "",
+    .aspredicted_warn_if_no_key = function() NULL,
+    .osf_info = function(osf_id, ...) data.frame(osf_id = osf_id, name = "P", osf_type = "nodes"),
+    .rbox_info = function(rb_url, ...) data.frame(rb_url = rb_url, RB_license = "CC0-1.0"),
+    .aspredicted_info = function(ap_url, ...) data.frame(ap_url = ap_url, AP_authors = "A"),
+    .fsd_info = function(fsd_url, ...) data.frame(fsd_url = fsd_url, FSD_abstract = "x"),
+    .figshare_info = function(figshare_id, ...) data.frame(figshare_id = as.character(figshare_id), doi = "d"))
+  withr::local_options(metacheck.osf.cache = FALSE)
+  links <- list(
+    osf_info = "https://osf.io/abcde",
+    rbox_info = "https://researchbox.org/801",
+    aspredicted_info = "https://aspredicted.org/ve2qn.pdf",
+    fsd_info = "https://services.fsd.tuni.fi/catalogue/FSD2653",
+    figshare_info = "https://figshare.com/articles/dataset/x/123456")
+  for (f in names(links)) {
+    info <- suppressMessages(get(f)(links[[f]]))
+    expect_true("error" %in% names(info), label = f)
+    expect_identical(info$error, NA_character_, label = f)
+    # also for a table of links
+    info <- suppressMessages(get(f)(data.frame(href = c(links[[f]], NA), extra = 1:2)))
+    expect_identical(info$error, c(NA_character_, NA_character_), label = f)
+  }
+})
+
 test_that("a stored Dryad listing from before the paging fix is fetched again (#506)", local({
   withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
   doi <- "10.5061/dryad.m8j17"

@@ -30,7 +30,8 @@ already looked up (see \code{\link[=repo_info_cache_clear]{repo_info_cache_clear
 API. Off by default.}
 }
 \value{
-a data frame of information
+a data frame of information; the column \code{error} gives the
+reason a record could not be read, and is \code{NA} for a record that was read
 }
 \description{
 Retrieve info from Figshare by URL

@@ -179,7 +179,9 @@ osf_cache_clear <- function() {
 #'   a folder already started is listed in full, with its retries, so the count
 #'   can end a little above the limit. Default `Inf` (no limit).
 #'
-#' @returns a data frame of information. With `recursive = TRUE`, a folder or
+#' @returns a data frame of information; the column `error` gives the reason
+#'   a link could not be read, and is `NA` for a link that was read. With
+#'   `recursive = TRUE`, a folder or
 #'   component the OSF refused or sent back short (as it does under load) is
 #'   asked for once more, after 30 seconds; when it still fails, the result
 #'   has a column `listing_short` (`TRUE`), with a warning: files in that
@@ -237,6 +239,8 @@ osf_info <- function(osf_url, id_col = 1,
         hit <- done
         .repo_info_cache_put("osf_listing", disk_key, hit)
       }
+      # a listing stored before `error` was always a column
+      hit <- .info_error_col(hit)
       if (!is.null(pb)) pb$tick(0, list(what = "OSF listing (cached)"))
       if (use_cache) assign(cache_key, hit, envir = .osf_listing_cache)
       return(hit)
@@ -282,6 +286,8 @@ osf_info <- function(osf_url, id_col = 1,
   if (!"project" %in% colnames(info)) {
     info$project <- rep(NA_character_, nrow(info))
   }
+  # `error` is always a column: NA for a link that was read
+  info <- .info_error_col(info)
 
   # reduplicate and add original table info
   by <- stats::setNames("osf_url", id_col_name)

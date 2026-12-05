@@ -418,7 +418,8 @@ rbox_token <- function(token = NULL) {
 #'   looked up (see [repo_info_cache_clear()]) instead of asking ResearchBox
 #'   again. Off by default.
 #'
-#' @returns a data frame of information
+#' @returns a data frame of information; the column `error` gives the
+#'   reason a record could not be read, and is `NA` for a record that was read
 #' @export
 #' @examples
 #' \donttest{
@@ -479,7 +480,8 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   # the records joined to the links as given, so repeated links and the
   # other columns of a table come back
-  data <- .info_links_join(input, do.call(dplyr::bind_rows, id_info),
+  # (`error` is always a column: NA for a record that was read)
+  data <- .info_links_join(input, .info_error_col(do.call(dplyr::bind_rows, id_info)),
                            "rb_url", ".rb")
 
   paste0("...ResearchBox retrieval complete!") |>
