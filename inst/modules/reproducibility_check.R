@@ -1168,7 +1168,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
 
     # the same columns and elements as for a paper with code (see the end of this
     # function), so the results of several papers can be stacked: nothing was
-    # run, so the counts of the run are NA here and 0 after na_replace
+    # run, so the counts of the run are NA, and stay NA (see na_replace below)
     run_counts <- .repro_run_counts(NULL)
     resp <- list(
       table = data.frame(),
@@ -1180,10 +1180,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         repro_tests_reported = if (!is.null(em$summary)) em$summary$n_tests else NA_integer_,
         repro_tests_matched  = if (!is.null(em$summary)) em$summary$n_found else NA_integer_
       ), run_counts),
+      # the counts of the run are not in this list: "not run" stays NA in the
+      # table of several papers, and is never shown as 0 scripts (P2-14)
       na_replace = c(repro_code_n = 0, repro_runnable = 0,
-                     repro_missing_inputs = 0, repro_deps = 0,
-                     repro_ran_ok = 0,
-                     stats::setNames(rep(0, ncol(run_counts)), names(run_counts))),
+                     repro_missing_inputs = 0, repro_deps = 0),
       traffic_light = tl,
       summary_text = summary_text,
       # Even a no-R-code paper can have self-reproducible JASP/jamovi output —
@@ -4060,9 +4060,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   ## ── Combine R + Python results ────────────────────────────────────────────
   # One shared row per paper (not one row per language) — see this module's
   # own development brief for the exact rule: sum the per-language counts,
-  # treating NA as 0 EXCEPT when BOTH sides are NA (matching na_replace's own
-  # semantics for repro_ran_ok, the one column that can genuinely be NA on
-  # both sides at once -- execute = FALSE).
+  # treating NA as 0 EXCEPT when BOTH sides are NA: repro_ran_ok is NA on
+  # both sides at once when nothing was run (execute = FALSE), and stays NA.
   na_sum <- function(a, b) {
     if (is.na(a) && is.na(b)) return(NA_integer_)
     (if (is.na(a)) 0L else a) + (if (is.na(b)) 0L else b)
@@ -4177,10 +4176,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   out <- list(
     table = table,
     summary_table = summary_table,
+    # the counts of the run are not in this list: "not run" stays NA in the
+    # table of several papers, and is never shown as 0 scripts (P2-14)
     na_replace = c(repro_code_n = 0, repro_runnable = 0,
-                   repro_missing_inputs = 0, repro_deps = 0,
-                   repro_ran_ok = 0,
-                   stats::setNames(rep(0, ncol(run_counts)), names(run_counts))),
+                   repro_missing_inputs = 0, repro_deps = 0),
     traffic_light = tl,
     report = report,
     summary_text = summary_text,

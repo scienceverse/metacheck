@@ -55,9 +55,17 @@ test_that("a paper without code gets the same summary columns and elements as a 
   b <- run(no_code)
   expect_equal(names(b$summary_table), names(a$summary_table))
   expect_setequal(names(b), names(a))
-  # stacked, a paper without code has 0 where a paper whose code was not run has 0
+  # nothing was run for either paper: the counts of the run are missing for
+  # both, and are not shown as 0 scripts (P2-14)
   expect_equal(b$summary_table$repro_ran_ok, a$summary_table$repro_ran_ok)
   expect_equal(b$summary_table$repro_scripts_n, a$summary_table$repro_scripts_n)
+  expect_true(is.na(a$summary_table$repro_ran_ok))
+  expect_true(is.na(a$summary_table$repro_scripts_n))
+  expect_true(is.na(b$summary_table$repro_ran_ok))
+  expect_true(is.na(b$summary_table$repro_scripts_n))
+  # what was counted without running is a number
+  expect_equal(a$summary_table$repro_code_n, 1)
+  expect_equal(b$summary_table$repro_code_n, 0)
   expect_equal(nrow(b$modifications), 0)
 })
 
