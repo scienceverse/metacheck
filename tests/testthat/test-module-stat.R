@@ -311,3 +311,29 @@ test_that("stat_check without statistics gives every paper of a list a summary r
   mo <- module_run(paperlist(p1, p2), "stat_check")
   expect_equal(mo$summary_table$paper_id, c("a", "b"))
 })
+
+test_that("stat_check and stat_effect_size without tests give every paper its counts as 0 (M-12)", {
+  p1 <- test_paper("no stats"); p1$paper_id <- "a"
+  p2 <- test_paper("none"); p2$paper_id <- "b"
+  pl <- paperlist(p1, p2)
+
+  mo <- module_run(pl, "stat_check")
+  expect_equal(mo$summary_table$paper_id, c("a", "b"))
+  expect_equal(mo$summary_table$statcheck_found, c(0L, 0L))
+  expect_equal(mo$summary_table$statcheck_errors, c(0L, 0L))
+  expect_equal(mo$summary_table$statcheck_decision_errors, c(0L, 0L))
+
+  # a list of papers gave a table without any column
+  mo <- module_run(pl, "stat_effect_size")
+  expect_equal(mo$summary_table$paper_id, c("a", "b"))
+  expect_equal(mo$summary_table$ttests_with_es, c(0L, 0L))
+  expect_equal(mo$summary_table$ttests_without_es, c(0L, 0L))
+  expect_equal(mo$summary_table$Ftests_with_es, c(0L, 0L))
+  expect_equal(mo$summary_table$Ftests_without_es, c(0L, 0L))
+
+  # the same columns as for a paper with tests
+  with_tests <- module_run(demopaper(), "stat_effect_size")$summary_table
+  expect_equal(names(mo$summary_table), names(with_tests))
+  with_tests <- module_run(demopaper(), "stat_check")$summary_table
+  expect_equal(names(module_run(pl, "stat_check")$summary_table), names(with_tests))
+})

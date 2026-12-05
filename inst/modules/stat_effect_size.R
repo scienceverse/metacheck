@@ -658,7 +658,12 @@ stat_effect_size <- function(paper) {
     msg <- "No t-tests or F-tests were detected."
     return(list(
       table = data.frame(),
-      summary_table = data.frame(paper_id = paper$paper_id),
+      # one row per paper with its counts as 0: a list of papers has no
+      # $paper_id, so the table had no column at all
+      summary_table = .per_paper_table(paper, ttests_with_es = 0L,
+                                       ttests_without_es = 0L,
+                                       Ftests_with_es = 0L,
+                                       Ftests_without_es = 0L),
       na_replace = 0,
       traffic_light = "na",
       summary_text = msg,
