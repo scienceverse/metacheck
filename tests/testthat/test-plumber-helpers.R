@@ -112,6 +112,24 @@ test_that("the /check module pipeline yields a JSON-serializable result", {
   expect_silent(jsonlite::toJSON(view, auto_unbox = TRUE))
 })
 
+test_that("/module runs a module as /check does, and keeps its extra fields (R-3)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  # a module that names a package in @import and returns an extra field
+  out <- run_module(paper, test_path("modules", "no_error.R"))
+  mo <- module_run(paper, test_path("modules", "no_error.R"))
+  # the fields of /check, with the same values
+  for (f in c("module", "title", "table", "summary_table", "summary_text",
+              "report", "traffic_light")) {
+    expect_equal(out[[f]], json_safe(mo[[f]]))
+  }
+  # the module's own extra field stays; the copy of the paper is left out
+  expect_equal(out$na_replace, 0)
+  expect_false(any(c("paper", "prev_outputs") %in% names(out)))
+  expect_null(attr(out, "class"))
+  expect_silent(jsonlite::toJSON(out, auto_unbox = TRUE))
+})
+
 test_that("render_report_html renders HTML from real module outputs", {
   skip_if_not(exists("demopaper"), "metacheck not loaded")
   skip_if_not(nzchar(Sys.which("quarto")), "quarto CLI not available")

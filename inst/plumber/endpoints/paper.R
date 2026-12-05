@@ -155,12 +155,6 @@ function(req, res) {
             NULL
         },
         handler = function(paper, mp, request_id) {
-            # Dynamically source and run the (whitelisted) module
-            module_path <- system.file("modules", paste0(mp$name, ".R"), package = "metacheck")
-            if (module_path == "") {
-                return(error_response(res, 500, paste0("Module file for '", mp$name, "' not found.")))
-            }
-
             # The sender's own API keys (fields key_github, key_osf, ...) take
             # the place of the server's keys (environment variables) for this
             # request only: set as options, and restored when it ends.
@@ -170,18 +164,12 @@ function(req, res) {
             old <- metacheck::api_keys_use(keys, shared = TRUE)
             on.exit(options(old), add = TRUE)
 
-            source(module_path, local = TRUE)
-            if (!exists(mp$name)) {
-                return(error_response(res, 500, paste0("Module '", mp$name, "' does not define a '", mp$name, "' function.")))
-            }
-
+            # Run the (whitelisted) module through module_run(), as /check
+            # does (run_module(), utils/helpers.R). It also strips S3 classes
+            # jsonlite can't encode (e.g. `ellmer_output` columns from LLM
+            # modules) before the response is serialized.
             tryCatch(
-                {
-                    result <- get(mp$name)(paper)
-                    # Strip S3 classes jsonlite can't encode (e.g. `ellmer_output`
-                    # columns from LLM modules) before the response is serialized.
-                    json_safe(result)
-                },
+                run_module(paper, mp$name),
                 error = function(e) {
                     error_response(res, 500, paste0("Error running module '", mp$name, "': ", e$message))
                 }

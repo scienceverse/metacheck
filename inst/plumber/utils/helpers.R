@@ -294,3 +294,23 @@ render_report_html <- function(module_output, paper, request_id = "") {
     }
   )
 }
+
+
+#' Run one module for the /module endpoint
+#'
+#' The module is run with `module_run()`, as `/check` and `report()` run it:
+#' the packages the module names in `@import` are attached, API keys a module
+#' read from a file are removed from its result, and the result has the same
+#' fields as in `/check` (module, title, table, summary_table, summary_text,
+#' report, traffic_light), followed by the module's own extra fields. (The
+#' module's function was called directly before, which did none of this, so
+#' a module could stop with "could not find function".) The copy of the paper
+#' that `module_run()` adds is left out.
+#'
+#' @param paper the paper object (`scivrs_paper`)
+#' @param name the module's name
+#' @return a plain list that can be written as JSON
+run_module <- function(paper, name) {
+  result <- unclass(metacheck::module_run(paper, name))
+  json_safe(result[setdiff(names(result), c("paper", "prev_outputs"))])
+}
