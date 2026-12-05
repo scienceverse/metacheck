@@ -206,11 +206,15 @@ report <- function(paper,
 
   ## check if the output_file is valid
   # so the modules don't run then failure
-  tryCatch(suppressWarnings(write("test", output_file)),
+  # the file is opened and closed without writing: a word written here stayed
+  # behind as the report when rendering failed, and replaced an older report
+  existed <- file.exists(output_file)
+  tryCatch(close(suppressWarnings(file(output_file, open = "a"))),
     error = \(e) {
       stop("The output_file is not a valid path.", call. = FALSE)
     }
   )
+  if (!existed) unlink(output_file)
 
   ## check paper has required things
   if (!"scivrs_paper" %in% class(paper)) {

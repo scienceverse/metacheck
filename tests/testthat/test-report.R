@@ -32,6 +32,13 @@ test_that("errors", {
   expect_no_error(rep <- report(paper, modules, output_file, ok_output_format))
   save_path <- attr(rep, "save_path")
   expect_equal(save_path, output_file)
+
+  # checking the path leaves an existing file as it was (R-2)
+  kept <- withr::local_tempfile(fileext = ".html")
+  writeLines("an older report", kept)
+  expect_error(report(bad_paper, modules, kept, "html"),
+               "The paper argument must be a paper object")
+  expect_equal(readLines(kept), "an older report")
 })
 
 test_that("rendering error", {
@@ -48,6 +55,8 @@ test_that("rendering error", {
   exp <- sub("html$", "qmd", output_file)
   save_path <- attr(rep, "save_path")
   expect_equal(save_path, exp)
+  # no file is left at the place of the report that was not made (R-2)
+  expect_false(file.exists(output_file))
   # browseURL(report_file)
 })
 
