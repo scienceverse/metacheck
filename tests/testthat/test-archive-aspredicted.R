@@ -361,6 +361,30 @@ test_that("cache = TRUE reuses a preregistration already read", {
   expect_equal(calls, 2)
 })
 
+test_that("aspredicted_info takes a progress bar, as the other *_info() functions (A1-19d)", {
+  withr::local_options(metacheck.researchbox.token = "test-token")
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    .aspredicted_info_api = function(ap_url) data.frame(ap_url = ap_url, title = "A"))
+  url <- "https://aspredicted.org/abcd1.pdf"
+  shown <- character(0)
+  bar <- list(tick = function(len = 1, tokens = list()) shown <<- c(shown, tokens$what))
+  # with a progress bar the texts are shown on it, and are no messages
+  msgs <- testthat::capture_messages(info <- aspredicted_info(url, wait = 0, pb = bar))
+  expect_equal(length(msgs), 0)
+  expect_equal(shown, c("Starting AsPredicted retrieval for 1 file...",
+                        paste0("* Retrieving info from ", url, "..."),
+                        "...AsPredicted retrieval complete!"))
+  expect_equal(info$title, "A")
+  # no valid link
+  shown <- character(0)
+  expect_no_message(aspredicted_info(NA_character_, pb = bar))
+  expect_equal(shown, "No valid AsPredicted links")
+  # without one they are messages, as before
+  expect_message(aspredicted_info(url, wait = 0), "Starting AsPredicted retrieval for 1 file")
+  expect_message(aspredicted_info(url, wait = 0), "Retrieving info from")
+})
+
 test_that("without a ResearchBox key, a message says so once per session", {
   withr::local_options(metacheck.researchbox.token = "",
                        metacheck.aspredicted_key.notified = NULL)

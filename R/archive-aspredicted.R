@@ -59,6 +59,8 @@ aspredicted_links <- function(paper) {
 #' @param cache if `TRUE`, reuse a previously cached result for a
 #'   preregistration already looked up (see [repo_info_cache_clear()])
 #'   instead of asking again. Off by default.
+#' @param pb a progress bar passed from another function. When one is given,
+#'   the progress texts are shown on it; without one they are messages
 #'
 #' @returns a data frame of information; the column `error` gives the
 #'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
@@ -71,10 +73,16 @@ aspredicted_links <- function(paper) {
 #'   aspredicted_info("https://aspredicted.org/blind.php?x=nq4xa3")
 #' }
 #' }
-aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
+aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE, pb = NULL) {
   # aspredicted.org is only needed when its pages are read
   if (!nzchar(rbox_token()) && !online("aspredicted.org")) {
     stop("AsPredicted.org seems to be offline")
+  }
+
+  # the progress texts go to the caller's progress bar when one is given
+  # (as in the other *_info() functions) and are messages otherwise
+  say <- function(...) {
+    if (is.null(pb)) message(...) else pb$tick(0, tokens = list(what = paste0(...)))
   }
 
   # a vector or a table of links (.info_links_input())
@@ -82,12 +90,12 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
   valid_ids <- input$valid
 
   if (length(valid_ids) == 0) {
-    message("No valid AsPredicted links")
+    say("No valid AsPredicted links")
     return(input$table)
   }
 
   # iterate over valid IDs
-  message(
+  say(
     "Starting AsPredicted retrieval for ",
     length(valid_ids), " file",
     ifelse(length(valid_ids) == 1, "", "s"), "..."
@@ -109,7 +117,8 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
       id_info[[i]] <- cached
       next
     }
-    ap <- .aspredicted_info(u, page = !captcha)
+    ap <- if (is.null(pb)) .aspredicted_info(u, page = !captcha) else
+      .aspredicted_info(u, page = !captcha, pb = pb)
     if (grepl("captcha", ap$error %||% "", fixed = TRUE)) captcha <- TRUE
     if (identical(attr(ap, "route"), "page")) Sys.sleep(wait)
     attr(ap, "route") <- NULL
@@ -125,7 +134,7 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
   info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "AP_title")
   data <- .info_links_join(input, info, "ap_url", ".ap")
 
-  message("...AsPredicted retrieval complete!")
+  say("...AsPredicted retrieval complete!")
 
   return(data)
 }
@@ -156,12 +165,17 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
 #' @param ap_url an AsPredicted URL
 #' @param page if `FALSE`, the web page is not read when the API fails (after
 #'   AsPredicted asked for a captcha)
+#' @param pb a progress bar passed from another function; the progress texts
+#'   are shown on it when given, and are messages otherwise
 #'
 #' @returns a data frame of information; attribute `route` is `"api"` or
 #'   `"page"` when that was asked
 #' @keywords internal
-.aspredicted_info <- function(ap_url, page = TRUE) {
-  message("* Retrieving info from ", ap_url, "...")
+.aspredicted_info <- function(ap_url, page = TRUE, pb = NULL) {
+  say <- function(...) {
+    if (is.null(pb)) message(...) else pb$tick(0, tokens = list(what = paste0(...)))
+  }
+  say("* Retrieving info from ", ap_url, "...")
 
   path <- .ap_path(ap_url)
   if (is.na(path) || !nzchar(path)) {
@@ -176,8 +190,8 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
     info <- .aspredicted_info_api(ap_url)
     if (is.null(info$error)) return(structure(info, route = "api"))
     api_error <- info$error
-    message("- ResearchBox API: ", api_error,
-            if (page) "; reading the web page instead")
+    say("- ResearchBox API: ", api_error,
+        if (page) "; reading the web page instead")
   }
 
   if (!page) {

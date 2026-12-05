@@ -444,8 +444,10 @@ github_files <- function(repo, dir = "",
 #'   \item{\code{gated}}{logical; \code{TRUE} only when the repository could
 #'     not be listed at all (invalid/inaccessible, or a truncated tree)}
 #'   \item{\code{reason}}{character reason, or \code{NA}}
-#'   \item{\code{files}}{data.frame shaped like \code{github_files()} output,
-#'     or \code{NULL} when the tree could not be fetched}
+#'   \item{\code{files}}{data.frame shaped like \code{github_files()} output
+#'     (\code{repo}, \code{clean_repo}, \code{name}, \code{path},
+#'     \code{download_url}, \code{size}, \code{ext}, \code{type}), or
+#'     \code{NULL} when the tree could not be fetched}
 #'   \item{\code{default_branch}}{character}
 #'   \item{\code{license}}{character licence key, or NA}
 #'   \item{\code{info}}{list with the repository's \code{full_name},
@@ -575,7 +577,8 @@ github_tree_files <- function(repo) {
     repo, clean_repo, paths,
     raw_base = sprintf("https://raw.githubusercontent.com/%s/%s/",
                        clean_repo, default_branch),
-    size = vapply(blobs, \(x) x$size %empty_or% NA_real_, numeric(1)))
+    size = vapply(blobs, \(x) x$size %empty_or% NA_real_, numeric(1)),
+    keep_ext = TRUE)
 
   links <- if (length(link_paths)) {
     enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
@@ -594,13 +597,18 @@ github_tree_files <- function(repo) {
 # The table of files of a GitHub or GitLab tree listing: repo, clean_repo,
 # name, path, download_url, size and type (from metacheck::file_types, NA
 # for an extension that is not in it). `paths` are the files' paths,
-# `raw_base` the address their paths are added to, `size` their sizes.
-.tree_files_table <- function(repo, clean_repo, paths, raw_base, size = NA_real_) {
+# `raw_base` the address their paths are added to, `size` their sizes. With
+# `keep_ext`, the extension is kept as the column `ext` before `type`, where
+# github_files() has it: github_tree_files() gave `ext` only when it had to
+# list the repository folder by folder with github_files().
+.tree_files_table <- function(repo, clean_repo, paths, raw_base, size = NA_real_, keep_ext = FALSE) {
   if (length(paths) == 0) {
-    return(data.frame(
+    out <- data.frame(
       repo = character(0), clean_repo = character(0), name = character(0),
       path = character(0), download_url = character(0), size = numeric(0),
-      type = character(0)))
+      ext = character(0), type = character(0))
+    if (!keep_ext) out$ext <- NULL
+    return(out)
   }
   # each part of the path encoded (a space, "#", "?", "%" or "+" in a
   # folder or file name), the slashes kept; `path` and `name` stay as they
@@ -618,7 +626,7 @@ github_tree_files <- function(repo) {
     size = size)
   files_df$ext <- tolower(tools::file_ext(files_df$name))
   files_df <- dplyr::left_join(files_df, metacheck::file_types, by = "ext")
-  files_df$ext <- NULL
+  if (!keep_ext) files_df$ext <- NULL
   files_df
 }
 

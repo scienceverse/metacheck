@@ -4,7 +4,7 @@
 \alias{aspredicted_info}
 \title{Retrieve info from AsPredicted by URL}
 \usage{
-aspredicted_info(ap_url, id_col = 1, wait = 1, cache = FALSE)
+aspredicted_info(ap_url, id_col = 1, wait = 1, cache = FALSE, pb = NULL)
 }
 \arguments{
 \item{ap_url}{an AsPredicted URL, or a table containing them (e.g., as created by \code{aspredicted_links()})}
@@ -17,6 +17,9 @@ requests are spaced by ResearchBox's own limits)}
 \item{cache}{if \code{TRUE}, reuse a previously cached result for a
 preregistration already looked up (see \code{\link[=repo_info_cache_clear]{repo_info_cache_clear()}})
 instead of asking again. Off by default.}
+
+\item{pb}{a progress bar passed from another function. When one is given,
+the progress texts are shown on it; without one they are messages}
 }
 \value{
 a data frame of information; the column \code{error} gives the

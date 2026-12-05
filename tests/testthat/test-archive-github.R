@@ -208,6 +208,11 @@ test_that("github_tree_files lists a repo with API requests only, no github.com 
   expect_false(res$gated)
   expect_equal(res$license, "MIT")
   expect_equal(res$files$path, c("README.md", "R/a.R"))
+  # the extension is a column here too, as when the repository is listed
+  # folder by folder with github_files() (A1-19d)
+  expect_equal(res$files$ext, c("md", "r"))
+  expect_equal(names(res$files),
+               c("repo", "clean_repo", "name", "path", "download_url", "size", "ext", "type"))
   expect_equal(seen, c(
     "GET https://api.github.com/repos/owner/repo",
     "GET https://api.github.com/repos/owner/repo/git/trees/main?recursive=1"))
@@ -344,6 +349,29 @@ test_that("a file without a known extension has a missing type, not the word fil
                         .package = "httr2")
   files <- github_files("owner/repo")
   expect_equal(files$type[match(c("src", "LICENSE", "x.R"), files$name)], c("dir", NA, "code"))
+})
+
+test_that("github_tree_files has the column ext also when the tree request fails (A1-19d)", {
+  # the folder-by-folder listing of github_files() always had it
+  answers <- function(req) {
+    json <- function(x, status = 200L) httr2::response(
+      status, headers = list(`content-type` = "application/json"),
+      body = charToRaw(jsonlite::toJSON(x, auto_unbox = TRUE)))
+    if (grepl("/git/trees/", req$url)) return(json(list(message = "Server Error"), 500L))
+    if (grepl("/contents/", req$url)) {
+      return(json(list(list(name = "a.csv", path = "a.csv", type = "file", size = 1,
+                            download_url = "https://raw/a.csv"))))
+    }
+    if (grepl("^https://github.com/", req$url)) return(httr2::response(200L))
+    json(list(default_branch = "main"))
+  }
+  res <- httr2::with_mocked_responses(answers, github_tree_files("owner/repo"))
+  expect_false(res$gated)
+  expect_equal(res$files$ext, "csv")
+  # an empty tree has the column too
+  expect_true("ext" %in% names(.tree_files_table("o/r", "o/r", character(0), "https://raw/", keep_ext = TRUE)))
+  # GitLab's table is as it was, without `ext`
+  expect_false("ext" %in% names(.tree_files_table("o/r", "o/r", "a.csv", "https://raw/")))
 })
 
 test_that("github_links finds hyperlinks in a bibr 12.x paper (U196)", {
