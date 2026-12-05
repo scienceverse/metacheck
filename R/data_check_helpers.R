@@ -3326,7 +3326,6 @@ rscript_path <- function() {
   suspects <- sort(unique(x[!in_range]))
 
   note <- {
-    obs_lo <- min(u); obs_hi <- max(u)
     inf <- if (length(floor_inferred))
       sprintf("; inferred the unobserved floor value%s %s to make it a %d-based scale",
               plural(length(floor_inferred)),
@@ -4723,8 +4722,9 @@ normalize_label <- function(x) {
   paste(lines[nzchar(lines)], collapse = "\n")
 }
 
-# Extract plain text from a rich-text or binary codebook file (docx/pdf/rtf/
-# odt). Returns "" on any failure or missing optional dependency.
+# Extract plain text from a rich-text codebook file (docx/rtf/odt; a PDF is
+# read by .pdf_codebook_lines()). Returns "" on any failure or missing
+# optional dependency.
 .extract_rich_text <- function(path, ext) {
   tryCatch({
     switch(ext,
@@ -4734,10 +4734,6 @@ normalize_label <- function(x) {
         summ <- officer::docx_summary(doc)
         txt  <- as.character(summ$text)
         paste(txt[nzchar(trimws(txt))], collapse = "\n")
-      },
-      pdf = {
-        if (!requireNamespace("pdftools", quietly = TRUE)) return("")
-        paste(pdftools::pdf_text(path), collapse = "\n")
       },
       rtf = {
         .strip_rtf(paste(.utf8_lines(readLines(path, warn = FALSE)), collapse = "\n"))
@@ -6827,21 +6823,9 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
 # a sex code). Requiring both keeps false positives low -- the aim is a column a
 # reviewer can trust is really participant age / gender / race.
 
-# Column-name tokens per demographic, matched against the normalised name
-# (lowercase, punctuation stripped). Whole-name match OR a word-boundary token
-# match, so `participant_age` and `age_years` hit but `page` / `agent` do not
-# (handled by the boundary regex below, not these bare tokens).
-.demographic_name_tokens <- list(
-  age    = c("age", "agejaren", "ageyears", "ageyrs", "leeftijd", "alter"),
-  gender = c("gender", "sex", "geslacht", "genderidentity", "sexgender",
-             "gendersex"),
-  race   = c("race", "ethnicity", "ethnic", "raceethnicity", "ethnicgroup",
-             "raceeth", "hispanic", "raza", "etnia")
-)
-
 # Anchored name regexes: the token must be the whole name or a standalone word
 # within it (separated by _ . - space or a case boundary), so it does not fire
-# inside unrelated words. Built once from the token lists above.
+# inside unrelated words.
 .demographic_name_regex <- list(
   # age: exclude common false friends where "age" is a substring (percentage,
   # image, page, average, agent, storage, damage, usage, coverage, language).
@@ -7024,7 +7008,7 @@ data_check_demographic <- function(col_name, x) {
 # Condition/group assignment: a low-cardinality column named condition/group/
 # treatment/arm/cond. Kept deliberately name-driven (values look like any other
 # categorical), so it never steals a genuine gender/accuracy column.
-.concept_is_condition <- function(col_name, x) {
+.concept_is_condition <- function(col_name) {
   grepl("(^|[^a-z])(cond|condition|group|treatment|arm|manipulation|between|within)([^a-z]|$)",
         tolower(col_name), perl = TRUE)
 }
@@ -7150,7 +7134,7 @@ data_col_concept <- function(col_name, x) {
   # specific concept wins.
   if (.concept_is_timestamp(col_name, x)) return("timestamp")
   if (.concept_is_date(col_name, x))      return("date")
-  if (.concept_is_condition(col_name, x)) return("condition")
+  if (.concept_is_condition(col_name)) return("condition")
   # NOTE: no `likert` rule here, deliberately. .is_likert_item() (used for scale
   # BLOCK detection) tests values only -- whole numbers, 3-11 distinct levels, a
   # narrow range -- which describes a rating item and a trial counter equally
@@ -7166,7 +7150,7 @@ data_col_concept <- function(col_name, x) {
 
 # Map the old rule primitive's col_type onto a (representation, level) pair.
 # This is where the conflated enum is untangled into two orthogonal facets.
-.coltype_to_facets <- function(ct, is_numeric_hint) {
+.coltype_to_facets <- function(ct) {
   switch(ct %||% "unknown",
     empty       = c(rep = "empty",    lvl = NA_character_),
     constant    = c(rep = NA_character_, lvl = NA_character_),  # rep unknown w/o values
@@ -7230,7 +7214,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   }
 
   # representation + measurement_level from the (untangled) col_type.
-  f <- .coltype_to_facets(ct, prim$is_numeric)
+  f <- .coltype_to_facets(ct)
   representation <- unname(f["rep"])
   measurement_level <- unname(f["lvl"])
 
@@ -8195,7 +8179,6 @@ data_check_is_psychopy <- function(df) {
   # milliseconds (200-3000) and seconds (0.2-3.0), hence the two-armed test.
   if (length(u) < 10) return(FALSE)
   rng <- diff(range(x))
-  frac_distinct <- length(u) / length(x)
   (rng > 12 && stats::median(x) > 20) ||        # ms-like
     (any(x != round(x)) && rng > 0.05 && stats::median(x) < 60)  # s-like
 }

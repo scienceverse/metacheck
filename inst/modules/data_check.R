@@ -2213,8 +2213,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # and whether every flag is short-scale straightlining — which on a short,
   # unidirectional scale is often normal, coherent answering rather than
   # carelessness, so those respondents should be read with caution.
-  careless_df <- .dv_careless_by_respondent(careless_block_df, previews,
-                                            columns_df)
+  careless_df <- .dv_careless_by_respondent(careless_block_df)
 
   findings_df <- if (length(findings) > 0) dplyr::bind_rows(findings) else
     data.frame(source_file = character(0), column = character(0),
@@ -2729,8 +2728,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
 # longstring / most extreme IRV, and `short_scale_only` — TRUE when every flag
 # is short-scale straightlining (likely-benign consistent answering, not clear
 # carelessness). Returns a zero-row frame with the same columns when empty.
-.dv_careless_by_respondent <- function(block_df, previews = NULL,
-                                       columns_df = NULL) {
+.dv_careless_by_respondent <- function(block_df) {
   cols0 <- c("respondent", "source_file", "n_blocks_flagged", "scales",
              "reasons", "max_longstring", "irv", "short_scale_only",
              "threshold")
