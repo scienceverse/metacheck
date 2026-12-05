@@ -388,9 +388,9 @@ report_tab <- tabItem(
   ),
   tags$p(
     "Select a PDF file below. The report will be generated automatically. ",
-    "Three modules that can take a lot of time (reference accuracy, data ",
-    "check, and codebook check) are turned off by default. You can include ",
-    "these checks by updating the options (but be patient when running the ",
+    "Three steps that can take a lot of time (the CrossRef query, the data ",
+    "check, and the codebook check) are turned off by default. You can include ",
+    "them by updating the options (but be patient when running the ",
     "checks). When it is ready, a ",
     tags$b("View Report"), " button will appear — click it to open the report ",
     "in a new browser tab."
@@ -453,9 +453,9 @@ options_tab <- tabItem(
     ),
 
     tags$div(class = "report-checks",
-      checkboxInput("query_crossref",
-                    "Query CrossRef and run reference accuracy check",
-                    value = FALSE),
+      # ref_accuracy is not among the modules this app runs (left out for
+      # now), so the label names only what the box does
+      checkboxInput("query_crossref", "Query CrossRef", value = FALSE),
       tags$span("Send full references to CrossRef API (can take a while)"),
       checkboxInput("query_pubpeer", "Query PubPeer", value = TRUE),
       tags$span("Send reference DOIs to PubPeer API"),
