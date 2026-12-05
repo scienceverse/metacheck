@@ -230,6 +230,12 @@ researchdata4tu_info <- function(researchdata4tu_url, id_col = 1, pb = NULL,
     on.exit(pb$terminate())
   }
 
+  # .figshare_info() sends the token figshare_pat() returns; data.4tu.nl must
+  # get the 4TU token, never the Figshare one (as in
+  # researchdata4tu_file_download())
+  old_pat <- options(metacheck.figshare.pat = .researchdata4tu_pat())
+  on.exit(options(old_pat), add = TRUE)
+
   ids <- data.frame(
     researchdata4tu_url = table$researchdata4tu_url,
     researchdata4tu_id  = .researchdata4tu_id(table$researchdata4tu_url)
