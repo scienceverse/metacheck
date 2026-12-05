@@ -660,3 +660,30 @@ test_that(".norm_value reads a decimal comma and a dash as minus sign (S-8)", {
   vals <- unlist(lapply(cells, function(row) vapply(row, function(cl) cl$value, 1)))
   expect_equal(vals, c(-0.16, -0.25))
 })
+
+test_that("Stata: list rows are output, 1,234 is one number, Prob > F is a p-value (S-9)", {
+  f <- withr::local_tempfile(fileext = ".smcl")
+  writeLines(c(
+    "{smcl}", "{com}. list make price in 1/3", "",
+    "{txt}     {c TLC}{hline 22}{c TRC}", "     {c |} make           price {c |}", "     {c LT}{hline 22}{c RT}",
+    "  1. {c |} {res}AMC Concord    4,099 {txt}{c |}", "  2. {c |} {res}AMC Pacer      4,749 {txt}{c |}",
+    "  3. {c |} {res}AMC Spirit     3,799 {txt}{c |}", "     {c BLC}{hline 22}{c BRC}", "",
+    "{com}. foreach v in a b {", "  2. display \"`v'\"", "  3. }", "{res}a", "b",
+    "{com}. regress price mpg", "",
+    "{txt}      Source {c |}       SS           df       MS      Number of obs   ={res}     1,234",
+    "{txt}{hline 13}{c +}{hline 34}   F(1, 1232)      = {res}    20.26",
+    "{txt}       Model {c |} {res} 139449474         1   139449474   {txt}Prob > F        ={res}    0.0000",
+    "{txt}    Residual {c |} {res} 495615923        72  6883554.48   {txt}R-squared       ={res}    0.2196", ""), f)
+  ch <- .smcl_command_chunks(.smcl_render(readLines(f)))
+  # the rows "  1. | AMC Concord ..." were taken as lines of the command
+  expect_equal(ch[[1]]$command, "list make price in 1/3")
+  expect_equal(sum(grepl("AMC", ch[[1]]$output)), 3L)
+  # the numbered lines of a block of commands still belong to the command
+  expect_equal(ch[[2]]$command, "foreach v in a b { display \"`v'\" }")
+  expect_equal(ch[[2]]$output, c("a", "b"))
+  l <- stat_results_long(import_stata_smcl(f), source_file = "x.smcl")
+  l <- l[grepl("regress", l$analysis) | l$statistic %in% c("obs", "F", "p", "R-squared"), ]
+  expect_equal(l$value[l$statistic == "obs"], "1234")
+  expect_equal(l$value[l$statistic == "F"], "20.26")
+  expect_equal(l$value[l$statistic == "p"], "0.0000")
+})

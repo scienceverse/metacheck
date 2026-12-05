@@ -228,7 +228,10 @@
 
   lapply(seq_along(starts), function(k) {
     seg <- rendered[starts[k]:ends[k]]
-    echo_n <- sum(grepl("^(\\. |> |\\s*[0-9]+\\. )", seg))
+    # only the echo lines at the start: a row of `list` output ("  1. | ...")
+    # looks like a numbered command line, and was taken as part of the command
+    is_e <- grepl("^(\\. |> |\\s*[0-9]+\\. )", seg)
+    echo_n <- if (all(is_e)) length(seg) else which(!is_e)[[1]] - 1L
     cmd <- trimws(sub("^(\\. |> |\\s*[0-9]+\\. )", "", seg[seq_len(echo_n)]))
     output <- if (echo_n < length(seg)) seg[(echo_n + 1L):length(seg)] else character(0)
     list(command = paste(cmd, collapse = " "), output = output)
@@ -345,6 +348,10 @@
   pp <- .r_stat_pattern()
   results <- list()
   for (ln in lines) {
+    # "Number of obs = 1,234" was read as 1: a comma between digit groups of
+    # three is removed. "Prob > F = 0.0000" was stored under the name F.
+    ln <- gsub("(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", ln, perl = TRUE)
+    ln <- gsub("Prob\\s*>\\s*(F|chi2|\\|?[tz]\\|?)", "p", ln)
     fr <- regmatches(ln, gregexpr(pp$pattern, ln, perl = TRUE))[[1]]
     if (!length(fr)) next
     stat <- character(0); val <- character(0)
