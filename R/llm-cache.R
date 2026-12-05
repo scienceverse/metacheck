@@ -62,10 +62,7 @@ llm_cache <- function(enabled = NULL) {
 #' @examples
 #' llm_cache_clear()
 llm_cache_clear <- function() {
-  dir <- .llm_cache_dir()
-  files <- list.files(dir, pattern = "\\.rds$", full.names = TRUE)
-  if (length(files)) unlink(files)
-  invisible(length(files))
+  .cache_rds_clear(.llm_cache_dir())
 }
 
 # Root directory for cached LLM responses. By default (llm_cache() FALSE) a
@@ -120,9 +117,7 @@ llm_cache_clear <- function() {
 
 # Read a cached entry, or NULL on a miss / unreadable file.
 .llm_cache_get <- function(key) {
-  path <- .llm_cache_path(key)
-  if (!file.exists(path)) return(NULL)
-  tryCatch(readRDS(path), error = function(e) NULL)
+  .cache_rds_get(.llm_cache_path(key))
 }
 
 # Write an entry for a key. `df` is the unnested per-call data frame; `raw` is
@@ -132,8 +127,6 @@ llm_cache_clear <- function() {
     df = df, raw = raw, thinking = thinking,
     created = Sys.time(), version = 1L
   )
-  path <- .llm_cache_path(key)
-  dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
-  tryCatch(saveRDS(entry, path), error = function(e) NULL)
-  invisible(entry)
+  # through a temporary file, so an interrupted write leaves no partial entry
+  .cache_rds_put(.llm_cache_path(key), entry)
 }

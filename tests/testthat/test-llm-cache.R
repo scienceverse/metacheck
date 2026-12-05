@@ -105,3 +105,33 @@ test_that("llm() gives a stored answer back for the right setting, text and colu
   expect_true(".reasoning" %in% names(r))
   expect_equal(calls, 3)
 })
+
+test_that("the caches of .rds files share one read, write and clear (.cache_rds_*)", {
+  d <- withr::local_tempdir()
+  p <- file.path(d, "sub", "entry.rds")
+  expect_null(.cache_rds_get(p))
+  v <- data.frame(a = 1:3)
+  expect_invisible(.cache_rds_put(p, v))
+  expect_equal(.cache_rds_get(p), v)
+  # a new value replaces the entry, and no temporary file is left behind
+  .cache_rds_put(p, NULL)
+  expect_null(.cache_rds_get(p))
+  expect_equal(list.files(dirname(p)), "entry.rds")
+  # an unreadable entry is a miss
+  writeBin(as.raw(1:10), p)
+  expect_null(.cache_rds_get(p))
+  expect_equal(.cache_rds_clear(dirname(p)), 1)
+  expect_equal(.cache_rds_clear(file.path(d, "no such folder")), 0)
+
+  # the repository-listing cache and the LLM cache write and read through them
+  withr::local_options(metacheck.repo_info_cache.dir = file.path(d, "info"))
+  .repo_info_cache_put("zenodo", "123", v)
+  expect_equal(.repo_info_cache_get("zenodo", "123"), v)
+  expect_null(.repo_info_cache_get("zenodo", "123", need = "related"))
+  expect_equal(list.files(file.path(d, "info")), "zenodo_123.rds")
+  expect_equal(repo_info_cache_clear(), 1)
+  local_cache_dir()
+  .llm_cache_put("k1", v)
+  expect_equal(.llm_cache_get("k1")$df, v)
+  expect_equal(list.files(.llm_cache_dir()), "k1.rds")
+})

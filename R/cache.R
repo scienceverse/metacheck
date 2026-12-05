@@ -40,6 +40,39 @@
   normalizePath(dir, winslash = "/", mustWork = FALSE)
 }
 
+# A cache of one .rds file per entry in a folder: the read, write and clear
+# steps that the zip-listing cache, the repository-listing cache and the
+# LLM-response cache share (each had its own copy).
+#
+# Read the entry stored at `path`, or NULL on a miss / unreadable file.
+.cache_rds_get <- function(path) {
+  if (!file.exists(path)) return(NULL)
+  tryCatch(readRDS(path), error = function(e) NULL)
+}
+
+# Write `value` as the entry at `path`. The entry is written to a temporary
+# file and renamed into place, so an interrupted write leaves no partial
+# entry (only the zip-listing cache did this; the other two could leave a
+# broken entry). Write failures are swallowed (a caching miss is never worse
+# than the uncached behaviour).
+.cache_rds_put <- function(path, value) {
+  dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
+  tmp <- sub("\\.rds$", paste0(".tmp", Sys.getpid(), ".rds"), path)
+  tryCatch({
+    saveRDS(value, tmp)
+    if (!file.rename(tmp, path)) unlink(tmp)
+  }, error = function(e) unlink(tmp))
+  invisible(value)
+}
+
+# Remove every entry in the cache folder `dir`. Returns the number removed,
+# invisibly.
+.cache_rds_clear <- function(dir) {
+  files <- list.files(dir, pattern = "\\.rds$", full.names = TRUE)
+  if (length(files)) unlink(files)
+  invisible(length(files))
+}
+
 # Total size (bytes) of a cache dir's contents.
 .metacheck_dir_size <- function(dir) {
   if (!dir.exists(dir)) return(0)

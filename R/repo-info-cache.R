@@ -44,10 +44,7 @@
 #' @examples
 #' repo_info_cache_clear()
 repo_info_cache_clear <- function() {
-  dir <- .repo_info_cache_dir()
-  files <- list.files(dir, pattern = "\\.rds$", full.names = TRUE)
-  if (length(files)) unlink(files)
-  invisible(length(files))
+  .cache_rds_clear(.repo_info_cache_dir())
 }
 
 # Root directory for cached repository listings. Defaults to
@@ -79,20 +76,17 @@ repo_info_cache_clear <- function() {
 # the host's record (e.g. `related`, #634) is not reused, so the host is
 # asked again and the new answer is stored.
 .repo_info_cache_get <- function(host, id, need = NULL) {
-  path <- .repo_info_cache_path(host, id)
-  if (!file.exists(path)) return(NULL)
-  value <- tryCatch(readRDS(path), error = function(e) NULL)
+  value <- .cache_rds_get(.repo_info_cache_path(host, id))
   if (length(need) && is.data.frame(value) && !all(need %in% names(value))) return(NULL)
   value
 }
 
-# Write a listing result for one host + identifier pair. Failures are
-# swallowed (a caching miss is never worse than the uncached behaviour).
+# Write a listing result for one host + identifier pair, through a temporary
+# file, so an interrupted write leaves no partial entry (.cache_rds_put()).
+# Failures are swallowed (a caching miss is never worse than the uncached
+# behaviour).
 .repo_info_cache_put <- function(host, id, value) {
-  path <- .repo_info_cache_path(host, id)
-  dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
-  tryCatch(saveRDS(value, path), error = function(e) NULL)
-  invisible(value)
+  .cache_rds_put(.repo_info_cache_path(host, id), value)
 }
 
 # Every *_info() worker here (.dryad_info(), .zenodo_info(), etc.) reports a
