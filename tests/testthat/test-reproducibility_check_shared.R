@@ -401,3 +401,14 @@ test_that(".repro_later_pass_prepare names the scripts to run again and .repro_l
   expect_equal(f2$run_results$file_name, c("b.R", "a.R"))
   expect_equal(f2$run_results$outcome, c("ran_ok", "skipped_time_limit"))
 })
+
+test_that(".repro_rewrite_rows gives no row for a path that works as written (E-14)", {
+  # .repro_keep_working_refs() marks it as_written with its own path as the
+  # target; it got the row "data/x.csv" -> "data/x.csv"
+  rewrites <- list("a.R" = data.frame(ref = c("data/x.csv", "C:/x/y.csv"), target = c("data/x.csv", "data/y.csv"),
+                                      matched = c(TRUE, TRUE), ambiguous = c(FALSE, FALSE),
+                                      as_written = c(TRUE, FALSE)))
+  no_names <- data.frame(file_name = character(0), name_in_code = character(0), name_in_deposit = character(0))
+  expect_equal(.repro_rewrite_rows(rewrites, no_names),
+               data.frame(file_name = "a.R", change_type = "path_rewrite", detail = "\"C:/x/y.csv\" -> \"data/y.csv\""))
+})

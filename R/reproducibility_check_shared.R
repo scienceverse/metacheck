@@ -295,7 +295,11 @@
   rows <- dplyr::bind_rows(lapply(names(rewrite_list), function(fn) {
     d <- rewrite_list[[fn]]
     if (is.null(d) || !nrow(d)) return(NULL)
-    good <- d$matched & !d$ambiguous & !is.na(d$target) & nzchar(d$target %||% "")
+    # a reference that works as written (`as_written`, see
+    # .repro_keep_working_refs()) is not changed, and is not counted in
+    # paths_rewritten: it has no row
+    kept <- if ("as_written" %in% names(d)) d$as_written %in% TRUE else rep(FALSE, nrow(d))
+    good <- d$matched & !d$ambiguous & !kept & !is.na(d$target) & nzchar(d$target %||% "")
     if (!any(good)) return(NULL)
     data.frame(file_name = fn, change_type = "path_rewrite",
                detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]))

@@ -1997,3 +1997,20 @@ test_that("reproducibility_check: Stata logs and Mplus output give their result 
   expect_match(paste(mo$report, collapse = "\n"), "1 Stata output log (`.smcl`) is present", fixed = TRUE)
   expect_match(paste(mo$report, collapse = "\n"), "1 Mplus output file (`.out`) is present", fixed = TRUE)
 })
+
+test_that("`modifications` lists only the paths that were changed, as paths_rewritten counts them (E-14)", {
+  # a path that works as written got a row whose new path was the old one
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  write.csv(data.frame(a = 1:3), file.path(d, "data", "scores.csv"), row.names = FALSE)
+  write.csv(data.frame(b = 1:3), file.path(d, "data", "other.csv"), row.names = FALSE)
+  writeLines(c('d <- read.csv("data/scores.csv")',
+               'e <- read.csv("C:/Users/author/project/data/other.csv")'), file.path(d, "analysis.R"))
+  writeLines(c('import pandas as pd', 'd = pd.read_csv("data/scores.csv")',
+               'e = pd.read_csv("C:/Users/author/project/data/other.csv")'), file.path(d, "analysis.py"))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, local_only = TRUE))
+  rw <- mo$modifications[mo$modifications$change_type == "path_rewrite", ]
+  expect_setequal(rw$file_name, c("analysis.R", "analysis.py"))
+  expect_equal(unique(rw$detail), "\"C:/Users/author/project/data/other.csv\" -> \"data/other.csv\"")
+  expect_equal(nrow(rw), sum(mo$table$paths_rewritten))
+})
