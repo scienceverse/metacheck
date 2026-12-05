@@ -738,6 +738,28 @@ test_that("read - a real Quarto JATS export (format: jats)", {
   expect_equal(nrow(p$eq), 1)
 })
 
+test_that("read - Quarto's JATS: an abstract of one paragraph, written without <p>, is kept (E-3)", {
+  # `abstract: <one line>` in the YAML header is rendered as bare text
+  # (quarto 1.9.37); `abstract: |` gives a <p> and was read before
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(c(
+    "<?xml version=\"1.0\" encoding=\"utf-8\" ?>",
+    "<article xmlns:mml=\"http://www.w3.org/1998/Math/MathML\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" dtd-version=\"1.2\" article-type=\"other\">",
+    "<front>", "<article-meta>", "<title-group>", "<article-title>A Quarto Test Article</article-title>", "</title-group>",
+    "<contrib-group>", "<contrib contrib-type=\"author\">", "<name>", "<surname>Doe</surname>", "<given-names>Jane</given-names>",
+    "</name>", "<string-name>Jane Doe</string-name>", "</contrib>", "</contrib-group>", "<history></history>",
+    "<abstract>", "This is the one-paragraph abstract of the test article. It describes a",
+    "<italic>short</italic> study.", "</abstract>", "</article-meta>", "</front>",
+    "<body>", "<sec id=\"introduction\">", "  <title>Introduction</title>",
+    "  <p>This is the introduction text of the paper.</p>", "</sec>", "</body>", "<back>", "</back>", "</article>"), f)
+  p <- read(f)
+  expect_equal(p$info$abstract, "This is the one-paragraph abstract of the test article. It describes a short study.")
+  ab <- p$section$section_id[p$section$section_type %in% "abstract"]
+  expect_equal(p$text$text[p$text$section_id %in% ab],
+               c("This is the one-paragraph abstract of the test article.", "It describes a short study."))
+  expect_equal(sum(grepl("one-paragraph abstract", p$text$text)), 1)
+})
+
 test_that("Springer Nature's JATS: access rights are no funding statement, and a section inside the ethics section keeps its own type (#753)", {
   f <- withr::local_tempfile(fileext = ".xml")
   writeLines(paste0(

@@ -1093,6 +1093,13 @@
     abstracts <- if (length(plain)) plain else abstracts[1]
   }
   abstract_ps <- unlist(lapply(abstracts, \(a) {
+    # Quarto writes an abstract of one paragraph as bare text, without <p>:
+    # the abstract's own text is then its paragraph
+    if (length(.xml_all(a, "./text()[normalize-space()]"))) {
+      tmp <- .xml_copy(a)
+      xml2::xml_remove(.xml_all(tmp, "./title | ./label"))
+      return(.jats_paragraphs(tmp, ids))
+    }
     divs <- .jats_flatten(a, ids)
     unlist(lapply(divs, `[[`, "ps"))
   }))
