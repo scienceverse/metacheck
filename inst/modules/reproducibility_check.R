@@ -536,13 +536,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       assign(path, code_read(path), envir = .code_text)
     get(path, envir = .code_text, inherits = FALSE)
   }
-  # the md5 of the lines of a file, to find copies of one script
-  .repro_text_md5 <- function(txt) {
-    tf <- tempfile()
-    on.exit(unlink(tf), add = TRUE)
-    writeLines(paste(txt, collapse = "\n"), tf, useBytes = TRUE)
-    unname(tools::md5sum(tf))
-  }
   .pid <- function(...) {
     id <- paper_id(paper)
     for (df in list(...)) {
@@ -1379,30 +1372,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # configurations, be present there and not in code_tbl (e.g. a code file
   # data_check happened to also fetch under download = "all"). file_url
   # (streaming, no local copy) is the last resort either way.
-  loc_lookup <- if (!is.null(structure_df) &&
-                    all(c("file_name", "file_location") %in% names(structure_df)))
-    stats::setNames(structure_df$file_location, structure_df$file_name) else
-    character(0)
-  resolve_row_path <- function(i) {
-    own <- r_files$file_location[i] %||% NA_character_
-    if (!is.na(own) && nzchar(own) && file.exists(own)) return(own)
-
-    fn <- r_files$file_name[i]
-    loc <- if (fn %in% names(loc_lookup)) loc_lookup[[fn]] else NA_character_
-    if (!is.na(loc) && nzchar(loc) && file.exists(loc)) return(loc)
-    # basename fallback (file_name in the two tables may differ by directory)
-    if (length(loc_lookup)) {
-      m <- which(basename(names(loc_lookup)) == basename(fn))
-      for (j in m) {
-        l <- loc_lookup[[j]]
-        if (!is.na(l) && nzchar(l) && file.exists(l)) return(l)
-      }
-    }
-
-    url <- r_files$file_url[i] %||% NA_character_
-    if (!is.na(url) && nzchar(url)) return(url)
-    NA_character_
-  }
+  loc_lookup <- .repro_loc_lookup(structure_df)
+  resolve_row_path <- function(i) .repro_row_path(r_files, i, loc_lookup)
 
   # ── 1b. Drop byte-identical duplicate files across repo mirrors ─────────────
   # A paper can link several OSF components that mirror each other (a "live"
@@ -1447,47 +1418,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # one materialised sandbox then raced on that shared file, producing a
   # spurious "cannot open the connection" that had nothing to do with the
   # paper's own code.
-  hash_source <- function(i) {
-    path <- resolve_row_path(i)
-    if (is.na(path)) return(NA_character_)
-    txt <- tryCatch(read_once(path), error = function(e) NULL)
-    if (is.null(txt) || !length(txt)) return(NA_character_)
-    .repro_text_md5(txt)
-  }
-  hashes <- vapply(seq_len(nrow(r_files)), hash_source, character(1))
-  dup <- !is.na(hashes) & duplicated(hashes)
-  n_dup <- sum(dup)
-  dup_report <- NULL
-  if (n_dup > 0) {
-    # For the report: which kept file each dropped duplicate mirrors, and
-    # WHERE each copy came from -- file_name alone is useless here, since
-    # mirrors share the same basename by construction (that is the whole
-    # premise of this dedup step), so "X (same as X)" would say nothing.
-    dup_kept_idx <- vapply(which(dup), function(i) which(hashes == hashes[i])[1], integer(1))
-    # Each copy by its link, else its path in the repository; never its place
-    # on the computer that runs the check, which on a server is the server's
-    # job folder (Lakens/tue_datamanager_check#5, item 2).
-    dup_loc <- .repro_shown_location(r_files, which(dup))
-    kept_loc <- .repro_shown_location(r_files, dup_kept_idx)
-    dup_of <- r_files$file_name[dup_kept_idx]
-    dup_desc <- sprintf(
-      "`%s`%s (same as `%s`%s)",
-      r_files$file_name[dup],
-      ifelse(!is.na(dup_loc) & nzchar(dup_loc), paste0(" at `", dup_loc, "`"), ""),
-      dup_of,
-      ifelse(!is.na(kept_loc) & nzchar(kept_loc), paste0(" at `", kept_loc, "`"), ""))
-    dup_report <- c("#### Duplicate files across repo mirrors", sprintf(
-      paste0(
-        "%d file%s %s byte-identical to another file already in the run ",
-        "(the paper links more than one repository/component that mirrors ",
-        "the same materials). %s only run once, from its first occurrence, ",
-        "to avoid wasted duplicate execution: %s."),
-      n_dup, plural(n_dup), plural(n_dup, "is", "are"),
-      plural(n_dup, "It was", "They were"),
-      paste(dup_desc, collapse = "; ")))
-    r_files <- r_files[!dup, , drop = FALSE]
-    n_code <- nrow(r_files)
-  }
+  # The same step drops the identical Python files below
+  # (.repro_drop_identical_files()).
+  r_deduped <- .repro_drop_identical_files(r_files, loc_lookup, read_once)
+  r_files <- r_deduped$files
+  n_dup <- r_deduped$n_dup
+  dup_report <- r_deduped$report
+  n_code <- nrow(r_files)
   # Scripts that still share a name differ: each gets a name of its own, which
   # every step below knows it by (#568).
   r_files$file_name <- .repro_unique_script_names(r_files)
@@ -3449,69 +3386,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   n_py_code <- nrow(py_files)
 
   # ── Resolve each Python file to its on-disk location and read its text ───
-  # Identical approach to the R path's own resolve_row_path()/hash_source()
-  # (just applied to py_files as a separate pass, not merged with the R
-  # pass — a cross-language byte-identical duplicate is not a real scenario
-  # worth sharing dedup bookkeeping over, and keeping the two passes and
-  # their report counts separate per language is what the brief calls for).
-  py_loc_lookup <- if (!is.null(structure_df) &&
-                       all(c("file_name", "file_location") %in% names(structure_df)))
-    stats::setNames(structure_df$file_location, structure_df$file_name) else
-    character(0)
-  py_resolve_row_path <- function(i) {
-    own <- py_files$file_location[i] %||% NA_character_
-    if (!is.na(own) && nzchar(own) && file.exists(own)) return(own)
-    fn <- py_files$file_name[i]
-    loc <- if (fn %in% names(py_loc_lookup)) py_loc_lookup[[fn]] else NA_character_
-    if (!is.na(loc) && nzchar(loc) && file.exists(loc)) return(loc)
-    if (length(py_loc_lookup)) {
-      m <- which(basename(names(py_loc_lookup)) == basename(fn))
-      for (j in m) {
-        l <- py_loc_lookup[[j]]
-        if (!is.na(l) && nzchar(l) && file.exists(l)) return(l)
-      }
-    }
-    url <- py_files$file_url[i] %||% NA_character_
-    if (!is.na(url) && nzchar(url)) return(url)
-    NA_character_
-  }
+  # The same steps as for the R files above (.repro_row_path(),
+  # .repro_drop_identical_files()), applied to py_files as a pass of its own:
+  # a file identical in both languages is not a real case, and the counts in
+  # the report are kept apart for each language.
+  py_loc_lookup <- .repro_loc_lookup(structure_df)
+  py_resolve_row_path <- function(i) .repro_row_path(py_files, i, py_loc_lookup)
 
-  py_hash_source <- function(i) {
-    path <- py_resolve_row_path(i)
-    if (is.na(path)) return(NA_character_)
-    txt <- tryCatch(read_once(path), error = function(e) NULL)
-    if (is.null(txt) || !length(txt)) return(NA_character_)
-    .repro_text_md5(txt)
-  }
-  py_hashes <- vapply(seq_len(nrow(py_files)), py_hash_source, character(1))
-  py_dup <- !is.na(py_hashes) & duplicated(py_hashes)
-  n_py_dup <- sum(py_dup)
-  py_dup_report <- NULL
-  if (n_py_dup > 0) {
-    py_dup_kept_idx <- vapply(which(py_dup), function(i)
-      which(py_hashes == py_hashes[i])[1], integer(1))
-    # by its link or path in the repository, as for R above
-    py_dup_loc <- .repro_shown_location(py_files, which(py_dup))
-    py_kept_loc <- .repro_shown_location(py_files, py_dup_kept_idx)
-    py_dup_of <- py_files$file_name[py_dup_kept_idx]
-    py_dup_desc <- sprintf(
-      "`%s`%s (same as `%s`%s)",
-      py_files$file_name[py_dup],
-      ifelse(!is.na(py_dup_loc) & nzchar(py_dup_loc), paste0(" at `", py_dup_loc, "`"), ""),
-      py_dup_of,
-      ifelse(!is.na(py_kept_loc) & nzchar(py_kept_loc), paste0(" at `", py_kept_loc, "`"), ""))
-    py_dup_report <- c("#### Duplicate files across repo mirrors", sprintf(
-      paste0(
-        "%d file%s %s byte-identical to another file already in the run ",
-        "(the paper links more than one repository/component that mirrors ",
-        "the same materials). %s only run once, from its first occurrence, ",
-        "to avoid wasted duplicate execution: %s."),
-      n_py_dup, plural(n_py_dup), plural(n_py_dup, "is", "are"),
-      plural(n_py_dup, "It was", "They were"),
-      paste(py_dup_desc, collapse = "; ")))
-    py_files <- py_files[!py_dup, , drop = FALSE]
-    n_py_code <- nrow(py_files)
-  }
+  py_deduped <- .repro_drop_identical_files(py_files, py_loc_lookup, read_once)
+  py_files <- py_deduped$files
+  n_py_dup <- py_deduped$n_dup
+  py_dup_report <- py_deduped$report
+  n_py_code <- nrow(py_files)
   # a name of its own for each file, as for R above; also apart from R's names,
   # since an R and a Python notebook can share one
   py_files$file_name <- .repro_unique_script_names(py_files, taken = r_files$file_name)
