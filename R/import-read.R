@@ -15,7 +15,9 @@
 #' one did (see `.docx_to_bibr12()`).
 #'
 #' @param file_path path to a single directory containing XML, JSON and/or
-#'   DOCX files, or a vector of such paths
+#'   DOCX files, or a vector of such paths. Other documents in a directory (a
+#'   PDF, a web page, a .doc or .txt file) are not read, and a warning names
+#'   them
 #' @param include_images whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)
 #' @param recursive whether to read files in subfolders (files should have unique paper_ids, or errors can occur)
 #'
@@ -28,14 +30,24 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   # handle directory or multiple files ----
   if (length(file_path) == 1 && dir.exists(file_path)) {
     dir_path <- file_path
-    file_path <- list.files(dir_path,
-                            pattern = "\\.(json|xml|docx)$",
-                            recursive = recursive,
-                            ignore.case = TRUE,
-                            full.names = TRUE)
+    in_dir <- list.files(dir_path, recursive = recursive)
+    readable <- grepl("\\.(json|xml|docx)$", in_dir, ignore.case = TRUE)
+    file_path <- file.path(dir_path, in_dir[readable])
+    # a paper in a format read() does not read (a PDF, a web page, a .doc)
+    # is named, as a single file of another kind is; data, code and images
+    # in the folder are not papers and are passed over without a word
+    ext <- ifelse(grepl("\\.", basename(in_dir)), tolower(sub("^.*\\.", "", in_dir)), NA_character_)
+    doc_ext <- metacheck::file_types$ext[metacheck::file_types$type %in% c("text", "web", "book")]
+    not_read <- in_dir[!readable & ext %in% doc_ext]
+    if (length(not_read)) {
+      shown <- utils::head(not_read, 10)
+      more <- if (length(not_read) > 10) sprintf(" and %d more", length(not_read) - 10) else ""
+      warning("Not read, as not a JSON, XML or DOCX file: ",
+              paste(shown, collapse = ", "), more, call. = FALSE)
+    }
   }
   if (length(file_path) == 0) {
-    message("No JSON or XML files found.")
+    message("No JSON, XML or DOCX files found.")
     return(paperlist())
   }
 

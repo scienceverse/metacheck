@@ -28,7 +28,7 @@ test_that("read", {
   # no relevant files
   txt_path <- file.path(file_path, "hi.txt")
   write("hi", txt_path)
-  expect_message(paper <- read(file_path))
+  expect_message(expect_warning(paper <- read(file_path), "hi.txt"))
   expect_equal(length(paper), 0)
 })
 
@@ -144,6 +144,37 @@ test_that("read - a file of another kind gives a warning; extensions in capitals
   file.copy(demofile("json"), file.path(dir, "PAPER.JSON"))
   paper <- read(dir)
   expect_s3_class(paper, "scivrs_paper")
+})
+
+test_that("read - a folder names the papers it does not read (a PDF, a web page)", {
+  dir <- withr::local_tempdir()
+  file.copy(demofile("xml"), file.path(dir, "a.xml"))
+  writeLines("%PDF-1.5", file.path(dir, "b.pdf"))
+  writeLines("<html><body><p>x</p></body></html>", file.path(dir, "c.html"))
+  # data and images in the folder are not papers: no word about them
+  writeLines("x,y", file.path(dir, "d.csv"))
+  expect_warning(paper <- read(dir), "Not read, as not a JSON, XML or DOCX file: b.pdf, c.html$")
+  expect_s3_class(paper, "scivrs_paper")
+  expect_equal(paper$paper_id, "a")
+
+  # in a subfolder, with recursive = TRUE, the path within the folder is named
+  sub <- file.path(dir, "sub")
+  dir.create(sub)
+  writeLines("%PDF-1.5", file.path(sub, "e.PDF"))
+  expect_warning(papers <- read(dir, recursive = TRUE), "b.pdf, c.html, sub/e.PDF$")
+
+  # a folder with no paper metacheck reads: the warning and the message
+  only <- withr::local_tempdir()
+  writeLines("%PDF-1.5", file.path(only, "b.pdf"))
+  expect_message(
+    expect_warning(papers <- read(only), "b.pdf"),
+    "No JSON, XML or DOCX files found")
+  expect_equal(length(papers), 0)
+
+  # a folder with only data: the message alone
+  data_only <- withr::local_tempdir()
+  writeLines("x,y", file.path(data_only, "d.csv"))
+  expect_no_warning(expect_message(read(data_only), "No JSON, XML or DOCX files found"))
 })
 
 test_that("a JSON file that is not a paper is refused with a clear message (#499)", {
