@@ -2222,10 +2222,20 @@ text_peek <- function(path, n = 20L) {
   # UTF-16 (E-Prime writes it, with a BOM): every other byte of ASCII text is a
   # NUL, which is the reliable tell. iconv converts; a failed conversion returns
   # NA and falls through to the 8-bit path.
-  has_nul <- any(raw[seq_len(min(length(raw), 1000L))] == as.raw(0))
+  nul <- which(raw[seq_len(min(length(raw), 1000L))] == as.raw(0))
+  has_nul <- length(nul) > 0
   txt <- NA_character_
   if (has_nul) {
-    for (enc in c("UTF-16", "UTF-16LE", "UTF-16BE")) {
+    # Without a byte order mark "UTF-16" is read as big-endian, which gave
+    # Chinese characters for the little-endian text that Windows writes. In
+    # text of mostly English letters the empty byte is the second of each
+    # pair when the text is little-endian.
+    has_bom <- length(raw) >= 2 && as.integer(raw[1]) %in% c(254L, 255L) &&
+      as.integer(raw[1]) + as.integer(raw[2]) == 509L
+    encs <- if (has_bom) c("UTF-16", "UTF-16LE", "UTF-16BE") else
+      if (mean(nul %% 2 == 0) >= 0.5) c("UTF-16LE", "UTF-16BE") else
+        c("UTF-16BE", "UTF-16LE")
+    for (enc in encs) {
       t <- tryCatch(iconv(list(raw), from = enc, to = "UTF-8"),
                     error = function(e) NA_character_)
       if (length(t) == 1L && !is.na(t) && nzchar(t)) { txt <- t; break }
@@ -2233,6 +2243,15 @@ text_peek <- function(path, n = 20L) {
   }
   if (is.na(txt)) {
     t <- tryCatch(rawToChar(raw), error = function(e) NA_character_)
+    # Only part of the file was read, so it can end inside a character of
+    # more than one byte. That made the whole text invalid UTF-8, and so read
+    # as Latin-1: the bytes of that last character are left out.
+    if (!is.na(t) && size > length(raw) && !validUTF8(t)) {
+      for (k in 1:3) {
+        t2 <- rawToChar(raw[seq_len(length(raw) - k)])
+        if (validUTF8(t2)) { t <- t2; break }
+      }
+    }
     if (!is.na(t)) txt <- t
   }
   if (is.na(txt)) return(character(0))

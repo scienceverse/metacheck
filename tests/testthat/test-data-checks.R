@@ -1705,6 +1705,30 @@ test_that("blank column names collide; 1e5 digits; Latin-1 text; UTF-8 with NA c
   expect_true("café" %in% d[[1]])
 })
 
+test_that("text_peek reads a large UTF-8 file whose first part ends inside a character", {
+  # Russian words, two bytes for each letter: the first 65,536 bytes end
+  # after the first byte of a letter, which made the whole text invalid UTF-8,
+  # so that all of it was read as Latin-1
+  word <- intToUtf8(c(1080, 1084, 1103, 44, 1075, 1086, 1088, 1086, 1076))
+  f <- withr::local_tempfile(fileext = ".csv")
+  writeBin(charToRaw(enc2utf8(paste(rep(word, 7000), collapse = "\n"))), f)
+  expect_equal(text_peek(f, 2), c(word, word))
+
+  # a Latin-1 file of that size is still read as Latin-1
+  l1 <- withr::local_tempfile(fileext = ".txt")
+  writeBin(rep(c(charToRaw("caf"), as.raw(0xe9), charToRaw(" notes\n")), 8000), l1)
+  expect_equal(text_peek(l1, 1), paste0("caf", intToUtf8(233), " notes"))
+})
+
+test_that("text_peek reads UTF-16 text without a byte order mark in either byte order", {
+  # "UTF-16" without a mark is read as big-endian; Windows writes little-endian
+  for (enc in c("UTF-16LE", "UTF-16BE")) {
+    f <- withr::local_tempfile(fileext = ".txt")
+    writeBin(iconv("id,name\n1,Anna\n", "UTF-8", enc, toRaw = TRUE)[[1]], f)
+    expect_equal(text_peek(f, 2), c("id,name", "1,Anna"), info = enc)
+  }
+})
+
 test_that("a UTF-16 text file (E-Prime export) is read, not reported empty (U217)", {
   f <- withr::local_tempfile(fileext = ".txt")
   txt <- "Subject\tTrial\tRT\n1\t1\t512\n1\t2\t498\n"
