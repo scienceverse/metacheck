@@ -90,11 +90,11 @@ test_that(".zenodo_license_id maps every OSF license", {
 })
 
 
-test_that(".zenodo_regex_escape", {
+test_that(".regex_escape", {
   # A folder path is pasted into a pattern to strip it off the front of each
   # file path, so metacharacters in project names must not be interpreted.
   strip <- function(fp, folder) {
-    sub(paste0("^", .zenodo_regex_escape(folder), "[/\\\\]*"), "", fp)
+    sub(paste0("^", .regex_escape(folder), "[/\\\\]*"), "", fp)
   }
 
   expect_equal(strip("/a/b/data.csv", "/a/b"), "data.csv")

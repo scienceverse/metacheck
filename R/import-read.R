@@ -451,7 +451,7 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     r <- rows[[k]]
     s <- text[[r]]
     if (is.na(s) || grepl(tolower(doi[[k]]), tolower(s), fixed = TRUE)) next
-    pat <- paste(.zenodo_regex_escape(strsplit(doi[[k]], "")[[1]]),
+    pat <- paste(.regex_escape(strsplit(doi[[k]], "")[[1]]),
                  collapse = "\\s*")
     m <- regexpr(pat, s, perl = TRUE, ignore.case = TRUE)
     if (m < 0) next

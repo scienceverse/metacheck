@@ -454,7 +454,7 @@
   boundary <- paste0(";|\\.\\s+|\\.(?=", .p_note_symbol, ")|:\\s+(?=[A-Z])")
   for (i in seq_len(n)) {
     s <- sentence[[i]]
-    at <- gregexpr(paste0(gsub("([][{}()+*^$|\\\\.?])", "\\\\\\1", ptext[[i]]), "(?![0-9])"),
+    at <- gregexpr(paste0(.regex_escape(ptext[[i]]), "(?![0-9])"),
                    s, perl = TRUE)[[1]]
     if (at[[1]] == -1 || k[[i]] > length(at)) next
     start <- at[[k[[i]]]]

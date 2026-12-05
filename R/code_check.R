@@ -1300,7 +1300,7 @@ code_abs_path <- function(code_text) {
 #   a first folder in capitals that says what to put there (/EXAMPLEDIRECTORY/).
 .code_is_abs_path <- function(line, path) {
   if (is.na(line) || is.na(path)) return(TRUE)
-  at <- regexpr(paste0("['\"]", .repro_sw_escape(path), "['\"]"), line, perl = TRUE)
+  at <- regexpr(paste0("['\"]", .regex_escape(path), "['\"]"), line, perl = TRUE)
   before <- if (at > 0) trimws(substr(line, 1, at - 1), "right") else ""
   # text that starts with a separator can be a piece the code joins
   # (MATLAB's strcat(DATA_DIR, '\\All\Results')); a drive or "~" cannot
@@ -3016,7 +3016,7 @@ code_packages <- function(packages) {
   # a name as a regular expression, each placeholder any text
   to_re <- function(x) {
     lit <- regmatches(x, gregexpr(ph, x, perl = TRUE), invert = TRUE)[[1]]
-    paste0("^", paste(.repro_sw_escape(lit), collapse = ".+"), "$")
+    paste0("^", paste(.regex_escape(lit), collapse = ".+"), "$")
   }
   # a name with each placeholder as one letter, to be matched by a pattern
   skel <- function(x) gsub(ph, "x", x, perl = TRUE)

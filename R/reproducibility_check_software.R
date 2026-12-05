@@ -316,8 +316,6 @@
 
 `%|na|%` <- function(x, y) if (is.null(x) || is.na(x)) y else x
 
-.repro_sw_escape <- function(x) gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", x)
-
 # A name specific enough that the paper naming it means this file: with a digit
 # or an underscore, or two capitalised words, and at least 6 letters (a hyphen
 # is not enough: "step-by-step" is also a phrase).
@@ -353,7 +351,7 @@
               around, perl = TRUE)
     }, logical(1)))
   }
-  word <- function(x) counts(paste0("(^|[^a-z0-9_.-])", .repro_sw_escape(tolower(x)), "($|[^a-z0-9_-])"))
+  word <- function(x) counts(paste0("(^|[^a-z0-9_.-])", .regex_escape(tolower(x)), "($|[^a-z0-9_-])"))
   if (nchar(base) >= 5 && word(base)) return(TRUE)
   # a name of its own, not the software's (a package's main vignette, GIFT.Rmd)
   if (.repro_sw_specific(stem) && !tolower(stem) %in% own && word(stem)) return(TRUE)
@@ -361,7 +359,7 @@
   # articles/data-sources
   low <- tolower(stem)
   if (nchar(stem) >= 4 && (word(paste0(stem, ".html")) || word(paste0(stem, ".pdf")) ||
-                           counts(paste0("(articles|vignettes)/", .repro_sw_escape(low), "($|[^a-z0-9_-])"))))
+                           counts(paste0("(articles|vignettes)/", .regex_escape(low), "($|[^a-z0-9_-])"))))
     return(TRUE)
   folder != "." && .repro_sw_specific(folder) && !tolower(folder) %in% own && word(folder)
 }
@@ -417,7 +415,7 @@
   lc <- lc[!grepl("system\\.file|extdata|pkg_resources|importlib\\.resources", lc)]
   txt <- paste(lc, collapse = "\n")
   # the whole name, not the end of a longer one ("data.csv" in "mydata.csv")
-  any(vapply(data, function(f) grepl(paste0("(?<![a-z0-9_.-])", .repro_sw_escape(f)), txt, perl = TRUE),
+  any(vapply(data, function(f) grepl(paste0("(?<![a-z0-9_.-])", .regex_escape(f)), txt, perl = TRUE),
              logical(1)))
 }
 

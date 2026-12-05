@@ -404,7 +404,7 @@ path_sanitize <- function(path, replacement = "_",
                           keep_sep = TRUE) {
   # the replacement is escaped where it is searched for: "+" or "(" made the
   # pattern invalid, and "." replaced every character
-  rep_esc <- .repro_sw_escape(replacement)
+  rep_esc <- .regex_escape(replacement)
   rep_plus <- paste0("(", rep_esc, ")+")
   invalid <- '[\\:*?"<>|]'
   sep <- ifelse(keep_sep, rep_esc, "\\/")
@@ -716,3 +716,8 @@ path_sanitize <- function(path, replacement = "_",
   if (!grepl("/", x) || nzchar(system.file(package = .pkg_name(x)))) return("")
   sprintf("; install it from GitHub with remotes::install_github(\"%s\")", x)
 }
+
+# A text made safe to paste into a regular expression: a backslash is put
+# before every character that has a meaning there, so the text matches only
+# itself. Folder paths, package names and DOIs routinely hold "." and "(".
+.regex_escape <- function(x) gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", x)

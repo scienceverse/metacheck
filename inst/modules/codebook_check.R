@@ -1154,9 +1154,8 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   pfx <- unique(prefixes[nzchar(prefixes) & nchar(prefixes) >= 3 &
                          !grepl("^(col|var|item|value|resp)$", prefixes)])
   # Prefixes may contain regex metacharacters; escape them before use.
-  esc <- function(x) gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", x)
   if (length(pfx) > 0)
-    terms <- c(terms, sprintf("\\b%s\\b", esc(pfx)))
+    terms <- c(terms, sprintf("\\b%s\\b", .regex_escape(pfx)))
   # Distinctive item words: content words >= 5 chars from the labels, the rarer
   # the better; take a handful so the search stays specific.
   lab_txt <- labels[!is.na(labels) & nzchar(labels)]
@@ -1232,12 +1231,12 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   toks <- toks[nzchar(toks)]
   # the name as whole words; its words are joined by the same class the name
   # was split on, so that every name matches itself (colons, brackets, dashes)
-  parts <- if (length(toks)) paste0("\\b", paste(.zenodo_regex_escape(toks),
+  parts <- if (length(toks)) paste0("\\b", paste(.regex_escape(toks),
     collapse = "[^A-Za-z0-9]*"), "\\b") else character(0)
   # the acronym as a whole word in the capitals the dictionary gives it: BRIEF,
   # TOLD, FAST and BIAS are ordinary words too
   if (!is.na(acronym) && nzchar(acronym))
-    parts <- c(parts, paste0("(?-i:\\b", .zenodo_regex_escape(acronym), "\\b)"))
+    parts <- c(parts, paste0("(?-i:\\b", .regex_escape(acronym), "\\b)"))
   paste(parts, collapse = "|")
 }
 
@@ -1307,8 +1306,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   acr <- unique(tolower(gsub("[()]", "", acr)))
   acr <- acr[nchar(acr) >= 2]
   if (!length(acr)) return(FALSE)
-  pat <- paste0("\\b(", paste(gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", acr),
-                              collapse = "|"), ")\\b")
+  pat <- paste0("\\b(", paste(.regex_escape(acr), collapse = "|"), ")\\b")
   grepl(pat, hay, perl = TRUE)
 }
 
@@ -2313,8 +2311,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     return(character(0))
   pfx <- unique(prefixes[nzchar(prefixes)])
   if (length(pfx) == 0) return(character(0))
-  esc <- function(x) gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", x)
-  pats <- sprintf("\\b%s\\b", esc(pfx))
+  pats <- sprintf("\\b%s\\b", .regex_escape(pfx))
   sents <- tryCatch(
     text_search(paper, pattern = pats, return = "sentence",
                 ignore.case = TRUE, perl = TRUE),
@@ -2458,7 +2455,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
         # matched literally, as a whole word: unescaped, "C++" or "(X" was an
         # invalid pattern and stopped the module (U93)
         a <- tolower(val(ts$acronym[i]))
-        nzchar(a) && any(grepl(paste0("(?<![[:alnum:]_])", .zenodo_regex_escape(a),
+        nzchar(a) && any(grepl(paste0("(?<![[:alnum:]_])", .regex_escape(a),
                                       "(?![[:alnum:]_])"), m, perl = TRUE))
       }, logical(1))
     ts <- ts[!hit, , drop = FALSE]
