@@ -10,6 +10,19 @@ test_that("psychds_file_plan takes a missing name from the path and excludes a f
   expect_equal(nrow(psychds_file_plan(s, FALSE)$table), 3)
 })
 
+test_that("psychds_check draws its tree when a file has neither name nor path (K-7)", {
+  # the module's helpers are not in the package, so the module is read into an environment
+  mod <- new.env(parent = asNamespace("metacheck"))
+  sys.source(module_find("psychds_check"), envir = mod)
+  nodes <- data.frame(path = c("data/a.csv", NA, "", "README"),
+                      status = c("present", "present", "present", "missing"), note = "")
+  # stopped with "subscript out of bounds"
+  tree <- mod$psychds_tree_html(nodes)
+  expect_match(tree, "a.csv", fixed = TRUE)
+  expect_match(tree, "README", fixed = TRUE)
+  expect_equal(mod$psychds_tree_html(nodes[2:3, ]), "")
+})
+
 test_that("psychds_file_plan puts a README in a subfolder in documentation/, named after the folder", {
   # every README went to the top, where they replaced each other
   s <- data.frame(file_name = c("README", "README", "README.md", "README", "README"),

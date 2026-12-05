@@ -439,6 +439,8 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
 # with `path`, `status` ("present" | "move" | "missing" | "present-scaffold"),
 # and `note`. Missing leaves are shown in red; move leaves carry their note.
 psychds_tree_html <- function(nodes) {
+  # a file with neither name nor path has no place in the tree
+  if (!is.null(nodes)) nodes <- nodes[!is.na(nodes$path) & nzchar(nodes$path), , drop = FALSE]
   if (is.null(nodes) || nrow(nodes) == 0) return("")
   nodes <- nodes[!duplicated(nodes$path), , drop = FALSE]
   norm  <- gsub("\\\\", "/", nodes$path)
