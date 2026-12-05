@@ -715,3 +715,32 @@ test_that("Springer Nature's JATS: access rights are no funding statement, and a
   expect_equal(p$info$ethics_statement, "The board approved the study.")
   expect_equal(p$info$data_availability, "All data are in the paper.")
 })
+
+test_that("read - JATS: a section titled Transparency is no data statement; a labelled footnote inside it is (#750)", {
+  # Psychological Science: the editors and the authors' contributions under
+  # "Transparency", and the data statement in a footnote without a type
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><article-id pub-id-type=\"doi\">10.1234/abc</article-id>",
+    "<title-group><article-title>Test paper</article-title></title-group>",
+    "</article-meta></front>",
+    "<body><sec><title>Intro</title><p>We ran a study.</p></sec></body>",
+    "<back><sec><title>Transparency</title>",
+    "<p><italic>Action Editor:</italic> A. Editor</p>",
+    "<p><italic>Author Contributions</italic></p><p>A. Author designed the study.</p>",
+    "<fn-group>",
+    "<fn fn-type=\"conflict\"><label>Declaration of Conflicting Interests</label><p>None declared.</p></fn>",
+    "<fn><label>Open Practices</label><p>All data have been made publicly available via Zenodo.</p></fn>",
+    "</fn-group></sec></back></article>"), f)
+  p <- read(f)
+  type_of <- function(header) p$section$section_type[p$section$header %in% header]
+  expect_equal(type_of("Transparency"), "appendix")
+  expect_equal(type_of("Open Practices"), "data_availability")
+  expect_equal(p$info$data_availability, "All data have been made publicly available via Zenodo.")
+  expect_equal(p$info$coi_statement, "None declared.")
+
+  # transparency together with openness is a data statement
+  expect_equal(.jats_back_type("", "Transparency and Openness"), "availability")
+  expect_equal(.jats_back_type("", "Research Transparency Statement"), "availability")
+  expect_equal(.jats_back_type("", "Transparency statement"), "annex")
+})

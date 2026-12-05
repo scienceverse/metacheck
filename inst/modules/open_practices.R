@@ -12,6 +12,8 @@
 #'
 #' A link to the article itself (an address that holds the article's own DOI, or one the publisher's XML lists as a supplement) is not a repository; a repository is found by its words, or by a link that the finders of repo_check recognise. Each sentence in the table has a `sharing` category: "repository", "supplement_data" (it names a numbered data file of the supplement, such as "S1 Data"), "on_request" or "supplement". Data count as shared in a repository or as a data file of the supplement. The summary table gives the answer per paper (`data_sharing`, `code_sharing`, `materials_sharing`) and whether a data file is among the supplements the publisher's XML lists (`supplement_data_file`). A paper whose data are available only on request is red.
 #'
+#' The data availability statement of the article (the sentences of a section of that type, or the statement the publisher's XML declares) is sorted into one kind, `data_statement_kind`: "repository", "supplement_data", "third_party" (the data come from, or are held by, someone else), "on_request", "not_shared", "supplement" (in the article or its supplement), "later", "no_data" (the article has no data of its own), "other" (none of these) or "none" (no statement). `data_statement` holds its text, and `data_statement_reason` says whether a statement of kind "not_shared" or "third_party" gives a reason. When an article has a statement, the statement alone decides whether the data are only on request (`data_on_request`). A statement that the data are not shared, and an article without a statement, do not change the colour.
+#'
 #' @keywords general
 #'
 #' @author Lisa DeBruine (\email{lisa.debruine@glasgow.ac.uk})
@@ -30,7 +32,9 @@ open_practices <- function(paper) {
   ## patterns ----
   # also "on a reasonable request" and "on the reasonable request", which the
   # words in between kept from being found (#750)
-  on_request <- "(on|by)\\s+(a\\s+|the\\s+)?(reasonable\\s+)?request"
+  # and the other ways a sentence offers something on request
+  # (.open_practices_request)
+  on_request <- .open_practices_request
   availability <- c("\\bavailab",
                     "\\bsupplement",
                     "\\barchive",
@@ -98,7 +102,12 @@ open_practices <- function(paper) {
   # the repository by a number. They are run on these sentences only, as on
   # the whole paper they doubled the time the module takes.
   key <- function(x) paste(x$paper_id, x$text_id)
-  candidates <- dplyr::distinct(dplyr::bind_rows(data, code, materials))
+  # the sentences of the data availability statement (#750), which are
+  # sorted into a kind below, are given to the finders too
+  statement <- .open_practices_data_statement(paper)
+  candidates <- dplyr::distinct(dplyr::bind_rows(
+    data, code, materials,
+    statement[!is.na(statement$text_id), c("paper_id", "text_id", "text"), drop = FALSE]))
   linked <- .open_practices_repo_sentences(paper, candidates)
   named_item <- function(x) grepl(.open_practices_data_item, x$text, ignore.case = TRUE)
   with_place <- function(x, items = FALSE) {
@@ -137,9 +146,7 @@ open_practices <- function(paper) {
   # search but was not flagged (U107)
   # not a sentence that says the opposite ("Individual data are not available
   # on request due to the ethics agreement term", #750)
-  table$on_request <- grepl(on_request, table$text, ignore.case = TRUE) &
-    !grepl(paste0("\\b(not|no longer|cannot|can't|unable)\\b[^.;]{0,60}", on_request),
-           table$text, ignore.case = TRUE)
+  table$on_request <- .open_practices_on_request(table$text)
 
   # re-order by paper_id (same as paper) and text_id (inc)
   paper_ids <- paper_id(paper)
@@ -159,31 +166,37 @@ open_practices <- function(paper) {
   # article's own DOI, or is one the publisher's XML lists as a supplement
   # (.open_practices_own_links()); the words of the sentence do not matter.
   without_own <- .open_practices_without_own_links(table$text, table$paper_id, paper)
-  in_repo <- setdiff(repo_words, on_request) |>
-    paste(collapse = "|") |>
-    grepl(without_own, ignore.case = TRUE)
+  # A web address alone is no repository either: the address of the form to
+  # request access counted as one. A repository is one that is named (the
+  # words above) or one whose link a finder recognises.
+  # A Handle is the lasting address of an item in a repository (the finder
+  # for Handles is not run here, so the address itself is the sign).
+  known_repo <- paste(c(setdiff(repo_words, c(on_request, "http")), "hdl[.]handle[.]net/"),
+                      collapse = "|")
+  in_repo <- grepl(known_repo, without_own, ignore.case = TRUE)
   in_repo <- in_repo | key(table) %in% linked
-  own_link <- !is.na(table$text) & without_own != table$text
 
-  # where each sentence says the data, code or materials are:
-  # - "repository";
-  # - "supplement_data": a numbered data file of the supplement ("The data
-  #   underlying this figure can be found in S1 Data", "Source data 1"), a
-  #   file the authors deposited with the article and labelled as data;
-  # - "on_request";
-  # - "supplement": its only link leads to the article itself, and it names
-  #   no data file (the publisher's sentence for any supplement);
-  # NA for a sentence that names none ("not available on request")
-  kinds <- c("repository", "supplement_data", "on_request", "supplement")
-  table$sharing <- ifelse(table$prereg & !(table$data | table$code | table$materials), NA_character_,
-                   ifelse(in_repo, "repository",
-                   ifelse(table$data & grepl(.open_practices_data_item, table$text, ignore.case = TRUE),
-                          "supplement_data",
-                   ifelse(table$on_request, "on_request",
-                   ifelse(own_link, "supplement", NA_character_)))))
-  # the answer for a paper, in that order: a request comes before the
-  # supplement, as the publisher's sentence about the supplement stands in
-  # every article that has one
+  # where each sentence says the data, code or materials are
+  # (.open_practices_kinds, see .open_practices_sentence_kind()); NA for a
+  # sentence that names no place
+  kinds <- .open_practices_kinds
+  sentence_kind <- function(x, is_data) {
+    without <- .open_practices_without_own_links(x$text, x$paper_id, paper)
+    by_finder <- !is.na(x$text_id) & key(x) %in% linked
+    .open_practices_sentence_kind(
+      x$text, is_data = is_data,
+      in_repo = by_finder | grepl(known_repo, without, ignore.case = TRUE),
+      has_link = by_finder | grepl("https?://|www[.]", without, ignore.case = TRUE),
+      own_link = !is.na(x$text) & without != x$text)
+  }
+  table$sharing <- sentence_kind(table, table$data)
+  table$sharing[table$prereg & !(table$data | table$code | table$materials)] <- NA_character_
+  # data of others, which the authors used, are not the authors' shared data
+  in_repo <- in_repo & !(table$data & table$sharing %in% "third_party" &
+                           !(table$code | table$materials))
+  # the answer for a paper, in the order of `kinds`: a request comes before
+  # the supplement, as the publisher's sentence about the supplement stands
+  # in every article that has one
   best <- function(x) {
     x <- x[!is.na(x)]
     if (!length(x)) NA_character_ else kinds[min(match(x, kinds))]
@@ -231,6 +244,53 @@ open_practices <- function(paper) {
   by_file <- summary_table$data_sharing %in% "supplement" & summary_table$supplement_data_file %in% TRUE
   summary_table$data_sharing[by_file] <- "supplement_data"
   summary_table$data_open[by_file] <- TRUE
+
+  # the data availability statement ----
+  # What the article's own statement says about its data (#750), sorted into
+  # one kind: the kinds of a sentence, "other" for a statement that names
+  # none of them, and "none" for an article without a statement. Before, a
+  # statement that the data are not shared, or are in the article, was not
+  # recognised at all, as it names no repository; "we did not detect open
+  # sharing" hid the difference between authors who explain why the data
+  # cannot be shared and authors who say nothing.
+  statement$kind <- sentence_kind(statement, rep(TRUE, nrow(statement)))
+  # a sentence of the statement in which something else than data (code,
+  # materials, a preregistration, documents) is the thing said to be
+  # available says nothing about the data ("The RetroFit code is freely
+  # available on GitHub" after "data are available from the corresponding
+  # author"; "The study protocol and consent forms are available on
+  # request"): it is named before the first word of availability, so
+  # "deposited in the PDB with the accession codes" and "the files are in
+  # Zenodo, and the MATLAB codes on request" stay
+  statement$kind[grepl(.open_practices_other_first, statement$text, ignore.case = TRUE, perl = TRUE) &
+                   !grepl("\\bdata", statement$text, ignore.case = TRUE)] <- NA_character_
+  summary_table$data_statement <- NA_character_
+  summary_table$data_statement_kind <- "none"
+  summary_table$data_statement_reason <- NA
+  for (i in seq_len(nrow(summary_table))) {
+    st <- statement[statement$paper_id %in% summary_table$paper_id[[i]], , drop = FALSE]
+    if (!nrow(st)) next
+    summary_table$data_statement[[i]] <- paste(st$text, collapse = " ")
+    kind <- best(st$kind)
+    if (kind %in% "supplement" && summary_table$supplement_data_file[[i]] %in% TRUE) kind <- "supplement_data"
+    summary_table$data_statement_kind[[i]] <- if (is.na(kind)) "other" else kind
+    # whether a statement that does not share the data says why
+    if (kind %in% c("not_shared", "third_party"))
+      summary_table$data_statement_reason[[i]] <-
+        any(grepl(.open_practices_reason, st$text, ignore.case = TRUE))
+  }
+  # the statement, when there is one, decides whether the data are only on
+  # request: a sentence elsewhere in the text may be about other data ("...
+  # companies are required to share this information on request")
+  has_statement <- !summary_table$data_statement_kind %in% "none"
+  # a repository the statement names counts as shared data, also when the
+  # sentence has none of the words the search above looks for ("All
+  # sequencing files can be obtained from GEO under accession GSE298325")
+  by_statement <- summary_table$data_statement_kind %in% c("repository", "supplement_data")
+  summary_table$data_open[by_statement] <- TRUE
+  summary_table$data_on_request <- ifelse(has_statement,
+                                          summary_table$data_statement_kind %in% "on_request",
+                                          summary_table$data_sharing %in% "on_request")
 
   # the badges the publisher awarded ----
   # A publisher's XML declares the open-science badges of an article (Open
@@ -306,7 +366,7 @@ open_practices <- function(paper) {
       tl <- "yellow"   # see above (#695, point 2)
     }
 
-    if (summary_table$data_sharing %in% "on_request") {
+    if (summary_table$data_on_request && !summary_table$data_open) {
       # red: the data are in no repository, only promised on request
       summary_text <- gsub("\\.$", "; data is available only on request.", summary_text)
       tl <- "red"
@@ -359,7 +419,7 @@ open_practices <- function(paper) {
     if (summary_table$on_request) {
       on_request_report <- sprintf(
         "%s This is based on the following text:\n\n> %s",
-        if (summary_table$data_sharing %in% "on_request")
+        if (summary_table$data_on_request && !summary_table$data_open)
           "Data available upon request is too often not available after some years have passed. Upload the data to a repository, under restriction if need be, so that files are stored and in principle accessible in the future."
         else "Some materials are shared on request, which is not an acceptable method of sharing.",
         # each sentence once, in one paragraph: sprintf() over the sentences
@@ -368,6 +428,30 @@ open_practices <- function(paper) {
               collapse = "\n\n> ")
       )
     }
+  }
+
+  # what the data availability statement says, when it is not a repository,
+  # a data file of the supplement or a request (those are reported above)
+  statement_report <- NULL
+  if (nrow(summary_table) == 1) {
+    quoted <- sprintf("\n\n> %s", summary_table$data_statement)
+    statement_report <- switch(
+      summary_table$data_statement_kind,
+      not_shared = sprintf(
+        "The data availability statement says that the data are not shared, %s:%s",
+        if (summary_table$data_statement_reason %in% TRUE) "and gives a reason" else "without giving a reason",
+        quoted),
+      third_party = sprintf(
+        "The data availability statement says that the data come from, or are held by, someone else:%s", quoted),
+      supplement = sprintf(
+        "The data availability statement says that the data are in the article or its supplement:%s", quoted),
+      later = sprintf(
+        "The data availability statement says that the data will be shared later, without a link:%s", quoted),
+      no_data = sprintf(
+        "The data availability statement says that there are no data to share:%s", quoted),
+      other = sprintf(
+        "The article has a data availability statement that we could not sort into a kind:%s", quoted),
+      NULL)
   }
 
   # badges
@@ -397,6 +481,7 @@ open_practices <- function(paper) {
     data_report,
     code_report,
     on_request_report,
+    statement_report,
     badge_report,
     indicator_report
   )
@@ -484,6 +569,203 @@ open_practices <- function(paper) {
   "\\b(S[0-9]+[A-Z]? (Data|Dataset)s?",
   "|(Source|Supplementa(l|ry)|Supporting|Underlying) (Data|Dataset)s? ?S?[0-9]+",
   "|(Data|Dataset)s? ?S[0-9]+|(Data|Dataset) (File|Set) S?[0-9]+)\\b")
+
+# The places a sentence can name for data, code or materials, in the order in
+# which they decide the answer for a paper:
+# - "repository";
+# - "supplement_data": a numbered data file of the supplement ("The data
+#   underlying this figure can be found in S1 Data", "Source data 1"), a
+#   file the authors deposited with the article and labelled as data;
+# - "third_party": data of others, which the authors used or which someone
+#   else holds ("downloaded from", "owned by", "used under licence");
+# - "on_request";
+# - "not_shared": the sentence says the data are not available or shared;
+# - "supplement": in the article or its supplement, without a data file
+#   named (also the publisher's sentence for any supplement, whose only link
+#   leads to the article itself);
+# - "later": promised, without a place;
+# - "no_data": the article has no data of its own.
+.open_practices_kinds <- c("repository", "supplement_data", "third_party", "on_request",
+                           "not_shared", "supplement", "later", "no_data")
+
+#' Whether a sentence offers something on request
+#'
+#' Also "on a reasonable request" and "on the reasonable request", which the
+#' words in between kept from being found; ignoring case ("ON REQUEST", U107).
+#' Not a sentence that says the opposite ("Individual data are not available
+#' on request due to the ethics agreement term", #750): the denial must stand
+#' directly before the request, as "not publicly available, but available on
+#' request" is an offer.
+#'
+#' @param text the sentences
+#' @returns logical, per sentence
+#' @noRd
+.open_practices_on_request <- function(text) {
+  denied <- paste0(
+    "\\b(not|cannot|can't|can not|unable to|no longer|never)\\s+(be\\s+)?(made\\s+)?",
+    "(publicly\\s+|openly\\s+)?(available|accessible|provided|shared|share|released|given|obtained)",
+    "\\s+(even\\s+)?(up)?(", .open_practices_request, ")")
+  grepl(.open_practices_request, text, ignore.case = TRUE) & !grepl(denied, text, ignore.case = TRUE)
+}
+
+# Something is offered on request: the word itself, with up to three words
+# before it ("on reasonable written request"); the data are to be had from
+# the authors, also when no request is named ("will be made available by the
+# authors, without undue reservation"); or the reader is told whom to ask
+.open_practices_request <- paste0(
+  "(on|by)\\s+(\\w+\\s+){0,3}request",
+  "|\\brequested from\\b",
+  "|\\b(available|obtained|obtainable|provided|shared|accessible|accessed)\\s+(by|from|through|via)\\s+the\\s+",
+  "(corresponding\\s+|first\\s+|lead\\s+|senior\\s+|study\\s+)?(authors?|investigators?|research team)\\b",
+  "|\\brequests?\\s+(to\\s+access|for)\\b[^.]{0,60}\\b(directed|addressed|sent|made|submitted)\\s+to\\b",
+  "|\\b(by|upon)\\s+contacting\\b",
+  "|\\bcontact(ing)?\\s+the\\s+(corresponding\\s+|first\\s+|lead\\s+|senior\\s+)?authors?\\b")
+
+# A sentence that denies that data are available or shared: a word of denial
+# shortly before a word of availability, or restrictions that apply
+.open_practices_denial <- paste0(
+  "\\b(not|cannot|can't|can not|unable|no longer|never|nor)\\b[^.;]{0,50}",
+  "\\b(availab|accessib|share\\b|shared|sharing|provided|deposit|releas|disclos|public)",
+  "|\\brestrictions? appl",
+  "|\\bno (additional |further |other |more )?(data|datasets?|data sets?) (are|is|will be|were) (made )?(available|shared)\\b")
+
+# Data of others: the authors got the data from a source, or someone else
+# holds them and decides who gets them
+.open_practices_third_party <- paste0(
+  # what the authors did, not what a reader can do ("can be retrieved from")
+  "\\b(was|were|been|we|authors) (downloaded|retrieved|sourced) from\\b",
+  "|\\bpublicly available (data|datasets?|data sets?|databases?)\\b",
+  "|\\bpreviously published (data|datasets?|data sets?)\\b",
+  "|\\bthird[- ]part(y|ies)\\b",
+  "|\\b(owned|held|managed|maintained|curated|controlled) by\\b|\\bproperty of\\b",
+  "|\\bused under licen[cs]e\\b",
+  "|\\bdata (owner|custodian|provider|holder|controller)s?\\b",
+  "|\\brestrictions? appl(y|ies) to the availability\\b",
+  "|\\bappl(y|ication|ications) (to|through|via)\\b",
+  "|\\bwith (the )?permission (of|from)\\b",
+  "|\\bwe used\\b[^.]{0,60}\\b(data|datasets?|data sets?)\\b[^.]{0,60}\\bfrom\\b")
+# "available from Statsbomb": from a named party that is not the authors (the
+# capital letter is tested with the case kept)
+.open_practices_from_party <- paste0(
+  "\\b[Aa]vailable from (the )?(?!Corresponding|Authors?\\b|First|Senior|Lead|Principal|[A-Z][.])[A-Z]")
+
+# In the article itself or its supplement
+.open_practices_in_article <- paste0(
+  # "within the paper", "are included in this article"; not any mention of
+  # the article ("for replicating the results in this manuscript")
+  "\\b(within|(included|contained|presented|present|provided|available|found|reported|given|shown|described|are|is)\\s+in)",
+  "\\s+(this|the|our)\\s+(published\\s+|present\\s+|current\\s+|main\\s+)?",
+  "(article|paper|manuscript|text)\\b",
+  "|\\bsupplementa(l|ry)\\b|\\bsupporting information\\b|\\bappendi(x|ces)\\b|\\badditional files?\\b")
+
+# Promised for later
+.open_practices_later <- paste0(
+  "\\bwill be (made )?(publicly |openly |freely )?(available|deposited|shared|released|uploaded|published)\\b",
+  "|\\b(up)?on (publication|acceptance)\\b|\\bafter (publication|acceptance)\\b|\\bembargo")
+
+# No data of the article's own: the sentence says so in as many words
+.open_practices_no_data_said <- paste0(
+  "\\bno (new |original |additional |primary |underlying )?(data|datasets?|data sets?)\\b[^.]{0,30}",
+  "\\b(generated|created|collected|analy[sz]ed|produced|used|associated|reported)\\b")
+# ... or says that sharing data does not apply
+.open_practices_no_data <- paste0(
+  .open_practices_no_data_said,
+  "|\\bnot applicable\\b",
+  "|\\bdoes not (report|contain|include) (any )?(new |original )?data\\b")
+
+# Something else than data is named before the first word of availability
+# in the sentence
+.open_practices_other_first <- paste0(
+  "^(?:(?!\\b(availab|deposit|found|access|provid|shar|upload|stor|releas|includ|https?:)).)*",
+  # not the supplement ("Supplementary material")
+  "\\b(code|codes|scripts?|software|packages?|algorithms?|(?<!supplementary )(?<!supplemental )materials?|",
+  "stimuli|questionnaires?|",
+  "protocols?|documents?|forms?|pre-?regist\\w*|analysis plans?)\\b")
+
+# A reason for not sharing data
+.open_practices_reason <- paste0(
+  "consent|ethic|privacy|private|confidential|identif|sensitive|commercial|proprietary|",
+  "licen[cs]e|legal|agreement|regulation|GDPR|restrict|protect|anonym")
+
+#' The place a sentence names for data, code or materials
+#'
+#' The tests in order. (1) Data of others, before a repository, so that "we
+#' used two datasets (GSE25099, GSE139869) from the GEO database" is not the
+#' authors' shared data. (2) A repository: a link, or a repository word in a
+#' sentence that denies nothing ("The consent does not open for storage of
+#' data in repositories" names no place). (3) A numbered data file of the
+#' supplement. (4) A request. (5) A denial. (6) The article or its
+#' supplement. (7) Later. (8) No data.
+#'
+#' @param text the sentences
+#' @param is_data whether each sentence is about data (the kinds for data
+#'   only are not given to a sentence about code or materials)
+#' @param in_repo whether each names a repository (a word, or a finder's link)
+#' @param has_link whether each holds a link that does not lead to the article
+#' @param own_link whether each holds a link that leads to the article itself
+#' @returns one of `.open_practices_kinds` per sentence, or NA
+#' @noRd
+.open_practices_sentence_kind <- function(text, is_data, in_repo, has_link, own_link) {
+  if (!length(text)) return(character(0))
+  has <- function(pattern, ...) grepl(pattern, text, ..., perl = TRUE)
+  request <- .open_practices_on_request(text)
+  denial <- has(.open_practices_denial, ignore.case = TRUE) & !request
+  third <- is_data & (has(.open_practices_third_party, ignore.case = TRUE) |
+                        (has(.open_practices_from_party) & !in_repo))
+  out <- rep(NA_character_, length(text))
+  set <- function(which, kind) out[is.na(out) & which] <<- kind
+  # first of all a sentence that says no data were produced: "Data sharing
+  # does not apply to this article as no datasets were generated" is neither
+  # data of others ("apply to") nor data in the article ("this article")
+  set(is_data & has(.open_practices_no_data_said, ignore.case = TRUE) & !in_repo, "no_data")
+  set(third, "third_party")
+  set(in_repo & (has_link | !denial), "repository")
+  set(is_data & has(.open_practices_data_item, ignore.case = TRUE), "supplement_data")
+  set(request, "on_request")
+  set(is_data & denial, "not_shared")
+  set(own_link | (is_data & has(.open_practices_in_article, ignore.case = TRUE)), "supplement")
+  set(is_data & has(.open_practices_later, ignore.case = TRUE), "later")
+  set(is_data & has(.open_practices_no_data, ignore.case = TRUE), "no_data")
+  out
+}
+
+#' The sentences of a paper's data availability statement
+#'
+#' The sentences of a section typed as data availability; for a paper without
+#' such a section, the statement the publisher's XML declares
+#' (`info$data_availability`), divided into sentences.
+#'
+#' @param paper a paper object or paperlist object
+#' @returns a data frame with a row per sentence: `paper_id`, `text_id` (NA
+#'   for a declared statement that is not in the text) and `text`
+#' @noRd
+.open_practices_data_statement <- function(paper) {
+  papers <- if (.is_paper_list(paper)) paper else list(paper)
+  ids <- paper_id(paper)
+  rows <- lapply(seq_along(papers), function(i) {
+    p <- papers[[i]]
+    se <- p$section
+    tx <- p$text
+    if (is.data.frame(se) && is.data.frame(tx) && "section_type" %in% names(se)) {
+      # also a section under an open-practices heading ("Research
+      # Transparency Statement", "Open Practices Statement"), which the
+      # reader leaves among the sections of the text
+      by_heading <- vapply(se$header, function(h) identical(.jats_extra_statement(h), "open_practices"), logical(1))
+      in_statement <- tx$section_id %in%
+        se$section_id[se$section_type %in% "data_availability" | by_heading]
+      if (any(in_statement))
+        return(data.frame(paper_id = ids[[i]], text_id = tx$text_id[in_statement],
+                          text = tx$text[in_statement]))
+    }
+    declared <- as.character(p$info[["data_availability"]] %||% NA_character_)[1]
+    if (is.na(declared) || !nzchar(trimws(declared))) return(NULL)
+    sentences <- trimws(strsplit(declared, "(?<=[.!?])\\s+(?=[A-Z])", perl = TRUE)[[1]])
+    data.frame(paper_id = ids[[i]], text_id = NA_integer_, text = sentences[nzchar(sentences)])
+  })
+  rows <- rows[!vapply(rows, is.null, logical(1))]
+  if (!length(rows)) return(data.frame(paper_id = character(0), text_id = integer(0), text = character(0)))
+  do.call(rbind, rows)
+}
 
 #' The sentences in which a repository finder finds a link
 #'

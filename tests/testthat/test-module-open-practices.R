@@ -113,8 +113,19 @@ test_that("open_practices: the badges a publisher's XML declares", {
 })
 
 test_that("open_practices: a badge wins over a search that finds nothing", {
-  # jats_cases.xml has the Open Data badge, and no sentence the search counts
-  mo <- module_run(read(test_path("fixtures", "formats", "jats_cases.xml")), "open_practices")
+  # jats_cases.xml has the Open Data badge, and a data availability
+  # statement that names the OSF: the badge and the text agree
+  jats <- read(test_path("fixtures", "formats", "jats_cases.xml"))
+  st <- module_run(jats, "open_practices")$summary_table
+  expect_true(st$data_open)
+  expect_equal(st$data_source, "both")
+  # without the statement no sentence counts ("The data are on OSF" has no
+  # word of availability), and the badge alone decides
+  statement <- jats$section$section_type %in% "data_availability"
+  jats$section$header[statement] <- "Notes"
+  jats$section$section_type[statement] <- "appendix"
+  jats$info$data_availability <- NA_character_
+  mo <- module_run(jats, "open_practices")
   st <- mo$summary_table
   expect_true(st$data_open)
   expect_equal(st$data_source, "metadata")
@@ -199,8 +210,11 @@ test_that("open_practices: a link to the article itself is no repository (#751)"
   expect_true(own("Data are available in the Zenodo repository; see https://doi.org/10.1080/02640414.2025.2478731.")$summary_table$data_open)
   # the DOI of another article is not the article's own
   expect_true(own("Data are available at https://doi.org/10.5281/zenodo.8394958.")$summary_table$data_open)
-  # without a DOI nothing changes
-  expect_true(own("Supplemental data can be accessed online at https://doi.org/10.1080/x.", doi = NA_character_)$summary_table$data_open)
+  # a web address alone is no repository, also for a paper without a DOI:
+  # a repository is named, or its link is one a finder recognises
+  expect_false(own("Supplemental data can be accessed online at https://doi.org/10.1080/x.", doi = NA_character_)$summary_table$data_open)
+  expect_false(own("Requests for access to the data can be made at http://www.nhls.ac.za/.")$summary_table$data_open)
+  expect_true(own("Data are available in our institutional repository at https://research.example.edu/data/12.")$summary_table$data_open)
 
   # a link the publisher's XML lists as a supplement, and its file types
   p <- test_paper("The raw data are available online at https://publisher.example/suppl/data.xlsx.")
@@ -308,4 +322,108 @@ test_that("open_practices: a repository is found by its link, DOI or accession n
   expect_false(any(c("handle", "cran") %in% names(links)))
   expect_equal(unique(links$dryad$repo_type), "dryad")
   expect_equal(nrow(links$osf), 1)
+})
+
+test_that("open_practices: the data availability statement is sorted into a kind (#750)", {
+  # a paper whose only section is a data availability statement
+  statement_paper <- function(text) {
+    p <- test_paper(text)
+    p$section$section_type <- "data_availability"
+    p$section$header <- "Data availability statement"
+    p
+  }
+  kind_of <- function(text) module_run(statement_paper(text), "open_practices")$summary_table$data_statement_kind
+  # statements of the Journal of Sports Sciences articles the issue lists
+  expected <- list(
+    not_shared = c(
+      "The participants of this study did not give written consent for their data to be shared publicly, so due to the sensitive nature of the research, supporting data is not available.",
+      "Research data are not shared.",
+      "The research data from this study is not publicly available.",
+      "Individual data are not available on request due to the ethics agreement term.",
+      "The authors do not have permission to share the raw data.",
+      "Potentially identifiable raw datafiles have not been made available.",
+      "Due to commercial restrictions, supporting data is not available."),
+    third_party = c(
+      "The data for this study is owned by the Danish League (Divisionsforeningen) and the author of this paper have gained access to the data from the Danish League.",
+      "The data that support the findings of this study are available from Statsbomb.",
+      "Restrictions apply to the availability of this data, which were used under licence for this study.",
+      "Researchers who want access to data sets for replication should apply through helsedata.no."),
+    supplement = c(
+      "All data generated or analysed during this study are included in this published article.",
+      "The authors confirm that the data supporting the findings of this study are available within the article.",
+      "All data are presented in the manuscript.",
+      "The raw data for primary outcomes (strength and hypertrophy adaptations) is available as supplementary material."),
+    on_request = c(
+      "The data that support the findings of this study are available from the corresponding author upon reasonable request.",
+      "The raw data supporting the conclusions of this article will be made available by the authors on request, without undue reservation.",
+      "The data are not publicly available due to privacy restrictions, but are available from the corresponding author on reasonable request."),
+    repository = c(
+      "The data that support the findings of this study are openly available in Zenodo at 10.5281/zenodo.8394958.",
+      "Stimulus material and data are available in the following link: https://osf.io/nrfs4"),
+    later = "The data will be made publicly available after acceptance of the manuscript.",
+    no_data = "Data sharing is not applicable to this article as no new data were created or analyzed in this study.",
+    other = "The study was approved by the local committee.")
+  for (k in names(expected)) for (s in expected[[k]]) expect_equal(kind_of(s), k, info = s)
+
+  # other wordings, from statements in publishers' XML of other journals
+  more <- list(
+    on_request = c(
+      "The data sets are available from the corresponding author on reasonable written request.",
+      "The original data can be obtained by contacting the first author.",
+      "The datasets for this article are not publicly available due to concerns regarding participant anonymity. Requests to access the datasets should be directed to the corresponding author.",
+      "The raw data supporting the conclusions of this article will be made available by the authors, without undue reservation."),
+    not_shared = "No additional data are available.",
+    supplement = "All relevant data are within the paper and its Supporting Information files.",
+    # what a reader can do, not where the authors got the data
+    repository = c(
+      "The raw dataset can be retrieved from https://figshare.com/s/818c1a38da814b0bdf20.",
+      "The atomic coordinates have been deposited in Zenodo with the accession codes https://doi.org/10.5281/zenodo.8394958."),
+    # no data were produced: neither "apply to" nor "this article" decides
+    no_data = c(
+      "Data sharing does not apply to this article as no datasets were generated or analyzed during the current study.",
+      "No data sets were used in this article."),
+    third_party = "Data used are property of the Ministry of Health, sourced from the online system.",
+    # a mention of the article is not "the data are in the article"
+    other = c(
+      "Requests for the specific purpose of replicating results in this manuscript are welcome.",
+      "Antibodies used in this study are available from W.A.H. under a material transfer agreement."))
+  for (k in names(more)) for (s in more[[k]]) expect_equal(kind_of(s), k, info = s)
+  # a sentence about code in a repository says nothing about the data
+  expect_equal(kind_of(c("All data is available on request.",
+                         "Code is available at the following site: https://github.com/someone/some_paper.")),
+               "on_request")
+
+  # no statement
+  st <- module_run(test_paper("We ran a study."), "open_practices")$summary_table
+  expect_equal(st$data_statement_kind, "none")
+  expect_true(is.na(st$data_statement))
+
+  # the statement is kept, with whether it gives a reason; neither kind is red
+  mo <- module_run(statement_paper("The research data from this study is not publicly available."), "open_practices")
+  expect_equal(mo$summary_table$data_statement, "The research data from this study is not publicly available.")
+  expect_false(mo$summary_table$data_statement_reason)
+  expect_false(mo$traffic_light == "red")
+  expect_true(any(grepl("without giving a reason", mo$report, fixed = TRUE)))
+  mo <- module_run(statement_paper("Due to commercial restrictions, supporting data is not available."), "open_practices")
+  expect_true(mo$summary_table$data_statement_reason)
+  expect_true(any(grepl("and gives a reason", mo$report, fixed = TRUE)))
+
+  # a request in the statement is red; a request elsewhere in the text is
+  # not, when the statement says something else
+  mo <- module_run(statement_paper("Data are available from the authors upon reasonable request."), "open_practices")
+  expect_equal(mo$traffic_light, "red")
+  p <- test_paper(c("Companies are required to share this data on request.",
+                    "Research data are not shared."))
+  p$section <- data.frame(section_id = 1:2, header = c("Discussion", "Data availability"),
+                          section_type = c("discussion", "data_availability"))
+  p$text$section_id <- 1:2
+  mo <- module_run(p, "open_practices")
+  expect_equal(mo$summary_table$data_statement_kind, "not_shared")
+  expect_false(mo$traffic_light == "red")
+
+  # data of others are not the authors' shared data
+  mo <- module_run(test_paper("We used two datasets (GSE25099, GSE139869) from the GEO database, which are publicly available."), "open_practices")
+  expect_false(mo$summary_table$data_open)
+  expect_equal(mo$table$sharing, "third_party")
+  expect_true(module_run(test_paper("The sequencing data were deposited in GEO and are available under accession number GSE218156."), "open_practices")$summary_table$data_open)
 })
