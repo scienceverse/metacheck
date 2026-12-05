@@ -1258,10 +1258,10 @@ figshare_file_download <- function(figshare_id,
         list(what = _) |>
         pb$tick(0, tokens = _)
       got <- tryCatch(
-        .figshare_zip_members(files$self[[i]], dest = download_to,
-                              keep_types = unzip_types,
-                              max_file_size = max_file_size,
-                              size = files$size[[i]]),
+        .archive_zip_members(files$self[[i]], dest = download_to,
+                             keep_types = unzip_types,
+                             max_file_size = max_file_size,
+                             size = files$size[[i]]),
         error = \(e) NULL)
       if (!is.null(got)) {
         files$extracted[i] <- sum(got$ok %in% TRUE)
@@ -1340,7 +1340,7 @@ figshare_file_download <- function(figshare_id,
   }
 
   # --- verify what actually reached the disk ----
-  files <- .figshare_verify_downloads(files, download_to)
+  files <- .archive_verify_downloads(files, download_to)
 
   n_missing <- sum(!files$downloaded & !omit)   # omitted files were never meant to arrive
   if (n_missing > 0) {
@@ -1363,110 +1363,3 @@ figshare_file_download <- function(figshare_id,
   invisible(files)
 }
 
-#' Fetch selected files out of a .zip in a Figshare article without downloading it
-#'
-#' A zip published on Figshare is often mostly material a reader does not
-#' need: stimuli, images, or videos alongside the few data files. Figshare
-#' serves its per-file download URLs with byte-range support and every member
-#' of a zip is compressed on its own, so individual members can be pulled out
-#' of the archive while the rest is never transferred (see
-#' `.zip_member_fetch()`, shared with the identical Zenodo/Dataverse path).
-#'
-#' @param url the file's `download_url`
-#' @param dest directory to write the extracted members into
-#' @param keep_types file categories worth extracting, as
-#'   [data_classify_files()] names them; the default keeps data and
-#'   documentation and skips materials, matching [zip_decision()]
-#' @param max_file_size largest member to extract (in MB), applied per member
-#'   exactly as the article-level cap is applied per file
-#' @param size the zip's size in bytes as the article lists it, or `NULL`.
-#'   Passed on to [zip_peek()], which otherwise sends a `HEAD` request to learn
-#'   it -- and a Figshare `download_url` redirects to a signed Amazon S3
-#'   address that answers `HEAD` with 403 (verified 2026-10-13 on file
-#'   51618395), so without the size every peek began with a request that
-#'   could only fail.
-#'
-#' @returns a data frame with one row per extracted member (`name`, `path`,
-#'   `size`, `ok`), or `NULL` when the archive could not be listed and the
-#'   caller should download it whole instead
-#' @keywords internal
-.figshare_zip_members <- function(url, dest,
-                                  keep_types = c("data", "documentation"),
-                                  max_file_size = 100, size = NULL) {
-  listing <- tryCatch(zip_peek(url, size = size), error = \(e) NULL)
-  if (is.null(listing) || nrow(listing) == 0) return(NULL)
-
-  types <- data_classify_files(basename(listing$name))
-  keep <- types %in% keep_types
-
-  if (!is.null(max_file_size) && is.finite(max_file_size) && max_file_size > 0)
-    keep <- keep & !is.na(listing$size) &
-      listing$size <= max_file_size * 1024 * 1024
-
-  if (!any(keep)) return(listing[0, c("name", "size"), drop = FALSE])
-
-  .zip_fetch_members(url, names = listing$name[keep], dest = dest)
-}
-
-#' Check downloaded Figshare files against the file system
-#'
-#' Mirrors [`.zenodo_verify_downloads()`]/[`.dataverse_verify_downloads()`]:
-#' confirms every file the download planned to save is present, is the size
-#' Figshare reported, and (when Figshare published a computed_md5) matches
-#' the checksum.
-#'
-#' A row whose `extracted` count is set is exempt from both checks, for the
-#' same reason as the Zenodo/Dataverse case: Figshare's size and checksum
-#' describe the zip as published, and that zip was deliberately never
-#' downloaded -- only chosen members were, each verified against the CRC32 in
-#' the archive's own central directory as it is extracted.
-#'
-#' @param files the file table being built, with `path`, `size`, `checksum`,
-#'   and `downloaded` columns, and optionally `extracted`
-#' @param download_to the folder the article was saved in
-#'
-#' @returns `files` with `downloaded` corrected against the file system, plus
-#'   `size_on_disk` and `checksum_ok` columns
-#' @keywords internal
-.figshare_verify_downloads <- function(files, download_to) {
-  if (is.null(files) || nrow(files) == 0) return(files)
-
-  unzipped <- if ("extracted" %in% names(files)) !is.na(files$extracted)
-              else rep(FALSE, nrow(files))
-
-  files$size_on_disk <- NA_real_
-  files$checksum_ok <- NA
-
-  if (!"path" %in% names(files)) {
-    files$downloaded <- FALSE
-    return(files)
-  }
-
-  has_path <- !is.na(files$path)
-  full <- rep(NA_character_, nrow(files))
-  full[has_path] <- file.path(download_to, files$path[has_path])
-
-  on_disk <- rep(FALSE, nrow(files))
-  on_disk[has_path] <- file.exists(full[has_path]) & !dir.exists(full[has_path])
-  files$size_on_disk[on_disk] <- file.size(full[on_disk])
-
-  ok <- on_disk & !is.na(files$size_on_disk)
-
-  expected <- suppressWarnings(as.numeric(files$size %||% rep(NA_real_, nrow(files))))
-  ok <- ok & (is.na(expected) | files$size_on_disk == expected) %in% TRUE
-
-  # Figshare's computed_md5 is always MD5 (unlike Dataverse, which may publish
-  # SHA-1 instead), so no type check is needed before hashing.
-  to_hash <- which(ok & !is.na(files$checksum) &
-                     grepl("^[0-9a-f]{32}$", files$checksum, ignore.case = TRUE))
-  for (i in to_hash) {
-    got <- tryCatch(unname(tools::md5sum(full[[i]])), error = \(e) NA_character_)
-    files$checksum_ok[[i]] <- identical(tolower(got), tolower(files$checksum[[i]]))
-  }
-  ok <- ok & !(files$checksum_ok %in% FALSE)
-
-  files$downloaded <- ok & files$downloaded %in% TRUE
-
-  if (any(unzipped)) files$downloaded[unzipped] <- TRUE
-  files
-}

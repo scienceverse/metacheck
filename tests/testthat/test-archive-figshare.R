@@ -382,7 +382,7 @@ test_that("figshare_file_download saves files under their Figshare folders", loc
   expect_true(file.exists(file.path(tmp, "figshare_4242", "Experiment_2", "a.csv")))
 }))
 
-test_that(".figshare_zip_members passes the listed size to zip_peek()", local({
+test_that(".archive_zip_members passes the listed size to zip_peek()", local({
   # A Figshare download_url redirects to a signed S3 address that answers
   # HEAD with 403 (verified 2026-10-13), so zip_peek() must not need one.
   got_size <- "unset"
@@ -392,7 +392,7 @@ test_that(".figshare_zip_members passes the listed size to zip_peek()", local({
       NULL
     }
   )
-  expect_null(.figshare_zip_members("https://ndownloader.figshare.com/files/1",
+  expect_null(.archive_zip_members("https://ndownloader.figshare.com/files/1",
                                     dest = tempdir(), size = 4096))
   expect_equal(got_size, 4096)
 }))

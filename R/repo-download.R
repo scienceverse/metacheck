@@ -448,6 +448,141 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   if (httr2::resp_has_body(resp)) httr2::resp_body_raw(resp) else raw(0)
 }
 
+#' Fetch selected files out of a .zip on a platform without downloading it
+#'
+#' Each member of a zip is compressed on its own, and Zenodo, Dataverse,
+#' Figshare, Dryad and EPrints serve a file with byte-range support, so single
+#' members are fetched while the rest is never transferred (see
+#' `.zip_member_fetch()`). Used by the `*_file_download()` functions of those
+#' five, which each had a copy of this function.
+#'
+#' This is not possible for every archive. `.7z`, `.rar` and `.tar.gz` compress
+#' all their files as one stream, so nothing inside can be read without
+#' decompressing everything before it. Such a file is downloaded whole.
+#'
+#' @param url the zip's download address
+#' @param dest directory to write the extracted members into
+#' @param keep_types file categories worth extracting, as
+#'   [data_classify_files()] names them; the default keeps data and
+#'   documentation and skips materials, matching [zip_decision()]
+#' @param max_file_size largest member to extract (in MB), applied per member
+#'   exactly as the record-level cap is applied per file
+#' @param size the zip's size in bytes as the platform lists it, or `NULL`.
+#'   Passed on to [zip_peek()], which otherwise sends a `HEAD` request to learn
+#'   it; a Figshare address answers that request with 403.
+#'
+#' @returns a data frame with one row per extracted member (`name`, `path`,
+#'   `size`, `ok`), or `NULL` when the archive could not be listed and the
+#'   caller should download it whole instead
+#' @keywords internal
+.archive_zip_members <- function(url, dest,
+                                 keep_types = c("data", "documentation"),
+                                 max_file_size = 100, size = NULL) {
+  listing <- tryCatch(zip_peek(url, size = size), error = \(e) NULL)
+  if (is.null(listing) || nrow(listing) == 0) return(NULL)
+
+  types <- data_classify_files(basename(listing$name))
+  keep <- types %in% keep_types
+
+  # A member whose size is unknown (NA, as Zip64 entries are) is not extracted:
+  # the size cap cannot be applied to it and its bytes cannot be located.
+  if (!is.null(max_file_size) && is.finite(max_file_size) && max_file_size > 0)
+    keep <- keep & !is.na(listing$size) &
+      listing$size <= max_file_size * 1024 * 1024
+
+  if (!any(keep)) return(listing[0, c("name", "size"), drop = FALSE])
+
+  .zip_fetch_members(url, names = listing$name[keep], dest = dest)
+}
+
+#' Check downloaded files against the file system
+#'
+#' Confirms that every file a `*_file_download()` function planned to save is
+#' present, has the size the platform listed and matches the checksum the
+#' platform published. Used for Zenodo, Dataverse, Figshare, Dryad and EPrints,
+#' which each had a copy of this function.
+#'
+#' Before this check `downloaded` records only that the transfer step ran. A
+#' request that failed, a copy that did not happen or a truncated write all
+#' leave a row marked TRUE with nothing usable on disk.
+#'
+#' The checksum's kind is named in `checksum_type` ("md5", "sha-256"); without
+#' that column it is MD5 (Zenodo writes "md5:<hash>", Figshare the bare hash).
+#' MD5 and SHA-256 are checked; for any other kind, and for a file without a
+#' checksum, the size check stands on its own. Where no SHA-256 can be
+#' computed (see `.bibr12_sha256()`), `checksum_ok` stays NA: not verified,
+#' rather than marked as failed.
+#'
+#' A row whose `extracted` count is set is exempt from both checks: the size
+#' and checksum describe the zip as published, and that zip was never
+#' downloaded, only chosen members were. Each member is verified against the
+#' CRC32 stored in the zip as it is extracted, in `.zip_member_fetch()`.
+#'
+#' @param files the file table being built, with `path`, `size`, `checksum`
+#'   and `downloaded` columns, and optionally `checksum_type` and `extracted`
+#' @param download_to the folder the files were saved in
+#'
+#' @returns `files` with `downloaded` corrected against the file system, plus
+#'   `size_on_disk` and `checksum_ok` columns
+#' @keywords internal
+.archive_verify_downloads <- function(files, download_to) {
+  if (is.null(files) || nrow(files) == 0) return(files)
+
+  # Rows whose members were extracted rather than whose file was downloaded.
+  unzipped <- if ("extracted" %in% names(files)) !is.na(files$extracted)
+              else rep(FALSE, nrow(files))
+
+  files$size_on_disk <- NA_real_
+  files$checksum_ok <- NA
+
+  if (!"path" %in% names(files)) {
+    files$downloaded <- FALSE
+    return(files)
+  }
+
+  has_path <- !is.na(files$path)
+  full <- rep(NA_character_, nrow(files))
+  full[has_path] <- file.path(download_to, files$path[has_path])
+
+  on_disk <- rep(FALSE, nrow(files))
+  on_disk[has_path] <- file.exists(full[has_path]) & !dir.exists(full[has_path])
+  files$size_on_disk[on_disk] <- file.size(full[on_disk])
+
+  ok <- on_disk & !is.na(files$size_on_disk)
+
+  # Size: a file present at the wrong length is worse than an absent one,
+  # because it looks complete to everything downstream.
+  expected <- suppressWarnings(as.numeric(files$size %||% rep(NA_real_, nrow(files))))
+  ok <- ok & (is.na(expected) | files$size_on_disk == expected) %in% TRUE
+
+  # Checksum: only for files that passed the checks above, since hashing is
+  # the expensive part and there is no point hashing a file that is missing.
+  sum <- sub("^md5:", "", files$checksum %||% rep(NA_character_, nrow(files)))
+  type <- if ("checksum_type" %in% names(files))
+    tolower(gsub("[^A-Za-z0-9]", "", files$checksum_type)) else rep("md5", nrow(files))
+  is_md5 <- !is.na(type) & type == "md5" & !is.na(sum) &
+    grepl("^[0-9a-f]{32}$", sum, ignore.case = TRUE)
+  is_sha256 <- !is.na(type) & type == "sha256" & !is.na(sum) &
+    grepl("^[0-9a-f]{64}$", sum, ignore.case = TRUE)
+  for (i in which(ok & (is_md5 | is_sha256))) {
+    got <- tryCatch(
+      if (is_md5[[i]]) unname(tools::md5sum(full[[i]])) else .bibr12_sha256(full[[i]]),
+      error = \(e) NA_character_)
+    # no SHA-256 could be computed: not verified. An MD5 can always be
+    # computed, so a missing one means the file could not be read.
+    if (is.na(got) && is_sha256[[i]]) next
+    files$checksum_ok[[i]] <- identical(tolower(got), tolower(sum[[i]]))
+  }
+  ok <- ok & !(files$checksum_ok %in% FALSE)
+
+  files$downloaded <- ok & files$downloaded %in% TRUE
+
+  # Restore the unzipped rows, which every check above failed: they have no
+  # `path`, because the zip itself was never written to disk.
+  if (any(unzipped)) files$downloaded[unzipped] <- TRUE
+  files
+}
+
 # The table a *_file_download() function returns when the size limits leave
 # out every file: each one listed with downloaded = FALSE and no folder (none
 # is made), instead of NULL (U36). `id_cols` are the function's own id

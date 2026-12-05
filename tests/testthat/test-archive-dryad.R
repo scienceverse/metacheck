@@ -194,7 +194,7 @@ test_that(".dryad_list_files warns and marks a listing that stops early", local(
   expect_null(attr(files, "dryad_incomplete"))
 }))
 
-test_that(".dryad_verify_downloads checks SHA-256 as well as MD5 digests", local({
+test_that(".archive_verify_downloads checks SHA-256 as well as MD5 digests", local({
   dir <- withr::local_tempdir()
   writeLines("hello dryad", file.path(dir, "a.txt"))
   writeLines("second file", file.path(dir, "b.txt"))
@@ -211,13 +211,13 @@ test_that(".dryad_verify_downloads checks SHA-256 as well as MD5 digests", local
     checksum_type = c("sha-256", "md5", "sha-256"),
     downloaded = TRUE
   )
-  out <- metacheck:::.dryad_verify_downloads(files, dir)
+  out <- metacheck:::.archive_verify_downloads(files, dir)
   expect_equal(out$checksum_ok, c(TRUE, TRUE, FALSE))
   expect_equal(out$downloaded, c(TRUE, TRUE, FALSE))
 
   # An unrecognised digest type is left unverified rather than failed.
   files$checksum_type <- c("sha-512", "md5", NA)
-  out <- metacheck:::.dryad_verify_downloads(files, dir)
+  out <- metacheck:::.archive_verify_downloads(files, dir)
   expect_equal(out$checksum_ok, c(NA, TRUE, NA))
   expect_equal(out$downloaded, c(TRUE, TRUE, TRUE))
 }))

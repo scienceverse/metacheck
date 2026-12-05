@@ -574,10 +574,10 @@ reshare_file_download <- function(reshare_id,
         list(what = _) |>
         pb$tick(0, tokens = _)
       got <- tryCatch(
-        .reshare_zip_members(files$self[[i]], dest = download_to,
-                            keep_types = unzip_types,
-                            max_file_size = max_file_size,
-                            size = if ("size" %in% names(files)) files$size[[i]] else NULL),
+        .archive_zip_members(files$self[[i]], dest = download_to,
+                             keep_types = unzip_types,
+                             max_file_size = max_file_size,
+                             size = if ("size" %in% names(files)) files$size[[i]] else NULL),
         error = \(e) NULL)
       if (!is.null(got)) {
         files$extracted[i] <- sum(got$ok %in% TRUE)
@@ -647,7 +647,7 @@ reshare_file_download <- function(reshare_id,
   }
 
   # --- verify what actually reached the disk ----
-  files <- .reshare_verify_downloads(files, download_to)
+  files <- .archive_verify_downloads(files, download_to)
 
   n_missing <- sum(!files$downloaded & !omit)   # omitted files were never meant to arrive
   if (n_missing > 0) {
@@ -670,110 +670,3 @@ reshare_file_download <- function(reshare_id,
   invisible(files)
 }
 
-#' Fetch selected files out of a .zip in a ReShare deposit without downloading it
-#'
-#' A zip published on ReShare is often mostly material a reader does not
-#' need: stimuli, images, or videos alongside the few data files. ReShare's
-#' per-file download URLs support byte-range requests and every member of a
-#' zip is compressed on its own, so individual members can be pulled out of
-#' the archive while the rest is never transferred (see `.zip_member_fetch()`,
-#' shared with the identical Zenodo/Dataverse/Figshare/Dryad path).
-#'
-#' @param url the file's download URL
-#' @param dest directory to write the extracted members into
-#' @param keep_types file categories worth extracting, as
-#'   [data_classify_files()] names them; the default keeps data and
-#'   documentation and skips materials, matching [zip_decision()]
-#' @param max_file_size largest member to extract (in MB), applied per member
-#'   exactly as the deposit-level cap is applied per file
-#'
-#' @param size the zip's size in bytes as the listing gives it, or `NULL`.
-#'   Passed on to [zip_peek()] so it does not have to send a `HEAD` request to
-#'   learn a size the listing already gave.
-#'
-#' @returns a data frame with one row per extracted member (`name`, `path`,
-#'   `size`, `ok`), or `NULL` when the archive could not be listed and the
-#'   caller should download it whole instead
-#' @keywords internal
-.reshare_zip_members <- function(url, dest,
-                                 keep_types = c("data", "documentation"),
-                                 max_file_size = 100, size = NULL) {
-  listing <- tryCatch(zip_peek(url, size = size), error = \(e) NULL)
-  if (is.null(listing) || nrow(listing) == 0) return(NULL)
-
-  types <- data_classify_files(basename(listing$name))
-  keep <- types %in% keep_types
-
-  if (!is.null(max_file_size) && is.finite(max_file_size) && max_file_size > 0)
-    keep <- keep & !is.na(listing$size) &
-      listing$size <= max_file_size * 1024 * 1024
-
-  if (!any(keep)) return(listing[0, c("name", "size"), drop = FALSE])
-
-  .zip_fetch_members(url, names = listing$name[keep], dest = dest)
-}
-
-#' Check downloaded ReShare files against the file system
-#'
-#' Mirrors [`.dataverse_verify_downloads()`]: confirms every file the
-#' download planned to save is present, is the size ReShare reported, and
-#' (when ReShare published an MD5 hash) matches the checksum.
-#'
-#' A row whose `extracted` count is set is exempt from both checks, for the
-#' same reason as the Dataverse case: ReShare's size and hash describe the
-#' zip as published, and that zip was deliberately never downloaded -- only
-#' chosen members were, each verified against the CRC32 in the archive's own
-#' central directory as it is extracted.
-#'
-#' @param files the file table being built, with `path`, `size`, `checksum`,
-#'   `checksum_type`, and `downloaded` columns, and optionally `extracted`
-#' @param download_to the folder the deposit was saved in
-#'
-#' @returns `files` with `downloaded` corrected against the file system, plus
-#'   `size_on_disk` and `checksum_ok` columns
-#' @keywords internal
-.reshare_verify_downloads <- function(files, download_to) {
-  if (is.null(files) || nrow(files) == 0) return(files)
-
-  unzipped <- if ("extracted" %in% names(files)) !is.na(files$extracted)
-              else rep(FALSE, nrow(files))
-
-  files$size_on_disk <- NA_real_
-  files$checksum_ok <- NA
-
-  if (!"path" %in% names(files)) {
-    files$downloaded <- FALSE
-    return(files)
-  }
-
-  has_path <- !is.na(files$path)
-  full <- rep(NA_character_, nrow(files))
-  full[has_path] <- file.path(download_to, files$path[has_path])
-
-  on_disk <- rep(FALSE, nrow(files))
-  on_disk[has_path] <- file.exists(full[has_path]) & !dir.exists(full[has_path])
-  files$size_on_disk[on_disk] <- file.size(full[on_disk])
-
-  ok <- on_disk & !is.na(files$size_on_disk)
-
-  expected <- suppressWarnings(as.numeric(files$size %||% rep(NA_real_, nrow(files))))
-  ok <- ok & (is.na(expected) | files$size_on_disk == expected) %in% TRUE
-
-  # ReShare's hash_type has only ever been observed as "MD5" (verified live on
-  # a real file), but the field is published per-file rather than fixed, so
-  # the type is checked exactly as Dataverse's checksum_type is, rather than
-  # assumed.
-  is_md5 <- !is.na(files$checksum_type) & files$checksum_type == "md5"
-  to_hash <- which(ok & is_md5 & !is.na(files$checksum) &
-                     grepl("^[0-9a-f]{32}$", files$checksum, ignore.case = TRUE))
-  for (i in to_hash) {
-    got <- tryCatch(unname(tools::md5sum(full[[i]])), error = \(e) NA_character_)
-    files$checksum_ok[[i]] <- identical(tolower(got), tolower(files$checksum[[i]]))
-  }
-  ok <- ok & !(files$checksum_ok %in% FALSE)
-
-  files$downloaded <- ok & files$downloaded %in% TRUE
-
-  if (any(unzipped)) files$downloaded[unzipped] <- TRUE
-  files
-}

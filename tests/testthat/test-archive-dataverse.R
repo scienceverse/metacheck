@@ -428,7 +428,7 @@ test_that("dataverse_file_download extracts only wanted members with unzip_types
   requested <- character(0)
   testthat::local_mocked_bindings(
     .dataverse_info = .zip_dataset_info,
-    .dataverse_zip_members = function(url, dest, keep_types, max_file_size,
+    .archive_zip_members = function(url, dest, keep_types, max_file_size,
                                       size = NULL) {
       requested <<- c(requested, url)
       expect_equal(keep_types, "data")
@@ -457,7 +457,7 @@ test_that("dataverse_file_download extracts only wanted members with unzip_types
 test_that("dataverse_file_download falls back to a whole download when the zip cannot be read", {
   testthat::local_mocked_bindings(
     .dataverse_info = .zip_dataset_info,
-    .dataverse_zip_members = function(url, dest, keep_types, max_file_size,
+    .archive_zip_members = function(url, dest, keep_types, max_file_size,
                                       size = NULL) NULL
   )
   testthat::local_mocked_bindings(
