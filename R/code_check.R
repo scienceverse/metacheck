@@ -3180,11 +3180,11 @@ code_file_refs <- function(code_text,
              "GET\\s+SAS\\s+DATA") |>
       paste(collapse = "|") |>
       paste0("\\b(", x = _, ")\\s*="),
-    Stata = "\\b(use|import\\s+delimited|insheet|merge|append)\\b",
+    Stata = "\\b(use|import\\s+[a-z0-9]+|insheet|merge|append|joinby|cross)\\b",
     # Mplus's DATA: command names its input file with "FILE = ...;" (seen
     # verbatim in every real corpus file's INPUT INSTRUCTIONS, e.g.
     # `FILE = "model_admir_child_....dat";`).
-    Mplus = "\\bFILE\\s*=",
+    Mplus = "\\bFILE\\s*(=|IS\\b)",
     # MATLAB's common data-reading functions, plus low-level fopen() and the
     # script/function-calling `run` -- MATLAB has no source()-equivalent for
     # code (a .m on the path is just called by name, no explicit "load this
@@ -3229,6 +3229,12 @@ code_file_refs <- function(code_text,
   if (lang %in% c("R", "Python"))
     load_lines <- c(load_lines, .code_open_calls(code_text, grepl_load)$calls)
 
+  # The quoted value of an argument that never names a file:
+  # na.strings = "N.A" and sheet = "Sheet.1" were listed as files
+  if (lang %in% c("R", "Python"))
+    load_lines <- gsub(paste0("\\b(?:na|na\\.strings|na_values|sheet|sheet_name|range|sep|dec|delim|delimiter|quote|",
+                              "encoding|fileEncoding|col_types|colClasses|comment|comment\\.char|cmd|text)",
+                              "\\s*=\\s*(['\"])[^'\"]*\\1"), "", load_lines, perl = TRUE)
   # Quoted filenames
   quoted_filename_pattern <- "(['\"])(?!\\.\\1)[^'\"]+\\.[A-Za-z0-9]{1,8}(?:\\.[A-Za-z0-9]{1,8})*\\1"
 
@@ -3271,13 +3277,20 @@ code_file_refs <- function(code_text,
       list(regex = "GET\\s+DATA.*?/FILE\\s*=\\s*([^\\s]+)", group = 1)
     ),
     Stata = list(
-      list(regex = "^\\s*use\\s+([^,\\s]+)", group = 1),
-      list(regex = "import\\s+delimited\\s+using\\s+([^,\\s]+)", group = 1),
-      list(regex = "insheet\\s+using\\s+([^,\\s]+)", group = 1),
-      list(regex = "merge\\b.*?using\\s+([^,\\s]+)", group = 1),
-      list(regex = "append\\b.*?using\\s+([^,\\s]+)", group = 1)
+      # `use` may name variables first (use id age using big.dta); a name in
+      # double quotes may hold spaces; Stata adds .dta to a name without an
+      # extension (`dta`)
+      list(regex = "^\\s*use\\s+(?:.*?\\busing\\s+)?(\"[^\"]+\"|[^,\\s]+)", group = 1, dta = TRUE),
+      list(regex = "import\\s+[a-z0-9]+\\s+(?:.*?\\busing\\s+)?(\"[^\"]+\"|[^,\\s]+)", group = 1),
+      list(regex = "insheet\\s+using\\s+(\"[^\"]+\"|[^,\\s]+)", group = 1),
+      list(regex = "(?:merge|append|joinby|cross)\\b.*?using\\s+(\"[^\"]+\"|[^,\\s]+)", group = 1, dta = TRUE)
     ),
-    Mplus = list() # FILE = "..." is always quoted; quoted-filename pattern suffices
+    # FILE IS ex3.1.dat; and FILE = ex3.1.dat; without quotes, as in the Mplus
+    # user's guide; only a name with an extension, so that a TITLE saying
+    # "this file is ..." gives nothing
+    Mplus = list(
+      list(regex = "FILE\\s*(?:=|IS)\\s*([^\\s;'\"]+\\.[A-Za-z0-9]{1,8})\\s*;", group = 1)
+    )
   )
   # the files Stata and SAS write, named without quotes (#648)
   if (isTRUE(writes_only)) lang_unquoted_captures <- list(
@@ -3311,12 +3324,16 @@ code_file_refs <- function(code_text,
     reg <- regmatches(unquoted_lines, m)
     if (length(reg) > 0) {
       vals <- vapply(reg, function(x) if (length(x) >= cap$group + 1) x[cap$group + 1] else NA_character_, character(1))
+      vals <- sub("^([\"'])(.*)\\1$", "\\2", vals)
+      if (isTRUE(cap$dta)) {
+        # not a name that ends in a macro: `file' and $file hold the extension
+        add_dta <- !is.na(vals) & !grepl("\\.[A-Za-z0-9]{1,8}$", vals) & !grepl("[`$'][^/]*$", vals)
+        vals[add_dta] <- paste0(vals[add_dta], ".dta")
+      }
       extra <- c(extra, vals)
     }
   }
-  extra <- extra[!is.na(extra)] |>
-    gsub("^[\"']", "", x = _) |>
-    gsub("[\"']$", "", x = _)
+  extra <- extra[!is.na(extra)]
   loaded_file <- c(loaded_file, extra) |> unique()
 
   return(loaded_file)

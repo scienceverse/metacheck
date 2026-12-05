@@ -1360,6 +1360,33 @@ test_that("code_file_refs ignores capitals in SAS, SPSS and Mplus", {
   expect_equal(code_file_refs(c('use "a.dta"', 'USE "b.dta"'), "Stata"), "a.dta")
 })
 
+test_that("code_file_refs reads Stata and Mplus file names in full, and no argument values as files (K-4)", {
+  # Stata adds .dta to a name without an extension
+  expect_equal(code_file_refs("use data, clear", "Stata"), "data.dta")
+  expect_equal(code_file_refs("merge 1:1 id using other", "Stata"), "other.dta")
+  # variables before `using` are not the file
+  expect_equal(code_file_refs("use id age using big.dta", "Stata"), "big.dta")
+  expect_equal(code_file_refs('import excel using "x.xlsx", firstrow', "Stata"), "x.xlsx")
+  expect_equal(code_file_refs("import excel using x.xlsx", "Stata"), "x.xlsx")
+  # a name in quotation marks may hold a space
+  expect_equal(code_file_refs('use "my data", clear', "Stata"), "my data.dta")
+  # a name that ends in a macro gets no .dta
+  expect_equal(code_file_refs("use `file', clear", "Stata"), "`file'")
+  # as before
+  expect_equal(code_file_refs(c("use wave1.dta", 'insheet using "07. Study 6 (Clean).csv", clear'), "Stata"),
+               c("07. Study 6 (Clean).csv", "wave1.dta"))
+
+  # Mplus: FILE IS, and a name without quotation marks
+  expect_equal(code_file_refs("DATA: FILE IS ex3.1.dat;", "Mplus"), "ex3.1.dat")
+  expect_equal(code_file_refs("DATA: FILE = ex3.1.dat;", "Mplus"), "ex3.1.dat")
+  expect_equal(code_file_refs("TITLE: this file is about a model;", "Mplus"), character(0))
+
+  # the value of an argument that never names a file
+  expect_equal(code_file_refs('read.csv("data.csv", na.strings = "N.A")', "R"), "data.csv")
+  expect_equal(code_file_refs('readxl::read_excel("d.xlsx", sheet = "Sheet.1")', "R"), "d.xlsx")
+  expect_equal(code_file_refs('pd.read_csv("d.csv", na_values="n.a", sep=";")', "Python"), "d.csv")
+})
+
 
 test_that("code_extract_py", {
   expect_true(is.function(metacheck::code_extract_py))
