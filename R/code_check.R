@@ -2026,8 +2026,7 @@ code_library_names <- function(code_text,
     pkgs <- trimws(gsub("^['\"]|['\"]$", "", pkgs))   # strip quotes
     pkgs <- pkgs[nzchar(pkgs)]
     if (length(pkgs) == 0) return(invisible())
-    hits[[length(hits) + 1L]] <<- data.frame(
-      package = pkgs, source = source, line = line)
+    hits[[length(hits) + 1L]] <<- list(package = pkgs, source = source, line = line)
   }
 
   # Pull the first capture group of `regex` out of one line, applied per line so
@@ -2069,6 +2068,10 @@ code_library_names <- function(code_text,
   maybe <- if (lang == "R") grepl("library|require|p_load|install|::", code_text, useBytes = TRUE) else
     grepl("^\\s*(?:from|import)\\s", code_text, perl = TRUE, useBytes = TRUE)
 
+  # groundhog.library("library(a); library(b)", date) holds code in a string;
+  # in any other file, a call named inside a string is text, not a call:
+  # message("please run library(x) first"), and the XPath "ancestor::sec"
+  code_in_strings <- any(grepl("groundhog.library", code_text, fixed = TRUE))
   for (ln in which(maybe)) {
     L <- code_text[ln]
 
@@ -2091,13 +2094,17 @@ code_library_names <- function(code_text,
       # date) was read as library(c), so a package called "c" was installed.
       # It has its own search, below this loop.
       for (fn in c("library", "require", "requireNamespace")) {
-        m <- gregexpr(sprintf("(?<![\\w.])%s\\s*\\(\\s*([A-Za-z0-9._'\"]+)([^)]*)", fn),
+        m <- gregexpr(sprintf("(?<![\\w.])%s\\s*\\(\\s*(?:package\\s*=\\s*)?([A-Za-z0-9._'\"]+)([^)]*)", fn),
                       L, perl = TRUE)
         g <- regmatches(L, m)[[1]]
-        for (call in g) {
+        for (k in seq_along(g)) {
+          call <- g[k]
+          if (!code_in_strings && .code_pos_in_string(L, m[[1]][k])) next
           parts <- regmatches(call, regexec(
-            sprintf("^%s\\s*\\(\\s*([A-Za-z0-9._'\"]+)(.*)$", fn), call,
+            sprintf("^%s\\s*\\(\\s*(?:package\\s*=\\s*)?([A-Za-z0-9._'\"]+)(.*)$", fn), call,
             perl = TRUE))[[1]]
+          # another named argument comes first: library(help = dplyr)
+          if (grepl("^\\s*=(?!=)", parts[3], perl = TRUE)) next
           bare_is_name <- fn != "requireNamespace" &&
             !grepl(char_only, parts[3], perl = TRUE)
           add(arg_packages(parts[2], bare_is_name), fn, ln)
@@ -2121,16 +2128,6 @@ code_library_names <- function(code_text,
       # pacman::p_load(a, b, c) — one or more comma-separated packages. With
       # character.only = TRUE, or given as p_load(char = pkgs), the arguments
       # are variables instead.
-      pl <- cap("\\bp_load\\s*\\(([^)]*)\\)", L, 1)
-      if (!is.na(pl)) {
-        args <- strsplit(pl, "\\s*,\\s*")[[1]]
-        chr <- grepl("^\\s*char\\s*=", args)
-        args[chr] <- sub("^\\s*char\\s*=\\s*", "", args[chr])
-        bare_is_name <- !any(chr) && !grepl(char_only, pl, perl = TRUE)
-        args <- args[!grepl("=", args)]   # other named arguments
-        add(unlist(lapply(args, arg_packages, bare_is_name = bare_is_name)),
-            "p_load", ln)
-      }
       # install.packages("x") / renv::install("x") / BiocManager::install("x"):
       # the first argument, a name or c(...) of names. It is always evaluated,
       # so a bare word there is a variable.
@@ -2144,8 +2141,11 @@ code_library_names <- function(code_text,
       }
       # pkg::fun / pkg:::fun namespace-qualified calls (all on the line), but not
       # the source in groundhog.library("github::user/repo", date)
-      ns <- regmatches(L, gregexpr("\\b(?!(?:github|gitlab)::[\\w.-]+/)([A-Za-z][A-Za-z0-9._]*):{2,3}", L,
-                                   perl = TRUE))[[1]]
+      ns_at <- gregexpr("\\b(?!(?:github|gitlab)::[\\w.-]+/)([A-Za-z][A-Za-z0-9._]*):{2,3}", L, perl = TRUE)
+      ns <- regmatches(L, ns_at)[[1]]
+      # not inside a string: "std::vector", "see dplyr::filter"
+      if (length(ns) > 0 && !code_in_strings)
+        ns <- ns[!vapply(ns_at[[1]], function(p) .code_pos_in_string(L, p), logical(1))]
       if (length(ns) > 0) add(sub(":{2,3}$", "", ns), "namespace", ln)
 
     } else if (lang == "Python") {
@@ -2154,6 +2154,8 @@ code_library_names <- function(code_text,
       if (!is.na(fr)) add(sub("\\..*$", "", fr), "import", ln)
       # import a, b.c as d  ->  top-level a, b (drop "as alias" and submodules)
       im <- cap("^\\s*import\\s+(.+)$", L, 1)
+      # import os; import json: the statements after the first one too
+      if (!is.na(im)) im <- sub(";.*$", "", gsub(";\\s*import\\s+", ", ", im))
       if (!is.na(im)) {
         parts <- strsplit(im, "\\s*,\\s*")[[1]]
         top <- sub("\\..*$", "", sub("\\s+as\\s+.*$", "", trimws(parts)))
@@ -2168,6 +2170,23 @@ code_library_names <- function(code_text,
   # the argument is a piece of code, which the library() search above has read.
   if (lang == "R") {
     joined <- paste(code_text, collapse = "\n")
+    # pacman::p_load(a, b, c): one or more packages, which may run over several
+    # lines. With character.only = TRUE, or given as p_load(char = pkgs), the
+    # arguments are variables instead.
+    m <- gregexpr("\\bp_load\\s*\\([^)]*\\)", joined, perl = TRUE)
+    calls <- regmatches(joined, m)[[1]]
+    nl_at <- gregexpr("\n", joined, fixed = TRUE)[[1]]
+    nl_at <- nl_at[nl_at > 0]
+    for (i in seq_along(calls)) {
+      pl <- sub("(?s)^p_load\\s*\\((.*)\\)$", "\\1", calls[i], perl = TRUE)
+      args <- strsplit(trimws(pl), "\\s*,\\s*")[[1]]
+      chr <- grepl("^\\s*char\\s*=", args)
+      args[chr] <- sub("^\\s*char\\s*=\\s*", "", args[chr])
+      bare_is_name <- !any(chr) && !grepl(char_only, pl, perl = TRUE)
+      args <- args[!grepl("=", args)]   # other named arguments
+      add(unlist(lapply(args, arg_packages, bare_is_name = bare_is_name)), "p_load",
+          findInterval(m[[1]][i], nl_at) + 1L)
+    }
     m <- gregexpr("(?<![\\w.])groundhog\\.library\\s*\\(\\s*(?:pkg\\s*=\\s*)?(?:c\\s*\\([^)]*\\)|[^,)]+)",
                   joined, perl = TRUE)
     calls <- regmatches(joined, m)[[1]]
@@ -2208,7 +2227,11 @@ code_library_names <- function(code_text,
   }
 
   if (length(hits) == 0) return(empty)
-  out <- dplyr::bind_rows(hits)
+  # one data frame for all hits, not one for every hit
+  n_each <- lengths(lapply(hits, `[[`, "package"))
+  out <- data.frame(package = unlist(lapply(hits, `[[`, "package")),
+                    source = rep(vapply(hits, `[[`, character(1), "source"), n_each),
+                    line = rep(vapply(hits, function(h) as.integer(h$line), integer(1)), n_each))
   # Drop non-identifier captures (e.g. a stray operator) and de-duplicate.
   out <- out[grepl("^[A-Za-z][A-Za-z0-9._]*$", out$package), , drop = FALSE]
   unique(out)

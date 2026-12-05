@@ -853,6 +853,26 @@ test_that("code_library_names R", {
   expect_equal(names(obs), c("package", "source", "line"))
 })
 
+test_that("code_library_names gives the package, not an argument's name or a word in a text (K-3)", {
+  # reproducibility_check installs these names
+  expect_equal(code_library_names('library(package = "lme4")', "R")$package, "lme4")
+  expect_equal(code_library_names("library(help = dplyr)", "R")$package, character(0))
+  # a call or a namespace named inside a text is no call
+  expect_equal(code_library_names('message("please run library(instring) first")', "R")$package, character(0))
+  expect_equal(code_library_names('x <- xml2::xml_find_all(doc, "ancestor::sec | parent::p")', "R")$package, "xml2")
+  # groundhog.library() takes code as a text
+  obs <- code_library_names('groundhog.library("library(aaa); library(bbb)", "2024-01-01")', "R")
+  expect_true(all(c("aaa", "bbb") %in% obs$package))
+  # p_load() with its packages on the following lines
+  obs <- code_library_names(c("x <- 1", "pacman::p_load(", "  dplyr,", "  lme4)"), "R")
+  expect_setequal(obs$package, c("pacman", "dplyr", "lme4"))
+  expect_equal(obs$line[obs$package == "dplyr"], 2)
+  expect_type(obs$line, "integer")
+  # Python: two statements on one line
+  expect_setequal(code_library_names("import os; import json", "Python")$package, c("os", "json"))
+  expect_setequal(code_library_names("import numpy as np; x = 1", "Python")$package, "numpy")
+})
+
 test_that("code_library_names reads the packages of groundhog.library()", {
   # c("a", "b") was read as library(c), and a variable as a package with the
   # variable's name, so packages called "c" and "pkgs" were installed.
