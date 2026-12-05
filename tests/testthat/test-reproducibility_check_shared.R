@@ -287,3 +287,79 @@ test_that(".repro_relabel_outcomes gives outcomes that say nothing about the cod
   expect_equal(.repro_relabel_outcomes(rep_rr, list("report.R" = "stop('boom')"), "R", "process", NULL, root,
                                        "report.R")$run_results$reason, "from_report")
 })
+
+test_that(".repro_merge_rerun puts the new results in place of the old", {
+  rr <- run_rows(c("a.R", "b.R", "c.R"), c("errored", "ran_ok", "errored"))
+  res <- run_rows(c("c.R", "a.R"), c("ran_ok", "skipped_time_limit"))
+  # without an order: the rows stay where they were
+  kept <- .repro_merge_rerun(rr, res)
+  expect_equal(kept$file_name, c("a.R", "b.R", "c.R"))
+  expect_equal(kept$outcome, c("skipped_time_limit", "ran_ok", "ran_ok"))
+  # with an order: sorted by it, and a script it does not name comes last
+  sorted <- .repro_merge_rerun(rr, res, c("c.R", "a.R"))
+  expect_equal(sorted$file_name, c("c.R", "a.R", "b.R"))
+  expect_equal(sorted$outcome, c("ran_ok", "skipped_time_limit", "ran_ok"))
+  # a run that stopped with an error changes nothing, nor the order
+  expect_identical(.repro_merge_rerun(rr, NULL, c("c.R", "a.R")), rr)
+})
+
+test_that(".repro_fetch_unopened fetches a listed file a script could not open and runs the script again", {
+  d <- withr::local_tempdir()
+  got_file <- file.path(d, "big.csv"); writeLines("x", got_file)
+  here_file <- file.path(d, "here.csv"); writeLines("y", here_file)
+  listing <- data.frame(file_name = c("data/big.csv", "other.csv", "here.csv"),
+                        file_location = c(NA, NA, here_file),
+                        file_url = c("https://example.org/big.csv", "https://example.org/other.csv", NA))
+  rr <- run_rows(c("a.R", "b.R", "c.R"), c("errored", "ran_ok", "errored"),
+                 error = c("cannot open file 'big.csv': No such file or directory", "",
+                           "cannot open file 'nowhere.csv': No such file or directory"))
+  fetched <- NULL; copied <- NULL; ran <- NULL
+  local_mocked_bindings(
+    .repro_fetch_files = function(structure_df, rows, ...) {
+      fetched <<- structure_df$file_name[rows]
+      structure_df$file_location[rows] <- got_file
+      structure_df
+    },
+    repro_materialize_layout = function(plan, structure_df, root, ...) { copied <<- plan$source; invisible(NULL) })
+  plan_of <- function(s) data.frame(source = s$file_location, target_path = s$file_name)
+  again <- function(redo) { ran <<- redo; run_rows(redo, "ran_ok") }
+  run <- function(lang = "R", run_results = rr, structure_df = listing, download = "data", total_timeout = 3600)
+    .repro_fetch_unopened(run_results, structure_df, "old plan", download, total_timeout,
+                          max_file_size = 100, max_download_size = 500, cache = FALSE, skip_on_api_limit = FALSE,
+                          plan_of = plan_of, sandbox_root = d, run_again = again,
+                          run_order_names = c("b.R", "a.R", "c.R"), lang = lang)
+  expect_message(expect_message(out <- run(), "fetching 1 file(s) scripts could not open: data/big.csv", fixed = TRUE),
+                 "re-running 1 script(s) with the fetched file(s): a.R", fixed = TRUE)
+  expect_equal(fetched, "data/big.csv")
+  expect_equal(copied, got_file)
+  expect_equal(ran, "a.R")
+  expect_equal(out$structure_df$file_location[1], got_file)
+  expect_equal(out$plan$target_path, listing$file_name)
+  # the new result in the place of the old, in the order the scripts ran in
+  expect_equal(out$run_results$file_name, c("b.R", "a.R", "c.R"))
+  expect_equal(out$run_results$outcome, c("ran_ok", "ran_ok", "errored"))
+
+  # Python says less while it runs, and the result is the same
+  msgs <- testthat::capture_messages(out_py <- run("Python"))
+  expect_equal(msgs, "[repro] [repro/py] fetching 1 file(s) scripts could not open\n")
+  expect_equal(out_py$run_results, out$run_results)
+
+  # nothing is fetched when downloading is off, when nothing ran, when no file
+  # can be fetched, or when the time is nearly up
+  fetched <- NULL
+  unchanged <- list(run_results = rr, structure_df = listing, plan = "old plan")
+  expect_identical(run(download = "none"), unchanged)
+  expect_identical(run(download = FALSE), unchanged)
+  expect_identical(run(structure_df = listing[3, ]), list(run_results = rr, structure_df = listing[3, ], plan = "old plan"))
+  expect_identical(run(total_timeout = Sys.time() + 30), unchanged)
+  expect_null(run(run_results = NULL)$run_results)
+  expect_null(fetched)
+
+  # a file that could not be fetched: the listing is returned, nothing runs again
+  ran <- NULL
+  local_mocked_bindings(.repro_fetch_files = function(structure_df, rows, ...) structure_df)
+  out <- suppressMessages(run())
+  expect_null(ran)
+  expect_identical(out$plan, "old plan")
+  expect_identical(out$run_results, rr)
+})

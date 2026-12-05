@@ -393,3 +393,67 @@
   run_results$checked <- .repro_check_group(run_results$outcome, run_results$reason, said())
   list(run_results = run_results, not_downloaded = not_downloaded, lfs_stopped = lfs_stopped)
 }
+
+# The results of scripts that were run once more (`res`), put in place of
+# their earlier rows of `run_results`. The rows are then sorted by
+# `order_names`, the order the scripts ran in; without it they keep the order
+# they had. The two languages differed here and each keeps its way: the R
+# part sorts by the run order after every such pass, the Python part only
+# after a file was fetched. `res` NULL (the run stopped with an error, which
+# only the Python part catches) leaves the results as they were.
+.repro_merge_rerun <- function(run_results, res, order_names = NULL) {
+  if (is.null(res)) return(run_results)
+  if (is.null(order_names)) order_names <- run_results$file_name
+  run_results <- dplyr::bind_rows(run_results[!run_results$file_name %in% res$file_name, , drop = FALSE], res)
+  run_results[order(match(run_results$file_name, order_names)), , drop = FALSE]
+}
+
+# A file a script could not open, which the repository lists but which was not
+# downloaded, is fetched, and the scripts that stopped on it run once more
+# (#568): the first download leaves out some kinds of files, and a name built
+# while a script runs cannot be seen before. `plan_of` makes the layout plan of
+# a table of the deposit's files; `run_again` runs the scripts named and gives
+# their results (NULL when the run stopped with an error). Gives
+# list(run_results, structure_df, plan), each changed only when a file was
+# fetched. Used after the R scripts and after the Python scripts ran; `lang`
+# only sets what is said while this runs, which differed between the two.
+.repro_fetch_unopened <- function(run_results, structure_df, plan, download, total_timeout,
+                                  max_file_size, max_download_size, cache, skip_on_api_limit,
+                                  plan_of, sandbox_root, run_again, run_order_names, lang = "R") {
+  out <- list(run_results = run_results, structure_df = structure_df, plan = plan)
+  if (is.null(run_results) || identical(download, "none") || isFALSE(download) ||
+      !any(.repro_fetchable(structure_df))) return(out)
+  say <- function(...) message("[repro] ", if (lang == "Python") "[repro/py] ", ...)
+  stopped <- run_results$outcome %in% "errored"
+  unopened <- .repro_unopened_files(paste(run_results$error[stopped], run_results$stderr[stopped]))
+  rows <- .repro_fetchable(structure_df) &
+    tolower(basename(gsub("\\\\", "/", structure_df$file_name))) %in% tolower(unopened)
+  # not when the time is up: the scripts would not be run again
+  if (!any(rows) || .repro_short_of_time(total_timeout, 60)) return(out)
+  if (lang == "Python") say("fetching ", sum(rows), " file(s) scripts could not open") else
+    say("fetching ", sum(rows), " file(s) scripts could not open: ",
+        paste(structure_df$file_name[rows], collapse = ", "))
+  structure_df <- .repro_fetch_files(structure_df, rows, max_file_size, max_download_size,
+                                     cache, skip_on_api_limit)
+  out$structure_df <- structure_df
+  got <- rows & !is.na(structure_df$file_location)
+  if (!any(got)) return(out)
+  plan <- plan_of(structure_df)
+  out$plan <- plan
+  new_plan <- plan[!is.na(plan$source) & plan$source %in% structure_df$file_location[got], , drop = FALSE]
+  repro_materialize_layout(new_plan, structure_df, sandbox_root,
+                           deadline = .repro_clock_deadline(total_timeout))
+  # the scripts whose error names a fetched file: by the file's own name, as
+  # the error may give another folder, or none, than the repository's path
+  fetched_base <- tolower(basename(gsub("\\\\", "/", structure_df$file_name[got])))
+  redo <- run_results$file_name[stopped][vapply(which(stopped), function(i)
+    any(tolower(.repro_unopened_files(paste(run_results$error[i], run_results$stderr[i]))) %in% fetched_base),
+    logical(1))]
+  if (!length(redo)) return(out)
+  if (lang != "Python")
+    say("re-running ", length(redo), " script(s) with the fetched file(s): ", paste(redo, collapse = ", "))
+  # a script with its file fetched but no time is skipped_time_limit, not the
+  # missing-file failure the fetch was meant to fix (#581)
+  out$run_results <- .repro_merge_rerun(run_results, run_again(redo), run_order_names)
+  out
+}

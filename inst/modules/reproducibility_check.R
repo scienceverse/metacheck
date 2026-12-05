@@ -2246,45 +2246,17 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # A file a script could not open, which the repository lists but which was
     # not downloaded, is fetched now, and the scripts that stopped on it run once
     # more (#568). The first download leaves out some kinds of files, and a name
-    # built while the script runs cannot be seen before.
-    fetched_after <- character(0)
-    if (!identical(download, "none") && !isFALSE(download) && any(.repro_fetchable(structure_df))) {
-      stopped <- run_results$outcome %in% "errored"
-      unopened <- .repro_unopened_files(paste(run_results$error[stopped], run_results$stderr[stopped]))
-      rows <- .repro_fetchable(structure_df) &
-        tolower(basename(gsub("\\\\", "/", structure_df$file_name))) %in% tolower(unopened)
-      # not when the time is up: the scripts would not be run again
-      if (any(rows) && !.repro_short_of_time(total_timeout, 60)) {
-        .dbg("fetching ", sum(rows), " file(s) scripts could not open: ",
-             paste(structure_df$file_name[rows], collapse = ", "))
-        structure_df <- .repro_fetch_files(structure_df, rows, max_file_size, max_download_size,
-                                           cache, skip_on_api_limit)
-        got <- rows & !is.na(structure_df$file_location)
-        if (any(got)) {
-          plan <- plan_of(structure_df)
-          new_plan <- plan[!is.na(plan$source) & plan$source %in% structure_df$file_location[got], , drop = FALSE]
-          repro_materialize_layout(new_plan, structure_df, sandbox_root,
-                                   deadline = .repro_clock_deadline(total_timeout))
-          fetched_after <- structure_df$file_name[got]
-          # the scripts whose error names a fetched file: by the file's own name,
-          # as the error may give another folder, or none, than the repository's path
-          fetched_base <- tolower(basename(gsub("\\\\", "/", fetched_after)))
-          redo <- run_results$file_name[stopped][vapply(which(stopped), function(i)
-            any(tolower(.repro_unopened_files(paste(run_results$error[i], run_results$stderr[i]))) %in% fetched_base),
-            logical(1))]
-          if (length(redo)) {
-            .dbg("re-running ", length(redo), " script(s) with the fetched file(s): ", paste(redo, collapse = ", "))
-            res3 <- .repro_later_pass(run_r_scripts(run_tbl[run_tbl$file_name %in% redo, , drop = FALSE],
-                                  c(intersect(run_order_names, redo), setdiff(redo, run_order_names))))
-            # a script with its file fetched but no time is skipped_time_limit,
-            # not the missing-file failure the fetch was meant to fix (#581)
-            keep <- !run_results$file_name %in% res3$file_name
-            run_results <- dplyr::bind_rows(run_results[keep, , drop = FALSE], res3)
-            run_results <- run_results[order(match(run_results$file_name, run_order_names)), , drop = FALSE]
-          }
-        }
-      }
-    }
+    # built while the script runs cannot be seen before. The same step runs
+    # after the Python scripts (.repro_fetch_unopened()).
+    r_run_again <- function(redo) .repro_later_pass(run_r_scripts(
+      run_tbl[run_tbl$file_name %in% redo, , drop = FALSE],
+      c(intersect(run_order_names, redo), setdiff(redo, run_order_names))))
+    r_fetched <- .repro_fetch_unopened(run_results, structure_df, plan, download, total_timeout,
+                                       max_file_size, max_download_size, cache, skip_on_api_limit,
+                                       plan_of, sandbox_root, r_run_again, run_order_names, "R")
+    run_results <- r_fetched$run_results
+    structure_df <- r_fetched$structure_df
+    plan <- r_fetched$plan
     # A script that stopped on a file another script wrote later runs once more:
     # a name built while a script runs cannot be seen before, so the order missed
     # it (#568; see .repro_written_later()). So does a script that stopped on a
@@ -3538,41 +3510,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # A file a script could not open, which the repository lists but which was
       # not downloaded, is fetched now, and those scripts run once more (#568; as
       # for R above)
-      if (!is.null(py_run_results) && !identical(download, "none") && !isFALSE(download) &&
-          any(.repro_fetchable(structure_df))) {
-        py_stopped <- py_run_results$outcome %in% "errored"
-        py_unopened <- .repro_unopened_files(paste(py_run_results$error[py_stopped], py_run_results$stderr[py_stopped]))
-        rows <- .repro_fetchable(structure_df) &
-          tolower(basename(gsub("\\\\", "/", structure_df$file_name))) %in% tolower(py_unopened)
-        # not when the time is up: the scripts would not be run again
-        if (any(rows) && !.repro_short_of_time(total_timeout, 60)) {
-          .dbg("[repro/py] fetching ", sum(rows), " file(s) scripts could not open")
-          structure_df <- .repro_fetch_files(structure_df, rows, max_file_size, max_download_size,
-                                             cache, skip_on_api_limit)
-          got <- rows & !is.na(structure_df$file_location)
-          if (any(got)) {
-            plan <- plan_of(structure_df)
-            repro_materialize_layout(plan[!is.na(plan$source) & plan$source %in% structure_df$file_location[got], , drop = FALSE],
-                                     structure_df, sandbox_root,
-                                     deadline = .repro_clock_deadline(total_timeout))
-            # by the file's own name, as for R above
-            got_names <- tolower(basename(gsub("\\\\", "/", structure_df$file_name[got])))
-            redo <- py_run_results$file_name[py_stopped][vapply(which(py_stopped), function(i)
-              any(tolower(.repro_unopened_files(paste(py_run_results$error[i], py_run_results$stderr[i]))) %in% got_names),
-              logical(1))]
-            if (length(redo)) {
-              res3 <- .repro_later_pass(run_py(py_run_tbl[py_run_tbl$file_name %in% redo, , drop = FALSE],
-                             c(intersect(py_run_order_names, redo), setdiff(redo, py_run_order_names))))
-              if (!is.null(res3)) {
-                # a script with its file fetched but no time is skipped_time_limit,
-                # not the missing-file failure the fetch was meant to fix (#581)
-                py_run_results <- dplyr::bind_rows(py_run_results[!py_run_results$file_name %in% res3$file_name, , drop = FALSE], res3)
-                py_run_results <- py_run_results[order(match(py_run_results$file_name, py_run_order_names)), , drop = FALSE]
-              }
-            }
-          }
-        }
-      }
+      py_run_again <- function(redo) .repro_later_pass(run_py(
+        py_run_tbl[py_run_tbl$file_name %in% redo, , drop = FALSE],
+        c(intersect(py_run_order_names, redo), setdiff(redo, py_run_order_names))))
+      py_fetched <- .repro_fetch_unopened(py_run_results, structure_df, plan, download, total_timeout,
+                                          max_file_size, max_download_size, cache, skip_on_api_limit,
+                                          plan_of, sandbox_root, py_run_again, py_run_order_names, "Python")
+      py_run_results <- py_fetched$run_results
+      structure_df <- py_fetched$structure_df
+      plan <- py_fetched$plan
     }
     # A script that stopped on a file another script wrote later runs once more,
     # as for R above (#568): in 10.1111/2041-210X.13814 "analyse_results.py" ran
