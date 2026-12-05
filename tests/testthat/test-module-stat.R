@@ -17,7 +17,7 @@ test_that("stat_p_exact", {
     "Bad p-value example (p > .1)",
     "Bad p-value example (p = n.s.)",
     "Bad p-value example; p=ns",
-    "Bad p-value example; p \u2264 .001",
+    "OK p-value example; p \u2264 .001",
     "OK p-value example; p < .001",
     "OK p-value example; p < .0005"
   ))
@@ -25,7 +25,7 @@ test_that("stat_p_exact", {
   mod_output <- module_run(paper, module)
   expect_equal(mod_output$traffic_light, "red")
   expect_equal(nrow(mod_output$table), 12)
-  expect_equal(sum(mod_output$table$imprecise), 10)
+  expect_equal(sum(mod_output$table$imprecise), 9)
 
   # zero p-values
   paper <- test_paper(c(
@@ -336,4 +336,26 @@ test_that("stat_check and stat_effect_size without tests give every paper its co
   expect_equal(names(mo$summary_table), names(with_tests))
   with_tests <- module_run(demopaper(), "stat_check")$summary_table
   expect_equal(names(module_run(pl, "stat_check")$summary_table), names(with_tests))
+})
+
+test_that("stat_p_exact, stat_p_nonsig and all_p_values agree about a sentence (M-11)", {
+  s <- paste("The first effect was reliable, t(134) = -2.32, p = -.13, the second too",
+             "(p ≤ .001), and the third was close (p ≈ .04), unlike the fourth (p ≤ .05).")
+  p <- test_paper(s)
+  exact <- module_run(p, "stat_p_exact")
+  all_p <- module_run(p, "all_p_values")
+
+  # the same p-values, the negative one too
+  expect_equal(sort(all_p$table$text), sort(exact$table$text))
+  expect_equal(nrow(all_p$table), 4)
+  expect_equal(all_p$summary_table$p_values, 4)
+  expect_true(any(all_p$table$p_value < 0))
+
+  # "p <= .001" is precise, "p <= .05" and "p ~ .04" are not
+  tab <- exact$table
+  expect_false(tab$imprecise[grepl("≤ .001", tab$text, fixed = TRUE)])
+  expect_true(tab$imprecise[grepl("≤ .05", tab$text, fixed = TRUE)])
+  expect_true(tab$imprecise[grepl("≈", tab$text, fixed = TRUE)])
+  expect_equal(exact$summary_table$n_imprecise, 2)
+  expect_equal(exact$summary_table$n_impossible, 1)
 })
