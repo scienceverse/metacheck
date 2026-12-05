@@ -156,10 +156,8 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     pb$tick(0, tokens = _)
 
   id_info <- vector("list", length(valid_ids))
-  i <- 0
-  error <- FALSE
-  while (!error & i < length(valid_ids)) {
-    i <- i + 1
+  # every study is asked for: one that cannot be read does not stop the rest
+  for (i in seq_along(valid_ids)) {
     id <- valid_ids[[i]]
     cached <- if (isTRUE(cache)) .repo_info_cache_get("fsd", id) else NULL
     if (!is.null(cached)) {
@@ -169,7 +167,6 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
       if (isTRUE(cache) && .repo_info_ok(info))
         .repo_info_cache_put("fsd", id, info)
     }
-    if ("error" %in% names(info)) error <- TRUE
     id_info[[i]] <- info
   }
 
