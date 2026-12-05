@@ -142,9 +142,13 @@
   if (length(v)) paste(unique(v), collapse = " | ") else NA_character_
 }
 
-# Text without HTML tags, entities or runs of spaces, at most `n` characters
+# Text without HTML tags, entities or runs of spaces, at most `n` characters.
+# A missing value stays missing: it was pasted into the text as "NA", so a
+# record that could not be read had the title "NA".
 .meta_text <- function(x, n = 1000) {
-  s <- paste(unlist(x), collapse = " ")
+  v <- unlist(x)
+  if (length(v) && all(is.na(v))) return(NA_character_)
+  s <- paste(v[!is.na(v)], collapse = " ")
   s <- gsub("<[^>]+>", " ", s)
   s <- gsub("&nbsp;", " ", s, fixed = TRUE)
   s <- gsub("&[a-z]+;|&#[0-9]+;", " ", s, perl = TRUE)

@@ -373,6 +373,14 @@ test_that(".meta_col and its helpers turn a deposit's people and text into one s
   # text without HTML, shortened
   expect_equal(metacheck:::.meta_text("<p>We analysed&nbsp;the   field</p>"), "We analysed the field")
   expect_equal(nchar(metacheck:::.meta_text(strrep("a", 2000), 100)), 100)
+  # a missing value stays missing and is not the text "NA"
+  expect_true(is.na(metacheck:::.meta_text(NA)))
+  expect_true(is.na(metacheck:::.meta_text(list(NA_character_, NA))))
+  expect_equal(metacheck:::.meta_text(c(NA, "a title")), "a title")
+  expect_equal(metacheck:::.meta_text(""), "")
+  expect_equal(metacheck:::.meta_text(list()), "")
+  expect_equal(metacheck:::.meta_col(data.frame(title = c(NA, "T")), "title", metacheck:::.meta_text),
+               c(NA, "T"))
 })
 
 test_that(".lfs_pointer_size() tells a Git LFS pointer from other files (#700)", {
