@@ -1857,27 +1857,16 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (any(hit)) labels_df$label[which(hit)[1]] else NA_character_
   }
 
-  # Values whose bytes were not valid UTF-8 and had to be re-interpreted as
-  # Latin-1 at read time (recorded by data_check per column; the repaired
-  # preview values no longer show it). 0 when absent or from an older
-  # data_check run without the column.
-  utf8_repaired_of <- function(file, col) {
-    if (is.null(columns_df) || !all(c("source_file", "column_name",
-                                      "utf8_repaired") %in% names(columns_df)))
-      return(0L)
-    hit <- columns_df$source_file == file & columns_df$column_name == col
-    if (any(hit)) columns_df$utf8_repaired[which(hit)[1]] %||% 0L else 0L
-  }
-
-  # The value type and R package a column needs to be read ("Period, from
-  # the R package lubridate"), recorded by data_check per column; "" when it
-  # needs none or from an older data_check run without the column.
-  needs_package_of <- function(file, col) {
-    if (is.null(columns_df) || !all(c("source_file", "column_name",
-                                      "needs_package") %in% names(columns_df)))
-      return("")
-    hit <- columns_df$source_file == file & columns_df$column_name == col
-    if (any(hit)) columns_df$needs_package[which(hit)[1]] %||% "" else ""
+  # The rows of `columns_df` that describe the columns of one table, in the
+  # order of that table's columns. They are looked up once for a table and
+  # then used by position, so that two columns with one name each get their
+  # own row (by name, the second column got the row of the first).
+  cols_of_table <- function(file, df) {
+    if (is.null(columns_df)) return(NULL)
+    rows <- columns_df[columns_df$source_file == file, , drop = FALSE]
+    if (identical(as.character(rows$column_name), names(df))) return(rows)
+    # not one row per column in the same order: the first row of each name
+    rows[match(names(df), rows$column_name), , drop = FALSE]
   }
 
   # ── 2. Run checks per column ─────────────────────────────────────────────────
@@ -1889,8 +1878,12 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     # Names that become identical once special characters are sanitized away
     # (computed per file: collisions are between sibling columns).
     coll <- data_check_colname_collisions(names(df))
-    for (col in names(df)) {
-      x <- df[[col]]
+    file_cols <- cols_of_table(file, df)
+    # by position: df[[name]] is the first column of that name, so the second
+    # of two columns with one name was never checked
+    for (j in seq_along(df)) {
+      col <- names(df)[j]
+      x <- df[[j]]
       lbl <- label_of(file, col)
       col_finds <- list()
 
@@ -2026,14 +2019,16 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       # Values that need an R package to be read: anyone without that package
       # cannot use the file, so it is a reproducibility problem
       # (Lakens/tue_datamanager_check#4, item 8a).
-      pkg_need <- needs_package_of(file, col)
+      # (recorded for each column when the file was read; "" when none)
+      pkg_need <- file_cols$needs_package[j] %||% ""
       if (!is.na(pkg_need) && nzchar(pkg_need)) {
         col_finds[["Needs an R package"]] <- sprintf(
           "This column holds values of type %s, so the file cannot be read without that package. metacheck read the plain stored numbers to continue. Share the data in an open format such as CSV, with this column as plain numbers or text.",
           pkg_need)
       }
 
-      n_enc <- utf8_repaired_of(file, col)
+      # (the number of repaired values, recorded when the file was read)
+      n_enc <- file_cols$utf8_repaired[j] %||% 0L
       if (!is.na(n_enc) && n_enc > 0) {
         col_finds[["Mixed encoding"]] <- sprintf(
           "%d value%s %s not valid UTF-8 (bytes from a legacy encoding such as Latin-1/Windows-1252, e.g. a mis-encoded accent or apostrophe); metacheck re-interpreted %s as Latin-1 to continue. Such characters corrupt silently when the file is opened on another system. Re-save the file with UTF-8 encoding: in Excel use 'Save As > CSV UTF-8 (Comma delimited)'; in R, write.csv(..., fileEncoding = \"UTF-8\"); in SPSS, 'Save as type: CSV' with Encoding 'UTF-8'.",
@@ -2078,13 +2073,14 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   for (file in names(previews)) {
     df <- previews[[file]]
     if (is.null(df) || ncol(df) == 0) next
-    for (col in names(df)) {
+    file_cols <- if (demo_tagged) cols_of_table(file, df)
+    for (j in seq_along(df)) {
+      col <- names(df)[j]
       kind <- if (demo_tagged) {
-        hit <- columns_df$source_file == file & columns_df$column_name == col
-        v <- if (any(hit)) columns_df$concept[which(hit)[1]] else NA_character_
+        v <- file_cols$concept[j]
         if (is.na(v) || !nzchar(v)) NA_character_ else v
       } else {
-        data_check_demographic(col, df[[col]])
+        data_check_demographic(col, df[[j]])
       }
       # The `concept` facet also carries non-demographic concepts (reaction_time,
       # likert, Qualtrics tags, ...); keep only the demographic ones here.

@@ -2035,3 +2035,20 @@ test_that("tables beyond max_previews_size are kept with their first 1000 rows (
                    max_previews_size = 0)
   expect_equal(unname(vapply(mo$previews, nrow, integer(1))), c(1000L, 1000L))
 })
+
+test_that("data_check checks both of two columns that have the same name", {
+  llm_use(FALSE)
+  # the second "contact" column holds e-mail addresses; the values of the
+  # first column were checked twice and those of the second never
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  writeLines(c("id,contact,contact,score,age",
+               paste0(1:12, ",none,person", 1:12, "@example.org,", 1:12, ",", 20 + 1:12)),
+             file.path(d, "data", "d.csv"))
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(mo$table$column_name, c("id", "contact", "contact", "score", "age"))
+  pii <- mo$findings[mo$findings$check == "Personal info (values)", ]
+  expect_equal(pii$column, "contact")
+  expect_equal(mo$demographics$column, "age")
+})
