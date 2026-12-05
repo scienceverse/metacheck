@@ -75,6 +75,25 @@ test_that("data_read_head recovers a data frame from an .RData workspace", {
   expect_equal(nrow(df), 5)
 })
 
+test_that("data_read_head reads the largest table of an .RData workspace", {
+  skip_if_not_installed("processx")
+  # the tables of a workspace have no fixed order: of the data and a two-row
+  # codebook, the codebook was read and the data were not checked
+  f <- withr::local_tempfile(fileext = ".RData")
+  d <- data.frame(id = 1:50, score = rnorm(50))
+  codebook <- data.frame(variable = c("id", "score"), label = c("Person", "Score"))
+  save(d, codebook, file = f)
+  expect_equal(names(data_read_head(f, n_rows = Inf)), c("id", "score"))
+  expect_equal(nrow(data_read_head(f, n_rows = 5)), 5)
+
+  f2 <- withr::local_tempfile(fileext = ".RData")
+  demographics <- data.frame(id = 1:10, age = 21:30)
+  trials <- data.frame(id = rep(1:10, 20), rt = rnorm(200), correct = 1)
+  summary_table <- data.frame(m = 1, sd = 2)
+  save(demographics, trials, summary_table, file = f2)
+  expect_equal(names(data_read_head(f2, n_rows = Inf)), c("id", "rt", "correct"))
+})
+
 test_that("data_read_head returns NULL for an .RData with no data frame", {
   skip_if_not_installed("processx")
   # A workspace of only non-data objects (a model, a vector) -> no reusable

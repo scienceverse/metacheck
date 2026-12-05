@@ -2912,7 +2912,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         # references an uninstalled package (e.g. robustlmm, effects) makes
         # load() print namespace/restore diagnostics at the C level (not
         # suppressible from R) and can crash. We read it in an isolated
-        # subprocess (.read_rdata_isolated), which returns the first data frame
+        # subprocess (.read_rdata_isolated), which returns the largest data frame
         # or NULL, plus a "reusability" verdict for data_check's reporting.
         .read_rdata_isolated(path, n_rows)
       },
@@ -3086,8 +3086,8 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         trimws(tolower(sheet)))
 }
 
-# Read an .RData/.rda workspace in an ISOLATED subprocess and return its first
-# data frame (head of `n_rows`), or NULL. Isolation is essential: restoring
+# Read an .RData/.rda workspace in an ISOLATED subprocess and return its
+# largest data frame (head of `n_rows`), or NULL. Isolation is essential: restoring
 # model/session objects that reference uninstalled packages prints C-level
 # diagnostics and can crash the process -- none of which must reach the caller.
 # A NULL return means the workspace holds no reusable tabular data (only models
@@ -3099,7 +3099,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   nmax <- if (is.finite(n_rows)) n_rows else Inf
 
   # The child loads the workspace with its message stream sunk to null, then
-  # writes the first data frame (or NULL) to out_rds. It never errors to the
+  # writes the largest data frame (or NULL) to out_rds. It never errors to the
   # parent, so a model-heavy or broken workspace cannot make noise or crash.
   script <- sprintf(paste(
     "con <- file(nullfile(), open='wt'); sink(con, type='message')",
@@ -3108,7 +3108,11 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     "sink(type='message'); close(con)",
     "df <- NULL",
     "if (ok) { dfs <- Filter(is.data.frame, as.list(e))",
-    "  if (length(dfs) > 0) { d <- dfs[[1]]; conv <- character(0)",
+    # the table with the most cells (of equal ones the first by name): the
+    # objects of a workspace have no fixed order, so of a data table and a
+    # two-row codebook either one was read
+    "  if (length(dfs) > 0) { size <- vapply(dfs, function(x) as.numeric(nrow(x)) * ncol(x), numeric(1))",
+    "    d <- dfs[[order(-size, names(dfs))[1]]]; conv <- character(0)",
     # a column of a formal (S4) class: its plain values (see .plain_s4_columns())
     "    for (j in seq_along(d)) if (isS4(d[[j]])) { cl <- attr(d[[j]], 'class')",
     "      v <- unclass(d[[j]]); attributes(v) <- NULL",
