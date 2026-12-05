@@ -26,11 +26,11 @@ extract_urls <- function(paper) {
 }
 
 
-# Eta, or the Latin letter that looks like it (U+019E), with an optional
-# squared sign: before a p, it is partial eta squared written with its
-# subscript after it ("eta-squared p = .06"), which extract_p_values() and
-# extract_eq() do not read as a p-value (#336)
-.eta_p_prefix <- "[\u03b7\u019e]\\s*[\u00b22\u2082]?\\s*"
+# Eta, or a Latin letter that looks like it (U+019E, U+0220, U+0273; #748),
+# with an optional squared sign: before a p, it is partial eta squared
+# written with its subscript after it ("eta-squared p = .06"), which
+# extract_p_values() and extract_eq() do not read as a p-value (#336)
+.eta_p_prefix <- "[\u03b7\u019e\u0220\u0273]\\s*[\u00b22\u2082]?\\s*"
 
 # Names written after p, glued or after a space, hyphen or underscore, that
 # make it a corrected or otherwise named p-value ("pFWE = .006", "p adj =
@@ -189,7 +189,7 @@ extract_p_values <- function(paper) {
     return = "match",
     perl = TRUE, ignore.case = FALSE
   )
-  p <- p[!grepl("^[\u03b7\u019e]", p$text), , drop = FALSE]
+  p <- p[!grepl("^[\u03b7\u019e\u0220\u0273]", p$text), , drop = FALSE]
 
   # get operator
   op_pattern <- paste0("[", operators, "]{1,2}")
@@ -304,6 +304,8 @@ extract_eq <- function(paper) {
   paper <- .stat_decimal_point(paper)
   # "\u03C7 2 (10) = 9.61": the chi joined to its 2 (#351)
   paper <- .stat_chi_join(paper)
+  # "\u019ep2 = .03": a letter that looks like eta read as eta (#748)
+  paper <- .stat_eta_lookalike(paper)
 
   # set up pattern
   operators <- c(
@@ -317,7 +319,7 @@ extract_eq <- function(paper) {
   )
   greek <- c(
     beta  = "\u03B2",  # regression coefficient
-    eta   = "\u03B7",  # effect size (η²)
+    eta   = "\u03B7",  # effect size (\u03b7\u00b2)
     alpha = "\u03B1",  # significance level
     delta = "\u03B4",  # small delta
     Delta = "\u0394",  # big delta

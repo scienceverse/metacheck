@@ -611,7 +611,12 @@
   key <- tolower(paste(declared, title))
   if (grepl("conflict|competing|\\bcoi\\b|declaration of interest", key)) return("conflict")
   if (grepl("\\bfund|financ|supported-by|\\bgrant", key)) return("funding")
-  if (grepl("availab|open practice|transparen|open data|data.?sharing|data.?access", key)) {
+  # transparency together with openness, or of the research: the heading
+  # "Transparency" alone is Psychological Science's section for the editors
+  # and the authors' contributions (514 files), and a "Transparency
+  # statement" declares that the report is honest
+  if (grepl(paste0("availab|open practice|open data|data.?sharing|data.?access|",
+                   "transparency and open|openness and transparen|research transparen"), key)) {
     return("availability")
   }
   if (grepl("contribut|^con\\b|credit", key)) return("contribution")
@@ -1014,7 +1019,14 @@
   fn_label[by_group] <- group_head[by_group]
   # a note about one author ("contributed equally", a present address) is no
   # statement, whatever its words
-  is_stmt <- !is.na(fn_stmt_type) & (in_notes | !is.na(fn_type) | by_group) &
+  # also a labelled footnote in a section at the end of the article:
+  # Psychological Science puts its "Open Practices" statement, without a
+  # type, in the footnotes of its "Transparency" section (236 files), and it
+  # was read as a footnote of the text
+  in_back_sec <- vapply(fns, \(f) {
+    length(.xml_all(f, "ancestor::fn-group[ancestor::back]")) > 0
+  }, logical(1))
+  is_stmt <- !is.na(fn_stmt_type) & (in_notes | in_back_sec | !is.na(fn_type) | by_group) &
     !fn_type %in% c("corresp", "equal", "present-address", "current-aff", "deceased", "edited-by")
   # notes about the authors and editors are not footnotes of the text; the
   # editors and reviewers they name are contributors (see .jats_extras())

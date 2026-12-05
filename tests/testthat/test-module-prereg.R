@@ -166,8 +166,8 @@ test_that("multiple papers", {
 
 test_that("inaccessible registration link is reported, not dropped silently", {
   # https://github.com/scienceverse/metacheck/issues/361
-  # osf_type() returns "inaccessible" for a validly-formed OSF id that
-  # cannot be read (private, embargoed, withdrawn, deleted) -- mocked here
+  # .osf_lookup() gives the type "inaccessible" for a validly-formed OSF id
+  # that cannot be read (private, embargoed, withdrawn, deleted) -- mocked here
   # since a real private resource cannot be safely recorded as a fixture.
   #
   # Uses with_mocked_bindings() (explicit scope), not local_mocked_bindings():
@@ -180,7 +180,7 @@ test_that("inaccessible registration link is reported, not dropped silently", {
   paper <- test_paper(url = paste0("https://osf.io/", guid))
   mo <- testthat::with_mocked_bindings(
     module_run(paper, "prereg_check"),
-    osf_type = function(guid) "inaccessible",
+    .osf_lookup = function(guid) list(type = "inaccessible", info = NULL, registrations = list()),
     .package = "metacheck"
   )
 
@@ -191,54 +191,181 @@ test_that("inaccessible registration link is reported, not dropped silently", {
   expect_true(any(grepl(guid, mo$report)))
 })
 
-test_that("registration that type-checks but fails to fetch is reported", {
-  # https://github.com/scienceverse/metacheck/issues/361
-  # osf_type() can say "registrations" while the later fetch still fails
-  # (osf_get_all_pages() tags that with an osf_error attribute) -- confirm
-  # this is tracked the same way as an osf_type()-detected inaccessible link.
-  # See the note above on why with_mocked_bindings() (not
-  # local_mocked_bindings()) is used here.
-  guid <- "fghij"
-  paper <- test_paper(url = paste0("https://osf.io/", guid))
-  mo <- testthat::with_mocked_bindings(
-    module_run(paper, "prereg_check"),
-    osf_type = function(guid) "registrations",
-    osf_get_all_pages = function(url, page_end = Inf) {
-      metacheck:::.osf_error_result("forbidden")
+test_that(".osf_lookup(): one request gives the type, the record and a project's registrations (#749)", {
+  # a refusal and a failed request are told apart (#361, #541), and a failed
+  # request is not kept for the session
+  # the session cache is off in tests (setup.R); on here, to test it
+  withr::local_options(metacheck.osf.delay = 0, metacheck.osf.cache = TRUE)
+  osf_cache_clear()
+  kinds <- testthat::with_mocked_bindings(
+    c(.osf_lookup("abcde")$type, .osf_lookup("fghij")$type),
+    .osf_get_one_page = function(url, simplify = TRUE) {
+      metacheck:::.osf_error_result(if (grepl("abcde", url)) "forbidden" else "request_failed")
     },
     .package = "metacheck"
   )
+  expect_equal(kinds, c("inaccessible", "unreachable"))
+  expect_true(exists("abcde|", envir = metacheck:::.osf_lookup_cache))
+  expect_false(exists("fghij|", envir = metacheck:::.osf_lookup_cache))
+  osf_cache_clear()
+  expect_false(exists("abcde|", envir = metacheck:::.osf_lookup_cache))
 
-  expect_match(mo$summary_text, "could not be accessed")
-  expect_true(any(grepl(guid, mo$report)))
+  # a project: its registrations come with the answer, each in the form a
+  # request for that record alone gives
+  record <- function(id, type, embeds = NULL) {
+    list(id = id, type = type,
+         attributes = list(title = "T", registration_supplement = "OSF Preregistration",
+                           registration_responses = list(q1 = "a", q2 = list("b", "c"))),
+         embeds = embeds)
+  }
+  asked <- character(0)
+  out <- testthat::with_mocked_bindings(
+    list(.osf_lookup("https://osf.io/proj1/"), .osf_lookup("proj1")),
+    .osf_get_one_page = function(url, simplify = TRUE) {
+      asked <<- c(asked, url)
+      list(data = record("proj1", "nodes", list(registrations = list(
+        data = list(record("reg01", "registrations")), links = list(meta = list(total = 1))))))
+    },
+    .package = "metacheck"
+  )
+  expect_equal(out[[1]]$type, "nodes")
+  expect_equal(out[[1]]$registrations[[1]]$id, "reg01")
+  expect_equal(out[[1]]$registrations[[1]]$attributes$registration_responses$q2, c("b", "c"))
+  # asked once: the second call is answered from the session
+  expect_length(asked, 1)
+  expect_match(asked, "guids/proj1/?embed=registrations", fixed = TRUE)
+  osf_cache_clear()
+
+  # a file or a preprint has no registrations (the OSF answers 400): its
+  # type is asked alone, and the link is not called unreachable
+  refused <- metacheck:::.osf_error_result("request_failed")
+  attr(refused, "osf_status") <- 400L
+  out <- testthat::with_mocked_bindings(
+    .osf_lookup("file1"),
+    .osf_get_one_page = function(url, simplify = TRUE) refused,
+    osf_type = function(guid) "files",
+    .package = "metacheck"
+  )
+  expect_equal(out$type, "files")
+  osf_cache_clear()
 })
 
 test_that("a link the OSF did not answer for is not called private (#541)", {
-  # a failed request says nothing about the link: osf_type() gives
-  # "unreachable", and the report says the link could not be checked
+  # a failed request says nothing about the link: the type is "unreachable",
+  # and the report says the link could not be checked
   guid <- "klmno"
   paper <- test_paper(url = paste0("https://osf.io/", guid))
   mo <- testthat::with_mocked_bindings(
     module_run(paper, "prereg_check"),
-    osf_type = function(guid) "unreachable",
+    .osf_lookup = function(guid) list(type = "unreachable", info = NULL, registrations = list()),
     .package = "metacheck"
   )
   expect_false(grepl("no registrations", mo$summary_text))
   expect_match(mo$summary_text, "could not be checked, because the OSF did not answer")
   expect_false(any(grepl("private, embargoed, or withdrawn", mo$report)))
+  expect_false(grepl("could not be accessed", mo$summary_text))
   expect_true(any(grepl(guid, mo$report)))
+})
 
-  # the same for a registration whose details fail to load
-  mo <- testthat::with_mocked_bindings(
-    module_run(paper, "prereg_check"),
-    osf_type = function(guid) "registrations",
-    osf_get_all_pages = function(url, page_end = Inf) {
-      metacheck:::.osf_error_result("request_failed")
-    },
+test_that("a project's registration is found, a project called registered is flagged, and what the article says is kept (#749, #324)", {
+  # the OSF's answers, without a request
+  reg <- function(id, template = "OSF Preregistration") {
+    list(id = id, type = "registrations",
+         attributes = list(title = paste("Registration", id), registration_supplement = template))
+  }
+  osf <- list(
+    proj1 = list(type = "nodes", info = NULL, registrations = list(reg("reg01"))),
+    proj2 = list(type = "nodes", info = NULL, registrations = list()),
+    open1 = list(type = "registrations", info = reg("open1", "Open-Ended Registration"), registrations = list()),
+    reg01 = list(type = "registrations", info = reg("reg01"), registrations = list()),
+    reg02 = list(type = "registrations", info = reg("reg02"), registrations = list())
+  )
+  run <- function(...) testthat::with_mocked_bindings(
+    module_run(test_paper(c(...)), "prereg_check"),
+    .osf_lookup = function(guid) osf[[sub("[?/].*$", "", osf_check_id(guid))]],
     .package = "metacheck"
   )
-  expect_match(mo$summary_text, "could not be checked, because the OSF did not answer")
-  expect_false(grepl("could not be accessed", mo$summary_text))
+
+  # 1. the article links the project; the registration made from it is read
+  mo <- run("The review was registered with the Open Science Framework (https://osf.io/proj1/).")
+  expect_equal(mo$summary_table$preregistration, 1)
+  expect_equal(mo$table$id, "reg01")
+  expect_equal(mo$table$via_project, "proj1")
+  expect_equal(mo$table$paper_id, mo$summary_table$paper_id)
+  expect_true(any(grepl("links the OSF project", mo$report, fixed = TRUE)))
+  expect_equal(mo$traffic_light, "info")
+  # the project and its registration both linked: counted once, as linked
+  mo <- run("We preregistered the study (https://osf.io/reg01).", "Files are at https://osf.io/proj1.")
+  expect_equal(nrow(mo$table), 1)
+  expect_false(any(grepl("links the OSF project", mo$report, fixed = TRUE)))
+
+  # 2. "registered", but the project has no registration: yellow
+  mo <- run("The protocol was prospectively registered online on OSF (https://osf.io/proj2/).")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_equal(mo$summary_table$preregistration, 0)
+  expect_equal(mo$summary_table$project_without_registration, 1)
+  expect_true(any(grepl("is a project, not a registration", mo$report, fixed = TRUE)))
+  # a project linked for data is not flagged, nor one the article says was
+  # not registered
+  mo <- run("All data are available at https://osf.io/proj2/.")
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_table$project_without_registration, 0)
+  mo <- run("The review was not registered (see https://osf.io/proj2/ for the data).")
+  expect_equal(mo$summary_table$project_without_registration, 0)
+
+  # 3. what the article says
+  mo <- run("This study was not preregistered.")
+  expect_true(mo$summary_table$not_preregistered)
+  expect_equal(mo$summary_table$not_preregistered_statement, "This study was not preregistered.")
+  expect_true(any(grepl("states that the study was not preregistered", mo$report, fixed = TRUE)))
+  expect_true(run("A review protocol was not pre-registered for this review.")$summary_table$not_preregistered)
+  expect_true(run("The review protocol was not registered.")$summary_table$not_preregistered)
+  expect_true(run("None of the experiments was preregistered.")$summary_table$not_preregistered)
+  # a denial of something else in the sentence is none
+  for (s in c("We preregistered the hypotheses.", "Participants were not registered at the clinic.",
+              "We ran a study.",
+              "The plan was preregistered, and there were no deviations from the preregistration.",
+              "From our sample of 60 participants, none met the pre-registered exclusion criteria.",
+              "These results were not confirmed by our preregistered analyses.")) {
+    expect_false(run(s)$summary_table$not_preregistered, info = s)
+  }
+  # a part that was not preregistered, in a study that was
+  expect_false(run("The study was preregistered.", "These analyses were not preregistered.")$summary_table$not_preregistered)
+  # a Registered Report, by the article type or the title
+  p <- test_paper("We ran a study.")
+  p$info$article_type <- "Registered Report"
+  expect_true(module_run(p, "prereg_check")$summary_table$registered_report)
+  p$info$article_type <- "research-article"
+  expect_false(module_run(p, "prereg_check")$summary_table$registered_report)
+  p$info$title <- "Registered report: does X cause Y?"
+  expect_true(module_run(p, "prereg_check")$summary_table$registered_report)
+
+  # #324: an Open-Ended Registration counts only when the article says the
+  # study was preregistered, or the sentence with the link says registered
+  mo <- run("The design and analysis plans for the experiments were not preregistered.",
+            "Data are at https://osf.io/open1.")
+  expect_equal(mo$summary_table$preregistration, 0)
+  expect_equal(mo$summary_table$open_ended_not_counted, 1)
+  expect_false(mo$table$counted)
+  expect_true(any(grepl("is an Open-Ended Registration", mo$report, fixed = TRUE)))
+  expect_equal(run("The data are stored at https://osf.io/open1.")$summary_table$preregistration, 0)
+  mo <- run("The hypotheses were preregistered at https://osf.io/open1.")
+  expect_equal(mo$summary_table$preregistration, 1)
+  expect_true(mo$table$counted)
+  expect_equal(run("We preregistered the hypotheses.", "Materials: https://osf.io/open1.")$summary_table$preregistration, 1)
+  # a dedicated template counts whatever the article says
+  expect_equal(run("Files are at https://osf.io/reg02.")$summary_table$preregistration, 1)
+
+  # a list of papers: one row each
+  ps <- paperlist(test_paper("This study was not preregistered."),
+                  test_paper("The protocol was registered on OSF (https://osf.io/proj1)."))
+  mo <- testthat::with_mocked_bindings(
+    module_run(ps, "prereg_check"),
+    .osf_lookup = function(guid) osf[[sub("[?/].*$", "", osf_check_id(guid))]],
+    .package = "metacheck"
+  )
+  expect_equal(mo$summary_table$preregistration, c(0, 1))
+  expect_equal(mo$summary_table$not_preregistered, c(TRUE, FALSE))
 })
 
 test_that("osf_type() tells a failed request from a refusal (#541)", {
@@ -268,7 +395,9 @@ test_that("combine >10 OSF registrations", {
                "https://osf.io/4v3sg",
                "https://osf.io/hwu9x",
                "https://osf.io/yab8q")
-  paper <- test_paper(url = reg_urls)
+  # four of them are Open-Ended Registrations, which count only when the
+  # article says the study was preregistered (#324)
+  paper <- test_paper("All studies were preregistered.", url = reg_urls)
   mo <- module_run(paper, "prereg_check")
 
   expect_equal(mo$summary_table$preregistration, 11)

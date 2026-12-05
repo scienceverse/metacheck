@@ -92,9 +92,19 @@ osf_links <- function(paper) {
   # the link: without it the OSF answers "private" for a private project or
   # registration that the key opens (#648: two preregistrations in q7pnw_v3,
   # whose hyperlinks had the key, were also found in the text without it).
-  osf_bare_regex <- "(?:https?://)?osf\\.io/[A-Za-z0-9]+/?(?:\\?view_only=[A-Za-z0-9]+)?"
+  # A preprint's address names its server first ("osf.io/preprints/psyarxiv/
+  # vxbd3", with a version "_v2"): read in full, not cut to "osf.io/preprints"
+  # (#747), which repo_check called "not a valid OSF link".
+  osf_bare_regex <- paste0("(?:https?://)?osf\\.io/(?:preprints/[A-Za-z]+/)?[A-Za-z0-9]+(?:_v[0-9]+)?/?",
+                           "(?:\\?view_only=[A-Za-z0-9]+)?")
   other_osf <- text_search(paper, osf_bare_regex, return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))
+  # a page of the OSF's own, named without an id ("osf.io/preprints",
+  # "osf.io/registries"), is no project
+  osf_pages <- "^(preprints|registries|institutions|meetings|search|dashboard|support|collections|myprojects|login|register)$"
+  page_only <- grepl(osf_pages, sub("^(?:https?://)?osf\\.io/([^/?]+)/?$", "\\1", other_osf$href, perl = TRUE),
+                     ignore.case = TRUE)
+  other_osf <- other_osf[!page_only, , drop = FALSE]
 
   # A real hyperlink and a bare body-text mention of the SAME project commonly
   # differ only by a trailing slash (e.g. a hyperlink "osf.io/e6hps" vs. a
@@ -146,6 +156,8 @@ osf_cache_clear <- function() {
   n <- length(ls(.osf_listing_cache))
   rm(list = ls(.osf_listing_cache), envir = .osf_listing_cache)
   rm(list = ls(.osf_file_server_memo, all.names = TRUE), envir = .osf_file_server_memo)
+  rm(list = ls(.osf_lookup_cache, all.names = TRUE), envir = .osf_lookup_cache)
+  rm(list = ls(.osf_schema_cache, all.names = TRUE), envir = .osf_schema_cache)
   invisible(n)
 }
 
@@ -1015,7 +1027,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
 # with $data and $links), or an .osf_error_result() list on failure -- pulled
 # out of osf_get_all_pages() so both the first page and the parallel-fetched
 # remaining pages share identical error handling.
-.osf_get_one_page <- function(url) {
+.osf_get_one_page <- function(url, simplify = TRUE) {
   .osf_requests$n <- .osf_requests$n + 1
   tryCatch({
     resp <- .mc_request(.osf_max_page_size(url)) |>
@@ -1034,11 +1046,122 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     if (!is.null(err)) {
       logger("osf_get_all_pages", list(url = url, status = sc))
       if (sc == 429) .key_limit_reached("osf")
-      return(.osf_error_result(err))
+      out <- .osf_error_result(err)
+      # the status itself, for a caller that reads a 400 as an answer
+      # (.osf_lookup())
+      attr(out, "osf_status") <- sc
+      return(out)
     }
-    httr2::resp_body_json(resp, simplifyVector = TRUE)
+    httr2::resp_body_json(resp, simplifyVector = simplify)
   },
   error = function(e) .osf_error_result("request_failed"))
+}
+
+# Session cache of what the OSF says a linked id is (.osf_lookup()), and of
+# the field labels of a registration template (osf_schema_labels() in
+# prereg_check), which do not change. Cleared by osf_cache_clear().
+.osf_lookup_cache <- new.env(parent = emptyenv())
+.osf_schema_cache <- new.env(parent = emptyenv())
+
+#' One OSF record in the form a request for that record alone returns
+#'
+#' A record taken from a larger answer (a registration listed with its
+#' project) is read without simplifying, as simplifying turns a list of
+#' records into a table. Written out and read again on its own, it has the
+#' form `osf_get_all_pages()` gives for a single record, which the functions
+#' that read a registration expect.
+#'
+#' @param record one record of an OSF API answer, read without simplifying
+#' @returns the record, simplified, without the records embedded in it
+#' @noRd
+.osf_record_simplify <- function(record) {
+  record$embeds <- NULL
+  jsonlite::fromJSON(
+    jsonlite::toJSON(record, auto_unbox = TRUE, null = "null", digits = NA),
+    simplifyVector = TRUE)
+}
+
+#' What a linked OSF id is, with its registrations, in one request
+#'
+#' `guids/<id>/?embed=registrations` answers with the record the id stands
+#' for and, for a project, the registrations made from it with their full
+#' records. So a registration needs one request (not one for its type and one
+#' for its record), and a project's registrations cost no further request
+#' (#749). A project with more registrations than the answer embeds is asked
+#' once more for the list. Answers are kept for the session
+#' (`osf_cache_clear()`, `options(metacheck.osf.cache = FALSE)`); an answer
+#' the OSF did not give is not kept.
+#'
+#' @param guid an OSF id or link, with or without a view-only key
+#' @returns a list: `type` as `osf_type()` gives it ("registrations", "nodes",
+#'   "files", ..., "inaccessible", "unreachable", or NA for no valid id);
+#'   `info`, the record of a registration; `registrations`, the records of
+#'   the registrations made from a project
+#' @noRd
+.osf_lookup <- function(guid) {
+  answer <- function(type, info = NULL, registrations = list()) {
+    list(type = type, info = info, registrations = registrations)
+  }
+  id <- osf_check_id(guid)
+  if (length(id) != 1 || is.na(id)) return(answer(NA_character_))
+  key <- if (grepl("view_only=", id, fixed = TRUE)) sub("^.*view_only=([^&/]*).*$", "\\1", id) else ""
+  id <- sub("[?/].*$", "", id)
+  cache_key <- paste0(id, "|", key)
+  use_cache <- isTRUE(getOption("metacheck.osf.cache", TRUE))
+  if (use_cache && exists(cache_key, envir = .osf_lookup_cache, inherits = FALSE)) {
+    return(get(cache_key, envir = .osf_lookup_cache))
+  }
+  osf_api <- getOption("metacheck.osf.api")
+  view <- if (nzchar(key)) paste0("&view_only=", key) else ""
+  get_raw <- function(url) {
+    Sys.sleep(osf_delay())
+    content <- .osf_get_one_page(url, simplify = FALSE)
+    # a failed request is tried again, as osf_get_all_pages() does; not a
+    # request the OSF calls wrong (400), which will not change
+    for (attempt in 1:2) {
+      if (!identical(attr(content, "osf_error"), "request_failed") ||
+          identical(attr(content, "osf_status"), 400L)) break
+      Sys.sleep(2^attempt)
+      content <- .osf_get_one_page(url, simplify = FALSE)
+    }
+    content
+  }
+  content <- get_raw(sprintf("%s/guids/%s/?embed=registrations%s", osf_api, id, view))
+  err <- attr(content, "osf_error")
+  # A file or a preprint has no registrations, and the OSF calls the request
+  # wrong (400): such a link is asked for its type alone, as before.
+  if (identical(attr(content, "osf_status"), 400L)) {
+    type <- osf_type(guid)
+    if (!type %in% c("registrations", "nodes", "unreachable")) {
+      out <- answer(type)
+      if (use_cache) assign(cache_key, out, envir = .osf_lookup_cache)
+      return(out)
+    }
+    return(answer("unreachable"))
+  }
+  # a failed request says nothing about the link (#541), and is asked again
+  # the next time
+  if (identical(err, "request_failed")) return(answer("unreachable"))
+  if (!is.null(err)) {
+    out <- answer("inaccessible")
+  } else {
+    data <- content$data
+    type <- data$type %empty_or% NA_character_
+    out <- answer(type)
+    if (identical(type, "registrations")) out$info <- .osf_record_simplify(data)
+    if (identical(type, "nodes")) {
+      embedded <- data$embeds$registrations
+      regs <- embedded$data %||% list()
+      total <- embedded$links$meta$total %||% embedded$meta$total %||% length(regs)
+      if (is.numeric(total) && total > length(regs)) {
+        more <- get_raw(sprintf("%s/nodes/%s/registrations/%s", osf_api, id, sub("^&", "?", view)))
+        if (is.null(attr(more, "osf_error")) && length(more$data) > length(regs)) regs <- more$data
+      }
+      out$registrations <- lapply(regs, .osf_record_simplify)
+    }
+  }
+  if (use_cache) assign(cache_key, out, envir = .osf_lookup_cache)
+  out
 }
 
 # Fetch several OSF API pages in parallel. Same per-URL return contract as
@@ -1502,6 +1625,9 @@ osf_file_download <- function(osf_id,
     for (i in files_to_copy) {
       rel_in_zip <- sub("^/+", "", files$path[[i]])
       from <- file.path(unzip_dir, rel_in_zip)
+      # a file whose name not every system allows was unpacked under another
+      # name (.archive_disk_path(), #752)
+      if (!file.exists(from)) from <- file.path(unzip_dir, .portable_path(rel_in_zip))
       if (!file.exists(from)) next
       to <- file.path(to_dir, files$save_path[[i]])
       dir.create(dirname(to), showWarnings = FALSE, recursive = TRUE)

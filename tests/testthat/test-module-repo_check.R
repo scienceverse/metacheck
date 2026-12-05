@@ -1671,3 +1671,35 @@ test_that("an archive or CRAN deposit beside the publisher's supplementary files
   expect_equal(mo$summary_table$supplement_n, 1L)
   expect_match(report_of(mo), "R packages on CRAN", fixed = TRUE)
 })
+
+test_that("repo_check does not check a preregistration as the paper's deposit (#747)", {
+  reg_mock <- function(file, type) function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE,
+                                            max_requests = Inf, ...) {
+    data.frame(osf_url = osf_url, osf_id = c("abcde", "f1"), osf_type = c("registrations", "files"),
+               parent = NA_character_, kind = c(NA, "file"), public = TRUE,
+               name = c("Hypotheses of the study", file), path = c(NA, paste0("/", file)),
+               download_url = c(NA, "https://osf.io/download/f1"), size = c(NA, 10),
+               filetype = c(NA, type), provider = c(NA, "osfstorage"),
+               template = c("OSF Preregistration", NA))
+  }
+  paper <- test_paper(text = "The hypotheses were preregistered: https://osf.io/abcde.")
+  local_mocked_bindings(online = \(...) TRUE, osf_info = reg_mock("prereg.pdf", "text"))
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE)
+  expect_equal(mo$ownership$ownership, "preregistration")
+  expect_equal(mo$ownership$osf_template, "OSF Preregistration")
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(nrow(mo$table), 0)
+  expect_equal(mo$summary_table$repo_own, 0L)
+  expect_match(mo$summary_text, "We did not check 1 linked preregistration or protocol", fixed = TRUE)
+  rep <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(rep, "Preregistrations and protocols", fixed = TRUE)
+  expect_match(rep, "a preregistration or protocol, not a deposit", fixed = TRUE)
+  expect_false(grepl("Deposits we did not check", rep, fixed = TRUE))
+
+  # a data file reached through it: the paper's deposit, checked as before
+  local_mocked_bindings(osf_info = reg_mock("data.csv", "data"))
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE)
+  expect_equal(mo$ownership$ownership, "own_this")
+  expect_equal(mo$table$file_name, "data.csv")
+  expect_false(grepl("Preregistrations and protocols", paste(unlist(mo$report), collapse = "\n"), fixed = TRUE))
+})

@@ -1509,8 +1509,11 @@ rbox_file_download <- function(rb_url, pb = NULL, file_ids = "all",
   }
 
   md5 <- tolower(unname(tools::md5sum(file.path(out_dir, paths))))
+  # a file whose name not every system allows is on disk under another name
+  # (.archive_disk_path(), #752), and is looked for under that name
+  listed_name <- .portable_name(listed$name)
   for (i in seq_along(paths)) {
-    expected <- tolower(listed$md5[listed$name == basename(paths[[i]])])
+    expected <- tolower(listed$md5[listed_name == basename(paths[[i]])])
     if (length(expected)) checksum_ok[[i]] <- md5[[i]] %in% expected
   }
 
@@ -1518,7 +1521,7 @@ rbox_file_download <- function(rb_url, pb = NULL, file_ids = "all",
   wanted <- if (identical(as.character(file_ids), "all")) seq_len(nrow(listed))
             else which(listed$file_id %in% as.character(file_ids))
   for (i in wanted) {
-    same_name <- basename(paths) == listed$name[[i]]
+    same_name <- basename(paths) == listed_name[[i]]
     if (!any(same_name)) {
       error <- "not in the download"
     } else if (!tolower(listed$md5[[i]]) %in% md5[same_name]) {

@@ -654,8 +654,10 @@ zenodo_file_download <- function(zenodo_id,
       unpacked <- .unzip_all(zip_path, extract_dir)
       if (!is.null(unpacked) && nrow(unpacked) > 0) {
         for (i in seq_len(n)) {
-          src <- file.path(extract_dir, files$key[[i]])
-          if (file.exists(src) && file.size(src) > 0) {
+          # where .unzip_all() wrote it: under another name when its own is
+          # not allowed on every system (#752)
+          src <- unpacked$path[match(files$key[[i]], unpacked$name)]
+          if (!is.na(src) && file.exists(src) && file.size(src) > 0) {
             file.copy(src, file.path(temppath, files$id[[i]]))
             files$downloaded[i] <- TRUE
           }

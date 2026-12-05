@@ -12,7 +12,10 @@
 #' services are not repositories, as files can be changed or deleted at any
 #' time, get no DOI, and the link stops working when the account is closed.
 #' The report advises a stable repository such as Zenodo instead. Their files are not
-#' read, and `summary_table$file_share_n` counts the links.
+#' read, and `summary_table$file_share_n` counts the links. A link that stands
+#' only in the reference list is a source the paper cites and gets no warning,
+#' unless a sentence citing that reference says data or code are available
+#' there.
 #'
 #' The supplementary files a publisher hosts with the article, which a paper
 #' read from the publisher's XML lists ([supplement_links()],
@@ -63,11 +66,13 @@
 #'
 #' Whose deposit is each link? The `ownership` table gives, for every
 #' repository linked in the text and (with `references = TRUE`) every deposit
-#' cited in the reference list, one of six labels: `own_this` (made by the
+#' cited in the reference list, one of seven labels: `own_this` (made by the
 #' authors for this paper), `own_earlier_data` or `own_earlier_code` (the
 #' authors' own, from earlier work), `others_data` or `others_code` (made by
-#' other people, reused here), or `not_data` (a publication such as a
-#' preprint, not a deposit), with `ownership_group` ("own", "others",
+#' other people, reused here), `not_data` (a publication such as a
+#' preprint, not a deposit), or `preregistration` (an OSF page of the paper's
+#' own that is its preregistration or protocol, see below), with
+#' `ownership_group` ("own", "others", "not_data"; a preregistration is
 #' "not_data") and the reason. It is decided without a language model, from
 #' the sentence or reference that cites the link, the paper's authors (names,
 #' ORCID iDs, affiliations), and what the deposit's own record and files say
@@ -89,7 +94,16 @@
 #' traffic light), and code_check, data_check and reproducibility_check, which
 #' read `table`, do not check them either. reproducibility_check still puts the
 #' files of theirs that the paper's code names in the folder the code runs in,
-#' as a re-analysis needs the data it re-analyses. When every linked deposit
+#' as a re-analysis needs the data it re-analyses. An OSF link of the paper's
+#' own through which no data or code file was reached is a preregistration
+#' or protocol (`preregistration`), not a deposit, when it is a registration
+#' under a preregistration template, or when the sentence that links it calls
+#' it a preregistration, registration or protocol and names no data, code or
+#' materials; it is listed in the report and set aside in the same way, and
+#' prereg_check reads it. A registration through which data or code were
+#' reached stays a deposit, whatever its template, and so does an
+#' Open-Ended Registration, which is also used to keep a fixed copy of files,
+#' unless the sentence calls it a preregistration. When every linked deposit
 #' is set aside, the traffic light is "na". A deposit that is the paper's own
 #' is counted as such when its README, title or description names the paper
 #' (its title or DOI).
@@ -209,78 +223,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   records_only <- isTRUE(getOption("metacheck.repo_check.records_only", FALSE))
 
   ## get links ----
-  if (isTRUE(local_only)) {
-    empty_links        <- dplyr::tibble(paper_id = character(), href = character(), repo_type = character())
-    osf_links_found    <- empty_links
-    github_links_found <- empty_links
-    gitlab_links_found <- empty_links
-    rb_links_found     <- empty_links
-    pa_links_found     <- empty_links
-    zenodo_links_found <- empty_links
-    dataverse_links_found <- empty_links
-    figshare_links_found <- empty_links
-    dryad_links_found <- empty_links
-    reshare_links_found <- empty_links
-    researchdata4tu_links_found <- empty_links
-    dspace7_links_found <- empty_links
-    mendeley_links_found <- empty_links
-    dataone_links_found <- empty_links
-    ldbase_links_found <- empty_links
-    ckan_links_found <- empty_links
-    seq_links_found <- empty_links
-    handle_links_found <- empty_links
-    cran_links_found <- empty_links
-    icpsr_links_found <- empty_links
-  } else {
-    osf_links_found <- osf_links(paper)
-    # exclude psychsci badges
-    if ("href" %in% names(osf_links_found)) {
-      osf_links_found <- osf_links_found |>
-        dplyr::filter(!grepl("tvyxz", href))
-    }
-    osf_links_found$repo_type    <- "osf"
-    github_links_found <- github_links(paper)
-    github_links_found$repo_type <- "github"
-    gitlab_links_found <- gitlab_links(paper)
-    gitlab_links_found$repo_type <- "gitlab"
-    rb_links_found     <- rbox_links(paper)
-    rb_links_found$repo_type     <- "researchbox"
-    pa_links_found     <- dspace_links(paper)
-    pa_links_found$repo_type     <- "dspace"
-    dspace7_links_found <- dspace7_links(paper)
-    dspace7_links_found$repo_type <- "dspace7"
-    zenodo_links_found <- invenio_links(paper)  # Zenodo and the other Invenio installations (#636)
-    zenodo_links_found$repo_type <- "zenodo"
-    dataverse_links_found <- dataverse_links(paper)
-    dataverse_links_found$repo_type <- "dataverse"
-    figshare_links_found <- figshare_links(paper)
-    figshare_links_found$repo_type <- "figshare"
-    dryad_links_found <- dryad_links(paper)
-    dryad_links_found$repo_type <- "dryad"
-    reshare_links_found <- eprints_links(paper)  # ReShare and the other EPrints repositories (#637)
-    reshare_links_found$repo_type <- "reshare"
-    researchdata4tu_links_found <- researchdata4tu_links(paper)
-    researchdata4tu_links_found$repo_type <- "researchdata4tu"
-    mendeley_links_found <- mendeley_links(paper)
-    mendeley_links_found$repo_type <- "mendeley"
-    dataone_links_found <- dataone_links(paper)
-    dataone_links_found$repo_type <- "dataone"
-    ldbase_links_found <- ldbase_links(paper)
-    ldbase_links_found$repo_type <- "ldbase"
-    ckan_links_found <- ckan_links(paper)  # CKAN data portals (#637)
-    ckan_links_found$repo_type <- "ckan"
-    # GEO, the INSDC archives (BioProject, SRA, ENA, DDBJ) and ArrayExpress,
-    # mostly named by accession number (#660); each row names its archive
-    seq_links_found <- tryCatch(seq_archive_links(paper), error = \(e) empty_links)
-    # a deposit cited by its Handle (hdl.handle.net/...), as the address the
-    # Handle leads to, when that is a repository read here (#660, #466)
-    handle_links_found <- tryCatch(handle_links(paper), error = \(e) empty_links)
-    # R packages on CRAN, the paper's own or ones it uses (#478, #660)
-    cran_links_found <- tryCatch(cran_links(paper), error = \(e) empty_links)
-    # replication packages at ICPSR and openICPSR, with the AEA Data and Code
-    # Repository (economics journals)
-    icpsr_links_found <- tryCatch(icpsr_links(paper), error = \(e) empty_links)
-  }
+  # one table of links per repository, from the finders the package lists
+  # in one place (.repository_links(), R/repository-links.R), which
+  # open_practices uses too
+  found_links <- if (isTRUE(local_only)) list() else .repository_links(paper)
 
   ## links to file-sharing services (#660) ----
   # Google Drive, Dropbox, OneDrive and the like are not repositories: every
@@ -290,6 +236,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (!is.data.frame(file_share) || !nrow(file_share))
     file_share <- data.frame(paper_id = character(0), href = character(0), service = character(0))
   if (!"paper_id" %in% names(file_share)) file_share$paper_id <- rep(paper_id(paper)[1] %||% NA_character_, nrow(file_share))
+  # a link that stands only in the reference list, as a source the paper
+  # cites, is not where the paper shares its data or code (#747)
+  if (nrow(file_share))
+    file_share <- file_share[!.file_share_cited_only(paper, file_share), , drop = FALSE]
   n_file_share <- nrow(file_share)
   report_file_share <- NULL
   summary_file_share <- NULL
@@ -313,26 +263,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   ## organise repos in a table
   cols <- c("paper_id", "href", "repo_type")
   repos <- dplyr::bind_rows(
-    osf_links_found[, cols],
-    github_links_found[, cols],
-    gitlab_links_found[, cols],
-    rb_links_found[, cols],
-    pa_links_found[, cols],
-    zenodo_links_found[, cols],
-    dataverse_links_found[, cols],
-    figshare_links_found[, cols],
-    dryad_links_found[, cols],
-    reshare_links_found[, cols],
-    researchdata4tu_links_found[, cols],
-    dspace7_links_found[, cols],
-    mendeley_links_found[, cols],
-    dataone_links_found[, cols],
-    ldbase_links_found[, cols],
-    ckan_links_found[, cols],
-    seq_links_found[, cols],
-    handle_links_found[, cols],
-    cran_links_found[, cols],
-    icpsr_links_found[, cols]
+    dplyr::tibble(paper_id = character(), href = character(), repo_type = character()),
+    # without the finders' names, which bind_rows() would read as columns
+    unname(lapply(found_links, \(x) x[, cols]))
   ) |> dplyr::distinct()
   names(repos)[2] <- "repo_url"
   # The punctuation that ends a sentence is not part of an address: taken along
@@ -496,6 +429,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # every other unreachable-repo case in this module uses, e.g. a private
   # OSF project) rather than left silently indistinguishable from "no
   # Figshare link found at all" or from a merely malformed/broken url.
+  figshare_links_found <- found_links[["figshare"]]
   if ("figshare_unsupported" %in% names(figshare_links_found) &&
       any(figshare_links_found$figshare_unsupported %in% TRUE)) {
     unsupported_urls <- figshare_links_found$href[figshare_links_found$figshare_unsupported %in% TRUE]
@@ -1031,6 +965,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                            USE.NAMES = FALSE),
       category = .col_chr(own, "category")[k],
       osf_type = .col_chr(own, "osf_type")[k],
+      # a registration's template, for telling a preregistration from a
+      # deposit (#747)
+      template = .col_chr(own, "template")[k],
       creators = .col_chr(own, "contributors")[k],
       creator_orcids = .col_chr(own, "contributor_orcids")[k],
       published = substr(dplyr::coalesce(.col_chr(own, "date_registered")[k],
@@ -1045,7 +982,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
   if (length(osf_repo_urls) > 0 && !is.null(osf_desc_all)) {
     osf_desc <- osf_desc_all[match(osf_repo_urls, osf_desc_all$repo_url),
-                             setdiff(names(osf_desc_all), c("creator_families", "n_creators")), drop = FALSE]
+                             setdiff(names(osf_desc_all), c("creator_families", "n_creators", "template")), drop = FALSE]
     osf_desc$repo_url <- osf_repo_urls
     osf_meta_df <- if (nrow(osf_meta_df) > 0) {
       dplyr::left_join(osf_meta_df, osf_desc, by = "repo_url")
@@ -2283,6 +2220,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     ownership$listing_cut <- ownership$repo_url %in% osf_cut_urls
     ownership$listing_short <- ownership$repo_url %in% osf_short_urls
   }
+  # a preregistration or protocol is not the paper's deposit (#747): it is
+  # set aside below like a deposit that is not this paper's, unless data or
+  # code were reached through it
+  ownership <- .own_preregistrations(ownership, all_files, reg_url_to_parent)
   # the links that were checked: those in the text, and the authors' own
   # deposits cited in the reference list (see above)
   checked_ref <- ownership$source %in% "reference" &
@@ -2643,6 +2584,27 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # paper"), before any other rule
   not_checked <- own_text[paste(own_text$paper_id, own_text$repo_url, sep = "\x01") %in% not_this_key, , drop = FALSE]
   not_checked <- not_checked[!duplicated(not_checked$repo_url), , drop = FALSE]
+  # preregistrations and protocols are named apart: the advice to name the
+  # paper in the deposit does not apply to them (#747)
+  prereg_links <- not_checked[not_checked$ownership %in% "preregistration", , drop = FALSE]
+  not_checked <- not_checked[!not_checked$ownership %in% "preregistration", , drop = FALSE]
+  summary_prereg_links <- NULL
+  report_prereg_links <- NULL
+  if (nrow(prereg_links) > 0) {
+    n_pl <- nrow(prereg_links)
+    summary_prereg_links <- sprintf(
+      "We did not check %d linked preregistration%s or protocol%s as a deposit of data and code: %s.",
+      n_pl, plural(n_pl), plural(n_pl), paste(prereg_links$repo_url, collapse = "; "))
+    report_prereg_links <- c(
+      "#### Preregistrations and protocols",
+      paste(
+        "The paper links these pages as a preregistration or a study protocol, and no data or code file was",
+        "reached through them, so we did not check them as the paper's repository (the table Whose Deposits",
+        "gives the reason for each). The preregistration check reads preregistrations."),
+      scroll_table(data.frame(Link = link(prereg_links$repo_url),
+                              Why = prereg_links$ownership_reason,
+                              check.names = FALSE), maxrows = 10))
+  }
   whose_of <- c(own_earlier_data = "the authors' earlier data", own_earlier_code = "the authors' earlier code",
                 others_data = "others' data", others_code = "others' code")
   summary_not_checked <- NULL
@@ -3203,7 +3165,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                own_earlier_data = "the authors' earlier data",
                own_earlier_code = "the authors' earlier code",
                others_data = "others' data", others_code = "others' code",
-               not_data = "a publication, not a deposit")
+               not_data = "a publication, not a deposit",
+               preregistration = "a preregistration or protocol, not a deposit")
     own_tbl <- data.frame(
       Repository = link(ownership$repo_url),
       `Cited in` = ifelse(ownership$source %in% "text", "text", "reference list"),
@@ -3226,6 +3189,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     report_file_share,
     supp_text$report,
     report_not_checked,
+    report_prereg_links,
     report_ownership,
     if(nrow(repo_tbl)) "#### Repositories" else NULL,
     scroll_table(repo_tbl, maxrows = 10),
@@ -3253,7 +3217,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # yellow for a "suggestion" kind.
   # Every linked deposit holds other people's or the authors' earlier work:
   # there is nothing of this paper's to judge, as when no repository is linked.
-  if (nrow(repos) == 0 && (nrow(not_checked) > 0 || nrow(arch_own) > 0 || nrow(cran_own) > 0 || nrow(icpsr_own) > 0)) {
+  # The same when the only links are preregistrations or protocols (#747).
+  if (nrow(repos) == 0 && (nrow(not_checked) > 0 || nrow(prereg_links) > 0 ||
+                           nrow(arch_own) > 0 || nrow(cran_own) > 0 || nrow(icpsr_own) > 0)) {
     tl <- "na"
   } else if (n_useless_problem > 0) {
     tl <- "red"
@@ -3337,6 +3303,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     summary_file_share,
     supp_text$summary,
     summary_not_checked,
+    summary_prereg_links,
     summary_readme,
     summary_zip,
     summary_edat,

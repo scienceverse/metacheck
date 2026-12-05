@@ -93,3 +93,34 @@ file_share_links <- function(paper) {
   rownames(links) <- NULL
   links
 }
+
+# Which file-sharing links stand only in the reference list as a source the
+# paper cites, not as the place it shares its own data or code (#747): "a
+# Google Doc cited as a source" got the advice to use a repository. A link
+# in the reference list counts as the paper's own sharing only when a
+# sentence that cites that reference says that data, code or materials are
+# available there, by the rule repo_check uses for deposits in the reference
+# list (.own_avail_cite_rx). `links` is file_share_links()'s table; returns one logical
+# per row, TRUE for a link to leave out.
+.file_share_cited_only <- function(paper, links) {
+  out <- rep(FALSE, NROW(links))
+  if (!length(out) || !"text_id" %in% names(links)) return(out)
+  papers <- if (.is_paper_list(paper)) paper else list(paper)
+  ids <- paper_id(paper)
+  for (i in seq_along(papers)) {
+    p <- papers[[i]]
+    rows <- which((links$paper_id %in% ids[[i]] | (length(papers) == 1 & is.na(links$paper_id))) &
+                    !is.na(links$text_id))
+    b <- p$bib
+    if (!length(rows) || !is.data.frame(b) || !nrow(b) || !"text_id" %in% names(b)) next
+    tx <- p$text
+    cit <- .own_citations(p)
+    for (r in rows) {
+      j <- which(b$text_id %in% links$text_id[[r]])
+      if (!length(j)) next # a link in the main text
+      citing <- tx$text[tx$text_id %in% cit$text_id[cit$bib_id %in% b$bib_id[j]]]
+      out[[r]] <- !any(grepl(.own_avail_cite_rx, citing, ignore.case = TRUE, perl = TRUE))
+    }
+  }
+  out
+}
