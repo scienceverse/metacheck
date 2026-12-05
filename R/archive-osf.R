@@ -610,7 +610,8 @@ osf_check_id <- function(osf_id) {
     gsub("\\s", "", x = _) |>
     tolower()
 
-  sapply(clean_id, \(id) {
+  # vapply(), so that no ids in gives character(0) out and not an empty list
+  vapply(clean_id, \(id) {
     # NA in (e.g. a missing link column) is NA out — not worth a warning
     if (is.na(id)) return(NA_character_)
     # A link to the OSF platform itself carries no ID by construction (papers
@@ -680,7 +681,7 @@ osf_check_id <- function(osf_id) {
         return(NA_character_)
       }
     )
-  }, USE.NAMES = FALSE)
+  }, character(1), USE.NAMES = FALSE)
 }
 
 #' Get OSF GUID Type
@@ -698,6 +699,7 @@ osf_check_id <- function(osf_id) {
 #' @examples
 #' # osf_type("pngda")
 osf_type <- function(guid) {
+  if (length(guid) == 0) return(character(0))
   if (length(guid) > 1) {
     pb <- pb(
       total = length(guid),

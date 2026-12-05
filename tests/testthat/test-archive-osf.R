@@ -152,6 +152,14 @@ test_that("osf_check_id", {
   expect_equal(obs, exp)
 })
 
+test_that("osf_check_id and osf_type with no ids give character(0)", {
+  # osf_check_id() gave an empty list, and osf_type() stopped with
+  # "argument is of length zero"
+  expect_identical(osf_check_id(character(0)), character(0))
+  expect_identical(osf_type(character(0)), character(0))
+  expect_identical(osf_type(osf_check_id(character(0))), character(0))
+})
+
 test_that("osf_check_id is silent for NA and bare osf.io platform links", {
   # NA identifiers and links to the OSF homepage (no project ID by
   # construction — papers often cite osf.io generically) are NA out with no
