@@ -21,9 +21,11 @@
 .icpsr_doi_of <- function(link) {
   l <- as.character(link)
   out <- rep(NA_character_, length(l))
-  d <- regmatches(l, regexpr("(?i)10\\.3886/(?:E[0-9]{4,7}(?:V[0-9]+)?|ICPSR[0-9]{4,6}(?:\\.v[0-9]+)?)", l, perl = TRUE))
-  has_d <- grepl("(?i)10\\.3886/", l, perl = TRUE)
-  out[has_d] <- d
+  # only a link in which the whole form of a DOI is found has one: "contains
+  # 10.3886/" alone gave a link the DOI of another link
+  m <- regexpr("(?i)10\\.3886/(?:E[0-9]{4,7}(?:V[0-9]+)?|ICPSR[0-9]{4,6}(?:\\.v[0-9]+)?)", l, perl = TRUE)
+  has_d <- !is.na(m) & m > 0
+  out[has_d] <- regmatches(l, m)
   proj <- !has_d & grepl("openicpsr\\.org/openicpsr/project/", l, ignore.case = TRUE)
   out[proj] <- paste0("10.3886/E", sub("^.*project/([0-9]+).*$", "\\1", l[proj]),
                       ifelse(grepl("/version/V[0-9]+", l[proj], ignore.case = TRUE),
