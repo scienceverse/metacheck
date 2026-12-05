@@ -401,15 +401,26 @@ report_type <- function(report_type = NULL) {
 # out and re-wrapped in a real HTML container, which nests safely because
 # unlike a fenced div, a <details> element does not need a surrounding
 # blank line to parse.
-.report_find_callout <- function(report, title_pattern) {
-  chunk <- Filter(\(x) grepl(title_pattern, x, perl = TRUE), report)
-  if (length(chunk) == 0) return(NULL)
+.report_find_callout <- function(report, title) {
+  # The two ways collapse_section() writes a title: as an attribute (full
+  # report) and as a bold line (simple report). The title is searched for as
+  # it is written, not as a pattern, so a file name with brackets is found.
+  starts <- c(sprintf('title="%s"', title), sprintf("**%s**", title))
+  body <- NULL
+  for (chunk in report) {
+    for (start in starts) {
+      at <- regexpr(start, chunk, fixed = TRUE)
+      if (at < 0) next
+      rest <- substring(chunk, at + nchar(start))
+      found <- sub("(?s)^[^\n]*\n\n(.*?)\n\n:::.*$", "\\1", rest, perl = TRUE)
+      if (identical(found, rest)) next
+      body <- found
+      break
+    }
+    if (!is.null(body)) break
+  }
+  if (is.null(body)) return(NULL)
 
-  pattern <- '(?s)::: \\{\\.callout-\\w+[^}]*title="([^"]*)"[^}]*\\}\\n\\n(.*?)\\n\\n:::'
-  m <- regmatches(chunk[[1]], regexpr(pattern, chunk[[1]], perl = TRUE))
-  if (!nzchar(m)) return(NULL)
-
-  body <- sub(pattern, "\\2", m, perl = TRUE)
   # Once this body sits inside a raw <details> block, it is in CommonMark's
   # "raw HTML block" territory -- markdown syntax inside is not guaranteed
   # to be processed (confirmed live: with two ```` fenced blocks present,
@@ -425,7 +436,7 @@ report_type <- function(report_type = NULL) {
   body <- gsub("\\*\\*([^*]+)\\*\\*", "<strong>\\1</strong>", body)
 
   list(
-    title = sub(pattern, "\\1", m, perl = TRUE),
+    title = title,
     body  = body
   )
 }
@@ -860,8 +871,7 @@ report_type <- function(report_type = NULL) {
         outcome_text <- if (outcome == "timed_out") "timed out when run" else
           "resulted in an error when run"
         callout <- .report_find_callout(module_output$report,
-                                        sprintf("Output \u2014 %s \\(%s\\)",
-                                               gsub("([.])", "\\\\\\1", file), outcome))
+                                        sprintf("Output \u2014 %s (%s)", file, outcome))
         bullet <- sprintf("- The following file %s (see Error details below for more information): %s",
                           outcome_text, file)
         if (is.null(callout)) return(bullet)

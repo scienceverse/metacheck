@@ -204,6 +204,33 @@ test_that(".report_flagged_bullets", {
   expect_match(bullets[2], "Results", fixed = TRUE)
 })
 
+test_that(".report_find_callout finds a script's output by its title (R-1)", {
+  title <- function(file) sprintf("Output — %s (errored)", file)
+  files <- c("analysis.R", "analysis (1).R", "data[1.R", "a+b.R")
+
+  # the full report writes the title as an attribute, the simple report as a
+  # bold line; a file name with brackets or a plus sign is found in both
+  for (type in c("brief", "simple_brief")) {
+    report_type(type)
+    for (file in files) {
+      chunk <- collapse_section("````\nboom < 1\n````", title = title(file))
+      obs <- .report_find_callout(c("Some prose.", chunk), title(file))
+      expect_equal(obs$title, title(file))
+      expect_equal(obs$body, "<pre>boom &lt; 1</pre>")
+    }
+
+    # two blocks in one string: the block with the asked title is returned
+    both <- paste(collapse_section("````\nFIRST\n````", title = title("a.R")),
+                  collapse_section("````\nSECOND\n````", title = title("b.R")),
+                  sep = "\n")
+    expect_equal(.report_find_callout(both, title("b.R"))$body, "<pre>SECOND</pre>")
+
+    # a title that is not there
+    expect_null(.report_find_callout(both, title("c.R")))
+  }
+  report_type("full")
+})
+
 test_that("scroll_table", {
   expect_true(is.function(metacheck::scroll_table))
   expect_no_error(helplist <- help(scroll_table, metacheck))
