@@ -711,8 +711,10 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
     return(dplyr::left_join(table, ids, by = "dataverse_url"))
   }
 
-  if (!online(valid$dataverse_host[[1]])) {
-    stop(valid$dataverse_host[[1]], " seems to be offline")
+  # Only the first link's host was checked: with that host unreachable the
+  # whole call stopped, although the other hosts could be read.
+  if (!.any_host_online(valid$dataverse_host)) {
+    stop(paste(unique(valid$dataverse_host), collapse = ", "), " seems to be offline")
   }
 
   paste0(

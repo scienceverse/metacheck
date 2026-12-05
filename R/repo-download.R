@@ -431,6 +431,16 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   out
 }
 
+# TRUE when one or more of `hosts` can be found on the web (see online()).
+# The *_info() functions that ask several hosts stop only when none of them
+# can be found, which is what a computer without a connection gives; one host
+# that does not answer gives its own records an error row and leaves the
+# other hosts' records to be read.
+.any_host_online <- function(hosts) {
+  for (host in unique(hosts)) if (online(host)) return(TRUE)
+  FALSE
+}
+
 # A response's bytes, raw(0) for an empty body: resp_body_raw() refuses one
 # ("Can't retrieve empty body"), outside any tryCatch(), so one zero-byte file
 # stopped a whole *_file_download() (U36).

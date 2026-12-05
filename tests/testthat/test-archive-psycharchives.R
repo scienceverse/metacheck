@@ -220,3 +220,18 @@ test_that("psycharchives_info looks up every link, also after one that fails (A2
 test_that("psycharchives_file_download gives NULL for no link (A2-9)", {
   expect_null(psycharchives_file_download(character(0)))
 })
+
+test_that("psycharchives_info checks the hosts of its links, not psycharchives.org alone (A2-17)", local({
+  # a link on another DSpace 6 host is read while psycharchives.org cannot be
+  # found
+  local_mocked_bindings(
+    online = function(url, ...) !grepl("psycharchives", url, fixed = TRUE),
+    .psycharchives_rest = function(path, host = "www.psycharchives.org") {
+      list(uuid = "u", name = paste("item on", host), metadata = list(), bitstreams = list())
+    }
+  )
+  info <- psycharchives_info("https://datastorre.stir.ac.uk/handle/11667/141")
+  expect_equal(info$PA_title, "item on datastorre.stir.ac.uk")
+  expect_error(psycharchives_info("https://hdl.handle.net/20.500.12034/17526"),
+               "www.psycharchives.org seems to be offline")
+}))

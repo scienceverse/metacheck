@@ -733,3 +733,21 @@ test_that("two Dataverse files with one name in different folders are both saved
   expect_equal(sum(grepl("study1/data.csv$", saved)), 1)
   expect_equal(sum(grepl("study2/data.csv$", saved)), 1)
 }))
+
+test_that("dataverse_info reads the other hosts when one host cannot be found (A2-17)", local({
+  # only the first link's host was checked, so the call stopped when that
+  # host was unreachable and ran when the same link came second
+  local_mocked_bindings(online = function(url, ...) !grepl("dataverse.nl", url, fixed = TRUE),
+                        .batch_query = function(...) list(NULL))
+  urls <- c("https://dataverse.nl/dataset.xhtml?persistentId=doi:10.34894/AAAAAA",
+            "https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/GGDUND")
+  info <- suppressWarnings(suppressMessages(dataverse_info(urls)))
+  expect_equal(info$dataverse_host, c("dataverse.nl", "dataverse.harvard.edu"))
+  info <- suppressWarnings(suppressMessages(dataverse_info(rev(urls))))
+  expect_equal(nrow(info), 2)
+
+  # no host can be found: the computer has no connection
+  local_mocked_bindings(online = function(...) FALSE)
+  expect_error(suppressMessages(dataverse_info(urls)), "seems to be offline")
+  expect_true(.any_host_online("a.example.org") %in% FALSE)
+}))

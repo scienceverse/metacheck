@@ -234,10 +234,6 @@ psycharchives_links <- function(paper) {
 #' }
 #' }
 psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
-  if (!online("psycharchives.org")) {
-    stop("PsychArchives.org seems to be offline")
-  }
-
   if (is.null(pb)) {
     pb <- pb(NA, "(:spin) :what")
     pb$tick(0, list(what = "PsychArchives Retrieve"))
@@ -267,6 +263,15 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
       list(what = _) |>
       pb$tick(0, tokens = _)
     return(table)
+  }
+
+  # The hosts of the links are checked (this function serves every DSpace 6
+  # host, see .dspace_legacy_hosts()), not psycharchives.org alone; a link
+  # without a known host is asked at PsychArchives (.psycharchives_info()).
+  hosts <- .dspace_legacy_parse(valid_ids)$host
+  hosts[is.na(hosts)] <- "www.psycharchives.org"
+  if (!.any_host_online(hosts)) {
+    stop(paste(unique(hosts), collapse = ", "), " seems to be offline")
   }
 
   # iterate over valid IDs

@@ -281,8 +281,10 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   # does not have a verified host entry for -- see the file-level note in
   # archive-dataone.R) gets no online() pre-flight of its own since there is
   # no host to check; it simply never produces a row here.
-  if (!online("dataone.org")) {
-    stop("dataone.org seems to be offline")
+  # The hosts that are asked are checked, not dataone.org, which is none of
+  # them.
+  if (!.any_host_online(valid$dataone_host)) {
+    stop(paste(unique(valid$dataone_host), collapse = ", "), " seems to be offline")
   }
 
   paste0(
