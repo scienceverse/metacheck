@@ -881,6 +881,28 @@ test_that("execute = TRUE: a Python script finds the repository's own modules (#
   }
 })
 
+test_that("execute = TRUE: a Python file other files import is not run on its own", {
+  skip_if_quick()
+  skip_if(!nzchar(.repro_find_python()), "needs Python")
+  d <- withr::local_tempdir()
+  writeLines("VALUE = 1", file.path(d, "helper.py"))
+  writeLines(c("import helper", "print(helper.VALUE)"), file.path(d, "main.py"))
+  file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
+  # the files the runner is given to run
+  started <- character(0)
+  run_scripts <- repro_run_scripts_py
+  local_mocked_bindings(repro_run_scripts_py = function(run_tbl, ...) {
+    started <<- c(started, run_tbl$file_name)
+    run_scripts(run_tbl, ...)
+  })
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
+                                    execute = TRUE))
+  expect_equal(started, "main.py")
+  outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
+  expect_equal(outcome[["main.py"]], "ran_ok")
+  expect_equal(outcome[["helper.py"]], "run_by_import")
+})
+
 test_that("execute = TRUE: a script that uses what another script defines runs after it (#568)", {
   skip_if_quick()
   skip_if_not_installed("callr")

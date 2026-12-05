@@ -3781,16 +3781,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       if (is.null(script_deadline)) script_deadline <- .repro_deadline(total_timeout)
       .dbg("[repro/py] running ", length(py_run_order_names), " script(s) in order: ",
            paste(py_run_order_names, collapse = " -> "))
+      # a file other files import is not run on its own, as for R (run_r_scripts())
+      py_own <- function(tbl) tbl[!tbl$file_name %in% names(py_imported), , drop = FALSE]
       run_py <- function(tbl, ord) tryCatch(
         if (sandbox == "docker") {
           repro_run_scripts_py_docker(
-            tbl, ord, sandbox_root = sandbox_root,
+            py_own(tbl), ord, sandbox_root = sandbox_root,
             lib_dir = if (dir.exists(py_lib_dir)) py_lib_dir else NULL,
             timeout = timeout, parses = py_parses_named,
             failed_deps = py_failed_deps, deadline = script_deadline, net = net)
         } else {
           repro_run_scripts_py(
-            tbl, ord,
+            py_own(tbl), ord,
             lib_dir = if (dir.exists(py_lib_dir)) py_lib_dir else NULL,
             python_bin = py_parse_bin,
             timeout = timeout, parses = py_parses_named,
