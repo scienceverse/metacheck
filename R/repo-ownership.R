@@ -281,7 +281,11 @@
 # decided without asking any host (PsyArXiv, MetaArXiv, OSF Preprints,
 # SocArXiv, bioRxiv, arXiv and others; an OSF id whose reference gives a
 # preprint server's DOI for it).
-.own_preprint_rx <- "10\\.(31234|31222|31219|31235|31730|31233|31236|31237|35542|21203|1101|48550)/"
+# The DOI prefixes of the preprint servers, in one place: three lists that
+# differed were written out in this file, so EdArXiv (35542) was a preprint
+# server at one place and a journal at another.
+.own_preprint_prefixes <- "31234|31222|31219|31235|31730|31233|31236|31237|35542|21203|1101|48550|20944|2139"
+.own_preprint_rx <- paste0("10\\.(", .own_preprint_prefixes, ")/")
 .own_preprint_link <- function(href, ref_text = NA_character_) {
   osf_id <- ifelse(grepl("osf\\.io/[a-z0-9]{5}", href, ignore.case = TRUE),
                    tolower(sub("^.*osf\\.io/([a-z0-9]{5}).*$", "\\1", href, ignore.case = TRUE)), NA)
@@ -967,7 +971,7 @@
 
   # names another paper: "is supplement to" (or Dryad's primary article,
   # Figshare's article) a different article's DOI, preprint servers left out
-  preprint_rx <- "^10\\.(1101|31234|31219|31235|31222|48550|20944|21203|2139|31730|17605/osf\\.io)/"
+  preprint_rx <- paste0("^10\\.(", .own_preprint_prefixes, "|17605/osf\\.io)/")
   supp <- "IsSupplementTo|IsReferencedBy|IsCitedBy|IsDocumentedBy|IsDescribedBy|primary_article|article|IsSupplementedBy"
   other_paper <- vapply(seq_len(n), \(i) {
     d <- .own_rel_dois(rel[[i]], supp)
@@ -1038,9 +1042,9 @@
 
   # a preprint server's DOI, or an OSF preprint, is a publication
   osf_id <- ifelse(x$repo_type %in% "osf", tolower(sub("^.*osf\\.io/([a-z0-9]{5}).*$", "\\1", href, ignore.case = TRUE)), NA)
-  preprint_pub <- grepl("10\\.(31234|31222|31219|31235|31730|31233|31236|31237|35542|21203|1101|48550)/", href, ignore.case = TRUE) |
+  preprint_pub <- grepl(.own_preprint_rx, href, ignore.case = TRUE) |
     x$osf_type %in% "preprints" |
-    (!is.na(osf_id) & mapply(\(id, r) !is.na(id) && grepl(paste0("10\\.(31234|31222|31219|31235|31730|31233|31236|31237|35542)/osf\\.io/", id), tolower(r)),
+    (!is.na(osf_id) & mapply(\(id, r) !is.na(id) && grepl(paste0("10\\.(", .own_preprint_prefixes, ")/osf\\.io/", id), tolower(r)),
                              osf_id, rt))
   # eLife's "copy archived at <name>" with a paper author's family name
   archived_by <- vapply(said, \(sd) {

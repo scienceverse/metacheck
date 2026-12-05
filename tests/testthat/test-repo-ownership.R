@@ -430,6 +430,19 @@ test_that(".own_citations reads both forms of a paper's citations", {
   expect_equal(nrow(.own_citations(list(xref = NULL))), 0)
 })
 
+test_that("every preprint server is known at each place that asks (EdArXiv, SSRN)", {
+  # three lists of DOI prefixes differed: a deposit that supplements the
+  # paper's own EdArXiv preprint was called another paper's, by others
+  x <- own1(source = "text", repo_url = "https://zenodo.org/records/123", repo_type = "zenodo",
+            dep_related = c("IsSupplementTo: 10.31234/osf.io/abcde", "IsSupplementTo: 10.35542/osf.io/abcde",
+                            "IsSupplementTo: 10.1016/j.cognition.2019.01.001"),
+            context = "Data are at zenodo.")
+  expect_equal(x$ownership, c("own_this", "own_this", "others_data"))
+  # a preprint server's DOI as the link itself is a publication
+  expect_true(all(.own_preprint_link(c("https://doi.org/10.35542/osf.io/abcde", "https://doi.org/10.2139/ssrn.1234567",
+                                       "https://doi.org/10.20944/preprints202001.0001.v1"))))
+})
+
 test_that("a README that says it accompanies the paper counts when the first author's family name is short", {
   # "Li", "Wu" and "Xu" are too short to look for in a repository's name; the
   # README's own words were then passed over as well, and the repository was
