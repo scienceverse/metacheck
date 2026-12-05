@@ -429,8 +429,7 @@
     if (inherits(t, "xml_missing")) return(NULL)
     n_head <- length(.xml_all(t, ".//thead/tr"))
     if (!n_head) return(NULL)
-    tei <- xml2::read_xml(.jats_table_tei(t, ids))
-    rows <- lapply(.xml_all(tei, "//row"), \(r) xml2::xml_text(.xml_all(r, "./cell")))
+    rows <- .jats_table_grid(t, ids)
     width <- max(lengths(rows))
     rows <- lapply(rows, \(r) { length(r) <- width; r[is.na(r)] <- ""; r })
     head <- vapply(seq_len(width), \(ci) {

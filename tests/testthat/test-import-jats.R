@@ -47,6 +47,21 @@ test_that("read - JATS: publication-type=\"article-journal\" is a journal articl
   expect_equal(p$bib$bib_type, "journal_article")
 })
 
+test_that(".jats_table_grid: the cells of a table, with spans filled in, and the markup made from them", {
+  table <- xml2::read_xml(paste0(
+    "<table><thead><tr><th rowspan=\"2\">Group</th><th colspan=\"2\">Score &amp; <italic>SD</italic></th></tr>",
+    "<tr><th>M</th><th>  SD  </th></tr></thead>",
+    "<tbody><tr><td>A</td><td>p &lt; .05</td><td/></tr></tbody></table>"))
+  grid <- .jats_table_grid(table, character(0))
+  expect_equal(grid, list(c("Group", "Score & SD", "Score & SD"), c("Group", "M", "SD"), c("A", "p < .05", "")))
+  expect_equal(.jats_table_tei(table, character(0)), paste0(
+    "<table><row><cell>Group</cell><cell>Score &amp; SD</cell><cell>Score &amp; SD</cell></row>",
+    "<row><cell>Group</cell><cell>M</cell><cell>SD</cell></row>",
+    "<row><cell>A</cell><cell>p &lt; .05</cell><cell></cell></row></table>"))
+  expect_equal(.jats_table_grid(xml2::read_xml("<table/>"), character(0)), list())
+  expect_equal(.jats_table_tei(xml2::read_xml("<table/>"), character(0)), "")
+})
+
 test_that("read - JATS: the text of a structured reference has a space between given name and surname", {
   f <- withr::local_tempfile(fileext = ".xml")
   writeLines(paste0(

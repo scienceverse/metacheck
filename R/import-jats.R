@@ -651,12 +651,14 @@
 #' Table cells, with row and column spans filled in
 #'
 #' @param table a JATS (XHTML) table element
-#' @returns TEI `<table>` markup, Grobid's `<row>`/`<cell>`, or "" without rows
+#' @param ids the ids of the article's references, figures and tables (see
+#'   `.jats_inline()`)
+#' @returns a list with one character vector per row: the text of each
+#'   cell; an empty list without rows
 #' @noRd
-.jats_table_tei <- function(table, ids) {
-  if (inherits(table, "xml_missing")) return("")
+.jats_table_grid <- function(table, ids) {
+  if (inherits(table, "xml_missing")) return(list())
   rows <- .xml_all(table, ".//tr")
-  if (!length(rows)) return("")
   grid <- list()
   pending <- list() # column -> list(text, rows left) for row spans
   for (r in seq_along(rows)) {
@@ -674,8 +676,10 @@
     }
     for (cell in cells) {
       place()
-      text <- .tei_markup_text(.jats_inline(cell, ids))
-      cs <- suppressWarnings(as.integer(xml2::xml_attr(cell, "colspan")))
+      # a cell of text alone needs no markup made and read back
+      text <- if (length(xml2::xml_children(cell))) .tei_markup_text(.jats_inline(cell, ids)) else
+        .tei_squish(xml2::xml_text(cell))
+      cs <-suppressWarnings(as.integer(xml2::xml_attr(cell, "colspan")))
       rs <- suppressWarnings(as.integer(xml2::xml_attr(cell, "rowspan")))
       if (is.na(cs) || cs < 1) cs <- 1L
       if (is.na(rs) || rs < 1) rs <- 1L
@@ -689,6 +693,18 @@
     out[is.na(out)] <- ""
     grid[[r]] <- out
   }
+  grid
+}
+
+#' A table as TEI markup
+#'
+#' @param table a JATS (XHTML) table element
+#' @param ids see `.jats_table_grid()`
+#' @returns TEI `<table>` markup, Grobid's `<row>`/`<cell>`, or "" without rows
+#' @noRd
+.jats_table_tei <- function(table, ids) {
+  grid <- .jats_table_grid(table, ids)
+  if (!length(grid)) return("")
   tei_rows <- vapply(grid, \(g) {
     paste0("<row>", paste0("<cell>", .tei_esc(g), "</cell>", collapse = ""), "</row>")
   }, character(1))
