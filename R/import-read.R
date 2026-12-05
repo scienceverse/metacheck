@@ -182,10 +182,6 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   # bib ----
   if (!is.null(data[["bib"]]) && length(data[["bib"]]) > 0) {
     paper$bib <- as.data.frame(data[["bib"]])
-    # paper$bib$authors <- .coerce_bib_authors(paper$bib$authors)
-    # if ("editors" %in% names(paper$bib)) {
-    #   paper$bib$editors <- .coerce_bib_authors(paper$bib$editors)
-    # }
   }
 
   # eq ----
@@ -269,13 +265,6 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   # bib_match ----
   if (!is.null(data[["bib_match"]]) && length(data[["bib_match"]]) > 0) {
     paper$bib_match <- as.data.frame(data[["bib_match"]])
-    # TODO: check if this is needed
-    # if ("authors" %in% names(paper$bib_match)) {
-    #   paper$bib_match$authors <- .coerce_bib_authors(paper$bib_match$authors)
-    # }
-    # if ("editors" %in% names(paper$bib_match)) {
-    #   paper$bib_match$editors <- .coerce_bib_authors(paper$bib_match$editors)
-    # }
   }
 
   # the older form is brought to the 12.x form every paper has (see
