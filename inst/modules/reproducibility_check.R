@@ -463,6 +463,29 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       max_download_size = max_download_size,
       skip_on_api_limit = skip_on_api_limit, tables_dir = tables_dir))
   }
+  # A list of several papers without concurrent workers: each paper gets its own
+  # check, one after the other, and the results are combined as above. Checked as
+  # one, the scripts of all papers were pooled and given to the first paper.
+  if (.is_paper_list(paper) && length(paper) > 1) {
+    pids <- names(paper)
+    results <- stats::setNames(lapply(pids, function(pid) module_run(
+      paper[[pid]], "reproducibility_check",
+      local_path = local_path, local_only = local_only,
+      model = model, params = params,
+      execute = execute, sandbox = sandbox,
+      docker_use_declared_version = docker_use_declared_version,
+      install_missing = install_missing,
+      recorded_versions = recorded_versions,
+      install_timeout = install_timeout,
+      cran_install_main = cran_install_main,
+      timeout = timeout, total_timeout = total_timeout, internet = internet,
+      keep_sandbox = keep_sandbox,
+      cache = cache, download = download, skip_types = skip_types,
+      peek_zips = peek_zips, max_file_size = max_file_size,
+      max_download_size = max_download_size,
+      skip_on_api_limit = skip_on_api_limit, tables_dir = tables_dir)), pids)
+    return(.repro_combine_papers(results, pids, workers = 1))
+  }
 
   # Executing downloaded code runs it on this machine: gate it behind an explicit
   # opt-in. sandbox = "process" (default) isolates a CRASH via callr, not the
@@ -4935,12 +4958,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (length(running) > 0 && length(done_now) == 0) Sys.sleep(1)
   }
 
-  # ── Combine into the shape module_run() expects for a paperlist call ───────
-  # One row per paper_id in `summary_table` (module_run() left-joins this onto
-  # its own data.frame(paper_id = names(paper)) — see R/module.R), and every
-  # paper's own `table` row-bound together, tagged by paper_id, exactly like
-  # every other paperlist-aware module (e.g. stat_p_exact() via
-  # extract_p_values()/text_search()) already returns.
+  .repro_combine_papers(results, pids, workers)
+}
+
+# ── Combine into the shape module_run() expects for a paperlist call ───────
+# One row per paper_id in `summary_table` (module_run() left-joins this onto
+# its own data.frame(paper_id = names(paper)) — see R/module.R), and every
+# paper's own `table` row-bound together, tagged by paper_id, exactly like
+# every other paperlist-aware module (e.g. stat_p_exact() via
+# extract_p_values()/text_search()) already returns. `results` is each paper's
+# own result, named by paper id; `workers` is how many were checked at a time.
+.repro_combine_papers <- function(results, pids, workers = 1) {
+  n <- length(pids)
   summary_table <- dplyr::bind_rows(lapply(pids, function(pid) {
     st <- results[[pid]]$summary_table
     if (is.null(st) || !nrow(st)) data.frame(paper_id = pid) else st

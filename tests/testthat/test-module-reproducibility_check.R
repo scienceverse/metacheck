@@ -708,6 +708,33 @@ test_that("workers > 1 runs a paperlist's docker checks concurrently and combine
   expect_lt(elapsed, 3 * 60)
 })
 
+test_that("a list of several papers with workers = 1 gives each paper its own check", {
+  papers <- lapply(1:2, function(i) test_paper())
+  names(papers) <- vapply(papers, paper_id, character(1))
+  plist <- structure(papers, class = c("scivrs_paperlist", "list"))
+  pids <- names(papers)
+
+  # the first paper has a data file and no code, the second has one script
+  tables_dir <- withr::local_tempdir()
+  saveRDS(list(paper_id = pids[1], modules = list(
+    code_check = list(table = code_tbl_row(papers[[1]], "ok.R", repro_fixture("ok.R"))[0, ]),
+    data_check = list(structure = data.frame(paper_id = pids[1], file_name = "data.csv",
+                                             file_location = repro_fixture("data.csv")))
+  )), file.path(tables_dir, paste0(pids[1], ".rds")))
+  saveRDS(list(paper_id = pids[2], modules = list(
+    code_check = list(table = code_tbl_row(papers[[2]], "ok.R", repro_fixture("ok.R"))),
+    data_check = list(structure = data.frame(paper_id = pids[2], file_name = c("ok.R", "data.csv"),
+                                             file_location = repro_fixture(c("ok.R", "data.csv"))))
+  )), file.path(tables_dir, paste0(pids[2], ".rds")))
+
+  mo <- suppressMessages(module_run(plist, "reproducibility_check", tables_dir = tables_dir))
+  expect_equal(mo$summary_table$paper_id, pids)
+  expect_equal(mo$summary_table$repro_code_n, c(0, 1))
+  expect_equal(mo$table$paper_id, pids[2])
+  expect_equal(mo$table$file_name, "ok.R")
+  expect_equal(names(mo$per_paper), pids)
+})
+
 
 # Python code path ----
 # Mirrors the R sections above exactly, against the Python sibling fixtures
