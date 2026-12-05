@@ -15,6 +15,8 @@
 #   block_0001.xz... the stored files, written one after another and compressed
 #                    together with xz, so that small and similar files share a
 #                    compression stream
+#   ro-crate-metadata.json  (optional) a description of every file and of the
+#                    variables in the data tables, see repo-file-metadata.R
 # Only base R is used (xz and gzip are built in), so an archive can be made and
 # restored on any computer with R.
 #
@@ -676,6 +678,10 @@
 #'   which gives the same size with a seventh of the memory.
 #' @param tmp_dir folder in which archives are unpacked while the function
 #'   runs; needs room for the unpacked files of the largest archive
+#' @param metadata if `TRUE`, also write `ro-crate-metadata.json` into
+#'   `archive_dir`: a description of every file and of the variables in the
+#'   data tables (see [repo_file_metadata()]). It reads every data file, which
+#'   takes time for a large repository, so it is off by default.
 #' @param quiet if `FALSE` (default), report the sizes
 #'
 #' @returns the list of contents (a data.frame with one row per file of the
@@ -698,7 +704,7 @@
 #' restored$identical
 repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exact"),
                               block_size = 64, level = 9, tmp_dir = tempdir(),
-                              quiet = FALSE) {
+                              metadata = FALSE, quiet = FALSE) {
   rewrap <- match.arg(rewrap)
   if (!dir.exists(repo_dir)) stop("`repo_dir` is not a folder: ", repo_dir, call. = FALSE)
   if (dir.exists(archive_dir) && length(list.files(archive_dir, all.files = TRUE, no.. = TRUE)))
@@ -798,6 +804,7 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
                     basename(repo_dir), nrow(x), mb(x$size), sum(x$keep & !unreadable),
                     mb(x$size[x$keep & !unreadable]), mb(.metacheck_dir_size(archive_dir))))
   }
+  if (isTRUE(metadata)) repo_file_metadata(repo_dir, archive_dir, contents = x, quiet = quiet)
   invisible(x)
 }
 

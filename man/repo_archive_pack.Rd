@@ -11,6 +11,7 @@ repo_archive_pack(
   block_size = 64,
   level = 9,
   tmp_dir = tempdir(),
+  metadata = FALSE,
   quiet = FALSE
 )
 }
@@ -37,6 +38,11 @@ which gives the same size with a seventh of the memory.}
 
 \item{tmp_dir}{folder in which archives are unpacked while the function
 runs; needs room for the unpacked files of the largest archive}
+
+\item{metadata}{if \code{TRUE}, also write \code{ro-crate-metadata.json} into
+\code{archive_dir}: a description of every file and of the variables in the
+data tables (see \code{\link[=repo_file_metadata]{repo_file_metadata()}}). It reads every data file, which
+takes time for a large repository, so it is off by default.}
 
 \item{quiet}{if \code{FALSE} (default), report the sizes}
 }

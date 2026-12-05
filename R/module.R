@@ -133,6 +133,10 @@ module_run <- function(paper, module, ...) {
   results <- .key_remove(results)
   attr(results, "keys_removed") <- NULL
 
+  # the description of the repository's files in the metadata cache (see
+  # metadata-cache.R); it never stops a module
+  .metadata_after_module(info$func_name, results, list(...))
+
   # add defaults
   if (is.null(results$traffic_light)) {
     results$traffic_light <- "info"
