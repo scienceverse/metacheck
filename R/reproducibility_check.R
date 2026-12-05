@@ -808,8 +808,6 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     refs <- setdiff(refs, fmts[only_in_calls])
   }
   if (length(refs) == 0 && nrow(call_refs) == 0) return(empty)
-  ref_base <- tolower(basename(gsub("\\\\", "/", refs)))
-  ref_ext  <- tolower(tools::file_ext(ref_base))
 
   # Candidate plan files by basename. Only rows with a real (non-NA) target are
   # reachable in the release; NA-target rows (consumed archives) are not.
@@ -913,25 +911,29 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     if (length(unique(plan$target_path[cand])) == 1) cand[[1]] else integer(0)
   }
 
-  rows <- lapply(seq_along(refs), function(i) {
-    cand <- which(plan_base == ref_base[i] & has_target)
-    cand <- collapse_by_hash(cand)
+  # One reference to its plan file. `key` is the path to match: the reference
+  # itself, or for a format-string call (see .repro_format_call_refs()) the
+  # resolved literal when every placeholder resolved, else the raw format
+  # string (its file name is literal, so its base name still finds the plan
+  # row). `ref` is what the caller replaces: for a call the whole CALL TEXT,
+  # not the format string.
+  resolve <- function(ref, key, is_call, by_path = TRUE) {
+    key_base <- tolower(basename(gsub("\\\\", "/", key)))
+    key_ext <- tolower(tools::file_ext(key_base))
+    row <- function(matched, target, ambiguous, n)
+      data.frame(ref = ref, basename = key_base, matched = matched, target = target,
+                 ambiguous = ambiguous, n_candidates = n, is_call = is_call)
+    cand <- which(plan_base == key_base & has_target)
+    # copies with the same content are one file; for a call they are not yet
+    # taken together, as before the two copies of this code were joined
+    if (!is_call) cand <- collapse_by_hash(cand)
     n <- length(cand)
     if (n == 0) {
-      other <- other_spelling(ref_base[i])
-      if (length(other))
-        return(data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                          target = pick_target(other, ref_ext[i]), ambiguous = FALSE,
-                          n_candidates = 1L, is_call = FALSE))
-      return(data.frame(ref = refs[i], basename = ref_base[i], matched = FALSE,
-                        target = NA_character_, ambiguous = FALSE,
-                        n_candidates = 0L, is_call = FALSE))
+      other <- other_spelling(key_base, literal = !is_call)
+      if (length(other)) return(row(TRUE, pick_target(other, key_ext), FALSE, 1L))
+      return(row(FALSE, NA_character_, FALSE, 0L))
     }
-    if (n == 1) {
-      return(data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                        target = pick_target(cand, ref_ext[i]), ambiguous = FALSE,
-                        n_candidates = 1L, is_call = FALSE))
-    }
+    if (n == 1) return(row(TRUE, pick_target(cand, key_ext), FALSE, 1L))
     # Several PLAN ROWS share the basename, but that is not necessarily several
     # possible TARGETS: the plan can list the same file more than once (e.g. it
     # is referenced from several places in the repository listing), and every
@@ -939,80 +941,14 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     # disambiguating would be solving a problem that does not exist, and the
     # earlier code marked every such reference unresolved even though only one
     # answer was ever possible.
-    cand_targets <- unique(vapply(cand, pick_target, character(1), ref_e = ref_ext[i]))
-    if (length(cand_targets) == 1) {
-      return(data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                        target = cand_targets, ambiguous = FALSE,
-                        n_candidates = n, is_call = FALSE))
-    }
-    own <- named_by_path(cand, refs[i])
-    if (length(own) == 1) {
-      return(data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                        target = pick_target(own, ref_ext[i]), ambiguous = FALSE,
-                        n_candidates = n, is_call = FALSE))
-    }
+    cand_targets <- unique(vapply(cand, pick_target, character(1), ref_e = key_ext))
+    if (length(cand_targets) == 1) return(row(TRUE, cand_targets, FALSE, n))
+    own <- if (by_path) named_by_path(cand, key) else integer(0)
+    if (length(own) == 1) return(row(TRUE, pick_target(own, key_ext), FALSE, n))
     # Several candidates share the basename AND disagree on target: disambiguate
     # by study group. Prefer the candidate whose target path is in the script's
     # study; failing that, whose target is in the study the reference path
-    # itself names.
-    cand_grp <- .data_group_from_path(plan$target_path[cand])
-    ref_grp <- .data_group_from_path(refs[i])
-    pick <- integer(0)
-    if (!is.na(script_grp)) pick <- cand[cand_grp == script_grp & !is.na(cand_grp)]
-    if (length(pick) != 1 && !is.na(ref_grp))
-      pick <- cand[cand_grp == ref_grp & !is.na(cand_grp)]
-    if (length(pick) != 1) pick <- nearest(cand)
-    if (length(pick) == 1) {
-      data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                 target = pick_target(pick, ref_ext[i]), ambiguous = FALSE,
-                 n_candidates = n, is_call = FALSE)
-    } else {
-      # Still ambiguous: do not guess. Flagged for the report; the script is run
-      # unmodified for this reference.
-      data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                 target = NA_character_, ambiguous = TRUE, n_candidates = n,
-                 is_call = FALSE)
-    }
-  })
-
-  # Format-string calls: match the SAME way, keyed on the resolved literal
-  # basename when every placeholder resolved, else the raw format string's own
-  # literal basename (works whenever the placeholders stand only for a
-  # directory prefix, as observed in practice — the filename portion is fully
-  # literal so basename-matching already finds the right plan row without
-  # needing the placeholder resolved at all). `ref` is the CALL TEXT, not the
-  # format string, so the caller replaces the whole expression.
-  call_rows <- if (nrow(call_refs) > 0) lapply(seq_len(nrow(call_refs)), function(i) {
-    key <- if (!is.na(call_refs$resolved[i])) call_refs$resolved[i] else call_refs$fmt[i]
-    key_base <- tolower(basename(gsub("\\\\", "/", key)))
-    key_ext  <- tolower(tools::file_ext(key_base))
-    cand <- which(plan_base == key_base & has_target)
-    n <- length(cand)
-    if (n == 0) {
-      other <- other_spelling(key_base, literal = FALSE)
-      if (length(other))
-        return(data.frame(ref = call_refs$call_text[i], basename = key_base,
-                          matched = TRUE, target = pick_target(other, key_ext),
-                          ambiguous = FALSE, n_candidates = 1L, is_call = TRUE))
-    }
-    if (n == 0)
-      return(data.frame(ref = call_refs$call_text[i], basename = key_base,
-                        matched = FALSE, target = NA_character_,
-                        ambiguous = FALSE, n_candidates = 0L, is_call = TRUE))
-    if (n == 1)
-      return(data.frame(ref = call_refs$call_text[i], basename = key_base,
-                        matched = TRUE, target = pick_target(cand, key_ext),
-                        ambiguous = FALSE, n_candidates = 1L, is_call = TRUE))
-    cand_targets <- unique(vapply(cand, pick_target, character(1), ref_e = key_ext))
-    if (length(cand_targets) == 1)
-      return(data.frame(ref = call_refs$call_text[i], basename = key_base,
-                        matched = TRUE, target = cand_targets, ambiguous = FALSE,
-                        n_candidates = n, is_call = TRUE))
-    own <- if (!is.na(call_refs$resolved[i])) named_by_path(cand, key) else integer(0)
-    if (length(own) == 1)
-      return(data.frame(ref = call_refs$call_text[i], basename = key_base, matched = TRUE,
-                        target = pick_target(own, key_ext), ambiguous = FALSE,
-                        n_candidates = n, is_call = TRUE))
+    # itself names; failing that, the copy nearest the script.
     cand_grp <- .data_group_from_path(plan$target_path[cand])
     key_grp <- .data_group_from_path(key)
     pick <- integer(0)
@@ -1020,15 +956,17 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     if (length(pick) != 1 && !is.na(key_grp))
       pick <- cand[cand_grp == key_grp & !is.na(cand_grp)]
     if (length(pick) != 1) pick <- nearest(cand)
-    if (length(pick) == 1)
-      data.frame(ref = call_refs$call_text[i], basename = key_base, matched = TRUE,
-                target = pick_target(pick, key_ext), ambiguous = FALSE,
-                n_candidates = n, is_call = TRUE)
-    else
-      data.frame(ref = call_refs$call_text[i], basename = key_base, matched = TRUE,
-                target = NA_character_, ambiguous = TRUE, n_candidates = n,
-                is_call = TRUE)
-  }) else list()
+    # Still ambiguous: do not guess. Flagged for the report; the script is run
+    # unmodified for this reference.
+    if (length(pick) == 1) row(TRUE, pick_target(pick, key_ext), FALSE, n) else
+      row(TRUE, NA_character_, TRUE, n)
+  }
+  rows <- lapply(seq_along(refs), function(i) resolve(refs[i], refs[i], FALSE))
+  call_rows <- lapply(seq_len(nrow(call_refs)), function(i) {
+    known <- !is.na(call_refs$resolved[i])
+    resolve(call_refs$call_text[i], if (known) call_refs$resolved[i] else call_refs$fmt[i],
+            TRUE, by_path = known)
+  })
 
   out <- dplyr::bind_rows(c(rows, call_rows))
   # a name in a variable counts only when it resolves to one file
