@@ -4,7 +4,7 @@
 #' The Effect Size module checks if effect sizes are correctly reported in t-tests and F-tests.
 #'
 #' @details
-#' The Effect Size check searches for regular expressions that match typical ways in which effect sizes are reported. It subsequently checks different ways in which Cohen's d, g, ηp2, and ωp2 can be computed against the reported value. If effects are missing, or might be incorrect, you the module provides a warning. The module was validated on APA reported statistical tests, and might miss effect sizes that were reported in other reporting styles. It was validated by the Metacheck team on papers published in Psychological Science.
+#' The Effect Size check searches for regular expressions that match typical ways in which effect sizes are reported. It subsequently checks different ways in which Cohen's d, g, and ηp2 can be computed against the reported value. Omega squared (ω2, ωp2) is found but not checked, because it depends on the total sample size. If effects are missing, or might be incorrect, you the module provides a warning. The module was validated on APA reported statistical tests, and might miss effect sizes that were reported in other reporting styles. It was validated by the Metacheck team on papers published in Psychological Science.
 #'
 #' This module only checks statistical results reported in the running text of the manuscript. It cannot (yet) process statistics reported only in tables.
 #'
@@ -379,7 +379,7 @@ stat_effect_size <- function(paper) {
     out
   }
 
-  # tol = 0.01 rationale: for 2dp reporting, rounding of reported ηp²/ωp² contributes ±0.005 and
+  # tol = 0.01 rationale: for 2dp reporting, rounding of reported ηp² contributes ±0.005 and
   # propagated rounding of F (dη/dF = df1·df2/(df1·F+df2)²) adds at most ~0.001 — combined max ~0.006.
   classify_f_coherence <- function(test, test_text, es_text, tol = 0.01) {
     out <- list(
@@ -465,11 +465,11 @@ stat_effect_size <- function(paper) {
       return(out)
     }
 
-    # Evaluate coherence for partial eta squared and/or partial omega squared
-    eta_partial   <- eta_stats[eta_stats$label == "partial_eta_squared",  , drop = FALSE]
-    omega_partial <- eta_stats[eta_stats$label == "partial_omega_squared", , drop = FALSE]
+    # Evaluate coherence for partial eta squared (omega squared is labelled
+    # "non_checkable" in parse_eta_stats() and was removed above)
+    eta_partial <- eta_stats[eta_stats$label == "partial_eta_squared", , drop = FALSE]
 
-    if (nrow(eta_partial) == 0 && nrow(omega_partial) == 0) {
+    if (nrow(eta_partial) == 0) {
       out$eta_coherence <- "indeterminate"
       out$eta_coherence_assumption <- "none"
       out$eta_coherence_note <- "Only eta-squared (not partial) reported; cannot test coherence."
@@ -503,28 +503,6 @@ stat_effect_size <- function(paper) {
       }
       if (!is.null(both_note))
         out$eta_coherence_note <- paste(both_note, out$eta_coherence_note)
-    }
-
-    # Check partial omega squared coherence
-    # When omega_implied < 0, reporting convention is to report 0; match if reported value is 0.
-    if (nrow(omega_partial) > 0) {
-      omega_match <- if (omega_implied < 0) {
-        any(abs(omega_partial$eta_value) <= tol)
-      } else {
-        any(abs(omega_partial$eta_value - omega_implied) <= tol)
-      }
-      if (omega_match) {
-        out$eta_coherence <- "match_under_assumptions"
-        out$eta_coherence_assumption <- "partial_omega_squared"
-        out$eta_coherence_note <- "Match under partial omega-squared formula from F and dfs."
-      } else {
-        out$eta_coherence <- "no_match"
-        out$eta_coherence_assumption <- "partial_omega_squared"
-        out$eta_coherence_note <- paste0(
-          "No match under partial omega-squared formula from F and dfs. ",
-          "Tolerance = ", tol, ". A no-match can occur when fewer than 2 decimal places are reported."
-        )
-      }
     }
 
     out
