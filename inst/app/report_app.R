@@ -374,6 +374,7 @@ server <- function(input, output, session) {
     # convert args
     crossref_arg <- if (use_crossref) ", crossref_lookup = TRUE" else ""
     grobid_server_arg <- switch(grobid_server,
+                                "huggingface" = ',\n        api_url = "https://grobidOrg-grobid.hf.space"',
                                 "metacheck" = ',\n        api_url = "https://grobid.hti.ieis.tue.nl"',
                                 "local"     = ',\n        api_url = "http://localhost:8070"',
                                 "")
@@ -386,7 +387,7 @@ server <- function(input, output, session) {
     } else { "" }
 
     llm_code     <- ifelse(use_llm,
-                           sprintf('llm_use(TRUE)\nllm_model(%s)\n\n', llm_model()),
+                           sprintf('llm_use(TRUE)\nllm_model("%s")\n\n', input$llm_model_choice),
                            "llm_use(FALSE)\n\n")
 
     code <- paste0(

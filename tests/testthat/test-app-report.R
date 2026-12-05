@@ -151,7 +151,8 @@ test_that("the generated R code is syntactically valid R", {
   skip_shiny()
   env <- load_app_env("report_app.R")
 
-  snippet_code <- function(crossref, pubpeer, repos, llm, local) {
+  snippet_code <- function(crossref, pubpeer, repos, llm, local,
+                           grobid = "metacheck") {
     txt <- NULL
     shiny::testServer(env$server, {
       session$setInputs(
@@ -160,7 +161,7 @@ test_that("the generated R code is syntactically valid R", {
         query_repos          = repos,
         llm_model_choice     = llm,
         local_path           = local,
-        grobid_server_choice = "metacheck"
+        grobid_server_choice = grobid
       )
       txt <<- as.character(output$r_code$html %||% output$r_code)
     })
@@ -183,6 +184,22 @@ test_that("the generated R code is syntactically valid R", {
     code <- snippet_code(grid$crossref[i], grid$pubpeer[i], grid$repos[i],
                          "none", as.character(grid$local[i]))
     expect_no_error(parse(text = code))
+  }
+
+  # the model is named between quotation marks: llm_model(ollama/llama3)
+  # stopped with "object 'ollama' not found" (R-7)
+  env$llm_model <- function(...) "ollama/llama3"
+  env$llm_use <- function(...) invisible(NULL)
+  code <- snippet_code(TRUE, TRUE, TRUE, "ollama/llama3", "")
+  expect_match(code, 'llm_model("ollama/llama3")', fixed = TRUE)
+
+  # the code names the server that converts the PDF ("local" is left out
+  # here: choosing it asks the computer whether a server answers) (R-7)
+  servers <- c(metacheck = "https://grobid.hti.ieis.tue.nl",
+               huggingface = "https://grobidOrg-grobid.hf.space")
+  for (s in names(servers)) {
+    code <- snippet_code(TRUE, TRUE, TRUE, "none", "", grobid = s)
+    expect_match(code, sprintf('api_url = "%s"', servers[[s]]), fixed = TRUE)
   }
 })
 
