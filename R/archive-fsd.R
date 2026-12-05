@@ -100,7 +100,9 @@ fsd_links <- function(paper) {
 #'   default `FALSE`
 #'
 #' @returns a data frame of information; the column `error` gives the
-#'   reason a record could not be read, and is `NA` for a record that was read
+#'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
+#'   functions; `FSD_title` holds the same values, is kept for now and will be
+#'   removed
 #' @export
 #' @examples
 #' \donttest{
@@ -160,8 +162,9 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
   # the records joined to the links as given, so repeated links and the
   # other columns of a table come back
   # (`error` is always a column: NA for a record that was read)
-  data <- .info_links_join(input, .info_error_col(do.call(dplyr::bind_rows, id_info)),
-                           "fsd_url", ".fsd")
+  # and the title is in `title`, also for a record stored with `FSD_title` only
+  info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "FSD_title")
+  data <- .info_links_join(input, info, "fsd_url", ".fsd")
 
   paste0("...FSD retrieval complete!") |>
     list(what = _) |>
@@ -211,7 +214,9 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
   # "DDI description: <study title>", not the study's own title), so this
   # must be anchored at stdyDscr specifically, not a bare //titl.
   stdy_titl <- .xml_first(doc, "//stdyDscr/citation/titlStmt/titl")
-  obj$FSD_title <- if (!is.na(stdy_titl)) xml2::xml_text(stdy_titl) else NA_character_
+  # `title` as in the other *_info() functions; `FSD_title` is kept for now
+  obj$title <- if (!is.na(stdy_titl)) xml2::xml_text(stdy_titl) else NA_character_
+  obj$FSD_title <- obj$title
 
   doi_node <- .xml_first(
     doc, "//stdyDscr/citation/titlStmt/IDNo[@agency='DOI']")

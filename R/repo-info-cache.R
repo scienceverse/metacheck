@@ -122,6 +122,21 @@ repo_info_cache_clear <- function() {
   info
 }
 
+# The records of rbox_info(), aspredicted_info() and fsd_info() with the
+# title in the column `title`, as in the other *_info() functions, and also
+# in the column it had before (`old`: "RB_title", "AP_title", "FSD_title"),
+# which is kept for now so that code written for it keeps working. A record
+# stored before `title` existed has the old column only, so `title` is filled
+# from it; records without either column (failed lookups) get neither.
+.info_title_col <- function(info, old) {
+  if (!is.data.frame(info) || !any(c("title", old) %in% names(info))) return(info)
+  if (!"title" %in% names(info)) info$title <- info[[old]]
+  if (!old %in% names(info)) info[[old]] <- info$title
+  fill <- is.na(info$title) & !is.na(info[[old]])
+  info$title[fill] <- info[[old]][fill]
+  info
+}
+
 # The part zenodo_info(), reshare_info() and mendeley_info() share: from the
 # links given to one row per link with the record's information.
 #

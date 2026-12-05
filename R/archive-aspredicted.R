@@ -61,7 +61,9 @@ aspredicted_links <- function(paper) {
 #'   instead of asking again. Off by default.
 #'
 #' @returns a data frame of information; the column `error` gives the
-#'   reason a record could not be read, and is `NA` for a record that was read
+#'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
+#'   functions; `AP_title` holds the same values, is kept for now and will be
+#'   removed
 #' @export
 #' @examples
 #' \donttest{
@@ -119,8 +121,9 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
   # the records joined to the links as given, so repeated links and the
   # other columns of a table come back
   # (`error` is always a column: NA for a record that was read)
-  data <- .info_links_join(input, .info_error_col(do.call(dplyr::bind_rows, id_info)),
-                           "ap_url", ".ap")
+  # and the title is in `title`, also for a record stored with `AP_title` only
+  info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "AP_title")
+  data <- .info_links_join(input, info, "ap_url", ".ap")
 
   message("...AsPredicted retrieval complete!")
 
@@ -325,7 +328,9 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
   # "" and null are how the API reports a field it does not have
   field <- \(x) if (is.null(x) || length(x) != 1 || is.na(x) || !nzchar(x)) NA_character_ else as.character(x)
 
-  obj$AP_title <- field(b$title)
+  # `title` as in the other *_info() functions; `AP_title` is kept for now
+  obj$title <- field(b$title)
+  obj$AP_title <- obj$title
   n_authors <- if (is.null(b$authors_count)) NA_integer_ else as.integer(b$authors_count)
   authors <- b$authors
   obj$AP_authors <- if (isTRUE(b$anonymous)) {
@@ -421,8 +426,10 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
     return(obj)
   }
 
-  obj$AP_title <- .xml_first(html, "//h3 //b //i") |>
+  # `title` as in the other *_info() functions; `AP_title` is kept for now
+  obj$title <- .xml_first(html, "//h3 //b //i") |>
     xml2::xml_text()
+  obj$AP_title <- obj$title
 
   # Section headings, in the wording of version 2.00 and, where it differs,
   # of version 1.05 (question 6, and the examples under question 8)

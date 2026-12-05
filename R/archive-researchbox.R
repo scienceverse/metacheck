@@ -405,7 +405,7 @@ rbox_token <- function(token = NULL) {
 #' `RB_license` is the licence's SPDX identifier (such as `"CC-BY-4.0"`) and
 #' `RB_public` the date the box became public (`"2023-06-09"`), from either
 #' route. The web page does not give the title, status, DOIs, licence link or
-#' date of the last change (`RB_title`, `RB_status`, `RB_paper_doi`,
+#' date of the last change (`title`, `RB_status`, `RB_paper_doi`,
 #' `RB_zenodo_doi`, `RB_paper_authors`, `RB_license_url`, `RB_last_modified`),
 #' so these are `NA` when the page was read. The `files` column holds a table
 #' of the box's files; from the API it also has each file's section, type,
@@ -419,7 +419,9 @@ rbox_token <- function(token = NULL) {
 #'   again. Off by default.
 #'
 #' @returns a data frame of information; the column `error` gives the
-#'   reason a record could not be read, and is `NA` for a record that was read
+#'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
+#'   functions; `RB_title` holds the same values, is kept for now and will be
+#'   removed
 #' @export
 #' @examples
 #' \donttest{
@@ -481,8 +483,9 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   # the records joined to the links as given, so repeated links and the
   # other columns of a table come back
   # (`error` is always a column: NA for a record that was read)
-  data <- .info_links_join(input, .info_error_col(do.call(dplyr::bind_rows, id_info)),
-                           "rb_url", ".rb")
+  # and the title is in `title`, also for a record stored with `RB_title` only
+  info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "RB_title")
+  data <- .info_links_join(input, info, "rb_url", ".rb")
 
   paste0("...ResearchBox retrieval complete!") |>
     list(what = _) |>
@@ -535,7 +538,7 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
 
 # Columns that only one of the two routes can fill, added as NA by the other so
 # both return the same columns.
-.rbox_api_only <- c("RB_title", "RB_status", "RB_paper_doi", "RB_zenodo_doi",
+.rbox_api_only <- c("title", "RB_title", "RB_status", "RB_paper_doi", "RB_zenodo_doi",
                     "RB_paper_authors", "RB_license_url", "RB_last_modified")
 
 # A box's details and file list from the API (two requests). Returns the same
@@ -577,7 +580,9 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   authors <- vapply(authors, \(a) trimws(paste(a$first, a$last)), character(1))
   obj$RB_authors <- if (length(authors)) paste(authors, collapse = ", ") else NA_character_
   obj$RB_abstract <- field(m$abstract)
-  obj$RB_title <- field(m$box_title)
+  # `title` as in the other *_info() functions; `RB_title` is kept for now
+  obj$title <- field(m$box_title)
+  obj$RB_title <- obj$title
   obj$RB_status <- field(m$status)
   obj$RB_paper_doi <- field(m$paper_doi)
   obj$RB_zenodo_doi <- field(m$zenodo_doi)

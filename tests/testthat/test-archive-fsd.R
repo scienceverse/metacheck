@@ -136,4 +136,6 @@ test_that("fsd_info goes on after a study it cannot read", {
                  "could not be found")
   expect_equal(result$error, c("unfound", NA))
   expect_equal(result$FSD_title, c(NA, "Election Study"))
+  # the title is in `title` too, as in the other *_info() functions (A1-19b)
+  expect_equal(result$title, c(NA, "Election Study"))
 })

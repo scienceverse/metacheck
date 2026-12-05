@@ -19,7 +19,9 @@ again. Off by default.}
 }
 \value{
 a data frame of information; the column \code{error} gives the
-reason a record could not be read, and is \code{NA} for a record that was read
+reason a record could not be read, and is \code{NA} for a record that was read. The title is in the column \code{title}, as in the other \verb{*_info()}
+functions; \code{RB_title} holds the same values, is kept for now and will be
+removed
 }
 \description{
 With an API key set (see \code{\link[=rbox_token]{rbox_token()}}), each box costs two API requests:
@@ -31,7 +33,7 @@ same box can be requested per hour), the box's web page is read instead.
 \code{RB_license} is the licence's SPDX identifier (such as \code{"CC-BY-4.0"}) and
 \code{RB_public} the date the box became public (\code{"2023-06-09"}), from either
 route. The web page does not give the title, status, DOIs, licence link or
-date of the last change (\code{RB_title}, \code{RB_status}, \code{RB_paper_doi},
+date of the last change (\code{title}, \code{RB_status}, \code{RB_paper_doi},
 \code{RB_zenodo_doi}, \code{RB_paper_authors}, \code{RB_license_url}, \code{RB_last_modified}),
 so these are \code{NA} when the page was read. The \code{files} column holds a table
 of the box's files; from the API it also has each file's section, type,

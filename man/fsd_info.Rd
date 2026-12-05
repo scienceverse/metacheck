@@ -21,7 +21,9 @@ default \code{FALSE}}
 }
 \value{
 a data frame of information; the column \code{error} gives the
-reason a record could not be read, and is \code{NA} for a record that was read
+reason a record could not be read, and is \code{NA} for a record that was read. The title is in the column \code{title}, as in the other \verb{*_info()}
+functions; \code{FSD_title} holds the same values, is kept for now and will be
+removed
 }
 \description{
 Lists a Finnish Social Science Data Archive study's title, DOI, access

@@ -705,7 +705,8 @@ ap_schema <- function(table_ap) {
     template_name = "AsPredicted",
     id = ap_id,
     link = table_ap$ap_url,
-    title = col("AP_title"),
+    # (`AP_title` in a result of before the column was called `title`)
+    title = dplyr::coalesce(col("title"), col("AP_title")),
     date_created = col("AP_created"),
     date_registered = col("AP_registered"),
     existing_data_explanation = col("AP_data"),

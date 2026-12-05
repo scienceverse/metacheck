@@ -341,7 +341,8 @@ test_that("an AsPredicted link that could not be read is named with its reason, 
   local_mocked_bindings(
     aspredicted_info = function(urls, ...) {
       rows <- lapply(urls, \(u) if (grepl("abc12", u)) {
-        data.frame(ap_url = u, AP_title = "Study A", AP_created = "2017/08/18 06:55 (PT)",
+        # the title in `title`, as aspredicted_info() gives it now (A1-19b)
+        data.frame(ap_url = u, title = "Study A", AP_created = "2017/08/18 06:55 (PT)",
                    AP_registered = "2017-08-18", AP_analyses = "ANOVA", AP_outliers = NA,
                    AP_secondary = "Exploratory: domains", AP_sample_size = "35",
                    error = NA_character_)
@@ -361,6 +362,7 @@ test_that("an AsPredicted link that could not be read is named with its reason, 
   # version 1.05 of AsPredicted's questions asks about secondary analyses
   # where version 2.00 asks about outliers
   expect_equal(mo$table$exploratory_analyses, "Exploratory: domains")
+  expect_equal(mo$table$title, "Study A")
   expect_equal(mo$table$date_registered, "2017-08-18")
 
   # nothing could be read: not "0 OSF links"

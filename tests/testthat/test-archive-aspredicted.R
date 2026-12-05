@@ -69,6 +69,8 @@ test_that("aspredicted_info pdf", {
   expect_equal(info$ap_url, ap_url)
   exp <- "How infants encode unexpected events: a SSVEP study"
   expect_equal(info$AP_title, exp)
+  # the title is in `title` too, as in the other *_info() functions (A1-19b)
+  expect_equal(info$title, exp)
 }, "mock")
 
 test_that("aspredicted_info multiple", {
@@ -177,6 +179,7 @@ test_that(".aspredicted_info reads ResearchBox's API, each answer placed by its 
   expect_equal(attr(info, "route"), "api")
   expect_null(info$error)
   expect_equal(info$AP_title, "How infants encode unexpected events: a SSVEP study")
+  expect_equal(info$title, info$AP_title)
   # version 1.05 asks about secondary analyses where 2.00 asks about outliers
   expect_equal(info$AP_version, "1.05")
   expect_true(is.na(info$AP_outliers))
@@ -351,6 +354,8 @@ test_that("cache = TRUE reuses a preregistration already read", {
   expect_equal(calls, 1)
   expect_equal(info$ap_url, "http://www.aspredicted.org/abcd1.pdf")
   expect_equal(info$AP_title, "Study A")
+  # a record stored with `AP_title` only has its title in `title` too (A1-19b)
+  expect_equal(info$title, "Study A")
   # off by default
   suppressMessages(aspredicted_info("https://aspredicted.org/abcd1.pdf"))
   expect_equal(calls, 2)
