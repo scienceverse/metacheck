@@ -160,3 +160,19 @@ test_that("check_file_naming() lists the files in the order given, each file's r
   expect_equal(nrow(check_file_naming(c("clean.csv", "also_clean.R"))), 0)
   expect_equal(nrow(.file_naming_check_names(character(0))), 0)
 })
+
+test_that("check_file_naming() compares numbering only among the files of one folder of one repository", {
+  # fig1.png in one repository was marked because another held fig10.png
+  two_repos <- check_file_naming(c("fig1.png", "fig10.png"),
+                                 file_path = c("fig1.png", "fig10.png"), repo = c("r", "s"))
+  expect_false("zero-padding" %in% two_repos$rule)
+  two_folders <- check_file_naming(c("fig1.png", "fig10.png"),
+                                   file_path = c("study1/fig1.png", "study2/fig10.png"), repo = "r")
+  expect_false("zero-padding" %in% two_folders$rule)
+  # in one folder they are siblings, as before
+  one_folder <- check_file_naming(c("fig1.png", "fig10.png"),
+                                  file_path = c("study1/fig1.png", "study1/fig10.png"), repo = "r")
+  expect_equal(one_folder$file_name[one_folder$rule == "zero-padding"], "fig1.png")
+  # names given without folders are compared with each other, as before
+  expect_equal(check_file_naming(c("fig1.png", "fig10.png"))$rule, "zero-padding")
+})

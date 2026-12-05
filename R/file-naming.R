@@ -178,10 +178,14 @@
 # family's largest number needs, so lexicographic sort matches numeric sort.
 # Returns a data.frame (file_name, rule, detail) for members that break this,
 # or 0 rows when every family already sorts correctly (including families of
-# size 1, which have nothing to be inconsistent with).
-.file_naming_check_padding <- function(file_names) {
+# size 1, which have nothing to be inconsistent with). `folder` is the
+# repository and folder each file is in: only files of one folder are compared
+# ("fig1.png" in one repository was marked because another repository held
+# "fig10.png"). NULL: all files are compared, as in one folder.
+.file_naming_check_padding <- function(file_names, folder = NULL) {
   none <- data.frame(file_name = character(0), rule = character(0), detail = character(0))
   if (!length(file_names)) return(none)
+  if (is.null(folder)) folder <- rep("", length(file_names))
 
   base <- basename(file_names)
   # Split each name into (prefix, number, suffix) around its LAST run of
@@ -194,7 +198,7 @@
   prefix <- vapply(parts[has_num], `[[`, character(1), 2)
   numstr <- vapply(parts[has_num], `[[`, character(1), 3)
   suffix <- vapply(parts[has_num], `[[`, character(1), 4)
-  family_key <- paste(prefix, suffix, sep = "\r")
+  family_key <- paste(folder[has_num], prefix, suffix, sep = "\r")
   family <- factor(family_key, levels = unique(family_key))
   # every family at once: the width its largest number needs, and its size
   # (a family of one has nothing to be inconsistent with)
@@ -290,8 +294,9 @@
 #' @param data_type not used any more: it was only used for a rule that made
 #'   a file of an unknown type a naming problem, which was removed (#648)
 #' @param repo optional repository of each file: paths that differ only in
-#'   capital letters are looked for within each repository (default: all files
-#'   are one repository)
+#'   capital letters are looked for within each repository, and numbering is
+#'   compared within each folder of each repository (default: all files are
+#'   one repository)
 #'
 #' @returns a data.frame with one row per naming violation: `file_name`,
 #'   `rule`, `severity` (`"bad"` or `"suggestion"` — see Details), `detail`.
@@ -338,7 +343,11 @@ check_file_naming <- function(file_name, file_path = file_name,
   # check; it stopped the module ("missing value where TRUE/FALSE needed", U122)
   per_file <- .file_naming_check_names(file_name[!is.na(file_name)])
 
-  padding <- .file_naming_check_padding(file_name[!is.na(file_name)])
+  # sibling files are the files of one folder of one repository
+  folder <- paste(if (is.null(repo)) "" else rep_len(as.character(repo), n),
+                  dirname(gsub("\\\\", "/", file_path)), sep = "\r")
+  padding <- .file_naming_check_padding(file_name[!is.na(file_name)],
+                                        folder[!is.na(file_name)])
   length_issues <- .file_naming_check_length(file_path[!is.na(file_path)])
   case_issues <- .file_naming_check_case(file_path, repo)
 
