@@ -321,6 +321,17 @@
   })
 }
 
+# A paper's text with the letters that look like eta read as eta: Latin n
+# with a long right leg (U+019E, its capital U+0220) and n with a retroflex
+# hook (U+0273), which authors or typesetters put in for the Greek letter
+# ("\u019ep2 = .03", "partial \u02732 = 0.53"; in the publisher's XML of 15 of
+# 180 articles of a sports science journal that report eta-squared, #748).
+# They are not Greek, so extract_eq() dropped them ("p2 = .03") or did not
+# read the equation at all. In a result they are never anything else.
+.stat_eta_lookalike <- function(paper) {
+  .stat_text_apply(paper, function(x) gsub("[\u019e\u0220\u0273]", "\u03b7", x, perl = TRUE))
+}
+
 # Apply `fix` to the text of a paper, of each paper of a paper list, or of a
 # data frame with a `text` column. Only a single paper's text was changed
 # before, so a paper list kept "p = 0\u00b70079" and its p-values were not read.
