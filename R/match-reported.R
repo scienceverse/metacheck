@@ -175,7 +175,9 @@
     # Cohen's d.
     grepl("cohen'?s d|^d$|^ds$|^es$|effect size", n)                  ~ "d",
     grepl("hedge", n)                                                 ~ "g",
-    grepl("mean difference|^md$", n)                                  ~ "meandiff",
+    # "mean of the differences" is what R's paired t-test prints: a mean
+    # difference, which the paper reports as one, not a group mean
+    grepl("mean difference|^mean of the differences$|^md$", n)        ~ "meandiff",
     grepl("^median|^med$", n)                                         ~ "median",
     # "(^|[^a-z])eta": an unanchored "eta" wrongly matched INSIDE "beta" (b-ETA)
     # and "meta", so every reported beta was mistyped as eta-squared and could

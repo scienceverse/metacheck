@@ -555,6 +555,8 @@ test_that("Stata and Mplus values get a statistic type (S-2)", {
 test_that("p-values, means and interval bounds of common outputs have their family (S-3)", {
   expect_equal(.stat_family(c("pearson_p.value", "spearman_p.value", "p.value", "p_value", "pvalue")), rep("p", 5))
   expect_equal(.stat_family(c("mean of x", "mean in group a")), c("mean", "mean"))
+  # the paired t-test's estimate is a mean difference, not a group mean
+  expect_equal(.stat_family(c("mean of the differences", "mean difference")), c("meandiff", "meandiff"))
   expect_equal(.stat_family(c("lower", "Lower Bound", "ci.lower", "lower.CL", "lb", "lowerCI")), rep("ci_lower", 6))
   expect_equal(.stat_family(c("upper", "Upper Bound", "ci.upper", "upper.CL", "ub", "upperCI", "ciUpp")), rep("ci_upper", 7))
   # a name that only contains such a word keeps its family
