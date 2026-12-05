@@ -4153,7 +4153,7 @@ normalize_label <- function(x) {
   # associated with categorical codes").
   re <- paste0("^(value labels?|values?|coding|categor(y|ies)|",
                "response options?|response codes?|levels?|value meanings?|",
-               "valid values|value codes?|scoring|answers|",
+               "valid values|value codes?|answers|",
                "variable levels|allowe?d values|allowable values|",
                "possible values|permitted values)$")
   col_names[grepl(re, .normalize_header(col_names), perl = TRUE)][1]
@@ -4186,6 +4186,9 @@ normalize_label <- function(x) {
 #
 # Stored as free text and deliberately NOT parsed: `typeOfCodingInstruction` is
 # an open vocabulary, so there is no canonical wording to match against.
+# "scoring" is here and not among the value-label columns: it says how a
+# score is computed, not what a value means, and being in both lists the same
+# cell was stored twice (DC-16).
 .find_coding_instruction_col <- function(col_names) {
   re <- paste0("^(coding instructions?|coding instruction|instructions?|",
                "transformations?|recodings?|recoding|calculations?|",

@@ -2262,3 +2262,12 @@ test_that("data_check checks a trial-level file it can read like other data file
   expect_match(mo$summary_text, "1 of them is in a format we cannot read as a table, so it was not checked",
                fixed = TRUE)
 })
+
+test_that("a codebook column 'scoring' is a coding-instruction column only (DC-16)", {
+  cols <- c("variable", "label", "scoring")
+  expect_true(is.na(.find_value_label_col(cols)))
+  expect_equal(.find_coding_instruction_col(cols), "scoring")
+  # the value-label names still count
+  expect_equal(.find_value_label_col(c("variable", "values", "scoring")), "values")
+  expect_equal(.find_value_label_col(c("variable", "Value Labels")), "Value Labels")
+})
