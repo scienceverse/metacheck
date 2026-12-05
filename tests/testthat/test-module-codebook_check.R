@@ -847,3 +847,28 @@ test_that("a column the model matches in two batches of codebook variables is ma
   expect_equal(out$n_matched, 1)
   expect_equal(out$labels_df$codebook_variable, "var001")
 })
+
+test_that("codebook_check's summary table counts the column groups the report counts (K-15)", {
+  llm_use(FALSE)
+  # three scales in one file: the table said 1 block and 0 without a name,
+  # the report 3 column groups, 1 of them matched
+  d <- withr::local_tempdir()
+  nm <- unlist(lapply(c("panas", "bfi", "rse"), function(s) sprintf("%s_%02d", s, 1:10)))
+  withr::local_seed(4)
+  dat <- as.data.frame(matrix(sample(1:5, 100 * length(nm), TRUE), 100))
+  names(dat) <- nm
+  utils::write.csv(cbind(id = 1:100, dat), file.path(d, "study_data.csv"), row.names = FALSE)
+
+  mo <- module_run(test_paper("x"), "codebook_check", local_path = d, local_only = TRUE,
+                   extract_scales = TRUE)
+  rep <- paste(unlist(mo$report), collapse = " ")
+  expect_match(rep, "We detected 3 column groups", fixed = TRUE)
+  n_named <- as.integer(sub(".*look like scales; ([0-9]+) (was|were) matched.*", "\\1", rep))
+  expect_equal(mo$summary_table$scale_blocks_n, 3)
+  expect_equal(mo$summary_table$scale_unnamed_n, 3 - n_named)
+
+  # without scale detection the counts stay 0
+  mo <- module_run(test_paper("x"), "codebook_check", local_path = d, local_only = TRUE)
+  expect_equal(mo$summary_table$scale_blocks_n, 0)
+  expect_equal(mo$summary_table$scale_unnamed_n, 0)
+})

@@ -1005,9 +1005,16 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                 "codebook_var_n", "unused_var_n")) {
     summary_table[[col]][is.na(summary_table[[col]])] <- 0L
   }
-  summary_table$scale_blocks_n   <- n_scale_files
+  # The column groups the report counts ("We detected 3 column groups"), and
+  # those of them without a name. These two counted files: three scales in one
+  # file gave scale_blocks_n 1 and scale_unnamed_n 0 beside a report of 3
+  # groups, 2 of them not named (K-15). Without the inventory of groups (no
+  # previews) the count of files is all there is.
+  has_groups <- exists("scale_groups", inherits = FALSE) && !is.null(scale_groups) && nrow(scale_groups) > 0
+  summary_table$scale_blocks_n   <- if (has_groups) nrow(scale_groups) else n_scale_files
   summary_table$scale_named_n    <- n_scales_found
-  summary_table$scale_unnamed_n  <- n_scale_unnamed
+  summary_table$scale_unnamed_n  <- if (has_groups)
+    sum(is.na(scale_groups$scale) | !nzchar(scale_groups$scale)) else n_scale_unnamed
   summary_table$task_files_n     <- n_task_files
   summary_table$task_named_n     <- n_tasks_found
   summary_table$task_paper_only_n <- n_tasks_paper_only
