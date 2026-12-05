@@ -7864,7 +7864,14 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
     on.exit(close(con), add = TRUE)
     line <- .utf8_lines(readLines(con, n = 1L, warn = FALSE))
     if (!length(line)) character(0) else
-      scan(text = line, what = "", sep = if (ext == "iqdat") "\t" else ",",
+      scan(text = line, what = "", sep = if (ext == "iqdat") "\t" else {
+             # the separator found most often in the header line: a .tsv or a
+             # semicolon-separated .csv was split at commas, into one field
+             seps <- c(",", "\t", ";")
+             seps[which.max(vapply(seps, function(s)
+               lengths(regmatches(line, gregexpr(s, line, fixed = TRUE))),
+               integer(1)))]
+           },
            quote = "\"", quiet = TRUE, na.strings = character(0))
   }), error = function(e) character(0))
   if (!length(fields)) return(FALSE)

@@ -1604,6 +1604,28 @@ test_that(".bh_is_trial_level_file reads only the header line (#477)", {
   expect_lt(system.time(.bh_is_trial_level_file(wide))[["elapsed"]], 10)
 })
 
+test_that(".bh_is_trial_level_file gives the same answer for every separator", {
+  # the header line was split at commas only, so the same jsPsych data with
+  # tabs or semicolons was not recognised
+  d <- withr::local_tempdir()
+  df <- data.frame(trial_type = "html-keyboard-response", trial_index = 0:2,
+                   time_elapsed = c(1200, 2500, 3900), rt = c(512, 640, 498))
+  utils::write.csv(df, file.path(d, "js.csv"), row.names = FALSE)
+  utils::write.table(df, file.path(d, "js.tsv"), sep = "\t", row.names = FALSE)
+  utils::write.table(df, file.path(d, "js_semicolon.csv"), sep = ";", dec = ",",
+                     row.names = FALSE)
+  utils::write.table(df, file.path(d, "js_tab.txt"), sep = "\t", row.names = FALSE)
+  for (f in c("js.csv", "js.tsv", "js_semicolon.csv", "js_tab.txt"))
+    expect_true(.bh_is_trial_level_file(file.path(d, f)), info = f)
+
+  plain <- file.path(d, "plain.tsv")
+  writeLines(c("a\tb\tc", "1\t2\t3"), plain)
+  expect_false(.bh_is_trial_level_file(plain))
+  prose <- file.path(d, "notes.txt")
+  writeLines("The trial_type, the rt and the trial_index are described below.", prose)
+  expect_false(.bh_is_trial_level_file(prose))
+})
+
 test_that("a column with value labels but no variable label gets no variable label (U145)", {
   # attr(x, "label") partially matches "labels": the first value code became
   # the variable label
