@@ -374,8 +374,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 .remote_size <- function(url) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   size <- .head_size(url)
   if (is.na(size)) size <- .range_size(url)
   size
@@ -680,6 +679,29 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     }
   }
   req
+}
+
+# Web addresses with every character an address may not hold encoded: a
+# space, a letter outside ASCII, and a "%" that does not begin an escape
+# (#667). Escapes already in the address are kept. utils::URLencode() was
+# used for this, but it returns an address untouched as soon as it holds one
+# escape, so "https://x.org/my data/100%25 done.csv" kept its spaces. A path
+# of a file on disk and NA are returned as they are.
+.url_encoded <- function(url) {
+  web <- !is.na(url) & grepl("^https?://", url)
+  url[web] <- gsub("%(?![0-9A-Fa-f]{2})", "%25", url[web], perl = TRUE)
+  # ("]" first and no backslash: inside brackets a backslash is itself a
+  # character, and would then be allowed)
+  allowed <- "][!$&'()*+,;=:/?@#A-Za-z0-9._~%-"
+  todo <- which(web & grepl(paste0("[^", allowed, "]"), url))
+  url[todo] <- vapply(url[todo], function(u) {
+    ch <- strsplit(enc2utf8(u), "", fixed = TRUE)[[1]]
+    bad <- !grepl(paste0("^[", allowed, "]$"), ch)
+    ch[bad] <- vapply(ch[bad], function(x)
+      paste0("%", toupper(as.character(charToRaw(x))), collapse = ""), "")
+    paste(ch, collapse = "")
+  }, "", USE.NAMES = FALSE)
+  url
 }
 
 # TRUE when the host name of `url` is one of `domains`, or ends in "." and one
@@ -1122,8 +1144,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   } else {
     # a space or other character an address may not hold, encoded (#667);
     # a file on disk is left as it is
-    web <- !is.na(url) & grepl("^https?://", url)
-    url[web] <- utils::URLencode(url[web])
+    url <- .url_encoded(url)
     req <- httr2::request(url) |> .auth_for_url()
   }
   dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
@@ -1183,8 +1204,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
                           expected_bytes = NA_real_) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
   # Written to "<dest>.part" and renamed when complete: an interrupted
   # download left a partial file at `dest`, and an empty response a 0-byte
@@ -1317,8 +1337,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
                                     .retried = FALSE, skip_on_api_limit = FALSE) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(urls) & grepl("^https?://", urls)
-  urls[web] <- utils::URLencode(urls[web])
+  urls <- .url_encoded(urls)
   if (length(urls) == 0) return(character(0))
   # Each file is written to "<dest>.part" and renamed when complete, as in
   # .download_one() (U75, U203).
@@ -1533,8 +1552,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   # path is read from the file's address, #675)
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(zip_url) & grepl("^https?://", zip_url)
-  zip_url[web] <- utils::URLencode(zip_url[web])
+  zip_url <- .url_encoded(zip_url)
   zip_tmp <- tempfile(fileext = ".zip")
   on.exit(unlink(zip_tmp), add = TRUE)
 

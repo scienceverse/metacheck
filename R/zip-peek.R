@@ -125,8 +125,7 @@
 .head_size <- function(url, skip_on_api_limit = FALSE) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   tryCatch({
     # See .wait_out_known_rate_limit()'s own comment (R/repo-download.R): a
     # host already known to be rate-limited waits out the remaining time
@@ -234,8 +233,7 @@
 .range_size <- function(url, skip_on_api_limit = FALSE) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   tryCatch({
     r <- .http_range_get(url, "bytes=0-0", skip_on_api_limit = skip_on_api_limit)
     if (r$status %in% c(206L, 416L) && is.finite(r$total) && r$total > 0)
@@ -722,8 +720,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
                      skip_on_api_limit = FALSE, size = NULL) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   # Reuse an earlier peek of this exact URL from this same session -- SUCCESS
   # OR FAILURE. Originally only a success was cached, on the assumption a
   # refused/unsupported NULL "would still return NULL again quickly" -- true
