@@ -207,78 +207,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   records_only <- isTRUE(getOption("metacheck.repo_check.records_only", FALSE))
 
   ## get links ----
-  if (isTRUE(local_only)) {
-    empty_links        <- dplyr::tibble(paper_id = character(), href = character(), repo_type = character())
-    osf_links_found    <- empty_links
-    github_links_found <- empty_links
-    gitlab_links_found <- empty_links
-    rb_links_found     <- empty_links
-    pa_links_found     <- empty_links
-    zenodo_links_found <- empty_links
-    dataverse_links_found <- empty_links
-    figshare_links_found <- empty_links
-    dryad_links_found <- empty_links
-    reshare_links_found <- empty_links
-    researchdata4tu_links_found <- empty_links
-    dspace7_links_found <- empty_links
-    mendeley_links_found <- empty_links
-    dataone_links_found <- empty_links
-    ldbase_links_found <- empty_links
-    ckan_links_found <- empty_links
-    seq_links_found <- empty_links
-    handle_links_found <- empty_links
-    cran_links_found <- empty_links
-    icpsr_links_found <- empty_links
-  } else {
-    osf_links_found <- osf_links(paper)
-    # exclude psychsci badges
-    if ("href" %in% names(osf_links_found)) {
-      osf_links_found <- osf_links_found |>
-        dplyr::filter(!grepl("tvyxz", href))
-    }
-    osf_links_found$repo_type    <- "osf"
-    github_links_found <- github_links(paper)
-    github_links_found$repo_type <- "github"
-    gitlab_links_found <- gitlab_links(paper)
-    gitlab_links_found$repo_type <- "gitlab"
-    rb_links_found     <- rbox_links(paper)
-    rb_links_found$repo_type     <- "researchbox"
-    pa_links_found     <- dspace_links(paper)
-    pa_links_found$repo_type     <- "dspace"
-    dspace7_links_found <- dspace7_links(paper)
-    dspace7_links_found$repo_type <- "dspace7"
-    zenodo_links_found <- invenio_links(paper)  # Zenodo and the other Invenio installations (#636)
-    zenodo_links_found$repo_type <- "zenodo"
-    dataverse_links_found <- dataverse_links(paper)
-    dataverse_links_found$repo_type <- "dataverse"
-    figshare_links_found <- figshare_links(paper)
-    figshare_links_found$repo_type <- "figshare"
-    dryad_links_found <- dryad_links(paper)
-    dryad_links_found$repo_type <- "dryad"
-    reshare_links_found <- eprints_links(paper)  # ReShare and the other EPrints repositories (#637)
-    reshare_links_found$repo_type <- "reshare"
-    researchdata4tu_links_found <- researchdata4tu_links(paper)
-    researchdata4tu_links_found$repo_type <- "researchdata4tu"
-    mendeley_links_found <- mendeley_links(paper)
-    mendeley_links_found$repo_type <- "mendeley"
-    dataone_links_found <- dataone_links(paper)
-    dataone_links_found$repo_type <- "dataone"
-    ldbase_links_found <- ldbase_links(paper)
-    ldbase_links_found$repo_type <- "ldbase"
-    ckan_links_found <- ckan_links(paper)  # CKAN data portals (#637)
-    ckan_links_found$repo_type <- "ckan"
-    # GEO, the INSDC archives (BioProject, SRA, ENA, DDBJ) and ArrayExpress,
-    # mostly named by accession number (#660); each row names its archive
-    seq_links_found <- tryCatch(seq_archive_links(paper), error = \(e) empty_links)
-    # a deposit cited by its Handle (hdl.handle.net/...), as the address the
-    # Handle leads to, when that is a repository read here (#660, #466)
-    handle_links_found <- tryCatch(handle_links(paper), error = \(e) empty_links)
-    # R packages on CRAN, the paper's own or ones it uses (#478, #660)
-    cran_links_found <- tryCatch(cran_links(paper), error = \(e) empty_links)
-    # replication packages at ICPSR and openICPSR, with the AEA Data and Code
-    # Repository (economics journals)
-    icpsr_links_found <- tryCatch(icpsr_links(paper), error = \(e) empty_links)
-  }
+  # one table of links per repository, from the finders the package lists
+  # in one place (.repository_links(), R/repository-links.R), which
+  # open_practices uses too
+  found_links <- if (isTRUE(local_only)) list() else .repository_links(paper)
 
   ## links to file-sharing services (#660) ----
   # Google Drive, Dropbox, OneDrive and the like are not repositories: every
@@ -311,26 +243,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   ## organise repos in a table
   cols <- c("paper_id", "href", "repo_type")
   repos <- dplyr::bind_rows(
-    osf_links_found[, cols],
-    github_links_found[, cols],
-    gitlab_links_found[, cols],
-    rb_links_found[, cols],
-    pa_links_found[, cols],
-    zenodo_links_found[, cols],
-    dataverse_links_found[, cols],
-    figshare_links_found[, cols],
-    dryad_links_found[, cols],
-    reshare_links_found[, cols],
-    researchdata4tu_links_found[, cols],
-    dspace7_links_found[, cols],
-    mendeley_links_found[, cols],
-    dataone_links_found[, cols],
-    ldbase_links_found[, cols],
-    ckan_links_found[, cols],
-    seq_links_found[, cols],
-    handle_links_found[, cols],
-    cran_links_found[, cols],
-    icpsr_links_found[, cols]
+    dplyr::tibble(paper_id = character(), href = character(), repo_type = character()),
+    # without the finders' names, which bind_rows() would read as columns
+    unname(lapply(found_links, \(x) x[, cols]))
   ) |> dplyr::distinct()
   names(repos)[2] <- "repo_url"
   # The punctuation that ends a sentence is not part of an address: taken along
@@ -494,6 +409,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # every other unreachable-repo case in this module uses, e.g. a private
   # OSF project) rather than left silently indistinguishable from "no
   # Figshare link found at all" or from a merely malformed/broken url.
+  figshare_links_found <- found_links[["figshare"]]
   if ("figshare_unsupported" %in% names(figshare_links_found) &&
       any(figshare_links_found$figshare_unsupported %in% TRUE)) {
     unsupported_urls <- figshare_links_found$href[figshare_links_found$figshare_unsupported %in% TRUE]

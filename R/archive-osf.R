@@ -1468,6 +1468,9 @@ osf_file_download <- function(osf_id,
     for (i in files_to_copy) {
       rel_in_zip <- sub("^/+", "", files$path[[i]])
       from <- file.path(unzip_dir, rel_in_zip)
+      # a file whose name not every system allows was unpacked under another
+      # name (.archive_disk_path(), #752)
+      if (!file.exists(from)) from <- file.path(unzip_dir, .portable_path(rel_in_zip))
       if (!file.exists(from)) next
       to <- file.path(to_dir, files$save_path[[i]])
       dir.create(dirname(to), showWarnings = FALSE, recursive = TRUE)
