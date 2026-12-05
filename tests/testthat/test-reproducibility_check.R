@@ -829,6 +829,23 @@ test_that("repro_materialize_layout copies each of several files with one name f
   expect_equal(readLines(file.path(root, plan$target_path[2])), c("a,b", "3,4"))
 })
 
+test_that("repro_materialize_layout writes nothing outside its folder", {
+  # a target path with ".." was written above `root` when its file had a source
+  src <- withr::local_tempfile(fileext = ".csv"); writeLines("a,b\n1,2", src)
+  structure_df <- data.frame(file_name = c("in.csv", "out.csv"), file_location = c(src, src))
+  plan <- data.frame(file_name = c("in.csv", "out.csv"),
+                     target_path = c("data/in.csv", "../../outside.csv"),
+                     original_target = c(NA, "../../outside2.csv"))
+  top <- withr::local_tempdir()
+  root <- file.path(top, "a", "b", "root")
+  out <- repro_materialize_layout(plan, structure_df, root)
+  expect_true(file.exists(file.path(root, "data", "in.csv")))
+  expect_equal(list.files(top, pattern = "outside", recursive = TRUE), character(0))
+  done <- attr(out, "materialised")
+  expect_equal(done$ok[done$target_path == "data/in.csv"], TRUE)
+  expect_equal(done$ok[grepl("outside", done$target_path)], c(FALSE, FALSE))
+})
+
 test_that("repro_materialize_layout still creates output/ with no plan at all", {
   root <- withr::local_tempdir()
   out <- repro_materialize_layout(NULL, NULL, root)

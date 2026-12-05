@@ -2953,10 +2953,12 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
     # write into a folder of the deposit that holds only a placeholder, as
     # data/raw/.dummy in pgcorpus/gutenberg (10.1002/pan3.10256), where the
     # empty placeholders had no source and their folders were not made (#575, item 5)
+    # a target that leaves `root` is not written, with or without a source
+    if (grepl("(^|/)\\.\\.(/|$)", gsub("\\\\", "/", tgt)))
+      return(data.frame(target_path = tgt, source = src, ok = FALSE))
     dest <- file.path(root, .portable_path(tgt))
     if (is.na(src)) {
-      if (!grepl("(^|/)\\.\\.(/|$)", gsub("\\\\", "/", tgt)))
-        dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
+      dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
       return(data.frame(target_path = tgt, source = NA_character_, ok = FALSE))
     }
     dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
@@ -2987,6 +2989,8 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
     orig_rows <- lapply(which(has_orig), function(i) {
       tgt <- plan$original_target[i]
       src <- sources[i]
+      if (grepl("(^|/)\\.\\.(/|$)", gsub("\\\\", "/", tgt)))
+        return(data.frame(target_path = tgt, source = src, ok = FALSE))
       if (is.na(src))
         return(data.frame(target_path = tgt, source = NA_character_, ok = FALSE))
       dest <- file.path(root, .portable_path(tgt))
