@@ -4610,16 +4610,34 @@ normalize_label <- function(x) {
   # line breaks, \\'hh (Windows-1252) and \\uN characters are decoded, and
   # escaped braces and backslashes are kept as characters.
   text <- paste(text, collapse = "\n")
-  # hidden groups: font/colour tables, stylesheet, info, pictures, \\* groups
+  # hidden groups: font/colour tables, stylesheet, info, pictures, \\* groups.
+  # The braces are counted once for the whole text; before, the rest of the
+  # text was split into characters again for every hidden group, and the text
+  # was put together again for every escaped character (68 seconds for a
+  # 190,000-character file).
   hidden <- "\\{\\\\(fonttbl|colortbl|stylesheet|info|pict|\\*)"
   repeat {
-    m <- regexpr(hidden, text, perl = TRUE)
-    if (m < 0) break
-    chars <- strsplit(substring(text, m), "")[[1]]
-    depth <- cumsum((chars == "{") - (chars == "}"))
-    end <- which(depth == 0)[1]
-    if (is.na(end)) end <- length(chars)
-    text <- paste0(substr(text, 1, m - 1), substring(text, m + end))
+    starts <- gregexpr(hidden, text, perl = TRUE)[[1]]
+    if (starts[1] < 0) break
+    chars <- strsplit(text, "")[[1]]
+    brace <- which(chars == "{" | chars == "}")
+    opens <- chars[brace] == "{"
+    # the closing brace of each opening brace, found in one pass
+    close_of <- integer(length(brace)); stack <- integer(0); top <- 0L
+    for (j in seq_along(brace)) {
+      if (opens[j]) { top <- top + 1L; stack[top] <- j }
+      else if (top > 0L) { close_of[stack[top]] <- brace[j]; top <- top - 1L }
+    }
+    keep <- rep(TRUE, length(chars))
+    done_to <- 0L
+    for (s in as.integer(starts)) {
+      if (s <= done_to) next                    # inside a group already dropped
+      end <- close_of[match(s, brace)]
+      if (end == 0L) end <- length(chars)       # never closed: to the end
+      keep[s:end] <- FALSE
+      done_to <- end
+    }
+    text <- paste(chars[keep], collapse = "")
   }
   # protect escaped characters
   text <- gsub("\\\\\\\\", "\001", text)
@@ -4629,22 +4647,26 @@ normalize_label <- function(x) {
   text <- gsub("\\\\tab\\b ?", "\t", text, perl = TRUE)
   # \\'hh: one Windows-1252 byte
   repeat {
-    m <- regexpr("\\\\'[0-9a-fA-F]{2}", text, perl = TRUE)
-    if (m < 0) break
-    hex <- substr(text, m + 2, m + 3)
-    ch <- iconv(rawToChar(as.raw(strtoi(hex, 16L))), "CP1252", "UTF-8")
-    if (is.na(ch)) ch <- ""
-    text <- paste0(substr(text, 1, m - 1), ch, substring(text, m + 4))
+    m <- gregexpr("\\\\'[0-9a-fA-F]{2}", text, perl = TRUE)
+    if (m[[1]][1] < 0) break
+    hex <- substring(regmatches(text, m)[[1]], 3, 4)
+    u <- unique(hex)
+    ch <- vapply(u, function(h) {
+      z <- iconv(rawToChar(as.raw(strtoi(h, 16L))), "CP1252", "UTF-8")
+      if (is.na(z)) "" else z
+    }, character(1))
+    regmatches(text, m) <- list(unname(ch[match(hex, u)]))
   }
   # \\uN with its one-character fallback (often "?")
   repeat {
-    m <- regexpr("\\\\u-?[0-9]+ ?.?", text, perl = TRUE)
-    if (m < 0) break
-    tok <- regmatches(text, m)
+    m <- gregexpr("\\\\u-?[0-9]+ ?.?", text, perl = TRUE)
+    if (m[[1]][1] < 0) break
+    tok <- regmatches(text, m)[[1]]
     num <- as.integer(sub("^\\\\u(-?[0-9]+).*", "\\1", tok))
-    if (!is.na(num) && num < 0) num <- num + 65536L
-    ch <- if (is.na(num)) "" else intToUtf8(num)
-    text <- paste0(substr(text, 1, m - 1), ch, substring(text, m + attr(m, "match.length")))
+    neg <- !is.na(num) & num < 0
+    num[neg] <- num[neg] + 65536L
+    ch <- vapply(num, function(k) if (is.na(k)) "" else intToUtf8(k), character(1))
+    regmatches(text, m) <- list(ch)
   }
   text <- gsub("\\\\~", " ", text)                       # non-breaking space
   text <- gsub("\\\\[-_]", "", text)                     # optional hyphen
