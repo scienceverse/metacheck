@@ -51,6 +51,9 @@
   # by their own rule in .ext_registry, because parse_qsf() and parse_lss()
   # can read them as a codebook
   survey  = "materials",
+  experiment = "materials",     # PsychoPy / OpenSesame / Inquisit / E-Prime files
+  reference = "documentation",  # .bib, .csl, CITATION.cff
+  typesetting = "documentation", # LaTeX styles and sources
   exec    = "materials",  # exe/dll/app/... -> materials (runnable, not analytic)
   config  = "materials",  # yaml/ini/toml/... -> materials
   audio   = "materials",

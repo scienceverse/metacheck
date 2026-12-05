@@ -59,10 +59,12 @@ test_that("data_classify_files types build files, notices, Stata help and compre
          "NOTICE", "NEWS", "CHANGELOG", "asdoc.sthlp", "estadd.hlp",
          "scan.nii.gz", "trials.csv.gz", "ids.txt.xz",
          # not changed: a type found otherwise, an archive, an unknown format
-         "makefile.txt", "news.md", "pkg.tar.gz", "reads.bed.gz", "newsletter")
+         "makefile.txt", "news.md", "pkg.tar.gz", "reads.wxyz.gz", "newsletter")
   expect_equal(data_classify_files(x), c(
     rep("code", 5), rep("documentation", 5), "data", "data", "documentation",
     "documentation", "documentation", "unknown", "unknown", "unknown"))
+  # .bed (genomic intervals) is data in file_types, so its compressed form is too
+  expect_equal(data_classify_files(c("reads.bed", "reads.bed.gz")), c("data", "data"))
   # a compressed file in a folder is typed with its path, as the file inside
   expect_equal(data_classify_files("x.gz", "raw/x.gz"), "unknown")
   expect_equal(data_classify_files("trials.txt.gz", "data/trials.txt.gz"),
@@ -190,4 +192,21 @@ test_that("the files of survey programs have the type survey", {
   expect_equal(cl, c("documentation", "documentation", "materials"))
   # .dcf is not a survey file: RStudio writes its publishing records in it
   expect_true(is.na(filetype("Document.dcf")))
+})
+
+test_that("frequent extensions of research deposits have a type, and one the data check agrees with", {
+  expect_equal(unname(filetype(c("map.shp", "map.dbf", "seq.fasta", "tree.nwk", "model.stan",
+                                 "refs.bib", "CITATION.cff", "paper.sty", "task.psyexp",
+                                 "task.osexp", "lib.so", ".gitattributes"))),
+               c("data", "data", "data", "data", "code", "reference", "reference",
+                 "typesetting", "experiment", "experiment", "exec", "config"))
+  # every type has a class in the data check
+  expect_true(all(unique(metacheck::file_types$type) %in% names(metacheck:::.file_type_crosswalk)))
+  # the class the data check gives is the class of the type, for the added extensions
+  ext <- c("shp", "fasta", "newick", "sqlite3", "stan", "pyx", "bib", "ris", "sty", "latex",
+           "psyexp", "es3", "so", "pyd", "conf")
+  type <- metacheck::file_types$type[match(ext, metacheck::file_types$ext)]
+  expect_equal(data_classify_files(paste0("file.", ext)),
+               unname(metacheck:::.file_type_crosswalk[type]))
+  expect_false(any(duplicated(metacheck::file_types$ext)))
 })

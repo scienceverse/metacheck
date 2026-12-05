@@ -1,8 +1,8 @@
 #' File Types
 #'
-#' File types from extension, c("3D", "archive", "audio", "book", "code", "config", data", "exec", "font", "image", "slide", "stats", "survey", text", "video", "web")
+#' File types from extension, c("3D", "archive", "audio", "book", "code", "config", data", "exec", "experiment", "font", "image", "reference", "slide", "stats", "survey", text", "typesetting", "video", "web")
 #'
-#' @format A data frame with 388 rows (one per extension) and 2 columns:
+#' @format A data frame with 486 rows (one per extension) and 2 columns:
 #' \describe{
 #'   \item{ext}{File extension}
 #'   \item{type}{Type of file}
