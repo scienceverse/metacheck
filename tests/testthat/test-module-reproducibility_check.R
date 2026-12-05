@@ -1455,6 +1455,21 @@ test_that("execute = TRUE: a Python NameError is reported with the script that d
   expect_false(grepl("re-ran once", report, fixed = TRUE))
 })
 
+test_that("execute = TRUE: a Python script that needs a person is not counted as failed on an undefined name", {
+  skip_if_quick()
+  skip_if_not(!is.na(.repro_py_bin), "no python interpreter available")
+  d <- withr::local_tempdir()
+  # asks for input, which gives an EOFError, and stops on a NameError while handling it
+  writeLines(c("try:", "    answer = input('Which file? ')", "except EOFError:", "    print(no_such_name)"),
+             file.path(d, "asks.py"))
+  file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
+                                    execute = TRUE, timeout = 60))
+  expect_equal(mo$run_results$outcome, "needs_a_person")
+  expect_true(is.na(mo$run_results$error_type))
+  expect_no_match(paste(unlist(mo$report), collapse = "\n"), "failed on an undefined name", fixed = TRUE)
+})
+
 test_that("execute = TRUE: a missing Python dependency is reported as dependency_unavailable, not errored", {
   skip_if_quick()
   skip_if_not(!is.na(.repro_py_bin), "no python interpreter available")

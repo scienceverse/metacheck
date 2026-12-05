@@ -3981,6 +3981,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         (py_run_results$outcome == "errored" &
            .repro_py2_error(paste(py_run_results$stderr, py_run_results$error)))) &
         !py_run_results$file_name %in% py2_tried
+      py_outcome_before <- py_run_results$outcome
       py_run_results$outcome[py_is_py2] <- "python2"
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_not_analysis]] <- "not_analysis"
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_not_read]] <- "not_read"
@@ -4003,6 +4004,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # stopped on a file we did not download (#568; as for R above)
       py_not_downloaded <- .repro_not_downloaded(py_run_results, structure_df)
       py_run_results$outcome[py_run_results$file_name %in% py_not_downloaded$script] <- "not_downloaded"
+      # a script given one of these outcomes here did not fail on its code, so it
+      # keeps no kind of error (as for R above)
+      py_no_type <- py_run_results$outcome != py_outcome_before & py_run_results$outcome %in%
+        c("docker_failed", "needs_a_person", "needs_internet", "out_of_memory", "not_downloaded")
+      py_run_results$error_type[py_no_type] <- NA_character_
       py_no_message <- py_run_results$outcome == "errored" & !grepl("\\S", paste0(py_run_results$error, py_run_results$stderr))
       py_run_results$error[py_no_message] <- "the script stopped without a message"
       py_run_results$reason <- .repro_failure_reason(py_run_results$outcome, paste(py_run_results$error, py_run_results$stderr))
