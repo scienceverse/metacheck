@@ -407,15 +407,8 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
   )
 
   resp <- .mc_request(ap_url) |>
-    httr2::req_headers(
-      Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-      `User-Agent` = paste(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        "AppleWebKit/537.36 (KHTML, like Gecko)",
-        "Chrome/137.0.0.0 Safari/537.36",
-        "scienceverse/metacheck"
-      )
-    ) |>
+    # the headers of a browser, the same as for ResearchBox (.rbox_headers())
+    httr2::req_headers(!!!.rbox_headers()) |>
     # without req_error(), an HTTP error status raised before the status check
     # below and stopped prereg_check (U54); a failed connection did too
     httr2::req_error(is_error = \(resp) FALSE)
