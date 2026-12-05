@@ -18,6 +18,8 @@ test_that(".xml_format: the formats", {
   expect_equal(fmt_of('<doc sps="1.6"><doctitle>x</doctitle></doc>'), "scielo_sps")
   expect_equal(fmt_of("<TaggedPDF-doc><P>x</P></TaggedPDF-doc>"), "taggedpdf")
   expect_equal(fmt_of('<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"/>'), "word")
+  # a .docx file's own word/document.xml, taken out of the archive
+  expect_equal(fmt_of('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>'), "word")
   expect_equal(fmt_of('<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>'), "odf")
   expect_equal(fmt_of("<ArticleSet><Article/></ArticleSet>"), "pubmed")
   expect_equal(fmt_of('<doi_batch xmlns="http://www.crossref.org/schema/4.4.2"/>'), "crossref")

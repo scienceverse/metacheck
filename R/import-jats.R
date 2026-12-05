@@ -81,7 +81,7 @@
     "scielo_sps"
   } else if (local == "TaggedPDF-doc") {
     "taggedpdf"
-  } else if (local %in% c("package", "wordDocument") || (local == "document" && grepl("^<w:", root))) {
+  } else if (local %in% c("package", "wordDocument") || (local == "document" && grepl("^w:", root))) {
     "word"
   } else if (local %in% c("document", "document-content") && grepl("^<office:", first)) {
     "odf"
