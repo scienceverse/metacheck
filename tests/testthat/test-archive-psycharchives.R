@@ -198,3 +198,21 @@ test_that(".psycharchives_info lists only the files the author deposited", local
   # an access term in dc.rights is never reported as the licence
   expect_true(is.na(info$PA_license))
 }))
+
+test_that("psycharchives_info looks up every link, also after one that fails (A2-3)", local({
+  asked <- character(0)
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    .psycharchives_rest = function(path, host = "www.psycharchives.org") {
+      asked <<- c(asked, path)
+      if (grepl("/1?", path, fixed = TRUE)) return(NULL)
+      list(uuid = "u", name = paste("item", path), metadata = list(), bitstreams = list())
+    }
+  )
+  urls <- paste0("https://hdl.handle.net/20.500.12034/", 1:3)
+  info <- suppressWarnings(psycharchives_info(urls))
+  expect_true(any(grepl("/2?", asked, fixed = TRUE)))
+  expect_true(any(grepl("/3?", asked, fixed = TRUE)))
+  expect_false(is.na(info$error[[1]]))
+  expect_false(any(is.na(info$PA_title[2:3])))
+}))

@@ -280,19 +280,19 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   id_info <- vector("list", length(valid_ids))
   i <- 0
-  error <- FALSE
-  while (!error & i < length(valid_ids)) {
+  # every link is looked up: one that fails must not leave the links after it
+  # without information
+  while (i < length(valid_ids)) {
     i <- i + 1
     id <- valid_ids[[i]]
     cached <- if (isTRUE(cache)) .repo_info_cache_get("psycharchives", id) else NULL
     if (!is.null(cached)) {
       info <- cached
     } else {
-      info <- .psycharchives_info(id)
+      info <- .psycharchives_info(id, pb = pb)
       if (isTRUE(cache) && .repo_info_ok(info))
         .repo_info_cache_put("psycharchives", id, info)
     }
-    if ("error" %in% names(info)) error <- TRUE
     id_info[[i]] <- info
   }
 
