@@ -928,6 +928,9 @@ dataverse_pat <- function(host, pat = NULL) {
 # own code reads, and keeps an SPSS file's value labels. Its name is the
 # listed name with the original's extension (originalFileName as a fallback),
 # its size originalFileSize.
+# `path` is the name with the folder Dataverse lists the file in
+# (directoryLabel) before it, so two files with one name in different folders
+# are written to different places; `name` stays the bare name.
 .dataverse_file_entry <- function(x, host) {
   df <- x$dataFile %||% list()
   name <- x$label %empty_or% df$filename %empty_or% NA_character_
@@ -948,7 +951,8 @@ dataverse_pat <- function(host, pat = NULL) {
     size <- as.numeric(df$originalFileSize %empty_or% NA_real_)
     url <- paste0(url, "?format=original")
   }
-  list(name = name, size = size, url = url)
+  path <- .repo_file_path(name, x$directoryLabel %empty_or% "")
+  list(name = name, path = path, size = size, url = url)
 }
 
 #' Download all files from a Dataverse dataset
@@ -1095,7 +1099,7 @@ dataverse_file_download <- function(host, doi,
     fe <- .dataverse_file_entry(x, host)
     dplyr::tibble(
       id       = as.character(df$id %empty_or% NA_character_),
-      key      = fe$name,
+      key      = fe$path,
       size     = fe$size,
       checksum = (df$checksum$value %empty_or% NA_character_),
       checksum_type = tolower(df$checksum$type %empty_or% NA_character_),

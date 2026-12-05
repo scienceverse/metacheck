@@ -1638,7 +1638,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
             data.frame(
               repo_url = as.character(.dv_info$dataverse_url[[i]]),
               file_name = as.character(fe$name),
-              file_path = as.character(fe$name),
+              file_path = as.character(fe$path),
               file_url = fe$url,
               file_location = NA_character_,
               file_size = fe$size,

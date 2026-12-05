@@ -226,14 +226,14 @@ test_that("figshare_info on a single article still returns exactly one row", {
 })
 
 
-test_that(".figshare_file_path joins folder and name, and cannot leave the folder", local({
-  expect_equal(.figshare_file_path("a.csv", "Experiment_1"), "Experiment_1/a.csv")
-  expect_equal(.figshare_file_path("a.csv", "Experiment_1/raw/"), "Experiment_1/raw/a.csv")
-  expect_equal(.figshare_file_path("Readme.pdf", ""), "Readme.pdf")
-  expect_equal(.figshare_file_path("Readme.pdf", NULL), "Readme.pdf")
-  expect_equal(.figshare_file_path("x.csv", "../../etc"), "etc/x.csv")
-  expect_equal(.figshare_file_path("x.csv", ".."), "x.csv")
-  expect_true(is.na(.figshare_file_path(NA_character_, "A")))
+test_that(".repo_file_path joins folder and name, and cannot leave the folder", local({
+  expect_equal(.repo_file_path("a.csv", "Experiment_1"), "Experiment_1/a.csv")
+  expect_equal(.repo_file_path("a.csv", "Experiment_1/raw/"), "Experiment_1/raw/a.csv")
+  expect_equal(.repo_file_path("Readme.pdf", ""), "Readme.pdf")
+  expect_equal(.repo_file_path("Readme.pdf", NULL), "Readme.pdf")
+  expect_equal(.repo_file_path("x.csv", "../../etc"), "etc/x.csv")
+  expect_equal(.repo_file_path("x.csv", ".."), "x.csv")
+  expect_true(is.na(.repo_file_path(NA_character_, "A")))
 }))
 
 

@@ -703,3 +703,33 @@ test_that("the repository survey's Dataverse hosts and prefixes are added to the
   expect_true(all(grepl("^10\\.[0-9]{4,9}$", p)))
   expect_true(all(c("10.18150") %in% unlist(.dataverse_doi_prefix_hosts_survey())))
 })
+
+test_that("two Dataverse files with one name in different folders are both saved (A2-4)", local({
+  # Dataverse gives a file's folder in directoryLabel
+  entry <- function(id, dir, txt) list(
+    label = "data.csv", directoryLabel = dir,
+    dataFile = list(id = id, filesize = nchar(txt),
+                    checksum = list(type = "MD5", value = digest::digest(txt, "md5", serialize = FALSE))))
+  e <- .dataverse_file_entry(entry(1, "study1", "one"), "dv.example.org")
+  expect_equal(e$name, "data.csv")
+  expect_equal(e$path, "study1/data.csv")
+  # a file without a folder: the path is the name
+  e <- .dataverse_file_entry(list(label = "a.csv", dataFile = list(id = 3, filesize = 1)),
+                             "dv.example.org")
+  expect_equal(e$path, "a.csv")
+
+  info <- data.frame(dataverse_host = "dataverse.nl", dataverse_doi = "10.1/X")
+  info$files <- list(list(entry(1, "study1", "one"), entry(2, "study2", "second")))
+  to <- withr::local_tempdir()
+  local_mocked_bindings(.dataverse_info = function(...) info,
+                        .dataverse_headers = function(req) req)
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(200, body = charToRaw(if (grepl("/1$", req$url)) "one" else "second"))
+  })
+  dl <- suppressMessages(dataverse_file_download("dataverse.nl", "10.1/X", download_to = to))
+  expect_equal(dl$key, c("study1/data.csv", "study2/data.csv"))
+  expect_true(all(dl$downloaded))
+  saved <- list.files(to, recursive = TRUE)
+  expect_equal(sum(grepl("study1/data.csv$", saved)), 1)
+  expect_equal(sum(grepl("study2/data.csv$", saved)), 1)
+}))

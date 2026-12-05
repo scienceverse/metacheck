@@ -962,7 +962,7 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
   folders <- rec$folder_structure %||% list()
   files <- lapply(files, \(f) {
     folder <- folders[[as.character(f$id %empty_or% "")]] %empty_or% ""
-    f$path <- .figshare_file_path(f$name %empty_or% NA_character_, folder)
+    f$path <- .repo_file_path(f$name %empty_or% NA_character_, folder)
     f
   })
   obj$files <-            list(files)
@@ -970,12 +970,13 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
   return(obj)
 }
 
-# A Figshare file's path inside its article: "<folder>/<name>", or just the
-# name when the folder is empty/absent. The folder text comes from the
-# article's metadata and becomes part of a path written to disk by
-# figshare_file_download(), so "", "." and ".." segments are dropped -- a
-# folder named "../x" must not place a file outside the download directory.
-.figshare_file_path <- function(name, folder = "") {
+# A file's path inside its Figshare article or Dataverse dataset:
+# "<folder>/<name>", or just the name when the folder is empty/absent. The
+# folder text comes from the record's metadata and becomes part of a path
+# written to disk by figshare_file_download() and dataverse_file_download(),
+# so "", "." and ".." segments are dropped -- a folder named "../x" must not
+# place a file outside the download directory.
+.repo_file_path <- function(name, folder = "") {
   if (is.null(name) || length(name) != 1 || is.na(name)) return(NA_character_)
   folder <- as.character(folder %empty_or% "")
   if (is.na(folder)) folder <- ""
