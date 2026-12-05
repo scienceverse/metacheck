@@ -441,6 +441,15 @@ test_that("every preprint server is known at each place that asks (EdArXiv, SSRN
   # a preprint server's DOI as the link itself is a publication
   expect_true(all(.own_preprint_link(c("https://doi.org/10.35542/osf.io/abcde", "https://doi.org/10.2139/ssrn.1234567",
                                        "https://doi.org/10.20944/preprints202001.0001.v1"))))
+  # PsyArXiv's own site gives DOIs without "osf.io"; more preprint servers
+  expect_true(all(.own_preprint_link(c("https://doi.org/10.31234/sb2cy_v1", "https://doi.org/10.26434/chemrxiv-2024-abcde",
+                                       "https://doi.org/10.31223/X5ABCD", "https://doi.org/10.36227/techrxiv.1234567.v1",
+                                       "https://doi.org/10.7287/peerj.preprints.1234v1"))))
+  # a journal article and an OSF project are not preprints
+  expect_false(any(.own_preprint_link(c("https://doi.org/10.1016/j.cognition.2019.01.001", "https://doi.org/10.17605/OSF.IO/ABCDE"))))
+  # an OSF link whose reference gives the preprint's new form of DOI
+  expect_true(.own_preprint_link("https://osf.io/sb2cy", "Smith (2026). A study. PsyArXiv. https://doi.org/10.31234/sb2cy_v1"))
+  expect_false(.own_preprint_link("https://osf.io/sb2cy", "Smith (2026). Data. https://doi.org/10.17605/osf.io/sb2cy"))
 })
 
 test_that("a README that says it accompanies the paper counts when the first author's family name is short", {
