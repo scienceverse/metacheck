@@ -16,19 +16,7 @@
 #' }
 #'
 report_app <- function(quiet = FALSE, ...) {
-  pckgs <- c("shiny", "shinydashboard", "shinyjs", "DT")
-  names(pckgs) <- pckgs
-  req_pckgs <- sapply(pckgs, requireNamespace, quietly = TRUE)
-
-  if (all(req_pckgs)) {
-    appdir <- system.file("app/report_app.R", package = "metacheck")
-    shiny::runApp(appDir = appdir, quiet = quiet, ...) |> invisible()
-  } else {
-    warning(
-      "You need to install the following packages to run the app: ",
-      paste(names(req_pckgs[!req_pckgs]), collapse = ", ")
-    )
-  }
+  .run_app("report_app.R", quiet, ...)
 }
 
 #' Launch OSF Download App
@@ -54,12 +42,18 @@ report_app <- function(quiet = FALSE, ...) {
 #' }
 #'
 osf_app <- function(quiet = FALSE, ...) {
+  .run_app("osf_app.R", quiet, ...)
+}
+
+# Starts one of the apps in inst/app (report_app(), osf_app()), after
+# checking that the packages the apps need are installed.
+.run_app <- function(file, quiet = FALSE, ...) {
   pckgs <- c("shiny", "shinydashboard", "shinyjs", "DT")
   names(pckgs) <- pckgs
   req_pckgs <- sapply(pckgs, requireNamespace, quietly = TRUE)
 
   if (all(req_pckgs)) {
-    appdir <- system.file("app/osf_app.R", package = "metacheck")
+    appdir <- system.file("app", file, package = "metacheck")
     shiny::runApp(appDir = appdir, quiet = quiet, ...) |> invisible()
   } else {
     warning(

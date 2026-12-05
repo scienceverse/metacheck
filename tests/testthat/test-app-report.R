@@ -6,6 +6,20 @@ test_that("report_app", {
   expect_no_error(helplist <- help(report_app, metacheck))
 })
 
+test_that("report_app and osf_app start their own app file, or name the missing packages", {
+  skip_shiny()
+  # the app is not started: shiny::runApp() only gives back the file it got
+  local_mocked_bindings(runApp = function(appDir, ...) appDir, .package = "shiny")
+  expect_equal(basename(report_app()), "report_app.R")
+  expect_equal(basename(osf_app()), "osf_app.R")
+  expect_true(file.exists(report_app()))
+  expect_true(file.exists(osf_app()))
+
+  local_mocked_bindings(requireNamespace = function(...) FALSE)
+  expect_warning(report_app(), "You need to install the following packages to run the app: shiny, shinydashboard, shinyjs, DT")
+  expect_warning(osf_app(), "You need to install the following packages")
+})
+
 
 test_that("report_app server loads", {
   skip_shiny()
