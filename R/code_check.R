@@ -748,8 +748,11 @@ code_lang <- function(file_name) {
 # file instead, with no request (e.g. a zip inside a ResearchBox, whose box is
 # downloaded whole; see .zip_local_source(), R/zip-peek.R).
 #
-# Skipped entirely when a row has no file_url (a local file with no remote
-# archive to peek) or zip_peek() cannot list it (host does not support range
+# A zip with no file_url (the user's own, from `local_path`) is unpacked on
+# disk with .expand_zip(), as data_check unpacks it, and its code files are
+# added (#757); before, it was skipped, and code_check found no code in it.
+#
+# A zip with a file_url is skipped when zip_peek() cannot list it (host does not support range
 # requests, or the central directory is not in the tail -- see zip_peek()'s
 # own NULL-return cases); such a row is left for the normal download path,
 # which will fetch the whole archive and (if data_check expands it) recover
@@ -758,12 +761,25 @@ code_lang <- function(file_name) {
                              max_download_size = 500, max_file_size = 100,
                              max_files_per_repo = Inf) {
   has_url <- !is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")
+  # A zip of the user's own (`local_path` is the zip, or a folder holding
+  # it), which has no file_url, is unpacked on disk as data_check unpacks it
+  # (.expand_zip()), three levels deep: it was left to data_check, so
+  # code_check found no code in a zip data_check read (#757)
+  loc <- all_files$file_location %||% rep(NA_character_, nrow(all_files))
+  own <- .is_zip(all_files$file_name) & !has_url & !is.na(loc) & nzchar(loc) &
+    file.exists(loc) & !.in_renv_folder(all_files)
+  if (any(own)) {
+    own_rows <- .code_expand_inner_zips(all_files[own, , drop = FALSE], all_files,
+                                        cache = cache, max_file_size = max_file_size,
+                                        max_download_size = max_download_size, levels = 3L)
+    all_files <- dplyr::bind_rows(all_files, own_rows)
+    has_url <- !is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")
+  }
   # A zip already on disk (a ResearchBox box is downloaded and unpacked whole
   # by repo_check, so a zip inside it has file_location set and the box's web
   # page as file_url) is read from the file: peeking at the web page only
   # earned a 406 answer (verified 2026-10-13). See .zip_local_source().
-  # Only rows with a file_url, as before (a `local_path` zip is left to
-  # data_check's own expansion).
+  # Only rows with a file_url here; a zip of the user's own is unpacked above.
   local_src <- .zip_local_source(all_files)
   is_zip <- grepl("\\.zip$", all_files$file_name, ignore.case = TRUE) & has_url
   if (!any(is_zip)) return(all_files)

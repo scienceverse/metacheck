@@ -177,6 +177,23 @@ test_that("static analysis: Stata .do with no data or output names the gap expli
   expect_match(paste(mo$report, collapse = "\n"), "Stata code without data or output")
 })
 
+test_that("static analysis: the code in a zip given as local_path is assessed (#757)", {
+  # code_check found no code in such a zip, so there was nothing to assess
+  d <- withr::local_tempdir()
+  src <- file.path(d, "src")
+  dir.create(src)
+  file.copy(repro_fixture(c("ok.R", "data.csv")), src)
+  z <- file.path(d, "box.zip")
+  withr::with_dir(src, utils::zip(z, c("ok.R", "data.csv"), flags = "-q"))
+  skip_if_not(file.exists(z), "zip utility unavailable")
+
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = z,
+                                    local_only = TRUE))
+  expect_equal(mo$summary_table$repro_code_n, 1)
+  expect_equal(mo$table$file_name, "ok.R")
+  expect_match(mo$summary_text, "We assessed 1 R code file", fixed = TRUE)
+})
+
 test_that("static analysis: code in another language is not said to have a section when it has none", {
   d <- withr::local_tempdir()
   writeLines(c("x = 1", "println(x)"), file.path(d, "analysis.jl"))

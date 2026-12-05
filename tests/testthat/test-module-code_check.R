@@ -206,6 +206,33 @@ test_that("code_check local_path finds code files", {
                     "stata_latin1.do", "stata_utf16.do") %in% mo$table$file_name))
 })
 
+test_that("code_check finds the code in a zip given as local_path, or in a local folder (#757)", {
+  # data_check unpacked such a zip, but code_check did not look inside it
+  # and reported no code
+  d <- withr::local_tempdir()
+  src <- file.path(d, "src")
+  dir.create(file.path(src, "Code"), recursive = TRUE)
+  dir.create(file.path(src, "Data"))
+  writeLines(c("# read the data", "x <- read.csv('Data/d.csv')"), file.path(src, "Code", "analysis.R"))
+  writeLines(c("a,b", "1,2"), file.path(src, "Data", "d.csv"))
+  z <- file.path(d, "box.zip")
+  withr::with_dir(src, utils::zip(z, c("Code/analysis.R", "Data/d.csv"), flags = "-q"))
+  skip_if_not(file.exists(z), "zip utility unavailable")
+
+  mo <- module_run(test_paper(), "code_check", local_path = z, local_only = TRUE)
+  expect_equal(mo$summary_table$code_n, 1)
+  expect_equal(mo$table$file_name, "analysis.R")
+  expect_equal(mo$table$file_path, "box.zip/Code/analysis.R")
+  expect_equal(mo$table$language, "R")
+
+  folder <- file.path(d, "folder")
+  dir.create(folder)
+  file.copy(z, folder)
+  mo <- module_run(test_paper(), "code_check", local_path = folder, local_only = TRUE)
+  expect_equal(mo$summary_table$code_n, 1)
+  expect_equal(mo$table$file_name, "analysis.R")
+})
+
 test_that("code_check local_path names the files in its report table", {
   # A local file has no web address; its name was turned into a link to that
   # missing address, which left the File Name column empty (NA).
