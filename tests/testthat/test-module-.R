@@ -121,6 +121,18 @@ test_that("module_template", {
   expect_equal(mo$traffic_light, "info")
 })
 
+test_that("printing a module's result without summary_text shows its title (C-9)", {
+  # sprintf() with a NULL gave nothing to print
+  dir <- withr::local_tempdir()
+  mod <- file.path(dir, "no_summary.R")
+  writeLines(c("#' No Summary", "#'", "#' @description", "#' Test.", "#'",
+               "#' @param paper a paper", "#' @returns a list",
+               "no_summary <- function(paper) list(traffic_light = \"green\")"), mod)
+  mo <- module_run(test_paper(), mod)
+  expect_null(mo$summary_text)
+  expect_output(print(mo), "No Summary: ", fixed = TRUE)
+})
+
 test_that("module_run", {
   expect_true(is.function(metacheck::module_run))
   expect_no_error(helplist <- help(module_run, metacheck))

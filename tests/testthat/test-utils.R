@@ -95,6 +95,21 @@ test_that(".batch_query", {
   expect_equal(obs[[3]]$status_code, 200)
 }, "mock")
 
+test_that(".batch_query goes on after a bad address while web answers are recorded (C-9)", {
+  # in the one-by-one route used for recording, a bad address ended the loop,
+  # so no address after it was asked
+  withr::local_envvar(MOCK_CAPTURE = "TRUE")
+  asked <- character(0)
+  local_mocked_bindings(req_perform = function(req, ...) {
+    asked <<- c(asked, req$url)
+    httr2::response(200)
+  }, .package = "httr2")
+  urls <- c("http://a.example/1", NA, "http://a.example/3")
+  expect_warning(obs <- .batch_query(urls, msg = NULL, delay = 0), "Bad URL")
+  expect_equal(asked, urls[c(1, 3)])
+  expect_equal(vapply(obs, is.null, TRUE), c(FALSE, TRUE, FALSE))
+})
+
 test_that(".batch_query sets a per-request timeout, default and overridden", {
   # Regression test for a real production hang (confirmed live 2026-09-07,
   # Cooper corpus rerun): req_perform_sequential() has no timeout of its own,

@@ -321,7 +321,7 @@
     }
   } else { # non-parallel for mocking - workaround
     for (idx in seq_along(reqs)) {
-      if (is.null(reqs[[idx]])) break # skip errors
+      if (is.null(reqs[[idx]])) next # skip errors
 
       resps[[idx]] <- httr2::req_perform(
         reqs[[idx]]

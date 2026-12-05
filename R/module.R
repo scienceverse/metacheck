@@ -423,7 +423,7 @@ print.metacheck_module_output <- function(x, ...) {
   #
   # txt <- do.call(module_report, args)
 
-  txt <- sprintf("%s: %s", x$title, x$summary_text)
+  txt <- sprintf("%s: %s", x$title, x$summary_text %||% "")
 
   cat(txt)
   invisible(x)
@@ -502,8 +502,8 @@ module_template <- function(module_name, path) {
     stop("The file ", filepath, " did not save")
   }
 
-  if (interactive() &
-    requireNamespace("rstudioapi", quietly = TRUE) &
+  if (interactive() &&
+    requireNamespace("rstudioapi", quietly = TRUE) &&
     rstudioapi::isAvailable()) {
     rstudioapi::documentOpen(filepath)
   }
