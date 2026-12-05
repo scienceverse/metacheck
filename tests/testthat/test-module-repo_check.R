@@ -1405,3 +1405,39 @@ test_that("repo_check counts the README files it checked, and gives every paper 
   expect_setequal(mo$partial_repos$paper_id, c("paperA", "paperB"))
   expect_equal(mo$partial_repos$files_listed, c(2L, 2L))
 })
+
+test_that("a platform that fails keeps the reason a link already has (K-13)", {
+  # the private share link was given the reason of the failure that came after
+  # it: "Figshare seems to be offline"
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    figshare_info = function(figshare_url, ...) stop("Figshare seems to be offline"))
+  paper <- test_paper(text = c("Data: https://figshare.com/s/0123456789abcdef0123",
+                               "Code: https://figshare.com/articles/dataset/x/99999999"))
+  mo <- module_run(paper, "repo_check", references = FALSE)
+  why <- mo$gated_repos$repo_error[match(c("https://figshare.com/s/0123456789abcdef0123",
+                                           "https://figshare.com/articles/dataset/x/99999999"),
+                                         mo$gated_repos$repo_url)]
+  expect_match(why[1], "private share link", fixed = TRUE)
+  expect_equal(why[2], "Figshare seems to be offline")
+})
+
+test_that("the files of a platform's records are listed with the record's link, name, address and size (K-13)", {
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    zenodo_info = function(zenodo_url, ...) {
+      out <- data.frame(zenodo_url = zenodo_url, zenodo_id = "1234567", title = "Data for the study",
+                        resource_type = "dataset", doi = "10.5281/zenodo.1234567", license = "cc-by-4.0")
+      out$files <- rep(list(lapply(c("data.csv", "prog.R", "notes"), \(f) list(
+        key = f, size = 1000,
+        links = list(self = paste0("https://zenodo.org/api/records/1234567/files/", f, "/content"))))), nrow(out))
+      out
+    })
+  paper <- test_paper(text = "Data: https://doi.org/10.5281/zenodo.1234567")
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_setequal(mo$table$file_name, c("data.csv", "prog.R", "notes"))
+  expect_equal(unique(mo$table$repo_url), "https://doi.org/10.5281/zenodo.1234567")
+  expect_equal(mo$table$file_url[mo$table$file_name == "prog.R"],
+               "https://zenodo.org/api/records/1234567/files/prog.R/content")
+  expect_equal(unique(mo$table$file_size), 1000)
+})

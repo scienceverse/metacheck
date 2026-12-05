@@ -548,6 +548,62 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     repo_error
   }
 
+  # For a platform's tryCatch(): a failure anywhere in its block stops it
+  # before its links are flagged, so every link of the platform that has no
+  # reason yet gets the error's message; otherwise the link would look like
+  # an empty repository. A reason already recorded is kept.
+  fail_links <- function(urls) function(e) {
+    fill <- repos$repo_url %in% urls & is.na(repos$repo_error)
+    repos$repo_error[fill] <<- conditionMessage(e)
+  }
+
+  # A file's type from its extension (`file_types`); NA without a known one
+  ext_type <- function(file_name) {
+    base <- basename(file_name)
+    ext <- tolower(sub("^.*\\.", "", base))
+    ext[!is.na(file_name) & !grepl("\\.", base)] <- NA_character_
+    metacheck::file_types$type[match(ext, metacheck::file_types$ext)]
+  }
+  # The files of the records in a platform's *_info() table (`tbl`, its links
+  # in the column `url_col`) as rows of the file table. `entry(f, i)` gives one
+  # file `f` of record `i` as a list with file_name, file_url and file_size,
+  # file_path when it differs from the name, and any further column; when a
+  # record's files are a data frame, `entry` gets the data frame. One data
+  # frame is made per record, not per file (5000 files: 3.4 s before, 0.06 s).
+  record_files <- function(tbl, url_col, entry) {
+    if (!nrow(tbl) || !"files" %in% names(tbl)) return(data.frame(repo_name = character(0)))
+    rows <- lapply(seq_len(nrow(tbl)), function(i) {
+      files_i <- tbl$files[[i]]
+      if (is.null(files_i) || NROW(files_i) == 0) return(NULL)
+      e <- if (is.data.frame(files_i)) entry(files_i, i) else {
+        per <- lapply(files_i, entry, i = i)
+        nm <- names(per[[1]])
+        lapply(stats::setNames(nm, nm), \(k) unlist(lapply(per, `[[`, k)))
+      }
+      more <- e[setdiff(names(e), c("file_name", "file_path", "file_url", "file_size"))]
+      out <- data.frame(
+        repo_url = as.character(tbl[[url_col]][[i]]),
+        file_name = as.character(e$file_name),
+        file_path = as.character(e$file_path %||% e$file_name),
+        file_url = e$file_url,
+        file_location = NA_character_,
+        file_size = e$file_size
+      )
+      if (length(more)) cbind(out, as.data.frame(more)) else out
+    })
+    out <- dplyr::bind_rows(rows)
+    out$file_type <- if (nrow(out) > 0) ext_type(out$file_name) else character(0)
+    out
+  }
+  # a field of a listing as one text or number; NA when it is missing or empty
+  na_chr <- function(v) as.character(v %empty_or% NA_character_)
+  na_num <- function(v) as.numeric(v %empty_or% NA_real_)
+  figshare_entry <- \(f, i) list(
+    file_name = na_chr(f$name),
+    # the file's folder within the record, where the listing gives one
+    file_path = as.character(f$path %empty_or% f$name %empty_or% NA_character_),
+    file_url = na_chr(f$download_url), file_size = na_num(f$size))
+
   ## OSF ----
   osf_urls <- repos |>
     dplyr::filter(repo_type == "osf") |>
@@ -950,17 +1006,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
           data.frame(paper_id = orphan$paper_id, repo_url = orphan$repo_url,
                      repo_type = "osf", repo_error = NA_character_))
       }
-    }, error = \(e) {
-      # A failure anywhere in this block (network error, auth failure, rate
-      # limit, ...) aborts before any OSF url below it gets a chance to be
-      # flagged, so on error every OSF url still lacking a repo_error is
-      # attributed to this failure -- otherwise it silently looks like an
-      # empty repository (0 files, no error) instead of a failed listing, and
-      # the repos-filter below (`in_files`) would drop it from the report
-      # entirely since it has neither files nor a repo_error.
-      unflagged <- osf_urls[is.na(repos$repo_error[match(osf_urls, repos$repo_url)])]
-      repos$repo_error[repos$repo_url %in% unflagged] <<- conditionMessage(e)
-    })
+    }, error = fail_links(osf_urls))
   }
 
   # OSF has no project-level DOI field to surface (see .osf_license()'s own
@@ -1345,10 +1391,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         file_size = rb_file_list$size,
         file_type = rb_file_list$type
       )
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% rb_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(rb_urls))
 
     # The licence and status of each box that was downloaded (one box_meta
     # request per box; a box that could not be downloaded is not asked about
@@ -1440,13 +1483,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
           file_type = pa_file_list$type
         )
       }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      # `restricted` (if the block got that far before failing) already has
-      # its own repo_error, so only backfill urls still unflagged.
-      unflagged <- pa_urls[is.na(repos$repo_error[match(pa_urls, repos$repo_url)])]
-      repos$repo_error[repos$repo_url %in% unflagged] <<- conditionMessage(e)
-    })
+    }, error = fail_links(pa_urls))
   }
 
   ## DSpace 7+ (archive-dspace7.R -- a differently-shaped REST API from the
@@ -1493,10 +1530,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
           file_type = dspace7_file_list$type
         )
       }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% dspace7_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(dspace7_urls))
   }
 
   ## Zenodo ----
@@ -1533,57 +1567,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .zenodo_info, "zenodo_url")
       }
 
-      if (nrow(.zenodo_info) > 0 && "files" %in% names(.zenodo_info)) {
-        file_rows <- lapply(seq_len(nrow(.zenodo_info)), function(i) {
-          files_i <- .zenodo_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            file_url <- NA_character_
-            if (!is.null(f$links) && length(f$links$self) > 0) {
-              file_url <- as.character(f$links$self)
-            }
-
-            # %empty_or% (not %||%) because Zenodo can return a field as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.zenodo_info$zenodo_url[[i]]),
-              file_name = as.character(f$key %empty_or% NA_character_),
-              file_path = as.character(f$key %empty_or% NA_character_),
-              file_url = file_url,
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        zenodo_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(zenodo_files_df) > 0) {
-          zenodo_files_df$ext <- tolower(sub("^.*\\.", "", basename(zenodo_files_df$file_name)))
-          no_ext <- !is.na(zenodo_files_df$file_name) &
-            !grepl("\\.", basename(zenodo_files_df$file_name))
-          zenodo_files_df$ext[no_ext] <- NA_character_
-
-          zenodo_files_df <- zenodo_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          zenodo_files_df$ext <- NULL
-        } else {
-          zenodo_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% zenodo_urls] <<- conditionMessage(e)
-    })
+      zenodo_files_df <- record_files(.zenodo_info, "zenodo_url", \(f, i) list(
+        file_name = na_chr(f$key),
+        file_url = if (!is.null(f$links) && length(f$links$self) > 0) as.character(f$links$self) else NA_character_,
+        file_size = na_num(f$size)))
+    }, error = fail_links(zenodo_urls))
   }
 
   ## Dataverse ----
@@ -1611,63 +1599,20 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .dv_info, "dataverse_url")
       }
 
-      if (nrow(.dv_info) > 0 && "files" %in% names(.dv_info)) {
-        file_rows <- lapply(seq_len(nrow(.dv_info)), function(i) {
-          files_i <- .dv_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            # name, size and URL; a file Dataverse converted on upload (a
-            # .tab made from a .sav) as it was uploaded (#582), the same as
-            # dataverse_file_download()
-            fe <- .dataverse_file_entry(f, .dv_info$dataverse_host[[i]])
-
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.dv_info$dataverse_url[[i]]),
-              file_name = as.character(fe$name),
-              file_path = as.character(fe$path),
-              file_url = fe$url,
-              file_location = NA_character_,
-              file_size = fe$size,
-              file_restricted = isTRUE(f$restricted)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        dv_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(dv_files_df) > 0) {
-          # A restricted file is listed but served only on request (the host
-          # answers 403), so download_repo_files() does not ask for it. The
-          # column exists only when a file needs it.
-          if (!any(dv_files_df$file_restricted)) dv_files_df$file_restricted <- NULL
-
-          dv_files_df$ext <- tolower(sub("^.*\\.", "", basename(dv_files_df$file_name)))
-          no_ext <- !is.na(dv_files_df$file_name) &
-            !grepl("\\.", basename(dv_files_df$file_name))
-          dv_files_df$ext[no_ext] <- NA_character_
-
-          dv_files_df <- dv_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          dv_files_df$ext <- NULL
-        } else {
-          dv_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% dv_urls] <<- conditionMessage(e)
-    })
+      dv_files_df <- record_files(.dv_info, "dataverse_url", \(f, i) {
+        # name, size and URL; a file Dataverse converted on upload (a .tab
+        # made from a .sav) as it was uploaded (#582)
+        fe <- .dataverse_file_entry(f, .dv_info$dataverse_host[[i]])
+        # file_path holds the file's folder within the dataset (A2-4)
+        list(file_name = fe$name, file_path = fe$path, file_url = fe$url,
+             file_size = fe$size, file_restricted = isTRUE(f$restricted))
+      })
+      # A restricted file is listed but served only on request, so
+      # download_repo_files() does not ask for it. The column exists only
+      # when a file needs it.
+      if ("file_restricted" %in% names(dv_files_df) && !any(dv_files_df$file_restricted))
+        dv_files_df$file_restricted <- NULL
+    }, error = fail_links(dv_urls))
   }
 
   ## Figshare ----
@@ -1695,54 +1640,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .fs_info, "figshare_url")
       }
 
-      if (nrow(.fs_info) > 0 && "files" %in% names(.fs_info)) {
-        file_rows <- lapply(seq_len(nrow(.fs_info)), function(i) {
-          files_i <- .fs_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.fs_info$figshare_url[[i]]),
-              file_name = as.character(f$name %empty_or% NA_character_),
-              # the file's folder within the record, where the listing gives
-              # one (Figshare's folder_structure, 2026-10-13), else its name
-              file_path = as.character(f$path %empty_or% f$name %empty_or% NA_character_),
-              file_url = as.character(f$download_url %empty_or% NA_character_),
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        fs_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(fs_files_df) > 0) {
-          fs_files_df$ext <- tolower(sub("^.*\\.", "", basename(fs_files_df$file_name)))
-          no_ext <- !is.na(fs_files_df$file_name) &
-            !grepl("\\.", basename(fs_files_df$file_name))
-          fs_files_df$ext[no_ext] <- NA_character_
-
-          fs_files_df <- fs_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          fs_files_df$ext <- NULL
-        } else {
-          fs_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% fs_urls] <<- conditionMessage(e)
-    })
+      fs_files_df <- record_files(.fs_info, "figshare_url", figshare_entry)
+    }, error = fail_links(fs_urls))
   }
 
   ## Dryad ----
@@ -1772,62 +1671,17 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .dryad_info_tbl, "dryad_url")
       }
 
-      if (nrow(.dryad_info_tbl) > 0 && "files" %in% names(.dryad_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.dryad_info_tbl)), function(i) {
-          files_i <- .dryad_info_tbl$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            dl_href <- f$`_links`$`stash:download`$href %empty_or% NA_character_
-            file_url <- if (!is.na(dl_href)) paste0("https://datadryad.org", dl_href)
-                        else NA_character_
-
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows" (dl_href above uses
-            # it too, since a length-zero value would otherwise make
-            # `!is.na(dl_href)` error with "argument is of length zero").
-            data.frame(
-              repo_url = as.character(.dryad_info_tbl$dryad_url[[i]]),
-              file_name = as.character(f$path %empty_or% NA_character_),
-              file_path = as.character(f$path %empty_or% NA_character_),
-              file_url = file_url,
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_),
-              # Dryad's own total for the dataset (storageSize), which
-              # .archive_size_estimate() prefers over summing the listed files
-              repo_size = as.numeric((.dryad_info_tbl$storage_size %||%
-                                      rep(NA_real_, nrow(.dryad_info_tbl)))[[i]])
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        dryad_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(dryad_files_df) > 0) {
-          dryad_files_df$ext <- tolower(sub("^.*\\.", "", basename(dryad_files_df$file_name)))
-          no_ext <- !is.na(dryad_files_df$file_name) &
-            !grepl("\\.", basename(dryad_files_df$file_name))
-          dryad_files_df$ext[no_ext] <- NA_character_
-
-          dryad_files_df <- dryad_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          dryad_files_df$ext <- NULL
-        } else {
-          dryad_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% dryad_urls] <<- conditionMessage(e)
-    })
+      dryad_files_df <- record_files(.dryad_info_tbl, "dryad_url", \(f, i) {
+        dl_href <- f$`_links`$`stash:download`$href %empty_or% NA_character_
+        list(file_name = na_chr(f$path),
+             file_url = if (!is.na(dl_href)) paste0("https://datadryad.org", dl_href) else NA_character_,
+             file_size = na_num(f$size),
+             # Dryad's own total for the dataset (storageSize), which
+             # .archive_size_estimate() prefers over summing the listed files
+             repo_size = as.numeric((.dryad_info_tbl$storage_size %||%
+                                     rep(NA_real_, nrow(.dryad_info_tbl)))[[i]]))
+      })
+    }, error = fail_links(dryad_urls))
   }
 
   ## ReShare ----
@@ -1861,57 +1715,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .reshare_info_tbl, "reshare_url")
       }
 
-      if (nrow(.reshare_info_tbl) > 0 && "files" %in% names(.reshare_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.reshare_info_tbl)), function(i) {
-          files_i <- .reshare_info_tbl$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            file_url <- f$uri %empty_or% NA_character_
-            if (!is.na(file_url)) file_url <- sub("^http://", "https://", file_url)
-
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows" (file_url above uses
-            # it too, since a length-zero value would otherwise make
-            # `!is.na(file_url)` error with "argument is of length zero").
-            data.frame(
-              repo_url = as.character(.reshare_info_tbl$reshare_url[[i]]),
-              file_name = as.character(f$filename %empty_or% NA_character_),
-              file_path = as.character(f$filename %empty_or% NA_character_),
-              file_url = file_url,
-              file_location = NA_character_,
-              file_size = as.numeric(f$filesize %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        reshare_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(reshare_files_df) > 0) {
-          reshare_files_df$ext <- tolower(sub("^.*\\.", "", basename(reshare_files_df$file_name)))
-          no_ext <- !is.na(reshare_files_df$file_name) &
-            !grepl("\\.", basename(reshare_files_df$file_name))
-          reshare_files_df$ext[no_ext] <- NA_character_
-
-          reshare_files_df <- reshare_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          reshare_files_df$ext <- NULL
-        } else {
-          reshare_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% reshare_urls] <<- conditionMessage(e)
-    })
+      reshare_files_df <- record_files(.reshare_info_tbl, "reshare_url", \(f, i) list(
+        file_name = na_chr(f$filename),
+        file_url = sub("^http://", "https://", f$uri %empty_or% NA_character_),
+        file_size = na_num(f$filesize)))
+    }, error = fail_links(reshare_urls))
   }
 
   ## 4TU.ResearchData ----
@@ -1939,54 +1747,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .fourtu_info, "researchdata4tu_url")
       }
 
-      if (nrow(.fourtu_info) > 0 && "files" %in% names(.fourtu_info)) {
-        file_rows <- lapply(seq_len(nrow(.fourtu_info)), function(i) {
-          files_i <- .fourtu_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.fourtu_info$researchdata4tu_url[[i]]),
-              file_name = as.character(f$name %empty_or% NA_character_),
-              # the file's folder within the record, where the listing gives
-              # one (Figshare's folder_structure, 2026-10-13), else its name
-              file_path = as.character(f$path %empty_or% f$name %empty_or% NA_character_),
-              file_url = as.character(f$download_url %empty_or% NA_character_),
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        fourtu_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(fourtu_files_df) > 0) {
-          fourtu_files_df$ext <- tolower(sub("^.*\\.", "", basename(fourtu_files_df$file_name)))
-          no_ext <- !is.na(fourtu_files_df$file_name) &
-            !grepl("\\.", basename(fourtu_files_df$file_name))
-          fourtu_files_df$ext[no_ext] <- NA_character_
-
-          fourtu_files_df <- fourtu_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          fourtu_files_df$ext <- NULL
-        } else {
-          fourtu_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% fourtu_urls] <<- conditionMessage(e)
-    })
+      fourtu_files_df <- record_files(.fourtu_info, "researchdata4tu_url", figshare_entry)
+    }, error = fail_links(fourtu_urls))
   }
 
   ## Mendeley Data ----
@@ -2010,54 +1772,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .mendeley_info, "mendeley_url")
       }
 
-      if (nrow(.mendeley_info) > 0 && "files" %in% names(.mendeley_info)) {
-        file_rows <- lapply(seq_len(nrow(.mendeley_info)), function(i) {
-          files_i <- .mendeley_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            cd <- f$content_details %||% list()
-
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.mendeley_info$mendeley_url[[i]]),
-              file_name = as.character(f$filename %empty_or% NA_character_),
-              file_path = as.character(f$filename %empty_or% NA_character_),
-              file_url = as.character(cd$download_url %empty_or% NA_character_),
-              file_location = NA_character_,
-              file_size = as.numeric(cd$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        mendeley_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(mendeley_files_df) > 0) {
-          mendeley_files_df$ext <- tolower(sub("^.*\\.", "", basename(mendeley_files_df$file_name)))
-          no_ext <- !is.na(mendeley_files_df$file_name) &
-            !grepl("\\.", basename(mendeley_files_df$file_name))
-          mendeley_files_df$ext[no_ext] <- NA_character_
-
-          mendeley_files_df <- mendeley_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          mendeley_files_df$ext <- NULL
-        } else {
-          mendeley_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% mendeley_urls] <<- conditionMessage(e)
-    })
+      mendeley_files_df <- record_files(.mendeley_info, "mendeley_url", \(f, i) {
+        cd <- f$content_details %||% list()
+        list(file_name = na_chr(f$filename), file_url = na_chr(cd$download_url), file_size = na_num(cd$size))
+      })
+    }, error = fail_links(mendeley_urls))
   }
 
   ## DataONE ----
@@ -2083,61 +1802,20 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .dataone_info_tbl, "dataone_url")
       }
 
-      if (nrow(.dataone_info_tbl) > 0 && "files" %in% names(.dataone_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.dataone_info_tbl)), function(i) {
-          files_i <- .dataone_info_tbl$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          host <- .dataone_info_tbl$dataone_host[[i]]
-          api_base <- NULL
-          for (h in .dataone_hosts()) if (identical(h$host, host)) api_base <- h$api_base
-
-          rows_i <- lapply(files_i, function(f) {
-            # A file's download url is built from the SAME host's own
-            # "object/<pid>" endpoint the dataset's metadata document itself
-            # came from -- see the file-level note in archive-dataone.R for
-            # why this is used instead of the url the metadata document's
-            # <physical> element names directly.
-            file_url <- if (!is.null(api_base) && length(f$pid) > 0 && !is.na(f$pid))
-              paste0("https://", host, api_base, "object/", utils::URLencode(f$pid, reserved = TRUE))
-            else NA_character_
-
-            data.frame(
-              repo_url = as.character(.dataone_info_tbl$dataone_url[[i]]),
-              file_name = as.character(f$key %empty_or% NA_character_),
-              file_path = as.character(f$key %empty_or% NA_character_),
-              file_url = file_url,
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        dataone_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(dataone_files_df) > 0) {
-          dataone_files_df$ext <- tolower(sub("^.*\\.", "", basename(dataone_files_df$file_name)))
-          no_ext <- !is.na(dataone_files_df$file_name) &
-            !grepl("\\.", basename(dataone_files_df$file_name))
-          dataone_files_df$ext[no_ext] <- NA_character_
-
-          dataone_files_df <- dataone_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          dataone_files_df$ext <- NULL
-        } else {
-          dataone_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% dataone_urls] <<- conditionMessage(e)
-    })
+      dataone_hosts <- .dataone_hosts()
+      dataone_files_df <- record_files(.dataone_info_tbl, "dataone_url", \(f, i) {
+        host <- .dataone_info_tbl$dataone_host[[i]]
+        api_base <- NULL
+        for (h in dataone_hosts) if (identical(h$host, host)) api_base <- h$api_base
+        # A file's download url is built from the SAME host's own
+        # "object/<pid>" endpoint the dataset's metadata document came from
+        list(file_name = na_chr(f$key),
+             file_url = if (!is.null(api_base) && length(f$pid) > 0 && !is.na(f$pid))
+               paste0("https://", host, api_base, "object/", utils::URLencode(f$pid, reserved = TRUE))
+             else NA_character_,
+             file_size = na_num(f$size))
+      })
+    }, error = fail_links(dataone_urls))
   }
 
   ## LDbase ----
@@ -2162,41 +1840,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .ldbase_info_tbl, "ldbase_url")
       }
 
-      if (nrow(.ldbase_info_tbl) > 0 && "files" %in% names(.ldbase_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.ldbase_info_tbl)), function(i) {
-          files_i <- .ldbase_info_tbl$files[[i]]
-          if (is.null(files_i) || !nrow(files_i)) return(NULL)
-          data.frame(
-            repo_url = as.character(.ldbase_info_tbl$ldbase_url[[i]]),
-            file_name = files_i$file_name,
-            file_path = files_i$file_path,
-            file_url = files_i$file_url,
-            file_location = NA_character_,
-            file_size = NA_real_
-          )
-        })
-
-        ldbase_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(ldbase_files_df) > 0) {
-          ldbase_files_df$ext <- tolower(sub("^.*\\.", "", basename(ldbase_files_df$file_name)))
-          no_ext <- !is.na(ldbase_files_df$file_name) &
-            !grepl("\\.", basename(ldbase_files_df$file_name))
-          ldbase_files_df$ext[no_ext] <- NA_character_
-
-          ldbase_files_df <- ldbase_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          ldbase_files_df$ext <- NULL
-        } else {
-          ldbase_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% ldbase_urls] <<- conditionMessage(e)
-    })
+      ldbase_files_df <- record_files(.ldbase_info_tbl, "ldbase_url", \(d, i) list(
+        file_name = d$file_name, file_path = d$file_path, file_url = d$file_url, file_size = NA_real_))
+    }, error = fail_links(ldbase_urls))
   }
 
   ## CKAN ----
@@ -2221,41 +1867,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .ckan_info_tbl, "ckan_url")
       }
 
-      if (nrow(.ckan_info_tbl) > 0 && "files" %in% names(.ckan_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.ckan_info_tbl)), function(i) {
-          files_i <- .ckan_info_tbl$files[[i]]
-          if (is.null(files_i) || !nrow(files_i)) return(NULL)
-          data.frame(
-            repo_url = as.character(.ckan_info_tbl$ckan_url[[i]]),
-            file_name = files_i$file_name,
-            file_path = files_i$file_path,
-            file_url = files_i$file_url,
-            file_location = NA_character_,
-            file_size = files_i$file_size
-          )
-        })
-
-        ckan_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(ckan_files_df) > 0) {
-          ckan_files_df$ext <- tolower(sub("^.*\\.", "", basename(ckan_files_df$file_name)))
-          no_ext <- !is.na(ckan_files_df$file_name) &
-            !grepl("\\.", basename(ckan_files_df$file_name))
-          ckan_files_df$ext[no_ext] <- NA_character_
-
-          ckan_files_df <- ckan_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          ckan_files_df$ext <- NULL
-        } else {
-          ckan_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% ckan_urls] <<- conditionMessage(e)
-    })
+      ckan_files_df <- record_files(.ckan_info_tbl, "ckan_url", \(d, i) list(
+        file_name = d$file_name, file_path = d$file_path, file_url = d$file_url, file_size = d$file_size))
+    }, error = fail_links(ckan_urls))
   }
 
   ## The publisher's supplementary files ----
@@ -2300,9 +1914,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         seq_meta_df <- meta_rows(.seq_info_tbl, "seq_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url, .seq_info_tbl, "seq_url")
       }
-    }, error = \(e) {
-      repos$repo_error[repos$repo_url %in% seq_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(seq_urls))
   }
 
   ## CRAN ----
@@ -2318,9 +1930,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         cran_meta_df <- meta_rows(cran_info_all, "cran_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url, cran_info_all, "cran_url")
       }
-    }, error = \(e) {
-      repos$repo_error[repos$repo_url %in% cran_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(cran_urls))
   }
 
   ## ICPSR and openICPSR ----
@@ -2337,9 +1947,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         icpsr_meta_df <- meta_rows(icpsr_info_all, "icpsr_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url, icpsr_info_all, "icpsr_url")
       }
-    }, error = \(e) {
-      repos$repo_error[repos$repo_url %in% icpsr_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(icpsr_urls))
   }
 
   ## Local files ----
