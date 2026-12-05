@@ -561,7 +561,7 @@
                  "table_count", "ref_count", "page_count"),
     funding = "recipients",
     bib = "relation",
-    figure = "alt_text",
+    figure = c("alt_text", "image_file"),
     table = "header_rows"
   ),
   tables = "related"
