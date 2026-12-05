@@ -188,17 +188,6 @@
   length(grps) >= 1 && mean(.mplus_is_numlike(grps)) < 0.5
 }
 
-# A bare group-label line inside a "MODEL RESULTS"-style table: no digits at
-# all (a real data row always has numbers), not blank. Confirmed against real
-# files: "Within Level", "Between Level", " IW       |", " SW       WITH",
-# " Variances", " Residual Variances", " IB         ON", "STDYX
-# Standardization" all have this shape -- Mplus's way of tagging which
-# parameter block the rows underneath belong to.
-.mplus_is_group_label <- function(ln) {
-  tl <- trimws(ln)
-  nzchar(tl) && !grepl("[0-9]", tl)
-}
-
 # A "MODEL RESULTS"-style header line: Mplus draws these result-table column
 # headers from a small, fixed, documented vocabulary of statistic names --
 # "Estimate", "S.E.", "Est./S.E.", "P-Value" (optionally split onto a leading

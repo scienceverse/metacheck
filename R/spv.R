@@ -112,9 +112,7 @@
 .spvbin_read_int16 <- function(cur) .spvbin_read_int(cur, 2L, endian = "little")
 .spvbin_read_int32 <- function(cur) .spvbin_read_int(cur, 4L, endian = "little")
 .spvbin_read_int64 <- function(cur) .spvbin_read_int(cur, 8L, endian = "little")
-.spvbin_read_be16  <- function(cur) .spvbin_read_int(cur, 2L, endian = "big")
 .spvbin_read_be32  <- function(cur) .spvbin_read_int(cur, 4L, endian = "big")
-.spvbin_read_be64  <- function(cur) .spvbin_read_int(cur, 8L, endian = "big")
 
 .spvbin_read_double <- function(cur) {
   r <- .spvbin_read_bytes(cur, 8L)
@@ -132,8 +130,8 @@
 # fixed encoding — see spvlb_table_get_encoding() in spv-light-decoder.c; this
 # reader returns raw bytes as a latin1 string and callers re-encode once the
 # table's declared charset is known, mirroring to_utf8() in the C source).
-# bestring is identical but with a BIG-endian length prefix (used in the
-# TableSettings/Formats section of the light-binary grammar).
+# With `be = TRUE` the length prefix is BIG-endian (the grammar's "bestring",
+# used in its TableSettings/Formats section).
 .spvbin_read_string_ <- function(cur, be = FALSE) {
   len <- if (be) .spvbin_read_be32(cur) else .spvbin_read_int32(cur)
   cur <- len$cur
@@ -142,7 +140,6 @@
   list(value = rawToChar(r$value, multiple = FALSE), cur = r$cur)
 }
 .spvbin_read_string   <- function(cur) .spvbin_read_string_(cur, be = FALSE)
-.spvbin_read_bestring <- function(cur) .spvbin_read_string_(cur, be = TRUE)
 
 # Matches literal marker byte(s) from the grammar (e.g. the `01`, `00`, `31`,
 # `58` tokens). Returns TRUE/advances on match, FALSE/cursor-unchanged
@@ -156,7 +153,6 @@
   cur$pos <- cur$pos + n
   list(matched = TRUE, cur = cur)
 }
-.spvbin_match_byte <- function(cur, byte) .spvbin_match_bytes(cur, byte)
 
 .spvbin_expect_bytes <- function(cur, bytes, what = NULL) {
   r <- .spvbin_match_bytes(cur, bytes)
@@ -2166,6 +2162,10 @@ export_spv_html <- function(path, out = NULL) {
   data_uri <- paste0("data:image/png;base64,", base64enc::base64encode(png_path))
   sprintf('<img src="%s" alt="chart" style="max-width: 100%%;">', data_uri)
 }
+
+# A value cell is shown rounded to 3 decimal places by .stat_display_value(),
+# and text is made safe for HTML by .stat_html_escape() (both in
+# R/stat_helpers.R; this file had copies of them under .spv_ names).
 
 # One decoded .spv table (import_spv()'s long/tidy shape: one row per cell,
 # one column per row/column/layer dimension holding that cell's category

@@ -60,3 +60,31 @@ test_that("R code in a chart's fitted line is not run (S-1)", {
   expect_null(guide("get('system')('whoami')"))
   expect_null(guide("y + 1"))
 })
+
+test_that("the HTML pages of Stata, Mplus and SPSS output are written with escaped text (X-1b)", {
+  # the pages used a copy of .stat_html_escape() and of .stat_display_value()
+  # under .spv_ names; the copies are removed
+  dir <- withr::local_tempdir()
+  smcl <- file.path(dir, "a.smcl")
+  writeLines(c("{smcl}", "{com}. regress price mpg if price < 5000 & mpg > 20", "",
+               "{txt}      Source {c |}       SS           df       MS      Number of obs   ={res}        74",
+               "{txt}{hline 13}{c +}{hline 34}   F(1, 72)        = {res}    20.26", ""), smcl)
+  html <- paste(readLines(export_stata_smcl_html(smcl, file.path(dir, "a.html"))), collapse = "\n")
+  expect_match(html, "price &lt; 5000 &amp; mpg &gt; 20", fixed = TRUE)
+  out <- file.path(dir, "m.out")
+  writeLines(c("Mplus VERSION 8.8", "", "INPUT INSTRUCTIONS", "", "  MODEL: f BY y1 y2;", "", "MODEL RESULTS", "",
+               "                                                    Two-Tailed",
+               "                    Estimate       S.E.  Est./S.E.    P-Value", "",
+               " F        BY",
+               "    Y1                 0.900      0.100      9.000      0.000",
+               "    Y2                 0.832      0.093      8.946      0.000", ""), out)
+  html <- paste(readLines(export_mplus_html(out, file.path(dir, "m.html"))), collapse = "\n")
+  expect_match(html, "0.832", fixed = TRUE)
+  # an SPSS table: the header is escaped, a value is shown with 3 decimals
+  df <- structure(data.frame(Statistics = c("t", "Sig. <2-tailed>"), value = c("2.31456789", "0.026")),
+                  spv_row_dims = character(0), spv_col_dims = "Statistics")
+  html <- paste(.spv_table_html(df), collapse = "\n")
+  expect_match(html, "Sig. &lt;2-tailed&gt;", fixed = TRUE)
+  expect_match(html, "2.315", fixed = TRUE)
+  expect_false(grepl("2.31456789", html, fixed = TRUE))
+})
