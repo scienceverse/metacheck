@@ -3968,19 +3968,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   stem[is_init] <- basename(dirname(paths[is_init]))
   # the module names each file imports: "a.b.c" gives a, b and c; "from . import
   # x" gives x
-  imports <- lapply(code_text_list, function(txt) {
-    txt <- txt[!grepl("^\\s*#", txt)]
-    m1 <- regmatches(txt, regexec("^\\s*import\\s+([A-Za-z0-9_., ]+)", txt))
-    m2 <- regmatches(txt, regexec("^\\s*from\\s+([A-Za-z0-9_.]+)\\s+import\\s+([A-Za-z0-9_, ()*]+)", txt))
-    names1 <- unlist(lapply(m1, function(m) if (length(m) > 1) trimws(sub("\\s+as\\s+.*$", "", strsplit(m[[2]], ",")[[1]])) else NULL))
-    names2 <- unlist(lapply(m2, function(m) {
-      if (length(m) < 3) return(NULL)
-      c(m[[2]], paste0(m[[2]], ".", trimws(sub("\\s+as\\s+.*$", "", strsplit(gsub("[()]", "", m[[3]]), ",")[[1]]))))
-    }))
-    found <- as.character(c(names1, names2))
-    if (!length(found)) return(character(0))
-    unique(unlist(strsplit(found, ".", fixed = TRUE)))
-  })
+  imports <- .repro_py_import_names(code_text_list)
   is_main <- vapply(code_text_list, function(txt) {
     any(grepl("^\\s*if\\s+__name__\\s*==\\s*['\"]__main__['\"]", txt))
   }, logical(1))
