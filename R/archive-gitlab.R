@@ -391,54 +391,22 @@ gitlab_tree_files <- function(repo) {
   is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
   link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
   blobs <- blobs[!is_link]
-  n_files <- length(blobs)
-
   # ── 3. Build file data.frame ─────────────────────────────────────────────────
-  if (n_files == 0) {
-    files_df <- data.frame(
-      repo = character(0), clean_repo = character(0), name = character(0),
-      path = character(0), download_url = character(0), size = numeric(0),
-      type = character(0), stringsAsFactors = FALSE)
-  } else {
-    # %empty_or% (not %||%) because a field can come back as a length-zero
-    # value rather than NULL; vapply(..., character(1)) requires exactly
-    # length 1 from every call.
-    paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
-    raw_base <- sprintf("https://gitlab.com/%s/-/raw/%s/",
-                        clean_repo, utils::URLencode(default_branch))
-    # each part of the path encoded (a space, "#", "?", "%" or "+" in a
-    # folder or file name), the slashes kept; `path` and `name` stay as they
-    # are, as the cache's file names and the paths a paper's code reads are
-    # built from them. Unencoded, curl refused every address with a space,
-    # and 184 files of one OSF project's GitHub storage were lost (#667).
-    enc_paths <- vapply(strsplit(paths, "/", fixed = TRUE),
-                        \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
-    files_df <- data.frame(
-      repo         = repo,
-      clean_repo   = clean_repo,
-      name         = basename(paths),
-      path         = paths,
-      download_url = paste0(raw_base, enc_paths),
-      size         = NA_real_,
-      ft           = "file",
-      stringsAsFactors = FALSE)
-
-    # Backfill file size via one batched GraphQL query (confirmed live: the
-    # REST tree listing has no size field, but
-    # repository.blobs(paths: [...]) returns it for a batch of paths in a
-    # single request). Batched in groups, since a very large repository's
-    # full path list could otherwise make one oversized request.
-    sizes <- .gitlab_blob_sizes(clean_repo, paths)
-    if (length(sizes) > 0) {
-      files_df$size <- unname(sizes[files_df$path])
-    }
-
-    files_df$ext  <- tolower(tools::file_ext(files_df$name))
-    files_df      <- dplyr::left_join(files_df, metacheck::file_types, by = "ext")
-    files_df$type[is.na(files_df$type)] <- files_df$ft[is.na(files_df$type)]
-    files_df$ft   <- NULL
-    files_df$ext  <- NULL
-  }
+  # %empty_or% (not %||%) because a field can come back as a length-zero
+  # value rather than NULL; vapply(..., character(1)) requires exactly
+  # length 1 from every call.
+  paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
+  # File size via one batched GraphQL query (confirmed live: the REST tree
+  # listing has no size field, but repository.blobs(paths: [...]) returns it
+  # for a batch of paths in a single request). Batched in groups, since a
+  # very large repository's full path list could otherwise make one
+  # oversized request. No request is made when there are no files.
+  sizes <- .gitlab_blob_sizes(clean_repo, paths)
+  files_df <- .tree_files_table(
+    repo, clean_repo, paths,
+    raw_base = sprintf("https://gitlab.com/%s/-/raw/%s/",
+                       clean_repo, utils::URLencode(default_branch)),
+    size = if (length(sizes) > 0) unname(sizes[paths]) else NA_real_)
 
   links <- if (length(link_paths)) {
     enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),

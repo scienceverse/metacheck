@@ -563,43 +563,16 @@ github_tree_files <- function(repo) {
   is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
   link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
   blobs   <- blobs[!is_link]
-  n_files <- length(blobs)
-
   # ── 3. Build file data.frame ─────────────────────────────────────────────────
   # %empty_or% (not %||%) because a field can come back as a length-zero
   # value rather than NULL; vapply(..., character(1)/numeric(1)) requires
   # exactly length 1 from every call.
   paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
-  if (n_files == 0) {
-    files_df <- data.frame(
-      repo = character(0), clean_repo = character(0), name = character(0),
-      path = character(0), download_url = character(0), size = numeric(0),
-      type = character(0), stringsAsFactors = FALSE)
-  } else {
-    raw_base <- sprintf("https://raw.githubusercontent.com/%s/%s/",
-                        clean_repo, default_branch)
-    # each part of the path encoded (a space, "#", "?", "%" or "+" in a
-    # folder or file name), the slashes kept; `path` and `name` stay as they
-    # are, as the cache's file names and the paths a paper's code reads are
-    # built from them. Unencoded, curl refused every address with a space,
-    # and 184 files of one OSF project's GitHub storage were lost (#667).
-    enc_paths <- vapply(strsplit(paths, "/", fixed = TRUE),
-                        \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
-    files_df <- data.frame(
-      repo         = repo,
-      clean_repo   = clean_repo,
-      name         = basename(paths),
-      path         = paths,
-      download_url = paste0(raw_base, enc_paths),
-      size         = vapply(blobs, \(x) x$size %empty_or% NA_real_, numeric(1)),
-      ft           = "file",
-      stringsAsFactors = FALSE)
-    files_df$ext  <- tolower(tools::file_ext(files_df$name))
-    files_df      <- dplyr::left_join(files_df, metacheck::file_types, by = "ext")
-    files_df$type[is.na(files_df$type)] <- files_df$ft[is.na(files_df$type)]
-    files_df$ft   <- NULL
-    files_df$ext  <- NULL
-  }
+  files_df <- .tree_files_table(
+    repo, clean_repo, paths,
+    raw_base = sprintf("https://raw.githubusercontent.com/%s/%s/",
+                       clean_repo, default_branch),
+    size = vapply(blobs, \(x) x$size %empty_or% NA_real_, numeric(1)))
 
   links <- if (length(link_paths)) {
     enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
@@ -613,6 +586,40 @@ github_tree_files <- function(repo) {
   list(gated = FALSE, reason = NA_character_,
        files = files_df, default_branch = default_branch, license = license, info = info,
        links = links)
+}
+
+# The table of files of a GitHub or GitLab tree listing: repo, clean_repo,
+# name, path, download_url, size and type (from metacheck::file_types, "file"
+# for an extension that is not in it). `paths` are the files' paths,
+# `raw_base` the address their paths are added to, `size` their sizes.
+.tree_files_table <- function(repo, clean_repo, paths, raw_base, size = NA_real_) {
+  if (length(paths) == 0) {
+    return(data.frame(
+      repo = character(0), clean_repo = character(0), name = character(0),
+      path = character(0), download_url = character(0), size = numeric(0),
+      type = character(0)))
+  }
+  # each part of the path encoded (a space, "#", "?", "%" or "+" in a
+  # folder or file name), the slashes kept; `path` and `name` stay as they
+  # are, as the cache's file names and the paths a paper's code reads are
+  # built from them. Unencoded, curl refused every address with a space,
+  # and 184 files of one OSF project's GitHub storage were lost (#667).
+  enc_paths <- vapply(strsplit(paths, "/", fixed = TRUE),
+                      \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
+  files_df <- data.frame(
+    repo = repo,
+    clean_repo = clean_repo,
+    name = basename(paths),
+    path = paths,
+    download_url = paste0(raw_base, enc_paths),
+    size = size,
+    ft = "file")
+  files_df$ext <- tolower(tools::file_ext(files_df$name))
+  files_df <- dplyr::left_join(files_df, metacheck::file_types, by = "ext")
+  files_df$type[is.na(files_df$type)] <- files_df$ft[is.na(files_df$type)]
+  files_df$ft <- NULL
+  files_df$ext <- NULL
+  files_df
 }
 
 # The symbolic links of a repository listing, as a data frame: path, target
