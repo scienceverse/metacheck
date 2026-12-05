@@ -924,19 +924,33 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
 #' is collection-level (root, singular), never assigned to a single study.
 #'
 #' @param file_name a character vector of file names (basenames)
+#' @param data_type the type of each file as `data_classify_files()` gave it
+#'   with the folder path, so that the role agrees with it; `NULL` (the
+#'   default) classifies the files here, by their names alone
 #'
 #' @returns a character vector: `"readme"`, `"license"`, `"codebook"`,
 #'   `"supplemental"`, or `NA` for files that are not
 #'   `data_type == "documentation"`.
 #' @keywords internal
-.data_doc_role <- function(file_name) {
+.data_doc_role <- function(file_name, data_type = NULL) {
   n <- length(file_name)
   if (n == 0) return(character(0))
 
-  is_doc <- data_classify_files(file_name) == "documentation"
+  # The caller's classification when it has one: classifying again here, by
+  # the name without the folder, took most of this function's time and could
+  # contradict it ("Materials/notes.pdf" is materials, "notes.pdf" alone is
+  # documentation).
+  is_doc <- (data_type %||% data_classify_files(file_name)) %in% "documentation"
   cat_raw <- file_category(file_name)$file_category
   ext <- tolower(tools::file_ext(file_name))
   base <- basename(file_name)
+  # A "Data description" file is the README by its name, in whatever folder it
+  # lies (see below), so for these few files the name alone still decides.
+  is_descr <- grepl("^data(set)?[ _.-]?descriptions?($|[ _.-])", tolower(base))
+  descr_doc <- is_descr & is_doc
+  if (!is.null(data_type) && any(is_descr))
+    descr_doc[is_descr] <-
+      data_classify_files(file_name[is_descr]) %in% "documentation"
 
   role <- dplyr::case_when(
     cat_raw == "readme" ~ "readme",
@@ -946,7 +960,7 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
     # description of every file) is the deposit's README under another name
     # (#487). Only a documentation file gets the role, so a
     # "data_description.csv" table is not affected.
-    is_doc & grepl("^data(set)?[ _.-]?descriptions?($|[ _.-])", tolower(base)) ~ "readme",
+    descr_doc ~ "readme",
     # A LICENSE file is collection-level, like the readme (one licence for the
     # whole deposit, not per-study), so it gets the same root placement in
     # convert_psychds()'s target_of() -- see psychds_check.R.

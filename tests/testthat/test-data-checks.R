@@ -336,6 +336,23 @@ test_that("data_classify_files classifies by name and extension", {
   expect_equal(.data_doc_role("ro-crate-metadata.json"), "readme")
 })
 
+test_that(".data_doc_role follows the type the caller gives", {
+  # by its name alone "notes.pdf" is documentation, in the folder "Materials"
+  # it is materials: the role contradicted the type of the same file
+  fn <- c("notes.pdf", "protocol.pdf", "readme.md", "codebook.xlsx",
+          "Data description.docx", "d.csv")
+  fp <- c("Materials/notes.pdf", "protocol.pdf", "readme.md", "codebook.xlsx",
+          "Materials/Data description.docx", "data/d.csv")
+  type <- data_classify_files(fn, fp)
+  expect_equal(type[1], "materials")
+  expect_equal(.data_doc_role(fn, type),
+               c(NA, "supplemental", "readme", "codebook", "readme", NA))
+  # without the type the files are classified by name, as before
+  expect_equal(.data_doc_role(fn),
+               c("supplemental", "supplemental", "readme", "codebook", "readme", NA))
+  expect_equal(.data_doc_role(fn, data_classify_files(fn)), .data_doc_role(fn))
+})
+
 test_that("data_classify_files recognizes domain data formats by extension alone (issue #441)", {
   # ESRI Shapefile components, GeoPackage, phylogenetic trees, mass
   # spectrometry, and 3D scan data previously had no Tier-1 (extension-only)

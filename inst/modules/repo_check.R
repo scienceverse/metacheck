@@ -2707,7 +2707,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   all_files$data_type <- data_classify_files(all_files$file_name,
                                              all_files$file_path,
                                              group = all_files$repo_url)
-  all_files$doc_role  <- .data_doc_role(all_files$file_name)
+  all_files$doc_role  <- .data_doc_role(all_files$file_name,
+                                        all_files$data_type)
   # what each file is for the counts per repository and the archive advice:
   # the same classification, so the two parts of the report agree (#648, K8d)
   all_files$file_kind <- .repo_file_kind(all_files$file_name, all_files$data_type,

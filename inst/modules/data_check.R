@@ -396,7 +396,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # Fine-grained documentation role (readme / codebook / supplemental), NA for
   # non-documentation rows. Drives root-vs-per-study placement (readme is
   # collection-level) and which files codebook_check parses.
-  all_files$doc_role <- .data_doc_role(all_files$file_name)
+  all_files$doc_role <- .data_doc_role(all_files$file_name, all_files$data_type)
   ext <- tolower(tools::file_ext(all_files$file_name))
   all_files$data_format <- ifelse(all_files$data_type == "data",
                                   data_format(ext), NA_character_)
