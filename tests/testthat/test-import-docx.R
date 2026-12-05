@@ -79,6 +79,17 @@ test_that(".docx_starts_bibliography and .docx_strip_bibliography", {
   expect_match(.word_inline(ps[[1]]), "Some text")
 })
 
+test_that(".docx_refs_deduplicate: references without DOI and title are merged only when they are the same", {
+  ref <- function(source = NA_character_, title = NA_character_, year = NA_character_, doi = NA_character_) {
+    list(authors = list(), title = title, source = source, year = year, doi = doi)
+  }
+  refs <- list(ref("Report one"), ref("Report two"), ref("Report one"),
+               ref(title = "Same", year = "2000"), ref("Elsewhere", title = " same", year = "2000"),
+               ref(title = "A", doi = "10.1/X"), ref(title = "B", doi = "10.1/x"))
+  kept <- .docx_refs_deduplicate(refs)
+  expect_equal(vapply(kept, \(r) r$source %NA% r$title, ""), c("Report one", "Report two", "Same", "A"))
+})
+
 test_that("text after a rendered bibliography stays in the paper", {
   # the bibliography field opens in the first reference's paragraph and
   # closes in the last; a web address inside it is a field of its own
