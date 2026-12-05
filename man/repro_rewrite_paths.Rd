@@ -10,7 +10,8 @@ repro_rewrite_paths(
   plan,
   lang = "R",
   structure_df = NULL,
-  script_path = NULL
+  script_path = NULL,
+  plan_sources = NULL
 )
 }
 \arguments{
@@ -40,6 +41,11 @@ several files share the name a reference gives, the one the reference
 names counted from the script's own folder or a folder above it
 (\code{current_path} in \code{plan}) is the file it means. \code{NULL} (default) skips
 this; the folders in the reference's own path still count.}
+
+\item{plan_sources}{optional: the file on disk of each row of \code{plan}, as
+worked out from \code{plan} and \code{structure_df}. A caller that rewrites many
+scripts against one plan gives it, so that the files are looked up on
+disk once and not again for every script. \code{NULL} (default) looks them up.}
 }
 \value{
 a data frame with one row per referenced path, columns \code{ref} (the

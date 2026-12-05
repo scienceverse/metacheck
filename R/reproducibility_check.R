@@ -729,6 +729,10 @@ repro_dependencies <- function(code_text, lang = "R") {
 #'   names counted from the script's own folder or a folder above it
 #'   (`current_path` in `plan`) is the file it means. `NULL` (default) skips
 #'   this; the folders in the reference's own path still count.
+#' @param plan_sources optional: the file on disk of each row of `plan`, as
+#'   worked out from `plan` and `structure_df`. A caller that rewrites many
+#'   scripts against one plan gives it, so that the files are looked up on
+#'   disk once and not again for every script. `NULL` (default) looks them up.
 #'
 #' @returns a data frame with one row per referenced path, columns `ref` (the
 #'   path as written, or the full call text when `is_call`), `basename`,
@@ -752,7 +756,8 @@ repro_dependencies <- function(code_text, lang = "R") {
 #' code_text <- c('d <- read.csv("data/demographics.csv")')
 #' repro_rewrite_paths(code_text, "ex1/analysis.R", plan)
 repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
-                                structure_df = NULL, script_path = NULL) {
+                                structure_df = NULL, script_path = NULL,
+                                plan_sources = NULL) {
   empty <- data.frame(ref = character(0), basename = character(0),
                       matched = logical(0), target = character(0),
                       ambiguous = logical(0), n_candidates = integer(0),
@@ -835,9 +840,10 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # for the content-hash mirror collapsing below. Only built when
   # structure_df was supplied; NA everywhere otherwise (skips collapsing
   # entirely, same as before this was added).
-  plan_source_path <- if (!is.null(structure_df) &&
-                          all(c("file_name", "file_location") %in% names(structure_df)))
-    .repro_plan_sources(plan, structure_df) else rep(NA_character_, nrow(plan))
+  plan_source_path <- if (length(plan_sources) == nrow(plan)) plan_sources else
+    if (!is.null(structure_df) &&
+        all(c("file_name", "file_location") %in% names(structure_df)))
+      .repro_plan_sources(plan, structure_df) else rep(NA_character_, nrow(plan))
   # Checksums only of the candidates that are compared, when they are compared,
   # and kept for the session (see .repro_md5()): all files of the plan were
   # hashed for every script, which in 10.1111/2041-210X.13798 (12064 files, 281
@@ -3258,9 +3264,15 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   io <- repro_file_io(code_text_list, lang)
   if (identical(lang, "R")) io$file_path <- .repro_order_path(files)
   script_paths <- .repro_script_path(files)
+  # each plan file's place on disk, looked up once for all scripts
+  plan_sources <- if (n > 0 && !is.null(plan) && nrow(plan) > 0 && !is.null(structure_df) &&
+                      all(c("file_name", "target_path") %in% names(plan)) &&
+                      all(c("file_name", "file_location") %in% names(structure_df)))
+    .repro_plan_sources(plan, structure_df) else NULL
   rewrite_list <- lapply(seq_len(n), function(i)
     repro_rewrite_paths(code_text_list[[i]], files$file_name[i], plan, lang,
-                        structure_df = structure_df, script_path = script_paths[i]))
+                        structure_df = structure_df, script_path = script_paths[i],
+                        plan_sources = plan_sources))
   names(rewrite_list) <- files$file_name
   order_tbl <- repro_run_order(io)
   script_places <- .repro_script_places(files)
