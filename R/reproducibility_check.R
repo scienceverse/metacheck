@@ -89,9 +89,12 @@ repro_dependencies <- function(code_text, lang = "R") {
                          "groundhog\\.library\\s*\\(\\s*(?:pkg\\s*=\\s*)?['\"]([\\w.-]+/[^'\"]+)['\"]")
     gh_hog <- regmatches(joined, gregexpr(gh_hog_pat, joined, perl = TRUE))[[1]]
     gh_refs <- c(gh_refs, sub(gh_hog_pat, "\\1\\2", gh_hog, perl = TRUE))
-    # repo basename (drop owner and @ref) is the installed package name
-    gh_pkg  <- sub("@.*$", "", basename(gh_refs))
-    url_pkg <- sub("[_.].*$", "", basename(url_refs))   # pkg_1.0.tar.gz -> pkg
+    # the repository (after the owner, before a subfolder, @ref or #pull) is the
+    # installed package name; a branch may hold a "/" itself
+    gh_pkg  <- vapply(strsplit(sub("[@#].*$", "", gh_refs), "/", fixed = TRUE),
+                      function(p) p[min(2L, length(p))], character(1))
+    # pkg_1.0.tar.gz -> pkg; a package name may hold a "."
+    url_pkg <- sub("(_[0-9][^/]*)?\\.(tar\\.gz|tgz|tar\\.bz2|zip)$", "", basename(url_refs))
 
     base_pkgs <- .repro_base_packages()
     bioc_pkgs <- .repro_bioc_packages()

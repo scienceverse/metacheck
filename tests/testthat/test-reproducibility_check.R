@@ -64,6 +64,20 @@ test_that("repro_dependencies tags a URL source", {
   expect_equal(pk$source, "url")
 })
 
+test_that("repro_dependencies reads the package name of a URL or GitHub source with a dot, a branch with a slash or a subfolder", {
+  # data.table_1.14.0.tar.gz was read as "data", rstudio/gt@feature/x as "x" and
+  # dmlc/xgboost/R-package as "R-package", so the package stayed "cran"
+  code <- c("library(data.table)", "library(gt)", "library(xgboost)",
+            'install.packages("https://example.org/src/contrib/data.table_1.14.0.tar.gz")',
+            "remotes::install_github('rstudio/gt@feature/x')",
+            "remotes::install_github('dmlc/xgboost/R-package')")
+  deps <- repro_dependencies(code)
+  expect_equal(deps$source[deps$package == "data.table"], "url")
+  expect_equal(deps$source[deps$package == "gt"], "github")
+  expect_equal(deps$ref[deps$package == "gt"], "rstudio/gt@feature/x")
+  expect_equal(deps$source[deps$package == "xgboost"], "github")
+})
+
 test_that("repro_dependencies pools a list of files, preferring github over cran for the same package", {
   # both lines in the SAME file: the github retag only applies within one
   # file's own text (each list element is pooled as a whole, then
