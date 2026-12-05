@@ -148,10 +148,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   current_path <- plan_table$current_path
   target_path  <- plan_table$target_path
-  is_excluded  <- plan_table$status == "excluded"
   misplaced    <- plan_table$status == "move"
-  needs_convert    <- plan_table$convert
-  original_target  <- plan_table$original_target
   doc_role <- if ("doc_role" %in% names(structure_df))
     structure_df$doc_role else rep(NA_character_, nrow(structure_df))
   groups   <- plan_table$group
@@ -351,29 +348,11 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     misplaced_n         = n_misplaced
   )
 
-  # referenced_by: which OTHER studies reuse this file (cross-study reuse via
-  # a script's own read/write references — see data_group_llm()). A plain list
-  # column so convert_psychds() can write a reference into each of those
-  # studies' own metadata instead of copying the file (see
-  # .psychds_dataset_description() / .psychds_rocrate_json()).
-  plan_table <- data.frame(
-    file_name       = structure_df$file_name,
-    data_type       = structure_df$data_type,
-    group           = groups,
-    current_path    = current_path,
-    target_path     = target_path,
-    # `excluded` = a data_type target_of() could not map (should not occur in
-    # practice; see the comment above is_excluded).
-    status          = ifelse(is_excluded, "excluded",
-                             ifelse(misplaced, "move", "present")),
-    # convert = TRUE → converter writes a real CSV at target_path from the
-    # read data; original_target = where to also copy the untouched original.
-    convert         = needs_convert,
-    original_target = original_target
-  )
-  plan_table$referenced_by <- if ("referenced_by" %in% names(structure_df))
-    structure_df$referenced_by else vector("list", n_files)
-
+  # The table is the plan as psychds_file_plan() gave it (plan_table, above),
+  # with its `referenced_by` column: which OTHER studies reuse a file, so that
+  # convert_psychds() can write a reference into each of those studies' own
+  # metadata instead of copying the file. It was built a second time here,
+  # column for column, which undid the plan's repair of a missing file name.
   list(
     table = plan_table,
     summary_table = summary_table,

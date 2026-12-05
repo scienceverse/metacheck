@@ -23,6 +23,21 @@ test_that("psychds_check draws its tree when a file has neither name nor path (K
   expect_equal(mod$psychds_tree_html(nodes[2:3, ]), "")
 })
 
+test_that("psychds_check returns the plan of psychds_file_plan(), with a missing file name taken from the path (K-14)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  utils::write.csv(data.frame(id = 1:5, x = 1:5), file.path(d, "data", "s1.csv"), row.names = FALSE)
+  writeLines("x <- 1", file.path(d, "analysis.R"))
+  dc <- suppressWarnings(module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE))
+  i <- which(dc$structure$file_name == "analysis.R")
+  dc$structure$file_name[i] <- NA
+  mo <- suppressWarnings(module_run(dc, "psychds_check"))
+  # the module built the table a second time, with the name still missing
+  expect_equal(mo$table$file_name[i], "analysis.R")
+  expect_equal(mo$table, psychds_file_plan(dc$structure, dc$group_no_evidence)$table)
+})
+
 test_that("psychds_file_plan puts a README in a subfolder in documentation/, named after the folder", {
   # every README went to the top, where they replaced each other
   s <- data.frame(file_name = c("README", "README", "README.md", "README", "README"),
