@@ -2010,3 +2010,61 @@ test_that(".download_zip_to_cache() gives each row the file of its own path in t
   expect_equal(is.na(out$file_location), c(FALSE, FALSE, FALSE, TRUE, FALSE, TRUE))
   expect_equal(readLines(out$file_location[5]), "c")
 })
+
+test_that("the archive of a whole repository is judged from its whole listing, not from the files still wanted", {
+  mb <- 1024^2
+  asked <- character(0)
+  local_mocked_bindings(
+    .download_zip_to_cache = function(files, row_idx, zip_url, ...) {
+      asked <<- c(asked, zip_url)
+      files
+    },
+    .download_one = function(url, dest, ...) "not downloaded in this test",
+    .package = "metacheck"
+  )
+  run <- function(wanted, listing) {
+    asked <<- character(0)
+    unlink(metacheck:::.repo_cache_subdir(listing$repo_url[1]), recursive = TRUE)
+    msgs <- character(0)
+    withCallingHandlers(
+      suppressWarnings(download_repo_files(wanted, repo_listing = listing)),
+      message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
+    msgs
+  }
+  big <- function(repo, base) {
+    x <- data.frame(repo_url = repo, file_name = c("analysis.R", sprintf("img%03d.tif", 1:499)),
+                    file_path = c("analysis.R", sprintf("raw/img%03d.tif", 1:499)),
+                    file_size = c(2000, rep(900 * mb / 499, 499)))
+    x$file_url <- paste0(base, x$file_path)
+    x
+  }
+
+  # GitHub and GitLab: 1 small script wanted of 500 files (900 MB): the
+  # whole archive was requested
+  gh <- big("https://github.com/lab/bigrepo-d11", "https://raw.githubusercontent.com/lab/bigrepo-d11/main/")
+  msgs <- run(gh[1, ], gh)
+  expect_length(asked, 0)
+  expect_match(msgs[1], "the archive holds 500 files (900 MB) for 1 wanted", fixed = TRUE)
+  gl <- big("https://gitlab.com/lab/bigrepo-d11", "https://gitlab.com/lab/bigrepo-d11/-/raw/main/")
+  msgs <- run(gl[1, ], gl)
+  expect_length(asked, 0)
+  # the whole repository wanted: its archive, as before
+  small <- gh[1:20, ]
+  small$file_size <- 2000
+  run(small, small)
+  expect_equal(asked, "https://api.github.com/repos/lab/bigrepo-d11/zipball")
+  # most of a repository wanted: its archive
+  run(small[1:15, ], small)
+  expect_length(asked, 1)
+
+  # Dryad: 13 files wanted of a dataset of 1,000, which "dataset holds N
+  # files for M wanted" was written for and could never say
+  dr <- data.frame(repo_url = "https://doi.org/10.5061/dryad.d11test01",
+                   file_name = c(sprintf("s%02d.R", 1:13), sprintf("scan%03d.nii", 1:987)),
+                   file_size = 2000)
+  dr$file_path <- dr$file_name
+  dr$file_url <- sprintf("https://datadryad.org/api/v2/files/%d/download", seq_len(nrow(dr)))
+  msgs <- run(dr[1:13, ], dr)
+  expect_length(asked, 0)
+  expect_match(msgs[1], "dataset holds 1000 files for 13 wanted", fixed = TRUE)
+})

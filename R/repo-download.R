@@ -2735,10 +2735,13 @@ download_repo_files <- function(files,
     # observed-behaviour-driven adjustment, not a re-run of that sweep.
     dryad_few <- function(repo, ridx) {
       n_wanted <- length(ridx)
+      # Counted in the repository's whole listing: `files` is often only the
+      # part still wanted, and counted there, "dataset holds N files for M
+      # wanted" could never be true.
       # na.rm: a row without a repo_url made this NA, and with 13-50 wanted
       # files the if() below stopped with "missing value where TRUE/FALSE
       # needed" (U74)
-      record_n <- sum(files$repo_url == repo, na.rm = TRUE)
+      record_n <- sum(listing$repo_url == repo, na.rm = TRUE)
       if (n_wanted <= 12L)
         return(sprintf("only %d file%s wanted -- Dryad's zip quota (100/day) is 5x stricter than its per-file quota (500/day), not worth spending on a small dataset",
                        n_wanted, plural(n_wanted)))
@@ -2746,6 +2749,24 @@ download_repo_files <- function(files,
         return(sprintf("dataset holds %d files for %d wanted (>2x) and wanted <= 50",
                        record_n, n_wanted))
       NA_character_
+    }
+
+    # Whether the archive of a whole GitHub or GitLab repository is worth it
+    # for the files wanted, by the rule the storages of an OSF project follow
+    # (.archive_worth_it(), #675, #679): enough of the repository's files
+    # wanted, and not much more data than they hold. Returns the reason not to
+    # take the archive, or NA. Without it, one script of 2,000 bytes wanted
+    # from a repository of 5,000 files (900 MB) fetched the whole archive.
+    few_wanted <- function(repo, ridx) {
+      n_wanted <- length(ridx)
+      record_n <- sum(listing$repo_url == repo, na.rm = TRUE)
+      wanted_bytes <- sum(as.numeric(files$file_size[ridx]), na.rm = TRUE)
+      archive_bytes <- .archive_size_estimate(listing, repo)
+      if (.archive_worth_it(n_wanted, record_n, wanted_bytes, archive_bytes))
+        return(NA_character_)
+      sprintf("the archive holds %s files (%s MB) for %d wanted (%s MB)",
+              format(record_n, big.mark = ","), format(round(archive_bytes / mb, 1)),
+              n_wanted, format(round(wanted_bytes / mb, 1)))
     }
 
     # The repositories fetched as one archive of the whole repository, tried
@@ -2775,7 +2796,7 @@ download_repo_files <- function(files,
           if (is.null(name)) NA_character_
           else sprintf("https://api.github.com/repos/%s/zipball", name)
         },
-        strip_dir = TRUE, req_func = .github_config),
+        strip_dir = TRUE, req_func = .github_config, skip_why = few_wanted),
       # GitLab: repository archive.zip
       # GitLab's archive.zip does not support HTTP Range requests (confirmed
       # live: a Range header request comes back 200, not 206, accept-ranges:
@@ -2797,7 +2818,7 @@ download_repo_files <- function(files,
         # ("namespace-project-<ref>-<sha>/..."), which must be stripped so the
         # extracted paths match the plain repo-relative paths already recorded
         # in `files` from gitlab_tree_files().
-        strip_dir = TRUE, req_func = .gitlab_config))
+        strip_dir = TRUE, req_func = .gitlab_config, skip_why = few_wanted))
     for (kind in repo_archives) {
       for (repo in unique(files$repo_url[remaining])) {
         if (is.na(repo)) next
@@ -2805,7 +2826,9 @@ download_repo_files <- function(files,
         if (is.na(zip_url)) next
         ridx <- intersect(remaining, which(files$repo_url == repo))
         if (length(ridx) == 0) next
-        skip_why <- .archive_size_refusal(.archive_size_estimate(files, repo),
+        # the archive's size from the repository's whole listing: the archive
+        # holds every file, not only the rows of `files` still wanted
+        skip_why <- .archive_size_refusal(.archive_size_estimate(listing, repo),
                                           max_download_size, mb)
         if (is.na(skip_why) && !is.null(kind$skip_why)) skip_why <- kind$skip_why(repo, ridx)
         try_archive(ridx, repo, zip_url, skip_why,
