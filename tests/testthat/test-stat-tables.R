@@ -859,3 +859,50 @@ test_that("the JSON document keeps what the long table keeps, and no more (S-14)
   expect_null(stat_output_json(list()))
   expect_null(stat_output_json(list(list(analysis = "none", title = NA, data = NULL))))
 })
+
+test_that("one table holds the keys, identifiers, labels and families of statistic names (S-13)", {
+  # the family was decided by patterns in .stat_family() alone, beside the
+  # keys of the two maps; the table states it for each key
+  v <- .STAT_VOCAB
+  expect_named(v, c("key", "pattern", "tried_on", "id", "label", "family"))
+  keys <- v[!is.na(v$key), ]
+  patterns <- v[is.na(v$key), ]
+  # a row is a key or a pattern, never both
+  expect_true(all(is.na(keys$pattern)) && all(is.na(keys$tried_on)))
+  expect_true(all(!is.na(patterns$pattern)) && all(is.na(patterns$id)) && all(!is.na(patterns$family)))
+  expect_setequal(unique(patterns$tried_on), c("as written", "without bracket"))
+
+  # each key once, with an identifier that has a label
+  expect_equal(nrow(keys), 339L)
+  expect_equal(anyDuplicated(keys$key), 0L)
+  expect_false(anyNA(keys$label))
+  stato <- startsWith(keys$id, "STATO:")
+  expect_true(all(keys$id[stato] %in% names(.STATO_LABELS)))
+  expect_true(all(sub("^mcSTAT:", "", keys$id[!stato]) %in% names(.MC_STAT_LABELS)))
+  # a key is found by exact comparison with a name in small letters, without
+  # spaces around it and without a bracket at its end
+  expect_identical(keys$key, .stato_strip_variant(gsub("[[:space:]]+", " ", tolower(trimws(keys$key)))))
+
+  # the two maps are the keys of the table, in its order
+  expect_identical(.STATO_MAP, stats::setNames(keys$id[stato], keys$key[stato]))
+  expect_identical(.MC_STAT_MAP, stats::setNames(sub("^mcSTAT:", "", keys$id[!stato]), keys$key[!stato]))
+  expect_length(.STATO_MAP, 271L)
+  expect_length(.MC_STAT_MAP, 68L)
+
+  # the families are the known ones; 198 keys have none
+  known <- c("t", "F", "chisq", "z", "p", "df", "df1", "df2", "W", "U", "Q", "d", "g", "meandiff", "median",
+             "eta2", "omega2", "or", "rb", "bf", "r", "rho", "beta", "b", "se", "mean", "sd", "n", "alpha", "rsq",
+             "ci_lower", "ci_upper", "ci")
+  expect_true(all(v$family %in% c(known, NA)))
+  expect_equal(sum(is.na(keys$family)), 198L)
+
+  row <- function(k) unlist(keys[keys$key == k, c("id", "label", "family")], use.names = FALSE)
+  expect_equal(row("t"), c("STATO:0000176", "t-statistic", "t"))
+  expect_equal(row("sig. (2-tailed)"), c("STATO:0000700", "p-value", NA))
+  expect_equal(row("mean difference"), c("mcSTAT:meanDifference", "mean difference", "meandiff"))
+  expect_equal(row("std. error mean"), c("STATO:0000037", "standard error of the mean", "se"))
+  expect_equal(row("lower bound"), c("STATO:0000196", "confidence interval", "ci_lower"))
+  expect_equal(row("df1"), c("STATO:0000498", "numerator degrees of freedom", "df1"))
+  expect_equal(row("partial eta squared"), c("mcSTAT:partialEtaSquared", "partial eta-squared", "eta2"))
+  expect_equal(row("ss"), c("mcSTAT:sumOfSquares", "sum of squares", NA))
+})

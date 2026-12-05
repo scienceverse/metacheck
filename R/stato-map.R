@@ -246,135 +246,95 @@
   "hurvichTsaiIC"          = "Hurvich-Tsai information criterion"
 )
 
-.MC_STAT_MAP <- c(
-  "ss"                      = "sumOfSquares",
-  "sum of squares"          = "sumOfSquares",
-  "sum sq"                  = "sumOfSquares",
-  "sumsq"                   = "sumOfSquares",
-  # R's anova() spellings for the same quantity.
-  "rss"                     = "sumOfSquares",
-  "sum of sq"               = "sumOfSquares",
-  "ms"                      = "meanSquare",
-  "mean square"             = "meanSquare",
-  "mean sq"                 = "meanSquare",
-  "meansq"                  = "meanSquare",
-  "parteta"                 = "partialEtaSquared",
-  "partialeta"              = "partialEtaSquared",
-  "partial eta squared"     = "partialEtaSquared",   # SPSS's own spelling
-  "etasqp"                  = "partialEtaSquared",
-  "ges"                     = "generalizedEtaSquared",
-  "etasqg"                  = "generalizedEtaSquared",
-  "md"                      = "meanDifference",
-  "mean difference"         = "meanDifference",
-  "meandiff"                = "meanDifference",
-  "median"                  = "median",
-  "med"                     = "median",
-  "quart1"                  = "quantile", "quart2" = "quantile", "quart3" = "quantile",
-  "quant1"                  = "quantile", "quant2" = "quantile", "quant3" = "quantile",
-  "quantile"                = "quantile",
-  "missing"                 = "missingCount",
-  "n_missing"               = "missingCount",
-  "system-missing"          = "missingCount",   # SPSS's own qualifier for the same count
-  "user-missing"            = "missingCount",
-  "sw"                      = "shapiroWilkW",
-  "shapiro-wilk w"          = "shapiroWilkW",
-  "chisqcorr"               = "correctedChiSquared",
-  "ar2"                     = "adjustedRSquared",
-  "adj. r\u00b2"                 = "adjustedRSquared",
-  "adjusted r\u00b2"             = "adjustedRSquared",
-  "adjusted r square"       = "adjustedRSquared",   # SPSS's own spelling
-  "adj. r-squared"          = "adjustedRSquared",   # statsmodels' .summary() spelling
-  "noncent. parameter"      = "noncentralityParameter",
-  "nagelkerke r square"     = "nagelkerkeRSquared",
-  "cox & snell r square"    = "coxSnellRSquared",
-  "cronbach's alpha"        = "cronbachsAlpha",
-  "cronbachs alpha"         = "cronbachsAlpha",   # no-apostrophe real-file spelling
-  "cronbachs alpha if item deleted" = "cronbachsAlpha",
-  "mcdonald omega"          = "mcdonaldsOmega",
-  "mcdonald omega if item deleted" = "mcdonaldsOmega",
-  "scale variance if item deleted" = "scaleVarianceIfDeleted",
-  "scale mean if item deleted"     = "scaleMeanIfDeleted",
-  "quasi likelihood under independence model criterion (qic)" = "qic",
-  "corrected quasi likelihood under independence model criterion (qicc)" = "qic",
-  "bias"                    = "bootstrapBias",   # already Bootstrap-prefix-stripped
-  "tolerance"               = "tolerance",
-  "vif"                     = "vif",
-  "bozdogan ic"             = "bozdoganIC",
-  "hurvich tsai ic"         = "hurvichTsaiIC",
-  "expected"                = "expectedCount",
-  "expected count"          = "expectedCount",
-  "mauch"                   = "mauchlyW",
-  "mauchly's w"             = "mauchlyW",
-  # NOTE: these two keys are only the EPSILON when they stand alone (a Tests of
-  # Sphericity column). As a bracket suffix -- ss[gg], p[hf] -- they name the
-  # correction applied to another statistic, and .stato_strip_variant() strips
-  # them before lookup, so that case never reaches here.
-  "gg"                      = "greenhouseGeisserEpsilon",
-  "hf"                      = "huynhFeldtEpsilon",
-  "icc"                     = "intraclassCorrelation",
-  "intraclass correlation"  = "intraclassCorrelation",   # SPSS's own spelled-out label
-  "sum"                     = "sum",
-  # Only the explicit "error %" spelling: a bare "err"/"error" also appears in
-  # jamovi's t-test tables, where it is not this quantity.
-  "error %"                 = "bayesFactorError",
-  "tau"                     = "kendallTau"
-)
+# -- the one table of statistic names (.STAT_VOCAB) -----------------------------
+# What a statistic's name stands for is written down here, in one table, for
+# both of its uses:
+#   * the TYPE of an output value: its identifier and label, read by
+#     stato_type_column() and .spv_stato_type_label();
+#   * its FAMILY (t, F, chisq, p, df, mean, meandiff, sd, ci_lower, ...): a
+#     reported statistic is compared only with output values of its own
+#     family, read by .stat_family() (R/match-reported.R).
+# Before, the family was decided by a set of patterns in .stat_family() alone,
+# a second vocabulary beside the keys below, and the two disagreed (S-3, S-13).
+#
+# The table has two kinds of rows, written in the two listings below and put
+# together in .STAT_VOCAB:
+#   1. KEY rows (.STAT_VOCAB_KEY_ROWS): a label exactly as a result table
+#      prints it (lower-cased), the identifier of the statistic it names, and
+#      its family.
+#   2. PATTERN rows (.STAT_VOCAB_PATTERN_ROWS): a regular expression and the
+#      family of a name it fits, for the names no list of keys can hold: what
+#      a paper writes ("Cohen's d", "95% CI", "t-test") and headers a reader
+#      has not met before.
+# .stat_family() documents the order in which the rows are tried.
 
-# Column-title (as JASP/jamovi render it, lower-cased for matching) -> STATO id.
-# Multiple header spellings can map to the same class (e.g. "sd", "std. deviation").
-.STATO_MAP <- c(
+# KEY rows: three texts per row.
+#   key         the label, lower-cased, as stato_type_column() looks it up.
+#               Multiple spellings can name the same statistic ("sd", "std.
+#               deviation").
+#   identifier  "STATO:<number>", a class of STATO (its label is in
+#               .STATO_LABELS), or "mcSTAT:<term>", a term minted by metacheck
+#               (its label is in .MC_STAT_LABELS). A key has one identifier.
+#   family      the family of a value with this label, or NA when it has none
+#               of its own. The families are those the patterns gave each key
+#               when the table was made (S-13), so that no comparison with a
+#               paper changed; 198 of the 339 keys have none. An output value
+#               whose name has no family can still get the family of its type
+#               (.stato_label_family, below).
+.STAT_VOCAB_KEY_ROWS <- c(
+  # ---- keys of a STATO class --------------------------------------------------
   # test statistics
-  "t"                       = "STATO:0000176",
-  "f"                       = "STATO:0000282",
-  "\u03c7\u00b2"            = "STATO:0000030",   # chi-square symbol
-  "chi-squared"             = "STATO:0000030",
-  "chi-square"              = "STATO:0000030",
-  "z"                       = "STATO:0000376",
+  "t", "STATO:0000176", "t",
+  "f", "STATO:0000282", "F",
+  "\u03c7\u00b2", "STATO:0000030", "chisq",   # chi-square symbol
+  "chi-squared", "STATO:0000030", "chisq",
+  "chi-square", "STATO:0000030", "chisq",
+  "z", "STATO:0000376", "z",
   # p-values
-  "p"                       = "STATO:0000700",
-  "p-value"                 = "STATO:0000700",
+  "p", "STATO:0000700", "p",
+  "p-value", "STATO:0000700", "p",
   # degrees of freedom
-  "df"                      = "STATO:0000069",
-  "hypothesis df"           = "STATO:0000069",   # SPSS GLM Multivariate Tests
-  "error df"                = "STATO:0000069",
-  "df1"                     = "STATO:0000498",
-  "df2"                     = "STATO:0000527",
-  "num df"                  = "STATO:0000498",
-  "den df"                  = "STATO:0000527",
+  "df", "STATO:0000069", "df",
+  "hypothesis df", "STATO:0000069", NA,   # SPSS GLM Multivariate Tests
+  "error df", "STATO:0000069", NA,
+  "df1", "STATO:0000498", "df1",
+  "df2", "STATO:0000527", "df2",
+  "num df", "STATO:0000498", NA,
+  "den df", "STATO:0000527", NA,
   # oneway.test()'s Welch one-way test prints its own denominator df header as
   # "denom df", not "den df" -- a distinct literal string from the other df
   # keys above (stato_type_column() looks up an exact, case-folded key with no
   # fuzzy matching), so it needs its own entry rather than relying on "den df".
-  "denom df"                = "STATO:0000527",
+  "denom df", "STATO:0000527", NA,
   # effect sizes
-  "cohen's d"               = "STATO:0000618",
-  "hedges' g"               = "STATO:0000319",
-  "hedges's g"              = "STATO:0000319",
-  "glass' delta"            = "STATO:0000320",
-  "\u03b7\u00b2"           = "STATO:0000317",   # eta-squared
-  "\u03c9\u00b2"           = "STATO:0000318",   # omega-squared
-  "odds ratio"              = "STATO:0000182",
-  "exp(b)"                  = "STATO:0000182",   # SPSS logistic regression's own label
+  "cohen's d", "STATO:0000618", "d",
+  "hedges' g", "STATO:0000319", "g",
+  "hedges's g", "STATO:0000319", "g",
+  "glass' delta", "STATO:0000320", NA,
+  "\u03b7\u00b2", "STATO:0000317", "eta2",   # eta-squared
+  "\u03c9\u00b2", "STATO:0000318", "omega2",   # omega-squared
+  "odds ratio", "STATO:0000182", "or",
+  "exp(b)", "STATO:0000182", NA,   # SPSS logistic regression's own label
   # descriptives / dispersion
-  "mean"                    = "STATO:0000401",
-  "sd"                      = "STATO:0000684",
-  "std. deviation"          = "STATO:0000684",
-  "standard deviation"      = "STATO:0000684",
-  "variance"                = "STATO:0000643",
-  "se"                      = "STATO:0000037",
-  "standard error"          = "STATO:0000037",
-  "std. error"              = "STATO:0000037",
-  "n"                       = "STATO:0000088",
-  "n / valid"               = "STATO:0000088",   # SPSS Frequencies' own compound label
-  "n / missing"             = "STATO:0000047",   # a count of ABSENT cases, not sample size
+  "mean", "STATO:0000401", "mean",
+  "sd", "STATO:0000684", "sd",
+  "std. deviation", "STATO:0000684", "sd",
+  "standard deviation", "STATO:0000684", NA,
+  "variance", "STATO:0000643", NA,
+  "se", "STATO:0000037", "se",
+  "standard error", "STATO:0000037", "se",
+  "std. error", "STATO:0000037", "se",
+  "n", "STATO:0000088", "n",
+  "n / valid", "STATO:0000088", NA,   # SPSS Frequencies' own compound label
+  "n / missing", "STATO:0000047", NA,   # a count of ABSENT cases, not sample size
   # correlation
-  "r"                       = "STATO:0000280",
-  "pearson's r"             = "STATO:0000280",
-  "pearson correlation"     = "STATO:0000280",   # SPSS Correlations table's own label
-  "correlation"             = "STATO:0000142",   # Paired Samples Correlations' own label
-  "correlation coefficient" = "STATO:0000142",
-  "correlated item-total correlation" = "STATO:0000142",   # reliability analysis
-  "corrected item-total correlation"  = "STATO:0000142",
+  "r", "STATO:0000280", "r",
+  "pearson's r", "STATO:0000280", "r",
+  "pearson correlation", "STATO:0000280", "r",   # SPSS Correlations table's own label
+  "correlation", "STATO:0000142", "r",   # Paired Samples Correlations' own label
+  "correlation coefficient", "STATO:0000142", "r",
+  "correlated item-total correlation", "STATO:0000142", "r",   # reliability analysis
+  "corrected item-total correlation", "STATO:0000142", "r",
   # scipy.stats.linregress()'s printed field names (a LinregressResult repr,
   # read via .ipynb_stat_line() in R/stat-tables.R): "rvalue" is the same
   # Pearson's r the "r"/"pearson's r" keys above already map, just under
@@ -389,21 +349,21 @@
   # uses the general "standard error of estimate" (STATO:0000562), verified as
   # the closest class whose own definition is explicitly quantity-agnostic
   # ("uncertainty associated with the estimate", not tied to a sample mean).
-  "rvalue"                  = "STATO:0000280",
-  "slope"                   = "STATO:0000656",
-  "intercept"               = "STATO:0000657",
-  "stderr"                  = "STATO:0000562",
+  "rvalue", "STATO:0000280", NA,
+  "slope", "STATO:0000656", NA,
+  "intercept", "STATO:0000657", NA,
+  "stderr", "STATO:0000562", NA,
   # bayesian
-  "bf\u2081\u2080"         = "STATO:0000266",   # BF10
-  "bf\u2080\u2081"         = "STATO:0000266",   # BF01
-  "bayes factor"            = "STATO:0000266",
+  "bf\u2081\u2080", "STATO:0000266", "bf",   # BF10
+  "bf\u2080\u2081", "STATO:0000266", "bf",   # BF01
+  "bayes factor", "STATO:0000266", "bf",
   # R console-output spellings (summary(lm)/aov/anova/t.test/cor.test), so the
   # captured-R-output path types the same statistics as the JASP/jamovi path.
-  "t value"                 = "STATO:0000176",   # lm/anova t column
-  "z value"                 = "STATO:0000376",   # glm z column
-  "f value"                 = "STATO:0000282",   # aov/anova F column
-  "pr(>|t|)"                = "STATO:0000700",   # lm p column
-  "pr(>|z|)"                = "STATO:0000700",   # glm p column
+  "t value", "STATO:0000176", "t",   # lm/anova t column
+  "z value", "STATO:0000376", "z",   # glm z column
+  "f value", "STATO:0000282", "F",   # aov/anova F column
+  "pr(>|t|)", "STATO:0000700", "p",   # lm p column
+  "pr(>|z|)", "STATO:0000700", "p",   # glm p column
   # statsmodels' OLSResults/Logit/GLM .summary() printed text (parsed via the
   # shared .r_output_tables() fixed-width parser, R/r-output.R, reused as-is
   # for this Python output the same way .r_output_oneline() is reused for
@@ -411,10 +371,10 @@
   # equivalent lm/glm output above ("coef" not "estimate", "std err" not
   # "std. error", bare "t"/"p>|t|" not "t value"/"pr(>|t|)"). Confirmed real
   # via a Zenodo-sampled notebook's OLS Regression Results table.
-  "coef"                    = "STATO:0000471",   # generic estimate, same as R's "estimate"
-  "std err"                 = "STATO:0000037",
-  "p>|t|"                   = "STATO:0000700",   # OLS/WLS/GLS t-based p column
-  "p>|z|"                   = "STATO:0000700",   # Logit/GLM z-based p column
+  "coef", "STATO:0000471", NA,   # generic estimate, same as R's "estimate"
+  "std err", "STATO:0000037", NA,
+  "p>|t|", "STATO:0000700", NA,   # OLS/WLS/GLS t-based p column
+  "p>|z|", "STATO:0000700", NA,   # Logit/GLM z-based p column
   # statsmodels' .summary() KEY-VALUE header block (parsed by .ipynb_stat_kv(),
   # R/stat-tables.R -- a two-"Label: value"-pairs-per-line shape neither
   # .r_output_tables() nor .r_output_oneline() can parse, so it needs its own
@@ -423,12 +383,12 @@
   # .84, F(6, 93) = 84.18, p < .001") that were previously not extracted at
   # all. Confirmed real and stable across two independently-sampled Zenodo
   # notebooks' OLS output.
-  "r-squared"               = "STATO:0000564",
-  "f-statistic"             = "STATO:0000282",
-  "prob (f-statistic)"      = "STATO:0000700",
-  "log-likelihood"          = "STATO:0000550",
-  "no. observations"        = "STATO:0000088",
-  "df residuals"            = "STATO:0000069",
+  "r-squared", "STATO:0000564", "rsq",
+  "f-statistic", "STATO:0000282", "F",
+  "prob (f-statistic)", "STATO:0000700", NA,
+  "log-likelihood", "STATO:0000550", NA,
+  "no. observations", "STATO:0000088", NA,
+  "df residuals", "STATO:0000069", NA,
   # "adj. r-squared" is METACHECK-minted (.MC_STAT_MAP's "adjustedRSquared" --
   # see .MC_STAT_LABELS's own comment on why OLS4 has no adjusted-R2 class),
   # not listed here; "df model" and "covariance type" have no verified STATO/
@@ -437,16 +397,16 @@
   # for it would be the same category error the file header warns against;
   # covariance type, e.g. "nonrobust"/"cluster"/"HC1", is a categorical
   # setting, not a statistic at all).
-  "pr(>f)"                  = "STATO:0000700",   # aov/anova p column
-  "pr(>chi)"                = "STATO:0000700",
-  "pr(>chisq)"              = "STATO:0000700",
-  "p value"                 = "STATO:0000700",
+  "pr(>f)", "STATO:0000700", "p",   # aov/anova p column
+  "pr(>chi)", "STATO:0000700", "p",
+  "pr(>chisq)", "STATO:0000700", "p",
+  "p value", "STATO:0000700", "p",
   # More R console-output spellings, from anova()/glm()/htest printouts.
-  "deviance"                = "STATO:0000377",
-  "resid. dev"              = "STATO:0000377",
-  "resid. df"               = "STATO:0000069",
-  "res.df"                  = "STATO:0000069",
-  "x-squared"               = "STATO:0000030",
+  "deviance", "STATO:0000377", NA,
+  "resid. dev", "STATO:0000377", NA,
+  "resid. df", "STATO:0000069", NA,
+  "res.df", "STATO:0000069", NA,
+  "x-squared", "STATO:0000030", "chisq",
   # NOTE: R's htest objects print a bare "W", "S", "V" or "U" for the test
   # statistic, and which quantity that is depends entirely on the test that
   # produced it (W = Shapiro-Wilk's W after shapiro.test, but the rank sum after
@@ -467,66 +427,66 @@
   # a STATO class; they are now metacheck-minted in .MC_STAT_MAP.)
   # ("se" is already mapped above, in the display-title block -- the lower-cased
   # lookup key is identical for both vocabularies, so it is not repeated here.)
-  "num"                     = "STATO:0000088",   # N, jamovi descriptives
+  "num", "STATO:0000088", NA,   # N, jamovi descriptives
   # Adjusted p-values: all are p-values (the adjustment is a property of how it
   # was computed, not a different quantity), so all map to the p-value class.
-  "pbonferroni"             = "STATO:0000700",
-  "pholm"                   = "STATO:0000700",
-  "ptukey"                  = "STATO:0000700",
-  "pscheffe"                = "STATO:0000700",
-  "pnone"                   = "STATO:0000700",
-  "pvalue"                  = "STATO:0000700",
-  "p.value"                 = "STATO:0000700",
-  "pearson_p.value"         = "STATO:0000700",
-  "spearman_p.value"        = "STATO:0000700",
-  "pearson_estimate"        = "STATO:0000280",   # Pearson's r
-  "sample.size"             = "STATO:0000088",
+  "pbonferroni", "STATO:0000700", NA,
+  "pholm", "STATO:0000700", NA,
+  "ptukey", "STATO:0000700", NA,
+  "pscheffe", "STATO:0000700", NA,
+  "pnone", "STATO:0000700", NA,
+  "pvalue", "STATO:0000700", "p",
+  "p.value", "STATO:0000700", "p",
+  "pearson_p.value", "STATO:0000700", "p",
+  "spearman_p.value", "STATO:0000700", "p",
+  "pearson_estimate", "STATO:0000280", "r",   # Pearson's r
+  "sample.size", "STATO:0000088", NA,
   # jamovi's ANOVA effect-size columns are named for the Greek letter alone;
   # `eta` there is eta-squared and `omega` is omega-squared (the un-squared
   # forms are not what jamovi reports). Generalized (`ges`) and PARTIAL
   # (`parteta`) eta-squared are DISTINCT quantities and are never folded in
   # here -- they get their own metacheck terms in .MC_STAT_MAP.
-  "eta"                     = "STATO:0000317",
-  "etasq"                   = "STATO:0000317",
-  "omega"                   = "STATO:0000318",
-  "omegasq"                 = "STATO:0000318",
-  "lower"                   = "STATO:0000196",   # CI bound
-  "upper"                   = "STATO:0000196",
-  "cilower"                 = "STATO:0000196",
-  "ciupper"                 = "STATO:0000196",
-  "cilow"                   = "STATO:0000196",
-  "cihig"                   = "STATO:0000196",
-  "lower bound"             = "STATO:0000196",
-  "upper bound"             = "STATO:0000196",
-  "counts"                  = "STATO:0000047",
-  "count"                   = "STATO:0000047",
+  "eta", "STATO:0000317", "eta2",
+  "etasq", "STATO:0000317", "eta2",
+  "omega", "STATO:0000318", "omega2",
+  "omegasq", "STATO:0000318", "omega2",
+  "lower", "STATO:0000196", "ci_lower",   # CI bound
+  "upper", "STATO:0000196", "ci_upper",
+  "cilower", "STATO:0000196", "ci_lower",
+  "ciupper", "STATO:0000196", "ci_upper",
+  "cilow", "STATO:0000196", "ci_lower",
+  "cihig", "STATO:0000196", "ci_upper",
+  "lower bound", "STATO:0000196", "ci_lower",
+  "upper bound", "STATO:0000196", "ci_upper",
+  "counts", "STATO:0000047", NA,
+  "count", "STATO:0000047", NA,
   # jamovi anovaRM's Group Summary reports `n` (cases per group) beside `ex`,
   # the number of cases EXCLUDED from that group -- a count, so it takes the
   # count class. (Not the same as `missing`, which counts absent values within
   # a variable and is minted separately as metacheck:missingCount.)
-  "ex"                      = "STATO:0000047",
-  "pc"                      = "STATO:0000639",   # jamovi: percentage
-  "cumpc"                   = "STATO:0000639",   # cumulative percentage
-  "percent"                 = "STATO:0000639",   # SPSS Frequencies table
-  "valid percent"           = "STATO:0000639",
-  "cumulative percent"      = "STATO:0000639",
-  "cumulative %"            = "STATO:0000639",
-  "marginal percentage"     = "STATO:0000639",
-  "frequency"               = "STATO:0000047",   # SPSS Frequencies table's own count
-  "total"                   = "STATO:0000047",   # a Frequencies table's own row total
-  "total cases"             = "STATO:0000047",
-  "excluded cases"          = "STATO:0000047",
-  "forecasted cases"        = "STATO:0000047",
-  "newly created cases"     = "STATO:0000047",
-  "observed n"              = "STATO:0000047",
-  "expected n"              = "STATO:0000047",
-  "number of subjects"      = "STATO:0000047",
-  "number of positive values" = "STATO:0000047",
-  "number of negative values" = "STATO:0000047",
-  "number of zeros"         = "STATO:0000047",
-  "n of items"              = "STATO:0000047",   # reliability analysis
-  "numerator df"            = "STATO:0000498",
-  "denominator df"          = "STATO:0000527",
+  "ex", "STATO:0000047", NA,
+  "pc", "STATO:0000639", NA,   # jamovi: percentage
+  "cumpc", "STATO:0000639", NA,   # cumulative percentage
+  "percent", "STATO:0000639", NA,   # SPSS Frequencies table
+  "valid percent", "STATO:0000639", NA,
+  "cumulative percent", "STATO:0000639", NA,
+  "cumulative %", "STATO:0000639", NA,
+  "marginal percentage", "STATO:0000639", NA,
+  "frequency", "STATO:0000047", NA,   # SPSS Frequencies table's own count
+  "total", "STATO:0000047", NA,   # a Frequencies table's own row total
+  "total cases", "STATO:0000047", NA,
+  "excluded cases", "STATO:0000047", NA,
+  "forecasted cases", "STATO:0000047", NA,
+  "newly created cases", "STATO:0000047", NA,
+  "observed n", "STATO:0000047", NA,
+  "expected n", "STATO:0000047", NA,
+  "number of subjects", "STATO:0000047", NA,
+  "number of positive values", "STATO:0000047", NA,
+  "number of negative values", "STATO:0000047", NA,
+  "number of zeros", "STATO:0000047", NA,
+  "n of items", "STATO:0000047", NA,   # reliability analysis
+  "numerator df", "STATO:0000498", NA,
+  "denominator df", "STATO:0000527", NA,
   # -- SPSS (.spv) row-label spellings ----------------------------------------
   # A .spv table's statistic identity is a CELL VALUE in a "Statistics"-type
   # dimension column (e.g. a row with Statistics="Sig. (2-tailed)"), not a
@@ -535,199 +495,464 @@
   # value instead of a header. SPSS's own phrasing rarely matches the header
   # spellings above verbatim, so its synonyms are collected here rather than
   # scattered across the file.
-  "sig."                    = "STATO:0000700",   # SPSS's own p-value label
-  "sig. (2-tailed)"         = "STATO:0000700",
-  "sig. (1-tailed)"         = "STATO:0000700",
-  "sig(2-tailed)"           = "STATO:0000700",   # truncated label with "..." stripped, real files
-  "significance"            = "STATO:0000700",
-  "significance (2-tailed)" = "STATO:0000700",
-  "significance(2-tailed)"  = "STATO:0000700",
-  "asymp. sig."             = "STATO:0000700",
-  "asymp. sig. (2-sided)"   = "STATO:0000700",
-  "approx. sig."            = "STATO:0000700",   # nonparametric tests
-  "sig. of change"          = "STATO:0000700",   # stepwise regression's own p
-  "hypothesis test / wald chi-square" = "STATO:0000584",
-  "wald chi-square"         = "STATO:0000584",
-  "std. error mean"         = "STATO:0000037",   # one-sample statistics table
-  "std error mean"          = "STATO:0000037",   # UCLA-documented no-period variant
-  "std. error of mean"      = "STATO:0000037",
-  "std. error of skewness"  = "STATO:0000037",
-  "std. error of kurtosis"  = "STATO:0000037",
-  "std. error difference"   = "STATO:0000648",
-  "std error difference"    = "STATO:0000648",
-  "std. error diff"         = "STATO:0000648",   # truncated column heading, real files
-  "std. error of the estimate" = "STATO:0000037",
-  "standard error of predicted value" = "STATO:0000037",
-  "covpar standard error"   = "STATO:0000037",   # mixed-model covariance param SE
-  "observed power"          = "STATO:0000200",
-  "eta squared"             = "STATO:0000317",
-  "approx. chi-square"      = "STATO:0000030",
-  "approximate chi-square"  = "STATO:0000030",
-  "degrees of freedom"      = "STATO:0000069",   # spelled-out df, several real files
-  "asymptotic significance" = "STATO:0000700",
-  "r square"                = "STATO:0000564",
-  "r square change"         = "STATO:0000564",   # hierarchical regression's own step-change R2
-  "squared multiple correlation" = "STATO:0000564",   # reliability analysis
-  "-2 log likelihood"       = "STATO:0000550",
-  "-2 restricted log likelihood" = "STATO:0000550",
-  "akaike ic"               = "STATO:0000325",   # a shorter real-file spelling
-  "bayesian ic"             = "STATO:0000327",
-  "f change"                = "STATO:0000282",   # hierarchical regression's own step-change F
-  "one-sided p"             = "STATO:0000700",
-  "two-sided p"             = "STATO:0000700",
-  "significance f change"   = "STATO:0000700",
-  "levene statistic"        = "STATO:0000282",   # Levene's test is itself an F-test
-  "t statistic"             = "STATO:0000176",
-  "% of variance"           = "STATO:0000587",
+  "sig.", "STATO:0000700", NA,   # SPSS's own p-value label
+  "sig. (2-tailed)", "STATO:0000700", NA,
+  "sig. (1-tailed)", "STATO:0000700", NA,
+  "sig(2-tailed)", "STATO:0000700", NA,   # truncated label with "..." stripped, real files
+  "significance", "STATO:0000700", NA,
+  "significance (2-tailed)", "STATO:0000700", NA,
+  "significance(2-tailed)", "STATO:0000700", NA,
+  "asymp. sig.", "STATO:0000700", NA,
+  "asymp. sig. (2-sided)", "STATO:0000700", NA,
+  "approx. sig.", "STATO:0000700", NA,   # nonparametric tests
+  "sig. of change", "STATO:0000700", NA,   # stepwise regression's own p
+  "hypothesis test / wald chi-square", "STATO:0000584", "chisq",
+  "wald chi-square", "STATO:0000584", "chisq",
+  "std. error mean", "STATO:0000037", "se",   # one-sample statistics table
+  "std error mean", "STATO:0000037", NA,   # UCLA-documented no-period variant
+  "std. error of mean", "STATO:0000037", "se",
+  "std. error of skewness", "STATO:0000037", "se",
+  "std. error of kurtosis", "STATO:0000037", "se",
+  "std. error difference", "STATO:0000648", "se",
+  "std error difference", "STATO:0000648", NA,
+  "std. error diff", "STATO:0000648", "se",   # truncated column heading, real files
+  "std. error of the estimate", "STATO:0000037", "b",
+  "standard error of predicted value", "STATO:0000037", "se",
+  "covpar standard error", "STATO:0000037", "se",   # mixed-model covariance param SE
+  "observed power", "STATO:0000200", NA,
+  "eta squared", "STATO:0000317", "eta2",
+  "approx. chi-square", "STATO:0000030", "chisq",
+  "approximate chi-square", "STATO:0000030", "chisq",
+  "degrees of freedom", "STATO:0000069", NA,   # spelled-out df, several real files
+  "asymptotic significance", "STATO:0000700", NA,
+  "r square", "STATO:0000564", NA,
+  "r square change", "STATO:0000564", NA,   # hierarchical regression's own step-change R2
+  "squared multiple correlation", "STATO:0000564", "r",   # reliability analysis
+  "-2 log likelihood", "STATO:0000550", NA,
+  "-2 restricted log likelihood", "STATO:0000550", NA,
+  "akaike ic", "STATO:0000325", NA,   # a shorter real-file spelling
+  "bayesian ic", "STATO:0000327", "bf",
+  "f change", "STATO:0000282", "F",   # hierarchical regression's own step-change F
+  "one-sided p", "STATO:0000700", NA,
+  "two-sided p", "STATO:0000700", NA,
+  "significance f change", "STATO:0000700", NA,
+  "levene statistic", "STATO:0000282", NA,   # Levene's test is itself an F-test
+  "t statistic", "STATO:0000176", "t",
+  "% of variance", "STATO:0000587", NA,
   # Contingency-table cells, surfaced by the wide->long pivot. The row/column/
   # total percentages differ only in their DENOMINATOR, which the row label
   # ("% within row" etc.) already records, so all three take the percentage
   # class rather than three near-identical minted terms.
-  "pcrow"                   = "STATO:0000639",
-  "pccol"                   = "STATO:0000639",
-  "pctot"                   = "STATO:0000639",
-  "coefficient"             = "STATO:0000565",
-  "b"                       = "STATO:0000565",   # SPSS regression Coefficients table
-  "estimate"                = "STATO:0000471",
-  "est"                     = "STATO:0000471",
+  "pcrow", "STATO:0000639", NA,
+  "pccol", "STATO:0000639", NA,
+  "pctot", "STATO:0000639", NA,
+  "coefficient", "STATO:0000565", "ci",
+  "b", "STATO:0000565", "b",   # SPSS regression Coefficients table
+  "estimate", "STATO:0000471", "b",
+  "est", "STATO:0000471", NA,
   # Descriptives, as jamovi's Descriptives table names them (surfaced by the
   # wide->long pivot in .jmv_pivot_wide_descriptives()).
-  "mode"                    = "STATO:0000033",
-  "range"                   = "STATO:0000035",
-  "skew"                    = "STATO:0000068",
-  "skewness"                = "STATO:0000068",
-  "kurt"                    = "STATO:0000178",
-  "kurtosis"                = "STATO:0000178",
-  "min"                     = "STATO:0000150",
-  "minimum"                 = "STATO:0000150",
-  "max"                     = "STATO:0000151",
-  "maximum"                 = "STATO:0000151",
-  "iqr"                     = "STATO:0000164",
-  "interquartile range"     = "STATO:0000164",   # SPSS's own spelled-out label
-  "eigenvalue"              = "STATO:0000566",
-  "s.e."                    = "STATO:0000037",   # SPSS's abbreviated standard error
-  "5% trimmed mean"         = "STATO:0000163",
-  "score"                   = "STATO:0000560",
-  "wald"                    = "STATO:0000584",   # bare form, alongside "wald chi-square"
+  "mode", "STATO:0000033", NA,
+  "range", "STATO:0000035", NA,
+  "skew", "STATO:0000068", NA,
+  "skewness", "STATO:0000068", NA,
+  "kurt", "STATO:0000178", NA,
+  "kurtosis", "STATO:0000178", NA,
+  "min", "STATO:0000150", NA,
+  "minimum", "STATO:0000150", NA,
+  "max", "STATO:0000151", NA,
+  "maximum", "STATO:0000151", NA,
+  "iqr", "STATO:0000164", NA,
+  "interquartile range", "STATO:0000164", NA,   # SPSS's own spelled-out label
+  "eigenvalue", "STATO:0000566", NA,
+  "s.e.", "STATO:0000037", NA,   # SPSS's abbreviated standard error
+  "5% trimmed mean", "STATO:0000163", NA,
+  "score", "STATO:0000560", NA,
+  "wald", "STATO:0000584", NA,   # bare form, alongside "wald chi-square"
   # seSkew / seKurt are standard ERRORS of those statistics, so they take the
   # standard-error class rather than the skewness/kurtosis class.
-  "seskew"                  = "STATO:0000037",
-  "sekurt"                  = "STATO:0000037",
+  "seskew", "STATO:0000037", NA,
+  "sekurt", "STATO:0000037", NA,
   # R-squared aliases. Adjusted R2 is a DIFFERENT quantity and has no STATO
   # class; it is minted as metacheck:adjustedRSquared in .MC_STAT_MAP instead.
-  "r2"                      = "STATO:0000564",
-  "r\u00b2"                      = "STATO:0000564",
-  "rsq"                     = "STATO:0000564",
+  "r2", "STATO:0000564", "rsq",
+  "r\u00b2", "STATO:0000564", NA,
+  "rsq", "STATO:0000564", "rsq",
   # Aliases of already-verified classes -- no new terms needed, these are just
   # the other spellings JASP/jamovi/R emit for the same quantity.
-  "pval"                    = "STATO:0000700",
-  "p_value"                 = "STATO:0000700",
-  "cil"                     = "STATO:0000196",
-  "ciu"                     = "STATO:0000196",
-  "ci.lower"                = "STATO:0000196",
-  "ci.upper"                = "STATO:0000196",
-  "ciles"                   = "STATO:0000196",
-  "ciues"                   = "STATO:0000196",
-  "lower.cl"                = "STATO:0000196",
-  "upper.cl"                = "STATO:0000196",
+  "pval", "STATO:0000700", "p",
+  "p_value", "STATO:0000700", "p",
+  "cil", "STATO:0000196", "ci_lower",
+  "ciu", "STATO:0000196", "ci_upper",
+  "ci.lower", "STATO:0000196", "ci_lower",
+  "ci.upper", "STATO:0000196", "ci_upper",
+  "ciles", "STATO:0000196", "ci_lower",
+  "ciues", "STATO:0000196", "ci_upper",
+  "lower.cl", "STATO:0000196", "ci_lower",
+  "upper.cl", "STATO:0000196", "ci_upper",
   # Emitted by the object-capture path (R/r-capture.R) for an htest's conf.int.
-  "conf.low"                = "STATO:0000196",
-  "conf.high"               = "STATO:0000196",
+  "conf.low", "STATO:0000196", "ci_lower",
+  "conf.high", "STATO:0000196", "ci_upper",
   # cor.test's `estimate` is named for the coefficient it computed: "cor" for
   # Pearson, "rho" for Spearman, "tau" for Kendall. The first two have their own
   # STATO classes; Kendall's tau has none (OLS4 returns no match) and is minted.
-  "cor"                     = "STATO:0000280",
-  "rho"                     = "STATO:0000201",
-  "spearman_estimate"       = "STATO:0000201",
+  "cor", "STATO:0000280", NA,
+  "rho", "STATO:0000201", "rho",
+  "spearman_estimate", "STATO:0000201", "rho",
   # prop.test names its estimates "prop 1", "prop 2", ...; each is a proportion,
   # which is a percentage on a 0-1 scale.
-  "prop 1"                  = "STATO:0000639",
-  "prop 2"                  = "STATO:0000639",
-  "d"                       = "STATO:0000618",
-  "cohen d"                 = "STATO:0000618",
-  "beta"                    = "STATO:0000565",
-  "std.all"                 = "STATO:0000565",
-  "standardized coefficient" = "STATO:0000565",
-  "stdcoef"                 = "STATO:0000565",   # stdCoef.merMod()'s column name
-  "chisq"                   = "STATO:0000030",
-  "x2"                      = "STATO:0000030",
-  "bf01"                    = "STATO:0000266",
-  "var"                     = "STATO:0000643",
-  "std"                     = "STATO:0000684",
-  "stdev"                   = "STATO:0000684",
-  "n_obs"                   = "STATO:0000088",
-  "nobs"                    = "STATO:0000088",
+  "prop 1", "STATO:0000639", NA,
+  "prop 2", "STATO:0000639", NA,
+  "d", "STATO:0000618", "d",
+  "cohen d", "STATO:0000618", NA,
+  "beta", "STATO:0000565", "beta",
+  "std.all", "STATO:0000565", NA,
+  "standardized coefficient", "STATO:0000565", "beta",
+  "stdcoef", "STATO:0000565", "beta",   # stdCoef.merMod()'s column name
+  "chisq", "STATO:0000030", "chisq",
+  "x2", "STATO:0000030", NA,
+  "bf01", "STATO:0000266", "bf",
+  "var", "STATO:0000643", NA,
+  "std", "STATO:0000684", NA,
+  "stdev", "STATO:0000684", NA,
+  "n_obs", "STATO:0000088", NA,
+  "nobs", "STATO:0000088", NA,
   # `length` as an aggregating FUN (aggregate(y ~ g, d, length)) counts the
   # cases per group, i.e. a group N.
-  "length"                  = "STATO:0000088",
+  "length", "STATO:0000088", NA,
   # These three DO have STATO classes (verified), so they are typed here rather
   # than minted in .MC_STAT_MAP below.
-  "likerat"                 = "STATO:0000409",
-  "likelihood ratio"        = "STATO:0000409",
-  "es"                      = "STATO:0000085",
-  "effect size"             = "STATO:0000085",
+  "likerat", "STATO:0000409", NA,
+  "likelihood ratio", "STATO:0000409", NA,
+  "es", "STATO:0000085", "d",
+  "effect size", "STATO:0000085", "d",
   # jamovi's `sed` in a t-test table is the SE of the difference between two
   # independent means, which is exactly STATO:0000648 (the narrower
   # "between independent proportions" class, 0000649, does not apply here).
-  "sed"                     = "STATO:0000648",
+  "sed", "STATO:0000648", NA,
   # jamovi Bayesian tables: BFM is a Bayes factor like the BF10/BF01 subscripted
   # forms already mapped above (the subscript names which hypothesis pair is
   # being compared, not a different quantity).
-  "bfm"                     = "STATO:0000266",
-  "bf10"                    = "STATO:0000266",
+  "bfm", "STATO:0000266", "bf",
+  "bf10", "STATO:0000266", "bf",
   # Model / inclusion probabilities in a Bayesian model comparison. The
   # conditioned-on-data forms are POSTERIOR probabilities; the unconditioned
   # P(M) / P(incl) / P(excl) are the PRIORS the analysis started from, which is
   # a different quantity and takes the prior-probability class.
-  "p(m|data)"               = "STATO:0000703",
-  "p(incl|data)"            = "STATO:0000703",
-  "p(excl|data)"            = "STATO:0000703",
-  "posterior odds"          = "STATO:0000703",
-  "p(m)"                    = "STATO:0000702",
-  "p(incl)"                 = "STATO:0000702",
-  "p(excl)"                 = "STATO:0000702",
-  "prior odds"              = "STATO:0000702",
+  "p(m|data)", "STATO:0000703", NA,
+  "p(incl|data)", "STATO:0000703", NA,
+  "p(excl|data)", "STATO:0000703", NA,
+  "posterior odds", "STATO:0000703", "or",
+  "p(m)", "STATO:0000702", NA,
+  "p(incl)", "STATO:0000702", NA,
+  "p(excl)", "STATO:0000702", NA,
+  "prior odds", "STATO:0000702", "or",
   # -- JASP machine/column names ---------------------------------------------
   # JASP's structured analyses.json uses its own column names, a third
   # vocabulary alongside the display titles and jamovi's machine names.
-  "bf"                      = "STATO:0000266",
-  "bfinclusion"             = "STATO:0000266",
-  "bf<sub>inclusion</sub>"  = "STATO:0000266",
-  "dof"                     = "STATO:0000069",
-  "dfone"                   = "STATO:0000498",
-  "dftwo"                   = "STATO:0000527",
-  "fstat"                   = "STATO:0000282",
-  "chi"                     = "STATO:0000030",
-  "qstat"                   = "STATO:0000030",
-  "pvl"                     = "STATO:0000700",
-  "tukey"                   = "STATO:0000700",   # JASP post-hoc: Tukey-adjusted p
-  "t.ratio"                 = "STATO:0000176",
-  "etapart"                 = "STATO:0000317",
-  "valid"                   = "STATO:0000088",   # JASP Descriptives: N valid
-  "coefofvariation"         = "STATO:0000236",
-  "aic"                     = "STATO:0000325",
-  "bic"                     = "STATO:0000327",
-  "dev"                     = "STATO:0000377",
+  "bf", "STATO:0000266", "bf",
+  "bfinclusion", "STATO:0000266", "bf",
+  "bf<sub>inclusion</sub>", "STATO:0000266", "bf",
+  "dof", "STATO:0000069", NA,
+  "dfone", "STATO:0000498", NA,
+  "dftwo", "STATO:0000527", NA,
+  "fstat", "STATO:0000282", NA,
+  "chi", "STATO:0000030", "chisq",
+  "qstat", "STATO:0000030", NA,
+  "pvl", "STATO:0000700", NA,
+  "tukey", "STATO:0000700", NA,   # JASP post-hoc: Tukey-adjusted p
+  "t.ratio", "STATO:0000176", NA,
+  "etapart", "STATO:0000317", "eta2",
+  "valid", "STATO:0000088", NA,   # JASP Descriptives: N valid
+  "coefofvariation", "STATO:0000236", NA,
+  "aic", "STATO:0000325", NA,
+  "bic", "STATO:0000327", NA,
+  "dev", "STATO:0000377", NA,
   # CI bounds, in JASP's several spellings.
-  "lowerci"                 = "STATO:0000196",
-  "upperci"                 = "STATO:0000196",
-  "lowercilocationparameter" = "STATO:0000196",
-  "uppercilocationparameter" = "STATO:0000196",
-  "ciupp"                   = "STATO:0000196",   # ("cilow" already mapped above)
-  "lb"                      = "STATO:0000196",
-  "ub"                      = "STATO:0000196",
+  "lowerci", "STATO:0000196", "ci_lower",
+  "upperci", "STATO:0000196", "ci_upper",
+  "lowercilocationparameter", "STATO:0000196", "ci_lower",
+  "uppercilocationparameter", "STATO:0000196", "ci_upper",
+  "ciupp", "STATO:0000196", "ci_upper",   # ("cilow" already mapped above)
+  "lb", "STATO:0000196", "ci_lower",
+  "ub", "STATO:0000196", "ci_upper",
   # CI bounds, psychometric::CI.Rsq()'s spelling ("LCL"/"UCL" columns).
-  "lcl"                     = "STATO:0000196",
-  "ucl"                     = "STATO:0000196",
+  "lcl", "STATO:0000196", "ci_lower",
+  "ucl", "STATO:0000196", "ci_upper",
   # "stdse"/"SErsq": the standard error of a STANDARDISED coefficient (the
   # widely copied stdCoef.merMod() lme4 helper's column name) and of an R2
   # estimate (psychometric::CI.Rsq()'s column name) -- both are still a
   # standard error, the same quantity "se"/"standard error" above already
   # name; these are just the literal headers those two specific functions
   # print, which do not contain either recognised substring.
-  "stdse"                   = "STATO:0000037",
-  "sersq"                   = "STATO:0000037"
+  "stdse", "STATO:0000037", NA,
+  "sersq", "STATO:0000037", NA,
+  # ---- keys of a metacheck-minted term (see .MC_STAT_LABELS) ------------------
+  "ss", "mcSTAT:sumOfSquares", NA,
+  "sum of squares", "mcSTAT:sumOfSquares", NA,
+  "sum sq", "mcSTAT:sumOfSquares", NA,
+  "sumsq", "mcSTAT:sumOfSquares", NA,
+  # R's anova() spellings for the same quantity.
+  "rss", "mcSTAT:sumOfSquares", NA,
+  "sum of sq", "mcSTAT:sumOfSquares", NA,
+  "ms", "mcSTAT:meanSquare", NA,
+  "mean square", "mcSTAT:meanSquare", NA,
+  "mean sq", "mcSTAT:meanSquare", NA,
+  "meansq", "mcSTAT:meanSquare", NA,
+  "parteta", "mcSTAT:partialEtaSquared", NA,
+  "partialeta", "mcSTAT:partialEtaSquared", NA,
+  "partial eta squared", "mcSTAT:partialEtaSquared", "eta2",   # SPSS's own spelling
+  "etasqp", "mcSTAT:partialEtaSquared", "eta2",
+  "ges", "mcSTAT:generalizedEtaSquared", NA,
+  "etasqg", "mcSTAT:generalizedEtaSquared", "eta2",
+  "md", "mcSTAT:meanDifference", "meandiff",
+  "mean difference", "mcSTAT:meanDifference", "meandiff",
+  "meandiff", "mcSTAT:meanDifference", NA,
+  "median", "mcSTAT:median", "median",
+  "med", "mcSTAT:median", "median",
+  "quart1", "mcSTAT:quantile", NA,
+  "quart2", "mcSTAT:quantile", NA,
+  "quart3", "mcSTAT:quantile", NA,
+  "quant1", "mcSTAT:quantile", NA,
+  "quant2", "mcSTAT:quantile", NA,
+  "quant3", "mcSTAT:quantile", NA,
+  "quantile", "mcSTAT:quantile", NA,
+  "missing", "mcSTAT:missingCount", NA,
+  "n_missing", "mcSTAT:missingCount", NA,
+  "system-missing", "mcSTAT:missingCount", NA,   # SPSS's own qualifier for the same count
+  "user-missing", "mcSTAT:missingCount", NA,
+  "sw", "mcSTAT:shapiroWilkW", NA,
+  "shapiro-wilk w", "mcSTAT:shapiroWilkW", NA,
+  "chisqcorr", "mcSTAT:correctedChiSquared", "chisq",
+  "ar2", "mcSTAT:adjustedRSquared", NA,
+  "adj. r\u00b2", "mcSTAT:adjustedRSquared", NA,
+  "adjusted r\u00b2", "mcSTAT:adjustedRSquared", NA,
+  "adjusted r square", "mcSTAT:adjustedRSquared", NA,   # SPSS's own spelling
+  "adj. r-squared", "mcSTAT:adjustedRSquared", "rsq",   # statsmodels' .summary() spelling
+  "noncent. parameter", "mcSTAT:noncentralityParameter", NA,
+  "nagelkerke r square", "mcSTAT:nagelkerkeRSquared", NA,
+  "cox & snell r square", "mcSTAT:coxSnellRSquared", NA,
+  "cronbach's alpha", "mcSTAT:cronbachsAlpha", "alpha",
+  "cronbachs alpha", "mcSTAT:cronbachsAlpha", "alpha",   # no-apostrophe real-file spelling
+  "cronbachs alpha if item deleted", "mcSTAT:cronbachsAlpha", "alpha",
+  "mcdonald omega", "mcSTAT:mcdonaldsOmega", "omega2",
+  "mcdonald omega if item deleted", "mcSTAT:mcdonaldsOmega", "omega2",
+  "scale variance if item deleted", "mcSTAT:scaleVarianceIfDeleted", NA,
+  "scale mean if item deleted", "mcSTAT:scaleMeanIfDeleted", NA,
+  "quasi likelihood under independence model criterion (qic)", "mcSTAT:qic", NA,
+  "corrected quasi likelihood under independence model criterion (qicc)", "mcSTAT:qic", NA,
+  "bias", "mcSTAT:bootstrapBias", NA,   # already Bootstrap-prefix-stripped
+  "tolerance", "mcSTAT:tolerance", NA,
+  "vif", "mcSTAT:vif", NA,
+  "bozdogan ic", "mcSTAT:bozdoganIC", NA,
+  "hurvich tsai ic", "mcSTAT:hurvichTsaiIC", NA,
+  "expected", "mcSTAT:expectedCount", NA,
+  "expected count", "mcSTAT:expectedCount", NA,
+  "mauch", "mcSTAT:mauchlyW", NA,
+  "mauchly's w", "mcSTAT:mauchlyW", NA,
+  # NOTE: these two keys are only the EPSILON when they stand alone (a Tests of
+  # Sphericity column). As a bracket suffix -- ss[gg], p[hf] -- they name the
+  # correction applied to another statistic, and .stato_strip_variant() strips
+  # them before lookup, so that case never reaches here.
+  "gg", "mcSTAT:greenhouseGeisserEpsilon", NA,
+  "hf", "mcSTAT:huynhFeldtEpsilon", NA,
+  "icc", "mcSTAT:intraclassCorrelation", NA,
+  "intraclass correlation", "mcSTAT:intraclassCorrelation", "r",   # SPSS's own spelled-out label
+  "sum", "mcSTAT:sum", NA,
+  # Only the explicit "error %" spelling: a bare "err"/"error" also appears in
+  # jamovi's t-test tables, where it is not this quantity.
+  "error %", "mcSTAT:bayesFactorError", NA,
+  "tau", "mcSTAT:kendallTau", NA
 )
+
+# PATTERN rows: three texts per row.
+#   pattern   a regular expression, tried on the lower-cased name
+#   family    the family of a name the pattern fits
+#   tried on  "as written": the name with its jamovi bracket (stat[stud]);
+#             "without bracket": the name after .stato_strip_variant() took a
+#             trailing [..] off (p[hf] -> p, df[stud] -> df, es[stud] -> es),
+#             since every such bracket but the one of "stat" names a
+#             correction or variant of the SAME quantity.
+# The ORDER of the rows matters: the first pattern that fits decides, so a
+# narrow pattern stands above a wide one that would also fit ("pr(>f)" is a
+# p-value and must be seen before the F row; "std. error" before "mean").
+.STAT_VOCAB_PATTERN_ROWS <- c(
+  # jamovi's t-test tables name their primary test-statistic column literally
+  # "stat", with the bracket naming WHICH test produced it (not a correction
+  # of the same quantity) -- see stato_type_column()'s identical handling for
+  # the full justification. These two rows are tried on the name as written,
+  # BEFORE the bracket is taken off, which would otherwise reduce "stat[stud]"
+  # to the unmapped bare "stat" and lose the one thing that says what it is.
+  "^stat\\[(stud|welc)\\]$", "t", "as written",
+  "^stat\\[mann\\]$", "W", "as written",
+  # Pr(>F) / Pr(>|t|) / Pr(>|z|) / Pr(>Chi) are ALWAYS a p-value column --
+  # R's anova()/aov()/summary() print the test statistic the p-value belongs
+  # to inside the parens (">F" for an F-test row, ">|t|" for a coefficient
+  # row, ...), but that names which test the p-value IS FOR, not the
+  # p-value's own type. This must be checked BEFORE the F/t/chisq anchor
+  # rows below, or "Pr(>F)" is claimed by the F row and typed family "F" --
+  # which silently blocks the reported p from ever matching it (val_in()'s
+  # type-gate requires a "p"-family cell), even though the exact right value
+  # sits at the exact right site. Confirmed against a real corpus paper: an
+  # aov() table's own "F value"/"Pr(>F)" pair at one test_id, where F matched
+  # but p never could, until p-value recognition moved first.
+  # "pval" is metafor::rma()'s own column name (its "Model Results" table
+  # header), confirmed by reproducing rma()'s real print output -- no space,
+  # hyphen, or "Pr(>" wrapper.
+  # "p.value", "p_value" and "pvalue" are the names broom, JASP and scipy
+  # give a p-value; JASP's "pearson_p.value" is the p-value of a
+  # correlation, and was taken for the correlation itself by the "pearson"
+  # row further down.
+  "^p$|^pval$|p-value|p value|p[._]value$|^pvalue$|pr\\(>", "p", "without bracket",
+  # A standalone reported "df = X" (extract-tests.R's own .TEST_SATELLITES
+  # lists "df" as valid outside the t(df)/F(df1,df2) parenthetical form), and
+  # jamovi's df[stud] once its bracket is off.
+  # "df1"/"df2" are the anchor's OWN parenthetical df, once split by
+  # .norm_df() (an F-test's "F(2, 2159)" -> numerator/denominator) -- kept
+  # as a SEPARATE, narrower family from generic "df" because the output
+  # side genuinely distinguishes them too (df1 -> STATO:0000498 "numerator
+  # degrees of freedom", df2 -> STATO:0000527 "denominator", both distinct
+  # STATO classes from the generic df/STATO:0000069): a numerator df of 2
+  # must never be allowed to match a denominator-df cell that also happens
+  # to equal 2.
+  "^df1$", "df1", "without bracket",
+  "^df2$", "df2", "without bracket",
+  "^df$", "df", "without bracket",
+  # "tval" and "zval" are metafor::rma()'s (#648)
+  "^t($| |-|value|stat)|^tval$", "t", "without bracket",
+  "^student's t$", "t", "without bracket",
+  "t-?test|student'?s t", "t", "without bracket",
+  "^f($| |-|value| change)", "F", "without bracket",
+  "\\banova\\b|f-?test", "F", "without bracket",
+  "chi|χ|x-squared|x²|goodness of fit", "chisq", "without bracket",
+  "^z($| |value)|^zval$", "z", "without bracket",
+  "^w$|wilcoxon|mann-whitney", "W", "without bracket",
+  "^u$", "U", "without bracket",
+  "^q$", "Q", "without bracket",
+  # "es" bare is jamovi's own t-test "Effect Size" column name (its own
+  # bracket-tag, e.g. es[stud], is taken off like every other jamovi
+  # variant suffix) -- jamovi's effect-size column defaults to Cohen's d and
+  # the key "es" above is an effect size estimate unconditionally, so typing
+  # it "d" for matching is the same assumption already made on the
+  # display-typing side, not a new one. Confirmed against a real corpus
+  # paper: a ttestOneS table's es[stud] value rounded exactly to the
+  # manuscript's own reported Cohen's d.
+  "cohen'?s d|^d$|^ds$|^es$|effect size", "d", "without bracket",
+  "hedge", "g", "without bracket",
+  # "mean of the differences" is what R's paired t-test prints: a mean
+  # difference, which the paper reports as one, not a group mean
+  "mean difference|^mean of the differences$|^md$", "meandiff", "without bracket",
+  "^median|^med$", "median", "without bracket",
+  # "(^|[^a-z])eta": an unanchored "eta" wrongly matched INSIDE "beta" (b-ETA)
+  # and "meta", so every reported beta was mistyped as eta-squared and could
+  # never match a real beta cell. Requiring the character before "eta" to be
+  # either the string start or a non-letter excludes both without needing a
+  # regex word-boundary (which "beta" would still satisfy, since b is itself
+  # a word character adjacent to "eta" with no boundary between them).
+  "η|ηp²|(^|[^a-z])eta", "eta2", "without bracket",
+  "ω|omega", "omega2", "without bracket",
+  "odds", "or", "without bracket",
+  "^rb$|rank.?biserial|biserial", "rb", "without bracket",
+  "bf|bayes", "bf", "without bracket",
+  "^r$|correlation|pearson|^rs$", "r", "without bracket",
+  "^rho|^ρ|spearman", "rho", "without bracket",
+  # "stdcoef" is the common column name a hand-written standardisation helper
+  # gives a standardised coefficient (e.g. the widely copied stdCoef.merMod()
+  # snippet for lme4 models, which has no built-in standardised-beta output);
+  # it names the same quantity as "beta"/"standardized" without either word
+  # in it, so it needs its own case rather than relying on the substring
+  # checks to catch it.
+  "^β|beta|standardi|^std\\.?coef$", "beta", "without bracket",
+  "^b$|estimate|unstandardi", "b", "without bracket",
+  "^se$|std\\. error|standard error", "se", "without bracket",
+  # "mean of x" and "mean in group a" are the estimates t.test() prints
+  "^m$|^mean$|^mean (of|in group) ", "mean", "without bracket",
+  "^sd$|std\\. dev", "sd", "without bracket",
+  "^n$|^ns$|sample size", "n", "without bracket",
+  "^α|alpha|cronbach", "alpha", "without bracket",
+  # R-squared / marginal-conditional R2 (MuMIn::r.squaredGLMM() prints
+  # "R2m"/"R2c"; psychometric::CI.Rsq() prints "Rsq" for the point estimate).
+  "^r2m?c?$|^rsq$|r-?squared|r sq(uared)?$", "rsq", "without bracket",
+  # CI bounds: the reporting side writes "95% CI"/"lower"/"upper"/"interval";
+  # the output side (psychometric::CI.Rsq() and similar) prints the bound
+  # names "LCL"/"UCL" bare, with no "lower"/"upper" substring, so those are
+  # matched explicitly. ci_lower/ci_upper are .norm_interval()'s own component
+  # names for a reported bracketed CI ("[.16, .29]") split into two bounds.
+  # "conf.low"/"conf.high" are broom::tidy()'s (and broom.mixed's) own bound
+  # names -- extremely common in modern tidyverse-style R analysis code -- and
+  # neither contains "lower"/"upper"/"ci"/"interval", so without this explicit
+  # case every broom-derived CI bound had no family and could never match,
+  # confirmed against a real corpus paper whose Experiment2.R output carried
+  # conf.low/conf.high at the exact site its reported CI should have matched.
+  # "ci.lb"/"ci.ub" are metafor::rma()'s own bound names (its "Model Results"
+  # table header), confirmed by reproducing rma()'s real print output.
+  # "cilow"/"cihig" are jamovi's OWN bound names (no separator at all between
+  # "ci" and "low"/"hig") -- confirmed against a real corpus paper's .omv
+  # t-test output. None of these contain "lower"/"upper"/"ci_"/"conf" with a
+  # separator, so without these explicit cases each fell through to the
+  # GENERIC "ci" row at the end (since "ci.lb"/"cilow" both still contain
+  # the substring "ci") -- and a generic "ci"-typed output cell can NEVER
+  # match a reported CI bound, because .norm_interval() (the reporting side)
+  # always splits a bracketed CI into the SPECIFIC ci_lower/ci_upper
+  # families, never the generic "ci"; the strict type-gate in
+  # match_reported_output()'s val_in() requires an EXACT family match, so a
+  # bound typed only "ci" was invisible to every reported CI regardless of
+  # its actual value.
+  # "cil"/"ciu"/"ciles"/"ciues" are jamovi's OWN bound names once the bracket
+  # is off (cil[stud] -> "cil", ciles[stud] -> "ciles") -- jamovi's t-test
+  # table can report a CI on BOTH the mean difference (cil/ciu) AND the effect
+  # size (ciles/ciues: "ci [for the] es") as two DIFFERENT intervals in the
+  # same table, confirmed against a real corpus paper's ttestOneS output
+  # (cil/ciu = [0.34, 0.56] around md=0.45; ciles/ciues = [0.35, 0.59] around
+  # es=0.47 -- visibly not the same interval). A manuscript's single reported
+  # "95% CI = [x, y]" gives no way to tell which of the two it names, so both
+  # map to the same ci_lower/ci_upper family and val_in() tries either
+  # candidate -- matching whichever one the reported bound actually equals,
+  # rather than silently picking one and missing the CI whenever it was the
+  # other.
+  # "lower"/"upper" (effsize::cohen.d(), JASP), "Lower Bound"/"Upper Bound"
+  # (SPSS), "ci.lower"/"ci.upper" (lavaan), "lower.CL"/"upper.CL" (emmeans),
+  # "lb"/"ub", "lowerCI..."/"upperCI..." and "ciupp" (JASP) name a bound in
+  # full, and went to the general "ci" family below, which never matches.
+  paste0("^lcl$|^ci_?lower$|^conf\\.?low$|^ci\\.lb$|^cilow$|^cil$|^ciles$",
+         "|^lower([ .]?(bound|ci|cl))?$|^ci\\.lower$|^lb$|^lowerci"), "ci_lower", "without bracket",
+  paste0("^ucl$|^ci_?upper$|^conf\\.?high$|^ci\\.ub$|^cihig?h?$|^ciu$|^ciues$",
+         "|^upper([ .]?(bound|ci|cl))?$|^ci\\.upper$|^ub$|^upperci|^ciupp$"), "ci_upper", "without bracket",
+  "ci|lower|upper|interval", "ci", "without bracket"
+)
+
+# The table: one row per key or pattern, with the columns
+#   key       the label key (NA in a pattern row)
+#   pattern   the regular expression (NA in a key row)
+#   tried_on  what a pattern is tried on (NA in a key row)
+#   id        the identifier of the statistic (NA in a pattern row)
+#   label     the label of that identifier, from .STATO_LABELS / .MC_STAT_LABELS
+#   family    the family, or NA
+.STAT_VOCAB <- local({
+  keys <- matrix(.STAT_VOCAB_KEY_ROWS, ncol = 3, byrow = TRUE)
+  patterns <- matrix(.STAT_VOCAB_PATTERN_ROWS, ncol = 3, byrow = TRUE)
+  id <- keys[, 2]
+  minted <- startsWith(id, "mcSTAT:")
+  label <- unname(.STATO_LABELS[id])
+  label[minted] <- unname(.MC_STAT_LABELS[sub("^mcSTAT:", "", id[minted])])
+  rbind(
+    data.frame(key = keys[, 1], pattern = NA_character_, tried_on = NA_character_,
+               id = id, label = label, family = keys[, 3]),
+    data.frame(key = NA_character_, pattern = patterns[, 1], tried_on = patterns[, 3],
+               id = NA_character_, label = NA_character_, family = patterns[, 2]))
+})
+
+# The keys as two named vectors, key -> identifier, one per vocabulary. The R
+# session of a run gets a copy of them (R/r-capture.R, .r_capture_helpers()),
+# so they are kept under these names; they hold nothing the table does not.
+.STATO_MAP <- local({
+  rows <- .STAT_VOCAB[!is.na(.STAT_VOCAB$key) & startsWith(.STAT_VOCAB$id, "STATO:"), ]
+  stats::setNames(rows$id, rows$key)
+})
+.MC_STAT_MAP <- local({
+  rows <- .STAT_VOCAB[!is.na(.STAT_VOCAB$key) & startsWith(.STAT_VOCAB$id, "mcSTAT:"), ]
+  stats::setNames(sub("^mcSTAT:", "", rows$id), rows$key)
+})
 
 # .stato_strip_variant() is defined in R/stat_helpers.R (one copy only, #482).
 
