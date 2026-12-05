@@ -19,48 +19,6 @@
   )
 }
 
-# What the *_info() functions of ResearchBox, AsPredicted and FSD are given: a
-# vector of links, or a table with the links in column `id_col`. Returns the
-# table to join the records to (for a vector: one column called `name`, with
-# each link once and no NA), the name of its column of links, and the links
-# to look up (`valid`).
-.info_links_input <- function(x, id_col, name) {
-  if (is.data.frame(x)) {
-    table <- x
-    id_col_name <- colnames(table[id_col])
-    raw_urls <- table[[id_col]]
-  } else {
-    id_col_name <- name
-    raw_urls <- unique(x) |> stats::na.omit()
-    table <- stats::setNames(data.frame(raw_urls), name)
-  }
-  list(table = table, id_col_name = id_col_name,
-       valid = unique(raw_urls[!is.na(raw_urls)]))
-}
-
-# .info_links_input() for ckan_info(), cran_info() and icpsr_info(), which
-# look up no empty link: a vector is read as text and loses its empty links,
-# as it did when these functions returned one row per link; a table keeps
-# every row, and the rows without a link get no record.
-.info_links_input_text <- function(x, id_col, name) {
-  if (!is.data.frame(x)) {
-    x <- unique(stats::na.omit(as.character(x)))
-    x <- x[nzchar(x)]
-  }
-  input <- .info_links_input(x, id_col, name)
-  input$valid <- unique(as.character(input$valid))
-  input$valid <- input$valid[nzchar(input$valid)]
-  input
-}
-
-# The table of .info_links_input() with the records `info` joined to it by
-# the link; a column both have gets `suffix` in the records.
-.info_links_join <- function(input, info, name, suffix) {
-  dplyr::left_join(input$table, info,
-                   by = stats::setNames(name, input$id_col_name),
-                   suffix = c("", suffix))
-}
-
 #' Find ResearchBox Links in Papers
 #'
 #' Get all ResearchBox links: real hyperlinks from the paper's own `url`
@@ -457,56 +415,15 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  # a vector or a table of links (.info_links_input())
-  input <- .info_links_input(rb_url, id_col, "rb_url")
-  valid_ids <- input$valid
-
-  if (length(valid_ids) == 0) {
-    ("No valid ResearchBox links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(input$table)
-  }
-
-  # iterate over valid IDs
-  paste0(
-    "Starting ResearchBox retrieval for ",
-    length(valid_ids), " file",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  # Every box is looked up, as in zenodo_info(): this loop used to stop at the
-  # first box that failed, leaving every later box without information.
-  id_info <- vector("list", length(valid_ids))
-  for (i in seq_along(valid_ids)) {
-    u <- valid_ids[[i]]
-    rb_id <- .rbox_id(u)
-    cached <- if (isTRUE(cache) && !is.na(rb_id)) .repo_info_cache_get("researchbox", rb_id) else NULL
-    if (!is.null(cached)) {
-      # cached by box id, so a different link to the same box gets its own url
-      cached$rb_url <- u
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .rbox_info(u, pb = pb)
-      if (isTRUE(cache) && !is.na(rb_id) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("researchbox", rb_id, id_info[[i]])
-    }
-  }
-
-  # the records joined to the links as given, so repeated links and the
-  # other columns of a table come back
-  # (`error` is always a column: NA for a record that was read)
-  # and the title is in `title`, also for a record stored with `RB_title` only
-  info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "RB_title")
-  data <- .info_links_join(input, info, "rb_url", ".rb")
-
-  paste0("...ResearchBox retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  # a box is stored under its number, so that every form of its link finds
+  # it; a link without a number is not stored
+  .repo_info_table(
+    rb_url, id_col, url_col = "rb_url",
+    fetch = .rbox_info, label = "ResearchBox", unit = "file",
+    cache = cache, pb = pb, cache_host = "researchbox",
+    key = .rbox_id,
+    after = function(info) .info_title_col(.info_error_col(info), "RB_title"),
+    suffix = ".rb")
 }
 
 #' Retrieve info from ResearchBox by URL

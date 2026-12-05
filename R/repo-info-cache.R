@@ -137,6 +137,52 @@ repo_info_cache_clear <- function() {
   info
 }
 
+# The two halves of .repo_info_table() for links that are their own
+# identifier, which aspredicted_info(), ckan_info(), cran_info() and
+# icpsr_info() use directly, with a loop of their own between them.
+#
+# What these functions are given: a
+# vector of links, or a table with the links in column `id_col`. Returns the
+# table to join the records to (for a vector: one column called `name`, with
+# each link once and no NA), the name of its column of links, and the links
+# to look up (`valid`).
+.info_links_input <- function(x, id_col, name) {
+  if (is.data.frame(x)) {
+    table <- x
+    id_col_name <- colnames(table[id_col])
+    raw_urls <- table[[id_col]]
+  } else {
+    id_col_name <- name
+    raw_urls <- unique(x) |> stats::na.omit()
+    table <- stats::setNames(data.frame(raw_urls), name)
+  }
+  list(table = table, id_col_name = id_col_name,
+       valid = unique(raw_urls[!is.na(raw_urls)]))
+}
+
+# .info_links_input() for ckan_info(), cran_info() and icpsr_info(), which
+# look up no empty link: a vector is read as text and loses its empty links,
+# as it did when these functions returned one row per link; a table keeps
+# every row, and the rows without a link get no record.
+.info_links_input_text <- function(x, id_col, name) {
+  if (!is.data.frame(x)) {
+    x <- unique(stats::na.omit(as.character(x)))
+    x <- x[nzchar(x)]
+  }
+  input <- .info_links_input(x, id_col, name)
+  input$valid <- unique(as.character(input$valid))
+  input$valid <- input$valid[nzchar(input$valid)]
+  input
+}
+
+# The table of .info_links_input() with the records `info` joined to it by
+# the link; a column both have gets `suffix` in the records.
+.info_links_join <- function(input, info, name, suffix) {
+  dplyr::left_join(input$table, info,
+                   by = stats::setNames(name, input$id_col_name),
+                   suffix = c("", suffix))
+}
+
 # The part the *_info() functions share: from the links given to one row per
 # link with the record's information.
 #

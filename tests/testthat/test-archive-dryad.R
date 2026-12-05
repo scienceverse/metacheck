@@ -448,3 +448,33 @@ test_that(".repo_info_table: several identifiers, and the steps a platform gives
   expect_equal(got, data.frame(the_url = "nothing", the_host = "nothing", the_id = NA, done = TRUE))
   expect_equal(said, "No valid Test links")
 }))
+
+test_that(".repo_info_table: links that are their own identifier (A1-15)", local({
+  withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
+  bar <- list(tick = function(n, tokens) NULL)
+  asked <- character(0)
+  fetch <- function(url, pb) {
+    asked <<- c(asked, url)
+    data.frame(the_url = url, title = paste("T", url))
+  }
+  run <- function(x, ...) .repo_info_table(
+    x, "link", url_col = "the_url", fetch = fetch, label = "Test", unit = "record",
+    cache = TRUE, pb = bar, cache_host = "testlinks", ...)
+  # a table is left as it is and gets the records by its own column of links
+  tbl <- data.frame(n = 1:4, link = c("u/1", NA, "u/2?x", "u/1"))
+  got <- run(tbl)
+  expect_equal(asked, c("u/1", "u/2?x"))
+  expect_equal(names(got), c("n", "link", "title"))
+  expect_equal(got$title, c("T u/1", NA, "T u/2?x", "T u/1"))
+  # with `key` a record is stored under another name than its link, and a
+  # stored record gets the link that was asked for; a key of NA stores nothing
+  asked <- character(0)
+  number <- function(url) if (grepl("none", url)) NA_character_ else sub("[?].*$", "", sub("^u/", "", url))
+  got <- run(data.frame(link = c("u/7?a", "none")), key = number)
+  got <- run(data.frame(link = c("u/7?b", "none")), key = number)
+  expect_equal(asked, c("u/7?a", "none", "none"))
+  expect_equal(got$title, c("T u/7?a", "T none"))
+  expect_true("testlinks_7.rds" %in% list.files(getOption("metacheck.repo_info_cache.dir")))
+  # no link: the table as it was given
+  expect_identical(run(data.frame(n = 1, link = NA_character_)), data.frame(n = 1, link = NA_character_))
+}))

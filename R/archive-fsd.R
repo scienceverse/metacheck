@@ -124,53 +124,12 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  # a vector or a table of links (.info_links_input())
-  input <- .info_links_input(fsd_url, id_col, "fsd_url")
-  valid_ids <- input$valid
-
-  if (length(valid_ids) == 0) {
-    ("No valid FSD links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(input$table)
-  }
-
-  # iterate over valid IDs
-  paste0(
-    "Starting FSD retrieval for ",
-    length(valid_ids), " item",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_ids))
-  # every study is asked for: one that cannot be read does not stop the rest
-  for (i in seq_along(valid_ids)) {
-    id <- valid_ids[[i]]
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("fsd", id) else NULL
-    if (!is.null(cached)) {
-      info <- cached
-    } else {
-      info <- .fsd_info(id)
-      if (isTRUE(cache) && .repo_info_ok(info))
-        .repo_info_cache_put("fsd", id, info)
-    }
-    id_info[[i]] <- info
-  }
-
-  # the records joined to the links as given, so repeated links and the
-  # other columns of a table come back
-  # (`error` is always a column: NA for a record that was read)
-  # and the title is in `title`, also for a record stored with `FSD_title` only
-  info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "FSD_title")
-  data <- .info_links_join(input, info, "fsd_url", ".fsd")
-
-  paste0("...FSD retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  .repo_info_table(
+    fsd_url, id_col, url_col = "fsd_url",
+    fetch = function(url, pb) .fsd_info(url), label = "FSD", unit = "item",
+    cache = cache, pb = pb, cache_host = "fsd",
+    after = function(info) .info_title_col(.info_error_col(info), "FSD_title"),
+    suffix = ".fsd")
 }
 
 #' Retrieve info from FSD by URL
