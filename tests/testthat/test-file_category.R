@@ -84,6 +84,15 @@ test_that("add_filetype", {
   expect_equal(ft, files)
 })
 
+test_that("filetype gives NA, not the text 'NA', for a name without a known extension", {
+  ft <- filetype(c("README", "data.csv", "x.unknownext"))
+  expect_equal(unname(ft), c(NA, "data", NA))
+  expect_true(is.na(filetype("README")))
+  # a file without a type is classified as before
+  expect_equal(file_category(data.frame(name = "README", filetype = filetype("README")))$file_category,
+               file_category(data.frame(name = "README", filetype = "NA"))$file_category)
+})
+
 test_that("edge case summarise", {
   # edge case classification
   # category is from OSF, so can be: analysis, communication, data, hypothesis, instrumentation, methods and measures, procedure, project, software, other, but mostly uncategorized (NA)
