@@ -518,7 +518,7 @@
   "std. error difference", "STATO:0000648", "se",
   "std error difference", "STATO:0000648", NA,
   "std. error diff", "STATO:0000648", "se",   # truncated column heading, real files
-  "std. error of the estimate", "STATO:0000037", "b",
+  "std. error of the estimate", "STATO:0000037", "se",
   "standard error of predicted value", "STATO:0000037", "se",
   "covpar standard error", "STATO:0000037", "se",   # mixed-model covariance param SE
   "observed power", "STATO:0000200", NA,
@@ -529,11 +529,11 @@
   "asymptotic significance", "STATO:0000700", NA,
   "r square", "STATO:0000564", NA,
   "r square change", "STATO:0000564", NA,   # hierarchical regression's own step-change R2
-  "squared multiple correlation", "STATO:0000564", "r",   # reliability analysis
+  "squared multiple correlation", "STATO:0000564", "rsq",   # reliability analysis
   "-2 log likelihood", "STATO:0000550", NA,
   "-2 restricted log likelihood", "STATO:0000550", NA,
   "akaike ic", "STATO:0000325", NA,   # a shorter real-file spelling
-  "bayesian ic", "STATO:0000327", "bf",
+  "bayesian ic", "STATO:0000327", NA,
   "f change", "STATO:0000282", "F",   # hierarchical regression's own step-change F
   "one-sided p", "STATO:0000700", NA,
   "two-sided p", "STATO:0000700", NA,
@@ -548,7 +548,7 @@
   "pcrow", "STATO:0000639", NA,
   "pccol", "STATO:0000639", NA,
   "pctot", "STATO:0000639", NA,
-  "coefficient", "STATO:0000565", "ci",
+  "coefficient", "STATO:0000565", "b",
   "b", "STATO:0000565", "b",   # SPSS regression Coefficients table
   "estimate", "STATO:0000471", "b",
   "est", "STATO:0000471", NA,
@@ -644,11 +644,11 @@
   "p(m|data)", "STATO:0000703", NA,
   "p(incl|data)", "STATO:0000703", NA,
   "p(excl|data)", "STATO:0000703", NA,
-  "posterior odds", "STATO:0000703", "or",
+  "posterior odds", "STATO:0000703", NA,
   "p(m)", "STATO:0000702", NA,
   "p(incl)", "STATO:0000702", NA,
   "p(excl)", "STATO:0000702", NA,
-  "prior odds", "STATO:0000702", "or",
+  "prior odds", "STATO:0000702", NA,
   # -- JASP machine/column names ---------------------------------------------
   # JASP's structured analyses.json uses its own column names, a third
   # vocabulary alongside the display titles and jamovi's machine names.
@@ -737,8 +737,8 @@
   "cronbach's alpha", "mcSTAT:cronbachsAlpha", "alpha",
   "cronbachs alpha", "mcSTAT:cronbachsAlpha", "alpha",   # no-apostrophe real-file spelling
   "cronbachs alpha if item deleted", "mcSTAT:cronbachsAlpha", "alpha",
-  "mcdonald omega", "mcSTAT:mcdonaldsOmega", "omega2",
-  "mcdonald omega if item deleted", "mcSTAT:mcdonaldsOmega", "omega2",
+  "mcdonald omega", "mcSTAT:mcdonaldsOmega", NA,
+  "mcdonald omega if item deleted", "mcSTAT:mcdonaldsOmega", NA,
   "scale variance if item deleted", "mcSTAT:scaleVarianceIfDeleted", NA,
   "scale mean if item deleted", "mcSTAT:scaleMeanIfDeleted", NA,
   "quasi likelihood under independence model criterion (qic)", "mcSTAT:qic", NA,
@@ -759,7 +759,7 @@
   "gg", "mcSTAT:greenhouseGeisserEpsilon", NA,
   "hf", "mcSTAT:huynhFeldtEpsilon", NA,
   "icc", "mcSTAT:intraclassCorrelation", NA,
-  "intraclass correlation", "mcSTAT:intraclassCorrelation", "r",   # SPSS's own spelled-out label
+  "intraclass correlation", "mcSTAT:intraclassCorrelation", NA,   # SPSS's own spelled-out label
   "sum", "mcSTAT:sum", NA,
   # Only the explicit "error %" spelling: a bare "err"/"error" also appears in
   # jamovi's t-test tables, where it is not this quantity.
@@ -769,7 +769,10 @@
 
 # PATTERN rows: three texts per row.
 #   pattern   a regular expression, tried on the lower-cased name
-#   family    the family of a name the pattern fits
+#   family    the family of a name the pattern fits; NA says that such a name
+#             has no family, and stands above a wider pattern that would give
+#             it a wrong one ("Schwarz's Bayesian Criterion (BIC)" is not a
+#             Bayes factor)
 #   tried on  "as written": the name with its jamovi bracket (stat[stud]);
 #             "without bracket": the name after .stato_strip_variant() took a
 #             trailing [..] off (p[hf] -> p, df[stud] -> df, es[stud] -> es),
@@ -805,7 +808,9 @@
   # give a p-value; JASP's "pearson_p.value" is the p-value of a
   # correlation, and was taken for the correlation itself by the "pearson"
   # row further down.
-  "^p$|^pval$|p-value|p value|p[._]value$|^pvalue$|pr\\(>", "p", "without bracket",
+  # "Prob > chi2" is the p-value Stata prints beside a chi-squared statistic;
+  # it was taken for the statistic itself by the "chi" row further down.
+  "^p$|^pval$|p-value|p value|p[._]value$|^pvalue$|pr\\(>|^prob ?> ?chi", "p", "without bracket",
   # A standalone reported "df = X" (extract-tests.R's own .TEST_SATELLITES
   # lists "df" as valid outside the t(df)/F(df1,df2) parenthetical form), and
   # jamovi's df[stud] once its bracket is off.
@@ -819,7 +824,10 @@
   # to equal 2.
   "^df1$", "df1", "without bracket",
   "^df2$", "df2", "without bracket",
-  "^df$", "df", "without bracket",
+  # "Chi Df" is the degrees of freedom of the chi-squared test in R's
+  # anova() of two mixed models, and was a chi-squared statistic by the "chi"
+  # row further down.
+  "^df$|^chi[ .]df$", "df", "without bracket",
   # "tval" and "zval" are metafor::rma()'s (#648)
   "^t($| |-|value|stat)|^tval$", "t", "without bracket",
   "^student's t$", "t", "without bracket",
@@ -828,8 +836,12 @@
   "\\banova\\b|f-?test", "F", "without bracket",
   "chi|χ|x-squared|x²|goodness of fit", "chisq", "without bracket",
   "^z($| |value)|^zval$", "z", "without bracket",
-  "^w$|wilcoxon|mann-whitney", "W", "without bracket",
-  "^u$", "U", "without bracket",
+  # The W that R's wilcox.test() prints for two independent samples is the U
+  # of the Mann-Whitney test, which is what SPSS ("Mann-Whitney U"), jamovi
+  # (stat[mann]) and most papers ("U = 312") call it. They are one family,
+  # named "W", so that a reported U can be found in any of these outputs; as
+  # a family of its own, "U" fitted no output value at all.
+  "^w$|^u$|wilcoxon|mann-whitney", "W", "without bracket",
   "^q$", "Q", "without bracket",
   # "es" bare is jamovi's own t-test "Effect Size" column name (its own
   # bracket-tag, e.g. es[stud], is taken off like every other jamovi
@@ -839,6 +851,10 @@
   # display-typing side, not a new one. Confirmed against a real corpus
   # paper: a ttestOneS table's es[stud] value rounded exactly to the
   # manuscript's own reported Cohen's d.
+  # JASP heads the standard error and the confidence interval of Cohen's d
+  # "SE Cohen's d" and "95% CI for Cohen's d"; neither is the d itself.
+  "^se cohen'?s d$", "se", "without bracket",
+  "^[0-9.]+ ?% ci for cohen'?s d$", "ci", "without bracket",
   "cohen'?s d|^d$|^ds$|^es$|effect size", "d", "without bracket",
   "hedge", "g", "without bracket",
   # "mean of the differences" is what R's paired t-test prints: a mean
@@ -852,10 +868,17 @@
   # regex word-boundary (which "beta" would still satisfy, since b is itself
   # a word character adjacent to "eta" with no boundary between them).
   "η|ηp²|(^|[^a-z])eta", "eta2", "without bracket",
+  # McDonald's omega is a reliability coefficient, not omega-squared.
+  "mcdonald", NA, "without bracket",
   "ω|omega", "omega2", "without bracket",
   "odds", "or", "without bracket",
   "^rb$|rank.?biserial|biserial", "rb", "without bracket",
+  # The Bayesian information criterion ("Bayesian (BIC)", "Schwarz's Bayesian
+  # Criterion (BIC)") is not a Bayes factor.
+  "(^|[^a-z])bic([^a-z]|$)|bayesian (information )?criterion", NA, "without bracket",
   "bf|bayes", "bf", "without bracket",
+  # An intraclass correlation is not Pearson's r.
+  "intraclass", NA, "without bracket",
   "^r$|correlation|pearson|^rs$", "r", "without bracket",
   "^rho|^ρ|spearman", "rho", "without bracket",
   # "stdcoef" is the common column name a hand-written standardisation helper
@@ -864,9 +887,15 @@
   # it names the same quantity as "beta"/"standardized" without either word
   # in it, so it needs its own case rather than relying on the substring
   # checks to catch it.
-  "^β|beta|standardi|^std\\.?coef$", "beta", "without bracket",
-  "^b$|estimate|unstandardi", "b", "without bracket",
+  # The standard error stands above the three coefficient rows: "Std. Error
+  # of the Estimate" and "Coefficients Std. Error" name a standard error, and
+  # were an estimate by the words "estimate" and "standardi" in them.
   "^se$|std\\. error|standard error", "se", "without bracket",
+  # "unstandardi" is tried before "standardi", which is part of it: an
+  # "Unstandardized B" was a standardised coefficient.
+  "unstandardi", "b", "without bracket",
+  "^β|beta|standardi|^std\\.?coef$", "beta", "without bracket",
+  "^b$|estimate", "b", "without bracket",
   # "mean of x" and "mean in group a" are the estimates t.test() prints
   "^m$|^mean$|^mean (of|in group) ", "mean", "without bracket",
   "^sd$|std\\. dev", "sd", "without bracket",
@@ -916,11 +945,22 @@
   # (SPSS), "ci.lower"/"ci.upper" (lavaan), "lower.CL"/"upper.CL" (emmeans),
   # "lb"/"ub", "lowerCI..."/"upperCI..." and "ciupp" (JASP) name a bound in
   # full, and went to the general "ci" family below, which never matches.
+  # A bound written with the level or the words of the interval beside it
+  # ("95% CI Lower", "Lower 95% CI", "95% Confidence Interval Upper", "Lower
+  # 2.5%") and effectsize's "CI_low"/"CI_high" went to the general "ci"
+  # family for the same reason.
   paste0("^lcl$|^ci_?lower$|^conf\\.?low$|^ci\\.lb$|^cilow$|^cil$|^ciles$",
-         "|^lower([ .]?(bound|ci|cl))?$|^ci\\.lower$|^lb$|^lowerci"), "ci_lower", "without bracket",
+         "|^lower([ .]?(bound|ci|cl))?$|^ci\\.lower$|^lb$|^lowerci",
+         "|^ci[ _.]low$|^ci lower$|^[0-9.]+ ?% (ci|confidence interval) lower( bound)?$",
+         "|^lower [0-9.]+ ?%( ?(ci|confidence interval))?$"), "ci_lower", "without bracket",
   paste0("^ucl$|^ci_?upper$|^conf\\.?high$|^ci\\.ub$|^cihig?h?$|^ciu$|^ciues$",
-         "|^upper([ .]?(bound|ci|cl))?$|^ci\\.upper$|^ub$|^upperci|^ciupp$"), "ci_upper", "without bracket",
-  "ci|lower|upper|interval", "ci", "without bracket"
+         "|^upper([ .]?(bound|ci|cl))?$|^ci\\.upper$|^ub$|^upperci|^ciupp$",
+         "|^ci[ _.]high$|^ci upper$|^[0-9.]+ ?% (ci|confidence interval) upper( bound)?$",
+         "|^upper [0-9.]+ ?%( ?(ci|confidence interval))?$"), "ci_upper", "without bracket",
+  # "ci" as a word of its own ("95% CI", "CI95%", "CIs"), not the two letters
+  # inside another word: "coefficient of variation", "specificity" and
+  # "precision" were confidence intervals.
+  "(^|[^a-z])cis?([^a-z]|$)|lower|upper|interval", "ci", "without bracket"
 )
 
 # The table: one row per key or pattern, with the columns

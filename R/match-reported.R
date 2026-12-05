@@ -79,8 +79,17 @@
 #   2. the KEY rows: the name, without a trailing jamovi bracket (p[hf] -> p,
 #      es[stud] -> es; see .stato_strip_variant()), is a key of the table. Its
 #      family is then the one the table states, also when that is none;
-#   3. the other patterns, in the order of the table, on the name without its
-#      bracket.
+#   3. a name in several parts joined by " / " (SPSS writes the heading above
+#      a group of columns before the column's own: "t-test for Equality of
+#      Means / Sig. (2-tailed)"): the family of the part after the last "/",
+#      when that part has one. The parts before it say which test or which
+#      group of columns the value belongs to, not what it is, and their
+#      wording misled the patterns ("t-test ..." made the df, the p-value and
+#      the mean difference of that table a t). .spv_stato_type_label() reads
+#      the type from the same part;
+#   4. the other patterns, in the order of the table, on the name without its
+#      bracket. A pattern row whose family is NA says that such a name has
+#      none, and the patterns after it are not tried.
 # The name is compared in small letters, without spaces around it and with
 # each run of white space as one space.
 .stat_family <- function(name) {
@@ -104,6 +113,12 @@
   is_key <- !decided & !is.na(key_row)
   fam[is_key] <- v$family[!is.na(v$key)][key_row[is_key]]
   decided[is_key] <- TRUE
+  in_parts <- !decided & grepl(" / ", n, fixed = TRUE)
+  if (any(in_parts)) {
+    last_fam <- .stat_family(sub("^.*/\\s*", "", n_pre_strip[in_parts]))
+    fam[in_parts] <- last_fam
+    decided[in_parts] <- !is.na(last_fam)
+  }
   by_patterns(which(v$tried_on == "without bracket"), n)
   fam
 }

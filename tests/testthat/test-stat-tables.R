@@ -869,7 +869,10 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   patterns <- v[is.na(v$key), ]
   # a row is a key or a pattern, never both
   expect_true(all(is.na(keys$pattern)) && all(is.na(keys$tried_on)))
-  expect_true(all(!is.na(patterns$pattern)) && all(is.na(patterns$id)) && all(!is.na(patterns$family)))
+  expect_true(all(!is.na(patterns$pattern)) && all(is.na(patterns$id)))
+  # a pattern without a family says that such a name has none (S-17)
+  expect_equal(patterns$pattern[is.na(patterns$family)],
+               c("mcdonald", "(^|[^a-z])bic([^a-z]|$)|bayesian (information )?criterion", "intraclass"))
   expect_setequal(unique(patterns$tried_on), c("as written", "without bracket"))
 
   # each key once, with an identifier that has a label
@@ -889,12 +892,12 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   expect_length(.STATO_MAP, 271L)
   expect_length(.MC_STAT_MAP, 68L)
 
-  # the families are the known ones; 198 keys have none
-  known <- c("t", "F", "chisq", "z", "p", "df", "df1", "df2", "W", "U", "Q", "d", "g", "meandiff", "median",
+  # the families are the known ones; 204 keys have none
+  known <- c("t", "F", "chisq", "z", "p", "df", "df1", "df2", "W", "Q", "d", "g", "meandiff", "median",
              "eta2", "omega2", "or", "rb", "bf", "r", "rho", "beta", "b", "se", "mean", "sd", "n", "alpha", "rsq",
              "ci_lower", "ci_upper", "ci")
   expect_true(all(v$family %in% c(known, NA)))
-  expect_equal(sum(is.na(keys$family)), 198L)
+  expect_equal(sum(is.na(keys$family)), 204L)
 
   row <- function(k) unlist(keys[keys$key == k, c("id", "label", "family")], use.names = FALSE)
   expect_equal(row("t"), c("STATO:0000176", "t-statistic", "t"))
@@ -908,15 +911,16 @@ test_that("one table holds the keys, identifiers, labels and families of statist
 })
 
 test_that(".stat_family() takes its answer from the table of statistic names (S-13)", {
-  # 1,653 names (the keys of the table, the headers and statistic names of the
+  # 1,793 names (the keys of the table, the headers and statistic names of the
   # readers' outputs, the names papers report, headers as SPSS, JASP, jamovi,
-  # R, Stata and Mplus print them) with the family each had before the table
-  # was made. A family decides which reported statistics are compared with
+  # R, Stata and Mplus print them) with the family of each: the one it had
+  # before the table was made, but for the names whose family was decided
+  # anew (S-17). A family decides which reported statistics are compared with
   # which output values, so none may change without being meant: when one is
   # changed on purpose, change its line in the file too.
   ref <- utils::read.csv(test_path("fixtures", "formats", "stat_family_reference.csv"), encoding = "UTF-8",
                          na.strings = "", colClasses = "character")
-  expect_equal(nrow(ref), 1653L)
+  expect_equal(nrow(ref), 1793L)
   now <- .stat_family(ref$label)
   differs <- which(!((is.na(now) & is.na(ref$family)) | (!is.na(now) & !is.na(ref$family) & now == ref$family)))
   expect_equal(ref$label[differs], character(0))
@@ -986,4 +990,80 @@ test_that("the type of a header or an .spv label is read from the table of stati
   expect_equal(.spv_stato_type_label("t-test for Equality of Means / Sig. (2-tailed)")$annotationValue, "p-value")
   expect_equal(.spv_stato_type_label("Hypothesis Test / Wald Chi-Square")$annotationValue, "Wald statistic")
   expect_equal(.spv_stato_type_label("Error(group)")$termSource, "")
+})
+
+test_that("names that a wide pattern gave a wrong family have the right one (S-17a)", {
+  fam <- function(...) .stat_family(c(...))
+  # the part after the last "/" of an SPSS label says what the value is
+  expect_equal(fam("t-test for Equality of Means / t", "t-test for Equality of Means / df",
+                   "t-test for Equality of Means / Mean Difference",
+                   "t-test for Equality of Means / Std. Error Difference",
+                   "t-test for Equality... / Std. Error Diff...",
+                   "Levene's Test for Equality of Variances / F"),
+               c("t", "df", "meandiff", "se", "se", "F"))
+  expect_equal(fam("Unstandardized Coefficients / B", "Unstandardized Coefficients / Std. Error",
+                   "Standardized Coefficients / Beta"), c("b", "se", "beta"))
+  expect_equal(fam("x / stat[mann]", "x / p[hf]"), c("W", "p"))
+  # a last part without a family: the whole label, as before
+  expect_equal(fam("Chi-Square Tests / Value", "Collinearity Statistics / Tolerance", "Men / n = 23 ( P)"),
+               c("chisq", NA, NA))
+  # a label that is a key keeps the family of its row
+  expect_equal(fam("Hypothesis Test / Wald Chi-Square", "N / Missing"), c("chisq", NA))
+
+  # "unstandardi" before "standardi", and a standard error before both
+  expect_equal(fam("Unstandardized B", "Unstandardized", "Standardized B", "standardized estimate"),
+               c("b", "b", "beta", "beta"))
+  expect_equal(fam("Std. Error of the Estimate", "Standard Error of Estimate", "Coefficients Std. Error",
+                   "Std. Error of Beta", "Estimate", "Std. Error Mean"),
+               c("se", "se", "se", "se", "b", "se"))
+  # "ci" is a word of its own, not two letters inside another word
+  expect_equal(fam("Coefficient", "Coefficient of variation", "specificity", "precision"), c("b", NA, NA, NA))
+  expect_equal(fam("95% CI", "CI95%", "95%CI", "CIs", "ci", "confidence interval"), rep("ci", 6))
+  # not a Bayes factor, an odds ratio, omega-squared or Pearson's r
+  expect_equal(fam("Bayesian IC", "Bayesian (BIC)", "Schwarz's Bayesian Criterion (BIC)", "BIC",
+                   "posterior odds", "prior odds", "McDonald omega", "McDonald's omega",
+                   "mcdonald omega if item deleted", "Intraclass Correlation"), rep(NA_character_, 10))
+  expect_equal(fam("Bayes factor", "BF10", "odds ratio", "omega", "Pearson Correlation"),
+               c("bf", "bf", "or", "omega2", "r"))
+  expect_equal(fam("Squared Multiple Correlation"), "rsq")
+  # the bounds of an interval, written with its level or its words
+  expect_equal(fam("95% Confidence Interval of the Difference / Lower", "95% Confidence Interval for Mean / Lower Bound",
+                   "Bootstrap / BCa 95% Confidence Interval / Lower", "95% CI Lower", "Lower 95% CI",
+                   "95% Confidence Interval Lower", "CI_low", "Lower 2.5%"), rep("ci_lower", 8))
+  expect_equal(fam("95% Confidence Interval of the Difference / Upper", "95% Confidence Interval for B / Upper Bound",
+                   "95% CI Upper", "Upper 95% CI", "95% Confidence Interval Upper", "CI_high", "Upper 2.5%"),
+               rep("ci_upper", 7))
+  # no bound: the sphericity correction "Lower-bound" of SPSS, a quartile
+  expect_equal(fam("Lower-bound", "lower quartile"), c("ci", "ci"))
+  expect_equal(fam("Prob > chi2", "Chi Df", "chi2", "Chisq"), c("p", "df", "chisq", "chisq"))
+  expect_equal(fam("SE Cohen's d", "95% CI for Cohen's d", "Cohen's d"), c("se", "ci", "d"))
+  # the U of a Mann-Whitney test is the W that R prints: one family
+  expect_equal(fam("U", "W", "Mann-Whitney U", "stat[mann]", "Wilcoxon W"), rep("W", 5))
+
+  eq <- function(lhs, rhs, comp = rep("=", length(lhs)), df = NA)
+    data.frame(text_id = 1, grp_id = 1, lhs = lhs, df = df, comp = comp, rhs = rhs, paper_id = "p")
+  out <- function(stat, value) data.frame(source_file = "a.spv", analysis = "a1", statistic = stat, value = value)
+  # a reported U is found in the output of R, SPSS and jamovi
+  for (name in c("W", "Mann-Whitney U", "stat[mann]")) {
+    m <- match_reported_output(eq(c("U", "p"), c("312.5", ".012")), out(c(name, "p"), c("312.5", "0.0123")))
+    expect_true(m$found)
+    expect_equal(m$n_matched, 2L)
+  }
+  # the t-test table of SPSS: the reported df and bounds are found in their
+  # own cells, and a reported t does not match the df cell
+  spss <- out(paste0("t-test for Equality of Means / ",
+                     c("t", "df", "Mean Difference", "95% Confidence Interval of the Difference / Lower",
+                       "95% Confidence Interval of the Difference / Upper")),
+              c("2.312", "38", "1.254", "0.157", "2.351"))
+  m <- match_reported_output(eq(c("t", "95% CI"), c("2.31", "[0.16, 2.35]"), df = c("(38)", NA)), spss)
+  expect_true(m$found)
+  expect_equal(m$n_matched, 4L)
+  m <- match_reported_output(eq(c("t", "95% CI"), c("38.00", "[0.16, 2.35]")), spss, evidence = "any")
+  expect_equal(m$n_matched, 2L)
+  # the coefficients table of SPSS
+  m <- match_reported_output(eq(c("b", "SE"), c("0.42", "0.11")),
+                             out(c("Unstandardized Coefficients / B", "Unstandardized Coefficients / Std. Error",
+                                   "Standardized Coefficients / Beta"), c("0.421", "0.113", "0.38")))
+  expect_true(m$found)
+  expect_equal(m$n_matched, 2L)
 })
