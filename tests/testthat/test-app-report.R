@@ -283,6 +283,18 @@ test_that("the report run passes the right modules and args to report()", {
     expect_false(r4$args[[m]]$local_only)
   }
 
+  # on a server (SHINY_PORT is set) a folder named by a visitor is not used:
+  # it would be a folder of the server (R-6)
+  withr::with_envvar(
+    c(SHINY_PORT = "3838", METACHECK_USAGE_DIR = withr::local_tempdir()), {
+      r5 <- run(repos = TRUE, local = dir)
+      r6 <- run(repos = FALSE, local = dir)
+    })
+  expect_true(all(repo_mods %in% r5$modules))
+  expect_length(r5$args, 0)
+  expect_false(any(repo_mods %in% r6$modules))
+  expect_length(r6$args, 0)
+
   # the settings-dependent modules behave the same way here as in the snippet
   expect_false("ref_pubpeer"  %in% run(TRUE, "", pubpeer  = FALSE)$modules)
   expect_false("ref_accuracy" %in% run(TRUE, "", crossref = FALSE)$modules)

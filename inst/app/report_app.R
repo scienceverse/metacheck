@@ -153,6 +153,13 @@ server <- function(input, output, session) {
   # One row per visit. See the note above: this counts visits, not people.
   usage_record("session")
 
+  # A folder on the computer that runs the app can be named only when that
+  # computer is the user's own. On a server the field is not shown and its
+  # value is not used: a visitor could otherwise have any folder of the server
+  # listed, with previews of its files, in the report. SHINY_PORT is set when a
+  # Shiny Server runs the app (as in osf_app.R).
+  is_local <- Sys.getenv("SHINY_PORT") == ""
+
   ## reactiveVals ----
   report_path     <- reactiveVal("")
   report_running  <- reactiveVal(FALSE)
@@ -287,7 +294,7 @@ server <- function(input, output, session) {
         }
 
         incProgress(if (use_crossref) 0.2 else 0.4, detail = "Running modules...")
-        local_path <- trimws(input$local_path)
+        local_path <- if (is_local) trimws(input$local_path %||% "") else ""
         has_local  <- nzchar(local_path) &&
                         (file.exists(local_path) || dir.exists(local_path))
         modules <- validated_modules
@@ -343,7 +350,7 @@ server <- function(input, output, session) {
     use_pubpeer  <- isTRUE(input$query_pubpeer)
     use_repos    <- isTRUE(input$query_repos)
     use_llm      <- !input$llm_model_choice %in% "none"
-    local_path_snip <- trimws(input$local_path)
+    local_path_snip <- if (is_local) trimws(input$local_path %||% "") else ""
     grobid_server <- input$grobid_server_choice
 
     # set up code
