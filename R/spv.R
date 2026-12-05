@@ -683,19 +683,28 @@
 # regression) -- parsed as an R expression and wrapped as a plain R function
 # so export_spv_html() can evaluate it over a range of x for plotting,
 # without this package doing any curve-fitting of its own. `x*x` (SPSS's own
-# notation) is valid R already; no rewriting needed. Returns NULL if the
-# expression fails to parse (an unsupported operator this port has not seen),
-# so one bad guide is skipped rather than aborting the whole chart.
+# notation) is valid R already; no rewriting needed. The text comes from the
+# file and is run when the chart is drawn, so only arithmetic in `x` is
+# accepted: numbers, `x`, brackets, + - * / ^ and a few numeric functions.
+# Returns NULL for anything else, and for text that fails to parse, so one
+# bad guide is skipped rather than aborting the whole chart.
 .spvviz_function_guide <- function(node) {
   expr_txt <- xml2::xml_attr(node, "value")
   if (is.na(expr_txt) || !nzchar(expr_txt)) return(NULL)
-  fn <- tryCatch({
-    expr <- parse(text = expr_txt)[[1]]
-    f <- function(x) NULL
-    body(f) <- expr
-    f
-  }, error = function(e) NULL)
-  if (is.null(fn)) return(NULL)
+  expr <- tryCatch(parse(text = expr_txt, keep.source = FALSE), error = function(e) NULL)
+  if (length(expr) != 1L) return(NULL)
+  expr <- expr[[1]]
+  allowed <- c("+", "-", "*", "/", "^", "(", "exp", "log", "log10", "sqrt", "abs")
+  ok <- function(e) {
+    if (is.numeric(e)) return(TRUE)
+    if (is.name(e)) return(identical(as.character(e), "x"))
+    is.call(e) && is.name(e[[1]]) && as.character(e[[1]]) %in% allowed &&
+      all(vapply(as.list(e)[-1], ok, logical(1)))
+  }
+  if (!ok(expr)) return(NULL)
+  fn <- function(x) NULL
+  body(fn) <- expr
+  environment(fn) <- baseenv()
   list(name = xml2::xml_attr(node, "name") %||% NA_character_,
        expr = expr_txt, fn = fn)
 }
