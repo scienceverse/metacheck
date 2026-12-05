@@ -603,3 +603,22 @@ test_that("a reported 'p < .001' matches an output cell written '< .001' (S-4)",
   long$value[3] <- "0.001"
   expect_equal(match_reported_output(reported(".001"), long)$n_matched, 2L)
 })
+
+test_that("a sentence's statistics go to the analysis where most of them fit (S-5)", {
+  # two analyses share t = 2.31 to two decimals; the sentence was assigned to
+  # the first, where only t fits, and its df, p and d were split off
+  long <- rbind(
+    data.frame(source_file = "a.R", test_id = "a_l10_1", analysis = "t", row_label = "",
+               statistic = c("t", "df", "p"), value = c("2.3099", "38", "0.5120")),
+    data.frame(source_file = "a.R", test_id = "a_l20_1", analysis = "t", row_label = "",
+               statistic = c("t", "df", "p", "d"), value = c("2.3102", "40", "0.0261", "0.7312")))
+  tt <- data.frame(paper_id = "p", test_no = 1L, text_id = 1L, sentence = "s")
+  tt$components <- I(list(list(
+    list(name = "t", comp = "=", value = "2.31", df = "(40)", sentence_pos = 1L),
+    list(name = "p", comp = "=", value = ".026", df = NA, sentence_pos = 2L),
+    list(name = "d", comp = "=", value = "0.73", df = NA, sentence_pos = 3L))))
+  m <- match_reported_output(tt, long)
+  expect_equal(nrow(m), 1L)
+  expect_equal(m$n_matched, 4L)
+  expect_true(m$found)
+})

@@ -491,11 +491,18 @@
   # an already-claimed site's cell), not a competing anchor claim on that
   # site itself.
   used_sites <- new.env(parent = emptyenv())
-  best_site_for <- function(comp, exclude_used = FALSE) {
-    best_s <- NULL
+  # Of the sites where the anchor fits, the one where most of the sentence's
+  # other statistics (`others`) fit too; the first of these when several fit
+  # equally. Taking the first site where the anchor alone fits cut a sentence
+  # in two when two analyses share a t-value to two decimals: the rest of the
+  # sentence was then "not found" at the wrong analysis.
+  best_site_for <- function(comp, others = list(), exclude_used = FALSE) {
+    best_s <- NULL; best_n <- -1L
     for (s in names(by_site)) {
       if (exclude_used && !is.null(used_sites[[s]])) next
-      if (val_in(by_site[[s]], comp)) { best_s <- s; break }
+      if (!val_in(by_site[[s]], comp)) next
+      n <- sum(vapply(others, function(c) val_in(by_site[[s]], c), logical(1)))
+      if (n > best_n) { best_s <- s; best_n <- n }
     }
     best_s
   }
@@ -526,7 +533,11 @@
       # paper) has already claimed as ITS primary site. exclude_used = TRUE
       # is what enforces "one output row confirms at most one reported
       # test" -- see used_sites' own comment above for the full rationale.
-      site_name <- best_site_for(pool[[ai]], exclude_used = TRUE)
+      # the others: what this anchor could still claim (not claimed by an
+      # earlier anchor, and near enough in the text, as for `candidate` below)
+      near <- vapply(pool, function(c) is.null(text_proximity) ||
+        abs((c$pos %||% Inf) - (pool[[ai]]$pos %||% -Inf)) <= text_proximity, logical(1))
+      site_name <- best_site_for(pool[[ai]], pool[!claimed & near], exclude_used = TRUE)
       if (is.null(site_name)) next   # no (unused) evidence at all for this anchor; leave for fallback
       used_sites[[site_name]] <- TRUE
       cell <- by_site[[site_name]]
