@@ -776,6 +776,8 @@ test_that("codebook_check reads a codebook sheet inside a data spreadsheet (#651
   expect_false(grepl("no codebook", mo$summary_text))
   lab <- mo$table
   expect_equal(lab$label[match("age", lab$column_name)], "Age in years")
+  # the workbook is counted as a codebook source: it was "0 codebook sources" (K-15)
+  expect_match(paste(mo$report, collapse = "\n"), "We examined 1 codebook/README/label source and", fixed = TRUE)
   # only the dictionary sheet is read: no definitions made of the data's rows
   pc <- parse_codebook(file.path(d, "model_data_with_dictionary.xlsx"), sheets = "Data_Dictionary")
   expect_setequal(pc$codebook_variable, c("id", "age", "score"))

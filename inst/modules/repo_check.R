@@ -2065,6 +2065,20 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     )
     if (n_file_share > 0) info$report <- c(no_repo_text, report_file_share)
     info$summary_table$supplement_n <- rep(0L, nrow(info$summary_table))
+    # the other columns a paper with repositories has, so that every paper's
+    # row has the same columns; the deposits cited in the reference list are
+    # counted, as they are in `ownership`
+    own <- info$ownership
+    n_own <- function(src, grp) vapply(st$paper_id, \(id)
+      sum(own$paper_id %in% id & own$source %in% src & own$ownership_group %in% grp),
+      integer(1), USE.NAMES = FALSE)
+    zero <- rep(0L, nrow(st))
+    more <- list(repo_unchecked = zero, files_unknown = zero, naming_issues = zero,
+                 repo_own = n_own("text", "own"), repo_others = n_own("text", "others"),
+                 ref_others = n_own("reference", "others"), icpsr_own_n = zero, cran_own_n = zero,
+                 archive_own_n = zero, ref_own = zero, repo_view_only = zero,
+                 roster_mismatch = rep(FALSE, nrow(st)))
+    for (cc in names(more)) info$summary_table[[cc]] <- more[[cc]]
     if (!is.null(supp)) {
       info$summary_table$supplement_n <- supp$n_of(info$summary_table$paper_id)
       info$summary_text <- paste("\n- ", c(no_repo_text, if (n_file_share > 0) summary_file_share, supp$summary), collapse = "")
@@ -2485,6 +2499,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     by = "repo_url",
     relationship = "many-to-many"
   )
+  # the same for the files left out as useless, as their documentation says
+  if (nrow(useless_files) && !"paper_id" %in% names(useless_files)) {
+    useless_files <- dplyr::left_join(useless_files, unique(repos[, c("paper_id", "repo_url")]),
+                                      by = "repo_url", relationship = "many-to-many")
+    useless_files <- as.data.frame(useless_files[, c("paper_id", setdiff(names(useless_files), "paper_id")), drop = FALSE])
+  }
 
   # Same paper_id attachment for the per-repo metadata table (see
   # repo_metadata's own construction comment above for why this is one row

@@ -16,7 +16,12 @@ test_that("repo_check offline", {
                     files_readme = NA,
                     files_zip = NA,
                     file_share_n = 0L,
-                    supplement_n = 0L)
+                    supplement_n = 0L,
+                    # the columns a paper with repositories has (K-15)
+                    repo_unchecked = 0L, files_unknown = 0L, naming_issues = 0L,
+                    repo_own = 0L, repo_others = 0L, ref_others = 0L,
+                    icpsr_own_n = 0L, cran_own_n = 0L, archive_own_n = 0L,
+                    ref_own = 0L, repo_view_only = 0L, roster_mismatch = FALSE)
   expect_equal(mod_output$summary_table, exp)
   exp <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository)."
   expect_equal(mod_output$summary_text, exp)
@@ -1440,4 +1445,19 @@ test_that("the files of a platform's records are listed with the record's link, 
   expect_equal(mo$table$file_url[mo$table$file_name == "prog.R"],
                "https://zenodo.org/api/records/1234567/files/prog.R/content")
   expect_equal(unique(mo$table$file_size), 1000)
+})
+
+test_that("repo_check's summary table has the same columns with and without repositories, and useless files have their paper (K-15)", {
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "__MACOSX"))
+  writeLines("x,y\n1,2", file.path(d, "data.csv"))
+  writeLines("junk", file.path(d, "__MACOSX", "._data.csv"))
+  paper <- test_paper("No repos")
+  with_repo <- module_run(paper, "repo_check", local_path = d, local_only = TRUE)
+  without <- module_run(paper, "repo_check")
+  # a paper without links had 9 columns, a paper with links 21
+  expect_setequal(names(without$summary_table), names(with_repo$summary_table))
+  # `useless_files` had no paper_id, although its documentation names it
+  expect_equal(with_repo$useless_files$paper_id, paper$paper_id)
+  expect_equal(with_repo$useless_files$file_path, "__MACOSX/._data.csv")
 })

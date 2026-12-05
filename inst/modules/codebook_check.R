@@ -254,9 +254,12 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # so it was never parsed, and the module said there was no codebook
   # (#651). Only the sheets set aside are read, as the positional fallback
   # would make definitions of a data sheet's rows.
+  n_doc_sheet_files <- 0L
   if (is.data.frame(doc_sheets) && nrow(doc_sheets) > 0) {
     ds <- doc_sheets[!is.na(doc_sheets$file_location) & file.exists(doc_sheets$file_location) &
                        !doc_sheets$file_location %in% cb_rows$file_location, , drop = FALSE]
+    # counted with the codebook sources the report says were examined
+    n_doc_sheet_files <- length(unique(ds$file_location))
     for (loc in unique(ds$file_location)) {
       rows <- ds[ds$file_location == loc, , drop = FALSE]
       pv <- parse_codebook(loc, group = rows$group[1], sheets = rows$sheet)
@@ -750,7 +753,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     "This module checks whether each extracted data column is documented in a codebook or README, and flags documented variables that never appear in the data."
   )
 
-  n_cb_files <- nrow(cb_rows) + nrow(haven_rows)
+  n_cb_files <- nrow(cb_rows) + nrow(haven_rows) + n_doc_sheet_files
   report <- c(report, sprintf(
     "We examined %d codebook/README/label source%s and %d data column%s across %d file%s.",
     n_cb_files, plural(n_cb_files),
