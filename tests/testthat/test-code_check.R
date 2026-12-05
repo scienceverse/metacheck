@@ -380,6 +380,14 @@ test_that("code_setwd", {
 
   # no calls at all
   expect_equal(nrow(code_setwd("x <- 1")), 0L)
+
+  # a longer name that ends in the function's name is another function (K-5)
+  expect_equal(nrow(code_setwd(c("my_setwd(x)", "obj.setwd(x)"))), 0L)
+  expect_equal(code_setwd(c("my_setwd(x)", "setwd(y)"))$line, 2)
+  expect_equal(nrow(code_install_packages(c("my_install.packages(x)", "obj.install.packages(x)"))), 0L)
+  obs <- code_install_packages(c("x <- 1", "utils::install.packages('a')", "install.packages(c('b', 'c'))"))
+  expect_equal(obs$install_packages_call, c("utils::install.packages('a')", "install.packages(c('b', 'c'))"))
+  expect_equal(obs$line, 2:3)
 })
 
 test_that("code_remove_comments", {

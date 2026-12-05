@@ -1499,45 +1499,7 @@ code_abs_path <- function(code_text) {
 #' )
 #' code_setwd(code_text)
 code_setwd <- function(code_text) {
-  text_id <- text <- NULL # fix cmd check note
-  # A setwd( call: the token at a call position, capturing to the LAST closing
-  # paren on the line (greedy `.*`), so a nested argument like setwd(getwd()) or
-  # setwd(dirname(path)) is shown in full. A setwd argument spanning lines is
-  # rare and left to the simple line scan. Matched on the whole line so the
-  # report can show the call as written.
-  setwd_pattern <- "setwd\\s*\\(.*\\)"
-
-  code_lines <- dplyr::tibble(
-    text = strsplit(code_text, "\n+") |> unlist() |> as.character()
-  )
-  code_lines$text_id <- seq_along(code_lines$text)
-
-  setwd_matches <- search_text(
-    code_lines,
-    setwd_pattern,
-    perl = TRUE,
-    return = "match"
-  )
-  if (nrow(setwd_matches) == 0)
-    return(data.frame(setwd_call = character(0), line = integer(0)))
-
-  # A "setwd(...)" appearing inside a string literal (e.g.
-  # message("Please run setwd(your_path) before continuing")) is instructional
-  # text, not a live call -- confirmed as a real risk (though not yet observed
-  # in a real corpus) since this regex has no string-literal awareness on its
-  # own. Reuses .code_strip_inline_comment()'s own quote-tracking logic (which
-  # already answers exactly this question for a comment marker) rather than
-  # introducing a second way of parsing quote context.
-  is_real_call <- vapply(seq_len(nrow(setwd_matches)), function(i) {
-    line <- code_lines$text[code_lines$text_id == setwd_matches$text_id[i]][[1]]
-    call_start <- regexpr("setwd\\s*\\(", line, perl = TRUE)
-    !.code_pos_in_string(line, call_start)
-  }, logical(1))
-  setwd_matches <- setwd_matches[is_real_call, , drop = FALSE]
-  if (nrow(setwd_matches) == 0)
-    return(data.frame(setwd_call = character(0), line = integer(0)))
-
-  dplyr::select(setwd_matches, setwd_call = text, line = text_id)
+  .code_calls_of(code_text, "setwd", "setwd_call")
 }
 
 
@@ -1574,43 +1536,40 @@ code_setwd <- function(code_text) {
 #' )
 #' code_install_packages(code_text)
 code_install_packages <- function(code_text) {
-  text_id <- text <- NULL # fix cmd check note
-  # An install.packages( call, optionally namespace-qualified (utils::install.
-  # packages(...) is common in careful/explicit code, unlike setwd()); the
-  # token at a call position, capturing to the LAST closing paren on the line
-  # (greedy `.*`), so a call spanning several named arguments is shown in full.
-  # Matched on the whole line so the report can show the call as written.
-  ip_pattern <- "(?:utils::)?install\\.packages\\s*\\(.*\\)"
+  # optionally namespace-qualified: utils::install.packages(...) is common in
+  # careful/explicit code, unlike setwd()
+  .code_calls_of(code_text, "(?:utils::)?install\\.packages", "install_packages_call")
+}
 
-  code_lines <- dplyr::tibble(
-    text = strsplit(code_text, "\n+") |> unlist() |> as.character()
-  )
-  code_lines$text_id <- seq_along(code_lines$text)
-
-  ip_matches <- search_text(
-    code_lines,
-    ip_pattern,
-    perl = TRUE,
-    return = "match"
-  )
-  if (nrow(ip_matches) == 0)
-    return(data.frame(install_packages_call = character(0), line = integer(0)))
-
-  # An "install.packages(...)" appearing inside a string literal (e.g.
-  # message("Run install.packages('foo') if this fails")) is instructional
-  # text, not a live call -- same false-positive risk code_setwd() guards
-  # against, reusing the same quote-tracking check rather than introducing a
-  # second way of answering the same question.
-  is_real_call <- vapply(seq_len(nrow(ip_matches)), function(i) {
-    line <- code_lines$text[code_lines$text_id == ip_matches$text_id[i]][[1]]
-    call_start <- regexpr("(?:utils::)?install\\.packages\\s*\\(", line, perl = TRUE)
-    !.code_pos_in_string(line, call_start)
-  }, logical(1))
-  ip_matches <- ip_matches[is_real_call, , drop = FALSE]
-  if (nrow(ip_matches) == 0)
-    return(data.frame(install_packages_call = character(0), line = integer(0)))
-
-  dplyr::select(ip_matches, install_packages_call = text, line = text_id)
+# The calls of one function in code, for code_setwd() and
+# code_install_packages(): a data frame with the call as written (in the
+# column `col`) and its `line`. `call_pat` is the pattern of the function's
+# name.
+#
+# The call is taken up to the LAST closing paren on the line (greedy `.*`), so
+# a nested argument like setwd(getwd()) or setwd(dirname(path)) is shown in
+# full. A call spanning lines is rare and left to the simple line scan.
+#
+# The name must not be the end of a longer name: my_setwd(x) and
+# obj.install.packages(x) are other functions.
+#
+# A call appearing inside a string literal (e.g.
+# message("Please run setwd(your_path) before continuing")) is instructional
+# text, not a live call. Reuses .code_pos_in_string()'s quote-tracking rather
+# than introducing a second way of parsing quote context.
+.code_calls_of <- function(code_text, call_pat, col) {
+  empty <- stats::setNames(data.frame(character(0), integer(0)), c(col, "line"))
+  lines <- strsplit(code_text, "\n+") |> unlist() |> as.character()
+  start_pat <- paste0("(?<![\\w.])", call_pat, "\\s*\\(")
+  hit <- which(grepl(start_pat, lines, perl = TRUE))
+  if (!length(hit)) return(empty)
+  at <- regexpr(start_pat, lines[hit], perl = TRUE)
+  real <- !mapply(.code_pos_in_string, lines[hit], at)
+  hit <- hit[real]
+  if (!length(hit)) return(empty)
+  m <- regexpr(paste0(start_pat, ".*\\)"), lines[hit], perl = TRUE)
+  out <- data.frame(regmatches(lines[hit], m), hit[m > 0])
+  stats::setNames(out, c(col, "line"))
 }
 
 
