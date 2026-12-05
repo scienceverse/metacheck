@@ -331,6 +331,13 @@ github_files <- function(repo, dir = "",
     return(NULL)
   }
 
+  .github_dir_files(repo, clean_repo, dir, recursive)
+}
+
+# The files of one folder of a repository, and of the folders below it when
+# `recursive`. Calls itself for each folder, so that github_files() checks
+# only once that the repository exists (it was once per folder).
+.github_dir_files <- function(repo, clean_repo, dir = "", recursive = FALSE) {
   url <- sprintf(
     "https://api.github.com/repos/%s/contents/%s",
     clean_repo,
@@ -396,7 +403,7 @@ github_files <- function(repo, dir = "",
     if (length(subdirs)) {
       dir_contents <- lapply(subdirs, \(subdir) {
         # message(subdir)
-        github_files(repo, subdir, recursive = TRUE)
+        .github_dir_files(repo, clean_repo, subdir, recursive = TRUE)
       }) |> do.call(rbind, args = _)
 
       files <- rbind(files, dir_contents)

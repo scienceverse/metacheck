@@ -294,6 +294,43 @@ test_that("github_files: several names, none of them a repository", {
   expect_equal(files, data.frame(repo = c("notarepo", "alsonot")))
 })
 
+test_that("github_files checks once that the repository exists, not once per folder", {
+  # 4 folders gave 5 checks next to the 5 listing requests
+  seen <- character(0)
+  json <- function(x) {
+    httr2::response(
+      200L, headers = list(`content-type` = "application/json"),
+      body = charToRaw(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null")))
+  }
+  entry <- function(name, path, type) {
+    list(name = name, path = path, type = type, size = 1,
+         download_url = if (type == "file") paste0("https://raw/", path))
+  }
+  answers <- function(req) {
+    seen <<- c(seen, paste(req$method %||% "GET", req$url))
+    # the check that the repository exists
+    if (grepl("^https://github.com/", req$url)) return(httr2::response(200L))
+    if (grepl("/contents/$", req$url)) {
+      return(json(list(entry("a", "a", "dir"), entry("b", "b", "dir"),
+                       entry("c", "c", "dir"), entry("x.R", "x.R", "file"))))
+    }
+    dir <- sub("^.*/contents/", "", req$url)
+    if (dir == "a") {
+      return(json(list(entry("deep", "a/deep", "dir"),
+                       entry("y.csv", "a/y.csv", "file"))))
+    }
+    json(list(entry("y.csv", paste0(dir, "/y.csv"), "file")))
+  }
+  files <- httr2::with_mocked_responses(
+    answers, github_files("owner/repo", recursive = TRUE))
+
+  expect_equal(sum(grepl("^HEAD https://github.com/", seen)), 1)
+  expect_equal(sum(grepl("/contents/", seen)), 5)
+  expect_setequal(files$path, c("a", "b", "c", "x.R", "a/deep", "a/y.csv",
+                                "a/deep/y.csv", "b/y.csv", "c/y.csv"))
+  expect_in(files$clean_repo, "owner/repo")
+})
+
 test_that("github_links finds hyperlinks in a bibr 12.x paper (U196)", {
   # text_search() searched the url table's first column, the integer url_id
   p <- suppressWarnings(.grobid_to_bibr(demofile("xml"), schema_version = "12.0"))
