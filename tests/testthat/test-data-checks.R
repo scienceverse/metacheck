@@ -460,6 +460,18 @@ test_that("data_col_type applies the rule ladder", {
   expect_equal(data_col_type("e", c(NA, NA))$col_type, "empty")
 })
 
+test_that("data_col_type recognises dates written as year, month, day", {
+  d <- as.Date("2024-01-01") + 0:5
+  expect_equal(data_col_type("when", as.character(d))$col_type, "date")
+  expect_equal(data_col_type("when", format(d, "%Y/%m/%d"))$col_type, "date")
+  expect_equal(data_col_type("when", paste(d, "10:00:00"))$col_type, "date")
+  expect_equal(data_col_type("when", d)$col_type, "date")
+  # impossible dates, and numbers, are not asked to be read as dates
+  expect_false(identical(
+    data_col_type("when", c("2024-13-45", "2024-02-31", "2024-00-10"))$col_type, "date"))
+  expect_equal(data_col_type("v", c(1.5, 2.5, 3.5))$col_type, "continuous")
+})
+
 test_that("data_col_facets splits type into orthogonal properties", {
   # An identifier: text representation, identifier role, id concept.
   f <- data_col_facets("subject_id", c("s01", "s02", "s03"))
