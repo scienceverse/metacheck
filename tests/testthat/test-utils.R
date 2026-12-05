@@ -1,12 +1,10 @@
 test_that(".onLoad", {
   op.defaults <- c(
-    metacheck.verbose = TRUE,
     metacheck.llm_max_calls = 30L,
     metacheck.llm.use = FALSE,
     metacheck.llm.model = "groq",
     metacheck.osf.delay = 0,
-    metacheck.osf.api = "https://api.osf.io/v2",
-    metacheck.osf.api.calls = 0
+    metacheck.osf.api = "https://api.osf.io/v2"
   )
 
   # op.current <- names(op.defaults) |> sapply(getOption)

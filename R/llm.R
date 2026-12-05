@@ -759,9 +759,15 @@ llm_model_list <- function(platform = NULL) {
       return(NULL)
     }
     tryCatch({
-        # skip if google api key isn't set, otherwise it requests login
-      if (p %in% c("google_gemini", "google_vertex") &&
-        Sys.getenv("GOOGLE_API_KEY") == "") {
+        # skip if google api key isn't set, otherwise it requests login.
+        # google_gemini takes GOOGLE_API_KEY or GEMINI_API_KEY (as ellmer
+        # does), so a user with only GEMINI_API_KEY, whose default platform
+        # is google_gemini (.onLoad()), sees its models (C-13)
+      google_keys <- switch(p,
+        google_gemini = c("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+        google_vertex = "GOOGLE_API_KEY"
+      )
+      if (!is.null(google_keys) && all(Sys.getenv(google_keys) == "")) {
         return(NULL)
       }
 

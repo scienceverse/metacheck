@@ -290,6 +290,32 @@ test_that("llm_model_list checks the connection once, not once for each platform
   expect_equal(nrow(m), 0)
 })
 
+test_that("llm_model_list lists Gemini models with only GEMINI_API_KEY set (C-13)", {
+  local_mocked_bindings(online = function(...) TRUE)
+  # stand-ins for ellmer's functions, so no request goes to Google
+  local_mocked_bindings(
+    models_google_gemini = function(...) data.frame(id = "gemini-test"),
+    models_google_vertex = function(...) data.frame(id = "vertex-test"),
+    .package = "ellmer"
+  )
+  platforms <- c("google_gemini", "google_vertex")
+
+  # no key: neither platform is asked
+  withr::local_envvar(GOOGLE_API_KEY = "", GEMINI_API_KEY = "")
+  expect_equal(nrow(llm_model_list(platforms)), 0)
+
+  # only GEMINI_API_KEY: google_gemini is asked, google_vertex is not
+  withr::local_envvar(GEMINI_API_KEY = "test-key")
+  m <- llm_model_list(platforms)
+  expect_equal(m$platform, "google_gemini")
+  expect_equal(m$id, "gemini-test")
+
+  # GOOGLE_API_KEY: both are asked, as before
+  withr::local_envvar(GOOGLE_API_KEY = "test-key", GEMINI_API_KEY = "")
+  m <- llm_model_list(platforms)
+  expect_equal(m$platform, platforms)
+})
+
 test_that(".llm_model_list_groq", {
   expect_true(is.function(metacheck:::.llm_model_list_groq))
 
