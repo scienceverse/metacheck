@@ -364,10 +364,12 @@ repro_dependencies <- function(code_text, lang = "R") {
 #'   or `normalizePath("...")`, which give that text: a folder on the authors'
 #'   computer was held as `main_address = paste0("~/Library/...")` in
 #'   10.1111/1365-2435.14620 (#578, item 4). `FALSE` by default.
+#' @param all give every value a name is assigned, in the order of the script,
+#'   not only the last. `FALSE` by default.
 #'
 #' @returns a named character vector (name = literal value), possibly empty
 #' @keywords internal
-.repro_simple_string_vars <- function(code_text, calls = FALSE) {
+.repro_simple_string_vars <- function(code_text, calls = FALSE, all = FALSE) {
   pat <- "^([.a-zA-Z][.a-zA-Z0-9_]*)\\s*(?:<<-|<-|=)\\s*(['\"])((?:[^'\"\\\\]|\\\\.)*)\\2\\s*$"
   if (isTRUE(calls))
     code_text <- sub(paste0("^([.a-zA-Z][.a-zA-Z0-9_]*\\s*(?:<<-|<-|=)\\s*)",
@@ -379,7 +381,8 @@ repro_dependencies <- function(code_text, lang = "R") {
   if (length(hits) == 0) return(character(0))
   nm  <- vapply(hits, `[[`, character(1), 2)
   val <- vapply(hits, `[[`, character(1), 4)
-  stats::setNames(val, nm)[!duplicated(nm, fromLast = TRUE)]
+  out <- stats::setNames(val, nm)
+  if (isTRUE(all)) out else out[!duplicated(nm, fromLast = TRUE)]
 }
 
 #' Find a script's WRITE calls and redirect their targets into the sandbox
@@ -3534,8 +3537,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   # Every value a variable is given, not only the last: in 10.1111/1365-2435.14620
   # main_address is set four times, to the folder with and without a final "/",
   # and only the last value was rewritten (#578, item 4)
-  per_line <- lapply(nc, .repro_simple_string_vars, calls = TRUE)
-  assigned <- unlist(per_line)
+  assigned <- .repro_simple_string_vars(nc, calls = TRUE, all = TRUE)
   assigned <- assigned[absolute_folder(assigned)]
   vars <- assigned[!duplicated(names(assigned), fromLast = TRUE)]
   if (!length(vars)) return(empty)
