@@ -512,7 +512,7 @@ code_check <- function(paper, local_path = NULL,
         paste(install_packages_calls$install_packages_call, collapse = " | ")
 
       # Find lines where libraries/imports/includes are loaded
-      library_lines <- code_library_lines(file_nc, the_file$language)
+      library_lines <- code_library_lines(file_nc, the_file$language, comments_removed = TRUE)
 
       # If the import statements are at most 3 lines apart, we consider it OK
       the_file$library_lines <- nrow(library_lines)
@@ -525,7 +525,7 @@ code_check <- function(paper, local_path = NULL,
       # Names of the packages/libraries loaded, for cataloguing and for a
       # requirements.txt. Stored comma-joined (like absolute_paths above);
       # non-R languages return none. Sorted + de-duplicated per file.
-      pkgs <- code_library_names(file_nc, the_file$language)$package |>
+      pkgs <- code_library_names(file_nc, the_file$language, comments_removed = TRUE)$package |>
         unique() |> sort()
       the_file$packages_n <- length(pkgs)
       the_file$packages <- paste(pkgs, collapse = ", ")
@@ -540,8 +540,10 @@ code_check <- function(paper, local_path = NULL,
       # the files the code reads, and those it writes or downloads; which
       # of the files it reads are missing is decided after every script is
       # read (.code_missing_files()), as another script may make them (#648)
-      the_file$loaded_refs <- paste(code_file_refs(file_nc, the_file$language), collapse = "\u001f")
-      the_file$files_written <- paste(unique(code_file_refs(file_nc, the_file$language, writes_only = TRUE)),
+      the_file$loaded_refs <- paste(code_file_refs(file_nc, the_file$language, comments_removed = TRUE),
+                                    collapse = "\u001f")
+      the_file$files_written <- paste(unique(code_file_refs(file_nc, the_file$language, writes_only = TRUE,
+                                                            comments_removed = TRUE)),
                                       collapse = ", ")
       # downloads or unpacks files it does not name (#648)
       the_file$fetches_unnamed <- .code_fetches_unnamed(file_nc, the_file$language)
@@ -1193,8 +1195,10 @@ code_check <- function(paper, local_path = NULL,
   # pkg_counts just above, but keyed on all_files (renv.lock/sessionInfo.txt
   # are not in code_files at all, since code_lang() never classifies them).
   if ("paper_id" %in% names(all_files)) {
-    pin_by_paper <- vapply(
-      split(seq_len(nrow(all_files)), pid_key(all_files$paper_id)),
+    groups <- split(seq_len(nrow(all_files)), pid_key(all_files$paper_id))
+    # one paper: its files are all the files, checked above
+    pin_by_paper <- if (length(groups) == 1) stats::setNames(env_pinned, names(groups)) else vapply(
+      groups,
       function(rows) {
         pid_here <- pid_key(all_files$paper_id[rows[1]])
         .code_env_pinned(

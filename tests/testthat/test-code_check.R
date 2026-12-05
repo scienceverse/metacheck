@@ -1163,6 +1163,21 @@ test_that("code_remove_comments keeps markers inside strings (Stata, MATLAB)", {
                "data/a%20b.csv")
 })
 
+test_that("comments_removed = TRUE gives the same answers without removing comments again (K-9)", {
+  r <- c("# library(old)", "library(dplyr) # load", "x <- read.csv('a.csv') # data",
+         "y <- 'a # b'", "write.csv(x, 'out.csv')")
+  nc <- code_remove_comments(r, "R")
+  expect_equal(code_library_lines(nc, "R", comments_removed = TRUE), code_library_lines(r, "R"))
+  expect_equal(code_library_names(nc, "R", comments_removed = TRUE), code_library_names(r, "R"))
+  expect_equal(code_file_refs(nc, "R", comments_removed = TRUE), code_file_refs(r, "R"))
+  expect_equal(code_file_refs(nc, "R", writes_only = TRUE, comments_removed = TRUE), "out.csv")
+
+  # a whole vector of lines gives what one line at a time gives
+  lines <- c("x <- 1 # c", "u <- 'http://a.org/#top' # c", "no comment", "", "'it\'s' # c")
+  expect_equal(.code_strip_inline_comments(lines, "#"),
+               vapply(lines, .code_strip_inline_comment, character(1), marker = "#", USE.NAMES = FALSE))
+})
+
 
 test_that("code_library_lines Python", {
   code_text <- c(

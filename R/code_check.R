@@ -1697,6 +1697,58 @@ code_install_packages <- function(code_text) {
   L
 }
 
+# Each line without its end-of-line comment (`marker`), for a whole vector of
+# lines. A line is read one character at a time (.code_strip_inline_comment())
+# only when a quotation mark or a backslash comes before the marker, as only
+# then can the marker be inside a string; in the other lines the marker starts
+# the comment.
+.code_strip_inline_comments <- function(lines, marker) {
+  if (!length(lines)) return(lines)
+  at <- regexpr(marker, lines, fixed = TRUE)
+  has <- !is.na(at) & at > 0
+  if (!any(has)) return(lines)
+  scan <- has & grepl("['\"\\\\]", substr(lines, 1L, pmax(at - 1L, 0L)))
+  plain <- has & !scan
+  lines[plain] <- substr(lines[plain], 1L, at[plain] - 1L)
+  lines[scan] <- vapply(lines[scan], .code_strip_inline_comment, character(1),
+                        marker = marker, USE.NAMES = FALSE)
+  lines
+}
+
+# The lines of SAS, SPSS or Stata code that are not comments. `open` and
+# `close` are the patterns that start and end a block comment, `line_comment`
+# the pattern of a line that is a comment, `strip` an end-of-line marker ("//").
+# Every pattern is matched once over all lines; the loop only follows whether
+# a block is open.
+.code_drop_block_comments <- function(code_text, open, close, line_comment, strip = NULL) {
+  n <- length(code_text)
+  if (!n) return(code_text)
+  starts <- grepl(open, code_text)
+  ends <- grepl(close, code_text)
+  keep <- !starts & !grepl(line_comment, code_text)
+  if (any(starts)) {
+    in_block <- FALSE
+    for (ln in seq_len(n)) {
+      if (in_block) {
+        keep[ln] <- FALSE
+        if (ends[ln]) in_block <- FALSE
+      } else if (starts[ln] && !ends[ln]) {
+        in_block <- TRUE
+      }
+    }
+  }
+  out <- code_text[keep]
+  # Strip end-of-line comments, skipping any marker inside a string literal.
+  # Stata paths routinely contain "//" -- a URL passed to
+  # `import delimited using "https://..."`, or a doubled Windows separator
+  # "C://project//data//w1.dta" -- and truncating there both loses the real
+  # reference AND leaves a junk fragment ("https:", "C:") that
+  # code_file_refs() then reports to the author as a missing file. See
+  # .code_strip_inline_comment().
+  if (!is.null(strip)) out <- .code_strip_inline_comments(out, strip)
+  out
+}
+
 #' Remove comments from code text
 #'
 #' @param code_text the code text for a single file
@@ -1715,7 +1767,6 @@ code_install_packages <- function(code_text) {
 #' code_text_nc <- code_remove_comments(code_text, "R")
 code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB")) {
   lang <- match.arg(lang)
-  in_block <- FALSE
   code_text <- strsplit(code_text, "\n+") |> unlist() |> as.character()
   code_text_nc <- character(0)
 
@@ -1731,8 +1782,7 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # code_file_refs()/code_library_lines() false positives and (via
     # code_line_stats(), see below) made every such line invisible to the
     # comment count -- see issue #261.
-    code_text_nc <- vapply(code_text_nc, .code_strip_inline_comment, character(1),
-                           marker = "#", USE.NAMES = FALSE)
+    code_text_nc <- .code_strip_inline_comments(code_text_nc, "#")
   } else if (lang == "Python") {
     # Python's only comment syntax is "#" to end of line -- there is no block
     # comment (a triple-quoted string used as one is a STRING expression, and
@@ -1743,8 +1793,7 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # literal (a URL fragment, a column name df['#hits'], a filename
     # 'a#b.csv') -- see .code_strip_inline_comment() for why a naive sub()
     # is not safe here.
-    code_text_nc <- vapply(code_text_nc, .code_strip_inline_comment, character(1),
-                           marker = "#", USE.NAMES = FALSE)
+    code_text_nc <- .code_strip_inline_comments(code_text_nc, "#")
     # Blank lines are dropped for the same reason R's branch drops them: they
     # are neither code nor comment, and code_line_stats() counts them
     # separately (it subtracts blanks AND this function's result from the
@@ -1752,45 +1801,12 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # blank line count as a line of CODE, understating percent_comments).
     code_text_nc <- code_text_nc[trimws(code_text_nc) != ""]
   } else if (lang == "SAS") {
-    for (ln in seq_along(code_text)) {
-      L <- code_text[ln]
-      starts_block <- grepl("/\\*", L)
-      ends_block <- grepl("\\*/", L)
-      if (!in_block && starts_block) in_block <- TRUE
-      line_comment <- grepl("^\\s*\\*.*;\\s*$", L)
-      if (!in_block && !line_comment) code_text_nc <- c(code_text_nc, L)
-      if (in_block && ends_block) in_block <- FALSE
-    }
+    code_text_nc <- .code_drop_block_comments(code_text, "/\\*", "\\*/", "^\\s*\\*.*;\\s*$")
   } else if (lang == "SPSS") {
-    for (ln in seq_along(code_text)) {
-      L <- code_text[ln]
-      starts_block <- grepl("/\\*|COMMENT BEGIN", L)
-      ends_block <- grepl("\\*/|COMMENT END\\.", L)
-      if (!in_block && starts_block) in_block <- TRUE
-      line_comment <- grepl("^\\s*(\\*|COMMENT)", L)
-      if (!in_block && !line_comment) code_text_nc <- c(code_text_nc, L)
-      if (in_block && ends_block) in_block <- FALSE
-    }
+    code_text_nc <- .code_drop_block_comments(code_text, "/\\*|COMMENT BEGIN", "\\*/|COMMENT END\\.",
+                                              "^\\s*(\\*|COMMENT)")
   } else if (lang == "Stata") {
-    for (ln in seq_along(code_text)) {
-      L <- code_text[ln]
-      starts_block <- grepl("/\\*", L)
-      ends_block <- grepl("\\*/", L)
-      if (!in_block && starts_block) in_block <- TRUE
-      line_comment <- grepl("^\\s*\\*", L)
-      if (!in_block && !line_comment) {
-        # Strip end-of-line "//" comments, skipping any "//" inside a string
-        # literal. Stata paths routinely contain one -- a URL passed to
-        # `import delimited using "https://..."`, or a doubled Windows
-        # separator "C://project//data//w1.dta" -- and truncating there both
-        # loses the real reference AND leaves a junk fragment ("https:",
-        # "C:") that code_file_refs() then reports to the author as a
-        # missing file. See .code_strip_inline_comment().
-        if (grepl("//", L)) L <- .code_strip_inline_comment(L, "//")
-          code_text_nc <- c(code_text_nc, L)
-      }
-      if (in_block && ends_block) in_block <- FALSE
-    }
+    code_text_nc <- .code_drop_block_comments(code_text, "/\\*", "\\*/", "^\\s*\\*", strip = "//")
   } else if (lang == "Mplus") {
     # Mplus syntax comment is "!" to end of line; no block-comment syntax.
     code_text_nc <- code_text[!grepl("^\\s*!", code_text)]
@@ -1801,20 +1817,26 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # elsewhere on a line (e.g. inside a string, or as part of an expression)
     # is not a block-comment start, unlike SAS/Stata's "/*" which is recognised
     # anywhere on the line.
-    for (ln in seq_along(code_text)) {
-      L <- code_text[ln]
-      starts_block <- grepl("^\\s*%\\{\\s*$", L)
-      ends_block   <- grepl("^\\s*%\\}\\s*$", L)
-      if (!in_block && starts_block) { in_block <- TRUE; next }
-      if (in_block) { if (ends_block) in_block <- FALSE; next }
-      if (grepl("^\\s*%", L)) next   # whole-line comment
-      # Strip a trailing "%..." comment, skipping any "%" inside a string
-      # literal -- disp('100% done'), and (the case that actually loses data)
-      # a URL-encoded filename such as readtable('data/a%20b.csv'), where
-      # truncating drops the file reference entirely. See
-      # .code_strip_inline_comment().
-      code_text_nc <- c(code_text_nc, .code_strip_inline_comment(L, "%"))
+    starts_block <- grepl("^\\s*%\\{\\s*$", code_text)
+    ends_block   <- grepl("^\\s*%\\}\\s*$", code_text)
+    keep <- !grepl("^\\s*%", code_text)   # not a whole-line comment
+    if (any(starts_block)) {
+      in_block <- FALSE
+      for (ln in seq_along(code_text)) {
+        if (in_block) {
+          keep[ln] <- FALSE
+          if (ends_block[ln]) in_block <- FALSE
+        } else if (starts_block[ln]) {
+          in_block <- TRUE
+        }
+      }
     }
+    # Strip a trailing "%..." comment, skipping any "%" inside a string
+    # literal -- disp('100% done'), and (the case that actually loses data)
+    # a URL-encoded filename such as readtable('data/a%20b.csv'), where
+    # truncating drops the file reference entirely. See
+    # .code_strip_inline_comment().
+    code_text_nc <- .code_strip_inline_comments(code_text[keep], "%")
   } else {
     code_text_nc <- code_text
   }
@@ -1844,9 +1866,7 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # triple-quoted Python string used as a comment is a real string
     # expression, not stripped -- see code_remove_comments()'s Python branch).
     whole_line <- grepl("^\\s*#", code_text)
-    trailing <- vapply(code_text, function(L) {
-      !identical(.code_strip_inline_comment(L, "#"), L)
-    }, logical(1), USE.NAMES = FALSE)
+    trailing <- .code_strip_inline_comments(code_text, "#") != code_text
     has_comment <- whole_line | trailing
   } else if (lang == "SAS") {
     for (ln in seq_len(n)) {
@@ -1987,6 +2007,9 @@ code_line_stats <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "S
 #' @param code_text the code text for a single file
 #' @param lang the language (we only currently handle R, Python, SPSS, SAS,
 #'   Stata, Mplus, MATLAB)
+#' @param comments_removed set to TRUE when `code_text` is the result of
+#'   [code_remove_comments()] for this language, so that the comments are not
+#'   searched for a second time
 #'
 #' @returns a data frame with columns `code` and `line` (the line numbers on which library calls exist, after removing blank lines and comments)
 #' @export
@@ -2000,11 +2023,12 @@ code_line_stats <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "S
 #'   "renv::install('metacheck')"
 #' )
 #' code_library_lines(code_text, "R")
-code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB")) {
+code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
+                               comments_removed = FALSE) {
   lang <- match.arg(lang)
 
   # set up data frame
-  code_text <- code_remove_comments(code_text, lang)
+  if (!isTRUE(comments_removed)) code_text <- code_remove_comments(code_text, lang)
   df <- dplyr::tibble(
     code = code_text,
     line = seq_along(code_text)
@@ -2094,6 +2118,9 @@ code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS",
 #'
 #' @param code_text the code text for a single file
 #' @param lang the language (R, Python, SPSS, SAS, Stata, Mplus, MATLAB)
+#' @param comments_removed set to TRUE when `code_text` is the result of
+#'   [code_remove_comments()] for this language, so that the comments are not
+#'   searched for a second time
 #'
 #' @returns a data frame with columns `package`, `source` (how the package was
 #'   referenced: `library`, `require`, `requireNamespace`, `p_load`, `groundhog`,
@@ -2110,7 +2137,8 @@ code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS",
 #' )
 #' code_library_names(code_text, "R")
 code_library_names <- function(code_text,
-                               lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB")) {
+                               lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
+                               comments_removed = FALSE) {
   lang <- match.arg(lang)
   empty <- data.frame(package = character(0), source = character(0),
                       line = integer(0))
@@ -2123,7 +2151,7 @@ code_library_names <- function(code_text,
   # here as a "package".
   if (lang %in% c("SPSS", "SAS", "Stata", "Mplus", "MATLAB")) return(empty)
 
-  code_text <- code_remove_comments(code_text, lang)
+  if (!isTRUE(comments_removed)) code_text <- code_remove_comments(code_text, lang)
   if (length(code_text) == 0) return(empty)
 
   # A single record of (package, source, line); collected then row-bound.
@@ -2798,6 +2826,8 @@ code_packages <- function(packages) {
 .code_pin_dates <- function(code_text) {
   empty <- data.frame(mechanism = character(0), date = character(0))
   if (!length(code_text)) return(empty)
+  # only these two calls are searched for below
+  if (!any(grepl("groundhog|checkpoint", code_text, useBytes = TRUE))) return(empty)
   bad <- !validUTF8(code_text)
   code_text[bad] <- iconv(code_text[bad], "latin1", "UTF-8", sub = "")
   code_text <- code_remove_comments(code_text, "R")
@@ -3167,6 +3197,9 @@ code_packages <- function(packages) {
 #'   Python, MATLAB, Stata and SAS (see `.code_write_regex()`), so that
 #'   `code_check` does not report a file a script of the deposit makes as
 #'   missing (#648)
+#' @param comments_removed set to TRUE when `code_text` is the result of
+#'   [code_remove_comments()] for this language, so that the comments are not
+#'   searched for a second time
 #'
 #' @returns a vector of files that are referenced in the code
 #' @export
@@ -3181,9 +3214,10 @@ code_packages <- function(packages) {
 #'
 code_file_refs <- function(code_text,
                            lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
-                           include_writes = FALSE, writes_only = FALSE) {
+                           include_writes = FALSE, writes_only = FALSE,
+                           comments_removed = FALSE) {
   lang <- match.arg(lang)
-  code_text <- code_remove_comments(code_text, lang)
+  if (!isTRUE(comments_removed)) code_text <- code_remove_comments(code_text, lang)
   # Python's open() and MATLAB's fopen() are reading calls below, but with a
   # writing mode they create the file, and Mplus's SAVEDATA names a file the
   # model writes: outputs, left out unless writes are asked for
