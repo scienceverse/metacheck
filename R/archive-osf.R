@@ -92,9 +92,19 @@ osf_links <- function(paper) {
   # the link: without it the OSF answers "private" for a private project or
   # registration that the key opens (#648: two preregistrations in q7pnw_v3,
   # whose hyperlinks had the key, were also found in the text without it).
-  osf_bare_regex <- "(?:https?://)?osf\\.io/[A-Za-z0-9]+/?(?:\\?view_only=[A-Za-z0-9]+)?"
+  # A preprint's address names its server first ("osf.io/preprints/psyarxiv/
+  # vxbd3", with a version "_v2"): read in full, not cut to "osf.io/preprints"
+  # (#747), which repo_check called "not a valid OSF link".
+  osf_bare_regex <- paste0("(?:https?://)?osf\\.io/(?:preprints/[A-Za-z]+/)?[A-Za-z0-9]+(?:_v[0-9]+)?/?",
+                           "(?:\\?view_only=[A-Za-z0-9]+)?")
   other_osf <- text_search(paper, osf_bare_regex, return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))
+  # a page of the OSF's own, named without an id ("osf.io/preprints",
+  # "osf.io/registries"), is no project
+  osf_pages <- "^(preprints|registries|institutions|meetings|search|dashboard|support|collections|myprojects|login|register)$"
+  page_only <- grepl(osf_pages, sub("^(?:https?://)?osf\\.io/([^/?]+)/?$", "\\1", other_osf$href, perl = TRUE),
+                     ignore.case = TRUE)
+  other_osf <- other_osf[!page_only, , drop = FALSE]
 
   # A real hyperlink and a bare body-text mention of the SAME project commonly
   # differ only by a trailing slash (e.g. a hyperlink "osf.io/e6hps" vs. a

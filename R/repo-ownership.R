@@ -160,6 +160,13 @@
 # 12.x paper no sentence cited any reference: a deposit cited in the
 # reference list had no citing sentence, and could not be told to be the
 # data of the paper from the data availability statement that cites it.
+# A sentence citing a reference that says data or code are available there:
+# the reference is where the paper shares them (also used for links to
+# file-sharing services in the reference list, .file_share_cited_only())
+.own_avail_cite_rx <- paste0(
+  "\\b(code|codes|scripts?|data|materials)\\b[^.]{0,80}\\b(are|is) (freely |publicly |openly )?(available|deposited|accessible)",
+  "|\\b(available|deposited) (online )?(on|at|in|via) (zenodo|github|figshare|dryad|osf|the open science framework)")
+
 .own_citations <- function(paper) {
   x <- paper$xref
   if (!is.data.frame(x) || !nrow(x) || !all(c("xref_id", "text_id", "xref_type") %in% names(x))) {
@@ -369,6 +376,7 @@
   x$dep_year <- substr(x$dep_date, 1, 4)
   x$osf_type <- ifelse(links$repo_type %in% "osf", col(od, "osf_type", ko), NA_character_)
   x$osf_category <- ifelse(links$repo_type %in% "osf", col(od, "category", ko), NA_character_)
+  x$osf_template <- ifelse(links$repo_type %in% "osf", col(od, "template", ko), NA_character_)
   x$osf_contributors <- ifelse(links$repo_type %in% "osf", pick("creators"), NA_character_)
   x$readme <- col(meta, "readme", k)
   x$gh_owner_name <- col(meta, "owner_name", k)
@@ -420,17 +428,95 @@
 .own_not_this <- function(ownership, reg_parent = character(0)) {
   none <- data.frame(paper_id = character(0), repo_url = character(0))
   if (!is.data.frame(ownership) || !nrow(ownership)) return(none)
-  k <- ownership$source %in% "text" & grepl("^(others|own_earlier)", ownership$ownership)
+  # and a preregistration or protocol (.own_preregistrations(), #747)
+  k <- ownership$source %in% "text" &
+    (grepl("^(others|own_earlier)", ownership$ownership) | ownership$ownership %in% "preregistration")
   out <- ownership[k, c("paper_id", "repo_url"), drop = FALSE]
   if (!nrow(out)) return(none)
   p <- intersect(out$repo_url, names(reg_parent))
   if (length(p)) {
     j <- match(p, out$repo_url)
-    out <- rbind(out, data.frame(paper_id = out$paper_id[j], repo_url = unname(reg_parent[p])))
+    add <- data.frame(paper_id = out$paper_id[j], repo_url = unname(reg_parent[p]))
+    # not a project the paper also links as its own deposit for this paper:
+    # a preregistration is often made from the project that holds the data
+    own <- ownership$source %in% "text" & ownership$ownership %in% "own_this"
+    add <- add[!paste(add$paper_id, add$repo_url) %in% paste(ownership$paper_id, ownership$repo_url)[own], , drop = FALSE]
+    out <- rbind(out, add)
   }
   out <- unique(out)
   rownames(out) <- NULL
   out
+}
+
+# Why a link is a preregistration and not the paper's deposit (#747)
+.own_prereg_reasons <- c(
+  template = "a preregistration (its OSF template says so), through which no data or code file was reached",
+  said = "the sentence calls it a preregistration, registration or protocol, and no data or code file was reached through it")
+
+# Whether a sentence calls the link a preregistration, registration or
+# protocol, without denying it, and names no data, code or materials: "The
+# design and analysis of this study were pre-registered (https://...)", "the
+# protocol can be accessed on the Open Science Framework". Data named only as
+# the moment of registering ("prior to data collection") do not count as
+# data.
+.own_prereg_said <- function(text) {
+  text <- as.character(text)
+  text[is.na(text)] <- ""
+  claim <- grepl("pre-?regist|\\bregist(ered|ration)\\b|\\bprotocols?\\b", text, ignore.case = TRUE)
+  denied <- grepl("\\b(not|never)\\s+(\\w+\\s+){0,2}?(pre-?)?regist(er|ered)\\b|\\bno\\s+(pre-?)?registration\\b",
+                  text, ignore.case = TRUE, perl = TRUE)
+  shared <- grepl(paste0(
+    "\\bdata(sets?)?\\b(?!\\s+(collection|analys|gathering|acquisition|were\\s+collected|was\\s+collected))",
+    "|\\bcode\\b|\\bscripts?\\b|\\bmaterials?\\b|\\bstimuli\\b|\\bsoftware\\b"),
+    text, ignore.case = TRUE, perl = TRUE)
+  claim & !denied & !shared
+}
+
+# The links in the text that are a preregistration or protocol, not the
+# paper's deposit of data and code (#747): `own_this` OSF links through
+# which no data or code file was reached, and that are a registration under a
+# dedicated preregistration template, or that the sentence calls a
+# preregistration, registration or protocol. They were checked as the
+# paper's repository, so a closed or empty one made the light yellow, and the
+# preregistration form and protocol were counted as the paper's files. A
+# registration through which data or code were reached (made from the
+# project that holds them) stays a deposit, whatever its template; so does an
+# Open-Ended Registration, which is also used to store a fixed copy of files,
+# unless the sentence calls it a preregistration. `files` is repo_check's file
+# list (with `data_type`); `reg_parent` maps a registration's address to the
+# project it was made from, under which its files are listed.
+.own_preregistrations <- function(ownership, files, reg_parent = character(0)) {
+  if (!is.data.frame(ownership) || !nrow(ownership)) return(ownership)
+  col <- function(nm) if (nm %in% names(ownership)) as.character(ownership[[nm]]) else rep(NA_character_, nrow(ownership))
+  k <- ownership$source %in% "text" & ownership$ownership %in% "own_this" & ownership$repo_type %in% "osf"
+  if (!any(k)) return(ownership)
+  bare <- function(u) tolower(sub("[?#/].*$", "", vapply(u, \(x) osf_check_id(x)[[1]] %||% NA_character_,
+                                                          character(1), USE.NAMES = FALSE)))
+  id <- suppressWarnings(bare(ownership$repo_url))
+  # the addresses under which a link's files are listed: its own, and for a
+  # registration the project it was made from
+  parent <- rep(NA_character_, nrow(ownership))
+  if (length(reg_parent)) {
+    reg_id <- suppressWarnings(bare(names(reg_parent)))
+    parent <- unname(reg_parent)[match(id, reg_id)]
+  }
+  dt <- if (is.data.frame(files) && nrow(files)) {
+    if ("data_type" %in% names(files)) files$data_type else files$file_type
+  } else character(0)
+  dc <- if (length(dt)) unique(files$repo_url[dt %in% c("data", "code")]) else character(0)
+  dc_id <- suppressWarnings(bare(dc))
+  reached <- (!is.na(id) & id %in% dc_id) | ownership$repo_url %in% dc |
+    (!is.na(parent) & (parent %in% dc | suppressWarnings(bare(parent)) %in% dc_id))
+  template <- col("osf_template")
+  dedicated <- col("osf_type") %in% "registrations" & !is.na(template) & nzchar(template) &
+    !template %in% "Open-Ended Registration"
+  said <- .own_prereg_said(col("context"))
+  pre <- k & !reached & (dedicated | said)
+  if (!any(pre)) return(ownership)
+  ownership$ownership[pre] <- "preregistration"
+  ownership$ownership_group[pre] <- "not_data"
+  ownership$ownership_reason[pre] <- unname(.own_prereg_reasons[ifelse(dedicated[pre], "template", "said")])
+  ownership
 }
 
 # Classify links of one or more papers: `x` holds .own_facts() columns plus
@@ -713,7 +799,7 @@
   "dep_description", "dep_creators", "dep_orcids", "dep_type", "dep_related", "dep_year", "dep_date",
   "dep_updated",
   "listed", "n_files", "has_data", "has_code", "pkg_layout", "file_paper_words", "readme", "osf_type",
-  "osf_category", "osf_contributors", "gh_owner_name", "gh_stars", "gh_forks", "cff_dois", "dep_org",
+  "osf_category", "osf_template", "osf_contributors", "gh_owner_name", "gh_stars", "gh_forks", "cff_dois", "dep_org",
   "dep_creator_families", "dep_n_creators")
 
 #' Whose deposit is each repository link?
@@ -1023,10 +1109,8 @@
     grepl("\\b(can be found|are available|is available|available (at|on|from|via)|deposited|repository:|pository:|(is|are) (located|stored|archived|hosted) (in|at|on))", rt, ignore.case = TRUE, perl = TRUE) &
     !grepl("^\\s*[A-Z][^.,]{1,40},\\s*[A-Z]", rt, perl = TRUE) &
     !grepl("\\b(19|20)[0-9]{2}\\b", sub("https?://\\S+|10\\.[0-9]{4,9}/\\S+", "", rt), perl = TRUE)
-  avail_cite <- ref & grepl(paste0(
-    "\\b(code|codes|scripts?|data|materials)\\b[^.]{0,80}\\b(are|is) (freely |publicly |openly )?(available|deposited|accessible)",
-    "|\\b(available|deposited) (online )?(on|at|in|via) (zenodo|github|figshare|dryad|osf|the open science framework)"),
-    ifelse(is.na(x$citing), "", chr(x$citing)), ignore.case = TRUE, perl = TRUE)
+  avail_cite <- ref & grepl(.own_avail_cite_rx, ifelse(is.na(x$citing), "", chr(x$citing)),
+                            ignore.case = TRUE, perl = TRUE)
   avail_text <- x$source == "text" & (avail_section | grepl(paste0(
     "\\b(code|scripts?|notebooks?|software)\\b[^.]{0,40}\\b(used|needed|written)\\b[^.]{0,30}\\b(to|for) (generate|reproduce|produce|run|perform|analy[sz]e)",
     "|\\b(source code|code) of [A-Za-z0-9-]+ is (freely |publicly |openly )?available"), said, ignore.case = TRUE, perl = TRUE))

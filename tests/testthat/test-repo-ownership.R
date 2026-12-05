@@ -429,3 +429,57 @@ test_that(".own_citations reads both forms of a paper's citations", {
   expect_equal(.own_citations(v12), data.frame(bib_id = 7L, text_id = 4L))
   expect_equal(nrow(.own_citations(list(xref = NULL))), 0)
 })
+
+test_that(".own_prereg_said finds a sentence that calls a link a preregistration or protocol (#747)", {
+  expect_true(.own_prereg_said("The design and analysis of this study were pre-registered (https://osf.io/abcde)."))
+  expect_true(.own_prereg_said("The study protocol can be accessed on the Open Science Framework."))
+  # data named only as the moment of registering are not shared data
+  expect_true(.own_prereg_said("The hypotheses were preregistered prior to data collection: https://osf.io/abcde."))
+  # data, code or materials shared there: a deposit
+  expect_false(.own_prereg_said("The preregistration, data and analysis code are available at https://osf.io/abcde."))
+  expect_false(.own_prereg_said("Materials and the preregistration: https://osf.io/abcde."))
+  # denied, or not about registering
+  expect_false(.own_prereg_said("This study was not preregistered; data are at https://osf.io/abcde."))
+  expect_false(.own_prereg_said("The study was not pre-registered (https://osf.io/abcde)."))
+  expect_false(.own_prereg_said("See https://osf.io/abcde."))
+  expect_false(.own_prereg_said(NA))
+})
+
+test_that(".own_preregistrations labels own OSF links that lead to no data or code (#747)", {
+  own <- data.frame(
+    paper_id = "p1", source = "text", repo_type = "osf",
+    repo_url = c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/reg03",
+                 "https://osf.io/proj4", "https://osf.io/proj5", "https://osf.io/reg06"),
+    osf_type = c("registrations", "registrations", "registrations", "nodes", "nodes", "registrations"),
+    osf_template = c("OSF Preregistration", "Open-Ended Registration", "Open-Ended Registration",
+                     NA, NA, "AsPredicted Preregistration"),
+    context = c("See https://osf.io/reg01.", "See https://osf.io/reg02.",
+                "The study was preregistered (https://osf.io/reg03).",
+                "The protocol is on https://osf.io/proj4.", "Data are on https://osf.io/proj5.",
+                "Preregistration: https://osf.io/reg06."),
+    ownership = "own_this", ownership_group = "own", ownership_reason = "x")
+  # a data file reached through the registration's parent project (reg06)
+  files <- data.frame(repo_url = c("https://osf.io/reg01", "https://osf.io/par06"),
+                      file_name = c("prereg.pdf", "data.csv"), data_type = c("text", "data"))
+  r <- .own_preregistrations(own, files, c("https://osf.io/reg06" = "https://osf.io/par06"))
+  # a dedicated template; an Open-Ended Registration the sentence calls a
+  # preregistration; a project the sentence calls a protocol
+  expect_equal(r$ownership, c("preregistration", "own_this", "preregistration",
+                              "preregistration", "own_this", "own_this"))
+  expect_equal(r$ownership_group[1], "not_data")
+  expect_equal(r$ownership_reason[c(1, 3)], unname(.own_prereg_reasons[c("template", "said")]))
+  # only the paper's own links in the text are looked at
+  o2 <- own; o2$ownership <- "others_data"
+  expect_equal(.own_preregistrations(o2, files)$ownership, o2$ownership)
+  o3 <- own; o3$source <- "reference"
+  expect_equal(.own_preregistrations(o3, files)$ownership, o3$ownership)
+})
+
+test_that(".own_not_this sets aside a preregistration, not the project the paper also links as its own (#747)", {
+  own <- data.frame(paper_id = "p1", source = "text",
+                    repo_url = c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/proj1"),
+                    ownership = c("preregistration", "preregistration", "own_this"))
+  out <- .own_not_this(own, c("https://osf.io/reg01" = "https://osf.io/proj1",
+                              "https://osf.io/reg02" = "https://osf.io/proj2"))
+  expect_setequal(out$repo_url, c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/proj2"))
+})

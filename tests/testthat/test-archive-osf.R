@@ -16,6 +16,12 @@ test_that("osf_links", {
   expect_equal(osf_links(paper)$href,
                c("https://osf.io/kpngh/?view_only=1e703c84a2414650b44ce1be9c98a189",
                  "osf.io/abcde"))
+
+  # a preprint's address is kept whole, and the OSF's own pages are no
+  # deposit (#747)
+  paper <- test_paper(c("Preprint: https://osf.io/preprints/psyarxiv/x7k2m.",
+                        "Search on https://osf.io/preprints/ or https://osf.io/registries."))
+  expect_equal(osf_links(paper)$href, "https://osf.io/preprints/psyarxiv/x7k2m")
 })
 
 test_that("osf_type", {
