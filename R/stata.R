@@ -341,7 +341,7 @@
 
 # -- One-line results (e.g. "estat gof"'s "Deviance goodness-of-fit = 367.79",
 # or "Iteration 2: log pseudolikelihood = -640.68206") -- shares
-# .r_stat_pattern() (R/r-output.R) since the underlying "<name> <op> <value>"
+# .r_stat_pattern() (R/stat_helpers.R) since the underlying "<name> <op> <value>"
 # shape is identical to R's one-line test output; not duplicated since it is
 # a pure regex helper with no R-specific assumptions baked in.
 .stata_output_oneline <- function(lines, source_label) {

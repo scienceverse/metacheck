@@ -9,9 +9,11 @@
 #   * a caller does not have to source an unrelated format reader to reuse a
 #     one-line formatter -- the reason code_check's syntax recovery previously
 #     pulled in the whole of R/r-output.R and R/stat-tables.R;
-#   * a helper shared by the paper-prose path and the output path (notably
-#     .r_stat_pattern(), which extract_eq() and read_r_output() must agree on)
-#     has a single, obvious home, so the two cannot drift apart.
+#   * a helper shared by several output readers (notably .r_stat_pattern(),
+#     used by the readers of R, Stata, Mplus and notebook output) has a
+#     single, obvious home, so the readers cannot drift apart. extract_eq(),
+#     which reads the paper's text, builds its own pattern
+#     (R/text-extractors.R) and does not use this one.
 #
 # Nothing here knows about a specific file format. Format-specific parsing
 # stays in its own file (R/spv.R, R/stata.R, R/mplus.R, R/stat-tables.R, ...).
@@ -363,7 +365,10 @@
 
 # ---- shared result pattern --------------------------------------------
 
-# The "<name> [(df)] <op> <value>" statistic pattern, shared with extract_eq().
+# The "<name> [(df)] <op> <value>" statistic pattern of the output readers.
+# extract_eq() builds its own (R/text-extractors.R), and the two differ: on
+# "t(38) = 2.31, p = .026, d = -0.73" with a true minus sign this one finds
+# one statistic, extract_eq() three.
 .r_stat_pattern <- function() {
   operators <- c("=", "<", ">", "~", "\u2248", "\u2260", "\u2264", "\u2265",
                  "\u226a", "\u226b")

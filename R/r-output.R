@@ -13,14 +13,14 @@
 # only place a line number is ever attached to an extracted result. R output
 # itself comes in two shapes, handled separately then merged:
 #   1. one-line tests  -- "t = 2.34, df = 48, p-value = 0.02" (t.test, cor.test,
-#      chisq.test, prop.test, shapiro.test). Parsed with the SAME statistic
-#      pattern extract_eq() uses on manuscript prose (.r_stat_pattern).
+#      chisq.test, prop.test, shapiro.test). Parsed with the statistic pattern
+#      of the output readers (.r_stat_pattern(), R/stat_helpers.R).
 #   2. text tables     -- a fixed-width block like summary(lm)/aov/anova, with a
 #      header row of statistic names and whitespace-aligned data rows.
 #
-# The regex in .r_stat_pattern mirrors extract_eq()'s (statistic name, optional
-# (df), a comparator, a value); kept here as a shared helper so the paper-prose
-# path and this output path stay in sync without duplication.
+# The regex in .r_stat_pattern() has the same form as extract_eq()'s (statistic
+# name, optional (df), a comparator, a value), but is a pattern of its own:
+# extract_eq() builds its pattern itself and the two give different results.
 
 #' Extract statistical results from captured R console output
 #'
