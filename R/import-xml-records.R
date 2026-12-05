@@ -1,7 +1,8 @@
 # Publisher XML: metadata records ----
 #
 # Some full-text links give a record of the article's metadata instead of its
-# text: the XML a publisher sends to PubMed (<ArticleSet>), to Crossref
+# text: the XML a publisher sends to PubMed (<ArticleSet>) and PubMed's own
+# records (<PubmedArticleSet>), the XML a publisher sends to Crossref
 # (<doi_batch>), to DOAJ (<records>), an EndNote export (<xml><records>), and
 # the Islamic World Science Citation Center's format (<XML><ISCJOURNAL>).
 # They give the title, authors with their affiliations, journal, volume,
@@ -31,31 +32,61 @@
   .tei_esc(txt[nzchar(txt)])
 }
 
-#' Convert the XML a publisher sends to PubMed (<ArticleSet>) to a paper
+#' Convert a PubMed record to a paper
+#'
+#' Two forms: the XML a publisher sends to PubMed (<ArticleSet>), and
+#' PubMed's own records (<PubmedArticleSet>, as efetch gives them). PubMed's
+#' own record puts the volume, issue and date under <JournalIssue>, names the
+#' journal <Title>, the given name <ForeName> and the pages <Pagination>, and
+#' gives the PMID, the article's ids, the keywords and the references around
+#' <Article> rather than inside it.
 #' @param xml_path path to the XML file
 #' @returns a paper object in bibr export schema 12.x form
 #' @noRd
 .pubmed_to_bibr12 <- function(xml_path) {
   xml <- .xml_read_plain(xml_path)
   a <- .rec_first(.xml_all(xml, "//Article"), "article")
+  rec <- .xml_first(a, "ancestor::PubmedArticle")
   j <- .xml_first(a, "./Journal")
-  pd <- .xml_first(j, "./PubDate")
-  date <- paste(c(.xml_text1(pd, "./Year"), .xml_text1(pd, "./Month"), .xml_text1(pd, "./Day"))[nzchar(c(.xml_text1(pd, "./Year"), .xml_text1(pd, "./Month"), .xml_text1(pd, "./Day")))], collapse = "-")
+  ji <- .xml_first(j, "./JournalIssue")
+  if (inherits(ji, "xml_missing")) ji <- j
+  pd <- .xml_first(ji, "./PubDate")
+  dp <- c(.xml_text1(pd, "./Year"), .xml_text1(pd, "./Month"), .xml_text1(pd, "./Day"))
+  # PubMed writes the month as a word ("Apr"), or only a range ("2015 Apr-Jun")
+  mon <- match(tolower(substr(dp[2], 1, 3)), tolower(month.abb))
+  if (!is.na(mon)) dp[2] <- sprintf("%02d", mon)
+  if (!nzchar(dp[1]) && grepl("^[0-9]{4}", .xml_text1(pd, "./MedlineDate"))) {
+    dp <- c(substr(.xml_text1(pd, "./MedlineDate"), 1, 4), "", "")
+  }
+  date <- paste(dp[nzchar(dp)], collapse = "-")
   authors <- lapply(.xml_all(a, "./AuthorList/Author"), \(au) {
-    list(given = trimws(paste(.xml_text1(au, "./FirstName"), .xml_text1(au, "./MiddleName"))),
+    list(given = trimws(paste(.xml_text1(au, "./FirstName | ./ForeName"), .xml_text1(au, "./MiddleName"))),
          family = .xml_text1(au, "./LastName"), literal = .xml_text1(au, "./CollectiveName"),
          orcid = .xml_text1(au, "./Identifier[@Source='ORCID']"),
          affs = vapply(.xml_all(au, "./Affiliation | ./AffiliationInfo/Affiliation"), \(f) .tei_squish(xml2::xml_text(f)), ""))
   })
-  doi <- .xml_text1(a, "./ELocationID[@EIdType='doi'] | ./ArticleIdList/ArticleId[@IdType='doi']")
-  kw <- vapply(.xml_all(a, ".//Object[@Type='keyword']/Param[@Name='value'] | .//Keyword"), \(k) .tei_squish(xml2::xml_text(k)), "")
-  refs <- vapply(.xml_all(a, ".//ReferenceList/Reference/Citation"), \(r) .tei_esc(.tei_squish(xml2::xml_text(r))), "")
+  # the first of the article's own and the record's
+  first_of <- function(xpath_a, xpath_rec) {
+    x <- .xml_text1(a, xpath_a)
+    if (nzchar(x)) x else .xml_text1(rec, xpath_rec)
+  }
+  doi <- first_of("./ELocationID[@EIdType='doi'] | ./ArticleIdList/ArticleId[@IdType='doi']",
+                  "./PubmedData/ArticleIdList/ArticleId[@IdType='doi']")
+  pmid <- first_of("./ArticleIdList/ArticleId[@IdType='pubmed']", "./MedlineCitation/PMID")
+  pmcid <- first_of("./ArticleIdList/ArticleId[@IdType='pmc']", "./PubmedData/ArticleIdList/ArticleId[@IdType='pmc']")
+  kw <- vapply(c(.xml_all(a, ".//Object[@Type='keyword']/Param[@Name='value'] | .//Keyword"),
+                 .xml_all(rec, "./MedlineCitation/KeywordList/Keyword")), \(k) .tei_squish(xml2::xml_text(k)), "")
+  refs <- vapply(c(.xml_all(a, ".//ReferenceList/Reference/Citation"),
+                   .xml_all(rec, "./PubmedData/ReferenceList/Reference/Citation")), \(r) .tei_esc(.tei_squish(xml2::xml_text(r))), "")
+  ids <- paste0(
+    if (nzchar(pmid)) sprintf("<article-id pub-id-type=\"pmid\">%s</article-id>", .tei_esc(pmid)) else "",
+    if (nzchar(pmcid)) sprintf("<article-id pub-id-type=\"pmc\">%s</article-id>", .tei_esc(pmcid)) else "")
   meta <- list(title = .xml_text1(a, "./ArticleTitle"), authors = authors,
                abstract = .rec_abstract(.xml_first(a, "./Abstract")),
-               keywords = kw, doi = doi, journal = .xml_text1(j, "./JournalTitle"), issn = .xml_text1(j, "./Issn"),
-               publisher = .xml_text1(j, "./PublisherName"), volume = .xml_text1(j, "./Volume"), issue = .xml_text1(j, "./Issue"),
-               fpage = .xml_text1(a, "./FirstPage"), lpage = .xml_text1(a, "./LastPage"),
-               date = date, language = .xml_text1(a, "./Language"), refs = refs, version = "pubmed")
+               keywords = kw, doi = doi, journal = .xml_text1(j, "./JournalTitle | ./Title"), issn = .xml_text1(j, "./Issn | ./ISSN"),
+               publisher = .xml_text1(j, "./PublisherName"), volume = .xml_text1(ji, "./Volume"), issue = .xml_text1(ji, "./Issue"),
+               fpage = .xml_text1(a, "./FirstPage | ./Pagination/StartPage"), lpage = .xml_text1(a, "./LastPage | ./Pagination/EndPage"),
+               date = date, language = .xml_text1(a, "./Language"), refs = refs, extra_meta = ids, version = "pubmed")
   .blocks_to_bibr12(xml_path, list(), meta, "pubmed")
 }
 
