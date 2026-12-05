@@ -1919,3 +1919,31 @@ test_that("the second pass runs only what it changes, and a changed script witho
   expect_equal(oc[["a.R"]], "skipped_time_limit")
   expect_equal(oc[["b.R"]], "timed_out")
 })
+
+test_that("reproducibility_check: Stata logs and Mplus output give their result tables", {
+  # the three kinds of output files are read by one function
+  d <- withr::local_tempdir()
+  writeLines(c("{smcl}", "{com}. summarize congruent incongruent", "",
+    "{txt}    Variable {c |}        Obs        Mean    Std. dev.       Min        Max",
+    "{hline 13}{c +}{hline 57}",
+    "{space 3}congruent {c |}{res}        131    15.10411    4.118164      8.63     27.226",
+    "{txt}{space 1}incongruent {c |}{res}        131    23.00398    4.783391    13.556     38.891",
+    "{txt}"), file.path(d, "log.smcl"))
+  writeLines(c("Mplus VERSION 8.8", "", "INPUT INSTRUCTIONS", "",
+    "  MODEL: incongruent ON congruent;", "", "MODEL RESULTS", "",
+    "                                                    Two-Tailed",
+    "                    Estimate       S.E.  Est./S.E.    P-Value", "",
+    " INCONGRUENT ON",
+    "    CONGRUENT          0.432      0.093      4.645      0.000", ""), file.path(d, "model.out"))
+  # these two give no tables: a log without commands, and a file that only has
+  # the extension of Mplus output
+  writeLines("{smcl}", file.path(d, "empty.smcl"))
+  writeLines("not output of Mplus", file.path(d, "other.out"))
+
+  mo <- suppressWarnings(suppressMessages(module_run(
+    test_paper(), "reproducibility_check", local_path = d, local_only = TRUE)))
+  expect_equal(vapply(mo$stat_output, `[[`, character(1), "file"), c("log.smcl", "model.out"))
+  expect_true(all(vapply(mo$stat_output, function(s) s$n_tables > 0 && nrow(s$long) > 0, logical(1))))
+  expect_match(paste(mo$report, collapse = "\n"), "1 Stata output log (`.smcl`) is present", fixed = TRUE)
+  expect_match(paste(mo$report, collapse = "\n"), "1 Mplus output file (`.out`) is present", fixed = TRUE)
+})

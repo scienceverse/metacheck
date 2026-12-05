@@ -826,29 +826,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # terminal nobody saved), so a .py is checked only as code, never here.
   stat_output <- NULL          # per-file: list(file, n_tables, json, long)
   self_repro_report <- NULL
-  jasp_omv <- if (!is.null(structure_df) &&
-                  all(c("file_name", "file_location") %in% names(structure_df))) {
-    hit <- grepl("\\.(jasp|omv|spv|ipynb)$", structure_df$file_name, ignore.case = TRUE)
-    data.frame(file_name = structure_df$file_name[hit],
-               file_location = structure_df$file_location[hit],
-               stringsAsFactors = FALSE)
-  } else data.frame(file_name = character(0), file_location = character(0))
-
-  if (nrow(jasp_omv) > 0 &&
-      requireNamespace("xml2", quietly = TRUE) &&
+  if (requireNamespace("xml2", quietly = TRUE) &&
       requireNamespace("rvest", quietly = TRUE)) {
-    .pid_here <- .pid(structure_df, code_tbl)
-    stat_output <- lapply(seq_len(nrow(jasp_omv)), function(i) {
-      loc <- jasp_omv$file_location[i]; fn <- jasp_omv$file_name[i]
-      if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) return(NULL)
-      tabs <- tryCatch(read_stat_tables(loc), error = function(e) list())
-      if (!length(tabs)) return(NULL)
-      list(file = fn, n_tables = length(tabs),
-           json = stat_output_json(tabs, paper_id = .pid_here, source_file = basename(fn)),
-           long = stat_results_long(tabs, paper_id = .pid_here,
-                                    source_file = basename(fn)))
-    })
-    stat_output <- Filter(Negate(is.null), stat_output)
+    stat_output <- .repro_stat_files(structure_df, "\\.(jasp|omv|spv|ipynb)$", read_stat_tables,
+                                     .pid(structure_df, code_tbl))
     if (length(stat_output) > 0) {
       n_files  <- length(stat_output)
       n_tables <- sum(vapply(stat_output, `[[`, integer(1), "n_tables"))
@@ -878,44 +859,23 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # reproducing them would require running the recovered .do file in Stata
   # itself (out of scope -- this module runs only R; see the SPSS-without-
   # syntax note above for the same limitation with .sps).
-  smcl_rows <- if (!is.null(structure_df) &&
-                   all(c("file_name", "file_location") %in% names(structure_df))) {
-    hit <- grepl("\\.smcl$", structure_df$file_name, ignore.case = TRUE)
-    data.frame(file_name = structure_df$file_name[hit],
-               file_location = structure_df$file_location[hit],
-               stringsAsFactors = FALSE)
-  } else data.frame(file_name = character(0), file_location = character(0))
-
-  if (nrow(smcl_rows) > 0) {
-    .pid_here2 <- .pid(structure_df, code_tbl)
-    smcl_output <- lapply(seq_len(nrow(smcl_rows)), function(i) {
-      loc <- smcl_rows$file_location[i]; fn <- smcl_rows$file_name[i]
-      if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) return(NULL)
-      tabs <- tryCatch(import_stata_smcl(loc), error = function(e) list())
-      if (!length(tabs)) return(NULL)
-      list(file = fn, n_tables = length(tabs),
-           json = stat_output_json(tabs, paper_id = .pid_here2, source_file = basename(fn)),
-           long = stat_results_long(tabs, paper_id = .pid_here2,
-                                    source_file = basename(fn)))
-    })
-    smcl_output <- Filter(Negate(is.null), smcl_output)
-    if (length(smcl_output) > 0) {
-      stat_output <- c(stat_output %||% list(), smcl_output)
-      n_files  <- length(smcl_output)
-      n_tables <- sum(vapply(smcl_output, `[[`, integer(1), "n_tables"))
-      n_stats  <- sum(vapply(smcl_output, function(s) nrow(s$long), integer(1)))
-      self_repro_report <- c(self_repro_report,
-        "#### Stata output logs (.smcl)",
-        sprintf(paste0(
-          "%d Stata output log%s (`.smcl`) %s present, recording every command that ",
-          "was run and what it printed. We extracted %d result table%s (%d ",
-          "individual statistic%s), typed with the STATO ontology. The commands' ",
-          "own syntax was also recovered as a `.do` file for `code_check`, but ",
-          "actually re-running it would require Stata itself, which this module ",
-          "does not do (it runs only R)."),
-          n_files, plural(n_files), plural(n_files, "is", "are"),
-          n_tables, plural(n_tables), n_stats, plural(n_stats)))
-    }
+  smcl_output <- .repro_stat_files(structure_df, "\\.smcl$", import_stata_smcl, .pid(structure_df, code_tbl))
+  if (length(smcl_output) > 0) {
+    stat_output <- c(stat_output %||% list(), smcl_output)
+    n_files  <- length(smcl_output)
+    n_tables <- sum(vapply(smcl_output, `[[`, integer(1), "n_tables"))
+    n_stats  <- sum(vapply(smcl_output, function(s) nrow(s$long), integer(1)))
+    self_repro_report <- c(self_repro_report,
+      "#### Stata output logs (.smcl)",
+      sprintf(paste0(
+        "%d Stata output log%s (`.smcl`) %s present, recording every command that ",
+        "was run and what it printed. We extracted %d result table%s (%d ",
+        "individual statistic%s), typed with the STATO ontology. The commands' ",
+        "own syntax was also recovered as a `.do` file for `code_check`, but ",
+        "actually re-running it would require Stata itself, which this module ",
+        "does not do (it runs only R)."),
+        n_files, plural(n_files), plural(n_files, "is", "are"),
+        n_tables, plural(n_tables), n_stats, plural(n_stats)))
   }
 
   # ── Mplus output (.out) — self-contained syntax + extracted statistics ─────
@@ -930,45 +890,25 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # section to add here, unlike the SPSS/Stata blocks above. We still
   # extract its result tables (STATO-typed, serialised to the same two
   # forms) the same way as .jasp/.omv/.spv/.smcl.
-  mplus_rows <- if (!is.null(structure_df) &&
-                    all(c("file_name", "file_location") %in% names(structure_df))) {
-    hit <- grepl("\\.out$", structure_df$file_name, ignore.case = TRUE)
-    data.frame(file_name = structure_df$file_name[hit],
-               file_location = structure_df$file_location[hit],
-               stringsAsFactors = FALSE)
-  } else data.frame(file_name = character(0), file_location = character(0))
-
-  if (nrow(mplus_rows) > 0) {
-    .pid_here3 <- .pid(structure_df, code_tbl)
-    mplus_output <- lapply(seq_len(nrow(mplus_rows)), function(i) {
-      loc <- mplus_rows$file_location[i]; fn <- mplus_rows$file_name[i]
-      if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) return(NULL)
-      if (!.mplus_is_genuine_output(loc)) return(NULL)
-      tabs <- tryCatch(import_mplus_output(loc), error = function(e) list())
-      if (!length(tabs)) return(NULL)
-      list(file = fn, n_tables = length(tabs),
-           json = stat_output_json(tabs, paper_id = .pid_here3, source_file = basename(fn)),
-           long = stat_results_long(tabs, paper_id = .pid_here3,
-                                    source_file = basename(fn)))
-    })
-    mplus_output <- Filter(Negate(is.null), mplus_output)
-    if (length(mplus_output) > 0) {
-      stat_output <- c(stat_output %||% list(), mplus_output)
-      n_files  <- length(mplus_output)
-      n_tables <- sum(vapply(mplus_output, `[[`, integer(1), "n_tables"))
-      n_stats  <- sum(vapply(mplus_output, function(s) nrow(s$long), integer(1)))
-      self_repro_report <- c(self_repro_report,
-        "#### Mplus output (.out)",
-        sprintf(paste0(
-          "%d Mplus output file%s (`.out`) %s present. A `.out` file always ",
-          "carries its own verbatim analysis syntax (under \"INPUT ",
-          "INSTRUCTIONS\"), so it is self-documenting. We extracted %d result ",
-          "table%s (%d individual statistic%s), typed with the STATO ontology, ",
-          "and export them as a statistical-output JSON document (in the logs) ",
-          "and as queryable rows."),
-          n_files, plural(n_files), plural(n_files, "is", "are"),
-          n_tables, plural(n_tables), n_stats, plural(n_stats)))
-    }
+  # a file that only has the extension of Mplus output gives no tables
+  mplus_output <- .repro_stat_files(structure_df, "\\.out$", function(loc)
+    if (.mplus_is_genuine_output(loc)) import_mplus_output(loc) else list(), .pid(structure_df, code_tbl))
+  if (length(mplus_output) > 0) {
+    stat_output <- c(stat_output %||% list(), mplus_output)
+    n_files  <- length(mplus_output)
+    n_tables <- sum(vapply(mplus_output, `[[`, integer(1), "n_tables"))
+    n_stats  <- sum(vapply(mplus_output, function(s) nrow(s$long), integer(1)))
+    self_repro_report <- c(self_repro_report,
+      "#### Mplus output (.out)",
+      sprintf(paste0(
+        "%d Mplus output file%s (`.out`) %s present. A `.out` file always ",
+        "carries its own verbatim analysis syntax (under \"INPUT ",
+        "INSTRUCTIONS\"), so it is self-documenting. We extracted %d result ",
+        "table%s (%d individual statistic%s), typed with the STATO ontology, ",
+        "and export them as a statistical-output JSON document (in the logs) ",
+        "and as queryable rows."),
+        n_files, plural(n_files), plural(n_files, "is", "are"),
+        n_tables, plural(n_tables), n_stats, plural(n_stats)))
   }
 
   # ── Materialised root for the statistical_output/ folder ────────────────────
@@ -5070,6 +5010,29 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     report = summary_text,
     per_paper = results   # each paper's full, untruncated result list
   )
+}
+
+# The statistical output of the files of `structure_df` whose name matches
+# `pattern`, read with `reader` (a function of the file's place on this
+# computer that gives its result tables): one list(file, n_tables, json, long)
+# for each file that gave tables. NULL when no file has such a name. Used for
+# JASP, jamovi, SPSS Viewer and notebook files, Stata logs and Mplus output,
+# which were read by three copies of these lines.
+.repro_stat_files <- function(structure_df, pattern, reader, paper_id) {
+  if (is.null(structure_df) || !all(c("file_name", "file_location") %in% names(structure_df)))
+    return(NULL)
+  hit <- which(grepl(pattern, structure_df$file_name, ignore.case = TRUE))
+  if (!length(hit)) return(NULL)
+  out <- lapply(hit, function(i) {
+    loc <- structure_df$file_location[i]; fn <- structure_df$file_name[i]
+    if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) return(NULL)
+    tabs <- tryCatch(reader(loc), error = function(e) list())
+    if (!length(tabs)) return(NULL)
+    list(file = fn, n_tables = length(tabs),
+         json = stat_output_json(tabs, paper_id = paper_id, source_file = basename(fn)),
+         long = stat_results_long(tabs, paper_id = paper_id, source_file = basename(fn)))
+  })
+  Filter(Negate(is.null), out)
 }
 
 # Per-container `--cpus`/`--memory` limits for N concurrent workers, so N
