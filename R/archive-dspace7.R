@@ -568,7 +568,12 @@ dspace7_links <- function(paper) {
   obj$title           <- item$name %empty_or% md_val("dc.title")
   obj$authors          <- md_val("dc.contributor.author")
   obj$doi              <- md_val(c("dc.identifier.doi"))
-  obj$license           <- md_val(c("dc.rights", "dc.rights.uri", "dc.rights.license"))
+  # dc.rights first, as before; but a word for the level of access
+  # ("openAccess") is no licence, as for DSpace 6 (see .psycharchives_info()),
+  # so the licence is then looked for in dc.rights.uri and dc.rights.license
+  rights <- md_val("dc.rights")
+  obj$license           <- if (!is.na(rights) && !.dspace_access_word(rights)) rights else
+    md_val(c("dc.rights.uri", "dc.rights.license"))
   obj$publication_date <- md_val(c("dc.date.issued", "dc.date.available"))
   obj$updated_date      <- item$lastModified %empty_or% NA_character_
   # what the item is (dc.type: "Dataset", "Article", "Doctoral thesis", ...):

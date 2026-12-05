@@ -413,9 +413,7 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
   obj$PA_rights   <- md_val("dc.rights")
   obj$PA_license  <- md_val("dc.rights.license")
   if (is.na(obj$PA_license)) obj$PA_license <- md_val("dc.rights.uri")
-  access_terms <- "^(open|restricted|embargoed|closed|metadataOnly)Access$"
-  if (is.na(obj$PA_license) && !is.na(obj$PA_rights) &&
-      !grepl(access_terms, obj$PA_rights, ignore.case = TRUE))
+  if (is.na(obj$PA_license) && !is.na(obj$PA_rights) && !.dspace_access_word(obj$PA_rights))
     obj$PA_license <- obj$PA_rights
   obj$PA_date     <- md_val("dc.date.available")
   obj$PA_abstract <- md_val("dc.description.abstract")
@@ -472,6 +470,13 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 # unexported; mirrors the httr2 error handling used elsewhere.
 .psycharchives_rest <- function(path, host = "www.psycharchives.org") {
   .json_get(paste0("https://", host, "/rest", path))
+}
+
+# TRUE for a dc.rights value that is one of the standard words for the level
+# of access ("openAccess", "restrictedAccess", ...): a statement about who
+# may open the item, not a licence. Used for DSpace 6 and DSpace 7.
+.dspace_access_word <- function(rights) {
+  grepl("^(open|restricted|embargoed|closed|metadataOnly)Access$", rights, ignore.case = TRUE)
 }
 
 # The values a DSpace item's metadata has for the first of `keys` that it has
