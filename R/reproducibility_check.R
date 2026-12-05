@@ -247,23 +247,14 @@ repro_dependencies <- function(code_text, lang = "R") {
   # call, so a character walk was quadratic in the text's length (hours on a
   # 1-MB script; #481).
   chars <- strsplit(joined, "", fixed = TRUE)[[1]]
-  n <- length(chars)
+  line_of <- .repro_line_of(joined, starts)
+  # the script's simple string variables, worked out once for all calls
+  vars <- .repro_simple_string_vars(nc)
   rows <- lapply(seq_along(starts), function(k) {
     open_paren <- starts[k] + lens[k] - 1L   # index of the "(" itself
     # Balanced scan from the "(" to its matching ")", respecting quotes so a
     # ")" inside a quoted string is not mistaken for the call's own close.
-    depth <- 0L; i <- open_paren; in_str <- NA_character_
-    end <- NA_integer_
-    while (i <= n) {
-      ch <- chars[i]
-      if (!is.na(in_str)) {
-        if (ch == "\\") i <- i + 1L   # skip an escaped char inside the string
-        else if (ch == in_str) in_str <- NA_character_
-      } else if (ch %in% c("'", '"')) in_str <- ch
-      else if (ch == "(") depth <- depth + 1L
-      else if (ch == ")") { depth <- depth - 1L; if (depth == 0L) { end <- i; break } }
-      i <- i + 1L
-    }
+    end <- .repro_call_end(chars, open_paren)
     if (is.na(end)) return(NULL)   # unbalanced — leave alone, do not guess
     call_text <- substr(joined, starts[k], end)
     args_text <- substr(joined, open_paren + 1L, end - 1L)
@@ -308,8 +299,7 @@ repro_dependencies <- function(code_text, lang = "R") {
     after_fmt <- substr(args_text, as.integer(m) + quoted_len, nchar(args_text))
     if (!grepl("^\\s*,", after_fmt, perl = TRUE)) return(NULL)
 
-    line <- 1L + lengths(regmatches(substr(joined, 1, starts[k]),
-                                    gregexpr("\n", substr(joined, 1, starts[k]))))[1]
+    line <- line_of[k]
 
     # Attempt substitution of %s/%d placeholders with the values of simple
     # top-level string-literal variables (wd <- "..."; wd_data <- "..."),
@@ -318,7 +308,6 @@ repro_dependencies <- function(code_text, lang = "R") {
                                   ",")[[1]])
     resolved <- NA_character_
     if (grepl("%[sd]", fmt) && length(extra_args) > 0) {
-      vars <- .repro_simple_string_vars(nc)
       vals <- vars[extra_args]
       if (!any(is.na(vals)) && length(vals) == length(regmatches(
         fmt, gregexpr("%[sd]", fmt))[[1]])) {
@@ -332,6 +321,31 @@ repro_dependencies <- function(code_text, lang = "R") {
   rows <- Filter(Negate(is.null), rows)
   if (length(rows) == 0) return(empty)
   dplyr::bind_rows(rows)
+}
+
+# The position of the ")" that closes the "(" at `open` in `chars` (a text
+# split into characters); NA when there is none. A bracket inside a quoted
+# string does not count. Used by .repro_format_call_refs() and
+# .repro_redirect_writes().
+.repro_call_end <- function(chars, open) {
+  n <- length(chars); depth <- 0L; i <- open; in_str <- NA_character_
+  while (i <= n) {
+    ch <- chars[i]
+    if (!is.na(in_str)) {
+      if (ch == "\\") i <- i + 1L   # skip an escaped char inside the string
+      else if (ch == in_str) in_str <- NA_character_
+    } else if (ch %in% c("'", '"')) in_str <- ch
+    else if (ch == "(") depth <- depth + 1L
+    else if (ch == ")") { depth <- depth - 1L; if (depth == 0L) return(i) }
+    i <- i + 1L
+  }
+  NA_integer_
+}
+
+# The line each position of `starts` is on, in a text joined by "\n".
+.repro_line_of <- function(joined, starts) {
+  nl <- gregexpr("\n", joined, fixed = TRUE)[[1]]
+  1L + findInterval(as.integer(starts), nl[nl > 0])
 }
 
 #' Simple top-level string-literal variable assignments in a script
@@ -488,21 +502,10 @@ repro_dependencies <- function(code_text, lang = "R") {
 
   # Characters split once (see .repro_format_call_refs(); #481).
   chars <- strsplit(joined, "", fixed = TRUE)[[1]]
-  n <- length(chars)
+  line_of <- .repro_line_of(joined, starts)
   rows <- lapply(seq_along(starts), function(k) {
     open_paren <- starts[k] + lens[k] - 1L
-    depth <- 0L; i <- open_paren; in_str <- NA_character_
-    end <- NA_integer_
-    while (i <= n) {
-      ch <- chars[i]
-      if (!is.na(in_str)) {
-        if (ch == "\\") i <- i + 1L
-        else if (ch == in_str) in_str <- NA_character_
-      } else if (ch %in% c("'", '"')) in_str <- ch
-      else if (ch == "(") depth <- depth + 1L
-      else if (ch == ")") { depth <- depth - 1L; if (depth == 0L) { end <- i; break } }
-      i <- i + 1L
-    }
+    end <- .repro_call_end(chars, open_paren)
     if (is.na(end)) return(NULL)   # unbalanced — leave alone, do not guess
     call_text <- substr(joined, starts[k], end)
     # The function name alone (just capture group 1) — sub(fn_pat, "\\1", ...)
@@ -511,8 +514,7 @@ repro_dependencies <- function(code_text, lang = "R") {
     # appended unchanged, not isolating the name at all.
     fn_name <- regmatches(call_text, regexec(fn_pat, call_text, perl = TRUE))[[1]][2]
     args_text <- substr(joined, open_paren + 1L, end - 1L)
-    line <- 1L + lengths(regmatches(substr(joined, 1, starts[k]),
-                                    gregexpr("\n", substr(joined, 1, starts[k]))))[1]
+    line <- line_of[k]
 
     # Scan EVERY top-level (comma-separated) argument for the write target —
     # NOT just the first: the path is the first positional argument for some
