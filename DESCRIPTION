@@ -1,7 +1,7 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.5.1.15
-Date: 2026-11-06
+Version: 0.5.2.1
+Date: 2026-12-05
 Authors@R: c(
   person(  given = "Lisa",
            family = "DeBruine",
