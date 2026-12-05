@@ -115,7 +115,9 @@
   decided[is_key] <- TRUE
   in_parts <- !decided & grepl(" / ", n, fixed = TRUE)
   if (any(in_parts)) {
-    last_fam <- .stat_family(sub("^.*/\\s*", "", n_pre_strip[in_parts]))
+    # the part after the last " / " with its spaces: the "/" of Mplus's
+    # "Est./S.E." is no joint
+    last_fam <- .stat_family(sub("^.* / ", "", n_pre_strip[in_parts]))
     fam[in_parts] <- last_fam
     decided[in_parts] <- !is.na(last_fam)
   }

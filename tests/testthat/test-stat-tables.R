@@ -892,16 +892,16 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   expect_length(.STATO_MAP, 271L)
   expect_length(.MC_STAT_MAP, 68L)
 
-  # the families are the known ones; 204 keys have none
+  # the families are the known ones; 121 keys have none
   known <- c("t", "F", "chisq", "z", "p", "df", "df1", "df2", "W", "Q", "d", "g", "meandiff", "median",
              "eta2", "omega2", "or", "rb", "bf", "r", "rho", "beta", "b", "se", "mean", "sd", "n", "alpha", "rsq",
              "ci_lower", "ci_upper", "ci")
   expect_true(all(v$family %in% c(known, NA)))
-  expect_equal(sum(is.na(keys$family)), 204L)
+  expect_equal(sum(is.na(keys$family)), 121L)
 
   row <- function(k) unlist(keys[keys$key == k, c("id", "label", "family")], use.names = FALSE)
   expect_equal(row("t"), c("STATO:0000176", "t-statistic", "t"))
-  expect_equal(row("sig. (2-tailed)"), c("STATO:0000700", "p-value", NA))
+  expect_equal(row("sig. (2-tailed)"), c("STATO:0000700", "p-value", "p"))
   expect_equal(row("mean difference"), c("mcSTAT:meanDifference", "mean difference", "meandiff"))
   expect_equal(row("std. error mean"), c("STATO:0000037", "standard error of the mean", "se"))
   expect_equal(row("lower bound"), c("STATO:0000196", "confidence interval", "ci_lower"))
@@ -940,7 +940,7 @@ test_that(".stat_family() takes its answer from the table of statistic names (S-
                c("p", "df", "d", "ci_lower", "ci_upper"))
   expect_equal(.stat_family(c("Cohen's d", "95% CI", "t-test", "Pr(>F)", "Std. Error Mean", "Mean  Difference",
                               "mean of the differences", "Sig. (2-tailed)", "df1", "Partial Eta Squared")),
-               c("d", "ci", "t", "p", "se", "meandiff", "meandiff", NA, "df1", "eta2"))
+               c("d", "ci", "t", "p", "se", "meandiff", "meandiff", "p", "df1", "eta2"))
   # what is no name of a statistic has no family
   expect_identical(.stat_family(c(NA, "", "condition", "V1")), rep(NA_character_, 4))
   expect_identical(.stat_family(NULL), NA_character_)
@@ -1066,4 +1066,57 @@ test_that("names that a wide pattern gave a wrong family have the right one (S-1
                                    "Standardized Coefficients / Beta"), c("0.421", "0.113", "0.38")))
   expect_true(m$found)
   expect_equal(m$n_matched, 2L)
+})
+
+test_that("the spellings of a statistic that had no family have the one of the others (S-17b)", {
+  fam <- function(...) .stat_family(c(...))
+  expect_equal(fam("R Square", "R\u00b2", "R Square Change", "Adjusted R Square", "Adjusted R\u00b2", "Adj. R\u00b2",
+                   "aR2", "Adj. R-squared", "R2"), rep("rsq", 9))
+  expect_equal(fam("Standard Deviation", "std", "stdev", "Std. Deviation"), rep("sd", 4))
+  expect_equal(fam("std err", "S.E.", "Std Error Mean", "std error difference", "sed", "stderr", "seSkew", "seKurt",
+                   "stdse", "SErsq", "Std. err.", "Std.Err", "std.error"), rep("se", 13))
+  expect_equal(fam("num", "nobs", "n_obs", "sample.size", "Valid", "No. Observations", "N / Valid", "length"),
+               rep("n", 8))
+  expect_equal(fam("meandiff", "est", "coef", "Coef.", "std.all", "Exp(B)", "partEta", "partialEta", "ges"),
+               c("meandiff", "b", "b", "b", "beta", "or", "eta2", "eta2", "eta2"))
+  # names that are no key of the table
+  expect_equal(fam("g", "Hedges' g", "Cohens_d", "cohen-d", "Cohen d"), c("g", "g", "d", "d", "d"))
+  expect_equal(fam("p.adj", "p adj", "p-val", "p-unc", "padj", "Exact Sig. (2-sided)", "Asymp. Sig. (2-tailed)",
+                   "Sig. F Change", "Prob > F", "P>t", "P>|t|"), rep("p", 11))
+  expect_equal(fam("NumDF", "numDF", "DenDF", "denDF"), c("df1", "df1", "df2", "df2"))
+  expect_equal(fam("lwr", "2.5 %", "asymp.LCL", "upr", "97.5 %", "asymp.UCL"),
+               rep(c("ci_lower", "ci_upper"), each = 3))
+  expect_equal(fam("[95% conf. interval]", "Est./S.E.", "x / Est./S.E."), c("ci", "z", "z"))
+  # "p >" before another word is no p-value of Stata
+  expect_equal(fam("p > 0", "p > threshold"), c(NA_character_, NA_character_))
+
+  # the keys that had a family only through the label of their type state it
+  keys <- .STAT_VOCAB[!is.na(.STAT_VOCAB$key), ]
+  expect_true(all(!is.na(keys$family[keys$label %in% names(.stato_label_family)])))
+  expect_equal(fam("Sig.", "Sig. (2-tailed)", "pholm", "num df", "denom df", "dof", "fstat", "t.ratio", "cor",
+                   "Levene Statistic", "x2"),
+               c("p", "p", "p", "df1", "df2", "df", "F", "t", "r", "F", "chisq"))
+  expect_equal(fam("t-test for Equality of Means / Sig. (2-tailed)", "Levene's Test for Equality of Variances / Sig."),
+               c("p", "p"))
+  # so the header of a table in a paper is read as the same statistic
+  cells <- .table_typed_cells(list(c("Variable", "B", "Std. Error", "Sig.", "R Square", "Exact Sig. (2-sided)"),
+                                   c("age", "0.42", "0.11", ".003", ".21", ".04")), "Table 1")[[1]]
+  expect_equal(vapply(cells, function(x) x$family, ""), c("b", "se", "p", "rsq", "p"))
+
+  eq <- function(lhs, rhs, comp = rep("=", length(lhs)), df = NA)
+    data.frame(text_id = 1, grp_id = 1, lhs = lhs, df = df, comp = comp, rhs = rhs, paper_id = "p")
+  out <- function(stat, value) data.frame(source_file = "a.txt", analysis = "a1", statistic = stat, value = value)
+  matched <- function(e, o) match_reported_output(e, o)$n_matched
+  # the p-value of the t-test table of SPSS
+  expect_equal(matched(eq(c("t", "p"), c("2.31", ".026"), df = c("(38)", NA)),
+                       out(paste0("t-test for Equality of Means / ", c("t", "df", "Sig. (2-tailed)")),
+                           c("2.312", "38", "0.0263"))), 3L)
+  # pingouin, SPSS, Stata with R's confint(), lmerTest
+  expect_equal(matched(eq(c("g", "p"), c("0.41", ".026")), out(c("Hedges_g", "p-unc"), c("0.412", "0.0263"))), 2L)
+  expect_equal(matched(eq(c("R2", "F"), c(".21", "5.32")),
+                       out(c("R Square", "Adjusted R Square", "F"), c("0.212", "0.187", "5.321"))), 2L)
+  expect_equal(matched(eq(c("b", "SE", "95% CI"), c("0.42", "0.11", "[0.20, 0.64]")),
+                       out(c("Coef.", "Std. err.", "2.5 %", "97.5 %"), c("0.421", "0.113", "0.2", "0.642"))), 4L)
+  expect_equal(matched(eq(c("F", "p"), c("5.32", ".012"), df = c("(2, 57)", NA)),
+                       out(c("NumDF", "DenDF", "F value", "Pr(>F)"), c("2", "57", "5.321", "0.0121"))), 4L)
 })

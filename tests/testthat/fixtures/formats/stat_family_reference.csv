@@ -8,12 +8,15 @@
 "F-statistic","F"
 "F-test","F"
 "F-value","F"
+"Levene Statistic","F"
 "Levene's Test for Equality of Variances / F","F"
 "f","F"
 "f change","F"
 "f value","F"
 "f-statistic","F"
 "f[gg]","F"
+"fstat","F"
+"levene statistic","F"
 "t / F","F"
 "Q","Q"
 "q","Q"
@@ -44,7 +47,9 @@
 "αs","alpha"
 "-estimate","b"
 "B","b"
+"Coef.","b"
 "Coefficient","b"
+"Est","b"
 "Estimate","b"
 "Estimate (SE)","b"
 "Estimates","b"
@@ -58,9 +63,11 @@
 "affect-estimate","b"
 "age-estimate","b"
 "b","b"
+"coef","b"
 "coefficient","b"
 "creativity-estimate","b"
 "d estimate","b"
+"est","b"
 "estimate","b"
 "estimate    SE df","b"
 "estimate (se)","b"
@@ -80,9 +87,11 @@
 "Standardized Coefficients","beta"
 "Standardized Coefficients / Beta","beta"
 "Standardized Coefficients Beta","beta"
+"Std.all","beta"
 "beta","beta"
 "standardized coefficient","beta"
 "standardized estimate","beta"
+"std.all","beta"
 "stdcoef","beta"
 "β","beta"
 "β (SE)","beta"
@@ -149,8 +158,10 @@
 "hypothesis test / wald chi-square","chisq"
 "kruskal-wallis chi-squared","chisq"
 "mcnemar's chi-squared","chisq"
+"qstat","chisq"
 "wald chi-square","chisq"
 "x-squared","chisq"
+"x2","chisq"
 "Χ²","chisq"
 "χ","chisq"
 "χ2","chisq"
@@ -182,6 +193,9 @@
 "Mean (95% CI)","ci"
 "OR (95% CI)","ci"
 "Upper limit","ci"
+"[90% conf. interval]","ci"
+"[95% Conf. Interval]","ci"
+"[95% conf. interval]","ci"
 "ci","ci"
 "ci95","ci"
 "confidence interval","ci"
@@ -191,6 +205,8 @@
 "lower quartile","ci"
 "mean (ci)","ci"
 "upper quartile","ci"
+"2.5 %","ci_lower"
+"2.5%","ci_lower"
 "95% CI Lower","ci_lower"
 "95% CI for Cohen's d / Lower","ci_lower"
 "95% CI for Mean Difference / Lower","ci_lower"
@@ -215,6 +231,7 @@
 "Lower Bound","ci_lower"
 "Lower CI","ci_lower"
 "Paired Differences / 95% Confidence Interval of the Difference / Lower","ci_lower"
+"asymp.LCL","ci_lower"
 "ci.lb","ci_lower"
 "ci.low","ci_lower"
 "ci.lower","ci_lower"
@@ -242,6 +259,7 @@
 "lowerCIlocationParameter","ci_lower"
 "lowerci","ci_lower"
 "lowercilocationparameter","ci_lower"
+"lwr","ci_lower"
 "t-test for Equality of Means / 95% Confidence Interval of the Difference / Lower","ci_lower"
 "95% CI Upper","ci_upper"
 "95% CI for Cohen's d / Upper","ci_upper"
@@ -252,6 +270,8 @@
 "95% Confidence Interval for Mean / Upper Bound","ci_upper"
 "95% Confidence Interval of the Difference / Upper","ci_upper"
 "95% Wald Confidence Interval / Upper","ci_upper"
+"97.5 %","ci_upper"
+"97.5%","ci_upper"
 "Bootstrap / BCa 95% Confidence Interval / Upper","ci_upper"
 "CI high","ci_upper"
 "CI upper","ci_upper"
@@ -266,6 +286,7 @@
 "Upper 95% CI","ci_upper"
 "Upper Bound","ci_upper"
 "Upper CI","ci_upper"
+"asymp.UCL","ci_upper"
 "ci.high","ci_upper"
 "ci.ub","ci_upper"
 "ci.upper","ci_upper"
@@ -295,16 +316,22 @@
 "upperCIlocationParameter","ci_upper"
 "upperci","ci_upper"
 "uppercilocationparameter","ci_upper"
+"upr","ci_upper"
 "95% CI for Cohen's d Lower","d"
 "95% CI for Cohen's d Upper","d"
+"Cohen d","d"
 "Cohen's d","d"
 "Cohen's ds","d"
 "Cohen's dz","d"
 "Cohens d","d"
+"Cohens_d","d"
 "D","d"
 "ES","d"
 "Effect Size","d"
+"cohen d","d"
 "cohen's d","d"
+"cohen-d","d"
+"cohen_d","d"
 "cohens d","d"
 "cohens ds","d"
 "cohens dz","d"
@@ -320,18 +347,47 @@
 "es[wilc]","d"
 "Chi Df","df"
 "Chi.Df","df"
+"Degrees of Freedom","df"
+"Degrees of freedom","df"
 "Df","df"
+"Df Residuals","df"
+"Error df","df"
 "Hypothesis Test / df","df"
+"Hypothesis df","df"
+"Res.Df","df"
+"Resid. Df","df"
+"degrees of freedom","df"
 "df","df"
+"df residuals","df"
 "df[bf]","df"
 "df[gg]","df"
 "df[stud]","df"
 "df[welc]","df"
+"dof","df"
+"error df","df"
+"hypothesis df","df"
+"res.df","df"
+"resid. df","df"
 "t-test for Equality of Means / df","df"
 "Change Statistics / df1","df1"
+"NumDF","df1"
+"Numerator df","df1"
 "df1","df1"
+"dfOne","df1"
+"dfone","df1"
+"num df","df1"
+"numDF","df1"
+"numerator df","df1"
 "Change Statistics / df2","df2"
+"DenDF","df2"
+"Denominator df","df2"
+"den df","df2"
+"denDF","df2"
+"denom df","df2"
+"denominator df","df2"
 "df2","df2"
+"dfTwo","df2"
+"dftwo","df2"
 "Eta","eta2"
 "Eta Squared","eta2"
 "Eta2","eta2"
@@ -353,9 +409,14 @@
 "etasqg","eta2"
 "etasqp","eta2"
 "generalized eta-squared","eta2"
+"ges","eta2"
+"partEta","eta2"
+"parteta","eta2"
 "partial eta squared","eta2"
 "partial eta-squared","eta2"
 "partial η²","eta2"
+"partialEta","eta2"
+"partialeta","eta2"
 "η2","eta2"
 "η2p","eta2"
 "ηG²","eta2"
@@ -364,10 +425,12 @@
 "η²","eta2"
 "η²G","eta2"
 "η²p","eta2"
+"G","g"
 "Hedges' g","g"
 "Hedges's g","g"
 "Hedges_g","g"
 "SE Hedges' g","g"
+"g","g"
 "hedges","g"
 "hedges g","g"
 "hedges gs","g"
@@ -394,6 +457,7 @@
 "md[wilc]","meandiff"
 "mean difference","meandiff"
 "mean of the differences","meandiff"
+"meandiff","meandiff"
 "t-test for Equality of Means / Mean Difference","meandiff"
 "Median","median"
 "Median (IQR)","median"
@@ -404,9 +468,20 @@
 "median (iqr)","median"
 "median (rt)","median"
 "N","n"
+"N / Valid","n"
+"No. Observations","n"
 "Ns","n"
+"Valid","n"
+"length","n"
 "n","n"
+"n / valid","n"
+"n_obs","n"
+"no. observations","n"
+"nobs","n"
 "ns","n"
+"num","n"
+"sample.size","n"
+"valid","n"
 "Omega2","omega2"
 "Omega2_partial","omega2"
 "omega","omega2"
@@ -420,30 +495,73 @@
 "ωs","omega2"
 "ω²","omega2"
 "ω²p","omega2"
+"Exp(B)","or"
 "Odds Ratio","or"
 "Odds ratio","or"
+"exp(b)","or"
 "log odds","or"
 "odds","or"
 "odds ratio","or"
+"Asymp. Sig. (2-sided)","p"
+"Asymp. Sig. (2-tailed)","p"
+"Asymptotic Sig. (2-sided)","p"
+"Change Statistics / Sig. F Change","p"
+"Exact Sig. (1-sided)","p"
+"Exact Sig. (2-sided)","p"
+"Exact Sig. (2-tailed)","p"
+"Exact Sig. [2*(1-tailed Sig.)]","p"
+"Hypothesis Test / Sig.","p"
+"Levene's Test for Equality of Variances / Sig.","p"
+"Monte Carlo Sig. (2-sided)","p"
+"One-Sided p","p"
 "One-Tailed P-Value","p"
 "P","p"
 "P-Value","p"
 "P-value (Chi-square)","p"
+"P>t","p"
+"P>z","p"
+"P>|t|","p"
+"P>|z|","p"
 "Pr(>Chi)","p"
 "Pr(>Chisq)","p"
 "Pr(>F)","p"
 "Pr(>|W|)","p"
 "Pr(>|t|)","p"
 "Pr(>|z|)","p"
+"Prob (F-statistic)","p"
+"Prob > F","p"
 "Prob > chi2","p"
+"Prob > |t|","p"
+"Prob > |z|","p"
+"Prob>F","p"
 "Prob>chi2","p"
+"Shapiro-Wilk / Sig.","p"
+"Sig.","p"
+"Sig. (1-tailed)","p"
+"Sig. (2-sided)","p"
+"Sig. (2-tailed)","p"
+"Sig. F Change","p"
+"Significance","p"
+"Statistic / df / Sig.","p"
+"Two-Sided p","p"
 "Two-Tailed P-Value","p"
 "adj.p.value","p"
+"approx. sig.","p"
+"asymp. sig.","p"
+"asymp. sig. (2-sided)","p"
+"asymptotic significance","p"
 "kendall_p.value","p"
+"one-sided p","p"
 "p","p"
+"p adj","p"
 "p value","p"
+"p-unc","p"
+"p-val","p"
 "p-value","p"
+"p.adj","p"
 "p.value","p"
+"p>|t|","p"
+"p>|z|","p"
 "p[bf]","p"
 "p[bonferroni]","p"
 "p[gg]","p"
@@ -456,15 +574,35 @@
 "p[welc]","p"
 "p[wilc]","p"
 "p_value","p"
+"padj","p"
+"pbonferroni","p"
 "pearson_p.value","p"
+"pholm","p"
+"pnone","p"
 "pr(>chi)","p"
 "pr(>chisq)","p"
 "pr(>f)","p"
 "pr(>|t|)","p"
 "pr(>|z|)","p"
+"prob (f-statistic)","p"
+"pscheffe","p"
+"ptukey","p"
 "pval","p"
 "pvalue","p"
+"pvl","p"
+"sig(2-tailed)","p"
+"sig.","p"
+"sig. (1-tailed)","p"
+"sig. (2-tailed)","p"
+"sig. of change","p"
+"significance","p"
+"significance (2-tailed)","p"
+"significance f change","p"
+"significance(2-tailed)","p"
 "spearman_p.value","p"
+"t-test for Equality of Means / Sig. (2-tailed)","p"
+"tukey","p"
+"two-sided p","p"
 "Corrected Item-Total Correlation","r"
 "Correlation","r"
 "Correlation Coefficient","r"
@@ -476,6 +614,7 @@
 "R","r"
 "Rs","r"
 "Spearman's rank correlation coefficient","r"
+"cor","r"
 "corrected item-total correlation","r"
 "correlated item-total correlation","r"
 "correlation","r"
@@ -488,6 +627,7 @@
 "r","r"
 "r (pearson)","r"
 "rs","r"
+"rvalue","r"
 "95% CI for Rank-Biserial Correlation","rb"
 "Rank-Biserial Correlation","rb"
 "point-biserial correlation","rb"
@@ -500,39 +640,64 @@
 "ρ","rho"
 "Adj R-squared","rsq"
 "Adj. R-squared","rsq"
+"Adj. R²","rsq"
+"Adjusted R Square","rsq"
 "Adjusted R-squared","rsq"
+"Adjusted R²","rsq"
+"Change Statistics / R Square Change","rsq"
 "Cox and Snell pseudo R-squared","rsq"
 "Multiple R-squared","rsq"
 "Nagelkerke pseudo R-squared","rsq"
+"R Square","rsq"
+"R Square Change","rsq"
 "R-squared","rsq"
 "R2","rsq"
 "R2c","rsq"
 "R2m","rsq"
 "Rsq","rsq"
+"R²","rsq"
 "Squared Multiple Correlation","rsq"
+"aR2","rsq"
 "adj. r-squared","rsq"
+"adj. r²","rsq"
+"adjusted R²","rsq"
+"adjusted r square","rsq"
+"adjusted r²","rsq"
+"ar2","rsq"
+"r square","rsq"
+"r square change","rsq"
 "r-squared","rsq"
 "r2","rsq"
 "rsq","rsq"
+"r²","rsq"
 "squared multiple correlation","rsq"
 "M / SD","sd"
 "Paired Differences / Std. Deviation","sd"
 "SD","sd"
+"Standard Deviation","sd"
 "Std. Dev.","sd"
 "Std. Deviation","sd"
 "Std. dev.","sd"
 "sd","sd"
+"standard deviation","sd"
+"std","sd"
 "std. deviation","sd"
+"stdev","sd"
 "Bootstrap / Std. Error","se"
 "Coefficients Std. Error","se"
 "Estimate Std. Error","se"
 "Paired Differences / Std. Error Mean","se"
 "Residual standard error","se"
+"S.E.","se"
 "SE","se"
 "SE Cohen's d","se"
+"SErsq","se"
 "Standard Error","se"
 "Standard Error of Beta","se"
 "Standard Error of the Estimate","se"
+"Std Err","se"
+"Std Error Mean","se"
+"Std. Err.","se"
 "Std. Error","se"
 "Std. Error Difference","se"
 "Std. Error Mean","se"
@@ -541,15 +706,31 @@
 "Std. Error of Kurtosis","se"
 "Std. Error of Skewness","se"
 "Std. Error of the Estimate","se"
+"Std. err.","se"
+"Std.Err","se"
+"Std.Error","se"
 "Unstandardized Coefficients / Std. Error","se"
 "Unstandardized Coefficients Std. Error","se"
 "covpar standard error","se"
+"s.e.","se"
 "se","se"
+"seKurt","se"
+"seSkew","se"
+"sed","se"
+"sed[bf]","se"
+"sed[stud]","se"
+"sekurt","se"
+"sersq","se"
+"seskew","se"
 "standard error","se"
 "standard error of estimate","se"
 "standard error of predicted value","se"
 "standard error of the difference between independent means","se"
 "standard error of the mean","se"
+"std err","se"
+"std error","se"
+"std error difference","se"
+"std error mean","se"
 "std. error","se"
 "std. error diff","se"
 "std. error difference","se"
@@ -558,6 +739,9 @@
 "std. error of mean","se"
 "std. error of skewness","se"
 "std. error of the estimate","se"
+"std.error","se"
+"stderr","se"
+"stdse","se"
 "t-test for Equality of Means / Std. Error Difference","se"
 "t-test for Equality... / Std. Error Diff...","se"
 "F / t","t"
@@ -575,10 +759,12 @@
 "t value","t"
 "t-statistic","t"
 "t-test","t"
-"t-test for Equality of Means / Sig. (2-tailed)","t"
 "t-test for Equality of Means / t","t"
+"t.ratio","t"
 "tval","t"
+"Est./S.E.","z"
 "Z","z"
+"est./s.e.","z"
 "z","z"
 "z value","z"
 "zval","z"
@@ -625,8 +811,6 @@
 "2.",
 "2.31",
 "2.34",
-"2.5 %",
-"2.5%",
 "20",
 "21",
 "21.404",
@@ -671,8 +855,6 @@
 "95% CrI",
 "95% HDI",
 "95% HPD",
-"97.5 %",
-"97.5%",
 "> afex::aov_car(y",
 "A",
 "AC1",
@@ -684,15 +866,9 @@
 "AUC",
 "AUROC",
 "Active users",
-"Adj. R²",
-"Adjusted R Square",
-"Adjusted R²",
 "Akaike (AIC)",
 "Akaike information criterion",
 "Akaike's Information Criterion (AIC)",
-"Asymp. Sig. (2-sided)",
-"Asymp. Sig. (2-tailed)",
-"Asymptotic Sig. (2-sided)",
 "Asymptotic Significance (2-sided)",
 "B (SE)",
 "B1",
@@ -720,16 +896,11 @@
 "CS-",
 "CV",
 "CY",
-"Change Statistics / R Square Change",
-"Change Statistics / Sig. F Change",
-"Coef.",
 "Coefficient of Variation",
 "Coefficient of variation",
 "Coefficients",
-"Cohen d",
 "Cohen's f",
 "Cohen's κ",
-"Cohens_d",
 "Cohens_f",
 "Cohen’s d",
 "Collinearity Statistics / Tolerance",
@@ -747,13 +918,8 @@
 "Cumulative %",
 "Cumulative Percent",
 "DAPI",
-"Degrees of Freedom",
-"Degrees of freedom",
-"DenDF",
-"Denominator df",
 "Deviance",
 "Df Model",
-"Df Residuals",
 "Domestic Foreign",
 "Durbin-Watson",
 "E",
@@ -764,15 +930,7 @@
 "Entropy",
 "Epsilon / Greenhouse-Geisser",
 "Epsilon2",
-"Error df",
 "Error(group)",
-"Est",
-"Est./S.E.",
-"Exact Sig. (1-sided)",
-"Exact Sig. (2-sided)",
-"Exact Sig. (2-tailed)",
-"Exact Sig. [2*(1-tailed Sig.)]",
-"Exp(B)",
 "Extraction",
 "F(1, 72)",
 "F1",
@@ -784,7 +942,6 @@
 "Fourier",
 "Frequency",
 "Fs",
-"G",
 "GG",
 "Game",
 "Germany-Est",
@@ -808,8 +965,6 @@
 "Huynh-Feldt",
 "Huynh-Feldt epsilon",
 "Huynh-Feldt ε",
-"Hypothesis Test / Sig.",
-"Hypothesis df",
 "ICC",
 "ICCs",
 "IQR",
@@ -839,8 +994,6 @@
 "LR",
 "Label",
 "Largest connected component",
-"Levene Statistic",
-"Levene's Test for Equality of Variances / Sig.",
 "Likelihood Ratio",
 "Linear-by-Linear Association",
 "Location Parameter",
@@ -883,11 +1036,9 @@
 "Mistakes Usefulness",
 "Mode",
 "Model",
-"Monte Carlo Sig. (2-sided)",
 "Ms",
 "N (%)",
 "N / Missing",
-"N / Valid",
 "N of Items",
 "N of Valid Cases",
 "N1",
@@ -895,28 +1046,20 @@
 "Nagelkerke R Square",
 "Nagelkerke R²",
 "Network reciprocity",
-"No. Observations",
 "Noncent. Parameter",
 "Null deviance:",
-"NumDF",
 "Number of Free Parameters",
 "Number of obs",
-"Numerator df",
 "OP",
 "OR",
 "Obs",
 "Observed Power",
-"One-Sided p",
 "Other",
 "P(>|z|)",
 "P(M)",
 "P(M|data)",
 "P(incl)",
 "P(incl|data)",
-"P>t",
-"P>z",
-"P>|t|",
-"P>|z|",
 "Paired Differences",
 "Parameter",
 "Part",
@@ -932,11 +1075,6 @@
 "Pr",
 "Predictor",
 "Prior Odds",
-"Prob (F-statistic)",
-"Prob > F",
-"Prob > |t|",
-"Prob > |z|",
-"Prob>F",
 "Pseudo R2",
 "Punishment",
 "QE",
@@ -946,8 +1084,6 @@
 "QMp",
 "Quasi Likelihood under Independence Model Criterion",
 "Question",
-"R Square",
-"R Square Change",
 "RBC",
 "RMSE",
 "RMSEA",
@@ -959,23 +1095,18 @@
 "Range",
 "Rank",
 "Rao's score",
-"Res.Df",
 "Resid. Dev",
-"Resid. Df",
 "Root MSE",
 "Roy's Largest Root",
-"R²",
 "R² Change",
 "R²M",
 "S",
 "S.D.",
-"S.E.",
 "SDs",
 "SE Difference",
 "SE difference",
 "SEM",
 "SES",
-"SErsq",
 "SEs",
 "SIR",
 "SMD",
@@ -990,34 +1121,18 @@
 "Scale Variance if Item Deleted",
 "Schwarz BIC",
 "Schwarz's Bayesian Criterion (BIC)",
-"Shapiro-Wilk / Sig.",
 "Shapiro-Wilk / Statistic",
 "Shapiro-Wilk W statistic",
 "Sibling",
 "Sig",
-"Sig.",
-"Sig. (1-tailed)",
-"Sig. (2-sided)",
-"Sig. (2-tailed)",
-"Sig. F Change",
-"Significance",
 "Size",
 "Sizes",
 "Skewness",
 "Slope",
 "Source",
 "Specificity",
-"Standard Deviation",
 "Statistic",
-"Statistic / df / Sig.",
 "Statistics",
-"Std Err",
-"Std Error Mean",
-"Std. Err.",
-"Std. err.",
-"Std.Err",
-"Std.Error",
-"Std.all",
 "Std.lv",
 "StdYX",
 "Study1",
@@ -1044,7 +1159,6 @@
 "Tolerance",
 "Total / n = 53 ( P)",
 "Trial",
-"Two-Sided p",
 "Type I Sum of Squares",
 "Type II Sum of Squares",
 "Type III Sum of Squares",
@@ -1058,7 +1172,6 @@
 "VS-MPR",
 "Valence-Diff",
 "ValenceDiff",
-"Valid",
 "Valid Percent",
 "Value",
 "Variable",
@@ -1081,27 +1194,19 @@
 "Z-statistic",
 "Zero-order",
 "[0.025",
-"[90% conf. interval]",
-"[95% Conf. Interval]",
 "[95% conf.",
-"[95% conf. interval]",
 "a",
 "a1",
 "a2",
 "a3",
 "a4",
-"aR2",
 "accepted",
 "accuracy",
 "activity",
 "acuity",
 "adj",
-"adj. r²",
 "adjusted",
-"adjusted R²",
 "adjusted coefficient of determination",
-"adjusted r square",
-"adjusted r²",
 "adjustments",
 "adults",
 "after",
@@ -1118,15 +1223,8 @@
 "anx",
 "aperture",
 "appeal",
-"approx. sig.",
 "approximation",
-"ar2",
 "as",
-"asymp. sig.",
-"asymp. sig. (2-sided)",
-"asymp.LCL",
-"asymp.UCL",
-"asymptotic significance",
 "at",
 "at0",
 "at10",
@@ -1152,15 +1250,11 @@
 "capacity",
 "chance",
 "change",
-"coef",
 "coefOfVariation",
 "coefficient of determination",
 "coefficient of variation",
 "coefficients",
 "coefofvariation",
-"cohen d",
-"cohen-d",
-"cohen_d",
 "compliance",
 "cond",
 "condition",
@@ -1170,7 +1264,6 @@
 "contours",
 "contrast",
 "control",
-"cor",
 "corr",
 "correct",
 "corrected quasi likelihood under independence model criterion (qicc)",
@@ -1193,23 +1286,13 @@
 "decision",
 "degree",
 "degrees",
-"degrees of freedom",
 "delta",
 "deltam",
 "demand",
-"den df",
-"denDF",
-"denom df",
 "denominator degrees of freedom",
-"denominator df",
 "dev",
 "deviance",
-"df residuals",
 "df.1",
-"dfOne",
-"dfTwo",
-"dfone",
-"dftwo",
 "diameter",
 "dictator",
 "diff",
@@ -1223,7 +1306,6 @@
 "distance",
 "distances",
 "divergent",
-"dof",
 "doi",
 "drawings",
 "duration",
@@ -1246,9 +1328,6 @@
 "err[wilc]",
 "error",
 "error %",
-"error df",
-"est",
-"est./s.e.",
 "est.std",
 "event",
 "ex",
@@ -1256,7 +1335,6 @@
 "excl",
 "excluded cases",
 "exp",
-"exp(b)",
 "exp(coef)",
 "expected",
 "expected cell frequency",
@@ -1277,10 +1355,8 @@
 "freedom",
 "frequency",
 "from1",
-"fstat",
 "full-null",
 "f²",
-"g",
 "g + Error(id),",
 "g01",
 "g02",
@@ -1292,7 +1368,6 @@
 "gain",
 "game",
 "gap",
-"ges",
 "gg",
 "glass' delta",
 "grass",
@@ -1313,7 +1388,6 @@
 "humidity",
 "hurvich tsai ic",
 "hypothesis",
-"hypothesis df",
 "i",
 "icc",
 "id",
@@ -1350,11 +1424,9 @@
 "kurt",
 "kurtosis",
 "label",
-"length",
 "length (y)",
 "letters",
 "level",
-"levene statistic",
 "likeRat",
 "likelihood",
 "likelihood ratio",
@@ -1367,7 +1439,6 @@
 "long-term",
 "low",
 "luminance",
-"lwr",
 "magnitude",
 "make",
 "male",
@@ -1391,7 +1462,6 @@
 "mean (y)",
 "mean sq",
 "mean square",
-"meandiff",
 "means",
 "meansq",
 "measurements",
@@ -1419,10 +1489,8 @@
 "multiband",
 "n (%)",
 "n / missing",
-"n / valid",
 "n of items",
 "n_missing",
-"n_obs",
 "nagelkerke r square",
 "name",
 "name[bf]",
@@ -1431,8 +1499,6 @@
 "neg",
 "newly created cases",
 "ng2",
-"no. observations",
-"nobs",
 "non-White-AI",
 "non-White-human",
 "noncent. parameter",
@@ -1440,10 +1506,7 @@
 "note",
 "np2",
 "null-restricted",
-"num",
-"num df",
 "num.trees",
-"numDF",
 "number of degrees of freedom",
 "number of missing values",
 "number of negative values",
@@ -1452,21 +1515,18 @@
 "number of zeros",
 "numbers",
 "numerator degrees of freedom",
-"numerator df",
 "o",
 "obs",
 "observed n",
 "observed power",
 "of",
 "on",
-"one-sided p",
 "onset",
 "or",
 "other",
 "others",
 "p (corrected)",
 "p (two-tailed)",
-"p adj",
 "p(excl)",
 "p(excl|data)",
 "p(incl)",
@@ -1474,27 +1534,16 @@
 "p(m)",
 "p(m|data)",
 "p-corr",
-"p-unc",
-"p-val",
-"p.adj",
 "p.adj.signif",
 "p.adjust",
 "p2",
-"p>|t|",
-"p>|z|",
 "pFDR",
 "pNr",
-"padj",
 "pair",
 "pairs",
 "parameter",
-"partEta",
-"parteta",
-"partialEta",
-"partialeta",
 "path",
 "pbonf",
-"pbonferroni",
 "pc",
 "pccol",
 "pcorrected",
@@ -1506,14 +1555,12 @@
 "periods",
 "perspective",
 "pes",
-"pholm",
 "photographs",
 "pickups",
 "pitch",
 "plane",
 "players",
 "pli",
-"pnone",
 "points",
 "pos",
 "posterior odds",
@@ -1527,19 +1574,14 @@
 "price |",
 "prior odds",
 "prior probability",
-"prob (f-statistic)",
 "probability of success",
 "prop 1",
 "prop 2",
 "proportion",
 "prosocial",
 "ps",
-"pscheffe",
-"ptukey",
 "pumps",
-"pvl",
 "pw",
-"qstat",
 "quadratic",
 "qualification",
 "quant1",
@@ -1550,8 +1592,6 @@
 "quart2",
 "quart3",
 "quasi likelihood under independence model criterion (qic)",
-"r square",
-"r square change",
 "radius",
 "rand",
 "range",
@@ -1566,9 +1606,7 @@
 "relationship",
 "reliability",
 "repetition",
-"res.df",
 "resid. dev",
-"resid. df",
 "residual",
 "residual mean square",
 "residuals",
@@ -1581,13 +1619,9 @@
 "rp²",
 "rr",
 "rss",
-"rvalue",
-"r²",
 "s",
-"s.e.",
 "sad",
 "sample mean",
-"sample.size",
 "scale",
 "scale mean if item deleted",
 "scale variance if item deleted",
@@ -1595,31 +1629,14 @@
 "scores",
 "sd (y)",
 "se(coef)",
-"seKurt",
-"seSkew",
-"sed",
-"sed[bf]",
-"sed[stud]",
-"sekurt",
 "self",
 "self-perspective",
 "selfish",
 "sensitivity",
 "sep",
 "separate",
-"sersq",
-"seskew",
 "shapiro-wilk w",
 "short-term",
-"sig(2-tailed)",
-"sig.",
-"sig. (1-tailed)",
-"sig. (2-tailed)",
-"sig. of change",
-"significance",
-"significance (2-tailed)",
-"significance f change",
-"significance(2-tailed)",
 "single",
 "size",
 "sizes",
@@ -1636,7 +1653,6 @@
 "sphere",
 "ss",
 "ss[gg]",
-"standard deviation",
 "standard deviation for sample",
 "stat[bf]",
 "stat[wilc]",
@@ -1644,17 +1660,7 @@
 "statistic_location",
 "statistic_sign",
 "statistical test power",
-"std",
-"std err",
-"std error",
-"std error difference",
-"std error mean",
-"std.all",
-"std.error",
 "std.lv",
-"stderr",
-"stdev",
-"stdse",
 "step",
 "strike",
 "study",
@@ -1670,7 +1676,6 @@
 "surgery",
 "sw",
 "system-missing",
-"t.ratio",
 "t10",
 "t12",
 "t141",
@@ -1704,18 +1709,14 @@
 "trust",
 "trusting",
 "ts",
-"tukey",
-"two-sided p",
 "types",
 "ultimatum",
 "uncensored",
-"upr",
 "user-missing",
 "v",
 "v1",
 "v2",
 "vaccine",
-"valid",
 "valid percent",
 "value",
 "values",
@@ -1743,7 +1744,6 @@
 "women",
 "work",
 "x",
-"x2",
 "y",
 "y2",
 "yielding",
