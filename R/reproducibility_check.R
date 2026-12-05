@@ -3450,6 +3450,17 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   "."
 }
 
+# Every folder that holds a file of `files` (paths with "/"), at any depth.
+.repro_folders_of <- function(files) {
+  folders <- character(0)
+  d <- dirname(files)
+  while (length(d <- setdiff(d[d != "."], folders))) {
+    folders <- c(folders, d)
+    d <- dirname(d)
+  }
+  folders
+}
+
 # Folders on the authors' computer held in a variable (#568): `root <-
 # "~/Data_to_publish/"` with `paste0(root, "2_data/")` and `source(paste0(root,
 # "/1_scripts/0_FUNCTIONS.R"))` (10.1111/1365-2656.14164), or `dataDir <-
@@ -3492,12 +3503,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   pieces_of <- list()
   joined <- paste(nc, collapse = "\n")
   files <- tolower(gsub("\\\\", "/", plan$target_path[!is.na(plan$target_path)]))
-  folders <- character(0)
-  d <- dirname(files)
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- dirname(d)
-  }
+  folders <- .repro_folders_of(files)
   known <- c(files, folders)
   rows <- lapply(names(vars), function(v) {
     vq <- gsub("([.\\\\])", "\\\\\\1", v)
@@ -3569,12 +3575,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   if (is.null(plan) || !nrow(plan) || !length(code_text_list)) return(out)
   tp <- gsub("\\\\", "/", plan$target_path[!is.na(plan$target_path)])
   files <- tolower(gsub("\\\\", "/", plan$target_path[!is.na(plan$target_path)]))
-  folders <- character(0)
-  d <- dirname(files)
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- dirname(d)
-  }
+  folders <- .repro_folders_of(files)
   known <- c(files, folders)
   markers <- unique(dirname(files[grepl("(^|/)(\\.here|[^/]*\\.rproj|description|\\.git)$", files)]))
   for (i in seq_along(code_text_list)) {
@@ -3642,12 +3643,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   refs <- unique(sub(paste0("(?s)", pat), "\\2", hits, perl = TRUE))
   if (!length(refs)) return(empty)
   files <- gsub("\\\\", "/", plan$target_path[!is.na(plan$target_path)])
-  folders <- character(0)
-  d <- unique(dirname(files))
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- unique(dirname(d))
-  }
+  folders <- .repro_folders_of(files)
   if (!length(folders)) return(empty)
   folder_parts <- strsplit(tolower(folders), "/", fixed = TRUE)
   rows <- lapply(refs, function(ref) {
@@ -3727,12 +3723,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   out <- rep(".", length(places))
   if (is.null(plan) || !nrow(plan)) return(out)
   files <- tolower(gsub("\\\\", "/", plan$target_path))
-  folders <- character(0)
-  d <- dirname(files)
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- dirname(d)
-  }
+  folders <- .repro_folders_of(files)
   rproj <- dirname(files[grepl("\\.rproj$", files)])
   known <- c(files, folders)
   for (i in seq_along(places)) {
@@ -3795,12 +3786,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   if (!length(txt) || is.null(plan) || !nrow(plan) ||
       is.na(script_path) || !nzchar(script_path)) return(txt)
   files <- gsub("\\\\", "/", plan$target_path)
-  folders <- character(0)
-  d <- dirname(files)
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- dirname(d)
-  }
+  folders <- .repro_folders_of(files)
   if (!length(folders)) return(txt)
   script_dir <- dirname(gsub("\\\\", "/", script_path))
   # the nearest folder at or above the script's that holds an .Rproj file
