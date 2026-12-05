@@ -152,9 +152,14 @@
 #' the tables and columns a paper read from a bibr 12.x export adds. Every
 #' addition is optional, so papers in the older format validate as before.
 #'
+#' The two files are read and merged once per session and then kept (as
+#' `.handle_cache` keeps resolved handles); after a change to
+#' inst/schema/*.json the package must be loaded again.
+#'
 #' @returns the schema as a list
 #' @noRd
 .paper_schema_bibr12 <- function() {
+  if (!is.null(.schema_cache$bibr12)) return(.schema_cache$bibr12)
   merge <- function(base, add) {
     for (nm in names(add)) {
       b <- base[[nm]]
@@ -173,8 +178,12 @@
   add <- system.file("schema/paper-bibr12.json", package = "metacheck") |>
     jsonlite::read_json(simplifyVector = TRUE)
   add$description <- NULL
-  merge(.paper_schema(), add)
+  .schema_cache$bibr12 <- merge(.paper_schema(), add)
+  .schema_cache$bibr12
 }
+
+# the merged schema, kept after its first use (see `.paper_schema_bibr12()`)
+.schema_cache <- new.env(parent = emptyenv())
 
 #' Is this a paper in bibr export schema 12.x form?
 #'
