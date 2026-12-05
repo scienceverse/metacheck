@@ -4231,6 +4231,40 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   any(vapply(inner, function(g) .repro_joining_function(text, g, depth + 1L), logical(1)))
 }
 
+# A call's text as .repro_format_call_refs() and .repro_redirect_writes() give it
+# (comments and empty lines taken out), as a pattern that finds the call in the
+# script as written: at each line break a comment, and comment or empty lines,
+# may stand.
+.repro_call_pattern <- function(call_text) {
+  parts <- strsplit(call_text, "\n", fixed = TRUE)[[1]]
+  paste0("\\Q", gsub("\\E", "\\E\\\\E\\Q", parts, fixed = TRUE), "\\E",
+         collapse = "[ \t]*(?:#[^\n]*)?\n(?:[ \t]*(?:#[^\n]*)?\n)*")
+}
+
+# Replace `call_text` in `full` (a script joined by "\n") by `new`, every place
+# or the first, keeping the script's number of lines: the lines the call loses
+# are added as empty lines after the line the call ended on, where they cannot
+# part the call from what follows it on that line (a pipe, a closing bracket).
+.repro_replace_call <- function(full, call_text, new, all = TRUE) {
+  pat <- .repro_call_pattern(call_text)
+  m <- if (all) gregexpr(pat, full, perl = TRUE)[[1]] else regexpr(pat, full, perl = TRUE)
+  if (m[1] == -1) return(full)
+  n_nl <- function(x) nchar(gsub("[^\n]", "", x))
+  starts <- as.integer(m)
+  ends <- starts + attr(m, "match.length") - 1L
+  # from the last place, so the earlier places keep their position
+  for (j in rev(seq_along(starts))) {
+    hit <- substr(full, starts[j], ends[j])
+    rest <- substr(full, ends[j] + 1L, nchar(full))
+    eol <- regexpr("\n", rest, fixed = TRUE)[1]
+    at <- if (eol == -1) nchar(rest) else eol - 1L
+    full <- paste0(substr(full, 1L, starts[j] - 1L), new, substr(rest, 1L, at),
+                   strrep("\n", max(0L, n_nl(hit) - n_nl(new))),
+                   substr(rest, at + 1L, nchar(rest)))
+  }
+  full
+}
+
 .repro_apply_rewrites <- function(txt, rw) {
   if (is.null(rw) || !nrow(rw)) return(txt)
   good <- rw$matched & !rw$ambiguous & !is.na(rw$target) & nzchar(rw$target)
@@ -4259,8 +4293,16 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   # became the unparseable `"sprintf("%s/x.xlsx", wd)"`
   # (Lakens/tue_datamanager_check#4, item 9)
   good <- good & (!kept | unportable)
-  for (k in which(good & is_call_col %in% TRUE))
-    txt <- gsub(rw$ref[k], paste0('"', rw$target[k], '"'), txt, fixed = TRUE)
+  # a call is found in the whole script, as it can span lines and hold comments
+  calls <- which(good & is_call_col %in% TRUE)
+  if (length(calls)) {
+    n_lines <- length(txt)
+    full <- paste(txt, collapse = "\n")
+    for (k in calls) full <- .repro_replace_call(full, rw$ref[k], paste0('"', rw$target[k], '"'))
+    txt <- strsplit(full, "\n", fixed = TRUE)[[1]]
+    # strsplit() drops empty lines at the end
+    if (length(txt) < n_lines) txt <- c(txt, rep("", n_lines - length(txt)))
+  }
   plain <- which(good & !is_call_col %in% TRUE)
   if (!length(plain)) return(txt)
   # Each place a plain reference stands in quotes is judged on its own: a piece
@@ -5525,7 +5567,7 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
         # output/ is at the root, so from a folder below it the path goes up first
         ups <- if (run_dir == ".") "" else strrep("../", length(strsplit(run_dir, "/", fixed = TRUE)[[1]]))
         repl <- gsub("{{REPRO_OUTPUT}}", paste0(ups, "output/"), wr$replacement[k], fixed = TRUE)
-        joined_txt <- sub(wr$call_text[k], repl, joined_txt, fixed = TRUE)
+        joined_txt <- .repro_replace_call(joined_txt, wr$call_text[k], repl, all = FALSE)
       }
       txt <- strsplit(joined_txt, "\n", fixed = TRUE)[[1]]
     }

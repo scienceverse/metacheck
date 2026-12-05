@@ -298,6 +298,29 @@ test_that(".repro_apply_rewrites changes a path only where it stands in quotes",
   expect_equal(out[4], '"d <- read.csv(\\"data/study-x_data.csv\\")"')
 })
 
+test_that(".repro_apply_rewrites replaces a call written over several lines", {
+  # the call was searched line by line, so it was not found and not replaced,
+  # while the report said the path was pointed to the file
+  rewrite <- function(code) {
+    refs <- .repro_format_call_refs(code)
+    rw <- data.frame(ref = refs$call_text, matched = TRUE, ambiguous = FALSE,
+                     target = "data/x.csv", is_call = TRUE)
+    .repro_apply_rewrites(code, rw)
+  }
+  expect_equal(rewrite(c('d <- read.csv(sprintf("C:/Users/me/proj/%s/x.csv",', '  sub))', 'y <- 2')),
+               c('d <- read.csv("data/x.csv")', '', 'y <- 2'))
+  # with a comment and an empty line inside the call
+  expect_equal(rewrite(c('d <- read.csv(sprintf("C:/Users/me/proj/%s/x.csv", # the folder', '',
+                         '  # the name', '  sub))', 'y <- 2')),
+               c('d <- read.csv("data/x.csv")', '', '', '', 'y <- 2'))
+  # what follows the call on its last line stays on the line of the new path
+  expect_equal(rewrite(c('d <- sprintf("C:/Users/me/proj/%s/x.csv",', '  sub) |> read.csv()', 'y <- 2')),
+               c('d <- "data/x.csv" |> read.csv()', '', 'y <- 2'))
+  # a call on one line, twice in the script
+  expect_equal(rewrite(c('a <- read.csv(sprintf("C:/p/%s/x.csv", sub))', 'b <- read.csv(sprintf("C:/p/%s/x.csv", sub))')),
+               c('a <- read.csv("data/x.csv")', 'b <- read.csv("data/x.csv")'))
+})
+
 test_that("repro_write_scripts writes a script in a folder with a colon in its name (#557)", {
   root <- withr::local_tempdir()
   plan <- data.frame(file_name = "code.R", target_path = "analysis/Title: a subtitle/code.R")
@@ -974,6 +997,24 @@ test_that("repro_write_scripts redirects a literal write target into output/", {
   written <- paste(readLines(out$script_path[1]), collapse = "\n")
   expect_match(written, "output/out.csv", fixed = TRUE)
   expect_false(grepl("results/out.csv", written, fixed = TRUE))
+})
+
+test_that("repro_write_scripts redirects a write call that has a comment inside it", {
+  # the call was searched without its comment, so it was not found and the
+  # write kept its path on the authors' computer
+  code_list <- list("analysis.R" = c('write.csv(x, # the table', '  "C:/Users/me/results/out.csv")', 'y <- 2'))
+  rewrite_list <- list("analysis.R" = data.frame(
+    ref = character(0), basename = character(0), matched = logical(0),
+    target = character(0), ambiguous = logical(0), n_candidates = integer(0),
+    is_call = logical(0)))
+  plan <- data.frame(file_name = "analysis.R", target_path = "analysis.R")
+  root <- withr::local_tempdir()
+  out <- suppressMessages(repro_write_scripts(code_list, rewrite_list, plan, root))
+
+  written <- readLines(out$script_path[1])
+  expect_match(paste(written, collapse = "\n"), "output/out.csv", fixed = TRUE)
+  expect_false(any(grepl("C:/Users/me/results", written, fixed = TRUE)))
+  expect_true("y <- 2" %in% written)
 })
 
 test_that("repro_write_scripts replaces a named font family with 'sans'", {
