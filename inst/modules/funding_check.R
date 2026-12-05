@@ -8,6 +8,8 @@
 #'
 #' The funders an article declares, in a paper read from a publisher's XML or converted by bibr, count as a funding statement: each funder is listed with its DOI in the Crossref Funder Registry and its award numbers (`funders`; `summary_table$funder_n` and `award_n`).
 #'
+#' With `overinclusive = TRUE` the sentence search is looser: every sentence with a word for funding ("funded", "support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those are kept. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
+#'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
 #' @references
@@ -22,20 +24,26 @@
 #' @author Daniel Lakens (\email{d.lakens@tue.nl})
 #'
 #' @param paper a paper object or paperlist object
+#' @param overinclusive use the looser search, which returns more text but is less likely to miss a statement
 #'
 #' @returns a list
 #'
-funding_check <- function(paper) {
+funding_check <- function(paper, overinclusive = FALSE) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
   # table ----
 
-  table <- paper |>
-    text_search() |>
-    dplyr::select(paper_id, text) |>
-    dplyr::summarise(text = rtransparent_funding(text), .by = paper_id) |>
-    dplyr::filter(!is.na(text) & nzchar(text))
+  if (isTRUE(overinclusive)) {
+    # the looser search: every sentence with a funding and a study term
+    table <- .funding_overinclusive(paper)
+  } else {
+    table <- paper |>
+      text_search() |>
+      dplyr::select(paper_id, text) |>
+      dplyr::summarise(text = rtransparent_funding(text), .by = paper_id) |>
+      dplyr::filter(!is.na(text) & nzchar(text))
+  }
 
   # the funders the article declares ----
   # A paper read from a publisher's XML (or converted by bibr) has a funding
@@ -116,6 +124,56 @@ funding_check <- function(paper) {
     summary_text = summary_text,
     report = report
   )
+}
+
+# The looser search of `overinclusive = TRUE`: all sentences with both a
+# funding and a study term.
+.funding_overinclusive <- function(paper) {
+  pattern_fund <- c(
+    "funder",
+    "funded",
+    "funding",
+    "financed",
+    "support"
+  )
+  pattern_study <- c(
+    "work",
+    "study",
+    "studies",
+    "research",
+    "manuscript",
+    "collaboration",
+    "paper",
+    "article",
+    "project",
+    "program",
+    "grant",
+    "award",
+    "fellowship",
+    "scholarship",
+    "stipend",
+    # other common words
+    "none",
+    "author",
+    "declare",
+    "thank",
+    "acknowledge"
+  )
+
+  # if more than 1 per ID, favour those in specific sections
+  # metacheck's section type is "acknowledgment"; with only the British
+  # spelling, acknowledgment sections were not favoured (U105)
+  likely_section <- c("funding", "annex", "acknowledgement", "acknowledgment")
+
+  paper |>
+    text_search(pattern_fund) |>
+    text_search(pattern_study) |>
+    dplyr::filter(
+      !any(section_type %in% likely_section) |
+        section_type %in% likely_section,
+      .by = paper_id
+    ) |>
+    dplyr::select(paper_id, text)
 }
 
 #' The funders a paper declares

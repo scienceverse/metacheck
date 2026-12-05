@@ -120,3 +120,33 @@ test_that("a notice about another article needs no statement (.paper_notice)", {
   p$info$article_type <- "correction"
   expect_equal(module_run(p, "coi_check")$traffic_light, "green")
 })
+
+test_that("coi_check, overinclusive, has the steps of the normal search (M-10)", {
+  # the looser search returns the whole section, with its header
+  g <- test_paper(c("The authors declare no conflict of interest.", "We ran a study."))
+  mo <- module_run(g, "coi_check", overinclusive = TRUE)
+  expect_equal(mo$traffic_light, "green")
+  expect_true("header" %in% names(mo$table))
+  expect_equal(mo$summary_table$coi_source, "text")
+
+  # the statement an article declares wins over a search that finds nothing
+  p <- test_paper("We ran a study.")
+  expect_equal(module_run(p, "coi_check", overinclusive = TRUE)$traffic_light, "red")
+  p$info$coi_statement <- "None."
+  mo <- module_run(p, "coi_check", overinclusive = TRUE)
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$table$text, "None.")
+  expect_equal(mo$summary_table$coi_source, "metadata")
+
+  # a correction: without a statement "na", not red
+  p <- test_paper("In the original article, Table 1 was wrong.")
+  p$info$article_type <- "correction"
+  expect_equal(module_run(p, "coi_check", overinclusive = TRUE)$traffic_light, "na")
+
+  # the paper that was green for coi_check and red for coi_check_oi
+  p <- read(test_path("fixtures", "bibr12", "full.json"))
+  expect_equal(module_run(p, "coi_check")$traffic_light, "green")
+  expect_equal(module_run(p, "coi_check", overinclusive = TRUE)$traffic_light, "green")
+
+  expect_error(module_run(p, "coi_check_oi"))
+})

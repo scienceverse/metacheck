@@ -19,7 +19,7 @@ test_that("funding_check synonyms match, and the reference list starts at a sent
   expect_equal(env$.where_refs_txt(art), 2L)
 })
 
-test_that("funding_check_oi favours acknowledgment sections (U105)", {
+test_that("funding_check, overinclusive, favours acknowledgment sections (U105)", {
   # the favoured types had only the British spelling "acknowledgement"
   p <- test_paper(c("This study was funded by the NSF grant 123.",
                     "This research was supported by NIH grant 456."))
@@ -27,8 +27,30 @@ test_that("funding_check_oi favours acknowledgment sections (U105)", {
   p$section <- dplyr::bind_rows(p$section, p$section)
   p$section$section_id <- c(0, 1)
   p$section$section_type <- c("intro", "acknowledgment")
-  mo <- module_run(p, "funding_check_oi")
+  mo <- module_run(p, "funding_check", overinclusive = TRUE)
   expect_equal(mo$table$text, "This research was supported by NIH grant 456.")
+})
+
+test_that("funding_check, overinclusive, has the steps of the normal search (M-10)", {
+  # the looser search finds a sentence the normal search does not
+  p <- test_paper("We thank the foundation for its support of the authors.")
+  expect_equal(module_run(p, "funding_check")$traffic_light, "red")
+  mo <- module_run(p, "funding_check", overinclusive = TRUE)
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$summary_table$funding_source, "text")
+
+  # the funders an article declares count, as in the normal search
+  p <- read(test_path("fixtures", "formats", "wiley_cases.xml"))
+  mo <- module_run(p, "funding_check", overinclusive = TRUE)
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$funders$funder, "Test Research Council")
+
+  # the paper that was green for funding_check and red for funding_check_oi
+  p <- read(test_path("fixtures", "bibr12", "full.json"))
+  expect_equal(module_run(p, "funding_check")$traffic_light, "green")
+  expect_equal(module_run(p, "funding_check", overinclusive = TRUE)$traffic_light, "green")
+
+  expect_error(module_run(p, "funding_check_oi"))
 })
 
 test_that("funding_check: the funders a publisher's XML declares", {

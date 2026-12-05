@@ -168,7 +168,7 @@ text_search <- function(paper, pattern = ".*",
       )
 
     # each section's header: grouped without it, the header column was NA
-    # (coi_check_oi tables named no section) (U80)
+    # (coi_check's overinclusive tables named no section) (U80)
     if (return == "section" && nrow(ft_match_all) > 0) {
       sec_header <- ft[!duplicated(ft[, c("section_id", "paper_id")]),
                        c("section_id", "paper_id", "header")]

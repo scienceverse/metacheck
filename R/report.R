@@ -948,16 +948,14 @@ report_qmd <- function(module_output, paper = list()) {
 
 # Modules with no chapter yet in the online manual
 # (https://www.scienceverse.org/metacheck_book/) -- utility/listing modules
-# (all_urls, all_p_values), overinclusive variants (coi_check_oi,
-# funding_check_oi), and modules still too early-stage to document
+# (all_urls, all_p_values), and modules still too early-stage to document
 # (ref_miscitation -- see its own roxygen @description).
 # Every other built-in module's chapter lives at a predictable URL (see
 # .module_chapter_link()'s own comment), so this is a manually-maintained
 # exception list, not the rule -- update it when the book's table of
 # contents gains or loses a module chapter.
 .module_no_chapter <- c(
-  "all_urls", "all_p_values", "coi_check_oi", "funding_check_oi",
-  "ref_miscitation"
+  "all_urls", "all_p_values", "ref_miscitation"
 )
 
 # One sentence linking to a module's chapter in the online manual, or NULL

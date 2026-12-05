@@ -6,6 +6,8 @@
 #' @details
 #' The COI Check module uses regular expressions to check sentences for words related to conflict of interest statements. It will return the sentences in which the conflict of interest statement was found.
 #'
+#' With `overinclusive = TRUE` the sentence search is looser: every section with "interest" or "COI" and one of "conflict", "compet", "disclosure" or "declaration" is returned. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `coi_check_oi`.)
+#'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
 #' @references
@@ -18,20 +20,26 @@
 #' @author Daniel Lakens (\email{d.lakens@tue.nl})
 #'
 #' @param paper a paper object or paperlist object
+#' @param overinclusive use the looser search, which returns more text but is less likely to miss a statement
 #'
 #' @returns a list
-coi_check <- function(paper) {
+coi_check <- function(paper, overinclusive = FALSE) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
   # table ----
 
-  # get text and send to rtransparent function (defined below)
-  table <- paper |>
-    text_search() |>
-    dplyr::select(paper_id, text) |>
-    dplyr::summarise(text = rtransparent_coi(text), .by = paper_id) |>
-    dplyr::filter(!is.na(text) & nzchar(text))
+  if (isTRUE(overinclusive)) {
+    # the looser search: every section that names an interest and a conflict
+    table <- .coi_overinclusive(paper)
+  } else {
+    # get text and send to rtransparent function (defined below)
+    table <- paper |>
+      text_search() |>
+      dplyr::select(paper_id, text) |>
+      dplyr::summarise(text = rtransparent_coi(text), .by = paper_id) |>
+      dplyr::filter(!is.na(text) & nzchar(text))
+  }
   # A section whose heading names a conflict of interest is the statement, with
   # its heading (see .coi_section_statement()): the words "conflict of
   # interest" are often only in the heading, above "None." or "All three
@@ -39,7 +47,12 @@ coi_check <- function(paper) {
   # (#695, point 19: 7 Meta-Psychology papers; in mp20202601 it took a sentence
   # about "selective disclosure" from the body instead). A paper without such a
   # section keeps the sentence search's statement.
+  # The looser search keeps all it found: the section is added only for a
+  # paper where it found nothing.
   from_section <- .coi_section_statement(paper)
+  if (isTRUE(overinclusive)) {
+    from_section <- from_section[!from_section$paper_id %in% table$paper_id, , drop = FALSE]
+  }
   if (nrow(from_section)) {
     table <- dplyr::bind_rows(table[!table$paper_id %in% from_section$paper_id, , drop = FALSE],
                               from_section)
@@ -97,6 +110,30 @@ coi_check <- function(paper) {
   )
 }
 
+
+# The looser search of `overinclusive = TRUE`: the sections with a word for
+# an interest and a word for a conflict, one row per section.
+.coi_overinclusive <- function(paper) {
+  pattern_main <- c(
+    "\\binterests?\\b",
+    "\\bCOI\\b"
+  )
+  pattern_inc <- c(
+    "conflict",
+    "compet",
+    "disclosure",
+    "declaration"
+  )
+  # definitely exclude
+  pattern_exc <- c("financial disclosure")
+
+  paper |>
+    text_search(pattern_main, search_header = TRUE) |>
+    text_search(pattern_inc, search_header = TRUE) |>
+    text_search(pattern_exc, exclude = TRUE) |>
+    # merge the text by section/id
+    text_search(return = "section")
+}
 
 # The statement of each paper with a section whose heading names a conflict of
 # interest ("Conflict of Interest", "Competing interests", "Declaration of
