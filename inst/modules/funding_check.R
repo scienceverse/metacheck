@@ -8,6 +8,8 @@
 #'
 #' The funders an article declares, in a paper read from a publisher's XML or converted by bibr, count as a funding statement: each funder is listed with its DOI in the Crossref Funder Registry and its award numbers (`funders`; `summary_table$funder_n` and `award_n`).
 #'
+#' A notice about another article (a correction, an addendum, a retraction or an expression of concern, from the article type a publisher's XML declares) has no funding of its own: its light is "na", also when it contains funding text, since that text is about the article the notice concerns.
+#'
 #' With `overinclusive = TRUE` the sentence search is looser: every sentence with a word for funding ("funded", "support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those are kept. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
 #'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
@@ -103,13 +105,21 @@ funding_check <- function(paper, overinclusive = FALSE) {
     summary_text <- "No funding statement was detected."
   }
   # a notice about another article (a correction, a retraction) reports no
-  # study: without a statement it is "na", not red (see .paper_notice())
+  # study, so it has no funding of its own: it is "na", not red, without a
+  # statement, and "na", not green, with funding text, because that text
+  # corrects or repeats the statement of the article the notice is about
+  # (see .paper_notice())
   notice <- .paper_notice(paper)
   summary_table$notice <- unname(notice[summary_table$paper_id])
-  if (tl == "red" && length(notice) == 1 && !is.na(notice)) {
+  if (length(notice) == 1 && !is.na(notice)) {
+    if (tl == "red") {
+      summary_text <- sprintf("No funding statement was detected; this is %s, where none is expected.", notice)
+      report <- summary_text
+    } else {
+      summary_text <- sprintf("This is %s: the funding it names is that of the article it is about, so it is not checked.", notice)
+      report <- c(summary_text, report)
+    }
     tl <- "na"
-    summary_text <- sprintf("No funding statement was detected; this is %s, where none is expected.", notice)
-    report <- summary_text
   }
 
   # return list ----

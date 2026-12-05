@@ -95,3 +95,24 @@ test_that("funding_check: where the answer is from", {
   expect_equal(module_run(g, "funding_check")$summary_table$funding_source, "text")
   expect_true(is.na(module_run(read(demofile("xml")), "funding_check")$summary_table$funding_source))
 })
+
+test_that("funding_check: a notice about another article is na also with funding text (E-13a)", {
+  # the text of a correction corrects the funding statement of the article it
+  # is about; it got green
+  p <- test_paper(c("In the original article, the funding statement was incomplete.",
+                    "The correct statement is: This research was funded by the Dutch Research Council (NWO), grant 452-17-013."))
+  expect_equal(module_run(p, "funding_check")$traffic_light, "green")
+  p$info$article_type <- "correction"
+  mo <- module_run(p, "funding_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_match(mo$summary_text, "this is a correction notice", ignore.case = TRUE)
+  # what was found is still given
+  expect_true(mo$summary_table$funding_found)
+  expect_match(mo$table$text, "NWO", fixed = TRUE)
+  expect_true(any(grepl("NWO", mo$report, fixed = TRUE)))
+
+  # funders the notice's metadata declares: na too
+  w <- read(test_path("fixtures", "formats", "wiley_cases.xml"))
+  w$info$article_type <- "retraction"
+  expect_equal(module_run(w, "funding_check")$traffic_light, "na")
+})
