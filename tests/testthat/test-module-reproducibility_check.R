@@ -708,6 +708,59 @@ test_that("workers > 1 runs a paperlist's docker checks concurrently and combine
   expect_lt(elapsed, 3 * 60)
 })
 
+test_that("when the concurrent check is stopped, its workers are stopped and their log files removed", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  skip_if_not_installed("ps")
+  batch_env <- new.env(parent = asNamespace("metacheck"))
+  sys.source(module_find("reproducibility_check"), batch_env)
+  papers <- lapply(1:2, function(i) test_paper())
+  names(papers) <- vapply(papers, paper_id, character(1))
+  plist <- structure(papers, class = c("scivrs_paperlist", "list"))
+  r_children <- function() sum(vapply(ps::ps_children(ps::ps_handle()), function(p)
+    tryCatch(grepl("^R", ps::ps_name(p), ignore.case = TRUE), error = function(e) FALSE), logical(1)))
+  logs <- function() length(list.files(tempdir(), pattern = "^repro_worker_"))
+  children_before <- r_children()
+  logs_before <- logs()
+
+  # workers that only wait, and the function stopped by a time limit after 5 seconds
+  start_worker <- callr::r_bg
+  dev_dirs <- list()
+  local_mocked_bindings(r_bg = function(func, args, ...) {
+    dev_dirs <<- c(dev_dirs, list(args$dev_dir))
+    start_worker(function() Sys.sleep(120), ...)
+  }, .package = "callr")
+  stopped <- tryCatch({
+    setTimeLimit(elapsed = 5, transient = TRUE)
+    suppressMessages(batch_env$.reproducibility_check_batch(plist, workers = 2, results_dir = NULL))
+  }, error = function(e) conditionMessage(e))
+  setTimeLimit()
+  expect_match(stopped, "time limit")
+  expect_equal(r_children(), children_before)
+  expect_equal(logs(), logs_before)
+  # the workers are told to load the code this session has loaded from its
+  # source folder, when it has
+  dev_dir <- if (pkgload::is_dev_package("metacheck")) find.package("metacheck")
+  expect_equal(dev_dirs, list(dev_dir, dev_dir))
+})
+
+test_that("a paper whose concurrent check stops gets the error and the end of the log, not the whole log", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  batch_env <- new.env(parent = asNamespace("metacheck"))
+  sys.source(module_find("reproducibility_check"), batch_env)
+  papers <- lapply(1:2, function(i) test_paper())
+  names(papers) <- vapply(papers, paper_id, character(1))
+  plist <- structure(papers, class = c("scivrs_paperlist", "list"))
+  # a value the module refuses, so each worker stops with an error at once
+  out <- suppressMessages(batch_env$.reproducibility_check_batch(plist, workers = 2, results_dir = NULL,
+                                                                 sandbox = "nonsense"))
+  expect_equal(out$traffic_light, "error")
+  txt <- out$per_paper[[1]]$summary_text
+  expect_match(txt, "^Docker reproducibility check failed: Running the module 'reproducibility_check' produced errors")
+  expect_lte(length(strsplit(txt, "\n", fixed = TRUE)[[1]]), 6)
+})
+
 test_that("a list of several papers with workers = 1 gives each paper its own check", {
   papers <- lapply(1:2, function(i) test_paper())
   names(papers) <- vapply(papers, paper_id, character(1))

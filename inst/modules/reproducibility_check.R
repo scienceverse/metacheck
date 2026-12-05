@@ -4856,6 +4856,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   err_files <- list()          # pid -> stderr temp file path (see launch())
   out_files <- list()          # pid -> stdout temp file path (see launch())
   results <- vector("list", n); names(results) <- pids
+  # When this function is stopped (Esc, an error, a time limit), the workers
+  # still running are stopped as well and their log files removed; at a normal
+  # end none is running and no file is left.
+  on.exit({
+    for (p in running) if (p$is_alive()) { p$kill_tree(); p$wait(5000) }
+    unlink(unlist(c(out_files, err_files)))
+  }, add = TRUE)
+  # With metacheck loaded from its source folder (devtools::load_all()), the
+  # workers load that code too; they loaded the installed version before, which
+  # can be an older one.
+  dev_dir <- if (requireNamespace("pkgload", quietly = TRUE) && pkgload::is_dev_package("metacheck"))
+    find.package("metacheck")
 
   launch <- function(i) {
     pid <- pids[[i]]
@@ -4880,13 +4892,14 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # module_run()'s own source(module_path, local = TRUE)), it is not an
       # exported package function -- library(metacheck) alone does not make
       # it callable, only module_run() knows how to find and source it.
-      func = function(paper1, args, opts) {
+      func = function(paper1, args, opts, dev_dir) {
+        if (!is.null(dev_dir)) pkgload::load_all(dev_dir, quiet = TRUE)
         options(opts)
         do.call(metacheck::module_run,
                 c(list(paper = paper1, module = "reproducibility_check"), args))
       },
-      args = list(paper1 = paper[[i]], args = args_common, opts = mc_opts),
-      package = "metacheck",
+      args = list(paper1 = paper[[i]], args = args_common, opts = mc_opts, dev_dir = dev_dir),
+      package = if (is.null(dev_dir)) "metacheck" else FALSE,
       supervise = TRUE,
       stdout = out_file,
       stderr = err_file
@@ -4915,22 +4928,27 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     }
     for (pid in done_now) {
       p <- running[[pid]]
+      why <- NULL
       res <- tryCatch(p$get_result(), error = function(e) {
-        message("[repro]   x  '", pid, "' failed: ", conditionMessage(e))
+        # callr's own message says only that the process failed; the worker's
+        # error is its parent
+        why <<- conditionMessage(e$parent %||% e)
+        message("[repro]   x  '", pid, "' failed: ", why)
         NULL
       })
       if (is.null(res)) {
         # stderr was redirected to a file (see launch()), not read via
         # p$read_all_error() -- that reads from the pipe callr uses by
-        # default, which this worker was not given.
-        err <- tryCatch(paste(.utf8_lines(readLines(err_files[[pid]], warn = FALSE)), collapse = "\n"),
-                        error = function(e) "")
+        # default, which this worker was not given. Only the end of this log is
+        # kept: it holds every progress message of the check.
+        err <- tryCatch(utils::tail(.utf8_lines(readLines(err_files[[pid]], warn = FALSE)), 5),
+                        error = function(e) character(0))
         # named as the module, or module_run()'s output names it by its
         # position ("module_1", R/module.R) and the error lost its check (#695)
         res <- list(module = "reproducibility_check",
                     traffic_light = "error",
                     summary_text = paste0("Docker reproducibility check failed: ",
-                                          if (nzchar(err)) err else "unknown error"),
+                                          paste(unique(c(why %||% "unknown error", err)), collapse = "\n")),
                     table = data.frame(),
                     summary_table = data.frame(paper_id = pid))
       }
