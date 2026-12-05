@@ -4283,6 +4283,12 @@ test_that("a script that stopped on a Git LFS pointer stopped on a missing file 
   expect_equal(st, list(a.R = "results.rds"))
   expect_match(.repro_lfs_stopped_text(st), "only as a Git LFS pointer")
   expect_equal(.repro_lfs_stopped(res[2:3, ], root), stats::setNames(list(), character(0)))
+  # the files of the packages installed for the run (in _lib) are not read
+  dir.create(file.path(root, "_lib", "pkg"), recursive = TRUE)
+  file.copy(file.path(root, "data", "results.rds"), file.path(root, "_lib", "pkg", "something.rds"))
+  expect_equal(.repro_lfs_stopped(res[2, ], root), stats::setNames(list(), character(0)))
+  res$error[2] <- "Error in f() : something.rds"
+  expect_equal(.repro_lfs_stopped(res[2, ], root), stats::setNames(list(), character(0)))
 })
 
 test_that(".repro_upgrade_stan puts the vertical bar in _cdf() and _lpdf() calls (#568)", {

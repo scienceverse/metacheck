@@ -3031,8 +3031,8 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
 # named list: script -> the pointer files it named.
 .repro_lfs_stopped <- function(results, root) {
   if (is.null(results) || !nrow(results)) return(list())
-  f <- list.files(root, recursive = TRUE, full.names = TRUE)
-  f <- f[!grepl("/(_rlib|_pylib2?)/", gsub("\\\\", "/", f))]
+  # without the installed packages (in _lib outside Docker), which were all read
+  f <- file.path(root, .repro_sandbox_names(root))
   ptr <- unique(basename(f[!is.na(.lfs_pointer_size(f))]))
   if (!length(ptr)) return(list())
   stopped <- which(results$outcome %in% "errored")
