@@ -46,7 +46,7 @@ text_search <- function(paper, pattern = ".*",
 
     if (exclude) {
       # identify entries in all returned tables
-      tbl <- do.call(dplyr::intersect, args = matches) |> unique()
+      tbl <- Reduce(dplyr::intersect, matches) |> unique()
     } else {
       # combine all returned tables and exclude duplicates
       tbl <- do.call(dplyr::bind_rows, args = matches) |> unique()
