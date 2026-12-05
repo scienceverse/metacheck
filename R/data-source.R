@@ -268,8 +268,11 @@
     out$sim_cols <- .ds_count(.ds_has(.ds_col_sim, cname), cols$paper_id, ids)
   }
   pre <- .ds_module_table(prev, "prereg_check", "table", ids)
+  # only what prereg_check counts as a preregistration: not an Open-Ended
+  # Registration the article does not call one (#324)
+  if (!is.null(pre) && "counted" %in% names(pre)) pre <- pre[pre$counted %in% TRUE, , drop = FALSE]
   if (!is.null(pre)) {
-    keep <- setdiff(names(pre), c("link", "id", "ia_url", "paper_id"))
+    keep <- setdiff(names(pre), c("link", "id", "ia_url", "paper_id", "via_project", "counted"))
     txt <- vapply(seq_len(nrow(pre)), \(r) {
       v <- unlist(lapply(pre[r, keep, drop = FALSE], \(x) as.character(unlist(x))))
       paste(v[!is.na(v) & nzchar(v)], collapse = " ")

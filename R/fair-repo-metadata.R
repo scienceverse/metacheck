@@ -283,6 +283,8 @@
   if (!is.data.frame(pr) || !nrow(pr) || !all(c("paper_id", field) %in% names(pr)))
     return(NA_character_)
   rows <- pr[!is.na(pr$paper_id) & pr$paper_id == pid, , drop = FALSE]
+  # only what prereg_check counts as a preregistration (#324)
+  if ("counted" %in% names(rows)) rows <- rows[rows$counted %in% TRUE, , drop = FALSE]
   if (nrow(rows) != 1L) return(NA_character_)
   v <- as.character(rows[[field]][1])
   if (is.na(v) || !nzchar(trimws(v))) NA_character_ else v
