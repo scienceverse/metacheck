@@ -178,6 +178,29 @@ test_that("module_run", {
   expect_equal(mod_output$summary_text, "summary textdemo")
 })
 
+test_that("module_run: a name at the top of a module's file does not replace module_run()'s own (C-6)", {
+  # the file was read into module_run()'s own frame, so a top-level `info`
+  # or `paper` gave a result without title, section or paper, and no message
+  dir <- withr::local_tempdir()
+  mod <- file.path(dir, "collide.R")
+  writeLines(c("#' Collide", "#'", "#' @description", "#' Test.", "#'",
+               "#' @keywords results", "#'",
+               "#' @param paper a paper", "#' @returns a list",
+               "collide <- function(paper) list(summary_text = helper(paper))",
+               "helper <- function(paper) paper$paper_id",
+               "info <- list(note = \"a table of the module\")",
+               "results <- 1",
+               "paper <- NULL",
+               "summary_table <- NULL"), mod)
+  paper <- demopaper()
+  out <- module_run(paper, mod)
+  expect_equal(out$title, "Collide")
+  expect_equal(out$section, "results")
+  expect_equal(out$paper, paper)
+  expect_equal(out$summary_text, paper$paper_id)
+  expect_equal(out$summary_table, data.frame(paper_id = paper$paper_id))
+})
+
 test_that("chaining modules - one paper", {
   paper <- demopaper()
 

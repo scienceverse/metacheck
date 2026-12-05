@@ -94,8 +94,13 @@ module_run <- function(paper, module, ...) {
   # on.exit(setwd(orig_wd))
   # dirname(module_path) |> setwd()
 
+  # The module's file is read into an environment of its own, so that a name
+  # the file defines at its top level (`info`, `paper`, `results`) cannot
+  # replace a variable of module_run() itself
+  mod_env <- new.env(parent = environment())
+
   #tryCatch(basename(module_path) |> source(local = TRUE),
-  tryCatch(module_path |> source(local = TRUE),
+  tryCatch(module_path |> source(local = mod_env),
     error = function(e) {
       m <- basename(module) |> gsub("\\.R$", "", x = _)
       logger(m, list(paper = paper$paper_id,
@@ -104,13 +109,10 @@ module_run <- function(paper, module, ...) {
     }
   )
 
-  if (list(...) |> length()) {
-    code <- sprintf("%s(paper, ...)", info$func_name)
-  } else {
-    code <- sprintf("%s(paper)", info$func_name)
-  }
-
-  results <- tryCatch(eval(parse(text = code)),
+  results <- tryCatch({
+      module_fun <- get(info$func_name, envir = mod_env, mode = "function")
+      module_fun(paper, ...)
+    },
     error = function(e) {
       m <- basename(module) |> gsub("\\.R$", "", x = _)
       # paper_id() can fail too (a paper with no id, #499); that must not
