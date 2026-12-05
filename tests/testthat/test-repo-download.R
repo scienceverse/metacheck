@@ -360,6 +360,27 @@ test_that("a per-member ok=FALSE from .zip_fetch_members is recorded in `failed`
   expect_match(fa$error, "CRC32 mismatch")
 })
 
+test_that("a member the archive no longer holds is recorded in `failed`", {
+  # .zip_fetch_members() gives rows only for the names it finds in the
+  # archive; a listed member that was no longer there was left out without
+  # any record
+  files <- make_archive_member_files()
+  unlink(metacheck:::.repo_cache_subdir(files$repo_url[1]), recursive = TRUE)
+
+  local_mocked_bindings(
+    .zip_fetch_members = function(url, names, dest, ...) {
+      data.frame(name = character(0), path = character(0), size = numeric(0),
+                 ok = logical(0), error = character(0))
+    }
+  )
+  dl <- download_repo_files(files)
+  expect_true(is.na(dl$file_location[1]))
+  fa <- attr(dl, "failed")
+  expect_equal(nrow(fa), 1)
+  expect_equal(fa$file_name, "member.R")
+  expect_match(fa$error, "not found in the archive")
+})
+
 test_that(".dataverse_guestbook_hint names a guestbook, and nothing else", {
   answer <- function(txt) httr2::response(status_code = 400, body = charToRaw(txt))
   expect_match(

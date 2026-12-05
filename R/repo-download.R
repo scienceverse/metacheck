@@ -2413,7 +2413,16 @@ download_repo_files <- function(files,
         }
         for (k in idx) {
           row <- fetched[fetched$name == files$archive_member[k], , drop = FALSE]
-          if (nrow(row) == 0) next
+          if (nrow(row) == 0) {
+            # the archive no longer holds it: recorded, as every other member
+            # that could not be fetched is
+            failed <- rbind(failed, data.frame(
+              repo_url = files$repo_url[k], file_name = files$file_name[k],
+              file_url = arc,
+              paper_id = if ("paper_id" %in% names(files)) files$paper_id[k] else NA_character_,
+              error = "not found in the archive (its contents may have changed since they were listed)"))
+            next
+          }
           if (!isTRUE(row$ok[[1]]) || is.na(row$path[[1]])) {
             # a file whose path would leave its folder ("../escape.txt") is
             # refused on purpose: reported as "failed after retries ... Re-run
