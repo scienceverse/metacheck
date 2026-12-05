@@ -148,3 +148,15 @@ test_that("check_file_naming() names paths that differ only in capital letters, 
   out <- check_file_naming(c("a.csv", "A.csv"), repo = c("r", "s"))
   expect_false("case-clash" %in% out$rule)
 })
+
+test_that("check_file_naming() lists the files in the order given, each file's rules in a fixed order", {
+  # all names are checked at once (.file_naming_check_names()); the result is
+  # the same as when each file was checked on its own
+  out <- check_file_naming(c("my file.csv", "ok.R", "r\u00e9sum\u00e9 (2).txt", "s1.csv", "s10.csv", "t2.csv"))
+  expect_equal(out$file_name, c("my file.csv", rep("r\u00e9sum\u00e9 (2).txt", 3), "s1.csv"))
+  expect_equal(out$rule, c("spaces", "spaces", "special-characters", "diacritics", "zero-padding"))
+  expect_equal(out$severity, c(rep("bad", 4), "suggestion"))
+  expect_match(out$detail[5], "pad to 2 digits")
+  expect_equal(nrow(check_file_naming(c("clean.csv", "also_clean.R"))), 0)
+  expect_equal(nrow(.file_naming_check_names(character(0))), 0)
+})
