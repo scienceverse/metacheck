@@ -395,6 +395,9 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
       author =(ref$authors %||% ref$author), # |> paste(collapse = ", "),
       container = ref$container %||% ref$journal %||% ref$booktitle
     )
+    # a missing title, author or container is left out of the search:
+    # URLencode(NA) is "NA", which was sent to Crossref as a search word
+    x[is.na(x)] <- ""
     # split into a list of 1-row tables (revisit)
     ref <- lapply(seq_along(x$title), \(i) x[i, , drop = FALSE])
   }

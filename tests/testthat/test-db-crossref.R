@@ -116,7 +116,9 @@ test_that('Error in `[.data.frame`(ref[[i]], , ref[[i]] != "")', {
   paper <- psychsci[[1]]
   ref <- paper$bib[6:7, ]
   obs <- crossref_query(ref, min_score = 50)
-  exp <- c(NA, "Action mirroring and action understanding: an alternative account")
+  # the first has no journal: found since "NA" is no longer sent as the journal (M-2)
+  exp <- c("Mirror neurons: From origin to function",
+           "Action mirroring and action understanding: an alternative account")
   expect_equal(obs$title, exp)
   #obs <- add_bib_match(paper)
 }, "mock")
@@ -468,4 +470,27 @@ test_that("openalex_doi and crossref_doi without a connection answer as before f
   expect_equal(obs, list(DOI = doi, error = "offline"))
   expect_message(obs <- crossref_doi(doi), "offline")
   expect_equal(obs, data.frame(DOI = doi, error = "offline"))
+})
+
+test_that("crossref_query leaves a missing title or journal out of the search (M-2)", {
+  urls <- NULL
+  local_mocked_bindings(.batch_query = \(urls, ...) {
+    urls <<- unlist(urls)
+    vector("list", length(urls))
+  })
+
+  ref <- data.frame(
+    title = c("Faux: Simulation for Factorial Designs", NA),
+    authors = c("Debruine, Lisa", "Smith, F"),
+    container = c(NA, "Journal of Journals")
+  )
+  obs <- crossref_query(ref)
+
+  # the text "NA" was sent as the journal of the first and the title of the second
+  expect_false(any(grepl("=NA(&|$)", urls)))
+  expect_false(grepl("query.container-title", urls[[1]], fixed = TRUE))
+  expect_false(grepl("query.title", urls[[2]], fixed = TRUE))
+  expect_match(urls[[1]], "query.author=Debruine%2C%20Lisa", fixed = TRUE)
+  expect_match(urls[[2]], "query.container-title=Journal%20of%20Journals", fixed = TRUE)
+  expect_equal(nrow(obs), 2)
 })
