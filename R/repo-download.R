@@ -1674,11 +1674,9 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   rel <- gsub("\\\\", "/", rel)
   rel <- gsub("^/+",  "",  rel)
 
-  matched_entry <- rep(NA_character_, length(row_idx))
-  for (j in seq_along(row_idx)) {
-    m <- match(rel[j], lookup_paths)
-    if (!is.na(m)) matched_entry[j] <- zip_entries[m]
-  }
+  # every row looked up at once: one row at a time took 46 seconds for an
+  # archive of 50,000 files
+  matched_entry <- zip_entries[match(rel, lookup_paths)]
 
   to_extract <- matched_entry[!is.na(matched_entry)]
   if (length(to_extract) == 0) return(files)
@@ -1694,13 +1692,13 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   note <- .unzip_failed_note(unpacked, zip_url)
   if (!is.null(note)) message(note, " (downloaded file by file instead)")
 
-  for (j in seq_along(row_idx)) {
-    if (is.na(matched_entry[j])) next
-    src  <- unpacked$path[match(matched_entry[j], unpacked$name)]
-    if (is.na(src)) next
+  src_of <- unpacked$path[match(matched_entry, unpacked$name)]
+  # an empty member is an empty file, as the archive itself states (#575, item 5)
+  empty_of <- entries$Length[match(matched_entry, entries$Name)] %in% 0
+  for (j in which(!is.na(matched_entry) & !is.na(src_of))) {
+    src <- src_of[j]
     dest <- files$.cache_path[row_idx[j]]
-    # an empty member is an empty file, as the archive itself states (#575, item 5)
-    empty_member <- isTRUE(entries$Length[match(matched_entry[j], entries$Name)] == 0)
+    empty_member <- empty_of[j]
     if (file.exists(src) && (file.size(src) > 0 || empty_member)) {
       dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
       if (.copy_into_place(src, dest))

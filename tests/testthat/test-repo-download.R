@@ -1976,3 +1976,37 @@ test_that(".repo_links() reads a link's target from its folder and marks broken 
   expect_equal(l$broken, c(FALSE, TRUE, NA, TRUE))
   expect_equal(l$target[1], "../data/small.csv")
 })
+
+test_that(".download_zip_to_cache() gives each row the file of its own path in the archive", {
+  skip_if_not_installed("zip")
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "top", "sub dir"), recursive = TRUE)
+  writeLines("a,b", file.path(d, "top", "a.csv"))
+  writeLines("x <- 1", file.path(d, "top", "sub dir", "b.R"))
+  writeLines("c", file.path(d, "top", "c.txt"))
+  file.create(file.path(d, "top", "empty.txt"))
+  z <- file.path(d, "arc.zip")
+  zip::zip(z, "top", root = d)
+  url <- paste0("file:///", gsub("\\\\", "/", z))
+  files <- data.frame(
+    repo_url = "r",
+    file_name = c("a.csv", "b.R", "empty.txt", "missing.csv", "a.csv", NA),
+    file_path = c("a.csv", "sub dir\\b.R", "/empty.txt", "missing.csv", "a.csv", "c.txt"),
+    file_location = NA_character_)
+  files$.cache_path <- file.path(d, "out", c("a.csv", "sub/b.R", "empty.txt", "missing.csv", "a2.csv", "c.txt"))
+
+  # the top folder of the archive left out, as for a GitHub archive
+  out <- suppressMessages(.download_zip_to_cache(files, 1:6, url, strip_dir = TRUE))
+  expect_equal(out$file_location, replace(files$.cache_path, 4, NA))
+  expect_equal(readLines(out$file_location[2]), "x <- 1")
+  expect_equal(readLines(out$file_location[6]), "c")
+  expect_equal(file.size(out$file_location[3]), 0)   # an empty member is an empty file
+
+  # each row's path in the archive given apart from its file_path
+  files$.cache_path <- file.path(d, "out2", basename(files$.cache_path))
+  out <- suppressMessages(.download_zip_to_cache(
+    files, 1:6, url, strip_dir = FALSE,
+    rel_paths = c("top/a.csv", "top/sub dir/b.R", "top/empty.txt", "nope", "top/c.txt", NA)))
+  expect_equal(is.na(out$file_location), c(FALSE, FALSE, FALSE, TRUE, FALSE, TRUE))
+  expect_equal(readLines(out$file_location[5]), "c")
+})
