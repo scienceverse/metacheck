@@ -5378,39 +5378,43 @@ match_column_labels <- function(columns_df, codebook_vars_df) {
   # Qualtrics-reserved and never legitimate item suffixes, so they are excluded
   # from the tag match entirely rather than mislabelled.
   qsf_paradata_re <- "_(First\\.Click|Last\\.Click|Page\\.Submit|Click\\.Count)$"
-  qsf_tags <- if (all(c("scale_group", "question") %in% names(codebook_vars_df))) {
+  # the codebook rows that carry the question tag of a survey file
+  qsf_rows <- if (all(c("scale_group", "question") %in% names(codebook_vars_df))) {
     keep <- if ("parse_method" %in% names(codebook_vars_df))
       !is.na(codebook_vars_df$parse_method) &
         codebook_vars_df$parse_method == "qsf" else
       rep(TRUE, nrow(codebook_vars_df))
     sg <- codebook_vars_df$scale_group
-    keep <- keep & !is.na(sg) & nzchar(sg)
-    unique(sg[keep])
-  } else character(0)
+    which(keep & !is.na(sg) & nzchar(sg))
+  } else integer(0)
 
-  if (length(qsf_tags) > 0) {
-    # First codebook row per tag carries the question wording / value labels.
-    tag_row <- match(qsf_tags, codebook_vars_df$scale_group)
-    # Try longest tags first so the most specific question wins.
-    ord <- order(nchar(qsf_tags), decreasing = TRUE)
+  if (length(qsf_rows) > 0) {
     for (i in which(status_out == "unlabelled")) {
       cn <- columns_df$column_name[i]
-      if (grepl(qsf_paradata_re, cn, perl = TRUE, ignore.case = TRUE)) next
-      hit <- NA_integer_
-      for (t in ord) {
-        tg <- qsf_tags[t]
-        if (startsWith(cn, paste0(tg, "_")) || identical(cn, tg)) { hit <- t; break }
-      }
-      if (is.na(hit)) next
-      r <- tag_row[hit]
+      if (is.na(cn) || grepl(qsf_paradata_re, cn, perl = TRUE, ignore.case = TRUE)) next
+      # only the survey files of the column's own paper, as in the loop above:
+      # the question "Q5" of another paper labelled this paper's column "Q5_1"
+      rows_i <- if (has_var_paper_id)
+        qsf_rows[.same_id(var_paper_id[qsf_rows], col_paper_id[i])] else qsf_rows
+      tg <- codebook_vars_df$scale_group[rows_i]
+      tg <- tg[startsWith(cn, paste0(tg, "_")) | tg == cn]
+      if (!length(tg)) next
+      # the longest tag is the most specific question; the first codebook row
+      # of that tag carries the question wording and the value labels
+      best <- tg[which.max(nchar(tg))]
+      same_tag <- !is.na(codebook_vars_df$scale_group) &
+        codebook_vars_df$scale_group == best
+      if (has_var_paper_id)
+        same_tag <- same_tag & .same_id(var_paper_id, col_paper_id[i])
+      r <- which(same_tag)[1]
       status_out[i]       <- "labelled"
-      label_out[i]        <- codebook_vars_df$question[r] %||% codebook_vars_df$label[r]
-      cbk_var_out[i]      <- qsf_tags[hit]
+      label_out[i]        <- codebook_vars_df$question[r]
+      cbk_var_out[i]      <- codebook_vars_df$scale_group[r]
       src_out[i]          <- codebook_vars_df$codebook_source[r]
       label_method_out[i] <- "qsf_question_tag"
       vl_out[i]   <- codebook_vars_df$value_labels[r]
       q_out[i]    <- codebook_vars_df$question[r]
-      sg_out[i]   <- qsf_tags[hit]
+      sg_out[i]   <- codebook_vars_df$scale_group[r]
     }
   }
 

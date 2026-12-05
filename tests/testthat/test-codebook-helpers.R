@@ -137,6 +137,26 @@ test_that("match_column_labels flags conflicting definitions", {
   expect_equal(res$label_status, "conflicting_definition")
 })
 
+test_that("match_column_labels: a Qualtrics question tag labels only columns of its own paper", {
+  # "Q5" is a question in nearly every Qualtrics survey: the survey file of
+  # paper A labelled the columns Q5_1 and Q5_4 of paper B
+  cbk <- data.frame(
+    codebook_variable = "Q5_4", label = "I feel calm",
+    codebook_source = "survey.qsf", group = NA_character_,
+    value_labels = '{"1":"No","2":"Yes"}', missing_values = NA_character_,
+    question = "How do you feel?", coding_instructions = NA_character_,
+    scale_group = "Q5", parse_method = "qsf", paper_id = "paperA")
+  cols <- data.frame(paper_id = c("paperA", "paperB", "paperB", "paperA"),
+                     source_file = c("a.csv", "b.csv", "b.csv", "a.csv"),
+                     column_name = c("Q5_1_1", "Q5_1", "Q5_4", NA))
+  res <- match_column_labels(cols, cbk)
+  expect_equal(res$label_status,
+               c("labelled", "unlabelled", "unlabelled", "unlabelled"))
+  expect_equal(res$label_method[1], "qsf_question_tag")
+  expect_equal(res$label[1], "How do you feel?")
+  expect_true(all(is.na(res$value_labels[2:3])))
+})
+
 test_that("match_column_labels returns unlabelled when no codebook", {
   cols <- data.frame(paper_id = "p", source_file = "d.csv",
                      column_name = c("a", "b"), stringsAsFactors = FALSE)
