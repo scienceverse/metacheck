@@ -47,6 +47,23 @@ test_that("read - JATS: publication-type=\"article-journal\" is a journal articl
   expect_equal(p$bib$bib_type, "journal_article")
 })
 
+test_that("read - JATS: the text of a structured reference has a space between given name and surname", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group>",
+    "<article-title>Test</article-title></title-group></article-meta></front>",
+    "<back><ref-list><ref id=\"r1\"><element-citation publication-type=\"journal\">",
+    "<person-group person-group-type=\"author\"><name><surname>Smith</surname>",
+    "<given-names>Doug M.</given-names></name><name><surname>O'Brien &amp; Sons</surname>",
+    "<given-names>Rosie</given-names></name><collab>The Team</collab></person-group>",
+    "<article-title>An earlier study</article-title><source>Earlier Journal</source>",
+    "<year>2020</year><volume>10</volume></element-citation></ref></ref-list></back></article>"), f)
+
+  p <- read(f)
+  ref_text <- p$text$text[nrow(p$text)]
+  expect_match(ref_text, "Doug M. Smith, Rosie O'Brien & Sons, The Team. (2020). An earlier study", fixed = TRUE)
+})
+
 test_that("read - JATS: the older NLM citation-type is read as the publication type", {
   ref <- function(attr) {
     xml2::read_xml(sprintf(paste0(

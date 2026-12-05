@@ -855,7 +855,9 @@
   if (!inherits(printed, "xml_missing")) {
     raw <- .tei_squish(xml2::xml_text(printed))
   } else if (xml2::xml_name(cit) == "element-citation") {
-    names_txt <- .tei_markup_text(authors)
+    # given name and surname stand side by side in the markup: a space
+    # between them, so the text does not read "JaneSmith"
+    names_txt <- .blk_plain(gsub("</forename><surname>", "</forename> <surname>", authors, fixed = TRUE))
     au <- if (length(names_txt)) paste(names_txt, collapse = ", ") else ""
     pages <- paste(c(fpage, lpage)[nzchar(c(fpage, lpage))], collapse = "-")
     vol <- paste0(volume, if (nzchar(issue)) paste0("(", issue, ")") else "")
