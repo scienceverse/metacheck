@@ -345,6 +345,9 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
   # each data file's path in the copy, by data_check's name for it (an
   # identical file left out: the copy that was kept)
   sf <- structure_df$source_file %||% structure_df$file_name
+  # kept in the plan for the README's variable tables, which look the
+  # variables up by this name
+  plan$source_file <- sf
   new_path <- ifelse(is.na(plan$written), plan$same_as %||% NA_character_, plan$written)
   new_path <- stats::setNames(new_path, sf)[!is.na(new_path) & !is.na(sf) & !duplicated(sf)]
   # the columns of a sheet are in the CSV of that sheet

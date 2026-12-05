@@ -1225,13 +1225,15 @@
                                        strip = "", max = 30L) {
   if (!is.data.frame(columns_df) || !nrow(columns_df)) return(character(0))
   out <- character(0)
+  # data_check's name for each file (its path when a file name occurs twice)
+  key_of <- plan$source_file %||% plan$file_name
   # one table per CSV: a spreadsheet's sheets each have their own
   entries <- unlist(lapply(rows, function(i) {
     map <- (plan$sheet_map %||% rep(list(character(0)), nrow(plan)))[[i]]
     if (!length(map))
-      return(list(list(i = i, key = plan$file_name[i], written = plan$written[i])))
+      return(list(list(i = i, key = key_of[i], written = plan$written[i])))
     lapply(names(map), function(s)
-      list(i = i, key = .FAIR_repo_sheet_key(plan$file_name[i], s, columns_df),
+      list(i = i, key = .FAIR_repo_sheet_key(key_of[i], s, columns_df),
            written = map[[s]]))
   }), recursive = FALSE)
   for (entry in entries) {
