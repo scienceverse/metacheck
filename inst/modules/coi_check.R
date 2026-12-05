@@ -90,12 +90,20 @@ coi_check <- function(paper, overinclusive = FALSE) {
     summary_text <- "No conflict of interest statement was detected."
   }
   # a notice about another article (a correction, a retraction) reports no
-  # study: without a statement it is "na", not red (see .paper_notice())
+  # study: without a statement it is "na", not red (see .paper_notice()); a
+  # list without a statement is "na" when every paper is such a notice. The
+  # notice is given for every paper, so a paper without a statement, which
+  # had no row, gets one (as in open_practices)
   notice <- .paper_notice(paper)
-  if (nrow(summary_table)) summary_table$notice <- unname(notice[summary_table$paper_id])
-  if (tl == "red" && length(notice) == 1 && !is.na(notice)) {
+  summary_table <- dplyr::left_join(data.frame(paper_id = paper_id(paper)),
+                                    summary_table, by = "paper_id")
+  summary_table$coi_found <- summary_table$coi_found %in% TRUE
+  summary_table$notice <- unname(notice[summary_table$paper_id])
+  if (tl == "red" && length(notice) && all(!is.na(notice))) {
     tl <- "na"
-    summary_text <- sprintf("No conflict of interest statement was detected; this is %s, where none is expected.", notice)
+    summary_text <- if (length(notice) == 1)
+      sprintf("No conflict of interest statement was detected; this is %s, where none is expected.", notice) else
+      sprintf("No conflict of interest statement was detected; all %d papers are notices about another article, where none is expected.", length(notice))
     report <- summary_text
   }
 

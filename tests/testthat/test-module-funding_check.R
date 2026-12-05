@@ -116,3 +116,28 @@ test_that("funding_check: a notice about another article is na also with funding
   w$info$article_type <- "retraction"
   expect_equal(module_run(w, "funding_check")$traffic_light, "na")
 })
+
+test_that("funding_check: the notice rule holds for each paper of a list (E-13b)", {
+  notice <- function(txt, id) {
+    p <- test_paper(txt); p$paper_id <- id; p$info$article_type <- "correction"; p
+  }
+  article <- function(txt, id) { p <- test_paper(txt); p$paper_id <- id; p }
+  fund <- "This research was funded by the Dutch Research Council (NWO), grant 452-17-013."
+  # two notices without a statement: "na", as one notice is; it was red
+  mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"), notice("Table 2 was wrong.", "n2")),
+                   "funding_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_table$notice, c("a correction notice", "a correction notice"))
+  # two notices with funding text: "na"; it was green
+  mo <- module_run(paperlist(notice(fund, "n1"), notice(fund, "n2")), "funding_check")
+  expect_equal(mo$traffic_light, "na")
+  # the funding text of a notice does not make a list green: the article
+  # without a statement decides; it was green
+  mo <- module_run(paperlist(notice(fund, "n1"), article("We ran a study.", "a1")), "funding_check")
+  expect_equal(mo$traffic_light, "red")
+  expect_equal(mo$summary_text, "No funding statement was detected.")
+  expect_true(any(grepl("Not counted: 1 paper is a notice", mo$report, fixed = TRUE)))
+  # an article with a statement: green, as before
+  mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"), article(fund, "a1")), "funding_check")
+  expect_equal(mo$traffic_light, "green")
+})

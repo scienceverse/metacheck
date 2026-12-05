@@ -150,3 +150,23 @@ test_that("coi_check, overinclusive, has the steps of the normal search (M-10)",
 
   expect_error(module_run(p, "coi_check_oi"))
 })
+
+test_that("coi_check: the notice rule holds for each paper of a list (E-13b)", {
+  notice <- function(txt, id) {
+    p <- test_paper(txt); p$paper_id <- id; p$info$article_type <- "correction"; p
+  }
+  article <- function(txt, id) { p <- test_paper(txt); p$paper_id <- id; p }
+  # two notices without a statement: "na", as one notice is; it was red
+  mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"), notice("Table 2 was wrong.", "n2")),
+                   "coi_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_match(mo$summary_text, "all 2 papers are notices", fixed = TRUE)
+  # the notice is given also for a paper without a statement; it was NA
+  expect_equal(mo$summary_table$notice, c("a correction notice", "a correction notice"))
+  expect_equal(mo$summary_table$coi_found, c(FALSE, FALSE))
+  # an article without a statement in the list: red, as before
+  mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"), article("We ran a study.", "a1")),
+                   "coi_check")
+  expect_equal(mo$traffic_light, "red")
+  expect_equal(mo$summary_table$notice, c("a correction notice", NA))
+})

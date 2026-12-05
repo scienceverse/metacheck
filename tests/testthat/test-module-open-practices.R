@@ -168,3 +168,22 @@ test_that(".article_license and the CRediT role names", {
   expect_true(con$text)
   expect_false(con$credit)
 })
+
+test_that("open_practices: the notice rule holds for each paper of a list (E-13b)", {
+  notice <- function(txt, id) {
+    p <- test_paper(txt); p$paper_id <- id; p$info$article_type <- "correction"; p
+  }
+  article <- function(txt, id) { p <- test_paper(txt); p$paper_id <- id; p }
+  # a notice that shared neither is not counted with the papers that shared
+  # neither; it was
+  mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"),
+                             article("All data are available at https://osf.io/abcde.", "a1"),
+                             article("We report r(68) = .58.", "a2")), "open_practices")
+  expect_equal(mo$traffic_light, "info")
+  expect_match(mo$summary_text, "1 only data, 0 only code, and 1 neither.", fixed = TRUE)
+  expect_match(mo$summary_text, "Not counted: 1 notice about another article", fixed = TRUE)
+  # a list of notices only: "na", as one notice is
+  mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"), notice("Table 2 was wrong.", "n2")),
+                   "open_practices")
+  expect_equal(mo$traffic_light, "na")
+})

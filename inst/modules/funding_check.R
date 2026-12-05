@@ -70,32 +70,46 @@ funding_check <- function(paper, overinclusive = FALSE) {
   summary_table$award_n <- vapply(ids, \(id) sum(lengths(funders$award_ids[funders$paper_id %in% id])),
                                   integer(1), USE.NAMES = FALSE)
 
+  # a notice about another article (a correction, a retraction) reports no
+  # study, so it has no funding of its own: it is "na", not red, without a
+  # statement, and "na", not green, with funding text, because that text
+  # corrects or repeats the statement of the article the notice is about
+  # (see .paper_notice()). In a list each paper is a notice or not: the light
+  # and the report are those of the papers that are not notices, and "na"
+  # when every paper is one.
+  notice <- .paper_notice(paper)
+  summary_table$notice <- unname(notice[summary_table$paper_id])
+  is_notice <- !is.na(summary_table$notice)
+  counted <- if (all(is_notice)) ids else ids[!is_notice]
+  table_shown <- table[table$paper_id %in% counted, , drop = FALSE]
+  funders_shown <- funders[funders$paper_id %in% counted, , drop = FALSE]
+
   # traffic light ----
-  tl <- ifelse(nrow(table) || nrow(funders), "green", "red")
+  tl <- ifelse(nrow(table_shown) || nrow(funders_shown), "green", "red")
 
   # report ----
   # summary_text ----
   report_funders <- NULL
-  if (nrow(funders)) {
+  if (nrow(funders_shown)) {
     shown <- data.frame(
-      Funder = funders$funder,
-      "Funder Registry" = ifelse(is.na(funders$funder_doi), "",
+      Funder = funders_shown$funder,
+      "Funder Registry" = ifelse(is.na(funders_shown$funder_doi), "",
                                  sprintf("<a href='https://doi.org/%s' target='_blank'>%s</a>",
-                                         funders$funder_doi, funders$funder_doi)),
-      "Award numbers" = vapply(funders$award_ids, \(a) paste(a, collapse = ", "), character(1)),
+                                         funders_shown$funder_doi, funders_shown$funder_doi)),
+      "Award numbers" = vapply(funders_shown$award_ids, \(a) paste(a, collapse = ", "), character(1)),
       check.names = FALSE)
     report_funders <- c(
-      sprintf("The article's metadata names %d funder%s:", nrow(funders), plural(nrow(funders))),
+      sprintf("The article's metadata names %d funder%s:", nrow(funders_shown), plural(nrow(funders_shown))),
       scroll_table(shown, maxrows = 10))
   }
-  if (nrow(table)) {
+  if (nrow(table_shown)) {
     report <- c(
       "The following funding statement was detected:",
-      scroll_table(table$text),
+      scroll_table(table_shown$text),
       report_funders
     )
     summary_text <- "A funding statement was detected."
-  } else if (nrow(funders)) {
+  } else if (nrow(funders_shown)) {
     report <- c(
       "No funding statement was detected in the text, but the article's metadata names its funders.",
       report_funders)
@@ -104,22 +118,24 @@ funding_check <- function(paper, overinclusive = FALSE) {
     report <- "No funding statement was detected. Consider adding one."
     summary_text <- "No funding statement was detected."
   }
-  # a notice about another article (a correction, a retraction) reports no
-  # study, so it has no funding of its own: it is "na", not red, without a
-  # statement, and "na", not green, with funding text, because that text
-  # corrects or repeats the statement of the article the notice is about
-  # (see .paper_notice())
-  notice <- .paper_notice(paper)
-  summary_table$notice <- unname(notice[summary_table$paper_id])
-  if (length(notice) == 1 && !is.na(notice)) {
+  if (all(is_notice)) {
     if (tl == "red") {
-      summary_text <- sprintf("No funding statement was detected; this is %s, where none is expected.", notice)
+      summary_text <- if (length(ids) == 1)
+        sprintf("No funding statement was detected; this is %s, where none is expected.", notice) else
+        sprintf("No funding statement was detected; all %d papers are notices about another article, where none is expected.", length(ids))
       report <- summary_text
     } else {
-      summary_text <- sprintf("This is %s: the funding it names is that of the article it is about, so it is not checked.", notice)
+      summary_text <- if (length(ids) == 1)
+        sprintf("This is %s: the funding it names is that of the article it is about, so it is not checked.", notice) else
+        sprintf("All %d papers are notices about another article: the funding they name is that of the articles they are about, so it is not checked.", length(ids))
       report <- c(summary_text, report)
     }
     tl <- "na"
+  } else if (any(is_notice)) {
+    report <- c(report, sprintf(
+      "Not counted: %d paper%s %s a notice about another article (a correction, a retraction), where no funding statement is expected (%s).",
+      sum(is_notice), plural(sum(is_notice)), plural(sum(is_notice), "is", "are"),
+      paste(summary_table$paper_id[is_notice], collapse = ", ")))
   }
 
   # return list ----

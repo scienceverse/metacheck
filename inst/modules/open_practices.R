@@ -195,6 +195,13 @@ open_practices <- function(paper) {
   k <- match(summary_table$paper_id, indicators$paper_id)
   for (col in setdiff(names(indicators), "paper_id")) summary_table[[col]] <- indicators[[col]][k]
 
+  # a notice about another article (a correction, a retraction) reports no
+  # study: without shared data or code it is "na" (see .paper_notice()); in a
+  # list such a notice is not counted with the papers that shared neither
+  notice <- .paper_notice(paper)
+  summary_table$notice <- unname(notice[summary_table$paper_id])
+  notice_neither <- !is.na(summary_table$notice) & !summary_table$data_open & !summary_table$code_open
+
   # traffic_light ----
   # summary_text ----
   if (nrow(summary_table) > 1) {
@@ -205,8 +212,17 @@ open_practices <- function(paper) {
       sum(summary_table$data_open & summary_table$code_open),
       sum(summary_table$data_open & !summary_table$code_open),
       sum(!summary_table$data_open & summary_table$code_open),
-      sum(!summary_table$data_open & !summary_table$code_open)
+      sum(!summary_table$data_open & !summary_table$code_open & !notice_neither)
     )
+    if (all(notice_neither)) {
+      tl <- "na"
+      summary_text <- sprintf("Neither shared data nor code detected; all %d papers are notices about another article, where none is expected.",
+                              nrow(summary_table))
+    } else if (any(notice_neither)) {
+      summary_text <- paste(summary_text, sprintf(
+        "Not counted: %d notice%s about another article (a correction, a retraction) that shared neither, where none is expected.",
+        sum(notice_neither), plural(sum(notice_neither))))
+    }
   } else if (nrow(summary_table) == 0) {
       summary_text <- "Neither shared data nor code detected."
       # yellow, not red, until a validation shows people agree with most of its
@@ -308,12 +324,8 @@ open_practices <- function(paper) {
     indicator_report
   )
 
-  # a notice about another article (a correction, a retraction) reports no
-  # study: without shared data or code it is "na" (see .paper_notice())
-  notice <- .paper_notice(paper)
-  summary_table$notice <- unname(notice[summary_table$paper_id])
-  if (nrow(summary_table) == 1 && !is.na(notice) &&
-      !summary_table$data_open && !summary_table$code_open) {
+  # a single notice without shared data or code (see above)
+  if (nrow(summary_table) == 1 && notice_neither) {
     tl <- "na"
     summary_text <- sprintf("Neither shared data nor code detected; this is %s, where none is expected.", notice)
     report <- summary_text
