@@ -1311,6 +1311,14 @@
   if (is.na(license_url) || !nzchar(license_url)) {
     license_url <- m1(meta_node, ".//permissions//*[local-name()='license_ref']")
   }
+  # Europe PMC gives the licence only as a link in its text (<license-p>
+  # ... <ext-link xlink:href="https://creativecommons.org/licenses/by/4.0/">)
+  if (!nzchar(license_url)) {
+    links <- vapply(.xml_all(meta_node, ".//permissions/license//ext-link | .//permissions/license//uri"),
+                    .jats_href, character(1))
+    cc <- links[!is.na(links) & grepl("creativecommons\\.org/(licenses|publicdomain)/", links, ignore.case = TRUE)]
+    if (length(cc)) license_url <- cc[[1]]
+  }
   stmt_text <- function(type) {
     d <- back_divs[[type]]
     if (!length(d)) return(NA_character_)

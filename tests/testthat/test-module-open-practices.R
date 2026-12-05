@@ -137,6 +137,11 @@ test_that("open_practices: the licence and author contributions", {
   expect_true(st$contributions_credit)
   expect_equal(st$contributions_source, "both")
 
+  # Europe PMC: the licence only as a link in its text (E-5)
+  st <- module_run(read(test_path("fixtures", "formats", "europepmc_cases.xml")), "open_practices")$summary_table
+  expect_equal(st$license, "CC BY 4.0")
+  expect_true(st$license_open)
+
   # Wiley: a contributions section in plain words
   st <- module_run(read(test_path("fixtures", "formats", "wiley_cases.xml")), "open_practices")$summary_table
   expect_equal(st$contributions_source, "text")

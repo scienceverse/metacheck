@@ -837,3 +837,18 @@ test_that("Europe PMC's JATS: a statement in a group under the statement's headi
   expect_equal(p$text$text[p$text$text_id %in% p$footnote$text_id], "The task is described elsewhere.")
   expect_true(is.na(p$info$coi_statement))
 })
+
+test_that("Europe PMC's JATS: a licence given only as a link in its text is the licence (E-5)", {
+  # <license><license-p>... <ext-link xlink:href="https://creativecommons.org/licenses/by/4.0/">
+  p <- read(fmt("europepmc_cases.xml"))
+  expect_equal(p$info$license_url, "https://creativecommons.org/licenses/by/4.0/")
+  expect_match(p$info$license, "^This article is distributed under the terms")
+  # a link to anything but a Creative Commons licence is not taken for one
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article xmlns:xlink=\"http://www.w3.org/1999/xlink\"><front><article-meta>",
+    "<title-group><article-title>Test</article-title></title-group>",
+    "<permissions><license><license-p>See the <ext-link xlink:href=\"https://www.example.org/terms\">terms of use</ext-link>.",
+    "</license-p></license></permissions></article-meta></front><body><p>The text.</p></body></article>"), f)
+  expect_true(is.na(read(f)$info$license_url))
+})
