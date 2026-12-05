@@ -271,6 +271,9 @@ gitlab_pat <- function(pat = NULL) {
 #'     fetched}
 #'   \item{\code{default_branch}}{character}
 #'   \item{\code{license}}{character SPDX-style key (e.g. "mit"), or NA}
+#'   \item{\code{links}}{data.frame of the symbolic links (path, target,
+#'     broken), which are left out of \code{files}; \code{NULL} when there
+#'     are none}
 #' }
 #'
 #' @export
@@ -382,6 +385,12 @@ gitlab_tree_files <- function(repo) {
   }
 
   blobs <- Filter(\(x) x$type == "blob", all_entries)
+  # Symbolic links (mode 120000) are left out of the files and returned as
+  # `links`, with their targets, as in github_tree_files() (#700): a link's
+  # address serves the path it points to, not the file's content.
+  is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
+  link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
+  blobs <- blobs[!is_link]
   n_files <- length(blobs)
 
   # ── 3. Build file data.frame ─────────────────────────────────────────────────
@@ -431,8 +440,18 @@ gitlab_tree_files <- function(repo) {
     files_df$ext  <- NULL
   }
 
+  links <- if (length(link_paths)) {
+    enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
+                        \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
+    .repo_links(link_paths,
+                all_paths = vapply(all_entries, \(x) x$path %empty_or% "", character(1)),
+                raw_urls = sprintf("https://gitlab.com/%s/-/raw/%s/%s", clean_repo,
+                                   utils::URLencode(default_branch), enc_links))
+  }
+
   list(gated = FALSE, reason = NA_character_,
-       files = files_df, default_branch = default_branch, license = license)
+       files = files_df, default_branch = default_branch, license = license,
+       links = links)
 }
 
 # File sizes for a batch of paths in a GitLab project, via the GraphQL

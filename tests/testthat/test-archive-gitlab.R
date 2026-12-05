@@ -270,3 +270,23 @@ test_that("gitlab_tree_files does not give a cut-off or failed listing as comple
   expect_false(all_files$gated)
   expect_equal(nrow(all_files$files), 150)
 })
+
+test_that("gitlab_tree_files leaves a symbolic link out of the files (#700)", {
+  # as github_tree_files(): the link's address serves the path it points to,
+  # so a check would read that path as the file's content
+  result <- httr2::with_mocked_responses(
+    gitlab_two_pages(link = TRUE),
+    gitlab_tree_files("https://gitlab.com/grp/proj"))
+  expect_false("link.csv" %in% result$files$path)
+  expect_equal(nrow(result$files), 149)
+  expect_equal(result$links,
+               data.frame(path = "link.csv", target = "data/f001.csv",
+                          broken = FALSE))
+
+  # without a link there is no `links` table, and the files are all there
+  result <- httr2::with_mocked_responses(
+    gitlab_two_pages(),
+    gitlab_tree_files("https://gitlab.com/grp/proj"))
+  expect_null(result$links)
+  expect_equal(nrow(result$files), 150)
+})

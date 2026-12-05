@@ -1247,6 +1247,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       }
     }
 
+    # symbolic links, left out of the files as for GitHub above (#700)
+    gl_symlinks <- dplyr::bind_rows(lapply(names(gl_results), function(u) {
+      l <- gl_results[[u]]$links
+      if (NROW(l)) data.frame(repo_url = u, l)
+    }))
+    if (NROW(gl_symlinks)) symlinks <- dplyr::bind_rows(symlinks, gl_symlinks)
     good_gl_files <- Filter(Negate(is.null),
                             lapply(gl_results, \(r) if (!isTRUE(r$gated)) r$files else NULL))
     if (length(good_gl_files) > 0) {
@@ -3820,7 +3826,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # Files that do not belong in a repository, left out of `table`: paper_id,
     # repo_url, file_path, kind and severity ("problem" or "suggestion").
     useless_files = useless_files,
-    # Symbolic links of GitHub repositories, left out of `table` (#700):
+    # Symbolic links of GitHub and GitLab repositories, left out of `table`
+    # (#700):
     # repo_url, path, target (NA when it could not be read) and broken.
     symlinks = symlinks,
     # Private OSF projects and ResearchBox boxes whose files were read through

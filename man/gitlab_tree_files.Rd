@@ -20,6 +20,9 @@ download_url/size/type, or \code{NULL} when the tree could not be
 fetched}
 \item{\code{default_branch}}{character}
 \item{\code{license}}{character SPDX-style key (e.g. "mit"), or NA}
+\item{\code{links}}{data.frame of the symbolic links (path, target,
+broken), which are left out of \code{files}; \code{NULL} when there
+are none}
 }
 }
 \description{

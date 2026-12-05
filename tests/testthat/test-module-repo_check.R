@@ -1143,6 +1143,27 @@ test_that("a GitHub listing stored without the repository's description is asked
   expect_equal(n_calls, 2)
 }))
 
+test_that("repo_check reports the symbolic links of a GitLab repository (#700)", {
+  # gitlab_tree_files() returns them as `links`, as github_tree_files() does;
+  # repo_check read `links` for GitHub only
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    gitlab_tree_files = function(repo) {
+      list(gated = FALSE, reason = NA_character_, default_branch = "main", license = NA_character_,
+           files = data.frame(repo = repo, clean_repo = "a/b", name = "analysis.R", path = "analysis.R",
+                              download_url = "https://gitlab.com/a/b/-/raw/main/analysis.R",
+                              size = 10, type = "code"),
+           links = data.frame(path = "data.csv", target = "../big/data.csv", broken = TRUE))
+    }
+  )
+  paper <- test_paper(text = "Our code is at https://gitlab.com/a/b")
+  mo <- module_run(paper, "repo_check", references = FALSE)
+  expect_equal(mo$symlinks$path, "data.csv")
+  expect_equal(mo$symlinks$repo_url, "https://gitlab.com/a/b")
+  expect_equal(mo$table$file_path, "analysis.R")
+  expect_match(mo$report, "We left out 1 symbolic link", fixed = TRUE, all = FALSE)
+})
+
 test_that("repo_check reports why a ResearchBox box could not be downloaded", {
   # rbox_file_download() lists each box that failed in its "failed" attribute;
   # repo_check used to give every box the same reason when all of them failed
