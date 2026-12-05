@@ -245,85 +245,10 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  # handle list of links
-  if (is.data.frame(zenodo_url)) {
-    table <- zenodo_url
-    table$zenodo_url <- table[[id_col]]
-    # A caller passing zenodo_links()'s own output back in (the documented,
-    # normal usage) already has a zenodo_id column of its own; ids below
-    # recomputes it independently, and left joining ids onto a table that
-    # already has that name produces zenodo_id.x/.y suffixes instead of a
-    # plain zenodo_id column -- silently breaking the SECOND join further
-    # down (by = "zenodo_id"), which then errors with "must be present in
-    # the data" only on a dataset that isn't found (the valid_ids == 0
-    # early-return path never reaches that second join, which is why this
-    # went unnoticed: the crash needs an unfound dataset to surface, not
-    # just an already-parsed table). Dropped here so ids's own recomputed
-    # values are always what flows through, not stale/duplicated ones.
-    table$zenodo_id <- NULL
-  } else {
-    # as.character() BEFORE data.frame(), not after. Given a list of urls -- a
-    # list-column `repo_url` arriving here from repo_check(), say --
-    # data.frame(zenodo_url = <list>) does not create a `zenodo_url` column at
-    # all: it creates one column per list element, named after their values,
-    # and leaves `table$zenodo_url` NULL for everything below to trip over.
-    # Coercing first makes the column exist whatever shape arrives.
-    raw_urls <- unique(as.character(zenodo_url))
-    raw_urls <- raw_urls[!is.na(raw_urls)]
-    table <- data.frame(zenodo_url = raw_urls, stringsAsFactors = FALSE)
-  }
-
-  ids <- data.frame(
-    zenodo_url = table$zenodo_url,
-    zenodo_id = .zenodo_id(table$zenodo_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$zenodo_url), , drop = FALSE]
-  valid_ids <- unique(stats::na.omit(ids$zenodo_id))
-
-  if (length(valid_ids) == 0) {
-    ("No valid Zenodo links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "zenodo_url"))
-  }
-
-  # iterate over valid IDs
-  paste0(
-    "Starting Zenodo retrieval for ",
-    length(valid_ids), " file",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_ids))
-  i <- 0
-  while (i < length(valid_ids)) {
-    i <- i + 1
-    zid <- valid_ids[[i]]
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("zenodo", zid, need = "related") else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .zenodo_info(zid, pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("zenodo", zid, id_info[[i]])
-    }
-  }
-
-  info <- id_info |>
-    do.call(dplyr::bind_rows, args = _)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "zenodo_url") |>
-    dplyr::left_join(info, by = "zenodo_id", suffix = c("", ".zenodo"))
-
-  paste0("...Zenodo retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  .repo_info_table(zenodo_url, id_col, url_col = "zenodo_url", id_name = "zenodo_id",
+                   id_fun = .zenodo_id, fetch = .zenodo_info, label = "Zenodo",
+                   unit = "file", cache = cache, pb = pb, cache_host = "zenodo",
+                   need = "related")
 }
 
 # The frame .zenodo_info() returns for a record it could not read, with the

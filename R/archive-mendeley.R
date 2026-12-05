@@ -125,77 +125,9 @@ mendeley_info <- function(mendeley_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(mendeley_url)) {
-    table <- mendeley_url
-    table$mendeley_url <- table[[id_col]]
-    # A caller passing mendeley_links()'s own output back in (the
-    # documented, normal usage) already has a mendeley_id column of its
-    # own; ids below recomputes it independently, and left joining ids
-    # onto a table that already has that name produces mendeley_id.x/.y
-    # suffixes instead of a plain mendeley_id column -- silently breaking
-    # the SECOND join further down (by = "mendeley_id"), which then errors
-    # with "must be present in the data" only when a dataset isn't found
-    # (confirmed live 2026-09-19). Dropped here so ids's own recomputed
-    # values are always what flows through, never stale/duplicated ones.
-    # Same fix applied identically across every archive-*.R file sharing
-    # this table/ids/left_join shape (dataone, dataverse, dryad, figshare,
-    # reshare, zenodo).
-    table$mendeley_id <- NULL
-  } else {
-    # as.character() first: a list of links (a list column of a table) made
-    # data.frame() give one column per link, and the joins below stopped
-    raw_urls <- unique(as.character(mendeley_url))
-    raw_urls <- raw_urls[!is.na(raw_urls)]
-    table <- data.frame(mendeley_url = raw_urls)
-  }
-
-  ids <- data.frame(
-    mendeley_url = table$mendeley_url,
-    mendeley_id = .mendeley_id(table$mendeley_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$mendeley_url), , drop = FALSE]
-  valid_ids <- unique(stats::na.omit(ids$mendeley_id))
-
-  if (length(valid_ids) == 0) {
-    ("No valid Mendeley Data links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "mendeley_url"))
-  }
-
-  paste0(
-    "Starting Mendeley Data retrieval for ",
-    length(valid_ids), " dataset",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_ids))
-  for (i in seq_along(valid_ids)) {
-    id <- valid_ids[[i]]
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("mendeley", id) else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .mendeley_info(id, pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("mendeley", id, id_info[[i]])
-    }
-  }
-
-  info <- do.call(dplyr::bind_rows, id_info)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "mendeley_url") |>
-    dplyr::left_join(info, by = "mendeley_id", suffix = c("", ".mendeley"))
-
-  paste0("...Mendeley Data retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  .repo_info_table(mendeley_url, id_col, url_col = "mendeley_url", id_name = "mendeley_id",
+                   id_fun = .mendeley_id, fetch = .mendeley_info, label = "Mendeley Data",
+                   unit = "dataset", cache = cache, pb = pb, cache_host = "mendeley")
 }
 
 #' Retrieve info from one Mendeley Data dataset

@@ -262,77 +262,9 @@ reshare_info <- function(reshare_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(reshare_url)) {
-    table <- reshare_url
-    table$reshare_url <- table[[id_col]]
-    # A caller passing reshare_links()'s own output back in (the
-    # documented, normal usage) already has a reshare_id column of its
-    # own; ids below recomputes it independently, and left joining ids
-    # onto a table that already has that name produces reshare_id.x/.y
-    # suffixes instead of a plain reshare_id column -- silently breaking
-    # the SECOND join further down (by = "reshare_id"), which then errors
-    # with "must be present in the data" only when a dataset isn't found
-    # (confirmed live 2026-09-19). Dropped here so ids's own recomputed
-    # values are always what flows through, never stale/duplicated ones.
-    # Same fix applied identically across every archive-*.R file sharing
-    # this table/ids/left_join shape (dataone, dataverse, dryad, figshare,
-    # mendeley, zenodo).
-    table$reshare_id <- NULL
-  } else {
-    # as.character() first: a list of links (a list column of a table) made
-    # data.frame() give one column per link, and the joins below stopped
-    raw_urls <- unique(as.character(reshare_url))
-    raw_urls <- raw_urls[!is.na(raw_urls)]
-    table <- data.frame(reshare_url = raw_urls)
-  }
-
-  ids <- data.frame(
-    reshare_url = table$reshare_url,
-    reshare_id = .reshare_id(table$reshare_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$reshare_url), , drop = FALSE]
-  valid_ids <- unique(stats::na.omit(ids$reshare_id))
-
-  if (length(valid_ids) == 0) {
-    ("No valid ReShare links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "reshare_url"))
-  }
-
-  paste0(
-    "Starting ReShare retrieval for ",
-    length(valid_ids), " deposit",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_ids))
-  for (i in seq_along(valid_ids)) {
-    id <- valid_ids[[i]]
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("reshare", id) else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .reshare_info(id, pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("reshare", id, id_info[[i]])
-    }
-  }
-
-  info <- do.call(dplyr::bind_rows, id_info)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "reshare_url") |>
-    dplyr::left_join(info, by = "reshare_id", suffix = c("", ".reshare"))
-
-  paste0("...ReShare retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  .repo_info_table(reshare_url, id_col, url_col = "reshare_url", id_name = "reshare_id",
+                   id_fun = .reshare_id, fetch = .reshare_info, label = "ReShare",
+                   unit = "deposit", cache = cache, pb = pb, cache_host = "reshare")
 }
 
 #' Retrieve info from one ReShare deposit
