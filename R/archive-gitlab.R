@@ -353,12 +353,18 @@ gitlab_tree_files <- function(repo) {
                   default_branch = default_branch, license = license))
     }
     if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
-      if (page == 1L) {
-        return(list(gated = FALSE, reason = NA_character_,
+      # no answer, a server error, or a later page that fails says nothing
+      # about the files: not listed, rather than listed in part or as empty
+      if (page > 1L || is.null(tree_resp) ||
+          httr2::resp_status(tree_resp) >= 500) {
+        return(list(gated = TRUE,
+                    reason = "GitLab did not send the whole file list",
                     files = NULL, default_branch = default_branch,
                     license = license))
       }
-      break
+      return(list(gated = FALSE, reason = NA_character_,
+                  files = NULL, default_branch = default_branch,
+                  license = license))
     }
     page_entries <- httr2::resp_body_json(tree_resp)
     if (length(page_entries) == 0) break
