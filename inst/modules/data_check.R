@@ -3613,10 +3613,10 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   out
 }
 
-# Inspect one <table:table>. Walks rows/cells in document order, expanding the
-# repeat counters, and records for each populated cell its (row, col) position —
-# reconstructing the coordinates OOXML gives for free. Downstream logic then
-# matches .dv_excel_inspect_sheet() exactly.
+# Inspect one <table:table>. Takes all cells of the sheet at once, expands the
+# repeat counters, and works out for each cell its (row, col) position,
+# reconstructing the coordinates OOXML gives for free. The rules then match
+# .dv_excel_inspect_sheet() exactly.
 .dv_ods_inspect_sheet <- function(tbl, name, colored) {
   blank <- list(name = name, color_cells = 0L, merges = character(0),
                 empty_rows = 0L, empty_cols = 0L)
@@ -3624,103 +3624,73 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   rows <- xml2::xml_find_all(tbl, "./*[local-name()='table-row']")
   if (length(rows) == 0) return(blank)
 
-  int_attr <- function(node, a, default = 1L) {
-    v <- suppressWarnings(as.integer(xml2::xml_attr(node, a)))
-    if (is.na(v) || v < 1L) default else v
+  # a whole number of at least 1 from an attribute, else `default`
+  int_attr <- function(nodes, a, default = 1L) {
+    v <- suppressWarnings(as.integer(xml2::xml_attr(nodes, a)))
+    v[is.na(v) | v < 1L] <- default
+    v
   }
 
-  val_row <- integer(0); val_col <- integer(0)   # populated cell coordinates
-  seen_col <- integer(0)                          # every column that appears
-  color_cells <- 0L
-  merges <- character(0)
-  r <- 0L   # 1-based row cursor
+  # Every cell of the sheet in one query, with the row it is in. A query for
+  # each row and each cell took 100 seconds for 4,000 rows of 20 columns.
+  cell_xpath <- "./*[local-name()='table-cell' or local-name()='covered-table-cell']"
+  n_cells <- lengths(xml2::xml_find_all(rows, cell_xpath, flatten = FALSE))
+  cells <- xml2::xml_find_all(rows, cell_xpath)
+  if (length(cells) == 0) return(blank)
+  row_i <- rep(seq_along(rows), n_cells)
 
-  # A trailing run of empty rows is padding (LibreOffice writes rows out to the
-  # sheet limit, e.g. number-rows-repeated="1048570"); it is not data structure,
-  # and the empty-row count below only looks BETWEEN populated rows anyway.
-  for (ri in seq_along(rows)) {
-    row <- rows[[ri]]
-    rep_r <- int_attr(row, "number-rows-repeated")
-    cells <- xml2::xml_find_all(
-      row, "./*[local-name()='table-cell' or local-name()='covered-table-cell']")
+  rep_r <- int_attr(rows, "number-rows-repeated")
+  row_start <- cumsum(rep_r) - rep_r        # sheet rows above each <table-row>
 
-    cc <- 0L   # 1-based column cursor within this row
-    for (ci in seq_along(cells)) {
-      cell  <- cells[[ci]]
-      rep_c <- int_attr(cell, "number-columns-repeated")
-      # Populated = has a value type or any text content (matches the xlsx rule
-      # of "<v> or <is> present").
-      vt <- xml2::xml_attr(cell, "value-type")
-      txt <- trimws(xml2::xml_text(cell))
-      populated <- (!is.na(vt) && nzchar(vt)) || nzchar(txt)
+  rep_c <- int_attr(cells, "number-columns-repeated")
+  # Populated = has a value type or any text content (matches the xlsx rule
+  # of "<v> or <is> present").
+  vt <- xml2::xml_attr(cells, "value-type")
+  populated <- (!is.na(vt) & nzchar(vt)) | nzchar(trimws(xml2::xml_text(cells)))
+  # A huge repeat count on an EMPTY cell is right-padding to the sheet limit;
+  # it does not mean thousands of real columns.
+  span_c <- ifelse(populated, rep_c, pmin(rep_c, 1024L))
+  # columns left of each cell in its row
+  col_start <- as.integer(stats::ave(span_c, row_i, FUN = function(z) cumsum(z) - z))
 
-      # A huge repeat count on an EMPTY cell is right-padding to the sheet limit;
-      # it does not mean thousands of real columns. Only count padding runs when
-      # the cell actually holds something.
-      span_c <- if (populated) rep_c else min(rep_c, 1024L)
+  # A colour-filled cell counts, also when it is empty.
+  sn <- xml2::xml_attr(cells, "style-name")
+  is_col <- !is.na(sn) & sn %in% colored
+  color_cells <- as.integer(sum(span_c[is_col] * rep_r[row_i[is_col]]))
 
-      idx <- cc + seq_len(span_c)
-      seen_col <- c(seen_col, idx)
+  # Merge anchor: spans recorded on the cell that starts the range.
+  sc <- suppressWarnings(as.integer(xml2::xml_attr(cells, "number-columns-spanned")))
+  sr <- suppressWarnings(as.integer(xml2::xml_attr(cells, "number-rows-spanned")))
+  sc[is.na(sc)] <- 1L
+  sr[is.na(sr)] <- 1L
+  m <- which(sc > 1L | sr > 1L)
+  merges <- if (!length(m)) character(0) else sprintf(
+    "%s%d:%s%d",
+    .dv_ods_col_letter(col_start[m] + 1L), row_start[row_i[m]] + 1L,
+    .dv_ods_col_letter(col_start[m] + sc[m]), row_start[row_i[m]] + sr[m])
 
-      if (populated) {
-        # The same value repeated across `rep_c` columns occupies each of them.
-        for (rr in seq_len(rep_r)) {
-          val_row <- c(val_row, rep(r + rr, span_c))
-          val_col <- c(val_col, idx)
-        }
-        sn <- xml2::xml_attr(cell, "style-name")
-        if (!is.na(sn) && sn %in% colored)
-          color_cells <- color_cells + (span_c * rep_r)
-      } else {
-        sn <- xml2::xml_attr(cell, "style-name")
-        # A colour-filled but EMPTY cell still encodes information visually
-        # (a shaded block marking a group), so it counts — but only when the
-        # run is a plausible real range, not sheet-limit padding.
-        if (!is.na(sn) && sn %in% colored)
-          color_cells <- color_cells + (span_c * rep_r)
-      }
-
-      # Merge anchor: spans recorded on the cell that starts the range.
-      sc <- suppressWarnings(as.integer(
-        xml2::xml_attr(cell, "number-columns-spanned")))
-      sr <- suppressWarnings(as.integer(
-        xml2::xml_attr(cell, "number-rows-spanned")))
-      sc <- if (is.na(sc)) 1L else sc
-      sr <- if (is.na(sr)) 1L else sr
-      if (sc > 1L || sr > 1L) {
-        merges <- c(merges, sprintf(
-          "%s%d:%s%d",
-          .dv_ods_col_letter(cc + 1L), r + 1L,
-          .dv_ods_col_letter(cc + sc), r + sr))
-      }
-
-      cc <- cc + span_c
-    }
-    r <- r + rep_r
-  }
-
-  # Empty rows: blank rows BETWEEN the first and last populated row (identical
-  # rule to the xlsx path — trailing padding is not counted).
   empty_rows <- 0L
-  if (length(val_row) > 0) {
-    populated <- sort(unique(val_row))
-    if (length(populated) > 1)
-      empty_rows <- (max(populated) - min(populated) + 1L) - length(populated)
-  }
-
-  # Empty / unnamed columns: header is the first populated row; a column is
-  # problematic if it has no header value, or a header but nothing below it.
   empty_cols <- 0L
-  if (length(val_col) > 0) {
-    hdr_row  <- min(val_row)
-    hdr_cols <- unique(val_col[val_row == hdr_row])
-    body_cols <- unique(val_col[val_row > hdr_row])
-    # Only consider columns within the used range; padding beyond the last
-    # populated column is not a missing column.
-    all_cols <- unique(seen_col[seen_col <= max(val_col)])
-    blank_header   <- setdiff(all_cols, hdr_cols)
-    header_no_body <- setdiff(hdr_cols, body_cols)
-    empty_cols <- length(unique(c(blank_header, header_no_body)))
+  if (any(populated)) {
+    # the <table-row> elements that hold a value; each stands for rep_r rows
+    pop_rows <- sort(unique(row_i[populated]))
+    first <- pop_rows[1]
+    last <- pop_rows[length(pop_rows)]
+    # Empty rows: blank rows BETWEEN the first and last populated row.
+    n_pop <- sum(rep_r[pop_rows])
+    if (n_pop > 1)
+      empty_rows <- as.integer((row_start[last] + rep_r[last]) - row_start[first] - n_pop)
+
+    # Empty / unnamed columns: header is the first populated row; a column is
+    # problematic if it has no header value, or a header but nothing below it.
+    cols_of <- function(k) unique(rep(col_start[k], span_c[k]) + sequence(span_c[k]))
+    in_first <- populated & row_i == first
+    hdr_cols <- cols_of(which(in_first))
+    # a header <table-row> that is repeated is also the row below itself
+    body_cols <- cols_of(which(populated & (row_i > first | rep_r[first] > 1L)))
+    # every column up to the last populated one appears in the sheet
+    all_cols <- seq_len(max(col_start[populated] + span_c[populated]))
+    empty_cols <- length(unique(c(setdiff(all_cols, hdr_cols), setdiff(hdr_cols, body_cols))))
   }
 
   list(name = name, color_cells = color_cells, merges = merges,
