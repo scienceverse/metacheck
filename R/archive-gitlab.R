@@ -86,8 +86,13 @@ gitlab_links <- function(paper) {
     text_search(plusminus, return = "match") |>
     text_search(no_gitlab_regex, return = "match", perl = TRUE) |>
     dplyr::select(href = text, text_id, paper_id)
+  # as github_links() (#634): not "and/or", and not a name that is a number
+  # ("doi.org/10.5281", "488 nm/50 mW")
+  other_gl <- other_gl[!grepl("/[0-9.]+$", other_gl$href) &
+                         !grepl("^(?i:and/or)$", other_gl$href, perl = TRUE), ,
+                       drop = FALSE]
 
-  all_gl <- dplyr::bind_rows(found_gl, other_gl)
+  all_gl <-dplyr::bind_rows(found_gl, other_gl)
 
   return(all_gl)
 }

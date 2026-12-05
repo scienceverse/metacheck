@@ -186,6 +186,19 @@ test_that("gitlab_links finds a full link written in the text, once", {
                               "https://gitlab.com/other/analysis"))
 })
 
+test_that("gitlab_links does not take 'and/or' or a DOI prefix for a repository", {
+  # as github_links() (#634): repo_check asked GitLab for the project "and/or"
+  # and reported an invalid or inaccessible GitLab repository
+  paper <- test_paper(c(
+    "Our code is on GitLab and/or Zenodo, see https://doi.org/10.5281/zenodo.7002689 for it.",
+    "See our gitlab repo at my-group/my.project for the scripts.",
+    "All code is at https://gitlab.com/gitlab-org/gitlab-runner and nowhere else."
+  ))
+  obs <- gitlab_links(paper)
+  expect_setequal(obs$href, c("https://gitlab.com/gitlab-org/gitlab-runner",
+                              "my-group/my.project"))
+})
+
 # Fixed GitLab answers for a project with 150 files on two pages of the tree
 # listing; page `fail` answers with `status` instead. No request is sent.
 gitlab_two_pages <- function(fail = 0L, status = 502L, link = FALSE) {
