@@ -56,7 +56,6 @@
   "STATO:0000656" = "slope",
   "STATO:0000657" = "intercept",
   "STATO:0000562" = "standard error of estimate",
-  "STATO:0000550" = "log likelihood",
   "STATO:0000033" = "mode",
   "STATO:0000035" = "range",
   "STATO:0000068" = "skewness",
@@ -86,7 +85,8 @@
   "STATO:0000584" = "Wald statistic",
   # SPSS's "Model Fitting Criterion / -2 Log Likelihood". The underlying
   # quantity IS the log-likelihood; the "-2" is a display/reporting
-  # convention (deviance-scaled), not a different statistic.
+  # convention (deviance-scaled), not a different statistic. (Also the label
+  # of the plain "log-likelihood" key.)
   "STATO:0000550" = "log likelihood",
   # SPSS's Factor Analysis "% of Variance" column.
   "STATO:0000587" = "percentage of variance",
