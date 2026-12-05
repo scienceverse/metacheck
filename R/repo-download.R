@@ -2937,6 +2937,10 @@ download_repo_files <- function(files,
       archive_bytes <- .archive_size_estimate(listing, repo)
       if (.archive_worth_it(n_wanted, record_n, wanted_bytes, archive_bytes))
         return(NA_character_)
+      # a small archive is taken for any two or more files: one request for
+      # under 5 MB costs less than one request per file, and GitHub limits
+      # the number of requests per hour
+      if (n_wanted > 1L && isTRUE(archive_bytes <= 5 * mb)) return(NA_character_)
       sprintf("the archive holds %s files (%s MB) for %d wanted (%s MB)",
               format(record_n, big.mark = ","), format(round(archive_bytes / mb, 1)),
               n_wanted, format(round(wanted_bytes / mb, 1)))

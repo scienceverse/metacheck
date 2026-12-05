@@ -2056,6 +2056,17 @@ test_that("the archive of a whole repository is judged from its whole listing, n
   # most of a repository wanted: its archive
   run(small[1:15, ], small)
   expect_length(asked, 1)
+  # a few files wanted of a small repository (under 5 MB): its archive, one
+  # request and not one per file; one file alone is fetched by itself
+  run(small[1:3, ], small)
+  expect_equal(asked, "https://api.github.com/repos/lab/bigrepo-d11/zipball")
+  run(small[1, ], small)
+  expect_length(asked, 0)
+  # the same few files of a repository over 5 MB: one by one
+  mid <- small
+  mid$file_size[20] <- 6 * mb
+  run(mid[1:3, ], mid)
+  expect_length(asked, 0)
 
   # Dryad: 13 files wanted of a dataset of 1,000, which "dataset holds N
   # files for M wanted" was written for and could never say
