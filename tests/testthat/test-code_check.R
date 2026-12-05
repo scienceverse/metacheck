@@ -85,6 +85,11 @@ test_that("code_lang", {
   file_name <- character(0)
   obs <- code_lang(file_name)
   expect_equal(obs, character(0))
+
+  # all names are looked up at once; a missing name gives NA (K-10)
+  file_name <- c("dir/a.R", "b.py", "c", NA, "d.DO")
+  expect_equal(unname(code_lang(file_name)), c("R", "Python", NA, NA, "Stata"))
+  expect_equal(names(code_lang(file_name)), file_name)
 })
 
 test_that("code_lang recognizes Julia and NetLogo (issue #456)", {

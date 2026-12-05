@@ -350,11 +350,7 @@ code_read <- function(file_path) {
 #' file_name <- c("file.Rmd", "file.SAS", "file.r", "file.qmd", "file.txt")
 #' code_lang(file_name)
 code_lang <- function(file_name) {
-  if (length(file_name) > 1) {
-    return(sapply(file_name, code_lang))
-  } else if (length(file_name) == 0) {
-    return(character(0))
-  }
+  if (length(file_name) == 0) return(character(0))
 
   # a space at the end of a name ("analysis.R ", which Windows cannot even
   # store) hid the extension (#700)
@@ -377,17 +373,20 @@ code_lang <- function(file_name) {
   # R/data_check_helpers.R) -- name first, content decides. Python is the
   # fallback when the file cannot be read (a URL, not yet downloaded), since
   # it is by far the more common kernel.
-  if (ext == "ipynb") return(.ipynb_lang(file_name))
-
+  #
   # ".qmd" is Quarto, and (unlike ".Rmd") explicitly polyglot -- the extension
   # alone only gets us "a Quarto document", the same way ".ipynb" only gets us
   # "a notebook" above. .ext_registry's own code_lang column is NA for "qmd"
   # for exactly this reason; .qmd_lang() reads the declared/inferred engine
   # from the file when it is available locally (issue #180).
-  if (ext == "qmd") return(.qmd_lang(file_name))
-
+  #
+  # All names are looked up at once: one call of this function per name took
+  # 4.4 s for a listing of 20,000 files.
   lang <- .ext_registry$code_lang[match(ext, .ext_registry$ext)]
-  if (is.na(lang)) NA_character_ else lang
+  for (i in which(ext == "ipynb")) lang[i] <- .ipynb_lang(file_name[[i]])
+  for (i in which(ext == "qmd")) lang[i] <- .qmd_lang(file_name[[i]])
+  if (length(file_name) > 1) names(lang) <- file_name
+  lang
 }
 
 # Files inside a renv/ folder were written by the renv package, not by the
