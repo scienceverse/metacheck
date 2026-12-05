@@ -47,6 +47,21 @@ test_that("read - JATS: publication-type=\"article-journal\" is a journal articl
   expect_equal(p$bib$bib_type, "journal_article")
 })
 
+test_that("read - JATS: the older NLM citation-type is read as the publication type", {
+  ref <- function(attr) {
+    xml2::read_xml(sprintf(paste0(
+      '<ref id="r1"><citation %s><person-group person-group-type="author">',
+      '<name><surname>Smith</surname><given-names>J</given-names></name></person-group>',
+      '<article-title>A title</article-title><source>Psychological Science</source>',
+      '<year>2010</year></citation></ref>'), attr))
+  }
+  # a journal article without a volume: only the type says it is one
+  expect_match(.jats_bibl(ref('citation-type="journal"'), "b0"),
+               '<title level="j">Psychological Science</title>', fixed = TRUE)
+  expect_match(.jats_bibl(ref('publication-type="journal"'), "b0"),
+               '<title level="j">Psychological Science</title>', fixed = TRUE)
+})
+
 test_that("read - JATS", {
   p <- read(fmt("jats_cases.xml"))
   expect_true(.is_paper(p))

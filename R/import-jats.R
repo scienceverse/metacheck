@@ -786,9 +786,9 @@
 .jats_bibl <- function(ref, id) {
   cit <- .xml_first(ref, ".//element-citation | .//mixed-citation | .//citation | .//nlm-citation")
   if (inherits(cit, "xml_missing")) cit <- ref
-  ptype <- tolower(xml2::xml_attr(cit, "publication-type") %||%
-                     xml2::xml_attr(cit, "citation-type") %||% "")
-  if (is.na(ptype)) ptype <- ""
+  # "citation-type" is the attribute's name in the older NLM files
+  ptype <- tolower(xml2::xml_attr(cit, "publication-type") %NA%
+                     (xml2::xml_attr(cit, "citation-type") %NA% ""))
   one <- function(xpath) {
     n <- .xml_first(cit, xpath)
     if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
