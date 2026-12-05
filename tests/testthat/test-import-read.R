@@ -129,6 +129,23 @@ test_that("read - directory", {
   expect_true(paper_validate(papers[[3]]))
 })
 
+test_that("read - a file of another kind gives a warning; extensions in capitals are found in a folder", {
+  pdf <- withr::local_tempfile(fileext = ".pdf")
+  writeLines("%PDF-1.5", pdf)
+  expect_warning(papers <- read(pdf), "not a JSON, XML or DOCX file")
+  expect_equal(length(papers), 0)
+
+  dir <- withr::local_tempdir()
+  file.copy(demofile("xml"), file.path(dir, "PAPER.XML"))
+  paper <- read(dir)
+  expect_s3_class(paper, "scivrs_paper")
+
+  # the JSON file is read, not the XML file of the same name
+  file.copy(demofile("json"), file.path(dir, "PAPER.JSON"))
+  paper <- read(dir)
+  expect_s3_class(paper, "scivrs_paper")
+})
+
 test_that("a JSON file that is not a paper is refused with a clear message (#499)", {
   f <- withr::local_tempfile(fileext = ".json")
   for (txt in c("{}", "[]", '{"foo": 1}', '{"paper_id": ""}')) {

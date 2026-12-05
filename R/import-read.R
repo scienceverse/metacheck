@@ -31,6 +31,7 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     file_path <- list.files(dir_path,
                             pattern = "\\.(json|xml|docx)$",
                             recursive = recursive,
+                            ignore.case = TRUE,
                             full.names = TRUE)
   }
   if (length(file_path) == 0) {
@@ -39,9 +40,9 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   }
 
   # remove XML where same JSON and XML found
-  json <- grep("\\.json$", file_path, value = TRUE)
-  xml_dupes <- gsub("\\.json$", "\\.xml", json)
-  file_path <- setdiff(file_path, xml_dupes)
+  json <- grep("\\.json$", file_path, value = TRUE, ignore.case = TRUE)
+  xml_dupes <- tolower(sub("\\.json$", ".xml", json, ignore.case = TRUE))
+  file_path <- unique(file_path[!tolower(file_path) %in% xml_dupes])
 
   pb <- pb(length(file_path), "Loading :current/:total [:bar] (:what)")
   papers <- lapply(file_path, \(fp) {
@@ -53,6 +54,8 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
         .read_xml_fulltext(fp)
       } else if (grepl("\\.docx$", fp, ignore.case = TRUE)) {
         .docx_to_bibr12(fp)
+      } else {
+        stop("not a JSON, XML or DOCX file")
       }
     }, error = \(e) {
       logger("read", e$message)
