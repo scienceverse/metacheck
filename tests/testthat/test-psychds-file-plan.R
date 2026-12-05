@@ -132,3 +132,20 @@ test_that("psychds_file_plan gives targets every operating system can write (#55
   plan <- psychds_file_plan(s, FALSE)$table
   expect_false(any(grepl("[:*?\"<>|]", plan$target_path)))
 })
+
+test_that("psychds_file_plan leaves dataset_description.json and renv.lock at the top", {
+  # the repository's own description went to data/ and renv.lock to analysis/
+  paths <- c("dataset_description.json", "renv.lock", "raw.csv", "analysis.R",
+             "old/dataset_description.json")
+  s <- data.frame(paper_id = "p", file_name = basename(paths), file_path = paths,
+                  data_type = c("data", "code", "data", "code", "data"))
+  plan <- psychds_file_plan(s, FALSE)$table
+  expect_equal(plan$target_path[1:2], c("dataset_description.json", "renv.lock"))
+  expect_equal(plan$status[1:2], c("present", "present"))
+  expect_false(any(plan$convert[1:2]))
+  # one in a subfolder is not the dataset's own, and is placed as before
+  expect_equal(plan$target_path[5], "data/old/dataset_description.json")
+  # the other files are placed as they are without those two
+  rest <- psychds_file_plan(s[3:4, ], FALSE)$table
+  expect_equal(plan$target_path[3:4], rest$target_path)
+})
