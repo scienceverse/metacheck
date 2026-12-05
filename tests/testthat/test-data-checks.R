@@ -1112,6 +1112,24 @@ test_that("a file whose scale blocks are all below the item minimum is not count
   expect_false(grepl("in the 1 file that could be screened", report, fixed = TRUE))
 })
 
+test_that("data_check names straightliners without an id by their row number (#758)", {
+  skip_if_not_installed("careless")
+  llm_use(FALSE)
+  # Every straightliner has a missing id: grouping by id left them out, and
+  # data_check stopped ("invalid argument to unary operator"). Rows 51 and 53
+  # give the same answers, but are two people.
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  df <- make_careless_survey()
+  df <- rbind(df, df[51, ])
+  df$participant_id[c(51, 53)] <- NA
+  utils::write.csv(df, file.path(d, "data", "survey.csv"), row.names = FALSE)
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_setequal(mo$careless$respondent, c("row 51", "row 53"))
+  expect_true(all(mo$careless$max_longstring == 10))
+})
+
 # Space-separated .csv files (#479, #480) ----
 
 test_that(".csv_is_space_separated recognises a space-separated table only", {

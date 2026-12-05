@@ -27,7 +27,9 @@ utils::globalVariables(".data")
 
 # Run careless indices on one scale block and return the respondents that look
 # careless. `block` is a numeric data frame of items; `ids` is the identifier
-# column aligned to its rows (or row numbers).
+# column aligned to its rows (or row numbers). A row whose id is missing is
+# named by its row number ("row 61"): grouping by id left such a respondent
+# out, and rows that share a missing id are different people (#758).
 #
 # ONLY straightlining flags a respondent: a run of identical consecutive
 # answers covering at least 80% of the block's items. The IRV (SD of a
@@ -59,6 +61,9 @@ utils::globalVariables(".data")
 .dv_careless_block <- function(block, ids, scale, prefix) {
   block <- as.data.frame(lapply(block, function(x)
     suppressWarnings(as.numeric(as.character(x)))))
+  ids <- as.character(ids)
+  no_id <- is.na(ids) | !nzchar(trimws(ids))
+  ids[no_id] <- paste("row", which(no_id))
   # A file that repeats a person's answers on several rows (a log with one row
   # per trial, and the questionnaire on each) holds one response: each copy
   # was flagged, so one person was "flagged in 20 blocks" (#648, 5b3xh_v3:
@@ -172,6 +177,11 @@ utils::globalVariables(".data")
       stringsAsFactors = FALSE)
   })
   out <- dplyr::bind_rows(parts)
+  # split() leaves out a group whose id is missing; with only such rows there
+  # were no columns to order by, and data_check stopped (#758)
+  if (nrow(out) == 0)
+    return(stats::setNames(
+      data.frame(matrix(nrow = 0, ncol = length(cols0))), cols0))
   # Most-flagged first.
   out[order(-out$n_blocks_flagged, -out$max_longstring), , drop = FALSE]
 }

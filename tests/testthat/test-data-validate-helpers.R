@@ -66,3 +66,34 @@ test_that(".dv_ods_col_letter gives spreadsheet column letters", {
   expect_equal(vapply(c(1, 26, 27, 52, 703), .dv_ods_col_letter, character(1)),
                c("A", "Z", "AA", "AZ", "AAA"))
 })
+
+test_that(".dv_careless_by_respondent gives the empty table when every flagged row has a missing id (#758)", {
+  block_df <- data.frame(scale = "ugds (1-5, 19 items)", respondent = NA_character_,
+                         longstring = c(19, 19), irv = 0, reason = "straightlining",
+                         n_items = 19L, straight_cut = 16L, scale_range = "1-5",
+                         source_file = "s2.omv")
+  obs <- .dv_careless_by_respondent(block_df)
+  expect_equal(nrow(obs), 0)
+  expect_named(obs, c("respondent", "source_file", "n_blocks_flagged", "scales",
+                      "reasons", "max_longstring", "irv", "short_scale_only",
+                      "threshold"))
+})
+
+test_that(".dv_careless_block names a respondent without an id by the row number (#758)", {
+  skip_if_not_installed("careless")
+  set.seed(1)
+  block <- as.data.frame(matrix(sample(1:5, 40 * 8, replace = TRUE), nrow = 40))
+  # rows 5, 6 and 9 straightline with the same answers; 5 and 6 have no id,
+  # 9 an empty one
+  block[c(5, 6, 9), ] <- 3
+  ids <- as.character(1:40)
+  ids[c(5, 6)] <- NA
+  ids[9] <- ""
+  obs <- .dv_careless_block(block, ids, "1-5", "q")
+  expect_setequal(obs$respondent, c("row 5", "row 6", "row 9"))
+
+  # and they stay three respondents
+  obs$source_file <- "survey.csv"
+  by_resp <- .dv_careless_by_respondent(obs)
+  expect_setequal(by_resp$respondent, c("row 5", "row 6", "row 9"))
+})
