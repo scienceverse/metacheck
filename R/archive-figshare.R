@@ -273,25 +273,6 @@ figshare_links <- function(paper) {
 #' @returns a character vector of numeric article IDs
 #' @keywords internal
 .figshare_id <- function(figshare_url) {
-  if (length(figshare_url) == 0) {
-    return(character(0))
-  }
-
-  if (length(figshare_url) > 1) {
-    return(vapply(figshare_url, .figshare_id, character(1), USE.NAMES = FALSE))
-  }
-
-  # handle single figshare_url ----
-  figshare_url <- trimws(as.character(figshare_url))
-
-  if (is.na(figshare_url) || !nzchar(figshare_url)) {
-    return(NA_character_)
-  }
-
-  if (grepl("^[0-9]+$", figshare_url)) {
-    return(figshare_url)
-  }
-
   # A DOI carries the article id as its final segment, optionally followed by
   # a version (10.6084/m9.figshare.18093368.v1) -- the version is dropped, so
   # .figshare_id() always resolves to the latest version via the plain
@@ -365,6 +346,8 @@ figshare_links <- function(paper) {
   )
   host_regex <- .figshare_host_regex()
   patterns <- c(
+    # a bare id
+    "^([0-9]+)$",
     "10\\.6084/m9\\.figshare\\.([0-9]+)",
     paste0("(?:", host_regex, ")/articles/(?:dataset|[a-z]+)/[^/]+/([0-9]+)"),
     paste0("(?:", host_regex, ")/articles/[^/]+/([0-9]+)"),
@@ -388,15 +371,7 @@ figshare_links <- function(paper) {
     paste0("(?:", inst_prefix_regex, ")/(?:[a-z0-9]+[./])*([0-9]+)(?:\\.v[0-9]+)?(?:[^0-9a-z]|$)")
   )
 
-  for (pattern in patterns) {
-    match <- regexec(pattern, figshare_url, perl = TRUE, ignore.case = TRUE)
-    groups <- regmatches(figshare_url, match)[[1]]
-    if (length(groups) >= 2) {
-      return(groups[[2]])
-    }
-  }
-
-  return(NA_character_)
+  .id_from_patterns(figshare_url, patterns)
 }
 
 # DOI prefixes whose article id can NEVER be string-parsed from the

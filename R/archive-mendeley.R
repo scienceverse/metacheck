@@ -82,42 +82,17 @@ mendeley_links <- function(paper) {
 #' @returns a character vector of dataset IDs
 #' @keywords internal
 .mendeley_id <- function(mendeley_url) {
-  if (length(mendeley_url) == 0) {
-    return(character(0))
-  }
-
-  if (length(mendeley_url) > 1) {
-    return(vapply(mendeley_url, .mendeley_id, character(1), USE.NAMES = FALSE))
-  }
-
-  # handle single mendeley_url ----
-  mendeley_url <- trimws(as.character(mendeley_url))
-
-  if (is.na(mendeley_url) || !nzchar(mendeley_url)) {
-    return(NA_character_)
-  }
-
-  if (grepl("^[A-Za-z0-9]+$", mendeley_url)) {
-    return(mendeley_url)
-  }
-
   # The version suffix (DOI's trailing ".<n>", or the URL's trailing
   # "/<n>") is dropped -- see the file-level note above on why only the
   # current version's files can be listed at all.
   patterns <- c(
+    # a bare id
+    "^([A-Za-z0-9]+)$",
     "10\\.17632/([A-Za-z0-9]+)(?:\\.[0-9]+)?",
     "data\\.mendeley\\.com/datasets/([A-Za-z0-9]+)(?:/[0-9]+)?"
   )
 
-  for (pattern in patterns) {
-    match <- regexec(pattern, mendeley_url, perl = TRUE, ignore.case = TRUE)
-    groups <- regmatches(mendeley_url, match)[[1]]
-    if (length(groups) >= 2) {
-      return(groups[[2]])
-    }
-  }
-
-  return(NA_character_)
+  .id_from_patterns(mendeley_url, patterns)
 }
 
 #' Retrieve info from Mendeley Data by URL

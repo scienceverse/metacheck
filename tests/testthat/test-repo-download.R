@@ -2068,3 +2068,12 @@ test_that("the archive of a whole repository is judged from its whole listing, n
   expect_length(asked, 0)
   expect_match(msgs[1], "dataset holds 1000 files for 13 wanted", fixed = TRUE)
 })
+
+test_that(".id_from_patterns gives the first group of the first pattern that matches (A2-13)", {
+  patterns <- c("^([0-9]+)$", "example\\.org/a/([0-9]+)", "example\\.org/([a-z]+)")
+  x <- c("12", " 34 ", "https://EXAMPLE.org/a/56/x", "https://example.org/abc", "other", "", NA)
+  expect_equal(.id_from_patterns(x, patterns), c("12", "34", "56", "abc", NA, NA, NA))
+  expect_equal(.id_from_patterns(character(0), patterns), character(0))
+  expect_equal(.id_from_patterns(list("12", "other"), patterns), c("12", NA))
+  expect_equal(.id_from_patterns(factor("12"), patterns), "12")
+})

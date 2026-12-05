@@ -413,6 +413,24 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   omit
 }
 
+# The identifier in each link of `x`: the first bracketed group of the first
+# of `patterns` (regular expressions, tried in order, letter case ignored)
+# that matches. NA for a link no pattern matches, for "" and for NA. Works on
+# the whole vector at once; the .mendeley_id(), .researchdata4tu_id() and
+# .figshare_id() functions each had this loop and called themselves once per
+# link.
+.id_from_patterns <- function(x, patterns) {
+  x <- trimws(as.character(x))
+  out <- rep(NA_character_, length(x))
+  for (p in patterns) {
+    todo <- is.na(out) & !is.na(x) & nzchar(x)
+    if (!any(todo)) break
+    m <- regmatches(x[todo], regexec(p, x[todo], perl = TRUE, ignore.case = TRUE))
+    out[todo] <- vapply(m, \(g) if (length(g) >= 2) g[[2]] else NA_character_, character(1))
+  }
+  out
+}
+
 # A response's bytes, raw(0) for an empty body: resp_body_raw() refuses one
 # ("Can't retrieve empty body"), outside any tryCatch(), so one zero-byte file
 # stopped a whole *_file_download() (U36).

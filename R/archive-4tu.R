@@ -78,25 +78,6 @@ researchdata4tu_links <- function(paper) {
 #'   note at the top of this file)
 #' @keywords internal
 .researchdata4tu_id <- function(researchdata4tu_url) {
-  if (length(researchdata4tu_url) == 0) {
-    return(character(0))
-  }
-
-  if (length(researchdata4tu_url) > 1) {
-    return(vapply(researchdata4tu_url, .researchdata4tu_id, character(1), USE.NAMES = FALSE))
-  }
-
-  # handle single researchdata4tu_url ----
-  researchdata4tu_url <- trimws(as.character(researchdata4tu_url))
-
-  if (is.na(researchdata4tu_url) || !nzchar(researchdata4tu_url)) {
-    return(NA_character_)
-  }
-
-  if (grepl("^[0-9]+$", researchdata4tu_url)) {
-    return(researchdata4tu_url)
-  }
-
   # A DOI's numeric segment is the article id (see note at top of file); the
   # version suffix is dropped, matching .figshare_id()'s treatment of
   # Figshare's identical ".v<n>" suffix. Some DOIs have no numeric id at all,
@@ -110,6 +91,8 @@ researchdata4tu_links <- function(paper) {
   # be the short form ("articles/_/<id>/<version>") or name any item type
   # ("articles/software/<title>/<id>"); only "dataset" gave an id (U156).
   patterns <- c(
+    # a bare id
+    "^([0-9]+)$",
     "10\\.4121/uuid:([0-9a-f-]{36})",
     "10\\.4121/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     "^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
@@ -118,15 +101,7 @@ researchdata4tu_links <- function(paper) {
     "data\\.4tu\\.nl/articles/(?:_/|[^/]+/[^/]+/)?([0-9]+)"
   )
 
-  for (pattern in patterns) {
-    match <- regexec(pattern, researchdata4tu_url, perl = TRUE, ignore.case = TRUE)
-    groups <- regmatches(researchdata4tu_url, match)[[1]]
-    if (length(groups) >= 2) {
-      return(groups[[2]])
-    }
-  }
-
-  return(NA_character_)
+  .id_from_patterns(researchdata4tu_url, patterns)
 }
 
 # A uuid from a "uuid:"-labelled DOI is NOT an id data.4tu.nl's
