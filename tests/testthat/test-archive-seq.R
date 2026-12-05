@@ -80,10 +80,13 @@ test_that("repo_check lists the authors' own archive deposits and does not check
   skip_on_cran()
   p <- test_paper(text = "All RNA-seq raw data generated in this study have been deposited to NCBI under BioProject ID PRJNA770129.")
   mo <- module_run(p, "repo_check")
+  # an archive that did not answer during the run is not a fault here: the
+  # deposit is then listed without its title and run count
+  rep <- paste(unlist(mo$report), collapse = "\n")
+  skip_if(!grepl("runs", rep, fixed = TRUE), "the archive did not answer")
   expect_equal(mo$summary_table$archive_own_n, 1L)
   expect_equal(mo$summary_table$repo_n, 0L)
   expect_equal(mo$traffic_light, "na")
-  rep <- paste(unlist(mo$report), collapse = "\n")
   expect_match(rep, "#### Sequence and expression archives", fixed = TRUE)
   expect_match(rep, "67 runs", fixed = TRUE)
   expect_no_match(rep, "without READMEs", fixed = TRUE)
