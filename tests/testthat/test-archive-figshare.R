@@ -185,12 +185,35 @@ test_that(".figshare_project_id", {
 })
 
 
-test_that(".figshare_project_articles lists a real project's articles", {
-  expect_true(is.function(metacheck:::.figshare_project_articles))
+test_that(".figshare_group_articles asks the project or the collection address, page after page (A2-14)", local({
+  asked <- character(0)
+  local_mocked_bindings(.batch_query = function(urls, ...) {
+    asked <<- c(asked, urls)
+    n <- if (grepl("page=1&", urls, fixed = TRUE)) 100 else 2
+    first <- if (grepl("page=1&", urls, fixed = TRUE)) 0 else 100
+    list(httr2::response_json(body = lapply(first + seq_len(n), \(i) list(id = i))))
+  })
+  expect_equal(.figshare_group_articles("project", "7"), as.character(1:102))
+  expect_equal(.figshare_group_articles("collection", "8", host = "data.4tu.nl"),
+               as.character(1:102))
+  expect_equal(asked, c(
+    "https://api.figshare.com/v2/projects/7/articles?page=1&page_size=100",
+    "https://api.figshare.com/v2/projects/7/articles?page=2&page_size=100",
+    "https://data.4tu.nl/v2/collections/8/articles?page=1&page_size=100",
+    "https://data.4tu.nl/v2/collections/8/articles?page=2&page_size=100"))
+
+  local_mocked_bindings(.batch_query = function(urls, ...) list(NULL))
+  expect_warning(ids <- .figshare_group_articles("collection", "9"),
+                 "Figshare collection 9 could not be found on api.figshare.com")
+  expect_equal(ids, character(0))
+}))
+
+test_that(".figshare_group_articles lists a real project's articles", {
+  expect_true(is.function(metacheck:::.figshare_group_articles))
 
   # PERICLES Heritage values project, verified live 2026-08-30 to hold 8
   # articles via GET https://api.figshare.com/v2/projects/133332/articles
-  article_ids <- .figshare_project_articles("133332")
+  article_ids <- .figshare_group_articles("project", "133332")
 
   expect_true(length(article_ids) >= 1)
   expect_true(all(grepl("^[0-9]+$", article_ids)))

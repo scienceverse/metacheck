@@ -493,7 +493,7 @@ figshare_links <- function(paper) {
 # id are different resource types on different API paths -- an article id
 # from .figshare_id() is used directly as .../v2/articles/{id}, while a
 # project id needs .../v2/projects/{id}/articles first to find the article
-# ids it actually contains (see .figshare_project_articles()). Conflating
+# ids it actually contains (see .figshare_group_articles()). Conflating
 # the two would silently 404 (or worse, alias onto an unrelated article that
 # happens to share the same numeric id) rather than erroring clearly.
 .figshare_project_id <- function(figshare_url) {
@@ -519,16 +519,17 @@ figshare_links <- function(paper) {
   NA_character_
 }
 
-# List the article ids a Figshare PROJECT contains, via the public
-# GET /v2/projects/{id}/articles endpoint (verified live 2026-08-30, and
-# documented as a "Public endpoints" entry not requiring authentication --
-# https://docs.figshare.com/old_docs/api/projects/ -- unlike the
-# /v2/account/projects/ family, which is for a signed-in user's OWN
-# projects). Paginated at page_size=100; a project bundling more than that
-# many articles is realistically rare for a single paper's supplementary
-# data, but the loop still follows pagination properly rather than assuming
-# one page is always enough.
-.figshare_project_articles <- function(project_id, host = "api.figshare.com", pb = NULL) {
+# List the article ids a Figshare PROJECT or COLLECTION contains (`kind` is
+# "project" or "collection"), via the public GET /v2/projects/{id}/articles
+# and /v2/collections/{id}/articles endpoints (verified live 2026-08-30 and
+# 2026-09-29, and documented as "Public endpoints" not requiring
+# authentication -- https://docs.figshare.com/old_docs/api/projects/ --
+# unlike the /v2/account/projects/ family, which is for a signed-in user's
+# OWN projects). Paginated at page_size=100; a project bundling more than
+# that many articles is realistically rare for a single paper's
+# supplementary data, but the loop still follows pagination properly rather
+# than assuming one page is always enough.
+.figshare_group_articles <- function(kind, group_id, host = "api.figshare.com", pb = NULL) {
   if (is.null(pb)) {
     pb <- pb(NA, "(:spin) :what")
     on.exit(pb$terminate())
@@ -537,13 +538,13 @@ figshare_links <- function(paper) {
   all_ids <- character(0)
   page <- 1L
   repeat {
-    api_url <- sprintf("https://%s/v2/projects/%s/articles?page=%d&page_size=100",
-                       host, project_id, page)
+    api_url <- sprintf("https://%s/v2/%ss/%s/articles?page=%d&page_size=100",
+                       host, kind, group_id, page)
     resp <- .batch_query(api_url, msg = NULL,
                          req_func = \(req) .figshare_headers(req, host = host))[[1]]
     if (is.null(resp) || httr2::resp_status(resp) != 200) {
       if (length(all_ids) == 0) {
-        warning("Figshare project ", project_id, " could not be found on ", host,
+        warning("Figshare ", kind, " ", group_id, " could not be found on ", host,
                 call. = FALSE)
       }
       break
@@ -610,43 +611,6 @@ figshare_links <- function(paper) {
   if (length(doi_groups) >= 2) return(doi_groups[[2]])
 
   NA_character_
-}
-
-# List the article ids a Figshare COLLECTION contains, via the public GET
-# /v2/collections/{id}/articles endpoint (confirmed live 2026-09-29, same
-# "Public endpoints" family as /v2/projects/{id}/articles -- no
-# authentication needed). Mirrors .figshare_project_articles() exactly,
-# including its pagination handling.
-.figshare_collection_articles <- function(collection_id, host = "api.figshare.com", pb = NULL) {
-  if (is.null(pb)) {
-    pb <- pb(NA, "(:spin) :what")
-    on.exit(pb$terminate())
-  }
-
-  all_ids <- character(0)
-  page <- 1L
-  repeat {
-    api_url <- sprintf("https://%s/v2/collections/%s/articles?page=%d&page_size=100",
-                       host, collection_id, page)
-    resp <- .batch_query(api_url, msg = NULL,
-                         req_func = \(req) .figshare_headers(req, host = host))[[1]]
-    if (is.null(resp) || httr2::resp_status(resp) != 200) {
-      if (length(all_ids) == 0) {
-        warning("Figshare collection ", collection_id, " could not be found on ", host,
-                call. = FALSE)
-      }
-      break
-    }
-    rec <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
-    if (is.null(rec) || length(rec) == 0) break
-
-    ids <- vapply(rec, function(a) as.character(a$id %empty_or% NA_character_), character(1))
-    all_ids <- c(all_ids, ids[!is.na(ids)])
-
-    if (length(rec) < 100) break   # last page
-    page <- page + 1L
-  }
-  unique(all_ids)
 }
 
 #' Retrieve info from Figshare by URL
@@ -731,7 +695,7 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     has_project <- !is.na(project_ids)
     if (any(has_project)) {
       project_rows <- Map(function(url, proj_id) {
-        article_ids <- .figshare_project_articles(proj_id, host = host, pb = pb)
+        article_ids <- .figshare_group_articles("project", proj_id, host = host, pb = pb)
         if (length(article_ids) == 0) return(NULL)
         data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
       }, project_urls[has_project], project_ids[has_project])
@@ -760,7 +724,7 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     has_collection <- !is.na(collection_ids)
     if (any(has_collection)) {
       collection_rows <- Map(function(url, coll_id) {
-        article_ids <- .figshare_collection_articles(coll_id, host = host, pb = pb)
+        article_ids <- .figshare_group_articles("collection", coll_id, host = host, pb = pb)
         if (length(article_ids) == 0) return(NULL)
         data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
       }, collection_urls[has_collection], collection_ids[has_collection])
