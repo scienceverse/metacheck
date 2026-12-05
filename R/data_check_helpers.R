@@ -2862,54 +2862,15 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         if (!requireNamespace("readxl", quietly = TRUE))
           stop("The 'readxl' package is required to read Excel files.")
         if (!.xls_readable(path)) return(NULL)   # crashes the reader (see .xls_readable())
-        xpath <- .xlsx_safe_path(path)           # cells that crash readxl (see .xlsx_safe_path())
-        nmax <- if (is.finite(n_rows)) n_rows else Inf
-        # Suppress readxl's per-cell type-guess warnings ("Expecting numeric ...
-        # got a date"): a mixed column can emit one per row (hundreds on a wide
-        # sheet). We re-classify column types ourselves via data_col_type(), so
-        # readxl's guess is not relied upon.
-        # .name_repair = "unique_quiet": readxl still renames blank/duplicate
-        # headers (...1, K...3, ...) -- we handle names ourselves -- but without printing
-        # the "New names:" message on every such sheet.
-        df <- suppressWarnings(as.data.frame(
-          readxl::read_excel(xpath, sheet = sheet %||% 1L, n_max = nmax,
-                              .name_repair = "unique_quiet")))
-        if (!is.null(df) && data_check_is_qualtrics(df))
-          df <- data_strip_qualtrics_header(df)
-        # A mis-placed header (banner / blank / units / repeated-label row above the
-        # real header). Read the first few rows WITHOUT a header (col_names = FALSE)
-        # as the scan window so the detector sees the row readxl swallowed as the
-        # header, then RE-READ the sheet with skip = k so readxl re-infers column
-        # types natively rather than coercing character back to numeric. Falls back
-        # to in-memory promotion if the re-read fails.
-        if (!is.null(df) && ncol(df) > 1) {
-          raw <- tryCatch(.utf8_repair_df(as.data.frame(suppressWarnings(
-                   readxl::read_excel(xpath, sheet = sheet %||% 1L,
-                     col_names = FALSE, n_max = 6L,
-                     col_types = "text", .name_repair = "minimal")))),
-                 error = function(e) NULL)
-          if (!is.null(raw) && nrow(raw) >= 2) {
-            raw_rows <- lapply(seq_len(nrow(raw)),
-                               function(i) as.character(raw[i, , drop = TRUE]))
-            prom <- data_promote_header_row(df, raw_rows = raw_rows)
-            if (prom$promoted > 0L) {
-              k <- prom$promoted
-              nmax2 <- if (is.finite(nmax)) nmax + k else Inf
-              reread <- tryCatch(suppressWarnings(as.data.frame(
-                readxl::read_excel(xpath, sheet = sheet %||% 1L, skip = k,
-                                   n_max = nmax2, .name_repair = "unique_quiet"))),
-                error = function(e) NULL)
-              df <- if (!is.null(reread) && ncol(reread) > 0) reread else prom$df
-            }
-          }
-        }
-        df
+        # (.xlsx_safe_path(): without the cells that crash readxl)
+        .read_sheet_head(readxl::read_excel, .xlsx_safe_path(path), n_rows,
+                         sheet, text_types = "text")
       },
       ods = , fods = {
         # OpenDocument spreadsheet -- LibreOffice/OpenOffice's native format, and
         # the default for anyone not using Excel. Structurally the same as .xlsx
-        # (sheets of rows with a header row), so this mirrors the xlsx branch
-        # above step for step; only the reader differs.
+        # (sheets of rows with a header row), so it is read by the same steps;
+        # only the reader differs.
         #
         # readODS is in Suggests (not Imports): a missing package returns NULL
         # rather than stopping, so the file is reported as unreadable and the
@@ -2917,40 +2878,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         # reachable through the same optional-dependency policy but is far more
         # commonly installed; returning NULL here keeps .ods degradation soft.)
         if (!requireNamespace("readODS", quietly = TRUE)) return(NULL)
-        nmax <- if (is.finite(n_rows)) n_rows else Inf
-        # A fixed `range=` is deliberately NOT used in this branch: it silently
-        # truncates wide sheets to the named column bound (a 30-column sheet read
-        # with range "A1:Z6" comes back with 26). `n_max` caps rows only, which
-        # is what we want.
-        df <- suppressWarnings(as.data.frame(
-          readODS::read_ods(path, sheet = sheet %||% 1L, n_max = nmax,
-                            .name_repair = "unique_quiet")))
-        if (!is.null(df) && data_check_is_qualtrics(df))
-          df <- data_strip_qualtrics_header(df)
-        # Mis-placed header, exactly as for .xlsx: scan the first rows WITHOUT a
-        # header so the detector sees the row the reader swallowed, then re-read
-        # with skip = k so column types are re-inferred natively.
-        if (!is.null(df) && ncol(df) > 1) {
-          raw <- tryCatch(.utf8_repair_df(as.data.frame(suppressWarnings(
-                   readODS::read_ods(path, sheet = sheet %||% 1L, col_names = FALSE,
-                     n_max = 6L, col_types = NA, .name_repair = "minimal")))),
-                 error = function(e) NULL)
-          if (!is.null(raw) && nrow(raw) >= 2) {
-            raw_rows <- lapply(seq_len(nrow(raw)),
-                               function(i) as.character(raw[i, , drop = TRUE]))
-            prom <- data_promote_header_row(df, raw_rows = raw_rows)
-            if (prom$promoted > 0L) {
-              k <- prom$promoted
-              nmax2 <- if (is.finite(nmax)) nmax + k else Inf
-              reread <- tryCatch(suppressWarnings(as.data.frame(
-                readODS::read_ods(path, sheet = sheet %||% 1L, skip = k, n_max = nmax2,
-                                  .name_repair = "unique_quiet"))),
-                error = function(e) NULL)
-              df <- if (!is.null(reread) && ncol(reread) > 0) reread else prom$df
-            }
-          }
-        }
-        df
+        .read_sheet_head(readODS::read_ods, path, n_rows, sheet, text_types = NA)
       },
       sav = , dta = , sas7bdat = , por = {
         if (!requireNamespace("haven", quietly = TRUE))
@@ -3017,6 +2945,52 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     warning("Could not read ", basename(path), ": ", conditionMessage(e))
     NULL
   })
+}
+
+# The first `n_rows` rows of one sheet of a spreadsheet, for data_read_head().
+# `read` is readxl::read_excel or readODS::read_ods, which take the same
+# arguments; `text_types` is the `col_types` value with which that function
+# reads every cell as text.
+.read_sheet_head <- function(read, path, n_rows, sheet, text_types) {
+  nmax <- if (is.finite(n_rows)) n_rows else Inf
+  sheet <- sheet %||% 1L
+  # Suppress the reader's per-cell type-guess warnings ("Expecting numeric ...
+  # got a date"): a mixed column can emit one per row (hundreds on a wide
+  # sheet). We re-classify column types ourselves via data_col_type(), so
+  # the reader's guess is not relied upon.
+  # .name_repair = "unique_quiet": blank/duplicate headers are still renamed
+  # (...1, K...3, ...) -- we handle names ourselves -- but without printing
+  # the "New names:" message on every such sheet.
+  # A fixed `range=` is deliberately NOT used: it silently truncates wide
+  # sheets to the named column bound (a 30-column sheet read with range
+  # "A1:Z6" comes back with 26). `n_max` caps rows only, which is what we want.
+  df <- suppressWarnings(as.data.frame(
+    read(path, sheet = sheet, n_max = nmax, .name_repair = "unique_quiet")))
+  if (!is.null(df) && data_check_is_qualtrics(df))
+    df <- data_strip_qualtrics_header(df)
+  if (is.null(df) || ncol(df) <= 1) return(df)
+  # A mis-placed header (banner / blank / units / repeated-label row above the
+  # real header). Read the first few rows WITHOUT a header (col_names = FALSE)
+  # as the scan window so the detector sees the row the reader swallowed as
+  # the header, then RE-READ the sheet with skip = k so the reader re-infers
+  # column types natively rather than coercing character back to numeric.
+  # Falls back to in-memory promotion if the re-read fails.
+  raw <- tryCatch(.utf8_repair_df(as.data.frame(suppressWarnings(
+           read(path, sheet = sheet, col_names = FALSE, n_max = 6L,
+                col_types = text_types, .name_repair = "minimal")))),
+         error = function(e) NULL)
+  if (is.null(raw) || nrow(raw) < 2) return(df)
+  raw_rows <- lapply(seq_len(nrow(raw)),
+                     function(i) as.character(raw[i, , drop = TRUE]))
+  prom <- data_promote_header_row(df, raw_rows = raw_rows)
+  if (prom$promoted == 0L) return(df)
+  k <- prom$promoted
+  reread <- tryCatch(suppressWarnings(as.data.frame(
+    read(path, sheet = sheet, skip = k,
+         n_max = if (is.finite(nmax)) nmax + k else Inf,
+         .name_repair = "unique_quiet"))),
+    error = function(e) NULL)
+  if (!is.null(reread) && ncol(reread) > 0) reread else prom$df
 }
 
 # Whether an .rds file is really an R workspace, made with save() rather than
@@ -8317,25 +8291,26 @@ data_check_is_psychopy <- function(df) {
 # be read as a 3-item accuracy battery. A real trial-level battery is long.
 .task_acc_min_items <- 8L
 
-.detect_accuracy_blocks <- function(df, min_items = .task_acc_min_items) {
+# The runs of adjacent columns that are items by `is_item` and share a name
+# prefix (see .scale_name_prefix()), as a list of integer column-index
+# vectors, one per run of at least `min_items` columns. A column that is not
+# an item, or a change of prefix, ends a run. For .detect_scale_blocks() and
+# .detect_accuracy_blocks(), which were the same loop written twice.
+.detect_item_blocks <- function(df, is_item, min_items) {
   if (is.null(df) || !is.data.frame(df) || ncol(df) == 0) return(list())
-  ok <- vapply(df, .is_accuracy_item, logical(1))
-  nm <- names(df)
-  blocks <- list(); start <- NA_integer_; cur_pre <- NA_character_
-  flush <- function(endi) {
-    if (!is.na(start) && (endi - start + 1L) >= min_items)
-      blocks[[length(blocks) + 1L]] <<- seq.int(start, endi)
-    start <<- NA_integer_; cur_pre <<- NA_character_
-  }
-  for (i in seq_along(nm)) {
-    if (!ok[[i]]) { flush(i - 1L); next }
-    pre <- .scale_name_prefix(nm[[i]])
-    if (is.na(start)) { start <- i; cur_pre <- pre; next }
-    if (!identical(pre, cur_pre)) { flush(i - 1L); start <- i; cur_pre <- pre }
-  }
-  flush(length(nm))
-  blocks
+  ok <- vapply(df, is_item, logical(1))
+  # a prefix only for item columns; a run ends where the prefix changes
+  pre <- ifelse(ok, .scale_name_prefix(names(df)), NA_character_)
+  run <- cumsum(c(TRUE, pre[-1] != pre[-length(pre)] | is.na(pre[-1]) |
+                    is.na(pre[-length(pre)])))
+  blocks <- split(seq_along(pre), run)
+  blocks <- blocks[vapply(blocks, function(b)
+    !is.na(pre[b[1]]) && length(b) >= min_items, logical(1))]
+  unname(blocks)
 }
+
+.detect_accuracy_blocks <- function(df, min_items = .task_acc_min_items)
+  .detect_item_blocks(df, .is_accuracy_item, min_items)
 
 # Does `df` look like task data at all? TRUE when it has an RT or accuracy
 # column, or an accuracy block. Used to decide whether to run the task matcher
@@ -8370,27 +8345,8 @@ data_check_is_psychopy <- function(df) {
 # one per block of at least `min_items` items. Scales are assumed contiguous
 # (holds for typical survey exports, Q1_1, Q1_2, ...); a prefix change or a
 # non-Likert column breaks a run.
-.detect_scale_blocks <- function(df, min_items = .scale_min_items) {
-  ok <- vapply(df, .is_likert_item, logical(1))
-  nm <- names(df)
-  blocks <- list(); start <- NA_integer_; cur_pre <- NA_character_
-  flush <- function(endi) {
-    if (is.na(start)) return(invisible())
-    if (endi - start + 1L >= min_items)
-      blocks[[length(blocks) + 1L]] <<- seq.int(start, endi)
-  }
-  for (j in seq_along(ok)) {
-    p <- if (isTRUE(ok[[j]])) .scale_name_prefix(nm[[j]]) else NA_character_
-    same <- !is.na(p) && identical(p, cur_pre)
-    if (!same) {
-      flush(j - 1L)
-      cur_pre <- p
-      start <- if (!is.na(p)) j else NA_integer_
-    }
-  }
-  flush(length(ok))
-  blocks
-}
+.detect_scale_blocks <- function(df, min_items = .scale_min_items)
+  .detect_item_blocks(df, .is_likert_item, min_items)
 
 # Is a prefix group a RATING-LIKE block, judged from data_check's per-column
 # statistics (no file re-read)? This is broader than `.detect_scale_blocks`,

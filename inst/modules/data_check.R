@@ -260,18 +260,10 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # Resolve a usable paper_id: the info table (used by paper_id()) may be empty
   # for papers built without full metadata, so fall back to the files table's
-  # paper_id and then the paper object's own id.
-  .pid <- function(files = NULL) {
-    id <- paper_id(paper)
-    if (length(id) == 0 && !is.null(files) && "paper_id" %in% names(files))
-      id <- unique(files$paper_id)
-    if (length(id) == 0) id <- paper$paper_id %||% NA_character_
-    id[[1]]
-  }
-  # Same fallback chain as .pid(), but returns every paper's id (a paperlist
-  # batch has more than one) instead of collapsing to the first -- used where
-  # `files` cannot say which papers it covers (the zero-files manifest below),
-  # so a manifest still gets written for every paper, not just paper_id[[1]].
+  # paper_id and then the paper object's own id. Returns every paper's id (a
+  # paperlist batch has more than one) -- used where `files` cannot say which
+  # papers it covers (the zero-files manifest below), so a manifest still gets
+  # written for every paper, not just paper_id[[1]].
   .pids_all <- function(files = NULL) {
     id <- paper_id(paper)
     if (length(id) == 0 && !is.null(files) && "paper_id" %in% names(files))
@@ -279,6 +271,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (length(id) == 0) id <- paper$paper_id %||% NA_character_
     id
   }
+  # The same, collapsed to the first paper's id.
+  .pid <- function(files = NULL) .pids_all(files)[[1]]
 
   # ── 1. Get the file list from repo_check ────────────────────────────────────
   all_files <- get_prev_outputs("repo_check", "table")
