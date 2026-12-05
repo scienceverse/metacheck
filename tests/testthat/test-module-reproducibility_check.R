@@ -169,6 +169,15 @@ test_that("static analysis: Stata .do with no data or output names the gap expli
   expect_match(paste(mo$report, collapse = "\n"), "Stata code without data or output")
 })
 
+test_that("static analysis: code in another language is not said to have a section when it has none", {
+  d <- withr::local_tempdir()
+  writeLines(c("x = 1", "println(x)"), file.path(d, "analysis.jl"))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, local_only = TRUE))
+  expect_match(mo$summary_text, "1 code file in other languages; this phase only runs R and Python code.",
+               fixed = TRUE)
+  expect_no_match(mo$summary_text, "see the section", fixed = TRUE)
+})
+
 test_that("static analysis: byte-identical duplicate mirrors are only run once", {
   paper <- test_paper()
   code_tbl <- dplyr::bind_rows(

@@ -189,7 +189,7 @@
 #' @param paper a paper object or paperlist object, or NULL to check local files
 #'   only (see [test_paper()])
 #' @param local_path optional path to a local directory, passed through to
-#'   `data_check` / `repo_check` when their output is not already available
+#'   `data_check` / `code_check` when their output is not already available
 #' @param local_only if TRUE, skip online repository lookups (see `repo_check`)
 #' @param model the LLM model name used only when `llm_use(TRUE)` (passed to the
 #'   upstream modules whose study grouping the path rewrite relies on)
@@ -311,13 +311,15 @@
 #'   re-downloaded. If `FALSE` (the default), downloads go to a temporary
 #'   directory discarded when the R session ends — nothing accumulates on
 #'   disk. Only takes effect when `data_check`/`code_check` have not already
-#'   been run for this paper (see the chained-output note above); if you ran
-#'   them yourself first, set `cache` there instead.
+#'   been run for this paper (their output is reused when this module comes
+#'   after them in a chain of `module_run()` calls or in `report()`); if you
+#'   ran them yourself first, set `cache` there instead.
 #' @param download,skip_types,peek_zips,max_file_size,max_download_size
 #'   forwarded to the internal `data_check` run, with the same defaults
 #'   `data_check` itself uses — see `data_check`'s own docs for what each
 #'   controls. Only takes effect when `data_check` has not already been run
-#'   for this paper (see the chained-output note above); if you ran it
+#'   for this paper (its output is reused when this module comes after it in a
+#'   chain of `module_run()` calls or in `report()`); if you ran it
 #'   yourself first with different arguments, that run's file set is reused
 #'   as-is. Matching these to whatever built a paper's on-disk archive matters
 #'   for more than just speed: `data_check`'s LLM-refined column/file
@@ -326,11 +328,17 @@
 #'   different `download`/`peek_zips`/etc. here silently produces a different
 #'   file set, and so a cache miss, even for an identical paper and an
 #'   identical underlying question.
+#' @param skip_on_api_limit if `TRUE`, a download that the repository refuses
+#'   because its request limit is used up (a 429 with a confirmed
+#'   rate-limit signal, e.g. Dryad's daily quota) skips that file instead of
+#'   waiting for the limit to end. Default `FALSE` (wait). Forwarded to the
+#'   internal `data_check`/`code_check` runs and used for the files this
+#'   module fetches itself; see [download_repo_files()].
 #' @param tables_dir optional directory of per-paper `<paper_id>.rds` files
 #'   written by `capture_module_tables()` (e.g. a prior full corpus build).
-#'   When set, `data_check`/`code_check`/`psychds_check` outputs are read
-#'   from this paper's saved file FIRST, before the chained-output check
-#'   above and before falling back to actually running the module (or, for
+#'   When set, `data_check`/`code_check`/`psychds_check` outputs that no
+#'   earlier module in the chain has given are read from this paper's saved
+#'   file, before falling back to actually running the module (or, for
 #'   the file/folder plan `psychds_check` would have supplied, building it
 #'   directly from `structure_df` via `psychds_file_plan()`) -- so a
 #'   `reproducibility_check`-only retest of an already-built paper (e.g.
@@ -1310,9 +1318,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   non_r_note <- if (n_non_r > 0) sprintf(
     paste0(
       " The repository does contain %d code file%s in other languages; this ",
-      "phase only RUNS R and Python code (see the section%s above for what we ",
-      "found and could — or could not — check for those files)."),
-    n_non_r, plural(n_non_r), plural(length(nonr_lang %||% character(0)))) else ""
+      "phase only runs R and Python code%s."),
+    n_non_r, plural(n_non_r),
+    # the sections on those files come after this text, when there are any
+    if (!is.null(nonr_report)) " (see below for what we found for those files)" else "") else ""
   non_r_note <- paste0(non_r_note, if (n_non_r_data > 0) sprintf(
     " It also contains %d MATLAB data file%s (`.mat`), which %s not code and %s not assessed here either.",
     n_non_r_data, plural(n_non_r_data), plural(n_non_r_data, "is", "are"),
