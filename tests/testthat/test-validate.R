@@ -61,3 +61,15 @@ test_that("validate", {
   expect_in(exp, names(v))
   expect_equal(v$p_comp.valid, c(T, T, T))
 })
+
+test_that("validate makes one test paper per paper_id, not per row (C-8)", {
+  # two rows with the same id gave the paper twice: 5 result rows for 3
+  # texts, and a warning that a paper was renamed
+  gt <- data.frame(
+    paper_id = c("a", "a", "b"),
+    text = c("p < .05", "p = 0.034", "p > .10")
+  )
+  expect_no_warning(v <- validate(gt, "stat_p_exact"))
+  expect_equal(v$paper_id, c("a", "a", "b"))
+  expect_equal(v$p_comp, c("<", "=", ">"))
+})
