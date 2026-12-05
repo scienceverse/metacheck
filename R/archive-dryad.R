@@ -233,7 +233,10 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     # (dataone, dataverse, figshare, mendeley, reshare, zenodo).
     table$dryad_doi <- NULL
   } else {
-    raw_urls <- unique(dryad_url) |> stats::na.omit()
+    # as.character() first: a list of links (a list column of a table) made
+    # data.frame() give one column per link, and the joins below stopped
+    raw_urls <- unique(as.character(dryad_url))
+    raw_urls <- raw_urls[!is.na(raw_urls)]
     table <- data.frame(dryad_url = raw_urls)
   }
 

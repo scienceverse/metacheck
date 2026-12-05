@@ -295,6 +295,24 @@ test_that("*_info() takes a table or vector with an NA, and a failed connection 
   expect_true(all(c("href", "extra") %in% names(info)))
 })
 
+test_that("*_info() takes a list of links, as zenodo_info() does (A2-8)", {
+  # repo_check has passed a list column; only zenodo_info() accepted it, the
+  # others stopped with "Join columns in `x` must be present in the data"
+  local_mocked_bindings(.batch_query = function(urls, ...) rep(list(NULL), length(urls)),
+                        online = function(...) TRUE,
+                        .dryad_warn_if_no_key = function() NULL)
+  links <- list(
+    zenodo_info = list("https://zenodo.org/records/1", "https://zenodo.org/records/2"),
+    reshare_info = list("854001", "854002"),
+    mendeley_info = list("abc", "abd"),
+    figshare_info = list("123", "124"),
+    dryad_info = list("10.5061/dryad.a", "10.5061/dryad.b"))
+  for (f in names(links)) {
+    info <- suppressWarnings(suppressMessages(get(f)(links[[f]])))
+    expect_equal(nrow(info), 2, label = f)
+  }
+})
+
 test_that("a stored Dryad listing from before the paging fix is fetched again (#506)", local({
   withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
   doi <- "10.5061/dryad.m8j17"
