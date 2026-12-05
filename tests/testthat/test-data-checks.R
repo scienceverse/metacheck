@@ -1271,6 +1271,44 @@ test_that("data_check spreadsheet checks are clean when Excel files are clean", 
                          mo$findings$check[is.na(mo$findings$column)])))
 })
 
+test_that("data_check reports a spreadsheet finding under the name of its own sheet", {
+  skip_if_not_installed("writexl")
+  llm_use(FALSE)
+  # twelve sheets, only s02 has an empty row inside the data. The sheet files
+  # were sorted as text (sheet1, sheet10, sheet11, sheet12, sheet2, ...), so
+  # the finding was reported for s05.
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  sh <- lapply(1:12, function(i) data.frame(id = 1:4, score = c(2, 4, 6, 8) + i))
+  names(sh) <- sprintf("s%02d", 1:12)
+  sh$s02 <- data.frame(id = c(1, 2, NA, 4), score = c(3, 5, NA, 9))
+  writexl::write_xlsx(sh, file.path(d, "data", "twelve.xlsx"))
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  rows <- mo$findings[is.na(mo$findings$column) & mo$findings$check == "Empty rows", ]
+  expect_equal(rows$label, "s02")
+})
+
+test_that("data_check names the sheets of a workbook whose sheets were put in another order", {
+  skip_if_not_installed("openxlsx")
+  llm_use(FALSE)
+  # "gamma" is stored in sheet3.xml and shown first; it has the empty row
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  wb <- openxlsx::createWorkbook()
+  for (s in c("alpha", "beta", "gamma")) {
+    openxlsx::addWorksheet(wb, s)
+    openxlsx::writeData(wb, s, data.frame(id = 1:4, v = 1:4))
+  }
+  openxlsx::writeData(wb, "gamma", data.frame(id = c(1, 2, NA, 4), v = c(1, 2, NA, 4)))
+  openxlsx::worksheetOrder(wb) <- c(3, 1, 2)
+  openxlsx::saveWorkbook(wb, file.path(d, "data", "reordered.xlsx"))
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  rows <- mo$findings[is.na(mo$findings$column) & mo$findings$check == "Empty rows", ]
+  expect_equal(rows$label, "gamma")
+})
+
 # ── OpenDocument (.ods) ───────────────────────────────────────────────────────
 #
 # The .ods fixtures are written as raw ODF XML rather than through a writer:

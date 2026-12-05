@@ -3384,27 +3384,37 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   # Which cell style indices (s=) reference a non-default fill colour?
   colored_styles <- .dv_excel_colored_styles(file.path(xl, "styles.xml"))
 
-  # Sheet name + file mapping (workbook order matches sheetN.xml order well
-  # enough for reporting; fall back to the file stem).
-  wb_path <- file.path(xl, "workbook.xml")
-  sheet_names <- if (file.exists(wb_path)) {
-    wb <- tryCatch(xml2::read_xml(wb_path), error = function(e) NULL)
-    if (is.null(wb)) character(0) else {
-      xml2::xml_attr(xml2::xml_find_all(wb, ".//*[local-name()='sheet']"), "name")
-    }
-  } else character(0)
+  sheet_files <- list.files(file.path(xl, "worksheets"),
+                            pattern = "^sheet[0-9]+\\.xml$", full.names = TRUE)
+  # by number: sorted as text, sheet10.xml comes before sheet2.xml, so in a
+  # workbook of ten or more sheets a finding was reported under the name of
+  # another sheet
+  sheet_files <- sheet_files[order(as.integer(gsub("[^0-9]", "", basename(sheet_files))))]
+  # the file stem, when the workbook does not give a name
+  sheet_names <- tools::file_path_sans_ext(basename(sheet_files))
 
-  sheet_files <- sort(list.files(file.path(xl, "worksheets"),
-                                 pattern = "^sheet[0-9]+\\.xml$",
-                                 full.names = TRUE))
-  sheets <- list()
-  for (j in seq_along(sheet_files)) {
-    nm <- if (j <= length(sheet_names)) sheet_names[[j]] else
-      tools::file_path_sans_ext(basename(sheet_files[[j]]))
-    sheets[[length(sheets) + 1L]] <-
-      .dv_excel_inspect_sheet(sheet_files[[j]], nm, colored_styles)
+  # The name of each sheet: workbook.xml gives a name and a relation id for
+  # each sheet, workbook.xml.rels the file of each relation id. The order of
+  # the sheets in the workbook need not be the order of the file numbers.
+  wb <- tryCatch(xml2::read_xml(file.path(xl, "workbook.xml")),
+                 error = function(e) NULL)
+  rels <- tryCatch(xml2::read_xml(file.path(xl, "_rels", "workbook.xml.rels")),
+                   error = function(e) NULL)
+  if (!is.null(wb) && !is.null(rels)) {
+    sh <- xml2::xml_find_all(wb, ".//*[local-name()='sheet']")
+    rel <- xml2::xml_find_all(rels, ".//*[local-name()='Relationship']")
+    target <- basename(xml2::xml_attr(rel, "Target"))[
+      match(xml2::xml_attr(sh, "id"), xml2::xml_attr(rel, "Id"))]
+    nm <- xml2::xml_attr(sh, "name")[match(basename(sheet_files), target)]
+    sheet_names[!is.na(nm)] <- nm[!is.na(nm)]
+    # in the order of the workbook
+    ord <- order(match(basename(sheet_files), target))
+    sheet_files <- sheet_files[ord]
+    sheet_names <- sheet_names[ord]
   }
 
+  sheets <- lapply(seq_along(sheet_files), function(j)
+    .dv_excel_inspect_sheet(sheet_files[[j]], sheet_names[[j]], colored_styles))
   list(sheets = sheets)
 }
 
