@@ -538,6 +538,25 @@ test_that("a paper without a title or DOI keeps the whole report header (#497)",
   }
 })
 
+test_that("a backslash or quotation mark in the title keeps the report header readable (R-4)", {
+  # only the quotation mark was escaped, so "\sigma" in a title gave a header
+  # that could not be read ("found unknown escape character") and the full
+  # and simple reports were not rendered
+  skip_if_not_installed("yaml")
+  llm_use(FALSE)
+  paper <- demopaper()
+  paper$info$title <- "Effects of \\sigma on \"x\""
+
+  for (type in c("full", "simple")) {
+    output_file <- withr::local_tempfile(fileext = ".qmd")
+    report(paper, "marginal", output_file, "qmd", report_type = type)
+    txt <- readLines(output_file, warn = FALSE)
+    header <- txt[2:(which(txt == "---")[[2]] - 1)]
+    expect_no_error(yaml <- yaml::yaml.load(paste(header, collapse = "\n")))
+    expect_equal(yaml$subtitle, paper$info$title)
+  }
+})
+
 test_that("the brief report keeps a green module that asks to be shown (#504)", {
   # reproducibility_check is green when the code ran, which is its main
   # result; the brief report dropped every green module, so a successful run

@@ -626,7 +626,9 @@ report_qmd <- function(module_output, paper = list()) {
   # whole (#497).
   title <- paper$info$title
   if (length(title) == 0 || is.na(title[[1]])) title <- ""
-  subtitle <- gsub('"', '\\\\"', title[[1]])
+  # a backslash is escaped as well as a quotation mark: "\sigma" in a title
+  # stopped the rendering ("found unknown escape character")
+  subtitle <- gsub('(["\\\\])', "\\\\\\1", title[[1]])
   # No paper (the default list()), a zero-row info table or no doi column gave
   # a zero-length doi_text, and nrow(NULL) > 0 below stopped with "argument is
   # of length zero" (U128): the report is written without them.
