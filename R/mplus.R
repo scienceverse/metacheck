@@ -165,7 +165,11 @@
 # ═══════════════════════════════════════════════════════════════════════════
 # ── Fixed-width text tables (duplicated blank-column technique -- see the
 # file header for why this is not shared with R/r-output.R or R/stata.R's
-# own versions: Mplus's table conventions are genuinely different again). ────
+# own versions: Mplus's table conventions are genuinely different again).
+# The one step that is the same in Stata's and Mplus's tables, splitting a
+# block of lines at the columns that are blank in every line, is
+# .stata_split_block() (R/stata.R): this file had a copy with the same body
+# under the name .mplus_split_block(). ──────────────────────────────────────
 # ═══════════════════════════════════════════════════════════════════════════
 
 .mplus_is_numlike <- function(x) {
@@ -174,20 +178,6 @@
   grepl("(?i)^(inf|-?inf|na|nan|\\*+)$", x)
 }
 
-.mplus_split_block <- function(block) {
-  block <- gsub("\t", strrep(" ", 8), block, fixed = TRUE)
-  w <- max(nchar(block))
-  # padded in characters; formatC() miscounts a line with a backslash (see
-  # split_block() in R/r-output.R)
-  padded <- paste0(block, strrep(" ", w - nchar(block)))
-  chars <- do.call(rbind, strsplit(padded, "", fixed = TRUE))
-  blank_col <- apply(chars, 2, function(cc) all(cc == " "))
-  nb <- !blank_col
-  if (!any(nb)) return(NULL)
-  d <- diff(c(0L, as.integer(nb), 0L))
-  starts <- which(d == 1L); ends <- which(d == -1L) - 1L
-  lapply(seq_along(starts), function(k) trimws(substr(padded, starts[k], ends[k])))
-}
 
 # A candidate header line inside a section: >= 2 word-groups, not mostly
 # numeric, not a lone dashed underline row ("________      ________").
@@ -295,7 +285,7 @@
   group_col <- sub("\u241f.*$", "", rest_lines)
   has_group <- any(nzchar(group_col))
   body_lines <- sub("^[^\u241f]*\u241f", "", rest_lines)
-  cols <- .mplus_split_block(c(header_lines, body_lines))
+  cols <- .stata_split_block(c(header_lines, body_lines))
   if (is.null(cols) || length(cols) < 2) return(list(data = NULL, next_line = start + 1L))
   n_header <- length(header_lines)
   header <- vapply(cols, function(cl) paste(trimws(cl[seq_len(n_header)]), collapse = " "), character(1))
@@ -343,7 +333,7 @@
     j <- j + 1L
   }
   if (!length(data_lines)) return(list(data = NULL, next_line = start + 1L))
-  cols <- .mplus_split_block(c(header_lines, data_lines))
+  cols <- .stata_split_block(c(header_lines, data_lines))
   if (is.null(cols) || length(cols) < 2) return(list(data = NULL, next_line = start + 1L))
   n_header <- length(header_lines)
   header <- vapply(cols, function(cl) paste(trimws(cl[seq_len(n_header)]), collapse = " "), character(1))
@@ -390,7 +380,7 @@
     j <- j + 1L
   }
   if (!length(data_lines)) return(list(data = NULL, next_line = start + 1L))
-  cols <- .mplus_split_block(c(header_lines, data_lines))
+  cols <- .stata_split_block(c(header_lines, data_lines))
   if (is.null(cols) || length(cols) < 2) return(list(data = NULL, next_line = start + 1L))
   n_header <- length(header_lines)
   header <- vapply(cols, function(cl) paste(trimws(cl[seq_len(n_header)]), collapse = " "), character(1))

@@ -257,7 +257,8 @@
 
 # Split a set of block lines at columns blank in EVERY line -- identical
 # technique to R/r-output.R's split_block(), duplicated per this file's
-# self-containment convention (see the file header).
+# self-containment convention (see the file header). The Mplus reader
+# (R/mplus.R) uses this function too: its own copy had the same body.
 .stata_split_block <- function(block) {
   block <- gsub("\t", strrep(" ", 8), block, fixed = TRUE)
   w <- max(nchar(block))

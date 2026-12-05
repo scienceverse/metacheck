@@ -118,7 +118,9 @@ import_omv <- function(path) {
       } else {
         v <- idx
         v[v == .OMV_INT_MIN] <- NA
-        labs <- .omv_labels(f, xdat)
+        # the labels have the same form as JASP's, [code, "label", ...], so
+        # JASP's reader is used (R/jasp.R)
+        labs <- .jasp_binary_labels(f, xdat)
         if (length(labs)) attr(v, "labels") <- labs
       }
     }
@@ -146,23 +148,6 @@ import_omv <- function(path) {
        data_file_path = NA_character_)
 }
 
-# Value labels for one field as a haven-style named vector (names = label
-# strings, values = integer codes). Reads the field's own `labels`, else
-# xdata.json[name]$labels. Each entry is [code, "label", ...] — same shape as
-# JASP, so this parallels `.jasp_binary_labels`.
-.omv_labels <- function(field, xdat) {
-  lst <- field$labels
-  if (is.null(lst) || !length(lst)) {
-    x <- xdat[[field$name]]
-    lst <- if (!is.null(x)) x$labels else NULL
-  }
-  if (is.null(lst) || !length(lst)) return(numeric(0))
-  codes <- suppressWarnings(as.numeric(vapply(lst, function(l) as.character(l[[1]]), character(1))))
-  labs  <- vapply(lst, function(l) as.character(l[[2]]), character(1))
-  keep  <- !is.na(codes) & nzchar(labs)
-  if (!any(keep)) return(numeric(0))
-  stats::setNames(codes[keep], labs[keep])
-}
 
 # One-line-per-analysis summary of a .omv's analyses, for the recovered "code"
 # artifact. Each analysis is a protobuf blob under "NN <name>/analysis"; we do

@@ -452,7 +452,7 @@ test_that("a printed block with a backslash in it is split without recycled rows
              " [<statannot.StatResult.StatResult at 0x11dd7bdd0>,",
              "  <statannot.StatResult.StatResult at 0x11dd48ad0>])")
   expect_no_warning(.r_output_tables(lines))
-  expect_no_warning(.mplus_split_block(lines))
+  # (also the splitter of the Mplus reader)
   expect_no_warning(.stata_split_block(lines))
 })
 
