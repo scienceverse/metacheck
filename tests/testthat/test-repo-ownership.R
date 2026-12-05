@@ -429,3 +429,20 @@ test_that(".own_citations reads both forms of a paper's citations", {
   expect_equal(.own_citations(v12), data.frame(bib_id = 7L, text_id = 4L))
   expect_equal(nrow(.own_citations(list(xref = NULL))), 0)
 })
+
+test_that("a README that says it accompanies the paper counts when the first author's family name is short", {
+  # "Li", "Wu" and "Xu" are too short to look for in a repository's name; the
+  # README's own words were then passed over as well, and the repository was
+  # set aside as a tool by others
+  short <- function(fam) {
+    p <- pf
+    p$family <- fam
+    .repo_ownership(data.frame(
+      source = "text", repo_url = "https://github.com/someone/proj", repo_type = "github",
+      readme = "This repository accompanies the paper. Run pip install -r requirements.txt first.",
+      context = "See https://github.com/someone/proj."), p)$ownership
+  }
+  expect_equal(short("Smith"), "own_this")
+  expect_equal(short("Li"), "own_this")
+  expect_equal(short("Wu"), "own_this")
+})

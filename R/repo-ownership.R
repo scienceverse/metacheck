@@ -867,7 +867,9 @@
     fa <- first_author
     r <- tolower(ifelse(is.na(rd[[i]]), "", rd[[i]]))
     accompanies <- grepl("\\b(accompan(y|ies|ying)|supporting|for|associated with|underlying|to reproduce)\\s+(the|this|our)\\s+(paper|manuscript|article|publication|study)\\b", r, perl = TRUE)
-    if (is.na(fa) || nchar(fa) < 3) return(FALSE)
+    # a family name of one or two letters (Li, Wu) is too short to look for
+    # in a name, but the README's own words still count
+    if (is.na(fa) || nchar(fa) < 3) return(accompanies)
     rn <- repo_name[[i]]
     (nzchar(rn) && grepl(fa, gsub("[^a-z]", "", rn), fixed = TRUE) &&
        (grepl("et.?al", rn) || (!is.na(yr) && grepl(yr, rn, fixed = TRUE)))) ||
