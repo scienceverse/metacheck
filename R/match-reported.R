@@ -799,6 +799,9 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   sf <- out_long$source_file %||% rep(NA_character_, nrow(out_long))
   an <- out_long$analysis    %||% rep("(all)", nrow(out_long))
   ovals <- vapply(out_long$value, function(x) .norm_value(x)$num, numeric(1))
+  # A cell written "< .001" (JASP, jamovi, R's "<2e-16") holds a value below
+  # the number read from it, not that number
+  olt <- grepl("^\\s*<", out_long$value)
   ofam  <- .stat_family(out_long$statistic)
   # An output name the family rules do not know can still carry a type the
   # output side resolved from the call that produced it: a printed scipy
@@ -833,6 +836,7 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   site[!is.na(site) & site == ""] <- "\x01empty"
   by_site <- split(data.frame(val = ovals[keep], fam = ofam[keep],
                               sf = sf[keep], an = an[keep], rl = rl[keep],
+                              lt = olt[keep],
                               stringsAsFactors = FALSE), site)
 
   # ADDITIONAL, BROADER sites: several SEPARATE R statements often each carry
@@ -858,6 +862,7 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
                                    sf = sf[keep][has_ref],
                                    an = an[keep][has_ref],
                                    rl = rl[keep][has_ref],
+                                   lt = olt[keep][has_ref],
                                    stringsAsFactors = FALSE), model_site)
       by_site <- c(by_site, by_model)
     }
@@ -911,6 +916,7 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
                                            sf = sf[keep][rows],
                                            an = an[keep][rows],
                                            rl = rl[keep][rows],
+                                           lt = olt[keep][rows],
                                            stringsAsFactors = FALSE)
         }
       }
@@ -946,11 +952,17 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
       # false hits together outscored the correct (nonexistent) site. Falls
       # back to "any value" only when the component's name matched no
       # recognised family, same as the exact-match branch.
-      cell_vals <- if (!is.na(comp$family))
-        cell$val[!is.na(cell$fam) & cell$fam == comp$family] else cell$val
+      sel <- if (!is.na(comp$family)) !is.na(cell$fam) & cell$fam == comp$family else
+        rep(TRUE, nrow(cell))
+      cell_vals <- cell$val[sel]
+      # An output cell written "< .001" is below .001, so a reported
+      # "p < .001" matches it, and so does any reported bound above it; a
+      # reported "p < .0001" does not, since the cell may hold .0005. The
+      # small margin absorbs floating-point error.
+      below <- cell$lt[sel] & cell_vals <= comp$value * (1 + 1e-9)
       # na.rm: Inf - Inf and NA compare as NA, and if (NA) stopped the call
       # (U142); an infinite value simply does not match
-      if (comp$censored == "<") any(cell_vals < comp$value, na.rm = TRUE) else
+      if (comp$censored == "<") any(cell_vals < comp$value | below, na.rm = TRUE) else
         any(cell_vals > comp$value, na.rm = TRUE)
     } else if (!is.na(comp$family)) {
       # A component with a KNOWN type must match an output cell of that SAME

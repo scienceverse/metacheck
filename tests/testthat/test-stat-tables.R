@@ -581,3 +581,25 @@ test_that("p-values, means and interval bounds of common outputs have their fami
   expect_equal(m$n_matched, 2L)
   expect_true(m$found)
 })
+
+test_that("a reported 'p < .001' matches an output cell written '< .001' (S-4)", {
+  # the cell was read as 0.001, and 0.001 is not below 0.001
+  long <- data.frame(source_file = "a.jasp", test_id = "a_a1_x", analysis = "T", row_label = "x",
+                     statistic = c("t", "df", "p"), value = c("4.512", "38", "< .001"))
+  reported <- function(p_value) {
+    tt <- data.frame(paper_id = "p", test_no = 1L, text_id = 1L, sentence = "s")
+    tt$components <- I(list(list(
+      list(name = "t", comp = "=", value = "4.51", df = "(38)", sentence_pos = 1L),
+      list(name = "p", comp = "<", value = p_value, df = NA, sentence_pos = 2L))))
+    tt
+  }
+  expect_equal(match_reported_output(reported(".001"), long)$n_matched, 3L)
+  expect_equal(match_reported_output(reported(".01"), long)$n_matched, 3L)
+  # the cell may hold .0005, so a smaller reported bound is not shown by it
+  expect_equal(match_reported_output(reported(".0001"), long)$n_matched, 2L)
+  # a cell with the value itself is compared as before
+  long$value[3] <- "0.0004"
+  expect_equal(match_reported_output(reported(".001"), long)$n_matched, 3L)
+  long$value[3] <- "0.001"
+  expect_equal(match_reported_output(reported(".001"), long)$n_matched, 2L)
+})
