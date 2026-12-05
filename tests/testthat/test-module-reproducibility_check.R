@@ -2056,3 +2056,23 @@ test_that("execute = TRUE: a cleaning script in code/ writes into data/, and the
   expect_equal(mo$modifications$change_type, "write_redirected")
   expect_equal(mo$modifications$detail, "../../outside.csv -> ../output/outside.csv")
 })
+
+test_that("execute = TRUE: after repo_check and code_check on a local folder, the data reach the run (#759)", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  root <- withr::local_tempdir()
+  dir.create(file.path(root, "code")); dir.create(file.path(root, "data"))
+  writeLines(c("x,y", "1,2", "3,4"), file.path(root, "data", "raw.csv"))
+  writeLines(c('d <- read.csv("../data/raw.csv")', 'write.csv(d, "../data/clean.csv", row.names = FALSE)'),
+             file.path(root, "code", "clean.R"))
+  # data_check is run by this module and was given the paper alone, so it listed
+  # no files: the copy held only the script, which stopped on its first read
+  chain <- suppressMessages(module_run(NULL, "repo_check", local_path = root)) |>
+    module_run("code_check") |> suppressMessages()
+  mo <- suppressMessages(module_run(chain, "reproducibility_check", execute = TRUE,
+                                    keep_sandbox = TRUE, timeout = 60))
+  expect_equal(mo$run_results$outcome, "ran_ok")
+  expect_setequal(list.files(mo$sandbox, recursive = TRUE), c("code/clean.R", "data/clean.csv", "data/raw.csv"))
+  p <- paper()
+  expect_identical(.repro_chain_paper(p, list()), p)
+})

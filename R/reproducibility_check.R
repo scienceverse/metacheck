@@ -5305,6 +5305,20 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
          sprintf(" Setting %s in the code itself solves this.", paste(fix, collapse = " or ")))
 }
 
+# The paper with the outputs of the modules run before, in the shape module_run()
+# hands on along a chain: the last output, with the paper and every output under
+# `prev_outputs`, so a module run from inside another finds them with
+# get_prev_outputs(). `prev` is module_run()'s `.__mc__prev_outputs`; the paper
+# alone when there is none (#759).
+.repro_chain_paper <- function(paper, prev) {
+  if (!length(prev)) return(paper)
+  last <- prev[[length(prev)]]
+  last$paper <- paper
+  last$prev_outputs <- prev
+  class(last) <- "metacheck_module_output"
+  last
+}
+
 # Which write calls leave the package: `wr` is a .repro_redirect_writes() result
 # and `run_dir` the folder the script runs from, from the top. A write to an
 # absolute path or to `~` leaves it; a relative path is counted from `run_dir`,

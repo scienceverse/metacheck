@@ -841,7 +841,9 @@ code_check <- function(paper, local_path = NULL,
     library_max_between   = "Code Between Libraries"
   )
   cols <- c(names(col_labels), "file_url", "file_path") |> intersect(names(code_files))
-  report_table <- unique(code_files[, cols])
+  # drop = FALSE: with file_name as the only column left, the selection became
+  # a vector and `$` below stopped (#759)
+  report_table <- unique(code_files[, cols, drop = FALSE])
   # A file without a web address (a local folder) is shown by its path in the
   # folder: link() gives NA without an address, which left the column empty,
   # and a path tells apart same-named files (__init__.py in every package).

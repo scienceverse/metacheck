@@ -581,11 +581,19 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # resolved (either already cached, or freshly run just below).
   version_pin  <- get_prev_outputs("code_check", "version_pin") %||% get_saved_output("code_check", "version_pin")
 
+  # the outputs of the modules run before this one, as module_run() keeps them
+  # (found through the module's environment, as get_prev_outputs() finds them)
+  live_prev <- get0(".__mc__prev_outputs", ifnotfound = list())
   run_missing <- function(mod) {
     # model / params only go to the modules that accept them (data_check uses
     # the LLM for study grouping); code_check has no such arguments, so
     # passing them would error with "unused arguments".
-    args <- list(paper, mod, local_only = local_only)
+    # A module run here is given the chain this check was given, so repo_check's
+    # listing of a local folder (module_run(NULL, "repo_check", local_path =
+    # root), then code_check, then this module) reaches data_check. Given the
+    # paper alone, data_check listed no files, no data were copied, and the
+    # script stopped on its first read (#759).
+    args <- list(.repro_chain_paper(paper, live_prev), mod, local_only = local_only)
     if (!is.null(local_path)) args$local_path <- local_path
     if (mod == "data_check") {
       args$model <- model; args$params <- params
