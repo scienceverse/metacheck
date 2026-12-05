@@ -1482,3 +1482,26 @@ test_that("an archive that cannot be opened is named by .unzip_failed_text() (#7
   expect_match(txt$summary, "^1 archive in the repository could not be opened, so the checks did not see its files; 1 file in the repository's archives could not be unpacked")
   expect_true("- `bad.zip` could not be opened (it is damaged or incomplete)." %in% txt$report)
 })
+
+test_that("a valid zip without files is listed as empty, not reported as damaged", {
+  d <- withr::local_tempdir()
+  # the end record alone: a complete zip that holds no files
+  ez <- file.path(d, "empty.zip")
+  writeBin(c(as.raw(c(0x50, 0x4b, 0x05, 0x06)), raw(18)), ez)
+  expect_equal(nrow(zip_peek(ez)), 0)
+  row <- data.frame(file_name = "empty.zip", file_path = "empty.zip", repo_url = "r")
+  out <- .expand_zip(ez, row)
+  expect_equal(nrow(out), 0)
+  expect_null(attr(out, "unpack_failed"))
+
+  # a zip cut off before its end is still reported
+  skip_if_not_installed("zip")
+  writeLines(c("a,b", "1,2"), file.path(d, "x.csv"))
+  gz <- file.path(d, "good.zip")
+  zip::zip(gz, "x.csv", root = d)
+  b <- readBin(gz, "raw", file.size(gz))
+  cut <- file.path(d, "cut.zip")
+  writeBin(b[seq_len(length(b) - 30)], cut)
+  expect_null(zip_peek(cut))
+  expect_equal(attr(.expand_zip(cut, row), "unpack_failed")$reason, "it is damaged or incomplete")
+})

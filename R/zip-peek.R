@@ -615,7 +615,9 @@
     encs[n_read] <- bitwAnd(flags, 1L) != 0 || method == 99
     p <- p + 46 + name_len + extra_len + comm_len
   }
-  if (n_read == 0) return(NULL)
+  # an archive that says it holds no files is listed as such (0 rows); one
+  # that says it holds files of which none could be read is not listed
+  if (n_read == 0 && n_entries > 0) return(NULL)
   keep <- seq_len(n_read)
   names <- names[keep]; name_lens <- name_lens[keep]
   sizes <- sizes[keep]; methods <- methods[keep]
@@ -1925,7 +1927,12 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # names in valid UTF-8; a member stored under the old DOS characters is
   # taken out by its position (.unzip_all())
   entries <- .unzip_list(zip_path)
-  if (is.null(entries)) return(.archive_unopened(empty, zip_row, zip_path))
+  if (is.null(entries)) {
+    # utils::unzip() cannot open a zip without files; that one is not damaged
+    cd <- .zip_list_local(zip_path)
+    if (!is.null(cd) && nrow(cd) == 0) return(empty)
+    return(.archive_unopened(empty, zip_row, zip_path))
+  }
   if (nrow(entries) == 0) return(empty)
   entries <- entries[!grepl("/$", entries$Name), , drop = FALSE]
   keep <- .archive_keep(entries$Name, skip_types)
