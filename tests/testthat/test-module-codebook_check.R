@@ -772,6 +772,19 @@ test_that("codebook_check labels the columns of a local folder checked without a
   expect_equal(mo$table$label[mo$table$column_name == "age"], "Age in years")
 })
 
+test_that("codebook_check counts the unused variables of a local folder checked without a paper (K-1)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- withr::local_tempdir()
+  utils::write.csv(data.frame(id = 1:8, age = c(21, 34, 25, 40, 30, 28, 33, 22)),
+                   file.path(d, "study_data.csv"), row.names = FALSE)
+  utils::write.csv(data.frame(variable = c("id", "age", "height"),
+                              description = c("Participant number", "Age in years", "Height in cm")),
+                   file.path(d, "codebook.csv"), row.names = FALSE)
+  mo <- module_run(NULL, "codebook_check", local_path = d, local_only = TRUE)
+  # paper_id is NA: split() dropped the NA group, so every variable was unused
+  expect_equal(mo$summary_table$unused_var_n, 1)
+})
+
 test_that("the model's match to a codebook variable without a label does not label a column (#695, point 32)", {
   testthat::local_mocked_bindings(llm = function(...) {
     r <- data.frame(column_name = c("q1", "q2"), codebook_variable = c("Q_one", "Q_two"))

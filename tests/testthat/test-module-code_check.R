@@ -337,6 +337,18 @@ test_that("code_check detects a renv.lock and its R version + locked packages", 
   expect_match(report_txt, "dplyr", fixed = TRUE)
 })
 
+test_that("code_check counts packages and the pinned environment of a folder checked without a paper (K-1)", {
+  tmp <- withr::local_tempdir()
+  writeLines(c("library(dplyr)", "library(lme4)", "x <- 1"), file.path(tmp, "analysis.R"))
+  writeLines('{"R": {"Version": "4.3.1"}, "Packages": {"dplyr": {"Package": "dplyr", "Version": "1.1.4", "Source": "Repository"}}}',
+             file.path(tmp, "renv.lock"))
+
+  # without a paper the paper_id is NA, and split() dropped the NA group
+  mo <- module_run(NULL, "code_check", local_path = tmp, local_only = TRUE)
+  expect_equal(mo$summary_table$code_packages_n, 2L)
+  expect_true(mo$summary_table$code_version_pinned)
+})
+
 test_that("code_check detects a sessionInfo.txt dump by filename + content", {
   tmp <- withr::local_tempdir()
   writeLines(c("library(dplyr)", "x <- 1"), file.path(tmp, "analysis.R"))

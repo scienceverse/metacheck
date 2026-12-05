@@ -1172,12 +1172,15 @@ code_check <- function(paper, local_path = NULL,
   # separate step (not inside summarise) because the union needs to split and
   # de-duplicate the comma-joined strings, which is awkward in a grouped
   # summarise; a small join keeps it correct for multi-paper paperlists.
+  # a local folder checked without a paper has paper_id NA: split() drops the
+  # NA group, so NA gets the key the loop above uses for it
+  pid_key <- function(x) ifelse(is.na(x), "_NA", as.character(x))
   pkg_counts <- vapply(
-    split(seq_len(nrow(code_files)), code_files$paper_id),
+    split(seq_len(nrow(code_files)), pid_key(code_files$paper_id)),
     function(rows) length(pkg_union(rows)), integer(1)
   )
   summary_table$code_packages_n <-
-    pkg_counts[as.character(summary_table$paper_id)] |> unname()
+    pkg_counts[pid_key(summary_table$paper_id)] |> unname()
   summary_table$code_packages_n[is.na(summary_table$code_packages_n)] <- 0L
   # code files whose download failed, per paper (#667)
   summary_table$code_files_failed <- if (!is.data.frame(code_failed_files) || !nrow(code_failed_files)) 0L else
@@ -1191,9 +1194,9 @@ code_check <- function(paper, local_path = NULL,
   # are not in code_files at all, since code_lang() never classifies them).
   if ("paper_id" %in% names(all_files)) {
     pin_by_paper <- vapply(
-      split(seq_len(nrow(all_files)), all_files$paper_id),
+      split(seq_len(nrow(all_files)), pid_key(all_files$paper_id)),
       function(rows) {
-        pid_here <- as.character(all_files$paper_id[rows[1]])
+        pid_here <- pid_key(all_files$paper_id[rows[1]])
         .code_env_pinned(
           # with the module's caps and cache: without them a failed pin
           # download was fetched again with the defaults (U88)
@@ -1203,11 +1206,11 @@ code_check <- function(paper, local_path = NULL,
             max_file_size = max_file_size, max_download_size = max_download_size,
             cache = cache, skip_on_api_limit = skip_on_api_limit,
             max_files_per_repo = max_files_per_repo),
-          code_files$language[as.character(code_files$paper_id) == pid_here])
+          code_files$language[pid_key(code_files$paper_id) == pid_here])
       },
       logical(1))
     summary_table$code_version_pinned <-
-      pin_by_paper[as.character(summary_table$paper_id)] |> unname()
+      pin_by_paper[pid_key(summary_table$paper_id)] |> unname()
   } else {
     summary_table$code_version_pinned <- env_pinned
   }

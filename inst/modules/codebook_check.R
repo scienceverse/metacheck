@@ -643,15 +643,18 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # variable "used" whenever ANY paper's data happened to share its (very
   # common, e.g. "age"/"id"/"condition") normalised name, even if that
   # specific paper's own data never matched it.
+  # a local folder checked without a paper has paper_id NA (#651): split()
+  # drops the NA group and a list has no element named NA, so NA gets a key
+  pid_key <- function(x) ifelse(is.na(x), "_NA", as.character(x))
   matched_by_paper <- split(
     labels_df$codebook_variable[matched & !is.na(labels_df$codebook_variable)],
-    labels_df$paper_id[matched & !is.na(labels_df$codebook_variable)])
+    pid_key(labels_df$paper_id[matched & !is.na(labels_df$codebook_variable)]))
   matched_norm_by_paper <- lapply(matched_by_paper, function(x)
     unique(normalize_varname(unlist(strsplit(x, " | ", fixed = TRUE)))))
 
   n_codebook_vars <- nrow(codebook_vars_df)
   used_var <- if (n_codebook_vars > 0) {
-    mn <- matched_norm_by_paper[codebook_vars_df$paper_id]
+    mn <- matched_norm_by_paper[pid_key(codebook_vars_df$paper_id)]
     # USE.NAMES = FALSE: the names would become the row names of the
     # data.frame() below, which stops on a variable whose normalised name is
     # NA ("row names contain missing values", #523, item 1)
