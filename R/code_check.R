@@ -1719,25 +1719,33 @@ code_install_packages <- function(code_text) {
 # `close` are the patterns that start and end a block comment, `line_comment`
 # the pattern of a line that is a comment, `strip` an end-of-line marker ("//").
 # Every pattern is matched once over all lines; the loop only follows whether
-# a block is open.
+# a block is open. A /* */ comment that opens and closes on one line is taken
+# out of the line, so the code before it stays: `use data.dta /* wave 1 */`
+# was dropped whole, and its file was neither checked nor counted.
 .code_drop_block_comments <- function(code_text, open, close, line_comment, strip = NULL) {
   n <- length(code_text)
   if (!n) return(code_text)
-  starts <- grepl(open, code_text)
+  pair <- grepl("/*", code_text, fixed = TRUE) & grepl("*/", code_text, fixed = TRUE)
+  no_pair <- code_text
+  no_pair[pair] <- gsub("/\\*.*?\\*/", "", code_text[pair], perl = TRUE)
+  # a line that held only the comment is a comment line
+  only_comment <- pair & !nzchar(trimws(no_pair))
   ends <- grepl(close, code_text)
-  keep <- !starts & !grepl(line_comment, code_text)
-  if (any(starts)) {
+  starts_np <- grepl(open, no_pair)
+  ends_np <- grepl(close, no_pair)
+  keep <- !only_comment & !starts_np & !grepl(line_comment, no_pair)
+  if (any(starts_np)) {
     in_block <- FALSE
     for (ln in seq_len(n)) {
       if (in_block) {
         keep[ln] <- FALSE
         if (ends[ln]) in_block <- FALSE
-      } else if (starts[ln] && !ends[ln]) {
+      } else if (starts_np[ln] && !only_comment[ln] && !ends_np[ln]) {
         in_block <- TRUE
       }
     }
   }
-  out <- code_text[keep]
+  out <- no_pair[keep]
   # Strip end-of-line comments, skipping any marker inside a string literal.
   # Stata paths routinely contain "//" -- a URL passed to
   # `import delimited using "https://..."`, or a doubled Windows separator

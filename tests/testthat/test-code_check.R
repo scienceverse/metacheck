@@ -1163,6 +1163,20 @@ test_that("code_remove_comments keeps markers inside strings (Stata, MATLAB)", {
                "data/a%20b.csv")
 })
 
+test_that("a /* */ comment after code on the same line leaves the code (SAS, SPSS, Stata) (K-2)", {
+  # the whole line was removed, so its file was not seen
+  expect_equal(code_file_refs("use data2.dta /* load */", "Stata"), "data2.dta")
+  expect_equal(code_file_refs("proc import datafile='a.csv' out=a; /* note */", "SAS"), "a.csv")
+  expect_equal(code_file_refs("GET FILE='w.sav'. /* note */", "SPSS"), "w.sav")
+
+  stata <- c("use data2.dta /* load */", "/* only a comment */", "reg y x", "/* a block", "gen z = 1", "ends */", "sum y")
+  expect_equal(code_remove_comments(stata, "Stata"), c("use data2.dta ", "reg y x", "sum y"))
+  expect_equal(code_line_stats(stata, "Stata")$code_lines, 3)
+  # a block that opens after a one-line comment is still a block
+  sas <- c("x = 1; /* a */ /* b", "y = 2;", "c */", "z = 3;")
+  expect_equal(code_remove_comments(sas, "SAS"), "z = 3;")
+})
+
 test_that("comments_removed = TRUE gives the same answers without removing comments again (K-9)", {
   r <- c("# library(old)", "library(dplyr) # load", "x <- read.csv('a.csv') # data",
          "y <- 'a # b'", "write.csv(x, 'out.csv')")
