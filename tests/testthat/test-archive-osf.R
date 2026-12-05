@@ -587,6 +587,31 @@ test_that("osf_get_all_pages does not call a listing short that starts at a late
   expect_equal(attr(out, "osf_incomplete"), c(expected = 40, got = 30))
 })
 
+test_that("osf_info: the result kept for the session depends on id_col", {
+  # a table with two link columns: id_col = 2 returned what was kept for
+  # id_col = 1
+  withr::local_options(metacheck.osf.cache = TRUE)
+  osf_cache_clear()
+  withr::defer(osf_cache_clear())
+  local_mocked_bindings(.osf_info = function(osf_id, pb = NULL, cache = FALSE) {
+    data.frame(osf_id = osf_id, name = paste("project", osf_id))
+  })
+  links <- data.frame(first = "https://osf.io/abcde",
+                      second = "https://osf.io/fghij")
+
+  by_first <- suppressMessages(osf_info(links, id_col = 1))
+  by_second <- suppressMessages(osf_info(links, id_col = 2))
+  expect_equal(by_first$osf_id, "abcde")
+  expect_equal(by_second$osf_id, "fghij")
+  # the same question again is answered from what was kept
+  local_mocked_bindings(.osf_info = function(...) stop("asked again"))
+  expect_equal(suppressMessages(osf_info(links, id_col = "second")), by_second)
+
+  # a vector of links has the key it had
+  expect_equal(metacheck:::.osf_cache_key(c("b", "a", "b"), TRUE),
+               "a|b::recursive=TRUE")
+})
+
 test_that("osf_info - view_only", {
   skip_if_offline("api.osf.io")
 

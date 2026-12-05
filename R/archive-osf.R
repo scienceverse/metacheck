@@ -123,8 +123,13 @@ osf_links <- function(paper) {
 .osf_requests <- new.env(parent = emptyenv())
 .osf_requests$n <- 0
 
-.osf_cache_key <- function(osf_url, recursive) {
-  ids <- if (is.data.frame(osf_url)) unlist(osf_url, use.names = FALSE) else osf_url
+.osf_cache_key <- function(osf_url, recursive, id_col = 1) {
+  # for a table, the column that holds the links is part of the key: the same
+  # table read from another column is another question
+  ids <- if (is.data.frame(osf_url)) {
+    c(unlist(osf_url, use.names = FALSE),
+      paste0("id_col=", colnames(osf_url[id_col])))
+  } else osf_url
   paste0(paste(sort(unique(as.character(ids))), collapse = "|"),
          "::recursive=", isTRUE(recursive))
 }
@@ -201,7 +206,7 @@ osf_info <- function(osf_url, id_col = 1,
   # the limit, so a later call with another limit (osf_file_download() has
   # none) never receives it as if it were complete.
   use_cache <- isTRUE(getOption("metacheck.osf.cache", TRUE))
-  cache_key <- if (use_cache) .osf_cache_key(osf_url, recursive) else NULL
+  cache_key <- if (use_cache) .osf_cache_key(osf_url, recursive, id_col) else NULL
   cut_key <- if (use_cache) paste0(cache_key, "::max_requests=", max_requests) else NULL
   if (use_cache) {
     for (k in unique(c(cache_key, cut_key))) {
@@ -220,7 +225,7 @@ osf_info <- function(osf_url, id_col = 1,
   # found here serves any `max_requests`. Not used for a long table of ids,
   # whose key would make too long a file name.
   disk_key <- if (isTRUE(cache) && isTRUE(recursive))
-    .osf_cache_key(osf_url, recursive) else NULL
+    .osf_cache_key(osf_url, recursive, id_col) else NULL
   if (!is.null(disk_key) && nchar(disk_key) > 150) disk_key <- NULL
   if (!is.null(disk_key)) {
     hit <- .repo_info_cache_get("osf_listing", disk_key)
