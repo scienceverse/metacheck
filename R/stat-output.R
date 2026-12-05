@@ -6,7 +6,8 @@
 #   * stat_output_json()   -> a complete, structured statistical-output document
 #     (schema/schema_version, paper_id, source_file, source_format, and an
 #     analyses[] array, each with results[] carrying result_id/row_label/values)
-#     for the run logs. This is a metacheck-NATIVE schema, in the character of
+#     for the run logs, built from the rows of stat_results_long() so the two
+#     hold the same values. This is a metacheck-NATIVE schema, in the character of
 #     OSD/DDI-Lifecycle/Psych-DS: a flat, self-describing JSON document with a
 #     small set of named sections, every field open. It replaced an earlier
 #     ISA-JSON-modelled version (Investigation/Study/Material vocabulary
@@ -20,8 +21,9 @@
 # STATO class where one exists, else a metacheck-minted statistic term, else the
 # header text as a nominal label (never dropped).
 #
-# Every result ROW gets a stable result_id, via .stat_result_ids() (the TABLE's
-# base id) plus a per-row suffix added by each caller. The base id is the
+# Every result ROW gets a stable id, via .stat_result_ids() (the TABLE's
+# base id) plus a per-row suffix; every VALUE of that row gets the row's id
+# plus the name of its own column (see stat_results_long()). The base id is the
 # CODENAME (source_file) that produced the table plus a POSITIONAL locator —
 #   * an executed R script: the source LINE the statement started on, from
 #     read_r_output()'s echo-based line attribution (`l<line>`), plus
@@ -32,11 +34,11 @@
 #     analysis, so `table_index` (the table's 1-based ordinal position in the
 #     rendered document, from read_stat_tables()) plays the same role a line
 #     number plays for R.
-# Each caller then appends `_r<row>` (that row's 1-based position within the
-# table) to turn the table's base id into a unique per-ROW id — the level a
-# reader actually wants to trace ("which line/table produced THIS reported
-# t-value"), since one result table commonly holds several rows (one per
-# comparison/predictor/group).
+# `_r<row>` (that row's 1-based position within the table) turns the table's
+# base id into a unique per-ROW id, since one result table commonly holds
+# several rows (one per comparison/predictor/group); the column's name after
+# it gives the id of one value, the level a reader actually wants to trace
+# ("which line/table produced THIS reported t-value").
 # The whole id is sanitised to lower-case letters/digits/underscores only —
 # every separator (the `#` that used to join source_file to the locator, `.`
 # in a filename, spaces in an analysis heading) becomes `_` — so result_id is
@@ -46,11 +48,10 @@
 
 # One base (per-TABLE) result_id per element of `tables`
 # (read_stat_tables()/read_r_output()'s return shape), stamped in the SAME
-# order those tables are walked elsewhere in this file (stat_results_long,
-# stat_output_json). Callers append `_r<row>` per row to get the final,
-# per-result id. `source_file` is required (unlike before, where it was
-# appended by each caller separately) so the whole id can be sanitised as ONE
-# token here, in one place.
+# order those tables are walked elsewhere in this file. Callers append
+# `_r<row>` per row to get the id of a row. `source_file` is required (unlike
+# before, where it was appended by each caller separately) so the whole id can
+# be sanitised as ONE token here, in one place.
 .stat_result_ids <- function(tables, source_file = NA_character_) {
   src <- .stat_source_prefix(source_file)
   locator <- vapply(tables, function(tb) {
@@ -149,6 +150,8 @@
 #' row per (analysis, table, result-row, statistic) cell, carrying the STATO
 #' typing. This is the form stored in the scienceverse SQLite database, and the
 #' basis for later matching of extracted results against the manuscript.
+#' [stat_output_json()] holds the same rows, put back under their table and
+#' row.
 #'
 #' @param tables the list returned by [read_stat_tables()] or [read_r_output()]
 #' @param paper_id optional paper id / DOI to stamp on every row
@@ -157,9 +160,12 @@
 #'   recorded on every row as provenance for downstream matching, and as the
 #'   `result_id` prefix (see below)
 #'
-#' @returns a data.frame with columns `paper_id`, `source_file`, `result_id`,
-#'   `analysis`, `table_title`, `row_label`, `statistic`, `stato_label`,
-#'   `stato_iri`, and `value`. `result_id` identifies ONE CELL — one statistic
+#' @returns a data.frame with columns `paper_id`, `source_file`, `test_id`,
+#'   `result_id`, `analysis`, `table_title`, `row_label`, `statistic`,
+#'   `stato_label`, `stato_iri`, `value` and `model_ref`. `test_id` is shared by
+#'   the values of one analysis that a paper reports together. `model_ref` is
+#'   the name of the fitted model an R statement worked on, where known.
+#'   `result_id` identifies ONE CELL — one statistic
 #'   of one code row — sanitised to lower-case letters/digits/underscores:
 #'   `<source_file>_l<line>_<line_seq>_r<row>_<statistic>` for an executed R
 #'   script (from [read_r_output()]'s echo-based line attribution), or
@@ -169,9 +175,10 @@
 #'   position of this result within its table, and `statistic` is that cell's
 #'   own column header, sanitised the same way and disambiguated with a
 #'   trailing counter on the rare repeat within one row (a coefficients matrix
-#'   with a duplicated header). Every ROW's shared prefix (everything before
-#'   the trailing `_<statistic>`) is `.stat_test_id()`'s locator, so cells from
-#'   the same row share that prefix — only the final segment tells them apart.
+#'   with a duplicated header). The values of one row share everything before
+#'   the trailing `_<statistic>`; that shared start is the `result_id` of the
+#'   row in [stat_output_json()]. A cell with two degrees of freedom
+#'   (`"2, 560"`) gives two rows, `..._df_df1` and `..._df_df2`.
 #'   Empty frame (same columns) when there is nothing to flatten.
 #' @export
 #' @examples
@@ -180,13 +187,25 @@
 #' long[, c("statistic", "stato_label", "value")]
 stat_results_long <- function(tables, paper_id = NA_character_,
                               source_file = NA_character_) {
+  cells <- .stat_results_cells(tables, paper_id, source_file)
+  cells[setdiff(names(cells), c("table_no", "row_no"))]
+}
+
+# The rows of stat_results_long() with two more columns: `table_no`, the
+# position of the value's table in `tables`, and `row_no`, the row of that
+# table the value stands in. stat_output_json() needs them to put each value
+# back under its table and row; both functions take their values from here, so
+# that the two forms of one extraction cannot differ.
+.stat_results_cells <- function(tables, paper_id = NA_character_,
+                                source_file = NA_character_) {
   empty <- data.frame(paper_id = character(0), source_file = character(0),
                       test_id = character(0), result_id = character(0),
                       analysis = character(0),
                       table_title = character(0), row_label = character(0),
                       statistic = character(0), stato_label = character(0),
                       stato_iri = character(0), value = character(0),
-                      model_ref = character(0))
+                      model_ref = character(0), table_no = integer(0),
+                      row_no = integer(0))
   if (is.null(tables) || length(tables) == 0) return(empty)
 
   base_ids <- .stat_result_ids(tables, source_file)
@@ -344,7 +363,9 @@ stat_results_long <- function(tables, paper_id = NA_character_,
                  stato_label = cd$typ$annotationValue,
                  stato_iri = cd$typ$termAccession,
                  value = cd$value,
-                 model_ref = tb$model_ref %||% NA_character_))))
+                 model_ref = tb$model_ref %||% NA_character_,
+                 table_no = ti,
+                 row_no = ri))))
         }
         # a list, not a data frame: one data frame per value took most of
         # the time of a large table; bind_rows() makes the rows from the lists
@@ -367,7 +388,9 @@ stat_results_long <- function(tables, paper_id = NA_character_,
              # by read_r_output() — NA for JASP/jamovi tables (no R call
              # produced them) and for any R call read_r_output() could
              # not resolve to a bare object reference.
-             model_ref = tb$model_ref %||% NA_character_)
+             model_ref = tb$model_ref %||% NA_character_,
+             table_no = ti,
+             row_no = ri)
       })
       dplyr::bind_rows(Filter(Negate(is.null), cells))
     })
@@ -381,12 +404,18 @@ stat_results_long <- function(tables, paper_id = NA_character_,
 #'
 #' Builds a complete statistical-output document from the result tables of ONE
 #' `.jasp`/`.omv` file or executed R script: one document per source file, with
-#' an `analyses` array (one element per analysis heading/table) each carrying a
-#' `results` array (one element per result row) of STATO-typed statistic values
-#' (via [stato_type_column()]). This is a metacheck-native schema — a flat,
+#' an `analyses` array (one element per result table) each carrying a
+#' `results` array (one element per result row) of STATO-typed statistic values.
+#' This is a metacheck-native schema — a flat,
 #' self-describing document in the character of OSD/DDI-Lifecycle/Psych-DS —
 #' not a repurposing of an unrelated external standard's vocabulary; there is
 #' no external schema this validates against.
+#'
+#' The document holds the rows of [stat_results_long()], put back under their
+#' table and row: the same values, with the same `result_id`, name and type.
+#' A table or column that [stat_results_long()] leaves out (a chart, a listing
+#' of numbered data rows, a column without a header) is not in the document
+#' either.
 #'
 #' @param tables the list returned by [read_stat_tables()] or [read_r_output()]
 #' @param paper_id paper id / DOI, recorded on the document
@@ -397,14 +426,20 @@ stat_results_long <- function(tables, paper_id = NA_character_,
 #' @returns a list ready to serialise with `jsonlite::toJSON(auto_unbox =
 #'   TRUE)`, with elements `schema`, `schema_version`, `paper_id`,
 #'   `source_file`, `source_format`, and `analyses` (a list of `list(analysis,
-#'   results)`, where each result is `list(result_id, row_label, values)` and
-#'   `values` is a named list keyed by the statistic's own short name, e.g.
-#'   `t`/`df`/`p`/`d`, each a `list(value, stato_label, stato_iri)` —
-#'   `stato_label`/`stato_iri` omitted when [stato_type_column()] found no
-#'   class for that statistic). `NULL` when there are no tables or no
-#'   table yields any typed value. `result_id` identifies the CODE ROW that
-#'   produced it — see [stat_results_long()] for the id format (shared between
-#'   both serialisations of one extraction).
+#'   table_title, results)`, one per table, where each result is one row of
+#'   the table: `list(result_id, test_id, row_label, values)`). `values` is a
+#'   named list with one element per value of that row, each a
+#'   `list(result_id, statistic, value, value_text, stato_label, stato_iri)`.
+#'   Of these, `result_id`, `statistic`, `stato_label` and `stato_iri` are the
+#'   columns of the same name in [stat_results_long()] and `value_text` is its
+#'   column `value`; `value` is that text as a number when it is one, and the
+#'   text otherwise (`"< .001"`, `"Inf"`). `stato_iri` is `""` for a statistic
+#'   without a class, and `stato_label` is then the statistic's name. Each
+#'   value is named by the last part of its `result_id` (`t`, `df_df1`, or
+#'   `estimate_2` for the second of two columns with the header "Estimate").
+#'   The `result_id` of a result (a row) is the start that the `result_id`s of
+#'   its values share. `NULL` when there are no tables or
+#'   [stat_results_long()] has no rows for them.
 #' @export
 #' @examples
 #' out <- utils::capture.output(t.test(extra ~ group, data = sleep))
@@ -421,64 +456,58 @@ stat_output_json <- function(tables, paper_id = "metacheck",
     "Mplus" else if (grepl("\\.[rR]$", source_file %||% "", ignore.case = TRUE))
     "R" else "unknown"
 
+  # The values are the rows of stat_results_long(), so this document and the
+  # long table hold the same results under the same ids. An earlier form read
+  # the tables a second time with rules of its own, and the two differed: no
+  # name or type for an .spv value, a row-number listing kept, one of two
+  # columns with the same header lost (S-14).
+  cells <- .stat_results_cells(tables, paper_id, source_file)
+  if (!nrow(cells)) return(NULL)
   base_ids <- .stat_result_ids(tables, source_file)
 
-  analyses <- list()
-  for (ti in seq_along(tables)) {
-    tb <- tables[[ti]]; df <- tb[["data"]]
-    if (is.null(df) || !nrow(df) || !ncol(df)) next
-    # A .spv CHART entry (is_chart = TRUE) has x/y point-coordinate columns,
-    # not a result table -- see the matching guard in stat_results_long().
-    if (isTRUE(tb$is_chart)) next
-    headers <- names(df)
-    roles <- attr(df, "col_roles") %||% list()
-    is_label <- vapply(seq_along(headers), function(c)
-      .stat_is_label_col(headers[[c]], df[[c]], roles[[headers[[c]]]]),
-      logical(1))
-    stat_cols <- which(!is_label); label_cols <- which(is_label)
-    if (!length(stat_cols)) next
-
-    results <- list()
-    for (ri in seq_len(nrow(df))) {
-      values <- list()
-      for (ci in stat_cols) {
-        val <- trimws(as.character(df[ri, ci]))
-        if (.stat_is_placeholder(val)) next
-        typ <- stato_type_column(headers[[ci]], tb$call_fn)
+  analyses <- lapply(unique(cells$table_no), function(ti) {
+    in_table <- cells[cells$table_no == ti, , drop = FALSE]
+    results <- lapply(unique(in_table$row_no), function(ri) {
+      in_row <- in_table[in_table$row_no == ri, , drop = FALSE]
+      # the id of the row: every value's result_id begins with it
+      row_id <- .stat_sanitize_id(paste0(base_ids[[ti]], "_r", ri))
+      values <- lapply(seq_len(nrow(in_row)), function(i) {
+        val <- in_row$value[[i]]
         num <- suppressWarnings(as.numeric(val))
-        # Keep the number when finite; otherwise keep the string as written.
-        # JSON has no Inf/NaN, and JASP/jamovi emit "Inf", "< .001", "NaN" etc.
-        # as display strings — those stay strings.
-        entry <- list(value = if (is.na(num) || !is.finite(num)) val else num)
-        if (nzchar(typ$termAccession)) {
-          entry$stato_label <- typ$annotationValue
-          entry$stato_iri <- typ$termAccession
-        }
-        # Key by the statistic's own header text (lower-cased, sanitised) so
-        # every column type — even one with no ontology class — gets a stable,
-        # readable key rather than being dropped.
-        key <- .stat_sanitize_id(headers[[ci]])
-        if (!nzchar(key)) key <- paste0("v", ci)
-        values[[key]] <- entry
-      }
-      if (!length(values)) next
-      row_label <- trimws(gsub("\\s+", " ",
-        paste(as.character(df[ri, label_cols, drop = TRUE]), collapse = " ")))
-      results[[length(results) + 1L]] <- list(
-        result_id = .stat_sanitize_id(paste0(base_ids[[ti]], "_r", ri)),
+        list(result_id = in_row$result_id[[i]],
+             statistic = in_row$statistic[[i]],
+             # Keep the number when finite; otherwise keep the string as
+             # written. JSON has no Inf/NaN, and JASP/jamovi emit "Inf",
+             # "< .001", "NaN" etc. as display strings — those stay strings.
+             value = if (is.na(num) || !is.finite(num)) val else num,
+             # the value as the output wrote it ("0.050", not 0.05), which is
+             # what the long table holds and the comparison with the paper reads
+             value_text = val,
+             stato_label = in_row$stato_label[[i]],
+             stato_iri = in_row$stato_iri[[i]])
+      })
+      # Each value is named by the part of its result_id after the row's id
+      # ("t", "df_df1", "estimate_2"), which differs between the values of
+      # one row; a value without such a part (a column without a header) is
+      # named "v".
+      keys <- substring(in_row$result_id, nchar(row_id) + 2L)
+      keys[!startsWith(in_row$result_id, paste0(row_id, "_")) | !nzchar(keys)] <- "v"
+      names(values) <- make.unique(keys, sep = "_")
+      list(
+        result_id = row_id,
         # Which ANALYSIS this result belongs to. Results sharing a test_id were
         # produced by one analysis and are reported together in a paper — a
         # regression's F-test, coefficients and R² live in three separate JASP
         # tables but one sentence. See .stat_test_id().
-        test_id = .stat_test_id(tb, source_file, base_ids[[ti]], row_label),
-        row_label = row_label,
+        test_id = in_row$test_id[[1]],
+        row_label = in_row$row_label[[1]],
         values = values)
-    }
-    if (!length(results)) next
-    analyses[[length(analyses) + 1L]] <- list(
-      analysis = tb$analysis %||% NA_character_,
+    })
+    list(
+      analysis = in_table$analysis[[1]],
+      table_title = in_table$table_title[[1]],
       results = results)
-  }
+  })
   if (!length(analyses)) return(NULL)
 
   list(

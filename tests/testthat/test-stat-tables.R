@@ -720,3 +720,142 @@ test_that(".norm_num reads a vector as .norm_value reads each value (S-12)", {
   expect_equal(anyDuplicated(l$result_id), 0L)
   expect_equal(length(unique(l$test_id)), 2L)
 })
+
+# the values of a stat_output_json() document as a table, one row per value
+.json_values <- function(doc) {
+  rows <- list()
+  for (a in doc$analyses) for (r in a$results) for (v in r$values) {
+    rows[[length(rows) + 1L]] <- data.frame(result_id = v$result_id, statistic = v$statistic,
+                                            stato_label = v$stato_label, stato_iri = v$stato_iri,
+                                            value = v$value_text)
+  }
+  do.call(rbind, rows)
+}
+
+test_that("the JSON document holds the rows of the long table, for every reader (S-14)", {
+  skip_if_not_installed("xml2")
+  skip_if_not_installed("rvest")
+  # the document was built by code of its own, which gave other values and
+  # other ids than stat_results_long() for the same tables
+  same <- function(tables, file) {
+    long <- stat_results_long(tables, paper_id = "p", source_file = file)
+    doc <- stat_output_json(tables, paper_id = "p", source_file = file)
+    expect_gt(nrow(long), 0)
+    expect_equal(.json_values(doc), long[c("result_id", "statistic", "stato_label", "stato_iri", "value")],
+                 ignore_attr = TRUE)
+    expect_true(stat_output_validate(doc)$valid)
+    # a row's id is the start of the ids of its values
+    for (a in doc$analyses) for (r in a$results) {
+      expect_true(all(startsWith(vapply(r$values, function(v) v$result_id, ""), paste0(r$result_id, "_"))))
+    }
+    invisible(doc)
+  }
+
+  expect_equal(same(read_stat_tables(test_path("fixtures", "formats", "sample.jasp")), "sample.jasp")$source_format,
+               "JASP")
+  expect_equal(same(read_stat_tables(test_path("fixtures", "formats", "sample.omv")), "sample.omv")$source_format,
+               "jamovi")
+  same(read_stat_tables(test_path("fixtures", "notebooks", "notebook_python.ipynb")), "notebook_python.ipynb")
+  same(read_stat_tables(test_path("fixtures", "notebooks", "notebook_r.ipynb")), "notebook_r.ipynb")
+  same(.ipynb_stat_line("TtestResult(statistic=4.89, pvalue=6.75e-05, df=22)"), "ttest.py")
+
+  # R: printed output, and a value taken from the R object
+  out <- c("> t.test(extra ~ group, data = sleep)", utils::capture.output(t.test(extra ~ group, data = sleep)),
+           "> summary(lm(extra ~ group, data = sleep))",
+           utils::capture.output(summary(lm(extra ~ group, data = sleep))))
+  expect_equal(same(read_r_output(out, source_label = "a.R"), "a.R")$source_format, "R")
+  rec <- .r_capture_value(t.test(extra ~ group, data = sleep), "t.test(extra ~ group, data = sleep)")
+  rec$line <- 2L
+  rec$call_text <- "t.test(extra ~ group, data = sleep)"
+  same(.r_captures_to_tables(list(rec), source_label = "a.R"), "a.R")
+
+  dir <- withr::local_tempdir()
+  smcl <- file.path(dir, "x.smcl")
+  writeLines(c(
+    "{smcl}", "{com}. regress price mpg", "",
+    "{txt}      Source {c |}       SS           df       MS      Number of obs   ={res}     1,234",
+    "{txt}{hline 13}{c +}{hline 34}   F(1, 1232)      = {res}    20.26",
+    "{txt}       Model {c |} {res} 139449474         1   139449474   {txt}Prob > F        ={res}    0.0000",
+    "{txt}    Residual {c |} {res} 495615923        72  6883554.48   {txt}R-squared       ={res}    0.2196", ""), smcl)
+  expect_equal(same(import_stata_smcl(smcl), "x.smcl")$source_format, "Stata")
+
+  mplus <- file.path(dir, "m.out")
+  writeLines(c("Mplus VERSION 8.8", "", "INPUT INSTRUCTIONS", "", "  MODEL: f BY y1 y2;", "", "MODEL RESULTS", "",
+               "                                                    Two-Tailed",
+               "                    Estimate       S.E.  Est./S.E.    P-Value", "",
+               " F        BY",
+               "    Y1                 0.900      0.100      9.000      0.000",
+               "    Y2                 0.832      0.093      8.946      0.000", ""), mplus)
+  expect_equal(same(import_mplus_output(mplus), "m.out")$source_format, "Mplus")
+
+  # an .spv table: each value has the name and type of its "Statistics" cell;
+  # the document gave all three the name "value" and no type
+  spv <- list(list(analysis = "T-Test", title = "One-Sample Test", syntax = "T-TEST.", is_chart = FALSE,
+                   table_index = 1L,
+                   data = structure(data.frame(Statistics = c("t", "df", "Sig. (2-tailed)"), Variables = "score",
+                                               value = c("2.31", "40", "0.026")),
+                                    spv_row_dims = "Variables", spv_col_dims = "Statistics")),
+              list(analysis = "Graph", title = "Scatter", is_chart = TRUE, table_index = 2L,
+                   data = data.frame(x = c(1, 2), y = c(2, 3))))
+  doc <- same(spv, "x.spv")
+  expect_equal(doc$source_format, "SPSS")
+  expect_length(doc$analyses, 1L)
+  expect_equal(doc$analyses[[1]]$table_title, "One-Sample Test")
+  v <- .json_values(doc)
+  expect_equal(v$statistic, c("t", "df", "Sig. (2-tailed)"))
+  expect_equal(v$stato_label, c("t-statistic", "number of degrees of freedom", "p-value"))
+  expect_equal(doc$analyses[[1]]$results[[3]]$row_label, "score")
+})
+
+test_that("the JSON document keeps what the long table keeps, and no more (S-14)", {
+  # two columns with the same header: the second replaced the first; and a
+  # cell with two degrees of freedom was one text value
+  tb <- list(list(analysis = "Anova", title = "Anova", line = 2L, line_seq = 1L, call_fn = "aov_car",
+                  data = data.frame(Effect = c("a", "b"), df = c("2, 560", "1, 280"), F = c("3.1", "4.2"),
+                                    F = c("1", "2"), check.names = FALSE)))
+  doc <- stat_output_json(tb, "p", "a.R")
+  long <- stat_results_long(tb, "p", "a.R")
+  expect_equal(.json_values(doc), long[c("result_id", "statistic", "stato_label", "stato_iri", "value")],
+               ignore_attr = TRUE)
+  row1 <- doc$analyses[[1]]$results[[1]]
+  expect_equal(row1$result_id, "a_r_l2_1_r1")
+  expect_equal(row1$test_id, long$test_id[[1]])
+  expect_equal(row1$row_label, "a")
+  expect_named(row1$values, c("df_df1", "df_df2", "f_1", "f_2"))
+  expect_equal(vapply(row1$values, function(v) v$statistic, ""), c("df1", "df2", "F", "F"), ignore_attr = TRUE)
+  expect_equal(vapply(row1$values, function(v) v$value, 1), c(2, 560, 3.1, 1), ignore_attr = TRUE)
+  expect_equal(row1$values$df_df2$stato_label, "denominator degrees of freedom")
+  expect_equal(row1$values$df_df2$result_id, "a_r_l2_1_r1_df_df2")
+
+  # a column of row numbers, a column without a header (V1) and a column with
+  # a number as its header are no results; the document kept all three
+  tb <- list(list(analysis = "a", title = NA, data = data.frame(grp = c("Human", "AI"), V1 = c("1", "2"),
+                                                                 M = c("3.36", "4.08"))),
+             list(analysis = "b", title = NA, data = data.frame(V1 = c("5", "7"), t = c("2.1", "3.3"),
+                                                                 `0.61` = c("1", "2"), check.names = FALSE)))
+  v <- .json_values(stat_output_json(tb))
+  expect_equal(v$statistic, c("M", "M", "t", "t"))
+  expect_equal(v$value, c("3.36", "4.08", "2.1", "3.3"))
+
+  # a numbered listing of more than 20 data rows gives no document, as it
+  # gives no rows in the long table; with a statistic column it gives both
+  big <- data.frame(V1 = as.character(1:25), subjID = as.character(rep(1:5, 5)), gain = as.character(1:25 / 10))
+  expect_null(stat_output_json(list(list(analysis = "d", title = NA, data = big))))
+  big$t <- "2.1"
+  doc <- stat_output_json(list(list(analysis = "d", title = NA, data = big)))
+  expect_length(doc$analyses[[1]]$results, 25L)
+  expect_named(doc$analyses[[1]]$results[[1]]$values, c("subjid", "gain", "t"))
+
+  # the value is a number when the text is one; the text is kept beside it
+  tb <- list(list(analysis = "x", title = "x", table_index = 1L,
+                  data = data.frame(term = "a", t = "2.10", p = "< .001", BF10 = "Inf")))
+  vals <- stat_output_json(tb, source_file = "x.omv")$analyses[[1]]$results[[1]]$values
+  expect_identical(vals$t$value, 2.1)
+  expect_identical(vals$t$value_text, "2.10")
+  expect_identical(vals$p$value, "< .001")
+  expect_identical(vals$bf10$value, "Inf")
+
+  # nothing to hold: no document
+  expect_null(stat_output_json(list()))
+  expect_null(stat_output_json(list(list(analysis = "none", title = NA, data = NULL))))
+})

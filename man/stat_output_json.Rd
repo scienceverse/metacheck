@@ -17,24 +17,37 @@ script name for run-R output, recorded as \code{source_file} and used to derive
 }
 \value{
 a list ready to serialise with \code{jsonlite::toJSON(auto_unbox = TRUE)}, with elements \code{schema}, \code{schema_version}, \code{paper_id},
-\code{source_file}, \code{source_format}, and \code{analyses} (a list of \code{list(analysis, results)}, where each result is \code{list(result_id, row_label, values)} and
-\code{values} is a named list keyed by the statistic's own short name, e.g.
-\code{t}/\code{df}/\code{p}/\code{d}, each a \code{list(value, stato_label, stato_iri)} —
-\code{stato_label}/\code{stato_iri} omitted when \code{\link[=stato_type_column]{stato_type_column()}} found no
-class for that statistic). \code{NULL} when there are no tables or no
-table yields any typed value. \code{result_id} identifies the CODE ROW that
-produced it — see \code{\link[=stat_results_long]{stat_results_long()}} for the id format (shared between
-both serialisations of one extraction).
+\code{source_file}, \code{source_format}, and \code{analyses} (a list of \code{list(analysis, table_title, results)}, one per table, where each result is one row of
+the table: \code{list(result_id, test_id, row_label, values)}). \code{values} is a
+named list with one element per value of that row, each a
+\code{list(result_id, statistic, value, value_text, stato_label, stato_iri)}.
+Of these, \code{result_id}, \code{statistic}, \code{stato_label} and \code{stato_iri} are the
+columns of the same name in \code{\link[=stat_results_long]{stat_results_long()}} and \code{value_text} is its
+column \code{value}; \code{value} is that text as a number when it is one, and the
+text otherwise (\code{"< .001"}, \code{"Inf"}). \code{stato_iri} is \code{""} for a statistic
+without a class, and \code{stato_label} is then the statistic's name. Each
+value is named by the last part of its \code{result_id} (\code{t}, \code{df_df1}, or
+\code{estimate_2} for the second of two columns with the header "Estimate").
+The \code{result_id} of a result (a row) is the start that the \code{result_id}s of
+its values share. \code{NULL} when there are no tables or
+\code{\link[=stat_results_long]{stat_results_long()}} has no rows for them.
 }
 \description{
 Builds a complete statistical-output document from the result tables of ONE
 \code{.jasp}/\code{.omv} file or executed R script: one document per source file, with
-an \code{analyses} array (one element per analysis heading/table) each carrying a
-\code{results} array (one element per result row) of STATO-typed statistic values
-(via \code{\link[=stato_type_column]{stato_type_column()}}). This is a metacheck-native schema — a flat,
+an \code{analyses} array (one element per result table) each carrying a
+\code{results} array (one element per result row) of STATO-typed statistic values.
+This is a metacheck-native schema — a flat,
 self-describing document in the character of OSD/DDI-Lifecycle/Psych-DS —
 not a repurposing of an unrelated external standard's vocabulary; there is
 no external schema this validates against.
+}
+\details{
+The document holds the rows of \code{\link[=stat_results_long]{stat_results_long()}}, put back under their
+table and row: the same values, with the same \code{result_id}, name and type.
+A table or column that \code{\link[=stat_results_long]{stat_results_long()}} leaves out (a chart, a listing
+of numbered data rows, a column without a header) is not in the document
+either.
 }
 \examples{
 out <- utils::capture.output(t.test(extra ~ group, data = sleep))
