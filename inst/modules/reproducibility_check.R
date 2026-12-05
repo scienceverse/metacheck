@@ -521,6 +521,20 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     on.exit(options(metacheck.download_for_run = prev_for_run), add = TRUE)
   }
 
+  # each code file is read once in a check, whichever step asks for it
+  .code_text <- new.env(parent = emptyenv())
+  read_once <- function(path) {
+    if (!exists(path, envir = .code_text, inherits = FALSE))
+      assign(path, code_read(path), envir = .code_text)
+    get(path, envir = .code_text, inherits = FALSE)
+  }
+  # the md5 of the lines of a file, to find copies of one script
+  .repro_text_md5 <- function(txt) {
+    tf <- tempfile()
+    on.exit(unlink(tf), add = TRUE)
+    writeLines(paste(txt, collapse = "\n"), tf, useBytes = TRUE)
+    unname(tools::md5sum(tf))
+  }
   .pid <- function(...) {
     id <- paper_id(paper)
     for (df in list(...)) {
@@ -662,7 +676,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     code_locs <- code_tbl$file_location[!is.na(code_tbl$file_location) & file.exists(code_tbl$file_location %||% "")]
     # code_read(), not readLines(): a file that is not text gives no lines, where
     # 10.1111/2041-210X.13967's 109 MB of R data named .r was read as text (#568)
-    code_txt <- unlist(lapply(code_locs, function(f) tryCatch(code_read(f), error = function(e) character(0))))
+    code_txt <- unlist(lapply(code_locs, function(f) tryCatch(read_once(f), error = function(e) character(0))))
     if (any(.repro_fetchable(structure_df))) {
       named <- .repro_named_files(structure_df, code_txt)
       if (any(named)) {
@@ -719,7 +733,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   read_code_txt <- if (!is.null(code_tbl) && "file_location" %in% names(code_tbl)) {
     locs <- as.character(code_tbl$file_location)
     locs <- locs[!is.na(locs) & file.exists(locs)]
-    unlist(lapply(locs, function(f) tryCatch(code_read(f), error = function(e) character(0))))
+    unlist(lapply(locs, function(f) tryCatch(read_once(f), error = function(e) character(0))))
   } else character(0)
   sav_files <- fnames_all[grepl("\\.(sav|zsav|por)$", fnames_all, ignore.case = TRUE)]
   sav_unread <- length(sav_files) > 0 && !all(.repro_named_in_code(sav_files, read_code_txt))
@@ -1471,12 +1485,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   hash_source <- function(i) {
     path <- resolve_row_path(i)
     if (is.na(path)) return(NA_character_)
-    txt <- tryCatch(code_read(path), error = function(e) NULL)
+    txt <- tryCatch(read_once(path), error = function(e) NULL)
     if (is.null(txt) || !length(txt)) return(NA_character_)
-    digest_txt <- paste(txt, collapse = "\n")
-    unname(tools::md5sum(local({
-      tf <- tempfile(); writeLines(digest_txt, tf, useBytes = TRUE); tf
-    })))
+    .repro_text_md5(txt)
   }
   hashes <- vapply(seq_len(nrow(r_files)), hash_source, character(1))
   dup <- !is.na(hashes) & duplicated(hashes)
@@ -1539,7 +1550,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       r_read_errors[i] <<- "there is no copy of it and no link to it"
       return(character(0))
     }
-    tryCatch(code_read(path), error = function(e) {
+    tryCatch(read_once(path), error = function(e) {
       r_read_errors[i] <<- conditionMessage(e)
       character(0)
     })
@@ -1556,8 +1567,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # does, or the JSON itself would be run as R.
     is_ipynb <- grepl("\\.ipynb$", the_file$file_name, ignore.case = TRUE)
     tryCatch(
-      if (is_rmd) code_extract_r(path)
-      else if (is_ipynb) code_extract_py(path)
+      if (is_rmd) code_extract_r(text = read_once(path))
+      else if (is_ipynb) code_extract_py(text = read_once(path))
       else raw_text_list[[i]],
       error = function(e) {
         if (is.na(r_read_errors[i])) r_read_errors[i] <<- conditionMessage(e)
@@ -3452,12 +3463,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   py_hash_source <- function(i) {
     path <- py_resolve_row_path(i)
     if (is.na(path)) return(NA_character_)
-    txt <- tryCatch(code_read(path), error = function(e) NULL)
+    txt <- tryCatch(read_once(path), error = function(e) NULL)
     if (is.null(txt) || !length(txt)) return(NA_character_)
-    digest_txt <- paste(txt, collapse = "\n")
-    unname(tools::md5sum(local({
-      tf <- tempfile(); writeLines(digest_txt, tf, useBytes = TRUE); tf
-    })))
+    .repro_text_md5(txt)
   }
   py_hashes <- vapply(seq_len(nrow(py_files)), py_hash_source, character(1))
   py_dup <- !is.na(py_hashes) & duplicated(py_hashes)
@@ -3505,9 +3513,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     }
     fn <- py_files$file_name[i]
     tryCatch(
-      if (grepl("\\.ipynb$", fn, ignore.case = TRUE)) code_extract_py(path)
-      else if (grepl("\\.qmd$", fn, ignore.case = TRUE)) code_extract_qmd_py(path)
-      else code_read(path),
+      if (grepl("\\.ipynb$", fn, ignore.case = TRUE)) code_extract_py(text = read_once(path))
+      else if (grepl("\\.qmd$", fn, ignore.case = TRUE)) code_extract_qmd_py(text = read_once(path))
+      else read_once(path),
       error = function(e) {
         py_read_errors[i] <<- conditionMessage(e)
         character(0)
@@ -3519,7 +3527,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (!grepl("\\.ipynb$", py_files$file_name[i], ignore.case = TRUE)) return(character(0))
     path <- py_resolve_row_path(i)
     if (is.na(path)) return(character(0))
-    tryCatch(.code_notebook_parts(code_read(path))$removed, error = function(e) character(0))
+    tryCatch(.code_notebook_parts(read_once(path))$removed, error = function(e) character(0))
   })
   names(py_commands_removed) <- py_files$file_name
   py_uses_get_ipython <- vapply(py_code_text_list, function(txt)
@@ -3608,12 +3616,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # software, as for R above.
   py_raw_text_list <- lapply(seq_len(n_py_code), function(i) {
     path <- py_resolve_row_path(i)
-    if (is.na(path)) character(0) else tryCatch(code_read(path), error = function(e) character(0))
+    if (is.na(path)) character(0) else tryCatch(read_once(path), error = function(e) character(0))
   })
+  # for each imported file, the files that import it; worked out once, as it is
+  # used below for the software check, the packages to install and the run
+  py_imported_by <- .repro_py_imported(py_code_text_list, py_files$file_path)
   py_software <- .repro_software_kind(py_script_paths, py_code_text_list, structure_df, py_files$repo_name,
                                       paper_text = .repro_paper_text(paper), raw_text_list = py_raw_text_list)
   py_chain <- .repro_sw_chain(py_software$kind, py_files$file_name, py_io,
-                              imported = .repro_py_imported(py_code_text_list, py_files$file_path),
+                              imported = py_imported_by,
                               repos = py_files$repo_name, links = py_software$links)
   py_software$kind[!is.na(py_chain)] <- NA_character_
   py_software$links[!is.na(py_chain)] <- py_chain[!is.na(py_chain)]
@@ -3744,7 +3755,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # installed, as for R above (#568): not those of a package's code, its tests,
     # a copy of a tool or a server, which are not run.
     py_run_set <- py_files$file_name[py_parses & !py_not_analysis & !py_server]
-    py_imports_of <- .repro_py_imported(py_code_text_list, py_files$file_path)
+    py_imports_of <- py_imported_by
     repeat {
       more <- setdiff(names(py_imports_of)[vapply(py_imports_of, function(x) any(x %in% py_run_set), logical(1))],
                       py_run_set)
@@ -3793,7 +3804,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     py_run_order_names <- py_order_tbl$file_name[order(py_order_tbl$order)]
     # A module other files import is not run on its own (see
     # .repro_py_imported()), like an R script another script source()s.
-    py_imported <- .repro_py_imported(py_code_text_list, py_files$file_path)
+    py_imported <- py_imported_by
     # a file that does not parse keeps that outcome: it cannot run when imported either
     py_imported <- py_imported[names(py_imported) %in% py_files$file_name[py_parses & !py_not_read]]
     # a test is not run, so a module only a test imports is not run by it
