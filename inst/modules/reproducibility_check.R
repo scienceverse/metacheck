@@ -2468,7 +2468,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     run_results$reason[match(r_files$file_name, run_results$file_name)] else NA_character_
   # the message of the failure, short (#615; see .repro_error_message())
   table$error_message <- if (!is.null(run_results))
-    .repro_error_message(run_results$outcome, run_results$error, run_results$stderr)[match(r_files$file_name, run_results$file_name)] else
+    .repro_error_message(run_results$outcome, run_results$error, run_results$stderr)[
+      match(r_files$file_name, run_results$file_name)] else
     rep(NA_character_, n_code)
   # a file that could not be read: why (#620)
   r_unread <- sniff_type %in% "not_read"
@@ -3717,7 +3718,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # the message of the failure, short (#615; see .repro_error_message())
   py_table$error_message <- if (!is.null(py_run_results))
     .repro_error_message(py_run_results$outcome, py_run_results$error, py_run_results$stderr,
-                         python = TRUE)[match(py_files$file_name, py_run_results$file_name)] else rep(NA_character_, n_py_code)
+                         python = TRUE)[match(py_files$file_name, py_run_results$file_name)] else
+    rep(NA_character_, n_py_code)
   py_table$error_message[py_not_read] <- py_read_msg[py_not_read]   # #620
   py_table$commands_removed <- vapply(py_commands_removed, function(x)
     if (length(x)) paste(x, collapse = "; ") else NA_character_, character(1), USE.NAMES = FALSE)
