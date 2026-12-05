@@ -112,6 +112,45 @@ test_that("the /check module pipeline yields a JSON-serializable result", {
   expect_silent(jsonlite::toJSON(view, auto_unbox = TRUE))
 })
 
+test_that("/check runs its modules in one chain, repo_check first and ethics_check last (R-12)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  # stand-in for the chain: records the order and what each module received
+  asked <- NULL
+  local_mocked_bindings(
+    report_module_run = function(paper, modules, ...) {
+      asked <<- modules
+      out <- lapply(modules, \(m) {
+        structure(list(module = m, section = if (m == "marginal") NULL else "method"),
+                  class = "metacheck_module_output")
+      })
+      names(out) <- modules
+      out
+    },
+    .package = "metacheck"
+  )
+  out <- run_modules(paper, c("all_urls", "codebook_check", "ethics_check",
+                              "marginal", "repo_check", "data_check"))
+  expect_equal(asked, c("repo_check", "data_check", "codebook_check",
+                        "all_urls", "marginal", "ethics_check"))
+  expect_equal(names(out), asked)
+  # a module without a section (one that failed) gets one for the report
+  expect_equal(out$marginal$section, "general")
+  expect_equal(out$all_urls$section, "method")
+})
+
+test_that("/check keeps a module that stops with an error as a failed result (R-12)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  mods <- c(test_path("modules", "no_error.R"), test_path("modules", "module-error.R"))
+  out <- run_modules(paper, mods)
+  expect_equal(length(out), 2)
+  lights <- vapply(out, \(x) x$traffic_light, "")
+  expect_equal(unname(lights[mods[2]]), "fail")
+  expect_false(unname(lights[mods[1]]) == "fail")
+  expect_true(all(vapply(out, \(x) is.character(x$section), TRUE)))
+})
+
 test_that("/module runs a module as /check does, and keeps its extra fields (R-3)", {
   skip_if_not(exists("demopaper"), "metacheck not loaded")
   paper <- demopaper()

@@ -207,31 +207,13 @@ function(req, res) {
             cross_references <- paper$xref
 
             logger::log_info("Running {length(modules)} module(s): {paste(modules, collapse = ', ')} - {request_id}")
-            # Run each module once, keeping the FULL metacheck_module_output object: the
+            # Run the modules in one chain, as report() does (run_modules(),
+            # utils/helpers.R), keeping the FULL metacheck_module_output object: the
             # HTML report renderer needs fields (e.g. $section) that the JSON-safe view
-            # below drops. A per-module failure is contained as a synthetic fail object,
-            # so one bad module sinks neither the JSON response nor the rendered report.
-            full_output <- lapply(modules, function(module_name) {
-                tryCatch(
-                    module_run(paper, module_name),
-                    error = function(e) {
-                        structure(
-                            list(
-                                module = module_name,
-                                title = module_name,
-                                table = NULL,
-                                summary_table = NULL,
-                                summary_text = "Error running module",
-                                report = paste0("Error running module '", module_name, "': ", e$message),
-                                traffic_light = "fail",
-                                section = "general"
-                            ),
-                            class = "metacheck_module_output"
-                        )
-                    }
-                )
-            })
-            names(full_output) <- modules
+            # below drops. A module that fails is kept as a result with the traffic
+            # light "fail", so one bad module sinks neither the JSON response nor the
+            # rendered report.
+            full_output <- run_modules(paper, modules)
 
             # JSON-safe view for the API response: plain lists with only the
             # serialisable fields (metacheck_module_output objects don't round-trip).
