@@ -201,8 +201,9 @@
 
   # Keyed apart from zip_peek()'s entries for the same URL.
   key <- paste0("tar:", url)
-  if (isTRUE(cache) && .zip_peek_cache_has(key)) {
-    listing <- .zip_peek_cache_get(key)
+  entry <- if (isTRUE(cache)) .zip_peek_cache_entry(key)
+  if (!is.null(entry)) {
+    listing <- entry[[1]]
     assign(url, listing, envir = .tar_peek_cache)
     return(listing)
   }

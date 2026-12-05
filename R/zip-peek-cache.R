@@ -87,6 +87,17 @@ zip_peek_cache_clear <- function() {
   invisible(value)
 }
 
+# The cache entry for this URL, read from disk once: a list holding the
+# stored value (which can be NULL, a real result) when there is a readable
+# entry, NULL when there is none. zip_peek() and .tar_peek() asked
+# .zip_peek_cache_has() and then .zip_peek_cache_get(), which read the same
+# file twice on every hit.
+.zip_peek_cache_entry <- function(url) {
+  path <- .zip_peek_cache_path(url)
+  if (!file.exists(path)) return(NULL)
+  tryCatch(list(readRDS(path)), error = function(e) NULL)
+}
+
 # Whether a cache entry exists on disk for this URL -- distinguishes "cached
 # NULL" (a real result: the peek failed) from "never attempted", the same
 # distinction zip_peek()'s in-memory check makes with exists()/get() rather

@@ -74,3 +74,27 @@ test_that(".supplement_report", {
   expect_match(r$summary, "1 could not be downloaded automatically")
   expect_equal(r$report[1], "#### Supplementary files hosted by the publisher")
 })
+
+test_that("figure_files asks Europe PMC once per paper, also when the article is not there", {
+  p <- test_paper("x")
+  p$info$doi <- "10.1371/journal.pone.0000001"
+  p$figure <- data.frame(figure_id = 1:5, image_file = paste0("fig", 1:5, ".png"),
+                         label = paste("Fig", 1:5), caption = "c", paper_id = paper_id(p))
+  asked <- 0L
+  local_mocked_bindings(
+    .europepmc_supplements = function(doi, cache = FALSE) { asked <<- asked + 1L; answer },
+    .package = "metacheck")
+  # not in PubMed Central: it was asked again for each figure
+  answer <- NA_character_
+  out <- figure_files(p)
+  expect_equal(asked, 1L)
+  expect_equal(nrow(out), 5)
+  expect_equal(unique(out$source), "no address for automatic download")
+  # in PubMed Central
+  asked <- 0L
+  answer <- "PMC123"
+  out <- figure_files(p)
+  expect_equal(asked, 1L)
+  expect_equal(unique(out$source), "Europe PMC")
+  expect_true(all(grepl("PMC123", out$file_url)))
+})

@@ -705,6 +705,32 @@ test_that("an unreadable zip-peek cache entry is a miss, and a new entry replace
   expect_equal(length(list.files(d)), 1)   # no temporary file left behind
 })
 
+test_that(".zip_peek_cache_entry() tells a stored failure from no entry, and zip_peek() and .tar_peek() use it", {
+  d <- withr::local_tempdir()
+  withr::local_options(metacheck.zip_peek_cache.dir = d)
+  expect_null(.zip_peek_cache_entry("https://x.example/none.zip"))
+  .zip_peek_cache_put("https://x.example/failed.zip", NULL)
+  expect_equal(.zip_peek_cache_entry("https://x.example/failed.zip"), list(NULL))
+  listing <- data.frame(name = "a", size = 1)
+  .zip_peek_cache_put("https://x.example/ok.zip", listing)
+  expect_equal(.zip_peek_cache_entry("https://x.example/ok.zip")[[1]], listing)
+  writeBin(as.raw(1:10), .zip_peek_cache_path("https://x.example/broken.zip"))
+  expect_null(.zip_peek_cache_entry("https://x.example/broken.zip"))
+
+  # a stored listing and a stored failure are returned without any request
+  local_mocked_bindings(
+    .remote_size = function(...) stop("no request expected"),
+    .download_one = function(...) stop("no request expected"),
+    .package = "metacheck")
+  expect_equal(zip_peek("https://x.example/ok.zip", cache = TRUE), listing)
+  expect_null(zip_peek("https://x.example/failed.zip", cache = TRUE))
+  .zip_peek_cache_put("tar:https://x.example/ok.tar", listing)
+  expect_equal(.tar_peek("https://x.example/ok.tar", size = 10, cache = TRUE), listing)
+  for (u in c("https://x.example/ok.zip", "https://x.example/failed.zip"))
+    rm(list = u, envir = .zip_peek_cache)
+  rm(list = "https://x.example/ok.tar", envir = .tar_peek_cache)
+})
+
 test_that("zip_peek_cache_clear() removes every cached entry", {
   d <- withr::local_tempdir()
   withr::local_options(metacheck.zip_peek_cache.dir = d)

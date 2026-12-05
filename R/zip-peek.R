@@ -766,8 +766,9 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # is also written into the in-memory cache, so a second call THIS session
   # (e.g. repo_check's peek followed by download_repo_files()'s) skips even
   # the disk read.
-  if (isTRUE(cache) && .zip_peek_cache_has(url)) {
-    cd <- .zip_peek_cache_get(url)
+  entry <- if (isTRUE(cache)) .zip_peek_cache_entry(url)
+  if (!is.null(entry)) {
+    cd <- entry[[1]]
     assign(url, cd, envir = .zip_peek_cache)
     return(cd)
   }
