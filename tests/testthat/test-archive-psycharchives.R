@@ -216,3 +216,7 @@ test_that("psycharchives_info looks up every link, also after one that fails (A2
   expect_false(is.na(info$error[[1]]))
   expect_false(any(is.na(info$PA_title[2:3])))
 }))
+
+test_that("psycharchives_file_download gives NULL for no link (A2-9)", {
+  expect_null(psycharchives_file_download(character(0)))
+})

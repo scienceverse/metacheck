@@ -663,6 +663,10 @@ dspace7_links <- function(paper) {
 #' }
 #' }
 dspace7_file_download <- function(dspace7_url, pb = NULL) {
+  # no link: nothing to list (the function stopped with "subscript out of
+  # bounds")
+  if (length(dspace7_url) == 0) return(NULL)
+
   if (is.null(pb)) {
     pb <- pb(NA, "(:spin) :what")
     on.exit(pb$terminate())

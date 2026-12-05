@@ -509,6 +509,10 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 #' }
 #' }
 psycharchives_file_download <- function(pa_url, pb = NULL, cache = FALSE) {
+  # no link: nothing to list (the function stopped with "subscript out of
+  # bounds")
+  if (length(pa_url) == 0) return(NULL)
+
   if (is.null(pb)) {
     pb <- pb(NA, "(:spin) :what")
     on.exit(pb$terminate())

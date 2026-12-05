@@ -447,3 +447,7 @@ test_that(".repo_publication_type reads EPrints, DSpace and DataCite types (#637
                rep(TRUE, 9))
   expect_equal(.repo_publication_type(c(NA, "")), c(NA, NA))
 })
+
+test_that("dspace7_file_download gives NULL for no link (A2-9)", {
+  expect_null(dspace7_file_download(character(0)))
+})
