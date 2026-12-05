@@ -861,7 +861,7 @@ repro_run_scripts_py <- function(run_tbl, order, lib_dir = NULL,
     m2 <- regmatches(nc, regexpr(defclass_pat, nc, perl = TRUE))
     v2 <- sub(paste0(defclass_pat, ".*"), "\\1", m2, perl = TRUE)
     defines <- unique(c(v1[nzchar(v1)], v2[nzchar(v2)]))
-    data.frame(file_name = fname[k], stringsAsFactors = FALSE) |>
+    data.frame(file_name = fname[k]) |>
       (\(d) { d$defines <- list(defines); d })()
   })
   dplyr::bind_rows(rows)

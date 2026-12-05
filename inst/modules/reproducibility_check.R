@@ -1568,7 +1568,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
   install_deps <- deps[!deps$base, , drop = FALSE]   # base pkgs need no install
   n_deps    <- nrow(install_deps)
-  n_github  <- sum(install_deps$source %in% c("github", "url"))
 
   # ── 4. Per-file path rewrite + I/O for ordering ─────────────────────────────
   # (see .repro_plan_rewrites(), which .repro_rewrite_preview() also uses)
@@ -1580,7 +1579,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   r_script_places <- rp$script_places
   r_run_dirs <- rp$run_dirs
   here_roots <- rp$here_roots
-  r_here_dirs <- rp$here_dirs
 
   # Per-file rewrite counts + unresolved reads (referenced, not matched in plan).
   rewrites_n  <- vapply(rewrite_list, function(d)
@@ -1817,7 +1815,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (isTRUE(execute)) {
     # ── DEBUG tracing (TEMPORARY — remove before release). Prints every step of
     # the execute phase so a hang is attributable to the exact operation. ───────
-    .dbg <- function(...) message("[repro] ", ...)
     .dbg("execute = TRUE (sandbox = ", sandbox, "). install_missing = ", format(install_missing),
          ", timeout = ", timeout, "s, keep_sandbox = ", keep_sandbox)
 
@@ -2676,7 +2673,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
             collapse = "; ")))
 
   ## Path rewriting ----
-  total_rewrites <- sum(rewrites_n)
   total_ambiguous <- sum(ambiguous_n)
   report_paths <- .repro_path_fix_text(rewrite_list, execute, absent = unresolved_refs)
   # archives the run unpacked because the code reads files inside them (#648)
@@ -3217,8 +3213,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     good <- d$matched & !d$ambiguous & !is.na(d$target) & nzchar(d$target %||% "")
     if (!any(good)) return(NULL)
     data.frame(file_name = fn, change_type = "path_rewrite",
-              detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]),
-              stringsAsFactors = FALSE)
+              detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]))
   }))
   # a name in the code spelled otherwise than in the deposit, for the authors
   if (nrow(name_corrections))
@@ -3239,8 +3234,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- run_tbl$setwd_removed > 0 & nzchar(run_tbl$setwd_paths %||% "")
       if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
         data.frame(file_name = run_tbl$file_name[i], change_type = "setwd_removed",
-                  detail = strsplit(run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]],
-                  stringsAsFactors = FALSE)))
+                  detail = strsplit(run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]])))
       else NULL
     } else NULL
 
@@ -3250,8 +3244,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- nzchar(run_tbl$lib_loc_removed %||% "")
       if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
         data.frame(file_name = run_tbl$file_name[i], change_type = "lib_loc_removed",
-                   detail = strsplit(run_tbl$lib_loc_removed[i], "; ", fixed = TRUE)[[1]],
-                   stringsAsFactors = FALSE)))
+                   detail = strsplit(run_tbl$lib_loc_removed[i], "; ", fixed = TRUE)[[1]])))
       else NULL
     } else NULL
 
@@ -3260,8 +3253,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- run_tbl$family_replaced > 0 & nzchar(run_tbl$family_detail %||% "")
       if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
         data.frame(file_name = run_tbl$file_name[i], change_type = "font_replaced",
-                  detail = strsplit(run_tbl$family_detail[i], "; ", fixed = TRUE)[[1]],
-                  stringsAsFactors = FALSE)))
+                  detail = strsplit(run_tbl$family_detail[i], "; ", fixed = TRUE)[[1]])))
       else NULL
     } else NULL
 
@@ -3287,8 +3279,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- nzchar(run_tbl$screen_calls_replaced %||% "")
       if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
         data.frame(file_name = run_tbl$file_name[i], change_type = "screen_call_replaced",
-                   detail = strsplit(run_tbl$screen_calls_replaced[i], "; ", fixed = TRUE)[[1]],
-                   stringsAsFactors = FALSE)))
+                   detail = strsplit(run_tbl$screen_calls_replaced[i], "; ", fixed = TRUE)[[1]])))
       else NULL
     } else NULL
 
@@ -3556,8 +3547,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # ── Run order ──────────────────────────────────────────────────────────
   py_cycle <- attr(py_order_tbl, "cycle") %||% character(0)
   py_ambiguous_order <- isTRUE(attr(py_order_tbl, "ambiguous"))
-  py_fuzzy_sources <- attr(py_order_tbl, "fuzzy_sources") %||%
-    data.frame(from = character(0), to = character(0))
 
   # ── Missing-input diagnosis ───────────────────────────────────────────────
   py_produced <- unique(tolower(unlist(py_io$writes %||% list(), use.names = FALSE)))
@@ -4162,7 +4151,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     "The scripts were ordered by their data dependencies (a script writing a file another reads runs first) and numeric filename prefixes. Python has no `source()`-equivalent import-based ordering signal (an `import` loads a module, not the paper's own analysis flow), so that basis never applies here."
   }
 
-  py_total_rewrites <- sum(py_rewrites_n)
   py_total_ambiguous <- sum(py_ambiguous_n)
   py_report_paths <- .repro_path_fix_text(py_rewrite_list, execute, absent = py_unresolved_refs)
   py_arch_txt <- .repro_archive_text(structure_df, py_code_text_list)
@@ -4529,8 +4517,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     good <- d$matched & !d$ambiguous & !is.na(d$target) & nzchar(d$target %||% "")
     if (!any(good)) return(NULL)
     data.frame(file_name = fn, change_type = "path_rewrite",
-              detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]),
-              stringsAsFactors = FALSE)
+              detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]))
   }))
   if (nrow(py_name_corrections))
     py_rw_rows <- dplyr::bind_rows(py_rw_rows, data.frame(
@@ -4559,8 +4546,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- py_run_tbl$setwd_removed > 0 & nzchar(py_run_tbl$setwd_paths %||% "")
       if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
         data.frame(file_name = py_run_tbl$file_name[i], change_type = "setwd_removed",
-                  detail = strsplit(py_run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]],
-                  stringsAsFactors = FALSE)))
+                  detail = strsplit(py_run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]])))
       else NULL
     } else NULL
     py_slash_rows_mod <- if (exists("py_run_tbl", inherits = FALSE)) .repro_slash_rows(py_run_tbl)

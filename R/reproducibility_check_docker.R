@@ -825,8 +825,6 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   # batch, and install.packages() already reports per-package success/failure
   # on its own -- so the script below installs every package in one process,
   # then writes a small per-package result table the host reads back.
-  results_file <- tempfile(fileext = ".rds")
-  results_file_container <- "/sandbox/.install_results.rds"
 
   # Results are written back to the host INCREMENTALLY (one saveRDS() after
   # each package, not one at the very end) so a batch that times out partway
