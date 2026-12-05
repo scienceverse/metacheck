@@ -2525,53 +2525,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   # ── 8. Per-file table ───────────────────────────────────────────────────────
-  ord_of <- order_tbl$order[match(r_files$file_name, order_tbl$file_name)]
-  basis_of <- order_tbl$order_basis[match(r_files$file_name, order_tbl$file_name)]
-  dep_of   <- order_tbl$depends_on[match(r_files$file_name, order_tbl$file_name)]
-
-  # Execution outcome + error detail per file (NA in the static-only path),
-  # aligned by file_name. setwd_removed comes from the write step (run_tbl).
-  match_run <- if (!is.null(run_results))
-    match(r_files$file_name, run_results$file_name) else rep(NA_integer_, n_code)
-  outcome_of   <- if (!is.null(run_results)) run_results$outcome[match_run]      else rep(NA_character_, n_code)
-  errtype_of   <- if (!is.null(run_results)) run_results$error_type[match_run]   else rep(NA_character_, n_code)
-  undefvar_of  <- if (!is.null(run_results)) run_results$undefined_var[match_run] else rep(NA_character_, n_code)
-  setwd_of <- if (exists("run_tbl", inherits = FALSE) && "setwd_removed" %in% names(run_tbl))
-    run_tbl$setwd_removed[match(r_files$file_name, run_tbl$file_name)] else
-    rep(NA_integer_, n_code)
-
-  # Per-file data reads/writes (the code<->data provenance link), aligned by
-  # file_name from repro_file_io()'s `io`. Computed above (line 329) for run-
-  # ordering only and previously dropped before reaching `table` — surfaced
-  # here as list-columns of basenames so a caller (e.g. the RO-Crate
-  # provenance builder in R/psychds-convert.R) can build a real object/
-  # instrument/result CreateAction per code file instead of recomputing this.
-  match_io <- match(r_files$file_name, io$file_name)
-  reads_of  <- if ("reads"  %in% names(io)) io$reads[match_io]  else rep(list(character(0)), n_code)
-  writes_of <- if ("writes" %in% names(io)) io$writes[match_io] else rep(list(character(0)), n_code)
-  reads_of[is.na(match_io)]  <- list(character(0))
-  writes_of[is.na(match_io)] <- list(character(0))
-
-  table <- data.frame(
-    paper_id       = if ("paper_id" %in% names(r_files)) r_files$paper_id else .pid(),
-    file_name      = r_files$file_name,
-    file_path      = r_script_paths,
-    parses         = parses,
-    run_order      = ord_of,
-    order_basis    = basis_of,
-    depends_on     = dep_of,
-    paths_rewritten = rewrites_n,
-    paths_ambiguous = ambiguous_n,
-    setwd_removed  = setwd_of,
-    runnable       = runnable,
-    not_runnable_reason = not_runnable_reason,
-    unresolved_inputs   = unresolved_inputs,
-    outcome        = outcome_of,
-    error_type     = errtype_of,
-    undefined_var  = undefvar_of
-  )
-  table$reads  <- reads_of
-  table$writes <- writes_of
+  # The columns both languages have (.repro_file_table()): what the static
+  # checks found, each file's reads and writes, and, when the code was run, the
+  # outcome and the detail of an error (NA in the static-only path).
+  table <- .repro_file_table(
+    r_files, if ("paper_id" %in% names(r_files)) r_files$paper_id else .pid(),
+    r_script_paths, parses, order_tbl, rewrites_n, ambiguous_n,
+    runnable, not_runnable_reason, unresolved_inputs, io,
+    run_results = run_results,
+    run_tbl = if (exists("run_tbl", inherits = FALSE)) run_tbl)
   name_corrections <- .repro_name_corrections(rewrite_list)
   table$names_corrected <- .repro_names_corrected(name_corrections, r_files$file_name)
   table$used_by <- r_used_by
@@ -2583,7 +2545,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     run_results$reason[match(r_files$file_name, run_results$file_name)] else NA_character_
   # the message of the failure, short (#615; see .repro_error_message())
   table$error_message <- if (!is.null(run_results))
-    .repro_error_message(run_results$outcome, run_results$error, run_results$stderr)[match_run] else
+    .repro_error_message(run_results$outcome, run_results$error, run_results$stderr)[match(r_files$file_name, run_results$file_name)] else
     rep(NA_character_, n_code)
   # a file that could not be read: why (#620)
   r_unread <- sniff_type %in% "not_read"
@@ -2659,31 +2621,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   ## Missing inputs ----
   # When the code was run, its outcomes show what is missing, and code_check lists
   # files that are not in the repository, so only what those two cannot say remains.
-  reported_inputs <- .repro_inputs_to_report(missing_inputs, execute)
-  if (nrow(reported_inputs) == 0) {
-    report_missing <- if (!isTRUE(execute)) "Every data file the code reads is either produced by an earlier script or present in the repository."
-    missing_table <- NULL
-  } else if (isTRUE(execute)) {
-    report_missing <- sprintf(
-      "%d input file%s the code reads %s in the deposit but not usable as named: too large to download, inside an archive, or under a similar name.",
-      nrow(reported_inputs), plural(nrow(reported_inputs)),
-      plural(nrow(reported_inputs), "is", "are"))
-    missing_table <- data.frame(
-      File   = reported_inputs$basename,
-      Status = reported_inputs$status,
-      Reason = reported_inputs$detail
-    )
-  } else {
-    report_missing <- sprintf(
-      "%d input file%s the code reads %s not available. Files withheld only because of their size are distinguished from files absent from the repository — the former are a size-cap issue, not a reproducibility failure.",
-      n_missing_inputs, plural(n_missing_inputs),
-      plural(n_missing_inputs, "is", "are"))
-    missing_table <- data.frame(
-      File   = missing_inputs$basename,
-      Status = missing_inputs$status,
-      Reason = missing_inputs$detail
-    )
-  }
+  r_missing_text <- .repro_missing_inputs_text(missing_inputs, execute)
+  reported_inputs <- r_missing_text$reported
+  report_missing <- r_missing_text$text
+  missing_table <- r_missing_text$table
 
   report <- c(
     report,
@@ -4009,51 +3950,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   ## ── Per-file table ────────────────────────────────────────────────────
-  py_ord_of <- py_order_tbl$order[match(py_files$file_name, py_order_tbl$file_name)]
-  py_basis_of <- py_order_tbl$order_basis[match(py_files$file_name, py_order_tbl$file_name)]
-  py_dep_of <- py_order_tbl$depends_on[match(py_files$file_name, py_order_tbl$file_name)]
-
-  py_match_run <- if (!is.null(py_run_results))
-    match(py_files$file_name, py_run_results$file_name) else rep(NA_integer_, n_py_code)
-  py_outcome_of <- if (!is.null(py_run_results)) py_run_results$outcome[py_match_run] else
-    rep(NA_character_, n_py_code)
-  py_errtype_of <- if (!is.null(py_run_results)) py_run_results$error_type[py_match_run] else
-    rep(NA_character_, n_py_code)
-  py_undefvar_of <- if (!is.null(py_run_results)) py_run_results$undefined_var[py_match_run] else
-    rep(NA_character_, n_py_code)
-  py_setwd_of <- if (exists("py_run_tbl", inherits = FALSE) &&
-                     "setwd_removed" %in% names(py_run_tbl))
-    py_run_tbl$setwd_removed[match(py_files$file_name, py_run_tbl$file_name)] else
-    rep(NA_integer_, n_py_code)
-
-  py_match_io <- match(py_files$file_name, py_io$file_name)
-  py_reads_of <- if ("reads" %in% names(py_io)) py_io$reads[py_match_io] else
-    rep(list(character(0)), n_py_code)
-  py_writes_of <- if ("writes" %in% names(py_io)) py_io$writes[py_match_io] else
-    rep(list(character(0)), n_py_code)
-  py_reads_of[is.na(py_match_io)] <- list(character(0))
-  py_writes_of[is.na(py_match_io)] <- list(character(0))
-
-  py_table <- data.frame(
-    paper_id        = if ("paper_id" %in% names(py_files)) py_files$paper_id else .pid(),
-    file_name       = py_files$file_name,
-    file_path       = py_script_paths,
-    parses          =py_parses,
-    run_order       = py_ord_of,
-    order_basis     = py_basis_of,
-    depends_on      = py_dep_of,
-    paths_rewritten = py_rewrites_n,
-    paths_ambiguous = py_ambiguous_n,
-    setwd_removed   = py_setwd_of,
-    runnable        = py_runnable,
-    not_runnable_reason = py_not_runnable_reason,
-    unresolved_inputs   = py_unresolved_inputs,
-    outcome         = py_outcome_of,
-    error_type      = py_errtype_of,
-    undefined_var   = py_undefvar_of
-  )
-  py_table$reads  <- py_reads_of
-  py_table$writes <- py_writes_of
+  # the columns both languages have, as for R above
+  py_table <- .repro_file_table(
+    py_files, if ("paper_id" %in% names(py_files)) py_files$paper_id else .pid(),
+    py_script_paths, py_parses, py_order_tbl, py_rewrites_n, py_ambiguous_n,
+    py_runnable, py_not_runnable_reason, py_unresolved_inputs, py_io,
+    run_results = py_run_results,
+    run_tbl = if (exists("py_run_tbl", inherits = FALSE)) py_run_tbl)
   py_name_corrections <- .repro_name_corrections(py_rewrite_list)
   py_table$names_corrected <- .repro_names_corrected(py_name_corrections, py_files$file_name)
   py_table$not_analysis_why <- ifelse(py_not_analysis, py_software$why, NA_character_)
@@ -4064,7 +3967,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # the message of the failure, short (#615; see .repro_error_message())
   py_table$error_message <- if (!is.null(py_run_results))
     .repro_error_message(py_run_results$outcome, py_run_results$error, py_run_results$stderr,
-                         python = TRUE)[py_match_run] else rep(NA_character_, n_py_code)
+                         python = TRUE)[match(py_files$file_name, py_run_results$file_name)] else rep(NA_character_, n_py_code)
   py_table$error_message[py_not_read] <- py_read_msg[py_not_read]   # #620
   py_table$commands_removed <- vapply(py_commands_removed, function(x)
     if (length(x)) paste(x, collapse = "; ") else NA_character_, character(1), USE.NAMES = FALSE)
@@ -4108,31 +4011,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       py_total_ambiguous, plural(py_total_ambiguous),
       plural(py_total_ambiguous, "it was", "they were")))
 
-  py_reported_inputs <- .repro_inputs_to_report(py_missing_inputs, execute)
-  if (nrow(py_reported_inputs) == 0) {
-    py_report_missing <- if (!isTRUE(execute)) "Every data file the code reads is either produced by an earlier script or present in the repository."
-    py_missing_table <- NULL
-  } else if (isTRUE(execute)) {
-    py_report_missing <- sprintf(
-      "%d input file%s the code reads %s in the deposit but not usable as named: too large to download, inside an archive, or under a similar name.",
-      nrow(py_reported_inputs), plural(nrow(py_reported_inputs)),
-      plural(nrow(py_reported_inputs), "is", "are"))
-    py_missing_table <- data.frame(
-      File   = py_reported_inputs$basename,
-      Status = py_reported_inputs$status,
-      Reason = py_reported_inputs$detail
-    )
-  } else {
-    py_report_missing <- sprintf(
-      "%d input file%s the code reads %s not available. Files withheld only because of their size are distinguished from files absent from the repository — the former are a size-cap issue, not a reproducibility failure.",
-      n_py_missing_inputs, plural(n_py_missing_inputs),
-      plural(n_py_missing_inputs, "is", "are"))
-    py_missing_table <- data.frame(
-      File   = py_missing_inputs$basename,
-      Status = py_missing_inputs$status,
-      Reason = py_missing_inputs$detail
-    )
-  }
+  # the same sentence and table as for R above
+  py_missing_text <- .repro_missing_inputs_text(py_missing_inputs, execute)
+  py_reported_inputs <- py_missing_text$reported
+  py_report_missing <- py_missing_text$text
+  py_missing_table <- py_missing_text$table
 
   py_report <- c(
     py_report,

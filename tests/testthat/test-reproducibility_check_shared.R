@@ -88,3 +88,67 @@ test_that(".repro_drop_identical_files keeps the first of identical files and re
   # no rows
   expect_equal(.repro_drop_identical_files(files[0, ], character(0), readLines)$n_dup, 0L)
 })
+
+# a table of run results as the runners give it
+run_rows <- function(file_name, outcome = "ran_ok", error = "", stderr = "", stdout = "",
+                     error_type = NA_character_, undefined_var = NA_character_, elapsed = 0.12) {
+  data.frame(file_name = file_name, outcome = outcome, error = error, error_type = error_type,
+             undefined_var = undefined_var, stdout = stdout, stderr = stderr, elapsed = elapsed)
+}
+
+test_that(".repro_file_table has a row for each file, with the run's results when there was a run", {
+  files <- data.frame(file_name = c("a.R", "b.R"), paper_id = "p1")
+  order_tbl <- data.frame(file_name = c("b.R", "a.R"), order = 1:2, order_basis = c("data", "data"),
+                          depends_on = c("", "b.R"))
+  io <- data.frame(file_name = "a.R")
+  io$reads <- list("x.csv"); io$writes <- list(character(0))
+  tab <- function(...) .repro_file_table(
+    files, files$paper_id, c("a.R", "code/b.R"), c(TRUE, FALSE), order_tbl, c(1L, 0L), c(0L, 0L),
+    c(TRUE, FALSE), c(NA, "parse_error"), c(NA_character_, NA_character_), io, ...)
+  static <- tab()
+  expect_equal(names(static), c("paper_id", "file_name", "file_path", "parses", "run_order", "order_basis",
+                                "depends_on", "paths_rewritten", "paths_ambiguous", "setwd_removed", "runnable",
+                                "not_runnable_reason", "unresolved_inputs", "outcome", "error_type",
+                                "undefined_var", "reads", "writes"))
+  expect_equal(static$run_order, c(2L, 1L))
+  expect_equal(static$depends_on, c("b.R", ""))
+  expect_identical(static$outcome, c(NA_character_, NA_character_))
+  expect_identical(static$setwd_removed, c(NA_integer_, NA_integer_))
+  expect_equal(static$reads, list("x.csv", character(0)))
+  expect_equal(static$writes, list(character(0), character(0)))
+
+  rr <- run_rows(c("b.R", "a.R"), c("not_parsed", "errored"), error_type = c(NA, "undefined_variable"),
+                 undefined_var = c(NA, "x"))
+  run_tbl <- data.frame(file_name = c("a.R", "b.R"), setwd_removed = c(2L, 0L))
+  ran <- tab(run_results = rr, run_tbl = run_tbl)
+  expect_equal(ran$outcome, c("errored", "not_parsed"))
+  expect_equal(ran$error_type, c("undefined_variable", NA))
+  expect_equal(ran$undefined_var, c("x", NA))
+  expect_equal(ran$setwd_removed, c(2L, 0L))
+  # a table of what each file reads without those columns
+  expect_equal(.repro_file_table(files, "p", c("a", "b"), TRUE, order_tbl, 0L, 0L, TRUE, NA, NA,
+                                 data.frame(file_name = character(0)))$reads, list(character(0), character(0)))
+})
+
+test_that(".repro_missing_inputs_text says what is missing, before and after a run", {
+  none <- data.frame(basename = character(0), status = character(0), detail = character(0), similar_to = character(0))
+  out <- .repro_missing_inputs_text(none, FALSE)
+  expect_match(out$text, "Every data file the code reads is either produced", fixed = TRUE)
+  expect_null(out$table)
+  expect_equal(nrow(out$reported), 0L)
+  # after a run with nothing to report there is no sentence
+  expect_null(.repro_missing_inputs_text(none, TRUE)$text)
+
+  mi <- data.frame(basename = c("a.csv", "b.csv", "c.csv"), status = c("absent", "withheld_size", "absent"),
+                   detail = c("not there", "too large", "similar"), similar_to = c(NA, NA, "C.csv"))
+  static <- .repro_missing_inputs_text(mi, FALSE)
+  expect_match(static$text, "3 input files the code reads are not available.", fixed = TRUE)
+  expect_match(static$text, "repository \u2014 the former are a size-cap issue", fixed = TRUE)
+  expect_equal(static$table, data.frame(File = mi$basename, Status = mi$status, Reason = mi$detail))
+  # after a run: only what the deposit holds but the code could not use
+  ran <- .repro_missing_inputs_text(mi, TRUE)
+  expect_match(ran$text, "2 input files the code reads are in the deposit but not usable as named", fixed = TRUE)
+  expect_equal(ran$table$File, c("b.csv", "c.csv"))
+  expect_equal(ran$reported$basename, c("b.csv", "c.csv"))
+  expect_match(.repro_missing_inputs_text(mi[2, ], TRUE)$text, "1 input file the code reads is in the deposit", fixed = TRUE)
+})
