@@ -81,7 +81,11 @@ Suggests:
     zip,
     digest,
     jsonvalidate,
-    BiocManager
+    BiocManager,
+    logger,
+    plumber,
+    uuid,
+    webutils
 Config/testthat/edition: 3
 Config/testthat/parallel: false
 Imports: 
