@@ -809,7 +809,7 @@ report_qmd <- function(module_output, paper = list()) {
     # "- " bullet per finding, e.g. code_check's "- We found 33 R...\n- 1
     # code file had no comments.\n..."), not a single sentence -- confirmed
     # against a live run: code_check, codebook_check, data_check, repo_check,
-    # reproducibility_check, causal_claims all do this. Dumped into the raw
+    # reproducibility_check all do this. Dumped into the raw
     # HTML row's one-line <span> as before, every "- " marker and newline
     # just ran together into one unreadable paragraph (confirmed live: "- We
     # found 33 R... - 1 code file had no comments. - 11 files..." as a
@@ -950,14 +950,14 @@ report_qmd <- function(module_output, paper = list()) {
 # (https://www.scienceverse.org/metacheck_book/) -- utility/listing modules
 # (all_urls, all_p_values), overinclusive variants (coi_check_oi,
 # funding_check_oi), and modules still too early-stage to document
-# (causal_claims, ref_miscitation -- see its own roxygen @description).
+# (ref_miscitation -- see its own roxygen @description).
 # Every other built-in module's chapter lives at a predictable URL (see
 # .module_chapter_link()'s own comment), so this is a manually-maintained
 # exception list, not the rule -- update it when the book's table of
 # contents gains or loses a module chapter.
 .module_no_chapter <- c(
   "all_urls", "all_p_values", "coi_check_oi", "funding_check_oi",
-  "causal_claims", "ref_miscitation"
+  "ref_miscitation"
 )
 
 # One sentence linking to a module's chapter in the online manual, or NULL

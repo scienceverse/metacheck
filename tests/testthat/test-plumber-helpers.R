@@ -46,7 +46,7 @@ test_that("json_safe handles a list-column of per-row ellmer_output", {
 
 test_that("json_safe sanitizes nested module-output lists", {
   obj <- structure(
-    list(module = "causal_claims", table = ellmer_table(),
+    list(module = "coi_check", table = ellmer_table(),
          section = "general", traffic_light = "info"),
     class = "metacheck_module_output"
   )
