@@ -637,3 +637,26 @@ test_that("the same R statement on several lines keeps each line (S-6)", {
   ch <- .r_echo_chunks(c("> f(1)", "[1] 1", "> g(2)", "[1] 2", "> f(1)", "[1] 1"), c("f(1)", "g(2)"))
   expect_equal(vapply(ch, function(x) x$line, 1L), c(1L, 2L, 1L))
 })
+
+test_that(".norm_value reads a decimal comma and a dash as minus sign (S-8)", {
+  # "0,05" was 5, "12,5" was 125, "1.234,5" was 1.2345, an en dash gave NA
+  expect_equal(.norm_value("0,05")$num, 0.05)
+  expect_equal(.norm_value("0,05")$dec, 2L)
+  expect_equal(.norm_value("12,5")$num, 12.5)
+  expect_equal(.norm_value("-,5")$num, -0.5)
+  expect_equal(.norm_value("1.234,5")$num, 1234.5)
+  expect_equal(.norm_value("1.234,5")$dec, 1L)
+  expect_equal(.norm_value("< 0,001")$num, 0.001)
+  expect_equal(.norm_value(enc2utf8("\u20130.16"))$num, -0.16)
+  expect_equal(.norm_value(enc2utf8("\u2014 .16"))$num, -0.16)
+  # a comma that separates thousands is still removed
+  expect_equal(.norm_value("1,234")$num, 1234)
+  expect_equal(.norm_value("1,234.5")$num, 1234.5)
+  expect_equal(.norm_value("12,345,678")$num, 12345678)
+  expect_equal(.norm_value("-0.16")$num, -0.16)
+  # a cell of a table in the paper that begins with the minus sign or an en
+  # dash was dropped before it was read
+  cells <- .table_typed_cells(list(c("Variable", "r"), c("x", enc2utf8("\u22120.16")), c("y", enc2utf8("\u20130.25"))), "")
+  vals <- unlist(lapply(cells, function(row) vapply(row, function(cl) cl$value, 1)))
+  expect_equal(vals, c(-0.16, -0.25))
+})

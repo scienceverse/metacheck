@@ -172,6 +172,15 @@
   s <- trimws(as.character(x %||% ""))
   cens <- ""
   if (grepl("^[<>]", s)) { cens <- substr(s, 1, 1); s <- trimws(sub("^[<>]\\s*", "", s)) }
+  # an en dash or em dash before a number is a minus sign ("\u20130.16" was NA)
+  s <- sub("^[\u2013\u2014](?=\\s*[0-9.])", "-", s, perl = TRUE)
+  # a decimal comma: "0,05" was read as 5, "12,5" as 125 and "1.234,5" as
+  # 1.2345; "1,234" and "1,234.5" stay thousands
+  if (grepl("^-?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]+$", s)) {
+    s <- sub(",", ".", gsub(".", "", s, fixed = TRUE), fixed = TRUE)
+  } else if (grepl("^-?[0-9]*,[0-9]+$", s) && !grepl("^-?[1-9][0-9]{0,2},[0-9]{3}$", s)) {
+    s <- sub(",", ".", s, fixed = TRUE)
+  }
   s <- gsub(",", "", s)
   # "1.8 x 10 -6" was read as 1.8, so a reported p never matched its own
   # output (#642)
