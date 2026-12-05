@@ -600,6 +600,36 @@ repro_install_deps_py <- function(install_deps, lib_dir, python_bin = "python",
   dplyr::bind_rows(rows)
 }
 
+# What a Python script's error output says about why it stopped, for both
+# Python runners (repro_run_scripts_py() and repro_run_scripts_py_docker()), so
+# that the module sees the same values whichever ran. Python's traceback ends
+# with "<ExceptionType>: <message>" on its last line that is not empty, which
+# becomes `error`. `undefined_var` is the name of a NameError ("name 'x' is not
+# defined"). `error_type` is "dependency_unavailable" when the missing module
+# ("No module named 'x'", without quotes in Python 2, #568) is one of
+# `failed_deps`, the packages that could not be installed; "undefined_variable"
+# for a NameError; else the exception's type, NA when the last line names none.
+# `outcome` is "dependency_unavailable" or "errored".
+.repro_py_error_class <- function(se, failed_deps = character(0)) {
+  err_lines <- strsplit(se, "\n", fixed = TRUE)[[1]]
+  err_lines <- err_lines[nzchar(trimws(err_lines))]
+  last_line <- if (length(err_lines)) err_lines[length(err_lines)] else se
+  error_type <- sub("^([A-Za-z_][A-Za-z0-9_.]*Error)\\s*:.*$", "\\1", last_line, perl = TRUE)
+  if (identical(error_type, last_line)) error_type <- NA_character_
+  undefined_var <- if (!is.na(error_type) && error_type == "NameError")
+    sub(".*name ['\"]([^'\"]+)['\"] is not defined.*", "\\1", last_line, perl = TRUE) else NA_character_
+  if (identical(undefined_var, last_line)) undefined_var <- NA_character_
+  nomod_pat <- "No module named ['\"]?([A-Za-z0-9_.]+)['\"]?"
+  nomod_var <- if (grepl(nomod_pat, se))
+    sub(paste0(".*", nomod_pat, ".*"), "\\1", regmatches(se, regexpr(nomod_pat, se))) else NA_character_
+  dep_unavailable <- !is.na(nomod_var) && .repro_py_pip_name(nomod_var) %in% failed_deps
+  list(outcome = if (dep_unavailable) "dependency_unavailable" else "errored",
+       error = last_line,
+       error_type = if (dep_unavailable) "dependency_unavailable"
+                    else if (!is.na(undefined_var)) "undefined_variable" else error_type,
+       undefined_var = undefined_var)
+}
+
 #' Run Python scripts, in order, each in an isolated subprocess
 #'
 #' The Python sibling of [repro_run_scripts()]: runs each script WHOLE, as a
@@ -765,45 +795,10 @@ repro_run_scripts_py <- function(run_tbl, order, lib_dir = NULL,
             "; stdout ", nchar(so), " chars, stderr ", nchar(se), " chars)")
 
     if (res$status != 0L) {
-      # Python's own traceback ends with "<ExceptionType>: <message>" on the
-      # LAST non-empty line -- the same "classify from the interpreter's own
-      # final line" approach repro_run_scripts()'s R classification takes
-      # against an R error's own condition message, just against Python's
-      # traceback shape instead. `undefined_var` is populated only for a
-      # NameError ("name 'x' is not defined") -- the module's corrective
-      # re-run (R-only, see this file's header) does not act on it, but it
-      # is still useful information for the report.
-      err_lines <- strsplit(se, "\n", fixed = TRUE)[[1]]
-      err_lines <- err_lines[nzchar(trimws(err_lines))]
-      last_line <- if (length(err_lines)) err_lines[length(err_lines)] else se
-      error_type <- sub("^([A-Za-z_][A-Za-z0-9_.]*Error)\\s*:.*$", "\\1",
-                        last_line, perl = TRUE)
-      if (identical(error_type, last_line)) error_type <- NA_character_
-      undefined_var <- if (!is.na(error_type) && error_type == "NameError")
-        sub(".*name ['\"]([^'\"]+)['\"] is not defined.*", "\\1", last_line,
-           perl = TRUE) else NA_character_
-      if (identical(undefined_var, last_line)) undefined_var <- NA_character_
-
-      # error_type is normalized to "undefined_variable" / "dependency_unavailable"
-      # here (not the raw "NameError" string, and a new dependency_unavailable
-      # check mirroring the docker backend) so the module's corrective re-run
-      # logic can check ONE consistent string regardless of which backend ran
-      # -- see repro_run_scripts_py_docker()'s identical classification for
-      # the twin of this logic. With or without quotes: Python 2 writes
-      # "No module named librosa" (#568).
-      nomod_pat <- "No module named ['\"]?([A-Za-z0-9_.]+)['\"]?"
-      nomod_src <- if (grepl(nomod_pat, se)) se else NA_character_
-      nomod_var <- if (!is.na(nomod_src))
-        sub(paste0(".*", nomod_pat, ".*"), "\\1",
-            regmatches(nomod_src, regexpr(nomod_pat, nomod_src))) else NA_character_
-      dep_unavailable <- !is.na(nomod_var) && .repro_py_pip_name(nomod_var) %in% failed_deps
-
-      error_type <- if (dep_unavailable) "dependency_unavailable"
-                    else if (!is.na(undefined_var)) "undefined_variable"
-                    else error_type
-      outcome <- if (dep_unavailable) "dependency_unavailable" else "errored"
-      return(data.frame(file_name = fn, outcome = outcome, error = last_line,
-                        error_type = error_type, undefined_var = undefined_var,
+      # why it stopped, read from the error output (.repro_py_error_class())
+      why <- .repro_py_error_class(se, failed_deps)
+      return(data.frame(file_name = fn, outcome = why$outcome, error = why$error,
+                        error_type = why$error_type, undefined_var = why$undefined_var,
                         stdout = so, stderr = se, elapsed = elapsed) |>
                dplyr::mutate(script_lines = list(exec_lines), captures = list(NULL)))
     }

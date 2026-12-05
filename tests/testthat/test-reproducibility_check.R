@@ -2248,6 +2248,18 @@ test_that("repro_run_scripts_py does NOT classify a missing import as dependency
   expect_false(identical(out$error_type, "dependency_unavailable"))
 })
 
+test_that(".repro_py_error_class reads why a Python script stopped from its error output", {
+  out <- .repro_py_error_class("Traceback\n  File x\nNameError: name 'd' is not defined\n")
+  expect_equal(out, list(outcome = "errored", error = "NameError: name 'd' is not defined",
+                         error_type = "undefined_variable", undefined_var = "d"))
+  # Python 2 writes the module without quotes; the pip name is what was installed
+  out <- .repro_py_error_class("ImportError: No module named sklearn.linear_model", "scikit-learn")
+  expect_equal(out$outcome, "dependency_unavailable")
+  expect_equal(out$error_type, "dependency_unavailable")
+  expect_equal(.repro_py_error_class("ValueError: bad")$error_type, "ValueError")
+  expect_true(is.na(.repro_py_error_class("Killed")$error_type))
+})
+
 test_that("repro_run_scripts_py records a script stopped at its time limit as timed_out", {
   skip_if(!nzchar(.repro_find_python()), "needs Python")
 
