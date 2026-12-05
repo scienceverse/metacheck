@@ -2159,7 +2159,8 @@ test_that("repro_dependencies_py pools a list of files, preferring a manifest pi
 # repro_install_deps_py() ----
 
 test_that("repro_install_deps_py returns an empty frame for no dependencies", {
-  empty_cols <- c("package", "source", "installed", "message", "via_archive", "category")
+  empty_cols <- c("package", "source", "installed", "message", "via_archive", "category",
+                  "version_note")
   out <- repro_install_deps_py(data.frame(), lib_dir = withr::local_tempdir())
   expect_equal(names(out), empty_cols)
   expect_equal(nrow(out), 0)
@@ -2257,7 +2258,8 @@ test_that(".repro_py_error_class reads why a Python script stopped from its erro
   expect_equal(out$outcome, "dependency_unavailable")
   expect_equal(out$error_type, "dependency_unavailable")
   expect_equal(.repro_py_error_class("ValueError: bad")$error_type, "ValueError")
-  expect_true(is.na(.repro_py_error_class("Killed")$error_type))
+  # no exception named: "runtime", as the R runners give (P2-16)
+  expect_equal(.repro_py_error_class("Killed")$error_type, "runtime")
 })
 
 test_that("repro_run_scripts_py records a script stopped at its time limit as timed_out", {
@@ -5115,4 +5117,32 @@ test_that("the per-paper counts and the table by repository count the same scrip
   out <- gsub("[[:space:]]", "", out)
   expect_match(out, "Scripts=2:1", fixed = TRUE)
   expect_match(out, '"Rantotheend"=c(1L,1L)', fixed = TRUE)
+})
+
+test_that("repro_install_deps_py notes a pinned version it replaced (P2-16)", {
+  asked <- character(0)
+  local_mocked_bindings(.repro_find_python = function(...) "python")
+  local_mocked_bindings(run = function(command, args, ...) {
+    asked <<- c(asked, args[length(args)])
+    # the pinned version does not install, the current one does
+    list(status = if (grepl("==", args[length(args)], fixed = TRUE)) 1L else 0L, stderr = "no such version")
+  }, .package = "processx")
+  deps <- data.frame(package = c("numpy", "pandas", "nosuch"), source = "pypi",
+                     ref = c("numpy==1.0.0", NA, NA))
+  out <- repro_install_deps_py(deps, lib_dir = withr::local_tempdir())
+  expect_equal(asked, c("numpy==1.0.0", "numpy", "pandas", "nosuch"))
+  expect_equal(out$installed, c(TRUE, TRUE, TRUE))
+  expect_equal(out$version_note,
+               c("the pinned version numpy==1.0.0 could not be installed, so the current one was", "", ""))
+  expect_named(repro_install_deps_py(data.frame(), lib_dir = withr::local_tempdir()),
+               c("package", "source", "installed", "message", "via_archive", "category", "version_note"))
+})
+
+test_that(".repro_install_error_rows gives every package as not installed (P2-16)", {
+  deps <- data.frame(package = c("a", "b"), source = "cran", ref = NA_character_)
+  out <- .repro_install_error_rows(deps, "no Docker")
+  expect_named(out, names(repro_install_deps(NULL, withr::local_tempdir())))
+  expect_equal(out$installed, c(FALSE, FALSE))
+  expect_equal(out$category, c("install_error", "install_error"))
+  expect_match(out$message, "the installation stopped on our side: no Docker", fixed = TRUE)
 })

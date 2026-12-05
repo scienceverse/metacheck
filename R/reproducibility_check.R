@@ -4785,6 +4785,21 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
                              "defines_functions", "not_analysis",
                              "static_defines_functions", "static_not_analysis",
                              "not_downloaded", "empty", "static_empty")
+# The rows of `install_results` when the install itself stopped with an
+# error (Docker not reachable, a library folder that cannot be written):
+# every package of `install_deps` as not installed, with the error as its
+# message and the category "install_error" (P2-16).
+.repro_install_error_rows <- function(install_deps, msg) {
+  n <- nrow(install_deps)
+  data.frame(package = install_deps$package,
+             source = install_deps$source %||% rep(NA_character_, n),
+             installed = rep(FALSE, n),
+             message = rep(paste("the installation stopped on our side:", msg), n),
+             via_archive = rep(FALSE, n), category = rep("install_error", n),
+             version_recorded = as.character(install_deps$version %||% rep(NA_character_, n)),
+             version_installed = rep(NA_character_, n), version_note = rep("", n))
+}
+
 # The same, with a Docker failure and a file not read on our side: what the
 # per-paper counts (.repro_run_counts()) and the table by repository
 # (.repro_by_repository()) leave out. Each had a list of its own, and the

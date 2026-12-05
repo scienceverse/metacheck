@@ -648,6 +648,27 @@ test_that("execute = TRUE: install_timeout also limits a package installed after
   expect_equal(mo$run_results$outcome, "dependency_unavailable")
 })
 
+test_that("execute = TRUE: an error of the R install is recorded and the check goes on (P2-16)", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  d <- withr::local_tempdir()
+  writeLines("library(notapkgxyz)", file.path(d, "needs.R"))
+  writeLines("x <- 1", file.path(d, "fine.R"))
+  local_mocked_bindings(repro_install_deps = function(...) stop("the library folder cannot be written"))
+  expect_no_error(
+    mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
+                                      execute = TRUE, install_missing = TRUE)))
+  ir <- mo$install_results
+  expect_equal(ir$package, "notapkgxyz")
+  expect_false(ir$installed)
+  expect_equal(ir$category, "install_error")
+  expect_match(ir$message, "the library folder cannot be written", fixed = TRUE)
+  outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
+  expect_equal(outcome[["fine.R"]], "ran_ok")
+  expect_equal(outcome[["needs.R"]], "dependency_unavailable")
+  expect_match(paste(unlist(mo$report), collapse = " "), "**The packages could not be installed.**", fixed = TRUE)
+})
+
 test_that("execute = TRUE: the rows of `modifications` for old defaults have no row names of their own", {
   skip_if_quick()
   skip_if_not_installed("callr")
@@ -1605,6 +1626,8 @@ test_that("execute = TRUE: a Python script that needs a person is not counted as
                                     execute = TRUE, timeout = 60))
   expect_equal(mo$run_results$outcome, "needs_a_person")
   expect_true(is.na(mo$run_results$error_type))
+  # the report names it, as the R report does (P2-16)
+  expect_match(paste(unlist(mo$report), collapse = " "), "**1 script needs a person**", fixed = TRUE)
   expect_no_match(paste(unlist(mo$report), collapse = "\n"), "failed on an undefined name", fixed = TRUE)
 })
 

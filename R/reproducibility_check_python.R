@@ -556,7 +556,8 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
 #'   classified into categories the way [.repro_classify_install_message()]
 #'   does for R's install.packages()/BiocManager error shapes) — same column
 #'   SET as [repro_install_deps()] so callers do not need to branch on which
-#'   language ran.
+#'   language ran — and `version_note` (says that a pinned version could not
+#'   be installed and the current one was, else "").
 #' @export
 #' @examples
 #' \dontrun{
@@ -568,7 +569,8 @@ repro_install_deps_py <- function(install_deps, lib_dir, python_bin = "python",
                                   timeout = 300) {
   empty <- data.frame(package = character(0), source = character(0),
                       installed = logical(0), message = character(0),
-                      via_archive = logical(0), category = character(0))
+                      via_archive = logical(0), category = character(0),
+                      version_note = character(0))
   if (is.null(install_deps) || nrow(install_deps) == 0) return(empty)
   if (!requireNamespace("processx", quietly = TRUE))
     stop("the 'processx' package is required to install Python dependencies.",
@@ -590,12 +592,20 @@ repro_install_deps_py <- function(install_deps, lib_dir, python_bin = "python",
                    error_on_status = FALSE, timeout = timeout),
       error = function(e) list(status = 1L, stderr = conditionMessage(e)))
     res <- pip(req)
-    # a pinned version that does not install is replaced by the current one
-    if (!identical(res$status, 0L) && !identical(req, pkg)) res <- pip(pkg)
+    # a pinned version that does not install is replaced by the current one,
+    # and the row says so, as the Docker install does (P2-16)
+    replaced <- FALSE
+    if (!identical(res$status, 0L) && !identical(req, pkg)) {
+      res <- pip(pkg)
+      replaced <- identical(res$status, 0L)
+    }
     ok <- identical(res$status, 0L)
     data.frame(package = pkg, source = install_deps$source[i], installed = ok,
               message = if (ok) "" else trimws(res$stderr %||% ""),
-              via_archive = FALSE, category = NA_character_)
+              via_archive = FALSE, category = NA_character_,
+              version_note = if (replaced) sprintf(
+                "the pinned version %s could not be installed, so the current one was",
+                gsub("['\"\\\\%]", "", req)) else "")
   })
   dplyr::bind_rows(rows)
 }
@@ -608,7 +618,8 @@ repro_install_deps_py <- function(install_deps, lib_dir, python_bin = "python",
 # defined"). `error_type` is "dependency_unavailable" when the missing module
 # ("No module named 'x'", without quotes in Python 2, #568) is one of
 # `failed_deps`, the packages that could not be installed; "undefined_variable"
-# for a NameError; else the exception's type, NA when the last line names none.
+# for a NameError; else the exception's type, and "runtime" when the last line
+# names none, as the R runners give (it was NA; P2-16).
 # `outcome` is "dependency_unavailable" or "errored".
 .repro_py_error_class <- function(se, failed_deps = character(0)) {
   err_lines <- strsplit(se, "\n", fixed = TRUE)[[1]]
@@ -626,7 +637,8 @@ repro_install_deps_py <- function(install_deps, lib_dir, python_bin = "python",
   list(outcome = if (dep_unavailable) "dependency_unavailable" else "errored",
        error = last_line,
        error_type = if (dep_unavailable) "dependency_unavailable"
-                    else if (!is.na(undefined_var)) "undefined_variable" else error_type,
+                    else if (!is.na(undefined_var)) "undefined_variable"
+                    else if (is.na(error_type)) "runtime" else error_type,
        undefined_var = undefined_var)
 }
 

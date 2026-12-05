@@ -1971,23 +1971,33 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
            ": ", paste(to_install$package, collapse = ", "))
       install_limit <- .repro_install_limit(install_timeout, timeout, total_timeout,
                                             recorded = !is.null(recorded))
-      install_results <- if (sandbox == "docker") {
-        repro_install_deps_docker(to_install, lib_dir, image = docker_image,
-                                  timeout = install_limit,
-                                  deposit_pkgs = .repro_deposit_packages(sandbox_root, to_install$package))
-      } else {
-        .dbg("  repos = ", paste(getOption("repos"), collapse = "; "))
-        # as before, no limit unless one was asked for or versions are recorded
-        limited <- !is.null(recorded) || !is.null(install_timeout) ||
-          inherits(total_timeout, "POSIXct")
-        repro_install_deps(to_install, lib_dir, cran_to_main_lib = cran_install_main,
-                           deadline = if (limited) Sys.time() + install_limit)
-      }
+      # An error of the install itself (not of one package) is recorded, as
+      # for Python: it stopped the whole check, so the paper's Python scripts
+      # never ran. Every package then counts as not installed, and the
+      # scripts that need none of them still run (P2-16).
+      r_install_error <- NULL
+      install_results <- tryCatch(
+        if (sandbox == "docker") {
+          repro_install_deps_docker(to_install, lib_dir, image = docker_image,
+                                    timeout = install_limit,
+                                    deposit_pkgs = .repro_deposit_packages(sandbox_root, to_install$package))
+        } else {
+          .dbg("  repos = ", paste(getOption("repos"), collapse = "; "))
+          # as before, no limit unless one was asked for or versions are recorded
+          limited <- !is.null(recorded) || !is.null(install_timeout) ||
+            inherits(total_timeout, "POSIXct")
+          repro_install_deps(to_install, lib_dir, cran_to_main_lib = cran_install_main,
+                             deadline = if (limited) Sys.time() + install_limit)
+        },
+        error = function(e) {
+          r_install_error <<- conditionMessage(e)
+          .repro_install_error_rows(to_install, conditionMessage(e))
+        })
       .dbg("  install done: ", sum(install_results$installed), " ok, ",
            sum(!install_results$installed), " failed.")
       # An old version next to current ones can keep a package from loading,
       # or crash R: see .repro_load_check_lines().
-      if (!is.null(recorded))
+      if (!is.null(recorded) && is.null(r_install_error))
         install_results <- .repro_load_check(
           install_results, lib_dir, image = docker_image,
           timeout = .repro_install_limit(1800, timeout, total_timeout))
@@ -2406,13 +2416,16 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                paste(new_pkgs, collapse = ", "))
           more <- data.frame(package = new_pkgs, source = "cran", ref = NA_character_)
           more_limit <- .repro_install_limit(install_timeout, timeout, total_timeout)
-          got <- if (sandbox == "docker")
-            repro_install_deps_docker(more, lib_dir, image = docker_image, timeout = more_limit,
-                                      deposit_pkgs = .repro_deposit_packages(sandbox_root, new_pkgs))
+          # an error of the install itself is recorded, as for the first install (P2-16)
+          got <- tryCatch(
+            if (sandbox == "docker")
+              repro_install_deps_docker(more, lib_dir, image = docker_image, timeout = more_limit,
+                                        deposit_pkgs = .repro_deposit_packages(sandbox_root, new_pkgs))
             else repro_install_deps(more, lib_dir, cran_to_main_lib = cran_install_main,
                                     # as for the first install: a limit when one was asked for
                                     deadline = if (!is.null(install_timeout) || inherits(total_timeout, "POSIXct"))
-                                      Sys.time() + more_limit)
+                                      Sys.time() + more_limit),
+            error = function(e) .repro_install_error_rows(more, conditionMessage(e)))
           install_results <- dplyr::bind_rows(install_results, got)
           failed_deps <- unique(c(failed_deps, got$package[!got$installed]))
           ok <- stopped_pkg & named %in% got$package[got$installed]
@@ -3138,6 +3151,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                compile_failure = "compilation/configure failure",
                network = "network issue",
                transitive_dependency_missing = "a dependency of this package is unavailable",
+               install_error = "the installation stopped on our side",
                other = "uncategorised")
         unname(nm[cat])
       }
@@ -3151,7 +3165,12 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           ifelse(nzchar(failed_cat), sprintf(" [%s]", failed_cat), ""),
           ifelse(nzchar(failed$message), sprintf(" (%s)", failed$message), "")),
           collapse = "; ")) else NULL
-      report <- c(report, report_inst, report_arch, report_fail,
+      # the install itself stopped: not a fault of the packages or the code (P2-16)
+      report_install_error <- if (any(failed$category %in% "install_error")) paste(
+        "**The packages could not be installed.** This is a limitation of the computer",
+        "running this check, not of the paper's code. The scripts that need none of",
+        "these packages were still run.") else NULL
+      report <- c(report, report_inst, report_arch, report_install_error, report_fail,
                   .repro_source_unknown_text(.repro_source_unknown(install_results)))
     }
     report <- c(report, .repro_recorded_report(recorded, install_results, version_pin,
@@ -4351,6 +4370,12 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         " **Docker failed for %d script%s, so %s not run.** This says nothing about the code; run the check again when Docker works.",
         sum(py_oc == "docker_failed"), plural(sum(py_oc == "docker_failed")),
         plural(sum(py_oc == "docker_failed"), "it was", "they were")))
+    # as the R report does (P2-16)
+    if (sum(py_oc == "needs_a_person") > 0)
+      py_report_exec <- paste0(py_report_exec, sprintf(
+        " **%d script%s need%s a person** to answer a question or use an app, which cannot be reproduced without one: %s. Reading the answer from a file or an argument, with a default, solves this.",
+        sum(py_oc == "needs_a_person"), plural(sum(py_oc == "needs_a_person")), plural(sum(py_oc == "needs_a_person"), "s", ""),
+        paste(py_run_results$file_name[py_oc == "needs_a_person"], collapse = ", ")))
     if (internet)
       py_report_exec <- paste0(py_report_exec, " ", .repro_internet_text(net))
     if (sum(py_oc == "needs_internet") > 0)
