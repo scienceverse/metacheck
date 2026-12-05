@@ -341,7 +341,6 @@
 "effect size estimate","d"
 "es","d"
 "es[bf]","d"
-"es[mann]","d"
 "es[stud]","d"
 "es[welc]","d"
 "es[wilc]","d"
@@ -438,9 +437,14 @@
 "hedges's g","g"
 "M","mean"
 "Mean","mean"
-"Paired Differences / Mean","mean"
 "m","mean"
 "mean","mean"
+"mean (n)","mean"
+"mean (rt)","mean"
+"mean (sd_x)","mean"
+"mean (t)","mean"
+"mean (x)","mean"
+"mean (y)","mean"
 "mean in group a","mean"
 "mean in group control","mean"
 "mean in group u","mean"
@@ -451,6 +455,7 @@
 "MD","meandiff"
 "Mean Difference","meandiff"
 "Mean difference","meandiff"
+"Paired Differences / Mean","meandiff"
 "md","meandiff"
 "md[bf]","meandiff"
 "md[stud]","meandiff"
@@ -473,6 +478,7 @@
 "Ns","n"
 "Valid","n"
 "length","n"
+"length (y)","n"
 "n","n"
 "n / valid","n"
 "n_obs","n"
@@ -553,6 +559,8 @@
 "kendall_p.value","p"
 "one-sided p","p"
 "p","p"
+"p (corrected)","p"
+"p (two-tailed)","p"
 "p adj","p"
 "p value","p"
 "p-unc","p"
@@ -679,6 +687,7 @@
 "Std. Deviation","sd"
 "Std. dev.","sd"
 "sd","sd"
+"sd (y)","sd"
 "standard deviation","sd"
 "std","sd"
 "std. deviation","sd"
@@ -1328,6 +1337,7 @@
 "err[wilc]",
 "error",
 "error %",
+"es[mann]",
 "est.std",
 "event",
 "ex",
@@ -1424,7 +1434,6 @@
 "kurt",
 "kurtosis",
 "label",
-"length (y)",
 "letters",
 "level",
 "likeRat",
@@ -1453,13 +1462,7 @@
 "maxiter",
 "mcdonald omega",
 "mcdonald omega if item deleted",
-"mean (n)",
-"mean (rt)",
 "mean (sd)",
-"mean (sd_x)",
-"mean (t)",
-"mean (x)",
-"mean (y)",
 "mean sq",
 "mean square",
 "means",
@@ -1525,8 +1528,6 @@
 "or",
 "other",
 "others",
-"p (corrected)",
-"p (two-tailed)",
 "p(excl)",
 "p(excl|data)",
 "p(incl)",
@@ -1627,7 +1628,6 @@
 "scale variance if item deleted",
 "score",
 "scores",
-"sd (y)",
 "se(coef)",
 "self",
 "self-perspective",

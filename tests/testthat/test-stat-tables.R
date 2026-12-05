@@ -872,11 +872,12 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   expect_true(all(!is.na(patterns$pattern)) && all(is.na(patterns$id)))
   # a pattern without a family says that such a name has none (S-17)
   expect_equal(patterns$pattern[is.na(patterns$family)],
-               c("mcdonald", "(^|[^a-z])bic([^a-z]|$)|bayesian (information )?criterion", "intraclass"))
+               c("^es\\[mann\\]$", "mcdonald", "(^|[^a-z])bic([^a-z]|$)|bayesian (information )?criterion",
+                 "intraclass"))
   expect_setequal(unique(patterns$tried_on), c("as written", "without bracket"))
 
   # each key once, with an identifier that has a label
-  expect_equal(nrow(keys), 339L)
+  expect_equal(nrow(keys), 340L)
   expect_equal(anyDuplicated(keys$key), 0L)
   expect_false(anyNA(keys$label))
   stato <- startsWith(keys$id, "STATO:")
@@ -890,7 +891,7 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   expect_identical(.STATO_MAP, stats::setNames(keys$id[stato], keys$key[stato]))
   expect_identical(.MC_STAT_MAP, stats::setNames(sub("^mcSTAT:", "", keys$id[!stato]), keys$key[!stato]))
   expect_length(.STATO_MAP, 271L)
-  expect_length(.MC_STAT_MAP, 68L)
+  expect_length(.MC_STAT_MAP, 69L)
 
   # the families are the known ones; 121 keys have none
   known <- c("t", "F", "chisq", "z", "p", "df", "df1", "df2", "W", "Q", "d", "g", "meandiff", "median",
@@ -1119,4 +1120,56 @@ test_that("the spellings of a statistic that had no family have the one of the o
                        out(c("Coef.", "Std. err.", "2.5 %", "97.5 %"), c("0.421", "0.113", "0.2", "0.642"))), 4L)
   expect_equal(matched(eq(c("F", "p"), c("5.32", ".012"), df = c("(2, 57)", NA)),
                        out(c("NumDF", "DenDF", "F value", "Pr(>F)"), c("2", "57", "5.321", "0.0121"))), 4L)
+})
+
+test_that("the type and the family of a name say the same (S-17c)", {
+  fam <- function(...) .stat_family(c(...))
+  type <- function(x, ...) stato_type_column(x, ...)$annotationValue
+  # the estimate of a paired t-test is a mean difference in both
+  expect_equal(fam("mean of the differences"), "meandiff")
+  expect_equal(type("mean of the differences"), "mean difference")
+  expect_equal(type("mean of x"), "sample mean")
+  expect_equal(fam("Paired Differences / Mean", "Paired Differences / Std. Deviation",
+                   "Paired Differences / Std. Error Mean"), c("meandiff", "sd", "se"))
+  expect_equal(.spv_stato_type_label("Paired Differences / Mean")$annotationValue, "mean difference")
+  expect_equal(.spv_stato_type_label("Paired Differences / Std. Deviation")$annotationValue,
+               "standard deviation for sample")
+
+  # a statistic with the variable it was computed on: typed, and with the
+  # family of the statistic
+  expect_equal(fam("mean (y)", "sd (y)", "length (y)", "median (rt)"), c("mean", "sd", "n", "median"))
+  expect_equal(vapply(c("mean (y)", "sd (y)", "length (y)"), type, "", USE.NAMES = FALSE),
+               c("sample mean", "standard deviation for sample", "study group population size"))
+  # a key of that form is left whole
+  expect_equal(fam("Prob (F-statistic)"), "p")
+  expect_equal(type("Prob (F-statistic)"), "p-value")
+  # two statistics in one cell are neither the one nor the other
+  for (h in c("Mean (SD)", "M (SE)", "Median (IQR)", "n (%)", "Mean (95% CI)")) {
+    expect_equal(stato_type_column(h), list(annotationValue = h, termSource = "", termAccession = ""))
+  }
+  expect_equal(fam("Mean (SD)", "M (SD)", "n (%)"), rep(NA_character_, 3))
+  # lavaan's "Bayesian (BIC)" stays without a family
+  expect_equal(fam("Bayesian (BIC)", "Akaike (AIC)"), c(NA_character_, NA_character_))
+  expect_equal(.stat_strip_variable(c("mean (y)", "mean (sd)", "prob (f-statistic)", "mean", "mean of (x)", NA)),
+               c("mean", "mean (sd)", "prob (f-statistic)", "mean", "mean of (x)", NA))
+
+  # jamovi's effect size of a Mann-Whitney test is a rank-biserial correlation
+  expect_equal(fam("es[mann]", "es[stud]", "es[welc]", "es"), c(NA, "d", "d", "d"))
+
+  # the means and standard deviations of aggregate() are found
+  d <- data.frame(g = rep(c("a", "b"), each = 4), y = c(1, 2, 3, 5, 4, 6, 8, 9),
+                  z = c(10, 12, 11, 15, 20, 22, 25, 21))
+  long <- do.call(rbind, lapply(c("mean", "sd"), function(f) {
+    call <- sprintf("aggregate(cbind(y, z) ~ g, d, %s)", f)
+    rec <- .r_capture_value(aggregate(cbind(y, z) ~ g, d, get(f)), call)
+    rec$line <- 1L
+    rec$call_text <- call
+    stat_results_long(.r_captures_to_tables(list(rec), source_label = "a.R"), source_file = "a.R")
+  }))
+  expect_setequal(long$statistic, c("mean (y)", "mean (z)", "sd (y)", "sd (z)"))
+  eq <- data.frame(text_id = 1, grp_id = 1, lhs = c("M", "SD"), df = NA, comp = "=", rhs = c("2.75", "1.71"),
+                   paper_id = "p")
+  m <- match_reported_output(eq, long)
+  expect_true(m$found)
+  expect_equal(m$n_matched, 2L)
 })

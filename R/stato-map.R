@@ -286,7 +286,7 @@
 #               err" beside "se"), and the keys that had a family only through
 #               the label of their type ("sig.", "num df", "pholm"), so that a
 #               header "Sig." of a table in a paper is read as a p-value too.
-#               121 of the 339 keys have none.
+#               121 of the 340 keys have none.
 .STAT_VOCAB_KEY_ROWS <- c(
   # ---- keys of a STATO class --------------------------------------------------
   # test statistics
@@ -714,6 +714,10 @@
   "md", "mcSTAT:meanDifference", "meandiff",
   "mean difference", "mcSTAT:meanDifference", "meandiff",
   "meandiff", "mcSTAT:meanDifference", "meandiff",
+  # The "Mean" under "Paired Differences" in the paired t-test table of SPSS
+  # is the mean of the differences, not the mean of a group, which its last
+  # part alone would say.
+  "paired differences / mean", "mcSTAT:meanDifference", "meandiff",
   "median", "mcSTAT:median", "median",
   "med", "mcSTAT:median", "median",
   "quart1", "mcSTAT:quantile", NA,
@@ -794,6 +798,9 @@
   # to the unmapped bare "stat" and lose the one thing that says what it is.
   "^stat\\[(stud|welc)\\]$", "t", "as written",
   "^stat\\[mann\\]$", "W", "as written",
+  # The effect size jamovi gives with a Mann-Whitney test is the rank-biserial
+  # correlation, not the Cohen's d that "es" is with its other brackets.
+  "^es\\[mann\\]$", NA, "as written",
   # Stata heads the two columns of an interval "[95% conf. interval]": the
   # whole name is in a bracket, which would be taken off as a jamovi variant
   # and leave nothing.
@@ -1051,6 +1058,28 @@
 
 # .stato_strip_variant() is defined in R/stat_helpers.R (one copy only, #482).
 
+# A name without the variable it was computed on. The call-based capture path
+# (R/r-capture.R) keys a multi-column aggregate as "<fun> (<variable>)" --
+# e.g. "mean (y)" -- so several aggregated variables stay distinct in one
+# table. The STATISTIC is the function; the parenthesised variable is which
+# column it was computed on, and is recorded in the label. The type
+# (stato_type_column()) and the family (.stat_family()) are both read from the
+# name without it, so that the two agree.
+# Left as it is when the FULL name is a key of the table ("prob
+# (f-statistic)": that parenthetical names WHICH quantity's p-value this is,
+# and without it a bare "prob" has no entry at all), and when the bracket
+# holds no variable: a second statistic ("Mean (SD)", "M (SE)", "Median
+# (IQR)", "n (%)": a cell of two values, which is neither a mean nor a
+# standard deviation), or the short name of what stands before it (lavaan's
+# "Bayesian (BIC)" and "Akaike (AIC)").
+.stat_strip_variable <- function(key) {
+  shape <- grepl("^[a-z._]+ \\([^)]+\\)$", key) & !key %in% .STAT_VOCAB$key
+  no_variable <- "sd|s\\.d\\.|se|s\\.e\\.|sem|std|iqr|range|ci|[0-9.]+ ?% ?ci|%|aic|bic"
+  variable <- shape & !grepl(paste0(" \\((", no_variable, ")\\)$"), key)
+  key[variable] <- sub(" \\(.*$", "", key[variable])
+  key
+}
+
 # ── call-aware disambiguation (R output) ─────────────────────────────────────
 # For executed R code we know EXACTLY which function produced each printed
 # block (read_r_output() carries it as `call_fn`, recovered from the echoed
@@ -1228,6 +1257,9 @@ stato_type_column <- function(header, call_fn = NULL) {
   # which group it belongs to -- the group is recorded in the row label -- so the
   # prefix is normalised away before lookup.
   if (grepl("^mean in group ", key)) key <- "mean"
+  # ... but for the paired test, whose "mean of the differences" is a mean
+  # difference, as its family says.
+  if (identical(key, "mean of the differences")) key <- "mean difference"
   if (grepl("^mean of ", key)) key <- "mean"
   # A wide table repeating the same column per variable-pair (a JASP correlation
   # matrix: sample.size, pearson_estimate, ... once per pair) is uniquified by
@@ -1237,18 +1269,9 @@ stato_type_column <- function(header, call_fn = NULL) {
   # so a genuine key ending in a number (df1, df2, quart1, bf10) is untouched:
   # those have no dot before the digits.
   if (grepl("^.+[a-z_)]\\.[0-9]+$", key)) key <- sub("\\.[0-9]+$", "", key)
-  # The call-based capture path (R/r-capture.R) keys a multi-column aggregate as
-  # "<fun> (<variable>)" -- e.g. "mean (y)" -- so several aggregated variables
-  # stay distinct in one table. The STATISTIC is the function; the parenthesised
-  # variable is which column it was computed on, and is recorded in the label.
-  # Skipped when the FULL key (unstripped) is already a known statsmodels
-  # header of the exact same shape ("prob (f-statistic)") -- that parenthetical
-  # names WHICH quantity's p-value this is, not a variable a function was
-  # computed over, so stripping it would collapse a real, mapped key ("prob
-  # (f-statistic)" -> STATO:0000700) down to a bare "prob" with no entry at
-  # all, silently losing a real, verified mapping to the R-capture heuristic.
-  if (!key %in% names(.STATO_MAP) && grepl("^[a-z._]+ \\([^)]+\\)$", key))
-    key <- sub(" \\(.*$", "", key)
+  # "mean (y)", a statistic with the variable it was computed on, is typed as
+  # the statistic -- see .stat_strip_variable().
+  key <- .stat_strip_variable(key)
   if (!nzchar(key))
     return(list(annotationValue = "", termSource = "", termAccession = ""))
 

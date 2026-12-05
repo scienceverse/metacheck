@@ -91,12 +91,16 @@
 #      bracket. A pattern row whose family is NA says that such a name has
 #      none, and the patterns after it are not tried.
 # The name is compared in small letters, without spaces around it and with
-# each run of white space as one space.
+# each run of white space as one space; a variable in a bracket behind the
+# name of a statistic ("mean (y)") is left out, see .stat_strip_variable().
 .stat_family <- function(name) {
   n <- tolower(trimws(name %||% ""))
   n <- gsub("[[:space:]]+", " ", n)
   n_pre_strip <- n
   n <- .stato_strip_variant(n)
+  # "mean (y)", a statistic with the variable it was computed on, has the
+  # family of the statistic, as it has its type
+  n <- .stat_strip_variable(n)
 
   v <- .STAT_VOCAB
   fam <- rep(NA_character_, length(n))
