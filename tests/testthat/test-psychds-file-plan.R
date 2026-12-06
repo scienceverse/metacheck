@@ -10,6 +10,34 @@ test_that("psychds_file_plan takes a missing name from the path and excludes a f
   expect_equal(nrow(psychds_file_plan(s, FALSE)$table), 3)
 })
 
+test_that("psychds_check draws its tree when a file has neither name nor path (K-7)", {
+  # the module's helpers are not in the package, so the module is read into an environment
+  mod <- new.env(parent = asNamespace("metacheck"))
+  sys.source(module_find("psychds_check"), envir = mod)
+  nodes <- data.frame(path = c("data/a.csv", NA, "", "README"),
+                      status = c("present", "present", "present", "missing"), note = "")
+  # stopped with "subscript out of bounds"
+  tree <- mod$psychds_tree_html(nodes)
+  expect_match(tree, "a.csv", fixed = TRUE)
+  expect_match(tree, "README", fixed = TRUE)
+  expect_equal(mod$psychds_tree_html(nodes[2:3, ]), "")
+})
+
+test_that("psychds_check returns the plan of psychds_file_plan(), with a missing file name taken from the path (K-14)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  utils::write.csv(data.frame(id = 1:5, x = 1:5), file.path(d, "data", "s1.csv"), row.names = FALSE)
+  writeLines("x <- 1", file.path(d, "analysis.R"))
+  dc <- suppressWarnings(module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE))
+  i <- which(dc$structure$file_name == "analysis.R")
+  dc$structure$file_name[i] <- NA
+  mo <- suppressWarnings(module_run(dc, "psychds_check"))
+  # the module built the table a second time, with the name still missing
+  expect_equal(mo$table$file_name[i], "analysis.R")
+  expect_equal(mo$table, psychds_file_plan(dc$structure, dc$group_no_evidence)$table)
+})
+
 test_that("psychds_file_plan puts a README in a subfolder in documentation/, named after the folder", {
   # every README went to the top, where they replaced each other
   s <- data.frame(file_name = c("README", "README", "README.md", "README", "README"),
@@ -131,4 +159,21 @@ test_that("psychds_file_plan gives targets every operating system can write (#55
                   file_type = c("code", "other"), data_type = c("code", "documentation"))
   plan <- psychds_file_plan(s, FALSE)$table
   expect_false(any(grepl("[:*?\"<>|]", plan$target_path)))
+})
+
+test_that("psychds_file_plan leaves dataset_description.json and renv.lock at the top", {
+  # the repository's own description went to data/ and renv.lock to analysis/
+  paths <- c("dataset_description.json", "renv.lock", "raw.csv", "analysis.R",
+             "old/dataset_description.json")
+  s <- data.frame(paper_id = "p", file_name = basename(paths), file_path = paths,
+                  data_type = c("data", "code", "data", "code", "data"))
+  plan <- psychds_file_plan(s, FALSE)$table
+  expect_equal(plan$target_path[1:2], c("dataset_description.json", "renv.lock"))
+  expect_equal(plan$status[1:2], c("present", "present"))
+  expect_false(any(plan$convert[1:2]))
+  # one in a subfolder is not the dataset's own, and is placed as before
+  expect_equal(plan$target_path[5], "data/old/dataset_description.json")
+  # the other files are placed as they are without those two
+  rest <- psychds_file_plan(s[3:4, ], FALSE)$table
+  expect_equal(plan$target_path[3:4], rest$target_path)
 })

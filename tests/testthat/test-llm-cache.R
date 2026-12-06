@@ -57,3 +57,81 @@ test_that("llm_cache_clear removes entries and reports the count", {
   expect_equal(llm_cache_clear(), 3)
   expect_equal(llm_cache_clear(), 0)
 })
+
+test_that("the key holds the reasoning setting; without one it is the key of before (C-7)", {
+  k0 <- metacheck:::.llm_cache_key("hi", "sys", NULL, "m", list(temperature = 0))
+  expect_identical(k0, metacheck:::.llm_cache_key("hi", "sys", NULL, "m", list(temperature = 0), list()))
+  low <- metacheck:::.llm_cache_key("hi", "sys", NULL, "m", list(temperature = 0),
+                                    list(reasoning_effort = "low"))
+  high <- metacheck:::.llm_cache_key("hi", "sys", NULL, "m", list(temperature = 0),
+                                     list(reasoning_effort = "high"))
+  expect_false(low == high)
+  expect_false(low == k0)
+})
+
+test_that("llm() gives a stored answer back for the right setting, text and columns (C-7)", {
+  local_cache_dir()
+  llm_use(TRUE)
+  withr::defer(llm_use(FALSE))
+  withr::local_envvar(GROQ_API_KEY = "x")
+  withr::local_options(metacheck.llm_reasoning = "low")
+  type <- ellmer::type_object(a = ellmer::type_string())
+  calls <- 0
+  local_mocked_bindings(
+    chat = function(...) structure(list(chat_structured = function(text, type) {
+      calls <<- calls + 1
+      list(a = paste("answer", calls))
+    }), class = "Chat"), .package = "ellmer")
+
+  # (a) the answer made with reasoning "low" was given after a change to "high"
+  r <- llm("a text", "prompt", type = type, model = "groq/openai/gpt-oss-20b")
+  expect_equal(r$a, "answer 1")
+  r <- llm("a text", "prompt", type = type, model = "groq/openai/gpt-oss-20b")
+  expect_equal(r$a, "answer 1")
+  expect_equal(calls, 1)
+  withr::local_options(metacheck.llm_reasoning = "high")
+  r <- llm("a text", "prompt", type = type, model = "groq/openai/gpt-oss-20b")
+  expect_equal(r$a, "answer 2")
+
+  # (b) two texts that differ only by a control character have one key; the
+  # second got no answer and the first was given twice (3 rows for 2 texts)
+  r <- llm(c("some\001 text", "some text"), "prompt", type = type, model = "groq/x")
+  expect_equal(r$text, c("some\001 text", "some text"))
+  expect_equal(r$a, c("answer 3", "answer 3"))
+
+  # (c) an answer stored without capture_reasoning came back without .reasoning
+  r <- llm("some text", "prompt", type = type, model = "groq/x", capture_reasoning = TRUE)
+  expect_equal(r$a, "answer 3")
+  expect_true(".reasoning" %in% names(r))
+  expect_equal(calls, 3)
+})
+
+test_that("the caches of .rds files share one read, write and clear (.cache_rds_*)", {
+  d <- withr::local_tempdir()
+  p <- file.path(d, "sub", "entry.rds")
+  expect_null(.cache_rds_get(p))
+  v <- data.frame(a = 1:3)
+  expect_invisible(.cache_rds_put(p, v))
+  expect_equal(.cache_rds_get(p), v)
+  # a new value replaces the entry, and no temporary file is left behind
+  .cache_rds_put(p, NULL)
+  expect_null(.cache_rds_get(p))
+  expect_equal(list.files(dirname(p)), "entry.rds")
+  # an unreadable entry is a miss
+  writeBin(as.raw(1:10), p)
+  expect_null(.cache_rds_get(p))
+  expect_equal(.cache_rds_clear(dirname(p)), 1)
+  expect_equal(.cache_rds_clear(file.path(d, "no such folder")), 0)
+
+  # the repository-listing cache and the LLM cache write and read through them
+  withr::local_options(metacheck.repo_info_cache.dir = file.path(d, "info"))
+  .repo_info_cache_put("zenodo", "123", v)
+  expect_equal(.repo_info_cache_get("zenodo", "123"), v)
+  expect_null(.repo_info_cache_get("zenodo", "123", need = "related"))
+  expect_equal(list.files(file.path(d, "info")), "zenodo_123.rds")
+  expect_equal(repo_info_cache_clear(), 1)
+  local_cache_dir()
+  .llm_cache_put("k1", v)
+  expect_equal(.llm_cache_get("k1")$df, v)
+  expect_equal(list.files(.llm_cache_dir()), "k1.rds")
+})

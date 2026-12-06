@@ -164,6 +164,35 @@ test_that("data_check_scale_values flags out-of-scale values and classifies them
   expect_false(data_check_scale_values(numeric(0))$problem)
 })
 
+test_that("data_check_scale_values: a documented missing-data code does not widen the scale", {
+  # a codebook that lists 1 to 7 and 99 ("no answer"): a 55 was not reported,
+  # because every whole number from 1 to 99 became valid
+  x <- c(rep(1:7, 10), 55, 99)
+  for (valid in list(c(1, 7, 99), c(1:7, 99))) {
+    r <- data_check_scale_values(x, declared = 99, valid_values = valid,
+                                 infer = FALSE)
+    expect_true(r$problem)
+    expect_equal(r$values, 55)       # the documented 99 itself is valid
+    expect_equal(c(r$lower, r$upper), c(1, 7))
+  }
+  # also when the code is not declared as missing, but is a usual one
+  r <- data_check_scale_values(x, valid_values = c(1:7, 99), infer = FALSE)
+  expect_equal(r$values, 55)
+
+  # a missing-data code that continues the scale is a scale point: 97 to 99
+  # of a 1-99 scale
+  r <- data_check_scale_values(c(rep(1:99, 2), 150), valid_values = 1:99,
+                               infer = FALSE)
+  expect_equal(r$values, 150)
+  expect_equal(c(r$lower, r$upper), c(1, 99))
+
+  # codes far apart: the whole numbers between them are not written out
+  # (this took 42 seconds and gigabytes of memory)
+  r <- data_check_scale_values(c(rep(1:7, 10), 55),
+                               valid_values = c(1, 7, 99999999))
+  expect_equal(r$values, 55)
+})
+
 test_that("data_check_constant flags constant and near-constant columns", {
   r <- data_check_constant(rep(5, 10))
   expect_true(r$problem)
@@ -174,6 +203,11 @@ test_that("data_check_constant flags constant and near-constant columns", {
   expect_true(r$problem)
   expect_true(r$near)
   expect_false(data_check_constant(c(rep("a", 5), rep("b", 5)))$problem)
+  # a factor level that no value has is not a second value
+  r <- data_check_constant(factor(rep("a", 12), levels = c("a", "b")))
+  expect_true(r$problem)
+  expect_false(r$near)
+  expect_match(r$message, "Column is constant", fixed = TRUE)
 })
 
 test_that("data_check_empty flags all-missing columns", {
@@ -307,6 +341,23 @@ test_that("data_classify_files classifies by name and extension", {
   expect_equal(.data_doc_role("ro-crate-metadata.json"), "readme")
 })
 
+test_that(".data_doc_role follows the type the caller gives", {
+  # by its name alone "notes.pdf" is documentation, in the folder "Materials"
+  # it is materials: the role contradicted the type of the same file
+  fn <- c("notes.pdf", "protocol.pdf", "readme.md", "codebook.xlsx",
+          "Data description.docx", "d.csv")
+  fp <- c("Materials/notes.pdf", "protocol.pdf", "readme.md", "codebook.xlsx",
+          "Materials/Data description.docx", "data/d.csv")
+  type <- data_classify_files(fn, fp)
+  expect_equal(type[1], "materials")
+  expect_equal(.data_doc_role(fn, type),
+               c(NA, "supplemental", "readme", "codebook", "readme", NA))
+  # without the type the files are classified by name, as before
+  expect_equal(.data_doc_role(fn),
+               c("supplemental", "supplemental", "readme", "codebook", "readme", NA))
+  expect_equal(.data_doc_role(fn, data_classify_files(fn)), .data_doc_role(fn))
+})
+
 test_that("data_classify_files recognizes domain data formats by extension alone (issue #441)", {
   # ESRI Shapefile components, GeoPackage, phylogenetic trees, mass
   # spectrometry, and 3D scan data previously had no Tier-1 (extension-only)
@@ -429,6 +480,18 @@ test_that("data_col_type applies the rule ladder", {
                "continuous")
   # empty
   expect_equal(data_col_type("e", c(NA, NA))$col_type, "empty")
+})
+
+test_that("data_col_type recognises dates written as year, month, day", {
+  d <- as.Date("2024-01-01") + 0:5
+  expect_equal(data_col_type("when", as.character(d))$col_type, "date")
+  expect_equal(data_col_type("when", format(d, "%Y/%m/%d"))$col_type, "date")
+  expect_equal(data_col_type("when", paste(d, "10:00:00"))$col_type, "date")
+  expect_equal(data_col_type("when", d)$col_type, "date")
+  # impossible dates, and numbers, are not asked to be read as dates
+  expect_false(identical(
+    data_col_type("when", c("2024-13-45", "2024-02-31", "2024-00-10"))$col_type, "date"))
+  expect_equal(data_col_type("v", c(1.5, 2.5, 3.5))$col_type, "continuous")
 })
 
 test_that("data_col_facets splits type into orthogonal properties", {
@@ -783,6 +846,22 @@ test_that(".data_source_keys", {
   expect_equal(.data_source_keys(character(0)), character(0))
 })
 
+test_that("a table with column names but no rows is set aside without describing its columns (#756)", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  # a jsPsych result file read as a table: one column per field, no rows
+  writeLines(paste(sprintf("trial_%d", 1:2000), collapse = ","), file.path(d, "empty.csv"))
+  utils::write.csv(data.frame(x = 1:20, y = 20:1), file.path(d, "full.csv"), row.names = FALSE)
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  st <- mo$structure
+  expect_false(st$tabular_usable[st$file_name == "empty.csv"])
+  expect_equal(st$non_tabular_reason[st$file_name == "empty.csv"],
+               "the file has no data rows or columns")
+  expect_true(st$tabular_usable[st$file_name == "full.csv"])
+  expect_equal(unique(mo$table$source_file), "full.csv")
+})
+
 test_that("data_check reads every file when several share a name", {
   llm_use(FALSE)
   d <- withr::local_tempdir()
@@ -1049,6 +1128,24 @@ test_that("a file whose scale blocks are all below the item minimum is not count
   expect_false(grepl("in the 1 file that could be screened", report, fixed = TRUE))
 })
 
+test_that("data_check names straightliners without an id by their row number (#758)", {
+  skip_if_not_installed("careless")
+  llm_use(FALSE)
+  # Every straightliner has a missing id: grouping by id left them out, and
+  # data_check stopped ("invalid argument to unary operator"). Rows 51 and 53
+  # give the same answers, but are two people.
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  df <- make_careless_survey()
+  df <- rbind(df, df[51, ])
+  df$participant_id[c(51, 53)] <- NA
+  utils::write.csv(df, file.path(d, "data", "survey.csv"), row.names = FALSE)
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_setequal(mo$careless$respondent, c("row 51", "row 53"))
+  expect_true(all(mo$careless$max_longstring == 10))
+})
+
 # Space-separated .csv files (#479, #480) ----
 
 test_that(".csv_is_space_separated recognises a space-separated table only", {
@@ -1240,6 +1337,44 @@ test_that("data_check spreadsheet checks are clean when Excel files are clean", 
   expect_equal(mo$summary_table$spreadsheet_flagged_file_n, 0)
   expect_false(any(grepl("Colour|Merged|Empty",
                          mo$findings$check[is.na(mo$findings$column)])))
+})
+
+test_that("data_check reports a spreadsheet finding under the name of its own sheet", {
+  skip_if_not_installed("writexl")
+  llm_use(FALSE)
+  # twelve sheets, only s02 has an empty row inside the data. The sheet files
+  # were sorted as text (sheet1, sheet10, sheet11, sheet12, sheet2, ...), so
+  # the finding was reported for s05.
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  sh <- lapply(1:12, function(i) data.frame(id = 1:4, score = c(2, 4, 6, 8) + i))
+  names(sh) <- sprintf("s%02d", 1:12)
+  sh$s02 <- data.frame(id = c(1, 2, NA, 4), score = c(3, 5, NA, 9))
+  writexl::write_xlsx(sh, file.path(d, "data", "twelve.xlsx"))
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  rows <- mo$findings[is.na(mo$findings$column) & mo$findings$check == "Empty rows", ]
+  expect_equal(rows$label, "s02")
+})
+
+test_that("data_check names the sheets of a workbook whose sheets were put in another order", {
+  skip_if_not_installed("openxlsx")
+  llm_use(FALSE)
+  # "gamma" is stored in sheet3.xml and shown first; it has the empty row
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  wb <- openxlsx::createWorkbook()
+  for (s in c("alpha", "beta", "gamma")) {
+    openxlsx::addWorksheet(wb, s)
+    openxlsx::writeData(wb, s, data.frame(id = 1:4, v = 1:4))
+  }
+  openxlsx::writeData(wb, "gamma", data.frame(id = c(1, 2, NA, 4), v = c(1, 2, NA, 4)))
+  openxlsx::worksheetOrder(wb) <- c(3, 1, 2)
+  openxlsx::saveWorkbook(wb, file.path(d, "data", "reordered.xlsx"))
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  rows <- mo$findings[is.na(mo$findings$column) & mo$findings$check == "Empty rows", ]
+  expect_equal(rows$label, "gamma")
 })
 
 # ── OpenDocument (.ods) ───────────────────────────────────────────────────────
@@ -1575,6 +1710,28 @@ test_that(".bh_is_trial_level_file reads only the header line (#477)", {
   expect_lt(system.time(.bh_is_trial_level_file(wide))[["elapsed"]], 10)
 })
 
+test_that(".bh_is_trial_level_file gives the same answer for every separator", {
+  # the header line was split at commas only, so the same jsPsych data with
+  # tabs or semicolons was not recognised
+  d <- withr::local_tempdir()
+  df <- data.frame(trial_type = "html-keyboard-response", trial_index = 0:2,
+                   time_elapsed = c(1200, 2500, 3900), rt = c(512, 640, 498))
+  utils::write.csv(df, file.path(d, "js.csv"), row.names = FALSE)
+  utils::write.table(df, file.path(d, "js.tsv"), sep = "\t", row.names = FALSE)
+  utils::write.table(df, file.path(d, "js_semicolon.csv"), sep = ";", dec = ",",
+                     row.names = FALSE)
+  utils::write.table(df, file.path(d, "js_tab.txt"), sep = "\t", row.names = FALSE)
+  for (f in c("js.csv", "js.tsv", "js_semicolon.csv", "js_tab.txt"))
+    expect_true(.bh_is_trial_level_file(file.path(d, f)), info = f)
+
+  plain <- file.path(d, "plain.tsv")
+  writeLines(c("a\tb\tc", "1\t2\t3"), plain)
+  expect_false(.bh_is_trial_level_file(plain))
+  prose <- file.path(d, "notes.txt")
+  writeLines("The trial_type, the rt and the trial_index are described below.", prose)
+  expect_false(.bh_is_trial_level_file(prose))
+})
+
 test_that("a column with value labels but no variable label gets no variable label (U145)", {
   # attr(x, "label") partially matches "labels": the first value code became
   # the variable label
@@ -1602,6 +1759,30 @@ test_that("blank column names collide; 1e5 digits; Latin-1 text; UTF-8 with NA c
   writeLines(enc2utf8(c("name,score", "café,1", "NA,2")), csv, useBytes = TRUE)
   d <- data_read_head(csv)
   expect_true("café" %in% d[[1]])
+})
+
+test_that("text_peek reads a large UTF-8 file whose first part ends inside a character", {
+  # Russian words, two bytes for each letter: the first 65,536 bytes end
+  # after the first byte of a letter, which made the whole text invalid UTF-8,
+  # so that all of it was read as Latin-1
+  word <- intToUtf8(c(1080, 1084, 1103, 44, 1075, 1086, 1088, 1086, 1076))
+  f <- withr::local_tempfile(fileext = ".csv")
+  writeBin(charToRaw(enc2utf8(paste(rep(word, 7000), collapse = "\n"))), f)
+  expect_equal(text_peek(f, 2), c(word, word))
+
+  # a Latin-1 file of that size is still read as Latin-1
+  l1 <- withr::local_tempfile(fileext = ".txt")
+  writeBin(rep(c(charToRaw("caf"), as.raw(0xe9), charToRaw(" notes\n")), 8000), l1)
+  expect_equal(text_peek(l1, 1), paste0("caf", intToUtf8(233), " notes"))
+})
+
+test_that("text_peek reads UTF-16 text without a byte order mark in either byte order", {
+  # "UTF-16" without a mark is read as big-endian; Windows writes little-endian
+  for (enc in c("UTF-16LE", "UTF-16BE")) {
+    f <- withr::local_tempfile(fileext = ".txt")
+    writeBin(iconv("id,name\n1,Anna\n", "UTF-8", enc, toRaw = TRUE)[[1]], f)
+    expect_equal(text_peek(f, 2), c("id,name", "1,Anna"), info = enc)
+  }
 })
 
 test_that("a UTF-16 text file (E-Prime export) is read, not reported empty (U217)", {
@@ -1756,6 +1937,55 @@ test_that("the column checks count each value as often as it occurs (#554)", {
   expect_equal(data_check_whitespace(c(rep("Male ", 3), "Male", " Male"))$values,
                c("Male ", " Male"))
   expect_true(data_check_empty(c(NA, "", rep("  ", 10)))$problem)
+})
+
+test_that("the column checks give the same result on values counted once (.text_precount)", {
+  cols <- list(
+    c(" a", "a", "A", NA, "", "12", " 12 ", "x@example.org"),
+    factor(c("yes", "Yes ", "no", NA)),
+    as.Date("2020-01-01") + 0:3,
+    c(TRUE, NA, FALSE),
+    list("a", 1, NA, "a "),
+    c(NA_character_, ""),
+    c(1.5, NA, 3),
+    character(0))
+  for (x in cols) {
+    xt <- .text_precount(x)
+    expect_equal(data_check_empty(xt), data_check_empty(x))
+    expect_equal(data_check_case_issues(xt), data_check_case_issues(x))
+    expect_equal(data_check_whitespace(xt), data_check_whitespace(x))
+    expect_equal(data_check_numeric_in_text(xt), data_check_numeric_in_text(x))
+    expect_equal(data_check_pii_values(xt), data_check_pii_values(x))
+    expect_equal(data_check_pii_freetext(xt), data_check_pii_freetext(x))
+  }
+  # numbers and columns without values are not counted
+  expect_identical(.text_precount(c(1.5, NA)), c(1.5, NA))
+  expect_identical(.text_precount(character(0)), character(0))
+  xt <- .text_precount(c(" a", "a", "b", NA, " a", "a "))
+  expect_equal(.text_counts(xt), .text_counts(c(" a", "a", "b", NA, " a", "a ")))
+  expect_equal(.text_counts(xt, trim = FALSE),
+               .text_counts(c(" a", "a", "b", NA, " a", "a "), trim = FALSE))
+})
+
+test_that(".numeric_col_fraction counts the columns that hold only numbers", {
+  df <- data.frame(a = c("1", " 2 ", ""), b = c("x", "1", "2"), c = c("", NA, ""),
+                   d = c("1e3", "-4", "3.5"))
+  expect_equal(.numeric_col_fraction(df), 0.5)
+  # a table without a text column
+  expect_equal(.numeric_col_fraction(data.frame(a = 1:2, b = c(NA, NA))), 0.5)
+  expect_equal(.numeric_col_fraction(data.frame()), 0)
+})
+
+test_that(".parse_comma_numeric reads commas that can only separate thousands", {
+  # "1,200,000" was NA, and "12,500" next to it 12.5
+  expect_equal(.parse_comma_numeric(c("1,200,000", "950", "12,500", "3,400.50", NA)),
+               c(1200000, 950, 12500, 3400.5, NA))
+  expect_equal(.parse_comma_numeric("-1,000,000"), -1e6)
+  expect_equal(data_col_type("income", c("1,200,000", "950", "12,500"))$numeric_values,
+               c(1200000, 950, 12500))
+  # without such a value a comma is a decimal comma, as before
+  expect_equal(.parse_comma_numeric(c("1,200", "950", "12,5")), c(1.2, 950, 12.5))
+  expect_equal(.parse_comma_numeric(c("1,5,3", "1.200,5")), c(NA_real_, NA_real_))
 })
 
 test_that("data_check reads every sheet of a spreadsheet that holds a table (#555)", {
@@ -1937,6 +2167,24 @@ test_that(".data_group_from_path() reads only paths that can hold a study label,
   expect_equal(.data_group_from_path(character(0)), character(0))
 })
 
+test_that("data_check counts a Git LFS pointer once when a file listing is set aside", {
+  llm_use(FALSE)
+  # after a table that lists the other files was set aside as documentation,
+  # the pointer was counted again as a file that was "not downloaded"
+  d <- withr::local_tempdir()
+  writeLines(c("version https://git-lfs.github.com/spec/v1", "oid sha256:ab", "size 734003200"),
+             file.path(d, "large_data.csv"))
+  utils::write.csv(data.frame(id = 1:12, score = 12:1), file.path(d, "study1.csv"),
+                   row.names = FALSE)
+  writeLines("notes", file.path(d, "notes.txt"))
+  utils::write.csv(data.frame(type = c("data", "data", "doc"),
+                              file = c("large_data.csv", "study1.csv", "notes.txt")),
+                   file.path(d, "files.csv"), row.names = FALSE)
+  dc <- suppressMessages(module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE))
+  expect_match(dc$summary_text, "1 file is a Git LFS pointer")
+  expect_no_match(dc$summary_text, "not downloaded")
+})
+
 test_that("data_check names Git LFS pointers and opens zips inside zips (#700)", {
   d <- file.path(tempdir(), "dc700"); unlink(d, recursive = TRUE); dir.create(d)
   withr::defer(unlink(d, recursive = TRUE))
@@ -1970,4 +2218,90 @@ test_that("unnamed, empty columns at the right end of a table are left out (#695
   f <- withr::local_tempfile(fileext = ".csv")
   writeLines(c(paste0("id,score", strrep(",", 50)), paste0("1,3", strrep(",", 50)), paste0("2,4", strrep(",", 50))), f)
   expect_equal(ncol(data_read_head(f, n_rows = Inf)), 2)
+})
+
+test_that("tables beyond max_previews_size are kept with their first 1000 rows (#733)", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  set.seed(4)
+  for (s in 1:2) {
+    df <- data.frame(participant_id = 1:1500, rt = round(rnorm(1500, 600, 80)),
+                     age = sample(18:60, 1500, TRUE))
+    utils::write.csv(df, file.path(d, "data", paste0("study", s, ".csv")), row.names = FALSE)
+  }
+
+  # by default both tables are kept whole
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(unname(vapply(mo$previews, nrow, integer(1))), c(1500L, 1500L))
+  expect_equal(nrow(mo$previews_partial), 0L)
+
+  # room for one table and a half: the second is kept with its first 1000 rows
+  one_mb <- as.numeric(utils::object.size(mo$previews[[1]])) / 1e6
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE,
+                   max_previews_size = 1.5 * one_mb)
+  expect_equal(unname(vapply(mo$previews, nrow, integer(1))), c(1500L, 1000L))
+  expect_equal(mo$previews_partial$source_file, names(mo$previews)[2])
+  expect_equal(mo$previews_partial$n_rows, 1500L)
+  expect_equal(mo$previews_partial$kept_rows, 1000L)
+  # its columns are still described from all its rows
+  partial <- mo$table[mo$table$source_file == names(mo$previews)[2], ]
+  expect_true(all(partial$n == 1500))
+  expect_true(any(grepl("could not be kept whole in memory", mo$report, fixed = TRUE)))
+
+  # with no room at all, each table keeps its first 1000 rows
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE,
+                   max_previews_size = 0)
+  expect_equal(unname(vapply(mo$previews, nrow, integer(1))), c(1000L, 1000L))
+})
+
+test_that("data_check checks both of two columns that have the same name", {
+  llm_use(FALSE)
+  # the second "contact" column holds e-mail addresses; the values of the
+  # first column were checked twice and those of the second never
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  writeLines(c("id,contact,contact,score,age",
+               paste0(1:12, ",none,person", 1:12, "@example.org,", 1:12, ",", 20 + 1:12)),
+             file.path(d, "data", "d.csv"))
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(mo$table$column_name, c("id", "contact", "contact", "score", "age"))
+  pii <- mo$findings[mo$findings$check == "Personal info (values)", ]
+  expect_equal(pii$column, "contact")
+  expect_equal(mo$demographics$column, "age")
+})
+
+test_that("data_check checks a trial-level file it can read like other data files (DC-3)", {
+  llm_use(FALSE)
+  # a jsPsych file was held out of every check, though nothing else read it:
+  # its column of e-mail addresses was not reported
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  writeLines(c("rt,trial_type,trial_index,email",
+               paste0(500 + 1:12, ",html-keyboard-response,", 0:11, ",person", 1:12, "@example.org")),
+             file.path(d, "data", "task.csv"))
+  # an Inquisit file is not read as a table: recognised, and said to be unchecked
+  writeLines(c(paste("date", "time", "subject", "blockcode", "trialcode", "latency", sep = "\t"),
+               paste(1, 2, 3, "b", "t", 400, sep = "\t")), file.path(d, "data", "task.iqdat"))
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(mo$summary_table$data_file_n, 1)
+  expect_equal(mo$summary_table$column_n, 4)
+  pii <- mo$findings[mo$findings$column %in% "email", ]
+  expect_true(all(pii$source_file == "task.csv"))
+  expect_true("Personal info (values)" %in% pii$check)
+  expect_match(mo$summary_text, "2 trial-level data files", fixed = TRUE)
+  expect_match(mo$summary_text, "they are checked like other data files", fixed = TRUE)
+  expect_match(mo$summary_text, "1 of them is in a format we cannot read as a table, so it was not checked",
+               fixed = TRUE)
+})
+
+test_that("a codebook column 'scoring' is a coding-instruction column only (DC-16)", {
+  cols <- c("variable", "label", "scoring")
+  expect_true(is.na(.find_value_label_col(cols)))
+  expect_equal(.find_coding_instruction_col(cols), "scoring")
+  # the value-label names still count
+  expect_equal(.find_value_label_col(c("variable", "values", "scoring")), "values")
+  expect_equal(.find_value_label_col(c("variable", "Value Labels")), "Value Labels")
 })

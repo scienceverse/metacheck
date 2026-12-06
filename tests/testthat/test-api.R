@@ -25,7 +25,8 @@ skip_if_no_api <- function() {
 
 # GET test files (bibr JSON — the API no longer accepts GROBID XML)
 test_json <- system.file("demos", "to_err_is_human.json", package = "metacheck")
-golden_json <- system.file("demos", "golden_bibr_10_2.json", package = "metacheck")
+# the demonstration paper as metacheck stored it before the bibr 12.x form
+older_json <- testthat::test_path("fixtures", "formats", "bibr10_to_err_is_human.json")
 
 # API base URL (override with METACHECK_API_URL to test a non-default instance)
 api_url <- Sys.getenv("METACHECK_API_URL", "http://localhost:2005")
@@ -184,12 +185,12 @@ test_that("Endpoints return 400 for non-JSON file", {
   expect_true("error" %in% names(content))
 })
 
-# Current bibr (10.2) golden file parses and checks
-test_that("/paper/info handles a 10.2-shaped bibr JSON", {
+# A paper stored in metacheck's older form is read and checked
+test_that("/paper/info handles a paper stored in metacheck's older form", {
   skip_if_no_api()
 
   resp <- httr2::request(paste0(api_url, "/paper/info")) |>
-    httr2::req_body_multipart(file = curl::form_file(golden_json)) |>
+    httr2::req_body_multipart(file = curl::form_file(older_json)) |>
     httr2::req_error(is_error = \(resp) FALSE) |>
     httr2::req_perform()
 

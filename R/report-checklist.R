@@ -125,12 +125,13 @@
 }
 
 # A check's folded details: <details> with its summary line. `title` falls
-# back to "Show details".
-.checklist_fold <- function(details, title = "") {
+# back to "Show details"; `id`, when given, is the id a link goes to.
+.checklist_fold <- function(details, title = "", id = "") {
   if (!nzchar(details)) return("")
   if (!nzchar(title)) title <- "Show details"
-  sprintf("<details><summary>%s</summary>\n\n::: {.fold}\n\n%s\n\n:::\n\n</details>",
-          .spv_html_escape(title), details)
+  id <- if (nzchar(id)) sprintf(' id="%s"', id) else ""
+  sprintf("<details%s><summary>%s</summary>\n\n::: {.fold}\n\n%s\n\n:::\n\n</details>",
+          id, .stat_html_escape(title), details)
 }
 
 # One block for a check that needs work: its tag, title and section, then
@@ -157,13 +158,16 @@
 }
 
 # One line for a check that is fine, not applicable or for information: its
-# tag, title, what was found, what to do and a note (if any).
-.checklist_row <- function(check) {
+# tag, title, what was found, what to do and a note (if any). `id`, when
+# given, is the id of its folded details under "More detail", and the title
+# is a link there.
+.checklist_row <- function(check, id = "") {
   res <- .checklist_results[.checklist_results$status == check$status, ]
   text <- c(check$found, check$todo, check$note)
   text <- paste(text[nzchar(text)], collapse = "\n\n")
+  title <- if (nzchar(id)) sprintf("[%s](#%s)", check$title, id) else check$title
   sprintf("::: {.done-row}\n::: {.tagcell}\n[%s]{.tag .%s}\n:::\n\n::: {.t}\n%s\n:::\n\n::: {.d}\n%s\n:::\n:::",
-          res$tag, check$status, check$title, text)
+          res$tag, check$status, title, text)
 }
 
 # The counts at the top: one box per result except "for information", a link
@@ -211,15 +215,17 @@
     tryCatch(module_info(mo$module)$source, error = \(e) NULL)
   })
   sources <- Filter(Negate(is.null), sources)
+  # a paper whose info table has no rows has a zero-length doi, which stopped
+  # the `if` below ("missing value where TRUE/FALSE needed")
+  doi <- paper$info$doi
+  doi <- if (length(doi) == 0 || is.na(doi[[1]])) "" else doi[[1]]
   meta <- c(
     as.character(Sys.Date()),
     paste("Metacheck", utils::packageVersion("metacheck")),
     vapply(names(sources), \(m) {
       sprintf("module %s (commit %s)", m, substr(sources[[m]]$sha, 1, 7))
     }, character(1)),
-    if (!is.na(paper$info$doi %||% NA) && nzchar(paper$info$doi)) {
-      paste("DOI", paper$info$doi)
-    }
+    if (nzchar(doi)) paste("DOI", doi)
   )
 
   # metacheck's logo, and any logo a module gives (`logo`, a file path)
@@ -233,9 +239,9 @@
     PAGETITLE = gsub('(["\\\\])', "\\\\\\1", paste(c(title, subtitle[nzchar(subtitle)]), collapse = ": ")),
     FONT_DATA_URI = font,
     LOGOS = paste(logos, collapse = ""),
-    TITLE = .spv_html_escape(title),
-    SUBTITLE = .spv_html_escape(subtitle),
-    META = .spv_html_escape(paste(meta, collapse = " \u00B7 "))
+    TITLE = .stat_html_escape(title),
+    SUBTITLE = .stat_html_escape(subtitle),
+    META = .stat_html_escape(paste(meta, collapse = " \u00B7 "))
   )
   for (token in names(fill)) {
     head <- paste(strsplit(head, paste0("{{", token, "}}"), fixed = TRUE)[[1]],
@@ -244,17 +250,21 @@
 
   # the checks, by result
   checks <- .checklist_checks(module_output)
+  # a check shown as one line with folded details under "More detail": the
+  # id of those details, which the line's title links to
+  in_more <- checks$status %in% c("info", "fine", "na") & nzchar(checks$details)
+  detail_id <- ifelse(in_more, paste0("detail-", seq_len(nrow(checks))), "")
   intro <- unlist(lapply(module_output, `[[`, "intro"))
   sections <- lapply(seq_len(nrow(.checklist_results)), \(i) {
     status <- .checklist_results$status[[i]]
-    these <- checks[checks$status == status, , drop = FALSE]
-    if (nrow(these) == 0) return(NULL)
+    rows <- which(checks$status == status)
+    if (length(rows) == 0) return(NULL)
     heading <- sprintf("## %s [(%d)]{.n} {#%s}",
-                       .checklist_results$heading[[i]], nrow(these), status)
-    items <- lapply(seq_len(nrow(these)), \(j) {
+                       .checklist_results$heading[[i]], length(rows), status)
+    items <- lapply(rows, \(j) {
       if (status %in% c("fix", "improve", "decide")) {
-        .checklist_block(these[j, ])
-      } else .checklist_row(these[j, ])
+        .checklist_block(checks[j, ])
+      } else .checklist_row(checks[j, ], detail_id[[j]])
     })
     if (!status %in% c("fix", "improve", "decide")) {
       items <- sprintf("::: {.done}\n%s\n:::", paste(items, collapse = "\n\n"))
@@ -264,10 +274,10 @@
 
   # more detail: the folded details of the checks shown as one line, and
   # how each module works
-  done <- checks[checks$status %in% c("info", "fine", "na") & nzchar(checks$details), , drop = FALSE]
-  more <- vapply(seq_len(nrow(done)), \(j) {
-    .checklist_fold(done$details[[j]],
-                    if (nzchar(done$details_title[[j]])) done$details_title[[j]] else done$title[[j]])
+  more <- vapply(which(in_more), \(j) {
+    .checklist_fold(checks$details[[j]],
+                    if (nzchar(checks$details_title[[j]])) checks$details_title[[j]] else checks$title[[j]],
+                    detail_id[[j]])
   }, character(1))
   hiw <- vapply(module_output, \(mo) {
     hiw <- .report_how_it_works(mo$module)

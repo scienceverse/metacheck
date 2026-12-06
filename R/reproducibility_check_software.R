@@ -160,12 +160,22 @@
   listed <- .repro_sw_listed(structure_df, paths, repos)
   roots <- .repro_software_roots(listed)
   ctx <- .repro_sw_context(listed, roots, paper_text)
+  # once per deposit, not once per script: the folders with __init__.py, whether
+  # the deposit is one repository, and the docs folders with a Sphinx conf.py
+  init_dirs <- unique(paste(listed$repo, dirname(listed$path), sep = "\r")[basename(listed$path) == "__init__.py"])
+  one_repo <- length(unique(listed$repo[nzchar(listed$repo)])) <= 1
+  is_conf <- basename(listed$path) == "conf.py" &
+    grepl("(^|/)(docs?|documentation)(/source)?$", dirname(listed$path), ignore.case = TRUE)
+  sphinx <- data.frame(repo = listed$repo[is_conf], dir = dirname(listed$path[is_conf]))
   for (i in seq_len(n)) {
     code <- unlist(strsplit(as.character(code_text_list[[i]] %||% character(0)), "\n", fixed = TRUE))
     code <- iconv(code, "", "UTF-8", sub = "")
     code <- code[!is.na(code)]
-    file <- .repro_software_file(paths[i], code, listed)
-    place <- .repro_software_place(paths[i], repos[i], roots, listed)
+    # a conf.py of another repository says nothing about this file; when the
+    # file's repository is not known, every conf.py counts
+    confs <- if (is.na(repos[i])) sphinx$dir else sphinx$dir[sphinx$repo == repos[i]]
+    file <- .repro_software_file(paths[i], code, confs)
+    place <- .repro_software_place(paths[i], repos[i], roots, init_dirs, one_repo)
     in_software <- !is.na(place$root_name)
     # what links it to the paper matters only for a file of software that steps
     # 1 to 5 did not already place (an example, a vignette, a loose script)
@@ -180,7 +190,8 @@
     } else if (!is.na(file$kind)) {
       # what the file is; a script a program wrote that works on the paper's
       # data (Trinity's __tmp_runTMM.R in an analysis folder) is analysis
-      if (file$kind == "generated" && !in_software && length(.repro_sw_reads_any(code)))
+      if (file$kind == "generated" && !in_software &&
+          length(.repro_sw_reads_any(code, if (grepl("\\.(py|ipynb)$", paths[i], ignore.case = TRUE)) "Python" else "R")))
         list(kind = NA_character_, software = NA_character_)
       else list(kind = file$kind, software = place$root_name)
     } else if (!is.na(place$kind)) {
@@ -248,9 +259,10 @@
   out
 }
 
-# The files a script reads (names), from repro_file_io().
-.repro_sw_reads_any <- function(code) {
-  io <- tryCatch(repro_file_io(list(x = code), "R"), error = function(e) NULL)
+# The files a script reads (names), from repro_file_io(); `lang` is the
+# script's language ("R" or "Python"), since each has its own calls that read.
+.repro_sw_reads_any <- function(code, lang = "R") {
+  io <- tryCatch(repro_file_io(list(x = code), lang), error = function(e) NULL)
   if (is.null(io) || !nrow(io)) return(character(0))
   unlist(io$reads, use.names = FALSE)
 }
@@ -304,8 +316,6 @@
 
 `%|na|%` <- function(x, y) if (is.null(x) || is.na(x)) y else x
 
-.repro_sw_escape <- function(x) gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", x)
-
 # A name specific enough that the paper naming it means this file: with a digit
 # or an underscore, or two capitalised words, and at least 6 letters (a hyphen
 # is not enough: "step-by-step" is also a phrase).
@@ -341,7 +351,7 @@
               around, perl = TRUE)
     }, logical(1)))
   }
-  word <- function(x) counts(paste0("(^|[^a-z0-9_.-])", .repro_sw_escape(tolower(x)), "($|[^a-z0-9_-])"))
+  word <- function(x) counts(paste0("(^|[^a-z0-9_.-])", .regex_escape(tolower(x)), "($|[^a-z0-9_-])"))
   if (nchar(base) >= 5 && word(base)) return(TRUE)
   # a name of its own, not the software's (a package's main vignette, GIFT.Rmd)
   if (.repro_sw_specific(stem) && !tolower(stem) %in% own && word(stem)) return(TRUE)
@@ -349,7 +359,7 @@
   # articles/data-sources
   low <- tolower(stem)
   if (nchar(stem) >= 4 && (word(paste0(stem, ".html")) || word(paste0(stem, ".pdf")) ||
-                           counts(paste0("(articles|vignettes)/", .repro_sw_escape(low), "($|[^a-z0-9_-])"))))
+                           counts(paste0("(articles|vignettes)/", .regex_escape(low), "($|[^a-z0-9_-])"))))
     return(TRUE)
   folder != "." && .repro_sw_specific(folder) && !tolower(folder) %in% own && word(folder)
 }
@@ -404,7 +414,9 @@
   if (!length(data) || !length(lc)) return(FALSE)
   lc <- lc[!grepl("system\\.file|extdata|pkg_resources|importlib\\.resources", lc)]
   txt <- paste(lc, collapse = "\n")
-  any(vapply(data, function(f) grepl(f, txt, fixed = TRUE), logical(1)))
+  # the whole name, not the end of a longer one ("data.csv" in "mydata.csv")
+  any(vapply(data, function(f) grepl(paste0("(?<![a-z0-9_.-])", .regex_escape(f)), txt, perl = TRUE),
+             logical(1)))
 }
 
 # The deposit's files, with their repository: the listed files, and the
@@ -430,8 +442,9 @@
   data.frame(repo = r[keep], path = p[keep], location = loc[keep])
 }
 
-# Step 1: what the file itself is. Returns list(kind).
-.repro_software_file <- function(path, code, listed) {
+# Step 1: what the file itself is. Returns list(kind). `confs` are the docs
+# folders with a Sphinx conf.py that count for this file.
+.repro_software_file <- function(path, code, confs) {
   base <- tolower(basename(path))
   is_py <- grepl("\\.py$", base)
   code <- iconv(code, "", "UTF-8", sub = "")
@@ -442,7 +455,7 @@
                          "django|'django-admin|swig|cython)|this file was generated by rcpp|",
                          "generated.{0,60}do not edit)"), utils::head(code, 12))) "generated"
   else if ((base == "conf.py" && has("(?i)(sphinx|html_theme|^\\s*extensions\\s*=|master_doc|source_suffix)")) ||
-           .repro_sw_below_sphinx(path, listed) || grepl("(^|/)man-roxygen/", path)) "docs"
+           .repro_sw_below_sphinx(path, confs) || grepl("(^|/)man-roxygen/", path)) "docs"
   else if (is_py && has("^\\s*(from|import)\\s+(django|rest_framework)\\b")) "web_app"
   else if (.repro_sw_builds(code, is_py)) "build"
   else if (grepl("(^|/)\\.(github|gitlab|circleci)/", path)) "ci"
@@ -452,12 +465,11 @@
 }
 
 # A file in a docs/ folder that holds a Sphinx conf.py (its themes, extensions),
-# but not its tutorials or examples, which do what a vignette does.
-.repro_sw_below_sphinx <- function(path, listed) {
+# but not its tutorials or examples, which do what a vignette does. `confs` are
+# the docs folders (docs/, docs/source/, documentation/) that hold a conf.py.
+.repro_sw_below_sphinx <- function(path, confs) {
   # a notebook in the documentation is a worked example too
   if (grepl("\\.(ipynb|rmd|qmd)$", path, ignore.case = TRUE)) return(FALSE)
-  confs <- dirname(listed$path[basename(listed$path) == "conf.py"])
-  confs <- confs[grepl("(^|/)(docs?|documentation)(/source)?$", confs, ignore.case = TRUE)]
   below <- confs[startsWith(path, paste0(confs, "/"))]
   if (!length(below)) return(FALSE)
   folders <- tolower(utils::head(strsplit(substring(path, nchar(below[1]) + 2), "/", fixed = TRUE)[[1]], -1))
@@ -596,7 +608,9 @@
 
 # Steps 3 to 5: where the file sits. Returns list(kind, software, root_name),
 # root_name being the name of the nearest root the file is in (NA when none).
-.repro_software_place <- function(path, repo, roots, listed) {
+# `init_dirs` are the folders with __init__.py ("repository\rfolder"), `one_repo`
+# whether the deposit is one repository.
+.repro_software_place <- function(path, repo, roots, init_dirs, one_repo) {
   # root and root_repo: the nearest root the file is in
   root <- NA_character_; root_repo <- NA_character_
   out <- function(kind = NA_character_, software = NA_character_, root_name = NA_character_,
@@ -607,7 +621,6 @@
   repo <- if (is.na(repo)) "" else repo
   # a root at the top of a repository applies to a file of that repository, or,
   # when the file's repository is not known, only in a deposit of one repository
-  one_repo <- length(unique(listed$repo[nzchar(listed$repo)])) <= 1
   same <- roots$repo == repo | (!nzchar(repo) & (nzchar(roots$root) | one_repo))
   inside <- same & (!nzchar(roots$root) | startsWith(path, paste0(roots$root, "/")))
   if (!any(inside)) return(out())
@@ -630,7 +643,6 @@
   at_test <- which(grepl(.repro_sw_test_dir, outer))
   if (length(at_analysis) && (!length(at_test) || at_analysis[1] < at_test[1]))
     return(out(root_name = near_name, paper_dir = TRUE))
-  init_dirs <- unique(paste(listed$repo, dirname(listed$path), sep = "\r")[basename(listed$path) == "__init__.py"])
   # 5. seen from each root, the outermost first, which names the software (ESP-IDF
   # rather than one of its components)
   for (j in rev(seq_len(nrow(r)))) {
@@ -706,7 +718,8 @@
   stem <- function(f) tolower(basename(gsub("\\\\", "/", f)))
   # whether a name in one list can be a name in the other, patterns included
   as_regex <- function(x) {
-    x <- gsub("([.+^$()|\\[\\]\\\\])", "\\\\\\1", x, perl = TRUE)
+    # "?" is escaped too: a name starting with it made the pattern invalid
+    x <- gsub("([.+?^$()|\\[\\]\\\\])", "\\\\\\1", x, perl = TRUE)
     x <- gsub("\\{[^}]*\\}|%[0-9.]*[sdif]|\\*", ".+", x, perl = TRUE)
     paste0("^", x, "$")
   }
@@ -731,7 +744,7 @@
           file_names[j] %in% (imported[[file_names[u]]] %||% character(0)), logical(1))]
       works_on <- which(runs & same)[vapply(which(runs & same), function(j) meets(reads, get("writes", j)), logical(1))]
       drives <- which(strong & same)[stem(file_names[which(strong & same)]) %in%
-                                       c(get("sources", u), tolower(imports_of(u)))]
+                                       c(get("sources", u), stem(imports_of(u)))]
       hit <- c(needed_by, works_on, drives)
       if (length(hit)) {
         through[u] <- if (length(needed_by)) sprintf("%s needs what it makes", file_names[needed_by[1]])

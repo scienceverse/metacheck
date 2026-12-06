@@ -360,6 +360,27 @@ test_that("a per-member ok=FALSE from .zip_fetch_members is recorded in `failed`
   expect_match(fa$error, "CRC32 mismatch")
 })
 
+test_that("a member the archive no longer holds is recorded in `failed`", {
+  # .zip_fetch_members() gives rows only for the names it finds in the
+  # archive; a listed member that was no longer there was left out without
+  # any record
+  files <- make_archive_member_files()
+  unlink(metacheck:::.repo_cache_subdir(files$repo_url[1]), recursive = TRUE)
+
+  local_mocked_bindings(
+    .zip_fetch_members = function(url, names, dest, ...) {
+      data.frame(name = character(0), path = character(0), size = numeric(0),
+                 ok = logical(0), error = character(0))
+    }
+  )
+  dl <- download_repo_files(files)
+  expect_true(is.na(dl$file_location[1]))
+  fa <- attr(dl, "failed")
+  expect_equal(nrow(fa), 1)
+  expect_equal(fa$file_name, "member.R")
+  expect_match(fa$error, "not found in the archive")
+})
+
 test_that(".dataverse_guestbook_hint names a guestbook, and nothing else", {
   answer <- function(txt) httr2::response(status_code = 400, body = charToRaw(txt))
   expect_match(
@@ -1729,6 +1750,51 @@ test_that("download_repo_files fetches a GitHub repository behind an OSF project
   expect_length(one_by_one, 2)
 })
 
+test_that("two GitHub repositories behind OSF projects each get their own rows and paths", {
+  # the rows of the second repository were read from the list of rows still
+  # wanted after the first archive had shortened it: its files were matched
+  # to other files' paths, or its archive was never requested
+  behind <- function(osf, gh, prefix) {
+    x <- data.frame(
+      repo_url = osf,
+      file_name = sprintf("%s%02d.R", prefix, 1:60),
+      file_size = 2000, provider = "github", osf_node = sub(".*/", "", osf),
+      storage_size = 60 * 2000, storage_n = 60L, file_location = NA_character_)
+    x$file_path <- paste0("code/", x$file_name)
+    x$file_url <- paste0("https://raw.githubusercontent.com/", gh, "/main/", x$file_path)
+    x
+  }
+  files <- rbind(behind("https://osf.io/gh1d1", "lab/first", "a"),
+                 behind("https://osf.io/gh2d1", "lab/second", "b"))
+  for (r in unique(files$repo_url)) unlink(metacheck:::.repo_cache_subdir(r), recursive = TRUE)
+  calls <- list()
+  deliver_all <- TRUE
+  local_mocked_bindings(
+    .download_zip_to_cache = function(files, row_idx, zip_url, ..., rel_paths = NULL) {
+      calls[[length(calls) + 1L]] <<- list(url = zip_url, rows = row_idx, rel = rel_paths)
+      got <- if (deliver_all) row_idx else row_idx[1:30]
+      files$file_location[got] <- files$.cache_path[got]
+      files
+    },
+    .download_one = function(url, dest, ...) "not downloaded in this test",
+    .package = "metacheck"
+  )
+  # every archive delivers all its rows
+  dl <- suppressMessages(download_repo_files(files, max_file_size = 10, max_download_size = 100))
+  expect_equal(vapply(calls, `[[`, "", "url"),
+               sprintf("https://api.github.com/repos/lab/%s/zipball/main", c("first", "second")))
+  expect_equal(calls[[2]]$rows, 61:120)
+  expect_equal(calls[[2]]$rel, files$file_path[61:120])
+
+  # each archive delivers half of its rows
+  calls <- list(); deliver_all <- FALSE
+  dl <- suppressWarnings(suppressMessages(
+    download_repo_files(files, max_file_size = 10, max_download_size = 100)))
+  expect_length(calls, 2)
+  expect_equal(calls[[2]]$rows, 61:120)
+  expect_equal(calls[[2]]$rel, files$file_path[61:120])
+})
+
 # #508: the OSF moved its storage to Oracle, which refuses a pre-signed address
 # that also carries an Authorization header (HTTP 400). The token used to
 # follow every redirect (unrestricted_auth); now the first redirect, to the
@@ -1909,4 +1975,158 @@ test_that(".repo_links() reads a link's target from its folder and marks broken 
                    raw_urls = NA, targets = c("../data/small.csv", "missing.R", NA, "../../x.R"))
   expect_equal(l$broken, c(FALSE, TRUE, NA, TRUE))
   expect_equal(l$target[1], "../data/small.csv")
+})
+
+test_that(".download_zip_to_cache() gives each row the file of its own path in the archive", {
+  skip_if_not_installed("zip")
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "top", "sub dir"), recursive = TRUE)
+  writeLines("a,b", file.path(d, "top", "a.csv"))
+  writeLines("x <- 1", file.path(d, "top", "sub dir", "b.R"))
+  writeLines("c", file.path(d, "top", "c.txt"))
+  file.create(file.path(d, "top", "empty.txt"))
+  z <- file.path(d, "arc.zip")
+  zip::zip(z, "top", root = d)
+  url <- paste0("file:///", gsub("\\\\", "/", z))
+  files <- data.frame(
+    repo_url = "r",
+    file_name = c("a.csv", "b.R", "empty.txt", "missing.csv", "a.csv", NA),
+    file_path = c("a.csv", "sub dir\\b.R", "/empty.txt", "missing.csv", "a.csv", "c.txt"),
+    file_location = NA_character_)
+  files$.cache_path <- file.path(d, "out", c("a.csv", "sub/b.R", "empty.txt", "missing.csv", "a2.csv", "c.txt"))
+
+  # the top folder of the archive left out, as for a GitHub archive
+  out <- suppressMessages(.download_zip_to_cache(files, 1:6, url, strip_dir = TRUE))
+  expect_equal(out$file_location, replace(files$.cache_path, 4, NA))
+  expect_equal(readLines(out$file_location[2]), "x <- 1")
+  expect_equal(readLines(out$file_location[6]), "c")
+  expect_equal(file.size(out$file_location[3]), 0)   # an empty member is an empty file
+
+  # each row's path in the archive given apart from its file_path
+  files$.cache_path <- file.path(d, "out2", basename(files$.cache_path))
+  out <- suppressMessages(.download_zip_to_cache(
+    files, 1:6, url, strip_dir = FALSE,
+    rel_paths = c("top/a.csv", "top/sub dir/b.R", "top/empty.txt", "nope", "top/c.txt", NA)))
+  expect_equal(is.na(out$file_location), c(FALSE, FALSE, FALSE, TRUE, FALSE, TRUE))
+  expect_equal(readLines(out$file_location[5]), "c")
+})
+
+test_that("the archive of a whole repository is judged from its whole listing, not from the files still wanted", {
+  mb <- 1024^2
+  asked <- character(0)
+  local_mocked_bindings(
+    .download_zip_to_cache = function(files, row_idx, zip_url, ...) {
+      asked <<- c(asked, zip_url)
+      files
+    },
+    .download_one = function(url, dest, ...) "not downloaded in this test",
+    .package = "metacheck"
+  )
+  run <- function(wanted, listing) {
+    asked <<- character(0)
+    unlink(metacheck:::.repo_cache_subdir(listing$repo_url[1]), recursive = TRUE)
+    msgs <- character(0)
+    withCallingHandlers(
+      suppressWarnings(download_repo_files(wanted, repo_listing = listing)),
+      message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
+    msgs
+  }
+  big <- function(repo, base) {
+    x <- data.frame(repo_url = repo, file_name = c("analysis.R", sprintf("img%03d.tif", 1:499)),
+                    file_path = c("analysis.R", sprintf("raw/img%03d.tif", 1:499)),
+                    file_size = c(2000, rep(900 * mb / 499, 499)))
+    x$file_url <- paste0(base, x$file_path)
+    x
+  }
+
+  # GitHub and GitLab: 1 small script wanted of 500 files (900 MB): the
+  # whole archive was requested
+  gh <- big("https://github.com/lab/bigrepo-d11", "https://raw.githubusercontent.com/lab/bigrepo-d11/main/")
+  msgs <- run(gh[1, ], gh)
+  expect_length(asked, 0)
+  expect_match(msgs[1], "the archive holds 500 files (900 MB) for 1 wanted", fixed = TRUE)
+  gl <- big("https://gitlab.com/lab/bigrepo-d11", "https://gitlab.com/lab/bigrepo-d11/-/raw/main/")
+  msgs <- run(gl[1, ], gl)
+  expect_length(asked, 0)
+  # the whole repository wanted: its archive, as before
+  small <- gh[1:20, ]
+  small$file_size <- 2000
+  run(small, small)
+  expect_equal(asked, "https://api.github.com/repos/lab/bigrepo-d11/zipball")
+  # most of a repository wanted: its archive
+  run(small[1:15, ], small)
+  expect_length(asked, 1)
+  # a few files wanted of a small repository (under 5 MB): its archive, one
+  # request and not one per file; one file alone is fetched by itself
+  run(small[1:3, ], small)
+  expect_equal(asked, "https://api.github.com/repos/lab/bigrepo-d11/zipball")
+  run(small[1, ], small)
+  expect_length(asked, 0)
+  # the same few files of a repository over 5 MB: one by one
+  mid <- small
+  mid$file_size[20] <- 6 * mb
+  run(mid[1:3, ], mid)
+  expect_length(asked, 0)
+
+  # Dryad: 13 files wanted of a dataset of 1,000, which "dataset holds N
+  # files for M wanted" was written for and could never say
+  dr <- data.frame(repo_url = "https://doi.org/10.5061/dryad.d11test01",
+                   file_name = c(sprintf("s%02d.R", 1:13), sprintf("scan%03d.nii", 1:987)),
+                   file_size = 2000)
+  dr$file_path <- dr$file_name
+  dr$file_url <- sprintf("https://datadryad.org/api/v2/files/%d/download", seq_len(nrow(dr)))
+  msgs <- run(dr[1:13, ], dr)
+  expect_length(asked, 0)
+  expect_match(msgs[1], "dataset holds 1000 files for 13 wanted", fixed = TRUE)
+})
+
+test_that(".id_from_patterns gives the first group of the first pattern that matches (A2-13)", {
+  patterns <- c("^([0-9]+)$", "example\\.org/a/([0-9]+)", "example\\.org/([a-z]+)")
+  x <- c("12", " 34 ", "https://EXAMPLE.org/a/56/x", "https://example.org/abc", "other", "", NA)
+  expect_equal(.id_from_patterns(x, patterns), c("12", "34", "56", "abc", NA, NA, NA))
+  expect_equal(.id_from_patterns(character(0), patterns), character(0))
+  expect_equal(.id_from_patterns(list("12", "other"), patterns), c("12", NA))
+  expect_equal(.id_from_patterns(factor("12"), patterns), "12")
+})
+
+test_that(".json_get gives the parsed answer, the answer of any status, or the response, and NULL on failure (A2-12)", {
+  json <- function(x, status = 200L, type = "application/json") httr2::response(
+    status, headers = list(`Content-Type` = type),
+    body = charToRaw(jsonlite::toJSON(x, auto_unbox = TRUE)))
+  sent <- NULL
+  answer <- NULL
+  httr2::local_mocked_responses(function(req) { sent <<- req; answer(req) })
+
+  answer <- function(req) json(list(a = 1))
+  expect_equal(.json_get("https://x.example/a b"), list(a = 1))
+  # the address is encoded and JSON is asked for, as .psycharchives_rest() did
+  expect_equal(sent$url, "https://x.example/a%20b")
+  expect_equal(sent$headers$Accept, "application/json")
+  expect_equal(sent$options$low_speed_time, 60L)
+  # what the other callers sent: no stall limits, a time limit, no Accept
+  # header, no following of a redirect
+  .json_get("https://x.example/a", plain = TRUE, timeout = 30, accept = FALSE, follow = FALSE)
+  expect_null(sent$options$low_speed_time)
+  expect_equal(sent$options$timeout_ms, 30000)
+  expect_null(sent$headers$Accept)
+  expect_false(sent$options$followlocation)
+
+  # another status: NULL for "json", the body for "body", the response itself
+  answer <- function(req) json(list(responseCode = 100), 404L)
+  expect_null(.json_get("https://x.example/a"))
+  expect_equal(.json_get("https://x.example/a", get = "body"), list(responseCode = 100))
+  expect_equal(httr2::resp_status(.json_get("https://x.example/a", get = "response")), 404L)
+
+  # a body the server does not call JSON is read only with check_type = FALSE
+  answer <- function(req) json(list(a = 1), type = "text/json")
+  expect_null(.json_get("https://x.example/a"))
+  expect_equal(.json_get("https://x.example/a", check_type = FALSE), list(a = 1))
+
+  # a request that fails, or a body that is no JSON, is NULL and no error
+  answer <- function(req) stop("could not connect")
+  expect_null(.json_get("https://x.example/a"))
+  expect_null(.json_get("https://x.example/a", get = "response"))
+  answer <- function(req) httr2::response(200L, headers = list(`Content-Type` = "application/json"),
+                                          body = charToRaw("<html>"))
+  expect_null(.json_get("https://x.example/a"))
 })

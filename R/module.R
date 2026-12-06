@@ -67,17 +67,19 @@ module_run <- function(paper, module, ...) {
     }
   }
 
-  # loading required functions
+  # The module's file is read into an environment of its own, so that a name
+  # the file defines at its top level (`info`, `paper`, `results`) cannot
+  # replace a variable of module_run() itself
+  mod_env <- new.env(parent = environment())
+
+  # loading required functions: each is given to the module's environment
   for (imp in info[["importFrom"]]) {
     pkg <- .pkg_name(imp[[1]])
     for (arg in imp[-1]) {
-      if (!require(pkg,
-        quietly = TRUE,
-        warn.conflicts = FALSE,
-        character.only = TRUE,
-        include.only = arg
-      ) ||
-        !exists(arg)) {
+      fun <- if (requireNamespace(pkg, quietly = TRUE)) {
+        tryCatch(getExportedValue(pkg, arg), error = \(e) NULL)
+      }
+      if (is.null(fun)) {
         problem <- .pkg_problem(pkg)
         stop(
           "The function '", pkg, "::", arg, "' is required, but ",
@@ -86,6 +88,7 @@ module_run <- function(paper, module, ...) {
           call. = FALSE
         )
       }
+      assign(arg, fun, envir = mod_env)
     }
   }
 
@@ -95,7 +98,7 @@ module_run <- function(paper, module, ...) {
   # dirname(module_path) |> setwd()
 
   #tryCatch(basename(module_path) |> source(local = TRUE),
-  tryCatch(module_path |> source(local = TRUE),
+  tryCatch(module_path |> source(local = mod_env),
     error = function(e) {
       m <- basename(module) |> gsub("\\.R$", "", x = _)
       logger(m, list(paper = paper$paper_id,
@@ -104,13 +107,10 @@ module_run <- function(paper, module, ...) {
     }
   )
 
-  if (list(...) |> length()) {
-    code <- sprintf("%s(paper, ...)", info$func_name)
-  } else {
-    code <- sprintf("%s(paper)", info$func_name)
-  }
-
-  results <- tryCatch(eval(parse(text = code)),
+  results <- tryCatch({
+      module_fun <- get(info$func_name, envir = mod_env, mode = "function")
+      module_fun(paper, ...)
+    },
     error = function(e) {
       m <- basename(module) |> gsub("\\.R$", "", x = _)
       # paper_id() can fail too (a paper with no id, #499); that must not
@@ -132,6 +132,10 @@ module_run <- function(paper, module, ...) {
   # key itself, by its first characters only (.key_scan_files()).
   results <- .key_remove(results)
   attr(results, "keys_removed") <- NULL
+
+  # the description of the repository's files in the metadata cache (see
+  # metadata-cache.R); it never stops a module
+  .metadata_after_module(info$func_name, results, list(...))
 
   # add defaults
   if (is.null(results$traffic_light)) {
@@ -327,7 +331,7 @@ module_info <- function(module) {
     info[[n]] <- val
   }
 
-  if (is.vector(info$importFrom)) {
+  if (is.character(info$importFrom)) {
     info$importFrom <- list(info$importFrom)
   }
 
@@ -423,7 +427,7 @@ print.metacheck_module_output <- function(x, ...) {
   #
   # txt <- do.call(module_report, args)
 
-  txt <- sprintf("%s: %s", x$title, x$summary_text)
+  txt <- sprintf("%s: %s", x$title, x$summary_text %||% "")
 
   cat(txt)
   invisible(x)
@@ -502,8 +506,8 @@ module_template <- function(module_name, path) {
     stop("The file ", filepath, " did not save")
   }
 
-  if (interactive() &
-    requireNamespace("rstudioapi", quietly = TRUE) &
+  if (interactive() &&
+    requireNamespace("rstudioapi", quietly = TRUE) &&
     rstudioapi::isAvailable()) {
     rstudioapi::documentOpen(filepath)
   }

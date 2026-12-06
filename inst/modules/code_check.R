@@ -512,7 +512,7 @@ code_check <- function(paper, local_path = NULL,
         paste(install_packages_calls$install_packages_call, collapse = " | ")
 
       # Find lines where libraries/imports/includes are loaded
-      library_lines <- code_library_lines(file_nc, the_file$language)
+      library_lines <- code_library_lines(file_nc, the_file$language, comments_removed = TRUE)
 
       # If the import statements are at most 3 lines apart, we consider it OK
       the_file$library_lines <- nrow(library_lines)
@@ -525,7 +525,7 @@ code_check <- function(paper, local_path = NULL,
       # Names of the packages/libraries loaded, for cataloguing and for a
       # requirements.txt. Stored comma-joined (like absolute_paths above);
       # non-R languages return none. Sorted + de-duplicated per file.
-      pkgs <- code_library_names(file_nc, the_file$language)$package |>
+      pkgs <- code_library_names(file_nc, the_file$language, comments_removed = TRUE)$package |>
         unique() |> sort()
       the_file$packages_n <- length(pkgs)
       the_file$packages <- paste(pkgs, collapse = ", ")
@@ -540,8 +540,10 @@ code_check <- function(paper, local_path = NULL,
       # the files the code reads, and those it writes or downloads; which
       # of the files it reads are missing is decided after every script is
       # read (.code_missing_files()), as another script may make them (#648)
-      the_file$loaded_refs <- paste(code_file_refs(file_nc, the_file$language), collapse = "\u001f")
-      the_file$files_written <- paste(unique(code_file_refs(file_nc, the_file$language, writes_only = TRUE)),
+      the_file$loaded_refs <- paste(code_file_refs(file_nc, the_file$language, comments_removed = TRUE),
+                                    collapse = "\u001f")
+      the_file$files_written <- paste(unique(code_file_refs(file_nc, the_file$language, writes_only = TRUE,
+                                                            comments_removed = TRUE)),
                                       collapse = ", ")
       # downloads or unpacks files it does not name (#648)
       the_file$fetches_unnamed <- .code_fetches_unnamed(file_nc, the_file$language)
@@ -839,7 +841,9 @@ code_check <- function(paper, local_path = NULL,
     library_max_between   = "Code Between Libraries"
   )
   cols <- c(names(col_labels), "file_url", "file_path") |> intersect(names(code_files))
-  report_table <- unique(code_files[, cols])
+  # drop = FALSE: with file_name as the only column left, the selection became
+  # a vector and `$` below stopped (#759)
+  report_table <- unique(code_files[, cols, drop = FALSE])
   # A file without a web address (a local folder) is shown by its path in the
   # folder: link() gives NA without an address, which left the column empty,
   # and a path tells apart same-named files (__init__.py in every package).
@@ -1172,12 +1176,15 @@ code_check <- function(paper, local_path = NULL,
   # separate step (not inside summarise) because the union needs to split and
   # de-duplicate the comma-joined strings, which is awkward in a grouped
   # summarise; a small join keeps it correct for multi-paper paperlists.
+  # a local folder checked without a paper has paper_id NA: split() drops the
+  # NA group, so NA gets the key the loop above uses for it
+  pid_key <- function(x) ifelse(is.na(x), "_NA", as.character(x))
   pkg_counts <- vapply(
-    split(seq_len(nrow(code_files)), code_files$paper_id),
+    split(seq_len(nrow(code_files)), pid_key(code_files$paper_id)),
     function(rows) length(pkg_union(rows)), integer(1)
   )
   summary_table$code_packages_n <-
-    pkg_counts[as.character(summary_table$paper_id)] |> unname()
+    pkg_counts[pid_key(summary_table$paper_id)] |> unname()
   summary_table$code_packages_n[is.na(summary_table$code_packages_n)] <- 0L
   # code files whose download failed, per paper (#667)
   summary_table$code_files_failed <- if (!is.data.frame(code_failed_files) || !nrow(code_failed_files)) 0L else
@@ -1190,10 +1197,12 @@ code_check <- function(paper, local_path = NULL,
   # pkg_counts just above, but keyed on all_files (renv.lock/sessionInfo.txt
   # are not in code_files at all, since code_lang() never classifies them).
   if ("paper_id" %in% names(all_files)) {
-    pin_by_paper <- vapply(
-      split(seq_len(nrow(all_files)), all_files$paper_id),
+    groups <- split(seq_len(nrow(all_files)), pid_key(all_files$paper_id))
+    # one paper: its files are all the files, checked above
+    pin_by_paper <- if (length(groups) == 1) stats::setNames(env_pinned, names(groups)) else vapply(
+      groups,
       function(rows) {
-        pid_here <- as.character(all_files$paper_id[rows[1]])
+        pid_here <- pid_key(all_files$paper_id[rows[1]])
         .code_env_pinned(
           # with the module's caps and cache: without them a failed pin
           # download was fetched again with the defaults (U88)
@@ -1203,11 +1212,11 @@ code_check <- function(paper, local_path = NULL,
             max_file_size = max_file_size, max_download_size = max_download_size,
             cache = cache, skip_on_api_limit = skip_on_api_limit,
             max_files_per_repo = max_files_per_repo),
-          code_files$language[as.character(code_files$paper_id) == pid_here])
+          code_files$language[pid_key(code_files$paper_id) == pid_here])
       },
       logical(1))
     summary_table$code_version_pinned <-
-      pin_by_paper[as.character(summary_table$paper_id)] |> unname()
+      pin_by_paper[pid_key(summary_table$paper_id)] |> unname()
   } else {
     summary_table$code_version_pinned <- env_pinned
   }

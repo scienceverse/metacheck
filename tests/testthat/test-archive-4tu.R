@@ -209,3 +209,22 @@ test_that(".researchdata4tu_id reads uuid DOIs and every article address form (U
     c("7f866e02-1c82-4e81-90c0-323aa7d2fabd", "12675218", "12675218", "12675218",
       "12675218", "ce413614-1c82-4e81-90c0-323aa7d2fabd"))
 })
+
+test_that("researchdata4tu_info sends the 4TU token, not the Figshare token (A2-2)", local({
+  sent <- NULL
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    .batch_query = function(urls, ..., req_func = identity) {
+      req <- req_func(httr2::request(urls[[1]]))
+      sent <<- httr2::req_get_headers(req, redacted = "reveal")$Authorization
+      list(httr2::response_json(body = list(title = "t", doi = "10.4121/1", files = list())))
+    }
+  )
+  withr::local_options(metacheck.figshare.pat = "FIGSHARE-SECRET",
+                       metacheck.researchdata4tu.pat = "4TU-SECRET")
+  info <- researchdata4tu_info("https://doi.org/10.4121/16766929.v1")
+  expect_equal(sent, "token 4TU-SECRET")
+  expect_equal(info$title, "t")
+  # the Figshare token is back in place afterwards
+  expect_equal(getOption("metacheck.figshare.pat"), "FIGSHARE-SECRET")
+}))

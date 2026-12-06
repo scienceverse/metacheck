@@ -6,13 +6,18 @@
 \usage{
 code_library_names(
   code_text,
-  lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB")
+  lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
+  comments_removed = FALSE
 )
 }
 \arguments{
 \item{code_text}{the code text for a single file}
 
 \item{lang}{the language (R, Python, SPSS, SAS, Stata, Mplus, MATLAB)}
+
+\item{comments_removed}{set to TRUE when \code{code_text} is the result of
+\code{\link[=code_remove_comments]{code_remove_comments()}} for this language, so that the comments are not
+searched for a second time}
 }
 \value{
 a data frame with columns \code{package}, \code{source} (how the package was

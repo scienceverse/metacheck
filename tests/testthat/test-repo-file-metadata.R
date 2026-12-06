@@ -1,0 +1,134 @@
+test_that("repo_file_metadata writes an RO-Crate that describes every file and variable", {
+  repo <- demofile("repo")
+  out <- withr::local_tempdir()
+  path <- repo_file_metadata(repo, out, url = "https://example.org/repository", quiet = TRUE)
+  expect_equal(basename(path), "ro-crate-metadata.json")
+  crate <- jsonlite::fromJSON(path, simplifyVector = FALSE)
+  graph <- crate[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  id <- vapply(graph, `[[`, "", "@id")
+
+  # what RO-Crate 1.3 requires: the descriptor and a root with these fields
+  expect_equal(graph[[which(id == "ro-crate-metadata.json")]]$conformsTo[["@id"]], "https://w3id.org/ro/crate/1.3")
+  root <- graph[[which(id == "./")]]
+  expect_true(all(c("@type", "name", "description", "datePublished", "license") %in% names(root)))
+  expect_match(root$datePublished, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+  expect_equal(root$url, "https://example.org/repository")
+
+  # every file, with its size and hash
+  files <- list.files(repo, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+  expect_setequal(id[type == "File"], files)
+  expect_setequal(vapply(root$hasPart, `[[`, "", "@id"), files)
+  csv <- graph[[which(id == "data/raw/stroop_raw.csv")]]
+  expect_equal(csv$sha256, .sha256_file(file.path(repo, "data/raw/stroop_raw.csv")))
+  expect_equal(csv$contentSize, as.character(file.size(file.path(repo, "data/raw/stroop_raw.csv"))))
+  expect_equal(csv$encodingFormat, "text/csv")
+  expect_equal(csv[["metacheck:dataType"]], "data")
+
+  # a data table: its rows and its variables, named as DDI names them
+  rows <- nrow(utils::read.csv(file.path(repo, "data/raw/stroop_raw.csv")))
+  expect_equal(csv$caseQuantity, rows)
+  vars <- graph[type == "PropertyValue"]
+  mine <- Filter(function(v) v[["metacheck:sourceFile"]][["@id"]] == "data/raw/stroop_raw.csv", vars)
+  expect_equal(length(mine), csv[["metacheck:variableCount"]])
+  expect_setequal(vapply(mine, `[[`, "", "@id"), vapply(csv[["metacheck:variables"]], `[[`, "", "@id"))
+  expect_setequal(vapply(mine, `[[`, "", "name"), names(utils::read.csv(file.path(repo, "data/raw/stroop_raw.csv"))))
+  expect_true(all(vapply(vars, function(v) !is.null(v$classificationLevel), logical(1))))
+  expect_false(any(grepl("measurementLevel|metacheck:statistics", unlist(lapply(vars, names)))))
+  expect_setequal(vapply(root$variableMeasured, `[[`, "", "@id"), vapply(vars, `[[`, "", "@id"))
+  # a label from the codebook in the repository
+  expect_true(any(vapply(vars, function(v) !is.null(v$description), logical(1))))
+
+  # every DDI name used is declared in the context
+  context <- crate[["@context"]][[2]]
+  expect_equal(context$ddi, "https://ddialliance.org/Specification/DDI-Lifecycle/3.3/")
+  used <- intersect(unique(unlist(lapply(graph, names))), names(.repo_metadata_ddi_terms))
+  expect_true(all(used %in% names(context)))
+  expect_true(all(c("caseQuantity", "classificationLevel", "summaryStatistic") %in% used))
+})
+
+test_that("a path with a space is written as a valid identifier", {
+  repo <- withr::local_tempdir()
+  dir.create(file.path(repo, "my data"))
+  utils::write.csv(data.frame(a = 1:3, b = c("x", "y", "z")), file.path(repo, "my data", "file one.csv"), row.names = FALSE)
+  out <- withr::local_tempdir()
+  crate <- jsonlite::fromJSON(repo_file_metadata(repo, out, quiet = TRUE), simplifyVector = FALSE)
+  id <- vapply(crate[["@graph"]], `[[`, "", "@id")
+  expect_true("my%20data/file%20one.csv" %in% id)
+  file <- crate[["@graph"]][[which(id == "my%20data/file%20one.csv")]]
+  expect_equal(file$name, "file one.csv")
+  expect_equal(file$caseQuantity, 3)
+  expect_equal(file[["metacheck:variableCount"]], 2)
+})
+
+test_that("repo_archive_pack can write the description, marking what is stored", {
+  repo <- withr::local_tempdir()
+  utils::write.csv(data.frame(a = 1:20, b = rnorm(20)), file.path(repo, "values.csv"), row.names = FALSE)
+  writeBin(as.raw(c(0x89, 0x50, 0x4e, 0x47, 1:40)), file.path(repo, "figure.png"))
+  inner <- withr::local_tempdir()
+  writeLines("x <- 1", file.path(inner, "analysis.R"))
+  withr::with_dir(inner, utils::zip(file.path(repo, "code.zip"), "analysis.R", flags = "-q"))
+  skip_if_not(file.exists(file.path(repo, "code.zip")), "no zip program")
+
+  arc <- file.path(withr::local_tempdir(), "archive")
+  x <- repo_archive_pack(repo, arc, metadata = TRUE, quiet = TRUE)
+  expect_true(file.exists(file.path(arc, "ro-crate-metadata.json")))
+  graph <- jsonlite::fromJSON(file.path(arc, "ro-crate-metadata.json"), simplifyVector = FALSE)[["@graph"]]
+  id <- vapply(graph, `[[`, "", "@id")
+  expect_true(graph[[which(id == "values.csv")]][["metacheck:stored"]])
+  expect_false(graph[[which(id == "figure.png")]][["metacheck:stored"]])
+  expect_equal(graph[[which(id == "figure.png")]][["metacheck:notStoredReason"]], "image, sound or video")
+  # the file inside the downloaded archive is described too
+  member <- graph[[which(id == "code.zip.contents/analysis.R")]]
+  expect_true(member[["metacheck:stored"]])
+  expect_equal(member$sha256, x$sha256[x$path == "code.zip.contents/analysis.R"])
+  # the archive still restores, with the description beside it
+  res <- repo_archive_unpack(arc, withr::local_tempdir(), quiet = TRUE)
+  expect_true(all(res$restored))
+})
+
+test_that("files unpacked from a downloaded archive in the cache are described too", {
+  repo <- withr::local_tempdir()
+  inside <- file.path(repo, ".archive_members", "download-1.contents", "project")
+  dir.create(inside, recursive = TRUE)
+  utils::write.csv(data.frame(id = 1:12, score = c(1:11, NA)), file.path(inside, "scores.csv"), row.names = FALSE)
+  writeLines("x <- 1", file.path(inside, "analysis.R"))
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), quiet = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  id <- vapply(graph, `[[`, "", "@id")
+  csv <- graph[[which(id == ".archive_members/download-1.contents/project/scores.csv")]]
+  expect_equal(csv$caseQuantity, 12)
+  expect_equal(csv[["metacheck:variableCount"]], 2)
+  expect_equal(csv[["metacheck:dataType"]], "data")
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), graph)
+  expect_setequal(vapply(vars, `[[`, "", "name"), c("id", "score"))
+  expect_true(all(vapply(vars, function(v) v[["metacheck:sourceFile"]][["@id"]], "") == csv[["@id"]]))
+})
+
+test_that("with the list of contents, only the files it lists are described and the stored hashes are reused (#763)", {
+  repo <- withr::local_tempdir()
+  utils::write.csv(data.frame(a = 1:5), file.path(repo, "values.csv"), row.names = FALSE)
+  writeBin(as.raw(c(0x89, 0x50, 0x4e, 0x47, 1:40)), file.path(repo, "figure.png"))
+  dir.create(file.path(repo, "node_modules", "pkg"), recursive = TRUE)
+  writeLines("{}", file.path(repo, "node_modules", "pkg", "package.json"))
+  arc <- file.path(withr::local_tempdir(), "archive")
+  ct <- repo_archive_pack(repo, arc, metadata = FALSE, quiet = TRUE)
+  expect_false(ct$keep[ct$path == "node_modules/pkg/package.json"])
+  # the hashing of files is counted: the stored file's hash comes from the
+  # list, the picture is hashed, the installed software is not
+  hashed <- character(0)
+  local_mocked_bindings(.sha256_file = function(path) {
+    hashed <<- c(hashed, path)
+    rep("0", length(path))
+  })
+  out <- withr::local_tempdir()
+  expect_message(repo_file_metadata(repo, out, contents = ct), "checks on the folder")
+  expect_equal(basename(hashed), "figure.png")
+  graph <- jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"), simplifyVector = FALSE)[["@graph"]]
+  id <- vapply(graph, `[[`, "", "@id")
+  expect_equal(graph[[which(id == "values.csv")]]$sha256, ct$sha256[ct$path == "values.csv"])
+  soft <- graph[[which(id == "node_modules/pkg/package.json")]]
+  expect_null(soft$sha256)
+  expect_false(soft[["metacheck:stored"]])
+  expect_match(soft[["metacheck:notStoredReason"]], "installed software")
+})

@@ -351,9 +351,11 @@ server <- function(input, output, session) {
     if (nzchar(term)) {
       # Search the title and the ID together, so pasting an ID also finds it.
       hay <- paste(tbl$name %||% "", tbl$osf_id)
-      keep <- grepl(term, hay, ignore.case = TRUE, fixed = FALSE)
       # An invalid regular expression should narrow nothing rather than error
-      keep <- tryCatch(keep, error = function(e) rep(TRUE, nrow(tbl)))
+      # (grepl() gives a warning as well as an error for one)
+      keep <- tryCatch(grepl(term, hay, ignore.case = TRUE, fixed = FALSE),
+                       error = function(e) rep(TRUE, nrow(tbl)),
+                       warning = function(w) rep(TRUE, nrow(tbl)))
       tbl <- tbl[keep, , drop = FALSE]
     }
     if (isTRUE(input$private_only)) {

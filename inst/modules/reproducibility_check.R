@@ -189,7 +189,7 @@
 #' @param paper a paper object or paperlist object, or NULL to check local files
 #'   only (see [test_paper()])
 #' @param local_path optional path to a local directory, passed through to
-#'   `data_check` / `repo_check` when their output is not already available
+#'   `data_check` / `code_check` when their output is not already available
 #' @param local_only if TRUE, skip online repository lookups (see `repo_check`)
 #' @param model the LLM model name used only when `llm_use(TRUE)` (passed to the
 #'   upstream modules whose study grouping the path rewrite relies on)
@@ -311,13 +311,15 @@
 #'   re-downloaded. If `FALSE` (the default), downloads go to a temporary
 #'   directory discarded when the R session ends — nothing accumulates on
 #'   disk. Only takes effect when `data_check`/`code_check` have not already
-#'   been run for this paper (see the chained-output note above); if you ran
-#'   them yourself first, set `cache` there instead.
+#'   been run for this paper (their output is reused when this module comes
+#'   after them in a chain of `module_run()` calls or in `report()`); if you
+#'   ran them yourself first, set `cache` there instead.
 #' @param download,skip_types,peek_zips,max_file_size,max_download_size
 #'   forwarded to the internal `data_check` run, with the same defaults
 #'   `data_check` itself uses — see `data_check`'s own docs for what each
 #'   controls. Only takes effect when `data_check` has not already been run
-#'   for this paper (see the chained-output note above); if you ran it
+#'   for this paper (its output is reused when this module comes after it in a
+#'   chain of `module_run()` calls or in `report()`); if you ran it
 #'   yourself first with different arguments, that run's file set is reused
 #'   as-is. Matching these to whatever built a paper's on-disk archive matters
 #'   for more than just speed: `data_check`'s LLM-refined column/file
@@ -326,11 +328,17 @@
 #'   different `download`/`peek_zips`/etc. here silently produces a different
 #'   file set, and so a cache miss, even for an identical paper and an
 #'   identical underlying question.
+#' @param skip_on_api_limit if `TRUE`, a download that the repository refuses
+#'   because its request limit is used up (a 429 with a confirmed
+#'   rate-limit signal, e.g. Dryad's daily quota) skips that file instead of
+#'   waiting for the limit to end. Default `FALSE` (wait). Forwarded to the
+#'   internal `data_check`/`code_check` runs and used for the files this
+#'   module fetches itself; see [download_repo_files()].
 #' @param tables_dir optional directory of per-paper `<paper_id>.rds` files
 #'   written by `capture_module_tables()` (e.g. a prior full corpus build).
-#'   When set, `data_check`/`code_check`/`psychds_check` outputs are read
-#'   from this paper's saved file FIRST, before the chained-output check
-#'   above and before falling back to actually running the module (or, for
+#'   When set, `data_check`/`code_check`/`psychds_check` outputs that no
+#'   earlier module in the chain has given are read from this paper's saved
+#'   file, before falling back to actually running the module (or, for
 #'   the file/folder plan `psychds_check` would have supplied, building it
 #'   directly from `structure_df` via `psychds_file_plan()`) -- so a
 #'   `reproducibility_check`-only retest of an already-built paper (e.g.
@@ -463,6 +471,29 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       max_download_size = max_download_size,
       skip_on_api_limit = skip_on_api_limit, tables_dir = tables_dir))
   }
+  # A list of several papers without concurrent workers: each paper gets its own
+  # check, one after the other, and the results are combined as above. Checked as
+  # one, the scripts of all papers were pooled and given to the first paper.
+  if (.is_paper_list(paper) && length(paper) > 1) {
+    pids <- names(paper)
+    results <- stats::setNames(lapply(pids, function(pid) module_run(
+      paper[[pid]], "reproducibility_check",
+      local_path = local_path, local_only = local_only,
+      model = model, params = params,
+      execute = execute, sandbox = sandbox,
+      docker_use_declared_version = docker_use_declared_version,
+      install_missing = install_missing,
+      recorded_versions = recorded_versions,
+      install_timeout = install_timeout,
+      cran_install_main = cran_install_main,
+      timeout = timeout, total_timeout = total_timeout, internet = internet,
+      keep_sandbox = keep_sandbox,
+      cache = cache, download = download, skip_types = skip_types,
+      peek_zips = peek_zips, max_file_size = max_file_size,
+      max_download_size = max_download_size,
+      skip_on_api_limit = skip_on_api_limit, tables_dir = tables_dir)), pids)
+    return(.repro_combine_papers(results, pids, workers = 1))
+  }
 
   # Executing downloaded code runs it on this machine: gate it behind an explicit
   # opt-in. sandbox = "process" (default) isolates a CRASH via callr, not the
@@ -498,6 +529,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     on.exit(options(metacheck.download_for_run = prev_for_run), add = TRUE)
   }
 
+  # each code file is read once in a check, whichever step asks for it
+  .code_text <- new.env(parent = emptyenv())
+  read_once <- function(path) {
+    if (!exists(path, envir = .code_text, inherits = FALSE))
+      assign(path, code_read(path), envir = .code_text)
+    get(path, envir = .code_text, inherits = FALSE)
+  }
   .pid <- function(...) {
     id <- paper_id(paper)
     for (df in list(...)) {
@@ -543,11 +581,19 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # resolved (either already cached, or freshly run just below).
   version_pin  <- get_prev_outputs("code_check", "version_pin") %||% get_saved_output("code_check", "version_pin")
 
+  # the outputs of the modules run before this one, as module_run() keeps them
+  # (found through the module's environment, as get_prev_outputs() finds them)
+  live_prev <- get0(".__mc__prev_outputs", ifnotfound = list())
   run_missing <- function(mod) {
     # model / params only go to the modules that accept them (data_check uses
     # the LLM for study grouping); code_check has no such arguments, so
     # passing them would error with "unused arguments".
-    args <- list(paper, mod, local_only = local_only)
+    # A module run here is given the chain this check was given, so repo_check's
+    # listing of a local folder (module_run(NULL, "repo_check", local_path =
+    # root), then code_check, then this module) reaches data_check. Given the
+    # paper alone, data_check listed no files, no data were copied, and the
+    # script stopped on its first read (#759).
+    args <- list(.repro_chain_paper(paper, live_prev), mod, local_only = local_only)
     if (!is.null(local_path)) args$local_path <- local_path
     if (mod == "data_check") {
       args$model <- model; args$params <- params
@@ -639,7 +685,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     code_locs <- code_tbl$file_location[!is.na(code_tbl$file_location) & file.exists(code_tbl$file_location %||% "")]
     # code_read(), not readLines(): a file that is not text gives no lines, where
     # 10.1111/2041-210X.13967's 109 MB of R data named .r was read as text (#568)
-    code_txt <- unlist(lapply(code_locs, function(f) tryCatch(code_read(f), error = function(e) character(0))))
+    code_txt <- unlist(lapply(code_locs, function(f) tryCatch(read_once(f), error = function(e) character(0))))
     if (any(.repro_fetchable(structure_df))) {
       named <- .repro_named_files(structure_df, code_txt)
       if (any(named)) {
@@ -696,7 +742,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   read_code_txt <- if (!is.null(code_tbl) && "file_location" %in% names(code_tbl)) {
     locs <- as.character(code_tbl$file_location)
     locs <- locs[!is.na(locs) & file.exists(locs)]
-    unlist(lapply(locs, function(f) tryCatch(code_read(f), error = function(e) character(0))))
+    unlist(lapply(locs, function(f) tryCatch(read_once(f), error = function(e) character(0))))
   } else character(0)
   sav_files <- fnames_all[grepl("\\.(sav|zsav|por)$", fnames_all, ignore.case = TRUE)]
   sav_unread <- length(sav_files) > 0 && !all(.repro_named_in_code(sav_files, read_code_txt))
@@ -781,29 +827,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # terminal nobody saved), so a .py is checked only as code, never here.
   stat_output <- NULL          # per-file: list(file, n_tables, json, long)
   self_repro_report <- NULL
-  jasp_omv <- if (!is.null(structure_df) &&
-                  all(c("file_name", "file_location") %in% names(structure_df))) {
-    hit <- grepl("\\.(jasp|omv|spv|ipynb)$", structure_df$file_name, ignore.case = TRUE)
-    data.frame(file_name = structure_df$file_name[hit],
-               file_location = structure_df$file_location[hit],
-               stringsAsFactors = FALSE)
-  } else data.frame(file_name = character(0), file_location = character(0))
-
-  if (nrow(jasp_omv) > 0 &&
-      requireNamespace("xml2", quietly = TRUE) &&
+  if (requireNamespace("xml2", quietly = TRUE) &&
       requireNamespace("rvest", quietly = TRUE)) {
-    .pid_here <- .pid(structure_df, code_tbl)
-    stat_output <- lapply(seq_len(nrow(jasp_omv)), function(i) {
-      loc <- jasp_omv$file_location[i]; fn <- jasp_omv$file_name[i]
-      if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) return(NULL)
-      tabs <- tryCatch(read_stat_tables(loc), error = function(e) list())
-      if (!length(tabs)) return(NULL)
-      list(file = fn, n_tables = length(tabs),
-           json = stat_output_json(tabs, paper_id = .pid_here, source_file = basename(fn)),
-           long = stat_results_long(tabs, paper_id = .pid_here,
-                                    source_file = basename(fn)))
-    })
-    stat_output <- Filter(Negate(is.null), stat_output)
+    stat_output <- .repro_stat_files(structure_df, "\\.(jasp|omv|spv|ipynb)$", read_stat_tables,
+                                     .pid(structure_df, code_tbl))
     if (length(stat_output) > 0) {
       n_files  <- length(stat_output)
       n_tables <- sum(vapply(stat_output, `[[`, integer(1), "n_tables"))
@@ -833,44 +860,23 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # reproducing them would require running the recovered .do file in Stata
   # itself (out of scope -- this module runs only R; see the SPSS-without-
   # syntax note above for the same limitation with .sps).
-  smcl_rows <- if (!is.null(structure_df) &&
-                   all(c("file_name", "file_location") %in% names(structure_df))) {
-    hit <- grepl("\\.smcl$", structure_df$file_name, ignore.case = TRUE)
-    data.frame(file_name = structure_df$file_name[hit],
-               file_location = structure_df$file_location[hit],
-               stringsAsFactors = FALSE)
-  } else data.frame(file_name = character(0), file_location = character(0))
-
-  if (nrow(smcl_rows) > 0) {
-    .pid_here2 <- .pid(structure_df, code_tbl)
-    smcl_output <- lapply(seq_len(nrow(smcl_rows)), function(i) {
-      loc <- smcl_rows$file_location[i]; fn <- smcl_rows$file_name[i]
-      if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) return(NULL)
-      tabs <- tryCatch(import_stata_smcl(loc), error = function(e) list())
-      if (!length(tabs)) return(NULL)
-      list(file = fn, n_tables = length(tabs),
-           json = stat_output_json(tabs, paper_id = .pid_here2, source_file = basename(fn)),
-           long = stat_results_long(tabs, paper_id = .pid_here2,
-                                    source_file = basename(fn)))
-    })
-    smcl_output <- Filter(Negate(is.null), smcl_output)
-    if (length(smcl_output) > 0) {
-      stat_output <- c(stat_output %||% list(), smcl_output)
-      n_files  <- length(smcl_output)
-      n_tables <- sum(vapply(smcl_output, `[[`, integer(1), "n_tables"))
-      n_stats  <- sum(vapply(smcl_output, function(s) nrow(s$long), integer(1)))
-      self_repro_report <- c(self_repro_report,
-        "#### Stata output logs (.smcl)",
-        sprintf(paste0(
-          "%d Stata output log%s (`.smcl`) %s present, recording every command that ",
-          "was run and what it printed. We extracted %d result table%s (%d ",
-          "individual statistic%s), typed with the STATO ontology. The commands' ",
-          "own syntax was also recovered as a `.do` file for `code_check`, but ",
-          "actually re-running it would require Stata itself, which this module ",
-          "does not do (it runs only R)."),
-          n_files, plural(n_files), plural(n_files, "is", "are"),
-          n_tables, plural(n_tables), n_stats, plural(n_stats)))
-    }
+  smcl_output <- .repro_stat_files(structure_df, "\\.smcl$", import_stata_smcl, .pid(structure_df, code_tbl))
+  if (length(smcl_output) > 0) {
+    stat_output <- c(stat_output %||% list(), smcl_output)
+    n_files  <- length(smcl_output)
+    n_tables <- sum(vapply(smcl_output, `[[`, integer(1), "n_tables"))
+    n_stats  <- sum(vapply(smcl_output, function(s) nrow(s$long), integer(1)))
+    self_repro_report <- c(self_repro_report,
+      "#### Stata output logs (.smcl)",
+      sprintf(paste0(
+        "%d Stata output log%s (`.smcl`) %s present, recording every command that ",
+        "was run and what it printed. We extracted %d result table%s (%d ",
+        "individual statistic%s), typed with the STATO ontology. The commands' ",
+        "own syntax was also recovered as a `.do` file for `code_check`, but ",
+        "actually re-running it would require Stata itself, which this module ",
+        "does not do (it runs only R)."),
+        n_files, plural(n_files), plural(n_files, "is", "are"),
+        n_tables, plural(n_tables), n_stats, plural(n_stats)))
   }
 
   # ── Mplus output (.out) — self-contained syntax + extracted statistics ─────
@@ -885,45 +891,25 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # section to add here, unlike the SPSS/Stata blocks above. We still
   # extract its result tables (STATO-typed, serialised to the same two
   # forms) the same way as .jasp/.omv/.spv/.smcl.
-  mplus_rows <- if (!is.null(structure_df) &&
-                    all(c("file_name", "file_location") %in% names(structure_df))) {
-    hit <- grepl("\\.out$", structure_df$file_name, ignore.case = TRUE)
-    data.frame(file_name = structure_df$file_name[hit],
-               file_location = structure_df$file_location[hit],
-               stringsAsFactors = FALSE)
-  } else data.frame(file_name = character(0), file_location = character(0))
-
-  if (nrow(mplus_rows) > 0) {
-    .pid_here3 <- .pid(structure_df, code_tbl)
-    mplus_output <- lapply(seq_len(nrow(mplus_rows)), function(i) {
-      loc <- mplus_rows$file_location[i]; fn <- mplus_rows$file_name[i]
-      if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) return(NULL)
-      if (!.mplus_is_genuine_output(loc)) return(NULL)
-      tabs <- tryCatch(import_mplus_output(loc), error = function(e) list())
-      if (!length(tabs)) return(NULL)
-      list(file = fn, n_tables = length(tabs),
-           json = stat_output_json(tabs, paper_id = .pid_here3, source_file = basename(fn)),
-           long = stat_results_long(tabs, paper_id = .pid_here3,
-                                    source_file = basename(fn)))
-    })
-    mplus_output <- Filter(Negate(is.null), mplus_output)
-    if (length(mplus_output) > 0) {
-      stat_output <- c(stat_output %||% list(), mplus_output)
-      n_files  <- length(mplus_output)
-      n_tables <- sum(vapply(mplus_output, `[[`, integer(1), "n_tables"))
-      n_stats  <- sum(vapply(mplus_output, function(s) nrow(s$long), integer(1)))
-      self_repro_report <- c(self_repro_report,
-        "#### Mplus output (.out)",
-        sprintf(paste0(
-          "%d Mplus output file%s (`.out`) %s present. A `.out` file always ",
-          "carries its own verbatim analysis syntax (under \"INPUT ",
-          "INSTRUCTIONS\"), so it is self-documenting. We extracted %d result ",
-          "table%s (%d individual statistic%s), typed with the STATO ontology, ",
-          "and export them as a statistical-output JSON document (in the logs) ",
-          "and as queryable rows."),
-          n_files, plural(n_files), plural(n_files, "is", "are"),
-          n_tables, plural(n_tables), n_stats, plural(n_stats)))
-    }
+  # a file that only has the extension of Mplus output gives no tables
+  mplus_output <- .repro_stat_files(structure_df, "\\.out$", function(loc)
+    if (.mplus_is_genuine_output(loc)) import_mplus_output(loc) else list(), .pid(structure_df, code_tbl))
+  if (length(mplus_output) > 0) {
+    stat_output <- c(stat_output %||% list(), mplus_output)
+    n_files  <- length(mplus_output)
+    n_tables <- sum(vapply(mplus_output, `[[`, integer(1), "n_tables"))
+    n_stats  <- sum(vapply(mplus_output, function(s) nrow(s$long), integer(1)))
+    self_repro_report <- c(self_repro_report,
+      "#### Mplus output (.out)",
+      sprintf(paste0(
+        "%d Mplus output file%s (`.out`) %s present. A `.out` file always ",
+        "carries its own verbatim analysis syntax (under \"INPUT ",
+        "INSTRUCTIONS\"), so it is self-documenting. We extracted %d result ",
+        "table%s (%d individual statistic%s), typed with the STATO ontology, ",
+        "and export them as a statistical-output JSON document (in the logs) ",
+        "and as queryable rows."),
+        n_files, plural(n_files), plural(n_files, "is", "are"),
+        n_tables, plural(n_tables), n_stats, plural(n_stats)))
   }
 
   # ── Materialised root for the statistical_output/ folder ────────────────────
@@ -1188,15 +1174,22 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       secondary
     ) |> paste("\n- ", x = _, collapse = "")
 
+    # the same columns and elements as for a paper with code (see the end of this
+    # function), so the results of several papers can be stacked: nothing was
+    # run, so the counts of the run are NA, and stay NA (see na_replace below)
+    run_counts <- .repro_run_counts(NULL)
     resp <- list(
       table = data.frame(),
-      summary_table = data.frame(
+      summary_table = cbind(data.frame(
         paper_id = .pid(structure_df, code_tbl),
         repro_code_n = 0L, repro_runnable = 0L,
         repro_missing_inputs = 0L, repro_deps = 0L,
+        repro_ran_ok = NA_integer_,
         repro_tests_reported = if (!is.null(em$summary)) em$summary$n_tests else NA_integer_,
         repro_tests_matched  = if (!is.null(em$summary)) em$summary$n_found else NA_integer_
-      ),
+      ), run_counts),
+      # the counts of the run are not in this list: "not run" stays NA in the
+      # table of several papers, and is never shown as 0 scripts (P2-14)
       na_replace = c(repro_code_n = 0, repro_runnable = 0,
                      repro_missing_inputs = 0, repro_deps = 0),
       traffic_light = tl,
@@ -1205,8 +1198,17 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # carry the extracted results, the reported-vs-reproduced match, and
       # both reports out.
       report = c(extra_report, self_repro_report, em$report),
+      brief = FALSE,
+      run_results = NULL,
+      install_results = NULL,
+      recorded_versions = NULL,
       stat_output = stat_output,
-      match_table = em$table_raw %||% NULL
+      match_table = em$table_raw %||% NULL,
+      modifications = data.frame(file_name = character(0), change_type = character(0),
+                                 detail = character(0)),
+      artifacts = NULL,
+      environment = NULL,
+      checklist_section = NULL
     )
     # A NAMED LIST ELEMENT, not an attribute -- see the main return path's own
     # comment near the end of this function for why: module_run() copies only
@@ -1257,9 +1259,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   non_r_note <- if (n_non_r > 0) sprintf(
     paste0(
       " The repository does contain %d code file%s in other languages; this ",
-      "phase only RUNS R and Python code (see the section%s above for what we ",
-      "found and could — or could not — check for those files)."),
-    n_non_r, plural(n_non_r), plural(length(nonr_lang %||% character(0)))) else ""
+      "phase only runs R and Python code%s."),
+    n_non_r, plural(n_non_r),
+    # the sections on those files come after this text, when there are any
+    if (!is.null(nonr_report)) " (see below for what we found for those files)" else "") else ""
   non_r_note <- paste0(non_r_note, if (n_non_r_data > 0) sprintf(
     " It also contains %d MATLAB data file%s (`.mat`), which %s not code and %s not assessed here either.",
     n_non_r_data, plural(n_non_r_data), plural(n_non_r_data, "is", "are"),
@@ -1377,30 +1380,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # configurations, be present there and not in code_tbl (e.g. a code file
   # data_check happened to also fetch under download = "all"). file_url
   # (streaming, no local copy) is the last resort either way.
-  loc_lookup <- if (!is.null(structure_df) &&
-                    all(c("file_name", "file_location") %in% names(structure_df)))
-    stats::setNames(structure_df$file_location, structure_df$file_name) else
-    character(0)
-  resolve_row_path <- function(i) {
-    own <- r_files$file_location[i] %||% NA_character_
-    if (!is.na(own) && nzchar(own) && file.exists(own)) return(own)
-
-    fn <- r_files$file_name[i]
-    loc <- if (fn %in% names(loc_lookup)) loc_lookup[[fn]] else NA_character_
-    if (!is.na(loc) && nzchar(loc) && file.exists(loc)) return(loc)
-    # basename fallback (file_name in the two tables may differ by directory)
-    if (length(loc_lookup)) {
-      m <- which(basename(names(loc_lookup)) == basename(fn))
-      for (j in m) {
-        l <- loc_lookup[[j]]
-        if (!is.na(l) && nzchar(l) && file.exists(l)) return(l)
-      }
-    }
-
-    url <- r_files$file_url[i] %||% NA_character_
-    if (!is.na(url) && nzchar(url)) return(url)
-    NA_character_
-  }
+  loc_lookup <- .repro_loc_lookup(structure_df)
+  resolve_row_path <- function(i) .repro_row_path(r_files, i, loc_lookup)
 
   # ── 1b. Drop byte-identical duplicate files across repo mirrors ─────────────
   # A paper can link several OSF components that mirror each other (a "live"
@@ -1445,50 +1426,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # one materialised sandbox then raced on that shared file, producing a
   # spurious "cannot open the connection" that had nothing to do with the
   # paper's own code.
-  hash_source <- function(i) {
-    path <- resolve_row_path(i)
-    if (is.na(path)) return(NA_character_)
-    txt <- tryCatch(code_read(path), error = function(e) NULL)
-    if (is.null(txt) || !length(txt)) return(NA_character_)
-    digest_txt <- paste(txt, collapse = "\n")
-    unname(tools::md5sum(local({
-      tf <- tempfile(); writeLines(digest_txt, tf, useBytes = TRUE); tf
-    })))
-  }
-  hashes <- vapply(seq_len(nrow(r_files)), hash_source, character(1))
-  dup <- !is.na(hashes) & duplicated(hashes)
-  n_dup <- sum(dup)
-  dup_report <- NULL
-  if (n_dup > 0) {
-    # For the report: which kept file each dropped duplicate mirrors, and
-    # WHERE each copy came from -- file_name alone is useless here, since
-    # mirrors share the same basename by construction (that is the whole
-    # premise of this dedup step), so "X (same as X)" would say nothing.
-    dup_kept_idx <- vapply(which(dup), function(i) which(hashes == hashes[i])[1], integer(1))
-    # Each copy by its link, else its path in the repository; never its place
-    # on the computer that runs the check, which on a server is the server's
-    # job folder (Lakens/tue_datamanager_check#5, item 2).
-    dup_loc <- .repro_shown_location(r_files, which(dup))
-    kept_loc <- .repro_shown_location(r_files, dup_kept_idx)
-    dup_of <- r_files$file_name[dup_kept_idx]
-    dup_desc <- sprintf(
-      "`%s`%s (same as `%s`%s)",
-      r_files$file_name[dup],
-      ifelse(!is.na(dup_loc) & nzchar(dup_loc), paste0(" at `", dup_loc, "`"), ""),
-      dup_of,
-      ifelse(!is.na(kept_loc) & nzchar(kept_loc), paste0(" at `", kept_loc, "`"), ""))
-    dup_report <- c("#### Duplicate files across repo mirrors", sprintf(
-      paste0(
-        "%d file%s %s byte-identical to another file already in the run ",
-        "(the paper links more than one repository/component that mirrors ",
-        "the same materials). %s only run once, from its first occurrence, ",
-        "to avoid wasted duplicate execution: %s."),
-      n_dup, plural(n_dup), plural(n_dup, "is", "are"),
-      plural(n_dup, "It was", "They were"),
-      paste(dup_desc, collapse = "; ")))
-    r_files <- r_files[!dup, , drop = FALSE]
-    n_code <- nrow(r_files)
-  }
+  # The same step drops the identical Python files below
+  # (.repro_drop_identical_files()).
+  r_deduped <- .repro_drop_identical_files(r_files, loc_lookup, read_once)
+  r_files <- r_deduped$files
+  n_dup <- r_deduped$n_dup
+  dup_report <- r_deduped$report
+  n_code <- nrow(r_files)
   # Scripts that still share a name differ: each gets a name of its own, which
   # every step below knows it by (#568).
   r_files$file_name <- .repro_unique_script_names(r_files)
@@ -1516,7 +1460,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       r_read_errors[i] <<- "there is no copy of it and no link to it"
       return(character(0))
     }
-    tryCatch(code_read(path), error = function(e) {
+    tryCatch(read_once(path), error = function(e) {
       r_read_errors[i] <<- conditionMessage(e)
       character(0)
     })
@@ -1533,8 +1477,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # does, or the JSON itself would be run as R.
     is_ipynb <- grepl("\\.ipynb$", the_file$file_name, ignore.case = TRUE)
     tryCatch(
-      if (is_rmd) code_extract_r(path)
-      else if (is_ipynb) code_extract_py(path)
+      if (is_rmd) code_extract_r(text = read_once(path))
+      else if (is_ipynb) code_extract_py(text = read_once(path))
       else raw_text_list[[i]],
       error = function(e) {
         if (is.na(r_read_errors[i])) r_read_errors[i] <<- conditionMessage(e)
@@ -1569,7 +1513,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
   install_deps <- deps[!deps$base, , drop = FALSE]   # base pkgs need no install
   n_deps    <- nrow(install_deps)
-  n_github  <- sum(install_deps$source %in% c("github", "url"))
 
   # ── 4. Per-file path rewrite + I/O for ordering ─────────────────────────────
   # (see .repro_plan_rewrites(), which .repro_rewrite_preview() also uses)
@@ -1581,7 +1524,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   r_script_places <- rp$script_places
   r_run_dirs <- rp$run_dirs
   here_roots <- rp$here_roots
-  r_here_dirs <- rp$here_dirs
 
   # Per-file rewrite counts + unresolved reads (referenced, not matched in plan).
   rewrites_n  <- vapply(rewrite_list, function(d)
@@ -1818,7 +1760,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (isTRUE(execute)) {
     # ── DEBUG tracing (TEMPORARY — remove before release). Prints every step of
     # the execute phase so a hang is attributable to the exact operation. ───────
-    .dbg <- function(...) message("[repro] ", ...)
     .dbg("execute = TRUE (sandbox = ", sandbox, "). install_missing = ", format(install_missing),
          ", timeout = ", timeout, "s, keep_sandbox = ", keep_sandbox)
 
@@ -1975,23 +1916,33 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
            ": ", paste(to_install$package, collapse = ", "))
       install_limit <- .repro_install_limit(install_timeout, timeout, total_timeout,
                                             recorded = !is.null(recorded))
-      install_results <- if (sandbox == "docker") {
-        repro_install_deps_docker(to_install, lib_dir, image = docker_image,
-                                  timeout = install_limit,
-                                  deposit_pkgs = .repro_deposit_packages(sandbox_root, to_install$package))
-      } else {
-        .dbg("  repos = ", paste(getOption("repos"), collapse = "; "))
-        # as before, no limit unless one was asked for or versions are recorded
-        limited <- !is.null(recorded) || !is.null(install_timeout) ||
-          inherits(total_timeout, "POSIXct")
-        repro_install_deps(to_install, lib_dir, cran_to_main_lib = cran_install_main,
-                           deadline = if (limited) Sys.time() + install_limit)
-      }
+      # An error of the install itself (not of one package) is recorded, as
+      # for Python: it stopped the whole check, so the paper's Python scripts
+      # never ran. Every package then counts as not installed, and the
+      # scripts that need none of them still run (P2-16).
+      r_install_error <- NULL
+      install_results <- tryCatch(
+        if (sandbox == "docker") {
+          repro_install_deps_docker(to_install, lib_dir, image = docker_image,
+                                    timeout = install_limit,
+                                    deposit_pkgs = .repro_deposit_packages(sandbox_root, to_install$package))
+        } else {
+          .dbg("  repos = ", paste(getOption("repos"), collapse = "; "))
+          # as before, no limit unless one was asked for or versions are recorded
+          limited <- !is.null(recorded) || !is.null(install_timeout) ||
+            inherits(total_timeout, "POSIXct")
+          repro_install_deps(to_install, lib_dir, cran_to_main_lib = cran_install_main,
+                             deadline = if (limited) Sys.time() + install_limit)
+        },
+        error = function(e) {
+          r_install_error <<- conditionMessage(e)
+          .repro_install_error_rows(to_install, conditionMessage(e))
+        })
       .dbg("  install done: ", sum(install_results$installed), " ok, ",
            sum(!install_results$installed), " failed.")
       # An old version next to current ones can keep a package from loading,
       # or crash R: see .repro_load_check_lines().
-      if (!is.null(recorded))
+      if (!is.null(recorded) && is.null(r_install_error))
         install_results <- .repro_load_check(
           install_results, lib_dir, image = docker_image,
           timeout = .repro_install_limit(1800, timeout, total_timeout))
@@ -2047,9 +1998,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           timeout = timeout, parses = parses_named,
           failed_deps = failed_deps, deadline = script_deadline)
       }
-      if (!length(run_by_source)) return(res)
+      # only the sourced scripts in the table given: a later pass, which runs
+      # some scripts again, got a row for every sourced script, so it never
+      # counted as a pass that ran nothing
+      sourced <- intersect(names(run_by_source), tbl$file_name)
+      if (!length(sourced)) return(res)
       by_src <- data.frame(
-        file_name = names(run_by_source), outcome = "run_by_source",
+        file_name = sourced, outcome = "run_by_source",
         error = "", error_type = NA_character_, undefined_var = NA_character_,
         stdout = "", stderr = "", elapsed = 0)
       by_src$script_lines <- rep(list(character(0)), nrow(by_src))
@@ -2244,6 +2199,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         # "no ordering signal" or cycle beside the corrected table (#648, K8f)
         cycle <- attr(order_tbl2, "cycle") %||% character(0)
         ambiguous_order <- ambiguous_order && isTRUE(attr(order_tbl2, "ambiguous"))
+        # the light as well: it kept the first order's cycle or missing
+        # ordering signal, beside a text that named neither (P2-15). The
+        # corrected order is reported as a repair (report_order, below).
+        tl_clean <- parse_errs == 0 && length(cycle) == 0 && !ambiguous_order &&
+          sum(ambiguous_n) == 0
+        # the later passes sort by the order the scripts were last run in
+        run_order_names <- run_order2
         run_tbl <- run_tbl2       # so downstream setwd/family/injection detail (#391) reflects pass 2
         reran <- TRUE
         reran_for_reorder <- length(extra_edges) > 0
@@ -2284,51 +2246,23 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                                c(intersect(run_now, redo), setdiff(redo, run_now))))
       # a script given the old defaults but no time is skipped_time_limit, not
       # the failure the old defaults were meant to fix (#581)
-      run_results <- dplyr::bind_rows(run_results[!run_results$file_name %in% res_old$file_name, , drop = FALSE],
-                                      res_old)
-      run_results <- run_results[order(match(run_results$file_name, run_now)), , drop = FALSE]
+      run_results <- .repro_merge_rerun(run_results, res_old, run_now)
     }
 
     # A file a script could not open, which the repository lists but which was
     # not downloaded, is fetched now, and the scripts that stopped on it run once
     # more (#568). The first download leaves out some kinds of files, and a name
-    # built while the script runs cannot be seen before.
-    fetched_after <- character(0)
-    if (!identical(download, "none") && !isFALSE(download) && any(.repro_fetchable(structure_df))) {
-      stopped <- run_results$outcome %in% "errored"
-      unopened <- .repro_unopened_files(paste(run_results$error[stopped], run_results$stderr[stopped]))
-      rows <- .repro_fetchable(structure_df) &
-        tolower(basename(gsub("\\\\", "/", structure_df$file_name))) %in% tolower(unopened)
-      # not when the time is up: the scripts would not be run again
-      if (any(rows) && !.repro_short_of_time(total_timeout, 60)) {
-        .dbg("fetching ", sum(rows), " file(s) scripts could not open: ",
-             paste(structure_df$file_name[rows], collapse = ", "))
-        structure_df <- .repro_fetch_files(structure_df, rows, max_file_size, max_download_size,
-                                           cache, skip_on_api_limit)
-        got <- rows & !is.na(structure_df$file_location)
-        if (any(got)) {
-          plan <- plan_of(structure_df)
-          new_plan <- plan[!is.na(plan$source) & plan$source %in% structure_df$file_location[got], , drop = FALSE]
-          repro_materialize_layout(new_plan, structure_df, sandbox_root,
-                                   deadline = .repro_clock_deadline(total_timeout))
-          fetched_after <- structure_df$file_name[got]
-          redo <- run_results$file_name[stopped][vapply(which(stopped), function(i)
-            any(vapply(tolower(fetched_after), grepl, logical(1),
-                       x = tolower(paste(run_results$error[i], run_results$stderr[i])), fixed = TRUE)),
-            logical(1))]
-          if (length(redo)) {
-            .dbg("re-running ", length(redo), " script(s) with the fetched file(s): ", paste(redo, collapse = ", "))
-            res3 <- .repro_later_pass(run_r_scripts(run_tbl[run_tbl$file_name %in% redo, , drop = FALSE],
-                                  c(intersect(run_order_names, redo), setdiff(redo, run_order_names))))
-            # a script with its file fetched but no time is skipped_time_limit,
-            # not the missing-file failure the fetch was meant to fix (#581)
-            keep <- !run_results$file_name %in% res3$file_name
-            run_results <- dplyr::bind_rows(run_results[keep, , drop = FALSE], res3)
-            run_results <- run_results[order(match(run_results$file_name, run_order_names)), , drop = FALSE]
-          }
-        }
-      }
-    }
+    # built while the script runs cannot be seen before. The same step runs
+    # after the Python scripts (.repro_fetch_unopened()).
+    r_run_again <- function(redo) .repro_later_pass(run_r_scripts(
+      run_tbl[run_tbl$file_name %in% redo, , drop = FALSE],
+      c(intersect(run_order_names, redo), setdiff(redo, run_order_names))))
+    r_fetched <- .repro_fetch_unopened(run_results, structure_df, plan, download, total_timeout,
+                                       max_file_size, max_download_size, cache, skip_on_api_limit,
+                                       plan_of, sandbox_root, r_run_again, run_order_names, "R")
+    run_results <- r_fetched$run_results
+    structure_df <- r_fetched$structure_df
+    plan <- r_fetched$plan
     # A script that stopped on a file another script wrote later runs once more:
     # a name built while a script runs cannot be seen before, so the order missed
     # it (#568; see .repro_written_later()). So does a script that stopped on a
@@ -2349,18 +2283,12 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     r_pkgs_tried <- character(0)
     r_pkgs_installed <- data.frame(script = character(0), package = character(0))
     for (pass in 1:5) {
-      names_after <- .repro_sandbox_names(sandbox_root)
-      later <- .repro_written_later(run_results, r_names_before, names_after)
-      later <- later[vapply(names(later), function(s)
-        length(setdiff(tolower(later[[s]]), tolower(r_seen[[s]]))) > 0, logical(1))]
-      # a file written in another folder is copied to where the script looks
-      r_placed <- rbind(r_placed, .repro_place_written(later, run_results, run_tbl, sandbox_root,
-                                                       r_names_before, names_after))
-      from_deposit <- .repro_place_from_deposit(run_results, run_tbl, sandbox_root, r_names_before)
-      r_deposit_placed <- rbind(r_deposit_placed, from_deposit)
-      made <- .repro_make_failed_write_folders(run_results, run_tbl, sandbox_root,
-                                               split(r_folders_made$folder, r_folders_made$script))
-      r_folders_made <- rbind(r_folders_made, made)
+      # what both languages do before a pass: see .repro_later_pass_prepare()
+      r_pass <- .repro_later_pass_prepare(run_results, run_tbl, sandbox_root, r_names_before,
+                                          r_seen, r_folders_made)
+      r_placed <- rbind(r_placed, r_pass$placed)
+      r_deposit_placed <- rbind(r_deposit_placed, r_pass$from_deposit)
+      r_folders_made <- rbind(r_folders_made, r_pass$made)
       # A script that now stops on a function no script defines gets library()
       # lines for it, as the corrective run gives them for the first run's errors
       # only (#592; see .repro_more_library_lines()).
@@ -2397,11 +2325,16 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                paste(new_pkgs, collapse = ", "))
           more <- data.frame(package = new_pkgs, source = "cran", ref = NA_character_)
           more_limit <- .repro_install_limit(install_timeout, timeout, total_timeout)
-          got <- if (sandbox == "docker")
-            repro_install_deps_docker(more, lib_dir, image = docker_image, timeout = more_limit,
-                                      deposit_pkgs = .repro_deposit_packages(sandbox_root, new_pkgs))
+          # an error of the install itself is recorded, as for the first install (P2-16)
+          got <- tryCatch(
+            if (sandbox == "docker")
+              repro_install_deps_docker(more, lib_dir, image = docker_image, timeout = more_limit,
+                                        deposit_pkgs = .repro_deposit_packages(sandbox_root, new_pkgs))
             else repro_install_deps(more, lib_dir, cran_to_main_lib = cran_install_main,
-                                    deadline = if (inherits(total_timeout, "POSIXct")) Sys.time() + more_limit)
+                                    # as for the first install: a limit when one was asked for
+                                    deadline = if (!is.null(install_timeout) || inherits(total_timeout, "POSIXct"))
+                                      Sys.time() + more_limit),
+            error = function(e) .repro_install_error_rows(more, conditionMessage(e)))
           install_results <- dplyr::bind_rows(install_results, got)
           failed_deps <- unique(c(failed_deps, got$package[!got$installed]))
           ok <- stopped_pkg & named %in% got$package[got$installed]
@@ -2414,23 +2347,19 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           run_results$error_type[no] <- "dependency_unavailable"
         }
       }
-      redo <- unique(c(names(later), from_deposit$script, made$script, names(more_libs), pkg_redo))
+      redo <- unique(c(r_pass$redo, names(more_libs), pkg_redo))
       if (!length(redo)) break
       .dbg("re-running ", length(redo), " script(s) that stopped on a file another script wrote, ",
            "the deposit holds elsewhere, a folder a write needed, a missing function or a ",
            "package installed now: ", paste(redo, collapse = ", "))
-      res4 <- .repro_later_pass(run_r_scripts(run_tbl[run_tbl$file_name %in% redo, , drop = FALSE],
-                            c(intersect(run_order_names, redo), setdiff(redo, run_order_names))))
-      ran4 <- res4$file_name[res4$outcome != "skipped_time_limit"]
-      for (s in intersect(names(later), ran4)) {
-        r_written_later[[s]] <- unique(c(r_written_later[[s]], later[[s]]))
-        r_seen[[s]] <- unique(c(r_seen[[s]], later[[s]]))
-      }
-      # a script this pass was to run but had no time for is skipped_time_limit,
-      # not the failure the pass was meant to fix (#581)
-      run_results <- dplyr::bind_rows(run_results[!run_results$file_name %in% res4$file_name, , drop = FALSE], res4)
-      run_results <- run_results[order(match(run_results$file_name, run_order_names)), , drop = FALSE]
-      if (!length(ran4)) break
+      # the new results take the place of the old, in the order the scripts ran
+      # in (.repro_later_pass_finish())
+      r_done <- .repro_later_pass_finish(run_results, r_run_again(redo), r_pass$later,
+                                         r_written_later, r_seen, run_order_names)
+      run_results <- r_done$run_results
+      r_written_later <- r_done$written_later
+      r_seen <- r_done$seen
+      if (!length(r_done$ran)) break
     }
     attr(run_results, "reran_for_order") <- reran
     attr(run_results, "reran_for_reorder") <- reran_for_reorder
@@ -2442,52 +2371,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     sniffed <- !is.na(sniff_i) & !is.na(sniff_type[sniff_i]) &
       run_results$outcome != "run_by_source"   # functions a script sources were used
     run_results$outcome[sniffed] <- sniff_type[sniff_i[sniffed]]
-    # A script whose container never started says nothing about the script.
-    if (sandbox == "docker") {
-      no_container <- run_results$outcome == "errored" &
-        .repro_docker_failed(paste(run_results$error, run_results$stderr))
-      run_results$outcome[no_container] <- "docker_failed"
-      run_results$error_type[no_container] <- NA_character_
-    }
-    # A script that stopped because nobody could answer it says nothing about the code.
-    asks_person <- run_results$outcome == "errored" &
-      (.repro_needs_person_error(paste(run_results$error, run_results$stderr)) |
-         # a program that needs its arguments from the person running it (#568)
-         .repro_needs_arguments(code_text_list[run_results$file_name],
-                                paste(run_results$error, run_results$stderr), "R",
-                                out = run_results$stdout))
-    run_results$outcome[asks_person] <- "needs_a_person"
-    run_results$error_type[asks_person] <- NA_character_
-    # Stopped because the network is off, which says nothing about the code either.
-    if (sandbox == "docker") {
-      off_line <- run_results$outcome == "errored" &
-        .repro_needs_internet_error(paste(run_results$error, run_results$stderr))
-      run_results$outcome[off_line] <- "needs_internet"
-      run_results$error_type[off_line] <- NA_character_
-    }
-    # Ran out of the memory each script may use, which says nothing about the code
-    # either (#578, item 8; see .repro_out_of_memory())
-    oom <- run_results$outcome == "errored" & .repro_out_of_memory(paste(run_results$error, run_results$stderr))
-    run_results$outcome[oom] <- "out_of_memory"
-    run_results$error_type[oom] <- NA_character_
-    # Stopped on a file the repository lists but that we did not download, such
-    # as one over the size limit: the script could not be tried (#568).
-    r_not_downloaded <- .repro_not_downloaded(run_results, structure_df)
-    nd_rows <- run_results$file_name %in% r_not_downloaded$script
-    run_results$outcome[nd_rows] <- "not_downloaded"
-    run_results$error_type[nd_rows] <- NA_character_
-    # Always a message, and a reason for each script that did not run through.
-    no_message <- run_results$outcome == "errored" & !grepl("\\S", paste0(run_results$error, run_results$stderr))
-    run_results$error[no_message] <- "the script stopped without a message"
-    run_results$reason <- .repro_failure_reason(run_results$outcome, paste(run_results$error, run_results$stderr))
-    # stopped on a Git LFS pointer the deposit has no file for: a missing file (#568)
-    r_lfs_stopped <- .repro_lfs_stopped(run_results, sandbox_root)
-    run_results$reason[run_results$file_name %in% names(r_lfs_stopped)] <- "file"
-    run_results$reason[.repro_from_report_failed(run_results, from_report)] <- "from_report"
-    # ran, did not reproduce, a package or program not available, out of time,
-    # or could not be checked automatically (#580)
-    run_results$checked <- .repro_check_group(run_results$outcome, run_results$reason,
-                                              paste(run_results$error, run_results$stderr))
+    # Outcomes that say nothing about the code (the container did not start, the
+    # script waited for a person, no network, no memory, a file that was not
+    # downloaded), then a message, a reason and a group for every script: the
+    # same step as for Python below (.repro_relabel_outcomes()).
+    r_relabelled <- .repro_relabel_outcomes(run_results, code_text_list, "R", sandbox, structure_df,
+                                            sandbox_root, from_report)
+    run_results <- r_relabelled$run_results
+    r_not_downloaded <- r_relabelled$not_downloaded
+    r_lfs_stopped <- r_relabelled$lfs_stopped
 
     # A predicted missing file no longer counts for a script that ran through.
     tl <- .repro_static_light(
@@ -2564,53 +2456,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   # ── 8. Per-file table ───────────────────────────────────────────────────────
-  ord_of <- order_tbl$order[match(r_files$file_name, order_tbl$file_name)]
-  basis_of <- order_tbl$order_basis[match(r_files$file_name, order_tbl$file_name)]
-  dep_of   <- order_tbl$depends_on[match(r_files$file_name, order_tbl$file_name)]
-
-  # Execution outcome + error detail per file (NA in the static-only path),
-  # aligned by file_name. setwd_removed comes from the write step (run_tbl).
-  match_run <- if (!is.null(run_results))
-    match(r_files$file_name, run_results$file_name) else rep(NA_integer_, n_code)
-  outcome_of   <- if (!is.null(run_results)) run_results$outcome[match_run]      else rep(NA_character_, n_code)
-  errtype_of   <- if (!is.null(run_results)) run_results$error_type[match_run]   else rep(NA_character_, n_code)
-  undefvar_of  <- if (!is.null(run_results)) run_results$undefined_var[match_run] else rep(NA_character_, n_code)
-  setwd_of <- if (exists("run_tbl", inherits = FALSE) && "setwd_removed" %in% names(run_tbl))
-    run_tbl$setwd_removed[match(r_files$file_name, run_tbl$file_name)] else
-    rep(NA_integer_, n_code)
-
-  # Per-file data reads/writes (the code<->data provenance link), aligned by
-  # file_name from repro_file_io()'s `io`. Computed above (line 329) for run-
-  # ordering only and previously dropped before reaching `table` — surfaced
-  # here as list-columns of basenames so a caller (e.g. the RO-Crate
-  # provenance builder in R/psychds-convert.R) can build a real object/
-  # instrument/result CreateAction per code file instead of recomputing this.
-  match_io <- match(r_files$file_name, io$file_name)
-  reads_of  <- if ("reads"  %in% names(io)) io$reads[match_io]  else rep(list(character(0)), n_code)
-  writes_of <- if ("writes" %in% names(io)) io$writes[match_io] else rep(list(character(0)), n_code)
-  reads_of[is.na(match_io)]  <- list(character(0))
-  writes_of[is.na(match_io)] <- list(character(0))
-
-  table <- data.frame(
-    paper_id       = if ("paper_id" %in% names(r_files)) r_files$paper_id else .pid(),
-    file_name      = r_files$file_name,
-    file_path      = r_script_paths,
-    parses         = parses,
-    run_order      = ord_of,
-    order_basis    = basis_of,
-    depends_on     = dep_of,
-    paths_rewritten = rewrites_n,
-    paths_ambiguous = ambiguous_n,
-    setwd_removed  = setwd_of,
-    runnable       = runnable,
-    not_runnable_reason = not_runnable_reason,
-    unresolved_inputs   = unresolved_inputs,
-    outcome        = outcome_of,
-    error_type     = errtype_of,
-    undefined_var  = undefvar_of
-  )
-  table$reads  <- reads_of
-  table$writes <- writes_of
+  # The columns both languages have (.repro_file_table()): what the static
+  # checks found, each file's reads and writes, and, when the code was run, the
+  # outcome and the detail of an error (NA in the static-only path).
+  table <- .repro_file_table(
+    r_files, if ("paper_id" %in% names(r_files)) r_files$paper_id else .pid(),
+    r_script_paths, parses, order_tbl, rewrites_n, ambiguous_n,
+    runnable, not_runnable_reason, unresolved_inputs, io,
+    run_results = run_results,
+    run_tbl = if (exists("run_tbl", inherits = FALSE)) run_tbl)
   name_corrections <- .repro_name_corrections(rewrite_list)
   table$names_corrected <- .repro_names_corrected(name_corrections, r_files$file_name)
   table$used_by <- r_used_by
@@ -2622,7 +2476,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     run_results$reason[match(r_files$file_name, run_results$file_name)] else NA_character_
   # the message of the failure, short (#615; see .repro_error_message())
   table$error_message <- if (!is.null(run_results))
-    .repro_error_message(run_results$outcome, run_results$error, run_results$stderr)[match_run] else
+    .repro_error_message(run_results$outcome, run_results$error, run_results$stderr)[
+      match(r_files$file_name, run_results$file_name)] else
     rep(NA_character_, n_code)
   # a file that could not be read: why (#620)
   r_unread <- sniff_type %in% "not_read"
@@ -2669,7 +2524,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
             collapse = "; ")))
 
   ## Path rewriting ----
-  total_rewrites <- sum(rewrites_n)
   total_ambiguous <- sum(ambiguous_n)
   report_paths <- .repro_path_fix_text(rewrite_list, execute, absent = unresolved_refs)
   # archives the run unpacked because the code reads files inside them (#648)
@@ -2699,31 +2553,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   ## Missing inputs ----
   # When the code was run, its outcomes show what is missing, and code_check lists
   # files that are not in the repository, so only what those two cannot say remains.
-  reported_inputs <- .repro_inputs_to_report(missing_inputs, execute)
-  if (nrow(reported_inputs) == 0) {
-    report_missing <- if (!isTRUE(execute)) "Every data file the code reads is either produced by an earlier script or present in the repository."
-    missing_table <- NULL
-  } else if (isTRUE(execute)) {
-    report_missing <- sprintf(
-      "%d input file%s the code reads %s in the deposit but not usable as named: too large to download, inside an archive, or under a similar name.",
-      nrow(reported_inputs), plural(nrow(reported_inputs)),
-      plural(nrow(reported_inputs), "is", "are"))
-    missing_table <- data.frame(
-      File   = reported_inputs$basename,
-      Status = reported_inputs$status,
-      Reason = reported_inputs$detail
-    )
-  } else {
-    report_missing <- sprintf(
-      "%d input file%s the code reads %s not available. Files withheld only because of their size are distinguished from files absent from the repository — the former are a size-cap issue, not a reproducibility failure.",
-      n_missing_inputs, plural(n_missing_inputs),
-      plural(n_missing_inputs, "is", "are"))
-    missing_table <- data.frame(
-      File   = missing_inputs$basename,
-      Status = missing_inputs$status,
-      Reason = missing_inputs$detail
-    )
-  }
+  r_missing_text <- .repro_missing_inputs_text(missing_inputs, execute)
+  reported_inputs <- r_missing_text$reported
+  report_missing <- r_missing_text$text
+  missing_table <- r_missing_text$table
 
   report <- c(
     report,
@@ -2901,6 +2734,34 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         paste(reran_bits, collapse = "; ")))
     }
 
+    # The corrected order, reported like the library() and setwd() repairs:
+    # which script was run after which, and which scripts ran once it was. A
+    # script that only runs after another script the deposit does not name
+    # is reproducible only after that repair (P2-15).
+    report_order <- if (isTRUE(attr(run_results, "reran_for_reorder")) && length(run_after) > 0) {
+      ok_after_order <- intersect(
+        names(run_after), run_results$file_name[run_results$outcome == "ran_ok"])
+      c(sprintf(
+        paste0("**%d script%s use%s objects that another script makes.** The ",
+               "deposit does not state the order in which its scripts must be ",
+               "run. To run %s we worked out from the error which script makes ",
+               "the object, and ran that script first. Any such script that then ",
+               "ran is **reproducible only after running the scripts in an order ",
+               "the deposit does not state, and this needs to be fixed**: let ",
+               "the script `source()` the script it needs, state the order in a ",
+               "README, or add a main script that runs the others in order."),
+        length(run_after), plural(length(run_after)),
+        plural(length(run_after), "s", ""),
+        plural(length(run_after), "it", "them")),
+        if (length(ok_after_order) > 0) sprintf(
+          "Reproducible after correcting the order: %s.",
+          paste(ok_after_order, collapse = ", ")),
+        scroll_table(data.frame(
+          Script = names(run_after),
+          `Run first` = vapply(run_after, function(d) paste(d, collapse = ", "), character(1)),
+          check.names = FALSE), maxrows = 10))
+    } else NULL
+
     # setwd() warning. A script that only runs after we strip a setwd() is
     # "reproducible after ignoring a setwd() that should not be in the code".
     setwd_rows <- if (exists("run_tbl", inherits = FALSE) &&
@@ -2933,119 +2794,35 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
 
     # Undefined-variable errors, called out explicitly: an "object 'X' not found"
     # usually means the script is a snippet expecting a variable another script
-    # defines, rather than a standalone program.
-    undef <- run_results[!is.na(run_results$error_type) &
-                         run_results$error_type == "undefined_variable", ,
-                         drop = FALSE]
-    # "Defined in <file>" per row, from the definer_lookup built during the
-    # corrective re-run step above — covers a symbol left unresolved there too
-    # (0 or >1 definers, so no reorder edge was added), not just the ones that
-    # got reordered. Blank when the symbol is not defined anywhere in the
-    # paper's code at all (a genuine bug, not a sourcing/order gap).
-    undef_defined_in <- if (nrow(undef) > 0)
-      vapply(seq_len(nrow(undef)), function(i)
-        definer_lookup[[paste0(undef$file_name[i], "||", undef$undefined_var[i])]] %||% "",
-        character(1)) else character(0)
-    report_undef <- if (nrow(undef) > 0) c(sprintf(
-      paste0("**%d script%s failed on an undefined variable or function** (`object ",
-             "'...' not found` / `could not find function \"...\"`). This typically ",
-             "means the script expects a variable or function that another script ",
-             "defines — i.e. it is meant to be sourced into a larger session, not ",
-             "run on its own — or the symbol is simply never created. When another ",
-             "of the paper's own script files defines the same name, this is called ",
-             "out below as a likely sourcing/copy-paste gap. Each is counted as an ",
-             "error (red)."),
-      nrow(undef), plural(nrow(undef))),
-      scroll_table(data.frame(
-        File = undef$file_name,
-        `Missing variable` = undef$undefined_var,
-        `Defined in` = ifelse(nzchar(undef_defined_in), undef_defined_in,
-                              "(not defined anywhere in the paper's code)"),
-        check.names = FALSE), maxrows = 10)) else NULL
+    # defines, rather than a standalone program. "Defined in <file>" per row
+    # comes from the definer_lookup built during the corrective re-run step
+    # above; it covers a symbol left unresolved there too (0 or >1 definers, so
+    # no reorder edge was added), not just the ones that got reordered.
+    report_undef <- .repro_undefined_report(run_results, definer_lookup, "R")
 
     # Dependency-unavailable errors, called out explicitly: a script that
     # library()/require()s a package neither live CRAN nor the CRAN Archive
     # could provide never got to run its own analysis. Reported separately from
     # "errored" and NOT counted toward the traffic light, since this is an
     # availability problem, not a bug in the paper's code.
-    nodep <- run_results[!is.na(run_results$error_type) &
-                         run_results$error_type == "dependency_unavailable", ,
-                         drop = FALSE]
-    report_nodep <- if (nrow(nodep) > 0) c(sprintf(
-      paste0("**%d script%s could not run because %s own dependency is ",
-             "unavailable** — the package failed to install from both live ",
-             "CRAN and the CRAN Archive (or a GitHub/URL source could not be ",
-             "resolved). This is an infrastructure limitation, not a defect in ",
-             "the paper's code, so it does **not** force the traffic light red."),
-      nrow(nodep), plural(nrow(nodep)), plural(nrow(nodep), "its", "their")),
-      scroll_table(data.frame(
-        File = nodep$file_name,
-        check.names = FALSE), maxrows = 10)) else NULL
+    report_nodep <- .repro_no_dependency_report(run_results, "R")
 
-    exec_table <- data.frame(
-      File    = run_results$file_name,
-      Outcome = run_results$outcome,
-      Detail  = ifelse(!is.na(run_results$error_type),
-                       run_results$error_type, ""),
-      `Time (s)` = round(run_results$elapsed, 1),
-      check.names = FALSE)
+    exec_table <- .repro_exec_table(run_results)
 
-    # For EVERY script (not just failures) offer a collapsed dropdown holding the
-    # output the run generated — stdout (the analysis results the script printed)
-    # followed by stderr (warnings / the error that stopped it). This is the
-    # reproduction transcript: what the code actually produced when run. Each
-    # stream is tail-capped so a very chatty script cannot bloat the HTML; the
-    # FULL, untruncated output is always kept in the returned result object (see
-    # the note below). The `.truncated` flag signals when a cap actually fired.
-    max_lines <- 5000L
-    .truncated <- FALSE
-    tail_cap <- function(txt) {
-      if (is.null(txt) || !nzchar(txt)) return(character(0))
-      lines <- strsplit(txt, "\n", fixed = TRUE)[[1]]
-      if (length(lines) > max_lines) {
-        .truncated <<- TRUE
-        lines <- c(sprintf("... [%d earlier lines omitted — see full output in the result object] ...",
-                           length(lines) - max_lines),
-                   utils::tail(lines, max_lines))
-      }
-      lines
-    }
-    output_blocks <- unlist(lapply(seq_len(nrow(run_results)), function(i) {
-      so <- tail_cap(run_results$stdout[i])
-      se <- tail_cap(run_results$stderr[i])
-      # A file that never ran (skipped / not parsed) has no transcript to show.
-      if (length(so) == 0 && length(se) == 0 &&
-          !nzchar(run_results$error[i] %||% "")) return(NULL)
-      # Four-backtick fences (Pandoc idiom) so a stray ``` line in the captured
-      # output cannot prematurely close the block and corrupt the report.
-      body <- character(0)
-      if (length(so) > 0)
-        body <- c(body, "**Output (stdout):**",
-                  "````", so, "````")
-      if (length(se) > 0)
-        body <- c(body, "**Messages / errors (stderr):**",
-                  "````", se, "````")
-      if (length(body) == 0 && nzchar(run_results$error[i] %||% ""))
-        body <- c("````", run_results$error[i], "````")
-      collapse_section(
-        paste(body, collapse = "\n"),
-        title = sprintf("Output — %s (%s)",
-                        run_results$file_name[i], run_results$outcome[i]))
-    }), use.names = FALSE)
-
-    # Note pointing to the full, untruncated output — shown only when a cap fired.
-    truncation_note <- if (isTRUE(.truncated)) sprintf(
-      paste0("*Output shown here is capped at the last %d lines per stream to ",
-             "keep the report readable. The complete, untruncated output of every ",
-             "script is stored in the module result: ",
-             "`reproducibility_check_output$run_results$stdout` (and `$stderr`), ",
-             "one row per script.*"),
-      max_lines) else NULL
+    # For EVERY script (not just failures) a collapsed dropdown holding the
+    # output the run generated: the reproduction transcript. Each stream is
+    # tail-capped so a very chatty script cannot bloat the HTML; the FULL,
+    # untruncated output is always kept in the returned result object, and a
+    # note points to it when a cap fired (.repro_output_blocks()).
+    r_output <- .repro_output_blocks(run_results)
+    output_blocks <- r_output$blocks
+    truncation_note <- r_output$note
 
     report <- c(report, "#### Execution", report_exec,
                 scroll_table(exec_table, maxrows = 15),
                 if (!is.null(report_undef)) c("**Undefined-variable errors**", report_undef),
                 if (!is.null(report_nodep)) c("**Dependency-unavailable errors**", report_nodep),
+                if (!is.null(report_order)) c("**Order of the scripts**", report_order),
                 if (!is.null(report_setwd)) c("**`setwd()` in the code**", report_setwd),
                 if (exists("run_tbl", inherits = FALSE)) .repro_slash_report(run_tbl),
                 # what else we changed to run the code, so the authors can fix it themselves
@@ -3099,6 +2876,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                compile_failure = "compilation/configure failure",
                network = "network issue",
                transitive_dependency_missing = "a dependency of this package is unavailable",
+               install_error = "the installation stopped on our side",
                other = "uncategorised")
         unname(nm[cat])
       }
@@ -3112,7 +2890,12 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           ifelse(nzchar(failed_cat), sprintf(" [%s]", failed_cat), ""),
           ifelse(nzchar(failed$message), sprintf(" (%s)", failed$message), "")),
           collapse = "; ")) else NULL
-      report <- c(report, report_inst, report_arch, report_fail,
+      # the install itself stopped: not a fault of the packages or the code (P2-16)
+      report_install_error <- if (any(failed$category %in% "install_error")) paste(
+        "**The packages could not be installed.** This is a limitation of the computer",
+        "running this check, not of the paper's code. The scripts that need none of",
+        "these packages were still run.") else NULL
+      report <- c(report, report_inst, report_arch, report_install_error, report_fail,
                   .repro_source_unknown_text(.repro_source_unknown(install_results)))
     }
     report <- c(report, .repro_recorded_report(recorded, install_results, version_pin,
@@ -3159,6 +2942,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       if (n_by_src_sum > 0) sprintf(
         " (%d more %s run by another script with `source()`)", n_by_src_sum,
         plural(n_by_src_sum, "is", "are")) else ""),
+    # the light can be green after a corrected order: say that it was needed (P2-15)
+    if (isTRUE(execute) && !is.null(run_results) && isTRUE(attr(run_results, "reran_for_reorder")) &&
+        exists("run_after", inherits = FALSE) && length(run_after) > 0) sprintf(
+      "%d script%s ran only after we corrected the order of the scripts, which the deposit does not state.",
+      length(run_after), plural(length(run_after))),
     # did not reproduce, lacked a package or program, out of time, or could not
     # be checked automatically (#580)
     if (isTRUE(execute) && n_run_own > 0) .repro_groups_sentence(run_results),
@@ -3204,20 +2992,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # are part of the STATIC analysis — surfaced here regardless of `execute`.
   # setwd()/font/library() detail only exists once repro_write_scripts()
   # has actually written the scripts, which only happens when execute = TRUE.
-  rw_rows <- dplyr::bind_rows(lapply(names(rewrite_list), function(fn) {
-    d <- rewrite_list[[fn]]
-    if (is.null(d) || !nrow(d)) return(NULL)
-    good <- d$matched & !d$ambiguous & !is.na(d$target) & nzchar(d$target %||% "")
-    if (!any(good)) return(NULL)
-    data.frame(file_name = fn, change_type = "path_rewrite",
-              detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]),
-              stringsAsFactors = FALSE)
-  }))
-  # a name in the code spelled otherwise than in the deposit, for the authors
-  if (nrow(name_corrections))
-    rw_rows <- dplyr::bind_rows(rw_rows, data.frame(
-      file_name = name_corrections$file_name, change_type = "name_corrected",
-      detail = sprintf('"%s" -> "%s"', name_corrections$name_in_code, name_corrections$name_in_deposit)))
+  rw_rows <- .repro_rewrite_rows(rewrite_list, name_corrections)
   if (sum(lengths(r_choices_filled)) > 0)
     rw_rows <- dplyr::bind_rows(rw_rows, data.frame(
       file_name = rep(names(r_choices_filled), lengths(r_choices_filled)), change_type = "file_choice_filled",
@@ -3227,15 +3002,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     run_after_rows <- if (exists("run_after", inherits = FALSE) && length(run_after))
       data.frame(file_name = rep(names(run_after), lengths(run_after)), change_type = "loaded_first",
                  detail = unlist(run_after, use.names = FALSE))
-    setwd_rows_mod <- if (exists("run_tbl", inherits = FALSE) &&
-                          "setwd_paths" %in% names(run_tbl)) {
-      hit <- run_tbl$setwd_removed > 0 & nzchar(run_tbl$setwd_paths %||% "")
-      if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
-        data.frame(file_name = run_tbl$file_name[i], change_type = "setwd_removed",
-                  detail = strsplit(run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]],
-                  stringsAsFactors = FALSE)))
-      else NULL
-    } else NULL
+    setwd_rows_mod <- .repro_setwd_rows(if (exists("run_tbl", inherits = FALSE)) run_tbl)
 
     # a lib.loc folder on the authors' computer, removed (#594)
     lib_loc_rows_mod <- if (exists("run_tbl", inherits = FALSE) &&
@@ -3243,8 +3010,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- nzchar(run_tbl$lib_loc_removed %||% "")
       if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
         data.frame(file_name = run_tbl$file_name[i], change_type = "lib_loc_removed",
-                   detail = strsplit(run_tbl$lib_loc_removed[i], "; ", fixed = TRUE)[[1]],
-                   stringsAsFactors = FALSE)))
+                   detail = strsplit(run_tbl$lib_loc_removed[i], "; ", fixed = TRUE)[[1]])))
       else NULL
     } else NULL
 
@@ -3253,8 +3019,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- run_tbl$family_replaced > 0 & nzchar(run_tbl$family_detail %||% "")
       if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
         data.frame(file_name = run_tbl$file_name[i], change_type = "font_replaced",
-                  detail = strsplit(run_tbl$family_detail[i], "; ", fixed = TRUE)[[1]],
-                  stringsAsFactors = FALSE)))
+                  detail = strsplit(run_tbl$family_detail[i], "; ", fixed = TRUE)[[1]])))
       else NULL
     } else NULL
 
@@ -3280,8 +3045,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- nzchar(run_tbl$screen_calls_replaced %||% "")
       if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
         data.frame(file_name = run_tbl$file_name[i], change_type = "screen_call_replaced",
-                   detail = strsplit(run_tbl$screen_calls_replaced[i], "; ", fixed = TRUE)[[1]],
-                   stringsAsFactors = FALSE)))
+                   detail = strsplit(run_tbl$screen_calls_replaced[i], "; ", fixed = TRUE)[[1]])))
       else NULL
     } else NULL
 
@@ -3289,24 +3053,14 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     old_default_rows <- if (exists("old_defaults_used", inherits = FALSE) && length(old_defaults_used))
       data.frame(file_name = rep(names(old_defaults_used), lengths(old_defaults_used)),
                  change_type = "old_default",
-                 detail = c(factors = "text read as factors, as before R 4.0",
-                            latin1 = "data files read as Latin-1")[unlist(old_defaults_used, use.names = FALSE)])
+                 detail = unname(c(factors = "text read as factors, as before R 4.0",
+                                   latin1 = "data files read as Latin-1")[unlist(old_defaults_used, use.names = FALSE)]))
     stan_rows_mod <- if (exists("stan_rows", inherits = FALSE)) stan_rows
-    later_rows <- if (exists("r_written_later", inherits = FALSE) && length(r_written_later))
-      data.frame(file_name = rep(names(r_written_later), lengths(r_written_later)),
-                 change_type = "run_again",
-                 detail = paste("run once more after another script wrote",
-                                unlist(r_written_later, use.names = FALSE)))
-    if (exists("r_placed", inherits = FALSE) && nrow(r_placed))
-      later_rows <- rbind(later_rows, data.frame(file_name = r_placed$script, change_type = "output_copied",
-        detail = sprintf("copied %s, written by another script, to %s", r_placed$from, r_placed$to)))
-    if (exists("r_deposit_placed", inherits = FALSE) && nrow(r_deposit_placed))
-      later_rows <- rbind(later_rows, data.frame(file_name = r_deposit_placed$script, change_type = "file_placed",
-        detail = sprintf("copied %s, of the deposit, to %s, where the script looked, and ran it once more",
-                         r_deposit_placed$from, r_deposit_placed$to)))
-    if (exists("r_folders_made", inherits = FALSE) && nrow(r_folders_made))
-      later_rows <- rbind(later_rows, data.frame(file_name = r_folders_made$script, change_type = "folder_made",
-        detail = sprintf("made the folder %s, where the script writes, and ran it once more", r_folders_made$folder)))
+    later_rows <- .repro_later_rows(
+      if (exists("r_written_later", inherits = FALSE)) r_written_later,
+      if (exists("r_placed", inherits = FALSE)) r_placed,
+      if (exists("r_deposit_placed", inherits = FALSE)) r_deposit_placed,
+      if (exists("r_folders_made", inherits = FALSE)) r_folders_made)
     if (exists("r_pkgs_installed", inherits = FALSE) && nrow(r_pkgs_installed))
       later_rows <- rbind(later_rows, data.frame(file_name = r_pkgs_installed$script, change_type = "package_installed",
         detail = sprintf("installed %s, which the error named and no script loads, and ran it once more",
@@ -3391,72 +3145,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   n_py_code <- nrow(py_files)
 
   # ── Resolve each Python file to its on-disk location and read its text ───
-  # Identical approach to the R path's own resolve_row_path()/hash_source()
-  # (just applied to py_files as a separate pass, not merged with the R
-  # pass — a cross-language byte-identical duplicate is not a real scenario
-  # worth sharing dedup bookkeeping over, and keeping the two passes and
-  # their report counts separate per language is what the brief calls for).
-  py_loc_lookup <- if (!is.null(structure_df) &&
-                       all(c("file_name", "file_location") %in% names(structure_df)))
-    stats::setNames(structure_df$file_location, structure_df$file_name) else
-    character(0)
-  py_resolve_row_path <- function(i) {
-    own <- py_files$file_location[i] %||% NA_character_
-    if (!is.na(own) && nzchar(own) && file.exists(own)) return(own)
-    fn <- py_files$file_name[i]
-    loc <- if (fn %in% names(py_loc_lookup)) py_loc_lookup[[fn]] else NA_character_
-    if (!is.na(loc) && nzchar(loc) && file.exists(loc)) return(loc)
-    if (length(py_loc_lookup)) {
-      m <- which(basename(names(py_loc_lookup)) == basename(fn))
-      for (j in m) {
-        l <- py_loc_lookup[[j]]
-        if (!is.na(l) && nzchar(l) && file.exists(l)) return(l)
-      }
-    }
-    url <- py_files$file_url[i] %||% NA_character_
-    if (!is.na(url) && nzchar(url)) return(url)
-    NA_character_
-  }
+  # The same steps as for the R files above (.repro_row_path(),
+  # .repro_drop_identical_files()), applied to py_files as a pass of its own:
+  # a file identical in both languages is not a real case, and the counts in
+  # the report are kept apart for each language.
+  py_loc_lookup <- .repro_loc_lookup(structure_df)
+  py_resolve_row_path <- function(i) .repro_row_path(py_files, i, py_loc_lookup)
 
-  py_hash_source <- function(i) {
-    path <- py_resolve_row_path(i)
-    if (is.na(path)) return(NA_character_)
-    txt <- tryCatch(code_read(path), error = function(e) NULL)
-    if (is.null(txt) || !length(txt)) return(NA_character_)
-    digest_txt <- paste(txt, collapse = "\n")
-    unname(tools::md5sum(local({
-      tf <- tempfile(); writeLines(digest_txt, tf, useBytes = TRUE); tf
-    })))
-  }
-  py_hashes <- vapply(seq_len(nrow(py_files)), py_hash_source, character(1))
-  py_dup <- !is.na(py_hashes) & duplicated(py_hashes)
-  n_py_dup <- sum(py_dup)
-  py_dup_report <- NULL
-  if (n_py_dup > 0) {
-    py_dup_kept_idx <- vapply(which(py_dup), function(i)
-      which(py_hashes == py_hashes[i])[1], integer(1))
-    # by its link or path in the repository, as for R above
-    py_dup_loc <- .repro_shown_location(py_files, which(py_dup))
-    py_kept_loc <- .repro_shown_location(py_files, py_dup_kept_idx)
-    py_dup_of <- py_files$file_name[py_dup_kept_idx]
-    py_dup_desc <- sprintf(
-      "`%s`%s (same as `%s`%s)",
-      py_files$file_name[py_dup],
-      ifelse(!is.na(py_dup_loc) & nzchar(py_dup_loc), paste0(" at `", py_dup_loc, "`"), ""),
-      py_dup_of,
-      ifelse(!is.na(py_kept_loc) & nzchar(py_kept_loc), paste0(" at `", py_kept_loc, "`"), ""))
-    py_dup_report <- c("#### Duplicate files across repo mirrors", sprintf(
-      paste0(
-        "%d file%s %s byte-identical to another file already in the run ",
-        "(the paper links more than one repository/component that mirrors ",
-        "the same materials). %s only run once, from its first occurrence, ",
-        "to avoid wasted duplicate execution: %s."),
-      n_py_dup, plural(n_py_dup), plural(n_py_dup, "is", "are"),
-      plural(n_py_dup, "It was", "They were"),
-      paste(py_dup_desc, collapse = "; ")))
-    py_files <- py_files[!py_dup, , drop = FALSE]
-    n_py_code <- nrow(py_files)
-  }
+  py_deduped <- .repro_drop_identical_files(py_files, py_loc_lookup, read_once)
+  py_files <- py_deduped$files
+  n_py_dup <- py_deduped$n_dup
+  py_dup_report <- py_deduped$report
+  n_py_code <- nrow(py_files)
   # a name of its own for each file, as for R above; also apart from R's names,
   # since an R and a Python notebook can share one
   py_files$file_name <- .repro_unique_script_names(py_files, taken = r_files$file_name)
@@ -3474,9 +3174,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     }
     fn <- py_files$file_name[i]
     tryCatch(
-      if (grepl("\\.ipynb$", fn, ignore.case = TRUE)) code_extract_py(path)
-      else if (grepl("\\.qmd$", fn, ignore.case = TRUE)) code_extract_qmd_py(path)
-      else code_read(path),
+      if (grepl("\\.ipynb$", fn, ignore.case = TRUE)) code_extract_py(text = read_once(path))
+      else if (grepl("\\.qmd$", fn, ignore.case = TRUE)) code_extract_qmd_py(text = read_once(path))
+      else read_once(path),
       error = function(e) {
         py_read_errors[i] <<- conditionMessage(e)
         character(0)
@@ -3488,7 +3188,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (!grepl("\\.ipynb$", py_files$file_name[i], ignore.case = TRUE)) return(character(0))
     path <- py_resolve_row_path(i)
     if (is.na(path)) return(character(0))
-    tryCatch(.code_notebook_parts(code_read(path))$removed, error = function(e) character(0))
+    tryCatch(.code_notebook_parts(read_once(path))$removed, error = function(e) character(0))
   })
   names(py_commands_removed) <- py_files$file_name
   py_uses_get_ipython <- vapply(py_code_text_list, function(txt)
@@ -3525,8 +3225,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   py_local_paths <- py_files$file_path %||% py_files$file_name
   py_local_paths <- gsub("\\\\", "/", ifelse(is.na(py_local_paths) | !nzchar(py_local_paths),
                                              py_files$file_name, py_local_paths))
-  py_local_modules <- unique(c(tools::file_path_sans_ext(basename(py_local_paths)),
-                               unlist(strsplit(dirname(py_local_paths), "/", fixed = TRUE))))
+  py_local_modules <- .repro_py_local_modules(py_code_text_list, py_local_paths)
   py_install_deps <- py_install_deps[!py_install_deps$package %in% py_local_modules, , drop = FALSE]
   n_py_deps <- nrow(py_install_deps)
 
@@ -3553,8 +3252,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # ── Run order ──────────────────────────────────────────────────────────
   py_cycle <- attr(py_order_tbl, "cycle") %||% character(0)
   py_ambiguous_order <- isTRUE(attr(py_order_tbl, "ambiguous"))
-  py_fuzzy_sources <- attr(py_order_tbl, "fuzzy_sources") %||%
-    data.frame(from = character(0), to = character(0))
 
   # ── Missing-input diagnosis ───────────────────────────────────────────────
   py_produced <- unique(tolower(unlist(py_io$writes %||% list(), use.names = FALSE)))
@@ -3578,12 +3275,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # software, as for R above.
   py_raw_text_list <- lapply(seq_len(n_py_code), function(i) {
     path <- py_resolve_row_path(i)
-    if (is.na(path)) character(0) else tryCatch(code_read(path), error = function(e) character(0))
+    if (is.na(path)) character(0) else tryCatch(read_once(path), error = function(e) character(0))
   })
+  # for each imported file, the files that import it; worked out once, as it is
+  # used below for the software check, the packages to install and the run
+  py_imported_by <- .repro_py_imported(py_code_text_list, py_files$file_path)
   py_software <- .repro_software_kind(py_script_paths, py_code_text_list, structure_df, py_files$repo_name,
                                       paper_text = .repro_paper_text(paper), raw_text_list = py_raw_text_list)
   py_chain <- .repro_sw_chain(py_software$kind, py_files$file_name, py_io,
-                              imported = .repro_py_imported(py_code_text_list, py_files$file_path),
+                              imported = py_imported_by,
                               repos = py_files$repo_name, links = py_software$links)
   py_software$kind[!is.na(py_chain)] <- NA_character_
   py_software$links[!is.na(py_chain)] <- py_chain[!is.na(py_chain)]
@@ -3714,7 +3414,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # installed, as for R above (#568): not those of a package's code, its tests,
     # a copy of a tool or a server, which are not run.
     py_run_set <- py_files$file_name[py_parses & !py_not_analysis & !py_server]
-    py_imports_of <- .repro_py_imported(py_code_text_list, py_files$file_path)
+    py_imports_of <- py_imported_by
     repeat {
       more <- setdiff(names(py_imports_of)[vapply(py_imports_of, function(x) any(x %in% py_run_set), logical(1))],
                       py_run_set)
@@ -3763,7 +3463,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     py_run_order_names <- py_order_tbl$file_name[order(py_order_tbl$order)]
     # A module other files import is not run on its own (see
     # .repro_py_imported()), like an R script another script source()s.
-    py_imported <- .repro_py_imported(py_code_text_list, py_files$file_path)
+    py_imported <- py_imported_by
     # a file that does not parse keeps that outcome: it cannot run when imported either
     py_imported <- py_imported[names(py_imported) %in% py_files$file_name[py_parses & !py_not_read]]
     # a test is not run, so a module only a test imports is not run by it
@@ -3781,16 +3481,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       if (is.null(script_deadline)) script_deadline <- .repro_deadline(total_timeout)
       .dbg("[repro/py] running ", length(py_run_order_names), " script(s) in order: ",
            paste(py_run_order_names, collapse = " -> "))
+      # a file other files import is not run on its own, as for R (run_r_scripts())
+      py_own <- function(tbl) tbl[!tbl$file_name %in% names(py_imported), , drop = FALSE]
       run_py <- function(tbl, ord) tryCatch(
         if (sandbox == "docker") {
           repro_run_scripts_py_docker(
-            tbl, ord, sandbox_root = sandbox_root,
+            py_own(tbl), ord, sandbox_root = sandbox_root,
             lib_dir = if (dir.exists(py_lib_dir)) py_lib_dir else NULL,
             timeout = timeout, parses = py_parses_named,
             failed_deps = py_failed_deps, deadline = script_deadline, net = net)
         } else {
           repro_run_scripts_py(
-            tbl, ord,
+            py_own(tbl), ord,
             lib_dir = if (dir.exists(py_lib_dir)) py_lib_dir else NULL,
             python_bin = py_parse_bin,
             timeout = timeout, parses = py_parses_named,
@@ -3805,41 +3507,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # A file a script could not open, which the repository lists but which was
       # not downloaded, is fetched now, and those scripts run once more (#568; as
       # for R above)
-      if (!is.null(py_run_results) && !identical(download, "none") && !isFALSE(download) &&
-          any(.repro_fetchable(structure_df))) {
-        py_stopped <- py_run_results$outcome %in% "errored"
-        py_unopened <- .repro_unopened_files(paste(py_run_results$error[py_stopped], py_run_results$stderr[py_stopped]))
-        rows <- .repro_fetchable(structure_df) &
-          tolower(basename(gsub("\\\\", "/", structure_df$file_name))) %in% tolower(py_unopened)
-        # not when the time is up: the scripts would not be run again
-        if (any(rows) && !.repro_short_of_time(total_timeout, 60)) {
-          .dbg("[repro/py] fetching ", sum(rows), " file(s) scripts could not open")
-          structure_df <- .repro_fetch_files(structure_df, rows, max_file_size, max_download_size,
-                                             cache, skip_on_api_limit)
-          got <- rows & !is.na(structure_df$file_location)
-          if (any(got)) {
-            plan <- plan_of(structure_df)
-            repro_materialize_layout(plan[!is.na(plan$source) & plan$source %in% structure_df$file_location[got], , drop = FALSE],
-                                     structure_df, sandbox_root,
-                                     deadline = .repro_clock_deadline(total_timeout))
-            got_names <- tolower(structure_df$file_name[got])
-            redo <- py_run_results$file_name[py_stopped][vapply(which(py_stopped), function(i)
-              any(vapply(got_names, grepl, logical(1),
-                         x = tolower(paste(py_run_results$error[i], py_run_results$stderr[i])), fixed = TRUE)),
-              logical(1))]
-            if (length(redo)) {
-              res3 <- .repro_later_pass(run_py(py_run_tbl[py_run_tbl$file_name %in% redo, , drop = FALSE],
-                             c(intersect(py_run_order_names, redo), setdiff(redo, py_run_order_names))))
-              if (!is.null(res3)) {
-                # a script with its file fetched but no time is skipped_time_limit,
-                # not the missing-file failure the fetch was meant to fix (#581)
-                py_run_results <- dplyr::bind_rows(py_run_results[!py_run_results$file_name %in% res3$file_name, , drop = FALSE], res3)
-                py_run_results <- py_run_results[order(match(py_run_results$file_name, py_run_order_names)), , drop = FALSE]
-              }
-            }
-          }
-        }
-      }
+      py_run_again <- function(redo) .repro_later_pass(run_py(
+        py_run_tbl[py_run_tbl$file_name %in% redo, , drop = FALSE],
+        c(intersect(py_run_order_names, redo), setdiff(redo, py_run_order_names))))
+      py_fetched <- .repro_fetch_unopened(py_run_results, structure_df, plan, download, total_timeout,
+                                          max_file_size, max_download_size, cache, skip_on_api_limit,
+                                          plan_of, sandbox_root, py_run_again, py_run_order_names, "Python")
+      py_run_results <- py_fetched$run_results
+      structure_df <- py_fetched$structure_df
+      plan <- py_fetched$plan
     }
     # A script that stopped on a file another script wrote later runs once more,
     # as for R above (#568): in 10.1111/2041-210X.13814 "analyse_results.py" ran
@@ -3852,36 +3528,23 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # a folder a write stopped on is made (#591; see the R loop above)
       py_folders_made <- data.frame(script = character(0), folder = character(0))
       for (pass in 1:5) {
-        names_after <- .repro_sandbox_names(sandbox_root)
-        later <- .repro_written_later(py_run_results, py_names_before, names_after)
-        later <- later[vapply(names(later), function(s)
-          length(setdiff(tolower(later[[s]]), tolower(py_seen[[s]]))) > 0, logical(1))]
-        # a file written in another folder is copied to where the script looks
-        py_placed <- rbind(py_placed, .repro_place_written(later, py_run_results, py_run_tbl, sandbox_root,
-                                                           py_names_before, names_after))
-        from_deposit <- .repro_place_from_deposit(py_run_results, py_run_tbl, sandbox_root, py_names_before)
-        py_deposit_placed <- rbind(py_deposit_placed, from_deposit)
-        made <- .repro_make_failed_write_folders(py_run_results, py_run_tbl, sandbox_root,
-                                                 split(py_folders_made$folder, py_folders_made$script))
-        py_folders_made <- rbind(py_folders_made, made)
-        redo <- unique(c(names(later), from_deposit$script, made$script))
+        py_pass <- .repro_later_pass_prepare(py_run_results, py_run_tbl, sandbox_root, py_names_before,
+                                             py_seen, py_folders_made)
+        py_placed <- rbind(py_placed, py_pass$placed)
+        py_deposit_placed <- rbind(py_deposit_placed, py_pass$from_deposit)
+        py_folders_made <- rbind(py_folders_made, py_pass$made)
+        redo <- py_pass$redo
         if (!length(redo)) break
         .dbg("[repro/py] re-running ", length(redo), " script(s) that stopped on a file another script wrote, ",
              "the deposit holds elsewhere, or a folder a write needed: ", paste(redo, collapse = ", "))
-        res4 <- .repro_later_pass(run_py(py_run_tbl[py_run_tbl$file_name %in% redo, , drop = FALSE],
-                       c(intersect(py_run_order_names, redo), setdiff(redo, py_run_order_names))))
+        res4 <- py_run_again(redo)
         if (is.null(res4)) break
-        ran4 <- res4$file_name[res4$outcome != "skipped_time_limit"]
-        for (s in intersect(names(later), ran4)) {
-          py_written_later[[s]] <- unique(c(py_written_later[[s]], later[[s]]))
-          py_seen[[s]] <- unique(c(py_seen[[s]], later[[s]]))
-        }
-        # a script this pass was to run but had no time for is skipped_time_limit,
-        # not the failure the pass was meant to fix (#581)
-        keep_order <- py_run_results$file_name
-        py_run_results <- dplyr::bind_rows(py_run_results[!py_run_results$file_name %in% res4$file_name, , drop = FALSE], res4)
-        py_run_results <- py_run_results[order(match(py_run_results$file_name, keep_order)), , drop = FALSE]
-        if (!length(ran4)) break
+        # the rows keep the order they had; the R loop sorts them by the run order
+        py_done <- .repro_later_pass_finish(py_run_results, res4, py_pass$later, py_written_later, py_seen)
+        py_run_results <- py_done$run_results
+        py_written_later <- py_done$written_later
+        py_seen <- py_done$seen
+        if (!length(py_done$ran)) break
       }
     }
     # Code written for Python 2 runs again with Python 2.7, with its own packages
@@ -3935,9 +3598,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           # a script not started for lack of time says so, not "python2" (#568)
           py_ran_py2 <- res2$file_name[res2$outcome != "skipped_time_limit"]
           py2_tried <- res2$file_name
-          keep_order <- py_run_results$file_name
-          py_run_results <- dplyr::bind_rows(py_run_results[!py_run_results$file_name %in% res2$file_name, , drop = FALSE], res2)
-          py_run_results <- py_run_results[order(match(py_run_results$file_name, keep_order)), , drop = FALSE]
+          py_run_results <- .repro_merge_rerun(py_run_results, res2)
         }
       }
     }
@@ -3954,36 +3615,24 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         (py_run_results$outcome == "errored" &
            .repro_py2_error(paste(py_run_results$stderr, py_run_results$error)))) &
         !py_run_results$file_name %in% py2_tried
+      py_outcome_before <- py_run_results$outcome
       py_run_results$outcome[py_is_py2] <- "python2"
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_not_analysis]] <- "not_analysis"
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_not_read]] <- "not_read"
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_empty]] <- "empty"
       py_run_results$outcome[py_run_results$file_name %in% py_files$file_name[py_server]] <- "needs_a_person"
-      if (sandbox == "docker") py_run_results$outcome[py_run_results$outcome == "errored" &
-        .repro_docker_failed(paste(py_run_results$error, py_run_results$stderr))] <- "docker_failed"
-      py_run_results$outcome[py_run_results$outcome == "errored" &
-        (.repro_needs_person_error(paste(py_run_results$error, py_run_results$stderr)) |
-           # a program that needs its arguments from the person running it (#568)
-           .repro_needs_arguments(py_code_text_list[py_run_results$file_name],
-                                  paste(py_run_results$error, py_run_results$stderr), "Python",
-                                  out = py_run_results$stdout))] <- "needs_a_person"
-      if (sandbox == "docker")
-        py_run_results$outcome[py_run_results$outcome == "errored" &
-          .repro_needs_internet_error(paste(py_run_results$error, py_run_results$stderr))] <- "needs_internet"
-      # ran out of memory (#578, item 8; as for R above)
-      py_run_results$outcome[py_run_results$outcome == "errored" &
-        .repro_out_of_memory(paste(py_run_results$error, py_run_results$stderr))] <- "out_of_memory"
-      # stopped on a file we did not download (#568; as for R above)
-      py_not_downloaded <- .repro_not_downloaded(py_run_results, structure_df)
-      py_run_results$outcome[py_run_results$file_name %in% py_not_downloaded$script] <- "not_downloaded"
-      py_no_message <- py_run_results$outcome == "errored" & !grepl("\\S", paste0(py_run_results$error, py_run_results$stderr))
-      py_run_results$error[py_no_message] <- "the script stopped without a message"
-      py_run_results$reason <- .repro_failure_reason(py_run_results$outcome, paste(py_run_results$error, py_run_results$stderr))
-      py_lfs_stopped <- .repro_lfs_stopped(py_run_results, sandbox_root)
-      py_run_results$reason[py_run_results$file_name %in% names(py_lfs_stopped)] <- "file"
-      py_run_results$reason[.repro_from_report_failed(py_run_results, from_report)] <- "from_report"
-      py_run_results$checked <- .repro_check_group(py_run_results$outcome, py_run_results$reason,
-                                                   paste(py_run_results$error, py_run_results$stderr))
+      # the outcomes that say nothing about the code, and a message, a reason
+      # and a group for every script, as for R above (.repro_relabel_outcomes())
+      py_relabelled <- .repro_relabel_outcomes(py_run_results, py_code_text_list, "Python", sandbox,
+                                               structure_df, sandbox_root, from_report)
+      py_run_results <- py_relabelled$run_results
+      py_not_downloaded <- py_relabelled$not_downloaded
+      py_lfs_stopped <- py_relabelled$lfs_stopped
+      # a server, which was given needs_a_person above, did not fail on its code
+      # either, so it keeps no kind of error; R has no such rule
+      py_no_type <- py_run_results$outcome != py_outcome_before & py_run_results$outcome %in%
+        c("docker_failed", "needs_a_person", "needs_internet", "out_of_memory", "not_downloaded")
+      py_run_results$error_type[py_no_type] <- NA_character_
     }
     if (!is.null(py_run_results))
       .dbg("[repro/py] execution finished. outcomes: ",
@@ -4060,51 +3709,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   ## ── Per-file table ────────────────────────────────────────────────────
-  py_ord_of <- py_order_tbl$order[match(py_files$file_name, py_order_tbl$file_name)]
-  py_basis_of <- py_order_tbl$order_basis[match(py_files$file_name, py_order_tbl$file_name)]
-  py_dep_of <- py_order_tbl$depends_on[match(py_files$file_name, py_order_tbl$file_name)]
-
-  py_match_run <- if (!is.null(py_run_results))
-    match(py_files$file_name, py_run_results$file_name) else rep(NA_integer_, n_py_code)
-  py_outcome_of <- if (!is.null(py_run_results)) py_run_results$outcome[py_match_run] else
-    rep(NA_character_, n_py_code)
-  py_errtype_of <- if (!is.null(py_run_results)) py_run_results$error_type[py_match_run] else
-    rep(NA_character_, n_py_code)
-  py_undefvar_of <- if (!is.null(py_run_results)) py_run_results$undefined_var[py_match_run] else
-    rep(NA_character_, n_py_code)
-  py_setwd_of <- if (exists("py_run_tbl", inherits = FALSE) &&
-                     "setwd_removed" %in% names(py_run_tbl))
-    py_run_tbl$setwd_removed[match(py_files$file_name, py_run_tbl$file_name)] else
-    rep(NA_integer_, n_py_code)
-
-  py_match_io <- match(py_files$file_name, py_io$file_name)
-  py_reads_of <- if ("reads" %in% names(py_io)) py_io$reads[py_match_io] else
-    rep(list(character(0)), n_py_code)
-  py_writes_of <- if ("writes" %in% names(py_io)) py_io$writes[py_match_io] else
-    rep(list(character(0)), n_py_code)
-  py_reads_of[is.na(py_match_io)] <- list(character(0))
-  py_writes_of[is.na(py_match_io)] <- list(character(0))
-
-  py_table <- data.frame(
-    paper_id        = if ("paper_id" %in% names(py_files)) py_files$paper_id else .pid(),
-    file_name       = py_files$file_name,
-    file_path       = py_script_paths,
-    parses          =py_parses,
-    run_order       = py_ord_of,
-    order_basis     = py_basis_of,
-    depends_on      = py_dep_of,
-    paths_rewritten = py_rewrites_n,
-    paths_ambiguous = py_ambiguous_n,
-    setwd_removed   = py_setwd_of,
-    runnable        = py_runnable,
-    not_runnable_reason = py_not_runnable_reason,
-    unresolved_inputs   = py_unresolved_inputs,
-    outcome         = py_outcome_of,
-    error_type      = py_errtype_of,
-    undefined_var   = py_undefvar_of
-  )
-  py_table$reads  <- py_reads_of
-  py_table$writes <- py_writes_of
+  # the columns both languages have, as for R above
+  py_table <- .repro_file_table(
+    py_files, if ("paper_id" %in% names(py_files)) py_files$paper_id else .pid(),
+    py_script_paths, py_parses, py_order_tbl, py_rewrites_n, py_ambiguous_n,
+    py_runnable, py_not_runnable_reason, py_unresolved_inputs, py_io,
+    run_results = py_run_results,
+    run_tbl = if (exists("py_run_tbl", inherits = FALSE)) py_run_tbl)
   py_name_corrections <- .repro_name_corrections(py_rewrite_list)
   py_table$names_corrected <- .repro_names_corrected(py_name_corrections, py_files$file_name)
   py_table$not_analysis_why <- ifelse(py_not_analysis, py_software$why, NA_character_)
@@ -4115,7 +3726,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # the message of the failure, short (#615; see .repro_error_message())
   py_table$error_message <- if (!is.null(py_run_results))
     .repro_error_message(py_run_results$outcome, py_run_results$error, py_run_results$stderr,
-                         python = TRUE)[py_match_run] else rep(NA_character_, n_py_code)
+                         python = TRUE)[match(py_files$file_name, py_run_results$file_name)] else
+    rep(NA_character_, n_py_code)
   py_table$error_message[py_not_read] <- py_read_msg[py_not_read]   # #620
   py_table$commands_removed <- vapply(py_commands_removed, function(x)
     if (length(x)) paste(x, collapse = "; ") else NA_character_, character(1), USE.NAMES = FALSE)
@@ -4148,7 +3760,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     "The scripts were ordered by their data dependencies (a script writing a file another reads runs first) and numeric filename prefixes. Python has no `source()`-equivalent import-based ordering signal (an `import` loads a module, not the paper's own analysis flow), so that basis never applies here."
   }
 
-  py_total_rewrites <- sum(py_rewrites_n)
   py_total_ambiguous <- sum(py_ambiguous_n)
   py_report_paths <- .repro_path_fix_text(py_rewrite_list, execute, absent = py_unresolved_refs)
   py_arch_txt <- .repro_archive_text(structure_df, py_code_text_list)
@@ -4160,31 +3771,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       py_total_ambiguous, plural(py_total_ambiguous),
       plural(py_total_ambiguous, "it was", "they were")))
 
-  py_reported_inputs <- .repro_inputs_to_report(py_missing_inputs, execute)
-  if (nrow(py_reported_inputs) == 0) {
-    py_report_missing <- if (!isTRUE(execute)) "Every data file the code reads is either produced by an earlier script or present in the repository."
-    py_missing_table <- NULL
-  } else if (isTRUE(execute)) {
-    py_report_missing <- sprintf(
-      "%d input file%s the code reads %s in the deposit but not usable as named: too large to download, inside an archive, or under a similar name.",
-      nrow(py_reported_inputs), plural(nrow(py_reported_inputs)),
-      plural(nrow(py_reported_inputs), "is", "are"))
-    py_missing_table <- data.frame(
-      File   = py_reported_inputs$basename,
-      Status = py_reported_inputs$status,
-      Reason = py_reported_inputs$detail
-    )
-  } else {
-    py_report_missing <- sprintf(
-      "%d input file%s the code reads %s not available. Files withheld only because of their size are distinguished from files absent from the repository — the former are a size-cap issue, not a reproducibility failure.",
-      n_py_missing_inputs, plural(n_py_missing_inputs),
-      plural(n_py_missing_inputs, "is", "are"))
-    py_missing_table <- data.frame(
-      File   = py_missing_inputs$basename,
-      Status = py_missing_inputs$status,
-      Reason = py_missing_inputs$detail
-    )
-  }
+  # the same sentence and table as for R above
+  py_missing_text <- .repro_missing_inputs_text(py_missing_inputs, execute)
+  py_reported_inputs <- py_missing_text$reported
+  py_report_missing <- py_missing_text$text
+  py_missing_table <- py_missing_text$table
 
   py_report <- c(
     py_report,
@@ -4308,6 +3899,12 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         " **Docker failed for %d script%s, so %s not run.** This says nothing about the code; run the check again when Docker works.",
         sum(py_oc == "docker_failed"), plural(sum(py_oc == "docker_failed")),
         plural(sum(py_oc == "docker_failed"), "it was", "they were")))
+    # as the R report does (P2-16)
+    if (sum(py_oc == "needs_a_person") > 0)
+      py_report_exec <- paste0(py_report_exec, sprintf(
+        " **%d script%s need%s a person** to answer a question or use an app, which cannot be reproduced without one: %s. Reading the answer from a file or an argument, with a default, solves this.",
+        sum(py_oc == "needs_a_person"), plural(sum(py_oc == "needs_a_person")), plural(sum(py_oc == "needs_a_person"), "s", ""),
+        paste(py_run_results$file_name[py_oc == "needs_a_person"], collapse = ", ")))
     if (internet)
       py_report_exec <- paste0(py_report_exec, " ", .repro_internet_text(net))
     if (sum(py_oc == "needs_internet") > 0)
@@ -4346,85 +3943,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           check.names = FALSE), maxrows = 10))
     } else NULL
 
-    py_undef <- py_run_results[!is.na(py_run_results$error_type) &
-                               py_run_results$error_type == "undefined_variable", ,
-                               drop = FALSE]
-    py_undef_defined_in <- if (nrow(py_undef) > 0)
-      vapply(seq_len(nrow(py_undef)), function(i)
-        py_definer_lookup[[paste0(py_undef$file_name[i], "||", py_undef$undefined_var[i])]] %||% "",
-        character(1)) else character(0)
-    py_report_undef <- if (nrow(py_undef) > 0) c(sprintf(
-      paste0("**%d script%s failed on an undefined name** (`NameError`). This ",
-             "typically means the script expects a variable, function, or ",
-             "class that another script defines — i.e. it is meant to be run ",
-             "alongside a larger set of scripts, not on its own — or the name ",
-             "is simply never created. When another of the paper's own ",
-             "script files defines the same name, this is called out below as ",
-             "a likely ordering/copy-paste gap. Each is counted as an error ",
-             "(red)."),
-      nrow(py_undef), plural(nrow(py_undef))),
-      scroll_table(data.frame(
-        File = py_undef$file_name,
-        `Missing name` = py_undef$undefined_var,
-        `Defined in` = ifelse(nzchar(py_undef_defined_in), py_undef_defined_in,
-                              "(not defined anywhere in the paper's code)"),
-        check.names = FALSE), maxrows = 10)) else NULL
-
-    py_nodep <- py_run_results[!is.na(py_run_results$error_type) &
-                               py_run_results$error_type == "dependency_unavailable", ,
-                               drop = FALSE]
-    py_report_nodep <- if (nrow(py_nodep) > 0) c(sprintf(
-      paste0("**%d script%s could not run because %s own dependency is ",
-             "unavailable** — the package failed to `pip install`. This is an ",
-             "infrastructure limitation, not a defect in the paper's code, so ",
-             "it does **not** force the traffic light red."),
-      nrow(py_nodep), plural(nrow(py_nodep)), plural(nrow(py_nodep), "its", "their")),
-      scroll_table(data.frame(File = py_nodep$file_name, check.names = FALSE),
-                  maxrows = 10)) else NULL
-
-    py_exec_table <- data.frame(
-      File    = py_run_results$file_name,
-      Outcome = py_run_results$outcome,
-      Detail  = ifelse(!is.na(py_run_results$error_type), py_run_results$error_type, ""),
-      `Time (s)` = round(py_run_results$elapsed, 1),
-      check.names = FALSE)
-
-    py_max_lines <- 5000L
-    py_truncated <- FALSE
-    py_tail_cap <- function(txt) {
-      if (is.null(txt) || !nzchar(txt)) return(character(0))
-      lines <- strsplit(txt, "\n", fixed = TRUE)[[1]]
-      if (length(lines) > py_max_lines) {
-        py_truncated <<- TRUE
-        lines <- c(sprintf("... [%d earlier lines omitted — see full output in the result object] ...",
-                           length(lines) - py_max_lines),
-                   utils::tail(lines, py_max_lines))
-      }
-      lines
-    }
-    py_output_blocks <- unlist(lapply(seq_len(nrow(py_run_results)), function(i) {
-      so <- py_tail_cap(py_run_results$stdout[i])
-      se <- py_tail_cap(py_run_results$stderr[i])
-      if (length(so) == 0 && length(se) == 0 &&
-          !nzchar(py_run_results$error[i] %||% "")) return(NULL)
-      body <- character(0)
-      if (length(so) > 0) body <- c(body, "**Output (stdout):**", "````", so, "````")
-      if (length(se) > 0) body <- c(body, "**Messages / errors (stderr):**", "````", se, "````")
-      if (length(body) == 0 && nzchar(py_run_results$error[i] %||% ""))
-        body <- c("````", py_run_results$error[i], "````")
-      collapse_section(
-        paste(body, collapse = "\n"),
-        title = sprintf("Output — %s (%s)",
-                        py_run_results$file_name[i], py_run_results$outcome[i]))
-    }), use.names = FALSE)
-
-    py_truncation_note <- if (isTRUE(py_truncated)) sprintf(
-      paste0("*Output shown here is capped at the last %d lines per stream to ",
-             "keep the report readable. The complete, untruncated output of every ",
-             "script is stored in the module result: ",
-             "`reproducibility_check_output$run_results$stdout` (and `$stderr`), ",
-             "one row per script.*"),
-      py_max_lines) else NULL
+    # the same blocks as for R above, in Python's words where they differ
+    py_report_undef <- .repro_undefined_report(py_run_results, py_definer_lookup, "Python")
+    py_report_nodep <- .repro_no_dependency_report(py_run_results, "Python")
+    py_exec_table <- .repro_exec_table(py_run_results)
+    py_output <- .repro_output_blocks(py_run_results)
+    py_output_blocks <- py_output$blocks
+    py_truncation_note <- py_output$note
 
     py_report <- c(py_report, "#### Execution", py_report_exec,
                    scroll_table(py_exec_table, maxrows = 15),
@@ -4509,19 +4034,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   if (!is.null(py_dup_report)) py_report <- c(py_report, py_dup_report)
 
-  py_rw_rows <- dplyr::bind_rows(lapply(names(py_rewrite_list), function(fn) {
-    d <- py_rewrite_list[[fn]]
-    if (is.null(d) || !nrow(d)) return(NULL)
-    good <- d$matched & !d$ambiguous & !is.na(d$target) & nzchar(d$target %||% "")
-    if (!any(good)) return(NULL)
-    data.frame(file_name = fn, change_type = "path_rewrite",
-              detail = sprintf('"%s" -> "%s"', d$ref[good], d$target[good]),
-              stringsAsFactors = FALSE)
-  }))
-  if (nrow(py_name_corrections))
-    py_rw_rows <- dplyr::bind_rows(py_rw_rows, data.frame(
-      file_name = py_name_corrections$file_name, change_type = "name_corrected",
-      detail = sprintf('"%s" -> "%s"', py_name_corrections$name_in_code, py_name_corrections$name_in_deposit)))
+  py_rw_rows <- .repro_rewrite_rows(py_rewrite_list, py_name_corrections)
   # notebook commands left out, and the stand-in for get_ipython(), for the authors
   if (sum(lengths(py_commands_removed)) > 0)
     py_rw_rows <- dplyr::bind_rows(py_rw_rows, data.frame(
@@ -4534,40 +4047,16 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       detail = "a stand-in for get_ipython() that does nothing"))
 
   py_modifications <- if (isTRUE(execute)) {
-    # Reusing "setwd_removed" as the change_type label for os.chdir() removal
-    # too — same underlying concept (working-directory override stripped
-    # before running), and downstream consumers of this column key on
-    # change_type strings, so a new label would need a second case
-    # everywhere this column is read; see R/reproducibility_check_python.R
-    # for the Python os.chdir() detection itself.
-    py_setwd_rows_mod <- if (exists("py_run_tbl", inherits = FALSE) &&
-                            "setwd_paths" %in% names(py_run_tbl)) {
-      hit <- py_run_tbl$setwd_removed > 0 & nzchar(py_run_tbl$setwd_paths %||% "")
-      if (any(hit)) dplyr::bind_rows(lapply(which(hit), function(i)
-        data.frame(file_name = py_run_tbl$file_name[i], change_type = "setwd_removed",
-                  detail = strsplit(py_run_tbl$setwd_paths[i], ", ", fixed = TRUE)[[1]],
-                  stringsAsFactors = FALSE)))
-      else NULL
-    } else NULL
+    # os.chdir() calls taken out have the change_type of R's setwd(),
+    # "setwd_removed" (see .repro_setwd_rows())
+    py_setwd_rows_mod <- .repro_setwd_rows(if (exists("py_run_tbl", inherits = FALSE)) py_run_tbl)
     py_slash_rows_mod <- if (exists("py_run_tbl", inherits = FALSE)) .repro_slash_rows(py_run_tbl)
     py2_rows_mod <- if (length(py_ran_py2)) data.frame(
       file_name = py_ran_py2, change_type = "python2",
       detail = paste0("run with Python 2.7 (", .repro_docker_image_py2() %||% "", ")"))
-    py_later_rows <- if (length(py_written_later))
-      data.frame(file_name = rep(names(py_written_later), lengths(py_written_later)),
-                 change_type = "run_again",
-                 detail = paste("run once more after another script wrote",
-                                unlist(py_written_later, use.names = FALSE)))
-    if (nrow(py_placed))
-      py_later_rows <- rbind(py_later_rows, data.frame(file_name = py_placed$script, change_type = "output_copied",
-        detail = sprintf("copied %s, written by another script, to %s", py_placed$from, py_placed$to)))
-    if (nrow(py_deposit_placed))
-      py_later_rows <- rbind(py_later_rows, data.frame(file_name = py_deposit_placed$script, change_type = "file_placed",
-        detail = sprintf("copied %s, of the deposit, to %s, where the script looked, and ran it once more",
-                         py_deposit_placed$from, py_deposit_placed$to)))
-    if (exists("py_folders_made", inherits = FALSE) && nrow(py_folders_made))
-      py_later_rows <- rbind(py_later_rows, data.frame(file_name = py_folders_made$script, change_type = "folder_made",
-        detail = sprintf("made the folder %s, where the script writes, and ran it once more", py_folders_made$folder)))
+    py_later_rows <- .repro_later_rows(
+      py_written_later, py_placed, py_deposit_placed,
+      if (exists("py_folders_made", inherits = FALSE)) py_folders_made)
     dplyr::bind_rows(py_rw_rows, py_setwd_rows_mod, py_slash_rows_mod, py2_rows_mod, py_later_rows)
   } else py_rw_rows
   if (is.null(py_modifications) || !nrow(py_modifications))
@@ -4579,9 +4068,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   ## ── Combine R + Python results ────────────────────────────────────────────
   # One shared row per paper (not one row per language) — see this module's
   # own development brief for the exact rule: sum the per-language counts,
-  # treating NA as 0 EXCEPT when BOTH sides are NA (matching na_replace's own
-  # semantics for repro_ran_ok, the one column that can genuinely be NA on
-  # both sides at once -- execute = FALSE).
+  # treating NA as 0 EXCEPT when BOTH sides are NA: repro_ran_ok is NA on
+  # both sides at once when nothing was run (execute = FALSE), and stays NA.
   na_sum <- function(a, b) {
     if (is.na(a) && is.na(b)) return(NA_integer_)
     (if (is.na(a)) 0L else a) + (if (is.na(b)) 0L else b)
@@ -4696,10 +4184,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   out <- list(
     table = table,
     summary_table = summary_table,
+    # the counts of the run are not in this list: "not run" stays NA in the
+    # table of several papers, and is never shown as 0 scripts (P2-14)
     na_replace = c(repro_code_n = 0, repro_runnable = 0,
-                   repro_missing_inputs = 0, repro_deps = 0,
-                   repro_ran_ok = 0,
-                   stats::setNames(rep(0, ncol(run_counts)), names(run_counts))),
+                   repro_missing_inputs = 0, repro_deps = 0),
     traffic_light = tl,
     report = report,
     summary_text = summary_text,
@@ -4824,6 +4312,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   err_files <- list()          # pid -> stderr temp file path (see launch())
   out_files <- list()          # pid -> stdout temp file path (see launch())
   results <- vector("list", n); names(results) <- pids
+  # When this function is stopped (Esc, an error, a time limit), the workers
+  # still running are stopped as well and their log files removed; at a normal
+  # end none is running and no file is left.
+  on.exit({
+    for (p in running) if (p$is_alive()) { p$kill_tree(); p$wait(5000) }
+    unlink(unlist(c(out_files, err_files)))
+  }, add = TRUE)
+  # With metacheck loaded from its source folder (devtools::load_all()), the
+  # workers load that code too; they loaded the installed version before, which
+  # can be an older one.
+  dev_dir <- if (requireNamespace("pkgload", quietly = TRUE) && pkgload::is_dev_package("metacheck"))
+    find.package("metacheck")
 
   launch <- function(i) {
     pid <- pids[[i]]
@@ -4848,13 +4348,14 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # module_run()'s own source(module_path, local = TRUE)), it is not an
       # exported package function -- library(metacheck) alone does not make
       # it callable, only module_run() knows how to find and source it.
-      func = function(paper1, args, opts) {
+      func = function(paper1, args, opts, dev_dir) {
+        if (!is.null(dev_dir)) pkgload::load_all(dev_dir, quiet = TRUE)
         options(opts)
         do.call(metacheck::module_run,
                 c(list(paper = paper1, module = "reproducibility_check"), args))
       },
-      args = list(paper1 = paper[[i]], args = args_common, opts = mc_opts),
-      package = "metacheck",
+      args = list(paper1 = paper[[i]], args = args_common, opts = mc_opts, dev_dir = dev_dir),
+      package = if (is.null(dev_dir)) "metacheck" else FALSE,
       supervise = TRUE,
       stdout = out_file,
       stderr = err_file
@@ -4883,22 +4384,27 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     }
     for (pid in done_now) {
       p <- running[[pid]]
+      why <- NULL
       res <- tryCatch(p$get_result(), error = function(e) {
-        message("[repro]   x  '", pid, "' failed: ", conditionMessage(e))
+        # callr's own message says only that the process failed; the worker's
+        # error is its parent
+        why <<- conditionMessage(e$parent %||% e)
+        message("[repro]   x  '", pid, "' failed: ", why)
         NULL
       })
       if (is.null(res)) {
         # stderr was redirected to a file (see launch()), not read via
         # p$read_all_error() -- that reads from the pipe callr uses by
-        # default, which this worker was not given.
-        err <- tryCatch(paste(.utf8_lines(readLines(err_files[[pid]], warn = FALSE)), collapse = "\n"),
-                        error = function(e) "")
+        # default, which this worker was not given. Only the end of this log is
+        # kept: it holds every progress message of the check.
+        err <- tryCatch(utils::tail(.utf8_lines(readLines(err_files[[pid]], warn = FALSE)), 5),
+                        error = function(e) character(0))
         # named as the module, or module_run()'s output names it by its
         # position ("module_1", R/module.R) and the error lost its check (#695)
         res <- list(module = "reproducibility_check",
                     traffic_light = "error",
                     summary_text = paste0("Docker reproducibility check failed: ",
-                                          if (nzchar(err)) err else "unknown error"),
+                                          paste(unique(c(why %||% "unknown error", err)), collapse = "\n")),
                     table = data.frame(),
                     summary_table = data.frame(paper_id = pid))
       }
@@ -4933,12 +4439,18 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (length(running) > 0 && length(done_now) == 0) Sys.sleep(1)
   }
 
-  # ── Combine into the shape module_run() expects for a paperlist call ───────
-  # One row per paper_id in `summary_table` (module_run() left-joins this onto
-  # its own data.frame(paper_id = names(paper)) — see R/module.R), and every
-  # paper's own `table` row-bound together, tagged by paper_id, exactly like
-  # every other paperlist-aware module (e.g. stat_p_exact() via
-  # extract_p_values()/text_search()) already returns.
+  .repro_combine_papers(results, pids, workers)
+}
+
+# ── Combine into the shape module_run() expects for a paperlist call ───────
+# One row per paper_id in `summary_table` (module_run() left-joins this onto
+# its own data.frame(paper_id = names(paper)) — see R/module.R), and every
+# paper's own `table` row-bound together, tagged by paper_id, exactly like
+# every other paperlist-aware module (e.g. stat_p_exact() via
+# extract_p_values()/text_search()) already returns. `results` is each paper's
+# own result, named by paper id; `workers` is how many were checked at a time.
+.repro_combine_papers <- function(results, pids, workers = 1) {
+  n <- length(pids)
   summary_table <- dplyr::bind_rows(lapply(pids, function(pid) {
     st <- results[[pid]]$summary_table
     if (is.null(st) || !nrow(st)) data.frame(paper_id = pid) else st
@@ -4972,6 +4484,29 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     report = summary_text,
     per_paper = results   # each paper's full, untruncated result list
   )
+}
+
+# The statistical output of the files of `structure_df` whose name matches
+# `pattern`, read with `reader` (a function of the file's place on this
+# computer that gives its result tables): one list(file, n_tables, json, long)
+# for each file that gave tables. NULL when no file has such a name. Used for
+# JASP, jamovi, SPSS Viewer and notebook files, Stata logs and Mplus output,
+# which were read by three copies of these lines.
+.repro_stat_files <- function(structure_df, pattern, reader, paper_id) {
+  if (is.null(structure_df) || !all(c("file_name", "file_location") %in% names(structure_df)))
+    return(NULL)
+  hit <- which(grepl(pattern, structure_df$file_name, ignore.case = TRUE))
+  if (!length(hit)) return(NULL)
+  out <- lapply(hit, function(i) {
+    loc <- structure_df$file_location[i]; fn <- structure_df$file_name[i]
+    if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) return(NULL)
+    tabs <- tryCatch(reader(loc), error = function(e) list())
+    if (!length(tabs)) return(NULL)
+    list(file = fn, n_tables = length(tabs),
+         json = stat_output_json(tabs, paper_id = paper_id, source_file = basename(fn)),
+         long = stat_results_long(tabs, paper_id = paper_id, source_file = basename(fn)))
+  })
+  Filter(Negate(is.null), out)
 }
 
 # Per-container `--cpus`/`--memory` limits for N concurrent workers, so N

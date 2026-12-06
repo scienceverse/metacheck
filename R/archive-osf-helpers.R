@@ -893,6 +893,10 @@ osf_pat <- function(pat = NULL) {
     name = att$title %||% NA_character_,
     osf_type = data$type,
     category = "registration",
+    # the registration's template ("OSF Preregistration", "Open-Ended
+    # Registration", ...), which tells a preregistration from a frozen copy
+    # of files (#747)
+    template = att$registration_supplement %||% NA_character_,
     registration = att$registration %||% NA,
     preprint = data$attributes$preprint %||% NA,
     self = data$links$self %||% NA_character_,

@@ -259,6 +259,44 @@ test_that(".dspace7_info falls back to separate requests when embed is ignored",
   expect_length(seen$urls, 3)
 }))
 
+test_that("DSpace 7: a word for the level of access in dc.rights is not a licence (A2-12b)", local({
+  api <- "https://repository.gatech.edu/server/api"
+  v <- function(...) lapply(list(...), \(x) list(value = x))
+  # one item per uuid, each with its own rights fields
+  rights <- list(
+    "11111111-2222-3333-4444-000000000001" = list(dc.rights = v("openAccess"), dc.rights.license = v("CC-BY 4.0")),
+    "11111111-2222-3333-4444-000000000002" = list(dc.rights = v("restrictedAccess"),
+                                                  dc.rights.uri = v("https://creativecommons.org/licenses/by/4.0/")),
+    "11111111-2222-3333-4444-000000000003" = list(dc.rights = v("embargoedAccess")),
+    "11111111-2222-3333-4444-000000000004" = list(dc.rights = v("CC-BY 4.0"), dc.rights.uri = v("https://example.org/terms")),
+    "11111111-2222-3333-4444-000000000005" = list(dc.rights = v("OPENACCESS")),
+    "11111111-2222-3333-4444-000000000006" = list(dc.rights = v("Open access to all"))
+  )
+  routes <- list()
+  for (uuid in names(rights)) {
+    item <- ds7_item(uuid, list(list(name = "ORIGINAL", uuid = "b-orig", `_embedded` = list(bitstreams = list(
+      `_embedded` = list(bitstreams = list(ds7_bitstream("a.csv"))), page = list(totalElements = 1))))))
+    item$metadata <- rights[[uuid]]
+    routes[[paste0(api, "/core/items/", uuid, "?embed=bundles/bitstreams&embed.size=bundles/bitstreams=200")]] <-
+      httr2::response_json(body = item)
+  }
+  local_dspace7_server(routes)
+  license <- vapply(names(rights), \(uuid) .dspace7_info("repository.gatech.edu", uuid = uuid)$license, "")
+  expect_equal(unname(license), c(
+    "CC-BY 4.0",                                     # was "openAccess"
+    "https://creativecommons.org/licenses/by/4.0/",  # was "restrictedAccess"
+    NA,                                              # was "embargoedAccess": no licence is stated
+    "CC-BY 4.0",                                     # a licence in dc.rights is still taken first
+    NA,                                              # the access words are matched in any case
+    "Open access to all"                             # other text in dc.rights is kept, as before
+  ))
+
+  # the licence dspace7_file_download() carries for repo_check follows
+  files <- dspace7_file_download(paste0("https://repository.gatech.edu/items/", names(rights)[[1]]))
+  expect_equal(unname(attr(files, "license")), "CC-BY 4.0")
+  expect_equal(files$name, "a.csv")
+}))
+
 test_that(".dspace7_find_uuid reads the uuid from the redirect, or from a 200 answer", local({
   api <- "https://h.example/server/api"
   uuid <- "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
@@ -446,4 +484,8 @@ test_that(".repo_publication_type reads EPrints, DSpace and DataCite types (#637
                                         "Text", "JournalArticle", "conference_item", "Working paper")),
                rep(TRUE, 9))
   expect_equal(.repo_publication_type(c(NA, "")), c(NA, NA))
+})
+
+test_that("dspace7_file_download gives NULL for no link (A2-9)", {
+  expect_null(dspace7_file_download(character(0)))
 })

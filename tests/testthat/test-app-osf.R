@@ -143,6 +143,12 @@ test_that("the search box and the private-only box filter the listing", {
     session$setInputs(search_term = "nothing matches this")
     expect_equal(nrow(filtered()), 0)
 
+    # a word that is no valid regular expression narrows nothing; it stopped
+    # the listing (R-10)
+    session$setInputs(search_term = "(")
+    expect_no_error(n <- nrow(filtered()))
+    expect_equal(n, 4)
+
     # private only: the unknown-access project (public = NA) is NOT private,
     # so it must not be included
     session$setInputs(search_term = "", private_only = TRUE)

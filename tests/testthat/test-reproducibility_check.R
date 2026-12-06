@@ -64,6 +64,20 @@ test_that("repro_dependencies tags a URL source", {
   expect_equal(pk$source, "url")
 })
 
+test_that("repro_dependencies reads the package name of a URL or GitHub source with a dot, a branch with a slash or a subfolder", {
+  # data.table_1.14.0.tar.gz was read as "data", rstudio/gt@feature/x as "x" and
+  # dmlc/xgboost/R-package as "R-package", so the package stayed "cran"
+  code <- c("library(data.table)", "library(gt)", "library(xgboost)",
+            'install.packages("https://example.org/src/contrib/data.table_1.14.0.tar.gz")',
+            "remotes::install_github('rstudio/gt@feature/x')",
+            "remotes::install_github('dmlc/xgboost/R-package')")
+  deps <- repro_dependencies(code)
+  expect_equal(deps$source[deps$package == "data.table"], "url")
+  expect_equal(deps$source[deps$package == "gt"], "github")
+  expect_equal(deps$ref[deps$package == "gt"], "rstudio/gt@feature/x")
+  expect_equal(deps$source[deps$package == "xgboost"], "github")
+})
+
 test_that("repro_dependencies pools a list of files, preferring github over cran for the same package", {
   # both lines in the SAME file: the github retag only applies within one
   # file's own text (each list element is pooled as a whole, then
@@ -298,6 +312,29 @@ test_that(".repro_apply_rewrites changes a path only where it stands in quotes",
   expect_equal(out[4], '"d <- read.csv(\\"data/study-x_data.csv\\")"')
 })
 
+test_that(".repro_apply_rewrites replaces a call written over several lines", {
+  # the call was searched line by line, so it was not found and not replaced,
+  # while the report said the path was pointed to the file
+  rewrite <- function(code) {
+    refs <- .repro_format_call_refs(code)
+    rw <- data.frame(ref = refs$call_text, matched = TRUE, ambiguous = FALSE,
+                     target = "data/x.csv", is_call = TRUE)
+    .repro_apply_rewrites(code, rw)
+  }
+  expect_equal(rewrite(c('d <- read.csv(sprintf("C:/Users/me/proj/%s/x.csv",', '  sub))', 'y <- 2')),
+               c('d <- read.csv("data/x.csv")', '', 'y <- 2'))
+  # with a comment and an empty line inside the call
+  expect_equal(rewrite(c('d <- read.csv(sprintf("C:/Users/me/proj/%s/x.csv", # the folder', '',
+                         '  # the name', '  sub))', 'y <- 2')),
+               c('d <- read.csv("data/x.csv")', '', '', '', 'y <- 2'))
+  # what follows the call on its last line stays on the line of the new path
+  expect_equal(rewrite(c('d <- sprintf("C:/Users/me/proj/%s/x.csv",', '  sub) |> read.csv()', 'y <- 2')),
+               c('d <- "data/x.csv" |> read.csv()', '', 'y <- 2'))
+  # a call on one line, twice in the script
+  expect_equal(rewrite(c('a <- read.csv(sprintf("C:/p/%s/x.csv", sub))', 'b <- read.csv(sprintf("C:/p/%s/x.csv", sub))')),
+               c('a <- read.csv("data/x.csv")', 'b <- read.csv("data/x.csv")'))
+})
+
 test_that("repro_write_scripts writes a script in a folder with a colon in its name (#557)", {
   root <- withr::local_tempdir()
   plan <- data.frame(file_name = "code.R", target_path = "analysis/Title: a subtitle/code.R")
@@ -356,6 +393,18 @@ test_that("repro_run_order orders by read-after-write dependency", {
   # prep.R, which has no predecessor of its own) is the "dependency" row.
   expect_equal(out$order_basis[out$file_name == "analysis.R"], "dependency")
   expect_equal(out$depends_on[out$file_name == "analysis.R"], "prep.R")
+})
+
+test_that("repro_run_order orders file names with a number of more than nine digits", {
+  # such a number gave a warning and the file lost its place in the order
+  files <- data.frame(file_name = c("run_20240131120000.R", "run_20230131120000.R", "notes.R"))
+  files$reads   <- list(character(0), character(0), character(0))
+  files$writes  <- list(character(0), character(0), character(0))
+  files$sources <- list(character(0), character(0), character(0))
+  expect_no_warning(out <- repro_run_order(files))
+  ord <- stats::setNames(out$order, out$file_name)
+  expect_lt(ord[["run_20230131120000.R"]], ord[["run_20240131120000.R"]])
+  expect_lt(ord[["run_20240131120000.R"]], ord[["notes.R"]])
 })
 
 test_that("repro_run_order orders by source() edges", {
@@ -792,6 +841,23 @@ test_that("repro_materialize_layout copies each of several files with one name f
   expect_equal(readLines(file.path(root, plan$target_path[2])), c("a,b", "3,4"))
 })
 
+test_that("repro_materialize_layout writes nothing outside its folder", {
+  # a target path with ".." was written above `root` when its file had a source
+  src <- withr::local_tempfile(fileext = ".csv"); writeLines("a,b\n1,2", src)
+  structure_df <- data.frame(file_name = c("in.csv", "out.csv"), file_location = c(src, src))
+  plan <- data.frame(file_name = c("in.csv", "out.csv"),
+                     target_path = c("data/in.csv", "../../outside.csv"),
+                     original_target = c(NA, "../../outside2.csv"))
+  top <- withr::local_tempdir()
+  root <- file.path(top, "a", "b", "root")
+  out <- repro_materialize_layout(plan, structure_df, root)
+  expect_true(file.exists(file.path(root, "data", "in.csv")))
+  expect_equal(list.files(top, pattern = "outside", recursive = TRUE), character(0))
+  done <- attr(out, "materialised")
+  expect_equal(done$ok[done$target_path == "data/in.csv"], TRUE)
+  expect_equal(done$ok[grepl("outside", done$target_path)], c(FALSE, FALSE))
+})
+
 test_that("repro_materialize_layout still creates output/ with no plan at all", {
   root <- withr::local_tempdir()
   out <- repro_materialize_layout(NULL, NULL, root)
@@ -974,6 +1040,24 @@ test_that("repro_write_scripts redirects a literal write target into output/", {
   written <- paste(readLines(out$script_path[1]), collapse = "\n")
   expect_match(written, "output/out.csv", fixed = TRUE)
   expect_false(grepl("results/out.csv", written, fixed = TRUE))
+})
+
+test_that("repro_write_scripts redirects a write call that has a comment inside it", {
+  # the call was searched without its comment, so it was not found and the
+  # write kept its path on the authors' computer
+  code_list <- list("analysis.R" = c('write.csv(x, # the table', '  "C:/Users/me/results/out.csv")', 'y <- 2'))
+  rewrite_list <- list("analysis.R" = data.frame(
+    ref = character(0), basename = character(0), matched = logical(0),
+    target = character(0), ambiguous = logical(0), n_candidates = integer(0),
+    is_call = logical(0)))
+  plan <- data.frame(file_name = "analysis.R", target_path = "analysis.R")
+  root <- withr::local_tempdir()
+  out <- suppressMessages(repro_write_scripts(code_list, rewrite_list, plan, root))
+
+  written <- readLines(out$script_path[1])
+  expect_match(paste(written, collapse = "\n"), "output/out.csv", fixed = TRUE)
+  expect_false(any(grepl("C:/Users/me/results", written, fixed = TRUE)))
+  expect_true("y <- 2" %in% written)
 })
 
 test_that("repro_write_scripts replaces a named font family with 'sans'", {
@@ -1177,6 +1261,26 @@ test_that("repro_run_scripts reads a missing package in curly quotes as dependen
   out <- repro_run_scripts(run_tbl, order = "needs_pkg.R", timeout = 60,
                            failed_deps = "pkgxyz123")
   expect_equal(out$outcome, "dependency_unavailable")
+})
+
+test_that("repro_run_scripts reads a script's own error about a time-out as an error of the code", {
+  # the words "timed out" in the script's own error message made the outcome
+  # timed_out, as if the script had run past the time limit
+  skip_if_not_installed("callr")
+  root <- withr::local_tempdir()
+  writeLines('stop("the request to the server timed out")', file.path(root, "own_message.R"))
+  writeLines("Sys.sleep(60)", file.path(root, "too_slow.R"))
+  run_tbl <- data.frame(file_name = c("own_message.R", "too_slow.R"),
+                        script_path = file.path(root, c("own_message.R", "too_slow.R")),
+                        run_dir = root)
+  out <- suppressMessages(repro_run_scripts(run_tbl[1, ], order = "own_message.R", timeout = 60))
+  expect_equal(out$outcome, "errored")
+  expect_equal(out$error_type, "runtime")
+  expect_match(out$error, "the request to the server timed out", fixed = TRUE)
+
+  # a script that does run past the limit is still timed_out
+  slow <- suppressMessages(repro_run_scripts(run_tbl[2, ], order = "too_slow.R", timeout = 2))
+  expect_equal(slow$outcome, "timed_out")
 })
 
 test_that("repro_run_scripts marks a skipped file without running it", {
@@ -2055,7 +2159,8 @@ test_that("repro_dependencies_py pools a list of files, preferring a manifest pi
 # repro_install_deps_py() ----
 
 test_that("repro_install_deps_py returns an empty frame for no dependencies", {
-  empty_cols <- c("package", "source", "installed", "message", "via_archive", "category")
+  empty_cols <- c("package", "source", "installed", "message", "via_archive", "category",
+                  "version_note")
   out <- repro_install_deps_py(data.frame(), lib_dir = withr::local_tempdir())
   expect_equal(names(out), empty_cols)
   expect_equal(nrow(out), 0)
@@ -2142,6 +2247,60 @@ test_that("repro_run_scripts_py does NOT classify a missing import as dependency
 
   expect_equal(out$outcome, "errored")
   expect_false(identical(out$error_type, "dependency_unavailable"))
+})
+
+test_that(".repro_py_error_class reads why a Python script stopped from its error output", {
+  out <- .repro_py_error_class("Traceback\n  File x\nNameError: name 'd' is not defined\n")
+  expect_equal(out, list(outcome = "errored", error = "NameError: name 'd' is not defined",
+                         error_type = "undefined_variable", undefined_var = "d"))
+  # Python 2 writes the module without quotes; the pip name is what was installed
+  out <- .repro_py_error_class("ImportError: No module named sklearn.linear_model", "scikit-learn")
+  expect_equal(out$outcome, "dependency_unavailable")
+  expect_equal(out$error_type, "dependency_unavailable")
+  expect_equal(.repro_py_error_class("ValueError: bad")$error_type, "ValueError")
+  # no exception named: "runtime", as the R runners give (P2-16)
+  expect_equal(.repro_py_error_class("Killed")$error_type, "runtime")
+})
+
+test_that("repro_run_scripts_py records a script stopped at its time limit as timed_out", {
+  skip_if(!nzchar(.repro_find_python()), "needs Python")
+
+  root <- withr::local_tempdir()
+  script <- file.path(root, "slow.py")
+  writeLines(c("import time", "print('start', flush=True)", "time.sleep(30)"), script)
+  run_tbl <- data.frame(file_name = "slow.py", script_path = script, run_dir = root)
+
+  out <- suppressMessages(repro_run_scripts_py(run_tbl, order = "slow.py", timeout = 2))
+  expect_equal(out$outcome, "timed_out")
+  expect_equal(out$error, "timed out after 2s")
+  expect_equal(out$error_type, "timeout")
+  expect_equal(out$stdout, "start")
+
+  # stopped by the time left for all scripts together, not by its own limit
+  out <- suppressMessages(repro_run_scripts_py(run_tbl, order = "slow.py", timeout = 600,
+                                               deadline = Sys.time() + 2))
+  expect_equal(out$outcome, "timed_out")
+  expect_equal(out$error_type, "deadline")
+})
+
+test_that("pip's error text with a backslash or a tab still gives a JSON line that can be read", {
+  skip_if_not_installed("processx")
+  skip_if_not(nzchar(Sys.which("sh")), "no sh to run the line of the install script")
+  d <- withr::local_tempdir()
+  con <- file(file.path(d, "err.txt"), "wb")
+  writeLines(c("ERROR: Failed building wheel for foo", "  File \"C:\\temp\\setup.py\", line 3",
+               "\tgcc: error: unrecognized option"), con)
+  close(con)
+  # the line under test, and the line that follows it in the install script
+  con <- file(file.path(d, "driver.sh"), "wb")
+  writeLines(c(.repro_py_docker_err_line("err.txt"),
+               "printf '{\"installed\":false,\"message\":\"%s\"}\\n' \"$ERR\" > res.jsonl"), con)
+  close(con)
+  processx::run("sh", "driver.sh", wd = d)
+  res <- jsonlite::fromJSON(readLines(file.path(d, "res.jsonl"), warn = FALSE))
+  expect_false(res$installed)
+  expect_match(res$message, "File \"C:\\temp\\setup.py\", line 3", fixed = TRUE)
+  expect_match(res$message, "gcc: error: unrecognized option", fixed = TRUE)
 })
 
 
@@ -2543,6 +2702,38 @@ test_that(".repro_py_manifest_pins reads only pyproject.toml's dependencies (U23
                c("numpy==1.26", "pandas>=2.0"))
 })
 
+test_that("a requirements.txt install from a repository keeps its package name, and '_' equals '-' in a name", {
+  manifest <- c("git+https://github.com/scikit-maad/scikit-maad.git#egg=maad",
+                "scikit_learn==1.0.2", "ruamel_yaml==0.17", "numpy==1.26",
+                "https://example.org/noname.whl", "pkg @ https://example.org/pkg.whl")
+  pins <- .repro_py_manifest_pins(manifest)
+  # the name after "#egg=", not "git"; an address without a name is left out
+  expect_equal(pins$package, c("maad", "scikit-learn", "ruamel-yaml", "numpy", "pkg"))
+  deps <- repro_dependencies_py(c("import sklearn", "import maad", "import numpy", "import ruamel.yaml"),
+                                manifest)
+  expect_equal(deps$ref[deps$package == "scikit-learn"], "scikit_learn==1.0.2")
+  expect_equal(deps$ref[deps$package == "maad"], manifest[1])
+  expect_equal(deps$ref[deps$package == "ruamel.yaml"], "ruamel_yaml==0.17")
+  expect_equal(deps$ref[deps$package == "numpy"], "numpy==1.26")
+})
+
+test_that(".repro_py_local_modules counts a folder as a module only when it is a package or imported through", {
+  # a folder that only has a package's name is no module of the repository
+  expect_setequal(.repro_py_local_modules(
+    list(c("import helper", "import matplotlib.pyplot as plt"), "import numpy as np"),
+    c("matplotlib/main.py", "matplotlib/helper.py")), c("main", "helper"))
+  # imported through: from utils import helpers, import src.utils.helpers
+  expect_setequal(.repro_py_local_modules(list("from utils import helpers", "import numpy"),
+                                          c("run.py", "utils/helpers.py")), c("run", "helpers", "utils"))
+  expect_setequal(.repro_py_local_modules(list("import src.utils.helpers as h", "import numpy"),
+                                          c("run.py", "src\\utils\\helpers.py")),
+                  c("run", "helpers", "src", "utils"))
+  # a package: the folder holds __init__.py
+  expect_setequal(.repro_py_local_modules(list("import mypkg", "from .core import f", "x = 1"),
+                                          c("run.py", "mypkg/__init__.py", "mypkg/core.py")),
+                  c("run", "core", "mypkg"))
+})
+
 test_that("match_reported_output: missing or empty test_id, Inf values, a paper list (U142)", {
   # a missing test_id beside a jamovi residuals row made a site named NA and
   # stopped the call; "" could not be looked up; Inf compared as NA
@@ -2690,6 +2881,36 @@ test_that("an effectsize result is captured, typed as Cohen's d with its interva
   rec <- .r_capture_value(eta, "eta <- eta_squared(m)")
   expect_equal(rec$rows[[1]]$label, "g")
   expect_true("\u03b7\u00b2" %in% names(rec$rows[[1]]$stats))
+})
+
+test_that("summary(lm) is captured with the model's F, degrees of freedom, p and R squared (S-7)", {
+  # only the coefficients were kept, so "F(1, 48) = 7.31, R2 = .132" was not found
+  set.seed(1)
+  d <- data.frame(x = rnorm(50))
+  d$y <- 0.5 * d$x + rnorm(50)
+  s <- summary(lm(y ~ x, d))
+  rec <- .r_capture_value(s, "summary(m)")
+  expect_equal(vapply(rec$rows, function(r) r$label, ""), c("(Intercept)", "x", "Model"))
+  expect_equal(rec$rows[[2]]$stats$Estimate, s$coefficients[["x", "Estimate"]])
+  st <- rec$rows[[3]]$stats
+  expect_equal(names(st), c("F", "df1", "df2", "p", "R-squared", "Adj. R-squared"))
+  expect_equal(c(st$F, st$df1, st$df2), unname(s$fstatistic))
+  expect_equal(st$p, anova(lm(y ~ x, d))[["Pr(>F)"]][1])
+  expect_equal(st[["R-squared"]], s$r.squared)
+  rec$line <- 3L
+  rec$call_text <- "summary(m)"
+  long <- stat_results_long(.r_captures_to_tables(list(rec), source_label = "a.R"), source_file = "a.R")
+  expect_true(all(nzchar(long$stato_iri[long$row_label == "Model"])))
+  tt <- data.frame(paper_id = "p", test_no = 1L, text_id = 1L, sentence = "s")
+  tt$components <- I(list(list(
+    list(name = "F", comp = "=", value = sprintf("%.2f", s$fstatistic[[1]]), df = "(1, 48)", sentence_pos = 1L),
+    list(name = "R2", comp = "=", value = sprintf("%.3f", s$r.squared), df = NA, sentence_pos = 2L),
+    list(name = "p", comp = "<", value = ".01", df = NA, sentence_pos = 3L))))
+  m <- match_reported_output(tt, long)
+  expect_equal(m$n_matched, 5L)
+  # a glm has no F line: its coefficients only, as before
+  g <- .r_capture_value(summary(glm(am ~ wt, binomial, mtcars)), "summary(g)")
+  expect_equal(vapply(g$rows, function(r) r$label, ""), c("(Intercept)", "wt"))
 })
 
 test_that("a value exactly halfway matches both of its correct roundings", {
@@ -3275,6 +3496,30 @@ test_that(".repro_checklist_section leaves function files and tests out of the c
   expect_match(out, "no script in the deposit uses them", fixed = TRUE)
 })
 
+test_that(".repro_checklist_section names the missing package in every form, and says when no script was started", {
+  tb <- data.frame(file_name = "a.R", run_order = 1, outcome = "dependency_unavailable",
+                   not_runnable_reason = NA_character_, unresolved_inputs = NA_character_, setwd_removed = 0)
+  row_for <- function(error, stderr) {
+    rr <- data.frame(file_name = "a.R", outcome = "dependency_unavailable", stderr = stderr, error = error)
+    .repro_checklist_section(tb, rr, install_missing = TRUE)
+  }
+  # the forms .repro_missing_pkg_names() knows, and a message that is only in `error`
+  expect_match(row_for("there is no package called 'ecodeal'", ""), "It needs the R package ecodeal,", fixed = TRUE)
+  expect_match(row_for(NA, "Error: Package `see` required for this function to work.\nExecution halted"),
+               "It needs the R package see,", fixed = TRUE)
+  expect_match(row_for(NA, "Error: The rnaturalearthdata package needs to be installed.\nExecution halted"),
+               "It needs the R package rnaturalearthdata,", fixed = TRUE)
+  expect_match(row_for(NA, "Error in `f()`:\n! The package \"broom.helpers\" (>= 1.20.0) is required.\nExecution halted"),
+               "It needs the R package broom.helpers,", fixed = TRUE)
+  # no script was started: the opening sentence does not say they were run
+  tb2 <- data.frame(file_name = c("a.R", "c.py"), run_order = 1:2, outcome = "skipped_missing_inputs",
+                    not_runnable_reason = NA_character_, unresolved_inputs = c("data.csv", "x.csv"), setwd_removed = 0)
+  rr2 <- data.frame(file_name = tb2$file_name, outcome = tb2$outcome, stderr = NA_character_, error = NA_character_)
+  out <- .repro_checklist_section(tb2, rr2)
+  expect_match(out, "We started none of the paper's 1 R script and 1 Python script", fixed = TRUE)
+  expect_no_match(out, "We ran the paper's", fixed = TRUE)
+})
+
 test_that(".repro_py_parses marks Python 2 code apart from other syntax errors (#568)", {
   skip_if(!nzchar(.repro_find_python()), "needs Python")
   out <- .repro_py_parses(list(ok = "x = 1", py2 = 'print "a"', ex = c("try:", "    x = 1", "except E, e:", "    pass"),
@@ -3450,6 +3695,15 @@ test_that(".run_download_want leaves out media from hosts that send files one by
                                    "https://zenodo.org/records/1"))
   expect_equal(.run_download_want(files), c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE))
   expect_length(.run_download_want(files[0, ]), 0)
+
+  # a Dryad dataset is fetched as one archive however the paper links it:
+  # by its DOI (the usual form) it was not recognised, and its images and
+  # documents were left out
+  dryad <- data.frame(file_name = "figure1.png", file_path = "figure1.png",
+                      repo_url = c("https://doi.org/10.5061/dryad.8sf7m0cjc",
+                                   "https://datadryad.org/stash/dataset/doi:10.5061/dryad.8sf7m0cjc",
+                                   "https://osf.io/abcde", NA))
+  expect_equal(.run_download_want(dryad), c(TRUE, TRUE, FALSE, FALSE))
 })
 
 test_that("code_check fetches what a run needs in its own first download (#568)", {
@@ -4056,9 +4310,15 @@ test_that("repro_run_scripts_py_docker uses the internet when asked (#568)", {
   skip_if_not(isTRUE(docker_ok$ok), "Docker not available")
 
   root <- withr::local_tempdir()
-  writeLines(c("import urllib.request",
-               'd = urllib.request.urlopen("https://cloud.r-project.org/src/contrib/Archive/R6/R6_2.4.0.tar.gz").read()',
-               "print(len(d))"), file.path(root, "d.py"))
+  # Any answer from the server shows the internet is on: CRAN refuses Python's
+  # own name ("Python-urllib/3.12") with 429 when too many use it (#730). With
+  # the network off, the address cannot be looked up, a URLError, not caught.
+  writeLines(c("import urllib.request, urllib.error",
+               "try:",
+               '    d = urllib.request.urlopen("https://cloud.r-project.org/src/contrib/Archive/R6/R6_2.4.0.tar.gz", timeout = 60).read()',
+               "    print(len(d))",
+               "except urllib.error.HTTPError as e:",
+               '    print("the server answered", e.code)'), file.path(root, "d.py"))
   writeLines(c("import sys", "sys.exit(3)"), file.path(root, "e.py"))
   run_tbl <- data.frame(file_name = c("d.py", "e.py"), script_path = file.path(root, c("d.py", "e.py")), run_dir = root)
   off <- repro_run_scripts_py_docker(run_tbl, c("d.py", "e.py"), root, timeout = 120)
@@ -4066,7 +4326,7 @@ test_that("repro_run_scripts_py_docker uses the internet when asked (#568)", {
   on <- repro_run_scripts_py_docker(run_tbl, c("d.py", "e.py"), root, timeout = 120,
                                     net = .repro_download_limits(TRUE))
   # the script's own failure is still a failure
-  expect_equal(on$outcome, c("ran_ok", "errored"))
+  expect_equal(on$outcome, c("ran_ok", "errored"), info = on$error[1])
 })
 
 test_that(".repro_binary_kind tells saved data and other binary files from code (#568)", {
@@ -4173,6 +4433,12 @@ test_that("a script that stopped on a Git LFS pointer stopped on a missing file 
   expect_equal(st, list(a.R = "results.rds"))
   expect_match(.repro_lfs_stopped_text(st), "only as a Git LFS pointer")
   expect_equal(.repro_lfs_stopped(res[2:3, ], root), stats::setNames(list(), character(0)))
+  # the files of the packages installed for the run (in _lib) are not read
+  dir.create(file.path(root, "_lib", "pkg"), recursive = TRUE)
+  file.copy(file.path(root, "data", "results.rds"), file.path(root, "_lib", "pkg", "something.rds"))
+  expect_equal(.repro_lfs_stopped(res[2, ], root), stats::setNames(list(), character(0)))
+  res$error[2] <- "Error in f() : something.rds"
+  expect_equal(.repro_lfs_stopped(res[2, ], root), stats::setNames(list(), character(0)))
 })
 
 test_that(".repro_upgrade_stan puts the vertical bar in _cdf() and _lpdf() calls (#568)", {
@@ -4758,6 +5024,11 @@ test_that("a missing file a script makes under a built name, or in another langu
                              NA), stderr = NA_character_, reason = c("file", NA))
   adv <- paste(.repro_advice(tbl, rr, c("errored", "ran_ok"), mi = data.frame()), collapse = "\n")
   expect_match(adv, "<code>a.R</code> needs <code>fullfit&#95;M2.rds</code>, which <code>b.R</code> makes.", fixed = TRUE)
+  # the module gives the files a script writes as a list column: two or more files
+  tbl_list <- data.frame(file_name = c("a.R", "b.R"))
+  tbl_list$writes <- list(character(0), c("clean.csv", "fullfit_%s.rds"))
+  adv_list <- paste(.repro_advice(tbl_list, rr, c("errored", "ran_ok"), mi = data.frame()), collapse = "\n")
+  expect_match(adv_list, "<code>a.R</code> needs <code>fullfit&#95;M2.rds</code>, which <code>b.R</code> makes.", fixed = TRUE)
   tbl2 <- data.frame(file_name = "a.R", writes = "")
   rr2 <- data.frame(error = "Error in file(file, \"rt\") : cannot open file 'arima_standardised.csv': No such file or directory",
                     stderr = NA_character_, reason = "file")
@@ -4830,4 +5101,101 @@ test_that("a test none of whose values is evidence takes no part in the comparis
   # a power analysis and two bounds take no part; a reliability alpha with an F does
   expect_equal(nrow(m), 1L)
   expect_match(m$reported, "alpha=0.86", fixed = TRUE)
+})
+
+test_that("the per-paper counts and the table by repository count the same scripts (P-12)", {
+  # a Docker failure, an unread file and files that were only inspected are
+  # not scripts with a result of their own in either place
+  tb <- data.frame(
+    repo_name = c("a", "a", "a", "a", "b", "b", "b", "b"),
+    outcome = c("ran_ok", "errored", "docker_failed", "not_read",
+                "ran_ok", "static_defines_functions", "static_empty", "run_by_source"),
+    error = "", stderr = "")
+  expect_equal(.repro_run_counts(tb)$repro_scripts_n, 3)
+  out <- paste(.repro_by_repository(tb), collapse = "\n")
+  # repository a: 2 scripts, 1 ran to the end; repository b: 1 script, 1 ran
+  out <- gsub("[[:space:]]", "", out)
+  expect_match(out, "Scripts=2:1", fixed = TRUE)
+  expect_match(out, '"Rantotheend"=c(1L,1L)', fixed = TRUE)
+})
+
+test_that("repro_install_deps_py notes a pinned version it replaced (P2-16)", {
+  asked <- character(0)
+  local_mocked_bindings(.repro_find_python = function(...) "python")
+  local_mocked_bindings(run = function(command, args, ...) {
+    asked <<- c(asked, args[length(args)])
+    # the pinned version does not install, the current one does
+    list(status = if (grepl("==", args[length(args)], fixed = TRUE)) 1L else 0L, stderr = "no such version")
+  }, .package = "processx")
+  deps <- data.frame(package = c("numpy", "pandas", "nosuch"), source = "pypi",
+                     ref = c("numpy==1.0.0", NA, NA))
+  out <- repro_install_deps_py(deps, lib_dir = withr::local_tempdir())
+  expect_equal(asked, c("numpy==1.0.0", "numpy", "pandas", "nosuch"))
+  expect_equal(out$installed, c(TRUE, TRUE, TRUE))
+  expect_equal(out$version_note,
+               c("the pinned version numpy==1.0.0 could not be installed, so the current one was", "", ""))
+  expect_named(repro_install_deps_py(data.frame(), lib_dir = withr::local_tempdir()),
+               c("package", "source", "installed", "message", "via_archive", "category", "version_note"))
+})
+
+test_that(".repro_install_error_rows gives every package as not installed (P2-16)", {
+  deps <- data.frame(package = c("a", "b"), source = "cran", ref = NA_character_)
+  out <- .repro_install_error_rows(deps, "no Docker")
+  expect_named(out, names(repro_install_deps(NULL, withr::local_tempdir())))
+  expect_equal(out$installed, c(FALSE, FALSE))
+  expect_equal(out$category, c("install_error", "install_error"))
+  expect_match(out$message, "the installation stopped on our side: no Docker", fixed = TRUE)
+})
+
+test_that(".repro_redirect_writes takes a variable for a path only when it is given one (#759)", {
+  # `processed_data <- read.csv("../data/raw.csv")` made processed_data a path
+  # variable, so the data frame in the write call was replaced by the output
+  # path, and the file written held that text
+  code <- c('processed_data <- read.csv("../data/raw.csv")',
+            'processed_data$z <- processed_data$x + processed_data$y',
+            'write.csv(processed_data, "../data/clean.csv", row.names = FALSE)')
+  res <- .repro_redirect_writes(code, "R")
+  expect_equal(res$replacement,
+               'write.csv(processed_data, "{{REPRO_OUTPUT}}clean.csv", row.names = FALSE)')
+  expect_equal(res$target, "../data/clean.csv")
+  # a quoted string or a built path still makes a path variable
+  res <- .repro_redirect_writes(c('out <- "results/a.csv"', 'f <- paste0("results/", id, ".rds")',
+                                  'write.csv(d, out)', 'saveRDS(d, f)'), "R")
+  expect_equal(res$redirected_name, c("out.csv", "f.rds"))
+  expect_true(all(is.na(res$target)))
+  res <- .repro_redirect_writes(c('df = pd.read_csv("../data/raw.csv")', 'df.to_csv("../data/clean.csv")'), "Python")
+  expect_equal(res$replacement, 'to_csv("{{REPRO_OUTPUT}}clean.csv")')
+})
+
+test_that(".repro_write_leaves counts a relative write from the script's folder (#759)", {
+  wr <- .repro_redirect_writes(c('write.csv(d, "../data/clean.csv")', 'write.csv(d, "../../elsewhere.csv")',
+                                 'write.csv(d, "C:/Users/a/x.csv")', 'write.csv(d, "~/x.csv")',
+                                 'write.csv(d, "out/x.csv")', 'ggsave(paste0("../figs/", n, ".png"))',
+                                 'ggsave(paste0("../../figs/", n, ".png"))'), "R")
+  expect_equal(.repro_write_leaves(wr, "code"), c(FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE))
+  expect_equal(.repro_write_leaves(wr, "."), c(TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE))
+  expect_equal(.repro_write_leaves(wr, "a/b"), c(FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE))
+})
+
+test_that("repro_write_scripts keeps a write to ../ inside the package and lists the redirected ones (#759)", {
+  root <- withr::local_tempdir()
+  code <- list(clean.R = c('d <- read.csv("../data/raw.csv")',
+                           'write.csv(d, "../data/clean.csv", row.names = FALSE)',
+                           'write.csv(d, "../../elsewhere.csv")',
+                           'saveRDS(d, "/home/author/d.rds")'))
+  rw <- list(clean.R = repro_rewrite_paths(code$clean.R, "clean.R", NULL))
+  out <- repro_write_scripts(code, rw, NULL, root, writes_in_place = TRUE,
+                             script_paths = "code/clean.R", run_dirs = "code")
+  txt <- readLines(file.path(root, "code", "clean.R"))
+  expect_equal(txt[2], 'write.csv(d, "../data/clean.csv", row.names = FALSE)')
+  expect_equal(txt[3], 'write.csv(d, "../output/elsewhere.csv")')
+  expect_equal(txt[4], 'saveRDS(d, "../output/d.rds")')
+  expect_equal(out$writes_redirected,
+               "../../elsewhere.csv -> ../output/elsewhere.csv; /home/author/d.rds -> ../output/d.rds")
+  rows <- .repro_slash_rows(out)
+  expect_equal(rows$change_type, c("write_redirected", "write_redirected"))
+  expect_equal(rows$detail, c("../../elsewhere.csv -> ../output/elsewhere.csv", "/home/author/d.rds -> ../output/d.rds"))
+  # a write at the top of a package is judged from there
+  out <- repro_write_scripts(code, rw, NULL, root, writes_in_place = TRUE)
+  expect_match(readLines(file.path(root, "clean.R"))[2], 'write.csv(d, "output/clean.csv"', fixed = TRUE)
 })

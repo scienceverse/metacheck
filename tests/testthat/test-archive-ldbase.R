@@ -145,3 +145,37 @@ test_that(".waf_challenge_check recognises a firewall browser check and warns on
   expect_false(.waf_challenge_check(ok, ok$url))
   rm(list = ls(.waf_challenge_warned), envir = .waf_challenge_warned)
 })
+
+test_that("ldbase_info warns and marks a project of which an item page cannot be read (A2-6)", {
+  proj <- xml2::read_html(paste0(
+    "<html><body><h1>Project: P</h1><ul><li class='project-tree-view-item-current'>",
+    "<a href='/datasets/11111111-1111-1111-1111-111111111111'>a</a>",
+    "<a href='/datasets/22222222-2222-2222-2222-222222222222'>b</a></li></ul></body></html>"))
+  item <- xml2::read_html(paste0(
+    "<html><body><h1>Dataset: D1</h1><div class='field--name-field-file-upload'>",
+    "<a href='/system/files/d1.csv'>f</a></div></body></html>"))
+  untitled <- xml2::read_html(paste0(
+    "<html><body><div class='field--name-field-file-upload'>",
+    "<a href='/system/files/d2.csv'>f</a></div></body></html>"))
+  url <- "https://ldbase.org/projects/09609d82-c45f-4442-8c0c-d136191bdc50"
+  withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
+
+  # the second item's page fails
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    .ldbase_get = function(url) if (grepl("projects", url)) proj else
+      if (grepl("1111", url)) item else NULL)
+  expect_warning(x <- ldbase_info(url, cache = TRUE), "1 of 2 items")
+  expect_true(x$files_incomplete)
+  expect_equal(x$files[[1]]$file_name, "d1.csv")
+
+  # the incomplete listing was not stored: the next run reads the pages again;
+  # an item without a title gets a folder named after its address, not "NA"
+  local_mocked_bindings(
+    .ldbase_get = function(url) if (grepl("projects", url)) proj else
+      if (grepl("1111", url)) item else untitled)
+  x <- ldbase_info(url, cache = TRUE)
+  expect_false(x$files_incomplete)
+  expect_equal(x$files[[1]]$file_path,
+               c("D1/d1.csv", "22222222-2222-2222-2222-222222222222/d2.csv"))
+})

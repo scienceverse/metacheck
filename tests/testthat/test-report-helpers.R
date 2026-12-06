@@ -204,6 +204,33 @@ test_that(".report_flagged_bullets", {
   expect_match(bullets[2], "Results", fixed = TRUE)
 })
 
+test_that(".report_find_callout finds a script's output by its title (R-1)", {
+  title <- function(file) sprintf("Output — %s (errored)", file)
+  files <- c("analysis.R", "analysis (1).R", "data[1.R", "a+b.R")
+
+  # the full report writes the title as an attribute, the simple report as a
+  # bold line; a file name with brackets or a plus sign is found in both
+  for (type in c("brief", "simple_brief")) {
+    report_type(type)
+    for (file in files) {
+      chunk <- collapse_section("````\nboom < 1\n````", title = title(file))
+      obs <- .report_find_callout(c("Some prose.", chunk), title(file))
+      expect_equal(obs$title, title(file))
+      expect_equal(obs$body, "<pre>boom &lt; 1</pre>")
+    }
+
+    # two blocks in one string: the block with the asked title is returned
+    both <- paste(collapse_section("````\nFIRST\n````", title = title("a.R")),
+                  collapse_section("````\nSECOND\n````", title = title("b.R")),
+                  sep = "\n")
+    expect_equal(.report_find_callout(both, title("b.R"))$body, "<pre>SECOND</pre>")
+
+    # a title that is not there
+    expect_null(.report_find_callout(both, title("c.R")))
+  }
+  report_type("full")
+})
+
 test_that("scroll_table", {
   expect_true(is.function(metacheck::scroll_table))
   expect_no_error(helplist <- help(scroll_table, metacheck))
@@ -297,6 +324,23 @@ test_that("report_table", {
   obs <- report_table(table, colwidths)
   expect_equal(obs$x$options$columnDefs[[1]]$targets, 1)
   expect_equal(obs$x$options$columnDefs[[1]]$width, "4em")
+
+  # a vector is a table of one column without a name (R-11)
+  expect_no_error(obs <- report_table(LETTERS))
+  expect_equal(obs$x$data[[1]], LETTERS)
+  expect_equal(names(obs$x$data), "")
+
+  # a column name may break at "_"; not in an escaped table, where the tag
+  # was shown as text (R-11)
+  table <- data.frame(a_b = "x")
+  expect_equal(names(report_table(table)$x$data), "a_<wbr>b")
+  expect_equal(names(report_table(table, escape = TRUE)$x$data), "a_b")
+  report_type("simple")
+  expect_match(as.character(report_table(table)), "a_<wbr>b", fixed = TRUE)
+  obs <- as.character(report_table(table, escape = TRUE))
+  expect_false(grepl("wbr", obs, fixed = TRUE))
+  expect_match(as.character(report_table(LETTERS)), "<td style=\"text-align:left;\"> Z </td>", fixed = TRUE)
+  report_type("full")
 })
 
 test_that("report_table in simple mode returns a static table with no JS widget", {
@@ -358,6 +402,22 @@ test_that("report_table in simple mode returns a static table with no JS widget"
     txt
   ))
   expect_equal(lengths(regmatches(txt, gregexpr("<tr>", txt))), max_rows + 1)
+
+  # the option metacheck.report_max_rows raises the cap when set above it
+  # (R-15), and does not lower it when set below
+  withr::local_options(metacheck.report_max_rows = max_rows + 50)
+  txt <- as.character(report_table(huge, maxrows = 10))
+  expect_true(grepl(
+    sprintf("Showing the first %d of %d rows", max_rows + 50, max_rows + 100),
+    txt
+  ))
+  withr::local_options(metacheck.report_max_rows = max_rows + 200)
+  txt <- as.character(report_table(huge, maxrows = 10))
+  expect_false(grepl("Showing the first", txt, fixed = TRUE))
+  expect_equal(lengths(regmatches(txt, gregexpr("<tr>", txt))), max_rows + 101)
+  withr::local_options(metacheck.report_max_rows = 10)
+  txt <- as.character(report_table(huge, maxrows = 10))
+  expect_true(grepl(sprintf("Showing the first %d of", max_rows), txt))
 
   report_type("full")
 })
@@ -527,6 +587,28 @@ test_that("format_ref", {
   bib <- c("help", "me")
   obs <- format_ref(bib)
   expect_equal(obs, bib)
+})
+
+test_that("format_ref's help examples run and format every reference (E-9)", {
+  # the example format_ref(paper$bib$ref[1:2]) gave the text "NULL": a
+  # paper's bib table has no column ref
+  rd <- system.file("man", "format_ref.Rd", package = "metacheck")
+  skip_if(!nzchar(rd), "the help files are only in the source folder")
+  ex <- withr::local_tempfile(fileext = ".R")
+  tools::Rd2ex(rd, ex)
+  env <- new.env(parent = environment())
+  shown <- list()
+  for (e in parse(ex)) {
+    # citation("metacheck") warns when the package is loaded from its folder
+    v <- suppressWarnings(withVisible(eval(e, env)))
+    if (v$visible) shown <- c(shown, list(v$value))
+  }
+  expect_gt(length(shown), 0)
+  for (s in shown) {
+    expect_type(s, "character")
+    expect_false(any(s %in% c("NULL", "")))
+    expect_true(all(grepl("<em>", s)))
+  }
 })
 
 test_that("link(type = 'doi') gives no link for a missing DOI (U8)", {

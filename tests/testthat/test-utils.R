@@ -1,12 +1,10 @@
 test_that(".onLoad", {
   op.defaults <- c(
-    metacheck.verbose = TRUE,
     metacheck.llm_max_calls = 30L,
     metacheck.llm.use = FALSE,
     metacheck.llm.model = "groq",
     metacheck.osf.delay = 0,
-    metacheck.osf.api = "https://api.osf.io/v2",
-    metacheck.osf.api.calls = 0
+    metacheck.osf.api = "https://api.osf.io/v2"
   )
 
   # op.current <- names(op.defaults) |> sapply(getOption)
@@ -94,6 +92,21 @@ test_that(".batch_query", {
   expect_equal(obs[[2]]$status_code, 404)
   expect_equal(obs[[3]]$status_code, 200)
 }, "mock")
+
+test_that(".batch_query goes on after a bad address while web answers are recorded (C-9)", {
+  # in the one-by-one route used for recording, a bad address ended the loop,
+  # so no address after it was asked
+  withr::local_envvar(MOCK_CAPTURE = "TRUE")
+  asked <- character(0)
+  local_mocked_bindings(req_perform = function(req, ...) {
+    asked <<- c(asked, req$url)
+    httr2::response(200)
+  }, .package = "httr2")
+  urls <- c("http://a.example/1", NA, "http://a.example/3")
+  expect_warning(obs <- .batch_query(urls, msg = NULL, delay = 0), "Bad URL")
+  expect_equal(asked, urls[c(1, 3)])
+  expect_equal(vapply(obs, is.null, TRUE), c(FALSE, TRUE, FALSE))
+})
 
 test_that(".batch_query sets a per-request timeout, default and overridden", {
   # Regression test for a real production hang (confirmed live 2026-09-07,
@@ -360,6 +373,14 @@ test_that(".meta_col and its helpers turn a deposit's people and text into one s
   # text without HTML, shortened
   expect_equal(metacheck:::.meta_text("<p>We analysed&nbsp;the   field</p>"), "We analysed the field")
   expect_equal(nchar(metacheck:::.meta_text(strrep("a", 2000), 100)), 100)
+  # a missing value stays missing and is not the text "NA"
+  expect_true(is.na(metacheck:::.meta_text(NA)))
+  expect_true(is.na(metacheck:::.meta_text(list(NA_character_, NA))))
+  expect_equal(metacheck:::.meta_text(c(NA, "a title")), "a title")
+  expect_equal(metacheck:::.meta_text(""), "")
+  expect_equal(metacheck:::.meta_text(list()), "")
+  expect_equal(metacheck:::.meta_col(data.frame(title = c(NA, "T")), "title", metacheck:::.meta_text),
+               c(NA, "T"))
 })
 
 test_that(".lfs_pointer_size() tells a Git LFS pointer from other files (#700)", {

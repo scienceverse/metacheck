@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving
+and Interchange DTD v1.2 20190208//EN" "JATS-archivearticle1.dtd">
+
+<article xmlns:mml="http://www.w3.org/1998/Math/MathML" xmlns:xlink="http://www.w3.org/1999/xlink" dtd-version="1.2" article-type="other">
+
+<front>
+
+
+<article-meta>
+
+
+<title-group>
+<article-title>A Quarto Test Article</article-title>
+</title-group>
+
+<contrib-group>
+<contrib contrib-type="author" corresp="yes">
+<name>
+<surname>Doe</surname>
+<given-names>Jane</given-names>
+</name>
+<string-name>Jane Doe</string-name>
+
+<email>jane.doe@example.edu</email>
+<xref ref-type="aff" rid="aff-1">a</xref>
+<xref ref-type="corresp" rid="cor-1">&#x002A;</xref>
+</contrib>
+<contrib contrib-type="author">
+<name>
+<surname>Smith</surname>
+<given-names>John</given-names>
+</name>
+<string-name>John Smith</string-name>
+
+<xref ref-type="aff" rid="aff-2">b</xref>
+</contrib>
+</contrib-group>
+<aff id="aff-1">
+<institution-wrap>
+<institution>University of Example</institution>
+</institution-wrap>
+
+
+
+
+
+
+
+
+</aff>
+<aff id="aff-2">
+<institution-wrap>
+<institution>Institute of Samples</institution>
+</institution-wrap>
+
+
+
+
+
+
+
+
+</aff>
+<author-notes>
+<corresp id="cor-1">jane.doe@example.edu</corresp>
+</author-notes>
+
+
+
+
+
+
+
+
+
+<history></history>
+
+
+<abstract>
+<p>This is the abstract of the test article. It describes a short study
+used only to verify that metacheck can read a Quarto-rendered document
+correctly, including authors, affiliations and references.</p>
+</abstract>
+<kwd-group kwd-group-type="author">
+<kwd>reproducibility</kwd>
+<kwd>metacheck</kwd>
+<kwd>quarto</kwd>
+</kwd-group>
+
+
+
+
+</article-meta>
+
+</front>
+
+<body>
+<sec id="introduction">
+  <title>Introduction</title>
+  <p>This is a short body paragraph citing prior work
+  (<xref alt="Smith and Doe 2020" rid="ref-smith2020" ref-type="bibr">Smith
+  and Doe 2020</xref>).</p>
+</sec>
+<sec id="results">
+  <title>Results</title>
+  <p>A simple table is shown in
+  <xref alt="Table 1" rid="tbl-results">Table 1</xref>.</p>
+  <fig id="tbl-results">
+    <caption><p>Table 1: Example results</p></caption>
+    <table-wrap>
+      <table>
+        <thead>
+          <tr>
+            <th>Condition</th>
+            <th>Mean</th>
+            <th>SD</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>A</td>
+            <td>1.23</td>
+            <td>0.4</td>
+          </tr>
+          <tr>
+            <td>B</td>
+            <td>2.34</td>
+            <td>0.5</td>
+          </tr>
+        </tbody>
+      </table>
+    </table-wrap>
+  </fig>
+  <p>The quadratic formula is:</p>
+  <p><styled-content id="eq-quad"><disp-formula><alternatives>
+  <tex-math><![CDATA[
+  x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+   \qquad(1)]]></tex-math>
+  <mml:math display="block" xmlns:mml="http://www.w3.org/1998/Math/MathML"><mml:mrow><mml:mi>x</mml:mi><mml:mo>=</mml:mo><mml:mfrac><mml:mrow><mml:mi>&#8722;</mml:mi><mml:mi>b</mml:mi><mml:mo>&#177;</mml:mo><mml:msqrt><mml:mrow><mml:msup><mml:mi>b</mml:mi><mml:mn>2</mml:mn></mml:msup><mml:mo>&#8722;</mml:mo><mml:mn>4</mml:mn><mml:mi>a</mml:mi><mml:mi>c</mml:mi></mml:mrow></mml:msqrt></mml:mrow><mml:mrow><mml:mn>2</mml:mn><mml:mi>a</mml:mi></mml:mrow></mml:mfrac><mml:mspace width="2.0em"></mml:mspace><mml:mo stretchy="false" form="prefix">(</mml:mo><mml:mn>1</mml:mn><mml:mo stretchy="false" form="postfix">)</mml:mo></mml:mrow></mml:math></alternatives></disp-formula></styled-content></p>
+</sec>
+</body>
+
+<back>
+<ref-list>
+  <title>References</title>
+  <ref id="ref-smith2020">
+    <element-citation publication-type="article-journal">
+      <person-group person-group-type="author">
+        <name><surname>Smith</surname><given-names>Jane</given-names></name>
+        <name><surname>Doe</surname><given-names>John</given-names></name>
+      </person-group>
+      <article-title>A foundational study</article-title>
+      <source>Journal of Examples</source>
+      <year iso-8601-date="2020">2020</year>
+      <volume>12</volume>
+      <pub-id pub-id-type="doi">10.1234/example.2020.001</pub-id>
+      <fpage>1</fpage>
+      <lpage>10</lpage>
+    </element-citation>
+  </ref>
+</ref-list>
+</back>
+
+
+</article>

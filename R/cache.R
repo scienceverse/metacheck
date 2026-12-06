@@ -40,6 +40,39 @@
   normalizePath(dir, winslash = "/", mustWork = FALSE)
 }
 
+# A cache of one .rds file per entry in a folder: the read, write and clear
+# steps that the zip-listing cache, the repository-listing cache and the
+# LLM-response cache share (each had its own copy).
+#
+# Read the entry stored at `path`, or NULL on a miss / unreadable file.
+.cache_rds_get <- function(path) {
+  if (!file.exists(path)) return(NULL)
+  tryCatch(readRDS(path), error = function(e) NULL)
+}
+
+# Write `value` as the entry at `path`. The entry is written to a temporary
+# file and renamed into place, so an interrupted write leaves no partial
+# entry (only the zip-listing cache did this; the other two could leave a
+# broken entry). Write failures are swallowed (a caching miss is never worse
+# than the uncached behaviour).
+.cache_rds_put <- function(path, value) {
+  dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
+  tmp <- sub("\\.rds$", paste0(".tmp", Sys.getpid(), ".rds"), path)
+  tryCatch({
+    saveRDS(value, tmp)
+    if (!file.rename(tmp, path)) unlink(tmp)
+  }, error = function(e) unlink(tmp))
+  invisible(value)
+}
+
+# Remove every entry in the cache folder `dir`. Returns the number removed,
+# invisibly.
+.cache_rds_clear <- function(dir) {
+  files <- list.files(dir, pattern = "\\.rds$", full.names = TRUE)
+  if (length(files)) unlink(files)
+  invisible(length(files))
+}
+
 # Total size (bytes) of a cache dir's contents.
 .metacheck_dir_size <- function(dir) {
   if (!dir.exists(dir)) return(0)
@@ -51,14 +84,16 @@
 
 #' Show where metacheck's caches live and how big they are
 #'
-#' Prints the location and size of all three on-disk caches — the downloaded
+#' Prints the location and size of all four on-disk caches — the downloaded
 #' repository-FILE cache, the repository-LISTING cache (dataset/record
-#' metadata, off by default -- see [repo_info_cache_clear()]), and the LLM-response
-#' cache — so they are never hidden. Files are kept between sessions only when
+#' metadata, off by default -- see [repo_info_cache_clear()]), the LLM-response
+#' cache, and the METADATA cache (a description of each repository's files,
+#' see [metadata_cache_dir()]) — so they are never hidden. Files are kept
+#' between sessions only when
 #' you ask for it (`cache = TRUE` in a module, or `llm_cache(TRUE)`); each
 #' lasting cache then sits in a folder in the current working directory
-#' (`.metacheck_repo_cache`, `.metacheck_repo_info_cache`, and
-#' `.metacheck_llm_cache`); relocate all three with
+#' (`.metacheck_repo_cache`, `.metacheck_repo_info_cache`,
+#' `.metacheck_llm_cache` and `.metacheck_metadata`); relocate all four with
 #' `options(metacheck.cache.dir = "/some/path")`. While [llm_cache()] is
 #' `FALSE`, the LLM row shows this session's temporary folder.
 #'
@@ -72,12 +107,14 @@ metacheck_cache_info <- function() {
   repo_dir <- .repo_cache_dir()
   info_dir <- .repo_info_cache_dir()
   llm_dir  <- .llm_cache_dir()
+  meta_dir <- .metadata_cache_dir()
   info <- data.frame(
-    cache   = c("repo_files", "repo_info", "llm"),
-    path    = c(repo_dir, info_dir, llm_dir),
+    cache   = c("repo_files", "repo_info", "llm", "metadata"),
+    path    = c(repo_dir, info_dir, llm_dir, meta_dir),
     size_mb = round(c(.metacheck_dir_size(repo_dir),
                       .metacheck_dir_size(info_dir),
-                      .metacheck_dir_size(llm_dir)) / 1024^2, 1),
+                      .metacheck_dir_size(llm_dir),
+                      .metacheck_dir_size(meta_dir)) / 1024^2, 1),
     stringsAsFactors = FALSE)
   message("metacheck caches:")
   for (i in seq_len(nrow(info)))

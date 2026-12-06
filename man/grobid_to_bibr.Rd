@@ -20,17 +20,19 @@ working directory unless you ask for it}
 
 \item{crossref_lookup}{whether to look up references in crossref}
 
-\item{schema_version}{NULL (the default) converts as before; "12.0" makes
-a paper in bibr export schema 12.x form and saves a bibr 12.0 file (see
-\code{\link[=paper_write]{paper_write()}}). Its source is the PDF Grobid read when it is next to
-the XML (published.pdf for published.pdf.tei.xml or published.xml), else
-the XML file.}
+\item{schema_version}{NULL or "12.0", which mean the same: the paper is
+in bibr export schema 12.x form (see \code{\link[=paper_write]{paper_write()}}). Its source is the
+PDF Grobid read when it is next to the XML (published.pdf for
+published.pdf.tei.xml or published.xml), else the XML file.}
 }
 \value{
 a paper object
 }
 \description{
-Convert Grobid TEI XML file to bibr format
+The paper is in bibr export schema 12.x form, with the same tables and
+columns as a paper read from a publisher's XML, and is saved as a bibr
+12.0 file. A publisher's full-text XML (JATS, Elsevier) is converted as
+\code{\link[=read]{read()}} reads it.
 }
 \examples{
 # NULL returns the paper instead of writing a JSON file

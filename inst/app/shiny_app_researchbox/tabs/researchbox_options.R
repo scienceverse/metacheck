@@ -26,7 +26,8 @@ researchbox_options_tab <- tabItem(
       value = FALSE
     ),
 
-    textInput(
+    # only on the user's own computer; see is_local in the server function
+    if (Sys.getenv("SHINY_PORT") == "") textInput(
       "local_path",
       "Optionally add files from a local folder alongside the ResearchBox (e.g. files not stored on ResearchBox)",
       value = "",

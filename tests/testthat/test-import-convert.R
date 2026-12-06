@@ -39,8 +39,8 @@ test_that("XML-grobid", {
   paper <- read(obs)
   expect_true(paper_validate(paper))
 
-  # no bib_match unless crossref_lookup = TRUE
-  expect_disjoint("bib_match", names(paper))
+  # no bib_match rows unless crossref_lookup = TRUE
+  expect_equal(nrow(paper$bib_match), 0)
 })
 
 test_that("XML-crossref", {

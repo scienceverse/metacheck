@@ -70,3 +70,46 @@ test_that("ckan_links finds dataset links and DOIs of CKAN portals", local({
   expect_equal(nrow(none), 0)
   expect_true(all(c("paper_id", "href") %in% names(none)))
 }))
+
+test_that("ckan_info, cran_info and icpsr_info return a table of links with the records joined (A1-19c)", local({
+  # they returned one row per distinct link, without the table's other
+  # columns; the other *_info() functions return the table they were given
+  json <- function(x) httr2::response(200L, headers = list(`Content-Type` = "application/json"),
+                                      body = charToRaw(jsonlite::toJSON(x, auto_unbox = TRUE)))
+  testthat::local_mocked_bindings(
+    .batch_query = function(urls, ...) lapply(urls, function(u) {
+      if (grepl("package_show", u)) return(json(list(result = list(title = "A CKAN dataset"))))
+      json(list(data = list(attributes = list(titles = list(list(title = "An ICPSR deposit"))))))
+    }),
+    .seq_get = function(url) '{"Package":"Reol","Title":"A CRAN package"}')
+  cases <- list(
+    ckan_info = c("https://data.cnra.ca.gov/dataset/statewide-crop-mapping", "A CKAN dataset", ".ckan"),
+    cran_info = c("https://CRAN.R-project.org/package=Reol", "A CRAN package", ".cran"),
+    icpsr_info = c("https://doi.org/10.3886/E195681V1", "An ICPSR deposit", ".icpsr"))
+  for (f in names(cases)) {
+    u <- cases[[f]][[1]]; title <- cases[[f]][[2]]; suffix <- cases[[f]][[3]]
+    tb <- data.frame(text_id = 1:4, link = c(u, NA, u, ""), note = letters[1:4])
+    info <- get(f)(tb, id_col = "link")
+    # one row per row of the table, its columns kept and first
+    expect_equal(nrow(info), 4, label = f)
+    expect_equal(names(info)[1:3], names(tb), label = f)
+    expect_equal(info$note, tb$note, label = f)
+    expect_equal(info$title, c(title, NA, title, NA), label = f)
+    expect_equal(info$error, rep(NA_character_, 4), label = f)
+    # by number, and a column the table already has gets the suffix
+    tb2 <- data.frame(link = u, title = "the paper's own")
+    info <- get(f)(tb2, id_col = 1)
+    expect_equal(info$title, "the paper's own", label = f)
+    expect_equal(info[[paste0("title", suffix)]], title, label = f)
+    # a table without a link to look up keeps its rows, with empty records
+    info <- get(f)(data.frame(link = c(NA, ""), n = 1:2))
+    expect_equal(nrow(info), 2, label = f)
+    expect_true(all(c("title", "error") %in% names(info)), label = f)
+    expect_true(all(is.na(info$title)), label = f)
+    # a vector gives one row per distinct link, as before
+    info <- get(f)(c(u, NA, u, ""))
+    expect_equal(nrow(info), 1, label = f)
+    expect_equal(info[[1]], u, label = f)
+    expect_equal(nrow(get(f)(character(0))), 0, label = f)
+  }
+}))

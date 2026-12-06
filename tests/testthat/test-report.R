@@ -32,6 +32,13 @@ test_that("errors", {
   expect_no_error(rep <- report(paper, modules, output_file, ok_output_format))
   save_path <- attr(rep, "save_path")
   expect_equal(save_path, output_file)
+
+  # checking the path leaves an existing file as it was (R-2)
+  kept <- withr::local_tempfile(fileext = ".html")
+  writeLines("an older report", kept)
+  expect_error(report(bad_paper, modules, kept, "html"),
+               "The paper argument must be a paper object")
+  expect_equal(readLines(kept), "an older report")
 })
 
 test_that("rendering error", {
@@ -48,6 +55,8 @@ test_that("rendering error", {
   exp <- sub("html$", "qmd", output_file)
   save_path <- attr(rep, "save_path")
   expect_equal(save_path, exp)
+  # no file is left at the place of the report that was not made (R-2)
+  expect_false(file.exists(output_file))
   # browseURL(report_file)
 })
 
@@ -526,6 +535,25 @@ test_that("a paper without a title or DOI keeps the whole report header (#497)",
     expect_true(any(grepl("<style", txt, fixed = TRUE)))
     # the full (Quarto) template is what makes the report self-contained
     if (type == "full") expect_true(any(grepl("embed-resources", txt, fixed = TRUE)))
+  }
+})
+
+test_that("a backslash or quotation mark in the title keeps the report header readable (R-4)", {
+  # only the quotation mark was escaped, so "\sigma" in a title gave a header
+  # that could not be read ("found unknown escape character") and the full
+  # and simple reports were not rendered
+  skip_if_not_installed("yaml")
+  llm_use(FALSE)
+  paper <- demopaper()
+  paper$info$title <- "Effects of \\sigma on \"x\""
+
+  for (type in c("full", "simple")) {
+    output_file <- withr::local_tempfile(fileext = ".qmd")
+    report(paper, "marginal", output_file, "qmd", report_type = type)
+    txt <- readLines(output_file, warn = FALSE)
+    header <- txt[2:(which(txt == "---")[[2]] - 1)]
+    expect_no_error(yaml <- yaml::yaml.load(paste(header, collapse = "\n")))
+    expect_equal(yaml$subtitle, paper$info$title)
   }
 })
 

@@ -23,7 +23,10 @@ a data frame with one row per link: \code{ldbase_url}, \code{ldbase_page}
 (the resolved page), \code{ldbase_type}, \code{title}, \code{doi}, \code{license} (the
 licence of the item, or every distinct licence of a project's items
 joined by "; "), a list-column \code{files} (a data frame per link with
-\code{file_name}, \code{file_path}, \code{file_url}, \code{item_type}, \code{item_url}) and
+\code{file_name}, \code{file_path}, \code{file_url}, \code{item_type}, \code{item_url}),
+\code{files_incomplete} (\code{TRUE} when the page of one or more items of a
+project could not be read, so their files are missing from \code{files};
+absent for a link that could not be listed at all) and
 \code{error} (NA, or why the link could not be listed)
 }
 \description{

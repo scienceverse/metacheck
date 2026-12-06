@@ -30,8 +30,14 @@
   for (i in seq_len(nrow(partial))) {
     n <- partial$files_listed[i] %||% NA
     refused <- identical(partial$reason[i] %||% NA_character_, "refused by the OSF")
+    # a host other than the OSF that could not list every file (Dryad, LDbase)
+    incomplete <- identical(partial$reason[i] %||% NA_character_, "listing incomplete")
     .cap_report(sprintf(
-      if (refused)
+      if (incomplete)
+        paste0("Repository %s was listed only in part%s: the host could not list ",
+               "every file, so the files it did not list are not downloaded. ",
+               "Run the check again later.")
+      else if (refused)
         paste0("Repository %s was listed only in part%s: the OSF refused part of ",
                "the listing, also when asked again, so files in the folders it ",
                "refused are not downloaded. Run the check again later.")

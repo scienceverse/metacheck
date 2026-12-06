@@ -93,7 +93,7 @@ dataone_links <- function(paper) {
   doi_prefixes <- stats::na.omit(doi_prefixes)
   doi_regex <- paste(gsub("\\.", "\\\\.", doi_prefixes), collapse = "|")
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(paste0(host_regex, "|", doi_regex), href, ignore.case = TRUE))
 
   # KNB's own real landing pages use a "#view/doi:..." fragment, not a
@@ -210,6 +210,12 @@ dataone_links <- function(paper) {
   NA_character_
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.dataone_info_cols <- c(
+  title = "character", doi = "character", publication_date = "character",
+  authors = "list", license = "character", files = "list")
+
 #' Retrieve info from DataONE by URL
 #'
 #' @param dataone_url a DataONE URL or DOI, or a table containing them (e.g.,
@@ -222,6 +228,8 @@ dataone_links <- function(paper) {
 #'   host's API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -236,89 +244,28 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(dataone_url)) {
-    table <- dataone_url
-    table$dataone_url <- table[[id_col]]
-    # A caller passing dataone_links()'s own output back in (the documented,
-    # normal usage) already has dataone_host/dataone_pid columns of its
-    # own; ids below recomputes both independently, and left joining ids
-    # onto a table that already has those names produces .x/.y-suffixed
-    # duplicates instead of plain columns -- silently breaking the SECOND
-    # join further down (by = c("dataone_host", "dataone_pid")), which
-    # then errors with "must be present in the data" only when a dataset
-    # isn't found (confirmed live 2026-09-19). Dropped here so ids's own
-    # recomputed values are always what flows through, never stale/
-    # duplicated ones. Same fix applied identically across every
-    # archive-*.R file sharing this table/ids/left_join shape (dataverse,
-    # dryad, figshare, mendeley, reshare, zenodo).
-    table$dataone_host <- NULL
-    table$dataone_pid <- NULL
-  } else {
-    raw_urls <- unique(dataone_url) |> stats::na.omit()
-    table <- data.frame(dataone_url = raw_urls)
-  }
-
-  ids <- data.frame(
-    dataone_url = table$dataone_url,
-    dataone_host = .dataone_host(table$dataone_url),
-    dataone_pid = .dataone_pid(table$dataone_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$dataone_url), , drop = FALSE]
-  valid <- ids[!is.na(ids$dataone_host) & !is.na(ids$dataone_pid), , drop = FALSE] |> unique()
-  # one fetch per dataset: unique on the URL too, two URLs for one dataset
-  # fetched it twice, and the join below then gave each URL two rows (U35)
-  valid <- valid[!duplicated(valid[, c("dataone_host", "dataone_pid")]), , drop = FALSE]
-
-  if (nrow(valid) == 0) {
-    ("No valid DataONE links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "dataone_url"))
-  }
-
-  # A host that could not be resolved (a real DataONE citation this package
-  # does not have a verified host entry for -- see the file-level note in
-  # archive-dataone.R) gets no online() pre-flight of its own since there is
-  # no host to check; it simply never produces a row here.
-  if (!online("dataone.org")) {
-    stop("dataone.org seems to be offline")
-  }
-
-  paste0(
-    "Starting DataONE retrieval for ",
-    nrow(valid), " dataset",
-    ifelse(nrow(valid) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", nrow(valid))
-  for (i in seq_len(nrow(valid))) {
-    host <- valid$dataone_host[[i]]
-    pid <- valid$dataone_pid[[i]]
-    ckey <- paste(host, pid)
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("dataone", ckey) else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .dataone_info(pid, host = host, pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("dataone", ckey, id_info[[i]])
-    }
-  }
-
-  info <- do.call(dplyr::bind_rows, id_info)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "dataone_url") |>
-    dplyr::left_join(info, by = c("dataone_host", "dataone_pid"), suffix = c("", ".dataone"))
-
-  paste0("...DataONE retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  # one fetch per dataset: two URLs for one dataset fetched it twice, and the
+  # join then gave each URL two rows (U35)
+  .repo_info_table(
+    dataone_url, id_col, url_col = "dataone_url",
+    id_name = c("dataone_host", "dataone_pid"),
+    id_fun = function(urls) data.frame(.dataone_host(urls), .dataone_pid(urls)),
+    fetch = function(host, pid, pb) .dataone_info(pid, host = host, pb = pb),
+    label = "DataONE", unit = "dataset",
+    cache = cache, pb = pb, cache_host = "dataone", as_text = FALSE,
+    # A host that could not be resolved (a real DataONE citation this package
+    # does not have a verified host entry for -- see the file-level note in
+    # archive-dataone.R) gets no online() pre-flight of its own since there is
+    # no host to check; it simply never produces a row here.
+    # The hosts that are asked are checked, not dataone.org, which is none of
+    # them.
+    check = function(valid) {
+      if (!.any_host_online(valid$dataone_host)) {
+        stop(paste(unique(valid$dataone_host), collapse = ", "), " seems to be offline")
+      }
+    },
+    key = function(host, pid) paste(host, pid),
+    cols = .dataone_info_cols)
 }
 
 # One file's byte size via a HEAD request against its own object/<pid>
@@ -371,16 +318,9 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   url <- paste0("https://", host, api_base, "query/solr/?q=",
                 utils::URLencode(q, reserved = TRUE),
                 "&fl=id,fileName,size&rows=1000&wt=json")
-  rec <- tryCatch({
-    resp <- httr2::request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_timeout(30) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    # KNB labels this reply text/json, which resp_body_json() refuses by default
-    # (checked live 2026-10-31); without check_type every query counted as failed.
-    if (httr2::resp_status(resp) != 200) NULL else httr2::resp_body_json(resp, check_type = FALSE)
-  }, error = \(e) NULL)
+  # KNB labels this reply text/json, which resp_body_json() refuses by default
+  # (checked live 2026-10-31); without check_type every query counted as failed.
+  rec <- .json_get(url, plain = TRUE, timeout = 30, check_type = FALSE)
 
   docs <- rec$response$docs
   if (!is.list(docs) || length(docs) == 0) return(numeric(0))
@@ -475,15 +415,15 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     return(obj)
   }
 
-  title <- xml2::xml_text(xml2::xml_find_first(doc, ".//*[local-name()='title']"))
-  creators <- xml2::xml_find_all(doc, ".//*[local-name()='creator']")
+  title <- xml2::xml_text(.xml_first(doc, ".//*[local-name()='title']"))
+  creators <- .xml_all(doc, ".//*[local-name()='creator']")
   # %empty_or% (not %||%) because a name part can come back as a length-zero
   # value rather than NULL; vapply(..., character(1)) requires exactly
   # length 1 from every call.
   # a missing name part is NA, which %empty_or% does not replace, so a
   # surname-only creator was "NA Smith" (U40)
   name_part <- function(cr, part) {
-    v <- xml2::xml_text(xml2::xml_find_first(cr, sprintf(".//*[local-name()='%s']", part)))
+    v <- xml2::xml_text(.xml_first(cr, sprintf(".//*[local-name()='%s']", part)))
     if (length(v) == 0 || is.na(v)) "" else trimws(v)
   }
   authors <- vapply(creators, function(cr) {
@@ -494,8 +434,8 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     if (nzchar(full)) full else if (nzchar(org)) org else NA_character_
   }, character(1))
 
-  pub_date <- xml2::xml_text(xml2::xml_find_first(doc, ".//*[local-name()='pubDate']"))
-  license  <- xml2::xml_text(xml2::xml_find_first(doc, ".//*[local-name()='intellectualRights']"))
+  pub_date <- xml2::xml_text(.xml_first(doc, ".//*[local-name()='pubDate']"))
+  license  <- xml2::xml_text(.xml_first(doc, ".//*[local-name()='intellectualRights']"))
 
   obj$title <-            title %empty_or% NA_character_
   obj$doi <-              pid
@@ -516,17 +456,17 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   # file-level note in archive-dataone.R). Every verified host serves its own
   # objects at the same "<api_base>object/<pid>" path the metadata document
   # itself just came from, so that is used for file_url instead.
-  entities <- xml2::xml_find_all(
+  entities <- .xml_all(
     doc,
     ".//*[local-name()='dataTable' or local-name()='otherEntity' or
           local-name()='spatialVector' or local-name()='spatialRaster']"
   )
   files <- lapply(entities, function(e) {
-    p <- xml2::xml_find_first(e, ".//*[local-name()='physical']")
+    p <- .xml_first(e, ".//*[local-name()='physical']")
     if (!is.na(p)) {
-      name <- xml2::xml_text(xml2::xml_find_first(p, ".//*[local-name()='objectName']"))
-      size <- xml2::xml_text(xml2::xml_find_first(p, ".//*[local-name()='size']"))
-      url  <- xml2::xml_text(xml2::xml_find_first(p, ".//*[local-name()='url']"))
+      name <- xml2::xml_text(.xml_first(p, ".//*[local-name()='objectName']"))
+      size <- xml2::xml_text(.xml_first(p, ".//*[local-name()='size']"))
+      url  <- xml2::xml_text(.xml_first(p, ".//*[local-name()='url']"))
       # A PID can hold slashes, so in a .../resolve/<pid> URL all of what follows
       # counts: verified live 2026-10-31 on data.piscoweb.org, where
       # doi:10.6085/AA/marine_ltm.21.1 is found and marine_ltm.21.1 gives 404.
@@ -550,7 +490,7 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     # SHA1-looking id on records that DO have <physical>, seen on the same
     # host) is NOT a resolvable object PID -- confirmed live to 404 -- so it
     # is left as no file_url rather than guessed at.
-    name <- xml2::xml_text(xml2::xml_find_first(e, ".//*[local-name()='entityName']"))
+    name <- xml2::xml_text(.xml_first(e, ".//*[local-name()='entityName']"))
     raw_id <- xml2::xml_attr(e, "id") %empty_or% NA_character_
     pid <- if (!is.na(raw_id) && grepl("^urn-uuid-", raw_id, perl = TRUE)) {
       sub("^urn-uuid-", "urn:uuid:", raw_id)
@@ -577,7 +517,7 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   # blank was never looked up before either, and its pid comes from a URL
   # (still percent-encoded) rather than from a node-local id.
   no_physical <- vapply(entities, \(e) {
-    is.na(xml2::xml_find_first(e, ".//*[local-name()='physical']"))
+    is.na(.xml_first(e, ".//*[local-name()='physical']"))
   }, logical(1))
   no_id <- vapply(files, \(f) is.na(f$pid), logical(1))
   need <- which(no_physical | no_id)

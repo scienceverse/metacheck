@@ -452,14 +452,8 @@
   # NULL = the lookup itself failed (network error, unreadable reply): not
   # memoised, so a later call can try again. A readable reply -- with or
   # without a URL in it -- is a definite answer and is memoised.
-  rec <- tryCatch({
-    resp <- httr2::request(paste0("https://doi.org/api/handles/",
-                                  utils::URLencode(doi), "?type=URL")) |>
-      httr2::req_timeout(30) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    httr2::resp_body_json(resp)
-  }, error = \(e) NULL)
+  rec <- .json_get(paste0("https://doi.org/api/handles/", utils::URLencode(doi), "?type=URL"),
+                   get = "body", plain = TRUE, timeout = 30, accept = FALSE)
 
   urls <- vapply(rec$values %||% list(), \(v) {
     if (identical(v$type, "URL")) as.character(v$data$value %empty_or% NA_character_)
@@ -498,7 +492,7 @@
 dataverse_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(.dataverse_host_regex(), href, ignore.case = TRUE))
 
   # A bare mention (no scheme, e.g. "dataverse.harvard.edu/dataset.xhtml?...")
@@ -637,6 +631,14 @@ dataverse_links <- function(paper) {
   data.frame(host = host, doi = doi, stringsAsFactors = FALSE)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.dataverse_info_cols <- c(
+  title = "character", doi = "character", publication_date = "character",
+  updated_date = "character", authors = "list", orcids = "character",
+  description = "character", related = "character", license = "character",
+  files = "list")
+
 #' Retrieve info from Dataverse by URL
 #'
 #' @param dataverse_url a Dataverse dataset URL (or DOI, if `host` is also
@@ -650,6 +652,8 @@ dataverse_links <- function(paper) {
 #'   installation's API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -665,91 +669,32 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(dataverse_url)) {
-    table <- dataverse_url
-    table$dataverse_url <- table[[id_col]]
-    # A caller passing dataverse_links()'s own output back in (the
-    # documented, normal usage) already has dataverse_host/dataverse_doi
-    # columns of its own; ids below recomputes both independently, and
-    # left joining ids onto a table that already has those names produces
-    # .x/.y-suffixed duplicates instead of plain columns -- silently
-    # breaking the SECOND join further down (by = c("dataverse_host",
-    # "dataverse_doi")), which then errors with "must be present in the
-    # data" only when a dataset isn't found (confirmed live 2026-09-19).
-    # Dropped here so ids's own recomputed values are always what flows
-    # through, never stale/duplicated ones. Same fix applied identically
-    # across every archive-*.R file sharing this table/ids/left_join shape
-    # (4tu, dataone, dryad, figshare, mendeley, reshare, zenodo).
-    table$dataverse_host <- NULL
-    table$dataverse_doi <- NULL
-  } else {
-    raw_urls <- unique(dataverse_url) |> stats::na.omit()
-    table <- data.frame(dataverse_url = raw_urls)
-  }
-
-  parsed <- .dataverse_parse(table$dataverse_url)
-  ids <- data.frame(
-    dataverse_url = table$dataverse_url,
-    dataverse_host = parsed$host,
-    dataverse_doi = parsed$doi
-  ) |> unique()
-  ids <- ids[!is.na(ids$dataverse_url), , drop = FALSE]
-  valid <- ids[!is.na(ids$dataverse_host) & !is.na(ids$dataverse_doi), , drop = FALSE]
-  # One query per DATASET, not per url: dataverse_links() routinely returns
-  # two different urls for one dataset -- the dataset.xhtml link itself plus
-  # the bare DOI its own other_dv_doi pattern finds INSIDE that same link --
-  # and `ids` (unique on url, host and doi together) keeps both, so the loop
-  # below fetched the same dataset JSON twice (measured 2026-10-13 on Harvard
-  # doi:10.7910/DVN/SVVULN). The join further down is keyed on (host, doi)
-  # alone, so every url still receives the one result.
-  valid <- valid[!duplicated(valid[, c("dataverse_host", "dataverse_doi")]), , drop = FALSE]
-
-  if (nrow(valid) == 0) {
-    ("No valid Dataverse links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "dataverse_url"))
-  }
-
-  if (!online(valid$dataverse_host[[1]])) {
-    stop(valid$dataverse_host[[1]], " seems to be offline")
-  }
-
-  paste0(
-    "Starting Dataverse retrieval for ",
-    nrow(valid), " dataset",
-    ifelse(nrow(valid) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", nrow(valid))
-  for (i in seq_len(nrow(valid))) {
-    # Dataverse has no single host (see this file's own top-of-file
-    # comment), so the cache key must include the installation, not just
-    # the DOI -- the same DOI-shaped string is meaningless without it.
-    ckey <- paste(valid$dataverse_host[[i]], valid$dataverse_doi[[i]])
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("dataverse", ckey, need = "related") else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .dataverse_info(valid$dataverse_host[[i]], valid$dataverse_doi[[i]], pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("dataverse", ckey, id_info[[i]])
-    }
-  }
-
-  info <- do.call(dplyr::bind_rows, id_info)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "dataverse_url") |>
-    dplyr::left_join(info, by = c("dataverse_host", "dataverse_doi"), suffix = c("", ".dataverse"))
-
-  paste0("...Dataverse retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  # The identifiers are the installation and the DOI together: Dataverse has
+  # no single host (see this file's own top-of-file comment), so the same
+  # DOI-shaped string is meaningless without the installation, also as the
+  # name a record is stored under. One query is made per DATASET, not per
+  # url: dataverse_links() routinely returns two different urls for one
+  # dataset -- the dataset.xhtml link itself plus the bare DOI its own
+  # other_dv_doi pattern finds INSIDE that same link (measured 2026-10-13 on
+  # Harvard doi:10.7910/DVN/SVVULN); every url still receives the one result.
+  .repo_info_table(
+    dataverse_url, id_col, url_col = "dataverse_url",
+    id_name = c("dataverse_host", "dataverse_doi"),
+    id_fun = function(urls) {
+      parsed <- .dataverse_parse(urls)
+      data.frame(parsed$host, parsed$doi)
+    },
+    fetch = .dataverse_info, label = "Dataverse", unit = "dataset",
+    cache = cache, pb = pb, cache_host = "dataverse", need = "related", as_text = FALSE,
+    # Only the first link's host was checked: with that host unreachable the
+    # whole call stopped, although the other hosts could be read.
+    check = function(valid) {
+      if (!.any_host_online(valid$dataverse_host)) {
+        stop(paste(unique(valid$dataverse_host), collapse = ", "), " seems to be offline")
+      }
+    },
+    key = function(host, doi) paste(host, doi),
+    cols = .dataverse_info_cols)
 }
 
 #' Retrieve info from one Dataverse dataset
@@ -928,6 +873,9 @@ dataverse_pat <- function(host, pat = NULL) {
 # own code reads, and keeps an SPSS file's value labels. Its name is the
 # listed name with the original's extension (originalFileName as a fallback),
 # its size originalFileSize.
+# `path` is the name with the folder Dataverse lists the file in
+# (directoryLabel) before it, so two files with one name in different folders
+# are written to different places; `name` stays the bare name.
 .dataverse_file_entry <- function(x, host) {
   df <- x$dataFile %||% list()
   name <- x$label %empty_or% df$filename %empty_or% NA_character_
@@ -948,7 +896,8 @@ dataverse_pat <- function(host, pat = NULL) {
     size <- as.numeric(df$originalFileSize %empty_or% NA_real_)
     url <- paste0(url, "?format=original")
   }
-  list(name = name, size = size, url = url)
+  path <- .repo_file_path(name, x$directoryLabel %empty_or% "")
+  list(name = name, path = path, size = size, url = url)
 }
 
 #' Download all files from a Dataverse dataset
@@ -1095,7 +1044,7 @@ dataverse_file_download <- function(host, doi,
     fe <- .dataverse_file_entry(x, host)
     dplyr::tibble(
       id       = as.character(df$id %empty_or% NA_character_),
-      key      = fe$name,
+      key      = fe$path,
       size     = fe$size,
       checksum = (df$checksum$value %empty_or% NA_character_),
       checksum_type = tolower(df$checksum$type %empty_or% NA_character_),
@@ -1178,10 +1127,10 @@ dataverse_file_download <- function(host, doi,
         list(what = _) |>
         pb$tick(0, tokens = _)
       got <- tryCatch(
-        .dataverse_zip_members(files$self[[i]], dest = download_to,
-                               keep_types = unzip_types,
-                               max_file_size = max_file_size,
-                               size = files$size[[i]]),
+        .archive_zip_members(files$self[[i]], dest = download_to,
+                             keep_types = unzip_types,
+                             max_file_size = max_file_size,
+                             size = files$size[[i]]),
         error = \(e) NULL)
       if (!is.null(got)) {
         files$extracted[i] <- sum(got$ok %in% TRUE)
@@ -1251,7 +1200,7 @@ dataverse_file_download <- function(host, doi,
   }
 
   # --- verify what actually reached the disk ----
-  files <- .dataverse_verify_downloads(files, download_to)
+  files <- .archive_verify_downloads(files, download_to)
 
   n_missing <- sum(!files$downloaded & !omit)   # omitted files were never meant to arrive
   if (n_missing > 0) {
@@ -1275,115 +1224,3 @@ dataverse_file_download <- function(host, doi,
   invisible(files)
 }
 
-#' Fetch selected files out of a .zip in a Dataverse dataset without downloading it
-#'
-#' A zip published on Dataverse is often mostly material a reader does not
-#' need: stimuli, images, or videos alongside the few data files. Dataverse
-#' serves its per-file download URLs with byte-range support (verified
-#' 2026-08-14 against demo.dataverse.org), and every member of a zip is
-#' compressed on its own, so individual members can be pulled out of the
-#' archive while the rest is never transferred (see `.zip_member_fetch()`,
-#' shared with the identical Zenodo path).
-#'
-#' As with Zenodo, this is not possible for every archive: `.7z`, `.rar` and
-#' `.tar.gz` compress all their files as one stream, so nothing inside can be
-#' read without decompressing everything before it. Both cases fall back to
-#' downloading the archive whole.
-#'
-#' @param url the file's download URL (`/api/access/datafile/<id>`)
-#' @param dest directory to write the extracted members into
-#' @param keep_types file categories worth extracting, as
-#'   [data_classify_files()] names them; the default keeps data and
-#'   documentation and skips materials, matching [zip_decision()]
-#' @param max_file_size largest member to extract (in MB), applied per member
-#'   exactly as the dataset-level cap is applied per file
-#' @param size the zip's size in bytes as Dataverse lists it (`filesize`), or
-#'   `NULL`. Passed on to [zip_peek()] so it does not have to send a `HEAD`
-#'   request to learn it.
-#'
-#' @returns a data frame with one row per extracted member (`name`, `path`,
-#'   `size`, `ok`), or `NULL` when the archive could not be listed and the
-#'   caller should download it whole instead
-#' @keywords internal
-.dataverse_zip_members <- function(url, dest,
-                                   keep_types = c("data", "documentation"),
-                                   max_file_size = 100, size = NULL) {
-  listing <- tryCatch(zip_peek(url, size = size), error = \(e) NULL)
-  if (is.null(listing) || nrow(listing) == 0) return(NULL)
-
-  types <- data_classify_files(basename(listing$name))
-  keep <- types %in% keep_types
-
-  if (!is.null(max_file_size) && is.finite(max_file_size) && max_file_size > 0)
-    keep <- keep & !is.na(listing$size) &
-      listing$size <= max_file_size * 1024 * 1024
-
-  if (!any(keep)) return(listing[0, c("name", "size"), drop = FALSE])
-
-  .zip_fetch_members(url, names = listing$name[keep], dest = dest)
-}
-
-#' Check downloaded Dataverse files against the file system
-#'
-#' Mirrors [`.zenodo_verify_downloads()`]: confirms every file the download
-#' planned to save is present, is the size Dataverse reported, and (when
-#' Dataverse published an MD5 or SHA-1) matches the checksum.
-#'
-#' A row whose `extracted` count is set is exempt from both checks, for the
-#' same reason as the Zenodo case: Dataverse's size and checksum describe the
-#' zip as published, and that zip was deliberately never downloaded -- only
-#' chosen members were, each verified against the CRC32 in the archive's own
-#' central directory as it is extracted.
-#'
-#' @param files the file table being built, with `path`, `size`, `checksum`,
-#'   `checksum_type`, and `downloaded` columns, and optionally `extracted`
-#' @param download_to the folder the dataset was saved in
-#'
-#' @returns `files` with `downloaded` corrected against the file system, plus
-#'   `size_on_disk` and `checksum_ok` columns
-#' @keywords internal
-.dataverse_verify_downloads <- function(files, download_to) {
-  if (is.null(files) || nrow(files) == 0) return(files)
-
-  unzipped <- if ("extracted" %in% names(files)) !is.na(files$extracted)
-              else rep(FALSE, nrow(files))
-
-  files$size_on_disk <- NA_real_
-  files$checksum_ok <- NA
-
-  if (!"path" %in% names(files)) {
-    files$downloaded <- FALSE
-    return(files)
-  }
-
-  has_path <- !is.na(files$path)
-  full <- rep(NA_character_, nrow(files))
-  full[has_path] <- file.path(download_to, files$path[has_path])
-
-  on_disk <- rep(FALSE, nrow(files))
-  on_disk[has_path] <- file.exists(full[has_path]) & !dir.exists(full[has_path])
-  files$size_on_disk[on_disk] <- file.size(full[on_disk])
-
-  ok <- on_disk & !is.na(files$size_on_disk)
-
-  expected <- suppressWarnings(as.numeric(files$size %||% rep(NA_real_, nrow(files))))
-  ok <- ok & (is.na(expected) | files$size_on_disk == expected) %in% TRUE
-
-  # Dataverse publishes MD5 (default) or SHA-1, named by `checksum_type`.
-  # tools::md5sum() only computes MD5, so only that type is verified here; a
-  # SHA-1-only dataset falls back to the size check alone, same as Zenodo does
-  # for a file with no checksum at all.
-  is_md5 <- !is.na(files$checksum_type) & files$checksum_type == "md5"
-  to_hash <- which(ok & is_md5 & !is.na(files$checksum) &
-                     grepl("^[0-9a-f]{32}$", files$checksum, ignore.case = TRUE))
-  for (i in to_hash) {
-    got <- tryCatch(unname(tools::md5sum(full[[i]])), error = \(e) NA_character_)
-    files$checksum_ok[[i]] <- identical(tolower(got), tolower(files$checksum[[i]]))
-  }
-  ok <- ok & !(files$checksum_ok %in% FALSE)
-
-  files$downloaded <- ok & files$downloaded %in% TRUE
-
-  if (any(unzipped)) files$downloaded[unzipped] <- TRUE
-  files
-}

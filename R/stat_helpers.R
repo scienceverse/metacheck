@@ -9,9 +9,11 @@
 #   * a caller does not have to source an unrelated format reader to reuse a
 #     one-line formatter -- the reason code_check's syntax recovery previously
 #     pulled in the whole of R/r-output.R and R/stat-tables.R;
-#   * a helper shared by the paper-prose path and the output path (notably
-#     .r_stat_pattern(), which extract_eq() and read_r_output() must agree on)
-#     has a single, obvious home, so the two cannot drift apart.
+#   * a helper shared by several output readers (notably .r_stat_pattern(),
+#     used by the readers of R, Stata, Mplus and notebook output) has a
+#     single, obvious home, so the readers cannot drift apart. extract_eq(),
+#     which reads the paper's text, builds its own pattern
+#     (R/text-extractors.R) and does not use this one.
 #
 # Nothing here knows about a specific file format. Format-specific parsing
 # stays in its own file (R/spv.R, R/stata.R, R/mplus.R, R/stat-tables.R, ...).
@@ -172,11 +174,7 @@
   s <- trimws(as.character(x %||% ""))
   cens <- ""
   if (grepl("^[<>]", s)) { cens <- substr(s, 1, 1); s <- trimws(sub("^[<>]\\s*", "", s)) }
-  s <- gsub(",", "", s)
-  # "1.8 x 10 -6" was read as 1.8, so a reported p never matched its own
-  # output (#642)
-  s <- .sci_text(s, ten_power = ten_power)
-  s <- sub("[^0-9.eE+-].*$", "", s)
+  s <- .norm_num_text(s, ten_power = ten_power)
   dm <- regmatches(s, regexpr("\\.[0-9]+", s))
   dec <- if (length(dm)) nchar(dm) - 1L else 0L
   # the exponent counts: 1.5e-05 has 6 decimals, not 1, which gave a
@@ -186,6 +184,36 @@
   s2 <- sub("^(-?)\\.", "\\10.", s)
   num <- suppressWarnings(as.numeric(s2))
   list(num = num, dec = dec, censored = cens)
+}
+
+# The text of a number as R reads it, for .norm_value() and .norm_num(): the
+# rules stand here once. `s` is a vector of value strings without their "<" or
+# ">"; what follows the number (a unit, a star) is cut off.
+.norm_num_text <- function(s, ten_power = FALSE) {
+  # an en dash or em dash before a number is a minus sign ("\u20130.16" was NA)
+  s <- sub("^[\u2013\u2014](?=\\s*[0-9.])", "-", s, perl = TRUE)
+  # a decimal comma: "0,05" was read as 5, "12,5" as 125 and "1.234,5" as
+  # 1.2345; "1,234" and "1,234.5" stay thousands
+  dot_thousands <- grepl("^-?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]+$", s)
+  s[dot_thousands] <- sub(",", ".", gsub(".", "", s[dot_thousands], fixed = TRUE), fixed = TRUE)
+  decimal_comma <- !dot_thousands & grepl("^-?[0-9]*,[0-9]+$", s) &
+    !grepl("^-?[1-9][0-9]{0,2},[0-9]{3}$", s)
+  s[decimal_comma] <- sub(",", ".", s[decimal_comma], fixed = TRUE)
+  s <- gsub(",", "", s)
+  # "1.8 x 10 -6" was read as 1.8, so a reported p never matched its own
+  # output (#642)
+  s <- .sci_text(s, ten_power = ten_power)
+  sub("[^0-9.eE+-].*$", "", s)
+}
+
+# The numbers of a whole vector of value strings: what .norm_value(x)$num gives
+# for each, read in one pass. match_reported_output() read the output values
+# one at a time, which took most of its time on a large output.
+.norm_num <- function(x) {
+  s <- trimws(as.character(x))
+  s <- trimws(sub("^[<>]\\s*", "", s))
+  s <- .norm_num_text(s)
+  suppressWarnings(as.numeric(sub("^(-?)\\.", "\\10.", s)))
 }
 
 # A bracketed interval, as extract_eq() captures a CI: "[.16, .29]" (the
@@ -321,6 +349,17 @@
   })
 }
 
+# A paper's text with the letters that look like eta read as eta: Latin n
+# with a long right leg (U+019E, its capital U+0220) and n with a retroflex
+# hook (U+0273), which authors or typesetters put in for the Greek letter
+# ("\u019ep2 = .03", "partial \u02732 = 0.53"; in the publisher's XML of 15 of
+# 180 articles of a sports science journal that report eta-squared, #748).
+# They are not Greek, so extract_eq() dropped them ("p2 = .03") or did not
+# read the equation at all. In a result they are never anything else.
+.stat_eta_lookalike <- function(paper) {
+  .stat_text_apply(paper, function(x) gsub("[\u019e\u0220\u0273]", "\u03b7", x, perl = TRUE))
+}
+
 # Apply `fix` to the text of a paper, of each paper of a paper list, or of a
 # data frame with a `text` column. Only a single paper's text was changed
 # before, so a paper list kept "p = 0\u00b70079" and its p-values were not read.
@@ -337,7 +376,10 @@
 
 # ---- shared result pattern --------------------------------------------
 
-# The "<name> [(df)] <op> <value>" statistic pattern, shared with extract_eq().
+# The "<name> [(df)] <op> <value>" statistic pattern of the output readers.
+# extract_eq() builds its own (R/text-extractors.R), and the two differ: on
+# "t(38) = 2.31, p = .026, d = -0.73" with a true minus sign this one finds
+# one statistic, extract_eq() three.
 .r_stat_pattern <- function() {
   operators <- c("=", "<", ">", "~", "\u2248", "\u2260", "\u2264", "\u2265",
                  "\u226a", "\u226b")
@@ -423,7 +465,7 @@
   boundary <- paste0(";|\\.\\s+|\\.(?=", .p_note_symbol, ")|:\\s+(?=[A-Z])")
   for (i in seq_len(n)) {
     s <- sentence[[i]]
-    at <- gregexpr(paste0(gsub("([][{}()+*^$|\\\\.?])", "\\\\\\1", ptext[[i]]), "(?![0-9])"),
+    at <- gregexpr(paste0(.regex_escape(ptext[[i]]), "(?![0-9])"),
                    s, perl = TRUE)[[1]]
     if (at[[1]] == -1 || k[[i]] > length(at)) next
     start <- at[[k[[i]]]]

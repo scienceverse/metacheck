@@ -14,7 +14,9 @@ data_check_pii_freetext(
 )
 }
 \arguments{
-\item{x}{a character or factor vector}
+\item{x}{a character or factor vector
+(data_check passes the values counted once by \code{.text_precount()},
+which gives the same result)}
 
 \item{min_median_chars}{typical (median) length above which a column may be
 free text}

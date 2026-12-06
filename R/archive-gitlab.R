@@ -86,8 +86,13 @@ gitlab_links <- function(paper) {
     text_search(plusminus, return = "match") |>
     text_search(no_gitlab_regex, return = "match", perl = TRUE) |>
     dplyr::select(href = text, text_id, paper_id)
+  # as github_links() (#634): not "and/or", and not a name that is a number
+  # ("doi.org/10.5281", "488 nm/50 mW")
+  other_gl <- other_gl[!grepl("/[0-9.]+$", other_gl$href) &
+                         !grepl("^(?i:and/or)$", other_gl$href, perl = TRUE), ,
+                       drop = FALSE]
 
-  all_gl <- dplyr::bind_rows(found_gl, other_gl)
+  all_gl <-dplyr::bind_rows(found_gl, other_gl)
 
   return(all_gl)
 }
@@ -266,6 +271,9 @@ gitlab_pat <- function(pat = NULL) {
 #'     fetched}
 #'   \item{\code{default_branch}}{character}
 #'   \item{\code{license}}{character SPDX-style key (e.g. "mit"), or NA}
+#'   \item{\code{links}}{data.frame of the symbolic links (path, target,
+#'     broken), which are left out of \code{files}; \code{NULL} when there
+#'     are none}
 #' }
 #'
 #' @export
@@ -353,12 +361,18 @@ gitlab_tree_files <- function(repo) {
                   default_branch = default_branch, license = license))
     }
     if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
-      if (page == 1L) {
-        return(list(gated = FALSE, reason = NA_character_,
+      # no answer, a server error, or a later page that fails says nothing
+      # about the files: not listed, rather than listed in part or as empty
+      if (page > 1L || is.null(tree_resp) ||
+          httr2::resp_status(tree_resp) >= 500) {
+        return(list(gated = TRUE,
+                    reason = "GitLab did not send the whole file list",
                     files = NULL, default_branch = default_branch,
                     license = license))
       }
-      break
+      return(list(gated = FALSE, reason = NA_character_,
+                  files = NULL, default_branch = default_branch,
+                  license = license))
     }
     page_entries <- httr2::resp_body_json(tree_resp)
     if (length(page_entries) == 0) break
@@ -371,57 +385,41 @@ gitlab_tree_files <- function(repo) {
   }
 
   blobs <- Filter(\(x) x$type == "blob", all_entries)
-  n_files <- length(blobs)
-
+  # Symbolic links (mode 120000) are left out of the files and returned as
+  # `links`, with their targets, as in github_tree_files() (#700): a link's
+  # address serves the path it points to, not the file's content.
+  is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
+  link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
+  blobs <- blobs[!is_link]
   # ── 3. Build file data.frame ─────────────────────────────────────────────────
-  if (n_files == 0) {
-    files_df <- data.frame(
-      repo = character(0), clean_repo = character(0), name = character(0),
-      path = character(0), download_url = character(0), size = numeric(0),
-      type = character(0), stringsAsFactors = FALSE)
-  } else {
-    # %empty_or% (not %||%) because a field can come back as a length-zero
-    # value rather than NULL; vapply(..., character(1)) requires exactly
-    # length 1 from every call.
-    paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
-    raw_base <- sprintf("https://gitlab.com/%s/-/raw/%s/",
-                        clean_repo, utils::URLencode(default_branch))
-    # each part of the path encoded (a space, "#", "?", "%" or "+" in a
-    # folder or file name), the slashes kept; `path` and `name` stay as they
-    # are, as the cache's file names and the paths a paper's code reads are
-    # built from them. Unencoded, curl refused every address with a space,
-    # and 184 files of one OSF project's GitHub storage were lost (#667).
-    enc_paths <- vapply(strsplit(paths, "/", fixed = TRUE),
+  # %empty_or% (not %||%) because a field can come back as a length-zero
+  # value rather than NULL; vapply(..., character(1)) requires exactly
+  # length 1 from every call.
+  paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
+  # File size via one batched GraphQL query (confirmed live: the REST tree
+  # listing has no size field, but repository.blobs(paths: [...]) returns it
+  # for a batch of paths in a single request). Batched in groups, since a
+  # very large repository's full path list could otherwise make one
+  # oversized request. No request is made when there are no files.
+  sizes <- .gitlab_blob_sizes(clean_repo, paths)
+  files_df <- .tree_files_table(
+    repo, clean_repo, paths,
+    raw_base = sprintf("https://gitlab.com/%s/-/raw/%s/",
+                       clean_repo, utils::URLencode(default_branch)),
+    size = if (length(sizes) > 0) unname(sizes[paths]) else NA_real_)
+
+  links <- if (length(link_paths)) {
+    enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
                         \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
-    files_df <- data.frame(
-      repo         = repo,
-      clean_repo   = clean_repo,
-      name         = basename(paths),
-      path         = paths,
-      download_url = paste0(raw_base, enc_paths),
-      size         = NA_real_,
-      ft           = "file",
-      stringsAsFactors = FALSE)
-
-    # Backfill file size via one batched GraphQL query (confirmed live: the
-    # REST tree listing has no size field, but
-    # repository.blobs(paths: [...]) returns it for a batch of paths in a
-    # single request). Batched in groups, since a very large repository's
-    # full path list could otherwise make one oversized request.
-    sizes <- .gitlab_blob_sizes(clean_repo, paths)
-    if (length(sizes) > 0) {
-      files_df$size <- unname(sizes[files_df$path])
-    }
-
-    files_df$ext  <- tolower(tools::file_ext(files_df$name))
-    files_df      <- dplyr::left_join(files_df, metacheck::file_types, by = "ext")
-    files_df$type[is.na(files_df$type)] <- files_df$ft[is.na(files_df$type)]
-    files_df$ft   <- NULL
-    files_df$ext  <- NULL
+    .repo_links(link_paths,
+                all_paths = vapply(all_entries, \(x) x$path %empty_or% "", character(1)),
+                raw_urls = sprintf("https://gitlab.com/%s/-/raw/%s/%s", clean_repo,
+                                   utils::URLencode(default_branch), enc_links))
   }
 
   list(gated = FALSE, reason = NA_character_,
-       files = files_df, default_branch = default_branch, license = license)
+       files = files_df, default_branch = default_branch, license = license,
+       links = links)
 }
 
 # File sizes for a batch of paths in a GitLab project, via the GraphQL

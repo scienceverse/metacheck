@@ -41,14 +41,12 @@
   }
 
   op.pkg <- list(
-    metacheck.verbose = TRUE,
     metacheck.llm_max_calls = 30L,
     metacheck.llm.model = llm_model,
     metacheck.llm.use = FALSE,
     metacheck.report_type = "full",
     metacheck.osf.delay = 0,
-    metacheck.osf.api = "https://api.osf.io/v2",
-    metacheck.osf.api.calls = 0
+    metacheck.osf.api = "https://api.osf.io/v2"
   )
   # only set if not already set
   toset <- !(names(op.pkg) %in% names(op))
@@ -86,16 +84,6 @@
   # No check for a newer version on GitHub: attaching the package must not
   # use the internet (CRAN), and CRAN tells its users about new versions.
   v <- utils::packageVersion("metacheck")
-
-
-  stripe <- paste0(
-    "\033[31m*****", # red
-    "\033[33m*****", # yellow
-    "\033[32m*****", # green
-    "\033[34m*****", # blue
-    # "\033[36m*****" # cyan
-    "\033[35m*****\033[0m" # magenta
-  )
 
   stripe <- paste0(
     "\033[32m",

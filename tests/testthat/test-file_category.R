@@ -59,10 +59,12 @@ test_that("data_classify_files types build files, notices, Stata help and compre
          "NOTICE", "NEWS", "CHANGELOG", "asdoc.sthlp", "estadd.hlp",
          "scan.nii.gz", "trials.csv.gz", "ids.txt.xz",
          # not changed: a type found otherwise, an archive, an unknown format
-         "makefile.txt", "news.md", "pkg.tar.gz", "reads.bed.gz", "newsletter")
+         "makefile.txt", "news.md", "pkg.tar.gz", "reads.wxyz.gz", "newsletter")
   expect_equal(data_classify_files(x), c(
     rep("code", 5), rep("documentation", 5), "data", "data", "documentation",
     "documentation", "documentation", "unknown", "unknown", "unknown"))
+  # .bed (genomic intervals) is data in file_types, so its compressed form is too
+  expect_equal(data_classify_files(c("reads.bed", "reads.bed.gz")), c("data", "data"))
   # a compressed file in a folder is typed with its path, as the file inside
   expect_equal(data_classify_files("x.gz", "raw/x.gz"), "unknown")
   expect_equal(data_classify_files("trials.txt.gz", "data/trials.txt.gz"),
@@ -82,6 +84,15 @@ test_that("add_filetype", {
   )
   ft <- filetype(names(files))
   expect_equal(ft, files)
+})
+
+test_that("filetype gives NA, not the text 'NA', for a name without a known extension", {
+  ft <- filetype(c("README", "data.csv", "x.unknownext"))
+  expect_equal(unname(ft), c(NA, "data", NA))
+  expect_true(is.na(filetype("README")))
+  # a file without a type is classified as before
+  expect_equal(file_category(data.frame(name = "README", filetype = filetype("README")))$file_category,
+               file_category(data.frame(name = "README", filetype = "NA"))$file_category)
 })
 
 test_that("edge case summarise", {
@@ -138,4 +149,64 @@ test_that("check_file_naming() names paths that differ only in capital letters, 
   # in two repositories they do not clash
   out <- check_file_naming(c("a.csv", "A.csv"), repo = c("r", "s"))
   expect_false("case-clash" %in% out$rule)
+})
+
+test_that("check_file_naming() lists the files in the order given, each file's rules in a fixed order", {
+  # all names are checked at once (.file_naming_check_names()); the result is
+  # the same as when each file was checked on its own
+  out <- check_file_naming(c("my file.csv", "ok.R", "r\u00e9sum\u00e9 (2).txt", "s1.csv", "s10.csv", "t2.csv"))
+  expect_equal(out$file_name, c("my file.csv", rep("r\u00e9sum\u00e9 (2).txt", 3), "s1.csv"))
+  expect_equal(out$rule, c("spaces", "spaces", "special-characters", "diacritics", "zero-padding"))
+  expect_equal(out$severity, c(rep("bad", 4), "suggestion"))
+  expect_match(out$detail[5], "pad to 2 digits")
+  expect_equal(nrow(check_file_naming(c("clean.csv", "also_clean.R"))), 0)
+  expect_equal(nrow(.file_naming_check_names(character(0))), 0)
+})
+
+test_that("check_file_naming() compares numbering only among the files of one folder of one repository", {
+  # fig1.png in one repository was marked because another held fig10.png
+  two_repos <- check_file_naming(c("fig1.png", "fig10.png"),
+                                 file_path = c("fig1.png", "fig10.png"), repo = c("r", "s"))
+  expect_false("zero-padding" %in% two_repos$rule)
+  two_folders <- check_file_naming(c("fig1.png", "fig10.png"),
+                                   file_path = c("study1/fig1.png", "study2/fig10.png"), repo = "r")
+  expect_false("zero-padding" %in% two_folders$rule)
+  # in one folder they are siblings, as before
+  one_folder <- check_file_naming(c("fig1.png", "fig10.png"),
+                                  file_path = c("study1/fig1.png", "study1/fig10.png"), repo = "r")
+  expect_equal(one_folder$file_name[one_folder$rule == "zero-padding"], "fig1.png")
+  # names given without folders are compared with each other, as before
+  expect_equal(check_file_naming(c("fig1.png", "fig10.png"))$rule, "zero-padding")
+})
+
+test_that("the files of survey programs have the type survey", {
+  survey <- c("qsf", "lss", "lsa", "lsg", "lsq", "lsl", "sss", "mdd", "fmf", "qes", "epx")
+  expect_equal(unname(filetype(paste0("study.", survey))), rep("survey", length(survey)))
+  expect_equal(unname(filetype("Study.QSF")), "survey")
+  # one type per extension, so a join on the extension adds no rows
+  expect_false(any(duplicated(metacheck::file_types$ext)))
+
+  # in the data check a questionnaire is materials; a Qualtrics or LimeSurvey
+  # file, which parse_qsf() and parse_lss() read as a codebook, is documentation
+  cl <- data_classify_files(c("study1.qsf", "study1.lss", "study1.qes"))
+  expect_equal(cl, c("documentation", "documentation", "materials"))
+  # .dcf is not a survey file: RStudio writes its publishing records in it
+  expect_true(is.na(filetype("Document.dcf")))
+})
+
+test_that("frequent extensions of research deposits have a type, and one the data check agrees with", {
+  expect_equal(unname(filetype(c("map.shp", "map.dbf", "seq.fasta", "tree.nwk", "model.stan",
+                                 "refs.bib", "CITATION.cff", "paper.sty", "task.psyexp",
+                                 "task.osexp", "lib.so", ".gitattributes"))),
+               c("data", "data", "data", "data", "code", "reference", "reference",
+                 "typesetting", "experiment", "experiment", "exec", "config"))
+  # every type has a class in the data check
+  expect_true(all(unique(metacheck::file_types$type) %in% names(metacheck:::.file_type_crosswalk)))
+  # the class the data check gives is the class of the type, for the added extensions
+  ext <- c("shp", "fasta", "newick", "sqlite3", "stan", "pyx", "bib", "ris", "sty", "latex",
+           "psyexp", "es3", "so", "pyd", "conf")
+  type <- metacheck::file_types$type[match(ext, metacheck::file_types$ext)]
+  expect_equal(data_classify_files(paste0("file.", ext)),
+               unname(metacheck:::.file_type_crosswalk[type]))
+  expect_false(any(duplicated(metacheck::file_types$ext)))
 })

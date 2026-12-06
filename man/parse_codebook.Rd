@@ -17,6 +17,11 @@ parse_codebook(
 
 \item{header_lookahead}{rows to scan for a header in multi-level CSVs}
 
+\item{observed}{a named list that gives, for a variable name, a sample of
+the values of that column in the data, so that a value label written as
+text ("M = Male") can be told from its reverse ("Male = M"); empty (the
+default) leaves such cells unparsed}
+
 \item{group}{the file's study/experiment group (data_check's
 \code{structure_df$group} for this file), scoping the definitions it yields to
 that ONE study. \code{NA_character_} (the default) leaves them unscoped, which

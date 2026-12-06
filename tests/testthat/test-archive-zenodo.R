@@ -431,7 +431,7 @@ test_that("zenodo_file_download extracts only wanted members with unzip_types", 
   requested <- character(0)
   testthat::local_mocked_bindings(
     zenodo_info = .zip_record_info,
-    .zenodo_zip_members = function(url, dest, keep_types, max_file_size,
+    .archive_zip_members = function(url, dest, keep_types, max_file_size,
                                    size = NULL) {
       requested <<- c(requested, url)
       expect_equal(keep_types, "data")
@@ -461,11 +461,11 @@ test_that("zenodo_file_download extracts only wanted members with unzip_types", 
 })
 
 test_that("zenodo_file_download falls back to a whole download when the zip cannot be read", {
-  # A host that refuses range requests: .zenodo_zip_members() returns NULL, and
+  # A host that refuses range requests: .archive_zip_members() returns NULL, and
   # the archive must then be fetched whole rather than silently skipped.
   testthat::local_mocked_bindings(
     zenodo_info = .zip_record_info,
-    .zenodo_zip_members = function(url, dest, keep_types, max_file_size,
+    .archive_zip_members = function(url, dest, keep_types, max_file_size,
                                    size = NULL) NULL
   )
   testthat::local_mocked_bindings(

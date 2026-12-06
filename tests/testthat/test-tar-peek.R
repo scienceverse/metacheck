@@ -119,6 +119,22 @@ test_that(".tar_list_file returns NULL for a file that is not a readable tar", {
   bad[10] <- as.raw(0x7A)
   write_tar(p, good, bad)
   expect_null(.tar_list_file(p))
+
+  # a file whose bytes where a tar keeps its checksum are not text: reading
+  # them stopped with an error ("input string 1 is invalid")
+  h <- as.raw(rep(65, 1024))
+  h[149:156] <- as.raw(c(0x3a, 0xd5, 0x31, 0xba, 0x27, 0x25, 0xfc, 0x09))
+  writeBin(h, p)
+  expect_null(.tar_list_file(p))
+  # the number fields are read as before
+  nul <- as.raw(0)
+  expect_equal(.tar_num(c(charToRaw("0000644"), nul)), 420)
+  expect_equal(.tar_num(charToRaw("00000000012 ")), 10)
+  expect_equal(.tar_num(c(charToRaw("   17 "), nul)), 15)
+  # digits after the first null byte are not part of the number
+  expect_equal(.tar_num(c(charToRaw("123"), nul, charToRaw("456"))), 83)
+  expect_equal(.tar_num(raw(12)), 0)
+  expect_equal(.tar_num(as.raw(c(0x80, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0))), 2 * 256^7)
 })
 
 test_that(".tar_peek lists a remote tar with one download and keeps the copy", local({
