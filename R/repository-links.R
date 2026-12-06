@@ -2,7 +2,7 @@
 # a paper: one list, used by repo_check (which reads the repositories) and by
 # open_practices (which asks whether a sentence names one), so that a new
 # repository is added in one place. The name of each is the `repo_type` its
-# links get; the last four give each link its own `repo_type`.
+# links get; the last five give each link its own `repo_type`.
 .repository_finders <- list(
   osf = function(paper) {
     found <- osf_links(paper)
@@ -38,12 +38,15 @@
   cran = function(paper) cran_links(paper),
   # replication packages at ICPSR and openICPSR, with the AEA Data and Code
   # Repository (economics journals)
-  icpsr = function(paper) icpsr_links(paper)
+  icpsr = function(paper) icpsr_links(paper),
+  # the other repositories registered at re3data.org, by link or by name:
+  # listed, not read (#755, #660)
+  registry = function(paper) registry_links(paper)
 )
 
 # The finders whose links name their own repository type; a failure of one of
 # them gives no links instead of stopping the check
-.repository_finders_typed <- c("seq", "handle", "cran", "icpsr")
+.repository_finders_typed <- c("seq", "handle", "cran", "icpsr", "registry")
 
 #' The repository links of a paper, per repository
 #'
@@ -64,5 +67,15 @@
       found
     }
   })
-  stats::setNames(out, names(finders))
+  out <- stats::setNames(out, names(finders))
+  # a link another finder found is that finder's, not the registry's: the
+  # registry leaves out the hosts the other finders read, but a repository
+  # can register more than one address
+  reg <- out[["registry"]]
+  if (is.data.frame(reg) && nrow(reg)) {
+    others <- unlist(lapply(out[setdiff(names(out), "registry")], function(x)
+      if (is.data.frame(x) && nrow(x)) paste(x$paper_id, .own_core(x$href)) else character(0)))
+    out[["registry"]] <- reg[!paste(reg$paper_id, .own_core(reg$href)) %in% others, , drop = FALSE]
+  }
+  out
 }
