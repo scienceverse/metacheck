@@ -37,6 +37,11 @@ local_files <- function(path, recursive = FALSE) {
     rel_hidden <- rel_hidden[.is_useless_file(rel_hidden)]
     all_paths <- c(all_paths, file.path(path, rel_hidden))
     all_paths <- all_paths[!dir.exists(all_paths)]
+    # installed software (node_modules, site-packages, ...) is nobody's
+    # research output: the compact archive leaves it out (#756), and the
+    # checks that read a local folder skip it too, so that data_check and
+    # codebook_check do not open its thousands of files (#763)
+    all_paths <- all_paths[!.in_installed_software_folder(all_paths)]
   } else if (file.exists(path)) {
     all_paths <- path
   } else {
