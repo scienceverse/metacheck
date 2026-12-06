@@ -451,3 +451,37 @@ test_that("open_practices: the data availability statement is sorted into a kind
   expect_equal(mo$table$sharing, "third_party")
   expect_true(module_run(test_paper("The sequencing data were deposited in GEO and are available under accession number GSE218156."), "open_practices")$summary_table$data_open)
 })
+
+test_that("open_practices counts a repository registered at re3data, named or linked, as sharing in a repository (#755)", {
+  local_registry()
+  own <- function(text, url = character(0)) {
+    p <- test_paper(text, url = url)
+    p$info$doi <- "10.1371/journal.pbio.3001234"
+    module_run(p, "open_practices")
+  }
+  # named: before, only the words of the module's own list counted
+  mo <- own("Atomic coordinates and structure factors have been deposited in the Protein Data Bank under accession codes 6JNX and 6JNY.")
+  expect_true(mo$summary_table$data_open)
+  expect_equal(mo$summary_table$data_sharing, "repository")
+  # named by an abbreviation, with its capitals
+  expect_true(own("Crystallographic data have been deposited with the CCDC under 1234567.")$summary_table$data_open)
+  # linked, on a host no other finder reads
+  mo <- own("Data are available at https://www.rcsb.org/structure/6JNX.", url = "https://www.rcsb.org/structure/6JNX")
+  expect_true(mo$summary_table$data_open)
+  expect_equal(mo$summary_table$data_sharing, "repository")
+  # the statement decides: a deposit named in it is a repository, not a request
+  p <- test_paper(c("Data availability", "Data supporting the findings are available from the corresponding author upon reasonable request. Atomic coordinates have been deposited in the Protein Data Bank under 6JNX."))
+  p$info$doi <- "10.1371/journal.pbio.3001234"
+  p$section$section_type <- "data_availability"
+  mo <- module_run(p, "open_practices")
+  expect_equal(mo$summary_table$data_statement_kind, "repository")
+  expect_true(mo$summary_table$data_open)
+  expect_false(mo$traffic_light == "red")
+  # a sentence without a repository is as before
+  expect_false(own("Data are available from the authors upon reasonable request.")$summary_table$data_open)
+  # a named repository counts when the data were put there, not when the
+  # authors used its data
+  expect_false(own("Figures contain a base map and data from the Protein Data Bank.")$summary_table$data_open)
+  expect_false(own("Structures were obtained from the Protein Data Bank.")$summary_table$data_open)
+  expect_true(own("Structures are available at the Protein Data Bank under 6JNX.")$summary_table$data_open)
+})
