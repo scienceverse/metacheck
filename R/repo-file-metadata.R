@@ -263,35 +263,49 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
   if (!is.character(repo_dir) || length(repo_dir) != 1 || !dir.exists(repo_dir))
     stop("`repo_dir` is not a folder: ", repo_dir, call. = FALSE)
   full <- normalizePath(repo_dir, winslash = "/", mustWork = TRUE)
-  found <- lapply(.repo_metadata_roots(full), function(root) .repo_metadata_describe(full, root))
+  step <- function(what, expr) {
+    t0 <- Sys.time()
+    out <- expr
+    if (!quiet) message(sprintf("%s: %.1f s", what, as.numeric(Sys.time() - t0, units = "secs")))
+    out
+  }
+  found <- lapply(.repo_metadata_roots(full), function(root)
+    step(paste0("checks on ", if (nzchar(root)) root else "the folder"), .repo_metadata_describe(full, root)))
 
-  # every file in the folder, with what repo_check knows about it
-  rel <- list.files(full, recursive = TRUE, all.files = TRUE, no.. = TRUE)
-  files <- data.frame(path = rel, size = file.size(file.path(full, rel)),
-                      sha256 = vapply(file.path(full, rel), .sha256_file, character(1), USE.NAMES = FALSE),
-                      stringsAsFactors = FALSE)
+  # every file, with what repo_check knows about it. With the list of
+  # contents of a compact archive, the files are those it lists (also the
+  # files that were inside a downloaded archive, which the folder itself does
+  # not hold), with the hash it computed for each stored file; a file it left
+  # out as installed software or a system file is not hashed either (#763:
+  # 32,227 files of one box were listed and hashed for 256 stored)
+  if (is.data.frame(contents) && nrow(contents)) {
+    files <- data.frame(path = contents$path, size = contents$size,
+                        sha256 = as.character(contents$sha256 %||% rep(NA_character_, nrow(contents))))
+    own <- !grepl("^(installed software|not for a repository|archive:)", contents$reason %||% "")
+    need <- is.na(files$sha256) & own & file.exists(file.path(full, files$path))
+    files$sha256[need] <- step("hashes of the files not stored", .sha256_file(file.path(full, files$path[need])))
+    files$type <- as.character(contents$type %||% rep(NA_character_, nrow(contents)))
+  } else {
+    rel <- list.files(full, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+    files <- data.frame(path = rel, size = file.size(file.path(full, rel)),
+                        sha256 = step("hashes", .sha256_file(file.path(full, rel))),
+                        type = NA_character_)
+  }
   known <- do.call(rbind, lapply(found, `[[`, "known"))
   at <- if (is.data.frame(known)) match(files$path, known$path) else rep(NA_integer_, nrow(files))
-  files$type <- if (is.data.frame(known)) known$type[at] else NA_character_
+  if (is.data.frame(known)) files$type <- ifelse(is.na(known$type[at]), files$type, known$type[at])
   files$url <- if (is.data.frame(known)) known$url[at] else NA_character_
   no_type <- is.na(files$type)
   if (any(no_type))
     files$type[no_type] <- data_classify_files(basename(files$path[no_type]), file_path = files$path[no_type])
 
-  # whether a compact archive holds the file, and the files that were inside
-  # a downloaded archive, which the folder itself does not hold
+  # whether a compact archive holds the file
   files$stored <- NA
   files$reason <- NA_character_
   if (is.data.frame(contents) && nrow(contents)) {
-    at <- match(files$path, contents$path)
-    files$stored <- contents$keep[at] & !(contents$form[at] %in% "unreadable")
-    files$reason <- contents$reason[at]
-    inside <- contents[!(contents$path %in% files$path), , drop = FALSE]
-    if (nrow(inside))
-      files <- rbind(files, data.frame(
-        path = inside$path, size = inside$size, sha256 = inside$sha256, type = inside$type,
-        url = NA_character_, stored = inside$keep & !(inside$form %in% "unreadable"),
-        reason = inside$reason, stringsAsFactors = FALSE))
+    form <- contents$form %||% rep(NA_character_, nrow(contents))
+    files$stored <- contents$keep & !(form %in% "unreadable")
+    files$reason <- contents$reason
   }
   files$reason[is.na(files$reason) | !nzchar(files$reason)] <- NA_character_
 

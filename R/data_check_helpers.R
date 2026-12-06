@@ -8255,10 +8255,13 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
     if (!length(line)) character(0) else
       scan(text = line, what = "", sep = if (ext == "iqdat") "\t" else {
              # the separator found most often in the header line: a .tsv or a
-             # semicolon-separated .csv was split at commas, into one field
+             # semicolon-separated .csv was split at commas, into one field.
+             # Counted from the match positions: regmatches() cuts out each
+             # match one by one, which took 5.5 s for a 510 KB line of one
+             # JSON result file written on one line, 222 times (#763)
              seps <- c(",", "\t", ";")
              seps[which.max(vapply(seps, function(s)
-               lengths(regmatches(line, gregexpr(s, line, fixed = TRUE))),
+               sum(gregexpr(s, line, fixed = TRUE)[[1]] > 0L),
                integer(1)))]
            },
            quote = "\"", quiet = TRUE, na.strings = character(0))

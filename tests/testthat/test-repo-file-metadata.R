@@ -104,3 +104,31 @@ test_that("files unpacked from a downloaded archive in the cache are described t
   expect_setequal(vapply(vars, `[[`, "", "name"), c("id", "score"))
   expect_true(all(vapply(vars, function(v) v[["metacheck:sourceFile"]][["@id"]], "") == csv[["@id"]]))
 })
+
+test_that("with the list of contents, only the files it lists are described and the stored hashes are reused (#763)", {
+  repo <- withr::local_tempdir()
+  utils::write.csv(data.frame(a = 1:5), file.path(repo, "values.csv"), row.names = FALSE)
+  writeBin(as.raw(c(0x89, 0x50, 0x4e, 0x47, 1:40)), file.path(repo, "figure.png"))
+  dir.create(file.path(repo, "node_modules", "pkg"), recursive = TRUE)
+  writeLines("{}", file.path(repo, "node_modules", "pkg", "package.json"))
+  arc <- file.path(withr::local_tempdir(), "archive")
+  ct <- repo_archive_pack(repo, arc, metadata = FALSE, quiet = TRUE)
+  expect_false(ct$keep[ct$path == "node_modules/pkg/package.json"])
+  # the hashing of files is counted: the stored file's hash comes from the
+  # list, the picture is hashed, the installed software is not
+  hashed <- character(0)
+  local_mocked_bindings(.sha256_file = function(path) {
+    hashed <<- c(hashed, path)
+    rep("0", length(path))
+  })
+  out <- withr::local_tempdir()
+  expect_message(repo_file_metadata(repo, out, contents = ct), "checks on the folder")
+  expect_equal(basename(hashed), "figure.png")
+  graph <- jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"), simplifyVector = FALSE)[["@graph"]]
+  id <- vapply(graph, `[[`, "", "@id")
+  expect_equal(graph[[which(id == "values.csv")]]$sha256, ct$sha256[ct$path == "values.csv"])
+  soft <- graph[[which(id == "node_modules/pkg/package.json")]]
+  expect_null(soft$sha256)
+  expect_false(soft[["metacheck:stored"]])
+  expect_match(soft[["metacheck:notStoredReason"]], "installed software")
+})
