@@ -275,8 +275,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   repos <- dplyr::distinct(repos)
   # Damage from reading the PDF: a link in a security wrapper, two links run
   # together, a home page alone, a link cut inside a name beside its longer
-  # form (.repo_links_tidy(), R/repo-link-versions.R, #634).
-  repos <- .repo_links_tidy(repos, paper)
+  # form (.repo_links_tidy(), R/repo-link-versions.R, #634). A repository
+  # named in a sentence without a link (the registry finder, #755) stands
+  # under its home page, which the tidying would take for no repository.
+  is_reg <- repos$repo_type %in% "registry"
+  repos <- dplyr::bind_rows(.repo_links_tidy(repos[!is_reg, , drop = FALSE], paper), repos[is_reg, , drop = FALSE])
   # A link that a space split, with the rest after it in the text, is
   # replaced by the joined form when only that form exists
   # (.repo_links_joined(), R/repo-link-versions.R).
@@ -1907,7 +1910,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # `supp`: the publisher's supplementary files of a paper without links to
   # repositories (see "the publisher's supplementary files: listed apart")
   no_repo_info <- function(supp = NULL) {
-    no_repo_text <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository)."
+    no_repo_text <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository), and no link to or name of another repository registered at re3data.org."
     st <- .per_paper_table(paper,
                 repo_n = 0,
         files_n = NA,
@@ -2004,7 +2007,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # expression archives, CRAN, ICPSR), which have sections of their own
     # below: dropped here beside the publisher's supplementary files, the
     # paper counted as one with supplementary files and nothing else
-    unlisted <- repos$repo_type %in% c("geo", "ena", "arrayexpress", "cran", "icpsr")
+    unlisted <- repos$repo_type %in% c("geo", "ena", "arrayexpress", "cran", "icpsr", "registry")
     in_files <- repos$repo_url %in% all_files$repo_url | !is.na(repos$repo_error) | unlisted
     repos <- repos[in_files, ]
   }
@@ -2485,6 +2488,45 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     summary_icpsr <- sprintf("The paper's replication %s at ICPSR (%s); we list %s but cannot check %s files.",
                              plural(n_i, "package is", "packages are"), paste(doi, collapse = ", "),
                              plural(n_i, "it", "them"), plural(n_i, "its", "their"))
+  }
+  # The other repositories registered at re3data.org (archive-registry.R,
+  # #755, #660): a link to one, or its name in a sentence, is a deposit in a
+  # repository metacheck cannot read. The paper's own are listed with the
+  # repository's name and whether its data are open or under controlled
+  # access; nothing is downloaded, and they do not change the light.
+  registry_own <- if (is.data.frame(ownership) && nrow(ownership) && "repo_type" %in% names(ownership))
+    unique(ownership[ownership$repo_type %in% "registry" & ownership$ownership %in% "own_this",
+                     c("paper_id", "repo_url"), drop = FALSE]) else
+    data.frame(paper_id = character(0), repo_url = character(0))
+  repos <- repos[!repos$repo_type %in% "registry", , drop = FALSE]
+  report_registry <- NULL
+  summary_registry <- NULL
+  if (nrow(registry_own) > 0) {
+    reg_found <- found_links[["registry"]]
+    k <- if (is.data.frame(reg_found)) match(paste(registry_own$paper_id, registry_own$repo_url),
+                                             paste(reg_found$paper_id, sub("[.,;:]+$", "", reg_found$href))) else
+      rep(NA_integer_, nrow(registry_own))
+    col <- function(nm) if (is.data.frame(reg_found)) reg_found[[nm]][k] else rep(NA, nrow(registry_own))
+    reg_name <- col("registry_name")
+    reg_name[is.na(reg_name)] <- registry_own$repo_url[is.na(reg_name)]
+    controlled <- !grepl("open", col("access") %||% "", ignore.case = TRUE) & !is.na(col("access"))
+    named <- col("named") %in% TRUE
+    registry_tbl <- data.frame(
+      Repository = sprintf("<a href='%s' target='_blank'>%s</a>", registry_own$repo_url, reg_name),
+      Found = ifelse(named, "named in the text", "linked"),
+      Access = ifelse(controlled, "controlled access", "open"), check.names = FALSE)
+    n_r <- nrow(registry_own)
+    report_registry <- c(
+      "#### Repositories we recognise but cannot read",
+      paste(sprintf("The paper %s registered at re3data.org that metacheck does not read.",
+                    plural(n_r, "links to or names a repository", "links to or names repositories")),
+            sprintf("We list %s, but cannot check %s files or whose deposit %s.",
+                    plural(n_r, "it", "them"), plural(n_r, "its", "their"), plural(n_r, "it is", "each is")),
+            if (any(controlled)) "Data under controlled access cannot be opened; the paper should say how readers apply for them."),
+      scroll_table(registry_tbl, maxrows = 10))
+    summary_registry <- sprintf("The paper %s registered at re3data.org (%s), which we list but cannot read.",
+                                plural(n_r, "links to or names a repository", "links to or names repositories"),
+                                paste(unique(reg_name), collapse = ", "))
   }
   report_cran <- NULL
   summary_cran <- NULL
@@ -3186,6 +3228,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     report_archives,
     report_cran,
     report_icpsr,
+    report_registry,
     report_file_share,
     supp_text$report,
     report_not_checked,
@@ -3219,7 +3262,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # there is nothing of this paper's to judge, as when no repository is linked.
   # The same when the only links are preregistrations or protocols (#747).
   if (nrow(repos) == 0 && (nrow(not_checked) > 0 || nrow(prereg_links) > 0 ||
-                           nrow(arch_own) > 0 || nrow(cran_own) > 0 || nrow(icpsr_own) > 0)) {
+                           nrow(arch_own) > 0 || nrow(cran_own) > 0 || nrow(icpsr_own) > 0 ||
+                           nrow(registry_own) > 0)) {
     tl <- "na"
   } else if (n_useless_problem > 0) {
     tl <- "red"
@@ -3296,10 +3340,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     summary_not_public,
     summary_view_only,
     summary_repo,
-    if (nrow(repos) > 0 || !(nrow(arch_own) + nrow(cran_own) + nrow(icpsr_own))) summary_files,
+    if (nrow(repos) > 0 || !(nrow(arch_own) + nrow(cran_own) + nrow(icpsr_own) + nrow(registry_own))) summary_files,
     summary_archives,
     summary_cran,
     summary_icpsr,
+    summary_registry,
     summary_file_share,
     supp_text$summary,
     summary_not_checked,

@@ -38,6 +38,8 @@ open_practices <- function(paper) {
   availability <- c("\\bavailab",
                     "\\bsupplement",
                     "\\barchive",
+                    # "have been deposited in the Protein Data Bank" (#755)
+                    "\\bdeposit",
                     "\\baccess",
                     "\\bshare",
                     "\\bonline\\b",
