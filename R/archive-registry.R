@@ -203,7 +203,8 @@
 #' @export
 #'
 #' @examples
-#' registry_links(test_paper(text = "Atomic coordinates have been deposited in the Protein Data Bank."))
+#' paper <- test_paper(text = "Atomic coordinates have been deposited in the Protein Data Bank.")
+#' registry_links(paper)
 registry_links <- function(paper) {
   none <- data.frame(paper_id = character(0), href = character(0), repo_type = character(0),
                      registry_id = character(0), registry_name = character(0), access = character(0),
