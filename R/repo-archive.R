@@ -294,11 +294,32 @@
   !is.na(.useless_file_kind(rel)) | .in_installed_software_folder(rel)
 }
 
-# Unpack the archive `source` into the new folder `dir`. Returns the paths of
-# the unpacked files relative to `dir`, or NULL when R cannot unpack the
-# archive (damaged, protected by a password, a name that leaves the folder).
+# Whether a member of an archive, by its name alone, may be stored or must be
+# opened to decide: not a file a program adds or installed software, not an
+# image, sound or video, not a picture, font or 3D model among the materials;
+# or an archive inside the archive, or a .tif (a grid or a picture). Only
+# these members are unpacked from a zip (#771): on ResearchBox box 7922,
+# 32,000 of the 32,227 files of the box's zips were written to disk and
+# deleted again without being stored, 128 of the 173 seconds of packing.
+.archive_member_wanted <- function(path) {
+  if (!length(path)) return(logical(0))
+  ext <- tolower(tools::file_ext(path))
+  type <- data_classify_files(basename(path), file_path = path)
+  never <- .archive_not_stored(path)
+  must_open <- (.archive_maybe_archive(path) | ext %in% c("tif", "tiff")) & !never
+  may_store <- !never & !ext %in% .archive_media_ext & !.archive_left_out(path, type)
+  must_open | may_store
+}
+
+# Unpack the archive `source` into the new folder `dir`. Returns a data frame
+# with one row per file of the archive: `path` (relative to `dir`), `source`
+# (the unpacked file, NA for a member of a zip that is not unpacked because
+# it would not be stored, see .archive_member_wanted()) and `size`; or NULL
+# when R cannot unpack the archive (damaged, protected by a password, a name
+# that leaves the folder). A tar, 7-Zip or RAR archive is unpacked whole.
 .archive_unpack_to <- function(source, rel, dir) {
   dir.create(dir, showWarnings = FALSE, recursive = TRUE)
+  listed <- NULL
   ok <- tryCatch({
     if (.is_tar_archive(rel)) {
       names <- utils::untar(source, list = TRUE, tar = "internal")
@@ -321,8 +342,22 @@
       # characters taken out by its position, a name that starts with "/"
       # written without it (#756), and a ".." folder or a drive letter never
       # written. Every file must be written, or the zip is stored whole.
-      got <- .unzip_all(source, dir)
+      # Only the members that may be stored, or must be opened to decide, are
+      # unpacked (#771); the others are listed with the size the zip records.
+      entries <- .unzip_list(source)
+      if (is.null(entries)) stop("not a zip")
+      entries <- entries[!grepl("/$", entries$Name), , drop = FALSE]
+      member <- .zip_member_path(entries$Name)
+      if (any(.zip_unsafe_path(member))) stop("a path leads outside the folder")
+      disk <- .archive_disk_path(member)
+      wanted <- .archive_member_wanted(disk)
+      got <- .unzip_all(source, dir, files = entries$Name[wanted])
       if (is.null(got) || anyNA(got$path)) stop("not every file could be unpacked")
+      src <- rep(NA_character_, length(disk))
+      src[wanted] <- got$path[match(entries$Name[wanted], got$name)]
+      size <- as.numeric(entries$Length)
+      size[wanted] <- file.size(src[wanted])
+      listed <- data.frame(path = disk, source = src, size = size)
     }
     TRUE
   }, error = function(e) FALSE, warning = function(w) FALSE)
@@ -330,7 +365,9 @@
     unlink(dir, recursive = TRUE)
     return(NULL)
   }
-  list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+  if (!is.null(listed)) return(listed)
+  written <- list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+  data.frame(path = written, source = file.path(dir, written), size = file.size(file.path(dir, written)))
 }
 
 # The files of one repository folder and what is done with each: `keep` and,
@@ -348,6 +385,7 @@
 .archive_select <- function(repo_dir, tmp_dir = tempdir()) {
   rel <- list.files(repo_dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
   out <- data.frame(path = rel, source = file.path(repo_dir, rel), stringsAsFactors = FALSE)
+  out$size <- file.size(out$source)
   out$reason <- rep("", nrow(out))
   tmp <- character(0)
 
@@ -369,13 +407,12 @@
       if (is.null(members)) next
       tmp <- c(tmp, dir)
       out$reason[out$path == p] <- "archive: its files are stored instead"
-      new <- data.frame(path = paste0(p, ".contents/", members), source = file.path(dir, members),
-                        reason = "", stringsAsFactors = FALSE)
+      new <- data.frame(path = paste0(p, ".contents/", members$path), source = members$source,
+                        size = members$size, reason = "", stringsAsFactors = FALSE)
       out <- rbind(out, new[!(new$path %in% out$path), , drop = FALSE])
     }
   }
 
-  out$size <- file.size(out$source)
   out$type <- if (nrow(out)) data_classify_files(basename(out$path), file_path = out$path) else character(0)
   ext <- tolower(tools::file_ext(out$path))
   unpacked <- out$reason != ""

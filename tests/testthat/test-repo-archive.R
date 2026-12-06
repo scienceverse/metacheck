@@ -388,3 +388,35 @@ test_that("an archive keeps the files code needs to run and leaves out only medi
                unname(tools::md5sum(file.path(repo, "lib", "_fast.pyd"))))
   expect_false(file.exists(file.path(out, "plot.png")))
 })
+
+test_that("only the members of a zip that may be stored are unpacked (#771)", {
+  repo <- withr::local_tempdir()
+  src <- withr::local_tempdir()
+  dir.create(file.path(src, "task", "node_modules", "pkg"), recursive = TRUE)
+  utils::write.csv(datasets::iris, file.path(src, "a.csv"))
+  writeBin(as.raw(c(0x89, 0x50, 0x4e, 0x47, 1:40)), file.path(src, "figure.png"))
+  writeLines("{}", file.path(src, "task", "node_modules", "pkg", "package.json"))
+  zipfile <- file.path(repo, "deposit.zip")
+  withr::with_dir(src, utils::zip(zipfile, c("a.csv", "figure.png", "task/node_modules/pkg/package.json"), flags = "-q"))
+  skip_if_not(file.exists(zipfile), "no zip program")
+
+  tmp <- withr::local_tempdir()
+  x <- .archive_select(repo, tmp_dir = tmp)
+  # every member is listed with its size, from the zip's table of contents
+  expect_setequal(x$path, c("deposit.zip", "deposit.zip.contents/a.csv", "deposit.zip.contents/figure.png",
+                            "deposit.zip.contents/task/node_modules/pkg/package.json"))
+  expect_equal(x$size[x$path == "deposit.zip.contents/figure.png"], 44)
+  expect_equal(x$size[x$path == "deposit.zip.contents/task/node_modules/pkg/package.json"],
+               file.size(file.path(src, "task", "node_modules", "pkg", "package.json")))
+  expect_true(x$keep[x$path == "deposit.zip.contents/a.csv"])
+  expect_match(x$reason[x$path == "deposit.zip.contents/figure.png"], "image, sound or video")
+  expect_match(x$reason[grepl("package.json", x$path)], "installed software")
+  # only the data file was written to disk
+  written <- list.files(attr(x, "tmp"), recursive = TRUE)
+  expect_equal(written, "a.csv")
+  expect_true(is.na(x$source[x$path == "deposit.zip.contents/figure.png"]))
+
+  expect_equal(.archive_member_wanted(c("a.csv", "b.png", "__MACOSX/._a.csv", "node_modules/x/y.js",
+                                        "inner.zip", "map.tif", "README", "fonts/x.ttf")),
+               c(TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE))
+})
