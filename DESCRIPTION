@@ -1,6 +1,6 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.5.2.5
+Version: 0.5.2.6
 Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
@@ -122,4 +122,4 @@ Depends:
 LazyData: true
 LazyDataCompression: xz
 Config/Needs/website: rmarkdown
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.0
