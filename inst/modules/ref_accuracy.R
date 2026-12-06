@@ -114,13 +114,17 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
 
   # DOI: only flag when the reference itself printed a DOI that differs from
   # the matched record. A blank reference DOI is not a mismatch (the citer just
-  # did not include one, and CrossRef supplied it).
+  # did not include one, and CrossRef supplied it). Both are compared without
+  # a "https://doi.org/" or "doi:" before them, as the lookup itself does.
   table$doi_mismatch <- !is.na(table$doi.orig) & nzchar(table$doi.orig) &
-    tolower(table$doi.orig) != tolower(table$doi.match)
+    tolower(doi_clean(table$doi.orig)) != tolower(doi_clean(table$doi.match))
 
   # year: only flag when more than `year_tolerance` years apart (online-first
   # vs print publication routinely differ by a year and is not an incoherence)
-  year_diff <- abs(as.numeric(table$year.orig) - as.numeric(table$year.match))
+  # a year such as "in press" is no number: it is not compared, without the
+  # warning "NAs introduced by coercion"
+  year_diff <- abs(suppressWarnings(as.numeric(table$year.orig)) -
+                     suppressWarnings(as.numeric(table$year.match)))
   table$year_mismatch <- !is.na(year_diff) & year_diff > year_tolerance
 
   # fold accented Latin letters to plain ASCII so that e.g. "Gredebäck" and

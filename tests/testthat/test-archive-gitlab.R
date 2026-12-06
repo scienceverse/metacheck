@@ -185,3 +185,108 @@ test_that("gitlab_links finds a full link written in the text, once", {
   expect_setequal(obs$href, c("https://gitlab.com/owner/repo",
                               "https://gitlab.com/other/analysis"))
 })
+
+test_that("gitlab_links does not take 'and/or' or a DOI prefix for a repository", {
+  # as github_links() (#634): repo_check asked GitLab for the project "and/or"
+  # and reported an invalid or inaccessible GitLab repository
+  paper <- test_paper(c(
+    "Our code is on GitLab and/or Zenodo, see https://doi.org/10.5281/zenodo.7002689 for it.",
+    "See our gitlab repo at my-group/my.project for the scripts.",
+    "All code is at https://gitlab.com/gitlab-org/gitlab-runner and nowhere else."
+  ))
+  obs <- gitlab_links(paper)
+  expect_setequal(obs$href, c("https://gitlab.com/gitlab-org/gitlab-runner",
+                              "my-group/my.project"))
+})
+
+# Fixed GitLab answers for a project with 150 files on two pages of the tree
+# listing; page `fail` answers with `status` instead. No request is sent.
+gitlab_two_pages <- function(fail = 0L, status = 502L, link = FALSE) {
+  json <- function(x, headers = list()) {
+    httr2::response(
+      status_code = 200L,
+      headers = c(list(`content-type` = "application/json"), headers),
+      body = charToRaw(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null")))
+  }
+  entry <- function(i) {
+    list(id = "x", name = sprintf("f%03d.csv", i), type = "blob",
+         path = sprintf("data/f%03d.csv", i), mode = "100644")
+  }
+  function(req) {
+    u <- req$url
+    # the text of a symbolic link is the path it points to
+    if (grepl("/-/raw/", u)) {
+      return(httr2::response(200L, body = charToRaw("data/f001.csv\n")))
+    }
+    if (grepl("graphql", u)) {
+      return(json(list(data = list(project = list(repository = list(blobs = list(
+        nodes = list(list(path = "data/f001.csv", size = 12)))))))))
+    }
+    if (grepl("repository/tree", u)) {
+      pg <- as.integer(regmatches(u, regexpr("(?<=[&]page=)[0-9]+", u, perl = TRUE)))
+      if (pg == fail) return(httr2::response(status))
+      if (pg == 1) {
+        last <- if (link) {
+          list(id = "l", name = "link.csv", type = "blob", path = "link.csv",
+               mode = "120000")
+        } else entry(100)
+        return(json(c(lapply(1:99, entry), list(last)),
+                    headers = list(`x-next-page` = "2")))
+      }
+      return(json(lapply(101:150, entry), headers = list(`x-next-page` = "")))
+    }
+    json(list(default_branch = "main", license = list(key = "mit")))
+  }
+}
+
+test_that("gitlab_tree_files does not give a cut-off or failed listing as complete", {
+  # a later page that failed gave the first 100 files as the whole list, and a
+  # first page that failed gave a repository without files; repo_check kept
+  # both for later runs
+  listed <- function(...) {
+    httr2::with_mocked_responses(gitlab_two_pages(...),
+                                 gitlab_tree_files("https://gitlab.com/grp/proj"))
+  }
+
+  page2 <- listed(fail = 2L)
+  expect_true(page2$gated)
+  expect_equal(page2$reason, "GitLab did not send the whole file list")
+  expect_null(page2$files)
+  expect_false(metacheck:::.repo_info_list_ok(page2))
+  expect_equal(page2$license, "mit")
+
+  page1 <- listed(fail = 1L)
+  expect_true(page1$gated)
+  expect_null(page1$files)
+  expect_false(metacheck:::.repo_info_list_ok(page1))
+
+  # a first page that answers 404 is a project without a repository, as before
+  none <- listed(fail = 1L, status = 404L)
+  expect_false(none$gated)
+  expect_null(none$files)
+
+  # without a failure every file is listed
+  all_files <- listed()
+  expect_false(all_files$gated)
+  expect_equal(nrow(all_files$files), 150)
+})
+
+test_that("gitlab_tree_files leaves a symbolic link out of the files (#700)", {
+  # as github_tree_files(): the link's address serves the path it points to,
+  # so a check would read that path as the file's content
+  result <- httr2::with_mocked_responses(
+    gitlab_two_pages(link = TRUE),
+    gitlab_tree_files("https://gitlab.com/grp/proj"))
+  expect_false("link.csv" %in% result$files$path)
+  expect_equal(nrow(result$files), 149)
+  expect_equal(result$links,
+               data.frame(path = "link.csv", target = "data/f001.csv",
+                          broken = FALSE))
+
+  # without a link there is no `links` table, and the files are all there
+  result <- httr2::with_mocked_responses(
+    gitlab_two_pages(),
+    gitlab_tree_files("https://gitlab.com/grp/proj"))
+  expect_null(result$links)
+  expect_equal(nrow(result$files), 150)
+})

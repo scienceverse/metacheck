@@ -6,6 +6,12 @@
 #' @details
 #' The Funding Check module uses regular expressions to check sentences for words related to funding statements. It will return the sentences in which the funding statement was found.
 #'
+#' The funders an article declares, in a paper read from a publisher's XML or converted by bibr, count as a funding statement: each funder is listed with its DOI in the Crossref Funder Registry and its award numbers (`funders`; `summary_table$funder_n` and `award_n`).
+#'
+#' A notice about another article (a correction, an addendum, a retraction or an expression of concern, from the article type a publisher's XML declares) has no funding of its own: its light is "na", also when it contains funding text, since that text is about the article the notice concerns.
+#'
+#' With `overinclusive = TRUE` the sentence search is looser: every sentence with a word for funding ("funded", "support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those are kept. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
+#'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
 #' @references
@@ -20,89 +26,203 @@
 #' @author Daniel Lakens (\email{d.lakens@tue.nl})
 #'
 #' @param paper a paper object or paperlist object
+#' @param overinclusive use the looser search, which returns more text but is less likely to miss a statement
 #'
 #' @returns a list
 #'
-funding_check <- function(paper) {
+funding_check <- function(paper, overinclusive = FALSE) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
   # table ----
-  #
-  # # get all sentences with both funding and study terms
-  # pattern_fund <- c(
-  #   "funder",
-  #   "funded",
-  #   "funding",
-  #   "financed",
-  #   "supported by",
-  #   "support from"
-  # )
-  # pattern_study <- c(
-  #   "work",
-  #   "study",
-  #   "studies",
-  #   "research",
-  #   "manuscript",
-  #   "collaboration",
-  #   "paper",
-  #   "project",
-  #   "grant",
-  #   "award",
-  #   "fellowship",
-  #   "scholarship",
-  #   "stipend"
-  # )
-  #
-  # # if more than 1 per ID, favour those in specific sections
-  # likely_section <- c("funding", "annex", "acknowledgement")
-  #
-  # table <- paper |>
-  #   text_search(pattern_fund) |>
-  #   text_search(pattern_study) |>
-  #   # merge the text by section/id
-  #   text_search(return = "section") |>
-  #   dplyr::filter(
-  #     !any(section %in% likely_section) |
-  #       section %in% likely_section,
-  #     .by = paper_id
-  #   )
 
-  table <- paper |>
-    text_search() |>
-    dplyr::select(paper_id, text) |>
-    dplyr::summarise(text = rtransparent_funding(text), .by = paper_id) |>
-    dplyr::filter(!is.na(text) & nzchar(text))
+  if (isTRUE(overinclusive)) {
+    # the looser search: every sentence with a funding and a study term
+    table <- .funding_overinclusive(paper)
+  } else {
+    table <- paper |>
+      text_search() |>
+      dplyr::select(paper_id, text) |>
+      dplyr::summarise(text = rtransparent_funding(text), .by = paper_id) |>
+      dplyr::filter(!is.na(text) & nzchar(text))
+  }
+
+  # the funders the article declares ----
+  # A paper read from a publisher's XML (or converted by bibr) has a funding
+  # table: each funder, with its DOI in the Crossref Funder Registry and the
+  # award numbers when the publisher gives them. A publisher can name the
+  # funders only there (Wiley), without a sentence the search above finds: of
+  # 58 British Ecological Society papers with declared funders, 10 had "no
+  # funding statement". Declared funders count as a funding statement.
+  funders <- .funding_declared(paper)
 
   # summary_table ----
-  summary_table <- dplyr::summarise(table, funding_found = TRUE,
-                                    .by = paper_id)
+  ids <- paper_id(paper)
+  summary_table <- data.frame(paper_id = ids)
+  summary_table$funding_found <- ids %in% table$paper_id | ids %in% funders$paper_id
+  # where the answer is from: the sentence found ("text"), the funders the
+  # article declares ("metadata"), or "both"; NA when neither
+  in_text <- ids %in% table$paper_id
+  in_meta <- ids %in% funders$paper_id
+  summary_table$funding_source <- ifelse(in_text & in_meta, "both",
+                                         ifelse(in_meta, "metadata", ifelse(in_text, "text", NA_character_)))
+  summary_table$funder_n <- vapply(ids, \(id) sum(funders$paper_id %in% id), integer(1), USE.NAMES = FALSE)
+  summary_table$award_n <- vapply(ids, \(id) sum(lengths(funders$award_ids[funders$paper_id %in% id])),
+                                  integer(1), USE.NAMES = FALSE)
+
+  # a notice about another article (a correction, a retraction) reports no
+  # study, so it has no funding of its own: it is "na", not red, without a
+  # statement, and "na", not green, with funding text, because that text
+  # corrects or repeats the statement of the article the notice is about
+  # (see .paper_notice()). In a list each paper is a notice or not: the light
+  # and the report are those of the papers that are not notices, and "na"
+  # when every paper is one.
+  notice <- .paper_notice(paper)
+  summary_table$notice <- unname(notice[summary_table$paper_id])
+  is_notice <- !is.na(summary_table$notice)
+  counted <- if (all(is_notice)) ids else ids[!is_notice]
+  table_shown <- table[table$paper_id %in% counted, , drop = FALSE]
+  funders_shown <- funders[funders$paper_id %in% counted, , drop = FALSE]
 
   # traffic light ----
-  tl <- ifelse(nrow(table), "green", "red")
+  tl <- ifelse(nrow(table_shown) || nrow(funders_shown), "green", "red")
 
   # report ----
   # summary_text ----
-  if (tl == "green") {
+  report_funders <- NULL
+  if (nrow(funders_shown)) {
+    shown <- data.frame(
+      Funder = funders_shown$funder,
+      "Funder Registry" = ifelse(is.na(funders_shown$funder_doi), "",
+                                 sprintf("<a href='https://doi.org/%s' target='_blank'>%s</a>",
+                                         funders_shown$funder_doi, funders_shown$funder_doi)),
+      "Award numbers" = vapply(funders_shown$award_ids, \(a) paste(a, collapse = ", "), character(1)),
+      check.names = FALSE)
+    report_funders <- c(
+      sprintf("The article's metadata names %d funder%s:", nrow(funders_shown), plural(nrow(funders_shown))),
+      scroll_table(shown, maxrows = 10))
+  }
+  if (nrow(table_shown)) {
     report <- c(
       "The following funding statement was detected:",
-      scroll_table(table$text)
+      scroll_table(table_shown$text),
+      report_funders
     )
     summary_text <- "A funding statement was detected."
-  } else if (tl == "red") {
+  } else if (nrow(funders_shown)) {
+    report <- c(
+      "No funding statement was detected in the text, but the article's metadata names its funders.",
+      report_funders)
+    summary_text <- "The article's metadata names its funders; no funding statement was detected in the text."
+  } else {
     report <- "No funding statement was detected. Consider adding one."
     summary_text <- "No funding statement was detected."
+  }
+  if (all(is_notice)) {
+    if (tl == "red") {
+      summary_text <- if (length(ids) == 1)
+        sprintf("No funding statement was detected; this is %s, where none is expected.", notice) else
+        sprintf("No funding statement was detected; all %d papers are notices about another article, where none is expected.", length(ids))
+      report <- summary_text
+    } else {
+      summary_text <- if (length(ids) == 1)
+        sprintf("This is %s: the funding it names is that of the article it is about, so it is not checked.", notice) else
+        sprintf("All %d papers are notices about another article: the funding they name is that of the articles they are about, so it is not checked.", length(ids))
+      report <- c(summary_text, report)
+    }
+    tl <- "na"
+  } else if (any(is_notice)) {
+    report <- c(report, sprintf(
+      "Not counted: %d paper%s %s a notice about another article (a correction, a retraction), where no funding statement is expected (%s).",
+      sum(is_notice), plural(sum(is_notice)), plural(sum(is_notice), "is", "are"),
+      paste(summary_table$paper_id[is_notice], collapse = ", ")))
   }
 
   # return list ----
   list(
     table = table,
+    # the funders the article declares: paper_id, funder, funder_doi (its DOI
+    # in the Crossref Funder Registry) and award_ids
+    funders = funders,
     summary_table = summary_table,
-    na_replace = FALSE,
+    na_replace = list(funding_found = FALSE),
     traffic_light = tl,
     summary_text = summary_text,
     report = report
   )
+}
+
+# The looser search of `overinclusive = TRUE`: all sentences with both a
+# funding and a study term.
+.funding_overinclusive <- function(paper) {
+  pattern_fund <- c(
+    "funder",
+    "funded",
+    "funding",
+    "financed",
+    "support"
+  )
+  pattern_study <- c(
+    "work",
+    "study",
+    "studies",
+    "research",
+    "manuscript",
+    "collaboration",
+    "paper",
+    "article",
+    "project",
+    "program",
+    "grant",
+    "award",
+    "fellowship",
+    "scholarship",
+    "stipend",
+    # other common words
+    "none",
+    "author",
+    "declare",
+    "thank",
+    "acknowledge"
+  )
+
+  # if more than 1 per ID, favour those in specific sections
+  # metacheck's section type is "acknowledgment"; with only the British
+  # spelling, acknowledgment sections were not favoured (U105)
+  likely_section <- c("funding", "annex", "acknowledgement", "acknowledgment")
+
+  paper |>
+    text_search(pattern_fund) |>
+    text_search(pattern_study) |>
+    dplyr::filter(
+      !any(section_type %in% likely_section) |
+        section_type %in% likely_section,
+      .by = paper_id
+    ) |>
+    dplyr::select(paper_id, text)
+}
+
+#' The funders a paper declares
+#'
+#' The rows of a paper's funding table that name a funder. A paper read from
+#' Grobid's TEI has no such table.
+#'
+#' @param paper a paper object or paperlist object
+#' @returns a data frame: `paper_id`, `funder`, `funder_doi` and `award_ids`
+#'   (a list of character vectors)
+#' @noRd
+.funding_declared <- function(paper) {
+  empty <- data.frame(paper_id = character(0), funder = character(0), funder_doi = character(0))
+  empty$award_ids <- list()
+  f <- tryCatch(paper_table(paper, "funding"), error = \(e) NULL)
+  if (!is.data.frame(f) || !nrow(f) || !all(c("paper_id", "funder") %in% names(f))) return(empty)
+  f <- f[!is.na(f$funder) & nzchar(f$funder), , drop = FALSE]
+  if (!nrow(f)) return(empty)
+  out <- data.frame(paper_id = as.character(f$paper_id), funder = as.character(f$funder),
+                    funder_doi = as.character(f[["funder_doi"]] %||% rep(NA_character_, nrow(f))))
+  awards <- f[["award_ids"]] %||% rep(list(character(0)), nrow(f))
+  out$award_ids <- lapply(awards, \(a) { a <- as.character(unlist(a)); a[!is.na(a) & nzchar(a)] })
+  out
 }
 
 # Code from rtransparent ----
@@ -115,7 +235,6 @@ rtransparent_funding <- function(text) {
   # Index sets (any)
   index_any <- list()
   index_any[["support_1"]] <- get_support_1(text)
-  # index_any[["support_2"]] <- get_support_2(paragraphs_pruned)
   index_any[["support_3"]] <- get_support_3(text)
   index_any[["support_4"]] <- get_support_4(text)
   index_any[["support_5"]] <- get_support_5(text)
@@ -518,117 +637,7 @@ rtransparent_funding <- function(text) {
   }
 }
 
-.title_strict <- function(x, within_text = FALSE) {
-  if (within_text) {
-    return(paste0(x, "( [A-Z][a-zA-Z]|:|\\.|\\s*-+)"))
-  } else {
-    return(paste0("^.{0,4}", x, ".{0,4}$"))
-  }
-}
-
-# Case handling
-.first_capital <- function(x, location = "both") {
-  if (location == "both") {
-    return(gsub("^([A-Z])(.*)$", "\\1(?i)\\2(?-i)", x))
-  }
-  if (location == "start") {
-    return(gsub("^(.)(.*)$", "\\1(?i)\\2", x))
-  }
-  if (location == "end") {
-    return(gsub("^(.*)$", "\\1(?-i)", x))
-  }
-  stop("Unknown location in .first_capital")
-}
-
-## Text obliteration/cleanup ----
-
-# Remove full stops unlikely to be end-of-sentence
-obliterate_fullstop_1 <- function(article) {
-  stopifnot(is.character(article))
-  patterns <- c(
-    "([A-Z])(\\.)\\s*([A-Z])(\\.)\\s*([A-Z])(\\.)" = "\\1 \\3 \\5",
-    "([A-Z])(\\.)\\s*([A-Z])(\\.)" = "\\1 \\3",
-    "(\\s[A-Z])(\\.) ([A-Z][a-z]+)" = "\\1 \\3",
-    "\\.\\s*([a-z0-9])" = " \\1",
-    "\\.([A-Z])" = " \\1",
-    "\\.\\s*([A-Z]+[0-9])" = " \\1",
-    "\\.([^\\s0-9\\[])" = "\\1",
-    "\\.\\s+(\\()" = " \\1",
-    "([0-9])\\.([0-9])" = "\\1\\2",
-    "\\.(\\s*[[:punct:]])" = "\\1"
-  )
-  return(stringr::str_replace_all(article, patterns))
-}
-
-.obliterate_semicolon_1 <- function(article) {
-  stopifnot(is.character(article))
-  return(stringr::str_replace_all(article, "(\\(.*); (.*\\))", "\\1 - \\2"))
-}
-
-.obliterate_comma_1 <- function(article) {
-  stopifnot(is.character(article))
-  return(gsub(", ", " ", article, fixed = TRUE))
-}
-
-.obliterate_apostrophe_1 <- function(article) {
-  stopifnot(is.character(article))
-  x <- stringr::str_replace_all(article, "([a-zA-Z])'([a-zA-Z])", "\\1\\2")
-  x <- stringr::str_replace_all(x, "[a-z]+s'", "s")
-  return(x)
-}
-
-.obliterate_hash_1 <- function(article) {
-  stopifnot(is.character(article))
-  return(gsub("#", "", article, fixed = TRUE))
-}
-
-.obliterate_punct_1 <- function(article) {
-  stopifnot(is.character(article))
-  punct <- '[~@#$%^&*{}_+"<>?/=]'
-  return(stringr::str_replace_all(article, punct, ""))
-}
-
-.obliterate_line_break_1 <- function(article) {
-  stopifnot(is.character(article))
-  return(gsub("\n", " ", article, fixed = TRUE))
-}
-
-.obliterate_refs_1 <- function(article) {
-  stopifnot(is.character(article))
-  article <- gsub("^.*\\([0-9]{4}\\).*$", "References", article)
-  article <- gsub("^.* et al\\..*$", "References", article)
-  return(article)
-}
-
-# Remove mentions of COIs that may cause false positives
-obliterate_conflict_1 <- function(article) {
-  stopifnot(is.character(article))
-  synonyms <- .create_synonyms()
-  financial_1 <- "(funding|financial|support)"
-  financial_2 <- "(financial|support)"
-  relationship <- .encase(.bound(synonyms$relationship))
-  conflict <- .encase(.bound(synonyms$conflict))
-  financial_interest <- "(financial(?:\\s+\\w+){0,3} interest)"
-
-  regex_1 <- paste(financial_1, relationship, conflict, sep = synonyms$txt)
-  regex_2 <- paste(conflict, relationship, financial_2, sep = synonyms$txt)
-  regex_3 <- paste(relationship, financial_interest, sep = synonyms$txt)
-
-  pattern <- paste(.encase(c(regex_1, regex_2, regex_3)), collapse = "|")
-  return(gsub(pattern, "", article, perl = TRUE))
-}
-
-# Remove misleading disclosure sentences (e.g., Disclosure ... not funded ...)
-obliterate_disclosure_1 <- function(article) {
-  stopifnot(is.character(article))
-  synonyms <- .create_synonyms()
-  words <- c("conflict", "and", "not", "funded")
-  parts <- .encase(.bound(unlist(synonyms[words])))
-  pattern <- paste0(synonyms$txt, parts, synonyms$txt, "($|.)")
-  return(gsub(pattern, "", article, perl = TRUE))
-}
-
-# Locators (references, acknowledgements, methods) -------
+# Locators (references, acknowledgements) -------
 
 .where_refs_txt <- function(article) {
   stopifnot(is.character(article))
@@ -678,33 +687,6 @@ obliterate_disclosure_1 <- function(article) {
   return(from)
 }
 
-.where_methods_txt <- function(article) {
-  stopifnot(is.character(article))
-  method_index <- integer()
-  synonyms <- .create_synonyms()
-  words <- c("Methods", "Abstract", "Results", "Conclusion")
-
-  pats <- lapply(synonyms[words[1]], .title_strict)
-  pats <- lapply(pats, function(s) stringr::str_sub(s, end = -2))
-  pats <- lapply(pats, .encase)
-  pattern <- paste(unlist(pats), collapse = "|")
-  idx <- grep(pattern, article, perl = TRUE)
-  if (length(idx) > 0) {
-    method_index <- idx[length(idx)]
-    return(method_index)
-  }
-
-  pats2 <- lapply(synonyms[words[1]], .title_strict, within_text = TRUE)
-  pats2 <- lapply(pats2, function(s) paste(s, "[A-Z]", sep = "\\s*"))
-  pats2 <- lapply(pats2, .encase)
-  pattern2 <- paste(unlist(pats2), collapse = "|")
-  idx <- grep(pattern2, article, perl = TRUE)
-  if (length(idx) > 0) {
-    method_index <- idx[length(idx)]
-  }
-  return(method_index)
-}
-
 ## Patterned builders ----
 
 get_support_1 <- function(article) {
@@ -727,25 +709,6 @@ get_support_1 <- function(article) {
   }
 
   words <- c("These", "researches", "are", "funded_funding", "by")
-  parts <- lapply(synonyms[words], .bound, location = "end")
-  parts <- lapply(parts, .encase)
-  pattern <- paste(unlist(parts), collapse = synonyms$txt)
-  return(grep(pattern, article, perl = TRUE))
-}
-
-get_support_2 <- function(article) {
-  stopifnot(is.character(article))
-  synonyms <- .create_synonyms()
-  words <- c("funded_funding", "this_singular", "research_singular")
-  parts <- lapply(synonyms[words], .bound, location = "end")
-  parts <- lapply(parts, .encase)
-  pattern <- paste(unlist(parts), collapse = synonyms$txt)
-  idx <- grep(pattern, article, perl = TRUE)
-  if (length(idx) > 0) {
-    return(idx)
-  }
-
-  words <- c("funded", "these", "researches")
   parts <- lapply(synonyms[words], .bound, location = "end")
   parts <- lapply(parts, .encase)
   pattern <- paste(unlist(parts), collapse = synonyms$txt)
@@ -1031,16 +994,6 @@ get_fund_acknow <- function(article) {
   return(grep(pattern, article, perl = TRUE, ignore.case = TRUE))
 }
 
-get_fund_acknow_new <- function(article) {
-  stopifnot(is.character(article))
-  synonyms <- .create_synonyms()
-  words <- c("acknowledge", "support_only", "grant|foundation|institute|organization")
-  pats <- lapply(synonyms[words], .bound)
-  pats <- unlist(pats)
-  pattern <- .encase(pats)
-  return(grep(pattern, article, perl = TRUE, ignore.case = TRUE))
-}
-
 get_supported_1 <- function(article) {
   stopifnot(is.character(article))
   synonyms <- .create_synonyms()
@@ -1222,73 +1175,6 @@ get_common_5 <- function(article) {
 }
 
 ## Negation/predicate helpers ----
-
-negate_disclosure_1 <- function(article) {
-  stopifnot(is.character(article))
-  synonyms <- .create_synonyms()
-
-  txt <- "[a-zA-Z0-9\\s,()-]*"
-  disclose_synonyms <- c("[Dd]isclose(|s)(|:|\\.)", "[Dd]isclosure(|s)(|:|\\.)")
-  conflict_synonyms <- c("conflict(|s) of interest", "conflicting interest", "conflicting financial interest", "conflicting of interest", "conflits d'int", "conflictos de Inter")
-  compete_synonyms <- c("competing interest", "competing of interest", "competing financial interest")
-  and_synonyms <- c("and", "&", "or")
-  not_synonyms <- c("not")
-  funded_synonyms <- c("\\bfunded", "\\bfinanced", "\\bsupported", "\\bsponsored", "\\bresourced")
-
-  disclose <- .encase(disclose_synonyms)
-  conflict <- .encase(c(conflict_synonyms, compete_synonyms))
-  and <- .encase(and_synonyms)
-  not <- .encase(not_synonyms)
-  funded <- .encase(funded_synonyms)
-
-  regex <- paste(disclose, conflict, and, not, funded, sep = txt)
-  a <- grepl(regex, article, perl = TRUE)
-  if (any(a)) {
-    return(a)
-  } else {
-    funded <- .encase(c(funded_synonyms, synonyms$funding))
-    regex <- paste(disclose, funded, conflict, sep = txt)
-    return(grepl(regex, article, perl = TRUE))
-  }
-}
-
-negate_disclosure_2 <- function(article) {
-  stopifnot(is.character(article))
-  synonyms <- .create_synonyms()
-
-  Disclosure_synonyms <- c(
-    "F(?i)inancial disclosure(|s)(?-i)(|:|\\.)",
-    "F(?i)inancial declaration(|s)(?-i)(|:|\\.)",
-    "Disclosure(|:|\\.)",
-    "Declaration(|:|\\.)"
-  )
-  disclosure_synonyms <- c("financial disclosure(|s)", "financial declaration(|s)", "disclosure", "declaration")
-  disclose_synonyms <- c("to disclose", "to declare", "to report")
-
-  Disclosure <- .encase(Disclosure_synonyms)
-  disclosure <- .encase(disclosure_synonyms)
-  disclose <- .encase(disclose_synonyms)
-  no <- .encase(synonyms$No)
-  no_1 <- "(no|not have any)"
-  no_2 <- "(nil|nothing)"
-
-  regex_1 <- .encase(paste(Disclosure, no))
-  regex_2 <- .encase(paste(Disclosure, paste(no_1, disclosure), sep = synonyms$txt))
-  regex_3 <- .encase(paste(Disclosure, paste(no_2, disclose), sep = synonyms$txt))
-
-  regex <- paste(regex_1, regex_2, regex_3, sep = "|")
-  return(grepl(regex, article, perl = TRUE))
-}
-
-negate_conflict_1 <- function(article) {
-  stopifnot(is.character(article))
-  synonyms <- .create_synonyms()
-  words <- c("conflict_title")
-  pats <- lapply(synonyms[words], .title)
-  pats <- lapply(pats, .encase)
-  pattern <- paste(unlist(pats), collapse = "|")
-  return(grepl(pattern, article, perl = TRUE))
-}
 
 negate_absence_1 <- function(article) {
   stopifnot(is.character(article))

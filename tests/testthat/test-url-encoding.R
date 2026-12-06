@@ -75,3 +75,22 @@ test_that("members of a zip whose address has spaces are fetched by byte range (
   expect_true(all(r$ok))
   expect_length(list.files(d, recursive = TRUE), 2)
 })
+
+test_that(".url_encoded() encodes an address that already holds an escape, and keeps the escape", {
+  # utils::URLencode() returns an address untouched as soon as it holds one
+  # escape, so this address kept its spaces
+  expect_equal(.url_encoded("https://x.org/files/my data/100%25 done.csv"),
+               "https://x.org/files/my%20data/100%25%20done.csv")
+  # every other address as utils::URLencode() gives it
+  plain <- c("https://osf.io/download/abc12/", "https://x.org/my data.csv",
+             "https://x.org/a%20b.csv", "https://x.org/50% done.csv",
+             "https://zenodo.org/api/records/1/files/t\u00e4st (1).csv/content",
+             "https://api.osf.io/v2/nodes/abcde/files/?page[size]=100&filter[name]=a#f",
+             "https://x.org/a\"b<c>d{e}|f^g`h.csv", "http://[::1]/a b")
+  expect_equal(.url_encoded(plain), vapply(plain, utils::URLencode, "", USE.NAMES = FALSE))
+  # a file on disk, NA and no address at all are left as they are
+  expect_equal(.url_encoded(c("C:/local dir/my file.zip", NA)), c("C:/local dir/my file.zip", NA))
+  expect_equal(.url_encoded(character(0)), character(0))
+  # encoding twice changes nothing
+  expect_equal(.url_encoded(.url_encoded(plain)), .url_encoded(plain))
+})

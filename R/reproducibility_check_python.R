@@ -95,7 +95,7 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
   src <- rep("pypi", length(pkgs))
   ref <- rep(NA_character_, length(pkgs))
   src[is_base] <- "base"
-  m <- match(tolower(pkgs), pins$package)
+  m <- match(.repro_py_norm_name(pkgs), pins$package)
   has_pin <- !is.na(m) & !is_base
   ref[has_pin] <- pins$requirement[m[has_pin]]
 
@@ -139,6 +139,10 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
     "cookielib", "exceptions", "__builtin__", "sets", "thread", "dummy_thread", "anydbm",
     "dumbdbm", "gdbm", "whichdb", "copy_reg", "repr", "xmlrpclib", "htmlentitydefs")
 }
+
+# A package name as PyPI compares names: "-", "_" and "." are the same
+# character, and capitals are ignored ("scikit_learn" is "scikit-learn").
+.repro_py_norm_name <- function(x) gsub("[-_.]+", "-", tolower(x))
 
 # The pip name for each import name (only the top-level module counts, so
 # "sklearn.linear_model" gives "scikit-learn").
@@ -304,6 +308,33 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
   unique(out)
 }
 
+# The names of the repository's own Python modules, which are not packages to
+# install: every file's name, every folder that is a package (it holds
+# __init__.py), and every folder the code imports through to a file or folder
+# it holds (`from utils import helpers`, with utils/helpers.py). A folder that
+# only has a package's name is none: with matplotlib/fig1.py and `import
+# matplotlib.pyplot`, matplotlib was not installed and the script stopped.
+# `code_text_list` is the code of the files, `paths` their paths in the repository.
+.repro_py_local_modules <- function(code_text_list, paths) {
+  paths <- gsub("\\\\", "/", paths)
+  stems <- tools::file_path_sans_ext(basename(paths))
+  dirs <- dirname(paths)
+  # "folder file" and "folder subfolder" for all that the repository holds
+  held <- unique(c(paste(basename(dirs), stems), paste(basename(dirname(dirs)), basename(dirs))))
+  # each import in full: "a.b" for `import a.b` and for `from a import b`
+  dotted <- unique(unlist(lapply(code_text_list, function(txt) {
+    txt <- txt[!grepl("^\\s*#", txt)]
+    m1 <- regmatches(txt, regexec("^\\s*import\\s+([A-Za-z0-9_., ]+)", txt))
+    m2 <- regmatches(txt, regexec("^\\s*from\\s+([A-Za-z0-9_.]+)\\s+import\\s+([A-Za-z0-9_, ()*]+)", txt))
+    c(unlist(lapply(m1, function(m) if (length(m) > 1) trimws(sub("\\s+as\\s+.*$", "", strsplit(m[[2]], ",")[[1]])))),
+      unlist(lapply(m2, function(m) if (length(m) > 2)
+        paste0(m[[2]], ".", trimws(sub("\\s+as\\s+.*$", "", strsplit(gsub("[()]", "", m[[3]]), ",")[[1]]))))))
+  })))
+  through <- unlist(lapply(strsplit(as.character(dotted), ".", fixed = TRUE), function(p)
+    if (length(p) > 1) p[-length(p)][paste(p[-length(p)], p[-1]) %in% held]))
+  unique(c(setdiff(stems, "__init__"), basename(dirs[stems == "__init__"]), through))
+}
+
 # A stand-in for get_ipython(), which only exists inside IPython: without it a
 # notebook's `if "google.colab" in str(get_ipython()):` stops with a NameError. Its
 # methods (run_line_magic, system) do nothing, as the commands are left out too.
@@ -339,8 +370,10 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
 #'
 #' @param manifest_text character vector of the manifest file's lines, or NULL
 #'
-#' @returns a data frame with `package` (lowercased, as PyPI names are
-#'   case-insensitive) and `requirement` (the requirement text, for
+#' @returns a data frame with `package` (in lower case with "-" for "_" and
+#'   ".", as PyPI compares names, see `.repro_py_norm_name()`; for an install
+#'   from a repository or web address the name after `#egg=`, and such a line
+#'   without a name is left out) and `requirement` (the requirement text, for
 #'   `repro_install_deps_py()`/`repro_install_deps_py_docker()` to pass to
 #'   `pip install` verbatim). Empty frame when `manifest_text` is NULL/empty.
 #' @keywords internal
@@ -367,11 +400,16 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
   # requirement (regmatches() dropped non-matches, which misaligned the two
   # columns and stopped data.frame()).
   name_pat <- "^([A-Za-z0-9][A-Za-z0-9._-]*)"
+  # an install from a repository or web address ("git+https://...") names its
+  # package after "#egg="; its leading identifier is "git" or "https"
+  egg_pat <- "^[A-Za-z0-9+]+://.*#egg=([A-Za-z0-9][A-Za-z0-9._-]*).*$"
+  is_egg <- grepl(egg_pat, reqs)
+  is_url <- grepl("^[A-Za-z0-9+]+://", reqs)
   hit <- regexpr(name_pat, reqs, perl = TRUE)
-  ok <- hit > 0
+  name <- ifelse(is_egg, sub(egg_pat, "\\1", reqs), substr(reqs, 1, pmax(attr(hit, "match.length"), 0)))
+  ok <- (hit > 0 & !is_url) | is_egg
   if (!any(ok)) return(empty)
-  name <- substr(reqs[ok], 1, attr(hit, "match.length")[ok])
-  data.frame(package = tolower(name), requirement = reqs[ok]) |> unique()
+  data.frame(package = .repro_py_norm_name(name[ok]), requirement = reqs[ok]) |> unique()
 }
 
 # The requirement strings a pyproject.toml declares (see
@@ -518,7 +556,8 @@ repro_dependencies_py <- function(code_text, manifest_text = NULL) {
 #'   classified into categories the way [.repro_classify_install_message()]
 #'   does for R's install.packages()/BiocManager error shapes) — same column
 #'   SET as [repro_install_deps()] so callers do not need to branch on which
-#'   language ran.
+#'   language ran — and `version_note` (says that a pinned version could not
+#'   be installed and the current one was, else "").
 #' @export
 #' @examples
 #' \dontrun{
@@ -530,7 +569,8 @@ repro_install_deps_py <- function(install_deps, lib_dir, python_bin = "python",
                                   timeout = 300) {
   empty <- data.frame(package = character(0), source = character(0),
                       installed = logical(0), message = character(0),
-                      via_archive = logical(0), category = character(0))
+                      via_archive = logical(0), category = character(0),
+                      version_note = character(0))
   if (is.null(install_deps) || nrow(install_deps) == 0) return(empty)
   if (!requireNamespace("processx", quietly = TRUE))
     stop("the 'processx' package is required to install Python dependencies.",
@@ -552,14 +592,54 @@ repro_install_deps_py <- function(install_deps, lib_dir, python_bin = "python",
                    error_on_status = FALSE, timeout = timeout),
       error = function(e) list(status = 1L, stderr = conditionMessage(e)))
     res <- pip(req)
-    # a pinned version that does not install is replaced by the current one
-    if (!identical(res$status, 0L) && !identical(req, pkg)) res <- pip(pkg)
+    # a pinned version that does not install is replaced by the current one,
+    # and the row says so, as the Docker install does (P2-16)
+    replaced <- FALSE
+    if (!identical(res$status, 0L) && !identical(req, pkg)) {
+      res <- pip(pkg)
+      replaced <- identical(res$status, 0L)
+    }
     ok <- identical(res$status, 0L)
     data.frame(package = pkg, source = install_deps$source[i], installed = ok,
               message = if (ok) "" else trimws(res$stderr %||% ""),
-              via_archive = FALSE, category = NA_character_)
+              via_archive = FALSE, category = NA_character_,
+              version_note = if (replaced) sprintf(
+                "the pinned version %s could not be installed, so the current one was",
+                gsub("['\"\\\\%]", "", req)) else "")
   })
   dplyr::bind_rows(rows)
+}
+
+# What a Python script's error output says about why it stopped, for both
+# Python runners (repro_run_scripts_py() and repro_run_scripts_py_docker()), so
+# that the module sees the same values whichever ran. Python's traceback ends
+# with "<ExceptionType>: <message>" on its last line that is not empty, which
+# becomes `error`. `undefined_var` is the name of a NameError ("name 'x' is not
+# defined"). `error_type` is "dependency_unavailable" when the missing module
+# ("No module named 'x'", without quotes in Python 2, #568) is one of
+# `failed_deps`, the packages that could not be installed; "undefined_variable"
+# for a NameError; else the exception's type, and "runtime" when the last line
+# names none, as the R runners give (it was NA; P2-16).
+# `outcome` is "dependency_unavailable" or "errored".
+.repro_py_error_class <- function(se, failed_deps = character(0)) {
+  err_lines <- strsplit(se, "\n", fixed = TRUE)[[1]]
+  err_lines <- err_lines[nzchar(trimws(err_lines))]
+  last_line <- if (length(err_lines)) err_lines[length(err_lines)] else se
+  error_type <- sub("^([A-Za-z_][A-Za-z0-9_.]*Error)\\s*:.*$", "\\1", last_line, perl = TRUE)
+  if (identical(error_type, last_line)) error_type <- NA_character_
+  undefined_var <- if (!is.na(error_type) && error_type == "NameError")
+    sub(".*name ['\"]([^'\"]+)['\"] is not defined.*", "\\1", last_line, perl = TRUE) else NA_character_
+  if (identical(undefined_var, last_line)) undefined_var <- NA_character_
+  nomod_pat <- "No module named ['\"]?([A-Za-z0-9_.]+)['\"]?"
+  nomod_var <- if (grepl(nomod_pat, se))
+    sub(paste0(".*", nomod_pat, ".*"), "\\1", regmatches(se, regexpr(nomod_pat, se))) else NA_character_
+  dep_unavailable <- !is.na(nomod_var) && .repro_py_pip_name(nomod_var) %in% failed_deps
+  list(outcome = if (dep_unavailable) "dependency_unavailable" else "errored",
+       error = last_line,
+       error_type = if (dep_unavailable) "dependency_unavailable"
+                    else if (!is.na(undefined_var)) "undefined_variable"
+                    else if (is.na(error_type)) "runtime" else error_type,
+       undefined_var = undefined_var)
 }
 
 #' Run Python scripts, in order, each in an isolated subprocess
@@ -709,6 +789,17 @@ repro_run_scripts_py <- function(run_tbl, order, lib_dir = NULL,
         stdout = "", stderr = "", elapsed = elapsed)))
     }
 
+    # processx::run() gives no error at the time limit; it reports it in `timeout`
+    if (isTRUE(res$timeout)) {
+      message("[repro/py]   <- '", fn, "' done in ", round(elapsed, 1), "s (timed out)")
+      return(data.frame(file_name = fn, outcome = "timed_out", error = .repro_timeout_text(timeout),
+                        # stopped by the time left for all scripts, not its own limit (#581)
+                        error_type = if (isTRUE(cut_by_deadline)) "deadline" else "timeout",
+                        undefined_var = NA_character_,
+                        stdout = trimws(res$stdout %||% ""), stderr = trimws(res$stderr %||% ""), elapsed = elapsed) |>
+               dplyr::mutate(script_lines = list(exec_lines), captures = list(NULL)))
+    }
+
     so <- trimws(res$stdout %||% "")
     se <- trimws(res$stderr %||% "")
     message("[repro/py]   <- '", fn, "' done in ", round(elapsed, 1), "s (",
@@ -716,45 +807,10 @@ repro_run_scripts_py <- function(run_tbl, order, lib_dir = NULL,
             "; stdout ", nchar(so), " chars, stderr ", nchar(se), " chars)")
 
     if (res$status != 0L) {
-      # Python's own traceback ends with "<ExceptionType>: <message>" on the
-      # LAST non-empty line -- the same "classify from the interpreter's own
-      # final line" approach repro_run_scripts()'s R classification takes
-      # against an R error's own condition message, just against Python's
-      # traceback shape instead. `undefined_var` is populated only for a
-      # NameError ("name 'x' is not defined") -- the module's corrective
-      # re-run (R-only, see this file's header) does not act on it, but it
-      # is still useful information for the report.
-      err_lines <- strsplit(se, "\n", fixed = TRUE)[[1]]
-      err_lines <- err_lines[nzchar(trimws(err_lines))]
-      last_line <- if (length(err_lines)) err_lines[length(err_lines)] else se
-      error_type <- sub("^([A-Za-z_][A-Za-z0-9_.]*Error)\\s*:.*$", "\\1",
-                        last_line, perl = TRUE)
-      if (identical(error_type, last_line)) error_type <- NA_character_
-      undefined_var <- if (!is.na(error_type) && error_type == "NameError")
-        sub(".*name ['\"]([^'\"]+)['\"] is not defined.*", "\\1", last_line,
-           perl = TRUE) else NA_character_
-      if (identical(undefined_var, last_line)) undefined_var <- NA_character_
-
-      # error_type is normalized to "undefined_variable" / "dependency_unavailable"
-      # here (not the raw "NameError" string, and a new dependency_unavailable
-      # check mirroring the docker backend) so the module's corrective re-run
-      # logic can check ONE consistent string regardless of which backend ran
-      # -- see repro_run_scripts_py_docker()'s identical classification for
-      # the twin of this logic. With or without quotes: Python 2 writes
-      # "No module named librosa" (#568).
-      nomod_pat <- "No module named ['\"]?([A-Za-z0-9_.]+)['\"]?"
-      nomod_src <- if (grepl(nomod_pat, se)) se else NA_character_
-      nomod_var <- if (!is.na(nomod_src))
-        sub(paste0(".*", nomod_pat, ".*"), "\\1",
-            regmatches(nomod_src, regexpr(nomod_pat, nomod_src))) else NA_character_
-      dep_unavailable <- !is.na(nomod_var) && .repro_py_pip_name(nomod_var) %in% failed_deps
-
-      error_type <- if (dep_unavailable) "dependency_unavailable"
-                    else if (!is.na(undefined_var)) "undefined_variable"
-                    else error_type
-      outcome <- if (dep_unavailable) "dependency_unavailable" else "errored"
-      return(data.frame(file_name = fn, outcome = outcome, error = last_line,
-                        error_type = error_type, undefined_var = undefined_var,
+      # why it stopped, read from the error output (.repro_py_error_class())
+      why <- .repro_py_error_class(se, failed_deps)
+      return(data.frame(file_name = fn, outcome = why$outcome, error = why$error,
+                        error_type = why$error_type, undefined_var = why$undefined_var,
                         stdout = so, stderr = se, elapsed = elapsed) |>
                dplyr::mutate(script_lines = list(exec_lines), captures = list(NULL)))
     }
@@ -817,7 +873,7 @@ repro_run_scripts_py <- function(run_tbl, order, lib_dir = NULL,
     m2 <- regmatches(nc, regexpr(defclass_pat, nc, perl = TRUE))
     v2 <- sub(paste0(defclass_pat, ".*"), "\\1", m2, perl = TRUE)
     defines <- unique(c(v1[nzchar(v1)], v2[nzchar(v2)]))
-    data.frame(file_name = fname[k], stringsAsFactors = FALSE) |>
+    data.frame(file_name = fname[k]) |>
       (\(d) { d$defines <- list(defines); d })()
   })
   dplyr::bind_rows(rows)

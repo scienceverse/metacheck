@@ -32,6 +32,8 @@ reports; a warning is given too). A sharing link
 (\code{datadryad.org/stash/share/...}) is followed to the dataset it leads to;
 one that leads nowhere has its reason in \code{error}, as a dataset that
 could not be found does.
+When no record of a call could be read, the result still has the columns
+of a record that was read, empty (\code{NA}), and each reason in \code{error}.
 }
 \description{
 Retrieve info from Dryad by URL

@@ -221,8 +221,9 @@ test_that("partial eta squared written with its subscript after it is not a p-va
   expect_equal(pv$text_id, c(1L, 3L, 4L, 5L))
   expect_equal(pv$p_value, c(.001, .04, .001, .03))
 
+  # the Latin letter that looks like eta is read as eta (#748)
   eq <- extract_eq(txt)
-  expect_equal(eq$lhs, c("F", "p", "ƞ²p", "η² p", "t", "η² P", "p",
+  expect_equal(eq$lhs, c("F", "p", "η²p", "η² p", "t", "η² P", "p",
                          "η 2 p", "p", "η²", "p"))
 })
 

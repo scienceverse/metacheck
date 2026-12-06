@@ -16,6 +16,12 @@ test_that("osf_links", {
   expect_equal(osf_links(paper)$href,
                c("https://osf.io/kpngh/?view_only=1e703c84a2414650b44ce1be9c98a189",
                  "osf.io/abcde"))
+
+  # a preprint's address is kept whole, and the OSF's own pages are no
+  # deposit (#747)
+  paper <- test_paper(c("Preprint: https://osf.io/preprints/psyarxiv/x7k2m.",
+                        "Search on https://osf.io/preprints/ or https://osf.io/registries."))
+  expect_equal(osf_links(paper)$href, "https://osf.io/preprints/psyarxiv/x7k2m")
 })
 
 test_that("osf_type", {
@@ -150,6 +156,14 @@ test_that("osf_check_id", {
   exp <- rep(c("6846ed88e49694cd45ab8375", "pngda", NA_character_), c(2, 9, 2))
   exp[10:11] <- "pngda?view_only=5acf039f24ac4ea28afec473548dd7f4"
   expect_equal(obs, exp)
+})
+
+test_that("osf_check_id and osf_type with no ids give character(0)", {
+  # osf_check_id() gave an empty list, and osf_type() stopped with
+  # "argument is of length zero"
+  expect_identical(osf_check_id(character(0)), character(0))
+  expect_identical(osf_type(character(0)), character(0))
+  expect_identical(osf_type(osf_check_id(character(0))), character(0))
 })
 
 test_that("osf_check_id is silent for NA and bare osf.io platform links", {
@@ -548,6 +562,68 @@ test_that("osf_get_all_pages marks a listing short when a later page fails on th
                  "did not send every page")
   expect_equal(nrow(out), 2)
   expect_false(is.null(attr(out, "osf_incomplete")))
+})
+
+test_that("osf_get_all_pages does not call a listing short that starts at a later page", {
+  # the OSF's total counts every page, so pages 2 to 3 of 1000 items (20
+  # items) were reported as "only 20 of the 30 items"
+  one_page <- function(drop = integer(0)) function(url) {
+    p <- as.integer(regmatches(url, regexpr("(?<=[?&]page=)[0-9]+", url, perl = TRUE)))
+    if (!length(p)) p <- 1L
+    if (p %in% drop) return(metacheck:::.osf_error_result("request_failed"))
+    next_url <- if (grepl("page=", url)) {
+      sub("page=[0-9]+", paste0("page=", p + 1), url)
+    } else paste0(url, "?page=2")
+    list(data = data.frame(id = sprintf("id%04d", (p - 1) * 10 + 1:10)),
+         links = list(`next` = if (p < 100) next_url,
+                      meta = list(total = 1000, per_page = 10)))
+  }
+  withr::local_options(metacheck.osf.delay = 0)
+  url <- "https://api.osf.io/v2/preprints/"
+
+  local_mocked_bindings(.osf_get_one_page = one_page())
+  # several pages, from page 2
+  expect_no_warning(out <- osf_get_all_pages(paste0(url, "?page=2"), 3))
+  expect_equal(out$id, sprintf("id%04d", 11:30))
+  expect_null(attr(out, "osf_incomplete"))
+  # the last page alone
+  expect_no_warning(out <- osf_get_all_pages(paste0(url, "?page=100")))
+  expect_equal(nrow(out), 10)
+  expect_null(attr(out, "osf_incomplete"))
+  # from page 1, as before
+  expect_no_warning(out <- osf_get_all_pages(url, 3))
+  expect_equal(nrow(out), 30)
+
+  # a page that fails is still reported, with the numbers of what was asked
+  local_mocked_bindings(.osf_get_one_page = one_page(drop = 4))
+  expect_warning(out <- osf_get_all_pages(paste0(url, "?page=2"), 5),
+                 "only 30 of the 40 items")
+  expect_equal(attr(out, "osf_incomplete"), c(expected = 40, got = 30))
+})
+
+test_that("osf_info: the result kept for the session depends on id_col", {
+  # a table with two link columns: id_col = 2 returned what was kept for
+  # id_col = 1
+  withr::local_options(metacheck.osf.cache = TRUE)
+  osf_cache_clear()
+  withr::defer(osf_cache_clear())
+  local_mocked_bindings(.osf_info = function(osf_id, pb = NULL, cache = FALSE) {
+    data.frame(osf_id = osf_id, name = paste("project", osf_id))
+  })
+  links <- data.frame(first = "https://osf.io/abcde",
+                      second = "https://osf.io/fghij")
+
+  by_first <- suppressMessages(osf_info(links, id_col = 1))
+  by_second <- suppressMessages(osf_info(links, id_col = 2))
+  expect_equal(by_first$osf_id, "abcde")
+  expect_equal(by_second$osf_id, "fghij")
+  # the same question again is answered from what was kept
+  local_mocked_bindings(.osf_info = function(...) stop("asked again"))
+  expect_equal(suppressMessages(osf_info(links, id_col = "second")), by_second)
+
+  # a vector of links has the key it had
+  expect_equal(metacheck:::.osf_cache_key(c("b", "a", "b"), TRUE),
+               "a|b::recursive=TRUE")
 })
 
 test_that("osf_info - view_only", {

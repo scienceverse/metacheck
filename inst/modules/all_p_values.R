@@ -8,6 +8,8 @@
 #'
 #' This will catch most comparators like =<>~≈≠≤≥≪≫ and most versions of scientific notation like 5.0 x 10^-2, 5.0e-2, 5E-2 or 10^-15, and a p with a correction name such as pFWE or p adj. If you find any formats that are not correctly handled by this function, please contact the author.
 #'
+#' A p-value written with a minus (e.g., 'p = -.13'), which no p-value can be, is listed too.
+#'
 #' This module only checks p-values reported in the running text of the manuscript. It cannot (yet) process p-values reported only in tables.
 #'
 #' @keywords results
@@ -20,6 +22,9 @@
 all_p_values <- function(paper) {
   # is its own function now
   p <- extract_p_values(paper)
+  # p-values written with a minus ("p = -.13") are listed too, as
+  # stat_p_exact lists them (M-11)
+  p <- dplyr::bind_rows(p, .p_extract(paper, negative = TRUE))
 
   # summary_table ----
   summary_table <- dplyr::count(p, paper_id, name = "p_values")

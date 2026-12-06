@@ -214,6 +214,15 @@ test_that("multiple patterns", {
   pattern <- c("apple", "banana")
   x <- text_search(paper, pattern, exclude = TRUE)
   expect_equal(x$text, text[4])
+
+  # three or more patterns with exclude stopped with "`...` must be empty" (C-4)
+  pattern <- c("apple", "mango", "only")
+  x <- text_search(paper, pattern, exclude = TRUE)
+  expect_equal(nrow(x), 0)
+
+  pattern <- c("just", "mango", "only")
+  x <- text_search(paper, pattern, exclude = TRUE)
+  expect_equal(x$text, text[1])
 })
 
 test_that("vectors and non-table DFs", {

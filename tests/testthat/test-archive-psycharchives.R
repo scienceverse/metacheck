@@ -198,3 +198,40 @@ test_that(".psycharchives_info lists only the files the author deposited", local
   # an access term in dc.rights is never reported as the licence
   expect_true(is.na(info$PA_license))
 }))
+
+test_that("psycharchives_info looks up every link, also after one that fails (A2-3)", local({
+  asked <- character(0)
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    .psycharchives_rest = function(path, host = "www.psycharchives.org") {
+      asked <<- c(asked, path)
+      if (grepl("/1?", path, fixed = TRUE)) return(NULL)
+      list(uuid = "u", name = paste("item", path), metadata = list(), bitstreams = list())
+    }
+  )
+  urls <- paste0("https://hdl.handle.net/20.500.12034/", 1:3)
+  info <- suppressWarnings(psycharchives_info(urls))
+  expect_true(any(grepl("/2?", asked, fixed = TRUE)))
+  expect_true(any(grepl("/3?", asked, fixed = TRUE)))
+  expect_false(is.na(info$error[[1]]))
+  expect_false(any(is.na(info$PA_title[2:3])))
+}))
+
+test_that("psycharchives_file_download gives NULL for no link (A2-9)", {
+  expect_null(psycharchives_file_download(character(0)))
+})
+
+test_that("psycharchives_info checks the hosts of its links, not psycharchives.org alone (A2-17)", local({
+  # a link on another DSpace 6 host is read while psycharchives.org cannot be
+  # found
+  local_mocked_bindings(
+    online = function(url, ...) !grepl("psycharchives", url, fixed = TRUE),
+    .psycharchives_rest = function(path, host = "www.psycharchives.org") {
+      list(uuid = "u", name = paste("item on", host), metadata = list(), bitstreams = list())
+    }
+  )
+  info <- psycharchives_info("https://datastorre.stir.ac.uk/handle/11667/141")
+  expect_equal(info$PA_title, "item on datastorre.stir.ac.uk")
+  expect_error(psycharchives_info("https://hdl.handle.net/20.500.12034/17526"),
+               "www.psycharchives.org seems to be offline")
+}))

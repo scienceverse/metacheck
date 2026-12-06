@@ -96,8 +96,7 @@ report_type <- function(report_type = NULL) {
 # files to show, with attribute "note": the line telling the reader that only
 # part is shown (NULL when all are shown).
 .report_file_tabs <- function(files) {
-  n_max <- suppressWarnings(as.integer(getOption("metacheck.report_max_file_tabs", 20L)))
-  if (length(n_max) != 1 || is.na(n_max) || n_max < 1L) n_max <- 20L
+  n_max <- .report_limit_option("metacheck.report_max_file_tabs", 20L)
   shown <- utils::head(files, n_max)
   attr(shown, "note") <- if (length(files) > n_max) {
     sprintf("*Showing the first %d of %d files.*", n_max, length(files))
@@ -401,15 +400,26 @@ report_type <- function(report_type = NULL) {
 # out and re-wrapped in a real HTML container, which nests safely because
 # unlike a fenced div, a <details> element does not need a surrounding
 # blank line to parse.
-.report_find_callout <- function(report, title_pattern) {
-  chunk <- Filter(\(x) grepl(title_pattern, x, perl = TRUE), report)
-  if (length(chunk) == 0) return(NULL)
+.report_find_callout <- function(report, title) {
+  # The two ways collapse_section() writes a title: as an attribute (full
+  # report) and as a bold line (simple report). The title is searched for as
+  # it is written, not as a pattern, so a file name with brackets is found.
+  starts <- c(sprintf('title="%s"', title), sprintf("**%s**", title))
+  body <- NULL
+  for (chunk in report) {
+    for (start in starts) {
+      at <- regexpr(start, chunk, fixed = TRUE)
+      if (at < 0) next
+      rest <- substring(chunk, at + nchar(start))
+      found <- sub("(?s)^[^\n]*\n\n(.*?)\n\n:::.*$", "\\1", rest, perl = TRUE)
+      if (identical(found, rest)) next
+      body <- found
+      break
+    }
+    if (!is.null(body)) break
+  }
+  if (is.null(body)) return(NULL)
 
-  pattern <- '(?s)::: \\{\\.callout-\\w+[^}]*title="([^"]*)"[^}]*\\}\\n\\n(.*?)\\n\\n:::'
-  m <- regmatches(chunk[[1]], regexpr(pattern, chunk[[1]], perl = TRUE))
-  if (!nzchar(m)) return(NULL)
-
-  body <- sub(pattern, "\\2", m, perl = TRUE)
   # Once this body sits inside a raw <details> block, it is in CommonMark's
   # "raw HTML block" territory -- markdown syntax inside is not guaranteed
   # to be processed (confirmed live: with two ```` fenced blocks present,
@@ -425,7 +435,7 @@ report_type <- function(report_type = NULL) {
   body <- gsub("\\*\\*([^*]+)\\*\\*", "<strong>\\1</strong>", body)
 
   list(
-    title = sub(pattern, "\\1", m, perl = TRUE),
+    title = title,
     body  = body
   )
 }
@@ -860,8 +870,7 @@ report_type <- function(report_type = NULL) {
         outcome_text <- if (outcome == "timed_out") "timed out when run" else
           "resulted in an error when run"
         callout <- .report_find_callout(module_output$report,
-                                        sprintf("Output \u2014 %s \\(%s\\)",
-                                               gsub("([.])", "\\\\\\1", file), outcome))
+                                        sprintf("Output \u2014 %s (%s)", file, outcome))
         bullet <- sprintf("- The following file %s (see Error details below for more information): %s",
                           outcome_text, file)
         if (is.null(callout)) return(bullet)
@@ -1081,7 +1090,8 @@ metacheck::report_table(table, %s, %s, %s)
 #' `DT::datatable()` widget -- no JavaScript at all, so the report stays safe
 #' to email. Every row is kept and reachable by scrolling (just like the full
 #' report's paginated widget, just without the JS), except for a pathologically
-#' large table, which is truncated to `.report_table_simple_max_rows` rows with
+#' large table, which is truncated to 500 rows (or to the option
+#' `metacheck.report_max_rows`, when that is set higher) with
 #' a note, so one huge table cannot make the report unboundedly large.
 #'
 #' @param table the data frame to show in a table, or a vector for a list
@@ -1097,6 +1107,13 @@ metacheck::report_table(table, %s, %s, %s)
 #' @examples
 #' report_table(iris)
 report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE) {
+  # a vector is shown as a table of one column without a name, as in
+  # scroll_table()
+  if (is.atomic(table)) {
+    table <- data.frame(table)
+    colnames(table) <- ""
+  }
+
   # replace line breaks with <br>
   # by position: a blank or repeated column name is not found by name, so
   # those columns kept their line breaks (U131)
@@ -1107,8 +1124,9 @@ report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE)
     }
   }
 
-  # let col names break at _
-  names(table) <- gsub("_", "_<wbr>", names(table))
+  # let col names break at _ (not in an escaped table, which would show the
+  # tag as text)
+  if (!isTRUE(escape)) names(table) <- gsub("_", "_<wbr>", names(table))
 
   if (.report_is_static(report_type())) {
     return(.report_table_static(table, colwidths, maxrows, escape))
@@ -1189,10 +1207,16 @@ report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE)
     }
   }
 
+  # a user who sets metacheck.report_max_rows above the cap gets that many
+  # rows here too, as in the full report (R-15; the cap overruled the option)
+  max_rows <- max(
+    .report_table_simple_max_rows,
+    .report_limit_option("metacheck.report_max_rows", 100L)
+  )
   n_total <- nrow(table)
-  truncated <- n_total > .report_table_simple_max_rows
+  truncated <- n_total > max_rows
   if (truncated) {
-    table <- utils::head(table, .report_table_simple_max_rows)
+    table <- utils::head(table, max_rows)
   }
 
   kbl <- knitr::kable(table, format = "html", escape = isTRUE(escape),
@@ -1231,7 +1255,7 @@ report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE)
 
   note <- if (truncated) sprintf(
     "\n\n*Showing the first %d of %d rows.*\n",
-    .report_table_simple_max_rows, n_total) else ""
+    max_rows, n_total) else ""
 
   # asis_output(), not a bare string: this is the last value of an R chunk
   # with no `results: 'asis'` chunk option, and knitr auto-print()s a plain
@@ -1424,8 +1448,18 @@ link <- function(url, text = url, new_window = TRUE, type = "") {
 #' bib_mc <- utils::toBibtex(mc)
 #' format_ref(bib_mc)
 #'
-#' paper <- demopaper()
-#' format_ref(paper$bib$ref[1:2])
+#' # a reference made with bibentry(), and two references at once
+#' ref <- bibentry(
+#'   bibtype = "Article",
+#'   title = paste("Improving transparency, falsifiability, and rigor by making",
+#'                 "hypothesis tests machine-readable"),
+#'   author = c(person("Daniel", "Lakens"), person("Lisa M.", "DeBruine")),
+#'   journal = "Advances in Methods and Practices in Psychological Science",
+#'   year = 2021, volume = 4, number = 2, pages = "2515245920970949",
+#'   doi = "10.1177/2515245920970949"
+#' )
+#' format_ref(ref)
+#' format_ref(c(ref, mc))
 format_ref <- function(bib) {
   if (!all(sapply(bib, inherits, "bibentry"))) {
     # try parsing as bibtex

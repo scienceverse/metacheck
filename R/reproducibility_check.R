@@ -89,9 +89,12 @@ repro_dependencies <- function(code_text, lang = "R") {
                          "groundhog\\.library\\s*\\(\\s*(?:pkg\\s*=\\s*)?['\"]([\\w.-]+/[^'\"]+)['\"]")
     gh_hog <- regmatches(joined, gregexpr(gh_hog_pat, joined, perl = TRUE))[[1]]
     gh_refs <- c(gh_refs, sub(gh_hog_pat, "\\1\\2", gh_hog, perl = TRUE))
-    # repo basename (drop owner and @ref) is the installed package name
-    gh_pkg  <- sub("@.*$", "", basename(gh_refs))
-    url_pkg <- sub("[_.].*$", "", basename(url_refs))   # pkg_1.0.tar.gz -> pkg
+    # the repository (after the owner, before a subfolder, @ref or #pull) is the
+    # installed package name; a branch may hold a "/" itself
+    gh_pkg  <- vapply(strsplit(sub("[@#].*$", "", gh_refs), "/", fixed = TRUE),
+                      function(p) p[min(2L, length(p))], character(1))
+    # pkg_1.0.tar.gz -> pkg; a package name may hold a "."
+    url_pkg <- sub("(_[0-9][^/]*)?\\.(tar\\.gz|tgz|tar\\.bz2|zip)$", "", basename(url_refs))
 
     base_pkgs <- .repro_base_packages()
     bioc_pkgs <- .repro_bioc_packages()
@@ -244,23 +247,14 @@ repro_dependencies <- function(code_text, lang = "R") {
   # call, so a character walk was quadratic in the text's length (hours on a
   # 1-MB script; #481).
   chars <- strsplit(joined, "", fixed = TRUE)[[1]]
-  n <- length(chars)
+  line_of <- .repro_line_of(joined, starts)
+  # the script's simple string variables, worked out once for all calls
+  vars <- .repro_simple_string_vars(nc)
   rows <- lapply(seq_along(starts), function(k) {
     open_paren <- starts[k] + lens[k] - 1L   # index of the "(" itself
     # Balanced scan from the "(" to its matching ")", respecting quotes so a
     # ")" inside a quoted string is not mistaken for the call's own close.
-    depth <- 0L; i <- open_paren; in_str <- NA_character_
-    end <- NA_integer_
-    while (i <= n) {
-      ch <- chars[i]
-      if (!is.na(in_str)) {
-        if (ch == "\\") i <- i + 1L   # skip an escaped char inside the string
-        else if (ch == in_str) in_str <- NA_character_
-      } else if (ch %in% c("'", '"')) in_str <- ch
-      else if (ch == "(") depth <- depth + 1L
-      else if (ch == ")") { depth <- depth - 1L; if (depth == 0L) { end <- i; break } }
-      i <- i + 1L
-    }
+    end <- .repro_call_end(chars, open_paren)
     if (is.na(end)) return(NULL)   # unbalanced — leave alone, do not guess
     call_text <- substr(joined, starts[k], end)
     args_text <- substr(joined, open_paren + 1L, end - 1L)
@@ -305,8 +299,7 @@ repro_dependencies <- function(code_text, lang = "R") {
     after_fmt <- substr(args_text, as.integer(m) + quoted_len, nchar(args_text))
     if (!grepl("^\\s*,", after_fmt, perl = TRUE)) return(NULL)
 
-    line <- 1L + lengths(regmatches(substr(joined, 1, starts[k]),
-                                    gregexpr("\n", substr(joined, 1, starts[k]))))[1]
+    line <- line_of[k]
 
     # Attempt substitution of %s/%d placeholders with the values of simple
     # top-level string-literal variables (wd <- "..."; wd_data <- "..."),
@@ -315,7 +308,6 @@ repro_dependencies <- function(code_text, lang = "R") {
                                   ",")[[1]])
     resolved <- NA_character_
     if (grepl("%[sd]", fmt) && length(extra_args) > 0) {
-      vars <- .repro_simple_string_vars(nc)
       vals <- vars[extra_args]
       if (!any(is.na(vals)) && length(vals) == length(regmatches(
         fmt, gregexpr("%[sd]", fmt))[[1]])) {
@@ -329,6 +321,31 @@ repro_dependencies <- function(code_text, lang = "R") {
   rows <- Filter(Negate(is.null), rows)
   if (length(rows) == 0) return(empty)
   dplyr::bind_rows(rows)
+}
+
+# The position of the ")" that closes the "(" at `open` in `chars` (a text
+# split into characters); NA when there is none. A bracket inside a quoted
+# string does not count. Used by .repro_format_call_refs() and
+# .repro_redirect_writes().
+.repro_call_end <- function(chars, open) {
+  n <- length(chars); depth <- 0L; i <- open; in_str <- NA_character_
+  while (i <= n) {
+    ch <- chars[i]
+    if (!is.na(in_str)) {
+      if (ch == "\\") i <- i + 1L   # skip an escaped char inside the string
+      else if (ch == in_str) in_str <- NA_character_
+    } else if (ch %in% c("'", '"')) in_str <- ch
+    else if (ch == "(") depth <- depth + 1L
+    else if (ch == ")") { depth <- depth - 1L; if (depth == 0L) return(i) }
+    i <- i + 1L
+  }
+  NA_integer_
+}
+
+# The line each position of `starts` is on, in a text joined by "\n".
+.repro_line_of <- function(joined, starts) {
+  nl <- gregexpr("\n", joined, fixed = TRUE)[[1]]
+  1L + findInterval(as.integer(starts), nl[nl > 0])
 }
 
 #' Simple top-level string-literal variable assignments in a script
@@ -347,10 +364,12 @@ repro_dependencies <- function(code_text, lang = "R") {
 #'   or `normalizePath("...")`, which give that text: a folder on the authors'
 #'   computer was held as `main_address = paste0("~/Library/...")` in
 #'   10.1111/1365-2435.14620 (#578, item 4). `FALSE` by default.
+#' @param all give every value a name is assigned, in the order of the script,
+#'   not only the last. `FALSE` by default.
 #'
 #' @returns a named character vector (name = literal value), possibly empty
 #' @keywords internal
-.repro_simple_string_vars <- function(code_text, calls = FALSE) {
+.repro_simple_string_vars <- function(code_text, calls = FALSE, all = FALSE) {
   pat <- "^([.a-zA-Z][.a-zA-Z0-9_]*)\\s*(?:<<-|<-|=)\\s*(['\"])((?:[^'\"\\\\]|\\\\.)*)\\2\\s*$"
   if (isTRUE(calls))
     code_text <- sub(paste0("^([.a-zA-Z][.a-zA-Z0-9_]*\\s*(?:<<-|<-|=)\\s*)",
@@ -362,7 +381,8 @@ repro_dependencies <- function(code_text, lang = "R") {
   if (length(hits) == 0) return(character(0))
   nm  <- vapply(hits, `[[`, character(1), 2)
   val <- vapply(hits, `[[`, character(1), 4)
-  stats::setNames(val, nm)[!duplicated(nm, fromLast = TRUE)]
+  out <- stats::setNames(val, nm)
+  if (isTRUE(all)) out else out[!duplicated(nm, fromLast = TRUE)]
 }
 
 #' Find a script's WRITE calls and redirect their targets into the sandbox
@@ -408,9 +428,10 @@ repro_dependencies <- function(code_text, lang = "R") {
 #' @returns a data frame with one row per detected write call: `call_text` (the
 #'   full original call), `replacement` (the full replacement call text, or
 #'   `NA` when unresolved), `redirected_name` (the basename the write now
-#'   targets, for the read-side basename search to also check), and `line`
-#'   (1-based line the call starts on). Empty frame when the script has no
-#'   resolvable write calls.
+#'   targets, for the read-side basename search to also check), `target` (the
+#'   path as the call writes it, when it is a quoted literal; `NA` for a
+#'   variable or a built path), and `line` (1-based line the call starts on).
+#'   Empty frame when the script has no resolvable write calls.
 #' @keywords internal
 #' @param lang `"R"` (default) or `"Python"` — selects the write-function
 #'   names matched, and (for the path-like-variable scan) the assignment
@@ -428,7 +449,7 @@ repro_dependencies <- function(code_text, lang = "R") {
 #'   alone (see `hit` below).
 .repro_redirect_writes <- function(code_text, lang = "R") {
   empty <- data.frame(call_text = character(0), replacement = character(0),
-                      redirected_name = character(0), line = integer(0))
+                      redirected_name = character(0), target = character(0), line = integer(0))
   if (is.null(code_text) || length(code_text) == 0) return(empty)
   nc <- code_remove_comments(code_text, lang)
   joined <- paste(nc, collapse = "\n")
@@ -478,28 +499,28 @@ repro_dependencies <- function(code_text, lang = "R") {
   assigns <- Filter(function(x) length(x) == 3, am)
   path_like_vars <- character(0)
   var_ext <- character(0)
+  # the calls that build a path; shared with the inline-argument branch below
+  path_build_pat <- if (identical(lang, "Python"))
+    "^(os\\.path\\.join|pathlib\\.Path|Path)\\s*\\(" else
+    "^(paste0|paste|sprintf|file\\.path)\\s*\\("
+  lit_pat <- "^(['\"])((?:[^'\"\\\\]|\\\\.)*)\\1$"
   for (a in assigns) {
-    ext <- .repro_path_like_ext(a[[3]])
+    rhs <- trimws(a[[3]])
+    # a variable holds a path only when it is given a quoted string or a built
+    # path: `d <- read.csv("../data/raw.csv")` holds data, and `write.csv(d,
+    # "../data/clean.csv")` took `d` for the target, so the data frame was
+    # replaced by the output path and the file written held that text (#759)
+    if (!grepl(lit_pat, rhs, perl = TRUE) && !grepl(path_build_pat, rhs, perl = TRUE)) next
+    ext <- .repro_path_like_ext(rhs)
     if (!is.na(ext)) { path_like_vars[[a[[2]]]] <- TRUE; var_ext[[a[[2]]]] <- ext }
   }
 
   # Characters split once (see .repro_format_call_refs(); #481).
   chars <- strsplit(joined, "", fixed = TRUE)[[1]]
-  n <- length(chars)
+  line_of <- .repro_line_of(joined, starts)
   rows <- lapply(seq_along(starts), function(k) {
     open_paren <- starts[k] + lens[k] - 1L
-    depth <- 0L; i <- open_paren; in_str <- NA_character_
-    end <- NA_integer_
-    while (i <= n) {
-      ch <- chars[i]
-      if (!is.na(in_str)) {
-        if (ch == "\\") i <- i + 1L
-        else if (ch == in_str) in_str <- NA_character_
-      } else if (ch %in% c("'", '"')) in_str <- ch
-      else if (ch == "(") depth <- depth + 1L
-      else if (ch == ")") { depth <- depth - 1L; if (depth == 0L) { end <- i; break } }
-      i <- i + 1L
-    }
+    end <- .repro_call_end(chars, open_paren)
     if (is.na(end)) return(NULL)   # unbalanced — leave alone, do not guess
     call_text <- substr(joined, starts[k], end)
     # The function name alone (just capture group 1) — sub(fn_pat, "\\1", ...)
@@ -508,8 +529,7 @@ repro_dependencies <- function(code_text, lang = "R") {
     # appended unchanged, not isolating the name at all.
     fn_name <- regmatches(call_text, regexec(fn_pat, call_text, perl = TRUE))[[1]][2]
     args_text <- substr(joined, open_paren + 1L, end - 1L)
-    line <- 1L + lengths(regmatches(substr(joined, 1, starts[k]),
-                                    gregexpr("\n", substr(joined, 1, starts[k]))))[1]
+    line <- line_of[k]
 
     # Scan EVERY top-level (comma-separated) argument for the write target —
     # NOT just the first: the path is the first positional argument for some
@@ -533,18 +553,18 @@ repro_dependencies <- function(code_text, lang = "R") {
       val <- sub("^[.a-zA-Z][.a-zA-Z0-9_]*\\s*=\\s*(?!=)", "", trimws(arg$text), perl = TRUE)
       val <- trimws(val)
 
-      lit <- regexpr("^(['\"])((?:[^'\"\\\\]|\\\\.)*)\\1$", val, perl = TRUE)
+      lit <- regexpr(lit_pat, val, perl = TRUE)
       if (lit != -1) {
         target <- substr(val, 2, nchar(val) - 1)
         if (grepl("\\.[A-Za-z0-9]{1,8}$", target)) {
-          hit <- list(start = arg$start, end = arg$end,
+          hit <- list(start = arg$start, end = arg$end, target = target,
                       redirected = basename(gsub("\\\\", "/", target)))
           break
         }
         next
       }
       if (grepl("^[.a-zA-Z][.a-zA-Z0-9_]*$", val) && !is.na(path_like_vars[val])) {
-        hit <- list(start = arg$start, end = arg$end,
+        hit <- list(start = arg$start, end = arg$end, target = NA_character_,
                     redirected = paste0(val, var_ext[[val]]))
         break
       }
@@ -561,9 +581,6 @@ repro_dependencies <- function(code_text, lang = "R") {
       # call" marker to gate on for either (an f-string is not a call at
       # all), so per this function's own `lang` docs, those are left
       # unresolved rather than guessed at.
-      path_build_pat <- if (identical(lang, "Python"))
-        "^(os\\.path\\.join|pathlib\\.Path|Path)\\s*\\(" else
-        "^(paste0|paste|sprintf|file\\.path)\\s*\\("
       if (grepl(path_build_pat, val, perl = TRUE)) {
         ext <- .repro_path_like_ext(val)
         if (!is.na(ext)) {
@@ -572,7 +589,7 @@ repro_dependencies <- function(code_text, lang = "R") {
           # this write's position in the script is used instead, so two
           # different inline-built writes in the same file do not collide on
           # an identical redirected basename.
-          hit <- list(start = arg$start, end = arg$end,
+          hit <- list(start = arg$start, end = arg$end, target = NA_character_,
                       redirected = paste0("write_", k, ext))
           break
         }
@@ -585,7 +602,7 @@ repro_dependencies <- function(code_text, lang = "R") {
                        substr(args_text, hit$end + 1L, nchar(args_text)))
     data.frame(call_text = call_text,
               replacement = paste0(fn_name, "(", new_args, ")"),
-              redirected_name = hit$redirected, line = line)
+              redirected_name = hit$redirected, target = hit$target, line = line)
   })
   rows <- Filter(Negate(is.null), rows)
   if (length(rows) == 0) return(empty)
@@ -726,6 +743,10 @@ repro_dependencies <- function(code_text, lang = "R") {
 #'   names counted from the script's own folder or a folder above it
 #'   (`current_path` in `plan`) is the file it means. `NULL` (default) skips
 #'   this; the folders in the reference's own path still count.
+#' @param plan_sources optional: the file on disk of each row of `plan`, as
+#'   worked out from `plan` and `structure_df`. A caller that rewrites many
+#'   scripts against one plan gives it, so that the files are looked up on
+#'   disk once and not again for every script. `NULL` (default) looks them up.
 #'
 #' @returns a data frame with one row per referenced path, columns `ref` (the
 #'   path as written, or the full call text when `is_call`), `basename`,
@@ -749,7 +770,8 @@ repro_dependencies <- function(code_text, lang = "R") {
 #' code_text <- c('d <- read.csv("data/demographics.csv")')
 #' repro_rewrite_paths(code_text, "ex1/analysis.R", plan)
 repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
-                                structure_df = NULL, script_path = NULL) {
+                                structure_df = NULL, script_path = NULL,
+                                plan_sources = NULL) {
   empty <- data.frame(ref = character(0), basename = character(0),
                       matched = logical(0), target = character(0),
                       ambiguous = logical(0), n_candidates = integer(0),
@@ -795,8 +817,6 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     refs <- setdiff(refs, fmts[only_in_calls])
   }
   if (length(refs) == 0 && nrow(call_refs) == 0) return(empty)
-  ref_base <- tolower(basename(gsub("\\\\", "/", refs)))
-  ref_ext  <- tolower(tools::file_ext(ref_base))
 
   # Candidate plan files by basename. Only rows with a real (non-NA) target are
   # reachable in the release; NA-target rows (consumed archives) are not.
@@ -832,9 +852,10 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # for the content-hash mirror collapsing below. Only built when
   # structure_df was supplied; NA everywhere otherwise (skips collapsing
   # entirely, same as before this was added).
-  plan_source_path <- if (!is.null(structure_df) &&
-                          all(c("file_name", "file_location") %in% names(structure_df)))
-    .repro_plan_sources(plan, structure_df) else rep(NA_character_, nrow(plan))
+  plan_source_path <- if (length(plan_sources) == nrow(plan)) plan_sources else
+    if (!is.null(structure_df) &&
+        all(c("file_name", "file_location") %in% names(structure_df)))
+      .repro_plan_sources(plan, structure_df) else rep(NA_character_, nrow(plan))
   # Checksums only of the candidates that are compared, when they are compared,
   # and kept for the session (see .repro_md5()): all files of the plan were
   # hashed for every script, which in 10.1111/2041-210X.13798 (12064 files, 281
@@ -899,25 +920,29 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     if (length(unique(plan$target_path[cand])) == 1) cand[[1]] else integer(0)
   }
 
-  rows <- lapply(seq_along(refs), function(i) {
-    cand <- which(plan_base == ref_base[i] & has_target)
-    cand <- collapse_by_hash(cand)
+  # One reference to its plan file. `key` is the path to match: the reference
+  # itself, or for a format-string call (see .repro_format_call_refs()) the
+  # resolved literal when every placeholder resolved, else the raw format
+  # string (its file name is literal, so its base name still finds the plan
+  # row). `ref` is what the caller replaces: for a call the whole CALL TEXT,
+  # not the format string.
+  resolve <- function(ref, key, is_call, by_path = TRUE) {
+    key_base <- tolower(basename(gsub("\\\\", "/", key)))
+    key_ext <- tolower(tools::file_ext(key_base))
+    row <- function(matched, target, ambiguous, n)
+      data.frame(ref = ref, basename = key_base, matched = matched, target = target,
+                 ambiguous = ambiguous, n_candidates = n, is_call = is_call)
+    cand <- which(plan_base == key_base & has_target)
+    # copies with the same content are one file; for a call they are not yet
+    # taken together, as before the two copies of this code were joined
+    if (!is_call) cand <- collapse_by_hash(cand)
     n <- length(cand)
     if (n == 0) {
-      other <- other_spelling(ref_base[i])
-      if (length(other))
-        return(data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                          target = pick_target(other, ref_ext[i]), ambiguous = FALSE,
-                          n_candidates = 1L, is_call = FALSE))
-      return(data.frame(ref = refs[i], basename = ref_base[i], matched = FALSE,
-                        target = NA_character_, ambiguous = FALSE,
-                        n_candidates = 0L, is_call = FALSE))
+      other <- other_spelling(key_base, literal = !is_call)
+      if (length(other)) return(row(TRUE, pick_target(other, key_ext), FALSE, 1L))
+      return(row(FALSE, NA_character_, FALSE, 0L))
     }
-    if (n == 1) {
-      return(data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                        target = pick_target(cand, ref_ext[i]), ambiguous = FALSE,
-                        n_candidates = 1L, is_call = FALSE))
-    }
+    if (n == 1) return(row(TRUE, pick_target(cand, key_ext), FALSE, 1L))
     # Several PLAN ROWS share the basename, but that is not necessarily several
     # possible TARGETS: the plan can list the same file more than once (e.g. it
     # is referenced from several places in the repository listing), and every
@@ -925,80 +950,14 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     # disambiguating would be solving a problem that does not exist, and the
     # earlier code marked every such reference unresolved even though only one
     # answer was ever possible.
-    cand_targets <- unique(vapply(cand, pick_target, character(1), ref_e = ref_ext[i]))
-    if (length(cand_targets) == 1) {
-      return(data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                        target = cand_targets, ambiguous = FALSE,
-                        n_candidates = n, is_call = FALSE))
-    }
-    own <- named_by_path(cand, refs[i])
-    if (length(own) == 1) {
-      return(data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                        target = pick_target(own, ref_ext[i]), ambiguous = FALSE,
-                        n_candidates = n, is_call = FALSE))
-    }
+    cand_targets <- unique(vapply(cand, pick_target, character(1), ref_e = key_ext))
+    if (length(cand_targets) == 1) return(row(TRUE, cand_targets, FALSE, n))
+    own <- if (by_path) named_by_path(cand, key) else integer(0)
+    if (length(own) == 1) return(row(TRUE, pick_target(own, key_ext), FALSE, n))
     # Several candidates share the basename AND disagree on target: disambiguate
     # by study group. Prefer the candidate whose target path is in the script's
     # study; failing that, whose target is in the study the reference path
-    # itself names.
-    cand_grp <- .data_group_from_path(plan$target_path[cand])
-    ref_grp <- .data_group_from_path(refs[i])
-    pick <- integer(0)
-    if (!is.na(script_grp)) pick <- cand[cand_grp == script_grp & !is.na(cand_grp)]
-    if (length(pick) != 1 && !is.na(ref_grp))
-      pick <- cand[cand_grp == ref_grp & !is.na(cand_grp)]
-    if (length(pick) != 1) pick <- nearest(cand)
-    if (length(pick) == 1) {
-      data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                 target = pick_target(pick, ref_ext[i]), ambiguous = FALSE,
-                 n_candidates = n, is_call = FALSE)
-    } else {
-      # Still ambiguous: do not guess. Flagged for the report; the script is run
-      # unmodified for this reference.
-      data.frame(ref = refs[i], basename = ref_base[i], matched = TRUE,
-                 target = NA_character_, ambiguous = TRUE, n_candidates = n,
-                 is_call = FALSE)
-    }
-  })
-
-  # Format-string calls: match the SAME way, keyed on the resolved literal
-  # basename when every placeholder resolved, else the raw format string's own
-  # literal basename (works whenever the placeholders stand only for a
-  # directory prefix, as observed in practice — the filename portion is fully
-  # literal so basename-matching already finds the right plan row without
-  # needing the placeholder resolved at all). `ref` is the CALL TEXT, not the
-  # format string, so the caller replaces the whole expression.
-  call_rows <- if (nrow(call_refs) > 0) lapply(seq_len(nrow(call_refs)), function(i) {
-    key <- if (!is.na(call_refs$resolved[i])) call_refs$resolved[i] else call_refs$fmt[i]
-    key_base <- tolower(basename(gsub("\\\\", "/", key)))
-    key_ext  <- tolower(tools::file_ext(key_base))
-    cand <- which(plan_base == key_base & has_target)
-    n <- length(cand)
-    if (n == 0) {
-      other <- other_spelling(key_base, literal = FALSE)
-      if (length(other))
-        return(data.frame(ref = call_refs$call_text[i], basename = key_base,
-                          matched = TRUE, target = pick_target(other, key_ext),
-                          ambiguous = FALSE, n_candidates = 1L, is_call = TRUE))
-    }
-    if (n == 0)
-      return(data.frame(ref = call_refs$call_text[i], basename = key_base,
-                        matched = FALSE, target = NA_character_,
-                        ambiguous = FALSE, n_candidates = 0L, is_call = TRUE))
-    if (n == 1)
-      return(data.frame(ref = call_refs$call_text[i], basename = key_base,
-                        matched = TRUE, target = pick_target(cand, key_ext),
-                        ambiguous = FALSE, n_candidates = 1L, is_call = TRUE))
-    cand_targets <- unique(vapply(cand, pick_target, character(1), ref_e = key_ext))
-    if (length(cand_targets) == 1)
-      return(data.frame(ref = call_refs$call_text[i], basename = key_base,
-                        matched = TRUE, target = cand_targets, ambiguous = FALSE,
-                        n_candidates = n, is_call = TRUE))
-    own <- if (!is.na(call_refs$resolved[i])) named_by_path(cand, key) else integer(0)
-    if (length(own) == 1)
-      return(data.frame(ref = call_refs$call_text[i], basename = key_base, matched = TRUE,
-                        target = pick_target(own, key_ext), ambiguous = FALSE,
-                        n_candidates = n, is_call = TRUE))
+    # itself names; failing that, the copy nearest the script.
     cand_grp <- .data_group_from_path(plan$target_path[cand])
     key_grp <- .data_group_from_path(key)
     pick <- integer(0)
@@ -1006,15 +965,17 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     if (length(pick) != 1 && !is.na(key_grp))
       pick <- cand[cand_grp == key_grp & !is.na(cand_grp)]
     if (length(pick) != 1) pick <- nearest(cand)
-    if (length(pick) == 1)
-      data.frame(ref = call_refs$call_text[i], basename = key_base, matched = TRUE,
-                target = pick_target(pick, key_ext), ambiguous = FALSE,
-                n_candidates = n, is_call = TRUE)
-    else
-      data.frame(ref = call_refs$call_text[i], basename = key_base, matched = TRUE,
-                target = NA_character_, ambiguous = TRUE, n_candidates = n,
-                is_call = TRUE)
-  }) else list()
+    # Still ambiguous: do not guess. Flagged for the report; the script is run
+    # unmodified for this reference.
+    if (length(pick) == 1) row(TRUE, pick_target(pick, key_ext), FALSE, n) else
+      row(TRUE, NA_character_, TRUE, n)
+  }
+  rows <- lapply(seq_along(refs), function(i) resolve(refs[i], refs[i], FALSE))
+  call_rows <- lapply(seq_len(nrow(call_refs)), function(i) {
+    known <- !is.na(call_refs$resolved[i])
+    resolve(call_refs$call_text[i], if (known) call_refs$resolved[i] else call_refs$fmt[i],
+            TRUE, by_path = known)
+  })
 
   out <- dplyr::bind_rows(c(rows, call_rows))
   # a name in a variable counts only when it resolves to one file
@@ -1046,11 +1007,11 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   join_calls <- "\\b(?:file\\.path|paste0?|os\\.path\\.join|here|Path|sprintf|glue|str_c)\\s*\\([^()\n]*?"
   out$in_join <- vapply(seq_len(nrow(out)), function(i) {
     if (isTRUE(out$is_call[i])) return(FALSE)
-    # .repro_sw_escape(), not a [...\\[\\]] class: without perl = TRUE that
+    # .regex_escape(), not a [...\\[\\]] class: without perl = TRUE that
     # class ends at its first "]" and escaped nothing, so a name with "\P" or
     # "\6" ("D:\AviaNZ\...\Primary_dataset", "%s\6.0") made an invalid pattern
     # and stopped the module for the paper (#597)
-    q <- .repro_sw_escape(out$ref[i])
+    q <- .regex_escape(out$ref[i])
     if (grepl(paste0(join_calls, "[\"']", q, "[\"']"), joined_text, perl = TRUE)) return(TRUE)
     # The name kept in a variable that such a call, or an f-string after a "/",
     # joins to a folder later: `datname <- "Fig_2"` with `paste("Data/", datname)`
@@ -1070,7 +1031,7 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # .repro_keep_working_refs()).
   out$in_here <- vapply(seq_len(nrow(out)), function(i) {
     if (isTRUE(out$is_call[i])) return(FALSE)
-    q <- .repro_sw_escape(out$ref[i])
+    q <- .regex_escape(out$ref[i])
     grepl(paste0("\\bhere(?:::here)?\\s*\\(\\s*[\"']", q, "[\"']\\s*\\)"), joined_text, perl = TRUE)
   }, logical(1))
   out
@@ -1280,8 +1241,10 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   by_name <- base %in% found
   if (!isTRUE(by_extension)) return(want & by_name)
   exts <- unique(ext[want & nzchar(ext)])
+  # the extension is escaped: what follows the last dot of a name such as
+  # "README (v1.2)" ("2)") made the pattern invalid
   ext_named <- exts[vapply(exts, function(e)
-    grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.)", e, "\\b"), txt, perl = TRUE), logical(1))]
+    grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.)", .regex_escape(e), "\\b"), txt, perl = TRUE), logical(1))]
   want & (by_name | ext %in% ext_named)
 }
 
@@ -1847,14 +1810,14 @@ repro_run_order <- function(files, extra_edges = NULL) {
   # common length and compared component-wise, which sorts Exp1_02 < Exp2_1
   # correctly. Files with no digits sort last, then alphabetically.
   digit_runs <- lapply(base_name, function(b)
-    as.integer(regmatches(b, gregexpr("[0-9]+", b))[[1]]))
+    as.numeric(regmatches(b, gregexpr("[0-9]+", b))[[1]]))
   has_num <- vapply(digit_runs, length, integer(1)) > 0
   maxk <- max(0L, vapply(digit_runs, length, integer(1)))
   # A matrix of padded numeric keys (NA-padded so no-digit names go last).
   num_key <- if (maxk > 0)
     do.call(rbind, lapply(digit_runs, function(v)
-      c(v, rep(NA_integer_, maxk - length(v))))) else
-    matrix(NA_integer_, nrow = n, ncol = 1)
+      c(v, rep(NA_real_, maxk - length(v))))) else
+    matrix(NA_real_, nrow = n, ncol = 1)
   tie_key <- function(v) {
     args <- c(lapply(seq_len(ncol(num_key)), function(k) num_key[v, k]),
               list(base_name[v]))
@@ -1902,8 +1865,7 @@ repro_run_order <- function(files, extra_edges = NULL) {
   # caller can flag it as lower-confidence, per issue #392.
   attr(out, "fuzzy_sources") <- if (length(fuzzy_sources))
     data.frame(from = vapply(fuzzy_sources, `[[`, character(1), 1),
-              to   = vapply(fuzzy_sources, `[[`, character(1), 2),
-              stringsAsFactors = FALSE) else
+               to = vapply(fuzzy_sources, `[[`, character(1), 2)) else
     data.frame(from = character(0), to = character(0))
   # Every source() edge, exact and fuzzy: `from` is the sourced file, `to` the
   # file that sources it. The module uses it to run a sourced script only
@@ -2203,7 +2165,7 @@ repro_file_io <- function(code_text_list, lang = "R") {
     # data input.
     reads <- setdiff(reads, srcs)
 
-    data.frame(file_name = fname[k], stringsAsFactors = FALSE) |>
+    data.frame(file_name = fname[k]) |>
       (\(d) { d$reads <- list(unique(reads)); d$writes <- list(unique(writes))
               d$sources <- list(unique(srcs))
               d$source_refs <- list(src_refs[!duplicated(srcs)]); d })()
@@ -2267,7 +2229,7 @@ repro_defined_vars <- function(code_text_list) {
     m2 <- regmatches(nc, regexpr(assign_fn, nc, perl = TRUE))
     v2 <- sub(paste0(assign_fn, ".*"), "\\1", m2, perl = TRUE)
     defines <- unique(c(v1[nzchar(v1)], v2[nzchar(v2)]))
-    data.frame(file_name = fname[k], stringsAsFactors = FALSE) |>
+    data.frame(file_name = fname[k]) |>
       (\(d) { d$defines <- list(defines); d })()
   })
   dplyr::bind_rows(rows)
@@ -2462,14 +2424,16 @@ repro_missing_inputs <- function(refs, plan, structure_df, skipped = NULL) {
   # Never guesses across a large distance — a near-miss is surfaced as a
   # candidate for a human to confirm, not silently treated as a match.
   all_candidates <- unique(struct_base)
+  # prepared once for the whole listing, not again for every missing file
+  cand_ext <- tolower(tools::file_ext(all_candidates))
+  cand_key <- .repro_name_key(all_candidates)
   find_similar <- function(b) {
     if (length(all_candidates) == 0) return(NA_character_)
     ext <- tolower(tools::file_ext(b))
-    cand_ext <- tolower(tools::file_ext(all_candidates))
     # The same name in another format counts only between data formats: x.csv
     # and x.html sharing a name is a coincidence.
     key <- .repro_name_key(b)
-    stem_hit <- all_candidates[.repro_name_key(all_candidates) == key & nzchar(key) &
+    stem_hit <- all_candidates[cand_key == key & nzchar(key) &
                                  cand_ext != ext & ext %in% .repro_data_exts &
                                  cand_ext %in% .repro_data_exts]
     if (length(stem_hit) > 0) return(stem_hit[[1]])
@@ -2490,7 +2454,6 @@ repro_missing_inputs <- function(refs, plan, structure_df, skipped = NULL) {
     # (10.1111/1365-2435.14714), VideoData.csv for FSVideoData.csv
     # (10.1111/1365-2435.14431) (#575, item 11). Same extension, a name of at
     # least four letters or digits, and only the one file with the shortest piece.
-    cand_key <- .repro_name_key(all_candidates)
     if (nchar(key) < 4) return(NA_character_)
     short <- ifelse(nchar(cand_key) < nchar(key), cand_key, key)
     long <- ifelse(nchar(cand_key) < nchar(key), key, cand_key)
@@ -2732,7 +2695,10 @@ repro_missing_inputs <- function(refs, plan, structure_df, skipped = NULL) {
 .repro_function_users <- function(fn, functions, code_text_list, sources = list()) {
   others <- setdiff(names(code_text_list), fn)
   if (!length(functions) || !length(others)) return(character(0))
-  called <- paste0("(^|[^A-Za-z0-9._])(", paste(gsub("([.])", "\\\\\\1", functions), collapse = "|"), ")\\s*\\(")
+  # every special character is escaped, not only the dot: a function defined
+  # in quotes or backticks ("[.myclass", `%||%`) made the pattern invalid or
+  # match any "(" after a space
+  called <- paste0("(^|[^A-Za-z0-9._])(", paste(.regex_escape(functions), collapse = "|"), ")\\s*\\(")
   base <- tolower(basename(gsub("\\\\", "/", fn)))
   others[vapply(others, function(o) {
     base %in% sources[[o]] ||
@@ -2945,10 +2911,12 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
     # write into a folder of the deposit that holds only a placeholder, as
     # data/raw/.dummy in pgcorpus/gutenberg (10.1002/pan3.10256), where the
     # empty placeholders had no source and their folders were not made (#575, item 5)
+    # a target that leaves `root` is not written, with or without a source
+    if (grepl("(^|/)\\.\\.(/|$)", gsub("\\\\", "/", tgt)))
+      return(data.frame(target_path = tgt, source = src, ok = FALSE))
     dest <- file.path(root, .portable_path(tgt))
     if (is.na(src)) {
-      if (!grepl("(^|/)\\.\\.(/|$)", gsub("\\\\", "/", tgt)))
-        dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
+      dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
       return(data.frame(target_path = tgt, source = NA_character_, ok = FALSE))
     }
     dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
@@ -2979,6 +2947,8 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
     orig_rows <- lapply(which(has_orig), function(i) {
       tgt <- plan$original_target[i]
       src <- sources[i]
+      if (grepl("(^|/)\\.\\.(/|$)", gsub("\\\\", "/", tgt)))
+        return(data.frame(target_path = tgt, source = src, ok = FALSE))
       if (is.na(src))
         return(data.frame(target_path = tgt, source = NA_character_, ok = FALSE))
       dest <- file.path(root, .portable_path(tgt))
@@ -3007,8 +2977,8 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
 # named list: script -> the pointer files it named.
 .repro_lfs_stopped <- function(results, root) {
   if (is.null(results) || !nrow(results)) return(list())
-  f <- list.files(root, recursive = TRUE, full.names = TRUE)
-  f <- f[!grepl("/(_rlib|_pylib2?)/", gsub("\\\\", "/", f))]
+  # without the installed packages (in _lib outside Docker), which were all read
+  f <- file.path(root, .repro_sandbox_names(root))
   ptr <- unique(basename(f[!is.na(.lfs_pointer_size(f))]))
   if (!length(ptr)) return(list())
   stopped <- which(results$outcome %in% "errored")
@@ -3211,7 +3181,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   if (!any(ok)) return("")
   txt <- tolower(paste(unlist(code_text), collapse = "\n"))
   if (!nzchar(txt)) return("")
-  named <- function(x) any(grepl(paste0("(^|[\"'/\\\\])", .repro_sw_escape(tolower(x)), "([\"'/\\\\]|$)"),
+  named <- function(x) any(grepl(paste0("(^|[\"'/\\\\])", .regex_escape(tolower(x)), "([\"'/\\\\]|$)"),
                                  txt, perl = TRUE))
   used <- character(0)
   for (a in unique(arch[ok])) {
@@ -3246,9 +3216,15 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   io <- repro_file_io(code_text_list, lang)
   if (identical(lang, "R")) io$file_path <- .repro_order_path(files)
   script_paths <- .repro_script_path(files)
+  # each plan file's place on disk, looked up once for all scripts
+  plan_sources <- if (n > 0 && !is.null(plan) && nrow(plan) > 0 && !is.null(structure_df) &&
+                      all(c("file_name", "target_path") %in% names(plan)) &&
+                      all(c("file_name", "file_location") %in% names(structure_df)))
+    .repro_plan_sources(plan, structure_df) else NULL
   rewrite_list <- lapply(seq_len(n), function(i)
     repro_rewrite_paths(code_text_list[[i]], files$file_name[i], plan, lang,
-                        structure_df = structure_df, script_path = script_paths[i]))
+                        structure_df = structure_df, script_path = script_paths[i],
+                        plan_sources = plan_sources))
   names(rewrite_list) <- files$file_name
   order_tbl <- repro_run_order(io)
   script_places <- .repro_script_places(files)
@@ -3483,6 +3459,17 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   "."
 }
 
+# Every folder that holds a file of `files` (paths with "/"), at any depth.
+.repro_folders_of <- function(files) {
+  folders <- character(0)
+  d <- dirname(files)
+  while (length(d <- setdiff(d[d != "."], folders))) {
+    folders <- c(folders, d)
+    d <- dirname(d)
+  }
+  folders
+}
+
 # Folders on the authors' computer held in a variable (#568): `root <-
 # "~/Data_to_publish/"` with `paste0(root, "2_data/")` and `source(paste0(root,
 # "/1_scripts/0_FUNCTIONS.R"))` (10.1111/1365-2656.14164), or `dataDir <-
@@ -3507,8 +3494,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   # Every value a variable is given, not only the last: in 10.1111/1365-2435.14620
   # main_address is set four times, to the folder with and without a final "/",
   # and only the last value was rewritten (#578, item 4)
-  per_line <- lapply(nc, .repro_simple_string_vars, calls = TRUE)
-  assigned <- unlist(per_line)
+  assigned <- .repro_simple_string_vars(nc, calls = TRUE, all = TRUE)
   assigned <- assigned[absolute_folder(assigned)]
   vars <- assigned[!duplicated(names(assigned), fromLast = TRUE)]
   if (!length(vars)) return(empty)
@@ -3526,12 +3512,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   pieces_of <- list()
   joined <- paste(nc, collapse = "\n")
   files <- tolower(gsub("\\\\", "/", plan$target_path[!is.na(plan$target_path)]))
-  folders <- character(0)
-  d <- dirname(files)
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- dirname(d)
-  }
+  folders <- .repro_folders_of(files)
   known <- c(files, folders)
   rows <- lapply(names(vars), function(v) {
     vq <- gsub("([.\\\\])", "\\\\\\1", v)
@@ -3603,12 +3584,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   if (is.null(plan) || !nrow(plan) || !length(code_text_list)) return(out)
   tp <- gsub("\\\\", "/", plan$target_path[!is.na(plan$target_path)])
   files <- tolower(gsub("\\\\", "/", plan$target_path[!is.na(plan$target_path)]))
-  folders <- character(0)
-  d <- dirname(files)
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- dirname(d)
-  }
+  folders <- .repro_folders_of(files)
   known <- c(files, folders)
   markers <- unique(dirname(files[grepl("(^|/)(\\.here|[^/]*\\.rproj|description|\\.git)$", files)]))
   for (i in seq_along(code_text_list)) {
@@ -3676,12 +3652,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   refs <- unique(sub(paste0("(?s)", pat), "\\2", hits, perl = TRUE))
   if (!length(refs)) return(empty)
   files <- gsub("\\\\", "/", plan$target_path[!is.na(plan$target_path)])
-  folders <- character(0)
-  d <- unique(dirname(files))
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- unique(dirname(d))
-  }
+  folders <- .repro_folders_of(files)
   if (!length(folders)) return(empty)
   folder_parts <- strsplit(tolower(folders), "/", fixed = TRUE)
   rows <- lapply(refs, function(ref) {
@@ -3761,12 +3732,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   out <- rep(".", length(places))
   if (is.null(plan) || !nrow(plan)) return(out)
   files <- tolower(gsub("\\\\", "/", plan$target_path))
-  folders <- character(0)
-  d <- dirname(files)
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- dirname(d)
-  }
+  folders <- .repro_folders_of(files)
   rproj <- dirname(files[grepl("\\.rproj$", files)])
   known <- c(files, folders)
   for (i in seq_along(places)) {
@@ -3829,12 +3795,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   if (!length(txt) || is.null(plan) || !nrow(plan) ||
       is.na(script_path) || !nzchar(script_path)) return(txt)
   files <- gsub("\\\\", "/", plan$target_path)
-  folders <- character(0)
-  d <- dirname(files)
-  while (length(d <- setdiff(d[d != "."], folders))) {
-    folders <- c(folders, d)
-    d <- dirname(d)
-  }
+  folders <- .repro_folders_of(files)
   if (!length(folders)) return(txt)
   script_dir <- dirname(gsub("\\\\", "/", script_path))
   # the nearest folder at or above the script's that holds an .Rproj file
@@ -4002,19 +3963,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   stem[is_init] <- basename(dirname(paths[is_init]))
   # the module names each file imports: "a.b.c" gives a, b and c; "from . import
   # x" gives x
-  imports <- lapply(code_text_list, function(txt) {
-    txt <- txt[!grepl("^\\s*#", txt)]
-    m1 <- regmatches(txt, regexec("^\\s*import\\s+([A-Za-z0-9_., ]+)", txt))
-    m2 <- regmatches(txt, regexec("^\\s*from\\s+([A-Za-z0-9_.]+)\\s+import\\s+([A-Za-z0-9_, ()*]+)", txt))
-    names1 <- unlist(lapply(m1, function(m) if (length(m) > 1) trimws(sub("\\s+as\\s+.*$", "", strsplit(m[[2]], ",")[[1]])) else NULL))
-    names2 <- unlist(lapply(m2, function(m) {
-      if (length(m) < 3) return(NULL)
-      c(m[[2]], paste0(m[[2]], ".", trimws(sub("\\s+as\\s+.*$", "", strsplit(gsub("[()]", "", m[[3]]), ",")[[1]]))))
-    }))
-    found <- as.character(c(names1, names2))
-    if (!length(found)) return(character(0))
-    unique(unlist(strsplit(found, ".", fixed = TRUE)))
-  })
+  imports <- .repro_py_import_names(code_text_list)
   is_main <- vapply(code_text_list, function(txt) {
     any(grepl("^\\s*if\\s+__name__\\s*==\\s*['\"]__main__['\"]", txt))
   }, logical(1))
@@ -4226,6 +4175,40 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   any(vapply(inner, function(g) .repro_joining_function(text, g, depth + 1L), logical(1)))
 }
 
+# A call's text as .repro_format_call_refs() and .repro_redirect_writes() give it
+# (comments and empty lines taken out), as a pattern that finds the call in the
+# script as written: at each line break a comment, and comment or empty lines,
+# may stand.
+.repro_call_pattern <- function(call_text) {
+  parts <- strsplit(call_text, "\n", fixed = TRUE)[[1]]
+  paste0("\\Q", gsub("\\E", "\\E\\\\E\\Q", parts, fixed = TRUE), "\\E",
+         collapse = "[ \t]*(?:#[^\n]*)?\n(?:[ \t]*(?:#[^\n]*)?\n)*")
+}
+
+# Replace `call_text` in `full` (a script joined by "\n") by `new`, every place
+# or the first, keeping the script's number of lines: the lines the call loses
+# are added as empty lines after the line the call ended on, where they cannot
+# part the call from what follows it on that line (a pipe, a closing bracket).
+.repro_replace_call <- function(full, call_text, new, all = TRUE) {
+  pat <- .repro_call_pattern(call_text)
+  m <- if (all) gregexpr(pat, full, perl = TRUE)[[1]] else regexpr(pat, full, perl = TRUE)
+  if (m[1] == -1) return(full)
+  n_nl <- function(x) nchar(gsub("[^\n]", "", x))
+  starts <- as.integer(m)
+  ends <- starts + attr(m, "match.length") - 1L
+  # from the last place, so the earlier places keep their position
+  for (j in rev(seq_along(starts))) {
+    hit <- substr(full, starts[j], ends[j])
+    rest <- substr(full, ends[j] + 1L, nchar(full))
+    eol <- regexpr("\n", rest, fixed = TRUE)[1]
+    at <- if (eol == -1) nchar(rest) else eol - 1L
+    full <- paste0(substr(full, 1L, starts[j] - 1L), new, substr(rest, 1L, at),
+                   strrep("\n", max(0L, n_nl(hit) - n_nl(new))),
+                   substr(rest, at + 1L, nchar(rest)))
+  }
+  full
+}
+
 .repro_apply_rewrites <- function(txt, rw) {
   if (is.null(rw) || !nrow(rw)) return(txt)
   good <- rw$matched & !rw$ambiguous & !is.na(rw$target) & nzchar(rw$target)
@@ -4254,8 +4237,16 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   # became the unparseable `"sprintf("%s/x.xlsx", wd)"`
   # (Lakens/tue_datamanager_check#4, item 9)
   good <- good & (!kept | unportable)
-  for (k in which(good & is_call_col %in% TRUE))
-    txt <- gsub(rw$ref[k], paste0('"', rw$target[k], '"'), txt, fixed = TRUE)
+  # a call is found in the whole script, as it can span lines and hold comments
+  calls <- which(good & is_call_col %in% TRUE)
+  if (length(calls)) {
+    n_lines <- length(txt)
+    full <- paste(txt, collapse = "\n")
+    for (k in calls) full <- .repro_replace_call(full, rw$ref[k], paste0('"', rw$target[k], '"'))
+    txt <- strsplit(full, "\n", fixed = TRUE)[[1]]
+    # strsplit() drops empty lines at the end
+    if (length(txt) < n_lines) txt <- c(txt, rep("", n_lines - length(txt)))
+  }
   plain <- which(good & !is_call_col %in% TRUE)
   if (!length(plain)) return(txt)
   # Each place a plain reference stands in quotes is judged on its own: a piece
@@ -4281,7 +4272,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
         e <- s + nchar(needle) - 1L
         new <- if (whole[k] || !.repro_path_piece(full, s, e, bo)) rw$target[k] else
           if (!is.na(respelled[k]) && !isTRUE(bo$comment[s]))
-            sub(paste0(gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", basename(rw$ref[k])), "$"),
+            sub(paste0(.regex_escape(basename(rw$ref[k])), "$"),
                 respelled[k], rw$ref[k], perl = TRUE) else NA_character_
         if (!is.na(new))
           edits[[length(edits) + 1L]] <- list(s = s, e = e, new = paste0(q, new, q))
@@ -4803,6 +4794,27 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
                              "defines_functions", "not_analysis",
                              "static_defines_functions", "static_not_analysis",
                              "not_downloaded", "empty", "static_empty")
+# The rows of `install_results` when the install itself stopped with an
+# error (Docker not reachable, a library folder that cannot be written):
+# every package of `install_deps` as not installed, with the error as its
+# message and the category "install_error" (P2-16).
+.repro_install_error_rows <- function(install_deps, msg) {
+  n <- nrow(install_deps)
+  data.frame(package = install_deps$package,
+             source = install_deps$source %||% rep(NA_character_, n),
+             installed = rep(FALSE, n),
+             message = rep(paste("the installation stopped on our side:", msg), n),
+             via_archive = rep(FALSE, n), category = rep("install_error", n),
+             version_recorded = as.character(install_deps$version %||% rep(NA_character_, n)),
+             version_installed = rep(NA_character_, n), version_note = rep("", n))
+}
+
+# The same, with a Docker failure and a file not read on our side: what the
+# per-paper counts (.repro_run_counts()) and the table by repository
+# (.repro_by_repository()) leave out. Each had a list of its own, and the
+# table counted a Docker failure and an unread file as scripts that failed
+# (P-12).
+.repro_not_counted_outcomes <- c(.repro_not_own_outcomes, "docker_failed", "not_read")
 # Outcomes of scripts that were started. The summary said "We assessed AND ran
 # 32 Python code files" when none was started (#648).
 .repro_started_outcomes <- c("ran_ok", "errored", "timed_out", "needs_a_person", "needs_internet",
@@ -4926,10 +4938,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   outcome <- run_results$outcome
   reason <- if ("reason" %in% names(run_results)) run_results$reason else
     .repro_failure_reason(outcome, paste(run_results$error, run_results$stderr))
-  counted <- !outcome %in% c("run_by_source", "run_by_import", "jags_model", "not_r_content",
-                             "defines_functions", "not_analysis", "docker_failed",
-                             "not_downloaded", "not_read", "empty") &
-    !is.na(outcome)
+  counted <- !outcome %in% .repro_not_counted_outcomes & !is.na(outcome)
   fails <- vapply(.repro_reason_levels, function(r) sum(counted & reason %in% r), integer(1))
   group <- run_results$checked %||% .repro_check_group(
     outcome, reason, paste(run_results$error %||% "", run_results$stderr %||% ""))
@@ -4945,9 +4954,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
 # authors' own, and skipping those would hide 575 real failures (#568, item 8).
 .repro_by_repository <- function(table) {
   if (is.null(table) || !nrow(table) || !all(c("repo_name", "outcome") %in% names(table))) return(NULL)
-  counted <- !table$outcome %in% c("run_by_source", "run_by_import", "jags_model", "not_r_content",
-                                   "defines_functions", "not_analysis", "not_downloaded", "empty") &
-    !is.na(table$outcome)
+  counted <- !table$outcome %in% .repro_not_counted_outcomes & !is.na(table$outcome)
   repos <- table$repo_name[counted]
   if (length(unique(repos[!is.na(repos)])) < 2) return(NULL)
   ok <- table$outcome[counted] == "ran_ok"
@@ -5298,6 +5305,42 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
          sprintf(" Setting %s in the code itself solves this.", paste(fix, collapse = " or ")))
 }
 
+# The paper with the outputs of the modules run before, in the shape module_run()
+# hands on along a chain: the last output, with the paper and every output under
+# `prev_outputs`, so a module run from inside another finds them with
+# get_prev_outputs(). `prev` is module_run()'s `.__mc__prev_outputs`; the paper
+# alone when there is none (#759).
+.repro_chain_paper <- function(paper, prev) {
+  if (!length(prev)) return(paper)
+  last <- prev[[length(prev)]]
+  last$paper <- paper
+  last$prev_outputs <- prev
+  class(last) <- "metacheck_module_output"
+  last
+}
+
+# Which write calls leave the package: `wr` is a .repro_redirect_writes() result
+# and `run_dir` the folder the script runs from, from the top. A write to an
+# absolute path or to `~` leaves it; a relative path is counted from `run_dir`,
+# and leaves only when it ends above the top. Every path with "../" counted as
+# leaving, so "../data/clean.csv" written from code/ went to output/, and a
+# later script reading data/clean.csv found an old copy or nothing (#759). A
+# built path or a variable is judged by its first quoted part that holds a folder.
+.repro_write_leaves <- function(wr, run_dir = ".") {
+  vapply(seq_len(nrow(wr)), function(k) {
+    p <- wr$target[k]
+    if (is.na(p)) {
+      q <- regmatches(wr$call_text[k], gregexpr("[\"'][^\"'\n]*[/\\\\][^\"'\n]*[\"']", wr$call_text[k]))[[1]]
+      if (!length(q)) return(FALSE)
+      p <- gsub("^[\"']|[\"']$", "", q[[1]])
+    }
+    p <- gsub("\\\\", "/", p)
+    if (grepl("^([A-Za-z]:/|/|~)", p)) return(TRUE)
+    if (!grepl("^\\.\\./", p)) return(FALSE)
+    is.na(.repro_norm_rel(if (run_dir %in% c(".", "")) p else file.path(run_dir, p)))
+  }, logical(1))
+}
+
 # Make the folders of the relative paths in write calls, counted from where the
 # script runs. Never above the sandbox. `wr` is a .repro_redirect_writes() result.
 # A folder held in a variable that a write call uses counts too, given the
@@ -5396,8 +5439,9 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
 #'   before.
 #' @param writes_in_place if `TRUE` (the package layout), a write stays where
 #'   the code puts it, so a later script finds the file where it expects it;
-#'   only a write to an absolute path or out of the package is redirected to
-#'   `output/`. A quoted relative path whose folder exists from the script's
+#'   only a write to an absolute path or out of the package (a relative path
+#'   that, counted from the folder the script runs from, ends above the top) is
+#'   redirected to `output/`. A quoted relative path whose folder exists from the script's
 #'   own folder (or its `.Rproj` folder) but not from the top is first
 #'   rewritten to its path from the top, for reads and writes alike.
 #'   `FALSE` (default) redirects every write, as before.
@@ -5423,6 +5467,8 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
 #'   because they lay under the folder of a removed `setwd()`, as
 #'   "before -> after", joined by "; "; see `.repro_strip_setwd_folder()`),
 #'   `setwd_paths` (comma-joined paths those calls named, for the warning),
+#'   `writes_redirected` (the writes sent to `output/`, as "before -> after",
+#'   joined by "; "),
 #'   `family_replaced` (count of `family =`/`base_family =` named-font
 #'   arguments replaced with `"sans"`, so a plot call does not fail with
 #'   "invalid font type" for a font not registered on the machine running the
@@ -5507,22 +5553,24 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
     # In the package layout a write stays where the code puts it, so a later
     # script reads the file where it expects it; only a write to an absolute
     # path (the author's computer) or out of the package goes to output/.
-    if (isTRUE(writes_in_place) && nrow(wr) > 0) {
-      outside <- grepl("[\"']([A-Za-z]:[/\\\\]|/|~|\\.\\.[/\\\\])", wr$call_text, perl = TRUE)
-      wr <- wr[outside, , drop = FALSE]
-    }
+    if (isTRUE(writes_in_place) && nrow(wr) > 0)
+      wr <- wr[.repro_write_leaves(wr, run_dir), , drop = FALSE]
     # A write stays in place, so a folder the deposit lacks must exist: an empty
     # output folder is often not deposited, and the write stopped (#568, item 20).
     if (isTRUE(writes_in_place)) .repro_make_write_folders(all_wr, root, run_dir, txt)
+    writes_redirected <- character(0)
     if (nrow(wr) > 0) {
       joined_txt <- paste(txt, collapse = "\n")
+      # output/ is at the root, so from a folder below it the path goes up first
+      ups <- if (run_dir == ".") "" else strrep("../", length(strsplit(run_dir, "/", fixed = TRUE)[[1]]))
       for (k in seq_len(nrow(wr))) {
-        # output/ is at the root, so from a folder below it the path goes up first
-        ups <- if (run_dir == ".") "" else strrep("../", length(strsplit(run_dir, "/", fixed = TRUE)[[1]]))
         repl <- gsub("{{REPRO_OUTPUT}}", paste0(ups, "output/"), wr$replacement[k], fixed = TRUE)
-        joined_txt <- sub(wr$call_text[k], repl, joined_txt, fixed = TRUE)
+        joined_txt <- .repro_replace_call(joined_txt, wr$call_text[k], repl, all = FALSE)
       }
       txt <- strsplit(joined_txt, "\n", fixed = TRUE)[[1]]
+      # recorded for `$modifications`, which did not list a redirected write (#759)
+      writes_redirected <- sprintf("%s -> %s", ifelse(is.na(wr$target), wr$redirected_name, wr$target),
+                                   paste0(ups, "output/", wr$redirected_name))
     }
 
     # Replace setwd() lines so they cannot override the sandbox wd. Record
@@ -5630,6 +5678,7 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
                setwd_folder_removed = paste(under_setwd$paths, collapse = "; "),
                setwd_paths = paste(setwd_paths, collapse = ", "),
                lib_loc_removed = paste(lib_loc$paths, collapse = "; "),
+               writes_redirected = paste(writes_redirected, collapse = "; "),
                family_replaced = family_n,
                family_detail = paste(
                  sprintf("%s -> \"sans\"", family_matches), collapse = "; "),
@@ -5794,7 +5843,7 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
     up <- .repro_upgrade_stan(txt)
     if (!length(up$changes)) return(NULL)
     writeLines(up$txt, f)
-    data.frame(file_name = sub(paste0("^", .repro_sw_escape(normalizePath(root, "/", mustWork = FALSE)), "/"), "",
+    data.frame(file_name = sub(paste0("^", .regex_escape(normalizePath(root, "/", mustWork = FALSE)), "/"), "",
                                normalizePath(f, "/", mustWork = FALSE)),
                change_type = "stan_syntax",
                detail = paste("Stan from before 2.33:", paste(up$changes, collapse = ", ")))
@@ -5901,8 +5950,9 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
 
 # The modifications rows for the Windows paths repro_write_scripts() changed, one
 # per path, and for the paths it made relative to the working folder because
-# they lay under the folder of a removed setwd() (`path_rewrite`, #578, item 3);
-# NULL when there were none.
+# they lay under the folder of a removed setwd() (`path_rewrite`, #578, item 3),
+# and for the writes it sent to output/ (`write_redirected`, #759); NULL when
+# there were none.
 .repro_slash_rows <- function(run_tbl) {
   if (is.null(run_tbl) || !nrow(run_tbl)) return(NULL)
   rows_of <- function(col, type, detail) {
@@ -5915,7 +5965,9 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
   }
   out <- dplyr::bind_rows(
     rows_of("setwd_folder_removed", "path_rewrite", \(p) paste(p, "(under the folder of a removed setwd())")),
-    rows_of("slashes_fixed", "windows_path", \(p) sprintf("%s -> %s", p, gsub("\\\\\\\\", "/", p))))
+    rows_of("slashes_fixed", "windows_path", \(p) sprintf("%s -> %s", p, gsub("\\\\\\\\", "/", p))),
+    # a write sent to output/ was not listed (#759)
+    rows_of("writes_redirected", "write_redirected", identity))
   if (!nrow(out)) NULL else out
 }
 
@@ -7386,8 +7438,9 @@ repro_run_scripts <- function(run_tbl, order, lib_dir = NULL, timeout = 600,
     # callr signals a timeout with a classed condition; a script error arrives as
     # a callr "error in processx"/"callr_error" carrying the child's message.
     if (inherits(out, "condition")) {
-      is_timeout <- inherits(out, "callr_timeout_error") ||
-        grepl("timed? ?out", conditionMessage(out), ignore.case = TRUE)
+      # only callr's own class says the time limit was passed: the message also
+      # holds the script's own error text, which may say "timed out" itself
+      is_timeout <- inherits(out, "callr_timeout_error")
       msg <- conditionMessage(out)
       # Classify the error. An "object 'X' not found" is special: it usually
       # means the script expected a variable an earlier (unrun / separately-run)

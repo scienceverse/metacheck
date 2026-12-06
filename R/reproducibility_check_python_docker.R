@@ -208,7 +208,7 @@ repro_install_deps_py_docker <- function(install_deps, lib_dir,
         sprintf('  printf \'{"package":"%s","source":"%s","installed":true,"message":""}\\n\' >> "$OUT"',
                pkg, src),
         'else',
-        sprintf('  ERR=$(tr -d \'\\n\' < /tmp/err_%d.txt | sed \'s/"/\\\\"/g\')', i),
+        .repro_py_docker_err_line(sprintf("/tmp/err_%d.txt", i)),
         sprintf('  printf \'{"package":"%s","source":"%s","installed":false,"message":"%%s"}\\n\' "$ERR" >> "$OUT"',
                pkg, src),
         'fi')
@@ -273,6 +273,17 @@ repro_install_deps_py_docker <- function(install_deps, lib_dir,
   out$via_archive <- FALSE
   out$category <- NA_character_
   out
+}
+
+# The line of the install script that reads pip's error text from `file` into
+# $ERR, for the "message" of the JSON line written next. Line ends, tabs and
+# carriage returns become spaces, other control characters are removed, and
+# backslashes and double quotes are escaped: with only the quotes escaped, a
+# Windows path or a tab in pip's text gave a line that could not be read as
+# JSON, and the reason for the failure was lost.
+.repro_py_docker_err_line <- function(file) {
+  sprintf('  ERR=$(tr \'\\n\\r\\t\' \'   \' < %s | tr -d \'\\000-\\037\' | sed -e \'s/\\\\/\\\\\\\\/g\' -e \'s/"/\\\\"/g\')',
+          file)
 }
 
 #' Run Python scripts, in order, each in an isolated Docker container
@@ -475,32 +486,12 @@ repro_run_scripts_py_docker <- function(run_tbl, order, sandbox_root, lib_dir = 
     if (res$status != 0) {
       # stopped for using more memory than the limit (#568; see .repro_oom_text())
       se <- paste0(se, .repro_oom_text(res$status))
-      err_lines <- strsplit(se, "\n", fixed = TRUE)[[1]]
-      err_lines <- err_lines[nzchar(trimws(err_lines))]
-      last_line <- if (length(err_lines)) err_lines[length(err_lines)] else se
-      error_type <- sub("^([A-Za-z_][A-Za-z0-9_.]*Error)\\s*:.*$", "\\1",
-                        last_line, perl = TRUE)
-      if (identical(error_type, last_line)) error_type <- NA_character_
-      undefined_var <- if (!is.na(error_type) && error_type == "NameError")
-        sub(".*name ['\"]([^'\"]+)['\"] is not defined.*", "\\1", last_line,
-           perl = TRUE) else NA_character_
-      if (identical(undefined_var, last_line)) undefined_var <- NA_character_
-
-      # with or without quotes: Python 2 writes "No module named librosa"
-      # (10.1111/2041-210X.13114; #568)
-      nomod_pat <- "No module named ['\"]?([A-Za-z0-9_.]+)['\"]?"
-      nomod_src <- if (grepl(nomod_pat, se)) se else NA_character_
-      nomod_var <- if (!is.na(nomod_src))
-        sub(paste0(".*", nomod_pat, ".*"), "\\1",
-            regmatches(nomod_src, regexpr(nomod_pat, nomod_src))) else NA_character_
-      dep_unavailable <- !is.na(nomod_var) && .repro_py_pip_name(nomod_var) %in% failed_deps
-
-      etype <- if (dep_unavailable) "dependency_unavailable"
-               else if (!is.na(undefined_var)) "undefined_variable"
-               else error_type %||% "runtime"
-      outc <- if (dep_unavailable) "dependency_unavailable" else "errored"
-      return(data.frame(file_name = fn, outcome = outc, error = last_line,
-                        error_type = etype, undefined_var = undefined_var,
+      # why it stopped, read from the error output as outside Docker
+      # (.repro_py_error_class(); Python 2's "No module named librosa" without
+      # quotes: 10.1111/2041-210X.13114, #568)
+      why <- .repro_py_error_class(se, failed_deps)
+      return(data.frame(file_name = fn, outcome = why$outcome, error = why$error,
+                        error_type = why$error_type, undefined_var = why$undefined_var,
                         stdout = so, stderr = se, elapsed = elapsed) |>
                dplyr::mutate(script_lines = list(exec_lines), captures = list(NULL)))
     }

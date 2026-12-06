@@ -1,0 +1,1470 @@
+{
+    "status": "ok",
+    "message-type": "work-list",
+    "message-version": "1.0.0",
+    "message": {
+        "facets": {
+
+        },
+        "total-results": 13438,
+        "items": [
+            {
+                "indexed": {
+                    "date-parts": [
+                        [
+                            2026,
+                            10,
+                            31
+                        ]
+                    ],
+                    "date-time": "2026-10-31T18:39:57Z",
+                    "timestamp": 1793471997011,
+                    "version": "4.5.0"
+                },
+                "reference-count": 227,
+                "publisher": "Cambridge University Press (CUP)",
+                "issue": "2",
+                "license": [
+                    {
+                        "start": {
+                            "date-parts": [
+                                [
+                                    2014,
+                                    4,
+                                    29
+                                ]
+                            ],
+                            "date-time": "2014-04-29T00:00:00Z",
+                            "timestamp": 1398729600000
+                        },
+                        "content-version": "unspecified",
+                        "delay-in-days": 28,
+                        "URL": "https://www.cambridge.org/core/terms"
+                    }
+                ],
+                "content-domain": {
+                    "domain": [
+
+                    ],
+                    "crossmark-restriction": false
+                },
+                "short-container-title": [
+                    "Behav Brain Sci"
+                ],
+                "published-print": {
+                    "date-parts": [
+                        [
+                            2014,
+                            4
+                        ]
+                    ]
+                },
+                "abstract": "<jats:title>Abstract<\/jats:title><jats:p>This article argues that mirror neurons originate in sensorimotor associative learning and therefore a new approach is needed to investigate their functions. Mirror neurons were discovered about 20 years ago in the monkey brain, and there is now evidence that they are also present in the human brain. The intriguing feature of many mirror neurons is that they fire not only when the animal is performing an action, such as grasping an object using a power grip, but also when the animal passively observes a similar action performed by another agent. It is widely believed that mirror neurons are a genetic adaptation for action understanding; that they were designed by evolution to fulfill a specific socio-cognitive function. In contrast, we argue that mirror neurons are forged by domain-general processes of associative learning in the course of individual development, and, although they may have psychological functions, they do not necessarily have a specific evolutionary purpose or adaptive function. The evidence supporting this view shows that (1) mirror neurons do not consistently encode action “goals”; (2) the contingency- and context-sensitive nature of associative learning explains the full range of mirror neuron properties; (3) human infants receive enough sensorimotor experience to support associative learning of mirror neurons (“wealth of the stimulus”); and (4) mirror neurons can be changed in radical ways by sensorimotor training. The associative account implies that reliable information about the function of mirror neurons can be obtained only by research based on developmental history, system-level theory, and careful experimentation.<\/jats:p>",
+                "DOI": "10.1017/s0140525x13000903",
+                "type": "journal-article",
+                "created": {
+                    "date-parts": [
+                        [
+                            2014,
+                            4,
+                            29
+                        ]
+                    ],
+                    "date-time": "2014-04-29T11:27:47Z",
+                    "timestamp": 1398770867000
+                },
+                "page": "177-192",
+                "source": "Crossref",
+                "is-referenced-by-count": 416,
+                "title": [
+                    "Mirror neurons: From origin to function"
+                ],
+                "prefix": "10.1017",
+                "volume": "37",
+                "author": [
+                    {
+                        "given": "Richard",
+                        "family": "Cook",
+                        "sequence": "first",
+                        "affiliation": [
+
+                        ],
+                        "role": [
+                            {
+                                "vocabulary": "crossref",
+                                "role": "author"
+                            }
+                        ]
+                    },
+                    {
+                        "given": "Geoffrey",
+                        "family": "Bird",
+                        "sequence": "additional",
+                        "affiliation": [
+
+                        ],
+                        "role": [
+                            {
+                                "vocabulary": "crossref",
+                                "role": "author"
+                            }
+                        ]
+                    },
+                    {
+                        "given": "Caroline",
+                        "family": "Catmur",
+                        "sequence": "additional",
+                        "affiliation": [
+
+                        ],
+                        "role": [
+                            {
+                                "vocabulary": "crossref",
+                                "role": "author"
+                            }
+                        ]
+                    },
+                    {
+                        "given": "Clare",
+                        "family": "Press",
+                        "sequence": "additional",
+                        "affiliation": [
+
+                        ],
+                        "role": [
+                            {
+                                "vocabulary": "crossref",
+                                "role": "author"
+                            }
+                        ]
+                    },
+                    {
+                        "given": "Cecilia",
+                        "family": "Heyes",
+                        "sequence": "additional",
+                        "affiliation": [
+
+                        ],
+                        "role": [
+                            {
+                                "vocabulary": "crossref",
+                                "role": "author"
+                            }
+                        ]
+                    }
+                ],
+                "member": "56",
+                "published-online": {
+                    "date-parts": [
+                        [
+                            2014,
+                            4,
+                            29
+                        ]
+                    ]
+                },
+                "reference": [
+                    {
+                        "key": "S0140525X13000903_ref205",
+                        "first-page": "1746",
+                        "article-title": "Correspondence effects with manual gestures and postures: A study of imitation",
+                        "volume": "26",
+                        "author": "Stürmer",
+                        "year": "2000",
+                        "journal-title": "Journal of Experimental Psychology: Human Perception and Performance"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref227",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0149-7634(01)00014-8"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref192",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1038/nrn2805"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref46",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1037/a0027561"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref216",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2009.06.009"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref200",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1162/jocn.2009.21206"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref197",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuropsychologia.2004.04.016"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref201",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1460-9568.2007.05682.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref159",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1162/jocn.1994.6.2.99"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref180",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1371/journal.pone.0005389"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref199",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1038/nrn2603"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref157",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1002/ana.20031"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref177",
+                        "article-title": "fMRI adaptation reveals geometric shape “mirror neurons.",
+                        "volume": "7",
+                        "author": "Press",
+                        "year": "2012a",
+                        "journal-title": "PLoS One"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref67",
+                        "doi-asserted-by": "crossref",
+                        "first-page": "2608",
+                        "DOI": "10.1152/jn.1995.73.6.2608",
+                        "article-title": "Motor facilitation during action observation: A magnetic stimulation study",
+                        "volume": "73",
+                        "author": "Fadiga",
+                        "year": "1995",
+                        "journal-title": "Journal of Neurophysiology"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref60",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2007.11.004"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref172",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.brainres.2006.08.128"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref163",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1371/journal.pone.0028848"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref61",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/BF00230027"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref147",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuron.2008.09.022"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref146",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neubiorev.2011.07.004"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref131",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-7687.2007.00631.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref136",
+                        "first-page": "210",
+                        "article-title": "Recognizing people from their movement",
+                        "volume": "31",
+                        "author": "Loula",
+                        "year": "2005",
+                        "journal-title": "Journal of Experimental Psychology: Human Perception and Performance"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref40",
+                        "volume-title": "Reflections on language",
+                        "author": "Chomsky",
+                        "year": "1975"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref137",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s10539-005-5144-0"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref120",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s00221-003-1603-5"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref135",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.tics.2008.11.008"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref183",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-7687.2010.00961.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref151",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1203/01.PDR.0000180570.28111.D9"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref14",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1037/0033-2909.114.1.80"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref134",
+                        "first-page": "489",
+                        "article-title": "Automatic imitation of biomechanically possible and impossible actions: Effects of priming movements versus goals",
+                        "volume": "34",
+                        "author": "Longo",
+                        "year": "2008",
+                        "journal-title": "Journal of Experimental Psychology: Human Perception and Performance"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref126",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1126/science.1070311"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref118",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2009.08.026"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref125",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0960-9822(03)00165-9"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref122",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.tics.2011.06.005"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref112",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1017/S0140525X00034026"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref105",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cogbrainres.2004.09.009"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref121",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.tics.2004.09.005"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref79",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1177/1745691611413392"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref110",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1126/science.286.5449.2526"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref162",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neunet.2006.02.002"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref116",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/brain/awq210"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref106",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1162/jocn.2009.21189"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref144",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/ejn.12019"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref132",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2003.09.038"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref12",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1749-6632.2011.06002.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref143",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1126/science.198.4312.75"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref87",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1177/1745691611412386"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref103",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1098/rstb.2012.0217"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref123",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s10339-007-0170-2"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref77",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/brain/119.2.593"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref85",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1023/A:1023944304419"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref156",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0896-6273(02)01089-9"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref161",
+                        "volume-title": "The ontogeny of information: Developmental systems and evolution",
+                        "author": "Oyama",
+                        "year": "1985"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref148",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2010.02.045"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref37",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1098/rstb.2009.0048"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref80",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S1364-6613(98)01262-5"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref175",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2006.08.002"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref95",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0028-3932(00)00088-9"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref88",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1080/17470210701625550"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref185",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1037/h0025984"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref158",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-7687.2010.00979.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref102",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1037/a0022288"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref81",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1037/a0014436"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref41",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2008.08.068"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref160",
+                        "doi-asserted-by": "crossref",
+                        "first-page": "109",
+                        "DOI": "10.1152/jn.1996.76.1.109",
+                        "article-title": "Integration of form and motion in the anterior superior temporal polysensory area (STPa) of the macaque monkey",
+                        "volume": "76",
+                        "author": "Oram",
+                        "year": "1996",
+                        "journal-title": "Journal of Neurophysiology"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref84",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1038/nrn1057"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref82",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.tics.2011.09.003"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref64",
+                        "doi-asserted-by": "crossref",
+                        "DOI": "10.7551/mitpress/5929.001.0001",
+                        "volume-title": "Rethinking innateness: A connectionist perspective on development",
+                        "author": "Elman",
+                        "year": "1996"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref74",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1371/journal.pbio.0040302"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref139",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.dcn.2010.09.001"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref142",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-9450.1996.tb00674.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref89",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1523/JNEUROSCI.0638-06.2006"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref65",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s00426-003-0151-8"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref73",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1162/jocn_a_00198"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref68",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s11192-011-0494-7"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref58",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-7687.2008.00783.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref150",
+                        "doi-asserted-by": "crossref",
+                        "first-page": "2580",
+                        "DOI": "10.1152/jn.2000.83.5.2580",
+                        "article-title": "Selectivity for the shape, size, and orientation of objects for grasping in neurons of monkey parietal area AIP",
+                        "volume": "83",
+                        "author": "Murata",
+                        "year": "2000",
+                        "journal-title": "Journal of Neurophysiology"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref16",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0001-6918(00)00024-X"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref45",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1098/rsbl.2012.0192"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref47",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1098/rspb.2011.1264"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref50",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neulet.2012.10.002"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref52",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/0010-0277(94)90020-5"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref53",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2006.01.033"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref34",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1460-9568.2008.06419.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref24",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1038/ncomms2419"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref35",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1162/jocn.2010.21590"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref33",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2009.12.112"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref8",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/scan/nss049"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref31",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1177/1073858410392239"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref18",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.3389/fnhum.2012.00147"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref107",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1017/S0140525X07003214"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref38",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/scan/nsq099"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref99",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-9450.1989.tb01072.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref167",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/0023-9690(90)90002-6"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref86",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.brainres.2007.12.076"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref4",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1523/JNEUROSCI.0963-11.2011"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref15",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/1467-8721.ep10769943"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref39",
+                        "article-title": "Timecourse of mirror and counter-mirror effects measured with transcranial magnetic stimulation",
+                        "author": "Cavallo",
+                        "year": "2013",
+                        "journal-title": "Social Cognitive and Affective Neuroscience"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref111",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2005.11.026"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref70",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1046/j.1460-9568.2003.02601.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref9",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.3758/BF03333558"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref32",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2005.10.071"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref21",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1073/pnas.1205553109"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref49",
+                        "first-page": "840",
+                        "article-title": "Acquisition of automatic imitation is sensitive to sensorimotor contingency",
+                        "volume": "36",
+                        "author": "Cook",
+                        "year": "2010",
+                        "journal-title": "Journal of Experimental Psychology: Human Perception and Performance"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref114",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.infbeh.2005.08.004"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref66",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuropsychologia.2008.04.022"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref44",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.2337/db08-0163"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref104",
+                        "first-page": "461",
+                        "volume-title": "Sensorimotor foundations of higher cognition: Attention and performance XX",
+                        "author": "Heyes",
+                        "year": "2007"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref48",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1177/0956797612452568"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref170",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1152/jn.00386.2010"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref109",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1371/journal.pbio.0030079"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref129",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1371/journal.pone.0026859"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref153",
+                        "first-page": "5",
+                        "article-title": "Virtual lesions of the IFG abolish response facilitation for biological and non-biological cues",
+                        "volume": "4",
+                        "author": "Newman-Norlund",
+                        "year": "2010",
+                        "journal-title": "Frontiers in Behavioral Neuroscience"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref108",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1146/annurev.psych.60.110707.163604"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref13",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/cercor/bhp200"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref173",
+                        "volume-title": "How the mind works",
+                        "author": "Pinker",
+                        "year": "1997"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref196",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/brain/awm162"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref166",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1523/JNEUROSCI.5748-07.2008"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref25",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1080/026432900380490"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref75",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1126/science.1106138"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref71",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1098/rstb.2009.0062"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref168",
+                        "doi-asserted-by": "crossref",
+                        "first-page": "87",
+                        "DOI": "10.1242/jeb.146.1.87",
+                        "article-title": "Frameworks of analysis for the neural representation of animate objects and actions",
+                        "volume": "146",
+                        "author": "Perrett",
+                        "year": "1989",
+                        "journal-title": "Journal of Experimental Biology"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref113",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.2307/1131603"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref98",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s004260000043"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref28",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s00221-010-2283-6"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref43",
+                        "first-page": "876",
+                        "article-title": "Multimodal perception in the control of infant reaching",
+                        "volume": "20",
+                        "author": "Clifton",
+                        "year": "1994",
+                        "journal-title": "Journal of Experimental Psychology: Human Perception and Performance"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref30",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1073/pnas.0935845100"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref117",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuropsychologia.2009.12.012"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref133",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1073/pnas.0902262106"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref56",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1460-9568.2006.04960.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref51",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0010-9452(08)70393-9"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref96",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0166-2236(96)10065-5"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref181",
+                        "unstructured": "Ramachandran V. S. (2009) The neurons that shaped civilization. Available at: http://www.ted.com/talks/vs_ramachandran_the_neurons_that_shaped_civilization.html"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref124",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1523/JNEUROSCI.2668-09.2009"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref224",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1080/17470919.2012.686926"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref195",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s002210050550"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref128",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuropsychologia.2008.01.003"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref203",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-7687.2010.00984.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref91",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S1053-8119(03)00042-9"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref219",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neulet.2008.03.022"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref194",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/s00221-010-2329-9"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref127",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuron.2009.12.010"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref202",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/1469-8986.00016"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref78",
+                        "first-page": "247",
+                        "volume-title": "Common mechanisms in perception and action: Attention and performance XIX",
+                        "author": "Gallese",
+                        "year": "2002"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref3",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuropsychologia.2004.11.013"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref204",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.3389/fnhum.2012.00020"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref94",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1002/hbm.21222"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref174",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2006.01.033"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref182",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1098/rspb.2010.1142"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref198",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1146/annurev.neuro.23.1.473"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref59",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1558-5646.2012.01642.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref54",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1460-9568.2009.06941.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref138",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1002/hbm.20503"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref155",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1073/pnas.97.2.913"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref2",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1017/S0140525X05000038"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref187",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0166-2236(98)01260-0"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref211",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0896-6273(01)00337-3"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref171",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S1388-2457(00)00428-4"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref57",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2008.02.057"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref130",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuropsychologia.2007.11.013"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref191",
+                        "first-page": "131",
+                        "article-title": "Premotor cortex and the recognition of motor actions",
+                        "volume": "3",
+                        "author": "Rizzolatti",
+                        "year": "1996",
+                        "journal-title": "Social Cognitive and Affective Neuroscience"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref145",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neubiorev.2009.03.010"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref76",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2011.07.046"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref10",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuropsychologia.2004.11.012"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref11",
+                        "unstructured": "Blakesee S. (2006) Cells that read minds. The New York Times, January 10, 2006. (Online) Available at: http://www.nytimes.com/2006/01/10/science/10mirr.html."
+                    },
+                    {
+                        "key": "S0140525X13000903_ref17",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2007.11.057"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref141",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-8624.2007.01010.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref225",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.bandc.2011.02.014"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref72",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1162/0898929053124910"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref97",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1162/0898929053124893"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref6",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1523/JNEUROSCI.2921-05.2006"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref1",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1006/drev.1996.0006"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref83",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/cercor/bhn181"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref193",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1212/01.wnl.0000284667.29375.7e"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref189",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1146/annurev.neuro.27.070203.144230"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref63",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1242/jeb.01929"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref140",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-7687.2010.00991.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref165",
+                        "first-page": "203",
+                        "volume-title": "Studies in mother-infant interaction",
+                        "author": "Pawlby",
+                        "year": "1977"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref209",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1037/0022-3514.84.3.558"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref164",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.dcn.2011.05.006"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref93",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.tics.2005.11.006"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref152",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1080/02643290701707412"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref90",
+                        "first-page": "24",
+                        "volume-title": "Neural and behavioral plasticity",
+                        "author": "Gottlieb",
+                        "year": "1976"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref178",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1098/rspb.2007.0774"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref169",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1126/science.2396097"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref190",
+                        "first-page": "81",
+                        "article-title": "Grasping objects and grasping action meanings: The dual role of monkey rostroventral premotor cortex (area F5)",
+                        "volume": "218",
+                        "author": "Rizzolatti",
+                        "year": "1998",
+                        "journal-title": "Novartis Foundation Symposium"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref69",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/cercor/1.1.1"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref42",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.conb.2009.09.001"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref100",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1046/j.1460-9568.2003.02530.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref92",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.2466/pms.102.2.600-602"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref27",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2006.07.065"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref186",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.anbehav.2009.01.019"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref62",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1460-9568.2009.07067.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref213",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1038/nn1815"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref210",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1523/JNEUROSCI.2895-07.2007"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref207",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/brain/awm003"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref223",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1111/j.1467-8624.1964.tb05944.x"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref179",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2012.01.118"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref212",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1523/JNEUROSCI.0789-07.2007"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref20",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cogbrainres.2005.05.014"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref214",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/978-1-4757-9000-9_4"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref222",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neuroimage.2007.07.005"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref22",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2010.12.022"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref26",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1093/cercor/bhi007"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref23",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1126/science.1166818"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref218",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.3389/fpsyg.2010.00201"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref220",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1006/anbe.2000.1457"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref208",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0960-9822(02)01251-4"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref188",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1007/BF00248742"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref217",
+                        "first-page": "1493",
+                        "article-title": "Understanding action beyond imitation: Reversed compatibility effects of action observation in imitation and joint action",
+                        "volume": "34",
+                        "author": "van Schie",
+                        "year": "2008",
+                        "journal-title": "Journal of Experimental Psychology: Human Perception and Performance"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref154",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1038/nn1911"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref184",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1371/journal.pone.0030511"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref101",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neubiorev.2009.11.007"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref115",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1098/rstb.2009.0045"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref149",
+                        "doi-asserted-by": "crossref",
+                        "first-page": "2226",
+                        "DOI": "10.1152/jn.1997.78.4.2226",
+                        "article-title": "Object representation in the ventral premotor cortex (area F5) of the monkey",
+                        "volume": "78",
+                        "author": "Murata",
+                        "year": "1997",
+                        "journal-title": "Journal of Neurophysiology"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref221",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1371/journal.pone.0000611"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref176",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.neubiorev.2011.03.004"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref215",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1162/jocn_a_00194"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref5",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1038/nn1481"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref119",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2010.03.013"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref7",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2006.07.060"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref226",
+                        "volume-title": "Adaptation and natural selection",
+                        "author": "Williams",
+                        "year": "1966"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref206",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1097/00001756-200209160-00005"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref19",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/S0896-6273(04)00181-3"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref36",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1016/j.cub.2007.08.006"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref55",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1038/nn1611"
+                    },
+                    {
+                        "key": "S0140525X13000903_ref29",
+                        "doi-asserted-by": "publisher",
+                        "DOI": "10.1080/17470910701676269"
+                    }
+                ],
+                "container-title": [
+                    "Behavioral and Brain Sciences"
+                ],
+                "language": "en",
+                "link": [
+                    {
+                        "URL": "https://www.cambridge.org/core/services/aop-cambridge-core/content/view/S0140525X13000903",
+                        "content-type": "unspecified",
+                        "content-version": "vor",
+                        "intended-application": "similarity-checking"
+                    }
+                ],
+                "deposited": {
+                    "date-parts": [
+                        [
+                            2025,
+                            5,
+                            2
+                        ]
+                    ],
+                    "date-time": "2025-05-02T16:13:50Z",
+                    "timestamp": 1746202430000
+                },
+                "score": 83.6089,
+                "resource": {
+                    "primary": {
+                        "URL": "https://www.cambridge.org/core/product/identifier/S0140525X13000903/type/journal_article"
+                    }
+                },
+                "issued": {
+                    "date-parts": [
+                        [
+                            2014,
+                            4
+                        ]
+                    ]
+                },
+                "references-count": 227,
+                "journal-issue": {
+                    "issue": "2",
+                    "published-print": {
+                        "date-parts": [
+                            [
+                                2014,
+                                4
+                            ]
+                        ]
+                    }
+                },
+                "alternative-id": [
+                    "S0140525X13000903"
+                ],
+                "URL": "https://doi.org/10.1017/s0140525x13000903",
+                "ISSN": [
+                    "0140-525X",
+                    "1469-1825"
+                ],
+                "issn-type": [
+                    {
+                        "value": "0140-525X",
+                        "type": "print"
+                    },
+                    {
+                        "value": "1469-1825",
+                        "type": "electronic"
+                    }
+                ],
+                "published": {
+                    "date-parts": [
+                        [
+                            2014,
+                            4
+                        ]
+                    ]
+                }
+            }
+        ],
+        "items-per-page": 1,
+        "query": {
+            "start-index": 0,
+            "search-terms": null
+        }
+    }
+}

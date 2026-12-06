@@ -283,6 +283,8 @@
   if (!is.data.frame(pr) || !nrow(pr) || !all(c("paper_id", field) %in% names(pr)))
     return(NA_character_)
   rows <- pr[!is.na(pr$paper_id) & pr$paper_id == pid, , drop = FALSE]
+  # only what prereg_check counts as a preregistration (#324)
+  if ("counted" %in% names(rows)) rows <- rows[rows$counted %in% TRUE, , drop = FALSE]
   if (nrow(rows) != 1L) return(NA_character_)
   v <- as.character(rows[[field]][1])
   if (is.na(v) || !nzchar(trimws(v))) NA_character_ else v
@@ -970,10 +972,12 @@
 .FAIR_repo_file_list <- function(structure_df, pid, path) {
   col <- function(nm) structure_df[[nm]] %||% rep(NA_character_, nrow(structure_df))
   loc <- col("file_location")
+  # the file's name where it has no path (NA, which %||% does not replace)
+  path_or_name <- ifelse(is.na(col("file_path")), col("file_name"), col("file_path"))
   files <- lapply(seq_len(nrow(structure_df)), function(i) {
     size <- if (!is.na(loc[i]) && file.exists(loc[i])) file.size(loc[i]) else NA
     Filter(Negate(is.null), list(
-      file_path = col("file_path")[i] %||% col("file_name")[i],
+      file_path = path_or_name[i],
       file_size = if (!is.na(size)) size,
       data_type = col("data_type")[i]))
   })
@@ -1225,13 +1229,15 @@
                                        strip = "", max = 30L) {
   if (!is.data.frame(columns_df) || !nrow(columns_df)) return(character(0))
   out <- character(0)
+  # data_check's name for each file (its path when a file name occurs twice)
+  key_of <- plan$source_file %||% plan$file_name
   # one table per CSV: a spreadsheet's sheets each have their own
   entries <- unlist(lapply(rows, function(i) {
     map <- (plan$sheet_map %||% rep(list(character(0)), nrow(plan)))[[i]]
     if (!length(map))
-      return(list(list(i = i, key = plan$file_name[i], written = plan$written[i])))
+      return(list(list(i = i, key = key_of[i], written = plan$written[i])))
     lapply(names(map), function(s)
-      list(i = i, key = .FAIR_repo_sheet_key(plan$file_name[i], s, columns_df),
+      list(i = i, key = .FAIR_repo_sheet_key(key_of[i], s, columns_df),
            written = map[[s]]))
   }), recursive = FALSE)
   for (entry in entries) {

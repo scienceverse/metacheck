@@ -278,7 +278,16 @@
 
   if (inherits(v, "summary.lm") || inherits(v, "summary.glm")) {
     an <- if (inherits(v, "summary.glm")) "glm" else "lm"
-    return(.r_cap_coef_matrix(v$coefficients, an))
+    rec <- .r_cap_coef_matrix(v$coefficients, an)
+    f <- v$fstatistic
+    if (!is.null(rec) && inherits(v, "summary.lm") && !is.null(f)) {
+      # the line under the coefficients: F, its degrees of freedom, p and R squared
+      rec$rows[[length(rec$rows) + 1L]] <- list(label = "Model", stats = list(
+        `F` = f[["value"]], df1 = f[["numdf"]], df2 = f[["dendf"]],
+        p = stats::pf(f[["value"]], f[["numdf"]], f[["dendf"]], lower.tail = FALSE),
+        `R-squared` = v$r.squared, `Adj. R-squared` = v$adj.r.squared))
+    }
+    return(rec)
   }
   # A bare lm/glm printed at top level carries no test statistics of its own;
   # summary() is what reports them, so the model object itself is skipped.

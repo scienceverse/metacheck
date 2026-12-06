@@ -22,7 +22,11 @@ repository-listing cache (see \code{repo_info_cache_clear()})}
 a data frame with one row per link: \code{ckan_url}, \code{ckan_id},
 \code{title}, \code{doi}, \code{license}, \code{authors}, a list-column \code{files} (a data frame
 per link with \code{file_name}, \code{file_path}, \code{file_url}, \code{file_size},
-\code{format}) and \code{error} (NA, or why the link could not be listed)
+\code{format}) and \code{error} (NA, or why the link could not be listed). Given a
+table, that table with these columns joined to it: one row per row of
+the table, all its columns kept, the links under the name they have in
+the table; a column the table already has gets \code{.ckan} after its name in
+the record
 }
 \description{
 Reads each dataset's record from its portal's API

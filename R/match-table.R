@@ -144,7 +144,9 @@
       # above closes off for a full label COLUMN; this closes it for a stray
       # label-like cell in an otherwise-numeric column, e.g. a "-" or "n/a"
       # placeholder cell that happens to start with a digit elsewhere).
-      if (!grepl("^[<>]?\\s*[-+]?[0-9.]", val)) return(NULL)
+      # (the true minus sign and the en dash count as a sign: a cell that
+      # began with one was dropped here, although .norm_value() reads it)
+      if (!grepl("^[<>]?\\s*[-+\u2212\u2013]?[0-9.]", val)) return(NULL)
 
       nv <- .norm_value(val)
       if (is.na(nv$num)) return(NULL)
@@ -154,7 +156,7 @@
       # (a header can be right about the column's general type while one
       # cell is still a non-numeric placeholder or footnote marker).
       stripped <- sub("^[<>]?\\s*", "", val)
-      consumed <- regmatches(stripped, regexpr("^[-+]?[0-9.,]+", stripped))
+      consumed <- regmatches(stripped, regexpr("^[-+\u2212\u2013]?[0-9.,]+", stripped))
       remainder <- substr(stripped, nchar(consumed) + 1, nchar(stripped))
       if (nzchar(trimws(remainder)) &&
           grepl("[a-zA-Z]{2,}", remainder)) return(NULL)

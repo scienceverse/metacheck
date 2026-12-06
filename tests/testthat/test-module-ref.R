@@ -38,8 +38,9 @@ test_that("ref_miscitation", {
 
   mod_output <- module_run(paper, module, db = db)
   expect_equal(mod_output$table$doi[[1]], test_doi)
+  # the bib_id of the miscited reference
   expect_equal(mod_output$summary_table$`miscite_10.1037/0003-066x.54.6.408`,
-               1)
+               2)
 
   ## all matched papers are reported
   db <- data.frame(
@@ -258,8 +259,9 @@ test_that("ref_consistency reports a citation to a missing reference, and reads 
   # a citation with a bib_id that is not in the bibliography was never
   # reported, and an older bibr export ("bib" xrefs) had no citations at all
   p <- demopaper()
-  x <- p$xref[p$xref$xref_type == "bibr", ][1, ]
-  x$xref_id <- 99L; x$contents <- "(Nobody, 1900)"
+  x <- p$xref[p$xref$xref_type == "bib", ][1, ]
+  x$xref_id <- max(p$xref$xref_id) + 1L
+  x$target_id <- 99L; x$contents <- "(Nobody, 1900)"
   p$xref <- rbind(p$xref, x)
   mo <- module_run(p, "ref_consistency")
   expect_equal(mo$summary_table$n_missing, 1)
@@ -503,4 +505,45 @@ test_that("ref_pubpeer leaves Statcheck's comment out of the count (#695, point 
   expect_equal(mo$table$total_comments[mo$table$doi == dois[2]], 2)
   expect_equal(mo$table$users[mo$table$doi == dois[2]], "A. Reader")
   expect_match(paste(mo$report, collapse = " "), "Commenters", fixed = TRUE)
+})
+
+test_that("ref_accuracy compares DOIs without the link before them, and accepts a year that is no number (M-5)", {
+  p <- demopaper()
+  k <- which(p$bib$bib_id %in% p$bib_match$bib_id &
+               !is.na(p$bib$doi) & nzchar(p$bib$doi))[1]
+  id <- p$bib$bib_id[k]
+  before <- module_run(p, "ref_accuracy")$table
+  expect_false(before$doi_mismatch[before$bib_id == id])
+
+  # the same DOI written as a link, in capitals, was called a different DOI
+  p$bib$doi[k] <- paste0("https://doi.org/", toupper(p$bib$doi[k]))
+  after <- module_run(p, "ref_accuracy")$table
+  expect_false(after$doi_mismatch[after$bib_id == id])
+
+  # a different DOI is still reported
+  p$bib$doi[k] <- "https://doi.org/10.1234/another"
+  other <- module_run(p, "ref_accuracy")$table
+  expect_true(other$doi_mismatch[other$bib_id == id])
+
+  # "in press" gave the warning "NAs introduced by coercion"
+  p <- demopaper()
+  p$bib$year <- as.character(p$bib$year)
+  p$bib$year[k] <- "in press"
+  expect_no_warning(press <- module_run(p, "ref_accuracy")$table)
+  expect_false(press$year_mismatch[press$bib_id == id])
+})
+
+test_that("ref_miscitation gives no warning when none of the listed papers is cited (M-6)", {
+  paper <- demopaper()
+  db <- data.frame(doi = "10.1234/not.cited", reftext = "Ref", warning = "Warn")
+  expect_no_warning(mo <- module_run(paper, "ref_miscitation", db = db))
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(nrow(mo$table), 0)
+
+  # two references with the same DOI: the lowest bib_id is reported
+  test_doi <- "10.1037/0003-066x.54.6.408"
+  paper$bib$doi[paper$bib$bib_id %in% c(2, 4)] <- test_doi
+  db <- data.frame(doi = test_doi, reftext = "Ref", warning = "Warn")
+  expect_no_warning(mo <- module_run(paper, "ref_miscitation", db = db))
+  expect_equal(mo$summary_table[[paste0("miscite_", test_doi)]], 2)
 })

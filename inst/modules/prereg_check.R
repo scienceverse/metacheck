@@ -9,6 +9,10 @@
 #'
 #' The module can’t extract information from non-structured preregistration templates (i.e., where the preregistration is uploaded in a single text field) and it can’t retrieve information in preregistrations that are stored as text documents on the OSF.
 #'
+#' When the article links an OSF project and not the registration, the registrations made from that project are read, and the report says that the article links the project. When the sentence with the link says the study was registered, and no registration was made from the project, the report says so and the check is yellow: a project can be changed after the fact. An Open-Ended Registration, the OSF's free-text template that is also used to store a fixed copy of files, counts as a preregistration only when the article says, without denying it, that the study was preregistered, or the sentence with the link says it was registered; otherwise it is named in the report and not counted (`open_ended_not_counted`). The OSF is asked once per linked id, and the answers are kept for the session (`osf_cache_clear()`).
+#'
+#' The summary table also says what the article itself states: `not_preregistered` (with the sentence in `not_preregistered_statement`) when it says the study was not preregistered, and `registered_report` when the article type or the title names a Registered Report.
+#'
 #' If you want to extend the package to be able to download information from other preregistration sites, reach out to the Metacheck development team.
 
 #'
@@ -35,6 +39,51 @@ prereg_check <- function(paper, cache = FALSE) {
   links_ap <- aspredicted_links(paper)
   links_osf <- osf_links(paper)
 
+  # what the article itself says ----
+  # Whether it says the study was (not) preregistered, and whether it is a
+  # Registered Report (#749): without this, "no registration found" could not
+  # be told from "the authors say there is none". Read from the text, so it
+  # costs no request.
+  said <- .prereg_statements(paper)
+  # every result leaves through here: the summary table gets the columns for
+  # what the article says, and the report the sentences about it
+  finish <- function(resp, flagged = NULL) {
+    st <- resp$summary_table
+    for (col in c("project_without_registration", "open_ended_not_counted")) {
+      st[[col]] <- unname(flagged[[col]][st$paper_id]) %||% rep(0L, nrow(st))
+      st[[col]][is.na(st[[col]])] <- 0L
+    }
+    i <- match(st$paper_id, said$paper_id)
+    st$not_preregistered <- !is.na(said$not_preregistered[i])
+    # "" and not NA, which the summary of a list replaces with 0
+    st$not_preregistered_statement <- ifelse(st$not_preregistered, said$not_preregistered[i], "")
+    st$registered_report <- said$registered_report[i] %in% TRUE
+    resp$summary_table <- st
+
+    said_text <- NULL
+    if (nrow(st) == 1) {
+      if (st$not_preregistered) said_text <- c(said_text, sprintf(
+        "The article states that the study was not preregistered:\n\n> %s",
+        st$not_preregistered_statement))
+      if (st$registered_report) said_text <- c(said_text,
+        "The article is a Registered Report.")
+    } else if (nrow(st) > 1) {
+      n_not <- sum(st$not_preregistered)
+      n_rr <- sum(st$registered_report)
+      if (n_not > 0) said_text <- c(said_text, sprintf(
+        "%d article%s state%s that the study was not preregistered.",
+        n_not, plural(n_not), plural(n_not, "s", "")))
+      if (n_rr > 0) said_text <- c(said_text, sprintf(
+        "%d article%s %s a Registered Report.", n_rr, plural(n_rr), plural(n_rr, "is", "are")))
+    }
+    if (length(said_text) > 0) {
+      if (is.null(resp$report)) resp$report <- resp$summary_text
+      resp$report <- c(resp$report, said_text)
+      if (identical(resp$traffic_light, "na")) resp$traffic_light <- "info"
+    }
+    resp
+  }
+
   ## no links ----
   if (nrow(links_ap) == 0 && nrow(links_osf) == 0) {
     resp <- list(
@@ -44,7 +93,7 @@ prereg_check <- function(paper, cache = FALSE) {
                 preregistration = 0
       )
     )
-    return(resp)
+    return(finish(resp))
   }
 
   ## AsPredicted preregs ----
@@ -71,75 +120,90 @@ prereg_check <- function(paper, cache = FALSE) {
   osf_ids <- links_osf$href |>
     osf_check_id() |>
     unique()
-  # osf_type(character(0)) stopped an AsPredicted-only paper ("argument is of
-  # length zero", U109)
-  link_types <- if (length(osf_ids) > 0) osf_type(osf_ids) else character(0)
-  reg_ids <- osf_ids[link_types == "registrations" & !is.na(link_types)]
+  osf_ids <- osf_ids[!is.na(osf_ids)]
+  # One request per linked id (.osf_lookup()): the answer says what the id
+  # is, holds the record of a registration, and for a project the
+  # registrations made from it. Before, a registration took a request for
+  # its type and one for its record, and a project's registrations were not
+  # looked at (#749).
+  lookups <- stats::setNames(lapply(osf_ids, .osf_lookup), osf_ids)
+  link_types <- vapply(lookups, \(x) x$type %||% NA_character_, character(1))
+  bare_id <- function(x) tolower(sub("[?#/].*$", "", x))
   # A validly-formed OSF id that cannot be read (private, embargoed,
   # withdrawn, or deleted) is a different finding from "not a registration at
-  # all" -- osf_type() already tells the two apart (see #361), so keep that
-  # distinction instead of letting both fall through link_types != "registrations"
-  # and reading identically as "no registration was linked".
-  inaccessible_ids <- osf_ids[link_types == "inaccessible" & !is.na(link_types)]
+  # all" (see #361), so keep that distinction instead of letting both read
+  # identically as "no registration was linked".
+  inaccessible_ids <- osf_ids[link_types %in% "inaccessible"]
   # A link the OSF did not answer for (no connection, a server error, too
   # many requests) could not be checked at all: it may be a registration, and
   # it is not known to be private or withdrawn (#541)
-  unreachable_ids <- osf_ids[link_types == "unreachable" & !is.na(link_types)]
+  unreachable_ids <- osf_ids[link_types %in% "unreachable"]
+
+  # the registrations: those the article links, then those made from a
+  # project it links; each once
+  regs <- list()
+  for (id in osf_ids[link_types %in% "registrations"]) {
+    info <- lookups[[id]]$info
+    if (is.null(info$id) || !is.null(regs[[info$id]])) next
+    regs[[info$id]] <- list(info = info, via = NA_character_)
+  }
+  project_ids <- osf_ids[link_types %in% "nodes"]
+  for (id in project_ids) {
+    for (info in lookups[[id]]$registrations) {
+      if (is.null(info$id) || !is.null(regs[[info$id]])) next
+      regs[[info$id]] <- list(info = info, via = bare_id(id))
+    }
+  }
+
+  # whether the sentence that holds a link says the study was registered
+  links_osf$id <- bare_id(osf_check_id(links_osf$href))
+  links_osf$claim <- paste(links_osf$paper_id, links_osf$text_id) %in% said$claim_sentences
+  href_of <- function(ids) {
+    unique(links_osf$href[links_osf$id %in% bare_id(ids)])
+  }
+
+  # A project the article calls registered, from which no registration was
+  # made: an OSF project can be changed at any time, so it does not do what
+  # the article says (#749)
+  no_reg <- vapply(project_ids, \(id) length(lookups[[id]]$registrations) == 0, logical(1))
+  project_only <- links_osf[links_osf$id %in% bare_id(project_ids[no_reg]) & links_osf$claim, , drop = FALSE]
+  project_only <- project_only[!duplicated(paste(project_only$paper_id, project_only$id)), , drop = FALSE]
+  project_only_text <- if (nrow(project_only) > 0) sprintf(
+    "The article says the study was registered, but the linked OSF page is a project, not a registration; a project can be changed after the fact: %s.",
+    paste(link(unique(project_only$href)), collapse = ", "))
+  flagged <- list(
+    project_without_registration = c(table(project_only$paper_id)),
+    open_ended_not_counted = integer(0)
+  )
 
   ## no registrations ----
-  if (length(reg_ids) == 0 & length(inaccessible_ids) == 0 &
+  if (length(regs) == 0 & length(inaccessible_ids) == 0 &
       length(unreachable_ids) == 0 & nrow(table_ap) == 0) {
     resp <- list(
-      traffic_light = "na",
-      summary_text = sprintf(
-        "We found %d OSF link%s, but no registrations.",
-        nrow(links_osf), nrow(links_osf) |> plural()
-      ),
+      traffic_light = if (nrow(project_only) > 0) "yellow" else "na",
+      summary_text = paste(c(
+        sprintf("We found %d OSF link%s, but no registrations.",
+                nrow(links_osf), nrow(links_osf) |> plural()),
+        if (nrow(project_only) > 0) sprintf(
+          "The article calls %d linked OSF project%s registered.",
+          nrow(project_only), nrow(project_only) |> plural())
+      ), collapse = " "),
       na_replace = 0,
       summary_table = .per_paper_table(paper,
                 preregistration = 0
       )
     )
-    return(resp)
+    if (nrow(project_only) > 0) resp$report <- c(resp$summary_text, project_only_text)
+    return(finish(resp, flagged))
   }
 
-  ## get reg info from OSF ----
-  urls <- sprintf(
-    "https://api.osf.io/v2/registrations/%s",
-    reg_ids #paste(reg_ids, collapse = ",")
-  )
+  inaccessible_regs <- href_of(inaccessible_ids)
+  unreachable_regs <- href_of(unreachable_ids)
 
-  # Seeded with the links already known to be inaccessible from osf_type()
-  # above, then appended to below for a registration that looked accessible
-  # there but still fails to fetch (osf_get_all_pages() tags that with an
-  # osf_error attribute rather than returning empty-for-no-reason).
-  inaccessible_regs <- links_osf$href[osf_check_id(links_osf$href) %in% inaccessible_ids]
-  unreachable_regs <- links_osf$href[osf_check_id(links_osf$href) %in% unreachable_ids]
-
-  # have to iterate, process then merge
-  # because pagination > 10 usually returns unmergeable dfs
-  ps <- lapply(seq_along(urls), \(i) {
-    reg_info <- osf_get_all_pages(urls[i])
-
-    if (length(reg_info) == 0) {
-      # named by the paper's own link, not the API address (U110)
-      err <- attr(reg_info, "osf_error")
-      if (!is.null(err)) {
-        own <- links_osf$href[osf_check_id(links_osf$href) %in% reg_ids[i]][1]
-        own <- if (is.na(own)) urls[i] else own
-        # a failed request is not a refusal (#541)
-        if (identical(err, "request_failed")) {
-          unreachable_regs <<- c(unreachable_regs, own)
-        } else {
-          inaccessible_regs <<- c(inaccessible_regs, own)
-        }
-      }
-      return(NULL)
-    }
-
-    info <- reg_info
-    osf_prereg_extract(info)
-  })
+  ## read the registrations ----
+  ps <- lapply(regs, \(r) {
+    c(osf_prereg_extract(r$info), list(via_project = r$via))
+  }) |> unname()
 
   # make sure all items are not lists. Each AsPredicted preregistration is
   # its own row: collapsing the whole table pasted every one of the call into
@@ -153,13 +217,6 @@ prereg_check <- function(paper, cache = FALSE) {
   prereg_info <- do.call(dplyr::bind_rows, prereg_schemas)
 
   ## every registration inaccessible, nothing else found ----
-  # reg_ids was non-empty (so the early "no registrations" guard above did
-  # not catch this), but every one of them turned out to be unfetchable, and
-  # there is no AsPredicted data either -- prereg_info has zero rows and,
-  # critically, no paper_id column (only added by the left_join below, which
-  # is skipped for zero rows), so falling through to the accessible-
-  # registration reporting logic past this point would error. Same shape as
-  # the early guard, with the inaccessible links named instead of omitted.
   # The sentences naming the links that could not be read, used below
   inaccessible_summary <- c(
     if (length(inaccessible_regs) > 0) sprintf(
@@ -217,7 +274,7 @@ prereg_check <- function(paper, cache = FALSE) {
        length(inaccessible_ap) > 0)) {
     n_links <- nrow(links_osf) + nrow(links_ap)
     resp <- list(
-      traffic_light = "na",
+      traffic_light = if (nrow(project_only) > 0) "yellow" else "na",
       summary_text = paste(
         sprintf(
           "We found %d %s link%s, but no accessible registrations.",
@@ -230,16 +287,19 @@ prereg_check <- function(paper, cache = FALSE) {
       summary_table = .per_paper_table(paper,
                 preregistration = 0
       ),
-      report = c(inaccessible_text, no_key_text)
+      report = c(inaccessible_text, no_key_text, project_only_text)
     )
-    return(resp)
+    return(finish(resp, flagged))
   }
 
+  if (!"via_project" %in% names(prereg_info)) prereg_info$via_project <- rep(NA_character_, nrow(prereg_info))
   if (nrow(prereg_info)) {
     # Joined by OSF id, or by the AsPredicted address without scheme, "www."
     # and case: http://, upper-case, view_only and path links matched no
     # paper (paper_id NA, every paper counting 0), and a link given twice in
-    # a paper counted its registration twice (U110).
+    # a paper counted its registration twice (U110). A registration found
+    # through a project is joined by the project's id, which is what the
+    # paper links.
     link_key <- function(x) {
       id <- suppressWarnings(osf_check_id(x))
       osf <- !is.na(id)
@@ -252,17 +312,49 @@ prereg_check <- function(paper, cache = FALSE) {
       key = link_key(c(links_ap$href, links_osf$href))
     ) |> dplyr::distinct()
     prereg_info$key <- link_key(prereg_info$link)
+    via <- !is.na(prereg_info$via_project)
+    prereg_info$key[via] <- paste0("osf:", prereg_info$via_project[via])
     prereg_info <- dplyr::left_join(prereg_info, paper_ids, by = "key")
     prereg_info$key <- NULL
   }
 
+  # An Open-Ended Registration is the OSF's free-text template, which is
+  # also used to store a fixed copy of data or materials: it counts as a
+  # preregistration only when the article itself says, without denying it,
+  # that the study was preregistered, or the sentence with the link says it
+  # was registered (#324). The OSF record alone cannot tell the two apart.
+  open_ended <- prereg_info$template_name %in% "Open-Ended Registration"
+  linked_id <- ifelse(is.na(prereg_info$via_project), tolower(prereg_info$id), prereg_info$via_project)
+  claimed <- prereg_info$paper_id %in% said$paper_id[said$prereg_claim] |
+    paste(prereg_info$paper_id, linked_id) %in%
+      paste(links_osf$paper_id, links_osf$id)[links_osf$claim]
+  prereg_info$counted <- !(open_ended & !claimed)
+  counted <- prereg_info[prereg_info$counted, , drop = FALSE]
+  not_counted <- prereg_info[!prereg_info$counted, , drop = FALSE]
+  flagged$open_ended_not_counted <- c(table(not_counted$paper_id))
+  open_ended_text <- if (nrow(not_counted) > 0) vapply(unique(not_counted$link), \(l) sprintf(
+    "%s is an Open-Ended Registration. This template is also used to store a fixed copy of files, and the article does not say the study was preregistered, so it is not counted as a preregistration.",
+    link(l)), character(1))
+  # a registration found through the project the article links
+  via_rows <- counted[!is.na(counted$via_project), , drop = FALSE]
+  via_text <- if (nrow(via_rows) > 0) vapply(unique(via_rows$via_project), \(p) {
+    found <- unique(via_rows$link[via_rows$via_project %in% p])
+    sprintf("The article links the OSF project %s, not the registration. %s made from this project %s: %s.",
+            paste(link(href_of(p)), collapse = ", "),
+            plural(length(found), "A registration", "Registrations"),
+            plural(length(found), "is", "are"),
+            paste(link(found), collapse = ", "))
+  }, character(1))
+
   # traffic light ----
-  tl <- "info"
+  # yellow when the article calls a project registered that has no
+  # registration; info when a preregistration was read
+  tl <- if (nrow(project_only) > 0) "yellow" else "info"
 
   # summary_text ----
   summary_text <- sprintf(
     "We found %d preregistration%s.",
-    nrow(prereg_info), nrow(prereg_info) |> plural()
+    nrow(counted), nrow(counted) |> plural()
   )
   # An inaccessible registration is a real finding, not "nothing was linked"
   # -- name it in the same headline sentence a reader sees first, rather than
@@ -271,47 +363,60 @@ prereg_check <- function(paper, cache = FALSE) {
   if (length(inaccessible_summary) > 0) {
     summary_text <- paste(c(summary_text, inaccessible_summary), collapse = " ")
   }
+  if (nrow(not_counted) > 0) summary_text <- paste(summary_text, sprintf(
+    "%d Open-Ended Registration%s not counted.",
+    nrow(not_counted), plural(nrow(not_counted), " was", "s were")))
+  if (nrow(project_only) > 0) summary_text <- paste(summary_text, sprintf(
+    "The article calls %d linked OSF project%s registered.",
+    nrow(project_only), nrow(project_only) |> plural()))
+
+  ## summary output for paperlists ----
+  summary_table <- .per_paper_table(paper, preregistration = 0)
+  n_counted <- c(table(counted$paper_id))
+  hit <- summary_table$paper_id %in% names(n_counted)
+  summary_table$preregistration[hit] <- unname(n_counted[summary_table$paper_id[hit]])
+
+  # nothing counted: the links, what could not be read, and why
+  if (nrow(counted) == 0) {
+    return(finish(list(
+      table = prereg_info,
+      summary_table = summary_table,
+      na_replace = 0,
+      traffic_light = if (nrow(project_only) > 0) "yellow" else "na",
+      report = c(summary_text, open_ended_text, project_only_text, inaccessible_text, no_key_text),
+      summary_text = summary_text
+    ), flagged))
+  }
 
   # report ----
-  has_sample_size <- "sample_size" %in% names(prereg_info)
-  # Only makes sense when there is an accessible preregistration for it to
-  # point at -- with every link inaccessible, there is no "link above" to
-  # check, and nothing about deviations or sample size can be recommended.
-  report_text <- if (nrow(prereg_info) > 0) {
-    sprintf(
-      "Meta-scientific research has shown that deviations from preregistrations are often not reported or checked, and that the most common deviations concern the sample size. We recommend manually checking the full preregistration at the link%s above%s.",
-      nrow(prereg_info) |> plural(),
-      ifelse(has_sample_size, ", and have provided the preregistered sample size", "")
-    )
-  } else {
-    NULL
-  }
+  has_sample_size <- "sample_size" %in% names(counted)
+  report_text <- sprintf(
+    "Meta-scientific research has shown that deviations from preregistrations are often not reported or checked, and that the most common deviations concern the sample size. We recommend manually checking the full preregistration at the link%s above%s.",
+    nrow(counted) |> plural(),
+    ifelse(has_sample_size, ", and have provided the preregistered sample size", "")
+  )
   # inaccessible_text (made above) names which links were skipped and why, so
   # a reader checking the paper can go verify them by hand instead of the
   # report reading as if no registration were ever linked there.
 
   prereg_link_table <- data.frame(
-    id = link(prereg_info$link, prereg_info$id),
-    title = prereg_info$title,
-    template = prereg_info$template_name
+    id = link(counted$link, counted$id),
+    title = counted$title,
+    template = counted$template_name
   )
 
   if (has_sample_size) {
-    samplesize_table <- prereg_info[, c("id", "sample_size")]
+    samplesize_table <- counted[, c("id", "sample_size")]
   } else {
     samplesize_table <- NULL
   }
 
-  ## summary output for paperlists ----
-  summary_table <- dplyr::count(prereg_info, paper_id,
-    name = "preregistration",
-    .drop = FALSE
-  )
-
   ## prereg table ----
-  # Remove columns where all values are NA
-  prereg_table <- prereg_info[
-    , colSums(!is.na(prereg_info)) > 0
+  # Remove columns where all values are NA, and the two that say how the
+  # registration was found
+  shown <- counted[, setdiff(names(counted), c("via_project", "counted")), drop = FALSE]
+  prereg_table <- shown[
+    , colSums(!is.na(shown)) > 0, drop = FALSE
   ] |>
     t() |>
     as.data.frame()
@@ -334,7 +439,10 @@ prereg_check <- function(paper, cache = FALSE) {
   report <- c(
     summary_text,
     scroll_table(prereg_link_table),
+    via_text,
     report_text,
+    open_ended_text,
+    project_only_text,
     inaccessible_text,
     no_key_text,
     scroll_table(samplesize_table),
@@ -346,13 +454,82 @@ prereg_check <- function(paper, cache = FALSE) {
   )
 
   # return a list ----
-  list(
+  finish(list(
     table = prereg_info,
     summary_table = summary_table,
     na_replace = 0,
     traffic_light = tl,
     report = report,
     summary_text = summary_text
+  ), flagged)
+}
+
+#' What the article says about preregistration
+#'
+#' From the sentences that hold "regist": whether one says, without denying
+#' it, that the study was preregistered; the sentence that says it was not;
+#' and which sentences say something was registered (for the link a sentence
+#' holds). A Registered Report is known by the article type a publisher's
+#' XML declares, or by its title.
+#'
+#' @param paper a paper object or paperlist object
+#' @returns a list: `paper_id`, `prereg_claim` (logical), `not_preregistered`
+#'   (the sentence, or NA) and `registered_report` (logical), one value per
+#'   paper; `claim_sentences`, "paper_id text_id" of each sentence that says
+#'   something was registered
+#' @noRd
+.prereg_statements <- function(paper) {
+  ids <- paper_id(paper) %||% character(0)
+  papers <- if (.is_paper_list(paper)) paper else list(paper)
+  sent <- text_search(paper, "regist")
+  text <- sent$text %||% character(0)
+  # A denial of the registering itself: the word of denial stands at the
+  # verb ("was not preregistered", "did not want to preregister", "none of
+  # the experiments was preregistered"), at the noun ("no preregistration"),
+  # or in the word ("non-preregistered"). A denial of something else in the
+  # sentence is none: "there were no deviations from the preregistration",
+  # "none met the pre-registered exclusion criteria", "not confirmed by our
+  # preregistered analyses".
+  denied <- grepl(paste0(
+    "\\b(not|never)\\s+(\\w+\\s+){0,2}?(pre-?)?regist(er|ered)\\b",
+    # "wasn't", also with the typographic apostrophe (U+2019)
+    "|n['", intToUtf8(0x2019), "]t\\s+(\\w+\\s+){0,2}?(pre-?)?regist(er|ered)\\b",
+    "|\\b(none|neither)\\s+of\\b[^.;]{0,60}\\b(was|were)\\s+(pre-?)?registered\\b",
+    "|\\b(no|without)\\s+(prior\\s+|formal\\s+)?(pre-?)?registration\\b",
+    "|\\bnon-?(pre-?)?regist|\\bun(pre-?)?registered\\b"),
+    text, ignore.case = TRUE, perl = TRUE)
+  prereg <- grepl("pre-?regist", text, ignore.case = TRUE)
+  # "was not preregistered"; "not registered" only of a study, review,
+  # protocol, trial, analysis or hypothesis
+  not_prereg <- denied & (prereg | grepl(paste0(
+    "\\b(study|studies|review|protocol|trial|experiments?|analys[ei]s|hypothes[ei]s)\\b",
+    "[^.;]{0,60}\\b(not|never)\\s+(been\\s+)?(prospectively\\s+)?registered"),
+    text, ignore.case = TRUE))
+  # a sentence about the registered study, not about people ("registered
+  # nurses", "registered users")
+  claim <- !denied & (prereg | grepl(
+    "\\bregistered\\s+(on|at|with|in|under|via|through|prospectively|online|prior|before|a\\s+priori)\\b|\\b(was|were|been|is|are)\\s+(prospectively\\s+|pre-?)?registered\\b|\\bregistration\\b",
+    text, ignore.case = TRUE))
+  by_paper <- function(which, value) {
+    vapply(ids, \(id) value(sent[which & sent$paper_id %in% id, , drop = FALSE]), value(sent[0, , drop = FALSE]))
+  }
+  registered_report <- vapply(papers, \(p) {
+    type <- as.character(p$info[["article_type"]] %||% NA_character_)[1]
+    title <- as.character(p$info[["title"]] %||% NA_character_)[1]
+    grepl("registered report", paste(type, title), ignore.case = TRUE)
+  }, logical(1))
+  prereg_claim <- unname(by_paper(prereg & !denied, \(x) nrow(x) > 0))
+  # "These analyses were not preregistered" in an article that elsewhere
+  # says the study was preregistered denies a part, not the study: the
+  # statement is kept only for an article that nowhere says it was
+  not_preregistered <- unname(by_paper(not_prereg, \(x) if (nrow(x)) x$text[[1]] else NA_character_))
+  not_preregistered[prereg_claim] <- NA_character_
+  list(
+    paper_id = ids,
+    prereg_claim = prereg_claim,
+    not_preregistered = not_preregistered,
+    registered_report = unname(registered_report[seq_along(ids)]),
+    claim_sentences = paste(sent$paper_id, sent$text_id)[claim]
   )
 }
 
@@ -514,6 +691,16 @@ osf_pr_schema <- function(info) {
 osf_schema_labels <- function(info) {
   schema_url <- info$relationships$registration_schema$links$related$href
   if (is.null(schema_url)) return(character(0))
+  # a template's labels do not change, so they are asked once per session
+  # and not once per registration (.osf_schema_cache, osf_cache_clear())
+  use_cache <- isTRUE(getOption("metacheck.osf.cache", TRUE))
+  if (use_cache && exists(schema_url, envir = .osf_schema_cache, inherits = FALSE)) {
+    return(get(schema_url, envir = .osf_schema_cache))
+  }
+  keep <- function(labels) {
+    if (use_cache && length(labels) > 0) assign(schema_url, labels, envir = .osf_schema_cache)
+    labels
+  }
 
   schema <- tryCatch(
     .mc_request(schema_url) |>
@@ -530,10 +717,10 @@ osf_schema_labels <- function(info) {
   schema <- schema$data$attributes$schema
 
   if (!is.null(schema$blocks)) {
-    return(osf_blocks_labels(schema$blocks))
+    return(keep(osf_blocks_labels(schema$blocks)))
   }
   if (!is.null(schema$pages)) {
-    return(osf_pages_labels(schema$pages))
+    return(keep(osf_pages_labels(schema$pages)))
   }
   character(0)
 }
@@ -705,7 +892,8 @@ ap_schema <- function(table_ap) {
     template_name = "AsPredicted",
     id = ap_id,
     link = table_ap$ap_url,
-    title = col("AP_title"),
+    # (`AP_title` in a result of before the column was called `title`)
+    title = dplyr::coalesce(col("title"), col("AP_title")),
     date_created = col("AP_created"),
     date_registered = col("AP_registered"),
     existing_data_explanation = col("AP_data"),

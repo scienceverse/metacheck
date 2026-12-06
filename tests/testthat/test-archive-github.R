@@ -208,6 +208,11 @@ test_that("github_tree_files lists a repo with API requests only, no github.com 
   expect_false(res$gated)
   expect_equal(res$license, "MIT")
   expect_equal(res$files$path, c("README.md", "R/a.R"))
+  # the extension is a column here too, as when the repository is listed
+  # folder by folder with github_files() (A1-19d)
+  expect_equal(res$files$ext, c("md", "r"))
+  expect_equal(names(res$files),
+               c("repo", "clean_repo", "name", "path", "download_url", "size", "ext", "type"))
   expect_equal(seen, c(
     "GET https://api.github.com/repos/owner/repo",
     "GET https://api.github.com/repos/owner/repo/git/trees/main?recursive=1"))
@@ -286,6 +291,87 @@ test_that("github_files: empty folder and single file; github_languages on an er
   expect_equal(github_files("owner/repo", dir = "a.csv")$name, "a.csv")
   answer <- list(message = "Not Found", documentation_url = "x"); status <- 404
   expect_true(is.na(github_languages("owner/repo")$language))
+})
+
+test_that("github_files: several names, none of them a repository", {
+  # stopped with "Join columns in `y` must be present in the data"
+  expect_no_error(files <- github_files(c("notarepo", "alsonot")))
+  expect_equal(files, data.frame(repo = c("notarepo", "alsonot")))
+})
+
+test_that("github_files checks once that the repository exists, not once per folder", {
+  # 4 folders gave 5 checks next to the 5 listing requests
+  seen <- character(0)
+  json <- function(x) {
+    httr2::response(
+      200L, headers = list(`content-type` = "application/json"),
+      body = charToRaw(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null")))
+  }
+  entry <- function(name, path, type) {
+    list(name = name, path = path, type = type, size = 1,
+         download_url = if (type == "file") paste0("https://raw/", path))
+  }
+  answers <- function(req) {
+    seen <<- c(seen, paste(req$method %||% "GET", req$url))
+    # the check that the repository exists
+    if (grepl("^https://github.com/", req$url)) return(httr2::response(200L))
+    if (grepl("/contents/$", req$url)) {
+      return(json(list(entry("a", "a", "dir"), entry("b", "b", "dir"),
+                       entry("c", "c", "dir"), entry("x.R", "x.R", "file"))))
+    }
+    dir <- sub("^.*/contents/", "", req$url)
+    if (dir == "a") {
+      return(json(list(entry("deep", "a/deep", "dir"),
+                       entry("y.csv", "a/y.csv", "file"))))
+    }
+    json(list(entry("y.csv", paste0(dir, "/y.csv"), "file")))
+  }
+  files <- httr2::with_mocked_responses(
+    answers, github_files("owner/repo", recursive = TRUE))
+
+  expect_equal(sum(grepl("^HEAD https://github.com/", seen)), 1)
+  expect_equal(sum(grepl("/contents/", seen)), 5)
+  expect_setequal(files$path, c("a", "b", "c", "x.R", "a/deep", "a/y.csv",
+                                "a/deep/y.csv", "b/y.csv", "c/y.csv"))
+  expect_in(files$clean_repo, "owner/repo")
+})
+
+test_that("a file without a known extension has a missing type, not the word file (A1-18b)", {
+  tbl <- .tree_files_table("o/r", "o/r", c("LICENSE", "a.csv", "model.joblib"), "https://raw/")
+  expect_equal(tbl$type, c(NA, "data", NA))
+  # github_files(): a folder is "dir", a file without a known extension NA
+  local_mocked_bindings(github_repo = function(repo, ...) "owner/repo")
+  answer <- list(
+    list(name = "src", path = "src", type = "dir", size = 0),
+    list(name = "LICENSE", path = "LICENSE", download_url = "u", type = "file", size = 3),
+    list(name = "x.R", path = "x.R", download_url = "u", type = "file", size = 3))
+  local_mocked_bindings(req_perform = function(req, ...) httr2::response_json(200, body = answer),
+                        .package = "httr2")
+  files <- github_files("owner/repo")
+  expect_equal(files$type[match(c("src", "LICENSE", "x.R"), files$name)], c("dir", NA, "code"))
+})
+
+test_that("github_tree_files has the column ext also when the tree request fails (A1-19d)", {
+  # the folder-by-folder listing of github_files() always had it
+  answers <- function(req) {
+    json <- function(x, status = 200L) httr2::response(
+      status, headers = list(`content-type` = "application/json"),
+      body = charToRaw(jsonlite::toJSON(x, auto_unbox = TRUE)))
+    if (grepl("/git/trees/", req$url)) return(json(list(message = "Server Error"), 500L))
+    if (grepl("/contents/", req$url)) {
+      return(json(list(list(name = "a.csv", path = "a.csv", type = "file", size = 1,
+                            download_url = "https://raw/a.csv"))))
+    }
+    if (grepl("^https://github.com/", req$url)) return(httr2::response(200L))
+    json(list(default_branch = "main"))
+  }
+  res <- httr2::with_mocked_responses(answers, github_tree_files("owner/repo"))
+  expect_false(res$gated)
+  expect_equal(res$files$ext, "csv")
+  # an empty tree has the column too
+  expect_true("ext" %in% names(.tree_files_table("o/r", "o/r", character(0), "https://raw/", keep_ext = TRUE)))
+  # GitLab's table is as it was, without `ext`
+  expect_false("ext" %in% names(.tree_files_table("o/r", "o/r", "a.csv", "https://raw/")))
 })
 
 test_that("github_links finds hyperlinks in a bibr 12.x paper (U196)", {

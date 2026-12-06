@@ -1,0 +1,1794 @@
+"label","family"
+"ANOVA","F"
+"Change Statistics / F Change","F"
+"F","F"
+"F  ges","F"
+"F Change","F"
+"F value","F"
+"F-statistic","F"
+"F-test","F"
+"F-value","F"
+"Levene Statistic","F"
+"Levene's Test for Equality of Variances / F","F"
+"f","F"
+"f change","F"
+"f value","F"
+"f-statistic","F"
+"f[gg]","F"
+"fstat","F"
+"levene statistic","F"
+"t / F","F"
+"Q","Q"
+"q","Q"
+"Mann-Whitney","W"
+"Mann-Whitney U","W"
+"Mann-Whitney U statistic","W"
+"U","W"
+"W","W"
+"Wilcoxon","W"
+"Wilcoxon W","W"
+"Wilcoxon rank sum statistic","W"
+"Wilcoxon signed rank statistic","W"
+"stat[mann]","W"
+"u","W"
+"w","W"
+"Cronbach's Alpha","alpha"
+"Cronbach's Alpha if Item Deleted","alpha"
+"Cronbach's alpha","alpha"
+"Cronbach's α","alpha"
+"Cronbach's αs","alpha"
+"alpha","alpha"
+"cronbach's alpha","alpha"
+"cronbachs alpha","alpha"
+"cronbachs alpha if item deleted","alpha"
+"raw_alpha","alpha"
+"std.alpha","alpha"
+"α","alpha"
+"αs","alpha"
+"-estimate","b"
+"B","b"
+"Coef.","b"
+"Coefficient","b"
+"Est","b"
+"Estimate","b"
+"Estimate (SE)","b"
+"Estimates","b"
+"Hodges-Lehmann Estimate","b"
+"Unstandardised B","b"
+"Unstandardized","b"
+"Unstandardized B","b"
+"Unstandardized Coefficients","b"
+"Unstandardized Coefficients / B","b"
+"Unstandardized Coefficients B","b"
+"affect-estimate","b"
+"age-estimate","b"
+"b","b"
+"coef","b"
+"coefficient","b"
+"creativity-estimate","b"
+"d estimate","b"
+"est","b"
+"estimate","b"
+"estimate    SE df","b"
+"estimate (se)","b"
+"estimate1","b"
+"estimate2","b"
+"experience-estimate","b"
+"kendall_estimate","b"
+"sample estimates","b"
+"training-estimate","b"
+"unstandardized beta","b"
+"unstandardized estimate","b"
+"Beta","beta"
+"Cronbach's Alpha Based on Standardized Items","beta"
+"Standardized","beta"
+"Standardized B","beta"
+"Standardized Beta","beta"
+"Standardized Coefficients","beta"
+"Standardized Coefficients / Beta","beta"
+"Standardized Coefficients Beta","beta"
+"Std.all","beta"
+"beta","beta"
+"standardized coefficient","beta"
+"standardized estimate","beta"
+"std.all","beta"
+"stdcoef","beta"
+"β","beta"
+"β (SE)","beta"
+"βs","beta"
+"BF","bf"
+"BF incl","bf"
+"BF inclusion","bf"
+"BF01","bf"
+"BF10","bf"
+"BFincl","bf"
+"BFs","bf"
+"BF₀₁","bf"
+"BF₁₀","bf"
+"Bayes Factor","bf"
+"Bayes factor","bf"
+"Bayes factor proportional error","bf"
+"Bayesian","bf"
+"bayes factor","bf"
+"bf","bf"
+"bf01","bf"
+"bf10","bf"
+"bf<sub>inclusion</sub>","bf"
+"bfInclusion","bf"
+"bfM","bf"
+"bfinclusion","bf"
+"bfm","bf"
+"bf₀₁","bf"
+"bf₁₀","bf"
+"log(BF)","bf"
+"logBF","bf"
+"sphere-BF","bf"
+"Approx. Chi-Square","chisq"
+"Bartlett's Test of Sphericity / Approx. Chi-Square","chisq"
+"Chi-Square","chisq"
+"Chi-Square Test of Model Fit","chisq"
+"Chi-Square Tests / Value","chisq"
+"Chi-Squared statistic","chisq"
+"Chi-square","chisq"
+"Chi2","chisq"
+"Chisq","chisq"
+"Friedman chi-squared","chisq"
+"Hypothesis Test / Wald Chi-Square","chisq"
+"Kruskal-Wallis chi-squared","chisq"
+"LR chi2(2)","chisq"
+"McNemar's chi-squared","chisq"
+"Pearson Chi-Square","chisq"
+"Pearson chi2(2)","chisq"
+"Wald chi2(3)","chisq"
+"X-squared","chisq"
+"X²","chisq"
+"achieve","chisq"
+"approx. chi-square","chisq"
+"approximate chi-square","chisq"
+"chi","chisq"
+"chi-square","chisq"
+"chi-squared","chisq"
+"chi2","chisq"
+"chiSq","chisq"
+"children","chisq"
+"chisq","chisq"
+"chisqcorr","chisq"
+"continuity-corrected Chi-Squared statistic","chisq"
+"friedman chi-squared","chisq"
+"hypothesis test / wald chi-square","chisq"
+"kruskal-wallis chi-squared","chisq"
+"mcnemar's chi-squared","chisq"
+"qstat","chisq"
+"wald chi-square","chisq"
+"x-squared","chisq"
+"x2","chisq"
+"Χ²","chisq"
+"χ","chisq"
+"χ2","chisq"
+"χ²","chisq"
+"90% CI","ci"
+"90% CI1","ci"
+"95 ci","ci"
+"95% CI","ci"
+"95% CI for Cohen's d","ci"
+"95% CIs","ci"
+"95% Confidence Interval","ci"
+"95% Confidence Interval for B","ci"
+"95% Confidence Interval for Exp(B)","ci"
+"95% Confidence Interval for Mean","ci"
+"95% Confidence Interval of the Difference","ci"
+"95% Credible Interval","ci"
+"95% conf. interval","ci"
+"95% confidence interval","ci"
+"95%CI","ci"
+"99% CI","ci"
+"CI","ci"
+"CI 95%","ci"
+"CI95%","ci"
+"CIs","ci"
+"Confidence Interval","ci"
+"Epsilon / Lower-bound","ci"
+"Lower limit","ci"
+"Lower-bound","ci"
+"Mean (95% CI)","ci"
+"OR (95% CI)","ci"
+"Upper limit","ci"
+"[90% conf. interval]","ci"
+"[95% Conf. Interval]","ci"
+"[95% conf. interval]","ci"
+"ci","ci"
+"ci95","ci"
+"confidence interval","ci"
+"interval","ci"
+"interval]","ci"
+"intervals","ci"
+"lower quartile","ci"
+"mean (ci)","ci"
+"upper quartile","ci"
+"2.5 %","ci_lower"
+"2.5%","ci_lower"
+"95% CI Lower","ci_lower"
+"95% CI for Cohen's d / Lower","ci_lower"
+"95% CI for Mean Difference / Lower","ci_lower"
+"95% CI lower bound","ci_lower"
+"95% Confidence Interval Lower","ci_lower"
+"95% Confidence Interval for B / Lower Bound","ci_lower"
+"95% Confidence Interval for Exp(B) / Lower","ci_lower"
+"95% Confidence Interval for Mean / Lower Bound","ci_lower"
+"95% Confidence Interval of the Difference / Lower","ci_lower"
+"95% Wald Confidence Interval / Lower","ci_lower"
+"Bootstrap / BCa 95% Confidence Interval / Lower","ci_lower"
+"CI low","ci_lower"
+"CI lower","ci_lower"
+"CI_low","ci_lower"
+"CI_lower","ci_lower"
+"LCL","ci_lower"
+"Lower","ci_lower"
+"Lower .5%","ci_lower"
+"Lower 2.5%","ci_lower"
+"Lower 95%","ci_lower"
+"Lower 95% CI","ci_lower"
+"Lower Bound","ci_lower"
+"Lower CI","ci_lower"
+"Paired Differences / 95% Confidence Interval of the Difference / Lower","ci_lower"
+"asymp.LCL","ci_lower"
+"ci.lb","ci_lower"
+"ci.low","ci_lower"
+"ci.lower","ci_lower"
+"ciLow","ci_lower"
+"ciLower","ci_lower"
+"ci_lower","ci_lower"
+"cil","ci_lower"
+"cil[bf]","ci_lower"
+"cil[stud]","ci_lower"
+"cil[wilc]","ci_lower"
+"ciles","ci_lower"
+"ciles[stud]","ci_lower"
+"cilow","ci_lower"
+"cilower","ci_lower"
+"conf.low","ci_lower"
+"lb","ci_lower"
+"lcl","ci_lower"
+"lower","ci_lower"
+"lower bound","ci_lower"
+"lower.CL","ci_lower"
+"lower.cl","ci_lower"
+"lowerCI","ci_lower"
+"lowerCILocationParameter","ci_lower"
+"lowerCIeffectSize","ci_lower"
+"lowerCIlocationParameter","ci_lower"
+"lowerci","ci_lower"
+"lowercilocationparameter","ci_lower"
+"lwr","ci_lower"
+"t-test for Equality of Means / 95% Confidence Interval of the Difference / Lower","ci_lower"
+"95% CI Upper","ci_upper"
+"95% CI for Cohen's d / Upper","ci_upper"
+"95% CI upper bound","ci_upper"
+"95% Confidence Interval Upper","ci_upper"
+"95% Confidence Interval for B / Upper Bound","ci_upper"
+"95% Confidence Interval for Exp(B) / Upper","ci_upper"
+"95% Confidence Interval for Mean / Upper Bound","ci_upper"
+"95% Confidence Interval of the Difference / Upper","ci_upper"
+"95% Wald Confidence Interval / Upper","ci_upper"
+"97.5 %","ci_upper"
+"97.5%","ci_upper"
+"Bootstrap / BCa 95% Confidence Interval / Upper","ci_upper"
+"CI high","ci_upper"
+"CI upper","ci_upper"
+"CI_high","ci_upper"
+"CI_upper","ci_upper"
+"Paired Differences / 95% Confidence Interval of the Difference / Upper","ci_upper"
+"UCL","ci_upper"
+"Upper","ci_upper"
+"Upper .5%","ci_upper"
+"Upper 2.5%","ci_upper"
+"Upper 95%","ci_upper"
+"Upper 95% CI","ci_upper"
+"Upper Bound","ci_upper"
+"Upper CI","ci_upper"
+"asymp.UCL","ci_upper"
+"ci.high","ci_upper"
+"ci.ub","ci_upper"
+"ci.upper","ci_upper"
+"ciUpp","ci_upper"
+"ciUpper","ci_upper"
+"ci_upper","ci_upper"
+"cihig","ci_upper"
+"ciu","ci_upper"
+"ciu[bf]","ci_upper"
+"ciu[stud]","ci_upper"
+"ciu[wilc]","ci_upper"
+"ciues","ci_upper"
+"ciues[stud]","ci_upper"
+"ciupp","ci_upper"
+"ciupper","ci_upper"
+"conf.high","ci_upper"
+"t-test for Equality of Means / 95% Confidence Interval of the Difference / Upper","ci_upper"
+"ub","ci_upper"
+"ucl","ci_upper"
+"upper","ci_upper"
+"upper bound","ci_upper"
+"upper.CL","ci_upper"
+"upper.cl","ci_upper"
+"upperCI","ci_upper"
+"upperCILocationParameter","ci_upper"
+"upperCIeffectSize","ci_upper"
+"upperCIlocationParameter","ci_upper"
+"upperci","ci_upper"
+"uppercilocationparameter","ci_upper"
+"upr","ci_upper"
+"95% CI for Cohen's d Lower","d"
+"95% CI for Cohen's d Upper","d"
+"Cohen d","d"
+"Cohen's d","d"
+"Cohen's ds","d"
+"Cohen's dz","d"
+"Cohens d","d"
+"Cohens_d","d"
+"D","d"
+"ES","d"
+"Effect Size","d"
+"cohen d","d"
+"cohen's d","d"
+"cohen-d","d"
+"cohen_d","d"
+"cohens d","d"
+"cohens ds","d"
+"cohens dz","d"
+"d","d"
+"ds","d"
+"effect size","d"
+"effect size estimate","d"
+"es","d"
+"es[bf]","d"
+"es[stud]","d"
+"es[welc]","d"
+"es[wilc]","d"
+"Chi Df","df"
+"Chi.Df","df"
+"Degrees of Freedom","df"
+"Degrees of freedom","df"
+"Df","df"
+"Df Residuals","df"
+"Error df","df"
+"Hypothesis Test / df","df"
+"Hypothesis df","df"
+"Res.Df","df"
+"Resid. Df","df"
+"degrees of freedom","df"
+"df","df"
+"df residuals","df"
+"df[bf]","df"
+"df[gg]","df"
+"df[stud]","df"
+"df[welc]","df"
+"dof","df"
+"error df","df"
+"hypothesis df","df"
+"res.df","df"
+"resid. df","df"
+"t-test for Equality of Means / df","df"
+"Change Statistics / df1","df1"
+"NumDF","df1"
+"Numerator df","df1"
+"df1","df1"
+"dfOne","df1"
+"dfone","df1"
+"num df","df1"
+"numDF","df1"
+"numerator df","df1"
+"Change Statistics / df2","df2"
+"DenDF","df2"
+"Denominator df","df2"
+"den df","df2"
+"denDF","df2"
+"denom df","df2"
+"denominator df","df2"
+"df2","df2"
+"dfTwo","df2"
+"dftwo","df2"
+"Eta","eta2"
+"Eta Squared","eta2"
+"Eta2","eta2"
+"Eta2 (partial)","eta2"
+"Eta2_partial","eta2"
+"Partial Eta Squared","eta2"
+"eta","eta2"
+"eta squared","eta2"
+"eta-square","eta2"
+"eta-squared","eta2"
+"eta2","eta2"
+"etaSq","eta2"
+"etaSqG","eta2"
+"etaSqP","eta2"
+"etap 2","eta2"
+"etap2","eta2"
+"etapart","eta2"
+"etasq","eta2"
+"etasqg","eta2"
+"etasqp","eta2"
+"generalized eta-squared","eta2"
+"ges","eta2"
+"partEta","eta2"
+"parteta","eta2"
+"partial eta squared","eta2"
+"partial eta-squared","eta2"
+"partial η²","eta2"
+"partialEta","eta2"
+"partialeta","eta2"
+"η2","eta2"
+"η2p","eta2"
+"ηG²","eta2"
+"ηp2","eta2"
+"ηp²","eta2"
+"η²","eta2"
+"η²G","eta2"
+"η²p","eta2"
+"G","g"
+"Hedges' g","g"
+"Hedges's g","g"
+"Hedges_g","g"
+"SE Hedges' g","g"
+"g","g"
+"hedges","g"
+"hedges g","g"
+"hedges gs","g"
+"hedges' g","g"
+"hedges's g","g"
+"M","mean"
+"Mean","mean"
+"m","mean"
+"mean","mean"
+"mean (n)","mean"
+"mean (rt)","mean"
+"mean (sd_x)","mean"
+"mean (t)","mean"
+"mean (x)","mean"
+"mean (y)","mean"
+"mean in group a","mean"
+"mean in group control","mean"
+"mean in group u","mean"
+"mean in group v","mean"
+"mean of x","mean"
+"mean of y","mean"
+"95% CI for Mean Difference","meandiff"
+"MD","meandiff"
+"Mean Difference","meandiff"
+"Mean difference","meandiff"
+"Paired Differences / Mean","meandiff"
+"md","meandiff"
+"md[bf]","meandiff"
+"md[stud]","meandiff"
+"md[wilc]","meandiff"
+"mean difference","meandiff"
+"mean of the differences","meandiff"
+"meandiff","meandiff"
+"t-test for Equality of Means / Mean Difference","meandiff"
+"Median","median"
+"Median (IQR)","median"
+"Median :","median"
+"Median :.1","median"
+"med","median"
+"median","median"
+"median (iqr)","median"
+"median (rt)","median"
+"N","n"
+"N / Valid","n"
+"No. Observations","n"
+"Ns","n"
+"Valid","n"
+"length","n"
+"length (y)","n"
+"n","n"
+"n / valid","n"
+"n_obs","n"
+"no. observations","n"
+"nobs","n"
+"ns","n"
+"num","n"
+"sample.size","n"
+"valid","n"
+"Omega2","omega2"
+"Omega2_partial","omega2"
+"omega","omega2"
+"omega squared","omega2"
+"omega-squared","omega2"
+"omega2","omega2"
+"omegaSq","omega2"
+"omegasq","omega2"
+"ω","omega2"
+"ω2","omega2"
+"ωs","omega2"
+"ω²","omega2"
+"ω²p","omega2"
+"Exp(B)","or"
+"Odds Ratio","or"
+"Odds ratio","or"
+"exp(b)","or"
+"log odds","or"
+"odds","or"
+"odds ratio","or"
+"Asymp. Sig. (2-sided)","p"
+"Asymp. Sig. (2-tailed)","p"
+"Asymptotic Sig. (2-sided)","p"
+"Change Statistics / Sig. F Change","p"
+"Exact Sig. (1-sided)","p"
+"Exact Sig. (2-sided)","p"
+"Exact Sig. (2-tailed)","p"
+"Exact Sig. [2*(1-tailed Sig.)]","p"
+"Hypothesis Test / Sig.","p"
+"Levene's Test for Equality of Variances / Sig.","p"
+"Monte Carlo Sig. (2-sided)","p"
+"One-Sided p","p"
+"One-Tailed P-Value","p"
+"P","p"
+"P-Value","p"
+"P-value (Chi-square)","p"
+"P>t","p"
+"P>z","p"
+"P>|t|","p"
+"P>|z|","p"
+"Pr(>Chi)","p"
+"Pr(>Chisq)","p"
+"Pr(>F)","p"
+"Pr(>|W|)","p"
+"Pr(>|t|)","p"
+"Pr(>|z|)","p"
+"Prob (F-statistic)","p"
+"Prob > F","p"
+"Prob > chi2","p"
+"Prob > |t|","p"
+"Prob > |z|","p"
+"Prob>F","p"
+"Prob>chi2","p"
+"Shapiro-Wilk / Sig.","p"
+"Sig.","p"
+"Sig. (1-tailed)","p"
+"Sig. (2-sided)","p"
+"Sig. (2-tailed)","p"
+"Sig. F Change","p"
+"Significance","p"
+"Statistic / df / Sig.","p"
+"Two-Sided p","p"
+"Two-Tailed P-Value","p"
+"adj.p.value","p"
+"approx. sig.","p"
+"asymp. sig.","p"
+"asymp. sig. (2-sided)","p"
+"asymptotic significance","p"
+"kendall_p.value","p"
+"one-sided p","p"
+"p","p"
+"p (corrected)","p"
+"p (two-tailed)","p"
+"p adj","p"
+"p value","p"
+"p-unc","p"
+"p-val","p"
+"p-value","p"
+"p.adj","p"
+"p.value","p"
+"p>|t|","p"
+"p>|z|","p"
+"p[bf]","p"
+"p[bonferroni]","p"
+"p[gg]","p"
+"p[hf]","p"
+"p[holm]","p"
+"p[mann]","p"
+"p[scheffe]","p"
+"p[stud]","p"
+"p[tukey]","p"
+"p[welc]","p"
+"p[wilc]","p"
+"p_value","p"
+"padj","p"
+"pbonferroni","p"
+"pearson_p.value","p"
+"pholm","p"
+"pnone","p"
+"pr(>chi)","p"
+"pr(>chisq)","p"
+"pr(>f)","p"
+"pr(>|t|)","p"
+"pr(>|z|)","p"
+"prob (f-statistic)","p"
+"pscheffe","p"
+"ptukey","p"
+"pval","p"
+"pvalue","p"
+"pvl","p"
+"sig(2-tailed)","p"
+"sig.","p"
+"sig. (1-tailed)","p"
+"sig. (2-tailed)","p"
+"sig. of change","p"
+"significance","p"
+"significance (2-tailed)","p"
+"significance f change","p"
+"significance(2-tailed)","p"
+"spearman_p.value","p"
+"t-test for Equality of Means / Sig. (2-tailed)","p"
+"tukey","p"
+"two-sided p","p"
+"Corrected Item-Total Correlation","r"
+"Correlation","r"
+"Correlation Coefficient","r"
+"Kendall's tau correlation coefficient","r"
+"Multiple Correlation","r"
+"Pearson Correlation","r"
+"Pearson's correlation coefficient","r"
+"Pearson's r","r"
+"R","r"
+"Rs","r"
+"Spearman's rank correlation coefficient","r"
+"cor","r"
+"corrected item-total correlation","r"
+"correlated item-total correlation","r"
+"correlation","r"
+"correlation coefficient","r"
+"pearson correlation","r"
+"pearson's r","r"
+"pearson_estimate","r"
+"pearson_lowerCI","r"
+"pearson_upperCI","r"
+"r","r"
+"r (pearson)","r"
+"rs","r"
+"rvalue","r"
+"95% CI for Rank-Biserial Correlation","rb"
+"Rank-Biserial Correlation","rb"
+"point-biserial correlation","rb"
+"rank-biserial correlation","rb"
+"rb","rb"
+"Spearman's S statistic","rho"
+"Spearman's rho","rho"
+"rho","rho"
+"spearman_estimate","rho"
+"ρ","rho"
+"Adj R-squared","rsq"
+"Adj. R-squared","rsq"
+"Adj. R²","rsq"
+"Adjusted R Square","rsq"
+"Adjusted R-squared","rsq"
+"Adjusted R²","rsq"
+"Change Statistics / R Square Change","rsq"
+"Cox and Snell pseudo R-squared","rsq"
+"Multiple R-squared","rsq"
+"Nagelkerke pseudo R-squared","rsq"
+"R Square","rsq"
+"R Square Change","rsq"
+"R-squared","rsq"
+"R2","rsq"
+"R2c","rsq"
+"R2m","rsq"
+"Rsq","rsq"
+"R²","rsq"
+"Squared Multiple Correlation","rsq"
+"aR2","rsq"
+"adj. r-squared","rsq"
+"adj. r²","rsq"
+"adjusted R²","rsq"
+"adjusted r square","rsq"
+"adjusted r²","rsq"
+"ar2","rsq"
+"r square","rsq"
+"r square change","rsq"
+"r-squared","rsq"
+"r2","rsq"
+"rsq","rsq"
+"r²","rsq"
+"squared multiple correlation","rsq"
+"M / SD","sd"
+"Paired Differences / Std. Deviation","sd"
+"SD","sd"
+"Standard Deviation","sd"
+"Std. Dev.","sd"
+"Std. Deviation","sd"
+"Std. dev.","sd"
+"sd","sd"
+"sd (y)","sd"
+"standard deviation","sd"
+"std","sd"
+"std. deviation","sd"
+"stdev","sd"
+"Bootstrap / Std. Error","se"
+"Coefficients Std. Error","se"
+"Estimate Std. Error","se"
+"Paired Differences / Std. Error Mean","se"
+"Residual standard error","se"
+"S.E.","se"
+"SE","se"
+"SE Cohen's d","se"
+"SErsq","se"
+"Standard Error","se"
+"Standard Error of Beta","se"
+"Standard Error of the Estimate","se"
+"Std Err","se"
+"Std Error Mean","se"
+"Std. Err.","se"
+"Std. Error","se"
+"Std. Error Difference","se"
+"Std. Error Mean","se"
+"Std. Error of Beta","se"
+"Std. Error of Estimate","se"
+"Std. Error of Kurtosis","se"
+"Std. Error of Skewness","se"
+"Std. Error of the Estimate","se"
+"Std. err.","se"
+"Std.Err","se"
+"Std.Error","se"
+"Unstandardized Coefficients / Std. Error","se"
+"Unstandardized Coefficients Std. Error","se"
+"covpar standard error","se"
+"s.e.","se"
+"se","se"
+"seKurt","se"
+"seSkew","se"
+"sed","se"
+"sed[bf]","se"
+"sed[stud]","se"
+"sekurt","se"
+"sersq","se"
+"seskew","se"
+"standard error","se"
+"standard error of estimate","se"
+"standard error of predicted value","se"
+"standard error of the difference between independent means","se"
+"standard error of the mean","se"
+"std err","se"
+"std error","se"
+"std error difference","se"
+"std error mean","se"
+"std. error","se"
+"std. error diff","se"
+"std. error difference","se"
+"std. error mean","se"
+"std. error of kurtosis","se"
+"std. error of mean","se"
+"std. error of skewness","se"
+"std. error of the estimate","se"
+"std.error","se"
+"stderr","se"
+"stdse","se"
+"t-test for Equality of Means / Std. Error Difference","se"
+"t-test for Equality... / Std. Error Diff...","se"
+"F / t","t"
+"Paired Differences / t","t"
+"Student's t","t"
+"T","t"
+"T-Score","t"
+"T-score","t"
+"stat[stud]","t"
+"stat[welc]","t"
+"t","t"
+"t (df)","t"
+"t statistic","t"
+"t test","t"
+"t value","t"
+"t-statistic","t"
+"t-test","t"
+"t-test for Equality of Means / t","t"
+"t.ratio","t"
+"tval","t"
+"Est./S.E.","z"
+"Z","z"
+"est./s.e.","z"
+"z","z"
+"z value","z"
+"zval","z"
+"% correct",
+"% of Variance",
+"% of variance",
+"-",
+"-2 Log Likelihood",
+"-2 Log likelihood",
+"-2 log likelihood",
+"-2 restricted log likelihood",
+"-p",
+"-β",
+".504",
+".740",
+"0%",
+"0.007",
+"0.026",
+"0.03506",
+"0.1291",
+"0.16",
+"0.17",
+"0.18",
+"0.61",
+"0.62",
+"0.77",
+"0.80",
+"0.81",
+"0.975]",
+"01",
+"1",
+"1-3",
+"1.",
+"1.25",
+"10",
+"100%",
+"124.950",
+"13.832",
+"14",
+"17",
+"18",
+"2",
+"2-β",
+"2.",
+"2.31",
+"2.34",
+"20",
+"21",
+"21.404",
+"211",
+"213",
+"23",
+"24.3",
+"25%",
+"285.117",
+"2a",
+"2b",
+"3",
+"3.36",
+"3097.104 2621.915",
+"39",
+"4-6",
+"4.08",
+"40",
+"40% vs.",
+"49% SD",
+"5 %",
+"5% Trimmed Mean",
+"5% trimmed mean",
+"5.1",
+"50",
+"50%",
+"52    6072.423    429.4911 22    6384.682    558.9942",
+"5210.184 5222.19",
+"59",
+"672",
+"6934.662 7547.174",
+"74.920",
+"75%",
+"75% reported",
+"76",
+"8.2",
+"81.406",
+"89% CrI",
+"90 Percent C.I.",
+"94% HDI",
+"95 %",
+"95% CrI",
+"95% HDI",
+"95% HPD",
+"> afex::aov_car(y",
+"A",
+"AC1",
+"ACME",
+"ADE",
+"AI",
+"AIC",
+"ASC",
+"AUC",
+"AUROC",
+"Active users",
+"Akaike (AIC)",
+"Akaike information criterion",
+"Akaike's Information Criterion (AIC)",
+"Asymptotic Significance (2-sided)",
+"B (SE)",
+"B1",
+"BIC",
+"BICs",
+"Bars",
+"Bartlett's K-squared",
+"Base",
+"Bayesian (BIC)",
+"Bayesian IC",
+"Bayesian Information Criterion (BIC)",
+"Bayesian information criterion",
+"Block2",
+"Block3",
+"Bonf",
+"Bootstrap / Bias",
+"Bozdogan information criterion",
+"C",
+"C.I.",
+"C2",
+"CFI",
+"CLES",
+"CLIM",
+"CS",
+"CS-",
+"CV",
+"CY",
+"Coefficient of Variation",
+"Coefficient of variation",
+"Coefficients",
+"Cohen's f",
+"Cohen's κ",
+"Cohens_f",
+"Cohen’s d",
+"Collinearity Statistics / Tolerance",
+"Collinearity Statistics / VIF",
+"Condition",
+"Contingency Coefficient",
+"Continuity Correction",
+"Controls",
+"Corrected Model",
+"Corrected Total",
+"Cox & Snell R Square",
+"Cox & Snell R²",
+"Cramer's V",
+"Cramér's V",
+"Cumulative %",
+"Cumulative Percent",
+"DAPI",
+"Deviance",
+"Df Model",
+"Domestic Foreign",
+"Durbin-Watson",
+"E",
+"EMM",
+"Effect",
+"Egypt",
+"Eigenvalue",
+"Entropy",
+"Epsilon / Greenhouse-Geisser",
+"Epsilon2",
+"Error(group)",
+"Extraction",
+"F(1, 72)",
+"F1",
+"FWE",
+"FWE-cluster",
+"Figure",
+"Fisher's Exact Test",
+"Fisher's z",
+"Fourier",
+"Frequency",
+"Fs",
+"GG",
+"Game",
+"Germany-Est",
+"Gini coefficient",
+"Glass' delta",
+"Glass's delta",
+"Greenhouse-Geisser",
+"Greenhouse-Geisser epsilon",
+"Greenhouse-Geisser ε",
+"Group",
+"Guessing",
+"H",
+"H0 Value",
+"HR",
+"HRs",
+"H^2",
+"Haz. ratio",
+"Hosmer and Lemeshow Test",
+"Hotelling's Trace",
+"Hurvich-Tsai information criterion",
+"Huynh-Feldt",
+"Huynh-Feldt epsilon",
+"Huynh-Feldt ε",
+"ICC",
+"ICCs",
+"IQR",
+"IRR",
+"I^2",
+"Initial Eigenvalues / Total",
+"Intercept",
+"Interquartile Range",
+"Intraclass Correlation",
+"Intraclass Correlation Coefficient",
+"I²",
+"Junction",
+"Junctions",
+"Kaiser-Meyer-Olkin Measure of Sampling Adequacy.",
+"Kappa",
+"Kendall's tau B",
+"Kendall's tau_b",
+"Key political event",
+"Kolmogorov-Smirnov / Statistic",
+"Kolmogorov-Smirnov D",
+"Kolmogorov-Smirnov D statistic",
+"Kolmogorov-Smirnov Z",
+"Kruskal-Wallis H",
+"Kruskal-Wallis H statistic",
+"Kurtosis",
+"L",
+"LR",
+"Label",
+"Largest connected component",
+"Likelihood Ratio",
+"Linear-by-Linear Association",
+"Location Parameter",
+"Log likelihood",
+"Log-Likelihood",
+"Loglikelihood",
+"Lose48",
+"M (SD)",
+"M (SE)",
+"M1",
+"M2",
+"M3",
+"M4",
+"MMSE",
+"MS",
+"MSE",
+"MSe",
+"MZ",
+"Mauchly's W",
+"Mauchly's W statistic",
+"Maximum",
+"McDonald's Omega",
+"McDonald's omega",
+"McDonald's ω",
+"McFadden R²",
+"Mdiff",
+"Mdifference",
+"Mdn",
+"Mean (SD)",
+"Mean (SE)",
+"Mean (SEM)",
+"Mean (range)",
+"Mean Rank",
+"Mean Sq",
+"Mean Square",
+"Mean ± SD",
+"Men / n = 23 ( P)",
+"Minimum",
+"Missing",
+"Mistakes Usefulness",
+"Mode",
+"Model",
+"Ms",
+"N (%)",
+"N / Missing",
+"N of Items",
+"N of Valid Cases",
+"N1",
+"NIR",
+"Nagelkerke R Square",
+"Nagelkerke R²",
+"Network reciprocity",
+"Noncent. Parameter",
+"Null deviance:",
+"Number of Free Parameters",
+"Number of obs",
+"OP",
+"OR",
+"Obs",
+"Observed Power",
+"Other",
+"P(>|z|)",
+"P(M)",
+"P(M|data)",
+"P(incl)",
+"P(incl|data)",
+"Paired Differences",
+"Parameter",
+"Part",
+"Partial",
+"Percent",
+"Percentiles / 25",
+"Period",
+"Phase",
+"Phi",
+"Pillai's Trace",
+"Posterior Odds",
+"Posterior S.D.",
+"Pr",
+"Predictor",
+"Prior Odds",
+"Pseudo R2",
+"Punishment",
+"QE",
+"QEp",
+"QICc",
+"QM",
+"QMp",
+"Quasi Likelihood under Independence Model Criterion",
+"Question",
+"RBC",
+"RMSE",
+"RMSEA",
+"RMSEAs",
+"RR",
+"RRR",
+"RSS",
+"RT",
+"Range",
+"Rank",
+"Rao's score",
+"Resid. Dev",
+"Root MSE",
+"Roy's Largest Root",
+"R² Change",
+"R²M",
+"S",
+"S.D.",
+"SDs",
+"SE Difference",
+"SE difference",
+"SEM",
+"SES",
+"SEs",
+"SIR",
+"SMD",
+"SRMR",
+"SRMRs",
+"SS",
+"ST",
+"STDYX",
+"SVC",
+"Sample-Size Adjusted BIC",
+"Scale Mean if Item Deleted",
+"Scale Variance if Item Deleted",
+"Schwarz BIC",
+"Schwarz's Bayesian Criterion (BIC)",
+"Shapiro-Wilk / Statistic",
+"Shapiro-Wilk W statistic",
+"Sibling",
+"Sig",
+"Size",
+"Sizes",
+"Skewness",
+"Slope",
+"Source",
+"Specificity",
+"Statistic",
+"Statistics",
+"Std.lv",
+"StdYX",
+"Study1",
+"Study2",
+"Sum",
+"Sum Sq",
+"Sum of Ranks",
+"Sum of Sq",
+"Sum of Squares",
+"TE",
+"TLI",
+"TP",
+"TR",
+"TabID",
+"Table",
+"Target",
+"Test",
+"Test statistic",
+"Time1",
+"Time2",
+"Time3",
+"Time5",
+"Tjur R²",
+"Tolerance",
+"Total / n = 53 ( P)",
+"Trial",
+"Type I Sum of Squares",
+"Type II Sum of Squares",
+"Type III Sum of Squares",
+"U-val",
+"V",
+"V1",
+"V5",
+"V6",
+"VD.A",
+"VIF",
+"VS-MPR",
+"Valence-Diff",
+"ValenceDiff",
+"Valid Percent",
+"Value",
+"Variable",
+"Variables",
+"Variance",
+"W-val",
+"Wald",
+"Wald Statistic",
+"Wald statistic",
+"Welch t",
+"Welch's t",
+"White-AI",
+"White-human",
+"Wilks' Lambda",
+"Wilks' Λ",
+"With",
+"Women / n = 30 ( P)",
+"X",
+"Yemen",
+"Z-statistic",
+"Zero-order",
+"[0.025",
+"[95% conf.",
+"a",
+"a1",
+"a2",
+"a3",
+"a4",
+"accepted",
+"accuracy",
+"activity",
+"acuity",
+"adj",
+"adjusted",
+"adjusted coefficient of determination",
+"adjustments",
+"adults",
+"after",
+"age",
+"agreeing",
+"aic",
+"akaike ic",
+"all",
+"all-star",
+"alone",
+"and",
+"ang",
+"angle",
+"anx",
+"aperture",
+"appeal",
+"approximation",
+"as",
+"at",
+"at0",
+"at10",
+"auto",
+"averaged",
+"b (SE)",
+"b (se)",
+"b0",
+"ball",
+"bartlett's k-squared",
+"baseline",
+"bayesian ic",
+"belief",
+"between",
+"bias",
+"bic",
+"bootstrap bias",
+"both",
+"bottom",
+"bozdogan ic",
+"bs",
+"c",
+"capacity",
+"chance",
+"change",
+"coefOfVariation",
+"coefficient of determination",
+"coefficient of variation",
+"coefficients",
+"coefofvariation",
+"compliance",
+"cond",
+"condition",
+"conditions",
+"confidence",
+"congruent",
+"contours",
+"contrast",
+"control",
+"corr",
+"correct",
+"corrected quasi likelihood under independence model criterion (qicc)",
+"count",
+"country",
+"counts",
+"covert",
+"cox & snell r square",
+"criticism",
+"cumpc",
+"cumulative %",
+"cumulative percent",
+"cutoff",
+"cycle",
+"d2",
+"data",
+"data = d)",
+"date_stamp",
+"dav",
+"decision",
+"degree",
+"degrees",
+"delta",
+"deltam",
+"demand",
+"denominator degrees of freedom",
+"dev",
+"deviance",
+"df.1",
+"diameter",
+"dictator",
+"diff",
+"difference",
+"difference in means",
+"difference in means between group a and group b",
+"dip",
+"direction",
+"disagreeing",
+"dismissing-d",
+"distance",
+"distances",
+"divergent",
+"doi",
+"drawings",
+"duration",
+"durations",
+"dust",
+"dz",
+"effect",
+"effective",
+"effects",
+"efficiency",
+"eigen value",
+"eigenvalue",
+"ejection",
+"emmean",
+"entries",
+"eps",
+"equivalent",
+"err[bf]",
+"err[stud]",
+"err[wilc]",
+"error",
+"error %",
+"es[mann]",
+"est.std",
+"event",
+"ex",
+"exam",
+"excl",
+"excluded cases",
+"exp",
+"exp(coef)",
+"expected",
+"expected cell frequency",
+"expected count",
+"expected n",
+"experience",
+"experiments",
+"extent",
+"eyes",
+"faces",
+"factor",
+"female",
+"fit",
+"forecasted cases",
+"formant",
+"formants",
+"foundation",
+"freedom",
+"frequency",
+"from1",
+"full-null",
+"f²",
+"g + Error(id),",
+"g01",
+"g02",
+"g03",
+"g04",
+"g10",
+"g11",
+"g12",
+"gain",
+"game",
+"gap",
+"gg",
+"glass' delta",
+"grass",
+"group",
+"groups",
+"grp",
+"gs",
+"guessing",
+"gyrus",
+"h",
+"happened",
+"hc4",
+"height",
+"hf",
+"high",
+"hr",
+"human",
+"humidity",
+"hurvich tsai ic",
+"hypothesis",
+"i",
+"icc",
+"id",
+"ijk",
+"image",
+"in",
+"incidence",
+"incongruent",
+"increase",
+"index",
+"indexes",
+"indices",
+"info1",
+"intensity",
+"inter quartile range",
+"intercept",
+"intercept_stderr",
+"interquartile range",
+"interrogation",
+"intraclass correlation",
+"intraclass correlation coefficient",
+"iqr",
+"is",
+"ish",
+"isolation",
+"it",
+"j",
+"junction",
+"j}",
+"k",
+"kappa",
+"key",
+"keys",
+"kurt",
+"kurtosis",
+"label",
+"letters",
+"level",
+"likeRat",
+"likelihood",
+"likelihood ratio",
+"likerat",
+"limits",
+"listening",
+"log likelihood",
+"log-likelihood",
+"logLik",
+"long-term",
+"low",
+"luminance",
+"magnitude",
+"make",
+"male",
+"managers",
+"marginal percentage",
+"mauch",
+"mauchly's w",
+"max",
+"max (score)",
+"maximum",
+"maximum observed value",
+"maxiter",
+"mcdonald omega",
+"mcdonald omega if item deleted",
+"mean (sd)",
+"mean sq",
+"mean square",
+"means",
+"meansq",
+"measurements",
+"measures",
+"mediated",
+"men",
+"metric",
+"mid",
+"middle-aged",
+"min",
+"min (y)",
+"minimum",
+"minimum observed value",
+"missed",
+"missing",
+"ml",
+"mode",
+"model",
+"modelX-modelY",
+"months",
+"ms",
+"ms[none]",
+"mtry",
+"mult",
+"multiband",
+"n (%)",
+"n / missing",
+"n of items",
+"n_missing",
+"nagelkerke r square",
+"name",
+"name[bf]",
+"name[stud]",
+"name[wilc]",
+"neg",
+"newly created cases",
+"ng2",
+"non-White-AI",
+"non-White-human",
+"noncent. parameter",
+"noncentrality parameter",
+"note",
+"np2",
+"null-restricted",
+"num.trees",
+"number of degrees of freedom",
+"number of missing values",
+"number of negative values",
+"number of positive values",
+"number of subjects",
+"number of zeros",
+"numbers",
+"numerator degrees of freedom",
+"o",
+"obs",
+"observed n",
+"observed power",
+"of",
+"on",
+"onset",
+"or",
+"other",
+"others",
+"p(excl)",
+"p(excl|data)",
+"p(incl)",
+"p(incl|data)",
+"p(m)",
+"p(m|data)",
+"p-corr",
+"p.adj.signif",
+"p.adjust",
+"p2",
+"pFDR",
+"pNr",
+"pair",
+"pairs",
+"parameter",
+"path",
+"pbonf",
+"pc",
+"pccol",
+"pcorrected",
+"pcrow",
+"pctot",
+"percent",
+"percentage",
+"percentage of variance",
+"periods",
+"perspective",
+"pes",
+"photographs",
+"pickups",
+"pitch",
+"plane",
+"players",
+"pli",
+"points",
+"pos",
+"posterior odds",
+"posterior probability",
+"postresponse",
+"power",
+"precision",
+"pred",
+"preresponse",
+"price",
+"price |",
+"prior odds",
+"prior probability",
+"probability of success",
+"prop 1",
+"prop 2",
+"proportion",
+"prosocial",
+"ps",
+"pumps",
+"pw",
+"quadratic",
+"qualification",
+"quant1",
+"quant2",
+"quant3",
+"quantile",
+"quart1",
+"quart2",
+"quart3",
+"quasi likelihood under independence model criterion (qic)",
+"radius",
+"rand",
+"range",
+"rate",
+"rating",
+"ratings",
+"ratio",
+"ratio of variances",
+"receiving",
+"regression coefficient",
+"rejected",
+"relationship",
+"reliability",
+"repetition",
+"resid. dev",
+"residual",
+"residual mean square",
+"residuals",
+"resolution",
+"response",
+"results",
+"retirement",
+"right",
+"rpb",
+"rp²",
+"rr",
+"rss",
+"s",
+"sad",
+"sample mean",
+"scale",
+"scale mean if item deleted",
+"scale variance if item deleted",
+"score",
+"scores",
+"se(coef)",
+"self",
+"self-perspective",
+"selfish",
+"sensitivity",
+"sep",
+"separate",
+"shapiro-wilk w",
+"short-term",
+"single",
+"size",
+"sizes",
+"skew",
+"skewness",
+"slices",
+"slope",
+"slopes",
+"sn",
+"social",
+"span",
+"species",
+"specificity",
+"sphere",
+"ss",
+"ss[gg]",
+"standard deviation for sample",
+"stat[bf]",
+"stat[wilc]",
+"statistic",
+"statistic_location",
+"statistic_sign",
+"statistical test power",
+"std.lv",
+"step",
+"strike",
+"study",
+"study group population size",
+"subjID",
+"sum",
+"sum (y)",
+"sum of sq",
+"sum of squares",
+"sum of values",
+"sum sq",
+"sumsq",
+"surgery",
+"sw",
+"system-missing",
+"t10",
+"t12",
+"t141",
+"t19",
+"tau",
+"tau2",
+"tau^2",
+"team",
+"term",
+"test",
+"the",
+"them",
+"thickness",
+"time",
+"to",
+"to0",
+"to2014",
+"to8",
+"to9",
+"tolerance",
+"tolerance (collinearity diagnostic)",
+"top",
+"total",
+"total cases",
+"traditional",
+"traits",
+"treatment",
+"trial",
+"trials",
+"trimmed mean",
+"trust",
+"trusting",
+"ts",
+"types",
+"ultimatum",
+"uncensored",
+"user-missing",
+"v",
+"v1",
+"v2",
+"vaccine",
+"valid percent",
+"value",
+"values",
+"var",
+"var (y)",
+"var[bf]",
+"var[stud]",
+"var[wilc]",
+"variance",
+"variance for sample",
+"variance inflation factor",
+"variation",
+"velocity",
+"versus",
+"view",
+"view_only",
+"vif",
+"wald",
+"was",
+"well-CFIs",
+"were",
+"wg",
+"width",
+"window",
+"women",
+"work",
+"x",
+"y",
+"y2",
+"yielding",
+"young",
+"z-score",
+"z-value",
+"z.ratio",
+"zPE",
+"zs",
+"|",
+"| |",
+"|.1",
+"~",
+"µ",
+"Δ",
+"ΔAIC",
+"ΔBIC",
+"ΔCFI",
+"ΔM",
+"ΔR2",
+"ΔR²",
+"Δb",
+"γ",
+"γ01",
+"γ02",
+"γ08",
+"γ10",
+"γ100",
+"γ11",
+"γ18",
+"γ21",
+"γ71",
+"γ81",
+"δ1",
+"δ2",
+"κ",
+"λ",
+"μ",
+"μ1",
+"μ2",
+"ν",
+"ξ",
+"σ",
+"σ2",
+"τ",
+"τ²",
+"φ",
+"ϕ",

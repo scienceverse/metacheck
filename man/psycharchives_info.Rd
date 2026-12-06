@@ -21,6 +21,8 @@ same item instead of re-querying PsychArchives (see
 }
 \value{
 a data frame of information
+When no record of a call could be read, the result still has the columns
+of a record that was read, empty (\code{NA}), and each reason in \code{error}.
 }
 \description{
 Retrieve info from PsychArchives by URL

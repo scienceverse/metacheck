@@ -1,6 +1,23 @@
-#' Read in grobid XML or bibr JSON
+#' Read in bibr JSON, grobid XML or a publisher's XML
 #'
-#' @param file_path path to a single directory containing XML and/or JSON files, or a vector of XML/JSON paths
+#' Reads the JSON bibr writes, the TEI XML Grobid writes, and the full-text
+#' XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
+#' versions and the older NLM DTDs, as PLOS, Frontiers, eLife, SAGE, Taylor &
+#' Francis, APA, MDPI, Springer Nature, PubMed Central and many others
+#' deliver it, and as CERMINE writes it), Elsevier's XML (from its Article
+#' Retrieval API) and Wiley's XML (WileyML, from the text-mining links Wiley
+#' registers with CrossRef, also for the society journals Wiley publishes).
+#' The format of an XML file is recognised from its first
+#' element; a file in another format is not read, with a warning that names
+#' its first element. A real Word file (.docx, a ZIP archive) is read
+#' directly, with its reference list taken from whichever citation manager
+#' (Zotero, Mendeley, EndNote, Word's own "Manage Sources") wrote it, when
+#' one did (see `.docx_to_bibr12()`).
+#'
+#' @param file_path path to a single directory containing XML, JSON and/or
+#'   DOCX files, or a vector of such paths. Other documents in a directory (a
+#'   PDF, a web page, a .doc or .txt file) are not read, and a warning names
+#'   them
 #' @param include_images whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)
 #' @param recursive whether to read files in subfolders (files should have unique paper_ids, or errors can occur)
 #'
@@ -13,20 +30,31 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   # handle directory or multiple files ----
   if (length(file_path) == 1 && dir.exists(file_path)) {
     dir_path <- file_path
-    file_path <- list.files(dir_path,
-                            pattern = "\\.(json|xml)$",
-                            recursive = recursive,
-                            full.names = TRUE)
+    in_dir <- list.files(dir_path, recursive = recursive)
+    readable <- grepl("\\.(json|xml|docx)$", in_dir, ignore.case = TRUE)
+    file_path <- file.path(dir_path, in_dir[readable])
+    # a paper in a format read() does not read (a PDF, a web page, a .doc)
+    # is named, as a single file of another kind is; data, code and images
+    # in the folder are not papers and are passed over without a word
+    ext <- ifelse(grepl("\\.", basename(in_dir)), tolower(sub("^.*\\.", "", in_dir)), NA_character_)
+    doc_ext <- metacheck::file_types$ext[metacheck::file_types$type %in% c("text", "web", "book")]
+    not_read <- in_dir[!readable & ext %in% doc_ext]
+    if (length(not_read)) {
+      shown <- utils::head(not_read, 10)
+      more <- if (length(not_read) > 10) sprintf(" and %d more", length(not_read) - 10) else ""
+      warning("Not read, as not a JSON, XML or DOCX file: ",
+              paste(shown, collapse = ", "), more, call. = FALSE)
+    }
   }
   if (length(file_path) == 0) {
-    message("No JSON or XML files found.")
+    message("No JSON, XML or DOCX files found.")
     return(paperlist())
   }
 
   # remove XML where same JSON and XML found
-  json <- grep("\\.json$", file_path, value = TRUE)
-  xml_dupes <- gsub("\\.json$", "\\.xml", json)
-  file_path <- setdiff(file_path, xml_dupes)
+  json <- grep("\\.json$", file_path, value = TRUE, ignore.case = TRUE)
+  xml_dupes <- tolower(sub("\\.json$", ".xml", json, ignore.case = TRUE))
+  file_path <- unique(file_path[!tolower(file_path) %in% xml_dupes])
 
   pb <- pb(length(file_path), "Loading :current/:total [:bar] (:what)")
   papers <- lapply(file_path, \(fp) {
@@ -35,7 +63,11 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
       if (grepl("\\.json$", fp, ignore.case = TRUE)) {
         .read_bibr(fp, include_images)
       } else if (grepl("\\.xml$", fp, ignore.case = TRUE)) {
-        .grobid_to_bibr(fp)
+        .read_xml_fulltext(fp)
+      } else if (grepl("\\.docx$", fp, ignore.case = TRUE)) {
+        .docx_to_bibr12(fp)
+      } else {
+        stop("not a JSON, XML or DOCX file")
       }
     }, error = \(e) {
       logger("read", e$message)
@@ -49,6 +81,62 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   return(papers)
 }
 
+
+#' Read an XML full-text file in whichever format it is
+#'
+#' Grobid's TEI is read as before; a publisher's JATS (and CERMINE's output,
+#' which is JATS) with `.jats_to_bibr12()`; Elsevier's XML with
+#' `.elsevier_to_bibr12()`; Wiley's XML with `.wiley_to_bibr12()`; BITS (books)
+#' with `.bits_to_bibr12()`; an OJS export with `.ojs_to_bibr12()`. Formats
+#' without JATS's structure are read as blocks (R/import-xml-blocks.R):
+#' DocBook, SciELO's markup, Acrobat's "Save as XML", Word and OpenDocument
+#' files, web pages, the output of PDF and OCR tools, and journals' own
+#' formats; metadata records (PubMed, Crossref, DOAJ, EndNote, ISC) give the
+#' title, authors, abstract and references. A PDF with an .xml name is read
+#' by Grobid; text before the XML declaration (a server's notice) is left
+#' out. An error message from a server, and a file without an article's text,
+#' stop with what the file is.
+#'
+#' @param fp path to the XML file
+#' @returns a paper object
+#' @noRd
+.read_xml_fulltext <- function(fp) {
+  fmt <- .xml_format(fp)
+  switch(
+    fmt$format,
+    tei = .grobid_to_bibr(fp),
+    jats = .jats_to_bibr12(fp),
+    elsevier = .elsevier_to_bibr12(fp),
+    wiley = .wiley_to_bibr12(fp),
+    bits = .bits_to_bibr12(fp),
+    docbook = .docbook_to_bibr12(fp),
+    ojs = .ojs_to_bibr12(fp),
+    scielo_sps = .scielo_to_bibr12(fp),
+    taggedpdf = .taggedpdf_to_bibr12(fp),
+    word = .word_to_bibr12(fp),
+    odf = .odf_to_bibr12(fp),
+    html = .html_to_bibr12(fp),
+    pubmed = .pubmed_to_bibr12(fp),
+    crossref = .crossref_to_bibr12(fp),
+    doaj = .doaj_to_bibr12(fp),
+    endnote = .endnote_to_bibr12(fp),
+    isc = .isc_to_bibr12(fp),
+    pdf2xml = .pdf2xml_to_bibr12(fp),
+    ocr_lines = .ocr_lines_to_bibr12(fp),
+    segments = .segments_to_bibr12(fp),
+    aps = .aps_to_bibr12(fp),
+    spreadsheet = .spreadsheet_to_bibr12(fp),
+    pdf = .pdf_to_bibr12(fp),
+    junk_prefix = .xml_without_prefix(fp, .read_xml_fulltext),
+    not_xml = stop("not an XML file: a ", fmt$root, " with an .xml name", call. = FALSE),
+    error_response = stop("an error message from a server, not an article: ",
+                          substr(.tei_squish(xml2::xml_text(.xml_read_plain(fp))), 1, 200),
+                          call. = FALSE),
+    # any other XML: read as a journal's own format when it holds an
+    # article's text (see .generic_xml_to_bibr12())
+    .generic_xml_to_bibr12(fp, fmt)
+  )
+}
 
 #' Read bibr JSON file
 #'
@@ -106,10 +194,6 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   # bib ----
   if (!is.null(data[["bib"]]) && length(data[["bib"]]) > 0) {
     paper$bib <- as.data.frame(data[["bib"]])
-    # paper$bib$authors <- .coerce_bib_authors(paper$bib$authors)
-    # if ("editors" %in% names(paper$bib)) {
-    #   paper$bib$editors <- .coerce_bib_authors(paper$bib$editors)
-    # }
   }
 
   # eq ----
@@ -193,21 +277,12 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   # bib_match ----
   if (!is.null(data[["bib_match"]]) && length(data[["bib_match"]]) > 0) {
     paper$bib_match <- as.data.frame(data[["bib_match"]])
-    # TODO: check if this is needed
-    # if ("authors" %in% names(paper$bib_match)) {
-    #   paper$bib_match$authors <- .coerce_bib_authors(paper$bib_match$authors)
-    # }
-    # if ("editors" %in% names(paper$bib_match)) {
-    #   paper$bib_match$editors <- .coerce_bib_authors(paper$bib_match$editors)
-    # }
   }
 
-  # ensure all expected columns exist and have correct types
-  # (JSON may drop all-NA columns or read them back as logical)
-  paper <- .paper_repair_text(paper)
-  paper <- .paper_coerce(paper)
-
-  paper
+  # the older form is brought to the 12.x form every paper has (see
+  # R/import-bibr10.R), which also repairs the text and sets the columns'
+  # types
+  .bibr10_to_bibr12(paper, basename(file_path))
 }
 
 
@@ -388,7 +463,7 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     r <- rows[[k]]
     s <- text[[r]]
     if (is.na(s) || grepl(tolower(doi[[k]]), tolower(s), fixed = TRUE)) next
-    pat <- paste(.zenodo_regex_escape(strsplit(doi[[k]], "")[[1]]),
+    pat <- paste(.regex_escape(strsplit(doi[[k]], "")[[1]]),
                  collapse = "\\s*")
     m <- regexpr(pat, s, perl = TRUE, ignore.case = TRUE)
     if (m < 0) next

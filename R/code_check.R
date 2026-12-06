@@ -312,21 +312,23 @@ code_read <- function(file_path) {
 # Why a file named as code is not code, from its first bytes, or NA when it
 # is text. A file was taken for what its name says: saved R data and a PNG
 # image named .R showed 0 code lines and no error, and an HTML page named .py
-# was read as Python (#700). A file starting with a byte order mark of
-# UTF-16 is text (it has zero bytes between its letters).
+# was read as Python (#700). Whether a file is compressed or binary is decided
+# by .binary_kind_raw(), as code_read() decides it: UTF-16 text, with or
+# without a byte order mark, is text (it has zero bytes between its letters),
+# and so is a script whose first letters are "BZh".
 .code_not_text <- function(path) {
   b <- tryCatch(readBin(path, "raw", 8192L), error = function(e) raw(0))
   if (!length(b)) return(NA_character_)
   starts <- function(m) length(b) >= length(m) && identical(b[seq_along(m)], m)
-  if (starts(as.raw(c(0xff, 0xfe))) || starts(as.raw(c(0xfe, 0xff)))) return(NA_character_)
-  if (starts(as.raw(c(0x1f, 0x8b))) || starts(as.raw(c(0x42, 0x5a, 0x68))) ||
-      starts(as.raw(c(0xfd, 0x37, 0x7a, 0x58, 0x5a))))
-    return("it is a compressed file (such as saved R data), not code")
   if (starts(as.raw(c(0x89, 0x50, 0x4e, 0x47)))) return("it is a PNG image, not code")
   if (starts(charToRaw("%PDF"))) return("it is a PDF file, not code")
   if (starts(as.raw(c(0x50, 0x4b, 0x03, 0x04)))) return("it is a zip archive, not code")
-  if (any(b == as.raw(0))) return("it holds binary data, not text")
-  head_txt <- rawToChar(b[seq_len(min(length(b), 1024L))])
+  kind <- .binary_kind_raw(b)
+  if (identical(kind, "binary")) return("it holds binary data, not text")
+  if (!is.na(kind)) return("it is a compressed file (such as saved R data), not code")
+  # without the zero bytes of UTF-16, which rawToChar() does not take
+  head_b <- b[seq_len(min(length(b), 1024L))]
+  head_txt <- rawToChar(head_b[head_b != as.raw(0)])
   if (grepl("^[[:space:]]*<(!doctype html|html)", head_txt, ignore.case = TRUE, useBytes = TRUE))
     return("it is an HTML page, not code")
   NA_character_
@@ -348,11 +350,7 @@ code_read <- function(file_path) {
 #' file_name <- c("file.Rmd", "file.SAS", "file.r", "file.qmd", "file.txt")
 #' code_lang(file_name)
 code_lang <- function(file_name) {
-  if (length(file_name) > 1) {
-    return(sapply(file_name, code_lang))
-  } else if (length(file_name) == 0) {
-    return(character(0))
-  }
+  if (length(file_name) == 0) return(character(0))
 
   # a space at the end of a name ("analysis.R ", which Windows cannot even
   # store) hid the extension (#700)
@@ -375,17 +373,20 @@ code_lang <- function(file_name) {
   # R/data_check_helpers.R) -- name first, content decides. Python is the
   # fallback when the file cannot be read (a URL, not yet downloaded), since
   # it is by far the more common kernel.
-  if (ext == "ipynb") return(.ipynb_lang(file_name))
-
+  #
   # ".qmd" is Quarto, and (unlike ".Rmd") explicitly polyglot -- the extension
   # alone only gets us "a Quarto document", the same way ".ipynb" only gets us
   # "a notebook" above. .ext_registry's own code_lang column is NA for "qmd"
   # for exactly this reason; .qmd_lang() reads the declared/inferred engine
   # from the file when it is available locally (issue #180).
-  if (ext == "qmd") return(.qmd_lang(file_name))
-
+  #
+  # All names are looked up at once: one call of this function per name took
+  # 4.4 s for a listing of 20,000 files.
   lang <- .ext_registry$code_lang[match(ext, .ext_registry$ext)]
-  if (is.na(lang)) NA_character_ else lang
+  for (i in which(ext == "ipynb")) lang[i] <- .ipynb_lang(file_name[[i]])
+  for (i in which(ext == "qmd")) lang[i] <- .qmd_lang(file_name[[i]])
+  if (length(file_name) > 1) names(lang) <- file_name
+  lang
 }
 
 # Files inside a renv/ folder were written by the renv package, not by the
@@ -423,6 +424,23 @@ code_lang <- function(file_name) {
   "(^|/)(node_modules|bower_components|vendor|vendored|third[_ -]?party|external|extern|",
   "site-packages|dist-packages|ados?|[a-z0-9]+_ados?|toolboxes)/")
 .release_folder_pat <- "^[a-z][a-z0-9_.]*-v?[0-9]+(?:[.][0-9]+)+$"
+
+# Whether each path is in a folder that a package manager fills with the
+# software a project installs (npm's node_modules, Bower, jspm, Python's
+# site-packages and dist-packages, renv's library) or with compiled copies
+# (Python's __pycache__). Nothing in it is the authors' own, not even a file
+# that reads as data (a package's package.json) or a README: one jsPsych
+# project's node_modules held 1,130 of those besides its code (#756). Unlike
+# vendor/ or external/, which can hold data, these folders are left out as a
+# whole when an archive is unpacked (.archive_keep()).
+.installed_software_folder_pat <- paste0(
+  "(^|/)(node_modules|bower_components|jspm_packages|site-packages|dist-packages|",
+  "__pycache__|renv/library)/")
+.in_installed_software_folder <- function(path) {
+  p <- gsub("\\\\", "/", ifelse(is.na(path), "", path))
+  grepl(.installed_software_folder_pat, p, ignore.case = TRUE, perl = TRUE)
+}
+
 .is_others_code_path <- function(path, is_code = NULL, group = NULL) {
   p <- gsub("\\\\", "/", ifelse(is.na(path), "", path))
   out <- grepl(.others_code_folder_pat, p, ignore.case = TRUE, perl = TRUE) |
@@ -538,155 +556,35 @@ code_lang <- function(file_name) {
   all_files
 }
 
-# For every ".spv" file in `all_files`, download it (reusing the same
-# download_repo_files() path/cache/size-cap options code_check() already
-# uses for .sps/.R/etc.), recover its embedded SPSS syntax as a sibling
-# ".sps" file (.spv_export_syntax(), R/spv.R), and append ONE synthetic
-# row per recovered ".sps" to the returned data.frame. That row then flows
-# through the REST of code_check() completely unmodified: code_lang()
-# already maps ".sps" -> "SPSS", so the recovered syntax is read, checked for
-# comments/absolute paths/library lines, etc. exactly like any author-saved
-# .sps file would be -- a .spv itself is still never checked as code (it
-# stays classed data_type = "output"; see .data_check_types()), only the
-# syntax RECOVERED from it becomes a checked code file.
+# For every output file in `all_files` whose name matches `ext_regex`:
+# download it (reusing the same download_repo_files() path/cache/size-cap
+# options code_check() already uses for .sps/.R/etc.), recover its syntax as
+# a sibling code file with `export` (which returns the new file's path, or
+# NA), and append ONE synthetic row per recovered code file to the returned
+# data.frame. That row then flows through the REST of code_check() completely
+# unmodified: code_lang() maps the recovered file's extension to its language,
+# so the recovered syntax is read, checked for comments/absolute paths/library
+# lines, etc. exactly like any author-saved code file would be. The output
+# file itself is still never checked as code (it stays classed
+# data_type = "output"; see .data_check_types()), only the syntax RECOVERED
+# from it becomes a checked code file.
 #
 # Files that fail to download, don't decode, or have no recoverable syntax
-# are silently skipped (no row added) -- an .spv with no usable syntax is not
-# an error, since most of its content is legitimately just rendered tables.
-.code_expand_spv <- function(all_files, max_file_size, max_download_size,
-                             cache, skip_on_api_limit = FALSE,
-                             max_files_per_repo = Inf) {
-  is_spv <- grepl("\\.spv$", all_files$file_name, ignore.case = TRUE)
-  if (!any(is_spv)) return(all_files)
-
-  spv_files <- all_files[is_spv, , drop = FALSE]
-  need_dl <- is.na(spv_files$file_location) | !nzchar(spv_files$file_location %||% "")
-  if (any(need_dl) && "file_url" %in% names(spv_files)) {
-    # The FULL listing (for the file count and the choice of files for the budget, #699) (all_files), not just this
-    # spv-only subset -- see download_repo_files()'s repo_listing roxygen.
-    dl <- tryCatch(
-      download_repo_files(spv_files[need_dl, , drop = FALSE],
-                          max_file_size = max_file_size,
-                          max_download_size = max_download_size, cache = cache,
-                          max_files_per_repo = max_files_per_repo,
-                          repo_listing = all_files,
-                          skip_on_api_limit = skip_on_api_limit),
-      error = function(e) NULL)
-    if (!is.null(dl)) spv_files$file_location[need_dl] <- dl$file_location
-  }
-
-  new_rows <- list()
-  for (i in seq_len(nrow(spv_files))) {
-    loc <- spv_files$file_location[i]
-    if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
-    sps_path <- tryCatch(.spv_export_syntax(loc), error = function(e) NA_character_)
-    if (is.na(sps_path)) next
-
-    row <- spv_files[i, , drop = FALSE]
-    row$file_name <- basename(sps_path)
-    row$file_path <- file.path(dirname(spv_files$file_path[i] %||% spv_files$file_name[i]),
-                               "code", basename(sps_path))
-    # the output file it came from (FAIR_repo() keeps the code, and says so)
-    row$recovered_from <- spv_files$file_path[i] %||% spv_files$file_name[i]
-    row$file_location <- sps_path
-    row$file_url <- NA_character_
-    row$file_size <- file.size(sps_path)
-    new_rows[[length(new_rows) + 1L]] <- row
-  }
-  if (!length(new_rows)) return(all_files)
-  dplyr::bind_rows(all_files, new_rows)
-}
-
-# For every ".smcl" file in `all_files`, download it (reusing the same
-# download_repo_files() path/cache/size-cap options code_check() already
-# uses for .sps/.R/etc.), recover its echoed Stata syntax as a sibling
-# ".do" file (.smcl_export_syntax(), R/stata.R), and append ONE synthetic
-# row per recovered ".do" to the returned data.frame. That row then flows
-# through the REST of code_check() completely unmodified: code_lang()
-# already maps ".do" -> "Stata", so the recovered syntax is read, checked
-# for comments/absolute paths/library lines, etc. exactly like any
-# author-saved .do file would be -- a .smcl itself is still never checked
-# as code (it stays classed data_type = "output"; see
-# .data_check_types()), only the syntax RECOVERED from it becomes a
-# checked code file. Mirrors .code_expand_spv() exactly; the one real
-# difference is that a .smcl's command echo IS its own verbatim syntax (no
-# separate structure element to recover it from, unlike .spv).
-#
-# Files that fail to download, don't parse, or have no recoverable syntax
-# are silently skipped (no row added) -- a .smcl with no usable syntax is
-# not an error, since most of its content is legitimately just rendered
-# tables and log bookkeeping.
-.code_expand_smcl <- function(all_files, max_file_size, max_download_size,
-                              cache, skip_on_api_limit = FALSE,
-                              max_files_per_repo = Inf) {
-  is_smcl <- grepl("\\.smcl$", all_files$file_name, ignore.case = TRUE)
-  if (!any(is_smcl)) return(all_files)
-
-  smcl_files <- all_files[is_smcl, , drop = FALSE]
-  need_dl <- is.na(smcl_files$file_location) | !nzchar(smcl_files$file_location %||% "")
-  if (any(need_dl) && "file_url" %in% names(smcl_files)) {
-    # The FULL listing (for the file count and the choice of files for the budget, #699) (all_files), not just this
-    # smcl-only subset -- see download_repo_files()'s repo_listing roxygen.
-    dl <- tryCatch(
-      download_repo_files(smcl_files[need_dl, , drop = FALSE],
-                          max_file_size = max_file_size,
-                          max_download_size = max_download_size, cache = cache,
-                          max_files_per_repo = max_files_per_repo,
-                          repo_listing = all_files,
-                          skip_on_api_limit = skip_on_api_limit),
-      error = function(e) NULL)
-    if (!is.null(dl)) smcl_files$file_location[need_dl] <- dl$file_location
-  }
-
-  new_rows <- list()
-  for (i in seq_len(nrow(smcl_files))) {
-    loc <- smcl_files$file_location[i]
-    if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
-    do_path <- tryCatch(.smcl_export_syntax(loc), error = function(e) NA_character_)
-    if (is.na(do_path)) next
-
-    row <- smcl_files[i, , drop = FALSE]
-    row$file_name <- basename(do_path)
-    row$file_path <- file.path(dirname(smcl_files$file_path[i] %||% smcl_files$file_name[i]),
-                               "code", basename(do_path))
-    # the output file it came from (FAIR_repo() keeps the code, and says so)
-    row$recovered_from <- smcl_files$file_path[i] %||% smcl_files$file_name[i]
-    row$file_location <- do_path
-    row$file_url <- NA_character_
-    row$file_size <- file.size(do_path)
-    new_rows[[length(new_rows) + 1L]] <- row
-  }
-  if (!length(new_rows)) return(all_files)
-  dplyr::bind_rows(all_files, new_rows)
-}
-
-# For every ".out" file in `all_files`, download it (reusing the same
-# download_repo_files() path/cache/size-cap options code_check() already
-# uses for .sps/.R/etc.), recover its own verbatim "INPUT INSTRUCTIONS"
-# block as a sibling ".inp" file (.mplus_export_syntax(), R/mplus.R), and
-# append ONE synthetic row per recovered ".inp" to the returned data.frame.
-# Mirrors .code_expand_spv()/.code_expand_smcl() exactly; like .smcl (and
-# unlike .spv), a .out's syntax is already verbatim text sitting right in
-# the file, not something decoded from a separate binary structure. A .out
-# itself is still never checked as code (it stays classed data_type =
-# "output"; see .fixed_ext_type in R/data_check_helpers.R), only the syntax
-# RECOVERED from it becomes a checked code file.
-#
-# Files that fail to download, don't parse, or have no recoverable syntax
-# are silently skipped (no row added) -- should not happen for a genuine
-# Mplus .out (INPUT INSTRUCTIONS is always present), but a malformed or
-# truncated download is not an error worth surfacing here.
-.code_expand_mplus <- function(all_files, max_file_size, max_download_size,
-                               cache, skip_on_api_limit = FALSE,
-                               max_files_per_repo = Inf) {
-  is_out <- grepl("\\.out$", all_files$file_name, ignore.case = TRUE)
+# are silently skipped (no row added) -- an output file with no usable syntax
+# is not an error, since most of its content is legitimately just rendered
+# tables.
+.code_expand_output <- function(all_files, ext_regex, export,
+                                max_file_size, max_download_size,
+                                cache, skip_on_api_limit = FALSE,
+                                max_files_per_repo = Inf) {
+  is_out <- grepl(ext_regex, all_files$file_name, ignore.case = TRUE)
   if (!any(is_out)) return(all_files)
 
   out_files <- all_files[is_out, , drop = FALSE]
   need_dl <- is.na(out_files$file_location) | !nzchar(out_files$file_location %||% "")
   if (any(need_dl) && "file_url" %in% names(out_files)) {
     # The FULL listing (for the file count and the choice of files for the budget, #699) (all_files), not just this
-    # out-only subset -- see download_repo_files()'s repo_listing roxygen.
+    # subset -- see download_repo_files()'s repo_listing roxygen.
     dl <- tryCatch(
       download_repo_files(out_files[need_dl, , drop = FALSE],
                           max_file_size = max_file_size,
@@ -702,22 +600,40 @@ code_lang <- function(file_name) {
   for (i in seq_len(nrow(out_files))) {
     loc <- out_files$file_location[i]
     if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
-    inp_path <- tryCatch(.mplus_export_syntax(loc), error = function(e) NA_character_)
-    if (is.na(inp_path)) next
+    code_path <- tryCatch(export(loc), error = function(e) NA_character_)
+    if (is.na(code_path)) next
 
     row <- out_files[i, , drop = FALSE]
-    row$file_name <- basename(inp_path)
+    row$file_name <- basename(code_path)
     row$file_path <- file.path(dirname(out_files$file_path[i] %||% out_files$file_name[i]),
-                               "code", basename(inp_path))
+                               "code", basename(code_path))
     # the output file it came from (FAIR_repo() keeps the code, and says so)
     row$recovered_from <- out_files$file_path[i] %||% out_files$file_name[i]
-    row$file_location <- inp_path
+    row$file_location <- code_path
     row$file_url <- NA_character_
-    row$file_size <- file.size(inp_path)
+    row$file_size <- file.size(code_path)
     new_rows[[length(new_rows) + 1L]] <- row
   }
   if (!length(new_rows)) return(all_files)
   dplyr::bind_rows(all_files, new_rows)
+}
+
+# SPSS output (".spv"): its embedded syntax is recovered as a ".sps" file
+# (.spv_export_syntax(), R/spv.R).
+.code_expand_spv <- function(all_files, ...) {
+  .code_expand_output(all_files, "\\.spv$", .spv_export_syntax, ...)
+}
+
+# A Stata log (".smcl"): the commands it echoes are its own verbatim syntax,
+# recovered as a ".do" file (.smcl_export_syntax(), R/stata.R).
+.code_expand_smcl <- function(all_files, ...) {
+  .code_expand_output(all_files, "\\.smcl$", .smcl_export_syntax, ...)
+}
+
+# Mplus output (".out"): its verbatim "INPUT INSTRUCTIONS" block is recovered
+# as an ".inp" file (.mplus_export_syntax(), R/mplus.R).
+.code_expand_mplus <- function(all_files, ...) {
+  .code_expand_output(all_files, "\\.out$", .mplus_export_syntax, ...)
 }
 
 # For every ".html" file in `all_files`, download it (reusing the same
@@ -849,8 +765,11 @@ code_lang <- function(file_name) {
 # file instead, with no request (e.g. a zip inside a ResearchBox, whose box is
 # downloaded whole; see .zip_local_source(), R/zip-peek.R).
 #
-# Skipped entirely when a row has no file_url (a local file with no remote
-# archive to peek) or zip_peek() cannot list it (host does not support range
+# A zip with no file_url (the user's own, from `local_path`) is unpacked on
+# disk with .expand_zip(), as data_check unpacks it, and its code files are
+# added (#757); before, it was skipped, and code_check found no code in it.
+#
+# A zip with a file_url is skipped when zip_peek() cannot list it (host does not support range
 # requests, or the central directory is not in the tail -- see zip_peek()'s
 # own NULL-return cases); such a row is left for the normal download path,
 # which will fetch the whole archive and (if data_check expands it) recover
@@ -859,12 +778,25 @@ code_lang <- function(file_name) {
                              max_download_size = 500, max_file_size = 100,
                              max_files_per_repo = Inf) {
   has_url <- !is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")
+  # A zip of the user's own (`local_path` is the zip, or a folder holding
+  # it), which has no file_url, is unpacked on disk as data_check unpacks it
+  # (.expand_zip()), three levels deep: it was left to data_check, so
+  # code_check found no code in a zip data_check read (#757)
+  loc <- all_files$file_location %||% rep(NA_character_, nrow(all_files))
+  own <- .is_zip(all_files$file_name) & !has_url & !is.na(loc) & nzchar(loc) &
+    file.exists(loc) & !.in_renv_folder(all_files)
+  if (any(own)) {
+    own_rows <- .code_expand_inner_zips(all_files[own, , drop = FALSE], all_files,
+                                        cache = cache, max_file_size = max_file_size,
+                                        max_download_size = max_download_size, levels = 3L)
+    all_files <- dplyr::bind_rows(all_files, own_rows)
+    has_url <- !is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")
+  }
   # A zip already on disk (a ResearchBox box is downloaded and unpacked whole
   # by repo_check, so a zip inside it has file_location set and the box's web
   # page as file_url) is read from the file: peeking at the web page only
   # earned a 406 answer (verified 2026-10-13). See .zip_local_source().
-  # Only rows with a file_url, as before (a `local_path` zip is left to
-  # data_check's own expansion).
+  # Only rows with a file_url here; a zip of the user's own is unpacked above.
   local_src <- .zip_local_source(all_files)
   is_zip <- grepl("\\.zip$", all_files$file_name, ignore.case = TRUE) & has_url
   if (!any(is_zip)) return(all_files)
@@ -1401,7 +1333,7 @@ code_abs_path <- function(code_text) {
 #   a first folder in capitals that says what to put there (/EXAMPLEDIRECTORY/).
 .code_is_abs_path <- function(line, path) {
   if (is.na(line) || is.na(path)) return(TRUE)
-  at <- regexpr(paste0("['\"]", .repro_sw_escape(path), "['\"]"), line, perl = TRUE)
+  at <- regexpr(paste0("['\"]", .regex_escape(path), "['\"]"), line, perl = TRUE)
   before <- if (at > 0) trimws(substr(line, 1, at - 1), "right") else ""
   # text that starts with a separator can be a piece the code joins
   # (MATLAB's strcat(DATA_DIR, '\\All\Results')); a drive or "~" cannot
@@ -1499,45 +1431,7 @@ code_abs_path <- function(code_text) {
 #' )
 #' code_setwd(code_text)
 code_setwd <- function(code_text) {
-  text_id <- text <- NULL # fix cmd check note
-  # A setwd( call: the token at a call position, capturing to the LAST closing
-  # paren on the line (greedy `.*`), so a nested argument like setwd(getwd()) or
-  # setwd(dirname(path)) is shown in full. A setwd argument spanning lines is
-  # rare and left to the simple line scan. Matched on the whole line so the
-  # report can show the call as written.
-  setwd_pattern <- "setwd\\s*\\(.*\\)"
-
-  code_lines <- dplyr::tibble(
-    text = strsplit(code_text, "\n+") |> unlist() |> as.character()
-  )
-  code_lines$text_id <- seq_along(code_lines$text)
-
-  setwd_matches <- search_text(
-    code_lines,
-    setwd_pattern,
-    perl = TRUE,
-    return = "match"
-  )
-  if (nrow(setwd_matches) == 0)
-    return(data.frame(setwd_call = character(0), line = integer(0)))
-
-  # A "setwd(...)" appearing inside a string literal (e.g.
-  # message("Please run setwd(your_path) before continuing")) is instructional
-  # text, not a live call -- confirmed as a real risk (though not yet observed
-  # in a real corpus) since this regex has no string-literal awareness on its
-  # own. Reuses .code_strip_inline_comment()'s own quote-tracking logic (which
-  # already answers exactly this question for a comment marker) rather than
-  # introducing a second way of parsing quote context.
-  is_real_call <- vapply(seq_len(nrow(setwd_matches)), function(i) {
-    line <- code_lines$text[code_lines$text_id == setwd_matches$text_id[i]][[1]]
-    call_start <- regexpr("setwd\\s*\\(", line, perl = TRUE)
-    !.code_pos_in_string(line, call_start)
-  }, logical(1))
-  setwd_matches <- setwd_matches[is_real_call, , drop = FALSE]
-  if (nrow(setwd_matches) == 0)
-    return(data.frame(setwd_call = character(0), line = integer(0)))
-
-  dplyr::select(setwd_matches, setwd_call = text, line = text_id)
+  .code_calls_of(code_text, "setwd", "setwd_call")
 }
 
 
@@ -1574,43 +1468,40 @@ code_setwd <- function(code_text) {
 #' )
 #' code_install_packages(code_text)
 code_install_packages <- function(code_text) {
-  text_id <- text <- NULL # fix cmd check note
-  # An install.packages( call, optionally namespace-qualified (utils::install.
-  # packages(...) is common in careful/explicit code, unlike setwd()); the
-  # token at a call position, capturing to the LAST closing paren on the line
-  # (greedy `.*`), so a call spanning several named arguments is shown in full.
-  # Matched on the whole line so the report can show the call as written.
-  ip_pattern <- "(?:utils::)?install\\.packages\\s*\\(.*\\)"
+  # optionally namespace-qualified: utils::install.packages(...) is common in
+  # careful/explicit code, unlike setwd()
+  .code_calls_of(code_text, "(?:utils::)?install\\.packages", "install_packages_call")
+}
 
-  code_lines <- dplyr::tibble(
-    text = strsplit(code_text, "\n+") |> unlist() |> as.character()
-  )
-  code_lines$text_id <- seq_along(code_lines$text)
-
-  ip_matches <- search_text(
-    code_lines,
-    ip_pattern,
-    perl = TRUE,
-    return = "match"
-  )
-  if (nrow(ip_matches) == 0)
-    return(data.frame(install_packages_call = character(0), line = integer(0)))
-
-  # An "install.packages(...)" appearing inside a string literal (e.g.
-  # message("Run install.packages('foo') if this fails")) is instructional
-  # text, not a live call -- same false-positive risk code_setwd() guards
-  # against, reusing the same quote-tracking check rather than introducing a
-  # second way of answering the same question.
-  is_real_call <- vapply(seq_len(nrow(ip_matches)), function(i) {
-    line <- code_lines$text[code_lines$text_id == ip_matches$text_id[i]][[1]]
-    call_start <- regexpr("(?:utils::)?install\\.packages\\s*\\(", line, perl = TRUE)
-    !.code_pos_in_string(line, call_start)
-  }, logical(1))
-  ip_matches <- ip_matches[is_real_call, , drop = FALSE]
-  if (nrow(ip_matches) == 0)
-    return(data.frame(install_packages_call = character(0), line = integer(0)))
-
-  dplyr::select(ip_matches, install_packages_call = text, line = text_id)
+# The calls of one function in code, for code_setwd() and
+# code_install_packages(): a data frame with the call as written (in the
+# column `col`) and its `line`. `call_pat` is the pattern of the function's
+# name.
+#
+# The call is taken up to the LAST closing paren on the line (greedy `.*`), so
+# a nested argument like setwd(getwd()) or setwd(dirname(path)) is shown in
+# full. A call spanning lines is rare and left to the simple line scan.
+#
+# The name must not be the end of a longer name: my_setwd(x) and
+# obj.install.packages(x) are other functions.
+#
+# A call appearing inside a string literal (e.g.
+# message("Please run setwd(your_path) before continuing")) is instructional
+# text, not a live call. Reuses .code_pos_in_string()'s quote-tracking rather
+# than introducing a second way of parsing quote context.
+.code_calls_of <- function(code_text, call_pat, col) {
+  empty <- stats::setNames(data.frame(character(0), integer(0)), c(col, "line"))
+  lines <- strsplit(code_text, "\n+") |> unlist() |> as.character()
+  start_pat <- paste0("(?<![\\w.])", call_pat, "\\s*\\(")
+  hit <- which(grepl(start_pat, lines, perl = TRUE))
+  if (!length(hit)) return(empty)
+  at <- regexpr(start_pat, lines[hit], perl = TRUE)
+  real <- !mapply(.code_pos_in_string, lines[hit], at)
+  hit <- hit[real]
+  if (!length(hit)) return(empty)
+  m <- regexpr(paste0(start_pat, ".*\\)"), lines[hit], perl = TRUE)
+  out <- data.frame(regmatches(lines[hit], m), hit[m > 0])
+  stats::setNames(out, c(col, "line"))
 }
 
 
@@ -1697,6 +1588,66 @@ code_install_packages <- function(code_text) {
   L
 }
 
+# Each line without its end-of-line comment (`marker`), for a whole vector of
+# lines. A line is read one character at a time (.code_strip_inline_comment())
+# only when a quotation mark or a backslash comes before the marker, as only
+# then can the marker be inside a string; in the other lines the marker starts
+# the comment.
+.code_strip_inline_comments <- function(lines, marker) {
+  if (!length(lines)) return(lines)
+  at <- regexpr(marker, lines, fixed = TRUE)
+  has <- !is.na(at) & at > 0
+  if (!any(has)) return(lines)
+  scan <- has & grepl("['\"\\\\]", substr(lines, 1L, pmax(at - 1L, 0L)))
+  plain <- has & !scan
+  lines[plain] <- substr(lines[plain], 1L, at[plain] - 1L)
+  lines[scan] <- vapply(lines[scan], .code_strip_inline_comment, character(1),
+                        marker = marker, USE.NAMES = FALSE)
+  lines
+}
+
+# The lines of SAS, SPSS or Stata code that are not comments. `open` and
+# `close` are the patterns that start and end a block comment, `line_comment`
+# the pattern of a line that is a comment, `strip` an end-of-line marker ("//").
+# Every pattern is matched once over all lines; the loop only follows whether
+# a block is open. A /* */ comment that opens and closes on one line is taken
+# out of the line, so the code before it stays: `use data.dta /* wave 1 */`
+# was dropped whole, and its file was neither checked nor counted.
+.code_drop_block_comments <- function(code_text, open, close, line_comment, strip = NULL) {
+  n <- length(code_text)
+  if (!n) return(code_text)
+  pair <- grepl("/*", code_text, fixed = TRUE) & grepl("*/", code_text, fixed = TRUE)
+  no_pair <- code_text
+  no_pair[pair] <- gsub("/\\*.*?\\*/", "", code_text[pair], perl = TRUE)
+  # a line that held only the comment is a comment line
+  only_comment <- pair & !nzchar(trimws(no_pair))
+  ends <- grepl(close, code_text)
+  starts_np <- grepl(open, no_pair)
+  ends_np <- grepl(close, no_pair)
+  keep <- !only_comment & !starts_np & !grepl(line_comment, no_pair)
+  if (any(starts_np)) {
+    in_block <- FALSE
+    for (ln in seq_len(n)) {
+      if (in_block) {
+        keep[ln] <- FALSE
+        if (ends[ln]) in_block <- FALSE
+      } else if (starts_np[ln] && !only_comment[ln] && !ends_np[ln]) {
+        in_block <- TRUE
+      }
+    }
+  }
+  out <- no_pair[keep]
+  # Strip end-of-line comments, skipping any marker inside a string literal.
+  # Stata paths routinely contain "//" -- a URL passed to
+  # `import delimited using "https://..."`, or a doubled Windows separator
+  # "C://project//data//w1.dta" -- and truncating there both loses the real
+  # reference AND leaves a junk fragment ("https:", "C:") that
+  # code_file_refs() then reports to the author as a missing file. See
+  # .code_strip_inline_comment().
+  if (!is.null(strip)) out <- .code_strip_inline_comments(out, strip)
+  out
+}
+
 #' Remove comments from code text
 #'
 #' @param code_text the code text for a single file
@@ -1715,7 +1666,6 @@ code_install_packages <- function(code_text) {
 #' code_text_nc <- code_remove_comments(code_text, "R")
 code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB")) {
   lang <- match.arg(lang)
-  in_block <- FALSE
   code_text <- strsplit(code_text, "\n+") |> unlist() |> as.character()
   code_text_nc <- character(0)
 
@@ -1731,8 +1681,7 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # code_file_refs()/code_library_lines() false positives and (via
     # code_line_stats(), see below) made every such line invisible to the
     # comment count -- see issue #261.
-    code_text_nc <- vapply(code_text_nc, .code_strip_inline_comment, character(1),
-                           marker = "#", USE.NAMES = FALSE)
+    code_text_nc <- .code_strip_inline_comments(code_text_nc, "#")
   } else if (lang == "Python") {
     # Python's only comment syntax is "#" to end of line -- there is no block
     # comment (a triple-quoted string used as one is a STRING expression, and
@@ -1743,8 +1692,7 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # literal (a URL fragment, a column name df['#hits'], a filename
     # 'a#b.csv') -- see .code_strip_inline_comment() for why a naive sub()
     # is not safe here.
-    code_text_nc <- vapply(code_text_nc, .code_strip_inline_comment, character(1),
-                           marker = "#", USE.NAMES = FALSE)
+    code_text_nc <- .code_strip_inline_comments(code_text_nc, "#")
     # Blank lines are dropped for the same reason R's branch drops them: they
     # are neither code nor comment, and code_line_stats() counts them
     # separately (it subtracts blanks AND this function's result from the
@@ -1752,45 +1700,12 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # blank line count as a line of CODE, understating percent_comments).
     code_text_nc <- code_text_nc[trimws(code_text_nc) != ""]
   } else if (lang == "SAS") {
-    for (ln in seq_along(code_text)) {
-      L <- code_text[ln]
-      starts_block <- grepl("/\\*", L)
-      ends_block <- grepl("\\*/", L)
-      if (!in_block && starts_block) in_block <- TRUE
-      line_comment <- grepl("^\\s*\\*.*;\\s*$", L)
-      if (!in_block && !line_comment) code_text_nc <- c(code_text_nc, L)
-      if (in_block && ends_block) in_block <- FALSE
-    }
+    code_text_nc <- .code_drop_block_comments(code_text, "/\\*", "\\*/", "^\\s*\\*.*;\\s*$")
   } else if (lang == "SPSS") {
-    for (ln in seq_along(code_text)) {
-      L <- code_text[ln]
-      starts_block <- grepl("/\\*|COMMENT BEGIN", L)
-      ends_block <- grepl("\\*/|COMMENT END\\.", L)
-      if (!in_block && starts_block) in_block <- TRUE
-      line_comment <- grepl("^\\s*(\\*|COMMENT)", L)
-      if (!in_block && !line_comment) code_text_nc <- c(code_text_nc, L)
-      if (in_block && ends_block) in_block <- FALSE
-    }
+    code_text_nc <- .code_drop_block_comments(code_text, "/\\*|COMMENT BEGIN", "\\*/|COMMENT END\\.",
+                                              "^\\s*(\\*|COMMENT)")
   } else if (lang == "Stata") {
-    for (ln in seq_along(code_text)) {
-      L <- code_text[ln]
-      starts_block <- grepl("/\\*", L)
-      ends_block <- grepl("\\*/", L)
-      if (!in_block && starts_block) in_block <- TRUE
-      line_comment <- grepl("^\\s*\\*", L)
-      if (!in_block && !line_comment) {
-        # Strip end-of-line "//" comments, skipping any "//" inside a string
-        # literal. Stata paths routinely contain one -- a URL passed to
-        # `import delimited using "https://..."`, or a doubled Windows
-        # separator "C://project//data//w1.dta" -- and truncating there both
-        # loses the real reference AND leaves a junk fragment ("https:",
-        # "C:") that code_file_refs() then reports to the author as a
-        # missing file. See .code_strip_inline_comment().
-        if (grepl("//", L)) L <- .code_strip_inline_comment(L, "//")
-          code_text_nc <- c(code_text_nc, L)
-      }
-      if (in_block && ends_block) in_block <- FALSE
-    }
+    code_text_nc <- .code_drop_block_comments(code_text, "/\\*", "\\*/", "^\\s*\\*", strip = "//")
   } else if (lang == "Mplus") {
     # Mplus syntax comment is "!" to end of line; no block-comment syntax.
     code_text_nc <- code_text[!grepl("^\\s*!", code_text)]
@@ -1801,20 +1716,26 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # elsewhere on a line (e.g. inside a string, or as part of an expression)
     # is not a block-comment start, unlike SAS/Stata's "/*" which is recognised
     # anywhere on the line.
-    for (ln in seq_along(code_text)) {
-      L <- code_text[ln]
-      starts_block <- grepl("^\\s*%\\{\\s*$", L)
-      ends_block   <- grepl("^\\s*%\\}\\s*$", L)
-      if (!in_block && starts_block) { in_block <- TRUE; next }
-      if (in_block) { if (ends_block) in_block <- FALSE; next }
-      if (grepl("^\\s*%", L)) next   # whole-line comment
-      # Strip a trailing "%..." comment, skipping any "%" inside a string
-      # literal -- disp('100% done'), and (the case that actually loses data)
-      # a URL-encoded filename such as readtable('data/a%20b.csv'), where
-      # truncating drops the file reference entirely. See
-      # .code_strip_inline_comment().
-      code_text_nc <- c(code_text_nc, .code_strip_inline_comment(L, "%"))
+    starts_block <- grepl("^\\s*%\\{\\s*$", code_text)
+    ends_block   <- grepl("^\\s*%\\}\\s*$", code_text)
+    keep <- !grepl("^\\s*%", code_text)   # not a whole-line comment
+    if (any(starts_block)) {
+      in_block <- FALSE
+      for (ln in seq_along(code_text)) {
+        if (in_block) {
+          keep[ln] <- FALSE
+          if (ends_block[ln]) in_block <- FALSE
+        } else if (starts_block[ln]) {
+          in_block <- TRUE
+        }
+      }
     }
+    # Strip a trailing "%..." comment, skipping any "%" inside a string
+    # literal -- disp('100% done'), and (the case that actually loses data)
+    # a URL-encoded filename such as readtable('data/a%20b.csv'), where
+    # truncating drops the file reference entirely. See
+    # .code_strip_inline_comment().
+    code_text_nc <- .code_strip_inline_comments(code_text[keep], "%")
   } else {
     code_text_nc <- code_text
   }
@@ -1844,9 +1765,7 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
     # triple-quoted Python string used as a comment is a real string
     # expression, not stripped -- see code_remove_comments()'s Python branch).
     whole_line <- grepl("^\\s*#", code_text)
-    trailing <- vapply(code_text, function(L) {
-      !identical(.code_strip_inline_comment(L, "#"), L)
-    }, logical(1), USE.NAMES = FALSE)
+    trailing <- .code_strip_inline_comments(code_text, "#") != code_text
     has_comment <- whole_line | trailing
   } else if (lang == "SAS") {
     for (ln in seq_len(n)) {
@@ -1987,6 +1906,9 @@ code_line_stats <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "S
 #' @param code_text the code text for a single file
 #' @param lang the language (we only currently handle R, Python, SPSS, SAS,
 #'   Stata, Mplus, MATLAB)
+#' @param comments_removed set to TRUE when `code_text` is the result of
+#'   [code_remove_comments()] for this language, so that the comments are not
+#'   searched for a second time
 #'
 #' @returns a data frame with columns `code` and `line` (the line numbers on which library calls exist, after removing blank lines and comments)
 #' @export
@@ -2000,11 +1922,12 @@ code_line_stats <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "S
 #'   "renv::install('metacheck')"
 #' )
 #' code_library_lines(code_text, "R")
-code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB")) {
+code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
+                               comments_removed = FALSE) {
   lang <- match.arg(lang)
 
   # set up data frame
-  code_text <- code_remove_comments(code_text, lang)
+  if (!isTRUE(comments_removed)) code_text <- code_remove_comments(code_text, lang)
   df <- dplyr::tibble(
     code = code_text,
     line = seq_along(code_text)
@@ -2094,6 +2017,9 @@ code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS",
 #'
 #' @param code_text the code text for a single file
 #' @param lang the language (R, Python, SPSS, SAS, Stata, Mplus, MATLAB)
+#' @param comments_removed set to TRUE when `code_text` is the result of
+#'   [code_remove_comments()] for this language, so that the comments are not
+#'   searched for a second time
 #'
 #' @returns a data frame with columns `package`, `source` (how the package was
 #'   referenced: `library`, `require`, `requireNamespace`, `p_load`, `groundhog`,
@@ -2110,7 +2036,8 @@ code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS",
 #' )
 #' code_library_names(code_text, "R")
 code_library_names <- function(code_text,
-                               lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB")) {
+                               lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
+                               comments_removed = FALSE) {
   lang <- match.arg(lang)
   empty <- data.frame(package = character(0), source = character(0),
                       line = integer(0))
@@ -2123,7 +2050,7 @@ code_library_names <- function(code_text,
   # here as a "package".
   if (lang %in% c("SPSS", "SAS", "Stata", "Mplus", "MATLAB")) return(empty)
 
-  code_text <- code_remove_comments(code_text, lang)
+  if (!isTRUE(comments_removed)) code_text <- code_remove_comments(code_text, lang)
   if (length(code_text) == 0) return(empty)
 
   # A single record of (package, source, line); collected then row-bound.
@@ -2132,8 +2059,7 @@ code_library_names <- function(code_text,
     pkgs <- trimws(gsub("^['\"]|['\"]$", "", pkgs))   # strip quotes
     pkgs <- pkgs[nzchar(pkgs)]
     if (length(pkgs) == 0) return(invisible())
-    hits[[length(hits) + 1L]] <<- data.frame(
-      package = pkgs, source = source, line = line)
+    hits[[length(hits) + 1L]] <<- list(package = pkgs, source = source, line = line)
   }
 
   # Pull the first capture group of `regex` out of one line, applied per line so
@@ -2175,6 +2101,10 @@ code_library_names <- function(code_text,
   maybe <- if (lang == "R") grepl("library|require|p_load|install|::", code_text, useBytes = TRUE) else
     grepl("^\\s*(?:from|import)\\s", code_text, perl = TRUE, useBytes = TRUE)
 
+  # groundhog.library("library(a); library(b)", date) holds code in a string;
+  # in any other file, a call named inside a string is text, not a call:
+  # message("please run library(x) first"), and the XPath "ancestor::sec"
+  code_in_strings <- any(grepl("groundhog.library", code_text, fixed = TRUE))
   for (ln in which(maybe)) {
     L <- code_text[ln]
 
@@ -2197,13 +2127,17 @@ code_library_names <- function(code_text,
       # date) was read as library(c), so a package called "c" was installed.
       # It has its own search, below this loop.
       for (fn in c("library", "require", "requireNamespace")) {
-        m <- gregexpr(sprintf("(?<![\\w.])%s\\s*\\(\\s*([A-Za-z0-9._'\"]+)([^)]*)", fn),
+        m <- gregexpr(sprintf("(?<![\\w.])%s\\s*\\(\\s*(?:package\\s*=\\s*)?([A-Za-z0-9._'\"]+)([^)]*)", fn),
                       L, perl = TRUE)
         g <- regmatches(L, m)[[1]]
-        for (call in g) {
+        for (k in seq_along(g)) {
+          call <- g[k]
+          if (!code_in_strings && .code_pos_in_string(L, m[[1]][k])) next
           parts <- regmatches(call, regexec(
-            sprintf("^%s\\s*\\(\\s*([A-Za-z0-9._'\"]+)(.*)$", fn), call,
+            sprintf("^%s\\s*\\(\\s*(?:package\\s*=\\s*)?([A-Za-z0-9._'\"]+)(.*)$", fn), call,
             perl = TRUE))[[1]]
+          # another named argument comes first: library(help = dplyr)
+          if (grepl("^\\s*=(?!=)", parts[3], perl = TRUE)) next
           bare_is_name <- fn != "requireNamespace" &&
             !grepl(char_only, parts[3], perl = TRUE)
           add(arg_packages(parts[2], bare_is_name), fn, ln)
@@ -2227,16 +2161,6 @@ code_library_names <- function(code_text,
       # pacman::p_load(a, b, c) — one or more comma-separated packages. With
       # character.only = TRUE, or given as p_load(char = pkgs), the arguments
       # are variables instead.
-      pl <- cap("\\bp_load\\s*\\(([^)]*)\\)", L, 1)
-      if (!is.na(pl)) {
-        args <- strsplit(pl, "\\s*,\\s*")[[1]]
-        chr <- grepl("^\\s*char\\s*=", args)
-        args[chr] <- sub("^\\s*char\\s*=\\s*", "", args[chr])
-        bare_is_name <- !any(chr) && !grepl(char_only, pl, perl = TRUE)
-        args <- args[!grepl("=", args)]   # other named arguments
-        add(unlist(lapply(args, arg_packages, bare_is_name = bare_is_name)),
-            "p_load", ln)
-      }
       # install.packages("x") / renv::install("x") / BiocManager::install("x"):
       # the first argument, a name or c(...) of names. It is always evaluated,
       # so a bare word there is a variable.
@@ -2250,8 +2174,11 @@ code_library_names <- function(code_text,
       }
       # pkg::fun / pkg:::fun namespace-qualified calls (all on the line), but not
       # the source in groundhog.library("github::user/repo", date)
-      ns <- regmatches(L, gregexpr("\\b(?!(?:github|gitlab)::[\\w.-]+/)([A-Za-z][A-Za-z0-9._]*):{2,3}", L,
-                                   perl = TRUE))[[1]]
+      ns_at <- gregexpr("\\b(?!(?:github|gitlab)::[\\w.-]+/)([A-Za-z][A-Za-z0-9._]*):{2,3}", L, perl = TRUE)
+      ns <- regmatches(L, ns_at)[[1]]
+      # not inside a string: "std::vector", "see dplyr::filter"
+      if (length(ns) > 0 && !code_in_strings)
+        ns <- ns[!vapply(ns_at[[1]], function(p) .code_pos_in_string(L, p), logical(1))]
       if (length(ns) > 0) add(sub(":{2,3}$", "", ns), "namespace", ln)
 
     } else if (lang == "Python") {
@@ -2260,6 +2187,8 @@ code_library_names <- function(code_text,
       if (!is.na(fr)) add(sub("\\..*$", "", fr), "import", ln)
       # import a, b.c as d  ->  top-level a, b (drop "as alias" and submodules)
       im <- cap("^\\s*import\\s+(.+)$", L, 1)
+      # import os; import json: the statements after the first one too
+      if (!is.na(im)) im <- sub(";.*$", "", gsub(";\\s*import\\s+", ", ", im))
       if (!is.na(im)) {
         parts <- strsplit(im, "\\s*,\\s*")[[1]]
         top <- sub("\\..*$", "", sub("\\s+as\\s+.*$", "", trimws(parts)))
@@ -2274,6 +2203,23 @@ code_library_names <- function(code_text,
   # the argument is a piece of code, which the library() search above has read.
   if (lang == "R") {
     joined <- paste(code_text, collapse = "\n")
+    # pacman::p_load(a, b, c): one or more packages, which may run over several
+    # lines. With character.only = TRUE, or given as p_load(char = pkgs), the
+    # arguments are variables instead.
+    m <- gregexpr("\\bp_load\\s*\\([^)]*\\)", joined, perl = TRUE)
+    calls <- regmatches(joined, m)[[1]]
+    nl_at <- gregexpr("\n", joined, fixed = TRUE)[[1]]
+    nl_at <- nl_at[nl_at > 0]
+    for (i in seq_along(calls)) {
+      pl <- sub("(?s)^p_load\\s*\\((.*)\\)$", "\\1", calls[i], perl = TRUE)
+      args <- strsplit(trimws(pl), "\\s*,\\s*")[[1]]
+      chr <- grepl("^\\s*char\\s*=", args)
+      args[chr] <- sub("^\\s*char\\s*=\\s*", "", args[chr])
+      bare_is_name <- !any(chr) && !grepl(char_only, pl, perl = TRUE)
+      args <- args[!grepl("=", args)]   # other named arguments
+      add(unlist(lapply(args, arg_packages, bare_is_name = bare_is_name)), "p_load",
+          findInterval(m[[1]][i], nl_at) + 1L)
+    }
     m <- gregexpr("(?<![\\w.])groundhog\\.library\\s*\\(\\s*(?:pkg\\s*=\\s*)?(?:c\\s*\\([^)]*\\)|[^,)]+)",
                   joined, perl = TRUE)
     calls <- regmatches(joined, m)[[1]]
@@ -2314,7 +2260,11 @@ code_library_names <- function(code_text,
   }
 
   if (length(hits) == 0) return(empty)
-  out <- dplyr::bind_rows(hits)
+  # one data frame for all hits, not one for every hit
+  n_each <- lengths(lapply(hits, `[[`, "package"))
+  out <- data.frame(package = unlist(lapply(hits, `[[`, "package")),
+                    source = rep(vapply(hits, `[[`, character(1), "source"), n_each),
+                    line = rep(vapply(hits, function(h) as.integer(h$line), integer(1)), n_each))
   # Drop non-identifier captures (e.g. a stray operator) and de-duplicate.
   out <- out[grepl("^[A-Za-z][A-Za-z0-9._]*$", out$package), , drop = FALSE]
   unique(out)
@@ -2798,6 +2748,8 @@ code_packages <- function(packages) {
 .code_pin_dates <- function(code_text) {
   empty <- data.frame(mechanism = character(0), date = character(0))
   if (!length(code_text)) return(empty)
+  # only these two calls are searched for below
+  if (!any(grepl("groundhog|checkpoint", code_text, useBytes = TRUE))) return(empty)
   bad <- !validUTF8(code_text)
   code_text[bad] <- iconv(code_text[bad], "latin1", "UTF-8", sub = "")
   code_text <- code_remove_comments(code_text, "R")
@@ -3097,7 +3049,7 @@ code_packages <- function(packages) {
   # a name as a regular expression, each placeholder any text
   to_re <- function(x) {
     lit <- regmatches(x, gregexpr(ph, x, perl = TRUE), invert = TRUE)[[1]]
-    paste0("^", paste(.repro_sw_escape(lit), collapse = ".+"), "$")
+    paste0("^", paste(.regex_escape(lit), collapse = ".+"), "$")
   }
   # a name with each placeholder as one letter, to be matched by a pattern
   skel <- function(x) gsub(ph, "x", x, perl = TRUE)
@@ -3167,6 +3119,9 @@ code_packages <- function(packages) {
 #'   Python, MATLAB, Stata and SAS (see `.code_write_regex()`), so that
 #'   `code_check` does not report a file a script of the deposit makes as
 #'   missing (#648)
+#' @param comments_removed set to TRUE when `code_text` is the result of
+#'   [code_remove_comments()] for this language, so that the comments are not
+#'   searched for a second time
 #'
 #' @returns a vector of files that are referenced in the code
 #' @export
@@ -3181,9 +3136,10 @@ code_packages <- function(packages) {
 #'
 code_file_refs <- function(code_text,
                            lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
-                           include_writes = FALSE, writes_only = FALSE) {
+                           include_writes = FALSE, writes_only = FALSE,
+                           comments_removed = FALSE) {
   lang <- match.arg(lang)
-  code_text <- code_remove_comments(code_text, lang)
+  if (!isTRUE(comments_removed)) code_text <- code_remove_comments(code_text, lang)
   # Python's open() and MATLAB's fopen() are reading calls below, but with a
   # writing mode they create the file, and Mplus's SAVEDATA names a file the
   # model writes: outputs, left out unless writes are asked for
@@ -3257,11 +3213,11 @@ code_file_refs <- function(code_text,
              "GET\\s+SAS\\s+DATA") |>
       paste(collapse = "|") |>
       paste0("\\b(", x = _, ")\\s*="),
-    Stata = "\\b(use|import\\s+delimited|insheet|merge|append)\\b",
+    Stata = "\\b(use|import\\s+[a-z0-9]+|insheet|merge|append|joinby|cross)\\b",
     # Mplus's DATA: command names its input file with "FILE = ...;" (seen
     # verbatim in every real corpus file's INPUT INSTRUCTIONS, e.g.
     # `FILE = "model_admir_child_....dat";`).
-    Mplus = "\\bFILE\\s*=",
+    Mplus = "\\bFILE\\s*(=|IS\\b)",
     # MATLAB's common data-reading functions, plus low-level fopen() and the
     # script/function-calling `run` -- MATLAB has no source()-equivalent for
     # code (a .m on the path is just called by name, no explicit "load this
@@ -3306,6 +3262,12 @@ code_file_refs <- function(code_text,
   if (lang %in% c("R", "Python"))
     load_lines <- c(load_lines, .code_open_calls(code_text, grepl_load)$calls)
 
+  # The quoted value of an argument that never names a file:
+  # na.strings = "N.A" and sheet = "Sheet.1" were listed as files
+  if (lang %in% c("R", "Python"))
+    load_lines <- gsub(paste0("\\b(?:na|na\\.strings|na_values|sheet|sheet_name|range|sep|dec|delim|delimiter|quote|",
+                              "encoding|fileEncoding|col_types|colClasses|comment|comment\\.char|cmd|text)",
+                              "\\s*=\\s*(['\"])[^'\"]*\\1"), "", load_lines, perl = TRUE)
   # Quoted filenames
   quoted_filename_pattern <- "(['\"])(?!\\.\\1)[^'\"]+\\.[A-Za-z0-9]{1,8}(?:\\.[A-Za-z0-9]{1,8})*\\1"
 
@@ -3348,13 +3310,20 @@ code_file_refs <- function(code_text,
       list(regex = "GET\\s+DATA.*?/FILE\\s*=\\s*([^\\s]+)", group = 1)
     ),
     Stata = list(
-      list(regex = "^\\s*use\\s+([^,\\s]+)", group = 1),
-      list(regex = "import\\s+delimited\\s+using\\s+([^,\\s]+)", group = 1),
-      list(regex = "insheet\\s+using\\s+([^,\\s]+)", group = 1),
-      list(regex = "merge\\b.*?using\\s+([^,\\s]+)", group = 1),
-      list(regex = "append\\b.*?using\\s+([^,\\s]+)", group = 1)
+      # `use` may name variables first (use id age using big.dta); a name in
+      # double quotes may hold spaces; Stata adds .dta to a name without an
+      # extension (`dta`)
+      list(regex = "^\\s*use\\s+(?:.*?\\busing\\s+)?(\"[^\"]+\"|[^,\\s]+)", group = 1, dta = TRUE),
+      list(regex = "import\\s+[a-z0-9]+\\s+(?:.*?\\busing\\s+)?(\"[^\"]+\"|[^,\\s]+)", group = 1),
+      list(regex = "insheet\\s+using\\s+(\"[^\"]+\"|[^,\\s]+)", group = 1),
+      list(regex = "(?:merge|append|joinby|cross)\\b.*?using\\s+(\"[^\"]+\"|[^,\\s]+)", group = 1, dta = TRUE)
     ),
-    Mplus = list() # FILE = "..." is always quoted; quoted-filename pattern suffices
+    # FILE IS ex3.1.dat; and FILE = ex3.1.dat; without quotes, as in the Mplus
+    # user's guide; only a name with an extension, so that a TITLE saying
+    # "this file is ..." gives nothing
+    Mplus = list(
+      list(regex = "FILE\\s*(?:=|IS)\\s*([^\\s;'\"]+\\.[A-Za-z0-9]{1,8})\\s*;", group = 1)
+    )
   )
   # the files Stata and SAS write, named without quotes (#648)
   if (isTRUE(writes_only)) lang_unquoted_captures <- list(
@@ -3388,12 +3357,16 @@ code_file_refs <- function(code_text,
     reg <- regmatches(unquoted_lines, m)
     if (length(reg) > 0) {
       vals <- vapply(reg, function(x) if (length(x) >= cap$group + 1) x[cap$group + 1] else NA_character_, character(1))
+      vals <- sub("^([\"'])(.*)\\1$", "\\2", vals)
+      if (isTRUE(cap$dta)) {
+        # not a name that ends in a macro: `file' and $file hold the extension
+        add_dta <- !is.na(vals) & !grepl("\\.[A-Za-z0-9]{1,8}$", vals) & !grepl("[`$'][^/]*$", vals)
+        vals[add_dta] <- paste0(vals[add_dta], ".dta")
+      }
       extra <- c(extra, vals)
     }
   }
-  extra <- extra[!is.na(extra)] |>
-    gsub("^[\"']", "", x = _) |>
-    gsub("[\"']$", "", x = _)
+  extra <- extra[!is.na(extra)]
   loaded_file <- c(loaded_file, extra) |> unique()
 
   return(loaded_file)

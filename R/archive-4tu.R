@@ -43,7 +43,7 @@
 researchdata4tu_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("data\\.4tu\\.nl|10\\.4121/", href, ignore.case = TRUE))
 
   fourtu_bare_regex <- paste0(
@@ -78,25 +78,6 @@ researchdata4tu_links <- function(paper) {
 #'   note at the top of this file)
 #' @keywords internal
 .researchdata4tu_id <- function(researchdata4tu_url) {
-  if (length(researchdata4tu_url) == 0) {
-    return(character(0))
-  }
-
-  if (length(researchdata4tu_url) > 1) {
-    return(vapply(researchdata4tu_url, .researchdata4tu_id, character(1), USE.NAMES = FALSE))
-  }
-
-  # handle single researchdata4tu_url ----
-  researchdata4tu_url <- trimws(as.character(researchdata4tu_url))
-
-  if (is.na(researchdata4tu_url) || !nzchar(researchdata4tu_url)) {
-    return(NA_character_)
-  }
-
-  if (grepl("^[0-9]+$", researchdata4tu_url)) {
-    return(researchdata4tu_url)
-  }
-
   # A DOI's numeric segment is the article id (see note at top of file); the
   # version suffix is dropped, matching .figshare_id()'s treatment of
   # Figshare's identical ".v<n>" suffix. Some DOIs have no numeric id at all,
@@ -110,6 +91,8 @@ researchdata4tu_links <- function(paper) {
   # be the short form ("articles/_/<id>/<version>") or name any item type
   # ("articles/software/<title>/<id>"); only "dataset" gave an id (U156).
   patterns <- c(
+    # a bare id
+    "^([0-9]+)$",
     "10\\.4121/uuid:([0-9a-f-]{36})",
     "10\\.4121/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     "^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
@@ -118,15 +101,7 @@ researchdata4tu_links <- function(paper) {
     "data\\.4tu\\.nl/articles/(?:_/|[^/]+/[^/]+/)?([0-9]+)"
   )
 
-  for (pattern in patterns) {
-    match <- regexec(pattern, researchdata4tu_url, perl = TRUE, ignore.case = TRUE)
-    groups <- regmatches(researchdata4tu_url, match)[[1]]
-    if (length(groups) >= 2) {
-      return(groups[[2]])
-    }
-  }
-
-  return(NA_character_)
+  .id_from_patterns(researchdata4tu_url, patterns)
 }
 
 # A uuid from a "uuid:"-labelled DOI is NOT an id data.4tu.nl's
@@ -187,6 +162,8 @@ researchdata4tu_links <- function(paper) {
 #'   API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -196,18 +173,6 @@ researchdata4tu_links <- function(paper) {
 #' }
 researchdata4tu_info <- function(researchdata4tu_url, id_col = 1, pb = NULL,
                                  cache = FALSE) {
-  # As the other *_info() functions: a table keeps its columns, a vector is
-  # de-duplicated without NAs (it kept only the id column, and c(id, NA)
-  # stopped, U33)
-  if (is.data.frame(researchdata4tu_url)) {
-    table <- researchdata4tu_url
-    table$researchdata4tu_url <- table[[id_col]]
-    table$researchdata4tu_id <- NULL
-  } else {
-    table <- data.frame(researchdata4tu_url = unique(researchdata4tu_url) |>
-                          stats::na.omit())
-  }
-
   # figshare_info() resolves ids via .figshare_id(), which only recognises
   # figshare.com/10.6084 patterns -- a 10.4121 DOI (4TU's own prefix) would
   # never match it, so calling that function directly here would silently
@@ -230,67 +195,49 @@ researchdata4tu_info <- function(researchdata4tu_url, id_col = 1, pb = NULL,
     on.exit(pb$terminate())
   }
 
-  ids <- data.frame(
-    researchdata4tu_url = table$researchdata4tu_url,
-    researchdata4tu_id  = .researchdata4tu_id(table$researchdata4tu_url)
-  ) |> unique()
-  ids <- ids[!is.na(ids$researchdata4tu_url), , drop = FALSE]
+  # .figshare_info() sends the token figshare_pat() returns; data.4tu.nl must
+  # get the 4TU token, never the Figshare one (as in
+  # researchdata4tu_file_download())
+  old_pat <- options(metacheck.figshare.pat = .researchdata4tu_pat())
+  on.exit(options(old_pat), add = TRUE)
 
   # A uuid from a "uuid:" DOI is not what v2/articles/<id> accepts, while a
   # bare uuid is -- see .researchdata4tu_resolve_uuid()'s header comment
-  # (issue #431). Only the former is resolved, BEFORE dedup/lookup below so
-  # every downstream join and cache key sees the real numeric id, matching
-  # what .figshare_info() will actually query.
-  is_uuid <- grepl("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-                   ids$researchdata4tu_id, ignore.case = TRUE) &
-    grepl("uuid:", ids$researchdata4tu_url, ignore.case = TRUE)
-  if (any(is_uuid)) {
-    resolved <- vapply(ids$researchdata4tu_id[is_uuid], .researchdata4tu_resolve_uuid, character(1))
-    ids$researchdata4tu_id[is_uuid] <- resolved
+  # (issue #431). Only the former is resolved, BEFORE dedup/lookup so every
+  # downstream join and cache key sees the real numeric id, matching what
+  # .figshare_info() will actually query.
+  resolve_uuids <- function(ids) {
+    is_uuid <- grepl("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                     ids$researchdata4tu_id, ignore.case = TRUE) &
+      grepl("uuid:", ids$researchdata4tu_url, ignore.case = TRUE)
+    if (any(is_uuid)) {
+      resolved <- vapply(ids$researchdata4tu_id[is_uuid], .researchdata4tu_resolve_uuid, character(1))
+      ids$researchdata4tu_id[is_uuid] <- resolved
+    }
+    ids
   }
 
-  valid_ids <- unique(stats::na.omit(ids$researchdata4tu_id))
-
-  if (length(valid_ids) == 0) {
-    ("No valid 4TU.ResearchData links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "researchdata4tu_url"))
-  }
-
-  paste0(
-    "Starting 4TU.ResearchData retrieval for ",
-    length(valid_ids), " article",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
+  # As the other *_info() functions: a table keeps its columns, a vector is
+  # de-duplicated without NAs (it kept only the id column, and c(id, NA)
+  # stopped, U33).
   # Same cache namespace/key scheme as figshare_info() itself (host + id),
   # since this calls the same underlying worker against the same host --
   # sharing entries with a direct figshare_info(host = "data.4tu.nl") call
   # is correct, not incidental.
-  id_info <- lapply(valid_ids, \(id) {
-    ckey <- paste("data.4tu.nl", id)
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("figshare", ckey, need = "related") else NULL
-    if (!is.null(cached)) return(cached)
-    result <- .figshare_info(id, host = "data.4tu.nl", pb = pb)
-    if (isTRUE(cache) && .repo_info_ok(result))
-      .repo_info_cache_put("figshare", ckey, result)
-    result
-  })
-  info <- do.call(dplyr::bind_rows, id_info)
-  names(info)[names(info) == "figshare_id"] <- "researchdata4tu_id"
-
-  data <- table |>
-    dplyr::left_join(ids, by = "researchdata4tu_url") |>
-    dplyr::left_join(info, by = "researchdata4tu_id", suffix = c("", ".researchdata4tu"))
-
-  paste0("...4TU.ResearchData retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  data
+  .repo_info_table(
+    researchdata4tu_url, id_col, url_col = "researchdata4tu_url",
+    id_name = "researchdata4tu_id", id_fun = .researchdata4tu_id,
+    fetch = function(id, pb) .figshare_info(id, host = "data.4tu.nl", pb = pb),
+    label = "4TU.ResearchData", unit = "article",
+    cache = cache, pb = pb, cache_host = "figshare", need = "related", as_text = FALSE,
+    ids_step = resolve_uuids,
+    key = function(id) paste("data.4tu.nl", id),
+    after = function(info) {
+      names(info)[names(info) == "figshare_id"] <- "researchdata4tu_id"
+      info
+    },
+    suffix = ".researchdata4tu",
+    cols = .figshare_info_cols)
 }
 
 #' Set or get a 4TU.ResearchData API token

@@ -43,7 +43,7 @@ cran_links <- function(paper) {
   none <- data.frame(paper_id = character(0), href = character(0), package = character(0),
                      repo_type = character(0), link = character(0), text_id = integer(0))
   href <- text <- NULL
-  found_href <- paper_table(paper, "url")
+  found_href <- .paper_links(paper)
   found_href <- found_href[grepl(.cran_rx, found_href$href %||% character(0), perl = TRUE), , drop = FALSE]
   in_text <- text_search(paper, .cran_rx, return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))
@@ -90,7 +90,10 @@ cran_links <- function(paper) {
 #' @returns a data frame with a row per address: `cran_url`, `package`,
 #'   `title`, `creators` (names separated by "; "), `version`,
 #'   `publication_date`, `description`, `resource_type` ("Software"), and
-#'   `error` ("unfound" when CRAN has no such package)
+#'   `error` ("unfound" when CRAN has no such package). Given a table, that
+#'   table with these columns joined to it: one row per row of the table, all
+#'   its columns kept, the addresses under the name they have in the table; a
+#'   column the table already has gets `.cran` after its name in the record
 #' @export
 #'
 #' @examples
@@ -98,13 +101,15 @@ cran_links <- function(paper) {
 #' if (online("crandb.r-pkg.org")) cran_info("https://CRAN.R-project.org/package=Reol")
 #' }
 cran_info <- function(cran_url, id_col = 1, pb = NULL, cache = FALSE) {
-  urls <- if (is.data.frame(cran_url)) cran_url[[id_col]] else cran_url
-  urls <- unique(stats::na.omit(as.character(urls)))
-  urls <- urls[nzchar(urls)]
+  # a vector or a table of links (.info_links_input())
+  input <- .info_links_input_text(cran_url, id_col, "cran_url")
+  urls <- input$valid
   if (!length(urls)) {
-    return(data.frame(cran_url = character(0), package = character(0), title = character(0),
-                      creators = character(0), version = character(0), publication_date = character(0),
-                      description = character(0), resource_type = character(0), error = character(0)))
+    empty <- data.frame(cran_url = character(0), package = character(0), title = character(0),
+                        creators = character(0), version = character(0), publication_date = character(0),
+                        description = character(0), resource_type = character(0), error = character(0))
+    if (!is.data.frame(cran_url)) return(empty)
+    return(.info_links_join(input, empty, "cran_url", ".cran"))
   }
   if (is.null(pb)) { pb <- pb(NA, "(:spin) :what"); on.exit(pb$terminate()) }
   rows <- lapply(urls, function(u) {
@@ -129,5 +134,7 @@ cran_info <- function(cran_url, id_col = 1, pb = NULL, cache = FALSE) {
     if (isTRUE(cache) && .repo_info_ok(obj)) .repo_info_cache_put("cran", u, obj)
     obj
   })
-  dplyr::bind_rows(rows)
+  # the records joined to the links as given, so repeated links and the
+  # other columns of a table come back
+  .info_links_join(input, dplyr::bind_rows(rows), "cran_url", ".cran")
 }

@@ -417,3 +417,117 @@ test_that("the authors' repository is judged by its last change, not its creatio
   expect_equal(own("2013-01-05")$ownership, "own_earlier_code")
   expect_equal(own(NA)$ownership, "own_earlier_code")
 })
+
+test_that(".own_citations reads both forms of a paper's citations", {
+  # Grobid's TEI: a "bibr" xref whose xref_id is the bib_id
+  old <- list(xref = data.frame(xref_id = c(2L, 0L, 5L), xref_type = c("bibr", "foot", "bibr"),
+                                text_id = c(4L, 8L, 9L)))
+  expect_equal(.own_citations(old), data.frame(bib_id = c(2L, 5L), text_id = c(4L, 9L)))
+  # bibr 12.x (bibr's JSON, publisher XML): a "bib" xref with the bib_id in target_id
+  v12 <- list(xref = data.frame(xref_id = 1:3, target_id = c(7L, 1L, NA), xref_type = c("bib", "figure", "bib"),
+                                text_id = c(4L, 8L, 9L)))
+  expect_equal(.own_citations(v12), data.frame(bib_id = 7L, text_id = 4L))
+  expect_equal(nrow(.own_citations(list(xref = NULL))), 0)
+})
+
+test_that("every preprint server is known at each place that asks (EdArXiv, SSRN)", {
+  # three lists of DOI prefixes differed: a deposit that supplements the
+  # paper's own EdArXiv preprint was called another paper's, by others
+  x <- own1(source = "text", repo_url = "https://zenodo.org/records/123", repo_type = "zenodo",
+            dep_related = c("IsSupplementTo: 10.31234/osf.io/abcde", "IsSupplementTo: 10.35542/osf.io/abcde",
+                            "IsSupplementTo: 10.1016/j.cognition.2019.01.001"),
+            context = "Data are at zenodo.")
+  expect_equal(x$ownership, c("own_this", "own_this", "others_data"))
+  # a preprint server's DOI as the link itself is a publication
+  expect_true(all(.own_preprint_link(c("https://doi.org/10.35542/osf.io/abcde", "https://doi.org/10.2139/ssrn.1234567",
+                                       "https://doi.org/10.20944/preprints202001.0001.v1"))))
+  # PsyArXiv's own site gives DOIs without "osf.io"; more preprint servers
+  expect_true(all(.own_preprint_link(c("https://doi.org/10.31234/sb2cy_v1", "https://doi.org/10.26434/chemrxiv-2024-abcde",
+                                       "https://doi.org/10.31223/X5ABCD", "https://doi.org/10.36227/techrxiv.1234567.v1",
+                                       "https://doi.org/10.7287/peerj.preprints.1234v1"))))
+  # a journal article and an OSF project are not preprints
+  expect_false(any(.own_preprint_link(c("https://doi.org/10.1016/j.cognition.2019.01.001", "https://doi.org/10.17605/OSF.IO/ABCDE"))))
+  # an OSF link whose reference gives the preprint's new form of DOI
+  expect_true(.own_preprint_link("https://osf.io/sb2cy", "Smith (2026). A study. PsyArXiv. https://doi.org/10.31234/sb2cy_v1"))
+  expect_false(.own_preprint_link("https://osf.io/sb2cy", "Smith (2026). Data. https://doi.org/10.17605/osf.io/sb2cy"))
+})
+
+test_that("a README that says it accompanies the paper counts when the first author's family name is short", {
+  # "Li", "Wu" and "Xu" are too short to look for in a repository's name; the
+  # README's own words were then passed over as well, and the repository was
+  # set aside as a tool by others
+  short <- function(fam) {
+    p <- pf
+    p$family <- fam
+    .repo_ownership(data.frame(
+      source = "text", repo_url = "https://github.com/someone/proj", repo_type = "github",
+      readme = "This repository accompanies the paper. Run pip install -r requirements.txt first.",
+      context = "See https://github.com/someone/proj."), p)$ownership
+  }
+  expect_equal(short("Smith"), "own_this")
+  expect_equal(short("Li"), "own_this")
+  expect_equal(short("Wu"), "own_this")
+})
+
+test_that("a GitHub address with capital letters in the host is read like any other", {
+  # the repository's name was not found in "https://GitHub.com/...", so the
+  # whole address, with the account's name, was searched for the author's name
+  x <- own1(source = "text", repo_type = "github", context = "Code is at the link.",
+            repo_url = c("https://github.com/smith2023/tools", "https://GitHub.com/smith2023/tools"))
+  expect_equal(x$ownership_reason[2], x$ownership_reason[1])
+  expect_equal(x$ownership[2], x$ownership[1])
+})
+
+test_that(".own_prereg_said finds a sentence that calls a link a preregistration or protocol (#747)", {
+  expect_true(.own_prereg_said("The design and analysis of this study were pre-registered (https://osf.io/abcde)."))
+  expect_true(.own_prereg_said("The study protocol can be accessed on the Open Science Framework."))
+  # data named only as the moment of registering are not shared data
+  expect_true(.own_prereg_said("The hypotheses were preregistered prior to data collection: https://osf.io/abcde."))
+  # data, code or materials shared there: a deposit
+  expect_false(.own_prereg_said("The preregistration, data and analysis code are available at https://osf.io/abcde."))
+  expect_false(.own_prereg_said("Materials and the preregistration: https://osf.io/abcde."))
+  # denied, or not about registering
+  expect_false(.own_prereg_said("This study was not preregistered; data are at https://osf.io/abcde."))
+  expect_false(.own_prereg_said("The study was not pre-registered (https://osf.io/abcde)."))
+  expect_false(.own_prereg_said("See https://osf.io/abcde."))
+  expect_false(.own_prereg_said(NA))
+})
+
+test_that(".own_preregistrations labels own OSF links that lead to no data or code (#747)", {
+  own <- data.frame(
+    paper_id = "p1", source = "text", repo_type = "osf",
+    repo_url = c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/reg03",
+                 "https://osf.io/proj4", "https://osf.io/proj5", "https://osf.io/reg06"),
+    osf_type = c("registrations", "registrations", "registrations", "nodes", "nodes", "registrations"),
+    osf_template = c("OSF Preregistration", "Open-Ended Registration", "Open-Ended Registration",
+                     NA, NA, "AsPredicted Preregistration"),
+    context = c("See https://osf.io/reg01.", "See https://osf.io/reg02.",
+                "The study was preregistered (https://osf.io/reg03).",
+                "The protocol is on https://osf.io/proj4.", "Data are on https://osf.io/proj5.",
+                "Preregistration: https://osf.io/reg06."),
+    ownership = "own_this", ownership_group = "own", ownership_reason = "x")
+  # a data file reached through the registration's parent project (reg06)
+  files <- data.frame(repo_url = c("https://osf.io/reg01", "https://osf.io/par06"),
+                      file_name = c("prereg.pdf", "data.csv"), data_type = c("text", "data"))
+  r <- .own_preregistrations(own, files, c("https://osf.io/reg06" = "https://osf.io/par06"))
+  # a dedicated template; an Open-Ended Registration the sentence calls a
+  # preregistration; a project the sentence calls a protocol
+  expect_equal(r$ownership, c("preregistration", "own_this", "preregistration",
+                              "preregistration", "own_this", "own_this"))
+  expect_equal(r$ownership_group[1], "not_data")
+  expect_equal(r$ownership_reason[c(1, 3)], unname(.own_prereg_reasons[c("template", "said")]))
+  # only the paper's own links in the text are looked at
+  o2 <- own; o2$ownership <- "others_data"
+  expect_equal(.own_preregistrations(o2, files)$ownership, o2$ownership)
+  o3 <- own; o3$source <- "reference"
+  expect_equal(.own_preregistrations(o3, files)$ownership, o3$ownership)
+})
+
+test_that(".own_not_this sets aside a preregistration, not the project the paper also links as its own (#747)", {
+  own <- data.frame(paper_id = "p1", source = "text",
+                    repo_url = c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/proj1"),
+                    ownership = c("preregistration", "preregistration", "own_this"))
+  out <- .own_not_this(own, c("https://osf.io/reg01" = "https://osf.io/proj1",
+                              "https://osf.io/reg02" = "https://osf.io/proj2"))
+  expect_setequal(out$repo_url, c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/proj2"))
+})

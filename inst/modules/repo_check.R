@@ -12,7 +12,24 @@
 #' services are not repositories, as files can be changed or deleted at any
 #' time, get no DOI, and the link stops working when the account is closed.
 #' The report advises a stable repository such as Zenodo instead. Their files are not
-#' read, and `summary_table$file_share_n` counts the links.
+#' read, and `summary_table$file_share_n` counts the links. A link that stands
+#' only in the reference list is a source the paper cites and gets no warning,
+#' unless a sentence citing that reference says data or code are available
+#' there.
+#'
+#' The supplementary files a publisher hosts with the article, which a paper
+#' read from the publisher's XML lists ([supplement_links()],
+#' [supplement_files()]), are listed in a section of their own, and counted
+#' in `summary_table$supplement_n`. A publisher's page is not a repository:
+#' the files are not counted among the repositories' files, get no advice
+#' about READMEs, zip files or file names, and do not change the traffic
+#' light. A supplementary file that is also in a repository the paper links
+#' to (the same name and size) is marked as a copy. The others that can be
+#' downloaded (a file with its own DOI, or Europe PMC's zip of the
+#' supplementary files of an article in PubMed Central) are added to `table`,
+#' so that data_check and code_check read them; all are in
+#' `supplement_files`. Wiley and SAGE refuse automatic downloads: their
+#' files are listed with the page a reader can get them from.
 #'
 #' Deposits in archives for sequence and expression data (GEO, the INSDC
 #' archives BioProject, SRA, ENA and DDBJ, and ArrayExpress; see
@@ -49,11 +66,13 @@
 #'
 #' Whose deposit is each link? The `ownership` table gives, for every
 #' repository linked in the text and (with `references = TRUE`) every deposit
-#' cited in the reference list, one of six labels: `own_this` (made by the
+#' cited in the reference list, one of seven labels: `own_this` (made by the
 #' authors for this paper), `own_earlier_data` or `own_earlier_code` (the
 #' authors' own, from earlier work), `others_data` or `others_code` (made by
-#' other people, reused here), or `not_data` (a publication such as a
-#' preprint, not a deposit), with `ownership_group` ("own", "others",
+#' other people, reused here), `not_data` (a publication such as a
+#' preprint, not a deposit), or `preregistration` (an OSF page of the paper's
+#' own that is its preregistration or protocol, see below), with
+#' `ownership_group` ("own", "others", "not_data"; a preregistration is
 #' "not_data") and the reason. It is decided without a language model, from
 #' the sentence or reference that cites the link, the paper's authors (names,
 #' ORCID iDs, affiliations), and what the deposit's own record and files say
@@ -75,7 +94,16 @@
 #' traffic light), and code_check, data_check and reproducibility_check, which
 #' read `table`, do not check them either. reproducibility_check still puts the
 #' files of theirs that the paper's code names in the folder the code runs in,
-#' as a re-analysis needs the data it re-analyses. When every linked deposit
+#' as a re-analysis needs the data it re-analyses. An OSF link of the paper's
+#' own through which no data or code file was reached is a preregistration
+#' or protocol (`preregistration`), not a deposit, when it is a registration
+#' under a preregistration template, or when the sentence that links it calls
+#' it a preregistration, registration or protocol and names no data, code or
+#' materials; it is listed in the report and set aside in the same way, and
+#' prereg_check reads it. A registration through which data or code were
+#' reached stays a deposit, whatever its template, and so does an
+#' Open-Ended Registration, which is also used to keep a fixed copy of files,
+#' unless the sentence calls it a preregistration. When every linked deposit
 #' is set aside, the traffic light is "na". A deposit that is the paper's own
 #' is counted as such when its README, title or description names the paper
 #' (its title or DOI).
@@ -151,7 +179,9 @@
 #'   goes on where the listing stopped (see [osf_info()]). A project part of
 #'   whose listing the OSF refused, also when asked again, is named there too
 #'   (`reason` "refused by the OSF" in `partial_repos`, `listing_short` TRUE
-#'   in `ownership`).
+#'   in `ownership`). A Dryad dataset or LDbase project whose host could not
+#'   list every file is named in `partial_repos` with the `reason` "listing
+#'   incomplete".
 #' @param max_file_size,max_download_size the download limits, in MB, for
 #'   ResearchBox boxes, which are listed by downloading them (defaults 100 and
 #'   500, as in data_check and code_check). With a ResearchBox API key only
@@ -193,78 +223,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   records_only <- isTRUE(getOption("metacheck.repo_check.records_only", FALSE))
 
   ## get links ----
-  if (isTRUE(local_only)) {
-    empty_links        <- dplyr::tibble(paper_id = character(), href = character(), repo_type = character())
-    osf_links_found    <- empty_links
-    github_links_found <- empty_links
-    gitlab_links_found <- empty_links
-    rb_links_found     <- empty_links
-    pa_links_found     <- empty_links
-    zenodo_links_found <- empty_links
-    dataverse_links_found <- empty_links
-    figshare_links_found <- empty_links
-    dryad_links_found <- empty_links
-    reshare_links_found <- empty_links
-    researchdata4tu_links_found <- empty_links
-    dspace7_links_found <- empty_links
-    mendeley_links_found <- empty_links
-    dataone_links_found <- empty_links
-    ldbase_links_found <- empty_links
-    ckan_links_found <- empty_links
-    seq_links_found <- empty_links
-    handle_links_found <- empty_links
-    cran_links_found <- empty_links
-    icpsr_links_found <- empty_links
-  } else {
-    osf_links_found <- osf_links(paper)
-    # exclude psychsci badges
-    if ("href" %in% names(osf_links_found)) {
-      osf_links_found <- osf_links_found |>
-        dplyr::filter(!grepl("tvyxz", href))
-    }
-    osf_links_found$repo_type    <- "osf"
-    github_links_found <- github_links(paper)
-    github_links_found$repo_type <- "github"
-    gitlab_links_found <- gitlab_links(paper)
-    gitlab_links_found$repo_type <- "gitlab"
-    rb_links_found     <- rbox_links(paper)
-    rb_links_found$repo_type     <- "researchbox"
-    pa_links_found     <- dspace_links(paper)
-    pa_links_found$repo_type     <- "dspace"
-    dspace7_links_found <- dspace7_links(paper)
-    dspace7_links_found$repo_type <- "dspace7"
-    zenodo_links_found <- invenio_links(paper)  # Zenodo and the other Invenio installations (#636)
-    zenodo_links_found$repo_type <- "zenodo"
-    dataverse_links_found <- dataverse_links(paper)
-    dataverse_links_found$repo_type <- "dataverse"
-    figshare_links_found <- figshare_links(paper)
-    figshare_links_found$repo_type <- "figshare"
-    dryad_links_found <- dryad_links(paper)
-    dryad_links_found$repo_type <- "dryad"
-    reshare_links_found <- eprints_links(paper)  # ReShare and the other EPrints repositories (#637)
-    reshare_links_found$repo_type <- "reshare"
-    researchdata4tu_links_found <- researchdata4tu_links(paper)
-    researchdata4tu_links_found$repo_type <- "researchdata4tu"
-    mendeley_links_found <- mendeley_links(paper)
-    mendeley_links_found$repo_type <- "mendeley"
-    dataone_links_found <- dataone_links(paper)
-    dataone_links_found$repo_type <- "dataone"
-    ldbase_links_found <- ldbase_links(paper)
-    ldbase_links_found$repo_type <- "ldbase"
-    ckan_links_found <- ckan_links(paper)  # CKAN data portals (#637)
-    ckan_links_found$repo_type <- "ckan"
-    # GEO, the INSDC archives (BioProject, SRA, ENA, DDBJ) and ArrayExpress,
-    # mostly named by accession number (#660); each row names its archive
-    seq_links_found <- tryCatch(seq_archive_links(paper), error = \(e) empty_links)
-    # a deposit cited by its Handle (hdl.handle.net/...), as the address the
-    # Handle leads to, when that is a repository read here (#660, #466)
-    handle_links_found <- tryCatch(handle_links(paper), error = \(e) empty_links)
-    # R packages on CRAN, the paper's own or ones it uses (#478, #660)
-    cran_links_found <- tryCatch(cran_links(paper), error = \(e) empty_links)
-    # replication packages at ICPSR and openICPSR, with the AEA Data and Code
-    # Repository (economics journals)
-    icpsr_links_found <- tryCatch(icpsr_links(paper), error = \(e) empty_links)
-  }
+  # one table of links per repository, from the finders the package lists
+  # in one place (.repository_links(), R/repository-links.R), which
+  # open_practices uses too
+  found_links <- if (isTRUE(local_only)) list() else .repository_links(paper)
 
   ## links to file-sharing services (#660) ----
   # Google Drive, Dropbox, OneDrive and the like are not repositories: every
@@ -274,6 +236,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (!is.data.frame(file_share) || !nrow(file_share))
     file_share <- data.frame(paper_id = character(0), href = character(0), service = character(0))
   if (!"paper_id" %in% names(file_share)) file_share$paper_id <- rep(paper_id(paper)[1] %||% NA_character_, nrow(file_share))
+  # a link that stands only in the reference list, as a source the paper
+  # cites, is not where the paper shares its data or code (#747)
+  if (nrow(file_share))
+    file_share <- file_share[!.file_share_cited_only(paper, file_share), , drop = FALSE]
   n_file_share <- nrow(file_share)
   report_file_share <- NULL
   summary_file_share <- NULL
@@ -297,26 +263,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   ## organise repos in a table
   cols <- c("paper_id", "href", "repo_type")
   repos <- dplyr::bind_rows(
-    osf_links_found[, cols],
-    github_links_found[, cols],
-    gitlab_links_found[, cols],
-    rb_links_found[, cols],
-    pa_links_found[, cols],
-    zenodo_links_found[, cols],
-    dataverse_links_found[, cols],
-    figshare_links_found[, cols],
-    dryad_links_found[, cols],
-    reshare_links_found[, cols],
-    researchdata4tu_links_found[, cols],
-    dspace7_links_found[, cols],
-    mendeley_links_found[, cols],
-    dataone_links_found[, cols],
-    ldbase_links_found[, cols],
-    ckan_links_found[, cols],
-    seq_links_found[, cols],
-    handle_links_found[, cols],
-    cran_links_found[, cols],
-    icpsr_links_found[, cols]
+    dplyr::tibble(paper_id = character(), href = character(), repo_type = character()),
+    # without the finders' names, which bind_rows() would read as columns
+    unname(lapply(found_links, \(x) x[, cols]))
   ) |> dplyr::distinct()
   names(repos)[2] <- "repo_url"
   # The punctuation that ends a sentence is not part of an address: taken along
@@ -326,8 +275,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   repos <- dplyr::distinct(repos)
   # Damage from reading the PDF: a link in a security wrapper, two links run
   # together, a home page alone, a link cut inside a name beside its longer
-  # form (.repo_links_tidy(), R/repo-link-versions.R, #634).
-  repos <- .repo_links_tidy(repos, paper)
+  # form (.repo_links_tidy(), R/repo-link-versions.R, #634). A repository
+  # named in a sentence without a link (the registry finder, #755) stands
+  # under its home page, which the tidying would take for no repository.
+  is_reg <- repos$repo_type %in% "registry"
+  repos <- dplyr::bind_rows(.repo_links_tidy(repos[!is_reg, , drop = FALSE], paper), repos[is_reg, , drop = FALSE])
   # A link that a space split, with the rest after it in the text, is
   # replaced by the joined form when only that form exists
   # (.repo_links_joined(), R/repo-link-versions.R).
@@ -445,6 +397,27 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     }
   }
 
+  ## the publisher's supplementary files ----
+  # A publisher's XML lists the files the publisher hosts with the article
+  # (the paper's `supplement` table; R/publisher-supplements.R). They are the
+  # authors' own files for this paper, shared outside a repository. They go
+  # through the listing below as one more place with files (`repo_type`
+  # "supplement", its address the article's DOI link), so that they are
+  # classified like other files (data, code, a zip's contents), and are taken
+  # out again before anything is counted or judged (see "the publisher's
+  # supplementary files: listed apart"): a publisher's page is not a
+  # repository, and gets no advice about READMEs, zip files or file names.
+  # Added after the ownership step, which is about deposits. A paper read
+  # from a PDF has no such table.
+  supp_files_tbl <- if (isTRUE(local_only)) NULL else
+    tryCatch(supplement_files(paper, cache = cache), error = \(e) NULL)
+  if (is.data.frame(supp_files_tbl) && nrow(supp_files_tbl)) {
+    add <- unique(data.frame(paper_id = supp_files_tbl$paper_id, repo_url = supp_files_tbl$repo_url,
+                             repo_type = "supplement", repo_error = NA_character_))
+    add <- add[!paste(add$paper_id, add$repo_url) %in% paste(repos$paper_id, repos$repo_url), , drop = FALSE]
+    if (nrow(add)) repos <- dplyr::bind_rows(repos, add)
+  }
+
   # each DSpace and EPrints record's own type, by repo_url, from the requests
   # below: a publication there is not a deposit (#637; see "Publications")
   repo_record_type <- character(0)
@@ -459,6 +432,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # every other unreachable-repo case in this module uses, e.g. a private
   # OSF project) rather than left silently indistinguishable from "no
   # Figshare link found at all" or from a merely malformed/broken url.
+  figshare_links_found <- found_links[["figshare"]]
   if ("figshare_unsupported" %in% names(figshare_links_found) &&
       any(figshare_links_found$figshare_unsupported %in% TRUE)) {
     unsupported_urls <- figshare_links_found$href[figshare_links_found$figshare_unsupported %in% TRUE]
@@ -513,6 +487,19 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     repo_error
   }
 
+  # For a platform's tryCatch(): a failure anywhere in its block stops it
+  # before its links are flagged, so every link of the platform that has no
+  # reason yet gets the error's message; otherwise the link would look like
+  # an empty repository. A reason already recorded is kept.
+  fail_links <- function(urls) function(e) {
+    fill <- repos$repo_url %in% urls & is.na(repos$repo_error)
+    repos$repo_error[fill] <<- conditionMessage(e)
+  }
+
+  # The files of a platform's records as rows of the file table are made by
+  # .repo_standard_files() (R/repo-files.R), which knows each platform's
+  # own listing.
+
   ## OSF ----
   osf_urls <- repos |>
     dplyr::filter(repo_type == "osf") |>
@@ -565,6 +552,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # OSF projects part of whose listing the OSF refused, also when asked
   # again (`listing_short`, see osf_info(); #681)
   osf_short_urls <- character(0)
+  # Dryad datasets and LDbase projects whose host could not list every file
+  # (`files_incomplete`, see dryad_info() and ldbase_info())
+  host_short_urls <- character(0)
   # The links whose listing holds whole storages: the linked item is a
   # project, component or registration (not a single file or folder), listed
   # with its contents and in full. Only their files count towards a storage's
@@ -650,7 +640,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         # registered from (the real, reusable location), not the registration
         # URL the manuscript happened to cite.
         file_repo_url <- osf_file_list$repo_name
-        remapped <- reg_url_to_parent[file_repo_url]
+        remapped <- unname(reg_url_to_parent[file_repo_url])
         has_parent <- !is.na(remapped)
         file_repo_url[has_parent] <- remapped[has_parent]
 
@@ -727,6 +717,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         fill <- !is.na(hit) & is.na(repos$repo_error)
         repos$repo_error[fill] <- why[hit[fill]]
       }
+      # which paper links which OSF address, before the registrations are
+      # removed: the project a registration was made from belongs to the
+      # paper that links the registration
+      osf_linked <- unique(repos[repos$repo_type %in% "osf", c("paper_id", "repo_url"), drop = FALSE])
       osf_to_remove <- osf_info |>
         dplyr::filter(!is.na(osf_type),
                       !osf_type %in% c("nodes", "files", "private", osf_failed_types)) |>
@@ -876,63 +870,42 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       # reg_url_to_parent remapping above) is a milder note than one with no
       # files anywhere: the content is not actually lost, just its permanent
       # (parent-project) home is inaccessible.
-      if (length(parent_urls_all) > 0) {
-        missing_parent_rows <- setdiff(parent_urls_all, repos$repo_url)
-        if (length(missing_parent_rows) > 0) {
-          has_files <- missing_parent_rows %in% osf_files_df$repo_url
-          repo_err <- rep(NA_character_, length(missing_parent_rows))
-          is_closed <- missing_parent_rows %in% closed_parent_urls
-          # For the "files mirrored" case the report needs to name WHICH
-          # registration the files actually came from (reg_url_to_parent is
-          # keyed the other way round: registration URL -> parent URL), so
-          # invert it and fold the registration URL(s) into the error string
-          # itself — `repos` has no spare column to carry it separately
-          # without rippling into repo_tbl/summary_table construction below.
-          reg_for_parent <- vapply(missing_parent_rows, function(p) {
-            regs <- names(reg_url_to_parent)[reg_url_to_parent == p]
-            paste(regs, collapse = ", ")
-          }, character(1))
-          repo_err[is_closed & has_files]  <- paste0(
+      if (length(reg_url_to_parent) > 0) {
+        via <- dplyr::inner_join(
+          osf_linked,
+          data.frame(repo_url = names(reg_url_to_parent), parent = unname(reg_url_to_parent)),
+          by = "repo_url", relationship = "many-to-many")
+        via <- via[!paste(via$paper_id, via$parent) %in% paste(repos$paper_id, repos$repo_url), , drop = FALSE]
+        if (nrow(via) > 0) {
+          # the registration(s) each paper's files came from, for the report
+          regs <- tapply(via$repo_url, paste(via$paper_id, via$parent), paste, collapse = ", ")
+          new <- unique(via[, c("paper_id", "parent")])
+          has_files <- new$parent %in% osf_files_df$repo_url
+          is_closed <- new$parent %in% closed_parent_urls
+          repo_err <- rep(NA_character_, nrow(new))
+          repo_err[is_closed & has_files] <- paste0(
             "closed registration source (files retrieved from registration: ",
-            reg_for_parent[is_closed & has_files], ")")
+            regs[paste(new$paper_id, new$parent)][is_closed & has_files], ")")
           repo_err[is_closed & !has_files] <- "closed registration source"
           repos <- dplyr::bind_rows(
             repos,
-            data.frame(
-              paper_id = osf_paper_id,
-              repo_url = missing_parent_rows,
-              repo_type = "osf",
-              repo_error = repo_err
-            )
-          )
+            data.frame(paper_id = new$paper_id, repo_url = new$parent,
+                       repo_type = "osf", repo_error = repo_err))
         }
       }
 
       # Registrations with no `parent` at all (should not normally happen):
       # their files were left keyed to the registration's own URL above, so
-      # give that URL back a repos row rather than losing it to the removal
-      # filter above with nowhere for its files to land.
-      orphan_reg_urls <- setdiff(
-        unique(osf_files_df$repo_url[osf_files_df$repo_url %in% osf_urls]),
-        repos$repo_url)
-      if (length(orphan_reg_urls) > 0) {
+      # give that URL back a repos row, for each paper that links it.
+      orphan <- osf_linked[osf_linked$repo_url %in% osf_files_df$repo_url, , drop = FALSE]
+      orphan <- orphan[!paste(orphan$paper_id, orphan$repo_url) %in% paste(repos$paper_id, repos$repo_url), , drop = FALSE]
+      if (nrow(orphan) > 0) {
         repos <- dplyr::bind_rows(
           repos,
-          data.frame(paper_id = osf_paper_id, repo_url = orphan_reg_urls,
-                    repo_type = "osf", repo_error = NA_character_)
-        )
+          data.frame(paper_id = orphan$paper_id, repo_url = orphan$repo_url,
+                     repo_type = "osf", repo_error = NA_character_))
       }
-    }, error = \(e) {
-      # A failure anywhere in this block (network error, auth failure, rate
-      # limit, ...) aborts before any OSF url below it gets a chance to be
-      # flagged, so on error every OSF url still lacking a repo_error is
-      # attributed to this failure -- otherwise it silently looks like an
-      # empty repository (0 files, no error) instead of a failed listing, and
-      # the repos-filter below (`in_files`) would drop it from the report
-      # entirely since it has neither files nor a repo_error.
-      unflagged <- osf_urls[is.na(repos$repo_error[match(osf_urls, repos$repo_url)])]
-      repos$repo_error[repos$repo_url %in% unflagged] <<- conditionMessage(e)
-    })
+    }, error = fail_links(osf_urls))
   }
 
   # OSF has no project-level DOI field to surface (see .osf_license()'s own
@@ -995,6 +968,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                            USE.NAMES = FALSE),
       category = .col_chr(own, "category")[k],
       osf_type = .col_chr(own, "osf_type")[k],
+      # a registration's template, for telling a preregistration from a
+      # deposit (#747)
+      template = .col_chr(own, "template")[k],
       creators = .col_chr(own, "contributors")[k],
       creator_orcids = .col_chr(own, "contributor_orcids")[k],
       published = substr(dplyr::coalesce(.col_chr(own, "date_registered")[k],
@@ -1009,7 +985,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
   if (length(osf_repo_urls) > 0 && !is.null(osf_desc_all)) {
     osf_desc <- osf_desc_all[match(osf_repo_urls, osf_desc_all$repo_url),
-                             setdiff(names(osf_desc_all), c("creator_families", "n_creators")), drop = FALSE]
+                             setdiff(names(osf_desc_all), c("creator_families", "n_creators", "template")), drop = FALSE]
     osf_desc$repo_url <- osf_repo_urls
     osf_meta_df <- if (nrow(osf_meta_df) > 0) {
       dplyr::left_join(osf_meta_df, osf_desc, by = "repo_url")
@@ -1092,8 +1068,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                          lapply(gh_results, \(r) if (!isTRUE(r$gated)) r$files else NULL))
     if (length(good_files) > 0) {
       github_file_list <- dplyr::bind_rows(good_files)
+      # (a file without a known extension has a missing type and is kept)
       github_file_list <- github_file_list[
-        !is.na(github_file_list$type) & github_file_list$type != "dir", , drop = FALSE]
+        !(github_file_list$type %in% "dir"), , drop = FALSE]
       if (nrow(github_file_list) > 0) {
         github_files_df <- dplyr::tibble(
           repo_url      = github_file_list$repo,
@@ -1212,12 +1189,19 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       }
     }
 
+    # symbolic links, left out of the files as for GitHub above (#700)
+    gl_symlinks <- dplyr::bind_rows(lapply(names(gl_results), function(u) {
+      l <- gl_results[[u]]$links
+      if (NROW(l)) data.frame(repo_url = u, l)
+    }))
+    if (NROW(gl_symlinks)) symlinks <- dplyr::bind_rows(symlinks, gl_symlinks)
     good_gl_files <- Filter(Negate(is.null),
                             lapply(gl_results, \(r) if (!isTRUE(r$gated)) r$files else NULL))
     if (length(good_gl_files) > 0) {
       gitlab_file_list <- dplyr::bind_rows(good_gl_files)
+      # (a file without a known extension has a missing type and is kept)
       gitlab_file_list <- gitlab_file_list[
-        !is.na(gitlab_file_list$type) & gitlab_file_list$type != "dir", , drop = FALSE]
+        !(gitlab_file_list$type %in% "dir"), , drop = FALSE]
       if (nrow(gitlab_file_list) > 0) {
         gitlab_files_df <- dplyr::tibble(
           repo_url      = gitlab_file_list$repo,
@@ -1311,10 +1295,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         file_size = rb_file_list$size,
         file_type = rb_file_list$type
       )
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% rb_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(rb_urls))
 
     # The licence and status of each box that was downloaded (one box_meta
     # request per box; a box that could not be downloaded is not asked about
@@ -1406,13 +1387,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
           file_type = pa_file_list$type
         )
       }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      # `restricted` (if the block got that far before failing) already has
-      # its own repo_error, so only backfill urls still unflagged.
-      unflagged <- pa_urls[is.na(repos$repo_error[match(pa_urls, repos$repo_url)])]
-      repos$repo_error[repos$repo_url %in% unflagged] <<- conditionMessage(e)
-    })
+    }, error = fail_links(pa_urls))
   }
 
   ## DSpace 7+ (archive-dspace7.R -- a differently-shaped REST API from the
@@ -1459,10 +1434,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
           file_type = dspace7_file_list$type
         )
       }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% dspace7_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(dspace7_urls))
   }
 
   ## Zenodo ----
@@ -1499,57 +1471,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .zenodo_info, "zenodo_url")
       }
 
-      if (nrow(.zenodo_info) > 0 && "files" %in% names(.zenodo_info)) {
-        file_rows <- lapply(seq_len(nrow(.zenodo_info)), function(i) {
-          files_i <- .zenodo_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            file_url <- NA_character_
-            if (!is.null(f$links) && length(f$links$self) > 0) {
-              file_url <- as.character(f$links$self)
-            }
-
-            # %empty_or% (not %||%) because Zenodo can return a field as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.zenodo_info$zenodo_url[[i]]),
-              file_name = as.character(f$key %empty_or% NA_character_),
-              file_path = as.character(f$key %empty_or% NA_character_),
-              file_url = file_url,
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        zenodo_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(zenodo_files_df) > 0) {
-          zenodo_files_df$ext <- tolower(sub("^.*\\.", "", basename(zenodo_files_df$file_name)))
-          no_ext <- !is.na(zenodo_files_df$file_name) &
-            !grepl("\\.", basename(zenodo_files_df$file_name))
-          zenodo_files_df$ext[no_ext] <- NA_character_
-
-          zenodo_files_df <- zenodo_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          zenodo_files_df$ext <- NULL
-        } else {
-          zenodo_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% zenodo_urls] <<- conditionMessage(e)
-    })
+      zenodo_files_df <- .repo_standard_files(.zenodo_info, "zenodo_url", "zenodo")
+    }, error = fail_links(zenodo_urls))
   }
 
   ## Dataverse ----
@@ -1577,63 +1500,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .dv_info, "dataverse_url")
       }
 
-      if (nrow(.dv_info) > 0 && "files" %in% names(.dv_info)) {
-        file_rows <- lapply(seq_len(nrow(.dv_info)), function(i) {
-          files_i <- .dv_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            # name, size and URL; a file Dataverse converted on upload (a
-            # .tab made from a .sav) as it was uploaded (#582), the same as
-            # dataverse_file_download()
-            fe <- .dataverse_file_entry(f, .dv_info$dataverse_host[[i]])
-
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.dv_info$dataverse_url[[i]]),
-              file_name = as.character(fe$name),
-              file_path = as.character(fe$name),
-              file_url = fe$url,
-              file_location = NA_character_,
-              file_size = fe$size,
-              file_restricted = isTRUE(f$restricted)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        dv_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(dv_files_df) > 0) {
-          # A restricted file is listed but served only on request (the host
-          # answers 403), so download_repo_files() does not ask for it. The
-          # column exists only when a file needs it.
-          if (!any(dv_files_df$file_restricted)) dv_files_df$file_restricted <- NULL
-
-          dv_files_df$ext <- tolower(sub("^.*\\.", "", basename(dv_files_df$file_name)))
-          no_ext <- !is.na(dv_files_df$file_name) &
-            !grepl("\\.", basename(dv_files_df$file_name))
-          dv_files_df$ext[no_ext] <- NA_character_
-
-          dv_files_df <- dv_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          dv_files_df$ext <- NULL
-        } else {
-          dv_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% dv_urls] <<- conditionMessage(e)
-    })
+      dv_files_df <- .repo_standard_files(.dv_info, "dataverse_url", "dataverse")
+    }, error = fail_links(dv_urls))
   }
 
   ## Figshare ----
@@ -1661,54 +1529,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .fs_info, "figshare_url")
       }
 
-      if (nrow(.fs_info) > 0 && "files" %in% names(.fs_info)) {
-        file_rows <- lapply(seq_len(nrow(.fs_info)), function(i) {
-          files_i <- .fs_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.fs_info$figshare_url[[i]]),
-              file_name = as.character(f$name %empty_or% NA_character_),
-              # the file's folder within the record, where the listing gives
-              # one (Figshare's folder_structure, 2026-10-13), else its name
-              file_path = as.character(f$path %empty_or% f$name %empty_or% NA_character_),
-              file_url = as.character(f$download_url %empty_or% NA_character_),
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        fs_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(fs_files_df) > 0) {
-          fs_files_df$ext <- tolower(sub("^.*\\.", "", basename(fs_files_df$file_name)))
-          no_ext <- !is.na(fs_files_df$file_name) &
-            !grepl("\\.", basename(fs_files_df$file_name))
-          fs_files_df$ext[no_ext] <- NA_character_
-
-          fs_files_df <- fs_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          fs_files_df$ext <- NULL
-        } else {
-          fs_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% fs_urls] <<- conditionMessage(e)
-    })
+      fs_files_df <- .repo_standard_files(.fs_info, "figshare_url", "figshare")
+    }, error = fail_links(fs_urls))
   }
 
   ## Dryad ----
@@ -1736,64 +1558,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         dryad_meta_df <- meta_rows(.dryad_info_tbl, "dryad_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url,
                                         .dryad_info_tbl, "dryad_url")
+        host_short_urls <- c(host_short_urls, .dryad_info_tbl$dryad_url[
+          .dryad_info_tbl$files_incomplete %in% TRUE])
       }
 
-      if (nrow(.dryad_info_tbl) > 0 && "files" %in% names(.dryad_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.dryad_info_tbl)), function(i) {
-          files_i <- .dryad_info_tbl$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            dl_href <- f$`_links`$`stash:download`$href %empty_or% NA_character_
-            file_url <- if (!is.na(dl_href)) paste0("https://datadryad.org", dl_href)
-                        else NA_character_
-
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows" (dl_href above uses
-            # it too, since a length-zero value would otherwise make
-            # `!is.na(dl_href)` error with "argument is of length zero").
-            data.frame(
-              repo_url = as.character(.dryad_info_tbl$dryad_url[[i]]),
-              file_name = as.character(f$path %empty_or% NA_character_),
-              file_path = as.character(f$path %empty_or% NA_character_),
-              file_url = file_url,
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_),
-              # Dryad's own total for the dataset (storageSize), which
-              # .archive_size_estimate() prefers over summing the listed files
-              repo_size = as.numeric((.dryad_info_tbl$storage_size %||%
-                                      rep(NA_real_, nrow(.dryad_info_tbl)))[[i]])
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        dryad_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(dryad_files_df) > 0) {
-          dryad_files_df$ext <- tolower(sub("^.*\\.", "", basename(dryad_files_df$file_name)))
-          no_ext <- !is.na(dryad_files_df$file_name) &
-            !grepl("\\.", basename(dryad_files_df$file_name))
-          dryad_files_df$ext[no_ext] <- NA_character_
-
-          dryad_files_df <- dryad_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          dryad_files_df$ext <- NULL
-        } else {
-          dryad_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% dryad_urls] <<- conditionMessage(e)
-    })
+      dryad_files_df <- .repo_standard_files(.dryad_info_tbl, "dryad_url", "dryad")
+    }, error = fail_links(dryad_urls))
   }
 
   ## ReShare ----
@@ -1827,57 +1597,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .reshare_info_tbl, "reshare_url")
       }
 
-      if (nrow(.reshare_info_tbl) > 0 && "files" %in% names(.reshare_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.reshare_info_tbl)), function(i) {
-          files_i <- .reshare_info_tbl$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            file_url <- f$uri %empty_or% NA_character_
-            if (!is.na(file_url)) file_url <- sub("^http://", "https://", file_url)
-
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows" (file_url above uses
-            # it too, since a length-zero value would otherwise make
-            # `!is.na(file_url)` error with "argument is of length zero").
-            data.frame(
-              repo_url = as.character(.reshare_info_tbl$reshare_url[[i]]),
-              file_name = as.character(f$filename %empty_or% NA_character_),
-              file_path = as.character(f$filename %empty_or% NA_character_),
-              file_url = file_url,
-              file_location = NA_character_,
-              file_size = as.numeric(f$filesize %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        reshare_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(reshare_files_df) > 0) {
-          reshare_files_df$ext <- tolower(sub("^.*\\.", "", basename(reshare_files_df$file_name)))
-          no_ext <- !is.na(reshare_files_df$file_name) &
-            !grepl("\\.", basename(reshare_files_df$file_name))
-          reshare_files_df$ext[no_ext] <- NA_character_
-
-          reshare_files_df <- reshare_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          reshare_files_df$ext <- NULL
-        } else {
-          reshare_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% reshare_urls] <<- conditionMessage(e)
-    })
+      reshare_files_df <- .repo_standard_files(.reshare_info_tbl, "reshare_url", "reshare")
+    }, error = fail_links(reshare_urls))
   }
 
   ## 4TU.ResearchData ----
@@ -1905,54 +1626,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .fourtu_info, "researchdata4tu_url")
       }
 
-      if (nrow(.fourtu_info) > 0 && "files" %in% names(.fourtu_info)) {
-        file_rows <- lapply(seq_len(nrow(.fourtu_info)), function(i) {
-          files_i <- .fourtu_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.fourtu_info$researchdata4tu_url[[i]]),
-              file_name = as.character(f$name %empty_or% NA_character_),
-              # the file's folder within the record, where the listing gives
-              # one (Figshare's folder_structure, 2026-10-13), else its name
-              file_path = as.character(f$path %empty_or% f$name %empty_or% NA_character_),
-              file_url = as.character(f$download_url %empty_or% NA_character_),
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        fourtu_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(fourtu_files_df) > 0) {
-          fourtu_files_df$ext <- tolower(sub("^.*\\.", "", basename(fourtu_files_df$file_name)))
-          no_ext <- !is.na(fourtu_files_df$file_name) &
-            !grepl("\\.", basename(fourtu_files_df$file_name))
-          fourtu_files_df$ext[no_ext] <- NA_character_
-
-          fourtu_files_df <- fourtu_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          fourtu_files_df$ext <- NULL
-        } else {
-          fourtu_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% fourtu_urls] <<- conditionMessage(e)
-    })
+      fourtu_files_df <- .repo_standard_files(.fourtu_info, "researchdata4tu_url", "researchdata4tu")
+    }, error = fail_links(fourtu_urls))
   }
 
   ## Mendeley Data ----
@@ -1976,54 +1651,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .mendeley_info, "mendeley_url")
       }
 
-      if (nrow(.mendeley_info) > 0 && "files" %in% names(.mendeley_info)) {
-        file_rows <- lapply(seq_len(nrow(.mendeley_info)), function(i) {
-          files_i <- .mendeley_info$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          rows_i <- lapply(files_i, function(f) {
-            cd <- f$content_details %||% list()
-
-            # %empty_or% (not %||%) because a field can come back as a
-            # length-zero value (e.g. an empty array) rather than NULL; %||%
-            # would let that through and break this data.frame() call with
-            # "arguments imply differing number of rows".
-            data.frame(
-              repo_url = as.character(.mendeley_info$mendeley_url[[i]]),
-              file_name = as.character(f$filename %empty_or% NA_character_),
-              file_path = as.character(f$filename %empty_or% NA_character_),
-              file_url = as.character(cd$download_url %empty_or% NA_character_),
-              file_location = NA_character_,
-              file_size = as.numeric(cd$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        mendeley_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(mendeley_files_df) > 0) {
-          mendeley_files_df$ext <- tolower(sub("^.*\\.", "", basename(mendeley_files_df$file_name)))
-          no_ext <- !is.na(mendeley_files_df$file_name) &
-            !grepl("\\.", basename(mendeley_files_df$file_name))
-          mendeley_files_df$ext[no_ext] <- NA_character_
-
-          mendeley_files_df <- mendeley_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          mendeley_files_df$ext <- NULL
-        } else {
-          mendeley_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% mendeley_urls] <<- conditionMessage(e)
-    })
+      mendeley_files_df <- .repo_standard_files(.mendeley_info, "mendeley_url", "mendeley")
+    }, error = fail_links(mendeley_urls))
   }
 
   ## DataONE ----
@@ -2049,61 +1678,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .dataone_info_tbl, "dataone_url")
       }
 
-      if (nrow(.dataone_info_tbl) > 0 && "files" %in% names(.dataone_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.dataone_info_tbl)), function(i) {
-          files_i <- .dataone_info_tbl$files[[i]]
-          if (is.null(files_i) || length(files_i) == 0) {
-            return(NULL)
-          }
-
-          host <- .dataone_info_tbl$dataone_host[[i]]
-          api_base <- NULL
-          for (h in .dataone_hosts()) if (identical(h$host, host)) api_base <- h$api_base
-
-          rows_i <- lapply(files_i, function(f) {
-            # A file's download url is built from the SAME host's own
-            # "object/<pid>" endpoint the dataset's metadata document itself
-            # came from -- see the file-level note in archive-dataone.R for
-            # why this is used instead of the url the metadata document's
-            # <physical> element names directly.
-            file_url <- if (!is.null(api_base) && length(f$pid) > 0 && !is.na(f$pid))
-              paste0("https://", host, api_base, "object/", utils::URLencode(f$pid, reserved = TRUE))
-            else NA_character_
-
-            data.frame(
-              repo_url = as.character(.dataone_info_tbl$dataone_url[[i]]),
-              file_name = as.character(f$key %empty_or% NA_character_),
-              file_path = as.character(f$key %empty_or% NA_character_),
-              file_url = file_url,
-              file_location = NA_character_,
-              file_size = as.numeric(f$size %empty_or% NA_real_)
-            )
-          })
-
-          dplyr::bind_rows(rows_i)
-        })
-
-        dataone_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(dataone_files_df) > 0) {
-          dataone_files_df$ext <- tolower(sub("^.*\\.", "", basename(dataone_files_df$file_name)))
-          no_ext <- !is.na(dataone_files_df$file_name) &
-            !grepl("\\.", basename(dataone_files_df$file_name))
-          dataone_files_df$ext[no_ext] <- NA_character_
-
-          dataone_files_df <- dataone_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          dataone_files_df$ext <- NULL
-        } else {
-          dataone_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% dataone_urls] <<- conditionMessage(e)
-    })
+      dataone_files_df <- .repo_standard_files(.dataone_info_tbl, "dataone_url", "dataone")
+    }, error = fail_links(dataone_urls))
   }
 
   ## LDbase ----
@@ -2126,43 +1702,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         ldbase_meta_df <- meta_rows(.ldbase_info_tbl, "ldbase_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url,
                                         .ldbase_info_tbl, "ldbase_url")
+        host_short_urls <- c(host_short_urls, .ldbase_info_tbl$ldbase_url[
+          .ldbase_info_tbl$files_incomplete %in% TRUE])
       }
 
-      if (nrow(.ldbase_info_tbl) > 0 && "files" %in% names(.ldbase_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.ldbase_info_tbl)), function(i) {
-          files_i <- .ldbase_info_tbl$files[[i]]
-          if (is.null(files_i) || !nrow(files_i)) return(NULL)
-          data.frame(
-            repo_url = as.character(.ldbase_info_tbl$ldbase_url[[i]]),
-            file_name = files_i$file_name,
-            file_path = files_i$file_path,
-            file_url = files_i$file_url,
-            file_location = NA_character_,
-            file_size = NA_real_
-          )
-        })
-
-        ldbase_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(ldbase_files_df) > 0) {
-          ldbase_files_df$ext <- tolower(sub("^.*\\.", "", basename(ldbase_files_df$file_name)))
-          no_ext <- !is.na(ldbase_files_df$file_name) &
-            !grepl("\\.", basename(ldbase_files_df$file_name))
-          ldbase_files_df$ext[no_ext] <- NA_character_
-
-          ldbase_files_df <- ldbase_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          ldbase_files_df$ext <- NULL
-        } else {
-          ldbase_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% ldbase_urls] <<- conditionMessage(e)
-    })
+      ldbase_files_df <- .repo_standard_files(.ldbase_info_tbl, "ldbase_url", "ldbase")
+    }, error = fail_links(ldbase_urls))
   }
 
   ## CKAN ----
@@ -2187,41 +1732,31 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         .ckan_info_tbl, "ckan_url")
       }
 
-      if (nrow(.ckan_info_tbl) > 0 && "files" %in% names(.ckan_info_tbl)) {
-        file_rows <- lapply(seq_len(nrow(.ckan_info_tbl)), function(i) {
-          files_i <- .ckan_info_tbl$files[[i]]
-          if (is.null(files_i) || !nrow(files_i)) return(NULL)
-          data.frame(
-            repo_url = as.character(.ckan_info_tbl$ckan_url[[i]]),
-            file_name = files_i$file_name,
-            file_path = files_i$file_path,
-            file_url = files_i$file_url,
-            file_location = NA_character_,
-            file_size = files_i$file_size
-          )
-        })
+      ckan_files_df <- .repo_standard_files(.ckan_info_tbl, "ckan_url", "ckan")
+    }, error = fail_links(ckan_urls))
+  }
 
-        ckan_files_df <- dplyr::bind_rows(file_rows)
-
-        if (nrow(ckan_files_df) > 0) {
-          ckan_files_df$ext <- tolower(sub("^.*\\.", "", basename(ckan_files_df$file_name)))
-          no_ext <- !is.na(ckan_files_df$file_name) &
-            !grepl("\\.", basename(ckan_files_df$file_name))
-          ckan_files_df$ext[no_ext] <- NA_character_
-
-          ckan_files_df <- ckan_files_df |>
-            dplyr::left_join(metacheck::file_types, by = "ext") |>
-            dplyr::rename(file_type = type)
-
-          ckan_files_df$ext <- NULL
-        } else {
-          ckan_files_df$file_type <- character(0)
-        }
-      }
-    }, error = \(e) {
-      # See the OSF block above for why every url is flagged on failure.
-      repos$repo_error[repos$repo_url %in% ckan_urls] <<- conditionMessage(e)
-    })
+  ## The publisher's supplementary files ----
+  # The files a publisher's XML lists with the article (see "the publisher's
+  # supplementary files" above): each with its name, and with a download
+  # address when there is one. A file without one (Wiley and SAGE refuse
+  # automatic downloads) is listed and not downloaded.
+  supp_files_df <- data.frame(repo_name = character(0))
+  if (is.data.frame(supp_files_tbl) && nrow(supp_files_tbl) > 0) {
+    supp_files_df <- data.frame(
+      repo_url = supp_files_tbl$repo_url,
+      file_name = supp_files_tbl$file_name,
+      file_path = supp_files_tbl$file_path,
+      file_url = supp_files_tbl$file_url,
+      file_location = NA_character_,
+      file_size = supp_files_tbl$file_size
+    )
+    supp_files_df$ext <- tolower(sub("^.*\\.", "", basename(supp_files_df$file_name)))
+    supp_files_df$ext[!grepl("\\.", basename(supp_files_df$file_name))] <- NA_character_
+    supp_files_df <- supp_files_df |>
+      dplyr::left_join(metacheck::file_types, by = "ext") |>
+      dplyr::rename(file_type = type)
+    supp_files_df$ext <- NULL
   }
 
   ## Sequence and expression archives ----
@@ -2243,9 +1778,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         seq_meta_df <- meta_rows(.seq_info_tbl, "seq_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url, .seq_info_tbl, "seq_url")
       }
-    }, error = \(e) {
-      repos$repo_error[repos$repo_url %in% seq_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(seq_urls))
   }
 
   ## CRAN ----
@@ -2261,9 +1794,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         cran_meta_df <- meta_rows(cran_info_all, "cran_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url, cran_info_all, "cran_url")
       }
-    }, error = \(e) {
-      repos$repo_error[repos$repo_url %in% cran_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(cran_urls))
   }
 
   ## ICPSR and openICPSR ----
@@ -2280,9 +1811,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         icpsr_meta_df <- meta_rows(icpsr_info_all, "icpsr_url")
         repos$repo_error <- link_errors(repos$repo_error, repos$repo_url, icpsr_info_all, "icpsr_url")
       }
-    }, error = \(e) {
-      repos$repo_error[repos$repo_url %in% icpsr_urls] <<- conditionMessage(e)
-    })
+    }, error = fail_links(icpsr_urls))
   }
 
   ## Local files ----
@@ -2353,12 +1882,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         pk <- tryCatch(zip_peek(d$file_url[[i]], cache = cache, skip_on_api_limit = skip_on_api_limit,
                                 size = if ("file_size" %in% names(d)) d$file_size[[i]] else NULL),
                        error = \(e) NULL)
-        if (!is.data.frame(pk) || !nrow(pk)) return(NA_character_)
-        ft <- metacheck::file_types$type[match(tolower(tools::file_ext(pk$name)), metacheck::file_types$ext)]
-        ifelse(is.na(ft), "file", ft)
+        # NULL for a zip that could not be read; a member without a known
+        # extension has a missing type, which is not a failure
+        if (!is.data.frame(pk) || !nrow(pk)) return(NULL)
+        metacheck::file_types$type[match(tolower(tools::file_ext(pk$name)), metacheck::file_types$ext)]
       })
-      inner <- unlist(inner)
-      if (length(inner) && !anyNA(inner)) kinds[[j]] <- c(k[!k %in% "archive"], inner)
+      if (length(inner) && !any(vapply(inner, is.null, NA))) kinds[[j]] <- c(k[!k %in% "archive"], unlist(inner))
     }
     no_data <-vapply(kinds, \(k) !any(k %in% c("data", "code", "stats", "archive")), NA)
     listed <- lengths(kinds) > 0
@@ -2378,8 +1907,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   ## no repos found ----
-  if (nrow(repos) == 0) {
-    no_repo_text <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository)."
+  # `supp`: the publisher's supplementary files of a paper without links to
+  # repositories (see "the publisher's supplementary files: listed apart")
+  no_repo_info <- function(supp = NULL) {
+    no_repo_text <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository), and no link to or name of another repository registered at re3data.org."
     st <- .per_paper_table(paper,
                 repo_n = 0,
         files_n = NA,
@@ -2397,9 +1928,32 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       ownership = own_ownership(pub_meta, pub_files, if (exists("osf_desc_all", inherits = FALSE)) osf_desc_all else NULL)
     )
     if (n_file_share > 0) info$report <- c(no_repo_text, report_file_share)
-
-    return(info)
+    info$summary_table$supplement_n <- rep(0L, nrow(info$summary_table))
+    # the other columns a paper with repositories has, so that every paper's
+    # row has the same columns; the deposits cited in the reference list are
+    # counted, as they are in `ownership`
+    own <- info$ownership
+    n_own <- function(src, grp) vapply(st$paper_id, \(id)
+      sum(own$paper_id %in% id & own$source %in% src & own$ownership_group %in% grp),
+      integer(1), USE.NAMES = FALSE)
+    zero <- rep(0L, nrow(st))
+    more <- list(repo_unchecked = zero, files_unknown = zero, naming_issues = zero,
+                 repo_own = n_own("text", "own"), repo_others = n_own("text", "others"),
+                 ref_others = n_own("reference", "others"), icpsr_own_n = zero, cran_own_n = zero,
+                 archive_own_n = zero, ref_own = zero, repo_view_only = zero,
+                 roster_mismatch = rep(FALSE, nrow(st)))
+    for (cc in names(more)) info$summary_table[[cc]] <- more[[cc]]
+    if (!is.null(supp)) {
+      info$summary_table$supplement_n <- supp$n_of(info$summary_table$paper_id)
+      info$summary_text <- paste("\n- ", c(no_repo_text, if (n_file_share > 0) summary_file_share, supp$summary), collapse = "")
+      info$report <- c(no_repo_text, if (n_file_share > 0) report_file_share, supp$report)
+      info$supplement_files <- supp$files
+      # the files that can be downloaded, for data_check and code_check
+      if (nrow(supp$to_check)) info$table <- supp$to_check
+    }
+    info
   }
+  if (nrow(repos) == 0) return(no_repo_info())
 
   ## file numbers and types ----
   # each OSF storage's listed size and number of files, which decide whether
@@ -2408,7 +1962,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # (only from listings of whole storages, #679)
   osf_files_df <- .osf_storage_totals(osf_files_df, complete = osf_files_df$storage_listed %in% TRUE)
   osf_files_df$storage_listed <- NULL
-  all_files <- dplyr::bind_rows(osf_files_df, github_files_df, gitlab_files_df, rb_files_df, pa_files_df, dspace7_files_df, zenodo_files_df, dv_files_df, fs_files_df, dryad_files_df, reshare_files_df, fourtu_files_df, mendeley_files_df, dataone_files_df, ldbase_files_df, ckan_files_df, seq_files_df, local_files_df)
+  all_files <- dplyr::bind_rows(osf_files_df, github_files_df, gitlab_files_df, rb_files_df, pa_files_df, dspace7_files_df, zenodo_files_df, dv_files_df, fs_files_df, dryad_files_df, reshare_files_df, fourtu_files_df, mendeley_files_df, dataone_files_df, ldbase_files_df, ckan_files_df, seq_files_df, supp_files_df, local_files_df)
 
   # One row per REPOSITORY (not per paper, not per file): a paper can link
   # more than one repository (e.g. one for data, one for code) with
@@ -2448,8 +2002,13 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                         paste("path", all_files$repo_url, file_path_dedup, sep = "\x01")))
     dupes <- duplicated(dedup_key)
     all_files <- all_files[!dupes, ]
-    # keep repos with explicit errors (e.g. gated/private) in summary/reporting
-    in_files <- repos$repo_url %in% all_files$repo_url | !is.na(repos$repo_error)
+    # keep repos with explicit errors (e.g. gated/private) in summary/reporting,
+    # and the deposits whose files are not listed by design (sequence and
+    # expression archives, CRAN, ICPSR), which have sections of their own
+    # below: dropped here beside the publisher's supplementary files, the
+    # paper counted as one with supplementary files and nothing else
+    unlisted <- repos$repo_type %in% c("geo", "ena", "arrayexpress", "cran", "icpsr", "registry")
+    in_files <- repos$repo_url %in% all_files$repo_url | !is.na(repos$repo_error) | unlisted
     repos <- repos[in_files, ]
   }
 
@@ -2580,9 +2139,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         # (files_data / files_code / files_zip all key on this column).
         if ("file_type" %in% names(rows)) {
           ext <- tolower(tools::file_ext(rows$file_name))
-          ft  <- metacheck::file_types$type[
+          rows$file_type <- metacheck::file_types$type[
             match(ext, metacheck::file_types$ext)]
-          rows$file_type <- ifelse(is.na(ft), "file", ft)
         }
         expanded[[length(expanded) + 1L]] <- rows
         consumed <- c(consumed, i)
@@ -2632,7 +2190,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   all_files$data_type <- data_classify_files(all_files$file_name,
                                              all_files$file_path,
                                              group = all_files$repo_url)
-  all_files$doc_role  <- .data_doc_role(all_files$file_name)
+  all_files$doc_role  <- .data_doc_role(all_files$file_name,
+                                        all_files$data_type)
   # what each file is for the counts per repository and the archive advice:
   # the same classification, so the two parts of the report agree (#648, K8d)
   all_files$file_kind <- .repo_file_kind(all_files$file_name, all_files$data_type,
@@ -2664,6 +2223,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     ownership$listing_cut <- ownership$repo_url %in% osf_cut_urls
     ownership$listing_short <- ownership$repo_url %in% osf_short_urls
   }
+  # a preregistration or protocol is not the paper's deposit (#747): it is
+  # set aside below like a deposit that is not this paper's, unless data or
+  # code were reached through it
+  ownership <- .own_preregistrations(ownership, all_files, reg_url_to_parent)
   # the links that were checked: those in the text, and the authors' own
   # deposits cited in the reference list (see above)
   checked_ref <- ownership$source %in% "reference" &
@@ -2808,6 +2371,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     by = "repo_url",
     relationship = "many-to-many"
   )
+  # the same for the files left out as useless, as their documentation says
+  if (nrow(useless_files) && !"paper_id" %in% names(useless_files)) {
+    useless_files <- dplyr::left_join(useless_files, unique(repos[, c("paper_id", "repo_url")]),
+                                      by = "repo_url", relationship = "many-to-many")
+    useless_files <- as.data.frame(useless_files[, c("paper_id", setdiff(names(useless_files), "paper_id")), drop = FALSE])
+  }
 
   # Same paper_id attachment for the per-repo metadata table (see
   # repo_metadata's own construction comment above for why this is one row
@@ -2836,6 +2405,39 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     all_files <- all_files[!aside, , drop = FALSE]
   }
   repos <- repos[!paste(repos$paper_id, repos$repo_url, sep = "\x01") %in% not_this_key, , drop = FALSE]
+
+  ## the publisher's supplementary files: listed apart ----
+  # Classified above like other files; from here on they are not among the
+  # repositories or their files, so nothing below counts or judges them.
+  # A supplementary file that is also in a repository of the paper is a copy
+  # (.supplement_copies()): it is listed, and not checked a second time. The
+  # others that can be downloaded are added to `table` at the end, for
+  # data_check and code_check.
+  is_supp_repo <- repos$repo_type %in% "supplement"
+  supp_key <- paste(repos$paper_id, repos$repo_url, sep = "\x01")[is_supp_repo]
+  is_supp_file <- paste(all_files$paper_id, all_files$repo_url, sep = "\x01") %in% supp_key
+  supp_listed <- all_files[is_supp_file, , drop = FALSE]
+  all_files <- all_files[!is_supp_file, , drop = FALSE]
+  repos <- repos[!is_supp_repo, , drop = FALSE]
+  supp_listed <- .supplement_copies(supp_listed, all_files, supp_files_tbl)
+  supp_listed$repo_type <- rep("supplement", nrow(supp_listed))
+  supp_listed$page_url <- if (nrow(supp_listed)) {
+    supp_files_tbl$page_url[match(paste(supp_listed$repo_url, sub("/.*$", "", supp_listed$file_path)),
+                                  paste(supp_files_tbl$repo_url, supp_files_tbl$file_path))]
+  } else character(0)
+  supp_text <- .supplement_report(supp_listed)
+  # with a download address of its own, or inside a zip that has one
+  supp_to_check <- supp_listed[is.na(supp_listed$copy_of) &
+    (!is.na(supp_listed$file_url) |
+       (if ("archive_member" %in% names(supp_listed)) !is.na(supp_listed$archive_member) else FALSE)), , drop = FALSE]
+  supp_n_of <- function(ids) vapply(ids, \(id) sum(supp_listed$paper_id %in% id), integer(1), USE.NAMES = FALSE)
+  # supplementary files and nothing else (no repository, no archive, CRAN or
+  # ICPSR deposit -- these are still in `repos` here --, no local folder, no
+  # deposit set aside): as for a paper without links to repositories
+  if (any(is_supp_repo) && nrow(repos) == 0 && nrow(all_files) == 0 && nrow(files_not_checked) == 0) {
+    return(no_repo_info(list(files = supp_listed, to_check = supp_to_check, n_of = supp_n_of,
+                             summary = supp_text$summary, report = supp_text$report)))
+  }
 
   ## sequence and expression archives: listed, not checked (#660) ----
   # GEO, the INSDC archives (SRA, ENA, DDBJ) and ArrayExpress keep raw data
@@ -2886,6 +2488,45 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     summary_icpsr <- sprintf("The paper's replication %s at ICPSR (%s); we list %s but cannot check %s files.",
                              plural(n_i, "package is", "packages are"), paste(doi, collapse = ", "),
                              plural(n_i, "it", "them"), plural(n_i, "its", "their"))
+  }
+  # The other repositories registered at re3data.org (archive-registry.R,
+  # #755, #660): a link to one, or its name in a sentence, is a deposit in a
+  # repository metacheck cannot read. The paper's own are listed with the
+  # repository's name and whether its data are open or under controlled
+  # access; nothing is downloaded, and they do not change the light.
+  registry_own <- if (is.data.frame(ownership) && nrow(ownership) && "repo_type" %in% names(ownership))
+    unique(ownership[ownership$repo_type %in% "registry" & ownership$ownership %in% "own_this",
+                     c("paper_id", "repo_url"), drop = FALSE]) else
+    data.frame(paper_id = character(0), repo_url = character(0))
+  repos <- repos[!repos$repo_type %in% "registry", , drop = FALSE]
+  report_registry <- NULL
+  summary_registry <- NULL
+  if (nrow(registry_own) > 0) {
+    reg_found <- found_links[["registry"]]
+    k <- if (is.data.frame(reg_found)) match(paste(registry_own$paper_id, registry_own$repo_url),
+                                             paste(reg_found$paper_id, sub("[.,;:]+$", "", reg_found$href))) else
+      rep(NA_integer_, nrow(registry_own))
+    col <- function(nm) if (is.data.frame(reg_found)) reg_found[[nm]][k] else rep(NA, nrow(registry_own))
+    reg_name <- col("registry_name")
+    reg_name[is.na(reg_name)] <- registry_own$repo_url[is.na(reg_name)]
+    controlled <- !grepl("open", col("access") %||% "", ignore.case = TRUE) & !is.na(col("access"))
+    named <- col("named") %in% TRUE
+    registry_tbl <- data.frame(
+      Repository = sprintf("<a href='%s' target='_blank'>%s</a>", registry_own$repo_url, reg_name),
+      Found = ifelse(named, "named in the text", "linked"),
+      Access = ifelse(controlled, "controlled access", "open"), check.names = FALSE)
+    n_r <- nrow(registry_own)
+    report_registry <- c(
+      "#### Repositories we recognise but cannot read",
+      paste(sprintf("The paper %s registered at re3data.org that metacheck does not read.",
+                    plural(n_r, "links to or names a repository", "links to or names repositories")),
+            sprintf("We list %s, but cannot check %s files or whose deposit %s.",
+                    plural(n_r, "it", "them"), plural(n_r, "its", "their"), plural(n_r, "it is", "each is")),
+            if (any(controlled)) "Data under controlled access cannot be opened; the paper should say how readers apply for them."),
+      scroll_table(registry_tbl, maxrows = 10))
+    summary_registry <- sprintf("The paper %s registered at re3data.org (%s), which we list but cannot read.",
+                                plural(n_r, "links to or names a repository", "links to or names repositories"),
+                                paste(unique(reg_name), collapse = ", "))
   }
   report_cran <- NULL
   summary_cran <- NULL
@@ -2985,6 +2626,27 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # paper"), before any other rule
   not_checked <- own_text[paste(own_text$paper_id, own_text$repo_url, sep = "\x01") %in% not_this_key, , drop = FALSE]
   not_checked <- not_checked[!duplicated(not_checked$repo_url), , drop = FALSE]
+  # preregistrations and protocols are named apart: the advice to name the
+  # paper in the deposit does not apply to them (#747)
+  prereg_links <- not_checked[not_checked$ownership %in% "preregistration", , drop = FALSE]
+  not_checked <- not_checked[!not_checked$ownership %in% "preregistration", , drop = FALSE]
+  summary_prereg_links <- NULL
+  report_prereg_links <- NULL
+  if (nrow(prereg_links) > 0) {
+    n_pl <- nrow(prereg_links)
+    summary_prereg_links <- sprintf(
+      "We did not check %d linked preregistration%s or protocol%s as a deposit of data and code: %s.",
+      n_pl, plural(n_pl), plural(n_pl), paste(prereg_links$repo_url, collapse = "; "))
+    report_prereg_links <- c(
+      "#### Preregistrations and protocols",
+      paste(
+        "The paper links these pages as a preregistration or a study protocol, and no data or code file was",
+        "reached through them, so we did not check them as the paper's repository (the table Whose Deposits",
+        "gives the reason for each). The preregistration check reads preregistrations."),
+      scroll_table(data.frame(Link = link(prereg_links$repo_url),
+                              Why = prereg_links$ownership_reason,
+                              check.names = FALSE), maxrows = 10))
+  }
   whose_of <- c(own_earlier_data = "the authors' earlier data", own_earlier_code = "the authors' earlier code",
                 others_data = "others' data", others_code = "others' code")
   summary_not_checked <- NULL
@@ -3082,7 +2744,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   ## missing READMEs ----
-  readme_n <- sum(is_readme)
+  readme_n <- sum(repos$files_readme)
   # only repositories that were listed (see `unchecked` above)
   repo_no_readme <- sum(repos$files_readme == 0 & !unchecked)
   summary_readme <- sprintf(
@@ -3194,14 +2856,27 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # and `listing_short` in `ownership`. A project with both is named for the
   # refusal: the part listed is then not kept for a next run to go on with,
   # so running the check again is what helps.
-  part_urls <- intersect(unique(c(osf_short_urls, osf_cut_urls)),
+  # A Dryad dataset or LDbase project whose host could not list every file
+  # is named here too (reason "listing incomplete"): only a warning said so.
+  host_short_urls <- unique(as.character(host_short_urls[!is.na(host_short_urls)]))
+  part_urls <- intersect(unique(c(osf_short_urls, osf_cut_urls, host_short_urls)),
                          c(repos$repo_url, all_files$repo_url))
+  # one row for every paper that links the project, with that paper's files
+  part <- unique(as.data.frame(repos[repos$repo_url %in% part_urls, c("paper_id", "repo_url"), drop = FALSE]))
+  # a project with files but without a row in `repos` keeps its row, without a paper
+  no_row <- setdiff(part_urls, part$repo_url)
+  if (length(no_row) > 0) part <- rbind(part, data.frame(paper_id = NA_character_, repo_url = no_row))
+  part <- part[order(match(part$repo_url, part_urls)), , drop = FALSE]
   partial_repos <- data.frame(
-    paper_id = repos$paper_id[match(part_urls, repos$repo_url)],
-    repo_url = part_urls,
-    files_listed = vapply(part_urls, \(u) sum(all_files$repo_url %in% u), integer(1), USE.NAMES = FALSE),
-    reason = ifelse(part_urls %in% osf_short_urls, "refused by the OSF", "request limit"))
+    paper_id = part$paper_id,
+    repo_url = part$repo_url,
+    files_listed = vapply(seq_len(nrow(part)), \(i) sum(
+      all_files$repo_url %in% part$repo_url[[i]] &
+        (is.na(part$paper_id[[i]]) | all_files$paper_id %in% part$paper_id[[i]])), integer(1)),
+    reason = ifelse(part$repo_url %in% host_short_urls, "listing incomplete",
+                    ifelse(part$repo_url %in% osf_short_urls, "refused by the OSF", "request limit")))
   if (nrow(partial_repos) > 0) {
+    host_part <- partial_repos[partial_repos$reason == "listing incomplete", , drop = FALSE]
     cut_part <- partial_repos[partial_repos$reason == "request limit", , drop = FALSE]
     short_part <- partial_repos[partial_repos$reason == "refused by the OSF", , drop = FALSE]
     report_partial <- c(
@@ -3220,7 +2895,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         "The OSF refused part of the listing of %s, also when asked again, so what this report says about %s files describes only the part that was listed. Run the check again later.",
         paste(sprintf("%s (%d %s listed)", short_part$repo_url, short_part$files_listed,
                       plural(short_part$files_listed, "file", "files")), collapse = ", "),
-        if (nrow(short_part) == 1) "its" else "their")
+        if (nrow(short_part) == 1) "its" else "their"),
+      if (nrow(host_part) > 0) sprintf(
+        "The host could not list every file of %s, so what this report says about %s files describes only the part that was listed. Run the check again later.",
+        paste(sprintf("%s (%d %s listed)", host_part$repo_url, host_part$files_listed,
+                      plural(host_part$files_listed, "file", "files")), collapse = ", "),
+        if (nrow(host_part) == 1) "its" else "their")
     ) |> paste(collapse = "\n\n")
     summary_partial <- c(
       if (nrow(cut_part) > 0) sprintf(
@@ -3228,7 +2908,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         nrow(cut_part), plural(nrow(cut_part), "project", "projects")),
       if (nrow(short_part) > 0) sprintf(
         "We listed only part of %d OSF %s, because the OSF refused part of the listing; run the check again.",
-        nrow(short_part), plural(nrow(short_part), "project", "projects")))
+        nrow(short_part), plural(nrow(short_part), "project", "projects")),
+      if (nrow(host_part) > 0) sprintf(
+        "We listed only part of %d %s, because the host could not list every file; run the check again.",
+        nrow(host_part), plural(nrow(host_part), "repository", "repositories")))
   } else {
     report_partial <- NULL
     summary_partial <- NULL
@@ -3400,7 +3083,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # split() drops: the summary named the naming problems, while
   # summary_table$naming_issues was 0 and naming_issues had no rows, so
   # data_check saw none either (#650). NA is kept as a group of its own.
-  naming_issues_by_paper_list <- if (nrow(all_files) > 0) {
+  naming_issues_by_paper_list <- if (nrow(all_files) > 0 && length(unique(all_files$paper_id)) == 1) {
+    # one paper: its files are all the files, checked above
+    pf <- naming_issues
+    if (nrow(pf) > 0) pf$paper_id <- all_files$paper_id[[1]]
+    list(pf)
+  } else if (nrow(all_files) > 0) {
     split(all_files, addNA(factor(all_files$paper_id), ifany = TRUE)) |>
       lapply(function(df) {
         pf <- check_file_naming(
@@ -3489,6 +3177,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                   File = file,
                   Size = file_size,
                   Type = file_type)
+  # a file without a known extension has no type; the table says "other"
+  report_tbl$Type[is.na(report_tbl$Type)] <- "other"
 
   # human-readable sizes. Some repos (e.g. OSF) return no size for a file, so
   # guard against NA/non-positive values: format.object_size() does `if (x <= 0)`
@@ -3517,7 +3207,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                own_earlier_data = "the authors' earlier data",
                own_earlier_code = "the authors' earlier code",
                others_data = "others' data", others_code = "others' code",
-               not_data = "a publication, not a deposit")
+               not_data = "a publication, not a deposit",
+               preregistration = "a preregistration or protocol, not a deposit")
     own_tbl <- data.frame(
       Repository = link(ownership$repo_url),
       `Cited in` = ifelse(ownership$source %in% "text", "text", "reference list"),
@@ -3537,8 +3228,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     report_archives,
     report_cran,
     report_icpsr,
+    report_registry,
     report_file_share,
+    supp_text$report,
     report_not_checked,
+    report_prereg_links,
     report_ownership,
     if(nrow(repo_tbl)) "#### Repositories" else NULL,
     scroll_table(repo_tbl, maxrows = 10),
@@ -3566,7 +3260,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # yellow for a "suggestion" kind.
   # Every linked deposit holds other people's or the authors' earlier work:
   # there is nothing of this paper's to judge, as when no repository is linked.
-  if (nrow(repos) == 0 && (nrow(not_checked) > 0 || nrow(arch_own) > 0 || nrow(cran_own) > 0 || nrow(icpsr_own) > 0)) {
+  # The same when the only links are preregistrations or protocols (#747).
+  if (nrow(repos) == 0 && (nrow(not_checked) > 0 || nrow(prereg_links) > 0 ||
+                           nrow(arch_own) > 0 || nrow(cran_own) > 0 || nrow(icpsr_own) > 0 ||
+                           nrow(registry_own) > 0)) {
     tl <- "na"
   } else if (n_useless_problem > 0) {
     tl <- "red"
@@ -3615,6 +3312,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   summary_table$ref_others <- own_n("reference", "others")
   # cited only in the reference list, and checked as the paper's own
   summary_table$file_share_n <- file_share_n_of(summary_table$paper_id)
+  # the publisher's supplementary files (not among the repositories' files)
+  summary_table$supplement_n <- supp_n_of(summary_table$paper_id)
   summary_table$icpsr_own_n <- vapply(summary_table$paper_id, \(id) sum(icpsr_own$paper_id %in% id),
                                       integer(1), USE.NAMES = FALSE)
   summary_table$cran_own_n <- vapply(summary_table$paper_id, \(id) sum(cran_own$paper_id %in% id),
@@ -3641,12 +3340,15 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     summary_not_public,
     summary_view_only,
     summary_repo,
-    if (nrow(repos) > 0 || !(nrow(arch_own) + nrow(cran_own) + nrow(icpsr_own))) summary_files,
+    if (nrow(repos) > 0 || !(nrow(arch_own) + nrow(cran_own) + nrow(icpsr_own) + nrow(registry_own))) summary_files,
     summary_archives,
     summary_cran,
     summary_icpsr,
+    summary_registry,
     summary_file_share,
+    supp_text$summary,
     summary_not_checked,
+    summary_prereg_links,
     summary_readme,
     summary_zip,
     summary_edat,
@@ -3672,7 +3374,13 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # return a list ----
   list(
-    table = all_files,
+    # with the publisher's supplementary files that can be downloaded and are
+    # not copies of a repository's files, for data_check and code_check
+    table = if (nrow(supp_to_check)) dplyr::bind_rows(all_files, supp_to_check) else all_files,
+    # every supplementary file the publisher's XML lists: the columns of
+    # `table`, with `copy_of` (the repository that holds the same file) and
+    # `page_url` (the page a reader can get it from)
+    supplement_files = supp_listed,
     summary_table = summary_table,
     gated_repos = gated_repos,
     # the authors' own deposits in sequence and expression archives (GEO,
@@ -3709,7 +3417,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # Files that do not belong in a repository, left out of `table`: paper_id,
     # repo_url, file_path, kind and severity ("problem" or "suggestion").
     useless_files = useless_files,
-    # Symbolic links of GitHub repositories, left out of `table` (#700):
+    # Symbolic links of GitHub and GitLab repositories, left out of `table`
+    # (#700):
     # repo_url, path, target (NA when it could not be read) and broken.
     symlinks = symlinks,
     # Private OSF projects and ResearchBox boxes whose files were read through

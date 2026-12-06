@@ -7,7 +7,9 @@
 data_check_empty(x)
 }
 \arguments{
-\item{x}{a vector}
+\item{x}{a vector
+(data_check passes the values counted once by \code{.text_precount()},
+which gives the same result)}
 }
 \value{
 list(problem, message, values)

@@ -13,7 +13,7 @@ test_that("add_bib_match", {
   paper <- test_paper("No refs")
   paper_bm <- add_bib_match(paper)
   expect_equal(nrow(paper_bm$bib), 0)
-  expect_equal(paper_bm$bib_match, NULL)
+  expect_equal(nrow(paper_bm$bib_match), 0)
 
   # skip_api("api.labs.crossref.org")
 
@@ -116,7 +116,9 @@ test_that('Error in `[.data.frame`(ref[[i]], , ref[[i]] != "")', {
   paper <- psychsci[[1]]
   ref <- paper$bib[6:7, ]
   obs <- crossref_query(ref, min_score = 50)
-  exp <- c(NA, "Action mirroring and action understanding: an alternative account")
+  # the first has no journal: found since "NA" is no longer sent as the journal (M-2)
+  exp <- c("Mirror neurons: From origin to function",
+           "Action mirroring and action understanding: an alternative account")
   expect_equal(obs$title, exp)
   #obs <- add_bib_match(paper)
 }, "mock")
@@ -393,4 +395,102 @@ test_that(".crossref_parse_item reads a record with null fields (U13)", {
   out <- .crossref_parse_item(item)
   expect_equal(out$DOI, "10.1/x")
   expect_false("volume" %in% names(out))
+})
+
+test_that("crossref_query and add_bib_match without a connection (M-1)", {
+  local_mocked_bindings(online = \(...) FALSE)
+
+  # text references: one row each, in the same column as when online
+  ref <- c("ref one", "ref two")
+  expect_message(obs <- crossref_query(ref), "offline")
+  expect_equal(obs$ref, ref)
+  expect_equal(obs$DOI, c(NA_character_, NA_character_))
+  expect_equal(obs$error, c("offline", "offline"))
+
+  # a reference table: one row per reference
+  paper <- demopaper()
+  paper$bib$doi[] <- NA
+  expect_message(obs <- crossref_query(paper$bib), "offline")
+  expect_equal(nrow(obs), nrow(paper$bib))
+
+  # two or more references without a DOI stopped add_bib_match()
+  suppressMessages(paper_bm <- add_bib_match(paper))
+  expect_equal(nrow(paper_bm$bib_match), 0)
+})
+
+test_that("a DOI or reference given more than once is requested once (M-8)", {
+  # count the addresses that are requested
+  requested <- 0
+  batch_query <- .batch_query
+  local_mocked_bindings(.batch_query = \(urls, ...) {
+    requested <<- requested + length(urls)
+    batch_query(urls, ...)
+  })
+
+  # crossref_doi
+  doi <- c("10.1177/0956797614520714", "10.1177/fake")
+  once <- crossref_doi(doi)
+  requested <- 0
+  obs <- crossref_doi(doi[c(1, 2, 1, 2, 2)])
+  expect_equal(requested, 2)
+  expect_equal(obs, once[c(1, 2, 1, 2, 2), ], ignore_attr = TRUE)
+  expect_equal(rownames(obs), as.character(1:5))
+
+  # crossref_query
+  ref <- c("Lakens, D., Mesquida, C., Rasti, S., & Ditroilo, M. (2024). The benefits of preregistration and Registered Reports. Evidence-Based Toxicology, 2(1).",
+           "DeBruine, L. (2027) I haven't written this paper. Journal of Journals.")
+  once <- crossref_query(ref)
+  requested <- 0
+  obs <- crossref_query(ref[c(2, 1, 2)])
+  expect_equal(requested, 2)
+  expect_equal(obs$ref, ref[c(2, 1, 2)])
+  expect_equal(obs$DOI, once$DOI[c(2, 1, 2)])
+
+  # datacite_doi
+  doi <- c("10.5281/zenodo.2669586", "10.5281/zenodo.3564348")
+  once <- datacite_doi(doi)
+  requested <- 0
+  obs <- datacite_doi(doi[c(1, 1, 2)])
+  expect_equal(requested, 2)
+  expect_equal(obs, once[c(1, 1, 2), ], ignore_attr = TRUE)
+
+  # openalex_doi
+  doi <- c("10.1177/0956797613520608", "10.1177/0956797614522816")
+  once <- openalex_doi(doi)
+  requested <- 0
+  obs <- openalex_doi(doi[c(2, 1, 2)])
+  expect_equal(requested, 2)
+  expect_equal(obs, once[c(2, 1, 2)])
+}, "mock")
+
+test_that("openalex_doi and crossref_doi without a connection answer as before for repeated DOIs (M-8)", {
+  local_mocked_bindings(online = \(...) FALSE)
+  doi <- c("10.1/a", "10.1/a")
+  expect_message(obs <- openalex_doi(doi), "offline")
+  expect_equal(obs, list(DOI = doi, error = "offline"))
+  expect_message(obs <- crossref_doi(doi), "offline")
+  expect_equal(obs, data.frame(DOI = doi, error = "offline"))
+})
+
+test_that("crossref_query leaves a missing title or journal out of the search (M-2)", {
+  urls <- NULL
+  local_mocked_bindings(.batch_query = \(urls, ...) {
+    urls <<- unlist(urls)
+    vector("list", length(urls))
+  })
+
+  ref <- data.frame(
+    title = c("Faux: Simulation for Factorial Designs", NA),
+    authors = c("Debruine, Lisa", "Smith, F"),
+    container = c(NA, "Journal of Journals")
+  )
+  obs <- crossref_query(ref)
+
+  # the text "NA" was sent as the journal of the first and the title of the second
+  expect_false(any(grepl("=NA(&|$)", urls)))
+  expect_false(grepl("query.container-title", urls[[1]], fixed = TRUE))
+  expect_false(grepl("query.title", urls[[2]], fixed = TRUE))
+  expect_match(urls[[1]], "query.author=Debruine%2C%20Lisa", fixed = TRUE)
+  expect_match(urls[[2]], "query.container-title=Journal%20of%20Journals", fixed = TRUE)
+  expect_equal(nrow(obs), 2)
 })

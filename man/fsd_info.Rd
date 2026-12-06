@@ -20,7 +20,12 @@ same study instead of re-querying FSD (see \code{\link[=repo_info_cache_clear]{r
 default \code{FALSE}}
 }
 \value{
-a data frame of information
+a data frame of information; the column \code{error} gives the
+reason a record could not be read, and is \code{NA} for a record that was read. The title is in the column \code{title}, as in the other \verb{*_info()}
+functions; \code{FSD_title} holds the same values, is kept for now and will be
+removed
+When no record of a call could be read, the result still has the columns
+of a record that was read, empty (\code{NA}), and each reason in \code{error}.
 }
 \description{
 Lists a Finnish Social Science Data Archive study's title, DOI, access

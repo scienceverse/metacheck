@@ -78,7 +78,7 @@ osf_api_check <- function(osf_api = getOption("metacheck.osf.api"),
 osf_links <- function(paper) {
   href <- text <- NULL
 
-  urls <- paper_table(paper, "url")
+  urls <- .paper_links(paper)
   urls$href <- gsub("\\s", "", urls$href) # temp fix for urls with spaces
   osf <- grepl("osf\\.io", urls$href, ignore.case = TRUE)
   found_href <- urls[osf, ]
@@ -92,9 +92,19 @@ osf_links <- function(paper) {
   # the link: without it the OSF answers "private" for a private project or
   # registration that the key opens (#648: two preregistrations in q7pnw_v3,
   # whose hyperlinks had the key, were also found in the text without it).
-  osf_bare_regex <- "(?:https?://)?osf\\.io/[A-Za-z0-9]+/?(?:\\?view_only=[A-Za-z0-9]+)?"
+  # A preprint's address names its server first ("osf.io/preprints/psyarxiv/
+  # vxbd3", with a version "_v2"): read in full, not cut to "osf.io/preprints"
+  # (#747), which repo_check called "not a valid OSF link".
+  osf_bare_regex <- paste0("(?:https?://)?osf\\.io/(?:preprints/[A-Za-z]+/)?[A-Za-z0-9]+(?:_v[0-9]+)?/?",
+                           "(?:\\?view_only=[A-Za-z0-9]+)?")
   other_osf <- text_search(paper, osf_bare_regex, return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))
+  # a page of the OSF's own, named without an id ("osf.io/preprints",
+  # "osf.io/registries"), is no project
+  osf_pages <- "^(preprints|registries|institutions|meetings|search|dashboard|support|collections|myprojects|login|register)$"
+  page_only <- grepl(osf_pages, sub("^(?:https?://)?osf\\.io/([^/?]+)/?$", "\\1", other_osf$href, perl = TRUE),
+                     ignore.case = TRUE)
+  other_osf <- other_osf[!page_only, , drop = FALSE]
 
   # A real hyperlink and a bare body-text mention of the SAME project commonly
   # differ only by a trailing slash (e.g. a hyperlink "osf.io/e6hps" vs. a
@@ -123,8 +133,13 @@ osf_links <- function(paper) {
 .osf_requests <- new.env(parent = emptyenv())
 .osf_requests$n <- 0
 
-.osf_cache_key <- function(osf_url, recursive) {
-  ids <- if (is.data.frame(osf_url)) unlist(osf_url, use.names = FALSE) else osf_url
+.osf_cache_key <- function(osf_url, recursive, id_col = 1) {
+  # for a table, the column that holds the links is part of the key: the same
+  # table read from another column is another question
+  ids <- if (is.data.frame(osf_url)) {
+    c(unlist(osf_url, use.names = FALSE),
+      paste0("id_col=", colnames(osf_url[id_col])))
+  } else osf_url
   paste0(paste(sort(unique(as.character(ids))), collapse = "|"),
          "::recursive=", isTRUE(recursive))
 }
@@ -141,6 +156,8 @@ osf_cache_clear <- function() {
   n <- length(ls(.osf_listing_cache))
   rm(list = ls(.osf_listing_cache), envir = .osf_listing_cache)
   rm(list = ls(.osf_file_server_memo, all.names = TRUE), envir = .osf_file_server_memo)
+  rm(list = ls(.osf_lookup_cache, all.names = TRUE), envir = .osf_lookup_cache)
+  rm(list = ls(.osf_schema_cache, all.names = TRUE), envir = .osf_schema_cache)
   invisible(n)
 }
 
@@ -174,7 +191,9 @@ osf_cache_clear <- function() {
 #'   a folder already started is listed in full, with its retries, so the count
 #'   can end a little above the limit. Default `Inf` (no limit).
 #'
-#' @returns a data frame of information. With `recursive = TRUE`, a folder or
+#' @returns a data frame of information; the column `error` gives the reason
+#'   a link could not be read, and is `NA` for a link that was read. With
+#'   `recursive = TRUE`, a folder or
 #'   component the OSF refused or sent back short (as it does under load) is
 #'   asked for once more, after 30 seconds; when it still fails, the result
 #'   has a column `listing_short` (`TRUE`), with a warning: files in that
@@ -201,7 +220,7 @@ osf_info <- function(osf_url, id_col = 1,
   # the limit, so a later call with another limit (osf_file_download() has
   # none) never receives it as if it were complete.
   use_cache <- isTRUE(getOption("metacheck.osf.cache", TRUE))
-  cache_key <- if (use_cache) .osf_cache_key(osf_url, recursive) else NULL
+  cache_key <- if (use_cache) .osf_cache_key(osf_url, recursive, id_col) else NULL
   cut_key <- if (use_cache) paste0(cache_key, "::max_requests=", max_requests) else NULL
   if (use_cache) {
     for (k in unique(c(cache_key, cut_key))) {
@@ -220,7 +239,7 @@ osf_info <- function(osf_url, id_col = 1,
   # found here serves any `max_requests`. Not used for a long table of ids,
   # whose key would make too long a file name.
   disk_key <- if (isTRUE(cache) && isTRUE(recursive))
-    .osf_cache_key(osf_url, recursive) else NULL
+    .osf_cache_key(osf_url, recursive, id_col) else NULL
   if (!is.null(disk_key) && nchar(disk_key) > 150) disk_key <- NULL
   if (!is.null(disk_key)) {
     hit <- .repo_info_cache_get("osf_listing", disk_key)
@@ -232,6 +251,8 @@ osf_info <- function(osf_url, id_col = 1,
         hit <- done
         .repo_info_cache_put("osf_listing", disk_key, hit)
       }
+      # a listing stored before `error` was always a column
+      hit <- .info_error_col(hit)
       if (!is.null(pb)) pb$tick(0, list(what = "OSF listing (cached)"))
       if (use_cache) assign(cache_key, hit, envir = .osf_listing_cache)
       return(hit)
@@ -277,6 +298,8 @@ osf_info <- function(osf_url, id_col = 1,
   if (!"project" %in% colnames(info)) {
     info$project <- rep(NA_character_, nrow(info))
   }
+  # `error` is always a column: NA for a link that was read
+  info <- .info_error_col(info)
 
   # reduplicate and add original table info
   by <- stats::setNames("osf_url", id_col_name)
@@ -605,7 +628,8 @@ osf_check_id <- function(osf_id) {
     gsub("\\s", "", x = _) |>
     tolower()
 
-  sapply(clean_id, \(id) {
+  # vapply(), so that no ids in gives character(0) out and not an empty list
+  vapply(clean_id, \(id) {
     # NA in (e.g. a missing link column) is NA out — not worth a warning
     if (is.na(id)) return(NA_character_)
     # A link to the OSF platform itself carries no ID by construction (papers
@@ -675,7 +699,7 @@ osf_check_id <- function(osf_id) {
         return(NA_character_)
       }
     )
-  }, USE.NAMES = FALSE)
+  }, character(1), USE.NAMES = FALSE)
 }
 
 #' Get OSF GUID Type
@@ -693,6 +717,7 @@ osf_check_id <- function(osf_id) {
 #' @examples
 #' # osf_type("pngda")
 osf_type <- function(guid) {
+  if (length(guid) == 0) return(character(0))
   if (length(guid) > 1) {
     pb <- pb(
       total = length(guid),
@@ -860,6 +885,8 @@ osf_get_all_pages <- function(url, page_end = Inf) {
       # multi-page path, because a listing that fits in one page can still come
       # back short.
       total1 <- content$links$meta$total %||% content$meta$total
+      # the total counts the whole listing, also the pages before this one
+      if (!is.null(total1)) total1 <- total1 - .osf_items_before(url, content)
       if (!is.null(total1) && is.finite(total1) && nrow(out) < total1) {
         logger("osf_get_all_pages",
                list(url = url, expected = total1, got = nrow(out)))
@@ -970,7 +997,8 @@ osf_get_all_pages <- function(url, page_end = Inf) {
   # other signal, and a silently incomplete listing is the worst failure this
   # code can produce, because every later step reports success on the subset.
   got <- if (is.data.frame(out)) nrow(out) else length(out)
-  expected <- min(total, per_page * page_end)
+  # the pages before the first one asked for are not part of what was asked
+  expected <- min(total, per_page * page_end) - per_page * (current_page - 1)
   if (is.finite(expected) && got < expected) {
     logger("osf_get_all_pages",
            list(url = url, expected = expected, got = got))
@@ -983,11 +1011,23 @@ osf_get_all_pages <- function(url, page_end = Inf) {
   out
 }
 
+# The number of items on the pages before the one `url` asks for (0 for
+# page 1, or when the page or the page size is not known). The OSF's total
+# counts the whole listing, so a listing that starts at a later page
+# (osf_preprint_list(page_start = 2)) holds this many items fewer.
+.osf_items_before <- function(url, content) {
+  page <- regmatches(url, regexpr("(?<=[?&]page=)\\d+", url, perl = TRUE))
+  page <- suppressWarnings(as.numeric(page))
+  per_page <- content$links$meta$per_page %||% content$meta$per_page
+  if (!length(page) || is.na(page) || is.null(per_page)) return(0)
+  (page - 1) * per_page
+}
+
 # Fetch and parse a single OSF API page. Returns the parsed content (a list
 # with $data and $links), or an .osf_error_result() list on failure -- pulled
 # out of osf_get_all_pages() so both the first page and the parallel-fetched
 # remaining pages share identical error handling.
-.osf_get_one_page <- function(url) {
+.osf_get_one_page <- function(url, simplify = TRUE) {
   .osf_requests$n <- .osf_requests$n + 1
   tryCatch({
     resp <- .mc_request(.osf_max_page_size(url)) |>
@@ -1006,11 +1046,122 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     if (!is.null(err)) {
       logger("osf_get_all_pages", list(url = url, status = sc))
       if (sc == 429) .key_limit_reached("osf")
-      return(.osf_error_result(err))
+      out <- .osf_error_result(err)
+      # the status itself, for a caller that reads a 400 as an answer
+      # (.osf_lookup())
+      attr(out, "osf_status") <- sc
+      return(out)
     }
-    httr2::resp_body_json(resp, simplifyVector = TRUE)
+    httr2::resp_body_json(resp, simplifyVector = simplify)
   },
   error = function(e) .osf_error_result("request_failed"))
+}
+
+# Session cache of what the OSF says a linked id is (.osf_lookup()), and of
+# the field labels of a registration template (osf_schema_labels() in
+# prereg_check), which do not change. Cleared by osf_cache_clear().
+.osf_lookup_cache <- new.env(parent = emptyenv())
+.osf_schema_cache <- new.env(parent = emptyenv())
+
+#' One OSF record in the form a request for that record alone returns
+#'
+#' A record taken from a larger answer (a registration listed with its
+#' project) is read without simplifying, as simplifying turns a list of
+#' records into a table. Written out and read again on its own, it has the
+#' form `osf_get_all_pages()` gives for a single record, which the functions
+#' that read a registration expect.
+#'
+#' @param record one record of an OSF API answer, read without simplifying
+#' @returns the record, simplified, without the records embedded in it
+#' @noRd
+.osf_record_simplify <- function(record) {
+  record$embeds <- NULL
+  jsonlite::fromJSON(
+    jsonlite::toJSON(record, auto_unbox = TRUE, null = "null", digits = NA),
+    simplifyVector = TRUE)
+}
+
+#' What a linked OSF id is, with its registrations, in one request
+#'
+#' `guids/<id>/?embed=registrations` answers with the record the id stands
+#' for and, for a project, the registrations made from it with their full
+#' records. So a registration needs one request (not one for its type and one
+#' for its record), and a project's registrations cost no further request
+#' (#749). A project with more registrations than the answer embeds is asked
+#' once more for the list. Answers are kept for the session
+#' (`osf_cache_clear()`, `options(metacheck.osf.cache = FALSE)`); an answer
+#' the OSF did not give is not kept.
+#'
+#' @param guid an OSF id or link, with or without a view-only key
+#' @returns a list: `type` as `osf_type()` gives it ("registrations", "nodes",
+#'   "files", ..., "inaccessible", "unreachable", or NA for no valid id);
+#'   `info`, the record of a registration; `registrations`, the records of
+#'   the registrations made from a project
+#' @noRd
+.osf_lookup <- function(guid) {
+  answer <- function(type, info = NULL, registrations = list()) {
+    list(type = type, info = info, registrations = registrations)
+  }
+  id <- osf_check_id(guid)
+  if (length(id) != 1 || is.na(id)) return(answer(NA_character_))
+  key <- if (grepl("view_only=", id, fixed = TRUE)) sub("^.*view_only=([^&/]*).*$", "\\1", id) else ""
+  id <- sub("[?/].*$", "", id)
+  cache_key <- paste0(id, "|", key)
+  use_cache <- isTRUE(getOption("metacheck.osf.cache", TRUE))
+  if (use_cache && exists(cache_key, envir = .osf_lookup_cache, inherits = FALSE)) {
+    return(get(cache_key, envir = .osf_lookup_cache))
+  }
+  osf_api <- getOption("metacheck.osf.api")
+  view <- if (nzchar(key)) paste0("&view_only=", key) else ""
+  get_raw <- function(url) {
+    Sys.sleep(osf_delay())
+    content <- .osf_get_one_page(url, simplify = FALSE)
+    # a failed request is tried again, as osf_get_all_pages() does; not a
+    # request the OSF calls wrong (400), which will not change
+    for (attempt in 1:2) {
+      if (!identical(attr(content, "osf_error"), "request_failed") ||
+          identical(attr(content, "osf_status"), 400L)) break
+      Sys.sleep(2^attempt)
+      content <- .osf_get_one_page(url, simplify = FALSE)
+    }
+    content
+  }
+  content <- get_raw(sprintf("%s/guids/%s/?embed=registrations%s", osf_api, id, view))
+  err <- attr(content, "osf_error")
+  # A file or a preprint has no registrations, and the OSF calls the request
+  # wrong (400): such a link is asked for its type alone, as before.
+  if (identical(attr(content, "osf_status"), 400L)) {
+    type <- osf_type(guid)
+    if (!type %in% c("registrations", "nodes", "unreachable")) {
+      out <- answer(type)
+      if (use_cache) assign(cache_key, out, envir = .osf_lookup_cache)
+      return(out)
+    }
+    return(answer("unreachable"))
+  }
+  # a failed request says nothing about the link (#541), and is asked again
+  # the next time
+  if (identical(err, "request_failed")) return(answer("unreachable"))
+  if (!is.null(err)) {
+    out <- answer("inaccessible")
+  } else {
+    data <- content$data
+    type <- data$type %empty_or% NA_character_
+    out <- answer(type)
+    if (identical(type, "registrations")) out$info <- .osf_record_simplify(data)
+    if (identical(type, "nodes")) {
+      embedded <- data$embeds$registrations
+      regs <- embedded$data %||% list()
+      total <- embedded$links$meta$total %||% embedded$meta$total %||% length(regs)
+      if (is.numeric(total) && total > length(regs)) {
+        more <- get_raw(sprintf("%s/nodes/%s/registrations/%s", osf_api, id, sub("^&", "?", view)))
+        if (is.null(attr(more, "osf_error")) && length(more$data) > length(regs)) regs <- more$data
+      }
+      out$registrations <- lapply(regs, .osf_record_simplify)
+    }
+  }
+  if (use_cache) assign(cache_key, out, envir = .osf_lookup_cache)
+  out
 }
 
 # Fetch several OSF API pages in parallel. Same per-URL return contract as
@@ -1220,7 +1371,7 @@ osf_file_download <- function(osf_id,
   # old "files" behaviour under a name that says what it is for; "zip" is kept
   # because it is still the right answer when you want whole nodes but also
   # want the file listing (to filter, or to verify).
-  if (identical(mode, "select")) mode <- "select"
+  if (identical(mode, "files")) mode <- "select"
   # The documentation offers NULL as "no restriction", but NULL reaches the
   # size gates below as length-zero, where is.finite(NULL) is logical(0) and
   # `if` then errors with "missing value where TRUE/FALSE needed". Normalising
@@ -1297,6 +1448,8 @@ osf_file_download <- function(osf_id,
             x, " resulted in an error:\n  ",
             e$message, "\n"
           )
+          # no rows for this project; the other projects are still returned
+          NULL
         }
       )
     }) |>
@@ -1378,10 +1531,11 @@ osf_file_download <- function(osf_id,
 
   .osf_prepare_save_paths <- function(files, contents, osf_id, max_folder_length,
                                       ignore_folder_structure) {
-    parent_folders <- sapply(seq_along(files$osf_id), \(i) {
-      item <- files[i, ]
+    # the folder of a component, worked out once per component and not once
+    # per file (4,000 files: 5 seconds became 0.07)
+    node_folder <- function(project) {
       parents <- data.frame()
-      last_parent <- item$project
+      last_parent <- project
       while (length(last_parent) > 0 && !is.na(last_parent) && last_parent != osf_id) {
         next_parent <- contents[contents$osf_id == last_parent, ]
         if (nrow(next_parent) == 0) {
@@ -1402,7 +1556,10 @@ osf_file_download <- function(osf_id,
       rev(parents$name) |>
         path_sanitize() |>
         paste(collapse = "/")
-    })
+    }
+    nodes <- unique(files$project)
+    parent_folders <- vapply(nodes, node_folder, character(1),
+                             USE.NAMES = FALSE)[match(files$project, nodes)]
 
     folder_in_path <- mapply(\(folder, file) {
       pattern <- sprintf("/%s/", folder)
@@ -1468,6 +1625,9 @@ osf_file_download <- function(osf_id,
     for (i in files_to_copy) {
       rel_in_zip <- sub("^/+", "", files$path[[i]])
       from <- file.path(unzip_dir, rel_in_zip)
+      # a file whose name not every system allows was unpacked under another
+      # name (.archive_disk_path(), #752)
+      if (!file.exists(from)) from <- file.path(unzip_dir, .portable_path(rel_in_zip))
       if (!file.exists(from)) next
       to <- file.path(to_dir, files$save_path[[i]])
       dir.create(dirname(to), showWarnings = FALSE, recursive = TRUE)
