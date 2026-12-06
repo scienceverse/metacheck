@@ -959,11 +959,19 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
                               block_size = 64, tmp_dir = tempdir(),
                               metadata = FALSE, quiet = FALSE) {
   rewrap <- match.arg(rewrap)
+  asked <- !missing(compression)
   compression <- match.arg(compression)
+  if (compression == "zstd" && !requireNamespace("archive", quietly = TRUE)) {
+    # zstd asked for by name: stop; the default: xz does, more slowly
+    if (asked)
+      stop("The archive package is needed to compress with zstd (install.packages(\"archive\")), ",
+           "or use compression = \"xz\"", call. = FALSE)
+    if (!quiet)
+      message("The archive package is not installed: compressing with xz, which is slower ",
+              "(install.packages(\"archive\") for zstd)")
+    compression <- "xz"
+  }
   if (is.null(level)) level <- .archive_default_level(compression)
-  if (compression == "zstd" && !requireNamespace("archive", quietly = TRUE))
-    stop("The archive package is needed to compress with zstd (install.packages(\"archive\")), ",
-         "or use compression = \"xz\"", call. = FALSE)
   if (!dir.exists(repo_dir)) stop("`repo_dir` is not a folder: ", repo_dir, call. = FALSE)
   if (dir.exists(archive_dir) && length(list.files(archive_dir, all.files = TRUE, no.. = TRUE)))
     stop("`archive_dir` is not empty: ", archive_dir, call. = FALSE)

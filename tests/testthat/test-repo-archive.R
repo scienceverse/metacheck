@@ -610,3 +610,14 @@ test_that("an archive compressed with xz is written and read, as the archives be
   expect_equal(.archive_block_file(arc, 1), file.path(arc, "block_0001.xz"))
   expect_error(.archive_block_file(arc, 2), "missing")
 })
+
+test_that("without the archive package the default compression is xz, and zstd by name stops", {
+  repo <- make_repo(withr::local_tempdir())
+  local_mocked_bindings(requireNamespace = function(package, ...) package != "archive", .package = "base")
+  arc <- file.path(withr::local_tempdir(), "archive")
+  expect_message(repo_archive_pack(repo, arc), "archive package is not installed")
+  expect_equal(list.files(arc), c("block_0001.xz", "contents.tsv"))
+  expect_true(all(repo_archive_unpack(arc, withr::local_tempdir(), quiet = TRUE)$identical))
+  expect_error(repo_archive_pack(repo, file.path(withr::local_tempdir(), "z"), compression = "zstd"),
+               "archive package is needed")
+})
