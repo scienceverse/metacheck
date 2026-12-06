@@ -275,6 +275,25 @@
   identical(magic, as.raw(c(0x50, 0x4b, 0x03, 0x04)))
 }
 
+# Whether the file at path `rel` can be an archive by its name: a tar
+# archive, a .zip, .7z or .rar file, a file without an extension, or one
+# downloaded into ".archive_members" (where a zip may have no extension).
+# Only such a file is opened by .archive_is_unpackable(); opening every file
+# of a large repository took minutes (#756).
+.archive_maybe_archive <- function(rel) {
+  if (!length(rel)) return(logical(0))
+  ext <- tolower(tools::file_ext(rel))
+  .is_tar_archive(rel) | ext %in% c("zip", "7z", "rar") | !nzchar(ext) |
+    basename(dirname(rel)) == ".archive_members"
+}
+
+# Whether the file at path `rel` is never stored: a file a program adds
+# (.useless_file_kind()) or one in a folder of installed software
+# (.in_installed_software_folder()), so an archive there is not unpacked.
+.archive_not_stored <- function(rel) {
+  !is.na(.useless_file_kind(rel)) | .in_installed_software_folder(rel)
+}
+
 # Unpack the archive `source` into the new folder `dir`. Returns the paths of
 # the unpacked files relative to `dir`, or NULL when R cannot unpack the
 # archive (damaged, protected by a password, a name that leaves the folder).
@@ -298,12 +317,12 @@
       if (length(written) != nrow(listing) || anyNA(got) || !all(got == listing$size))
         stop("not every file could be unpacked")
     } else {
-      listing <- utils::unzip(source, list = TRUE)
-      if (any(grepl("(^|/)\\.\\.(/|$)", listing$Name) | grepl("^(/|[A-Za-z]:)", listing$Name)))
-        stop("unsafe name")
-      got <- utils::unzip(source, exdir = dir)
-      n_files <- sum(!grepl("/$", listing$Name))
-      if (length(got) < n_files) stop("not every file could be unpacked")
+      # as the modules unpack a zip (.unzip_all()): a name in the old DOS
+      # characters taken out by its position, a name that starts with "/"
+      # written without it (#756), and a ".." folder or a drive letter never
+      # written. Every file must be written, or the zip is stored whole.
+      got <- .unzip_all(source, dir)
+      if (is.null(got) || anyNA(got$path)) stop("not every file could be unpacked")
     }
     TRUE
   }, error = function(e) FALSE, warning = function(w) FALSE)
@@ -335,7 +354,12 @@
   tried <- character(0)
   for (depth in 1:3) {
     todo <- setdiff(out$path[out$reason == ""], tried)
-    todo <- todo[vapply(todo, function(p) .archive_is_unpackable(out$source[out$path == p], p),
+    # only a file that can be an archive by its name is opened to see what it
+    # is, and none that is not stored anyway (#756: the 30,123 files of one
+    # unpacked jsPsych project were each opened, at each depth)
+    todo <- todo[.archive_maybe_archive(todo) & !.archive_not_stored(todo)]
+    src <- out$source[match(todo, out$path)]
+    todo <- todo[vapply(seq_along(todo), function(k) .archive_is_unpackable(src[k], todo[k]),
                         logical(1), USE.NAMES = FALSE)]
     if (!length(todo)) break
     for (p in todo) {
@@ -358,8 +382,19 @@
 
   out$keep <- !.archive_left_out(out$path, out$type) & !unpacked
   out$reason[!out$keep & !unpacked] <- "image, sound, video, font or 3D model"
+  # files a program adds (macOS's __MACOSX copies, .DS_Store, version
+  # control) and installed software (node_modules) are not stored: of the
+  # 3,623 files stored from one ResearchBox box, 1,800 were __MACOSX copies
+  # and 2,698 were in node_modules (#756)
+  kind <- .useless_file_kind(out$path)
+  junk <- !unpacked & !is.na(kind)
+  out$keep[junk] <- FALSE
+  out$reason[junk] <- paste0("not for a repository (", kind[junk], ")")
+  soft <- !unpacked & !junk & .in_installed_software_folder(out$path)
+  out$keep[soft] <- FALSE
+  out$reason[soft] <- "installed software (a folder such as node_modules)"
 
-  is_tif <- ext %in% c("tif", "tiff") & !unpacked
+  is_tif <- ext %in% c("tif", "tiff") & !unpacked & !junk & !soft
   if (any(is_tif)) {
     grid <- vapply(out$source[is_tif], .tif_is_map_grid, logical(1), USE.NAMES = FALSE)
     out$keep[is_tif] <- grid
@@ -367,7 +402,7 @@
     out$type[is_tif][grid & out$type[is_tif] == "materials"] <- "data"
   }
 
-  media <- ext %in% .archive_media_ext & !unpacked
+  media <- ext %in% .archive_media_ext & !unpacked & !junk & !soft
   out$keep[media] <- FALSE
   out$reason[media] <- "image, sound or video"
 
@@ -659,14 +694,18 @@
 #' Writes the files of one repository folder of the downloaded-repository cache
 #' (see [repo_cache_dir()]) to a compact archive: a list of contents and a few
 #' files compressed with xz. Images, sound, video, fonts and 3D models are
-#' left out; every other file is stored, also settings files and compiled
-#' programs that the code of the repository may need to run, and
+#' left out, and so are files a program adds (macOS's `__MACOSX` copies,
+#' `.DS_Store`, version control; see repo_check) and installed software
+#' (`node_modules`, `site-packages`, `renv/library` and similar folders);
+#' every other file is stored, also settings files and compiled programs
+#' that the code of the repository may need to run, and
 #' [repo_archive_unpack()] restores it. `repo_dir` is only read.
 #'
 #' An archive (a `.zip` or tar file) is never stored itself. It is unpacked,
 #' and the files in it are stored at the path `<archive>.contents/<file>`,
 #' where the modules unpack an archive in the cache; an archive inside an
 #' archive is unpacked too. Only an archive R cannot unpack is stored as it is.
+#' A member whose name starts with "/" is stored without it.
 #'
 #' A file wrapped in gzip (`.rds`, `.RData`, `.rda`, `.gz`) is stored without
 #' its wrapping, which lets xz compress it far better, when wrapping it again

@@ -424,6 +424,23 @@ code_lang <- function(file_name) {
   "(^|/)(node_modules|bower_components|vendor|vendored|third[_ -]?party|external|extern|",
   "site-packages|dist-packages|ados?|[a-z0-9]+_ados?|toolboxes)/")
 .release_folder_pat <- "^[a-z][a-z0-9_.]*-v?[0-9]+(?:[.][0-9]+)+$"
+
+# Whether each path is in a folder that a package manager fills with the
+# software a project installs (npm's node_modules, Bower, jspm, Python's
+# site-packages and dist-packages, renv's library) or with compiled copies
+# (Python's __pycache__). Nothing in it is the authors' own, not even a file
+# that reads as data (a package's package.json) or a README: one jsPsych
+# project's node_modules held 1,130 of those besides its code (#756). Unlike
+# vendor/ or external/, which can hold data, these folders are left out as a
+# whole when an archive is unpacked (.archive_keep()).
+.installed_software_folder_pat <- paste0(
+  "(^|/)(node_modules|bower_components|jspm_packages|site-packages|dist-packages|",
+  "__pycache__|renv/library)/")
+.in_installed_software_folder <- function(path) {
+  p <- gsub("\\\\", "/", ifelse(is.na(path), "", path))
+  grepl(.installed_software_folder_pat, p, ignore.case = TRUE, perl = TRUE)
+}
+
 .is_others_code_path <- function(path, is_code = NULL, group = NULL) {
   p <- gsub("\\\\", "/", ifelse(is.na(path), "", path))
   out <- grepl(.others_code_folder_pat, p, ignore.case = TRUE, perl = TRUE) |
