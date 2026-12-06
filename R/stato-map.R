@@ -858,7 +858,7 @@
   "t-?test|student'?s t", "t", "without bracket",
   "^f($| |-|value| change)", "F", "without bracket",
   "\\banova\\b|f-?test", "F", "without bracket",
-  "chi|χ|x-squared|x²|goodness of fit", "chisq", "without bracket",
+  "chi|\u03c7|x-squared|x\u00b2|goodness of fit", "chisq", "without bracket",
   # "Est./S.E." is the column of Mplus that holds the z of each estimate.
   "^z($| |value)|^zval$|^est\\./s\\.e\\.$", "z", "without bracket",
   # The W that R's wilcox.test() prints for two independent samples is the U
@@ -895,10 +895,10 @@
   # either the string start or a non-letter excludes both without needing a
   # regex word-boundary (which "beta" would still satisfy, since b is itself
   # a word character adjacent to "eta" with no boundary between them).
-  "η|ηp²|(^|[^a-z])eta", "eta2", "without bracket",
+  "\u03b7|\u03b7p\u00b2|(^|[^a-z])eta", "eta2", "without bracket",
   # McDonald's omega is a reliability coefficient, not omega-squared.
   "mcdonald", NA, "without bracket",
-  "ω|omega", "omega2", "without bracket",
+  "\u03c9|omega", "omega2", "without bracket",
   "odds", "or", "without bracket",
   "^rb$|rank.?biserial|biserial", "rb", "without bracket",
   # The Bayesian information criterion ("Bayesian (BIC)", "Schwarz's Bayesian
@@ -908,7 +908,7 @@
   # An intraclass correlation is not Pearson's r.
   "intraclass", NA, "without bracket",
   "^r$|correlation|pearson|^rs$", "r", "without bracket",
-  "^rho|^ρ|spearman", "rho", "without bracket",
+  "^rho|^\u03c1|spearman", "rho", "without bracket",
   # "stdcoef" is the common column name a hand-written standardisation helper
   # gives a standardised coefficient (e.g. the widely copied stdCoef.merMod()
   # snippet for lme4 models, which has no built-in standardised-beta output);
@@ -924,7 +924,7 @@
   # "unstandardi" is tried before "standardi", which is part of it: an
   # "Unstandardized B" was a standardised coefficient.
   "unstandardi", "b", "without bracket",
-  "^β|beta|standardi|^std\\.?coef$", "beta", "without bracket",
+  "^\u03b2|beta|standardi|^std\\.?coef$", "beta", "without bracket",
   # "Coef." is Stata's heading of the coefficients (the key "coef" with a
   # point).
   "^b$|estimate|^coef\\.$", "b", "without bracket",
@@ -932,7 +932,7 @@
   "^m$|^mean$|^mean (of|in group) ", "mean", "without bracket",
   "^sd$|std\\. dev", "sd", "without bracket",
   "^n$|^ns$|sample size", "n", "without bracket",
-  "^α|alpha|cronbach", "alpha", "without bracket",
+  "^\u03b1|alpha|cronbach", "alpha", "without bracket",
   # R-squared / marginal-conditional R2 (MuMIn::r.squaredGLMM() prints
   # "R2m"/"R2c"; psychometric::CI.Rsq() prints "Rsq" for the point estimate).
   "^r2m?c?$|^rsq$|r-?squared|r sq(uared)?$", "rsq", "without bracket",

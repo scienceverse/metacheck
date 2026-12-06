@@ -28,7 +28,7 @@ request that failed, a copy that did not happen or a truncated write all
 leave a row marked TRUE with nothing usable on disk.
 
 The checksum's kind is named in \code{checksum_type} ("md5", "sha-256"); without
-that column it is MD5 (Zenodo writes "md5:\if{html}{\out{<hash>}}", Figshare the bare hash).
+that column it is MD5 (Zenodo writes the hash after "md5:", Figshare the bare hash).
 MD5 and SHA-256 are checked; for any other kind, and for a file without a
 checksum, the size check stands on its own. Where no SHA-256 can be
 computed (see \code{.bibr12_sha256()}), \code{checksum_ok} stays NA: not verified,

@@ -163,7 +163,7 @@
   n <- nrow(missing_inputs)
   list(reported = reported,
        text = sprintf(
-         "%d input file%s the code reads %s not available. Files withheld only because of their size are distinguished from files absent from the repository — the former are a size-cap issue, not a reproducibility failure.",
+         "%d input file%s the code reads %s not available. Files withheld only because of their size are distinguished from files absent from the repository \u2014 the former are a size-cap issue, not a reproducibility failure.",
          n, plural(n), plural(n, "is", "are")),
        table = data.frame(File = missing_inputs$basename, Status = missing_inputs$status, Reason = missing_inputs$detail))
 }
@@ -184,8 +184,8 @@
   sentence <- if (lang == "Python")
     paste0("**%d script%s failed on an undefined name** (`NameError`). This ",
            "typically means the script expects a variable, function, or ",
-           "class that another script defines — i.e. it is meant to be run ",
-           "alongside a larger set of scripts, not on its own — or the name ",
+           "class that another script defines \u2014 i.e. it is meant to be run ",
+           "alongside a larger set of scripts, not on its own \u2014 or the name ",
            "is simply never created. When another of the paper's own ",
            "script files defines the same name, this is called out below as ",
            "a likely ordering/copy-paste gap. Each is counted as an error ",
@@ -193,8 +193,8 @@
     paste0("**%d script%s failed on an undefined variable or function** (`object ",
            "'...' not found` / `could not find function \"...\"`). This typically ",
            "means the script expects a variable or function that another script ",
-           "defines — i.e. it is meant to be sourced into a larger session, not ",
-           "run on its own — or the symbol is simply never created. When another ",
+           "defines \u2014 i.e. it is meant to be sourced into a larger session, not ",
+           "run on its own \u2014 or the symbol is simply never created. When another ",
            "of the paper's own script files defines the same name, this is called ",
            "out below as a likely sourcing/copy-paste gap. Each is counted as an ",
            "error (red).")
@@ -219,11 +219,11 @@
   if (nrow(nodep) == 0) return(NULL)
   sentence <- if (lang == "Python")
     paste0("**%d script%s could not run because %s own dependency is ",
-           "unavailable** — the package failed to `pip install`. This is an ",
+           "unavailable** \u2014 the package failed to `pip install`. This is an ",
            "infrastructure limitation, not a defect in the paper's code, so ",
            "it does **not** force the traffic light red.") else
     paste0("**%d script%s could not run because %s own dependency is ",
-           "unavailable** — the package failed to install from both live ",
+           "unavailable** \u2014 the package failed to install from both live ",
            "CRAN and the CRAN Archive (or a GitHub/URL source could not be ",
            "resolved). This is an infrastructure limitation, not a defect in ",
            "the paper's code, so it does **not** force the traffic light red.")
@@ -255,7 +255,7 @@
     lines <- strsplit(txt, "\n", fixed = TRUE)[[1]]
     if (length(lines) > max_lines) {
       truncated <<- TRUE
-      lines <- c(sprintf("... [%d earlier lines omitted — see full output in the result object] ...",
+      lines <- c(sprintf("... [%d earlier lines omitted \u2014 see full output in the result object] ...",
                          length(lines) - max_lines),
                  utils::tail(lines, max_lines))
     }
@@ -275,7 +275,7 @@
       body <- c("````", run_results$error[i], "````")
     collapse_section(
       paste(body, collapse = "\n"),
-      title = sprintf("Output — %s (%s)", run_results$file_name[i], run_results$outcome[i]))
+      title = sprintf("Output \u2014 %s (%s)", run_results$file_name[i], run_results$outcome[i]))
   }), use.names = FALSE)
   note <- if (isTRUE(truncated)) sprintf(
     paste0("*Output shown here is capped at the last %d lines per stream to ",

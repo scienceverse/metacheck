@@ -545,7 +545,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 #' leave a row marked TRUE with nothing usable on disk.
 #'
 #' The checksum's kind is named in `checksum_type` ("md5", "sha-256"); without
-#' that column it is MD5 (Zenodo writes "md5:<hash>", Figshare the bare hash).
+#' that column it is MD5 (Zenodo writes the hash after "md5:", Figshare the bare hash).
 #' MD5 and SHA-256 are checked; for any other kind, and for a file without a
 #' checksum, the size check stands on its own. Where no SHA-256 can be
 #' computed (see `.bibr12_sha256()`), `checksum_ok` stays NA: not verified,

@@ -108,7 +108,7 @@ utils::globalVariables(".data")
             n_scored, n_scored + n_skipped, plural(n_scored + n_skipped)) else ""
   paste0(
     "**What this does not cover.** ", scope,
-    "Even in a screened file, these checks only look at multi-item rating scales — the only place where a repeated or flat answer pattern is interpretable. Single questions, open text, demographics and any item outside a detected scale block are never examined. A respondent can therefore answer most of a survey carelessly and still not be flagged here, and finding nothing is not evidence that a dataset is free of careless responding.")
+    "Even in a screened file, these checks only look at multi-item rating scales \u2014 the only place where a repeated or flat answer pattern is interpretable. Single questions, open text, demographics and any item outside a detected scale block are never examined. A respondent can therefore answer most of a survey carelessly and still not be flagged here, and finding nothing is not evidence that a dataset is free of careless responding.")
 }
 
 # One-line statement of the rule a flagged respondent crossed, in the units a
@@ -289,7 +289,7 @@ utils::globalVariables(".data")
 # summaries produced by .dv_qualtrics_summary().
 .dv_qualtrics_report <- function(specs, n_previews) {
   fmt_dur <- function(sec) {
-    if (is.na(sec)) return("—")
+    if (is.na(sec)) return("\u2014")
     if (sec < 90) sprintf("%.0f s", sec)
     else if (sec < 5400) sprintf("%.1f min", sec / 60)
     else sprintf("%.1f h", sec / 3600)
@@ -299,8 +299,8 @@ utils::globalVariables(".data")
     Responses = s$n_rows,
     `Preview/unfinished` = s$n_drop,
     `Median time` = fmt_dur(s$median_seconds),
-    `Very fast` = if (is.na(s$n_fast)) "—" else as.character(s$n_fast),
-    `Collected` = if (is.na(s$date_min)) "—" else
+    `Very fast` = if (is.na(s$n_fast)) "\u2014" else as.character(s$n_fast),
+    `Collected` = if (is.na(s$date_min)) "\u2014" else
       if (identical(s$date_min, s$date_max)) s$date_min else
         paste(s$date_min, "to", s$date_max),
     `PII fields` = if (length(s$pii_fields) == 0) "none" else
@@ -315,7 +315,7 @@ utils::globalVariables(".data")
     n_files, n_previews, plural(n_previews),
     if (n_files == 1) "is" else "are")
   note <- if (total_drop > 0)
-    sprintf(" Across these files, %d row%s %s flagged as a preview, spam, or unfinished response — check whether they should be excluded.",
+    sprintf(" Across these files, %d row%s %s flagged as a preview, spam, or unfinished response \u2014 check whether they should be excluded.",
             total_drop, plural(total_drop),
             if (total_drop == 1) "is" else "are") else ""
 
@@ -407,7 +407,7 @@ utils::globalVariables(".data")
     short <- unique(short)
     short <- ifelse(nchar(short) > 70, paste0(substr(short, 1, 67), "..."), short)
     short_txt <- if (length(short) > 0)
-      paste0(" — ", paste(short, collapse = "; ")) else ""
+      paste0(" \u2014 ", paste(short, collapse = "; ")) else ""
     # Full sentences from every finding in the group, for the hover tooltip.
     full_detail <- paste(unique(detail[idx]), collapse = " ")
     # detail/label can echo values read from the paper's own data (a category
@@ -635,7 +635,7 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
         source_file = fname, column = NA_character_, label = NA_character_,
         check = "Header not on first row",
         detail = sprintf(
-          "The column header is on row %d; above it is %s. Remove the row%s above the header so the first row of the sheet is the column header — otherwise the file reads with invented column names (…1, …4) and the data mis-types.",
+          "The column header is on row %d; above it is %s. Remove the row%s above the header so the first row of the sheet is the column header \u2014 otherwise the file reads with invented column names (\u20261, \u20264) and the data mis-types.",
           oh$header_row, oh$detail, plural(oh$n_above)))
     }
 
@@ -772,7 +772,7 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
       return("a row of placeholder names from an earlier mis-read")
     sprintf("a partial label row (%s%s)",
             paste(utils::head(nz, 3), collapse = ", "),
-            if (length(nz) > 3) ", …" else "")
+            if (length(nz) > 3) ", \u2026" else "")
   }
   descr <- vapply(det$stripped, describe, character(1))
   list(header_row = det$header_row, n_above = length(det$stripped),

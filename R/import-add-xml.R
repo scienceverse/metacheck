@@ -277,11 +277,11 @@ add_xml <- function(paper, xml) {
   # authors ----
   author_pairs <- data.frame(to = integer(0), from = integer(0))
   if (has_rows(paper$author) && has_rows(extra$author)) {
-    keys <- function(au) list(
+    author_keys <- function(au) list(
       ifelse(is.na(.complement_key(au$family)), NA_character_,
              paste(.complement_key(au$family), substr(.complement_key(au$given), 1, 1)))
     )
-    author_pairs <- .complement_match(keys(paper$author), keys(extra$author))
+    author_pairs <- .complement_match(author_keys(paper$author), author_keys(extra$author))
     res <- .complement_fill(paper$author, extra$author, author_pairs,
                             c("orcid", "email", "suffix", "credit_roles", "affiliation"))
     paper$author <- res$table
