@@ -35,7 +35,7 @@
     rest <- trimws(sub("(?:^|\\s)(?:https?://|doi:\\s*)\\S+?[.,;]*\\s*$", "", line, perl = TRUE))
     if (is.na(doi)) url <- link[["link"]]
   }
-  dash <- "[-‐‑‒–—]"
+  dash <- "[-\u2010\u2011\u2012\u2013\u2014]"
   m <- .docx_regmatches_first(rest, paste0(
     "^(?<authors>.+?)\\((?<year>\\d{4}[a-z]?)\\)\\.\\s*",
     "(?<title>.+?)",
