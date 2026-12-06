@@ -57,7 +57,7 @@ repository), invisibly. Columns: \code{path}, \code{size}, \code{sha256}, \code{
 Writes the files of one repository folder of the downloaded-repository cache
 (see \code{\link[=repo_cache_dir]{repo_cache_dir()}}) to a compact archive: a list of contents and a few
 files compressed with xz. Images, sound, video, fonts and 3D models are
-left out, and so are files a program adds (macOS's erb{__MACOSX} copies,
+left out, and so are files a program adds (macOS's \verb{__MACOSX} copies,
 \code{.DS_Store}, version control; see repo_check) and installed software
 (\code{node_modules}, \code{site-packages}, \code{renv/library} and similar folders);
 every other file is stored, also settings files and compiled programs
