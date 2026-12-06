@@ -262,6 +262,7 @@ reference:
   - '`cran_links`'
   - '`cran_info`'
   - '`handle_links`'
+  - '`registry_links`'
   - '`file_share_links`'
   - '`gitlab_links`'
   - '`gitlab_repo`'
