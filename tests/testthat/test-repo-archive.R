@@ -420,3 +420,193 @@ test_that("only the members of a zip that may be stored are unpacked (#771)", {
                                         "inner.zip", "map.tif", "README", "fonts/x.ttf")),
                c(TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE))
 })
+
+# A tar file written by hand, so that it can hold two members whose names
+# differ only in case, which no file system that does not tell them apart can
+# give utils::tar() to pack.
+make_tar <- function(path, members) {
+  octal <- function(n, width) sprintf(paste0("%0", width - 1, "o"), as.integer(n))
+  field <- function(s, width) c(charToRaw(s), raw(width - length(charToRaw(s))))
+  blocks <- lapply(names(members), function(name) {
+    content <- members[[name]]
+    head <- c(field(name, 100), field(octal(420, 8), 8), field(octal(0, 8), 8), field(octal(0, 8), 8),
+              field(octal(length(content), 12), 12), field(octal(0, 12), 12),
+              charToRaw("        "), charToRaw("0"), raw(100), field("ustar", 6), charToRaw("00"))
+    head <- c(head, raw(512 - length(head)))
+    sum <- sum(as.integer(head))
+    head[149:156] <- c(charToRaw(sprintf("%06o", sum)), as.raw(0), charToRaw(" "))
+    c(head, content, raw((512 - length(content) %% 512) %% 512))
+  })
+  writeBin(c(unlist(blocks), raw(1024)), path)
+  invisible(path)
+}
+
+test_that("a file that fails during restore does not shift the bytes of the files after it (#777)", {
+  repo <- withr::local_tempdir()
+  for (f in c("a.csv", "b.csv", "c.csv")) writeLines(paste("file", f, 1:50), file.path(repo, f))
+  arc <- file.path(withr::local_tempdir(), "archive")
+  x <- repo_archive_pack(repo, arc, quiet = TRUE)
+  expect_equal(length(unique(x$block)), 1)
+  dest <- withr::local_tempdir()
+  # a folder stands where b.csv must be written
+  dir.create(file.path(dest, "b.csv"))
+  res <- repo_archive_unpack(arc, dest, quiet = TRUE)
+  expect_false(res$restored[res$path == "b.csv"])
+  expect_false(res$identical[res$path == "b.csv"])
+  expect_true(res$restored[res$path == "c.csv"])
+  expect_true(res$identical[res$path == "c.csv"])
+  expect_equal(readLines(file.path(dest, "c.csv")), paste("file c.csv", 1:50))
+  # without verification the failed file is still reported
+  dest2 <- withr::local_tempdir()
+  dir.create(file.path(dest2, "b.csv"))
+  res2 <- repo_archive_unpack(arc, dest2, verify = FALSE, quiet = TRUE)
+  expect_equal(res2$restored, c(TRUE, FALSE, TRUE))
+})
+
+test_that("a file that changes while it is packed is reported and does not misalign its block (#777)", {
+  repo <- withr::local_tempdir()
+  for (f in c("a.csv", "b.csv", "c.csv")) writeLines(paste("file", f, 1:50), file.path(repo, f))
+  arc <- file.path(withr::local_tempdir(), "archive")
+  # the file grows between its hash and its writing: .archive_unwrap() is
+  # called in between
+  grow <- function(path, rewrap = "content", tmp_dir = tempdir()) {
+    if (basename(path) == "b.csv") cat("more\n", file = path, append = TRUE)
+    NULL
+  }
+  local_mocked_bindings(.archive_unwrap = grow)
+  expect_warning(x <- repo_archive_pack(repo, arc, quiet = TRUE), "changed while being packed")
+  expect_false(x$keep[x$path == "b.csv"])
+  expect_equal(x$reason[x$path == "b.csv"], "changed while it was packed")
+  dest <- withr::local_tempdir()
+  res <- repo_archive_unpack(arc, dest, quiet = TRUE)
+  expect_setequal(res$path, c("a.csv", "c.csv"))
+  expect_true(all(res$identical))
+  expect_equal(readLines(file.path(dest, "c.csv")), paste("file c.csv", 1:50))
+})
+
+test_that("an archive with two names that differ only in case is stored whole where they are one file (#777)", {
+  repo <- withr::local_tempdir()
+  src <- withr::local_tempdir()
+  utils::write.csv(datasets::iris, file.path(src, "a.csv"))
+  zipfile <- file.path(repo, "deposit.zip")
+  withr::with_dir(src, utils::zip(zipfile, "a.csv", flags = "-q"))
+  skip_if_not(file.exists(zipfile), "no zip program")
+  file.rename(file.path(src, "a.csv"), file.path(src, "A.csv"))
+  utils::write.csv(datasets::mtcars, file.path(src, "A.csv"))
+  withr::with_dir(src, utils::zip(zipfile, "A.csv", flags = "-q"))
+  expect_setequal(.unzip_list(zipfile)$Name, c("a.csv", "A.csv"))
+  make_tar(file.path(repo, "deposit.tar"),
+           list(Axb.csv = charToRaw("x\n1\n"), axb.csv = charToRaw("y\n2\n3\n")))
+  expect_setequal(utils::untar(file.path(repo, "deposit.tar"), list = TRUE, tar = "internal"),
+                  c("Axb.csv", "axb.csv"))
+
+  x <- .archive_select(repo, tmp_dir = withr::local_tempdir())
+  if (.Platform$OS.type == "windows") {
+    expect_setequal(x$path, c("deposit.zip", "deposit.tar"))
+    expect_true(all(x$keep))
+    expect_true(all(x$reason == "archive: stored whole, two names differ only in case"))
+  } else {
+    expect_setequal(x$path, c("deposit.zip", "deposit.tar", "deposit.zip.contents/a.csv",
+                              "deposit.zip.contents/A.csv", "deposit.tar.contents/Axb.csv",
+                              "deposit.tar.contents/axb.csv"))
+    expect_equal(x$size[x$path == "deposit.tar.contents/axb.csv"], 6)
+  }
+})
+
+test_that("a path with backslashes cannot lead a restore outside its folder (#777)", {
+  repo <- withr::local_tempdir()
+  writeLines("x", file.path(repo, "a.csv"))
+  arc <- file.path(withr::local_tempdir(), "archive")
+  repo_archive_pack(repo, arc, quiet = TRUE)
+  f <- .archive_contents_file(arc)
+  lines <- readLines(f, encoding = "UTF-8")
+  writeLines(sub("\"a.csv\"", "\"..\\\\escaped.csv\"", lines, fixed = TRUE), f, useBytes = TRUE)
+  expect_match(.archive_read_contents(arc)$path, "escaped")
+  parent <- withr::local_tempdir()
+  dest <- file.path(parent, "restored")
+  expect_error(repo_archive_unpack(arc, dest, quiet = TRUE), "outside the archive")
+  expect_false(file.exists(file.path(parent, "escaped.csv")))
+})
+
+test_that("repo_cache_archive starts an unfinished archive anew and goes on after a failure (#777)", {
+  cache <- withr::local_tempdir()
+  make_repo(file.path(cache, "osf.io_abcde"))
+  make_repo(file.path(cache, "osf.io_fghij"))
+  dir.create(file.path(cache, "osf.io_klmno"))
+  writeLines("x", file.path(cache, "osf.io_klmno", "a.csv"))
+  out <- withr::local_tempdir()
+  # blocks without a list of contents: a run that was interrupted
+  dir.create(file.path(out, "osf.io_abcde"))
+  writeBin(as.raw(1:10), file.path(out, "osf.io_abcde", "block_0001.zst"))
+  # one repository that cannot be packed
+  pack <- repo_archive_pack
+  local_mocked_bindings(repo_archive_pack = function(repo_dir, archive_dir, ...) {
+    if (basename(repo_dir) == "osf.io_fghij") stop("disk full")
+    pack(repo_dir, archive_dir, ...)
+  })
+  expect_warning(res <- repo_cache_archive(out, cache_dir = cache, quiet = TRUE), "osf.io_fghij: disk full")
+  expect_equal(res$repo, c("osf.io_abcde", "osf.io_fghij", "osf.io_klmno"))
+  expect_equal(res$stored, c(7, NA, 1))
+  expect_equal(res$error, c(NA, "disk full", NA))
+  expect_true(file.exists(.archive_contents_file(file.path(out, "osf.io_abcde"))))
+  expect_false(dir.exists(file.path(out, "osf.io_fghij")))
+  expect_true(all(repo_archive_unpack(file.path(out, "osf.io_abcde"), withr::local_tempdir(), quiet = TRUE)$identical))
+})
+
+test_that("the content hash is kept for the gzip form, a file named NA keeps its name, and no hash backend stops the packing (#777)", {
+  repo <- withr::local_tempdir()
+  saveRDS(datasets::mtcars, file.path(repo, "NA"))
+  writeLines("x", file.path(repo, "a.csv"))
+  arc <- file.path(withr::local_tempdir(), "archive")
+  x <- repo_archive_pack(repo, arc, quiet = TRUE)
+  expect_equal(x$form[x$path == "NA"], "gzip")
+  expect_match(x$content_sha256[x$path == "NA"], "^[0-9a-f]{64}$")
+  back <- .archive_read_contents(arc)
+  expect_setequal(back$path, c("NA", "a.csv"))
+  expect_true(is.na(back$gz_header[back$path == "a.csv"]))
+  dest <- withr::local_tempdir()
+  res <- repo_archive_unpack(arc, dest, quiet = TRUE)
+  expect_true(all(res$identical))
+  expect_true(res$content_identical[res$path == "NA"])
+  expect_equal(readRDS(file.path(dest, "NA")), datasets::mtcars)
+
+  local_mocked_bindings(.sha256_file = function(path) rep(NA_character_, length(path)))
+  expect_error(repo_archive_pack(repo, file.path(withr::local_tempdir(), "none"), quiet = TRUE),
+               "SHA-256 hashes need R 4.5 or the digest package")
+})
+
+test_that("an archive that cannot be unpacked is stored whole with the reason (#777)", {
+  repo <- withr::local_tempdir()
+  src <- withr::local_tempdir()
+  utils::write.csv(datasets::iris, file.path(src, "a.csv"))
+  zipfile <- file.path(repo, "deposit.zip")
+  withr::with_dir(src, utils::zip(zipfile, "a.csv", flags = "-q"))
+  skip_if_not(file.exists(zipfile), "no zip program")
+  writeBin(as.raw(c(0x50, 0x4b, 0x03, 0x04, 1:40)), file.path(repo, "broken.zip"))
+  # no room to unpack
+  local_mocked_bindings(.archive_free_space = function(dir) 10)
+  x <- .archive_select(repo, tmp_dir = withr::local_tempdir())
+  expect_setequal(x$path, c("deposit.zip", "broken.zip"))
+  expect_true(all(x$keep))
+  expect_match(x$reason[x$path == "deposit.zip"], "^archive: stored whole, not enough room to unpack")
+  expect_match(x$reason[x$path == "broken.zip"], "^archive: stored whole, ")
+  local_mocked_bindings(.archive_free_space = function(dir) NA_real_)
+  x2 <- .archive_select(repo, tmp_dir = withr::local_tempdir())
+  expect_true("deposit.zip.contents/a.csv" %in% x2$path)
+})
+
+test_that("an archive compressed with xz is written and read, as the archives before 0.5.2.9 (#775)", {
+  repo <- make_repo(withr::local_tempdir())
+  arc <- file.path(withr::local_tempdir(), "archive")
+  expect_message(x <- repo_archive_pack(repo, arc, compression = "xz", level = 9), "block 1: .* MB/s")
+  expect_equal(list.files(arc), c("block_0001.xz", "contents.tsv"))
+  res <- repo_archive_unpack(arc, withr::local_tempdir(), quiet = TRUE)
+  expect_true(all(res$identical))
+  # the default is zstd, at level 3
+  arc2 <- file.path(withr::local_tempdir(), "archive2")
+  repo_archive_pack(repo, arc2, quiet = TRUE)
+  expect_equal(list.files(arc2), c("block_0001.zst", "contents.tsv"))
+  expect_equal(.archive_block_file(arc2, 1), file.path(arc2, "block_0001.zst"))
+  expect_equal(.archive_block_file(arc, 1), file.path(arc, "block_0001.xz"))
+  expect_error(.archive_block_file(arc, 2), "missing")
+})

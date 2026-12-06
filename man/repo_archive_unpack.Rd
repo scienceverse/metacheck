@@ -18,10 +18,11 @@ recorded hash of the original}
 }
 \value{
 a data.frame with one row per stored file, invisibly: \code{path},
-\code{form}, \code{restored} (the file was written) and \code{identical} -- \code{TRUE} when
-the restored file is byte for byte the original; for a file of form
-\code{"gzip-content"} that is not, \code{content_identical} tells whether its
-content is. \code{identical} is \code{NA} with \code{verify = FALSE}.
+\code{form}, \code{restored} (the file was written whole) and \code{identical} -- \code{TRUE} when
+the restored file is byte for byte the original; for a file of a form
+that is restored from its content (\code{"gzip"}, \code{"gzip-content"},
+\code{"mat-content"}, \code{"tif-content"}) that is not, \code{content_identical} tells
+whether its content is. \code{identical} is \code{NA} with \code{verify = FALSE}.
 }
 \description{
 Writes the files stored by \code{\link[=repo_archive_pack]{repo_archive_pack()}} back to a folder, with
