@@ -24,9 +24,41 @@
     # one rule for "on", shared with the heading detection (.word_on())
     isTRUE(.word_on(.xml_first(rpr, paste0("./", name))))
   }
+  # a citation field of a citation manager: its begin marker names the
+  # references it cites (`mc-rids`, set by .docx_refs_extract_all()), and
+  # the text shown between its separate and end markers becomes a
+  # cross-reference to them (#767). A field inside it (a link) is counted
+  # so that its end marker does not end the citation.
+  cite <- NULL
+  xref <- function(rids, text) sprintf("<xref ref-type=\"bibr\" rid=\"%s\">%s</xref>", .tei_attr(rids), text)
   for (ch in xml2::xml_children(node)) {
     nm <- xml2::xml_name(ch)
     if (nm == "r") {
+      fld <- .xml_first(ch, "./fldChar")
+      if (!inherits(fld, "xml_missing")) {
+        type <- xml2::xml_attr(fld, "w-fldCharType")
+        rids <- xml2::xml_attr(fld, "mc-rids")
+        if (identical(type, "begin")) {
+          if (!is.null(cite)) {
+            cite$depth <- cite$depth + 1L
+          } else if (!is.na(rids)) {
+            cite <- list(rids = rids, from = NA_integer_, depth = 0L)
+          }
+        } else if (identical(type, "separate")) {
+          if (!is.null(cite) && cite$depth == 0L) cite$from <- length(out) + 1L
+        } else if (identical(type, "end") && !is.null(cite)) {
+          if (cite$depth > 0L) {
+            cite$depth <- cite$depth - 1L
+          } else {
+            if (!is.na(cite$from)) {
+              shown <- paste(out[seq_along(out) >= cite$from], collapse = "")
+              out <- c(out[seq_len(cite$from - 1L)], xref(cite$rids, shown))
+            }
+            cite <- NULL
+          }
+        }
+        next
+      }
       txt <- paste(vapply(xml2::xml_children(ch), \(k) {
         switch(xml2::xml_name(k), t = .tei_esc(xml2::xml_text(k)), tab = " ", br = " ", cr = " ",
                noBreakHyphen = "-", softHyphen = intToUtf8(0xAD), sym = "", "")
@@ -49,7 +81,10 @@
         sprintf("<ext-link href=\"%s\">%s</ext-link>", .tei_attr(href), inner)
       } else inner)
     } else if (nm %in% c("ins", "smartTag", "fldSimple", "sdt", "sdtContent", "customXml", "moveTo")) {
-      out <- c(out, .word_inline(ch, links))
+      inner <- .word_inline(ch, links)
+      # a Mendeley Cite citation: a content control that names its references
+      rids <- xml2::xml_attr(ch, "mc-rids")
+      out <- c(out, if (!is.na(rids) && nzchar(inner)) xref(rids, inner) else inner)
     } else if (nm == "oMathPara") {
       for (m in .xml_all(ch, "./oMath")) {
         mml <- as.character(.omml_to_mathml(m, "block"), options = "no_declaration")

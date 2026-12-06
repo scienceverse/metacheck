@@ -41,12 +41,34 @@
   # read before the body is stripped of them
   ps <- .xml_all(body, "./p")
   bib_lines <- vapply(ps[.docx_bibliography_rows(ps)], \(p) .tei_squish(.word_inline(p, links)), character(1))
-  bib_lines <- bib_lines[nzchar(bib_lines)]
+  # as plain text: the parser reads "&", not "&amp;", and no italics (#766)
+  bib_lines <- .blk_plain(bib_lines[nzchar(bib_lines)])
+
+  # the references, read before the body is copied: each citation field is
+  # marked with the references it cites, and the copy keeps the marks (#767)
+  refs <- .docx_refs_extract_all(parts$document, parts$custom_xml, bib_lines)
 
   body_stripped <- .docx_strip_bibliography(body)
   blocks <- .docx_body_blocks(body_stripped, styles, outline, links, caption_style_id,
                               .word_style_traits(st))
   blocks <- c(blocks, .docx_note_blocks(parts$footnotes, parts$endnotes, links))
+
+  # no citation manager: the reference list is the paragraphs under the
+  # "References" heading, read by the fallback parser (#766), and the
+  # citations are found in the text by author and year (#767)
+  if (!length(refs)) {
+    at <- .docx_reference_blocks(blocks)
+    lines <- unlist(lapply(blocks[at], \(b) if (b$type == "list") b$items else b$text))
+    if (length(lines)) {
+      # as plain text: the parser reads "&", not "&amp;", and no italics
+      refs <- .fallback_parse_reference_list(.blk_plain(lines))
+      blocks <- blocks[-at]
+    }
+  }
+  if (length(refs) && all(vapply(refs, \(r) isTRUE(r$low_confidence), logical(1)))) {
+    blocks <- .docx_cite_author_year(blocks, refs)
+  }
+  extra_refs <- vapply(seq_along(refs), \(i) .docx_ref_to_element_citation(refs[[i]], paste0("r", i)), character(1))
 
   # the title: a paragraph in the "Title" style, else docProps/core.xml's
   is_title <- vapply(blocks, \(b) identical(b$type, "title"), TRUE)
@@ -56,9 +78,6 @@
     t <- xml2::xml_text(.xml_first(parts$core_props, ".//title"))
     if (!is.na(t) && !grepl("\\.(docx?|indd)$", t) && !.blk_not_title(t)) title <- .tei_esc(.tei_squish(t))
   }
-
-  refs <- .docx_refs_extract_all(parts$document, parts$custom_xml, bib_lines)
-  extra_refs <- vapply(seq_along(refs), \(i) .docx_ref_to_element_citation(refs[[i]], paste0("r", i)), character(1))
 
   # authors: nothing in the body names them structurally (unlike a
   # citation manager's references), so document-properties metadata is
