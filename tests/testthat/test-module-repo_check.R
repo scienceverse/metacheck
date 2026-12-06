@@ -23,7 +23,7 @@ test_that("repo_check offline", {
                     icpsr_own_n = 0L, cran_own_n = 0L, archive_own_n = 0L,
                     ref_own = 0L, repo_view_only = 0L, roster_mismatch = FALSE)
   expect_equal(mod_output$summary_table, exp)
-  exp <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository)."
+  exp <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository), and no link to or name of another repository registered at re3data.org."
   expect_equal(mod_output$summary_text, exp)
   expect_equal(mod_output$report, exp)
 })
@@ -1702,4 +1702,34 @@ test_that("repo_check does not check a preregistration as the paper's deposit (#
   expect_equal(mo$ownership$ownership, "own_this")
   expect_equal(mo$table$file_name, "data.csv")
   expect_false(grepl("Preregistrations and protocols", paste(unlist(mo$report), collapse = "\n"), fixed = TRUE))
+})
+
+test_that("a repository registered at re3data is listed but not read, and leaves the light as it is (#755, #660)", {
+  local_registry()
+  local_mocked_bindings(data_group_llm = function(...) NULL)
+  local_mocked_bindings(req_perform = function(req, ...) httr2::response(status_code = 503),
+                        .package = "httr2")
+  run <- function(p) module_run(p, "repo_check", references = FALSE, peek_zips = FALSE)
+  report_of <- function(mo) paste(unlist(mo$report), collapse = " ")
+  # named only
+  mo <- run(test_paper("Atomic coordinates have been deposited in the Protein Data Bank under accession 6JNX."))
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_table$repo_n, 0)
+  expect_match(report_of(mo), "Repositories we recognise but cannot read", fixed = TRUE)
+  expect_match(report_of(mo), "RCSB Protein Data Bank", fixed = TRUE)
+  expect_match(report_of(mo), "named in the text", fixed = TRUE)
+  expect_no_match(report_of(mo), "We found no links to repositories", fixed = TRUE)
+  expect_match(paste(mo$summary_text, collapse = " "), "RCSB Protein Data Bank", fixed = TRUE)
+  expect_equal(nrow(mo$table), 0)
+  # linked, with controlled access
+  mo <- run(test_paper("The data are held by the UK Data Service at https://ukdataservice.ac.uk/study/8000.",
+                       url = "https://ukdataservice.ac.uk/study/8000"))
+  expect_equal(mo$traffic_light, "na")
+  expect_match(report_of(mo), "controlled access", fixed = TRUE)
+  expect_match(report_of(mo), "how readers apply", fixed = TRUE)
+  expect_match(report_of(mo), "ukdataservice.ac.uk/study/8000", fixed = TRUE)
+  # a paper without any such repository is as before
+  mo <- run(test_paper("No data were shared."))
+  expect_match(report_of(mo), "We found no links to repositories", fixed = TRUE)
+  expect_match(report_of(mo), "registered at re3data.org", fixed = TRUE)
 })
