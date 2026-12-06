@@ -265,6 +265,7 @@ rtransparent_funding <- function(text) {
   index_any[["common_3"]] <- get_common_3(text)
   index_any[["common_4"]] <- get_common_4(text)
   index_any[["common_5"]] <- get_common_5(text)
+  index_any[["common_6"]] <- get_common_6(text)
   index_any[["acknow_1"]] <- get_acknow_1(text)
   index_any[["disclosure_1"]] <- get_disclosure_1(text)
   index_any[["disclosure_2"]] <- get_disclosure_2(text)
@@ -1172,6 +1173,28 @@ get_common_5 <- function(article) {
   pats <- lapply(pats, .encase)
   pattern <- paste(unlist(pats), collapse = .max_words(" ", space_first = FALSE))
   return(grep(pattern, article, perl = TRUE))
+}
+
+# Statements of no funding with the verb before "no", or with "not", which
+# the patterns above do not have (#768): the ICMJE wording "received no
+# specific grant from any funding agency" (BMJ, Elsevier, Taylor & Francis,
+# Brieflands), MDPI's "received no external funding", "did not receive any
+# specific grant / sponsorship / support from any organization" (Springer
+# Nature), "was not funded", "without external funding", "no funding to
+# disclose". Also Springer Nature's "Open access funding provided by", a
+# statement of funding that names no grant.
+get_common_6 <- function(article) {
+  stopifnot(is.character(article))
+  money <- "(grants?|funding|funds|financial (support|assistance)|sponsorship|external support|support from any \\w+)"
+  patterns <- c(
+    paste0("\\b(received?|obtained?|had|has|have|got)\\s+no\\s+(\\w+\\s+){0,2}", money, "\\b"),
+    paste0("\\b(did|does|do)\\s+not\\s+(receive|obtain|get|have)\\s+(any\\s+)?(\\w+\\s+){0,2}", money, "\\b"),
+    "\\b(was|were|is|are)\\s+not\\s+(externally\\s+)?(funded|financed|sponsored)\\b",
+    "\\bwithout\\s+(any\\s+)?(\\w+\\s+)?(funding|financial support|grants?)\\b",
+    "\\bno\\s+(\\w+\\s+)?funding\\s+to\\s+(disclose|report|declare)\\b",
+    "\\bopen access funding (provided|enabled|organi[sz]ed|paid) by\\b")
+  pattern <- paste0("(", paste(patterns, collapse = "|"), ")")
+  return(grep(pattern, article, perl = TRUE, ignore.case = TRUE))
 }
 
 ## Negation/predicate helpers ----

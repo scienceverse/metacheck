@@ -141,3 +141,22 @@ test_that("funding_check: the notice rule holds for each paper of a list (E-13b)
   mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"), article(fund, "a1")), "funding_check")
   expect_equal(mo$traffic_light, "green")
 })
+
+test_that("funding_check finds the standard statements of no funding and of open access funding (#768)", {
+  note <- function(s) test_paper(text = c("Author note", "Correspondence concerning this article should be addressed to A. Author.", s))
+  found <- function(s) module_run(note(s), "funding_check")$traffic_light == "green"
+  # the ICMJE / BMJ / Elsevier wording, MDPI, Springer Nature, APA author notes
+  expect_true(found("This research received no specific grant from any funding agency in the public, commercial, or not-for-profit sectors."))
+  expect_true(found("This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors."))
+  expect_true(found("This research received no external funding."))
+  expect_true(found("The authors did not receive support from any organization for the submitted work."))
+  expect_true(found("The authors did not receive any sponsorship to carry out the research reported in the present manuscript."))
+  expect_true(found("This study was not funded."))
+  expect_true(found("The study was conducted without external funding."))
+  expect_true(found("We have no funding to disclose."))
+  expect_true(found("Open access funding provided by Eindhoven University of Technology."))
+  # not about the funding of the study
+  expect_false(found("Participants did not receive any feedback on their performance."))
+  expect_false(found("The control group did not receive any training."))
+  expect_false(found("Children without any siblings were excluded."))
+})
