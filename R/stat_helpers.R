@@ -617,7 +617,9 @@
     "orange|yellow|purple|pink|colou?red|bold|thick|shaded)\\s+)+",
     "(?:dots?|circles?|squares?|triangles?|diamonds?|lines?|bars?|arrows?|symbols?|markers?|",
     "boxes|cells?|areas?|regions?|channels?|clusters?|voxels?|points?|values?|entries|estimates|numbers|fonts?|text)",
-    "|bold(?:ed|face)?\\s+(?:values?|entries|estimates|numbers|coefficients|correlations|cells?|text|font)")
+    "|bold(?:ed|face)?\\s+(?:values?|entries|estimates|numbers|coefficients|correlations|cells?|text|font|type(?:face)?)",
+    # "An x indicates that the effect was nonsignificant (p > .05)" (#736)
+    "|an\\s+x\\b|checkmarks?|check\\s+marks?|crosses|ticks?|dashes|blanks?")
   verb <- "(?:indicat|denot|represent|mark|show|highlight|depict|signif|correspond|identif)\\w*"
   legend <- paste0(
     "\\b(?:", vis, ")\\s+(?:\\S+\\s+){0,3}?", verb, "|",
@@ -629,6 +631,17 @@
     # "* and ** indicate p < .05 and p < .01", "red dotted line: corrected p < .05"
     "|(?:", symbol, "\\s*)+(?:(?:and|or|,)\\s*(?:", symbol, "\\s*)+)*(?:indicat|denot|represent|mark|correspond)\\w*",
     "|\\b(?:", vis, ")\\s*:")
+  # forms of a legend read only in a table note or a figure caption (#736):
+  # "means differ at p < .05", "significant at p < .05", "(p < .05) for all",
+  # "means with different subscripts differ". In the body the same words
+  # report a result against the level ("the groups differed at p < .05").
+  in_note <- (p$place %||% rep("body", nrow(p))) %in% c("table_note", "figure_caption")
+  note_before <- paste0("\\b(?:differ(?:s|ed)?|different|significan(?:t|ce|tly))\\s+(?:significantly\\s+)?",
+                        "(?:at|from\\s+(?:zero|0|chance|each\\s+other)\\s+at)\\s*(?:the\\s+)?",
+                        "(?:\\(?\\s*(?:two|one)-tailed\\s*\\)?\\s*)?(?:level\\s+of\\s+)?$")
+  note_after <- "^\\s*\\)?\\s*(?:for|in)\\s+all\\b"
+  note_clause <- paste0("\\b(?:different|differing)\\s+(?:superscripts?|subscripts?|letters)\\b|",
+                        "\\b(?:superscripts?|subscripts?|letters)\\s+(?:differ|denote|indicate|mark)")
 
   ctx <- .p_clause(p)
   for (i in seq_along(out)) {
@@ -637,6 +650,13 @@
     before <- ctx$before[[i]]
     after <- ctx$after[[i]]
     clause <- paste(before, after)
+    if (in_note[[i]] && !grepl(stat_name, clause, perl = TRUE) &&
+        (grepl(note_before, before, perl = TRUE, ignore.case = TRUE) ||
+         grepl(note_after, after, perl = TRUE, ignore.case = TRUE) ||
+         grepl(note_clause, clause, perl = TRUE, ignore.case = TRUE))) {
+      out[[i]] <- "legend"
+      next
+    }
 
     # a marker note: unless a test statistic comes right before the p-value,
     # with no other p-value between them ("t52 = 6.92, ***p < .001"), or

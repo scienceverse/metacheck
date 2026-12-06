@@ -359,3 +359,26 @@ test_that("stat_p_exact, stat_p_nonsig and all_p_values agree about a sentence (
   expect_equal(exact$summary_table$n_imprecise, 2)
   expect_equal(exact$summary_table$n_impossible, 1)
 })
+
+test_that("stat_p_exact: the legend forms of a table note or figure caption are not results (#736)", {
+  p <- jats_736()
+  m <- module_run(p, "stat_p_exact")
+  tab <- m$table
+  expect_equal(tab$not_a_test[tab$place == "table_note" & tab$text == "p < .01"], "marker")
+  expect_equal(tab$not_a_test[tab$place == "table_note" & tab$text == "p < .05"], "legend")
+  expect_equal(tab$not_a_test[tab$place == "figure_caption"], "legend")
+  # the imprecise p-values: the body's "differ at p < .05" is a result there,
+  # and a cell's "n.s." has no value
+  expect_setequal(paste(tab$place, tab$text)[tab$imprecise %in% TRUE], c("body p < .05", "table_cell p = n.s."))
+  expect_true(all(is.na(tab$not_a_test[tab$place == "table_cell"])))
+  # the same words in the body are not a legend
+  s <- c("Means with different subscripts differ at p < .05.", "Differences are significant at p < .05 for all.")
+  q <- data.frame(paper_id = "x", text_id = 1:2, expanded = s, text = c("p < .05", "p < .05"))
+  expect_equal(.p_not_test(q), c(NA_character_, NA_character_))
+  q$place <- "table_note"
+  expect_equal(.p_not_test(q), c("legend", "legend"))
+  # the all_p_values and stat_p_nonsig tables carry the place
+  expect_true("place" %in% names(module_run(p, "all_p_values")$table))
+  ns <- module_run(p, "stat_p_nonsig")$table
+  expect_true(all(ns$place %in% c("body", "table_cell")))
+})

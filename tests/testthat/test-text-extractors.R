@@ -472,3 +472,22 @@ test_that("chi-squared is read with a space before its 2 (#351)", {
   before <- sub(",? p = .*$", "", x)
   expect_true(all(grepl(.test_stat_pattern, before, perl = TRUE)))
 })
+
+test_that("extract_p_values: where each p-value stands, and the p-values in the cells of a table (#736)", {
+  p <- jats_736()
+  x <- extract_p_values(p)
+  x$text <- trimws(x$text)
+  x <- x[order(x$place, x$text), ]
+  expect_equal(x$text[x$place == "body"], c("p < .05", "p = .042"))
+  expect_equal(x$text[x$place == "figure_caption"], "p < .05")
+  expect_setequal(x$text[x$place == "table_note"], c("p < .01", "p < .001", "p < .05"))
+  # the p column's values with their own comparison, "n.s." as it is written,
+  # and a p-value written out in another cell; all at the table's line
+  expect_setequal(x$text[x$place == "table_cell"], c("p = .004", "p < .001", "p = n.s.", "p = .12"))
+  expect_equal(unique(x$text_id[x$place == "table_cell"]), p$table$text_id)
+  expect_equal(x$p_value[x$place == "table_cell" & x$text == "p = .004"], 0.004)
+  expect_equal(x$p_comp[x$place == "table_cell" & x$text == "p < .001"], "<")
+  # a character vector or a text table has no tables: everything is body
+  expect_equal(unique(extract_p_values(c("p = .03", "and p < .05"))$place), "body")
+  expect_equal(unique(extract_p_values(test_paper(c("p = .03", "p < .05")))$place), "body")
+})

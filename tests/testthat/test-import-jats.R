@@ -570,7 +570,7 @@ test_that("read - Wiley", {
 
   # floats: the CALS table's spans, its note in the caption
   expect_equal(p$table$contents[[1]][[1]], c("Treatment", "Hiding (s) / M", "Hiding (s) / SD"))
-  expect_equal(p$table$caption, "Table 1 Hiding time by treatment Predator cue added.")
+  expect_equal(p$table$caption, "Table 1 Hiding time by treatment a Predator cue added.")
   expect_equal(p$figure$caption, "Figure 1 Mean hiding time of R. dalmatina per treatment.")
 
   expect_equal(p$extraction$producer$name, "wiley")
@@ -880,4 +880,10 @@ test_that("read - JATS: a section titled Transparency is no data statement; a la
   expect_equal(.jats_back_type("", "Transparency and Openness"), "availability")
   expect_equal(.jats_back_type("", "Research Transparency Statement"), "availability")
   expect_equal(.jats_back_type("", "Transparency statement"), "annex")
+})
+
+test_that("read - JATS: a table note keeps its label, the marker of a significance note (#736)", {
+  p <- jats_736()
+  expect_match(p$table$caption, "Note: Robust standard errors. ** p < .01. ***p < .001. a Means with different subscripts differ at p < .05.",
+               fixed = TRUE)
 })
