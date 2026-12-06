@@ -4,10 +4,14 @@
 \alias{.data_doc_role}
 \title{Classify a documentation file's fine-grained role}
 \usage{
-.data_doc_role(file_name)
+.data_doc_role(file_name, data_type = NULL)
 }
 \arguments{
 \item{file_name}{a character vector of file names (basenames)}
+
+\item{data_type}{the type of each file as \code{data_classify_files()} gave it
+with the folder path, so that the role agrees with it; \code{NULL} (the
+default) classifies the files here, by their names alone}
 }
 \value{
 a character vector: \code{"readme"}, \code{"license"}, \code{"codebook"},

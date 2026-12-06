@@ -47,6 +47,53 @@ test_that("read - JATS: publication-type=\"article-journal\" is a journal articl
   expect_equal(p$bib$bib_type, "journal_article")
 })
 
+test_that(".jats_table_grid: the cells of a table, with spans filled in, and the markup made from them", {
+  table <- xml2::read_xml(paste0(
+    "<table><thead><tr><th rowspan=\"2\">Group</th><th colspan=\"2\">Score &amp; <italic>SD</italic></th></tr>",
+    "<tr><th>M</th><th>  SD  </th></tr></thead>",
+    "<tbody><tr><td>A</td><td>p &lt; .05</td><td/></tr></tbody></table>"))
+  grid <- .jats_table_grid(table, character(0))
+  expect_equal(grid, list(c("Group", "Score & SD", "Score & SD"), c("Group", "M", "SD"), c("A", "p < .05", "")))
+  expect_equal(.jats_table_tei(table, character(0)), paste0(
+    "<table><row><cell>Group</cell><cell>Score &amp; SD</cell><cell>Score &amp; SD</cell></row>",
+    "<row><cell>Group</cell><cell>M</cell><cell>SD</cell></row>",
+    "<row><cell>A</cell><cell>p &lt; .05</cell><cell></cell></row></table>"))
+  expect_equal(.jats_table_grid(xml2::read_xml("<table/>"), character(0)), list())
+  expect_equal(.jats_table_tei(xml2::read_xml("<table/>"), character(0)), "")
+})
+
+test_that("read - JATS: the text of a structured reference has a space between given name and surname", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group>",
+    "<article-title>Test</article-title></title-group></article-meta></front>",
+    "<back><ref-list><ref id=\"r1\"><element-citation publication-type=\"journal\">",
+    "<person-group person-group-type=\"author\"><name><surname>Smith</surname>",
+    "<given-names>Doug M.</given-names></name><name><surname>O'Brien &amp; Sons</surname>",
+    "<given-names>Rosie</given-names></name><collab>The Team</collab></person-group>",
+    "<article-title>An earlier study</article-title><source>Earlier Journal</source>",
+    "<year>2020</year><volume>10</volume></element-citation></ref></ref-list></back></article>"), f)
+
+  p <- read(f)
+  ref_text <- p$text$text[nrow(p$text)]
+  expect_match(ref_text, "Doug M. Smith, Rosie O'Brien & Sons, The Team. (2020). An earlier study", fixed = TRUE)
+})
+
+test_that("read - JATS: the older NLM citation-type is read as the publication type", {
+  ref <- function(attr) {
+    xml2::read_xml(sprintf(paste0(
+      '<ref id="r1"><citation %s><person-group person-group-type="author">',
+      '<name><surname>Smith</surname><given-names>J</given-names></name></person-group>',
+      '<article-title>A title</article-title><source>Psychological Science</source>',
+      '<year>2010</year></citation></ref>'), attr))
+  }
+  # a journal article without a volume: only the type says it is one
+  expect_match(.jats_bibl(ref('citation-type="journal"'), "b0"),
+               '<title level="j">Psychological Science</title>', fixed = TRUE)
+  expect_match(.jats_bibl(ref('publication-type="journal"'), "b0"),
+               '<title level="j">Psychological Science</title>', fixed = TRUE)
+})
+
 test_that("read - JATS", {
   p <- read(fmt("jats_cases.xml"))
   expect_true(.is_paper(p))
@@ -691,6 +738,28 @@ test_that("read - a real Quarto JATS export (format: jats)", {
   expect_equal(nrow(p$eq), 1)
 })
 
+test_that("read - Quarto's JATS: an abstract of one paragraph, written without <p>, is kept (E-3)", {
+  # `abstract: <one line>` in the YAML header is rendered as bare text
+  # (quarto 1.9.37); `abstract: |` gives a <p> and was read before
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(c(
+    "<?xml version=\"1.0\" encoding=\"utf-8\" ?>",
+    "<article xmlns:mml=\"http://www.w3.org/1998/Math/MathML\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" dtd-version=\"1.2\" article-type=\"other\">",
+    "<front>", "<article-meta>", "<title-group>", "<article-title>A Quarto Test Article</article-title>", "</title-group>",
+    "<contrib-group>", "<contrib contrib-type=\"author\">", "<name>", "<surname>Doe</surname>", "<given-names>Jane</given-names>",
+    "</name>", "<string-name>Jane Doe</string-name>", "</contrib>", "</contrib-group>", "<history></history>",
+    "<abstract>", "This is the one-paragraph abstract of the test article. It describes a",
+    "<italic>short</italic> study.", "</abstract>", "</article-meta>", "</front>",
+    "<body>", "<sec id=\"introduction\">", "  <title>Introduction</title>",
+    "  <p>This is the introduction text of the paper.</p>", "</sec>", "</body>", "<back>", "</back>", "</article>"), f)
+  p <- read(f)
+  expect_equal(p$info$abstract, "This is the one-paragraph abstract of the test article. It describes a short study.")
+  ab <- p$section$section_id[p$section$section_type %in% "abstract"]
+  expect_equal(p$text$text[p$text$section_id %in% ab],
+               c("This is the one-paragraph abstract of the test article.", "It describes a short study."))
+  expect_equal(sum(grepl("one-paragraph abstract", p$text$text)), 1)
+})
+
 test_that("Springer Nature's JATS: access rights are no funding statement, and a section inside the ethics section keeps its own type (#753)", {
   f <- withr::local_tempfile(fileext = ".xml")
   writeLines(paste0(
@@ -714,4 +783,101 @@ test_that("Springer Nature's JATS: access rights are no funding statement, and a
   expect_equal(p$info$coi_statement, "The authors declare no competing interests.")
   expect_equal(p$info$ethics_statement, "The board approved the study.")
   expect_equal(p$info$data_availability, "All data are in the paper.")
+})
+
+test_that("Europe PMC's JATS: editors in a group typed as editors are contributors, not authors (E-1)", {
+  # Europe PMC types the group, not the person:
+  # <contrib-group content-type="editor"><contrib>
+  p <- read(fmt("europepmc_cases.xml"))
+  expect_equal(p$author$family, c("Doe", "Roe"))
+  # (the reviewer is named in the decision letter)
+  expect_equal(p$contributor$family, c("Editorson", "Senior", "Reviewer"))
+  expect_equal(p$contributor$role[[1]], "Reviewing Editor")
+  expect_equal(p$contributor$role[[2]], "editor")
+  expect_equal(p$affiliation$text, "Department of Testing, University of Example, Eindhoven, Netherlands")
+
+  # an untyped contributor in an untyped group is an author, as before
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group><article-title>Test</article-title></title-group>",
+    "<contrib-group><contrib><name><surname>Lee</surname><given-names>Dana</given-names></name></contrib>",
+    "<contrib contrib-type=\"author\"><name><surname>Kim</surname><given-names>Jo</given-names></name></contrib>",
+    "<contrib contrib-type=\"editor\"><name><surname>Park</surname><given-names>Ed</given-names></name></contrib>",
+    "</contrib-group></article-meta></front>",
+    "<body><p>The text.</p></body></article>"), f)
+  p <- read(f)
+  expect_equal(p$author$family, c("Lee", "Kim"))
+  expect_equal(p$contributor$family, "Park")
+})
+
+test_that("Europe PMC's JATS: a statement in a group under the statement's heading is that statement (E-6)", {
+  # Europe PMC writes eLife's back matter in the body, each statement as a
+  # footnote without type or label: <sec><title>Competing interests</title>
+  # <fn-group><fn><p>No competing interests declared.</p></fn></fn-group></sec>
+  p <- read(fmt("europepmc_cases.xml"))
+  expect_equal(p$info$coi_statement, "No competing interests declared.")
+  coi <- p$section$section_id[p$section$header %in% "Competing interests"]
+  expect_length(coi, 1)
+  expect_equal(p$section$section_type[p$section$section_id == coi], "coi")
+  expect_equal(p$text$text[p$text$section_id %in% coi], "No competing interests declared.")
+  con <- p$section$section_id[p$section$header %in% "Author contributions"]
+  expect_length(con, 1)
+  expect_equal(p$section$section_type[p$section$section_id == con], "author_contributions")
+  expect_equal(p$text$text[p$text$section_id %in% con], c("Conceptualization, Writing - original draft.", "Formal analysis."))
+  # neither statement is a footnote any more
+  expect_false(any(p$text$text[p$text$text_id %in% p$footnote$text_id] %in%
+                     c("No competing interests declared.", "Formal analysis.")))
+  # a footnote of the text under an ordinary heading stays a footnote
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group><article-title>Test</article-title></title-group>",
+    "</article-meta></front><body><sec><title>Methods</title><p>We ran a study.</p>",
+    "<fn-group><fn id=\"fn1\"><p>The task is described elsewhere.</p></fn></fn-group></sec></body></article>"), f)
+  p <- read(f)
+  expect_equal(p$text$text[p$text$text_id %in% p$footnote$text_id], "The task is described elsewhere.")
+  expect_true(is.na(p$info$coi_statement))
+})
+
+test_that("Europe PMC's JATS: a licence given only as a link in its text is the licence (E-5)", {
+  # <license><license-p>... <ext-link xlink:href="https://creativecommons.org/licenses/by/4.0/">
+  p <- read(fmt("europepmc_cases.xml"))
+  expect_equal(p$info$license_url, "https://creativecommons.org/licenses/by/4.0/")
+  expect_match(p$info$license, "^This article is distributed under the terms")
+  # a link to anything but a Creative Commons licence is not taken for one
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article xmlns:xlink=\"http://www.w3.org/1999/xlink\"><front><article-meta>",
+    "<title-group><article-title>Test</article-title></title-group>",
+    "<permissions><license><license-p>See the <ext-link xlink:href=\"https://www.example.org/terms\">terms of use</ext-link>.",
+    "</license-p></license></permissions></article-meta></front><body><p>The text.</p></body></article>"), f)
+  expect_true(is.na(read(f)$info$license_url))
+})
+
+test_that("read - JATS: a section titled Transparency is no data statement; a labelled footnote inside it is (#750)", {
+  # Psychological Science: the editors and the authors' contributions under
+  # "Transparency", and the data statement in a footnote without a type
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><article-id pub-id-type=\"doi\">10.1234/abc</article-id>",
+    "<title-group><article-title>Test paper</article-title></title-group>",
+    "</article-meta></front>",
+    "<body><sec><title>Intro</title><p>We ran a study.</p></sec></body>",
+    "<back><sec><title>Transparency</title>",
+    "<p><italic>Action Editor:</italic> A. Editor</p>",
+    "<p><italic>Author Contributions</italic></p><p>A. Author designed the study.</p>",
+    "<fn-group>",
+    "<fn fn-type=\"conflict\"><label>Declaration of Conflicting Interests</label><p>None declared.</p></fn>",
+    "<fn><label>Open Practices</label><p>All data have been made publicly available via Zenodo.</p></fn>",
+    "</fn-group></sec></back></article>"), f)
+  p <- read(f)
+  type_of <- function(header) p$section$section_type[p$section$header %in% header]
+  expect_equal(type_of("Transparency"), "appendix")
+  expect_equal(type_of("Open Practices"), "data_availability")
+  expect_equal(p$info$data_availability, "All data have been made publicly available via Zenodo.")
+  expect_equal(p$info$coi_statement, "None declared.")
+
+  # transparency together with openness is a data statement
+  expect_equal(.jats_back_type("", "Transparency and Openness"), "availability")
+  expect_equal(.jats_back_type("", "Research Transparency Statement"), "availability")
+  expect_equal(.jats_back_type("", "Transparency statement"), "annex")
 })

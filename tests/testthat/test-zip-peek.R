@@ -420,6 +420,87 @@ test_that(".unzip_all unpacks every member it can and says why not the others (#
   expect_null(metacheck:::.unzip_all(nz, withr::local_tempdir()))
 })
 
+# A plain .tar built byte by byte (ustar headers), as a file with a name that
+# Windows does not allow cannot be made on Windows to pack it.
+.test_tar_members <- function(members) {
+  field <- function(x, n) c(charToRaw(x), raw(n - nchar(x, "bytes")))
+  out <- raw(0)
+  for (m in members) {
+    h <- c(field(m$name, 100), field("0000644", 8), field("0000000", 8), field("0000000", 8),
+           field(sprintf("%011o", length(m$data)), 12), field("00000000000", 12),
+           charToRaw("        "), charToRaw("0"), raw(100), field("ustar", 6), charToRaw("00"),
+           raw(512 - 265))
+    h[149:156] <- c(charToRaw(sprintf("%06o", sum(as.integer(h)))), as.raw(0), charToRaw(" "))
+    out <- c(out, h, m$data, raw((512 - length(m$data) %% 512) %% 512))
+  }
+  c(out, raw(1024))
+}
+
+test_that("a file whose name Windows does not allow is unpacked under another name and listed under its own (#752)", {
+  # Two ResearchBox backups on Zenodo (10.5281/zenodo.17532296, .15040356)
+  # hold "Code/V|V updated sensitivity analyses.R" and an Rmd in a folder
+  # named " ": on Windows the files were left out ("could not be written to
+  # disk"), and from a tar they were dropped without a word.
+  expect_equal(
+    metacheck:::.archive_disk_path(c("a/V|V.R", "a/V_V.R", "a/v?v.R", "b/ /x.R", "t. /x", "ok/d.csv")),
+    c("a/V_V_2.R", "a/V_V.R", "a/v_v_3.R", "b/_/x.R", "t/x", "ok/d.csv"))
+
+  members <- list(
+    list(name = "Code/a.R", data = charToRaw("a <- 1\n")),
+    list(name = "Code/V|V updated.R", data = charToRaw("v <- 2\n")),
+    list(name = "Code/V_V updated.R", data = charToRaw("u <- 3\n")),
+    list(name = "Box/ /paper.Rmd", data = charToRaw("rmd\n")),
+    list(name = "Code/what?.csv", data = charToRaw("id,x\n1,2\n")),
+    list(name = "Code/z.R", data = charToRaw("z <- 4\n")))
+  names <- vapply(members, function(m) m$name, "")
+  d <- withr::local_tempdir()
+  z <- file.path(d, "names.zip")
+  writeBin(.test_zip_members(lapply(members, function(m) list(name = charToRaw(m$name), data = m$data))), z)
+
+  res <- metacheck:::.unzip_all(z, file.path(d, "out"))
+  expect_false(anyNA(res$path))
+  expect_true(all(file.exists(res$path)))
+  expect_equal(basename(res$path[res$name == "Code/V|V updated.R"]), "V_V updated_2.R")
+  expect_equal(readLines(res$path[res$name == "Code/V|V updated.R"]), "v <- 2")
+  expect_equal(readLines(res$path[res$name == "Code/V_V updated.R"]), "u <- 3")
+
+  check_rows <- function(rows, label) {
+    expect_setequal(rows$file_path, file.path(label, names))
+    expect_true(all(file.exists(rows$file_location)))
+    expect_null(attr(rows, "unpack_failed"))
+    by <- function(n) rows$file_location[rows$file_path == file.path(label, n)]
+    expect_equal(rows$file_name[rows$file_path == file.path(label, "Code/V|V updated.R")], "V|V updated.R")
+    expect_equal(readLines(by("Code/V|V updated.R")), "v <- 2")
+    expect_equal(readLines(by("Code/V_V updated.R")), "u <- 3")
+    expect_equal(readLines(by("Box/ /paper.Rmd")), "rmd")
+    expect_equal(readLines(by("Code/what?.csv")), c("id,x", "1,2"))
+    expect_equal(rows$data_type[rows$file_path == file.path(label, "Code/what?.csv")], "data")
+  }
+  row <- function(f) data.frame(repo_url = "r", file_name = basename(f), file_path = basename(f),
+                                file_location = f, data_type = "archive", stringsAsFactors = FALSE)
+  check_rows(suppressMessages(metacheck:::.expand_zip(z, row(z))), "names.zip")
+  # a second run finds the files it unpacked, and unpacks nothing again
+  expect_silent(rows2 <- metacheck:::.expand_zip(z, row(z)))
+  check_rows(rows2, "names.zip")
+
+  # .zip_extract_members() gets the file from where it was written
+  cd <- metacheck:::.zip_list_local(z)
+  dest <- withr::local_tempdir()
+  targets <- vapply(cd$name, metacheck:::.zip_member_target, "", dest = dest, USE.NAMES = FALSE)
+  expect_false(anyNA(metacheck:::.zip_extract_members(z, cd, targets)))
+
+  # a tar: Windows' tar program writes "|" as "_" and does not write into a
+  # folder named " "
+  skip_if(!nzchar(Sys.which("tar")), "no tar program")
+  tf <- file.path(d, "names.tar")
+  writeBin(.test_tar_members(members), tf)
+  expect_setequal(metacheck:::.tar_list_file(tf)$name, names)
+  check_rows(suppressMessages(suppressWarnings(metacheck:::.expand_tar(tf, row(tf)))), "names.tar")
+  tgz <- file.path(d, "names.tar.gz")
+  con <- gzfile(tgz, "wb"); writeBin(.test_tar_members(members), con); close(con)
+  check_rows(suppressMessages(suppressWarnings(metacheck:::.expand_tar(tgz, row(tgz)))), "names.tar.gz")
+})
+
 test_that(".tar_unescape gives back the bytes a tar stores", {
   latin1 <- c(charToRaw("Th"), as.raw(0xfc), charToRaw("ringen.csv"))
   expect_identical(charToRaw(metacheck:::.tar_unescape("Th\\374ringen.csv")), latin1)
@@ -703,6 +784,32 @@ test_that("an unreadable zip-peek cache entry is a miss, and a new entry replace
   expect_true(metacheck:::.zip_peek_cache_has(url))
   expect_equal(metacheck:::.zip_peek_cache_get(url)$name, "a")
   expect_equal(length(list.files(d)), 1)   # no temporary file left behind
+})
+
+test_that(".zip_peek_cache_entry() tells a stored failure from no entry, and zip_peek() and .tar_peek() use it", {
+  d <- withr::local_tempdir()
+  withr::local_options(metacheck.zip_peek_cache.dir = d)
+  expect_null(.zip_peek_cache_entry("https://x.example/none.zip"))
+  .zip_peek_cache_put("https://x.example/failed.zip", NULL)
+  expect_equal(.zip_peek_cache_entry("https://x.example/failed.zip"), list(NULL))
+  listing <- data.frame(name = "a", size = 1)
+  .zip_peek_cache_put("https://x.example/ok.zip", listing)
+  expect_equal(.zip_peek_cache_entry("https://x.example/ok.zip")[[1]], listing)
+  writeBin(as.raw(1:10), .zip_peek_cache_path("https://x.example/broken.zip"))
+  expect_null(.zip_peek_cache_entry("https://x.example/broken.zip"))
+
+  # a stored listing and a stored failure are returned without any request
+  local_mocked_bindings(
+    .remote_size = function(...) stop("no request expected"),
+    .download_one = function(...) stop("no request expected"),
+    .package = "metacheck")
+  expect_equal(zip_peek("https://x.example/ok.zip", cache = TRUE), listing)
+  expect_null(zip_peek("https://x.example/failed.zip", cache = TRUE))
+  .zip_peek_cache_put("tar:https://x.example/ok.tar", listing)
+  expect_equal(.tar_peek("https://x.example/ok.tar", size = 10, cache = TRUE), listing)
+  for (u in c("https://x.example/ok.zip", "https://x.example/failed.zip"))
+    rm(list = u, envir = .zip_peek_cache)
+  rm(list = "https://x.example/ok.tar", envir = .tar_peek_cache)
 })
 
 test_that("zip_peek_cache_clear() removes every cached entry", {
@@ -1481,4 +1588,27 @@ test_that("an archive that cannot be opened is named by .unzip_failed_text() (#7
                                                  reason = "encrypted")))
   expect_match(txt$summary, "^1 archive in the repository could not be opened, so the checks did not see its files; 1 file in the repository's archives could not be unpacked")
   expect_true("- `bad.zip` could not be opened (it is damaged or incomplete)." %in% txt$report)
+})
+
+test_that("a valid zip without files is listed as empty, not reported as damaged", {
+  d <- withr::local_tempdir()
+  # the end record alone: a complete zip that holds no files
+  ez <- file.path(d, "empty.zip")
+  writeBin(c(as.raw(c(0x50, 0x4b, 0x05, 0x06)), raw(18)), ez)
+  expect_equal(nrow(zip_peek(ez)), 0)
+  row <- data.frame(file_name = "empty.zip", file_path = "empty.zip", repo_url = "r")
+  out <- .expand_zip(ez, row)
+  expect_equal(nrow(out), 0)
+  expect_null(attr(out, "unpack_failed"))
+
+  # a zip cut off before its end is still reported
+  skip_if_not_installed("zip")
+  writeLines(c("a,b", "1,2"), file.path(d, "x.csv"))
+  gz <- file.path(d, "good.zip")
+  zip::zip(gz, "x.csv", root = d)
+  b <- readBin(gz, "raw", file.size(gz))
+  cut <- file.path(d, "cut.zip")
+  writeBin(b[seq_len(length(b) - 30)], cut)
+  expect_null(zip_peek(cut))
+  expect_equal(attr(.expand_zip(cut, row), "unpack_failed")$reason, "it is damaged or incomplete")
 })

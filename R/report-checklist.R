@@ -130,7 +130,7 @@
   if (!nzchar(details)) return("")
   if (!nzchar(title)) title <- "Show details"
   sprintf("<details><summary>%s</summary>\n\n::: {.fold}\n\n%s\n\n:::\n\n</details>",
-          .spv_html_escape(title), details)
+          .stat_html_escape(title), details)
 }
 
 # One block for a check that needs work: its tag, title and section, then
@@ -211,15 +211,17 @@
     tryCatch(module_info(mo$module)$source, error = \(e) NULL)
   })
   sources <- Filter(Negate(is.null), sources)
+  # a paper whose info table has no rows has a zero-length doi, which stopped
+  # the `if` below ("missing value where TRUE/FALSE needed")
+  doi <- paper$info$doi
+  doi <- if (length(doi) == 0 || is.na(doi[[1]])) "" else doi[[1]]
   meta <- c(
     as.character(Sys.Date()),
     paste("Metacheck", utils::packageVersion("metacheck")),
     vapply(names(sources), \(m) {
       sprintf("module %s (commit %s)", m, substr(sources[[m]]$sha, 1, 7))
     }, character(1)),
-    if (!is.na(paper$info$doi %||% NA) && nzchar(paper$info$doi)) {
-      paste("DOI", paper$info$doi)
-    }
+    if (nzchar(doi)) paste("DOI", doi)
   )
 
   # metacheck's logo, and any logo a module gives (`logo`, a file path)
@@ -233,9 +235,9 @@
     PAGETITLE = gsub('(["\\\\])', "\\\\\\1", paste(c(title, subtitle[nzchar(subtitle)]), collapse = ": ")),
     FONT_DATA_URI = font,
     LOGOS = paste(logos, collapse = ""),
-    TITLE = .spv_html_escape(title),
-    SUBTITLE = .spv_html_escape(subtitle),
-    META = .spv_html_escape(paste(meta, collapse = " \u00B7 "))
+    TITLE = .stat_html_escape(title),
+    SUBTITLE = .stat_html_escape(subtitle),
+    META = .stat_html_escape(paste(meta, collapse = " \u00B7 "))
   )
   for (token in names(fill)) {
     head <- paste(strsplit(head, paste0("{{", token, "}}"), fixed = TRUE)[[1]],

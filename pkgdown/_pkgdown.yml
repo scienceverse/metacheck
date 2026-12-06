@@ -283,7 +283,7 @@ reference:
   - '`email`'
   - '`filetype`'
   - '`file_category`'
-  - '`causal_relations`'
+  - '`randomization_sentences`'
   - '`regcheck_compare`'
   - '`regcheck_setup_local`'
   - '`regcheck_start_local`'

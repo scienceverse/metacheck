@@ -102,3 +102,19 @@ test_that("import_omv reads a real .omv file", {
   expect_true(length(r$analyses) >= 1L)
   expect_true(any(grepl("jmv::", r$analyses, fixed = TRUE)))
 })
+
+test_that("jamovi: a negative whole number in a table cell is read (S-11)", {
+  # -3 is stored in ten bytes as 2^64 - 3, and was read as 18446744073709551616
+  minus3 <- as.raw(c(0xfd, rep(0xff, 8), 0x01))
+  expect_equal(.pb_varint(minus3, 1L), list(value = -3, pos = 11L))
+  expect_equal(.pb_varint(as.raw(c(rep(0xff, 9), 0x01)), 1L)$value, -1)
+  expect_equal(.pb_varint(as.raw(c(0x80, 0xff, rep(0xff, 7), 0x01)), 1L)$value, -128)
+  expect_equal(.pb_varint(as.raw(c(0xe0, 0xf2, 0xf9, rep(0xff, 6), 0x01)), 1L)$value, -100000)
+  # the cell: field 1 (a whole number), then the value
+  expect_equal(.jmv_cell(c(as.raw(0x08), minus3)), "-3")
+  # numbers of zero and above are read as before
+  expect_equal(.pb_varint(as.raw(0x00), 1L)$value, 0)
+  expect_equal(.pb_varint(as.raw(0x2a), 1L)$value, 42)
+  expect_equal(.pb_varint(as.raw(c(0xac, 0x02)), 1L)$value, 300)
+  expect_equal(.pb_varint(as.raw(c(0x85, 0x80, 0x80, 0x80, 0x80, 0x20)), 1L)$value, 2^40 + 5)
+})

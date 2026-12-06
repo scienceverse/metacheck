@@ -28,9 +28,10 @@ alone (see \code{hit} below).}
 a data frame with one row per detected write call: \code{call_text} (the
 full original call), \code{replacement} (the full replacement call text, or
 \code{NA} when unresolved), \code{redirected_name} (the basename the write now
-targets, for the read-side basename search to also check), and \code{line}
-(1-based line the call starts on). Empty frame when the script has no
-resolvable write calls.
+targets, for the read-side basename search to also check), \code{target} (the
+path as the call writes it, when it is a quoted literal; \code{NA} for a
+variable or a built path), and \code{line} (1-based line the call starts on).
+Empty frame when the script has no resolvable write calls.
 }
 \description{
 A script writes intermediate/output files by relative path

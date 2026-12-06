@@ -46,7 +46,7 @@ test_that("json_safe handles a list-column of per-row ellmer_output", {
 
 test_that("json_safe sanitizes nested module-output lists", {
   obj <- structure(
-    list(module = "causal_claims", table = ellmer_table(),
+    list(module = "coi_check", table = ellmer_table(),
          section = "general", traffic_light = "info"),
     class = "metacheck_module_output"
   )
@@ -110,6 +110,63 @@ test_that("the /check module pipeline yields a JSON-serializable result", {
     report = mo$report, traffic_light = mo$traffic_light
   ))
   expect_silent(jsonlite::toJSON(view, auto_unbox = TRUE))
+})
+
+test_that("/check runs its modules in one chain, repo_check first and ethics_check last (R-12)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  # stand-in for the chain: records the order and what each module received
+  asked <- NULL
+  local_mocked_bindings(
+    report_module_run = function(paper, modules, ...) {
+      asked <<- modules
+      out <- lapply(modules, \(m) {
+        structure(list(module = m, section = if (m == "marginal") NULL else "method"),
+                  class = "metacheck_module_output")
+      })
+      names(out) <- modules
+      out
+    },
+    .package = "metacheck"
+  )
+  out <- run_modules(paper, c("all_urls", "codebook_check", "ethics_check",
+                              "marginal", "repo_check", "data_check"))
+  expect_equal(asked, c("repo_check", "data_check", "codebook_check",
+                        "all_urls", "marginal", "ethics_check"))
+  expect_equal(names(out), asked)
+  # a module without a section (one that failed) gets one for the report
+  expect_equal(out$marginal$section, "general")
+  expect_equal(out$all_urls$section, "method")
+})
+
+test_that("/check keeps a module that stops with an error as a failed result (R-12)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  mods <- c(test_path("modules", "no_error.R"), test_path("modules", "module-error.R"))
+  out <- run_modules(paper, mods)
+  expect_equal(length(out), 2)
+  lights <- vapply(out, \(x) x$traffic_light, "")
+  expect_equal(unname(lights[mods[2]]), "fail")
+  expect_false(unname(lights[mods[1]]) == "fail")
+  expect_true(all(vapply(out, \(x) is.character(x$section), TRUE)))
+})
+
+test_that("/module runs a module as /check does, and keeps its extra fields (R-3)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  # a module that names a package in @import and returns an extra field
+  out <- run_module(paper, test_path("modules", "no_error.R"))
+  mo <- module_run(paper, test_path("modules", "no_error.R"))
+  # the fields of /check, with the same values
+  for (f in c("module", "title", "table", "summary_table", "summary_text",
+              "report", "traffic_light")) {
+    expect_equal(out[[f]], json_safe(mo[[f]]))
+  }
+  # the module's own extra field stays; the copy of the paper is left out
+  expect_equal(out$na_replace, 0)
+  expect_false(any(c("paper", "prev_outputs") %in% names(out)))
+  expect_null(attr(out, "class"))
+  expect_silent(jsonlite::toJSON(out, auto_unbox = TRUE))
 })
 
 test_that("render_report_html renders HTML from real module outputs", {

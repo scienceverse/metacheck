@@ -212,4 +212,7 @@ test_that("doi_lookup and openalex_doi keep the other DOIs when one fails (U12)"
   oa <- openalex_doi(c("10.1234/bad", "10.1234/ok"))
   expect_length(oa, 2)
   expect_equal(oa[[1]]$error, "not found")
+  # the row of the failed lookup keeps the DOI that was asked for (C-9)
+  expect_equal(r$doi, c("10.1234/bad", "10.1/ok"))
+  expect_equal(doi_lookup(c(NA, "10.1234/bad"))$doi, c(NA, "10.1234/bad"))
 })

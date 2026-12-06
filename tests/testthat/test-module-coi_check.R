@@ -120,3 +120,65 @@ test_that("a notice about another article needs no statement (.paper_notice)", {
   p$info$article_type <- "correction"
   expect_equal(module_run(p, "coi_check")$traffic_light, "green")
 })
+
+test_that("coi_check, overinclusive, has the steps of the normal search (M-10)", {
+  # the looser search returns the whole section, with its header
+  g <- test_paper(c("The authors declare no conflict of interest.", "We ran a study."))
+  mo <- module_run(g, "coi_check", overinclusive = TRUE)
+  expect_equal(mo$traffic_light, "green")
+  expect_true("header" %in% names(mo$table))
+  expect_equal(mo$summary_table$coi_source, "text")
+
+  # the statement an article declares wins over a search that finds nothing
+  p <- test_paper("We ran a study.")
+  expect_equal(module_run(p, "coi_check", overinclusive = TRUE)$traffic_light, "red")
+  p$info$coi_statement <- "None."
+  mo <- module_run(p, "coi_check", overinclusive = TRUE)
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$table$text, "None.")
+  expect_equal(mo$summary_table$coi_source, "metadata")
+
+  # a correction: without a statement "na", not red
+  p <- test_paper("In the original article, Table 1 was wrong.")
+  p$info$article_type <- "correction"
+  expect_equal(module_run(p, "coi_check", overinclusive = TRUE)$traffic_light, "na")
+
+  # the paper that was green for coi_check and red for coi_check_oi
+  p <- read(test_path("fixtures", "bibr12", "full.json"))
+  expect_equal(module_run(p, "coi_check")$traffic_light, "green")
+  expect_equal(module_run(p, "coi_check", overinclusive = TRUE)$traffic_light, "green")
+
+  expect_error(module_run(p, "coi_check_oi"))
+})
+
+test_that("coi_check: the notice rule holds for each paper of a list (E-13b)", {
+  notice <- function(txt, id) {
+    p <- test_paper(txt); p$paper_id <- id; p$info$article_type <- "correction"; p
+  }
+  article <- function(txt, id) { p <- test_paper(txt); p$paper_id <- id; p }
+  # two notices without a statement: "na", as one notice is; it was red
+  mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"), notice("Table 2 was wrong.", "n2")),
+                   "coi_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_match(mo$summary_text, "all 2 papers are notices", fixed = TRUE)
+  # the notice is given also for a paper without a statement; it was NA
+  expect_equal(mo$summary_table$notice, c("a correction notice", "a correction notice"))
+  expect_equal(mo$summary_table$coi_found, c(FALSE, FALSE))
+  # an article without a statement in the list: red, as before
+  mo <- module_run(paperlist(notice("Table 1 was wrong.", "n1"), article("We ran a study.", "a1")),
+                   "coi_check")
+  expect_equal(mo$traffic_light, "red")
+  expect_equal(mo$summary_table$notice, c("a correction notice", NA))
+})
+
+test_that("coi_check takes eLife's statement as Europe PMC writes it (E-6)", {
+  # <sec><title>Competing interests</title><fn-group><fn> without type or
+  # label: the statement was read as a footnote, and coi_check gave only
+  # the heading
+  llm_use(FALSE)
+  p <- read(test_path("fixtures", "formats", "europepmc_cases.xml"))
+  expect_equal(p$info$coi_statement, "No competing interests declared.")
+  mo <- suppressMessages(module_run(p, "coi_check"))
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$table$text, "Competing interests No competing interests declared.")
+})

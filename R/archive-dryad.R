@@ -176,6 +176,15 @@ dryad_links <- function(paper) {
   list(doi = doi, error = error)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.dryad_info_cols <- c(
+  title = "character", doi = "character", publication_date = "character",
+  updated_date = "character", authors = "list", orcids = "character",
+  description = "character", related = "character", license = "character",
+  files = "list", storage_size = "numeric", files_total = "numeric",
+  files_incomplete = "logical")
+
 #' Retrieve info from Dryad by URL
 #'
 #' @param dryad_url a Dryad dataset URL or DOI, or a table containing them
@@ -199,6 +208,8 @@ dryad_links <- function(paper) {
 #'   (`datadryad.org/stash/share/...`) is followed to the dataset it leads to;
 #'   one that leads nowhere has its reason in `error`, as a dataset that
 #'   could not be found does.
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -217,41 +228,17 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(dryad_url)) {
-    table <- dryad_url
-    table$dryad_url <- table[[id_col]]
-    # A caller passing dryad_links()'s own output back in (the documented,
-    # normal usage) already has a dryad_doi column of its own; ids below
-    # recomputes it independently, and left joining ids onto a table that
-    # already has that name produces dryad_doi.x/.y suffixes instead of a
-    # plain dryad_doi column -- silently breaking the SECOND join further
-    # down (by = "dryad_doi"), which then errors with "must be present in
-    # the data" only when a dataset isn't found (confirmed live 2026-09-19).
-    # Dropped here so ids's own recomputed values are always what flows
-    # through, never stale/duplicated ones. Same fix applied identically
-    # across every archive-*.R file sharing this table/ids/left_join shape
-    # (dataone, dataverse, figshare, mendeley, reshare, zenodo).
-    table$dryad_doi <- NULL
-  } else {
-    raw_urls <- unique(dryad_url) |> stats::na.omit()
-    table <- data.frame(dryad_url = raw_urls)
-  }
-
-  ids <- data.frame(
-    dryad_url = table$dryad_url,
-    dryad_doi = .dryad_doi(table$dryad_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$dryad_url), , drop = FALSE]
-
   # A sharing link carries no DOI; ask Dryad where it leads (#484). One that
   # leads nowhere keeps its reason, which repo_check reports.
   share_error <- character(0)
-  is_share <- is.na(ids$dryad_doi) & !is.na(.dryad_share_token(ids$dryad_url))
-  for (k in which(is_share)) {
-    res <- .dryad_share_doi(ids$dryad_url[[k]])
-    ids$dryad_doi[[k]] <- res$doi
-    if (!is.na(res$error)) share_error[[ids$dryad_url[[k]]]] <- res$error
+  follow_share <- function(ids) {
+    is_share <- is.na(ids$dryad_doi) & !is.na(.dryad_share_token(ids$dryad_url))
+    for (k in which(is_share)) {
+      res <- .dryad_share_doi(ids$dryad_url[[k]])
+      ids$dryad_doi[[k]] <- res$doi
+      if (!is.na(res$error)) share_error[[ids$dryad_url[[k]]]] <<- res$error
+    }
+    ids
   }
   add_share_error <- function(d) {
     if (length(share_error) == 0) return(d)
@@ -261,58 +248,19 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     d
   }
 
-  valid_dois <- unique(stats::na.omit(ids$dryad_doi))
-
-  if (length(valid_dois) == 0) {
-    ("No valid Dryad links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(add_share_error(dplyr::left_join(table, ids, by = "dryad_url")))
-  }
-
-  paste0(
-    "Starting Dryad retrieval for ",
-    length(valid_dois), " dataset",
-    ifelse(length(valid_dois) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_dois))
-  for (i in seq_along(valid_dois)) {
-    doi <- valid_dois[[i]]
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("dryad", doi, need = "related") else NULL
-    # A listing stored before the paging fix (0.3.3.1) has no `files_total`:
-    # it holds only Dryad's first page of 20 files, so it is not reused, and
-    # Dryad is asked again (#506). Neither is one marked incomplete.
-    if (!is.null(cached) && (!"files_total" %in% names(cached) ||
-                             isTRUE(cached$files_incomplete)))
-      cached <- NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .dryad_info(doi, pb = pb)
-      # An incomplete listing (see .dryad_list_files()) is not cached: a
-      # cached copy would be replayed on every later run, turning a page
-      # that failed once into files that are never seen again.
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]) &&
-          !isTRUE(id_info[[i]]$files_incomplete))
-        .repo_info_cache_put("dryad", doi, id_info[[i]])
-    }
-  }
-
-  info <- do.call(dplyr::bind_rows, id_info)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "dryad_url") |>
-    dplyr::left_join(info, by = "dryad_doi", suffix = c("", ".dryad"))
-  data <- add_share_error(data)
-
-  paste0("...Dryad retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  # A listing stored before `files_total` existed has the first page of
+  # files only, and one marked incomplete is asked for again; an incomplete
+  # listing is not stored
+  .repo_info_table(
+    dryad_url, id_col, url_col = "dryad_url",
+    id_name = "dryad_doi", id_fun = .dryad_doi,
+    fetch = .dryad_info, label = "Dryad", unit = "dataset",
+    cache = cache, pb = pb, cache_host = "dryad", need = "related",
+    ids_step = follow_share,
+    stored_ok = function(record) "files_total" %in% names(record) && !isTRUE(record$files_incomplete),
+    store_ok = function(record) !isTRUE(record$files_incomplete),
+    finish = add_share_error,
+    cols = .dryad_info_cols)
 }
 
 #' Retrieve info from one Dryad dataset
@@ -938,10 +886,10 @@ dryad_file_download <- function(dryad_doi,
         list(what = _) |>
         pb$tick(0, tokens = _)
       got <- tryCatch(
-        .dryad_zip_members(files$self[[i]], dest = download_to,
-                          keep_types = unzip_types,
-                          max_file_size = max_file_size,
-                          size = if ("size" %in% names(files)) files$size[[i]] else NULL),
+        .archive_zip_members(files$self[[i]], dest = download_to,
+                             keep_types = unzip_types,
+                             max_file_size = max_file_size,
+                             size = if ("size" %in% names(files)) files$size[[i]] else NULL),
         error = \(e) NULL)
       if (!is.null(got)) {
         files$extracted[i] <- sum(got$ok %in% TRUE)
@@ -1004,7 +952,7 @@ dryad_file_download <- function(dryad_doi,
   }
 
   # --- verify what actually reached the disk ----
-  files <- .dryad_verify_downloads(files, download_to)
+  files <- .archive_verify_downloads(files, download_to)
 
   n_missing <- sum(!files$downloaded & !omit)   # omitted files were never meant to arrive
   if (n_missing > 0) {
@@ -1027,120 +975,3 @@ dryad_file_download <- function(dryad_doi,
   invisible(files)
 }
 
-#' Fetch selected files out of a .zip in a Dryad dataset without downloading it
-#'
-#' A zip published on Dryad is often mostly material a reader does not need:
-#' stimuli, images, or videos alongside the few data files. Dryad's download
-#' links support byte-range requests and every member of a zip is compressed
-#' on its own, so individual members can be pulled out of the archive while
-#' the rest is never transferred (see `.zip_member_fetch()`, shared with the
-#' identical Zenodo/Dataverse/Figshare path).
-#'
-#' @param url the file's download URL
-#' @param dest directory to write the extracted members into
-#' @param keep_types file categories worth extracting, as
-#'   [data_classify_files()] names them; the default keeps data and
-#'   documentation and skips materials, matching [zip_decision()]
-#' @param max_file_size largest member to extract (in MB), applied per member
-#'   exactly as the dataset-level cap is applied per file
-#'
-#' @param size the zip's size in bytes as the listing gives it, or `NULL`.
-#'   Passed on to [zip_peek()] so it does not have to send a `HEAD` request to
-#'   learn a size the listing already gave.
-#'
-#' @returns a data frame with one row per extracted member (`name`, `path`,
-#'   `size`, `ok`), or `NULL` when the archive could not be listed and the
-#'   caller should download it whole instead
-#' @keywords internal
-.dryad_zip_members <- function(url, dest,
-                               keep_types = c("data", "documentation"),
-                               max_file_size = 100, size = NULL) {
-  listing <- tryCatch(zip_peek(url, size = size), error = \(e) NULL)
-  if (is.null(listing) || nrow(listing) == 0) return(NULL)
-
-  types <- data_classify_files(basename(listing$name))
-  keep <- types %in% keep_types
-
-  if (!is.null(max_file_size) && is.finite(max_file_size) && max_file_size > 0)
-    keep <- keep & !is.na(listing$size) &
-      listing$size <= max_file_size * 1024 * 1024
-
-  if (!any(keep)) return(listing[0, c("name", "size"), drop = FALSE])
-
-  .zip_fetch_members(url, names = listing$name[keep], dest = dest)
-}
-
-#' Check downloaded Dryad files against the file system
-#'
-#' Mirrors [`.dataverse_verify_downloads()`]: confirms every file the
-#' download planned to save is present, is the size Dryad reported, and (when
-#' Dryad published an MD5 or SHA-256 digest) matches the checksum.
-#'
-#' A row whose `extracted` count is set is exempt from both checks, for the
-#' same reason as the Dataverse case: Dryad's size and digest describe the
-#' zip as published, and that zip was deliberately never downloaded -- only
-#' chosen members were, each verified against the CRC32 in the archive's own
-#' central directory as it is extracted.
-#'
-#' @param files the file table being built, with `path`, `size`, `checksum`,
-#'   `checksum_type`, and `downloaded` columns, and optionally `extracted`
-#' @param download_to the folder the dataset was saved in
-#'
-#' @returns `files` with `downloaded` corrected against the file system, plus
-#'   `size_on_disk` and `checksum_ok` columns
-#' @keywords internal
-.dryad_verify_downloads <- function(files, download_to) {
-  if (is.null(files) || nrow(files) == 0) return(files)
-
-  unzipped <- if ("extracted" %in% names(files)) !is.na(files$extracted)
-              else rep(FALSE, nrow(files))
-
-  files$size_on_disk <- NA_real_
-  files$checksum_ok <- NA
-
-  if (!"path" %in% names(files)) {
-    files$downloaded <- FALSE
-    return(files)
-  }
-
-  has_path <- !is.na(files$path)
-  full <- rep(NA_character_, nrow(files))
-  full[has_path] <- file.path(download_to, files$path[has_path])
-
-  on_disk <- rep(FALSE, nrow(files))
-  on_disk[has_path] <- file.exists(full[has_path]) & !dir.exists(full[has_path])
-  files$size_on_disk[on_disk] <- file.size(full[on_disk])
-
-  ok <- on_disk & !is.na(files$size_on_disk)
-
-  expected <- suppressWarnings(as.numeric(files$size %||% rep(NA_real_, nrow(files))))
-  ok <- ok & (is.na(expected) | files$size_on_disk == expected) %in% TRUE
-
-  # Dryad's digestType is published per file, and both "md5" (seen on 3 files
-  # of an older dataset) and "sha-256" occur: every one of the 22 files of
-  # doi:10.5061/dryad.9ghx3ffgc reports "sha-256" with a 64-character hex
-  # digest (verified 2026-10-13). Only MD5 used to be checked, so SHA-256
-  # files were never verified at all. The SHA-256 is computed with
-  # .bibr12_sha256() (tools::sha256sum() on R >= 4.5, else the digest
-  # package when installed); where neither is available, checksum_ok stays
-  # NA for those files -- not verified, rather than marked as failed.
-  type <- tolower(gsub("[^A-Za-z0-9]", "", files$checksum_type %||% rep(NA_character_, nrow(files))))
-  has_sum <- !is.na(files$checksum)
-  is_md5 <- !is.na(type) & type == "md5" & has_sum &
-    grepl("^[0-9a-f]{32}$", files$checksum, ignore.case = TRUE)
-  is_sha256 <- !is.na(type) & type == "sha256" & has_sum &
-    grepl("^[0-9a-f]{64}$", files$checksum, ignore.case = TRUE)
-  for (i in which(ok & (is_md5 | is_sha256))) {
-    got <- tryCatch(
-      if (is_md5[[i]]) unname(tools::md5sum(full[[i]])) else .bibr12_sha256(full[[i]]),
-      error = \(e) NA_character_)
-    if (is.na(got)) next
-    files$checksum_ok[[i]] <- identical(tolower(got), tolower(files$checksum[[i]]))
-  }
-  ok <- ok & !(files$checksum_ok %in% FALSE)
-
-  files$downloaded <- ok & files$downloaded %in% TRUE
-
-  if (any(unzipped)) files$downloaded[unzipped] <- TRUE
-  files
-}

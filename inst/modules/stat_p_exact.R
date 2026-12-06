@@ -44,6 +44,9 @@ stat_p_exact <- function(paper) {
 
   # "==" is "=": it counted as imprecise (U127)
   p$p_comp[p$p_comp %in% "=="] <- "="
+  # "p ≤ .001" is as precise as "p < .001": it counted as imprecise,
+  # while stat_p_nonsig reads the same sign as "<" (M-11)
+  p$p_comp[p$p_comp %in% c("≤", "<=", "=<")] <- "<"
   # the match keeps trailing spaces (U127)
   p$text <- trimws(p$text)
 

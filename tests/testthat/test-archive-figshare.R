@@ -46,6 +46,7 @@ test_that(".figshare_id", {
     "https://figshare.com/articles/18093368",
     "https://doi.org/10.6084/m9.figshare.18093368",
     "10.6084/m9.figshare.18093368.v1",
+    # a file's download address: 12345 is a file number, not an article (A2-7)
     "https://ndownloader.figshare.com/files/12345",
     "https://figshare.com/projects/some_project/133332",  # project, not an article
     "https://figshare.com/s/5e01cc0cae4cf3e2e14f",         # share link, opaque hash
@@ -85,7 +86,7 @@ test_that(".figshare_id", {
   ids <- .figshare_id(figshare_url)
   expect_equal(unname(ids), c(
     "18093368", "18093368", "18093368", "18093368", "18093368",
-    "12345", NA, NA, NA, NA,
+    NA, NA, NA, NA, NA,
     "6934484", "19095317", "14122688", "14618526",
     "25808182", "13712533"
   ))
@@ -184,12 +185,35 @@ test_that(".figshare_project_id", {
 })
 
 
-test_that(".figshare_project_articles lists a real project's articles", {
-  expect_true(is.function(metacheck:::.figshare_project_articles))
+test_that(".figshare_group_articles asks the project or the collection address, page after page (A2-14)", local({
+  asked <- character(0)
+  local_mocked_bindings(.batch_query = function(urls, ...) {
+    asked <<- c(asked, urls)
+    n <- if (grepl("page=1&", urls, fixed = TRUE)) 100 else 2
+    first <- if (grepl("page=1&", urls, fixed = TRUE)) 0 else 100
+    list(httr2::response_json(body = lapply(first + seq_len(n), \(i) list(id = i))))
+  })
+  expect_equal(.figshare_group_articles("project", "7"), as.character(1:102))
+  expect_equal(.figshare_group_articles("collection", "8", host = "data.4tu.nl"),
+               as.character(1:102))
+  expect_equal(asked, c(
+    "https://api.figshare.com/v2/projects/7/articles?page=1&page_size=100",
+    "https://api.figshare.com/v2/projects/7/articles?page=2&page_size=100",
+    "https://data.4tu.nl/v2/collections/8/articles?page=1&page_size=100",
+    "https://data.4tu.nl/v2/collections/8/articles?page=2&page_size=100"))
+
+  local_mocked_bindings(.batch_query = function(urls, ...) list(NULL))
+  expect_warning(ids <- .figshare_group_articles("collection", "9"),
+                 "Figshare collection 9 could not be found on api.figshare.com")
+  expect_equal(ids, character(0))
+}))
+
+test_that(".figshare_group_articles lists a real project's articles", {
+  expect_true(is.function(metacheck:::.figshare_group_articles))
 
   # PERICLES Heritage values project, verified live 2026-08-30 to hold 8
   # articles via GET https://api.figshare.com/v2/projects/133332/articles
-  article_ids <- .figshare_project_articles("133332")
+  article_ids <- .figshare_group_articles("project", "133332")
 
   expect_true(length(article_ids) >= 1)
   expect_true(all(grepl("^[0-9]+$", article_ids)))
@@ -226,14 +250,14 @@ test_that("figshare_info on a single article still returns exactly one row", {
 })
 
 
-test_that(".figshare_file_path joins folder and name, and cannot leave the folder", local({
-  expect_equal(.figshare_file_path("a.csv", "Experiment_1"), "Experiment_1/a.csv")
-  expect_equal(.figshare_file_path("a.csv", "Experiment_1/raw/"), "Experiment_1/raw/a.csv")
-  expect_equal(.figshare_file_path("Readme.pdf", ""), "Readme.pdf")
-  expect_equal(.figshare_file_path("Readme.pdf", NULL), "Readme.pdf")
-  expect_equal(.figshare_file_path("x.csv", "../../etc"), "etc/x.csv")
-  expect_equal(.figshare_file_path("x.csv", ".."), "x.csv")
-  expect_true(is.na(.figshare_file_path(NA_character_, "A")))
+test_that(".repo_file_path joins folder and name, and cannot leave the folder", local({
+  expect_equal(.repo_file_path("a.csv", "Experiment_1"), "Experiment_1/a.csv")
+  expect_equal(.repo_file_path("a.csv", "Experiment_1/raw/"), "Experiment_1/raw/a.csv")
+  expect_equal(.repo_file_path("Readme.pdf", ""), "Readme.pdf")
+  expect_equal(.repo_file_path("Readme.pdf", NULL), "Readme.pdf")
+  expect_equal(.repo_file_path("x.csv", "../../etc"), "etc/x.csv")
+  expect_equal(.repo_file_path("x.csv", ".."), "x.csv")
+  expect_true(is.na(.repo_file_path(NA_character_, "A")))
 }))
 
 
@@ -358,7 +382,7 @@ test_that("figshare_file_download saves files under their Figshare folders", loc
   expect_true(file.exists(file.path(tmp, "figshare_4242", "Experiment_2", "a.csv")))
 }))
 
-test_that(".figshare_zip_members passes the listed size to zip_peek()", local({
+test_that(".archive_zip_members passes the listed size to zip_peek()", local({
   # A Figshare download_url redirects to a signed S3 address that answers
   # HEAD with 403 (verified 2026-10-13), so zip_peek() must not need one.
   got_size <- "unset"
@@ -368,7 +392,7 @@ test_that(".figshare_zip_members passes the listed size to zip_peek()", local({
       NULL
     }
   )
-  expect_null(.figshare_zip_members("https://ndownloader.figshare.com/files/1",
+  expect_null(.archive_zip_members("https://ndownloader.figshare.com/files/1",
                                     dest = tempdir(), size = 4096))
   expect_equal(got_size, 4096)
 }))

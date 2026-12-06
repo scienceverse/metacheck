@@ -104,6 +104,17 @@ test_that(".report_checklist_qmd", {
   mo2 <- checklist_mo("other", "Other", "green", summary_text = "Fine.")
   txt <- .report_checklist_qmd(list(my_check = mo, other = mo2), paper)
   expect_match(txt, "<h1>MetaCheck Report</h1>", fixed = TRUE)
+
+  # the DOI of the paper is named; a paper whose info table has no rows
+  # stopped the report ("missing value where TRUE/FALSE needed") (R-5)
+  with_doi <- paper
+  with_doi$info$doi <- "10.1234/abc"
+  expect_match(.report_checklist_qmd(list(my_check = mo), with_doi),
+               "DOI 10.1234/abc", fixed = TRUE)
+  no_info <- paper
+  no_info$info <- no_info$info[0, , drop = FALSE]
+  expect_no_error(txt <- .report_checklist_qmd(list(my_check = mo), no_info))
+  expect_false(grepl("· DOI", txt, fixed = TRUE))
   report_type("full")
 })
 

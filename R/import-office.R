@@ -21,8 +21,8 @@
 .word_inline <- function(node, links = character(0)) {
   out <- character(0)
   on <- function(rpr, name) {
-    n <- .xml_first(rpr, paste0("./", name))
-    !inherits(n, "xml_missing") && !(xml2::xml_attr(n, "w-val") %NA% "true") %in% c("0", "false", "none")
+    # one rule for "on", shared with the heading detection (.word_on())
+    isTRUE(.word_on(.xml_first(rpr, paste0("./", name))))
   }
   for (ch in xml2::xml_children(node)) {
     nm <- xml2::xml_name(ch)
@@ -130,11 +130,9 @@
       }
     } else if (nm == "tbl") {
       end_list()
-      rows <- lapply(.xml_all(ch, "./tr"), \(r) {
-        vapply(.xml_all(r, "./tc"), \(c) {
-          .tei_squish(paste(vapply(.xml_all(c, ".//p"), \(p) .word_inline(p, links), ""), collapse = " "))
-        }, "")
-      })
+      # merged cells are repeated (see R/import-docx-sections.R); a table
+      # inside a cell is part of that cell's text, not a table of its own
+      rows <- .docx_table_grid(ch, links)
       if (length(rows)) add(.blk_table(rows))
     } else if (nm %in% c("sdt", "sdtContent", "customXml", "sect", "subSection")) {
       end_list()

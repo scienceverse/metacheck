@@ -67,6 +67,61 @@ extensions[["font"]] <- data.frame(
 extensions[["stats"]] <- data.frame(
   ext = c( "sas", "por", "jasp", "sps", "spss", "DO", "spv", "spo")
 )
+# The file a survey program saves a questionnaire in: the questions, the answer
+# options with their codes and the flow, so both materials and a codebook. Only
+# formats with an extension of their own, each confirmed in the maker's
+# documentation; programs that save a questionnaire as .xml, .xlsx, .json or
+# .csv (SoSci Survey, formr, REDCap, XLSForm) cannot be told by the extension.
+#   qsf                 Qualtrics survey
+#   lss lsa lsg lsq lsl LimeSurvey: survey structure, survey archive (with the
+#                       responses), question group, question, label set
+#   sss                 Triple-S definition file
+#   mdd                 IBM/Unicom Data Collection questionnaire definition
+#   fmf                 CSPro forms (not its dictionary, .dcf: that extension
+#                       is also the publishing record RStudio writes, the only
+#                       .dcf files in 2,645 cached repositories)
+#   qes epx             EpiData / Epi Info questionnaire; EpiData project
+extensions[["survey"]] <- data.frame(
+  ext = c("qsf", "lss", "lsa", "lsg", "lsq", "lsl", "sss", "mdd", "fmf",
+          "qes", "epx")
+)
+
+# Extensions that had no type and occur in three or more of 2,645 cached
+# repositories (2026-12-05), and their near relations. Each has the type whose
+# class in the data check (.file_type_crosswalk) is the class the data check's
+# own rules already give that extension, so the two tables agree. Left out as
+# they mean different things in different deposits: in, out, map, key, pro,
+# def, spec, adf, lyr, hex, history, ds_store, and names without an extension;
+# and am, as the data check calls Makefile.am code by its name.
+more <- list(
+  # parts of a shape file and other geographic data; sequences, trees and
+  # BLAST databases; tables, databases and saved objects; data of PsychoPy
+  # and Inquisit
+  data = c("dbf", "shp", "shx", "prj", "cpg", "sbn", "sbx", "qpj", "gpkg", "ovr",
+           "tfw", "grd", "gri", "asc", "nc", "h5", "hdf5",
+           "fasta", "fa", "fastq", "fq", "nex", "tre", "nwk", "newick", "tree",
+           "trees", "phy", "bed", "nhr", "nin", "nsq",
+           "tab", "data", "db", "sqlite", "sqlite3", "xlsm", "rsave", "pkl", "npy",
+           "pth", "ply", "psydat", "iqdat"),
+  code = c("stan", "nlogo", "pyx", "ino", "smk", "mako", "nb"),
+  config = c("ac", "ld", "sln", "csproj", "pubxml", "user", "properties",
+             "conf", "plist", "settings", "project", "rbuildignore",
+             "gitattributes", "gitmodules", "gitkeep", "covrignore", "nojekyll",
+             "prettierrc", "pylintrc", "editorconfig", "coveragerc"),
+  exec = c("o", "so", "pyd", "mexw64", "elf"),
+  image = c("icns"),
+  # the file an experiment program saves the experiment in (PsychoPy,
+  # OpenSesame, Inquisit, E-Prime) and E-Prime's own data files
+  experiment = c("psyexp", "osexp", "iqx", "es2", "es3", "ebs2", "ebs3", "edat2",
+                 "edat3"),
+  # lists of references and the citation file of a deposit
+  reference = c("bib", "csl", "ris", "enl", "cff"),
+  # styles and sources of LaTeX
+  typesetting = c("bst", "sty", "cls", "latex", "ltx")
+)
+for (nm in names(more)) {
+  extensions[[nm]] <- rbind(extensions[[nm]], data.frame(ext = more[[nm]]))
+}
 
 for (nm in names(extensions)) {
   extensions[[nm]]$type <- nm

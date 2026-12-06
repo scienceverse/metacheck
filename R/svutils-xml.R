@@ -5,11 +5,14 @@
 #' @param xml the xml document, node, or nodeset
 #' @param xpath a string containing an xpath expression
 #' @param join optional string to join vectors
+#' @param ns the namespaces the xpath's prefixes refer to; the default is an
+#'   empty list, which is fast and right for paths without a prefix. A path
+#'   with a prefix ("//common:path") needs `xml2::xml_ns(xml)`
 #'
 #' @returns text
 #' @keywords internal
-.xml_find_text <- function(xml, xpath, join = NULL) {
-  text <- .xml_all(xml, xpath) |>
+.xml_find_text <- function(xml, xpath, join = NULL, ns = .xml_no_ns) {
+  text <- xml2::xml_find_all(xml, xpath, ns = ns) |>
     xml2::xml_text(trim = TRUE) |>
     gsub(" +", " ", x = _)
 

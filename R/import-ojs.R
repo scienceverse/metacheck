@@ -38,24 +38,24 @@
   }
   abs_node <- local1("./abstract")
   authors <- lapply(.xml_all(src, "./author | ./authors/author"), \(a) {
-    m <- function(xp) .rec1(a, xp)
+    m <- function(xp) .xml_text1(a, xp)
     list(given = trimws(paste(m("./givenname | ./firstname"), m("./middlename"))),
          family = m("./familyname | ./lastname"), email = m("./email"), orcid = m("./orcid"),
          affs = vapply(.xml_all(a, "./affiliation"), \(f) .tei_squish(xml2::xml_text(f)), "")[1])
   })
   kw <- c(vapply(.xml_all(src, "./keywords/keyword | ./subjects/subject"), \(k) .tei_squish(xml2::xml_text(k)), ""),
           trimws(unlist(strsplit(txt("./indexing/subject"), "[;,]"))))
-  doi <- .rec1(src, "./id[@type='doi'] | ./id[@advice='update'][contains(., '10.')]")
-  if (!nzchar(doi)) doi <- .rec1(root, "./id[@type='doi']")
-  pages <- strsplit(.rec1(src, "./pages"), "\\s*[-\u2013]\\s*")[[1]]
+  doi <- .xml_text1(src, "./id[@type='doi'] | ./id[@advice='update'][contains(., '10.')]")
+  if (!nzchar(doi)) doi <- .xml_text1(root, "./id[@type='doi']")
+  pages <- strsplit(.xml_text1(src, "./pages"), "\\s*[-\u2013]\\s*")[[1]]
   issue <- .xml_first(src, "./issue_identification")
   if (inherits(issue, "xml_missing")) issue <- .xml_first(root, "./issue_identification")
   list(
     title = txt("./title"), subtitle = txt("./subtitle"), authors = authors,
     abstract = if (is.null(abs_node)) character(0) else html_paras(xml2::xml_text(abs_node)),
     keywords = unique(kw[nzchar(kw)]), doi = doi,
-    volume = .rec1(issue, "./volume"), issue = .rec1(issue, "./number"),
-    date = if (nzchar(.rec1(src, "./date_published"))) .rec1(src, "./date_published") else xml2::xml_attr(src, "date_published") %NA% .rec1(issue, "./year"),
+    volume = .xml_text1(issue, "./volume"), issue = .xml_text1(issue, "./number"),
+    date = if (nzchar(.xml_text1(src, "./date_published"))) .xml_text1(src, "./date_published") else xml2::xml_attr(src, "date_published") %NA% .xml_text1(issue, "./year"),
     fpage = if (length(pages)) pages[1] else "", lpage = if (length(pages) > 1) pages[2] else "",
     language = sub("_.*$", "", lang),
     refs = vapply(.xml_all(src, "./citations/citation"), \(c) .tei_esc(.tei_squish(xml2::xml_text(c))), ""),

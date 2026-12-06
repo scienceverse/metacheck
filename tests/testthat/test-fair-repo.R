@@ -882,3 +882,50 @@ test_that("FAIR_repo adds the library() calls reproducibility_check added when i
   expect_equal(code[2], "x <- mutate(df, y = 1)")
   expect_equal(sc$libraries_added, "dplyr")
 })
+
+test_that("the README's variable tables are found for data files with one name in two folders", {
+  # data_check names such a file by its path; the tables were looked up by
+  # the file name alone, so they were left out
+  sf <- .data_source_keys(c("log.csv", "log.csv"), c("scan1/log.csv", "scan2/log.csv"))
+  plan <- data.frame(file_name = c("log.csv", "log.csv"), group = NA_character_, source_file = sf,
+                     written = c("data/scan1/study-log_data.csv", "data/scan2/study-log_data.csv"))
+  cols <- data.frame(source_file = sf, column_name = c("rt", "acc"))
+  labs <- data.frame(source_file = sf, column_name = c("rt", "acc"),
+                     label = c("Reaction time", "Accuracy"))
+  tab <- .FAIR_repo_variable_tables(plan, cols, labs, 1:2)
+  expect_true(any(grepl("data/scan1/study-log_data.csv", tab, fixed = TRUE)))
+  expect_true(any(grepl("| rt | Reaction time |", tab, fixed = TRUE)))
+  expect_true(any(grepl("| acc | Accuracy |", tab, fixed = TRUE)))
+  # a plan without the column is read by file name, as before
+  one <- .FAIR_repo_variable_tables(
+    data.frame(file_name = "log.csv", group = NA_character_, written = "data/study-log_data.csv"),
+    data.frame(source_file = "log.csv", column_name = "rt"),
+    data.frame(source_file = "log.csv", column_name = "rt", label = "Reaction time"), 1)
+  expect_true(any(grepl("| rt | Reaction time |", one, fixed = TRUE)))
+
+  # and in the README FAIR_repo() writes for such a folder
+  d <- withr::local_tempdir()
+  for (s in c("scan1", "scan2")) {
+    dir.create(file.path(d, s))
+    utils::write.csv(data.frame(rt = c(300, 400, 350), acc = c(1, 0, 1)),
+                     file.path(d, s, "log.csv"), row.names = FALSE)
+  }
+  writeLines(c("variable,label", "rt,Reaction time in ms", "acc,Accuracy"),
+             file.path(d, "codebook.csv"))
+  res <- fair_run(d)
+  readme <- readLines(file.path(res$output_dir, "README.md"))
+  expect_true("### `data/scan1/study-log_data.csv`" %in% readme)
+  expect_true("### `data/scan2/study-log_data.csv`" %in% readme)
+  expect_equal(sum(readme == "| rt | Reaction time in ms |  |"), 2)
+})
+
+test_that(".FAIR_repo_file_list names a file without a path by its file name", {
+  p <- withr::local_tempfile(fileext = ".json")
+  s <- data.frame(file_name = c("a.csv", "b.R"), file_path = c("data/a.csv", NA),
+                  data_type = c("data", "code"))
+  .FAIR_repo_file_list(s, "pid", p)
+  expect_equal(jsonlite::fromJSON(p)$files$file_path, c("data/a.csv", "b.R"))
+  # a table without the column
+  .FAIR_repo_file_list(s[, c("file_name", "data_type")], "pid", p)
+  expect_equal(jsonlite::fromJSON(p)$files$file_path, c("a.csv", "b.R"))
+})

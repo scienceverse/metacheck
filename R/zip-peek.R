@@ -125,8 +125,7 @@
 .head_size <- function(url, skip_on_api_limit = FALSE) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   tryCatch({
     # See .wait_out_known_rate_limit()'s own comment (R/repo-download.R): a
     # host already known to be rate-limited waits out the remaining time
@@ -234,8 +233,7 @@
 .range_size <- function(url, skip_on_api_limit = FALSE) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   tryCatch({
     r <- .http_range_get(url, "bytes=0-0", skip_on_api_limit = skip_on_api_limit)
     if (r$status %in% c(206L, 416L) && is.finite(r$total) && r$total > 0)
@@ -615,7 +613,9 @@
     encs[n_read] <- bitwAnd(flags, 1L) != 0 || method == 99
     p <- p + 46 + name_len + extra_len + comm_len
   }
-  if (n_read == 0) return(NULL)
+  # an archive that says it holds no files is listed as such (0 rows); one
+  # that says it holds files of which none could be read is not listed
+  if (n_read == 0 && n_entries > 0) return(NULL)
   keep <- seq_len(n_read)
   names <- names[keep]; name_lens <- name_lens[keep]
   sizes <- sizes[keep]; methods <- methods[keep]
@@ -720,8 +720,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
                      skip_on_api_limit = FALSE, size = NULL) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   # Reuse an earlier peek of this exact URL from this same session -- SUCCESS
   # OR FAILURE. Originally only a success was cached, on the assumption a
   # refused/unsupported NULL "would still return NULL again quickly" -- true
@@ -764,8 +763,9 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # is also written into the in-memory cache, so a second call THIS session
   # (e.g. repo_check's peek followed by download_repo_files()'s) skips even
   # the disk read.
-  if (isTRUE(cache) && .zip_peek_cache_has(url)) {
-    cd <- .zip_peek_cache_get(url)
+  entry <- if (isTRUE(cache)) .zip_peek_cache_entry(url)
+  if (!is.null(entry)) {
+    cd <- entry[[1]]
     assign(url, cd, envir = .zip_peek_cache)
     return(cd)
   }
@@ -1394,14 +1394,16 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   safe <- !is.na(targets)
   # a member whose name zip_peek() converted from the old DOS characters
   # (CP437) is taken out by its position (.unzip_all())
-  if (any(safe)) .unzip_all(archive_path, exdir, files = want$name[safe])
+  unpacked <- if (any(safe)) .unzip_all(archive_path, exdir, files = want$name[safe])
 
   out <- rep(NA_character_, length(targets))
   for (i in which(safe)) {
-    src <- file.path(exdir, gsub("\\\\", "/", want$name[i]))
+    # where .unzip_all() wrote it: under another name when its own is not
+    # allowed on every system (.archive_disk_path(), #752)
+    src <- unpacked$path[match(want$name[i], unpacked$name)]
     # The archive's own record of the size checks the extracted bytes; a
     # mismatch or a missing file leaves the member to the per-member fetch.
-    if (!file.exists(src) ||
+    if (is.null(src) || is.na(src) || !file.exists(src) ||
         (!is.na(want$size[i]) && file.size(src) != want$size[i])) next
     dir.create(dirname(targets[i]), showWarnings = FALSE, recursive = TRUE)
     if (isTRUE(file.copy(src, targets[i], overwrite = TRUE))) out[i] <- targets[i]
@@ -1438,8 +1440,10 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
 # are checked against the size the archive records. A name that would write
 # outside `exdir` ("..", or a path from the root) is skipped. Returns the
 # written path per name, NA when it was not written, with the reason for each
-# NA in the attribute "reason" (.zip_unpack_reason()).
-.zip_extract_local <- function(path, names, exdir) {
+# NA in the attribute "reason" (.zip_unpack_reason()). `disk` gives, per name,
+# the path under `exdir` to write to when it is not the name itself
+# (.archive_disk_path()).
+.zip_extract_local <- function(path, names, exdir, disk = NULL) {
   out <- rep(NA_character_, length(names))
   reason <- rep(NA_character_, length(names))
   done <- function() structure(out, reason = reason)
@@ -1489,13 +1493,48 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
       reason[k] <- .zip_unpack_reason(e$method, flags)
       next
     }
-    target <- file.path(exdir, rel)
+    target <- file.path(exdir, if (is.null(disk)) rel else disk[k])
     dir.create(dirname(target), showWarnings = FALSE, recursive = TRUE)
-    if (isTRUE(tryCatch({ writeBin(bytes, target); TRUE }, error = function(err) FALSE)))
+    if (isTRUE(tryCatch(suppressWarnings({ writeBin(bytes, target); TRUE }),
+                        error = function(err) FALSE)))
       out[k] <- target
     else reason[k] <- "the file could not be written to disk"
   }
   done()
+}
+
+# The path an archive's file is written to below the folder the archive is
+# unpacked into, for each of `rel` (the files' paths inside the archive): the
+# path itself, or, when a part of it is a name that not every system allows,
+# that path with such names changed (.portable_path()). Windows allows no |,
+# ?, *, <, >, : or " in a name, and no name that ends in a space or a dot;
+# Linux and macOS do, and repositories store such names as they are. On
+# Windows such a file was left out ("could not be written to disk"), so the
+# checks never saw it: an R script named "V|V updated sensitivity
+# analyses.R" and an R Markdown file in a folder named " " in two
+# ResearchBox backups on Zenodo (#752). When a changed path is that of
+# another file (also when they differ only in capitals, which Windows does
+# not tell apart), a number is added before its extension. `rel` must be all
+# files of the archive, so that a file gets the same path whichever files are
+# unpacked. The file's own name stays its name in the file table and in
+# reports; only the copy on disk has the other name.
+.archive_disk_path <- function(rel) {
+  rel <- gsub("\\\\", "/", rel)
+  disk <- .portable_path(rel)
+  changed <- which(!is.na(rel) & disk != rel)
+  if (!length(changed)) return(disk)
+  key <- tolower(disk)
+  for (k in changed) {
+    n <- 1L
+    cand <- disk[k]
+    while (tolower(cand) %in% key[-k]) {
+      n <- n + 1L
+      cand <- sub("([.][^./]*)?$", paste0("_", n, "\\1"), disk[k])
+    }
+    disk[k] <- cand
+    key[k] <- tolower(cand)
+  }
+  disk
 }
 
 # Whether a member's name (with "/" between folders) would write outside the
@@ -1539,6 +1578,8 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
 # cannot unpack) is also taken out by position, and a member that cannot be
 # unpacked either way (encrypted, compressed with a method metacheck cannot
 # unpack, a path outside `exdir`) is reported with its reason.
+# A member whose name not every system allows is written under another name
+# (.archive_disk_path(), #752), also by position; `path` tells where.
 #
 # Returns a data frame with one row per member: `name`, `path` (the written
 # file, NA when not written) and `reason` (why not, NA when written); NULL when
@@ -1566,10 +1607,12 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   cd <- .zip_list_local(path, tail_bytes = min(file.size(path), 64 * 2^20))
   encrypted <- if (!is.null(cd$encrypted)) cd$name[cd$encrypted %in% TRUE] else character(0)
   # a name with "\" is written by unzip() as one file on Linux, not in folders
+  disk <- rel
+  disk[!is.na(i)] <- .archive_disk_path(entries$Name)[i[!is.na(i)]]
   plain <- ok & entries$Stored[i] == name & !grepl("\\", name, fixed = TRUE) &
-    !name %in% encrypted
+    !name %in% encrypted & disk == rel
   dir.create(exdir, showWarnings = FALSE, recursive = TRUE)
-  target <- file.path(exdir, rel)
+  target <- file.path(exdir, disk)
   if (any(plain)) {
     # every member at once when all are wanted and all can be (faster than
     # naming thousands of members)
@@ -1589,7 +1632,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
 
   rest <- which(ok & !written)
   if (length(rest)) {
-    got <- .zip_extract_local(path, name[rest], exdir)
+    got <- .zip_extract_local(path, name[rest], exdir, disk = disk[rest])
     out$path[rest] <- as.vector(got)
     out$reason[rest] <- attr(got, "reason")
   }
@@ -1791,7 +1834,12 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
 # `archive_file_path` and its file on disk in `archive_file_location`, as
 # data_check drops the archive's row once it is unpacked, and
 # reproducibility_check puts the archive itself in the run folder (#648).
-.archive_rows <- function(dest, archive_row, label, skip_types, archive = NA_character_) {
+#
+# `name` and `disk` give, for the archive's files, the path inside the archive
+# and the path it was written to (.archive_disk_path()): a file written under
+# another name is listed under its own (#752).
+.archive_rows <- function(dest, archive_row, label, skip_types, archive = NA_character_,
+                          name = NULL, disk = NULL) {
   empty <- archive_row[0, , drop = FALSE]
   if (!dir.exists(dest)) return(empty)
 
@@ -1801,10 +1849,14 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   rel <- rel[!grepl("(^|/)__MACOSX/", rel)]           # drop mac resource forks
   if (length(rel) == 0) return(empty)
   loc <- file.path(dest, rel)
+  if (!is.null(disk)) {
+    m <- match(rel, disk)
+    rel[!is.na(m)] <- gsub("\\\\", "/", name)[m[!is.na(m)]]
+  }
 
-  types <- data_classify_files(basename(loc))
-  roles <- .data_doc_role(basename(loc))
-  fmt   <- data_format(tolower(tools::file_ext(loc)))
+  types <- data_classify_files(basename(rel))
+  roles <- .data_doc_role(basename(rel))
+  fmt   <- data_format(tolower(tools::file_ext(rel)))
   keep  <- .archive_keep(rel, skip_types)
   if (!any(keep)) return(empty)
 
@@ -1812,7 +1864,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   roles <- roles[keep]; fmt <- fmt[keep]
 
   rows <- archive_row[rep(1, length(loc)), , drop = FALSE]
-  rows$file_name     <- basename(loc)
+  rows$file_name     <- basename(rel)
   rows$file_path     <- file.path(label, rel)   # inner path, prefixed for context
   rows$file_location <- loc
   rows$file_size     <- suppressWarnings(file.size(loc))
@@ -1925,14 +1977,23 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # names in valid UTF-8; a member stored under the old DOS characters is
   # taken out by its position (.unzip_all())
   entries <- .unzip_list(zip_path)
-  if (is.null(entries)) return(.archive_unopened(empty, zip_row, zip_path))
+  if (is.null(entries)) {
+    # utils::unzip() cannot open a zip without files; that one is not damaged
+    cd <- .zip_list_local(zip_path)
+    if (!is.null(cd) && nrow(cd) == 0) return(empty)
+    return(.archive_unopened(empty, zip_row, zip_path))
+  }
   if (nrow(entries) == 0) return(empty)
   entries <- entries[!grepl("/$", entries$Name), , drop = FALSE]
+  # where each file is written: under another name when its own is not
+  # allowed on every system (#752)
+  entries$Disk <- .archive_disk_path(entries$Name)
+  on_disk <- function(x) entries$Disk[match(x, entries$Name)]
   keep <- .archive_keep(entries$Name, skip_types)
   over <- keep & entries$Length > max_bytes
-  unlink(file.path(dest, entries$Name[over]))
+  unlink(file.path(dest, entries$Disk[over]))
   want <- entries$Name[keep & !over]
-  missing <- want[!file.exists(file.path(dest, want))]
+  missing <- want[!file.exists(file.path(dest, on_disk(want)))]
   m_size <- entries$Length[match(missing, entries$Name)]
   fit <- .fit_budget(m_size, max_total, missing)
   no_room <- missing[!fit]
@@ -1947,14 +2008,15 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
     unpacked <- .unzip_all(zip_path, part, files = missing)
     note <- .unzip_failed_note(unpacked, basename(zip_path))
     if (!is.null(note)) message(note)
-    .move_extracted(part, dest, missing)
+    .move_extracted(part, dest, on_disk(missing))
     # and given to data_check, which names them in its report (attribute
     # "unpack_failed", see .unzip_failed_text())
     failed <- if (!is.null(unpacked)) unpacked[is.na(unpacked$path), c("name", "reason"), drop = FALSE]
   }
 
   label <- .archive_label(zip_row, zip_path)
-  rows <- if (length(want) > 0) .archive_rows(dest, zip_row, label, skip_types, archive = zip_path)
+  rows <- if (length(want) > 0) .archive_rows(dest, zip_row, label, skip_types, archive = zip_path,
+                                              name = entries$Name, disk = entries$Disk)
           else empty
   out <- .with_oversize(rows, zip_row, label, entries$Name[over], entries$Length[over], archive = zip_path)
   out <- .with_oversize(out, zip_row, label, no_room, no_room_size, archive = zip_path,
@@ -2005,11 +2067,15 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   listing <- if (plain) .tar_list_file(tar_path) else NULL
   size <- if (!is.null(listing)) listing$size[match(stored, listing$member)] else
     rep(NA_real_, length(entries))
+  # where each file is written: under another name when its own is not
+  # allowed on every system (#752)
+  disk <- .archive_disk_path(entries)
+  on_disk <- function(x) disk[match(x, entries)]
   keep <- .archive_keep(entries, skip_types)
   over <- keep & !is.na(size) & size > max_bytes
-  unlink(file.path(dest, entries[over]))
+  unlink(file.path(dest, disk[over]))
   want <- entries[keep & !over]
-  missing <- want[!file.exists(file.path(dest, want))]
+  missing <- want[!file.exists(file.path(dest, on_disk(want)))]
   # a plain tar gives the sizes before anything is unpacked
   no_room <- character(0)
   no_room_size <- numeric(0)
@@ -2021,6 +2087,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
     missing <- missing[fit]
   }
   new_files <- missing
+  failed <- character(0)
   if (length(missing) > 0) {
     part <- paste0(dest, ".part")
     k_of <- match(missing, entries)
@@ -2033,15 +2100,28 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
     for (k in which(changed)) tryCatch({
       src <- file.path(part, from[k])
       if (file.exists(src)) {
-        to <- file.path(part, missing[k])
+        to <- file.path(part, on_disk(missing[k]))
         dir.create(dirname(to), recursive = TRUE, showWarnings = FALSE)
         file.rename(src, to)
       }
     }, error = function(e) NULL)
-    .move_extracted(part, dest, missing)
+    # a name that not every system allows: the tar program wrote the file
+    # under a name of its own choice or not at all, and the file was then not
+    # found, without a word (#752); it is taken out on its own, to the name
+    # it is given on disk
+    for (k in which(on_disk(missing) != missing)) {
+      to <- file.path(part, on_disk(missing[k]))
+      if (!file.exists(to)) .tar_extract_one(tar_path, listed[k_of[k]], to)
+    }
+    .move_extracted(part, dest, on_disk(missing))
+    # a file that was still not written is named, as for a zip
+    failed <- missing[!file.exists(file.path(dest, on_disk(missing)))]
+    if (length(failed)) message(.unzip_failed_note(
+      data.frame(name = failed, path = NA_character_, reason = .tar_failed_reason),
+      basename(tar_path)))
   }
   # sizes only known once unpacked (compressed tar)
-  got <- file.path(dest, want)
+  got <- file.path(dest, on_disk(want))
   big <- file.exists(got) & file.size(got) > max_bytes
   if (any(big)) {
     size[match(want[big], entries)] <- file.size(got[big])
@@ -2051,7 +2131,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # a compressed tar: of the files just unpacked, those that do not fit are
   # removed again
   if (!plain && length(new_files) > 0 && is.finite(max_total)) {
-    got <- file.path(dest, new_files)
+    got <- file.path(dest, on_disk(new_files))
     there <- file.exists(got)
     g_size <- ifelse(there, file.size(got), NA_real_)
     fit <- !there | .fit_budget(g_size, max_total, new_files)
@@ -2061,11 +2141,37 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   }
 
   label <- .archive_label(tar_row, tar_path)
-  rows <- if (any(keep & !over)) .archive_rows(dest, tar_row, label, skip_types, archive = tar_path)
+  rows <- if (any(keep & !over)) .archive_rows(dest, tar_row, label, skip_types, archive = tar_path,
+                                               name = entries, disk = disk)
           else empty
   out <- .with_oversize(rows, tar_row, label, entries[over], size[over], archive = tar_path)
-  .with_oversize(out, tar_row, label, no_room, no_room_size, archive = tar_path,
-                 attr_name = "over_budget")
+  out <- .with_oversize(out, tar_row, label, no_room, no_room_size, archive = tar_path,
+                        attr_name = "over_budget")
+  if (length(failed))
+    attr(out, "unpack_failed") <- data.frame(archive = label, file_name = failed,
+                                             reason = .tar_failed_reason)
+  out
+}
+
+.tar_failed_reason <- "the tar program did not write it"
+
+# Write one file of a tar archive (also a compressed one) to `target`, with
+# the tar program that utils::untar() uses, which sends the file's contents to
+# R instead of writing it under its own name: for a file whose name the
+# system does not allow (#752). `member` is the name as the archive lists it.
+# Returns whether the file was written; FALSE when no tar program is found
+# (R's own untar() cannot write under another name).
+.tar_extract_one <- function(tar_path, member, target) {
+  tar <- Sys.getenv("TAR")
+  if (!nzchar(tar)) tar <- Sys.which(if (.Platform$OS.type == "windows") "tar.exe" else "tar")
+  if (!nzchar(tar) || identical(unname(tar), "internal")) return(FALSE)
+  dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
+  status <- tryCatch(suppressWarnings(
+    system2(tar, c("-xOf", shQuote(tar_path), shQuote(member)), stdout = target, stderr = FALSE)),
+    error = function(e) 1L)
+  ok <- identical(as.integer(status), 0L) && file.exists(target)
+  if (!ok) unlink(target)
+  ok
 }
 
 # Expand a downloaded single-file compression (.gz / .bz2 / .xz that is NOT a

@@ -142,9 +142,13 @@
   if (length(v)) paste(unique(v), collapse = " | ") else NA_character_
 }
 
-# Text without HTML tags, entities or runs of spaces, at most `n` characters
+# Text without HTML tags, entities or runs of spaces, at most `n` characters.
+# A missing value stays missing: it was pasted into the text as "NA", so a
+# record that could not be read had the title "NA".
 .meta_text <- function(x, n = 1000) {
-  s <- paste(unlist(x), collapse = " ")
+  v <- unlist(x)
+  if (length(v) && all(is.na(v))) return(NA_character_)
+  s <- paste(v[!is.na(v)], collapse = " ")
   s <- gsub("<[^>]+>", " ", s)
   s <- gsub("&nbsp;", " ", s, fixed = TRUE)
   s <- gsub("&[a-z]+;|&#[0-9]+;", " ", s, perl = TRUE)
@@ -321,7 +325,7 @@
     }
   } else { # non-parallel for mocking - workaround
     for (idx in seq_along(reqs)) {
-      if (is.null(reqs[[idx]])) break # skip errors
+      if (is.null(reqs[[idx]])) next # skip errors
 
       resps[[idx]] <- httr2::req_perform(
         reqs[[idx]]
@@ -404,7 +408,7 @@ path_sanitize <- function(path, replacement = "_",
                           keep_sep = TRUE) {
   # the replacement is escaped where it is searched for: "+" or "(" made the
   # pattern invalid, and "." replaced every character
-  rep_esc <- .repro_sw_escape(replacement)
+  rep_esc <- .regex_escape(replacement)
   rep_plus <- paste0("(", rep_esc, ")+")
   invalid <- '[\\:*?"<>|]'
   sep <- ifelse(keep_sep, rep_esc, "\\/")
@@ -716,3 +720,8 @@ path_sanitize <- function(path, replacement = "_",
   if (!grepl("/", x) || nzchar(system.file(package = .pkg_name(x)))) return("")
   sprintf("; install it from GitHub with remotes::install_github(\"%s\")", x)
 }
+
+# A text made safe to paste into a regular expression: a backslash is put
+# before every character that has a meaning there, so the text matches only
+# itself. Folder paths, package names and DOIs routinely hold "." and "(".
+.regex_escape <- function(x) gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", x)

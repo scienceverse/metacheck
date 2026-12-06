@@ -206,11 +206,15 @@ report <- function(paper,
 
   ## check if the output_file is valid
   # so the modules don't run then failure
-  tryCatch(suppressWarnings(write("test", output_file)),
+  # the file is opened and closed without writing: a word written here stayed
+  # behind as the report when rendering failed, and replaced an older report
+  existed <- file.exists(output_file)
+  tryCatch(close(suppressWarnings(file(output_file, open = "a"))),
     error = \(e) {
       stop("The output_file is not a valid path.", call. = FALSE)
     }
   )
+  if (!existed) unlink(output_file)
 
   ## check paper has required things
   if (!"scivrs_paper" %in% class(paper)) {
@@ -622,7 +626,9 @@ report_qmd <- function(module_output, paper = list()) {
   # whole (#497).
   title <- paper$info$title
   if (length(title) == 0 || is.na(title[[1]])) title <- ""
-  subtitle <- gsub('"', '\\\\"', title[[1]])
+  # a backslash is escaped as well as a quotation mark: "\sigma" in a title
+  # stopped the rendering ("found unknown escape character")
+  subtitle <- gsub('(["\\\\])', "\\\\\\1", title[[1]])
   # No paper (the default list()), a zero-row info table or no doi column gave
   # a zero-length doi_text, and nrow(NULL) > 0 below stopped with "argument is
   # of length zero" (U128): the report is written without them.
@@ -803,7 +809,7 @@ report_qmd <- function(module_output, paper = list()) {
     # "- " bullet per finding, e.g. code_check's "- We found 33 R...\n- 1
     # code file had no comments.\n..."), not a single sentence -- confirmed
     # against a live run: code_check, codebook_check, data_check, repo_check,
-    # reproducibility_check, causal_claims all do this. Dumped into the raw
+    # reproducibility_check all do this. Dumped into the raw
     # HTML row's one-line <span> as before, every "- " marker and newline
     # just ran together into one unreadable paragraph (confirmed live: "- We
     # found 33 R... - 1 code file had no comments. - 11 files..." as a
@@ -942,16 +948,14 @@ report_qmd <- function(module_output, paper = list()) {
 
 # Modules with no chapter yet in the online manual
 # (https://www.scienceverse.org/metacheck_book/) -- utility/listing modules
-# (all_urls, all_p_values), overinclusive variants (coi_check_oi,
-# funding_check_oi), and modules still too early-stage to document
-# (causal_claims, ref_miscitation -- see its own roxygen @description).
+# (all_urls, all_p_values), and modules still too early-stage to document
+# (ref_miscitation -- see its own roxygen @description).
 # Every other built-in module's chapter lives at a predictable URL (see
 # .module_chapter_link()'s own comment), so this is a manually-maintained
 # exception list, not the rule -- update it when the book's table of
 # contents gains or loses a module chapter.
 .module_no_chapter <- c(
-  "all_urls", "all_p_values", "coi_check_oi", "funding_check_oi",
-  "causal_claims", "ref_miscitation"
+  "all_urls", "all_p_values", "ref_miscitation"
 )
 
 # One sentence linking to a module's chapter in the online manual, or NULL

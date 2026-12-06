@@ -217,7 +217,7 @@ repro_docker_available <- function() {
 .repro_install_error_lines <- function(txt, pkg) {
   l <- strsplit(txt %||% "", "\n", fixed = TRUE)[[1]]
   if (!length(l) || is.na(pkg) || !nzchar(pkg)) return("")
-  q <- .repro_sw_escape(pkg)   # the [...] class used here escaped nothing (#597)
+  q <- .regex_escape(pkg)   # the [...] class used here escaped nothing (#597)
   # "... for package 'pkg'": the package that failed, not one it needs
   named <- grep(paste0("^ERROR: .*package ['\u2018\"]", q, "['\u2019\"]"), l, value = TRUE, perl = TRUE)
   start <- grep(paste0("installing \\*source\\* package ['\u2018\"]", q, "['\u2019\"]"), l, perl = TRUE)
@@ -825,8 +825,6 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   # batch, and install.packages() already reports per-package success/failure
   # on its own -- so the script below installs every package in one process,
   # then writes a small per-package result table the host reads back.
-  results_file <- tempfile(fileext = ".rds")
-  results_file_container <- "/sandbox/.install_results.rds"
 
   # Results are written back to the host INCREMENTALLY (one saveRDS() after
   # each package, not one at the very end) so a batch that times out partway

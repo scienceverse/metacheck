@@ -160,6 +160,13 @@
 # 12.x paper no sentence cited any reference: a deposit cited in the
 # reference list had no citing sentence, and could not be told to be the
 # data of the paper from the data availability statement that cites it.
+# A sentence citing a reference that says data or code are available there:
+# the reference is where the paper shares them (also used for links to
+# file-sharing services in the reference list, .file_share_cited_only())
+.own_avail_cite_rx <- paste0(
+  "\\b(code|codes|scripts?|data|materials)\\b[^.]{0,80}\\b(are|is) (freely |publicly |openly )?(available|deposited|accessible)",
+  "|\\b(available|deposited) (online )?(on|at|in|via) (zenodo|github|figshare|dryad|osf|the open science framework)")
+
 .own_citations <- function(paper) {
   x <- paper$xref
   if (!is.data.frame(x) || !nrow(x) || !all(c("xref_id", "text_id", "xref_type") %in% names(x))) {
@@ -281,13 +288,31 @@
 # decided without asking any host (PsyArXiv, MetaArXiv, OSF Preprints,
 # SocArXiv, bioRxiv, arXiv and others; an OSF id whose reference gives a
 # preprint server's DOI for it).
-.own_preprint_rx <- "10\\.(31234|31222|31219|31235|31730|31233|31236|31237|35542|21203|1101|48550)/"
+# The DOI prefixes of the preprint servers, in one place: three lists that
+# differed were written out in this file, so EdArXiv (35542) was a preprint
+# server at one place and a journal at another.
+# The owner of each prefix, except those of bioRxiv and arXiv, was looked up
+# in Crossref's register (December 2026):
+# the servers on OSF (31219 to 31237, 31730, 34055, 35542), AgriXiv (31220),
+# EarthArXiv (31223), engrXiv (31224), EcoEvoRxiv (32942), Research Square
+# (21203), bioRxiv and medRxiv (1101), arXiv (48550), Preprints.org (20944),
+# SSRN (2139), ChemRxiv (26434), Authorea (22541), TechRxiv (36227), PeerJ
+# Preprints (7287), Cambridge Open Engage (33774) and SAGE Advance (31124).
+# Left out, as their prefix is shared with journals: Qeios, SciELO Preprints
+# and JMIR Preprints.
+.own_preprint_prefixes <- paste0(
+  "31234|31222|31219|31235|31730|31233|31236|31237|35542|21203|1101|48550|20944|2139|",
+  "31220|31221|31223|31224|31225|31226|31227|31228|31229|31230|31231|31232|34055|",
+  "32942|26434|22541|36227|7287|33774|31124"
+)
+.own_preprint_rx <- paste0("10\\.(", .own_preprint_prefixes, ")/")
 .own_preprint_link <- function(href, ref_text = NA_character_) {
   osf_id <- ifelse(grepl("osf\\.io/[a-z0-9]{5}", href, ignore.case = TRUE),
                    tolower(sub("^.*osf\\.io/([a-z0-9]{5}).*$", "\\1", href, ignore.case = TRUE)), NA)
   grepl(.own_preprint_rx, href, ignore.case = TRUE) |
     (!is.na(osf_id) & mapply(\(id, r) !is.na(id) && !is.na(r) &&
-      grepl(paste0(sub("/$", "", .own_preprint_rx), "/osf\\.io/", id), tolower(r)), osf_id, ref_text))
+      # "osf.io/" is optional: PsyArXiv's own site gives 10.31234/<id>_v1
+      grepl(paste0(sub("/$", "", .own_preprint_rx), "/(osf\\.io/)?", id), tolower(r)), osf_id, ref_text))
 }
 
 # A paper whose text is one link per sentence, for looking up deposits cited
@@ -305,8 +330,7 @@
 .repo_readme_text <- function(url, n = 20000) {
   # a space or other character an address may not hold, encoded (#667);
   # a file on disk is left as it is
-  web <- !is.na(url) & grepl("^https?://", url)
-  url[web] <- utils::URLencode(url[web])
+  url <- .url_encoded(url)
   if (length(url) != 1 || is.na(url) || !nzchar(url)) return(NA_character_)
   r <- tryCatch(.mc_request(url) |> httr2::req_error(is_error = \(e) FALSE) |>
                   httr2::req_timeout(30) |> httr2::req_perform(), error = \(e) NULL)
@@ -369,6 +393,7 @@
   x$dep_year <- substr(x$dep_date, 1, 4)
   x$osf_type <- ifelse(links$repo_type %in% "osf", col(od, "osf_type", ko), NA_character_)
   x$osf_category <- ifelse(links$repo_type %in% "osf", col(od, "category", ko), NA_character_)
+  x$osf_template <- ifelse(links$repo_type %in% "osf", col(od, "template", ko), NA_character_)
   x$osf_contributors <- ifelse(links$repo_type %in% "osf", pick("creators"), NA_character_)
   x$readme <- col(meta, "readme", k)
   x$gh_owner_name <- col(meta, "owner_name", k)
@@ -420,17 +445,95 @@
 .own_not_this <- function(ownership, reg_parent = character(0)) {
   none <- data.frame(paper_id = character(0), repo_url = character(0))
   if (!is.data.frame(ownership) || !nrow(ownership)) return(none)
-  k <- ownership$source %in% "text" & grepl("^(others|own_earlier)", ownership$ownership)
+  # and a preregistration or protocol (.own_preregistrations(), #747)
+  k <- ownership$source %in% "text" &
+    (grepl("^(others|own_earlier)", ownership$ownership) | ownership$ownership %in% "preregistration")
   out <- ownership[k, c("paper_id", "repo_url"), drop = FALSE]
   if (!nrow(out)) return(none)
   p <- intersect(out$repo_url, names(reg_parent))
   if (length(p)) {
     j <- match(p, out$repo_url)
-    out <- rbind(out, data.frame(paper_id = out$paper_id[j], repo_url = unname(reg_parent[p])))
+    add <- data.frame(paper_id = out$paper_id[j], repo_url = unname(reg_parent[p]))
+    # not a project the paper also links as its own deposit for this paper:
+    # a preregistration is often made from the project that holds the data
+    own <- ownership$source %in% "text" & ownership$ownership %in% "own_this"
+    add <- add[!paste(add$paper_id, add$repo_url) %in% paste(ownership$paper_id, ownership$repo_url)[own], , drop = FALSE]
+    out <- rbind(out, add)
   }
   out <- unique(out)
   rownames(out) <- NULL
   out
+}
+
+# Why a link is a preregistration and not the paper's deposit (#747)
+.own_prereg_reasons <- c(
+  template = "a preregistration (its OSF template says so), through which no data or code file was reached",
+  said = "the sentence calls it a preregistration, registration or protocol, and no data or code file was reached through it")
+
+# Whether a sentence calls the link a preregistration, registration or
+# protocol, without denying it, and names no data, code or materials: "The
+# design and analysis of this study were pre-registered (https://...)", "the
+# protocol can be accessed on the Open Science Framework". Data named only as
+# the moment of registering ("prior to data collection") do not count as
+# data.
+.own_prereg_said <- function(text) {
+  text <- as.character(text)
+  text[is.na(text)] <- ""
+  claim <- grepl("pre-?regist|\\bregist(ered|ration)\\b|\\bprotocols?\\b", text, ignore.case = TRUE)
+  denied <- grepl("\\b(not|never)\\s+(\\w+\\s+){0,2}?(pre-?)?regist(er|ered)\\b|\\bno\\s+(pre-?)?registration\\b",
+                  text, ignore.case = TRUE, perl = TRUE)
+  shared <- grepl(paste0(
+    "\\bdata(sets?)?\\b(?!\\s+(collection|analys|gathering|acquisition|were\\s+collected|was\\s+collected))",
+    "|\\bcode\\b|\\bscripts?\\b|\\bmaterials?\\b|\\bstimuli\\b|\\bsoftware\\b"),
+    text, ignore.case = TRUE, perl = TRUE)
+  claim & !denied & !shared
+}
+
+# The links in the text that are a preregistration or protocol, not the
+# paper's deposit of data and code (#747): `own_this` OSF links through
+# which no data or code file was reached, and that are a registration under a
+# dedicated preregistration template, or that the sentence calls a
+# preregistration, registration or protocol. They were checked as the
+# paper's repository, so a closed or empty one made the light yellow, and the
+# preregistration form and protocol were counted as the paper's files. A
+# registration through which data or code were reached (made from the
+# project that holds them) stays a deposit, whatever its template; so does an
+# Open-Ended Registration, which is also used to store a fixed copy of files,
+# unless the sentence calls it a preregistration. `files` is repo_check's file
+# list (with `data_type`); `reg_parent` maps a registration's address to the
+# project it was made from, under which its files are listed.
+.own_preregistrations <- function(ownership, files, reg_parent = character(0)) {
+  if (!is.data.frame(ownership) || !nrow(ownership)) return(ownership)
+  col <- function(nm) if (nm %in% names(ownership)) as.character(ownership[[nm]]) else rep(NA_character_, nrow(ownership))
+  k <- ownership$source %in% "text" & ownership$ownership %in% "own_this" & ownership$repo_type %in% "osf"
+  if (!any(k)) return(ownership)
+  bare <- function(u) tolower(sub("[?#/].*$", "", vapply(u, \(x) osf_check_id(x)[[1]] %||% NA_character_,
+                                                          character(1), USE.NAMES = FALSE)))
+  id <- suppressWarnings(bare(ownership$repo_url))
+  # the addresses under which a link's files are listed: its own, and for a
+  # registration the project it was made from
+  parent <- rep(NA_character_, nrow(ownership))
+  if (length(reg_parent)) {
+    reg_id <- suppressWarnings(bare(names(reg_parent)))
+    parent <- unname(reg_parent)[match(id, reg_id)]
+  }
+  dt <- if (is.data.frame(files) && nrow(files)) {
+    if ("data_type" %in% names(files)) files$data_type else files$file_type
+  } else character(0)
+  dc <- if (length(dt)) unique(files$repo_url[dt %in% c("data", "code")]) else character(0)
+  dc_id <- suppressWarnings(bare(dc))
+  reached <- (!is.na(id) & id %in% dc_id) | ownership$repo_url %in% dc |
+    (!is.na(parent) & (parent %in% dc | suppressWarnings(bare(parent)) %in% dc_id))
+  template <- col("osf_template")
+  dedicated <- col("osf_type") %in% "registrations" & !is.na(template) & nzchar(template) &
+    !template %in% "Open-Ended Registration"
+  said <- .own_prereg_said(col("context"))
+  pre <- k & !reached & (dedicated | said)
+  if (!any(pre)) return(ownership)
+  ownership$ownership[pre] <- "preregistration"
+  ownership$ownership_group[pre] <- "not_data"
+  ownership$ownership_reason[pre] <- unname(.own_prereg_reasons[ifelse(dedicated[pre], "template", "said")])
+  ownership
 }
 
 # Classify links of one or more papers: `x` holds .own_facts() columns plus
@@ -713,7 +816,7 @@
   "dep_description", "dep_creators", "dep_orcids", "dep_type", "dep_related", "dep_year", "dep_date",
   "dep_updated",
   "listed", "n_files", "has_data", "has_code", "pkg_layout", "file_paper_words", "readme", "osf_type",
-  "osf_category", "osf_contributors", "gh_owner_name", "gh_stars", "gh_forks", "cff_dois", "dep_org",
+  "osf_category", "osf_template", "osf_contributors", "gh_owner_name", "gh_stars", "gh_forks", "cff_dois", "dep_org",
   "dep_creator_families", "dep_n_creators")
 
 #' Whose deposit is each repository link?
@@ -861,13 +964,16 @@
   # README that says it accompanies this paper
   first_author <- gsub("[^a-z]", "", .own_ascii(fam[1] %||% ""))
   repo_name <- tolower(ifelse(x$repo_type %in% c("github", "gitlab"),
-    sub("^(?:https?://)?(?:www\\.)?git(?:hub|lab)[^/]*/[^/]+/([^/?#]+).*$", "\\1", href, perl = TRUE), ""))
+    sub("^(?:https?://)?(?:www\\.)?git(?:hub|lab)[^/]*/[^/]+/([^/?#]+).*$", "\\1", href, perl = TRUE,
+        ignore.case = TRUE), ""))
   yr <- if (is.na(pf$year)) NA_character_ else as.character(pf$year)
   named_after <- vapply(seq_len(n), \(i) {
     fa <- first_author
     r <- tolower(ifelse(is.na(rd[[i]]), "", rd[[i]]))
     accompanies <- grepl("\\b(accompan(y|ies|ying)|supporting|for|associated with|underlying|to reproduce)\\s+(the|this|our)\\s+(paper|manuscript|article|publication|study)\\b", r, perl = TRUE)
-    if (is.na(fa) || nchar(fa) < 3) return(FALSE)
+    # a family name of one or two letters (Li, Wu) is too short to look for
+    # in a name, but the README's own words still count
+    if (is.na(fa) || nchar(fa) < 3) return(accompanies)
     rn <- repo_name[[i]]
     (nzchar(rn) && grepl(fa, gsub("[^a-z]", "", rn), fixed = TRUE) &&
        (grepl("et.?al", rn) || (!is.na(yr) && grepl(yr, rn, fixed = TRUE)))) ||
@@ -965,7 +1071,7 @@
 
   # names another paper: "is supplement to" (or Dryad's primary article,
   # Figshare's article) a different article's DOI, preprint servers left out
-  preprint_rx <- "^10\\.(1101|31234|31219|31235|31222|48550|20944|21203|2139|31730|17605/osf\\.io)/"
+  preprint_rx <- paste0("^10\\.(", .own_preprint_prefixes, "|17605/osf\\.io)/")
   supp <- "IsSupplementTo|IsReferencedBy|IsCitedBy|IsDocumentedBy|IsDescribedBy|primary_article|article|IsSupplementedBy"
   other_paper <- vapply(seq_len(n), \(i) {
     d <- .own_rel_dois(rel[[i]], supp)
@@ -1023,10 +1129,8 @@
     grepl("\\b(can be found|are available|is available|available (at|on|from|via)|deposited|repository:|pository:|(is|are) (located|stored|archived|hosted) (in|at|on))", rt, ignore.case = TRUE, perl = TRUE) &
     !grepl("^\\s*[A-Z][^.,]{1,40},\\s*[A-Z]", rt, perl = TRUE) &
     !grepl("\\b(19|20)[0-9]{2}\\b", sub("https?://\\S+|10\\.[0-9]{4,9}/\\S+", "", rt), perl = TRUE)
-  avail_cite <- ref & grepl(paste0(
-    "\\b(code|codes|scripts?|data|materials)\\b[^.]{0,80}\\b(are|is) (freely |publicly |openly )?(available|deposited|accessible)",
-    "|\\b(available|deposited) (online )?(on|at|in|via) (zenodo|github|figshare|dryad|osf|the open science framework)"),
-    ifelse(is.na(x$citing), "", chr(x$citing)), ignore.case = TRUE, perl = TRUE)
+  avail_cite <- ref & grepl(.own_avail_cite_rx, ifelse(is.na(x$citing), "", chr(x$citing)),
+                            ignore.case = TRUE, perl = TRUE)
   avail_text <- x$source == "text" & (avail_section | grepl(paste0(
     "\\b(code|scripts?|notebooks?|software)\\b[^.]{0,40}\\b(used|needed|written)\\b[^.]{0,30}\\b(to|for) (generate|reproduce|produce|run|perform|analy[sz]e)",
     "|\\b(source code|code) of [A-Za-z0-9-]+ is (freely |publicly |openly )?available"), said, ignore.case = TRUE, perl = TRUE))
@@ -1036,9 +1140,9 @@
 
   # a preprint server's DOI, or an OSF preprint, is a publication
   osf_id <- ifelse(x$repo_type %in% "osf", tolower(sub("^.*osf\\.io/([a-z0-9]{5}).*$", "\\1", href, ignore.case = TRUE)), NA)
-  preprint_pub <- grepl("10\\.(31234|31222|31219|31235|31730|31233|31236|31237|35542|21203|1101|48550)/", href, ignore.case = TRUE) |
+  preprint_pub <- grepl(.own_preprint_rx, href, ignore.case = TRUE) |
     x$osf_type %in% "preprints" |
-    (!is.na(osf_id) & mapply(\(id, r) !is.na(id) && grepl(paste0("10\\.(31234|31222|31219|31235|31730|31233|31236|31237|35542)/osf\\.io/", id), tolower(r)),
+    (!is.na(osf_id) & mapply(\(id, r) !is.na(id) && grepl(paste0("10\\.(", .own_preprint_prefixes, ")/(osf\\.io/)?", id), tolower(r)),
                              osf_id, rt))
   # eLife's "copy archived at <name>" with a paper author's family name
   archived_by <- vapply(said, \(sd) {

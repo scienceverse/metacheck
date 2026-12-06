@@ -118,7 +118,7 @@
     p <- .xml_first(ms, "./p")
     if (!inherits(t, "xml_missing") && !inherits(p, "xml_missing")) {
       xml2::xml_replace(p, xml2::read_xml(sprintf("<p><bold>%s</bold> %s</p>",
-                                                  .tei_esc(.els_text(t)), .wly_inner(p))))
+                                                  .tei_esc(.xml_text1(t)), .wly_inner(p))))
       xml2::xml_remove(t)
     }
     xml2::xml_set_name(ms, "statement")
@@ -130,7 +130,7 @@
     if (!inherits(title, "xml_missing")) {
       cap <- xml2::xml_add_child(f, "caption", .where = 0)
       tt <- xml2::xml_add_child(cap, "title")
-      xml2::xml_text(tt) <- .els_text(title)
+      xml2::xml_text(tt) <- .xml_text1(title)
     }
     ren(".//feature//section", "x")
     xml2::xml_set_name(f, "boxed-text")
@@ -159,7 +159,7 @@
     paste0("<caption><p>", .wly_inner(cap), "</p></caption>")
   }
   sprintf("<fig id=\"%s\">%s%s</fig>", .tei_attr(.wly_id(f) %NA% ""),
-          if (nzchar(.els_text(f, "./label"))) sprintf("<label>%s</label>", .tei_esc(.els_text(f, "./label"))) else "",
+          if (nzchar(.xml_text1(f, "./label"))) sprintf("<label>%s</label>", .tei_esc(.xml_text1(f, "./label"))) else "",
           cap_xml)
 }
 
@@ -184,7 +184,7 @@
   }, character(1))
   sprintf("<table-wrap id=\"%s\">%s%s%s%s</table-wrap>",
           .tei_attr(.wly_id(tb) %NA% ""),
-          if (nzchar(.els_text(tb, "./label"))) sprintf("<label>%s</label>", .tei_esc(.els_text(tb, "./label"))) else "",
+          if (nzchar(.xml_text1(tb, "./label"))) sprintf("<label>%s</label>", .tei_esc(.xml_text1(tb, "./label"))) else "",
           if (nzchar(cap_xml)) paste0("<caption>", cap_xml, "</caption>") else "",
           paste(tables, collapse = ""),
           if (length(notes)) paste0("<table-wrap-foot>", paste(notes, collapse = ""), "</table-wrap-foot>") else "")
@@ -194,17 +194,17 @@
 #' @noRd
 .wly_ref <- function(b) {
   esc <- .tei_esc
-  wrap <- function(tag, x) if (nzchar(x)) sprintf("<%s>%s</%s>", tag, esc(x), tag) else ""
+  wrap <- .xml_wrap
   id <- .tei_attr(.wly_id(b) %NA% "")
   cit <- .xml_first(b, "./citation")
   if (inherits(cit, "xml_missing")) cit <- b
   printed <- .tei_squish(xml2::xml_text(cit))
-  one <- function(xpath) .els_text(cit, xpath)
+  one <- function(xpath) .xml_text1(cit, xpath)
   person <- function(p) {
     if (xml2::xml_name(p) == "groupName") return(wrap("collab", .tei_squish(xml2::xml_text(p))))
-    family <- paste(c(.els_text(p, "./familyNamePrefix"), .els_text(p, "./familyName")), collapse = " ")
-    paste0("<name>", wrap("surname", trimws(family)), wrap("given-names", .els_text(p, "./givenNames")),
-           wrap("suffix", .els_text(p, "./nameSuffix")), "</name>")
+    family <- paste(c(.xml_text1(p, "./familyNamePrefix"), .xml_text1(p, "./familyName")), collapse = " ")
+    paste0("<name>", wrap("surname", trimws(family)), wrap("given-names", .xml_text1(p, "./givenNames")),
+           wrap("suffix", .xml_text1(p, "./nameSuffix")), "</name>")
   }
   group <- function(xpath, type) {
     p <- .xml_all(cit, xpath)
@@ -272,8 +272,8 @@
   unit <- .xml_first(header, "./publicationMeta[@level='unit']")
   cm <- .xml_first(header, "./contentMeta")
   esc <- .tei_esc
-  wrap <- function(tag, x) if (nzchar(x)) sprintf("<%s>%s</%s>", tag, esc(x), tag) else ""
-  txt <- function(node, xpath) .els_text(node, xpath)
+  wrap <- .xml_wrap
+  txt <- function(node, xpath) .xml_text1(node, xpath)
   attr1 <- function(node, xpath, a) {
     n <- if (inherits(node, "xml_missing")) node else .xml_first(node, xpath)
     if (inherits(n, "xml_missing")) NA_character_ else xml2::xml_attr(n, a)

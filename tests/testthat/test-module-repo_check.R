@@ -16,7 +16,12 @@ test_that("repo_check offline", {
                     files_readme = NA,
                     files_zip = NA,
                     file_share_n = 0L,
-                    supplement_n = 0L)
+                    supplement_n = 0L,
+                    # the columns a paper with repositories has (K-15)
+                    repo_unchecked = 0L, files_unknown = 0L, naming_issues = 0L,
+                    repo_own = 0L, repo_others = 0L, ref_others = 0L,
+                    icpsr_own_n = 0L, cran_own_n = 0L, archive_own_n = 0L,
+                    ref_own = 0L, repo_view_only = 0L, roster_mismatch = FALSE)
   expect_equal(mod_output$summary_table, exp)
   exp <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository)."
   expect_equal(mod_output$summary_text, exp)
@@ -970,6 +975,50 @@ test_that(".cap_report_partial words a refused listing apart from a cut one (#68
   expect_match(w[2], "osf_max_requests", fixed = TRUE)
 })
 
+test_that("a listing its host could not give in full is named in the report, the download warning and the other checks (A2-6)", {
+  # LDbase could not read one item of the project: only a warning said so
+  u <- "https://ldbase.org/projects/55d2face-9550-48e2-990f-c04bfe6dded5"
+  ldbase_mock <- function(ldbase_url, ...) {
+    d <- data.frame(ldbase_url = ldbase_url, doi = NA_character_, license = NA_character_,
+                    files_incomplete = TRUE)
+    d$files <- list(data.frame(file_name = c("data.csv", "analysis.R"),
+                               file_path = c("Study/data.csv", "Study/analysis.R"),
+                               file_url = paste0("https://ldbase.org/f/", 1:2)))
+    d
+  }
+  local_mocked_bindings(online = \(...) TRUE, ldbase_info = ldbase_mock)
+  paper <- test_paper(text = paste("Data and code:", u))
+  mo <- suppressWarnings(suppressMessages(module_run(paper, "repo_check", peek_zips = FALSE)))
+  expect_equal(mo$partial_repos$repo_url, u)
+  expect_equal(mo$partial_repos$reason, "listing incomplete")
+  expect_equal(mo$partial_repos$files_listed, 2L)
+  r <- paste(mo$report, collapse = "\n")
+  expect_match(r, "Partly Listed Repositories", fixed = TRUE)
+  expect_match(r, "The host could not list every file of", fixed = TRUE)
+  expect_match(mo$summary_text, "because the host could not list every file", fixed = TRUE)
+  # not worded as an OSF project at the request limit
+  expect_false(grepl("osf_max_requests", r, fixed = TRUE))
+
+  # a complete listing is not named
+  local_mocked_bindings(ldbase_info = function(...) { d <- ldbase_mock(...); d$files_incomplete <- FALSE; d })
+  mo <- suppressWarnings(suppressMessages(module_run(paper, "repo_check", peek_zips = FALSE)))
+  expect_equal(nrow(mo$partial_repos), 0)
+
+  # the texts of the download warning and of code_check and data_check
+  partial <- data.frame(paper_id = "p", repo_url = u, files_listed = 2L, reason = "listing incomplete")
+  x <- .repos_not_listed_text(partial, NULL, character(0))
+  expect_match(x$report[3], "the host could not list every file (2 files listed)", fixed = TRUE)
+  expect_match(x$summary, "the host could not list every file", fixed = TRUE)
+  expect_false(grepl("request limit", paste(c(x$report, x$summary), collapse = " "), fixed = TRUE))
+  w <- character(0)
+  withCallingHandlers(
+    suppressMessages(metacheck:::.cap_report_partial(partial, u)),
+    warning = \(x) { w <<- c(w, conditionMessage(x)); invokeRestart("muffleWarning") })
+  expect_length(w, 1)
+  expect_match(w, "the host could not list every file", fixed = TRUE)
+  expect_false(grepl("osf_max_requests", w, fixed = TRUE))
+})
+
 test_that(".cap_report_partial warns once per partly listed repository that is downloaded from", {
   partial <- data.frame(paper_id = "p", repo_url = c("https://osf.io/abcde", "https://osf.io/abcde", "https://osf.io/zzzzz"),
                         files_listed = c(3L, 3L, 1L))
@@ -1142,6 +1191,44 @@ test_that("a GitHub listing stored without the repository's description is asked
   module_run(paper, "repo_check", references = FALSE, cache = TRUE)
   expect_equal(n_calls, 2)
 }))
+
+test_that("repo_check reports the symbolic links of a GitLab repository (#700)", {
+  # gitlab_tree_files() returns them as `links`, as github_tree_files() does;
+  # repo_check read `links` for GitHub only
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    gitlab_tree_files = function(repo) {
+      list(gated = FALSE, reason = NA_character_, default_branch = "main", license = NA_character_,
+           files = data.frame(repo = repo, clean_repo = "a/b", name = "analysis.R", path = "analysis.R",
+                              download_url = "https://gitlab.com/a/b/-/raw/main/analysis.R",
+                              size = 10, type = "code"),
+           links = data.frame(path = "data.csv", target = "../big/data.csv", broken = TRUE))
+    }
+  )
+  paper <- test_paper(text = "Our code is at https://gitlab.com/a/b")
+  mo <- module_run(paper, "repo_check", references = FALSE)
+  expect_equal(mo$symlinks$path, "data.csv")
+  expect_equal(mo$symlinks$repo_url, "https://gitlab.com/a/b")
+  expect_equal(mo$table$file_path, "analysis.R")
+  expect_match(mo$report, "We left out 1 symbolic link", fixed = TRUE, all = FALSE)
+})
+
+test_that("a file without a known extension has no type in the table and is \"other\" in the report (A1-18b)", {
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    gitlab_tree_files = function(repo) {
+      list(gated = FALSE, reason = NA_character_, default_branch = "main", license = NA_character_,
+           files = .tree_files_table(repo, "a/b", c("analysis.R", "model.joblib"),
+                                     "https://gitlab.com/a/b/-/raw/main/", size = 10))
+    }
+  )
+  paper <- test_paper(text = "Our code is at https://gitlab.com/a/b")
+  mo <- module_run(paper, "repo_check", references = FALSE)
+  expect_equal(mo$table$file_type[match(c("analysis.R", "model.joblib"), mo$table$file_name)], c("code", NA))
+  files_tbl <- grep("model.joblib", mo$report, fixed = TRUE, value = TRUE)
+  expect_match(files_tbl, "other", fixed = TRUE, all = FALSE)
+  expect_false(any(grepl('"NA"', files_tbl, fixed = TRUE)))
+})
 
 test_that("repo_check reports why a ResearchBox box could not be downloaded", {
   # rbox_file_download() lists each box that failed in its "failed" attribute;
@@ -1318,4 +1405,301 @@ test_that("repo_check leaves out private files row by row, and keeps distinct fi
   mo <- module_run(paper, "repo_check", peek_zips = FALSE)
   expect_false("secret.csv" %in% mo$table$file_name)
   expect_equal(sum(mo$table$file_name == "readme.txt"), 2)
+})
+
+test_that("repo_check lists an OSF project with one file next to a registration (K-8)", {
+  # the names of the lookup of registrations became row names: "row names
+  # contain missing values", and every OSF link was reported as failed
+  osf_info_mock <- function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE, ...) {
+    if (grepl("bbbbb", osf_url))
+      return(data.frame(osf_url = osf_url, osf_type = "registrations", parent = "ccccc",
+                        kind = NA_character_, public = TRUE, name = NA_character_,
+                        path = NA_character_, download_url = NA_character_, size = NA_real_,
+                        filetype = NA_character_, provider = NA_character_))
+    f <- paste0("data_", sub("^.*/", "", osf_url), ".csv")
+    data.frame(osf_url = osf_url, osf_type = c("nodes", "files"), parent = NA_character_,
+               kind = c(NA, "file"), public = TRUE, name = c(NA, f),
+               path = c(NA, paste0("/", f)), download_url = c(NA, paste0("https://osf.io/download/", f)),
+               size = c(NA, 10), filetype = c(NA, "data"), provider = c(NA, "osfstorage"))
+  }
+  local_mocked_bindings(online = \(...) TRUE, osf_info = osf_info_mock)
+  paper <- test_paper(text = c("Data: https://osf.io/aaaaa", "Preregistration: https://osf.io/bbbbb"))
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_setequal(mo$table$file_name, c("data_aaaaa.csv", "data_ccccc.csv"))
+  expect_false(any(grepl("row names", mo$gated_repos$repo_error)))
+
+  # in a list of papers, the project a registration was made from belongs to
+  # the paper that links the registration, not to the first paper with an OSF link
+  a <- test_paper(text = "Data: https://osf.io/aaaaa")
+  b <- test_paper(text = "Data: https://osf.io/bbbbb")
+  a$paper_id <- "paperA"
+  b$paper_id <- "paperB"
+  mo <- module_run(paperlist(a, b), "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_equal(mo$table$paper_id[mo$table$repo_url == "https://osf.io/ccccc"], "paperB")
+  expect_equal(mo$table$paper_id[mo$table$repo_url == "https://osf.io/aaaaa"], "paperA")
+  expect_equal(mo$summary_table$files_n[match(c("paperA", "paperB"), mo$summary_table$paper_id)], c(1, 1))
+})
+
+test_that("repo_check counts the README files it checked, and gives every paper its own partly listed project (K-8)", {
+  # the count was taken before useless files were left out: "1 README file"
+  # for the copy macOS makes
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "__MACOSX"))
+  writeLines("x,y\n1,2", file.path(d, "data.csv"))
+  writeLines("junk", file.path(d, "__MACOSX", "._README.md"))
+  mo <- module_run(test_paper(), "repo_check", local_path = d, local_only = TRUE)
+  expect_match(mo$summary_text, "We found 0 README files", fixed = TRUE)
+  expect_equal(mo$summary_table$files_readme, 0)
+
+  # two papers link the same project, listed in part: one row for each paper,
+  # with that paper's files (it was one row, with the files of both)
+  osf_info_mock <- function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE, max_requests = Inf, ...) {
+    d <- data.frame(osf_url = osf_url, osf_id = "abcde", osf_type = c("nodes", "files", "files"),
+                    parent = NA_character_, kind = c(NA, "file", "file"), public = TRUE,
+                    name = c("A study", "data.csv", "README.md"), path = c(NA, "/data.csv", "/README.md"),
+                    download_url = c(NA, "https://osf.io/download/fghij", "https://osf.io/download/fghik"),
+                    size = c(NA, 10, 5), filetype = c(NA, "data", "text"), provider = c(NA, "osfstorage", "osfstorage"))
+    d$listing_cut <- TRUE
+    d
+  }
+  local_mocked_bindings(online = \(...) TRUE, osf_info = osf_info_mock)
+  a <- test_paper(text = "Data: https://osf.io/abcde")
+  b <- test_paper(text = "Data: https://osf.io/abcde")
+  a$paper_id <- "paperA"
+  b$paper_id <- "paperB"
+  mo <- module_run(paperlist(a, b), "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_setequal(mo$partial_repos$paper_id, c("paperA", "paperB"))
+  expect_equal(mo$partial_repos$files_listed, c(2L, 2L))
+})
+
+test_that("a platform that fails keeps the reason a link already has (K-13)", {
+  # the private share link was given the reason of the failure that came after
+  # it: "Figshare seems to be offline"
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    figshare_info = function(figshare_url, ...) stop("Figshare seems to be offline"))
+  paper <- test_paper(text = c("Data: https://figshare.com/s/0123456789abcdef0123",
+                               "Code: https://figshare.com/articles/dataset/x/99999999"))
+  mo <- module_run(paper, "repo_check", references = FALSE)
+  why <- mo$gated_repos$repo_error[match(c("https://figshare.com/s/0123456789abcdef0123",
+                                           "https://figshare.com/articles/dataset/x/99999999"),
+                                         mo$gated_repos$repo_url)]
+  expect_match(why[1], "private share link", fixed = TRUE)
+  expect_equal(why[2], "Figshare seems to be offline")
+})
+
+test_that("the files of a platform's records are listed with the record's link, name, address and size (K-13)", {
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    zenodo_info = function(zenodo_url, ...) {
+      out <- data.frame(zenodo_url = zenodo_url, zenodo_id = "1234567", title = "Data for the study",
+                        resource_type = "dataset", doi = "10.5281/zenodo.1234567", license = "cc-by-4.0")
+      out$files <- rep(list(lapply(c("data.csv", "prog.R", "notes"), \(f) list(
+        key = f, size = 1000,
+        links = list(self = paste0("https://zenodo.org/api/records/1234567/files/", f, "/content"))))), nrow(out))
+      out
+    })
+  paper <- test_paper(text = "Data: https://doi.org/10.5281/zenodo.1234567")
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_setequal(mo$table$file_name, c("data.csv", "prog.R", "notes"))
+  expect_equal(unique(mo$table$repo_url), "https://doi.org/10.5281/zenodo.1234567")
+  expect_equal(mo$table$file_url[mo$table$file_name == "prog.R"],
+               "https://zenodo.org/api/records/1234567/files/prog.R/content")
+  expect_equal(unique(mo$table$file_size), 1000)
+})
+
+test_that("repo_check's summary table has the same columns with and without repositories, and useless files have their paper (K-15)", {
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "__MACOSX"))
+  writeLines("x,y\n1,2", file.path(d, "data.csv"))
+  writeLines("junk", file.path(d, "__MACOSX", "._data.csv"))
+  paper <- test_paper("No repos")
+  with_repo <- module_run(paper, "repo_check", local_path = d, local_only = TRUE)
+  without <- module_run(paper, "repo_check")
+  # a paper without links had 9 columns, a paper with links 21
+  expect_setequal(names(without$summary_table), names(with_repo$summary_table))
+  # `useless_files` had no paper_id, although its documentation names it
+  expect_equal(with_repo$useless_files$paper_id, paper$paper_id)
+  expect_equal(with_repo$useless_files$file_path, "__MACOSX/._data.csv")
+})
+
+test_that(".repo_standard_files gives each platform's listing in one form (A2-15)", {
+  # one record with two files in each platform's own listing; the second file
+  # has no size, and no known extension
+  listing <- list(
+    zenodo = list(list(key = "data.csv", size = 10, links = list(self = "https://z/1")),
+                  list(key = "notes")),
+    dataverse = list(list(label = "data.csv", directoryLabel = "sub", dataFile = list(id = 1, filesize = 10)),
+                     list(label = "notes", dataFile = list(id = 2), restricted = TRUE)),
+    figshare = list(list(name = "data.csv", size = 10, download_url = "https://f/1"), list(name = "notes")),
+    researchdata4tu = list(list(name = "data.csv", size = 10, download_url = "https://f/1"), list(name = "notes")),
+    dryad = list(list(path = "data.csv", size = 10, `_links` = list(`stash:download` = list(href = "/api/v2/files/1/download"))),
+                 list(path = "notes")),
+    reshare = list(list(filename = "data.csv", filesize = 10, uri = "http://r/1"), list(filename = "notes")),
+    mendeley = list(list(filename = "data.csv", content_details = list(size = 10, download_url = "https://m/1")),
+                    list(filename = "notes")),
+    dataone = list(list(key = "data.csv", size = 10, pid = "urn:uuid:1 a"), list(key = "notes", pid = NA_character_)),
+    ldbase = data.frame(file_name = c("data.csv", "notes"), file_path = c("Study/data.csv", "notes"),
+                        file_url = c("https://l/1", NA)),
+    ckan = data.frame(file_name = c("data.csv", "notes"), file_path = c("data.csv", "notes"),
+                      file_url = c("https://c/1", NA), file_size = c(10, NA)))
+  url <- c(zenodo = "https://z/1", dataverse = "https://dataverse.harvard.edu/api/access/datafile/1",
+           figshare = "https://f/1", researchdata4tu = "https://f/1",
+           dryad = "https://datadryad.org/api/v2/files/1/download", reshare = "https://r/1",
+           mendeley = "https://m/1",
+           dataone = "https://knb.ecoinformatics.org/knb/d1/mn/v2/object/urn%3Auuid%3A1%20a",
+           ldbase = "https://l/1", ckan = "https://c/1")
+  for (service in names(listing)) {
+    info <- data.frame(link = c("https://example.org/a", "https://example.org/b"),
+                       dataverse_host = "dataverse.harvard.edu", dataone_host = "knb.ecoinformatics.org",
+                       storage_size = c(123, NA))
+    # the second record has no files
+    info$files <- list(listing[[service]], NULL)
+    got <- .repo_standard_files(info, "link", service)
+    expect_equal(got$repo_url, rep("https://example.org/a", 2), label = service)
+    expect_equal(got$file_name, c("data.csv", "notes"), label = service)
+    expect_equal(got$file_url, c(url[[service]], if (service == "dataverse") "https://dataverse.harvard.edu/api/access/datafile/2" else NA),
+                 label = service)
+    expect_equal(got$file_size, c(if (service == "ldbase") NA_real_ else 10, NA), label = service)
+    expect_equal(got$file_location, c(NA_character_, NA_character_), label = service)
+    # a type from the extension; none for a name without one
+    expect_equal(got$file_type, c("data", NA), label = service)
+    path <- switch(service, dataverse = c("sub/data.csv", "notes"), ldbase = c("Study/data.csv", "notes"),
+                   c("data.csv", "notes"))
+    expect_equal(got$file_path, path, label = service)
+    more <- switch(service, dataverse = "file_restricted", dryad = "repo_size", character(0))
+    expect_equal(names(got), c("repo_url", "file_name", "file_path", "file_url", "file_location", "file_size",
+                               more, "file_type"), label = service)
+  }
+  # Dryad's size of the whole dataset is on each of its files; Dataverse's
+  # column for restricted files is there only when a file is restricted
+  info <- data.frame(link = "https://example.org/a", storage_size = 123, dataverse_host = "dataverse.harvard.edu")
+  info$files <- list(listing$dryad)
+  expect_equal(.repo_standard_files(info, "link", "dryad")$repo_size, c(123, 123))
+  info$files <- list(listing$dataverse)
+  expect_equal(.repo_standard_files(info, "link", "dataverse")$file_restricted, c(FALSE, TRUE))
+  info$files <- list(listing$dataverse[1])
+  expect_false("file_restricted" %in% names(.repo_standard_files(info, "link", "dataverse")))
+  # no rows, no column of files, no files at all, and a platform it does not know
+  empty <- data.frame(repo_name = character(0))
+  expect_identical(.repo_standard_files(info[0, ], "link", "zenodo"), empty)
+  expect_identical(.repo_standard_files(info["link"], "link", "zenodo"), empty)
+  info$files <- list(NULL)
+  expect_equal(nrow(.repo_standard_files(info, "link", "zenodo")), 0)
+  info$files <- list(listing$zenodo)
+  expect_error(.repo_standard_files(info, "link", "elsewhere"), "no file listing is known")
+})
+
+test_that(".repo_file_type reads the type from the extension (A2-15)", {
+  expect_equal(.repo_file_type(c("a.csv", "sub.dir/b.R", "c.CSV", "README", "sub.dir/README", "d.xyz9", NA)),
+               c("data", "code", "data", NA, NA, NA, NA))
+})
+
+test_that(".repo_standard_files gives the same table without rows whether or not unread records have the column files (A2-16b)", {
+  unread <- data.frame(link = c("https://example.org/a", "https://example.org/b"), error = "unfound")
+  before <- .repo_standard_files(unread, "link", "figshare")
+  unread$title <- NA_character_
+  unread$files <- list(NULL, NULL)
+  expect_identical(.repo_standard_files(unread, "link", "figshare"), before)
+  expect_identical(before, data.frame(repo_name = character(0)))
+  # a record that was read and has no files is not such a table
+  unread$error <- c(NA, "unfound")
+  expect_identical(names(.repo_standard_files(unread, "link", "figshare")), "file_type")
+})
+
+test_that("an archive or CRAN deposit beside the publisher's supplementary files is listed (E-11)", {
+  # the paper's own GEO series and its own R package, with and without a
+  # supplementary file the publisher hosts; no request leaves the computer
+  doi_url <- "https://doi.org/10.1371/journal.pbio.0000001"
+  geo_url <- "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE149523"
+  supp <- data.frame(paper_id = NA_character_, repo_url = doi_url, file_name = "S1_Data.csv",
+                     file_path = "S1_Data.csv", file_url = paste0(doi_url, ".s001"), file_size = 1000,
+                     label = "S1 Data", caption = "Raw counts", source = "address in the XML",
+                     page_url = doi_url, holds = NA_character_)
+  with_supp <- TRUE
+  local_mocked_bindings(
+    supplement_files = function(paper, lookup = TRUE, cache = FALSE) {
+      if (!with_supp) return(supp[0, ])
+      supp$paper_id <- paper_id(paper)
+      supp
+    },
+    seq_archive_info = function(seq_url, ...) data.frame(
+      seq_url = geo_url, accession = "GSE149523", repo_type = "geo", title = "Leaf fungal microbiome",
+      creators = "Acer Vanwallendael; David Lowry", organisation = "Michigan State University",
+      publication_date = "2021-05-10", description = "Sequencing of leaf samples",
+      resource_type = "Dataset", related = NA_character_, error = NA_character_),
+    seq_archive_size = function(info) data.frame(seq_url = geo_url, units = 12L, unit = "samples", bytes = 5e6),
+    cran_info = function(cran_url, ...) data.frame(
+      cran_url = .cran_url("leafmicro"), package = "leafmicro", title = "Leaf Microbiome Tools",
+      creators = "Acer Vanwallendael; David Lowry", version = "1.0.0", publication_date = "2021-05-10",
+      error = NA_character_),
+    data_group_llm = function(...) NULL)
+  local_mocked_bindings(req_perform = function(req, ...) httr2::response(status_code = 503),
+                        .package = "httr2")
+  make_paper <- function(text) {
+    p <- test_paper(text = text)
+    p$info$doi <- "10.1371/journal.pbio.0000001"
+    p$info$title <- "Host genotype controls ecological change in the leaf fungal microbiome"
+    p$author <- data.frame(paper_id = paper_id(p), author_id = 1:2,
+                           family = c("Vanwallendael", "Lowry"), given = c("Acer", "David"))
+    p
+  }
+  run <- function(p) module_run(p, "repo_check", references = FALSE, peek_zips = FALSE)
+  report_of <- function(mo) paste(unlist(mo$report), collapse = " ")
+
+  geo <- make_paper("Data availability. Our sequencing data have been deposited in GEO under accession GSE149523.")
+  for (with_supp in c(TRUE, FALSE)) {
+    mo <- run(geo)
+    expect_equal(mo$summary_table$archive_own_n, 1L)
+    expect_equal(mo$summary_table$supplement_n, as.integer(with_supp))
+    expect_equal(mo$summary_table$repo_n, 0)
+    expect_equal(mo$archive_deposits$accession, "GSE149523")
+    expect_match(report_of(mo), "Sequence and expression archives", fixed = TRUE)
+    expect_no_match(report_of(mo), "We found no links to repositories", fixed = TRUE)
+    expect_match(paste(mo$summary_text, collapse = " "), "GEO: GSE149523", fixed = TRUE)
+    if (with_supp) {
+      expect_match(report_of(mo), "Supplementary files hosted by the publisher", fixed = TRUE)
+      expect_equal(mo$supplement_files$file_name, "S1_Data.csv")
+      expect_true("S1_Data.csv" %in% mo$table$file_name)
+    }
+  }
+
+  with_supp <- TRUE
+  cran <- make_paper("We developed the R package leafmicro, available at https://CRAN.R-project.org/package=leafmicro.")
+  mo <- run(cran)
+  expect_equal(mo$summary_table$cran_own_n, 1L)
+  expect_equal(mo$summary_table$supplement_n, 1L)
+  expect_match(report_of(mo), "R packages on CRAN", fixed = TRUE)
+})
+
+test_that("repo_check does not check a preregistration as the paper's deposit (#747)", {
+  reg_mock <- function(file, type) function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE,
+                                            max_requests = Inf, ...) {
+    data.frame(osf_url = osf_url, osf_id = c("abcde", "f1"), osf_type = c("registrations", "files"),
+               parent = NA_character_, kind = c(NA, "file"), public = TRUE,
+               name = c("Hypotheses of the study", file), path = c(NA, paste0("/", file)),
+               download_url = c(NA, "https://osf.io/download/f1"), size = c(NA, 10),
+               filetype = c(NA, type), provider = c(NA, "osfstorage"),
+               template = c("OSF Preregistration", NA))
+  }
+  paper <- test_paper(text = "The hypotheses were preregistered: https://osf.io/abcde.")
+  local_mocked_bindings(online = \(...) TRUE, osf_info = reg_mock("prereg.pdf", "text"))
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE)
+  expect_equal(mo$ownership$ownership, "preregistration")
+  expect_equal(mo$ownership$osf_template, "OSF Preregistration")
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(nrow(mo$table), 0)
+  expect_equal(mo$summary_table$repo_own, 0L)
+  expect_match(mo$summary_text, "We did not check 1 linked preregistration or protocol", fixed = TRUE)
+  rep <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(rep, "Preregistrations and protocols", fixed = TRUE)
+  expect_match(rep, "a preregistration or protocol, not a deposit", fixed = TRUE)
+  expect_false(grepl("Deposits we did not check", rep, fixed = TRUE))
+
+  # a data file reached through it: the paper's deposit, checked as before
+  local_mocked_bindings(osf_info = reg_mock("data.csv", "data"))
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE)
+  expect_equal(mo$ownership$ownership, "own_this")
+  expect_equal(mo$table$file_name, "data.csv")
+  expect_false(grepl("Preregistrations and protocols", paste(unlist(mo$report), collapse = "\n"), fixed = TRUE))
 })

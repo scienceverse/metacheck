@@ -214,6 +214,13 @@ psycharchives_links <- function(paper) {
     unique()
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.psycharchives_info_cols <- c(
+  PA_title = "character", PA_authors = "character", PA_doi = "character",
+  PA_type = "character", PA_rights = "character", PA_license = "character",
+  PA_date = "character", PA_abstract = "character", files = "list")
+
 #' Retrieve info from PsychArchives by URL
 #'
 #' @param pa_url a PsychArchives URL (item page, handle, or hdl.handle.net link),
@@ -226,6 +233,8 @@ psycharchives_links <- function(paper) {
 #'   [repo_info_cache_clear()]); default `FALSE`
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -234,10 +243,6 @@ psycharchives_links <- function(paper) {
 #' }
 #' }
 psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
-  if (!online("psycharchives.org")) {
-    stop("PsychArchives.org seems to be offline")
-  }
-
   if (is.null(pb)) {
     pb <- pb(NA, "(:spin) :what")
     pb$tick(0, list(what = "PsychArchives Retrieve"))
@@ -269,6 +274,15 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
     return(table)
   }
 
+  # The hosts of the links are checked (this function serves every DSpace 6
+  # host, see .dspace_legacy_hosts()), not psycharchives.org alone; a link
+  # without a known host is asked at PsychArchives (.psycharchives_info()).
+  hosts <- .dspace_legacy_parse(valid_ids)$host
+  hosts[is.na(hosts)] <- "www.psycharchives.org"
+  if (!.any_host_online(hosts)) {
+    stop(paste(unique(hosts), collapse = ", "), " seems to be offline")
+  }
+
   # iterate over valid IDs
   paste0(
     "Starting PsychArchives retrieval for ",
@@ -280,24 +294,25 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   id_info <- vector("list", length(valid_ids))
   i <- 0
-  error <- FALSE
-  while (!error & i < length(valid_ids)) {
+  # every link is looked up: one that fails must not leave the links after it
+  # without information
+  while (i < length(valid_ids)) {
     i <- i + 1
     id <- valid_ids[[i]]
     cached <- if (isTRUE(cache)) .repo_info_cache_get("psycharchives", id) else NULL
     if (!is.null(cached)) {
       info <- cached
     } else {
-      info <- .psycharchives_info(id)
+      info <- .psycharchives_info(id, pb = pb)
       if (isTRUE(cache) && .repo_info_ok(info))
         .repo_info_cache_put("psycharchives", id, info)
     }
-    if ("error" %in% names(info)) error <- TRUE
     id_info[[i]] <- info
   }
 
   info <- id_info |>
     do.call(dplyr::bind_rows, args = _) |>
+    .info_same_columns(.psycharchives_info_cols) |>
     dplyr::left_join(ids, by = "pa_url")
 
   # reduplicate and add original table info
@@ -386,15 +401,7 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
     md <- meta$metadata
   }
   md <- md %||% list()
-  md_val <- function(key) {
-    # %empty_or% (not %||%) because m$value can come back as a length-zero
-    # value rather than NULL; vapply(..., character(1)) requires exactly
-    # length 1 from every call.
-    vals <- vapply(md, \(m) if (identical(m$key, key)) (m$value %empty_or% NA_character_) else NA_character_,
-                   character(1))
-    vals <- vals[!is.na(vals)]
-    if (length(vals) == 0) NA_character_ else paste(vals, collapse = "; ")
-  }
+  md_val <- function(key) .dspace_md_val(md, key)
 
   # %empty_or% (not %||%) because item$name can come back as a length-zero
   # value rather than NULL; %||% letting that through would break the $<-
@@ -416,9 +423,7 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
   obj$PA_rights   <- md_val("dc.rights")
   obj$PA_license  <- md_val("dc.rights.license")
   if (is.na(obj$PA_license)) obj$PA_license <- md_val("dc.rights.uri")
-  access_terms <- "^(open|restricted|embargoed|closed|metadataOnly)Access$"
-  if (is.na(obj$PA_license) && !is.na(obj$PA_rights) &&
-      !grepl(access_terms, obj$PA_rights, ignore.case = TRUE))
+  if (is.na(obj$PA_license) && !is.na(obj$PA_rights) && !.dspace_access_word(obj$PA_rights))
     obj$PA_license <- obj$PA_rights
   obj$PA_date     <- md_val("dc.date.available")
   obj$PA_abstract <- md_val("dc.description.abstract")
@@ -474,15 +479,100 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 # that never passed one keeps its exact prior behaviour. Kept internal and
 # unexported; mirrors the httr2 error handling used elsewhere.
 .psycharchives_rest <- function(path, host = "www.psycharchives.org") {
-  url <- paste0("https://", host, "/rest", path)
-  tryCatch({
-    resp <- .mc_request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    if (httr2::resp_status(resp) != 200) return(NULL)
-    httr2::resp_body_json(resp)
-  }, error = \(e) NULL)
+  .json_get(paste0("https://", host, "/rest", path))
+}
+
+# TRUE for a dc.rights value that is one of the standard words for the level
+# of access ("openAccess", "restrictedAccess", ...): a statement about who
+# may open the item, not a licence. Used for DSpace 6 and DSpace 7.
+.dspace_access_word <- function(rights) {
+  grepl("^(open|restricted|embargoed|closed|metadataOnly)Access$", rights, ignore.case = TRUE)
+}
+
+# The values a DSpace item's metadata has for the first of `keys` that it has
+# a value for, joined by "; "; NA when it has none. `md` is the item's
+# metadata as either version gives it: DSpace 6 a list of entries that each
+# name their `key` and `value`, DSpace 7 a list by key of the entries with
+# their `value`. Both functions that read an item defined this themselves.
+.dspace_md_val <- function(md, keys) {
+  for (key in keys) {
+    entries <- if (is.null(names(md))) Filter(\(m) identical(m$key, key), md) else md[[key]]
+    if (!is.null(entries) && length(entries) > 0) {
+      # %empty_or% (not %||%) because m$value can come back as a length-zero
+      # value rather than NULL; vapply(..., character(1)) requires exactly
+      # length 1 from every call.
+      vals <- vapply(entries, \(m) m$value %empty_or% NA_character_, character(1))
+      vals <- vals[!is.na(vals)]
+      if (length(vals) > 0) return(paste(vals, collapse = "; "))
+    }
+  }
+  NA_character_
+}
+
+# The table of files psycharchives_file_download() and
+# dspace7_file_download() return, which was written out in both: one row per
+# file of each link (`url_col`, name, file_url, file_location, size, isdir,
+# ext, type), for several links the links as given with the files joined.
+# `info_of(url)` gives the record of one link, or NULL (also a record with an
+# `error` column counts as not read: NULL is returned for that link).
+# `fields` names, for each attribute the result carries (a value per link,
+# named by the link), the column of the record that holds it. `say_empty`:
+# whether the progress bar is told that a record has no files.
+.dspace_file_listing <- function(urls, url_col, info_of, fields, pb, say_empty = FALSE) {
+  with_attrs <- function(x, values) {
+    for (k in names(values)) attr(x, k) <- values[[k]]
+    x
+  }
+  one <- function(url) {
+    paste0("* Listing files from ", url, "...") |>
+      list(what = _) |>
+      pb$tick(0, tokens = _)
+    info <- info_of(url)
+    if (is.null(info) || "error" %in% names(info)) return(NULL)
+    values <- lapply(fields, \(col) stats::setNames(info[[col]] %||% NA_character_, url))
+
+    file_list <- info$files[[1]]
+    if (is.null(file_list) || nrow(file_list) == 0) {
+      if (say_empty) {
+        paste0("- ", url, " contained no files") |>
+          list(what = _) |>
+          pb$tick(0, tokens = _)
+      }
+      empty <- data.frame(
+        url = character(0), name = character(0), file_url = character(0),
+        file_location = character(0), size = numeric(0), isdir = logical(0),
+        ext = character(0), type = character(0))
+      names(empty)[[1]] <- url_col
+      return(with_attrs(empty, values))
+    }
+
+    # file_location = NA marks the file as not yet downloaded: only its
+    # address and size are listed, and download_repo_files() fetches it later
+    files <- data.frame(
+      url = rep(url, nrow(file_list)),
+      name = file_list$name,
+      file_url = file_list$retrieve,
+      file_location = NA_character_,
+      size = file_list$size,
+      isdir = FALSE)
+    names(files)[[1]] <- url_col
+    files$ext <- strsplit(files$name, "\\.") |>
+      sapply(\(x) if (length(x) < 2) "" else x[[length(x)]]) |>
+      tolower()
+    files <- dplyr::left_join(files, metacheck::file_types, by = "ext")
+    with_attrs(files, values)
+  }
+
+  if (length(urls) == 1) return(one(urls))
+
+  # several links: each distinct one listed once, then joined to the links
+  # as given
+  file_lists <- lapply(unique(urls) |> setdiff(NA), one)
+  info <- do.call(dplyr::bind_rows, args = file_lists)
+  if (nrow(info) == 0) return(NULL)
+  df <- dplyr::left_join(stats::setNames(data.frame(urls), url_col), info, by = url_col)
+  with_attrs(df, lapply(stats::setNames(nm = names(fields)),
+                        \(k) unlist(lapply(file_lists, \(x) attr(x, k)))))
 }
 
 #' Retrieve public file list from PsychArchives by URL
@@ -509,104 +599,30 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 #' }
 #' }
 psycharchives_file_download <- function(pa_url, pb = NULL, cache = FALSE) {
+  # no link: nothing to list (the function stopped with "subscript out of
+  # bounds")
+  if (length(pa_url) == 0) return(NULL)
+
   if (is.null(pb)) {
     pb <- pb(NA, "(:spin) :what")
     on.exit(pb$terminate())
   }
 
-  # vectorise
-  if (length(pa_url) > 1) {
-    unique_pa <- unique(pa_url) |> setdiff(NA)
-
-    file_lists <- lapply(unique_pa, psycharchives_file_download, pb = pb, cache = cache)
-    info <- do.call(dplyr::bind_rows, args = file_lists)
-    # every link failed: NULL, as for one failed link; the join below stopped
-    # on a table without columns ("Join columns in `y` must be present", U43)
-    if (nrow(info) == 0) return(NULL)
-    orig <- data.frame(pa_url = pa_url)
-    df <- dplyr::left_join(orig, info, by = "pa_url")
-
-    # Collect each item's rights flag (a named url -> dc.rights vector) so the
-    # caller can warn about restricted items without a second API round-trip.
-    rights <- unlist(lapply(file_lists, \(x) attr(x, "rights")))
-    attr(df, "rights") <- rights
-    license <- unlist(lapply(file_lists, \(x) attr(x, "license")))
-    attr(df, "license") <- license
-    doi <- unlist(lapply(file_lists, \(x) attr(x, "doi")))
-    attr(df, "doi") <- doi
-    attr(df, "record_type") <- unlist(lapply(file_lists, \(x) attr(x, "record_type")))
-
-    return(df)
-  }
-
-  paste0("* Listing files from ", pa_url, "...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  cached <- if (isTRUE(cache)) .repo_info_cache_get("psycharchives", pa_url) else NULL
-  if (!is.null(cached)) {
-    info <- cached
-  } else {
-    info <- .psycharchives_info(pa_url, pb = pb)
+  # the record of one link, from the stored listings when asked
+  info_of <- function(url) {
+    cached <- if (isTRUE(cache)) .repo_info_cache_get("psycharchives", url) else NULL
+    if (!is.null(cached)) return(cached)
+    info <- .psycharchives_info(url, pb = pb)
     if (isTRUE(cache) && .repo_info_ok(info))
-      .repo_info_cache_put("psycharchives", pa_url, info)
+      .repo_info_cache_put("psycharchives", url, info)
+    info
   }
-  if ("error" %in% names(info)) return(NULL)
-
-  # Rights flag (e.g. "restrictedAccess"), licence and doi carried as
-  # attributes rather than columns, so the file frame stays file-only while the
-  # caller can still read them. Reuses the metadata .psycharchives_info()
-  # already fetched.
-  rights <- stats::setNames(info$PA_rights %||% NA_character_, pa_url)
-  license <- stats::setNames(info$PA_license %||% NA_character_, pa_url)
-  doi <- stats::setNames(info$PA_doi %||% NA_character_, pa_url)
-  record_type <- stats::setNames(info$PA_type %||% NA_character_, pa_url)
-
-  file_list <- info$files[[1]]
-  if (is.null(file_list) || nrow(file_list) == 0) {
-    # Item resolved but exposes no public bitstreams (typically a fully
-    # restricted item). Return a zero-row frame that still carries the
-    # rights/doi attributes, so the restricted-access warning (and license/
-    # doi surfacing in repo_check) can still fire.
-    empty <- data.frame(
-      pa_url = character(0), name = character(0), file_url = character(0),
-      file_location = character(0), size = numeric(0), isdir = logical(0),
-      ext = character(0), type = character(0)
-    )
-    attr(empty, "rights") <- rights
-    attr(empty, "license") <- license
-    attr(empty, "doi") <- doi
-    attr(empty, "record_type") <- record_type
-    return(empty)
-  }
-
-  pa_file_info <- data.frame(
-    pa_url = rep(pa_url, nrow(file_list)),
-    name = file_list$name,
-    file_url = file_list$retrieve,
-    file_location = NA_character_,
-    size = file_list$size,
-    isdir = FALSE
-  )
-
-  pa_file_info$ext <- strsplit(pa_file_info$name, "\\.") |>
-    sapply(\(x) {
-      if (length(x) < 2) {
-        return("")
-      }
-      x[[length(x)]]
-    }) |>
-    tolower()
-  pa_file_info <- dplyr::left_join(
-    pa_file_info,
-    metacheck::file_types,
-    by = "ext"
-  )
-
-  attr(pa_file_info, "rights") <- rights
-  attr(pa_file_info, "license") <- license
-  attr(pa_file_info, "doi") <- doi
-  attr(pa_file_info, "record_type") <- record_type
-
-  return(pa_file_info)
+  # Rights flag (e.g. "restrictedAccess"), licence, doi and type of record
+  # are carried as attributes rather than columns, so the file table stays
+  # file-only while repo_check can still read them without a new request.
+  # The licence is its own attribute: PA_rights is the access level, which
+  # used to be reported as the licence.
+  .dspace_file_listing(pa_url, "pa_url", info_of, pb = pb,
+                       fields = c(rights = "PA_rights", license = "PA_license",
+                                  doi = "PA_doi", record_type = "PA_type"))
 }

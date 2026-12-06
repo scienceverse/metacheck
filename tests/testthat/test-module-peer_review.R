@@ -35,7 +35,7 @@ test_that("peer_review: the report has a row per address", {
     reviewer = c("Rita Reviewer", NA, NA, NA), title = NA_character_, doi = NA_character_,
     where = "https://www.webofscience.com/api/gateway/wos/peer-review/10.1234/X",
     source = "crossref", has_text = FALSE)
-  env$.peer_review_of <- function(p, id, lookup = TRUE) list(
+  env$.peer_review_of <- function(p, id, lookup = TRUE, ...) list(
     docs = docs, texts = data.frame(paper_id = character(0), review_id = integer(0),
                                     paragraph_id = integer(0), text = character(0)),
     pubpeer = list(n = 2L, url = "https://pubpeer.com/publications/ABC"), not_asked = character(0))
@@ -94,4 +94,72 @@ test_that("crossref_peer_reviews", {
   lower <- crossref_peer_reviews("10.7554/elife.80984")
   skip_if(is.null(lower), "Crossref did not answer")
   expect_equal(lower$doi, cr$doi)
+})
+
+test_that("peer_review asks PubPeer once for a list of papers (M-9)", {
+  calls <- 0
+  local_mocked_bindings(
+    pubpeer_comments = \(doi) {
+      calls <<- calls + 1
+      second <- tolower(doi) == "10.1234/abc2"
+      data.frame(doi = doi, total_comments = ifelse(second, 3, 0),
+                 url = ifelse(second, "https://pubpeer.com/publications/ABC2", NA_character_),
+                 users = ifelse(second, "statcheck, A Person", NA_character_))
+    },
+    crossref_peer_reviews = \(...) data.frame(),
+    .europepmc_peer_reviews = \(...) NULL
+  )
+  papers <- lapply(1:5, \(j) {
+    p <- test_paper("This article was peer reviewed.")
+    p$paper_id <- p$info$paper_id <- paste0("p", j)
+    p$info$doi <- paste0("10.1234/ABC", j)
+    p
+  })
+  papers[[5]]$info$doi <- NA_character_
+  mo <- suppressMessages(module_run(do.call(paperlist, papers), "peer_review"))
+  expect_equal(calls, 1)
+  # each paper gets its own answer; Statcheck's comment is not counted
+  expect_equal(mo$summary_table$pubpeer_comments, c(0L, 2L, 0L, 0L, NA))
+  expect_equal(mo$summary_table$pubpeer_url,
+               c(NA, "https://pubpeer.com/publications/ABC2", NA, NA, NA))
+
+  # one paper: one request, as before
+  calls <- 0
+  mo <- suppressMessages(module_run(papers[[2]], "peer_review"))
+  expect_equal(calls, 1)
+  expect_equal(mo$summary_table$pubpeer_comments, 2L)
+})
+
+test_that("peer_review says so when PubPeer does not answer (M-9)", {
+  local_mocked_bindings(
+    pubpeer_comments = \(doi) NULL,
+    crossref_peer_reviews = \(...) data.frame(),
+    .europepmc_peer_reviews = \(...) NULL
+  )
+  p <- test_paper("This article was peer reviewed.")
+  p$info$doi <- "10.1234/abc1"
+  mo <- suppressMessages(module_run(p, "peer_review"))
+  expect_equal(mo$traffic_light, "fail")
+  expect_match(paste(mo$summary_text, collapse = " "), "PubPeer", fixed = TRUE)
+})
+
+test_that("peer_review: a review in Europe PMC's XML is not listed twice (E-4)", {
+  # Europe PMC gives a sub-article a <front> with its own <article-meta>, and
+  # the DOIs of the reviews were not read, so the documents Crossref
+  # registers were listed once more
+  p <- read(test_path("fixtures", "formats", "europepmc_cases.xml"))
+  expect_equal(p$review$doi, paste0("10.7554/elife.00001.sa", 0:2))
+  cr <- data.frame(article_doi = "10.7554/elife.00001", doi = paste0("10.7554/elife.00001.sa", 0:2),
+                   review_type = c("editor_report", "decision_letter", "author_response"),
+                   stage = "pre-publication", round = 1L, date = "2023-01-13", reviewer = NA_character_,
+                   title = NA_character_, url = NA_character_)
+  local_mocked_bindings(
+    pubpeer_comments = \(doi) data.frame(doi = doi, total_comments = 0, url = NA_character_, users = NA_character_),
+    crossref_peer_reviews = \(...) cr,
+    .europepmc_peer_reviews = \(...) NULL
+  )
+  mo <- suppressMessages(module_run(p, "peer_review"))
+  expect_equal(nrow(mo$table), 3)
+  expect_equal(mo$table$source, rep("xml, crossref", 3))
+  expect_match(mo$summary_text, "we found 3 documents, 3 with their text")
 })

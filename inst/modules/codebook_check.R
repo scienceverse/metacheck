@@ -254,9 +254,12 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # so it was never parsed, and the module said there was no codebook
   # (#651). Only the sheets set aside are read, as the positional fallback
   # would make definitions of a data sheet's rows.
+  n_doc_sheet_files <- 0L
   if (is.data.frame(doc_sheets) && nrow(doc_sheets) > 0) {
     ds <- doc_sheets[!is.na(doc_sheets$file_location) & file.exists(doc_sheets$file_location) &
                        !doc_sheets$file_location %in% cb_rows$file_location, , drop = FALSE]
+    # counted with the codebook sources the report says were examined
+    n_doc_sheet_files <- length(unique(ds$file_location))
     for (loc in unique(ds$file_location)) {
       rows <- ds[ds$file_location == loc, , drop = FALSE]
       pv <- parse_codebook(loc, group = rows$group[1], sheets = rows$sheet)
@@ -643,15 +646,18 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # variable "used" whenever ANY paper's data happened to share its (very
   # common, e.g. "age"/"id"/"condition") normalised name, even if that
   # specific paper's own data never matched it.
+  # a local folder checked without a paper has paper_id NA (#651): split()
+  # drops the NA group and a list has no element named NA, so NA gets a key
+  pid_key <- function(x) ifelse(is.na(x), "_NA", as.character(x))
   matched_by_paper <- split(
     labels_df$codebook_variable[matched & !is.na(labels_df$codebook_variable)],
-    labels_df$paper_id[matched & !is.na(labels_df$codebook_variable)])
+    pid_key(labels_df$paper_id[matched & !is.na(labels_df$codebook_variable)]))
   matched_norm_by_paper <- lapply(matched_by_paper, function(x)
     unique(normalize_varname(unlist(strsplit(x, " | ", fixed = TRUE)))))
 
   n_codebook_vars <- nrow(codebook_vars_df)
   used_var <- if (n_codebook_vars > 0) {
-    mn <- matched_norm_by_paper[codebook_vars_df$paper_id]
+    mn <- matched_norm_by_paper[pid_key(codebook_vars_df$paper_id)]
     # USE.NAMES = FALSE: the names would become the row names of the
     # data.frame() below, which stops on a variable whose normalised name is
     # NA ("row names contain missing values", #523, item 1)
@@ -747,7 +753,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     "This module checks whether each extracted data column is documented in a codebook or README, and flags documented variables that never appear in the data."
   )
 
-  n_cb_files <- nrow(cb_rows) + nrow(haven_rows)
+  n_cb_files <- nrow(cb_rows) + nrow(haven_rows) + n_doc_sheet_files
   report <- c(report, sprintf(
     "We examined %d codebook/README/label source%s and %d data column%s across %d file%s.",
     n_cb_files, plural(n_cb_files),
@@ -999,9 +1005,16 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                 "codebook_var_n", "unused_var_n")) {
     summary_table[[col]][is.na(summary_table[[col]])] <- 0L
   }
-  summary_table$scale_blocks_n   <- n_scale_files
+  # The column groups the report counts ("We detected 3 column groups"), and
+  # those of them without a name. These two counted files: three scales in one
+  # file gave scale_blocks_n 1 and scale_unnamed_n 0 beside a report of 3
+  # groups, 2 of them not named (K-15). Without the inventory of groups (no
+  # previews) the count of files is all there is.
+  has_groups <- exists("scale_groups", inherits = FALSE) && !is.null(scale_groups) && nrow(scale_groups) > 0
+  summary_table$scale_blocks_n   <- if (has_groups) nrow(scale_groups) else n_scale_files
   summary_table$scale_named_n    <- n_scales_found
-  summary_table$scale_unnamed_n  <- n_scale_unnamed
+  summary_table$scale_unnamed_n  <- if (has_groups)
+    sum(is.na(scale_groups$scale) | !nzchar(scale_groups$scale)) else n_scale_unnamed
   summary_table$task_files_n     <- n_task_files
   summary_table$task_named_n     <- n_tasks_found
   summary_table$task_paper_only_n <- n_tasks_paper_only
@@ -1141,9 +1154,8 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   pfx <- unique(prefixes[nzchar(prefixes) & nchar(prefixes) >= 3 &
                          !grepl("^(col|var|item|value|resp)$", prefixes)])
   # Prefixes may contain regex metacharacters; escape them before use.
-  esc <- function(x) gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", x)
   if (length(pfx) > 0)
-    terms <- c(terms, sprintf("\\b%s\\b", esc(pfx)))
+    terms <- c(terms, sprintf("\\b%s\\b", .regex_escape(pfx)))
   # Distinctive item words: content words >= 5 chars from the labels, the rarer
   # the better; take a handful so the search stays specific.
   lab_txt <- labels[!is.na(labels) & nzchar(labels)]
@@ -1217,14 +1229,14 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 .scale_text_pattern <- function(name, acronym) {
   toks <- unlist(strsplit(name, "[^A-Za-z0-9]+"))
   toks <- toks[nzchar(toks)]
-  name_pat <- paste(vapply(toks, function(t)
-    gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", t), character(1)),
-    collapse = "[\\s._/'’-]*")
-  parts <- name_pat
-  if (!is.na(acronym) && nzchar(acronym)) {
-    a <- gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", acronym)
-    parts <- c(parts, paste0("\\b", a, "\\b"))
-  }
+  # the name as whole words; its words are joined by the same class the name
+  # was split on, so that every name matches itself (colons, brackets, dashes)
+  parts <- if (length(toks)) paste0("\\b", paste(.regex_escape(toks),
+    collapse = "[^A-Za-z0-9]*"), "\\b") else character(0)
+  # the acronym as a whole word in the capitals the dictionary gives it: BRIEF,
+  # TOLD, FAST and BIAS are ordinary words too
+  if (!is.na(acronym) && nzchar(acronym))
+    parts <- c(parts, paste0("(?-i:\\b", .regex_escape(acronym), "\\b)"))
   paste(parts, collapse = "|")
 }
 
@@ -1294,8 +1306,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   acr <- unique(tolower(gsub("[()]", "", acr)))
   acr <- acr[nchar(acr) >= 2]
   if (!length(acr)) return(FALSE)
-  pat <- paste0("\\b(", paste(gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", acr),
-                              collapse = "|"), ")\\b")
+  pat <- paste0("\\b(", paste(.regex_escape(acr), collapse = "|"), ")\\b")
   grepl(pat, hay, perl = TRUE)
 }
 
@@ -2300,8 +2311,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     return(character(0))
   pfx <- unique(prefixes[nzchar(prefixes)])
   if (length(pfx) == 0) return(character(0))
-  esc <- function(x) gsub("([][{}().^$*+?|\\\\-])", "\\\\\\1", x)
-  pats <- sprintf("\\b%s\\b", esc(pfx))
+  pats <- sprintf("\\b%s\\b", .regex_escape(pfx))
   sents <- tryCatch(
     text_search(paper, pattern = pats, return = "sentence",
                 ignore.case = TRUE, perl = TRUE),
@@ -2445,7 +2455,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
         # matched literally, as a whole word: unescaped, "C++" or "(X" was an
         # invalid pattern and stopped the module (U93)
         a <- tolower(val(ts$acronym[i]))
-        nzchar(a) && any(grepl(paste0("(?<![[:alnum:]_])", .zenodo_regex_escape(a),
+        nzchar(a) && any(grepl(paste0("(?<![[:alnum:]_])", .regex_escape(a),
                                       "(?![[:alnum:]_])"), m, perl = TRUE))
       }, logical(1))
     ts <- ts[!hit, , drop = FALSE]
@@ -3522,7 +3532,10 @@ codebook_match_llm <- function(labels_df, columns_df, codebook_vars_df,
           pnv <- normalize_varname(resp$codebook_variable[k])
           if (!pnc %in% norm_col[unlabelled_idx] || !pnv %in% norm_unmatched) next
           var_row <- which(norm_unmatched == pnv)[1]
-          rows <- unlabelled_idx[norm_col[unlabelled_idx] == pnc]
+          # only the columns still without a label: a column matched in an
+          # earlier batch was matched again, and counted twice
+          rows <- unlabelled_idx[norm_col[unlabelled_idx] == pnc &
+                                   labels_df$label_status[unlabelled_idx] == "unlabelled"]
           if (length(rows) == 0 || is.na(var_row)) next
           labels_df$label[rows]             <- unmatched_vars$label[var_row]
           labels_df$codebook_variable[rows] <- unmatched_vars$codebook_variable[var_row]

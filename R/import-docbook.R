@@ -120,11 +120,7 @@
   xml <- .xml_read_plain(xml_path)
   root <- xml2::xml_root(xml)
   info <- .xml_first(root, "./info | ./articleinfo | ./bookinfo")
-  m1 <- function(node, xpath) {
-    if (inherits(node, "xml_missing")) return("")
-    n <- .xml_first(node, xpath)
-    if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
-  }
+  m1 <- .xml_text1
   title <- m1(root, "./title")
   if (!nzchar(title)) title <- m1(info, "./title")
   authors <- if (inherits(info, "xml_missing")) list() else lapply(.xml_all(info, ".//author"), \(a) {

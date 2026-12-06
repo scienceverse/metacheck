@@ -79,6 +79,69 @@ test_that(".docx_starts_bibliography and .docx_strip_bibliography", {
   expect_match(.word_inline(ps[[1]]), "Some text")
 })
 
+test_that(".docx_refs_deduplicate: references without DOI and title are merged only when they are the same", {
+  ref <- function(source = NA_character_, title = NA_character_, year = NA_character_, doi = NA_character_) {
+    list(authors = list(), title = title, source = source, year = year, doi = doi)
+  }
+  refs <- list(ref("Report one"), ref("Report two"), ref("Report one"),
+               ref(title = "Same", year = "2000"), ref("Elsewhere", title = " same", year = "2000"),
+               ref(title = "A", doi = "10.1/X"), ref(title = "B", doi = "10.1/x"))
+  kept <- .docx_refs_deduplicate(refs)
+  expect_equal(vapply(kept, \(r) r$source %NA% r$title, ""), c("Report one", "Report two", "Same", "A"))
+})
+
+test_that("text after a rendered bibliography stays in the paper", {
+  # the bibliography field opens in the first reference's paragraph and
+  # closes in the last; a web address inside it is a field of its own
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:p><w:r><w:t>Some text.</w:t></w:r></w:p>",
+    "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>",
+    "<w:r><w:instrText>ADDIN ZOTERO_BIBL {} CSL_BIBLIOGRAPHY</w:instrText></w:r>",
+    "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>",
+    "<w:r><w:t>Ref one.</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t>Ref two. </w:t></w:r>",
+    "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>",
+    "<w:r><w:instrText>HYPERLINK \"https://example.org\"</w:instrText></w:r>",
+    "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>",
+    "<w:r><w:t>https://example.org</w:t></w:r>",
+    "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+    "<w:p><w:r><w:t>Ref three.</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+    "<w:p><w:r><w:t>Appendix text.</w:t></w:r></w:p>",
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  expect_equal(.docx_bibliography_rows(xml2::xml_find_all(body, "./p")), 2:4)
+  ps <- xml2::xml_find_all(.docx_strip_bibliography(body), "./p")
+  expect_equal(vapply(ps, .word_inline, ""), c("Some text.", "Appendix text."))
+
+  # a whole file: an appendix after the Zotero bibliography
+  skip_if_not(file.exists(docxfile("zotero_citations.docx")), "fixture not present")
+  tmp <- withr::local_tempdir()
+  utils::unzip(docxfile("zotero_citations.docx"), exdir = tmp)
+  doc_path <- file.path(tmp, "word", "document.xml")
+  doc <- paste(readLines(doc_path, warn = FALSE, encoding = "UTF-8"), collapse = "
+")
+  appendix <- paste0(
+    "<w:p><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:r><w:t>Appendix A</w:t></w:r></w:p>",
+    "<w:p><w:r><w:t>The full wording of every item of the questionnaire is given here.</w:t></w:r></w:p>"
+  )
+  doc <- sub("<w:sectPr", paste0(appendix, "<w:sectPr"), doc, fixed = TRUE)
+  writeLines(enc2utf8(doc), doc_path, useBytes = TRUE)
+  out <- withr::local_tempfile(fileext = ".docx")
+  old_wd <- getwd()
+  setwd(tmp)
+  utils::zip(out, list.files(".", recursive = TRUE), flags = "-q")
+  setwd(old_wd)
+
+  p <- .docx_to_bibr12(out)
+  expect_equal(nrow(p$bib), 3)
+  in_appendix <- p$text$section_id %in% p$section$section_id[p$section$header %in% "Appendix A"]
+  expect_match(p$text$text[in_appendix], "full wording of every item")
+})
+
 test_that("equations: OMML is read as MathML, wrapped as a JATS formula", {
   txt <- paste0(
     "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" ",
@@ -142,6 +205,30 @@ test_that("tables: merged cells (gridSpan, vMerge) are expanded", {
   grid <- .docx_table_grid(tbl, character(0))
   expect_equal(grid[[1]], c("Header", "Header"))
   expect_equal(grid[[2]], c("A1", "B1"))
+})
+
+test_that("tables: a table inside a cell does not shift the contents of later tables", {
+  para <- function(t) sprintf("<w:p><w:r><w:t>%s</w:t></w:r></w:p>", t)
+  cell <- function(inner) sprintf("<w:tc>%s</w:tc>", inner)
+  tbl <- function(...) sprintf("<w:tbl>%s</w:tbl>", paste0("<w:tr>", c(...), "</w:tr>", collapse = ""))
+  inner <- tbl(paste0(cell(para("inner 1")), cell(para("inner 2"))))
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    tbl(paste0(cell(para("outer A")), cell(paste0(para("outer B"), inner))),
+        paste0(cell(para("outer C")), cell(para("outer D")))),
+    para("Some text between the two tables."),
+    tbl(paste0(cell(para("second 1")), cell(para("second 2"))),
+        paste0(cell(para("second 3")), cell(para("second 4")))),
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  blocks <- .docx_body_blocks(body, character(0), integer(0), character(0), NA_character_)
+  tables <- blocks[vapply(blocks, \(b) identical(b$type, "table"), TRUE)]
+  expect_equal(length(tables), 2)
+  expect_equal(tables[[1]]$rows, list(c("outer A", "outer B inner 1 inner 2"), c("outer C", "outer D")))
+  expect_equal(tables[[2]]$rows, list(c("second 1", "second 2"), c("second 3", "second 4")))
 })
 
 test_that("read - a synthetic .docx: title, table, footnote, hyperlink, equation", {
@@ -477,4 +564,32 @@ test_that("a web address after a character outside the basic plane is put back i
   xml <- .xml_read_grobid(tei, pdf_repairs = FALSE)
   expect_equal(xml2::xml_attr(.xml_first(xml, "//ref"), "target"), "https://osf.io/abc12")
   expect_equal(xml2::xml_text(.xml_first(xml, "//ref")), "https://osf.io/abc12")
+})
+
+test_that("bold or italic that is switched off is not read as on (I-14)", {
+  run <- function(prop) paste0("<w:r><w:rPr>", prop, "</w:rPr><w:t>word</w:t></w:r>")
+  txt <- paste0(
+    "<w:body xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">",
+    "<w:p>", run("<w:b/>"), "</w:p>",
+    "<w:p>", run("<w:b w:val=\"true\"/>"), "</w:p>",
+    "<w:p>", run("<w:b w:val=\"off\"/>"), "</w:p>",
+    "<w:p>", run("<w:b w:val=\"0\"/>"), "</w:p>",
+    "<w:p>", run("<w:b w:val=\"false\"/>"), "</w:p>",
+    "<w:p>", run("<w:i w:val=\"off\"/>"), "</w:p>",
+    "<w:p>", run("<w:i w:val=\"none\"/>"), "</w:p>",
+    "<w:p>", run(""), "</w:p>",
+    "</w:body>"
+  )
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(txt, f)
+  body <- .xml_read_plain(f)
+  ps <- xml2::xml_find_all(body, "./p")
+  obs <- vapply(ps, .word_inline, "")
+  expect_equal(obs, c("<bold>word</bold>", "<bold>word</bold>", rep("word", 6)))
+
+  # the same rule where headings are detected
+  b <- function(val) xml2::xml_find_first(ps[[val]], "./r/rPr/b")
+  expect_true(.word_on(b(1)))
+  expect_false(.word_on(b(3)))
+  expect_true(is.na(.word_on(b(8))))
 })

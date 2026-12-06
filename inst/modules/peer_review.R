@@ -32,7 +32,15 @@ peer_review <- function(paper, lookup = TRUE) {
 
   ids <- paper_id(paper)
   papers <- if (.is_paper_list(paper)) paper else list(paper)
-  found <- lapply(seq_along(papers), \(i) .peer_review_of(papers[[i]], ids[[i]], lookup))
+  # PubPeer takes all DOIs in one request, so it is asked once for the whole
+  # list and not once per paper (each request that gets no answer waits)
+  pubpeer_all <- NULL
+  if (isTRUE(lookup)) {
+    dois <- vapply(papers, \(p) as.character(p$info[["doi"]] %||% NA_character_)[1], character(1))
+    dois <- unique(dois[!is.na(dois) & nzchar(dois)])
+    if (length(dois)) pubpeer_all <- tryCatch(pubpeer_comments(dois), error = \(e) NULL)
+  }
+  found <- lapply(seq_along(papers), \(i) .peer_review_of(papers[[i]], ids[[i]], lookup, pubpeer_all))
 
   # table: one row per document ----
   table <- dplyr::bind_rows(lapply(found, `[[`, "docs"))
@@ -172,12 +180,15 @@ peer_review <- function(paper, lookup = TRUE) {
 #' @param p a paper object
 #' @param id its paper id
 #' @param lookup whether to ask Crossref, Europe PMC and PubPeer
+#' @param pubpeer_all what `pubpeer_comments()` answered for the DOIs of all
+#'   papers (NULL when it did not answer); when not given, PubPeer is asked
+#'   for this paper
 #' @returns a list: `docs` (a row per document: paper_id, review_id,
 #'   review_type, stage, round, date, reviewer, title, doi, where, source,
 #'   has_text), `texts` (paper_id, review_id, paragraph_id, text), `pubpeer`
 #'   (n and url) and `not_asked` (the services that did not answer)
 #' @noRd
-.peer_review_of <- function(p, id, lookup = TRUE) {
+.peer_review_of <- function(p, id, lookup = TRUE, pubpeer_all) {
   cols <- c("review_type", "stage", "round", "date", "reviewer", "title", "doi", "where", "source")
   docs <- data.frame(review_type = character(0), stage = character(0), round = integer(0), date = character(0),
                      reviewer = character(0), title = character(0), doi = character(0), where = character(0),
@@ -285,7 +296,11 @@ peer_review <- function(paper, lookup = TRUE) {
     }
 
     # comments after publication, on the article itself
-    pp <- tryCatch(pubpeer_comments(article_doi), error = \(e) NULL)
+    pp <- if (missing(pubpeer_all)) {
+      tryCatch(pubpeer_comments(article_doi), error = \(e) NULL)
+    } else if (is.data.frame(pubpeer_all)) {
+      pubpeer_all[tolower(pubpeer_all$doi) %in% tolower(article_doi), , drop = FALSE]
+    }
     if (is.null(pp)) {
       not_asked <- c(not_asked, "PubPeer")
     } else if (nrow(pp) && "total_comments" %in% names(pp)) {

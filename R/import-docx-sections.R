@@ -2,14 +2,13 @@
 #
 # .word_blocks()/.word_inline() (R/import-office.R) already turn a Word
 # body into blocks: heading levels (by style name, in many languages, and
-# by outline level), paragraphs, lists, tables (without merged-cell
-# expansion) and inline formatting (bold/italic/sup/sub/hyperlinks,
+# by outline level), paragraphs, lists, tables (merged cells repeated,
+# see `.docx_table_grid()` below) and inline formatting (bold/italic/sup/sub/hyperlinks,
 # tracked changes already resolved as accept-all since a deletion's text
 # is in a <del> this walk never visits). What is still missing for a real
 # .docx, read here: Zotero/Mendeley/EndNote/Word's rendered bibliography
 # excluded from body text (it is read structurally instead, see
-# R/import-docx-refs.R), merged table cells expanded, figures, and
-# endnotes.
+# R/import-docx-refs.R), figures, and endnotes.
 
 #' Does this paragraph start a rendered bibliography field?
 #'
@@ -19,8 +18,9 @@
 #' bibliography starting from one field in the first reference's
 #' paragraph; every later reference is its own plain paragraph with no
 #' field marker of its own, so a bibliography is recognised by this one
-#' marker paragraph and everything in the same section after it, not by
-#' matching every paragraph that looks like a reference.
+#' marker paragraph and the paragraphs after it up to where the field
+#' closes (see `.docx_bibliography_rows()`), not by matching every
+#' paragraph that looks like a reference.
 #'
 #' @param p a w:p node (prefixes removed)
 #' @returns TRUE if `p` carries a bibliography field's instruction text
@@ -34,25 +34,55 @@
     grepl("^\\s*BIBLIOGRAPHY\\b", instr)
 }
 
+#' Which top-level paragraphs make up the rendered bibliography?
+#'
+#' The bibliography is one Word field: it opens (`fldChar` "begin") in
+#' the paragraph that carries its instruction text (see
+#' `.docx_starts_bibliography()`) and closes (`fldChar` "end") in the
+#' paragraph of the last reference. The paragraphs from the first to the
+#' last of these are the bibliography; what follows (an appendix, notes)
+#' is body text. A field inside the bibliography (a web address) opens
+#' and closes within it, so the bibliography ends where as many fields
+#' have closed as were opened. When the paragraph that starts the
+#' bibliography opens no field at all, or the field never closes, where
+#' the bibliography ends is unknown, and it is taken to run to the end of
+#' the document.
+#'
+#' @param ps the body's top-level p nodes (prefixes removed)
+#' @returns the positions in `ps` of the bibliography's paragraphs
+#'   (`integer(0)` when there is none)
+#' @noRd
+.docx_bibliography_rows <- function(ps) {
+  starts <- vapply(ps, .docx_starts_bibliography, logical(1))
+  if (!any(starts)) return(integer(0))
+  from <- which(starts)[1]
+  depth <- 0L
+  opened <- FALSE
+  for (i in from:length(ps)) {
+    type <- xml2::xml_attr(.xml_all(ps[[i]], ".//fldChar"), "w-fldCharType")
+    opened <- opened || any(type %in% "begin")
+    depth <- depth + sum(type %in% "begin") - sum(type %in% "end")
+    if (opened && depth <= 0L) return(from:i)
+  }
+  from:length(ps)
+}
+
 #' Remove a document body's rendered bibliography paragraphs
 #'
-#' Removes the paragraph that starts a rendered bibliography (see
-#' `.docx_starts_bibliography()`) and every top-level paragraph after it,
-#' from a working copy of `body`, so `.word_blocks()` does not also keep
-#' the bibliography as flattened body prose when a citation manager's
-#' structured data already provides it (see R/import-docx-refs.R).
+#' Removes the top-level paragraphs of a rendered bibliography (see
+#' `.docx_bibliography_rows()`) from a working copy of `body`, so
+#' `.word_blocks()` does not also keep the bibliography as flattened body
+#' prose when a citation manager's structured data already provides it
+#' (see R/import-docx-refs.R).
 #'
 #' @param body a body node (prefixes removed); modified in place via a
 #'   copy, the original is untouched
-#' @returns the body, with the bibliography and anything after it removed
+#' @returns the body, with the bibliography removed
 #' @noRd
 .docx_strip_bibliography <- function(body) {
   body <- xml2::xml_new_root(body, .copy = TRUE) # a fresh, standalone copy
   ps <- .xml_all(body, "./p")
-  starts <- vapply(ps, .docx_starts_bibliography, logical(1))
-  if (!any(starts)) return(body)
-  from <- which(starts)[1]
-  for (p in ps[from:length(ps)]) xml2::xml_remove(p)
+  for (p in ps[.docx_bibliography_rows(ps)]) xml2::xml_remove(p)
   body
 }
 
@@ -64,8 +94,8 @@
 #' cell: a row with no cell in the first/last N grid columns, e.g. a
 #' ragged-left table of varying row widths) are empty columns, so a row's
 #' cells line up under the right columns instead of sliding left.
-#' `.word_blocks()`'s own table reading keeps none of these, so content is
-#' lost or columns are misaligned.
+#' `.word_blocks()` reads every table of the body through this function;
+#' a table inside a cell is part of that cell's text.
 #'
 #' @param tbl_node a tbl node (prefixes removed)
 #' @param links named vector: relationship id -> address (for inline
@@ -136,8 +166,8 @@
 #' Build blocks for a real .docx document body
 #'
 #' Reuses `.word_blocks()`/`.word_inline()` (R/import-office.R) for
-#' headings, paragraphs, lists and inline markup; adds merged-cell table
-#' expansion and figure captions, which `.word_blocks()` does not read.
+#' headings, paragraphs, lists, tables and inline markup; adds figure
+#' captions, which `.word_blocks()` does not read.
 #'
 #' @param body the body node (prefixes removed), with any rendered
 #'   bibliography already stripped (see `.docx_strip_bibliography()`)
@@ -148,18 +178,6 @@
 #' @noRd
 .docx_body_blocks <- function(body, styles, outline, links, caption_style_id, traits = NULL) {
   blocks <- .word_hand_headings(.word_blocks(body, styles, outline, links, traits))
-
-  # tables: .word_blocks() already added one block per tbl, in document
-  # order, without merged-cell expansion; replace its rows with the
-  # expanded grid, matched up to the tbl nodes in the same order
-  tbls <- .xml_all(body, ".//tbl")
-  ti <- 0L
-  for (i in seq_along(blocks)) {
-    if (!identical(blocks[[i]]$type, "table")) next
-    ti <- ti + 1L
-    if (ti > length(tbls)) break
-    blocks[[i]]$rows <- .docx_table_grid(tbls[[ti]], links)
-  }
 
   # figures: a paragraph with a drawing's image, captioned by the next
   # paragraph when it is styled "Caption" (a table's caption is the

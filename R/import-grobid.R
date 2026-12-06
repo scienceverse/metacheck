@@ -75,8 +75,8 @@ convert_grobid <- function(file_path, save_path,
         file_path = pdf,
         save_path = sp,
         api_url = api_url,
-        start = start_page,
-        end = end_page,
+        start_page = start_page,
+        end_page = end_page,
         consolidate_citations = consolidate_citations,
         consolidate_header = consolidate_header,
         consolidate_funders = consolidate_funders
@@ -111,15 +111,18 @@ convert_grobid <- function(file_path, save_path,
 
     return(invisible(xmls)) # invisible to prioritize formatted print at the end
   } else if (dir.exists(file_path)) {
-    pdfs <- list.files(file_path, "\\.pdf",
+    pdfs <- list.files(file_path, "\\.pdf$",
                        full.names = TRUE,
                        recursive = TRUE,
                        ignore.case = TRUE
     )
     if (length(pdfs) == 0) {
       warning("There are no PDF files in the directory ", file_path)
+      return(invisible(character(0)))
     }
-    xmls <- convert_grobid(pdfs, save_path, api_url)
+    xmls <- convert_grobid(pdfs, save_path, api_url, start_page, end_page,
+                           consolidate_citations, consolidate_header,
+                           consolidate_funders)
     return(invisible(xmls))
   }
 
@@ -238,7 +241,7 @@ grobid_to_bibr <- function(xml_path,
                           error = \(e) FALSE)
     p <- tryCatch(
       if (publisher) .read_xml_fulltext(xml_path1) else
-        .grobid_to_bibr(xml_path = xml_path1, pb, schema_version),
+        .grobid_to_bibr(xml_path = xml_path1, schema_version = schema_version),
       error = \(e) {
         errors <<- errors + 1
         logger("grobid_to_bibr", list(xml_path = xml_path1, error = e$message))
@@ -340,7 +343,6 @@ grobid_to_bibr <- function(xml_path,
 #' Convert grobid to Bibr format
 #'
 #' @param xml_path path to a single XML file
-#' @param pb a progress bar passed from `grobid_to_bibr()`
 #' @param schema_version NULL or "12.0", which mean the same (see
 #'   `grobid_to_bibr()`)
 #'
@@ -350,7 +352,7 @@ grobid_to_bibr <- function(xml_path,
 #' @examples
 #' paper <- .grobid_to_bibr(demofile("xml"))
 #' paper$info$title
-.grobid_to_bibr <- function(xml_path, pb = NULL, schema_version = NULL) {
+.grobid_to_bibr <- function(xml_path, schema_version = NULL) {
   # Grobid's output is read in bibr export schema 12.x form, with the same
   # tables and columns as a publisher's XML
   .grobid_to_bibr12(xml_path, schema_version %||% "12.0")
@@ -576,7 +578,6 @@ grobid_to_bibr <- function(xml_path,
       div <- divs[[i]]
       h <- .xml_first(div, ".//head")
       header <- as.character(h)
-      paragraphs <- .xml_find_text(div, ".//p")
       x <- .xml_all(div, ".//p")
       df <- dplyr::tibble(
         header = header,
@@ -600,67 +601,19 @@ grobid_to_bibr <- function(xml_path,
     back_text$p <- NULL
   }
 
-  ## add figures and tables ----
-  # TODO: get sentences with internal refs to figs
-  figs <- .xml_all(xml, "//figure")
-  figtbl <- lapply(figs, \(fig) {
-    figid <- xml2::xml_attr(fig, "id")
-    formatted <- .xml_first(fig, ".//figDesc")
-    h <- .xml_first(fig, ".//head")
-    header <- as.character(h)
-
-    dplyr::tibble(
-      header = header,
-      #text = .xml_find1_text(fig, ".//figDesc"),
-      formatted = as.character(formatted),
-      section = sub("_\\d+$", "", x = figid),
-      div = sub("^(fig|tab)_", "", x = figid) |> as.numeric()
-    )
-  }) |> do.call(rbind, args = _)
-  figtbl <- figtbl %||% dplyr::tibble()
-
-  ## add footnotes ----
-  notes <- .xml_all(xml, "//note[@place='foot']")
-  notetbl <- lapply(notes, \(note) {
-    noteid <- xml2::xml_attr(note, "id")
-    dplyr::tibble(
-      header = "",
-      #text = xml2::xml_text(note),
-      formatted = as.character(note),
-      # Grobid's ids are "foot_0"; a journal's own TEI has others ("ftn1"):
-      # the number at the end of the id, and such a note is a footnote
-      section = if (grepl("_[0-9]+$", noteid %NA% "")) sub("_\\d+$", "", x = noteid) else "foot",
-      div = {
-        num <- regmatches(noteid %NA% "", regexpr("[0-9]+$", noteid %NA% ""))
-        if (length(num)) as.numeric(num) else NA_real_
-      }
-    )
-  }) |> do.call(rbind, args = _)
-  notetbl <- notetbl %||% dplyr::tibble()
-
+  # Figures, tables and footnotes are not read here: .grobid_to_bibr12(), the
+  # only caller, takes them out of the document first and reads them itself.
+  # The parts that read them here had nothing to work on (I-13).
   all_tables <- c(
     list(abst_table),
     div_text,
-    list(
-      back_text,
-      figtbl,
-      notetbl
-    )
+    list(back_text)
   )
   ft <- do.call(dplyr::bind_rows, all_tables)
   ft <- ft[!is.na(ft$formatted), ]
 
-  # re-number p and div
-  ft$p <- 0
-  ft$p <- seq_along(ft$p)
-  figtab <- ft[ft$section %in% c("fig", "tab", "foot"), ]
-  nofigtab <- ft[!ft$section %in% c("fig", "tab", "foot"), ]
-  divmax <- ifelse(nrow(nofigtab), max(nofigtab$div, na.rm = TRUE), 0)
-  figtab$div <- divmax + seq_along(figtab$div)
-  ft <- dplyr::bind_rows(nofigtab, figtab)
-
-  ft$section[ft$section == "tab"] <- "table"
-  ft$section[ft$section == "fig"] <- "figure"
+  # number the paragraphs
+  ft$p <- seq_along(ft$formatted)
 
   # split sentences and get rid of headers in text column
   ft <- .process_full_text(ft)

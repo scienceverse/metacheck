@@ -69,14 +69,21 @@
 #' Remove duplicate references (the same work cited more than once):
 #' extracted once per in-text citation, so most references repeat.
 #' Deduplicates on DOI when present, else on normalised title + year.
+#' A reference without a DOI and without a title is the same as another
+#' only when everything read of it is the same (two different works
+#' without a title are not one work).
 #' @noRd
 .docx_refs_deduplicate <- function(refs) {
   if (length(refs) == 0) return(refs)
   keys <- vapply(refs, \(r) {
-    if (!is.na(r$doi) && nzchar(r$doi)) {
-      paste0("doi:", tolower(r$doi))
+    doi <- r$doi %NA% ""
+    title <- tolower(trimws(r$title %NA% ""))
+    if (nzchar(doi)) {
+      paste0("doi:", tolower(doi))
+    } else if (nzchar(title)) {
+      paste0("ty:", title, "|", r$year %NA% "")
     } else {
-      paste0("ty:", tolower(trimws(r$title %||% "")), "|", r$year %||% "")
+      paste0("all:", paste(unlist(r), collapse = "|"))
     }
   }, character(1))
   refs[!duplicated(keys)]

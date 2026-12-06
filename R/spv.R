@@ -112,9 +112,7 @@
 .spvbin_read_int16 <- function(cur) .spvbin_read_int(cur, 2L, endian = "little")
 .spvbin_read_int32 <- function(cur) .spvbin_read_int(cur, 4L, endian = "little")
 .spvbin_read_int64 <- function(cur) .spvbin_read_int(cur, 8L, endian = "little")
-.spvbin_read_be16  <- function(cur) .spvbin_read_int(cur, 2L, endian = "big")
 .spvbin_read_be32  <- function(cur) .spvbin_read_int(cur, 4L, endian = "big")
-.spvbin_read_be64  <- function(cur) .spvbin_read_int(cur, 8L, endian = "big")
 
 .spvbin_read_double <- function(cur) {
   r <- .spvbin_read_bytes(cur, 8L)
@@ -132,8 +130,8 @@
 # fixed encoding — see spvlb_table_get_encoding() in spv-light-decoder.c; this
 # reader returns raw bytes as a latin1 string and callers re-encode once the
 # table's declared charset is known, mirroring to_utf8() in the C source).
-# bestring is identical but with a BIG-endian length prefix (used in the
-# TableSettings/Formats section of the light-binary grammar).
+# With `be = TRUE` the length prefix is BIG-endian (the grammar's "bestring",
+# used in its TableSettings/Formats section).
 .spvbin_read_string_ <- function(cur, be = FALSE) {
   len <- if (be) .spvbin_read_be32(cur) else .spvbin_read_int32(cur)
   cur <- len$cur
@@ -142,7 +140,6 @@
   list(value = rawToChar(r$value, multiple = FALSE), cur = r$cur)
 }
 .spvbin_read_string   <- function(cur) .spvbin_read_string_(cur, be = FALSE)
-.spvbin_read_bestring <- function(cur) .spvbin_read_string_(cur, be = TRUE)
 
 # Matches literal marker byte(s) from the grammar (e.g. the `01`, `00`, `31`,
 # `58` tokens). Returns TRUE/advances on match, FALSE/cursor-unchanged
@@ -156,7 +153,6 @@
   cur$pos <- cur$pos + n
   list(matched = TRUE, cur = cur)
 }
-.spvbin_match_byte <- function(cur, byte) .spvbin_match_bytes(cur, byte)
 
 .spvbin_expect_bytes <- function(cur, bytes, what = NULL) {
   r <- .spvbin_match_bytes(cur, bytes)
@@ -683,19 +679,28 @@
 # regression) -- parsed as an R expression and wrapped as a plain R function
 # so export_spv_html() can evaluate it over a range of x for plotting,
 # without this package doing any curve-fitting of its own. `x*x` (SPSS's own
-# notation) is valid R already; no rewriting needed. Returns NULL if the
-# expression fails to parse (an unsupported operator this port has not seen),
-# so one bad guide is skipped rather than aborting the whole chart.
+# notation) is valid R already; no rewriting needed. The text comes from the
+# file and is run when the chart is drawn, so only arithmetic in `x` is
+# accepted: numbers, `x`, brackets, + - * / ^ and a few numeric functions.
+# Returns NULL for anything else, and for text that fails to parse, so one
+# bad guide is skipped rather than aborting the whole chart.
 .spvviz_function_guide <- function(node) {
   expr_txt <- xml2::xml_attr(node, "value")
   if (is.na(expr_txt) || !nzchar(expr_txt)) return(NULL)
-  fn <- tryCatch({
-    expr <- parse(text = expr_txt)[[1]]
-    f <- function(x) NULL
-    body(f) <- expr
-    f
-  }, error = function(e) NULL)
-  if (is.null(fn)) return(NULL)
+  expr <- tryCatch(parse(text = expr_txt, keep.source = FALSE), error = function(e) NULL)
+  if (length(expr) != 1L) return(NULL)
+  expr <- expr[[1]]
+  allowed <- c("+", "-", "*", "/", "^", "(", "exp", "log", "log10", "sqrt", "abs")
+  ok <- function(e) {
+    if (is.numeric(e)) return(TRUE)
+    if (is.name(e)) return(identical(as.character(e), "x"))
+    is.call(e) && is.name(e[[1]]) && as.character(e[[1]]) %in% allowed &&
+      all(vapply(as.list(e)[-1], ok, logical(1)))
+  }
+  if (!ok(expr)) return(NULL)
+  fn <- function(x) NULL
+  body(fn) <- expr
+  environment(fn) <- baseenv()
   list(name = xml2::xml_attr(node, "name") %||% NA_character_,
        expr = expr_txt, fn = fn)
 }
@@ -2065,11 +2070,11 @@ export_spv_html <- function(path, out = NULL) {
       tb <- tables[[i]]
       heading <- ""
       if (!is.na(tb$analysis %||% NA) && !identical(tb$analysis, last_analysis)) {
-        heading <- sprintf("<h2>%s</h2>", .spv_html_escape(tb$analysis))
+        heading <- sprintf("<h2>%s</h2>", .stat_html_escape(tb$analysis))
         last_analysis <- tb$analysis
       }
       title <- if (!is.na(tb$title %||% NA) && nzchar(tb$title))
-        sprintf("<h3>%s</h3>", .spv_html_escape(tb$title)) else ""
+        sprintf("<h3>%s</h3>", .stat_html_escape(tb$title)) else ""
       # a chart that cannot be drawn (an unusual guide, a box plot without
       # numbers) is left out instead of failing the whole export (U148)
       body_html <- if (isTRUE(tb$is_chart))
@@ -2092,18 +2097,10 @@ export_spv_html <- function(path, out = NULL) {
     "th { background: #f0f0f0; text-align: center; }\n",
     "td:first-child, th:first-child { text-align: left; }\n",
     "</style>\n</head>\n<body>\n<h1>%s</h1>\n%s\n</body>\n</html>\n"),
-    .spv_html_escape(basename(path)), .spv_html_escape(basename(path)), body)
+    .stat_html_escape(basename(path)), .stat_html_escape(basename(path)), body)
 
   writeLines(html, out, useBytes = TRUE)
   invisible(out)
-}
-
-.spv_html_escape <- function(x) {
-  x <- as.character(x %||% "")
-  x <- gsub("&", "&amp;", x, fixed = TRUE)
-  x <- gsub("<", "&lt;", x, fixed = TRUE)
-  x <- gsub(">", "&gt;", x, fixed = TRUE)
-  x
 }
 
 # One decoded .spv chart (import_spv()'s (x, y) point shape -- see
@@ -2139,7 +2136,7 @@ export_spv_html <- function(path, out = NULL) {
       # this: sum y by matching x before drawing.
       agg <- stats::aggregate(y ~ x, data = df, FUN = sum)
       agg <- agg[order(agg$x), ]
-      heights <- stats::setNames(agg$y, vapply(agg$x, .spv_display_value, character(1)))
+      heights <- stats::setNames(agg$y, vapply(agg$x, .stat_display_value, character(1)))
       graphics::barplot(heights, xlab = xlab, ylab = ylab, col = "#5596E6", border = NA)
     } else {
       fits <- attr(df, "spv_chart_fits") %||% list()
@@ -2166,44 +2163,9 @@ export_spv_html <- function(path, out = NULL) {
   sprintf('<img src="%s" alt="chart" style="max-width: 100%%;">', data_uri)
 }
 
-# Round a decoded value cell to 3 decimal places for HTML DISPLAY only, to
-# read like SPSS's own on-screen output (e.g. ".841" rather than
-# "0.840583589880873"). This is deliberately display-only: the underlying
-# data.frame value (used by stat_results_long() / stat_output_json() for
-# exact statistical matching against reported results) is never touched,
-# only the string written into a rendered <td> here. The .spv format's own
-# per-cell display-format spec (which would give the EXACT decimal count SPSS
-# used) is decoded from the archive but currently discarded (see the `format`
-# field read in .spvlb_read_value(), unused past that point) -- a fixed
-# 3-decimal round is a simpler, purely cosmetic stand-in, not a re-derivation
-# of that spec.
-#
-# Two cases are deliberately left un-rounded rather than applying the rule
-# blindly:
-#   * WHOLE NUMBERS (a case count, N of Items, a df) round to themselves --
-#     "397" not "397.000". SPSS never pads an integer statistic with zeros.
-#   * VALUES THAT WOULD ROUND TO EXACTLY ZERO (a p-value like 4.7e-108) keep
-#     full precision instead, since "0.000" reads as an impossible exact
-#     zero rather than "very small" -- a materially misleading display, not
-#     just a cosmetic loss of precision.
-.spv_display_value <- function(x) {
-  # A real NA (an unresolved dimension leaf, or a cell .spvlb_value_text()
-  # never produced text for) must render as an EMPTY cell, matching SPSS's
-  # own blank display for "not applicable" -- `x %||% ""` only substitutes on
-  # NULL, so an actual NA value would otherwise become the literal string
-  # "NA" via as.character(NA), which is wrong on two counts: it isn't blank,
-  # and it looks like the two-letter category label "NA" some real tables
-  # legitimately use (e.g. "North America").
-  if (is.na(x %||% NA)) return("")
-  x <- as.character(x)
-  num <- suppressWarnings(as.numeric(x))
-  if (is.na(num) || !is.finite(num) || !grepl("^[-+]?[0-9.]+([eE][-+]?[0-9]+)?$", x))
-    return(x)
-  if (num == round(num)) return(format(round(num), scientific = FALSE, trim = TRUE))
-  rounded <- formatC(num, format = "f", digits = 3)
-  if (num != 0 && as.numeric(rounded) == 0) return(x)
-  rounded
-}
+# A value cell is shown rounded to 3 decimal places by .stat_display_value(),
+# and text is made safe for HTML by .stat_html_escape() (both in
+# R/stat_helpers.R; this file had copies of them under .spv_ names).
 
 # One decoded .spv table (import_spv()'s long/tidy shape: one row per cell,
 # one column per row/column/layer dimension holding that cell's category
@@ -2230,11 +2192,11 @@ export_spv_html <- function(path, out = NULL) {
     return(.spv_table_html_pivot(df, row_dims, col_dims))
 
   # Fallback: flat listing (no usable axis split recorded).
-  headers <- paste(sprintf("<th>%s</th>", vapply(names(df), .spv_html_escape, character(1))),
+  headers <- paste(sprintf("<th>%s</th>", vapply(names(df), .stat_html_escape, character(1))),
                    collapse = "")
   rows <- vapply(seq_len(nrow(df)), function(i) {
     cells <- vapply(df[i, , drop = TRUE],
-                    function(v) .spv_html_escape(.spv_display_value(v)), character(1))
+                    function(v) .stat_html_escape(.stat_display_value(v)), character(1))
     paste0("<tr>", paste(sprintf("<td>%s</td>", cells), collapse = ""), "</tr>")
   }, character(1))
   sprintf("<table>\n<thead><tr>%s</tr></thead>\n<tbody>\n%s\n</tbody>\n</table>",
@@ -2282,8 +2244,8 @@ export_spv_html <- function(path, out = NULL) {
       pos <- 1L
       for (n in rle_lens) {
         cells <- c(cells, if (n > 1L)
-          sprintf('<th colspan="%d">%s</th>', n, .spv_html_escape(labels[pos]))
-        else sprintf("<th>%s</th>", .spv_html_escape(labels[pos])))
+          sprintf('<th colspan="%d">%s</th>', n, .stat_html_escape(labels[pos]))
+        else sprintf("<th>%s</th>", .stat_html_escape(labels[pos])))
         pos <- pos + n
       }
       cells
@@ -2295,7 +2257,7 @@ export_spv_html <- function(path, out = NULL) {
     left <- if (length(row_dims)) {
       if (d < n_levels)
         if (length(row_dims) > 1L) sprintf('<th colspan="%d"></th>', length(row_dims)) else "<th></th>"
-      else paste(sprintf("<th>%s</th>", vapply(row_dims, .spv_html_escape, character(1))),
+      else paste(sprintf("<th>%s</th>", vapply(row_dims, .stat_html_escape, character(1))),
                 collapse = "")
     } else ""
     paste0("<tr>", left, paste(header_row_cells[[d]], collapse = ""), "</tr>")
@@ -2313,11 +2275,11 @@ export_spv_html <- function(path, out = NULL) {
     .spv_split_levels(row_levels) else list()
   body_rows <- vapply(seq_along(row_levels), function(i) {
     stub <- if (length(row_dims))
-      paste(sprintf("<td>%s</td>", vapply(row_parts[[i]], .spv_html_escape, character(1))),
+      paste(sprintf("<td>%s</td>", vapply(row_parts[[i]], .stat_html_escape, character(1))),
             collapse = "")
     else ""
     cells <- paste(sprintf("<td>%s</td>",
-                           vapply(grid[i, ], function(v) .spv_html_escape(.spv_display_value(v)), character(1))),
+                           vapply(grid[i, ], function(v) .stat_html_escape(.stat_display_value(v)), character(1))),
                    collapse = "")
     paste0("<tr>", stub, cells, "</tr>")
   }, character(1))

@@ -181,6 +181,20 @@
             "retraction"
           ]
         },
+        "title_formatted": {
+          "description": "bibr 12.6: the title with its inline formatting (italic, bold, sub- and superscript) as <i>, <b>, <sub> and <sup>",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "abstract_formatted": {
+          "description": "bibr 12.6: the abstract with its inline formatting, in the markup of title_formatted",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "article_type": {
           "description": "bibr 12.6: the publisher's own article type, as the input declares it (JATS article-type), lowercase",
           "type": [
@@ -335,6 +349,13 @@
           ]
         },
         "end": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "table_id": {
+          "description": "bibr 12.5: for a link printed in a table cell, the table's table_id (text_id, start and end are null then)",
           "type": [
             "integer",
             "null"

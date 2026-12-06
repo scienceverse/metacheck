@@ -46,6 +46,14 @@
   data    = "data",
   code    = "code",
   stats   = "code",       # SPSS/SAS/Stata syntax -> code
+  # a questionnaire saved by a survey program (Triple-S .sss, ...) is what the
+  # participant saw; a Qualtrics .qsf and a LimeSurvey .lss are documentation
+  # by their own rule in .ext_registry, because parse_qsf() and parse_lss()
+  # can read them as a codebook
+  survey  = "materials",
+  experiment = "materials",     # PsychoPy / OpenSesame / Inquisit / E-Prime files
+  reference = "documentation",  # .bib, .csl, CITATION.cff
+  typesetting = "documentation", # LaTeX styles and sources
   exec    = "materials",  # exe/dll/app/... -> materials (runnable, not analytic)
   config  = "materials",  # yaml/ini/toml/... -> materials
   audio   = "materials",
@@ -491,6 +499,9 @@
     # doc_role "codebook") makes it download under the default
     # `download = "data"` and routes it into codebook_check's parser.
     r("qsf",  "documentation"),
+    # A LimeSurvey survey-structure file (.lss) is the same for LimeSurvey:
+    # parse_lss() reads its questions and coded answer options.
+    r("lss",  "documentation"),
     # A Stata plain-text log (`log using foo.log`, the un-marked-up sibling
     # of .smcl -- both come from Stata's own `log using` command) is treated
     # as documentation for now: no confirmed real-corpus example exists to
@@ -924,19 +935,33 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
 #' is collection-level (root, singular), never assigned to a single study.
 #'
 #' @param file_name a character vector of file names (basenames)
+#' @param data_type the type of each file as `data_classify_files()` gave it
+#'   with the folder path, so that the role agrees with it; `NULL` (the
+#'   default) classifies the files here, by their names alone
 #'
 #' @returns a character vector: `"readme"`, `"license"`, `"codebook"`,
 #'   `"supplemental"`, or `NA` for files that are not
 #'   `data_type == "documentation"`.
 #' @keywords internal
-.data_doc_role <- function(file_name) {
+.data_doc_role <- function(file_name, data_type = NULL) {
   n <- length(file_name)
   if (n == 0) return(character(0))
 
-  is_doc <- data_classify_files(file_name) == "documentation"
+  # The caller's classification when it has one: classifying again here, by
+  # the name without the folder, took most of this function's time and could
+  # contradict it ("Materials/notes.pdf" is materials, "notes.pdf" alone is
+  # documentation).
+  is_doc <- (data_type %||% data_classify_files(file_name)) %in% "documentation"
   cat_raw <- file_category(file_name)$file_category
   ext <- tolower(tools::file_ext(file_name))
   base <- basename(file_name)
+  # A "Data description" file is the README by its name, in whatever folder it
+  # lies (see below), so for these few files the name alone still decides.
+  is_descr <- grepl("^data(set)?[ _.-]?descriptions?($|[ _.-])", tolower(base))
+  descr_doc <- is_descr & is_doc
+  if (!is.null(data_type) && any(is_descr))
+    descr_doc[is_descr] <-
+      data_classify_files(file_name[is_descr]) %in% "documentation"
 
   role <- dplyr::case_when(
     cat_raw == "readme" ~ "readme",
@@ -946,13 +971,13 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
     # description of every file) is the deposit's README under another name
     # (#487). Only a documentation file gets the role, so a
     # "data_description.csv" table is not affected.
-    is_doc & grepl("^data(set)?[ _.-]?descriptions?($|[ _.-])", tolower(base)) ~ "readme",
+    descr_doc ~ "readme",
     # A LICENSE file is collection-level, like the readme (one licence for the
     # whole deposit, not per-study), so it gets the same root placement in
     # convert_psychds()'s target_of() -- see psychds_check.R.
     grepl("^(licen[sc]e|copying)($|\\.)", tolower(base)) ~ "license",
     cat_raw == "codebook" ~ "codebook",
-    ext == "qsf" ~ "codebook",
+    ext %in% c("qsf", "lss") ~ "codebook",
     is_doc ~ "supplemental",
     .default = NA_character_
   )
@@ -1014,6 +1039,8 @@ data_format <- function(ext) {
 # a plain vector (a data frame or list inside the table) is turned into text
 # first, as before. A number written as text has no spaces to trim.
 .text_counts <- function(x, trim = TRUE) {
+  # a column that was counted before (.text_precount())
+  if (inherits(x, "text_counted")) return(if (trim) x$trimmed else x$raw)
   if (!is.atomic(x)) x <- as.character(x)
   if (!length(x)) return(list(values = character(0), n = integer(0)))
   u <- unique(x)
@@ -1024,6 +1051,26 @@ data_format <- function(ext) {
   list(values = s_u, n = as.vector(rowsum(n, match(s, s_u))))
 }
 
+# The distinct text values of a column, counted once for the column checks
+# that each call .text_counts() on it (data_check_empty(),
+# data_check_case_issues(), data_check_whitespace(),
+# data_check_numeric_in_text(), data_check_pii_values() and
+# data_check_pii_freetext()): data_check runs them in turn on the same column,
+# and each counted its values again. A column of numbers, which those checks
+# do not turn into text, and a column without values are given back as they
+# are.
+.text_precount <- function(x) {
+  if (is.numeric(x) || !length(x) || inherits(x, "text_counted")) return(x)
+  raw <- .text_counts(x, trim = FALSE)
+  s <- trimws(raw$values)
+  s_u <- unique(s)
+  structure(list(raw = raw,
+                 trimmed = list(values = s_u,
+                                n = as.vector(rowsum(raw$n, match(s, s_u)))),
+                 length = length(x)),
+            class = "text_counted")
+}
+
 # A plain column of numbers, not one with a class of its own (such as a date
 # or a labelled column), which is written as text in its own way. Writing such
 # a column of all-different numbers as text is what costs time in the checks,
@@ -1032,13 +1079,23 @@ data_format <- function(ext) {
 .plain_number <- function(x) is.numeric(x) && !is.object(x)
 
 # as.numeric(gsub(",", ".", as.character(x), fixed = TRUE)), with the text
-# work done once per distinct value (see .text_counts()).
+# work done once per distinct value (see .text_counts()). When a value of the
+# column shows that its commas separate thousands, they are removed instead:
+# "1,200,000" became NA and, next to it, "12,500" became 12.5.
 .parse_comma_numeric <- function(x) {
-  if (!is.atomic(x))
-    return(suppressWarnings(as.numeric(gsub(",", ".", as.character(x), fixed = TRUE))))
+  parse <- function(s) {
+    # "1,200,000" and "3,400.50" can only be thousands separators; "1,200"
+    # alone can also be a decimal comma, and is read as one
+    grouped <- grepl("^-?\\d{1,3}(,\\d{3})+(\\.\\d+)?$", s)
+    if (any(grouped & grepl(",.*[,.]", s)))
+      s[grouped] <- gsub(",", "", s[grouped], fixed = TRUE)
+    suppressWarnings(as.numeric(gsub(",", ".", s, fixed = TRUE)))
+  }
+  if (!is.atomic(x)) return(parse(as.character(x)))
+  # a plain number needs no text
+  if (.plain_number(x)) return(as.numeric(x))
   u <- unique(x)
-  p <- suppressWarnings(as.numeric(gsub(",", ".", as.character(u), fixed = TRUE)))
-  p[match(x, u)]
+  parse(as.character(u))[match(x, u)]
 }
 
 # stats::median(nchar(as.character(x))), with the text work done once per
@@ -1761,16 +1818,35 @@ data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) 
   out <- rep(NA_character_, length(paths))
   if (!length(paths) || is.null(paper) || !.is_paper(paper)) return(out)
   tok <- "(?<![a-z0-9])%s([0-9]{1,2})([a-z]?)(?![a-z0-9])"
-  label_of <- function(letter) vapply(paths, function(path) {
-    if (is.na(path) || !nzchar(path)) return(NA_character_)
-    parts <- strsplit(tolower(gsub("\\\\", "/", path)), "/", fixed = TRUE)[[1]]
-    parts[length(parts)] <- tools::file_path_sans_ext(parts[length(parts)])
-    for (part in rev(parts)) {
-      m <- regmatches(part, regexec(sprintf(tok, letter), part, perl = TRUE))[[1]]
-      if (length(m)) return(paste0("ex", as.integer(m[2]), m[3]))
-    }
-    NA_character_
-  }, character(1), USE.NAMES = FALSE)
+  low <- tolower(gsub("\\\\", "/", paths))
+  # Each distinct path that can hold the label is read once, and the folder
+  # and file names of all paths are searched together (as in
+  # .data_group_from_path(), #702): for each path and letter separately this
+  # took two minutes for 100,000 files.
+  label_of <- function(letter) {
+    lab <- rep(NA_character_, length(paths))
+    cand <- !is.na(paths) & nzchar(paths) &
+      grepl(sprintf(tok, letter), low, perl = TRUE)
+    if (!any(cand)) return(lab)
+    todo <- unique(low[cand])
+    parts <- strsplit(todo, "/", fixed = TRUE)
+    len <- lengths(parts)
+    flat <- unlist(parts, use.names = FALSE)
+    path_i <- rep(seq_along(parts), len)
+    pos <- sequence(len)
+    is_file <- pos == len[path_i]
+    flat[is_file] <- tools::file_path_sans_ext(flat[is_file])
+    m <- regmatches(flat, regexec(sprintf(tok, letter), flat, perl = TRUE))
+    hit <- which(lengths(m) > 0)
+    # the file name first, then its folders from the innermost out
+    hit <- hit[order(path_i[hit], -pos[hit])]
+    hit <- hit[!duplicated(path_i[hit])]
+    found <- rep(NA_character_, length(todo))
+    found[path_i[hit]] <- vapply(m[hit], function(x)
+      paste0("ex", as.integer(x[2]), x[3]), character(1))
+    lab[cand] <- found[match(low[cand], todo)]
+    lab
+  }
   text <- tryCatch(paste(paper$text$text, collapse = " "), error = function(e) "")
   for (kind in list(c(letter = "e", word = "experiment"),
                     c(letter = "s", word = "study"))) {
@@ -2214,10 +2290,20 @@ text_peek <- function(path, n = 20L) {
   # UTF-16 (E-Prime writes it, with a BOM): every other byte of ASCII text is a
   # NUL, which is the reliable tell. iconv converts; a failed conversion returns
   # NA and falls through to the 8-bit path.
-  has_nul <- any(raw[seq_len(min(length(raw), 1000L))] == as.raw(0))
+  nul <- which(raw[seq_len(min(length(raw), 1000L))] == as.raw(0))
+  has_nul <- length(nul) > 0
   txt <- NA_character_
   if (has_nul) {
-    for (enc in c("UTF-16", "UTF-16LE", "UTF-16BE")) {
+    # Without a byte order mark "UTF-16" is read as big-endian, which gave
+    # Chinese characters for the little-endian text that Windows writes. In
+    # text of mostly English letters the empty byte is the second of each
+    # pair when the text is little-endian.
+    has_bom <- length(raw) >= 2 && as.integer(raw[1]) %in% c(254L, 255L) &&
+      as.integer(raw[1]) + as.integer(raw[2]) == 509L
+    encs <- if (has_bom) c("UTF-16", "UTF-16LE", "UTF-16BE") else
+      if (mean(nul %% 2 == 0) >= 0.5) c("UTF-16LE", "UTF-16BE") else
+        c("UTF-16BE", "UTF-16LE")
+    for (enc in encs) {
       t <- tryCatch(iconv(list(raw), from = enc, to = "UTF-8"),
                     error = function(e) NA_character_)
       if (length(t) == 1L && !is.na(t) && nzchar(t)) { txt <- t; break }
@@ -2225,6 +2311,15 @@ text_peek <- function(path, n = 20L) {
   }
   if (is.na(txt)) {
     t <- tryCatch(rawToChar(raw), error = function(e) NA_character_)
+    # Only part of the file was read, so it can end inside a character of
+    # more than one byte. That made the whole text invalid UTF-8, and so read
+    # as Latin-1: the bytes of that last character are left out.
+    if (!is.na(t) && size > length(raw) && !validUTF8(t)) {
+      for (k in 1:3) {
+        t2 <- rawToChar(raw[seq_len(length(raw) - k)])
+        if (validUTF8(t2)) { t <- t2; break }
+      }
+    }
     if (!is.na(t)) txt <- t
   }
   if (is.na(txt)) return(character(0))
@@ -2302,20 +2397,35 @@ txt_classify_content <- function(path) {
 }
 
 .sniff_delimiter <- function(path) {
-  line <- character(0)
   con  <- file(path, "r")
   on.exit(close(con))
-  for (i in seq_len(10)) {
-    line <- .utf8_lines(readLines(con, n = 1, warn = FALSE))
-    if (length(line) == 0) break
-    l <- trimws(line)
-    if (nchar(l) > 0 && !startsWith(l, "#")) break
+  # the next line that is not blank or a comment, of at most 10 lines
+  next_line <- function() {
+    line <- character(0)
+    for (i in seq_len(10)) {
+      line <- .utf8_lines(readLines(con, n = 1, warn = FALSE))
+      if (length(line) == 0) break
+      l <- trimws(line)
+      if (nchar(l) > 0 && !startsWith(l, "#")) break
+    }
+    line
   }
+  line <- next_line()
   if (length(line) == 0) return(",")
   candidates <- c(",", ";", "\t", "|")
-  counts <- vapply(candidates, function(d)
-    nchar(line) - nchar(gsub(d, "", line, fixed = TRUE)), integer(1))
-  if (max(counts) == 0) "," else candidates[which.max(counts)]
+  # a delimiter inside a quoted value does not separate fields
+  n_sep <- function(l) vapply(candidates, function(d)
+    max(.count_fields(l, d) - 1L, 0L), integer(1))
+  counts <- n_sep(line)
+  if (max(counts) == 0) return(",")
+  # a delimiter that occurs as often in the next line is preferred: a comma
+  # in one column name of a tab-separated file does not make it a csv
+  second <- next_line()
+  if (length(second)) {
+    same <- counts > 0 & n_sep(second) == counts
+    if (any(same)) counts[!same] <- 0L
+  }
+  candidates[which.max(counts)]
 }
 
 # Does a .csv look separated by spaces rather than commas? .sniff_delimiter()
@@ -2382,16 +2492,13 @@ txt_classify_content <- function(path) {
 .blob_row_min_bytes <- 4096L
 
 .count_fields <- function(line, sep) {
-  # Number of top-level fields: split on `sep` only when outside double quotes.
-  chars <- strsplit(line, "", fixed = TRUE)[[1]]
-  if (length(chars) == 0) return(0L)
-  in_quote <- FALSE
-  fields <- 1L
-  for (ch in chars) {
-    if (ch == "\"") in_quote <- !in_quote
-    else if (!in_quote && ch == sep) fields <- fields + 1L
-  }
-  fields
+  # Number of top-level fields: `sep` counts only outside double quotes.
+  # (On the bytes of the line at once: a loop over its characters took 1.8
+  # seconds for one cell of 5.8 MB.)
+  b <- charToRaw(line)
+  if (length(b) == 0) return(0L)
+  outside <- cumsum(b == charToRaw("\"")) %% 2L == 0L
+  1L + sum(b == charToRaw(sep) & outside)
 }
 
 .is_single_field_blob <- function(path, sep) {
@@ -2643,6 +2750,11 @@ txt_classify_content <- function(path) {
 .xlsx_empty_text_cell <- paste0(
   '(<c\\b[^>]*?)\\st="s"',
   '([^>]*?(?:/>|>(?:<f\\b[^>]*/>|<f\\b[^>]*>[^<]*</f>)?</c>))')
+# The same cell from its mark on: a sheet without it has no such cell. (The
+# pattern above first tries every "<c" of the sheet, which took as long as
+# half of reading a large file.)
+.xlsx_empty_text_cell_mark <-
+  '\\st="s"[^>]*?(?:/>|>(?:<f\\b[^>]*/>|<f\\b[^>]*>[^<]*</f>)?</c>)'
 
 # A copy of an .xlsx file without the cells of .xlsx_empty_text_cell's
 # pattern, or the path itself when no sheet has one.
@@ -2654,9 +2766,12 @@ txt_classify_content <- function(path) {
     on.exit(close(con))
     rawToChar(readBin(con, "raw", members$Length[members$Name == m]))
   }
-  bad <- sheets[vapply(sheets, function(m)
-    grepl(.xlsx_empty_text_cell, read_member(m), perl = TRUE, useBytes = TRUE),
-    logical(1))]
+  bad <- sheets[vapply(sheets, function(m) {
+    x <- read_member(m)
+    # the pattern of the whole cell only for a sheet that has the mark
+    grepl(.xlsx_empty_text_cell_mark, x, perl = TRUE, useBytes = TRUE) &&
+      grepl(.xlsx_empty_text_cell, x, perl = TRUE, useBytes = TRUE)
+  }, logical(1))]
   if (!length(bad) || !requireNamespace("zip", quietly = TRUE)) return(path)
   dir <- tempfile("xlsx_repair_")
   utils::unzip(path, exdir = dir)
@@ -2758,54 +2873,15 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         if (!requireNamespace("readxl", quietly = TRUE))
           stop("The 'readxl' package is required to read Excel files.")
         if (!.xls_readable(path)) return(NULL)   # crashes the reader (see .xls_readable())
-        xpath <- .xlsx_safe_path(path)           # cells that crash readxl (see .xlsx_safe_path())
-        nmax <- if (is.finite(n_rows)) n_rows else Inf
-        # Suppress readxl's per-cell type-guess warnings ("Expecting numeric ...
-        # got a date"): a mixed column can emit one per row (hundreds on a wide
-        # sheet). We re-classify column types ourselves via data_col_type(), so
-        # readxl's guess is not relied upon.
-        # .name_repair = "unique_quiet": readxl still renames blank/duplicate
-        # headers (...1, K...3, ...) -- we handle names ourselves -- but without printing
-        # the "New names:" message on every such sheet.
-        df <- suppressWarnings(as.data.frame(
-          readxl::read_excel(xpath, sheet = sheet %||% 1L, n_max = nmax,
-                              .name_repair = "unique_quiet")))
-        if (!is.null(df) && data_check_is_qualtrics(df))
-          df <- data_strip_qualtrics_header(df)
-        # A mis-placed header (banner / blank / units / repeated-label row above the
-        # real header). Read the first few rows WITHOUT a header (col_names = FALSE)
-        # as the scan window so the detector sees the row readxl swallowed as the
-        # header, then RE-READ the sheet with skip = k so readxl re-infers column
-        # types natively rather than coercing character back to numeric. Falls back
-        # to in-memory promotion if the re-read fails.
-        if (!is.null(df) && ncol(df) > 1) {
-          raw <- tryCatch(.utf8_repair_df(as.data.frame(suppressWarnings(
-                   readxl::read_excel(xpath, sheet = sheet %||% 1L,
-                     col_names = FALSE, n_max = 6L,
-                     col_types = "text", .name_repair = "minimal")))),
-                 error = function(e) NULL)
-          if (!is.null(raw) && nrow(raw) >= 2) {
-            raw_rows <- lapply(seq_len(nrow(raw)),
-                               function(i) as.character(raw[i, , drop = TRUE]))
-            prom <- data_promote_header_row(df, raw_rows = raw_rows)
-            if (prom$promoted > 0L) {
-              k <- prom$promoted
-              nmax2 <- if (is.finite(nmax)) nmax + k else Inf
-              reread <- tryCatch(suppressWarnings(as.data.frame(
-                readxl::read_excel(xpath, sheet = sheet %||% 1L, skip = k,
-                                   n_max = nmax2, .name_repair = "unique_quiet"))),
-                error = function(e) NULL)
-              df <- if (!is.null(reread) && ncol(reread) > 0) reread else prom$df
-            }
-          }
-        }
-        df
+        # (.xlsx_safe_path(): without the cells that crash readxl)
+        .read_sheet_head(readxl::read_excel, .xlsx_safe_path(path), n_rows,
+                         sheet, text_types = "text")
       },
       ods = , fods = {
         # OpenDocument spreadsheet -- LibreOffice/OpenOffice's native format, and
         # the default for anyone not using Excel. Structurally the same as .xlsx
-        # (sheets of rows with a header row), so this mirrors the xlsx branch
-        # above step for step; only the reader differs.
+        # (sheets of rows with a header row), so it is read by the same steps;
+        # only the reader differs.
         #
         # readODS is in Suggests (not Imports): a missing package returns NULL
         # rather than stopping, so the file is reported as unreadable and the
@@ -2813,40 +2889,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         # reachable through the same optional-dependency policy but is far more
         # commonly installed; returning NULL here keeps .ods degradation soft.)
         if (!requireNamespace("readODS", quietly = TRUE)) return(NULL)
-        nmax <- if (is.finite(n_rows)) n_rows else Inf
-        # A fixed `range=` is deliberately NOT used in this branch: it silently
-        # truncates wide sheets to the named column bound (a 30-column sheet read
-        # with range "A1:Z6" comes back with 26). `n_max` caps rows only, which
-        # is what we want.
-        df <- suppressWarnings(as.data.frame(
-          readODS::read_ods(path, sheet = sheet %||% 1L, n_max = nmax,
-                            .name_repair = "unique_quiet")))
-        if (!is.null(df) && data_check_is_qualtrics(df))
-          df <- data_strip_qualtrics_header(df)
-        # Mis-placed header, exactly as for .xlsx: scan the first rows WITHOUT a
-        # header so the detector sees the row the reader swallowed, then re-read
-        # with skip = k so column types are re-inferred natively.
-        if (!is.null(df) && ncol(df) > 1) {
-          raw <- tryCatch(.utf8_repair_df(as.data.frame(suppressWarnings(
-                   readODS::read_ods(path, sheet = sheet %||% 1L, col_names = FALSE,
-                     n_max = 6L, col_types = NA, .name_repair = "minimal")))),
-                 error = function(e) NULL)
-          if (!is.null(raw) && nrow(raw) >= 2) {
-            raw_rows <- lapply(seq_len(nrow(raw)),
-                               function(i) as.character(raw[i, , drop = TRUE]))
-            prom <- data_promote_header_row(df, raw_rows = raw_rows)
-            if (prom$promoted > 0L) {
-              k <- prom$promoted
-              nmax2 <- if (is.finite(nmax)) nmax + k else Inf
-              reread <- tryCatch(suppressWarnings(as.data.frame(
-                readODS::read_ods(path, sheet = sheet %||% 1L, skip = k, n_max = nmax2,
-                                  .name_repair = "unique_quiet"))),
-                error = function(e) NULL)
-              df <- if (!is.null(reread) && ncol(reread) > 0) reread else prom$df
-            }
-          }
-        }
-        df
+        .read_sheet_head(readODS::read_ods, path, n_rows, sheet, text_types = NA)
       },
       sav = , dta = , sas7bdat = , por = {
         if (!requireNamespace("haven", quietly = TRUE))
@@ -2892,7 +2935,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         # references an uninstalled package (e.g. robustlmm, effects) makes
         # load() print namespace/restore diagnostics at the C level (not
         # suppressible from R) and can crash. We read it in an isolated
-        # subprocess (.read_rdata_isolated), which returns the first data frame
+        # subprocess (.read_rdata_isolated), which returns the largest data frame
         # or NULL, plus a "reusability" verdict for data_check's reporting.
         .read_rdata_isolated(path, n_rows)
       },
@@ -2913,6 +2956,52 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     warning("Could not read ", basename(path), ": ", conditionMessage(e))
     NULL
   })
+}
+
+# The first `n_rows` rows of one sheet of a spreadsheet, for data_read_head().
+# `read` is readxl::read_excel or readODS::read_ods, which take the same
+# arguments; `text_types` is the `col_types` value with which that function
+# reads every cell as text.
+.read_sheet_head <- function(read, path, n_rows, sheet, text_types) {
+  nmax <- if (is.finite(n_rows)) n_rows else Inf
+  sheet <- sheet %||% 1L
+  # Suppress the reader's per-cell type-guess warnings ("Expecting numeric ...
+  # got a date"): a mixed column can emit one per row (hundreds on a wide
+  # sheet). We re-classify column types ourselves via data_col_type(), so
+  # the reader's guess is not relied upon.
+  # .name_repair = "unique_quiet": blank/duplicate headers are still renamed
+  # (...1, K...3, ...) -- we handle names ourselves -- but without printing
+  # the "New names:" message on every such sheet.
+  # A fixed `range=` is deliberately NOT used: it silently truncates wide
+  # sheets to the named column bound (a 30-column sheet read with range
+  # "A1:Z6" comes back with 26). `n_max` caps rows only, which is what we want.
+  df <- suppressWarnings(as.data.frame(
+    read(path, sheet = sheet, n_max = nmax, .name_repair = "unique_quiet")))
+  if (!is.null(df) && data_check_is_qualtrics(df))
+    df <- data_strip_qualtrics_header(df)
+  if (is.null(df) || ncol(df) <= 1) return(df)
+  # A mis-placed header (banner / blank / units / repeated-label row above the
+  # real header). Read the first few rows WITHOUT a header (col_names = FALSE)
+  # as the scan window so the detector sees the row the reader swallowed as
+  # the header, then RE-READ the sheet with skip = k so the reader re-infers
+  # column types natively rather than coercing character back to numeric.
+  # Falls back to in-memory promotion if the re-read fails.
+  raw <- tryCatch(.utf8_repair_df(as.data.frame(suppressWarnings(
+           read(path, sheet = sheet, col_names = FALSE, n_max = 6L,
+                col_types = text_types, .name_repair = "minimal")))),
+         error = function(e) NULL)
+  if (is.null(raw) || nrow(raw) < 2) return(df)
+  raw_rows <- lapply(seq_len(nrow(raw)),
+                     function(i) as.character(raw[i, , drop = TRUE]))
+  prom <- data_promote_header_row(df, raw_rows = raw_rows)
+  if (prom$promoted == 0L) return(df)
+  k <- prom$promoted
+  reread <- tryCatch(suppressWarnings(as.data.frame(
+    read(path, sheet = sheet, skip = k,
+         n_max = if (is.finite(nmax)) nmax + k else Inf,
+         .name_repair = "unique_quiet"))),
+    error = function(e) NULL)
+  if (!is.null(reread) && ncol(reread) > 0) reread else prom$df
 }
 
 # Whether an .rds file is really an R workspace, made with save() rather than
@@ -3066,8 +3155,8 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         trimws(tolower(sheet)))
 }
 
-# Read an .RData/.rda workspace in an ISOLATED subprocess and return its first
-# data frame (head of `n_rows`), or NULL. Isolation is essential: restoring
+# Read an .RData/.rda workspace in an ISOLATED subprocess and return its
+# largest data frame (head of `n_rows`), or NULL. Isolation is essential: restoring
 # model/session objects that reference uninstalled packages prints C-level
 # diagnostics and can crash the process -- none of which must reach the caller.
 # A NULL return means the workspace holds no reusable tabular data (only models
@@ -3079,7 +3168,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   nmax <- if (is.finite(n_rows)) n_rows else Inf
 
   # The child loads the workspace with its message stream sunk to null, then
-  # writes the first data frame (or NULL) to out_rds. It never errors to the
+  # writes the largest data frame (or NULL) to out_rds. It never errors to the
   # parent, so a model-heavy or broken workspace cannot make noise or crash.
   script <- sprintf(paste(
     "con <- file(nullfile(), open='wt'); sink(con, type='message')",
@@ -3088,7 +3177,11 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     "sink(type='message'); close(con)",
     "df <- NULL",
     "if (ok) { dfs <- Filter(is.data.frame, as.list(e))",
-    "  if (length(dfs) > 0) { d <- dfs[[1]]; conv <- character(0)",
+    # the table with the most cells (of equal ones the first by name): the
+    # objects of a workspace have no fixed order, so of a data table and a
+    # two-row codebook either one was read
+    "  if (length(dfs) > 0) { size <- vapply(dfs, function(x) as.numeric(nrow(x)) * ncol(x), numeric(1))",
+    "    d <- dfs[[order(-size, names(dfs))[1]]]; conv <- character(0)",
     # a column of a formal (S4) class: its plain values (see .plain_s4_columns())
     "    for (j in seq_along(d)) if (isS4(d[[j]])) { cl <- attr(d[[j]], 'class')",
     "      v <- unclass(d[[j]]); attributes(v) <- NULL",
@@ -3244,7 +3337,6 @@ rscript_path <- function() {
   suspects <- sort(unique(x[!in_range]))
 
   note <- {
-    obs_lo <- min(u); obs_hi <- max(u)
     inf <- if (length(floor_inferred))
       sprintf("; inferred the unobserved floor value%s %s to make it a %d-based scale",
               plural(length(floor_inferred)),
@@ -3329,7 +3421,11 @@ data_col_type <- function(col_name, values) {
                 n_coerced = NA_integer_, is_numeric = FALSE))
 
   char_sample <- as.character(unique(x_noNA))[seq_len(min(20, n_unique))]
-  n_date_ok <- sum(vapply(char_sample, function(v) {
+  # as.Date() reads only year-month-day and year/month/day, and stops with an
+  # error on any other text, which took 2.4 ms for each numeric column: it is
+  # asked only for values written that way
+  date_like <- grepl("^\\s*\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,2}", char_sample)
+  n_date_ok <- sum(vapply(char_sample[date_like], function(v) {
     tryCatch(!is.na(as.Date(v)), warning = function(w) FALSE, error = function(e) FALSE)
   }, logical(1)))
   if (n_date_ok / length(char_sample) >= 0.70)
@@ -3353,16 +3449,16 @@ data_col_type <- function(col_name, values) {
                 is_numeric = TRUE))
   }
 
-  x_sub  <- .parse_comma_numeric(x_noNA)
+  # the values as numbers, worked out once
+  num_vec <- .parse_comma_numeric(values)
+  x_sub  <- num_vec[!is.na(values)]
   pct_ok <- sum(!is.na(x_sub)) / n_noNA
   if (pct_ok >= 0.95) {
-    num_vec <- .parse_comma_numeric(values)
     return(list(col_type = "continuous_comma_decimal", ambiguous = FALSE,
                 numeric_values = num_vec, n_coerced = sum(is.na(x_sub)),
                 is_numeric = FALSE))
   }
   if (pct_ok >= 0.80) {
-    num_vec <- .parse_comma_numeric(values)
     return(list(col_type = "continuous_outliers_excluded", ambiguous = FALSE,
                 numeric_values = num_vec, n_coerced = sum(is.na(x_sub)),
                 is_numeric = FALSE))
@@ -4068,7 +4164,7 @@ normalize_label <- function(x) {
   # associated with categorical codes").
   re <- paste0("^(value labels?|values?|coding|categor(y|ies)|",
                "response options?|response codes?|levels?|value meanings?|",
-               "valid values|value codes?|scoring|answers|",
+               "valid values|value codes?|answers|",
                "variable levels|allowe?d values|allowable values|",
                "possible values|permitted values)$")
   col_names[grepl(re, .normalize_header(col_names), perl = TRUE)][1]
@@ -4101,6 +4197,9 @@ normalize_label <- function(x) {
 #
 # Stored as free text and deliberately NOT parsed: `typeOfCodingInstruction` is
 # an open vocabulary, so there is no canonical wording to match against.
+# "scoring" is here and not among the value-label columns: it says how a
+# score is computed, not what a value means, and being in both lists the same
+# cell was stored twice (DC-16).
 .find_coding_instruction_col <- function(col_names) {
   re <- paste0("^(coding instructions?|coding instruction|instructions?|",
                "transformations?|recodings?|recoding|calculations?|",
@@ -4384,7 +4483,10 @@ normalize_label <- function(x) {
   if (is.null(df) || nrow(df) == 0 || ncol(df) < 2) return(NULL)
   cols <- .find_codebook_cols(names(df))
   if (is.null(cols)) return(NULL)
-  rows <- df[nzchar(trimws(as.character(df[[cols$var_col]]))), , drop = FALSE]
+  # (an empty cell is NA when read from a spreadsheet, and nzchar(NA) is TRUE:
+  # a blank row became a variable named NA)
+  var_name <- trimws(as.character(df[[cols$var_col]]))
+  rows <- df[!is.na(var_name) & nzchar(var_name), , drop = FALSE]
   if (nrow(rows) == 0) return(NULL)
   # Drop a CONTENT-FREE repeat: a variable name that already appeared in an
   # earlier row, restated here with a blank label. Some codebook exports
@@ -4563,16 +4665,34 @@ normalize_label <- function(x) {
   # line breaks, \\'hh (Windows-1252) and \\uN characters are decoded, and
   # escaped braces and backslashes are kept as characters.
   text <- paste(text, collapse = "\n")
-  # hidden groups: font/colour tables, stylesheet, info, pictures, \\* groups
+  # hidden groups: font/colour tables, stylesheet, info, pictures, \\* groups.
+  # The braces are counted once for the whole text; before, the rest of the
+  # text was split into characters again for every hidden group, and the text
+  # was put together again for every escaped character (68 seconds for a
+  # 190,000-character file).
   hidden <- "\\{\\\\(fonttbl|colortbl|stylesheet|info|pict|\\*)"
   repeat {
-    m <- regexpr(hidden, text, perl = TRUE)
-    if (m < 0) break
-    chars <- strsplit(substring(text, m), "")[[1]]
-    depth <- cumsum((chars == "{") - (chars == "}"))
-    end <- which(depth == 0)[1]
-    if (is.na(end)) end <- length(chars)
-    text <- paste0(substr(text, 1, m - 1), substring(text, m + end))
+    starts <- gregexpr(hidden, text, perl = TRUE)[[1]]
+    if (starts[1] < 0) break
+    chars <- strsplit(text, "")[[1]]
+    brace <- which(chars == "{" | chars == "}")
+    opens <- chars[brace] == "{"
+    # the closing brace of each opening brace, found in one pass
+    close_of <- integer(length(brace)); stack <- integer(0); top <- 0L
+    for (j in seq_along(brace)) {
+      if (opens[j]) { top <- top + 1L; stack[top] <- j }
+      else if (top > 0L) { close_of[stack[top]] <- brace[j]; top <- top - 1L }
+    }
+    keep <- rep(TRUE, length(chars))
+    done_to <- 0L
+    for (s in as.integer(starts)) {
+      if (s <= done_to) next                    # inside a group already dropped
+      end <- close_of[match(s, brace)]
+      if (end == 0L) end <- length(chars)       # never closed: to the end
+      keep[s:end] <- FALSE
+      done_to <- end
+    }
+    text <- paste(chars[keep], collapse = "")
   }
   # protect escaped characters
   text <- gsub("\\\\\\\\", "\001", text)
@@ -4582,22 +4702,26 @@ normalize_label <- function(x) {
   text <- gsub("\\\\tab\\b ?", "\t", text, perl = TRUE)
   # \\'hh: one Windows-1252 byte
   repeat {
-    m <- regexpr("\\\\'[0-9a-fA-F]{2}", text, perl = TRUE)
-    if (m < 0) break
-    hex <- substr(text, m + 2, m + 3)
-    ch <- iconv(rawToChar(as.raw(strtoi(hex, 16L))), "CP1252", "UTF-8")
-    if (is.na(ch)) ch <- ""
-    text <- paste0(substr(text, 1, m - 1), ch, substring(text, m + 4))
+    m <- gregexpr("\\\\'[0-9a-fA-F]{2}", text, perl = TRUE)
+    if (m[[1]][1] < 0) break
+    hex <- substring(regmatches(text, m)[[1]], 3, 4)
+    u <- unique(hex)
+    ch <- vapply(u, function(h) {
+      z <- iconv(rawToChar(as.raw(strtoi(h, 16L))), "CP1252", "UTF-8")
+      if (is.na(z)) "" else z
+    }, character(1))
+    regmatches(text, m) <- list(unname(ch[match(hex, u)]))
   }
   # \\uN with its one-character fallback (often "?")
   repeat {
-    m <- regexpr("\\\\u-?[0-9]+ ?.?", text, perl = TRUE)
-    if (m < 0) break
-    tok <- regmatches(text, m)
+    m <- gregexpr("\\\\u-?[0-9]+ ?.?", text, perl = TRUE)
+    if (m[[1]][1] < 0) break
+    tok <- regmatches(text, m)[[1]]
     num <- as.integer(sub("^\\\\u(-?[0-9]+).*", "\\1", tok))
-    if (!is.na(num) && num < 0) num <- num + 65536L
-    ch <- if (is.na(num)) "" else intToUtf8(num)
-    text <- paste0(substr(text, 1, m - 1), ch, substring(text, m + attr(m, "match.length")))
+    neg <- !is.na(num) & num < 0
+    num[neg] <- num[neg] + 65536L
+    ch <- vapply(num, function(k) if (is.na(k)) "" else intToUtf8(k), character(1))
+    regmatches(text, m) <- list(ch)
   }
   text <- gsub("\\\\~", " ", text)                       # non-breaking space
   text <- gsub("\\\\[-_]", "", text)                     # optional hyphen
@@ -4612,8 +4736,9 @@ normalize_label <- function(x) {
   paste(lines[nzchar(lines)], collapse = "\n")
 }
 
-# Extract plain text from a rich-text or binary codebook file (docx/pdf/rtf/
-# odt). Returns "" on any failure or missing optional dependency.
+# Extract plain text from a rich-text codebook file (docx/rtf/odt; a PDF is
+# read by .pdf_codebook_lines()). Returns "" on any failure or missing
+# optional dependency.
 .extract_rich_text <- function(path, ext) {
   tryCatch({
     switch(ext,
@@ -4623,10 +4748,6 @@ normalize_label <- function(x) {
         summ <- officer::docx_summary(doc)
         txt  <- as.character(summ$text)
         paste(txt[nzchar(trimws(txt))], collapse = "\n")
-      },
-      pdf = {
-        if (!requireNamespace("pdftools", quietly = TRUE)) return("")
-        paste(pdftools::pdf_text(path), collapse = "\n")
       },
       rtf = {
         .strip_rtf(paste(.utf8_lines(readLines(path, warn = FALSE)), collapse = "\n"))
@@ -4665,6 +4786,10 @@ normalize_label <- function(x) {
 #'
 #' @param path path to a codebook/readme file
 #' @param header_lookahead rows to scan for a header in multi-level CSVs
+#' @param observed a named list that gives, for a variable name, a sample of
+#'   the values of that column in the data, so that a value label written as
+#'   text ("M = Male") can be told from its reverse ("Male = M"); empty (the
+#'   default) leaves such cells unparsed
 #' @param group the file's study/experiment group (data_check's
 #'   `structure_df$group` for this file), scoping the definitions it yields to
 #'   that ONE study. `NA_character_` (the default) leaves them unscoped, which
@@ -4716,7 +4841,14 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
         }, error = function(e) "")
         if (first %in% c("[", "{")) {
           jres <- .extract_json_codebook(path, src)
-          if (!is.null(jres)) return(within(jres, parse_method <- "structured"))
+          if (!is.null(jres)) {
+            jres$parse_method <- "structured"
+            # this leaves the function before the group is set below, so it
+            # is set here (the same file named .json got it, named .csv not)
+            if ("group" %in% names(jres) && !is.na(group) && nzchar(group))
+              jres$group <- group
+            return(jres)
+          }
         }
         sep <- if (ext == "tsv") "\t" else .sniff_delimiter(path)
         # A UTF-8 BOM (EF BB BF) must be declared, not repaired downstream. It is
@@ -4866,6 +4998,11 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
         # wording and response options straight from the survey object. It sets
         # its own parse_method ("qsf"), preserved by the override below.
         parse_qsf(path)
+      },
+      lss = {
+        # A LimeSurvey survey-structure file, read in the same way; it sets
+        # its own parse_method ("lss").
+        parse_lss(path)
       },
       pdf = {
         # Gated: only PDFs whose opening pages already show variable definitions
@@ -5100,7 +5237,8 @@ parse_qsf <- function(path) {
       vl <- .qsf_value_labels(answers)
       for (code in names(choices)) {
         stmt <- .qsf_option_display(choices[[code]])
-        add(export_col(code), stmt %||% qtext, tag, vl,
+        # (an item without text is NA, not NULL, so %||% never fell back)
+        add(export_col(code), if (is.na(stmt)) qtext else stmt, tag, vl,
             question = qtext)
       }
     } else if (is_multi && !is.null(choices) && length(choices)) {
@@ -5108,7 +5246,7 @@ parse_qsf <- function(path) {
       # label = the choice; question = the shared stem.
       for (code in names(choices)) {
         opt <- .qsf_option_display(choices[[code]])
-        add(export_col(code), opt %||% qtext, tag,
+        add(export_col(code), if (is.na(opt)) qtext else opt, tag,
             question = qtext)
       }
     } else if (!is.null(choices) && length(choices)) {
@@ -5123,6 +5261,233 @@ parse_qsf <- function(path) {
   if (!length(rows)) return(NULL)
   out <- dplyr::bind_rows(rows)
   out$parse_method <- "qsf"
+  out
+}
+
+# -- LimeSurvey survey-structure (.lss) parsing --------------------------------
+# A .lss is XML: a <document> with one element per database table (questions,
+# subquestions, answers, groups, surveys, ...), each holding <fields> and
+# <rows>. Up to LimeSurvey 3 the wording is in the tables themselves (columns
+# `question` and `answer`, one row per language); from LimeSurvey 4 it is in
+# the tables question_l10ns and answer_l10ns. The exported data column is the
+# question code (`title`); a question with subquestions gives one column per
+# subquestion, named <title>_<subquestion code> in the R, SPSS and Stata
+# exports (the CSV export writes <title>[<subquestion code>]). Checked on
+# survey files of LimeSurvey 2.05, 3, 4, 5 and 6 from research deposits.
+
+# One table of a .lss as a data frame of text columns; NULL when it has no rows.
+.lss_table <- function(x, name) {
+  rows <- xml2::xml_find_all(x, sprintf("/document/%s/rows/row", name))
+  if (!length(rows)) return(NULL)
+  fields <- xml2::xml_text(xml2::xml_find_all(x, sprintf("/document/%s/fields/fieldname", name)))
+  if (!length(fields)) return(NULL)
+  out <- lapply(fields, function(f) xml2::xml_text(xml2::xml_find_first(rows, paste0("./", f))))
+  names(out) <- fields
+  as.data.frame(out, check.names = FALSE)
+}
+
+# The rows of one language; all rows when the table has no language column.
+.lss_language <- function(df, lang) {
+  if (is.null(df) || !"language" %in% names(df)) return(df)
+  keep <- df$language %in% lang
+  if (!any(keep)) keep <- df$language %in% df$language[1]
+  df[keep, , drop = FALSE]
+}
+
+# The answers of the question types whose answer options are fixed by
+# LimeSurvey and so are not written in the file.
+.lss_fixed_answers <- list(
+  "5" = c("1" = "1", "2" = "2", "3" = "3", "4" = "4", "5" = "5"),
+  A = c("1" = "1", "2" = "2", "3" = "3", "4" = "4", "5" = "5"),
+  B = stats::setNames(as.character(1:10), 1:10),
+  C = c(Y = "Yes", U = "Uncertain", N = "No"),
+  E = c(I = "Increase", S = "Same", D = "Decrease"),
+  G = c(F = "Female", M = "Male"),
+  Y = c(Y = "Yes", N = "No"),
+  M = c(Y = "Yes"),
+  P = c(Y = "Yes")
+)
+
+#' Parse a LimeSurvey survey-structure file (.lss) into codebook variables
+#'
+#' Reads the questions, subquestions and answer options of a LimeSurvey survey
+#' and returns one row per data column the export would produce, in the same
+#' form as [parse_qsf()], so the rows join the codebook and scale checks
+#' unchanged. The wording is taken in the survey's base language.
+#'
+#' Column names: a question without subquestions uses its code; a question with
+#' subquestions gives `<code>_<subquestion code>`; an array with two axes
+#' `<code>_<row code>_<column code>`; a dual-scale array `<code>_<row code>_0`
+#' and `_1`; a ranking question `<code>_1`, `<code>_2`, ...; the text field of
+#' "Other" `<code>_other`, and a comment field `<code>_comment` or
+#' `<code>_<subquestion code>comment`.
+#'
+#' @param path path to a `.lss` file
+#'
+#' @returns a data.frame of variable definitions (`codebook_variable`, `label`,
+#'   `codebook_source`, `group`, `value_labels`, `missing_values`, `question`,
+#'   `coding_instructions`, `scale_group`, `parse_method`), or `NULL` when the
+#'   file is not a LimeSurvey survey or has no questions.
+#' @export
+#' @keywords internal
+#' @examples
+#' # a minimal LimeSurvey file with one question
+#' lss <- tempfile(fileext = ".lss")
+#' writeLines('<?xml version="1.0" encoding="UTF-8"?>
+#' <document><LimeSurveyDocType>Survey</LimeSurveyDocType>
+#' <questions><fields><fieldname>qid</fieldname><fieldname>parent_qid</fieldname>
+#' <fieldname>type</fieldname><fieldname>title</fieldname>
+#' <fieldname>question</fieldname><fieldname>language</fieldname></fields>
+#' <rows><row><qid>1</qid><parent_qid>0</parent_qid><type>N</type>
+#' <title>age</title><question>How old are you?</question>
+#' <language>en</language></row></rows></questions></document>', lss)
+#' parse_lss(lss)
+parse_lss <- function(path) {
+  if (!file.exists(path)) return(NULL)
+  src <- basename(path)
+  x <- tryCatch(xml2::read_xml(path), error = function(e) NULL)
+  if (is.null(x)) return(NULL)
+  doctype <- xml2::xml_text(xml2::xml_find_first(x, "/document/LimeSurveyDocType"))
+  if (!doctype %in% "Survey") return(NULL)
+
+  q <- .lss_table(x, "questions")
+  if (is.null(q) || !all(c("qid", "type", "title") %in% names(q))) return(NULL)
+  sq <- .lss_table(x, "subquestions")
+  ans <- .lss_table(x, "answers")
+
+  # the base language of the survey; without one, the first language listed
+  lang <- xml2::xml_text(xml2::xml_find_first(x, "/document/surveys/rows/row/language"))
+  if (is.na(lang) || !nzchar(lang))
+    lang <- xml2::xml_text(xml2::xml_find_first(x, "/document/languages/language"))
+
+  # the wording: in the tables themselves (to LimeSurvey 3) or in the
+  # *_l10ns tables (from LimeSurvey 4)
+  q <- .lss_language(q, lang)
+  sq <- .lss_language(sq, lang)
+  ans <- .lss_language(ans, lang)
+  q_l10n <- .lss_language(.lss_table(x, "question_l10ns"), lang)
+  a_l10n <- .lss_language(.lss_table(x, "answer_l10ns"), lang)
+  wording <- function(df) {
+    if (is.null(df)) return(df)
+    if (!"question" %in% names(df))
+      df$question <- if (is.null(q_l10n)) NA_character_ else
+        q_l10n$question[match(df$qid, q_l10n$qid)]
+    df$question <- vapply(df$question, .qsf_strip_html, character(1), USE.NAMES = FALSE)
+    df
+  }
+  q <- wording(q)
+  sq <- wording(sq)
+  if (!is.null(ans)) {
+    if (!"answer" %in% names(ans))
+      ans$answer <- if (is.null(a_l10n) || !"aid" %in% names(ans)) NA_character_ else
+        a_l10n$answer[match(ans$aid, a_l10n$aid)]
+    ans$answer <- vapply(ans$answer, .qsf_strip_html, character(1), USE.NAMES = FALSE)
+  }
+
+  # very old files keep the subquestions in the table of questions
+  num <- function(v) suppressWarnings(as.numeric(v))
+  if ("parent_qid" %in% names(q)) {
+    is_sub <- !q$parent_qid %in% c("0", "", NA)
+    if (any(is_sub)) sq <- dplyr::bind_rows(sq, q[is_sub, , drop = FALSE])
+    q <- q[!is_sub, , drop = FALSE]
+  }
+  if (!nrow(q)) return(NULL)
+  col <- function(df, name) if (name %in% names(df)) df[[name]] else rep(NA_character_, nrow(df))
+
+  # the order of the survey: the groups, then the questions in each
+  grp <- .lss_table(x, "groups")
+  g_order <- if (!is.null(grp) && all(c("gid", "group_order") %in% names(grp)))
+    num(grp$group_order[match(col(q, "gid"), grp$gid)]) else rep(0, nrow(q))
+  q <- q[order(g_order, num(col(q, "question_order"))), , drop = FALSE]
+
+  subs_of <- function(qid, scale = NULL) {
+    if (is.null(sq)) return(NULL)
+    s <- sq[sq$parent_qid %in% qid, , drop = FALSE]
+    if (!is.null(scale)) s <- s[num(col(s, "scale_id")) %in% scale | (scale == 0 & is.na(num(col(s, "scale_id")))), , drop = FALSE]
+    s[order(num(col(s, "question_order"))), , drop = FALSE]
+  }
+  answers_of <- function(qid, type, scale = 0) {
+    fixed <- .lss_fixed_answers[[type]]
+    if (!is.null(fixed)) return(.encode_value_labels(names(fixed), unname(fixed)))
+    if (is.null(ans)) return(NA_character_)
+    a <- ans[ans$qid %in% qid, , drop = FALSE]
+    sc <- num(col(a, "scale_id"))
+    a <- a[sc %in% scale | (scale == 0 & is.na(sc)), , drop = FALSE]
+    if (!nrow(a)) return(NA_character_)
+    a <- a[order(num(col(a, "sortorder"))), , drop = FALSE]
+    .encode_value_labels(a$code, a$answer)
+  }
+
+  rows <- list()
+  add <- function(var, label, scale_group, value_labels = NA_character_, question = NULL) {
+    var <- trimws(as.character(var))
+    if (is.na(var) || !nzchar(var)) return(invisible())
+    rows[[length(rows) + 1L]] <<- data.frame(
+      codebook_variable = var,
+      label = label %NA% (question %||% NA_character_),
+      codebook_source = src,
+      group = NA_character_,
+      value_labels = value_labels %||% NA_character_,
+      missing_values = NA_character_,
+      question = question %||% label %||% NA_character_,
+      coding_instructions = NA_character_,
+      scale_group = scale_group
+    )
+  }
+
+  for (i in seq_len(nrow(q))) {
+    type <- q$type[i]
+    tag <- trimws(q$title[i])
+    qid <- q$qid[i]
+    qtext <- q$question[i]
+    if (is.na(tag) || !nzchar(tag) || type %in% "X") next  # X shows text only
+
+    if (type %in% c("A", "B", "C", "E", "F", "H", "M", "P", "Q", "K")) {
+      # one column per subquestion; the answers are shared
+      s <- subs_of(qid)
+      vl <- if (type %in% c("Q", "K")) NA_character_ else answers_of(qid, type)
+      for (k in seq_len(NROW(s))) {
+        add(paste0(tag, "_", s$title[k]), s$question[k], tag, vl, question = qtext)
+        if (type %in% "P")
+          add(paste0(tag, "_", s$title[k], "comment"), s$question[k], tag, question = qtext)
+      }
+      if (!NROW(s)) add(tag, qtext, tag, vl)
+    } else if (type %in% c(":", ";")) {
+      # an array with two axes: a column per row and column of the array
+      sy <- subs_of(qid, 0)
+      sx <- subs_of(qid, 1)
+      for (k in seq_len(NROW(sy))) {
+        if (!NROW(sx)) add(paste0(tag, "_", sy$title[k]), sy$question[k], tag, question = qtext)
+        for (m in seq_len(NROW(sx)))
+          add(paste0(tag, "_", sy$title[k], "_", sx$title[m]),
+              paste(c(sy$question[k], sx$question[m])[!is.na(c(sy$question[k], sx$question[m]))], collapse = ": "),
+              tag, question = qtext)
+      }
+    } else if (type %in% "1") {
+      # a dual-scale array: two columns per subquestion, each with its answers
+      s <- subs_of(qid)
+      for (k in seq_len(NROW(s))) for (scale in 0:1)
+        add(paste0(tag, "_", s$title[k], "_", scale), s$question[k], tag,
+            answers_of(qid, type, scale), question = qtext)
+    } else if (type %in% "R") {
+      # a ranking: a column per rank, each holding the code of an answer
+      vl <- answers_of(qid, type)
+      n <- if (is.null(ans)) 0 else sum(ans$qid %in% qid)
+      if (!n) n <- NROW(subs_of(qid))
+      for (k in seq_len(n)) add(paste0(tag, "_", k), qtext, tag, vl)
+      if (!n) add(tag, qtext, tag, vl)
+    } else {
+      # one column: text, number, date, or one answer from a list
+      add(tag, qtext, tag, answers_of(qid, type))
+      if (type %in% "O") add(paste0(tag, "_comment"), qtext, tag)
+    }
+    # the text field of "Other"
+    if (col(q, "other")[i] %in% "Y") add(paste0(tag, "_other"), qtext, tag)
+  }
+
+  if (!length(rows)) return(NULL)
+  out <- dplyr::bind_rows(rows)
+  out$parse_method <- "lss"
   out
 }
 
@@ -5366,39 +5731,49 @@ match_column_labels <- function(columns_df, codebook_vars_df) {
   # Qualtrics-reserved and never legitimate item suffixes, so they are excluded
   # from the tag match entirely rather than mislabelled.
   qsf_paradata_re <- "_(First\\.Click|Last\\.Click|Page\\.Submit|Click\\.Count)$"
-  qsf_tags <- if (all(c("scale_group", "question") %in% names(codebook_vars_df))) {
+  # the codebook rows that carry the question tag of a survey file
+  qsf_rows <- if (all(c("scale_group", "question") %in% names(codebook_vars_df))) {
     keep <- if ("parse_method" %in% names(codebook_vars_df))
       !is.na(codebook_vars_df$parse_method) &
-        codebook_vars_df$parse_method == "qsf" else
+        codebook_vars_df$parse_method %in% c("qsf", "lss") else
       rep(TRUE, nrow(codebook_vars_df))
     sg <- codebook_vars_df$scale_group
-    keep <- keep & !is.na(sg) & nzchar(sg)
-    unique(sg[keep])
-  } else character(0)
+    which(keep & !is.na(sg) & nzchar(sg))
+  } else integer(0)
 
-  if (length(qsf_tags) > 0) {
-    # First codebook row per tag carries the question wording / value labels.
-    tag_row <- match(qsf_tags, codebook_vars_df$scale_group)
-    # Try longest tags first so the most specific question wins.
-    ord <- order(nchar(qsf_tags), decreasing = TRUE)
+  if (length(qsf_rows) > 0) {
     for (i in which(status_out == "unlabelled")) {
       cn <- columns_df$column_name[i]
-      if (grepl(qsf_paradata_re, cn, perl = TRUE, ignore.case = TRUE)) next
-      hit <- NA_integer_
-      for (t in ord) {
-        tg <- qsf_tags[t]
-        if (startsWith(cn, paste0(tg, "_")) || identical(cn, tg)) { hit <- t; break }
-      }
-      if (is.na(hit)) next
-      r <- tag_row[hit]
+      if (is.na(cn) || grepl(qsf_paradata_re, cn, perl = TRUE, ignore.case = TRUE)) next
+      # only the survey files of the column's own paper, as in the loop above:
+      # the question "Q5" of another paper labelled this paper's column "Q5_1"
+      rows_i <- if (has_var_paper_id)
+        qsf_rows[.same_id(var_paper_id[qsf_rows], col_paper_id[i])] else qsf_rows
+      tg <- codebook_vars_df$scale_group[rows_i]
+      tg <- tg[startsWith(cn, paste0(tg, "_")) | tg == cn]
+      if (!length(tg)) next
+      # the longest tag is the most specific question; the first codebook row
+      # of that tag carries the question wording and the value labels
+      best <- tg[which.max(nchar(tg))]
+      same_tag <- !is.na(codebook_vars_df$scale_group) &
+        codebook_vars_df$scale_group == best
+      if (has_var_paper_id)
+        same_tag <- same_tag & .same_id(var_paper_id, col_paper_id[i])
+      r <- which(same_tag)[1]
       status_out[i]       <- "labelled"
-      label_out[i]        <- codebook_vars_df$question[r] %||% codebook_vars_df$label[r]
-      cbk_var_out[i]      <- qsf_tags[hit]
+      label_out[i]        <- codebook_vars_df$question[r]
+      cbk_var_out[i]      <- codebook_vars_df$scale_group[r]
       src_out[i]          <- codebook_vars_df$codebook_source[r]
-      label_method_out[i] <- "qsf_question_tag"
-      vl_out[i]   <- codebook_vars_df$value_labels[r]
+      # A LimeSurvey column that is not named as the survey names it was
+      # renamed by the authors (B3niveaux_PS for the subquestion code SQPS),
+      # who often recode it as well (Y to 1), so the question is given but not
+      # the coded answers, which would flag every value as out of range.
+      from_lss <- "parse_method" %in% names(codebook_vars_df) &&
+        codebook_vars_df$parse_method[r] %in% "lss"
+      label_method_out[i] <- if (from_lss) "lss_question_tag" else "qsf_question_tag"
+      vl_out[i]   <- if (from_lss) NA_character_ else codebook_vars_df$value_labels[r]
       q_out[i]    <- codebook_vars_df$question[r]
-      sg_out[i]   <- qsf_tags[hit]
+      sg_out[i]   <- codebook_vars_df$scale_group[r]
     }
   }
 
@@ -5469,7 +5844,8 @@ match_column_labels <- function(columns_df, codebook_vars_df) {
 # fat-finger patterns: a repeated digit (33 -> 3, 55 -> 5), a doubled/trailing
 # digit (25 -> 2 or 5), a dropped/added minus, or an extra leading digit.
 .scale_typo_of <- function(v, lo, hi) {
-  if (is.na(v) || v %in% lo:hi) return(NA_integer_)
+  # (v %in% lo:hi wrote out every whole number in the range)
+  if (is.na(v) || (v >= lo && v <= hi && (v - lo) == round(v - lo))) return(NA_integer_)
   cand <- integer(0)
   av <- abs(v)
   # The digit-manipulation candidates below (each single digit; drop the
@@ -5568,13 +5944,30 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
   if (!is.numeric(x)) return(none)
   xv <- x[!is.na(x) & !is.nan(x) & is.finite(x)]
   if (length(xv) == 0) return(none)
+  declared_num <- if (!is.null(declared)) as.numeric(declared) else numeric(0)
 
   # -- Establish the valid range: ground truth, else inferred scale ------------
   interval <- FALSE   # TRUE: valid values are the interval [lo, hi]
+  contiguous <- FALSE # TRUE: valid values are every whole number from lo to hi
+  extra <- numeric(0) # documented codes for missing data: valid, not scale points
   if (!is.null(valid_values) && length(valid_values)) {
     vv <- sort(unique(as.numeric(valid_values)))
     vv <- vv[is.finite(vv)]
     if (length(vv) == 0) return(none)
+
+    # A documented code for missing data (99 = "no answer") is a valid value,
+    # but not a point of the scale: with it among the scale points, "1, 7, 99"
+    # and "1 to 7, 99" became the scale 1-99 as soon as one value lay between
+    # 7 and 99, so a 55 was not reported. Such a code is one that is declared
+    # as missing or is in `sentinels`, and that does not continue the run of
+    # whole numbers of the other codes (in 1 to 99, the 97 to 99 are points).
+    miss_like <- vv %in% c(declared_num, sentinels)
+    run <- cumsum(c(TRUE, diff(vv) != 1))
+    detached <- miss_like & !(run %in% run[!miss_like])
+    if (any(detached) && sum(!detached) >= 2L) {
+      extra <- vv[detached]
+      vv <- vv[!detached]
+    }
 
     # Some codebooks carry only the labeled anchor points of a bounded rating
     # scale (e.g., 1/9 for a 1-9 semantic differential, or 1/5/9 when a middle
@@ -5586,25 +5979,22 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
     vv_int <- all(vv == round(vv))
     if (vv_int && length(vv) >= 2L && diff(range(vv)) >= 2L) {
       x_int <- sort(unique(xv[xv == round(xv)]))
-      has_interior <- any(x_int > min(vv) & x_int < max(vv) & !(x_int %in% vv))
-      valid_set <- if (has_interior) seq.int(min(vv), max(vv)) else vv
-    } else {
-      valid_set <- vv
+      x_int <- x_int[!x_int %in% extra]
+      contiguous <- any(x_int > min(vv) & x_int < max(vv) & !(x_int %in% vv))
     }
+    valid_set <- vv
 
     lo <- min(valid_set); hi <- max(valid_set)
+    if (!contiguous)
+      contiguous <- all(valid_set == round(valid_set)) &&
+        length(valid_set) >= 2L && all(diff(valid_set) == 1)
 
     # For contiguous non-negative rating scales, anchor a sparsely observed
     # floor to the natural start (0 when 0 is observed, otherwise 1).
-    is_contig_int <- all(valid_set == round(valid_set)) &&
-      length(valid_set) >= 2L && all(diff(valid_set) == 1)
-    if (is_contig_int && lo >= 0) {
+    if (contiguous && lo >= 0) {
       x_int <- sort(unique(xv[xv == round(xv)]))
       natural_floor <- if (0 %in% x_int) 0 else 1
-      if (lo > natural_floor && lo <= natural_floor + 2L) {
-        lo <- natural_floor
-        valid_set <- seq.int(lo, hi)
-      }
+      if (lo > natural_floor && lo <= natural_floor + 2L) lo <- natural_floor
     }
   } else if (!is.null(valid_range) && length(valid_range) == 2 &&
              all(is.finite(valid_range))) {
@@ -5613,11 +6003,19 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
     # not a set of scale points: lo:hi made 1.5, 2.5, ... and the message's
     # "%d" stopped on it (U55). Whole-number bounds keep the scale points.
     interval <- lo != round(lo) || hi != round(hi)
-    valid_set <- if (interval) c(lo, hi) else lo:hi
+    contiguous <- !interval
+    valid_set <- c(lo, hi)
   } else {
     lo <- hi <- valid_set <- NULL   # signals "run inference below"
   }
-  in_scale <- function(v) if (interval) v >= lo & v <= hi else v %in% valid_set
+  # the whole numbers from lo to hi are not written out: lo:hi for the codes
+  # 1, 7 and 99999999 took 42 seconds
+  in_scale <- function(v) {
+    ok <- if (interval) v >= lo & v <= hi
+          else if (contiguous) v >= lo & v <= hi & v == round(v)
+          else v %in% valid_set
+    ok | v %in% extra
+  }
 
   # -- Ground truth must actually explain most of the data ---------------------
   # A declared range that covers only a small slice of the column is very likely
@@ -5627,6 +6025,7 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
   if (!is.null(valid_set) && mean(in_scale(xv)) < min_ground_truth_coverage) {
     lo <- hi <- valid_set <- NULL
     interval <- FALSE
+    extra <- numeric(0)
   }
 
   if (is.null(valid_set) && !isTRUE(infer)) return(none)
@@ -5634,7 +6033,7 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
     sc <- .detect_likert_scale(xv)
     if (is.null(sc)) return(none)          # not a scale -> no range to violate
     lo <- sc$lo; hi <- sc$hi
-    valid_set <- lo:hi
+    contiguous <- TRUE
   }
 
   out <- sort(unique(xv[!in_scale(xv)]))
@@ -5643,7 +6042,6 @@ data_check_scale_values <- function(x, sentinels = .data_missing_sentinels,
                 lower = lo, upper = hi, classes = character(0)))
 
   # -- Classify each out-of-scale value ----------------------------------------
-  declared_num <- if (!is.null(declared)) as.numeric(declared) else numeric(0)
   classify <- function(v) {
     if (v %in% declared_num) return("missing")
     if (v %in% sentinels)    return("missing")
@@ -5724,6 +6122,8 @@ data_check_outliers <- function(x, k = 1.5, n_max = 10) {
 #' data_check_constant(rep(1, 40))$message
 data_check_constant <- function(x, threshold = 0.99) {
   x <- x[!is.na(x)]
+  # (a level that no value has counted as a second value: "near-constant")
+  if (is.factor(x)) x <- droplevels(x)
   if (length(x) == 0)
     return(list(problem = FALSE, message = "", values = NULL, near = FALSE))
   tab <- sort(table(x), decreasing = TRUE)
@@ -5748,6 +6148,8 @@ data_check_constant <- function(x, threshold = 0.99) {
 #' artifact, and it is invisible to [data_check_constant()] which strips NAs.
 #'
 #' @param x a vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @returns list(problem, message, values)
 #' @author Daniel Lakens and Levi Baruch
 #' @export
@@ -5755,7 +6157,8 @@ data_check_constant <- function(x, threshold = 0.99) {
 #' data_check_empty(c(NA, NA, NA))$message
 data_check_empty <- function(x) {
   none <- list(problem = FALSE, message = "", values = NULL)
-  n <- length(x)
+  # (the number of values of a column counted before, see .text_precount())
+  n <- if (inherits(x, "text_counted")) x$length else length(x)
   if (n == 0) return(none)
   filled <- if (is.numeric(x)) !is.na(x) else {
     v <- .text_counts(x)$values    # each distinct value once (#554)
@@ -5826,6 +6229,8 @@ data_check_spss_filter <- function(col, x) {
 #' e.g. "Male" and "male" -- likely the same category entered inconsistently.
 #'
 #' @param x a character or factor vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @returns list(problem, message, values)
 #' @author Daniel Lakens and Levi Baruch
 #' @export
@@ -5854,6 +6259,8 @@ data_check_case_issues <- function(x) {
 #' affected values in a character/factor column.
 #'
 #' @param x a character or factor vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @returns list(problem, message, values)
 #' @export
 #' @keywords internal
@@ -5884,6 +6291,8 @@ data_check_whitespace <- function(x) {
 #' indicate a reader problem rather than a data problem.
 #'
 #' @param x a character or factor vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @param threshold minimum fraction of non-empty values that must parse as
 #'   numeric for the column to be considered "mostly numeric"
 #' @param n_max max number of non-numeric values to list
@@ -6250,6 +6659,8 @@ data_check_colname_collisions <- function(col_names) {
 #' retained for future patterns but is currently unused.)
 #'
 #' @param x a vector (coerced to character)
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @param broad_min_frac for broad patterns, the minimum fraction of non-empty
 #'   values that must match for the column to be flagged (currently unused)
 #' @returns list(problem, message, values) -- `values` is the matched pattern
@@ -6569,6 +6980,8 @@ data_check_pii_geo <- function(col_name, x, sibling_names = NULL) {
 #'   titles or rules are prose that describes things.
 #'
 #' @param x a character or factor vector
+#'   (data_check passes the values counted once by `.text_precount()`,
+#'   which gives the same result)
 #' @param min_median_chars typical (median) length above which a column may be
 #'   free text
 #' @param min_unique_frac minimum fraction of distinct values (prose is rarely
@@ -6662,21 +7075,9 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
 # a sex code). Requiring both keeps false positives low -- the aim is a column a
 # reviewer can trust is really participant age / gender / race.
 
-# Column-name tokens per demographic, matched against the normalised name
-# (lowercase, punctuation stripped). Whole-name match OR a word-boundary token
-# match, so `participant_age` and `age_years` hit but `page` / `agent` do not
-# (handled by the boundary regex below, not these bare tokens).
-.demographic_name_tokens <- list(
-  age    = c("age", "agejaren", "ageyears", "ageyrs", "leeftijd", "alter"),
-  gender = c("gender", "sex", "geslacht", "genderidentity", "sexgender",
-             "gendersex"),
-  race   = c("race", "ethnicity", "ethnic", "raceethnicity", "ethnicgroup",
-             "raceeth", "hispanic", "raza", "etnia")
-)
-
 # Anchored name regexes: the token must be the whole name or a standalone word
 # within it (separated by _ . - space or a case boundary), so it does not fire
-# inside unrelated words. Built once from the token lists above.
+# inside unrelated words.
 .demographic_name_regex <- list(
   # age: exclude common false friends where "age" is a substring (percentage,
   # image, page, average, agent, storage, damage, usage, coverage, language).
@@ -6834,7 +7235,7 @@ data_check_demographic <- function(col_name, x) {
 # the `unit` facet, inferred separately.
 .concept_is_rt <- function(col_name, x) {
   if (!grepl(.RT_NAME_RE, tolower(col_name), perl = TRUE)) return(FALSE)
-  num <- suppressWarnings(as.numeric(gsub(",", ".", as.character(x), fixed = TRUE)))
+  num <- .parse_comma_numeric(x)   # each distinct value once
   num <- num[!is.na(num)]
   if (length(num) < 3) return(TRUE)          # name is strong enough on its own
   # Durations are non-negative; a column with many negatives is not an RT.
@@ -6859,7 +7260,7 @@ data_check_demographic <- function(col_name, x) {
 # Condition/group assignment: a low-cardinality column named condition/group/
 # treatment/arm/cond. Kept deliberately name-driven (values look like any other
 # categorical), so it never steals a genuine gender/accuracy column.
-.concept_is_condition <- function(col_name, x) {
+.concept_is_condition <- function(col_name) {
   grepl("(^|[^a-z])(cond|condition|group|treatment|arm|manipulation|between|within)([^a-z]|$)",
         tolower(col_name), perl = TRUE)
 }
@@ -6896,8 +7297,12 @@ data_check_demographic <- function(col_name, x) {
   # total classification pass, ~10x every other column. Skipping straight to
   # 0 for a numeric column changes no result, only the time to reach it.
   if (is.numeric(v)) return(0)
-  v <- as.character(v)
-  v <- v[!is.na(v) & nzchar(v)]
+  # each distinct value once, weighed by how often it occurs (as in
+  # .text_counts()): a column of 50,000 dates was parsed value by value
+  tc <- .text_counts(v, trim = FALSE)
+  keep <- !is.na(tc$values) & nzchar(tc$values)
+  v <- tc$values[keep]
+  n <- tc$n[keep]
   if (!length(v)) return(0)
   # strptime (as.POSIXct's parser) hard-errors -- rather than returning NA --
   # on an input string longer than ~1000 characters (R's internal strptime
@@ -6912,7 +7317,7 @@ data_check_demographic <- function(col_name, x) {
   best <- 0
   for (f in fmts) {
     p <- suppressWarnings(as.POSIXct(v, format = f, tz = "UTC"))
-    best <- max(best, mean(!is.na(p)))
+    best <- max(best, sum(n[!is.na(p)]) / sum(n))
     if (best >= 1) break
   }
   best
@@ -6981,7 +7386,7 @@ data_col_concept <- function(col_name, x) {
   # specific concept wins.
   if (.concept_is_timestamp(col_name, x)) return("timestamp")
   if (.concept_is_date(col_name, x))      return("date")
-  if (.concept_is_condition(col_name, x)) return("condition")
+  if (.concept_is_condition(col_name)) return("condition")
   # NOTE: no `likert` rule here, deliberately. .is_likert_item() (used for scale
   # BLOCK detection) tests values only -- whole numbers, 3-11 distinct levels, a
   # narrow range -- which describes a rating item and a trial counter equally
@@ -6997,7 +7402,7 @@ data_col_concept <- function(col_name, x) {
 
 # Map the old rule primitive's col_type onto a (representation, level) pair.
 # This is where the conflated enum is untangled into two orthogonal facets.
-.coltype_to_facets <- function(ct, is_numeric_hint) {
+.coltype_to_facets <- function(ct) {
   switch(ct %||% "unknown",
     empty       = c(rep = "empty",    lvl = NA_character_),
     constant    = c(rep = NA_character_, lvl = NA_character_),  # rep unknown w/o values
@@ -7053,15 +7458,21 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   x_noNA <- values[!is.na(values)]
   n_noNA <- length(x_noNA)
   n_unique <- length(unique(x_noNA))
+  # the values as numbers, worked out once: three places below need them
+  num_noNA <- NULL
+  as_num <- function() {
+    if (is.null(num_noNA)) num_noNA <<- .parse_comma_numeric(x_noNA)
+    num_noNA
+  }
 
   # representation + measurement_level from the (untangled) col_type.
-  f <- .coltype_to_facets(ct, prim$is_numeric)
+  f <- .coltype_to_facets(ct)
   representation <- unname(f["rep"])
   measurement_level <- unname(f["lvl"])
 
   # A constant/binary column's representation is decided by its actual storage.
   if (is.na(representation) && n_noNA > 0) {
-    num <- .parse_comma_numeric(x_noNA)
+    num <- as_num()
     representation <- if (mean(!is.na(num)) >= 0.8) "numeric" else "text"
   }
 
@@ -7140,7 +7551,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   # be nominal ABOUT, and gets its own stub entry downstream.
   if (is.na(measurement_level) && !isTRUE(prim$is_numeric) &&
       !identical(representation, "empty") && length(x_noNA) > 0) {
-    nn <- .parse_comma_numeric(x_noNA)
+    nn <- as_num()
     # "Does not parse as numeric" is judged on the values actually present, so a
     # mostly-text column with a few stray numbers still counts as text.
     if (mean(!is.na(nn)) < 0.5) measurement_level <- "nominal"
@@ -7149,7 +7560,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   # unit: implied by a few concepts; NA otherwise.
   unit <- NA_character_
   if (identical(concept, "reaction_time")) {
-    num <- .parse_comma_numeric(x_noNA)
+    num <- as_num()
     num <- num[!is.na(num) & num > 0]
     # Median RT above ~100 is almost certainly milliseconds; below, seconds.
     unit <- if (length(num) > 0 && stats::median(num) >= 100) "milliseconds"
@@ -7552,13 +7963,14 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
 # every drop, so no drop improves it and nothing is promoted -- the correct outcome.
 .numeric_col_fraction <- function(df) {
   if (is.null(df) || ncol(df) == 0 || nrow(df) == 0) return(0)
-  ok <- vapply(df, function(col) {
-    v <- trimws(as.character(col))
-    v <- v[nzchar(v) & !is.na(v)]
-    if (length(v) == 0) return(FALSE)
-    all(!is.na(.as_num_safe(v)))
-  }, logical(1))
-  mean(ok)
+  # all cells at once: for each column separately it took 1.2 ms per column,
+  # up to five times for a file
+  m <- as.matrix(df)
+  v <- trimws(m)
+  dim(v) <- dim(m)   # (lost when the table holds no text column)
+  filled <- nzchar(v) & !is.na(v)
+  is_num <- !is.na(.as_num_safe(v))
+  mean(colSums(filled) > 0 & colSums(filled & !is_num) == 0)
 }
 
 # Fraction of a row's non-empty cells that repeat another cell in the same row.
@@ -7841,7 +8253,14 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
     on.exit(close(con), add = TRUE)
     line <- .utf8_lines(readLines(con, n = 1L, warn = FALSE))
     if (!length(line)) character(0) else
-      scan(text = line, what = "", sep = if (ext == "iqdat") "\t" else ",",
+      scan(text = line, what = "", sep = if (ext == "iqdat") "\t" else {
+             # the separator found most often in the header line: a .tsv or a
+             # semicolon-separated .csv was split at commas, into one field
+             seps <- c(",", "\t", ";")
+             seps[which.max(vapply(seps, function(s)
+               lengths(regmatches(line, gregexpr(s, line, fixed = TRUE))),
+               integer(1)))]
+           },
            quote = "\"", quiet = TRUE, na.strings = character(0))
   }), error = function(e) character(0))
   if (!length(fields)) return(FALSE)
@@ -8012,7 +8431,6 @@ data_check_is_psychopy <- function(df) {
   # milliseconds (200-3000) and seconds (0.2-3.0), hence the two-armed test.
   if (length(u) < 10) return(FALSE)
   rng <- diff(range(x))
-  frac_distinct <- length(u) / length(x)
   (rng > 12 && stats::median(x) > 20) ||        # ms-like
     (any(x != round(x)) && rng > 0.05 && stats::median(x) < 60)  # s-like
 }
@@ -8108,25 +8526,26 @@ data_check_is_psychopy <- function(df) {
 # be read as a 3-item accuracy battery. A real trial-level battery is long.
 .task_acc_min_items <- 8L
 
-.detect_accuracy_blocks <- function(df, min_items = .task_acc_min_items) {
+# The runs of adjacent columns that are items by `is_item` and share a name
+# prefix (see .scale_name_prefix()), as a list of integer column-index
+# vectors, one per run of at least `min_items` columns. A column that is not
+# an item, or a change of prefix, ends a run. For .detect_scale_blocks() and
+# .detect_accuracy_blocks(), which were the same loop written twice.
+.detect_item_blocks <- function(df, is_item, min_items) {
   if (is.null(df) || !is.data.frame(df) || ncol(df) == 0) return(list())
-  ok <- vapply(df, .is_accuracy_item, logical(1))
-  nm <- names(df)
-  blocks <- list(); start <- NA_integer_; cur_pre <- NA_character_
-  flush <- function(endi) {
-    if (!is.na(start) && (endi - start + 1L) >= min_items)
-      blocks[[length(blocks) + 1L]] <<- seq.int(start, endi)
-    start <<- NA_integer_; cur_pre <<- NA_character_
-  }
-  for (i in seq_along(nm)) {
-    if (!ok[[i]]) { flush(i - 1L); next }
-    pre <- .scale_name_prefix(nm[[i]])
-    if (is.na(start)) { start <- i; cur_pre <- pre; next }
-    if (!identical(pre, cur_pre)) { flush(i - 1L); start <- i; cur_pre <- pre }
-  }
-  flush(length(nm))
-  blocks
+  ok <- vapply(df, is_item, logical(1))
+  # a prefix only for item columns; a run ends where the prefix changes
+  pre <- ifelse(ok, .scale_name_prefix(names(df)), NA_character_)
+  run <- cumsum(c(TRUE, pre[-1] != pre[-length(pre)] | is.na(pre[-1]) |
+                    is.na(pre[-length(pre)])))
+  blocks <- split(seq_along(pre), run)
+  blocks <- blocks[vapply(blocks, function(b)
+    !is.na(pre[b[1]]) && length(b) >= min_items, logical(1))]
+  unname(blocks)
 }
+
+.detect_accuracy_blocks <- function(df, min_items = .task_acc_min_items)
+  .detect_item_blocks(df, .is_accuracy_item, min_items)
 
 # Does `df` look like task data at all? TRUE when it has an RT or accuracy
 # column, or an accuracy block. Used to decide whether to run the task matcher
@@ -8161,27 +8580,8 @@ data_check_is_psychopy <- function(df) {
 # one per block of at least `min_items` items. Scales are assumed contiguous
 # (holds for typical survey exports, Q1_1, Q1_2, ...); a prefix change or a
 # non-Likert column breaks a run.
-.detect_scale_blocks <- function(df, min_items = .scale_min_items) {
-  ok <- vapply(df, .is_likert_item, logical(1))
-  nm <- names(df)
-  blocks <- list(); start <- NA_integer_; cur_pre <- NA_character_
-  flush <- function(endi) {
-    if (is.na(start)) return(invisible())
-    if (endi - start + 1L >= min_items)
-      blocks[[length(blocks) + 1L]] <<- seq.int(start, endi)
-  }
-  for (j in seq_along(ok)) {
-    p <- if (isTRUE(ok[[j]])) .scale_name_prefix(nm[[j]]) else NA_character_
-    same <- !is.na(p) && identical(p, cur_pre)
-    if (!same) {
-      flush(j - 1L)
-      cur_pre <- p
-      start <- if (!is.na(p)) j else NA_integer_
-    }
-  }
-  flush(length(ok))
-  blocks
-}
+.detect_scale_blocks <- function(df, min_items = .scale_min_items)
+  .detect_item_blocks(df, .is_likert_item, min_items)
 
 # Is a prefix group a RATING-LIKE block, judged from data_check's per-column
 # statistics (no file re-read)? This is broader than `.detect_scale_blocks`,

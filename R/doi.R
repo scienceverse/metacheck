@@ -191,7 +191,7 @@ doi_lookup <- function(doi) {
       paste(collapse = "; ")
 
     info <- list(
-      doi        = bd[["DOI"]] %||% NA_character_,
+      doi        = bd[["DOI"]] %||% bd[["doi"]] %||% NA_character_,
       type       = bd[["type"]] %||% NA_character_,
       title      = bd[["title"]] %||% NA_character_,
       container  = bd[["container-title"]] %||% NA_character_,

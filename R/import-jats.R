@@ -81,11 +81,11 @@
     "scielo_sps"
   } else if (local == "TaggedPDF-doc") {
     "taggedpdf"
-  } else if (local %in% c("package", "wordDocument") || (local == "document" && grepl("^<w:", root))) {
+  } else if (local %in% c("package", "wordDocument") || (local == "document" && grepl("^w:", root))) {
     "word"
   } else if (local %in% c("document", "document-content") && grepl("^<office:", first)) {
     "odf"
-  } else if (local == "ArticleSet") {
+  } else if (local %in% c("ArticleSet", "PubmedArticleSet")) {
     "pubmed"
   } else if (local == "doi_batch") {
     "crossref"
@@ -611,7 +611,12 @@
   key <- tolower(paste(declared, title))
   if (grepl("conflict|competing|\\bcoi\\b|declaration of interest", key)) return("conflict")
   if (grepl("\\bfund|financ|supported-by|\\bgrant", key)) return("funding")
-  if (grepl("availab|open practice|transparen|open data|data.?sharing|data.?access", key)) {
+  # transparency together with openness, or of the research: the heading
+  # "Transparency" alone is Psychological Science's section for the editors
+  # and the authors' contributions (514 files), and a "Transparency
+  # statement" declares that the report is honest
+  if (grepl(paste0("availab|open practice|open data|data.?sharing|data.?access|",
+                   "transparency and open|openness and transparen|research transparen"), key)) {
     return("availability")
   }
   if (grepl("contribut|^con\\b|credit", key)) return("contribution")
@@ -651,12 +656,14 @@
 #' Table cells, with row and column spans filled in
 #'
 #' @param table a JATS (XHTML) table element
-#' @returns TEI `<table>` markup, Grobid's `<row>`/`<cell>`, or "" without rows
+#' @param ids the ids of the article's references, figures and tables (see
+#'   `.jats_inline()`)
+#' @returns a list with one character vector per row: the text of each
+#'   cell; an empty list without rows
 #' @noRd
-.jats_table_tei <- function(table, ids) {
-  if (inherits(table, "xml_missing")) return("")
+.jats_table_grid <- function(table, ids) {
+  if (inherits(table, "xml_missing")) return(list())
   rows <- .xml_all(table, ".//tr")
-  if (!length(rows)) return("")
   grid <- list()
   pending <- list() # column -> list(text, rows left) for row spans
   for (r in seq_along(rows)) {
@@ -674,8 +681,10 @@
     }
     for (cell in cells) {
       place()
-      text <- .tei_markup_text(.jats_inline(cell, ids))
-      cs <- suppressWarnings(as.integer(xml2::xml_attr(cell, "colspan")))
+      # a cell of text alone needs no markup made and read back
+      text <- if (length(xml2::xml_children(cell))) .tei_markup_text(.jats_inline(cell, ids)) else
+        .tei_squish(xml2::xml_text(cell))
+      cs <-suppressWarnings(as.integer(xml2::xml_attr(cell, "colspan")))
       rs <- suppressWarnings(as.integer(xml2::xml_attr(cell, "rowspan")))
       if (is.na(cs) || cs < 1) cs <- 1L
       if (is.na(rs) || rs < 1) rs <- 1L
@@ -689,6 +698,18 @@
     out[is.na(out)] <- ""
     grid[[r]] <- out
   }
+  grid
+}
+
+#' A table as TEI markup
+#'
+#' @param table a JATS (XHTML) table element
+#' @param ids see `.jats_table_grid()`
+#' @returns TEI `<table>` markup, Grobid's `<row>`/`<cell>`, or "" without rows
+#' @noRd
+.jats_table_tei <- function(table, ids) {
+  grid <- .jats_table_grid(table, ids)
+  if (!length(grid)) return("")
   tei_rows <- vapply(grid, \(g) {
     paste0("<row>", paste0("<cell>", .tei_esc(g), "</cell>", collapse = ""), "</row>")
   }, character(1))
@@ -786,9 +807,9 @@
 .jats_bibl <- function(ref, id) {
   cit <- .xml_first(ref, ".//element-citation | .//mixed-citation | .//citation | .//nlm-citation")
   if (inherits(cit, "xml_missing")) cit <- ref
-  ptype <- tolower(xml2::xml_attr(cit, "publication-type") %||%
-                     xml2::xml_attr(cit, "citation-type") %||% "")
-  if (is.na(ptype)) ptype <- ""
+  # "citation-type" is the attribute's name in the older NLM files
+  ptype <- tolower(xml2::xml_attr(cit, "publication-type") %NA%
+                     (xml2::xml_attr(cit, "citation-type") %NA% ""))
   one <- function(xpath) {
     n <- .xml_first(cit, xpath)
     if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
@@ -855,7 +876,9 @@
   if (!inherits(printed, "xml_missing")) {
     raw <- .tei_squish(xml2::xml_text(printed))
   } else if (xml2::xml_name(cit) == "element-citation") {
-    names_txt <- .tei_markup_text(authors)
+    # given name and surname stand side by side in the markup: a space
+    # between them, so the text does not read "JaneSmith"
+    names_txt <- .blk_plain(gsub("</forename><surname>", "</forename> <surname>", authors, fixed = TRUE))
     au <- if (length(names_txt)) paste(names_txt, collapse = ", ") else ""
     pages <- paste(c(fpage, lpage)[nzchar(c(fpage, lpage))], collapse = "-")
     vol <- paste0(volume, if (nzchar(issue)) paste0("(", issue, ")") else "")
@@ -901,6 +924,25 @@
           .tei_esc(raw))
 }
 
+#' Which contributors are authors
+#'
+#' A contributor is an author when its own type is "author" or absent and
+#' the group it stands in is not one of editors or reviewers. Europe PMC
+#' types the group, not the person (`<contrib-group content-type="editor">`
+#' around an untyped `<contrib>`), and its editors were read as authors.
+#'
+#' @param contribs `<contrib>` elements
+#' @returns a logical vector, one value per element
+#' @noRd
+.jats_is_author <- function(contribs) {
+  own <- tolower(xml2::xml_attr(contribs, "contrib-type"))
+  group <- vapply(contribs, \(cb) {
+    g <- xml2::xml_parent(cb)
+    tolower(paste(xml2::xml_attr(g, "content-type") %NA% "", xml2::xml_attr(g, "contrib-type") %NA% ""))
+  }, character(1))
+  (is.na(own) | own == "author") & !grepl("editor|review|referee", group)
+}
+
 #' The text of an affiliation, without its label
 #' @noRd
 .jats_aff_text <- function(aff) {
@@ -936,11 +978,7 @@
   journal_node <- .xml_first(front, "./journal-meta")
   body <- .xml_first(art, "./body")
   back <- .xml_first(art, "./back")
-  m1 <- function(node, xpath) {
-    if (inherits(node, "xml_missing")) return("")
-    n <- .xml_first(node, xpath)
-    if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
-  }
+  m1 <- .xml_text1
 
   # ids: JATS id -> TEI id, for cross-references ----
   # the article itself: not the peer reviews, decision letters and author
@@ -968,9 +1006,27 @@
     b <- .jats_back_type(t, l)
     if (b == "annex") NA_character_ else b
   }, fn_type, fn_label, USE.NAMES = FALSE)
+  # a footnote without type or label in a group under a statement's heading
+  # is that statement, under that heading. Europe PMC writes eLife's back
+  # matter so (<sec><title>Competing interests</title><fn-group><fn>): as a
+  # footnote, the statement was lost to its section and to the modules
+  group_head <- vapply(fns, \(f) {
+    m1(f, "ancestor::fn-group[1]/title | ancestor::fn-group[1]/parent::sec/title")
+  }, character(1))
+  group_type <- vapply(group_head, .statement_heading, character(1), USE.NAMES = FALSE)
+  by_group <- is.na(fn_type) & !nzchar(fn_label) & !in_notes & !is.na(group_type)
+  fn_stmt_type[by_group] <- group_type[by_group]
+  fn_label[by_group] <- group_head[by_group]
   # a note about one author ("contributed equally", a present address) is no
   # statement, whatever its words
-  is_stmt <- !is.na(fn_stmt_type) & (in_notes | !is.na(fn_type)) &
+  # also a labelled footnote in a section at the end of the article:
+  # Psychological Science puts its "Open Practices" statement, without a
+  # type, in the footnotes of its "Transparency" section (236 files), and it
+  # was read as a footnote of the text
+  in_back_sec <- vapply(fns, \(f) {
+    length(.xml_all(f, "ancestor::fn-group[ancestor::back]")) > 0
+  }, logical(1))
+  is_stmt <- !is.na(fn_stmt_type) & (in_notes | in_back_sec | !is.na(fn_type) | by_group) &
     !fn_type %in% c("corresp", "equal", "present-address", "current-aff", "deceased", "edited-by")
   # notes about the authors and editors are not footnotes of the text; the
   # editors and reviewers they name are contributors (see .jats_extras())
@@ -993,6 +1049,16 @@
   is_annex <- back_other & grepl("[[:alpha:]]{3}", fn_label)
   is_note <- !is_stmt & !about_people & !is_annex
   is_note[is.na(is_note)] <- TRUE
+  # the section that held only such statements is left out where it stands,
+  # so its heading is not left there without its text
+  secs <- lapply(fns[by_group & is_stmt], \(f) .xml_first(f, "ancestor::fn-group[1]/parent::sec"))
+  secs <- Filter(\(sec) !inherits(sec, "xml_missing"), secs)
+  for (sec in secs[!duplicated(vapply(secs, xml2::xml_path, character(1)))]) {
+    other <- .xml_all(sec, paste0("./*[not(self::title or self::label or self::fn-group)] | ",
+                                  "./fn-group/*[not(self::title or self::fn)] | ",
+                                  "./fn-group/fn[@fn-type or label or title]"))
+    if (!length(other)) xml2::xml_remove(sec)
+  }
 
   id_map <- function(nodes, prefix) {
     jid <- xml2::xml_attr(nodes, "id")
@@ -1017,7 +1083,8 @@
   aff_text <- stats::setNames(vapply(affs, .jats_aff_text, character(1)),
                               xml2::xml_attr(affs, "id"))
   corresp_email <- m1(meta_node, ".//author-notes//email | .//corresp//email")
-  contribs <- .xml_all(meta_node, ".//contrib-group/contrib[not(@contrib-type) or @contrib-type='author']")
+  contribs <- .xml_all(meta_node, ".//contrib-group/contrib")
+  contribs <- contribs[.jats_is_author(contribs)]
   authors <- vapply(contribs, \(cb) {
     nm <- .xml_first(cb, "./name | ./string-name | ./name-alternatives/name")
     if (inherits(nm, "xml_missing")) return("") # a group author
@@ -1059,6 +1126,13 @@
     abstracts <- if (length(plain)) plain else abstracts[1]
   }
   abstract_ps <- unlist(lapply(abstracts, \(a) {
+    # Quarto writes an abstract of one paragraph as bare text, without <p>:
+    # the abstract's own text is then its paragraph
+    if (length(.xml_all(a, "./text()[normalize-space()]"))) {
+      tmp <- .xml_copy(a)
+      xml2::xml_remove(.xml_all(tmp, "./title | ./label"))
+      return(.jats_paragraphs(tmp, ids))
+    }
     divs <- .jats_flatten(a, ids)
     unlist(lapply(divs, `[[`, "ps"))
   }))
@@ -1201,15 +1275,24 @@
       if (nzchar(m)) add_back(type, list(list(head = name, n = "", ps = paste0("<p>", m, "</p>"))))
     }
   }
+  last_group <- ""
   for (i in which(is_stmt | is_annex)) {
     f <- fns[[i]]
-    lab <- m1(f, "./label | ./title")
+    lab <- fn_label[[i]]
     tmp <- without_label(f)
     ps <- unlist(lapply(xml2::xml_children(tmp), .jats_paragraphs, ids = ids))
     if (!length(ps) && nzchar(.tei_squish(xml2::xml_text(tmp)))) {
       ps <- paste0("<p>", .tei_squish(.jats_inline(tmp, ids)), "</p>")
     }
-    add_back(if (is_annex[[i]]) "annex" else fn_stmt_type[[i]], list(list(head = lab, n = "", ps = ps)))
+    type <- if (is_annex[[i]]) "annex" else fn_stmt_type[[i]]
+    # the statements of one group under one heading are one section
+    n <- length(back_divs[[type]])
+    if (by_group[[i]] && n && identical(last_group, paste(type, lab))) {
+      back_divs[[type]][[n]]$ps <- c(back_divs[[type]][[n]]$ps, ps)
+    } else {
+      add_back(type, list(list(head = lab, n = "", ps = ps)))
+    }
+    last_group <- if (by_group[[i]]) paste(type, lab) else ""
   }
   back_tei <- vapply(names(back_divs), \(t) {
     sprintf("<div type=\"%s\">%s</div>", t, .tei_divs(back_divs[[t]]))
@@ -1239,6 +1322,14 @@
   # element keeps its prefix and is found by its local name (#743)
   if (is.na(license_url) || !nzchar(license_url)) {
     license_url <- m1(meta_node, ".//permissions//*[local-name()='license_ref']")
+  }
+  # Europe PMC gives the licence only as a link in its text (<license-p>
+  # ... <ext-link xlink:href="https://creativecommons.org/licenses/by/4.0/">)
+  if (!nzchar(license_url)) {
+    links <- vapply(.xml_all(meta_node, ".//permissions/license//ext-link | .//permissions/license//uri"),
+                    .jats_href, character(1))
+    cc <- links[!is.na(links) & grepl("creativecommons\\.org/(licenses|publicdomain)/", links, ignore.case = TRUE)]
+    if (length(cc)) license_url <- cc[[1]]
   }
   stmt_text <- function(type) {
     d <- back_divs[[type]]

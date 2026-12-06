@@ -419,6 +419,29 @@ test_that("an acronym is matched only at word boundaries", {
     "Meaning in Everyday Scale (MES)", "the MES was administered first"))
 })
 
+test_that("an acronym that is also an ordinary word is matched only in its capitals (K-8)", {
+  found <- function(name, acronym, text)
+    grepl(.cbc$.scale_text_pattern(name, acronym), text, perl = TRUE, ignore.case = TRUE)
+  # BRIEF, TOLD, FAST and BIAS matched "brief", "told", "fast" and "bias"
+  txt <- "We told participants to be brief; investigating bias was fast."
+  expect_false(found("Behavior Rating Inventory of Executive Function", "BRIEF", txt))
+  expect_false(found("Test of Language Development", "TOLD", txt))
+  expect_true(found("Behavior Rating Inventory of Executive Function", "BRIEF", "Parents filled in the BRIEF."))
+  # the name in any capitals, as whole words
+  expect_true(found("Grit Scale", NA, "the grit scale was used"))
+  expect_false(found("Grit Scale", NA, "the integrit scales"))
+  # a name with a colon, brackets or a dash matches its own text
+  for (nm in c("Conners 3: Parent Rating Scale", "Beck Depression Inventory (Second Edition)",
+               "Trail-Making Test", "Raven's Advanced Progressive Matrices"))
+    expect_true(found(nm, NA, paste("we used the", nm, "here")), info = nm)
+  # every name of the two dictionaries matches itself
+  for (dict in list(.cbc$.scale_dictionary(), .cbc$.task_dictionary())) {
+    self <- vapply(seq_len(nrow(dict)), function(i)
+      found(dict$name[i], dict$acronym[i], paste("we used the", dict$name[i], "here")), logical(1))
+    expect_equal(sum(!self), 0)
+  }
+})
+
 test_that("a task named in the paper is found by the task dictionary", {
   p <- test_paper(c("Participants completed a Stroop task.",
                     "Reaction times were recorded."))
@@ -753,6 +776,8 @@ test_that("codebook_check reads a codebook sheet inside a data spreadsheet (#651
   expect_false(grepl("no codebook", mo$summary_text))
   lab <- mo$table
   expect_equal(lab$label[match("age", lab$column_name)], "Age in years")
+  # the workbook is counted as a codebook source: it was "0 codebook sources" (K-15)
+  expect_match(paste(mo$report, collapse = "\n"), "We examined 1 codebook/README/label source and", fixed = TRUE)
   # only the dictionary sheet is read: no definitions made of the data's rows
   pc <- parse_codebook(file.path(d, "model_data_with_dictionary.xlsx"), sheets = "Data_Dictionary")
   expect_setequal(pc$codebook_variable, c("id", "age", "score"))
@@ -772,6 +797,19 @@ test_that("codebook_check labels the columns of a local folder checked without a
   expect_equal(mo$table$label[mo$table$column_name == "age"], "Age in years")
 })
 
+test_that("codebook_check counts the unused variables of a local folder checked without a paper (K-1)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- withr::local_tempdir()
+  utils::write.csv(data.frame(id = 1:8, age = c(21, 34, 25, 40, 30, 28, 33, 22)),
+                   file.path(d, "study_data.csv"), row.names = FALSE)
+  utils::write.csv(data.frame(variable = c("id", "age", "height"),
+                              description = c("Participant number", "Age in years", "Height in cm")),
+                   file.path(d, "codebook.csv"), row.names = FALSE)
+  mo <- module_run(NULL, "codebook_check", local_path = d, local_only = TRUE)
+  # paper_id is NA: split() dropped the NA group, so every variable was unused
+  expect_equal(mo$summary_table$unused_var_n, 1)
+})
+
 test_that("the model's match to a codebook variable without a label does not label a column (#695, point 32)", {
   testthat::local_mocked_bindings(llm = function(...) {
     r <- data.frame(column_name = c("q1", "q2"), codebook_variable = c("Q_one", "Q_two"))
@@ -787,4 +825,50 @@ test_that("the model's match to a codebook variable without a label does not lab
   out <- .cbc$codebook_match_llm(labels_df, data.frame(), cb, model = "x", params = list())$labels_df
   expect_equal(out$label_status, c("llm", "unlabelled"))
   expect_equal(out$label[1], "First question")
+})
+
+test_that("a column the model matches in two batches of codebook variables is matched and counted once (K-8)", {
+  calls <- 0L
+  testthat::local_mocked_bindings(llm = function(...) {
+    calls <<- calls + 1L
+    # 60 variables are sent in two batches of 50 and 10; one answer for each
+    r <- data.frame(column_name = "anx_tot", codebook_variable = if (calls == 1L) "var001" else "var055")
+    attr(r, "llm") <- list(model = "fake")
+    r
+  })
+  labels_df <- data.frame(paper_id = "p", source_file = "d.csv", column_name = "anx_tot",
+                          label = NA_character_, codebook_variable = NA_character_,
+                          label_source = NA_character_, label_status = "unlabelled",
+                          label_method = NA_character_)
+  cb <- data.frame(paper_id = "p", codebook_variable = sprintf("var%03d", 1:60),
+                   label = sprintf("label %d", 1:60), codebook_source = "cb.csv")
+  out <- .cbc$codebook_match_llm(labels_df, data.frame(), cb, model = "x", params = list())
+  expect_equal(calls, 2L)
+  expect_equal(out$n_matched, 1)
+  expect_equal(out$labels_df$codebook_variable, "var001")
+})
+
+test_that("codebook_check's summary table counts the column groups the report counts (K-15)", {
+  llm_use(FALSE)
+  # three scales in one file: the table said 1 block and 0 without a name,
+  # the report 3 column groups, 1 of them matched
+  d <- withr::local_tempdir()
+  nm <- unlist(lapply(c("panas", "bfi", "rse"), function(s) sprintf("%s_%02d", s, 1:10)))
+  withr::local_seed(4)
+  dat <- as.data.frame(matrix(sample(1:5, 100 * length(nm), TRUE), 100))
+  names(dat) <- nm
+  utils::write.csv(cbind(id = 1:100, dat), file.path(d, "study_data.csv"), row.names = FALSE)
+
+  mo <- module_run(test_paper("x"), "codebook_check", local_path = d, local_only = TRUE,
+                   extract_scales = TRUE)
+  rep <- paste(unlist(mo$report), collapse = " ")
+  expect_match(rep, "We detected 3 column groups", fixed = TRUE)
+  n_named <- as.integer(sub(".*look like scales; ([0-9]+) (was|were) matched.*", "\\1", rep))
+  expect_equal(mo$summary_table$scale_blocks_n, 3)
+  expect_equal(mo$summary_table$scale_unnamed_n, 3 - n_named)
+
+  # without scale detection the counts stay 0
+  mo <- module_run(test_paper("x"), "codebook_check", local_path = d, local_only = TRUE)
+  expect_equal(mo$summary_table$scale_blocks_n, 0)
+  expect_equal(mo$summary_table$scale_unnamed_n, 0)
 })

@@ -46,10 +46,14 @@
 }
 
 #' Whether an on/off setting (w:b) is on: TRUE, FALSE, or NA when absent
+#'
+#' Word switches a setting off with "0", "false" or "off"; "none" is the
+#' value of an underline that is absent. `.word_inline()` had a list of its
+#' own without "off", so bold written as w:val="off" was read as bold (I-14).
 #' @noRd
 .word_on <- function(node) {
   if (inherits(node, "xml_missing")) return(NA)
-  !(xml2::xml_attr(node, "w-val") %NA% "true") %in% c("0", "false", "off")
+  !(xml2::xml_attr(node, "w-val") %NA% "true") %in% c("0", "false", "off", "none")
 }
 
 #' Whether a paragraph's text is bold throughout, or the paragraph is centred

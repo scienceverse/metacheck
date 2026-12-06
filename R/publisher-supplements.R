@@ -294,6 +294,9 @@ figure_files <- function(paper, lookup = TRUE, cache = FALSE) {
   ids <- unique(fig$paper_id)
   doi <- stats::setNames(info$doi[match(ids, info$paper_id)], ids)
   pmcid_cache <- stats::setNames(rep(NA_character_, length(ids)), ids)
+  # the papers Europe PMC was asked about: an article that is not in PubMed
+  # Central was asked about again for each of its figures
+  asked <- character(0)
 
   rows <- lapply(seq_len(nrow(fig)), function(j) {
     id <- fig$paper_id[j]
@@ -310,7 +313,8 @@ figure_files <- function(paper, lookup = TRUE, cache = FALSE) {
     # PubMed Central's copy, when the article is there: the same inline
     # image is usually also served from the article's own figure page
     pmcid <- pmcid_cache[[id]]
-    if (is.na(pmcid) && isTRUE(lookup)) {
+    if (is.na(pmcid) && isTRUE(lookup) && !id %in% asked) {
+      asked <<- c(asked, id)
       pmcid <- .europepmc_supplements(d, cache = cache)
       pmcid_cache[[id]] <<- pmcid
     }

@@ -294,3 +294,57 @@ render_report_html <- function(module_output, paper, request_id = "") {
     }
   )
 }
+
+
+#' Run one module for the /module endpoint
+#'
+#' The module is run with `module_run()`, as `/check` and `report()` run it:
+#' the packages the module names in `@import` are attached, API keys a module
+#' read from a file are removed from its result, and the result has the same
+#' fields as in `/check` (module, title, table, summary_table, summary_text,
+#' report, traffic_light), followed by the module's own extra fields. (The
+#' module's function was called directly before, which did none of this, so
+#' a module could stop with "could not find function".) The copy of the paper
+#' that `module_run()` adds is left out.
+#'
+#' @param paper the paper object (`scivrs_paper`)
+#' @param name the module's name
+#' @return a plain list that can be written as JSON
+run_module <- function(paper, name) {
+  result <- unclass(metacheck::module_run(paper, name))
+  json_safe(result[setdiff(names(result), c("paper", "prev_outputs"))])
+}
+
+#' Run the modules of /paper/check in one chain
+#'
+#' The modules are run with `report_module_run()`, as `report()` runs them:
+#' each module receives the results of the modules before it. `repo_check`
+#' goes first, so `code_check`, `data_check` and `codebook_check` use its
+#' file listing and do not run it again, and `ethics_check` goes last, as it
+#' reads the results of the others (R-12; each module was run on its own
+#' before, in alphabetical order, so `repo_check` ran four times). A module
+#' that stops with an error is kept as a result with the traffic light
+#' "fail", so one failing module stops neither the answer nor the report.
+#'
+#' In a chain each module hands its summary table on, so the last module's
+#' `summary_table` holds the columns of all modules and the others have none.
+#'
+#' @param paper the paper object (`scivrs_paper`)
+#' @param modules the names of the modules to run
+#' @return a named list of `metacheck_module_output` objects, ordered by
+#'   report section
+run_modules <- function(paper, modules) {
+  first <- c("repo_check", "code_check", "data_check", "codebook_check")
+  last <- "ethics_check"
+  modules <- c(
+    intersect(first, modules),
+    setdiff(modules, c(first, last)),
+    intersect(last, modules)
+  )
+  full_output <- suppressWarnings(metacheck::report_module_run(paper, modules))
+  # a module that failed has no section, which the report needs
+  lapply(full_output, function(result) {
+    result$section <- result$section %||% "general"
+    result
+  })
+}

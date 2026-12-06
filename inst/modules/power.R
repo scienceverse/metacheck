@@ -17,7 +17,6 @@
 #' @author Cristian Mesquida (\email{c.mesquida.caldentey@tue.nl})
 #'
 #' @import dplyr
-#' @import stringr
 #'
 #' @param paper a paper object or paperlist object
 #' @param seed a seed for the LLM
@@ -129,12 +128,12 @@ power <- function(paper, seed = 8675309) {
     table <- dplyr::mutate(
       potential_power,
       power_type = dplyr::case_when(
-        stringr::str_detect(tolower(text), "a[- ]?priori") ~ "apriori",
-        stringr::str_detect(tolower(text), "sensitivity") ~ "sensitivity",
-        stringr::str_detect(tolower(text), "compromise power") ~ "compromise",
-        stringr::str_detect(
-          tolower(text),
-          "a[- ]?posteriori|post[- ]?hoc|retrospective"
+        grepl("a[- ]?priori", tolower(text)) ~ "apriori",
+        grepl("sensitivity", tolower(text)) ~ "sensitivity",
+        grepl("compromise power", tolower(text)) ~ "compromise",
+        grepl(
+          "a[- ]?posteriori|post[- ]?hoc|retrospective",
+          tolower(text)
         ) ~ "posthoc",
         TRUE ~ "unknown"
       ),

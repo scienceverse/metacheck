@@ -91,7 +91,7 @@
 
   # figures, tables and footnotes point at their text ----
   rows_of <- function(section_id) tx$text_id[tx$section_id %in% section_id]
-  float <- function(df, id_col) {
+  float <- function(df) {
     n <- NROW(df)
     sid <- col(df, "section_id")
     tid <- vapply(seq_len(n), \(i) rows_of(sid[[i]])[1] %||% NA_integer_, integer(1))
@@ -109,11 +109,11 @@
       page_number = suppressWarnings(as.integer(col(df, "page_number")))
     )
   }
-  fig <- float(paper$figure, "figure_id")
+  fig <- float(paper$figure)
   figure <- list(figure_id = fig$id, label = fig$label, text_id = fig$text_id,
                  image = col(paper$figure, "image"), caption = fig$caption,
                  page_number = fig$page_number)
-  tab <- float(paper$table, "table_id")
+  tab <- float(paper$table)
   table <- list(table_id = tab$id, label = tab$label, text_id = tab$text_id,
                 html = col(paper$table, "html"),
                 contents = paper$table$contents %||% vector("list", NROW(paper$table)),

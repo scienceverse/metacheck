@@ -251,7 +251,9 @@
     collab <- m1(cb, "./collab")
     roles <- vapply(.xml_all(cb, "./role"), \(r) .tei_squish(xml2::xml_text(r)), "")
     type <- xml2::xml_attr(cb, "contrib-type")
-    if (!length(roles) && !is.na(type)) roles <- gsub("[_-]", " ", type)
+    # Europe PMC types the group, not the person
+    if (is.na(type)) type <- xml2::xml_attr(xml2::xml_parent(cb), "content-type")
+    if (!length(roles) && !is.na(type) && type != "author") roles <- gsub("[_-]", " ", type)
     orcid <- m1(cb, "./contrib-id[@contrib-id-type='orcid']")
     if (!is.na(orcid)) orcid <- paste0("https://orcid.org/", sub("^.*?([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]).*$", "\\1", orcid))
     aff <- m1(cb, ".//aff | ./xref[@ref-type='aff']")
@@ -274,7 +276,8 @@
       literal = collab, orcid = orcid, role = list(unique(roles)), affiliation = aff)
     length(contrib)
   }
-  for (cb in .xml_all(meta, ".//contrib-group/contrib[@contrib-type and not(@contrib-type='author')]")) {
+  people <- .xml_all(meta, ".//contrib-group/contrib")
+  for (cb in people[!.jats_is_author(people)]) {
     add_contrib(cb)
   }
   # Frontiers and Pensoft name their editors and reviewers in a note
@@ -334,7 +337,8 @@
     review[[length(review) + 1L]] <- list(
       review_type = rtype, title = title,
       round = if (is.na(rnd)) NA_integer_ else rnd + 1L, date = date,
-      doi = .bibr12_doi(m1(stub, "./article-id[@pub-id-type='doi']")),
+      # Europe PMC gives a sub-article a <front> with its own <article-meta>
+      doi = .bibr12_doi(m1(stub, "./article-id[@pub-id-type='doi'] | ./article-meta/article-id[@pub-id-type='doi']")),
       url = NA_character_, contributor_ids = list(as.integer(cids)))
     for (k in seq_along(ps)) {
       review_text[[length(review_text) + 1L]] <- list(
@@ -393,7 +397,7 @@
   funding <- Filter(\(f) nzchar(f$funder %||% ""), funding)
 
   # per author, per affiliation, per float, per reference ----
-  contribs <- .xml_all(meta, ".//contrib-group/contrib[not(@contrib-type) or @contrib-type='author']")
+  contribs <- people[.jats_is_author(people)]
   has_name <- vapply(contribs, \(cb) !inherits(.xml_first(cb, "./name | ./string-name | ./name-alternatives/name"), "xml_missing"), TRUE)
   author_roles <- lapply(contribs[has_name], \(cb) {
     r <- .xml_all(cb, "./role")
@@ -429,8 +433,7 @@
     if (inherits(t, "xml_missing")) return(NULL)
     n_head <- length(.xml_all(t, ".//thead/tr"))
     if (!n_head) return(NULL)
-    tei <- xml2::read_xml(.jats_table_tei(t, ids))
-    rows <- lapply(.xml_all(tei, "//row"), \(r) xml2::xml_text(.xml_all(r, "./cell")))
+    rows <- .jats_table_grid(t, ids)
     width <- max(lengths(rows))
     rows <- lapply(rows, \(r) { length(r) <- width; r[is.na(r)] <- ""; r })
     head <- vapply(seq_len(width), \(ci) {

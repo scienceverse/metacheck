@@ -53,10 +53,7 @@
     }
   }
   walk(xml2::xml_root(xml))
-  m1 <- function(xpath) {
-    n <- .xml_first(xml, xpath)
-    if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
-  }
+  m1 <- function(xpath) .xml_text1(xml, xpath)
   creators <- vapply(.xml_all(xml, "//xmpmeta//creator//li"), \(n) .tei_squish(xml2::xml_text(n)), "")
   meta <- list(title = m1("//xmpmeta//title//li"),
                authors = lapply(creators[nzchar(creators)], \(n) list(literal = n)),
@@ -79,10 +76,7 @@
                 link = c("uri", "a", "ext-link"), href = function(n) xml2::xml_attr(n, "href") %NA% .tei_squish(xml2::xml_text(n)),
                 skip = c("label", "graphic"), space = "br")
   inl <- function(n) .tei_squish(.blk_inline(n, rules))
-  m1 <- function(node, xpath) {
-    n <- .xml_first(node, xpath)
-    if (inherits(n, "xml_missing")) "" else .tei_squish(xml2::xml_text(n))
-  }
+  m1 <- .xml_text1
   # body
   blocks <- list()
   add <- function(b) blocks[[length(blocks) + 1L]] <<- b

@@ -577,16 +577,18 @@ paper_table <- function(paper, table, cols = NULL) {
 # hyphen at a line end can be the word's own ("baby-names").
 .known_host_unbroken <- function(x) {
   if (!length(x)) return(x)
-  maybe <- !is.na(x) & grepl("-", x, fixed = TRUE) &
-    grepl("\\.(?:org|com|io|gov|co)", x, perl = TRUE, ignore.case = TRUE)
-  if (!any(maybe)) return(x)
+  # each test only on the texts that passed the one before, so the 17
+  # patterns are searched in the few texts that can hold a broken name
+  maybe <- which(!is.na(x) & grepl("-", x, fixed = TRUE))
+  maybe <- maybe[grepl("\\.(?:org|com|io|gov|co)", x[maybe], perl = TRUE, ignore.case = TRUE)]
+  if (!length(maybe)) return(x)
   for (h in .known_hosts) {
     name <- sub("\\..*$", "", h)
     tld <- sub("^[^.]*", "", h)
     letters_hy <- paste(strsplit(name, "")[[1]], collapse = "-?")
     pat <- paste0("(?<![\\w-])", letters_hy, "\\Q", tld, "\\E(?![a-z])")
-    hit <- maybe & grepl(pat, x, perl = TRUE, ignore.case = TRUE)
-    if (any(hit)) x[hit] <- gsub(pat, h, x[hit], perl = TRUE, ignore.case = TRUE)
+    hit <- maybe[grepl(pat, x[maybe], perl = TRUE, ignore.case = TRUE)]
+    if (length(hit)) x[hit] <- gsub(pat, h, x[hit], perl = TRUE, ignore.case = TRUE)
   }
   x
 }

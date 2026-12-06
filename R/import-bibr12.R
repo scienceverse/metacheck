@@ -27,6 +27,7 @@
 .bibr12_cols <- list(
   metadata = c(
     title = "chr", abstract = "chr", keywords = "chr[]", doi = "chr",
+    title_formatted = "chr", abstract_formatted = "chr", # 12.6: inline formatting
     pmid = "chr", pmcid = "chr", arxiv = "chr", language = "chr",
     paper_type = "chr", oecd_l1 = "chr", oecd_l2 = "chr", journal = "chr",
     volume = "chr", issue = "chr", first_page = "chr", last_page = "chr",
@@ -63,7 +64,8 @@
   ),
   url = c(
     url_id = "int", href = "chr", link_text = "chr", text_id = "int",
-    start = "int", end = "int"
+    start = "int", end = "int",
+    table_id = "int" # 12.5: a link printed in a table cell
   ),
   bib = c(
     bib_id = "int", text_id = "int", bib_type = "chr", doi = "chr",
@@ -152,9 +154,14 @@
 #' the tables and columns a paper read from a bibr 12.x export adds. Every
 #' addition is optional, so papers in the older format validate as before.
 #'
+#' The two files are read and merged once per session and then kept (as
+#' `.handle_cache` keeps resolved handles); after a change to
+#' inst/schema/*.json the package must be loaded again.
+#'
 #' @returns the schema as a list
 #' @noRd
 .paper_schema_bibr12 <- function() {
+  if (!is.null(.schema_cache$bibr12)) return(.schema_cache$bibr12)
   merge <- function(base, add) {
     for (nm in names(add)) {
       b <- base[[nm]]
@@ -173,8 +180,12 @@
   add <- system.file("schema/paper-bibr12.json", package = "metacheck") |>
     jsonlite::read_json(simplifyVector = TRUE)
   add$description <- NULL
-  merge(.paper_schema(), add)
+  .schema_cache$bibr12 <- merge(.paper_schema(), add)
+  .schema_cache$bibr12
 }
+
+# the merged schema, kept after its first use (see `.paper_schema_bibr12()`)
+.schema_cache <- new.env(parent = emptyenv())
 
 #' Is this a paper in bibr export schema 12.x form?
 #'
@@ -459,10 +470,15 @@
     metadata <- metadata[setdiff(names(metadata), .bibr12_v126$cols$metadata)]
   }
 
+  # bibr's input formats; another (a publisher's own XML, "xml") is written
+  # as "unknown", as the paper keeps it
+  formats <- c("pdf", "docx", "jats", "tei", "html", "epub", "unknown")
+  input_format <- as.character(info$input_format[[1]])
+  if (!input_format %in% formats) input_format <- "unknown"
   source <- list(
     file_name = as.character(info$file_name[[1]]),
     sha256 = as.character(info$sha256[[1]] %||% NA),
-    input_format = as.character(info$input_format[[1]])
+    input_format = input_format
   )
 
   extraction <- paper$extraction
@@ -494,25 +510,32 @@
     ),
     tables[c("author", "affiliation", "funding", "text", "section", "url",
              "bib", "xref", "figure", "table", "footnote", "eq",
-             if (identical(version, "12.6")) .bibr12_v126$tables,
+             # in bibr's order
+             if (identical(version, "12.6")) {
+               c("supplement", "subject", "related", "contributor", "review",
+                 "review_text")
+             },
              "metadata_match", "affiliation_match", "funding_match",
              "bib_match")],
     list(extraction = extraction)
   )
 }
 
-# What bibr export schema 12.6 added: the columns of existing tables (and of
-# the metadata), and the new tables, in the order bibr writes them. A 12.0
-# export leaves all of them out.
+# What bibr export schema 12.6 added to 12.0: the columns of existing tables
+# (and of the metadata), and the new tables. A 12.0 export leaves all of them
+# out; a 12.6 export writes them all, so a paper read from a publisher's XML,
+# written and read back, keeps everything metacheck read from it.
 .bibr12_v126 <- list(
   cols = list(
-    metadata = c("article_type", "received_date", "revised_date", "accepted_date",
+    metadata = c("title_formatted", "abstract_formatted",
+                 "article_type", "received_date", "revised_date", "accepted_date",
                  "copyright_statement", "copyright_holder", "copyright_year",
                  "significance_statement", "ai_statement",
                  "open_practices_statement", "word_count", "figure_count",
                  "table_count", "ref_count", "page_count"),
     affiliation = "ror",
     funding = c("funder_doi", "recipients"),
+    url = "table_id",
     bib = "relation",
     figure = c("alt_text", "image_file"),
     table = "header_rows"

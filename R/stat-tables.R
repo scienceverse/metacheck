@@ -282,11 +282,17 @@ read_stat_tables <- function(path) {
 
 # Read one base-128 varint starting at `pos`; returns value and the next pos.
 .pb_varint <- function(raw, pos) {
-  res <- 0; shift <- 0
+  res <- 0; shift <- 0; low <- 0
   repeat {
     if (pos > length(raw)) return(list(value = res, pos = pos))
     b <- as.integer(raw[pos]); pos <- pos + 1L
-    res <- res + bitwAnd(b, 127L) * (2^shift)
+    g <- bitwAnd(b, 127L)
+    res <- res + g * (2^shift)
+    # A negative whole number is stored as 2^64 minus its size, in ten bytes
+    # of which the tenth is 1; it was read as 18446744073709551616. `low`
+    # collects the first nine bytes with every bit turned over, which is the
+    # size of the negative number less one.
+    if (shift < 63) low <- low + (127L - g) * (2^shift) else if (g == 1L) res <- -(low + 1)
     if (bitwAnd(b, 128L) == 0L) break
     shift <- shift + 7L
     if (shift > 63) break                      # malformed; stop rather than loop

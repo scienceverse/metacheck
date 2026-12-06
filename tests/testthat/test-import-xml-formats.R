@@ -18,8 +18,11 @@ test_that(".xml_format: the formats", {
   expect_equal(fmt_of('<doc sps="1.6"><doctitle>x</doctitle></doc>'), "scielo_sps")
   expect_equal(fmt_of("<TaggedPDF-doc><P>x</P></TaggedPDF-doc>"), "taggedpdf")
   expect_equal(fmt_of('<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"/>'), "word")
+  # a .docx file's own word/document.xml, taken out of the archive
+  expect_equal(fmt_of('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>'), "word")
   expect_equal(fmt_of('<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>'), "odf")
   expect_equal(fmt_of("<ArticleSet><Article/></ArticleSet>"), "pubmed")
+  expect_equal(fmt_of("<PubmedArticleSet><PubmedArticle/></PubmedArticleSet>"), "pubmed")
   expect_equal(fmt_of('<doi_batch xmlns="http://www.crossref.org/schema/4.4.2"/>'), "crossref")
   expect_equal(fmt_of('<pdf2xml producer="poppler"><page/></pdf2xml>'), "pdf2xml")
   expect_equal(fmt_of("<h1>404 Not Found</h1>"), "html")
@@ -175,6 +178,46 @@ test_that("read - metadata records: PubMed, Crossref", {
   expect_warning(read(write_xml_file(paste0(
     "<ArticleSet><Article><ArticleTitle>One</ArticleTitle></Article>",
     "<Article><ArticleTitle>Two</ArticleTitle></Article></ArticleSet>"))), "holds 2 articles")
+
+  # PubMed's own record (efetch): the journal's name is <Title>, which was
+  # taken for the article's title (E-2)
+  p <- read(write_xml_file(paste0(
+    '<?xml version="1.0" ?><!DOCTYPE PubmedArticleSet PUBLIC "-//NLM//DTD PubMedArticle, 1st January 2025//EN" ',
+    '"https://dtd.nlm.nih.gov/ncbi/pubmed/out/pubmed_250101.dtd"><PubmedArticleSet><PubmedArticle>',
+    '<MedlineCitation Status="MEDLINE" Owner="NLM"><PMID Version="1">25837523</PMID>',
+    '<Article PubModel="Electronic-eCollection"><Journal><ISSN IssnType="Electronic">1932-6203</ISSN>',
+    '<JournalIssue CitedMedium="Internet"><Volume>10</Volume><Issue>4</Issue>',
+    '<PubDate><Year>2015</Year><Month>Apr</Month><Day>2</Day></PubDate></JournalIssue>',
+    '<Title>PloS one</Title><ISOAbbreviation>PLoS One</ISOAbbreviation></Journal>',
+    '<ArticleTitle>Sample size planning in psychological research.</ArticleTitle>',
+    '<Pagination><StartPage>e0123456</StartPage><MedlinePgn>e0123456</MedlinePgn></Pagination>',
+    '<Abstract><AbstractText Label="BACKGROUND" NlmCategory="BACKGROUND">Many studies are underpowered.</AbstractText>',
+    '<AbstractText Label="METHODS" NlmCategory="METHODS">We surveyed 100 articles.</AbstractText></Abstract>',
+    '<AuthorList CompleteYN="Y"><Author ValidYN="Y"><LastName>Doe</LastName><ForeName>Jane</ForeName><Initials>J</Initials>',
+    '<AffiliationInfo><Affiliation>University of Example, Eindhoven, The Netherlands.</Affiliation></AffiliationInfo></Author>',
+    '<Author ValidYN="Y"><LastName>Roe</LastName><ForeName>Richard</ForeName><Initials>R</Initials></Author></AuthorList>',
+    '<Language>eng</Language></Article>',
+    '<KeywordList Owner="NOTNLM"><Keyword MajorTopicYN="N">power</Keyword></KeywordList></MedlineCitation>',
+    '<PubmedData><ArticleIdList><ArticleId IdType="pubmed">25837523</ArticleId><ArticleId IdType="pmc">PMC4383902</ArticleId>',
+    '<ArticleId IdType="doi">10.1371/journal.pone.0123456</ArticleId></ArticleIdList>',
+    '<ReferenceList><Reference><Citation>Smith A. A study. J Test. 2020. doi: 10.1234/tj.2020.1</Citation></Reference></ReferenceList>',
+    '</PubmedData></PubmedArticle></PubmedArticleSet>')))
+  expect_true(paper_validate(p))
+  expect_equal(p$extraction$producer$name, "pubmed")
+  expect_equal(p$info$title, "Sample size planning in psychological research.")
+  expect_equal(p$info$journal, "PloS one")
+  expect_equal(p$author$family, c("Doe", "Roe"))
+  expect_equal(p$author$given, c("Jane", "Richard"))
+  expect_equal(p$affiliation$text, "University of Example, Eindhoven, The Netherlands.")
+  expect_equal(p$info$doi, "10.1371/journal.pone.0123456")
+  expect_equal(p$info$pmid, "25837523")
+  expect_equal(p$info$pmcid, "PMC4383902")
+  expect_equal(p$info$published, "2015")
+  expect_equal(p$info$published_date, "2015-04-02")
+  expect_equal(c(p$info$volume, p$info$issue, p$info$first_page), c("10", "4", "e0123456"))
+  expect_equal(p$info$abstract, "BACKGROUND: Many studies are underpowered. METHODS: We surveyed 100 articles.")
+  expect_equal(p$info$keywords[[1]], "power")
+  expect_equal(p$bib$doi, "10.1234/tj.2020.1")
 
   p <- read(write_xml_file(paste0(
     '<doi_batch xmlns="http://www.crossref.org/schema/4.4.2" xmlns:jats="http://www.ncbi.nlm.nih.gov/JATS1">',

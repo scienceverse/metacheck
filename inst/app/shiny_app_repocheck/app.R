@@ -141,7 +141,13 @@ explain_error <- function(msg) {
     return("The check could not be completed (the process was interrupted or timed out). Please try again in a few minutes.")
   }
   m <- tolower(msg)
-  if (grepl("entity too large|payload too large|413|maximum upload", m)) {
+  # A status number counts only next to the word HTTP or status ("HTTP 413",
+  # "Status: 500"): searched for anywhere, the digits were also found in the
+  # name of a temporary file or in a size, and gave wrong advice.
+  status <- function(codes) {
+    grepl(sprintf("(http|status)[^0-9]{0,12}(%s)([^0-9]|$)", codes), m)
+  }
+  if (grepl("entity too large|payload too large|maximum upload", m) || status("413")) {
     return(sprintf("Your .zip file is too large (the limit is %d MB). Remove large data files or outputs you do not need checked, and try again.", MAX_UPLOAD_MB))
   }
   if (grepl("holds no files", m)) {
@@ -153,10 +159,12 @@ explain_error <- function(msg) {
   if (grepl("could not resolve|connection refused|connection (timed out|reset)|failed to connect", m)) {
     return("The repository host could not be reached right now. Please check the link and try again in a few minutes.")
   }
-  if (grepl("rate limit|429", m)) {
+  if (grepl("rate limit", m) || status("429")) {
     return("The repository host is rate-limiting requests right now. Please try again later.")
   }
-  if (grepl("404|not found", m)) {
+  # "not found" only as the whole message (the name of status 404): R's own
+  # "object 'x' not found" is no missing repository
+  if (status("404") || grepl("^[[:space:]]*not found[.]?[[:space:]]*$", m)) {
     return("The repository could not be found. Please check that the link is correct and that the repository is public.")
   }
   paste0("Something went wrong while checking the repository: ", msg)

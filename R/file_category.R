@@ -188,6 +188,9 @@ filetype <- function(filename) {
     )
 
   filetype <- add_types$type
+  # an extension that is not in file_types has no type: pasting the types
+  # together made that the text "NA"
+  filetype[is.na(match(add_types$ext, metacheck::file_types$ext))] <- NA_character_
   names(filetype) <- given
 
   return(filetype)

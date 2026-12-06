@@ -158,13 +158,9 @@ ethics_check <- function(paper) {
     "comit[eé]\\s+d.[ée]thique\\s+(en\\s+exp[eé]rimentation\\s+animale|animale)",
     "\\bceea\\b",
     # approval phrasing
-    "ethics\\s+(approval|clearance)\\s+(was\\s+)?(granted|obtained|received|given|secured)",
     "ethics\\s+(approval|clearance)",
-    "ethical\\s+(approval|clearance)\\s+(was\\s+)?(granted|obtained|received|given|secured)",
     "ethical\\s+(approval|clearance)",
     "ethically\\s+approved",
-    "ethical\\s+approval\\s+was\\s+(granted|obtained|received|given|secured)",
-    "ethics\\s+approval\\s+was\\s+(granted|obtained|received|given|secured)",
     "received\\s+ethical?\\s+approval",
     "approved\\s+by\\s+(the\\s+)?(ethics|irb|institutional|independent|local|review|research)",
     "approved\\s+by\\s+.{0,60}ethics\\s+(committee|board|panel|sub-?committee)",

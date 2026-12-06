@@ -23,10 +23,7 @@
 #' @examples
 #' zip_peek_cache_clear()
 zip_peek_cache_clear <- function() {
-  dir <- .zip_peek_cache_dir()
-  files <- list.files(dir, pattern = "\\.rds$", full.names = TRUE)
-  if (length(files)) unlink(files)
-  invisible(length(files))
+  .cache_rds_clear(.zip_peek_cache_dir())
 }
 
 # Root directory for cached zip listings. Defaults to
@@ -63,9 +60,7 @@ zip_peek_cache_clear <- function() {
 # which are legitimate zip_peek() return values) -- see .zip_peek_cache_put()
 # for why a failure is cached too.
 .zip_peek_cache_get <- function(url) {
-  path <- .zip_peek_cache_path(url)
-  if (!file.exists(path)) return(NULL)
-  tryCatch(readRDS(path), error = function(e) NULL)
+  .cache_rds_get(.zip_peek_cache_path(url))
 }
 
 # Write a zip_peek() result (a data.frame listing, or NULL) for one archive
@@ -77,14 +72,18 @@ zip_peek_cache_clear <- function() {
 # failures are swallowed (a caching miss is never worse than the uncached
 # behaviour).
 .zip_peek_cache_put <- function(url, value) {
+  .cache_rds_put(.zip_peek_cache_path(url), value)
+}
+
+# The cache entry for this URL, read from disk once: a list holding the
+# stored value (which can be NULL, a real result) when there is a readable
+# entry, NULL when there is none. zip_peek() and .tar_peek() asked
+# .zip_peek_cache_has() and then .zip_peek_cache_get(), which read the same
+# file twice on every hit.
+.zip_peek_cache_entry <- function(url) {
   path <- .zip_peek_cache_path(url)
-  dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
-  tmp <- sub("\\.rds$", paste0(".tmp", Sys.getpid(), ".rds"), path)
-  tryCatch({
-    saveRDS(value, tmp)
-    if (!file.rename(tmp, path)) unlink(tmp)
-  }, error = function(e) unlink(tmp))
-  invisible(value)
+  if (!file.exists(path)) return(NULL)
+  tryCatch(list(readRDS(path)), error = function(e) NULL)
 }
 
 # Whether a cache entry exists on disk for this URL -- distinguishes "cached

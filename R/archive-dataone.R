@@ -210,6 +210,12 @@ dataone_links <- function(paper) {
   NA_character_
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.dataone_info_cols <- c(
+  title = "character", doi = "character", publication_date = "character",
+  authors = "list", license = "character", files = "list")
+
 #' Retrieve info from DataONE by URL
 #'
 #' @param dataone_url a DataONE URL or DOI, or a table containing them (e.g.,
@@ -222,6 +228,8 @@ dataone_links <- function(paper) {
 #'   host's API. Off by default.
 #'
 #' @returns a data frame of information
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -236,89 +244,28 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  if (is.data.frame(dataone_url)) {
-    table <- dataone_url
-    table$dataone_url <- table[[id_col]]
-    # A caller passing dataone_links()'s own output back in (the documented,
-    # normal usage) already has dataone_host/dataone_pid columns of its
-    # own; ids below recomputes both independently, and left joining ids
-    # onto a table that already has those names produces .x/.y-suffixed
-    # duplicates instead of plain columns -- silently breaking the SECOND
-    # join further down (by = c("dataone_host", "dataone_pid")), which
-    # then errors with "must be present in the data" only when a dataset
-    # isn't found (confirmed live 2026-09-19). Dropped here so ids's own
-    # recomputed values are always what flows through, never stale/
-    # duplicated ones. Same fix applied identically across every
-    # archive-*.R file sharing this table/ids/left_join shape (dataverse,
-    # dryad, figshare, mendeley, reshare, zenodo).
-    table$dataone_host <- NULL
-    table$dataone_pid <- NULL
-  } else {
-    raw_urls <- unique(dataone_url) |> stats::na.omit()
-    table <- data.frame(dataone_url = raw_urls)
-  }
-
-  ids <- data.frame(
-    dataone_url = table$dataone_url,
-    dataone_host = .dataone_host(table$dataone_url),
-    dataone_pid = .dataone_pid(table$dataone_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$dataone_url), , drop = FALSE]
-  valid <- ids[!is.na(ids$dataone_host) & !is.na(ids$dataone_pid), , drop = FALSE] |> unique()
-  # one fetch per dataset: unique on the URL too, two URLs for one dataset
-  # fetched it twice, and the join below then gave each URL two rows (U35)
-  valid <- valid[!duplicated(valid[, c("dataone_host", "dataone_pid")]), , drop = FALSE]
-
-  if (nrow(valid) == 0) {
-    ("No valid DataONE links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "dataone_url"))
-  }
-
-  # A host that could not be resolved (a real DataONE citation this package
-  # does not have a verified host entry for -- see the file-level note in
-  # archive-dataone.R) gets no online() pre-flight of its own since there is
-  # no host to check; it simply never produces a row here.
-  if (!online("dataone.org")) {
-    stop("dataone.org seems to be offline")
-  }
-
-  paste0(
-    "Starting DataONE retrieval for ",
-    nrow(valid), " dataset",
-    ifelse(nrow(valid) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", nrow(valid))
-  for (i in seq_len(nrow(valid))) {
-    host <- valid$dataone_host[[i]]
-    pid <- valid$dataone_pid[[i]]
-    ckey <- paste(host, pid)
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("dataone", ckey) else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .dataone_info(pid, host = host, pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("dataone", ckey, id_info[[i]])
-    }
-  }
-
-  info <- do.call(dplyr::bind_rows, id_info)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "dataone_url") |>
-    dplyr::left_join(info, by = c("dataone_host", "dataone_pid"), suffix = c("", ".dataone"))
-
-  paste0("...DataONE retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  # one fetch per dataset: two URLs for one dataset fetched it twice, and the
+  # join then gave each URL two rows (U35)
+  .repo_info_table(
+    dataone_url, id_col, url_col = "dataone_url",
+    id_name = c("dataone_host", "dataone_pid"),
+    id_fun = function(urls) data.frame(.dataone_host(urls), .dataone_pid(urls)),
+    fetch = function(host, pid, pb) .dataone_info(pid, host = host, pb = pb),
+    label = "DataONE", unit = "dataset",
+    cache = cache, pb = pb, cache_host = "dataone", as_text = FALSE,
+    # A host that could not be resolved (a real DataONE citation this package
+    # does not have a verified host entry for -- see the file-level note in
+    # archive-dataone.R) gets no online() pre-flight of its own since there is
+    # no host to check; it simply never produces a row here.
+    # The hosts that are asked are checked, not dataone.org, which is none of
+    # them.
+    check = function(valid) {
+      if (!.any_host_online(valid$dataone_host)) {
+        stop(paste(unique(valid$dataone_host), collapse = ", "), " seems to be offline")
+      }
+    },
+    key = function(host, pid) paste(host, pid),
+    cols = .dataone_info_cols)
 }
 
 # One file's byte size via a HEAD request against its own object/<pid>
@@ -371,16 +318,9 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   url <- paste0("https://", host, api_base, "query/solr/?q=",
                 utils::URLencode(q, reserved = TRUE),
                 "&fl=id,fileName,size&rows=1000&wt=json")
-  rec <- tryCatch({
-    resp <- httr2::request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_timeout(30) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    # KNB labels this reply text/json, which resp_body_json() refuses by default
-    # (checked live 2026-10-31); without check_type every query counted as failed.
-    if (httr2::resp_status(resp) != 200) NULL else httr2::resp_body_json(resp, check_type = FALSE)
-  }, error = \(e) NULL)
+  # KNB labels this reply text/json, which resp_body_json() refuses by default
+  # (checked live 2026-10-31); without check_type every query counted as failed.
+  rec <- .json_get(url, plain = TRUE, timeout = 30, check_type = FALSE)
 
   docs <- rec$response$docs
   if (!is.list(docs) || length(docs) == 0) return(numeric(0))

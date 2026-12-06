@@ -172,3 +172,17 @@ test_that(".path_ancestors() gives every folder above each path", {
   expect_equal(a$i, c(1L, 1L, 4L, 4L))
   expect_equal(a$prefix, c("a", "a/b", "", "/r"))
 })
+
+test_that(".file_tree_block prints nothing after a file that was not classified", {
+  # "NA NA" was printed after every file of a table without data_type
+  files <- data.frame(repo_url = "my_study", file_name = c("a.csv", "b.R"),
+                      file_path = c("a.csv", "sub/b.R"))
+  tree <- .file_tree_block(files)[[4]]
+  expect_no_match(tree, "NA", fixed = TRUE)
+  expect_match(tree, "b\\.R\\s*\n")
+  # a classified file next to one that is not keeps what it is
+  files$data_type <- c("data", NA)
+  tree <- .file_tree_block(files)[[4]]
+  expect_match(tree, "a\\.csv\\s+\U0001F4CA data")
+  expect_no_match(tree, "NA", fixed = TRUE)
+})

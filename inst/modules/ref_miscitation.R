@@ -65,8 +65,10 @@ ref_miscitation <- function(paper, db = readRDS(system.file("databases/miscite.R
   # summary output for paperlists ----
   # one bib_id per paper and DOI: two references with the same DOI made list
   # columns with a warning (U117)
+  # (sort()[1] is the lowest bib_id; min() gave the warning "no non-missing
+  # arguments to min" for every paper that cites none of the listed papers)
   summary_table <- table |>
-    dplyr::summarise(bib_id = min(bib_id), .by = c(paper_id, doi)) |>
+    dplyr::summarise(bib_id = sort(bib_id)[1], .by = c(paper_id, doi)) |>
     tidyr::pivot_wider(
       names_from = doi, values_from = bib_id,
       names_prefix = "miscite_"

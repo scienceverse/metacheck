@@ -366,14 +366,10 @@ dspace7_links <- function(paper) {
 #   request itself failed)
 .handle_registered_url <- function(handle, api = "https://doi.org/api/handles/") {
   url <- paste0(api, utils::URLencode(handle, reserved = TRUE), "?type=URL")
-  resp <- tryCatch(
-    httr2::request(url) |>
-      httr2::req_timeout(30) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform(),
-    error = \(e) NULL)
-  if (is.null(resp)) return(list(url = NA_character_, ok = FALSE))
-  body <- tryCatch(httr2::resp_body_json(resp, check_type = FALSE), error = \(e) NULL)
+  # NULL when the request failed or the answer could not be read: no code,
+  # so `ok` is FALSE below
+  body <- .json_get(url, get = "body", plain = TRUE, timeout = 30, accept = FALSE,
+                    check_type = FALSE)
   code <- body$responseCode %||% NA
   if (identical(as.integer(code), 1L)) {
     vals <- Filter(\(v) identical(v$type, "URL"), body$values %||% list())
@@ -446,14 +442,7 @@ dspace7_links <- function(paper) {
 # relative to the installation's /server/api; `url` instead takes a full
 # address, for following a `_links.next` page link as given.
 .dspace7_rest <- function(path, host, url = paste0("https://", host, "/server/api", path)) {
-  tryCatch({
-    resp <- .mc_request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
-    if (httr2::resp_status(resp) != 200) return(NULL)
-    httr2::resp_body_json(resp)
-  }, error = \(e) NULL)
+  .json_get(url)
 }
 
 # The uuid of the item a handle names, from /pid/find without following its
@@ -468,13 +457,7 @@ dspace7_links <- function(paper) {
 .dspace7_find_uuid <- function(host, handle) {
   url <- paste0("https://", host, "/server/api/pid/find?id=",
                 utils::URLencode(handle, reserved = TRUE))
-  resp <- tryCatch(
-    .mc_request(url) |>
-      httr2::req_headers(Accept = "application/json") |>
-      httr2::req_options(followlocation = FALSE) |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform(),
-    error = \(e) NULL)
+  resp <- .json_get(url, get = "response", follow = FALSE)
   if (is.null(resp)) return(NA_character_)
 
   status <- httr2::resp_status(resp)
@@ -577,20 +560,7 @@ dspace7_links <- function(paper) {
   obj$dspace7_uuid <- item$uuid
 
   md <- item$metadata %||% list()
-  md_val <- function(keys) {
-    for (key in keys) {
-      entries <- md[[key]]
-      if (!is.null(entries) && length(entries) > 0) {
-        # %empty_or% (not %||%) because m$value can come back as a
-        # length-zero value rather than NULL; vapply(..., character(1))
-        # requires exactly length 1 from every call.
-        vals <- vapply(entries, \(m) m$value %empty_or% NA_character_, character(1))
-        vals <- vals[!is.na(vals)]
-        if (length(vals) > 0) return(paste(vals, collapse = "; "))
-      }
-    }
-    NA_character_
-  }
+  md_val <- function(keys) .dspace_md_val(md, keys)
 
   # %empty_or% (not %||%) because a field can come back as a length-zero
   # value rather than NULL; %||% letting that through would break the $<-
@@ -598,7 +568,12 @@ dspace7_links <- function(paper) {
   obj$title           <- item$name %empty_or% md_val("dc.title")
   obj$authors          <- md_val("dc.contributor.author")
   obj$doi              <- md_val(c("dc.identifier.doi"))
-  obj$license           <- md_val(c("dc.rights", "dc.rights.uri", "dc.rights.license"))
+  # dc.rights first, as before; but a word for the level of access
+  # ("openAccess") is no licence, as for DSpace 6 (see .psycharchives_info()),
+  # so the licence is then looked for in dc.rights.uri and dc.rights.license
+  rights <- md_val("dc.rights")
+  obj$license           <- if (!is.na(rights) && !.dspace_access_word(rights)) rights else
+    md_val(c("dc.rights.uri", "dc.rights.license"))
   obj$publication_date <- md_val(c("dc.date.issued", "dc.date.available"))
   obj$updated_date      <- item$lastModified %empty_or% NA_character_
   # what the item is (dc.type: "Dataset", "Article", "Doctoral thesis", ...):
@@ -663,87 +638,24 @@ dspace7_links <- function(paper) {
 #' }
 #' }
 dspace7_file_download <- function(dspace7_url, pb = NULL) {
+  # no link: nothing to list (the function stopped with "subscript out of
+  # bounds")
+  if (length(dspace7_url) == 0) return(NULL)
+
   if (is.null(pb)) {
     pb <- pb(NA, "(:spin) :what")
     on.exit(pb$terminate())
   }
 
-  if (length(dspace7_url) > 1) {
-    unique_urls <- unique(dspace7_url) |> setdiff(NA)
-
-    file_lists <- lapply(unique_urls, dspace7_file_download, pb = pb)
-    info <- do.call(dplyr::bind_rows, file_lists)
-    # every link failed: NULL, as for one failed link; the join below stopped
-    # on a table without columns ("Join columns in `y` must be present", U43)
-    if (nrow(info) == 0) return(NULL)
-    orig <- data.frame(dspace7_url = dspace7_url)
-    df <- dplyr::left_join(orig, info, by = "dspace7_url")
-
-    # doi/license carried as attributes rather than columns, mirroring
-    # psycharchives_file_download()'s identical pattern for legacy DSpace --
-    # see the comment there for why (keeps the file frame file-only while the
-    # caller, repo_check.R, can still surface them in repo_metadata).
-    license <- unlist(lapply(file_lists, \(x) attr(x, "license")))
-    attr(df, "license") <- license
-    doi <- unlist(lapply(file_lists, \(x) attr(x, "doi")))
-    attr(df, "doi") <- doi
-    attr(df, "record_type") <- unlist(lapply(file_lists, \(x) attr(x, "record_type")))
-
-    return(df)
+  info_of <- function(url) {
+    parsed <- .dspace7_parse(url)
+    host <- parsed$host[[1]]
+    if (is.na(host)) return(NULL)
+    .dspace7_info(host, uuid = parsed$uuid[[1]], handle = parsed$handle[[1]], pb = pb)
   }
-
-  paste0("* Listing files from ", dspace7_url, "...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  parsed <- .dspace7_parse(dspace7_url)
-  host <- parsed$host[[1]]
-  if (is.na(host)) return(NULL)
-
-  info <- .dspace7_info(host, uuid = parsed$uuid[[1]], handle = parsed$handle[[1]], pb = pb)
-  if ("error" %in% names(info)) return(NULL)
-
-  # license/doi carried as attributes rather than columns -- reuses the
-  # metadata .dspace7_info() already fetched, same mechanism
-  # psycharchives_file_download() uses for legacy DSpace's rights/doi.
-  license <- stats::setNames(info$license %||% NA_character_, dspace7_url)
-  doi <- stats::setNames(info$doi %||% NA_character_, dspace7_url)
-  # dc.type, so repo_check can tell a publication from a deposit (#637)
-  record_type <- stats::setNames(info$record_type %||% NA_character_, dspace7_url)
-
-  file_list <- info$files[[1]]
-  if (is.null(file_list) || nrow(file_list) == 0) {
-    paste0("- ", dspace7_url, " contained no files") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    empty <- data.frame(
-      dspace7_url = character(0), name = character(0), file_url = character(0),
-      file_location = character(0), size = numeric(0), isdir = logical(0),
-      ext = character(0), type = character(0)
-    )
-    attr(empty, "license") <- license
-    attr(empty, "doi") <- doi
-    attr(empty, "record_type") <- record_type
-    return(empty)
-  }
-
-  df <- data.frame(
-    dspace7_url = rep(dspace7_url, nrow(file_list)),
-    name = file_list$name,
-    file_url = file_list$retrieve,
-    file_location = NA_character_,
-    size = file_list$size,
-    isdir = FALSE
-  )
-
-  df$ext <- strsplit(df$name, "\\.") |>
-    sapply(\(x) if (length(x) < 2) "" else x[[length(x)]]) |>
-    tolower()
-  df <- dplyr::left_join(df, metacheck::file_types, by = "ext")
-
-  attr(df, "license") <- license
-  attr(df, "doi") <- doi
-  attr(df, "record_type") <- record_type
-
-  df
+  # doi, licence and type of record are carried as attributes, the same way
+  # psycharchives_file_download() does, so repo_check can read them without a
+  # new request
+  .dspace_file_listing(dspace7_url, "dspace7_url", info_of, pb = pb, say_empty = TRUE,
+                       fields = c(license = "license", doi = "doi", record_type = "record_type"))
 }

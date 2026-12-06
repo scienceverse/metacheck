@@ -27,6 +27,19 @@ aspredicted_links <- function(paper) {
   dplyr::bind_rows(found, in_text)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.aspredicted_info_cols <- c(
+  title = "character", AP_title = "character", AP_authors = "character",
+  AP_created = "character", AP_data = "character",
+  AP_hypotheses = "character", AP_key_dv = "character",
+  AP_conditions = "character", AP_analyses = "character",
+  AP_outliers = "character", AP_secondary = "character",
+  AP_sample_size = "character", AP_anything_else = "character",
+  AP_version = "character", AP_registered = "character",
+  AP_anonymous = "logical", AP_number = "character", AP_status = "character",
+  AP_authors_count = "integer", AP_bundle = "character")
+
 #' Retrieve info from AsPredicted by URL
 #'
 #' With a ResearchBox API key set (see [rbox_token()]), each preregistration
@@ -59,8 +72,15 @@ aspredicted_links <- function(paper) {
 #' @param cache if `TRUE`, reuse a previously cached result for a
 #'   preregistration already looked up (see [repo_info_cache_clear()])
 #'   instead of asking again. Off by default.
+#' @param pb a progress bar passed from another function. When one is given,
+#'   the progress texts are shown on it; without one they are messages
 #'
-#' @returns a data frame of information
+#' @returns a data frame of information; the column `error` gives the
+#'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
+#'   functions; `AP_title` holds the same values, is kept for now and will be
+#'   removed
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -68,37 +88,29 @@ aspredicted_links <- function(paper) {
 #'   aspredicted_info("https://aspredicted.org/blind.php?x=nq4xa3")
 #' }
 #' }
-aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
+aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE, pb = NULL) {
   # aspredicted.org is only needed when its pages are read
   if (!nzchar(rbox_token()) && !online("aspredicted.org")) {
     stop("AsPredicted.org seems to be offline")
   }
 
-  # handle list of links
-  if (is.data.frame(ap_url)) {
-    table <- ap_url
-    id_col_name <- colnames(table[id_col])
-    raw_urls <- table[[id_col]]
-  } else {
-    id_col_name <- "ap_url"
-    raw_urls <- unique(ap_url) |> stats::na.omit()
-    table <- data.frame(ap_url = raw_urls)
+  # the progress texts go to the caller's progress bar when one is given
+  # (as in the other *_info() functions) and are messages otherwise
+  say <- function(...) {
+    if (is.null(pb)) message(...) else pb$tick(0, tokens = list(what = paste0(...)))
   }
 
-  # remove blank, missing, duplicate, or invalid IDs
-  ids <- data.frame(
-    ap_url = raw_urls
-  )
-  ids <- ids[!is.na(ids$ap_url), , drop = FALSE] |> unique()
-  valid_ids <- unique(ids$ap_url)
+  # a vector or a table of links (.info_links_input())
+  input <- .info_links_input(ap_url, id_col, "ap_url")
+  valid_ids <- input$valid
 
   if (length(valid_ids) == 0) {
-    message("No valid AsPredicted links")
-    return(table)
+    say("No valid AsPredicted links")
+    return(input$table)
   }
 
   # iterate over valid IDs
-  message(
+  say(
     "Starting AsPredicted retrieval for ",
     length(valid_ids), " file",
     ifelse(length(valid_ids) == 1, "", "s"), "..."
@@ -120,7 +132,8 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
       id_info[[i]] <- cached
       next
     }
-    ap <- .aspredicted_info(u, page = !captcha)
+    ap <- if (is.null(pb)) .aspredicted_info(u, page = !captcha) else
+      .aspredicted_info(u, page = !captcha, pb = pb)
     if (grepl("captcha", ap$error %||% "", fixed = TRUE)) captcha <- TRUE
     if (identical(attr(ap, "route"), "page")) Sys.sleep(wait)
     attr(ap, "route") <- NULL
@@ -129,18 +142,15 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
     id_info[[i]] <- ap
   }
 
-  info <- id_info |>
-    do.call(dplyr::bind_rows, args = _) |>
-    dplyr::left_join(ids, by = "ap_url")
+  # the records joined to the links as given, so repeated links and the
+  # other columns of a table come back
+  # (`error` is always a column: NA for a record that was read)
+  # and the title is in `title`, also for a record stored with `AP_title` only
+  info <- .info_title_col(.info_error_col(do.call(dplyr::bind_rows, id_info)), "AP_title") |>
+    .info_same_columns(.aspredicted_info_cols)
+  data <- .info_links_join(input, info, "ap_url", ".ap")
 
-  # reduplicate and add original table info
-  by <- stats::setNames("ap_url", id_col_name)
-  data <- dplyr::left_join(table, info,
-    by = by,
-    suffix = c("", ".ap")
-  )
-
-  message("...AsPredicted retrieval complete!")
+  say("...AsPredicted retrieval complete!")
 
   return(data)
 }
@@ -171,12 +181,17 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
 #' @param ap_url an AsPredicted URL
 #' @param page if `FALSE`, the web page is not read when the API fails (after
 #'   AsPredicted asked for a captcha)
+#' @param pb a progress bar passed from another function; the progress texts
+#'   are shown on it when given, and are messages otherwise
 #'
 #' @returns a data frame of information; attribute `route` is `"api"` or
 #'   `"page"` when that was asked
 #' @keywords internal
-.aspredicted_info <- function(ap_url, page = TRUE) {
-  message("* Retrieving info from ", ap_url, "...")
+.aspredicted_info <- function(ap_url, page = TRUE, pb = NULL) {
+  say <- function(...) {
+    if (is.null(pb)) message(...) else pb$tick(0, tokens = list(what = paste0(...)))
+  }
+  say("* Retrieving info from ", ap_url, "...")
 
   path <- .ap_path(ap_url)
   if (is.na(path) || !nzchar(path)) {
@@ -191,8 +206,8 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
     info <- .aspredicted_info_api(ap_url)
     if (is.null(info$error)) return(structure(info, route = "api"))
     api_error <- info$error
-    message("- ResearchBox API: ", api_error,
-            if (page) "; reading the web page instead")
+    say("- ResearchBox API: ", api_error,
+        if (page) "; reading the web page instead")
   }
 
   if (!page) {
@@ -343,7 +358,9 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
   # "" and null are how the API reports a field it does not have
   field <- \(x) if (is.null(x) || length(x) != 1 || is.na(x) || !nzchar(x)) NA_character_ else as.character(x)
 
-  obj$AP_title <- field(b$title)
+  # `title` as in the other *_info() functions; `AP_title` is kept for now
+  obj$title <- field(b$title)
+  obj$AP_title <- obj$title
   n_authors <- if (is.null(b$authors_count)) NA_integer_ else as.integer(b$authors_count)
   authors <- b$authors
   obj$AP_authors <- if (isTRUE(b$anonymous)) {
@@ -407,15 +424,8 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
   )
 
   resp <- .mc_request(ap_url) |>
-    httr2::req_headers(
-      Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-      `User-Agent` = paste(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        "AppleWebKit/537.36 (KHTML, like Gecko)",
-        "Chrome/137.0.0.0 Safari/537.36",
-        "scienceverse/metacheck"
-      )
-    ) |>
+    # the headers of a browser, the same as for ResearchBox (.rbox_headers())
+    httr2::req_headers(!!!.rbox_headers()) |>
     # without req_error(), an HTTP error status raised before the status check
     # below and stopped prereg_check (U54); a failed connection did too
     httr2::req_error(is_error = \(resp) FALSE)
@@ -446,8 +456,10 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE) {
     return(obj)
   }
 
-  obj$AP_title <- .xml_first(html, "//h3 //b //i") |>
+  # `title` as in the other *_info() functions; `AP_title` is kept for now
+  obj$title <- .xml_first(html, "//h3 //b //i") |>
     xml2::xml_text()
+  obj$AP_title <- obj$title
 
   # Section headings, in the wording of version 2.00 and, where it differs,
   # of version 1.05 (question 6, and the examples under question 8)

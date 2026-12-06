@@ -117,7 +117,10 @@ ldbase_links <- function(paper) {
 #'   (the resolved page), `ldbase_type`, `title`, `doi`, `license` (the
 #'   licence of the item, or every distinct licence of a project's items
 #'   joined by "; "), a list-column `files` (a data frame per link with
-#'   `file_name`, `file_path`, `file_url`, `item_type`, `item_url`) and
+#'   `file_name`, `file_path`, `file_url`, `item_type`, `item_url`),
+#'   `files_incomplete` (`TRUE` when the page of one or more items of a
+#'   project could not be read, so their files are missing from `files`;
+#'   absent for a link that could not be listed at all) and
 #'   `error` (NA, or why the link could not be listed)
 #' @export
 #' @examples
@@ -160,7 +163,10 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
       d$files <- list(NULL)
       d
     })
-    if (isTRUE(cache) && .repo_info_ok(res)) .repo_info_cache_put("ldbase", u, res)
+    # an incomplete listing is not stored: a stored copy would be given again
+    # on every later run (as dryad_info())
+    if (isTRUE(cache) && .repo_info_ok(res) && !isTRUE(res$files_incomplete))
+      .repo_info_cache_put("ldbase", u, res)
     res
   })
 
@@ -208,21 +214,35 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
   # A project lists every item in its hierarchy, each read from its own page;
   # a single item is its own (already fetched) page.
   items <- if (identical(obj$ldbase_type, "projects")) .ldbase_project_items(html) else page
+  unread <- 0L
   files <- lapply(items, function(item) {
     item_html <- if (identical(item, page)) html else .ldbase_get(item)
-    if (is.null(item_html)) return(NULL)
+    if (is.null(item_html)) {
+      unread <<- unread + 1L
+      return(NULL)
+    }
     f <- .ldbase_item_files(item_html, item)
     if (!nrow(f)) return(NULL)
     f$license <- .ldbase_page_meta(item_html)$license
     if (identical(obj$ldbase_type, "projects")) {
       # Each item's files in a folder named after the item, as in LDbase's
       # own project zip, so files of different items do not collide.
-      folder <- gsub("[/\\\\:*?\"<>|]+", "_", .ldbase_page_meta(item_html)$title %||% basename(item))
+      # the title is NA, never NULL, when the page gives none
+      item_title <- .ldbase_page_meta(item_html)$title
+      if (is.na(item_title)) item_title <- basename(item)
+      folder <- gsub("[/\\\\:*?\"<>|]+", "_", item_title)
       f$file_path <- paste0(trimws(folder), "/", f$file_name)
     }
     f
   })
   files <- dplyr::bind_rows(files)
+  # An item page that could not be read leaves its files out of the listing:
+  # the row says so, and ldbase_info() does not store it for later runs.
+  obj$files_incomplete <- unread > 0
+  if (unread > 0) {
+    warning(sprintf("LDbase: %d of %d items of %s could not be read, so this listing is incomplete.",
+                    unread, length(items), page), call. = FALSE)
+  }
   if (nrow(files)) {
     lic <- unique(stats::na.omit(files$license))
     obj$license <- if (length(lic)) paste(lic, collapse = "; ") else NA_character_

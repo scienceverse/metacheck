@@ -1,7 +1,7 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.5.1.15
-Date: 2026-11-06
+Version: 0.5.2.1
+Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
            family = "DeBruine",
@@ -70,6 +70,8 @@ Suggests:
     processx,
     remotes,
     rmarkdown,
+    sf,
+    archive,
     testthat (>= 3.0.0),
     rstudioapi,
     withr,
@@ -81,7 +83,11 @@ Suggests:
     zip,
     digest,
     jsonvalidate,
-    BiocManager
+    BiocManager,
+    logger,
+    plumber,
+    uuid,
+    webutils
 Config/testthat/edition: 3
 Config/testthat/parallel: false
 Imports: 

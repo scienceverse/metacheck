@@ -80,6 +80,15 @@
     for (id in todo) {
       url <- sprintf("%s/nodes/%s/children/", osf_api, id)
       kids <- tryCatch(osf_get_all_pages(url), error = \(e) NULL)
+      # a listing that failed is not the same as "no components": say that
+      # this branch is not downloaded
+      if (!is.null(attr(kids, "osf_error"))) {
+        warning("The OSF did not list the components of ", id, " (",
+                attr(kids, "osf_error"),
+                "); anything below it is not downloaded. Run again.",
+                call. = FALSE)
+        next
+      }
       if (is.null(kids) || !is.data.frame(kids) || nrow(kids) == 0) next
       found <- dplyr::bind_rows(found, data.frame(
         osf_id = kids$id,
@@ -148,7 +157,11 @@
       more <- lapply(stats::na.omit(info$files), \(u) {
         tryCatch(osf_get_all_pages(u), error = \(e) NULL)
       })
-      more <- more[!vapply(more, is.null, logical(1))]
+      # a refused folder comes back as an empty list marked "osf_error", which
+      # is not a listing to read
+      more <- more[!vapply(more, function(m) {
+        is.null(m) || !is.null(attr(m, "osf_error"))
+      }, logical(1))]
       if (length(more) == 0) break
       parsed <- lapply(more, .osf_parse_response) |> dplyr::bind_rows()
       if (nrow(parsed) == 0) break

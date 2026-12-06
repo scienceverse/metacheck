@@ -43,10 +43,6 @@ zenodo_links <- function(paper) {
     unique()
 }
 
-.invenio_host_regex <- function() {
-  paste(gsub("\\.", "\\\\.", .invenio_hosts()), collapse = "|")
-}
-
 #' Find Invenio Repository Links in Papers
 #'
 #' Get all links to records on Zenodo (see [zenodo_links()]) and on the other
@@ -245,85 +241,10 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  # handle list of links
-  if (is.data.frame(zenodo_url)) {
-    table <- zenodo_url
-    table$zenodo_url <- table[[id_col]]
-    # A caller passing zenodo_links()'s own output back in (the documented,
-    # normal usage) already has a zenodo_id column of its own; ids below
-    # recomputes it independently, and left joining ids onto a table that
-    # already has that name produces zenodo_id.x/.y suffixes instead of a
-    # plain zenodo_id column -- silently breaking the SECOND join further
-    # down (by = "zenodo_id"), which then errors with "must be present in
-    # the data" only on a dataset that isn't found (the valid_ids == 0
-    # early-return path never reaches that second join, which is why this
-    # went unnoticed: the crash needs an unfound dataset to surface, not
-    # just an already-parsed table). Dropped here so ids's own recomputed
-    # values are always what flows through, not stale/duplicated ones.
-    table$zenodo_id <- NULL
-  } else {
-    # as.character() BEFORE data.frame(), not after. Given a list of urls -- a
-    # list-column `repo_url` arriving here from repo_check(), say --
-    # data.frame(zenodo_url = <list>) does not create a `zenodo_url` column at
-    # all: it creates one column per list element, named after their values,
-    # and leaves `table$zenodo_url` NULL for everything below to trip over.
-    # Coercing first makes the column exist whatever shape arrives.
-    raw_urls <- unique(as.character(zenodo_url))
-    raw_urls <- raw_urls[!is.na(raw_urls)]
-    table <- data.frame(zenodo_url = raw_urls, stringsAsFactors = FALSE)
-  }
-
-  ids <- data.frame(
-    zenodo_url = table$zenodo_url,
-    zenodo_id = .zenodo_id(table$zenodo_url)
-  ) |>
-    unique()
-  ids <- ids[!is.na(ids$zenodo_url), , drop = FALSE]
-  valid_ids <- unique(stats::na.omit(ids$zenodo_id))
-
-  if (length(valid_ids) == 0) {
-    ("No valid Zenodo links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(dplyr::left_join(table, ids, by = "zenodo_url"))
-  }
-
-  # iterate over valid IDs
-  paste0(
-    "Starting Zenodo retrieval for ",
-    length(valid_ids), " file",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_ids))
-  i <- 0
-  while (i < length(valid_ids)) {
-    i <- i + 1
-    zid <- valid_ids[[i]]
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("zenodo", zid, need = "related") else NULL
-    if (!is.null(cached)) {
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .zenodo_info(zid, pb = pb)
-      if (isTRUE(cache) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("zenodo", zid, id_info[[i]])
-    }
-  }
-
-  info <- id_info |>
-    do.call(dplyr::bind_rows, args = _)
-
-  data <- table |>
-    dplyr::left_join(ids, by = "zenodo_url") |>
-    dplyr::left_join(info, by = "zenodo_id", suffix = c("", ".zenodo"))
-
-  paste0("...Zenodo retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  .repo_info_table(zenodo_url, id_col, url_col = "zenodo_url", id_name = "zenodo_id",
+                   id_fun = .zenodo_id, fetch = .zenodo_info, label = "Zenodo",
+                   unit = "file", cache = cache, pb = pb, cache_host = "zenodo",
+                   need = "related")
 }
 
 # The frame .zenodo_info() returns for a record it could not read, with the
@@ -733,8 +654,10 @@ zenodo_file_download <- function(zenodo_id,
       unpacked <- .unzip_all(zip_path, extract_dir)
       if (!is.null(unpacked) && nrow(unpacked) > 0) {
         for (i in seq_len(n)) {
-          src <- file.path(extract_dir, files$key[[i]])
-          if (file.exists(src) && file.size(src) > 0) {
+          # where .unzip_all() wrote it: under another name when its own is
+          # not allowed on every system (#752)
+          src <- unpacked$path[match(files$key[[i]], unpacked$name)]
+          if (!is.na(src) && file.exists(src) && file.size(src) > 0) {
             file.copy(src, file.path(temppath, files$id[[i]]))
             files$downloaded[i] <- TRUE
           }
@@ -773,10 +696,10 @@ zenodo_file_download <- function(zenodo_id,
           list(what = _) |>
           pb$tick(0, tokens = _)
         got <- tryCatch(
-          .zenodo_zip_members(files$self[[i]], dest = download_to,
-                              keep_types = unzip_types,
-                              max_file_size = max_file_size,
-                              size = files$size[[i]]),
+          .archive_zip_members(files$self[[i]], dest = download_to,
+                               keep_types = unzip_types,
+                               max_file_size = max_file_size,
+                               size = files$size[[i]]),
           error = \(e) NULL)
         if (!is.null(got)) {
           # A readable archive with nothing wanted inside is a success with zero
@@ -853,7 +776,7 @@ zenodo_file_download <- function(zenodo_id,
   }
 
   # --- verify what actually reached the disk ----
-  files <- .zenodo_verify_downloads(files, download_to)
+  files <- .archive_verify_downloads(files, download_to)
 
   n_missing <- sum(!files$downloaded & !omit)   # omitted files were never meant to arrive
   if (n_missing > 0) {
@@ -876,135 +799,3 @@ zenodo_file_download <- function(zenodo_id,
   invisible(files)
 }
 
-#' Fetch selected files out of a .zip in a Zenodo record without downloading it
-#'
-#' A zip published on Zenodo is often mostly material a reader does not need:
-#' stimuli, images, or videos alongside the few data files. Zenodo serves its
-#' per-file URLs with byte-range support, and every member of a zip is
-#' compressed on its own, so individual members can be pulled out of the archive
-#' while the rest is never transferred (see `.zip_member_fetch()`). Verified
-#' 2026-08-13 on record 13384475: one 2.06 MB member out of a 129.8 MB archive
-#' in about half a second.
-#'
-#' This is not possible for every archive. `.7z`, `.rar` and `.tar.gz` compress
-#' all their files as one stream, so nothing inside can be read without
-#' decompressing everything before it, and Zenodo's own whole-record
-#' `files-archive` endpoint ignores range requests entirely. Both cases fall
-#' back to downloading the archive whole.
-#'
-#' @param url the zip's `self` download URL in the record
-#' @param dest directory to write the extracted members into
-#' @param keep_types file categories worth extracting, as
-#'   [data_classify_files()] names them; the default keeps data and
-#'   documentation and skips materials, matching [zip_decision()]
-#' @param max_file_size largest member to extract (in MB), applied per member
-#'   exactly as the record-level cap is applied per file
-#' @param size the zip's size in bytes as the record lists it, or `NULL`.
-#'   Passed on to [zip_peek()] so it does not have to send a `HEAD` request to
-#'   learn a size the record listing already gave.
-#'
-#' @returns a data frame with one row per extracted member (`name`, `path`,
-#'   `size`, `ok`), or `NULL` when the archive could not be listed and the
-#'   caller should download it whole instead
-#' @keywords internal
-.zenodo_zip_members <- function(url, dest,
-                                keep_types = c("data", "documentation"),
-                                max_file_size = 100, size = NULL) {
-  listing <- tryCatch(zip_peek(url, size = size), error = \(e) NULL)
-  if (is.null(listing) || nrow(listing) == 0) return(NULL)
-
-  types <- data_classify_files(basename(listing$name))
-  keep <- types %in% keep_types
-
-  # A member whose size is unknown (NA, as Zip64 entries are) is not extracted:
-  # the size cap cannot be applied to it and its bytes cannot be located.
-  if (!is.null(max_file_size) && is.finite(max_file_size) && max_file_size > 0)
-    keep <- keep & !is.na(listing$size) &
-      listing$size <= max_file_size * 1024 * 1024
-
-  if (!any(keep)) return(listing[0, c("name", "size"), drop = FALSE])
-
-  .zip_fetch_members(url, names = listing$name[keep], dest = dest)
-}
-
-#' Check downloaded Zenodo files against the file system
-#'
-#' Confirms that every file the download planned to save is present, is the
-#' size Zenodo reported, and matches the checksum Zenodo published for it.
-#'
-#' Up to this point `downloaded` records only that the transfer step ran. A
-#' request that failed, a copy that did not happen, or a truncated write all
-#' leave a row marked TRUE with nothing usable on disk. That matters most when
-#' archiving a whole record unattended, where nobody is watching each file.
-#'
-#' Zenodo publishes an MD5 checksum per file, which catches corruption that a
-#' size comparison cannot -- a file can be the right length and still be wrong.
-#' Hashing uses `tools::md5sum()` from base R, as `import-grobid.R` and
-#' `llm-cache.R` already do, so this adds no dependency. Only files Zenodo gave
-#' an `md5:` value for are hashed; for anything else the size check stands on
-#' its own.
-#'
-#' A row whose `extracted` count is set is exempt from both checks. Zenodo's
-#' size and MD5 describe the zip as published, and that zip was deliberately
-#' never downloaded -- only chosen members were. Measured against those values
-#' every such row would look truncated. The members carry their own integrity
-#' check instead: each is verified against the CRC32 stored in the archive's
-#' central directory as it is extracted, in `.zip_member_fetch()`.
-#'
-#' @param files the file table being built, with `path`, `size`, `checksum`,
-#'   and `downloaded` columns, and optionally `extracted`
-#' @param download_to the folder the record was saved in
-#'
-#' @returns `files` with `downloaded` corrected against the file system, plus
-#'   `size_on_disk` and `checksum_ok` columns
-#' @keywords internal
-.zenodo_verify_downloads <- function(files, download_to) {
-  if (is.null(files) || nrow(files) == 0) return(files)
-
-  # Rows whose members were extracted rather than whose file was downloaded.
-  unzipped <- if ("extracted" %in% names(files)) !is.na(files$extracted)
-              else rep(FALSE, nrow(files))
-
-  files$size_on_disk <- NA_real_
-  files$checksum_ok <- NA
-
-  if (!"path" %in% names(files)) {
-    files$downloaded <- FALSE
-    return(files)
-  }
-
-  has_path <- !is.na(files$path)
-  full <- rep(NA_character_, nrow(files))
-  full[has_path] <- file.path(download_to, files$path[has_path])
-
-  on_disk <- rep(FALSE, nrow(files))
-  on_disk[has_path] <- file.exists(full[has_path]) & !dir.exists(full[has_path])
-  files$size_on_disk[on_disk] <- file.size(full[on_disk])
-
-  ok <- on_disk & !is.na(files$size_on_disk)
-
-  # Size: a file present at the wrong length is worse than an absent one,
-  # because it looks complete to everything downstream.
-  expected <- suppressWarnings(as.numeric(files$size %||% rep(NA_real_, nrow(files))))
-  ok <- ok & (is.na(expected) | files$size_on_disk == expected) %in% TRUE
-
-  # Checksum: only for files that survived the checks above, since hashing is
-  # the expensive part and there is no point hashing a file that is missing.
-  md5 <- sub("^md5:", "", files$checksum %||% rep(NA_character_, nrow(files)))
-  to_hash <- which(ok & !is.na(md5) &
-                     grepl("^[0-9a-f]{32}$", md5, ignore.case = TRUE))
-  for (i in to_hash) {
-    got <- tryCatch(unname(tools::md5sum(full[[i]])), error = \(e) NA_character_)
-    files$checksum_ok[[i]] <- identical(tolower(got), tolower(md5[[i]]))
-  }
-  ok <- ok & !(files$checksum_ok %in% FALSE)
-
-  files$downloaded <- ok & files$downloaded %in% TRUE
-
-  # Restore the unzipped rows, which every check above necessarily failed: they
-  # have no `path`, because the archive itself was never written to disk. Their
-  # members were CRC-checked individually during extraction, so the row stands
-  # as the extraction left it.
-  if (any(unzipped)) files$downloaded[unzipped] <- TRUE
-  files
-}

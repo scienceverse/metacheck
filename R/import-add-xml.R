@@ -84,10 +84,13 @@ add_xml <- function(paper, xml) {
   if (.is_paper(extra)) extra <- list(extra)
   extra_ids <- sub("~[0-9]+$", "", vapply(extra, \(e) as.character(e$paper_id)[1], ""))
 
+  # every paper has a `complement` table, also when nothing could be used
+  # (another article, a file read() could not read, no paper with its id)
   if (single) {
     for (j in seq_along(extra)) paper <- .complement_paper(paper, extra[[j]], files[j])
-    return(paper)
+    return(.complement_table(paper))
   }
+  for (i in seq_along(paper)) paper[[i]] <- .complement_table(paper[[i]])
 
   ids <- vapply(paper, \(p) as.character(p$paper_id)[1], "")
   used <- extra_ids %in% ids
@@ -98,6 +101,23 @@ add_xml <- function(paper, xml) {
     i <- match(extra_ids[[j]], ids)
     paper[[i]] <- .complement_paper(paper[[i]], extra[[j]], files[j])
   }
+  paper
+}
+
+#' An empty `complement` table
+#' @returns a data frame with the columns table, id, column and file
+#' @noRd
+.complement_log <- function() {
+  data.frame(table = character(0), id = integer(0),
+             column = character(0), file = character(0))
+}
+
+#' The paper with its `complement` table, empty when it has none yet
+#' @param paper a paper object
+#' @returns the paper
+#' @noRd
+.complement_table <- function(paper) {
+  if (!is.data.frame(paper$complement)) paper$complement <- .complement_log()
   paper
 }
 
@@ -196,8 +216,7 @@ add_xml <- function(paper, xml) {
   if (is.null(file) || is.na(file)) file <- as.character(extra$info$file_name %||% NA)[1]
   if (is.na(file)) file <- as.character(extra$paper_id)[1]
   file <- gsub("\\", "/", file, fixed = TRUE)
-  log <- data.frame(table = character(0), id = integer(0),
-                    column = character(0), file = character(0))
+  log <- .complement_log()
   note <- function(table, id, column) {
     if (!length(id)) return()
     log <<- rbind(log, data.frame(table = table, id = as.integer(id),

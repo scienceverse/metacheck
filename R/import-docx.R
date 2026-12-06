@@ -3,8 +3,8 @@
 # Unlike R/import-office.R's `.word_to_bibr12()` (a single-file XML
 # package, already flattened), a real .docx is unzipped first (see
 # R/import-docx-unzip.R); the body is read into blocks with
-# R/import-office.R's own `.word_blocks()`/`.word_inline()`, plus merged
-# table cells and figure captions `.word_blocks()` does not read (see
+# R/import-office.R's own `.word_blocks()`/`.word_inline()`, plus
+# figure captions `.word_blocks()` does not read (see
 # R/import-docx-sections.R); the reference list is read from whichever
 # citation manager wrote the document (Zotero, Mendeley, EndNote, or
 # Word's own "Manage Sources"), structurally rather than as flattened
@@ -39,14 +39,9 @@
 
   # the rendered bibliography's lines, for the fallback reference parser,
   # read before the body is stripped of them
-  bib_lines <- character(0)
   ps <- .xml_all(body, "./p")
-  starts <- vapply(ps, .docx_starts_bibliography, logical(1))
-  if (any(starts)) {
-    from <- which(starts)[1]
-    bib_lines <- vapply(ps[from:length(ps)], \(p) .tei_squish(.word_inline(p, links)), character(1))
-    bib_lines <- bib_lines[nzchar(bib_lines)]
-  }
+  bib_lines <- vapply(ps[.docx_bibliography_rows(ps)], \(p) .tei_squish(.word_inline(p, links)), character(1))
+  bib_lines <- bib_lines[nzchar(bib_lines)]
 
   body_stripped <- .docx_strip_bibliography(body)
   blocks <- .docx_body_blocks(body_stripped, styles, outline, links, caption_style_id,
