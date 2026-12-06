@@ -23,13 +23,17 @@ repo_cache_archive(
 \value{
 a data.frame with one row per repository, invisibly: \code{repo},
 \code{files}, \code{stored}, \code{bytes} (all files), \code{bytes_stored} (the stored files
-as they are in the cache) and \code{bytes_archive}
+as they are in the cache), \code{bytes_archive} and \code{error} (the message of a
+repository that could not be archived, NA for the others; such a
+repository is also warned about and gets no archive folder)
 }
 \description{
 Runs \code{\link[=repo_archive_pack]{repo_archive_pack()}} for every repository folder of the cache and
 writes one archive folder per repository under \code{archive_dir}. The cache is
-only read. A repository that already has an archive is skipped, so a run
-that was stopped can be started again.
+only read. A repository that already has an archive is skipped, and one
+whose archive has no list of contents is archived anew, so a run that was
+stopped can be started again. A repository that cannot be archived is
+reported and the run goes on.
 }
 \examples{
 cache <- file.path(tempdir(), "cache_example")

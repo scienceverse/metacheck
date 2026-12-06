@@ -281,7 +281,7 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
   if (is.data.frame(contents) && nrow(contents)) {
     files <- data.frame(path = contents$path, size = contents$size,
                         sha256 = as.character(contents$sha256 %||% rep(NA_character_, nrow(contents))))
-    own <- !grepl("^(installed software|not for a repository|archive:)", contents$reason %||% "")
+    own <- !grepl("^(installed software|not for a repository|archive: its files|changed while)", contents$reason %||% "")
     need <- is.na(files$sha256) & own & file.exists(file.path(full, files$path))
     files$sha256[need] <- step("hashes of the files not stored", .sha256_file(file.path(full, files$path[need])))
     files$type <- as.character(contents$type %||% rep(NA_character_, nrow(contents)))
