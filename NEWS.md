@@ -1,5 +1,7 @@
 # metacheck 0.5.2
 
+* The website's list of functions names `metadata_cache_dir()`, without which the website cannot be built (`pkgdown::check_pkgdown()`).
+
 * data_check on ResearchBox box 7922 took 43 minutes and now takes 5 (#756), with the same result. Members named one by one are unpacked from a zip with the zip package when it is installed (`.unzip_all()`): `utils::unzip(files = )` searches the whole list of members for each name, which took 27 minutes for 11,497 of the box's 30,123 files. A table with column names but no rows is set aside before its columns are described (222 jsPsych result files, each read as 0 rows by about 12,000 columns, took 6 seconds each). A zip member whose name starts with "/" is written inside the folder without the "/" (`.zip_member_path()`); such zips were not unpacked at all, so the box's raw data were never read. Files in a folder of installed software (node_modules, site-packages, renv/library and similar; `.in_installed_software_folder()`) are not unpacked from an archive.
 
 * A review of the whole package (December 2026) led to about 240 corrections, one commit each. The entries below are the ones a user can see; the full list, with the finding each commit answers, is kept with the review notes.

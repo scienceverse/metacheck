@@ -366,6 +366,7 @@ reference:
   desc: ~
   contents:
   - '`metacheck_cache_info`'
+  - '`metadata_cache_dir`'
   - '`osf_cache_clear`'
   - '`repo_cache_dir`'
   - '`repo_cache_size`'
