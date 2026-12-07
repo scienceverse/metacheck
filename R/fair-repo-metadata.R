@@ -613,6 +613,8 @@
     abstract    = abstract,
     keywords    = .FAIR_repo_keywords(.FAIR_repo_info(paper, "keywords")),
     doi_url     = .FAIR_repo_doi_url(paper),
+    # the works the paper cites (see .rocrate_references())
+    references  = .rocrate_references(paper, .FAIR_repo_doi_url(paper)),
     authors     = .FAIR_repo_authors(paper),
     funding     = .FAIR_repo_funding(paper, ops),
     licence     = if (length(licence)) licence[1] else NA_character_,
@@ -859,9 +861,10 @@
   }) else list()
 
   # The paper, its authors (with their email; a corresponding author is the
-  # contact) and CRediT roles, and the funding, as repo_file_metadata() gives
-  # them.
-  pl <- .rocrate_paper(info$authors, info$doi_url, info$title, info$funding)
+  # contact) and CRediT roles, the funding, and the works the paper cites, as
+  # repo_file_metadata() gives them.
+  pl <- .rocrate_paper(info$authors, info$doi_url, info$title, info$funding,
+                       references = info$references)
   author_entities <- pl$author_entities
   contacts <- pl$contacts
   credit <- pl$credit
@@ -938,7 +941,7 @@
       info$design,
       if (!is.null(missing_entity)) list(missing_entity),
       lifecycle, provenance, credit, author_entities, contacts,
-      lang_entities, package_entities, not_included),
+      lang_entities, package_entities, not_included, pl$reference_entities),
     c(file_ids, extra_files))
   n_top <- 2L + length(study_parts) + length(files) + length(extra)
   crate <- list(

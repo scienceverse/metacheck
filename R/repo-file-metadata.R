@@ -218,7 +218,9 @@
   # "unknown", for the authors to fill in), as FAIR_repo() writes them
   title <- .FAIR_repo_info(paper, "title")
   doi_url <- .FAIR_repo_doi_url(paper)
-  pl <- .rocrate_paper(.FAIR_repo_authors(paper), doi_url, title, funding)
+  # (and the works the paper cites)
+  pl <- .rocrate_paper(.FAIR_repo_authors(paper), doi_url, title, funding,
+                       references = .rocrate_references(paper, doi_url))
   study <- .rocrate_study(list(), if (!is.null(paper)) paper$id else NA_character_)
   # the licence the repository states, else its LICENSE file at the top (as
   # FAIR_repo() gives it), else "unknown", for the authors to fill in
@@ -247,7 +249,7 @@
     `@context` = .rocrate_context(),
     `@graph` = c(list(.rocrate_descriptor(), root), file_entities, vars$entities,
                  pl$paper_entity, pl$grant, pl$funders, study$design, study$lifecycle,
-                 pl$credit, pl$author_entities, pl$contacts))
+                 pl$credit, pl$author_entities, pl$contacts, pl$reference_entities))
 
   path <- file.path(output_dir, "ro-crate-metadata.json")
   .FAIR_repo_write_json(crate, path)
@@ -301,7 +303,10 @@
 #' of a reorganised copy, and without what only `FAIR_repo()`'s further checks
 #' find (the software the code needs, which files each script reads and
 #' writes). Like `FAIR_repo()`, it gives the paper, its authors with their
-#' CRediT roles, the contact and the funding when `paper` is given, and the
+#' CRediT roles, the contact, the funding and the works the paper cites when
+#' `paper` is given (each cited work as Crossref matched it, see
+#' [add_bib_match()], else as read from the paper, with the reference as the
+#' paper prints it), and the
 #' fields metacheck cannot fill in, for the authors to complete: the authors
 #' ("unknown" without a paper), the licence when the folder has none, the
 #' study design, and when and how the data were collected and processed.

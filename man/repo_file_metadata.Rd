@@ -73,7 +73,10 @@ It is the RO-Crate \code{\link[=FAIR_repo]{FAIR_repo()}} writes, for the folder 
 of a reorganised copy, and without what only \code{FAIR_repo()}'s further checks
 find (the software the code needs, which files each script reads and
 writes). Like \code{FAIR_repo()}, it gives the paper, its authors with their
-CRediT roles, the contact and the funding when \code{paper} is given, and the
+CRediT roles, the contact, the funding and the works the paper cites when
+\code{paper} is given (each cited work as Crossref matched it, see
+\code{\link[=add_bib_match]{add_bib_match()}}, else as read from the paper, with the reference as the
+paper prints it), and the
 fields metacheck cannot fill in, for the authors to complete: the authors
 ("unknown" without a paper), the licence when the folder has none, the
 study design, and when and how the data were collected and processed.
