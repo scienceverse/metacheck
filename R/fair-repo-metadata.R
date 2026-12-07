@@ -233,6 +233,38 @@
   Filter(Negate(is.null), desc)
 }
 
+# A repository's own dataset_description.json (`own`, as read with
+# jsonlite::fromJSON(simplifyVector = FALSE)) completed with the one metacheck
+# makes (`made`). Everything the authors wrote is kept as they wrote it: a
+# field of theirs is never replaced, also when metacheck found another
+# value. What they left out is added: a top-level field, the fields
+# metacheck found for each variable they list, and each variable of the data
+# they do not list (Psych-DS asks that every column be listed). A variable
+# they give by its name alone becomes metacheck's description of it. Before,
+# such a file was kept as it was and metacheck's description of the
+# variables was not written at all.
+.FAIR_repo_merge_description <- function(own, made) {
+  out <- own
+  for (k in setdiff(names(made), c(names(own), "variableMeasured"))) out[[k]] <- made[[k]]
+  theirs <- own$variableMeasured %||% list()
+  if (!is.list(theirs)) theirs <- as.list(theirs)
+  mine <- made$variableMeasured %||% list()
+  name_of <- function(v) {
+    n <- if (is.list(v)) v$name else v
+    if (length(n) == 1 && is.character(n)) n else NA_character_
+  }
+  mine_names <- vapply(mine, name_of, character(1))
+  their_names <- vapply(theirs, name_of, character(1))
+  merged <- lapply(theirs, function(v) {
+    j <- match(name_of(v), mine_names)
+    if (is.na(j)) return(v)
+    if (!is.list(v)) return(mine[[j]])
+    c(v, mine[[j]][setdiff(names(mine[[j]]), names(v))])
+  })
+  out$variableMeasured <- c(merged, mine[!mine_names %in% their_names])
+  out
+}
+
 # Per study group, the written paths of files it reuses from another study:
 # plan$referenced_by names the OTHER studies whose scripts read a file (see
 # data_group_llm()); the file is copied into its own study only.
@@ -702,6 +734,11 @@
 # recovered from an output file, that file.
 .FAIR_repo_file_entities <- function(plan, output_dir) {
   rows <- which(!is.na(plan$written))
+  # the SHA-256 hash of a file of the copy, as repo_file_metadata() gives it
+  hash <- function(p) {
+    h <- .sha256_file(file.path(output_dir, p))
+    if (length(h) == 1 && !is.na(h)) h
+  }
   # a script recovered from an output file is based on that file
   recovered <- !is.na(plan$recovered_source %||% rep(NA_character_, nrow(plan)))
   out <- lapply(rows, function(i) {
@@ -718,6 +755,8 @@
       name           = basename(p),
       encodingFormat = .FAIR_repo_encoding_format(p),
       contentSize    = if (!is.na(size)) as.character(size),
+      sha256         = hash(p),
+      `metacheck:dataType` = if (!is.na(plan$data_type[i])) plan$data_type[i],
       programmingLanguage = if (!is.na(lang)) list(`@id` = .FAIR_repo_lang_id(lang)),
       `metacheck:software` = .FAIR_repo_software_for(p),
       isBasedOn      = if (converted) list(`@id` = orig)
@@ -731,6 +770,7 @@
       `@id` = p, `@type` = "File", name = basename(p),
       encodingFormat = .FAIR_repo_encoding_format(p),
       contentSize = if (!is.na(size)) as.character(size),
+      sha256 = hash(p), `metacheck:dataType` = "data",
       isBasedOn = if (!is.na(plan$original_target[i])) list(`@id` = plan$original_target[i])))
   }
   # the originals kept next to their CSV files
@@ -744,6 +784,8 @@
       name           = basename(p),
       encodingFormat = .FAIR_repo_encoding_format(p),
       contentSize    = as.character(file.size(file.path(output_dir, p))),
+      sha256         = hash(p),
+      `metacheck:dataType` = if (!is.na(plan$data_type[i])) plan$data_type[i],
       `metacheck:software` = .FAIR_repo_software_for(p)))
   })
   c(out, Filter(Negate(is.null), originals))
@@ -769,7 +811,8 @@
 # author's CRediT roles the paper does not state, and the licence.
 .FAIR_repo_rocrate_json <- function(info, output_dir, plan,
                                     labels_df = NULL,
-                                    extra_files = character(0)) {
+                                    extra_files = character(0),
+                                    variables = list(), rows = numeric(0)) {
   roots <- info$roots
   multi <- length(roots) > 1
   files <- .FAIR_repo_file_entities(plan, output_dir)
@@ -783,9 +826,16 @@
   ref <- function(ids) lapply(unname(ids), function(x) list(`@id` = x))
   # a file metacheck added to (an author's CHANGES.md) is listed once
   extra_files <- setdiff(unique(extra_files[nzchar(extra_files)]), file_ids)
-  extra <- lapply(extra_files, function(p) Filter(Negate(is.null), list(
-    `@id` = p, `@type` = "File", name = basename(p),
-    encodingFormat = .FAIR_repo_encoding_format(p))))
+  extra <- lapply(extra_files, function(p) {
+    full <- file.path(output_dir, p)
+    size <- suppressWarnings(file.size(full))
+    h <- if (file.exists(full)) .sha256_file(full) else NA_character_
+    Filter(Negate(is.null), list(
+      `@id` = p, `@type` = "File", name = basename(p),
+      encodingFormat = .FAIR_repo_encoding_format(p),
+      contentSize = if (!is.na(size)) as.character(size),
+      sha256 = if (!is.na(h)) h))
+  })
 
   reused_by_group <- .FAIR_repo_reused_by_group(plan)
   about_of <- function(root) c(
@@ -808,30 +858,24 @@
       about = about_of(root)))
   }) else list()
 
-  # Authors, with their email; a corresponding author is the contact.
-  au <- info$authors
-  author_entities <- lapply(seq_len(nrow(au)), function(i) Filter(Negate(is.null), list(
-    `@id` = au$id[i], `@type` = "Person", name = au$name[i],
-    affiliation  = if (!is.na(au$affiliation[i])) au$affiliation[i],
-    email        = if (!is.na(au$email[i])) au$email[i],
-    contactPoint = if (au$corresponding[i] && !is.na(au$email[i]))
-      list(`@id` = paste0("mailto:", au$email[i])))))
-  contacts <- lapply(which(au$corresponding & !is.na(au$email)), function(i) list(
-    `@id` = paste0("mailto:", au$email[i]), `@type` = "ContactPoint",
-    contactType = "corresponding author", email = au$email[i], name = au$name[i]))
-  credit <- .FAIR_repo_credit_entities(au)
+  # The paper, its authors (with their email; a corresponding author is the
+  # contact) and CRediT roles, and the funding, as repo_file_metadata() gives
+  # them.
+  pl <- .rocrate_paper(info$authors, info$doi_url, info$title, info$funding)
+  author_entities <- pl$author_entities
+  contacts <- pl$contacts
+  credit <- pl$credit
+  paper_entity <- pl$paper_entity
+  funder_entities <- pl$funders
+  grant <- pl$grant
 
-  paper_entity <- if (!is.null(info$doi_url)) list(list(
-    `@id` = info$doi_url, `@type` = "ScholarlyArticle", name = info$title))
-
-  fu <- info$funding
-  funder_entities <- if (!is.null(fu)) lapply(seq_along(fu$funders), function(k) list(
-    `@id` = paste0("#funder-", k), `@type` = "Organization", name = fu$funders[k]))
-  grant <- if (!is.null(fu)) list(Filter(Negate(is.null), list(
-    `@id` = "#funding", `@type` = "Grant", name = "Funding",
-    description = fu$statement,
-    identifier = if (length(fu$awards)) as.list(fu$awards),
-    funder = if (length(funder_entities)) ref(paste0("#funder-", seq_along(fu$funders))))))
+  # The variables, linked to the data files of the copy, and the number of
+  # rows of each data table (both by the file's @id, see below).
+  file_enc <- .repo_metadata_id(file_ids)
+  vars <- .rocrate_variables(variables, file_enc)
+  rows_of <- rows
+  if (length(rows_of)) names(rows_of) <- .repo_metadata_id(names(rows_of))
+  files <- lapply(seq_along(files), function(i) c(files[[i]], .rocrate_table_fields(file_enc[i], vars, rows_of)))
 
   sw <- info$software
   lang_entities <- lapply(seq_len(nrow(sw$languages)), function(i) Filter(Negate(is.null), list(
@@ -859,15 +903,18 @@
     name        = info$title,
     description = info$description,
     keywords    = info$keywords,
-    citation    = if (!is.null(info$doi_url)) list(`@id` = info$doi_url),
+    citation    = pl$citation,
     # "unknown" when no paper named them, for the authors to fill in
-    author      = if (nrow(au)) ref(au$id) else .FAIR_repo_unknown,
+    author      = pl$author,
     license     = if (!is.na(info$licence)) list(`@id` = info$licence) else .FAIR_repo_unknown,
-    funding     = if (!is.null(grant)) list(`@id` = "#funding"),
+    funding     = pl$funding,
     dateCreated = format(Sys.Date(), "%Y-%m-%d"),
+    # (RO-Crate requires it of the root)
+    datePublished = format(Sys.Date(), "%Y-%m-%d"),
     hasPart     = c(if (multi) ref(paste0(vapply(roots, `[[`, character(1), "dir"), "/")),
                     ref(file_ids[in_dir(file_ids, "")]),
                     ref(extra_files[in_dir(extra_files, "")])),
+    variableMeasured = if (length(vars$ids)) ref(vars$ids),
     about       = c(if (!multi) about_of(roots[[1]]),
                     if (!is.null(missing_entity)) ref("#missingvalues"),
                     ref(vapply(provenance, `[[`, character(1), "@id")),
@@ -883,30 +930,20 @@
   lifecycle <- unlist(lapply(roots, function(root)
     .FAIR_repo_lifecycle_entities(root$grp)), recursive = FALSE)
 
-  descriptor <- list(
-    `@id`      = "ro-crate-metadata.json",
-    `@type`    = "CreativeWork",
-    conformsTo = list(`@id` = "https://w3id.org/ro/crate/1.3"),
-    about      = list(`@id` = "./"))
-
+  # the files are named by their paths while the graph is built, and by
+  # their @ids (percent-encoded, as a URI must be) in the file
+  graph <- .rocrate_encode_ids(
+    c(list(.rocrate_descriptor(), root), study_parts, files, extra,
+      paper_entity, grant, funder_entities,
+      info$design,
+      if (!is.null(missing_entity)) list(missing_entity),
+      lifecycle, provenance, credit, author_entities, contacts,
+      lang_entities, package_entities, not_included),
+    c(file_ids, extra_files))
+  n_top <- 2L + length(study_parts) + length(files) + length(extra)
   crate <- list(
-    `@context` = list(
-      "https://w3id.org/ro/crate/1.3/context",
-      list(
-        metacheck = "https://scienceverse.org/schema/metacheck/terms/",
-        ddi       = "https://ddialliance.org/Specification/DDI-Lifecycle/3.3/",
-        populationOfConcern       = "ddi:PopulationOfConcern",
-        targetSampleSize          = "ddi:OverallTargetSampleSize",
-        obtainedDate              = "ddi:DataCollectionDate",
-        eventType                 = "ddi:EventType",
-        dataCollectionMethodology = "ddi:DataCollectionMethodology",
-        purpose                   = "ddi:Purpose")),
-    `@graph` = c(list(descriptor, root), study_parts, files, extra,
-                 paper_entity, grant, funder_entities,
-                 info$design,
-                 if (!is.null(missing_entity)) list(missing_entity),
-                 lifecycle, provenance, credit, author_entities, contacts,
-                 lang_entities, package_entities, not_included))
+    `@context` = .rocrate_context(),
+    `@graph` = c(graph[seq_len(n_top)], vars$entities, graph[-seq_len(n_top)]))
 
   path <- file.path(output_dir, "ro-crate-metadata.json")
   .FAIR_repo_write_json(crate, path)
@@ -1132,6 +1169,12 @@
     lines <- c(lines, "", paste0(
       "READMEs whose links were changed to the files' new places (the text ",
       "is unchanged):"), sprintf("- `%s`", links))
+  completed <- attr(copied, "completed_descriptions") %||% character(0)
+  if (length(completed))
+    lines <- c(lines, "", paste0(
+      "Psych-DS descriptions completed with what metacheck found: everything ",
+      "they said is unchanged, and the fields and variables they did not ",
+      "give were added:"), sprintf("- `%s`", completed))
   lines
 }
 
