@@ -2593,7 +2593,7 @@ txt_classify_content <- function(path) {
   # being dropped, which would hide data the researcher did share.
   if (is.data.frame(df) && ncol(df) > 0) {
     for (j in seq_along(df)) {
-      x <- df[[j]]
+      x <- .subset2(df, j)   # (df[[j]] costs a method call per column)
       if (is.null(dim(x)) && (is.atomic(x) || is.null(x))) next
       flat <- tryCatch({
         if (is.data.frame(x)) {
@@ -2641,7 +2641,7 @@ txt_classify_content <- function(path) {
   if (ncol(df) > 0) {
     repaired <- integer(0)
     for (j in seq_along(df)) {
-      x <- df[[j]]
+      x <- .subset2(df, j)   # (df[[j]] costs a method call per column)
       if (is.character(x)) {
         bad <- !is.na(x) & !validUTF8(x)
         if (any(bad)) {
@@ -2663,10 +2663,10 @@ txt_classify_content <- function(path) {
       # stores them in its own encoding, haven gives them as stored, and
       # codebook_check searches them with text patterns, which stop on text
       # that is not valid UTF-8 ("input string 1 is invalid")
-      lab <- attr(df[[j]], "label", exact = TRUE)
+      lab <- attr(.subset2(df, j), "label", exact = TRUE)
       if (is.character(lab) && any(!validUTF8(lab)))
         attr(df[[j]], "label") <- .utf8_lines(lab)
-      vl <- attr(df[[j]], "labels", exact = TRUE)
+      vl <- attr(.subset2(df, j), "labels", exact = TRUE)
       if (!is.null(vl)) {
         nms <- names(vl)
         bad_names <- !is.null(nms) && any(!validUTF8(nms))
@@ -3471,6 +3471,11 @@ data_col_type <- function(col_name, values) {
 
 # -- Column statistics --------------------------------------------------------
 
+# One row of statistics as a data frame: what data.frame() gives for these
+# numbers, built without its checks (data.frame() took most of the 2.5 ms
+# per column, and a repository can have tens of thousands of columns).
+.stats_row <- function(...) list2DF(list(...))
+
 #' Summary statistics for a numeric column
 #'
 #' @param x_for_stats a numeric vector (may contain NA)
@@ -3497,7 +3502,7 @@ data_col_stats <- function(x_for_stats, x_raw) {
   # column is still listed and still classified; only its statistics are blank.
   if (!is.null(dim(x_raw)) || (!is.atomic(x_raw) && !is.null(x_raw))) {
     n_val <- NROW(x_raw)
-    return(data.frame(
+    return(.stats_row(
       n = n_val, n_missing = 0L, n_unique = NA_integer_,
       mean = NA_real_, sd = NA_real_, se = NA_real_, median = NA_real_,
       min = NA_real_, max = NA_real_, range = NA_real_, p25 = NA_real_,
@@ -3506,7 +3511,7 @@ data_col_stats <- function(x_for_stats, x_raw) {
   }
 
   n_unique_val <- length(unique(x_raw[!is.na(x_raw)]))
-  empty_stats <- function(n, n_miss) data.frame(
+  empty_stats <- function(n, n_miss) .stats_row(
     n = n, n_missing = n_miss, n_unique = n_unique_val,
     mean = NA_real_, sd = NA_real_, se = NA_real_, median = NA_real_,
     min = NA_real_, max = NA_real_, range = NA_real_, p25 = NA_real_,
@@ -3534,7 +3539,7 @@ data_col_stats <- function(x_for_stats, x_raw) {
   s  <- if (n > 1) stats::sd(x) else NA_real_
   p25 <- stats::quantile(x, 0.25, names = FALSE)
   p75 <- stats::quantile(x, 0.75, names = FALSE)
-  data.frame(
+  .stats_row(
     n = n, n_missing = n_miss, n_unique = n_unique_val,
     mean = mn,
     sd = s,
@@ -7287,6 +7292,7 @@ data_check_demographic <- function(col_name, x) {
 # format is used rather than "parsed by any", because a column is written in one
 # format -- allowing a mixture would let two half-matching formats add up to a
 # spurious pass.
+.parse_frac_sample <- 1000L
 .parse_frac <- function(v, fmts) {
   # A strptime-style format (dashes, slashes, colons, or a month name) can
   # never match a bare number, so a numeric column always parses at 0 -- but
@@ -7299,10 +7305,32 @@ data_check_demographic <- function(col_name, x) {
   if (is.numeric(v)) return(0)
   # each distinct value once, weighed by how often it occurs (as in
   # .text_counts()): a column of 50,000 dates was parsed value by value
-  tc <- .text_counts(v, trim = FALSE)
-  keep <- !is.na(tc$values) & nzchar(tc$values)
-  v <- tc$values[keep]
-  n <- tc$n[keep]
+  if (inherits(v, "text_counted") || !is.atomic(v)) {
+    tc <- .text_counts(v, trim = FALSE)
+    u <- tc$values
+    un <- tc$n
+  } else {
+    u <- unique(v)
+    un <- tabulate(match(v, u), nbins = length(u))
+  }
+  # A column is written in one format, so the share of values that a format
+  # reads is found from up to .parse_frac_sample distinct values spread over
+  # the column; a column with no more distinct values is read whole, as
+  # before. Each of up to 18 formats was tried on every distinct value: a
+  # column of time stamps taken every few minutes over six years (several
+  # hundred thousand distinct values) took more than a minute, most of it
+  # turning the values into text and back into times.
+  if (length(u) > .parse_frac_sample) {
+    pick <- unique(round(seq(1, length(u), length.out = .parse_frac_sample)))
+    u <- u[pick]
+    un <- un[pick]
+  }
+  s <- as.character(u)
+  s_u <- unique(s)
+  n <- as.vector(rowsum(un, match(s, s_u)))
+  keep <- !is.na(s_u) & nzchar(s_u)
+  v <- s_u[keep]
+  n <- n[keep]
   if (!length(v)) return(0)
   # strptime (as.POSIXct's parser) hard-errors -- rather than returning NA --
   # on an input string longer than ~1000 characters (R's internal strptime
@@ -8226,6 +8254,24 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
 # to hold trial-level files OUT of the per-file tabular extractor and route them to
 # the Behaverse accumulator instead -- otherwise 200 per-participant E-Prime files
 # would become 200 separate "datasets" rather than one merged instrument.
+# Whether each of `paths`, a delimited-text file (.txt, .csv, .tsv, .dat),
+# holds JSON instead of a table: it starts, after a byte order mark and
+# spaces, with an array of objects ("[{") or an object with a quoted name
+# ('{"'). No table's header starts like that. Only the first 256 bytes are
+# read. FALSE for any other file and for a file that cannot be read.
+.text_holds_json <- function(paths) {
+  ext <- tolower(tools::file_ext(paths %||% character(0)))
+  out <- logical(length(paths))
+  todo <- which(ext %in% c("txt", "csv", "tsv", "dat") & !is.na(paths) & file.exists(paths))
+  for (i in todo) {
+    b <- tryCatch(readBin(paths[[i]], "raw", 256L), error = function(e) raw(0))
+    if (length(b) >= 3 && identical(b[1:3], as.raw(c(0xef, 0xbb, 0xbf)))) b <- b[-(1:3)]
+    s <- rawToChar(b[b != as.raw(0)])
+    out[[i]] <- grepl("^\\s*(\\[\\s*\\{|\\{\\s*\")", s, perl = TRUE, useBytes = TRUE)
+  }
+  out
+}
+
 .bh_is_trial_level_file <- function(path) {
   if (length(path) != 1L || is.na(path) || !file.exists(path)) return(FALSE)
   ext <- tolower(tools::file_ext(path))

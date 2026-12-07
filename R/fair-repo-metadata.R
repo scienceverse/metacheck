@@ -54,8 +54,12 @@
   # source_file -> path written), so every variable names its file the same way
   src_of <- function(s) if (s %in% names(new_path)) unname(new_path[s]) else s
 
+  # row i as a list of its values: the same values as cols[i, , drop = FALSE]
+  # gives, without building a data frame for every variable (about 2 ms
+  # each, 41 s for the 21,791 variables of ResearchBox 6652)
+  by_col <- as.list(cols)
   lapply(seq_len(nrow(cols)), function(i) {
-    row <- cols[i, , drop = FALSE]
+    row <- lapply(by_col, `[`, i)
     if (identical(tolower(field(row, "quality")), "empty")) {
       return(Filter(Negate(is.null), list(
         `@type` = "PropertyValue",
@@ -911,8 +915,14 @@
 
 .FAIR_repo_write_json <- function(obj, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  json <- jsonlite::toJSON(.FAIR_repo_utf8(obj), auto_unbox = TRUE, pretty = TRUE,
-                           na = "null", null = "null")
+  obj <- .FAIR_repo_utf8(obj)
+  # the same text as jsonlite::toJSON(pretty = TRUE) gives, 5 to 10 times
+  # faster on many variables (see .json_text()); jsonlite itself when the
+  # object holds something .json_text() does not write
+  json <- tryCatch(sub("\n$", "", jsonlite::prettify(.json_text(obj), indent = 2)),
+                   error = function(e) NULL)
+  if (is.null(json))
+    json <- jsonlite::toJSON(obj, auto_unbox = TRUE, pretty = TRUE, na = "null", null = "null")
   con <- file(path, open = "wb", encoding = "UTF-8")
   on.exit(close(con), add = TRUE)
   writeLines(json, con, useBytes = TRUE)

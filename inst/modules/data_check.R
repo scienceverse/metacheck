@@ -172,6 +172,11 @@
 #'   great many of them.
 #' @param max_facets the most distribution panels to draw in one plot when
 #'   `plot_distributions = TRUE`; columns beyond this are not plotted.
+#' @param describe_only if TRUE, return only what describes the files and
+#'   their columns (`table`, `structure`, `previews`, `doc_sheets`, ...),
+#'   without the report, the search for keys and the data validation
+#'   (findings, spreadsheet formatting, careless responding). Used by
+#'   [repo_file_metadata()]; FALSE (default) runs the whole module.
 #' @param model the LLM model name (see `llm_model_list()`) used only when
 #'   `llm_use(TRUE)`
 #' @param params a named list passed to `llm()` (e.g., `list(seed = 123)`),
@@ -192,6 +197,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                        manifest = NULL,
                        plot_distributions = FALSE,
                        max_facets = .dv_max_facets,
+                       describe_only = FALSE,
                        model = llm_model(),
                        params = list()) {
 
@@ -858,7 +864,14 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # is_tabular_data would mean an .iqdat downloaded via the rescue above (gate 1)
   # is then never screened here (gate 2), landing nowhere: not in the tabular
   # path, not in the Behaverse path.
-  is_trial_level <- has_local &
+  # A delimited-text file (.txt, .csv, ...) that holds JSON, such as a jsPsych
+  # result saved as .txt, is no table: read as one, its single line of half a
+  # megabyte was split at every comma into a one-row table of thousands of
+  # columns, which every column check then went through and which was set
+  # aside as not usable in the end (ResearchBox 7922: 222 such files). It is
+  # neither screened nor read as a table.
+  is_json_text <- has_local & .text_holds_json(all_files$file_location)
+  is_trial_level <- has_local & !is_json_text &
     vapply(all_files$file_location, function(p)
       isTRUE(tryCatch(.bh_is_trial_level_file(p), error = function(e) FALSE)),
       logical(1))
@@ -872,7 +885,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # .iqdat): the manifest then says what it is, where it said "raw".
   all_files$data_format[is_trial_level & !is_tabular_data] <- "trial_level"
 
-  data_files <- all_files[is_tabular_data & has_local, , drop = FALSE]
+  data_files <- all_files[is_tabular_data & has_local & !is_json_text, , drop = FALSE]
 
   n_tabular_all <- sum(is_tabular_data)
   n_no_local <- sum(is_tabular_data & !has_local & !is_lfs)
@@ -1296,6 +1309,30 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     all_files$tabular_usable[nt] <- FALSE
     all_files$non_tabular_reason[nt] <-
       unlist(non_tabular_files[all_files$source_file[nt]], use.names = FALSE)
+  }
+
+  # Only the description of the files and their columns (repo_file_metadata()):
+  # nothing below changes `columns_df`, `all_files`, the previews or the
+  # documentation sheets, so they are returned as they are, without the
+  # report, the keys search and the data validation, which read every file
+  # again (the spreadsheet formatting checks parse every sheet's XML: 60% of
+  # the time for a repository with one 65 MB .xlsx).
+  if (isTRUE(describe_only)) {
+    return(list(
+      table = columns_df %||% data.frame(),
+      structure = all_files,
+      previews = file_previews,
+      previews_partial = previews_partial,
+      gated_repos = listing_gated,
+      count_refused = count_refused,
+      group_no_evidence = group_no_evidence,
+      doc_sheets = doc_sheets,
+      traffic_light = "na",
+      report = character(0),
+      summary_text = "Files and columns described only (describe_only = TRUE).",
+      summary_table = data.frame(paper_id = .pid(all_files), data_file_n = get0("n_files_read", inherits = FALSE) %||% 0,
+                                 column_n = n_columns)
+    ))
   }
 
   # ── 5. Reporting ─────────────────────────────────────────────────────────────
