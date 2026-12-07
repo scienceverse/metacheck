@@ -14,30 +14,47 @@
 #' Parse one rendered reference line
 #'
 #' Recognises `Family, G. (Year). Title. Source, Volume(Issue),
-#' fpage-lpage.`; keeps only the raw text when the pattern does not
-#' match, rather than guessing at fields it can't support.
+#' fpage-lpage. https://doi.org/...`, where everything after the title
+#' may be missing (a software reference is a title and a link), the page
+#' range may use a hyphen or a dash, and the source may hold commas
+#' ("Cognitive, Affective, & Behavioral Neuroscience"); the link at the
+#' end is a DOI (`doi`) or another web address (`url`) (#766). Keeps only
+#' the raw text when the pattern does not match, rather than guessing at
+#' fields it can't support.
 #' @param line a reference entry, as rendered text
 #' @noRd
 .fallback_parse_one_reference <- function(line) {
   line <- trimws(line)
   doi <- .fallback_extract_doi(line)
-  m <- .docx_regmatches_first(line, paste0(
+  # the link at the end is read first, then the pattern applies to the text
+  # before it (a link's own full stops are not the end of a field)
+  link <- .docx_regmatches_first(line, "(?:^|\\s)(?<link>(?:https?://|doi:\\s*)\\S+?)[.,;]*\\s*$")
+  rest <- line
+  url <- NA_character_
+  if (!is.null(link)) {
+    rest <- trimws(sub("(?:^|\\s)(?:https?://|doi:\\s*)\\S+?[.,;]*\\s*$", "", line, perl = TRUE))
+    if (is.na(doi)) url <- link[["link"]]
+  }
+  dash <- "[-\u2010\u2011\u2012\u2013\u2014]"
+  m <- .docx_regmatches_first(rest, paste0(
     "^(?<authors>.+?)\\((?<year>\\d{4}[a-z]?)\\)\\.\\s*",
-    "(?<title>.+?)\\.\\s*",
-    "(?<source>[^,]+)",
+    "(?<title>.+?)",
+    # the source: up to the volume or the end; a comma inside it is not
+    # followed by a number
+    "(?:\\.\\s*(?<source>[^,]+?(?:,(?!\\s*\\d)[^,]+?)*))?",
     "(?:,\\s*(?<volume>\\d+)(?:\\((?<issue>[^)]+)\\))?)?",
-    "(?:,\\s*(?<fpage>\\d+)-(?<lpage>\\d+))?\\.?\\s*$"
+    "(?:,\\s*(?<fpage>\\d+)(?:", dash, "(?<lpage>\\d+))?)?\\.?\\s*$"
   ))
   if (is.null(m)) {
     return(list(authors = list(), title = NA_character_, source = NA_character_, year = NA_character_,
                 volume = NA_character_, issue = NA_character_, fpage = NA_character_, lpage = NA_character_,
-                doi = doi, url = NA_character_, publication_type = NA_character_,
+                doi = doi, url = url, publication_type = NA_character_,
                 low_confidence = TRUE, raw_text = line))
   }
   list(
     authors = .fallback_split_authors(m[["authors"]]), title = trimws(m[["title"]]),
     source = trimws(m[["source"]]), year = m[["year"]], volume = m[["volume"]], issue = m[["issue"]],
-    fpage = m[["fpage"]], lpage = m[["lpage"]], doi = doi, url = NA_character_,
+    fpage = m[["fpage"]], lpage = m[["lpage"]], doi = doi, url = url,
     publication_type = NA_character_, low_confidence = TRUE, raw_text = line
   )
 }
@@ -55,9 +72,13 @@
 .fallback_split_authors <- function(text) {
   text <- trimws(sub("\\s*,?\\s*$", "", text))
   parts <- strsplit(text, ",\\s*&\\s*|\\s*&\\s*|;\\s*")[[1]]
-  lapply(parts, \(p) {
+  # "Family, G., Family2, H." before the "&": one author per pair (#766)
+  one <- function(family, given) list(family = family, given = given, literal = NA_character_)
+  unlist(lapply(parts, \(p) {
     bits <- strsplit(trimws(p), ",\\s*")[[1]]
-    list(family = bits[1] %||% NA_character_, given = if (length(bits) > 1) bits[2] else NA_character_,
-         literal = NA_character_)
-  })
+    if (length(bits) < 2) return(list(one(bits[1] %||% NA_character_, NA_character_)))
+    pairs <- seq(1, length(bits) - 1L, by = 2)
+    c(lapply(pairs, \(i) one(bits[i], bits[i + 1L])),
+      if (length(bits) %% 2 == 1) list(one(bits[length(bits)], NA_character_)))
+  }), recursive = FALSE)
 }

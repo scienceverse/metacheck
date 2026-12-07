@@ -199,3 +199,35 @@
   }
   c(blocks, fig_blocks)
 }
+
+#' The blocks of a reference list typed under a "References" heading
+#'
+#' A Word file whose references no citation manager wrote (typed by hand,
+#' or rendered by Quarto with a CSL style) has no bibliography field (see
+#' `.docx_bibliography_rows()`): its reference list is the paragraphs and
+#' list items under the heading `.blk_heading_kind()` knows as the
+#' references, up to the next heading of the same or a higher level.
+#' `.docx_to_bibr12()` reads them with the fallback parser (#766), so they
+#' are parsed into fields, as a citation manager's references are, instead
+#' of kept as plain text.
+#'
+#' @param blocks the body's blocks (see `.word_blocks()`)
+#' @returns the positions in `blocks` of the entries (`integer(0)` when
+#'   there is no such heading, or nothing stands under it)
+#' @noRd
+.docx_reference_blocks <- function(blocks) {
+  for (i in seq_along(blocks)) {
+    b <- blocks[[i]]
+    if (!identical(b$type, "h") || !identical(.blk_heading_kind(b$text), "references")) next
+    at <- integer(0)
+    j <- i + 1L
+    while (j <= length(blocks)) {
+      bj <- blocks[[j]]
+      if (identical(bj$type, "h") && bj$level <= b$level) break
+      if (bj$type %in% c("p", "list")) at <- c(at, j)
+      j <- j + 1L
+    }
+    return(at)
+  }
+  integer(0)
+}

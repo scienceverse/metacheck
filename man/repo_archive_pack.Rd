@@ -8,8 +8,9 @@ repo_archive_pack(
   repo_dir,
   archive_dir,
   rewrap = c("content", "exact"),
+  compression = c("zstd", "xz"),
+  level = NULL,
   block_size = 64,
-  level = 9,
   tmp_dir = tempdir(),
   metadata = FALSE,
   quiet = FALSE
@@ -29,12 +30,25 @@ package is installed, \code{.tif} grids. The list of contents marks these files
 a file is stored as it is, so every restored file is byte for byte the
 original, at the cost of a larger archive.}
 
+\item{compression}{\code{"zstd"} (default; needs the archive package) or \code{"xz"}
+(base R). zstd compresses on every core and packs at 60 to 170 MB per
+second at the default level, 40 to 150 times faster than xz at level 9,
+and restores 3 to 7 times faster, for an archive 1 to 26 percent larger
+on text and mixed repositories and up to twice as large on binary numeric
+files (SPSS, Stata, EEG). xz at level 9 packs at 1 to 2 MB per second on
+one core. The blocks are standard \code{.zst} or \code{.xz} files.}
+
+\item{level}{compression level; default 3 for both. zstd: 1 to 19, where 3
+is zstd's own default, 9 packs at 15 to 70 MB per second for an archive
+about a tenth smaller, and 19 packs as slowly as xz 9 for about the same
+size. xz: 0 to 9; levels 0 to 3 use xz's fast mode (3 to 20 MB per
+second), 4 to 9 its slow mode (1 to 3 MB per second), which gives an
+archive 1 to 43 percent smaller. Compressing with xz at level 9 takes
+about 700 MB of memory; a block of 8 MB or less is then compressed at
+level 6, which gives the same size with a seventh of the memory.}
+
 \item{block_size}{files are compressed together until a block holds this
 many MB; a larger file gets a block of its own}
-
-\item{level}{xz compression level, 0 to 9. Compressing at level 9 takes
-about 700 MB of memory; a block of 8 MB or less is compressed at level 6,
-which gives the same size with a seventh of the memory.}
 
 \item{tmp_dir}{folder in which archives are unpacked while the function
 runs; needs room for the unpacked files of the largest archive}
@@ -44,7 +58,8 @@ runs; needs room for the unpacked files of the largest archive}
 data tables (see \code{\link[=repo_file_metadata]{repo_file_metadata()}}). It reads every data file, which
 takes time for a large repository, so it is off by default.}
 
-\item{quiet}{if \code{FALSE} (default), report the sizes}
+\item{quiet}{if \code{FALSE} (default), report each block's size and speed, and
+the sizes at the end}
 }
 \value{
 the list of contents (a data.frame with one row per file of the
@@ -56,7 +71,7 @@ repository), invisibly. Columns: \code{path}, \code{size}, \code{sha256}, \code{
 \description{
 Writes the files of one repository folder of the downloaded-repository cache
 (see \code{\link[=repo_cache_dir]{repo_cache_dir()}}) to a compact archive: a list of contents and a few
-files compressed with xz. Images, sound, video, fonts and 3D models are
+files compressed with zstd (or xz). Images, sound, video, fonts and 3D models are
 left out, and so are files a program adds (macOS's \verb{__MACOSX} copies,
 \code{.DS_Store}, version control; see repo_check) and installed software
 (\code{node_modules}, \code{site-packages}, \code{renv/library} and similar folders);
@@ -72,7 +87,7 @@ archive is unpacked too. Only an archive R cannot unpack is stored as it is.
 A member whose name starts with "/" is stored without it.
 
 A file wrapped in gzip (\code{.rds}, \code{.RData}, \code{.rda}, \code{.gz}) is stored without
-its wrapping, which lets xz compress it far better, when wrapping it again
+its wrapping, which lets the block compress it far better, when wrapping it again
 gives back the original file byte for byte. This is checked for every such
 file; a file that fails the check is stored without its wrapping and
 restored with identical content but different wrapping bytes

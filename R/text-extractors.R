@@ -84,7 +84,9 @@ extract_urls <- function(paper) {
 #'
 #' @param paper a paper object or paperlist object
 #'
-#' @returns a table with one row per p-value: the matched text (`text`), its location, the comparison (`p_comp`), the value (`p_value`) and the name after the p (`p_name`, NA for a plain p)
+#' A p-value in a figure caption, a table caption or a table note is read like one in the body; the column `place` says where each stands ("body", "figure_caption", "table_note", "table_cell"), so a check can treat them apart. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).
+#'
+#' @returns a table with one row per p-value: the matched text (`text`), its location, where it stands (`place`), the comparison (`p_comp`), the value (`p_value`) and the name after the p (`p_name`, NA for a plain p)
 #' @export
 #'
 #' @examples
@@ -108,6 +110,76 @@ extract_p_values <- function(paper) {
 .p_symbol_prefix <- paste0(
   "(?<![\\w.'\u2019-])[rR\u0391-\u03A9\u03B1-\u03C9]\\s+",  # a standing letter
   "|\u00B2\\s*|[\u0394\u2206]")                               # against the p
+
+# Where each p-value stands (#736): "body", "figure_caption", "table_note"
+# (a table's caption and notes, one line of the text) or "table_cell". A
+# figure's or table's line is its `text_id`; a paper read before 12.x (an
+# older bibr file) has only its `section_id`. A text table or a character
+# vector has no figures or tables: every p-value is in the body.
+.p_place <- function(p, paper) {
+  place <- rep("body", nrow(p))
+  if (!nrow(p) || !(.is_paper(paper) || .is_paper_list(paper))) return(place)
+  col <- function(rows, name) if (name %in% names(rows)) rows[[name]] else rep(NA_integer_, nrow(rows))
+  mark <- function(rows, label) {
+    if (!nrow(rows)) return()
+    tid <- col(rows, "text_id")
+    sid <- col(rows, "section_id")
+    by_text <- !is.na(tid)
+    at <- paste(p$paper_id, p$text_id) %in% paste(rows$paper_id[by_text], tid[by_text])
+    if (any(!by_text & !is.na(sid)) && "section_id" %in% names(p)) {
+      at <- at | paste(p$paper_id, p$section_id) %in% paste(rows$paper_id[!by_text], sid[!by_text])
+    }
+    place[at & place == "body"] <<- label
+  }
+  mark(paper_table(paper, "table"), "table_note")
+  mark(paper_table(paper, "figure"), "figure_caption")
+  place
+}
+
+# The p-values in the cells of a paper's tables (#736): a p-value written
+# out ("p = .03"), found with `pattern`, and the value in a column whose
+# header names a p-value (typed "p" by .stat_family(), as the table reader of
+# reproducibility_check types it), written as "p = .03" or "p < .001" with
+# the cell's own comparison. A bare 0 or 1 is left out: in a p column it is
+# as often a count. Each row stands at its table's line in the text
+# (`text_id`, the caption) with place "table_cell".
+.p_table_cells <- function(paper, pattern) {
+  if (!(.is_paper(paper) || .is_paper_list(paper))) return(NULL)
+  tb <- paper_table(paper, "table")
+  # (a paper read before 12.x has no contents or no line for its tables)
+  if (!nrow(tb) || !all(c("contents", "text_id") %in% names(tb))) return(NULL)
+  comp <- "[<>=~\u2248\u2264\u2265]{1,2}"
+  number <- paste0("(?:0?\\.\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]\\s*-\\s*\\d+|[x\u00d7]\\s*10\\s*\\^?\\s*-\\s*\\d+)|",
+                   "(?i:n\\.?s\\.?))")
+  cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
+  out <- list()
+  for (i in seq_len(nrow(tb))) {
+    ct <- tb$contents[[i]]
+    if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
+    header <- sub("^.* / ", "", ct[[1]])
+    p_col <- which(.stat_family(header) %in% "p")
+    found <- character(0)
+    for (row in ct[-1]) {
+      for (k in seq_along(row)) {
+        cell <- trimws(row[[k]] %NA% "")
+        if (!nzchar(cell)) next
+        if (k %in% p_col && grepl(cell_value, cell, perl = TRUE)) {
+          m <- regmatches(cell, regexec(cell_value, cell, perl = TRUE))[[1]]
+          found <- c(found, paste0("p ", if (nzchar(m[[2]])) m[[2]] else "=", " ", m[[3]]))
+        } else {
+          hit <- regmatches(cell, gregexpr(pattern, cell, perl = TRUE))[[1]]
+          found <- c(found, hit)
+        }
+      }
+    }
+    if (!length(found)) next
+    out[[length(out) + 1L]] <- data.frame(
+      paper_id = tb$paper_id[[i]], section_id = tb$section_id[[i]], text_id = tb$text_id[[i]],
+      text = found, place = "table_cell")
+  }
+  if (!length(out)) return(NULL)
+  do.call(rbind, out)
+}
 
 # The p-values of a paper, as extract_p_values() returns them; with
 # `negative` TRUE, only the p-values written with a minus ("p = -.22"), which
@@ -191,6 +263,14 @@ extract_p_values <- function(paper) {
   )
   p <- p[!grepl("^[\u03b7\u019e\u0220\u0273]", p$text), , drop = FALSE]
 
+  # where each p-value stands, and the p-values in the cells of the tables,
+  # which are no sentence of the text (#736)
+  p$place <- .p_place(p, paper)
+  if (!negative) {
+    cells <- .p_table_cells(paper, pattern)
+    if (!is.null(cells)) p <- dplyr::bind_rows(p, cells)
+  }
+
   # get operator
   op_pattern <- paste0("[", operators, "]{1,2}")
   matches <- gregexpr(op_pattern, p$text, perl = TRUE)
@@ -241,7 +321,8 @@ extract_p_values <- function(paper) {
   # A value below 0 or above 1 is not a p-value when a unit follows it, a
   # logarithm comes before it, or the p is part of a name or a formula
   # ("P = 2.9 \u00b5m", "-log10 P = 7.5", "Ca/P = 1.67"; .p_not_a_value(); #351)
-  odd <- !is.na(p$p_value) & (p$p_value < 0 | p$p_value > 1)
+  # (a table cell has no sentence: its value stands as written)
+  odd <- !is.na(p$p_value) & (p$p_value < 0 | p$p_value > 1) & p$place != "table_cell"
   if (any(odd)) {
     # every p-value of those sentences, so .p_clause() counts their places
     key <- paste(p$paper_id, p$text_id, sep = "\r")
@@ -265,7 +346,7 @@ extract_p_values <- function(paper) {
   # model parameter ("with p = 1", "ARIMA values p = 0"). In 6,280 papers no
   # rule was written from, 26 of 114 were not p-values without that, and 11
   # of 93 with it, which kept 82 of the 88 p-values (#642)
-  whole <- grepl(paste0("[", operators, "]\\s*[01]$"), trimws(p$text))
+  whole <- grepl(paste0("[", operators, "]\\s*[01]$"), trimws(p$text)) & p$place != "table_cell"
   if (any(whole)) {
     ok <- p$p_comp[whole] %in% c("=", "==", "\u2248", "~")
     sentence <- sentence_of(which(whole))

@@ -216,6 +216,25 @@ cbc_run <- function(d, paper = test_paper("x"), ...) {
                 codebook_check = list(...)))[["codebook_check"]]
 }
 
-
-
-
+# A paper read from a JATS string with one table (a p column, a cell with a
+# p-value written out) and its notes, and one figure caption (#736)
+jats_736 <- function() {
+  f <- withr::local_tempfile(fileext = ".xml", .local_envir = parent.frame())
+  writeLines(paste0(
+    "<article><front><article-meta><title-group>",
+    "<article-title>Test</article-title></title-group></article-meta></front>",
+    "<body><sec><title>Results</title>",
+    "<p>The groups differed, t(40) = 2.10, p = .042. Means with different subscripts differ at p &lt; .05 here.</p>",
+    "<table-wrap id=\"t1\"><label>Table 1</label><caption><p>Regressions</p></caption>",
+    "<table><thead><tr><th>Predictor</th><th>b</th><th><italic>p</italic></th><th>Note</th></tr></thead>",
+    "<tbody><tr><td>Age</td><td>0.21**</td><td>.004</td><td>p = .12 in Study 2</td></tr>",
+    "<tr><td>Sex</td><td>0.05</td><td>&lt; .001</td><td>n = 1</td></tr>",
+    "<tr><td>Income</td><td>0.02</td><td>n.s.</td><td/></tr></tbody></table>",
+    "<table-wrap-foot><fn><p>Note: Robust standard errors.</p></fn>",
+    "<fn><label>**</label><p><italic>p</italic> &lt; .01. ***<italic>p</italic> &lt; .001.</p></fn>",
+    "<fn><label>a</label><p>Means with different subscripts differ at <italic>p</italic> &lt; .05.</p></fn>",
+    "</table-wrap-foot></table-wrap>",
+    "<fig id=\"f1\"><label>Figure 1</label><caption><p>Scores by group. Differences are significant at p &lt; .05 (two-tailed).</p></caption></fig>",
+    "</sec></body></article>"), f)
+  read(f)
+}

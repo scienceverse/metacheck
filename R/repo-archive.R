@@ -12,13 +12,16 @@
 # An archive of one repository is a folder with
 #   contents.tsv     one row per file of the repository: its path, size, SHA-256
 #                    hash and class, whether it is stored, and where
-#   block_0001.xz... the stored files, written one after another and compressed
-#                    together with xz, so that small and similar files share a
-#                    compression stream
+#   block_0001.zst.. the stored files, written one after another and compressed
+#                    together with zstd (through the 'archive' package, on every
+#                    core; .xz when compressed with base R's xz, the only form
+#                    before 0.5.2.9, see #775), so that small and similar files
+#                    share a compression stream
 #   ro-crate-metadata.json  (optional) a description of every file and of the
 #                    variables in the data tables, see repo-file-metadata.R
-# Only base R is used (xz and gzip are built in), so an archive can be made and
-# restored on any computer with R.
+# With compression = "xz" only base R is used (xz and gzip are built in), so
+# such an archive can be made and restored on any computer with R; a zstd
+# archive needs the 'archive' package.
 #
 # A file is stored in one of these forms (column `form`):
 #   plain          its bytes as they are
@@ -320,11 +323,18 @@
 .archive_unpack_to <- function(source, rel, dir) {
   dir.create(dir, showWarnings = FALSE, recursive = TRUE)
   listed <- NULL
+  reason <- NULL
   ok <- tryCatch({
     if (.is_tar_archive(rel)) {
       names <- utils::untar(source, list = TRUE, tar = "internal")
       if (any(grepl("(^|/)\\.\\.(/|$)", names) | grepl("^(/|[A-Za-z]:)", names))) stop("unsafe name")
+      names <- names[!grepl("/$", names)]
+      .archive_check_room(source, dir, NA)
       utils::untar(source, exdir = dir, tar = "internal")
+      # every member must be on disk: two names that differ only in case are
+      # one file on Windows, and the second overwrote the first (#777)
+      written <- list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+      .archive_check_written(names, written)
     } else if (.archive_is_7z_rar(source)) {
       # Everything is unpacked, not the listed files only: the list of a RAR
       # file the 'archive' package cannot read to its end stops early without
@@ -332,6 +342,7 @@
       # written must be exactly the listed ones, each with its listed size.
       listing <- .archive_7z_rar_files(source)
       if (is.null(listing)) stop("cannot be read")
+      .archive_check_room(source, dir, sum(as.numeric(listing$size), na.rm = TRUE))
       suppressMessages(archive::archive_extract(source, dir = dir))
       written <- list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
       got <- file.size(file.path(dir, listing$path))
@@ -351,8 +362,13 @@
       if (any(.zip_unsafe_path(member))) stop("a path leads outside the folder")
       disk <- .archive_disk_path(member)
       wanted <- .archive_member_wanted(disk)
+      .archive_check_room(source, dir, sum(as.numeric(entries$Length[wanted]), na.rm = TRUE))
       got <- .unzip_all(source, dir, files = entries$Name[wanted])
       if (is.null(got) || anyNA(got$path)) stop("not every file could be unpacked")
+      # .unzip_all() counts a member as written when a file is at its path:
+      # with two names that differ only in case, Windows has one file for
+      # both (#777)
+      .archive_check_written(disk[wanted], list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE))
       src <- rep(NA_character_, length(disk))
       src[wanted] <- got$path[match(entries$Name[wanted], got$name)]
       size <- as.numeric(entries$Length)
@@ -360,15 +376,79 @@
       listed <- data.frame(path = disk, source = src, size = size)
     }
     TRUE
-  }, error = function(e) FALSE, warning = function(w) FALSE)
+  }, error = function(e) {
+    reason <<- conditionMessage(e)
+    FALSE
+  }, warning = function(w) {
+    reason <<- conditionMessage(w)
+    FALSE
+  })
   if (!ok) {
     unlink(dir, recursive = TRUE)
-    return(NULL)
+    # a string: why the archive is stored whole, which the caller records (#777)
+    return(reason %||% "could not be unpacked")
   }
   if (!is.null(listed)) return(listed)
   written <- list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
   data.frame(path = written, source = file.path(dir, written), size = file.size(file.path(dir, written)))
 }
+
+# Stop unless every member of an archive is a file of its own on disk:
+# `members` are the paths the archive lists, `written` those found in the
+# folder after unpacking. Windows does not tell apart names that differ only
+# in case, so "A.csv" and "a.csv" are one file there, and the second
+# overwrote the first; before, such a zip was dropped with one of the two
+# files stored "instead" (#777).
+.archive_check_written <- function(members, written) {
+  fold <- function(x) if (.Platform$OS.type == "windows") tolower(x) else x
+  if (anyDuplicated(members)) stop("a name appears twice")
+  m <- fold(members)
+  if (anyDuplicated(m)) stop("two names differ only in case")
+  if (!all(m %in% fold(written))) stop("not every file could be unpacked")
+  invisible(TRUE)
+}
+
+# Stop when the folder `dir` has not room for `bytes` (the unpacked size the
+# archive lists; NA when unknown, then the archive's own size times eight is
+# taken): an unpack that fills the disk fails half-way, and before, the
+# archive was then stored whole with no reason given (#777: a 5.2 GB zip of
+# 32.6 GB unpacked). Unknown free space (no df or PowerShell) passes.
+.archive_check_room <- function(source, dir, bytes) {
+  if (is.na(bytes)) bytes <- file.size(source) * 8
+  free <- .archive_free_space(dir)
+  if (!is.na(free) && bytes > free)
+    stop(sprintf("not enough room to unpack: %.1f GB needed, %.1f GB free in %s",
+                 bytes / 1024^3, free / 1024^3, dir))
+  invisible(TRUE)
+}
+
+# Free bytes on the disk that holds `dir`, NA when they cannot be found.
+.archive_free_space <- function(dir) {
+  tryCatch({
+    dir <- normalizePath(dir, mustWork = TRUE)
+    # asked once a minute at most: the command takes half a second on
+    # Windows, and a repository can hold hundreds of archives
+    key <- if (.Platform$OS.type == "windows") toupper(substr(dir, 1, 2)) else dir
+    seen <- .archive_free_space_cache[[key]]
+    now <- as.numeric(Sys.time())
+    if (!is.null(seen) && now - seen$at < 60) return(seen$free)
+    free <- if (.Platform$OS.type == "windows") {
+      if (!grepl("^[A-Za-z]:$", key)) return(NA_real_)
+      # the last line of a folder listing: "19 Dir(s)   5.778.284.544 bytes free"
+      # (PowerShell's Get-PSDrive took 6 seconds a call, fsutil needs an
+      # administrator)
+      out <- system2("cmd", c("/c", "dir", paste0(key, "\\")), stdout = TRUE, stderr = FALSE)
+      last <- out[length(out)]
+      as.numeric(gsub("[^0-9]", "", regmatches(last, regexpr("[0-9][0-9.,]*\\s+bytes", last))))
+    } else {
+      out <- system2("df", c("-kP", shQuote(dir)), stdout = TRUE, stderr = FALSE)
+      as.numeric(strsplit(trimws(out[length(out)]), "\\s+")[[1]][4]) * 1024
+    }
+    .archive_free_space_cache[[key]] <- list(free = free, at = now)
+    free
+  }, error = function(e) NA_real_, warning = function(w) NA_real_)
+}
+.archive_free_space_cache <- new.env(parent = emptyenv())
 
 # The files of one repository folder and what is done with each: `keep` and,
 # for a file that is not stored, the `reason`. `source` is where the bytes of a
@@ -388,6 +468,7 @@
   out$size <- file.size(out$source)
   out$reason <- rep("", nrow(out))
   tmp <- character(0)
+  failed <- character(0)   # archives stored whole: path -> why (#777)
 
   tried <- character(0)
   for (depth in 1:3) {
@@ -404,12 +485,23 @@
       tried <- c(tried, p)
       dir <- tempfile("archive_", tmpdir = tmp_dir)
       members <- .archive_unpack_to(out$source[out$path == p], p, dir)
-      if (is.null(members)) next
+      if (is.character(members)) {
+        # stored whole, and the list of contents says why (#777)
+        failed[p] <- members
+        next
+      }
       tmp <- c(tmp, dir)
       out$reason[out$path == p] <- "archive: its files are stored instead"
       new <- data.frame(path = paste0(p, ".contents/", members$path), source = members$source,
                         size = members$size, reason = "", stringsAsFactors = FALSE)
-      out <- rbind(out, new[!(new$path %in% out$path), , drop = FALSE])
+      # a copy the cache already has at that path (where the modules unpack
+      # an archive) is used only when it has the member's size: an unpack
+      # that was interrupted leaves a copy cut short (#777)
+      have <- match(new$path, out$path)
+      stale <- !is.na(have) & !is.na(new$size) & out$size[have] != new$size
+      stale[is.na(stale)] <- FALSE
+      out <- out[!(out$path %in% new$path[stale]), , drop = FALSE]
+      out <- rbind(out, new[is.na(have) | stale, , drop = FALSE])
     }
   }
 
@@ -442,6 +534,11 @@
   media <- ext %in% .archive_media_ext & !unpacked & !junk & !soft
   out$keep[media] <- FALSE
   out$reason[media] <- "image, sound or video"
+
+  # an archive that could not be unpacked is stored whole; the list of
+  # contents says why, which before was left empty (#777)
+  whole <- match(names(failed), out$path)
+  out$reason[whole[!is.na(whole)]] <- paste0("archive: stored whole, ", failed[!is.na(whole)])
 
   out <- out[, c("path", "size", "type", "keep", "reason", "source")]
   attr(out, "tmp") <- tmp
@@ -711,6 +808,18 @@
   if (length(out)) unlist(out, use.names = FALSE) else raw(0)
 }
 
+# Read and discard `n` bytes from a connection; returns how many were read
+# (fewer at its end).
+.archive_skip <- function(con, n) {
+  done <- 0
+  while (done < n) {
+    chunk <- readBin(con, "raw", min(n - done, 16 * 1024^2))
+    if (!length(chunk)) break
+    done <- done + length(chunk)
+  }
+  done
+}
+
 # The xz level for a block of `bytes` bytes. Levels 7 to 9 differ from level 6
 # only in how far back xz looks for repeated content (16, 32 and 64 MB against
 # 8 MB), and need up to seven times the memory to compress (674 MB at level 9
@@ -722,15 +831,76 @@
 
 .archive_contents_file <- function(archive_dir) file.path(archive_dir, "contents.tsv")
 
-.archive_block_file <- function(archive_dir, block) {
-  file.path(archive_dir, sprintf("block_%04d.xz", as.integer(block)))
+# The file of block `block`: "block_0001.zst" (zstd) or "block_0001.xz" (xz,
+# the only compression before 0.5.2.9). When reading, the one that exists.
+.archive_block_file <- function(archive_dir, block, compression = c("zstd", "xz")) {
+  stem <- file.path(archive_dir, sprintf("block_%04d.", as.integer(block)))
+  if (missing(compression)) {
+    for (ext in c("zst", "xz")) if (file.exists(paste0(stem, ext))) return(paste0(stem, ext))
+    stop("Block ", block, " is missing from ", archive_dir, call. = FALSE)
+  }
+  paste0(stem, if (match.arg(compression) == "zstd") "zst" else "xz")
+}
+
+# The compression of a block file by its extension.
+.archive_block_compression <- function(path) if (grepl("[.]zst$", path)) "zstd" else "xz"
+
+# The compression level when none is given: 3 for zstd and 3 for xz. The
+# xz levels 4 to 9 use xz's slow mode (about 1-2 MB/s on one core, see #775)
+# and 0 to 3 its fast mode; zstd 3 is its own default and packs at 60-170 MB/s
+# on all cores, for an archive 1-26% larger than xz 9 on text and mixed
+# repositories (up to twice as large on binary numeric files).
+.archive_default_level <- function(compression) 3L
+
+# Whether the 'archive' package is installed at a version that writes
+# correctly: 1.1.13 and earlier read the files of archive_write_dir() and
+# archive_write_files() in text mode on Windows, so a binary file was cut off
+# at its first 0x1A byte and padded with zeros, with no warning (#782;
+# r-lib/archive#98). CRAN's Windows binary for R 4.4 is still 1.1.13. The
+# blocks here are written through file_write(), which is not affected, but
+# every writing path asks this, so that code written later cannot hit it.
+.archive_pkg_version <- "1.1.14"
+.archive_pkg_ok <- function() {
+  requireNamespace("archive", quietly = TRUE) &&
+    utils::packageVersion("archive") >= .archive_pkg_version
+}
+.archive_pkg_advice <- function() {
+  paste0("install archive ", .archive_pkg_version, " or later (install.packages(\"archive\"); ",
+         "on Windows from source when CRAN's binary is older, ",
+         "install.packages(\"archive\", type = \"source\"))")
+}
+
+# An open connection to write (`mode = "wb"`) or read (`"rb"`) a block. zstd
+# goes through the 'archive' package on every core, xz through base R on one.
+# Reading asks only that the package is installed: file_read() is not
+# affected by the bug .archive_pkg_ok() guards against.
+.archive_block_connection <- function(path, mode = c("wb", "rb"), level = 3L) {
+  mode <- match.arg(mode)
+  if (.archive_block_compression(path) == "zstd") {
+    ok <- if (mode == "wb") .archive_pkg_ok() else requireNamespace("archive", quietly = TRUE)
+    if (!ok)
+      stop("The archive package is needed for zstd blocks: ", .archive_pkg_advice(),
+           ", or use compression = \"xz\"", call. = FALSE)
+    con <- if (mode == "wb") {
+      archive::file_write(path, filter = "zstd",
+                          options = sprintf("compression-level=%d,threads=0", as.integer(level)))
+    } else {
+      # the filter is named: left to guess, libarchive took a zstd block
+      # whose content starts with gzip's magic bytes for a gzip file
+      archive::file_read(path, filter = "zstd")
+    }
+    open(con, mode)
+    con
+  } else {
+    xzfile(path, mode, compression = as.integer(level))
+  }
 }
 
 #' Store a downloaded repository as a compact archive
 #'
 #' Writes the files of one repository folder of the downloaded-repository cache
 #' (see [repo_cache_dir()]) to a compact archive: a list of contents and a few
-#' files compressed with xz. Images, sound, video, fonts and 3D models are
+#' files compressed with zstd (or xz). Images, sound, video, fonts and 3D models are
 #' left out, and so are files a program adds (macOS's `__MACOSX` copies,
 #' `.DS_Store`, version control; see repo_check) and installed software
 #' (`node_modules`, `site-packages`, `renv/library` and similar folders);
@@ -745,7 +915,7 @@
 #' A member whose name starts with "/" is stored without it.
 #'
 #' A file wrapped in gzip (`.rds`, `.RData`, `.rda`, `.gz`) is stored without
-#' its wrapping, which lets xz compress it far better, when wrapping it again
+#' its wrapping, which lets the block compress it far better, when wrapping it again
 #' gives back the original file byte for byte. This is checked for every such
 #' file; a file that fails the check is stored without its wrapping and
 #' restored with identical content but different wrapping bytes
@@ -761,18 +931,31 @@
 #'   (`form` ends in `"-content"`) and holds the hash of their content. `"exact"`: such
 #'   a file is stored as it is, so every restored file is byte for byte the
 #'   original, at the cost of a larger archive.
+#' @param compression `"zstd"` (default; needs the archive package) or `"xz"`
+#'   (base R). zstd compresses on every core and packs at 60 to 170 MB per
+#'   second at the default level, 40 to 150 times faster than xz at level 9,
+#'   and restores 3 to 7 times faster, for an archive 1 to 26 percent larger
+#'   on text and mixed repositories and up to twice as large on binary numeric
+#'   files (SPSS, Stata, EEG). xz at level 9 packs at 1 to 2 MB per second on
+#'   one core. The blocks are standard `.zst` or `.xz` files.
+#' @param level compression level; default 3 for both. zstd: 1 to 19, where 3
+#'   is zstd's own default, 9 packs at 15 to 70 MB per second for an archive
+#'   about a tenth smaller, and 19 packs as slowly as xz 9 for about the same
+#'   size. xz: 0 to 9; levels 0 to 3 use xz's fast mode (3 to 20 MB per
+#'   second), 4 to 9 its slow mode (1 to 3 MB per second), which gives an
+#'   archive 1 to 43 percent smaller. Compressing with xz at level 9 takes
+#'   about 700 MB of memory; a block of 8 MB or less is then compressed at
+#'   level 6, which gives the same size with a seventh of the memory.
 #' @param block_size files are compressed together until a block holds this
 #'   many MB; a larger file gets a block of its own
-#' @param level xz compression level, 0 to 9. Compressing at level 9 takes
-#'   about 700 MB of memory; a block of 8 MB or less is compressed at level 6,
-#'   which gives the same size with a seventh of the memory.
 #' @param tmp_dir folder in which archives are unpacked while the function
 #'   runs; needs room for the unpacked files of the largest archive
 #' @param metadata if `TRUE`, also write `ro-crate-metadata.json` into
 #'   `archive_dir`: a description of every file and of the variables in the
 #'   data tables (see [repo_file_metadata()]). It reads every data file, which
 #'   takes time for a large repository, so it is off by default.
-#' @param quiet if `FALSE` (default), report the sizes
+#' @param quiet if `FALSE` (default), report each block's size and speed, and
+#'   the sizes at the end
 #'
 #' @returns the list of contents (a data.frame with one row per file of the
 #'   repository), invisibly. Columns: `path`, `size`, `sha256`, `type` (from
@@ -793,12 +976,31 @@
 #' restored <- repo_archive_unpack(arc, file.path(tempdir(), "repo_example_restored"))
 #' restored$identical
 repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exact"),
-                              block_size = 64, level = 9, tmp_dir = tempdir(),
+                              compression = c("zstd", "xz"), level = NULL,
+                              block_size = 64, tmp_dir = tempdir(),
                               metadata = FALSE, quiet = FALSE) {
   rewrap <- match.arg(rewrap)
+  asked <- !missing(compression)
+  compression <- match.arg(compression)
+  if (compression == "zstd" && !.archive_pkg_ok()) {
+    # zstd asked for by name: stop; the default: xz does, more slowly
+    if (asked)
+      stop("The archive package is needed to compress with zstd: ", .archive_pkg_advice(),
+           ", or use compression = \"xz\"", call. = FALSE)
+    if (!quiet)
+      message("The archive package is not installed, or older than ", .archive_pkg_version,
+              ": compressing with xz, which is slower (for zstd, ", .archive_pkg_advice(), ")")
+    compression <- "xz"
+  }
+  if (is.null(level)) level <- .archive_default_level(compression)
   if (!dir.exists(repo_dir)) stop("`repo_dir` is not a folder: ", repo_dir, call. = FALSE)
   if (dir.exists(archive_dir) && length(list.files(archive_dir, all.files = TRUE, no.. = TRUE)))
     stop("`archive_dir` is not empty: ", archive_dir, call. = FALSE)
+  # without a way to hash, every file would be "unreadable" and the archive
+  # empty, with only a warning to say so (#777)
+  if (is.na(.sha256_raw(as.raw(0L))))
+    stop("SHA-256 hashes need R 4.5 or the digest package (install.packages(\"digest\"))",
+         call. = FALSE)
   dir.create(archive_dir, showWarnings = FALSE, recursive = TRUE)
 
   x <- .archive_select(repo_dir, tmp_dir = tmp_dir)
@@ -827,9 +1029,20 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
   block <- 0L
   con <- NULL
   in_block <- 0
-  close_block <- function() if (!is.null(con)) { close(con); con <<- NULL }
+  started <- NULL
+  close_block <- function() {
+    if (is.null(con)) return(invisible())
+    close(con)
+    con <<- NULL
+    if (!quiet) {
+      s <- as.numeric(proc.time()[["elapsed"]]) - started
+      mb <- in_block / 1024^2
+      message(sprintf("block %d: %.1f MB in %.1f s (%.0f MB/s)", block, mb, s, mb / max(s, 0.05)))
+    }
+  }
   on.exit(close_block(), add = TRUE)
   limit <- block_size * 1024^2
+  changed <- logical(nrow(x))
 
   for (k in seq_along(todo)) {
     i <- todo[k]
@@ -841,21 +1054,24 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
       # the bytes this block will hold, counted from the files that follow
       ahead <- cumsum(c(stored, x$size[todo[-seq_len(k)]]))
       ahead <- max(ahead[c(TRUE, ahead[-1] <= limit)])
-      con <- xzfile(.archive_block_file(archive_dir, block), "wb",
-                    compression = .archive_xz_level(level, ahead))
+      con <- .archive_block_connection(
+        .archive_block_file(archive_dir, block, compression), "wb",
+        level = if (compression == "xz") .archive_xz_level(level, ahead) else level)
       in_block <- 0
+      started <- as.numeric(proc.time()[["elapsed"]])
     }
     x$block[i] <- block
     x$offset[i] <- in_block
     x$stored_size[i] <- stored
+    # exactly `stored` bytes go into the block, whatever the file holds by
+    # now: a file that grew or shrank between its hash and its writing
+    # misaligned every file after it in the block, without a word (#777). Such
+    # a file is padded or cut to `stored`, and not kept.
+    written <- 0
     if (is.null(gz)) {
       x$form[i] <- "plain"
       src <- file(full[i], "rb")
-      repeat {
-        chunk <- readBin(src, "raw", 16 * 1024^2)
-        if (!length(chunk)) break
-        writeBin(chunk, con)
-      }
+      written <- .copy_stream(src, con, stored)
       close(src)
     } else {
       x$form[i] <- gz$form
@@ -864,29 +1080,48 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
         x$gz_header[i] <- paste(as.character(gz$header), collapse = "")
       }
       if (is.null(gz$file)) {
-        if (grepl("-content$", gz$form)) x$content_sha256[i] <- .sha256_raw(gz$content)
+        # also for the form "gzip", so that a file another zlib wraps to
+        # other bytes can still be shown to hold the original content (#777)
+        x$content_sha256[i] <- .sha256_raw(gz$content)
         writeBin(gz$content, con)
+        written <- length(gz$content)
       } else {
         x$content_sha256[i] <- gz$content_hash %||% .sha256_file(gz$file)
         if (!is.null(gz$compression)) x$tif_compression[i] <- gz$compression
         src <- file(gz$file, "rb")
-        .copy_stream(src, con)
+        written <- .copy_stream(src, con, stored)
         close(src)
         unlink(gz$file)
       }
+    }
+    if (written < stored) writeBin(raw(stored - written), con)
+    if (written != stored || (is.null(gz) && isTRUE(file.size(full[i]) != stored))) {
+      changed[i] <- TRUE
+      x$keep[i] <- FALSE
+      x$reason[i] <- "changed while it was packed"
     }
     in_block <- in_block + stored
   }
   close_block()
 
-  utils::write.table(x, .archive_contents_file(archive_dir), sep = "\t", quote = TRUE,
+  # written whole under another name first: a folder with blocks and no
+  # contents.tsv is one an interrupted run left, which repo_cache_archive()
+  # starts anew (#777)
+  contents <- .archive_contents_file(archive_dir)
+  utils::write.table(x, paste0(contents, ".part"), sep = "\t", quote = TRUE,
                      qmethod = "double", row.names = FALSE, na = "NA",
                      fileEncoding = "UTF-8")
+  file.rename(paste0(contents, ".part"), contents)
 
   if (any(unreadable))
     warning(sum(unreadable), " file", if (sum(unreadable) > 1) "s", " of ", repo_dir,
             " could not be read and ", if (sum(unreadable) > 1) "are" else "is",
             " not in the archive: ", paste(utils::head(x$path[unreadable], 3), collapse = ", "),
+            call. = FALSE)
+  if (any(changed))
+    warning(sum(changed), " file", if (sum(changed) > 1) "s", " of ", repo_dir,
+            " changed while being packed and ", if (sum(changed) > 1) "are" else "is",
+            " not in the archive: ", paste(utils::head(x$path[changed], 3), collapse = ", "),
             call. = FALSE)
   if (!quiet) {
     mb <- function(b) format(round(sum(b, na.rm = TRUE) / 1024^2, 1), nsmall = 1)
@@ -902,12 +1137,21 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
 .archive_read_contents <- function(archive_dir) {
   f <- .archive_contents_file(archive_dir)
   if (!file.exists(f)) stop("No list of contents (contents.tsv) in ", archive_dir, call. = FALSE)
-  utils::read.table(f, sep = "\t", header = TRUE, quote = "\"", comment.char = "",
-                    stringsAsFactors = FALSE, fileEncoding = "UTF-8",
-                    colClasses = c(path = "character", sha256 = "character",
-                                   gz_header = "character", content_sha256 = "character",
-                                   reason = "character", form = "character",
-                                   tif_compression = "character"))
+  x <- utils::read.table(f, sep = "\t", header = TRUE, quote = "\"", comment.char = "",
+                         stringsAsFactors = FALSE, fileEncoding = "UTF-8",
+                         colClasses = c(path = "character", sha256 = "character",
+                                        gz_header = "character", content_sha256 = "character",
+                                        reason = "character", form = "character",
+                                        tif_compression = "character"))
+  # a file named "NA" is a file, not a missing path (#777): the path column
+  # is read again with no string standing for a missing value; the other
+  # columns keep "NA" as missing
+  path <- utils::read.table(f, sep = "\t", header = TRUE, quote = "\"", comment.char = "",
+                            stringsAsFactors = FALSE, fileEncoding = "UTF-8",
+                            na.strings = character(0),
+                            colClasses = c("character", rep("NULL", ncol(x) - 1L)))
+  x$path <- path[[1]]
+  x
 }
 
 #' Restore a repository from a compact archive
@@ -923,10 +1167,11 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
 #' @param quiet if `FALSE` (default), report the result
 #'
 #' @returns a data.frame with one row per stored file, invisibly: `path`,
-#'   `form`, `restored` (the file was written) and `identical` -- `TRUE` when
-#'   the restored file is byte for byte the original; for a file of form
-#'   `"gzip-content"` that is not, `content_identical` tells whether its
-#'   content is. `identical` is `NA` with `verify = FALSE`.
+#'   `form`, `restored` (the file was written whole) and `identical` -- `TRUE` when
+#'   the restored file is byte for byte the original; for a file of a form
+#'   that is restored from its content (`"gzip"`, `"gzip-content"`,
+#'   `"mat-content"`, `"tif-content"`) that is not, `content_identical` tells
+#'   whether its content is. `identical` is `NA` with `verify = FALSE`.
 #' @seealso [repo_archive_pack()]
 #' @export
 #' @keywords internal
@@ -940,7 +1185,10 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
 repo_archive_unpack <- function(archive_dir, dest_dir, verify = TRUE, quiet = FALSE) {
   x <- .archive_read_contents(archive_dir)
   x <- x[x$keep & !is.na(x$block), , drop = FALSE]
-  bad <- grepl("(^|/)\\.\\.(/|$)", x$path) | grepl("^(/|[A-Za-z]:)", x$path)
+  # a backslash is a folder separator on Windows, and allowed in a name on
+  # Linux: "..\\escaped.csv" was written outside `dest_dir` (#777)
+  x$path <- gsub("\\\\", "/", x$path)
+  bad <- .zip_unsafe_path(x$path)
   if (any(bad)) stop("The list of contents has a path outside the archive: ",
                      x$path[which(bad)[1]], call. = FALSE)
   dir.create(dest_dir, showWarnings = FALSE, recursive = TRUE)
@@ -950,44 +1198,63 @@ repo_archive_unpack <- function(archive_dir, dest_dir, verify = TRUE, quiet = FA
   for (b in sort(unique(x$block))) {
     rows <- which(x$block == b)
     rows <- rows[order(x$offset[rows])]
-    con <- xzfile(.archive_block_file(archive_dir, b), "rb")
+    block_file <- .archive_block_file(archive_dir, b)
+    con <- .archive_block_connection(block_file, "rb")
+    pos <- 0   # bytes read from the block so far
     for (i in rows) {
+      # The files of a block follow one another; a file that is not restored
+      # (one not kept, or one that failed) left its bytes in the stream, and
+      # every file after it was written with the wrong bytes and reported
+      # restored (#777). Each file now starts at its recorded offset: the
+      # bytes before it are read past, and after a failure the block is
+      # opened again, because how many bytes the failure took is unknown.
+      if (is.na(pos) || pos > x$offset[i]) {
+        close(con)
+        con <- .archive_block_connection(block_file, "rb")
+        pos <- 0
+      }
+      if (pos < x$offset[i]) pos <- pos + .archive_skip(con, x$offset[i] - pos)
+      if (pos != x$offset[i]) {
+        # the block ends before this file: nothing more can be restored from it
+        pos <- NA
+        next
+      }
       target <- file.path(dest_dir, x$path[i])
       dir.create(dirname(target), showWarnings = FALSE, recursive = TRUE)
+      dst <- NULL
+      taken <- NA_real_
       ok <- tryCatch({
         if (x$form[i] == "plain") {
           dst <- file(target, "wb")
-          left <- x$stored_size[i]
-          while (left > 0) {
-            chunk <- readBin(con, "raw", min(left, 16 * 1024^2))
-            if (!length(chunk)) break
-            writeBin(chunk, dst)
-            left <- left - length(chunk)
-          }
+          taken <- .copy_stream(con, dst, x$stored_size[i])
           close(dst)
-          left == 0
+          dst <- NULL
+          taken == x$stored_size[i]
         } else if (x$form[i] == "tif-content") {
           # the grid without compression; its compression is put back when sf is there
           dst <- file(target, "wb")
-          n <- .copy_stream(con, dst, x$stored_size[i])
+          taken <- .copy_stream(con, dst, x$stored_size[i])
           close(dst)
+          dst <- NULL
           .archive_tif_rewrap(target, x$tif_compression[i], dest_dir)
           if (verify) {
             hash <- .archive_content_hash(target, x$form[i], dest_dir)
             out$content_identical[i] <- if (is.na(hash)) NA else identical(hash, x$content_sha256[i])
           }
-          n == x$stored_size[i]
+          taken == x$stored_size[i]
         } else if (x$form[i] == "gzip-content" && is.na(x$gz_header[i])) {
           # a large gzip-wrapped file: its content goes straight to a new wrapping
           dst <- gzfile(target, "wb", compression = 6)
-          n <- .copy_stream(con, dst, x$stored_size[i])
+          taken <- .copy_stream(con, dst, x$stored_size[i])
           close(dst)
+          dst <- NULL
           if (verify)
             out$content_identical[i] <- identical(.archive_content_hash(target, x$form[i], dest_dir),
                                                   x$content_sha256[i])
-          n == x$stored_size[i]
+          taken == x$stored_size[i]
         } else {
           content <- .read_bytes(con, x$stored_size[i])
+          taken <- length(content)
           if (x$form[i] == "mat-content") {
             writeBin(.mat_recode(content, decompress = FALSE), target)
           } else {
@@ -996,13 +1263,19 @@ repo_archive_unpack <- function(archive_dir, dest_dir, verify = TRUE, quiet = FA
                                               seq(2, nchar(x$gz_header[i]), 2)), 16L))
             writeBin(.gz_rebuild(header, content, x$gz_level[i]), target)
           }
-          if (verify && grepl("-content$", x$form[i]))
-            out$content_identical[i] <- identical(.archive_content_hash(target, x$form[i], dest_dir),
-                                                  x$content_sha256[i])
-          length(content) == x$stored_size[i]
+          # also for the form "gzip": a file another zlib wraps to other
+          # bytes still shows its content is the original's (#777)
+          if (verify && (grepl("-content$", x$form[i]) || x$form[i] == "gzip") && !is.na(x$content_sha256[i]))
+            out$content_identical[i] <- identical(
+              .archive_content_hash(target, if (x$form[i] == "gzip") "gzip-content" else x$form[i], dest_dir),
+              x$content_sha256[i])
+          taken == x$stored_size[i]
         }
       }, error = function(e) FALSE)
+      if (!is.null(dst)) try(close(dst), silent = TRUE)
       out$restored[i] <- isTRUE(ok)
+      # where the stream stands now; NA when the failure left that unknown
+      pos <- if (isTRUE(ok)) x$offset[i] + x$stored_size[i] else NA
     }
     close(con)
   }
@@ -1026,8 +1299,10 @@ repo_archive_unpack <- function(archive_dir, dest_dir, verify = TRUE, quiet = FA
 #'
 #' Runs [repo_archive_pack()] for every repository folder of the cache and
 #' writes one archive folder per repository under `archive_dir`. The cache is
-#' only read. A repository that already has an archive is skipped, so a run
-#' that was stopped can be started again.
+#' only read. A repository that already has an archive is skipped, and one
+#' whose archive has no list of contents is archived anew, so a run that was
+#' stopped can be started again. A repository that cannot be archived is
+#' reported and the run goes on.
 #'
 #' @param archive_dir folder to write the archives to
 #' @param cache_dir the cache; default [repo_cache_dir()]
@@ -1036,7 +1311,9 @@ repo_archive_unpack <- function(archive_dir, dest_dir, verify = TRUE, quiet = FA
 #'
 #' @returns a data.frame with one row per repository, invisibly: `repo`,
 #'   `files`, `stored`, `bytes` (all files), `bytes_stored` (the stored files
-#'   as they are in the cache) and `bytes_archive`
+#'   as they are in the cache), `bytes_archive` and `error` (the message of a
+#'   repository that could not be archived, NA for the others; such a
+#'   repository is also warned about and gets no archive folder)
 #' @seealso [repo_archive_pack()], [repo_archive_unpack()]
 #' @export
 #' @keywords internal
@@ -1049,12 +1326,28 @@ repo_cache_archive <- function(archive_dir, cache_dir = repo_cache_dir(), repos 
   if (is.null(repos)) repos <- basename(list.dirs(cache_dir, recursive = FALSE))
   rows <- lapply(repos, function(repo) {
     target <- file.path(archive_dir, repo)
-    x <- if (file.exists(.archive_contents_file(target))) .archive_read_contents(target)
-         else repo_archive_pack(file.path(cache_dir, repo), target, ...)
+    finished <- file.exists(.archive_contents_file(target))
+    # blocks without a list of contents: a run that was interrupted; before,
+    # the next run stopped on it ("`archive_dir` is not empty") and archived
+    # nothing after it (#777)
+    if (!finished && dir.exists(target)) unlink(target, recursive = TRUE)
+    x <- tryCatch(
+      if (finished) .archive_read_contents(target)
+      else repo_archive_pack(file.path(cache_dir, repo), target, ...),
+      error = function(e) e)
+    if (inherits(x, "error")) {
+      # one repository that fails does not stop the others; its row says so
+      warning(repo, ": ", conditionMessage(x), call. = FALSE)
+      unlink(target, recursive = TRUE)
+      return(data.frame(repo = repo, files = NA_integer_, stored = NA_integer_,
+                        bytes = NA_real_, bytes_stored = NA_real_, bytes_archive = NA_real_,
+                        error = conditionMessage(x), stringsAsFactors = FALSE))
+    }
     stored <- x$keep & !is.na(x$block)
     data.frame(repo = repo, files = nrow(x), stored = sum(stored),
                bytes = sum(x$size, na.rm = TRUE), bytes_stored = sum(x$size[stored], na.rm = TRUE),
-               bytes_archive = .metacheck_dir_size(target), stringsAsFactors = FALSE)
+               bytes_archive = .metacheck_dir_size(target), error = NA_character_,
+               stringsAsFactors = FALSE)
   })
   invisible(do.call(rbind, rows))
 }

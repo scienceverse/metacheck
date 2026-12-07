@@ -1165,8 +1165,28 @@
     number <- sub("[.:]$", "", number)
     desc <- caption_markup(node)
     if (is_table) {
-      foot <- .xml_all(node, "./table-wrap-foot//p | ./table-wrap-foot/fn[not(p)]")
-      foot <- vapply(foot, \(f) .tei_squish(.jats_inline(f, ids)), character(1))
+      # each note with its label: the label is the marker of a significance
+      # note ("<fn><label>**</label><p>p < .01</p></fn>" is "** p < .01"),
+      # which tells the note from a result (.p_not_test(); #736). Only the
+      # paragraphs were read, and the first threshold of a note lost its marker.
+      foot_text <- function(parent) {
+        out <- character(0)
+        for (k in xml2::xml_children(parent)) {
+          nm <- xml2::xml_name(k)
+          if (nm == "fn-group") {
+            out <- c(out, foot_text(k))
+          } else if (nm == "fn" && length(ps <- .xml_all(k, "./p"))) {
+            lab <- .tei_squish(.jats_inline(.xml_first(k, "./label"), ids))
+            out <- c(out, paste(c(lab, vapply(ps, \(p) .tei_squish(.jats_inline(p, ids)), character(1))),
+                                collapse = " "))
+          } else {
+            out <- c(out, .tei_squish(.jats_inline(k, ids)))
+          }
+        }
+        out
+      }
+      foot <- unlist(lapply(.xml_all(node, "./table-wrap-foot"), foot_text))
+      foot <- trimws(foot)
       if (length(foot)) desc <- paste(c(desc, foot[nzchar(foot)]), collapse = " ")
     }
     head <- sub("[.:]$", "", label)

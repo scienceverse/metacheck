@@ -593,3 +593,157 @@ test_that("bold or italic that is switched off is not read as on (I-14)", {
   expect_false(.word_on(b(3)))
   expect_true(is.na(.word_on(b(8))))
 })
+
+# A Word file whose body is `body` (w:body content), built on the Zotero
+# fixture's other parts, as `read - a synthetic .docx` does
+synthetic_docx <- function(body) {
+  skip_if_not(file.exists(docxfile("zotero_citations.docx")), "fixture not present")
+  tmp <- withr::local_tempdir(.local_envir = parent.frame())
+  utils::unzip(docxfile("zotero_citations.docx"), exdir = tmp)
+  ns <- "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
+  doc <- paste0("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document ", ns,
+                "><w:body>", body, "</w:body></w:document>")
+  writeLines(doc, file.path(tmp, "word", "document.xml"), useBytes = TRUE)
+  out <- withr::local_tempfile(fileext = ".docx", .local_envir = parent.frame())
+  withr::with_dir(tmp, utils::zip(out, list.files(".", recursive = TRUE), flags = "-q"))
+  out
+}
+
+test_that("fallback reference parser: a reference that ends in a DOI link or a web address keeps its fields (#766)", {
+  dash <- "–"
+  r <- .fallback_parse_one_reference(paste0(
+    "MacLeod, C. M. (1991). Half a century of research on the Stroop effect: An integrative review. ",
+    "Psychological Bulletin, 109(2), 163", dash, "203. https://doi.org/10.1037/0033-2909.109.2.163"))
+  expect_equal(r$authors[[1]]$family, "MacLeod")
+  expect_equal(r$authors[[1]]$given, "C. M.")
+  expect_equal(r$year, "1991")
+  expect_equal(r$title, "Half a century of research on the Stroop effect: An integrative review")
+  expect_equal(r$source, "Psychological Bulletin")
+  expect_equal(c(r$volume, r$issue, r$fpage, r$lpage), c("109", "2", "163", "203"))
+  expect_equal(r$doi, "10.1037/0033-2909.109.2.163")
+  expect_true(is.na(r$url))
+  # no pages
+  r <- .fallback_parse_one_reference(paste0(
+    "Lakens, D. (2013). Calculating and reporting effect sizes to facilitate cumulative science: ",
+    "A practical primer for t-tests and ANOVAs. Frontiers in Psychology, 4. https://doi.org/10.3389/fpsyg.2013.00863"))
+  expect_equal(r$source, "Frontiers in Psychology")
+  expect_equal(r$volume, "4")
+  expect_true(is.na(r$fpage))
+  expect_equal(r$doi, "10.3389/fpsyg.2013.00863")
+  # software: a title and a link
+  r <- .fallback_parse_one_reference(
+    "Champely, S. (2020). Pwr: Basic functions for power analysis. https://doi.org/10.32614/CRAN.package.pwr")
+  expect_equal(r$title, "Pwr: Basic functions for power analysis")
+  expect_true(is.na(r$source))
+  expect_equal(r$doi, "10.32614/CRAN.package.pwr")
+  # commas in the journal's name, three authors, no volume
+  r <- .fallback_parse_one_reference(paste0(
+    "Hortensius, R., Schutter, D. J. L. G., & Gelder, B. de. (2016). Personal distress, but not sympathy, ",
+    "predicts the negative influence of bystanders on responding to an emergency. ",
+    "Cognitive, Affective, & Behavioral Neuroscience. https://doi.org/10.3758/s13415-014-0326-3"))
+  expect_equal(vapply(r$authors, `[[`, "", "family"), c("Hortensius", "Schutter", "Gelder"))
+  expect_equal(r$title, "Personal distress, but not sympathy, predicts the negative influence of bystanders on responding to an emergency")
+  expect_equal(r$source, "Cognitive, Affective, & Behavioral Neuroscience")
+  # a web address that is not a DOI, a bare DOI, and the form from before
+  r <- .fallback_parse_one_reference("Doe, J. (2019). A web page about things. Some Site. https://example.org/things")
+  expect_equal(r$source, "Some Site")
+  expect_true(is.na(r$doi))
+  expect_equal(r$url, "https://example.org/things")
+  r <- .fallback_parse_one_reference("Roe, R. (2018). A report. doi:10.1000/xyz123.")
+  expect_equal(r$title, "A report")
+  expect_equal(r$doi, "10.1000/xyz123")
+  r <- .fallback_parse_one_reference("Smith, A. B., & Jones, C. (2001). A study of tests. Test Journal, 3(1), 1-10.")
+  expect_equal(c(r$source, r$volume, r$issue, r$fpage, r$lpage), c("Test Journal", "3", "1", "1", "10"))
+  # not a reference: only the text is kept
+  r <- .fallback_parse_one_reference("Some words without a year")
+  expect_true(is.na(r$title))
+  expect_equal(r$raw_text, "Some words without a year")
+})
+
+test_that("read - a Zotero .docx: each citation is a cross-reference to its reference (#767)", {
+  p <- read(docxfile("zotero_citations.docx"))
+  x <- p$xref[p$xref$xref_type == "bib", ]
+  expect_equal(nrow(x), 3)
+  expect_setequal(x$target_id, p$bib$bib_id)
+  # the citation's text as shown, not the field's instruction
+  expect_false(any(grepl("ZOTERO|CSL_CITATION", p$text$text)))
+  expect_equal(module_run(p, "ref_consistency")$traffic_light, "green")
+})
+
+test_that("read - a Mendeley .docx: each citation is a cross-reference to its reference (#767)", {
+  p <- read(docxfile("mendeley_citations.docx"))
+  # the first paragraph, with the first citation, is read as the title
+  x <- p$xref[p$xref$xref_type == "bib", ]
+  expect_equal(nrow(x), 3)
+  expect_setequal(x$target_id, p$bib$bib_id[-1])
+  expect_match(x$contents[1], "Seo, 2019")
+})
+
+test_that(".docx_cite_author_year: citations by author and year become cross-references (#767)", {
+  refs <- .fallback_parse_reference_list(c(
+    "Hortensius, R., Schutter, D. J. L. G., & Gelder, B. de. (2016). Personal distress. Cognitive, Affective, & Behavioral Neuroscience. https://doi.org/10.3758/s13415-014-0326-3",
+    "Long, B., & Konkle, T. (2017). A familiar-size Stroop effect. Cognition, 168, 234-242.",
+    "Konkle, T. (2017a). Another paper. Journal, 1, 1-2."))
+  blocks <- list(
+    .blk_p("Interference arises (Long &amp; Konkle, 2017)."),
+    .blk_p("Used in an emergency (Hortensius et al., 2016). Long and Konkle (2017) agree; Konkle (2017a) too (see Smith, 2017; Long &amp; Konkle, 2017)."),
+    .blk_p("The year alone (2017), Long (2016) and MacLeod (1991) are not cited."),
+    .blk_h("Long (2017) in a heading", 2L),
+    .blk_list(list("in a list (Konkle, 2017a)", "not here")))
+  out <- .docx_cite_author_year(blocks, refs)
+  xref <- function(rid, text) sprintf("<xref ref-type=\"bibr\" rid=\"%s\">%s</xref>", rid, text)
+  expect_equal(out[[1]]$text, paste0("Interference arises (", xref("r2", "Long &amp; Konkle, 2017"), ")."))
+  expect_equal(out[[2]]$text, paste0(
+    "Used in an emergency (", xref("r1", "Hortensius et al., 2016"), "). ",
+    xref("r2", "Long and Konkle (2017)"), " agree; ", xref("r3", "Konkle (2017a)"), " too (",
+    xref("r2", "see Smith, 2017; Long &amp; Konkle, 2017"), ")."))
+  # a wrong year is not a citation, nor is a year alone or a heading
+  expect_equal(out[[3]]$text, blocks[[3]]$text)
+  expect_equal(out[[4]]$text, blocks[[4]]$text)
+  expect_equal(out[[5]]$items[[1]], paste0("in a list (", xref("r3", "Konkle, 2017a"), ")"))
+  expect_equal(out[[5]]$items[[2]], "not here")
+  # nothing to match on: the blocks come back as they were
+  expect_equal(.docx_cite_author_year(blocks, list(list(authors = list(), year = NA_character_))), blocks)
+})
+
+test_that("read - a .docx without citation fields: references under the heading are parsed, citations found (#766, #767)", {
+  p_ <- function(text, style = NULL) {
+    paste0("<w:p>", if (!is.null(style)) sprintf("<w:pPr><w:pStyle w:val=\"%s\"/></w:pPr>", style),
+           "<w:r><w:t xml:space=\"preserve\">", text, "</w:t></w:r></w:p>")
+  }
+  out <- synthetic_docx(paste0(
+    p_("A Manuscript Without Fields", "Title"),
+    p_("Introduction", "Heading1"),
+    p_("Stroop-like interference arises for familiar size (Long &amp; Konkle, 2017)."),
+    p_("Hortensius et al. (2016) studied bystanders. A result was significant (p = 0.03)."),
+    p_("References", "Heading1"),
+    p_(paste0("Hortensius, R., Schutter, D. J. L. G., &amp; Gelder, B. de. (2016). Personal distress, but not sympathy, ",
+              "predicts the negative influence of bystanders on responding to an emergency. Cognitive, Affective, ",
+              "&amp; Behavioral Neuroscience. https://doi.org/10.3758/s13415-014-0326-3")),
+    p_(paste0("Long, B., &amp; Konkle, T. (2017). A familiar-size Stroop effect in the absence of basic-level recognition. ",
+              "Cognition, 168, 234–242. https://doi.org/10.1016/j.cognition.2017.06.025"))
+  ))
+  p <- .docx_to_bibr12(out)
+  expect_equal(nrow(p$bib), 2)
+  expect_equal(p$bib$title, c(
+    "Personal distress, but not sympathy, predicts the negative influence of bystanders on responding to an emergency",
+    "A familiar-size Stroop effect in the absence of basic-level recognition"))
+  expect_equal(p$bib$doi, c("10.3758/s13415-014-0326-3", "10.1016/j.cognition.2017.06.025"))
+  expect_equal(p$bib$year, c(2016L, 2017L))
+  x <- p$xref[p$xref$xref_type == "bib", ]
+  expect_equal(nrow(x), 2)
+  expect_setequal(x$contents, c("Long & Konkle, 2017", "Hortensius et al. (2016)"))
+  expect_setequal(x$target_id, p$bib$bib_id)
+  # the reference list is not also body text
+  expect_equal(sum(grepl("Behavioral Neuroscience", p$text$text)), 1)
+  expect_equal(module_run(p, "ref_consistency")$traffic_light, "green")
+})
+
+test_that(".docx_reference_blocks: the entries under the references heading, up to the next heading of its level", {
+  blocks <- list(.blk_h("Results", 1L), .blk_p("text"), .blk_h("References", 1L), .blk_p("A (2001). B."),
+                 .blk_h("Journals", 2L), .blk_list(list("C (2002). D.")), .blk_fig("a figure"),
+                 .blk_h("Appendix", 1L), .blk_p("more"))
+  expect_equal(.docx_reference_blocks(blocks), c(4L, 6L))
+  expect_equal(.docx_reference_blocks(blocks[1:2]), integer(0))
+  expect_equal(.docx_reference_blocks(list(.blk_h("References", 1L))), integer(0))
+})

@@ -1,6 +1,6 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.5.2.8
+Version: 0.5.2.14
 Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
@@ -71,7 +71,7 @@ Suggests:
     remotes,
     rmarkdown,
     sf,
-    archive,
+    archive (>= 1.1.14),
     testthat (>= 3.0.0),
     rstudioapi,
     withr,
