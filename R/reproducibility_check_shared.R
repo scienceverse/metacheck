@@ -341,10 +341,16 @@
   if (!is.null(placed) && nrow(placed))
     rows <- rbind(rows, data.frame(file_name = placed$script, change_type = "output_copied",
       detail = sprintf("copied %s, written by another script, to %s", placed$from, placed$to)))
-  if (!is.null(deposit_placed) && nrow(deposit_placed))
+  if (!is.null(deposit_placed) && nrow(deposit_placed)) {
+    # a whole folder (its path ends in "/"), when the script's paths start in it
+    folder <- endsWith(deposit_placed$to, "/")
     rows <- rbind(rows, data.frame(file_name = deposit_placed$script, change_type = "file_placed",
-      detail = sprintf("copied %s, of the deposit, to %s, where the script looked, and ran it once more",
-                       deposit_placed$from, deposit_placed$to)))
+      detail = ifelse(folder,
+        sprintf("copied the folder %s, of the deposit, to %s, where the script's paths start, and ran it once more",
+                deposit_placed$from, deposit_placed$to),
+        sprintf("copied %s, of the deposit, to %s, where the script looked, and ran it once more",
+                deposit_placed$from, deposit_placed$to))))
+  }
   if (!is.null(folders_made) && nrow(folders_made))
     rows <- rbind(rows, data.frame(file_name = folders_made$script, change_type = "folder_made",
       detail = sprintf("made the folder %s, where the script writes, and ran it once more", folders_made$folder)))
@@ -468,16 +474,28 @@
 # The files are copied to where the scripts looked and the folders are made
 # here. `seen` gives, by script, the files it stopped on when it was run again
 # before, and `folders_made` the folders made in earlier passes: a script runs
-# again only for something new. Gives list(later, placed, from_deposit, made,
-# redo); `redo` names the scripts to run again. Used for R and Python scripts.
-.repro_later_pass_prepare <- function(run_results, run_tbl, sandbox_root, names_before, seen, folders_made) {
+# again only for something new. `placed_paths` holds the copies the earlier
+# passes made (the `to` of `placed` and `from_deposit`; a folder ends in "/"):
+# they count as there before the run, or a copy of pass 1 is taken in pass 2 for
+# a file another script wrote, and copied to a second path of the same name with
+# the wrong content (#590). Not the whole sandbox: a file fetched after the first
+# run must still count as new. `folder_cap` is the largest folder copied whole,
+# in bytes. Gives list(later, placed, from_deposit, made, redo); `redo` names the
+# scripts to run again. Used for R and Python scripts.
+.repro_later_pass_prepare <- function(run_results, run_tbl, sandbox_root, names_before, seen, folders_made,
+                                      placed_paths = character(0), folder_cap = 500 * 1024^2) {
   names_after <- .repro_sandbox_names(sandbox_root)
+  if (length(placed_paths)) {
+    folders <- placed_paths[endsWith(placed_paths, "/")]
+    in_folders <- names_after[Reduce(`|`, lapply(folders, function(f) startsWith(names_after, f)), FALSE)]
+    names_before <- union(names_before, c(placed_paths, in_folders))
+  }
   later <- .repro_written_later(run_results, names_before, names_after)
   later <- later[vapply(names(later), function(s)
     length(setdiff(tolower(later[[s]]), tolower(seen[[s]]))) > 0, logical(1))]
   # a file written in another folder is copied to where the script looks
   placed <- .repro_place_written(later, run_results, run_tbl, sandbox_root, names_before, names_after)
-  from_deposit <- .repro_place_from_deposit(run_results, run_tbl, sandbox_root, names_before)
+  from_deposit <- .repro_place_from_deposit(run_results, run_tbl, sandbox_root, names_before, folder_cap)
   made <- .repro_make_failed_write_folders(run_results, run_tbl, sandbox_root,
                                            split(folders_made$folder, folders_made$script))
   list(later = later, placed = placed, from_deposit = from_deposit, made = made,
