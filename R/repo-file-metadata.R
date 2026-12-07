@@ -69,27 +69,65 @@
 # The variables of the data files: the PropertyValue objects of
 # .FAIR_repo_variable_measured(), each with the DDI name for every field that
 # has one (see .repo_metadata_ddi_rename), the example values data_check found
-# and, as "metacheck:sourceFile", the path of its file. `cols` and `labels`
-# are the tables of data_check and codebook_check; `path_of` gives the path
-# in the repository for a data_check source_file.
+# and, as "metacheck:sourceFile", the path of its file (with, for a sheet of a
+# spreadsheet with several tables, the sheet as "metacheck:sheet"). `cols`
+# and `labels` are the tables of data_check and codebook_check; `path_of`
+# gives the path in the repository for a data_check source_file. The same
+# variables with the names a Psych-DS dataset_description.json uses (those
+# of .FAIR_repo_variable_measured(), with the same file and sheet) are the
+# attribute "psychds".
 .repo_metadata_variables <- function(cols, labels, path_of) {
-  if (!is.data.frame(cols) || !nrow(cols)) return(list())
+  if (!is.data.frame(cols) || !nrow(cols)) return(structure(list(), psychds = list()))
   vars <- .FAIR_repo_variable_measured(cols, labels, path_of)
   src <- ifelse(cols$source_file %in% names(path_of), path_of[cols$source_file], cols$source_file)
   samples <- stats::setNames(cols$sample_values %||% rep(NA_character_, nrow(cols)),
                              paste(src, cols$column_name, sep = "\r"))
-  lapply(seq_along(vars), function(i) {
+  sheets <- .repo_metadata_sheets(cols, path_of)
+  both <- lapply(seq_along(vars), function(i) {
     v <- vars[[i]]
     file <- v[["metacheck:sourceFile"]] %||% NA_character_
+    # (by the table's own name: two sheets can have a column of one name)
+    sample <- samples[paste(file, v$name, sep = "\r")]
+    sheet <- NULL
+    s <- match(file, sheets$key)
+    if (!is.na(s)) {
+      sheet <- list(`metacheck:sheet` = sheets$sheet[s])
+      file <- sheets$path[s]
+    }
+    psychds <- v
+    psychds[["metacheck:sourceFile"]] <- NULL
+    psychds <- c(psychds, sheet, if (!is.na(file)) list(`metacheck:sourceFile` = file))
     hit <- names(v) %in% names(.repo_metadata_ddi_rename)
     names(v)[hit] <- .repo_metadata_ddi_rename[names(v)[hit]]
     v[["metacheck:valueLabels"]] <- NULL   # the same labels as codeList, as one text
     v[["metacheck:sourceFile"]] <- NULL
-    sample <- samples[paste(file, v$name, sep = "\r")]
-    c(v,
+    list(ddi = c(v,
       if (length(sample) == 1 && !is.na(sample) && nzchar(sample)) list(`metacheck:sampleValues` = unname(sample)),
-      list(`metacheck:sourceFile` = file))
+      sheet,
+      list(`metacheck:sourceFile` = file)), psychds = psychds)
   })
+  structure(lapply(both, `[[`, "ddi"), psychds = lapply(both, `[[`, "psychds"))
+}
+
+# The tables of data_check that are a sheet of a spreadsheet with several
+# tables, which data_check names "file [sheet]" (#789): `key`, that name,
+# `path`, the path of the spreadsheet in the repository (from `path_of`, by
+# data_check's name for the file), and `sheet`. A variable of such a sheet
+# names the spreadsheet as its file, so the file lists it.
+.repo_metadata_sheets <- function(cols, path_of) {
+  none <- data.frame(key = character(0), path = character(0), sheet = character(0),
+                     stringsAsFactors = FALSE)
+  if (!is.data.frame(cols) || !nrow(cols) || is.null(cols$sheet)) return(none)
+  t <- unique(data.frame(key = as.character(cols$source_file), sheet = as.character(cols$sheet),
+                         stringsAsFactors = FALSE))
+  suffix <- paste0(" [", t$sheet, "]")
+  ok <- !is.na(t$key) & !is.na(t$sheet) & nzchar(t$sheet) & !t$key %in% names(path_of) &
+    endsWith(t$key, suffix) & nchar(t$key) > nchar(suffix)
+  t <- t[ok, , drop = FALSE]
+  if (!nrow(t)) return(none)
+  file <- substr(t$key, 1, nchar(t$key) - nchar(suffix[ok]))
+  t$path <- ifelse(file %in% names(path_of), path_of[file], file)
+  t[, c("key", "path", "sheet")]
 }
 
 # The variables and the number of rows of the data tables, from the tables of
@@ -103,16 +141,7 @@
     path_of <- stats::setNames(structure_df$file_path[ok], structure_df$source_file[ok])
     path_of <- path_of[!duplicated(names(path_of))]
   }
-  rows <- numeric(0)
-  if (is.data.frame(cols) && nrow(cols) && all(c("n", "n_missing") %in% names(cols))) {
-    src <- ifelse(cols$source_file %in% names(path_of), path_of[cols$source_file], cols$source_file)
-    n <- suppressWarnings(as.numeric(cols$n) + as.numeric(cols$n_missing))
-    if (any(!is.na(n))) {
-      rows <- tapply(n[!is.na(n)], src[!is.na(n)], max)
-      rows <- stats::setNames(as.numeric(rows), names(rows))
-    }
-  }
-  list(variables = .repo_metadata_variables(cols, labels, path_of), rows = rows)
+  list(variables = .repo_metadata_variables(cols, labels, path_of), rows = .rocrate_rows(cols, path_of))
 }
 
 # The folders of a cache folder the checks are run on, relative to it: the
@@ -129,8 +158,8 @@
 # What the checks say about the folder `root` of the repository folder
 # `full`, with every path given from the top of the repository: `known`
 # (repo_check's file table), `variables` (see .repo_metadata_variables()),
-# `rows` (the number of rows of each data table, named by its path) and
-# `licence`.
+# `psychds` (the same variables with Psych-DS's names), `rows` (the number
+# of rows of each data table, named by its path) and `licence`.
 .repo_metadata_describe <- function(full, root) {
   ops <- suppressMessages(.repo_metadata_run_checks(if (nzchar(root)) file.path(full, root) else full))
   top <- function(path) if (nzchar(root)) paste(root, path, sep = "/") else path
@@ -140,14 +169,17 @@
                stringsAsFactors = FALSE)
   described <- .repo_metadata_tables(ops[["data_check"]]$table, ops[["data_check"]]$structure,
                                      ops[["codebook_check"]]$table)
-  variables <- lapply(described$variables, function(v) {
-    if (!is.na(v[["metacheck:sourceFile"]])) v[["metacheck:sourceFile"]] <- top(v[["metacheck:sourceFile"]])
+  at_top <- function(vs) lapply(vs, function(v) {
+    f <- v[["metacheck:sourceFile"]]
+    if (!is.null(f) && !is.na(f)) v[["metacheck:sourceFile"]] <- top(f)
     v
   })
+  variables <- at_top(described$variables)
+  psychds <- at_top(attr(described$variables, "psychds") %||% list())
   rows <- described$rows
   if (length(rows)) names(rows) <- top(names(rows))
   licence <- ops[["repo_check"]]$repo_metadata$license
-  list(known = known, variables = variables, rows = rows,
+  list(known = known, variables = variables, psychds = psychds, rows = rows,
        licence = licence[!is.na(licence) & nzchar(licence)])
 }
 
@@ -156,23 +188,18 @@
 # `url`, `stored` and `reason`, of which all but the path may be NA.
 # `variables` are those of .repo_metadata_variables(), `rows` the number of
 # rows of each data table, named by its path, `licence` what is known of the
-# licence. Returns the path of the file.
-.repo_metadata_write <- function(output_dir, name, url, files, variables, rows, licence) {
-  var_id <- paste0("#variable-", seq_along(variables))
-  var_file <- vapply(variables, function(v) .repo_metadata_id(v[["metacheck:sourceFile"]]), character(1))
-  variables <- lapply(seq_along(variables), function(i) {
-    v <- variables[[i]]
-    v[["metacheck:sourceFile"]] <- if (!is.na(var_file[i])) list(`@id` = var_file[i])
-    c(list(`@id` = var_id[i]), v)
-  })
+# licence, `paper` the paper the files belong to (or NULL) and `funding`
+# .FAIR_repo_funding() of it. Returns the path of the file.
+.repo_metadata_write <- function(output_dir, name, url, files, variables, rows, licence,
+                                 paper = NULL, funding = NULL) {
+  vars <- .rocrate_variables(variables)
   rows_of <- rows
   if (length(rows_of)) names(rows_of) <- .repo_metadata_id(names(rows_of))
 
-  ref <- function(ids) lapply(unname(ids), function(x) list(`@id` = x))
+  ref <- .rocrate_ref
   ids <- .repo_metadata_id(files$path)
   file_entities <- lapply(seq_len(nrow(files)), function(i) {
-    mine <- var_id[var_file %in% ids[i]]
-    Filter(Negate(is.null), list(
+    c(Filter(Negate(is.null), list(
       `@id`          = ids[i],
       `@type`        = "File",
       name           = basename(files$path[i]),
@@ -180,41 +207,67 @@
       contentSize    = if (!is.na(files$size[i])) format(files$size[i], scientific = FALSE, trim = TRUE),
       sha256         = if (!is.na(files$sha256[i])) files$sha256[i],
       contentUrl     = if (!is.na(files$url[i]) && nzchar(files$url[i])) files$url[i],
-      `metacheck:dataType` = if (!is.na(files$type[i])) files$type[i],
-      caseQuantity   = if (ids[i] %in% names(rows_of)) unname(rows_of[ids[i]]),
-      `metacheck:variableCount` = if (length(mine)) length(mine),
-      `metacheck:variables`     = if (length(mine)) ref(mine),
-      `metacheck:stored`        = if (!is.na(files$stored[i])) files$stored[i],
-      `metacheck:notStoredReason` = if (!is.na(files$reason[i])) files$reason[i]))
+      `metacheck:dataType` = if (!is.na(files$type[i])) files$type[i])),
+      .rocrate_table_fields(ids[i], vars, rows_of),
+      Filter(Negate(is.null), list(
+        `metacheck:stored`        = if (!is.na(files$stored[i])) files$stored[i],
+        `metacheck:notStoredReason` = if (!is.na(files$reason[i])) files$reason[i])))
   })
+
+  # the paper, when there is one, and how the study was run (mostly
+  # "unknown", for the authors to fill in), as FAIR_repo() writes them
+  title <- .FAIR_repo_info(paper, "title")
+  doi_url <- .FAIR_repo_doi_url(paper)
+  pl <- .rocrate_paper(.FAIR_repo_authors(paper), doi_url, title, funding)
+  study <- .rocrate_study(list(), if (!is.null(paper)) paper$id else NA_character_)
+  # the licence the repository states, else its LICENSE file at the top (as
+  # FAIR_repo() gives it), else "unknown", for the authors to fill in
+  licence_file <- ids[!grepl("/", files$path) & grepl("^LICEN[CS]E", basename(files$path), ignore.case = TRUE)]
+  licence_field <- if (length(licence)) licence[1] else
+    if (length(licence_file)) list(`@id` = licence_file[1]) else .FAIR_repo_unknown
 
   root <- Filter(Negate(is.null), list(
     `@id`         = "./",
     `@type`       = "Dataset",
-    name          = name,
+    name          = title %||% name,
     description   = paste0("The files of the repository ", name, if (!is.null(url)) paste0(" (", url, ")"),
                            ", as downloaded and described by metacheck ",
                            as.character(utils::packageVersion("metacheck")), "."),
+    keywords      = .FAIR_repo_keywords(.FAIR_repo_info(paper, "keywords")),
+    citation      = pl$citation,
     datePublished = format(Sys.Date(), "%Y-%m-%d"),
-    license       = if (length(licence)) licence[1] else .FAIR_repo_unknown,
+    author        = pl$author,
+    license       = licence_field,
+    funding       = pl$funding,
     url           = url,
     hasPart       = ref(ids),
-    variableMeasured = if (length(var_id)) ref(var_id)))
-  descriptor <- list(
-    `@id`      = "ro-crate-metadata.json",
-    `@type`    = "CreativeWork",
-    conformsTo = list(`@id` = "https://w3id.org/ro/crate/1.3"),
-    about      = list(`@id` = "./"))
+    variableMeasured = if (length(vars$ids)) ref(vars$ids),
+    about         = c(study$about, ref(vapply(pl$credit, `[[`, character(1), "@id")))))
   crate <- list(
-    `@context` = list(
-      "https://w3id.org/ro/crate/1.3/context",
-      c(list(metacheck = "https://scienceverse.org/schema/metacheck/terms/",
-             ddi       = "https://ddialliance.org/Specification/DDI-Lifecycle/3.3/"),
-        as.list(.repo_metadata_ddi_terms))),
-    `@graph` = c(list(descriptor, root), file_entities, variables))
+    `@context` = .rocrate_context(),
+    `@graph` = c(list(.rocrate_descriptor(), root), file_entities, vars$entities,
+                 pl$paper_entity, pl$grant, pl$funders, study$design, study$lifecycle,
+                 pl$credit, pl$author_entities, pl$contacts))
 
   path <- file.path(output_dir, "ro-crate-metadata.json")
   .FAIR_repo_write_json(crate, path)
+  path
+}
+
+# Write the variables `psychds` (with the names .FAIR_repo_variable_measured()
+# gives them) as a Psych-DS dataset_description.json into `output_dir`, for
+# the folder `name` and the paper `paper` (or NULL). The repository's own
+# dataset_description.json at its top (`own`, a path), when it has one, is
+# completed as FAIR_repo() completes it (.FAIR_repo_merge_description()).
+# Returns its path.
+.repo_metadata_write_psychds <- function(output_dir, name, psychds, paper = NULL, own = NULL) {
+  title <- .FAIR_repo_info(paper, "title") %||% name
+  desc <- .FAIR_repo_dataset_description(paper, title, "", psychds)
+  theirs <- if (!is.null(own) && file.exists(own))
+    tryCatch(jsonlite::fromJSON(own, simplifyVector = FALSE), error = function(e) NULL)
+  if (is.list(theirs) && !is.null(names(theirs))) desc <- .FAIR_repo_merge_description(theirs, desc)
+  path <- file.path(output_dir, "dataset_description.json")
+  .FAIR_repo_write_json(desc, path)
   path
 }
 
@@ -226,7 +279,9 @@
 #' table also gets its number of rows and a description of each variable: its
 #' type, level of measurement, value labels, missing-value codes, summary
 #' statistics, example values and the label a codebook in the repository
-#' gives it. The description is small, so it can be kept when a file itself
+#' gives it. The variables of a spreadsheet with several tables are listed
+#' with that file, each with its sheet; such a file gets no number of rows,
+#' as its sheets each have their own. The description is small, so it can be kept when a file itself
 #' is too large to keep, and it tells what the file was and where to get it.
 #'
 #' The folder is read as [report_repository()] reads it: `repo_check`,
@@ -242,6 +297,15 @@
 #' relative to that folder. It is written to `output_dir`, which may be
 #' another folder, so that a cache folder the modules read is not changed.
 #'
+#' It is the RO-Crate [FAIR_repo()] writes, for the folder as it is instead
+#' of a reorganised copy, and without what only `FAIR_repo()`'s further checks
+#' find (the software the code needs, which files each script reads and
+#' writes). Like `FAIR_repo()`, it gives the paper, its authors with their
+#' CRediT roles, the contact and the funding when `paper` is given, and the
+#' fields metacheck cannot fill in, for the authors to complete: the authors
+#' ("unknown" without a paper), the licence when the folder has none, the
+#' study design, and when and how the data were collected and processed.
+#'
 #' @param repo_dir a repository folder, such as a folder in [repo_cache_dir()]
 #' @param output_dir the folder to write `ro-crate-metadata.json` to
 #' @param url the address the repository was downloaded from, if known
@@ -249,6 +313,16 @@
 #'   same folder, if a compact archive was made of it. Each file is then
 #'   marked as stored in the archive or not, with the reason, and a file that
 #'   was inside a downloaded archive is described too.
+#' @param paper the paper the files belong to (a paper object, as [read()]
+#'   gives), if known: its title, authors, citation and funding are added.
+#' @param psychds if `TRUE`, also write the variables to a Psych-DS
+#'   `dataset_description.json` in `output_dir`, with the names Psych-DS
+#'   uses (schema.org's, and else metacheck's own). In
+#'   `ro-crate-metadata.json` they always have the names of DDI-Lifecycle;
+#'   one file cannot have both, as a Psych-DS file may only use schema.org's.
+#'   A `dataset_description.json` the repository has at its top is completed,
+#'   as [FAIR_repo()] completes it: what its authors wrote is kept, and the
+#'   fields and variables they did not give are added.
 #' @param quiet if `FALSE` (default), report what was written
 #'
 #' @return the path of the file written, invisibly
@@ -261,9 +335,11 @@
 #' repo_file_metadata(demofile("repo"), out)
 #' }
 repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL,
-                               quiet = FALSE) {
+                               paper = NULL, psychds = FALSE, quiet = FALSE) {
   if (!is.character(repo_dir) || length(repo_dir) != 1 || !dir.exists(repo_dir))
     stop("`repo_dir` is not a folder: ", repo_dir, call. = FALSE)
+  if (!is.null(paper) && !.is_paper(paper))
+    stop("`paper` must be a single paper object (see read())", call. = FALSE)
   full <- normalizePath(repo_dir, winslash = "/", mustWork = TRUE)
   step <- function(what, expr) {
     t0 <- Sys.time()
@@ -311,10 +387,25 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
   }
   files$reason[is.na(files$reason) | !nzchar(files$reason)] <- NA_character_
 
+  # the funding the paper states, as FAIR_repo() finds it
+  funding <- NULL
+  if (!is.null(paper)) {
+    fc <- tryCatch(suppressMessages(module_run(paper, "funding_check")), error = function(e) NULL)
+    funding <- .FAIR_repo_funding(paper, list(funding_check = fc))
+  }
+
   variables <- unlist(lapply(found, `[[`, "variables"), recursive = FALSE) %||% list()
+  dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
   path <- .repo_metadata_write(output_dir, basename(full), url, files, variables,
                                rows = unlist(lapply(found, `[[`, "rows")),
-                               licence = unlist(lapply(found, `[[`, "licence")))
+                               licence = unlist(lapply(found, `[[`, "licence")),
+                               paper = paper, funding = funding)
+  if (isTRUE(psychds)) {
+    pd <- .repo_metadata_write_psychds(output_dir, basename(full),
+                                       unlist(lapply(found, `[[`, "psychds"), recursive = FALSE) %||% list(),
+                                       paper, own = file.path(full, "dataset_description.json"))
+    if (!quiet) message("Wrote the variables with Psych-DS's names to ", pd)
+  }
   if (!quiet) message("Described ", nrow(files), " files and ", length(variables), " variables in ", path)
   invisible(path)
 }
