@@ -1949,6 +1949,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           install_results, lib_dir, image = docker_image,
           timeout = .repro_install_limit(1800, timeout, total_timeout),
           snapshot_date = recorded$snapshot_date)
+      # what the check did about unmet requirements, for the report (#652)
+      if (!is.null(recorded)) recorded$requirements <- attr(install_results, "requirements")
       # A dependency this call could not install (live CRAN AND the Archive
       # retry both failed, or a GitHub/URL source errored) — a script that
       # then fails on it is classified dependency_unavailable, not errored.
