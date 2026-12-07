@@ -4679,13 +4679,51 @@ test_that("of several different files of one name, the one in the folders the pa
                     error = "cannot open file 'output/ADMIXTURE/popmap/popmap_Cm.txt': No such file or directory")
   run_tbl <- data.frame(file_name = "plot.R", run_dir = file.path(root, "code"))
   placed <- .repro_place_from_deposit(res, run_tbl, root, before)
-  expect_equal(placed$from, "zip/output/ADMIXTURE/popmap/popmap_Cm.txt")
+  # the file, and the folder output/ the whole path lies under (see the next test)
+  expect_equal(placed$from, c("zip/output/ADMIXTURE/popmap/popmap_Cm.txt", "zip/output/"))
   expect_equal(readLines(file.path(root, "code/output/ADMIXTURE/popmap/popmap_Cm.txt")), "A")
+  expect_equal(readLines(file.path(root, "code/output/RAxML/popmap_Cm.txt")), "B")
+  unlink(file.path(root, "code/output"), recursive = TRUE)
   # only the file name in common with both: no choice
   res$error <- "cannot open file 'other/popmap_Cm.txt': No such file or directory"
   expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)
   expect_equal(.repro_path_tail_match("output/RAxML/popmap_HC.txt",
                                       c("x/output/RAxML/popmap_HC.txt", "y/popmap_HC.txt")), c(3L, 1L))
+})
+
+test_that("a path the deposit holds whole under one folder brings its top folder along (#590)", {
+  root <- withr::local_tempdir()
+  for (i in 1:3) dir.create(file.path(root, "zip/Data", paste0("net", i)), recursive = TRUE)
+  for (i in 1:3) writeLines(paste0("net", i), file.path(root, "zip/Data", paste0("net", i), "M_inc.csv"))
+  writeLines("x", file.path(root, "zip/Data/readme.txt"))
+  dir.create(file.path(root, "zip/code"))
+  before <- .repro_sandbox_names(root)
+  res <- data.frame(file_name = "loop.R", outcome = "errored", stderr = "",
+                    error = "cannot open file 'Data/net1/M_inc.csv': No such file or directory")
+  run_tbl <- data.frame(file_name = "loop.R", run_dir = file.path(root, "zip/code"))
+  # the file the script asked for, and the whole folder Data beside the script
+  placed <- .repro_place_from_deposit(res, run_tbl, root, before)
+  expect_equal(placed$from, c("zip/Data/net1/M_inc.csv", "zip/Data/"))
+  expect_equal(placed$to, c("zip/code/Data/net1/M_inc.csv", "zip/code/Data/"))
+  expect_equal(placed$file, c("M_inc.csv", "Data/"))
+  expect_equal(readLines(file.path(root, "zip/code/Data/net2/M_inc.csv")), "net2")
+  expect_true(file.exists(file.path(root, "zip/code/Data/readme.txt")))
+  txt <- .repro_placed_text(placed)
+  expect_match(txt, "the folder `zip/Data/` to `zip/code/Data/`", fixed = TRUE)
+  expect_match(txt, "copied it there", fixed = TRUE)
+  # nothing left to copy the second time
+  expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)
+  # over the cap, or only the file name in common: the file alone
+  unlink(file.path(root, "zip/code/Data"), recursive = TRUE)
+  expect_equal(.repro_place_from_deposit(res, run_tbl, root, before, folder_cap = 3)$file, "M_inc.csv")
+  unlink(file.path(root, "zip/code/Data"), recursive = TRUE)
+  res$error <- "cannot open file 'M_inc.csv': No such file or directory"
+  expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)   # three different files
+  writeLines("x", file.path(root, "zip/only.csv"))
+  before <- .repro_sandbox_names(root)
+  res$error <- "cannot open file 'input/only.csv': No such file or directory"
+  one <- .repro_place_from_deposit(res, run_tbl, root, before)
+  expect_equal(one$to, "zip/code/input/only.csv")
 })
 
 test_that("the files sf and terra could not open are read from their errors (#575, item 2)", {

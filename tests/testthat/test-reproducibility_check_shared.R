@@ -247,6 +247,10 @@ test_that(".repro_rewrite_rows, .repro_setwd_rows and .repro_later_rows give the
   # only a folder was made
   expect_equal(.repro_later_rows(NULL, copies[0, ], copies[0, ], data.frame(script = "b.R", folder = "results"))$change_type,
                "folder_made")
+  # a whole folder of the deposit, copied beside the script (#590)
+  folder <- data.frame(script = "a.R", file = "Data/", from = "zip/Data/", to = "code/Data/")
+  expect_equal(.repro_later_rows(NULL, NULL, folder, NULL)$detail,
+               "copied the folder zip/Data/, of the deposit, to code/Data/, where the script's paths start, and ran it once more")
 })
 
 test_that(".repro_relabel_outcomes gives outcomes that say nothing about the code, and a reason and group", {
@@ -386,6 +390,37 @@ test_that(".repro_later_pass_prepare names the scripts to run again and .repro_l
   p2 <- .repro_later_pass_prepare(rr, run_tbl, root, before, list("a.R" = "MADE.csv"), none)
   expect_length(p2$later, 0L)
   expect_length(p2$redo, 0L)
+
+  # A copy an earlier pass placed is not a file another script wrote (#590): the
+  # deposit holds M_inc.csv in net1 and net2, pass 1 copied net1's beside the
+  # script, and the script now stops on net2's. Without `placed_paths` the pass-1
+  # copy is taken for a later-written file and copied to the net2 path, with
+  # net1's content; with it, net2's own file is placed.
+  for (d in c("zip/Data/net1", "zip/Data/net2")) dir.create(file.path(root, d), recursive = TRUE)
+  writeLines("net1", file.path(root, "zip/Data/net1/M_inc.csv"))
+  writeLines("net2", file.path(root, "zip/Data/net2/M_inc.csv"))
+  before2 <- .repro_sandbox_names(root)
+  dir.create(file.path(root, "code/Data/net1"), recursive = TRUE)
+  file.copy(file.path(root, "zip/Data/net1/M_inc.csv"), file.path(root, "code/Data/net1/M_inc.csv"))
+  rr2 <- run_rows("a.R", "errored", error = "cannot open file 'Data/net2/M_inc.csv': No such file or directory")
+  wrong <- .repro_later_pass_prepare(rr2, run_tbl, root, before2, list(), none, folder_cap = NULL)
+  expect_equal(wrong$later, list("a.R" = "M_inc.csv"))
+  expect_equal(readLines(file.path(root, "code/Data/net2/M_inc.csv")), "net1")
+  unlink(file.path(root, "code/Data/net2"), recursive = TRUE)
+  right <- .repro_later_pass_prepare(rr2, run_tbl, root, before2, list(), none,
+                                     placed_paths = "code/Data/net1/M_inc.csv", folder_cap = NULL)
+  expect_length(right$later, 0L)
+  expect_equal(nrow(right$placed), 0L)
+  expect_equal(right$from_deposit$from, "zip/Data/net2/M_inc.csv")
+  expect_equal(readLines(file.path(root, "code/Data/net2/M_inc.csv")), "net2")
+  expect_equal(right$redo, "a.R")
+  # a folder placed whole counts with every file in it
+  unlink(file.path(root, "code/Data/net2"), recursive = TRUE)
+  whole <- .repro_later_pass_prepare(rr2, run_tbl, root, before2, list(), none,
+                                     placed_paths = "code/Data/", folder_cap = NULL)
+  expect_length(whole$later, 0L)
+  expect_equal(whole$from_deposit$from, "zip/Data/net2/M_inc.csv")
+  unlink(file.path(root, c("zip", "code/Data")), recursive = TRUE)
 
   f <- .repro_later_pass_finish(rr, run_rows("a.R", "ran_ok"), p$later, list(), list())
   expect_equal(f$ran, "a.R")

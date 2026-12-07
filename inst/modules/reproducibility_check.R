@@ -2284,8 +2284,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     r_pkgs_installed <- data.frame(script = character(0), package = character(0))
     for (pass in 1:5) {
       # what both languages do before a pass: see .repro_later_pass_prepare()
+      # the earlier passes' copies count as there before the run (#590)
       r_pass <- .repro_later_pass_prepare(run_results, run_tbl, sandbox_root, r_names_before,
-                                          r_seen, r_folders_made)
+                                          r_seen, r_folders_made,
+                                          placed_paths = c(r_placed$to, r_deposit_placed$to),
+                                          folder_cap = max_download_size * 1024^2)
       r_placed <- rbind(r_placed, r_pass$placed)
       r_deposit_placed <- rbind(r_deposit_placed, r_pass$from_deposit)
       r_folders_made <- rbind(r_folders_made, r_pass$made)
@@ -3529,7 +3532,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       py_folders_made <- data.frame(script = character(0), folder = character(0))
       for (pass in 1:5) {
         py_pass <- .repro_later_pass_prepare(py_run_results, py_run_tbl, sandbox_root, py_names_before,
-                                             py_seen, py_folders_made)
+                                             py_seen, py_folders_made,
+                                             placed_paths = c(py_placed$to, py_deposit_placed$to),
+                                             folder_cap = max_download_size * 1024^2)
         py_placed <- rbind(py_placed, py_pass$placed)
         py_deposit_placed <- rbind(py_deposit_placed, py_pass$from_deposit)
         py_folders_made <- rbind(py_folders_made, py_pass$made)
