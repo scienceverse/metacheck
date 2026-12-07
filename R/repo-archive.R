@@ -852,14 +852,35 @@
 # repositories (up to twice as large on binary numeric files).
 .archive_default_level <- function(compression) 3L
 
+# Whether the 'archive' package is installed at a version that writes
+# correctly: 1.1.13 and earlier read the files of archive_write_dir() and
+# archive_write_files() in text mode on Windows, so a binary file was cut off
+# at its first 0x1A byte and padded with zeros, with no warning (#782;
+# r-lib/archive#98). CRAN's Windows binary for R 4.4 is still 1.1.13. The
+# blocks here are written through file_write(), which is not affected, but
+# every writing path asks this, so that code written later cannot hit it.
+.archive_pkg_version <- "1.1.14"
+.archive_pkg_ok <- function() {
+  requireNamespace("archive", quietly = TRUE) &&
+    utils::packageVersion("archive") >= .archive_pkg_version
+}
+.archive_pkg_advice <- function() {
+  paste0("install archive ", .archive_pkg_version, " or later (install.packages(\"archive\"); ",
+         "on Windows from source when CRAN's binary is older, ",
+         "install.packages(\"archive\", type = \"source\"))")
+}
+
 # An open connection to write (`mode = "wb"`) or read (`"rb"`) a block. zstd
 # goes through the 'archive' package on every core, xz through base R on one.
+# Reading asks only that the package is installed: file_read() is not
+# affected by the bug .archive_pkg_ok() guards against.
 .archive_block_connection <- function(path, mode = c("wb", "rb"), level = 3L) {
   mode <- match.arg(mode)
   if (.archive_block_compression(path) == "zstd") {
-    if (!requireNamespace("archive", quietly = TRUE))
-      stop("The archive package is needed for zstd blocks (install.packages(\"archive\")), ",
-           "or use compression = \"xz\"", call. = FALSE)
+    ok <- if (mode == "wb") .archive_pkg_ok() else requireNamespace("archive", quietly = TRUE)
+    if (!ok)
+      stop("The archive package is needed for zstd blocks: ", .archive_pkg_advice(),
+           ", or use compression = \"xz\"", call. = FALSE)
     con <- if (mode == "wb") {
       archive::file_write(path, filter = "zstd",
                           options = sprintf("compression-level=%d,threads=0", as.integer(level)))
@@ -961,14 +982,14 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
   rewrap <- match.arg(rewrap)
   asked <- !missing(compression)
   compression <- match.arg(compression)
-  if (compression == "zstd" && !requireNamespace("archive", quietly = TRUE)) {
+  if (compression == "zstd" && !.archive_pkg_ok()) {
     # zstd asked for by name: stop; the default: xz does, more slowly
     if (asked)
-      stop("The archive package is needed to compress with zstd (install.packages(\"archive\")), ",
-           "or use compression = \"xz\"", call. = FALSE)
+      stop("The archive package is needed to compress with zstd: ", .archive_pkg_advice(),
+           ", or use compression = \"xz\"", call. = FALSE)
     if (!quiet)
-      message("The archive package is not installed: compressing with xz, which is slower ",
-              "(install.packages(\"archive\") for zstd)")
+      message("The archive package is not installed, or older than ", .archive_pkg_version,
+              ": compressing with xz, which is slower (for zstd, ", .archive_pkg_advice(), ")")
     compression <- "xz"
   }
   if (is.null(level)) level <- .archive_default_level(compression)

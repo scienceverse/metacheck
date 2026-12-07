@@ -621,3 +621,28 @@ test_that("without the archive package the default compression is xz, and zstd b
   expect_error(repo_archive_pack(repo, file.path(withr::local_tempdir(), "z"), compression = "zstd"),
                "archive package is needed")
 })
+
+test_that("archive older than 1.1.14 counts as not installed for writing, not for reading (#782)", {
+  skip_if_not_installed("archive")
+  repo <- make_repo(withr::local_tempdir())
+  local_mocked_bindings(packageVersion = function(pkg, ...) package_version("1.1.13"), .package = "utils")
+  expect_false(.archive_pkg_ok())
+  arc <- file.path(withr::local_tempdir(), "archive")
+  expect_message(repo_archive_pack(repo, arc), "older than 1.1.14")
+  expect_equal(list.files(arc), c("block_0001.xz", "contents.tsv"))
+  expect_error(repo_archive_pack(repo, file.path(withr::local_tempdir(), "z"), compression = "zstd"),
+               "1.1.14 or later")
+  expect_error(.archive_block_connection(file.path(withr::local_tempdir(), "b.zst"), "wb"),
+               "1.1.14 or later")
+  # a zstd block written by a good version is still read
+  z <- file.path(withr::local_tempdir(), "block_0001.zst")
+  local({
+    local_mocked_bindings(packageVersion = function(pkg, ...) package_version("1.1.14"), .package = "utils")
+    con <- .archive_block_connection(z, "wb")
+    writeBin(as.raw(1:10), con)
+    close(con)
+  })
+  con <- .archive_block_connection(z, "rb")
+  expect_equal(readBin(con, "raw", 20), as.raw(1:10))
+  close(con)
+})
