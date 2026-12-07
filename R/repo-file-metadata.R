@@ -69,15 +69,17 @@
 # The variables of the data files: the PropertyValue objects of
 # .FAIR_repo_variable_measured(), each with the DDI name for every field that
 # has one (see .repo_metadata_ddi_rename), the example values data_check found
-# and, as "metacheck:sourceFile", the path of its file. `cols` and `labels`
-# are the tables of data_check and codebook_check; `path_of` gives the path
-# in the repository for a data_check source_file.
+# and, as "metacheck:sourceFile", the path of its file (with, for a sheet of a
+# spreadsheet with several tables, the sheet as "metacheck:sheet"). `cols`
+# and `labels` are the tables of data_check and codebook_check; `path_of`
+# gives the path in the repository for a data_check source_file.
 .repo_metadata_variables <- function(cols, labels, path_of) {
   if (!is.data.frame(cols) || !nrow(cols)) return(list())
   vars <- .FAIR_repo_variable_measured(cols, labels, path_of)
   src <- ifelse(cols$source_file %in% names(path_of), path_of[cols$source_file], cols$source_file)
   samples <- stats::setNames(cols$sample_values %||% rep(NA_character_, nrow(cols)),
                              paste(src, cols$column_name, sep = "\r"))
+  sheets <- .repo_metadata_sheets(cols, path_of)
   lapply(seq_along(vars), function(i) {
     v <- vars[[i]]
     file <- v[["metacheck:sourceFile"]] %||% NA_character_
@@ -85,11 +87,40 @@
     names(v)[hit] <- .repo_metadata_ddi_rename[names(v)[hit]]
     v[["metacheck:valueLabels"]] <- NULL   # the same labels as codeList, as one text
     v[["metacheck:sourceFile"]] <- NULL
+    # (by the table's own name: two sheets can have a column of one name)
     sample <- samples[paste(file, v$name, sep = "\r")]
+    sheet <- NULL
+    s <- match(file, sheets$key)
+    if (!is.na(s)) {
+      sheet <- list(`metacheck:sheet` = sheets$sheet[s])
+      file <- sheets$path[s]
+    }
     c(v,
       if (length(sample) == 1 && !is.na(sample) && nzchar(sample)) list(`metacheck:sampleValues` = unname(sample)),
+      sheet,
       list(`metacheck:sourceFile` = file))
   })
+}
+
+# The tables of data_check that are a sheet of a spreadsheet with several
+# tables, which data_check names "file [sheet]" (#789): `key`, that name,
+# `path`, the path of the spreadsheet in the repository (from `path_of`, by
+# data_check's name for the file), and `sheet`. A variable of such a sheet
+# names the spreadsheet as its file, so the file lists it.
+.repo_metadata_sheets <- function(cols, path_of) {
+  none <- data.frame(key = character(0), path = character(0), sheet = character(0),
+                     stringsAsFactors = FALSE)
+  if (!is.data.frame(cols) || !nrow(cols) || is.null(cols$sheet)) return(none)
+  t <- unique(data.frame(key = as.character(cols$source_file), sheet = as.character(cols$sheet),
+                         stringsAsFactors = FALSE))
+  suffix <- paste0(" [", t$sheet, "]")
+  ok <- !is.na(t$key) & !is.na(t$sheet) & nzchar(t$sheet) & !t$key %in% names(path_of) &
+    endsWith(t$key, suffix) & nchar(t$key) > nchar(suffix)
+  t <- t[ok, , drop = FALSE]
+  if (!nrow(t)) return(none)
+  file <- substr(t$key, 1, nchar(t$key) - nchar(suffix[ok]))
+  t$path <- ifelse(file %in% names(path_of), path_of[file], file)
+  t[, c("key", "path", "sheet")]
 }
 
 # The variables and the number of rows of the data tables, from the tables of
@@ -226,7 +257,9 @@
 #' table also gets its number of rows and a description of each variable: its
 #' type, level of measurement, value labels, missing-value codes, summary
 #' statistics, example values and the label a codebook in the repository
-#' gives it. The description is small, so it can be kept when a file itself
+#' gives it. The variables of a spreadsheet with several tables are listed
+#' with that file, each with its sheet; such a file gets no number of rows,
+#' as its sheets each have their own. The description is small, so it can be kept when a file itself
 #' is too large to keep, and it tells what the file was and where to get it.
 #'
 #' The folder is read as [report_repository()] reads it: `repo_check`,
