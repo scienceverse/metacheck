@@ -226,10 +226,19 @@ test_that("psychds = TRUE also writes the variables with Psych-DS's names", {
   crate <- jsonlite::fromJSON(repo_file_metadata(demofile("repo"), out, psychds = TRUE, quiet = TRUE),
                               simplifyVector = FALSE)
   desc <- jsonlite::fromJSON(file.path(out, "dataset_description.json"), simplifyVector = FALSE)
-  expect_equal(desc[["@context"]], "https://schema.org/")
+  expect_match(desc[["@context"]], "^https://schema.org/?$")
   vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), crate[["@graph"]])
   expect_equal(length(desc$variableMeasured), length(vars))
-  expect_equal(vapply(desc$variableMeasured, `[[`, "", "name"), vapply(vars, `[[`, "", "name"))
+  expect_setequal(vapply(desc$variableMeasured, `[[`, "", "name"), vapply(vars, `[[`, "", "name"))
+  # the demo repository's own dataset_description.json is completed: its
+  # authors' text is kept, first, and the variables it did not list are added
+  own <- jsonlite::fromJSON(file.path(demofile("repo"), "dataset_description.json"), simplifyVector = FALSE)
+  expect_equal(desc$name, own$name)
+  expect_equal(desc$creator, own$creator)
+  first <- desc$variableMeasured[seq_along(own$variableMeasured)]
+  expect_equal(Map(function(v, o) v[names(o)], first, own$variableMeasured), own$variableMeasured)
+  expect_equal(desc[["@context"]], own[["@context"]])
+  expect_true(all(vapply(first, function(v) !is.null(v[["metacheck:measurementLevel"]]), logical(1))))
   # schema.org's names and metacheck's, not DDI's: a Psych-DS file's context is schema.org alone
   keys <- unique(unlist(lapply(desc$variableMeasured, names)))
   expect_false(any(c("classificationLevel", "summaryStatistic", "codeList", "concept") %in% keys))

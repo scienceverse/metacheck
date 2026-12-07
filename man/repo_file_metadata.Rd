@@ -33,7 +33,10 @@ gives), if known: its title, authors, citation and funding are added.}
 \code{dataset_description.json} in \code{output_dir}, with the names Psych-DS
 uses (schema.org's, and else metacheck's own). In
 \code{ro-crate-metadata.json} they always have the names of DDI-Lifecycle;
-one file cannot have both, as a Psych-DS file may only use schema.org's.}
+one file cannot have both, as a Psych-DS file may only use schema.org's.
+A \code{dataset_description.json} the repository has at its top is completed,
+as \code{\link[=FAIR_repo]{FAIR_repo()}} completes it: what its authors wrote is kept, and the
+fields and variables they did not give are added.}
 
 \item{quiet}{if \code{FALSE} (default), report what was written}
 }

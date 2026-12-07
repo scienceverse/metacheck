@@ -51,7 +51,10 @@
 #' Metadata is written next to the files:
 #' * `dataset_description.json` in each study folder with data (Psych-DS), describing
 #'   every data column, with its label from the codebook when
-#'   `codebook_check` found one (unless `psychds = FALSE`);
+#'   `codebook_check` found one (unless `psychds = FALSE`). A
+#'   `dataset_description.json` the folder has is completed: everything its
+#'   authors wrote is kept as they wrote it, and the fields and variables
+#'   they did not give are added, as `CHANGES.md` says;
 #' * `ro-crate-metadata.json` at the top (RO-Crate 1.3), the file
 #'   [repo_file_metadata()] also writes: every file with its size, format,
 #'   SHA-256 hash and kind, the number of rows of each data table and each
@@ -370,16 +373,24 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
   }
 
   # dataset_description.json for each study with a data/ folder (a Psych-DS
-  # dataset has data; a folder of code only is not one); a repository's own
-  # dataset_description.json is kept.
+  # dataset has data; a folder of code only is not one). A repository's own
+  # dataset_description.json is completed: what the authors wrote is kept,
+  # and what metacheck found that they did not write is added (see
+  # .FAIR_repo_merge_description()); one that cannot be read as JSON is kept
+  # as it is.
   descriptions <- character(0)
+  completed <- character(0)
   for (root in if (isTRUE(psychds)) roots else list()) {
     prefix <- if (nzchar(root$dir)) paste0(root$dir, "/") else ""
     # with every sheet's CSV: the first sheet can be a README in documentation/
     all_written <- c(written, unlist(plan$sheet_files))
     if (!any(startsWith(all_written, paste0(prefix, "data/")))) next
     dest <- file.path(output_dir, root$dir, "dataset_description.json")
-    if (file.exists(dest)) next
+    own <- NULL
+    if (file.exists(dest)) {
+      own <- tryCatch(jsonlite::fromJSON(dest, simplifyVector = FALSE), error = function(e) NULL)
+      if (!is.list(own) || is.null(names(own))) next
+    }
     cols <- if (is.null(root$grp) || !is.data.frame(columns_df)) columns_df else
       columns_df[columns_df$group %in% root$grp, , drop = FALSE]
     variables <- .FAIR_repo_variable_measured(cols, labels_df, new_path)
@@ -392,9 +403,14 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
     desc <- .FAIR_repo_dataset_description(
       paper, info$title, .FAIR_repo_label(root$grp), variables,
       if (is.null(root$grp)) character(0) else reused[[root$grp]] %||% character(0))
+    if (!is.null(own)) {
+      desc <- .FAIR_repo_merge_description(own, desc)
+      completed <- c(completed, paste0(prefix, "dataset_description.json"))
+    }
     .FAIR_repo_write_json(desc, dest)
     descriptions <- c(descriptions, dest)
   }
+  attr(copied, "completed_descriptions") <- completed
 
   # The paper's full text is not copied into the folder for now. To write it
   # as documentation/fulltext.txt again, remove the # from the lines marked

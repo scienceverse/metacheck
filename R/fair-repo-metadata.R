@@ -233,6 +233,38 @@
   Filter(Negate(is.null), desc)
 }
 
+# A repository's own dataset_description.json (`own`, as read with
+# jsonlite::fromJSON(simplifyVector = FALSE)) completed with the one metacheck
+# makes (`made`). Everything the authors wrote is kept as they wrote it: a
+# field of theirs is never replaced, also when metacheck found another
+# value. What they left out is added: a top-level field, the fields
+# metacheck found for each variable they list, and each variable of the data
+# they do not list (Psych-DS asks that every column be listed). A variable
+# they give by its name alone becomes metacheck's description of it. Before,
+# such a file was kept as it was and metacheck's description of the
+# variables was not written at all.
+.FAIR_repo_merge_description <- function(own, made) {
+  out <- own
+  for (k in setdiff(names(made), c(names(own), "variableMeasured"))) out[[k]] <- made[[k]]
+  theirs <- own$variableMeasured %||% list()
+  if (!is.list(theirs)) theirs <- as.list(theirs)
+  mine <- made$variableMeasured %||% list()
+  name_of <- function(v) {
+    n <- if (is.list(v)) v$name else v
+    if (length(n) == 1 && is.character(n)) n else NA_character_
+  }
+  mine_names <- vapply(mine, name_of, character(1))
+  their_names <- vapply(theirs, name_of, character(1))
+  merged <- lapply(theirs, function(v) {
+    j <- match(name_of(v), mine_names)
+    if (is.na(j)) return(v)
+    if (!is.list(v)) return(mine[[j]])
+    c(v, mine[[j]][setdiff(names(mine[[j]]), names(v))])
+  })
+  out$variableMeasured <- c(merged, mine[!mine_names %in% their_names])
+  out
+}
+
 # Per study group, the written paths of files it reuses from another study:
 # plan$referenced_by names the OTHER studies whose scripts read a file (see
 # data_group_llm()); the file is copied into its own study only.
@@ -1137,6 +1169,12 @@
     lines <- c(lines, "", paste0(
       "READMEs whose links were changed to the files' new places (the text ",
       "is unchanged):"), sprintf("- `%s`", links))
+  completed <- attr(copied, "completed_descriptions") %||% character(0)
+  if (length(completed))
+    lines <- c(lines, "", paste0(
+      "Psych-DS descriptions completed with what metacheck found: everything ",
+      "they said is unchanged, and the fields and variables they did not ",
+      "give were added:"), sprintf("- `%s`", completed))
   lines
 }
 

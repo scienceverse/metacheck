@@ -256,10 +256,16 @@
 
 # Write the variables `psychds` (with the names .FAIR_repo_variable_measured()
 # gives them) as a Psych-DS dataset_description.json into `output_dir`, for
-# the folder `name` and the paper `paper` (or NULL). Returns its path.
-.repo_metadata_write_psychds <- function(output_dir, name, psychds, paper = NULL) {
+# the folder `name` and the paper `paper` (or NULL). The repository's own
+# dataset_description.json at its top (`own`, a path), when it has one, is
+# completed as FAIR_repo() completes it (.FAIR_repo_merge_description()).
+# Returns its path.
+.repo_metadata_write_psychds <- function(output_dir, name, psychds, paper = NULL, own = NULL) {
   title <- .FAIR_repo_info(paper, "title") %||% name
   desc <- .FAIR_repo_dataset_description(paper, title, "", psychds)
+  theirs <- if (!is.null(own) && file.exists(own))
+    tryCatch(jsonlite::fromJSON(own, simplifyVector = FALSE), error = function(e) NULL)
+  if (is.list(theirs) && !is.null(names(theirs))) desc <- .FAIR_repo_merge_description(theirs, desc)
   path <- file.path(output_dir, "dataset_description.json")
   .FAIR_repo_write_json(desc, path)
   path
@@ -314,6 +320,9 @@
 #'   uses (schema.org's, and else metacheck's own). In
 #'   `ro-crate-metadata.json` they always have the names of DDI-Lifecycle;
 #'   one file cannot have both, as a Psych-DS file may only use schema.org's.
+#'   A `dataset_description.json` the repository has at its top is completed,
+#'   as [FAIR_repo()] completes it: what its authors wrote is kept, and the
+#'   fields and variables they did not give are added.
 #' @param quiet if `FALSE` (default), report what was written
 #'
 #' @return the path of the file written, invisibly
@@ -394,7 +403,7 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
   if (isTRUE(psychds)) {
     pd <- .repo_metadata_write_psychds(output_dir, basename(full),
                                        unlist(lapply(found, `[[`, "psychds"), recursive = FALSE) %||% list(),
-                                       paper)
+                                       paper, own = file.path(full, "dataset_description.json"))
     if (!quiet) message("Wrote the variables with Psych-DS's names to ", pd)
   }
   if (!quiet) message("Described ", nrow(files), " files and ", length(variables), " variables in ", path)

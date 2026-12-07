@@ -110,7 +110,10 @@ Metadata is written next to the files:
 \itemize{
 \item \code{dataset_description.json} in each study folder with data (Psych-DS), describing
 every data column, with its label from the codebook when
-\code{codebook_check} found one (unless \code{psychds = FALSE});
+\code{codebook_check} found one (unless \code{psychds = FALSE}). A
+\code{dataset_description.json} the folder has is completed: everything its
+authors wrote is kept as they wrote it, and the fields and variables
+they did not give are added, as \code{CHANGES.md} says;
 \item \code{ro-crate-metadata.json} at the top (RO-Crate 1.3), the file
 \code{\link[=repo_file_metadata]{repo_file_metadata()}} also writes: every file with its size, format,
 SHA-256 hash and kind, the number of rows of each data table and each
