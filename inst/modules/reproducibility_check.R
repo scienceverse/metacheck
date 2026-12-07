@@ -1925,14 +1925,16 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         if (sandbox == "docker") {
           repro_install_deps_docker(to_install, lib_dir, image = docker_image,
                                     timeout = install_limit,
-                                    deposit_pkgs = .repro_deposit_packages(sandbox_root, to_install$package))
+                                    deposit_pkgs = .repro_deposit_packages(sandbox_root, to_install$package),
+                                    snapshot_date = recorded$snapshot_date)
         } else {
           .dbg("  repos = ", paste(getOption("repos"), collapse = "; "))
           # as before, no limit unless one was asked for or versions are recorded
           limited <- !is.null(recorded) || !is.null(install_timeout) ||
             inherits(total_timeout, "POSIXct")
           repro_install_deps(to_install, lib_dir, cran_to_main_lib = cran_install_main,
-                             deadline = if (limited) Sys.time() + install_limit)
+                             deadline = if (limited) Sys.time() + install_limit,
+                             snapshot_date = recorded$snapshot_date)
         },
         error = function(e) {
           r_install_error <<- conditionMessage(e)
@@ -1945,7 +1947,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       if (!is.null(recorded) && is.null(r_install_error))
         install_results <- .repro_load_check(
           install_results, lib_dir, image = docker_image,
-          timeout = .repro_install_limit(1800, timeout, total_timeout))
+          timeout = .repro_install_limit(1800, timeout, total_timeout),
+          snapshot_date = recorded$snapshot_date)
       # A dependency this call could not install (live CRAN AND the Archive
       # retry both failed, or a GitHub/URL source errored) — a script that
       # then fails on it is classified dependency_unavailable, not errored.
@@ -2332,11 +2335,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           got <- tryCatch(
             if (sandbox == "docker")
               repro_install_deps_docker(more, lib_dir, image = docker_image, timeout = more_limit,
-                                        deposit_pkgs = .repro_deposit_packages(sandbox_root, new_pkgs))
+                                        deposit_pkgs = .repro_deposit_packages(sandbox_root, new_pkgs),
+                                        snapshot_date = recorded$snapshot_date)
             else repro_install_deps(more, lib_dir, cran_to_main_lib = cran_install_main,
                                     # as for the first install: a limit when one was asked for
                                     deadline = if (!is.null(install_timeout) || inherits(total_timeout, "POSIXct"))
-                                      Sys.time() + more_limit),
+                                      Sys.time() + more_limit,
+                                    snapshot_date = recorded$snapshot_date),
             error = function(e) .repro_install_error_rows(more, conditionMessage(e)))
           install_results <- dplyr::bind_rows(install_results, got)
           failed_deps <- unique(c(failed_deps, got$package[!got$installed]))

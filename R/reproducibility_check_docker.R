@@ -222,13 +222,15 @@ repro_docker_available <- function() {
   named <- grep(paste0("^ERROR: .*package ['\u2018\"]", q, "['\u2019\"]"), l, value = TRUE, perl = TRUE)
   start <- grep(paste0("installing \\*source\\* package ['\u2018\"]", q, "['\u2019\"]"), l, perl = TRUE)
   own <- character(0)
-  if (length(start)) {
-    s <- start[length(start)]
-    nxt <- grep("^\\* (installing|DONE)", l)
+  # from the last section backwards: the last can be the current version's
+  # build that worked, after the recorded version's that did not (#652)
+  nxt <- grep("^\\* (installing|DONE)", l)
+  for (s in rev(start)) {
     e <- c(nxt[nxt > s], length(l) + 1L)[1] - 1L
     # the compiler's errors; an "ERROR:" line counts only when it names this package (above)
     sect <- l[s:e]
     own <- sect[grepl("fatal error|error: ", sect) & !grepl("^ERROR: ", sect)]
+    if (length(own)) break
   }
   out <- unique(trimws(c(named, own)))
   if (!length(out)) return("")
@@ -794,6 +796,12 @@ repro_docker_available <- function() {
 #'   `.repro_deposit_packages()` gives them: a named vector of folders or
 #'   source tarballs on the host. A package that is not on CRAN is installed
 #'   from its copy first (#588); `NULL` for none.
+#' @param snapshot_date the date of the copy of CRAN at Posit's package manager
+#'   that every package is installed from, as `.repro_snapshot_date()` gives it
+#'   (#652): on an Ubuntu image the copy with ready-built packages for its
+#'   release. A recorded version the copy has is installed with
+#'   `install.packages()`, not compiled from the Archive. `NULL` (the default)
+#'   or `NA` keeps the image's own repository
 #'
 #' @returns a data frame with `package`, `source`, `installed` (logical),
 #'   `message` (error text on failure, else ""), `via_archive` (`TRUE` when the
@@ -813,7 +821,7 @@ repro_docker_available <- function() {
 #' repro_install_deps_docker(deps, file.path(tempdir(), "lib"))
 #' }
 repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-ver:latest",
-                                      timeout = 600, deposit_pkgs = NULL) {
+                                      timeout = 600, deposit_pkgs = NULL, snapshot_date = NULL) {
   empty <- data.frame(package = character(0), source = character(0),
                       installed = logical(0), message = character(0),
                       via_archive = logical(0), category = character(0),
@@ -846,7 +854,11 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
     'lib <- "/rlib"',
     'dir.create(lib, recursive = TRUE, showWarnings = FALSE)',
     '.libPaths(c(lib, .libPaths()))',
-    .repro_repos_lines(),
+    .repro_repos_lines(snapshot_date),
+    # the versions the repository (a dated copy of CRAN, with `snapshot_date`)
+    # has: a recorded version it has comes from install.packages(), ready built
+    # when the copy has binaries, instead of being compiled from the Archive (#652)
+    'repo_versions <- tryCatch(utils::available.packages()[, "Version"], error = function(e) character(0))',
     'pkgs   <- .repro_docker_pkgs',
     'srcs   <- .repro_docker_srcs',
     'refs   <- .repro_docker_refs',
@@ -887,14 +899,26 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
     '  if (!version_done && !is.na(ver) && identical(src, "bioc")) {',
     '    note <- "Bioconductor versions follow the R version, so the current version was installed"',
     '  } else if (!version_done && !is.na(ver) && identical(src, "cran")) {',
-    '    if (gh_avail) {',
+    # the repository's own version when it is the recorded one (#652)
+    '    if (pkg %in% names(repo_versions) && same_version(repo_versions[[pkg]], ver)) {',
+    '      try(install.packages(pkg, lib = lib, quiet = FALSE), silent = TRUE)',
+    '      version_done <- same_version(have_version(pkg), ver)',
+    '    }',
+    '    if (!version_done && gh_avail) {',
+    # a build that failed only warns ("had non-zero exit status"), and
+    # install_version() returns: the warnings say why (#652)
+    '      vwarns <- character(0)',
     '      version_done <- tryCatch({',
-    '        remotes::install_version(pkg, version = ver, lib = lib, upgrade = "never",',
-    '                                 dependencies = NA, force = TRUE, quiet = FALSE)',
+    '        withCallingHandlers(',
+    '          remotes::install_version(pkg, version = ver, lib = lib, upgrade = "never",',
+    '                                   dependencies = NA, force = TRUE, quiet = FALSE),',
+    '          warning = function(w) vwarns <<- c(vwarns, conditionMessage(w)))',
     '        same_version(have_version(pkg), ver)',
     '      }, error = function(e) { note <<- conditionMessage(e); FALSE })',
-    '      if (!version_done && !nzchar(note)) note <- paste0("the recorded version could not be installed on R ", getRversion())',
-    '    } else note <- "the remotes package is not available in this image"',
+    '      if (!version_done && !nzchar(note)) note <- paste0(',
+    '        if (any(grepl("non-zero exit status", vwarns))) "the recorded version does not build on R "',
+    '        else "the recorded version could not be installed on R ", getRversion())',
+    '    } else if (!version_done) note <- "the remotes package is not available in this image"',
     '  }',
     '  res <- tryCatch({',
     '    withCallingHandlers({',
@@ -1072,6 +1096,14 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
     for (i in which(vague)) {
       why <- .repro_install_error_lines(txt, tbl$package[i])
       if (nzchar(why)) tbl$message[i] <- paste0(tbl$message[i], if (nzchar(tbl$message[i])) "; " else "", why)
+    }
+    # A recorded version that did not build, replaced by the current one: the
+    # compiler's lines say why (dplyr 1.1.4 on R 4.6.1: "'Rf_allocSExp' was
+    # not declared"), where the note only said it could not be installed (#652)
+    replaced <- tbl$installed & startsWith(tbl$version_note %||% "", "the recorded version")
+    for (i in which(replaced)) {
+      why <- .repro_install_error_lines(txt, tbl$package[i])
+      if (nzchar(why)) tbl$version_note[i] <- paste0(tbl$version_note[i], ": ", why)
     }
   }
   msg <- if (!is.null(res)) {

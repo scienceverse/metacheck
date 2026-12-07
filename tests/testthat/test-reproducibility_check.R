@@ -1341,7 +1341,14 @@ test_that(".repro_recorded_plan keeps only the packages the scripts load", {
     looked_up <<- date
     structure(stats::setNames(rep("1.0.0", length(pkgs)), pkgs), failed = FALSE)
   })
+  # the copy of CRAN to install from, found from the recorded versions (#652)
+  asked <- NULL
+  local_mocked_bindings(.repro_snapshot_date = function(versions) { asked <<- versions; "2021-03-04" })
   p <- .repro_recorded_plan(deps, vp)
+  expect_equal(p$snapshot_date, "2021-03-04")
+  expect_equal(asked[["dplyr"]], "1.1.3")
+  expect_false("papaja" %in% names(asked))   # from GitHub, not CRAN
+  expect_true(is.na(.repro_recorded_plan(deps, vp, use_dates = FALSE)$snapshot_date))
   d <- p$deps
   # no base package, no package manager, nothing that is only listed
   expect_setequal(d$package, c("dplyr", "lme4", "papaja", "limma", "praise"))
@@ -1366,6 +1373,7 @@ test_that(".repro_recorded_plan returns NULL when nothing records a loaded packa
   none <- function(pkg) list(
     renv_packages = data.frame(file_name = "renv.lock", package = pkg, version = "1.0", source = "Repository"),
     session_packages = NULL, pin_dates = NULL)
+  local_mocked_bindings(.repro_snapshot_date = function(versions) NA_character_)
   expect_null(.repro_recorded_plan(deps, none("other")))
   expect_null(.repro_recorded_plan(deps, none("groundhog")))
   expect_null(.repro_recorded_plan(deps, NULL))
@@ -1384,6 +1392,53 @@ test_that(".repro_recorded_plan warns when a date's versions cannot be looked up
   expect_null(p)
   expect_silent(p <- .repro_recorded_plan(deps, vp, use_dates = FALSE))
   expect_null(p)
+})
+
+test_that(".repro_snapshot_date finds the copy of CRAN that holds every recorded version (#652)", {
+  versions <- c(jsonlite = "2.0.0", ggplot2 = "4.0.1", mypkg = "0.1")   # mypkg never on CRAN
+  local_mocked_bindings(.repro_cran_published = function(v)
+    stats::setNames(as.Date(c("2025-10-01", "2025-11-14", NA)), names(v)))
+  asked <- character(0)
+  local_mocked_bindings(.repro_date_versions = function(pkgs, date) {
+    asked <<- c(asked, date)
+    # ggplot2 4.0.1 appears in the copy of 2025-11-18 only
+    structure(stats::setNames(c("2.0.0", if (date >= "2025-11-18") "4.0.1" else "4.0.0")[seq_along(pkgs)], pkgs), failed = FALSE)
+  })
+  expect_equal(.repro_snapshot_date(versions), "2025-11-18")
+  expect_equal(asked, c("2025-11-17", "2025-11-18"))
+  expect_false("mypkg" %in% names(asked))
+  # no publication date at all, or no copy readable: no snapshot
+  local_mocked_bindings(.repro_cran_published = function(v) rep(as.Date(NA), length(v)))
+  expect_true(is.na(.repro_snapshot_date(versions)))
+  expect_true(is.na(.repro_snapshot_date(c(a = NA_character_))))
+  local_mocked_bindings(.repro_cran_published = function(v) stats::setNames(rep(as.Date("2025-10-01"), length(v)), names(v)),
+                        .repro_date_versions = function(pkgs, date) structure(rep(NA_character_, length(pkgs)), failed = TRUE))
+  expect_true(is.na(.repro_snapshot_date(versions)))
+  # never later than yesterday
+  local_mocked_bindings(.repro_cran_published = function(v) stats::setNames(rep(Sys.Date(), length(v)), names(v)),
+                        .repro_date_versions = function(pkgs, date) structure(stats::setNames(rep("9.9", length(pkgs)), pkgs), failed = FALSE))
+  expect_equal(.repro_snapshot_date(versions), format(Sys.Date() - 1))
+
+  # the install scripts then take their packages from that copy
+  lines <- .repro_repos_lines("2025-11-18")
+  expect_no_error(parse(text = lines))
+  expect_true(any(grepl("packagemanager.posit.co/cran/__linux__/\", codename, \"/\", snapshot", lines, fixed = TRUE)))
+  expect_true(any(grepl('snapshot <- "2025-11-18"', lines, fixed = TRUE)))
+  expect_false(any(grepl("snapshot <- ", .repro_repos_lines(NULL), fixed = TRUE)))
+  expect_false(any(grepl("snapshot <- ", .repro_repos_lines(NA_character_), fixed = TRUE)))
+  # on this computer (no Ubuntu /etc/os-release) the copy without a release
+  repos <- withr::with_options(list(repos = c(CRAN = "@CRAN@")), { eval(parse(text = lines)); getOption("repos") })
+  expect_true(grepl("packagemanager.posit.co/cran/(__linux__/[a-z]+/)?2025-11-18$", unname(repos[["CRAN"]])))
+  expect_true(any(grepl("packagemanager.posit.co", .repro_load_check_lines("/rlib", "a", "a", "/sandbox/r.rds", "2025-11-18"), fixed = TRUE)))
+})
+
+test_that(".repro_cran_published reads when a version was published", {
+  skip_if_offline()
+  skip_on_cran()
+  d <- .repro_cran_published(c(R6 = "2.5.0", jsonlite = "1.7.2", notapackage = "1.0", R6 = "0.0.0.1"))
+  # an archived version, a version of the past, never on CRAN, never that version
+  expect_equal(unname(format(d[1:2], "%Y")), c("2020", "2020"))
+  expect_true(all(is.na(d[3:4])))
 })
 
 test_that("the warning and report state that the R version is not changed", {
@@ -1423,6 +1478,23 @@ test_that("the warning and report state that the R version is not changed", {
   expect_match(rep_txt, "also load c", fixed = TRUE)
   expect_match(rep_txt, "The R version is not changed", fixed = TRUE)
   expect_match(.repro_recorded_summary(recorded, results), "1 of the 3 packages", fixed = TRUE)
+  # without a copy of CRAN the unlisted package got the current version, and
+  # nothing is said of a copy; with one, both say the date (#652)
+  expect_match(rep_txt, "got the current version", fixed = TRUE)
+  expect_false(grepl("as it was on", rep_txt, fixed = TRUE))
+  with_snapshot <- c(recorded, list(snapshot_date = "2025-11-18"))
+  snap_txt <- paste(.repro_recorded_report(with_snapshot, results, vp, "process"), collapse = "\n")
+  expect_match(snap_txt, "as it was on 2025-11-18", fixed = TRUE)
+  expect_match(snap_txt, "got the version of 2025-11-18", fixed = TRUE)
+  # two recorded versions that do not build on this R: the recorded R version is suggested, in Docker only
+  no_build <- results
+  no_build$version_note[1:2] <- "the recorded version does not build on R 4.6.1: error: 'Rf_allocSExp' was not declared"
+  no_build$version_installed[1] <- "1.5"
+  expect_match(paste(.repro_recorded_report(recorded, no_build, vp, "docker"), collapse = "\n"),
+               "docker_use_declared_version = TRUE", fixed = TRUE)
+  expect_false(grepl("docker_use_declared_version", paste(.repro_recorded_report(recorded, no_build, vp, "process"), collapse = "\n"), fixed = TRUE))
+  expect_false(grepl("docker_use_declared_version", paste(.repro_recorded_report(recorded, no_build, vp, "docker", TRUE), collapse = "\n"), fixed = TRUE))
+  expect_false(grepl("docker_use_declared_version", paste(.repro_recorded_report(recorded, results, vp, "docker"), collapse = "\n"), fixed = TRUE))
   expect_match(.repro_recorded_summary(recorded, results), "did not change the R version", fixed = TRUE)
   # a Docker run with the declared version used the recorded R version (#649)
   s <- .repro_recorded_summary(recorded, results, vp, "docker", TRUE)
@@ -1712,6 +1784,16 @@ test_that("repro_install_deps_docker passes the versions to its script and repor
   expect_equal(out$version_recorded, c("1.0", NA))
   expect_equal(out$version_installed, c("1.0", NA))
   expect_equal(out$version_note, c("", ""))
+  # the recorded version is taken from the repository when it has it, else
+  # built; a build that only warned gives its reason (#652)
+  expect_true(any(grepl("repo_versions[[pkg]], ver", captured, fixed = TRUE)))
+  expect_true(any(grepl("the recorded version does not build on R", captured, fixed = TRUE)))
+  expect_false(any(grepl("packagemanager.posit.co/cran/__linux__", captured, fixed = TRUE)))
+  # with a copy of CRAN of one date, the script installs from it (#652)
+  out <- repro_install_deps_docker(deps, withr::local_tempdir(), image = "x", snapshot_date = "2025-11-18")
+  expect_no_error(parse(text = captured))
+  expect_true(any(grepl('snapshot <- "2025-11-18"', captured, fixed = TRUE)))
+  expect_true(any(grepl("packagemanager.posit.co/cran/__linux__", captured, fixed = TRUE)))
   # without a version column, as before
   out <- repro_install_deps_docker(deps[c("package", "source", "ref")], withr::local_tempdir(), image = "x")
   expect_true('.repro_docker_vers <- c(NA_character_, NA_character_)' %in% captured)
@@ -4566,6 +4648,15 @@ test_that(".repro_install_error_lines finds why a package did not install (#568)
   expect_equal(.repro_install_error_lines(txt, "DESeq2"), "ERROR: dependency 'XVector' is not available for package 'DESeq2'")
   expect_match(.repro_install_error_lines(txt, "ellipsenm"), "rgdal")
   expect_equal(.repro_install_error_lines(txt, "other"), "")
+  # the recorded version's build failed and the current version's then worked:
+  # the earlier section has the reason (#652)
+  two <- paste(c("* installing *source* package 'dplyr' ...",
+                 "rlang.c:12:3: error: 'Rf_allocSExp' was not declared in this scope",
+                 "ERROR: compilation failed for package 'dplyr'",
+                 "* installing *source* package 'dplyr' ...",
+                 "** testing if installed package can be loaded",
+                 "* DONE (dplyr)"), collapse = "\n")
+  expect_match(.repro_install_error_lines(two, "dplyr"), "Rf_allocSExp", fixed = TRUE)
 })
 
 test_that("Stan programs held in R code get the newer syntax, and other R text is left alone (#568)", {

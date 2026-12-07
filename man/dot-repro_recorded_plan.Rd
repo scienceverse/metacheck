@@ -19,8 +19,10 @@ the network; such a package then keeps \code{NA}}
 \code{NULL} when nothing records a version of a package the scripts load,
 else a list: \code{deps} (the non-base rows of \code{deps}, with \code{version} and
 \code{recorded_from}), \code{kept_with_r} (data frame \code{package}, \code{version}), \code{dates}
-(the date used, or \code{character(0)}) and \code{date_failed} (\code{TRUE} when the date's
-versions could not be looked up)
+(the date used, or \code{character(0)}), \code{date_failed} (\code{TRUE} when the date's
+versions could not be looked up) and \code{snapshot_date} (the date of the copy
+of CRAN every package is installed from, see \code{.repro_snapshot_date()}; \code{NA}
+when none was found or \code{use_dates} is \code{FALSE})
 }
 \description{
 A repository can record the package versions its analysis used: an

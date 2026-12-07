@@ -4,7 +4,13 @@
 \alias{.repro_load_check_lines}
 \title{The script that checks whether the installed packages load}
 \usage{
-.repro_load_check_lines(lib, pkgs, recorded, results_file)
+.repro_load_check_lines(
+  lib,
+  pkgs,
+  recorded,
+  results_file,
+  snapshot_date = NULL
+)
 }
 \arguments{
 \item{lib}{the library the packages were installed in}
