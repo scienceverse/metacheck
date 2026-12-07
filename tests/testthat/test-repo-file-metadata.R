@@ -171,3 +171,78 @@ test_that("the variables of a spreadsheet's sheets link to the spreadsheet, with
   expect_equal(one$caseQuantity, 2)
   expect_true(is.na(sheet[src == "data/one.xlsx"]))
 })
+
+test_that("without a paper, the RO-Crate has the fields for the authors to fill in, as FAIR_repo() writes them", {
+  out <- withr::local_tempdir()
+  crate <- jsonlite::fromJSON(repo_file_metadata(demofile("repo"), out, quiet = TRUE), simplifyVector = FALSE)
+  g <- crate[["@graph"]]
+  by_id <- stats::setNames(g, vapply(g, `[[`, "", "@id"))
+  root <- by_id[["./"]]
+  expect_equal(root$author, "unknown")
+  # the repository's LICENSE file, as FAIR_repo() gives it
+  expect_equal(root$license[["@id"]], "LICENSE")
+  expect_setequal(vapply(root$about, `[[`, "", "@id"),
+                  c("#study-design", "#lifecycle-collection", "#lifecycle-processing"))
+  expect_equal(by_id[["#lifecycle-collection"]]$obtainedDate, list("unknown"))
+  expect_equal(by_id[["#lifecycle-processing"]]$description, "unknown")
+  expect_equal(by_id[["#study-design"]]$dataCollectionMethodology, list("unknown"))
+  # every term used is declared, and every @id referred to is described
+  context <- crate[["@context"]][[2]]
+  used <- intersect(unique(unlist(lapply(g, names))), c(names(.repo_metadata_ddi_terms), names(.rocrate_study_terms)))
+  expect_true(all(used %in% names(context)))
+  flat <- unlist(g)
+  refs <- unique(unname(flat[grepl("@id$", names(flat))]))
+  expect_setequal(setdiff(refs, names(by_id)), "https://w3id.org/ro/crate/1.3")
+  expect_false(file.exists(file.path(out, "dataset_description.json")))
+})
+
+test_that("with a paper, the RO-Crate has its title, authors, citation and CRediT roles", {
+  out <- withr::local_tempdir()
+  p <- test_paper("x")
+  p$info$title <- "A test paper"
+  p$info$doi <- "10.1234/abc"
+  p$author <- data.frame(given = c("Ann", "Bob"), family = c("Lee", "Kim"),
+                         email = c("ann@x.org", NA), corresponding = c(TRUE, FALSE),
+                         orcid = c("0000-0001-2345-6789", NA))
+  crate <- jsonlite::fromJSON(repo_file_metadata(demofile("repo"), out, paper = p, quiet = TRUE),
+                              simplifyVector = FALSE)
+  g <- crate[["@graph"]]
+  by_id <- stats::setNames(g, vapply(g, `[[`, "", "@id"))
+  root <- by_id[["./"]]
+  expect_equal(root$name, "A test paper")
+  expect_equal(root$citation[["@id"]], "https://doi.org/10.1234/abc")
+  expect_equal(by_id[["https://doi.org/10.1234/abc"]][["@type"]], "ScholarlyArticle")
+  expect_setequal(vapply(root$author, `[[`, "", "@id"), c("https://orcid.org/0000-0001-2345-6789", "#author-2"))
+  expect_equal(by_id[["https://orcid.org/0000-0001-2345-6789"]]$email, "ann@x.org")
+  expect_equal(by_id[["mailto:ann@x.org"]]$contactType, "corresponding author")
+  roles <- Filter(function(e) identical(e[["@type"]], "Role"), g)
+  expect_length(roles, 2)
+  expect_true(all(c("#credit-1", "#credit-2") %in% vapply(root$about, `[[`, "", "@id")))
+  expect_error(repo_file_metadata(demofile("repo"), out, paper = "not a paper"), "paper object")
+})
+
+test_that("psychds = TRUE also writes the variables with Psych-DS's names", {
+  out <- withr::local_tempdir()
+  crate <- jsonlite::fromJSON(repo_file_metadata(demofile("repo"), out, psychds = TRUE, quiet = TRUE),
+                              simplifyVector = FALSE)
+  desc <- jsonlite::fromJSON(file.path(out, "dataset_description.json"), simplifyVector = FALSE)
+  expect_match(desc[["@context"]], "^https://schema.org/?$")
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), crate[["@graph"]])
+  expect_equal(length(desc$variableMeasured), length(vars))
+  expect_setequal(vapply(desc$variableMeasured, `[[`, "", "name"), vapply(vars, `[[`, "", "name"))
+  # the demo repository's own dataset_description.json is completed: its
+  # authors' text is kept, first, and the variables it did not list are added
+  own <- jsonlite::fromJSON(file.path(demofile("repo"), "dataset_description.json"), simplifyVector = FALSE)
+  expect_equal(desc$name, own$name)
+  expect_equal(desc$creator, own$creator)
+  first <- desc$variableMeasured[seq_along(own$variableMeasured)]
+  expect_equal(Map(function(v, o) v[names(o)], first, own$variableMeasured), own$variableMeasured)
+  expect_equal(desc[["@context"]], own[["@context"]])
+  expect_true(all(vapply(first, function(v) !is.null(v[["metacheck:measurementLevel"]]), logical(1))))
+  # schema.org's names and metacheck's, not DDI's: a Psych-DS file's context is schema.org alone
+  keys <- unique(unlist(lapply(desc$variableMeasured, names)))
+  expect_false(any(c("classificationLevel", "summaryStatistic", "codeList", "concept") %in% keys))
+  expect_true("metacheck:measurementLevel" %in% keys)
+  expect_true(all(vapply(desc$variableMeasured, function(v) v[["metacheck:sourceFile"]], "") %in%
+                    c("data/raw/stroop_raw.csv", "data/stroop_data.csv")))
+})
