@@ -222,21 +222,29 @@ extract_p_values <- function(paper) {
   # ("p < 10 -15"), and a whole 0 or 1 ("p = 1"). GROBID reads the minus
   # sign as A with a grave accent and the multiplication sign as A with a
   # circumflex or a tilde in some PDFs ("p<2.2\u00c210 \u00c016" was read as 2.2).
-  minus <- "[-\u2212\u00c0]"
-  sci_e <- paste0("[eE]\\s*", minus, "\\d+")
-  sci_x <- paste0("[x\\*\u00d7\u00c2\u00c3]\\s*10\\s*\\^?\\s*", minus, "\\s*\\d+")
+  # The minus of the exponent may also be an en or em dash (SAGE's XML writes
+  # "p = 1.5e\u20135", "p < 10\u20134": 28 p-values in 9 Psychological Science
+  # papers were read above 1 or not at all) or the superscript minus, and the
+  # digits of the power may be superscript digits ("10\u207b\u00b9\u2075\u00b9") (#647)
+  minus <- "[-\u2212\u2013\u2014\u00c0\u207b]"
+  digits <- "[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+"
+  sci_e <- paste0("[eE]\\s*", minus, digits)
+  sci_x <- paste0("[x\\*\u00d7\u00c2\u00c3]\\s*10\\s*\\^?\\s*", minus, "\\s*", digits)
   # what may follow a whole 0 or 1: a bracket, a semicolon, or a comma with
-  # no digit after it; after 1 also a full stop or the end of the text. Not
-  # "p < 0." (the digits of "p < 0.05" were lost), "p = 0,05",
-  # "p = 1/6", "P = 1 bar" or "p = 1 \u00d7 10\u207b\u2076" (an exponent that cannot be read).
+  # no digit after it, unless the digits are a percentage ("p = 1, 95% CI";
+  # #647); after 1 also a full stop or the end of the text. Not "p < 0." (the
+  # digits of "p < 0.05" were lost), "p = 1/6" or "P = 1 bar".
   # "p = 0\u00b705", in the style of The Lancet, is read as 0.05: the text is
   # changed first (.stat_decimal_point(); #648)
-  end01 <- "\\s*(?:[)\\];]|,(?!\\s*\\d))"
+  end01 <- "\\s*(?:[)\\];]|,(?!\\s*\\d(?!\\d*\\s*%)))"
   number <- paste0(
     "n\\.?s\\.?",                                   # ns
     "|\\d?\\.\\d+",                                 # a number with a decimal point
     "|[1-9](?=\\s*(?:", sci_e, "|", sci_x, "))",    # 1e-10, 5 x 10^-8
-    "|10\\s*\\^?\\s*", minus, "\\s*\\d+",           # 10^-15, written "10 -15"
+    "|10\\s*\\^?\\s*", minus, "\\s*", digits,      # 10^-15, written "10 -15"
+    # a decimal comma, only after a 0 and with no second comma glued to the
+    # digits: "p = 0,037", not "p = 1,000 permutations" or "p = 0,1,2" (#647)
+    "|0,\\d+(?!\\d*,\\d)",
     "|0(?=", end01, ")",                            # p = 0
     "|1(?=", end01, "|\\s*\\.(?!\\s*\\d)|\\s*$)"    # p = 1
   )
@@ -299,7 +307,8 @@ extract_p_values <- function(paper) {
   } else {
     # the one reader of written scientific notation, shared with the matcher's
     # .norm_value() (R/stat_helpers.R) (#642)
-    p$p_value <- suppressWarnings(as.numeric(.sci_text(pvals, ten_power = TRUE)))
+    # a decimal comma is a decimal point (#647)
+    p$p_value <- suppressWarnings(as.numeric(.sci_text(sub("^0,(\\d+)$", "0.\\1", pvals), ten_power = TRUE)))
   }
   # the name after the p: a raw and a corrected p-value of one test are two
   # rows, which this tells apart (#642)
@@ -448,6 +457,9 @@ extract_eq <- function(paper) {
   # to for the bare, unscoped case).
   # \\b: the g or d is a word of its own, else "and z = 3.1" was "d z" (U218)
   bare_subscript <- paste0("\\b[gd]\\s+(?:av|z|rm|s)(?=\\s*[", op, "])")
+  # the minus of an exponent and its digits, as .p_extract() reads them (#647)
+  eq_minus <- "[-\u2212\u2013\u2014\u00c0\u207b]"
+  eq_digits <- "[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+"
   # partial eta squared with its subscript after it, "eta-squared p = .06",
   # is one statistic, not "p = .06" (#336)
   bare_subscript <- paste0(bare_subscript, "|", .eta_p_prefix, "[pP](?=\\s*[", op, "])")
@@ -479,11 +491,12 @@ extract_eq <- function(paper) {
     "((?:\u2212\\s?)?[0-9\\.,+\u2212-]*[0-9]|\\[[^\\]]+\\]|n\\.?\\s*s\\.?)",
     # 10 to a power with nothing before it, "p < 10 -15", was "10": kept
     # below only for a p-value, as elsewhere "10 -15" can be a range (#642)
-    "((?<=(?<![\\d.])10)\\s*\\^?\\s*[-\u2212\u00c0]\\s*\\d+)?",
+    "((?<=(?<![\\d.])10)\\s*\\^?\\s*", eq_minus, "\\s*", eq_digits, ")?",
     # also match scientific notation, with GROBID's A-accent readings of
-    # the minus and multiplication signs ("2.2\u00c210 \u00c016"; #642)
-    "\\s*(e\\s*[-\u2212\u00c0]\\d+)?",
-    "(\\s*[x\\*\u00d7\u00c2\u00c3]\\s*10\\s*\\^?\\s*[-\u2212\u00c0]\\s*\\d+)?"
+    # the minus and multiplication signs ("2.2\u00c210 \u00c016"; #642), an en
+    # or em dash or the superscript minus, and superscript digits (#647)
+    "\\s*(e\\s*", eq_minus, eq_digits, ")?",
+    "(\\s*[x\\*\u00d7\u00c2\u00c3]\\s*10\\s*\\^?\\s*", eq_minus, "\\s*", eq_digits, ")?"
   )
 
   eq <- paper |>
@@ -535,7 +548,7 @@ extract_eq <- function(paper) {
   # value stays "10", as before (#642)
   is_p <- grepl(paste0("^[pP](?:s|-?values?|['\u2019]s)?(?:[\\s_-]?", .p_subscripts, ")?$"),
                 eq$lhs, perl = TRUE)
-  eq$rhs[!is_p] <- sub("^10(?=\\s|\\^|\u00c0)\\s*\\^?\\s*[-\u00c0]\\s*\\d+$", "10",
+  eq$rhs[!is_p] <- sub(paste0("^10(?=\\s|\\^|[\u2212\u2013\u2014\u00c0\u207b])\\s*\\^?\\s*", eq_minus, "\\s*", eq_digits, "$"), "10",
                        eq$rhs[!is_p], perl = TRUE)
   #   gsub("\\s", "", x = _) |>
   #   gsub("[x*]10\\^", "e", x = _)
