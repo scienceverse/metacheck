@@ -176,10 +176,8 @@ test_that("extract_p_values reads numbers without a decimal point (#642)", {
            "with p = 1/6 in a single die roll, tested",
            "pressure P = 1 bar in the test",
            "Bolded values are significant at the p < 0.",
-           "the groups differed, p = 0,05",
            "the groups differed, p = 12.05",
            "the groups differed, p = 10",
-           "the groups differed (p < 1 \u00d7 10\u207b\u00b9\u2070)",
            # a statistic of 0 is not the test of a p of 0
            "the best model had ARIMA values p = 0, d = 0, q = 2.")
   expect_equal(nrow(extract_p_values(txt)), 0)
@@ -190,6 +188,42 @@ test_that("extract_p_values reads numbers without a decimal point (#642)", {
   paper <- test_paper(c("We found no difference, t(10) = 0.2, p = 1.",
                         "The model used p = 1."))
   expect_equal(extract_p_values(paper)$text, "p = 1")
+})
+
+test_that("extract_p_values reads an en dash or superscript exponent, a decimal comma and ', 95% CI' (#647)", {
+  en <- "\u2013"
+  txt <- c(paste0("the effect was clear, p = 1.5e", en, "5"),      # SAGE's XML writes the minus as an en dash
+           paste0("the effect was clear, p = 2.64 \u00d7 10", en, "14"),
+           paste0("the effect was clear, p < 10", en, "4"),
+           "the effect was clear, p = 3e\u201415",                  # an em dash
+           "the effect was clear, P = 2.05 \u00d7 10\u207b\u00b9\u2075\u00b9",  # superscript minus and digits
+           "the effect was clear, P = 2.05 \u00d7 10 -\u00b9\u2075\u00b9",
+           "the groups differed (p < 1 \u00d7 10\u207b\u00b9\u2070)",
+           "the groups differed, p = 0,037",                        # a decimal comma
+           "the groups differed, p<0,001",
+           "t(20) = 1.2, p = 1, 95% CI = [0.2, 0.5]",              # a whole 1 or 0 before a percentage
+           "t(20) = 9.1, P = 0, 95% CI [1.2, 2.0]",
+           paste0("aged 10", en, "15 years, the groups differed, p = .03"))
+  p <- extract_p_values(txt)
+  expect_equal(p$p_value, c(1.5e-5, 2.64e-14, 1e-4, 3e-15, 2.05e-151, 2.05e-151, 1e-10, 0.037, 0.001, 1, 0, 0.03))
+  expect_equal(p$text[1], paste0("p = 1.5e", en, "5"))
+  # a thousands separator, a list of orders, a second glued comma: no p-value
+  no <- c("we ran p = 1,000 permutations", "p = 0,1,2 were the orders", "the groups differed, p = 0,05,3",
+          "the model used p = 1, 2 and 3")
+  expect_equal(nrow(extract_p_values(no)), 0)
+  # a statistic in absolute-value bars counts as a reported test
+  expect_true(.reports_test("|t(68)| < 2, pFDR > .2"))
+  expect_false(.reports_test("the orders were p = 1, 2 and 3"))
+  # extract_eq(): the exponent belongs to a p-value; a range stays a number
+  eq <- extract_eq(c(paste0("N = 10", en, "15 years"), paste0("p = 3e", en, "15"), paste0("p < 10", en, "4")))
+  expect_equal(eq$rhs, c("10", paste0("3e", en, "15"), paste0("10", en, "4")))
+  expect_equal(.sci_text(eq$rhs[2:3], ten_power = TRUE), c("3e-15", "1e-4"))
+  # a paper with such p-values has no impossible p-value (two papers of
+  # Psychological Science were red for this)
+  paper <- test_paper(c(paste0("The effect was clear, t(40) = 7.1, p = 4.79e", en, "8."),
+                        paste0("Also t(40) = 8.1, p = 2.64 \u00d7 10", en, "14.")))
+  res <- module_run(paper, "stat_p_exact")
+  expect_equal(res$traffic_light, "green")
 })
 
 test_that("extract_p_values reads p with a correction or p-value name (#642)", {

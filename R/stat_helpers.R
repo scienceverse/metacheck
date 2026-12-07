@@ -160,7 +160,9 @@
 # extract_p_values() and .norm_value(), so the two cannot disagree (#642).
 .sci_text <- function(x, ten_power = FALSE) {
   s <- gsub("\\s", "", x)
-  s <- gsub("[\u2212\u00c0]", "-", s)
+  # an en or em dash or the superscript minus as the minus, and superscript digits (#647)
+  s <- gsub("[\u2212\u2013\u2014\u00c0\u207b]", "-", s)
+  s <- chartr("\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079", "0123456789", s)
   if (ten_power) s <- sub("^([<>]?)10\\^?(?=-\\d)", "\\11e", s, perl = TRUE)
   gsub("[x*\u00d7\u00c2\u00c3]10\\^?(?=[-+]?\\d)", "e", s, perl = TRUE)
 }
@@ -407,7 +409,8 @@
 .test_stat_head <- paste0(
   "(?<![\\w\u0370-\u03ff-])(?:t|F|z|Z|r|rs|R(?![\u00b22])|W|U|H|D|V|Q|T|B|b|d|g|OR|HR|RR|",
   "\u03c7\\s?[\u00b22\u2082]?|X\\s?[2\u00b2]|chi[- ]?squared?|chi\\s?[2\u00b2]|\u03c1|rho|\u03c4|\u03b2|\u03b7\u00b2?p?|\u03c9\u00b2?)",
-  "[0-9]{0,4}\\s*(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])?\\s*",
+  # a closing bar of an absolute value ("|t(68)| < 2") may stand before the comparison (#647)
+  "[0-9]{0,4}\\s*(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])?\\s*\\|?\\s*",
   "(?:=|<|>|\u2264|\u2265|\u00bc)\\s*[-\u2212\u00c0]?\\s*")
 .test_stat_pattern <- paste0(.test_stat_head, "\\.?\\d")
 # the same, with a value that is not 0 ("d = 0", "T = 0.00" are left out):
@@ -428,7 +431,7 @@
   stat[nonzero] <- grepl(.test_stat_nonzero, sentence[nonzero], perl = TRUE)
   other_p <- paste0(
     "(?<![\\w])[pP]s?(?:-?values?)?\\s*[=<>\u2264\u2265\u2248~\u00bc]\\s*",
-    "(?:\\d?\\.\\d|\\d+\\s*(?:[eE]|[x\u00d7*\u00c2\u00c3]\\s*10)\\s*[-\u2212\u00c0]|10\\s*\\^?\\s*[-\u2212\u00c0]\\s*\\d)")
+    "(?:\\d?\\.\\d|0,\\d|\\d+\\s*(?:[eE]|[x\u00d7*\u00c2\u00c3]\\s*10)\\s*[-\u2212\u2013\u2014\u00c0\u207b]|10\\s*\\^?\\s*[-\u2212\u2013\u2014\u00c0\u207b]\\s*[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079])")
   words <- paste0(
     "\\btest(?:s|ed|ing)?\\b|significan|\\bdiffer|Fisher|Wilcoxon|Mann.?Whitney|",
     "Kruskal|Kolmogorov|binomial|chi.?squ|AN(?:C|M)?OVA|permut|bootstrap|",
