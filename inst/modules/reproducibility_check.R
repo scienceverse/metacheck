@@ -1916,6 +1916,22 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
            ": ", paste(to_install$package, collapse = ", "))
       install_limit <- .repro_install_limit(install_timeout, timeout, total_timeout,
                                             recorded = !is.null(recorded))
+      # The system libraries the packages need (tesseract, sf, magick, ...):
+      # a container cannot add them, so an image that has them is built first,
+      # and removed at the end unless keep_sandbox (#652, point 2). The
+      # install's image is also the run's and the load check's.
+      if (sandbox == "docker") {
+        with_libs <- .repro_docker_image_with_sysreqs(
+          docker_image, to_install$package[to_install$source %in% c("cran", "bioc")],
+          timeout = .repro_install_limit(900, timeout, total_timeout))
+        if (!identical(as.character(with_libs), docker_image)) {
+          .dbg("  derived image with system libraries: ", with_libs,
+               " (", paste(attr(with_libs, "debs"), collapse = ", "), ")")
+          if (!isTRUE(keep_sandbox))
+            on.exit(.repro_docker_remove_image(as.character(with_libs)), add = TRUE)
+          docker_image <- as.character(with_libs)
+        }
+      }
       # An error of the install itself (not of one package) is recorded, as
       # for Python: it stopped the whole check, so the paper's Python scripts
       # never ran. Every package then counts as not installed, and the
@@ -2883,6 +2899,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       cat_label <- function(cat) {
         nm <- c(source_unknown = "not on CRAN or Bioconductor, and the code does not say where it comes from",
                cran_unavailable = "not available on CRAN for this R version",
+               system_library = "a library of the operating system it needs is missing on our computer",
                compile_failure = "compilation/configure failure",
                network = "network issue",
                transitive_dependency_missing = "a dependency of this package is unavailable",

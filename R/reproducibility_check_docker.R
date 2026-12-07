@@ -702,6 +702,128 @@ repro_docker_available <- function() {
   paste0("rocker/r-ver:", tag)
 }
 
+# The Ubuntu packages the given R packages, and the packages they depend on,
+# need, from Posit's list (the one `pak` and the package manager use): for
+# tesseract libtesseract-dev and tesseract-ocr-eng, for sf libgdal-dev and
+# three more (#652, point 2; #589). In groups of 40 names, as the address
+# carries them. character(0) when none are needed, NULL when the list could
+# not be read.
+.repro_sysreqs <- function(pkgs, distribution = "ubuntu", release = "24.04") {
+  pkgs <- unique(pkgs[!is.na(pkgs) & grepl("^[A-Za-z][A-Za-z0-9.]*$", pkgs)])
+  if (!length(pkgs)) return(character(0))
+  out <- character(0)
+  for (group in split(pkgs, ceiling(seq_along(pkgs) / 40))) {
+    url <- paste0("https://packagemanager.posit.co/__api__/repos/cran/sysreqs?distribution=", distribution,
+                  "&release=", release, paste0("&pkgname=", group, collapse = ""))
+    ans <- tryCatch(jsonlite::fromJSON(url, simplifyVector = FALSE), error = function(e) NULL)
+    if (is.null(ans)) return(NULL)
+    out <- c(out, unlist(lapply(ans$requirements, function(r) unlist(r$requirements$packages))))
+  }
+  unique(out[grepl("^[a-z0-9][a-z0-9.+-]*$", out)])
+}
+
+# What a Docker image lacks of the Ubuntu packages `debs`: list(os, missing),
+# `os` the ID, VERSION_ID and VERSION_CODENAME of its /etc/os-release (named),
+# `missing` the packages dpkg does not know as installed. NULL when the image
+# could not be asked. One `docker run` without the network, as a user.
+.repro_docker_image_lacks <- function(image, debs, timeout = 120) {
+  debs <- debs[grepl("^[a-z0-9][a-z0-9.+-]*$", debs)]
+  script <- paste0(
+    "grep -E '^(ID|VERSION_ID|VERSION_CODENAME)=' /etc/os-release; echo '=='; ",
+    "for p in ", paste(debs, collapse = " "), "; do ",
+    "dpkg-query -W -f='${Status}' \"$p\" 2>/dev/null | grep -q 'ok installed' || echo \"$p\"; done")
+  res <- tryCatch(processx::run("docker", c("run", "--rm", "--network", "none", "--entrypoint", "sh",
+                                            "--user", .repro_docker_uid(), image, "-c", script),
+                                error_on_status = FALSE, timeout = timeout), error = function(e) NULL)
+  if (is.null(res) || !identical(as.integer(res$status), 0L)) return(NULL)
+  lines <- strsplit(res$stdout, "\n", fixed = TRUE)[[1]]
+  cut <- match("==", lines)
+  if (is.na(cut)) return(NULL)
+  os_lines <- lines[seq_len(cut - 1L)]
+  os <- stats::setNames(gsub("\"", "", sub("^[A-Z_]+=", "", os_lines)), sub("=.*$", "", os_lines))
+  list(os = os, missing = trimws(lines[-seq_len(cut)])[nzchar(trimws(lines[-seq_len(cut)]))])
+}
+
+# `docker build` of the Dockerfile in `dir` as `tag`; TRUE when it worked. The
+# build's output goes to `log` (a file), for the message when it fails.
+.repro_docker_build <- function(tag, dir, timeout = 900, log = tempfile(fileext = ".log")) {
+  res <- tryCatch(processx::run("docker", c("build", "-t", tag, dir),
+                                error_on_status = FALSE, timeout = timeout, stdout = log, stderr = "2>&1"),
+                  error = function(e) NULL)
+  !is.null(res) && identical(as.integer(res$status), 0L) && !isTRUE(res$timeout)
+}
+
+# An image with the system libraries the packages to install need (#652, point
+# 2). The bare rocker/r-ver image lacks ImageMagick and Tesseract, and even
+# metacheck_r_large lacks tesseract, libgit2 and libjq; every container runs as
+# a user without capabilities, so apt cannot run in one, and a library installed
+# in the install container is gone before the run. So, before the install, the
+# Ubuntu packages Posit's list names for the R packages are compared with what
+# the image has, and when any is missing a derived image is built from a
+# Dockerfile (FROM image, USER root, apt-get install, USER back), root only inside
+# the build, never in a `docker run`. Its tag comes from the Dockerfile's
+# content, so a later run with the same needs finds it built. Returns the image
+# to use: the derived tag, or `image` itself when nothing is missing, the image
+# is not Ubuntu, the list could not be read, or the build failed (then with a
+# message; on a server whose guard refuses `docker build`, the run goes on as
+# before). With attribute `debs`, the packages added.
+.repro_docker_image_with_sysreqs <- function(image, pkgs, timeout = 900) {
+  pkgs <- unique(pkgs[!is.na(pkgs)])
+  if (!length(pkgs)) return(image)
+  probe <- .repro_docker_image_lacks(image, character(0))
+  if (is.null(probe) || !identical(unname(probe$os["ID"]), "ubuntu") || is.na(probe$os["VERSION_ID"])) return(image)
+  debs <- .repro_sysreqs(pkgs, "ubuntu", unname(probe$os["VERSION_ID"]))
+  if (!length(debs)) return(image)
+  lacks <- .repro_docker_image_lacks(image, debs)
+  if (is.null(lacks) || !length(lacks$missing)) return(image)
+  missing <- sort(lacks$missing)
+  dir <- tempfile("repro_docker_build_")
+  dir.create(dir, recursive = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  writeLines(c(paste("FROM", image),
+               "USER root",
+               "ENV DEBIAN_FRONTEND=noninteractive",
+               paste("RUN apt-get update && apt-get install -y --no-install-recommends", paste(missing, collapse = " "),
+                     "&& rm -rf /var/lib/apt/lists/*"),
+               paste("USER", .repro_docker_uid())),
+             file.path(dir, "Dockerfile"))
+  tag <- paste0("metacheck_run_", substr(unname(tools::md5sum(file.path(dir, "Dockerfile"))), 1, 12))
+  if (.repro_docker_image_exists(tag)) {
+    message("[repro/docker]   Using the image built earlier with ", length(missing), " system librar",
+            if (length(missing) == 1) "y" else "ies", " added: ", paste(missing, collapse = ", "))
+    return(structure(tag, debs = missing))
+  }
+  message("[repro/docker]   Adding ", length(missing), " system librar", if (length(missing) == 1) "y" else "ies",
+          " to the image for ", paste(utils::head(pkgs, 5), collapse = ", "), if (length(pkgs) > 5) ", ...",
+          ": ", paste(missing, collapse = ", "), " ...")
+  log <- tempfile(fileext = ".log")
+  ok <- .repro_docker_build(tag, dir, timeout = timeout, log = log)
+  if (!ok) {
+    said <- tryCatch(utils::tail(readLines(log, warn = FALSE), 3), error = function(e) character(0))
+    message("[repro/docker]   The image could not be built (", if (length(said)) paste(said, collapse = " | ") else "no output",
+            "); the run uses ", image, " as it is.")
+    return(image)
+  }
+  .repro_prov_note_docker("image_build", c("FROM", image, "apt-get", "install", missing), tag)
+  structure(tag, debs = missing)
+}
+
+# Whether Docker has an image of this name.
+.repro_docker_image_exists <- function(tag, timeout = 30) {
+  res <- tryCatch(processx::run("docker", c("image", "inspect", tag), error_on_status = FALSE, timeout = timeout),
+                  error = function(e) NULL)
+  !is.null(res) && identical(as.integer(res$status), 0L)
+}
+
+# Removes a derived image (see .repro_docker_image_with_sysreqs()) at the end
+# of a run, unless keep_sandbox.
+.repro_docker_remove_image <- function(tag, timeout = 60) {
+  if (!grepl("^metacheck_run_[0-9a-f]{12}$", tag)) return(invisible(NULL))
+  tryCatch(processx::run("docker", c("rmi", "-f", tag), error_on_status = FALSE, timeout = timeout),
+           error = function(e) NULL)
+  invisible(NULL)
+}
+
 # The deposit's own copies of packages the code loads (#588): a folder whose
 # DESCRIPTION names the package, or a source tarball <package>_<version>.tar.gz. Of
 # several copies of one package, the highest version. In the BES run of 0.4.4.27,

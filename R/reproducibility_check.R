@@ -7183,8 +7183,9 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
 #' `"source_unknown"`: the code loads it without saying where it comes from.
 #'
 #' @returns a single category string: `"source_unknown"`, `"cran_unavailable"`,
-#'   `"compile_failure"`, `"network"`, `"transitive_dependency_missing"`, or
-#'   `"other"`
+#'   `"system_library"` (a library of the operating system the package needs
+#'   is missing), `"compile_failure"`, `"network"`,
+#'   `"transitive_dependency_missing"`, or `"other"`
 #' @keywords internal
 .repro_classify_install_message <- function(msg) {
   if (is.null(msg) || is.na(msg) || !nzchar(msg)) return("other")
@@ -7208,6 +7209,13 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
   # cause (confirmed: it false-matched a GitHub 404 "not found" message that
   # has nothing to do with compiling), so it is not a usable compile signal on
   # its own; every pattern below is specific to an actual build-tool message.
+  # A system library the package needs is not on the computer (#652): the
+  # linker or configure says so, or the installed package cannot load its
+  # shared object. Before compile_failure, whose text such a message also has.
+  if (grepl("cannot open shared object file|error while loading shared libraries|unable to load shared object|Package .?[A-Za-z0-9_+.-]+.? was not found|No package .?[A-Za-z0-9_+.-]+.? found|cannot find -l[A-Za-z0-9_+.-]+|\\.h: No such file or directory|failed to find (the )?[A-Za-z0-9_+.-]+ (library|headers)",
+           msg, ignore.case = TRUE, perl = TRUE))
+    return("system_library")
+
   if (grepl("configure(:| failed| error)|non-zero exit status|compilation failed|make(:| error)\\b|\\bgcc\\b|g\\+\\+|gfortran",
            msg, ignore.case = TRUE, perl = TRUE))
     return("compile_failure")

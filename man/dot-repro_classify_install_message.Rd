@@ -16,8 +16,9 @@ A package that Docker's second pass found in none of the places it looks
 }
 \value{
 a single category string: \code{"source_unknown"}, \code{"cran_unavailable"},
-\code{"compile_failure"}, \code{"network"}, \code{"transitive_dependency_missing"}, or
-\code{"other"}
+\code{"system_library"} (a library of the operating system the package needs
+is missing), \code{"compile_failure"}, \code{"network"},
+\code{"transitive_dependency_missing"}, or \code{"other"}
 }
 \description{
 \code{repro_install_deps()}/\code{repro_install_deps_docker()} already capture the raw

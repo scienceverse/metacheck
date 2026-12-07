@@ -220,8 +220,10 @@
   invisible(NULL)
 }
 
-# kind: "r_run", "r_install", "python_run", "python_install"; noted once per
-# kind and image (Python 2 scripts run in another image than Python 3 ones).
+# kind: "r_run", "r_install", "python_run", "python_install", or "image_build"
+# (an image derived for missing system libraries, #652; its args hold the
+# Dockerfile's FROM and apt-get line); noted once per kind and image (Python 2
+# scripts run in another image than Python 3 ones).
 # The container's random name is left out; the rest is kept as given.
 .repro_prov_note_docker <- function(kind, args, image) {
   if (!exists("docker", envir = .repro_prov, inherits = FALSE)) .repro_prov$docker <- list()

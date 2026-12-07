@@ -5411,3 +5411,109 @@ test_that("repro_write_scripts keeps a write to ../ inside the package and lists
   out <- repro_write_scripts(code, rw, NULL, root, writes_in_place = TRUE)
   expect_match(readLines(file.path(root, "clean.R"))[2], 'write.csv(d, "output/clean.csv"', fixed = TRUE)
 })
+
+test_that(".repro_sysreqs names the Ubuntu packages tesseract needs (#652, point 2)", {
+  skip_on_cran()
+  skip_if_offline("packagemanager.posit.co")
+  debs <- .repro_sysreqs(c("tesseract", "not a name"))
+  skip_if(is.null(debs), "Posit's list could not be read")
+  expect_true(all(c("libtesseract-dev", "tesseract-ocr-eng", "libleptonica-dev") %in% debs))
+  # the dependencies' needs come along (tesseract imports curl and pdftools)
+  expect_true("libcurl4-openssl-dev" %in% debs)
+  expect_equal(.repro_sysreqs(character(0)), character(0))
+  expect_equal(.repro_sysreqs(c(NA, "not a name")), character(0))
+})
+
+test_that(".repro_docker_image_with_sysreqs builds a derived image only when Ubuntu lacks a library (#652, point 2)", {
+  built <- list()
+  asked <- list()
+  ubuntu <- c(ID = "ubuntu", VERSION_ID = "24.04", VERSION_CODENAME = "noble")
+  os <- ubuntu
+  have <- c("libcurl4-openssl-dev", "libgdal-dev")
+  local_mocked_bindings(
+    .repro_sysreqs = function(pkgs, distribution, release) {
+      asked$release <<- release
+      c("libtesseract-dev", "libcurl4-openssl-dev", "tesseract-ocr-eng")
+    },
+    .repro_docker_image_lacks = function(image, debs, timeout = 120)
+      list(os = os, missing = setdiff(debs, have)),
+    .repro_docker_build = function(tag, dir, timeout = 900, log = NULL) {
+      built[[tag]] <<- readLines(file.path(dir, "Dockerfile"))
+      TRUE
+    },
+    .repro_docker_image_exists = function(tag, timeout = 30) tag %in% names(built),
+    .repro_prov_note_docker = function(kind, args, image) NULL)
+  # nothing to install: the image as it is, and nothing asked
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", character(0)), "img:1")
+  expect_null(asked$release)
+  # two libraries missing: a derived image, named after the Dockerfile
+  expect_message(tag <- .repro_docker_image_with_sysreqs("img:1", "tesseract"),
+                 "Adding 2 system libraries to the image for tesseract: libtesseract-dev, tesseract-ocr-eng")
+  expect_match(as.character(tag), "^metacheck_run_[0-9a-f]{12}$")
+  expect_equal(attr(tag, "debs"), c("libtesseract-dev", "tesseract-ocr-eng"))
+  expect_equal(asked$release, "24.04")
+  df <- built[[as.character(tag)]]
+  expect_equal(df[1], "FROM img:1")
+  expect_equal(df[2], "USER root")
+  expect_match(df[4], "^RUN apt-get update && apt-get install -y --no-install-recommends libtesseract-dev tesseract-ocr-eng && ")
+  expect_match(df[5], "^USER [0-9]+:[0-9]+$")
+  # the same needs give the same tag, and the image built earlier is used, not built again
+  expect_message(tag_again <- .repro_docker_image_with_sysreqs("img:1", "tesseract"),
+                 "Using the image built earlier with 2 system libraries added: libtesseract-dev, tesseract-ocr-eng")
+  expect_equal(as.character(tag_again), as.character(tag))
+  expect_length(built, 1)
+  # all there: the image as it is
+  have <- c(have, "libtesseract-dev", "tesseract-ocr-eng")
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", "tesseract"), "img:1")
+  have <- "libcurl4-openssl-dev"
+  # not Ubuntu: nothing asked and the image as it is
+  os <- c(ID = "debian", VERSION_ID = "12")
+  asked <- list()
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", "tesseract"), "img:1")
+  expect_null(asked$release)
+  os <- ubuntu
+  # the image cannot be asked: as it is
+  local_mocked_bindings(.repro_docker_image_lacks = function(image, debs, timeout = 120) NULL)
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", "tesseract"), "img:1")
+  # the list cannot be read: as it is
+  local_mocked_bindings(
+    .repro_docker_image_lacks = function(image, debs, timeout = 120) list(os = os, missing = setdiff(debs, have)),
+    .repro_sysreqs = function(pkgs, distribution, release) NULL)
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", "tesseract"), "img:1")
+  # the build fails: as it is, with a message that quotes the build's last lines
+  local_mocked_bindings(
+    .repro_sysreqs = function(pkgs, distribution, release) "libtesseract-dev",
+    .repro_docker_build = function(tag, dir, timeout = 900, log = NULL) {
+      writeLines(c("Step 3/4 : RUN apt-get update", "E: guard: docker build is not allowed"), log)
+      FALSE
+    })
+  expect_message(expect_message(out <- .repro_docker_image_with_sysreqs("img:1", "tesseract"), "Adding 1 system library"),
+                 "could not be built (Step 3/4 : RUN apt-get update | E: guard: docker build is not allowed); the run uses img:1 as it is",
+                 fixed = TRUE)
+  expect_identical(out, "img:1")
+})
+
+test_that(".repro_docker_remove_image touches only derived images (#652, point 2)", {
+  # a name that is not a derived image's is refused before Docker is asked
+  expect_null(.repro_docker_remove_image("ghcr.io/scienceverse/metacheck_r_large:latest"))
+  # a derived image that does not exist: Docker's complaint is swallowed
+  expect_null(.repro_docker_remove_image("metacheck_run_0123456789ab"))
+})
+
+test_that("an install that fails for a missing system library is classified system_library (#652, point 2)", {
+  expect_equal(.repro_classify_install_message(
+    "ERROR: configuration failed for package 'tesseract'\nPackage 'tesseract' was not found in the pkg-config search path"),
+    "system_library")
+  expect_equal(.repro_classify_install_message("No package 'libgit2' found\nconfigure: error: ..."), "system_library")
+  expect_equal(.repro_classify_install_message(
+    "unable to load shared object '/lib/R/library/sf/libs/sf.so': libgdal.so.34: cannot open shared object file: No such file or directory"),
+    "system_library")
+  expect_equal(.repro_classify_install_message("fatal error: jq.h: No such file or directory\ncompilation terminated."),
+               "system_library")
+  expect_equal(.repro_classify_install_message("/usr/bin/ld: cannot find -lgsl: No such file or directory"), "system_library")
+  # a build that fails for another reason stays a compile failure
+  expect_equal(.repro_classify_install_message(
+    "error: 'Rf_allocSExp' was not declared in this scope\nmake: *** [foo.o] Error 1\nERROR: compilation failed for package 'foo'"),
+    "compile_failure")
+  expect_equal(.repro_classify_install_message("installation of package 'x' had non-zero exit status"), "compile_failure")
+})
