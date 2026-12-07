@@ -929,3 +929,59 @@ test_that(".FAIR_repo_file_list names a file without a path by its file name", {
   .FAIR_repo_file_list(s[, c("file_name", "data_type")], "pid", p)
   expect_equal(jsonlite::fromJSON(p)$files$file_path, c("a.csv", "b.R"))
 })
+
+test_that("FAIR_repo's RO-Crate describes every file and variable as repo_file_metadata() does", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- fair_fixture()
+  writeLines("Notes.", file.path(d, "my notes.txt"))
+  res <- fair_run(d)
+  crate <- jsonlite::fromJSON(file.path(res$output_dir, "ro-crate-metadata.json"), simplifyVector = FALSE)
+  g <- crate[["@graph"]]
+  ids <- crate_ids(crate)
+  by_id <- stats::setNames(g, ids$described)
+  root <- by_id[["./"]]
+  expect_match(root$datePublished, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+  # every file with its hash and kind; a path with a space is percent-encoded
+  files <- Filter(function(e) "File" %in% unlist(e[["@type"]]), g)
+  copied <- Filter(function(e) file.exists(file.path(res$output_dir, utils::URLdecode(e[["@id"]]))), files)
+  expect_true(length(copied) > 0)
+  for (f in copied)
+    expect_equal(f$sha256, .sha256_file(file.path(res$output_dir, utils::URLdecode(f[["@id"]]))))
+  expect_false(any(grepl(" ", ids$described)))
+  expect_true(any(grepl("my%20notes.txt$", ids$described)))
+  expect_true(all(setdiff(ids$referenced, ids$described) %in% "https://w3id.org/ro/crate/1.3"))
+
+  # the variables, with DDI's names, each linked to its data file in the copy
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), g)
+  expect_setequal(vapply(vars, `[[`, "", "name"), c("id", "score", "id", "x"))
+  expect_true(all(vapply(vars, function(v) !is.null(v$classificationLevel), logical(1))))
+  expect_false(any(grepl("metacheck:(measurementLevel|statistics)", unlist(lapply(vars, names)))))
+  expect_setequal(vapply(root$variableMeasured, `[[`, "", "@id"), vapply(vars, `[[`, "", "@id"))
+  src <- vapply(vars, function(v) v[["metacheck:sourceFile"]][["@id"]], "")
+  expect_true(all(src %in% ids$described))
+  scores <- by_id[[src[vapply(vars, `[[`, "", "name") == "score"]]]
+  expect_equal(scores$caseQuantity, 5)
+  expect_equal(scores[["metacheck:variableCount"]], 2)
+  expect_equal(scores[["metacheck:dataType"]], "data")
+
+  # the same variables as repo_file_metadata() gives the original folder,
+  # apart from their file's path
+  out <- withr::local_tempdir()
+  other <- jsonlite::fromJSON(repo_file_metadata(d, out, quiet = TRUE), simplifyVector = FALSE)
+  strip <- function(v) { v[["@id"]] <- NULL; v[["metacheck:sourceFile"]] <- NULL; v }
+  by_name <- function(vs) vs[order(vapply(vs, `[[`, "", "name"), vapply(vs, function(v) v$summaryStatistic$n %||% 0, 0))]
+  theirs <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), other[["@graph"]])
+  expect_equal(lapply(by_name(vars), strip), lapply(by_name(theirs), strip))
+  expect_identical(crate[["@context"]], other[["@context"]])
+})
+
+test_that("FAIR_repo writes no Psych-DS dataset_description.json with psychds = FALSE", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- fair_fixture()
+  res <- fair_run(d, psychds = FALSE)
+  expect_length(list.files(res$output_dir, "^dataset_description[.]json$", recursive = TRUE), 0)
+  expect_length(res$descriptions, 0)
+  crate <- jsonlite::fromJSON(file.path(res$output_dir, "ro-crate-metadata.json"), simplifyVector = FALSE)
+  expect_true(any(vapply(crate[["@graph"]], function(e) identical(e[["@type"]], "PropertyValue"), logical(1))))
+})

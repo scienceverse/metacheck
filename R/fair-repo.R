@@ -51,8 +51,11 @@
 #' Metadata is written next to the files:
 #' * `dataset_description.json` in each study folder with data (Psych-DS), describing
 #'   every data column, with its label from the codebook when
-#'   `codebook_check` found one;
-#' * `ro-crate-metadata.json` at the top (RO-Crate 1.3): every file, the
+#'   `codebook_check` found one (unless `psychds = FALSE`);
+#' * `ro-crate-metadata.json` at the top (RO-Crate 1.3), the file
+#'   [repo_file_metadata()] also writes: every file with its size, format,
+#'   SHA-256 hash and kind, the number of rows of each data table and each
+#'   variable (with the names of DDI-Lifecycle), the
 #'   paper, the authors with their CRediT roles when the paper states them,
 #'   the contact, funding (the paper's funding statement, or what
 #'   `funding_check` finds in its text), the licence, the languages and
@@ -90,6 +93,11 @@
 #'   function of a package it does not load; the `library()` calls
 #'   `reproducibility_check` adds for it are added at the top of the script
 #'   in the copy. Default `FALSE`: no code is run.
+#' @param psychds whether to write a Psych-DS `dataset_description.json` in
+#'   each study folder with data (default `TRUE`, as the copy has the
+#'   Psych-DS layout). It describes the variables with the names Psych-DS
+#'   uses (schema.org's, and else metacheck's own); `ro-crate-metadata.json`
+#'   describes the same variables with the names of DDI-Lifecycle.
 #'
 #' @returns (invisibly) a list with `output_dir`, `n_files_copied`,
 #'   `n_studies`, `plan` (the file plan, with a `written` column: the path
@@ -112,7 +120,7 @@
 #'           paper = demopaper("stroop_effect"))
 #' }
 FAIR_repo <- function(path, output_dir, paper = NULL,
-                      overwrite = FALSE, execute = FALSE) {
+                      overwrite = FALSE, execute = FALSE, psychds = TRUE) {
   if (!is.character(path) || length(path) != 1 || is.na(path))
     stop("`path` must be a single path to a folder", call. = FALSE)
   if (!dir.exists(path)) stop("No folder found at ", path, call. = FALSE)
@@ -192,7 +200,8 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
   attr(copied, "readme_links") <- .FAIR_repo_fix_readme_links(plan, structure_df,
                                                                output_dir)
   meta <- .FAIR_repo_write_metadata(paper, pid, ops, plan, structure_df,
-                                    copied, output_dir, folder = work)
+                                    copied, output_dir, folder = work,
+                                    psychds = psychds)
   if (!empty_plan) .FAIR_repo_messages(plan, copied)
 
   study_dirs <- unique(sub("^(study-[^/]+)/.*$", "\\1",
@@ -333,7 +342,8 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
 # `requirements`, `logs`, and `readme_changes` (the README and CHANGES files
 # metacheck wrote).
 .FAIR_repo_write_metadata <- function(paper, pid, ops, plan, structure_df,
-                                      copied, output_dir, folder = NULL) {
+                                      copied, output_dir, folder = NULL,
+                                      psychds = TRUE) {
   columns_df <- ops[["data_check"]]$table
   labels_df  <- ops[["codebook_check"]]$table
   roots <- .FAIR_repo_roots(plan)
@@ -363,7 +373,7 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
   # dataset has data; a folder of code only is not one); a repository's own
   # dataset_description.json is kept.
   descriptions <- character(0)
-  for (root in roots) {
+  for (root in if (isTRUE(psychds)) roots else list()) {
     prefix <- if (nzchar(root$dir)) paste0(root$dir, "/") else ""
     # with every sheet's CSV: the first sheet can be a README in documentation/
     all_written <- c(written, unlist(plan$sheet_files))
@@ -402,10 +412,15 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
     top <- normalizePath(output_dir, winslash = "/", mustWork = FALSE)
     substring(p, nchar(top) + 2L)
   }
+  # every variable and the number of rows of each data table, by its path in
+  # the copy, with the names of DDI-Lifecycle, as repo_file_metadata() writes
+  # them
   rocrate <- .FAIR_repo_rocrate_json(
     info, output_dir, plan, labels_df,
     extra_files = rel(c(descriptions, fulltext, names(logs), requirements,
-                        readme_changes)))
+                        readme_changes)),
+    variables = .repo_metadata_variables(columns_df, labels_df, new_path),
+    rows = .rocrate_rows(columns_df, new_path))
 
   list(descriptions = descriptions, rocrate = rocrate,
        # fulltext = fulltext %||% character(0),  # full text

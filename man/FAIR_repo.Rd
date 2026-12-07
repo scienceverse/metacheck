@@ -4,7 +4,14 @@
 \alias{FAIR_repo}
 \title{Convert a research folder into a clean, FAIR copy}
 \usage{
-FAIR_repo(path, output_dir, paper = NULL, overwrite = FALSE, execute = FALSE)
+FAIR_repo(
+  path,
+  output_dir,
+  paper = NULL,
+  overwrite = FALSE,
+  execute = FALSE,
+  psychds = TRUE
+)
 }
 \arguments{
 \item{path}{the folder to convert}
@@ -29,6 +36,12 @@ that does and does not protect). Only then is a script found that uses a
 function of a package it does not load; the \code{library()} calls
 \code{reproducibility_check} adds for it are added at the top of the script
 in the copy. Default \code{FALSE}: no code is run.}
+
+\item{psychds}{whether to write a Psych-DS \code{dataset_description.json} in
+each study folder with data (default \code{TRUE}, as the copy has the
+Psych-DS layout). It describes the variables with the names Psych-DS
+uses (schema.org's, and else metacheck's own); \code{ro-crate-metadata.json}
+describes the same variables with the names of DDI-Lifecycle.}
 }
 \value{
 (invisibly) a list with \code{output_dir}, \code{n_files_copied},
@@ -97,8 +110,11 @@ Metadata is written next to the files:
 \itemize{
 \item \code{dataset_description.json} in each study folder with data (Psych-DS), describing
 every data column, with its label from the codebook when
-\code{codebook_check} found one;
-\item \code{ro-crate-metadata.json} at the top (RO-Crate 1.3): every file, the
+\code{codebook_check} found one (unless \code{psychds = FALSE});
+\item \code{ro-crate-metadata.json} at the top (RO-Crate 1.3), the file
+\code{\link[=repo_file_metadata]{repo_file_metadata()}} also writes: every file with its size, format,
+SHA-256 hash and kind, the number of rows of each data table and each
+variable (with the names of DDI-Lifecycle), the
 paper, the authors with their CRediT roles when the paper states them,
 the contact, funding (the paper's funding statement, or what
 \code{funding_check} finds in its text), the licence, the languages and
