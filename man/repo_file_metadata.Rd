@@ -9,6 +9,8 @@ repo_file_metadata(
   output_dir,
   url = NULL,
   contents = NULL,
+  paper = NULL,
+  psychds = FALSE,
   quiet = FALSE
 )
 }
@@ -24,6 +26,18 @@ same folder, if a compact archive was made of it. Each file is then
 marked as stored in the archive or not, with the reason, and a file that
 was inside a downloaded archive is described too.}
 
+\item{paper}{the paper the files belong to (a paper object, as \code{\link[=read]{read()}}
+gives), if known: its title, authors, citation and funding are added.}
+
+\item{psychds}{if \code{TRUE}, also write the variables to a Psych-DS
+\code{dataset_description.json} in \code{output_dir}, with the names Psych-DS
+uses (schema.org's, and else metacheck's own). In
+\code{ro-crate-metadata.json} they always have the names of DDI-Lifecycle;
+one file cannot have both, as a Psych-DS file may only use schema.org's.
+A \code{dataset_description.json} the repository has at its top is completed,
+as \code{\link[=FAIR_repo]{FAIR_repo()}} completes it: what its authors wrote is kept, and the
+fields and variables they did not give are added.}
+
 \item{quiet}{if \code{FALSE} (default), report what was written}
 }
 \value{
@@ -36,7 +50,9 @@ where it was downloaded from and its class (data, code, and so on). A data
 table also gets its number of rows and a description of each variable: its
 type, level of measurement, value labels, missing-value codes, summary
 statistics, example values and the label a codebook in the repository
-gives it. The description is small, so it can be kept when a file itself
+gives it. The variables of a spreadsheet with several tables are listed
+with that file, each with its sheet; such a file gets no number of rows,
+as its sheets each have their own. The description is small, so it can be kept when a file itself
 is too large to keep, and it tells what the file was and where to get it.
 }
 \details{
@@ -52,6 +68,15 @@ neither standard has a name for is written with the prefix \verb{metacheck:}.
 The file belongs at the top of the repository folder: the paths in it are
 relative to that folder. It is written to \code{output_dir}, which may be
 another folder, so that a cache folder the modules read is not changed.
+
+It is the RO-Crate \code{\link[=FAIR_repo]{FAIR_repo()}} writes, for the folder as it is instead
+of a reorganised copy, and without what only \code{FAIR_repo()}'s further checks
+find (the software the code needs, which files each script reads and
+writes). Like \code{FAIR_repo()}, it gives the paper, its authors with their
+CRediT roles, the contact and the funding when \code{paper} is given, and the
+fields metacheck cannot fill in, for the authors to complete: the authors
+("unknown" without a paper), the licence when the folder has none, the
+study design, and when and how the data were collected and processed.
 }
 \examples{
 \donttest{
