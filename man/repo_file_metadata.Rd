@@ -36,7 +36,9 @@ where it was downloaded from and its class (data, code, and so on). A data
 table also gets its number of rows and a description of each variable: its
 type, level of measurement, value labels, missing-value codes, summary
 statistics, example values and the label a codebook in the repository
-gives it. The description is small, so it can be kept when a file itself
+gives it. The variables of a spreadsheet with several tables are listed
+with that file, each with its sheet; such a file gets no number of rows,
+as its sheets each have their own. The description is small, so it can be kept when a file itself
 is too large to keep, and it tells what the file was and where to get it.
 }
 \details{

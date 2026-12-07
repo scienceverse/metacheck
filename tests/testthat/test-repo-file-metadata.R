@@ -132,3 +132,42 @@ test_that("with the list of contents, only the files it lists are described and 
   expect_false(soft[["metacheck:stored"]])
   expect_match(soft[["metacheck:notStoredReason"]], "installed software")
 })
+
+test_that("the variables of a spreadsheet's sheets link to the spreadsheet, with their sheet (#789)", {
+  skip_if_not_installed("openxlsx")
+  repo <- withr::local_tempdir()
+  dir.create(file.path(repo, "data"))
+  openxlsx::write.xlsx(list(young = data.frame(id = 1:3, score = c(4, 5, 6)),
+                            old = data.frame(id = 4:7, score = c(17, 18, 19, 20))),
+                       file.path(repo, "data", "scores.xlsx"))
+  openxlsx::write.xlsx(data.frame(rt = c(500, 510)), file.path(repo, "data", "one.xlsx"))
+  out <- withr::local_tempdir()
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, out, quiet = TRUE), simplifyVector = FALSE)[["@graph"]]
+  id <- vapply(graph, `[[`, "", "@id")
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  vars <- graph[type == "PropertyValue"]
+  src <- vapply(vars, function(v) v[["metacheck:sourceFile"]][["@id"]] %||% NA_character_, "")
+  sheet <- vapply(vars, function(v) v[["metacheck:sheet"]] %||% NA_character_, "")
+  name <- vapply(vars, `[[`, "", "name")
+
+  # every variable links to a file of the crate
+  expect_true(all(src %in% id))
+  mine <- src == "data/scores.xlsx"
+  expect_equal(sort(paste(sheet[mine], name[mine])), c("old id", "old score", "young id", "young score"))
+  file <- graph[[which(id == "data/scores.xlsx")]]
+  expect_equal(file[["metacheck:variableCount"]], 4)
+  expect_setequal(vapply(file[["metacheck:variables"]], `[[`, "", "@id"),
+                  vapply(vars[mine], `[[`, "", "@id"))
+  # the sheets have their own number of rows, so the file has none
+  expect_null(file$caseQuantity)
+  # each sheet's column has its own example values
+  ex <- vapply(vars, function(v) v[["metacheck:sampleValues"]] %||% NA_character_, "")
+  expect_match(ex[mine & sheet == "old" & name == "score"], "17")
+  expect_no_match(ex[mine & sheet == "young" & name == "score"], "17")
+
+  # a spreadsheet with one table: its variables, without a sheet, and its rows
+  one <- graph[[which(id == "data/one.xlsx")]]
+  expect_equal(one[["metacheck:variableCount"]], 1)
+  expect_equal(one$caseQuantity, 2)
+  expect_true(is.na(sheet[src == "data/one.xlsx"]))
+})
