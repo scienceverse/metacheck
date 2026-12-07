@@ -45,12 +45,14 @@
   "metacheck:question"         = "questionText")
 
 # Run repo_check, data_check and codebook_check on the folder `path`, as
-# report_repository() does. A check that stops with an error gives no result
+# report_repository() does, but data_check only as far as it describes the
+# files and their columns (describe_only): its report and data validation add
+# nothing to the description. A check that stops with an error gives no result
 # for itself and the checks after it; the file is then written without what
 # that check would have added.
 .repo_metadata_run_checks <- function(path) {
   args <- list(repo_check = list(local_path = path, local_only = TRUE),
-               data_check = list(local_only = TRUE),
+               data_check = list(local_only = TRUE, describe_only = TRUE),
                codebook_check = list(local_only = TRUE))
   tryCatch(report_module_run(test_paper(), names(args), args = args),
            error = function(e) list())
