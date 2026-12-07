@@ -1925,8 +1925,56 @@ test_that("the load check script parses and runs from R 3.6", {
   lines <- .repro_load_check_lines("/rlib", c("a", "b"), "a", "/sandbox/results.rds")
   expect_no_error(parse(text = lines))
   # data.frame() makes factors before R 4.0
-  expect_equal(sum(grepl("stringsAsFactors = FALSE", lines, fixed = TRUE)), 2)
+  expect_equal(sum(grepl("stringsAsFactors = FALSE", lines, fixed = TRUE)), 4)
   expect_false(any(grepl("deparse1|\\|>", lines)))
+  # the requirements stage runs before the load repairs, with a copy of .repro_unmet_requirements()
+  expect_true(any(grepl("^unmet_requirements <- function", lines)))
+  expect_lt(grep("try(fix_requirements(), silent = TRUE)", lines, fixed = TRUE), grep("for (p in pkgs) repair(p)", lines, fixed = TRUE))
+})
+
+test_that("unmet requirements between installed packages are found, moved and reported (#652)", {
+  lib <- withr::local_tempdir()
+  desc <- function(pkg, version, imports = NULL, depends = NULL) {
+    dir.create(file.path(lib, pkg, "Meta"), recursive = TRUE, showWarnings = FALSE)
+    writeLines(c(paste("Package:", pkg), paste("Version:", version), "Title: t", "Description: d",
+                 "License: MIT", if (!is.null(imports)) paste("Imports:", imports),
+                 if (!is.null(depends)) paste("Depends:", depends)), file.path(lib, pkg, "DESCRIPTION"))
+    saveRDS(list(), file.path(lib, pkg, "Meta", "package.rds"))
+  }
+  desc("xfun", "0.52")
+  desc("knitr", "1.50", imports = "xfun (>= 0.54), evaluate (>= 0.15),\n    highr")
+  desc("evaluate", "1.0.0")
+  desc("rmarkdown", "2.29", depends = "R (>= 3.5)", imports = "knitr (>= 1.43), xfun (>= 0.36)")
+  unmet <- .repro_unmet_requirements(lib)
+  expect_equal(unmet$package, "knitr")
+  expect_equal(unmet$needs, "xfun")
+  expect_equal(unmet$required, "0.54")
+  expect_equal(unmet$has, "0.52")
+  desc("xfun", "0.54")
+  expect_null(.repro_unmet_requirements(lib))
+
+  # what the check found goes into the install results and the report
+  ir <- data.frame(package = c("xfun", "knitr"), source = "cran", installed = TRUE, message = "",
+                   version_recorded = c("0.52", NA), version_installed = c("0.52", "1.50"), version_note = "")
+  found <- list(set_aside = NULL, not_loading = NULL,
+                replaced = data.frame(package = "knitr", from = "1.50", to = "1.46", needs = "xfun", has = "0.52"),
+                unmet = data.frame(package = "rmarkdown", needs = "xfun", required = "0.53", has = "0.52"))
+  out <- .repro_load_check_apply(ir, found)
+  expect_equal(out$version_installed[2], "1.46")
+  expect_match(out$version_note[2], "moved from 1.50 to 1.46, the newest version that accepts the recorded xfun 0.52", fixed = TRUE)
+  expect_equal(attr(out, "requirements")$unmet$package, "rmarkdown")
+  recorded <- list(deps = data.frame(package = c("xfun", "knitr"), source = "cran", ref = NA_character_, base = FALSE,
+                                     version = c("0.52", NA), recorded_from = "renv.lock"),
+                   kept_with_r = data.frame(package = character(0), version = character(0)), dates = character(0),
+                   date_failed = FALSE, snapshot_date = NA_character_, requirements = attr(out, "requirements"))
+  vp <- list(r_versions = "4.3.1", renv_packages = data.frame(file_name = "renv.lock", package = "xfun", version = "0.52", source = "Repository"),
+             session_packages = NULL, pin_dates = NULL)
+  txt <- paste(.repro_recorded_report(recorded, out, vp, "process"), collapse = "\n")
+  expect_match(txt, "an unlisted package was moved to an older version: knitr from 1.50 to 1.46 (it needs xfun newer than the recorded 0.52)", fixed = TRUE)
+  expect_match(txt, "A requirement was not met: rmarkdown needs xfun >= 0.53, but the recorded xfun is 0.52", fixed = TRUE)
+  # a script that stops on such a version counts as a package problem, not an error in the code
+  expect_equal(.repro_failure_reason("errored", "Error: namespace 'xfun' 0.52 is already loaded, but >= 0.54 is required"), "package")
+  expect_equal(.repro_failure_reason("errored", "namespace 'scales' 1.2.1 is being loaded, but >= 1.4.0 is required"), "package")
 })
 
 test_that(".repro_docker_uid runs the containers as the user running R on Linux", {

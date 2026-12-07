@@ -4686,7 +4686,9 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
       "settings")
   out[err & is.na(out) & has("KeyError: '[A-Z][A-Z0-9_]{2,}'") &
         grepl("environ|os\\.py", full, perl = TRUE)] <- "settings"
-  set("there is no package called|ModuleNotFoundError|No module named|ImportError|package or namespace|Error: package ", "package")
+  # also a package version that another package finds too old ("namespace
+  # 'xfun' 0.52 is already loaded, but >= 0.54 is required"; #652)
+  set("there is no package called|ModuleNotFoundError|No module named|ImportError|package or namespace|Error: package |is (?:being|already) loaded, but >=", "package")
   # a package that another package loads only when one of its functions is
   # used, so the run did not install it: "Please install the 'cmdstanr'
   # package", 'The package "broom.helpers" (>= 1.20.0) is required' (#648)
@@ -6407,6 +6409,15 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
         if (snapshot) paste("version of", recorded$snapshot_date) else "current version"),
       if (isTRUE(recorded$date_failed)) sprintf(
         "The versions for the date %s could not be looked up.", recorded$dates),
+      # the requirements the installed packages did not meet (#652, point 4)
+      if (NROW(recorded$requirements$replaced)) with(recorded$requirements$replaced, sprintf(
+        "To keep the recorded versions, %s moved to an older version: %s.",
+        plural(length(package), "an unlisted package was", sprintf("%d unlisted packages were", length(package))),
+        paste(sprintf("%s from %s to %s (it needs %s newer than the recorded %s)", package, from, to, needs, has), collapse = "; "))),
+      if (NROW(recorded$requirements$unmet)) with(recorded$requirements$unmet, sprintf(
+        "%s not met: %s; a script that loads such a package fails.",
+        plural(length(package), "A requirement was", sprintf("%d requirements were", length(package))),
+        paste(sprintf("%s needs %s >= %s, but the recorded %s is %s", package, needs, required, needs, has), collapse = "; "))),
       # two or more recorded versions that do not build on this R: the
       # recorded R version would (#652); not on a shared server, which has no such setting
       if (sum(grepl("^the recorded version (does not build|could not be installed)", why[odd])) >= 2 &&
@@ -6796,6 +6807,43 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
   deps[order(!current), , drop = FALSE]
 }
 
+# The requirements the installed packages do not meet: a package whose
+# Depends, Imports or LinkingTo asks for another at ">= v" while the library
+# holds an older version of it ("namespace 'xfun' 0.52 is already loaded, but
+# >= 0.54 is required" at run time; #652, point 4). Base R only, from R 3.6, as
+# the load check script (which runs without this package) carries a copy of it.
+# NULL when every requirement holds. Columns: package, needs, required, has.
+.repro_unmet_requirements <- function(lib_paths) {
+  # the DESCRIPTION files themselves, the first library's copy of a package
+  # first, as installed.packages() refuses a package without its Meta folder
+  files <- unlist(lapply(lib_paths, function(l) file.path(list.dirs(l, recursive = FALSE), "DESCRIPTION")))
+  files <- files[file.exists(files)]
+  fields <- c("Package", "Version", "Depends", "Imports", "LinkingTo")
+  db <- do.call(rbind, lapply(files, function(f) {
+    d <- tryCatch(read.dcf(f, fields = fields), error = function(e) NULL)
+    if (is.null(d) || nrow(d) != 1 || is.na(d[1, "Package"]) || is.na(d[1, "Version"])) NULL else d
+  }))
+  if (is.null(db)) return(NULL)
+  db <- db[!duplicated(db[, "Package"]), , drop = FALSE]
+  have <- stats::setNames(db[, "Version"], db[, "Package"])
+  out <- list()
+  for (i in seq_len(nrow(db))) {
+    deps <- db[i, c("Depends", "Imports", "LinkingTo")]
+    for (d in strsplit(paste(deps[!is.na(deps)], collapse = ","), ",", fixed = TRUE)[[1]]) {
+      m <- regmatches(d, regexec("^\\s*([A-Za-z][A-Za-z0-9.]*)\\s*\\(\\s*>=\\s*([0-9][0-9.-]*[0-9])\\s*\\)", d))[[1]]
+      if (length(m) < 3 || !m[2] %in% names(have)) next
+      older <- tryCatch(package_version(have[[m[2]]]) < package_version(m[3]), error = function(e) FALSE)
+      if (isTRUE(older))
+        out[[length(out) + 1L]] <- data.frame(package = db[i, "Package"], needs = m[2], required = m[3],
+                                              has = have[[m[2]]], stringsAsFactors = FALSE)
+    }
+  }
+  if (!length(out)) return(NULL)
+  out <- do.call(rbind, out)
+  rownames(out) <- NULL
+  out
+}
+
 #' The script that checks whether the installed packages load
 #'
 #' Only the packages the scripts load are installed at their recorded versions,
@@ -6873,9 +6921,43 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
     '                                 error = function(e) NA_character_))',
     '  if (length(v) != 1 || is.na(v)) NA_character_ else as.character(v)',
     '}',
-    'set_aside <- list(); not_loading <- list()',
+    'set_aside <- list(); not_loading <- list(); replaced <- list(); unmet_left <- NULL',
     'save_results <- function() saveRDS(list(set_aside = do.call(rbind, set_aside),',
-    '                                        not_loading = do.call(rbind, not_loading)), results_file)',
+    '                                        not_loading = do.call(rbind, not_loading),',
+    '                                        replaced = do.call(rbind, replaced), unmet = unmet_left), results_file)',
+    # The requirements the installed packages do not meet (#652, point 4): an
+    # unrecorded package that wants a recorded one newer than recorded is moved
+    # to the newest older version that accepts it, a step at a time, in at most
+    # five rounds; a recorded version is never raised. What is left is reported.
+    paste0("unmet_requirements <- ", paste(deparse(.repro_unmet_requirements, width.cutoff = 500L), collapse = "\n")),
+    'fix_requirements <- function() {',
+    '  for (round in 1:5) {',
+    '    unmet <- unmet_requirements(.libPaths())',
+    '    todo <- if (is.null(unmet)) NULL else unmet[unmet$needs %in% recorded & !unmet$package %in% recorded, , drop = FALSE]',
+    '    if (is.null(todo) || !nrow(todo)) break',
+    '    if (!requireNamespace("remotes", quietly = TRUE)) try(utils::install.packages("remotes", lib = lib, quiet = TRUE), silent = TRUE)',
+    '    if (!requireNamespace("remotes", quietly = TRUE)) break',
+    '    moved <- FALSE',
+    '    for (p in unique(todo$package)) {',
+    '      before <- have_version(p)',
+    '      if (is.na(before)) next',
+    '      ok <- tryCatch({',
+    '        suppressWarnings(remotes::install_version(p, version = paste0("< ", before), lib = lib,',
+    '                                                  upgrade = "never", dependencies = FALSE, quiet = TRUE))',
+    '        TRUE }, error = function(e) FALSE)',
+    '      after <- have_version(p)',
+    '      if (!ok || is.na(after) || identical(after, before)) next',
+    '      moved <- TRUE',
+    '      row <- todo[match(p, todo$package), , drop = FALSE]',
+    '      replaced[[length(replaced) + 1L]] <<- data.frame(package = p, from = before, to = after,',
+    '        needs = row$needs, has = row$has, stringsAsFactors = FALSE)',
+    '    }',
+    '    if (!moved) break',
+    '  }',
+    '  unmet <- unmet_requirements(.libPaths())',
+    '  unmet_left <<- if (is.null(unmet)) NULL else unmet[unmet$needs %in% recorded, , drop = FALSE]',
+    '  save_results()',
+    '}',
     'note <- function(p, because) {',
     '  why <- if (identical(p, because)) "the recorded version does not load on R " else',
     '    paste0("the recorded version keeps ", because, " from loading on R ")',
@@ -6916,6 +6998,7 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
     '  save_results()',
     '  invisible(FALSE)',
     '}',
+    'try(fix_requirements(), silent = TRUE)',
     'for (p in pkgs) repair(p)',
     # A conflict can also show only when the packages are loaded together.
     'for (i in seq_along(pkgs)) {',
@@ -7018,6 +7101,17 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
     install_results$message[row] <- bad$message[i]
     install_results$category[row] <- .repro_classify_install_message(bad$message[i])
   }
+  # an unrecorded package moved to an older version that accepts a recorded one (#652)
+  moved <- found$replaced
+  for (i in seq_len(NROW(moved))) {
+    row <- match(moved$package[i], install_results$package)
+    if (is.na(row)) next
+    install_results$version_installed[row] <- moved$to[i]
+    install_results$version_note[row] <- sprintf("moved from %s to %s, the newest version that accepts the recorded %s %s",
+                                                 moved$from[i], moved$to[i], moved$needs[i], moved$has[i])
+  }
+  # for the report: also the dependencies, which have no row of their own
+  attr(install_results, "requirements") <- list(replaced = found$replaced, unmet = found$unmet)
   install_results
 }
 
