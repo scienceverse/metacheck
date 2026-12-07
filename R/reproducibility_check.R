@@ -1277,11 +1277,16 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 # which keeps no folders, has the file at the top (#575, item 2). Only when one
 # file of the deposit has that name, or all that do have the same content.
 # `before` holds the sandbox's files before the run (.repro_sandbox_names()).
-# Returns the copies: script, file, from, to (from the top).
-.repro_place_from_deposit <- function(results, run_tbl, root, before) {
+# When the deposit holds the whole path the script asked for under some folder
+# (the script was run from the wrong folder), the top folder of that path is
+# copied beside the script as well, up to `folder_cap` bytes: a loop over seven
+# per-site folders stops on one file a pass, and five passes do not reach the
+# end (#590). Returns the copies: script, file, from, to (from the top); a
+# folder's `file`, `from` and `to` end in "/".
+.repro_place_from_deposit <- function(results, run_tbl, root, before, folder_cap = 500 * 1024^2) {
   none <- data.frame(script = character(0), file = character(0), from = character(0), to = character(0))
   if (is.null(results) || !nrow(results) || !length(before)) return(none)
-  .repro_place_files(results, run_tbl, root, before, NULL, same_content = TRUE)
+  .repro_place_files(results, run_tbl, root, before, NULL, same_content = TRUE, folder_cap = folder_cap)
 }
 
 # The copies of .repro_place_written() and .repro_place_from_deposit(): for each
@@ -1290,7 +1295,11 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 # is copied to the path the error gives, counted from the folder the script runs
 # in. Several files of that name count as one when `same_content` and they are
 # identical. A path on the authors' computer, or one outside the sandbox, gets no copy.
-.repro_place_files <- function(results, run_tbl, root, pool, wanted = NULL, same_content = FALSE) {
+# `folder_cap` (bytes, NULL for never) allows the whole top folder of the path to
+# be copied too, when the deposit holds the whole path under one folder (see
+# .repro_place_from_deposit()).
+.repro_place_files <- function(results, run_tbl, root, pool, wanted = NULL, same_content = FALSE,
+                               folder_cap = NULL) {
   none <- data.frame(script = character(0), file = character(0), from = character(0), to = character(0))
   if (is.null(results) || !nrow(results) || !length(pool) || is.null(run_tbl)) return(none)
   root_n <- gsub("\\\\", "/", normalizePath(root, mustWork = FALSE))
@@ -1333,8 +1342,31 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
       }
       if (length(cand) != 1) next
       dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
-      if (isTRUE(file.copy(file.path(root, cand), dest)))
-        rows[[length(rows) + 1]] <- data.frame(script = s, file = basename(p), from = cand, to = to)
+      if (!isTRUE(file.copy(file.path(root, cand), dest))) next
+      rows[[length(rows) + 1]] <- data.frame(script = s, file = basename(p), from = cand, to = to)
+      # The deposit holds the whole path under one folder: the script's paths
+      # start there, so the top folder of the path is copied beside the script
+      # too (#590). Only a path of two parts or more, held whole (every part the
+      # same), that `to` ends with as well (no ".." in it), and a folder under the cap.
+      p_norm <- .repro_norm_rel(p)
+      if (is.null(folder_cap) || is.na(p_norm)) next
+      p_parts <- strsplit(p_norm, "/", fixed = TRUE)[[1]]
+      if (length(p_parts) < 2 ||
+          .repro_path_tail_match(p_norm, cand) < length(p_parts) ||
+          !endsWith(tolower(to), tolower(p_norm))) next
+      from_top <- paste0(substr(cand, 1, nchar(cand) - nchar(p_norm)), p_parts[1], "/")
+      to_top <- paste0(substr(to, 1, nchar(to) - nchar(p_norm)), p_parts[1], "/")
+      in_top <- pool[startsWith(tolower(pool), tolower(from_top)) & file.exists(file.path(root, pool))]
+      sizes <- file.size(file.path(root, in_top))
+      if (!length(in_top) || sum(sizes, na.rm = TRUE) > folder_cap) next
+      to_in_top <- paste0(to_top, substring(in_top, nchar(from_top) + 1))
+      new <- !file.exists(file.path(root, to_in_top))
+      if (!any(new)) next
+      for (d in unique(dirname(file.path(root, to_in_top[new]))))
+        dir.create(d, recursive = TRUE, showWarnings = FALSE)
+      copied <- file.copy(file.path(root, in_top[new]), file.path(root, to_in_top[new]))
+      if (any(copied))
+        rows[[length(rows) + 1]] <- data.frame(script = s, file = paste0(p_parts[1], "/"), from = from_top, to = to_top)
     }
   }
   if (length(rows)) do.call(rbind, rows) else none
@@ -1464,14 +1496,17 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 # looked for them (see .repro_place_from_deposit()).
 .repro_placed_text <- function(placed) {
   if (is.null(placed) || !nrow(placed)) return("")
-  n <- nrow(placed)
+  folder <- endsWith(placed$to, "/")   # a whole folder, copied because the script's paths start in it
+  n <- sum(!folder)
+  what <- if (n) plural(n, "a file", sprintf("%d files", n)) else plural(sum(folder), "a folder", sprintf("%d folders", sum(folder)))
   sprintf(paste0(" **%s looked for %s in another folder than the deposit has %s**, so before ",
                  "running %s once more we copied %s there: %s. Building paths from the top of ",
                  "the project (as with `here::here()`), or keeping the folders the code expects, solves this."),
           plural(length(unique(placed$script)), "A script", sprintf("%d scripts", length(unique(placed$script)))),
-          plural(n, "a file", sprintf("%d files", n)), plural(n, "it", "them"),
-          plural(length(unique(placed$script)), "it", "them"), plural(n, "it", "them"),
-          paste(sprintf("`%s` to `%s` for `%s`", placed$from, placed$to, placed$script), collapse = "; "))
+          what, plural(max(n, 1), "it", "them"),
+          plural(length(unique(placed$script)), "it", "them"), plural(max(n, 1), "it", "them"),
+          paste(ifelse(folder, sprintf("the folder `%s` to `%s` for `%s`", placed$from, placed$to, placed$script),
+                       sprintf("`%s` to `%s` for `%s`", placed$from, placed$to, placed$script)), collapse = "; "))
 }
 
 # After a run: the scripts that stopped on a file of a name a script wrote at a

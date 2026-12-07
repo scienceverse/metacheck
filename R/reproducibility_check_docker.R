@@ -565,6 +565,10 @@ repro_docker_available <- function() {
     r"(  pkg <- pkgs[i])",
     r"(  writeLines(as.character(i), "/sandbox/.install_status"))",
     r"(  last_log <- character(0))",
+    # noted before the attempt, and saved after it: a time limit that stops the
+    # attempt leaves the row at the round it was in (#617)
+    r"(  out[[i]]$elsewhere <- paste("round", round))",
+    r"(  saveRDS(do.call(rbind, out), "/sandbox/.install_results.rds"))",
     r"(  from <- tryCatch(in_elsewhere(pkg), error = function(e) conditionMessage(e)))",
     r"(  usable <- function() file.exists(file.path(lib, pkg, "DESCRIPTION")) && requireNamespace(pkg, quietly = TRUE, lib.loc = lib))",
     # what stopped it is kept, next to the first pass's "not available"
@@ -973,9 +977,12 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
     '  v <- have_version(pkg)',
     '  if (res$ok && !is.na(ver) && !same_version(v, ver) && !nzchar(note))',
     '    note <- "the source gave another version than the recorded one"',
-    # stringsAsFactors: the default is TRUE before R 4.0, and the image may be that old
+    # stringsAsFactors: the default is TRUE before R 4.0, and the image may be that old.
+    # `elsewhere`: how far the second pass got with this row (#617; see
+    # .repro_elsewhere_not_reached()), dropped on the host.
     '  out[[i]] <- data.frame(package = pkg, source = src, installed = res$ok, message = res$msg,',
-    '                         version_installed = v, version_note = note, via_archive = FALSE, stringsAsFactors = FALSE)',
+    '                         version_installed = v, version_note = note, via_archive = FALSE,',
+    '                         elsewhere = "not tried", stringsAsFactors = FALSE)',
     '  saveRDS(do.call(rbind, out), "/sandbox/.install_results.rds")',
     '}',
     .repro_docker_elsewhere_lines()
@@ -1113,6 +1120,7 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   } else NULL
 
   out <- dplyr::bind_rows(tbl, padding)
+  out <- .repro_elsewhere_not_reached(out, res, timeout)
   out$version_recorded <- as.character(versions)[match(out$package, install_deps$package)]
   if (!"version_installed" %in% names(out)) out$version_installed <- NA_character_
   if (!"version_note" %in% names(out)) out$version_note <- ""
@@ -1126,6 +1134,34 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   out$category <- ifelse(out$installed, NA_character_,
                          vapply(out$message, .repro_classify_install_message,
                                 character(1)))
+  out
+}
+
+# A CRAN package that "is not available" and was not looked for elsewhere: when
+# the install's time limit, or a stop of the container, ended the run before the
+# second pass (Bioconductor, the CRAN Archive, the known places) reached the
+# package, its row says so, and a bare "is not available" can be told from
+# "looked everywhere" (#617; Smisc on SURF). The container script writes the
+# column `elsewhere`: "not tried" from the first pass, "round 1" or "round 2"
+# when the second pass started on the row. A row with a second-pass suffix
+# already says what was tried; a table without the column (an install run
+# another way) is left alone. The column is dropped.
+.repro_elsewhere_not_reached <- function(out, res, timeout) {
+  if (is.null(out) || !nrow(out) || !"elsewhere" %in% names(out)) return(out)
+  ended <- is.null(res) || isTRUE(res$timeout) || !identical(as.integer(res$status), 0L)
+  why <- if (is.null(res)) "the install could not be started" else
+    if (isTRUE(res$timeout)) paste0("the install's time limit of ", round(timeout), " s was reached first") else
+    paste0("the install stopped first (status ", res$status, ")")
+  rows <- ended & !out$installed %in% TRUE & out$source %in% "cran" & !is.na(out$elsewhere) &
+    grepl("is not available|there is no package called", out$message %||% "") &
+    !grepl("; also tried elsewhere: |; installing it from |; found nowhere else: ", out$message %||% "")
+  not_tried <- rows & out$elsewhere == "not tried"
+  cut_off <- rows & out$elsewhere != "not tried"
+  out$message[not_tried] <- paste0(out$message[not_tried],
+    "; not tried on Bioconductor, in the CRAN Archive or elsewhere: ", why)
+  out$message[cut_off] <- paste0(out$message[cut_off],
+    "; the search on Bioconductor, in the CRAN Archive and elsewhere was cut off: ", why)
+  out$elsewhere <- NULL
   out
 }
 

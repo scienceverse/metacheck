@@ -1777,7 +1777,7 @@ test_that("repro_install_deps_docker passes the versions to its script and repor
   expect_true(any(grepl("/sandbox/.install_status", captured, fixed = TRUE)))
   # a bare image has no remotes, and before R 4.0 data.frame() makes factors
   expect_true(any(grepl('install.packages("remotes", lib = lib', captured, fixed = TRUE)))
-  expect_true(any(grepl("version_note = note, via_archive = FALSE, stringsAsFactors = FALSE", captured, fixed = TRUE)))
+  expect_true(any(grepl('elsewhere = "not tried", stringsAsFactors = FALSE', captured, fixed = TRUE)))
   # the row the script reached, and one it did not
   expect_equal(out$package, c("a", "b"))
   expect_equal(out$installed, c(TRUE, FALSE))
@@ -1798,6 +1798,41 @@ test_that("repro_install_deps_docker passes the versions to its script and repor
   out <- repro_install_deps_docker(deps[c("package", "source", "ref")], withr::local_tempdir(), image = "x")
   expect_true('.repro_docker_vers <- c(NA_character_, NA_character_)' %in% captured)
   expect_true(all(is.na(out$version_recorded)))
+})
+
+test_that("a CRAN package the second pass did not reach says so when the install was cut short (#617)", {
+  tbl <- data.frame(package = c("Smisc", "jnsa9", "sp", "fine", "far", "later"), source = c(rep("cran", 5), "github"),
+                    installed = c(FALSE, FALSE, FALSE, TRUE, FALSE, FALSE),
+                    message = c("package 'Smisc' is not available for this version of R",
+                                "package 'jnsa9' is not available; found nowhere else: not on Bioconductor",
+                                "compilation failed", "", "package 'far' is not available", "cannot open URL"),
+                    elsewhere = c("not tried", "round 2", "not tried", "not tried", "round 1", "not tried"))
+  # the run ended at the time limit: the untried row and the cut-off row say so
+  out <- .repro_elsewhere_not_reached(tbl, list(status = NA_integer_, timeout = TRUE), 300)
+  expect_false("elsewhere" %in% names(out))
+  expect_match(out$message[1], "is not available for this version of R; not tried on Bioconductor, in the CRAN Archive or elsewhere: the install's time limit of 300 s was reached first", fixed = TRUE)
+  expect_match(out$message[5], "; the search on Bioconductor, in the CRAN Archive and elsewhere was cut off: the install's time limit of 300 s", fixed = TRUE)
+  # a row that already says what was tried, one that failed to compile, an
+  # installed one and a GitHub one are left alone
+  expect_equal(out$message[c(2, 3, 4, 6)], tbl$message[c(2, 3, 4, 6)])
+  # still filed as not available on CRAN
+  expect_equal(.repro_classify_install_message(out$message[1]), .repro_classify_install_message(tbl$message[1]))
+  # the install ran to the end: nothing is appended, the column goes
+  done <- .repro_elsewhere_not_reached(tbl, list(status = 0L, timeout = FALSE), 300)
+  expect_equal(done$message, tbl$message)
+  expect_false("elsewhere" %in% names(done))
+  # a container that did not start, or stopped with an error
+  expect_match(.repro_elsewhere_not_reached(tbl, NULL, 300)$message[1], "the install could not be started", fixed = TRUE)
+  expect_match(.repro_elsewhere_not_reached(tbl, list(status = 137L, timeout = FALSE), 300)$message[1],
+               "the install stopped first (status 137)", fixed = TRUE)
+  # a table without the column (an install run another way, as under SURF's guard) is left as it is
+  no_col <- tbl[names(tbl) != "elsewhere"]
+  expect_equal(.repro_elsewhere_not_reached(no_col, list(status = NA_integer_, timeout = TRUE), 300), no_col)
+  # a padded row (not reached at all) has no column value and keeps its message
+  padded <- rbind(tbl[1, ], data.frame(package = "zz", source = "cran", installed = FALSE,
+                                       message = "docker install timed out after 300s", elsewhere = NA))
+  expect_equal(.repro_elsewhere_not_reached(padded, list(status = NA_integer_, timeout = TRUE), 300)$message[2],
+               "docker install timed out after 300s")
 })
 
 test_that(".repro_docker_resource_args always keeps R from writing a crash file", {
@@ -4735,13 +4770,51 @@ test_that("of several different files of one name, the one in the folders the pa
                     error = "cannot open file 'output/ADMIXTURE/popmap/popmap_Cm.txt': No such file or directory")
   run_tbl <- data.frame(file_name = "plot.R", run_dir = file.path(root, "code"))
   placed <- .repro_place_from_deposit(res, run_tbl, root, before)
-  expect_equal(placed$from, "zip/output/ADMIXTURE/popmap/popmap_Cm.txt")
+  # the file, and the folder output/ the whole path lies under (see the next test)
+  expect_equal(placed$from, c("zip/output/ADMIXTURE/popmap/popmap_Cm.txt", "zip/output/"))
   expect_equal(readLines(file.path(root, "code/output/ADMIXTURE/popmap/popmap_Cm.txt")), "A")
+  expect_equal(readLines(file.path(root, "code/output/RAxML/popmap_Cm.txt")), "B")
+  unlink(file.path(root, "code/output"), recursive = TRUE)
   # only the file name in common with both: no choice
   res$error <- "cannot open file 'other/popmap_Cm.txt': No such file or directory"
   expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)
   expect_equal(.repro_path_tail_match("output/RAxML/popmap_HC.txt",
                                       c("x/output/RAxML/popmap_HC.txt", "y/popmap_HC.txt")), c(3L, 1L))
+})
+
+test_that("a path the deposit holds whole under one folder brings its top folder along (#590)", {
+  root <- withr::local_tempdir()
+  for (i in 1:3) dir.create(file.path(root, "zip/Data", paste0("net", i)), recursive = TRUE)
+  for (i in 1:3) writeLines(paste0("net", i), file.path(root, "zip/Data", paste0("net", i), "M_inc.csv"))
+  writeLines("x", file.path(root, "zip/Data/readme.txt"))
+  dir.create(file.path(root, "zip/code"))
+  before <- .repro_sandbox_names(root)
+  res <- data.frame(file_name = "loop.R", outcome = "errored", stderr = "",
+                    error = "cannot open file 'Data/net1/M_inc.csv': No such file or directory")
+  run_tbl <- data.frame(file_name = "loop.R", run_dir = file.path(root, "zip/code"))
+  # the file the script asked for, and the whole folder Data beside the script
+  placed <- .repro_place_from_deposit(res, run_tbl, root, before)
+  expect_equal(placed$from, c("zip/Data/net1/M_inc.csv", "zip/Data/"))
+  expect_equal(placed$to, c("zip/code/Data/net1/M_inc.csv", "zip/code/Data/"))
+  expect_equal(placed$file, c("M_inc.csv", "Data/"))
+  expect_equal(readLines(file.path(root, "zip/code/Data/net2/M_inc.csv")), "net2")
+  expect_true(file.exists(file.path(root, "zip/code/Data/readme.txt")))
+  txt <- .repro_placed_text(placed)
+  expect_match(txt, "the folder `zip/Data/` to `zip/code/Data/`", fixed = TRUE)
+  expect_match(txt, "copied it there", fixed = TRUE)
+  # nothing left to copy the second time
+  expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)
+  # over the cap, or only the file name in common: the file alone
+  unlink(file.path(root, "zip/code/Data"), recursive = TRUE)
+  expect_equal(.repro_place_from_deposit(res, run_tbl, root, before, folder_cap = 3)$file, "M_inc.csv")
+  unlink(file.path(root, "zip/code/Data"), recursive = TRUE)
+  res$error <- "cannot open file 'M_inc.csv': No such file or directory"
+  expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)   # three different files
+  writeLines("x", file.path(root, "zip/only.csv"))
+  before <- .repro_sandbox_names(root)
+  res$error <- "cannot open file 'input/only.csv': No such file or directory"
+  one <- .repro_place_from_deposit(res, run_tbl, root, before)
+  expect_equal(one$to, "zip/code/input/only.csv")
 })
 
 test_that("the files sf and terra could not open are read from their errors (#575, item 2)", {
