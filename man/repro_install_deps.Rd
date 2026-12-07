@@ -8,7 +8,8 @@ repro_install_deps(
   install_deps,
   lib_dir,
   cran_to_main_lib = FALSE,
-  deadline = NULL
+  deadline = NULL,
+  snapshot_date = NULL
 )
 }
 \arguments{
@@ -47,6 +48,11 @@ the run used a stale-but-real version rather than the one the authors had.}
 
 \item{deadline}{the time (\code{\link[=Sys.time]{Sys.time()}} plus the time for installing) after
 which no further package is started; \code{NULL} (the default) sets no limit}
+
+\item{snapshot_date}{the date of the copy of CRAN at Posit's package manager
+that every package is installed from, as \code{.repro_snapshot_date()} gives it;
+a recorded version the copy has is installed with \code{install.packages()}.
+\code{NULL} (the default) or \code{NA} keeps the repositories as they are}
 }
 \value{
 a data frame with \code{package}, \code{source}, \code{installed} (logical),

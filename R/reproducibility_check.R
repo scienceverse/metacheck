@@ -6077,6 +6077,65 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
   out
 }
 
+# When each recorded version was published on CRAN, from CRAN's own lists of
+# the current tarballs (Meta/current.rds) and the archived ones (Meta/archive.rds).
+# `versions` is a named vector, package -> version. A Date vector of the same
+# length, NA for a version CRAN never had; all NA when the lists could not be read.
+.repro_cran_published <- function(versions) {
+  out <- rep(as.Date(NA), length(versions))
+  names(out) <- names(versions)
+  read <- function(file) tryCatch(suppressWarnings({
+    con <- url(paste0("https://cran.r-project.org/src/contrib/Meta/", file), open = "rb")
+    on.exit(close(con))
+    readRDS(con)
+  }), error = function(e) NULL)
+  current <- read("current.rds")
+  archive <- read("archive.rds")
+  if (is.null(current) && is.null(archive)) return(out)
+  for (i in seq_along(versions)) {
+    pkg <- names(versions)[i]
+    tarball <- paste0(pkg, "_", versions[[i]], ".tar.gz")
+    when <- c(if (!is.null(current)) current$mtime[match(tarball, rownames(current))],
+              if (!is.null(archive[[pkg]])) archive[[pkg]]$mtime[match(paste0(pkg, "/", tarball), rownames(archive[[pkg]]))])
+    when <- when[!is.na(when)]
+    if (length(when)) out[i] <- as.Date(when[1])
+  }
+  out
+}
+
+# The date of the copy of CRAN that a run with recorded versions installs from
+# (#652). The Docker image fixes its repository to a dated copy from before the
+# image was built, so `remotes::install_version()` read that copy's lists, found
+# none of the versions published after it ("version '2.0.0' is invalid for
+# package 'jsonlite'"), and the run got the copy's older version: for one paper
+# 13 of 33 recorded versions. Three days after the newest recorded version was
+# published, moved forward a day at a time (at most seven) while the copy still
+# lacks a recorded version (a version published on 2025-11-14 appears in the
+# copy of 2025-11-17), and never later than yesterday. The unrecorded packages
+# come from the same copy, so every package is of one time. NA when no
+# publication date could be read, or no copy holds the versions: the install
+# then runs as before. `versions`: package -> recorded version, NA left out.
+.repro_snapshot_date <- function(versions) {
+  versions <- versions[!is.na(versions)]
+  if (!length(versions)) return(NA_character_)
+  published <- .repro_cran_published(versions)
+  if (all(is.na(published))) return(NA_character_)
+  date <- max(published, na.rm = TRUE) + 3
+  latest <- Sys.Date() - 1
+  # the versions CRAN has (the others never appear in any copy)
+  known <- versions[!is.na(published)]
+  for (try in 0:7) {
+    if (date > latest) date <- latest
+    have <- .repro_date_versions(names(known), format(date))
+    if (isTRUE(attr(have, "failed"))) return(NA_character_)
+    present <- mapply(function(rec, got) !is.na(got) && .repro_highest_version(c(rec, got)) == got,
+                      known, have, USE.NAMES = FALSE)
+    if (all(present) || date == latest || try == 7) return(format(date))
+    date <- date + 1
+  }
+  format(date)
+}
+
 #' The recorded version of each package the scripts load
 #'
 #' A repository can record the package versions its analysis used: an
@@ -6108,8 +6167,10 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
 #' @returns `NULL` when nothing records a version of a package the scripts load,
 #'   else a list: `deps` (the non-base rows of `deps`, with `version` and
 #'   `recorded_from`), `kept_with_r` (data frame `package`, `version`), `dates`
-#'   (the date used, or `character(0)`) and `date_failed` (`TRUE` when the date's
-#'   versions could not be looked up)
+#'   (the date used, or `character(0)`), `date_failed` (`TRUE` when the date's
+#'   versions could not be looked up) and `snapshot_date` (the date of the copy
+#'   of CRAN every package is installed from, see `.repro_snapshot_date()`; `NA`
+#'   when none was found or `use_dates` is `FALSE`)
 #' @keywords internal
 .repro_recorded_plan <- function(deps, version_pin, use_dates = TRUE) {
   if (is.null(deps) || !nrow(deps) || is.null(version_pin)) return(NULL)
@@ -6172,10 +6233,13 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
   is_bioc <- !is.na(rec_src) & rec_src == "Bioconductor" & out$source == "cran"
   out$source[is_bioc] <- "bioc"
 
+  # the copy of CRAN every package is installed from (#652; needs the network)
+  snapshot_date <- if (isTRUE(use_dates)) .repro_snapshot_date(version[out$package[out$source == "cran"]]) else NA_character_
   list(deps = out,
        kept_with_r = data.frame(package = rec_base, version = unname(version[rec_base])),
        dates = if (length(dates) > 0) dates[1] else character(0),
-       date_failed = date_failed)
+       date_failed = date_failed,
+       snapshot_date = snapshot_date)
 }
 
 # Which files or dates record the versions, as words for the warning and report.
@@ -6283,6 +6347,7 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
   ir <- counts$results
   why <- ifelse(nzchar(ir$version_note %||% rep("", nrow(ir))), ir$version_note,
                 ifelse(is.na(ir$message), "", ir$message))
+  snapshot <- !is.null(recorded$snapshot_date) && !is.na(recorded$snapshot_date)
   tb <- if (any(odd)) data.frame(
     Package = counts$listed$package[odd],
     Recorded = counts$listed$version[odd],
@@ -6296,11 +6361,22 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
               .repro_recorded_sources(version_pin), n, plural(n), sum(counts$exact),
               plural(sum(counts$exact), "was", "were"), sum(counts$replaced), sum(counts$failed)),
       if (any(counts$replaced)) "A script that uses a package with another version is not an exact reproduction.",
+      # a dated copy of CRAN gives every package, also the unrecorded ones and
+      # the dependencies, the version of that date (#652)
+      if (snapshot) sprintf(
+        "Every package was installed from CRAN as it was on %s, three days after the newest recorded version was published.",
+        recorded$snapshot_date),
       if (length(not_listed) > 0) sprintf(
-        "The scripts also load %s, which %s not listed and got the current version.",
-        paste(not_listed, collapse = ", "), plural(length(not_listed), "is", "are")),
+        "The scripts also load %s, which %s not listed and got the %s.",
+        paste(not_listed, collapse = ", "), plural(length(not_listed), "is", "are"),
+        if (snapshot) paste("version of", recorded$snapshot_date) else "current version"),
       if (isTRUE(recorded$date_failed)) sprintf(
         "The versions for the date %s could not be looked up.", recorded$dates),
+      # two or more recorded versions that do not build on this R: the
+      # recorded R version would (#652); not on a shared server, which has no such setting
+      if (sum(grepl("^the recorded version (does not build|could not be installed)", why[odd])) >= 2 &&
+          sandbox == "docker" && !isTRUE(use_declared) && !isTRUE(getOption("metacheck.keys.shared")))
+        "Several recorded versions do not build on this R version; `docker_use_declared_version = TRUE` runs the R version the repository records, on which they built.",
       .repro_recorded_limits(recorded, version_pin, sandbox, use_declared)), collapse = " "),
     if (!is.null(tb)) scroll_table(tb, maxrows = 15))
 }
@@ -6369,6 +6445,10 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
 #'   CRAN-source packages when `cran_to_main_lib = TRUE` (see below)
 #' @param deadline the time ([Sys.time()] plus the time for installing) after
 #'   which no further package is started; `NULL` (the default) sets no limit
+#' @param snapshot_date the date of the copy of CRAN at Posit's package manager
+#'   that every package is installed from, as `.repro_snapshot_date()` gives it;
+#'   a recorded version the copy has is installed with `install.packages()`.
+#'   `NULL` (the default) or `NA` keeps the repositories as they are
 #' @param cran_to_main_lib if `TRUE`, CRAN-source packages are installed into
 #'   your DEFAULT library (no `lib` argument — same as calling
 #'   `install.packages(pkg)` yourself) instead of the throwaway `lib_dir`, and so
@@ -6410,7 +6490,14 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
 #' repro_install_deps(deps, file.path(tempdir(), "lib"))
 #' }
 repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
-                               deadline = NULL) {
+                               deadline = NULL, snapshot_date = NULL) {
+  # every package from the copy of CRAN of one date (#652; see .repro_snapshot_date())
+  if (!is.null(snapshot_date) && !is.na(snapshot_date)) {
+    old_repos <- options(repos = c(CRAN = paste0("https://packagemanager.posit.co/cran/", snapshot_date)))
+    on.exit(options(old_repos), add = TRUE)
+  }
+  repo_versions <- if (!is.null(snapshot_date) && !is.na(snapshot_date))
+    tryCatch(utils::available.packages()[, "Version"], error = function(e) character(0)) else character(0)
   empty <- data.frame(package = character(0), source = character(0),
                       installed = logical(0), message = character(0),
                       via_archive = logical(0), category = character(0),
@@ -6504,20 +6591,30 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
     if (!is.na(version) && identical(src, "bioc")) {
       version_note <- "Bioconductor versions follow the R version, so the current version was installed"
     } else if (!is.na(version) && identical(src, "cran")) {
-      if (gh_avail) {
+      # the repository's own version when it is the recorded one (#652)
+      if (pkg %in% names(repo_versions) && .repro_same_version(repo_versions[[pkg]], version)) {
+        try(utils::install.packages(pkg, lib = lib_dir, quiet = FALSE), silent = TRUE)
+        version_done <- .repro_same_version(.repro_installed_version(pkg, lib_dir), version)
+      }
+      if (!version_done && gh_avail) {
+        # a build that failed only warns, and install_version() returns (#652)
+        vwarns <- character(0)
         version_done <- tryCatch({
           # force: without it a package already in lib_dir, put there as a
           # dependency of an earlier package, can be left at that version
-          remotes::install_version(pkg, version = version, lib = lib_dir, upgrade = "never",
-                                   dependencies = NA, force = TRUE, quiet = FALSE)
+          withCallingHandlers(
+            remotes::install_version(pkg, version = version, lib = lib_dir, upgrade = "never",
+                                     dependencies = NA, force = TRUE, quiet = FALSE),
+            warning = function(w) vwarns <<- c(vwarns, conditionMessage(w)))
           .repro_same_version(.repro_installed_version(pkg, lib_dir), version)
         }, error = function(e) {
           version_note <<- conditionMessage(e)
           FALSE
         })
         if (!version_done && !nzchar(version_note))
-          version_note <- paste0("the recorded version could not be installed on R ", getRversion())
-      } else {
+          version_note <- paste0(if (any(grepl("non-zero exit status", vwarns))) "the recorded version does not build on R "
+                                 else "the recorded version could not be installed on R ", getRversion())
+      } else if (!version_done) {
         version_note <- "the 'remotes' package is needed to install a recorded version"
       }
       if (!version_done)
@@ -6631,8 +6728,22 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
 # Lines for a script that runs without this package, to set where packages come
 # from. The rocker/r-ver images of R before 4.0 name MRAN, which closed in 2023,
 # so nothing could be installed there ("package 'x' is not available"). Posit
-# keeps the same dated copies of CRAN.
-.repro_repos_lines <- function() {
+# keeps the same dated copies of CRAN. With `snapshot_date` (see
+# .repro_snapshot_date()), the copy of that date is the repository: on Ubuntu
+# the one with ready-built packages for the release named in /etc/os-release,
+# which Posit serves only to R's own user agent (#652).
+.repro_repos_lines <- function(snapshot_date = NULL) {
+  if (!is.null(snapshot_date) && !is.na(snapshot_date)) return(c(
+    'os <- suppressWarnings(tryCatch(readLines("/etc/os-release"), error = function(e) character(0)))',
+    'codename <- sub("^VERSION_CODENAME=", "", grep("^VERSION_CODENAME=", os, value = TRUE))',
+    paste0('snapshot <- "', snapshot_date, '"'),
+    'if (length(codename) == 1 && grepl("^[a-z]+$", codename) && any(grepl("^ID=ubuntu", os))) {',
+    '  options(repos = c(CRAN = paste0("https://packagemanager.posit.co/cran/__linux__/", codename, "/", snapshot)),',
+    '          HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(),',
+    '            paste(getRversion(), R.version[["platform"]], R.version[["arch"]], R.version[["os"]])))',
+    '} else {',
+    '  options(repos = c(CRAN = paste0("https://packagemanager.posit.co/cran/", snapshot)))',
+    '}'))
   c('repos <- getOption("repos")',
     'if (is.null(repos) || !length(repos) || any(!nzchar(repos)) || any(repos == "@CRAN@")) {',
     '  options(repos = c(CRAN = "https://cloud.r-project.org"))',
@@ -6677,14 +6788,14 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
 #'
 #' @returns the lines of the script
 #' @keywords internal
-.repro_load_check_lines <- function(lib, pkgs, recorded, results_file) {
+.repro_load_check_lines <- function(lib, pkgs, recorded, results_file, snapshot_date = NULL) {
   c(
     paste0("lib <- ", deparse1(lib)),
     paste0("pkgs <- ", deparse1(pkgs)),
     paste0("recorded <- ", deparse1(recorded)),
     paste0("results_file <- ", deparse1(results_file)),
     '.libPaths(c(lib, .libPaths()))',
-    .repro_repos_lines(),
+    .repro_repos_lines(snapshot_date),
     # a folder without a DESCRIPTION file is not a package for R
     'aside <- file.path(lib, ".set_aside")',
     'dir.create(aside, showWarnings = FALSE)',
@@ -6797,7 +6908,7 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
 #' @returns `install_results`, with `version_installed` and `version_note` updated
 #'   for a replaced package, and `installed` FALSE for a package that does not load
 #' @keywords internal
-.repro_load_check <- function(install_results, lib_dir, image = NULL, timeout = 1800) {
+.repro_load_check <- function(install_results, lib_dir, image = NULL, timeout = 1800, snapshot_date = NULL) {
   # in Docker the library is a volume (see .repro_docker_lib_mount()), not this folder
   in_lib <- if (!is.null(image) && !isFALSE(getOption("metacheck.docker_lib_volume", TRUE)))
     install_results$installed %in% TRUE else
@@ -6819,7 +6930,8 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
     if (in_docker) "/rlib" else lib_path,
     install_results$package[install_results$installed],
     install_results$package[at_recorded],
-    if (in_docker) "/sandbox/results.rds" else file.path(normalizePath(sandbox_dir, winslash = "/"), "results.rds"))
+    if (in_docker) "/sandbox/results.rds" else file.path(normalizePath(sandbox_dir, winslash = "/"), "results.rds"),
+    snapshot_date = snapshot_date)
   script <- file.path(sandbox_dir, "check.R")
   con <- file(script, open = "wb", encoding = "UTF-8")
   writeLines(lines, con, useBytes = TRUE)

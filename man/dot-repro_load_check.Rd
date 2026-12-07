@@ -4,7 +4,13 @@
 \alias{.repro_load_check}
 \title{Replace recorded versions that keep the installed packages from loading}
 \usage{
-.repro_load_check(install_results, lib_dir, image = NULL, timeout = 1800)
+.repro_load_check(
+  install_results,
+  lib_dir,
+  image = NULL,
+  timeout = 1800,
+  snapshot_date = NULL
+)
 }
 \arguments{
 \item{install_results}{the result of \code{\link[=repro_install_deps]{repro_install_deps()}} or
