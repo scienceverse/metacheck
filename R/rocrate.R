@@ -5,9 +5,9 @@
 #   hash and kind of file, and for a data table its number of rows and its
 #   variables, named with DDI-Lifecycle terms (.rocrate_variables()).
 # * The paper, when one is given: its title, abstract and keywords, the paper
-#   itself as the citation, its authors with their CRediT roles, the contact
-#   and the funding (.rocrate_paper()). Without a paper the authors are
-#   "unknown".
+#   itself as the citation, its authors with their CRediT roles, the contact,
+#   the funding (.rocrate_paper()), and the works the paper cites
+#   (.rocrate_references()). Without a paper the authors are "unknown".
 # * How the study was run, always: the study design and when and how the data
 #   were collected and processed (.rocrate_study()). metacheck can rarely
 #   find these, so they mostly say "unknown", for the authors to fill in.
@@ -102,10 +102,15 @@
 # (`credit`) and the funding (`grant` and `funders`); and the root's fields
 # `citation`, `author` ("unknown" without authors, for the authors to fill
 # in) and `funding`. `authors` is .FAIR_repo_authors(), `doi_url`
-# .FAIR_repo_doi_url(), `funding` .FAIR_repo_funding() of the paper.
-.rocrate_paper <- function(authors, doi_url, title, funding) {
+# .FAIR_repo_doi_url(), `funding` .FAIR_repo_funding() of the paper, and
+# `references` .rocrate_references() of it: the paper cites them
+# (schema.org's citation), and they are among `reference_entities`. A paper
+# with references but no DOI is the entity "#paper".
+.rocrate_paper <- function(authors, doi_url, title, funding, references = NULL) {
   au <- authors
   ref <- .rocrate_ref
+  refs <- references %||% list(entities = list(), ids = character(0), journals = list())
+  paper_id <- doi_url %||% if (length(refs$ids)) "#paper"
   author_entities <- lapply(seq_len(nrow(au)), function(i) Filter(Negate(is.null), list(
     `@id` = au$id[i], `@type` = "Person", name = au$name[i],
     affiliation  = if (!is.na(au$affiliation[i])) au$affiliation[i],
@@ -116,8 +121,9 @@
     `@id` = paste0("mailto:", au$email[i]), `@type` = "ContactPoint",
     contactType = "corresponding author", email = au$email[i], name = au$name[i]))
   credit <- .FAIR_repo_credit_entities(au)
-  paper_entity <- if (!is.null(doi_url)) list(list(
-    `@id` = doi_url, `@type` = "ScholarlyArticle", name = title))
+  paper_entity <- if (!is.null(paper_id)) list(Filter(Negate(is.null), list(
+    `@id` = paper_id, `@type` = "ScholarlyArticle", name = title,
+    citation = if (length(refs$ids)) ref(refs$ids))))
   fu <- funding
   funders <- if (!is.null(fu)) lapply(seq_along(fu$funders), function(k) list(
     `@id` = paste0("#funder-", k), `@type` = "Organization", name = fu$funders[k]))
@@ -129,9 +135,93 @@
   list(
     paper_entity = paper_entity, author_entities = author_entities, contacts = contacts,
     credit = credit, grant = grant, funders = funders,
-    citation = if (!is.null(doi_url)) list(`@id` = doi_url),
+    reference_entities = c(refs$entities, refs$journals),
+    citation = if (!is.null(paper_id)) list(`@id` = paper_id),
     author   = if (nrow(au)) ref(au$id) else .FAIR_repo_unknown,
     funding  = if (!is.null(grant)) list(`@id` = "#funding"))
+}
+
+# The works a paper cites, as RO-Crate entities (`entities`, their @ids in
+# `ids`, and the journals they appeared in as Periodical entities in
+# `journals`), from its reference list (paper$bib, as read from the paper)
+# and the matches found for it in Crossref (paper$bib_match,
+# add_bib_match()), which ref_table() also prefers. A reference that was
+# matched is described as Crossref gives it, else as read from the paper,
+# which "metacheck:referenceSource" says; "metacheck:referenceText" keeps the
+# reference as the paper prints it, so either can be checked against it. A
+# reference with a DOI has its DOI address as @id, so a work has the same id
+# in the RO-Crate of every study that cites it; else "#reference-<bib_id>".
+# A work the reference list gives twice is described once, and the paper's
+# citation of itself is left out.
+.rocrate_reference_types <- c(
+  article = "ScholarlyArticle", journal_article = "ScholarlyArticle",
+  book = "Book", incollection = "Chapter", inbook = "Chapter", chapter = "Chapter",
+  phdthesis = "Thesis", mastersthesis = "Thesis", thesis = "Thesis",
+  techreport = "Report", report = "Report", software = "SoftwareSourceCode",
+  dataset = "Dataset")
+
+.rocrate_references <- function(paper, own_doi = NULL) {
+  none <- list(entities = list(), ids = character(0), journals = list())
+  bib <- if (is.list(paper)) paper$bib
+  if (!is.data.frame(bib) || !nrow(bib) || is.null(bib$bib_id)) return(none)
+  match <- paper$bib_match
+  if (!is.data.frame(match) || !nrow(match) || is.null(match$bib_id)) match <- NULL
+  texts <- paper$text
+  text_of <- if (is.data.frame(texts) && all(c("text_id", "text") %in% names(texts)))
+    stats::setNames(as.character(texts$text), texts$text_id) else character(0)
+  has <- function(x) length(x) == 1 && !is.na(x) && nzchar(trimws(as.character(x)))
+  val <- function(df, i, f) if (!is.null(df) && f %in% names(df)) df[[f]][[i]] else NA
+  clean_doi <- function(d) if (has(d)) tolower(sub("^(https?://(dx\\.)?doi\\.org/|doi:\\s*)", "", trimws(d))) else NA
+  own <- clean_doi(own_doi)
+  slug <- function(x) gsub("(^-|-$)", "", gsub("[^a-z0-9]+", "-", tolower(x)))
+
+  entities <- list(); ids <- character(0); journals <- list()
+  for (i in seq_len(nrow(bib))) {
+    m <- if (!is.null(match)) match(bib$bib_id[i], match$bib_id) else NA
+    src <- if (!is.na(m)) match else bib
+    k <- if (!is.na(m)) m else i
+    doi <- clean_doi(val(src, k, "doi"))
+    if (is.na(doi) && !is.na(m)) doi <- clean_doi(val(bib, i, "doi"))
+    if (!is.na(doi) && !is.na(own) && doi == own) next
+    id <- if (!is.na(doi)) paste0("https://doi.org/", doi) else paste0("#reference-", bib$bib_id[i])
+    if (id %in% ids) next
+    # the authors: Crossref's given and family names, or the paper's list
+    # ("Bates, D; Maechler, M")
+    au <- val(src, k, "authors")
+    names_ <- if (is.data.frame(au) && nrow(au)) {
+      trimws(paste0(au$family %||% "", ifelse(is.na(au$given %||% NA) | !nzchar(au$given %||% ""), "", paste0(", ", au$given))))
+    } else if (has(au)) trimws(strsplit(as.character(au), ";", fixed = TRUE)[[1]]) else character(0)
+    names_ <- names_[nzchar(names_) & names_ != ","]
+    type <- as.character(val(src, k, "bib_type"))
+    journal <- val(src, k, "container")
+    jid <- NULL
+    if (has(journal)) {
+      jid <- paste0("#journal-", slug(journal))
+      if (!jid %in% vapply(journals, `[[`, "", "@id"))
+        journals[[length(journals) + 1]] <- list(`@id` = jid, `@type` = "Periodical", name = as.character(journal))
+    }
+    first <- val(src, k, "first_page"); last <- val(src, k, "last_page")
+    pages <- if (has(first) && has(last)) paste0(first, "-", last) else if (has(first)) as.character(first)
+    year <- val(src, k, "year")
+    url <- val(src, k, "url")
+    raw <- text_of[as.character(val(bib, i, "text_id"))]
+    entities[[length(entities) + 1]] <- Filter(Negate(is.null), list(
+      `@id`         = id,
+      `@type`       = if (has(type) && type %in% names(.rocrate_reference_types))
+                        unname(.rocrate_reference_types[type]) else "CreativeWork",
+      name          = if (has(val(src, k, "title"))) as.character(val(src, k, "title")),
+      author        = if (length(names_)) as.list(names_),
+      datePublished = if (has(year)) as.character(year),
+      isPartOf      = if (!is.null(jid)) list(`@id` = jid),
+      pagination    = pages,
+      `metacheck:volume` = if (has(val(src, k, "volume"))) as.character(val(src, k, "volume")),
+      `metacheck:issue`  = if (has(val(src, k, "issue"))) as.character(val(src, k, "issue")),
+      url           = if (is.na(doi) && has(url)) as.character(url),
+      `metacheck:referenceSource` = if (!is.na(m)) "Crossref" else "the paper",
+      `metacheck:referenceText`   = if (length(raw) == 1 && has(raw)) unname(raw)))
+    ids <- c(ids, id)
+  }
+  list(entities = entities, ids = ids, journals = journals)
 }
 
 # How the study was run, for a folder of one study: its design

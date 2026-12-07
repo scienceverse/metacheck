@@ -246,3 +246,81 @@ test_that("psychds = TRUE also writes the variables with Psych-DS's names", {
   expect_true(all(vapply(desc$variableMeasured, function(v) v[["metacheck:sourceFile"]], "") %in%
                     c("data/raw/stroop_raw.csv", "data/stroop_data.csv")))
 })
+
+# a paper with a reference list: one reference matched in Crossref, one only
+# as read, one given twice, and one that is the paper itself
+refs_paper <- function(doi = "10.1234/own") {
+  # the demo paper, so the checks FAIR_repo() runs on its text work; its
+  # reference list replaced, the references' texts added to its text
+  p <- demopaper("stroop_effect")
+  p$info$title <- "A paper with references"
+  p$info$doi <- if (is.null(doi)) NA_character_ else doi
+  ids <- max(p$text$text_id) + 1:4
+  added <- p$text[rep(1, 4), , drop = FALSE]
+  added$text_id <- ids
+  added$text <- c("Bates, D. (2015). Fitting linear mixed-effects models. JSS.",
+                  "Smith, A. (2020). A report.", "Bates again.", "Own, A. (2024). Ourselves.")
+  p$text <- rbind(p$text, added)
+  p$bib_match <- NULL
+  p$bib <- data.frame(bib_id = 1:4, text_id = ids, bib_type = c("article", "techreport", "article", "article"),
+                      doi = c("10.18637/JSS.V067.I01", NA, "https://doi.org/10.18637/jss.v067.i01", "10.1234/own"),
+                      title = c("Fitting mixed models", "A report", "Fitting mixed models", "Ourselves"),
+                      authors = c("Bates, D; Maechler, M", "Smith, A", "Bates, D", "Own, A"),
+                      year = c(2015L, 2020L, 2015L, 2024L), container = c("J Stat Softw", NA, "J Stat Softw", "Journal"),
+                      volume = c("67", NA, "67", NA), issue = c("1", NA, "1", NA),
+                      first_page = c("1", NA, "1", NA), last_page = c("48", NA, "48", NA), url = NA)
+  m <- data.frame(bib_id = 1L, service = "crossref", bib_type = "article", doi = "10.18637/jss.v067.i01",
+                  title = "Fitting Linear Mixed-Effects Models Using lme4", year = 2015L,
+                  container = "Journal of Statistical Software", volume = "67", issue = "1",
+                  first_page = "1", last_page = "48", url = NA)
+  m$authors <- list(data.frame(given = c("Douglas", "Martin"), family = c("Bates", "M\u00e4chler")))
+  p$bib_match <- m
+  p
+}
+
+test_that("the RO-Crate lists the works the paper cites, as Crossref matched them or as read", {
+  out <- withr::local_tempdir()
+  g <- jsonlite::fromJSON(repo_file_metadata(demofile("repo"), out, paper = refs_paper(), quiet = TRUE),
+                          simplifyVector = FALSE)[["@graph"]]
+  by_id <- stats::setNames(g, vapply(g, `[[`, "", "@id"))
+  art <- by_id[["https://doi.org/10.1234/own"]]
+  # the same work twice is one entity; the paper does not cite itself
+  expect_setequal(vapply(art$citation, `[[`, "", "@id"),
+                  c("https://doi.org/10.18637/jss.v067.i01", "#reference-2"))
+  lme4 <- by_id[["https://doi.org/10.18637/jss.v067.i01"]]
+  expect_equal(lme4[["@type"]], "ScholarlyArticle")
+  expect_equal(lme4$name, "Fitting Linear Mixed-Effects Models Using lme4")
+  expect_equal(unlist(lme4$author), c("Bates, Douglas", "M\u00e4chler, Martin"))
+  expect_equal(lme4[["metacheck:referenceSource"]], "Crossref")
+  expect_equal(lme4[["metacheck:referenceText"]], "Bates, D. (2015). Fitting linear mixed-effects models. JSS.")
+  expect_equal(lme4$pagination, "1-48")
+  expect_equal(by_id[[lme4$isPartOf[["@id"]]]]$name, "Journal of Statistical Software")
+  report <- by_id[["#reference-2"]]
+  expect_equal(report[["@type"]], "Report")
+  expect_equal(report[["metacheck:referenceSource"]], "the paper")
+  expect_equal(unlist(report$author), "Smith, A")
+  # every @id referred to is described
+  flat <- unlist(g)
+  refs <- unique(unname(flat[grepl("@id$", names(flat))]))
+  expect_setequal(setdiff(refs, names(by_id)), "https://w3id.org/ro/crate/1.3")
+})
+
+test_that("a paper with references but no DOI is the entity #paper", {
+  out <- withr::local_tempdir()
+  g <- jsonlite::fromJSON(repo_file_metadata(demofile("repo"), out, paper = refs_paper(doi = NULL), quiet = TRUE),
+                          simplifyVector = FALSE)[["@graph"]]
+  by_id <- stats::setNames(g, vapply(g, `[[`, "", "@id"))
+  expect_equal(by_id[["./"]]$citation[["@id"]], "#paper")
+  expect_length(by_id[["#paper"]]$citation, 3)
+})
+
+test_that("FAIR_repo writes the works the paper cites as repo_file_metadata does", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  out <- file.path(withr::local_tempdir(), "out")
+  suppressMessages(FAIR_repo(demofile("repo"), output_dir = out, paper = refs_paper()))
+  g <- jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"), simplifyVector = FALSE)[["@graph"]]
+  by_id <- stats::setNames(g, vapply(g, `[[`, "", "@id"))
+  expect_setequal(vapply(by_id[["https://doi.org/10.1234/own"]]$citation, `[[`, "", "@id"),
+                  c("https://doi.org/10.18637/jss.v067.i01", "#reference-2"))
+  expect_equal(by_id[["https://doi.org/10.18637/jss.v067.i01"]][["metacheck:referenceSource"]], "Crossref")
+})

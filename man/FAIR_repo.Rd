@@ -118,7 +118,8 @@ they did not give are added, as \code{CHANGES.md} says;
 \code{\link[=repo_file_metadata]{repo_file_metadata()}} also writes: every file with its size, format,
 SHA-256 hash and kind, the number of rows of each data table and each
 variable (with the names of DDI-Lifecycle), the
-paper, the authors with their CRediT roles when the paper states them,
+paper and the works it cites (as Crossref matched them, else as read
+from the paper), the authors with their CRediT roles when the paper states them,
 the contact, funding (the paper's funding statement, or what
 \code{funding_check} finds in its text), the licence, the languages and
 packages the code uses, the software proprietary formats need, which
