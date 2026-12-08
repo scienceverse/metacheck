@@ -165,6 +165,24 @@
     if (has(field(row, "value_counts")))
       freq <- tryCatch(jsonlite::fromJSON(row$value_counts, simplifyVector = FALSE),
                        error = function(e) NULL)
+    # A text column whose answers are the labels a codebook gives numeric
+    # codes ("1" = "Never", "2" = "Sometimes"): its counts in the order of
+    # the codes, as data_check could not know them (.col_answer_order())
+    if (length(freq) >= 3 && length(vl) && !identical(rep_, "numeric")) {
+      codes <- suppressWarnings(as.numeric(names(vl)))
+      labs <- tolower(trimws(unname(unlist(vl))))
+      keys <- tolower(trimws(names(freq)))
+      neutral <- grepl(.ordered_neutral_re, keys, perl = TRUE)
+      if (!anyNA(codes) && sum(!neutral) >= 3 && all(keys[!neutral] %in% labs)) {
+        at <- codes[match(keys, labs)]
+        at[is.na(at)] <- Inf
+        freq <- freq[order(at)]
+        if (!has(pv[["metacheck:answerOrder"]])) pv[["metacheck:answerOrder"]] <- "the codes of the codebook"
+      }
+    }
+    if (has(field(row, "answer_order")) && !has(pv[["metacheck:answerOrder"]]))
+      pv[["metacheck:answerOrder"]] <- row$answer_order
+    if (has(field(row, "answer_set"))) pv[["metacheck:answerSet"]] <- as.integer(row$answer_set)
     if (length(freq)) pv[["metacheck:categoryStatistics"]] <- freq
 
     # The distinct values of a categorical text column, where they were
