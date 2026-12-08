@@ -2501,6 +2501,16 @@ txt_classify_content <- function(path) {
   1L + sum(b == charToRaw(sep) & outside)
 }
 
+# The number of fields of the first line that is not empty or a comment
+# (0 when there is none).
+.first_line_fields <- function(path, sep) {
+  lines <- tryCatch(.utf8_lines(readLines(path, n = 20, warn = FALSE)),
+                    error = function(e) character(0))
+  lines <- lines[nzchar(trimws(lines)) & !startsWith(trimws(lines), "#")]
+  if (length(lines) == 0) return(0L)
+  .count_fields(lines[[1]], sep)
+}
+
 .is_single_field_blob <- function(path, sep) {
   con <- file(path, "r")
   on.exit(close(con))
@@ -2537,6 +2547,24 @@ txt_classify_content <- function(path) {
           check.names = FALSE, encoding = "UTF-8"),
         check.names = FALSE)),
       error = function(e) NULL)
+    # A header with more fields than the data rows (PsychoPy writes such
+    # files): with header = TRUE and no fill, fread skips the header line and
+    # takes the first data row for the column names (#805). Read again with
+    # fill, which keeps the header. Not always with fill: a title line above a
+    # table would then become the header.
+    if (!is.null(df) && isTRUE(header) && ncol(df) > 0 &&
+        .first_line_fields(path, sep) > ncol(df)) {
+      filled <- tryCatch(
+        suppressWarnings(as.data.frame(
+          data.table::fread(
+            path, sep = sep, header = TRUE, fill = TRUE,
+            nrows = if (is.finite(nmax)) nmax else -1L,
+            showProgress = FALSE, data.table = FALSE,
+            check.names = FALSE, encoding = "UTF-8"),
+          check.names = FALSE)),
+        error = function(e) NULL)
+      if (!is.null(filled)) df <- filled
+    }
     if (!is.null(df)) return(df)
     # fall through to read.delim on any fread failure
   }

@@ -49,6 +49,30 @@ test_that(".count_fields counts a delimiter only outside double quotes", {
   expect_equal(.count_fields("caf\u00e9;\"x;y\";z", ";"), 3L)
 })
 
+test_that("data_read_head keeps a header with more fields than the rows (#805)", {
+  # PsychoPy writes a header with every column of the experiment, and rows
+  # that end before the last columns; fread skipped the header and took the
+  # first row for the column names
+  skip_if_not_installed("data.table")
+  csv <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("trial,rt,resp,key,extra1,extra2",
+               "1,0.512,left,x",
+               "2,0.634,right,y",
+               "3,0.498,left,x"), csv)
+  df <- data_read_head(csv, n_rows = Inf)
+  expect_equal(names(df), c("trial", "rt", "resp", "key", "extra1", "extra2"))
+  expect_equal(nrow(df), 3)
+  expect_equal(df$rt, c(0.512, 0.634, 0.498))
+  expect_true(all(is.na(df$extra2)))
+  expect_equal(names(data_read_head(csv, n_rows = 2)), names(df))
+  expect_equal(.first_line_fields(csv, ","), 6L)
+
+  # a title line above a table is still not taken for the header
+  title <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("Table 1", "id,score", "1,10", "2,12", "3,9"), title)
+  expect_equal(names(data_read_head(title, n_rows = Inf)), c("id", "score"))
+})
+
 test_that("data_read_head honours n_rows", {
   csv <- withr::local_tempfile(fileext = ".csv")
   utils::write.csv(data.frame(a = 1:100), csv, row.names = FALSE)
