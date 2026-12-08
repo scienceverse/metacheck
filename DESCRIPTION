@@ -122,4 +122,4 @@ Depends:
 LazyData: true
 LazyDataCompression: xz
 Config/Needs/website: rmarkdown
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.0
