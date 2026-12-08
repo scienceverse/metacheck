@@ -324,3 +324,111 @@ test_that("FAIR_repo writes the works the paper cites as repo_file_metadata does
                   c("https://doi.org/10.18637/jss.v067.i01", "#reference-2"))
   expect_equal(by_id[["https://doi.org/10.18637/jss.v067.i01"]][["metacheck:referenceSource"]], "Crossref")
 })
+
+test_that("every variable has a level, its counts and, where values repeat, their frequencies", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  set.seed(2)
+  n <- 60
+  repo <- withr::local_tempdir()
+  dir.create(file.path(repo, "data"))
+  utils::write.csv(data.frame(
+    pid = sprintf("P%03d", seq_len(n)),
+    sex = sample(c("female", "male", "other"), n, TRUE, c(.5, .4, .1)),
+    children = sample(0:4, n, TRUE),
+    score = round(stats::rnorm(n), 2),
+    comment = vapply(seq_len(n), function(i)
+      paste(sample(c("this", "study", "was", "long", "and", "rather", "interesting", "to", "do"), 12, TRUE),
+            collapse = " "), "")),
+    file.path(repo, "data", "study.csv"), row.names = FALSE)
+  out <- withr::local_tempdir()
+  suppressMessages(repo_file_metadata(repo, out, quiet = TRUE))
+  graph <- jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"),
+                              simplifyVector = FALSE)[["@graph"]]
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue") &&
+                   !is.null(e[["metacheck:sourceFile"]]), graph)
+  v <- stats::setNames(vars, vapply(vars, `[[`, "", "name"))
+  # no variable is without a level or without its counts
+  expect_true(all(vapply(vars, function(e) !is.null(e$classificationLevel), TRUE)))
+  expect_true(all(vapply(vars, function(e) !is.null(e$summaryStatistic$n_unique), TRUE)))
+  # text categories: every value with how often it occurs
+  expect_equal(v$sex$classificationLevel, "nominal")
+  expect_setequal(names(v$sex$categoryStatistic), c("female", "male", "other"))
+  expect_equal(sum(unlist(v$sex$categoryStatistic)), n)
+  expect_equal(v$sex$summaryStatistic$mode, names(which.max(unlist(v$sex$categoryStatistic))))
+  expect_setequal(strsplit(v$sex$valuePattern, "|", fixed = TRUE)[[1]], c("female", "male", "other"))
+  # a few whole numbers: frequencies and statistics, the level not known
+  expect_equal(v$children$classificationLevel, "unknown")
+  expect_equal(v$children[["metacheck:shape"]], "few whole numbers")
+  expect_null(v$children[["metacheck:levelEvidence"]])
+  expect_equal(sum(unlist(v$children$categoryStatistic)), n)
+  expect_false(is.null(v$children$summaryStatistic$mean))
+  # decimals: interval or ratio, with what that rests on
+  expect_equal(v$score$classificationLevel, "continuous")
+  expect_equal(v$score[["metacheck:levelEvidence"]], "numbers with decimals or many values")
+  # the values of an identifier and of free text are not copied
+  for (name in c("pid", "comment")) {
+    expect_null(v[[name]]$categoryStatistic)
+    expect_null(v[[name]]$summaryStatistic$mode)
+    expect_null(v[[name]][["metacheck:sampleValues"]])
+    expect_null(v[[name]]$valuePattern)
+  }
+  expect_equal(v$pid[["metacheck:role"]], "identifier")
+  expect_equal(v$comment[["metacheck:shape"]], "free text")
+  # the DDI name for the frequencies is declared
+  context <- jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"),
+                                simplifyVector = FALSE)[["@context"]][[2]]
+  expect_equal(context$categoryStatistic, "ddi:CategoryStatistic")
+})
+
+test_that("a folder without files gets a description without files", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  repo <- withr::local_tempdir()
+  dir.create(file.path(repo, "empty"))
+  out <- withr::local_tempdir()
+  expect_no_error(suppressMessages(repo_file_metadata(repo, out, quiet = TRUE)))
+  crate <- jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"), simplifyVector = FALSE)
+  types <- vapply(crate[["@graph"]], function(e) paste(unlist(e[["@type"]]), collapse = " "), "")
+  expect_false(any(types == "File"))
+  expect_true(any(grepl("Dataset", types)))
+})
+
+test_that("ordered text is ordinal, and a table without column names has no variables", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  set.seed(4)
+  n <- 60
+  repo <- withr::local_tempdir()
+  dir.create(file.path(repo, "data"))
+  utils::write.csv(data.frame(
+    pid = sprintf("P%03d", seq_len(n)),
+    age_group = sample(c("18-25", "26-35", "36-50", "65+"), n, TRUE),
+    agree = sample(c("Strongly disagree", "Disagree", "Agree", "Strongly agree", "Prefer not to say"), n, TRUE),
+    colour = sample(c("red", "green", "blue"), n, TRUE)),
+    file.path(repo, "data", "survey.csv"), row.names = FALSE)
+  # a file without a header row: data_check names its columns col_1, col_2, ...
+  utils::write.table(matrix(round(stats::rnorm(n * 4), 3), ncol = 4),
+                     file.path(repo, "data", "matrix.csv"), row.names = FALSE, col.names = FALSE, sep = ",")
+  out <- withr::local_tempdir()
+  suppressMessages(repo_file_metadata(repo, out, quiet = TRUE))
+  graph <- jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"),
+                              simplifyVector = FALSE)[["@graph"]]
+  by_id <- stats::setNames(graph, vapply(graph, `[[`, "", "@id"))
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue") &&
+                   !is.null(e[["metacheck:sourceFile"]]), graph)
+  v <- stats::setNames(vars, vapply(vars, `[[`, "", "name"))
+  expect_equal(v$age_group$classificationLevel, "ordinal")
+  expect_equal(v$age_group[["metacheck:levelEvidence"]], "ranges of numbers")
+  expect_equal(v$agree$classificationLevel, "ordinal")
+  expect_equal(v$agree[["metacheck:levelEvidence"]], "ordered answer words")
+  expect_equal(v$colour$classificationLevel, "nominal")
+  # the table with names: its kind and unit, on the file
+  survey <- by_id[["data/survey.csv"]]
+  expect_equal(survey[["metacheck:tableKind"]], "one row per unit")
+  expect_equal(survey[["metacheck:unitVariable"]], "pid")
+  # the table without: the file is described, its columns are not
+  dat <- by_id[["data/matrix.csv"]]
+  expect_equal(dat[["metacheck:tableKind"]], "no column names")
+  expect_equal(dat[["metacheck:columnCount"]], 4)
+  expect_equal(dat$caseQuantity, n)
+  expect_null(dat[["metacheck:variables"]])
+  expect_false(any(grepl("^col_", names(v))))
+})

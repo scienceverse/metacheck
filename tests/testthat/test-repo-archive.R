@@ -646,3 +646,12 @@ test_that("archive older than 1.1.14 counts as not installed for writing, not fo
   expect_equal(readBin(con, "raw", 20), as.raw(1:10))
   close(con)
 })
+
+test_that("a folder without files is packed and unpacked without an error", {
+  repo <- withr::local_tempdir()
+  arch <- file.path(withr::local_tempdir(), "archive")
+  expect_no_error(suppressMessages(suppressWarnings(repo_archive_pack(repo, arch))))
+  expect_true(file.exists(file.path(arch, "contents.tsv")))
+  back <- file.path(withr::local_tempdir(), "back")
+  expect_no_error(res <- suppressMessages(suppressWarnings(repo_archive_unpack(arch, back))))
+})
