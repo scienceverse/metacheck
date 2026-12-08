@@ -433,6 +433,54 @@ test_that("ordered text is ordinal, and a table without column names has no vari
   expect_false(any(grepl("^col_", names(v))))
 })
 
+test_that("each repository's licence: the one it states, else the LICENSE file at its top", {
+  # a folder with one folder per repository, as a preprint's downloads are:
+  # a GitHub repository with a LICENSE file, and a Zenodo record whose
+  # licence is known from Zenodo; before, only a LICENSE file at the top of
+  # the whole folder counted, so every such folder got "unknown"
+  gh <- "https://github.com/u/r"
+  zen <- "https://zenodo.org/records/123"
+  listing <- data.frame(repo_url = c(gh, gh, zen),
+                        file_path = c("LICENSE", "run.R", "data.csv"))
+  repo <- withr::local_tempdir()
+  put <- function(rel, text = "a,b\n1,2\n") {
+    p <- file.path(repo, rel)
+    dir.create(dirname(p), recursive = TRUE, showWarnings = FALSE)
+    writeLines(text, p)
+  }
+  gh_dir <- dirname(.repo_cache_rel(gh, "x"))
+  zen_dir <- dirname(.repo_cache_rel(zen, "x"))
+  put(file.path(gh_dir, "LICENSE"), "MIT License")
+  put(file.path(gh_dir, "run.R"), "x <- 1")
+  put(file.path(gh_dir, "sub/LICENSE"), "a licence of a part, not of the repository")
+  put(file.path(zen_dir, "data.csv"))
+  root_licence <- function(...) {
+    g <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), listing = listing,
+                                               quiet = TRUE, ...), simplifyVector = FALSE)[["@graph"]]
+    Filter(function(e) identical(e[["@id"]], "./"), g)[[1]]$license
+  }
+  gh_file <- list(`@id` = paste0(gh_dir, "/LICENSE"))
+
+  # the LICENSE file at the top of the repository's own folder
+  expect_equal(root_licence(), gh_file)
+  # with the licence Zenodo states: both, as a list
+  expect_equal(root_licence(licence = c("https://zenodo.org/records/123/" = "cc-by-4.0")),
+               list(gh_file, "cc-by-4.0"))
+  # a stated licence comes before the LICENSE file
+  expect_equal(root_licence(licence = c("http://github.com/u/r" = "MIT")), "MIT")
+  # one licence for the whole folder (ResearchBox's, from its Zenodo record)
+  expect_equal(root_licence(licence = "cc-by-4.0"), "cc-by-4.0")
+  expect_error(repo_file_metadata(repo, withr::local_tempdir(), licence = 1, quiet = TRUE),
+               "`licence` must be a character vector")
+
+  # no repositories and no LICENSE: unknown
+  plain <- withr::local_tempdir()
+  writeLines("a,b\n1,2", file.path(plain, "data.csv"))
+  g <- jsonlite::fromJSON(repo_file_metadata(plain, withr::local_tempdir(), quiet = TRUE),
+                          simplifyVector = FALSE)[["@graph"]]
+  expect_equal(Filter(function(e) identical(e[["@id"]], "./"), g)[[1]]$license, "unknown")
+})
+
 test_that("each file gets the address it can be downloaded from, and its repository's", {
   # a folder with one folder per repository, as the cache of downloads is:
   # two files of an OSF project (one in a storage of its own), a file that

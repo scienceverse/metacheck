@@ -611,6 +611,119 @@ test_that("data_col_stats gives the facts about the values of every column", {
   expect_equal(nrow(rows), 3)
 })
 
+test_that("the frequencies of ordered answers follow their scale", {
+  counts <- function(x) names(jsonlite::fromJSON(data_col_stats(NULL, x)$value_counts))
+  # a frequency scale written out, with "every time" (it was not an ordered answer)
+  x <- rep(c("Sometimes", "Never", "Every time", "Sometimes"), 3)
+  expect_equal(.col_ordered_text(unique(x)), "ordered answer words")
+  expect_equal(counts(x), c("Never", "Sometimes", "Every time"))
+  expect_equal(counts(rep(c("Often", "Always", "Rarely", "Never", "Sometimes", "Often"), 2)),
+               c("Never", "Rarely", "Sometimes", "Often", "Always"))
+  # agreement by direction and strength, neutral in the middle, "don't know" after it
+  x <- rep(c("Agree", "Strongly disagree", "Neither agree nor disagree", "Strongly agree",
+             "Disagree", "Don't know", "Agree"), 2)
+  expect_equal(counts(x), c("Strongly disagree", "Disagree", "Neither agree nor disagree",
+                            "Agree", "Strongly agree", "Don't know"))
+  expect_equal(.col_ordered_rank(c("somewhat agree", "agree", "somewhat disagree", "strongly agree"),
+                                 "ordered answer words"), c(4, 5, 2, 6))
+  # a number before the answer, and quality words
+  expect_equal(counts(rep(c("3. Good", "1. Poor", "4. Excellent", "2. Fair", "3. Good"), 2)),
+               c("1. Poor", "2. Fair", "3. Good", "4. Excellent"))
+  # ranges of numbers by their first number
+  x <- rep(c("25-34", "65+", "under 18", "18-24", "35-64", "25-34"), 2)
+  expect_equal(counts(x), c("under 18", "18-24", "25-34", "35-64", "65+"))
+  # two words of one place ("rarely", "seldom"), or a word that is not on the
+  # list: no order, the most frequent first as before
+  expect_null(.col_ordered_rank(c("never", "rarely", "seldom", "always"), "ordered answer words"))
+  expect_null(.col_ordered_rank(c("never", "now and then", "always"), "ordered answer words"))
+  expect_equal(counts(rep(c("Seldom", "Never", "Rarely", "Always", "Never"), 2)),
+               c("Never", "Seldom", "Rarely", "Always"))
+  # text that is not ordered keeps the most frequent first
+  expect_equal(counts(c("red", "blue", "blue", "green")), c("blue", "red", "green"))
+})
+
+test_that("the numbers in answers give their order", {
+  expect_equal(.answer_numbers(c("2 = soms", "1 = nooit", "3 = vaak")), c(2, 1, 3))
+  # a neutral answer without a number comes after the others
+  expect_equal(.answer_numbers(c("3. Vaak", "1) Nooit", "2 - Soms", "Don't know")), c(3, 1, 2, Inf))
+  expect_equal(.answer_numbers(c("Altijd (4)", "Nooit (1)", "Soms (2)")), c(4, 1, 2))
+  # not every answer has a number, or two have the same: no order
+  expect_null(.answer_numbers(c("1 = nooit", "soms", "3 = vaak")))
+  expect_null(.answer_numbers(c("1 = nooit", "1 = soms", "3 = vaak")))
+  expect_null(.answer_numbers(c("1 = a", "2 = b")))
+  # ratings stored as text because a missing value is written out ("NA")
+  expect_equal(.answer_numbers(c("NA", "1", "5", "4", "2", "3")), c(Inf, 1, 5, 4, 2, 3))
+})
+
+test_that("cases found in real preprints are read right", {
+  counts <- function(x) names(jsonlite::fromJSON(data_col_stats(NULL, x)$value_counts))
+  # ISSNs are no ranges of numbers: ranges of a scale do not overlap
+  expect_true(is.na(.col_ordered_text(c("1932-6203", "1545-7885", "1549-1676", "1553-7358"))))
+  expect_equal(.col_ordered_text(c("0-10", "10-20", "20-30")), "ranges of numbers")
+  # "No, never" and "Not at all satisfied" have their place on the scale
+  expect_equal(counts(rep(c("Always", "Most of the time", "Some of the time", "No, never", "Always"), 2)),
+               c("No, never", "Some of the time", "Most of the time", "Always"))
+  expect_equal(counts(rep(c("Satisfied", "Extremely Satisfied", "Somewhat satisfied",
+                            "Not at all satisfied", "Satisfied"), 2)),
+               c("Not at all satisfied", "Somewhat satisfied", "Satisfied", "Extremely Satisfied"))
+  # yes and no with a blank or "Prefer not to answer" is no battery of answers
+  vc <- '{"(blank)":4,"N":10,"Y":6}'
+  cols <- data.frame(source_file = "s.csv", sheet = NA, representation = "text",
+                     column_name = paste0("x", 1:4), value_counts = vc, ordered_text = NA)
+  expect_true(all(is.na(.col_answer_order(cols)$answer_set)))
+})
+
+test_that("the order of text answers comes from codes, numbers and batteries of items", {
+  vc <- function(...) as.character(jsonlite::toJSON(list(...), auto_unbox = TRUE))
+  nl <- vc(Soms = 9, Altijd = 3, Nooit = 5, Vaak = 7)
+  cols <- data.frame(
+    source_file = "s.csv", sheet = NA, representation = "text",
+    column_name = c("q1", "q2", "q3", "r1", "r2", "r3", "c1_code", "c1", "c2", "c3", "cat"),
+    value_counts = c(nl, vc(Vaak = 4, Nooit = 6, Soms = 1, Altijd = 2), nl,
+                     rep(vc(`3 = vaak` = 1, `1 = nooit` = 2, `2 = soms` = 3), 3), NA,
+                     rep(vc(Eens = 5, Oneens = 2, `Helemaal eens` = 1, `Helemaal oneens` = 3), 3),
+                     vc(`2. Biology` = 4, `1. Psychology` = 9, `3. Economics` = 2)),
+    ordered_text = NA, labels_from = NA, paired_labels = NA)
+  cols$representation[7] <- "numeric"
+  cols$labels_from[7] <- "c1"
+  cols$paired_labels[7] <- vc(`1` = "Helemaal oneens", `2` = "Oneens", `3` = "Eens", `4` = "Helemaal eens")
+  out <- .col_answer_order(cols)
+  order_of <- function(i) names(jsonlite::fromJSON(out$value_counts[i]))
+  # a battery without an order: one order for all its columns, by the
+  # frequencies of all of them, and not ordinal
+  expect_equal(order_of(1), c("Soms", "Vaak", "Nooit", "Altijd"))
+  expect_equal(order_of(2), order_of(1))
+  expect_equal(out$answer_set[1:3], rep(3L, 3))
+  expect_true(all(is.na(out$ordered_text[1:3])))
+  # numbered answers in a battery: in order, and a rating scale
+  expect_equal(order_of(4), c("1 = nooit", "2 = soms", "3 = vaak"))
+  expect_equal(out$ordered_text[4], "numbers in the answers, the same answers as 3 columns")
+  # the codes of a paired column, taken over by the other columns of the battery
+  expect_equal(order_of(9), c("Helemaal oneens", "Oneens", "Eens", "Helemaal eens"))
+  expect_equal(out$answer_order[9], "the codes of column c1_code")
+  expect_match(out$ordered_text[10], "^the codes of column c1_code")
+  # numbered categories outside a battery: in order, but not ordinal
+  expect_equal(order_of(11), c("1. Psychology", "2. Biology", "3. Economics"))
+  expect_true(is.na(out$ordered_text[11]))
+  # the level and its evidence (data_check gives text columns "nominal" first)
+  lv <- .col_shape_level(transform(out, n = 100, n_unique = 4, quality = NA, role = "measure",
+                                   measurement_level = ifelse(representation == "text", "nominal", NA),
+                                   min = NA, max = NA))
+  expect_equal(lv$measurement_level[c(1, 4, 8, 11)], c("nominal", "ordinal", "ordinal", "nominal"))
+  expect_equal(lv$level_source[1], "the same answers as 3 columns, order unknown")
+})
+
+test_that("a codebook's codes give the order of a text column of its labels", {
+  vl <- metacheck:::.encode_value_labels(c(1, 2, 3, 9), c("Nooit", "Soms", "Vaak", "Weet niet"))
+  cols <- data.frame(source_file = "s.csv", column_name = "q", representation = "text",
+                     measurement_level = "nominal", n = 30, n_unique = 4,
+                     value_counts = '{"Vaak":5,"Weet niet":1,"Nooit":9,"Soms":7}',
+                     value_labels = vl)
+  pv <- .FAIR_repo_variable_measured(cols)[[1]]
+  expect_equal(names(pv[["metacheck:categoryStatistics"]]), c("Nooit", "Soms", "Vaak", "Weet niet"))
+  expect_equal(pv[["metacheck:answerOrder"]], "the codes of the codebook")
+})
+
 # ── PII / disclosure checks ───────────────────────────────────────────────────
 
 test_that("data_check_pii_values detects value patterns without false positives", {
