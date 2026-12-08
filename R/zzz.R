@@ -10,35 +10,10 @@
 .onLoad <- function(libname, pkgname) {
   op <- options()
 
-  # check available API keys and set default LLM provider
-  api_keys <- c(
-    # most common?
-    ollama = Sys.getenv("OLLAMA_BASE_URL"),
-    groq = Sys.getenv("GROQ_API_KEY"),
-    openai = Sys.getenv("OPENAI_API_KEY"),
-    google_gemini = Sys.getenv("GEMINI_API_KEY"),
-    google_vertex = Sys.getenv("GOOGLE_API_KEY"),
-    # others alphabetically
-    anthropic = Sys.getenv("ANTHROPIC_API_KEY"),
-    cloudflare = Sys.getenv("CLOUDFLARE_API_KEY"),
-    deepseek = Sys.getenv("DEEPSEEK_API_KEY"),
-    huggingface = Sys.getenv("HUGGINGFACE_API_KEY"),
-    mistral = Sys.getenv("MISTRAL_API_KEY"),
-    openrouter = Sys.getenv("OPENROUTER_API_KEY"),
-    perplexity = Sys.getenv("PERPLEXITY_API_KEY"),
-    portkey = Sys.getenv("PORTKEY_API_KEY"),
-    # No API KEYS
-    azure_openai = Sys.getenv("AZURE_OPENAI_ENDPOINT"),
-    databricks = Sys.getenv("DATABRICKS_HOST")
-    # not GITHUB_PAT: the github provider no longer works (models_github() is
-    # defunct), and a GITHUB_PAT set for other tools made it the default (U20)
-  )
-  api_keys <- api_keys[api_keys != ""]
-  if (length(api_keys)) {
-    llm_model <- names(api_keys)[[1]]
-  } else {
-    llm_model <- NULL
-  }
+  # the default LLM provider: that of the first key in the environment
+  vars <- .llm_key_vars()
+  found <- nzchar(Sys.getenv(vars))
+  llm_model <- if (any(found)) names(vars)[which(found)[1]] else NULL
 
   op.pkg <- list(
     metacheck.llm_max_calls = 30L,
@@ -107,4 +82,31 @@
     stripe,
     sep = "\n"
   ) |> packageStartupMessage()
+}
+
+# The environment variables that make an LLM provider the default, in order of
+# preference, named by the provider: .onLoad() takes the first one set.
+.llm_key_vars <- function() {
+  c(
+    # most common?
+    ollama = "OLLAMA_BASE_URL",
+    groq = "GROQ_API_KEY",
+    openai = "OPENAI_API_KEY",
+    google_gemini = "GEMINI_API_KEY",
+    google_vertex = "GOOGLE_API_KEY",
+    # others alphabetically
+    anthropic = "ANTHROPIC_API_KEY",
+    cloudflare = "CLOUDFLARE_API_KEY",
+    deepseek = "DEEPSEEK_API_KEY",
+    huggingface = "HUGGINGFACE_API_KEY",
+    mistral = "MISTRAL_API_KEY",
+    openrouter = "OPENROUTER_API_KEY",
+    perplexity = "PERPLEXITY_API_KEY",
+    portkey = "PORTKEY_API_KEY",
+    # No API KEYS
+    azure_openai = "AZURE_OPENAI_ENDPOINT",
+    databricks = "DATABRICKS_HOST"
+    # not GITHUB_PAT: the github provider no longer works (models_github() is
+    # defunct), and a GITHUB_PAT set for other tools made it the default (U20)
+  )
 }

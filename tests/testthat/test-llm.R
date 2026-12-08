@@ -4,8 +4,9 @@ test_that("llm", {
   expect_no_error(helplist <- help(llm, metacheck))
 
   # the checks of the arguments come before any call, but after the model is
-  # known: a model is set here, as no LLM key may be in the environment
-  withr::local_options(metacheck.llm.model = "groq")
+  # known: some model is set here, as no LLM key may be in the environment
+  # (no call is made, so any name does)
+  withr::local_options(metacheck.llm.model = "provider/model")
   llm_use(TRUE)
 
   expect_error(llm())
@@ -22,7 +23,7 @@ test_that("llm", {
                fixed = TRUE)
 
   llm_use(FALSE)
-  expect_error(llm("hi", "repeat this", model = "groq"),
+  expect_error(llm("hi", "repeat this", model = "provider/model"),
                "llm_use(TRUE)",
                fixed = TRUE)
 
