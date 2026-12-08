@@ -21,7 +21,10 @@
 # the file. Each was checked against the DDI-Lifecycle 3.3 model
 # (https://docs.ddialliance.org/DDI-Lifecycle/3.3/model/):
 #   CaseQuantity         GrossFileStructure: number of cases in the data file
-#   ClassificationLevel  Representation: nominal, ordinal, interval, ratio
+#   ClassificationLevel  Representation: nominal, ordinal, interval, ratio,
+#                        continuous (interval or ratio, not known which)
+#   CategoryStatistic    VariableStatistics: a statistic of one value of a
+#                        variable; here how often the value occurs
 #   MissingValue         Representation: the values that mean "missing"
 #   SummaryStatistic     VariableStatistics: a summary statistic of a variable
 #   CodeList, Concept, QuestionText: the items of those names
@@ -30,6 +33,7 @@
   classificationLevel = "ddi:ClassificationLevel",
   missingValue        = "ddi:MissingValue",
   summaryStatistic    = "ddi:SummaryStatistic",
+  categoryStatistic   = "ddi:CategoryStatistic",
   codeList            = "ddi:CodeList",
   concept             = "ddi:Concept",
   questionText        = "ddi:QuestionText")
@@ -40,6 +44,7 @@
   "metacheck:measurementLevel" = "classificationLevel",
   "metacheck:missingValues"    = "missingValue",
   "metacheck:statistics"       = "summaryStatistic",
+  "metacheck:categoryStatistics" = "categoryStatistic",
   "metacheck:codeList"         = "codeList",
   "metacheck:concept"          = "concept",
   "metacheck:question"         = "questionText")
@@ -83,11 +88,24 @@
   samples <- stats::setNames(cols$sample_values %||% rep(NA_character_, nrow(cols)),
                              paste(src, cols$column_name, sep = "\r"))
   sheets <- .repo_metadata_sheets(cols, path_of)
+  # what data_check says of the table a column is in (see .table_relations()),
+  # which .rocrate_variables() moves from the variables to their file
+  table_fields <- c(table_kind = "metacheck:tableKind", unit_column = "metacheck:unitVariable",
+                    rows_per_unit = "metacheck:rowsPerUnit", unit_evidence = "metacheck:unitEvidence")
+  has_kind <- all(names(table_fields) %in% names(cols))
+  row_of <- stats::setNames(seq_len(nrow(cols)), paste(src, cols$column_name, sep = "\r"))
   both <- lapply(seq_along(vars), function(i) {
     v <- vars[[i]]
     file <- v[["metacheck:sourceFile"]] %||% NA_character_
     # (by the table's own name: two sheets can have a column of one name)
     sample <- samples[paste(file, v$name, sep = "\r")]
+    table <- NULL
+    r <- row_of[paste(file, v$name, sep = "\r")]
+    if (has_kind && !is.na(r)) {
+      table <- lapply(names(table_fields), function(f) cols[[f]][r])
+      names(table) <- table_fields
+      table <- table[!vapply(table, is.na, logical(1))]
+    }
     sheet <- NULL
     s <- match(file, sheets$key)
     if (!is.na(s)) {
@@ -101,9 +119,20 @@
     names(v)[hit] <- .repo_metadata_ddi_rename[names(v)[hit]]
     v[["metacheck:valueLabels"]] <- NULL   # the same labels as codeList, as one text
     v[["metacheck:sourceFile"]] <- NULL
+    # Example values: the distinct ones among the first five values. None
+    # where every value is already listed with its count, and none for an
+    # identifier, free text or a column in which every value differs, whose
+    # values are not copied into the file.
+    private <- identical(v[["metacheck:role"]], "identifier") ||
+      isTRUE(v[["metacheck:shape"]] %in% c("all different", "free text"))
+    if (length(sample) == 1 && !is.na(sample) && nzchar(sample) && !private &&
+        is.null(v[["categoryStatistic"]])) {
+      sample <- paste(unique(strsplit(sample, " | ", fixed = TRUE)[[1]]), collapse = " | ")
+    } else sample <- NA_character_
     list(ddi = c(v,
-      if (length(sample) == 1 && !is.na(sample) && nzchar(sample)) list(`metacheck:sampleValues` = unname(sample)),
+      if (!is.na(sample) && nzchar(sample)) list(`metacheck:sampleValues` = unname(sample)),
       sheet,
+      if (length(table)) list(`metacheck:table` = table),
       list(`metacheck:sourceFile` = file)), psychds = psychds)
   })
   structure(lapply(both, `[[`, "ddi"), psychds = lapply(both, `[[`, "psychds"))
@@ -372,19 +401,20 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
     rel <- list.files(full, recursive = TRUE, all.files = TRUE, no.. = TRUE)
     files <- data.frame(path = rel, size = file.size(file.path(full, rel)),
                         sha256 = step("hashes", .sha256_file(file.path(full, rel))),
-                        type = NA_character_)
+                        type = rep(NA_character_, length(rel)))
   }
   known <- do.call(rbind, lapply(found, `[[`, "known"))
   at <- if (is.data.frame(known)) match(files$path, known$path) else rep(NA_integer_, nrow(files))
   if (is.data.frame(known)) files$type <- ifelse(is.na(known$type[at]), files$type, known$type[at])
-  files$url <- if (is.data.frame(known)) known$url[at] else NA_character_
+  # (rep(): a folder without files has no rows to give one value to)
+  files$url <- if (is.data.frame(known)) known$url[at] else rep(NA_character_, nrow(files))
   no_type <- is.na(files$type)
   if (any(no_type))
     files$type[no_type] <- data_classify_files(basename(files$path[no_type]), file_path = files$path[no_type])
 
   # whether a compact archive holds the file
-  files$stored <- NA
-  files$reason <- NA_character_
+  files$stored <- rep(NA, nrow(files))
+  files$reason <- rep(NA_character_, nrow(files))
   if (is.data.frame(contents) && nrow(contents)) {
     form <- contents$form %||% rep(NA_character_, nrow(contents))
     files$stored <- contents$keep & !(form %in% "unreadable")

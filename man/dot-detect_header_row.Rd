@@ -16,6 +16,9 @@ length; typically the first \code{max_scan + 1} rows of a headerless read.}
 a list: \code{header_row} (1-based index of the true header, 1 = already
 correct / no offset), \code{stripped} (character vectors of the metadata rows
 above it), and \code{improved} (body type-consistency gained by the promotion).
+When the header is not row 1 also \code{data_row} (the first row of data, more
+than one below the header when rows of labels lie between) and \code{names}
+(the column names put together from more than one row, else \code{NULL}).
 }
 \description{
 Given the first several physical rows of a file (each a character vector, the
@@ -32,11 +35,29 @@ numeric (see \code{.numeric_col_fraction()}). Strong when the data are numeric
 near-empty spacer row is not a header (see \code{.is_junk_above_header()}). This
 carries the cases where the numeric jump is weak -- e.g. the CDA banner row
 of \code{CDA} x 110 sitting above a header that only relabels 3 of 113 columns.
+\item \strong{Titles.} A row with one filled cell in a table of three or more
+columns, or an empty row, is not a header whatever is below it. So the
+header of a table of text (a list of screened papers, a codebook) is
+found below its title too, when it holds no number and names as many
+columns as any row below it fills.
 }
 
 The header is the SMALLEST \code{h} such that every row above \code{h} is junk, the body
 below \code{h} is type-consistent, and promoting \code{h} does not make the typing worse.
 When no leading row is junk, the header is row 1 (already correct).
+
+A header of two rows -- group labels over merged cells, and below them names
+that repeat in each group ("M", "SD", "M", "SD") -- is read as one: the
+header is the row of names, and the group label is put before each name
+that occurs more than once ("Easy: M", "Hard: M"). A row of labels between
+the header and the data (question texts, units) is left out of the data.
+
+On 806 tables of 120 preprints not used to write these rules, the header
+moved in 26 tables of 6 preprints, each time to the row of the names;
+before, all 26 were read with the title as the first column's name. (On
+729 tables of 100 other preprints it moved in 14, of which 2 wrongly: the
+first line of a block of notes, after which the rule that a header names
+every column a row below it fills was added.)
 }
 \examples{
 rows <- list(c("Exported by lab software", ""), c("id", "rt"),

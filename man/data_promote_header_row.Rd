@@ -18,7 +18,10 @@ supplied it is the authoritative scan window.}
 \value{
 a list with \code{df} (possibly re-headed), \code{promoted} (1-based count of
 metadata rows removed above the header, 0 = unchanged), and \code{stripped}
-(character vectors of those removed rows, for reporting).
+(character vectors of those removed rows, for reporting). When a header was
+promoted also \code{below} (the number of rows of labels left out between the
+header and the data) and \code{composed} (whether the names were put together
+from more than one row).
 }
 \description{
 When a banner / blank / units / repeated-label row sits ABOVE the real header,

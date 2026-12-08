@@ -2859,7 +2859,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         # window (raw_rows). Cheap: a handful of rows only.
         if (!is.null(df) && nrow(df) >= 1) {
           raw <- tryCatch(.utf8_repair_df(.read_delim_fast(
-                   path, sep = sep, header = FALSE, n_rows = 6L)),
+                   path, sep = sep, header = FALSE, n_rows = .header_scan_rows)),
                  error = function(e) NULL)
           if (!is.null(raw) && nrow(raw) >= 2) {
             raw_rows <- lapply(seq_len(nrow(raw)),
@@ -2987,7 +2987,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   # column types natively rather than coercing character back to numeric.
   # Falls back to in-memory promotion if the re-read fails.
   raw <- tryCatch(.utf8_repair_df(as.data.frame(suppressWarnings(
-           read(path, sheet = sheet, col_names = FALSE, n_max = 6L,
+           read(path, sheet = sheet, col_names = FALSE, n_max = .header_scan_rows,
                 col_types = text_types, .name_repair = "minimal")))),
          error = function(e) NULL)
   if (is.null(raw) || nrow(raw) < 2) return(df)
@@ -2996,6 +2996,22 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   prom <- data_promote_header_row(df, raw_rows = raw_rows)
   if (prom$promoted == 0L) return(df)
   k <- prom$promoted
+  # Names put together from two rows (a group label before a repeated name),
+  # or rows of labels between the header and the data: read from the first
+  # row of data, without a header, and give the columns those names. When the
+  # reader returns another number of columns, the table repaired in memory is
+  # used.
+  if (isTRUE(prom$composed) || prom$below > 0L) {
+    skip <- k + 1L + prom$below
+    reread <- tryCatch(suppressWarnings(as.data.frame(
+      read(path, sheet = sheet, skip = skip, col_names = FALSE,
+           n_max = if (is.finite(nmax)) nmax else Inf,
+           .name_repair = "unique_quiet"))),
+      error = function(e) NULL)
+    if (is.null(reread) || ncol(reread) != ncol(prom$df)) return(prom$df)
+    names(reread) <- names(prom$df)
+    return(reread)
+  }
   reread <- tryCatch(suppressWarnings(as.data.frame(
     read(path, sheet = sheet, skip = k,
          n_max = if (is.finite(nmax)) nmax + k else Inf,
@@ -3408,7 +3424,12 @@ data_col_type <- function(col_name, values) {
     "|^(participant|subject|subj|pp|sub)[_\\-]?\\d+$",
     ")"
   )
-  if (grepl(id_pat, col_name, perl = TRUE))
+  # The words of a name are also separated by a space or by a capital letter
+  # after a small letter or digit ("Response ID", "subjID", "workerId"), not
+  # only by _ - or . as the pattern asks: in the 1.36 million variables of
+  # 1,726 studies this adds 538 names in 375 studies, nearly all identifiers.
+  id_name <- gsub("\\s+", "_", gsub("([a-z0-9])([A-Z])", "\\1_\\2", trimws(col_name)))
+  if (grepl(id_pat, col_name, perl = TRUE) || grepl(id_pat, id_name, perl = TRUE))
     return(list(col_type = "id", ambiguous = FALSE, numeric_values = NULL,
                 n_coerced = NA_integer_, is_numeric = FALSE))
 
@@ -3476,18 +3497,179 @@ data_col_type <- function(col_name, values) {
 # per column, and a repository can have tens of thousands of columns).
 .stats_row <- function(...) list2DF(list(...))
 
-#' Summary statistics for a numeric column
+# The most distinct values a column may have for each value to be stored with
+# its frequency (`value_counts`), and the most characters kept of a value.
+# Text values that are ordered answers, told from the values alone. Two
+# kinds, each needing at least three values apart from the neutral ones
+# ("prefer not to say", "other", "n/a"):
+#
+# * ranges of numbers ("26-30", "65+", ">50", "$50,000 to $74,999", "less
+#   than 5"): every value is a range or a plain number and at least two are
+#   a range. This needs no list of words, so it holds in any language.
+# * ordered answer words: every value belongs to one series of English
+#   answers (agreement, frequency, intensity, satisfaction, likelihood,
+#   quality, amount).
+#
+# On 91 studies with 6,559 text columns of at most 20 values, the ranges
+# were found in 11 columns of 6 studies (8 of the 9 sets read were right:
+# income and age groups) and the answer words in 40 columns of 2 studies.
+# Ordered answers in other languages, education levels and graded phrases
+# ("slightly good outcome") are not found, and stay nominal.
+.ordered_neutral_re <- paste0(
+  "^(neutral|neither.*|undecided|prefer not to (say|answer)|don.?t know|",
+  "do not know|not sure|unsure|n/?a|none|unknown|other|not applicable|",
+  "no answer|)$")
+.ordered_series_re <- c(
+  agreement    = "\\b(agree|disagree)\\b",
+  frequency    = paste0("\\b(never|rarely|seldom|sometimes|occasionally|often|",
+                        "frequently|usually|always|most of the time|every day|",
+                        "daily|weekly|monthly|yearly|once|twice)\\b"),
+  intensity    = paste0("\\b(not at all|a little|slightly|somewhat|moderately|",
+                        "quite a bit|very much|extremely|a lot|completely)\\b"),
+  satisfaction = "\\b(satisfied|dissatisfied)\\b",
+  likelihood   = "\\b(likely|unlikely)\\b",
+  quality      = "^(very )?(poor|fair|good|bad|excellent)$",
+  amount       = "^(very )?(low|medium|moderate|high)$")
+
+#' Are the distinct text values of a column ordered answers?
 #'
-#' @param x_for_stats a numeric vector (may contain NA)
-#' @param x_raw the raw source column (for n / n_missing / n_unique)
+#' @param u the distinct values of a text column
+#' @returns "ranges of numbers", "ordered answer words" or NA
+#' @noRd
+.col_ordered_text <- function(u) {
+  tryCatch({
+    v <- tolower(trimws(gsub('^"|"$', "", trimws(as.character(u)))))
+    v <- v[!grepl(.ordered_neutral_re, v, perl = TRUE)]
+    if (length(v) < 3) return(NA_character_)
+    # a number, with a currency sign before it or a unit after it
+    num <- "[^\\s\\w.,<>=+-]?\\s?\\d[\\d,.]*\\s?[%k]?"
+    range <- paste0(
+      "^(", num, "\\s?(-|\\p{Pd}|to|bis)\\s?", num,
+      "|", num, "\\s?\\+",
+      "|(<|>|<=|>=|under|over|below|above|less than|more than|fewer than|",
+      "at least|up to|unter|mehr als|weniger als)\\s?", num,
+      "|", num, "\\s?(or|and|oder|und)\\s?(more|less|older|younger|above|",
+      "below|over|under|mehr|weniger)",
+      ")(\\s?[a-z.]+){0,3}$")
+    is_range <- grepl(range, v, perl = TRUE)
+    plain <- grepl(paste0("^", num, "(\\s?[a-z.]+){0,2}$"), v, perl = TRUE)
+    if (sum(is_range) >= 2 && all(is_range | plain)) return("ranges of numbers")
+    # (a number before the answer, "1. Agree", is not part of the answer)
+    w <- sub("^[-0-9]+[.):]?\\s+", "", v)
+    w <- w[!grepl(.ordered_neutral_re, w, perl = TRUE)]
+    if (length(w) < 3) return(NA_character_)
+    for (re in .ordered_series_re)
+      if (all(grepl(re, w, perl = TRUE))) return("ordered answer words")
+    NA_character_
+  }, error = function(e) NA_character_)
+}
+
+# A column name that a reader gave because the file had none: readxl's
+# "...4", data_check's own "col_4", "V4" for a file without a header row, and
+# read.csv's "X" and "X.4".
+.unnamed_col_re <- "^(\\.\\.\\.\\d+|col_\\d+|V\\d+|X(\\.\\d+)?|Unnamed.*|)$"
+# The share of such columns from which a table has no column names.
+.unnamed_table_share <- 0.5
+
+.value_counts_max <- 20L
+.value_counts_nchar <- 40L
+
+# What can be said of a column's values without interpreting them: facts that
+# hold whatever the column measures. `x_raw` is the column, `counts` whether
+# its values may be copied (FALSE for an identifier or free text).
+#   whole          every value that is a number is a whole number (NA: no numbers)
+#   all_different  every value occurs once (and there are at least two)
+#   equal_counts   every value occurs equally often, and more than once
+#   mode, mode_n   the most frequent value and how often it occurs
+#   value_counts   each value with its frequency, as JSON ("{\"1\":12,\"2\":30}"),
+#                  when there are at most .value_counts_max distinct values that
+#                  are not all different (DDI: category statistics, frequency)
+.col_value_facts <- function(x_raw, counts = TRUE, x_for_stats = NULL) {
+  none <- list(whole = NA, all_different = NA, equal_counts = NA,
+               mode = NA_character_, mode_n = NA_integer_,
+               value_counts = NA_character_, ordered_text = NA_character_)
+  if (is.null(x_raw) || !is.null(dim(x_raw)) || !is.atomic(x_raw)) return(none)
+  x <- x_raw[!is.na(x_raw)]
+  n <- length(x)
+  if (n == 0) return(structure(none, n_unique = 0L))
+  u <- unique(x)
+  k <- length(u)
+  attr(none, "n_unique") <- k   # for data_col_stats(), so it is not found twice
+  # (when every value differs, each occurs once: no need to count them)
+  cnt <- if (k == n) rep(1L, k) else tabulate(match(x, u), k)
+  # the values as numbers: the column itself, or what data_check read as
+  # numbers (`x_for_stats`); text that is not numbers is not parsed again
+  num <- if (.plain_number(x)) x else if (is.null(x_for_stats)) numeric(0) else
+    suppressWarnings(as.numeric(x_for_stats))
+  num <- num[!is.na(num) & is.finite(num)]
+  out <- none
+  out$whole <- if (length(num)) all(num == floor(num)) else NA
+  out$all_different <- k == n && n > 1
+  out$equal_counts <- k > 1 && cnt[1] > 1 && all(cnt == cnt[1])
+  # the values of an identifier, of a column in which every value differs and
+  # of free text are not copied (a plain number is never that long, and is not
+  # turned into text to find out: see .plain_number())
+  if (!isTRUE(counts) || out$all_different ||
+      (!.plain_number(x) && .median_nchar(x) > .value_counts_nchar)) return(out)
+  top <- which.max(cnt)
+  out$mode <- substr(as.character(u[top]), 1, .value_counts_nchar)
+  out$mode_n <- cnt[top]
+  if (k > .value_counts_max) return(out)
+  # text values that are ordered answers (see .col_ordered_text())
+  if (!.plain_number(x) && k >= 3) out$ordered_text <- .col_ordered_text(u)
+  # numbers in ascending order, other values from the most to the least frequent
+  ord <- if (length(num) == n && k > 1) order(.parse_comma_numeric(u)) else order(-cnt)
+  key <- substr(as.character(u[ord]), 1, .value_counts_nchar)
+  key[!nzchar(key)] <- "(blank)"   # a JSON object needs a name for each value
+  cnt <- cnt[ord]
+  # values that are the same once shortened are counted together
+  if (anyDuplicated(key)) {
+    cnt <- as.integer(tapply(cnt, factor(key, levels = unique(key)), sum))
+    key <- unique(key)
+  }
+  out$value_counts <- tryCatch(
+    as.character(jsonlite::toJSON(stats::setNames(as.list(cnt), key), auto_unbox = TRUE)),
+    error = function(e) NA_character_)
+  out
+}
+
+#' Summary statistics for a column
 #'
-#' @returns a one-row data.frame of statistics.
+#' The counts and the facts about the values are given for every column; the
+#' numeric statistics only when `x_for_stats` holds numbers.
+#'
+#' @param x_for_stats a numeric vector (may contain NA), or NULL for a column
+#'   that is not numeric
+#' @param x_raw the raw source column (for n / n_missing / n_unique and the
+#'   facts about its values)
+#' @param counts whether the column's values may be copied into the result
+#'   (`mode`, `value_counts`); FALSE for an identifier or free text
+#'
+#' @returns a one-row data.frame of statistics: `n`, `n_missing`, `n_unique`,
+#'   the numeric statistics, and the facts `whole` (only whole numbers),
+#'   `all_different` (every value occurs once), `equal_counts` (every value
+#'   occurs equally often), `mode` and `mode_n` (the most frequent value and
+#'   its frequency) and `value_counts` (each value with its frequency, as
+#'   JSON, for a column with at most 20 distinct values).
 #' @export
 #' @keywords internal
 #' @examples
 #' x <- c(1, 2, NA, 4)
 #' data_col_stats(x, x)
-data_col_stats <- function(x_for_stats, x_raw) {
+#' data_col_stats(NULL, c("yes", "no", "yes"))$value_counts
+data_col_stats <- function(x_for_stats, x_raw, counts = TRUE) {
+  facts <- .col_value_facts(x_raw, counts, x_for_stats)
+  # (the distinct values are found once, by .col_value_facts())
+  out <- .data_col_numbers(x_for_stats, x_raw, attr(facts, "n_unique"))
+  attr(facts, "n_unique") <- NULL
+  # (adding the facts as columns of the one row; cbind() of two data frames
+  # for every column of every file took a measurable part of a run)
+  out[names(facts)] <- facts
+  out
+}
+
+# The counts and numeric statistics of data_col_stats().
+.data_col_numbers <- function(x_for_stats, x_raw, n_unique = NULL) {
   # A column is not always a vector. `jsonlite` turns a nested API response into
   # a data frame whose columns are THEMSELVES data frames (or matrices, or
   # lists) -- common in .RData/.rds files holding a saved API result. For those,
@@ -3510,7 +3692,7 @@ data_col_stats <- function(x_for_stats, x_raw) {
     ))
   }
 
-  n_unique_val <- length(unique(x_raw[!is.na(x_raw)]))
+  n_unique_val <- if (is.null(n_unique)) length(unique(x_raw[!is.na(x_raw)])) else n_unique
   empty_stats <- function(n, n_miss) .stats_row(
     n = n, n_missing = n_miss, n_unique = n_unique_val,
     mean = NA_real_, sd = NA_real_, se = NA_real_, median = NA_real_,
@@ -7196,8 +7378,10 @@ data_check_demographic <- function(col_name, x) {
 #
 #   representation     numeric | text | datetime | code | empty
 #                      (how the value is stored/represented)
-#   measurement_level  nominal | ordinal | interval | ratio | NA
-#                      (Stevens level; DDI @classificationLevel)
+#   measurement_level  nominal | ordinal | interval | ratio | continuous | NA
+#                      (DDI @classificationLevel; "continuous" is interval
+#                      or ratio, not known which; data_check stores NA as
+#                      "unknown", see .col_shape_level())
 #   concept            reaction_time | accuracy | age | gender | race | likert |
 #                      condition | id | date | timestamp | NA
 #                      (what the column measures; DDI Variable->Concept)
@@ -7435,12 +7619,12 @@ data_col_concept <- function(col_name, x) {
     empty       = c(rep = "empty",    lvl = NA_character_),
     constant    = c(rep = NA_character_, lvl = NA_character_),  # rep unknown w/o values
     binary      = c(rep = NA_character_, lvl = "nominal"),
-    date        = c(rep = "datetime", lvl = NA_character_),
+    date        = c(rep = "datetime", lvl = "interval"),
     text        = c(rep = "text",     lvl = NA_character_),
     id          = c(rep = "text",     lvl = "nominal"),
-    continuous                    = c(rep = "numeric", lvl = "ratio"),
-    continuous_comma_decimal      = c(rep = "numeric", lvl = "ratio"),
-    continuous_outliers_excluded  = c(rep = "numeric", lvl = "ratio"),
+    continuous                    = c(rep = "numeric", lvl = "continuous"),
+    continuous_comma_decimal      = c(rep = "numeric", lvl = "continuous"),
+    continuous_outliers_excluded  = c(rep = "numeric", lvl = "continuous"),
     c(rep = NA_character_, lvl = NA_character_)
   )
 }
@@ -7593,10 +7777,12 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
     # Median RT above ~100 is almost certainly milliseconds; below, seconds.
     unit <- if (length(num) > 0 && stats::median(num) >= 100) "milliseconds"
             else if (length(num) > 0) "seconds" else NA_character_
-    if (is.na(measurement_level)) measurement_level <- "ratio"
+    if (is.na(measurement_level) || identical(measurement_level, "continuous"))
+      measurement_level <- "ratio"
   } else if (identical(concept, "age")) {
     unit <- "years"
-    if (is.na(measurement_level)) measurement_level <- "ratio"
+    if (is.na(measurement_level) || identical(measurement_level, "continuous"))
+      measurement_level <- "ratio"
   }
 
   # parse_note: the representation quirk the old fake col_types encoded.
@@ -7616,8 +7802,372 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
     numeric_values = prim$numeric_values,
     n_coerced      = prim$n_coerced,
     is_numeric     = prim$is_numeric,
-    ambiguous      = prim$ambiguous
+    ambiguous      = prim$ambiguous,
+    # long text (data_col_type()'s "text"), for the column's shape
+    free_text      = identical(ct, "text")
   )
+}
+
+# The fewest values a column needs for its shape to be told: with fewer, two
+# distinct values or a narrow range say little about the values it can take.
+.shape_min_values <- 30L
+# The fewest times each value must occur for a column in which every value
+# occurs equally often to count as set by the design.
+.design_min_each <- 4L
+# The fewest neighbouring columns with the same range that count as rating items.
+.scale_run_min <- 4L
+
+#' The shape of each column's values, and the level and role that follow
+#'
+#' Called by data_check on its table of columns, after the statistics of
+#' data_col_stats() are known. Three things are kept apart by how certain
+#' they are:
+#'
+#' * `shape` is derived mechanically from the facts about the values (stored
+#'   as number, text or date; distinct values; whole numbers; lowest and
+#'   highest value), so it holds whatever the column measures: "empty",
+#'   "constant", "date or time", "too few values" (fewer than 30), "all
+#'   different", "free text", "two values", "few categories" and "many
+#'   categories" (text with at most, or more than, 20 distinct values), "few
+#'   whole numbers" (at most 20 distinct), "signed numbers" (some below zero),
+#'   "whole numbers", "zero to one" and "non-negative numbers".
+#' * `measurement_level` is an interpretation, set only as far as the
+#'   evidence goes: the weakest level it supports, with the names of
+#'   DDI-Lifecycle 3.3 ("continuous": interval or ratio, not known which),
+#'   "empty" and "constant" for a column without values or with one value, and
+#'   "unknown" where the values do not decide (a few whole numbers can be a
+#'   rating, category codes or a count). A few whole numbers are "ordinal"
+#'   when they are rating items: numbered items of one name stem
+#'   (.detect_scale_blocks()) or a run of neighbouring columns with the same
+#'   range. `level_source` names the evidence.
+#' * `role` gains two values: "design" for a column in which every value
+#'   occurs equally often (at least 4 times: a condition, block, trial or
+#'   item set by the design, not measured), and "identifier" for a column in
+#'   which every value differs (text, or whole numbers without gaps).
+#'
+#' @param cols data_check's table of columns, with the columns of
+#'   data_col_facets() and data_col_stats()
+#' @returns `cols` with `shape` and `level_source` added and
+#'   `measurement_level`, `role` and `concept` completed; no level is NA
+#' @noRd
+.col_shape_level <- function(cols) {
+  if (!is.data.frame(cols) || !nrow(cols)) return(cols)
+  col <- function(name, default) if (name %in% names(cols)) cols[[name]] else rep(default, nrow(cols))
+  n <- col("n", NA_integer_)
+  k <- col("n_unique", NA_integer_)
+  lo <- col("min", NA_real_)
+  hi <- col("max", NA_real_)
+  whole <- col("whole", NA) %in% TRUE
+  all_diff <- col("all_different", NA) %in% TRUE
+  free <- col("free_text", FALSE) %in% TRUE
+  number <- cols$representation %in% "numeric" & !is.na(lo)
+
+  # shape: the first rule that holds
+  shape <- rep(NA_character_, nrow(cols))
+  set <- function(when, value) {
+    shape[is.na(shape) & when %in% TRUE] <<- value
+  }
+  set(col("quality", NA_character_) %in% "empty" | n %in% 0L, "empty")
+  set(k == 1, "constant")
+  set(cols$representation %in% "datetime", "date or time")
+  set(n < .shape_min_values, "too few values")
+  # every value differs: text, or whole numbers without gaps (a row or
+  # participant number; other whole numbers that all differ can be a
+  # measure, such as a reaction time in milliseconds)
+  set(all_diff & !free & (!number | (whole & hi - lo + 1 == n)), "all different")
+  set(free, "free text")
+  set(k == 2, "two values")
+  set(!number & k <= .value_counts_max, "few categories")
+  set(!number, "many categories")
+  set(number & whole & k <= .value_counts_max, "few whole numbers")
+  set(number & lo < 0, "signed numbers")
+  set(number & whole, "whole numbers")
+  set(number & hi <= 1, "zero to one")
+  set(number, "non-negative numbers")
+  shape[is.na(shape)] <- "unknown"
+  cols$shape <- shape
+
+  # role: set by the design, or an identifier, when no rule gave another role
+  measure <- cols$role %in% "measure" | is.na(cols$role)
+  design <- measure & col("equal_counts", NA) %in% TRUE &
+    !is.na(k) & k >= 2 & n / k >= .design_min_each & shape != "free text"
+  identifier <- measure & shape == "all different"
+  cols$role[design] <- "design"
+  cols$role[identifier] <- "identifier"
+  if ("concept" %in% names(cols)) cols$concept[identifier & is.na(cols$concept)] <- "id"
+
+  # Rating items by their place in the table: a run of at least
+  # .scale_run_min neighbouring columns of a few whole numbers that all have
+  # the same lowest (0 or 1) and highest value (at most 10 higher). The
+  # numbered items of one name stem are found by .detect_scale_blocks(); this
+  # finds the items that are named by their content ("good", "moral",
+  # "predictable"). On 100 studies not used to write the rule it found 1,777
+  # such columns in 23 studies, and 32 of 34 runs read were rating items.
+  item <- shape == "few whole numbers" & lo %in% c(0, 1) & hi - lo <= 10 &
+    k >= 3 & !design
+  # (the same walk along neighbouring columns as .detect_scale_blocks(), with
+  # the table and the range as what neighbours must share instead of the name)
+  key <- ifelse(item %in% TRUE, paste(col("source_file", ""), col("sheet", ""),
+                                      lo, hi, sep = "|"), NA_character_)
+  in_run <- seq_len(nrow(cols)) %in%
+    unlist(.item_runs(key, .scale_run_min), use.names = FALSE)
+
+  # level: an identifier names things; what no rule decided is unknown
+  level <- cols$measurement_level
+  level[identifier] <- "nominal"
+  # what .table_relations() found: a score of items is a measure on a scale
+  # of numbers, and codes that pair with a text column are categories
+  is_score <- !is.na(col("score_of", NA_character_)) & !identifier
+  is_paired <- !is.na(col("labels_from", NA_character_)) & !identifier & !is_score &
+    (is.na(level) | !level %in% c("ordinal", "interval", "ratio"))
+  level[is_score] <- "continuous"
+  level[is_paired] <- "nominal"
+  if ("concept" %in% names(cols)) cols$concept[is_score & is.na(cols$concept)] <- "scale_score"
+  by_run <- in_run & is.na(level)
+  level[by_run] <- "ordinal"
+  # text values that are ordered answers (ranges of numbers, answer words)
+  ordered <- col("ordered_text", NA_character_)
+  is_ordered <- !is.na(ordered) & !identifier & cols$representation %in% "text" &
+    (is.na(level) | level %in% "nominal")
+  level[is_ordered] <- "ordinal"
+  if ("concept" %in% names(cols)) cols$concept[by_run & is.na(cols$concept)] <- "likert"
+  level[is.na(level)] <- "unknown"
+  # A column without values, or with one value, has no level to tell: it is
+  # named for what it is. (DDI-Lifecycle 3.3 and DDI-Codebook 2.5 have no
+  # term for either; the two names are metacheck's own.)
+  level[shape == "empty"] <- "empty"
+  level[shape == "constant"] <- "constant"
+  cols$measurement_level <- level
+  concept <- col("concept", NA_character_)
+  cols$level_source <- ifelse(
+    level %in% c("unknown", "empty", "constant"), "none", ifelse(
+    is_score, "equals the mean or sum of items", ifelse(
+    is_paired, "pairs one to one with a text column", ifelse(
+    level == "interval", "stored as a date", ifelse(
+    level == "ratio", "concept", ifelse(
+    by_run, "neighbouring columns with the same range", ifelse(
+    is_ordered, ordered, ifelse(
+    level == "ordinal", "numbered items with the same range", ifelse(
+    level == "continuous", "numbers with decimals or many values", ifelse(
+    cols$role %in% "identifier", "identifier", ifelse(
+    concept %in% c("gender", "race", "accuracy", "condition"), "concept", ifelse(
+    k %in% 2L, "two values", "text"))))))))))))
+  cols
+}
+
+# The fewest values a number column and a text column must share for a
+# one-to-one pairing to count: two columns of two values each pair by
+# coincidence (4 of 12 pairs read in 80 studies).
+.pair_min_values <- 3L
+# How far a column may differ from the mean or sum of a block of items (a
+# score rounded to two decimals), in what share of the rows, to be its score.
+.score_tolerance <- 0.006
+.score_min_share <- 0.95
+# The share of distinct values from which an identifier counts as different
+# in every row (a few rows entered twice do not make several rows per unit).
+.unit_distinct_share <- 0.95
+
+#' What the columns of one table say about each other
+#'
+#' Three relations between the columns of a table, each of which needs the
+#' whole table and only the table:
+#'
+#' * a column of a few whole numbers that pairs one to one with a text column
+#'   (`CondNR` 1 to 6 with `Condition`) holds the codes of categories: the
+#'   text column is `labels_from`, and `paired_labels` gives each code's text
+#'   (JSON). At least 3 values, and 30 rows with both.
+#' * a column that equals the mean or the sum of a block of items
+#'   (.detect_scale_blocks()) in at least 95% of the rows is that scale's
+#'   score: `score_of` says of which items.
+#' * the unit of the table: the column, recognised as an identifier by its
+#'   name, of which each value stands for one unit (a participant). When an
+#'   identifier differs in every row, the table has "one row per unit". Else,
+#'   when one repeats, the table has "several rows per unit". When more than
+#'   one repeats, all that are needed to tell the rows apart are units
+#'   ("participant + item"), and the table has "one row per combination of
+#'   units" when they tell 95% of the rows apart. A text column of codes (no
+#'   value has a space) that differs in every row comes before a repeating
+#'   identifier. Without an identifier by name, such a text column
+#'   that differs in every row is the unit; numbers that all differ decide
+#'   nothing (a row number, or a measure). A table of fewer than 30 rows is
+#'   "few rows", and one of which half or more of the columns have no name
+#'   ("...4", "col_4", "V4") has "no column names": it has no relations.
+#'
+#' @param df the table
+#' @param cls the list of data_col_facets() results, one per column
+#' @param stats data_col_stats() of the columns, one row per column
+#' @param blocks the item blocks of the table, as .detect_scale_blocks() gives them
+#' @returns a data frame with one row per column: `labels_from`,
+#'   `paired_labels`, `score_of`, and, the same in every row, `table_kind`,
+#'   `unit_column`, `rows_per_unit` and `unit_evidence`
+#' @noRd
+.table_relations <- function(df, cls, stats, blocks = list()) {
+  p <- ncol(df)
+  na <- rep(NA_character_, p)
+  out <- data.frame(labels_from = na, paired_labels = na, score_of = na,
+                    table_kind = rep("unknown", p), unit_column = na,
+                    rows_per_unit = rep(NA_real_, p), unit_evidence = na,
+                    stringsAsFactors = FALSE)
+  if (!p) return(out)
+  # A table of which half or more of the columns have no name of their own
+  # (a file without a header row, a formatted table of results with a title
+  # in its first cell, a header of two rows): nothing is said of its columns,
+  # as "col_3" names no variable. Such tables were found in 13 of 109 studies.
+  if (mean(grepl(.unnamed_col_re, trimws(names(df)), perl = TRUE)) >= .unnamed_table_share) {
+    out$table_kind <- "no column names"
+    return(out)
+  }
+  n_row <- nrow(df)
+  if (n_row < .shape_min_values) {
+    out$table_kind <- "few rows"
+    return(out)
+  }
+  getc <- function(f) vapply(cls, function(c) as.character(c[[f]] %||% NA)[1], character(1))
+  role <- getc("role")
+  rep_ <- getc("representation")
+  free <- vapply(cls, function(c) isTRUE(c$free_text), logical(1))
+  n <- stats$n
+  k <- stats$n_unique
+  plain <- vapply(df, .plain_number, logical(1))
+  whole <- stats$whole %in% TRUE
+  nm <- names(df)
+
+  # 1. a number column that pairs one to one with a text column
+  # (also a column that its name makes an identifier, "cond_nr" or "CondNR":
+  # with a label for each value it holds codes, and is not the table's unit)
+  num_c <- which(plain & whole & k >= .pair_min_values & k <= .value_counts_max)
+  txt_c <- which(!plain & rep_ %in% "text" & !free & k >= .pair_min_values &
+                   k <= .value_counts_max)
+  for (a in num_c) for (b in txt_c[k[txt_c] == k[a]]) {
+    ok <- !is.na(df[[a]]) & !is.na(df[[b]])
+    if (sum(ok) < .shape_min_values) next
+    x <- df[[a]][ok]
+    y <- as.character(df[[b]][ok])
+    first <- !duplicated(x)
+    ux <- x[first]
+    uy <- y[first]
+    if (length(ux) != k[a] || anyDuplicated(uy) || !all(uy[match(x, ux)] == y)) next
+    o <- order(ux)
+    out$labels_from[a] <- nm[b]
+    out$paired_labels[a] <- tryCatch(as.character(jsonlite::toJSON(
+      stats::setNames(as.list(substr(uy[o], 1, .value_counts_nchar)), ux[o]),
+      auto_unbox = TRUE)), error = function(e) NA_character_)
+    break
+  }
+
+  # 2. a column that is the mean or the sum of a block of items. The first
+  # 50 complete rows are compared first, so a table of many columns and rows
+  # is gone through whole only for the few columns that can be a score.
+  cand <- which(plain & !is.na(k) & k >= 3)
+  for (b in blocks) {
+    if (!length(cand) || !all(plain[b])) next
+    items <- as.matrix(df[b])
+    rows <- which(stats::complete.cases(items))
+    if (length(rows) < 20) next
+    head <- rows[seq_len(min(50, length(rows)))]
+    for (how in c("mean", "sum")) {
+      target <- if (how == "mean") rowMeans(items[rows, , drop = FALSE]) else
+        rowSums(items[rows, , drop = FALSE])
+      close_to <- function(x, t) {
+        ok <- !is.na(x)
+        sum(ok) >= 10 && mean(abs(x[ok] - t[ok]) <= .score_tolerance) >= .score_min_share
+      }
+      for (j in setdiff(cand, b)) {
+        if (!is.na(out$score_of[j]) || !close_to(df[[j]][head], target[seq_along(head)])) next
+        x <- df[[j]][rows]
+        if (sum(!is.na(x)) < 20 || !close_to(x, target) ||
+            !isTRUE(stats::sd(x, na.rm = TRUE) > 0)) next
+        out$score_of[j] <- sprintf("%s of %d items: %s to %s", how, length(b),
+                                   nm[b[1]], nm[b[length(b)]])
+      }
+    }
+  }
+
+  # 3. the unit of the table
+  # An identifier by its name that differs in every row is the unit, also
+  # when another such column repeats (a code of few values, "pol_id",
+  # "CounterbalancingNr": of 20 tables read in 36 studies, the 4 with the
+  # wrong unit all had one that differs in every row).
+  named <- role %in% "identifier" & !is.na(k) & k >= 2 & !is.na(n) & n > 0 &
+    is.na(out$labels_from)
+  # (a column of two values is no unit, whatever its name: "yes_no")
+  repeats <- which(named & k >= 3 & k < .unit_distinct_share * n)
+  # Without a name to go by, only a text column that differs in every row
+  # is taken as the unit. Numbers that all differ are a row number or a
+  # measure (a reaction time in milliseconds was taken as the unit in 2 of
+  # 18 tables read when whole numbers counted too).
+  differs <- which(stats$all_different %in% TRUE & !free & !plain & rep_ %in% "text")
+  # Such a column identifies the rows also when an identifier repeats, if its
+  # values are codes and not content: no value has a space, it is not a
+  # timestamp, and at least half of the rows have a value. In 3 of 26 tables
+  # read, a row was a participant ("label") within a group whose identifier
+  # repeats, or a reference ("Covidence #") with a number most rows lack.
+  # (Without a repeating identifier a name with spaces is a unit too: the
+  # name of a picture, the wording of an item.)
+  codes <- differs[!role[differs] %in% "timestamp" & n[differs] >= n_row / 2]
+  codes <- codes[vapply(codes, function(i)
+    !any(grepl("[[:space:]]", as.character(df[[i]]))), logical(1))]
+  if (length(repeats) && !length(codes) &&
+      !any(named & k >= .unit_distinct_share * n & n >= n_row / 2)) {
+    # One repeating identifier is the unit. With more than one, none is
+    # chosen over the others: in a table in which every participant answers
+    # every item, a row is told apart by the two together, and both are units.
+    # (Choosing the identifier within which the most columns keep one value
+    # named the item instead of the participant in 5 of 22 tables read.) The
+    # identifiers are added one at a time, the one with the most values first
+    # and then the one that tells the most further rows apart, until they tell
+    # 95% of the rows apart or the next adds less than 5%; three at most.
+    code <- function(i) {
+      v <- match(df[[i]], unique(df[[i]]))
+      v[is.na(v)] <- 0L
+      v
+    }
+    join <- function(g, v) {
+      key <- g * (max(v) + 1) + v
+      match(key, unique(key))
+    }
+    ord <- repeats[order(-k[repeats])]
+    u <- ord[1]
+    g <- code(u)
+    n_g <- length(unique(g))
+    while (length(u) < 3L && n_g < .unit_distinct_share * n_row) {
+      rest <- setdiff(ord, u)
+      if (!length(rest)) break
+      told <- vapply(rest, function(i) length(unique(join(g, code(i)))), numeric(1))
+      if (max(told) < 1.05 * n_g) break
+      best <- rest[which.max(told)]
+      g <- join(g, code(best))
+      n_g <- max(told)
+      u <- c(u, best)
+    }
+    u <- sort(u)
+    out$unit_column <- paste(nm[u], collapse = " + ")
+    if (length(u) == 1L) {
+      out$table_kind <- "several rows per unit"
+      out$rows_per_unit <- round(n[u] / k[u], 1)
+      out$unit_evidence <- "identifier by its name"
+    } else {
+      out$table_kind <- if (n_g >= .unit_distinct_share * n_row)
+        "one row per combination of units" else "several rows per unit"
+      out$rows_per_unit <- round(n_row / n_g, 1)
+      out$unit_evidence <- sprintf(
+        "identifiers by their names; together they tell %d%% of the rows apart",
+        as.integer(floor(100 * n_g / n_row)))
+    }
+    return(out)
+  }
+  # (an identifier by its name with a value in at least half of the rows
+  # first, then the text column, then an identifier most rows lack)
+  by_name <- which(named & k >= .unit_distinct_share * n)
+  by_name <- by_name[order(n[by_name] < n_row / 2)]
+  u <- c(by_name[n[by_name] >= n_row / 2], if (length(repeats)) codes else differs, by_name)[1]
+  if (!is.na(u)) {
+    out$table_kind <- "one row per unit"
+    out$unit_column <- nm[u]
+    out$rows_per_unit <- 1
+    out$unit_evidence <- if (u %in% by_name) "identifier by its name" else "every value differs"
+  }
+  out
 }
 
 # Thresholds for the "is this a usable rectangular dataset?" test below. Named
@@ -7929,6 +8479,11 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
 # spread across blank-header columns, and the wide time series was mistaken for an
 # 80-item psychometric scale.
 
+# The rows at the top of a file that are read without a header to find the
+# header in: up to four rows above it, the header, rows of labels below it,
+# and enough rows of data to tell whether the columns hold numbers.
+.header_scan_rows <- 10L
+
 # Coerce to numeric without erroring on invalid UTF-8 bytes. data_read_head()
 # repairs UTF-8 before calling the promotion, but the helper stays self-defensive
 # so it cannot error a whole read when handed unrepaired text.
@@ -8049,9 +8604,28 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
 #'     carries the cases where the numeric jump is weak -- e.g. the CDA banner row
 #'     of `CDA` x 110 sitting above a header that only relabels 3 of 113 columns.
 #'
+#'  3. **Titles.** A row with one filled cell in a table of three or more
+#'     columns, or an empty row, is not a header whatever is below it. So the
+#'     header of a table of text (a list of screened papers, a codebook) is
+#'     found below its title too, when it holds no number and names as many
+#'     columns as any row below it fills.
+#'
 #' The header is the SMALLEST `h` such that every row above `h` is junk, the body
 #' below `h` is type-consistent, and promoting `h` does not make the typing worse.
 #' When no leading row is junk, the header is row 1 (already correct).
+#'
+#' A header of two rows -- group labels over merged cells, and below them names
+#' that repeat in each group ("M", "SD", "M", "SD") -- is read as one: the
+#' header is the row of names, and the group label is put before each name
+#' that occurs more than once ("Easy: M", "Hard: M"). A row of labels between
+#' the header and the data (question texts, units) is left out of the data.
+#'
+#' On 806 tables of 120 preprints not used to write these rules, the header
+#' moved in 26 tables of 6 preprints, each time to the row of the names;
+#' before, all 26 were read with the title as the first column's name. (On
+#' 729 tables of 100 other preprints it moved in 14, of which 2 wrongly: the
+#' first line of a block of notes, after which the rule that a header names
+#' every column a row below it fills was added.)
 #'
 #' @param rows a list of character vectors (one per physical row), all the same
 #'   length; typically the first `max_scan + 1` rows of a headerless read.
@@ -8060,6 +8634,9 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
 #' @returns a list: `header_row` (1-based index of the true header, 1 = already
 #'   correct / no offset), `stripped` (character vectors of the metadata rows
 #'   above it), and `improved` (body type-consistency gained by the promotion).
+#'   When the header is not row 1 also `data_row` (the first row of data, more
+#'   than one below the header when rows of labels lie between) and `names`
+#'   (the column names put together from more than one row, else `NULL`).
 #' @export
 #' @keywords internal
 #' @examples
@@ -8067,10 +8644,11 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
 #'              c("1", "512"), c("2", "640"), c("3", "498"))
 #' .detect_header_row(rows)$header_row
 .detect_header_row <- function(rows, max_scan = 4L) {
+  none <- list(header_row = 1L, stripped = list(), improved = 0)
   n <- length(rows)
-  if (n < 2) return(list(header_row = 1L, stripped = list(), improved = 0))
+  if (n < 2) return(none)
   ncols <- length(rows[[1]])
-  if (ncols < 2) return(list(header_row = 1L, stripped = list(), improved = 0))
+  if (ncols < 2) return(none)
 
   as_df <- function(rs) {
     m <- do.call(rbind, lapply(rs, function(r) {
@@ -8087,45 +8665,147 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
     .numeric_col_fraction(as_df(body))
   }, numeric(1))
 
-  # Walk down from the top: strip a leading row only while it is junk, judged
-  # against the body that would remain if the NEXT row were the header. Stop at
-  # the first non-junk row -- that is the true header.
+  # the cells of a row as text ("" for an empty cell)
+  cells <- function(r) {
+    v <- trimws(as.character(rows[[r]]))
+    length(v) <- ncols
+    v[is.na(v)] <- ""
+    v
+  }
+  n_filled <- vapply(seq_len(n), function(r) sum(nzchar(cells(r))), numeric(1))
+  # The real variable NAMES of a row -- non-empty, non-numeric, non-placeholder
+  # tokens -- and its cells that are numbers. A token is textual (a real name)
+  # only when it does NOT parse as a number. `.as_num_safe("NaN")` returns NaN
+  # -- itself NA under is.na() -- so a numeric NaN cell must not be mistaken
+  # for text; the NA-like filter drops it.
+  na_like <- c("NA", "NAN", "NULL", "N/A", "INF", "-INF", ".")
+  text_names <- function(r) {
+    v <- cells(r)
+    v <- v[nzchar(v) & !toupper(v) %in% na_like & !.is_placeholder_name(v)]
+    num <- .as_num_safe(v)
+    v[is.na(num) & !is.nan(num)]
+  }
+  n_numbers <- function(r) {
+    v <- cells(r)
+    sum(!is.na(.as_num_safe(v[nzchar(v)])))
+  }
+
+  # Walk down from the top: strip a leading row only while it is junk. Stop at
+  # the first non-junk row -- that is the true header. A row is junk when
+  #  - it is a banner, a spacer or a stale header (.is_junk_above_header()),
+  #    judged against the most consistent body that begins further down: a row
+  #    of labels (question texts, units) can sit between the header and the
+  #    data, so the body directly below the next row is not always numbers; or
+  #  - it is empty, or a title: one filled cell in a table of three or more
+  #    columns. No header names one column of three, so this needs no numbers
+  #    below it, and a title above a table of text is found too.
+  # A row of names directly below a row of group labels is the second row of a
+  # two-row header: its names repeat under each group ("M", "SD", "M", "SD"),
+  # which does not make it a banner.
+  is_group <- function(r) n_filled[r] >= 2 && n_filled[r] / ncols <= 0.5 &&
+    length(text_names(r)) == n_filled[r]
+  under_groups <- function(r) {
+    above <- rev(seq_len(r - 1L))
+    above <- above[n_filled[above] > 0]
+    length(above) > 0 && is_group(above[1]) && n_filled[r] / ncols > 0.5 &&
+      n_numbers(r) == 0 && length(text_names(r)) >= 2L
+  }
   strip <- 0L
-  while (strip < scan_n - 1L &&
-         .is_junk_above_header(rows[[strip + 1L]], body_numeric[strip + 2L])) {
+  while (strip < scan_n - 1L) {
+    r <- strip + 1L
+    later <- suppressWarnings(max(body_numeric[(strip + 2L):scan_n], na.rm = TRUE))
+    title <- n_filled[r] == 0 || (ncols >= 3L && n_filled[r] <= 1)
+    if (!title && (under_groups(r) || !.is_junk_above_header(rows[[r]], later))) break
     strip <- strip + 1L
   }
-  if (strip < 1L)
-    return(list(header_row = 1L, stripped = list(), improved = 0))
+  if (strip < 1L) return(none)
 
   # The row we would PROMOTE must itself look like a header: it needs real
-  # variable NAMES -- non-empty, non-numeric, non-placeholder tokens. A headerless
-  # numeric file (every row is data, e.g. 1|1|3|2 or a column-index row NA|1|2|3)
-  # has no such row, so stripping its first row and using the next (numeric) row as
-  # names would FABRICATE a header. Refuse unless the promoted row is textual.
-  hdr_vals <- trimws(as.character(rows[[strip + 1L]]))
-  hdr_real <- hdr_vals[nzchar(hdr_vals) & !is.na(hdr_vals) &
-                         !toupper(hdr_vals) %in%
-                           c("NA", "NAN", "NULL", "N/A", "INF", "-INF", ".") &
-                         !.is_placeholder_name(hdr_vals)]
-  # A token is textual (a real name) only when it does NOT parse as a number.
-  # `.as_num_safe("NaN")` returns NaN -- itself NA under is.na() -- so a numeric NaN
-  # cell must not be mistaken for text; the NA-like filter above already drops it.
-  num <- .as_num_safe(hdr_real)
-  hdr_text <- hdr_real[is.na(num) & !is.nan(num)]
-  if (length(hdr_text) < 2L)
-    return(list(header_row = 1L, stripped = list(), improved = 0))
+  # variable NAMES. A headerless numeric file (every row is data, e.g. 1|1|3|2
+  # or a column-index row NA|1|2|3) has no such row, so stripping its first row
+  # and using the next (numeric) row as names would FABRICATE a header. Refuse
+  # unless the promoted row is textual.
+  hdr <- strip + 1L
+  if (length(text_names(hdr)) < 2L) {
+    # The names of a two-row header repeat under each group label ("M", "SD",
+    # "M", "SD"), so the walk took the row of names for a banner and went on
+    # to the first row of data. The header is then the last row above the data
+    # that is filled over more than half of the table and holds names only.
+    full <- which(vapply(seq_len(strip), function(r)
+      n_filled[r] / ncols > 0.5 && length(text_names(r)) >= 2L &&
+        n_numbers(r) == 0, logical(1)))
+    if (!length(full) || max(full) < 2L) return(none)
+    hdr <- max(full)
+  }
+  # Above a table of text nothing but the titles shows where the header is, so
+  # the header may not hold a number (a row of data often does), a row must
+  # follow it, and it must name as many columns as any row below it fills (a
+  # header names every column of the table; the first line of a block of notes
+  # does not).
+  only_titles <- all(n_filled[seq_len(hdr - 1L)] == 0 |
+                       (ncols >= 3L & n_filled[seq_len(hdr - 1L)] <= 1))
+  numbers_below <- any(body_numeric[hdr:scan_n] >= 0.3, na.rm = TRUE)
+  if (!numbers_below &&
+      (!only_titles || n_numbers(hdr) > 0 || hdr >= n || n_filled[hdr + 1L] == 0 ||
+         n_filled[hdr] / ncols < 0.5 || n_filled[hdr] < max(n_filled[(hdr + 1L):n])))
+    return(none)
 
   # Only accept if the promotion did not WORSEN typing (it may merely relabel a
   # few columns, as in CDA, so we require >= not >).
   base_numeric <- body_numeric[1]                       # body if row 1 were header
-  new_numeric  <- body_numeric[strip + 1L]              # body below the true header
-  if (is.na(new_numeric) || new_numeric < base_numeric)
-    return(list(header_row = 1L, stripped = list(), improved = 0))
+  new_numeric  <- body_numeric[hdr]                     # body below the true header
+  if (is.na(new_numeric) || new_numeric < base_numeric) return(none)
 
-  list(header_row = strip + 1L,
-       stripped   = rows[seq_len(strip)],
-       improved   = new_numeric - base_numeric)
+  # Rows of labels between the header and the data (question texts, units): a
+  # row without a number that holds text in columns of numbers, so that more
+  # columns hold only numbers below it than from it on. (A row of data whose
+  # numbers are all missing has no text in those columns, and stays.) Such a
+  # row is left out of the data, and names a column the header leaves without
+  # a name.
+  data_row <- hdr + 1L
+  while (data_row <= scan_n && data_row < n && n_filled[data_row] > 0 &&
+         n_numbers(data_row) == 0 &&
+         isTRUE(body_numeric[data_row] > body_numeric[data_row - 1L]))
+    data_row <- data_row + 1L
+  names_row <- cells(hdr)
+  for (r in seq_len(data_row - hdr - 1L) + hdr) {
+    fill <- !nzchar(names_row) & nzchar(cells(r))
+    names_row[fill] <- cells(r)[fill]
+  }
+  # A row of group labels directly above the header (the first row of a
+  # two-row header): two or more labels, over at most half of the columns. A
+  # label stands over the columns up to the next label, as a merged cell does.
+  # It is put before a name that occurs more than once in the header, so that
+  # the columns of the groups can be told apart.
+  above <- rev(seq_len(hdr - 1L))
+  above <- above[n_filled[above] > 0]
+  composed <- data_row > hdr + 1L
+  # A header of more than two rows ("Participant" on the first row, the names
+  # of the measures four rows lower): a column the header leaves without a
+  # name takes the nearest label above it in its own column. A title (a row
+  # with one filled cell) names no column.
+  for (r in above[n_filled[above] >= 2]) {
+    up <- !nzchar(names_row) & nzchar(cells(r))
+    if (any(up)) {
+      names_row[up] <- cells(r)[up]
+      composed <- TRUE
+    }
+  }
+  if (length(above) && is_group(above[1])) {
+    group <- cells(above[1])
+    spread <- group
+    for (j in seq_along(spread)[-1]) if (!nzchar(spread[j])) spread[j] <- spread[j - 1L]
+    twice <- nzchar(names_row) & names_row != group & nzchar(spread) &
+      (duplicated(names_row) | duplicated(names_row, fromLast = TRUE))
+    names_row[twice] <- paste0(spread[twice], ": ", names_row[twice])
+    composed <- composed || any(twice)
+  }
+
+  list(header_row = hdr,
+       stripped   = rows[seq_len(hdr - 1L)],
+       improved   = new_numeric - base_numeric,
+       data_row   = data_row,
+       names      = if (composed) names_row else NULL)
 }
 
 #' Promote a mis-placed header row and drop leading metadata rows
@@ -8152,7 +8832,10 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
 #'
 #' @returns a list with `df` (possibly re-headed), `promoted` (1-based count of
 #'   metadata rows removed above the header, 0 = unchanged), and `stripped`
-#'   (character vectors of those removed rows, for reporting).
+#'   (character vectors of those removed rows, for reporting). When a header was
+#'   promoted also `below` (the number of rows of labels left out between the
+#'   header and the data) and `composed` (whether the names were put together
+#'   from more than one row).
 #' @export
 #' @keywords internal
 #' @examples
@@ -8176,7 +8859,7 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
     # header_row is 1-based over raw_rows; rows above it (header_row - 1) are the
     # reader-swallowed header + any metadata. The new names come from that row.
     hdr <- det$header_row
-    new_names <- as.character(rows[[hdr]])
+    new_names <- det$names %||% as.character(rows[[hdr]])
   } else {
     # Fallback: the reader already consumed a header, so df's row i corresponds to
     # raw row i+1. Prepend the current names as the row-0 header candidate.
@@ -8188,8 +8871,12 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
     if (det$header_row <= 1L)
       return(list(df = df, promoted = 0L, stripped = list()))
     hdr <- det$header_row
-    new_names <- as.character(rows[[hdr]])
+    new_names <- det$names %||% as.character(rows[[hdr]])
   }
+  # the rows of labels between the header and the data are left out too
+  below <- (det$data_row %||% (hdr + 1L)) - hdr - 1L
+  if (hdr + below > nrow(df))
+    return(list(df = df, promoted = 0L, stripped = list()))
 
   n_strip   <- length(det$stripped)
   new_names <- trimws(new_names)
@@ -8203,10 +8890,10 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
     # df was read with the WRONG header, so df row j = raw row j+1. The true
     # header is raw row `hdr`, so keep df rows from (hdr - 1) onward, dropping the
     # header row itself: df rows (hdr) .. end.
-    keep_from <- hdr                      # df index of first true data row
+    keep_from <- hdr + below              # df index of first true data row
     candidate <- df[keep_from:nrow(df), , drop = FALSE]
   } else {
-    candidate <- df[hdr:nrow(df), , drop = FALSE]
+    candidate <- df[(hdr + below):nrow(df), , drop = FALSE]
   }
   if (length(new_names) == ncol(candidate)) names(candidate) <- new_names
   rownames(candidate) <- NULL
@@ -8221,7 +8908,8 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
       candidate[[j]] <- .as_num_safe(v)
   }
 
-  list(df = candidate, promoted = n_strip, stripped = det$stripped)
+  list(df = candidate, promoted = n_strip, stripped = det$stripped,
+       below = below, composed = !is.null(det$names))
 }
 
 # -- Trial-level (paradata) source-format detection ----------------------------
@@ -8575,6 +9263,22 @@ data_check_is_psychopy <- function(df) {
 # be read as a 3-item accuracy battery. A real trial-level battery is long.
 .task_acc_min_items <- 8L
 
+# The runs of neighbouring columns with the same `key`, as a list of integer
+# column-index vectors, one per run of at least `min_items` columns. `key` has
+# one value per column, in the order of the table, and NA for a column that
+# is not an item: an NA, or a change of key, ends a run. The key decides what
+# neighbouring items must share: a name prefix in .detect_item_blocks(), the
+# lowest and highest value in .col_shape_level().
+.item_runs <- function(key, min_items) {
+  if (!length(key)) return(list())
+  run <- cumsum(c(TRUE, key[-1] != key[-length(key)] | is.na(key[-1]) |
+                    is.na(key[-length(key)])))
+  blocks <- split(seq_along(key), run)
+  blocks <- blocks[vapply(blocks, function(b)
+    !is.na(key[b[1]]) && length(b) >= min_items, logical(1))]
+  unname(blocks)
+}
+
 # The runs of adjacent columns that are items by `is_item` and share a name
 # prefix (see .scale_name_prefix()), as a list of integer column-index
 # vectors, one per run of at least `min_items` columns. A column that is not
@@ -8584,13 +9288,7 @@ data_check_is_psychopy <- function(df) {
   if (is.null(df) || !is.data.frame(df) || ncol(df) == 0) return(list())
   ok <- vapply(df, is_item, logical(1))
   # a prefix only for item columns; a run ends where the prefix changes
-  pre <- ifelse(ok, .scale_name_prefix(names(df)), NA_character_)
-  run <- cumsum(c(TRUE, pre[-1] != pre[-length(pre)] | is.na(pre[-1]) |
-                    is.na(pre[-length(pre)])))
-  blocks <- split(seq_along(pre), run)
-  blocks <- blocks[vapply(blocks, function(b)
-    !is.na(pre[b[1]]) && length(b) >= min_items, logical(1))]
-  unname(blocks)
+  .item_runs(ifelse(ok, .scale_name_prefix(names(df)), NA_character_), min_items)
 }
 
 .detect_accuracy_blocks <- function(df, min_items = .task_acc_min_items)

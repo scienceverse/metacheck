@@ -21,7 +21,7 @@
 #' as documentation when the file has another table.
 #' Following DDI, a column is described by orthogonal facets
 #' rather than a single type: `representation` (numeric/text/datetime/code — how
-#' it is stored), `measurement_level` (Stevens: nominal/ordinal/interval/ratio),
+#' it is stored), `measurement_level` (nominal/ordinal/interval/ratio, "continuous" for interval or ratio, "empty", "constant" and "unknown"),
 #' `concept` (what it measures: reaction_time/age/gender/likert/id/…), `role`
 #' (identifier/measure/condition/timestamp), `unit`, and a `quality` state
 #' (ok/empty/constant). Concepts are detected by name+value rules (the demographic
@@ -981,7 +981,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # here, because it needs the whole data frame — a single column cannot
         # tell a rating item from a trial counter. This is what makes a column
         # `likert` in data_col_facets() below.
-        scale_cols <- names(df)[unlist(.detect_scale_blocks(df), use.names = FALSE)]
+        blocks <- .detect_scale_blocks(df)
+        scale_cols <- names(df)[unlist(blocks, use.names = FALSE)]
 
         # Describe each column as orthogonal facets (DDI-style) instead of a single
         # col_type: how it is stored (representation), its measurement level, what
@@ -996,7 +997,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # empty) gives no columns and nothing is sent to the LLM, but the file
         # stays classified as data so data_validate's spreadsheet-formatting
         # checks still check its formatting.
-        list(manifest = FALSE, df = df, cls = cls,
+        list(manifest = FALSE, df = df, cls = cls, blocks = blocks,
              usable = .tabular_usable(cls, df))
       }
 
@@ -1105,7 +1106,13 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         x_for_stats <- c$numeric_values
         if (is.null(x_for_stats) && isTRUE(c$ambiguous) && isTRUE(c$is_numeric))
           x_for_stats <- df[[j]]
-        data_col_stats(x_for_stats, df[[j]])
+        # A number column with one or two distinct values has statistics too
+        # (the mean of a 0/1 column is the proportion of ones); an identifier
+        # has none, and its values are not copied.
+        identifier <- identical(c$role, "identifier")
+        if (is.null(x_for_stats) && !identifier && .plain_number(df[[j]]))
+          x_for_stats <- df[[j]]
+        data_col_stats(x_for_stats, df[[j]], counts = !identifier)
       }))
 
       # (only the five values shown are turned into text, not the whole column)
@@ -1137,6 +1144,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         quality           = getf("quality"),
         parse_note        = getf("parse_note"),
         ambiguous         = vapply(cls, function(c) isTRUE(c$ambiguous), logical(1)),
+        free_text         = vapply(cls, function(c) isTRUE(c$free_text), logical(1)),
         is_numeric        = is_numeric,
         is_qualtrics      = file_is_qualtrics,
         qualtrics_display_order = qualtrics_display_order,
@@ -1144,7 +1152,10 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         utf8_repaired     = utf8_fixed,
         needs_package     = ifelse(names(df) %in% names(s4_conv),
                                    unname(s4_conv[names(df)]), ""),
-        stats_mat
+        stats_mat,
+        # what the columns say about each other: codes that pair with a text
+        # column, scores of item blocks, and the unit of the table
+        .table_relations(df, cls, stats_mat, tables[[tb]]$blocks %||% list())
       )
       }))
     })
@@ -1277,16 +1288,18 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     }
 
     # Rules-only fallbacks for facets the rules could not resolve. Missing
-    # representation → decide from is_numeric; missing measurement level on a
-    # numeric column → ratio (a bare integer count), on a character column →
-    # nominal. Concept legitimately stays NA (not every column has a named one).
+    # representation → decide from is_numeric. The shape of the values, and
+    # the level and role that follow from it, are added by .col_shape_level():
+    # a level no rule decided is "unknown" (it was "ratio" for every number,
+    # which a rating, a category code and a count are not). Concept
+    # legitimately stays NA (not every column has a named one).
     if (!is.null(columns_df) && nrow(columns_df) > 0) {
       rep_na <- is.na(columns_df$representation)
       columns_df$representation[rep_na & columns_df$is_numeric]  <- "numeric"
       columns_df$representation[rep_na & !columns_df$is_numeric] <- "text"
       columns_df$representation[is.na(columns_df$representation)] <- "text"
-      lvl_na <- is.na(columns_df$measurement_level)
-      columns_df$measurement_level[lvl_na & columns_df$representation == "numeric"] <- "ratio"
+      columns_df <- .col_shape_level(columns_df)
+      columns_df$free_text <- NULL
       columns_df$ambiguous <- NULL
       columns_df$is_numeric <- NULL
       columns_df$header_sig <- NULL   # internal dedup key, not part of output

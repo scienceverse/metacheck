@@ -11,6 +11,11 @@
 
 # Representation that receives a numeric statistics block in variableMeasured.
 .FAIR_repo_numeric_reps <- c("numeric")
+# The counts and statistics of a column written into variableMeasured, by
+# their name in data_check's table of columns (see data_col_stats()).
+.FAIR_repo_stat_fields <- c("n", "n_missing", "n_unique", "mode", "mode_n",
+                            "mean", "sd", "se", "median", "p25", "p75", "iqr",
+                            "skewness", "kurtosis")
 # Measurement levels that receive a valuePattern (their distinct values matter).
 .FAIR_repo_categorical_levels <- c("nominal", "ordinal")
 
@@ -65,6 +70,8 @@
         `@type` = "PropertyValue",
         name    = row$column_name,
         description = "Empty column (no observed values in the shared data).",
+        `metacheck:measurementLevel` = "empty",
+        `metacheck:shape` = "empty",
         `metacheck:quality` = "empty",
         `metacheck:sourceFile` = if (has(row$source_file)) src_of(row$source_file))))
     }
@@ -93,17 +100,41 @@
         confidence = if (has(field(row, "scale_confidence"))) row$scale_confidence))
     }
 
+    # Value labels (DDI CodeList), each code with its label.
+    vl_json <- field(row, "value_labels")
+    vl <- .decode_value_labels(if (has(vl_json)) vl_json else NULL)
+
     # Measurement level and concept have no schema.org property (DDI
-    # classificationLevel and Concept); unit is schema.org unitText.
-    if (has(lvl)) pv[["metacheck:measurementLevel"]] <- lvl
+    # classificationLevel and Concept); unit is schema.org unitText. A level
+    # is always written: "unknown" where data_check found no evidence for
+    # one (see .col_shape_level()), with the evidence beside it. Values that
+    # a codebook gives labels are categories, so at least nominal.
+    evidence <- field(row, "level_source")
+    if (!has(lvl)) lvl <- .FAIR_repo_unknown
+    if (identical(lvl, .FAIR_repo_unknown) && length(vl)) {
+      lvl <- "nominal"
+      evidence <- "value labels"
+    }
+    pv[["metacheck:measurementLevel"]] <- lvl
+    if (has(evidence) && !identical(evidence, "none"))
+      pv[["metacheck:levelEvidence"]] <- evidence
+    if (has(field(row, "shape"))) pv[["metacheck:shape"]] <- row$shape
     if (has(field(row, "concept"))) pv[["metacheck:concept"]] <- row$concept
     if (has(field(row, "unit"))) pv[["unitText"]] <- row$unit
     if (has(field(row, "role"))) pv[["metacheck:role"]] <- row$role
     if (has(field(row, "question"))) pv[["metacheck:question"]] <- row$question
 
-    # Value labels (DDI CodeList), each code with its label.
-    vl_json <- field(row, "value_labels")
-    vl <- .decode_value_labels(if (has(vl_json)) vl_json else NULL)
+    # Without labels from a codebook: the text column of the same table that
+    # pairs one to one with this column's codes gives them (data_check's
+    # `labels_from` and `paired_labels`, see .table_relations()).
+    if (!length(vl) && has(field(row, "paired_labels"))) {
+      vl_json <- row$paired_labels
+      vl <- .decode_value_labels(vl_json)
+      if (length(vl) && !has(pv[["metacheck:labelSource"]]))
+        pv[["metacheck:labelSource"]] <- paste("column", row$labels_from)
+    }
+    if (has(field(row, "labels_from"))) pv[["metacheck:labelsFrom"]] <- row$labels_from
+    if (has(field(row, "score_of"))) pv[["metacheck:scoreOf"]] <- row$score_of
     if (length(vl)) {
       pv[["metacheck:valueLabels"]] <- vl_json
       pv[["metacheck:codeList"]] <- unname(lapply(seq_along(vl), function(k)
@@ -117,22 +148,32 @@
     if (identical(rep_, "numeric")) {
       if (has(field(row, "min"))) pv[["minValue"]] <- row$min
       if (has(field(row, "max"))) pv[["maxValue"]] <- row$max
-      stat_fields <- c("n", "n_missing", "mean", "sd", "se", "median",
-                       "p25", "p75", "iqr", "skewness", "kurtosis")
-      stats_ <- lapply(stat_fields, function(f)
-        if (has(field(row, f))) row[[f]] else NULL)
-      names(stats_) <- stat_fields
-      stats_ <- Filter(Negate(is.null), stats_)
-      if (length(stats_)) pv[["metacheck:statistics"]] <- stats_
     }
+    # Every column has its counts (values, missing, distinct, and the most
+    # frequent value where values repeat); a column of numbers also its
+    # numeric statistics. Each is written only where data_check has it.
+    stats_ <- lapply(.FAIR_repo_stat_fields, function(f)
+      if (has(field(row, f))) row[[f]] else NULL)
+    names(stats_) <- .FAIR_repo_stat_fields
+    stats_ <- Filter(Negate(is.null), stats_)
+    if (length(stats_)) pv[["metacheck:statistics"]] <- stats_
 
-    # The distinct values of a categorical text column.
-    if (has(lvl) && lvl %in% .FAIR_repo_categorical_levels &&
-        !identical(rep_, "numeric") && has(field(row, "sample_values"))) {
-      vals <- unique(trimws(strsplit(row$sample_values, "\\|")[[1]]))
-      vals <- vals[nzchar(vals)]
-      if (length(vals)) pv[["valuePattern"]] <- paste(vals, collapse = "|")
-    }
+    # How often each value occurs (DDI CategoryStatistic), for a column with
+    # at most 20 distinct values: data_check's `value_counts`, which leaves
+    # out identifiers, free text and columns in which every value differs.
+    freq <- NULL
+    if (has(field(row, "value_counts")))
+      freq <- tryCatch(jsonlite::fromJSON(row$value_counts, simplifyVector = FALSE),
+                       error = function(e) NULL)
+    if (length(freq)) pv[["metacheck:categoryStatistics"]] <- freq
+
+    # The distinct values of a categorical text column, where they were
+    # counted: then they are all of its values. (The first five values of a
+    # column, used before, are not its set of values, and for an identifier
+    # they copied values that are not to be copied.)
+    if (lvl %in% .FAIR_repo_categorical_levels && !identical(rep_, "numeric") &&
+        length(freq))
+      pv[["valuePattern"]] <- paste(names(freq), collapse = "|")
 
     if (has(rep_)) pv[["metacheck:representation"]] <- rep_
     if (has(row$source_file)) pv[["metacheck:sourceFile"]] <- src_of(row$source_file)

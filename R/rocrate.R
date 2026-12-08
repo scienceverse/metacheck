@@ -55,6 +55,9 @@
 # link to their file by its @id. With `file_ids`, a variable whose file is
 # not among them is left out (a file FAIR_repo() did not copy). Returns the
 # entities (`entities`), their ids (`ids`) and their files' @ids (`file`).
+# The columns of a table without column names (data_check's table_kind "no
+# column names": "col_3" names no variable) are not written as variables;
+# `unnamed` gives, by the file's @id, how many columns such a file has.
 .rocrate_variables <- function(variables, file_ids = NULL) {
   file <- vapply(variables, function(v) .repo_metadata_id(v[["metacheck:sourceFile"]] %||% NA_character_),
                  character(1))
@@ -63,13 +66,21 @@
     variables <- variables[keep]
     file <- file[keep]
   }
+  no_names <- vapply(variables, function(v)
+    identical(v[["metacheck:table"]][["metacheck:tableKind"]], "no column names"), logical(1))
+  unnamed <- table(file[no_names & !is.na(file)])
+  variables <- variables[!no_names]
+  file <- file[!no_names]
   ids <- paste0("#variable-", seq_along(variables))
   entities <- lapply(seq_along(variables), function(i) {
     v <- variables[[i]]
+    v[["metacheck:table"]] <- NULL   # said of the file, see .rocrate_table_fields()
     v[["metacheck:sourceFile"]] <- if (!is.na(file[i])) list(`@id` = file[i])
     c(list(`@id` = ids[i]), v)
   })
-  list(entities = entities, ids = ids, file = file)
+  list(entities = entities, ids = ids, file = file,
+       table = lapply(variables, function(v) v[["metacheck:table"]]),
+       unnamed = unnamed)
 }
 
 # What a data table's File entity says of its rows and variables: `vars` as
@@ -77,10 +88,20 @@
 # table, named by its @id.
 .rocrate_table_fields <- function(id, vars, rows_of) {
   mine <- vars$ids[vars$file %in% id]
-  Filter(Negate(is.null), list(
-    caseQuantity              = if (id %in% names(rows_of)) unname(rows_of[id]),
-    `metacheck:variableCount` = if (length(mine)) length(mine),
-    `metacheck:variables`     = if (length(mine)) .rocrate_ref(mine)))
+  # the kind of table and its unit (data_check's .table_relations()), when
+  # the file is one table: the sheets of a spreadsheet each have their own
+  table <- unique(vars$table[vars$file %in% id])
+  table <- if (length(table) == 1) table[[1]]
+  # a file whose columns have no names: said of the file, with their number
+  if (!length(mine) && id %in% names(vars$unnamed))
+    table <- list(`metacheck:tableKind` = "no column names",
+                  `metacheck:columnCount` = as.integer(vars$unnamed[[id]]))
+  c(Filter(Negate(is.null), list(
+      caseQuantity              = if (id %in% names(rows_of)) unname(rows_of[id]),
+      `metacheck:variableCount` = if (length(mine)) length(mine))),
+    table,
+    Filter(Negate(is.null), list(
+      `metacheck:variables`   = if (length(mine)) .rocrate_ref(mine))))
 }
 
 # The number of rows of each data table, named by its path: the most values

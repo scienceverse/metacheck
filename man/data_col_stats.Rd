@@ -2,23 +2,35 @@
 % Please edit documentation in R/data_check_helpers.R
 \name{data_col_stats}
 \alias{data_col_stats}
-\title{Summary statistics for a numeric column}
+\title{Summary statistics for a column}
 \usage{
-data_col_stats(x_for_stats, x_raw)
+data_col_stats(x_for_stats, x_raw, counts = TRUE)
 }
 \arguments{
-\item{x_for_stats}{a numeric vector (may contain NA)}
+\item{x_for_stats}{a numeric vector (may contain NA), or NULL for a column
+that is not numeric}
 
-\item{x_raw}{the raw source column (for n / n_missing / n_unique)}
+\item{x_raw}{the raw source column (for n / n_missing / n_unique and the
+facts about its values)}
+
+\item{counts}{whether the column's values may be copied into the result
+(\code{mode}, \code{value_counts}); FALSE for an identifier or free text}
 }
 \value{
-a one-row data.frame of statistics.
+a one-row data.frame of statistics: \code{n}, \code{n_missing}, \code{n_unique},
+the numeric statistics, and the facts \code{whole} (only whole numbers),
+\code{all_different} (every value occurs once), \code{equal_counts} (every value
+occurs equally often), \code{mode} and \code{mode_n} (the most frequent value and
+its frequency) and \code{value_counts} (each value with its frequency, as
+JSON, for a column with at most 20 distinct values).
 }
 \description{
-Summary statistics for a numeric column
+The counts and the facts about the values are given for every column; the
+numeric statistics only when \code{x_for_stats} holds numbers.
 }
 \examples{
 x <- c(1, 2, NA, 4)
 data_col_stats(x, x)
+data_col_stats(NULL, c("yes", "no", "yes"))$value_counts
 }
 \keyword{internal}

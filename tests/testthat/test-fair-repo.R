@@ -468,8 +468,10 @@ test_that("the RO-Crate has the paper, authors, CRediT roles and contact, and fe
                  "https://credit.niso.org/contributor-roles/writing-original-draft/"))
   expect_equal(roles[[2]]$roleName, "unknown")
   # unknown only for the licence, Bob's roles, and when and how the data were
-  # collected and processed
+  # collected and processed. The two columns of the file with one row are
+  # "constant", as level and as shape.
   expect_equal(sum(unlist(g) == "unknown"), 5)
+  expect_equal(sum(unlist(g) == "constant"), 4)
   # the language and package the code uses
   expect_true(all(c("#language-r", "#package-r-dplyr") %in% names(by_id)))
   expect_equal(by_id[["#package-r-dplyr"]]$programmingLanguage[["@id"]], "#language-r")
