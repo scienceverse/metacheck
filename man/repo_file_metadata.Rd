@@ -11,7 +11,8 @@ repo_file_metadata(
   contents = NULL,
   paper = NULL,
   psychds = FALSE,
-  quiet = FALSE
+  quiet = FALSE,
+  listing = NULL
 )
 }
 \arguments{
@@ -39,6 +40,16 @@ as \code{\link[=FAIR_repo]{FAIR_repo()}} completes it: what its authors wrote is
 fields and variables they did not give are added.}
 
 \item{quiet}{if \code{FALSE} (default), report what was written}
+
+\item{listing}{the table of files of the repositories the folder was
+downloaded from, if known: \code{repo_check}'s table, or any table with
+\code{file_path} and one or more of \code{repo_url}, \code{file_url} and \code{archive_url}.
+Each file then gets the address it can be downloaded from
+(\code{contentUrl}), the address of its repository (\code{url}) and, when it was
+unpacked from a downloaded archive, the address of that archive
+(\code{metacheck:archiveUrl}). \code{repo_dir} may be the folder of one
+repository or a folder with one folder per repository, as
+\code{\link[=repo_cache_dir]{repo_cache_dir()}} is. Without it, each file gets the address \code{url}.}
 }
 \value{
 the path of the file written, invisibly
