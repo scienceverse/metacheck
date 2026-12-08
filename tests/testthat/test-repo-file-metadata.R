@@ -432,3 +432,68 @@ test_that("ordered text is ordinal, and a table without column names has no vari
   expect_null(dat[["metacheck:variables"]])
   expect_false(any(grepl("^col_", names(v))))
 })
+
+test_that("each file gets the address it can be downloaded from, and its repository's", {
+  # a folder with one folder per repository, as the cache of downloads is:
+  # two files of an OSF project (one in a storage of its own), a file that
+  # was unpacked from an archive of a Zenodo record, and a file that is not
+  # in the list of files
+  osf <- "https://osf.io/abcde/?view_only=0123456789abcdef"
+  zen <- "https://zenodo.org/records/123"
+  arc <- "https://zenodo.org/api/records/123/files/all.zip/content"
+  listing <- data.frame(
+    repo_url = c(osf, osf, zen, zen),
+    file_name = c("survey.csv", "run.R", "all.zip", "inner.csv"),
+    file_path = c("data/survey.csv", "code/run.R", "all.zip", "all.zip/sub/inner.csv"),
+    file_url = c("https://osf.io/download/f1/?view_only=0123456789abcdef",
+                 "https://raw.githubusercontent.com/u/r/main/code/run.R", arc, NA),
+    provider = c("osfstorage", "github", NA, NA),
+    archive_url = c(NA, NA, NA, arc),
+    archive_member = c(NA, NA, NA, "sub/inner.csv"))
+  repo <- withr::local_tempdir()
+  put <- function(rel, text = "a,b\n1,2\n") {
+    p <- file.path(repo, rel)
+    dir.create(dirname(p), recursive = TRUE, showWarnings = FALSE)
+    writeLines(text, p)
+  }
+  osf_dir <- dirname(.repo_cache_rel(osf, "x"))
+  zen_dir <- dirname(.repo_cache_rel(zen, "x"))
+  unpacked <- file.path(zen_dir, ".archive_members",
+                        paste0(basename(.archive_member_paths(arc, zen)$arc_path), ".contents"))
+  put(file.path(osf_dir, "data/survey.csv"))
+  put(file.path(osf_dir, "_storage_github/code/run.R"), "x <- 1")
+  put(file.path(osf_dir, "notes.txt"), "not in the list")
+  put(file.path(unpacked, "sub/inner.csv"))
+
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), listing = listing, quiet = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  f <- Filter(function(e) identical(e[["@type"]], "File"), graph)
+  f <- stats::setNames(f, vapply(f, function(e) e$name, ""))
+  # a listed file: its own address (with the key of a view-only link) and its repository
+  expect_equal(f$survey.csv$contentUrl, "https://osf.io/download/f1/?view_only=0123456789abcdef")
+  expect_equal(f$survey.csv$url, osf)
+  expect_equal(f$run.R$contentUrl, "https://raw.githubusercontent.com/u/r/main/code/run.R")
+  # a file from an archive: no address of its own, the archive's, and its repository
+  expect_null(f$inner.csv$contentUrl)
+  expect_equal(f$inner.csv[["metacheck:archiveUrl"]], arc)
+  expect_equal(f$inner.csv$url, zen)
+  # a file that is not listed: the repository whose folder it is in
+  expect_null(f$notes.txt$contentUrl)
+  expect_equal(f$notes.txt$url, osf)
+
+  # the folder of one repository: files are found by their path alone, and
+  # without a list every file gets the repository's address
+  one <- file.path(repo, osf_dir)
+  g1 <- jsonlite::fromJSON(repo_file_metadata(one, withr::local_tempdir(), listing = listing[1, ], quiet = TRUE),
+                           simplifyVector = FALSE)[["@graph"]]
+  s1 <- Filter(function(e) identical(e$name, "survey.csv"), g1)[[1]]
+  expect_equal(s1$contentUrl, listing$file_url[1])
+  # a repository listed without "https://" is found, and written with it
+  bare <- transform(listing[1, ], repo_url = "osf.io/abcde/?view_only=0123456789abcdef")
+  expect_equal(.repo_metadata_addresses(file.path(osf_dir, "data/survey.csv"), bare)$repo, osf)
+  g2 <- jsonlite::fromJSON(repo_file_metadata(one, withr::local_tempdir(), url = "https://researchbox.org/15", quiet = TRUE),
+                           simplifyVector = FALSE)[["@graph"]]
+  s2 <- Filter(function(e) identical(e$name, "survey.csv"), g2)[[1]]
+  expect_null(s2$contentUrl)
+  expect_equal(s2$url, "https://researchbox.org/15")
+})

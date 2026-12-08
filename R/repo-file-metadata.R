@@ -212,9 +212,74 @@
        licence = licence[!is.na(licence) & nzchar(licence)])
 }
 
+# Where each file of a repository folder (`paths`, from the top of the
+# folder) can be got: `file` (the address of the file itself), `repo` (the
+# address of its repository) and `archive` (for a file that was unpacked from
+# a downloaded archive, the address of that archive), each NA when not known.
+# `listing` is the table of files of the repositories (repo_check's table, or
+# a platform's list of files): `file_path` (else `file_name`), and any of
+# `repo_url`, `file_url`, `archive_url` and `provider`. `url` is the address
+# of the repository when the folder holds one repository. A file is found in
+# the listing by the place download_repo_files() stores it at (the folder of
+# its repository and its path, or its path alone in the folder of one
+# repository); a file from an archive by the folder its archive was unpacked
+# in (.archive_member_paths()); any other file gets the repository whose
+# folder it is in. An address that is not a web address (a path on the
+# computer) is left out.
+.repo_metadata_addresses <- function(paths, listing = NULL, url = NULL) {
+  n <- length(paths)
+  one <- if (length(url) == 1 && !is.na(url) && nzchar(url)) as.character(url) else NA_character_
+  out <- data.frame(file = rep(NA_character_, n), repo = rep(one, n),
+                    archive = rep(NA_character_, n), stringsAsFactors = FALSE)
+  if (!is.data.frame(listing) || !nrow(listing) || !n) return(out)
+  col <- function(name) if (name %in% names(listing)) as.character(listing[[name]]) else
+    rep(NA_character_, nrow(listing))
+  web <- function(x) ifelse(grepl("^https?://", x), x, NA_character_)
+  tidy <- function(p) gsub("^/+", "", gsub("[\\]", "/", p))
+  # (.repo_cache_rel() takes one repository at a time)
+  place <- function(repo, rel, storage = NA_character_)
+    tidy(as.character(mapply(.repo_cache_rel, repo, rel, storage, USE.NAMES = FALSE)))
+  # (a repository's address may be listed without "https://": "osf.io/abcde")
+  repo <- col("repo_url")
+  bare <- !is.na(repo) & grepl("^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+/", repo)
+  repo[bare] <- paste0("https://", repo[bare])
+  repo <- web(repo)
+  repo[is.na(repo)] <- one
+  rel <- ifelse(is.na(col("file_path")), col("file_name"), col("file_path"))
+  file_url <- web(col("file_url"))
+  archive_url <- web(col("archive_url"))
+  paths <- tidy(paths)
+
+  # a file of the listing, at the place it was downloaded to
+  own <- !is.na(rel) & is.na(col("archive_member"))
+  rel[own] <- .case_clash_rename(repo[own], rel[own])
+  in_repo <- ifelse(own & !is.na(repo), place(repo, rel, col("provider")), NA_character_)
+  at <- match(paths, in_repo)
+  at[is.na(at)] <- match(paths[is.na(at)], ifelse(own, tidy(rel), NA_character_))
+  out$file <- file_url[at]
+  out$repo[!is.na(at)] <- repo[at[!is.na(at)]]
+
+  # a file from an archive: the address of the archive it was unpacked from
+  folder <- regmatches(paths, regexec("(^|/)[.]archive_members/(.+?)[.]contents/", paths))
+  folder <- vapply(folder, function(m) if (length(m) == 3) m[3] else NA_character_, character(1))
+  archives <- unique(stats::na.omit(c(file_url, archive_url)))
+  keys <- gsub("[^A-Za-z0-9._-]+", "_", gsub("^https?://", "", archives))
+  out$archive <- archives[match(folder, keys)]
+
+  # any other file: the repository whose folder it is in
+  repos <- unique(stats::na.omit(repo))
+  top <- sub("/.*$", "", paths)
+  by_folder <- repos[match(top, dirname(place(repos, "x")))]
+  fill <- is.na(at) & grepl("/", paths) & !is.na(by_folder)
+  out$repo[fill] <- by_folder[fill]
+  out
+}
+
 # Write ro-crate-metadata.json into `output_dir`. `files` has one row per
 # file: `path` (from the top of the repository), `size`, `sha256`, `type`,
-# `url`, `stored` and `reason`, of which all but the path may be NA.
+# `url`, `stored` and `reason`, of which all but the path may be NA, and
+# may have `repo` (the address of the file's repository) and `archive` (the
+# address of the archive it was unpacked from).
 # `variables` are those of .repo_metadata_variables(), `rows` the number of
 # rows of each data table, named by its path, `licence` what is known of the
 # licence, `paper` the paper the files belong to (or NULL) and `funding`
@@ -227,6 +292,7 @@
 
   ref <- .rocrate_ref
   ids <- .repo_metadata_id(files$path)
+  has <- function(x) !is.null(x) && !is.na(x) && nzchar(x)
   file_entities <- lapply(seq_len(nrow(files)), function(i) {
     c(Filter(Negate(is.null), list(
       `@id`          = ids[i],
@@ -235,7 +301,9 @@
       encodingFormat = .FAIR_repo_encoding_format(files$path[i]),
       contentSize    = if (!is.na(files$size[i])) format(files$size[i], scientific = FALSE, trim = TRUE),
       sha256         = if (!is.na(files$sha256[i])) files$sha256[i],
-      contentUrl     = if (!is.na(files$url[i]) && nzchar(files$url[i])) files$url[i],
+      contentUrl     = if (has(files$url[i])) files$url[i],
+      url            = if (has(files$repo[i])) files$repo[i],
+      `metacheck:archiveUrl` = if (has(files$archive[i])) files$archive[i],
       `metacheck:dataType` = if (!is.na(files$type[i])) files$type[i])),
       .rocrate_table_fields(ids[i], vars, rows_of),
       Filter(Negate(is.null), list(
@@ -358,6 +426,15 @@
 #'   as [FAIR_repo()] completes it: what its authors wrote is kept, and the
 #'   fields and variables they did not give are added.
 #' @param quiet if `FALSE` (default), report what was written
+#' @param listing the table of files of the repositories the folder was
+#'   downloaded from, if known: `repo_check`'s table, or any table with
+#'   `file_path` and one or more of `repo_url`, `file_url` and `archive_url`.
+#'   Each file then gets the address it can be downloaded from
+#'   (`contentUrl`), the address of its repository (`url`) and, when it was
+#'   unpacked from a downloaded archive, the address of that archive
+#'   (`metacheck:archiveUrl`). `repo_dir` may be the folder of one
+#'   repository or a folder with one folder per repository, as
+#'   [repo_cache_dir()] is. Without it, each file gets the address `url`.
 #'
 #' @return the path of the file written, invisibly
 #' @seealso [repo_archive_pack()], [FAIR_repo()]
@@ -369,7 +446,8 @@
 #' repo_file_metadata(demofile("repo"), out)
 #' }
 repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL,
-                               paper = NULL, psychds = FALSE, quiet = FALSE) {
+                               paper = NULL, psychds = FALSE, quiet = FALSE,
+                               listing = NULL) {
   if (!is.character(repo_dir) || length(repo_dir) != 1 || !dir.exists(repo_dir))
     stop("`repo_dir` is not a folder: ", repo_dir, call. = FALSE)
   if (!is.null(paper) && !.is_paper(paper))
@@ -408,6 +486,13 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
   if (is.data.frame(known)) files$type <- ifelse(is.na(known$type[at]), files$type, known$type[at])
   # (rep(): a folder without files has no rows to give one value to)
   files$url <- if (is.data.frame(known)) known$url[at] else rep(NA_character_, nrow(files))
+  # where each file can be got: its own address, its repository's and, for a
+  # file from an archive, the archive's (a compact archive lists such a file
+  # at "<archive>.contents/<file>", the folder it was unpacked in)
+  where <- .repo_metadata_addresses(files$path, listing, url)
+  files$url <- ifelse(is.na(where$file), files$url, where$file)
+  files$repo <- where$repo
+  files$archive <- where$archive
   no_type <- is.na(files$type)
   if (any(no_type))
     files$type[no_type] <- data_classify_files(basename(files$path[no_type]), file_path = files$path[no_type])

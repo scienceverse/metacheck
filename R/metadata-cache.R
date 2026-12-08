@@ -138,7 +138,7 @@ metadata_cache_dir <- function() {
   listed <- listed[!is.na(listed$file_path) & !duplicated(listed$file_path), , drop = FALSE]
   col <- function(name, missing) if (name %in% names(listed)) listed[[name]] else rep(missing, nrow(listed))
   local <- .repo_cache_path(parts$url, listed$file_path, cache = cache,
-                            storage = col("storage", NA_character_))
+                            storage = col("provider", NA_character_))
   stored <- file.exists(local)
 
   # hash a downloaded file once: again only when its size or time changed
@@ -159,7 +159,7 @@ metadata_cache_dir <- function() {
   size <- suppressWarnings(as.numeric(col("file_size", NA_real_)))
   files <- data.frame(path = listed$file_path, size = ifelse(stored, now$size, size),
                       sha256 = now$sha256, type = col("data_type", NA_character_),
-                      url = col("file_url", NA_character_), stored = stored,
+                      url = col("file_url", NA_character_), repo = parts$url %||% NA_character_, stored = stored,
                       reason = NA_character_, stringsAsFactors = FALSE)
   described <- .repo_metadata_tables(parts$columns, parts$structure, parts$labels)
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
