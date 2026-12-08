@@ -6,8 +6,17 @@ test_that(".onLoad", {
     metacheck.osf.delay = 0,
     metacheck.osf.api = "https://api.osf.io/v2"
   )
+  # .onLoad() takes the provider of the first LLM key in the environment, so
+  # the test sets the environment: only a Groq key (the variables .onLoad()
+  # reads, in R/zzz.R)
+  llm_vars <- c("OLLAMA_BASE_URL", "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
+                "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "CLOUDFLARE_API_KEY", "DEEPSEEK_API_KEY",
+                "HUGGINGFACE_API_KEY", "MISTRAL_API_KEY", "OPENROUTER_API_KEY",
+                "PERPLEXITY_API_KEY", "PORTKEY_API_KEY", "AZURE_OPENAI_ENDPOINT", "DATABRICKS_HOST")
+  withr::local_envvar(stats::setNames(c(NA, "test-key", rep(NA, length(llm_vars) - 2)), llm_vars))
+  # and the options are as they were after the test
+  withr::local_options(stats::setNames(lapply(names(op.defaults), getOption), names(op.defaults)))
 
-  # op.current <- names(op.defaults) |> sapply(getOption)
   names(op.defaults) |> sapply(\(o) options(setNames(list(NULL), o)))
   op.null <- names(op.defaults) |> sapply(getOption)
   expect_true(sapply(op.null, is.null) |> all())
@@ -16,6 +25,12 @@ test_that(".onLoad", {
   op.reset <- names(op.defaults) |> sapply(getOption)
   expect_false(sapply(op.reset, is.null) |> any())
   expect_equal(op.reset, op.defaults)
+
+  # without any LLM key, no provider is set
+  withr::local_envvar(GROQ_API_KEY = NA)
+  options(metacheck.llm.model = NULL)
+  metacheck:::.onLoad()
+  expect_null(getOption("metacheck.llm.model"))
 })
 
 test_that(".onAttach", {

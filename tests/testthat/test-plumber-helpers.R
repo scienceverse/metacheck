@@ -182,7 +182,9 @@ test_that("render_report_html renders HTML from real module outputs", {
 
 test_that("render_report_html degrades gracefully (never throws, one string)", {
   # Best-effort contract: any failure returns "" rather than erroring, so the
-  # JSON /check response is never sunk by a bad render.
+  # JSON /check response is never sunk by a bad render. (It logs the failure
+  # with logger, which the API's image installs and metacheck only suggests.)
+  skip_if_not_installed("logger")
   out <- tryCatch(render_report_html(list(), list(), "test"),
                   error = function(e) e)
   expect_false(inherits(out, "error"))
