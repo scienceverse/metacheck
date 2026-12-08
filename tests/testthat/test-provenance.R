@@ -1,10 +1,20 @@
 # Provenance kept for a TRO (R/provenance.R; metacheck #404)
 
+# The SHA-256 a test expects: by tools::sha256sum() from R 4.5, and before
+# that by digest, as .sha256_file() does (metacheck needs R >= 4.3)
+sha256_expected <- function(path) {
+  if (exists("sha256sum", envir = asNamespace("tools"), inherits = FALSE)) {
+    return(unname(get("sha256sum", envir = asNamespace("tools"))(path)))
+  }
+  testthat::skip_if_not_installed("digest")
+  vapply(path, function(p) digest::digest(file = p, algo = "sha256"), character(1), USE.NAMES = FALSE)
+}
+
 test_that(".sha256_file hashes files, gives NA for what it cannot hash", {
   dir <- withr::local_tempdir()
   a <- file.path(dir, "a.txt")
   writeLines("hello", a)
-  expected <- unname(tools::sha256sum(a))
+  expected <- sha256_expected(a)
   expect_equal(metacheck:::.sha256_file(a), expected)
   # missing file, folder, NA: NA, and the others keep their hash
   h <- metacheck:::.sha256_file(c(a, file.path(dir, "missing.txt"), dir, NA))
@@ -95,7 +105,7 @@ test_that(".repro_artifacts lists every file with hash, size and type", {
   expect_setequal(a$path, c("data/d.csv", "analysis.R", ".Rprofile"))
   expect_true(all(a$stage == "before_run"))
   expect_equal(a$sha256[a$path == "data/d.csv"],
-               unname(tools::sha256sum(file.path(dir, "data", "d.csv"))))
+               sha256_expected(file.path(dir, "data", "d.csv")))
   expect_equal(a$size[a$path == "analysis.R"], file.size(file.path(dir, "analysis.R")))
   expect_equal(a$mime_type[a$path == "data/d.csv"], "text/csv")
   expect_equal(a$mime_type[a$path == "analysis.R"], "text/x-r-source")
@@ -144,7 +154,7 @@ test_that(".repro_artifacts_after keeps new, changed and removed files", {
   # a removed file keeps its hash from before the run
   expect_equal(after$sha256[after$path == "goes.txt"], before$sha256[before$path == "goes.txt"])
   expect_equal(after$sha256[after$path == "changes.txt"],
-               unname(tools::sha256sum(file.path(dir, "changes.txt"))))
+               sha256_expected(file.path(dir, "changes.txt")))
   # nothing listed before: every file is new
   all_new <- metacheck:::.repro_artifacts_after(NULL, dir)
   expect_true(all(all_new$status == "new"))
@@ -164,7 +174,7 @@ test_that(".repro_deposit_artifacts hashes the downloaded files with their addre
   d <- metacheck:::.repro_deposit_artifacts(m, sdf)
   expect_equal(d$path, c("data/x.csv", "data/y.csv"))
   expect_equal(d$stage, c("deposit", "deposit"))
-  expect_equal(d$sha256[1], unname(tools::sha256sum(src)))
+  expect_equal(d$sha256[1], sha256_expected(src))
   expect_true(is.na(d$sha256[2]))   # vanished before it was hashed
   expect_equal(d$source[1], "https://osf.io/download/abc/")
   # no file_url: the repository address
@@ -297,7 +307,7 @@ test_that("reproducibility_check keeps run times, file hashes and the environmen
   skip_if_quick()
   skip_if_not_installed("callr")
   d <- provenance_deposit()
-  original <- unname(tools::sha256sum(file.path(d, "code", "analysis.R")))
+  original <- sha256_expected(file.path(d, "code", "analysis.R"))
   t0 <- Sys.time()
   mo <- suppressWarnings(suppressMessages(module_run(test_paper(), "reproducibility_check",
                                                      local_path = d, execute = TRUE, timeout = 60)))

@@ -3,6 +3,9 @@ test_that("llm", {
   expect_true(is.function(metacheck::llm))
   expect_no_error(helplist <- help(llm, metacheck))
 
+  # the checks of the arguments come before any call, but after the model is
+  # known: a model is set here, as no LLM key may be in the environment
+  withr::local_options(metacheck.llm.model = "groq")
   llm_use(TRUE)
 
   expect_error(llm())
