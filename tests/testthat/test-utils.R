@@ -2,35 +2,47 @@ test_that(".onLoad", {
   op.defaults <- c(
     metacheck.llm_max_calls = 30L,
     metacheck.llm.use = FALSE,
-    metacheck.llm.model = "groq",
     metacheck.osf.delay = 0,
     metacheck.osf.api = "https://api.osf.io/v2"
   )
-  # .onLoad() takes the provider of the first LLM key in the environment, so
-  # the test sets the environment: only a Groq key (the variables .onLoad()
-  # reads, in R/zzz.R)
-  llm_vars <- c("OLLAMA_BASE_URL", "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
-                "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "CLOUDFLARE_API_KEY", "DEEPSEEK_API_KEY",
-                "HUGGINGFACE_API_KEY", "MISTRAL_API_KEY", "OPENROUTER_API_KEY",
-                "PERPLEXITY_API_KEY", "PORTKEY_API_KEY", "AZURE_OPENAI_ENDPOINT", "DATABRICKS_HOST")
-  withr::local_envvar(stats::setNames(c(NA, "test-key", rep(NA, length(llm_vars) - 2)), llm_vars))
-  # and the options are as they were after the test
-  withr::local_options(stats::setNames(lapply(names(op.defaults), getOption), names(op.defaults)))
+  ops <- c(names(op.defaults), "metacheck.llm.model")
+  # the options are as they were after the test
+  withr::local_options(stats::setNames(lapply(ops, getOption), ops))
+  # no LLM key in the environment, whatever this computer has
+  vars <- metacheck:::.llm_key_vars()
+  withr::local_envvar(stats::setNames(rep(NA_character_, length(vars)), vars))
+  unset <- function() options(stats::setNames(rep(list(NULL), length(ops)), ops))
 
-  names(op.defaults) |> sapply(\(o) options(setNames(list(NULL), o)))
-  op.null <- names(op.defaults) |> sapply(getOption)
-  expect_true(sapply(op.null, is.null) |> all())
-
+  unset()
+  expect_true(sapply(ops, getOption) |> sapply(is.null) |> all())
   metacheck:::.onLoad()
-  op.reset <- names(op.defaults) |> sapply(getOption)
-  expect_false(sapply(op.reset, is.null) |> any())
-  expect_equal(op.reset, op.defaults)
-
-  # without any LLM key, no provider is set
-  withr::local_envvar(GROQ_API_KEY = NA)
-  options(metacheck.llm.model = NULL)
-  metacheck:::.onLoad()
+  expect_equal(sapply(names(op.defaults), getOption), op.defaults)
+  # without a key, no provider
   expect_null(getOption("metacheck.llm.model"))
+
+  # a key makes its provider the default, whichever provider it is
+  for (provider in names(vars)) {
+    withr::with_envvar(stats::setNames("key", vars[[provider]]), {
+      unset()
+      metacheck:::.onLoad()
+      expect_identical(getOption("metacheck.llm.model"), provider)
+    })
+  }
+
+  # with several keys, the first in the list wins
+  withr::with_envvar(stats::setNames(c("key", "key"), vars[c(3, 2)]), {
+    unset()
+    metacheck:::.onLoad()
+    expect_identical(getOption("metacheck.llm.model"), names(vars)[2])
+  })
+
+  # an option already set is kept
+  withr::with_envvar(stats::setNames("key", vars[[1]]), {
+    unset()
+    options(metacheck.llm.model = "chosen/model")
+    metacheck:::.onLoad()
+    expect_identical(getOption("metacheck.llm.model"), "chosen/model")
+  })
 })
 
 test_that(".onAttach", {
