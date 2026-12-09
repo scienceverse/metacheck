@@ -316,29 +316,35 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
        (strong | n_parsing_mismatch >= min_mismatches))
 
   # traffic_light ----
-  tl <- if (any(table$incoherent %in% TRUE)) "yellow" else "green"
+  # #529: "na" when no reference printed its own DOI (0 checked)
+  n_checked  <- sum(table$tier %in% c("provided", "unresolved"), na.rm = TRUE)
+  tl <- if (n_checked == 0) "na" else if (any(table$incoherent %in% TRUE)) "yellow" else "green"
 
   # summary_table ----
   # references that printed a DOI (tiers "provided" and "unresolved") are
-  # checked; references with no DOI at all are reported separately so the user
-  # can add one.
-  table$no_doi <- table$tier == "none"
+  # checked; references that did not print a DOI (tiers "crossref" and "none")
+  # are reported separately so the user can add one (#529).
+  table$no_doi <- table$tier %in% c("none", "crossref")
   summary_table <- dplyr::summarise(table,
     .by = paper_id,
     refs_checked = sum(tier %in% c("provided", "unresolved"), na.rm = TRUE),
     incoherent   = sum(incoherent, na.rm = TRUE),
-    no_doi       = sum(no_doi, na.rm = TRUE)
+    no_doi       = sum(no_doi, na.rm = TRUE),
+    crossref_matched = sum(tier == "crossref", na.rm = TRUE)
   )
 
   # summary_text
-  n_checked  <- sum(table$tier %in% c("provided", "unresolved"), na.rm = TRUE)
   n_inc      <- sum(table$incoherent, na.rm = TRUE)
   n_nodoi    <- sum(table$no_doi, na.rm = TRUE)
+  n_crossref <- sum(table$tier == "crossref", na.rm = TRUE)
+  cr_note <- if (n_crossref > 0) {
+    sprintf(" (CrossRef found a candidate DOI for %d of them)", n_crossref)
+  } else ""
   summary_text <- sprintf(
-    "We checked the %d reference%s that supplied a DOI against the record that DOI points to, and found %d incoherent reference%s to check for parsing errors or mistakes. %d reference%s had no DOI and could not be checked. Incoherent references are mostly PDF parsing errors (we are working on improving reference parsing).%s",
+    "We checked the %d reference%s that supplied a DOI against the record that DOI points to, and found %d incoherent reference%s to check for parsing errors or mistakes. %d reference%s did not print a DOI and could not be checked for accuracy%s. Incoherent references are mostly PDF parsing errors (we are working on improving reference parsing).%s",
     n_checked, plural(n_checked), n_inc, plural(n_inc),
-    n_nodoi, plural(n_nodoi),
-    if (n_nodoi > 0) " Adding a DOI to every reference that has one lets the other reference checks (retraction, PubPeer, and replication) run on them too." else ""
+    n_nodoi, plural(n_nodoi), cr_note,
+    if (n_nodoi > 0) " Adding a DOI to every reference that has one lets accuracy checks run on them and helps the other reference checks (retraction, PubPeer, and replication) avoid relying on title matching." else ""
   )
 
   guidance <- "The references below supplied a DOI, but one or more of the cited details (title, authors, journal, or year) does not match the record that DOI points to. Such an incoherence is most often an error in reading the reference from the PDF, but it could be a mistake, or an AI-generated reference. Check each against the original source. Incoherent references are mostly PDF parsing errors (we are working on improving reference parsing)."
@@ -437,7 +443,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
         incoherent_report),
     if (!is.null(nodoi_report))
       c("### References without a DOI\n",
-        "These references have no DOI, so they could not be checked here, and they also cannot be checked by the other reference modules (retraction, PubPeer, and replication checks all rely on the DOI). We searched CrossRef for a matching DOI; where a confident match was found it is suggested below. We recommend adding a DOI to every reference that has one: it lets these checks run and makes each cited work easier to find and verify.\n",
+        "These references did not print a DOI, so their details could not be checked for accuracy here. Where CrossRef matched a candidate DOI by title/author search, the other reference modules (retraction, PubPeer, and replication) can still check that candidate DOI, and high-confidence matches are suggested below. We recommend adding a DOI to every reference that has one: it lets accuracy checks run and makes each cited work easier to find and verify.\n",
         nodoi_report)
   )
 

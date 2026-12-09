@@ -83,13 +83,16 @@ test_that("funding_check: where the answer is from", {
   # a sentence about funding and declared funders
   p <- read(test_path("fixtures", "formats", "jats_cases.xml"))
   expect_equal(module_run(p, "funding_check")$summary_table$funding_source, "both")
-  # what the article declares wins over a search that finds nothing: the
-  # Wiley article names its funder in the metadata and in a note the search
-  # does not read as a funding statement
+  # the Wiley article names its funder in both the metadata and its Funding note (#719)
   p <- read(test_path("fixtures", "formats", "wiley_cases.xml"))
   mo <- module_run(p, "funding_check")
-  expect_equal(mo$summary_table$funding_source, "metadata")
+  expect_equal(mo$summary_table$funding_source, "both")
   expect_equal(mo$traffic_light, "green")
+  # what the article declares in metadata wins when no funding sentence is in text
+  p$text <- p$text[!grepl("Council|TRC", p$text$text), ]
+  mo_meta <- module_run(p, "funding_check")
+  expect_equal(mo_meta$summary_table$funding_source, "metadata")
+  expect_equal(mo_meta$traffic_light, "green")
   # a paper read from a PDF: the text alone, or nothing
   g <- test_paper("This research was supported by NIH grant 456.")
   expect_equal(module_run(g, "funding_check")$summary_table$funding_source, "text")

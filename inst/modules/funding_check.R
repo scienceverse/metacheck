@@ -40,11 +40,27 @@ funding_check <- function(paper, overinclusive = FALSE) {
     # the looser search: every sentence with a funding and a study term
     table <- .funding_overinclusive(paper)
   } else {
-    table <- paper |>
+    sent <- paper |>
       text_search() |>
-      dplyr::select(paper_id, text) |>
+      dplyr::select(paper_id, text)
+    # #719: exclude CRediT role lists whose only funding cue is "Funding acquisition"
+    sent <- sent[!.funding_is_credit_only(sent$text), , drop = FALSE]
+    table <- sent |>
       dplyr::summarise(text = rtransparent_funding(text), .by = paper_id) |>
       dplyr::filter(!is.na(text) & nzchar(text))
+    # #719: short no-funding statements missed by rtransparent_funding()
+    no_fund <- .funding_no_funding_statement(sent)
+    no_fund <- no_fund[!no_fund$paper_id %in% table$paper_id, , drop = FALSE]
+    if (nrow(no_fund)) table <- dplyr::bind_rows(table, no_fund)
+  }
+  # #719: statements under a Funding heading (mirroring .coi_section_statement())
+  from_section <- .funding_section_statement(paper)
+  if (isTRUE(overinclusive)) {
+    from_section <- from_section[!from_section$paper_id %in% table$paper_id, , drop = FALSE]
+  }
+  if (nrow(from_section)) {
+    table <- dplyr::bind_rows(table[!table$paper_id %in% from_section$paper_id, , drop = FALSE],
+                              from_section)
   }
 
   # the funders the article declares ----
@@ -153,14 +169,17 @@ funding_check <- function(paper, overinclusive = FALSE) {
 }
 
 # The looser search of `overinclusive = TRUE`: all sentences with both a
-# funding and a study term.
+# funding and a study term (#719: require "supported by" / funding support
+# rather than bare "support", and exclude CRediT "Funding acquisition").
 .funding_overinclusive <- function(paper) {
   pattern_fund <- c(
     "funder",
     "funded",
     "funding",
     "financed",
-    "support"
+    "supported\\s+by",
+    "(?:financial|grant|funding|its|their|generous|material|institutional)\\s+support",
+    "support\\s+(?:from|of\\s+the\\s+(?:authors?|study|work|research|project))"
   )
   pattern_study <- c(
     "work",
@@ -191,15 +210,83 @@ funding_check <- function(paper, overinclusive = FALSE) {
   # spelling, acknowledgment sections were not favoured (U105)
   likely_section <- c("funding", "annex", "acknowledgement", "acknowledgment")
 
-  paper |>
+  found <- paper |>
     text_search(pattern_fund) |>
-    text_search(pattern_study) |>
+    text_search(pattern_study)
+  found <- found[!.funding_is_credit_only(found$text), , drop = FALSE]
+  found |>
     dplyr::filter(
       !any(section_type %in% likely_section) |
         section_type %in% likely_section,
       .by = paper_id
     ) |>
     dplyr::select(paper_id, text)
+}
+
+# Sentences whose only funding mention is the CRediT role "Funding acquisition"
+# (#719, e.g. "Author Contributions: ... Funding acquisition: A.B.").
+.funding_is_credit_only <- function(text) {
+  if (!length(text)) return(logical(0))
+  has_acq <- grepl("\\bfunding\\s+acquisition\\b", text, ignore.case = TRUE, perl = TRUE)
+  has_real <- grepl(
+    "\\b(?:grant|award|funded\\s+by|supported\\s+by|received\\s+(?:no\\s+)?funding|no\\s+funding|not\\s+funded|financial\\s+support)\\b",
+    text, ignore.case = TRUE, perl = TRUE
+  )
+  has_acq & !has_real
+}
+
+# Short no-funding statements missed by rtransparent_funding() (#719).
+.funding_no_funding_rx <- paste0(
+  "\\b(?:there\\s+(?:is|was)\\s+no\\s+(?:specific\\s+|external\\s+|financial\\s+)?(?:funding|financial\\s+support|grant(?:s|\\s+support)?)",
+  "|no\\s+(?:specific\\s+|external\\s+|financial\\s+|direct\\s+)?(?:funding|financial\\s+support|grant(?:s|\\s+support)?)\\s+(?:was\\s+|were\\s+)?(?:received|obtained|provided|involved|available|applicable|to\\s+declare|declared|used|for\\s+this)",
+  "|(?:study|research|work|project|paper|article|manuscript|authors?)\\s+(?:was|were|is|are)?\\s*(?:not\\s+(?:financially\\s+)?funded|(?:received?|had)\\s+no\\s+(?:specific\\s+|external\\s+|financial\\s+)?(?:funding|financial\\s+support|grant))",
+  "|(?:authors?|we)\\s+(?:state|declare|report|confirm)\\s+(?:that\\s+)?no\\s+(?:specific\\s+|external\\s+|financial\\s+)?funding",
+  "|unfunded\\s+(?:study|research|work))\\b"
+)
+
+.funding_no_funding_statement <- function(sent) {
+  none <- data.frame(paper_id = character(0), text = character(0), stringsAsFactors = FALSE)
+  if (!is.data.frame(sent) || !nrow(sent)) return(none)
+  hit <- grepl(.funding_no_funding_rx, sent$text, ignore.case = TRUE, perl = TRUE)
+  if (!any(hit)) return(none)
+  sub <- sent[hit, c("paper_id", "text"), drop = FALSE]
+  stats::aggregate(text ~ paper_id, data = sub, FUN = function(x) paste(x, collapse = " "))
+}
+
+# Statement under a heading that names funding ("Funding", "Funding Statement",
+# "Conflict of Interest and Funding", "Financial Disclosure"), mirroring
+# .coi_section_statement() (#719).
+.funding_section_statement <- function(paper) {
+  none <- data.frame(paper_id = character(0), text = character(0), stringsAsFactors = FALSE)
+  sec <- tryCatch(paper_table(paper, "section"), error = function(e) NULL)
+  if (is.null(sec) || !nrow(sec) || !all(c("header", "section_id") %in% names(sec))) return(none)
+  head_flat <- gsub("[^a-z]", "", tolower(sec$header))
+  names_fund <- grepl(
+    "^(?:funding|fundingsources?|fundingstatement|fundinginformation|fundingacknowledgments?|fundingacknowledgements?|fundingand(?:conflicts?ofinterest|competinginterests?|acknowledgments?|acknowledgements?|disclosures?)|(?:conflicts?ofinterest|competinginterests?|acknowledgments?|acknowledgements?)andfunding|financialsupport|financialdisclosures?|grants?support|sources?offunding|roleofthefunder)$",
+    head_flat, perl = TRUE
+  ) & !grepl("fundingacquisition", head_flat, fixed = TRUE)
+  sec <- sec[names_fund, , drop = FALSE]
+  if (!nrow(sec)) return(none)
+  tx <- paper_table(paper, "text")
+  out <- lapply(seq_len(nrow(sec)), function(i) {
+    rows <- tx$paper_id == sec$paper_id[i] & tx$section_id %in% sec$section_id[i]
+    if ("paragraph_id" %in% names(tx) && any(rows)) {
+      first_par <- min(tx$paragraph_id[rows], na.rm = TRUE)
+      if (is.finite(first_par)) rows <- rows & tx$paragraph_id %in% first_par
+    }
+    body <- tx$text[rows]
+    body <- body[!is.na(body) & nzchar(trimws(body))]
+    if (!length(body)) return(NULL)
+    head <- trimws(sec$header[i] %||% "")
+    txt <- trimws(paste(c(if (nzchar(head)) head, body), collapse = " "))
+    data.frame(paper_id = sec$paper_id[i], text = txt, stringsAsFactors = FALSE)
+  })
+  out <- Filter(Negate(is.null), out)
+  if (!length(out)) return(none)
+  out <- do.call(rbind, out)
+  out <- out[nzchar(out$text), , drop = FALSE]
+  if (!nrow(out)) return(none)
+  stats::aggregate(text ~ paper_id, data = out, FUN = function(x) paste(x, collapse = " "))
 }
 
 #' The funders a paper declares
