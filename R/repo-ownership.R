@@ -336,11 +336,32 @@
                   httr2::req_timeout(30) |> httr2::req_perform(), error = \(e) NULL)
   if (is.null(r) || httr2::resp_status(r) != 200) return(NA_character_)
   b <- httr2::resp_body_raw(r)
-  if (length(b) > 3e5) b <- b[seq_len(3e5)]
+  cut <- length(b) > 3e5
+  if (cut) b <- b[seq_len(3e5)]
+  s <- .repo_readme_utf8(b, cut)
+  if (is.na(s)) return(NA_character_)
+  substr(s, 1, n)
+}
+
+# The bytes of a README as UTF-8 text. A README is not always UTF-8: marked
+# as UTF-8 without a check, one in Latin-1 stopped substr() with "invalid
+# multibyte string", and with it repo_check and the four checks that use it
+# (medrxiv_metacheck#8). Bytes that are not valid UTF-8 are read as Latin-1,
+# as code_check reads code files; when the bytes were cut off (`cut`), a last
+# character left incomplete by the cut is dropped first. NA when the bytes
+# cannot be read as text.
+.repo_readme_utf8 <- function(b, cut = FALSE) {
   s <- tryCatch(rawToChar(b[b != as.raw(0)]), error = \(e) NA_character_)
   if (is.na(s)) return(NA_character_)
-  Encoding(s) <- "UTF-8"
-  substr(s, 1, n)
+  if (!validUTF8(s) && cut) {
+    r <- charToRaw(s)
+    for (k in seq_len(min(3, length(r) - 1))) {
+      whole <- rawToChar(r[seq_len(length(r) - k)])
+      if (validUTF8(whole)) { s <- whole; break }
+    }
+  }
+  if (validUTF8(s)) Encoding(s) <- "UTF-8" else s <- iconv(s, "latin1", "UTF-8", sub = "")
+  s
 }
 
 # The README at a code repository's top level, from its file listing (columns
