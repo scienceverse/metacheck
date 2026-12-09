@@ -5332,9 +5332,10 @@ test_that("the per-paper counts and the table by repository count the same scrip
   expect_equal(.repro_run_counts(tb)$repro_scripts_n, 3)
   out <- paste(.repro_by_repository(tb), collapse = "\n")
   # repository a: 2 scripts, 1 ran to the end; repository b: 1 script, 1 ran
-  out <- gsub("[[:space:]]", "", out)
-  expect_match(out, "Scripts=2:1", fixed = TRUE)
-  expect_match(out, '"Rantotheend"=c(1L,1L)', fixed = TRUE)
+  tbl <- .report_extract_tables(out)[[1]]
+  expect_equal(tbl$Repository, c("a", "b"))
+  expect_equal(tbl$Scripts, c("2", "1"))
+  expect_equal(tbl[["Ran to the end"]], c("1", "1"))
 })
 
 test_that("repro_install_deps_py notes a pinned version it replaced (P2-16)", {

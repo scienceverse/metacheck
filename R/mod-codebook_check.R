@@ -4,10 +4,8 @@
 
 # One column-documentation table per source file inside a Quarto tabset (mirrors
 # data_check's file_tabset). `tbl` must include a `source_file` column.
-#
-# report_type("simple") (see its own docs): emit plain stacked ##### headings
-# instead of a tabset -- the tabset JS is part of what makes a report
-# email-unsafe, so simple mode never generates a `.panel-tabset` fence.
+# Always emits a canonical `.panel-tabset` (D132); static and checklist reports
+# rewrite tabsets to stacked `#####` headings at render time.
 codebook_file_tabset <- function(tbl) {
   files <- unique(tbl$source_file)
   if (length(files) == 0) return(NULL)
@@ -15,14 +13,6 @@ codebook_file_tabset <- function(tbl) {
   # there are more, so the report stays small for large deposits
   files <- .report_file_tabs(files)
   note <- attr(files, "note")
-  if (.report_is_static(report_type())) {
-    secs <- vapply(files, function(f) {
-      sub <- tbl[tbl$source_file == f, setdiff(names(tbl), "source_file"),
-                 drop = FALSE]
-      paste(c(paste0("##### ", f), scroll_table(sub, maxrows = 25)), collapse = "\n\n")
-    }, character(1))
-    return(paste(c(note, secs), collapse = "\n\n"))
-  }
   # Blank-line-separate every block so Pandoc parses each `## file` as a tab
   # heading rather than swallowing it into the preceding table block.
   tabs <- vapply(files, function(f) {
