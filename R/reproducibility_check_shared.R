@@ -248,6 +248,27 @@
 # prints a lot does not fill the report; the whole output stays in the result.
 # Gives list(blocks, note); `note` says where the whole output is, and is NULL
 # when nothing was cut. Used for R and Python scripts.
+# Render untrusted script stdout/stderr/error lines as an HTML `<pre>` block
+# with HTML metacharacters and backticks entity-escaped (`&#96;`). Plain
+# markdown backtick fences — even widened to 5+ backticks — do NOT stop knitr
+# from matching ` ```{r} ` chunks or inline `` `r ...` `` expressions when a
+# report is knitted (D62). Escaping backticks inside `<pre>` eliminates both
+# Pandoc fence breakouts and knitr chunk/inline-R injection while displaying
+# backticks identically in browsers.
+.repro_output_pre <- function(lines) {
+  txt <- paste(lines, collapse = "\n")
+  txt <- gsub("&", "&amp;", txt, fixed = TRUE)
+  txt <- gsub("<", "&lt;", txt, fixed = TRUE)
+  txt <- gsub(">", "&gt;", txt, fixed = TRUE)
+  txt <- gsub("`", "&#96;", txt, fixed = TRUE)
+  paste0('<pre class="repro-output">', txt, "</pre>")
+}
+
+.repro_safe_title <- function(x) {
+  s <- gsub("[\r\n]+", " ", as.character(x %||% ""))
+  gsub('["{}`]', "", s, perl = TRUE)
+}
+
 .repro_output_blocks <- function(run_results, max_lines = 5000L) {
   truncated <- FALSE
   tail_cap <- function(txt) {
@@ -267,15 +288,21 @@
     # a file that never ran (skipped, not parsed) has no output to show
     if (length(so) == 0 && length(se) == 0 &&
         !nzchar(run_results$error[i] %||% "")) return(NULL)
-    # four backticks, so a ``` line in the output does not close the block
     body <- character(0)
-    if (length(so) > 0) body <- c(body, "**Output (stdout):**", "````", so, "````")
-    if (length(se) > 0) body <- c(body, "**Messages / errors (stderr):**", "````", se, "````")
-    if (length(body) == 0 && nzchar(run_results$error[i] %||% ""))
-      body <- c("````", run_results$error[i], "````")
+    if (length(so) > 0) {
+      body <- c(body, "**Output (stdout):**", .repro_output_pre(so))
+    }
+    if (length(se) > 0) {
+      body <- c(body, "**Messages / errors (stderr):**", .repro_output_pre(se))
+    }
+    if (length(body) == 0 && nzchar(run_results$error[i] %||% "")) {
+      body <- .repro_output_pre(run_results$error[i])
+    }
     collapse_section(
       paste(body, collapse = "\n"),
-      title = sprintf("Output \u2014 %s (%s)", run_results$file_name[i], run_results$outcome[i]))
+      title = sprintf("Output \u2014 %s (%s)",
+                      .repro_safe_title(run_results$file_name[i]),
+                      run_results$outcome[i]))
   }), use.names = FALSE)
   note <- if (isTRUE(truncated)) sprintf(
     paste0("*Output shown here is capped at the last %d lines per stream to ",

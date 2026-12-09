@@ -28,9 +28,9 @@ of) \code{sandbox_root}, so it can be bind-mounted as a whole}
 \item{sandbox_root}{the materialised layout root on the HOST (from
 \code{\link[=repro_materialize_layout]{repro_materialize_layout()}}) — mounted read-write at \verb{/sandbox}}
 
-\item{lib_dir}{throwaway library ON THE HOST (or NULL) — mounted
-at \verb{/rlib} when supplied, writable, so a package can keep data in its own
-folder}
+\item{lib_dir}{throwaway library ON THE HOST (or NULL) — mounted read-only
+at \verb{/rlib} during script execution (D136) so earlier scripts cannot modify
+packages loaded by later scripts (mounted writable during installation only)}
 
 \item{image}{the Docker image to run scripts in (see \code{\link[=.repro_docker_image_for]{.repro_docker_image_for()}})}
 

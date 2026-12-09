@@ -310,7 +310,7 @@ test_that("reproducibility_check keeps run times, file hashes and the environmen
   original <- sha256_expected(file.path(d, "code", "analysis.R"))
   t0 <- Sys.time()
   mo <- suppressWarnings(suppressMessages(module_run(test_paper(), "reproducibility_check",
-                                                     local_path = d, execute = TRUE, timeout = 60)))
+                                                     local_path = d, execute = TRUE, sandbox = "process", timeout = 60)))
   rr <- mo$run_results
   expect_true(all(c("started_at", "ended_at", "exit_status") %in% names(rr)))
   expect_equal(rr$exit_status[rr$file_name == "analysis.R"], 0L)

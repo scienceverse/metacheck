@@ -1757,6 +1757,7 @@ test_that("repro_write_scripts replaces package-manager calls only when asked", 
 
 test_that("repro_install_deps_docker passes the versions to its script and reports them", {
   skip_if_not_installed("processx")
+  withr::local_options(metacheck.docker_lib_volume = FALSE)
   captured <- NULL
   local_mocked_bindings(.repro_docker_run_install = function(command, args, timeout, out_file, status_file,
                                                              install_deps, versions) {
@@ -2679,7 +2680,7 @@ test_that("the package layout runs code that reads folders and imports its own m
   w("code/other.py", "print(open('C:/Users/author/project/raw_data/notes.txt').read())")
 
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = pkg,
-                                    local_only = TRUE, execute = TRUE))
+                                    local_only = TRUE, execute = TRUE, sandbox = "process"))
   oc <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(oc[["main.py"]], "ran_ok")
   expect_equal(oc[["other.py"]], "ran_ok")      # absolute path rewritten
@@ -2795,7 +2796,7 @@ test_that("reproducibility_check searches only the first lines of long output (#
   writeLines("for (i in 1:5000) cat('row', i, 'value', i / 7, '\\n')",
              file.path(pkg, "chatty.R"))
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = pkg,
-                                    local_only = TRUE, execute = TRUE))
+                                    local_only = TRUE, execute = TRUE, sandbox = "process"))
   expect_equal(mo$run_results$outcome, "ran_ok")
   report <- paste(unlist(mo$report), collapse = "\n")
   # 5,000 lines and the echoed command
@@ -2818,7 +2819,7 @@ test_that("the package layout runs scripts that write next to themselves (#523)"
              file.path(pkg, "Study 2", "2_analyse.R"))
 
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = pkg,
-                                    local_only = TRUE, execute = TRUE))
+                                    local_only = TRUE, execute = TRUE, sandbox = "process"))
   oc <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(oc[["1_clean.R"]], "ran_ok")
   expect_equal(oc[["2_analyse.R"]], "ran_ok")
@@ -2836,7 +2837,7 @@ test_that("repro_write_scripts leaves writes in place in the package layout", {
   expect_match(txt[2], "output/", fixed = TRUE)
 })
 
-test_that("repro_materialize_layout makes the copy writable", {
+test_that("repro_materialize_layout makes the copy owner-writable without world-write (D135)", {
   skip_on_os("windows")   # file modes
   d <- withr::local_tempdir()
   writeLines("x", file.path(d, "a.csv"))
@@ -2845,7 +2846,7 @@ test_that("repro_materialize_layout makes the copy writable", {
                              file_location = file.path(d, "a.csv"))
   root <- withr::local_tempdir()
   repro_materialize_layout(.repro_package_plan(structure_df), structure_df, root)
-  expect_equal(as.character(file.mode(file.path(root, "raw_data/a.csv"))), "666")
+  expect_equal(as.character(file.mode(file.path(root, "raw_data/a.csv"))), "644")
 })
 
 test_that(".repro_py_manifest_pins reads only pyproject.toml's dependencies (U236)", {

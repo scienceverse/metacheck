@@ -1660,6 +1660,7 @@ repro_install_deps <- function(install_deps, lib_dir, cran_to_main_lib = FALSE,
                     error_on_status = FALSE, timeout = timeout)
     }, error = function(e) NULL)
   if (in_docker && (is.null(res) || isTRUE(res$timeout))) .repro_docker_stop(container_name)
+  if (in_docker) .repro_sanitize_sandbox(sandbox_dir)
 
   found <- tryCatch(readRDS(file.path(sandbox_dir, "results.rds")), error = function(e) NULL)
   if (is.null(found)) {

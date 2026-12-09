@@ -430,9 +430,16 @@ report_type <- function(report_type = NULL) {
   # <strong>, with the original text HTML-escaped first so a literal "<"/
   # "&" in captured stdout/stderr (e.g. "x < y") cannot be mistaken for a
   # tag.
-  body <- .stat_html_escape(body)
-  body <- gsub("(?s)````\\n(.*?)\\n````", "<pre>\\1</pre>", body, perl = TRUE)
-  body <- gsub("\\*\\*([^*]+)\\*\\*", "<strong>\\1</strong>", body)
+  if (grepl('<pre class="repro-output">', body, fixed = TRUE)) {
+    # Already HTML-escaped inside <pre class="repro-output">...</pre> by
+    # .repro_output_pre() (D62); only convert the surrounding **label** headers.
+    body <- gsub('<pre class="repro-output">', "<pre>", body, fixed = TRUE)
+    body <- gsub("\\*\\*([^*]+)\\*\\*", "<strong>\\1</strong>", body)
+  } else {
+    body <- .stat_html_escape(body)
+    body <- gsub("(?s)````\\n(.*?)\\n````", "<pre>\\1</pre>", body, perl = TRUE)
+    body <- gsub("\\*\\*([^*]+)\\*\\*", "<strong>\\1</strong>", body)
+  }
 
   list(
     title = title,

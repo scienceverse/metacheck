@@ -204,15 +204,17 @@
 #'   downloaded code on your machine
 #'   and is off by default; it is a deliberate, opt-in action. See `sandbox`
 #'   for how it is isolated.
-#' @param sandbox how `execute = TRUE` runs each script. `"process"`
-#'   (default) runs it in an isolated `callr` subprocess on this machine —
+#' @param sandbox how `execute = TRUE` runs each script. `"docker"` (default,
+#'   D62) runs it inside a locked-down Docker container (network disabled,
+#'   filesystem read-only outside the sandbox, read-only package library during
+#'   execution, a non-root user) — a real containment boundary appropriate for
+#'   untrusted downloaded code. Requires Docker to be installed and running
+#'   (see [repro_docker_available()]); never silently falls back to the host.
+#'   `"process"` runs it in an isolated `callr` subprocess on this machine —
 #'   this isolates a CRASH, but NOT the filesystem or network: the code can
 #'   still read/write/delete anywhere this R session can, and reach the
-#'   network freely. `"docker"` runs it inside a locked-down Docker container
-#'   instead (network disabled, filesystem read-only outside the sandbox, a
-#'   non-root user) — a real containment boundary, appropriate for running
-#'   code you do not trust. Requires Docker to be installed and running (see
-#'   [repro_docker_available()]). By default (see `docker_use_declared_version`)
+#'   network freely (warns once per run). By default (see
+#'   `docker_use_declared_version`)
 #'   the base image is `ghcr.io/scienceverse/metacheck_r_large:latest`, a
 #'   pre-built image with the ~750 most common corpus packages already
 #'   installed, so most papers need no install at all. With
@@ -377,7 +379,7 @@
 #' @returns a list
 reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                                   model = llm_model(), params = list(),
-                                  execute = FALSE, sandbox = c("process", "docker"),
+                                  execute = FALSE, sandbox = c("docker", "process"),
                                   docker_use_declared_version = FALSE,
                                   install_missing = NULL,
                                   recorded_versions = FALSE,
@@ -496,6 +498,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         out
       }), names(prev))
     }
+    if (isTRUE(execute) && sandbox == "process" &&
+        !isTRUE(getOption("metacheck._repro_process_warned"))) {
+      warning("Running paper code with sandbox = \"process\" does not isolate ",
+              "the filesystem or network. Use sandbox = \"docker\" for untrusted code.",
+              call. = FALSE)
+      prev_pw <- getOption("metacheck._repro_process_warned")
+      options(metacheck._repro_process_warned = TRUE)
+      on.exit(options(metacheck._repro_process_warned = prev_pw), add = TRUE)
+    }
     results <- stats::setNames(lapply(pids, function(pid) {
       paper_in <- if (length(live_prev)) {
         .repro_chain_paper(paper[[pid]], slice_prev_for_pid(live_prev, pid))
@@ -522,19 +533,22 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     return(.repro_combine_papers(results, pids, workers = 1))
   }
 
-  # Executing downloaded code runs it on this machine: gate it behind an explicit
-  # opt-in. sandbox = "process" (default) isolates a CRASH via callr, not the
-  # filesystem/network -- code can still write/delete/reach the network freely.
-  # sandbox = "docker" is the actual containment boundary (network off, read-only
-  # filesystem, non-root user during the run phase -- see
-  # R/reproducibility_check_docker.R's header comment); use it for untrusted
-  # downloaded code. The 'callr' check for sandbox = "process" comes later,
-  # once it is known whether the paper has R code: Python scripts run through
-  # processx and do not need callr.
+  # Execution isolation (D62): sandbox = "docker" is the default so untrusted
+  # code never runs on the host machine by accident (network off, read-only
+  # root FS, non-root user, :ro package libs during runs); never silently falls
+  # back to "process". Explicit sandbox = "process" warns once per run.
   if (isTRUE(execute) && sandbox == "docker") {
     docker_ok <- repro_docker_available()
     if (!docker_ok$ok)
-      stop("execute = TRUE with sandbox = \"docker\": ", docker_ok$msg, call. = FALSE)
+      stop("execute = TRUE with sandbox = \"docker\": ", docker_ok$msg,
+           " Install/start Docker, or pass sandbox = \"process\" explicitly to ",
+           "run scripts directly on this machine without filesystem/network isolation.",
+           call. = FALSE)
+  } else if (isTRUE(execute) && sandbox == "process" &&
+             !isTRUE(getOption("metacheck._repro_process_warned"))) {
+    warning("Running paper code with sandbox = \"process\" does not isolate ",
+            "the filesystem or network. Use sandbox = \"docker\" for untrusted code.",
+            call. = FALSE)
   }
 
   # Session-scoped, same temporary-override pattern as llm_use() below: every

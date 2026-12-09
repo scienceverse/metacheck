@@ -244,6 +244,7 @@ repro_install_deps_py_docker <- function(install_deps, lib_dir,
   # comment documents (GitHub issue #417) -- processx's timeout only kills
   # the host-side `docker run` CLI, never the container itself.
   if (is.null(res) || isTRUE(res$timeout)) .repro_docker_stop(container_name)
+  .repro_sanitize_sandbox(sandbox_dir)
 
   parsed <- if (file.exists(results_path)) {
     ln <- tryCatch(readLines(results_path, warn = FALSE), error = function(e) character(0))
@@ -420,9 +421,10 @@ repro_run_scripts_py_docker <- function(run_tbl, order, sandbox_root, lib_dir = 
              # screen, so plots and windows must not ask for one.
              "-e", "HOME=/tmp", "-e", "NUMBA_CACHE_DIR=/tmp/numba", "-e", "MPLCONFIGDIR=/tmp/matplotlib",
              "-e", "XDG_CACHE_HOME=/tmp/.cache", "-e", "MPLBACKEND=Agg", "-e", "QT_QPA_PLATFORM=offscreen")
-    # writable, so a package can keep data in its own folder, as in R (#575, item 8)
+    # Mount /pylib read-only during script execution (D136) so an earlier script
+    # cannot tamper with installed packages loaded by later scripts.
     if (!is.null(lib_dir_norm))
-      args <- c(args, "-v", .repro_docker_lib_mount(lib_dir_norm, "/pylib", image = image))
+      args <- c(args, "-v", .repro_docker_lib_mount(lib_dir_norm, "/pylib", read_only = TRUE, image = image))
     # the repository's own modules first, then what was installed (see
     # .repro_py_module_folders())
     own <- if ("module_folders" %in% names(row)) row$module_folders else NA_character_
