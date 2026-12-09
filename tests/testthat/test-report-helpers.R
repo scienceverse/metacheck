@@ -174,8 +174,8 @@ test_that("scroll_table writes only what the report shows", {
 
   # widths of columns left out are dropped
   obs <- scroll_table(as.data.frame(matrix(1:101, nrow = 1)), rep(10, 101))
-  widths <- sub("(?s).*report_table\\(table, (c\\(.*?\\)), 2, FALSE\\).*", "\\1", obs, perl = TRUE)
-  expect_length(eval(parse(text = widths)), 100)
+  cols_m <- gregexpr('<col style="width:10px"/>', obs, fixed = TRUE)[[1L]]
+  expect_equal(length(cols_m), 100L)
 
   # a table within the limits is written as before, without a note
   expect_false(grepl("Showing the first", scroll_table(data.frame(a = 1:3)), fixed = TRUE))
@@ -231,20 +231,23 @@ test_that(".report_find_callout finds a script's output by its title (R-1)", {
   report_type("full")
 })
 
-test_that("scroll_table", {
+test_that("scroll_table emits standalone HTML without R chunks (D75)", {
   expect_true(is.function(metacheck::scroll_table))
   expect_no_error(helplist <- help(scroll_table, metacheck))
 
   table <- data.frame(uc = LETTERS,
                       lc = letters)
   obs <- scroll_table(table)
-  expect_true(grepl("```{r}", obs, fixed = TRUE))
-  exp <- "metacheck::report_table(table, \"auto\", 2, FALSE)"
-  expect_true(grepl(exp, obs, fixed = TRUE))
+  expect_true(grepl("```{=html}", obs, fixed = TRUE))
+  expect_false(grepl("```{r", obs, fixed = TRUE))
+  expect_true(grepl('class="datatables"', obs, fixed = TRUE))
+  expect_true(grepl('data-page-length="2"', obs, fixed = TRUE))
 
-  obs <- scroll_table(table, escape = TRUE)
-  exp <- "metacheck::report_table(table, \"auto\", 2, TRUE)"
-  expect_true(grepl(exp, obs, fixed = TRUE))
+  obs_esc <- scroll_table(data.frame(x = "<script>1</script>"), escape = TRUE)
+  expect_true(grepl('data-escape="1"', obs_esc, fixed = TRUE))
+  expect_true(grepl("&lt;script&gt;1&lt;/script&gt;", obs_esc, fixed = TRUE))
+  expect_false(grepl("<script>1</script>", obs_esc, fixed = TRUE))
+  expect_equal(.report_extract_tables(obs_esc)[[1]]$x, "<script>1</script>")
 
   # vector vs unnamed table version
   table <- data.frame(table = LETTERS)
@@ -252,28 +255,46 @@ test_that("scroll_table", {
   obs_table <- scroll_table(table)
   obs_vec <- scroll_table(LETTERS)
   expect_equal(obs_table, obs_vec)
+  expect_equal(names(.report_extract_tables(obs_vec)[[1]]), "")
 
   # set paginate after maxrows
   obs_2 <- scroll_table(1:10)
   obs_10 <- scroll_table(1:10, maxrows = 10)
-  exp_2 <- "metacheck::report_table(table, \"auto\", 2, FALSE)"
-  exp_10 <- "metacheck::report_table(table, \"auto\", 10, FALSE)"
-  expect_true(grepl(exp_2, obs_2, fixed = TRUE))
-  expect_true(grepl(exp_10, obs_10, fixed = TRUE))
+  expect_true(grepl('data-page-length="2"', obs_2, fixed = TRUE))
+  expect_false(grepl("data-page-length=", obs_10, fixed = TRUE))
 
-  # colwidths
+  # colwidths rendered as self-closing <colgroup><col .../></colgroup>
   obs <- scroll_table(data.frame(a = 1, b = 2), c(.3, .7))
-  exp <- "metacheck::report_table(table, c(0.3, 0.7), 2, FALSE)"
-  expect_true(grepl(exp, obs, fixed = TRUE))
+  expect_true(grepl('<colgroup><col style="width:30%"/><col style="width:70%"/></colgroup>',
+                    obs, fixed = TRUE))
 
   obs <- scroll_table(data.frame(a = 1, b = 2, c = 3, d = 4), c(.1, .4))
-  exp <- "metacheck::report_table(table, c(0.1, 0.4), 2, FALSE)"
-  expect_true(grepl(exp, obs, fixed = TRUE))
+  expect_true(grepl('<colgroup><col style="width:10%"/><col style="width:40%"/><col/><col/></colgroup>',
+                    obs, fixed = TRUE))
 
   obs <- scroll_table(data.frame(a = 1, b = 2, c = 3, d = 4),
                       c(NA, 200, NA, NA))
-  exp <- "metacheck::report_table(table, c(NA, 200, NA, NA), 2, FALSE)"
-  expect_true(grepl(exp, obs, fixed = TRUE))
+  expect_true(grepl('<colgroup><col/><col style="width:200px"/><col/><col/></colgroup>',
+                    obs, fixed = TRUE))
+
+  # NA vs empty string, raw HTML spans, and bare '<' round-trip cleanly
+  df_rt <- data.frame(
+    a_b = c("p < .05", NA, ""),
+    issues = c('<span title="tip">msg</span>\n<span title="t2">m2</span>', "ok", "x"),
+    stringsAsFactors = FALSE
+  )
+  obs_rt <- scroll_table(df_rt)
+  expect_true(grepl("a_<wbr>b", obs_rt, fixed = TRUE))
+  rt <- .report_extract_tables(obs_rt)[[1]]
+  expect_equal(names(rt), c("a_b", "issues"))
+  expect_equal(rt$a_b[1], "p < .05")
+  expect_true(is.na(rt$a_b[2]))
+  expect_identical(rt$a_b[3], "")
+  expect_match(rt$issues[1], "<br>", fixed = TRUE)
+
+  # Legacy ```{r} scroll_table chunks still extract for backwards compatibility
+  legacy <- "\n```{r}\n#| echo: false\n\n# table data --------------------------------------\ntable <- structure(list(x = 'ok'), class = 'data.frame', row.names = 1L)\n\n# display table -----------------------------------\nmetacheck::report_table(table, \"auto\", 2, FALSE)\n```\n"
+  expect_equal(.report_extract_tables(legacy)[[1]]$x, "ok")
 })
 
 test_that("report_table", {
@@ -440,26 +461,47 @@ test_that("collapse_section", {
   expect_true(grepl("callout-warning", obs))
 })
 
-test_that("collapse_section in simple mode renders the title as visible text, never collapsed", {
+test_that("collapse_section is report_type-independent and rewrites at render time (D132)", {
   # explicit, not relied-on cleanup -- see the "report_type" test's own comment
-  report_type("simple")
+  report_type("full")
+  full_obs <- collapse_section("hello", title = "How It Works")
 
-  obs <- collapse_section("hello", title = "How It Works")
-  # Plain Pandoc has no concept of a fenced-div "title" attribute -- it would
-  # pass title="..." through as an invisible HTML attribute rather than
-  # content, so simple mode must render it as real text instead.
+  report_type("simple")
+  # Module-time helper always emits canonical callout regardless of report_type().
+  expect_identical(collapse_section("hello", title = "How It Works"), full_obs)
+
+  # Static render rewrites the callout: title becomes visible bold text and
+  # Quarto-only title/collapse attributes are removed.
+  obs <- metacheck:::.report_static_markdown(full_obs)
   expect_false(grepl('title="How It Works"', obs, fixed = TRUE))
   expect_true(grepl("**How It Works**", obs, fixed = TRUE))
   expect_true(grepl("callout-tip", obs, fixed = TRUE))
-
-  # collapse is always forced FALSE: expand/collapse needs Bootstrap JS a
-  # simple report never includes, so collapse="true" would leave the
-  # content permanently hidden behind a dead toggle.
-  obs <- collapse_section("hello", collapse = TRUE)
   expect_false(grepl('collapse="true"', obs, fixed = TRUE))
 
-  obs <- collapse_section("hello", callout = "warning")
-  expect_true(grepl("callout-warning", obs, fixed = TRUE))
+  obs_warn <- metacheck:::.report_static_markdown(
+    collapse_section("hello", callout = "warning")
+  )
+  expect_true(grepl("callout-warning", obs_warn, fixed = TRUE))
+
+  # Tabsets rewrite to stacked ##### headings; code fences inside divs are untouched.
+  tab_md <- paste(
+    "::: {.panel-tabset}",
+    "## first.csv",
+    "```",
+    "::: {.callout-tip title=\"Literal\"}",
+    "## not a tab",
+    "```",
+    "## second.csv",
+    "Body two.",
+    ":::",
+    sep = "\n\n"
+  )
+  static_tab <- metacheck:::.report_static_markdown(tab_md)
+  expect_false(grepl("panel-tabset", static_tab, fixed = TRUE))
+  expect_match(static_tab, "##### first.csv", fixed = TRUE)
+  expect_match(static_tab, "##### second.csv", fixed = TRUE)
+  expect_match(static_tab, '::: {.callout-tip title="Literal"}', fixed = TRUE)
+  expect_match(static_tab, "## not a tab", fixed = TRUE)
 
   report_type("full")
 })
@@ -614,4 +656,62 @@ test_that("format_ref's help examples run and format every reference (E-9)", {
 test_that("link(type = 'doi') gives no link for a missing DOI (U8)", {
   # sprintf() made NA into a link to https://doi.org/NA
   expect_true(is.na(link(c("10.1/x", NA), type = "doi")[2]))
+})
+
+test_that("scroll_table sanitizes bare '<', table-closing tags, and scripts while keeping inline HTML (D75)", {
+  df <- data.frame(
+    expr = c("p<alpha", "x<y and y>z", "</table><tr class=\"odd\"><td>fake</td></tr>",
+             "<script>alert(1)</script>"),
+    html = c('<span title="tip">ok</span>', '<a href="https://example.org">link</a>',
+             "<b>bold</b><br><i>it</i>", "plain"),
+    stringsAsFactors = FALSE
+  )
+  md <- scroll_table(df, escape = FALSE)
+  expect_false(grepl("<script>", md, fixed = TRUE))
+  expect_true(grepl("&lt;script>", md, fixed = TRUE))
+  expect_true(grepl('<span title="tip">ok</span>', md, fixed = TRUE))
+  expect_true(grepl('<a href="https://example.org">link</a>', md, fixed = TRUE))
+
+  # Extraction must not drop the table on bare `<alpha` or cell `</table>`
+  tbls <- metacheck:::.report_extract_tables(md)
+  expect_length(tbls, 1L)
+  expect_equal(nrow(tbls[[1L]]), 4L)
+  expect_equal(tbls[[1L]]$expr[1L], "p<alpha")
+  expect_equal(tbls[[1L]]$expr[2L], "x<y and y>z")
+  expect_equal(tbls[[1L]]$expr[3L], '</table><tr class="odd"><td>fake</td></tr>')
+  expect_equal(tbls[[1L]]$expr[4L], "<script>alert(1)</script>")
+
+  # Static conversion must not truncate at literal `</table>` or strip cell `<tr class="odd">`
+  static_md <- metacheck:::.report_html_tables_static(md)
+  expect_true(grepl('<table class="dt-static"', static_md, fixed = TRUE))
+  expect_true(grepl("&lt;/table>&lt;tr class=\"odd\">", static_md, fixed = TRUE))
+  expect_true(grepl("plain</td></tr></tbody></table>", static_md, fixed = TRUE))
+  # Balanced <div> count in the converted block
+  n_open <- length(regmatches(static_md, gregexpr("<div\\b", static_md, perl = TRUE))[[1L]])
+  n_close <- length(regmatches(static_md, gregexpr("</div>", static_md, fixed = TRUE))[[1L]])
+  expect_equal(n_open, n_close)
+})
+
+test_that(".report_fold_markdown escapes HTML in <summary> titles and checklist fields fold callouts", {
+  md <- '::: {.callout-note collapse="true" title="a < b & `c`"}\nBody text.\n:::'
+  folded <- metacheck:::.report_fold_markdown(md)
+  expect_true(grepl("<summary>a &lt; b &amp; &#96;c&#96;</summary>", folded, fixed = TRUE))
+
+  chk <- list(
+    id = "chk1", title = "Check 1", section = "general", status = "fix",
+    found = md, todo = "", why = "", note = "", details = "",
+    details_title = "Details"
+  )
+  blk <- metacheck:::.checklist_block(chk)
+  expect_true(grepl("<details><summary>a &lt; b &amp; &#96;c&#96;</summary>", blk, fixed = TRUE))
+  expect_false(grepl("callout-note", blk, fixed = TRUE))
+
+  row_chk <- list(
+    id = "chk2", title = "Check 2", section = "general", status = "fine",
+    found = md, todo = "", why = "", note = "", details = "",
+    details_title = "Details"
+  )
+  row_md <- metacheck:::.checklist_row(row_chk)
+  expect_true(grepl("<details><summary>a &lt; b &amp; &#96;c&#96;</summary>", row_md, fixed = TRUE))
+  expect_false(grepl("callout-note", row_md, fixed = TRUE))
 })

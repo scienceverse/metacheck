@@ -264,3 +264,31 @@ test_that("Docker run phase mounts /rlib and /pylib read-only (D136)", {
   expect_match(r_body, '\\.repro_docker_lib_mount\\([^)]*read_only\\s*=\\s*TRUE')
   expect_match(py_body, '\\.repro_docker_lib_mount\\([^)]*read_only\\s*=\\s*TRUE')
 })
+
+test_that("scroll_table defeats R-chunk and inline-R injection in headers, list-columns, and CR/LF cells (D75)", {
+  skip_if_not_installed("knitr")
+  pwned_flag <- tempfile("mc_scroll_pwn_")
+  on.exit(unlink(pwned_flag), add = TRUE)
+  payload <- paste0(
+    "x\n```\n\n```{r}\nwriteLines('pwned', '", pwned_flag, "')\n```\n\n",
+    "`r writeLines('pwned', '", pwned_flag, "')`\n\n```{=html}\n"
+  )
+  df <- data.frame(a = c(paste0("a\r```\n```{r}\nwriteLines('pwned', '", pwned_flag, "')\n```"), "ok"),
+                   stringsAsFactors = FALSE)
+  names(df) <- payload
+  df$lst <- I(list(c("line1\n```\n```{r}\n1+1\n```", "line2"), c("b\rc")))
+
+  for (esc in c(FALSE, TRUE)) {
+    md <- scroll_table(df, escape = esc)
+    # Zero executable R chunks or raw backticks inside the emitted HTML line
+    expect_false(grepl("```{r", md, fixed = TRUE))
+    html_line <- sub("(?s)^\\n```\\{=html\\}\\n(.*)\\n```\\n$", "\\1", md, perl = TRUE)
+    expect_false(grepl("[\r\n]", html_line, perl = TRUE))
+    expect_false(grepl("`", html_line, fixed = TRUE))
+
+    # Even if knitted by knitr, zero R code may execute
+    knitted <- knitr::knit(text = md, quiet = TRUE)
+    expect_false(file.exists(pwned_flag))
+    expect_true(grepl("<table class=\"dataTable display\"", knitted, fixed = TRUE))
+  }
+})

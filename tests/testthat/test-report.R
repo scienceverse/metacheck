@@ -221,9 +221,57 @@ test_that("report_repository passes report_type through to the generated report"
                     modules = "repo_check")
 
   qmd_txt <- paste(readLines(output_file), collapse = "\n")
-  # report_qmd()'s own setup chunk records which mode generated the text --
-  # see its own comment for why the subprocess needs this spelled out.
-  expect_match(qmd_txt, 'report_type\\("simple"\\)')
+  # Simple mode uses the static template + static HTML tables with zero R chunks
+  # and zero <script> tags (D75).
+  expect_match(qmd_txt, "dt-static", fixed = TRUE)
+  expect_false(grepl("```{r", qmd_txt, fixed = TRUE))
+  expect_false(grepl("<script", qmd_txt, fixed = TRUE))
+})
+
+test_that("report_qmd emits standalone HTML tables with zero R chunks across all report types (D75)", {
+  prev <- report_type()
+  on.exit(report_type(prev), add = TRUE)
+
+  tbl <- data.frame(Item = paste("row", 1:5), Value = 1:5, stringsAsFactors = FALSE)
+  mo <- list(
+    module = "demo_tbl",
+    title = "Demo Table",
+    section = "results",
+    traffic_light = "yellow",
+    summary_text = "Found 5 items.",
+    report = c("Short intro.", scroll_table(tbl, maxrows = 2))
+  )
+
+  # A module report containing a table always folds, even when short (D75)
+  report_type("full")
+  mr <- module_report(mo)
+  expect_match(mr, "<details><summary>View detailed feedback</summary>", fixed = TRUE)
+
+  # Full interactive report: zero R chunks, keeps interactive datatables + 1 script block
+  full_qmd <- report_qmd(list(mo), test_paper())
+  expect_false(grepl("```{r", full_qmd, fixed = TRUE))
+  expect_match(full_qmd, 'class="datatables"', fixed = TRUE)
+  expect_match(full_qmd, 'data-page-length="2"', fixed = TRUE)
+  expect_match(full_qmd, "<script>", fixed = TRUE)
+
+  # Static modes: zero R chunks, zero <script>, tables converted to dt-static
+  for (rt in c("simple", "simple_brief", "checklist")) {
+    report_type(rt)
+    qmd <- report_qmd(list(mo), test_paper())
+    expect_false(grepl("```{r", qmd, fixed = TRUE))
+    expect_false(grepl("<script", qmd, fixed = TRUE))
+    if (rt != "simple_brief") {
+      expect_match(qmd, 'class="dt-static"', fixed = TRUE)
+      expect_false(grepl('class="datatables"', qmd, fixed = TRUE))
+      expect_equal(lengths(gregexpr("<div\\b", qmd)), lengths(gregexpr("</div>", qmd)))
+    }
+  }
+
+  # Brief interactive mode: zero R chunks and flagged bullets extracted from HTML table
+  report_type("brief")
+  brief_qmd <- report_qmd(list(mo), test_paper())
+  expect_false(grepl("```{r", brief_qmd, fixed = TRUE))
+  expect_match(brief_qmd, "row 1", fixed = TRUE)
 })
 
 test_that("render qmd", {

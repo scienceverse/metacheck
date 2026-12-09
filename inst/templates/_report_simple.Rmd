@@ -227,6 +227,7 @@ output:
     border-bottom: 1px solid var(--mc-border);
     text-align: left;
   }
+  table.dt-static th.dt-right, table.dt-static td.dt-right { text-align: right; }
   table.dt-static th { border-bottom: 2px solid var(--mc-accent); }
   table.dt-static tr:nth-child(even) { background-color: var(--mc-bg-soft); }
   table strong { color: #a4282f; }

@@ -27,17 +27,11 @@ text
 A helper function for making module reports.
 }
 \details{
-When \code{\link[=report_type]{report_type()}} is \code{"simple"} or \code{"simple_brief"}, this renders as a
-plain fenced div with the title as a real bold line of text, not a Quarto
-callout: Quarto's
-\code{title}/\code{collapse} fenced-div attributes are Quarto-specific -- plain
-Pandoc (what \code{\link[=report]{report()}}'s simple-mode render uses, see its own docs)
-passes an unrecognised attribute straight through as a literal (invisible)
-HTML attribute rather than rendering it as content, and
-expanding/collapsing needs Bootstrap's collapse JavaScript, which a simple
-report never includes. The content is always shown inline, uncollapsed.
-In a \code{"checklist"} report it is a \verb{<details>} box instead, which folds
-without JavaScript.
+Always emits a canonical Quarto callout fenced div (\verb{::: \{.callout-...\}}),
+independent of \code{\link[=report_type]{report_type()}}. Static (\code{"simple"}, \code{"simple_brief"}) and
+\code{"checklist"} reports rewrite callouts at render time (plain bold-headed
+fenced divs or \verb{<details>} boxes, respectively) so a single module run can
+be rendered in every report format without re-running the module.
 }
 \examples{
 text <- c("Paragraph 1...", "Paragraph 2...")

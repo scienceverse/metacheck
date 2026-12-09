@@ -645,13 +645,13 @@ test_that("with no codebook the report says so instead of showing an empty table
   expect_equal(cc$traffic_light, "yellow")   # yellow, not red (#695, point 2)
 })
 
-test_that("codebook_check emits plain headings instead of a tabset in simple mode", {
+test_that("codebook_check emits plain headings instead of a tabset when rendered in simple mode (D132)", {
   llm_use(FALSE)
   # Explicit set + reset, not withr::local_options(): relying on automatic
   # end-of-test restoration was confirmed to leak "simple" into whichever
   # test runs next under this project's actual test runner (devtools::test())
   # -- see test-report-helpers.R's "report_type" test for the full story.
-  report_type("simple")
+  report_type("full")
   d <- cbc_dir("simpletabset")
   utils::write.csv(data.frame(id = 1:5, age = 20:24),
                    file.path(d, "data", "s1.csv"), row.names = FALSE)
@@ -661,8 +661,11 @@ test_that("codebook_check emits plain headings instead of a tabset in simple mod
              file.path(d, "codebook.csv"))
 
   cc <- cbc_run(d)
-  rpt <- paste(cc$report, collapse = "\n")
+  expect_match(paste(cc$report, collapse = "\n"), "panel-tabset", fixed = TRUE)
 
+  report_type("simple")
+  on.exit(report_type("full"), add = TRUE)
+  rpt <- module_report(cc)
   report_type("full")
 
   expect_false(grepl("panel-tabset", rpt, fixed = TRUE))
