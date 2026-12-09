@@ -698,10 +698,12 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
   crosswalked <- unname(.file_type_crosswalk[coarse_first])
   type <- ifelse(is.na(type), crosswalked, type)
 
-  # ro-crate-metadata.json is collection-level documentation (see
-  # .data_doc_role()), never code or data -- without this override its .json
-  # extension would crosswalk to "code"/"data" via the coarse file_types table.
-  type[grepl("^ro-crate-metadata\\.json$", tolower(basename(file_name)))] <- "documentation"
+  # ro-crate-metadata.json and dataset_description.json are collection-level
+  # documentation (see .data_doc_role()), never code or data -- without this
+  # override their .json extension would crosswalk to "code"/"data" via the
+  # coarse file_types table (D90).
+  type[grepl("^(ro-crate-metadata|dataset_description)\\.json$",
+             tolower(basename(file_name)))] <- "documentation"
 
   # A licence file without an extension (LICENSE, LICENCE, COPYING) is the
   # deposit's licence, like LICENSE.md; with no extension nothing above
@@ -965,7 +967,7 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
 
   role <- dplyr::case_when(
     cat_raw == "readme" ~ "readme",
-    grepl("^ro-crate-metadata\\.json$", base, ignore.case = TRUE) ~ "readme",
+    grepl("^(ro-crate-metadata|dataset_description)\\.json$", base, ignore.case = TRUE) ~ "readme",
     grepl("^readme($|\\.)", tolower(base)) ~ "readme",
     # "Data description.docx" (title, creators, licence, folder layout and a
     # description of every file) is the deposit's README under another name

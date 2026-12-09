@@ -365,3 +365,10 @@ test_that(".download_many_parallel skips known rate-limited hosts upfront when s
   expect_equal(calls, 0L)
   expect_equal(errs, rep("API rate limit exhausted: known rate-limited host, skip_on_api_limit", 2L))
 })
+
+test_that("dataset_description.json is classified as collection-level documentation (D90)", {
+  expect_equal(data_classify_files("dataset_description.json"), "documentation")
+  expect_equal(data_classify_files("sub/dataset_description.json"), "documentation")
+  expect_equal(metacheck:::.data_doc_role("dataset_description.json"), "readme")
+  expect_equal(data_classify_files("ro-crate-metadata.json"), "documentation")
+})
