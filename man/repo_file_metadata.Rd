@@ -12,7 +12,8 @@ repo_file_metadata(
   paper = NULL,
   psychds = FALSE,
   quiet = FALSE,
-  listing = NULL
+  listing = NULL,
+  licence = NULL
 )
 }
 \arguments{
@@ -50,6 +51,14 @@ unpacked from a downloaded archive, the address of that archive
 (\code{metacheck:archiveUrl}). \code{repo_dir} may be the folder of one
 repository or a folder with one folder per repository, as
 \code{\link[=repo_cache_dir]{repo_cache_dir()}} is. Without it, each file gets the address \code{url}.}
+
+\item{licence}{the licence the repositories state, if known (as Zenodo,
+GitHub or OSF give it, such as "cc-by-4.0" or "MIT"): one value for the
+whole folder, or values named by the address of each repository (as in
+\code{listing}'s \code{repo_url}, or \code{url}). The checks on the folder download
+nothing, so they cannot know it. A repository without a stated licence
+gets the LICENSE file at its top, when it has one; a folder with several
+repositories gets the licence of each, as a list.}
 }
 \value{
 the path of the file written, invisibly

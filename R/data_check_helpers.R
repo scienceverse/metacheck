@@ -3641,13 +3641,102 @@ data_col_type <- function(col_name, values) {
   agreement    = "\\b(agree|disagree)\\b",
   frequency    = paste0("\\b(never|rarely|seldom|sometimes|occasionally|often|",
                         "frequently|usually|always|most of the time|every day|",
-                        "daily|weekly|monthly|yearly|once|twice)\\b"),
+                        "daily|weekly|monthly|yearly|once|twice|",
+                        "every time|each time|all the time|hardly ever|",
+                        "half the time|most times|some of the time|",
+                        "none of the time|constantly|regularly)\\b"),
   intensity    = paste0("\\b(not at all|a little|slightly|somewhat|moderately|",
                         "quite a bit|very much|extremely|a lot|completely)\\b"),
   satisfaction = "\\b(satisfied|dissatisfied)\\b",
   likelihood   = "\\b(likely|unlikely)\\b",
   quality      = "^(very )?(poor|fair|good|bad|excellent)$",
   amount       = "^(very )?(low|medium|moderate|high)$")
+
+# The place of each answer word on its scale, from low to high, for the
+# frequencies of an ordered text column in the order of the scale. Words of
+# one place are interchangeable ("rarely", "seldom"); a column with two of
+# them gets no order (.col_ordered_rank()).
+.ordered_word_rank <- c(
+  # frequency
+  "never" = 0, "none of the time" = 0, "almost never" = 1, "hardly ever" = 1,
+  "rarely" = 1, "seldom" = 1, "occasionally" = 2, "sometimes" = 2,
+  "some of the time" = 2, "half the time" = 3, "often" = 4, "frequently" = 4,
+  "regularly" = 4, "usually" = 5, "most of the time" = 5, "most times" = 5,
+  "almost always" = 6, "always" = 7, "every time" = 7, "each time" = 7,
+  "all the time" = 7, "constantly" = 7,
+  # intensity
+  "not at all" = 0, "a little" = 1, "a little bit" = 1, "slightly" = 1,
+  "somewhat" = 2, "moderately" = 2, "quite a bit" = 3, "a lot" = 3,
+  "very much" = 4, "extremely" = 4, "completely" = 4,
+  # quality and amount
+  "very poor" = 0, "very bad" = 0, "poor" = 1, "bad" = 1, "fair" = 2,
+  "good" = 3, "very good" = 4, "excellent" = 5,
+  "very low" = 0, "low" = 1, "medium" = 2, "moderate" = 2, "high" = 3,
+  "very high" = 4)
+
+#' The order of the distinct values of an ordered text column
+#'
+#' Ranks the values of a column that [.col_ordered_text()] found ordered,
+#' from the low to the high end of the scale, so that their frequencies can
+#' be given in that order. Answer words: an agreement, satisfaction or
+#' likelihood answer by its direction and strength ("strongly disagree" <
+#' "disagree" < "somewhat disagree" < neutral < "somewhat agree" < "agree" <
+#' "strongly agree"), any other by .ordered_word_rank. Ranges of numbers by
+#' their first number ("under 18" before "18-24", "65+" after "55-64").
+#' A neutral answer is in the middle of a scale with two directions; the
+#' others ("don't know", "n/a", "other") come after the scale.
+#'
+#' @param u the distinct values of the column
+#' @param kind what .col_ordered_text() gave: "ordered answer words" or
+#'   "ranges of numbers"
+#' @returns a number per value (Inf for a value after the scale), or NULL
+#'   when a value cannot be placed or two values have the same place: then
+#'   no order is given
+#' @noRd
+.col_ordered_rank <- function(u, kind) {
+  tryCatch({
+    v <- tolower(trimws(gsub('^"|"$', "", trimws(as.character(u)))))
+    v <- trimws(sub("[.!]+$", "", sub("^[-0-9]+[.):]?\\s+", "", v)))
+    neutral <- grepl(.ordered_neutral_re, v, perl = TRUE)
+    rank <- rep(NA_real_, length(v))
+    if (identical(kind, "ranges of numbers")) {
+      num <- "\\d[\\d,]*(\\.\\d+)?"
+      first <- suppressWarnings(as.numeric(gsub(",", "", regmatches(v, regexpr(num, v, perl = TRUE)))))
+      got <- grepl(num, v, perl = TRUE)
+      rank[got] <- first
+      below <- grepl("^(<|under|below|less than|fewer than|up to|unter|weniger als)", v[got])
+      above <- grepl("^(>|over|above|more than|mehr als)|\\+|or (more|older|above|over)", v[got])
+      rank[got] <- rank[got] - 0.5 * below + 0.5 * above
+    } else if (identical(kind, "ordered answer words")) {
+      bi <- regmatches(v, regexec(paste0(
+        "^(strongly |completely |totally |very |extremely )?",
+        "(somewhat |slightly |mildly |moderately |mostly |partly |a little )?",
+        "(agree|disagree|satisfied|dissatisfied|likely|unlikely)$"), v))
+      is_bi <- lengths(bi) == 4
+      for (i in which(is_bi)) {
+        m <- bi[[i]]
+        pos <- m[4] %in% c("agree", "satisfied", "likely")
+        step <- if (nzchar(m[2])) 3 else if (nzchar(m[3])) 1 else 2
+        rank[i] <- if (pos) 3 + step else 3 - step
+      }
+      # "not at all satisfied", "not likely": the low end of the scale
+      neg <- regmatches(v, regexec("^not (at all )?(agree|satisfied|likely|concerned|happy|important)$", v))
+      for (i in which(lengths(neg) == 3 & is.na(rank))) rank[i] <- if (nzchar(neg[[i]][2])) 0 else 1
+      if (any(is_bi)) rank[grepl("^(neutral|neither.*|undecided)$", v)] <- 3
+      other <- is.na(rank) & !neutral
+      rank[other] <- unname(.ordered_word_rank[v[other]])
+      # "No, never", "Yes, always": the answer after the yes or no
+      again <- is.na(rank) & !neutral
+      rank[again] <- unname(.ordered_word_rank[sub("^(no|yes),?\\s+", "", v[again])])
+    } else {
+      return(NULL)
+    }
+    rank[is.na(rank) & neutral] <- Inf
+    placed <- rank[is.finite(rank)]
+    if (anyNA(rank) || length(placed) < 3 || anyDuplicated(placed)) return(NULL)
+    rank
+  }, error = function(e) NULL)
+}
 
 #' Are the distinct text values of a column ordered answers?
 #'
@@ -3671,6 +3760,20 @@ data_col_type <- function(col_name, values) {
       ")(\\s?[a-z.]+){0,3}$")
     is_range <- grepl(range, v, perl = TRUE)
     plain <- grepl(paste0("^", num, "(\\s?[a-z.]+){0,2}$"), v, perl = TRUE)
+    # the ranges of a scale do not overlap ("18-25", "26-35"); codes written
+    # as two numbers do ("1545-7885" and "1549-1676", ISSNs, were taken for
+    # ranges of numbers)
+    two <- regmatches(v, regexec(paste0("^\\D{0,3}(", num, ")\\s?(-|\\p{Pd}|to|bis)\\s?\\D{0,3}(", num, ")"),
+                                 v, perl = TRUE))
+    two <- two[lengths(two) >= 4]
+    if (length(two)) {
+      as_num <- function(x) suppressWarnings(as.numeric(gsub("[^0-9.]", "", x)))
+      lo <- vapply(two, function(m) as_num(m[2]), numeric(1))
+      hi <- vapply(two, function(m) as_num(m[length(m)]), numeric(1))
+      o <- order(lo)
+      if (anyNA(lo) || anyNA(hi) || any(hi < lo) ||
+          (length(o) > 1 && any(hi[o][-length(o)] > lo[o][-1]))) is_range[] <- FALSE
+    }
     if (sum(is_range) >= 2 && all(is_range | plain)) return("ranges of numbers")
     # (a number before the answer, "1. Agree", is not part of the answer)
     w <- sub("^[-0-9]+[.):]?\\s+", "", v)
@@ -3735,8 +3838,12 @@ data_col_type <- function(col_name, values) {
   if (k > .value_counts_max) return(out)
   # text values that are ordered answers (see .col_ordered_text())
   if (!.plain_number(x) && k >= 3) out$ordered_text <- .col_ordered_text(u)
-  # numbers in ascending order, other values from the most to the least frequent
-  ord <- if (length(num) == n && k > 1) order(.parse_comma_numeric(u)) else order(-cnt)
+  # numbers in ascending order, ordered answers in the order of their scale
+  # (from "never" to "every time"), other values from the most to the least
+  # frequent; neutral answers after the scale, by frequency
+  rank <- if (!is.na(out$ordered_text)) .col_ordered_rank(u, out$ordered_text)
+  ord <- if (length(num) == n && k > 1) order(.parse_comma_numeric(u)) else
+    if (!is.null(rank)) order(rank, -cnt) else order(-cnt)
   key <- substr(as.character(u[ord]), 1, .value_counts_nchar)
   key[!nzchar(key)] <- "(blank)"   # a JSON object needs a name for each value
   cnt <- cnt[ord]
@@ -8057,6 +8164,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   level[shape == "constant"] <- "constant"
   cols$measurement_level <- level
   concept <- col("concept", NA_character_)
+  answer_set <- col("answer_set", NA_integer_)
   cols$level_source <- ifelse(
     level %in% c("unknown", "empty", "constant"), "none", ifelse(
     is_score, "equals the mean or sum of items", ifelse(
@@ -8069,7 +8177,172 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
     level == "continuous", "numbers with decimals or many values", ifelse(
     cols$role %in% "identifier", "identifier", ifelse(
     concept %in% c("gender", "race", "accuracy", "condition"), "concept", ifelse(
-    k %in% 2L, "two values", "text"))))))))))))
+    k %in% 2L, "two values", ifelse(
+    # (a battery of items whose order nothing tells: .col_answer_order())
+    !is.na(answer_set), paste0("the same answers as ", answer_set, " columns, order unknown"),
+    "text")))))))))))))
+  cols
+}
+
+# The fewest columns of one table with the same set of answers that make a
+# battery of items, and the most answers such a set may have.
+.answer_set_min_cols <- 3L
+.answer_set_max_values <- 10L
+
+# Answers that are no point of a scale: a neutral answer ("Prefer not to
+# answer", "Don't know", "n/a"), a blank, and a missing value written out
+# ("NA", "NaN", "-99" is not one: it may be a code).
+.answer_neutral <- function(v) {
+  v <- tolower(trimws(v))
+  grepl(.ordered_neutral_re, v, perl = TRUE) | v %in% c("(blank)", "na", "nan", "null", ".")
+}
+
+# The values of a value_counts JSON in a new order: `order` is the values in
+# the order wanted; values not in it follow, as they were (by frequency).
+.reorder_value_counts <- function(vc, order) {
+  freq <- tryCatch(jsonlite::fromJSON(vc, simplifyVector = FALSE), error = function(e) NULL)
+  if (!length(freq)) return(vc)
+  keys <- names(freq)
+  o <- c(intersect(order, keys), setdiff(keys, order))
+  tryCatch(as.character(jsonlite::toJSON(freq[o], auto_unbox = TRUE)), error = function(e) vc)
+}
+
+# The number each answer carries ("1 = Never", "2. Sometimes", "3) Often",
+# "Always (4)"), or NULL when not every answer apart from the neutral ones
+# has exactly one such number, or two have the same.
+.answer_numbers <- function(keys) {
+  v <- trimws(keys)
+  neutral <- .answer_neutral(v)
+  lead <- regmatches(v, regexec("^\\(?(-?\\d+)\\s*[).:=\\p{Pd}]?\\s+\\D", v, perl = TRUE))
+  trail <- regmatches(v, regexec("^\\D.*[(\\[]\\s*(-?\\d+)\\s*[)\\]]$", v, perl = TRUE))
+  # (a plain number: a rating stored as text, as when "NA" is written out)
+  plain <- grepl("^-?\\d+([.,]\\d+)?$", v)
+  num <- vapply(seq_along(v), function(i) {
+    m <- if (plain[i]) sub(",", ".", v[i]) else if (length(lead[[i]]) == 2) lead[[i]][2] else
+      if (length(trail[[i]]) == 2) trail[[i]][2] else NA
+    suppressWarnings(as.numeric(m))
+  }, numeric(1))
+  got <- num[!neutral]
+  if (sum(!neutral) < 3 || anyNA(got) || anyDuplicated(got)) return(NULL)
+  num[neutral] <- Inf
+  num
+}
+
+#' The order of the answers of text columns, from the evidence of the table
+#'
+#' Text columns of at most 20 answers are counted per answer (`value_counts`).
+#' [.col_ordered_rank()] puts the counts of answer words it knows in the
+#' order of their scale; this step finds the order from the data themselves,
+#' in any language:
+#'
+#' 1. the codes of a number column of the same table that pairs one to one
+#'    with the column ([.table_relations()]: `labels_from`, `paired_labels`);
+#' 2. numbers in the answers ("1 = Never", "2. Sometimes", "Often (3)");
+#' 3. a battery of items: at least 3 columns of one table with the same set
+#'    of 3 to 10 answers. An order found for one of them holds for all.
+#'
+#' A column of a battery with an order from 1 or 2 is ordinal (the answers
+#' are the points of a rating scale, numbered or coded); `ordered_text`
+#' names the evidence. A column of a battery without an order is noted in
+#' `answer_set` (the number of columns with the same answers), and stays
+#' nominal. The order of numbers or codes alone, outside a battery, puts the
+#' counts in that order without making the column ordinal (numbered
+#' categories need not be ordered).
+#'
+#' @param cols data_check's table of columns, with `value_counts`,
+#'   `ordered_text`, `labels_from`, `paired_labels`, `source_file` and `sheet`
+#' @returns `cols` with `value_counts` reordered, `ordered_text` completed,
+#'   and `answer_set` and `answer_order` (the evidence of the order) added
+#' @noRd
+.col_answer_order <- function(cols) {
+  if (!is.data.frame(cols) || !nrow(cols)) return(cols)
+  col <- function(name, default) if (name %in% names(cols)) cols[[name]] else rep(default, nrow(cols))
+  vc <- col("value_counts", NA_character_)
+  ordered <- col("ordered_text", NA_character_)
+  text <- col("representation", NA_character_) %in% "text"
+  table <- paste(col("source_file", ""), col("sheet", ""), sep = "|")
+  answer_set <- rep(NA_integer_, nrow(cols))
+  how <- rep(NA_character_, nrow(cols))
+  keys <- lapply(seq_len(nrow(cols)), function(i) {
+    if (!text[i] || is.na(vc[i])) return(character(0))
+    names(tryCatch(jsonlite::fromJSON(vc[i], simplifyVector = FALSE), error = function(e) list()))
+  })
+  # (the answers that are points of a scale: not a blank, "NA" or "Don't know")
+  k <- vapply(keys, function(x) sum(!.answer_neutral(x)), integer(1))
+  order_of <- vector("list", nrow(cols))
+
+  # 1. the codes of a number column that pairs with this column
+  labels_from <- col("labels_from", NA_character_)
+  paired <- col("paired_labels", NA_character_)
+  name <- col("column_name", NA_character_)
+  for (a in which(!is.na(labels_from) & !is.na(paired))) {
+    b <- which(table == table[a] & name == labels_from[a] & text)[1]
+    if (is.na(b) || k[b] < 3) next
+    lab <- tryCatch(jsonlite::fromJSON(paired[a], simplifyVector = FALSE), error = function(e) NULL)
+    codes <- suppressWarnings(as.numeric(names(lab)))
+    if (!length(lab) || anyNA(codes)) next
+    order_of[[b]] <- unlist(lab, use.names = FALSE)[order(codes)]
+    how[b] <- paste("the codes of column", name[a])
+  }
+  # 2. numbers in the answers (not ranges of numbers, which have their order)
+  for (i in which(k >= 3 & is.na(how) & !ordered %in% "ranges of numbers")) {
+    num <- .answer_numbers(keys[[i]])
+    if (is.null(num)) next
+    order_of[[i]] <- keys[[i]][order(num)]
+    how[i] <- "numbers in the answers"
+  }
+  # the answer words .col_ordered_rank() placed are already in order
+  words <- !is.na(ordered) & is.na(how) & k >= 3
+  for (i in which(words)) {
+    order_of[[i]] <- keys[[i]]
+    how[i] <- ordered[i]
+  }
+
+  # 3. batteries: columns of one table with the same set of answers
+  set_key <- vapply(seq_len(nrow(cols)), function(i) {
+    if (k[i] < 3 || k[i] > .answer_set_max_values) return(NA_character_)
+    v <- tolower(trimws(keys[[i]]))
+    v <- v[!.answer_neutral(v)]
+    paste(c(table[i], sort(v)), collapse = "\r")
+  }, character(1))
+  for (s in unique(stats::na.omit(set_key))) {
+    members <- which(set_key %in% s)
+    if (length(members) < .answer_set_min_cols) next
+    answer_set[members] <- length(members)
+    known <- members[!is.na(how[members])]
+    # (the same answers, perhaps in other capitals: the order by the lower case)
+    if (length(known)) {
+      ref <- tolower(trimws(order_of[[known[1]]]))
+      for (m in setdiff(members, known)) {
+        order_of[[m]] <- keys[[m]][order(match(tolower(trimws(keys[[m]])), ref))]
+        how[m] <- how[known[1]]
+      }
+    } else {
+      # no order known: one order for all the columns of the battery, by how
+      # often each answer occurs in all of them, so they can be compared
+      total <- list()
+      for (m in members) {
+        f <- jsonlite::fromJSON(vc[m], simplifyVector = FALSE)
+        for (a in names(f)) {
+          key <- tolower(trimws(a))
+          total[[key]] <- (total[[key]] %||% 0) + f[[a]]
+        }
+      }
+      ref <- names(total)[order(-unlist(total))]
+      for (m in members)
+        vc[m] <- .reorder_value_counts(vc[m], keys[[m]][order(match(tolower(trimws(keys[[m]])), ref))])
+    }
+    # a numbered or coded battery is a rating scale
+    h <- how[members]
+    rated <- members[!is.na(h) & (h == "numbers in the answers" | startsWith(h, "the codes of column"))]
+    ordered[rated] <- paste0(how[rated], ", the same answers as ", length(members), " columns")
+  }
+
+  for (i in which(!is.na(how))) vc[i] <- .reorder_value_counts(vc[i], order_of[[i]])
+  cols$value_counts <- vc
+  cols$ordered_text <- ordered
+  cols$answer_set <- answer_set
+  cols$answer_order <- how
   cols
 }
 

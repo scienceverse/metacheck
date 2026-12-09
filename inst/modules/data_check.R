@@ -1298,6 +1298,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       columns_df$representation[rep_na & columns_df$is_numeric]  <- "numeric"
       columns_df$representation[rep_na & !columns_df$is_numeric] <- "text"
       columns_df$representation[is.na(columns_df$representation)] <- "text"
+      # the order of the answers of text columns, from the table itself
+      # (codes, numbers in the answers, batteries of items), before the level
+      columns_df <- .col_answer_order(columns_df)
       columns_df <- .col_shape_level(columns_df)
       columns_df$free_text <- NULL
       columns_df$ambiguous <- NULL

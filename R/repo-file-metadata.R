@@ -275,6 +275,53 @@
   out
 }
 
+# The licence field of the RO-Crate: the licence of each repository in the
+# folder. `licence` is what is known from elsewhere: a licence the
+# repository states (Zenodo's "cc-by-4.0", GitHub's "MIT"), named by the
+# address of its repository, or without a name for the whole folder. A
+# repository without one has the licence of its LICENSE (or LICENCE,
+# COPYING) file at its top, as FAIR_repo() gives it: the top of the folder,
+# or, in a folder with one folder per repository, the top of the
+# repository's own folder (before, only the top of the folder counted, so in
+# such a folder a repository's LICENSE was never found). One licence is
+# written as it is, several as a list; none gives "unknown". `files` has
+# the paths and the address of each file's repository (`repo`), `ids` the
+# files' @ids.
+.repo_metadata_licence <- function(files, ids, licence = NULL) {
+  licence <- licence[!is.na(licence) & nzchar(licence)]
+  key <- function(u) tolower(sub("/+$", "", sub("^https?://(www[.])?", "", u)))
+  named <- if (length(names(licence))) nzchar(names(licence)) else rep(FALSE, length(licence))
+  whole <- unname(licence[!named])
+  stated <- stats::setNames(unname(licence[named]), key(names(licence)[named]))
+  repo <- files$repo %||% rep(NA_character_, nrow(files))
+
+  is_file <- grepl("^(LICEN[CS]E|COPYING)([.][A-Za-z]+)?$", basename(files$path), ignore.case = TRUE)
+  depth <- lengths(regmatches(files$path, gregexpr("/", files$path)))
+  # the folder of the file's repository in a folder with one folder per repository
+  repo_folder <- rep(NA_character_, nrow(files))
+  known <- !is.na(repo)
+  repo_folder[known] <- vapply(repo[known], function(r) dirname(.repo_cache_rel(r, "x")), "")
+  at_top <- is_file & (depth == 0 | (depth == 1 & !is.na(repo_folder) &
+                                       sub("/.*$", "", files$path) == repo_folder))
+
+  out <- list()
+  if (length(whole)) out <- as.list(unique(whole))
+  # each repository: the licence it states, else its LICENSE file
+  for (r in unique(repo[known])) {
+    if (!is.na(stated[key(r)])) {
+      out <- c(out, list(unname(stated[key(r)])))
+    } else if (!length(whole)) {
+      f <- ids[at_top & depth == 1 & repo %in% r]
+      if (length(f)) out <- c(out, list(list(`@id` = f[1])))
+    }
+  }
+  # a LICENSE at the top of the whole folder, when nothing else is known
+  if (!length(out) && any(at_top & depth == 0))
+    out <- list(list(`@id` = ids[at_top & depth == 0][1]))
+  out <- unique(out)
+  if (!length(out)) .FAIR_repo_unknown else if (length(out) == 1) out[[1]] else out
+}
+
 # Write ro-crate-metadata.json into `output_dir`. `files` has one row per
 # file: `path` (from the top of the repository), `size`, `sha256`, `type`,
 # `url`, `stored` and `reason`, of which all but the path may be NA, and
@@ -319,11 +366,8 @@
   pl <- .rocrate_paper(.FAIR_repo_authors(paper), doi_url, title, funding,
                        references = .rocrate_references(paper, doi_url))
   study <- .rocrate_study(list(), if (!is.null(paper)) paper$id else NA_character_)
-  # the licence the repository states, else its LICENSE file at the top (as
-  # FAIR_repo() gives it), else "unknown", for the authors to fill in
-  licence_file <- ids[!grepl("/", files$path) & grepl("^LICEN[CS]E", basename(files$path), ignore.case = TRUE)]
-  licence_field <- if (length(licence)) licence[1] else
-    if (length(licence_file)) list(`@id` = licence_file[1]) else .FAIR_repo_unknown
+  # the licence of each repository, else "unknown", for the authors to fill in
+  licence_field <- .repo_metadata_licence(files, ids, licence)
 
   root <- Filter(Negate(is.null), list(
     `@id`         = "./",
@@ -435,6 +479,13 @@
 #'   (`metacheck:archiveUrl`). `repo_dir` may be the folder of one
 #'   repository or a folder with one folder per repository, as
 #'   [repo_cache_dir()] is. Without it, each file gets the address `url`.
+#' @param licence the licence the repositories state, if known (as Zenodo,
+#'   GitHub or OSF give it, such as "cc-by-4.0" or "MIT"): one value for the
+#'   whole folder, or values named by the address of each repository (as in
+#'   `listing`'s `repo_url`, or `url`). The checks on the folder download
+#'   nothing, so they cannot know it. A repository without a stated licence
+#'   gets the LICENSE file at its top, when it has one; a folder with several
+#'   repositories gets the licence of each, as a list.
 #'
 #' @return the path of the file written, invisibly
 #' @seealso [repo_archive_pack()], [FAIR_repo()]
@@ -447,7 +498,9 @@
 #' }
 repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL,
                                paper = NULL, psychds = FALSE, quiet = FALSE,
-                               listing = NULL) {
+                               listing = NULL, licence = NULL) {
+  if (!is.null(licence) && !is.character(licence))
+    stop("`licence` must be a character vector", call. = FALSE)
   if (!is.character(repo_dir) || length(repo_dir) != 1 || !dir.exists(repo_dir))
     stop("`repo_dir` is not a folder: ", repo_dir, call. = FALSE)
   if (!is.null(paper) && !.is_paper(paper))
@@ -518,7 +571,7 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
   path <- .repo_metadata_write(output_dir, basename(full), url, files, variables,
                                rows = unlist(lapply(found, `[[`, "rows")),
-                               licence = unlist(lapply(found, `[[`, "licence")),
+                               licence = c(licence, unlist(lapply(found, `[[`, "licence"))),
                                paper = paper, funding = funding)
   if (isTRUE(psychds)) {
     pd <- .repo_metadata_write_psychds(output_dir, basename(full),
