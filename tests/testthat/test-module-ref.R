@@ -547,3 +547,59 @@ test_that("ref_miscitation gives no warning when none of the listed papers is ci
   expect_no_warning(mo <- module_run(paper, "ref_miscitation", db = db))
   expect_equal(mo$summary_table[[paste0("miscite_", test_doi)]], 2)
 })
+
+test_that("ref_retraction gives the date of each notice, and whether all came after the paper (#716)", {
+  ref <- function(paper)
+    data.frame(paper_id = paper$paper_id, bib_id = 1, doi = "10.1016/s0140-6736(97)11096-0",
+               text = "Wakefield")
+  local_mocked_bindings(ref_table = ref)
+  # a manuscript has no publication date
+  p <- test_paper("x")
+  mo <- module_run(p, "ref_retraction")
+  expect_equal(mo$table$retractionwatch, "Correction;Retraction")
+  expect_equal(mo$table$retraction_date, "2004-03-06;2010-02-06")
+  expect_true(is.na(mo$table$notice_after_paper))
+  expect_match(paste(mo$report, collapse = " "), "Notice date", fixed = TRUE)
+  expect_no_match(paste(mo$report, collapse = " "), "could not have been known", fixed = TRUE)
+  # published before the first notice: the authors could not know of either
+  p$info$published_date <- "2003-05-01"
+  mo <- module_run(p, "ref_retraction")
+  expect_true(mo$table$notice_after_paper)
+  expect_match(paste(mo$report, collapse = " "), "could not have been known", fixed = TRUE)
+  # published between the two notices, or in the year of the first
+  p$info$published_date <- "2006"
+  expect_false(module_run(p, "ref_retraction")$table$notice_after_paper)
+  p$info$published_date <- "2004"
+  expect_false(module_run(p, "ref_retraction")$table$notice_after_paper)
+})
+
+test_that("ref_replication leaves out a replication published more than a year after the paper (#716)", {
+  fl <- FLoRA()
+  yr <- .ref_replication_year(fl$apa_ref_r, in_brackets = TRUE)
+  ok <- !is.na(fl$doi_r) & nzchar(fl$doi_r) & !is.na(fl$doi_o) & nzchar(fl$doi_o) & !is.na(yr)
+  # an original with one replication, so that the count is that replication's
+  one <- ok & !fl$doi_o %in% fl$doi_o[duplicated(tolower(fl$doi_o))]
+  row <- fl[one, ][1, ]; year <- yr[one][1]
+  local_mocked_bindings(ref_table = function(paper)
+    data.frame(paper_id = paper$paper_id, bib_id = 1L, doi = row$doi_o, text = "original"))
+  p <- test_paper("x")
+  # a manuscript without a date gets the reminder
+  expect_equal(nrow(module_run(p, "ref_replication")$table), 1)
+  # so does a paper of the year before the replication
+  p$info$published_date <- sprintf("%d-06-01", year - 1L)
+  expect_equal(nrow(module_run(p, "ref_replication")$table), 1)
+  # a paper from two years before it does not, and the report says so
+  p$info$published_date <- as.character(year - 2L)
+  mo <- module_run(p, "ref_replication")
+  expect_equal(nrow(mo$table), 0)
+  expect_match(paste(mo$report, collapse = " "), "We left out 1 replication", fixed = TRUE)
+})
+
+test_that(".ref_replication_year reads the year of a date and of a reference", {
+  expect_equal(.ref_replication_year(c("2022-01-06", "2015-05", "2005", NA, "January 2020")),
+               c(2022L, 2015L, 2005L, NA, NA))
+  expect_equal(.ref_replication_year(c("Nauts, S., & Wigboldus, D. (2014). Forming impressions (1946).",
+                                       "Open Science Collaboration (2015a, May). Estimating",
+                                       "No year here (in press)."), in_brackets = TRUE),
+               c(2014L, 2015L, NA))
+})

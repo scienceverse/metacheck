@@ -154,3 +154,20 @@ FLoRA_update <- function() {
             "alt_identifier_r", "outcome", "outcome_quote", "type")
   dplyr::distinct(raw[rows, cols])
 }
+
+#' The year of a date, or the first year in brackets of a reference
+#'
+#' Used by the module ref_replication to leave out a replication published
+#' after the paper that cites its original (#716).
+#'
+#' @param x dates ("2022-01-06", "2015-05", "2005") or, with `in_brackets`,
+#'   references in APA form ("Nauts, S., ... (2014). Forming ...")
+#' @param in_brackets whether to take the first year written in brackets
+#' @returns integer, NA where there is no year
+#' @noRd
+.ref_replication_year <- function(x, in_brackets = FALSE) {
+  x <- as.character(x)
+  pattern <- if (in_brackets) "[(]((1[5-9]|20)[0-9]{2})[a-z]?[,)]" else "^((1[5-9]|20)[0-9]{2})(-|$)"
+  m <- regmatches(x, regexec(pattern, x))
+  suppressWarnings(as.integer(vapply(m, \(v) if (length(v) > 1) v[[2]] else NA_character_, character(1))))
+}

@@ -8,6 +8,8 @@
 #'
 #' No reminder is given when the paper already cites that replication or reproduction, or is that replication. A reference matches when it has the replication's DOI or another DOI FLoRA gives for it (a preprint, the individual report of a study in a project paper, or that project paper), or when its text contains both the replication's title (of at least 20 characters, compared as words in lower case) and the surname of its first author. The title and surname also find a replication cited without a DOI or as another version, and keep apart replications with the same title by different authors. The paper itself counts as the replication when it has the replication's DOI or its title.
 #'
+#' No reminder is given either for a replication or reproduction published more than a year after the paper, which the authors could not have cited: the year in brackets in FLoRA's reference is compared with the year of the paper's publication date (`published_date` in `info`). A paper without a publication date, such as a manuscript, gets every reminder.
+#'
 #' Original studies are found only by DOI: the DOI in the paper's reference list, or one looked up with `add_bib_match()` before the module runs (see `ref_table()`). A cited original without a DOI is not checked.
 #'
 #' It is possible the original study was cited for other reasons than the empirical claim tested, or that the replication/reproduction in the FLoRA database is for only one of the studies in the paper, and not the study the authors discuss.
@@ -128,8 +130,9 @@ ref_replication <- function(paper, show_outcomes = FALSE) {
   ## (#695: 6 rows in 5 of 149 Meta-Psychology papers). FLoRA can list only
   ## the preprint or thesis of a published paper, so the paper's own title
   ## counts as well
-  own <- paper_table(paper, "info", c("doi", "title"))
+  own <- paper_table(paper, "info", c("doi", "title", "published_date"))
   if (!"title" %in% names(own)) own$title <- rep(NA_character_, nrow(own))
+  if (!"published_date" %in% names(own)) own$published_date <- rep(NA_character_, nrow(own))
   own_doi <- doi_key(own$doi[match(table$paper_id, own$paper_id)])
   own_title <- words(own$title[match(table$paper_id, own$paper_id)])
   is_self <- vapply(seq_len(nrow(table)), \(i)
@@ -137,6 +140,19 @@ ref_replication <- function(paper, show_outcomes = FALSE) {
       (by_title[i] && own_title[i] == rep_title[i]),
     logical(1))
   table <- table[!is_self, ]
+
+  ## remove rows whose replication came out more than a year after the paper:
+  ## the authors could not have cited it (#716: a replication of 2023 was
+  ## suggested to a paper of 2021). The replication's year is the one in
+  ## brackets in FLoRA's reference; the paper's is that of `published_date`.
+  ## A year's difference stays, as a paper can cite a replication in press.
+  ## Without either year the row stays: a manuscript has no publication date,
+  ## and its authors can still cite every replication
+  own_year <- .ref_replication_year(own$published_date[match(table$paper_id, own$paper_id)])
+  rep_year <- .ref_replication_year(table$replication_ref, in_brackets = TRUE)
+  is_later <- !is.na(own_year) & !is.na(rep_year) & rep_year > own_year + 1L
+  n_later <- sum(is_later)
+  table <- table[!is_later, ]
 
   # Remove trailing URLs from reference text to avoid duplication with link,
   # except in a project paper's reference that names the individual report
@@ -165,6 +181,11 @@ ref_replication <- function(paper, show_outcomes = FALSE) {
     replications = dplyr::n(),
   )
 
+  # what was left out for its date, said in the report
+  later_text <- if (n_later > 0) sprintf(
+    " We left out %d replication%s or reproduction%s published more than a year after the paper.",
+    n_later, plural(n_later), plural(n_later)) else ""
+
   # summary_text & report ----
   if (nrow(table) == 0) {
     summary_text <- if (n_matched > 0) {
@@ -173,8 +194,8 @@ ref_replication <- function(paper, show_outcomes = FALSE) {
       "No citations to articles in the FLoRA database were found."
     }
     report <- sprintf(
-      "We checked %d reference%s with DOIs. %s",   # "1 references" (U82)
-      sum(!is.na(bib$doi)), plural(sum(!is.na(bib$doi))), summary_text
+      "We checked %d reference%s with DOIs. %s%s",   # "1 references" (U82)
+      sum(!is.na(bib$doi)), plural(sum(!is.na(bib$doi))), summary_text, later_text
     )
   } else {
     ## summary_text ----
@@ -217,8 +238,8 @@ ref_replication <- function(paper, show_outcomes = FALSE) {
     }
 
     report_text <- sprintf(
-      "We checked %d reference%s with DOIs. %s\n\nCheck if you are aware of the %s, and cite them where appropriate.",
-      n_doi, plural(n_doi), summary_text, study_type_text
+      "We checked %d reference%s with DOIs. %s%s\n\nCheck if you are aware of the %s, and cite them where appropriate.",
+      n_doi, plural(n_doi), summary_text, later_text, study_type_text
     )
 
     ## report_table ----
