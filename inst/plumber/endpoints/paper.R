@@ -8,6 +8,11 @@ library(logger)
 source("../utils/validators.R", local = TRUE)
 source("../utils/helpers.R", local = TRUE)
 
+#* @plumber
+function(pr) {
+    plumber::pr_set_serializer(pr, plain_json_serializer())
+}
+
 AVAILABLE_MODULES <- list.files(
     path = system.file("modules", package = "metacheck"),
     pattern = "\\.R$",
@@ -34,18 +39,16 @@ logger::log_info("Loaded {length(AVAILABLE_MODULES)} modules ({length(DEFAULT_MO
 
 #* List the metacheck modules this API can run
 #* @get /modules
-#* @serializer json
 function() {
     # The authoritative whitelist /module and /check validate against, so
     # discovery matches enforcement exactly.
-    list(modules = AVAILABLE_MODULES, count = length(AVAILABLE_MODULES))
+    list(modules = json_array(AVAILABLE_MODULES), count = length(AVAILABLE_MODULES))
 }
 
 #* Process a paper and return info table
 #* @post /info
 #* @param file:file bibr JSON file to process
 #* @param fields:[string] Comma-separated fields to include (optional, e.g., "title,keywords,doi,description")
-#* @serializer json
 function(req, res) {
     with_uploaded_paper(req, res, "info", function(paper, mp, request_id) {
         fields <- if (!is.null(mp$fields)) {
@@ -53,37 +56,34 @@ function(req, res) {
         } else {
             c("title", "keywords", "doi", "description")
         }
-        info_fields(paper, fields)
+        table_or_empty(info_fields(paper, fields))
     })
 }
 
 #* Get author table from a paper
 #* @post /authors
 #* @param file:file bibr JSON file to process
-#* @serializer json
 function(req, res) {
     with_uploaded_paper(req, res, "authors", function(paper, mp, request_id) {
-        paper_table(paper, "author")
+        table_or_empty(paper_table(paper, "author"))
     })
 }
 
 #* Get references from a paper
 #* @post /references
 #* @param file:file bibr JSON file to process
-#* @serializer json
 function(req, res) {
     with_uploaded_paper(req, res, "references", function(paper, mp, request_id) {
-        paper$bib
+        table_or_empty(paper$bib)
     })
 }
 
 #* Get cross-references from a paper
 #* @post /cross-references
 #* @param file:file bibr JSON file to process
-#* @serializer json
 function(req, res) {
     with_uploaded_paper(req, res, "cross-references", function(paper, mp, request_id) {
-        paper$xref
+        table_or_empty(paper$xref)
     })
 }
 
@@ -96,7 +96,6 @@ function(req, res) {
 #* @param ignore.case whether to ignore case when text searching (optional, defaults to TRUE)
 #* @param fixed logical. If TRUE, pattern is a string to be matched as is (optional, defaults to FALSE)
 #* @param perl logical. Should Perl-compatible regexps be used? (optional, defaults to FALSE)
-#* @serializer json
 function(req, res) {
     with_uploaded_paper(
         req, res, "search",
@@ -126,7 +125,7 @@ function(req, res) {
             if (!is.null(mp$fixed)) search_params$fixed <- as.logical(mp$fixed)
             if (!is.null(mp$perl)) search_params$perl <- as.logical(mp$perl)
 
-            do.call(text_search, search_params)
+            table_or_empty(do.call(text_search, search_params))
         }
     )
 }
@@ -141,7 +140,6 @@ function(req, res) {
 #* @param key_researchbox your own ResearchBox key (optional), used for this request instead of the server's
 #* @param key_gitlab your own GitLab key (optional), used for this request instead of the server's
 #* @param key_openalex your own OpenAlex key (optional), used for this request instead of the server's
-#* @serializer json
 function(req, res) {
     with_uploaded_paper(
         req, res, "module",
@@ -187,7 +185,6 @@ function(req, res) {
 #* @param file:file bibr JSON file to process
 #* @param modules:[string] Comma-separated list of modules to run (optional, defaults to all)
 #* @param report whether to render metacheck's HTML report (optional, "true"/"false", defaults to TRUE; "false" skips the Quarto render and returns "" for report_html)
-#* @serializer json
 function(req, res) {
     with_uploaded_paper(
         req, res, "check",
@@ -252,14 +249,14 @@ function(req, res) {
             # Return the aggregated report
             list(
                 metacheck_version = as.character(utils::packageVersion("metacheck")),
-                paper_info = info_fields(
+                paper_info = table_or_empty(info_fields(
                     paper,
                     c("title", "keywords", "doi", "submission", "received", "accepted")
-                ),
-                authors = authors,
-                references = references,
-                cross_references = cross_references,
-                modules_run = modules,
+                )),
+                authors = table_or_empty(authors),
+                references = table_or_empty(references),
+                cross_references = table_or_empty(cross_references),
+                modules_run = json_array(modules),
                 results = module_output,
                 report_html = report_html
             )

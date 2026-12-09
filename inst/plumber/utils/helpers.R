@@ -1,15 +1,15 @@
 # helpers.R
 # Helper functions for plumber API
 
-# Classes the JSON serializer (jsonlite, via plumber's `@serializer json`)
+# Classes the JSON serializer (jsonlite, via plain_json_serializer())
 # knows how to encode. Anything else must be stripped before it reaches the
 # response or serialization aborts the whole request.
 .JSON_SAFE_CLASSES <- c(
   "logical", "integer", "numeric", "double", "character",
-  "factor", "Date", "POSIXct", "POSIXt", "data.frame", "list"
+  "factor", "Date", "POSIXct", "POSIXt", "data.frame", "list", "AsIs"
 )
 
-#' Make a value safe for JSON serialization
+#' Make a value safe for plain JSON serialization (D79)
 #'
 #' Module outputs can embed values carrying S3 classes jsonlite has no `asJSON`
 #' method for — notably `ellmer_output`, attached by ellmer's structured LLM
@@ -17,25 +17,94 @@
 #' keeps these classes for R-side display (DT/`report_table`), but serializing
 #' them aborts the request with "No method asJSON S3 class: ellmer_output".
 #'
-#' This walks the structure and drops any class outside `.JSON_SAFE_CLASSES`
-#' down to its underlying type (e.g. an `ellmer_output` character vector becomes
-#' a plain character vector), recursing into data frames, list columns, and
-#' nested lists. Base types, factors, dates, and data frames pass through
-#' unchanged.
+#' This walks the structure, drops any class outside `.JSON_SAFE_CLASSES` down
+#' to its underlying type, and turns non-finite numeric values (`NaN`, `Inf`,
+#' `-Inf`) into `NA_real_` so `plain_json()` writes them as JSON `null` rather
+#' than strings (D79). Base types, `AsIs` arrays, factors, dates, and data
+#' frames pass through cleanly.
 #'
 #' @param x Any value destined for a JSON response
-#' @return The same value with unserializable S3 classes stripped
+#' @return The same value with unserializable S3 classes and non-finite numbers sanitized
 json_safe <- function(x) {
   if (is.data.frame(x)) {
-    x[] <- lapply(x, json_safe)
+    x[] <- lapply(x, function(col) {
+      if (is.list(col) && !is.data.frame(col)) {
+        # Preserve list-columns (e.g. `keywords`) as JSON arrays regardless of
+        # element length (0, 1, or >1) while still sanitizing nested classes (D79).
+        I(lapply(unclass(col), function(el) {
+          el <- json_safe(el)
+          if (is.null(el)) NULL
+          else if (is.atomic(el) && !is.list(el)) json_array(el)
+          else el
+        }))
+      } else {
+        json_safe(col)
+      }
+    })
     return(x)
   }
+  was_asis <- inherits(x, "AsIs")
   if (length(setdiff(class(x), .JSON_SAFE_CLASSES))) {
     x <- unclass(x)
     if (!is.null(attr(x, "class"))) x <- as.character(x)
   }
-  if (is.list(x)) x <- lapply(x, json_safe)
+  if (is.double(x) && !inherits(x, c("Date", "POSIXt"))) {
+    bad <- is.nan(x) | is.infinite(x)
+    if (any(bad)) x[bad] <- NA_real_
+  }
+  if (is.list(x)) {
+    x <- lapply(x, json_safe)
+  } else if (was_asis) {
+    x <- I(x)
+  }
   x
+}
+
+#' Keep a vector serialized as a JSON array even when length 1 (D79)
+#'
+#' @param x Vector or list that must always appear as a JSON array
+#' @return `list()` when empty/NULL, or `I(x)` so `auto_unbox = TRUE` does not unbox scalars
+json_array <- function(x) {
+  if (is.null(x) || length(x) == 0L) return(list())
+  if (is.list(x)) return(unname(x))
+  I(unname(x))
+}
+
+#' Represent an absent paper table as an empty JSON array `[]` (D79)
+#'
+#' @param x A data frame (or NULL when a paper lacks that table)
+#' @return `list()` when `NULL`, otherwise `x` unchanged
+table_or_empty <- function(x) {
+  if (is.null(x)) list() else x
+}
+
+#' Encode a value as plain, unboxed, full-precision JSON (D79)
+#'
+#' Scalars are unboxed, numbers keep full precision (`digits = NA`), missing
+#' and non-finite numeric values (`NA`, `NaN`, `Inf`, `-Inf`) serialize as
+#' `null` while retaining every column in data-frame rows, and `NULL`
+#' serializes as `null` rather than `{}`.
+#'
+#' @param x Value to serialize
+#' @return JSON string (`json` class from `jsonlite::toJSON()`)
+plain_json <- function(x) {
+  jsonlite::toJSON(
+    json_safe(x),
+    auto_unbox = TRUE,
+    digits = NA,
+    na = "null",
+    null = "null",
+    dataframe = "rows"
+  )
+}
+
+#' Plumber serializer emitting plain JSON (D79)
+#'
+#' @return A plumber serializer function writing `application/json` via `plain_json()`
+plain_json_serializer <- function() {
+  plumber::serializer_content_type("application/json", function(val) {
+    plain_json(val)
+  })
 }
 
 #' Parse a multipart/form-data request body
@@ -121,7 +190,7 @@ extract_uploaded_file <- function(mp) {
 #' @return List with error message
 error_response <- function(res, status, message) {
   res$status <- status
-  res$serializer <- plumber::serializer_unboxed_json()
+  res$serializer <- plain_json_serializer()
   list(error = message)
 }
 
