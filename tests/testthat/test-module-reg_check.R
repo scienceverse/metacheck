@@ -103,11 +103,6 @@ test_that("duplicate prereg links are compared only once", {
 }, "mock")
 
 local({
-  # source the module to access module-local helpers like prereg_row_text
-  mod_env <- new.env(parent = asNamespace("metacheck"))
-  source(system.file("modules", "reg_check.R", package = "metacheck"),
-         local = mod_env)
-
   test_that("prereg_row_text flattens a prereg row to text", {
     row <- data.frame(
       paper_id = "p1",
@@ -117,7 +112,7 @@ local({
       hypotheses = "We predict A > B.",
       sample_size = "N = 100"
     )
-    txt <- mod_env$prereg_row_text(row)
+    txt <- metacheck:::prereg_row_text(row)
 
     # paper_id, link, ia_url are excluded
     expect_false(grepl("paper_id", txt))
@@ -139,7 +134,7 @@ local({
       hypotheses = NA_character_,
       sample_size = "   "
     )
-    txt <- mod_env$prereg_row_text(row)
+    txt <- metacheck:::prereg_row_text(row)
     expect_equal(txt, "")
   })
 })

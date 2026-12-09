@@ -116,8 +116,7 @@ test_that("retractionwatch and FLoRA cache RDS reads in process", {
 })
 
 test_that("codebook dictionary scan prefilter matches brute-force PCRE scan identically", {
-  cbc <- new.env(parent = asNamespace("metacheck"))
-  sys.source(module_find("codebook_check"), envir = cbc)
+  cbc <- asNamespace("metacheck")
 
   # Test on demopaper + synthetic paper covering possessives, hyphenless joins,
   # acronyms, and single-word names

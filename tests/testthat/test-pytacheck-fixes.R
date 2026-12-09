@@ -88,8 +88,7 @@ test_that("paper_write(schema_version = NULL) round-trips 12.x papers without lo
 })
 
 test_that(".title_lines_with_next handles NA lines without crashing (U252)", {
-  fc <- new.env(parent = asNamespace("metacheck"))
-  sys.source(module_find("funding_check"), envir = fc)
+  fc <- asNamespace("metacheck")
   art <- c("Funding", NA_character_, "Grant 123")
   expect_equal(fc$.title_lines_with_next(1L, art), 1L)
   art2 <- c("Funding", "", NA_character_)

@@ -17,10 +17,8 @@
 # Everything runs offline with llm_use(FALSE), except the two tests that
 # explicitly check LLM-gated behaviour, which mock llm().
 
-# The module's internal helpers are not in the package namespace, so source the
-# module into an environment to reach them directly.
-.cbc <- new.env()
-sys.source(metacheck:::module_find("codebook_check"), envir = .cbc)
+# Module internal helpers live in the package namespace (R/mod-codebook_check.R).
+.cbc <- asNamespace("metacheck")
 
 # ── Coverage vs. label quality ────────────────────────────────────────────────
 # The module keeps two questions apart: did a column match a codebook entry at

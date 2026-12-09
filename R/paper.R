@@ -637,6 +637,18 @@ paper_id <- function(paper) {
   paper_table(paper, "info", "paper_id")$paper_id
 }
 
+# Scalar paper_id helper shared by repository/data/codebook/psychds/repro
+# modules: returns the first paper_id from `paper` or fallback data frames
+# carrying a `paper_id` column, else NA_character_.
+.first_paper_id <- function(paper, ...) {
+  id <- paper_id(paper)
+  for (df in list(...)) {
+    if (length(id) > 0L) break
+    if (!is.null(df) && "paper_id" %in% names(df)) id <- unique(df$paper_id)
+  }
+  if (length(id) == 0L) NA_character_ else id[[1L]]
+}
+
 # A module's summary table with one row per paper and the same value in every
 # row of each column: .per_paper_table(paper, repo_n = 0, files_n = NA). For
 # an empty paper or paper list it has no rows; data.frame(paper_id =
