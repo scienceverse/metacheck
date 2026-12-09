@@ -574,11 +574,15 @@ grobid_to_bibr <- function(xml_path,
   back_text <- lapply(types, function(t) {
     str <- paste0("//back //div[@type='", t, "'] //div")
     divs <- .xml_all(xml, str)
+    if (length(divs) == 0) {
+      divs <- .xml_all(xml, paste0("//back //div[@type='", t, "']"))
+    }
     b_text <- lapply(seq_along(divs), \(i){
       div <- divs[[i]]
       h <- .xml_first(div, ".//head")
       header <- as.character(h)
       x <- .xml_all(div, ".//p")
+      if (length(x) == 0) return(NULL)
       df <- dplyr::tibble(
         header = header,
         #text = xml2::xml_text(x),
