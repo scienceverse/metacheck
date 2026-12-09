@@ -72,11 +72,20 @@ Paper analysis endpoints accept **bibr JSON files** — the output of the
 reader. GROBID XML is no longer accepted by the API (the metacheck R package
 still reads it via `read()`).
 
+### JSON Response Format (D79)
+
+All endpoints emit **plain, unboxed, full-precision JSON** (matching pytacheck):
+
+- Scalar fields are unboxed (`"status": "ok"`, `"count": 28`, `"report_html": "..."`), never one-element arrays.
+- Numbers keep full precision (`digits = NA`) rather than rounding to 4 decimal places.
+- Missing and non-finite numeric values (`NA`, `NaN`, `Inf`, `-Inf`) serialize as JSON `null`, and every data-frame column is retained in every row object.
+- `NULL` serializes as `null` (not `{}`), absent paper tables (`authors`, `references`, `cross_references`) serialize as `[]`, and array/list-column fields (`modules`, `modules_run`, `keywords`) stay JSON arrays regardless of length.
+
 ### Module Support
 
 Shadows the available metacheck modules as API endpoints.
 The `/paper/module` endpoint allows you to run any metacheck module dynamically. Available modules are automatically detected from the package installation, and `GET /paper/modules` returns that list (the same names `/module` and `/check` validate against).
-You can also use the `/paper/check` endpoint to run multiple/all available checking modules at once.
+You can also use the `/paper/check` endpoint to run multiple/all default checking modules at once (opt-in bibr-only modules — `author_check`, `license_check`, `figure_table_refs` — are excluded when `modules` is omitted and run only when requested explicitly).
 
 By default `/paper/check` also renders metacheck's native HTML report (via Quarto) and returns it as `report_html`. This is the most expensive part of the call; pass `report=false` to skip the render and get the JSON results only.
 
