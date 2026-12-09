@@ -185,10 +185,8 @@
     if (!.wait_out_known_rate_limit(url, skip_on_api_limit)) return(NA_real_)
     h <- .mc_request(url) |> httr2::req_method("HEAD") |>
       .auth_for_url() |>
-      httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
-                       is_transient = .size_probe_is_transient_factory(skip_on_api_limit),
-                       backoff = .storage_backoff,
-                       after = .storage_retry_after_factory(skip_on_api_limit)) |>
+      .http_req_retry(skip_on_api_limit = skip_on_api_limit,
+                      is_transient = .size_probe_is_transient_factory(skip_on_api_limit)) |>
       httr2::req_error(is_error = function(r) FALSE) |> httr2::req_perform()
     if (.waf_challenge_check(h, url)) return(NA_real_)
     status <- httr2::resp_status(h)
@@ -207,10 +205,8 @@
   resp <- .mc_request(url) |>
     httr2::req_headers(Range = range) |>
     .auth_for_url() |>
-    httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
-                     is_transient = .size_probe_is_transient_factory(skip_on_api_limit),
-                     backoff = .storage_backoff,
-                     after = .storage_retry_after_factory(skip_on_api_limit)) |>
+    .http_req_retry(skip_on_api_limit = skip_on_api_limit,
+                    is_transient = .size_probe_is_transient_factory(skip_on_api_limit)) |>
     httr2::req_error(is_error = function(r) FALSE) |>
     httr2::req_perform_connection()
   on.exit(close(resp), add = TRUE)
@@ -342,10 +338,7 @@
     r <- .mc_request(url) |>
       httr2::req_headers(Range = sprintf("bytes=%.0f-%.0f", start, total - 1)) |>
       .auth_for_url() |>
-      httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
-                       is_transient = .storage_is_transient_factory(skip_on_api_limit),
-                       backoff = .storage_backoff,
-                       after = .storage_retry_after_factory(skip_on_api_limit)) |>
+      .http_req_retry(skip_on_api_limit = skip_on_api_limit) |>
       httr2::req_error(is_error = function(r) FALSE) |>
       httr2::req_perform_connection()
     on.exit(close(r), add = TRUE)
@@ -459,10 +452,8 @@
     r <- .mc_request(url) |>
       httr2::req_headers(Range = sprintf("bytes=%.0f-%.0f", from, to)) |>
       .auth_for_url() |>
-      httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
-                       is_transient = .range_status_is_transient,
-                       backoff = .storage_backoff,
-                       after = .storage_retry_after_factory(skip_on_api_limit)) |>
+      .http_req_retry(skip_on_api_limit = skip_on_api_limit,
+                      is_transient = .range_status_is_transient) |>
       httr2::req_error(is_error = function(r) FALSE) |>
       httr2::req_perform_connection()
     on.exit(close(r), add = TRUE)
