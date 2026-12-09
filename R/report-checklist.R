@@ -106,8 +106,9 @@
   secs <- vapply(module_output, \(mo) {
     if (!.checklist_has_section(mo)) return("")
     report <- paste(mo$report %||% "", collapse = "\n\n")
+    sec_md <- .report_fold_markdown(paste(mo$checklist_section, collapse = "\n\n"))
     paste(c(sprintf("## %s {#%s}", mo$title %||% mo$module, .checklist_section_id(mo)),
-            paste(mo$checklist_section, collapse = "\n\n"),
+            sec_md,
             .checklist_fold(if (nzchar(report)) report else "",
                             sprintf("All details of the %s", mo$title %||% mo$module))),
           collapse = "\n\n")
@@ -130,6 +131,7 @@
   if (!nzchar(details)) return("")
   if (!nzchar(title)) title <- "Show details"
   id <- if (nzchar(id)) sprintf(' id="%s"', id) else ""
+  details <- .report_fold_markdown(details)
   sprintf("<details%s><summary>%s</summary>\n\n::: {.fold}\n\n%s\n\n:::\n\n</details>",
           id, .stat_html_escape(title), details)
 }
@@ -146,7 +148,8 @@
   rows <- vapply(names(labels), \(col) {
     if (!nzchar(check[[col]])) return("")
     sprintf("::: {.label}\n%s\n:::\n\n::: {.text%s}\n%s\n:::",
-            labels[[col]], if (col == "todo") " .todo" else "", check[[col]])
+            labels[[col]], if (col == "todo") " .todo" else "",
+            .report_fold_markdown(check[[col]]))
   }, character(1))
   rows <- rows[nzchar(rows)]
   rows <- if (length(rows)) {
@@ -164,7 +167,7 @@
 .checklist_row <- function(check, id = "") {
   res <- .checklist_results[.checklist_results$status == check$status, ]
   text <- c(check$found, check$todo, check$note)
-  text <- paste(text[nzchar(text)], collapse = "\n\n")
+  text <- .report_fold_markdown(paste(text[nzchar(text)], collapse = "\n\n"))
   title <- if (nzchar(id)) sprintf("[%s](#%s)", check$title, id) else check$title
   sprintf("::: {.done-row}\n::: {.tagcell}\n[%s]{.tag .%s}\n:::\n\n::: {.t}\n%s\n:::\n\n::: {.d}\n%s\n:::\n:::",
           res$tag, check$status, title, text)
@@ -290,9 +293,6 @@
     sprintf("## More detail\n\n::: {.more}\n%s\n:::", paste(more, collapse = "\n\n"))
   }
 
-  # the R chunks of scroll_table() run in a new R process, which needs the
-  # report type too (see report_qmd())
-  setup_chunk <- "```{r, include=FALSE}\nmetacheck::report_type(\"checklist\")\n```"
   footer <- paste0(
     '<footer><p>If there are things we can improve, please email us at ',
     '<a href="mailto:metacheck@scienceverse.org">metacheck@scienceverse.org</a> ',
@@ -307,10 +307,14 @@
     .checklist_file_tree(module_output),
     more
   )
-  paste(head,
-        setup_chunk,
-        sprintf("::: {.mc-main}\n\n%s\n\n:::", paste(body, collapse = "\n\n")),
-        footer,
-        "\n",
-        sep = "\n\n")
+  main_body <- .report_html_tables_static(
+    sprintf("::: {.mc-main}\n\n%s\n\n:::", paste(body, collapse = "\n\n"))
+  )
+  # Only emit the R setup chunk when a legacy/custom module wrote an R chunk (D75).
+  setup_chunk <- if (grepl("```\\{r\\b", main_body, perl = TRUE)) {
+    "```{r, include=FALSE}\nmetacheck::report_type(\"checklist\")\n```"
+  } else {
+    NULL
+  }
+  paste(c(head, setup_chunk, main_body, footer, "\n"), collapse = "\n\n")
 }

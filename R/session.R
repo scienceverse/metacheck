@@ -106,7 +106,6 @@
 
 .session_module_ambient <- function() {
   list(
-    report_type = tryCatch(report_type(), error = \(e) "full"),
     llm_use = tryCatch(llm_use(), error = \(e) FALSE),
     download_for_run = getOption("metacheck.download_for_run"),
     metadata_cache = getOption("metacheck.metadata_cache"),

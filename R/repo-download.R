@@ -1041,277 +1041,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # This applies only to downloading file BYTES from storage hosts. A 403 from
 # the OSF API itself means a private resource and is handled separately, by
 # .osf_status_error(), which is untouched by this.
-.storage_is_transient <- function(resp) {
-  httr2::resp_status(resp) %in% c(403, 429, 500, 502, 503, 504)
-}
-
-# Wait longer between each try, so a retry does not simply rejoin the burst
-# that was just refused: 2s after the first failure, 4s after the second,
-# doubling to a 30s ceiling. httr2 honours a server's Retry-After header in
-# preference to this, and .storage_retry_after_factory() (below) takes
-# priority over both when a response carries a RateLimit-Reset-style header.
-.storage_backoff <- function(attempt) {
-  min(2^attempt, 30)
-}
-
-# Read a host-reported rate-limit reset off a 429 response (seconds from
-# now, or NA if the response carries no rate-limit headers at all). Shared
-# by .storage_retry_after_factory()/.storage_is_transient_factory() below and
-# by the zip-download path, so the header-family lookup lives in exactly one
-# place.
-#
-# Confirmed live 2026-08-31 against real 429 responses: Dryad and GitLab both
-# send the IETF-draft "RateLimit-*" header family (RateLimit-Limit,
-# RateLimit-Remaining, RateLimit-Reset -- a Unix timestamp), while Zenodo and
-# GitHub send the older, unstandardised "X-RateLimit-*" convention (same
-# three fields, same Unix-timestamp Reset). Both are checked -- header lookup
-# is case-insensitive, so "ratelimit-remaining" and "x-ratelimit-remaining"
-# are matched by name only, not by which prefix a given host happens to use.
-# OSF, Figshare, and Dataverse do not expose rate-limit headers on the
-# endpoints checked (OSF's own docs state a plain 100/hour-unauthenticated,
-# 10,000/day-authenticated limit instead, with no header to read it from
-# live) -- for those this returns NA and callers fall back to their existing
-# behaviour (.storage_backoff()'s exponential doubling), unaffected.
-# Pure (no side effects, e.g. no message()) -- used both where a wait is
-# about to be acted on (and should be announced -- see
-# .storage_retry_after_factory() below) and where a wait is only being
-# INSPECTED after the fact (e.g. .download_one()'s error handler, checking
-# whether a failure it already gave up on was specifically a confirmed
-# rate-limit exhaustion, where announcing a wait that is not going to happen
-# would be actively misleading).
-.rate_limit_wait <- function(resp) {
-  remaining <- httr2::resp_header(resp, "ratelimit-remaining") %||%
-    httr2::resp_header(resp, "x-ratelimit-remaining")
-  reset <- httr2::resp_header(resp, "ratelimit-reset") %||%
-    httr2::resp_header(resp, "x-ratelimit-reset")
-
-  if (is.null(remaining) || is.null(reset)) return(NA_real_)
-  if (!identical(suppressWarnings(as.numeric(remaining)), 0)) return(NA_real_)
-
-  reset_time <- suppressWarnings(as.numeric(reset))
-  if (is.na(reset_time)) return(NA_real_)
-
-  wait <- reset_time - as.numeric(Sys.time())
-  # A reset time already in the past (clock skew, or the header describes a
-  # window that just rolled over) means "safe to retry now" -- 0, not a
-  # negative wait, which req_retry() would otherwise treat as "wait forever
-  # already elapsed" ambiguously depending on how it clamps.
-  if (is.na(wait) || wait < 0) 0 else wait
-}
-
-# Session-scoped, per-HOST record of the last confirmed rate-limit reset
-# time (a Unix timestamp, from .rate_limit_wait()'s reset_time -- see there
-# for which hosts populate this: Dryad, Zenodo, GitHub, GitLab). Environment,
-# not a plain variable, so every caller mutates the SAME store rather than a
-# local copy -- reset per R session, never persisted, since a rate-limit
-# window is only meaningful for the process that is actually being throttled
-# right now.
-#
-# WHY THIS EXISTS: a single zip_peek() call already makes two independent
-# requests (.http_range_tail()'s HEAD then its Range GET), and repo_check
-# calls zip_peek() once per archive plus download_repo_files() can call it
-# again later for the same archive's members (.zip_fetch_members(), see
-# zip-peek.R's own header comment on issue #384) -- each of those requests
-# has its own req_retry()/.storage_retry_after_factory(), so each one,
-# independently, has to receive a fresh 429 before it even LEARNS the host
-# is rate-limited, then pays the full announced wait for that discovery.
-# Confirmed live 2026-09-13 (Cooper validation rerun): one Zenodo archive
-# whose record needed several of these calls in the same repo_check() run
-# produced three consecutive ~40s "Rate limit reached" announcements back to
-# back, because each call discovered and waited out the SAME host-side
-# rate-limit window as if it were the first to hit it. Recording the reset
-# time here the first time it is learned lets every LATER call to the same
-# host skip straight to the (now shorter, or already-elapsed) remaining
-# wait instead of re-discovering it the slow way.
-.host_rate_limit_cache <- new.env(parent = emptyenv())
-
-# Record a confirmed rate-limit reset for `host`, IF `wait` is a real
-# (non-NA, non-negative-after-clamping) confirmed wait -- see
-# .rate_limit_wait(). Keeps the LATER of any existing recorded reset and
-# the new one: a still-later 429 on the same host (a new request that also
-# got rate-limited before the first wait finished) can only mean the window
-# extends at least that far, never less, so never move the stored reset
-# earlier.
-#
-# A host whose limit belongs to a key metacheck manages (Dryad, GitHub,
-# GitLab, the OSF; see .key_service_for_host()) is also recorded as a key
-# problem, shared with the other R processes (see api_key_status()).
-.host_rate_limit_record <- function(host, wait) {
-  if (is.null(host) || is.na(wait)) return(invisible(NULL))
-  service <- .key_service_for_host(host)
-  if (!is.na(service)) .key_problem_record(service, "limit", Sys.time() + wait)
-  reset_at <- as.numeric(Sys.time()) + wait
-  prev <- .host_rate_limit_cache[[host]]
-  if (is.null(prev) || reset_at > prev) {
-    .host_rate_limit_cache[[host]] <- reset_at
-  }
-  invisible(NULL)
-}
-
-# Seconds remaining until `host`'s last recorded rate-limit reset, or NA if
-# nothing is recorded for it or its window has already passed (a passed
-# window is cleared here too, so a stale entry cannot keep matching forever
-# and this stays a cheap single-lookup check for a host that was never
-# throttled, the overwhelmingly common case).
-.host_rate_limit_remaining <- function(host) {
-  if (is.null(host)) return(NA_real_)
-  reset_at <- .host_rate_limit_cache[[host]]
-  if (is.null(reset_at)) return(NA_real_)
-  remaining <- reset_at - as.numeric(Sys.time())
-  if (remaining <= 0) {
-    rm(list = host, envir = .host_rate_limit_cache)
-    return(NA_real_)
-  }
-  remaining
-}
-
-# "47s" / "12.3 min" / "1.4 hours" -- whichever unit keeps the number easy to
-# read at a glance, for the rate-limit wait message below.
-.format_wait_duration <- function(seconds) {
-  if (seconds < 60) return(sprintf("%ds", ceiling(seconds)))
-  if (seconds < 3600) return(sprintf("%.1f min", seconds / 60))
-  sprintf("%.1f hours", seconds / 3600)
-}
-
-# req_retry()'s own wait is SILENT by default (confirmed against httr2's
-# docs: no mention of printing anything for `after`/`backoff`, and no
-# verbosity is configured on these requests) -- a multi-minute-to-hour-long
-# wait with no visible sign anything is happening looks identical to a
-# genuinely hung process. This announces it: states the exact duration so a
-# user monitoring a long corpus run knows this is expected and roughly how
-# long to wait rather than assuming something is stuck, and names Ctrl+C as
-# the way out (skip_on_api_limit is the scripted equivalent -- see
-# download_repo_files()'s own parameter of that name -- for not wanting to
-# wait at all, decided ahead of time rather than interrupted after the
-# fact). Called only from the spot that is ABOUT to act on the wait
-# (.storage_retry_after_factory()'s non-skip branch, and the zip path's own
-# equivalent spot), never from a place merely inspecting what would have
-# happened, so it never announces a wait that will not occur.
-#
-# `resp`/`host` are both optional (both call sites have one or the other in
-# scope, but keeping them optional avoids breaking any other caller): if
-# `host` is not given directly, it is read off `resp`'s own request URL --
-# httr2 has no resp_url_host() (confirmed against the installed version),
-# so resp_url() is parsed with url_parse() instead -- the zip-download call
-# site passes `host` directly instead of `resp` because it must close() its
-# response before this is called (see that call site), and resp_url() is
-# not guaranteed to work on an already-closed connection. Either way,
-# naming the host lets a user watching a long corpus run know WHICH host
-# (Zenodo, Dryad, GitHub, GitLab -- the only hosts that expose the
-# rate-limit headers .rate_limit_wait() reads) is the one currently
-# exhausted, rather than just "the host".
-.announce_rate_limit_wait <- function(wait, resp = NULL, host = NULL) {
-  if (wait > 5) {
-    if (is.null(host) && !is.null(resp)) {
-      host <- tryCatch(httr2::url_parse(httr2::resp_url(resp))$hostname, error = \(e) NULL)
-    }
-    host_part <- if (!is.null(host)) sprintf(" from %s", host) else ""
-    message(sprintf(
-      "Rate limit reached%s; waiting %s for the host's own reset before retrying (Ctrl+C to stop, or use skip_on_api_limit = TRUE to skip this file instead of waiting).",
-      host_part, .format_wait_duration(wait)))
-  }
-}
-
-# This is a genuine, confirmed-live root cause for a real production failure
-# (not speculative hardening): .storage_backoff()'s blind exponential
-# doubling was observed retrying a Dryad download for several minutes against
-# a bucket that was provably empty until the top of the hour (RateLimit-
-# Remaining: 0), burning the same wall-clock time as it would take to just
-# wait for RateLimit-Reset, and contributing to a real corpus-run crash by
-# keeping heavy 429 conditions alive far longer than the host's own quota
-# recovery would have required.
-#
-# `after` (the httr2 req_retry() argument this powers) must return either a
-# wait in seconds or NA to fall back to `backoff`/Retry-After. It has no way
-# to say "give up entirely" -- that is what returning FALSE from
-# is_transient is for. A factory here too (mirroring
-# .storage_is_transient_factory(), not just relying on it) because it was
-# confirmed LIVE (2026-08-31) that httr2 still calls `after` even when
-# `is_transient` has already returned FALSE for the same response -- the
-# request correctly does not retry either way, but without this the rate-
-# limit message below would print "waiting 1 hour..." immediately before
-# skip_on_api_limit gives up in the same instant, which is actively
-# misleading. skip_on_api_limit here suppresses both the wait-worthy return
-# value and the message, matching what actually happens (nothing waits).
-.storage_retry_after_factory <- function(skip_on_api_limit = FALSE) {
-  # Fall back to the session-scoped option (see utils.R's .batch_query() for
-  # the same pattern/rationale) when the caller's own argument is FALSE: some
-  # callers of this factory -- zip_peek(), used by repo_check() to read a zip
-  # archive's file listing over HTTP without downloading it -- have no
-  # skip_on_api_limit parameter of their own to thread one through at all.
-  # Confirmed live: a zip_peek() Range request that hit a confirmed Dryad
-  # quota-exhausted 429 blocked for hours despite skip_on_api_limit = TRUE
-  # requested throughout the reproducibility_check -> data_check ->
-  # repo_check chain, because repo_check() has no way to pass it to zip_peek()
-  # and zip_peek() calls this factory with the argument at its default.
-  skip_on_api_limit <- isTRUE(skip_on_api_limit) ||
-    isTRUE(getOption("metacheck.skip_on_api_limit", FALSE))
-  function(resp) {
-    if (isTRUE(skip_on_api_limit)) return(NA_real_)
-    wait <- .rate_limit_wait(resp)
-    if (!is.na(wait)) {
-      host <- tryCatch(httr2::url_parse(httr2::resp_url(resp))$hostname, error = \(e) NULL)
-      .host_rate_limit_record(host, wait)
-      .announce_rate_limit_wait(wait, resp)
-    }
-    wait
-  }
-}
-
-# Wraps .storage_is_transient() with one extra rule: `skip_on_api_limit`
-# (default FALSE, i.e. always wait for a confirmed rate-limit reset -- see
-# download_repo_files()'s own parameter of the same name) changes 429
-# specifically. When TRUE, a 429 that carries a confirmed
-# RateLimit-Remaining: 0 is treated as NOT transient (so req_retry() gives up
-# immediately instead of waiting for the reset), while a
-# 429 WITHOUT a confirmed exhausted-bucket signal (no rate-limit headers at
-# all, or Remaining > 0 -- a plain burst refusal, not a quota exhaustion)
-# still retries with ordinary backoff either way, since skip_on_api_limit's
-# whole point is skipping a wait that is already known to be long and
-# certain, not giving up on an ordinary transient refusal.
-.storage_is_transient_factory <- function(skip_on_api_limit = FALSE) {
-  # Same session-option fallback as .storage_retry_after_factory() above --
-  # see its comment for why a caller-supplied argument alone is not enough.
-  skip_on_api_limit <- isTRUE(skip_on_api_limit) ||
-    isTRUE(getOption("metacheck.skip_on_api_limit", FALSE))
-  function(resp) {
-    if (!.storage_is_transient(resp)) return(FALSE)
-    if (isTRUE(skip_on_api_limit) && httr2::resp_status(resp) == 429L) {
-      wait <- .rate_limit_wait(resp)
-      if (!is.na(wait)) return(FALSE)  # confirmed exhausted bucket: give up now
-    }
-    TRUE
-  }
-}
-
-# Call BEFORE sending a request to `url`, so a request to a host already
-# known (from .host_rate_limit_record(), above) to be rate-limited waits out
-# the REMAINING time up front instead of being sent only to come back 429
-# and rediscover a window this session already knows about. See
-# .host_rate_limit_cache's own comment for the motivating case (zip_peek()
-# making several independent requests to the same freshly-throttled Zenodo
-# host within one repo_check() call).
-#
-# `skip_on_api_limit` mirrors every other use of that name here: TRUE means
-# give up immediately (return FALSE, caller treats this like an
-# already-exhausted-bucket failure) rather than wait. Returns TRUE once it
-# is safe to proceed (either nothing was recorded for this host, its window
-# already passed, or the wait was honoured), FALSE only under
-# skip_on_api_limit.
-.wait_out_known_rate_limit <- function(url, skip_on_api_limit = FALSE) {
-  # Session-option fallback -- see .storage_retry_after_factory()'s comment.
-  # zip_peek() (R/zip-peek.R) calls this with no skip_on_api_limit argument
-  # at all, so its own default (FALSE) would otherwise always win here.
-  skip_on_api_limit <- isTRUE(skip_on_api_limit) ||
-    isTRUE(getOption("metacheck.skip_on_api_limit", FALSE))
-  host <- tryCatch(httr2::url_parse(url)$hostname, error = \(e) NULL)
-  remaining <- .host_rate_limit_remaining(host)
-  if (is.na(remaining)) return(TRUE)
-  if (isTRUE(skip_on_api_limit)) return(FALSE)
-  .announce_rate_limit_wait(remaining, host = host)
-  Sys.sleep(remaining)
-  TRUE
-}
+# Shared storage retry, backoff, and per-host rate-limit helpers live in R/http.R.
 
 # Download one file to `dest`. Returns NA_character_ on success, or a short
 # error description on failure (for the caller's failure report). Files are
@@ -1443,10 +1173,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
       # from answering 429.
       httr2::req_throttle(capacity = 10, fill_time_s = 10, realm = host) |>
       httr2::req_timeout(.zip_timeout_for_size(60, expected_bytes)) |>
-      httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
-                       is_transient = .storage_is_transient_factory(skip_on_api_limit),
-                       backoff = .storage_backoff,
-                       after = .storage_retry_after_factory(skip_on_api_limit)) |>
+      .http_req_retry(skip_on_api_limit = skip_on_api_limit) |>
       httr2::req_progress()
     # See .wait_out_known_rate_limit()'s own comment: a host this session
     # already learned is rate-limited (from an earlier file's download, or
@@ -1573,29 +1300,16 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
       httr2::request(urls[i]) |>
         .auth_for_url() |>
         httr2::req_timeout(.zip_timeout_for_size(60, expected_size[i])) |>
-        httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
-                         is_transient = .storage_is_transient_factory(skip_on_api_limit),
-                         backoff = .storage_backoff,
-                         after = .storage_retry_after_factory(skip_on_api_limit)) |>
+        .http_req_retry(skip_on_api_limit = skip_on_api_limit) |>
         httr2::req_error(is_error = \(resp) FALSE)
     }, error = \(e) NULL)
   })
 
   valid <- !vapply(reqs, is.null, logical(1))
   resps <- vector("list", length(urls))
-  # req_perform_parallel() is not faked by httptest2's mock-API mode (see the
-  # note at the top of this file) -- same reason .batch_query() uses
-  # req_perform_sequential() even in production. Mirror that here rather than
-  # branching on a mocking flag, so tests exercise the real code path.
-  mocking <- isTRUE(Sys.getenv("TESTTHAT") == "true")
   if (any(valid)) {
-    resps[valid] <- if (mocking) {
-      httr2::req_perform_sequential(reqs[valid], paths = dests[valid],
-                                    on_error = "continue", progress = FALSE)
-    } else {
-      httr2::req_perform_parallel(reqs[valid], paths = dests[valid],
-                                  on_error = "continue", progress = FALSE)
-    }
+    resps[valid] <- .http_perform_parallel(reqs[valid], paths = dests[valid],
+                                           on_error = "continue", progress = FALSE)
   }
 
   errs <- vapply(seq_along(urls), \(i) {
