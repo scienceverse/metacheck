@@ -518,3 +518,18 @@
   list(run_results = .repro_merge_rerun(run_results, res, order_names),
        written_later = written_later, seen = seen, ran = ran)
 }
+
+# Attach empty `script_lines` and `captures` list-columns to a non-executed
+# run-result row (shared across R/Python process and Docker runners).
+.repro_no_lines <- function(df) {
+  dplyr::mutate(df, script_lines = list(character(0)), captures = list(NULL))
+}
+
+# Read a captured stdout/stderr log file as a single UTF-8 string ("" if absent).
+.repro_read_cap <- function(f) {
+  if (file.exists(f)) {
+    paste(.utf8_lines(readLines(f, warn = FALSE)), collapse = "\n")
+  } else {
+    ""
+  }
+}

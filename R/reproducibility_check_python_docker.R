@@ -367,8 +367,7 @@ repro_run_scripts_py_docker <- function(run_tbl, order, sandbox_root, lib_dir = 
     pb_run$tick(1, list(what = fn))
     row <- run_tbl[run_tbl$file_name == fn, ][1, ]
 
-    no_lines <- function(df) dplyr::mutate(df, script_lines = list(character(0)),
-                                           captures = list(NULL))
+    no_lines <- .repro_no_lines
     if (!is.null(parses) && fn %in% names(parses) && !isTRUE(parses[[fn]]))
       return(no_lines(data.frame(file_name = fn, outcome = "not_parsed", error = "",
                         error_type = NA_character_, undefined_var = NA_character_,
@@ -451,9 +450,7 @@ repro_run_scripts_py_docker <- function(run_tbl, order, sandbox_root, lib_dir = 
       (is.list(res) && isTRUE(res$timeout))
     if (is_timeout) .repro_docker_stop(container_name)
 
-    read_cap <- function(f) if (file.exists(f))
-      paste(.utf8_lines(readLines(f, warn = FALSE)), collapse = "\n") else ""
-    so <- read_cap(out_file); se <- read_cap(err_file)
+    so <- .repro_read_cap(out_file); se <- .repro_read_cap(err_file)
     unlink(c(out_file, err_file))
 
     message("[repro/py-docker]   <- '", fn, "' done in ", round(elapsed, 1), "s")
