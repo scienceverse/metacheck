@@ -7,14 +7,16 @@
 convert_bibr(
   file_path,
   save_path,
-  backend = c("auto", "surf", "scivrs", "selfhosted"),
+  backend = c("auto", "surf", "scivrs", "selfhosted", "bibr"),
   api_key = NULL,
   api_url = NULL,
   include_figures = FALSE,
   start_page = 1,
   end_page = Inf,
   poll_interval = 2,
-  timeout = 600
+  timeout = 600,
+  max_retries = 5,
+  max_retry_wait = 120
 )
 }
 \arguments{
@@ -26,19 +28,21 @@ working directory unless you ask for it}
 \item{backend}{Which backend to use: \code{"auto"} (default) detects from
 the available API key and URL (see Details), \code{"surf"} uses
 metacheck's API on SURF Research Cloud, \code{"scivrs"} uses the
-Scienceverse platform, \code{"selfhosted"} uses a direct bibr API
-instance.}
+Scienceverse platform, \code{"selfhosted"} uses a direct synchronous bibr
+API instance (\code{/papers/extract}), and \code{"bibr"} uses bibr's
+asynchronous job API (\code{/papers/jobs}).}
 
 \item{api_key}{API key. For the scivrs backend, a Bearer token starting
 with \code{sv_}, defaulting to the \code{SCIVRS_API_KEY} env var. For the
-selfhosted backend, the server's bearer token if it requires one,
-defaulting to the \code{BIBR_API_KEY} env var (none if unset).}
+selfhosted and bibr backends, the server's bearer token if it requires
+one, defaulting to the \code{BIBR_API_KEY} env var (none if unset).}
 
 \item{api_url}{Base URL of the API. Defaults to the appropriate URL for
 the selected backend (for surf, the \code{SURF_API_URL} env var or
 \code{https://metacheckserve.metacheck.src.surf-hosted.nl/api};
 for selfhosted, the \code{BIBR_API_URL} env var or
-\code{http://localhost:8000}).}
+\code{http://localhost:8000}; for bibr, \code{BIBR_URL}, then
+\code{BIBR_API_URL}, or \code{http://localhost:8000}).}
 
 \item{include_figures}{Whether to include base64-encoded figure images
 in the output (default FALSE; not for the surf backend)}
@@ -49,28 +53,40 @@ the surf backend)}
 \item{end_page}{Last page of the file to extract (default Inf for all
 pages; not for the surf backend)}
 
-\item{poll_interval}{Seconds between status polls, scivrs backend only
-(default 2)}
+\item{poll_interval}{Seconds between status polls, scivrs and bibr backends
+(default 2; grows up to \code{max(poll_interval, 10)} for bibr)}
 
 \item{timeout}{Maximum seconds to wait for processing (default 600)}
+
+\item{max_retries}{Maximum number of HTTP 429 retries for the \code{"bibr"}
+and \code{"selfhosted"} backends (default 5)}
+
+\item{max_retry_wait}{Maximum seconds to wait on a single HTTP 429
+\code{Retry-After} delay for the \code{"bibr"} and \code{"selfhosted"}
+backends (default 120)}
 }
 \value{
 Path(s) to the saved JSON file(s)
 }
 \description{
 Converts document files (PDF, DOC, DOCX) to structured JSON using the bibr
-extraction service. Supports three backends: metacheck's API on SURF
+extraction service. Supports four backends: metacheck's API on SURF
 Research Cloud (\code{"surf"}), which converts PDF files and needs no API
 key; the Scienceverse platform (\code{"scivrs"}) which uses a job queue
-with load balancing; and a self-hosted bibr instance (\code{"selfhosted"})
-for direct API access.
+with load balancing; a self-hosted bibr instance (\code{"selfhosted"}) for
+direct synchronous extraction (\code{POST /papers/extract}); and bibr's
+asynchronous job API (\code{"bibr"}, \code{POST /papers/jobs} + status
+polling + \code{/result}) offered by \code{bibr serve} and hosted bibr
+gateways.
 }
 \details{
-When \code{backend = "auto"} (the default), the \code{"scivrs"} backend is
-used if \code{api_key} is provided or the \code{SCIVRS_API_KEY} environment
-variable is set, and \code{"selfhosted"} if \code{api_url} is provided or
-the \code{BIBR_API_URL} environment variable is set. Otherwise,
-\code{"surf"} is used.
+When \code{backend = "auto"} (the default), the \code{"bibr"} backend is
+used if \code{api_url} is not passed and either \code{BIBR_URL} is set or
+\code{BIBR_API_KEY} is set without \code{api_key}, \code{SCIVRS_API_KEY},
+or \code{BIBR_API_URL}. Otherwise \code{"scivrs"} is used if \code{api_key}
+is provided or \code{SCIVRS_API_KEY} is set, \code{"selfhosted"} if
+\code{api_url} is provided or \code{BIBR_API_URL} is set, and \code{"surf"}
+otherwise.
 
 The \code{"surf"} backend sends the PDF to the \code{/convert} endpoint of
 metacheck's API on SURF Research Cloud, whose address can be set with the
@@ -79,28 +95,32 @@ most 50 MB), always whole and without figures, so \code{include_figures},
 \code{start_page} and \code{end_page} do not apply. The server deletes the
 upload once it is converted, and the result an hour later.
 
-A self-hosted bibr server that requires authentication (\code{bibr serve}
-with \code{AUTH_API_KEY} set, as on a SURF Research Cloud workspace) gets
-its bearer token from \code{api_key} or the \code{BIBR_API_KEY}
-environment variable; its address can be set with \code{BIBR_API_URL}.
+A self-hosted bibr server or hosted bibr gateway that requires
+authentication (\code{bibr serve} with \code{AUTH_API_KEY} set, as on a
+SURF Research Cloud workspace) gets its bearer token from \code{api_key} or
+the \code{BIBR_API_KEY} environment variable; its address can be set with
+\code{BIBR_URL} (or \code{BIBR_API_URL}). On \code{backend = "bibr"}, a
+bearer token is never sent over plain \code{http://} except to
+\code{localhost} or loopback addresses (\code{127.0.0.0/8}, \code{::1}).
 }
 \examples{
 \dontrun{
 # Auto-detect backend from environment variables
 pdf <- demofile("pdf")
-convert_bibr(pdf)
+convert_bibr(pdf, save_path = tempdir())
 
 # Explicitly use metacheck's API on SURF Research Cloud
-convert_bibr(pdf, backend = "surf")
+convert_bibr(pdf, save_path = tempdir(), backend = "surf")
 
 # Explicitly use Scienceverse platform
-convert_bibr(pdf, backend = "scivrs")
+convert_bibr(pdf, save_path = tempdir(), backend = "scivrs")
 
-# Use self-hosted bibr instance
-convert_bibr(pdf, backend = "selfhosted")
+# Use self-hosted bibr instance (synchronous or async job API)
+convert_bibr(pdf, save_path = tempdir(), backend = "selfhosted")
+convert_bibr(pdf, save_path = tempdir(), backend = "bibr")
 
 # Extract specific pages
-convert_bibr(pdf, start_page = 1, end_page = 10)
+convert_bibr(pdf, save_path = tempdir(), start_page = 1, end_page = 10)
 
 # Directory of papers
 dir <- system.file("demo", package = "metacheck")

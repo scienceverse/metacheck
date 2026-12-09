@@ -4,7 +4,7 @@
 #'
 #' Both bibr and grobid can handle PDF files. Only bibr can convert doc or docx files. Already-converted grobid XML files, and a publisher's full-text XML (JATS, Elsevier; see \code{\link{read}}), can be converted to bibr format (set crossref_lookup=TRUE to add a bib_match table). If the file_path is a directory, the method will be xml if any XML files are present, and bibr if only doc or docx files are present.
 #'
-#' Unless \code{api_url}, \code{api_key} or \code{backend} is given, the servers are tried in this order: metacheck's API on SURF Research Cloud (see \code{\link{convert_bibr}}; it uses its bibr, or its own grobid when its bibr is not ready, and converts PDF files, not doc or docx files), the grobid server of TU/e, a grobid on this computer (\code{http://localhost:8070}), then the other servers in the online list at \url{https://www.scienceverse.org/metacheck/convert.json} (public grobid servers on Hugging Face). This is the same for the methods "auto", "bibr" and "grobid"; a server of the wrong kind for the method is skipped. While bibr does not work, no bibr server on this computer or in the list is looked for. A server, key or backend that is given is used as given.
+#' Unless \code{api_url}, \code{api_key}, or another \code{backend} is given, a bibr server named in the \code{BIBR_URL} environment variable is used first (via \code{convert_bibr(backend = "bibr")}) for \code{method = "auto"} and \code{method = "bibr"} (if \code{backend = "bibr"} is passed explicitly, \code{BIBR_URL} is also used with the supplied \code{api_key}). Otherwise, unless \code{api_url}, \code{api_key} or \code{backend} is given, the servers are tried in this order: metacheck's API on SURF Research Cloud (see \code{\link{convert_bibr}}; it uses its bibr, or its own grobid when its bibr is not ready, and converts PDF files, not doc or docx files), the grobid server of TU/e, a grobid on this computer (\code{http://localhost:8070}), then the other servers in the online list at \url{https://www.scienceverse.org/metacheck/convert.json} (public grobid servers on Hugging Face). This is the same for the methods "auto", "bibr" and "grobid"; a server of the wrong kind for the method is skipped. While bibr does not work, no bibr server on this computer or in the list is looked for. A server, key or backend that is given is used as given.
 #'
 #' @param file_path Path to the document file, or a directory of documents
 #' @param save_path Path to a directory in which to save the JSON file; there is no default, because CRAN does not allow writing into the
@@ -62,6 +62,23 @@ convert <- function(file_path,
   # (see .convert_candidates()). A server, key or backend given in `...` is
   # used as given.
   method <- match.arg(method)
+
+  # A bibr server configured via BIBR_URL beats guessing (D59): no probe, so a
+  # wrong address or token is reported directly instead of falling back. Do not
+  # hijack an explicit Scienceverse api_key unless backend = "bibr" was asked.
+  if (method %in% c("auto", "bibr") && is.null(args$api_url)) {
+    configured <- .bibr_env("BIBR_URL")
+    explicit_bibr <- identical(args$backend, "bibr")
+    if (nzchar(configured) &&
+        (explicit_bibr ||
+         ((is.null(args$backend) || identical(args$backend, "auto")) && is.null(args$api_key)))) {
+      message("Using the bibr server in BIBR_URL")
+      method <- "bibr"
+      args$api_url <- configured
+      args$backend <- "bibr"
+    }
+  }
+
   given <- !is.null(args$api_url) || !is.null(args$api_key) || !is.null(args$backend)
 
   # SURF converts PDFs, not DOC or DOCX files; it returns the paper JSON
@@ -100,6 +117,7 @@ convert <- function(file_path,
         message("Using ", s$id)
         method <- s$service
         args$api_url <- s$url
+        if (identical(s$id, "local bibr")) args$backend <- "selfhosted"
         break
       }
     }

@@ -181,7 +181,7 @@ test_that("convert(method = 'bibr') passes its arguments to convert_bibr (#489)"
 })
 
 test_that("convert uses the SURF API first", {
-  withr::local_envvar(SURF_API_URL = "https://surf.example.org/api")
+  withr::local_envvar(SURF_API_URL = "https://surf.example.org/api", BIBR_URL = "")
   urls <- character(0)
   httr2::local_mocked_responses(function(req) {
     urls <<- c(urls, req$url)
@@ -253,7 +253,7 @@ test_that("after SURF, convert tries TU/e, then this computer, then the online l
 })
 
 test_that("convert passes over the SURF API when it cannot convert", {
-  withr::local_envvar(SURF_API_URL = "https://surf.example.org/api")
+  withr::local_envvar(SURF_API_URL = "https://surf.example.org/api", BIBR_URL = "")
   urls <- character(0)
   httr2::local_mocked_responses(function(req) {
     urls <<- c(urls, req$url)

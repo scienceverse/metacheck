@@ -15,16 +15,20 @@ AVAILABLE_MODULES <- list.files(
 ) |>
     tools::file_path_sans_ext()
 
-logger::log_info("Loaded {length(AVAILABLE_MODULES)} modules: {paste(AVAILABLE_MODULES, collapse = ', ')}")
+# Additive bibr-only modules stay opt-in on /paper/check when `modules` is
+# omitted (still accepted whenever explicitly named in `modules` or /module).
+OPT_IN_MODULES <- c("author_check", "license_check", "figure_table_refs")
+DEFAULT_MODULES <- setdiff(AVAILABLE_MODULES, OPT_IN_MODULES)
+
+logger::log_info("Loaded {length(AVAILABLE_MODULES)} modules ({length(DEFAULT_MODULES)} default): {paste(AVAILABLE_MODULES, collapse = ', ')}")
 
 # Parse the optional comma-separated `modules` form field into a character
-# vector, defaulting to every available module. Defined here (not in helpers.R)
-# because it closes over AVAILABLE_MODULES.
+# vector, defaulting to DEFAULT_MODULES (excluding opt-in modules).
 .parse_modules <- function(modules_param) {
     if (!is.null(modules_param) && nzchar(modules_param)) {
         trimws(strsplit(modules_param, ",")[[1]])
     } else {
-        AVAILABLE_MODULES
+        DEFAULT_MODULES
     }
 }
 
