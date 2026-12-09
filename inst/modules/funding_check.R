@@ -10,7 +10,9 @@
 #'
 #' A notice about another article (a correction, an addendum, a retraction or an expression of concern, from the article type a publisher's XML declares) has no funding of its own: its light is "na", also when it contains funding text, since that text is about the article the notice concerns.
 #'
-#' With `overinclusive = TRUE` the sentence search is looser: every sentence with a word for funding ("funded", "support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those are kept. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
+#' A section whose heading names funding ("Funding", "Financial support", "Conflict of Interest and Funding") is a statement too, given with its heading: the words about funding are often only in the heading, above "None." or the name of a funder. Under a heading that also names another statement, the section counts only when its first paragraph names money or says that there is nothing to state. The funding statement a publisher's XML declares (`info$funding_statement`) is used when the search finds nothing. A list of author roles with "Funding acquisition" is not a funding statement.
+#'
+#' With `overinclusive = TRUE` the sentence search is looser: besides what the normal search finds, every sentence with a word for funding ("funded", "funding", "supported by", "financial support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those of them are kept. The word "support" alone is not a word for funding. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
 #'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
@@ -37,8 +39,16 @@ funding_check <- function(paper, overinclusive = FALSE) {
   # table ----
 
   if (isTRUE(overinclusive)) {
-    # the looser search: every sentence with a funding and a study term
-    table <- .funding_overinclusive(paper)
+    # the looser search: every sentence with a funding and a study term, and
+    # every sentence the normal search finds, so that the looser search never
+    # finds less than the normal one (#719)
+    sentences <- paper |>
+      text_search() |>
+      dplyr::select(paper_id, text) |>
+      dplyr::reframe(text = rtransparent_funding(text, collapse = FALSE), .by = paper_id)
+    table <- dplyr::bind_rows(.funding_overinclusive(paper), sentences) |>
+      dplyr::filter(!is.na(text) & nzchar(text)) |>
+      dplyr::distinct()
   } else {
     table <- paper |>
       text_search() |>
@@ -46,6 +56,39 @@ funding_check <- function(paper, overinclusive = FALSE) {
       dplyr::summarise(text = rtransparent_funding(text), .by = paper_id) |>
       dplyr::filter(!is.na(text) & nzchar(text))
   }
+
+  # A section whose heading names funding is the statement, with its heading
+  # (see .funding_section_statement()): the words about funding are often only
+  # in the heading, above "None." or the name of a funder and a grant number,
+  # which the sentence search cannot see (#719: 131 of 150 Meta-Psychology
+  # papers have such a heading). It is added to what the sentence search
+  # found, which can be a statement elsewhere in the paper; the same text is
+  # given once: the section is left out when the sentences found have all of
+  # its text, and sentences that are part of the section are left out.
+  from_section <- .funding_section_statement(paper)
+  if (nrow(from_section)) {
+    flat <- function(x) gsub("[^a-z0-9]", "", tolower(x))
+    found <- vapply(from_section$paper_id, \(id) flat(paste(table$text[table$paper_id == id], collapse = " ")),
+                    character(1))
+    is_new <- !mapply(\(body, all) nzchar(all) && grepl(flat(body), all, fixed = TRUE),
+                      from_section$body, found)
+    from_section <- from_section[is_new, , drop = FALSE]
+    in_section <- vapply(seq_len(nrow(table)), \(i) {
+      bodies <- flat(from_section$body[from_section$paper_id == table$paper_id[i]])
+      any(vapply(bodies, \(b) grepl(flat(table$text[i]), b, fixed = TRUE), logical(1)))
+    }, logical(1))
+    table <- dplyr::bind_rows(table[!in_section, , drop = FALSE],
+                              from_section[, c("paper_id", "text"), drop = FALSE])
+  }
+
+  # The statement the article declares (a paper read from a publisher's XML
+  # has it in `info$funding_statement`) wins over a search that found nothing:
+  # it is the statement, as in coi_check (#719: 15 of 1,843 Psychological
+  # Science papers had "no funding statement" although the XML declares one).
+  declared <- .funding_declared_statement(paper)
+  from_text <- unique(table$paper_id)
+  only_meta <- declared[!declared$paper_id %in% from_text, , drop = FALSE]
+  if (nrow(only_meta)) table <- dplyr::bind_rows(table, only_meta)
 
   # the funders the article declares ----
   # A paper read from a publisher's XML (or converted by bibr) has a funding
@@ -60,10 +103,10 @@ funding_check <- function(paper, overinclusive = FALSE) {
   ids <- paper_id(paper)
   summary_table <- data.frame(paper_id = ids)
   summary_table$funding_found <- ids %in% table$paper_id | ids %in% funders$paper_id
-  # where the answer is from: the sentence found ("text"), the funders the
-  # article declares ("metadata"), or "both"; NA when neither
-  in_text <- ids %in% table$paper_id
-  in_meta <- ids %in% funders$paper_id
+  # where the answer is from: the sentence found ("text"), the statement or
+  # the funders the article declares ("metadata"), or "both"; NA when neither
+  in_text <- ids %in% from_text
+  in_meta <- ids %in% funders$paper_id | ids %in% declared$paper_id
   summary_table$funding_source <- ifelse(in_text & in_meta, "both",
                                          ifelse(in_meta, "metadata", ifelse(in_text, "text", NA_character_)))
   summary_table$funder_n <- vapply(ids, \(id) sum(funders$paper_id %in% id), integer(1), USE.NAMES = FALSE)
@@ -155,12 +198,22 @@ funding_check <- function(paper, overinclusive = FALSE) {
 # The looser search of `overinclusive = TRUE`: all sentences with both a
 # funding and a study term.
 .funding_overinclusive <- function(paper) {
+  # The bare word "support" is not about funding: of the papers this search
+  # found beyond the normal one, 35 to 66% had no funding word at all ("Three
+  # studies provide support for our interpretation", "Additional supporting
+  # information can be found online"; #719). It counts with a word that names
+  # a giver or money. "Funding acquisition" is a role of an author, not a
+  # statement.
   pattern_fund <- c(
     "funder",
     "funded",
-    "funding",
+    "funding(?! acquisition)",
     "financed",
-    "support"
+    "supported (in part |partly |partially |jointly |financially |generously )?(by|from|through)",
+    "support (from|of|for|through)",
+    "financial(ly)? support",
+    "(fellowship|scholarship|grant) support",
+    "sponsored by"
   )
   pattern_study <- c(
     "work",
@@ -192,7 +245,8 @@ funding_check <- function(paper, overinclusive = FALSE) {
   likely_section <- c("funding", "annex", "acknowledgement", "acknowledgment")
 
   paper |>
-    text_search(pattern_fund) |>
+    # one pattern, so that the text is searched once
+    text_search(paste(pattern_fund, collapse = "|"), perl = TRUE) |>
     text_search(pattern_study) |>
     dplyr::filter(
       !any(section_type %in% likely_section) |
@@ -225,9 +279,91 @@ funding_check <- function(paper, overinclusive = FALSE) {
   out
 }
 
+#' The funding statement an article declares
+#'
+#' @param paper a paper object or paperlist object
+#' @returns a data frame: `paper_id` and `text`, a row per paper whose info
+#'   table has a declared statement (a paper read from a publisher's XML)
+#' @noRd
+.funding_declared_statement <- function(paper) {
+  empty <- data.frame(paper_id = character(0), text = character(0))
+  info <- tryCatch(paper_table(paper, "info"), error = function(e) NULL)
+  if (!is.data.frame(info) || !all(c("paper_id", "funding_statement") %in% names(info))) return(empty)
+  has <- !is.na(info$funding_statement) & nzchar(trimws(info$funding_statement))
+  data.frame(paper_id = as.character(info$paper_id[has]), text = as.character(info$funding_statement[has]))
+}
+
+# The statement of each paper with a section whose heading names funding
+# ("Funding", "Funding information", "Financial support", "Sources of
+# funding"), alone or with other statements ("Conflict of Interest and
+# Funding", "Acknowledgements and funding"): the heading and the section's
+# first paragraph (`text`) and that paragraph alone (`body`), per section
+# (paper_id, text, body); no rows when there is none. Modelled on
+# .coi_section_statement() of coi_check. The heading is compared without its
+# spaces, as the reading of a PDF often splits its letters ("F U N D I N G").
+# Under a heading that names funding only, any paragraph is the statement
+# ("None.", "Ghent University 01P05517."). Under a heading that also names
+# another statement, the paragraph must name money or say that there is
+# nothing to state: "The authors declare no conflict of interest." under
+# "Conflict of Interest and Funding" says nothing about funding (#719).
+.funding_section_statement <- function(paper) {
+  none <- data.frame(paper_id = character(0), text = character(0), body = character(0))
+  sec <- tryCatch(paper_table(paper, "section"), error = function(e) NULL)
+  if (is.null(sec) || !nrow(sec) || !all(c("header", "section_id") %in% names(sec))) return(none)
+  head_flat <- gsub("[^a-z]", "", tolower(sec$header))
+  head_flat[is.na(sec$header)] <- ""
+  fund <- paste0("(?:(?:declaration|statement|disclosure|sources?|roleofthe)of)?",
+                 "(?:funding|financialsupport|financialdisclosures?|funders?|grantsupport)",
+                 "(?:sources?|information|statements?|details|disclosures?|declarations?)?")
+  other <- paste0("(?:(?:declarations?|statements?|disclosures?)of)?",
+                  "(?:conflicts?of(?:competing)?interests?|(?:competing|conflicting)interests?|",
+                  "acknowledge?ments?|disclosures?|declarations?|authors?notes?|",
+                  "authors?contributions?|dataavailability|openpractices|ethics|ethicalapproval)",
+                  "(?:statements?)?")
+  part <- paste0("(?:", fund, "|", other, ")")
+  only_fund <- grepl(paste0("^", fund, "$"), head_flat, perl = TRUE)
+  combined <- !only_fund & grepl(paste0("^", part, "(?:and", part, ")*$"), head_flat, perl = TRUE) &
+    grepl(fund, head_flat, perl = TRUE)
+  keep <- which(only_fund | combined)
+  if (!length(keep)) return(none)
+  tx <- paper_table(paper, "text")
+  out <- lapply(keep, function(i) {
+    rows <- tx$paper_id == sec$paper_id[i] & tx$section_id %in% sec$section_id[i]
+    # the section's first paragraph only: the reading often lets the section
+    # run on into a publisher's notice or an appendix (see coi_check)
+    if ("paragraph_id" %in% names(tx) && any(rows)) {
+      first_par <- min(tx$paragraph_id[rows], na.rm = TRUE)
+      if (is.finite(first_par)) rows <- rows & tx$paragraph_id %in% first_par
+    }
+    body <- tx$text[rows]
+    body <- trimws(paste(body[!is.na(body)], collapse = " "))
+    if (!nzchar(body)) return(NULL)
+    if (combined[i] &&
+        !grepl(paste0("\\b(fund\\w*|grants?|financed|financial(ly)?\\s+support\\w*|sponsor\\w*|",
+                      "awards?|awarded|fellowships?|scholarships?|stipends?)\\b|",
+                      "\\bsupported\\s+(in\\s+part\\s+)?(by|through|from)\\b|",
+                      "^\\W*(none|nothing|n/?a|not applicable)\\b[^.]{0,15}\\.?$"),
+               body, ignore.case = TRUE, perl = TRUE))
+      return(NULL)
+    data.frame(paper_id = as.character(sec$paper_id[i]),
+               text = trimws(paste(trimws(sec$header[i]), body)), body = body)
+  })
+  out <- Filter(Negate(is.null), out)
+  if (!length(out)) return(none)
+  do.call(rbind, out)
+}
+
 # Code from rtransparent ----
 
-rtransparent_funding <- function(text) {
+rtransparent_funding <- function(text, collapse = TRUE) {
+  # "Funding acquisition" is a role in a list of author contributions (CRediT),
+  # not a statement: the search does not see these words, so a sentence with
+  # only a list of roles is not found, and a sentence with a statement still
+  # is (#719: 34 of 1,843 Psychological Science papers had a statement only
+  # by such a list). The sentences are returned as they were.
+  original <- text
+  text <- gsub("\\bfunding\\s+acquisition\\b", "", text, ignore.case = TRUE, perl = TRUE)
+
   index <- integer()
   disclosure <- integer()
   diff <- integer()
@@ -266,6 +402,7 @@ rtransparent_funding <- function(text) {
   index_any[["common_4"]] <- get_common_4(text)
   index_any[["common_5"]] <- get_common_5(text)
   index_any[["common_6"]] <- get_common_6(text)
+  index_any[["common_7"]] <- get_common_7(text)
   index_any[["acknow_1"]] <- get_acknow_1(text)
   index_any[["disclosure_1"]] <- get_disclosure_1(text)
   index_any[["disclosure_2"]] <- get_disclosure_2(text)
@@ -299,10 +436,9 @@ rtransparent_funding <- function(text) {
   }
 
   index <- sort(unique(index))
-  is_funded_pred <- length(index) > 0
-  funding_text <- paste(text[index], collapse = " ")
-
-  funding_text
+  # each sentence found, or all of them as one text
+  if (!isTRUE(collapse)) return(original[index])
+  paste(original[index], collapse = " ")
 }
 
 ## Utilities -------------------------------
@@ -1186,13 +1322,72 @@ get_common_5 <- function(article) {
 get_common_6 <- function(article) {
   stopifnot(is.character(article))
   money <- "(grants?|funding|funds|financial (support|assistance)|sponsorship|external support|support from any \\w+)"
+  gap <- "(\\w+\\s+){0,3}"
   patterns <- c(
     paste0("\\b(received?|obtained?|had|has|have|got)\\s+no\\s+(\\w+\\s+){0,2}", money, "\\b"),
     paste0("\\b(did|does|do)\\s+not\\s+(receive|obtain|get|have)\\s+(any\\s+)?(\\w+\\s+){0,2}", money, "\\b"),
     "\\b(was|were|is|are)\\s+not\\s+(externally\\s+)?(funded|financed|sponsored)\\b",
     "\\bwithout\\s+(any\\s+)?(\\w+\\s+)?(funding|financial support|grants?)\\b",
     "\\bno\\s+(\\w+\\s+)?funding\\s+to\\s+(disclose|report|declare)\\b",
-    "\\bopen access funding (provided|enabled|organi[sz]ed|paid) by\\b")
+    "\\bopen access funding (provided|enabled|organi[sz]ed|paid) by\\b",
+    # short statements of no funding (#719): "There is no funding.", "No
+    # funding was involved.", "Authors state no funding involved.", "no
+    # sources of funding", "not supported by any specific funding", "no
+    # conflict of interest and no funding", "have not received any funding".
+    # A bare "no ... funding" is not enough ("little or no funding for
+    # replications" is about the field, not the study).
+    paste0("\\bthere\\s+(is|was|are|were)\\s+no\\s+", gap, "funding\\b"),
+    paste0("\\bno\\s+", gap, "funding\\s+((was|were|is|are|has been|have been)\\s+)?",
+           "(involved|used|associated|attached|obtained|received|provided|available|acquired|sought|secured|required|needed)\\b"),
+    paste0("\\b(state|declare|report|confirm)s?\\s+(that\\s+)?(they\\s+|he\\s+|she\\s+)?",
+           "((have|has|had|received)\\s+)?no\\s+", gap, "funding\\b"),
+    paste0("\\bno\\s+", gap, "sources?\\s+of\\s+(funding|financial support)\\b"),
+    paste0("\\bnot\\s+(supported|funded|financed)\\s+by\\s+any\\s+", gap,
+           "(funding|grants?|funds?|funders?|agency|agencies|organi[sz]ations?|institutions?)\\b"),
+    paste0("(?<!little\\s)\\b(and|or)\\s+no\\s+", gap, "funding\\b"),
+    paste0("\\b(have|has|had)\\s+no\\s+", gap, "funding\\b"),
+    paste0("\\bnot\\s+received\\s+any\\s+", gap, "(funding|grants?|funds|financial support)\\b"))
+  pattern <- paste0("(", paste(patterns, collapse = "|"), ")")
+  return(grep(pattern, article, perl = TRUE, ignore.case = TRUE))
+}
+
+# Statements of funding in wordings the patterns above do not have (#719: of
+# 1,315 statements the Psychological Science XML declares, the search missed
+# 26, all of these kinds): thanks for funding or financial support ("We thank
+# the X Foundation for funding"), "acknowledges (financial) support from",
+# the funder as the subject ("The Council (grant 1) supported this research"),
+# "made possible by a grant from", and "Funding (for ...) was provided by";
+# and "The funders had no role in study design, ...", which says that there
+# was a funder (11 of 400 PLOS Biology and PLOS ONE PDFs had no other
+# sentence the search finds).
+# Thanks for "support" alone are not counted ("We thank our colleagues for
+# their support"), nor is "support ... was provided by" ("Social support was
+# provided by peers").
+get_common_7 <- function(article) {
+  stopifnot(is.character(article))
+  who <- "[^.;]{0,200}?"
+  patterns <- c(
+    paste0("\\b(thank(s|ful)?|grateful|gratitude|acknowledge[sd]?|acknowledging|appreciate[sd]?|appreciation|indebted)\\b", who,
+           "\\bfor\\s+((its|their|his|her|the|this|generous|partial|providing|research|project|grant|financial|funding)\\s+){0,4}",
+           "(financial\\s+support|(fellowship|scholarship|grant)\\s+support|funding|financing|financial\\s+assistance|grants?)\\b"),
+    # thanks for "supporting this study" alone can be for help, not money
+    paste0("\\b(thank(s|ful)?|grateful|gratitude|acknowledge[sd]?|appreciation|indebted)\\b", who,
+           "\\bfor\\s+(funding|financing|financially\\s+supporting)\\s+(this|the|our|their|his|her)\\s+",
+           "(research|study|studies|work|project|experiments?)\\b"),
+    "\\backnowledge[sd]?\\s+((the|generous|partial|financial|funding|research)\\s+){0,3}(support|funding)\\s+(from|by|of|through|provided)\\b",
+    # "supported the project" is also said of a helper, so "supported" needs
+    # "this", "our" or "the present"
+    "\\b(funded|financed|sponsored)\\s+(this|the|our|the present|the current)\\s+(research|study|studies|work|project|investigation)\\b",
+    "\\bsupported\\s+(this|our|the present|the current)\\s+(research|study|studies|work|project|investigation)\\b",
+    paste0("\\bmade\\s+possible\\s+(by|through|thanks to|with)\\b", who,
+           "\\b(grants?|funds?|funding|awards?|fellowships?|scholarships?|financial support)\\b"),
+    paste0("\\b(funding|funds|financial\\s+support|research\\s+support|grant\\s+support)\\s+([^.;]{0,80}?\\s)?",
+           "(was|were|has been|is)\\s+(also\\s+|partly\\s+|partially\\s+|generously\\s+|kindly\\s+)?provided\\s+by\\b"),
+    # the sentence on the role of the funder that PLOS, eLife and medical
+    # journals ask for, and Wiley's list of funders ("Grant/Award Number:")
+    paste0("\\b(funders?|sponsors?|funding\\s+(sources?|body|bodies|agency|agencies|organi[sz]ations?))\\s+",
+           "(had|have|has|played|play)\\s+no\\s+(\\w+\\s+)?(role|influence|involvement|part)\\b"),
+    "\\bgrant/award\\s+numbers?\\b")
   pattern <- paste0("(", paste(patterns, collapse = "|"), ")")
   return(grep(pattern, article, perl = TRUE, ignore.case = TRUE))
 }
