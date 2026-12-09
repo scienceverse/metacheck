@@ -85,11 +85,10 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
     dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
     if (too_late()) return(data.frame(target_path = tgt, source = src, ok = FALSE))
     ok <- isTRUE(file.copy(src, dest, overwrite = TRUE))
-    # The copy is the code's to change: in the Docker sandbox the code runs
-    # as another user, and a script that saves over a file the package holds
-    # (raw_data/fig9/histogramroi_counts_matrix.npy, written by the author's
-    # own run) failed with "Permission denied".
-    if (ok) Sys.chmod(dest, "0666", use_umask = FALSE)
+    # Copies are writable by the owner (0644), not world-writable (D135): the
+    # Docker backend runs as the host user's uid:gid on Linux, so scripts can
+    # still overwrite files in the sandbox without exposing them to other users.
+    if (ok) Sys.chmod(dest, "0644", use_umask = FALSE)
     data.frame(target_path = tgt, source = src, ok = ok)
   })
 
@@ -124,8 +123,8 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   }
 
   done <- if (length(rows)) dplyr::bind_rows(rows) else done
-  # and its folders, so a script can save a new file next to the data
-  Sys.chmod(list.dirs(root, recursive = TRUE), "0777", use_umask = FALSE)
+  # Owner-writable folders (0755, not world-writable 0777; D135).
+  Sys.chmod(list.dirs(root, recursive = TRUE), "0755", use_umask = FALSE)
   invisible(structure(root, materialised = done, lfs = lfs, not_copied_time = late))
 }
 

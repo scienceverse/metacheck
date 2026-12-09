@@ -241,7 +241,7 @@ test_that("execute = TRUE actually runs a script and records ran_ok", {
                                  psychds_check = list(table = plan_df))
 
   mo <- module_run(fake_code, "reproducibility_check",
-                   execute = TRUE, timeout = 60)
+                   execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$table$outcome, "ran_ok")
   expect_equal(mo$run_results$outcome, "ran_ok")
@@ -262,7 +262,7 @@ test_that("execute = TRUE: a script that errors forces the traffic light red", {
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$traffic_light, "red")
   expect_equal(mo$table$outcome, "errored")
@@ -285,7 +285,7 @@ test_that("execute = TRUE: setwd() is stripped and reported, and the script stil
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$table$outcome, "ran_ok")
   expect_match(paste(mo$report, collapse = "\n"), "setwd", fixed = TRUE)
@@ -310,7 +310,7 @@ test_that("execute = TRUE: a lib.loc on the authors' computer is removed, and a 
   fake_code <- fake_module_output("code_check", code_tbl, paper)
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$table$outcome[mo$table$file_name == "libloc.R"], "ran_ok")
   expect_equal(mo$modifications$detail[mo$modifications$change_type == "lib_loc_removed"],
@@ -371,7 +371,7 @@ test_that("execute = TRUE: a script that could not be read is not run, and the l
   fake_code <- fake_module_output("code_check", code_tbl, paper)
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
   outcome <- stats::setNames(mo$table$outcome, mo$table$file_name)
   expect_equal(outcome[["fail.R"]], "not_read")
   expect_equal(outcome[["empty.R"]], "empty")
@@ -417,7 +417,7 @@ test_that("execute = TRUE: a script another script source()s runs only inside th
   fake_code$prev_outputs <- list(data_check = list(structure = data.frame(
     paper_id = character(0), file_name = character(0), file_location = character(0))))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   oc <- stats::setNames(mo$table$outcome, mo$table$file_name)
   expect_equal(oc[["main.R"]], "ran_ok")
@@ -445,7 +445,7 @@ test_that("execute = TRUE: a script relying on another script's library() calls 
   fake_code$prev_outputs <- list(data_check = list(structure = data.frame(
     paper_id = character(0), file_name = character(0), file_location = character(0))))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   oc <- stats::setNames(mo$table$outcome, mo$table$file_name)
   expect_equal(oc[["2_analysis.R"]], "ran_ok")
@@ -472,7 +472,7 @@ test_that("execute = TRUE: console output feeds stat_output and match_reported_o
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_gt(length(mo$stat_output), 0)
   expect_gt(nrow(mo$match_table), 0)
@@ -506,7 +506,7 @@ test_that("execute = TRUE: a model described across several statements unites in
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
   expect_equal(mo$table$outcome, "ran_ok")
 
   long <- dplyr::bind_rows(lapply(mo$stat_output, `[[`, "long"))
@@ -538,7 +538,7 @@ test_that("execute = TRUE + install_missing installs a real CRAN dependency", {
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
 
   mo <- module_run(fake_code, "reproducibility_check",
-                   execute = TRUE, install_missing = TRUE, timeout = 300)
+                   execute = TRUE, sandbox = "process", install_missing = TRUE, timeout = 300)
 
   expect_equal(mo$table$outcome, "ran_ok")
   expect_true(any(mo$install_results$package == "digest" & mo$install_results$installed))
@@ -568,7 +568,7 @@ test_that("a recorded version is installed with recorded_versions = TRUE, with a
     c("library(R6)", 'cat("VERSION", as.character(packageVersion("R6")), "\\n")'),
     list(R6 = "2.4.0", notloaded = "1.0"))
   expect_warning(
-    mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE,
+    mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process",
                                       recorded_versions = TRUE)),
     "The R version is not changed", fixed = TRUE)
   expect_equal(mo$run_results$outcome, "ran_ok")
@@ -596,7 +596,7 @@ test_that("recorded versions give way to an explicit setting", {
     data.frame(package = character(0), installed = logical(0))
   })
   run <- function(...) suppressWarnings(suppressMessages(module_run(
-    test_paper(), "reproducibility_check", local_path = d, execute = TRUE, ...)))
+    test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process", ...)))
   expect_null(run(recorded_versions = TRUE, install_missing = FALSE)$recorded_versions)
   expect_null(run(recorded_versions = FALSE)$recorded_versions)
   # the default
@@ -610,7 +610,7 @@ test_that("a failed run recommends recorded versions when the repository records
   advice <- "We recommend retrying the reproducibility check with `recorded_versions = TRUE`."
   server <- "this setting is not implemented on this shared server"
   run <- function(d, ...) suppressWarnings(suppressMessages(module_run(
-    test_paper(), "reproducibility_check", local_path = d, execute = TRUE, ...)))
+    test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process", ...)))
   text <- function(mo) paste(unlist(mo$report), collapse = "\n")
 
   d <- recorded_folder(c("library(R6)", 'stop("this script fails")'), list(R6 = "2.4.0"))
@@ -648,7 +648,7 @@ test_that("without a record of versions nothing is installed by default", {
   writeLines("x <- 1", file.path(d, "analysis.R"))
   called <- 0L
   local_mocked_bindings(repro_install_deps = function(...) { called <<- called + 1L; NULL })
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   expect_equal(called, 0L)
   expect_null(mo$recorded_versions)
   expect_match(paste(mo$checklist_section, collapse = "\n"), "We did not install packages", fixed = TRUE)
@@ -666,7 +666,7 @@ test_that("execute = TRUE: install_timeout also limits a package installed after
     data.frame(package = install_deps$package, source = install_deps$source, installed = FALSE,
                message = "not available", via_archive = FALSE, category = NA_character_)
   })
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE,
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process",
                                     install_missing = TRUE, install_timeout = 300))
   expect_length(deadlines, 1)
   expect_s3_class(deadlines[[1]], "POSIXct")
@@ -682,7 +682,7 @@ test_that("execute = TRUE: an error of the R install is recorded and the check g
   local_mocked_bindings(repro_install_deps = function(...) stop("the library folder cannot be written"))
   expect_no_error(
     mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                      execute = TRUE, install_missing = TRUE)))
+                                      execute = TRUE, sandbox = "process", install_missing = TRUE)))
   ir <- mo$install_results
   expect_equal(ir$package, "notapkgxyz")
   expect_false(ir$installed)
@@ -701,7 +701,7 @@ test_that("execute = TRUE: the rows of `modifications` for old defaults have no 
   # droplevels() of a text column works only when text is read as factors
   writeLines(c('d <- read.csv("data.csv")', 'd$g <- droplevels(d[[1]])'), file.path(d, "old.R"))
   writeLines(c("g,x", "a,1", "b,2"), file.path(d, "data.csv"))
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   expect_true("old_default" %in% mo$modifications$change_type)
   expect_equal(rownames(mo$modifications), as.character(seq_len(nrow(mo$modifications))))
 })
@@ -724,7 +724,7 @@ test_that("a script's groundhog and renv calls are replaced when recorded versio
       'cat("VERSION", as.character(packageVersion("R6")), "\\n")'),
     list(R6 = "2.4.0"))
   mo <- suppressWarnings(suppressMessages(
-    module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, recorded_versions = TRUE)))
+    module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process", recorded_versions = TRUE)))
   expect_equal(mo$run_results$outcome, "ran_ok")
   expect_match(mo$run_results$stdout, "VERSION 2.4.0", fixed = TRUE)
   expect_true("env_call_replaced" %in% mo$modifications$change_type)
@@ -1030,7 +1030,7 @@ test_that("execute = TRUE: a predicted missing file does not colour the light of
   writeLines(c('if (file.exists("absent.csv")) d <- read.csv("absent.csv")', 'cat("done\\n")'),
              file.path(d, "guarded.R"))
   file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   expect_equal(mo$run_results$outcome, "ran_ok")
   expect_equal(mo$summary_table$repro_missing_inputs, 1)
   expect_equal(mo$traffic_light, "green")
@@ -1045,7 +1045,7 @@ test_that("execute = TRUE runs a script with a predicted missing file (#568)", {
   writeLines('d <- read.csv("really_absent.csv")', file.path(d, "stops.R"))
   # without a data file there is no file plan, and so no prediction to test
   file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(outcome[["guarded.R"]], "ran_ok")
   expect_equal(outcome[["stops.R"]], "errored")
@@ -1065,7 +1065,7 @@ test_that("execute = TRUE: a Python script finds the repository's own modules (#
     writeLines(c("from mymod import core", "assert core.VALUE == 1", "print('ok')"), file.path(d, "proj", "scripts", "run.py"))
     file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
     mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                      execute = TRUE))
+                                      execute = TRUE, sandbox = "process"))
     outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
     expect_equal(outcome[["run.py"]], "ran_ok")
   }
@@ -1086,7 +1086,7 @@ test_that("execute = TRUE: a Python file other files import is not run on its ow
     run_scripts(run_tbl, ...)
   })
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                    execute = TRUE))
+                                    execute = TRUE, sandbox = "process"))
   expect_equal(started, "main.py")
   outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(outcome[["main.py"]], "ran_ok")
@@ -1111,7 +1111,7 @@ test_that("execute = TRUE: a script that uses what another script defines runs a
     writeLines(c('b <- 1', 'stopifnot(a == 1)'), file.path(d, "ca.R"))
     writeLines(c('a <- 1', 'stopifnot(b == 1)'), file.path(d, "cb.R"))
     mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                      execute = TRUE))
+                                      execute = TRUE, sandbox = "process"))
     outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
     expect_equal(outcome[["use.R"]], "ran_ok")
     expect_equal(outcome[["make.R"]], "ran_ok")
@@ -1130,7 +1130,7 @@ test_that("execute = TRUE: after a corrected order the light follows it, and the
   writeLines("x <- 3", file.path(d, "make.R"))
   writeLines("stopifnot(x > 0)", file.path(d, "analysis.R"))
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                    execute = TRUE))
+                                    execute = TRUE, sandbox = "process"))
   expect_equal(mo$run_results$outcome, c("ran_ok", "ran_ok"))
   # the light was yellow for the first order's missing ordering signal
   expect_equal(mo$traffic_light, "green")
@@ -1153,7 +1153,7 @@ test_that("execute = TRUE: scripts that ask a person, or need what a person's co
   writeLines(c('library(shiny)', 'runApp("nothing")'), file.path(d, "app.R"))
   writeLines(c('View(1)', 'windowsFonts(A = windowsFont("Arial"))', 'dir.create("x", showWarnings = FALSE)',
                'write.csv(1, "newfolder/deep/r.csv")', 'stopifnot(file.exists("newfolder/deep/r.csv"))'), file.path(d, "pc.R"))
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(outcome[["named.R"]], "ran_ok")
   expect_equal(outcome[["unnamed.R"]], "needs_a_person")
@@ -1189,7 +1189,7 @@ test_that("execute = TRUE: a file the code names, or a script could not open, is
   })
   fake_code <- fake_module_output("code_check", code_tbl, paper)
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
-  mo <- suppressMessages(module_run(fake_code, "reproducibility_check", execute = TRUE))
+  mo <- suppressMessages(module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process"))
   outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(asked, list("fig.png", "late.csv"))
   # the setting for the run is undone afterwards
@@ -1228,7 +1228,7 @@ test_that("execute = TRUE: after a file is fetched, only the scripts that could 
   })
   fake_code <- fake_module_output("code_check", code_tbl, paper)
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
-  mo <- suppressMessages(module_run(fake_code, "reproducibility_check", execute = TRUE))
+  mo <- suppressMessages(module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process"))
   outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(started, list(c("built.R", "other.R"), "built.R"))
   expect_equal(outcome[["built.R"]], "ran_ok")
@@ -1243,7 +1243,7 @@ test_that("execute = TRUE: a path to a folder the deposit lacks finds the file o
   file.copy(repro_fixture("data.csv"), file.path(d, "exploratory", "VEG.csv"))
   writeLines(c('d <- read.csv("./data/VEG.csv")', 'stopifnot(nrow(d) > 0)'),
              file.path(d, "exploratory", "forest_age.R"))
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   expect_equal(mo$run_results$outcome, "ran_ok")
   expect_match(paste(unlist(mo$report), collapse = "\n"), "does not work in the repository as deposited", fixed = TRUE)
 })
@@ -1263,7 +1263,7 @@ test_that("execute = TRUE: a script runs from where its paths work (#568)", {
                'write.csv(a, "out/result.csv")', 'stopifnot(file.exists("out/result.csv"))'),
              file.path(d, "study", "own.R"))
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                    execute = TRUE))
+                                    execute = TRUE, sandbox = "process"))
   outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(outcome[["from_top.R"]], "ran_ok")
   expect_equal(outcome[["own.R"]], "ran_ok")
@@ -1281,7 +1281,7 @@ test_that("execute = TRUE: function files and tests are not run or counted as sc
   writeLines(c("fit <- function(x) x + 1", "stopifnot(fit(1) == 2)"), file.path(d, "script.R"))
   writeLines('stop("a test that fails")', file.path(d, "tests", "testthat", "test-a.R"))
   file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(outcome[["unused.R"]], "defines_functions")
   expect_equal(outcome[["sourced.R"]], "run_by_source")
@@ -1309,7 +1309,7 @@ test_that("execute = TRUE: Python 2 code has its own outcome, and notebook comma
                  list(cell_type = "code", source = 'if "colab" in str(get_ipython()):\n    !pip install a\nprint("nb")'))),
     file.path(d, "n.ipynb"), auto_unbox = TRUE)
   file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(outcome[["old.py"]], "python2")
   expect_equal(outcome[["oldmod.py"]], "python2")
@@ -1371,7 +1371,7 @@ test_that("execute = TRUE: a name in a variable and a path among same-named file
     writeLines(c("x,y", "1,2", "1,2"), file.path(d, "Data", "test", "d.csv"))
     writeLines(c('a <- read.csv("Data/test/d.csv")', 'stopifnot(ncol(a) == 2, nrow(a) == 2)'), file.path(d, "deep.R"))
     mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                      execute = TRUE))
+                                      execute = TRUE, sandbox = "process"))
     outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
     expect_equal(outcome[["deep.R"]], "ran_ok")
     expect_equal(outcome[["viavar.R"]], "ran_ok")
@@ -1388,7 +1388,7 @@ test_that("execute = TRUE: a model file has its own outcome, and the script that
     writeLines(c('m <- readLines("./jags_script/m.R")', 'stopifnot(any(grepl("dnorm", m)))'), file.path(d, "run.R"))
     file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
     mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                      execute = TRUE))
+                                      execute = TRUE, sandbox = "process"))
     outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
     expect_equal(outcome[["m.R"]], "jags_model")
     expect_equal(outcome[["run.R"]], "ran_ok")
@@ -1406,7 +1406,7 @@ test_that("execute = TRUE: a file spelled otherwise is read, and the correction 
     writeLines(c('d <- read.csv("my data.csv")', 'stopifnot(nrow(d) > 0)'), file.path(d, "a.R"))
     file.copy(repro_fixture("data.csv"), file.path(d, "my_data.csv"))
     mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                      execute = TRUE))
+                                      execute = TRUE, sandbox = "process"))
     expect_equal(mo$run_results$outcome, "ran_ok")
     expect_equal(mo$table$names_corrected, "my data.csv -> my_data.csv")
     fixed <- mo$modifications[mo$modifications$change_type == "name_corrected", ]
@@ -1428,7 +1428,7 @@ test_that("execute = TRUE: same-named scripts each run and get their own outcome
     writeLines('d <- read.csv("really_absent.csv")', file.path(d, "bad", "analysis.R"))
     file.copy(repro_fixture("data.csv"), file.path(d, "good", "data.csv"))
     mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                      execute = TRUE))
+                                      execute = TRUE, sandbox = "process"))
     outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
     expect_equal(outcome[["good/analysis.R"]], "ran_ok")
     expect_equal(outcome[["bad/analysis.R"]], "errored")
@@ -1452,7 +1452,7 @@ test_that("execute = TRUE: source() runs the same-named script of the script's o
     }
     file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
     mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                      execute = TRUE))
+                                      execute = TRUE, sandbox = "process"))
     outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
     expect_equal(outcome[["a/main.R"]], "ran_ok")
     expect_equal(outcome[["b/main.R"]], "ran_ok")
@@ -1547,7 +1547,7 @@ test_that("execute = TRUE actually runs a Python script and records ran_ok", {
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$table$outcome, "ran_ok")
   expect_equal(mo$run_results$outcome, "ran_ok")
@@ -1568,7 +1568,7 @@ test_that("execute = TRUE: a Python script that errors forces the traffic light 
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$traffic_light, "red")
   expect_equal(mo$table$outcome, "errored")
@@ -1588,7 +1588,7 @@ test_that("execute = TRUE: os.chdir() is stripped and reported, and the Python s
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$table$outcome, "ran_ok")
   expect_match(paste(mo$report, collapse = "\n"), "os.chdir", fixed = TRUE)
@@ -1623,7 +1623,7 @@ test_that("execute = TRUE: a Python NameError is reported with the script that d
   fake_code <- fake_module_output("code_check", code_tbl, paper)
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$table$outcome[mo$table$file_name == "definer.py"], "ran_ok")
   expect_equal(mo$table$outcome[mo$table$file_name == "undefined_var.py"], "errored")
@@ -1646,7 +1646,7 @@ test_that("execute = TRUE: a Python script that needs a person is not counted as
              file.path(d, "asks.py"))
   file.copy(repro_fixture("data.csv"), file.path(d, "data.csv"))
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d,
-                                    execute = TRUE, timeout = 60))
+                                    execute = TRUE, sandbox = "process", timeout = 60))
   expect_equal(mo$run_results$outcome, "needs_a_person")
   expect_true(is.na(mo$run_results$error_type))
   # the report names it, as the R report does (P2-16)
@@ -1670,7 +1670,7 @@ test_that("execute = TRUE: a missing Python dependency is reported as dependency
   fake_code <- fake_module_output("code_check", code_tbl, paper)
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE,
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process",
                    install_missing = TRUE, timeout = 60)
 
   expect_equal(mo$table$outcome, "dependency_unavailable")
@@ -1705,7 +1705,7 @@ test_that("execute = TRUE: Python console output feeds stat_output via a real sc
   fake_code <- fake_module_output("code_check", code_tbl, paper)
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, timeout = 60)
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process", timeout = 60)
 
   expect_equal(mo$table$outcome, "ran_ok")
   expect_gt(length(mo$stat_output), 0)
@@ -1730,7 +1730,7 @@ test_that("execute = TRUE: scripts are not started once total_timeout has run ou
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE,
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process",
                    timeout = 60, total_timeout = 5)
   rr <- mo$run_results
   expect_equal(rr$outcome[match(c("1_slow.R", "2_next.R"), rr$file_name)],
@@ -1768,7 +1768,7 @@ test_that("total_timeout can be a clock time: the scripts must be done by then (
   # (15 minutes) starts no script at all; this test is about the deadline
   # itself, so that minimum is set to 0 here (both scripts were "not started")
   withr::local_options(metacheck.repro_min_time = 0)
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE,
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process",
                    timeout = 60, total_timeout = Sys.time() + 5)
   rr <- mo$run_results
   expect_equal(rr$outcome[match(c("1_slow.R", "2_next.R"), rr$file_name)],
@@ -1799,7 +1799,7 @@ test_that("execute = TRUE: a script the second run changed but has no time for i
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df),
                                  psychds_check = list(table = plan_df))
 
-  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE,
+  mo <- module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process",
                    timeout = 60, total_timeout = 8)
   rr <- mo$run_results
   expect_true(attr(rr, "reran_for_order"))
@@ -1934,7 +1934,7 @@ test_that("execute = TRUE: stored sapply() summaries and a stored effectsize res
     "A paired t-test was significant, t(7) = 12.97, p < .001, Cohen's dz = 4.59."))
 
   mo <- module_run(paper, "reproducibility_check", local_path = root,
-                   local_only = TRUE, execute = TRUE, timeout = 60)
+                   local_only = TRUE, execute = TRUE, sandbox = "process", timeout = 60)
   mt <- mo$match_table
   expect_true(all(mt$found))
   expect_true(any(grepl("M=13.75", mt$reported, fixed = TRUE)))
