@@ -73,6 +73,81 @@ test_that("data_read_head keeps a header with more fields than the rows (#805)",
   expect_equal(names(data_read_head(title, n_rows = Inf)), c("id", "score"))
 })
 
+test_that("a table written with row names keeps its header (#631)", {
+  # R's write.table() writes the row names as a first column without a name,
+  # so the header has one field fewer than the rows; fread skipped the header
+  # and took the first row for the column names
+  skip_if_not_installed("data.table")
+  d <- data.frame(site = c("a", "b", "c", "d"), rich = c(7L, 10L, 14L, 9L),
+                  ph = c(7.09, 7.2, 7.25, 6.9))
+  txt <- withr::local_tempfile(fileext = ".txt")
+  utils::write.table(d, txt, sep = "\t")
+  expect_equal(.row_names_header(txt, "\t"), 1L)
+  df <- data_read_head(txt, n_rows = Inf)
+  expect_equal(names(df), c("row_names", "site", "rich", "ph"))
+  expect_equal(nrow(df), 4)
+  expect_equal(df$rich, d$rich)
+  expect_equal(df$ph, d$ph)
+  expect_equal(as.character(df$row_names), as.character(1:4))
+  expect_equal(names(data_read_head(txt, n_rows = 2)), names(df))
+  expect_equal(nrow(data_read_head(txt, n_rows = 2)), 2)
+  expect_equal(txt_classify_content(txt), "data")
+
+  # with commas, without quotes, and below a comment line
+  csv <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("# plots", "Achmil,Dacglo,Plalan", "LDF1,7.75,1.7,37.1",
+               "LDF2,10.2,0,65.55", "LDF3,3.1,2.2,40"), csv)
+  expect_equal(.row_names_header(csv, ","), 2L)
+  df <- data_read_head(csv, n_rows = Inf)
+  expect_equal(names(df), c("row_names", "Achmil", "Dacglo", "Plalan"))
+  expect_equal(df$row_names, c("LDF1", "LDF2", "LDF3"))
+  expect_equal(df$Dacglo, c(1.7, 0, 2.2))
+
+  # not a table with row names: the same number of fields on every line, a
+  # delimiter at the end of every row, a title line with one delimiter above
+  # the real header, and a file of two rows
+  same <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id,score", "1,10", "2,12", "3,9"), same)
+  expect_true(is.na(.row_names_header(same, ",")))
+  ends <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id,score", "1,10,", "2,12,", "3,9,"), ends)
+  expect_true(is.na(.row_names_header(ends, ",")))
+  title <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("Table 1, results", "id,group,score", "1,a,10", "2,b,12"), title)
+  expect_true(is.na(.row_names_header(title, ",")))
+  short <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("a,b", "x,1,2"), short)
+  expect_true(is.na(.row_names_header(short, ",")))
+})
+
+test_that("txt_classify_content recognises a table whose rows end in empty cells (#631)", {
+  # strsplit() drops the empty cells at the end of a row, so the rows had
+  # different numbers of fields
+  txt <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("id\tweight\tdate\tnote", "1\t132.0\t2018-06-28\t",
+               "2\t142.9\t2018-06-29\tdead", "3\t120.1\t\t"), txt)
+  expect_equal(txt_classify_content(txt), "data")
+  # prose with the odd comma is still not data
+  prose <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("This file describes the data, the code, and the licence.",
+               "Contact the authors for questions.", "Thank you."), prose)
+  expect_true(is.na(txt_classify_content(prose)))
+  # lines that end in a delimiter are not a table of two columns: program
+  # code, and a list with a comma after each value
+  code <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("import java.io.*;", "import javax.imageio.*;", "int n = 3;", "run(n);"), code)
+  expect_true(is.na(txt_classify_content(code)))
+  lst <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("\"Bellbird\",", "\"Falcon\",", "\"Kaka\",", "\"Tui\","), lst)
+  expect_true(is.na(txt_classify_content(lst)))
+  # a table that ends only its header, or only its rows, with a delimiter
+  # is recognised as before
+  head_end <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("Selection\tView\tSpecies\t", "1\tSpectrogram 1\tWOTH",
+               "2\tSpectrogram 1\tEATO", "3\tSpectrogram 1\tWOTH"), head_end)
+  expect_equal(txt_classify_content(head_end), "data")
+})
+
 test_that("data_read_head honours n_rows", {
   csv <- withr::local_tempfile(fileext = ".csv")
   utils::write.csv(data.frame(a = 1:100), csv, row.names = FALSE)
