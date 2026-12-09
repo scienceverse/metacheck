@@ -138,15 +138,15 @@ test_that("a README that is not UTF-8 is read, not an error (medrxiv_metacheck#8
   latin1 <- c(charToRaw("Code by M"), as.raw(0xfc), charToRaw("ller"))
   s <- .repo_readme_utf8(latin1)
   expect_true(validUTF8(s))
-  expect_equal(s, "Code by Müller")
+  expect_equal(s, "Code by M\u00fcller")
   expect_equal(substr(s, 1, 5), "Code ")
   # UTF-8 stays as it is
   utf8 <- c(charToRaw("Code by M"), as.raw(c(0xc3, 0xbc)), charToRaw("ller"))
-  expect_equal(.repo_readme_utf8(utf8), "Code by Müller")
+  expect_equal(.repo_readme_utf8(utf8), "Code by M\u00fcller")
   # UTF-8 cut in the middle of its last character: that character is
   # dropped, and the rest is not read as Latin-1
   cut <- c(charToRaw("M"), as.raw(c(0xc3, 0xbc)), charToRaw("ller "), as.raw(0xc3))
-  expect_equal(.repo_readme_utf8(cut, cut = TRUE), "Müller ")
+  expect_equal(.repo_readme_utf8(cut, cut = TRUE), "M\u00fcller ")
   expect_true(validUTF8(.repo_readme_utf8(cut)))
   expect_equal(.repo_readme_utf8(raw(0)), "")
 })
