@@ -192,8 +192,10 @@
 # rules stand here once. `s` is a vector of value strings without their "<" or
 # ">"; what follows the number (a unit, a star) is cut off.
 .norm_num_text <- function(s, ten_power = FALSE) {
-  # an en dash or em dash before a number is a minus sign ("\u20130.16" was NA)
-  s <- sub("^[\u2013\u2014](?=\\s*[0-9.])", "-", s, perl = TRUE)
+  # any minus sign (ASCII, Unicode minus, en/em dash, superscript minus, or
+  # GROBID's 'À') plus optional space before a number or decimal separator
+  # becomes "-" directly before the digits before decimal-comma rules run (U266)
+  s <- sub("^[-\u2212\u2013\u2014\u00c0\u207b]\\s*(?=[0-9.,])", "-", s, perl = TRUE)
   # a decimal comma: "0,05" was read as 5, "12,5" as 125 and "1.234,5" as
   # 1.2345; "1,234" and "1,234.5" stay thousands
   dot_thousands <- grepl("^-?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]+$", s)

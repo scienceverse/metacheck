@@ -476,22 +476,49 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # one, the scripts of all papers were pooled and given to the first paper.
   if (.is_paper_list(paper) && length(paper) > 1) {
     pids <- names(paper)
-    results <- stats::setNames(lapply(pids, function(pid) module_run(
-      paper[[pid]], "reproducibility_check",
-      local_path = local_path, local_only = local_only,
-      model = model, params = params,
-      execute = execute, sandbox = sandbox,
-      docker_use_declared_version = docker_use_declared_version,
-      install_missing = install_missing,
-      recorded_versions = recorded_versions,
-      install_timeout = install_timeout,
-      cran_install_main = cran_install_main,
-      timeout = timeout, total_timeout = total_timeout, internet = internet,
-      keep_sandbox = keep_sandbox,
-      cache = cache, download = download, skip_types = skip_types,
-      peek_zips = peek_zips, max_file_size = max_file_size,
-      max_download_size = max_download_size,
-      skip_on_api_limit = skip_on_api_limit, tables_dir = tables_dir)), pids)
+    # Keep chained upstream outputs (code_check, data_check, repo_check) cut to
+    # each paper's rows so sequential multi-paper runs reuse them instead of
+    # re-running and dropping injected outputs (U265).
+    live_prev <- get0(".__mc__prev_outputs", ifnotfound = list())
+    slice_prev_for_pid <- function(prev, pid) {
+      if (!length(prev)) return(prev)
+      stats::setNames(lapply(names(prev), function(mod_nm) {
+        mo <- prev[[mod_nm]]
+        if (!is.list(mo)) return(mo)
+        out <- lapply(mo, function(el) {
+          if (is.data.frame(el) && "paper_id" %in% names(el)) {
+            el[el$paper_id %in% pid, , drop = FALSE]
+          } else {
+            el
+          }
+        })
+        if (is.null(out$module)) out$module <- mod_nm
+        out
+      }), names(prev))
+    }
+    results <- stats::setNames(lapply(pids, function(pid) {
+      paper_in <- if (length(live_prev)) {
+        .repro_chain_paper(paper[[pid]], slice_prev_for_pid(live_prev, pid))
+      } else {
+        paper[[pid]]
+      }
+      module_run(
+        paper_in, "reproducibility_check",
+        local_path = local_path, local_only = local_only,
+        model = model, params = params,
+        execute = execute, sandbox = sandbox,
+        docker_use_declared_version = docker_use_declared_version,
+        install_missing = install_missing,
+        recorded_versions = recorded_versions,
+        install_timeout = install_timeout,
+        cran_install_main = cran_install_main,
+        timeout = timeout, total_timeout = total_timeout, internet = internet,
+        keep_sandbox = keep_sandbox,
+        cache = cache, download = download, skip_types = skip_types,
+        peek_zips = peek_zips, max_file_size = max_file_size,
+        max_download_size = max_download_size,
+        skip_on_api_limit = skip_on_api_limit, tables_dir = tables_dir)
+    }), pids)
     return(.repro_combine_papers(results, pids, workers = 1))
   }
 

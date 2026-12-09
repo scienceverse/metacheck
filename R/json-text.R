@@ -42,8 +42,10 @@
   walk <- function(x) {
     if (is.null(x)) return("null")
     if (is.list(x)) {
-      parts <- vapply(x, walk, character(1), USE.NAMES = FALSE)
       nm <- names(x)
+      # Empty list: paste0(character(0), ":", character(0)) would give ":" (U270)
+      if (!length(x)) return(if (is.null(nm)) "[]" else "{}")
+      parts <- vapply(x, walk, character(1), USE.NAMES = FALSE)
       # a missing or empty name is written as the position, as jsonlite does
       if (!is.null(nm) && !all(nzchar(nm) & !is.na(nm))) {
         no <- !nzchar(nm) | is.na(nm)

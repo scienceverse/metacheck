@@ -71,7 +71,8 @@
   unnamed <- table(file[no_names & !is.na(file)])
   variables <- variables[!no_names]
   file <- file[!no_names]
-  ids <- paste0("#variable-", seq_along(variables))
+  # Empty variables: paste0("#variable-", integer(0)) would recycle to "#variable-" (U271)
+  ids <- if (length(variables)) paste0("#variable-", seq_along(variables)) else character(0)
   entities <- lapply(seq_along(variables), function(i) {
     v <- variables[[i]]
     v[["metacheck:table"]] <- NULL   # said of the file, see .rocrate_table_fields()

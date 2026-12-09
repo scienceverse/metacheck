@@ -23,6 +23,58 @@
 # user-visible/clearable the way the on-disk file cache does.
 .zip_peek_cache <- new.env(parent = emptyenv())
 
+# In-memory cache of tail bytes fetched during zip_peek() (up to 2 MB per
+# archive, capped at 64 entries), so .zip_fetch_members() can serve small zips
+# or tail-resident members without sending a second HTTP request (D67).
+.zip_tail_cache <- new.env(parent = emptyenv())
+.zip_tail_cache_order <- new.env(parent = emptyenv())
+.zip_tail_cache_order$keys <- character(0)
+
+.zip_tail_cache_put <- function(url, raw, total) {
+  if (is.null(raw) || !is.raw(raw) || !length(raw)) return(invisible(NULL))
+  if (length(raw) > 2 * 1048576) return(invisible(NULL))
+  if (is.null(total) || length(total) != 1L || !is.finite(total) || total < length(raw)) {
+    return(invisible(NULL))
+  }
+  order_keys <- .zip_tail_cache_order$keys
+  order_keys <- order_keys[order_keys != url]
+  if (length(order_keys) >= 64L) {
+    evict <- order_keys[[1L]]
+    order_keys <- order_keys[-1L]
+    if (exists(evict, envir = .zip_tail_cache, inherits = FALSE)) {
+      rm(list = evict, envir = .zip_tail_cache)
+    }
+  }
+  assign(url, list(start = total - length(raw), total = total, bytes = raw),
+         envir = .zip_tail_cache)
+  .zip_tail_cache_order$keys <- c(order_keys, url)
+  invisible(NULL)
+}
+
+.zip_tail_cache_drop <- function(url) {
+  if (exists(url, envir = .zip_tail_cache, inherits = FALSE)) {
+    rm(list = url, envir = .zip_tail_cache)
+  }
+  .zip_tail_cache_order$keys <- .zip_tail_cache_order$keys[.zip_tail_cache_order$keys != url]
+  invisible(NULL)
+}
+
+.zip_tail_cache_slice <- function(url, from, to) {
+  enc <- .url_encoded(url)
+  if (!exists(enc, envir = .zip_peek_cache, inherits = FALSE)) return(NULL)
+  if (!exists(enc, envir = .zip_tail_cache, inherits = FALSE)) return(NULL)
+  entry <- get(enc, envir = .zip_tail_cache, inherits = FALSE)
+  if (is.null(entry) || !is.raw(entry$bytes)) return(NULL)
+  end_avail <- entry$start + length(entry$bytes) - 1
+  if (!is.finite(from) || !is.finite(to) || from < entry$start || from > end_avail) return(NULL)
+  # Match allow_short = TRUE when `to` extends past EOF (`entry$total - 1`)
+  eff_to <- min(to, end_avail)
+  if (eff_to < to && end_avail < (entry$total - 1)) return(NULL)
+  i1 <- as.integer(from - entry$start) + 1L
+  i2 <- as.integer(eff_to - entry$start) + 1L
+  entry$bytes[i1:i2]
+}
+
 # Little-endian integer from a raw vector slice (1-based, `n` bytes).
 .le_int <- function(raw, at, n) {
   bytes <- as.integer(raw[at:(at + n - 1)])
@@ -803,6 +855,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
       # session, so the archive was not listed again until the cache was
       # cleared (U210)
       assign(url, NULL, envir = .zip_peek_cache)
+      .zip_tail_cache_drop(url)
       return(NULL)
     }
     if (is.na(total)) total <- attr(raw, "total") %||% NA_real_
@@ -810,6 +863,7 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
     if (!is.null(cd)) {
       cd <- .zip_drop_dirs(cd)
       assign(url, cd, envir = .zip_peek_cache)
+      .zip_tail_cache_put(url, raw, total)
       if (isTRUE(cache)) .zip_peek_cache_put(url, cd)
       return(cd)
     }
@@ -1238,8 +1292,12 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   todo <- rangeable(seq_len(nrow(want)))
   plan <- .zip_range_plan(want[todo, , drop = FALSE], cd)
 
-  if (.zip_whole_is_cheaper(cd, want, plan, max_whole_bytes, min_whole_members,
-                            request_bytes)) {
+  all_in_tail <- length(plan) > 0L && all(vapply(plan, function(g) {
+    !is.null(.zip_tail_cache_slice(url, g$from, g$to))
+  }, logical(1L)))
+
+  if (!all_in_tail && .zip_whole_is_cheaper(cd, want, plan, max_whole_bytes, min_whole_members,
+                                            request_bytes)) {
     whole <- tryCatch(
       .zip_fetch_whole(url, cd, want, targets, max_bytes = max_whole_bytes,
                        archive_path = archive_path,
@@ -1265,12 +1323,16 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
     error[i] <<- NA_character_
   }
 
-  # Byte ranges for whatever the whole archive did not deliver.
+  # Byte ranges for whatever the whole archive did not deliver. Serve ranges
+  # already held in the cached tail from zip_peek() without extra HTTP requests (D67).
   todo <- rangeable(which(!ok))
   for (g in .zip_range_plan(want[todo, , drop = FALSE], cd)) {
     reason <- new.env(parent = emptyenv())
-    buf <- .http_range_bytes(url, g$from, g$to, skip_on_api_limit = skip_on_api_limit,
-                             reason = reason, allow_short = TRUE)
+    buf <- .zip_tail_cache_slice(url, g$from, g$to)
+    if (is.null(buf)) {
+      buf <- .http_range_bytes(url, g$from, g$to, skip_on_api_limit = skip_on_api_limit,
+                               reason = reason, allow_short = TRUE)
+    }
     for (i in todo[g$rows]) {
       if (is.null(buf)) {
         error[i] <- reason$msg %||% "unknown failure"

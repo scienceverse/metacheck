@@ -944,9 +944,9 @@ get_fund_1 <- function(article) {
 .title_lines_with_next <- function(a, article) {
   n <- length(article)
   nxt <- vapply(a, function(i) {
-    if (i + 1 > n) return(NA_integer_)
+    if (i + 1 > n || is.na(article[i + 1])) return(NA_integer_)
     if (nchar(article[i + 1]) == 0) {
-      if (i + 2 <= n) as.integer(i + 2) else NA_integer_
+      if (i + 2 <= n && !is.na(article[i + 2])) as.integer(i + 2) else NA_integer_
     } else {
       as.integer(i + 1)
     }

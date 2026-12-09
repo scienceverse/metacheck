@@ -5353,6 +5353,12 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   if (!length(prev)) return(paper)
   last <- prev[[length(prev)]]
   last$paper <- paper
+  last$module <- last$module %||% names(prev)[[length(prev)]]
+  last$summary_table <- if (.is_paper_list(paper)) {
+    data.frame(paper_id = names(paper) %||% character(0), stringsAsFactors = FALSE)
+  } else {
+    data.frame(paper_id = paper$paper_id %||% NA_character_, stringsAsFactors = FALSE)
+  }
   last$prev_outputs <- prev
   class(last) <- "metacheck_module_output"
   last

@@ -1925,7 +1925,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       traffic_light = if (n_file_share > 0) "yellow" else "na",
       summary_text = if (n_file_share > 0) paste("\n- ", c(no_repo_text, summary_file_share), collapse = "") else no_repo_text,
       summary_table = st,
-      ownership = own_ownership(pub_meta, pub_files, if (exists("osf_desc_all", inherits = FALSE)) osf_desc_all else NULL)
+      # Read osf_desc_all from repo_check()'s frame (inherits = FALSE looked only
+      # inside no_repo_info(), where osf_desc_all is never defined: U272)
+      ownership = own_ownership(pub_meta, pub_files, get0("osf_desc_all", ifnotfound = NULL))
     )
     if (n_file_share > 0) info$report <- c(no_repo_text, report_file_share)
     info$summary_table$supplement_n <- rep(0L, nrow(info$summary_table))

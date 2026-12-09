@@ -205,9 +205,12 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   # the first line that says why: httr2 starts with "Failed to perform HTTP
   # request." and "Caused by error in ...:", and gives the reason after them
   err <- vapply(strsplit(as.character(failed$error), "\n", fixed = TRUE), function(l) {
-    l <- trimws(sub("^! ", "", l))
+    if (!length(l) || all(is.na(l))) return("no reason given")
+    l <- trimws(sub("^! ", "", l[!is.na(l)]))
     keep <- l[nzchar(l) & !grepl("^Failed to perform HTTP request\\.?$|^Caused by error", l)]
-    sub(":$", "", if (length(keep)) keep[[1]] else l[[1]])
+    msg <- if (length(keep)) keep[[1]] else if (length(l)) l[[1]] else ""
+    msg <- sub(":$", "", msg)
+    if (!nzchar(msg)) "no reason given" else msg
   }, character(1))
   kinds <- sort(table(err), decreasing = TRUE)
   why <- paste(sprintf("%s (%d)", names(kinds), as.integer(kinds))[seq_len(min(3, length(kinds)))],
@@ -1549,12 +1552,23 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   expected_size <- rep_len(as.numeric(expected_size), length(urls))
   for (d in dests) dir.create(dirname(d), showWarnings = FALSE, recursive = TRUE)
 
+  # Check known per-host rate limits upfront before issuing parallel requests
+  # (D68): when skip_on_api_limit is active, skip known rate-limited hosts
+  # immediately without wasting requests; otherwise wait out the reset once.
+  rl_skipped <- rep(FALSE, length(urls))
+  for (i in seq_along(urls)) {
+    if (!.wait_out_known_rate_limit(urls[i], skip_on_api_limit)) {
+      rl_skipped[i] <- TRUE
+    }
+  }
+
   # req_timeout() per request (same size-scaled floor .download_one() and the
   # zip path use): without it, req_perform_parallel() below blocks on
   # whichever request stalls, same failure mode as .download_one() before its
   # own fix -- for a PARALLEL batch this is worse, since one stalled
   # connection holds up every other request in the batch too, not just itself.
   reqs <- lapply(seq_along(urls), \(i) {
+    if (rl_skipped[i]) return(NULL)
     tryCatch({
       httr2::request(urls[i]) |>
         .auth_for_url() |>
@@ -1574,15 +1588,18 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   # req_perform_sequential() even in production. Mirror that here rather than
   # branching on a mocking flag, so tests exercise the real code path.
   mocking <- isTRUE(Sys.getenv("TESTTHAT") == "true")
-  resps[valid] <- if (mocking) {
-    httr2::req_perform_sequential(reqs[valid], paths = dests[valid],
+  if (any(valid)) {
+    resps[valid] <- if (mocking) {
+      httr2::req_perform_sequential(reqs[valid], paths = dests[valid],
+                                    on_error = "continue", progress = FALSE)
+    } else {
+      httr2::req_perform_parallel(reqs[valid], paths = dests[valid],
                                   on_error = "continue", progress = FALSE)
-  } else {
-    httr2::req_perform_parallel(reqs[valid], paths = dests[valid],
-                                on_error = "continue", progress = FALSE)
+    }
   }
 
   errs <- vapply(seq_along(urls), \(i) {
+    if (rl_skipped[i]) return("API rate limit exhausted: known rate-limited host, skip_on_api_limit")
     if (!valid[i]) return("bad URL")
     r <- resps[[i]]
     if (inherits(r, "error")) {
