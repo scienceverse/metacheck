@@ -1175,7 +1175,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_retry(max_tries = 3, is_transient = .osf_is_transient)
   })
-  resps <- httr2::req_perform_parallel(reqs, on_error = "continue", progress = FALSE)
+  resps <- .http_perform_parallel(reqs, on_error = "continue", progress = FALSE)
 
   lapply(seq_along(urls), \(i) {
     r <- resps[[i]]
