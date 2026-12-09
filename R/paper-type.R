@@ -10,11 +10,29 @@
 .PAPER_NO_LIVE_DATA <- c("review", "meta_analysis", "commentary",
                          "corrigendum", "erratum", "retraction")
 .PAPER_NO_RESEARCH <- c("commentary", "corrigendum", "erratum", "retraction")
+.PAPER_NOTICE_TYPES <- c("corrigendum", "erratum", "retraction")
 
 .paper_type_name <- function(kind) {
   if (identical(kind, "meta_analysis")) return("a meta-analysis")
   if (identical(kind, "erratum")) return("an erratum")
   paste0("a ", gsub("_", " ", as.character(kind)))
+}
+
+# Fill NA entries in a `.paper_notice()` vector from confident bibr
+# `info$paper_type` classifications (used when `use_bibr = TRUE`, D85).
+.paper_notice_with_bibr <- function(paper, notice, types) {
+  skipped <- .paper_skipped_types(paper, types)
+  if (!length(skipped)) return(notice)
+  pids <- names(notice)
+  if (is.null(pids)) return(notice)
+  fill <- is.na(notice) & pids %in% names(skipped)
+  if (any(fill)) {
+    notice[fill] <- vapply(
+      skipped[pids[fill]], .paper_type_name, character(1),
+      USE.NAMES = FALSE
+    )
+  }
+  notice
 }
 
 .paper_skipped_types <- function(paper, types, min_conf = .PAPER_TYPE_MIN_CONFIDENCE) {

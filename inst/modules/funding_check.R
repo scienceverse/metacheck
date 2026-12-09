@@ -27,10 +27,14 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param overinclusive use the looser search, which returns more text but is less likely to miss a statement
+#' @param use_bibr logical; when `TRUE`, falls back to bibr's
+#'   `info$funding_statement` prose field when text search and `paper$funding`
+#'   find nothing, and treats bibr-classified notices (`corrigendum`, `erratum`,
+#'   `retraction`) as notices (opt-in pending validation; default `FALSE`)
 #'
 #' @returns a list
 #'
-funding_check <- function(paper, overinclusive = FALSE) {
+funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
@@ -55,15 +59,25 @@ funding_check <- function(paper, overinclusive = FALSE) {
   # 58 British Ecological Society papers with declared funders, 10 had "no
   # funding statement". Declared funders count as a funding statement.
   funders <- .funding_declared(paper)
+  bibr_stmt <- if (isTRUE(use_bibr)) {
+    .funding_bibr_statements(paper)
+  } else {
+    data.frame(paper_id = character(0), text = character(0), stringsAsFactors = FALSE)
+  }
 
   # summary_table ----
   ids <- paper_id(paper)
-  summary_table <- data.frame(paper_id = ids)
-  summary_table$funding_found <- ids %in% table$paper_id | ids %in% funders$paper_id
-  # where the answer is from: the sentence found ("text"), the funders the
-  # article declares ("metadata"), or "both"; NA when neither
   in_text <- ids %in% table$paper_id
-  in_meta <- ids %in% funders$paper_id
+  in_meta <- ids %in% funders$paper_id | ids %in% bibr_stmt$paper_id
+  only_stmt <- bibr_stmt[!(bibr_stmt$paper_id %in% table$paper_id) &
+                         !(bibr_stmt$paper_id %in% funders$paper_id), , drop = FALSE]
+  if (nrow(only_stmt)) {
+    table <- dplyr::bind_rows(table, only_stmt)
+  }
+  summary_table <- data.frame(paper_id = ids)
+  summary_table$funding_found <- in_text | in_meta
+  # where the answer is from: the sentence found ("text"), the metadata
+  # declared by the article ("metadata"), or "both"; NA when neither
   summary_table$funding_source <- ifelse(in_text & in_meta, "both",
                                          ifelse(in_meta, "metadata", ifelse(in_text, "text", NA_character_)))
   summary_table$funder_n <- vapply(ids, \(id) sum(funders$paper_id %in% id), integer(1), USE.NAMES = FALSE)
@@ -78,6 +92,9 @@ funding_check <- function(paper, overinclusive = FALSE) {
   # and the report are those of the papers that are not notices, and "na"
   # when every paper is one.
   notice <- .paper_notice(paper)
+  if (isTRUE(use_bibr)) {
+    notice <- .paper_notice_with_bibr(paper, notice, .PAPER_NOTICE_TYPES)
+  }
   summary_table$notice <- unname(notice[summary_table$paper_id])
   is_notice <- !is.na(summary_table$notice)
   counted <- if (all(is_notice)) ids else ids[!is_notice]

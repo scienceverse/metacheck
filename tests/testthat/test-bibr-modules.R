@@ -220,3 +220,163 @@ test_that("author_check reads bibr 12.6 affiliation$ror and figure_table_refs ig
   expect_equal(res_f$traffic_light, "yellow")
   expect_true(is.na(res_f$table$found_by))
 })
+
+test_that("all_urls(use_bibr = TRUE) merges paper$url and filters bare non-URLs while FALSE stays legacy (D82)", {
+  p <- paper()
+  p$text <- data.frame(
+    text_id = c(1L, 2L),
+    section_id = c(1L, 1L),
+    paragraph_id = c(1L, 2L),
+    text = c(
+      "We ran pwr.t.test on data.csv and uploaded materials to our OSF repo.",
+      "See also https://zenodo.org/records/12345."
+    ),
+    stringsAsFactors = FALSE
+  )
+  p$section <- data.frame(section_id = 1L, header = "Methods", stringsAsFactors = FALSE)
+  p$url <- data.frame(
+    url_id = 1L,
+    href = "https://osf.io/abcde/",
+    link_text = "OSF repo",
+    text_id = 1L,
+    start = 59L,
+    end = 67L,
+    stringsAsFactors = FALSE
+  )
+
+  # Default (use_bibr = FALSE): legacy text-regex only (misses anchor-only link)
+  r_def <- module_run(p, "all_urls")
+  expect_false(any(grepl("osf.io/abcde", r_def$table$text, fixed = TRUE)))
+  expect_false("source" %in% names(r_def$table))
+
+  # Opt-in (use_bibr = TRUE): merges paper$url link and excludes non-URL tokens
+  r_bibr <- module_run(p, "all_urls", use_bibr = TRUE)
+  expect_true("source" %in% names(r_bibr$table))
+  expect_true(any(grepl("osf.io/abcde", r_bibr$table$url, fixed = TRUE)))
+  expect_true(any(grepl("zenodo.org/records/12345", r_bibr$table$url, fixed = TRUE)))
+  expect_false(any(grepl("pwr\\.t\\.test|data\\.csv", r_bibr$table$url, perl = TRUE)))
+})
+
+test_that("funding_check(use_bibr = TRUE) falls back to info$funding_statement and bibr notices (D84)", {
+  p <- paper()
+  p$paper_id <- "fund_bibr"
+  p$info <- list(
+    paper_id = "fund_bibr",
+    funding_statement = "This research received no external funding."
+  )
+  p$text <- data.frame(
+    text_id = 1L, section_id = 1L, paragraph_id = 1L,
+    text = "We conducted a behavioral experiment with 40 volunteers.",
+    stringsAsFactors = FALSE
+  )
+  p$section <- data.frame(section_id = 1L, header = "Methods", stringsAsFactors = FALSE)
+
+  r_def <- module_run(p, "funding_check")
+  expect_equal(r_def$traffic_light, "red")
+  expect_false(r_def$summary_table$funding_found)
+
+  r_bibr <- module_run(p, "funding_check", use_bibr = TRUE)
+  expect_equal(r_bibr$traffic_light, "green")
+  expect_true(r_bibr$summary_table$funding_found)
+  expect_equal(r_bibr$summary_table$funding_source, "metadata")
+  expect_match(r_bibr$table$text[1], "no external funding", fixed = TRUE)
+
+  # Bibr retraction notice skips funding requirement only when use_bibr = TRUE
+  p_ret <- paper()
+  p_ret$paper_id <- "ret1"
+  p_ret$info <- list(paper_id = "ret1", paper_type = "retraction", paper_type_confidence = 0.95)
+  p_ret$text <- data.frame(text_id = 1L, section_id = 1L, paragraph_id = 1L,
+                           text = "This article has been retracted.", stringsAsFactors = FALSE)
+  p_ret$section <- data.frame(section_id = 1L, header = "Notice", stringsAsFactors = FALSE)
+  expect_equal(module_run(p_ret, "funding_check")$traffic_light, "red")
+  r_ret <- module_run(p_ret, "funding_check", use_bibr = TRUE)
+  expect_equal(r_ret$traffic_light, "na")
+  expect_equal(r_ret$summary_table$notice, "a retraction")
+})
+
+test_that("ethics_check(use_bibr = TRUE) respects confident info$paper_type while gating low confidence (D85)", {
+  make_review <- function(conf) {
+    p <- paper()
+    p$paper_id <- paste0("rev_", conf)
+    p$info <- list(paper_id = p$paper_id, paper_type = "review", paper_type_confidence = conf)
+    p$text <- data.frame(
+      text_id = c(1L, 2L, 3L), section_id = c(1L, 1L, 2L), paragraph_id = c(1L, 2L, 3L),
+      text = c(
+        "We recruited 120 undergraduate participants (mean age = 20.4 years, SD = 1.8) who provided informed consent and completed the Stroop task in our laboratory.",
+        "Participants were randomly assigned to two experimental conditions and completed a questionnaire.",
+        "Reaction times differed across conditions, t(118) = 3.52, p < .001, d = 0.64."
+      ),
+      stringsAsFactors = FALSE
+    )
+    p$section <- data.frame(section_id = c(1L, 2L), header = c("Method", "Results"),
+                            stringsAsFactors = FALSE)
+    p
+  }
+
+  p_hi <- make_review(0.9)
+  r_def <- module_run(p_hi, "ethics_check")
+  expect_equal(r_def$traffic_light, "yellow")
+  expect_true(r_def$summary_table$needs_ethics)
+
+  r_bibr <- module_run(p_hi, "ethics_check", use_bibr = TRUE)
+  expect_equal(r_bibr$traffic_light, "na")
+  expect_false(r_bibr$summary_table$needs_ethics)
+  expect_equal(r_bibr$summary_table$data_source, "none")
+  expect_match(r_bibr$summary_table$data_source_signs, "bibr paper_type: review", fixed = TRUE)
+
+  # Low-confidence paper_type (< 0.7) must NOT skip ethics_check
+  p_lo <- make_review(0.5)
+  r_lo <- module_run(p_lo, "ethics_check", use_bibr = TRUE)
+  expect_equal(r_lo$traffic_light, "yellow")
+  expect_true(r_lo$summary_table$needs_ethics)
+})
+
+test_that("open_practices and coi_check honor use_bibr = TRUE for paper_type and open_practices_statement (D85)", {
+  p_com <- paper()
+  p_com$paper_id <- "com1"
+  p_com$info <- list(paper_id = "com1", paper_type = "commentary", paper_type_confidence = 0.9)
+  p_com$text <- data.frame(
+    text_id = 1L, section_id = 1L, paragraph_id = 1L,
+    text = "We discuss methodological considerations for future trials.",
+    stringsAsFactors = FALSE
+  )
+  p_com$section <- data.frame(section_id = 1L, header = "Commentary", stringsAsFactors = FALSE)
+
+  # open_practices: commentary skipped when use_bibr = TRUE, yellow when FALSE
+  expect_equal(module_run(p_com, "open_practices")$traffic_light, "yellow")
+  r_op <- module_run(p_com, "open_practices", use_bibr = TRUE)
+  expect_equal(r_op$traffic_light, "na")
+  expect_equal(r_op$summary_table$notice, "a commentary")
+
+  # coi_check: commentary is NOT skipped (commentaries still need COI), but erratum IS
+  expect_equal(module_run(p_com, "coi_check", use_bibr = TRUE)$traffic_light, "red")
+  p_err <- p_com
+  p_err$paper_id <- "err1"
+  p_err$info <- list(paper_id = "err1", paper_type = "erratum", paper_type_confidence = 0.92)
+  expect_equal(module_run(p_err, "coi_check")$traffic_light, "red")
+  r_coi <- module_run(p_err, "coi_check", use_bibr = TRUE)
+  expect_equal(r_coi$traffic_light, "na")
+  expect_equal(r_coi$summary_table$notice, "an erratum")
+
+  # open_practices: bibr 12.6 open_practices_statement fallback when use_bibr = TRUE
+  p_ops <- paper()
+  p_ops$paper_id <- "ops1"
+  p_ops$info <- list(
+    paper_id = "ops1",
+    open_practices_statement = "All data are publicly available on OSF at https://osf.io/xyz99/."
+  )
+  p_ops$text <- data.frame(
+    text_id = 1L, section_id = 1L, paragraph_id = 1L,
+    text = "We tested 50 participants on a memory task.",
+    stringsAsFactors = FALSE
+  )
+  p_ops$section <- data.frame(section_id = 1L, header = "Method", stringsAsFactors = FALSE)
+
+  r_ops_def <- module_run(p_ops, "open_practices")
+  expect_equal(r_ops_def$summary_table$data_statement_kind, "none")
+  expect_false(r_ops_def$summary_table$data_open)
+
+  r_ops_bibr <- module_run(p_ops, "open_practices", use_bibr = TRUE)
+  expect_equal(r_ops_bibr$summary_table$data_statement_kind, "repository")
+  expect_true(r_ops_bibr$summary_table$data_open)
+})

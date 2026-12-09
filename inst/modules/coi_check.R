@@ -21,9 +21,13 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param overinclusive use the looser search, which returns more text but is less likely to miss a statement
+#' @param use_bibr logical; when `TRUE`, treats confident bibr
+#'   `info$paper_type` notices (`corrigendum`, `erratum`, `retraction`) as
+#'   notices where no COI statement is expected (opt-in pending validation;
+#'   default `FALSE`)
 #'
 #' @returns a list
-coi_check <- function(paper, overinclusive = FALSE) {
+coi_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
@@ -95,6 +99,9 @@ coi_check <- function(paper, overinclusive = FALSE) {
   # notice is given for every paper, so a paper without a statement, which
   # had no row, gets one (as in open_practices)
   notice <- .paper_notice(paper)
+  if (isTRUE(use_bibr)) {
+    notice <- .paper_notice_with_bibr(paper, notice, .PAPER_NOTICE_TYPES)
+  }
   summary_table <- dplyr::left_join(data.frame(paper_id = paper_id(paper)),
                                     summary_table, by = "paper_id")
   summary_table$coi_found <- summary_table$coi_found %in% TRUE

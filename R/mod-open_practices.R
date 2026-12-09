@@ -231,7 +231,7 @@
 #' @returns a data frame with a row per sentence: `paper_id`, `text_id` (NA
 #'   for a declared statement that is not in the text) and `text`
 #' @noRd
-.open_practices_data_statement <- function(paper) {
+.open_practices_data_statement <- function(paper, use_bibr = FALSE) {
   papers <- if (.is_paper_list(paper)) paper else list(paper)
   ids <- paper_id(paper)
   rows <- lapply(seq_along(papers), function(i) {
@@ -250,6 +250,9 @@
                           text = tx$text[in_statement]))
     }
     declared <- as.character(p$info[["data_availability"]] %||% NA_character_)[1]
+    if ((is.na(declared) || !nzchar(trimws(declared))) && isTRUE(use_bibr)) {
+      declared <- as.character(p$info[["open_practices_statement"]] %||% NA_character_)[1]
+    }
     if (is.na(declared) || !nzchar(trimws(declared))) return(NULL)
     sentences <- trimws(strsplit(declared, "(?<=[.!?])\\s+(?=[A-Z])", perl = TRUE)[[1]])
     data.frame(paper_id = ids[[i]], text_id = NA_integer_, text = sentences[nzchar(sentences)])
@@ -328,7 +331,7 @@
     if (!is.data.frame(s) || !all(c("scheme", "term") %in% names(s))) next
     # only a publisher's XML can declare a badge: a paper read from a PDF or
     # a Word file has the same, empty, table and does not say
-    if (!papers[[i]]$info$input_format %in% c("jats", "xml")) next
+    if (!isTRUE(papers[[i]]$info[["input_format"]] %in% c("jats", "xml"))) next
     # the badge's code ("open-data") or its name ("Open Data")
     b <- tolower(paste(s$term, s$code %||% "")[s$scheme %in% "open-science-badge"])
     out$badge_data[i] <- any(grepl("data", b))

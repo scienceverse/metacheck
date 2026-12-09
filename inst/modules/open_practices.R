@@ -21,9 +21,14 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param use_bibr logical; when `TRUE`, respects confident bibr
+#'   `info$paper_type` classifications for non-research articles (`commentary`,
+#'   `corrigendum`, `erratum`, `retraction`) and falls back to bibr 12.6
+#'   `info$open_practices_statement` when no data availability statement is
+#'   present (opt-in pending validation; default `FALSE`)
 #'
 #' @returns a list
-open_practices <- function(paper) {
+open_practices <- function(paper, use_bibr = FALSE) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
@@ -106,7 +111,7 @@ open_practices <- function(paper) {
   key <- function(x) paste(x$paper_id, x$text_id)
   # the sentences of the data availability statement (#750), which are
   # sorted into a kind below, are given to the finders too
-  statement <- .open_practices_data_statement(paper)
+  statement <- .open_practices_data_statement(paper, use_bibr = isTRUE(use_bibr))
   candidates <- dplyr::distinct(dplyr::bind_rows(
     data, code, materials,
     statement[!is.na(statement$text_id), c("paper_id", "text_id", "text"), drop = FALSE]))
@@ -336,6 +341,9 @@ open_practices <- function(paper) {
   # study: without shared data or code it is "na" (see .paper_notice()); in a
   # list such a notice is not counted with the papers that shared neither
   notice <- .paper_notice(paper)
+  if (isTRUE(use_bibr)) {
+    notice <- .paper_notice_with_bibr(paper, notice, .PAPER_NO_RESEARCH)
+  }
   summary_table$notice <- unname(notice[summary_table$paper_id])
   notice_neither <- !is.na(summary_table$notice) & !summary_table$data_open & !summary_table$code_open
 
