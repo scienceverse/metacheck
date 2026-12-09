@@ -343,18 +343,131 @@ repro_docker_available <- function() {
 # checks is still counted towards the total, so a later script is stopped.
 # `arriving` says whether data was still coming in when the time ran out, so a slow
 # download is named as the reason.
+# Pure lexical path normalization (collapses '.' and '..' segments even when
+# the target does not exist, unlike normalizePath(mustWork = FALSE)).
+.repro_norm_lexical_path <- function(path) {
+  p <- gsub("\\\\", "/", path)
+  prefix <- ""
+  if (grepl("^[A-Za-z]:/", p)) {
+    prefix <- substr(p, 1L, 3L)
+    p <- substr(p, 4L, nchar(p))
+  } else if (startsWith(p, "/")) {
+    prefix <- "/"
+    p <- sub("^/+", "", p)
+  }
+  parts <- strsplit(p, "/", fixed = TRUE)[[1L]]
+  stack <- character(0)
+  for (seg in parts) {
+    if (!nzchar(seg) || identical(seg, ".")) next
+    if (identical(seg, "..")) {
+      if (length(stack) > 0L) stack <- stack[-length(stack)]
+    } else {
+      stack <- c(stack, seg)
+    }
+  }
+  paste0(prefix, paste(stack, collapse = "/"))
+}
+
+# Remove escaping symlinks and FIFOs/sockets left inside a bind-mounted sandbox
+# directory after a container exits, so host-side readers (capture/results/
+# provenance/cleanup) never follow a symlink outside `sandbox_root` or block on
+# a named pipe created by untrusted code (D62).
+.repro_sanitize_sandbox <- function(sandbox_root) {
+  if (is.null(sandbox_root) || !nzchar(sandbox_root) || !dir.exists(sandbox_root)) {
+    return(invisible(character(0)))
+  }
+  root_norm <- normalizePath(sandbox_root, winslash = "/", mustWork = TRUE)
+  root_clean <- sub("/+$", "", root_norm)
+  root_prefix <- paste0(root_clean, "/")
+  removed <- character(0)
+
+  # Remove FIFOs and sockets without following symlinks (Unix only; R's
+  # file.info() exposes only permission bits, not S_IFMT). Delete directly via
+  # `find ... -print -delete` so host-side R never splits filenames on newlines
+  # or expands globs/tildes in unlink() (D62).
+  if (!identical(Sys.info()[["sysname"]], "Windows") && nzchar(Sys.which("find"))) {
+    found <- if (requireNamespace("processx", quietly = TRUE)) {
+      res <- tryCatch(
+        processx::run("find", c(root_norm, "-mindepth", "1", "(", "-type", "p", "-o", "-type", "s", ")", "-print", "-delete"),
+                      error_on_status = FALSE),
+        error = function(e) NULL
+      )
+      if (!is.null(res) && nzchar(res$stdout %||% "")) {
+        strsplit(res$stdout, "\n", fixed = TRUE)[[1L]]
+      } else character(0)
+    } else {
+      c(
+        tryCatch(system2("find", c(shQuote(root_norm), "-mindepth", "1", "-type", "p", "-print", "-delete"),
+                         stdout = TRUE, stderr = FALSE), error = function(e) character(0)),
+        tryCatch(system2("find", c(shQuote(root_norm), "-mindepth", "1", "-type", "s", "-print", "-delete"),
+                         stdout = TRUE, stderr = FALSE), error = function(e) character(0))
+      )
+    }
+    found <- found[nzchar(found)]
+    if (length(found)) removed <- c(removed, found)
+  }
+
+  # Walk directories level-by-level without following directory symlinks
+  # (list.files(recursive = TRUE) follows directory symlinks on Unix).
+  queue <- root_norm
+  while (length(queue) > 0L) {
+    dir <- queue[[1L]]
+    queue <- queue[-1L]
+    entries <- list.files(dir, all.files = TRUE, full.names = TRUE, no.. = TRUE)
+    if (!length(entries)) next
+    links <- Sys.readlink(entries)
+    is_link <- !is.na(links) & nzchar(links)
+    for (idx in which(is_link)) {
+      p <- entries[[idx]]
+      target <- links[[idx]]
+      cand <- if (grepl("^(/|[A-Za-z]:[/\\\\])", target)) target else file.path(dirname(p), target)
+      resolved <- normalizePath(cand, winslash = "/", mustWork = FALSE)
+      lex <- .repro_norm_lexical_path(resolved)
+      inside <- !is.na(resolved) && !is.na(lex) &&
+        (identical(lex, root_clean) || startsWith(lex, root_prefix)) &&
+        !grepl("(^|/)\\.\\.(/|$)", lex)
+      if (!inside) {
+        unlink(p, expand = FALSE)
+        removed <- c(removed, p)
+      }
+    }
+    real_entries <- entries[!is_link]
+    if (length(real_entries)) {
+      sub_dirs <- real_entries[dir.exists(real_entries)]
+      if (length(sub_dirs)) queue <- c(queue, sub_dirs)
+    }
+  }
+  invisible(removed)
+}
+
 .repro_docker_run_watched <- function(args, name, timeout, stdout, stderr, sandbox_root, net = NULL) {
-  if (is.null(net))
-    return(list(res = tryCatch(
+  container_done <- FALSE
+  on.exit({
+    if (!container_done) .repro_docker_stop(name)
+    .repro_sanitize_sandbox(sandbox_root)
+  }, add = TRUE)
+  if (is.null(net)) {
+    res <- tryCatch(
       processx::run("docker", args, error_on_status = FALSE, timeout = timeout,
                     stdout = stdout, stderr = stderr),
-      error = function(e) e), stopped = NA_character_, arriving = FALSE))
+      error = function(e) e
+    )
+    is_timeout <- (inherits(res, "condition") && isTRUE(attr(res, "timeout") %||%
+      grepl("timed? ?out", conditionMessage(res), ignore.case = TRUE))) ||
+      (is.list(res) && isTRUE(res$timeout))
+    if (is_timeout) .repro_docker_stop(name)
+    container_done <- TRUE
+    return(list(res = res, stopped = NA_character_, arriving = FALSE))
+  }
 
   received_file <- file.path(sandbox_root, ".repro_received")
-  unlink(received_file)
+  unlink(received_file, expand = FALSE)
   p <- tryCatch(processx::process$new("docker", args, stdout = stdout, stderr = stderr),
                 error = function(e) e)
-  if (inherits(p, "condition")) return(list(res = p, stopped = NA_character_, arriving = FALSE))
+  if (inherits(p, "condition")) {
+    container_done <- TRUE
+    return(list(res = p, stopped = NA_character_, arriving = FALSE))
+  }
   t0 <- Sys.time()
   before <- net$used$bytes
   rx <- 0
@@ -396,6 +509,7 @@ repro_docker_available <- function() {
     p$wait(10000)
     if (p$is_alive()) p$kill()
   }
+  container_done <- TRUE
   if (file.exists(received_file)) {
     final <- suppressWarnings(as.numeric(readLines(received_file, warn = FALSE)[1]))
     if (length(final) && !is.na(final)) rx <- max(rx, final)
@@ -1230,6 +1344,7 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   # simply a harmless no-op (.repro_docker_stop() swallows the "no such
   # container" error).
   if (is.null(res) || isTRUE(res$timeout)) .repro_docker_stop(container_name)
+  .repro_sanitize_sandbox(sandbox_dir)
 
   # A results file with FEWER rows than install_deps is a real, expected
   # outcome now that results are written incrementally (see script_lines'
@@ -1397,9 +1512,9 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
 #' @param order a vector of `file_name`s in the order to run
 #' @param sandbox_root the materialised layout root on the HOST (from
 #'   [repro_materialize_layout()]) — mounted read-write at `/sandbox`
-#' @param lib_dir throwaway library ON THE HOST (or NULL) — mounted
-#'   at `/rlib` when supplied, writable, so a package can keep data in its own
-#'   folder
+#' @param lib_dir throwaway library ON THE HOST (or NULL) — mounted read-only
+#'   at `/rlib` during script execution (D136) so earlier scripts cannot modify
+#'   packages loaded by later scripts (mounted writable during installation only)
 #' @param image the Docker image to run scripts in (see [.repro_docker_image_for()])
 #' @param timeout per-script timeout in seconds
 #' @param skip character vector of `file_name`s to record as
@@ -1467,8 +1582,7 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       as.numeric(difftime(Sys.time(), run_started, units = "secs"))))))
     row <- run_tbl[run_tbl$file_name == fn, ][1, ]
 
-    no_lines <- function(df) dplyr::mutate(df, script_lines = list(character(0)),
-                                           captures = list(NULL))
+    no_lines <- .repro_no_lines
     if (!is.null(parses) && fn %in% names(parses) && !isTRUE(parses[[fn]]))
       return(no_lines(data.frame(file_name = fn, outcome = "not_parsed", error = "",
                         error_type = NA_character_, undefined_var = NA_character_,
@@ -1581,8 +1695,11 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       '  attach(stand_ins, name = "metacheck:stand_ins", warn.conflicts = FALSE)'
     )
     wrapper_lines <- c(
-      capture_preamble,
       '.repro_docker_run <- function() {',
+      '  .mc_cap_env <- local({',
+      capture_preamble,
+      '    environment()',
+      '  }, envir = new.env(parent = baseenv()))',
       env_setup,
       libpath_setup,
       '  captures <- list()',
@@ -1607,7 +1724,7 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       '    res <- withVisible(eval(e, envir = env))',
       '    if (res$visible) print(res$value)',
       '    call_txt <- paste(txt, collapse = " ")',
-      '    rec <- tryCatch(.r_capture_value(res$value, call_txt), error = function(e) NULL)',
+      '    rec <- tryCatch(.mc_cap_env$.r_capture_value(res$value, call_txt), error = function(e) NULL)',
       '    if (!is.null(rec)) {',
       '      rec$line <- if (!is.null(sr)) as.integer(sr[1L]) else NA_integer_',
       '      rec$call_text <- call_txt',
@@ -1654,12 +1771,11 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
              # the image with Java 21.
              "-e", "JAVA_TOOL_OPTIONS=--add-opens=java.base/java.util=ALL-UNNAMED",
              "-v", .repro_docker_bind(sandbox_root, "/sandbox"))
-    # The library is writable: a package can keep data in its own folder, as
-    # zipcodeR::download_zip_data() does in /rlib/zipcodeR/data, which stopped
-    # with "Read-only file system" (10.1002/pan3.10527; #575, item 8). The
-    # library is the paper's own and is removed after the check.
+    # Mount /rlib read-only during script execution (D136): writable only during
+    # the install phase so an earlier script cannot tamper with installed
+    # packages loaded by later scripts.
     if (!is.null(lib_dir_norm))
-      args <- c(args, "-v", .repro_docker_lib_mount(lib_dir_norm, "/rlib", image = image))
+      args <- c(args, "-v", .repro_docker_lib_mount(lib_dir_norm, "/rlib", read_only = TRUE, image = image))
     args <- c(args, image, .repro_docker_counted_cmd(c("Rscript", container_wrapper), net))
     # kept for the environment element of the output (R/provenance.R)
     .repro_prov_note_docker("r_run", args, image)
@@ -1697,9 +1813,7 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       tryCatch(readRDS(cap_file_host), error = function(e) NULL) else NULL
     unlink(cap_file_host)
 
-    read_cap <- function(f) if (file.exists(f))
-      paste(.utf8_lines(readLines(f, warn = FALSE)), collapse = "\n") else ""
-    so <- read_cap(out_file); se <- read_cap(err_file)
+    so <- .repro_read_cap(out_file); se <- .repro_read_cap(err_file)
     unlink(c(out_file, err_file))
 
     message("[repro/docker]   <- '", fn, "' done in ", round(elapsed, 1), "s")

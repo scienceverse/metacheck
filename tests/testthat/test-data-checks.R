@@ -1655,13 +1655,13 @@ test_that("data_check spreadsheet checks are clean for a clean .ods file", {
   expect_equal(mo$summary_table$spreadsheet_flagged_file_n, 0)
 })
 
-test_that("data_check emits plain headings instead of a tabset in simple mode", {
+test_that("data_check emits plain headings instead of a tabset when rendered in simple mode (D132)", {
   llm_use(FALSE)
   # Explicit set + reset, not withr::local_options(): relying on automatic
   # end-of-test restoration was confirmed to leak "simple" into whichever
   # test runs next under this project's actual test runner (devtools::test())
   # -- see test-report-helpers.R's "report_type" test for the full story.
-  report_type("simple")
+  report_type("full")
   d <- file.path(tempdir(), paste0("simple_tabset_", as.integer(runif(1, 1, 1e6))))
   dir.create(file.path(d, "data"), recursive = TRUE, showWarnings = FALSE)
   utils::write.csv(data.frame(id = 1:5, x = 1:5),
@@ -1671,8 +1671,13 @@ test_that("data_check emits plain headings instead of a tabset in simple mode", 
 
   mo <- module_run(test_paper("x"), "data_check",
                    local_path = d, local_only = TRUE)
-  rpt <- paste(mo$report, collapse = "\n")
+  # Module output is canonical (report_type()-independent):
+  expect_match(paste(mo$report, collapse = "\n"), "panel-tabset", fixed = TRUE)
 
+  # Rendering in simple mode rewrites the tabset to stacked ##### headings:
+  report_type("simple")
+  on.exit(report_type("full"), add = TRUE)
+  rpt <- module_report(mo)
   report_type("full")
 
   expect_false(grepl("panel-tabset", rpt, fixed = TRUE))
@@ -1730,10 +1735,12 @@ test_that("data_check still uses a tabset in full mode", {
   expect_match(rpt, "## study2.csv", fixed = TRUE)
 })
 
-test_that("a brief report leaves out the study-group and demographics sentences", {
+test_that("a brief report leaves out the study-group and demographics sentences at render time (D128)", {
   # A brief report is about what to improve: how files were grouped into
   # studies, and which columns hold demographics, are left to the full report
-  # (decided 2026-10-14).
+  # (decided 2026-10-14). The module itself always returns the same summary
+  # regardless of report_type(); report_qmd() strips those lines for brief
+  # reports at render time.
   d <- withr::local_tempdir()
   utils::write.csv(data.frame(
     id = 1:6, Age = c(21, 25, 30, 22, 28, 35),
@@ -1743,21 +1750,29 @@ test_that("a brief report leaves out the study-group and demographics sentences"
   writeLines("Data for study 1.", file.path(d, "README.md"))
   withr::defer(report_type("full"))
 
-  summary_for <- function(rt) {
-    report_type(rt)
-    suppressWarnings(suppressMessages(module_run(
-      test_paper(), "data_check", local_path = d, local_only = TRUE)))$summary_text
-  }
-  full <- summary_for("full")
-  expect_match(full, "study group")
-  expect_match(full, "demographic column")
+  report_type("full")
+  mo <- suppressWarnings(suppressMessages(module_run(
+    test_paper(), "data_check", local_path = d, local_only = TRUE)))
+  expect_match(mo$summary_text, "study group")
+  expect_match(mo$summary_text, "demographic column")
+
+  # Running under "brief" produces the same summary_text on the module output.
+  report_type("brief")
+  mo_brief <- suppressWarnings(suppressMessages(module_run(
+    test_paper(), "data_check", local_path = d, local_only = TRUE)))
+  expect_identical(mo_brief$summary_text, mo$summary_text)
+
+  # Rendering the single module output in brief / simple_brief drops them.
+  mo_flagged <- mo
+  mo_flagged$traffic_light <- "yellow"
   for (rt in c("brief", "simple_brief")) {
-    s <- summary_for(rt)
-    expect_no_match(s, "study group")
-    expect_no_match(s, "did not get an answer")
-    expect_no_match(s, "demographic")
+    report_type(rt)
+    qmd <- report_qmd(list(mo_flagged), test_paper())
+    expect_no_match(qmd, "study group")
+    expect_no_match(qmd, "did not get an answer")
+    expect_no_match(qmd, "demographic column")
     # the data-quality sentence stays
-    expect_match(s, "data-quality checks")
+    expect_match(qmd, "data-quality checks")
   }
 })
 

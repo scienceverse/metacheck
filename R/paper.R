@@ -514,30 +514,47 @@ demofile <- function(ext = c("json", "pdf", "docx", "doc", "xml", "qmd", "repo")
 #' biblio <- paper_table(paper, "bib")
 #' xrefs <- paper_table(paper, "xref")
 paper_table <- function(paper, table, cols = NULL) {
+  single_paper <- FALSE
   if (!.is_paper_list(paper)) {
     if (!.is_paper(paper)) stop("paper must be a paper or paperlist object.")
-    paper <- list(paper)
+    single_paper <- TRUE
   }
-  # An empty paper list has no tables to bind, so the result had no columns,
-  # or logical ones once text_search() added them: joins on paper_id and
-  # string functions on text stopped nearly every module (U79). An empty
-  # paper's tables are typed and have no rows.
-  # (the info table of an empty paper has one row, which is left out: there
-  # is no paper)
-  no_papers <- length(paper) == 0
-  if (no_papers) paper <- list(paper())
 
-  # add paper_id to tables
-  table_list <- lapply(paper, `[[`, table)
-  for (i in seq_along(paper)) {
-    x <- table_list[[i]]
+  # Fast path for a single paper: avoid dplyr::bind_rows() overhead when
+  # reading one paper's own table.
+  if (single_paper) {
+    x <- paper[[table]]
     if (is.data.frame(x)) {
-      table_list[[i]]$paper_id <- rep(paper[[i]]$paper_id, nrow(x))
+      x$paper_id <- rep(paper$paper_id, nrow(x))
+      merged_table <- x
+    } else if (is.null(x)) {
+      merged_table <- dplyr::tibble()
+    } else {
+      merged_table <- dplyr::bind_rows(list(x))
     }
+  } else {
+    # An empty paper list has no tables to bind, so the result had no columns,
+    # or logical ones once text_search() added them: joins on paper_id and
+    # string functions on text stopped nearly every module (U79). An empty
+    # paper's tables are typed and have no rows.
+    # (the info table of an empty paper has one row, which is left out: there
+    # is no paper)
+    no_papers <- length(paper) == 0
+    if (no_papers) paper <- list(paper())
+
+    # add paper_id to tables
+    table_list <- lapply(paper, `[[`, table)
+    for (i in seq_along(paper)) {
+      x <- table_list[[i]]
+      if (is.data.frame(x)) {
+        table_list[[i]]$paper_id <- rep(paper[[i]]$paper_id, nrow(x))
+      }
+    }
+
+    merged_table <- dplyr::bind_rows(table_list)
+    if (no_papers) merged_table <- merged_table[0, , drop = FALSE]
   }
 
-  merged_table <- dplyr::bind_rows(table_list)
-  if (no_papers) merged_table <- merged_table[0, , drop = FALSE]
   # the names of known sites broken by a line-end hyphen, joined (see
   # .known_host_unbroken())
   if (identical(table, "text") && "text" %in% names(merged_table))
@@ -570,6 +587,13 @@ paper_table <- function(paper, table, cols = NULL) {
                   "dataverse.org", "psycharchives.org", "clinicaltrials.gov", "openicpsr.org",
                   "codeocean.com", "huggingface.co", "kaggle.com", "doi.org")
 
+.known_host_patterns <- vapply(.known_hosts, function(h) {
+  name <- sub("\\..*$", "", h)
+  tld <- sub("^[^.]*", "", h)
+  letters_hy <- paste(strsplit(name, "")[[1]], collapse = "-?")
+  paste0("(?<![\\w-])", letters_hy, "\\Q", tld, "\\E(?![a-z])")
+}, character(1))
+
 # A known site's name broken by a line-end hyphen in the text of a PDF, joined:
 # "aspre-dicted.org/BUC_HUQ" becomes "aspredicted.org/BUC_HUQ", which
 # prereg_check then finds (#695, point 4). These names hold no hyphen, so the
@@ -580,15 +604,13 @@ paper_table <- function(paper, table, cols = NULL) {
   # each test only on the texts that passed the one before, so the 17
   # patterns are searched in the few texts that can hold a broken name
   maybe <- which(!is.na(x) & grepl("-", x, fixed = TRUE))
+  if (!length(maybe)) return(x)
   maybe <- maybe[grepl("\\.(?:org|com|io|gov|co)", x[maybe], perl = TRUE, ignore.case = TRUE)]
   if (!length(maybe)) return(x)
-  for (h in .known_hosts) {
-    name <- sub("\\..*$", "", h)
-    tld <- sub("^[^.]*", "", h)
-    letters_hy <- paste(strsplit(name, "")[[1]], collapse = "-?")
-    pat <- paste0("(?<![\\w-])", letters_hy, "\\Q", tld, "\\E(?![a-z])")
+  for (i in seq_along(.known_hosts)) {
+    pat <- .known_host_patterns[[i]]
     hit <- maybe[grepl(pat, x[maybe], perl = TRUE, ignore.case = TRUE)]
-    if (length(hit)) x[hit] <- gsub(pat, h, x[hit], perl = TRUE, ignore.case = TRUE)
+    if (length(hit)) x[hit] <- gsub(pat, .known_hosts[[i]], x[hit], perl = TRUE, ignore.case = TRUE)
   }
   x
 }
@@ -615,13 +637,33 @@ paper_id <- function(paper) {
   paper_table(paper, "info", "paper_id")$paper_id
 }
 
+# Scalar paper_id helper shared by repository/data/codebook/psychds/repro
+# modules: returns the first paper_id from `paper` or fallback data frames
+# carrying a `paper_id` column, else NA_character_.
+.first_paper_id <- function(paper, ...) {
+  id <- paper_id(paper)
+  for (df in list(...)) {
+    if (length(id) > 0L) break
+    if (!is.null(df) && "paper_id" %in% names(df)) id <- unique(df$paper_id)
+  }
+  if (length(id) == 0L) NA_character_ else id[[1L]]
+}
+
 # A module's summary table with one row per paper and the same value in every
 # row of each column: .per_paper_table(paper, repo_n = 0, files_n = NA). For
 # an empty paper or paper list it has no rows; data.frame(paper_id =
 # character(0), repo_n = 0) stopped with "arguments imply differing number of
 # rows: 0, 1" (U79).
 .per_paper_table <- function(paper, ...) {
-  out <- data.frame(paper_id = paper_id(paper) %||% character(0),
+  # Accept a text_search() table (data frame with paper_id) as well as a paper
+  # or paperlist, so stat_check/stat_effect_size do not fail on a text table
+  # with no matches (U269).
+  pids <- if (is.data.frame(paper) && "paper_id" %in% names(paper)) {
+    unique(as.character(paper$paper_id))
+  } else {
+    paper_id(paper) %||% character(0)
+  }
+  out <- data.frame(paper_id = pids,
                     stringsAsFactors = FALSE)
   cols <- list(...)
   for (nm in names(cols)) out[[nm]] <- rep(cols[[nm]], length.out = nrow(out))
@@ -705,34 +747,59 @@ paper_id <- function(paper) {
 #' paper <- demopaper()
 #' biblio <- ref_table(paper)
 ref_table <- function(paper) {
-  bib_id <- text <- NULL
-  cols <- c("paper_id", "bib_id", "doi")
-  bib_orig <- paper_table(paper, "bib", cols)
-  # a paper whose reference list could not be read has a bib table without
-  # rows or columns, and every reference module stopped at the join below
-  # (27 of 5,063 papers in nine psychology corpora)
-  if (nrow(bib_orig) == 0) {
-    return(dplyr::tibble(paper_id = character(0), bib_id = integer(0),
-                         doi = character(0), text = character(0)))
-  }
-  bib_match <- paper_table(paper, "bib_match", cols)
-  if (nrow(bib_match) == 0) {
-    bib <- bib_orig
-  } else {
-    bib <- dplyr::anti_join(bib_orig, bib_match,
-                            by = c("paper_id", "bib_id")) |>
-      dplyr::bind_rows(bib_match) |>
-      dplyr::arrange(paper_id, bib_id)
-  }
+  .session_memo("ref_table", paper, function() {
+    bib_id <- text <- NULL
+    bib_full <- paper_table(paper, "bib", c("paper_id", "bib_id", "doi", "text_id"))
+    # a paper whose reference list could not be read has a bib table without
+    # rows or columns, and every reference module stopped at the join below
+    # (27 of 5,063 papers in nine psychology corpora)
+    if (nrow(bib_full) == 0) {
+      return(dplyr::tibble(paper_id = character(0), bib_id = integer(0),
+                           doi = character(0), text = character(0)))
+    }
+    cols <- intersect(c("paper_id", "bib_id", "doi"), names(bib_full))
+    bib_orig <- bib_full[, cols, drop = FALSE]
+    bib_match <- paper_table(paper, "bib_match", c("paper_id", "bib_id", "doi"))
+    if (nrow(bib_match) == 0) {
+      bib <- bib_orig
+    } else {
+      bib <- dplyr::anti_join(bib_orig, bib_match,
+                              by = c("paper_id", "bib_id")) |>
+        dplyr::bind_rows(bib_match) |>
+        dplyr::arrange(paper_id, bib_id)
+    }
 
-  ref_text <- dplyr::inner_join(
-    paper_table(paper, "bib"),
-    paper_table(paper, "text"),
-    by = c("paper_id", "text_id")
-  ) |>
-    dplyr::select(paper_id, bib_id, text)
+    # Only pull text rows whose text_id appears in bib (skips binding/regexing
+    # all body sentences when only reference rows are needed).
+    if ("text_id" %in% names(bib_full)) {
+      if (.is_paper(paper) && is.data.frame(paper$text) &&
+          "text_id" %in% names(paper$text)) {
+        tx <- paper$text
+        keep_tx <- tx$text_id %in% bib_full$text_id
+        tx_sub <- tx[keep_tx, intersect(c("text_id", "text"), names(tx)), drop = FALSE]
+        tx_sub$paper_id <- rep(paper$paper_id, nrow(tx_sub))
+        if ("text" %in% names(tx_sub)) tx_sub$text <- .known_host_unbroken(tx_sub$text)
+        txt_tbl <- dplyr::as_tibble(tx_sub)
+      } else {
+        txt_tbl <- paper_table(paper, "text", c("paper_id", "text_id", "text"))
+      }
+      ref_text <- dplyr::inner_join(
+        bib_full[, intersect(c("paper_id", "bib_id", "text_id"), names(bib_full)), drop = FALSE],
+        txt_tbl,
+        by = c("paper_id", "text_id")
+      ) |>
+        dplyr::select(paper_id, bib_id, text)
+    } else {
+      ref_text <- dplyr::inner_join(
+        paper_table(paper, "bib"),
+        paper_table(paper, "text"),
+        by = c("paper_id", "text_id")
+      ) |>
+        dplyr::select(paper_id, bib_id, text)
+    }
 
-  dplyr::inner_join(bib, ref_text, by = c("paper_id", "bib_id"))
+    dplyr::inner_join(bib, ref_text, by = c("paper_id", "bib_id"))
+  })
 }
 
 

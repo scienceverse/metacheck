@@ -235,3 +235,98 @@ test_that("parse_upload returns no fields for a body that is not multipart", {
   expect_equal(parse_upload(list(bodyRaw = charToRaw("{}"), CONTENT_TYPE = "application/json")), list())
   expect_equal(parse_upload(list()), list())
 })
+
+# --- D79: plain, unboxed, full-precision JSON serialization -----------------
+
+test_that("plain_json writes unboxed scalars, full numeric precision, and null for NA/NaN/Inf/NULL (D79)", {
+  df <- data.frame(
+    p = c(0.00001234, NA_real_, NaN, Inf, -Inf),
+    label = c("sig", NA_character_, "nan", "inf", "ninf"),
+    stringsAsFactors = FALSE
+  )
+  payload <- list(
+    status = "ok",
+    count = 1L,
+    report_html = "<html></html>",
+    absent_field = NULL,
+    modules_run = json_array("all_urls"),
+    empty_modules = json_array(character(0)),
+    references = table_or_empty(NULL),
+    empty_tbl = table_or_empty(df[0, , drop = FALSE]),
+    results = df,
+    ellmer = ellmer_table()
+  )
+
+  raw_json <- as.character(plain_json(payload))
+
+  # Unboxed scalars (never ["ok"] or [1])
+  expect_match(raw_json, '"status":"ok"', fixed = TRUE)
+  expect_match(raw_json, '"count":1', fixed = TRUE)
+  expect_match(raw_json, '"report_html":"<html>', fixed = TRUE)
+  # NULL is JSON null, not {}
+  expect_match(raw_json, '"absent_field":null', fixed = TRUE)
+  # Single-element array stays an array; absent/empty tables are []
+  expect_match(raw_json, '"modules_run":["all_urls"]', fixed = TRUE)
+  expect_match(raw_json, '"empty_modules":[]', fixed = TRUE)
+  expect_match(raw_json, '"references":[]', fixed = TRUE)
+  expect_match(raw_json, '"empty_tbl":[]', fixed = TRUE)
+  # Full precision preserved (0.00001234 is not rounded to 0)
+  expect_match(raw_json, "1.234e-05|0\\.00001234", perl = TRUE)
+  # Non-finite values are null, never "NaN"/"Inf"/"-Inf"/"NA" strings
+  expect_false(grepl('"NaN"|"Inf"|"-Inf"|"NA"', raw_json, perl = TRUE))
+
+  # Parse back and verify every row retains every column with NULL for missing
+  parsed <- jsonlite::fromJSON(raw_json, simplifyVector = FALSE)
+  expect_identical(parsed$status, "ok")
+  expect_identical(parsed$count, 1L)
+  expect_identical(parsed$report_html, "<html></html>")
+  expect_null(parsed$absent_field)
+  expect_equal(parsed$modules_run, list("all_urls"))
+  expect_equal(parsed$references, list())
+  expect_length(parsed$results, 5L)
+  expect_equal(parsed$results[[1]]$p, 0.00001234, tolerance = 1e-12)
+  for (i in 2:5) {
+    expect_true("p" %in% names(parsed$results[[i]]))
+    expect_null(parsed$results[[i]]$p)
+  }
+  expect_true("label" %in% names(parsed$results[[2]]))
+  expect_null(parsed$results[[2]]$label)
+})
+
+test_that("json_safe preserves Date and POSIXct while sanitizing non-finite doubles (D79)", {
+  ts <- as.POSIXct("2026-12-09 12:00:00", tz = "UTC")
+  d <- as.Date("2026-12-09")
+  out <- json_safe(list(ts = ts, d = d, x = c(1.5, NaN, Inf, -Inf)))
+  expect_s3_class(out$ts, "POSIXct")
+  expect_s3_class(out$d, "Date")
+  expect_equal(out$x, c(1.5, NA_real_, NA_real_, NA_real_))
+  raw <- as.character(plain_json(list(status = "ok", timestamp = ts)))
+  expect_match(raw, '"status":"ok"', fixed = TRUE)
+  expect_match(raw, '"timestamp":"2026-12-09', fixed = TRUE)
+})
+
+test_that("plain_json keeps data-frame list-columns (e.g. keywords) as JSON arrays for any length (D79)", {
+  df <- data.frame(id = 1:4, stringsAsFactors = FALSE)
+  df$keywords <- I(list(character(0), "solo", c("a", "b"), NULL))
+  raw <- as.character(plain_json(df))
+  expect_match(raw, '"id":1,"keywords":\\[\\]', perl = TRUE)
+  expect_match(raw, '"id":2,"keywords":\\["solo"\\]', perl = TRUE)
+  expect_match(raw, '"id":3,"keywords":\\["a","b"\\]', perl = TRUE)
+  expect_match(raw, '"id":4,"keywords":null', perl = TRUE)
+
+  parsed <- jsonlite::fromJSON(raw, simplifyVector = FALSE)
+  expect_equal(parsed[[1]]$keywords, list())
+  expect_equal(parsed[[2]]$keywords, list("solo"))
+  expect_equal(parsed[[3]]$keywords, list("a", "b"))
+  expect_null(parsed[[4]]$keywords)
+})
+
+test_that("endpoints/paper.R excludes opt-in bibr modules from DEFAULT_MODULES and registers plain_json_serializer", {
+  paper_ep <- testthat::test_path("..", "..", "inst", "plumber", "endpoints", "paper.R")
+  skip_if_not(file.exists(paper_ep), "endpoints/paper.R not in installed package")
+  lines <- readLines(paper_ep, warn = FALSE)
+  txt <- paste(lines, collapse = "\n")
+  expect_match(txt, "pr_set_serializer\\(pr,\\s*plain_json_serializer\\(\\)\\)", perl = TRUE)
+  expect_match(txt, 'OPT_IN_MODULES\\s*<-\\s*c\\("author_check",\\s*"license_check",\\s*"figure_table_refs"\\)', perl = TRUE)
+  expect_match(txt, "DEFAULT_MODULES\\s*<-\\s*setdiff\\(AVAILABLE_MODULES,\\s*OPT_IN_MODULES\\)", perl = TRUE)
+})

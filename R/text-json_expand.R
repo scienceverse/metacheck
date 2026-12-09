@@ -45,7 +45,16 @@ json_expand <- function(table, col = "answer", suffix = c("", ".json")) {
         # and nested values next to it were mangled; read it as an ordinary
         # column under another name, then give it its name back (U9)
         json <- gsub('"_row"(\\s*:)', '".json_expand_row."\\1', json)
-        j <- jsonlite::fromJSON(json)
+        # Never let jsonlite::fromJSON() treat untrusted text as a URL to fetch
+        # or a local path to read (D27): parse strictly from an in-memory
+        # rawConnection so fromJSON() never touches the network or filesystem
+        # (while still accepting valid inputs like UTF-8 BOM that fromJSON handles).
+        if (!is.character(json) || length(json) != 1L || is.na(json) || !nzchar(trimws(json))) {
+          stop("invalid JSON")
+        }
+        con <- rawConnection(charToRaw(enc2utf8(json)), open = "rb")
+        on.exit(close(con), add = TRUE)
+        j <- jsonlite::fromJSON(con)
         restore_row <- function(x) {
           if (is.list(x)) {
             names(x)[names(x) %in% ".json_expand_row."] <- "_row"

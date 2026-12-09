@@ -196,11 +196,11 @@ test_that(".repro_exec_table and .repro_output_blocks show each script's run", {
   expect_length(out$blocks, 3L)
   expect_null(out$note)
   expect_match(out$blocks[1], "Output \u2014 a.py (ran_ok)", fixed = TRUE)
-  expect_match(out$blocks[1], "**Output (stdout):**\n````\none\ntwo\n````", fixed = TRUE)
+  expect_match(out$blocks[1], '**Output (stdout):**\n<pre class="repro-output">one\ntwo</pre>', fixed = TRUE)
   expect_no_match(out$blocks[1], "stderr", fixed = TRUE)
-  expect_match(out$blocks[2], "**Messages / errors (stderr):**\n````\nTraceback\nValueError: no\n````", fixed = TRUE)
+  expect_match(out$blocks[2], '**Messages / errors (stderr):**\n<pre class="repro-output">Traceback\nValueError: no</pre>', fixed = TRUE)
   # no output at all: the error itself
-  expect_match(out$blocks[3], "````\nonly an error\n````", fixed = TRUE)
+  expect_match(out$blocks[3], '<pre class="repro-output">only an error</pre>', fixed = TRUE)
 
   # long output is cut to its last lines, and a note says where the rest is
   rr$stdout[1] <- paste(seq_len(12), collapse = "\n")

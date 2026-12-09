@@ -10,8 +10,7 @@ test_that("funding_check with two funding title lines (U103)", {
 test_that("funding_check synonyms match, and the reference list starts at a sentence that begins with its title (U104)", {
   # "Ffoundation", "L(?i)terature" and "B(?i)ibliograpy" never matched, and
   # any sentence ending in "References <Capital>" was taken as the start
-  env <- new.env(parent = asNamespace("metacheck"))
-  sys.source(metacheck:::module_find("funding_check"), envir = env)
+  env <- asNamespace("metacheck")
   s <- env$.create_synonyms()
   expect_true(any(grepl(paste(s$foundation, collapse = "|"), "Gates Foundation", perl = TRUE)))
   expect_true(any(grepl(paste(s$References, collapse = "|"), "Bibliography", perl = TRUE)))
@@ -29,8 +28,7 @@ test_that("funding_check, overinclusive, favours acknowledgment sections (U105)"
   p$section$section_type <- c("intro", "acknowledgment")
   # of the sentences only the looser search finds, those in such a section are
   # kept when there are any
-  env <- new.env(parent = asNamespace("metacheck"))
-  sys.source(metacheck:::module_find("funding_check"), envir = env)
+  env <- asNamespace("metacheck")
   expect_equal(env$.funding_overinclusive(p)$text, "This research was supported by NIH grant 456.")
   # the looser search also gives every sentence the normal search finds (#719)
   mo <- module_run(p, "funding_check", overinclusive = TRUE)

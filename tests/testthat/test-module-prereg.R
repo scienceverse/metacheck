@@ -455,8 +455,7 @@ test_that("a registration is joined to its paper by OSF id, and counted once (U1
 test_that("prsp reads response keys exactly, and a U+FFFE label does not stop the module (U111)", {
   # `$` on the list matched partially ("84-5" returned "84-56"), and
   # tolower() stopped on U+FFFE
-  env <- new.env(parent = asNamespace("metacheck"))
-  sys.source(metacheck:::module_find("prereg_check"), envir = env)
+  env <- asNamespace("metacheck")
   info <- list(id = "abcde", attributes = list(
     registration_responses = list(`84-56` = "an answer to another question")))
   expect_false(grepl("another question", env$prsp(info)$research_questions))

@@ -307,8 +307,8 @@ extract_p_values <- function(paper) {
   } else {
     # the one reader of written scientific notation, shared with the matcher's
     # .norm_value() (R/stat_helpers.R) (#642)
-    # a decimal comma is a decimal point (#647)
-    p$p_value <- suppressWarnings(as.numeric(.sci_text(sub("^0,(\\d+)$", "0.\\1", pvals), ten_power = TRUE)))
+    # a decimal comma is a decimal point (#647); trim trailing space first (U268)
+    p$p_value <- suppressWarnings(as.numeric(.sci_text(sub("^0,(\\d+)$", "0.\\1", trimws(pvals)), ten_power = TRUE)))
   }
   # the name after the p: a raw and a corrected p-value of one test are two
   # rows, which this tells apart (#642)

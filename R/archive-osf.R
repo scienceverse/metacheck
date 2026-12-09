@@ -133,6 +133,26 @@ osf_links <- function(paper) {
 .osf_requests <- new.env(parent = emptyenv())
 .osf_requests$n <- 0
 
+.osf_auth_registry <- new.env(parent = emptyenv())
+
+# Hash or pseudonymize an OSF token strictly in-memory (never writing raw
+# credentials to a temp file on disk, D86).
+.osf_auth_id <- function(pat) {
+  raw_pat <- charToRaw(enc2utf8(pat))
+  if (requireNamespace("digest", quietly = TRUE)) {
+    return(substr(digest::digest(raw_pat, algo = "sha256", serialize = FALSE), 1L, 16L))
+  }
+  if ("bytes" %in% names(formals(tools::md5sum))) {
+    return(substr(unname(tools::md5sum(bytes = raw_pat)), 1L, 16L))
+  }
+  id <- .osf_auth_registry[[pat]]
+  if (is.null(id)) {
+    id <- sprintf("s%08x", length(ls(.osf_auth_registry, all.names = TRUE)) + 1L)
+    .osf_auth_registry[[pat]] <- id
+  }
+  id
+}
+
 .osf_cache_key <- function(osf_url, recursive, id_col = 1) {
   # for a table, the column that holds the links is part of the key: the same
   # table read from another column is another question
@@ -140,8 +160,21 @@ osf_links <- function(paper) {
     c(unlist(osf_url, use.names = FALSE),
       paste0("id_col=", colnames(osf_url[id_col])))
   } else osf_url
-  paste0(paste(sort(unique(as.character(ids))), collapse = "|"),
-         "::recursive=", isTRUE(recursive))
+  base_key <- paste0(paste(sort(unique(as.character(ids))), collapse = "|"),
+                     "::recursive=", isTRUE(recursive))
+  # Separate cache entries by authentication identity (hashed in memory, never
+  # raw token) and non-default API endpoint so private or cross-endpoint
+  # listings never collide with anonymous default-endpoint entries (D86).
+  pat <- tryCatch(osf_pat(), error = function(e) "")
+  if (length(pat) == 1L && !is.na(pat) && nzchar(pat)) {
+    base_key <- paste0(base_key, "::auth=", .osf_auth_id(pat))
+  }
+  api <- getOption("metacheck.osf.api", "https://api.osf.io/v2")
+  if (length(api) == 1L && !is.na(api) && nzchar(api) &&
+      !identical(sub("/+$", "", api), "https://api.osf.io/v2")) {
+    base_key <- paste0(base_key, "::api=", sub("/+$", "", api))
+  }
+  base_key
 }
 
 #' Clear the session cache of OSF listings
@@ -1175,7 +1208,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_retry(max_tries = 3, is_transient = .osf_is_transient)
   })
-  resps <- httr2::req_perform_parallel(reqs, on_error = "continue", progress = FALSE)
+  resps <- .http_perform_parallel(reqs, on_error = "continue", progress = FALSE)
 
   lapply(seq_along(urls), \(i) {
     r <- resps[[i]]
