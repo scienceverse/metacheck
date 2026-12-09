@@ -342,7 +342,11 @@
     title = na_if_empty(.xml_find1_text(xml, ".//titleStmt/title")),
     abstract = na_if_empty(abstract),
     keywords = list(keywords),
-    doi = .bibr12_doi(doi)
+    doi = .bibr12_doi(doi),
+    # the date the header gives for the publication, as Grobid normalised it
+    # ("2022-01-06", "2015-05" or "2005"): it was not stored, so no check
+    # could compare a date with the paper's own (#716)
+    published_date = .grobid_published_date(xml)
   )
 
   # extraction: Grobid produced it, metacheck converted it ----
@@ -423,6 +427,27 @@
 
   info <- .bibr12_info(metadata, source, schema_version, producer)
   .bibr12_paper(paper_id, info, tables, extraction)
+}
+
+#' The publication date in the header of a Grobid TEI file
+#'
+#' The `when` of the header's `<date type="published">`: of the journal issue
+#' (`sourceDesc//monogr/imprint`) or, without one, of the publication
+#' statement. Grobid writes it as a year, a year and month, or a full date.
+#'
+#' @param xml the TEI document
+#' @returns "YYYY", "YYYY-MM" or "YYYY-MM-DD", or NA when the header has no
+#'   such date or it has another form
+#' @noRd
+.grobid_published_date <- function(xml) {
+  for (xpath in c("//teiHeader//sourceDesc//monogr/imprint/date[@type='published']",
+                  "//teiHeader//publicationStmt/date[@type='published']")) {
+    node <- .xml_first(xml, xpath)
+    if (inherits(node, "xml_missing")) next
+    when <- trimws(xml2::xml_attr(node, "when"))
+    if (!is.na(when) && grepl("^[12][0-9]{3}(-[01][0-9](-[0-3][0-9])?)?$", when)) return(when)
+  }
+  NA_character_
 }
 
 #' An ISO 8601 date and time as the UTC "YYYY-MM-DDTHH:MM:SSZ" of bibr 12.x
