@@ -782,8 +782,10 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
   authors <- if (is.list(authors_field)) {
     # %empty_or% (not %||%) because a$full_name can come back as a
     # length-zero value rather than NULL; vapply(..., character(1))
-    # requires exactly length 1 from every call.
-    vapply(authors_field, function(a) a$full_name %empty_or% NA_character_, character(1))
+    # requires exactly length 1 from every call. Guard non-list elements (U254).
+    vapply(authors_field, function(a) {
+      if (is.list(a)) a[["full_name"]] %empty_or% NA_character_ else NA_character_
+    }, character(1))
   } else {
     character(0)
   }
@@ -802,7 +804,9 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
   # "software", "preprint", "journal contribution"), what it says, and the
   # article it belongs to (resource_doi): they tell the paper's own deposit
   # from one it reuses (#634), and come in this same answer
-  obj$orcids <-           .meta_orcids(lapply(authors_field %||% list(), \(a) a$orcid_id))
+  obj$orcids <-           .meta_orcids(if (is.list(authors_field)) {
+    lapply(authors_field, \(a) if (is.list(a)) a[["orcid_id"]] else NULL)
+  } else list())
   obj$resource_type <-    rec$defined_type_name %empty_or% NA_character_
   obj$description <-      .meta_text(rec$description %||% "")
   obj$related <-          {

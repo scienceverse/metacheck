@@ -8948,6 +8948,14 @@ data_strip_qualtrics_header <- function(df, max_strip = 2L) {
 # every drop, so no drop improves it and nothing is promoted -- the correct outcome.
 .numeric_col_fraction <- function(df) {
   if (is.null(df) || ncol(df) == 0 || nrow(df) == 0) return(0)
+  # as.matrix() strips bit64::integer64 class, turning negative 64-bit ints
+  # into NaN doubles and NA into 0 (U262); format integer64 columns as strings
+  # first so their exact numeric text is preserved.
+  is_i64 <- vapply(df, inherits, logical(1), "integer64")
+  if (any(is_i64)) {
+    df <- as.data.frame(df, stringsAsFactors = FALSE)
+    for (j in which(is_i64)) df[[j]] <- as.character(df[[j]])
+  }
   # all cells at once: for each column separately it took 1.2 ms per column,
   # up to five times for a file
   m <- as.matrix(df)

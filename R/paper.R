@@ -643,7 +643,15 @@ paper_id <- function(paper) {
 # character(0), repo_n = 0) stopped with "arguments imply differing number of
 # rows: 0, 1" (U79).
 .per_paper_table <- function(paper, ...) {
-  out <- data.frame(paper_id = paper_id(paper) %||% character(0),
+  # Accept a text_search() table (data frame with paper_id) as well as a paper
+  # or paperlist, so stat_check/stat_effect_size do not fail on a text table
+  # with no matches (U269).
+  pids <- if (is.data.frame(paper) && "paper_id" %in% names(paper)) {
+    unique(as.character(paper$paper_id))
+  } else {
+    paper_id(paper) %||% character(0)
+  }
+  out <- data.frame(paper_id = pids,
                     stringsAsFactors = FALSE)
   cols <- list(...)
   for (nm in names(cols)) out[[nm]] <- rep(cols[[nm]], length.out = nrow(out))

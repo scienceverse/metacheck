@@ -18,7 +18,8 @@
 #'   from a publisher's XML, whose numbers a PDF never split
 #' @returns a paper object
 #' @noRd
-.grobid_to_bibr12 <- function(xml_path, schema_version = "12.0", pdf_repairs = TRUE) {
+.grobid_to_bibr12 <- function(xml_path, schema_version = "12.0", pdf_repairs = TRUE,
+                              source_pdf = NULL) {
   if (!identical(schema_version, "12.0")) {
     stop("schema_version must be NULL or \"12.0\"", call. = FALSE)
   }
@@ -37,10 +38,16 @@
     x
   }
 
-  # source: the PDF Grobid read, when it is next to the TEI ----
-  stem <- sub("\\.tei\\.xml$", "", xml_path, ignore.case = TRUE)
-  pdfs <- c(stem, sub("\\.xml$", ".pdf", xml_path, ignore.case = TRUE))
-  pdfs <- pdfs[grepl("\\.pdf$", pdfs, ignore.case = TRUE) & file.exists(pdfs)]
+  # source: explicit source_pdf (from convert_grobid(save_path = NULL), U260),
+  # or the PDF Grobid read when it sits next to the TEI ----
+  if (!is.null(source_pdf) && length(source_pdf) == 1L &&
+      !is.na(source_pdf) && file.exists(source_pdf)) {
+    pdfs <- source_pdf
+  } else {
+    stem <- sub("\\.tei\\.xml$", "", xml_path, ignore.case = TRUE)
+    pdfs <- c(stem, sub("\\.xml$", ".pdf", xml_path, ignore.case = TRUE))
+    pdfs <- pdfs[grepl("\\.pdf$", pdfs, ignore.case = TRUE) & file.exists(pdfs)]
+  }
   src_path <- if (length(pdfs)) pdfs[[1]] else xml_path
   if (!length(pdfs)) {
     warn("METACHECK_SOURCE_IS_TEI", paste(

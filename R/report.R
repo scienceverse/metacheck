@@ -680,11 +680,26 @@ report_qmd <- function(module_output, paper = list()) {
   # embed-resources, the CSS, the banner and the info box all became the
   # word "NA"), and a zero-length one (a paper with no doi field at all makes
   # doi_text logical(0)) stops with "invalid 'replacement' argument" (#497).
-  qmd_header <- rt_head
-  for (arg in header_args) {
+  # Replace %s placeholders in ONE pass so a literal "%s" inside a paper title
+  # cannot steal a later placeholder (U244).
+  vals <- vapply(header_args, function(arg) {
     arg <- as.character(arg)
-    if (length(arg) == 0 || is.na(arg[[1]])) arg <- ""
-    qmd_header <- sub("%s", arg[[1]], qmd_header, fixed = TRUE)
+    if (length(arg) == 0L || is.na(arg[[1L]])) "" else arg[[1L]]
+  }, character(1L))
+  hits <- gregexpr("%s", rt_head, fixed = TRUE)[[1L]]
+  if (length(hits) == 1L && hits[[1L]] == -1L) {
+    qmd_header <- rt_head
+  } else {
+    k <- min(length(hits), length(vals))
+    pieces <- character(2L * k + 1L)
+    pos <- 1L
+    for (j in seq_len(k)) {
+      pieces[[2L * j - 1L]] <- substr(rt_head, pos, hits[[j]] - 1L)
+      pieces[[2L * j]] <- vals[[j]]
+      pos <- hits[[j]] + 2L
+    }
+    pieces[[2L * k + 1L]] <- substr(rt_head, pos, nchar(rt_head))
+    qmd_header <- paste(pieces, collapse = "")
   }
 
   # Brief mode (see .report_is_brief()'s own comment) drops the template's
