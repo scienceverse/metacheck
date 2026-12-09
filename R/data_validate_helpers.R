@@ -76,7 +76,6 @@ utils::globalVariables(".data")
   }
   n_items <- ncol(block)
   ls <- careless::longstring(block)
-  iv <- careless::irv(block, na.rm = TRUE)
 
   # Straightlining: same answer for >= 80% of items (and at least 5 in a row).
   # Callers gate on .dv_careless_min_items, so n_items >= 5 here and the floor
@@ -84,11 +83,12 @@ utils::globalVariables(".data")
   straight_cut <- max(5L, ceiling(0.8 * n_items))
   flagged <- which(!is.na(ls) & ls >= straight_cut)
   if (length(flagged) == 0) return(NULL)
+  iv <- careless::irv(block[flagged, , drop = FALSE], na.rm = TRUE)
   data.frame(
     scale        = paste0(prefix, " (", scale, ", ", n_items, " items)"),
     respondent   = as.character(ids[flagged]),
     longstring   = ls[flagged],
-    irv          = round(iv[flagged], 2),
+    irv          = round(iv, 2),
     reason       = "straightlining",
     n_items      = n_items,
     straight_cut = straight_cut,
