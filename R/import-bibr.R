@@ -1,17 +1,22 @@
 #' Convert documents using bibr
 #'
 #' Converts document files (PDF, DOC, DOCX) to structured JSON using the bibr
-#' extraction service. Supports three backends: metacheck's API on SURF
+#' extraction service. Supports four backends: metacheck's API on SURF
 #' Research Cloud (\code{"surf"}), which converts PDF files and needs no API
 #' key; the Scienceverse platform (\code{"scivrs"}) which uses a job queue
-#' with load balancing; and a self-hosted bibr instance (\code{"selfhosted"})
-#' for direct API access.
+#' with load balancing; a self-hosted bibr instance (\code{"selfhosted"}) for
+#' direct synchronous extraction (\code{POST /papers/extract}); and bibr's
+#' asynchronous job API (\code{"bibr"}, \code{POST /papers/jobs} + status
+#' polling + \code{/result}) offered by \code{bibr serve} and hosted bibr
+#' gateways.
 #'
-#' When \code{backend = "auto"} (the default), the \code{"scivrs"} backend is
-#' used if \code{api_key} is provided or the \code{SCIVRS_API_KEY} environment
-#' variable is set, and \code{"selfhosted"} if \code{api_url} is provided or
-#' the \code{BIBR_API_URL} environment variable is set. Otherwise,
-#' \code{"surf"} is used.
+#' When \code{backend = "auto"} (the default), the \code{"bibr"} backend is
+#' used if \code{api_url} is not passed and either \code{BIBR_URL} is set or
+#' \code{BIBR_API_KEY} is set without \code{api_key}, \code{SCIVRS_API_KEY},
+#' or \code{BIBR_API_URL}. Otherwise \code{"scivrs"} is used if \code{api_key}
+#' is provided or \code{SCIVRS_API_KEY} is set, \code{"selfhosted"} if
+#' \code{api_url} is provided or \code{BIBR_API_URL} is set, and \code{"surf"}
+#' otherwise.
 #'
 #' The \code{"surf"} backend sends the PDF to the \code{/convert} endpoint of
 #' metacheck's API on SURF Research Cloud, whose address can be set with the
@@ -20,10 +25,13 @@
 #' \code{start_page} and \code{end_page} do not apply. The server deletes the
 #' upload once it is converted, and the result an hour later.
 #'
-#' A self-hosted bibr server that requires authentication (\code{bibr serve}
-#' with \code{AUTH_API_KEY} set, as on a SURF Research Cloud workspace) gets
-#' its bearer token from \code{api_key} or the \code{BIBR_API_KEY}
-#' environment variable; its address can be set with \code{BIBR_API_URL}.
+#' A self-hosted bibr server or hosted bibr gateway that requires
+#' authentication (\code{bibr serve} with \code{AUTH_API_KEY} set, as on a
+#' SURF Research Cloud workspace) gets its bearer token from \code{api_key} or
+#' the \code{BIBR_API_KEY} environment variable; its address can be set with
+#' \code{BIBR_URL} (or \code{BIBR_API_URL}). On \code{backend = "bibr"}, a
+#' bearer token is never sent over plain \code{http://} except to
+#' \code{localhost} or loopback addresses (\code{127.0.0.0/8}, \code{::1}).
 #'
 #' @param file_path Path to the document file, or a directory of documents
 #' @param save_path Path to a directory in which to save the JSON file; there is no default, because CRAN does not allow writing into the
@@ -31,26 +39,33 @@
 #' @param backend Which backend to use: \code{"auto"} (default) detects from
 #'   the available API key and URL (see Details), \code{"surf"} uses
 #'   metacheck's API on SURF Research Cloud, \code{"scivrs"} uses the
-#'   Scienceverse platform, \code{"selfhosted"} uses a direct bibr API
-#'   instance.
+#'   Scienceverse platform, \code{"selfhosted"} uses a direct synchronous bibr
+#'   API instance (\code{/papers/extract}), and \code{"bibr"} uses bibr's
+#'   asynchronous job API (\code{/papers/jobs}).
 #' @param api_key API key. For the scivrs backend, a Bearer token starting
 #'   with \code{sv_}, defaulting to the \code{SCIVRS_API_KEY} env var. For the
-#'   selfhosted backend, the server's bearer token if it requires one,
-#'   defaulting to the \code{BIBR_API_KEY} env var (none if unset).
+#'   selfhosted and bibr backends, the server's bearer token if it requires
+#'   one, defaulting to the \code{BIBR_API_KEY} env var (none if unset).
 #' @param api_url Base URL of the API. Defaults to the appropriate URL for
 #'   the selected backend (for surf, the \code{SURF_API_URL} env var or
 #'   \code{https://metacheckserve.metacheck.src.surf-hosted.nl/api};
 #'   for selfhosted, the \code{BIBR_API_URL} env var or
-#'   \code{http://localhost:8000}).
+#'   \code{http://localhost:8000}; for bibr, \code{BIBR_URL}, then
+#'   \code{BIBR_API_URL}, or \code{http://localhost:8000}).
 #' @param include_figures Whether to include base64-encoded figure images
 #'   in the output (default FALSE; not for the surf backend)
 #' @param start_page First page of the file to extract (default 1; not for
 #'   the surf backend)
 #' @param end_page Last page of the file to extract (default Inf for all
 #'   pages; not for the surf backend)
-#' @param poll_interval Seconds between status polls, scivrs backend only
-#'   (default 2)
+#' @param poll_interval Seconds between status polls, scivrs and bibr backends
+#'   (default 2; grows up to \code{max(poll_interval, 10)} for bibr)
 #' @param timeout Maximum seconds to wait for processing (default 600)
+#' @param max_retries Maximum number of HTTP 429 retries for the \code{"bibr"}
+#'   and \code{"selfhosted"} backends (default 5)
+#' @param max_retry_wait Maximum seconds to wait on a single HTTP 429
+#'   \code{Retry-After} delay for the \code{"bibr"} and \code{"selfhosted"}
+#'   backends (default 120)
 #'
 #' @return Path(s) to the saved JSON file(s)
 #' @export
@@ -59,19 +74,20 @@
 #' \dontrun{
 #' # Auto-detect backend from environment variables
 #' pdf <- demofile("pdf")
-#' convert_bibr(pdf)
+#' convert_bibr(pdf, save_path = tempdir())
 #'
 #' # Explicitly use metacheck's API on SURF Research Cloud
-#' convert_bibr(pdf, backend = "surf")
+#' convert_bibr(pdf, save_path = tempdir(), backend = "surf")
 #'
 #' # Explicitly use Scienceverse platform
-#' convert_bibr(pdf, backend = "scivrs")
+#' convert_bibr(pdf, save_path = tempdir(), backend = "scivrs")
 #'
-#' # Use self-hosted bibr instance
-#' convert_bibr(pdf, backend = "selfhosted")
+#' # Use self-hosted bibr instance (synchronous or async job API)
+#' convert_bibr(pdf, save_path = tempdir(), backend = "selfhosted")
+#' convert_bibr(pdf, save_path = tempdir(), backend = "bibr")
 #'
 #' # Extract specific pages
-#' convert_bibr(pdf, start_page = 1, end_page = 10)
+#' convert_bibr(pdf, save_path = tempdir(), start_page = 1, end_page = 10)
 #'
 #' # Directory of papers
 #' dir <- system.file("demo", package = "metacheck")
@@ -79,25 +95,34 @@
 #' }
 convert_bibr <- function(file_path,
                          save_path,
-                         backend = c("auto", "surf", "scivrs", "selfhosted"),
+                         backend = c("auto", "surf", "scivrs", "selfhosted", "bibr"),
                          api_key = NULL,
                          api_url = NULL,
                          include_figures = FALSE,
                          start_page = 1,
                          end_page = Inf,
                          poll_interval = 2,
-                         timeout = 600) {
+                         timeout = 600,
+                         max_retries = 5,
+                         max_retry_wait = 120) {
   backend <- match.arg(backend)
   # before any file is sent to a server: there is no default folder
   force(save_path)
 
   # auto-detect backend ----
-  # (a key means the Scienceverse platform, a bibr address a self-hosted
-  # bibr, as convert() passes for a local bibr; otherwise SURF)
+  # (BIBR_URL, or a lone BIBR_API_KEY without BIBR_API_URL, selects the async
+  # "bibr" job API when no explicit api_url was passed; otherwise a key means
+  # Scienceverse, an address or BIBR_API_URL means self-hosted bibr, else SURF)
   if (backend == "auto") {
-    if (!is.null(api_key) || nchar(Sys.getenv("SCIVRS_API_KEY")) > 0) {
+    env_scivrs <- .bibr_env("SCIVRS_API_KEY")
+    env_bibr_api_url <- .bibr_env("BIBR_API_URL")
+    if (is.null(api_url) && is.null(api_key) &&
+        (nzchar(.bibr_env("BIBR_URL")) ||
+         (!nzchar(env_scivrs) && !nzchar(env_bibr_api_url) && nzchar(.bibr_env("BIBR_API_KEY"))))) {
+      backend <- "bibr"
+    } else if (!is.null(api_key) || nzchar(env_scivrs)) {
       backend <- "scivrs"
-    } else if (!is.null(api_url) || nchar(Sys.getenv("BIBR_API_URL")) > 0) {
+    } else if (!is.null(api_url) || nzchar(env_bibr_api_url)) {
       backend <- "selfhosted"
     } else {
       backend <- "surf"
@@ -111,7 +136,7 @@ convert_bibr <- function(file_path,
             call. = FALSE)
   }
 
-  # resolve API key (scivrs only) ----
+  # resolve API key (scivrs: required) ----
   if (backend == "scivrs" && is.null(api_key)) {
     api_key <- Sys.getenv("SCIVRS_API_KEY")
     if (nchar(api_key) == 0) {
@@ -121,10 +146,18 @@ convert_bibr <- function(file_path,
     }
   }
 
-  # resolve API key (selfhosted: optional bearer token) ----
-  if (backend == "selfhosted" && is.null(api_key) &&
-      nchar(Sys.getenv("BIBR_API_KEY")) > 0) {
-    api_key <- Sys.getenv("BIBR_API_KEY")
+  # resolve API key (selfhosted / bibr: optional bearer token) ----
+  # Track explicit empty-string suppression so batch recursion does not re-read
+  # BIBR_API_KEY from the environment for files 2..N.
+  suppress_bibr_key <- FALSE
+  if (backend %in% c("selfhosted", "bibr")) {
+    if (is.null(api_key)) {
+      env_bibr_key <- .bibr_env("BIBR_API_KEY")
+      if (nzchar(env_bibr_key)) api_key <- env_bibr_key
+    } else if (!nzchar(trimws(as.character(api_key)))) {
+      api_key <- NULL
+      suppress_bibr_key <- TRUE
+    }
   }
 
   # resolve API URL ----
@@ -132,8 +165,38 @@ convert_bibr <- function(file_path,
     api_url <- switch(backend,
       surf = .surf_api_url(),
       scivrs = "https://platform.metacheck.app",
-      selfhosted = rep_if(Sys.getenv("BIBR_API_URL"), "http://localhost:8000", replace = "")
+      selfhosted = rep_if(.bibr_env("BIBR_API_URL"), "http://localhost:8000", replace = ""),
+      bibr = rep_if(.bibr_env_url(), "http://localhost:8000", replace = "")
     )
+  }
+
+  # validate target URL, bearer-token transport policy (bibr backend), and
+  # numeric retry/timeout bounds once before any upload ----
+  if (backend == "bibr") {
+    .bibr_check_target(api_url, api_key)
+    if (!is.numeric(poll_interval) || length(poll_interval) != 1L ||
+        !is.finite(poll_interval) || poll_interval <= 0) {
+      stop(
+        "poll_interval must be a positive number of seconds (0 would poll the server in ",
+        "a tight loop), not ", format(poll_interval), ".",
+        call. = FALSE
+      )
+    }
+    if (!is.numeric(max_retries) || length(max_retries) != 1L ||
+        !is.finite(max_retries) || max_retries < 0) {
+      stop("max_retries must be a finite non-negative number, not ", format(max_retries), ".",
+           call. = FALSE)
+    }
+    if (!is.numeric(max_retry_wait) || length(max_retry_wait) != 1L ||
+        !is.finite(max_retry_wait) || max_retry_wait < 0) {
+      stop("max_retry_wait must be a finite non-negative number, not ", format(max_retry_wait), ".",
+           call. = FALSE)
+    }
+    if (!is.numeric(timeout) || length(timeout) != 1L ||
+        !is.finite(timeout) || timeout <= 0) {
+      stop("timeout must be a finite positive number, not ", format(timeout), ".",
+           call. = FALSE)
+    }
   }
 
   # handle directory or multiple files ----
@@ -146,23 +209,27 @@ convert_bibr <- function(file_path,
 
   if (length(file_path) > 1) {
     pb <- pb(length(file_path), "Converting :current/:total [:bar] (:what)")
+    recur_key <- if (suppress_bibr_key) "" else api_key
     json_paths <- sapply(file_path, \(fp) {
       pb$tick(1, list(what = basename(fp)))
       tryCatch(
         convert_bibr(file_path = fp,
                      save_path = save_path,
                      backend = backend,
-                     api_key = api_key,
+                     api_key = recur_key,
                      api_url = api_url,
                      include_figures = include_figures,
                      start_page = start_page,
                      end_page = end_page,
                      poll_interval = poll_interval,
-                     timeout = timeout),
+                     timeout = timeout,
+                     max_retries = max_retries,
+                     max_retry_wait = max_retry_wait),
         error = \(e) {
-          logger("convert_bibr", e$message)
+          if (inherits(e, "metacheck_bibr_auth_error")) stop(e)
+          logger("convert_bibr", conditionMessage(e))
           return(NULL)
-      })
+        })
     })
     return(json_paths)
   }
@@ -179,10 +246,16 @@ convert_bibr <- function(file_path,
       file_path, api_url, api_key, include_figures,
       zb_start_page, zb_end_page, poll_interval, timeout
     ),
+    bibr = .bibr_request_bibr(
+      file_path, api_url, api_key, include_figures,
+      zb_start_page, zb_end_page, poll_interval, timeout,
+      max_retries = max_retries, max_retry_wait = max_retry_wait
+    ),
     selfhosted = .bibr_request_selfhosted(
       file_path, api_url, include_figures,
       zb_start_page, zb_end_page,
-      api_key = api_key, timeout = timeout
+      api_key = api_key, timeout = timeout,
+      max_retries = max_retries, max_retry_wait = max_retry_wait
     )
   )
 
@@ -231,12 +304,13 @@ format_bib_authors <- function(authors) {
 .bibr_isalive <- function(api_url,
                           api_key = Sys.getenv("SCIVRS_API_KEY"),
                           error = TRUE) {
+  withheld <- !is.null(api_key) && nzchar(api_key) && !.http_may_send_token(api_url)
   resp <- tryCatch(
     {
       req <- httr2::request(api_url) |>
         httr2::req_url_path_append("ready")
 
-      if (!is.null(api_key)) {
+      if (!is.null(api_key) && !withheld) {
         req <- httr2::req_auth_bearer_token(req, api_key)
       }
       req |>
@@ -272,7 +346,8 @@ format_bib_authors <- function(authors) {
   # key is the problem, so say that rather than "not up and running".
   if (status %in% c(401L, 403L)) {
     if (error) {
-      stop("The server is running, but the API key is not valid",
+      note <- if (withheld) " (it is not sent over plain http)" else ""
+      stop("The server is running, but the API key is not valid", note,
            call. = FALSE)
     } else {
       return(FALSE)
@@ -506,17 +581,413 @@ format_bib_authors <- function(authors) {
 }
 
 
+#' Helpers for bibr serve / hosted bibr-gate (backends "bibr" and "selfhosted")
+#' @noRd
+.bibr_env <- function(name) {
+  trimws(Sys.getenv(name, ""))
+}
+
+.bibr_env_url <- function() {
+  for (nm in c("BIBR_URL", "BIBR_API_URL")) {
+    val <- .bibr_env(nm)
+    if (nzchar(val)) return(val)
+  }
+  ""
+}
+
+.bibr_check_target <- function(api_url, api_key = NULL) {
+  parts <- tryCatch(httr2::url_parse(api_url), error = \(e) NULL)
+  scheme <- tolower(.field(parts, "scheme", ""))
+  host <- .field(parts, "hostname", "")
+  if (is.null(parts) || !(scheme %in% c("http", "https")) || !nzchar(host)) {
+    stop(
+      "The bibr server address must start with http:// or https:// and name a host ",
+      "(set BIBR_URL, or pass api_url).",
+      call. = FALSE
+    )
+  }
+  if (!is.null(api_key) && nzchar(api_key) && !.http_may_send_token(api_url)) {
+    stop(
+      "Refusing to send the bibr API token over plain http to ", host, ". ",
+      "Use an https:// address; plain http is accepted only for localhost and ",
+      "loopback addresses (127.0.0.1, ::1).",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
+}
+
+.bibr_redact <- function(text, api_key = NULL) {
+  if (is.null(api_key) || !nzchar(api_key) || nchar(api_key) < 8L) return(text)
+  gsub(api_key, "***", text, fixed = TRUE)
+}
+
+.bibr_clean_text <- function(text, limit = 300L, api_key = NULL) {
+  s <- paste(as.character(text), collapse = " ")
+  s <- .bibr_redact(s, api_key)
+  s <- gsub("[[:cntrl:]]", " ", s)
+  s <- trimws(gsub("[[:space:]]+", " ", s))
+  if (nchar(s) <= limit) s else paste0(substr(s, 1L, max(1L, limit - 3L)), "...")
+}
+
+.bibr_json_obj <- function(resp) {
+  raw_bytes <- tryCatch(httr2::resp_body_raw(resp), error = \(e) raw(0))
+  if (!length(raw_bytes)) return(list())
+  txt <- tryCatch(rawToChar(raw_bytes), error = \(e) "")
+  if (!nzchar(txt) || !isTRUE(tryCatch(jsonlite::validate(txt), error = \(e) FALSE))) {
+    return(list())
+  }
+  con <- rawConnection(raw_bytes, "rb")
+  on.exit(close(con), add = TRUE)
+  body <- tryCatch(jsonlite::fromJSON(con, simplifyVector = FALSE), error = \(e) NULL)
+  if (is.list(body) && !is.null(names(body))) body else list()
+}
+
+.bibr_server_detail <- function(resp, api_key = NULL) {
+  body <- .bibr_json_obj(resp)
+  for (k in c("detail", "message", "error")) {
+    val <- .field(body, k)
+    code <- NULL
+    if (is.list(val)) {
+      code <- .field(val, "error_code")
+      val <- .field(val, "message") %||% .field(val, "detail") %||% .field(val, "error")
+    }
+    if (!is.null(val) && length(val) > 0L && nzchar(trimws(paste(as.character(val), collapse = " ")))) {
+      msg <- if (!is.null(code) && nzchar(as.character(code))) {
+        sprintf("%s (%s)", paste(as.character(val), collapse = " "), as.character(code))
+      } else {
+        paste(as.character(val), collapse = " ")
+      }
+      return(.bibr_clean_text(msg, api_key = api_key))
+    }
+  }
+  ""
+}
+
+.bibr_status_hints <- c(
+  "400" = "The server rejected the request as malformed.",
+  "401" = "The token was rejected: it is missing, mistyped, expired or revoked. Check BIBR_API_KEY (or api_key).",
+  "403" = "The request was refused: the token is not allowed to use this server, or a proxy in front of it blocked the request.",
+  "404" = "Not found: the job has expired or was evicted (bibr keeps jobs for an hour by default), or BIBR_URL is not the address of the bibr API.",
+  "413" = "The file is larger than the server accepts (bibr's limit is 50 MiB per file).",
+  "415" = "The server does not accept this kind of file (the hosted service takes PDF files only).",
+  "422" = "bibr could not process this document; sending the same file again fails the same way.",
+  "429" = "The server is busy, or a quota is used up.",
+  "500" = "The server failed while handling the request.",
+  "502" = "The server, or the service behind it, is not available.",
+  "503" = "The server is not available (or its job store is); try again later.",
+  "504" = "The server timed out.",
+  "507" = "The server has no room to store the upload."
+)
+
+.bibr_http_error <- function(resp, doing, api_key = NULL,
+                             retry_after = NA_real_, gave_up = FALSE,
+                             wait_too_long = FALSE) {
+  status <- as.integer(httr2::resp_status(resp))
+  desc <- tryCatch(httr2::resp_status_desc(resp), error = \(e) NA_character_)
+  lead <- if (!is.na(desc) && nzchar(desc)) {
+    sprintf("HTTP %d %s while %s.", status, desc, doing)
+  } else {
+    sprintf("HTTP %d while %s.", status, doing)
+  }
+  parts <- lead
+
+  if (status >= 300L && status < 400L) {
+    loc <- httr2::resp_header(resp, "location") %||% ""
+    target <- tryCatch(httr2::url_parse(loc), error = \(e) NULL)
+    shown <- if (!is.null(target) && nzchar(.field(target, "scheme", ""))) {
+      paste0(.field(target, "scheme", ""), "://", .field(target, "hostname", ""), .field(target, "path", ""))
+    } else ""
+    parts <- c(parts, paste0(
+      "The server redirected the request",
+      if (nzchar(shown)) paste0(" to ", .bibr_clean_text(shown, 120L, api_key = api_key)) else "",
+      ". metacheck does not follow redirects here, so the token stays with the host you ",
+      "configured: set BIBR_URL to the address it redirects to."
+    ))
+  } else if (status == 401L && (is.null(api_key) || !nzchar(api_key))) {
+    parts <- c(parts, "No API token was sent: set BIBR_API_KEY or pass api_key.")
+  } else if (as.character(status) %in% names(.bibr_status_hints)) {
+    parts <- c(parts, unname(.bibr_status_hints[as.character(status)]))
+  }
+
+  if (isTRUE(gave_up) && status == 429L) {
+    parts <- c(parts, if (isTRUE(wait_too_long) && !is.na(retry_after)) {
+      sprintf("It asks to wait %g s, which is more than metacheck will.", retry_after)
+    } else {
+      "Still busy after the allowed number of retries."
+    })
+  }
+
+  detail <- .bibr_server_detail(resp, api_key = api_key)
+  if (nzchar(detail)) {
+    parts <- c(parts, sprintf('The server said: "%s".', detail))
+  }
+
+  cls <- c(
+    if (status %in% c(401L, 403L)) "metacheck_bibr_auth_error",
+    "metacheck_bibr_error",
+    "error",
+    "condition"
+  )
+  structure(
+    list(message = paste(parts, collapse = " "), call = NULL,
+         status = status, detail = detail, retry_after = retry_after),
+    class = cls
+  )
+}
+
+.bibr_retry_after <- function(resp) {
+  val <- trimws(httr2::resp_header(resp, "retry-after") %||% "")
+  if (!nzchar(val)) return(NA_real_)
+  secs <- suppressWarnings(as.numeric(val))
+  if (!is.na(secs) && is.finite(secs) && secs >= 0) return(secs)
+  when <- tryCatch(curl::parse_date(val), error = \(e) as.POSIXct(NA))
+  if (!is.na(when)) {
+    return(max(0, as.numeric(when) - as.numeric(Sys.time())))
+  }
+  NA_real_
+}
+
+.bibr_sleep <- function(seconds) {
+  if (is.numeric(seconds) && length(seconds) == 1L && is.finite(seconds) && seconds > 0) {
+    Sys.sleep(seconds)
+  }
+  invisible(NULL)
+}
+
+.bibr_session <- function(api_url, api_key, timeout, max_retries, max_retry_wait,
+                          follow_redirects = FALSE) {
+  e <- new.env(parent = emptyenv())
+  e$api_url <- api_url
+  e$api_key <- if (!is.null(api_key) && nzchar(api_key)) api_key else NULL
+  e$timeout <- as.numeric(timeout)
+  e$max_retries <- as.integer(max_retries)
+  e$max_retry_wait <- as.numeric(max_retry_wait)
+  e$follow_redirects <- isTRUE(follow_redirects)
+  e$waited <- 0
+  e$started <- proc.time()[["elapsed"]]
+  e
+}
+
+.bibr_elapsed <- function(sess) {
+  max(sess$waited, proc.time()[["elapsed"]] - sess$started)
+}
+
+.bibr_sess_sleep <- function(sess, seconds) {
+  if (seconds > 0) .bibr_sleep(seconds)
+  sess$waited <- sess$waited + max(0, seconds)
+  invisible(NULL)
+}
+
+.bibr_call <- function(sess, req, doing, allow_no_response = FALSE) {
+  req <- httr2::req_headers(req, Accept = "application/json")
+  if (!is.null(sess$api_key)) {
+    req <- httr2::req_auth_bearer_token(req, sess$api_key)
+  }
+  if (!sess$follow_redirects) {
+    req <- httr2::req_options(req, followlocation = FALSE)
+  }
+  req <- httr2::req_error(req, is_error = \(r) FALSE)
+
+  host <- tryCatch(httr2::url_parse(req$url)$hostname, error = \(e) NULL)
+  retries <- 0L
+  repeat {
+    rem <- .host_rate_limit_remaining(host)
+    if (!is.na(rem) && rem > 0) {
+      if (rem > sess$max_retry_wait || .bibr_elapsed(sess) + rem > sess$timeout) {
+        stop(structure(
+          list(
+            message = sprintf(
+              "HTTP 429 Too Many Requests while %s. The server rate-limited an earlier request and asked to wait %.0f s more, which is more than metacheck will.",
+              doing, rem
+            ),
+            call = NULL, status = 429L, detail = "", retry_after = rem
+          ),
+          class = c("metacheck_bibr_error", "error", "condition")
+        ))
+      }
+      .bibr_sess_sleep(sess, rem)
+    }
+
+    resp <- tryCatch(httr2::req_perform(req), error = \(e) e)
+    if (inherits(resp, "error")) {
+      if (isTRUE(allow_no_response)) return(NULL)
+      stop("Failed to perform HTTP request to ", sess$api_url,
+           " (", conditionMessage(resp), ")", call. = FALSE)
+    }
+
+    status <- httr2::resp_status(resp)
+    if (status >= 300L && status < 400L && !sess$follow_redirects) {
+      stop(.bibr_http_error(resp, doing, sess$api_key))
+    }
+    if (status != 429L) return(resp)
+
+    asked <- .bibr_retry_after(resp)
+    wait <- if (!is.na(asked)) asked else min(2^retries, 30)
+    too_long <- wait > sess$max_retry_wait || .bibr_elapsed(sess) + wait > sess$timeout
+    if (retries >= sess$max_retries || too_long) {
+      stop(.bibr_http_error(resp, doing, sess$api_key, retry_after = asked,
+                            gave_up = TRUE, wait_too_long = too_long))
+    }
+    .bibr_sess_sleep(sess, wait)
+    retries <- retries + 1L
+  }
+}
+
+.bibr_job_error <- function(status_obj) {
+  err <- .field(status_obj, "error")
+  code <- NULL
+  if (is.list(err)) {
+    code <- .field(err, "error_code") %||% .field(err, "kind")
+    err <- .field(err, "message") %||% .field(err, "detail") %||% .field(err, "error")
+  }
+  txt <- if (!is.null(err) && length(err) > 0L && nzchar(trimws(paste(as.character(err), collapse = " ")))) {
+    .bibr_clean_text(err)
+  } else {
+    "unknown error"
+  }
+  if (!is.null(code) && nzchar(as.character(code))) sprintf("%s (%s)", txt, as.character(code)) else txt
+}
+
+#' Submit and poll a job via bibr's asynchronous job API (POST /papers/jobs)
+#' @noRd
+.bibr_request_bibr <- function(file_path, api_url, api_key,
+                                include_figures, start_page, end_page,
+                                poll_interval, timeout,
+                                max_retries = 5, max_retry_wait = 120) {
+  sess <- .bibr_session(api_url, api_key, timeout, max_retries, max_retry_wait,
+                        follow_redirects = FALSE)
+
+  # submit job ----
+  submit_req <- httr2::request(api_url) |>
+    httr2::req_url_path_append("papers", "jobs")
+  body <- list(
+    .req = submit_req,
+    file = curl::form_file(file_path),
+    include_figures = tolower(as.character(include_figures))
+  )
+  if (!is.null(start_page)) body$start_page <- as.character(start_page)
+  if (!is.null(end_page)) body$end_page <- as.character(end_page)
+  submit_req <- do.call(httr2::req_body_multipart, body) |>
+    httr2::req_timeout(60)
+
+  submit_resp <- .bibr_call(sess, submit_req, "submitting the job")
+  submit_status <- httr2::resp_status(submit_resp)
+  if (submit_status >= 400L) {
+    stop(.bibr_http_error(submit_resp, "submitting the job", sess$api_key))
+  }
+  job_obj <- .bibr_json_obj(submit_resp)
+  job_id <- .field(job_obj, "job_id")
+  if (!(submit_status %in% c(200L, 202L)) ||
+      is.null(job_id) || length(job_id) != 1L || !nzchar(as.character(job_id))) {
+    logger("convert_bibr", "submission failed")
+    body_txt <- tryCatch(httr2::resp_body_string(submit_resp), error = \(e) "")
+    stop("Job submission failed (HTTP ", submit_status, "): ",
+         .bibr_clean_text(body_txt, 200L, api_key = sess$api_key), call. = FALSE)
+  }
+  job_id <- as.character(job_id)
+  shown <- .bibr_clean_text(job_id, 60L)
+  job_id_enc <- utils::URLencode(job_id, reserved = TRUE)
+
+  # poll for completion (never follow server-supplied status_url) ----
+  doing <- paste0("checking job ", shown)
+  fetching <- paste0("fetching the result of job ", shown)
+  max_poll_failures <- 5L
+  failures <- 0L
+  delay <- poll_interval
+  state <- NULL
+
+  pb <- pb(NA, ":job (:spin) :elapsed :what")
+  on.exit(pb$terminate(), add = TRUE)
+  pb_name <- basename(file_path)
+  pb$tick(0, list(what = "submitted", job = pb_name))
+
+  is_unavail <- function(r) is.null(r) || httr2::resp_status(r) %in% c(502L, 503L, 504L)
+  outage <- function(r, what) {
+    failures <<- failures + 1L
+    if (failures > max_poll_failures) {
+      if (is.null(r)) {
+        stop("Failed to perform HTTP request to ", sess$api_url, call. = FALSE)
+      }
+      stop(.bibr_http_error(r, what, sess$api_key))
+    }
+  }
+
+  repeat {
+    poll_req <- httr2::request(api_url) |>
+      httr2::req_url_path_append("papers", "jobs", job_id_enc) |>
+      httr2::req_timeout(30)
+    resp <- .bibr_call(sess, poll_req, doing, allow_no_response = TRUE)
+
+    if (is_unavail(resp)) {
+      outage(resp, doing)
+    } else if (httr2::resp_status(resp) >= 400L) {
+      stop(.bibr_http_error(resp, doing, sess$api_key))
+    } else {
+      status_obj <- .bibr_json_obj(resp)
+      state <- .field(status_obj, "status")
+      if (is.character(state) && length(state) == 1L && nzchar(state)) {
+        pb$tick(0, list(what = state, job = pb_name))
+      }
+      if (identical(state, "failed")) {
+        err_msg <- .bibr_job_error(status_obj)
+        logger("convert_bibr", list(job_id = shown, error = err_msg))
+        stop("Job ", shown, " failed: ", err_msg, call. = FALSE)
+      }
+      if (identical(state, "succeeded")) {
+        res_req <- httr2::request(api_url) |>
+          httr2::req_url_path_append("papers", "jobs", job_id_enc, "result") |>
+          httr2::req_timeout(300)
+        rresp <- .bibr_call(sess, res_req, fetching, allow_no_response = TRUE)
+        if (!is.null(rresp) && httr2::resp_status(rresp) == 200L) {
+          if (!length(.bibr_json_obj(rresp))) {
+            stop(
+              "The bibr server answered the result request with something that is not a paper ",
+              "(a JSON object was expected). Is BIBR_URL the address of the bibr API?",
+              call. = FALSE
+            )
+          }
+          return(httr2::resp_body_raw(rresp))
+        }
+        if (is_unavail(rresp)) {
+          outage(rresp, fetching)
+        } else if (httr2::resp_status(rresp) != 409L) {
+          stop(.bibr_http_error(rresp, fetching, sess$api_key))
+        } else {
+          failures <- 0L
+        }
+      } else {
+        failures <- 0L
+      }
+    }
+
+    if (.bibr_elapsed(sess) >= sess$timeout) {
+      logger("convert_bibr", list(job_id = shown, error = "timeout"))
+      stop(
+        "Job ", shown, " timed out after ", sess$timeout, "s ",
+        "(last status: ", if (!is.null(state)) as.character(state) else "", "); ",
+        "it may still finish on the server, and counts against your limit on active ",
+        "jobs there until it does",
+        call. = FALSE
+      )
+    }
+
+    .bibr_sess_sleep(sess, min(delay, max(sess$timeout - .bibr_elapsed(sess), 0)))
+    delay <- min(delay * 1.5, max(poll_interval, 10))
+  }
+}
+
+
 #' Send a direct request to a self-hosted bibr instance
 #' @noRd
 .bibr_request_selfhosted <- function(file_path, api_url,
                                       include_figures, start_page, end_page,
-                                      api_key = NULL, timeout = 300) {
+                                      api_key = NULL, timeout = 300,
+                                      max_retries = 5, max_retry_wait = 120) {
+  sess <- .bibr_session(api_url, api_key, timeout, max_retries, max_retry_wait,
+                        follow_redirects = is.null(api_key) || !nzchar(api_key))
   req <- httr2::request(api_url) |>
     httr2::req_url_path_append("papers", "extract")
-
-  if (!is.null(api_key) && nchar(api_key) > 0) {
-    req <- httr2::req_auth_bearer_token(req, api_key)
-  }
 
   body <- list(
     .req = req,
@@ -529,10 +1000,13 @@ format_bib_authors <- function(authors) {
   req <- do.call(httr2::req_body_multipart, body) |>
     httr2::req_timeout(timeout)
 
-  resp <- httr2::req_perform(req)
+  resp <- .bibr_call(sess, req, "extracting the paper")
 
-  if (httr2::resp_status(resp) != 200) {
+  if (httr2::resp_status(resp) != 200L) {
     code <- httr2::resp_status(resp)
+    if (code >= 400L) {
+      stop(.bibr_http_error(resp, "extracting the paper", sess$api_key))
+    }
     msg <- httr2::resp_status_desc(resp)
     stop("Bibr request failed with status code: ", code, "\n", msg,
          call. = FALSE)
