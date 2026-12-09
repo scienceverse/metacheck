@@ -4571,7 +4571,9 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
     # for rmarkdown and Word tables, Python for reticulate and argparse (#648)
     if (grepl("Cannot find (Chromium or )?(Google )?Chrome|find_chrome\\(\\)", m, perl = TRUE)) return("Chrome")
     if (grepl("[Pp]andoc[^\n]{0,40}(is required|not found|was not found|is not available)", m, perl = TRUE)) return("pandoc")
-    if (grepl("\\b[Pp]ython3? (is required|was not found|not found)|Python was not found", m, perl = TRUE)) return("Python")
+    # reticulate without a Python tries to download one with uv, and says
+    # "uv bootstrap failed" when it cannot (#589)
+    if (grepl("\\b[Pp]ython3? (is required|was not found|not found)|Python was not found|uv bootstrap failed", m, perl = TRUE)) return("Python")
     if (grepl("subprocess", m, fixed = TRUE)) {
       hit <- regmatches(m, regexec("FileNotFoundError: \\[Errno 2\\] No such file or directory: '([^'/]+)'", m))[[1]]
       if (length(hit) > 1) return(hit[2])

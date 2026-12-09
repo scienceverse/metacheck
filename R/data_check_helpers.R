@@ -2382,7 +2382,23 @@ txt_classify_content <- function(path) {
     if (length(rows) >= 2) {
       counts <- vapply(utils::head(rows, 5), function(l)
         length(strsplit(l, sep, fixed = TRUE)[[1]]), integer(1))
-      consistent <- length(unique(counts)) == 1L && counts[[1]] >= 2L
+      # strsplit() drops empty cells at the end of a row, so a table whose
+      # rows end in empty cells had rows of different lengths and was not
+      # recognised: the fields are also counted with those cells (#631, from
+      # #470). Either count may be the same on every row: some files end only
+      # their header, or only their rows, with a delimiter, and counting the
+      # cells at the end alone lost 315 files that were recognised before.
+      counts_all <- vapply(utils::head(rows, 5), .count_fields, integer(1),
+                           sep = sep, USE.NAMES = FALSE)
+      same <- function(k) length(unique(k)) == 1L && k[[1]] >= 2L
+      # With the cells at the end, the first line must still name two columns
+      # without them: else every text whose lines end in a delimiter is a
+      # table of two columns (program code and SAS syntax with ";" at the end
+      # of each line, a list with "," at the end of each line).
+      # Or a table written with row names, whose header is one field short
+      # (.row_names_header()).
+      consistent <- same(counts) || (same(counts_all) && counts[[1]] >= 2L) ||
+        !is.na(.row_names_header(path, sep))
       if (consistent && isTRUE(tryCatch(.detect_header(path, sep),
                                         error = function(e) FALSE)))
         return("data")
@@ -2511,6 +2527,61 @@ txt_classify_content <- function(path) {
   .count_fields(lines[[1]], sep)
 }
 
+# The line number of the header of a table written with row names, NA when the
+# file is not one. R's write.table() writes the row names as a first column
+# without a name, so the header has exactly one field fewer than every row:
+#   "site" "plot" "rich"
+#   "1" 1 7 17
+# Read from the first 30 lines: the first line that is not empty or a comment
+# has at least two fields, at least two rows follow, and each has one field
+# more. Not when every row ends in an empty cell: then the extra field is a
+# delimiter at the end of the row, not a first column of row names. In the
+# downloaded files of about 1,000 repositories, 18 .txt files in 11
+# repositories and 4 .csv files in 4 repositories have this form (#631).
+.row_names_header <- function(path, sep) {
+  lines <- tryCatch(.utf8_lines(readLines(path, n = 30, warn = FALSE)),
+                    error = function(e) character(0))
+  keep <- which(nzchar(trimws(lines)) & !startsWith(trimws(lines), "#"))
+  if (length(keep) < 3) return(NA_integer_)
+  n <- vapply(lines[keep], .count_fields, integer(1), sep = sep, USE.NAMES = FALSE)
+  if (n[1] < 2L || !all(n[-1] == n[1] + 1L)) return(NA_integer_)
+  if (all(endsWith(trimws(lines[keep[-1]], whitespace = "[ \r]"), sep))) return(NA_integer_)
+  # Not a title line with one delimiter above a table ("Table 1, results" above
+  # "id,group,score"): there the second line is the real header, without a
+  # number, above rows that have numbers. In a table with row names the second
+  # line is a row like the others.
+  has_number <- function(l) {
+    cells <- trimws(gsub('^"|"$', "", strsplit(l, sep, fixed = TRUE)[[1]]))
+    any(!is.na(suppressWarnings(as.numeric(cells[nzchar(cells)]))))
+  }
+  if (!has_number(lines[keep[2]]) && has_number(lines[keep[3]])) return(NA_integer_)
+  keep[1]
+}
+
+# A table written with row names (.row_names_header()), read with its header:
+# the rows are read without a header from the line after it, and get the
+# header's names, with "row_names" for the first column. NULL when it could
+# not be read so.
+.read_row_names_table <- function(path, sep, header_line, nmax) {
+  if (!requireNamespace("data.table", quietly = TRUE)) return(NULL)
+  tryCatch({
+    lines <- .utf8_lines(readLines(path, n = header_line, warn = FALSE))
+    hdr <- suppressWarnings(data.table::fread(
+      text = paste0(lines[header_line], "\n"), sep = sep, header = FALSE,
+      colClasses = "character", data.table = FALSE, showProgress = FALSE))
+    df <- suppressWarnings(as.data.frame(
+      data.table::fread(
+        path, sep = sep, header = FALSE, skip = header_line,
+        nrows = if (is.finite(nmax)) nmax else -1L,
+        showProgress = FALSE, data.table = FALSE,
+        check.names = FALSE, encoding = "UTF-8"),
+      check.names = FALSE))
+    if (ncol(df) != ncol(hdr) + 1L) return(NULL)
+    names(df) <- c("row_names", as.character(unlist(hdr[1, ])))
+    df
+  }, error = function(e) NULL)
+}
+
 .is_single_field_blob <- function(path, sep) {
   con <- file(path, "r")
   on.exit(close(con))
@@ -2565,6 +2636,17 @@ txt_classify_content <- function(path) {
         error = function(e) NULL)
       if (!is.null(filled)) df <- filled
     }
+    # A header with one field fewer than the rows (R's write.table() with row
+    # names): fread skips the header line here too, and the first row of
+    # values became the column names ("1", "1", "7", ...) (#631). Read the
+    # rows on their own and give them the header's names.
+    if (!is.null(df) && isTRUE(header) && ncol(df) > 1) {
+      header_line <- .row_names_header(path, sep)
+      if (!is.na(header_line)) {
+        named <- .read_row_names_table(path, sep, header_line, nmax)
+        if (!is.null(named)) df <- named
+      }
+    }
     if (!is.null(df)) return(df)
     # fall through to read.delim on any fread failure
   }
@@ -2580,6 +2662,14 @@ txt_classify_content <- function(path) {
     df <- suppressWarnings(
       utils::read.delim(path, sep = sep, header = header, nrows = n_rows,
                         check.names = FALSE, fileEncoding = "latin1"))
+  }
+  # read.delim() takes the first column of a table written with row names
+  # (.row_names_header()) for the row names: it is kept as a column, as in
+  # the fread path
+  if (isTRUE(header) && !is.na(.row_names_header(path, sep)) &&
+      !"row_names" %in% names(df)) {
+    df <- cbind(data.frame(row_names = rownames(df), stringsAsFactors = FALSE), df)
+    rownames(df) <- NULL
   }
   df
 }

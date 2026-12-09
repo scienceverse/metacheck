@@ -708,18 +708,56 @@ repro_docker_available <- function() {
 # three more (#652, point 2; #589). In groups of 40 names, as the address
 # carries them. character(0) when none are needed, NULL when the list could
 # not be read.
+# The list refuses a whole request when it does not know one of its names (a
+# Bioconductor package, a package from GitHub): "git2r" alone gave libgit2-dev,
+# "git2r" with "limma" nothing, so a paper that installs one such package got
+# no system library at all. A refused group is asked again in two halves, down
+# to the single name the list does not know, which is left out (#589).
 .repro_sysreqs <- function(pkgs, distribution = "ubuntu", release = "24.04") {
   pkgs <- unique(pkgs[!is.na(pkgs) & grepl("^[A-Za-z][A-Za-z0-9.]*$", pkgs)])
   if (!length(pkgs)) return(character(0))
+  base <- paste0("https://packagemanager.posit.co/__api__/repos/cran/sysreqs?distribution=", distribution,
+                 "&release=", release)
+  ask <- function(group) {
+    ans <- .repro_sysreqs_fetch(paste0(base, paste0("&pkgname=", group, collapse = "")))
+    if (is.null(ans)) return(NULL)
+    if (!isTRUE(ans$unknown)) return(ans$packages)
+    if (length(group) == 1) return(character(0))
+    half <- seq_len(length(group) %/% 2)
+    first <- ask(group[half])
+    if (is.null(first)) return(NULL)
+    second <- ask(group[-half])
+    if (is.null(second)) return(NULL)
+    c(first, second)
+  }
   out <- character(0)
   for (group in split(pkgs, ceiling(seq_along(pkgs) / 40))) {
-    url <- paste0("https://packagemanager.posit.co/__api__/repos/cran/sysreqs?distribution=", distribution,
-                  "&release=", release, paste0("&pkgname=", group, collapse = ""))
-    ans <- tryCatch(jsonlite::fromJSON(url, simplifyVector = FALSE), error = function(e) NULL)
-    if (is.null(ans)) return(NULL)
-    out <- c(out, unlist(lapply(ans$requirements, function(r) unlist(r$requirements$packages))))
+    got <- ask(group)
+    if (is.null(got)) return(NULL)
+    out <- c(out, got)
   }
   unique(out[grepl("^[a-z0-9][a-z0-9.+-]*$", out)])
+}
+
+# One request to Posit's list of system requirements: list(packages, unknown),
+# `packages` the Ubuntu packages it names, `unknown` TRUE when it refused the
+# request because it does not know one of the names ("unrecognized package
+# id"). NULL when the list could not be read (no connection, any other answer).
+.repro_sysreqs_fetch <- function(url) {
+  resp <- tryCatch(.mc_request(url) |>
+                     httr2::req_error(is_error = function(resp) FALSE) |>
+                     httr2::req_perform(),
+                   error = function(e) NULL)
+  if (is.null(resp)) return(NULL)
+  body <- tryCatch(httr2::resp_body_string(resp), error = function(e) "")
+  if (httr2::resp_status(resp) != 200L) {
+    if (grepl("unrecognized package id", body, fixed = TRUE)) return(list(packages = character(0), unknown = TRUE))
+    return(NULL)
+  }
+  ans <- tryCatch(jsonlite::fromJSON(body, simplifyVector = FALSE), error = function(e) NULL)
+  if (is.null(ans)) return(NULL)
+  list(packages = as.character(unlist(lapply(ans$requirements, function(r) unlist(r$requirements$packages)))),
+       unknown = FALSE)
 }
 
 # What a Docker image lacks of the Ubuntu packages `debs`: list(os, missing),
@@ -1512,6 +1550,14 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       '    pandoc <- pandoc[file.exists(pandoc)]',
       '    if (length(pandoc)) Sys.setenv(RSTUDIO_PANDOC = dirname(pandoc[1]))',
       '  }',
+      # reticulate does not use the image's Python by itself: it downloads uv
+      # to fetch one, and without the internet stops with "uv bootstrap
+      # failed", "Installation of Python not found" (10.1111/1365-2664.14382,
+      # #589). The fallback setting names the image's Python for a script that
+      # chooses none; a script's own use_python() or environment still wins.
+      '  python <- Sys.which("python3")',
+      '  if (nzchar(python) && !nzchar(Sys.getenv("RETICULATE_PYTHON_FALLBACK")))',
+      '    Sys.setenv(RETICULATE_PYTHON_FALLBACK = unname(python))',
       # as in .r_capture_runner(): what a person\'s computer has and a check does not
       '  options(knitr.graphics.error = FALSE)',
       # Plots without a screen go to R's pdf device, which stops on a font it does
