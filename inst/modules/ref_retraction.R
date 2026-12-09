@@ -48,10 +48,11 @@ ref_retraction <- function(paper) {
   # listed under two spellings gets both notices; the reference keeps its DOI.
   # Only the rows for this paper's DOIs are grouped: grouping all 61,000 rows
   # of the database took about two seconds on every run.
-  rw_lower <- rw()
-  rw_lower$.doi_key <- tolower(rw_lower$doi)
+  rw_idx <- .rw_index()
   bib$.doi_key <- tolower(bib$doi)
-  rw_lower <- rw_lower[rw_lower$.doi_key %in% bib$.doi_key, , drop = FALSE]
+  keep_rw <- rw_idx$doi_lower %in% bib$.doi_key
+  rw_lower <- rw_idx$df[keep_rw, , drop = FALSE]
+  rw_lower$.doi_key <- rw_idx$doi_lower[keep_rw]
   # one row per notice (a nature and its date), so that the natures of a DOI
   # under two spellings are joined with their dates: of two notices of one
   # nature the earliest date is kept (#716)

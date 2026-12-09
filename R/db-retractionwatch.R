@@ -1,3 +1,56 @@
+.rw_cache <- new.env(parent = emptyenv())
+
+.rw_cache_sig <- function(int, ext) {
+  fi_int <- file.info(int)
+  fi_ext <- if (file.exists(ext)) file.info(ext) else NULL
+  paste(
+    int, format(as.numeric(fi_int$mtime), digits = 17), fi_int$size,
+    ext, !is.null(fi_ext),
+    if (!is.null(fi_ext)) format(as.numeric(fi_ext$mtime), digits = 17) else "",
+    if (!is.null(fi_ext)) fi_ext$size else "",
+    sep = "|"
+  )
+}
+
+.rw_index <- function() {
+  int <- system.file("databases/retractionwatch.Rds", package = "metacheck")
+  ext <- tools::R_user_dir("metacheck", "data") |>
+    file.path("retractionwatch.Rds")
+  sig <- .rw_cache_sig(int, ext)
+
+  if (identical(.rw_cache$sig, sig) && !is.null(.rw_cache$df)) {
+    return(list(df = .rw_cache$df, doi_lower = .rw_cache$doi_lower))
+  }
+
+  # a row with a blank DOI matched every reference without a DOI in a join on
+  # doi (ref_retraction filtered it first, other joins did not) (U15)
+  no_blank <- function(x) {
+    date <- attr(x, "date")
+    x$doi <- trimws(x$doi)
+    x <- x[!is.na(x$doi) & nzchar(x$doi), , drop = FALSE]
+    attr(x, "date") <- date
+    x
+  }
+  df <- no_blank(readRDS(int))
+
+  if (file.exists(ext)) {
+    ext_rw <- no_blank(readRDS(ext))
+    ext_date <- attr(ext_rw, "date")
+    int_date <- attr(df, "date")
+    # a copy downloaded before the dates of the notices were kept (#716) has
+    # no `retraction_date`, which ref_retraction reports
+    if (ext_date > int_date && "retraction_date" %in% names(ext_rw)) {
+      df <- ext_rw
+    }
+  }
+
+  doi_lower <- tolower(df$doi)
+  .rw_cache$sig <- sig
+  .rw_cache$df <- df
+  .rw_cache$doi_lower <- doi_lower
+  list(df = df, doi_lower = doi_lower)
+}
+
 #' RetractionWatch data
 #'
 #' DOIs and nature of statements from the RetractionWatch database. Use `rw_date()` to find the date it was downloaded, and `rw_update()` to update it.
@@ -23,34 +76,7 @@
 #' @examples
 #' retractionwatch() |> head()
 retractionwatch <- function() {
-  # a row with a blank DOI matched every reference without a DOI in a join on
-  # doi (ref_retraction filtered it first, other joins did not) (U15)
-  no_blank <- function(x) {
-    date <- attr(x, "date")
-    x$doi <- trimws(x$doi)
-    x <- x[!is.na(x$doi) & nzchar(x$doi), , drop = FALSE]
-    attr(x, "date") <- date
-    x
-  }
-  int <- system.file("databases/retractionwatch.Rds", package = "metacheck")
-  int_rw <- no_blank(readRDS(int))
-
-  ext <- tools::R_user_dir("metacheck", "data") |>
-    file.path("retractionwatch.Rds")
-
-  if (file.exists(ext)) {
-    # check dates
-    ext_rw <- no_blank(readRDS(ext))
-    ext_date <- attr(ext_rw, "date")
-    int_date <- attr(int_rw, "date")
-    # a copy downloaded before the dates of the notices were kept (#716) has
-    # no `retraction_date`, which ref_retraction reports
-    if (ext_date > int_date && "retraction_date" %in% names(ext_rw)) {
-      return(ext_rw)
-    }
-  }
-
-  return(int_rw)
+  .rw_index()$df
 }
 
 #' @rdname retractionwatch

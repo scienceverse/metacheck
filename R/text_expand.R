@@ -37,12 +37,51 @@ text_expand <- function(results_table,
     }
   }
 
-  # set up full text table ----
+  expand_to <- match.arg(expand_to)
+  if ((minus > 0 || plus > 0) && expand_to != "sentence") {
+    message("Plus and minus only work when expand_to == 'sentence'")
+  }
+
+  # Short-circuit empty results without summarizing the whole paper
+  if (nrow(results_table) == 0L) {
+    out <- results_table
+    out$expanded <- character(0)
+    return(out)
+  }
+
+  # set up full text table from session-prepared text (skips regex ".*" scan) ----
   by <- c("paper_id", "section_id", "paragraph_id", "text_id", "text")
-  ft <- text_search(paper)[, by]
+  prep <- .text_search_prepare(paper)
+  ft_all <- prep$text
+  ft_all <- ft_all[!ft_all$section_type %in% "references", , drop = FALSE]
+
+  # Pre-filter to only rows whose grouping keys appear in results_table before
+  # cleaning text and summarizing sentences/paragraphs.
+  prefilter_cols <- switch(
+    expand_to,
+    sentence = if (minus > 0 || plus > 0) {
+      c("paper_id", "section_id", "paragraph_id")
+    } else {
+      c("paper_id", "section_id", "paragraph_id", "text_id")
+    },
+    paragraph = c("paper_id", "section_id", "paragraph_id"),
+    div = c("paper_id", "section_id", "paragraph_id"),
+    section = c("paper_id", "section_id")
+  )
+  keep_mask <- rep(TRUE, nrow(ft_all))
+  for (col in intersect(prefilter_cols, names(results_table))) {
+    keep_mask <- keep_mask & (ft_all[[col]] %in% results_table[[col]])
+  }
+  ft <- ft_all[keep_mask, by, drop = FALSE]
+
+  if (nrow(ft) > 0L) {
+    ft$text <- gsub("\\s+", " ", ft$text)
+    ft$text <- gsub(" , ", ", ", ft$text, fixed = TRUE)
+    ft$text <- gsub("<~p~>", "\n\n", ft$text, fixed = TRUE)
+    ft <- unique(ft)
+  }
 
   # set up expand_to ----
-  expand_to <- match.arg(expand_to)
   if (expand_to == "sentence") {
     by <- by[1:4]
     text <- ft |>
@@ -72,26 +111,21 @@ text_expand <- function(results_table,
   }
 
   # expand sentences ----
-  if (minus > 0 | plus > 0) {
-    if (expand_to != "sentence") {
-      message("Plus and minus only work when expand_to == 'sentence'")
-    } else {
-      # cut down to relevant sentences
-
-      text <- lapply(-minus:plus, function(offset) {
-        coords <- results_table[c("paper_id", "section_id", "paragraph_id", "text_id")]
-        coords$exp_text_id <- coords$text_id + offset
-        coords
-      }) |>
-        do.call(rbind, args = _) |>
-        unique() |>
-        dplyr::left_join(text, by = c("paper_id", "section_id", "paragraph_id", "exp_text_id" = "text_id")) |>
-        dplyr::filter(!is.na(expanded)) |>
-        dplyr::summarise(
-          expanded = paste(expanded, collapse = " "),
-          .by = dplyr::all_of(c("paper_id", "section_id", "paragraph_id", "text_id"))
-        )
-    }
+  if ((minus > 0 || plus > 0) && expand_to == "sentence") {
+    # cut down to relevant sentences
+    text <- lapply(-minus:plus, function(offset) {
+      coords <- results_table[c("paper_id", "section_id", "paragraph_id", "text_id")]
+      coords$exp_text_id <- coords$text_id + offset
+      coords
+    }) |>
+      do.call(rbind, args = _) |>
+      unique() |>
+      dplyr::left_join(text, by = c("paper_id", "section_id", "paragraph_id", "exp_text_id" = "text_id")) |>
+      dplyr::filter(!is.na(expanded)) |>
+      dplyr::summarise(
+        expanded = paste(expanded, collapse = " "),
+        .by = dplyr::all_of(c("paper_id", "section_id", "paragraph_id", "text_id"))
+      )
   }
 
   # join to results and process

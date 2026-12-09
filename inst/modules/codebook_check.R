@@ -1247,6 +1247,51 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   .scan_paper_with_dict(paper, .scale_dictionary())
 }
 
+# Precompute fixed-string prefilter needles and PCRE patterns once per
+# dictionary so .scan_paper_with_dict() avoids hundreds of PCRE compiles/scans
+# for instruments whose required literal tokens cannot appear in the paper.
+.dict_scan_index <- local({
+  cache <- new.env(parent = emptyenv())
+  function(dict) {
+    n <- nrow(dict)
+    key <- paste0(n, "|", dict$name[1L], "|", dict$name[n], "|",
+                  if ("acronym" %in% names(dict)) dict$acronym[1L] else "")
+    entry <- cache[[key]]
+    if (!is.null(entry) && identical(entry$names, dict$name) &&
+        identical(entry$acronyms, dict$acronym)) {
+      return(entry)
+    }
+    toks_list <- lapply(as.character(dict$name), function(nm) {
+      t <- unlist(strsplit(nm, "[^A-Za-z0-9]+"))
+      tolower(t[nzchar(t)])
+    })
+    longest_tok <- vapply(toks_list, function(t) {
+      if (!length(t)) "" else t[[which.max(nchar(t))]]
+    }, character(1))
+    first_tok <- vapply(toks_list, function(t) {
+      if (!length(t)) "" else t[[1L]]
+    }, character(1))
+    n_toks <- lengths(toks_list)
+    acrs <- as.character(dict$acronym)
+    has_acr <- !is.na(acrs) & nzchar(acrs)
+    pats <- vapply(seq_len(n), function(i) {
+      .scale_text_pattern(dict$name[i], dict$acronym[i])
+    }, character(1))
+    entry <- list(
+      names = dict$name,
+      acronyms = dict$acronym,
+      longest_tok = longest_tok,
+      first_tok = first_tok,
+      n_toks = n_toks,
+      acrs = acrs,
+      has_acr = has_acr,
+      pats = pats
+    )
+    cache[[key]] <- entry
+    entry
+  }
+})
+
 # Scan a paper's text for any dictionary's instruments. Factored out of
 # .scan_paper_for_scales so the SAME matching applies to tasks: a task is
 # named in a manuscript exactly the way a scale is ("participants completed a
@@ -1255,13 +1300,43 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   if (!.is_paper(paper) || is.null(paper$text) || nrow(paper$text) == 0)
     return(character(0))
   if (is.null(dict) || nrow(dict) == 0) return(character(0))
-  hay <- paste(as.character(paper$text$text), collapse = " \n ")
-  hit <- vapply(seq_len(nrow(dict)), function(i) {
-    pat <- .scale_text_pattern(dict$name[i], dict$acronym[i])
-    isTRUE(tryCatch(grepl(pat, hay, perl = TRUE, ignore.case = TRUE),
-                    error = function(e) FALSE))
-  }, logical(1))
-  unique(dict$name[hit])
+
+  idx <- .dict_scan_index(dict)
+  dict_sig <- list(n = nrow(dict), names = dict$name, acronyms = dict$acronym)
+  .session_memo("codebook_dict_scan", paper, function() {
+    hay <- paste(as.character(paper$text$text), collapse = " \n ")
+    hay_low <- tolower(hay)
+    hay_words_low <- unique(unlist(strsplit(hay_low, "[^a-z0-9]+")))
+
+    n <- nrow(dict)
+    hit <- logical(n)
+    for (i in seq_len(n)) {
+      # Fast, mathematically sound literal prefilter: a match requires either
+      # the name's tokens in hay_low (exact word for 1-token names, fixed
+      # substring for multi-token names) OR the exact case-sensitive acronym.
+      cand <- FALSE
+      nt <- idx$n_toks[[i]]
+      if (nt == 0L) {
+        cand <- TRUE
+      } else if (nt == 1L) {
+        cand <- idx$first_tok[[i]] %in% hay_words_low
+      } else {
+        cand <- grepl(idx$longest_tok[[i]], hay_low, fixed = TRUE) &&
+          (identical(idx$first_tok[[i]], idx$longest_tok[[i]]) ||
+             grepl(idx$first_tok[[i]], hay_low, fixed = TRUE))
+      }
+      if (!cand && idx$has_acr[[i]]) {
+        cand <- grepl(idx$acrs[[i]], hay, fixed = TRUE)
+      }
+      if (cand) {
+        hit[[i]] <- isTRUE(tryCatch(
+          grepl(idx$pats[[i]], hay, perl = TRUE, ignore.case = TRUE),
+          error = function(e) FALSE
+        ))
+      }
+    }
+    unique(dict$name[hit])
+  }, extra = dict_sig)
 }
 
 # Task names mentioned in the paper text. Used to corroborate a task proposed by

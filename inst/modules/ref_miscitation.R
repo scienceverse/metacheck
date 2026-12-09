@@ -17,7 +17,7 @@
 #' @param db the miscitation database (data frame with doi, reftext, and warning columns)
 #'
 #' @returns a list
-ref_miscitation <- function(paper, db = readRDS(system.file("databases/miscite.Rds", package = "metacheck"))) {
+ref_miscitation <- function(paper, db = .miscite_db()) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 

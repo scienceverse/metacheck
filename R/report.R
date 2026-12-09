@@ -470,12 +470,14 @@ report_repository <- function(path,
 #' modules <- c("stat_p_exact", "stat_p_nonsig")
 #' module_output <- report_module_run(paper, modules)
 report_module_run <- function(paper, modules, args = list()) {
+  .sess_owned <- .session_enter()
+  on.exit(.session_exit(.sess_owned), add = TRUE)
   # set up progress bar
   pb <- pb(
     length(modules),
     ":what [:bar] :current/:total :elapsedfull"
   )
-  on.exit(pb$terminate())
+  on.exit(pb$terminate(), add = TRUE)
   pb$tick(0, tokens = list(what = "Running modules"))
 
   # When the code will run, the first module that downloads fetches what the run

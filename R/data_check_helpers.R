@@ -1649,20 +1649,22 @@ data_group_llm <- function(files, model = llm_model(), params = list(),
 #' data_study_roster(paper, words = "pilot")
 data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) {
   if (!.is_paper(paper)) return(character(0))
-  hits <- tryCatch(
-    text_search(paper, paste0("\\b(?:", paste(words, collapse = "|"),
-                              ")[ ._-]?[0-9]{1,2}[a-z]?\\b"),
-                return = "match", ignore.case = TRUE, perl = TRUE),
-    error = function(e) NULL)
-  if (is.null(hits) || !nrow(hits)) return(character(0))
-  m <- tolower(gsub("[ ._-]", "", as.character(hits$text)))
-  # A trailing letter is a sub-study suffix ("2a"); anything else is dropped by
-  # the normalizer, which also maps experiment/study -> ex and keeps pilot.
-  code <- .data_group_normalize(m)
-  code <- unique(code[!is.na(code)])
-  if (!length(code)) return(character(0))
-  # Stable order: by number, then by sub-study letter.
-  .data_group_sort(code)
+  .session_memo("study_roster", paper, function() {
+    hits <- tryCatch(
+      text_search(paper, paste0("\\b(?:", paste(words, collapse = "|"),
+                                ")[ ._-]?[0-9]{1,2}[a-z]?\\b"),
+                  return = "match", ignore.case = TRUE, perl = TRUE),
+      error = function(e) NULL)
+    if (is.null(hits) || !nrow(hits)) return(character(0))
+    m <- tolower(gsub("[ ._-]", "", as.character(hits$text)))
+    # A trailing letter is a sub-study suffix ("2a"); anything else is dropped by
+    # the normalizer, which also maps experiment/study -> ex and keeps pilot.
+    code <- .data_group_normalize(m)
+    code <- unique(code[!is.na(code)])
+    if (!length(code)) return(character(0))
+    # Stable order: by number, then by sub-study letter.
+    .data_group_sort(code)
+  }, extra = as.character(words))
 }
 
 # Stable sort for study group codes: by leading number, then by trailing
@@ -2943,6 +2945,15 @@ txt_classify_content <- function(path) {
 # branch added here must be added there too, or the format will never be
 # downloaded and this reader will never be reached.
 data_read_head <- function(path, n_rows = 5, sheet = NULL) {
+  .session_file_memo(
+    "data_read_head", path,
+    list(n_rows = n_rows, sheet = sheet),
+    function() .data_read_head_impl(path, n_rows = n_rows, sheet = sheet),
+    cache_null = FALSE
+  )
+}
+
+.data_read_head_impl <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
   tryCatch({
     df <- switch(ext,
