@@ -5177,6 +5177,11 @@ test_that("why a script stopped: files, packages, programs, settings and argumen
   # a program our run does not have
   expect_equal(r("Error in find_chrome() : Cannot find Chromium or Google Chrome"), "environment")
   expect_equal(.repro_missing_program("Error: python3 is required when rerun_text_analysis is TRUE."), "Python")
+  # reticulate in an image without Python (#589)
+  expect_equal(.repro_missing_program(c("Error: uv bootstrap failed",
+                                        "Error: Installation of Python not found, Python bindings not loaded.")),
+               c("Python", "Python"))
+  expect_equal(r("Error: uv bootstrap failed"), "environment")
   # a setting a deposit cannot hold
   expect_equal(r("LEVELS_DB is not set. Set it to the path of the study DuckDB database"), "settings")
   expect_equal(r("ValueError: ANTHROPIC_API_KEY environment variable is required"), "settings")
@@ -5422,6 +5427,41 @@ test_that(".repro_sysreqs names the Ubuntu packages tesseract needs (#652, point
   expect_true("libcurl4-openssl-dev" %in% debs)
   expect_equal(.repro_sysreqs(character(0)), character(0))
   expect_equal(.repro_sysreqs(c(NA, "not a name")), character(0))
+})
+
+test_that(".repro_sysreqs leaves out a name Posit's list does not know, and keeps the rest (#589)", {
+  # the list refuses a whole request with one name it does not know
+  known <- list(git2r = c("libgit2-dev", "libssl-dev"), jqr = "libjq-dev", dplyr = character(0))
+  asked <- character(0)
+  local_mocked_bindings(.repro_sysreqs_fetch = function(url) {
+    asked <<- c(asked, url)
+    names <- regmatches(url, gregexpr("(?<=pkgname=)[^&]+", url, perl = TRUE))[[1]]
+    if (!all(names %in% names(known))) return(list(packages = character(0), unknown = TRUE))
+    list(packages = as.character(unlist(known[names])), unknown = FALSE)
+  })
+  expect_setequal(.repro_sysreqs(c("git2r", "limma", "jqr", "dplyr")), c("libgit2-dev", "libssl-dev", "libjq-dev"))
+  expect_equal(.repro_sysreqs("limma"), character(0))
+  expect_equal(.repro_sysreqs(c("limma", "minfi")), character(0))
+  # a request the list answers is asked once
+  asked <- character(0)
+  expect_setequal(.repro_sysreqs(c("git2r", "jqr")), c("libgit2-dev", "libssl-dev", "libjq-dev"))
+  expect_length(asked, 1)
+  # the list could not be read: NULL, also when only a later half fails
+  local_mocked_bindings(.repro_sysreqs_fetch = function(url) {
+    names <- regmatches(url, gregexpr("(?<=pkgname=)[^&]+", url, perl = TRUE))[[1]]
+    if (identical(names, "jqr")) return(NULL)
+    if (!all(names %in% names(known))) return(list(packages = character(0), unknown = TRUE))
+    list(packages = as.character(unlist(known[names])), unknown = FALSE)
+  })
+  expect_null(.repro_sysreqs(c("git2r", "limma", "jqr")))
+})
+
+test_that(".repro_sysreqs reads Posit's list for a CRAN package asked with a Bioconductor one (#589)", {
+  skip_on_cran()
+  skip_if_offline("packagemanager.posit.co")
+  debs <- .repro_sysreqs(c("git2r", "limma"))
+  skip_if(is.null(debs), "Posit's list could not be read")
+  expect_true("libgit2-dev" %in% debs)
 })
 
 test_that(".repro_docker_image_with_sysreqs builds a derived image only when Ubuntu lacks a library (#652, point 2)", {
