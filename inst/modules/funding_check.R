@@ -10,7 +10,9 @@
 #'
 #' A notice about another article (a correction, an addendum, a retraction or an expression of concern, from the article type a publisher's XML declares) has no funding of its own: its light is "na", also when it contains funding text, since that text is about the article the notice concerns.
 #'
-#' With `overinclusive = TRUE` the sentence search is looser: every sentence with a word for funding ("funded", "support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those are kept. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
+#' A section whose heading names funding ("Funding", "Financial support", "Conflict of Interest and Funding") is a statement too, given with its heading: the words about funding are often only in the heading, above "None." or the name of a funder. Under a heading that also names another statement, the section counts only when its first paragraph names money or says that there is nothing to state. The funding statement a publisher's XML declares (`info$funding_statement`) is used when the search finds nothing. A list of author roles with "Funding acquisition" is not a funding statement.
+#'
+#' With `overinclusive = TRUE` the sentence search is looser: besides what the normal search finds, every sentence with a word for funding ("funded", "funding", "supported by", "financial support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those of them are kept. The word "support" alone is not a word for funding. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
 #'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
@@ -27,10 +29,11 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param overinclusive use the looser search, which returns more text but is less likely to miss a statement
-#' @param use_bibr logical; when `TRUE`, falls back to bibr's
-#'   `info$funding_statement` prose field when text search and `paper$funding`
-#'   find nothing, and treats bibr-classified notices (`corrigendum`, `erratum`,
-#'   `retraction`) as notices (opt-in pending validation; default `FALSE`)
+#' @param use_bibr logical; when `TRUE`, treats bibr-classified notices
+#'   (`corrigendum`, `erratum`, `retraction`) as notices (opt-in pending
+#'   validation; default `FALSE`). The declared `info$funding_statement` is
+#'   used whenever the text search finds nothing, with or without this option
+#'   (#719)
 #'
 #' @returns a list
 #'
@@ -41,8 +44,16 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE) {
   # table ----
 
   if (isTRUE(overinclusive)) {
-    # the looser search: every sentence with a funding and a study term
-    table <- .funding_overinclusive(paper)
+    # the looser search: every sentence with a funding and a study term, and
+    # every sentence the normal search finds, so that the looser search never
+    # finds less than the normal one (#719)
+    sentences <- paper |>
+      text_search() |>
+      dplyr::select(paper_id, text) |>
+      dplyr::reframe(text = rtransparent_funding(text, collapse = FALSE), .by = paper_id)
+    table <- dplyr::bind_rows(.funding_overinclusive(paper), sentences) |>
+      dplyr::filter(!is.na(text) & nzchar(text)) |>
+      dplyr::distinct()
   } else {
     table <- paper |>
       text_search() |>
@@ -50,6 +61,39 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE) {
       dplyr::summarise(text = rtransparent_funding(text), .by = paper_id) |>
       dplyr::filter(!is.na(text) & nzchar(text))
   }
+
+  # A section whose heading names funding is the statement, with its heading
+  # (see .funding_section_statement()): the words about funding are often only
+  # in the heading, above "None." or the name of a funder and a grant number,
+  # which the sentence search cannot see (#719: 131 of 150 Meta-Psychology
+  # papers have such a heading). It is added to what the sentence search
+  # found, which can be a statement elsewhere in the paper; the same text is
+  # given once: the section is left out when the sentences found have all of
+  # its text, and sentences that are part of the section are left out.
+  from_section <- .funding_section_statement(paper)
+  if (nrow(from_section)) {
+    flat <- function(x) gsub("[^a-z0-9]", "", tolower(x))
+    found <- vapply(from_section$paper_id, \(id) flat(paste(table$text[table$paper_id == id], collapse = " ")),
+                    character(1))
+    is_new <- !mapply(\(body, all) nzchar(all) && grepl(flat(body), all, fixed = TRUE),
+                      from_section$body, found)
+    from_section <- from_section[is_new, , drop = FALSE]
+    in_section <- vapply(seq_len(nrow(table)), \(i) {
+      bodies <- flat(from_section$body[from_section$paper_id == table$paper_id[i]])
+      any(vapply(bodies, \(b) grepl(flat(table$text[i]), b, fixed = TRUE), logical(1)))
+    }, logical(1))
+    table <- dplyr::bind_rows(table[!in_section, , drop = FALSE],
+                              from_section[, c("paper_id", "text"), drop = FALSE])
+  }
+
+  # The statement the article declares (a paper read from a publisher's XML
+  # has it in `info$funding_statement`) wins over a search that found nothing:
+  # it is the statement, as in coi_check (#719: 15 of 1,843 Psychological
+  # Science papers had "no funding statement" although the XML declares one).
+  declared <- .funding_declared_statement(paper)
+  from_text <- unique(table$paper_id)
+  only_meta <- declared[!declared$paper_id %in% from_text, , drop = FALSE]
+  if (nrow(only_meta)) table <- dplyr::bind_rows(table, only_meta)
 
   # the funders the article declares ----
   # A paper read from a publisher's XML (or converted by bibr) has a funding
@@ -67,8 +111,8 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE) {
 
   # summary_table ----
   ids <- paper_id(paper)
-  in_text <- ids %in% table$paper_id
-  in_meta <- ids %in% funders$paper_id | ids %in% bibr_stmt$paper_id
+  in_text <- ids %in% from_text
+  in_meta <- ids %in% funders$paper_id | ids %in% declared$paper_id | ids %in% bibr_stmt$paper_id
   only_stmt <- bibr_stmt[!(bibr_stmt$paper_id %in% table$paper_id) &
                          !(bibr_stmt$paper_id %in% funders$paper_id), , drop = FALSE]
   if (nrow(only_stmt)) {
@@ -76,8 +120,8 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE) {
   }
   summary_table <- data.frame(paper_id = ids)
   summary_table$funding_found <- in_text | in_meta
-  # where the answer is from: the sentence found ("text"), the metadata
-  # declared by the article ("metadata"), or "both"; NA when neither
+  # where the answer is from: the sentence found ("text"), the statement or
+  # the funders the article declares ("metadata"), or "both"; NA when neither
   summary_table$funding_source <- ifelse(in_text & in_meta, "both",
                                          ifelse(in_meta, "metadata", ifelse(in_text, "text", NA_character_)))
   summary_table$funder_n <- vapply(ids, \(id) sum(funders$paper_id %in% id), integer(1), USE.NAMES = FALSE)

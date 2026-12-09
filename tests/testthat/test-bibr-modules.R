@@ -271,9 +271,11 @@ test_that("funding_check(use_bibr = TRUE) falls back to info$funding_statement a
   )
   p$section <- data.frame(section_id = 1L, header = "Methods", stringsAsFactors = FALSE)
 
+  # the declared statement is used without the option as well (#719)
   r_def <- module_run(p, "funding_check")
-  expect_equal(r_def$traffic_light, "red")
-  expect_false(r_def$summary_table$funding_found)
+  expect_equal(r_def$traffic_light, "green")
+  expect_true(r_def$summary_table$funding_found)
+  expect_equal(r_def$summary_table$funding_source, "metadata")
 
   r_bibr <- module_run(p, "funding_check", use_bibr = TRUE)
   expect_equal(r_bibr$traffic_light, "green")
