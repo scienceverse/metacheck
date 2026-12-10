@@ -495,16 +495,29 @@
 # (.xlsx_read_blocks()), so that readxl never holds more than a block's XML.
 # `sheet` is a name or number, the first sheet by default.
 .read_excel_safe <- function(path, sheet = NULL, ...) {
+  # an old binary .xls can only be read whole: read in a separate process that
+  # is stopped before the computer runs out of memory (.run_memory_guarded())
+  if (grepl("\\.xls$", path, ignore.case = TRUE))
+    return(.run_memory_guarded(function(p, sheet, ...) readxl::read_excel(p, sheet = sheet, ...),
+                               list(p = path, sheet = sheet, ...), what = basename(path)))
   safe <- .xlsx_safe_path(path)
-  if (isTRUE(attr(safe, "too_large")))
-    stop("a sheet of ", basename(path), " is too large to read whole (more than ",
-         .cap_num(.xlsx_max_sheet_bytes() / 1024^2), " MB of XML) and could not be read in blocks")
   split <- attr(safe, "split")
   if (is.null(split)) return(readxl::read_excel(safe, sheet = sheet, ...))
   name <- if (is.null(sheet)) 1L else sheet
   if (is.numeric(name)) name <- readxl::excel_sheets(safe)[name]
   if (!name %in% names(split$sheets)) return(readxl::read_excel(safe, sheet = sheet, ...))
   .xlsx_read_blocks(split, name, ...)
+}
+
+# readxl::excel_sheets() for any .xlsx or .xls file: an .xls in a separate
+# process that is stopped before the computer runs out of memory (the reader
+# holds the whole file, see .run_memory_guarded()), an .xlsx from
+# .xlsx_safe_path().
+.excel_sheets_safe <- function(path) {
+  if (grepl("\\.xls$", path, ignore.case = TRUE))
+    return(.run_memory_guarded(function(p) readxl::excel_sheets(p), list(p = path),
+                               what = basename(path)))
+  readxl::excel_sheets(.xlsx_safe_path(path))
 }
 
 # Inspects one sheet of an .xlsx file for data_validate: the cells with a

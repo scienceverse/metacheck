@@ -629,7 +629,11 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
     # This runs for EVERY format, including .xls: it reads the first rows through
     # readxl/readODS rather than the XML, so it does not need the zipped-XML
     # structure the style-level checks below require.
-    oh <- tryCatch(.dv_spreadsheet_offset_header(path, ext), error = function(e) NULL)
+    oh <- tryCatch(.dv_spreadsheet_offset_header(path, ext),
+                   metacheck_out_of_memory = function(e) {
+                     .warn_out_of_memory(e)   # see .run_memory_guarded()
+                     NULL
+                   }, error = function(e) NULL)
     if (!is.null(oh)) {
       findings[[length(findings) + 1L]] <- data.frame(
         source_file = fname, column = NA_character_, label = NA_character_,
@@ -751,7 +755,8 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   } else if (.xls_readable(path)) {   # see .xls_readable() and .xlsx_safe_path()
     tryCatch(as.data.frame(suppressWarnings(.read_excel_safe(
       path, col_names = FALSE, n_max = .header_scan_rows, col_types = "text",
-      .name_repair = "minimal"))), error = function(e) NULL)
+      .name_repair = "minimal"))),
+      error = function(e) if (inherits(e, "metacheck_out_of_memory")) stop(e))
   } else NULL
   if (is.null(raw) || nrow(raw) < 2 || ncol(raw) < 2) return(NULL)
   rows <- lapply(seq_len(nrow(raw)), function(i) as.character(raw[i, , drop = TRUE]))

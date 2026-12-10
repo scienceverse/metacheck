@@ -2827,34 +2827,24 @@ txt_classify_content <- function(path) {
 .xls_readable_cache <- new.env(parent = emptyenv())
 .xls_readable <- function(path) {
   if (length(path) != 1 || is.na(path) || !grepl("\\.xls$", path, ignore.case = TRUE) ||
-      !file.exists(path)) return(TRUE)
-  # too large to read: not even opened in the separate process
-  if (.xls_too_large(path)) return(FALSE)
-  if (!requireNamespace("callr", quietly = TRUE)) return(TRUE)
+      !file.exists(path) || !requireNamespace("callr", quietly = TRUE)) return(TRUE)
   key <- paste(normalizePath(path, winslash = "/", mustWork = FALSE), file.mtime(path))
-  if (exists(key, envir = .xls_readable_cache, inherits = FALSE))
-    return(get(key, envir = .xls_readable_cache, inherits = FALSE))
-  ok <- tryCatch(isTRUE(callr::r(function(p) {
+  if (exists(key, envir = .xls_readable_cache, inherits = FALSE)) {
+    ok <- get(key, envir = .xls_readable_cache, inherits = FALSE)
+    if (inherits(ok, "metacheck_out_of_memory")) stop(ok)
+    return(ok)
+  }
+  # (stopped before the computer runs out of memory, see .run_memory_guarded():
+  # the reader holds the whole file even for 10 rows; that error is passed on)
+  ok <- tryCatch(isTRUE(.run_memory_guarded(function(p) {
     for (sh in readxl::excel_sheets(p)) readxl::read_excel(p, sheet = sh, n_max = 10)
     TRUE
-  }, args = list(p = path), timeout = 120)), error = function(e) FALSE)
+  }, list(p = path), what = basename(path), timeout = 120)),
+  error = function(e) if (inherits(e, "metacheck_out_of_memory")) e else FALSE)
+  # (stopped for memory: remembered, so that it is not read again this session)
   assign(key, ok, envir = .xls_readable_cache)
+  if (inherits(ok, "metacheck_out_of_memory")) stop(ok)
   ok
-}
-
-# Whether an .xls file is too large to read: larger than option
-# `metacheck.xls_max_mb` (100 MB by default). readxl reads an .xls (a binary
-# file, not XML that can be read in parts) whole, with about 6 times its size
-# in memory for its first rows and 10 times for all of them: the largest sheet
-# the format allows (65,536 rows of 256 columns, 343 MB) took 2.2 GB to read
-# 10 rows and 3.6 GB to read whole (SURF server, 9 December 2026).
-.xls_max_bytes <- function() {
-  mb <- suppressWarnings(as.numeric(getOption("metacheck.xls_max_mb", 100)))
-  if (length(mb) != 1 || is.na(mb) || mb <= 0) mb <- 100
-  mb * 1024^2
-}
-.xls_too_large <- function(path) {
-  isTRUE(grepl("\\.xls$", path, ignore.case = TRUE) && file.size(path) > .xls_max_bytes())
 }
 
 # The path from which readxl can read an .xlsx file without crashing R.
@@ -2873,8 +2863,7 @@ txt_classify_content <- function(path) {
 # split into copies with blocks of that sheet's rows (.xlsx_split_sheets(),
 # which leaves out the same cells): the path is that of the first copy, which
 # readxl opens as the file, and attribute "split" gives the copies, which
-# .read_excel_safe() reads. When such a file cannot be split, attribute
-# "too_large" is TRUE and .read_excel_safe() does not read it.
+# .read_excel_safe() reads. A file that cannot be split is read as before.
 .xlsx_safe_cache <- new.env(parent = emptyenv())
 .xlsx_safe_path <- function(path) {
   if (length(path) != 1 || is.na(path) || !grepl("\\.xlsx$", path, ignore.case = TRUE) ||
@@ -2887,12 +2876,7 @@ txt_classify_content <- function(path) {
     split <- .xlsx_split_sheets(path)
     if (is.null(split)) .xlsx_without_empty_text_cells(path)
     else structure(split$files[1], split = split)
-  }, error = function(e) {
-    members <- tryCatch(utils::unzip(path, list = TRUE), error = function(e) NULL)
-    big <- !is.null(members) && any(grepl("^xl/worksheets/", members$Name) &
-                                      members$Length > .xlsx_max_sheet_bytes())
-    if (big) structure(path, too_large = TRUE) else path
-  })
+  }, error = function(e) tryCatch(.xlsx_without_empty_text_cells(path), error = function(e) path))
   assign(key, out, envir = .xlsx_safe_cache)
   out
 }
@@ -3025,9 +3009,6 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
       xlsx = , xls = {
         if (!requireNamespace("readxl", quietly = TRUE))
           stop("The 'readxl' package is required to read Excel files.")
-        if (.xls_too_large(path))
-          stop("the .xls file is larger than ", .cap_num(.xls_max_bytes() / 1024^2),
-               " MB (option `metacheck.xls_max_mb`), too large to read")
         if (!.xls_readable(path)) return(NULL)   # crashes the reader (see .xls_readable())
         # (.read_excel_safe(): without the cells that crash readxl, and a
         # sheet too large to read whole read in blocks of rows)
@@ -3108,6 +3089,9 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     # only on a whole file: the first rows alone cannot show a column is empty
     if (is.data.frame(df) && !is.finite(n_rows)) df <- .drop_trailing_blank_cols(df)
     df
+  }, metacheck_out_of_memory = function(e) {
+    .warn_out_of_memory(e)   # reported by data_check (see .run_memory_guarded())
+    NULL
   }, error = function(e) {
     if (grepl("time limit", conditionMessage(e), ignore.case = TRUE)) stop(e)
     warning("Could not read ", basename(path), ": ", conditionMessage(e))
@@ -3315,9 +3299,13 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
   tryCatch(
     if (ext %in% c("xlsx", "xls")) {
-      if (.xls_readable(path)) readxl::excel_sheets(.xlsx_safe_path(path))
+      if (.xls_readable(path)) .excel_sheets_safe(path)
     } else if (ext %in% c("ods", "fods") && requireNamespace("readODS", quietly = TRUE)) {
       .ods_sheets_safe(path)
+    },
+    metacheck_out_of_memory = function(e) {
+      .warn_out_of_memory(e)
+      NULL
     },
     error = function(e) NULL)
 }
@@ -5396,7 +5384,7 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
           # without the cells that crash readxl, and a sheet too large to read
           # whole in blocks of rows (.read_excel_safe())
           .extract_spreadsheet_codebook(
-            sheets = function() readxl::excel_sheets(.xlsx_safe_path(path)),
+            sheets = function() .excel_sheets_safe(path),
             read = function(sh, header)
               as.data.frame(.read_excel_safe(path, sheet = if (is.na(sh)) NULL else sh,
                                              col_names = header,
@@ -5467,6 +5455,10 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
       },
       NULL
     ),
+    metacheck_out_of_memory = function(e) {
+      .warn_out_of_memory(e)   # see .run_memory_guarded()
+      NULL
+    },
     error = function(e) NULL
   )
 

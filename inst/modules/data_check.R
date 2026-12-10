@@ -137,10 +137,13 @@
 #'   `previews`). Each file is still read whole and its columns are described
 #'   from all its rows; a table that would take the kept tables over this size
 #'   is kept with its first 1000 rows only, and is listed in `previews_partial`.
-#'   (An .xls file larger than option `metacheck.xls_max_mb`, 100 MB by
-#'   default, is not read, and is listed in `xls_too_large`: the format can
-#'   only be read whole. An .xlsx or .ods sheet too large to read whole is read
-#'   in blocks of rows, see option `metacheck.xlsx_max_sheet_mb`.)
+#'   (An .xlsx or .ods sheet too large to read whole is read in blocks of
+#'   rows, see option `metacheck.xlsx_max_sheet_mb`. An .xls file, which can
+#'   only be read whole, is read in a separate R process that is stopped when
+#'   less memory than option `metacheck.memory_reserve_gb` is left free (by
+#'   default 10 percent of the memory, of the computer or of a container's
+#'   limit, at least 2 GB but at most a quarter of it); the file is then named
+#'   in the report and listed in `memory_stopped`.)
 #'   The checks that read the kept tables (outliers, missing-value codes,
 #'   constant columns, keys, careless responding, codebook_check's scales)
 #'   then see only those rows of it. Without a limit, the 147 eBird tables of
@@ -929,20 +932,20 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   previews_mb <- 0
   previews_partial <- data.frame(paper_id = character(0), source_file = character(0),
                                  n_rows = integer(0), kept_rows = integer(0))
-  # .xls files too large to read (see .xls_too_large())
-  xls_too_large <- character(0)
+  # files whose reading was stopped before the computer ran out of memory (a
+  # file that can only be read whole, see .run_memory_guarded())
+  memory_stopped <- data.frame(paper_id = character(0), source_file = character(0),
+                               reason = character(0))
   if (nrow(data_files) > 0) {
     pb_cols <- pb(nrow(data_files), ":what [:bar] :current/:total")
     pb_cols$tick(0, list(what = ""))
     on.exit(pb_cols$terminate(), add = TRUE)
 
-    per_file <- lapply(seq_len(nrow(data_files)), function(i) {
+    reading <- NULL
+    per_file <- withCallingHandlers(lapply(seq_len(nrow(data_files)), function(i) {
       f <- data_files[i, ]
+      reading <<- f
       pb_cols$tick(1, list(what = f$file_name))
-      if (.xls_too_large(f$file_location)) {
-        xls_too_large <<- c(xls_too_large, f$source_file)
-        return(NULL)
-      }
       df <- data_read_head(f$file_location, n_rows = Inf)
       # columns data_read_head could only read as their plain stored values,
       # because their values need an R package (see .plain_s4_columns())
@@ -1168,6 +1171,12 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         .table_relations(df, cls, stats_mat, tables[[tb]]$blocks %||% list())
       )
       }))
+    }), metacheck_out_of_memory = function(w) {
+      if (!reading$source_file %in% memory_stopped$source_file)
+        memory_stopped <<- rbind(memory_stopped, data.frame(
+          paper_id = as.character(reading$paper_id %||% NA_character_),
+          source_file = reading$source_file, reason = conditionMessage(w)))
+      invokeRestart("muffleWarning")
     })
     n_files_read <- sum(lengths(per_file) > 0)
     columns_df <- dplyr::bind_rows(Filter(Negate(is.null), per_file))
@@ -1349,7 +1358,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       structure = all_files,
       previews = file_previews,
       previews_partial = previews_partial,
-      xls_too_large = xls_too_large,
+      memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
       group_no_evidence = group_no_evidence,
@@ -1522,13 +1531,14 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         plural(n_part, "this table", "these tables")))
     }
   }
-  if (length(xls_too_large) > 0) {
-    n_xls <- length(xls_too_large)
+  if (nrow(memory_stopped) > 0) {
+    n_stop <- nrow(memory_stopped)
     report <- c(report, sprintf(
-      "%d .xls file%s %s not read, because %s larger than %s MB (option `metacheck.xls_max_mb`): %s. The old binary .xls format can only be read whole, with about ten times the file's size in memory. Save the data as .xlsx or .csv to have %s checked.",
-      n_xls, plural(n_xls), plural(n_xls, "was", "were"), plural(n_xls, "it is", "they are"),
-      .cap_num(.xls_max_bytes() / 1024^2), paste(xls_too_large, collapse = ", "),
-      plural(n_xls, "it", "them")))
+      "%d file%s could not be checked, because reading %s was stopped before the computer ran out of memory. %s can only be read whole; save the data as .xlsx, .ods or .csv to have %s checked, or check %s on a computer with more memory.",
+      n_stop, plural(n_stop), plural(n_stop, "it", "them"),
+      plural(n_stop, "The file", "These files"), plural(n_stop, "it", "them"),
+      plural(n_stop, "it", "them")),
+      paste0("- ", memory_stopped$source_file, ": ", memory_stopped$reason))
   }
 
   if (n_columns > 0) {
@@ -1921,7 +1931,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       structure = all_files,
       previews = file_previews,
       previews_partial = previews_partial,
-      xls_too_large = xls_too_large,
+      memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
       manifest_path = manifest_path,
@@ -2662,8 +2672,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     previews = file_previews,       # full read data frames
     # tables kept with their first rows only (max_previews_size, #733)
     previews_partial = previews_partial,
-    # .xls files too large to read (option metacheck.xls_max_mb)
-    xls_too_large = xls_too_large,
+    # files whose reading was stopped before the computer ran out of memory
+    memory_stopped = memory_stopped,
     gated_repos = listing_gated,    # repos found but not listable (size gate, ...)
     # repos refused for their number of files (max_files_per_repo), whose rows
     # `structure` no longer has: the later checks name them (#706)

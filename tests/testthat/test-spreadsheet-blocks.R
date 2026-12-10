@@ -139,25 +139,6 @@ test_that("a large .xlsx sheet with text cells without a value is read in blocks
   expect_equal(df$id, 1:400)
 })
 
-test_that("an .xlsx whose large sheet cannot be split is not read whole", {
-  skip_if_not_installed("readxl")
-  skip_if_not_installed("openxlsx")
-  d <- withr::local_tempdir()
-  path <- file.path(d, "t.xlsx")
-  openxlsx::write.xlsx(data.frame(id = 1:400), path)
-  x <- file.path(d, "x")
-  utils::unzip(path, exdir = x)
-  f <- file.path(x, "xl", "worksheets", "sheet1.xml")
-  xml <- paste(readLines(f, warn = FALSE), collapse = "")
-  writeLines(sub("</sheetData>", "", xml, fixed = TRUE), f)   # its rows do not end
-  broken <- file.path(d, "broken.xlsx")
-  zip::zipr(broken, list.files(x, full.names = TRUE))
-  withr::local_options(metacheck.xlsx_max_sheet_mb = 0.004)
-  expect_true(isTRUE(attr(.xlsx_safe_path(broken), "too_large")))
-  expect_error(.read_excel_safe(broken), "too large")
-  expect_null(suppressWarnings(data_read_head(broken)))
-})
-
 test_that("an .ods too large to read whole is read in blocks as readODS reads it whole", {
   skip_if_not_installed("readODS")
   skip_if_not_installed("zip")
@@ -237,21 +218,7 @@ test_that("an .ods too large to read whole is inspected in blocks as it is whole
   expect_gt(blocks$sheets[[1]]$empty_rows, 0L)
 })
 
-test_that("an .xls larger than metacheck.xls_max_mb is not read", {
-  # an .xls is read whole: 3.6 GB for the format's largest sheet (343 MB)
-  skip_if_not_installed("readxl")
-  path <- file.path(withr::local_tempdir(), "d.xls")
-  file.copy(readxl::readxl_example("datasets.xls"), path)
-  expect_false(.xls_too_large(path))
-  expect_s3_class(data_read_head(path), "data.frame")
-  withr::local_options(metacheck.xls_max_mb = 0.001)   # 1 KB
-  expect_true(.xls_too_large(path))
-  expect_false(.xls_readable(path))
-  expect_warning(df <- data_read_head(path), "metacheck.xls_max_mb")
-  expect_null(df)
-})
-
-test_that("data_check reads a large .xlsx sheet whole, in blocks, and says which .xls was too large", {
+test_that("data_check reads a large .xlsx sheet whole, in blocks", {
   skip_if_not_installed("readxl")
   skip_if_not_installed("openxlsx")
   skip_if_not_installed("zip")
@@ -262,19 +229,14 @@ test_that("data_check reads a large .xlsx sheet whole, in blocks, and says which
   openxlsx::write.xlsx(data.frame(participant_id = 1:3000, rt = round(rnorm(3000, 600, 80)),
                                   age = sample(18:60, 3000, TRUE)),
                        file.path(d, "data", "trials.xlsx"))
-  file.copy(readxl::readxl_example("datasets.xls"), file.path(d, "data", "old.xls"))
   whole <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
-  withr::local_options(metacheck.xlsx_max_sheet_mb = 0.02, metacheck.xls_max_mb = 0.001)
+  withr::local_options(metacheck.xlsx_max_sheet_mb = 0.02)
   mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
   # every row of the sheet, as when it is read whole
   trials <- mo$table[grepl("trials", mo$table$source_file), ]
   expect_true(all(trials$n == 3000))
   cols <- setdiff(names(trials), "paper_id")
   expect_equal(trials[cols], whole$table[grepl("trials", whole$table$source_file), cols])
-  expect_match(mo$xls_too_large, "old.xls")
-  expect_length(whole$xls_too_large, 0)
-  expect_true(any(grepl("old.xls", mo$report, fixed = TRUE) &
-                    grepl("metacheck.xls_max_mb", mo$report, fixed = TRUE)))
 })
 
 test_that(".xlsx_rows_cells reads cells as xml2 does, also with formulas, inline texts and a prefix", {
@@ -297,4 +259,88 @@ test_that(".xlsx_rows_cells reads cells as xml2 does, also with formulas, inline
   # cells without their reference: by their place in the row
   bare <- gsub(' r="[A-Z]+[0-9]+"', "", rows)
   expect_equal(.xlsx_rows_cells(bare, root, "")$col, c(1:6, 1:2))
+})
+
+test_that(".run_memory_guarded returns the value, passes on errors and stops before memory runs out", {
+  skip_if_not_installed("callr")
+  skip_if_not_installed("ps")
+  expect_equal(.run_memory_guarded(function(x) x * 2, list(x = 21)), 42)
+  expect_error(.run_memory_guarded(function() stop("no such sheet")), "no such sheet")
+  # a process that dies (as readxl's xls library can crash R) gives an error
+  expect_error(.run_memory_guarded(function() tools::pskill(Sys.getpid())))
+  # a reserve larger than the computer's memory: stopped at the first check
+  t0 <- Sys.time()
+  err <- tryCatch(.run_memory_guarded(function() { Sys.sleep(30); 1 }, what = "big.xls",
+                                      reserve = Inf),
+                  metacheck_out_of_memory = function(e) e)
+  expect_s3_class(err, "metacheck_out_of_memory")
+  expect_match(conditionMessage(err), "Reading big.xls was stopped before the computer ran out of memory")
+  expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 20)
+  expect_error(.run_memory_guarded(function() { Sys.sleep(30); 1 }, timeout = 1),
+               "took more than 1 seconds")
+  withr::local_options(metacheck.memory_reserve_gb = 3)
+  expect_equal(.memory_reserve_bytes(), 3 * 1024^3)
+  withr::local_options(metacheck.memory_reserve_gb = NULL)
+  lim <- .memory_limit()
+  expect_true(lim[["avail"]] > 0 && lim[["avail"]] <= lim[["total"]])
+  expect_equal(.memory_reserve_bytes(),
+               min(max(0.1 * lim[["total"]], 2 * 1024^3), 0.25 * lim[["total"]]))
+})
+
+test_that(".memory_limit reads a cgroup's limit (v2 and v1)", {
+  d <- withr::local_tempdir()
+  writeLines("max", file.path(d, "memory.max"))
+  expect_equal(.cgroup_read(d, c("memory.max", "memory.limit_in_bytes")), Inf)
+  writeLines("3221225472", file.path(d, "memory.max"))
+  expect_equal(.cgroup_read(d, c("memory.max", "memory.limit_in_bytes")), 3 * 1024^3)
+  writeLines("4294967296", file.path(d, "memory.limit_in_bytes"))
+  expect_equal(.cgroup_read(d, c("memory.current", "memory.limit_in_bytes")), 4 * 1024^3)
+  expect_true(is.na(.cgroup_read(d, "memory.none")))
+  # a 3 GB limit with 2.5 GB used, of which 0.5 GB inactive file pages: 1 GB free
+  writeLines(as.character(2.5 * 1024^3), file.path(d, "memory.current"))
+  writeLines(c("anon 1", paste("inactive_file", 0.5 * 1024^3)), file.path(d, "memory.stat"))
+  local_mocked_bindings(.cgroup_dirs = function() d)
+  lim <- .memory_limit()
+  expect_equal(lim[["total"]], 3 * 1024^3)
+  expect_equal(lim[["avail"]], 1 * 1024^3)
+  expect_equal(.memory_reserve_bytes(), 0.75 * 1024^3)
+})
+
+test_that("an .xls file whose reading is stopped for memory is named in data_check's report", {
+  skip_if_not_installed("readxl")
+  skip_if_not_installed("callr")
+  skip_if_not_installed("ps")
+  xls <- readxl::readxl_example("datasets.xls")
+  skip_if(!file.exists(xls))
+  llm_use(FALSE)
+  run <- function() {
+    d <- withr::local_tempdir(.local_envir = parent.frame())
+    dir.create(file.path(d, "data"))
+    file.copy(xls, file.path(d, "data", "datasets.xls"))
+    module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  }
+  ok <- run()
+  expect_equal(nrow(ok$memory_stopped), 0)
+  expect_true(any(grepl("datasets", ok$table$source_file)))
+
+  withr::local_options(metacheck.memory_reserve_gb = 1e6)
+  # data_read_head gives NULL with a warning of the class
+  d <- withr::local_tempdir()
+  file.copy(xls, file.path(d, "datasets.xls"))
+  w <- NULL
+  df <- withCallingHandlers(data_read_head(file.path(d, "datasets.xls")),
+                            metacheck_out_of_memory = function(x) {
+                              w <<- x
+                              invokeRestart("muffleWarning")
+                            })
+  expect_null(df)
+  expect_match(conditionMessage(w), "datasets.xls was stopped")
+
+  mo <- run()
+  expect_equal(nrow(mo$memory_stopped), 1)
+  expect_match(mo$memory_stopped$source_file, "datasets.xls")
+  expect_false(any(grepl("datasets", mo$table$source_file)))
+  expect_true(any(grepl("could not be checked, because reading it was stopped before the computer ran out of memory",
+                        mo$report, fixed = TRUE)))
+  expect_true(any(grepl("datasets.xls: Reading datasets.xls was stopped", mo$report, fixed = TRUE)))
 })

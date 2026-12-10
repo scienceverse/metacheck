@@ -2017,7 +2017,8 @@ test_that("an .xls that crashes the reader in a separate process is not read (tu
   expect_true(nrow(data_read_head(ok)) > 0)
 
   bad <- file.path(withr::local_tempdir(), "bad.xls"); file.copy(src, bad)
-  local_mocked_bindings(r = function(...) stop("R session crashed"), .package = "callr")
+  # (the file is opened in a separate process by .run_memory_guarded())
+  local_mocked_bindings(.run_memory_guarded = function(...) stop("R session crashed"))
   expect_false(.xls_readable(bad))
   expect_null(data_read_head(bad))
 })

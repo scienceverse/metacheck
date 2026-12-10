@@ -68,6 +68,7 @@ Suggests:
     devtools,
     httptest2,
     processx,
+    ps,
     remotes,
     rmarkdown,
     sf,
