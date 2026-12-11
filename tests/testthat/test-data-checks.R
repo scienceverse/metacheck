@@ -1211,7 +1211,7 @@ test_that("data_check flags a straightliner but not an alternating responder", {
                    row.names = FALSE)
 
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   expect_true("careless" %in% names(mo))
   expect_equal(anyDuplicated(mo$careless$respondent), 0L)
 
@@ -1229,6 +1229,20 @@ test_that("data_check flags a straightliner but not an alternating responder", {
   expect_true(all(mo$careless$reasons == "straightlining"))
 })
 
+test_that("data_check screens for careless responding only with careless = TRUE", {
+  skip_if_not_installed("careless")
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  utils::write.csv(make_careless_survey(), file.path(d, "data", "survey.csv"), row.names = FALSE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(nrow(mo$careless), 0)
+  expect_false(any(grepl("careless", mo$report, ignore.case = TRUE)))
+  on <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
+  expect_true("51" %in% on$careless$respondent)
+  expect_true(any(grepl("Careless Responding", on$report)))
+})
+
 test_that("data_check does not screen scale blocks below the item minimum", {
   skip_if_not_installed("careless")
   llm_use(FALSE)
@@ -1242,7 +1256,7 @@ test_that("data_check does not screen scale blocks below the item minimum", {
   utils::write.csv(flat, file.path(d, "data", "survey.csv"), row.names = FALSE)
 
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   expect_equal(nrow(mo$careless), 0)
 })
 
@@ -1258,7 +1272,7 @@ test_that("data_check reports the same respondent id in two files as two respond
   utils::write.csv(make_careless_survey(seed = 2), file.path(d, "data", "study4.csv"),
                    row.names = FALSE)
 
-  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
   hit <- mo$careless[mo$careless$respondent == "51", ]
   expect_equal(nrow(hit), 2L)
   expect_setequal(hit$source_file, c("study2.csv", "study4.csv"))
@@ -1279,7 +1293,7 @@ test_that("a file whose scale blocks are all below the item minimum is not count
                    age = sample(18:60, 40, TRUE), rt = round(rnorm(40, 600, 80)))
   utils::write.csv(df, file.path(d, "data", "survey.csv"), row.names = FALSE)
 
-  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
   expect_equal(nrow(mo$careless), 0)
   report <- paste(unlist(mo$report), collapse = "\n")
   expect_false(grepl("in the 1 file that could be screened", report, fixed = TRUE))
@@ -1298,7 +1312,7 @@ test_that("data_check names straightliners without an id by their row number (#7
   df$participant_id[c(51, 53)] <- NA
   utils::write.csv(df, file.path(d, "data", "survey.csv"), row.names = FALSE)
 
-  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
   expect_setequal(mo$careless$respondent, c("row 51", "row 53"))
   expect_true(all(mo$careless$max_longstring == 10))
 })
@@ -1355,7 +1369,7 @@ test_that("data_check reports careless coverage limits when nothing is flagged",
                    file.path(d, "data", "survey.csv"), row.names = FALSE)
 
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   rp <- paste(mo$report, collapse = "\n")
   expect_true(grepl("#### Careless Responding", rp, fixed = TRUE))
   expect_match(rp, "What this does not cover")
@@ -1377,7 +1391,7 @@ test_that("a person whose answers are repeated on several rows is flagged once (
   log <- survey[rep(seq_len(40), each = 20), ]
   log$trial <- rep(1:20, 40)
   utils::write.csv(log, file.path(d, "data", "log.csv"), row.names = FALSE)
-  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
   expect_equal(mo$careless$respondent, "1")
   expect_equal(mo$careless$n_blocks_flagged, 1L)
 })
@@ -1395,7 +1409,7 @@ test_that("careless scale blocks split by variable-name prefix", {
   utils::write.csv(wide, file.path(d, "data", "survey.csv"), row.names = FALSE)
 
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   scales <- unique(unlist(strsplit(mo$careless$scales, "; ")))
   expect_true(any(grepl("^panas", scales)))
   expect_true(any(grepl("^rse", scales)))
@@ -1410,7 +1424,7 @@ test_that("data_check does not run careless without an id or a scale block", {
   s <- make_careless_survey()[, -1, drop = FALSE]   # drop participant_id
   utils::write.csv(s, file.path(d, "data", "survey.csv"), row.names = FALSE)
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   expect_equal(nrow(mo$careless), 0)
 
   # Non-survey data (no Likert block): careless produces nothing either.
@@ -1420,7 +1434,7 @@ test_that("data_check does not run careless without an id or a scale block", {
                               age = sample(18:65, 40, replace = TRUE)),
                    file.path(d2, "data", "d.csv"), row.names = FALSE)
   mo2 <- module_run(test_paper("x"), "data_check",
-                    local_path = d2, local_only = TRUE)
+                    local_path = d2, local_only = TRUE, careless = TRUE)
   expect_equal(nrow(mo2$careless), 0)
 })
 

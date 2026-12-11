@@ -179,6 +179,10 @@
 #'   great many of them.
 #' @param max_facets the most distribution panels to draw in one plot when
 #'   `plot_distributions = TRUE`; columns beyond this are not plotted.
+#' @param careless if TRUE, respondents of survey data are screened for
+#'   careless responding (straightlining in a block of rating items, in files
+#'   with an identifier), and listed in `careless`. FALSE (default): not
+#'   screened, as it takes long on large files and tells little.
 #' @param describe_only if TRUE, return only what describes the files and
 #'   their columns (`table`, `structure`, `previews`, `doc_sheets`, ...),
 #'   without the report, the search for keys and the data validation
@@ -204,6 +208,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                        manifest = NULL,
                        plot_distributions = FALSE,
                        max_facets = .dv_max_facets,
+                       careless = FALSE,
                        describe_only = FALSE,
                        model = llm_model(),
                        params = list()) {
@@ -2217,6 +2222,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # respondents that look careless. Needs the `careless` package; skipped (with a
   # note) when it is not installed. Findings feed the same per-column tally as a
   # "Careless responding" check, one row per (file, flagged respondent).
+  # Only with `careless = TRUE`: off by default, as it takes long on large
+  # files and tells little.
   careless_specs <- list()   # per flagged respondent, for the dv_report table
   careless_note  <- NULL
   careless_avail <- requireNamespace("careless", quietly = TRUE)
@@ -2226,7 +2233,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # "nothing there" — see .dv_careless_coverage_text().
   careless_scored  <- 0L
   careless_skipped <- 0L
-  for (file in names(previews)) {
+  for (file in if (isTRUE(careless)) names(previews) else character(0)) {
     df <- previews[[file]]
     if (is.null(df) || ncol(df) < .dv_careless_min_items ||
         nrow(df) < .dv_careless_min_rows) {
@@ -2468,7 +2475,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                              .dv_rds_workspace_summary_text(rds_ws_findings_df))
 
   dv_report <- c(
-    "This module runs automated data-quality checks (empty columns, SPSS filter variables, category casing, stray whitespace, numbers stored as text, problematic and colliding column names, mixed text encodings, personal information, spreadsheet formatting, and careless responding) on the extracted data files.",
+    sprintf("This module runs automated data-quality checks (empty columns, SPSS filter variables, category casing, stray whitespace, numbers stored as text, problematic and colliding column names, mixed text encodings, personal information, %s) on the extracted data files.",
+            if (isTRUE(careless)) "spreadsheet formatting, and careless responding" else "and spreadsheet formatting"),
     sprintf("We examined %d column%s across %d data file%s.",
             n_columns, plural(n_columns),
             length(previews), plural(length(previews)))
