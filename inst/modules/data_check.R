@@ -138,12 +138,12 @@
 #'   from all its rows; a table that would take the kept tables over this size
 #'   is kept with its first 1000 rows only, and is listed in `previews_partial`.
 #'   (An .xlsx or .ods sheet too large to read whole is read in blocks of
-#'   rows, see option `metacheck.xlsx_max_sheet_mb`. An .xls file, which can
-#'   only be read whole, is read in a separate R process that is stopped when
-#'   less memory than option `metacheck.memory_reserve_gb` is left free (by
-#'   default 10 percent of the memory, of the computer or of a container's
-#'   limit, at least 2 GB but at most a quarter of it); the file is then named
-#'   in the report and listed in `memory_stopped`.)
+#'   rows, see option `metacheck.xlsx_max_sheet_mb`. A file of 50 MB or more,
+#'   option `metacheck.memory_guard_mb`, is read in a separate R process that
+#'   is stopped when less memory than option `metacheck.memory_reserve_gb` is
+#'   left free (by default 10 percent of the memory, of the computer or of a
+#'   container's limit, at least 2 GB but at most a quarter of it); the file is
+#'   then named in the report and listed in `memory_stopped`.)
 #'   The checks that read the kept tables (outliers, missing-value codes,
 #'   constant columns, keys, careless responding, codebook_check's scales)
 #'   then see only those rows of it. Without a limit, the 147 eBird tables of
@@ -951,7 +951,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       f <- data_files[i, ]
       reading <<- f
       pb_cols$tick(1, list(what = f$file_name))
-      df <- data_read_head(f$file_location, n_rows = Inf)
+      # the file, all its sheets, read once (.data_read_file())
+      read <- .data_read_file(f$file_location)
+      df <- read$tables[[1]]
       # columns data_read_head could only read as their plain stored values,
       # because their values need an R package (see .plain_s4_columns())
       s4_conv <- attr(df, "s4_converted") %||% character(0)
@@ -1020,7 +1022,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       }
 
       first <- prepare_table(df)
-      sheets <- .data_file_sheets(f$file_location)
+      sheets <- read$sheets
       if (length(sheets) < 2) {
         # Skip a file manifest / table-of-contents (see above), or a file that
         # holds no usable table.
@@ -1041,9 +1043,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # of notes or a codebook is documentation: it counts as a table only
         # when the file holds no other (#379 looked further only when the first
         # sheet failed).
-        prepared <- c(list(first), lapply(sheets[-1], function(sh) {
-          d <- tryCatch(data_read_head(f$file_location, n_rows = Inf, sheet = sh),
-                        error = function(e) NULL)
+        prepared <- c(list(first), lapply(read$tables[-1], function(d) {
           if (is.null(d) || ncol(d) == 0) return(list(manifest = FALSE))
           prepare_table(d)
         }))
@@ -1539,10 +1539,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (nrow(memory_stopped) > 0) {
     n_stop <- nrow(memory_stopped)
     report <- c(report, sprintf(
-      "%d file%s could not be checked, because reading %s was stopped before the computer ran out of memory. %s can only be read whole; save the data as .xlsx, .ods or .csv to have %s checked, or check %s on a computer with more memory.",
-      n_stop, plural(n_stop), plural(n_stop, "it", "them"),
-      plural(n_stop, "The file", "These files"), plural(n_stop, "it", "them"),
-      plural(n_stop, "it", "them")),
+      "%d file%s could not be checked, because reading %s was stopped before the computer ran out of memory. Check %s on a computer with more memory, or share the data in smaller files (an old .xls file is read whole; the sheets of an .xlsx or .ods file are read in blocks of rows).",
+      n_stop, plural(n_stop), plural(n_stop, "it", "them"), plural(n_stop, "it", "them")),
       paste0("- ", memory_stopped$source_file, ": ", memory_stopped$reason))
   }
 

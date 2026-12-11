@@ -261,8 +261,12 @@
     if (grepl(.xlsx_empty_text_cell_mark, x, perl = TRUE, useBytes = TRUE))
       writeBin(charToRaw(gsub(.xlsx_empty_text_cell, "\\1\\2", x, perl = TRUE, useBytes = TRUE)), f)
   }
+  # the sheet's findings for data_validate are gathered in the same pass
+  # (.xlsx_inspector()), and kept for .dv_excel_inspect() (.file_facts_put())
+  colored <- .dv_excel_colored_styles(file.path(base, "xl", "styles.xml"))
   parts <- lapply(seq_along(big), function(j)
-    .xlsx_split_sheet_xml(path, big[j], file.path(work, paste0("sheet", j)), max_bytes))
+    .xlsx_split_sheet_xml(path, big[j], file.path(work, paste0("sheet", j)), max_bytes,
+                          colored_styles = colored))
   n_blocks <- max(vapply(parts, function(p) length(p$files), 1L))
   files <- character(n_blocks)
   for (k in seq_len(n_blocks)) {
@@ -279,6 +283,11 @@
   names_of <- .xlsx_sheet_files(path)
   nm <- unname(names_of[big])
   nm[is.na(nm)] <- tools::file_path_sans_ext(basename(big))[is.na(nm)]
+  for (j in seq_along(big)) {
+    facts <- parts[[j]]$facts
+    facts$name <- nm[j]
+    .file_facts_put(path, nm[j], facts)
+  }
   list(files = files,
        sheets = stats::setNames(lapply(parts, `[`, c("blocks", "extent")), nm))
 }
@@ -286,7 +295,9 @@
 # Writes the rows of the sheet `member` of `zipfile` into files of whole rows
 # of about `max_bytes` in `dir`, each a complete sheet, and a sheet without
 # rows (`empty`). See .xlsx_split_sheets().
-.xlsx_split_sheet_xml <- function(zipfile, member, dir, max_bytes, piece = .xlsx_piece_bytes(max_bytes)) {
+.xlsx_split_sheet_xml <- function(zipfile, member, dir, max_bytes, piece = .xlsx_piece_bytes(max_bytes),
+                                  colored_styles = integer(0)) {
+  ins <- .xlsx_inspector(colored_styles)
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   files <- character(0)
   blocks <- list()
@@ -314,6 +325,7 @@
     if (grepl(.xlsx_empty_text_cell_mark, text, perl = TRUE, useBytes = TRUE))
       text <- gsub(.xlsx_empty_text_cell, "\\1\\2", text, perl = TRUE, useBytes = TRUE)
     cells <- .xlsx_rows_cells(text, root, ns)
+    ins$add(cells)
     cells <- cells[cells$value, , drop = FALSE]
     if (nrow(cells)) {
       extent[[length(extent) + 1]] <<- data.frame(
@@ -334,7 +346,7 @@
     if (size >= max_bytes) close_block()
   }
   on.exit(if (!is.null(out)) close(out), add = TRUE)
-  head <- .xlsx_stream_sheet(zipfile, member, on_rows, piece = piece)
+  head <- .xlsx_stream_sheet(zipfile, member, on_rows, piece = piece, keep_suffix = TRUE)
   if (!is.null(out)) close_block()
   prefix <- prefix %||% head$prefix
   ns <- head$ns
@@ -345,7 +357,9 @@
        blocks = if (length(blocks)) do.call(rbind, blocks)
                 else data.frame(block = 1L, first = 1, last = 0),
        extent = if (length(extent)) do.call(rbind, extent)
-                else data.frame(row = numeric(0), min_col = numeric(0), max_col = numeric(0)))
+                else data.frame(row = numeric(0), min_col = numeric(0), max_col = numeric(0)),
+       # what .xlsx_inspect_sheet() finds, without the sheet's name
+       facts = ins$result(NA_character_, head$suffix %||% ""))
 }
 
 # The text of a sheet before its rows, its <worksheet> tag and namespace
@@ -495,9 +509,10 @@
 # (.xlsx_read_blocks()), so that readxl never holds more than a block's XML.
 # `sheet` is a name or number, the first sheet by default.
 .read_excel_safe <- function(path, sheet = NULL, ...) {
-  # an old binary .xls can only be read whole: read in a separate process that
-  # is stopped before the computer runs out of memory (.run_memory_guarded())
-  if (grepl("\\.xls$", path, ignore.case = TRUE))
+  # an old binary .xls can only be read whole: a large one is read in a
+  # separate process that is stopped before the computer runs out of memory
+  # (.run_memory_guarded())
+  if (grepl("\\.xls$", path, ignore.case = TRUE) && .memory_guard_needed(path))
     return(.run_memory_guarded(function(p, sheet, ...) readxl::read_excel(p, sheet = sheet, ...),
                                list(p = path, sheet = sheet, ...), what = basename(path)))
   safe <- .xlsx_safe_path(path)
@@ -509,12 +524,12 @@
   .xlsx_read_blocks(split, name, ...)
 }
 
-# readxl::excel_sheets() for any .xlsx or .xls file: an .xls in a separate
-# process that is stopped before the computer runs out of memory (the reader
-# holds the whole file, see .run_memory_guarded()), an .xlsx from
+# readxl::excel_sheets() for any .xlsx or .xls file: a large .xls in a
+# separate process that is stopped before the computer runs out of memory
+# (the reader holds the whole file, see .run_memory_guarded()), an .xlsx from
 # .xlsx_safe_path().
 .excel_sheets_safe <- function(path) {
-  if (grepl("\\.xls$", path, ignore.case = TRUE))
+  if (grepl("\\.xls$", path, ignore.case = TRUE) && .memory_guard_needed(path))
     return(.run_memory_guarded(function(p) readxl::excel_sheets(p), list(p = path),
                                what = basename(path)))
   readxl::excel_sheets(.xlsx_safe_path(path))
@@ -528,12 +543,7 @@
 # smaller `metacheck.xlsx_max_sheet_mb`, see .xlsx_piece_bytes()).
 .xlsx_inspect_sheet <- function(zipfile, member, name, colored_styles,
                                 piece = .xlsx_piece_bytes(.xlsx_max_sheet_bytes())) {
-  color_cells <- 0L
-  value_rows <- numeric(0)
-  all_cols <- numeric(0)
-  hdr_row <- NA_real_
-  hdr_cols <- numeric(0)
-  body_cols <- numeric(0)
+  ins <- .xlsx_inspector(colored_styles)
   root <- NULL
   ns <- ""
   on_rows <- function(text, rows) {
@@ -541,7 +551,26 @@
       head <- .xlsx_sheet_head(zipfile, member)
       root <<- head$root; ns <<- head$ns
     }
-    cells <- .xlsx_rows_cells(text, root, ns)
+    ins$add(.xlsx_rows_cells(text, root, ns))
+  }
+  res <- .xlsx_stream_sheet(zipfile, member, on_rows, piece = piece, keep_suffix = TRUE)
+  ins$result(name, res$suffix)
+}
+
+# What .xlsx_inspect_sheet() finds, gathered from the cells of a sheet as
+# they come, piece by piece: `add(cells)` takes the cells of some rows (from
+# .xlsx_rows_cells()), `result(name, suffix)` gives the findings, with the
+# merged ranges from `suffix`, the text after the rows. Also used while a
+# large sheet is split into blocks (.xlsx_split_sheet_xml()), so that its XML
+# is gone through once for both.
+.xlsx_inspector <- function(colored_styles) {
+  color_cells <- 0L
+  value_rows <- numeric(0)
+  all_cols <- numeric(0)
+  hdr_row <- NA_real_
+  hdr_cols <- numeric(0)
+  body_cols <- numeric(0)
+  add <- function(cells) {
     if (!nrow(cells)) return(invisible())
     color_cells <<- color_cells + sum(cells$s %in% colored_styles)
     all_cols <<- union(all_cols, cells$col)
@@ -553,21 +582,24 @@
       hdr_cols <<- unique(v$col[v$row == hdr_row])
     }
     body_cols <<- union(body_cols, v$col[v$row > hdr_row])
+    invisible()
   }
-  res <- .xlsx_stream_sheet(zipfile, member, on_rows, piece = piece, keep_suffix = TRUE)
-  merges <- regmatches(res$suffix, gregexpr("<([A-Za-z0-9_]+:)?mergeCell\\b[^>]*>", res$suffix))[[1]]
-  merges <- sub('^.*\\sref="([^"]*)".*$', "\\1", merges[grepl('\\sref="', merges)])
-  empty_rows <- 0L
-  if (length(value_rows) > 1)
-    empty_rows <- as.integer((max(value_rows) - min(value_rows) + 1) - length(value_rows))
-  empty_cols <- 0L
-  if (!is.na(hdr_row)) {
-    blank_header <- setdiff(all_cols, hdr_cols)
-    header_no_body <- setdiff(hdr_cols, body_cols)
-    empty_cols <- length(unique(c(blank_header, header_no_body)))
+  result <- function(name, suffix) {
+    merges <- regmatches(suffix, gregexpr("<([A-Za-z0-9_]+:)?mergeCell\\b[^>]*>", suffix))[[1]]
+    merges <- sub('^.*\\sref="([^"]*)".*$', "\\1", merges[grepl('\\sref="', merges)])
+    empty_rows <- 0L
+    if (length(value_rows) > 1)
+      empty_rows <- as.integer((max(value_rows) - min(value_rows) + 1) - length(value_rows))
+    empty_cols <- 0L
+    if (!is.na(hdr_row)) {
+      blank_header <- setdiff(all_cols, hdr_cols)
+      header_no_body <- setdiff(hdr_cols, body_cols)
+      empty_cols <- length(unique(c(blank_header, header_no_body)))
+    }
+    list(name = name, color_cells = as.integer(color_cells), merges = merges,
+         empty_rows = empty_rows, empty_cols = empty_cols)
   }
-  list(name = name, color_cells = as.integer(color_cells), merges = merges,
-       empty_rows = empty_rows, empty_cols = empty_cols)
+  list(add = add, result = result)
 }
 
 # ── OpenDocument (.ods / .fods) ───────────────────────────────────────────────

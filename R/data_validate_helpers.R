@@ -759,7 +759,10 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
 # header is. Returns NULL when the header is already row 1, else a one-line human
 # description of what sits above it, for the researcher to remove at source.
 .dv_spreadsheet_offset_header <- function(path, ext = tolower(tools::file_ext(path))) {
-  raw <- if (ext %in% c("ods", "fods")) {
+  # the first rows of the first sheet, as data_check read them
+  # (.read_sheet_head()), or else read here
+  raw <- .file_scan_get(path, 1L)
+  if (is.null(raw)) raw <- if (ext %in% c("ods", "fods")) {
     # readODS is in Suggests: without it an .ods simply skips this check (the
     # xml2-based style checks still run), rather than erroring.
     if (!requireNamespace("readODS", quietly = TRUE)) return(NULL)
@@ -856,7 +859,10 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
     sheet_names <- sheet_names[ord]
   }
 
+  # a large sheet was inspected while it was split into blocks for reading
+  # (.xlsx_split_sheets()); the others are inspected here
   sheets <- lapply(seq_along(sheet_files), function(j)
+    .file_facts_get(path, sheet_names[[j]]) %||%
     tryCatch(.xlsx_inspect_sheet(path, sheet_files[[j]], sheet_names[[j]], colored_styles),
              error = function(e) list(name = sheet_names[[j]], color_cells = 0L,
                                       merges = character(0), empty_rows = 0L,

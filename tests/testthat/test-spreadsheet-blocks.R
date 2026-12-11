@@ -304,7 +304,7 @@ test_that(".memory_limit reads a cgroup's limit (v2 and v1)", {
   expect_equal(.memory_reserve_bytes(), 0.75 * 1024^3)
 })
 
-test_that("an .xls file whose reading is stopped for memory is named in data_check's report", {
+test_that("a file whose reading is stopped for memory is named in data_check's report", {
   skip_if_not_installed("readxl")
   skip_if_not_installed("callr")
   skip_if_not_installed("ps")
@@ -321,7 +321,8 @@ test_that("an .xls file whose reading is stopped for memory is named in data_che
   expect_equal(nrow(ok$memory_stopped), 0)
   expect_true(any(grepl("datasets", ok$table$source_file)))
 
-  withr::local_options(metacheck.memory_reserve_gb = 1e6)
+  # every file read in a watched process, which leaves more than there is
+  withr::local_options(metacheck.memory_guard_mb = 0, metacheck.memory_reserve_gb = 1e6)
   # data_read_head gives NULL with a warning of the class
   d <- withr::local_tempdir()
   file.copy(xls, file.path(d, "datasets.xls"))
@@ -341,4 +342,84 @@ test_that("an .xls file whose reading is stopped for memory is named in data_che
   expect_true(any(grepl("could not be checked, because reading it was stopped before the computer ran out of memory",
                         mo$report, fixed = TRUE)))
   expect_true(any(grepl("datasets.xls: Reading datasets.xls was stopped", mo$report, fixed = TRUE)))
+})
+
+test_that(".memory_guard_needed: files from option metacheck.memory_guard_mb, not in a watched process", {
+  f <- withr::local_tempfile(fileext = ".csv")
+  writeBin(as.raw(rep(65, 2048)), f)
+  expect_false(.memory_guard_needed(f))
+  withr::local_options(metacheck.memory_guard_mb = 1 / 1024)   # 1 KB
+  expect_true(.memory_guard_needed(f))
+  withr::local_envvar(METACHECK_MEMORY_GUARDED = "1")
+  expect_false(.memory_guard_needed(f))
+})
+
+test_that("data_check gives the same result when every file is read in a watched process", {
+  skip_on_cran()
+  skip_if_not_installed("callr")
+  skip_if_not_installed("ps")
+  skip_if_not_installed("readxl")
+  skip_if_not_installed("openxlsx")
+  skip_if_not_installed("haven")
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  set.seed(8)
+  df <- data.frame(participant_id = 1:300, condition = sample(c("a", "b"), 300, TRUE),
+                   rt = round(rnorm(300, 600, 80)), age = sample(18:60, 300, TRUE))
+  write.csv(df, file.path(d, "data", "trials.csv"), row.names = FALSE)
+  openxlsx::write.xlsx(list(main = df, extra = df[1:50, ]), file.path(d, "data", "trials2.xlsx"))
+  haven::write_sav(df, file.path(d, "data", "trials3.sav"))
+  saveRDS(df, file.path(d, "data", "trials4.rds"))
+  ws <- new.env(); ws$scores <- df
+  save(list = "scores", envir = ws, file = file.path(d, "data", "trials5.RData"))
+  paper <- test_paper("x")
+  direct <- module_run(paper, "data_check", local_path = d, local_only = TRUE)
+  withr::local_options(metacheck.memory_guard_mb = 0)
+  watched <- module_run(paper, "data_check", local_path = d, local_only = TRUE)
+  expect_equal(nrow(watched$memory_stopped), 0)
+  expect_equal(watched$table, direct$table)
+  expect_equal(watched$previews, direct$previews)
+  expect_equal(watched$report, direct$report)
+})
+
+test_that("a large sheet is inspected while it is split, as .xlsx_inspect_sheet finds it", {
+  skip_if_not_installed("openxlsx")
+  skip_if_not_installed("zip")
+  wb <- openxlsx::createWorkbook()
+  openxlsx::addWorksheet(wb, "data")
+  set.seed(4)
+  x <- data.frame(id = 1:3000, score = round(rnorm(3000), 3), label = sample(letters, 3000, TRUE))
+  x$score[c(10, 11)] <- NA
+  openxlsx::writeData(wb, "data", x)
+  openxlsx::addStyle(wb, "data", openxlsx::createStyle(fgFill = "#FFFF00"), rows = 2990:3001, cols = 2)
+  openxlsx::mergeCells(wb, "data", cols = 5:6, rows = 2995)
+  openxlsx::writeData(wb, "data", "note", startCol = 5, startRow = 2995)
+  f <- file.path(withr::local_tempdir(), "colours.xlsx")
+  openxlsx::saveWorkbook(wb, f)
+  whole <- .dv_excel_inspect(f)
+  expect_null(.file_facts_get(f, "data"))
+  withr::local_options(metacheck.xlsx_max_sheet_mb = 0.02)
+  expect_false(is.null(attr(.xlsx_safe_path(f), "split")))
+  expect_equal(.file_facts_get(f, "data"), whole$sheets[[1]])
+  expect_equal(.dv_excel_inspect(f), whole)
+  expect_gt(whole$sheets[[1]]$color_cells, 0)
+  expect_length(whole$sheets[[1]]$merges, 1)
+})
+
+test_that("data_validate uses the first rows of a sheet that data_check read", {
+  skip_if_not_installed("readxl")
+  skip_if_not_installed("openxlsx")
+  f <- file.path(withr::local_tempdir(), "banner.xlsx")
+  df <- data.frame(id = 1:30, score = round(rnorm(30), 2), group = rep(c("a", "b"), 15))
+  wb <- openxlsx::createWorkbook()
+  openxlsx::addWorksheet(wb, "s")
+  openxlsx::writeData(wb, "s", "Study 1 results", startRow = 1)
+  openxlsx::writeData(wb, "s", df, startRow = 3)
+  openxlsx::saveWorkbook(wb, f)
+  fresh <- .dv_spreadsheet_offset_header(f)
+  expect_null(.file_scan_get(f, 1L))
+  data_read_head(f, n_rows = Inf)
+  expect_false(is.null(.file_scan_get(f, 1L)))
+  expect_equal(.dv_spreadsheet_offset_header(f), fresh)
 })

@@ -1,17 +1,37 @@
-# Reading a file that can only be read whole, with a stop before the computer
-# runs out of memory.
+# Reading a large file with a stop before the computer runs out of memory.
 #
-# Some formats can only be read whole: readxl reads an old binary .xls file
-# into memory at once (about 6 to 10 times its size). A 343 MB .xls takes
-# several GB, and on a server that runs other work (a language model, other
-# checks) the kernel then kills a process, which may not be the reader
-# (9 December 2026: a set of large spreadsheets took 19.6 GB and the run was
-# killed). Files of any size are still read: the reading runs in a separate R
-# process, the computer's free memory is watched while it runs, and the
-# process is stopped once less than .memory_reserve_bytes() is left free. The
-# caller then gets an error of class "metacheck_out_of_memory" that names the
-# file, the memory the reading had taken and the memory left, which the
-# checks report.
+# A reader can take many times a file's size: readxl reads an old binary .xls
+# whole (about 6 to 10 times its size), haven a whole .sav, readRDS() a whole
+# .rds (a compressed one many times its size). On a server that runs other
+# work (a language model, other checks) the kernel then kills a process, which
+# may not be the reader (9 December 2026: a set of large spreadsheets took
+# 19.6 GB and the run was killed). Files of any size are still read: a file of
+# .memory_guard_bytes() or more is read in a separate R process, the free
+# memory is watched while it runs, and the process is stopped once less than
+# .memory_reserve_bytes() is left free. The caller then gets an error of class
+# "metacheck_out_of_memory" that names the file, the memory the reading had
+# taken and the memory left, which the checks report. A smaller file is read
+# directly, as starting an R process takes about a second.
+
+# The size from which a file is read in a separate, watched R process
+# (.memory_guard_needed()), in bytes: option `metacheck.memory_guard_mb` (in
+# MB), 50 MB by default. Not a limit: every file is read.
+.memory_guard_bytes <- function() {
+  mb <- getOption("metacheck.memory_guard_mb", 50)
+  if (!is.numeric(mb) || length(mb) != 1 || is.na(mb)) mb <- 50
+  mb * 1024^2
+}
+
+# Whether this R process is one of .run_memory_guarded()'s: what it runs is
+# run directly, as the process is already watched.
+.in_memory_guard <- function() identical(Sys.getenv("METACHECK_MEMORY_GUARDED"), "1")
+
+# Whether `path` is read in a separate, watched R process: a file of
+# .memory_guard_bytes() or more, when not in one already.
+.memory_guard_needed <- function(path) {
+  length(path) == 1 && !is.na(path) && !.in_memory_guard() &&
+    isTRUE(file.size(path) >= .memory_guard_bytes())
+}
 
 # The memory that reading leaves free, in bytes: option
 # `metacheck.memory_reserve_gb` (in GB), or else 10% of the memory R may use
@@ -39,8 +59,8 @@
     lim <- .cgroup_read(g, c("memory.max", "memory.limit_in_bytes"))
     used <- .cgroup_read(g, c("memory.current", "memory.usage_in_bytes"))
     if (is.na(lim) || is.na(used) || lim >= 2^60) next
-    stat <- tryCatch(readLines(file.path(g, "memory.stat"), warn = FALSE),
-                     error = function(e) character(0))
+    stat <- if (file.exists(file.path(g, "memory.stat")))
+      tryCatch(readLines(file.path(g, "memory.stat"), warn = FALSE), error = function(e) character(0))
     inactive <- suppressWarnings(as.numeric(sub(".* ", "", grep("^(total_)?inactive_file ", stat,
                                                                 value = TRUE)[1])))
     free <- lim - used + (if (is.na(inactive)) 0 else inactive)
@@ -57,6 +77,7 @@
 # parents' (Linux; none elsewhere): cgroup v2 ("0::/path" in /proc/self/cgroup)
 # or v1 (the "memory" controller).
 .cgroup_dirs <- function() {
+  if (!file.exists("/proc/self/cgroup")) return(character(0))
   lines <- tryCatch(readLines("/proc/self/cgroup", warn = FALSE), error = function(e) character(0))
   if (!length(lines)) return(character(0))
   v1 <- grep("^[0-9]+:([^:]*,)?memory(,[^:]*)?:", lines, value = TRUE)
@@ -89,16 +110,47 @@
 }
 
 # Runs `fun(...)` with `args` in a separate R process and returns its value.
-# While it runs, the computer's free memory is checked every `interval`
-# seconds; when it falls below `reserve` bytes, the process is stopped and an
-# error of class "metacheck_out_of_memory" is raised, naming `what` (the file
-# read). An error in `fun` is raised as an error here. Without the callr or
-# ps package, `fun` is run in this process.
+# While it runs, the free memory is checked every `interval` seconds; when it
+# falls below `reserve` bytes, the process is stopped and an error of class
+# "metacheck_out_of_memory" is raised, naming `what` (the file read). An error
+# in `fun`, or the process ending without a value (a crash), is raised as an
+# error here, and its warnings are given here. `fun` runs with the
+# metacheck.* options of this session; with `metacheck = TRUE` metacheck is
+# loaded first (the source loaded with pkgload::load_all() when this session
+# uses it), so `fun` can call metacheck:::<function>. `fun` must refer to
+# what it uses with `::`, as it runs in an empty session. In one of these
+# processes already, or without the callr or ps package, `fun` is run
+# directly.
 .run_memory_guarded <- function(fun, args = list(), what = "the file",
-                                reserve = .memory_reserve_bytes(), interval = 0.2) {
-  if (!requireNamespace("callr", quietly = TRUE) || !requireNamespace("ps", quietly = TRUE))
+                                reserve = .memory_reserve_bytes(), interval = 0.2,
+                                metacheck = FALSE) {
+  if (.in_memory_guard() || !requireNamespace("callr", quietly = TRUE) ||
+      !requireNamespace("ps", quietly = TRUE))
     return(do.call(fun, args))
-  p <- callr::r_bg(fun, args = args, supervise = TRUE)
+  environment(fun) <- globalenv()
+  src <- if (metacheck && isNamespaceLoaded("pkgload") &&
+             isTRUE(tryCatch(pkgload::is_dev_package("metacheck"), error = function(e) FALSE)))
+    getNamespaceInfo("metacheck", "path") else ""
+  opts <- options()
+  opts <- opts[startsWith(names(opts), "metacheck.")]
+  child <- function(fun, args, opts, load, src) {
+    Sys.setenv(METACHECK_MEMORY_GUARDED = "1")
+    options(opts)
+    if (load) {
+      if (nzchar(src)) suppressMessages(pkgload::load_all(src, quiet = TRUE, helpers = FALSE,
+                                                          attach_testthat = FALSE))
+      else loadNamespace("metacheck")
+    }
+    warns <- character(0)
+    value <- withCallingHandlers(do.call(fun, args), warning = function(w) {
+      warns <<- c(warns, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+    list(value = value, warnings = warns)
+  }
+  p <- callr::r_bg(child, args = list(fun = fun, args = args, opts = opts,
+                                      load = metacheck, src = src),
+                   stdout = NULL, stderr = NULL, supervise = TRUE)
   on.exit(if (p$is_alive()) p$kill(), add = TRUE)
   peak <- 0
   repeat {
@@ -118,7 +170,9 @@
         call = NULL, file = what, used = peak, available = avail, reserve = reserve)))
     }
   }
-  p$get_result()
+  res <- p$get_result()
+  for (w in res$warnings) warning(w, call. = FALSE)
+  res$value
 }
 
 .gb <- function(bytes)

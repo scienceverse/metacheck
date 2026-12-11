@@ -2963,6 +2963,19 @@ txt_classify_content <- function(path) {
 # downloaded and this reader will never be reached.
 data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
+  # a large file is read in a separate process that is stopped before the
+  # computer runs out of memory (.run_memory_guarded())
+  if (.memory_guard_needed(path)) return(tryCatch(
+    .run_memory_guarded(function(path, n_rows, sheet) metacheck::data_read_head(path, n_rows, sheet),
+                        list(path = path, n_rows = n_rows, sheet = sheet),
+                        what = basename(path), metacheck = TRUE),
+    metacheck_out_of_memory = function(e) {
+      .warn_out_of_memory(e)   # reported by data_check
+      NULL
+    }, error = function(e) {
+      warning("Could not read ", basename(path), ": ", conditionMessage(e))
+      NULL
+    }))
   tryCatch({
     df <- switch(ext,
       csv = , txt = , tsv = , dat = , tab = , table = {
@@ -3131,6 +3144,8 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
            read(path, sheet = sheet, col_names = FALSE, n_max = .header_scan_rows,
                 col_types = text_types, .name_repair = "minimal")))),
          error = function(e) NULL)
+  # kept, so that data_validate's check of the header does not read them again
+  if (!is.null(raw)) .file_scan_put(path, sheet, raw)
   if (is.null(raw) || nrow(raw) < 2) return(df)
   raw_rows <- lapply(seq_len(nrow(raw)),
                      function(i) as.character(raw[i, , drop = TRUE]))
@@ -3362,10 +3377,16 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     sep = "\n"),
     deparse(path), if (is.finite(nmax)) nmax else "Inf", deparse(out_rds))
 
+  # in a separate process that is stopped before the computer runs out of
+  # memory (.run_memory_guarded()), whatever the file's size: restoring a
+  # workspace can crash R. (It was given 60 seconds, after which the file
+  # counted as unreadable.)
   tryCatch(
-    processx::run(rscript_path(), args = c("-e", script),
-                  error_on_status = FALSE, timeout = 60),
-    error = function(e) NULL)
+    .run_memory_guarded(function(script) {
+      eval(parse(text = script), envir = new.env())
+      TRUE
+    }, list(script = script), what = basename(path)),
+    error = function(e) if (inherits(e, "metacheck_out_of_memory")) stop(e))
 
   if (!file.exists(out_rds)) return(NULL)
   # The table as a plain data frame (see .plain_table()): as.data.frame() in
