@@ -468,7 +468,11 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     for (a in .repro_call_parts(e)) if (is.call(a)) walk(a)
   }
   for (e in ex) if (is.call(e)) walk(e)
-  unique(found[nzchar(found)])
+  # parse() turns escapes such as "\302[\200-\237]" into the bytes themselves, which
+  # need not be valid UTF-8 (a pattern for control characters in malariafwd's
+  # params.R); gsub() and basename() then stopped the module with "input string 2
+  # is invalid" (Lakens/medrxiv_metacheck#14). Such text names no file in a deposit.
+  unique(found[nzchar(found) & validUTF8(found)])
 }
 
 # The parts of a call, without empty arguments: x[1, ] has one, and using it stops
