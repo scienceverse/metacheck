@@ -92,25 +92,18 @@
 # While it runs, the computer's free memory is checked every `interval`
 # seconds; when it falls below `reserve` bytes, the process is stopped and an
 # error of class "metacheck_out_of_memory" is raised, naming `what` (the file
-# read). An error in `fun` is raised as an error here, and so is a run longer
-# than `timeout` seconds. Without the callr or ps package, `fun` is run in
-# this process.
+# read). An error in `fun` is raised as an error here. Without the callr or
+# ps package, `fun` is run in this process.
 .run_memory_guarded <- function(fun, args = list(), what = "the file",
-                                reserve = .memory_reserve_bytes(), interval = 0.2,
-                                timeout = Inf) {
+                                reserve = .memory_reserve_bytes(), interval = 0.2) {
   if (!requireNamespace("callr", quietly = TRUE) || !requireNamespace("ps", quietly = TRUE))
     return(do.call(fun, args))
   p <- callr::r_bg(fun, args = args, supervise = TRUE)
   on.exit(if (p$is_alive()) p$kill(), add = TRUE)
   peak <- 0
-  start <- Sys.time()
   repeat {
     p$wait(interval * 1000)
     if (!p$is_alive()) break
-    if (as.numeric(Sys.time() - start, units = "secs") > timeout) {
-      p$kill()
-      stop("Reading ", what, " took more than ", timeout, " seconds")
-    }
     used <- tryCatch(ps::ps_memory_info(p$as_ps_handle())[["rss"]], error = function(e) NA_real_)
     if (!is.na(used)) peak <- max(peak, used)
     avail <- .memory_available()

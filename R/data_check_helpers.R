@@ -2839,7 +2839,7 @@ txt_classify_content <- function(path) {
   ok <- tryCatch(isTRUE(.run_memory_guarded(function(p) {
     for (sh in readxl::excel_sheets(p)) readxl::read_excel(p, sheet = sh, n_max = 10)
     TRUE
-  }, list(p = path), what = basename(path), timeout = 120)),
+  }, list(p = path), what = basename(path))),
   error = function(e) if (inherits(e, "metacheck_out_of_memory")) e else FALSE)
   # (stopped for memory: remembered, so that it is not read again this session)
   assign(key, ok, envir = .xls_readable_cache)

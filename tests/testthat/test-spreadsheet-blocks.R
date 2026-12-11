@@ -276,8 +276,6 @@ test_that(".run_memory_guarded returns the value, passes on errors and stops bef
   expect_s3_class(err, "metacheck_out_of_memory")
   expect_match(conditionMessage(err), "Reading big.xls was stopped before the computer ran out of memory")
   expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 20)
-  expect_error(.run_memory_guarded(function() { Sys.sleep(30); 1 }, timeout = 1),
-               "took more than 1 seconds")
   withr::local_options(metacheck.memory_reserve_gb = 3)
   expect_equal(.memory_reserve_bytes(), 3 * 1024^3)
   withr::local_options(metacheck.memory_reserve_gb = NULL)
