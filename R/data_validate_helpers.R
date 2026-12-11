@@ -75,8 +75,7 @@ utils::globalVariables(".data")
     ids <- ids[!again]
   }
   n_items <- ncol(block)
-  ls <- careless::longstring(block)
-  iv <- careless::irv(block, na.rm = TRUE)
+  ls <- .longstring(block)
 
   # Straightlining: same answer for >= 80% of items (and at least 5 in a row).
   # Callers gate on .dv_careless_min_items, so n_items >= 5 here and the floor
@@ -84,6 +83,9 @@ utils::globalVariables(".data")
   straight_cut <- max(5L, ceiling(0.8 * n_items))
   flagged <- which(!is.na(ls) & ls >= straight_cut)
   if (length(flagged) == 0) return(NULL)
+  # (the IRV only of the respondents flagged: it is given for context)
+  iv <- rep(NA_real_, length(ls))
+  iv[flagged] <- careless::irv(block[flagged, , drop = FALSE], na.rm = TRUE)
   data.frame(
     scale        = paste0(prefix, " (", scale, ", ", n_items, " items)"),
     respondent   = as.character(ids[flagged]),
@@ -94,6 +96,23 @@ utils::globalVariables(".data")
     straight_cut = straight_cut,
     scale_range  = scale
   )
+}
+
+# The longest run of identical consecutive answers of each row of `block` (a
+# numeric data frame), as careless::longstring() gives it: a missing answer
+# ends a run and is a run of one. careless::longstring() runs rle() on each
+# row in turn, which took 20 seconds for 345,000 respondents; here the rows
+# are compared column by column, all at once.
+.longstring <- function(block) {
+  m <- as.matrix(block)
+  if (!nrow(m)) return(integer(0))
+  run <- best <- rep(1L, nrow(m))
+  for (j in seq_len(ncol(m))[-1]) {
+    same <- m[, j] == m[, j - 1]
+    run <- ifelse(!is.na(same) & same, run + 1L, 1L)
+    best <- pmax(best, run)
+  }
+  best
 }
 
 # Scope caveat for the careless section. Two limits have to be stated together,
