@@ -3752,6 +3752,17 @@ test_that(".repro_assigned_names finds text assigned to a variable (#568)", {
                                        'h = x + "w.csv"'), "Python"), c("d.csv", "e.csv"))
 })
 
+test_that("text that parse() turns into bytes that are not UTF-8 does not stop the path checks (medrxiv_metacheck#14)", {
+  # the pattern for control characters in malariafwd's R/params.R
+  code <- c('p <- "[\\001-\\037\\177]|\\302[\\200-\\237]"', 'f <- "d.csv"',
+            'g <- paste0(x, "\\302[\\200-\\237]")', 'h <- paste0(x, "site.csv")')
+  expect_equal(.repro_assigned_names(code), "d.csv")
+  expect_equal(.repro_built_names(code), "site.csv")
+  plan <- data.frame(file_name = "d.csv", current_path = "d.csv", target_path = "data/d.csv")
+  expect_no_error(rw <- repro_rewrite_paths(code, "R/params.R", plan))
+  expect_equal(rw$target, "data/d.csv")
+})
+
 test_that("repro_rewrite_paths follows a name in a variable and the folders in a path (#568)", {
   plan <- data.frame(file_name = c("NetworkFunction.R", "d.csv", "d.csv"),
                      current_path = c("top/NetworkFunction.R", "Data/test/d.csv", "Data/d.csv"),
