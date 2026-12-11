@@ -372,16 +372,84 @@ report_type <- function(report_type = NULL) {
 # text, in order, with no merging or filtering -- the raw material both
 # the generic pipeline (.report_merge_tables()/.report_group_table()) and
 # a per-module renderer (.report_module_bullets) start from.
+# Supports both standalone ```{=html} tables (D75) and legacy ```{r} chunks.
+.report_extract_html_table <- function(html_block) {
+  if (!grepl("<table\\b", html_block, perl = TRUE)) return(NULL)
+  doc <- tryCatch(
+    xml2::read_html(paste0(
+      '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>',
+      html_block,
+      "</body></html>"
+    )),
+    error = \(e) NULL
+  )
+  if (is.null(doc)) return(NULL)
+  tbl_node <- xml2::xml_find_first(doc, ".//table")
+  if (inherits(tbl_node, "xml_missing")) return(NULL)
+
+  escaped <- identical(xml2::xml_attr(tbl_node, "data-escape"), "1")
+  ths <- xml2::xml_find_all(tbl_node, ".//thead/tr/th")
+  col_names <- vapply(ths, xml2::xml_text, character(1L))
+  trs <- xml2::xml_find_all(tbl_node, ".//tbody/tr")
+  nr <- length(trs)
+  nc <- length(col_names)
+  if (nr == 0L || nc == 0L) return(NULL)
+
+  tds <- xml2::xml_find_all(tbl_node, ".//tbody/tr/td")
+  if (length(tds) != nr * nc) return(NULL)
+
+  na_attr <- xml2::xml_attr(tds, "data-na")
+  na_mask <- !is.na(na_attr) & na_attr == "1"
+
+  if (escaped) {
+    vals <- xml2::xml_text(tds)
+  } else {
+    has_elem <- xml2::xml_find_lgl(tds, "boolean(*)")
+    vals <- character(length(tds))
+    plain_idx <- which(!has_elem & !na_mask)
+    if (length(plain_idx)) {
+      vals[plain_idx] <- xml2::xml_text(tds[plain_idx])
+    }
+    elem_idx <- which(has_elem & !na_mask)
+    for (idx in elem_idx) {
+      kids <- xml2::xml_contents(tds[[idx]])
+      parts <- vapply(kids, function(ch) {
+        if (xml2::xml_type(ch) == "text") {
+          xml2::xml_text(ch)
+        } else {
+          gsub("<br\\s*/?>", "<br>", as.character(ch), perl = TRUE)
+        }
+      }, character(1L))
+      vals[[idx]] <- paste(parts, collapse = "")
+    }
+  }
+  vals[na_mask] <- NA_character_
+
+  mat <- matrix(vals, nrow = nr, ncol = nc, byrow = TRUE)
+  cols <- lapply(seq_len(nc), function(j) mat[, j])
+  structure(cols, names = col_names, row.names = .set_row_names(nr),
+            class = "data.frame")
+}
+
 .report_extract_tables <- function(report) {
-  chunk_pattern <- "(?s)```\\{r\\}.*?# table data -+\\s*\\n(table <- .*?)\\n\\n# display table.*?```"
+  html_pat <- "(?s)```\\{=html\\}\\n(.*?)\\n```"
+  r_pat <- "(?s)```\\{r\\}.*?# table data -+\\s*\\n(table <- .*?)\\n\\n# display table.*?```"
+  both_pat <- paste0("(?:", html_pat, "|", r_pat, ")")
+
   tbls <- unlist(lapply(report, \(chunk) {
-    m <- gregexpr(chunk_pattern, chunk, perl = TRUE)
-    codes <- regmatches(chunk, m)[[1]]
-    if (length(codes) == 0) return(NULL)
+    if (!is.character(chunk) || !nzchar(chunk)) return(NULL)
+    m <- gregexpr(both_pat, chunk, perl = TRUE)
+    codes <- regmatches(chunk, m)[[1L]]
+    if (length(codes) == 0L) return(NULL)
 
     lapply(codes, \(code) {
-      table_code <- sub(chunk_pattern, "\\1", code, perl = TRUE)
-      tryCatch(eval(parse(text = table_code)), error = \(e) NULL)
+      if (startsWith(code, "```{=html}")) {
+        inner <- sub(html_pat, "\\1", code, perl = TRUE)
+        .report_extract_html_table(inner)
+      } else {
+        table_code <- sub(r_pat, "\\1", code, perl = TRUE)
+        tryCatch(eval(parse(text = table_code)), error = \(e) NULL)
+      }
     })
   }), recursive = FALSE)
   Filter(\(t) is.data.frame(t) && nrow(t) > 0, tbls)
@@ -430,9 +498,16 @@ report_type <- function(report_type = NULL) {
   # <strong>, with the original text HTML-escaped first so a literal "<"/
   # "&" in captured stdout/stderr (e.g. "x < y") cannot be mistaken for a
   # tag.
-  body <- .stat_html_escape(body)
-  body <- gsub("(?s)````\\n(.*?)\\n````", "<pre>\\1</pre>", body, perl = TRUE)
-  body <- gsub("\\*\\*([^*]+)\\*\\*", "<strong>\\1</strong>", body)
+  if (grepl('<pre class="repro-output">', body, fixed = TRUE)) {
+    # Already HTML-escaped inside <pre class="repro-output">...</pre> by
+    # .repro_output_pre() (D62); only convert the surrounding **label** headers.
+    body <- gsub('<pre class="repro-output">', "<pre>", body, fixed = TRUE)
+    body <- gsub("\\*\\*([^*]+)\\*\\*", "<strong>\\1</strong>", body)
+  } else {
+    body <- .stat_html_escape(body)
+    body <- gsub("(?s)````\\n(.*?)\\n````", "<pre>\\1</pre>", body, perl = TRUE)
+    body <- gsub("\\*\\*([^*]+)\\*\\*", "<strong>\\1</strong>", body)
+  }
 
   list(
     title = title,
@@ -1003,10 +1078,10 @@ report_type <- function(report_type = NULL) {
 #' @param table the data frame to show in a table, or a vector for a list
 #' @param colwidths set column widths as a vector of px (number > 1) or percent (numbers <= 1)
 #' @param maxrows if the table has more rows than this, paginate
-#' @param escape whether or not to escape the DT (necessary if using raw html)
+#' @param escape whether or not to escape HTML special characters in table cells and headers
 #' @param column which quarto column to show tables in
 #'
-#' @returns the markdown R chunk to create this table
+#' @returns a raw HTML markdown block (` ```{=html} `) rendering this table without R execution
 #' @export
 #'
 #' @examples
@@ -1047,37 +1122,300 @@ scroll_table <- function(table,
     }
   }
 
-  tbl_code <- paste(deparse(table), collapse = "\n")
-
-  column_loc <- ""
-  if (column != "body") {
-    column_loc <- paste0("#| column: ", column)
-  }
-
-  colwidths_code <- paste(deparse(colwidths), collapse = "\n")
-
-  # generate markdown to create the table
-  md <- sprintf(
-    "
-```{r}
-#| echo: false
-%s
-
-# table data --------------------------------------
-table <- %s
-
-# display table -----------------------------------
-metacheck::report_table(table, %s, %s, %s)
-```
-", column_loc,
-    tbl_code,
-    colwidths_code,
-    maxrows,
-    ifelse(isTRUE(escape), "TRUE", "FALSE")
+  html <- .report_table_html(
+    table,
+    colwidths = colwidths,
+    maxrows = maxrows,
+    escape = escape,
+    column = column
   )
+
+  md <- paste0("\n```{=html}\n", html, "\n```\n")
   if (!is.null(limited$note)) md <- paste0(md, "\n", limited$note, "\n")
 
   return(md)
+}
+
+# ---- Standalone HTML tables for reports without R chunks (D75) --------------
+
+.report_html_escape_text <- function(x) {
+  x <- gsub("&", "&amp;", x, fixed = TRUE)
+  x <- gsub("<", "&lt;", x, fixed = TRUE)
+  x <- gsub(">", "&gt;", x, fixed = TRUE)
+  gsub("`", "&#96;", x, fixed = TRUE)
+}
+
+.report_html_escape_attr <- function(x) {
+  x <- .report_html_escape_text(x)
+  gsub('"', "&quot;", x, fixed = TRUE)
+}
+
+# Allow only safe inline formatting HTML tags inside escape = FALSE table cells
+# and headers; escape any other `<` (including `<script>`, `</table>`, `<tr`,
+# `<haven_labelled>`, and bare math like `p<alpha` or `x<y`) plus all backticks
+# (`&#96;`). Keeps links/spans/<br>/<wbr> intact while preventing XSS, table
+# breakout, libxml2 cell-count loss, and knitr R-chunk/inline-R injection.
+.report_safe_inline_re <- paste0(
+  "(?i)<(?!(?:/?(?:a|abbr|b|br|code|del|em|i|ins|kbd|mark|s|small|span|",
+  "strong|sub|sup|u|wbr)(?:\\s[^<>]*|\\s*/?)>))"
+)
+
+.report_sanitize_table_html <- function(x) {
+  x <- gsub(.report_safe_inline_re, "&lt;", x, perl = TRUE)
+  gsub("`", "&#96;", x, fixed = TRUE)
+}
+
+.report_table_colgroup <- function(n_cols, colwidths = "auto") {
+  if (length(colwidths) == 1L && identical(colwidths, "auto")) return("")
+  cols <- vapply(seq_len(n_cols), function(i) {
+    x <- if (i <= length(colwidths)) colwidths[[i]] else NA
+    if (is.na(x)) return("<col/>")
+    if (is.numeric(x)) {
+      w <- if (x > 1) paste0(x, "px") else paste0(x * 100, "%")
+    } else {
+      w <- .report_html_escape_attr(as.character(x))
+    }
+    sprintf('<col style="width:%s"/>', w)
+  }, character(1L))
+  paste0("<colgroup>", paste(cols, collapse = ""), "</colgroup>")
+}
+
+.report_table_length_menu <- function(page_length) {
+  pl <- as.numeric(page_length)
+  lengths <- sort(unique(c(pl, 10, 25, 50)))
+  vals <- c(lengths, -1)
+  labels <- c(
+    vapply(lengths, function(n) {
+      if (isTRUE(all.equal(n, round(n)))) as.character(as.integer(round(n))) else as.character(n)
+    }, character(1L)),
+    "All"
+  )
+  opts <- vapply(seq_along(vals), function(i) {
+    sel <- if (vals[[i]] == pl) " selected" else ""
+    sprintf('<option value="%s"%s>%s</option>', vals[[i]], sel, .report_html_escape_text(labels[[i]]))
+  }, character(1L))
+  paste0(
+    '<label class="dt-length">Show <select aria-label="rows per page">',
+    paste(opts, collapse = ""),
+    "</select> rows</label>"
+  )
+}
+
+.report_table_html <- function(table, colwidths = "auto", maxrows = 2,
+                               escape = FALSE, column = "body") {
+  nr <- nrow(table)
+  nc <- ncol(table)
+  esc <- isTRUE(escape)
+
+  col_names <- names(table)
+  if (is.null(col_names)) col_names <- rep("", nc)
+  # Strip any line breaks in column names so untrusted headers can never break
+  # out of the ```{=html} raw block and inject executable ```{r} chunks (D75).
+  col_names <- gsub("\r\n|\r|\n", " ", col_names, perl = TRUE)
+  numeric_cols <- vapply(seq_len(nc), function(j) {
+    v <- table[[j]]
+    is.numeric(v) && !is.logical(v) && !inherits(v, c("Date", "POSIXt"))
+  }, logical(1L))
+
+  hdr_labels <- if (esc) {
+    .report_html_escape_text(col_names)
+  } else {
+    .report_sanitize_table_html(gsub("_", "_<wbr>", col_names, fixed = TRUE))
+  }
+  hdr_cells <- vapply(seq_len(nc), function(j) {
+    cls <- if (numeric_cols[[j]]) ' class="dt-right"' else ""
+    paste0("<th", cls, ">", hdr_labels[[j]], "</th>")
+  }, character(1L))
+  header_html <- paste(hdr_cells, collapse = "")
+  colgroup <- .report_table_colgroup(nc, colwidths)
+
+  cell_cols <- lapply(seq_len(nc), function(j) {
+    v <- table[[j]]
+    na_mask <- if (is.list(v)) vapply(v, is.null, logical(1L)) else is.na(v)
+    txt <- if (is.list(v)) {
+      vapply(v, function(el) {
+        if (is.null(el) || !length(el)) "" else paste(as.character(el), collapse = ", ")
+      }, character(1L))
+    } else {
+      as.character(v)
+    }
+    txt[na_mask] <- ""
+    if (esc) {
+      txt <- .report_html_escape_text(txt)
+      txt <- gsub("\r\n|\r|\n", "<br>", txt, perl = TRUE)
+    } else {
+      txt <- gsub("\r\n|\r|\n", "<br>", txt, perl = TRUE)
+      txt <- .report_sanitize_table_html(txt)
+    }
+    cls <- if (numeric_cols[[j]]) ' class="dt-right"' else ""
+    na_attr <- ifelse(na_mask, ' data-na="1"', "")
+    paste0("<td", cls, na_attr, ">", txt, "</td>")
+  })
+  row_inners <- if (nr > 0L) do.call(paste0, cell_cols) else character(0)
+  esc_attr <- if (esc) ' data-escape="1"' else ""
+
+  parity <- rep_len(c("odd", "even"), nr)
+  rows_html <- if (nr > 0L) {
+    paste0('<tr class="', parity, '">', row_inners, "</tr>", collapse = "")
+  } else ""
+
+  paged <- nr > maxrows
+  wrap_cls <- if (!identical(column, "body")) {
+    paste0("datatables column-", .report_html_escape_attr(column))
+  } else {
+    "datatables"
+  }
+  attrs <- if (paged) sprintf(' data-page-length="%d"', as.integer(maxrows)) else ""
+  pager <- if (paged) {
+    paste0(
+      '<div class="dt-top">',
+      .report_table_length_menu(maxrows),
+      '<nav class="dt-paging" aria-label="pages"></nav></div>'
+    )
+  } else ""
+
+  html <- paste0(
+    '<div class="', wrap_cls, '"', attrs, ">",
+    pager,
+    '<div class="dt-scroll"><table class="dataTable display"', esc_attr, ">",
+    colgroup, "<thead><tr>", header_html, "</tr></thead>",
+    "<tbody>", rows_html, "</tbody></table></div></div>"
+  )
+  # Final invariant: zero raw newlines may survive inside the ```{=html} block.
+  gsub("[\r\n]+", " ", html, perl = TRUE)
+}
+
+# Convert interactive `<div class="datatables">` HTML blocks (from
+# scroll_table()) into static CSS-only `<div class="dt-static-wrap">` tables
+# at render time for simple/simple_brief/checklist reports (D75 + D132).
+.report_datatables_to_static_one <- function(html) {
+  open_m <- regexec('<div class="datatables([^"]*)"(?: data-page-length="([0-9]+)")?>', html, perl = TRUE)
+  caps <- regmatches(html, open_m)[[1L]]
+  if (!length(caps)) return(html)
+  extra_cls <- caps[[2L]]
+  page_len <- if (length(caps) >= 3L && nzchar(caps[[3L]])) as.integer(caps[[3L]]) else NA_integer_
+
+  tbl_m <- regexpr("(?s)<table class=\"dataTable display\".*?</table>", html, perl = TRUE)
+  if (tbl_m[[1L]] < 0L) return(html)
+  tbl <- regmatches(html, tbl_m)
+  tbl <- sub('<table class="dataTable display"', '<table class="dt-static"', tbl, fixed = TRUE)
+  tbl <- gsub('<tr class="(?:odd|even)">', "<tr>", tbl, perl = TRUE)
+
+  if (!is.na(page_len)) {
+    height <- sprintf("%.0fem", (page_len + 1) * 2.5)
+    tbl <- sprintf('<div class="dt-static-scroll" style="max-height:%s;overflow:auto;">%s</div>',
+                   height, tbl)
+  }
+  paste0('<div class="dt-static-wrap', extra_cls, '">', tbl, "</div>")
+}
+
+.report_html_tables_static <- function(text) {
+  if (!is.character(text) || !length(text)) return(text)
+  pat <- "(?s)```\\{=html\\}\\n(<div class=\"datatables.*?)\\n```"
+  vapply(text, function(x) {
+    if (is.na(x) || !grepl('class="datatables', x, fixed = TRUE)) return(x)
+    m <- gregexpr(pat, x, perl = TRUE)
+    hits <- regmatches(x, m)[[1L]]
+    if (!length(hits)) return(x)
+    repls <- vapply(hits, function(h) {
+      inner <- sub(pat, "\\1", h, perl = TRUE)
+      paste0("```{=html}\n", .report_datatables_to_static_one(inner), "\n```")
+    }, character(1L))
+    regmatches(x, m) <- list(repls)
+    x
+  }, character(1L), USE.NAMES = FALSE)
+}
+
+# Lightweight CSS + client-side pagination script appended once to interactive
+# reports that contain standalone HTML tables (D75). Zero R / DT / jQuery deps.
+.report_datatables_assets <- function() {
+  paste0(
+    "```{=html}\n",
+    "<style>\n",
+    ".datatables { margin: 0.5em 0; max-width: 100%; }\n",
+    ".datatables .dt-scroll { overflow-x: auto; }\n",
+    "table.dataTable { width: 100%; border-collapse: collapse; border: 1px solid #d8dee2; }\n",
+    "table.dataTable th, table.dataTable td { padding: 0.35em 0.6em; border: 1px solid #d8dee2; vertical-align: top; text-align: left; }\n",
+    "table.dataTable .dt-right { text-align: right; }\n",
+    "table.dataTable tr.odd { background-color: #ffffff; }\n",
+    "table.dataTable tr.even { background-color: #f6f7f7; }\n",
+    ".quarto-dark table.dataTable, .quarto-dark table.dataTable th, .quarto-dark table.dataTable td { border-color: #555; }\n",
+    ".quarto-dark table.dataTable tr.odd { background-color: #222; }\n",
+    ".quarto-dark table.dataTable tr.even { background-color: #333; }\n",
+    ".dt-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5em; margin: 0.25em 0; }\n",
+    ".dt-length select { margin: 0 0.3em; }\n",
+    ".dt-paging button { background: transparent; color: inherit; border: 1px solid transparent; border-radius: 0.2em; padding: 0.1em 0.55em; margin: 0 0.1em; cursor: pointer; font: inherit; font-size: 0.875em; }\n",
+    ".dt-paging button.current { border-color: #999; background: rgba(128,128,128,0.15); }\n",
+    ".dt-paging button:disabled { opacity: 0.45; cursor: default; }\n",
+    ".dt-paging .ellipsis { padding: 0 0.3em; opacity: 0.6; }\n",
+    "@media print { .dt-top { display: none; } }\n",
+    "</style>\n",
+    "<script>\n",
+    "(function () {\n",
+    '  "use strict";\n',
+    "  function pageButton(label, page, current, disabled) {\n",
+    '    var b = document.createElement("button");\n',
+    '    b.type = "button";\n',
+    "    b.textContent = label;\n",
+    "    b.dataset.page = String(page);\n",
+    '    if (page === current && /^\\d+$/.test(label)) b.className = "current";\n',
+    "    if (disabled) b.disabled = true;\n",
+    "    return b;\n",
+    "  }\n",
+    "  function pageList(current, pages) {\n",
+    "    if (pages <= 7) { var all = []; for (var i = 0; i < pages; i++) all.push(i); return all; }\n",
+    "    if (current < 4) return [0, 1, 2, 3, 4, -1, pages - 1];\n",
+    "    if (current > pages - 5) return [0, -1, pages - 5, pages - 4, pages - 3, pages - 2, pages - 1];\n",
+    "    return [0, -1, current - 1, current, current + 1, -1, pages - 1];\n",
+    "  }\n",
+    "  function setupTable(wrap) {\n",
+    '    var size = parseInt(wrap.getAttribute("data-page-length"), 10);\n',
+    '    var rows = wrap.querySelectorAll("tbody > tr");\n',
+    '    var nav = wrap.querySelector(".dt-paging");\n',
+    '    var menu = wrap.querySelector(".dt-length select");\n',
+    "    if (!size || size < 1 || !nav || rows.length <= size) return;\n",
+    "    var pages = Math.ceil(rows.length / size);\n",
+    "    function show(page) {\n",
+    "      for (var i = 0; i < rows.length; i++) {\n",
+    '        rows[i].style.display = (i >= page * size && i < (page + 1) * size) ? "" : "none";\n',
+    "      }\n",
+    '      nav.textContent = "";\n',
+    '      nav.appendChild(pageButton("Previous", page - 1, page, page === 0));\n',
+    "      pageList(page, pages).forEach(function (p) {\n",
+    "        if (p < 0) {\n",
+    '          var s = document.createElement("span");\n',
+    '          s.className = "ellipsis";\n',
+    '          s.textContent = "\\u2026";\n',
+    "          nav.appendChild(s);\n",
+    "        } else {\n",
+    "          nav.appendChild(pageButton(String(p + 1), p, page, false));\n",
+    "        }\n",
+    "      });\n",
+    '      nav.appendChild(pageButton("Next", page + 1, page, page === pages - 1));\n',
+    "    }\n",
+    '    nav.addEventListener("click", function (e) {\n',
+    "      var t = e.target;\n",
+    '      if (t && t.tagName === "BUTTON" && !t.disabled) show(parseInt(t.dataset.page, 10));\n',
+    "    });\n",
+    "    if (menu) {\n",
+    '      menu.addEventListener("change", function () {\n',
+    "        var n = parseInt(menu.value, 10);\n",
+    "        size = n < 1 ? rows.length : n;\n",
+    "        pages = Math.max(1, Math.ceil(rows.length / size));\n",
+    "        show(0);\n",
+    "      });\n",
+    "    }\n",
+    "    show(0);\n",
+    "  }\n",
+    "  function init() {\n",
+    '    document.querySelectorAll(".datatables[data-page-length]").forEach(setupTable);\n',
+    "  }\n",
+    '  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);\n',
+    "  else init();\n",
+    "})();\n",
+    "</script>\n",
+    "```"
+  )
 }
 
 #' Display a Table in a Report
@@ -1271,17 +1609,11 @@ report_table <- function(table, colwidths = "auto", maxrows = 2, escape = FALSE)
 #'
 #' A helper function for making module reports.
 #'
-#' When [report_type()] is `"simple"` or `"simple_brief"`, this renders as a
-#' plain fenced div with the title as a real bold line of text, not a Quarto
-#' callout: Quarto's
-#' `title`/`collapse` fenced-div attributes are Quarto-specific -- plain
-#' Pandoc (what [report()]'s simple-mode render uses, see its own docs)
-#' passes an unrecognised attribute straight through as a literal (invisible)
-#' HTML attribute rather than rendering it as content, and
-#' expanding/collapsing needs Bootstrap's collapse JavaScript, which a simple
-#' report never includes. The content is always shown inline, uncollapsed.
-#' In a `"checklist"` report it is a `<details>` box instead, which folds
-#' without JavaScript.
+#' Always emits a canonical Quarto callout fenced div (`::: {.callout-...}`),
+#' independent of [report_type()]. Static (`"simple"`, `"simple_brief"`) and
+#' `"checklist"` reports rewrite callouts at render time (plain bold-headed
+#' fenced divs or `<details>` boxes, respectively) so a single module run can
+#' be rendered in every report format without re-running the module.
 #'
 #' @param text The text to put in the collapsible section; vectors will be collapse with line breaks between (e.g., into paragraphs)
 #' @param title The title of the collapse header
@@ -1299,16 +1631,6 @@ collapse_section <- function(text, title = "Learn More",
                              collapse = TRUE) {
   callout <- match.arg(callout)
   body <- paste0(text, collapse = "\n\n")
-
-  if (report_type() == "checklist") {
-    fmt <- '<details><summary>%s</summary>\n\n%s\n\n</details>\n'
-    return(sprintf(fmt, title, body))
-  }
-
-  if (.report_is_static(report_type())) {
-    fmt <- '::: {.callout-%s}\n\n**%s**\n\n%s\n\n:::\n'
-    return(sprintf(fmt, callout, title, body))
-  }
 
   fmt <- '::: {.callout-%s title="%s" collapse="%s"}\n\n%s\n\n:::\n'
   sprintf(
@@ -1487,4 +1809,293 @@ format_ref <- function(bib) {
 
   # tidy up
   gsub("\\n|<p>|</p>", " ", formatted) |> trimws()
+}
+
+# ---- Render-time markdown & brief-summary transforms (D128, D132) -----------
+# Modules emit canonical, report_type()-independent Quarto markdown (callouts,
+# `.panel-tabset` divs, full summary sentences). Renderers transform callouts
+# and tabsets for static/checklist output and drop non-actionable summary lines
+# for brief reports, so one module run can be rendered in every report format.
+
+.report_callout_types <- c("note", "tip", "warning", "important", "caution")
+
+.report_split_lines <- function(text) {
+  if (!nzchar(text)) return("")
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
+  if (endsWith(text, "\n")) lines <- c(lines, "")
+  lines
+}
+
+.report_fence_step <- function(line, fence) {
+  m <- regexpr("^ {0,3}(`{3,}|~{3,})", line, perl = TRUE)
+  if (is.null(fence)) {
+    if (m[[1L]] > 0L) {
+      run <- sub("^ {0,3}(`{3,}|~{3,}).*$", "\\1", line, perl = TRUE)
+      return(list(is_code = TRUE, fence = run))
+    }
+    return(list(is_code = FALSE, fence = NULL))
+  }
+  if (m[[1L]] > 0L && grepl("^ {0,3}(`{3,}|~{3,})\\s*$", line, perl = TRUE)) {
+    run <- sub("^ {0,3}(`{3,}|~{3,})\\s*$", "\\1", line, perl = TRUE)
+    if (substr(run, 1L, 1L) == substr(fence, 1L, 1L) &&
+        nchar(run) >= nchar(fence)) {
+      return(list(is_code = TRUE, fence = NULL))
+    }
+  }
+  list(is_code = TRUE, fence = fence)
+}
+
+.report_parse_attrs <- function(text) {
+  attrs <- list(id = NULL, classes = character(0), kv = list())
+  pat <- '#[^\\s}#.]+|\\.[^\\s}#.=]+|[A-Za-z0-9_:-]+=(?:"[^"]*"|\'[^\']*\'|[^\\s}]+)'
+  m <- gregexpr(pat, text, perl = TRUE)
+  toks <- regmatches(text, m)[[1L]]
+  for (tok in toks) {
+    ch <- substr(tok, 1L, 1L)
+    if (ch == "#") {
+      attrs$id <- substring(tok, 2L)
+    } else if (ch == ".") {
+      attrs$classes <- c(attrs$classes, substring(tok, 2L))
+    } else {
+      eq <- regexpr("=", tok, fixed = TRUE)[[1L]]
+      if (eq > 1L) {
+        k <- substr(tok, 1L, eq - 1L)
+        v <- substring(tok, eq + 1L)
+        if (nchar(v) >= 2L &&
+            ((startsWith(v, '"') && endsWith(v, '"')) ||
+             (startsWith(v, "'") && endsWith(v, "'")))) {
+          v <- substr(v, 2L, nchar(v) - 1L)
+        }
+        attrs$kv[[k]] <- v
+      }
+    }
+  }
+  attrs
+}
+
+.report_attr_text <- function(attrs) {
+  parts <- character(0)
+  if (!is.null(attrs$id) && nzchar(attrs$id)) {
+    parts <- c(parts, paste0("#", attrs$id))
+  }
+  if (length(attrs$classes)) {
+    parts <- c(parts, paste0(".", attrs$classes))
+  }
+  if (length(attrs$kv)) {
+    kv_parts <- vapply(names(attrs$kv), function(k) {
+      sprintf('%s="%s"', k, attrs$kv[[k]])
+    }, character(1L))
+    parts <- c(parts, kv_parts)
+  }
+  paste0("{", paste(parts, collapse = " "), "}")
+}
+
+.report_callout_type <- function(attrs) {
+  for (cl in attrs$classes) {
+    if (startsWith(cl, "callout-")) {
+      kind <- substring(cl, 9L)
+      if (kind %in% .report_callout_types) return(kind)
+    }
+  }
+  NULL
+}
+
+.report_parse_divs <- function(text) {
+  make_node <- function(attrs = NULL) {
+    e <- new.env(parent = emptyenv())
+    e$is_div <- !is.null(attrs)
+    e$attrs <- attrs
+    e$children <- list()
+    e
+  }
+  root <- make_node()
+  stack <- list()
+  fence <- NULL
+  lines <- .report_split_lines(text)
+  open_pat <- "^ {0,3}(:{3,})\\s*(?:\\{([^{}]*)\\}|([^\\s{}:]+))\\s*:*\\s*$"
+  close_pat <- "^ {0,3}(:{3,})\\s*$"
+
+  for (line in lines) {
+    target <- if (length(stack)) stack[[length(stack)]] else root
+    step <- .report_fence_step(line, fence)
+    fence <- step$fence
+    if (step$is_code) {
+      target$children[[length(target$children) + 1L]] <- line
+      next
+    }
+    if (length(stack) && grepl(close_pat, line, perl = TRUE)) {
+      stack <- stack[-length(stack)]
+      next
+    }
+    if (grepl(open_pat, line, perl = TRUE)) {
+      has_braces <- grepl("^ {0,3}:{3,}\\s*\\{", line, perl = TRUE)
+      attrs <- if (has_braces) {
+        inner <- sub("^ {0,3}:{3,}\\s*\\{([^{}]*)\\}\\s*:*\\s*$", "\\1", line, perl = TRUE)
+        .report_parse_attrs(inner)
+      } else {
+        cls <- sub("^ {0,3}:{3,}\\s*([^\\s{}:]+)\\s*:*\\s*$", "\\1", line, perl = TRUE)
+        list(id = NULL, classes = cls, kv = list())
+      }
+      div <- make_node(attrs)
+      target$children[[length(target$children) + 1L]] <- div
+      stack[[length(stack) + 1L]] <- div
+      next
+    }
+    target$children[[length(target$children) + 1L]] <- line
+  }
+  root$children
+}
+
+.report_split_tabs <- function(nodes) {
+  n <- length(nodes)
+  h_level <- integer(n)
+  h_label <- character(n)
+  fence <- NULL
+  for (i in seq_len(n)) {
+    node <- nodes[[i]]
+    if (is.environment(node)) next
+    step <- .report_fence_step(node, fence)
+    fence <- step$fence
+    if (!step$is_code && grepl("^ {0,3}#{1,6}(\\s+.*)?$", node, perl = TRUE)) {
+      hashes <- sub("^ {0,3}(#{1,6}).*$", "\\1", node, perl = TRUE)
+      rest <- sub("^ {0,3}#{1,6}\\s*", "", node, perl = TRUE)
+      rest <- sub("\\s*\\{[^{}]*\\}\\s*$", "", rest, perl = TRUE)
+      h_level[[i]] <- nchar(hashes)
+      h_label[[i]] <- trimws(rest)
+    }
+  }
+  pos <- which(h_level > 0L)
+  if (!length(pos)) return(list(pre = nodes, tabs = list()))
+  min_lvl <- min(h_level[pos])
+  pre <- list()
+  tabs <- list()
+  for (i in seq_len(n)) {
+    if (h_level[[i]] == min_lvl) {
+      tabs[[length(tabs) + 1L]] <- list(label = h_label[[i]], body = list())
+    } else if (length(tabs)) {
+      k <- length(tabs)
+      tabs[[k]]$body[[length(tabs[[k]]$body) + 1L]] <- nodes[[i]]
+    } else {
+      pre[[length(pre) + 1L]] <- nodes[[i]]
+    }
+  }
+  list(pre = pre, tabs = tabs)
+}
+
+.report_emit_static_md <- function(nodes) {
+  out <- character(0)
+  for (node in nodes) {
+    if (!is.environment(node)) {
+      out <- c(out, node)
+      next
+    }
+    attrs <- node$attrs
+    callout <- .report_callout_type(attrs)
+    if (!is.null(callout)) {
+      title <- attrs$kv[["title"]]
+      plain <- list(id = attrs$id, classes = attrs$classes, kv = list())
+      head <- if (!is.null(title) && nzchar(title)) c("", paste0("**", title, "**")) else character(0)
+      out <- c(out, "", paste0("::: ", .report_attr_text(plain)), head, "",
+               .report_emit_static_md(node$children), "", ":::", "")
+    } else if ("panel-tabset" %in% attrs$classes) {
+      sp <- .report_split_tabs(node$children)
+      out <- c(out, .report_emit_static_md(sp$pre))
+      for (tab in sp$tabs) {
+        out <- c(out, "", paste0("##### ", tab$label), "",
+                 .report_emit_static_md(tab$body))
+      }
+    } else {
+      out <- c(out, "", paste0("::: ", .report_attr_text(attrs)), "",
+               .report_emit_static_md(node$children), "", ":::", "")
+    }
+  }
+  out
+}
+
+# Rewrite Quarto callouts and `.panel-tabset` fenced divs for static reports
+# ("simple", "simple_brief") at render time (D132).
+.report_static_markdown <- function(text) {
+  if (!is.character(text) || !length(text)) return(text)
+  vapply(text, function(x) {
+    if (is.na(x) || !grepl(":::", x, fixed = TRUE)) return(x)
+    had_lead_nl <- startsWith(x, "\n")
+    had_trail_nl <- endsWith(x, "\n")
+    res <- paste(.report_emit_static_md(.report_parse_divs(x)), collapse = "\n")
+    res <- gsub("\n{3,}", "\n\n", res, perl = TRUE)
+    if (!had_lead_nl) res <- sub("^\n+", "", res, perl = TRUE)
+    if (!had_trail_nl) res <- sub("\n+$", "", res, perl = TRUE)
+    else if (!endsWith(res, "\n")) res <- paste0(res, "\n")
+    else res <- sub("\n{2,}$", "\n", res, perl = TRUE)
+    res
+  }, character(1L), USE.NAMES = FALSE)
+}
+
+.report_emit_fold_md <- function(nodes) {
+  out <- character(0)
+  for (node in nodes) {
+    if (!is.environment(node)) {
+      out <- c(out, node)
+      next
+    }
+    attrs <- node$attrs
+    callout <- .report_callout_type(attrs)
+    title <- attrs$kv[["title"]]
+    if (!is.null(callout) && !is.null(title) && nzchar(title)) {
+      out <- c(out, sprintf("<details><summary>%s</summary>", .report_html_escape_text(title)),
+               .report_emit_fold_md(node$children), "</details>")
+    } else if (!is.null(callout)) {
+      plain <- list(id = attrs$id, classes = attrs$classes, kv = list())
+      out <- c(out, paste0("::: ", .report_attr_text(plain)),
+               .report_emit_fold_md(node$children), ":::")
+    } else if ("panel-tabset" %in% attrs$classes) {
+      sp <- .report_split_tabs(node$children)
+      out <- c(out, .report_emit_fold_md(sp$pre))
+      for (tab in sp$tabs) {
+        out <- c(out, "", paste0("##### ", tab$label), "",
+                 .report_emit_fold_md(tab$body))
+      }
+    } else {
+      out <- c(out, paste0("::: ", .report_attr_text(attrs)),
+               .report_emit_fold_md(node$children), ":::")
+    }
+  }
+  out
+}
+
+# Rewrite Quarto callouts into `<details>` boxes and `.panel-tabset` divs into
+# stacked headings for `"checklist"` reports at render time (D132).
+.report_fold_markdown <- function(text) {
+  if (!is.character(text) || !length(text)) return(text)
+  vapply(text, function(x) {
+    if (is.na(x) || !grepl(":::", x, fixed = TRUE)) return(x)
+    paste(.report_emit_fold_md(.report_parse_divs(x)), collapse = "\n")
+  }, character(1L), USE.NAMES = FALSE)
+}
+
+# Sentences stripped from a module's `summary_text` only when rendering brief
+# reports ("brief", "simple_brief") so module outputs stay report_type()-free
+# (D128).
+.report_brief_summary_drop <- list(
+  data_check = c(
+    paste0(
+      "\n- +We grouped the files into [0-9]+ study groups? \\(.*?\\)",
+      "(?:, plus [0-9]+ collection-level files? \\(README/ro-crate metadata\\))?",
+      "(?:, and [0-9]+ files? reused across studies \\(referenced, not duplicated\\))?\\."
+    ),
+    paste0(
+      "\n- +The study-group step did not get an answer for [0-9]+ files? ",
+      "\\(the model request failed\\); (?:it was|they were) grouped by the fallback ",
+      "rules instead\\."
+    ),
+    " We detected demographic columns? for [^.]*\\."
+  )
+)
+
+.report_brief_summary_text <- function(module, text) {
+  pats <- .report_brief_summary_drop[[module %||% ""]]
+  if (is.null(pats) || !nzchar(text)) return(text)
+  for (pat in pats) {
+    text <- gsub(pat, "", text, perl = TRUE)
+  }
+  text
 }

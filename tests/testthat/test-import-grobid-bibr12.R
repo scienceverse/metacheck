@@ -196,3 +196,16 @@ test_that(".bibr12_utc writes four-digit years and works on a vector (U26)", {
   expect_equal(.bibr12_utc(c("0026-05-27T08:58+0000", "2024-03-01T12:30:45+01:00", "bad")),
                c("0026-05-27T08:58:00Z", "2024-03-01T11:30:45Z", NA))
 })
+
+test_that("the publication date of the header is stored (#716)", {
+  paper <- .grobid_to_bibr12(test_path("fixtures", "formats", "published.pdf.tei.xml"))
+  expect_equal(paper$info$published_date, "2022-01-06")
+  expect_true(paper_validate(paper))
+  # a header without a publication date, or with one in another form
+  none <- xml2::read_xml("<TEI><teiHeader><fileDesc><publicationStmt><date/></publicationStmt></fileDesc></teiHeader></TEI>")
+  expect_true(is.na(.grobid_published_date(none)))
+  odd <- xml2::read_xml("<TEI><teiHeader><fileDesc><publicationStmt><date type='published' when='May 2020'/></publicationStmt></fileDesc></teiHeader></TEI>")
+  expect_true(is.na(.grobid_published_date(odd)))
+  part <- xml2::read_xml("<TEI><teiHeader><fileDesc><publicationStmt><date type='published' when='2015-05'/></publicationStmt></fileDesc></teiHeader></TEI>")
+  expect_equal(.grobid_published_date(part), "2015-05")
+})

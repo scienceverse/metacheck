@@ -359,6 +359,62 @@
   .bibr12_paper(x[["paper_id"]], info, tables, x[["extraction"]])
 }
 
+# TRUE when a parsed JSON paper object (without a root schema_version) was
+# written from a 12.x paper via paper_write(schema_version = NULL) (U259).
+.is_bibr12_paper_object_data <- function(data) {
+  if (!is.list(data)) return(FALSE)
+  info <- data[["info"]]
+  if (is.null(info)) return(FALSE)
+  sv <- if (is.data.frame(info)) {
+    if ("schema_version" %in% names(info) && nrow(info) > 0L) info[["schema_version"]][[1L]] else NULL
+  } else if (is.list(info)) {
+    if (!is.null(names(info))) {
+      info[["schema_version"]]
+    } else if (length(info) > 0L && is.list(info[[1L]])) {
+      info[[1L]][["schema_version"]]
+    } else {
+      NULL
+    }
+  } else {
+    NULL
+  }
+  is.character(sv) && length(sv) >= 1L && !is.na(sv[[1L]]) && grepl("^12\\.", sv[[1L]])
+}
+
+# Read back a 12.x paper written as a paper object (paper_write(schema_version
+# = NULL)) without running .bibr10_to_bibr12() over its 12.x tables (U259).
+.read_bibr12_paper_object <- function(file_path, include_images = FALSE) {
+  x <- jsonlite::read_json(file_path, simplifyVector = FALSE)
+  info_rows <- x[["info"]]
+  row <- if (is.list(info_rows) && length(info_rows) > 0L && is.null(names(info_rows))) {
+    info_rows[[1L]]
+  } else if (is.list(info_rows)) {
+    info_rows
+  } else {
+    list()
+  }
+  version <- as.character(row[["schema_version"]][[1L]] %||% "12.0")
+  extraction <- x[["extraction"]]
+  producer <- if (is.list(extraction)) extraction[["producer"]] else NULL
+  info <- .bibr12_info(row, row, version, producer)
+  for (col in c("file_hash", "bibr_version")) {
+    if (col %in% names(row)) {
+      val <- row[[col]]
+      info[[col]] <- if (length(val) == 0L || is.null(val)) NA_character_ else as.character(val[[1L]])
+    }
+  }
+  tables <- lapply(stats::setNames(nm = names(.bibr12_tables)), \(tbl) {
+    key <- .bibr12_tables[[tbl]]
+    rows <- x[[key]]
+    if (!is.list(rows)) rows <- list()
+    .bibr12_rows(rows, .bibr12_cols[[tbl]])
+  })
+  if (!include_images) tables$figure$image <- NULL
+  pid <- x[["paper_id"]]
+  pid <- if (length(pid) >= 1L) as.character(pid[[1L]]) else NA_character_
+  .bibr12_paper(pid, info, tables, extraction)
+}
+
 #' Convert a paper to bibr export schema 12.0 or 12.6
 #'
 #' Called by `paper_write(schema_version = "12.0")`. Keeps the extraction

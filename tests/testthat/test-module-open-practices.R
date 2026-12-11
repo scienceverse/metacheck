@@ -165,9 +165,8 @@ test_that("open_practices: the licence and author contributions", {
 })
 
 test_that(".article_license and the CRediT role names", {
-  # the module's own helpers
-  env <- new.env(parent = asNamespace("metacheck"))
-  sys.source(metacheck:::module_find("open_practices"), envir = env)
+  # the module's own helpers (R/mod-open_practices.R)
+  env <- asNamespace("metacheck")
   lic <- function(u) env$.article_license(list(info = data.frame(license_url = u)))
   expect_equal(lic("https://creativecommons.org/licenses/by-nc-nd/4.0/")$name, "CC BY-NC-ND 4.0")
   expect_equal(lic("http://creativecommons.org/publicdomain/zero/1.0/")$name, "CC0 1.0")

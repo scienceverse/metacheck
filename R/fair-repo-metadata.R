@@ -315,12 +315,16 @@
   mine_names <- vapply(mine, name_of, character(1))
   their_names <- vapply(theirs, name_of, character(1))
   merged <- lapply(theirs, function(v) {
-    j <- match(name_of(v), mine_names)
+    nm <- name_of(v)
+    # Unnamed variables (NA) are not known to match each other (U273)
+    j <- if (is.na(nm)) NA_integer_ else match(nm, mine_names)
     if (is.na(j)) return(v)
     if (!is.list(v)) return(mine[[j]])
     c(v, mine[[j]][setdiff(names(mine[[j]]), names(v))])
   })
-  out$variableMeasured <- c(merged, mine[!mine_names %in% their_names])
+  known_theirs <- their_names[!is.na(their_names)]
+  add_mine <- is.na(mine_names) | !(mine_names %in% known_theirs)
+  out$variableMeasured <- c(merged, mine[add_mine])
   out
 }
 

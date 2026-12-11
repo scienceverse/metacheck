@@ -233,12 +233,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (length(files) == 0) return(NULL)
     files <- .report_file_tabs(files)
     note <- attr(files, "note")
-    if (.report_is_static(report_type())) {
-      secs <- vapply(files, function(f) {
-        paste(c(paste0("##### ", f), table_fun(f)), collapse = "\n\n")
-      }, character(1))
-      return(paste(c(note, secs), collapse = "\n\n"))
-    }
+    # Always emit a canonical Quarto `.panel-tabset` (D132); static and
+    # checklist reports rewrite tabsets to stacked `#####` headings at render
+    # time so module outputs are independent of report_type().
     # Each tab heading and its body are separate blocks joined by a blank line:
     # Pandoc only parses a `## heading` when a blank line precedes it, so a
     # single newline can let the heading be swallowed into the previous block
@@ -1758,15 +1755,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   summary_table$llm_cols_unanswered <- count_by_paper(llm_col_unanswered)
   summary_table$llm_files_unanswered <- count_by_paper(llm_file_unanswered)
 
-  # A brief report (report_type() "brief" or "simple_brief", set while the
-  # modules run) is about what to improve. How the files were grouped into
-  # studies, and whether the grouping step got an answer, is not something the
-  # author needs to act on there (decided 2026-10-14), so those sentences are
-  # left to the full report.
-  if (.report_is_brief(report_type())) {
-    summary_studies <- NULL
-    summary_ungrouped <- NULL
-  }
+  # Keep summary_text report_type()-independent (D128): brief reports drop the
+  # non-actionable study-group and fallback sentences at render time via
+  # .report_brief_summary_text().
   summary_text <- c(failed_text$summary, not_listed$summary, unpack_text$summary, lfs_text$summary,
                     summary_keys, summary_files,
                      summary_data, summary_studies,
@@ -2442,9 +2433,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                 " (%d of them only via short-scale straightlining, which can be normal answering)",
                 n_short) else ""))
   }
-  # Which columns hold demographics is information, not something to fix, so
-  # a brief report (see the study-group sentences above) leaves it out.
-  if (nrow(demo_df) > 0 && !.report_is_brief(report_type())) {
+  # Keep summary_text report_type()-independent (D128): brief reports strip the
+  # demographic-column sentence at render time via .report_brief_summary_text().
+  if (nrow(demo_df) > 0) {
     kinds <- sort(unique(demo_df$demographic))
     dv_summary_text <- paste0(dv_summary_text,
       sprintf(" We detected demographic column%s for %s.",

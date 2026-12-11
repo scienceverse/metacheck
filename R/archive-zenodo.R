@@ -339,47 +339,43 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
     zenodo_id = zenodo_id
   )
 
-  metadata <- rec$metadata
+  metadata <- .field(rec, "metadata", list())
 
-  # Basic metadata
-  # Scalar fields use %empty_or% (not %||%) because a JSON field can come
-  # back as a length-zero value (e.g. an empty array) rather than NULL; %||%
-  # would let that through unchanged and break the data.frame() column
-  # assignment below. List-wrapped fields (creators, keywords, journal,
-  # owners, files) don't need it: wrapping in list() always yields length 1.
-  # The three record formats (see .invenio_files()): InvenioRDM gives the DOI
-  # under pids and the record type as resource_type$id ("dataset",
-  # "publication-article"); an older Invenio gives the date as `modified`
-  obj$title <-            metadata$title %empty_or% NA_character_
-  obj$doi <-              rec$doi %empty_or% rec$pids$doi$identifier %empty_or% NA_character_
-  obj$description <-      metadata$description %empty_or% NA_character_
-  obj$publication_date <- metadata$publication_date %empty_or% NA_character_
-  obj$updated_date <-     rec$updated %empty_or% rec$modified %empty_or% NA_character_
-  obj$creators <-         list(metadata$creators) %||% list(c())
-  obj$keywords <-         list(metadata$keywords) %||% list(c())
-  obj$resource_type <-    metadata$resource_type$type %empty_or% metadata$resource_type$id %empty_or%
-                          metadata$upload_type %empty_or% NA_character_
-  # the subtype tells a preprint or article from other publications; the
-  # related works name the paper a deposit belongs to ("isSupplementTo" a DOI),
-  # which tells the paper's own deposit from one it reuses (#634). InvenioRDM
-  # names a relation relation_type$id ("issupplementto"), Zenodo `relation`.
-  obj$resource_subtype <- metadata$resource_type$subtype %empty_or% NA_character_
-  rel <- metadata$related_identifiers
+  # Basic metadata (exact .field() lookups avoid R's `$` partial matching, e.g.
+  # r$relation matching r$relation_type on InvenioRDM records).
+  obj$title <-            .field(metadata, "title") %empty_or% NA_character_
+  obj$doi <-              .field(rec, "doi") %empty_or%
+                          .field(.field(.field(rec, "pids"), "doi"), "identifier") %empty_or%
+                          NA_character_
+  obj$description <-      .field(metadata, "description") %empty_or% NA_character_
+  obj$publication_date <- .field(metadata, "publication_date") %empty_or% NA_character_
+  obj$updated_date <-     .field(rec, "updated") %empty_or% .field(rec, "modified") %empty_or% NA_character_
+  obj$creators <-         list(.field(metadata, "creators")) %||% list(c())
+  obj$keywords <-         list(.field(metadata, "keywords")) %||% list(c())
+  rt <- .field(metadata, "resource_type")
+  obj$resource_type <-    .field(rt, "type") %empty_or% .field(rt, "id") %empty_or%
+                          .field(metadata, "upload_type") %empty_or% NA_character_
+  obj$resource_subtype <- .field(rt, "subtype") %empty_or% NA_character_
+  rel <- .field(metadata, "related_identifiers")
   if (is.list(rel)) rel <- lapply(rel, \(r) {
-    if (is.list(r) && is.null(r$relation) && is.list(r$relation_type)) r$relation <- r$relation_type$id
+    if (is.list(r) && is.null(.field(r, "relation")) && is.list(.field(r, "relation_type"))) {
+      r$relation <- .field(.field(r, "relation_type"), "id")
+    }
     r
   })
   obj$related <-          .meta_related(rel, "relation", "identifier")
-  obj$journal <-          list(metadata$journal) %||% list(c())
-  obj$owners <-           list(rec$owners) %||% list(c())
-  obj$license <-          .field_or_value(metadata$license, "id") %empty_or%
-                          .field_or_value(metadata$license, "title") %empty_or%
-                          metadata$license %empty_or%
+  obj$journal <-          list(.field(metadata, "journal")) %||% list(c())
+  obj$owners <-           list(.field(rec, "owners")) %||% list(c())
+  lic <- .field(metadata, "license")
+  obj$license <-          .field_or_value(lic, "id") %empty_or%
+                          .field_or_value(lic, "title") %empty_or%
+                          lic %empty_or%
                           NA_character_
-  obj$downloads <-        rec$stats$downloads %empty_or% NA_real_
-  obj$unique_downloads <- rec$stats$unique_downloads %empty_or% NA_real_
-  obj$views <-            rec$stats$views %empty_or% NA_real_
-  obj$files <-            list(.invenio_files(rec$files))
+  stats <- .field(rec, "stats")
+  obj$downloads <-        .field(stats, "downloads") %empty_or% NA_real_
+  obj$unique_downloads <- .field(stats, "unique_downloads") %empty_or% NA_real_
+  obj$views <-            .field(stats, "views") %empty_or% NA_real_
+  obj$files <-            list(.invenio_files(.field(rec, "files")))
 
   return(obj)
 }
@@ -390,14 +386,18 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
 # (its links$self describes the file); an older Invenio's filename, filesize
 # and links$download. A restricted record lists none.
 .invenio_files <- function(files) {
-  if (is.list(files) && !is.null(names(files)) && "entries" %in% names(files)) files <- unname(files$entries)
+  if (is.list(files) && !is.null(names(files)) && "entries" %in% names(files)) files <- unname(.field(files, "entries"))
   if (!is.list(files) || !length(files)) return(list())
-  lapply(files, \(x) list(
-    id = x$id %||% x$file_id %||% NA_character_,
-    key = x$key %||% x$filename %||% NA_character_,
-    size = x$size %||% x$filesize %||% NA_real_,
-    checksum = x$checksum %||% NA_character_,
-    links = list(self = x$links$content %||% x$links$download %||% x$links$self %||% NA_character_)))
+  lapply(files, \(x) {
+    lx <- .field(x, "links")
+    list(
+      id = .field(x, "id") %||% .field(x, "file_id") %||% NA_character_,
+      key = .field(x, "key") %||% .field(x, "filename") %||% NA_character_,
+      size = .field(x, "size") %||% .field(x, "filesize") %||% NA_real_,
+      checksum = .field(x, "checksum") %||% NA_character_,
+      links = list(self = .field(lx, "content") %||% .field(lx, "download") %||% .field(lx, "self") %||% NA_character_)
+    )
+  })
 }
 
 

@@ -343,7 +343,7 @@ test_that("execute = TRUE: the code of a package the deposit is made of is not r
              file.path(d, "vignettes", "intro.Rmd"))
   writeLines(c("---", "title: tutorial", "---", "```{r}", "x <- 1 + 1", "```"),
              file.path(d, "vignettes", "tutorial.Rmd"))
-  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, execute = TRUE, sandbox = "process"))
   outcome <- stats::setNames(mo$run_results$outcome, basename(mo$run_results$file_name))
   expect_equal(outcome[["f.R"]], "not_analysis")
   expect_equal(outcome[["intro.Rmd"]], "ran_ok")

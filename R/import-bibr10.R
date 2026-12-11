@@ -90,13 +90,19 @@
   text_section <- match(tx$section_id, keep$section_id)
 
   # figures, tables and footnotes point at their text ----
-  rows_of <- function(section_id) tx$text_id[tx$section_id %in% section_id]
+  # Never match NA section_id to NA text rows (U261)
+  rows_of <- function(section_id) {
+    section_id <- section_id[!is.na(section_id)]
+    if (!length(section_id)) return(integer(0))
+    tx$text_id[tx$section_id %in% section_id]
+  }
   float <- function(df) {
     n <- NROW(df)
     sid <- col(df, "section_id")
     tid <- vapply(seq_len(n), \(i) rows_of(sid[[i]])[1] %||% NA_integer_, integer(1))
     head <- sec$header[match(sid, sec$section_id)]
     said <- vapply(seq_len(n), \(i) {
+      if (is.na(sid[[i]])) return("")
       paste(tx$text[tx$section_id %in% sid[[i]]], collapse = " ")
     }, character(1))
     caption <- na_if_empty(col(df, "caption"))

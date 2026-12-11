@@ -113,9 +113,14 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param use_bibr logical; when `TRUE`, respects confident bibr
+#'   `info$paper_type` classifications for non-live-data papers (`review`,
+#'   `meta_analysis`, `commentary`, `corrigendum`, `erratum`, `retraction`),
+#'   treating them as `data_source = "none"` / `needs_ethics = FALSE` (opt-in
+#'   pending validation; default `FALSE`)
 #'
 #' @returns a list
-ethics_check <- function(paper) {
+ethics_check <- function(paper, use_bibr = FALSE) {
 
   ## patterns ----
   ethics_words <- c(
@@ -269,6 +274,27 @@ ethics_check <- function(paper) {
   # and indexing with it stopped ("invalid subscript type 'list'", U79)
   ethics_null <- vapply(summary_table$ethics_statements, is.null, logical(1))
   summary_table$ethics_statements[ethics_null] <- NA_character_
+
+  # Optional bibr paper_type override (D85): non-live-data papers confidently
+  # classified by bibr do not require an ethics statement.
+  if (isTRUE(use_bibr)) {
+    skipped <- .paper_skipped_types(paper, .PAPER_NO_LIVE_DATA)
+    if (length(skipped)) {
+      hit <- summary_table$paper_id %in% names(skipped)
+      if (any(hit)) {
+        hit_ids <- summary_table$paper_id[hit]
+        summary_table$data_source[hit] <- "none"
+        summary_table$needs_ethics[hit] <- FALSE
+        summary_table$data_source_signs[hit] <- paste0(
+          "bibr paper_type: ", unname(skipped[hit_ids])
+        )
+        summary_table$data_source_statements[hit] <- rep(list(NA_character_), sum(hit))
+        if (nrow(source_table)) {
+          source_table <- source_table[!(source_table$paper_id %in% hit_ids), , drop = FALSE]
+        }
+      }
+    }
+  }
 
   # The ethics statement the article declares (a paper read from a
   # publisher's XML has it in `info$ethics_statement`) wins over a search

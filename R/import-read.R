@@ -172,6 +172,12 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   if (!is.null(data[["schema_version"]])) {
     return(.read_bibr12(file_path, include_images))
   }
+  # A 12.x paper saved as a paper object (paper_write(schema_version = NULL))
+  # stores schema_version inside `info` rather than at the root (U259). Read it
+  # back directly so tables, xrefs, footnotes, and 12.6 fields stay intact.
+  if (.is_bibr12_paper_object_data(data)) {
+    return(.read_bibr12_paper_object(file_path, include_images))
+  }
 
   paper <- paper()
   paper$paper_id <- data[["paper_id"]]

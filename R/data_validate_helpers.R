@@ -84,13 +84,12 @@ utils::globalVariables(".data")
   flagged <- which(!is.na(ls) & ls >= straight_cut)
   if (length(flagged) == 0) return(NULL)
   # (the IRV only of the respondents flagged: it is given for context)
-  iv <- rep(NA_real_, length(ls))
-  iv[flagged] <- careless::irv(block[flagged, , drop = FALSE], na.rm = TRUE)
+  iv <- careless::irv(block[flagged, , drop = FALSE], na.rm = TRUE)
   data.frame(
     scale        = paste0(prefix, " (", scale, ", ", n_items, " items)"),
     respondent   = as.character(ids[flagged]),
     longstring   = ls[flagged],
-    irv          = round(iv[flagged], 2),
+    irv          = round(iv, 2),
     reason       = "straightlining",
     n_items      = n_items,
     straight_cut = straight_cut,

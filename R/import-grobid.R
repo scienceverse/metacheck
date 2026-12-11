@@ -179,8 +179,17 @@ convert_grobid <- function(file_path, save_path,
 
   # read in as xml
   if (is.null(save_path)) {
-    xml <- read(save_file)
-    unlink(save_file)
+    on.exit(unlink(save_file), add = TRUE)
+    # Pass the source PDF so info$file_name, paper_id, input_format, and sha256
+    # reflect the PDF that was converted instead of the deleted temp XML (U260).
+    xml <- tryCatch(
+      .grobid_to_bibr12(save_file, source_pdf = file_path),
+      error = function(e) {
+        warning("Could not parse GROBID XML for '", basename(file_path), "': ",
+                conditionMessage(e), call. = FALSE)
+        paperlist()
+      }
+    )
     return(xml)
   } else {
     save_file
