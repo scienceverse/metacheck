@@ -88,9 +88,10 @@ doi_resolves <- function(doi, timeout = 10) {
 
   if (any(needs_check)) {
     check_dois <- doi[needs_check]
+    unique_dois <- unique(check_dois)
     urls <- paste0(
       "https://doi.org/api/handles/",
-      utils::URLencode(check_dois, reserved = TRUE),
+      utils::URLencode(unique_dois, reserved = TRUE),
       "?type=URL"
     )
 
@@ -98,6 +99,7 @@ doi_resolves <- function(doi, timeout = 10) {
     batch_size <- 500
     msg <- if (length(urls) > batch_size) { "Checking DOIs" } else { NULL }
     resps <- .batch_query(urls, batch_size = batch_size, msg = msg, delay = 0)
+    resps <- resps[match(check_dois, unique_dois)]
 
     check_res <- vapply(resps, \(resp) {
       # a connection failure comes back from .batch_query() as NULL (U33)
@@ -147,8 +149,12 @@ doi_lookup <- function(doi) {
     "https://doi.org/",
     utils::URLencode(cleaned[valid_idx], reserved = TRUE)
   )
-  # small batch size because most lookups use crossref and email isn't supplied
-  resps <- .batch_query(urls, batch_size = 3, msg = "DOI Lookup")
+  unique_urls <- unique(urls)
+  # small batch size / polite throttle because most lookups use crossref without email
+  resps <- .batch_query(unique_urls, batch_size = 5, msg = "DOI Lookup",
+                        throttle_capacity = 5, throttle_fill_time_s = 1,
+                        max_active = 3L)
+  resps <- resps[match(urls, unique_urls)]
 
   # process responses
   bibdata <- vector("list", length(doi))

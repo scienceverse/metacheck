@@ -28,6 +28,7 @@
   sess$derived <- new.env(parent = emptyenv())
   sess$modules <- new.env(parent = emptyenv())
   sess$files <- new.env(parent = emptyenv())
+  sess$http <- new.env(parent = emptyenv())
   .mc_session_env$current <- sess
   TRUE
 }
@@ -97,6 +98,58 @@
   bucket[[length(bucket) + 1L]] <- list(extra = extra, value = val)
   sess$files[[key]] <- bucket
   val
+}
+
+# Build a deterministic session-cache key for a read-only GET httr2 request.
+# Includes URL, lowercased sorted headers (preserving Authorization isolation),
+# and skip_on_api_limit state. Returns NULL when the request is not safely
+# memoizable (non-GET or carries a body).
+.session_http_key <- function(req) {
+  if (!inherits(req, "httr2_request")) return(NULL)
+  method <- toupper(req$method %||% "GET")
+  if (!identical(method, "GET")) return(NULL)
+  if (!is.null(req$body)) return(NULL)
+  get_hdrs <- get0("req_get_headers", envir = asNamespace("httr2"), mode = "function")
+  hdrs <- if (is.function(get_hdrs)) get_hdrs(req, redacted = "reveal") else req$headers
+  hdr_part <- ""
+  if (length(hdrs)) {
+    # Bail out cleanly if any header value is an opaque redacted sentinel
+    # (e.g. httr2 1.1.x weakref without req_get_headers): never collide or crash.
+    if (any(vapply(hdrs, function(v) !is.atomic(v), logical(1)))) return(NULL)
+    nms <- tolower(names(hdrs) %||% rep("", length(hdrs)))
+    ord <- order(nms)
+    vals <- vapply(hdrs[ord], function(v) paste(as.character(v), collapse = ","), character(1))
+    hdr_part <- paste(paste0(nms[ord], "=", vals), collapse = "\n")
+  }
+  skip_flag <- if (isTRUE(getOption("metacheck.skip_on_api_limit", FALSE))) "1" else "0"
+  paste(method, req$url %||% "", skip_flag, hdr_part, sep = "\r")
+}
+
+.session_http_get <- function(key) {
+  sess <- .mc_session_env$current
+  if (is.null(sess) || is.null(key) || isTRUE(Sys.getenv("MOCK_CAPTURE") == "TRUE")) {
+    return(NULL)
+  }
+  if (exists(key, envir = sess$http, inherits = FALSE)) {
+    get(key, envir = sess$http, inherits = FALSE)
+  } else {
+    NULL
+  }
+}
+
+.session_http_put <- function(key, resp, max_entries = 2048L) {
+  sess <- .mc_session_env$current
+  if (is.null(sess) || is.null(key) || isTRUE(Sys.getenv("MOCK_CAPTURE") == "TRUE")) {
+    return(invisible(NULL))
+  }
+  if (!inherits(resp, "httr2_response")) return(invisible(NULL))
+  sc <- httr2::resp_status(resp)
+  if (is.na(sc) || sc < 200L || sc >= 300L) return(invisible(NULL))
+  if (length(ls(sess$http, all.names = TRUE)) >= max_entries) {
+    rm(list = ls(sess$http, all.names = TRUE), envir = sess$http)
+  }
+  assign(key, resp, envir = sess$http)
+  invisible(NULL)
 }
 
 # Built-in modules whose raw results can be safely memoized across nested
