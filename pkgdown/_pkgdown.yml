@@ -176,6 +176,9 @@ reference:
   - '`retractionwatch`'
   - '`rw_date`'
   - '`rw_update`'
+  - '`pps_tortured`'
+  - '`pps_date`'
+  - '`pps_update`'
 - title: OSF Functions
   desc: ~
   contents:
