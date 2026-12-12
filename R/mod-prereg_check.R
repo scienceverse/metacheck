@@ -260,6 +260,47 @@ osf_schema_labels <- function(info) {
   }
   character(0)
 }
+attr(osf_schema_labels, "mc_native") <- TRUE
+
+# Pre-warm .osf_schema_cache for all uncached unique registration schema URLs
+# across `regs` in one parallel wave.
+.osf_schema_labels_prefetch <- function(regs, max_active = 4L) {
+  if (length(regs) < 2L || !.http_use_parallel() ||
+      !isTRUE(getOption("metacheck.osf.cache", TRUE)) ||
+      !.is_native_fn(osf_schema_labels)) {
+    return(invisible(NULL))
+  }
+  urls <- unique(unlist(lapply(regs, function(r) {
+    r$info$relationships$registration_schema$links$related$href %||% character(0)
+  }), use.names = FALSE))
+  urls <- urls[!is.na(urls) & nzchar(urls)]
+  urls <- urls[!vapply(urls, exists, logical(1), envir = .osf_schema_cache, inherits = FALSE)]
+  if (length(urls) < 2L) return(invisible(NULL))
+
+  reqs <- lapply(urls, function(u) {
+    .mc_request(u) |>
+      .osf_headers() |>
+      httr2::req_error(is_error = \(resp) FALSE) |>
+      httr2::req_retry(max_tries = 3L, is_transient = \(resp) httr2::resp_status(resp) == 429L)
+  })
+  resps <- .http_perform_parallel(reqs, on_error = "continue",
+                                  progress = FALSE, max_active = max_active)
+  for (i in seq_along(urls)) {
+    r <- resps[[i]]
+    if (!inherits(r, "httr2_response") || httr2::resp_status(r) != 200L) next
+    parsed <- tryCatch(httr2::resp_body_json(r, simplifyVector = FALSE), error = \(e) NULL)
+    sc <- parsed$data$attributes$schema
+    labels <- if (!is.null(sc$blocks)) {
+      osf_blocks_labels(sc$blocks)
+    } else if (!is.null(sc$pages)) {
+      osf_pages_labels(sc$pages)
+    } else {
+      character(0)
+    }
+    if (length(labels) > 0L) assign(urls[[i]], labels, envir = .osf_schema_cache)
+  }
+  invisible(NULL)
+}
 
 # blocks format: key = "<grp>-<pos>" -> the question-label display_text that
 # precedes the input block at 0-indexed position <pos>. Keyed by position

@@ -297,49 +297,67 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # this same check (their files are not added to `table`).
   own_references <- function() {
     ids <- unique(paper_id(paper))
-    dplyr::bind_rows(lapply(ids, function(id) {
+    ref_items <- lapply(ids, function(id) {
       p <- if (.is_paper_list(paper)) paper[[id]] else paper
       refl <- tryCatch(.own_reference_links(p, exclude = own_links$repo_url[own_links$paper_id %in% id]),
                        error = \(e) NULL)
       if (is.null(refl) || !nrow(refl)) return(NULL)
       pre <- .own_preprint_link(refl$repo_url, refl$ref_text)
-      inner <- NULL
+      list(id = id, refl = refl, pre = pre)
+    })
+    ref_items <- Filter(Negate(is.null), ref_items)
+    if (!length(ref_items)) return(NULL)
+
+    need_items <- Filter(\(it) any(!it$pre), ref_items)
+    inner_all <- NULL
+    if (length(need_items) > 0L) {
+      n_deps <- sum(vapply(need_items, \(it) sum(!it$pre), integer(1)))
+      pb$tick(0, list(what = sprintf("Looking up %d deposit%s cited in the reference list",
+                                     n_deps, plural(n_deps))))
+      ref_papers <- lapply(need_items, \(it) .own_reference_paper(it$id, it$refl$repo_url[!it$pre]))
+      ref_input <- if (length(ref_papers) == 1L) ref_papers[[1L]] else paperlist(ref_papers)
+      # records only: no OSF file listings or READMEs (see `records_only`)
+      old_opt <- options(metacheck.repo_check.records_only = TRUE)
+      inner_all <- tryCatch(
+        repo_check(ref_input, peek_zips = FALSE,
+                   osf_license = FALSE, cache = cache, references = FALSE,
+                   skip_on_api_limit = skip_on_api_limit),
+        error = \(e) NULL, finally = options(old_opt))
+    }
+
+    all_facts <- if (is.list(inner_all) && is.data.frame(inner_all$ownership)) inner_all$ownership else NULL
+    all_im <- if (is.list(inner_all) && is.data.frame(inner_all$repo_metadata)) inner_all$repo_metadata else NULL
+
+    dplyr::bind_rows(lapply(ref_items, function(it) {
+      id <- it$id
+      refl <- it$refl
+      pre <- it$pre
       x <- data.frame(paper_id = id, repo_url = refl$repo_url, repo_type = refl$repo_type)
-      if (any(!pre)) {
-        pb$tick(0, list(what = sprintf("Looking up %d deposit%s cited in the reference list",
-                                         sum(!pre), plural(sum(!pre)))))
-        # records only: no OSF file listings or READMEs (see `records_only`)
-        old_opt <- options(metacheck.repo_check.records_only = TRUE)
-        inner <- tryCatch(
-          repo_check(.own_reference_paper(id, refl$repo_url[!pre]), peek_zips = FALSE,
-                     osf_license = FALSE, cache = cache, references = FALSE,
-                     skip_on_api_limit = skip_on_api_limit),
-          error = \(e) NULL, finally = options(old_opt))
-        facts <- inner$ownership
-        if (is.data.frame(facts) && nrow(facts)) {
-          k <- match(.own_key(refl$repo_url), .own_key(facts$repo_url))
-          k[pre] <- NA
-          for (cc in setdiff(names(facts), c("paper_id", "repo_url", "repo_type", "source", "context",
-                                              "sections", "cites_others", "cites_own", "ownership",
-                                              "ownership_group", "ownership_reason")))
-            x[[cc]] <- facts[[cc]][k]
-          # an OSF project read as its record alone: its files are unknown,
-          # not absent
-          osf_k <- x$repo_type %in% "osf"
-          for (cc in intersect(c("n_files", "listed", "has_data", "has_code", "pkg_layout", "file_paper_words"),
-                               names(x)))
-            x[[cc]][osf_k] <- NA
-          im <- inner$repo_metadata
-          if (is.data.frame(im) && nrow(im) && "readme" %in% names(im))
-            x$readme <- im$readme[match(.own_key(refl$repo_url), .own_key(im$repo_url))]
-        }
+      facts <- if (!is.null(all_facts) && nrow(all_facts)) {
+        if ("paper_id" %in% names(all_facts)) all_facts[all_facts$paper_id %in% id, , drop = FALSE] else all_facts
+      } else NULL
+      if (any(!pre) && is.data.frame(facts) && nrow(facts)) {
+        k <- match(.own_key(refl$repo_url), .own_key(facts$repo_url))
+        k[pre] <- NA
+        for (cc in setdiff(names(facts), c("paper_id", "repo_url", "repo_type", "source", "context",
+                                           "sections", "cites_others", "cites_own", "ownership",
+                                           "ownership_group", "ownership_reason")))
+          x[[cc]] <- facts[[cc]][k]
+        # an OSF project read as its record alone: its files are unknown,
+        # not absent
+        osf_k <- x$repo_type %in% "osf"
+        for (cc in intersect(c("n_files", "listed", "has_data", "has_code", "pkg_layout", "file_paper_words"),
+                             names(x)))
+          x[[cc]][osf_k] <- NA
+        if (is.data.frame(all_im) && nrow(all_im) && "readme" %in% names(all_im))
+          x$readme <- all_im$readme[match(.own_key(refl$repo_url), .own_key(all_im$repo_url))]
       }
       x$source <- "reference"
       for (cc in c("bib_id", "ref_text", "ref_authors", "ref_year", "ref_title", "citing", "citing_sections"))
         x[[cc]] <- refl[[cc]]
       # a deposit the inner check ignored as a publication is not a deposit
-      inner_pub <- if (is.data.frame(inner$ownership))
-        inner$ownership$repo_url[inner$ownership$ownership_reason %in% .own_pub_reason] else character(0)
+      inner_pub <- if (is.data.frame(facts) && nrow(facts))
+        facts$repo_url[facts$ownership_reason %in% .own_pub_reason] else character(0)
       .own_mark_publications(.own_classify(paper, x), inner_pub)
     }))
   }
@@ -572,6 +590,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (length(osf_urls) > 0) {
     tryCatch({
       suppressWarnings({
+        .osf_prewarm_roots(osf_urls, recursive = !records_only, cache = cache,
+                           max_requests = osf_max_requests)
         osf_info <- lapply(osf_urls, \(x) {
           osf_files <- osf_info(x, recursive = !records_only, pb = pb, cache = cache,
                                 max_requests = osf_max_requests)
@@ -786,14 +806,16 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
 
       closed_parent_urls <- character(0)
       if (length(parent_urls_new) > 0) {
-        parent_info <- suppressWarnings(
+        parent_info <- suppressWarnings({
+          .osf_prewarm_roots(parent_urls_new, recursive = !records_only, cache = cache,
+                             max_requests = osf_max_requests)
           lapply(parent_urls_new, \(x) {
             pf <- osf_info(x, recursive = !records_only, pb = pb, cache = cache,
                            max_requests = osf_max_requests)
             pf$repo_name <- x
             pf
           }) |> dplyr::bind_rows()
-        )
+        })
         if ("listing_cut" %in% names(parent_info))
           osf_cut_urls <- unique(c(osf_cut_urls,
                                    parent_info$repo_name[parent_info$listing_cut %in% TRUE]))
@@ -1009,32 +1031,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # tree GitHub's own API reports as truncated (>100,000 items) comes back
     # unlisted. How much of a repository is DOWNLOADED is capped separately,
     # by download_repo_files() in data_check.
-    gh_results <- lapply(github_urls, function(url) {
-      cached <- if (isTRUE(cache)) .repo_info_cache_get("github", url) else NULL
-      # a listing stored before the repository's own description was kept
-      # (`info`, #634) is asked for again
-      if (!is.null(cached) && !is.null(cached$info)) return(cached)
-      result <- tryCatch(
-        github_tree_files(url),
-        error = \(e) list(gated = TRUE, reason = conditionMessage(e),
-                          files = NULL, default_branch = NA_character_))
-      # A repository that does not exist may have a hyphen a line break
-      # added ("Betha-nyL/DeepKoopman"): the form without it is listed
-      # instead, and `repo_url` names it (R/repo-link-versions.R).
-      if (identical(result$reason, "invalid or inaccessible GitHub repository")) {
-        alt <- .repo_link_unhyphenated(url, github_repo)
-        if (!is.null(alt)) {
-          alt_result <- tryCatch(github_tree_files(alt), error = \(e) NULL)
-          if (!is.null(alt_result) && !isTRUE(alt_result$gated)) {
-            result <- alt_result
-            result$repo_url <- alt
-          }
-        }
-      }
-      if (isTRUE(cache) && .repo_info_list_ok(result))
-        .repo_info_cache_put("github", url, result)
-      result
-    })
+    gh_results <- .github_tree_files_many(github_urls, cache = cache)
     # the links found without a hyphen take the place of the links as written
     moved <- vapply(gh_results, \(r) r$repo_url %||% NA_character_, character(1))
     for (i in which(!is.na(moved))) {
@@ -1103,8 +1100,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # the rate-limited API): its opening names the authors, and it says
     # whether the repository is a tool to install or a study's code and
     # which paper it belongs to (#634). At most 20,000 characters are kept.
-    gh_readme <- unname(vapply(gh_results[github_urls], \(r)
-      if (isTRUE(r$gated) || records_only) NA_character_ else .repo_readme_from_listing(r$files), character(1)))
+    gh_readme <- if (isTRUE(records_only)) {
+      rep(NA_character_, length(github_urls))
+    } else {
+      .repo_readmes_from_listings(
+        lapply(gh_results[github_urls], \(r) if (isTRUE(r$gated)) NULL else r$files))
+    }
     github_meta_df <- data.frame(
       repo_url = github_urls,
       doi = NA_character_,
@@ -1143,29 +1144,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # GitHub's single-request Git Trees API) and backfills file size via a
     # batched GraphQL query. How much of a repository is DOWNLOADED is
     # capped separately, by download_repo_files() in data_check.
-    gl_results <- lapply(gitlab_urls, function(url) {
-      cached <- if (isTRUE(cache)) .repo_info_cache_get("gitlab", url) else NULL
-      if (!is.null(cached)) return(cached)
-      result <- tryCatch(
-        gitlab_tree_files(url),
-        error = \(e) list(gated = TRUE, reason = conditionMessage(e),
-                          files = NULL, default_branch = NA_character_,
-                          license = NA_character_))
-      # a hyphen a line break added, as for GitHub above
-      if (identical(result$reason, "invalid or inaccessible GitLab repository")) {
-        alt <- .repo_link_unhyphenated(url, gitlab_repo)
-        if (!is.null(alt)) {
-          alt_result <- tryCatch(gitlab_tree_files(alt), error = \(e) NULL)
-          if (!is.null(alt_result) && !isTRUE(alt_result$gated)) {
-            result <- alt_result
-            result$repo_url <- alt
-          }
-        }
-      }
-      if (isTRUE(cache) && .repo_info_list_ok(result))
-        .repo_info_cache_put("gitlab", url, result)
-      result
-    })
+    gl_results <- .gitlab_tree_files_many(gitlab_urls, cache = cache)
     moved <- vapply(gl_results, \(r) r$repo_url %||% NA_character_, character(1))
     for (i in which(!is.na(moved))) {
       repos$repo_url[repos$repo_url == gitlab_urls[[i]]] <- moved[[i]]
@@ -1221,8 +1200,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     gl_license <- vapply(gl_results, \(r) r$license %empty_or% NA_character_, character(1))
     # The README, as for GitHub (one plain file request per listed
     # repository): it can say the repository is a published tool (#634)
-    gl_readme <- unname(vapply(gl_results[gitlab_urls], \(r)
-      if (isTRUE(r$gated) || records_only) NA_character_ else .repo_readme_from_listing(r$files), character(1)))
+    gl_readme <- if (isTRUE(records_only)) {
+      rep(NA_character_, length(gitlab_urls))
+    } else {
+      .repo_readmes_from_listings(
+        lapply(gl_results[gitlab_urls], \(r) if (isTRUE(r$gated)) NULL else r$files))
+    }
     gitlab_meta_df <- data.frame(
       repo_url = gitlab_urls,
       doi = NA_character_,
@@ -1873,21 +1856,35 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # .ris beside the report's PDFs). One Range request per zip (zip_peek()),
     # also when `peek_zips` is FALSE, as what the record is depends on it; a
     # zip that cannot be read keeps the record a deposit.
+    pub_zip_jobs <- list()
     for (j in which(is_pub %in% TRUE)) {
       k <- kinds[[j]]
       if (!any(k %in% "archive") || any(k %in% c("data", "code", "stats"))) next
       d <- inst_files[inst_files$repo_url %in% inst_urls[[j]] & inst_files$file_type %in% "archive", , drop = FALSE]
       if (!nrow(d) || nrow(d) > 3 || !all(.is_zip(d$file_name)) || !"file_url" %in% names(d)) next
-      inner <- lapply(seq_len(nrow(d)), \(i) {
-        pk <- tryCatch(zip_peek(d$file_url[[i]], cache = cache, skip_on_api_limit = skip_on_api_limit,
-                                size = if ("file_size" %in% names(d)) d$file_size[[i]] else NULL),
-                       error = \(e) NULL)
-        # NULL for a zip that could not be read; a member without a known
-        # extension has a missing type, which is not a failure
-        if (!is.data.frame(pk) || !nrow(pk)) return(NULL)
-        metacheck::file_types$type[match(tolower(tools::file_ext(pk$name)), metacheck::file_types$ext)]
-      })
-      if (length(inner) && !any(vapply(inner, is.null, NA))) kinds[[j]] <- c(k[!k %in% "archive"], unlist(inner))
+      pub_zip_jobs[[length(pub_zip_jobs) + 1L]] <- list(j = j, d = d)
+    }
+    if (length(pub_zip_jobs) > 0L) {
+      all_zurls <- unlist(lapply(pub_zip_jobs, \(job) job$d$file_url), use.names = FALSE)
+      all_zsizes <- unlist(lapply(pub_zip_jobs, \(job) {
+        if ("file_size" %in% names(job$d)) as.numeric(job$d$file_size) else rep(NA_real_, nrow(job$d))
+      }), use.names = FALSE)
+      all_pks <- .zip_peek_many(all_zurls, sizes = all_zsizes, cache = cache,
+                                skip_on_api_limit = skip_on_api_limit)
+      pos <- 1L
+      for (job in pub_zip_jobs) {
+        nj <- nrow(job$d)
+        pks <- all_pks[seq.int(pos, pos + nj - 1L)]
+        pos <- pos + nj
+        inner <- lapply(pks, function(pk) {
+          if (!is.data.frame(pk) || !nrow(pk)) return(NULL)
+          metacheck::file_types$type[match(tolower(tools::file_ext(pk$name)), metacheck::file_types$ext)]
+        })
+        if (length(inner) && !any(vapply(inner, is.null, NA))) {
+          k <- kinds[[job$j]]
+          kinds[[job$j]] <- c(k[!k %in% "archive"], unlist(inner))
+        }
+      }
     }
     no_data <-vapply(kinds, \(k) !any(k %in% c("data", "code", "stats", "archive")), NA)
     listed <- lengths(kinds) > 0

@@ -261,6 +261,27 @@ osf_pat <- function(pat = NULL) {
     }
   }
 
+  # Also reuse a session-cached HTTP 200 GUID response already fetched by
+  # prereg_check (.osf_lookup_many()) or report prefetch, avoiding a duplicate
+  # OSF request and cutting OSF rate-limit usage in half.
+  use_osf_cache <- isTRUE(getOption("metacheck.osf.cache", TRUE))
+  seeded_idx <- integer(0)
+  if (use_osf_cache) {
+    for (i in which(need_fetch)) {
+      ck <- .osf_guid_cache_key(all_ids[i])
+      if (exists(ck, envir = .osf_guid_info_cache, inherits = FALSE)) {
+        cached_resp <- get(ck, envir = .osf_guid_info_cache, inherits = FALSE)
+        parsed <- tryCatch(.osf_parse_response(cached_resp, pb = pb, osf_id = all_ids[i]),
+                           error = \(e) NULL)
+        if (is.data.frame(parsed)) {
+          results[[i]] <- parsed
+          need_fetch[i] <- FALSE
+          seeded_idx <- c(seeded_idx, i)
+        }
+      }
+    }
+  }
+
   fetch_idx <- which(need_fetch)
   if (length(fetch_idx) > 0) {
     fetch_urls <- all_urls[fetch_idx]
@@ -297,6 +318,10 @@ osf_pat <- function(pat = NULL) {
         } else {
           # `id` is the ID this response was requested for, so a failure can name
           # it rather than reporting "NA could not be found".
+          if (use_osf_cache && inherits(resp, "httr2_response") &&
+              httr2::resp_status(resp) == 200L) {
+            assign(.osf_guid_cache_key(id), resp, envir = .osf_guid_info_cache)
+          }
           .osf_parse_response(resp, pb = pb, osf_id = id)
         }
       }, error = \(e) {
@@ -319,7 +344,7 @@ osf_pat <- function(pat = NULL) {
   # later. Kept, the refusal made a paper's own project look empty in
   # every later run.
   if (isTRUE(cache)) {
-    for (i in sort(union(fetch_idx, changed))) {
+    for (i in sort(unique(c(fetch_idx, seeded_idx, changed)))) {
       if (.repo_info_ok(results[[i]]) && !any(results[[i]]$osf_type %in% "private"))
         .repo_info_cache_put("osf", all_ids[i], results[[i]])
     }
@@ -337,6 +362,41 @@ osf_pat <- function(pat = NULL) {
   }
 
   return(info_table)
+}
+
+# Pre-warm root metadata for multiple OSF URLs in one parallel .osf_info()
+# batch so per-URL osf_info() calls in repo_check reuse .osf_guid_info_cache
+# without sequential root round-trips.
+.osf_prewarm_roots <- function(osf_urls, recursive = TRUE, cache = FALSE,
+                               max_requests = Inf) {
+  if (length(osf_urls) < 2L || !.http_use_parallel() ||
+      !isTRUE(getOption("metacheck.osf.cache", TRUE)) ||
+      !.is_native_fn(osf_info)) {
+    return(invisible(NULL))
+  }
+  need_ids <- character(0)
+  for (u in unique(osf_urls)) {
+    ck <- .osf_cache_key(u, recursive)
+    cut_k <- paste0(ck, "::max_requests=", max_requests)
+    if (exists(ck, envir = .osf_listing_cache, inherits = FALSE) ||
+        exists(cut_k, envir = .osf_listing_cache, inherits = FALSE)) {
+      next
+    }
+    if (isTRUE(cache) && isTRUE(recursive) && nchar(ck) <= 150L &&
+        is.data.frame(.repo_info_cache_get("osf_listing", ck))) {
+      next
+    }
+    id <- osf_check_id(u)
+    if (length(id) == 1L && !is.na(id) &&
+        !exists(.osf_guid_cache_key(id), envir = .osf_guid_info_cache, inherits = FALSE)) {
+      need_ids <- c(need_ids, id)
+    }
+  }
+  need_ids <- unique(need_ids)
+  if (length(need_ids) >= 2L) {
+    tryCatch(suppressWarnings(.osf_info(need_ids, cache = cache)), error = \(e) NULL)
+  }
+  invisible(NULL)
 }
 
 # The component tree below one OSF node, and every node's storage providers,

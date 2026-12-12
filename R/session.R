@@ -29,6 +29,7 @@
   sess$modules <- new.env(parent = emptyenv())
   sess$files <- new.env(parent = emptyenv())
   sess$http <- new.env(parent = emptyenv())
+  sess$pubpeer <- new.env(parent = emptyenv())
   .mc_session_env$current <- sess
   TRUE
 }
@@ -137,7 +138,7 @@
   }
 }
 
-.session_http_put <- function(key, resp, max_entries = 2048L) {
+.session_http_put <- function(key, resp, max_entries = 8192L) {
   sess <- .mc_session_env$current
   if (is.null(sess) || is.null(key) || isTRUE(Sys.getenv("MOCK_CAPTURE") == "TRUE")) {
     return(invisible(NULL))
@@ -149,6 +150,45 @@
     rm(list = ls(sess$http, all.names = TRUE), envir = sess$http)
   }
   assign(key, resp, envir = sess$http)
+  invisible(NULL)
+}
+
+# Run-scoped PubPeer memoization (keyed by lowercase DOI) so ref_pubpeer,
+# peer_review, and report(paperlist) share one PubPeer lookup per DOI.
+.session_pubpeer_get <- function(doi) {
+  sess <- .mc_session_env$current
+  if (is.null(sess) || isTRUE(Sys.getenv("MOCK_CAPTURE") == "TRUE") ||
+      !is.null(getOption("httr2_mock"))) {
+    return(NULL)
+  }
+  k <- tolower(as.character(doi))
+  if (length(k) != 1L || is.na(k) || !nzchar(k)) return(NULL)
+  if (exists(k, envir = sess$pubpeer, inherits = FALSE)) {
+    get(k, envir = sess$pubpeer, inherits = FALSE)
+  } else {
+    NULL
+  }
+}
+
+.session_pubpeer_put <- function(df, max_entries = 16384L) {
+  sess <- .mc_session_env$current
+  if (is.null(sess) || isTRUE(Sys.getenv("MOCK_CAPTURE") == "TRUE") ||
+      !is.null(getOption("httr2_mock")) || !is.data.frame(df) || !nrow(df)) {
+    return(invisible(NULL))
+  }
+  if (length(ls(sess$pubpeer, all.names = TRUE)) >= max_entries) {
+    rm(list = ls(sess$pubpeer, all.names = TRUE), envir = sess$pubpeer)
+  }
+  for (i in seq_len(nrow(df))) {
+    d <- df$doi[[i]]
+    if (is.na(d) || !nzchar(d)) next
+    k <- tolower(as.character(d))
+    assign(k, list(
+      total_comments = df$total_comments[[i]],
+      url = df$url[[i]],
+      users = df$users[[i]]
+    ), envir = sess$pubpeer)
+  }
   invisible(NULL)
 }
 

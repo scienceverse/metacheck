@@ -466,6 +466,95 @@ github_files <- function(repo, dir = "",
 #'   head(tree$files$name)
 #' }
 #' }
+.github_api_base <- function() {
+  sub("/+$", "", getOption("metacheck.github.api", "https://api.github.com"))
+}
+
+.github_raw_base <- function() {
+  sub("/+$", "", getOption("metacheck.github.raw", "https://raw.githubusercontent.com"))
+}
+
+.github_meta_req <- function(clean_repo) {
+  .mc_request(sprintf("%s/repos/%s", .github_api_base(), clean_repo)) |>
+    .github_config() |>
+    httr2::req_error(is_error = \(r) FALSE)
+}
+
+.github_tree_req <- function(clean_repo, default_branch) {
+  .mc_request(
+    sprintf("%s/repos/%s/git/trees/%s?recursive=1",
+            .github_api_base(), clean_repo, default_branch)) |>
+    .github_config() |>
+    httr2::req_error(is_error = \(r) FALSE)
+}
+
+.github_parse_meta <- function(meta_resp) {
+  meta           <- httr2::resp_body_json(meta_resp)
+  default_branch <- meta$default_branch %||% "main"
+  # %empty_or% (not %||%) because spdx_id can come back as a length-zero
+  # value rather than NULL, which would otherwise propagate as a
+  # length-zero "license" into the caller's vapply(..., character(1)).
+  license <- .field_or_value(meta$license, "spdx_id") %empty_or% NA_character_
+  chr1 <- \(v) if (is.null(v) || !length(v)) NA_character_ else as.character(v[[1]])
+  info <- list(
+    full_name = chr1(meta$full_name), description = chr1(meta$description),
+    created = substr(chr1(meta$created_at), 1, 10), pushed = substr(chr1(meta$pushed_at), 1, 10),
+    owner = chr1(meta$owner$login), owner_type = chr1(meta$owner$type),
+    homepage = chr1(meta$homepage),
+    topics = if (length(meta$topics)) paste(unlist(meta$topics), collapse = "; ") else NA_character_,
+    stars = chr1(meta$stargazers_count), forks = chr1(meta$forks_count), fork = chr1(meta$fork))
+  list(default_branch = default_branch, license = license, info = info)
+}
+
+.github_parse_tree <- function(repo, clean_repo, tree_resp, default_branch, license, info) {
+  limit <- if (!is.null(tree_resp)) .github_limit(tree_resp)
+  if (!is.null(limit)) {
+    return(list(gated = TRUE, reason = limit, files = NULL,
+                default_branch = default_branch, license = license, info = info))
+  }
+  if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
+    crawled <- .github_crawl(repo, default_branch, license)
+    crawled$info <- info
+    return(crawled)
+  }
+
+  tree <- httr2::resp_body_json(tree_resp)
+  if (isTRUE(tree$truncated)) {
+    return(list(
+      gated  = TRUE,
+      reason = "GitHub repo tree truncated (>100 000 items); too large to list",
+      files  = NULL, default_branch = default_branch, license = license, info = info))
+  }
+
+  blobs   <- Filter(\(x) x$type == "blob", tree$tree %||% list())
+  # Symbolic links (mode 120000) are stored as a small text file holding the
+  # path they point to, and their raw address serves that text: a check read
+  # "../data/small.csv" as the file's content (#700). They are left out of the
+  # files and returned as `links`, with their targets (.repo_links()).
+  is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
+  link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
+  blobs   <- blobs[!is_link]
+  paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
+  raw_root <- sprintf("%s/%s/%s/", .github_raw_base(), clean_repo, default_branch)
+  files_df <- .tree_files_table(
+    repo, clean_repo, paths,
+    raw_base = raw_root,
+    size = vapply(blobs, \(x) x$size %empty_or% NA_real_, numeric(1)),
+    keep_ext = TRUE)
+
+  links <- if (length(link_paths)) {
+    enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
+                        \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
+    .repo_links(link_paths,
+                all_paths = vapply(tree$tree, \(x) x$path %empty_or% "", character(1)),
+                raw_urls = paste0(raw_root, enc_links))
+  }
+
+  list(gated = FALSE, reason = NA_character_,
+       files = files_df, default_branch = default_branch, license = license, info = info,
+       links = links)
+}
+
 github_tree_files <- function(repo) {
   invalid <- list(gated = TRUE,
                   reason = "invalid or inaccessible GitHub repository",
@@ -486,10 +575,7 @@ github_tree_files <- function(repo) {
 
   # ── 1. Repo metadata (size + default branch, 1 request) ─────────────────────
   meta_resp <- tryCatch(
-    .mc_request(sprintf("https://api.github.com/repos/%s", clean_repo)) |>
-      .github_config() |>
-      httr2::req_error(is_error = \(r) FALSE) |>
-      httr2::req_perform(),
+    .github_meta_req(clean_repo) |> .http_session_perform(),
     error = \(e) NULL)
   # 404 = no such repository, or a private one this token cannot see: the
   # same outcome the github.com HEAD check used to report before this request
@@ -509,89 +595,158 @@ github_tree_files <- function(repo) {
     return(.github_crawl(repo, "main", NA_character_))
   }
 
-  meta           <- httr2::resp_body_json(meta_resp)
-  default_branch <- meta$default_branch %||% "main"
-  # GitHub's own repo-metadata response already includes a detected licence
-  # (SPDX id, e.g. "MIT", "AGPL-3.0"), or NULL when GitHub could not detect
-  # one from a LICENSE-style file -- confirmed live against a real public
-  # repo. No separate API call needed: this is the same request that already
-  # supplies default_branch above.
-  # %empty_or% (not %||%) because spdx_id can come back as a length-zero
-  # value rather than NULL, which would otherwise propagate as a
-  # length-zero "license" into the caller's vapply(..., character(1)).
-  license <- .field_or_value(meta$license, "spdx_id") %empty_or% NA_character_
-  # The repository's own description, from the same response: who owns it,
-  # when it was made and last changed, how widely it is used. repo_check keeps
-  # these in repo_metadata, to tell a paper's own code from a tool it uses
-  # (#634).
-  chr1 <- \(v) if (is.null(v) || !length(v)) NA_character_ else as.character(v[[1]])
-  info <- list(
-    full_name = chr1(meta$full_name), description = chr1(meta$description),
-    created = substr(chr1(meta$created_at), 1, 10), pushed = substr(chr1(meta$pushed_at), 1, 10),
-    owner = chr1(meta$owner$login), owner_type = chr1(meta$owner$type),
-    homepage = chr1(meta$homepage), topics = if (length(meta$topics)) paste(unlist(meta$topics), collapse = "; ") else NA_character_,
-    stars = chr1(meta$stargazers_count), forks = chr1(meta$forks_count), fork = chr1(meta$fork))
+  parsed <- .github_parse_meta(meta_resp)
 
   # ── 2. Git tree (recursive, 1 request) ──────────────────────────────────────
   tree_resp <- tryCatch(
-    .mc_request(
-      sprintf("https://api.github.com/repos/%s/git/trees/%s?recursive=1",
-              clean_repo, default_branch)) |>
-      .github_config() |>
-      httr2::req_error(is_error = \(r) FALSE) |>
-      httr2::req_perform(),
+    .github_tree_req(clean_repo, parsed$default_branch) |> .http_session_perform(),
     error = \(e) NULL)
-  limit <- if (!is.null(tree_resp)) .github_limit(tree_resp)
-  if (!is.null(limit)) {
-    return(list(gated = TRUE, reason = limit, files = NULL,
-                default_branch = default_branch, license = license, info = info))
-  }
-  if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
-    crawled <- .github_crawl(repo, default_branch, license)
-    crawled$info <- info
-    return(crawled)
-  }
 
-  tree <- httr2::resp_body_json(tree_resp)
+  .github_parse_tree(repo, clean_repo, tree_resp,
+                     parsed$default_branch, parsed$license, parsed$info)
+}
+attr(github_tree_files, "mc_native") <- TRUE
 
-  if (isTRUE(tree$truncated))
-    return(list(
-      gated  = TRUE,
-      reason = "GitHub repo tree truncated (>100 000 items); too large to list",
-      files  = NULL, default_branch = default_branch, license = license, info = info))
+# Fetch GitHub repo metadata and recursive file trees for multiple URLs in two
+# parallel waves (wave 1: /repos/<owner>/<repo>; wave 2: /git/trees/<branch>),
+# preserving exact per-URL caching, unhyphenated-link fallback, and result order.
+.github_tree_files_many <- function(urls, cache = FALSE, max_active = 5L) {
+  n <- length(urls)
+  if (n == 0L) return(list())
 
-  blobs   <- Filter(\(x) x$type == "blob", tree$tree %||% list())
-  # Symbolic links (mode 120000) are stored as a small text file holding the
-  # path they point to, and their raw address serves that text: a check read
-  # "../data/small.csv" as the file's content (#700). They are left out of the
-  # files and returned as `links`, with their targets (.repo_links()).
-  is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
-  link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
-  blobs   <- blobs[!is_link]
-  # ── 3. Build file data.frame ─────────────────────────────────────────────────
-  # %empty_or% (not %||%) because a field can come back as a length-zero
-  # value rather than NULL; vapply(..., character(1)/numeric(1)) requires
-  # exactly length 1 from every call.
-  paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
-  files_df <- .tree_files_table(
-    repo, clean_repo, paths,
-    raw_base = sprintf("https://raw.githubusercontent.com/%s/%s/",
-                       clean_repo, default_branch),
-    size = vapply(blobs, \(x) x$size %empty_or% NA_real_, numeric(1)),
-    keep_ext = TRUE)
-
-  links <- if (length(link_paths)) {
-    enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
-                        \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
-    .repo_links(link_paths,
-                all_paths = vapply(tree$tree, \(x) x$path %empty_or% "", character(1)),
-                raw_urls = sprintf("https://raw.githubusercontent.com/%s/%s/%s",
-                                   clean_repo, default_branch, enc_links))
+  fetch_one <- function(url) {
+    cached <- if (isTRUE(cache)) .repo_info_cache_get("github", url) else NULL
+    if (!is.null(cached) && !is.null(cached$info)) return(cached)
+    result <- tryCatch(
+      github_tree_files(url),
+      error = \(e) list(gated = TRUE, reason = conditionMessage(e),
+                        files = NULL, default_branch = NA_character_))
+    if (identical(result$reason, "invalid or inaccessible GitHub repository")) {
+      alt <- .repo_link_unhyphenated(url, github_repo)
+      if (!is.null(alt)) {
+        alt_result <- tryCatch(github_tree_files(alt), error = \(e) NULL)
+        if (!is.null(alt_result) && !isTRUE(alt_result$gated)) {
+          result <- alt_result
+          result$repo_url <- alt
+        }
+      }
+    }
+    if (isTRUE(cache) && .repo_info_list_ok(result)) {
+      .repo_info_cache_put("github", url, result)
+    }
+    result
   }
 
-  list(gated = FALSE, reason = NA_character_,
-       files = files_df, default_branch = default_branch, license = license, info = info,
-       links = links)
+  if (!.http_use_parallel() || n < 2L || !.is_native_fn(github_tree_files)) {
+    return(lapply(urls, fetch_one))
+  }
+
+  invalid <- list(gated = TRUE,
+                  reason = "invalid or inaccessible GitHub repository",
+                  files  = NULL, default_branch = NA_character_,
+                  license = NA_character_)
+
+  out <- vector("list", n)
+  need_idx <- integer(0)
+  clean_repos <- character(n)
+  from_cache <- logical(n)
+
+  for (i in seq_len(n)) {
+    url <- urls[[i]]
+    cached <- if (isTRUE(cache)) .repo_info_cache_get("github", url) else NULL
+    if (!is.null(cached) && !is.null(cached$info)) {
+      out[[i]] <- cached
+      from_cache[[i]] <- TRUE
+      next
+    }
+    if (!is.null(.github_account_name(url))) {
+      res <- invalid
+      res$reason <- "links to a GitHub account, not to a specific repository"
+      out[[i]] <- res
+      next
+    }
+    cr <- .github_repo_name(url)
+    if (is.null(cr)) {
+      out[[i]] <- invalid
+      next
+    }
+    clean_repos[[i]] <- cr
+    need_idx <- c(need_idx, i)
+  }
+
+  if (length(need_idx) > 0L) {
+    # Wave 1: repo metadata
+    meta_reqs <- lapply(need_idx, \(i) .github_meta_req(clean_repos[[i]]))
+    meta_resps <- .http_session_perform_parallel(meta_reqs, max_active = max_active)
+
+    tree_idx <- integer(0)
+    tree_meta <- list()
+    tree_reqs <- list()
+
+    for (k in seq_along(need_idx)) {
+      i <- need_idx[[k]]
+      url <- urls[[i]]
+      meta_resp <- meta_resps[[k]]
+      if (!is.null(meta_resp) && httr2::resp_status(meta_resp) == 404L) {
+        result <- invalid
+        alt <- .repo_link_unhyphenated(url, github_repo)
+        if (!is.null(alt)) {
+          alt_result <- tryCatch(github_tree_files(alt), error = \(e) NULL)
+          if (!is.null(alt_result) && !isTRUE(alt_result$gated)) {
+            result <- alt_result
+            result$repo_url <- alt
+          }
+        }
+        out[[i]] <- result
+        next
+      }
+      limit <- if (!is.null(meta_resp)) .github_limit(meta_resp)
+      if (!is.null(limit)) {
+        out[[i]] <- list(gated = TRUE, reason = limit, files = NULL,
+                         default_branch = NA_character_, license = NA_character_)
+        next
+      }
+      if (is.null(meta_resp) || httr2::resp_status(meta_resp) != 200L) {
+        out[[i]] <- tryCatch(
+          .github_crawl(url, "main", NA_character_),
+          error = \(e) list(gated = TRUE, reason = conditionMessage(e),
+                            files = NULL, default_branch = NA_character_))
+        next
+      }
+      parsed <- tryCatch(.github_parse_meta(meta_resp), error = \(e) NULL)
+      if (is.null(parsed)) {
+        out[[i]] <- invalid
+        next
+      }
+      tree_idx <- c(tree_idx, i)
+      tree_meta[[length(tree_meta) + 1L]] <- parsed
+      tree_reqs[[length(tree_reqs) + 1L]] <- .github_tree_req(clean_repos[[i]], parsed$default_branch)
+    }
+
+    # Wave 2: recursive trees
+    if (length(tree_idx) > 0L) {
+      tree_resps <- .http_session_perform_parallel(tree_reqs, max_active = max_active)
+      for (k in seq_along(tree_idx)) {
+        i <- tree_idx[[k]]
+        p <- tree_meta[[k]]
+        out[[i]] <- tryCatch(
+          .github_parse_tree(urls[[i]], clean_repos[[i]], tree_resps[[k]],
+                             p$default_branch, p$license, p$info),
+          error = \(e) list(gated = TRUE, reason = conditionMessage(e),
+                            files = NULL, default_branch = NA_character_))
+      }
+    }
+
+    if (isTRUE(cache)) {
+      for (i in need_idx) {
+        if (!is.null(out[[i]]) && .repo_info_list_ok(out[[i]])) {
+          .repo_info_cache_put("github", urls[[i]], out[[i]])
+        }
+      }
+    }
+  }
+
+  out
 }
 
 # The table of files of a GitHub or GitLab tree listing: repo, clean_repo,
@@ -732,7 +887,7 @@ github_tree_files <- function(repo) {
   if (length(need_lg) > 0L) {
     reqs <- lapply(need_lg, function(lg) {
       tryCatch(
-        .mc_request(sprintf("https://api.github.com/users/%s", utils::URLencode(lg, reserved = TRUE))) |>
+        .mc_request(sprintf("%s/users/%s", .github_api_base(), utils::URLencode(lg, reserved = TRUE))) |>
           .github_config() |>
           httr2::req_error(is_error = \(r) FALSE),
         error = \(e) NULL

@@ -126,7 +126,7 @@ prereg_check <- function(paper, cache = FALSE) {
   # registrations made from it. Before, a registration took a request for
   # its type and one for its record, and a project's registrations were not
   # looked at (#749).
-  lookups <- stats::setNames(lapply(osf_ids, .osf_lookup), osf_ids)
+  lookups <- .osf_lookup_many(osf_ids)
   link_types <- vapply(lookups, \(x) x$type %||% NA_character_, character(1))
   bare_id <- function(x) tolower(sub("[?#/].*$", "", x))
   # A validly-formed OSF id that cannot be read (private, embargoed,
@@ -201,6 +201,7 @@ prereg_check <- function(paper, cache = FALSE) {
   unreachable_regs <- href_of(unreachable_ids)
 
   ## read the registrations ----
+  .osf_schema_labels_prefetch(regs)
   ps <- lapply(regs, \(r) {
     c(osf_prereg_extract(r$info), list(via_project = r$via))
   }) |> unname()

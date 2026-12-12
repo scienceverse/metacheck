@@ -30,12 +30,17 @@ peer_review <- function(paper, lookup = TRUE) {
   # nothing to check in an empty paper or list: "na"
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
+  .sess_owned <- .session_enter()
+  on.exit(.session_exit(.sess_owned), add = TRUE)
+
   ids <- paper_id(paper)
   papers <- if (.is_paper_list(paper)) paper else list(paper)
   # PubPeer takes all DOIs in one request, so it is asked once for the whole
-  # list and not once per paper (each request that gets no answer waits)
+  # list and not once per paper (each request that gets no answer waits).
+  # Pre-warm PubPeer, Crossref, and Europe PMC concurrently across all papers.
   pubpeer_all <- NULL
   if (isTRUE(lookup)) {
+    .peer_review_prefetch(papers, include_pubpeer = TRUE)
     dois <- vapply(papers, \(p) as.character(p$info[["doi"]] %||% NA_character_)[1], character(1))
     dois <- unique(dois[!is.na(dois) & nzchar(dois)])
     if (length(dois)) pubpeer_all <- tryCatch(pubpeer_comments(dois), error = \(e) NULL)

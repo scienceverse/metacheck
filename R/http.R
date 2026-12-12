@@ -246,7 +246,8 @@
 # We therefore perform each wave with is_error = \(r) FALSE and drive retries
 # ourselves up to each request's configured max_tries / deadline.
 .http_perform_parallel <- function(reqs, paths = NULL, on_error = "continue",
-                                   progress = FALSE, max_active = NULL) {
+                                   progress = FALSE, max_active = NULL,
+                                   host_max_active = NULL) {
   n <- length(reqs)
   if (n == 0L) return(list())
 
@@ -255,6 +256,12 @@
   if (!.http_use_parallel() || n == 1L || req_max_active <= 1L) {
     return(httr2::req_perform_sequential(reqs, paths = paths,
                                          on_error = on_error, progress = progress))
+  }
+
+  host_caps <- NULL
+  if (length(host_max_active) > 0L && !is.null(names(host_max_active))) {
+    host_caps <- pmax(1L, as.integer(host_max_active))
+    names(host_caps) <- tolower(names(host_max_active))
   }
 
   now0 <- as.numeric(Sys.time())
@@ -322,7 +329,24 @@
       if (length(due) == 0L) due <- pending[[which.min(ready_at[pending])]]
     }
 
-    if (length(due) > window_size) {
+    if (!is.null(host_caps)) {
+      # Enforce per-host active caps by limiting how many requests for each
+      # capped host enter one wave, allowing uncapped / other hosts to overlap
+      # concurrently in the same libcurl multi-handle wave.
+      picked <- integer(0)
+      host_counts <- integer(length(host_caps))
+      names(host_counts) <- names(host_caps)
+      for (idx in due) {
+        h <- hosts[[idx]]
+        if (nzchar(h) && h %in% names(host_caps)) {
+          if (host_counts[[h]] >= host_caps[[h]]) next
+          host_counts[[h]] <- host_counts[[h]] + 1L
+        }
+        picked <- c(picked, idx)
+        if (length(picked) >= req_max_active) break
+      }
+      if (length(picked) > 0L) due <- picked
+    } else if (length(due) > window_size) {
       due <- due[seq_len(window_size)]
     }
 
@@ -435,7 +459,8 @@
 
 # Perform a list of GET httr2 requests in parallel with run-scoped session
 # memoization, normalizing connection/request failures to NULL.
-.http_session_perform_parallel <- function(reqs, max_active = NULL) {
+.http_session_perform_parallel <- function(reqs, max_active = NULL,
+                                           host_max_active = NULL) {
   n <- length(reqs)
   if (n == 0L) return(list())
   resps <- vector("list", n)
@@ -462,7 +487,8 @@
       lapply(reqs[need], function(req) tryCatch(httr2::req_perform(req), error = function(e) NULL))
     } else {
       .http_perform_parallel(reqs[need], on_error = "continue",
-                             progress = FALSE, max_active = max_active)
+                             progress = FALSE, max_active = max_active,
+                             host_max_active = host_max_active)
     }
     for (k in seq_along(need)) {
       i <- need[[k]]
