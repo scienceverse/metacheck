@@ -2087,6 +2087,15 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     is_zip <- .is_zip(all_files$file_name) & has_url
     is_tar <- grepl("[.]tar$", all_files$file_name, ignore.case = TRUE) & has_url
     if (any(is_zip | is_tar)) {
+      # Warm the session zip-peek cache in parallel for remote zips with known sizes.
+      zip_only <- which(is_zip & !is_tar)
+      if (length(zip_only) >= 2L) {
+        tryCatch(
+          .zip_peek_many(zip_src[zip_only], sizes = all_files$file_size[zip_only],
+                         cache = cache, skip_on_api_limit = skip_on_api_limit),
+          error = \(e) NULL
+        )
+      }
       zpb <- pb(sum(is_zip | is_tar), "Reading archive contents [:bar] :current/:total")
       on.exit(zpb$terminate(), add = TRUE)
       expanded <- list(); consumed <- integer(0)
