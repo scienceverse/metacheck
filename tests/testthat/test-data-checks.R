@@ -1805,6 +1805,38 @@ test_that("data_group_llm makes no model request and reports nothing unanswered 
   expect_false(anyNA(grp$group))
 })
 
+test_that("data_group_llm marks groups that rest on the repository alone", {
+  llm_use(FALSE)
+  files <- data.frame(
+    repo_url = rep(c("https://osf.io/aaaaa", "https://osf.io/bbbbb"), c(2, 2)),
+    file_name = c("meta.R", "SOM.docx", "plan.docx", "ah1.jpg"),
+    file_path = c("meta.R", "SOM.docx", "plan.docx", "images/ah1.jpg"),
+    data_type = c("code", "documentation", "documentation", "materials"))
+  paper <- demopaper()
+  paper$text$text[1] <- "In Study 1, we ran a meta-analysis."
+  grp <- data_group_llm(files, paper = paper)
+  expect_equal(grp$group, c("ex1", "ex1", "ex2", "ex2"))
+  expect_equal(grp$by_repo, rep(TRUE, 4))
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2"))
+  # no mismatch with the one study the paper names
+  expect_length(attr(grp, "roster_check")$extra, 0)
+  expect_length(attr(grp, "roster_check")$missing, 0)
+
+  # a path that names a study keeps the study code
+  files2 <- files
+  files2$file_path[3] <- "Study 2/plan.docx"
+  grp <- data_group_llm(files2, paper = paper)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "ex2", "repo 2"))
+
+  # so does a paper that names two studies
+  paper$text$text[1] <- "Study 1 is a meta-analysis and Study 2 an experiment."
+  grp <- data_group_llm(files, paper = paper)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("ex1", "ex1", "ex2", "ex2"))
+})
+
 test_that("a column name that suggests personal data is confirmed by its values when it can be (#648, K6)", {
   f <- function(nm, x) data_check_pii_name(nm, x)$problem
   expect_false(f("phone", c("iPhone", "Android")))

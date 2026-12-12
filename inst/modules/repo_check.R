@@ -2343,6 +2343,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   is_root_readme[is.na(is_root_readme)] <- FALSE
 
   all_files$group <- rep(NA_character_, nrow(all_files))
+  all_files$group_by_repo <- rep(FALSE, nrow(all_files))
   roster_check <- NULL
   group_no_evidence <- FALSE
   if (nrow(all_files) > 0 && any(!is_root_readme)) {
@@ -2350,6 +2351,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                           model = model, params = params, paper = paper)
     if (!is.null(grp)) {
       all_files$group[!is_root_readme] <- grp$group
+      all_files$group_by_repo[!is_root_readme] <- grp$by_repo
       roster_check <- attr(grp, "roster_check")
       group_no_evidence <- isTRUE(attr(grp, "no_evidence"))
     }
@@ -3146,7 +3148,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       grp <- by_type[[dt]]
       tbl <- data.frame(
         File  = grp$file_name,
-        Group = ifelse(is.na(grp$group), "—", grp$group),
+        Group = ifelse(is.na(grp$group), "—",
+                       .data_group_label(grp$group, grp$group_by_repo)),
         Path  = grp$file_path %||% grp$file_name
       )
       sprintf("**%s** (%d file%s)\n\n%s", dt, nrow(grp), plural(nrow(grp)),

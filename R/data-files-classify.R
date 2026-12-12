@@ -665,6 +665,8 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
   # "documentation" back to the wrong "code" on every subsequent iteration
   # (caught by testing the exact string "code_book.csv", not by reasoning
   # about the loop).
+  coarse <- filetype(file_name)                  # named vector, may be "a;b"
+  coarse_first <- sub(";.*$", "", unname(coarse))
   type <- locked
   claimed <- !is.na(locked)
   for (rule in keyword_rules) {
@@ -674,6 +676,9 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
     # deposit's README (#487), and a PDF in "Data/" is not a dataset. It
     # falls through to the crosswalk below, which makes it documentation.
     if (rule$type == "data") hit <- hit & !ext %in% .document_exts
+    # Media files are never code; "data" can still claim them.
+    if (rule$type == "code")
+      hit <- hit & !coarse_first %in% c("image", "audio", "video", "3D", "font")
     type[hit] <- rule$type
     claimed <- claimed | hit
   }
@@ -693,8 +698,6 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
   # -- Tier 3: coarse crosswalk fallback -------------------------------------
   # Whatever Tier 1/2 left unresolved falls back to metacheck::file_types via
   # .file_type_crosswalk (e.g. image -> materials, text -> documentation).
-  coarse <- filetype(file_name)                  # named vector, may be "a;b"
-  coarse_first <- sub(";.*$", "", unname(coarse))
   crosswalked <- unname(.file_type_crosswalk[coarse_first])
   type <- ifelse(is.na(type), crosswalked, type)
 

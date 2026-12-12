@@ -508,6 +508,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (!is.null(grp)) {
     all_files$group[!is_root_readme] <- grp$group
     all_files$referenced_by[!is_root_readme] <- grp$referenced_by
+    all_files$group_by_repo <- FALSE
+    all_files$group_by_repo[!is_root_readme] <- grp$by_repo
     llm_group_updates <- sum(!is.na(grp$group))
     # an attribute, not a column: grp$model was always NULL, so the
     # study-group model was never reported (U99)
