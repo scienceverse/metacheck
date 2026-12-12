@@ -189,6 +189,14 @@
 #'   `max_file_size`; without a key a box larger than `max_download_size` is
 #'   not downloaded. See [rbox_file_download()].
 #'
+#' @param max_download_size maximum total size in MB to download for a ResearchBox
+#'   box (default 500).
+#' @param resolve_unknown_dois if TRUE, resolve DOIs with unknown prefixes via
+#'   DataCite and route non-publication deposits to their repository host (#786,
+#'   default FALSE).
+#' @param datacite_reverse if TRUE, query DataCite for datasets/software whose
+#'   `relatedIdentifiers` cite this paper's DOI (#786, default FALSE).
+#'
 #' @returns a list
 repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                        peek_zips = TRUE,
@@ -200,7 +208,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                        skip_on_api_limit = FALSE,
                        references = TRUE,
                        max_file_size = 100,
-                       max_download_size = 500) {
+                       max_download_size = 500,
+                       resolve_unknown_dois = FALSE,
+                       datacite_reverse = FALSE) {
   # get repository links ----
   # paper <- demopaper()
   pb <- pb(NA, "(:spin) :what")
@@ -288,6 +298,51 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     repos <- .repo_links_joined(repos, paper)
   }
   repos$repo_error <- NA_character_
+  # unknown-prefix DOIs routed through DataCite to their repository host (#786)
+  if (isTRUE(resolve_unknown_dois) && !isTRUE(local_only)) {
+    unk <- tryCatch(unknown_doi_links(paper, known_urls = repos$repo_url), error = \(e) NULL)
+    if (is.data.frame(unk) && nrow(unk)) {
+      add_u <- data.frame(
+        paper_id = as.character(unk$paper_id),
+        repo_url = as.character(unk$href),
+        repo_type = as.character(unk$repo_type),
+        repo_error = NA_character_,
+        stringsAsFactors = FALSE
+      )
+      add_u <- add_u[!paste(add_u$paper_id, .own_key(add_u$repo_url)) %in%
+                       paste(repos$paper_id, .own_key(repos$repo_url)), , drop = FALSE]
+      if (nrow(add_u)) repos <- dplyr::bind_rows(repos, add_u)
+    }
+  }
+  # DataCite reverse lookup: deposits whose relatedIdentifiers name this paper (#786)
+  datacite_rows <- NULL
+  if (isTRUE(datacite_reverse) && !isTRUE(local_only)) {
+    dc <- tryCatch(datacite_related_deposits(paper), error = \(e) NULL)
+    if (is.data.frame(dc) && nrow(dc)) {
+      dc_new <- dc[!paste(dc$paper_id, .own_key(dc$href)) %in%
+                     paste(repos$paper_id, .own_key(repos$repo_url)), , drop = FALSE]
+      if (nrow(dc_new)) {
+        datacite_rows <- data.frame(
+          paper_id = as.character(dc_new$paper_id),
+          source = rep("datacite", nrow(dc_new)),
+          repo_url = as.character(dc_new$href),
+          repo_type = as.character(dc_new$repo_type),
+          ownership = rep("own_this", nrow(dc_new)),
+          ownership_group = rep("own", nrow(dc_new)),
+          ownership_reason = rep("DataCite: the deposit names this paper", nrow(dc_new)),
+          stringsAsFactors = FALSE
+        )
+        add_dc <- data.frame(
+          paper_id = as.character(dc_new$paper_id),
+          repo_url = as.character(dc_new$href),
+          repo_type = as.character(dc_new$repo_type),
+          repo_error = NA_character_,
+          stringsAsFactors = FALSE
+        )
+        repos <- dplyr::bind_rows(repos, add_dc)
+      }
+    }
+  }
   # the links as the paper gives them, for telling whose deposit each is
   # (#634) after the lookups below have changed `repos`
   own_links <- unique(repos[, c("paper_id", "repo_url", "repo_type")])
@@ -363,6 +418,14 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # text columns
     if (is.data.frame(ref_rows) && nrow(ref_rows))
       out <- if (nrow(out)) dplyr::bind_rows(out, ref_rows) else ref_rows
+    if (is.data.frame(datacite_rows) && nrow(datacite_rows)) {
+      # replace generic classification for deposits discovered via DataCite reverse lookup
+      dc_keys <- paste(datacite_rows$paper_id, .own_key(datacite_rows$repo_url))
+      if (nrow(out)) {
+        out <- out[!paste(out$paper_id, .own_key(out$repo_url)) %in% dc_keys, , drop = FALSE]
+      }
+      out <- if (nrow(out)) dplyr::bind_rows(out, datacite_rows) else datacite_rows
+    }
     first <- c("paper_id", "source", "repo_url", "repo_type", "ownership", "ownership_group", "ownership_reason")
     out <- out[, c(intersect(first, names(out)), setdiff(names(out), c(first, "readme"))), drop = FALSE]
     rownames(out) <- NULL
