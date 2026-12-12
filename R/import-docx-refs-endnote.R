@@ -5,7 +5,11 @@
 # instruction text (`ADDIN EN.CITE`) or base64-encoded in a `w:fldData`
 # blob attached to the field's begin marker (an outer `ADDIN EN.CITE`
 # field wrapping an inner `ADDIN EN.CITE.DATA` field); both can appear in
-# the same document. The `<Cite>` element's own `<Pages>` child is the
+# the same document. EndNote 21 and later, with documents made
+# compatible with its Word Online add-in, write `ADDIN EN.JS.CITE` with
+# the same XML in `w:fldData` and no inner field; its bibliography is a
+# content control tagged `EndNote.ReferenceList`, not an `EN.REFLIST`
+# field. The `<Cite>` element's own `<Pages>` child is the
 # in-text citation's locator, distinct from `<pages>` inside each
 # `<record>`, the reference's own page range. `.docx_find_fields()` (see
 # R/import-docx-refs-fields.R) finds this field, shared with Zotero and
@@ -18,7 +22,7 @@
 #' @returns an xml2 document for the `<EndNote>` payload, or NULL
 #' @noRd
 .endnote_parse_citation <- function(instr, begin_node = NULL) {
-  if (!grepl("ADDIN\\s+EN\\.CITE", instr)) return(NULL)
+  if (!grepl("ADDIN\\s+EN\\.(JS\\.)?CITE", instr)) return(NULL)
   xml_text <- NULL
   inline_start <- regexpr("<EndNote>", instr, fixed = TRUE)
   if (inline_start != -1) {
