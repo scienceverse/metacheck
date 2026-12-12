@@ -10,7 +10,7 @@
 #'
 #' The PPS lists a paper when it has 5 or more different tortured phrases, or 1 or more 'obvious' ones. The PPS list does not say which phrases are obvious, and some phrases on the list are ordinary terms in some fields (such as 'feedback processing' and 'neural organization' in psychology and neuroscience). The module therefore gives a red light for 5 or more different phrases, a yellow light for 2 to 4, and a green light for 1, which is still listed in the table.
 #'
-#' <validation>The module was run on 5,724 published papers (BMC Oral Health, International Journal of Oral Science, Journal of Sports Science and Medicine and PLOS ONE read from PDF, Frontiers in Psychology and PLOS ONE read from publisher XML) and 5,352 preprints (medRxiv, PsyArXiv, SocArXiv, EdArXiv, EcoEvoRxiv, MetaArXiv and SportRxiv). 128 papers had 1 phrase (green): all were ordinary terms in their field, such as 'feedback processing' or 'neural organization'. 3 papers had 2 phrases (yellow), of which 1 was likely real ('DDoS assault' and 'energy effectiveness', in a paper on wireless sensor networks) and 2 were ordinary uses ('Euclidean separation' with 'Mahalanobis separation'; 'discourse samples' with 'neural organization'). No paper had 5 or more (red). Before commas, hyphens and brackets were taken into account, 44 more papers had a phrase, all running across punctuation ('Material preparation, data collection'). The module took 0.03 to 0.05 seconds per paper. How many papers with tortured phrases the module finds has not yet been checked on papers flagged by the Problematic Paper Screener.</validation>
+#' <validation>The module was run on 10,076 papers: 4,724 published papers (BMC Oral Health, International Journal of Oral Science, Journal of Sports Science and Medicine, PLOS ONE and Frontiers in Psychology; PLOS ONE was read both from PDF and from publisher XML, with the same results) and 5,352 preprints (medRxiv, PsyArXiv, SocArXiv, EdArXiv, EcoEvoRxiv, MetaArXiv and SportRxiv). 128 papers had 1 phrase (green): all were ordinary terms in their field, such as 'feedback processing' or 'neural organization'. 3 papers had 2 phrases (yellow), of which 1 was likely real ('DDoS assault' and 'energy effectiveness', in a paper on wireless sensor networks) and 2 were ordinary uses ('Euclidean separation' with 'Mahalanobis separation'; 'discourse samples' with 'neural organization'). No paper had 5 or more (red). Before commas, hyphens and brackets were taken into account, 44 more papers had a phrase, all running across punctuation ('Material preparation, data collection'). The module took 0.03 to 0.05 seconds per paper. How many papers with tortured phrases the module finds has not yet been checked on papers flagged by the Problematic Paper Screener.</validation>
 #'
 #' @keywords general
 #'
@@ -20,7 +20,7 @@
 #'
 #' @returns a list
 tortured_phrases <- function(paper) {
-  # Not a default module: tortured phrases are rare. In 11,076 papers (5,724
+  # Not a default module: tortured phrases are rare. In 10,076 papers (4,724
   # published, 5,352 preprints) only 1 paper had a likely real case, so this
   # module is not worth running by default; run it when asked for.
 
@@ -53,7 +53,7 @@ tortured_phrases <- function(paper) {
 
   # traffic light ----
   n_max <- if (nrow(summary_table)) max(summary_table$tortured_phrases) else 0
-  # a single phrase is green: in 11,076 papers it was never a real case
+  # a single phrase is green: in 10,076 papers it was never a real case
   tl <- if (n_max >= 5) "red" else if (n_max >= 2) "yellow" else "green"
 
   # summary_text ----

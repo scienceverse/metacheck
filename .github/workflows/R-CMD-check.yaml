@@ -184,6 +184,14 @@ jobs:
           silent <- grepl("Timeout was reached", res$Message)
           if (any(silent)) message("::warning::No answer from: ", paste(unique(res$URL[silent]), collapse = ", "))
           res <- res[!silent, ]
+          # A server error (500-599, such as "503 Service Unavailable") after
+          # the second try is the server being down for a while, not a wrong
+          # address (api.labs.crossref.org gave 503 twice on 12 December 2026
+          # and answered again soon after): reported, not failed.
+          server <- suppressWarnings(as.integer(res$Status)) %in% 500:599
+          if (any(server)) message("::warning::Server error from: ",
+                                   paste(unique(paste(res$URL[server], res$Status[server])), collapse = ", "))
+          res <- res[!server, ]
           print(res)
           if (nrow(res)) quit(status = 1)
         shell: Rscript {0}
