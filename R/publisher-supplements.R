@@ -93,14 +93,20 @@ supplement_files <- function(paper, lookup = TRUE, cache = FALSE) {
     # 1. the address the XML gives: a web address, or the file's own DOI
     own <- ifelse(!is.na(s$url) & grepl("^https?://", s$url), s$url,
                   ifelse(!is.na(s$doi), paste0("https://doi.org/", s$doi), NA_character_))
-    for (j in which(!is.na(own))) {
-      out$file_url[j] <- own[j]
-      out$source[j] <- "address in the XML"
+    own_idx <- which(!is.na(own))
+    if (length(own_idx)) {
+      out$file_url[own_idx] <- own[own_idx]
+      out$source[own_idx] <- "address in the XML"
       # a file's DOI does not tell its name ("journal.pone.0230416.s001")
-      if (!has_ext(out$file_name[j]) && isTRUE(lookup)) {
-        r <- .supplement_resolve(own[j])
-        if (!is.na(r$file_name)) out$file_name[j] <- out$file_path[j] <- r$file_name
-        out$file_size[j] <- r$file_size
+      need_res <- own_idx[!has_ext(out$file_name[own_idx])]
+      if (length(need_res) && isTRUE(lookup)) {
+        resolved <- .supplement_resolve_many(own[need_res])
+        for (m_i in seq_along(need_res)) {
+          j <- need_res[[m_i]]
+          r <- resolved[[m_i]]
+          if (!is.na(r$file_name)) out$file_name[j] <- out$file_path[j] <- r$file_name
+          out$file_size[j] <- r$file_size
+        }
       }
     }
 
@@ -163,6 +169,19 @@ supplement_files <- function(paper, lookup = TRUE, cache = FALSE) {
 #' gives (Content-Disposition), else the last part of the final address.
 #' @returns a list: `file_name` and `file_size` (NA when not found)
 #' @noRd
+.supplement_parse_head <- function(resp) {
+  none <- list(file_name = NA_character_, file_size = NA_real_)
+  if (!inherits(resp, "httr2_response") || httr2::resp_status(resp) != 200L) return(none)
+  cd <- httr2::resp_header(resp, "Content-Disposition") %empty_or% ""
+  name <- regmatches(cd, regexpr("filename\\*?=[^;]+", cd))
+  name <- if (length(name)) gsub("^filename\\*?=(UTF-8'')?|[\"']", "", name) else
+    basename(sub("[?#].*$", "", resp$url))
+  name <- utils::URLdecode(name)
+  if (!grepl("\\.[A-Za-z0-9]{1,6}$", name)) name <- NA_character_
+  len <- suppressWarnings(as.numeric(httr2::resp_header(resp, "Content-Length") %empty_or% NA_real_))
+  list(file_name = name, file_size = len)
+}
+
 .supplement_resolve <- function(url) {
   none <- list(file_name = NA_character_, file_size = NA_real_)
   tryCatch({
@@ -170,16 +189,31 @@ supplement_files <- function(paper, lookup = TRUE, cache = FALSE) {
       httr2::req_method("HEAD") |>
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_perform()
-    if (httr2::resp_status(resp) != 200) return(none)
-    cd <- httr2::resp_header(resp, "Content-Disposition") %empty_or% ""
-    name <- regmatches(cd, regexpr("filename\\*?=[^;]+", cd))
-    name <- if (length(name)) gsub("^filename\\*?=(UTF-8'')?|[\"']", "", name) else
-      basename(sub("[?#].*$", "", resp$url))
-    name <- utils::URLdecode(name)
-    if (!grepl("\\.[A-Za-z0-9]{1,6}$", name)) name <- NA_character_
-    len <- suppressWarnings(as.numeric(httr2::resp_header(resp, "Content-Length") %empty_or% NA_real_))
-    list(file_name = name, file_size = len)
+    .supplement_parse_head(resp)
   }, error = \(e) none)
+}
+attr(.supplement_resolve, "mc_native") <- TRUE
+
+.supplement_resolve_many <- function(urls, max_active = 6L) {
+  n <- length(urls)
+  if (n == 0L) return(list())
+  if (!.http_use_parallel() || n < 2L || !.is_native_fn(.supplement_resolve)) {
+    return(lapply(urls, .supplement_resolve))
+  }
+  reqs <- lapply(urls, function(u) {
+    tryCatch(
+      .mc_request(u) |>
+        httr2::req_method("HEAD") |>
+        httr2::req_error(is_error = \(resp) FALSE),
+      error = \(e) NULL)
+  })
+  resps <- vector("list", n)
+  valid <- !vapply(reqs, is.null, logical(1))
+  if (any(valid)) {
+    resps[valid] <- .http_perform_parallel(reqs[valid], on_error = "continue",
+                                           progress = FALSE, max_active = max_active)
+  }
+  lapply(resps, .supplement_parse_head)
 }
 
 
@@ -196,10 +230,10 @@ supplement_files <- function(paper, lookup = TRUE, cache = FALSE) {
   cached <- if (isTRUE(cache)) .repo_info_cache_get("europepmc_supplements", doi) else NULL
   if (!is.null(cached)) return(cached$pmcid)
   pmcid <- tryCatch({
-    hit <- .mc_request("https://www.ebi.ac.uk/europepmc/webservices/rest/search") |>
+    hit <- .mc_request(paste0(.europepmc_pr_base(), "search")) |>
       httr2::req_url_query(query = paste0("DOI:", dQuote(doi, FALSE)), format = "json", resultType = "core") |>
       httr2::req_error(is_error = function(resp) FALSE) |>
-      httr2::req_perform() |>
+      .http_session_perform() |>
       httr2::resp_body_json()
     r <- Filter(function(x) identical(tolower(x$doi %||% ""), tolower(doi)) && !is.null(x$pmcid) &&
                   identical(x$hasSuppl, "Y"), hit$resultList$result)

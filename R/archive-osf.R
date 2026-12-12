@@ -190,6 +190,7 @@ osf_cache_clear <- function() {
   rm(list = ls(.osf_listing_cache), envir = .osf_listing_cache)
   rm(list = ls(.osf_file_server_memo, all.names = TRUE), envir = .osf_file_server_memo)
   rm(list = ls(.osf_lookup_cache, all.names = TRUE), envir = .osf_lookup_cache)
+  rm(list = ls(.osf_guid_info_cache, all.names = TRUE), envir = .osf_guid_info_cache)
   rm(list = ls(.osf_schema_cache, all.names = TRUE), envir = .osf_schema_cache)
   invisible(n)
 }
@@ -427,7 +428,7 @@ osf_info <- function(osf_url, id_col = 1,
           bad <- which(vapply(pages1, \(p) identical(attr(p, "osf_error"), "request_failed"), logical(1)))
           if (length(bad) == 0L) break
           Sys.sleep(2^attempt)
-          pages1[bad] <- .osf_get_pages_parallel(sub_urls[bad], max_active = 6L)
+          pages1[bad] <- .osf_get_pages_parallel(sub_urls[bad], max_active = 4L)
         }
         for (k in seq_len(n_take)) {
           res <- .osf_finish_pages(sub_urls[k], pages1[[k]])
@@ -670,6 +671,7 @@ osf_info <- function(osf_url, id_col = 1,
   }
   return(data)
 }
+attr(osf_info, "mc_native") <- TRUE
 
 
 
@@ -1128,11 +1130,27 @@ attr(osf_get_all_pages, "mc_native") <- TRUE
 }
 attr(.osf_get_one_page, "mc_native") <- TRUE
 
-# Session cache of what the OSF says a linked id is (.osf_lookup()), and of
-# the field labels of a registration template (osf_schema_labels() in
-# prereg_check), which do not change. Cleared by osf_cache_clear().
+# Session cache of what the OSF says a linked id is (.osf_lookup()), raw HTTP
+# 200 GUID responses shared between prereg_check and repo_check
+# (.osf_guid_info_cache), and field labels of a registration template
+# (osf_schema_labels() in prereg_check). All cleared by osf_cache_clear().
 .osf_lookup_cache <- new.env(parent = emptyenv())
+.osf_guid_info_cache <- new.env(parent = emptyenv())
 .osf_schema_cache <- new.env(parent = emptyenv())
+
+.osf_guid_cache_key <- function(full_id) {
+  base_key <- tolower(as.character(full_id))
+  pat <- tryCatch(osf_pat(), error = function(e) "")
+  if (length(pat) == 1L && !is.na(pat) && nzchar(pat)) {
+    base_key <- paste0(base_key, "::auth=", .osf_auth_id(pat))
+  }
+  api <- getOption("metacheck.osf.api", "https://api.osf.io/v2")
+  if (length(api) == 1L && !is.na(api) && nzchar(api) &&
+      !identical(sub("/+$", "", api), "https://api.osf.io/v2")) {
+    base_key <- paste0(base_key, "::api=", sub("/+$", "", api))
+  }
+  base_key
+}
 
 #' One OSF record in the form a request for that record alone returns
 #'
@@ -1232,6 +1250,250 @@ attr(.osf_get_one_page, "mc_native") <- TRUE
     }
   }
   if (use_cache) assign(cache_key, out, envir = .osf_lookup_cache)
+  out
+}
+attr(.osf_lookup, "mc_native") <- TRUE
+
+# Resolve a 302 Location header from /guids/<id>/ against `osf_api` (same
+# scheme+host only, so bearer tokens never leave the OSF API origin) and attach
+# the embeds that satisfy BOTH prereg_check and repo_check in one JSON request.
+.osf_lookup_target_url <- function(loc, osf_api) {
+  if (!is.character(loc) || length(loc) != 1L || is.na(loc) || !nzchar(loc)) {
+    return(NULL)
+  }
+  api_parsed <- tryCatch(httr2::url_parse(osf_api), error = \(e) NULL)
+  if (is.null(api_parsed) || is.null(api_parsed$hostname)) return(NULL)
+  if (startsWith(loc, "/")) {
+    port_part <- if (!is.null(api_parsed$port) && nzchar(as.character(api_parsed$port))) {
+      paste0(":", api_parsed$port)
+    } else ""
+    loc <- paste0(api_parsed$scheme, "://", api_parsed$hostname, port_part, loc)
+  }
+  loc_parsed <- tryCatch(httr2::url_parse(loc), error = \(e) NULL)
+  if (is.null(loc_parsed)) return(NULL)
+  if (!identical(tolower(loc_parsed$scheme %||% ""), tolower(api_parsed$scheme %||% "")) ||
+      !identical(tolower(loc_parsed$hostname %||% ""), tolower(api_parsed$hostname %||% "")) ||
+      !identical(as.character(loc_parsed$port %||% ""), as.character(api_parsed$port %||% ""))) {
+    return(NULL)
+  }
+  sep <- if (grepl("?", loc, fixed = TRUE)) "&" else "?"
+  p <- loc_parsed$path %||% ""
+  if (grepl("/nodes/", p, fixed = TRUE)) {
+    paste0(loc, sep, "embed=registrations&embed=bibliographic_contributors")
+  } else if (grepl("/registrations/", p, fixed = TRUE) ||
+             grepl("/preprints/", p, fixed = TRUE)) {
+    paste0(loc, sep, "embed=bibliographic_contributors")
+  } else {
+    # /files/ and /users/ reject embed= parameters with HTTP 400
+    loc
+  }
+}
+
+# Batch `.osf_lookup()` across multiple OSF IDs in parallel, resolving the
+# /guids/<id>/ redirect once and requesting combined embeds
+# (`embed=registrations&embed=bibliographic_contributors` for nodes,
+# `embed=bibliographic_contributors` for registrations/preprints, plain GET for
+# files) so both prereg_check (.osf_lookup_cache) and repo_check
+# (.osf_guid_info_cache) are populated from a single JSON fetch per ID.
+.osf_lookup_many <- function(guids, max_active = 4L) {
+  n <- length(guids)
+  if (n == 0L) return(stats::setNames(list(), character(0)))
+
+  if (!.http_use_parallel() || !.is_native_fn(.osf_lookup) ||
+      !.is_native_fn(.osf_get_one_page) || isTRUE((osf_delay() %||% 0) > 0)) {
+    return(stats::setNames(lapply(guids, .osf_lookup), guids))
+  }
+
+  answer <- function(type, info = NULL, registrations = list()) {
+    list(type = type, info = info, registrations = registrations)
+  }
+
+  use_cache <- isTRUE(getOption("metacheck.osf.cache", TRUE))
+  osf_api <- sub("/+$", "", getOption("metacheck.osf.api", "https://api.osf.io/v2"))
+
+  checked <- osf_check_id(guids)
+  out <- vector("list", n)
+  names(out) <- guids
+
+  keys <- rep(NA_character_, n)
+  bare_ids <- rep(NA_character_, n)
+  vo_keys <- rep("", n)
+  full_ids <- rep(NA_character_, n)
+
+  for (i in seq_len(n)) {
+    id <- checked[[i]]
+    if (is.na(id)) {
+      out[[i]] <- answer(NA_character_)
+      next
+    }
+    vo <- if (grepl("view_only=", id, fixed = TRUE)) {
+      sub("^.*view_only=([^&/]*).*$", "\\1", id)
+    } else ""
+    bare <- sub("[?/].*$", "", id)
+    ck <- paste0(bare, "|", vo)
+    keys[[i]] <- ck
+    bare_ids[[i]] <- bare
+    vo_keys[[i]] <- vo
+    full_ids[[i]] <- if (nzchar(vo)) paste0(bare, "?view_only=", vo) else bare
+    if (use_cache && exists(ck, envir = .osf_lookup_cache, inherits = FALSE)) {
+      out[[i]] <- get(ck, envir = .osf_lookup_cache, inherits = FALSE)
+    }
+  }
+
+  todo_mask <- vapply(out, is.null, logical(1))
+  if (!any(todo_mask)) return(out)
+
+  # Deduplicate by cache key (`bare|vo`)
+  uniq_keys <- unique(keys[todo_mask])
+  u_idx <- match(uniq_keys, keys)
+  m <- length(uniq_keys)
+
+  make_osf_req <- function(url, follow = TRUE) {
+    req <- .mc_request(url) |>
+      .osf_headers() |>
+      httr2::req_error(is_error = \(resp) FALSE) |>
+      httr2::req_retry(max_tries = 3L, is_transient = .osf_is_transient)
+    if (!follow) {
+      req <- httr2::req_options(req, followlocation = 0L)
+    }
+    req
+  }
+
+  # Wave 1: non-redirecting GET /guids/<id>/ to inspect the target resource path
+  # without losing multi-embed params across OSF's 302 redirector.
+  reqs1 <- lapply(seq_len(m), function(j) {
+    i <- u_idx[[j]]
+    q <- if (nzchar(vo_keys[[i]])) paste0("?view_only=", vo_keys[[i]]) else ""
+    make_osf_req(sprintf("%s/guids/%s/%s", osf_api, bare_ids[[i]], q), follow = FALSE)
+  })
+  resps1 <- .http_perform_parallel(reqs1, on_error = "continue",
+                                   progress = FALSE, max_active = max_active)
+
+  uniq_out <- vector("list", m)
+  wave2_idx <- integer(0)
+  wave2_reqs <- list()
+  fallback_idx <- integer(0)
+
+  for (j in seq_len(m)) {
+    r <- resps1[[j]]
+    i <- u_idx[[j]]
+    if (inherits(r, "error") || !inherits(r, "httr2_response")) {
+      uniq_out[[j]] <- answer("unreachable")
+      next
+    }
+    sc <- httr2::resp_status(r)
+    if (sc %in% c(301L, 302L, 303L, 307L, 308L)) {
+      loc <- httr2::resp_header(r, "location")
+      target <- .osf_lookup_target_url(loc, osf_api)
+      if (!is.null(target)) {
+        wave2_idx <- c(wave2_idx, j)
+        wave2_reqs[[length(wave2_reqs) + 1L]] <- make_osf_req(target, follow = TRUE)
+      } else {
+        fallback_idx <- c(fallback_idx, j)
+      }
+    } else if (sc == 200L) {
+      fallback_idx <- c(fallback_idx, j)
+    } else {
+      err <- .osf_status_error(sc)
+      if (sc == 429L) .key_limit_reached("osf")
+      if (identical(err, "request_failed") || is.null(err)) {
+        uniq_out[[j]] <- answer("unreachable")
+      } else {
+        uniq_out[[j]] <- answer("inaccessible")
+        if (use_cache) assign(uniq_keys[[j]], uniq_out[[j]], envir = .osf_lookup_cache)
+      }
+    }
+  }
+
+  # Wave 2: fetch combined JSON (registrations + bibliographic_contributors)
+  more_regs_idx <- integer(0)
+  more_regs_reqs <- list()
+  if (length(wave2_idx) > 0L) {
+    resps2 <- .http_perform_parallel(wave2_reqs, on_error = "continue",
+                                     progress = FALSE, max_active = max_active)
+    for (k in seq_along(wave2_idx)) {
+      j <- wave2_idx[[k]]
+      i <- u_idx[[j]]
+      r <- resps2[[k]]
+      if (inherits(r, "error") || !inherits(r, "httr2_response")) {
+        uniq_out[[j]] <- answer("unreachable")
+        next
+      }
+      sc <- httr2::resp_status(r)
+      err <- .osf_status_error(sc)
+      if (!is.null(err)) {
+        if (sc == 429L) .key_limit_reached("osf")
+        if (identical(err, "request_failed")) {
+          uniq_out[[j]] <- answer("unreachable")
+        } else {
+          uniq_out[[j]] <- answer("inaccessible")
+          if (use_cache) assign(uniq_keys[[j]], uniq_out[[j]], envir = .osf_lookup_cache)
+        }
+        next
+      }
+      content <- tryCatch(httr2::resp_body_json(r, simplifyVector = FALSE),
+                          error = \(e) NULL)
+      if (is.null(content) || is.null(content$data)) {
+        uniq_out[[j]] <- answer("unreachable")
+        next
+      }
+      # Seed the GUID response cache so repo_check/.osf_info() reuses this exact
+      # response without making a second OSF API request.
+      if (use_cache) {
+        assign(.osf_guid_cache_key(full_ids[[i]]), r, envir = .osf_guid_info_cache)
+      }
+      data <- content$data
+      type <- data$type %empty_or% NA_character_
+      ans <- answer(type)
+      if (identical(type, "registrations")) {
+        ans$info <- .osf_record_simplify(data)
+      } else if (identical(type, "nodes")) {
+        embedded <- data$embeds$registrations
+        regs <- embedded$data %||% list()
+        total <- embedded$links$meta$total %||% embedded$meta$total %||% length(regs)
+        ans$registrations <- lapply(regs, .osf_record_simplify)
+        if (is.numeric(total) && total > length(regs)) {
+          vq <- if (nzchar(vo_keys[[i]])) paste0("?view_only=", vo_keys[[i]]) else ""
+          more_regs_idx <- c(more_regs_idx, j)
+          more_regs_reqs[[length(more_regs_reqs) + 1L]] <- make_osf_req(
+            sprintf("%s/nodes/%s/registrations/%s", osf_api, bare_ids[[i]], vq),
+            follow = TRUE)
+        }
+      }
+      uniq_out[[j]] <- ans
+      if (use_cache && !(j %in% more_regs_idx)) {
+        assign(uniq_keys[[j]], ans, envir = .osf_lookup_cache)
+      }
+    }
+  }
+
+  # Wave 3: fetch full registration list for nodes with >10 registrations
+  if (length(more_regs_idx) > 0L) {
+    resps3 <- .http_perform_parallel(more_regs_reqs, on_error = "continue",
+                                     progress = FALSE, max_active = max_active)
+    for (k in seq_along(more_regs_idx)) {
+      j <- more_regs_idx[[k]]
+      r <- resps3[[k]]
+      if (inherits(r, "httr2_response") && httr2::resp_status(r) == 200L) {
+        more <- tryCatch(httr2::resp_body_json(r, simplifyVector = FALSE),
+                         error = \(e) NULL)
+        if (!is.null(more$data) && length(more$data) > length(uniq_out[[j]]$registrations)) {
+          uniq_out[[j]]$registrations <- lapply(more$data, .osf_record_simplify)
+        }
+      }
+      if (use_cache) assign(uniq_keys[[j]], uniq_out[[j]], envir = .osf_lookup_cache)
+    }
+  }
+
+  # Any non-redirecting fallback items use the standard single-item lookup.
+  for (j in fallback_idx) {
+    uniq_out[[j]] <- .osf_lookup(guids[[u_idx[[j]]]])
+  }
+
+  for (i in which(todo_mask)) {
+    j <- match(keys[[i]], uniq_keys)
+    out[[i]] <- uniq_out[[j]]
+  }
   out
 }
 

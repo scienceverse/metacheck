@@ -325,6 +325,16 @@
   q
 }
 
+.repo_readme_parse <- function(r, n = 20000) {
+  if (!inherits(r, "httr2_response") || httr2::resp_status(r) != 200L) return(NA_character_)
+  b <- httr2::resp_body_raw(r)
+  cut <- length(b) > 3e5
+  if (cut) b <- b[seq_len(3e5)]
+  s <- .repo_readme_utf8(b, cut)
+  if (is.na(s)) return(NA_character_)
+  substr(s, 1, n)
+}
+
 # A README's text, from its plain download address (one request; at most
 # 300 kB read, 20,000 characters kept). NA when it cannot be read.
 .repo_readme_text <- function(url, n = 20000) {
@@ -333,15 +343,10 @@
   url <- .url_encoded(url)
   if (length(url) != 1 || is.na(url) || !nzchar(url)) return(NA_character_)
   r <- tryCatch(.mc_request(url) |> httr2::req_error(is_error = \(e) FALSE) |>
-                  httr2::req_timeout(30) |> httr2::req_perform(), error = \(e) NULL)
-  if (is.null(r) || httr2::resp_status(r) != 200) return(NA_character_)
-  b <- httr2::resp_body_raw(r)
-  cut <- length(b) > 3e5
-  if (cut) b <- b[seq_len(3e5)]
-  s <- .repo_readme_utf8(b, cut)
-  if (is.na(s)) return(NA_character_)
-  substr(s, 1, n)
+                  httr2::req_timeout(30) |> .http_session_perform(), error = \(e) NULL)
+  .repo_readme_parse(r, n = n)
 }
+attr(.repo_readme_text, "mc_native") <- TRUE
 
 # The bytes of a README as UTF-8 text. A README is not always UTF-8: marked
 # as UTF-8 without a check, one in Latin-1 stopped substr() with "invalid
@@ -364,17 +369,51 @@
   s
 }
 
-# The README at a code repository's top level, from its file listing (columns
-# `path` and `download_url`, as github_tree_files() and gitlab_tree_files()
-# give them): README.md first, then README, .rst, .txt or .markdown. One plain
-# file request, not the host's rate-limited API.
-.repo_readme_from_listing <- function(files, n = 20000) {
+.repo_readme_url_from_listing <- function(files) {
   if (!is.data.frame(files) || !nrow(files) || !all(c("path", "download_url") %in% names(files)))
     return(NA_character_)
   k <- which(grepl("^readme([.](md|rst|txt|markdown))?$", files$path, ignore.case = TRUE))
   if (!length(k)) return(NA_character_)
   k <- k[order(!grepl("[.]md$", files$path[k], ignore.case = TRUE))][1]
-  .repo_readme_text(files$download_url[[k]], n)
+  as.character(files$download_url[[k]])
+}
+
+# The README at a code repository's top level, from its file listing (columns
+# `path` and `download_url`, as github_tree_files() and gitlab_tree_files()
+# give them): README.md first, then README, .rst, .txt or .markdown. One plain
+# file request, not the host's rate-limited API.
+.repo_readme_from_listing <- function(files, n = 20000) {
+  u <- .repo_readme_url_from_listing(files)
+  if (is.na(u)) return(NA_character_)
+  .repo_readme_text(u, n)
+}
+attr(.repo_readme_from_listing, "mc_native") <- TRUE
+
+# Fetch top-level README texts for multiple code-repository listings in one
+# parallel wave, preserving exact order and NA handling.
+.repo_readmes_from_listings <- function(files_list, n = 20000, max_active = 8L) {
+  m <- length(files_list)
+  if (m == 0L) return(character(0))
+  if (!.http_use_parallel() || m < 2L ||
+      !.is_native_fn(.repo_readme_from_listing) ||
+      !.is_native_fn(.repo_readme_text)) {
+    return(vapply(files_list, \(f) .repo_readme_from_listing(f, n = n), character(1)))
+  }
+  out <- rep(NA_character_, m)
+  urls <- vapply(files_list, .repo_readme_url_from_listing, character(1))
+  need <- which(!is.na(urls) & nzchar(urls))
+  if (length(need) == 0L) return(out)
+  reqs <- lapply(need, function(i) {
+    u <- .url_encoded(urls[[i]])
+    if (length(u) != 1L || is.na(u) || !nzchar(u)) return(NULL)
+    tryCatch(.mc_request(u) |> httr2::req_error(is_error = \(e) FALSE) |>
+               httr2::req_timeout(30), error = \(e) NULL)
+  })
+  resps <- .http_session_perform_parallel(reqs, max_active = max_active)
+  for (k in seq_along(need)) {
+    out[[need[[k]]]] <- .repo_readme_parse(resps[[k]], n = n)
+  }
+  out
 }
 
 # ---- the deposit's own record ----------------------------------------------

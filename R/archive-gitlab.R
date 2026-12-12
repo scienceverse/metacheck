@@ -285,14 +285,54 @@ gitlab_pat <- function(pat = NULL) {
 #'   head(tree$files$name)
 #' }
 #' }
+.gitlab_base <- function() {
+  sub("/+$", "", getOption("metacheck.gitlab.api", "https://gitlab.com"))
+}
+
+.gitlab_meta_req <- function(proj_id) {
+  .mc_request(sprintf("%s/api/v4/projects/%s?license=true", .gitlab_base(), proj_id)) |>
+    .gitlab_config() |>
+    httr2::req_error(is_error = \(r) FALSE)
+}
+
+.gitlab_tree_page_req <- function(proj_id, page = 1L) {
+  .mc_request(sprintf(
+    "%s/api/v4/projects/%s/repository/tree?recursive=true&per_page=100&page=%d",
+    .gitlab_base(), proj_id, page)) |>
+    .gitlab_config() |>
+    httr2::req_error(is_error = \(r) FALSE)
+}
+
+.gitlab_finish_entries <- function(repo, clean_repo, all_entries, default_branch, license) {
+  blobs <- Filter(\(x) x$type == "blob", all_entries)
+  is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
+  link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
+  blobs <- blobs[!is_link]
+  paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
+  sizes <- .gitlab_blob_sizes(clean_repo, paths)
+  files_df <- .tree_files_table(
+    repo, clean_repo, paths,
+    raw_base = sprintf("%s/%s/-/raw/%s/",
+                       .gitlab_base(), clean_repo, utils::URLencode(default_branch)),
+    size = if (length(sizes) > 0) unname(sizes[paths]) else NA_real_)
+
+  links <- if (length(link_paths)) {
+    enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
+                        \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
+    .repo_links(link_paths,
+                all_paths = vapply(all_entries, \(x) x$path %empty_or% "", character(1)),
+                raw_urls = sprintf("%s/%s/-/raw/%s/%s", .gitlab_base(), clean_repo,
+                                   utils::URLencode(default_branch), enc_links))
+  }
+
+  list(gated = FALSE, reason = NA_character_,
+       files = files_df, default_branch = default_branch, license = license,
+       links = links)
+}
+
 gitlab_tree_files <- function(repo) {
-  # Path pattern only -- the project metadata request below reports a
-  # missing/inaccessible project itself (see .gitlab_repo_path()).
   clean_repo <- .gitlab_repo_path(repo)
   if (is.null(clean_repo)) {
-    # A single path segment ("gitlab.com/somegroup") is a user or group page,
-    # which lists projects but names none of them (the same case as a GitHub
-    # account address, #485).
     is_account <- !is.na(repo) && grepl(
       "^(?:https?://)?(?:www\\.)?gitlab\\.com/[A-Za-z0-9_.-]+/?[.,;:)]*$",
       trimws(repo), perl = TRUE, ignore.case = TRUE)
@@ -306,14 +346,8 @@ gitlab_tree_files <- function(repo) {
 
   proj_id <- .gitlab_project_id(clean_repo)
 
-  # ── 1. Project metadata (default branch + licence) ──────────────────────────
-  # license=true is required to get the license object at all -- omitted, the
-  # field is simply absent from the response (confirmed live).
   meta_resp <- tryCatch(
-    .mc_request(sprintf("https://gitlab.com/api/v4/projects/%s?license=true", proj_id)) |>
-      .gitlab_config() |>
-      httr2::req_error(is_error = \(r) FALSE) |>
-      httr2::req_perform(),
+    .gitlab_meta_req(proj_id) |> .http_session_perform(),
     error = \(e) NULL)
   limit <- .gitlab_limit(meta_resp)
   if (!is.null(limit)) {
@@ -329,40 +363,20 @@ gitlab_tree_files <- function(repo) {
 
   meta           <- httr2::resp_body_json(meta_resp)
   default_branch <- meta$default_branch %||% "main"
-  # %empty_or% (not %||%) because key can come back as a length-zero value
-  # rather than NULL, which would otherwise propagate as a length-zero
-  # "license" into the caller's vapply(..., character(1)).
   license        <- .field_or_value(meta$license, "key") %empty_or% NA_character_
 
-  # ── 2. File tree (paginated, 100 entries/page) ───────────────────────────────
   all_entries <- list()
   page <- 1L
   repeat {
-    # Query string built directly into the URL, NOT via httr2::req_url_query()
-    # -- confirmed live that req_url_query() on a URL whose path already
-    # contains a percent-encoded segment (proj_id's %2F) breaks the request
-    # (came back 404 on a project that 200s with the query hand-built into
-    # the URL string instead). The license request below has the same
-    # percent-encoded proj_id and already avoids req_url_query() for this
-    # reason.
     tree_resp <- tryCatch(
-      .mc_request(sprintf(
-        "https://gitlab.com/api/v4/projects/%s/repository/tree?recursive=true&per_page=100&page=%d",
-        proj_id, page)) |>
-        .gitlab_config() |>
-        httr2::req_error(is_error = \(r) FALSE) |>
-        httr2::req_perform(),
+      .gitlab_tree_page_req(proj_id, page) |> .http_session_perform(),
       error = \(e) NULL)
-    # a listing that GitLab's limit stopped part way is not listed at all,
-    # rather than listed with only its first pages
     limit <- .gitlab_limit(tree_resp)
     if (!is.null(limit)) {
       return(list(gated = TRUE, reason = limit, files = NULL,
                   default_branch = default_branch, license = license))
     }
     if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
-      # no answer, a server error, or a later page that fails says nothing
-      # about the files: not listed, rather than listed in part or as empty
       if (page > 1L || is.null(tree_resp) ||
           httr2::resp_status(tree_resp) >= 500) {
         return(list(gated = TRUE,
@@ -384,42 +398,245 @@ gitlab_tree_files <- function(repo) {
     page <- as.integer(next_page)
   }
 
-  blobs <- Filter(\(x) x$type == "blob", all_entries)
-  # Symbolic links (mode 120000) are left out of the files and returned as
-  # `links`, with their targets, as in github_tree_files() (#700): a link's
-  # address serves the path it points to, not the file's content.
-  is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
-  link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
-  blobs <- blobs[!is_link]
-  # ── 3. Build file data.frame ─────────────────────────────────────────────────
-  # %empty_or% (not %||%) because a field can come back as a length-zero
-  # value rather than NULL; vapply(..., character(1)) requires exactly
-  # length 1 from every call.
-  paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
-  # File size via one batched GraphQL query (confirmed live: the REST tree
-  # listing has no size field, but repository.blobs(paths: [...]) returns it
-  # for a batch of paths in a single request). Batched in groups, since a
-  # very large repository's full path list could otherwise make one
-  # oversized request. No request is made when there are no files.
-  sizes <- .gitlab_blob_sizes(clean_repo, paths)
-  files_df <- .tree_files_table(
-    repo, clean_repo, paths,
-    raw_base = sprintf("https://gitlab.com/%s/-/raw/%s/",
-                       clean_repo, utils::URLencode(default_branch)),
-    size = if (length(sizes) > 0) unname(sizes[paths]) else NA_real_)
+  .gitlab_finish_entries(repo, clean_repo, all_entries, default_branch, license)
+}
+attr(gitlab_tree_files, "mc_native") <- TRUE
 
-  links <- if (length(link_paths)) {
-    enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
-                        \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
-    .repo_links(link_paths,
-                all_paths = vapply(all_entries, \(x) x$path %empty_or% "", character(1)),
-                raw_urls = sprintf("https://gitlab.com/%s/-/raw/%s/%s", clean_repo,
-                                   utils::URLencode(default_branch), enc_links))
+# Fetch GitLab project metadata and trees for multiple URLs in parallel waves,
+# preserving exact caching, unhyphenated fallback, pagination, and order.
+.gitlab_tree_files_many <- function(urls, cache = FALSE, max_active = 5L) {
+  n <- length(urls)
+  if (n == 0L) return(list())
+
+  fetch_one <- function(url) {
+    cached <- if (isTRUE(cache)) .repo_info_cache_get("gitlab", url) else NULL
+    if (!is.null(cached)) return(cached)
+    result <- tryCatch(
+      gitlab_tree_files(url),
+      error = \(e) list(gated = TRUE, reason = conditionMessage(e),
+                        files = NULL, default_branch = NA_character_,
+                        license = NA_character_))
+    if (identical(result$reason, "invalid or inaccessible GitLab repository")) {
+      alt <- .repo_link_unhyphenated(url, gitlab_repo)
+      if (!is.null(alt)) {
+        alt_result <- tryCatch(gitlab_tree_files(alt), error = \(e) NULL)
+        if (!is.null(alt_result) && !isTRUE(alt_result$gated)) {
+          result <- alt_result
+          result$repo_url <- alt
+        }
+      }
+    }
+    if (isTRUE(cache) && .repo_info_list_ok(result)) {
+      .repo_info_cache_put("gitlab", url, result)
+    }
+    result
   }
 
-  list(gated = FALSE, reason = NA_character_,
-       files = files_df, default_branch = default_branch, license = license,
-       links = links)
+  if (!.http_use_parallel() || n < 2L || !.is_native_fn(gitlab_tree_files)) {
+    return(lapply(urls, fetch_one))
+  }
+
+  out <- vector("list", n)
+  need_idx <- integer(0)
+  clean_repos <- character(n)
+  proj_ids <- character(n)
+
+  for (i in seq_len(n)) {
+    url <- urls[[i]]
+    cached <- if (isTRUE(cache)) .repo_info_cache_get("gitlab", url) else NULL
+    if (!is.null(cached)) {
+      out[[i]] <- cached
+      next
+    }
+    cr <- .gitlab_repo_path(url)
+    if (is.null(cr)) {
+      is_account <- !is.na(url) && grepl(
+        "^(?:https?://)?(?:www\\.)?gitlab\\.com/[A-Za-z0-9_.-]+/?[.,;:)]*$",
+        trimws(url), perl = TRUE, ignore.case = TRUE)
+      out[[i]] <- list(
+        gated = TRUE,
+        reason = if (isTRUE(is_account))
+          "links to a GitLab user or group, not to a specific repository"
+        else "invalid or inaccessible GitLab repository",
+        files = NULL, default_branch = NA_character_, license = NA_character_)
+      next
+    }
+    clean_repos[[i]] <- cr
+    proj_ids[[i]] <- .gitlab_project_id(cr)
+    need_idx <- c(need_idx, i)
+  }
+
+  if (length(need_idx) > 0L) {
+    meta_reqs <- lapply(need_idx, \(i) .gitlab_meta_req(proj_ids[[i]]))
+    meta_resps <- .http_session_perform_parallel(meta_reqs, max_active = max_active)
+
+    p1_idx <- integer(0)
+    p1_reqs <- list()
+    branches <- rep(NA_character_, n)
+    licenses <- rep(NA_character_, n)
+
+    for (k in seq_along(need_idx)) {
+      i <- need_idx[[k]]
+      url <- urls[[i]]
+      meta_resp <- meta_resps[[k]]
+      limit <- .gitlab_limit(meta_resp)
+      if (!is.null(limit)) {
+        out[[i]] <- list(gated = TRUE, reason = limit, files = NULL,
+                         default_branch = NA_character_, license = NA_character_)
+        next
+      }
+      if (is.null(meta_resp) || httr2::resp_status(meta_resp) != 200L) {
+        result <- list(gated = TRUE,
+                       reason = "invalid or inaccessible GitLab repository",
+                       files = NULL, default_branch = NA_character_,
+                       license = NA_character_)
+        alt <- .repo_link_unhyphenated(url, gitlab_repo)
+        if (!is.null(alt)) {
+          alt_result <- tryCatch(gitlab_tree_files(alt), error = \(e) NULL)
+          if (!is.null(alt_result) && !isTRUE(alt_result$gated)) {
+            result <- alt_result
+            result$repo_url <- alt
+          }
+        }
+        out[[i]] <- result
+        next
+      }
+      meta <- httr2::resp_body_json(meta_resp)
+      branches[[i]] <- meta$default_branch %||% "main"
+      licenses[[i]] <- .field_or_value(meta$license, "key") %empty_or% NA_character_
+      p1_idx <- c(p1_idx, i)
+      p1_reqs[[length(p1_reqs) + 1L]] <- .gitlab_tree_page_req(proj_ids[[i]], 1L)
+    }
+
+    if (length(p1_idx) > 0L) {
+      p1_resps <- .http_session_perform_parallel(p1_reqs, max_active = max_active)
+      entries_by_i <- vector("list", n)
+      extra_reqs <- list()
+      extra_meta <- list()
+      ready_idx <- integer(0)
+
+      for (k in seq_along(p1_idx)) {
+        i <- p1_idx[[k]]
+        tree_resp <- p1_resps[[k]]
+        limit <- .gitlab_limit(tree_resp)
+        if (!is.null(limit)) {
+          out[[i]] <- list(gated = TRUE, reason = limit, files = NULL,
+                           default_branch = branches[[i]], license = licenses[[i]])
+          next
+        }
+        if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200L) {
+          if (is.null(tree_resp) || httr2::resp_status(tree_resp) >= 500L) {
+            out[[i]] <- list(gated = TRUE,
+                             reason = "GitLab did not send the whole file list",
+                             files = NULL, default_branch = branches[[i]],
+                             license = licenses[[i]])
+          } else {
+            out[[i]] <- list(gated = FALSE, reason = NA_character_,
+                             files = NULL, default_branch = branches[[i]],
+                             license = licenses[[i]])
+          }
+          next
+        }
+        page_entries <- httr2::resp_body_json(tree_resp)
+        entries_by_i[[i]] <- page_entries
+        headers <- httr2::resp_headers(tree_resp)
+        next_page <- headers$`x-next-page`
+        total_pages <- suppressWarnings(as.integer(headers$`x-total-pages` %||% NA_character_))
+        if (length(page_entries) > 0L && !is.null(next_page) && nzchar(next_page)) {
+          np <- suppressWarnings(as.integer(next_page))
+          if (!is.na(total_pages) && total_pages >= 2L && total_pages <= 50L) {
+            for (pg in seq.int(2L, total_pages)) {
+              extra_reqs[[length(extra_reqs) + 1L]] <- .gitlab_tree_page_req(proj_ids[[i]], pg)
+              extra_meta[[length(extra_meta) + 1L]] <- list(i = i, page = pg)
+            }
+            ready_idx <- c(ready_idx, i)
+          } else if (!is.na(np)) {
+            cur <- entries_by_i[[i]]
+            pg <- np
+            failed <- FALSE
+            repeat {
+              tr <- tryCatch(.gitlab_tree_page_req(proj_ids[[i]], pg) |> .http_session_perform(),
+                             error = \(e) NULL)
+              lim <- .gitlab_limit(tr)
+              if (!is.null(lim)) {
+                out[[i]] <- list(gated = TRUE, reason = lim, files = NULL,
+                                 default_branch = branches[[i]], license = licenses[[i]])
+                failed <- TRUE
+                break
+              }
+              if (is.null(tr) || httr2::resp_status(tr) != 200L) {
+                out[[i]] <- list(gated = TRUE,
+                                 reason = "GitLab did not send the whole file list",
+                                 files = NULL, default_branch = branches[[i]],
+                                 license = licenses[[i]])
+                failed <- TRUE
+                break
+              }
+              pe <- httr2::resp_body_json(tr)
+              if (length(pe) == 0L) break
+              cur <- c(cur, pe)
+              nx <- httr2::resp_headers(tr)$`x-next-page`
+              if (is.null(nx) || !nzchar(nx)) break
+              pg <- as.integer(nx)
+            }
+            if (!failed) {
+              entries_by_i[[i]] <- cur
+              ready_idx <- c(ready_idx, i)
+            }
+          }
+        } else {
+          ready_idx <- c(ready_idx, i)
+        }
+      }
+
+      if (length(extra_reqs) > 0L) {
+        extra_resps <- .http_session_perform_parallel(extra_reqs, max_active = max_active)
+        failed_i <- integer(0)
+        for (k in seq_along(extra_meta)) {
+          i <- extra_meta[[k]]$i
+          if (i %in% failed_i) next
+          tr <- extra_resps[[k]]
+          lim <- .gitlab_limit(tr)
+          if (!is.null(lim)) {
+            out[[i]] <- list(gated = TRUE, reason = lim, files = NULL,
+                             default_branch = branches[[i]], license = licenses[[i]])
+            failed_i <- c(failed_i, i)
+            next
+          }
+          if (is.null(tr) || httr2::resp_status(tr) != 200L) {
+            out[[i]] <- list(gated = TRUE,
+                             reason = "GitLab did not send the whole file list",
+                             files = NULL, default_branch = branches[[i]],
+                             license = licenses[[i]])
+            failed_i <- c(failed_i, i)
+            next
+          }
+          pe <- httr2::resp_body_json(tr)
+          if (length(pe) > 0L) entries_by_i[[i]] <- c(entries_by_i[[i]], pe)
+        }
+        ready_idx <- setdiff(ready_idx, failed_i)
+      }
+
+      for (i in ready_idx) {
+        out[[i]] <- tryCatch(
+          .gitlab_finish_entries(urls[[i]], clean_repos[[i]], entries_by_i[[i]],
+                                 branches[[i]], licenses[[i]]),
+          error = \(e) list(gated = TRUE, reason = conditionMessage(e),
+                            files = NULL, default_branch = NA_character_,
+                            license = NA_character_))
+      }
+    }
+
+    if (isTRUE(cache)) {
+      for (i in need_idx) {
+        if (!is.null(out[[i]]) && .repo_info_list_ok(out[[i]])) {
+          .repo_info_cache_put("gitlab", urls[[i]], out[[i]])
+        }
+      }
+    }
+  }
+
+  out
 }
 
 # File sizes for a batch of paths in a GitLab project, via the GraphQL
@@ -450,7 +667,7 @@ gitlab_tree_files <- function(repo) {
       paste(sprintf('"%s"', gsub('"', '\\\\"', batch)), collapse = ",")
     ))
     tryCatch(
-      .mc_request("https://gitlab.com/api/graphql") |>
+      .mc_request(paste0(.gitlab_base(), "/api/graphql")) |>
         httr2::req_method("POST") |>
         httr2::req_body_json(body) |>
         .gitlab_config() |>

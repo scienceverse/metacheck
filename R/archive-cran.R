@@ -112,6 +112,14 @@ cran_info <- function(cran_url, id_col = 1, pb = NULL, cache = FALSE) {
     return(.info_links_join(input, empty, "cran_url", ".cran"))
   }
   if (is.null(pb)) { pb <- pb(NA, "(:spin) :what"); on.exit(pb$terminate()) }
+  .sess_owned <- .session_enter()
+  on.exit(.session_exit(.sess_owned), add = TRUE)
+  if (length(urls) >= 2L && .http_use_parallel() && .is_native_fn(.seq_fetch)) {
+    uncached <- urls[vapply(urls, \(u) !isTRUE(cache) || is.null(.repo_info_cache_get("cran", u)), logical(1))]
+    pkgs <- vapply(uncached, .cran_pkg_of, character(1))
+    pkgs <- unique(pkgs[!is.na(pkgs) & nzchar(pkgs)])
+    .seq_prefetch_urls(paste0("https://crandb.r-pkg.org/", pkgs), max_active = 6L)
+  }
   rows <- lapply(urls, function(u) {
     cached <- if (isTRUE(cache)) .repo_info_cache_get("cran", u) else NULL
     if (!is.null(cached)) return(cached)

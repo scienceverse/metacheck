@@ -180,23 +180,26 @@ report <- function(paper,
       output_file <- dirname(output_file[[1]]) |> file.path(bn)
     }
 
-    reports <- mapply(\(x, of) {
-      # a paper keeps its id in info$paper_id; x$id was always NULL, which
-      # stopped the progress bar ("invalid 'replacement' argument")
-      pid <- tryCatch(as.character(paper_id(x))[1], error = \(e) NA_character_)
-      if (is.na(pid)) pid <- ""
-      r <- tryCatch(report(x, modules, of, output_format, report_type, args),
-        error = \(e) {
-          logger("report", list(paper = pid, error = e$message))
-          warning("Error in ", pid, ":\n", e$message,
-            call. = FALSE
-          )
-          return(NULL)
-        }
-      )
-      pb$tick(tokens = list(what = pid))
-      r
-    }, x = paper, of = output_file, SIMPLIFY = FALSE)
+    reports <- .with_session({
+      .report_prefetch_online(paper, modules, args)
+      mapply(\(x, of) {
+        # a paper keeps its id in info$paper_id; x$id was always NULL, which
+        # stopped the progress bar ("invalid 'replacement' argument")
+        pid <- tryCatch(as.character(paper_id(x))[1], error = \(e) NA_character_)
+        if (is.na(pid)) pid <- ""
+        r <- tryCatch(report(x, modules, of, output_format, report_type, args),
+          error = \(e) {
+            logger("report", list(paper = pid, error = e$message))
+            warning("Error in ", pid, ":\n", e$message,
+              call. = FALSE
+            )
+            return(NULL)
+          }
+        )
+        pb$tick(tokens = list(what = pid))
+        r
+      }, x = paper, of = output_file, SIMPLIFY = FALSE)
+    })
 
     attr(reports, "save_path") <- sapply(reports, attr, "save_path")
     if (default_file) .report_temp_message(attr(reports, "save_path"))
@@ -469,6 +472,378 @@ report_repository <- function(path,
 #' paper <- demopaper()
 #' modules <- c("stat_p_exact", "stat_p_nonsig")
 #' module_output <- report_module_run(paper, modules)
+# Pre-warm independent read-only online requests across all selected modules
+# (OSF, GitHub, GitLab, Crossref, Europe PMC, PubPeer) in up to two overlapped
+# libcurl multi-handle waves inside the active run session.
+#
+# Because R runs modules sequentially, overlapping distinct hosts up front
+# eliminates cross-module serial RTT stalls on single-paper report() calls AND
+# restores cross-paper batching on report(paperlist) — while strictly enforcing
+# per-host concurrency limits (Crossref <= 3, OSF <= 4, GitHub/GitLab <= 5) and
+# deduplicating OSF GUID lookups between prereg_check and repo_check.
+.report_prefetch_online <- function(paper, modules, args = list()) {
+  tryCatch({
+    if (!.http_use_parallel() || !.session_active() ||
+        isTRUE(Sys.getenv("MOCK_CAPTURE") == "TRUE") ||
+        !is.null(getOption("httr2_mock")) ||
+        is.null(paper) || .paper_is_empty(paper)) {
+      return(invisible(NULL))
+    }
+
+    papers <- if (.is_paper_list(paper)) paper else list(paper)
+    want_prereg <- "prereg_check" %in% modules &&
+      is.null(args$prereg_check$local_path) &&
+      .is_native_fn(.osf_lookup) &&
+      .is_native_fn(.osf_get_one_page) &&
+      isTRUE((osf_delay() %||% 0) <= 0)
+    want_repo <- any(c("repo_check", "code_check", "data_check",
+                       "codebook_check", "reproducibility_check") %in% modules) &&
+      !isTRUE(args$repo_check$local_only)
+    want_ref_pp <- "ref_pubpeer" %in% modules && .is_native_fn(pubpeer_comments)
+    want_pr <- "peer_review" %in% modules && !isFALSE(args$peer_review$lookup)
+    repo_cache <- isTRUE(args$repo_check$cache)
+
+    if (!want_prereg && !want_repo && !want_ref_pp && !want_pr) {
+      return(invisible(NULL))
+    }
+
+    reqs1 <- list()
+    tags1 <- character(0)
+    meta1 <- list()
+    seen_get_keys <- new.env(parent = emptyenv())
+
+    add_get1 <- function(req, tag, m = NULL) {
+      k <- .session_http_key(req)
+      if (!is.null(k)) {
+        if (!is.null(.session_http_get(k)) ||
+            exists(k, envir = seen_get_keys, inherits = FALSE)) {
+          return(invisible(NULL))
+        }
+        assign(k, TRUE, envir = seen_get_keys)
+      }
+      reqs1[[length(reqs1) + 1L]] <<- req
+      tags1 <<- c(tags1, tag)
+      meta1[[length(meta1) + 1L]] <<- list(key = k, extra = m)
+    }
+
+    # 1. PubPeer (coalesce ref_pubpeer bib DOIs + peer_review article DOIs)
+    if (want_ref_pp || (want_pr && .is_native_fn(pubpeer_comments))) {
+      pp_dois <- character(0)
+      if (want_ref_pp) {
+        rt_dois <- tryCatch(ref_table(paper)$doi, error = \(e) {
+          bib <- tryCatch(paper_table(paper, "bib"), error = \(e2) NULL)
+          if (is.data.frame(bib) && "doi" %in% names(bib)) bib$doi else character(0)
+        })
+        if (length(rt_dois)) pp_dois <- c(pp_dois, as.character(rt_dois))
+      }
+      if (want_pr) {
+        art_dois <- vapply(papers, \(p) as.character(p$info[["doi"]] %||% NA_character_)[1], character(1))
+        pp_dois <- c(pp_dois, art_dois)
+      }
+      pp_dois <- unique(tolower(pp_dois[!is.na(pp_dois) & nzchar(pp_dois)]))
+      pp_need <- pp_dois[vapply(pp_dois, \(d) is.null(.session_pubpeer_get(d)), logical(1))]
+      if (length(pp_need) > 0L) {
+        chunks <- split(pp_need, ceiling(seq_along(pp_need) / 200L))
+        for (ch in chunks) {
+          reqs1[[length(reqs1) + 1L]] <- .pubpeer_request(ch)
+          tags1 <- c(tags1, "pubpeer")
+          meta1[[length(meta1) + 1L]] <- list(key = NULL, extra = ch)
+        }
+      }
+    }
+
+    # 2. Crossref + Europe PMC (peer_review)
+    if (want_pr) {
+      raw_dois <- vapply(papers, \(p) as.character(p$info[["doi"]] %||% NA_character_)[1], character(1))
+      has_texts <- vapply(papers, \(p) is.data.frame(p$review_text) && nrow(p$review_text) > 0L, logical(1))
+      valid <- !is.na(raw_dois) & nzchar(raw_dois)
+      if (any(valid)) {
+        if (.is_native_fn(crossref_peer_reviews)) {
+          cr_seen <- character(0)
+          for (d in unique(raw_dois[valid])) {
+            cd <- doi_clean(d)
+            if (!is.na(cd) && nzchar(cd) && !(cd %in% cr_seen)) {
+              cr_seen <- c(cr_seen, cd)
+              pair <- .crossref_pr_pair_reqs(cd)
+              add_get1(pair$pr, "cr_pr", cd)
+              add_get1(pair$art, "cr_art", cd)
+            }
+          }
+        }
+        if (.is_native_fn(.europepmc_peer_reviews)) {
+          for (d in unique(raw_dois[valid & !has_texts])) {
+            add_get1(.europepmc_pr_search_req(d), "ep_search", d)
+          }
+        }
+      }
+    }
+
+    # 3. OSF (non-redirecting /guids/<id>/ wave 1 -> combined embed wave 2)
+    osf_api <- sub("/+$", "", getOption("metacheck.osf.api", "https://api.osf.io/v2"))
+    use_osf_cache <- isTRUE(getOption("metacheck.osf.cache", TRUE))
+    if ((want_prereg || want_repo) && use_osf_cache &&
+        .is_native_fn(.osf_lookup) && .is_native_fn(.osf_get_one_page) &&
+        isTRUE((osf_delay() %||% 0) <= 0)) {
+      osf_tbl <- tryCatch(osf_links(paper), error = \(e) NULL)
+      if (is.data.frame(osf_tbl) && nrow(osf_tbl) > 0L && "href" %in% names(osf_tbl)) {
+        raw_ids <- unique(stats::na.omit(osf_check_id(osf_tbl$href)))
+        # Only 5-char GUIDs (plain, versioned, or view_only); skip 24-char wb file IDs
+        is_guid <- grepl("^[a-z0-9]{5}(_v[0-9]+)?(\\?view_only=.+)?$", raw_ids, ignore.case = TRUE)
+        guid_ids <- raw_ids[is_guid]
+        osf_seen <- character(0)
+        for (id in guid_ids) {
+          vo <- if (grepl("view_only=", id, fixed = TRUE)) {
+            sub("^.*view_only=([^&/]*).*$", "\\1", id)
+          } else ""
+          bare <- sub("[?/].*$", "", id)
+          ck <- paste0(bare, "|", vo)
+          if (ck %in% osf_seen) next
+          osf_seen <- c(osf_seen, ck)
+          full_id <- if (nzchar(vo)) paste0(bare, "?view_only=", vo) else bare
+          have_lookup <- exists(ck, envir = .osf_lookup_cache, inherits = FALSE)
+          have_info <- exists(.osf_guid_cache_key(full_id), envir = .osf_guid_info_cache, inherits = FALSE)
+          if ((want_prereg && !have_lookup) || (want_repo && !have_info)) {
+            q <- if (nzchar(vo)) paste0("?view_only=", vo) else ""
+            req <- .mc_request(sprintf("%s/guids/%s/%s", osf_api, bare, q)) |>
+              .osf_headers() |>
+              httr2::req_options(followlocation = 0L) |>
+              httr2::req_error(is_error = \(resp) FALSE) |>
+              httr2::req_retry(max_tries = 3L, is_transient = .osf_is_transient)
+            reqs1[[length(reqs1) + 1L]] <- req
+            tags1 <- c(tags1, "osf_guid")
+            meta1[[length(meta1) + 1L]] <- list(
+              key = NULL,
+              extra = list(bare = bare, vo = vo, ck = ck, full_id = full_id)
+            )
+          }
+        }
+      }
+    }
+
+    # 4. GitHub (repo metadata wave 1 -> tree + owner wave 2)
+    if (want_repo && .is_native_fn(github_tree_files)) {
+      gh_tbl <- tryCatch(github_links(paper), error = \(e) NULL)
+      if (is.data.frame(gh_tbl) && nrow(gh_tbl) > 0L && "href" %in% names(gh_tbl)) {
+        gh_urls <- unique(sub("[.,;:]+$", "", vapply(gh_tbl$href, .repo_link_unwrapped, character(1))))
+        for (u in gh_urls) {
+          if (isTRUE(repo_cache)) {
+            cached <- .repo_info_cache_get("github", u)
+            if (!is.null(cached) && !is.null(cached$info)) next
+          }
+          if (!is.null(.github_account_name(u))) next
+          cr <- .github_repo_name(u)
+          if (is.null(cr)) next
+          add_get1(.github_meta_req(cr), "gh_meta", cr)
+        }
+      }
+    }
+
+    # 5. GitLab (project metadata wave 1 -> tree page 1 wave 2)
+    if (want_repo && .is_native_fn(gitlab_tree_files)) {
+      gl_tbl <- tryCatch(gitlab_links(paper), error = \(e) NULL)
+      if (is.data.frame(gl_tbl) && nrow(gl_tbl) > 0L && "href" %in% names(gl_tbl)) {
+        gl_urls <- unique(sub("[.,;:]+$", "", vapply(gl_tbl$href, .repo_link_unwrapped, character(1))))
+        for (u in gl_urls) {
+          if (isTRUE(repo_cache) && !is.null(.repo_info_cache_get("gitlab", u))) next
+          cr <- .gitlab_repo_path(u)
+          if (is.null(cr)) next
+          pid <- .gitlab_project_id(cr)
+          add_get1(.gitlab_meta_req(pid), "gl_meta", pid)
+        }
+      }
+    }
+
+    if (length(reqs1) == 0L) return(invisible(NULL))
+
+    # Build per-host concurrency caps
+    host_of <- function(u) tolower(tryCatch(httr2::url_parse(u)$hostname, error = \(e) "") %||% "")
+    host_caps <- integer(0)
+    set_cap <- function(u, cap) {
+      h <- host_of(u)
+      if (nzchar(h)) {
+        cur <- host_caps[h]
+        if (is.na(cur)) host_caps[[h]] <<- as.integer(cap)
+        else host_caps[[h]] <<- min(as.integer(cur), as.integer(cap))
+      }
+    }
+    set_cap(.crossref_pr_base(), 3L)
+    set_cap(osf_api, 4L)
+    set_cap(.github_api_base(), 5L)
+    set_cap(.gitlab_base(), 5L)
+    set_cap(.europepmc_pr_base(), 6L)
+    if (length(host_caps) == 0L) host_caps <- NULL
+
+    resps1 <- .http_perform_parallel(reqs1, on_error = "continue", progress = FALSE,
+                                     max_active = 12L, host_max_active = host_caps)
+
+    # Process Wave 1 and assemble Wave 2 across all hosts simultaneously
+    reqs2 <- list()
+    tags2 <- character(0)
+    meta2 <- list()
+    seen_get_keys2 <- new.env(parent = emptyenv())
+    add_get2 <- function(req, tag, m = NULL) {
+      k <- .session_http_key(req)
+      if (!is.null(k)) {
+        if (!is.null(.session_http_get(k)) ||
+            exists(k, envir = seen_get_keys2, inherits = FALSE)) {
+          return(invisible(NULL))
+        }
+        assign(k, TRUE, envir = seen_get_keys2)
+      }
+      reqs2[[length(reqs2) + 1L]] <<- req
+      tags2 <<- c(tags2, tag)
+      meta2[[length(meta2) + 1L]] <<- list(key = k, extra = m)
+    }
+
+    cr_pr_by_doi <- list()
+    cr_art_by_doi <- list()
+    gh_owners_seen <- character(0)
+
+    for (i in seq_along(reqs1)) {
+      r <- resps1[[i]]
+      if (!inherits(r, "httr2_response")) next
+      tag <- tags1[[i]]
+      sc <- httr2::resp_status(r)
+
+      if (tag == "pubpeer") {
+        parsed <- tryCatch(.pubpeer_parse_response(r, meta1[[i]]$extra), error = \(e) NULL)
+        if (!is.null(parsed)) .session_pubpeer_put(parsed)
+      } else if (tag == "osf_guid") {
+        ex <- meta1[[i]]$extra
+        if (sc %in% c(301L, 302L, 303L, 307L, 308L)) {
+          loc <- httr2::resp_header(r, "location")
+          target <- .osf_lookup_target_url(loc, osf_api)
+          if (!is.null(target)) {
+            req2 <- .mc_request(target) |>
+              .osf_headers() |>
+              httr2::req_error(is_error = \(resp) FALSE) |>
+              httr2::req_retry(max_tries = 3L, is_transient = .osf_is_transient)
+            reqs2[[length(reqs2) + 1L]] <- req2
+            tags2 <- c(tags2, "osf_detail")
+            meta2[[length(meta2) + 1L]] <- list(key = NULL, extra = ex)
+          }
+        } else if (sc != 200L) {
+          err <- .osf_status_error(sc)
+          if (sc == 429L) .key_limit_reached("osf")
+          if (!is.null(err) && !identical(err, "request_failed") && use_osf_cache) {
+            assign(ex$ck, list(type = "inaccessible", info = NULL, registrations = list()),
+                   envir = .osf_lookup_cache)
+          }
+        }
+      } else {
+        .session_http_put(meta1[[i]]$key, r)
+        if (sc != 200L) next
+        if (tag == "cr_pr") {
+          cr_pr_by_doi[[meta1[[i]]$extra]] <- r
+        } else if (tag == "cr_art") {
+          cr_art_by_doi[[meta1[[i]]$extra]] <- r
+        } else if (tag == "ep_search") {
+          hit <- tryCatch(httr2::resp_body_json(r), error = \(e) NULL)
+          doi_i <- meta1[[i]]$extra
+          matched <- Filter(function(x) identical(tolower(x$doi %||% ""), tolower(doi_i)) && !is.null(x$pmcid),
+                            hit$resultList$result %||% list())
+          if (length(matched) > 0L) {
+            add_get2(.europepmc_pr_xml_req(matched[[1L]]$pmcid), "ep_xml")
+          }
+        } else if (tag == "gh_meta") {
+          body <- tryCatch(httr2::resp_body_json(r), error = \(e) NULL)
+          if (is.list(body)) {
+            br <- body$default_branch %||% "main"
+            add_get2(.github_tree_req(meta1[[i]]$extra, br), "gh_tree")
+            owner <- body$owner$login %||% ""
+            if (is.character(owner) && length(owner) == 1L && nzchar(owner)) {
+              lk <- tolower(owner)
+              if (!(lk %in% gh_owners_seen) && is.null(.github_owner_memo[[lk]])) {
+                gh_owners_seen <- c(gh_owners_seen, lk)
+                owner_req <- tryCatch(
+                  .mc_request(sprintf("%s/users/%s", .github_api_base(),
+                                      utils::URLencode(owner, reserved = TRUE))) |>
+                    .github_config() |>
+                    httr2::req_error(is_error = \(resp) FALSE),
+                  error = \(e) NULL)
+                if (!is.null(owner_req)) add_get2(owner_req, "gh_owner")
+              }
+            }
+          }
+        } else if (tag == "gl_meta") {
+          add_get2(.gitlab_tree_page_req(meta1[[i]]$extra, 1L), "gl_tree")
+        }
+      }
+    }
+
+    # Queue Crossref has-review follow-ups if any
+    for (cd in names(cr_art_by_doi)) {
+      art_r <- cr_art_by_doi[[cd]]
+      pr_r <- cr_pr_by_doi[[cd]]
+      if (is.null(pr_r)) next
+      listed <- tryCatch(httr2::resp_body_json(art_r)$message$relation$`has-review`, error = \(e) NULL)
+      listed <- unique(tolower(unlist(lapply(listed, function(x) x$id))))
+      items <- tryCatch(httr2::resp_body_json(pr_r)$message$items, error = \(e) list())
+      have <- tolower(vapply(items, function(it) it$DOI %||% "", character(1)))
+      listed <- setdiff(listed, have)
+      if (length(listed) > 0L) {
+        parts <- split(listed, ceiling(seq_along(listed) / 40))
+        for (part in parts) {
+          add_get2(.crossref_pr_make_req(
+            paste0(.crossref_pr_base(), "/works"),
+            filter = paste0("type:peer-review,", paste0("doi:", part, collapse = ",")),
+            rows = 100), "cr_more")
+        }
+      }
+    }
+
+    if (length(reqs2) > 0L) {
+      resps2 <- .http_perform_parallel(reqs2, on_error = "continue", progress = FALSE,
+                                       max_active = 12L, host_max_active = host_caps)
+      for (i in seq_along(reqs2)) {
+        r <- resps2[[i]]
+        if (!inherits(r, "httr2_response")) next
+        tag <- tags2[[i]]
+        sc <- httr2::resp_status(r)
+        if (tag == "osf_detail") {
+          ex <- meta2[[i]]$extra
+          err <- .osf_status_error(sc)
+          if (!is.null(err)) {
+            if (sc == 429L) .key_limit_reached("osf")
+            if (!identical(err, "request_failed") && use_osf_cache) {
+              assign(ex$ck, list(type = "inaccessible", info = NULL, registrations = list()),
+                     envir = .osf_lookup_cache)
+            }
+            next
+          }
+          content <- tryCatch(httr2::resp_body_json(r, simplifyVector = FALSE), error = \(e) NULL)
+          if (is.null(content) || is.null(content$data)) next
+          if (use_osf_cache) {
+            assign(.osf_guid_cache_key(ex$full_id), r, envir = .osf_guid_info_cache)
+            data <- content$data
+            type <- data$type %empty_or% NA_character_
+            ans <- list(type = type, info = NULL, registrations = list())
+            complete_regs <- TRUE
+            if (identical(type, "registrations")) {
+              ans$info <- .osf_record_simplify(data)
+            } else if (identical(type, "nodes")) {
+              embedded <- data$embeds$registrations
+              regs <- embedded$data %||% list()
+              total <- embedded$links$meta$total %||% embedded$meta$total %||% length(regs)
+              if (is.numeric(total) && total > length(regs)) {
+                complete_regs <- FALSE
+              } else {
+                ans$registrations <- lapply(regs, .osf_record_simplify)
+              }
+            }
+            if (complete_regs) {
+              assign(ex$ck, ans, envir = .osf_lookup_cache)
+            }
+          }
+        } else {
+          .session_http_put(meta2[[i]]$key, r)
+        }
+      }
+    }
+  }, error = function(e) NULL)
+  invisible(NULL)
+}
+
 report_module_run <- function(paper, modules, args = list()) {
   .sess_owned <- .session_enter()
   on.exit(.session_exit(.sess_owned), add = TRUE)
@@ -479,6 +854,12 @@ report_module_run <- function(paper, modules, args = list()) {
   )
   on.exit(pb$terminate(), add = TRUE)
   pb$tick(0, tokens = list(what = "Running modules"))
+
+  # When running at top level (not nested inside report(paperlist)'s already-
+  # prefetched session), overlap independent online API calls across modules.
+  if (isTRUE(.sess_owned)) {
+    .report_prefetch_online(paper, modules, args)
+  }
 
   # When the code will run, the first module that downloads fetches what the run
   # needs as well, so no host is asked for the repository twice (#568; see

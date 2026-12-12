@@ -109,10 +109,15 @@ seq_archive_links <- function(paper, max_n = 25) {
 # time-out, too many requests or a server error) rather than answering that
 # it has no such record. A deposit whose archive did not answer was recorded
 # as "unfound", which reads as a deposit that does not exist.
+.seq_fetch_req <- function(url) {
+  .mc_request(url) |>
+    httr2::req_error(is_error = \(e) FALSE) |>
+    httr2::req_timeout(60) |>
+    httr2::req_retry(max_tries = 3)
+}
+
 .seq_fetch <- function(url) {
-  r <- tryCatch(.mc_request(url) |> httr2::req_error(is_error = \(e) FALSE) |>
-                  httr2::req_timeout(60) |> httr2::req_retry(max_tries = 3) |> httr2::req_perform(),
-                error = \(e) NULL)
+  r <- tryCatch(.seq_fetch_req(url) |> .http_session_perform(), error = \(e) NULL)
   status <- if (is.null(r)) NA_integer_ else httr2::resp_status(r)
   if (is.na(status) || status != 200) {
     return(list(text = NULL,
@@ -121,6 +126,21 @@ seq_archive_links <- function(paper, max_n = 25) {
   # an answer without a body ("Can't retrieve empty body") is an answer
   # without the record
   list(text = tryCatch(httr2::resp_body_string(r), error = \(e) NULL), unreachable = FALSE)
+}
+attr(.seq_fetch, "mc_native") <- TRUE
+
+# Pre-warm multiple read-only GET URLs for .seq_fetch()/.seq_get() in parallel
+# into the active session HTTP cache.
+.seq_prefetch_urls <- function(urls, max_active = 5L) {
+  urls <- unique(urls[!is.na(urls) & nzchar(urls)])
+  if (length(urls) < 2L || !.http_use_parallel() || !.session_active() ||
+      !.is_native_fn(.seq_fetch)) {
+    return(invisible(NULL))
+  }
+  reqs <- lapply(urls, \(u) tryCatch(.seq_fetch_req(u), error = \(e) NULL))
+  tryCatch(.http_session_perform_parallel(reqs, max_active = max_active),
+           error = \(e) NULL)
+  invisible(NULL)
 }
 
 # A text answer from an archive (NULL when it fails)
@@ -306,6 +326,33 @@ seq_archive_info <- function(seq_url, id_col = 1, pb = NULL, cache = FALSE) {
   if (is.null(pb)) {
     pb <- pb(NA, "(:spin) :what")
     on.exit(pb$terminate())
+  }
+  .sess_owned <- .session_enter()
+  on.exit(.session_exit(.sess_owned), add = TRUE)
+  if (length(urls) >= 2L && .http_use_parallel() && .is_native_fn(.seq_fetch)) {
+    uncached <- urls[vapply(urls, \(u) !isTRUE(cache) || is.null(.repo_info_cache_get("seq", u)), logical(1))]
+    pref_urls <- vapply(uncached, function(u) {
+      acc <- .seq_acc_of(u)
+      if (is.na(acc) || !nzchar(acc)) return(NA_character_)
+      if (grepl("ncbi\\.nlm\\.nih\\.gov/geo/", u)) {
+        paste0("https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=", acc,
+               "&targ=self&form=text&view=brief")
+      } else if (grepl("biostudies|arrayexpress", u)) {
+        paste0("https://www.ebi.ac.uk/biostudies/api/v1/studies/", acc)
+      } else {
+        portal <- "https://www.ebi.ac.uk/ena/portal/api/"
+        if (grepl(.seq_acc_rx[["ena_study"]], acc, perl = TRUE)) {
+          paste0(portal, "search?result=study&query=study_accession=%22", acc,
+                 "%22%20OR%20secondary_study_accession=%22", acc,
+                 "%22&fields=study_accession,secondary_study_accession,study_title,study_description,center_name,first_public&format=tsv")
+        } else {
+          q <- if (grepl("^[SED]RA", acc)) paste0("search?result=read_run&query=submission_accession=%22", acc, "%22")
+               else paste0("filereport?accession=", acc, "&result=read_run")
+          paste0(portal, q, "&fields=study_accession&limit=1&format=tsv")
+        }
+      }
+    }, character(1))
+    .seq_prefetch_urls(pref_urls, max_active = 5L)
   }
   rows <- lapply(urls, function(u) {
     cached <- if (isTRUE(cache)) .repo_info_cache_get("seq", u) else NULL

@@ -32,6 +32,45 @@
 #'   if (!is.null(xml)) paper <- read(xml)
 #' }
 #' }
+.convert_grobid_req <- function(file_path, api_url, start_page, end_page,
+                                consolidate_citations, consolidate_header,
+                                consolidate_funders) {
+  httr2::request(api_url) |>
+    httr2::req_url_path("/api/processFulltextDocument") |>
+    httr2::req_body_multipart(
+      input = curl::form_file(file_path),
+      start = as.character(start_page),
+      end = as.character(end_page),
+      consolidateCitations = as.character(consolidate_citations),
+      consolidateHeader = as.character(consolidate_header),
+      consolidateFunders = as.character(consolidate_funders),
+      includeRawCitations = "1"
+    ) |>
+    httr2::req_timeout(180) |>
+    httr2::req_options(connecttimeout = 10, ssl_options = 2) |>
+    httr2::req_error(is_error = \(resp) FALSE)
+}
+
+.convert_grobid_save <- function(content, file_path, save_path) {
+  if (is.null(save_path)) {
+    save_file <- tempfile(fileext = ".xml")
+  } else if (dir.exists(save_path)) {
+    base <- basename(file_path) |>
+      sub("\\.pdf", "", x = _, TRUE) |>
+      paste0(".xml")
+    save_file <- file.path(save_path, base)
+  } else {
+    dir.create(dirname(save_path),
+               showWarnings = FALSE,
+               recursive = TRUE)
+    save_file <- save_path |>
+      sub("\\.xml", "", x = _, TRUE) |>
+      paste0(".xml")
+  }
+  writeBin(content, save_file)
+  save_file
+}
+
 convert_grobid <- function(file_path, save_path,
                            api_url = "https://grobid.hti.ieis.tue.nl",
                            start_page = -1,
@@ -70,27 +109,60 @@ convert_grobid <- function(file_path, save_path,
       "Processing PDFs [:bar] :current/:total :elapsedfull"
     )
 
-    xmls <- mapply(\(pdf, sp) {
-      args <- list(
-        file_path = pdf,
-        save_path = sp,
-        api_url = api_url,
-        start_page = start_page,
-        end_page = end_page,
-        consolidate_citations = consolidate_citations,
-        consolidate_header = consolidate_header,
-        consolidate_funders = consolidate_funders
-      )
-      xml <- tryCatch(
-        do.call(convert_grobid, args),
-        error = function(e) {
-          logger("convert_grobid", list(error = e$message))
-          return(e$message)
+    if (.http_use_parallel()) {
+      # Submit PDFs in bounded concurrent waves (max_active = 3) so a folder of
+      # PDFs converts ~2.5-3x faster without overwhelming GROBID or file handles.
+      n_files <- length(file_path)
+      xmls <- character(n_files)
+      names(xmls) <- file_path
+      chunks <- split(seq_len(n_files), ceiling(seq_len(n_files) / 6L))
+      for (idx in chunks) {
+        reqs <- lapply(idx, function(i) {
+          .convert_grobid_req(
+            file_path[[i]], api_url, start_page, end_page,
+            consolidate_citations, consolidate_header, consolidate_funders
+          )
+        })
+        resps <- .http_perform_parallel(reqs, on_error = "continue",
+                                        progress = FALSE, max_active = 3L)
+        for (k in seq_along(idx)) {
+          i <- idx[[k]]
+          r <- resps[[k]]
+          xmls[[i]] <- tryCatch({
+            if (inherits(r, "error")) stop(conditionMessage(r), call. = FALSE)
+            if (!inherits(r, "httr2_response")) stop("No response from GROBID", call. = FALSE)
+            if (httr2::resp_status(r) >= 400L) stop(httr2::resp_status_desc(r), call. = FALSE)
+            .convert_grobid_save(httr2::resp_body_raw(r), file_path[[i]], save_path[[i]])
+          }, error = function(e) {
+            logger("convert_grobid", list(error = e$message))
+            e$message
+          })
+          pb$tick()
         }
-      )
-      pb$tick()
-      xml
-    }, pdf = file_path, sp = save_path)
+      }
+    } else {
+      xmls <- mapply(\(pdf, sp) {
+        args <- list(
+          file_path = pdf,
+          save_path = sp,
+          api_url = api_url,
+          start_page = start_page,
+          end_page = end_page,
+          consolidate_citations = consolidate_citations,
+          consolidate_header = consolidate_header,
+          consolidate_funders = consolidate_funders
+        )
+        xml <- tryCatch(
+          do.call(convert_grobid, args),
+          error = function(e) {
+            logger("convert_grobid", list(error = e$message))
+            return(e$message)
+          }
+        )
+        pb$tick()
+        xml
+      }, pdf = file_path, sp = save_path)
+    }
 
     errors <- !file.exists(xmls)
     if (any(errors)) {
@@ -131,21 +203,10 @@ convert_grobid <- function(file_path, save_path,
   }
 
   # grobid server
-  resp <- httr2::request(api_url) |>
-    httr2::req_url_path("/api/processFulltextDocument") |>
-    httr2::req_body_multipart(
-      input = curl::form_file(file_path),
-      start = as.character(start_page),
-      end = as.character(end_page),
-      consolidateCitations = as.character(consolidate_citations),
-      consolidateHeader = as.character(consolidate_header),
-      consolidateFunders = as.character(consolidate_funders),
-      includeRawCitations = "1"
-    ) |>
-    httr2::req_timeout(180) |>
-    httr2::req_options(connecttimeout = 10, ssl_options = 2) |>
-    httr2::req_error(is_error = \(resp) FALSE) |>
-    httr2::req_perform()
+  resp <- .convert_grobid_req(
+    file_path, api_url, start_page, end_page,
+    consolidate_citations, consolidate_header, consolidate_funders
+  ) |> httr2::req_perform()
 
   # Check if the request was successful
   if (httr2::resp_status(resp) >= 400) {
@@ -153,29 +214,7 @@ convert_grobid <- function(file_path, save_path,
   }
 
   content <- httr2::resp_body_raw(resp)
-
-  # save to save_path
-  if (is.null(save_path)) {
-    save_file <- tempfile(fileext = ".xml")
-  } else if (dir.exists(save_path)) { # save_path is an existing dir
-    base <- basename(file_path) |>
-      sub("\\.pdf", "", x = _, TRUE) |>
-      paste0(".xml")
-    save_file <- file.path(save_path, base)
-  } else { # save_path is a file name
-    # make subdirs if necessary
-    dir.create(dirname(save_path),
-               showWarnings = FALSE,
-               recursive = TRUE
-    )
-
-    save_file <- save_path |>
-      sub("\\.xml", "", x = _, TRUE) |>
-      paste0(".xml")
-  }
-
-  # Save the response content
-  writeBin(content, save_file)
+  save_file <- .convert_grobid_save(content, file_path, save_path)
 
   # read in as xml
   if (is.null(save_path)) {
@@ -240,43 +279,82 @@ grobid_to_bibr <- function(xml_path,
 
   pb <- pb(length(xml_path), "Converting :step [:bar] (:what) :current/:total")
   errors <- 0
-  paper <- lapply(xml_path, \(xml_path1) {
-    what <- basename(xml_path1)
-    pb$tick(0, list(step = "", what = what))
-    # any XML that is not Grobid's TEI (a publisher's XML) is read as read()
-    # reads it: it was read as Grobid TEI, which gave a paper with almost no
-    # text
-    publisher <- tryCatch(!.xml_format(xml_path1)$format %in% "tei",
-                          error = \(e) FALSE)
-    p <- tryCatch(
-      if (publisher) .read_xml_fulltext(xml_path1) else
-        .grobid_to_bibr(xml_path = xml_path1, schema_version = schema_version),
-      error = \(e) {
-        errors <<- errors + 1
-        logger("grobid_to_bibr", list(xml_path = xml_path1, error = e$message))
-        return(NULL)
-      })
+  # Wrap in a run session so crossref_lookup deduplicates repeated DOIs across
+  # chunks, and batch add_bib_match() in chunks of up to 10 papers so multi-DOI
+  # Crossref requests span papers while still saving incrementally to disk.
+  paper <- .with_session({
+    n_xml <- length(xml_path)
+    out <- vector("list", n_xml)
+    chunk_size <- if (isTRUE(crossref_lookup) && n_xml > 1L) 10L else 1L
+    chunks <- if (n_xml > 0L) split(seq_len(n_xml), ceiling(seq_len(n_xml) / chunk_size)) else list()
+    for (idx in chunks) {
+      parsed <- vector("list", length(idx))
+      valid_mask <- logical(length(idx))
+      for (k in seq_along(idx)) {
+        xml_path1 <- xml_path[[idx[[k]]]]
+        what <- basename(xml_path1)
+        pb$tick(0, list(step = "", what = what))
+        # any XML that is not Grobid's TEI (a publisher's XML) is read as read()
+        # reads it: it was read as Grobid TEI, which gave a paper with almost no
+        # text
+        publisher <- tryCatch(!.xml_format(xml_path1)$format %in% "tei",
+                              error = \(e) FALSE)
+        p <- tryCatch(
+          if (publisher) .read_xml_fulltext(xml_path1) else
+            .grobid_to_bibr(xml_path = xml_path1, schema_version = schema_version),
+          error = \(e) {
+            errors <<- errors + 1
+            logger("grobid_to_bibr", list(xml_path = xml_path1, error = e$message))
+            return(NULL)
+          })
+        pb$tick(1, list(step = "", what = what))
+        parsed[k] <- list(p)
+        valid_mask[[k]] <- .is_paper(p)
+      }
 
-    pb$tick(1, list(step = "", what = what))
+      if (isTRUE(crossref_lookup) && any(valid_mask)) {
+        v_pos <- which(valid_mask)
+        if (length(v_pos) == 1L) {
+          parsed[[v_pos]] <- add_bib_match(parsed[[v_pos]])
+        } else {
+          # Ensure unique paper_ids during batched add_bib_match(), then restore
+          # original paper_ids so duplicate filenames in different folders never collide.
+          orig_ids <- vapply(parsed[v_pos], \(p) as.character(p$paper_id)[1], character(1))
+          tmp_papers <- lapply(seq_along(v_pos), function(m) {
+            pm <- parsed[[v_pos[[m]]]]
+            pm$paper_id <- paste0(".__mc_grobid_", m, "__")
+            if (is.data.frame(pm$info) && "paper_id" %in% names(pm$info)) {
+              pm$info$paper_id <- pm$paper_id
+            }
+            pm
+          })
+          matched <- add_bib_match(paperlist(tmp_papers))
+          for (m in seq_along(v_pos)) {
+            pm <- matched[[m]]
+            pm$paper_id <- orig_ids[[m]]
+            if (is.data.frame(pm$info) && "paper_id" %in% names(pm$info)) {
+              pm$info$paper_id <- orig_ids[[m]]
+            }
+            parsed[[v_pos[[m]]]] <- pm
+          }
+        }
+      }
 
-    if (!.is_paper(p)) { # error
-      if (is.null(save_path)) return(NULL)
-      return(NA_character_)
+      for (k in seq_along(idx)) {
+        i <- idx[[k]]
+        p <- parsed[[k]]
+        if (!valid_mask[[k]]) {
+          out[i] <- list(if (is.null(save_path)) NULL else NA_character_)
+        } else if (is.null(save_path)) {
+          out[i] <- list(p)
+        } else {
+          # save per chunk so large batches can be cancelled with partial return
+          file_name <- basename(xml_path[[i]]) |> gsub("\\.xml$", "", x = _)
+          out[i] <- list(paper_write(p, file_name, save_path, "12.0"))
+        }
+      }
     }
-
-    if (isTRUE(crossref_lookup)) {
-      p <- add_bib_match(p)
-    }
-
-    # return paper object
-    if (is.null(save_path)) return(p)
-
-    # or save paper and return file name
-    # save here instead of after iteration so batches can be cancelled with partial return
-    file_name <- basename(xml_path1) |> gsub("\\.xml$", "", x = _)
-    # the paper is in bibr 12.x form, written as 12.0
-    json_path <- paper_write(p, file_name, save_path, "12.0")
-    return(json_path)
+    out
   })
 
   if (errors > 0) {
