@@ -820,6 +820,55 @@ test_that(".docx_cite_author_year: citations by author and year become cross-ref
   expect_equal(.docx_cite_author_year(blocks, list(list(authors = list(), year = NA_character_))), blocks)
 })
 
+test_that(".blk_reference_list_end: the list ends at its last reference; captions and statements after it are not references", {
+  expect_equal(.blk_is_reference_entry(c(
+    "Long, B. (2017). A title. Cognition, 168, 234-242.", "Smith, J. (n.d.). A page.", "Doe, J. (in press). Title.",
+    "A report. https://doi.org/10.1234/abc", "Table 1. Descriptive statistics for 2010 to 2020",
+    "Figure 2: Ratings across Terwee et al. (2007) criteria.", "Appendix A: Call for research proposals for 2025",
+    "Note. M = mean.", "Competing interests The authors declare none.")),
+    c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE))
+  refs <- list("Long, B. (2017). A title. Cognition, 168, 234-242.", "Silk, J. B. (2002). Another. Behaviour, 139, 421-446.")
+  expect_equal(.blk_reference_list_end(c(refs, list("Table 1", "Descriptive Statistics", "Note. M = mean."))), 2L)
+  expect_equal(.blk_reference_list_end(list("Table 1", "Note. M = mean.")), 0L)
+  # a reference without a year (software, a web page) right after the list:
+  # its parts are separated by full stops, or it has a part in brackets
+  numbered <- list("16. Smith J. A title. Journal. 2020;1:1-2.", "17. Doe J. Another. Journal. 2021;2:3-4.",
+                   "18. Chang W, et al. shiny: Web Application Framework for R. R package documentation. Available from: https://x.org/",
+                   "19. DHIS2. DHIS2 documentation. Oslo: University of Oslo.", "Table 1. Characteristics")
+  expect_equal(.blk_reference_list_end(numbered), 4L)
+  expect_equal(.blk_reference_list_end(c(refs, list("OSF. Accessed March 14. https://osf.io/", "Table 1"))), 3L)
+  expect_equal(.blk_reference_list_end(c(refs, list(
+    "the International Classification of Functioning (ICF): Exposure draft. World Health Organization.", "Figure 1"))), 3L)
+  # prose, a note and a statement are not references, even with brackets
+  expect_equal(.blk_reference_shaped(c(
+    "Texts were translated with the help of ChatGPT (GPT-5 and GPT4) to ensure consistency.",
+    "Note. BMI = Body Mass Index; DSD = Differences in Sex Development.",
+    "Competing interests The authors declare none.")), c(FALSE, FALSE, FALSE))
+  # a web address further down does not stretch the list
+  expect_equal(.blk_reference_list_end(c(refs, list("Contact: the authors", "https://sites.google.com/view/x"))), 2L)
+})
+
+test_that(".jats_from_blocks and .docx_reference_blocks: what follows the reference list stays in the paper", {
+  blocks <- list(
+    .blk_h("Introduction", 1L), .blk_p("Text."),
+    .blk_h("References", 1L),
+    .blk_p("Long, B. (2017). A title. Cognition, 168, 234-242."),
+    .blk_p("Silk, J. B. (2002). Another. Behaviour, 139, 421-446."),
+    .blk_p("Table 1. Participant characteristics (N = 43)."),
+    .blk_p("Figure 1. The design of the study."))
+  jats <- .jats_from_blocks(blocks)
+  x <- xml2::read_xml(jats)
+  expect_length(xml2::xml_find_all(x, "//ref-list/ref"), 2)
+  expect_match(xml2::xml_text(xml2::xml_find_first(x, "//body")), "Table 1. Participant characteristics")
+  expect_equal(.docx_reference_blocks(blocks), 4:5)
+  # with a citation manager's references and nothing under the heading that
+  # looks like a reference, nothing there is taken for a reference
+  jats <- .jats_from_blocks(blocks[-(4:5)], list(extra_refs = list("<ref id=\"r1\"><element-citation/></ref>")))
+  x <- xml2::read_xml(jats)
+  expect_length(xml2::xml_find_all(x, "//ref-list/ref"), 1)
+  expect_match(xml2::xml_text(xml2::xml_find_first(x, "//body")), "Figure 1. The design")
+})
+
 test_that(".docx_cite_author_year: a citation that crosses bold text or a link gives well-formed XML", {
   refs <- .fallback_parse_reference_list(c(
     "Long, B., & Konkle, T. (2017). A familiar-size Stroop effect. Cognition, 168, 234-242.",
