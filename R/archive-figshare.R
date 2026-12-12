@@ -727,7 +727,24 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     ids_step = expand,
     key = function(id) paste(host, id),
     after = .info_error_col,
-    cols = .figshare_info_cols)
+    cols = .figshare_info_cols,
+    fetch_many = .figshare_fetch_many(host))
+}
+
+.figshare_fetch_many <- function(host = "api.figshare.com") {
+  if (!.is_native_fn(.figshare_info)) return(NULL)
+  function(id_lists, pb = NULL) {
+    fids <- vapply(id_lists, function(x) as.character(x[[1]]), character(1))
+    api_urls <- sprintf("https://%s/v2/articles/%s", host, fids)
+    # Honour Figshare's documented 1 req/s rate limit while overlapping RTT
+    # with token refill and sharing session GET coalescing.
+    resps <- .batch_query_throttled(api_urls, msg = NULL,
+                                    req_func = \(req) .figshare_headers(req, host = host),
+                                    throttle_capacity = 1, throttle_fill_time_s = 1)
+    lapply(seq_along(fids), function(i) {
+      .figshare_info_parse(fids[[i]], resps[[i]], host = host, pb = pb)
+    })
+  }
 }
 
 #' Retrieve info from one Figshare article
@@ -744,18 +761,27 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     on.exit(pb$terminate())
   }
 
+  api_url <- sprintf("https://%s/v2/articles/%s", host, figshare_id)
+
+  resp <- .batch_query(api_url, msg = NULL,
+                       req_func = \(req) .figshare_headers(req, host = host))[[1]]
+  .figshare_info_parse(figshare_id, resp, host = host, pb = pb)
+}
+attr(.figshare_info, "mc_native") <- TRUE
+
+.figshare_info_parse <- function(figshare_id, resp, host = "api.figshare.com", pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
   paste0("* Retrieving info from Figshare article ", figshare_id, "...") |>
     list(what = _) |>
     pb$tick(0, tokens = _)
 
   obj <- data.frame(figshare_id = as.character(figshare_id))
 
-  api_url <- sprintf("https://%s/v2/articles/%s", host, figshare_id)
-
-  resp <- .batch_query(api_url, msg = NULL,
-                       req_func = \(req) .figshare_headers(req, host = host))[[1]]
-
-  if (is.null(resp) || httr2::resp_status(resp) != 200) {
+  if (is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) != 200) {
     warning(figshare_id, " could not be found on ", host, call. = FALSE)
     obj$error <- "unfound"
     return(obj)

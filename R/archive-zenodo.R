@@ -241,10 +241,22 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
+  fetch_many <- if (.is_native_fn(.zenodo_info)) {
+    function(id_lists, pb = NULL) {
+      zids <- vapply(id_lists, function(x) .zenodo_id(x[[1]]), character(1))
+      api_urls <- vapply(zids, .zenodo_record_url, character(1))
+      resps <- .batch_query_throttled(api_urls, msg = NULL,
+                                      throttle_capacity = 5, throttle_fill_time_s = 1)
+      lapply(seq_along(zids), function(i) {
+        .zenodo_info_parse(zids[[i]], resps[[i]], pb = pb)
+      })
+    }
+  } else NULL
+
   .repo_info_table(zenodo_url, id_col, url_col = "zenodo_url", id_name = "zenodo_id",
                    id_fun = .zenodo_id, fetch = .zenodo_info, label = "Zenodo",
                    unit = "file", cache = cache, pb = pb, cache_host = "zenodo",
-                   need = "related")
+                   need = "related", fetch_many = fetch_many)
 }
 
 # The frame .zenodo_info() returns for a record it could not read, with the
@@ -289,6 +301,11 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
   )
 }
 
+.zenodo_record_url <- function(zenodo_id) {
+  host <- if (grepl("/", zenodo_id, fixed = TRUE)) sub("/.*$", "", zenodo_id) else "zenodo.org"
+  sprintf("https://%s/api/records/%s", host, sub("^.*/", "", zenodo_id))
+}
+
 #' Retrieve info from Zenodo by ID
 #'
 #' @param zenodo_id a Zenodo ID or URL
@@ -310,15 +327,22 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
   }
 
   zenodo_id <- .zenodo_id(zenodo_id)
+  zenodo_api_url <- .zenodo_record_url(zenodo_id)
+  resp <- .batch_query(zenodo_api_url, msg = NULL)[[1]]
+  .zenodo_info_parse(zenodo_id, resp, pb = pb)
+}
+attr(.zenodo_info, "mc_native") <- TRUE
+
+.zenodo_info_parse <- function(zenodo_id, resp, pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
+  zenodo_id <- .zenodo_id(zenodo_id)
   paste0("* Retrieving info from Zenodo ID ", zenodo_id, "...") |>
     list(what = _) |>
     pb$tick(0, tokens = _)
-
-  # Build the URL: "<host>/<id>" for another Invenio installation
-  host <- if (grepl("/", zenodo_id, fixed = TRUE)) sub("/.*$", "", zenodo_id) else "zenodo.org"
-  zenodo_api_url <- sprintf("https://%s/api/records/%s", host, sub("^.*/", "", zenodo_id))
-
-  resp <- .batch_query(zenodo_api_url, msg = NULL)[[1]]
 
   # a connection failure comes back from .batch_query() as NULL (U33)
   if (is.null(resp) || httr2::resp_status(resp) != 200) {

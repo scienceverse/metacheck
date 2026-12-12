@@ -151,14 +151,52 @@ ckan_info <- function(ckan_url, id_col = 1, pb = NULL, cache = FALSE) {
     if (!is.data.frame(ckan_url)) return(empty)
     return(.info_links_join(input, empty, "ckan_url", ".ckan"))
   }
-  rows <- lapply(urls, function(u) {
-    id <- .ckan_id(u)
+  rows <- vector("list", length(urls))
+  ids <- vapply(urls, .ckan_id, character(1))
+  miss_idx <- integer(0)
+  for (i in seq_along(urls)) {
+    u <- urls[[i]]
+    id <- ids[[i]]
     cached <- if (isTRUE(cache) && !is.na(id)) .repo_info_cache_get("ckan", id) else NULL
-    if (!is.null(cached)) { cached$ckan_url <- u; return(cached) }
-    res <- .ckan_info(u, id, pb = pb)
-    if (isTRUE(cache) && .repo_info_ok(res)) .repo_info_cache_put("ckan", id, res)
-    res
-  })
+    if (!is.null(cached)) {
+      cached$ckan_url <- u
+      rows[[i]] <- cached
+    } else if (is.na(id)) {
+      rows[[i]] <- .ckan_info_parse(u, id, resp = NULL, pb = pb)
+    } else {
+      miss_idx <- c(miss_idx, i)
+    }
+  }
+  if (length(miss_idx) > 1L && .is_native_fn(.ckan_info)) {
+    hosts <- sub("/.*$", "", ids[miss_idx])
+    api_urls <- vapply(seq_along(miss_idx), function(k) {
+      h <- hosts[[k]]
+      id <- ids[[miss_idx[[k]]]]
+      sprintf("https://%s%s/api/3/action/package_show?id=%s", h, .ckan_api_base(h),
+              utils::URLencode(sub("^[^/]+/", "", id), reserved = TRUE))
+    }, character(1))
+    by_host <- split(seq_along(api_urls), tolower(hosts))
+    max_len <- max(lengths(by_host))
+    ord <- unlist(lapply(seq_len(max_len), function(r) {
+      unlist(lapply(by_host, function(g) if (length(g) >= r) g[[r]]), use.names = FALSE)
+    }), use.names = FALSE)
+    resps_ord <- .batch_query_throttled(api_urls[ord], msg = NULL,
+                                        throttle_capacity = 5, throttle_fill_time_s = 1)
+    resps <- vector("list", length(api_urls))
+    resps[ord] <- resps_ord
+    for (k in seq_along(miss_idx)) {
+      i <- miss_idx[[k]]
+      res <- .ckan_info_parse(urls[[i]], ids[[i]], resps[[k]], pb = pb)
+      if (isTRUE(cache) && .repo_info_ok(res)) .repo_info_cache_put("ckan", ids[[i]], res)
+      rows[[i]] <- res
+    }
+  } else {
+    for (i in miss_idx) {
+      res <- .ckan_info(urls[[i]], ids[[i]], pb = pb)
+      if (isTRUE(cache) && .repo_info_ok(res)) .repo_info_cache_put("ckan", ids[[i]], res)
+      rows[[i]] <- res
+    }
+  }
   pb$tick(0, list(what = "...CKAN retrieval complete!"))
   # the records joined to the links as given, so repeated links and the
   # other columns of a table come back
@@ -167,6 +205,16 @@ ckan_info <- function(ckan_url, id_col = 1, pb = NULL, cache = FALSE) {
 
 # One CKAN dataset -> one row (see ckan_info())
 .ckan_info <- function(url, id, pb = NULL) {
+  if (is.na(id)) return(.ckan_info_parse(url, id, resp = NULL, pb = pb))
+  host <- sub("/.*$", "", id)
+  api <- sprintf("https://%s%s/api/3/action/package_show?id=%s", host, .ckan_api_base(host),
+                 utils::URLencode(sub("^[^/]+/", "", id), reserved = TRUE))
+  resp <- .batch_query(api, msg = NULL)[[1]]
+  .ckan_info_parse(url, id, resp, pb = pb)
+}
+attr(.ckan_info, "mc_native") <- TRUE
+
+.ckan_info_parse <- function(url, id, resp, pb = NULL) {
   obj <- data.frame(ckan_url = url, ckan_id = id, title = NA_character_, doi = NA_character_,
                     license = NA_character_, error = NA_character_)
   obj$authors <- list(character(0))
@@ -174,9 +222,6 @@ ckan_info <- function(ckan_url, id_col = 1, pb = NULL, cache = FALSE) {
   if (is.na(id)) { obj$error <- "not a CKAN dataset link"; return(obj) }
   host <- sub("/.*$", "", id)
   if (!is.null(pb)) pb$tick(0, list(what = paste0("* Retrieving info from CKAN dataset ", id, "...")))
-  api <- sprintf("https://%s%s/api/3/action/package_show?id=%s", host, .ckan_api_base(host),
-                 utils::URLencode(sub("^[^/]+/", "", id), reserved = TRUE))
-  resp <- .batch_query(api, msg = NULL)[[1]]
   if (is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) != 200) {
     obj$error <- "unfound"
     return(obj)

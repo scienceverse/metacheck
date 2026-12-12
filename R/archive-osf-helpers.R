@@ -265,7 +265,9 @@ osf_pat <- function(pat = NULL) {
   if (length(fetch_idx) > 0) {
     fetch_urls <- all_urls[fetch_idx]
     fetch_ids  <- all_ids[fetch_idx]
-    resps <- .batch_query(fetch_urls, msg = "OSF Info", req_func = .osf_headers)
+    resps <- .batch_query_throttled(fetch_urls, msg = "OSF Info", req_func = .osf_headers,
+                                    throttle_capacity = 10, throttle_fill_time_s = 1,
+                                    max_active = 4L)
 
     # An OSF item without contributors (a single file) cannot have them added:
     # the OSF refuses the whole request (HTTP 400, "not embeddable"), and every
@@ -273,9 +275,11 @@ osf_pat <- function(pat = NULL) {
     # for again without them, one extra request for each.
     refused <- which(vapply(resps, .osf_embed_refused, logical(1)))
     if (length(refused)) {
-      again <- .batch_query(sub("[?&]embed=bibliographic_contributors$", "",
-                                fetch_urls[refused]),
-                            msg = "OSF Info", req_func = .osf_headers)
+      again <- .batch_query_throttled(sub("[?&]embed=bibliographic_contributors$", "",
+                                          fetch_urls[refused]),
+                                      msg = "OSF Info", req_func = .osf_headers,
+                                      throttle_capacity = 10, throttle_fill_time_s = 1,
+                                      max_active = 4L)
       resps[refused] <- again
     }
 
@@ -1038,7 +1042,9 @@ osf_user_projects <- function(user_id, pb = NULL) {
   unnamed <- which(is.na(out$name))
   if (length(unnamed) > 0) {
     urls <- sprintf("%s/nodes/%s/", osf_api, out$osf_id[unnamed])
-    resps <- .batch_query(urls, msg = NULL, req_func = .osf_headers)
+    resps <- .batch_query_throttled(urls, msg = NULL, req_func = .osf_headers,
+                                    throttle_capacity = 10, throttle_fill_time_s = 1,
+                                    max_active = 4L)
 
     for (i in seq_along(unnamed)) {
       resp <- resps[[i]]

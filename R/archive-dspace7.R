@@ -276,6 +276,10 @@ dspace7_links <- function(paper) {
     # (10.23673, Tartu; 10.7939, Alberta) is looked up by both.
     prefix <- tolower(sub("/.*$", "", doi_mentions$doi))
     dois <- unique(doi_mentions$doi[prefix %in% .dspace7_doi_prefixes()])
+    # Pre-warm DataCite records in one multi-DOI batch before per-DOI handle checks.
+    if (length(dois) >= 2L && .is_native_fn(.repo_doi_url)) {
+      tryCatch(.repo_doi_records(dois), error = \(e) NULL)
+    }
     # .dspace7_parse() needs the resolved landing-page URL itself (to read
     # off a uuid or handle from its path), not the bare DOI string, so the
     # resolved URL replaces href here rather than just gating on whether one
@@ -444,6 +448,7 @@ dspace7_links <- function(paper) {
 .dspace7_rest <- function(path, host, url = paste0("https://", host, "/server/api", path)) {
   .json_get(url)
 }
+attr(.dspace7_rest, "mc_native") <- TRUE
 
 # The uuid of the item a handle names, from /pid/find without following its
 # redirect. /pid/find answers 302 with the item's own address
@@ -458,6 +463,11 @@ dspace7_links <- function(paper) {
   url <- paste0("https://", host, "/server/api/pid/find?id=",
                 utils::URLencode(handle, reserved = TRUE))
   resp <- .json_get(url, get = "response", follow = FALSE)
+  .dspace7_uuid_from_resp(resp)
+}
+attr(.dspace7_find_uuid, "mc_native") <- TRUE
+
+.dspace7_uuid_from_resp <- function(resp) {
   if (is.null(resp)) return(NA_character_)
 
   status <- httr2::resp_status(resp)
@@ -486,6 +496,7 @@ dspace7_links <- function(paper) {
                        "?embed=bundles/bitstreams&embed.size=bundles/bitstreams=200"),
                 host = host)
 }
+attr(.dspace7_item, "mc_native") <- TRUE
 
 # Every bitstream of one bundle. A bitstream listing is a page (20 by
 # default; 200 when embedded by .dspace7_item()), and the code used to read
@@ -533,15 +544,6 @@ dspace7_links <- function(paper) {
     on.exit(pb$terminate())
   }
 
-  # NA is not NULL, so %||% never fell back and the message showed "(NA)" (U42)
-  item_label <- if (!is.null(uuid) && !is.na(uuid)) uuid else
-    if (!is.null(handle) && !is.na(handle)) handle else "unknown"
-  paste0("* Retrieving info from ", host, " (", item_label, ")...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  obj <- data.frame(dspace7_host = host)
-
   item <- NULL
   if (!is.na(uuid) && nzchar(uuid)) {
     item <- .dspace7_item(host, uuid)
@@ -552,6 +554,25 @@ dspace7_links <- function(paper) {
       item <- .dspace7_item(host, found_uuid)
     }
   }
+  .dspace7_info_parse(host, item, uuid = uuid, handle = handle, pb = pb)
+}
+attr(.dspace7_info, "mc_native") <- TRUE
+
+.dspace7_info_parse <- function(host, item, uuid = NA_character_, handle = NA_character_, pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
+  # NA is not NULL, so %||% never fell back and the message showed "(NA)" (U42)
+  item_label <- if (!is.null(uuid) && !is.na(uuid)) uuid else
+    if (!is.null(handle) && !is.na(handle)) handle else "unknown"
+  paste0("* Retrieving info from ", host, " (", item_label, ")...") |>
+    list(what = _) |>
+    pb$tick(0, tokens = _)
+
+  obj <- data.frame(dspace7_host = host)
+
   if (is.null(item) || is.null(item$uuid)) {
     warning(host, " (", item_label, ") could not be found", call. = FALSE)
     obj$error <- "unfound"
@@ -647,7 +668,49 @@ dspace7_file_download <- function(dspace7_url, pb = NULL) {
     on.exit(pb$terminate())
   }
 
+  # Batch /pid/find and /core/items/<uuid> lookups in parallel when listing
+  # multiple distinct DSpace 7 URLs.
+  uniq_urls <- setdiff(unique(dspace7_url), NA)
+  prefetched <- new.env(parent = emptyenv())
+  if (length(uniq_urls) > 1L && .is_native_fn(.dspace7_info) &&
+      .is_native_fn(.dspace7_item) && .is_native_fn(.dspace7_find_uuid) &&
+      .is_native_fn(.dspace7_rest)) {
+    parsed_all <- .dspace7_parse(uniq_urls)
+    hosts <- parsed_all$host
+    uuids <- parsed_all$uuid
+    handles <- parsed_all$handle
+    need_find <- which(!is.na(hosts) & (is.na(uuids) | !nzchar(uuids)) & !is.na(handles) & nzchar(handles))
+    if (length(need_find) > 0L) {
+      find_urls <- paste0("https://", hosts[need_find], "/server/api/pid/find?id=",
+                          utils::URLencode(handles[need_find], reserved = TRUE))
+      find_resps <- .json_get_many(find_urls, get = "response", follow = FALSE, max_active = 6L)
+      uuids[need_find] <- vapply(find_resps, .dspace7_uuid_from_resp, character(1))
+    }
+    has_uuid <- which(!is.na(hosts) & !is.na(uuids) & nzchar(uuids))
+    items <- vector("list", length(uniq_urls))
+    if (length(has_uuid) > 0L) {
+      item_urls <- paste0("https://", hosts[has_uuid], "/server/api/core/items/", uuids[has_uuid],
+                          "?embed=bundles/bitstreams&embed.size=bundles/bitstreams=200")
+      items[has_uuid] <- .json_get_many(item_urls, max_active = 6L)
+    }
+    # If a URL carried both uuid and handle and the direct uuid lookup failed,
+    # fall back to the handle via .dspace7_info().
+    for (k in seq_along(uniq_urls)) {
+      if (is.na(hosts[[k]])) next
+      if (is.null(items[[k]]) && !is.na(parsed_all$uuid[[k]]) && !is.na(handles[[k]]) && nzchar(handles[[k]])) {
+        next
+      }
+      assign(uniq_urls[[k]],
+             .dspace7_info_parse(hosts[[k]], items[[k]],
+                                 uuid = parsed_all$uuid[[k]], handle = handles[[k]], pb = pb),
+             envir = prefetched)
+    }
+  }
+
   info_of <- function(url) {
+    if (exists(url, envir = prefetched, inherits = FALSE)) {
+      return(get(url, envir = prefetched, inherits = FALSE))
+    }
     parsed <- .dspace7_parse(url)
     host <- parsed$host[[1]]
     if (is.na(host)) return(NULL)

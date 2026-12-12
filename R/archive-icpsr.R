@@ -127,13 +127,10 @@ icpsr_info <- function(icpsr_url, id_col = 1, pb = NULL, cache = FALSE) {
     if (!is.data.frame(icpsr_url)) return(empty)
     return(.info_links_join(input, empty, "icpsr_url", ".icpsr"))
   }
-  one <- function(u, resp) {
-    doi <- .icpsr_doi_of(u)
+  one_attrs <- function(u, doi, a, st = NA_integer_) {
     obj <- data.frame(icpsr_url = u, doi = doi, title = NA_character_, creators = NA_character_,
                       publication_date = NA_character_, description = NA_character_,
                       resource_type = NA_character_, related = NA_character_, error = NA_character_)
-    st <- if (inherits(resp, "httr2_response")) httr2::resp_status(resp) else NA_integer_
-    a <- if (st %in% 200) tryCatch(httr2::resp_body_json(resp)$data$attributes, error = \(e) NULL)
     if (is.null(a)) { obj$error <- if (st %in% 404) "unfound" else "no_answer"; return(obj) }
     people <- vapply(a$creators %||% list(), \(p) as.character(p$name %||% paste(p$givenName %||% "", p$familyName %||% "")), "")
     # DataCite writes "Family, Given"; the other readers give "Given Family"
@@ -149,6 +146,12 @@ icpsr_info <- function(icpsr_url, id_col = 1, pb = NULL, cache = FALSE) {
     obj$related <- .meta_related(a$relatedIdentifiers, "relationType", "relatedIdentifier")
     obj
   }
+  one <- function(u, resp) {
+    doi <- .icpsr_doi_of(u)
+    st <- if (inherits(resp, "httr2_response")) httr2::resp_status(resp) else NA_integer_
+    a <- if (st %in% 200) tryCatch(httr2::resp_body_json(resp)$data$attributes, error = \(e) NULL)
+    one_attrs(u, doi, a, st)
+  }
   rows <- vector("list", length(urls))
   todo <- integer(0)
   for (i in seq_along(urls)) {
@@ -156,10 +159,68 @@ icpsr_info <- function(icpsr_url, id_col = 1, pb = NULL, cache = FALSE) {
     if (is.null(cached)) todo <- c(todo, i) else rows[[i]] <- cached
   }
   if (length(todo)) {
-    resps <- .batch_query(paste0("https://api.datacite.org/dois/", utils::URLencode(.icpsr_doi_of(urls[todo]))), msg = NULL)
+    todo_dois <- .icpsr_doi_of(urls[todo])
+    found_attrs <- new.env(parent = emptyenv())
+    all_conn_failed <- FALSE
+    batchable <- !is.na(todo_dois) & nzchar(todo_dois) & !grepl(",", todo_dois, fixed = TRUE)
+    uniq_batch <- unique(tolower(todo_dois[batchable]))
+
+    if (length(uniq_batch) >= .MULTI_DOI_MIN) {
+      enc_dc <- function(d) utils::URLencode(d, reserved = TRUE)
+      prefix_len <- nchar("https://api.datacite.org/dois?ids=&page[size]=50", type = "bytes")
+      chunks <- .chunk_by_url_budget(
+        uniq_batch,
+        encode_fn = enc_dc,
+        prefix_len = prefix_len,
+        sep_len = 1L,
+        max_items = .DATACITE_BATCH_MAX
+      )
+      batch_urls <- vapply(chunks, function(ch) {
+        sprintf("https://api.datacite.org/dois?ids=%s&page[size]=%d",
+                paste(vapply(ch, enc_dc, character(1)), collapse = ","),
+                length(ch))
+      }, character(1))
+      batch_resps <- .batch_query_throttled(batch_urls, msg = NULL,
+                                            throttle_capacity = 3, throttle_fill_time_s = 1,
+                                            max_active = 3L)
+      all_conn_failed <- length(batch_resps) > 0L &&
+        all(vapply(batch_resps, function(r) is.null(r) || inherits(r, "error"), logical(1)))
+      for (r in batch_resps) {
+        if (!inherits(r, "httr2_response") || httr2::resp_status(r) != 200) next
+        body <- tryCatch(httr2::resp_body_json(r), error = \(e) NULL)
+        items <- if (is.list(body) && is.list(body$data) && is.null(names(body$data))) body$data else list()
+        for (it in items) {
+          att <- if (is.list(it)) it$attributes else NULL
+          d_raw <- if (is.list(it)) (it$id %||% (if (is.list(att)) att$doi else NULL)) else NULL
+          if (is.character(d_raw) && length(d_raw) == 1L && nzchar(d_raw) && is.list(att)) {
+            assign(tolower(d_raw), att, envir = found_attrs)
+          }
+        }
+      }
+    }
+
+    fb_pos <- if (all_conn_failed) {
+      which(!batchable)
+    } else {
+      which(!vapply(todo_dois, function(d) !is.na(d) && exists(tolower(d), envir = found_attrs, inherits = FALSE), logical(1)))
+    }
+    fb_resps <- vector("list", length(todo))
+    if (length(fb_pos) > 0L) {
+      fb_got <- .batch_query_throttled(
+        paste0("https://api.datacite.org/dois/", utils::URLencode(todo_dois[fb_pos])),
+        msg = NULL, throttle_capacity = 3, throttle_fill_time_s = 1, max_active = 3L
+      )
+      fb_resps[fb_pos] <- fb_got
+    }
     for (k in seq_along(todo)) {
       i <- todo[[k]]
-      rows[[i]] <- one(urls[[i]], resps[[k]])
+      d <- todo_dois[[k]]
+      d_key <- if (!is.na(d)) tolower(d) else ""
+      rows[[i]] <- if (nzchar(d_key) && exists(d_key, envir = found_attrs, inherits = FALSE)) {
+        one_attrs(urls[[i]], d, get(d_key, envir = found_attrs, inherits = FALSE), st = 200L)
+      } else {
+        one(urls[[i]], fb_resps[[k]])
+      }
       if (isTRUE(cache) && .repo_info_ok(rows[[i]])) .repo_info_cache_put("icpsr", urls[[i]], rows[[i]])
     }
   }

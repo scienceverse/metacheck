@@ -237,7 +237,8 @@ researchdata4tu_info <- function(researchdata4tu_url, id_col = 1, pb = NULL,
       info
     },
     suffix = ".researchdata4tu",
-    cols = .figshare_info_cols)
+    cols = .figshare_info_cols,
+    fetch_many = .figshare_fetch_many("data.4tu.nl"))
 }
 
 #' Set or get a 4TU.ResearchData API token

@@ -639,11 +639,23 @@ github_tree_files <- function(repo) {
 .repo_links <- function(link_paths, all_paths, raw_urls, max_links = 50L, targets = NULL) {
   n <- length(link_paths)
   target <- targets %||% rep(NA_character_, n)
-  if (is.null(targets)) for (i in seq_len(min(n, max_links))) {
-    target[i] <- tryCatch({
-      resp <- httr2::request(raw_urls[i]) |> httr2::req_timeout(20) |> httr2::req_perform()
-      trimws(httr2::resp_body_string(resp))
-    }, error = function(e) NA_character_)
+  if (is.null(targets) && n > 0L) {
+    m <- min(n, max_links)
+    reqs <- lapply(seq_len(m), function(i) {
+      tryCatch(
+        httr2::request(raw_urls[i]) |>
+          httr2::req_timeout(20) |>
+          httr2::req_error(is_error = \(r) FALSE),
+        error = function(e) NULL
+      )
+    })
+    resps <- .http_session_perform_parallel(reqs, max_active = 8L)
+    for (i in seq_len(m)) {
+      r <- resps[[i]]
+      if (inherits(r, "httr2_response") && httr2::resp_status(r) >= 200L && httr2::resp_status(r) < 300L) {
+        target[i] <- tryCatch(trimws(httr2::resp_body_string(r)), error = function(e) NA_character_)
+      }
+    }
   }
   # the target from the link's own folder; NA when it leaves the repository
   resolved <- vapply(seq_len(n), function(i) {
@@ -696,7 +708,14 @@ github_tree_files <- function(repo) {
 .github_owner_names <- function(logins, cache = FALSE) {
   logins <- as.character(logins)
   out <- rep(NA_character_, length(logins))
-  for (lg in unique(logins[!is.na(logins) & nzchar(logins)])) {
+  non_empty <- logins[!is.na(logins) & nzchar(logins)]
+  if (!length(non_empty)) return(out)
+  # GitHub logins are case-insensitive: keep first spelling per lowercased key
+  uniq <- non_empty[!duplicated(tolower(non_empty))]
+  logins_lower <- tolower(logins)
+
+  need_lg <- character(0)
+  for (lg in uniq) {
     key <- tolower(lg)
     nm <- .github_owner_memo[[key]]
     if (is.null(nm) && isTRUE(cache)) {
@@ -704,13 +723,27 @@ github_tree_files <- function(repo) {
       if (is.list(hit) && "name" %in% names(hit)) nm <- hit$name
     }
     if (is.null(nm)) {
-      resp <- tryCatch(
+      need_lg <- c(need_lg, lg)
+    } else {
+      out[!is.na(logins_lower) & logins_lower == key] <- nm
+    }
+  }
+
+  if (length(need_lg) > 0L) {
+    reqs <- lapply(need_lg, function(lg) {
+      tryCatch(
         .mc_request(sprintf("https://api.github.com/users/%s", utils::URLencode(lg, reserved = TRUE))) |>
           .github_config() |>
-          httr2::req_error(is_error = \(r) FALSE) |>
-          httr2::req_perform(),
-        error = \(e) NULL)
-      if (!is.null(resp) && httr2::resp_status(resp) %in% c(200L, 404L)) {
+          httr2::req_error(is_error = \(r) FALSE),
+        error = \(e) NULL
+      )
+    })
+    resps <- .http_session_perform_parallel(reqs, max_active = 6L)
+    for (k in seq_along(need_lg)) {
+      lg <- need_lg[[k]]
+      key <- tolower(lg)
+      resp <- resps[[k]]
+      if (inherits(resp, "httr2_response") && httr2::resp_status(resp) %in% c(200L, 404L)) {
         body <- if (httr2::resp_status(resp) == 200L) tryCatch(httr2::resp_body_json(resp), error = \(e) list()) else list()
         v <- body$name
         nm <- if (is.null(v) || !length(v) || is.na(v[[1]]) || !nzchar(trimws(v[[1]]))) NA_character_ else as.character(v[[1]])
@@ -719,8 +752,8 @@ github_tree_files <- function(repo) {
       } else {
         nm <- NA_character_
       }
+      out[!is.na(logins_lower) & logins_lower == key] <- nm
     }
-    out[logins %in% lg] <- nm
   }
   out
 }

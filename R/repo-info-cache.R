@@ -163,6 +163,11 @@ repo_info_cache_clear <- function() {
   info
 }
 
+# Check whether an internal single-record fetch helper is still its native
+# unmocked definition so batched `fetch_many` paths yield automatically when a
+# test replaces the helper via local_mocked_bindings().
+.is_native_fn <- function(fn) isTRUE(attr(fn, "mc_native"))
+
 # The two halves of .repo_info_table() for links that are their own
 # identifier, which aspredicted_info(), ckan_info(), cran_info() and
 # icpsr_info() use directly, with a loop of their own between them.
@@ -256,7 +261,7 @@ repo_info_cache_clear <- function() {
                              ids_step = NULL, check = NULL, key = NULL,
                              stored_ok = NULL, store_ok = NULL, after = NULL,
                              finish = NULL, suffix = paste0(".", cache_host),
-                             cols = NULL) {
+                             cols = NULL, fetch_many = NULL) {
   say <- function(...) pb$tick(0, tokens = list(what = paste0(...)))
   done <- function(data) if (is.null(finish)) data else finish(data)
   by_link <- is.null(id_name)
@@ -298,20 +303,45 @@ repo_info_cache_clear <- function() {
   say("Starting ", label, " retrieval for ", length(valid_ids), " ", unit,
       ifelse(length(valid_ids) == 1, "", "s"), "...")
 
-  id_info <- lapply(valid_ids, function(id) {
+  n_valid <- length(valid_ids)
+  id_info <- vector("list", n_valid)
+  ckeys <- vector("list", n_valid)
+  stored_flags <- logical(n_valid)
+  miss_idx <- integer(0)
+  for (i in seq_len(n_valid)) {
+    id <- valid_ids[[i]]
     ckey <- if (is.null(key)) id[[1]] else do.call(key, id)
+    ckeys[[i]] <- ckey
     stored <- isTRUE(cache) && !is.na(ckey)
+    stored_flags[[i]] <- stored
     cached <- if (stored) .repo_info_cache_get(cache_host, ckey, need = need) else NULL
     if (!is.null(cached) && !is.null(stored_ok) && !stored_ok(cached)) cached <- NULL
     if (!is.null(cached)) {
       if (by_link && !is.null(key)) cached[[url_col]] <- id[[1]]
-      return(cached)
+      id_info[[i]] <- cached
+    } else {
+      miss_idx <- c(miss_idx, i)
     }
-    res <- do.call(fetch, c(id, list(pb = pb)))
-    if (stored && .repo_info_ok(res) && (is.null(store_ok) || store_ok(res)))
-      .repo_info_cache_put(cache_host, ckey, res)
-    res
-  })
+  }
+  if (length(miss_idx) > 0L) {
+    if (!is.null(fetch_many) && length(miss_idx) > 1L) {
+      fetched <- fetch_many(valid_ids[miss_idx], pb = pb)
+      for (k in seq_along(miss_idx)) {
+        i <- miss_idx[[k]]
+        res <- fetched[[k]]
+        if (stored_flags[[i]] && .repo_info_ok(res) && (is.null(store_ok) || store_ok(res)))
+          .repo_info_cache_put(cache_host, ckeys[[i]], res)
+        id_info[[i]] <- res
+      }
+    } else {
+      for (i in miss_idx) {
+        res <- do.call(fetch, c(valid_ids[[i]], list(pb = pb)))
+        if (stored_flags[[i]] && .repo_info_ok(res) && (is.null(store_ok) || store_ok(res)))
+          .repo_info_cache_put(cache_host, ckeys[[i]], res)
+        id_info[[i]] <- res
+      }
+    }
+  }
 
   info <- dplyr::bind_rows(id_info)
   if (!is.null(after)) info <- after(info)
