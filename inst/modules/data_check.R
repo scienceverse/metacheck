@@ -137,6 +137,13 @@
 #'   `previews`). Each file is still read whole and its columns are described
 #'   from all its rows; a table that would take the kept tables over this size
 #'   is kept with its first 1000 rows only, and is listed in `previews_partial`.
+#'   (An .xlsx or .ods sheet too large to read whole is read in blocks of
+#'   rows, see option `metacheck.xlsx_max_sheet_mb`. A file of 50 MB or more,
+#'   option `metacheck.memory_guard_mb`, is read in a separate R process that
+#'   is stopped when less memory than option `metacheck.memory_reserve_gb` is
+#'   left free (by default 10 percent of the memory, of the computer or of a
+#'   container's limit, at least 2 GB but at most a quarter of it); the file is
+#'   then named in the report and listed in `memory_stopped`.)
 #'   The checks that read the kept tables (outliers, missing-value codes,
 #'   constant columns, keys, careless responding, codebook_check's scales)
 #'   then see only those rows of it. Without a limit, the 147 eBird tables of
@@ -172,6 +179,10 @@
 #'   great many of them.
 #' @param max_facets the most distribution panels to draw in one plot when
 #'   `plot_distributions = TRUE`; columns beyond this are not plotted.
+#' @param careless if TRUE, respondents of survey data are screened for
+#'   careless responding (straightlining in a block of rating items, in files
+#'   with an identifier), and listed in `careless`. FALSE (default): not
+#'   screened, as it takes long on large files and tells little.
 #' @param describe_only if TRUE, return only what describes the files and
 #'   their columns (`table`, `structure`, `previews`, `doc_sheets`, ...),
 #'   without the report, the search for keys and the data validation
@@ -197,6 +208,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                        manifest = NULL,
                        plot_distributions = FALSE,
                        max_facets = .dv_max_facets,
+                       careless = FALSE,
                        describe_only = FALSE,
                        model = llm_model(),
                        params = list()) {
@@ -922,15 +934,23 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   previews_mb <- 0
   previews_partial <- data.frame(paper_id = character(0), source_file = character(0),
                                  n_rows = integer(0), kept_rows = integer(0))
+  # files whose reading was stopped before the computer ran out of memory (a
+  # file that can only be read whole, see .run_memory_guarded())
+  memory_stopped <- data.frame(paper_id = character(0), source_file = character(0),
+                               reason = character(0))
   if (nrow(data_files) > 0) {
     pb_cols <- pb(nrow(data_files), ":what [:bar] :current/:total")
     pb_cols$tick(0, list(what = ""))
     on.exit(pb_cols$terminate(), add = TRUE)
 
-    per_file <- lapply(seq_len(nrow(data_files)), function(i) {
+    reading <- NULL
+    per_file <- withCallingHandlers(lapply(seq_len(nrow(data_files)), function(i) {
       f <- data_files[i, ]
+      reading <<- f
       pb_cols$tick(1, list(what = f$file_name))
-      df <- data_read_head(f$file_location, n_rows = Inf)
+      # the file, all its sheets, read once (.data_read_file())
+      read <- .data_read_file(f$file_location)
+      df <- read$tables[[1]]
       # columns data_read_head could only read as their plain stored values,
       # because their values need an R package (see .plain_s4_columns())
       s4_conv <- attr(df, "s4_converted") %||% character(0)
@@ -999,7 +1019,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       }
 
       first <- prepare_table(df)
-      sheets <- .data_file_sheets(f$file_location)
+      sheets <- read$sheets
       if (length(sheets) < 2) {
         # Skip a file manifest / table-of-contents (see above), or a file that
         # holds no usable table.
@@ -1020,9 +1040,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # of notes or a codebook is documentation: it counts as a table only
         # when the file holds no other (#379 looked further only when the first
         # sheet failed).
-        prepared <- c(list(first), lapply(sheets[-1], function(sh) {
-          d <- tryCatch(data_read_head(f$file_location, n_rows = Inf, sheet = sh),
-                        error = function(e) NULL)
+        prepared <- c(list(first), lapply(read$tables[-1], function(d) {
           if (is.null(d) || ncol(d) == 0) return(list(manifest = FALSE))
           prepare_table(d)
         }))
@@ -1155,6 +1173,12 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         .table_relations(df, cls, stats_mat, tables[[tb]]$blocks %||% list())
       )
       }))
+    }), metacheck_out_of_memory = function(w) {
+      if (!reading$source_file %in% memory_stopped$source_file)
+        memory_stopped <<- rbind(memory_stopped, data.frame(
+          paper_id = as.character(reading$paper_id %||% NA_character_),
+          source_file = reading$source_file, reason = conditionMessage(w)))
+      invokeRestart("muffleWarning")
     })
     n_files_read <- sum(lengths(per_file) > 0)
     columns_df <- dplyr::bind_rows(Filter(Negate(is.null), per_file))
@@ -1336,6 +1360,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       structure = all_files,
       previews = file_previews,
       previews_partial = previews_partial,
+      memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
       group_no_evidence = group_no_evidence,
@@ -1507,6 +1532,13 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         paste(previews_partial$source_file, collapse = ", "),
         plural(n_part, "this table", "these tables")))
     }
+  }
+  if (nrow(memory_stopped) > 0) {
+    n_stop <- nrow(memory_stopped)
+    report <- c(report, sprintf(
+      "%d file%s could not be checked, because reading %s was stopped before the computer ran out of memory. Check %s on a computer with more memory, or share the data in smaller files (an old .xls file is read whole; the sheets of an .xlsx or .ods file are read in blocks of rows).",
+      n_stop, plural(n_stop), plural(n_stop, "it", "them"), plural(n_stop, "it", "them")),
+      paste0("- ", memory_stopped$source_file, ": ", memory_stopped$reason))
   }
 
   if (n_columns > 0) {
@@ -1893,6 +1925,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       structure = all_files,
       previews = file_previews,
       previews_partial = previews_partial,
+      memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
       manifest_path = manifest_path,
@@ -2178,6 +2211,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # respondents that look careless. Needs the `careless` package; skipped (with a
   # note) when it is not installed. Findings feed the same per-column tally as a
   # "Careless responding" check, one row per (file, flagged respondent).
+  # Only with `careless = TRUE`: off by default, as it takes long on large
+  # files and tells little.
   careless_specs <- list()   # per flagged respondent, for the dv_report table
   careless_note  <- NULL
   careless_avail <- requireNamespace("careless", quietly = TRUE)
@@ -2187,7 +2222,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # "nothing there" — see .dv_careless_coverage_text().
   careless_scored  <- 0L
   careless_skipped <- 0L
-  for (file in names(previews)) {
+  for (file in if (isTRUE(careless)) names(previews) else character(0)) {
     df <- previews[[file]]
     if (is.null(df) || ncol(df) < .dv_careless_min_items ||
         nrow(df) < .dv_careless_min_rows) {
@@ -2429,7 +2464,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                              .dv_rds_workspace_summary_text(rds_ws_findings_df))
 
   dv_report <- c(
-    "This module runs automated data-quality checks (empty columns, SPSS filter variables, category casing, stray whitespace, numbers stored as text, problematic and colliding column names, mixed text encodings, personal information, spreadsheet formatting, and careless responding) on the extracted data files.",
+    sprintf("This module runs automated data-quality checks (empty columns, SPSS filter variables, category casing, stray whitespace, numbers stored as text, problematic and colliding column names, mixed text encodings, personal information, %s) on the extracted data files.",
+            if (isTRUE(careless)) "spreadsheet formatting, and careless responding" else "and spreadsheet formatting"),
     sprintf("We examined %d column%s across %d data file%s.",
             n_columns, plural(n_columns),
             length(previews), plural(length(previews)))
@@ -2633,6 +2669,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     previews = file_previews,       # full read data frames
     # tables kept with their first rows only (max_previews_size, #733)
     previews_partial = previews_partial,
+    # files whose reading was stopped before the computer ran out of memory
+    memory_stopped = memory_stopped,
     gated_repos = listing_gated,    # repos found but not listable (size gate, ...)
     # repos refused for their number of files (max_files_per_repo), whose rows
     # `structure` no longer has: the later checks name them (#706)

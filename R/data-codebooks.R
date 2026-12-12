@@ -1380,9 +1380,9 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
           NULL
         } else {
           .extract_spreadsheet_codebook(
-            sheets = function() readODS::list_ods_sheets(path),
+            sheets = function() .ods_sheets_safe(path),
             read = function(sh, header)
-              as.data.frame(readODS::read_ods(
+              as.data.frame(.read_ods_safe(
                 path, sheet = if (is.na(sh)) 1 else sh, col_names = header,
                 .name_repair = "unique_quiet")),
             src = src, observed = observed, header_lookahead = header_lookahead,
@@ -1393,16 +1393,14 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
         if (!requireNamespace("readxl", quietly = TRUE) || !.xls_readable(path)) {
           NULL
         } else {
-          xpath <- .xlsx_safe_path(path)   # cells that crash readxl (see .xlsx_safe_path())
+          # without the cells that crash readxl, and a sheet too large to read
+          # whole in blocks of rows (.read_excel_safe())
           .extract_spreadsheet_codebook(
-            sheets = function() readxl::excel_sheets(xpath),
+            sheets = function() .excel_sheets_safe(path),
             read = function(sh, header)
-              as.data.frame(if (is.na(sh))
-                readxl::read_excel(xpath, col_names = header,
-                                   .name_repair = "unique_quiet")
-              else
-                readxl::read_excel(xpath, sheet = sh, col_names = header,
-                                   .name_repair = "unique_quiet")),
+              as.data.frame(.read_excel_safe(path, sheet = if (is.na(sh)) NULL else sh,
+                                             col_names = header,
+                                             .name_repair = "unique_quiet")),
             src = src, observed = observed, header_lookahead = header_lookahead,
             only = sheets)
         }
@@ -1469,6 +1467,10 @@ parse_codebook <- function(path, header_lookahead = 5L, observed = list(),
       },
       NULL
     ),
+    metacheck_out_of_memory = function(e) {
+      .warn_out_of_memory(e)   # see .run_memory_guarded()
+      NULL
+    },
     error = function(e) NULL
   )
 

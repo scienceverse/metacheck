@@ -75,7 +75,7 @@ utils::globalVariables(".data")
     ids <- ids[!again]
   }
   n_items <- ncol(block)
-  ls <- careless::longstring(block)
+  ls <- .longstring(block)
 
   # Straightlining: same answer for >= 80% of items (and at least 5 in a row).
   # Callers gate on .dv_careless_min_items, so n_items >= 5 here and the floor
@@ -83,6 +83,7 @@ utils::globalVariables(".data")
   straight_cut <- max(5L, ceiling(0.8 * n_items))
   flagged <- which(!is.na(ls) & ls >= straight_cut)
   if (length(flagged) == 0) return(NULL)
+  # (the IRV only of the respondents flagged: it is given for context)
   iv <- careless::irv(block[flagged, , drop = FALSE], na.rm = TRUE)
   data.frame(
     scale        = paste0(prefix, " (", scale, ", ", n_items, " items)"),
@@ -94,6 +95,23 @@ utils::globalVariables(".data")
     straight_cut = straight_cut,
     scale_range  = scale
   )
+}
+
+# The longest run of identical consecutive answers of each row of `block` (a
+# numeric data frame), as careless::longstring() gives it: a missing answer
+# ends a run and is a run of one. careless::longstring() runs rle() on each
+# row in turn, which took 20 seconds for 345,000 respondents; here the rows
+# are compared column by column, all at once.
+.longstring <- function(block) {
+  m <- as.matrix(block)
+  if (!nrow(m)) return(integer(0))
+  run <- best <- rep(1L, nrow(m))
+  for (j in seq_len(ncol(m))[-1]) {
+    same <- m[, j] == m[, j - 1]
+    run <- ifelse(!is.na(same) & same, run + 1L, 1L)
+    best <- pmax(best, run)
+  }
+  best
 }
 
 # Scope caveat for the careless section. Two limits have to be stated together,
@@ -629,7 +647,11 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
     # This runs for EVERY format, including .xls: it reads the first rows through
     # readxl/readODS rather than the XML, so it does not need the zipped-XML
     # structure the style-level checks below require.
-    oh <- tryCatch(.dv_spreadsheet_offset_header(path, ext), error = function(e) NULL)
+    oh <- tryCatch(.dv_spreadsheet_offset_header(path, ext),
+                   metacheck_out_of_memory = function(e) {
+                     .warn_out_of_memory(e)   # see .run_memory_guarded()
+                     NULL
+                   }, error = function(e) NULL)
     if (!is.null(oh)) {
       findings[[length(findings) + 1L]] <- data.frame(
         source_file = fname, column = NA_character_, label = NA_character_,
@@ -736,7 +758,10 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
 # header is. Returns NULL when the header is already row 1, else a one-line human
 # description of what sits above it, for the researcher to remove at source.
 .dv_spreadsheet_offset_header <- function(path, ext = tolower(tools::file_ext(path))) {
-  raw <- if (ext %in% c("ods", "fods")) {
+  # the first rows of the first sheet, as data_check read them
+  # (.read_sheet_head()), or else read here
+  raw <- .file_scan_get(path, 1L)
+  if (is.null(raw)) raw <- if (ext %in% c("ods", "fods")) {
     # readODS is in Suggests: without it an .ods simply skips this check (the
     # xml2-based style checks still run), rather than erroring.
     if (!requireNamespace("readODS", quietly = TRUE)) return(NULL)
@@ -744,14 +769,15 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
     # columns, which would hide the header on a wide export (a 30-column sheet
     # reads back as 26). Read the sheet and cap the rows in R instead.
     tryCatch({
-      d <- as.data.frame(suppressWarnings(readODS::read_ods(
+      d <- as.data.frame(suppressWarnings(.read_ods_safe(
         path, col_names = FALSE, .name_repair = "minimal")))
       utils::head(d, .header_scan_rows)
     }, error = function(e) NULL)
   } else if (.xls_readable(path)) {   # see .xls_readable() and .xlsx_safe_path()
-    tryCatch(as.data.frame(suppressWarnings(readxl::read_excel(
-      .xlsx_safe_path(path), col_names = FALSE, n_max = .header_scan_rows, col_types = "text",
-      .name_repair = "minimal"))), error = function(e) NULL)
+    tryCatch(as.data.frame(suppressWarnings(.read_excel_safe(
+      path, col_names = FALSE, n_max = .header_scan_rows, col_types = "text",
+      .name_repair = "minimal"))),
+      error = function(e) if (inherits(e, "metacheck_out_of_memory")) stop(e))
   } else NULL
   if (is.null(raw) || nrow(raw) < 2 || ncol(raw) < 2) return(NULL)
   rows <- lapply(seq_len(nrow(raw)), function(i) as.character(raw[i, , drop = TRUE]))
@@ -783,24 +809,28 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
 # `sheets`, each a list(name, color_cells, merges, empty_rows, empty_cols), or
 # NULL on failure. Uses only xml2 (no readxl/openxlsx dependency for the
 # style-level checks); the empty-row/column checks read cell values from the
-# sheet XML directly.
+# sheet XML directly. Each sheet is read from the zip in pieces
+# (.xlsx_inspect_sheet()), so a large sheet is inspected whole without being
+# in memory whole: xml2 builds a tree of about ten times a sheet's XML, and
+# four sheets of 300 MB of XML (osf.io/8fr54) took the SURF server's memory.
 .dv_excel_inspect <- function(path) {
   if (!file.exists(path)) return(NULL)
+  members <- tryCatch(utils::unzip(path, list = TRUE)$Name, error = function(e) NULL)
+  if (is.null(members) || !any(startsWith(members, "xl/"))) return(NULL)
   tmp <- tempfile("xlsx_")
   dir.create(tmp)
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
-  ok <- tryCatch({ utils::unzip(path, exdir = tmp); TRUE },
+  # only the workbook, its relations and the styles; not the sheets
+  small <- intersect(c("xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml"), members)
+  ok <- tryCatch({ utils::unzip(path, files = small, exdir = tmp); TRUE },
                  error = function(e) FALSE)
   if (!ok) return(NULL)
-
   xl <- file.path(tmp, "xl")
-  if (!dir.exists(xl)) return(NULL)
 
   # Which cell style indices (s=) reference a non-default fill colour?
   colored_styles <- .dv_excel_colored_styles(file.path(xl, "styles.xml"))
 
-  sheet_files <- list.files(file.path(xl, "worksheets"),
-                            pattern = "^sheet[0-9]+\\.xml$", full.names = TRUE)
+  sheet_files <- members[grepl("^xl/worksheets/sheet[0-9]+\\.xml$", members)]
   # by number: sorted as text, sheet10.xml comes before sheet2.xml, so in a
   # workbook of ten or more sheets a finding was reported under the name of
   # another sheet
@@ -828,8 +858,14 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
     sheet_names <- sheet_names[ord]
   }
 
+  # a large sheet was inspected while it was split into blocks for reading
+  # (.xlsx_split_sheets()); the others are inspected here
   sheets <- lapply(seq_along(sheet_files), function(j)
-    .dv_excel_inspect_sheet(sheet_files[[j]], sheet_names[[j]], colored_styles))
+    .file_facts_get(path, sheet_names[[j]]) %||%
+    tryCatch(.xlsx_inspect_sheet(path, sheet_files[[j]], sheet_names[[j]], colored_styles),
+             error = function(e) list(name = sheet_names[[j]], color_cells = 0L,
+                                      merges = character(0), empty_rows = 0L,
+                                      empty_cols = 0L)))
   list(sheets = sheets)
 }
 
@@ -859,78 +895,6 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   which(xf_fill %in% colored_fill_ids) - 1L         # 0-based style index (s=)
 }
 
-# Inspect one worksheet XML: count colour-coded cells, merged ranges, fully
-# empty rows, and empty/unnamed columns. `colored_styles` is the set of 0-based
-# style indices that use a colour fill.
-#
-# All cell-level facts are extracted with a handful of whole-document xml2 calls
-# and then reduced with base-R vector ops. A previous version ran an XPath query
-# per cell to test whether it held a value, which is O(rows x cols) XPath
-# evaluations — minutes on a wide (e.g. 300 x 2000) Qualtrics export. Here the
-# populated cells come from a single `.//c[v|is]` query, and row/column identity
-# is parsed from the vector of cell references.
-.dv_excel_inspect_sheet <- function(sheet_path, name, colored_styles) {
-  blank <- list(name = name, color_cells = 0L, merges = character(0),
-                empty_rows = 0L, empty_cols = 0L)
-  sh <- tryCatch(xml2::read_xml(sheet_path), error = function(e) NULL)
-  if (is.null(sh)) return(blank)
-
-  # Every cell, and its reference (e.g. "B12"). One query for all cells.
-  cells    <- xml2::xml_find_all(sh, ".//*[local-name()='c']")
-  cell_ref <- xml2::xml_attr(cells, "r")
-
-  # Populated cells: those with a <v> (value) or <is> (inline string) child.
-  # One query returns exactly the non-empty cells, avoiding per-cell XPath.
-  val_cells <- xml2::xml_find_all(
-    sh, ".//*[local-name()='c'][*[local-name()='v'] or *[local-name()='is']]")
-  val_ref <- xml2::xml_attr(val_cells, "r")
-
-  # Colour-coded cells: cells whose style index is in colored_styles.
-  color_cells <- 0L
-  if (length(colored_styles) > 0 && length(cells) > 0) {
-    cell_s <- suppressWarnings(as.integer(xml2::xml_attr(cells, "s")))
-    color_cells <- sum(cell_s %in% colored_styles, na.rm = TRUE)
-  }
-
-  # Merged ranges.
-  merges <- xml2::xml_attr(
-    xml2::xml_find_all(sh, ".//*[local-name()='mergeCell']"), "ref")
-  merges <- merges[!is.na(merges)]
-
-  # Split cell references into column letters and row numbers (vectorised).
-  ref_col <- function(ref) sub("[0-9]+$", "", ref)
-  ref_row <- function(ref) suppressWarnings(as.integer(sub("^[A-Za-z]+", "", ref)))
-  val_col <- ref_col(val_ref)
-  val_rownum <- ref_row(val_ref)
-
-  # Empty rows: rows inside the populated range that carry no value. Only blanks
-  # that fall between the first and last populated row are counted (trailing
-  # blank <row> elements in the XML are rare and not meaningful).
-  empty_rows <- 0L
-  if (length(val_rownum) > 0) {
-    populated <- sort(unique(val_rownum))
-    if (length(populated) > 1)
-      empty_rows <- (max(populated) - min(populated) + 1L) - length(populated)
-  }
-
-  # Empty / unnamed columns. The header is the first populated row; a column is
-  # problematic if its header cell is blank, or it has a header but no value in
-  # any row below. Column identity is the letter part of the cell reference.
-  empty_cols <- 0L
-  if (length(val_ref) > 0) {
-    hdr_row  <- min(val_rownum)
-    hdr_cols <- val_col[val_rownum == hdr_row]                 # cols with a header value
-    all_cols <- unique(ref_col(cell_ref))                      # every column that appears
-    body_cols <- unique(val_col[val_rownum > hdr_row])         # cols with a body value
-    blank_header  <- setdiff(all_cols, hdr_cols)               # column present but no header
-    header_no_body <- setdiff(hdr_cols, body_cols)             # header but empty below
-    empty_cols <- length(unique(c(blank_header, header_no_body)))
-  }
-
-  list(name = name, color_cells = color_cells, merges = merges,
-       empty_rows = empty_rows, empty_cols = empty_cols)
-}
-
 # ── OpenDocument (.ods / .fods) ───────────────────────────────────────────────
 #
 # ODF stores the same facts as OOXML but in a structurally different way, so the
@@ -953,6 +917,11 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
 # two formats identically.
 .dv_ods_inspect <- function(path) {
   if (!file.exists(path)) return(NULL)
+
+  # XML too large to read whole (more than .xlsx_max_sheet_bytes()): one
+  # block of rows at a time (.ods_inspect_blocks())
+  if (isTRUE(.ods_xml_size(path) > .xlsx_max_sheet_bytes()))
+    return(tryCatch(.ods_inspect_blocks(.ods_split(path)), error = function(e) NULL))
 
   # .fods is a single flat XML file; .ods is a zip whose content.xml holds it.
   ext <- tolower(tools::file_ext(path))
@@ -1031,13 +1000,25 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
 # Inspect one <table:table>. Takes all cells of the sheet at once, expands the
 # repeat counters, and works out for each cell its (row, col) position,
 # reconstructing the coordinates OOXML gives for free. The rules then match
-# .dv_excel_inspect_sheet() exactly.
+# .xlsx_inspect_sheet() exactly.
 .dv_ods_inspect_sheet <- function(tbl, name, colored) {
-  blank <- list(name = name, color_cells = 0L, merges = character(0),
-                empty_rows = 0L, empty_cols = 0L)
+  .dv_ods_facts_combine(list(.dv_ods_sheet_facts(tbl, colored)), name)
+}
+
+# The facts of the rows of one <table:table> from which
+# .dv_ods_facts_combine() gives the findings of a sheet: its colour-filled
+# cells, merged ranges, the rows with a value (their first row and number of
+# rows), the columns of the first of them and of the rows below it, and the
+# last column with a value. `offset`: the rows of the sheet above these, when
+# the table is one block of a sheet too large to read whole (see
+# .ods_inspect_blocks()).
+.dv_ods_sheet_facts <- function(tbl, colored, offset = 0) {
+  none <- list(color_cells = 0, merges = character(0),
+               pop = data.frame(start = numeric(0), n = numeric(0)),
+               first_cols = numeric(0), first_rep = 1L, body_cols = numeric(0), max_col = 0)
 
   rows <- xml2::xml_find_all(tbl, "./*[local-name()='table-row']")
-  if (length(rows) == 0) return(blank)
+  if (length(rows) == 0) return(none)
 
   # a whole number of at least 1 from an attribute, else `default`
   int_attr <- function(nodes, a, default = 1L) {
@@ -1051,11 +1032,11 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   cell_xpath <- "./*[local-name()='table-cell' or local-name()='covered-table-cell']"
   n_cells <- lengths(xml2::xml_find_all(rows, cell_xpath, flatten = FALSE))
   cells <- xml2::xml_find_all(rows, cell_xpath)
-  if (length(cells) == 0) return(blank)
+  if (length(cells) == 0) return(none)
   row_i <- rep(seq_along(rows), n_cells)
 
   rep_r <- int_attr(rows, "number-rows-repeated")
-  row_start <- cumsum(rep_r) - rep_r        # sheet rows above each <table-row>
+  row_start <- offset + cumsum(rep_r) - rep_r   # sheet rows above each <table-row>
 
   rep_c <- int_attr(cells, "number-columns-repeated")
   # Populated = has a value type or any text content (matches the xlsx rule
@@ -1071,7 +1052,7 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   # A colour-filled cell counts, also when it is empty.
   sn <- xml2::xml_attr(cells, "style-name")
   is_col <- !is.na(sn) & sn %in% colored
-  color_cells <- as.integer(sum(span_c[is_col] * rep_r[row_i[is_col]]))
+  color_cells <- sum(as.numeric(span_c[is_col]) * rep_r[row_i[is_col]])
 
   # Merge anchor: spans recorded on the cell that starts the range.
   sc <- suppressWarnings(as.integer(xml2::xml_attr(cells, "number-columns-spanned")))
@@ -1081,33 +1062,52 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   m <- which(sc > 1L | sr > 1L)
   merges <- if (!length(m)) character(0) else sprintf(
     "%s%d:%s%d",
-    .dv_ods_col_letter(col_start[m] + 1L), row_start[row_i[m]] + 1L,
-    .dv_ods_col_letter(col_start[m] + sc[m]), row_start[row_i[m]] + sr[m])
+    .dv_ods_col_letter(col_start[m] + 1L), as.integer(row_start[row_i[m]] + 1L),
+    .dv_ods_col_letter(col_start[m] + sc[m]), as.integer(row_start[row_i[m]] + sr[m]))
 
-  empty_rows <- 0L
-  empty_cols <- 0L
+  out <- none
+  out$color_cells <- color_cells
+  out$merges <- merges
   if (any(populated)) {
     # the <table-row> elements that hold a value; each stands for rep_r rows
     pop_rows <- sort(unique(row_i[populated]))
     first <- pop_rows[1]
-    last <- pop_rows[length(pop_rows)]
+    cols_of <- function(k) unique(rep(col_start[k], span_c[k]) + sequence(span_c[k]))
+    out$pop <- data.frame(start = row_start[pop_rows], n = rep_r[pop_rows])
+    out$first_cols <- cols_of(which(populated & row_i == first))
+    out$first_rep <- rep_r[first]
+    out$body_cols <- cols_of(which(populated & row_i > first))
+    out$max_col <- max(col_start[populated] + span_c[populated])
+  }
+  out
+}
+
+# The findings of a sheet from the facts of its blocks of rows, in order
+# (see .dv_ods_sheet_facts()).
+.dv_ods_facts_combine <- function(facts, name) {
+  color_cells <- as.integer(sum(vapply(facts, function(f) f$color_cells, 0)))
+  merges <- unlist(lapply(facts, `[[`, "merges")) %||% character(0)
+  empty_rows <- 0L
+  empty_cols <- 0L
+  with <- Filter(function(f) nrow(f$pop) > 0, facts)
+  if (length(with)) {
+    pop <- do.call(rbind, lapply(with, `[[`, "pop"))
     # Empty rows: blank rows BETWEEN the first and last populated row.
-    n_pop <- sum(rep_r[pop_rows])
+    n_pop <- sum(pop$n)
     if (n_pop > 1)
-      empty_rows <- as.integer((row_start[last] + rep_r[last]) - row_start[first] - n_pop)
+      empty_rows <- as.integer((pop$start[nrow(pop)] + pop$n[nrow(pop)]) - pop$start[1] - n_pop)
 
     # Empty / unnamed columns: header is the first populated row; a column is
     # problematic if it has no header value, or a header but nothing below it.
-    cols_of <- function(k) unique(rep(col_start[k], span_c[k]) + sequence(span_c[k]))
-    in_first <- populated & row_i == first
-    hdr_cols <- cols_of(which(in_first))
+    f1 <- with[[1]]
+    hdr_cols <- f1$first_cols
     # a header <table-row> that is repeated is also the row below itself
-    body_cols <- cols_of(which(populated & (row_i > first | rep_r[first] > 1L)))
+    body_cols <- unique(c(f1$body_cols, if (f1$first_rep > 1L) f1$first_cols,
+                          unlist(lapply(with[-1], function(f) c(f$first_cols, f$body_cols)))))
     # every column up to the last populated one appears in the sheet
-    all_cols <- seq_len(max(col_start[populated] + span_c[populated]))
+    all_cols <- seq_len(max(vapply(with, function(f) f$max_col, 0)))
     empty_cols <- length(unique(c(setdiff(all_cols, hdr_cols), setdiff(hdr_cols, body_cols))))
   }
-
   list(name = name, color_cells = color_cells, merges = merges,
        empty_rows = empty_rows, empty_cols = empty_cols)
 }
