@@ -238,3 +238,27 @@ jats_736 <- function() {
     "</sec></body></article>"), f)
   read(f)
 }
+
+# a short list of tortured phrases in a temporary user data folder, so that
+# pps_tortured() and the module tortured_phrases use it instead of
+# downloading the list from the Problematic Paper Screener
+local_pps_list <- function(fingerprint = c(
+                             '"preparation data"', '"irregular woodland"',
+                             '"counterfeit consciousness"', '"component extraction"',
+                             '"bosom disease"', '"surface highlights" NOT specular',
+                             '"profound learning" AND "deep learning"'),
+                           expected = c(
+                             "training data", "random forest", "artificial intelligence",
+                             "feature extraction", "breast cancer", "surface features",
+                             "deep learning"),
+                           date = Sys.Date(), env = parent.frame()) {
+  withr::local_envvar(R_USER_DATA_DIR = withr::local_tempdir(.local_envir = env),
+                      .local_envir = env)
+  dir <- tools::R_user_dir("metacheck", "data")
+  dir.create(dir, FALSE, TRUE)
+  df <- data.frame(fingerprint = fingerprint, expected = expected, n_papers = 1L)
+  attr(df, "date") <- date
+  path <- file.path(dir, "pps_tortured.Rds")
+  saveRDS(df, path)
+  invisible(path)
+}

@@ -85,7 +85,7 @@ All endpoints emit **plain, unboxed, full-precision JSON** (matching pytacheck):
 
 Shadows the available metacheck modules as API endpoints.
 The `/paper/module` endpoint allows you to run any metacheck module dynamically. Available modules are automatically detected from the package installation, and `GET /paper/modules` returns that list (the same names `/module` and `/check` validate against).
-You can also use the `/paper/check` endpoint to run multiple/all default checking modules at once (opt-in bibr-only modules — `author_check`, `license_check`, `figure_table_refs` — are excluded when `modules` is omitted and run only when requested explicitly).
+You can also use the `/paper/check` endpoint to run several modules at once. When `modules` is omitted, it runs the default modules of metacheck's `report()`; name modules in `modules` (comma-separated) to run others, such as `author_check` or `tortured_phrases`, or use `modules=all` to run every module.
 
 By default `/paper/check` also renders metacheck's native HTML report (via Quarto) and returns it as `report_html`. This is the most expensive part of the call; pass `report=false` to skip the render and get the JSON results only.
 

@@ -20,18 +20,21 @@ AVAILABLE_MODULES <- list.files(
 ) |>
     tools::file_path_sans_ext()
 
-# Additive bibr-only modules stay opt-in on /paper/check when `modules` is
-# omitted (still accepted whenever explicitly named in `modules` or /module).
-OPT_IN_MODULES <- c("author_check", "license_check", "figure_table_refs")
-DEFAULT_MODULES <- setdiff(AVAILABLE_MODULES, OPT_IN_MODULES)
+# The modules /paper/check runs when `modules` is omitted are the default
+# modules of report(), so the defaults are set in one place. Every other
+# module (such as author_check or tortured_phrases) runs when it is named in
+# `modules` or /module, and `modules=all` runs every module.
+DEFAULT_MODULES <- eval(formals(metacheck::report)$modules)
 
 logger::log_info("Loaded {length(AVAILABLE_MODULES)} modules ({length(DEFAULT_MODULES)} default): {paste(AVAILABLE_MODULES, collapse = ', ')}")
 
 # Parse the optional comma-separated `modules` form field into a character
-# vector, defaulting to DEFAULT_MODULES (excluding opt-in modules).
+# vector, defaulting to DEFAULT_MODULES (the default modules of report());
+# "all" is every module.
 .parse_modules <- function(modules_param) {
     if (!is.null(modules_param) && nzchar(modules_param)) {
-        trimws(strsplit(modules_param, ",")[[1]])
+        modules <- trimws(strsplit(modules_param, ",")[[1]])
+        if (identical(tolower(modules), "all")) AVAILABLE_MODULES else modules
     } else {
         DEFAULT_MODULES
     }
@@ -183,7 +186,7 @@ function(req, res) {
 #* Get all relevant metadata from a paper, and run metacheck modules on it
 #* @post /check
 #* @param file:file bibr JSON file to process
-#* @param modules:[string] Comma-separated list of modules to run (optional, defaults to all)
+#* @param modules:[string] Comma-separated list of modules to run, or "all" for every module (optional, defaults to the default modules of metacheck's report())
 #* @param report whether to render metacheck's HTML report (optional, "true"/"false", defaults to TRUE; "false" skips the Quarto render and returns "" for report_html)
 function(req, res) {
     with_uploaded_paper(
