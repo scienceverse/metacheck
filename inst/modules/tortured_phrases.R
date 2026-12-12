@@ -4,7 +4,7 @@
 #' List all sentences that include words in the 'tortured phrases' database: odd replacements of established terms, such as 'preparation data' for 'training data' or 'counterfeit consciousness' for 'artificial intelligence'.
 #'
 #' @details
-#' Tortured phrases are typically produced by software that rewrites text to hide plagiarism, and are a sign that a paper may come from a paper mill. The module searches the text of the paper, without the reference list, for the tortured phrases that the [Problematic Paper Screener](https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::) (PPS) uses (see `pps_tortured()`). The list is downloaded from the PPS the first time the module runs, and can be updated with `pps_update()`.
+#' Tortured phrases are typically produced by software that rewrites text to hide plagiarism, and are a sign that a paper may come from a paper mill. The module searches the text of the paper, without the reference list, for the tortured phrases that the [Problematic Paper Screener](https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::) (PPS) uses (see `pps_tortured()`). The list is downloaded from the PPS the first time the module runs, or from its [weekly backup on GitHub](https://github.com/scienceverse/problematic-paper-screener-backup) when the PPS cannot be reached, and can be updated with `pps_update()`.
 #'
 #' Phrases are matched as whole words within one sentence, in any letter case. Commas, slashes and brackets must be the same as in the phrase, so 'Material preparation, data collection' does not match 'preparation data'. A hyphen between the words of the phrase counts as a space ('pre-handling' matches 'pre handling'), but a phrase hyphenated to a word outside it does not match ('self-regulated learning' does not match 'regulated learning'). Some fingerprints combine phrases: they also require another phrase in the paper (AND, OR), or are not counted when another word is in the paper (NOT), such as 'surface highlights' when the paper mentions 'specular' highlights. These are applied to the whole paper.
 #'
@@ -33,7 +33,7 @@ tortured_phrases <- function(paper) {
   if (is.null(pps)) {
     return(list(
       traffic_light = "fail",
-      summary_text = "The 'tortured phrases' database could not be downloaded from the Problematic Paper Screener, so the text was not checked."
+      summary_text = "The 'tortured phrases' database could not be downloaded from the Problematic Paper Screener or from its backup, so the text was not checked."
     ))
   }
   sentences <- text_search(paper)
@@ -97,7 +97,13 @@ tortured_phrases <- function(paper) {
       format_ref(tortured_ref),
       "For the Problematic Paper Screener, which keeps the 'tortured phrases' database, see:",
       format_ref(pps_ref),
-      sprintf("The 'tortured phrases' database was downloaded on %s from the [Fingerprints page of the Problematic Paper Screener](https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::), where new tortured phrases can be reported. Update it with `pps_update()`.", format(attr(pps$df, "date")))
+      sprintf("The 'tortured phrases' database was downloaded on %s from %s. New tortured phrases can be reported on the [Fingerprints page of the Problematic Paper Screener](https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::). Update the database with `pps_update()`.",
+              format(attr(pps$df, "date")),
+              if (identical(attr(pps$df, "source"), .pps_tortured_urls[["backup"]])) {
+                "its [backup on GitHub](https://github.com/scienceverse/problematic-paper-screener-backup), as the Problematic Paper Screener could not be reached"
+              } else {
+                "the Problematic Paper Screener"
+              })
     )
 
     cols <- c("tortured_phrase", "expected", "text", "header")

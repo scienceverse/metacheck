@@ -233,3 +233,42 @@ test_that("pps_update() downloads the list of tortured phrases", {
   expect_equal(pps_date(), Sys.Date())
   expect_setequal(unique(.pps_index()$terms$fp_id), seq_len(nrow(df)))
 })
+
+test_that("pps_update() uses the backup when the Screener fails", {
+  withr::local_envvar(R_USER_DATA_DIR = withr::local_tempdir())
+  df <- data.frame(fingerprint = '"preparation data"', expected = "training data", n_papers = 1L)
+  tried <- character(0)
+
+  # the Screener answers: the backup is not tried
+  testthat::local_mocked_bindings(.pps_download = function(url) {
+    tried <<- c(tried, url)
+    df
+  })
+  expect_no_message(path <- pps_update())
+  expect_equal(tried, unname(.pps_tortured_urls["pps"]))
+  expect_equal(attr(readRDS(path), "source"), .pps_tortured_urls[["pps"]])
+
+  # the Screener fails: the backup, with a message
+  tried <- character(0)
+  testthat::local_mocked_bindings(.pps_download = function(url) {
+    tried <<- c(tried, url)
+    if (url == .pps_tortured_urls[["pps"]]) NULL else df
+  })
+  expect_message(path <- pps_update(), "downloaded from its backup")
+  expect_equal(tried, unname(.pps_tortured_urls))
+  expect_equal(attr(readRDS(path), "source"), .pps_tortured_urls[["backup"]])
+  expect_equal(readRDS(path)$fingerprint, df$fingerprint)
+
+  # both fail
+  testthat::local_mocked_bindings(.pps_download = function(url) NULL)
+  expect_error(pps_update(), "or from its backup")
+})
+
+test_that("the backup of the list can be downloaded", {
+  skip_if_quick()
+  skip_on_cran()
+  skip_if_offline("raw.githubusercontent.com")
+  df <- .pps_download(.pps_tortured_urls[["backup"]])
+  expect_equal(names(df), c("fingerprint", "expected", "n_papers"))
+  expect_true(nrow(df) > 8000)
+})

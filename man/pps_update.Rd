@@ -10,7 +10,7 @@ pps_update()
 the path to the data frame (invisibly)
 }
 \description{
-Downloads the list of tortured phrases from the Problematic Paper Screener (see \code{pps_tortured()}). This happens by itself the first time the list is needed; the screener adds phrases often, and you can use this function to download the newest list. Fingerprints that metacheck cannot read are left out with a warning.
+Downloads the list of tortured phrases from the Problematic Paper Screener (see \code{pps_tortured()}). This happens by itself the first time the list is needed; the screener adds phrases often, and you can use this function to download the newest list. When the Screener cannot be reached or does not send the list, the list is downloaded from its backup copy on GitHub (\url{https://github.com/scienceverse/problematic-paper-screener-backup}), which is updated every week. Fingerprints that metacheck cannot read are left out with a warning.
 }
 \examples{
 \dontrun{

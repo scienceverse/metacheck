@@ -2,12 +2,16 @@
 
 # the CSV dump of the tortured phrases on the Fingerprints page of the
 # Problematic Paper Screener (the page says "We invite publishers to screen
-# their incoming manuscripts against this CSV dump of fingerprints")
-.pps_tortured_url <- "https://dbrech.irit.fr/pls/apex/f?p=9999:5::IR%5Btortured%5D_CSV::::"
+# their incoming manuscripts against this CSV dump of fingerprints"), and the
+# weekly backup copy of it on GitHub, used when the Screener cannot be reached
+.pps_tortured_urls <- c(
+  pps = "https://dbrech.irit.fr/pls/apex/f?p=9999:5::IR%5Btortured%5D_CSV::::",
+  backup = "https://raw.githubusercontent.com/scienceverse/problematic-paper-screener-backup/main/data/tortured.csv"
+)
 
 #' Tortured phrases from the Problematic Paper Screener
 #'
-#' The fingerprints of tortured phrases that the Problematic Paper Screener (PPS) searches for in the scientific literature. A tortured phrase is an odd replacement of an established term, such as "preparation data" for "training data", typically produced by software that rewrites text to hide plagiarism. metacheck does not include the list: the first time it is needed, it is downloaded from the PPS into `tools::R_user_dir("metacheck", "data")`. Use `pps_date()` to find the date it was downloaded, and `pps_update()` to download the latest list.
+#' The fingerprints of tortured phrases that the Problematic Paper Screener (PPS) searches for in the scientific literature. A tortured phrase is an odd replacement of an established term, such as "preparation data" for "training data", typically produced by software that rewrites text to hide plagiarism. metacheck does not include the list: the first time it is needed, it is downloaded from the PPS into `tools::R_user_dir("metacheck", "data")`, or, when the PPS cannot be reached, from a weekly backup copy on GitHub. Use `pps_date()` to find the date it was downloaded, and `pps_update()` to download the latest list.
 #'
 #' @format A data frame with 3 columns:
 #' \describe{
@@ -15,7 +19,7 @@
 #'   \item{expected}{the established term the tortured phrase replaces}
 #'   \item{n_papers}{the number of papers in Dimensions that matched the fingerprint on the day of the download}
 #' }
-#' @source The Fingerprints page of the Problematic Paper Screener, \url{https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::}. Cabanac, G., Labbé, C., & Magazinov, A. (2022). The 'Problematic Paper Screener' automatically selects suspect publications for post-publication (re)assessment. \doi{10.48550/arXiv.2210.04895}
+#' @source The Fingerprints page of the Problematic Paper Screener, \url{https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::}, and its weekly backup, \url{https://github.com/scienceverse/problematic-paper-screener-backup}. Cabanac, G., Labbé, C., & Magazinov, A. (2022). The 'Problematic Paper Screener' automatically selects suspect publications for post-publication (re)assessment. \doi{10.48550/arXiv.2210.04895}
 #'
 #' @returns a data frame
 #' @export
@@ -45,7 +49,7 @@ pps_date <- function() {
 
 #' Update the tortured phrases list
 #'
-#' Downloads the list of tortured phrases from the Problematic Paper Screener (see `pps_tortured()`). This happens by itself the first time the list is needed; the screener adds phrases often, and you can use this function to download the newest list. Fingerprints that metacheck cannot read are left out with a warning.
+#' Downloads the list of tortured phrases from the Problematic Paper Screener (see `pps_tortured()`). This happens by itself the first time the list is needed; the screener adds phrases often, and you can use this function to download the newest list. When the Screener cannot be reached or does not send the list, the list is downloaded from its backup copy on GitHub (\url{https://github.com/scienceverse/problematic-paper-screener-backup}), which is updated every week. Fingerprints that metacheck cannot read are left out with a warning.
 #'
 #' @returns the path to the data frame (invisibly)
 #' @export
@@ -56,24 +60,24 @@ pps_date <- function() {
 #' pps_update()
 #' }
 pps_update <- function() {
-  tmp <- tempfile(fileext = ".csv")
-  on.exit(unlink(tmp), add = TRUE)
-
-  resp <- tryCatch(
-    .mc_request(.pps_tortured_url) |>
-      httr2::req_retry(max_tries = 3) |>
-      httr2::req_error(is_error = \(r) FALSE) |>
-      httr2::req_perform(path = tmp),
-    error = \(e) NULL
-  )
-  if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    stop("Could not download the tortured phrases from ",
-         "https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::", call. = FALSE)
+  # the Screener first, then its backup
+  tortured <- NULL
+  for (url in .pps_tortured_urls) {
+    tortured <- .pps_download(url)
+    if (!is.null(tortured)) break
   }
-
-  tortured <- .pps_read_csv(tmp)
+  if (is.null(tortured)) {
+    stop("Could not download the tortured phrases from the Problematic Paper ",
+         "Screener (https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::) or from its ",
+         "backup (https://github.com/scienceverse/problematic-paper-screener-backup)",
+         call. = FALSE)
+  }
+  if (url != .pps_tortured_urls[["pps"]]) {
+    message("The Problematic Paper Screener could not be reached; the list ",
+            "was downloaded from its backup on GitHub")
+  }
   attr(tortured, "date") <- Sys.Date()
-  attr(tortured, "source") <- .pps_tortured_url
+  attr(tortured, "source") <- url
 
   dir <- tools::R_user_dir("metacheck", "data")
   dir.create(dir, FALSE, TRUE)
@@ -81,6 +85,22 @@ pps_update <- function() {
   saveRDS(tortured, path, compress = "xz")
 
   invisible(path)
+}
+
+# the list from one address, read by .pps_read_csv(); NULL when it cannot be
+# downloaded or is not the list (a failed download is often an HTML page)
+.pps_download <- function(url) {
+  tmp <- tempfile(fileext = ".csv")
+  on.exit(unlink(tmp), add = TRUE)
+  resp <- tryCatch(
+    .mc_request(url) |>
+      httr2::req_retry(max_tries = 3) |>
+      httr2::req_error(is_error = \(r) FALSE) |>
+      httr2::req_perform(path = tmp),
+    error = \(e) NULL
+  )
+  if (is.null(resp) || httr2::resp_status(resp) != 200) return(NULL)
+  tryCatch(.pps_read_csv(tmp), error = \(e) NULL)
 }
 
 #' Read the CSV dump of the tortured phrases

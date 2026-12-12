@@ -117,3 +117,20 @@ test_that("tortured_phrases fails when the list cannot be downloaded", {
   mo <- module_run(paper(), "tortured_phrases")
   expect_equal(mo$traffic_light, "na")
 })
+
+test_that("the report says when the list came from the backup", {
+  path <- local_pps_list()
+  paper <- test_paper("We trained the model on the preparation data.")
+
+  mo <- module_run(paper, "tortured_phrases")
+  report <- paste(unlist(mo$report), collapse = " ")
+  expect_match(report, "from the Problematic Paper Screener. New tortured phrases", fixed = TRUE)
+  expect_no_match(report, "backup")
+
+  df <- readRDS(path)
+  attr(df, "source") <- .pps_tortured_urls[["backup"]]
+  saveRDS(df, path)
+  mo <- module_run(paper, "tortured_phrases")
+  report <- paste(unlist(mo$report), collapse = " ")
+  expect_match(report, "its [backup on GitHub](https://github.com/scienceverse/problematic-paper-screener-backup), as the Problematic Paper Screener could not be reached", fixed = TRUE)
+})
