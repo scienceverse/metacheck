@@ -76,7 +76,7 @@
     # only some citations come from the manager); a section whose lines
     # are mostly not references (no year, no DOI) is left as it was
     plain <- .blk_plain(lines)
-    is_ref <- grepl("(?<![0-9])(1[89]|20)[0-9]{2}(?![0-9])|\\b10\\.[0-9]{4,9}/", plain, perl = TRUE)
+    is_ref <- .blk_is_reference_entry(plain)
     if (mean(is_ref) >= 0.5) {
       typed <- .fallback_parse_reference_list(plain[is_ref])
       refs <- c(refs, typed[!.docx_ref_known(typed, refs)])
