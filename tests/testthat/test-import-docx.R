@@ -90,6 +90,120 @@ test_that(".docx_refs_deduplicate: references without DOI and title are merged o
   expect_equal(vapply(kept, \(r) r$source %NA% r$title, ""), c("Report one", "Report two", "Same", "A"))
 })
 
+test_that(".endnote_parse_citation reads EndNote's newer EN.JS.CITE field (data in fldData)", {
+  rec <- paste0("<EndNote><Cite><Author>Smith</Author><Year>2020</Year><record><ref-type name=\"Journal Article\">17</ref-type>",
+                "<contributors><authors><author>Smith, Ann</author></authors></contributors>",
+                "<titles><title>A title</title><secondary-title>A Journal</secondary-title></titles>",
+                "<dates><year>2020</year></dates><pages>1-9</pages><electronic-resource-num>10.1/abc</electronic-resource-num>",
+                "</record></Cite></EndNote>")
+  begin <- xml2::read_xml(paste0("<fldChar><fldData>", base64enc::base64encode(charToRaw(rec)), "</fldData></fldChar>"))
+  x <- .endnote_parse_citation(" ADDIN EN.JS.CITE ", begin)
+  ref <- .endnote_record_to_ref(xml2::xml_find_first(x, ".//Cite/record"))
+  expect_equal(ref$authors[[1]]$family, "Smith")
+  expect_equal(ref$title, "A title")
+  expect_equal(ref$doi, "10.1/abc")
+  expect_null(.endnote_parse_citation(" ADDIN EN.JS.OTHER ", begin))
+})
+
+test_that(".paperpile_parse_citation reads the compressed JSON of Paperpile's Word add-in", {
+  items <- list(
+    list(author = list(list(first = "Szabolcs", last = "Kéri")), title = "Category learning",
+         journalfull = "Brain Research Reviews", journal = "Brain Res. Rev.", published = list(year = "2003", month = "9"),
+         volume = "43", issue = "1", pages = "85-109", doi = "10.1016/x", pubtype = "PP_ARTICLE",
+         url = list("http://dx.doi.org/10.1016/x", "https://example.org")),
+    list(author = list(list(collective = "Veritas Health Innovation")), title = "Covidence",
+         published = list(year = "2026"), pubtype = "PP_MISC"))
+  json <- jsonlite::toJSON(items, auto_unbox = TRUE)
+  data <- base64enc::base64encode(memCompress(charToRaw(enc2utf8(as.character(json))), "gzip"))
+  instr <- paste0("ADDIN paperpile_citation <clusterId>U538</clusterId><metadata><citation><id>1</id></citation></metadata><data>",
+                  data, "</data>")
+  refs <- lapply(.paperpile_parse_citation(instr), .paperpile_item_to_ref)
+  expect_length(refs, 2)
+  expect_equal(refs[[1]]$authors[[1]]$family, "Kéri")
+  expect_equal(refs[[1]]$source, "Brain Research Reviews")
+  expect_equal(refs[[1]][c("year", "volume", "issue", "fpage", "lpage", "doi", "url")],
+               list(year = "2003", volume = "43", issue = "1", fpage = "85", lpage = "109", doi = "10.1016/x",
+                    url = "http://dx.doi.org/10.1016/x"))
+  expect_equal(.docx_publication_type(refs[[1]]$publication_type), "article-journal")
+  expect_equal(refs[[2]]$authors[[1]]$literal, "Veritas Health Innovation")
+  expect_null(.paperpile_parse_citation("ADDIN paperpile_citation <data>not base64 zlib</data>"))
+  expect_null(.paperpile_parse_citation("ADDIN ZOTERO_ITEM CSL_CITATION {}"))
+})
+
+test_that(".citavi_parse_citation reads Citavi's base64 JSON and resolves its $ref copies", {
+  x <- list(`$id` = "1", Entries = list(
+    list(`$id` = "2", PageRange = list(`$id` = "3", OriginalString = "4"),
+         Reference = list(`$id` = "4", Authors = list(list(`$id` = "5", LastName = "Smith", FirstName = "Ann", MiddleName = "B.")),
+                          Title = "First", Year = "2020", Doi = "10.1/a", Periodical = list(`$id` = "6", Name = "J Test"),
+                          PageRange = "<sp>\r\n  <n>1</n>\r\n</sp>\r\n<ep>\r\n  <n>9</n>\r\n</ep>\r\n<os>1-9</os>",
+                          Volume = "3", Number = "2", ReferenceType = "JournalArticle")),
+    list(`$id` = "7", Reference = list(`$id` = "8", Authors = list(list(`$ref` = "5")), Title = "A chapter",
+                                       ReferenceType = "Contribution",
+                                       ParentReference = list(`$id` = "9", Title = "The Book", Year = "[In press] 2024")))))
+  b64 <- base64enc::base64encode(charToRaw(as.character(jsonlite::toJSON(x, auto_unbox = TRUE))))
+  refs <- lapply(.citavi_parse_citation(paste0("ADDIN CitaviPlaceholder{", b64, "}")), .citavi_reference_to_ref)
+  expect_length(refs, 2)
+  expect_equal(refs[[1]]$authors[[1]][c("family", "given")], list(family = "Smith", given = "Ann B."))
+  expect_equal(refs[[1]][c("title", "source", "year", "volume", "issue", "fpage", "lpage", "doi")],
+               list(title = "First", source = "J Test", year = "2020", volume = "3", issue = "2",
+                    fpage = "1", lpage = "9", doi = "10.1/a"))
+  # the second entry's author is a copy of the first's, written as {"$ref": "5"}
+  expect_equal(refs[[2]]$authors[[1]]$family, "Smith")
+  expect_equal(refs[[2]][c("source", "year")], list(source = "The Book", year = "2024"))
+  expect_equal(.docx_publication_type(refs[[2]]$publication_type), "book")
+  expect_null(.citavi_parse_citation("ADDIN CitaviPlaceholder{bm90IGpzb24=}"))
+})
+
+test_that(".docx_refs_extract_all reads citation fields in footnotes", {
+  zot <- function(title) {
+    paste0("ADDIN ZOTERO_ITEM CSL_CITATION {\"citationItems\":[{\"itemData\":{\"type\":\"article-journal\",\"title\":\"",
+           title, "\",\"author\":[{\"family\":\"Doe\",\"given\":\"J\"}],\"issued\":{\"date-parts\":[[2019]]}}}]}")
+  }
+  field <- function(title) {
+    paste0("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>", zot(title), "</w:instrText></w:r>",
+           "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>(Doe, 2019)</w:t></w:r>",
+           "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>")
+  }
+  ns <- "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
+  read_plain <- function(x) {
+    f <- withr::local_tempfile(fileext = ".xml", .local_envir = parent.frame(2))
+    writeLines(x, f)
+    .xml_read_plain(f)
+  }
+  doc <- read_plain(paste0("<w:document ", ns, "><w:body><w:p>", field("In the text"), "</w:p></w:body></w:document>"))
+  notes <- read_plain(paste0("<w:footnotes ", ns, "><w:footnote w:id=\"1\"><w:p>", field("Only in a note"),
+                             "</w:p></w:footnote></w:footnotes>"))
+  refs <- .docx_refs_extract_all(doc, notes = list(notes, NULL))
+  expect_equal(vapply(refs, `[[`, "", "title"), c("In the text", "Only in a note"))
+  expect_length(.docx_refs_extract_all(doc), 1)
+})
+
+test_that(".docx_ref_known: a typed reference list's entries that a citation manager already has", {
+  known <- list(
+    list(authors = list(list(family = "Long", given = "B.")), title = "A familiar-size Stroop effect", year = "2017",
+         doi = "10.1016/j.cognition.2017.06.025"),
+    list(authors = list(list(family = "World Health Organization", given = NA_character_)), title = "Suicide",
+         year = "2025", doi = NA_character_),
+    list(authors = list(), title = "OSF", year = NA_character_, doi = NA_character_),
+    list(authors = list(list(family = "Silk", given = "J. B.")), title = "Using the F-word in primatology", year = "2002",
+         doi = NA_character_))
+  typed <- .fallback_parse_reference_list(c(
+    # the same DOI
+    "Long, B., & Konkle, T. (2017). Another rendering of the title. Cognition, 168, 234-242. https://doi.org/10.1016/j.cognition.2017.06.025",
+    # a short title the parser cannot split
+    "World Health Organization. (2025, March 25). Suicide. https://www.who.int/news-room/fact-sheets/detail/suicide",
+    "19. OSF. Accessed March 14, 2024. https://osf.io/",
+    # same author and year, similar title
+    "Silk, J. B. (2002). Using the 'F-word' in primatology. Behaviour, 139, 421-446.",
+    # not in the citation manager
+    "World Health Organization. (2021). Suicide worldwide in 2019. WHO.",
+    "Bernstein, E. M., & Putnam, F. W. (1986). Development, reliability, and validity of a dissociation scale. Journal of Nervous and Mental Disease, 174, 727-735.",
+    "Silk, J. B. (2002). The form and function of reconciliation in primates. Annual Review of Anthropology, 31, 21-44.",
+    "Nosek, B. A. (2015). Promoting an open research culture. Science, 348, 1422-1425. https://osf.io/abc"))
+  expect_equal(.docx_ref_known(typed, known), c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE))
+})
+
+
 test_that("text after a rendered bibliography stays in the paper", {
   # the bibliography field opens in the first reference's paragraph and
   # closes in the last; a web address inside it is a field of its own
@@ -751,6 +865,39 @@ test_that("read - a .docx whose citation crosses bold text is read (six of 270 W
   p <- .docx_to_bibr12(out)
   expect_equal(nrow(p$bib), 1)
   expect_equal(sum(p$xref$xref_type == "bib"), 1)
+})
+
+test_that("read - a .docx with a citation manager and a reference list no field marks lists each reference once", {
+  zot <- function(family, title, year) {
+    paste0("ADDIN ZOTERO_ITEM CSL_CITATION {\"citationItems\":[{\"itemData\":{\"type\":\"article-journal\",\"title\":\"",
+           title, "\",\"author\":[{\"family\":\"", family, "\",\"given\":\"A\"}],\"issued\":{\"date-parts\":[[", year, "]]}}}]}")
+  }
+  field <- function(family, title, year) {
+    paste0("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\">", zot(family, title, year),
+           "</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>",
+           "<w:r><w:t>(", family, ", ", year, ")</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>")
+  }
+  p_ <- function(..., style = NULL) {
+    paste0("<w:p>", if (!is.null(style)) sprintf("<w:pPr><w:pStyle w:val=\"%s\"/></w:pPr>", style), ..., "</w:p>")
+  }
+  t_ <- function(text) paste0("<w:r><w:t xml:space=\"preserve\">", text, "</w:t></w:r>")
+  out <- synthetic_docx(paste0(
+    p_(t_("A Manuscript"), style = "Title"),
+    p_(t_("Introduction"), style = "Heading1"),
+    p_(t_("Interference arises "), field("Long", "A familiar-size Stroop effect", 2017), t_(" and more "),
+       field("Silk", "Using the F-word in primatology", 2002), t_(".")),
+    p_(t_("References"), style = "Heading1"),
+    # typed by hand (or a Mendeley Cite list, which no field marks): two
+    # entries the manager has, one it does not
+    p_(t_("Long, A. (2017). A familiar-size Stroop effect. Cognition, 168, 234-242.")),
+    p_(t_("Nosek, B. A. (2015). Promoting an open research culture. Science, 348, 1422-1425.")),
+    p_(t_("Silk, A. (2002). Using the F-word in primatology. Behaviour, 139, 421-446."))
+  ))
+  p <- .docx_to_bibr12(out)
+  expect_equal(nrow(p$bib), 3)
+  expect_setequal(p$bib$title, c("A familiar-size Stroop effect", "Using the F-word in primatology",
+                                 "Promoting an open research culture"))
+  expect_equal(sum(p$xref$xref_type == "bib"), 2)
 })
 
 test_that("read - a .docx without citation fields: references under the heading are parsed, citations found (#766, #767)", {
