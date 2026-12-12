@@ -869,6 +869,133 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   NULL
 }
 
+# Peek multiple remote ZIP archives concurrently when their sizes are known,
+# warming .zip_peek_cache and .zip_tail_cache in one parallel Range batch and
+# falling back to zip_peek() for any archive that needs a HEAD probe, a larger
+# second tail read, local file handling, or streaming range guards.
+.zip_peek_many <- function(urls, sizes = NULL, tail_bytes = 131072,
+                           cache = FALSE, skip_on_api_limit = FALSE,
+                           max_active = 6L) {
+  n <- length(urls)
+  if (n == 0L) return(list())
+  if (is.null(sizes)) sizes <- rep(NA_real_, n)
+  sizes <- rep_len(suppressWarnings(as.numeric(sizes)), n)
+  out <- vector("list", n)
+  done <- logical(n)
+
+  # Identify uncached, known-size remote zips safe to fetch in one parallel batch.
+  # Hosts known to honour Range (plus small <= 4 MB files on any host) cannot
+  # blow up memory even if a server replies 200 instead of 206.
+  safe_host_rx <- paste0(
+    "^https?://(",
+    "files\\.osf\\.io|zenodo\\.org|github\\.com|raw\\.githubusercontent\\.com|",
+    "api\\.figshare\\.com|datadryad\\.org|127\\.0\\.0\\.1|localhost)(:|/)"
+  )
+  batch_idx <- integer(0)
+  batch_urls <- character(0)
+  batch_totals <- numeric(0)
+  batch_froms <- numeric(0)
+  seen_batch <- new.env(parent = emptyenv())
+
+  for (i in seq_len(n)) {
+    u_raw <- urls[[i]]
+    if (is.na(u_raw) || !nzchar(u_raw)) {
+      done[[i]] <- TRUE
+      next
+    }
+    enc <- .url_encoded(u_raw)
+    if (exists(enc, envir = .zip_peek_cache, inherits = FALSE)) {
+      out[[i]] <- get(enc, envir = .zip_peek_cache, inherits = FALSE)
+      done[[i]] <- TRUE
+      next
+    }
+    if (.is_local_file(enc)) next
+    if (.range_ignored_known(enc)) {
+      assign(enc, NULL, envir = .zip_peek_cache)
+      done[[i]] <- TRUE
+      next
+    }
+    if (isTRUE(cache)) {
+      entry <- .zip_peek_cache_entry(enc)
+      if (!is.null(entry)) {
+        cd <- entry[[1]]
+        assign(enc, cd, envir = .zip_peek_cache)
+        out[[i]] <- cd
+        done[[i]] <- TRUE
+        next
+      }
+    }
+    tot <- sizes[[i]]
+    if (!is.finite(tot) || tot <= 0) next
+    if (tot > 4 * 1048576 && !grepl(safe_host_rx, enc, ignore.case = TRUE)) next
+    if (exists(enc, envir = seen_batch, inherits = FALSE)) next
+    if (!.wait_out_known_rate_limit(enc, skip_on_api_limit)) {
+      assign(enc, NULL, envir = .zip_peek_cache)
+      done[[i]] <- TRUE
+      next
+    }
+    assign(enc, TRUE, envir = seen_batch)
+    batch_idx <- c(batch_idx, i)
+    batch_urls <- c(batch_urls, enc)
+    batch_totals <- c(batch_totals, tot)
+    batch_froms <- c(batch_froms, max(0, tot - tail_bytes))
+  }
+
+  if (length(batch_urls) >= 2L) {
+    reqs <- lapply(seq_along(batch_urls), function(k) {
+      tryCatch({
+        .mc_request(batch_urls[[k]]) |>
+          httr2::req_headers(Range = sprintf("bytes=%.0f-%.0f",
+                                             batch_froms[[k]], batch_totals[[k]] - 1)) |>
+          .auth_for_url() |>
+          .http_req_retry(skip_on_api_limit = skip_on_api_limit,
+                          is_transient = .size_probe_is_transient_factory(skip_on_api_limit)) |>
+          httr2::req_error(is_error = function(r) FALSE)
+      }, error = function(e) NULL)
+    })
+    valid <- !vapply(reqs, is.null, logical(1))
+    resps <- vector("list", length(reqs))
+    if (any(valid)) {
+      resps[valid] <- .http_perform_parallel(reqs[valid], on_error = "continue",
+                                             progress = FALSE, max_active = max_active)
+    }
+    for (k in seq_along(batch_urls)) {
+      r <- resps[[k]]
+      enc <- batch_urls[[k]]
+      tot <- batch_totals[[k]]
+      if (is.null(r) || !inherits(r, "httr2_response")) next
+      if (.waf_challenge_check(r, enc)) next
+      sc <- httr2::resp_status(r)
+      if (sc == 200L && batch_froms[[k]] > 0) {
+        .range_ignored_record(enc, r)
+        next
+      }
+      if (!(sc == 206L || (sc == 200L && batch_froms[[k]] == 0))) next
+      raw <- tryCatch(httr2::resp_body_raw(r), error = function(e) NULL)
+      if (is.null(raw) || length(raw) == 0L) next
+      cd <- tryCatch(.parse_zip_central_dir(raw), error = function(e) NULL)
+      if (!is.null(cd)) {
+        cd <- .zip_drop_dirs(cd)
+        assign(enc, cd, envir = .zip_peek_cache)
+        cr_tot <- .content_range_total(r)
+        eff_tot <- if (!is.na(cr_tot)) cr_tot else if (sc == 200L) length(raw) else tot
+        .zip_tail_cache_put(enc, raw, eff_tot)
+        if (isTRUE(cache)) .zip_peek_cache_put(enc, cd)
+      }
+    }
+  }
+
+  for (i in seq_len(n)) {
+    if (done[[i]]) next
+    out[[i]] <- tryCatch(
+      zip_peek(urls[[i]], tail_bytes = tail_bytes, cache = cache,
+               skip_on_api_limit = skip_on_api_limit, size = sizes[[i]]),
+      error = function(e) NULL
+    )
+  }
+  out
+}
+
 # Drop directory entries from a parsed listing, keeping its "cd_offset"
 # attribute (which subsetting a data.frame would discard).
 .zip_drop_dirs <- function(cd) {

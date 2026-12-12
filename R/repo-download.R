@@ -389,6 +389,54 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   size
 }
 
+# Batch remote size probes across unique URLs in parallel in production
+# (falling back to .remote_size() under testthat/mocking so test stubs on
+# .remote_size() continue to intercept every URL).
+.remote_sizes <- function(urls, skip_on_api_limit = FALSE, max_active = 8L) {
+  n <- length(urls)
+  if (n == 0L) return(numeric(0))
+  u_urls <- unique(urls)
+  if (!.http_use_parallel() || length(u_urls) <= 1L) {
+    u_sizes <- vapply(u_urls, .remote_size, numeric(1))
+    return(unname(u_sizes[match(urls, u_urls)]))
+  }
+
+  enc <- vapply(u_urls, .url_encoded, character(1))
+  u_sizes <- rep(NA_real_, length(u_urls))
+  reqs <- lapply(seq_along(enc), function(k) {
+    if (!.wait_out_known_rate_limit(enc[[k]], skip_on_api_limit)) return(NULL)
+    tryCatch({
+      .mc_request(enc[[k]]) |>
+        httr2::req_method("HEAD") |>
+        .auth_for_url() |>
+        .http_req_retry(skip_on_api_limit = skip_on_api_limit,
+                        is_transient = .size_probe_is_transient_factory(skip_on_api_limit)) |>
+        httr2::req_error(is_error = function(r) FALSE)
+    }, error = function(e) NULL)
+  })
+  valid <- !vapply(reqs, is.null, logical(1))
+  if (any(valid)) {
+    resps <- .http_perform_parallel(reqs[valid], on_error = "continue",
+                                    progress = FALSE, max_active = max_active)
+    v_idx <- which(valid)
+    for (k in seq_along(v_idx)) {
+      j <- v_idx[[k]]
+      h <- resps[[k]]
+      if (is.null(h) || !inherits(h, "httr2_response")) next
+      if (.waf_challenge_check(h, enc[[j]])) next
+      sc <- httr2::resp_status(h)
+      if (sc >= 200L && sc < 300L) {
+        cl <- suppressWarnings(as.numeric(httr2::resp_header(h, "content-length")))
+        if (length(cl) == 1L && is.finite(cl) && cl > 0) u_sizes[[j]] <- cl
+      }
+    }
+  }
+  for (j in which(is.na(u_sizes))) {
+    u_sizes[[j]] <- .range_size(enc[[j]])
+  }
+  unname(u_sizes[match(urls, u_urls)])
+}
+
 # Which files of a dataset the size limits leave out (MB), for the
 # *_file_download() functions: over `max_file_size` each, then the largest
 # until the rest fits `max_download_size`. What is kept is the smallest files
@@ -463,13 +511,59 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     if (accept) req <- httr2::req_headers(req, Accept = "application/json")
     if (!is.null(timeout)) req <- httr2::req_timeout(req, timeout)
     if (!follow) req <- httr2::req_options(req, followlocation = FALSE)
-    resp <- req |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
+    req <- req |> httr2::req_error(is_error = \(resp) FALSE)
+    resp <- if (isTRUE(follow)) .http_session_perform(req) else httr2::req_perform(req)
     if (get == "response") return(resp)
     if (get == "json" && httr2::resp_status(resp) != 200) return(NULL)
     httr2::resp_body_json(resp, check_type = check_type)
   }, error = \(e) NULL)
+}
+
+# Parallel companion to .json_get() for fetching multiple read-only REST/JSON
+# URLs concurrently in production (with session GET coalescing) while keeping
+# sequential per-request execution under testthat / httr2 mocking.
+.json_get_many <- function(urls, get = c("json", "body", "response"), plain = FALSE,
+                           timeout = NULL, accept = TRUE, follow = TRUE,
+                           check_type = TRUE, max_active = 6L) {
+  get <- match.arg(get)
+  n <- length(urls)
+  if (n == 0L) return(list())
+  if (n == 1L) {
+    return(list(.json_get(urls[[1L]], get = get, plain = plain, timeout = timeout,
+                          accept = accept, follow = follow, check_type = check_type)))
+  }
+  reqs <- lapply(urls, function(url) {
+    if (is.na(url) || !nzchar(url)) return(NULL)
+    tryCatch({
+      req <- if (plain) httr2::request(url) else .mc_request(url)
+      if (accept) req <- httr2::req_headers(req, Accept = "application/json")
+      if (!is.null(timeout)) req <- httr2::req_timeout(req, timeout)
+      if (!follow) req <- httr2::req_options(req, followlocation = FALSE)
+      req |> httr2::req_error(is_error = \(resp) FALSE)
+    }, error = \(e) NULL)
+  })
+  resps <- if (isTRUE(follow)) {
+    .http_session_perform_parallel(reqs, max_active = max_active)
+  } else {
+    out <- vector("list", n)
+    valid <- !vapply(reqs, is.null, logical(1))
+    if (any(valid)) {
+      got <- if (!.http_use_parallel()) {
+        lapply(reqs[valid], function(r) tryCatch(httr2::req_perform(r), error = \(e) NULL))
+      } else {
+        .http_perform_parallel(reqs[valid], on_error = "continue",
+                               progress = FALSE, max_active = max_active)
+      }
+      out[valid] <- lapply(got, function(r) if (inherits(r, "httr2_response")) r else NULL)
+    }
+    out
+  }
+  lapply(resps, function(resp) {
+    if (is.null(resp) || !inherits(resp, "httr2_response")) return(NULL)
+    if (get == "response") return(resp)
+    if (get == "json" && httr2::resp_status(resp) != 200) return(NULL)
+    tryCatch(httr2::resp_body_json(resp, check_type = check_type), error = \(e) NULL)
+  })
 }
 
 # TRUE when one or more of `hosts` can be found on the web (see online()).
@@ -1394,6 +1488,138 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     errs[retry] <- retry_errs
   }
 
+  errs
+}
+
+# Download multiple known-size throttled files concurrently across hosts via
+# httr2::req_perform_parallel() while keeping per-host req_throttle(10, 10).
+# Under testthat/mocking (or for a single file), delegates to .download_one()
+# so existing test stubs on .download_one() intercept every call unchanged.
+.download_many_throttled <- function(urls, dests, expected_size = NA_real_,
+                                     skip_on_api_limit = FALSE, max_active = 8L) {
+  n <- length(urls)
+  if (n == 0L) return(character(0))
+  expected_size <- rep_len(as.numeric(expected_size), n)
+  if (!.http_use_parallel() || n <= 1L) {
+    return(vapply(seq_len(n), function(k) {
+      .download_one(urls[[k]], dests[[k]],
+                    skip_on_api_limit = skip_on_api_limit,
+                    expected_bytes = expected_size[[k]])
+    }, character(1)))
+  }
+
+  enc_urls <- .url_encoded(urls)
+  host_of <- function(u) {
+    h <- tryCatch(httr2::url_parse(u)$hostname, error = function(e) NULL)
+    if (is.null(h) || !length(h) || is.na(h) || !nzchar(h)) "local" else tolower(h)
+  }
+  hosts <- vapply(enc_urls, host_of, character(1))
+
+  # Under skip_on_api_limit, execute in rounds with at most one file per host
+  # per round so the first 429 records the host reset before later files on the
+  # same host fire.
+  run_chunk <- function(idx) {
+    if (length(idx) == 1L) {
+      return(.download_one(urls[[idx]], dests[[idx]],
+                           skip_on_api_limit = skip_on_api_limit,
+                           expected_bytes = expected_size[[idx]]))
+    }
+    u_sub <- enc_urls[idx]
+    final_sub <- dests[idx]
+    part_sub <- paste0(final_sub, ".part")
+    exp_sub <- expected_size[idx]
+    h_sub <- hosts[idx]
+    on.exit(unlink(part_sub[file.exists(part_sub)]), add = TRUE)
+    for (d in part_sub) dir.create(dirname(d), showWarnings = FALSE, recursive = TRUE)
+
+    rl_skipped <- rep(FALSE, length(idx))
+    for (k in seq_along(idx)) {
+      if (!.wait_out_known_rate_limit(u_sub[[k]], skip_on_api_limit)) {
+        rl_skipped[[k]] <- TRUE
+      }
+    }
+
+    reqs <- lapply(seq_along(idx), function(k) {
+      if (rl_skipped[[k]]) return(NULL)
+      tryCatch({
+        httr2::request(u_sub[[k]]) |>
+          .auth_for_url() |>
+          httr2::req_throttle(capacity = 10, fill_time_s = 10, realm = h_sub[[k]]) |>
+          httr2::req_timeout(.zip_timeout_for_size(60, exp_sub[[k]])) |>
+          .http_req_retry(skip_on_api_limit = skip_on_api_limit) |>
+          httr2::req_error(is_error = function(resp) FALSE)
+      }, error = function(e) NULL)
+    })
+
+    valid <- !vapply(reqs, is.null, logical(1))
+    resps <- vector("list", length(idx))
+    if (any(valid)) {
+      resps[valid] <- .http_perform_parallel(reqs[valid], paths = part_sub[valid],
+                                             on_error = "continue", progress = FALSE,
+                                             max_active = max_active)
+    }
+
+    errs_sub <- vapply(seq_along(idx), function(k) {
+      if (rl_skipped[[k]]) {
+        return("API rate limit exhausted: known rate-limited host, skip_on_api_limit")
+      }
+      if (!valid[[k]]) return("bad URL")
+      r <- resps[[k]]
+      if (inherits(r, "error")) {
+        if (file.exists(part_sub[[k]])) unlink(part_sub[[k]])
+        return(conditionMessage(r))
+      }
+      sc <- httr2::resp_status(r)
+      if (!sc %in% c(200L, 0L)) {
+        guestbook <- if (sc == 400L) .dataverse_guestbook_hint(r) else ""
+        if (file.exists(part_sub[[k]])) unlink(part_sub[[k]])
+        if (isTRUE(exp_sub[[k]] == 0) && isTRUE(file.create(final_sub[[k]]))) {
+          return(NA_character_)
+        }
+        if (isTRUE(skip_on_api_limit) && sc == 429L && !is.na(.rate_limit_wait(r))) {
+          return(paste0("API rate limit exhausted: HTTP ", sc))
+        }
+        return(paste0(sprintf("HTTP %d", sc), .dryad_401_hint(u_sub[[k]], sc), guestbook))
+      }
+      if (.is_login_page(part_sub[[k]])) {
+        unlink(part_sub[[k]])
+        return("not authorised (the OSF returned a sign-in page; see ?osf_pat)")
+      }
+      if (!(file.exists(part_sub[[k]]) && file.size(part_sub[[k]]) > 0)) {
+        if (!isTRUE(exp_sub[[k]] == 0)) {
+          if (file.exists(part_sub[[k]])) unlink(part_sub[[k]])
+          return("empty response")
+        }
+        if (!file.exists(part_sub[[k]])) file.create(part_sub[[k]])
+      }
+      if (!file.rename(part_sub[[k]], final_sub[[k]])) {
+        return("could not move the download into place")
+      }
+      NA_character_
+    }, character(1))
+    errs_sub
+  }
+
+  errs <- rep(NA_character_, n)
+  by_host <- split(seq_len(n), hosts)
+  max_len <- max(lengths(by_host))
+
+  if (!isTRUE(skip_on_api_limit)) {
+    # Interleave hosts round-robin so httr2::RequestQueue's head-of-line
+    # throttle check never stalls an unthrottled host behind a throttled one.
+    ord <- unlist(lapply(seq_len(max_len), function(round_i) {
+      unlist(lapply(by_host, function(g) if (length(g) >= round_i) g[[round_i]]),
+             use.names = FALSE)
+    }), use.names = FALSE)
+    errs[ord] <- run_chunk(ord)
+    return(errs)
+  }
+
+  for (round_i in seq_len(max_len)) {
+    round_idx <- unlist(lapply(by_host, function(g) if (length(g) >= round_i) g[[round_i]]),
+                        use.names = FALSE)
+    errs[round_idx] <- run_chunk(round_idx)
+  }
   errs
 }
 
@@ -2414,6 +2640,19 @@ download_repo_files <- function(files,
   # (see budget_of() above, #699). A repo whose chosen files fit the budget
   # downloads them all; a larger one downloads its smallest files up to the
   # cap (partial fill), the same set every run and every call.
+  # Batch remote size probes across all non-refused, uncached, unknown-size rows
+  # upfront (deduplicating URLs and probing HEAD concurrently in production).
+  probe_mask <- has_url & !already & is.na(suppressWarnings(as.numeric(files$file_size))) &
+    !(files$repo_url %in% count_gated)
+  size_by_url <- NULL
+  if (any(probe_mask)) {
+    probe_urls <- unique(files$file_url[probe_mask])
+    size_by_url <- stats::setNames(
+      .remote_sizes(probe_urls, skip_on_api_limit = skip_on_api_limit),
+      probe_urls
+    )
+  }
+
   for (repo in unique(files$repo_url[has_url])) {
     idx <- which(files$repo_url == repo & has_url)
     if (length(idx) == 0) next
@@ -2424,14 +2663,14 @@ download_repo_files <- function(files,
     is_cached <- already[idx]
 
     # Resolve sizes (bytes): manifest size; for a cached file the on-disk size;
-    # else a HEAD Content-Length probe for a still-missing file.
+    # else the pre-resolved HEAD/Range probe size for a still-missing file.
     sizes <- as.numeric(files$file_size[idx])
     for (k in which(is.na(sizes))) {
       if (is_cached[k]) {
         sz <- tryCatch(file.size(files$.cache_path[idx[k]]), error = function(e) NA_real_)
         sizes[k] <- if (is.finite(sz)) sz else NA_real_
       } else {
-        sizes[k] <- .remote_size(files$file_url[idx[k]])
+        sizes[k] <- unname(size_by_url[[files$file_url[idx[k]]]])
       }
     }
 
@@ -2888,6 +3127,22 @@ download_repo_files <- function(files,
         }
       }
 
+      # Fetch known-size throttled rows concurrently across hosts (deduplicating
+      # destination paths so two rows targeting one file never collide), while
+      # unknown-size (.byte_cap) rows stay sequential for exact budget accounting.
+      throttled_rows <- remaining_seq[is.na(files$.byte_cap[remaining_seq])]
+      throttled_unique <- throttled_rows[!duplicated(files$.cache_path[throttled_rows])]
+      throttled_errs <- NULL
+      if (length(throttled_unique) >= 2L) {
+        t_errs <- .download_many_throttled(
+          files$file_url[throttled_unique],
+          files$.cache_path[throttled_unique],
+          as.numeric(files$file_size[throttled_unique]),
+          skip_on_api_limit = skip_on_api_limit
+        )
+        throttled_errs <- stats::setNames(t_errs, as.character(throttled_unique))
+      }
+
       for (i in remaining_seq) {
         # A file of unknown size gets what is left after the files of
         # unknown size before it (#699)
@@ -2904,6 +3159,8 @@ download_repo_files <- function(files,
           .download_capped(files$file_url[i], files$.cache_path[i],
                            max_bytes = files$.byte_cap[i],
                            skip_on_api_limit = skip_on_api_limit)
+        } else if (!is.null(throttled_errs) && as.character(i) %in% names(throttled_errs)) {
+          unname(throttled_errs[[as.character(i)]])
         } else {
           .download_one(files$file_url[i], files$.cache_path[i],
                         skip_on_api_limit = skip_on_api_limit,
