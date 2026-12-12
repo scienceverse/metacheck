@@ -162,6 +162,10 @@ dspace_links <- function(paper) {
   doi <- regmatches(found$href, regexpr(doi_rx, found$href, perl = TRUE, ignore.case = TRUE))
   doi <- sub(doi_rx, "\\1", doi, perl = TRUE, ignore.case = TRUE)
   host_regex <- .dspace_legacy_host_regex()
+  uniq_doi <- unique(doi[!is.na(doi) & nzchar(doi)])
+  if (length(uniq_doi) >= 2L && .is_native_fn(.repo_doi_url)) {
+    tryCatch(.repo_doi_records(uniq_doi), error = \(e) NULL)
+  }
   found$href <- vapply(doi, \(d) {
     u <- .repo_doi_url(d)$url
     if (!is.na(u) && grepl(host_regex, u, ignore.case = TRUE, perl = TRUE)) u else NA_character_
@@ -293,21 +297,45 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
     pb$tick(0, tokens = _)
 
   id_info <- vector("list", length(valid_ids))
-  i <- 0
-  # every link is looked up: one that fails must not leave the links after it
-  # without information
-  while (i < length(valid_ids)) {
-    i <- i + 1
+  miss_idx <- integer(0)
+  for (i in seq_along(valid_ids)) {
     id <- valid_ids[[i]]
     cached <- if (isTRUE(cache)) .repo_info_cache_get("psycharchives", id) else NULL
     if (!is.null(cached)) {
-      info <- cached
+      id_info[[i]] <- cached
     } else {
+      miss_idx <- c(miss_idx, i)
+    }
+  }
+  if (length(miss_idx) > 1L && .is_native_fn(.psycharchives_info) && .is_native_fn(.psycharchives_rest)) {
+    miss_urls <- valid_ids[miss_idx]
+    parsed <- .dspace_legacy_parse(miss_urls)
+    hosts <- parsed$host
+    hosts[is.na(hosts)] <- "www.psycharchives.org"
+    handles <- parsed$handle
+    valid_h <- which(!is.na(handles))
+    items <- vector("list", length(miss_idx))
+    if (length(valid_h) > 0L) {
+      api_urls <- paste0("https://", hosts[valid_h], "/rest/handle/",
+                         handles[valid_h], "?expand=metadata,bitstreams")
+      items[valid_h] <- .json_get_many(api_urls, max_active = 6L)
+    }
+    for (k in seq_along(miss_idx)) {
+      i <- miss_idx[[k]]
+      info <- .psycharchives_info_parse(miss_urls[[k]], hosts[[k]], handles[[k]],
+                                        items[[k]], pb = pb)
+      if (isTRUE(cache) && .repo_info_ok(info))
+        .repo_info_cache_put("psycharchives", miss_urls[[k]], info)
+      id_info[[i]] <- info
+    }
+  } else {
+    for (i in miss_idx) {
+      id <- valid_ids[[i]]
       info <- .psycharchives_info(id, pb = pb)
       if (isTRUE(cache) && .repo_info_ok(info))
         .repo_info_cache_put("psycharchives", id, info)
+      id_info[[i]] <- info
     }
-    id_info[[i]] <- info
   }
 
   info <- id_info |>
@@ -342,15 +370,6 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  paste0("* Retrieving info from ", pa_url, "...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  # set up return table
-  obj <- data.frame(
-    pa_url = pa_url
-  )
-
   # Host is derived from pa_url itself (any known legacy-DSpace installation,
   # falling back to PsychArchives for a bare handle with no host attached --
   # see .dspace_legacy_parse()), so this function needs no host parameter of
@@ -362,31 +381,33 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
   host <- parsed$host[[1]]
   if (is.null(host) || is.na(host)) host <- "www.psycharchives.org"
   handle <- parsed$handle[[1]]
+  item <- if (is.na(handle)) NULL else
+    .psycharchives_rest(paste0("/handle/", handle, "?expand=metadata,bitstreams"), host = host)
+  .psycharchives_info_parse(pa_url, host, handle, item, pb = pb)
+}
+attr(.psycharchives_info, "mc_native") <- TRUE
+
+.psycharchives_info_parse <- function(pa_url, host, handle, item, pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
+  paste0("* Retrieving info from ", pa_url, "...") |>
+    list(what = _) |>
+    pb$tick(0, tokens = _)
+
+  # set up return table
+  obj <- data.frame(
+    pa_url = pa_url
+  )
+
   if (is.na(handle)) {
     warning(pa_url, " is not a valid PsychArchives handle", call. = FALSE)
     obj$error <- "unfound"
     return(obj)
   }
 
-  # Resolve the handle to a DSpace item, with its metadata and bitstreams, in
-  # one request. Verified live 2026-10-13 on PsychArchives (20.500.12034/
-  # 17526, 20.500.12034/371.2 with 16 bitstreams, 20.500.11780/3774 and
-  # three more items): /rest/handle/<handle>?expand=metadata,bitstreams
-  # returns the item, all its metadata, and exactly the bitstream list that
-  # /items/<uuid>/bitstreams?limit=1000 returns, in the same order. This
-  # used to take three requests (/handle, /items/<uuid>?expand=metadata,
-  # /items/<uuid>/bitstreams). The expanded list has no length limit:
-  # DSpace 6's REST code builds it from every readable bitstream of every
-  # bundle, and /items/<uuid>/bitstreams is that same list cut to
-  # offset/limit (dspace-rest Item.java and ItemsResource.java, branch
-  # dspace-6_x). Should an installation ignore `expand` (the field then
-  # comes back null), the separate requests are made as before.
-  #
-  # DSpace 5 numbers items (`id`) instead of giving them a uuid -- e.g.
-  # datastorre.stir.ac.uk, verified 2026-10-13 -- so either is accepted;
-  # requiring a uuid made every DSpace 5 item "unfound".
-  item <- .psycharchives_rest(paste0("/handle/", handle, "?expand=metadata,bitstreams"),
-                              host = host)
   item_id <- item$uuid %||% item$id
   if (is.null(item) || is.null(item_id)) {
     warning(pa_url, " could not be found", call. = FALSE)
@@ -481,6 +502,7 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 .psycharchives_rest <- function(path, host = "www.psycharchives.org") {
   .json_get(paste0("https://", host, "/rest", path))
 }
+attr(.psycharchives_rest, "mc_native") <- TRUE
 
 # TRUE for a dc.rights value that is one of the standard words for the level
 # of access ("openAccess", "restrictedAccess", ...): a statement about who
@@ -608,8 +630,40 @@ psycharchives_file_download <- function(pa_url, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
+  # Pre-batch uncached REST item lookups when multiple unique URLs are passed
+  uniq_urls <- setdiff(unique(pa_url), NA)
+  prefetched <- new.env(parent = emptyenv())
+  if (length(uniq_urls) > 1L && .is_native_fn(.psycharchives_info) && .is_native_fn(.psycharchives_rest)) {
+    miss_urls <- uniq_urls[!vapply(uniq_urls, function(u) {
+      isTRUE(cache) && !is.null(.repo_info_cache_get("psycharchives", u))
+    }, logical(1))]
+    if (length(miss_urls) > 1L) {
+      parsed <- .dspace_legacy_parse(miss_urls)
+      hosts <- parsed$host
+      hosts[is.na(hosts)] <- "www.psycharchives.org"
+      handles <- parsed$handle
+      valid_h <- which(!is.na(handles))
+      items <- vector("list", length(miss_urls))
+      if (length(valid_h) > 0L) {
+        api_urls <- paste0("https://", hosts[valid_h], "/rest/handle/",
+                           handles[valid_h], "?expand=metadata,bitstreams")
+        items[valid_h] <- .json_get_many(api_urls, max_active = 6L)
+      }
+      for (k in seq_along(miss_urls)) {
+        info <- .psycharchives_info_parse(miss_urls[[k]], hosts[[k]], handles[[k]],
+                                          items[[k]], pb = pb)
+        if (isTRUE(cache) && .repo_info_ok(info))
+          .repo_info_cache_put("psycharchives", miss_urls[[k]], info)
+        assign(miss_urls[[k]], info, envir = prefetched)
+      }
+    }
+  }
+
   # the record of one link, from the stored listings when asked
   info_of <- function(url) {
+    if (exists(url, envir = prefetched, inherits = FALSE)) {
+      return(get(url, envir = prefetched, inherits = FALSE))
+    }
     cached <- if (isTRUE(cache)) .repo_info_cache_get("psycharchives", url) else NULL
     if (!is.null(cached)) return(cached)
     info <- .psycharchives_info(url, pb = pb)

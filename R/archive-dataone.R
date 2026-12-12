@@ -244,6 +244,72 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
+  fetch_many <- if (.is_native_fn(.dataone_info)) {
+    function(id_lists, pb = NULL) {
+      hosts <- vapply(id_lists, function(x) as.character(x[[1]]), character(1))
+      pids  <- vapply(id_lists, function(x) as.character(x[[2]]), character(1))
+      known <- .dataone_hosts()
+      api_bases <- vapply(hosts, function(host) {
+        for (h in known) if (identical(h$host, host)) return(h$api_base)
+        NA_character_
+      }, character(1))
+      valid <- which(!is.na(api_bases))
+      resps <- vector("list", length(pids))
+      eff_pids <- pids
+      if (length(valid) > 0L) {
+        obj_urls <- vapply(valid, function(i) {
+          paste0("https://", hosts[[i]], api_bases[[i]], "object/",
+                 utils::URLencode(pids[[i]], reserved = TRUE))
+        }, character(1))
+        by_host <- split(seq_along(valid), tolower(hosts[valid]))
+        max_len <- max(lengths(by_host))
+        ord <- unlist(lapply(seq_len(max_len), function(r) {
+          unlist(lapply(by_host, function(g) if (length(g) >= r) g[[r]]), use.names = FALSE)
+        }), use.names = FALSE)
+        got_ord <- .batch_query_throttled(obj_urls[ord], msg = NULL,
+                                          throttle_capacity = 5, throttle_fill_time_s = 1)
+        got <- vector("list", length(valid))
+        got[ord] <- got_ord
+        resps[valid] <- got
+
+        # Batch uppercase DOI retries for any 404 on lowercase/mixed "doi:" PIDs
+        retry_pos <- integer(0)
+        retry_upper <- character(0)
+        retry_urls <- character(0)
+        for (k in seq_along(valid)) {
+          i <- valid[[k]]
+          r <- resps[[i]]
+          if (!is.null(r) && !inherits(r, "error") && httr2::resp_status(r) == 404 &&
+              startsWith(pids[[i]], "doi:")) {
+            up <- paste0("doi:", toupper(substring(pids[[i]], 5)))
+            if (!identical(up, pids[[i]])) {
+              retry_pos <- c(retry_pos, i)
+              retry_upper <- c(retry_upper, up)
+              retry_urls <- c(retry_urls, paste0("https://", hosts[[i]], api_bases[[i]], "object/",
+                                                 utils::URLencode(up, reserved = TRUE)))
+            }
+          }
+        }
+        if (length(retry_pos) > 0L) {
+          r_got <- .batch_query_throttled(retry_urls, msg = NULL,
+                                          throttle_capacity = 5, throttle_fill_time_s = 1)
+          for (k in seq_along(retry_pos)) {
+            i <- retry_pos[[k]]
+            ru <- r_got[[k]]
+            if (!is.null(ru) && !inherits(ru, "error") && httr2::resp_status(ru) == 200) {
+              resps[[i]] <- ru
+              eff_pids[[i]] <- retry_upper[[k]]
+            }
+          }
+        }
+      }
+      lapply(seq_along(pids), function(i) {
+        .dataone_info_parse(eff_pids[[i]], host = hosts[[i]], api_base = api_bases[[i]],
+                            resp = resps[[i]], orig_pid = pids[[i]], pb = pb)
+      })
+    }
+  } else NULL
+
   # one fetch per dataset: two URLs for one dataset fetched it twice, and the
   # join then gave each URL two rows (U35)
   .repo_info_table(
@@ -265,7 +331,8 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
       }
     },
     key = function(host, pid) paste(host, pid),
-    cols = .dataone_info_cols)
+    cols = .dataone_info_cols,
+    fetch_many = fetch_many)
 }
 
 # One file's byte size via a HEAD request against its own object/<pid>
@@ -289,6 +356,35 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     len <- httr2::resp_header(resp, "Content-Length")
     suppressWarnings(as.numeric(len %empty_or% NA_real_))
   }, error = \(e) NA_real_)
+}
+attr(.dataone_object_size, "mc_native") <- TRUE
+
+.dataone_object_sizes <- function(host, api_base, pids) {
+  n <- length(pids)
+  if (n == 0L) return(numeric(0))
+  if (n == 1L || !.http_use_parallel() || !.is_native_fn(.dataone_object_size)) {
+    return(vapply(pids, function(p) .dataone_object_size(host, api_base, p), numeric(1)))
+  }
+  reqs <- lapply(pids, function(p) {
+    url <- paste0("https://", host, api_base, "object/", utils::URLencode(p, reserved = TRUE))
+    tryCatch(
+      .mc_request(url) |>
+        httr2::req_method("HEAD") |>
+        httr2::req_error(is_error = \(resp) FALSE),
+      error = \(e) NULL
+    )
+  })
+  valid <- !vapply(reqs, is.null, logical(1))
+  resps <- vector("list", n)
+  if (any(valid)) {
+    resps[valid] <- .http_perform_parallel(reqs[valid], on_error = "continue",
+                                           progress = FALSE, max_active = 6L)
+  }
+  vapply(resps, function(resp) {
+    if (!inherits(resp, "httr2_response") || httr2::resp_status(resp) != 200) return(NA_real_)
+    len <- httr2::resp_header(resp, "Content-Length")
+    suppressWarnings(as.numeric(len %empty_or% NA_real_))
+  }, numeric(1))
 }
 
 # Byte sizes of every object a metadata document documents, from ONE query to
@@ -349,17 +445,12 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  paste0("* Retrieving info from DataONE ", host, " (", pid, ")...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  obj <- data.frame(dataone_host = host, dataone_pid = pid)
-
-  api_base <- NULL
+  orig_pid <- pid
+  api_base <- NA_character_
   for (h in .dataone_hosts()) if (identical(h$host, host)) api_base <- h$api_base
-  if (is.null(api_base)) {
-    obj$error <- "unknown_host"
-    return(obj)
+  if (is.na(api_base)) {
+    return(.dataone_info_parse(pid, host = host, api_base = NA_character_,
+                               resp = NULL, orig_pid = orig_pid, pb = pb))
   }
 
   epid <- utils::URLencode(pid, reserved = TRUE)
@@ -389,14 +480,34 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
       if (!is.null(resp_upper) && httr2::resp_status(resp_upper) == 200) {
         resp <- resp_upper
         pid <- upper
-        epid <- utils::URLencode(pid, reserved = TRUE)
-        obj_url <- paste0("https://", host, api_base, "object/", epid)
       }
     }
   }
 
-  if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(pid, " could not be found on ", host, call. = FALSE)
+  .dataone_info_parse(pid, host = host, api_base = api_base,
+                      resp = resp, orig_pid = orig_pid, pb = pb)
+}
+attr(.dataone_info, "mc_native") <- TRUE
+
+.dataone_info_parse <- function(pid, host, api_base, resp, orig_pid = pid, pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
+  paste0("* Retrieving info from DataONE ", host, " (", orig_pid, ")...") |>
+    list(what = _) |>
+    pb$tick(0, tokens = _)
+
+  obj <- data.frame(dataone_host = host, dataone_pid = orig_pid)
+
+  if (is.null(api_base) || is.na(api_base)) {
+    obj$error <- "unknown_host"
+    return(obj)
+  }
+
+  if (is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) != 200) {
+    warning(orig_pid, " could not be found on ", host, call. = FALSE)
     obj$error <- "unfound"
     return(obj)
   }
@@ -534,13 +645,23 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
       hit <- which(file_names == basename(files[[j]]$key))
       if (length(hit) == 1) files[[j]]$pid <- names(sizes)[hit]
     }
+    head_idx <- integer(0)
+    head_pids <- character(0)
     for (j in need) {
       if (is.na(files[[j]]$pid) || !is.na(files[[j]]$size)) next
       s <- unname(sizes[files[[j]]$pid])
       if (length(s) != 1 || is.na(s)) {
-        s <- .dataone_object_size(host, api_base, files[[j]]$pid)
+        head_idx <- c(head_idx, j)
+        head_pids <- c(head_pids, files[[j]]$pid)
+      } else {
+        files[[j]]$size <- s
       }
-      files[[j]]$size <- s
+    }
+    if (length(head_idx) > 0L) {
+      head_sizes <- .dataone_object_sizes(host, api_base, head_pids)
+      for (k in seq_along(head_idx)) {
+        files[[head_idx[[k]]]]$size <- head_sizes[[k]]
+      }
     }
   }
   obj$files <- list(files)

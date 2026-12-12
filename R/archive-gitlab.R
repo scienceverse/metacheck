@@ -443,21 +443,34 @@ gitlab_tree_files <- function(repo) {
   if (length(paths) == 0) return(numeric(0))
 
   batches <- split(paths, ceiling(seq_along(paths) / 90))
-  parts <- lapply(batches, function(batch) {
+  reqs <- lapply(batches, function(batch) {
     body <- list(query = sprintf(
       'query { project(fullPath: "%s") { repository { blobs(paths: [%s]) { nodes { path size } } } } }',
       clean_repo,
       paste(sprintf('"%s"', gsub('"', '\\\\"', batch)), collapse = ",")
     ))
-    resp <- tryCatch(
+    tryCatch(
       .mc_request("https://gitlab.com/api/graphql") |>
         httr2::req_method("POST") |>
         httr2::req_body_json(body) |>
         .gitlab_config() |>
-        httr2::req_error(is_error = \(r) FALSE) |>
-        httr2::req_perform(),
-      error = \(e) NULL)
-    if (is.null(resp) || httr2::resp_status(resp) != 200) return(NULL)
+        httr2::req_error(is_error = \(r) FALSE),
+      error = \(e) NULL
+    )
+  })
+  resps <- vector("list", length(reqs))
+  valid <- !vapply(reqs, is.null, logical(1))
+  if (any(valid)) {
+    got <- if (!.http_use_parallel() || sum(valid) == 1L) {
+      lapply(reqs[valid], function(r) tryCatch(httr2::req_perform(r), error = \(e) NULL))
+    } else {
+      .http_perform_parallel(reqs[valid], on_error = "continue",
+                             progress = FALSE, max_active = 5L)
+    }
+    resps[valid] <- got
+  }
+  parts <- lapply(resps, function(resp) {
+    if (!inherits(resp, "httr2_response") || httr2::resp_status(resp) != 200) return(NULL)
     res <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
     nodes <- res$data$project$repository$blobs$nodes
     if (length(nodes) == 0) return(NULL)

@@ -134,10 +134,22 @@ mendeley_info <- function(mendeley_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
+  fetch_many <- if (.is_native_fn(.mendeley_info)) {
+    function(id_lists, pb = NULL) {
+      mids <- vapply(id_lists, function(x) as.character(x[[1]]), character(1))
+      api_urls <- paste0("https://data.mendeley.com/public-api/datasets/", mids)
+      resps <- .batch_query_throttled(api_urls, msg = NULL,
+                                      throttle_capacity = 5, throttle_fill_time_s = 1)
+      lapply(seq_along(mids), function(i) {
+        .mendeley_info_parse(mids[[i]], resps[[i]], pb = pb)
+      })
+    }
+  } else NULL
+
   .repo_info_table(mendeley_url, id_col, url_col = "mendeley_url", id_name = "mendeley_id",
                    id_fun = .mendeley_id, fetch = .mendeley_info, label = "Mendeley Data",
                    unit = "dataset", cache = cache, pb = pb, cache_host = "mendeley",
-                   cols = .mendeley_info_cols)
+                   cols = .mendeley_info_cols, fetch_many = fetch_many)
 }
 
 #' Retrieve info from one Mendeley Data dataset
@@ -153,18 +165,27 @@ mendeley_info <- function(mendeley_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  paste0("* Retrieving info from Mendeley Data ", mendeley_id, "...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  obj <- data.frame(mendeley_id = mendeley_id)
-
   # No `version` query param -- see the file-level note above: adding one
   # (even the dataset's only version) makes the API's own `files` array come
   # back empty, so this always reads the CURRENT version's files.
   api_url <- paste0("https://data.mendeley.com/public-api/datasets/", mendeley_id)
 
   resp <- .batch_query(api_url, msg = NULL)[[1]]
+  .mendeley_info_parse(mendeley_id, resp, pb = pb)
+}
+attr(.mendeley_info, "mc_native") <- TRUE
+
+.mendeley_info_parse <- function(mendeley_id, resp, pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
+  paste0("* Retrieving info from Mendeley Data ", mendeley_id, "...") |>
+    list(what = _) |>
+    pb$tick(0, tokens = _)
+
+  obj <- data.frame(mendeley_id = mendeley_id)
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
     warning(mendeley_id, " could not be found", call. = FALSE)

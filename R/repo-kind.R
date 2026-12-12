@@ -54,17 +54,66 @@
   doi <- doi[!is.na(doi) & nzchar(doi)]
   todo <- doi[!vapply(doi, exists, NA, envir = .repo_doi_cache, inherits = FALSE)]
   if (length(todo)) {
-    resps <- .batch_query(paste0("https://api.datacite.org/dois/", utils::URLencode(todo)), msg = NULL)
-    for (k in seq_along(todo)) {
-      r <- resps[[k]]
-      st <- if (inherits(r, "httr2_response")) httr2::resp_status(r) else NA_integer_
-      a <- if (st %in% 200) tryCatch(httr2::resp_body_json(r)$data$attributes, error = \(e) NULL)
-      val <- if (!is.null(a)) {
-        list(url = a$url %||% NA_character_, resource_type = a$types$resourceTypeGeneral %||% NA_character_, in_datacite = TRUE)
-      } else if (st %in% 404) {
-        list(url = NA_character_, resource_type = NA_character_, in_datacite = FALSE)
+    found_in_batch <- character(0)
+    all_conn_failed <- FALSE
+    batchable <- !grepl(",", todo, fixed = TRUE)
+    batch_dois <- todo[batchable]
+
+    if (length(batch_dois) >= .MULTI_DOI_MIN) {
+      enc_dc <- function(d) utils::URLencode(d, reserved = TRUE)
+      prefix_len <- nchar("https://api.datacite.org/dois?ids=&page[size]=50", type = "bytes")
+      chunks <- .chunk_by_url_budget(
+        batch_dois,
+        encode_fn = enc_dc,
+        prefix_len = prefix_len,
+        sep_len = 1L,
+        max_items = .DATACITE_BATCH_MAX
+      )
+      batch_urls <- vapply(chunks, function(ch) {
+        sprintf("https://api.datacite.org/dois?ids=%s&page[size]=%d",
+                paste(vapply(ch, enc_dc, character(1)), collapse = ","),
+                length(ch))
+      }, character(1))
+      batch_resps <- .batch_query_throttled(batch_urls, msg = NULL,
+                                            throttle_capacity = 3, throttle_fill_time_s = 1,
+                                            max_active = 3L)
+      all_conn_failed <- length(batch_resps) > 0L &&
+        all(vapply(batch_resps, function(r) is.null(r) || inherits(r, "error"), logical(1)))
+      for (r in batch_resps) {
+        if (!inherits(r, "httr2_response") || httr2::resp_status(r) != 200) next
+        body <- tryCatch(httr2::resp_body_json(r), error = \(e) NULL)
+        items <- if (is.list(body) && is.list(body$data) && is.null(names(body$data))) body$data else list()
+        for (it in items) {
+          att <- if (is.list(it)) it$attributes else NULL
+          d_raw <- if (is.list(it)) (it$id %||% (if (is.list(att)) att$doi else NULL)) else NULL
+          if (is.character(d_raw) && length(d_raw) == 1L && nzchar(d_raw) && is.list(att)) {
+            k <- tolower(d_raw)
+            val <- list(url = att$url %||% NA_character_,
+                        resource_type = att$types$resourceTypeGeneral %||% NA_character_,
+                        in_datacite = TRUE)
+            assign(k, val, envir = .repo_doi_cache)
+            found_in_batch <- c(found_in_batch, k)
+          }
+        }
       }
-      if (!is.null(val)) assign(todo[k], val, envir = .repo_doi_cache)
+    }
+
+    fb_todo <- if (all_conn_failed) todo[!batchable] else setdiff(todo, found_in_batch)
+    if (length(fb_todo)) {
+      resps <- .batch_query_throttled(paste0("https://api.datacite.org/dois/", utils::URLencode(fb_todo)),
+                                      msg = NULL, throttle_capacity = 3, throttle_fill_time_s = 1,
+                                      max_active = 3L)
+      for (k in seq_along(fb_todo)) {
+        r <- resps[[k]]
+        st <- if (inherits(r, "httr2_response")) httr2::resp_status(r) else NA_integer_
+        a <- if (st %in% 200) tryCatch(httr2::resp_body_json(r)$data$attributes, error = \(e) NULL)
+        val <- if (!is.null(a)) {
+          list(url = a$url %||% NA_character_, resource_type = a$types$resourceTypeGeneral %||% NA_character_, in_datacite = TRUE)
+        } else if (st %in% 404) {
+          list(url = NA_character_, resource_type = NA_character_, in_datacite = FALSE)
+        }
+        if (!is.null(val)) assign(fb_todo[k], val, envir = .repo_doi_cache)
+      }
     }
   }
   rec <- lapply(doi, \(d) if (exists(d, envir = .repo_doi_cache, inherits = FALSE)) get(d, envir = .repo_doi_cache) else
@@ -91,3 +140,4 @@
   reg <- tryCatch(.handle_registered_url(doi), error = \(e) none)
   list(url = reg$url %||% NA_character_, ok = isTRUE(reg$ok), publication = FALSE)
 }
+attr(.repo_doi_url, "mc_native") <- TRUE

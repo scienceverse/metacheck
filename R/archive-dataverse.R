@@ -677,6 +677,30 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
   # dataset -- the dataset.xhtml link itself plus the bare DOI its own
   # other_dv_doi pattern finds INSIDE that same link (measured 2026-10-13 on
   # Harvard doi:10.7910/DVN/SVVULN); every url still receives the one result.
+  fetch_many <- if (.is_native_fn(.dataverse_info)) {
+    function(id_lists, pb = NULL) {
+      hosts <- vapply(id_lists, function(x) as.character(x[[1]]), character(1))
+      dois  <- vapply(id_lists, function(x) as.character(x[[2]]), character(1))
+      pids  <- ifelse(startsWith(dois, "hdl:"), dois, paste0("doi:", dois))
+      api_urls <- sprintf("https://%s/api/datasets/:persistentId/?persistentId=%s", hosts, pids)
+      # Interleave hosts round-robin so one throttled Dataverse installation
+      # never stalls requests to another installation in httr2's RequestQueue.
+      by_host <- split(seq_along(api_urls), tolower(hosts))
+      max_len <- max(lengths(by_host))
+      ord <- unlist(lapply(seq_len(max_len), function(r) {
+        unlist(lapply(by_host, function(g) if (length(g) >= r) g[[r]]), use.names = FALSE)
+      }), use.names = FALSE)
+      resps_ord <- .batch_query_throttled(api_urls[ord], msg = NULL,
+                                          req_func = .dataverse_headers,
+                                          throttle_capacity = 5, throttle_fill_time_s = 1)
+      resps <- vector("list", length(api_urls))
+      resps[ord] <- resps_ord
+      lapply(seq_along(api_urls), function(i) {
+        .dataverse_info_parse(hosts[[i]], dois[[i]], resps[[i]], pb = pb)
+      })
+    }
+  } else NULL
+
   .repo_info_table(
     dataverse_url, id_col, url_col = "dataverse_url",
     id_name = c("dataverse_host", "dataverse_doi"),
@@ -694,7 +718,8 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
       }
     },
     key = function(host, doi) paste(host, doi),
-    cols = .dataverse_info_cols)
+    cols = .dataverse_info_cols,
+    fetch_many = fetch_many)
 }
 
 #' Retrieve info from one Dataverse dataset
@@ -711,12 +736,6 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
     on.exit(pb$terminate())
   }
 
-  paste0("* Retrieving info from ", host, " (", doi, ")...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  obj <- data.frame(dataverse_host = host, dataverse_doi = doi)
-
   # A Handle carries its own "hdl:" label (see .dataverse_parse()).
   pid <- if (startsWith(doi, "hdl:")) doi else paste0("doi:", doi)
   api_url <- sprintf(
@@ -724,6 +743,21 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
     host, pid)
 
   resp <- .batch_query(api_url, msg = NULL, req_func = .dataverse_headers)[[1]]
+  .dataverse_info_parse(host, doi, resp, pb = pb)
+}
+attr(.dataverse_info, "mc_native") <- TRUE
+
+.dataverse_info_parse <- function(host, doi, resp, pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
+  paste0("* Retrieving info from ", host, " (", doi, ")...") |>
+    list(what = _) |>
+    pb$tick(0, tokens = _)
+
+  obj <- data.frame(dataverse_host = host, dataverse_doi = doi)
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
     warning(doi, " could not be found on ", host, call. = FALSE)

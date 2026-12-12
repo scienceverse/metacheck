@@ -271,10 +271,23 @@ reshare_info <- function(reshare_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
+  fetch_many <- if (.is_native_fn(.reshare_info)) {
+    function(id_lists, pb = NULL) {
+      rids <- vapply(id_lists, function(x) as.character(x[[1]]), character(1))
+      hosts <- ifelse(grepl("/", rids, fixed = TRUE), sub("/.*$", "", rids), "reshare.ukdataservice.ac.uk")
+      api_urls <- sprintf("https://%s/id/eprint/%s", hosts, sub("^.*/", "", rids))
+      resps <- .batch_query_throttled(api_urls, msg = NULL, req_func = .reshare_headers,
+                                      throttle_capacity = 5, throttle_fill_time_s = 1)
+      lapply(seq_along(rids), function(i) {
+        .reshare_info_parse(rids[[i]], resps[[i]], pb = pb)
+      })
+    }
+  } else NULL
+
   .repo_info_table(reshare_url, id_col, url_col = "reshare_url", id_name = "reshare_id",
                    id_fun = .reshare_id, fetch = .reshare_info, label = "ReShare",
                    unit = "deposit", cache = cache, pb = pb, cache_host = "reshare",
-                   cols = .reshare_info_cols)
+                   cols = .reshare_info_cols, fetch_many = fetch_many)
 }
 
 #' Retrieve info from one ReShare deposit
@@ -290,17 +303,27 @@ reshare_info <- function(reshare_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  paste0("* Retrieving info from ReShare eprint ", reshare_id, "...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  obj <- data.frame(reshare_id = as.character(reshare_id))
-
   # "<host>/<id>" for another EPrints repository (see .reshare_id())
   host <- if (grepl("/", reshare_id, fixed = TRUE)) sub("/.*$", "", reshare_id) else "reshare.ukdataservice.ac.uk"
   api_url <- sprintf("https://%s/id/eprint/%s", host, sub("^.*/", "", reshare_id))
 
   resp <- .batch_query(api_url, msg = NULL, req_func = .reshare_headers)[[1]]
+  .reshare_info_parse(reshare_id, resp, pb = pb)
+}
+attr(.reshare_info, "mc_native") <- TRUE
+
+.reshare_info_parse <- function(reshare_id, resp, pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
+  paste0("* Retrieving info from ReShare eprint ", reshare_id, "...") |>
+    list(what = _) |>
+    pb$tick(0, tokens = _)
+
+  obj <- data.frame(reshare_id = as.character(reshare_id))
+  host <- if (grepl("/", reshare_id, fixed = TRUE)) sub("/.*$", "", reshare_id) else "reshare.ukdataservice.ac.uk"
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
     warning(reshare_id, " could not be found on ",

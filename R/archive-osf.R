@@ -405,10 +405,42 @@ osf_info <- function(osf_url, id_col = 1,
     budget_left <- function() max_requests - (.osf_requests$n - n_start)
     # Lists `urls` in order while the limit lasts; returns the rows and the
     # urls not yet asked for. The urls the OSF refused or answered short for
-    # are added to `failed_urls`.
+    # are added to `failed_urls`. In production (when osf_delay() <= 0 and
+    # neither osf_get_all_pages nor .osf_get_one_page is mocked), fetches page 1
+    # of each level's URLs concurrently via .osf_get_pages_parallel().
     fetch <- function(urls) {
       out <- vector("list", length(urls))
       done <- 0
+      can_par <- length(urls) >= 2L && .http_use_parallel() &&
+        isTRUE((osf_delay() %||% 0) <= 0) &&
+        .is_native_fn(osf_get_all_pages) && .is_native_fn(.osf_get_one_page)
+      if (can_par) {
+        avail <- budget_left()
+        if (is.finite(avail) && avail < 1) {
+          cut <<- TRUE
+          return(list(data = data.frame(), left = urls))
+        }
+        n_take <- if (is.finite(avail)) min(length(urls), as.integer(floor(avail))) else length(urls)
+        sub_urls <- urls[seq_len(n_take)]
+        pages1 <- .osf_get_pages_parallel(sub_urls, max_active = 4L)
+        for (attempt in 1:2) {
+          bad <- which(vapply(pages1, \(p) identical(attr(p, "osf_error"), "request_failed"), logical(1)))
+          if (length(bad) == 0L) break
+          Sys.sleep(2^attempt)
+          pages1[bad] <- .osf_get_pages_parallel(sub_urls[bad], max_active = 6L)
+        }
+        for (k in seq_len(n_take)) {
+          res <- .osf_finish_pages(sub_urls[k], pages1[[k]])
+          err <- attr(res, "osf_error")
+          if (identical(err, "request_failed") || !is.null(attr(res, "osf_incomplete")) ||
+              (identical(err, "forbidden") && is_public && .osf_refusable_url(sub_urls[k])))
+            failed_urls <<- c(failed_urls, sub_urls[k])
+          out[[k]] <- res
+          done <- k
+        }
+        if (n_take < length(urls)) cut <<- TRUE
+        return(list(data = dplyr::bind_rows(out), left = urls[seq_along(urls) > done]))
+      }
       for (k in seq_along(urls)) {
         if (budget_left() < 1) { cut <<- TRUE; break }
         res <- osf_get_all_pages(urls[k])
@@ -899,6 +931,11 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     Sys.sleep(2^attempt)
     content <- .osf_get_one_page(url)
   }
+  .osf_finish_pages(url, content, page_end = page_end)
+}
+attr(osf_get_all_pages, "mc_native") <- TRUE
+
+.osf_finish_pages <- function(url, content, page_end = Inf) {
   if (!is.null(attr(content, "osf_error"))) return(content)
 
   # A JSON array of resources (a listing) is auto-simplified by
@@ -1089,6 +1126,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
   },
   error = function(e) .osf_error_result("request_failed"))
 }
+attr(.osf_get_one_page, "mc_native") <- TRUE
 
 # Session cache of what the OSF says a linked id is (.osf_lookup()), and of
 # the field labels of a registration template (osf_schema_labels() in
@@ -1200,7 +1238,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
 # Fetch several OSF API pages in parallel. Same per-URL return contract as
 # .osf_get_one_page() (a parsed content list, or an .osf_error_result() on
 # failure), so callers can treat the two interchangeably.
-.osf_get_pages_parallel <- function(urls) {
+.osf_get_pages_parallel <- function(urls, max_active = 6L) {
   .osf_requests$n <- .osf_requests$n + length(urls)
   reqs <- lapply(urls, \(url) {
     .mc_request(.osf_max_page_size(url)) |>
@@ -1208,7 +1246,8 @@ osf_get_all_pages <- function(url, page_end = Inf) {
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_retry(max_tries = 3, is_transient = .osf_is_transient)
   })
-  resps <- .http_perform_parallel(reqs, on_error = "continue", progress = FALSE)
+  resps <- .http_perform_parallel(reqs, on_error = "continue", progress = FALSE,
+                                  max_active = max_active)
 
   lapply(seq_along(urls), \(i) {
     r <- resps[[i]]

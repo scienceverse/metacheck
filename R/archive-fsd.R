@@ -132,13 +132,47 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
+  fetch_many <- if (.is_native_fn(.fsd_info) && .is_native_fn(.fsd_ddi_xml)) {
+    function(id_lists, pb = NULL) {
+      urls <- vapply(id_lists, function(x) as.character(x[[1]]), character(1))
+      sids <- vapply(urls, .fsd_study_id, character(1))
+      valid <- which(!is.na(sids))
+      docs <- vector("list", length(urls))
+      if (length(valid) > 0L) {
+        reqs <- lapply(sids[valid], function(sid) {
+          u <- sprintf("%s/%s/DDI/%s_eng.xml", .FSD_DDI_BASE, sid, sid)
+          tryCatch(
+            .mc_request(u) |> httr2::req_error(is_error = \(resp) FALSE),
+            error = \(e) NULL
+          )
+        })
+        resps <- .http_session_perform_parallel(reqs, max_active = 5L)
+        for (k in seq_along(valid)) {
+          r <- resps[[k]]
+          if (inherits(r, "httr2_response") && httr2::resp_status(r) == 200) {
+            doc <- tryCatch({
+              d <- xml2::read_xml(httr2::resp_body_string(r))
+              xml2::xml_ns_strip(d)
+              d
+            }, error = \(e) NULL)
+            docs[[valid[[k]]]] <- doc
+          }
+        }
+      }
+      lapply(seq_along(urls), function(i) {
+        .fsd_info_parse(urls[[i]], sids[[i]], docs[[i]], pb = pb)
+      })
+    }
+  } else NULL
+
   .repo_info_table(
     fsd_url, id_col, url_col = "fsd_url",
     fetch = function(url, pb) .fsd_info(url), label = "FSD", unit = "item",
     cache = cache, pb = pb, cache_host = "fsd",
     after = function(info) .info_title_col(.info_error_col(info), "FSD_title"),
     suffix = ".fsd",
-    cols = .fsd_info_cols)
+    cols = .fsd_info_cols,
+    fetch_many = fetch_many)
 }
 
 #' Retrieve info from FSD by URL
@@ -153,6 +187,17 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     pb <- pb(NA, "(:spin) :what")
     on.exit(pb$terminate())
   }
+  study_id <- .fsd_study_id(fsd_url)
+  doc <- if (is.na(study_id)) NULL else .fsd_ddi_xml(study_id)
+  .fsd_info_parse(fsd_url, study_id, doc, pb = pb)
+}
+attr(.fsd_info, "mc_native") <- TRUE
+
+.fsd_info_parse <- function(fsd_url, study_id, doc, pb = NULL) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
 
   paste0("* Retrieving info from ", fsd_url, "...") |>
     list(what = _) |>
@@ -163,14 +208,12 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     fsd_url = fsd_url
   )
 
-  study_id <- .fsd_study_id(fsd_url)
   if (is.na(study_id)) {
     warning(fsd_url, " is not a valid FSD study reference", call. = FALSE)
     obj$error <- "unfound"
     return(obj)
   }
 
-  doc <- .fsd_ddi_xml(study_id)
   if (is.null(doc)) {
     warning(fsd_url, " could not be found", call. = FALSE)
     obj$error <- "unfound"
@@ -236,10 +279,11 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
   tryCatch({
     resp <- .mc_request(url) |>
       httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform()
+      .http_session_perform()
     if (httr2::resp_status(resp) != 200) return(NULL)
     doc <- xml2::read_xml(httr2::resp_body_string(resp))
     xml2::xml_ns_strip(doc)
     doc
   }, error = \(e) NULL)
 }
+attr(.fsd_ddi_xml, "mc_native") <- TRUE

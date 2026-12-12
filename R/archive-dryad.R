@@ -248,6 +248,54 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     d
   }
 
+  fetch_many <- if (.is_native_fn(.dryad_info) && .is_native_fn(.dryad_list_files)) {
+    function(id_lists, pb = NULL) {
+      dois <- vapply(id_lists, function(x) as.character(x[[1]]), character(1))
+      .dryad_warn_if_no_key()
+      ds_urls <- vapply(dois, function(d) {
+        sprintf("https://datadryad.org/api/v2/datasets/%s",
+                utils::URLencode(paste0("doi:", d), reserved = TRUE))
+      }, character(1))
+      ds_resps <- .batch_query_throttled(ds_urls, msg = NULL, req_func = .dryad_headers,
+                                         throttle_capacity = 4, throttle_fill_time_s = 1)
+      # Decode dataset JSON upfront so all page-1 file listings can be fetched
+      # in a single parallel wave instead of one per dataset.
+      recs <- vector("list", length(dois))
+      files_idx <- integer(0)
+      files_urls <- character(0)
+      for (i in seq_along(dois)) {
+        r <- ds_resps[[i]]
+        if (!is.null(r) && !inherits(r, "error") && httr2::resp_status(r) == 200) {
+          rec <- tryCatch(httr2::resp_body_json(r), error = \(e) NULL)
+          recs[[i]] <- rec
+          vh <- if (is.list(rec)) rec$`_links`$`stash:version`$href else NULL
+          if (!is.null(vh) && nzchar(vh)) {
+            href <- paste0(vh, "/files")
+            abs_href <- if (grepl("^https?://", href)) href else paste0("https://datadryad.org", href)
+            furl <- paste0(abs_href, if (grepl("\\?", href)) "&" else "?", "per_page=100")
+            files_idx <- c(files_idx, i)
+            files_urls <- c(files_urls, furl)
+          }
+        }
+      }
+      files_resps <- vector("list", length(dois))
+      files_url_map <- rep(NA_character_, length(dois))
+      if (length(files_idx) > 0L) {
+        f_got <- .batch_query_throttled(files_urls, msg = NULL, req_func = .dryad_headers,
+                                        throttle_capacity = 4, throttle_fill_time_s = 1)
+        files_resps[files_idx] <- f_got
+        files_url_map[files_idx] <- files_urls
+      }
+      lapply(seq_along(dois), function(i) {
+        .dryad_info_parse(dois[[i]], ds_resps[[i]], pb = pb,
+                          parsed_rec = recs[[i]], has_parsed_rec = !is.null(recs[[i]]),
+                          files_page1_resp = files_resps[[i]],
+                          files_page1_url = files_url_map[[i]],
+                          has_files_page1 = !is.na(files_url_map[[i]]))
+      })
+    }
+  } else NULL
+
   # A listing stored before `files_total` existed has the first page of
   # files only, and one marked incomplete is asked for again; an incomplete
   # listing is not stored
@@ -260,7 +308,8 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     stored_ok = function(record) "files_total" %in% names(record) && !isTRUE(record$files_incomplete),
     store_ok = function(record) !isTRUE(record$files_incomplete),
     finish = add_share_error,
-    cols = .dryad_info_cols)
+    cols = .dryad_info_cols,
+    fetch_many = fetch_many)
 }
 
 #' Retrieve info from one Dryad dataset
@@ -279,12 +328,6 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   .dryad_warn_if_no_key()
 
-  paste0("* Retrieving info from Dryad DOI ", dryad_doi, "...") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  obj <- data.frame(dryad_doi = dryad_doi)
-
   # Both the "doi:" colon and the DOI's own slash must be percent-encoded in
   # the path (verified live against doi:10.5061/dryad.j1fd7, reachable only as
   # .../datasets/doi%3A10.5061%2Fdryad.j1fd7).
@@ -292,14 +335,32 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
   api_url <- sprintf("https://datadryad.org/api/v2/datasets/%s", encoded)
 
   resp <- .batch_query(api_url, msg = NULL, req_func = .dryad_headers)[[1]]
+  .dryad_info_parse(dryad_doi, resp, pb = pb)
+}
+attr(.dryad_info, "mc_native") <- TRUE
 
-  if (is.null(resp) || httr2::resp_status(resp) != 200) {
+.dryad_info_parse <- function(dryad_doi, resp, pb = NULL,
+                              parsed_rec = NULL, has_parsed_rec = FALSE,
+                              files_page1_resp = NULL, files_page1_url = NA_character_,
+                              has_files_page1 = FALSE) {
+  if (is.null(pb)) {
+    pb <- pb(NA, "(:spin) :what")
+    on.exit(pb$terminate())
+  }
+
+  paste0("* Retrieving info from Dryad DOI ", dryad_doi, "...") |>
+    list(what = _) |>
+    pb$tick(0, tokens = _)
+
+  obj <- data.frame(dryad_doi = dryad_doi)
+
+  if (is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) != 200) {
     warning(dryad_doi, " could not be found on Dryad", call. = FALSE)
     obj$error <- "unfound"
     return(obj)
   }
 
-  rec <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
+  rec <- if (isTRUE(has_parsed_rec)) parsed_rec else tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
   if (is.null(rec)) {
     obj$error <- "parse_error"
     return(obj)
@@ -327,7 +388,11 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
   files_list <- list()
   incomplete <- NULL
   if (!is.null(version_href)) {
-    files_list <- .dryad_list_files(paste0(version_href, "/files"), dryad_doi = dryad_doi)
+    files_list <- if (isTRUE(has_files_page1)) {
+      .dryad_list_files_from_page1(files_page1_resp, files_page1_url, dryad_doi = dryad_doi)
+    } else {
+      .dryad_list_files(paste0(version_href, "/files"), dryad_doi = dryad_doi)
+    }
     incomplete <- attr(files_list, "dryad_incomplete")
   }
 
@@ -394,25 +459,20 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
 # @returns a list of file records (as in `_embedded$stash:files`), with a
 #   `dryad_total` attribute (NULL when Dryad reported none) and, when the
 #   listing is short, a `dryad_incomplete` attribute
-.dryad_list_files <- function(files_href, dryad_doi = NA_character_, per_page = 100) {
+.dryad_list_files_from_page1 <- function(first_resp, first_url,
+                                         dryad_doi = NA_character_) {
   .dryad_abs <- function(href) {
     if (grepl("^https?://", href)) href else paste0("https://datadryad.org", href)
   }
-  url <- paste0(.dryad_abs(files_href),
-                if (grepl("\\?", files_href)) "&" else "?",
-                "per_page=", per_page)
-
   files <- list()
   total <- NULL
   failed <- FALSE
-  seen <- character(0)
-  while (!is.null(url)) {
-    # A `next` link pointing back at a page already read would loop forever.
-    if (url %in% seen) break
-    seen <- c(seen, url)
+  seen <- first_url
+  url <- NULL
 
-    resp <- .batch_query(url, msg = NULL, req_func = .dryad_headers)[[1]]
-    if (is.null(resp) || httr2::resp_status(resp) != 200) {
+  resp <- first_resp
+  repeat {
+    if (is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) != 200) {
       failed <- TRUE
       break
     }
@@ -425,6 +485,9 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
     files <- c(files, .field(.field(rec, "_embedded"), "stash:files", list()))
     next_href <- .field(.field(.field(rec, "_links"), "next"), "href")
     url <- if (is.null(next_href) || !nzchar(next_href)) NULL else .dryad_abs(next_href)
+    if (is.null(url) || url %in% seen) break
+    seen <- c(seen, url)
+    resp <- .batch_query(url, msg = NULL, req_func = .dryad_headers)[[1]]
   }
 
   total <- suppressWarnings(as.numeric(total %empty_or% NA_real_))
@@ -439,6 +502,18 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
   }
   files
 }
+
+.dryad_list_files <- function(files_href, dryad_doi = NA_character_, per_page = 100) {
+  .dryad_abs <- function(href) {
+    if (grepl("^https?://", href)) href else paste0("https://datadryad.org", href)
+  }
+  url <- paste0(.dryad_abs(files_href),
+                if (grepl("\\?", files_href)) "&" else "?",
+                "per_page=", per_page)
+  resp <- .batch_query(url, msg = NULL, req_func = .dryad_headers)[[1]]
+  .dryad_list_files_from_page1(resp, url, dryad_doi = dryad_doi)
+}
+attr(.dryad_list_files, "mc_native") <- TRUE
 
 # Add the right auth header to a Dryad API/download request. Dryad uses a
 # single OAuth2 bearer token (unlike Dataverse's per-installation key).
