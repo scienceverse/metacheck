@@ -596,6 +596,14 @@
 #' @noRd
 .blocks_to_bibr12 <- function(xml_path, blocks, meta, producer, input_format = "xml") {
   jats <- .jats_from_blocks(blocks, meta)
-  xml <- xml2::read_xml(jats, options = "HUGE")
+  # the XML is metacheck's own, built from the file's text: when it is not
+  # well formed, the fault is metacheck's, which the parser's message alone
+  # ("Opening and ending tag mismatch: xref line 1 and bold") does not say
+  xml <- tryCatch(xml2::read_xml(jats, options = "HUGE"), error = function(e) {
+    stop("metacheck turned the file's text into XML that is not well formed (",
+         conditionMessage(e), "). This is a fault in metacheck, not in the file: ",
+         "please report it at https://github.com/scienceverse/metacheck/issues",
+         call. = FALSE)
+  })
   .jats_to_bibr12(xml_path, xml = xml, input_format = input_format, producer = producer)
 }
