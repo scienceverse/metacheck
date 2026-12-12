@@ -164,6 +164,14 @@ jobs:
             # before these rules could look at it
             args <- if ("fail" %in% names(formals(urlchecker::url_check))) list(fail = FALSE) else list()
             res <- do.call(urlchecker::url_check, args)
+            # sites that never answer GitHub's machines, though they work in a
+            # browser: not checked (the Problematic Paper Screener, whose list of
+            # tortured phrases tortured_phrases downloads)
+            unreachable <- c("dbrech.irit.fr")
+            skip <- vapply(res$URL, \(u) any(startsWith(sub("^https?://", "", u), unreachable)), logical(1))
+            if (any(skip)) message("Not checked (no answer to GitHub's machines): ",
+                                   paste(unique(res$URL[skip]), collapse = ", "))
+            res <- res[!skip, ]
             arriving <- grepl("Timeout was reached", res$Message) &
               grepl("with [1-9][0-9]* bytes received", res$Message)
             if (any(arriving)) message("Working, but large (still arriving after 5 seconds): ",
