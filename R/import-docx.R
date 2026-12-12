@@ -6,8 +6,8 @@
 # R/import-office.R's own `.word_blocks()`/`.word_inline()`, plus
 # figure captions `.word_blocks()` does not read (see
 # R/import-docx-sections.R); the reference list is read from whichever
-# citation manager wrote the document (Zotero, Mendeley, EndNote, or
-# Word's own "Manage Sources"), structurally rather than as flattened
+# citation manager wrote the document (Zotero, Mendeley, EndNote,
+# Paperpile, Citavi, or Word's own "Manage Sources"), structurally rather than as flattened
 # body text (see R/import-docx-refs-*.R), and rendered as JATS
 # `<element-citation>` fragments for `meta$extra_refs`. Author names come
 # from docProps/core.xml's dc:creator (e.g. Quarto writes one there): no
@@ -46,7 +46,8 @@
 
   # the references, read before the body is copied: each citation field is
   # marked with the references it cites, and the copy keeps the marks (#767)
-  refs <- .docx_refs_extract_all(parts$document, parts$custom_xml, bib_lines)
+  refs <- .docx_refs_extract_all(parts$document, parts$custom_xml, bib_lines,
+                                 notes = list(parts$footnotes, parts$endnotes))
 
   body_stripped <- .docx_strip_bibliography(body)
   blocks <- .docx_body_blocks(body_stripped, styles, outline, links, caption_style_id,
@@ -56,12 +57,29 @@
   # no citation manager: the reference list is the paragraphs under the
   # "References" heading, read by the fallback parser (#766), and the
   # citations are found in the text by author and year (#767)
+  at <- .docx_reference_blocks(blocks)
+  lines <- unlist(lapply(blocks[at], \(b) if (b$type == "list") b$items else b$text))
   if (!length(refs)) {
-    at <- .docx_reference_blocks(blocks)
-    lines <- unlist(lapply(blocks[at], \(b) if (b$type == "list") b$items else b$text))
     if (length(lines)) {
       # as plain text: the parser reads "&", not "&amp;", and no italics
       refs <- .fallback_parse_reference_list(.blk_plain(lines))
+      blocks <- blocks[-at]
+    }
+  } else if (length(lines) && !any(vapply(refs, \(r) isTRUE(r$low_confidence), logical(1)))) {
+    # a citation manager's references, and a reference list under the
+    # "References" heading that no bibliography field marks (Mendeley
+    # Cite's and EndNote's content control, or a list typed by hand next to
+    # Zotero's citations): it was kept as well, so most references were
+    # there twice (18 of 61 Word preprints with a citation manager). The
+    # list is read by the fallback parser, and what the citation manager
+    # does not have is added (a reference typed by hand, in a paper where
+    # only some citations come from the manager); a section whose lines
+    # are mostly not references (no year, no DOI) is left as it was
+    plain <- .blk_plain(lines)
+    is_ref <- grepl("(?<![0-9])(1[89]|20)[0-9]{2}(?![0-9])|\\b10\\.[0-9]{4,9}/", plain, perl = TRUE)
+    if (mean(is_ref) >= 0.5) {
+      typed <- .fallback_parse_reference_list(plain[is_ref])
+      refs <- c(refs, typed[!.docx_ref_known(typed, refs)])
       blocks <- blocks[-at]
     }
   }

@@ -1,6 +1,6 @@
 # Word (.docx): references from a citation manager ----
 #
-# Zotero, Mendeley, EndNote and Word's own "Manage Sources" feature each
+# Zotero, Mendeley, EndNote, Paperpile, Citavi and Word's own "Manage Sources" feature each
 # store a reference's structured fields (authors, title, year, DOI...)
 # somewhere in the document, not just its rendered text. Each reader in
 # R/import-docx-refs-*.R returns such a reference as a plain list (`authors`,
@@ -104,6 +104,8 @@
     article = "article-journal", journal = "article-journal",
     "book" = "book", "book-section" = "book", "book section" = "book",
     "booksection" = "book", chapter = "book",
+    # Citavi's chapter and edited book; BibTeX's names for a chapter
+    contribution = "book", bookedited = "book", inbook = "book", incollection = "book",
     thesis = "thesis", report = "report", webpage = "website",
     "web page" = "website", website = "website"
   )

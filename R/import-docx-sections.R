@@ -14,7 +14,8 @@
 #'
 #' Zotero (`ADDIN ZOTERO_BIBL ... CSL_BIBLIOGRAPHY`), Mendeley (`ADDIN
 #' Mendeley Bibliography ... CSL_BIBLIOGRAPHY`), EndNote (`ADDIN
-#' EN.REFLIST`) and Word's own feature (`BIBLIOGRAPHY`) each render their
+#' EN.REFLIST`), Paperpile (`ADDIN paperpile_bibliography`), Citavi
+#' (`ADDIN CITAVI.BIBLIOGRAPHY`) and Word's own feature (`BIBLIOGRAPHY`) each render their
 #' bibliography starting from one field in the first reference's
 #' paragraph; every later reference is its own plain paragraph with no
 #' field marker of its own, so a bibliography is recognised by this one
@@ -31,6 +32,8 @@
   grepl("ADDIN\\s+ZOTERO_BIBL", instr) ||
     grepl("ADDIN\\s+(Mendeley\\s+)?Bibliography", instr, ignore.case = TRUE) ||
     grepl("ADDIN\\s+EN\\.REFLIST", instr) ||
+    grepl("ADDIN\\s+paperpile_bibliography", instr) ||
+    grepl("ADDIN\\s+CITAVI\\.?\\s?BIBLIOGRAPHY", instr, ignore.case = TRUE) ||
     grepl("^\\s*BIBLIOGRAPHY\\b", instr)
 }
 
