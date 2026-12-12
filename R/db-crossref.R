@@ -1,4 +1,69 @@
 
+.MULTI_DOI_MIN <- 3L
+.CROSSREF_BATCH_MAX <- 40L
+.OPENALEX_BATCH_MAX <- 50L
+.DATACITE_BATCH_MAX <- 50L
+.BATCH_URL_MAX <- 1800L
+
+.CROSSREF_SELECTABLE <- c(
+  "DOI", "ISBN", "ISSN", "URL", "abstract", "accepted", "alternative-id",
+  "approved", "archive", "article-number", "assertion", "author", "chair",
+  "clinical-trial-number", "container-title", "content-created",
+  "content-domain", "contributor", "created", "degree", "deposited", "editor",
+  "event", "funder", "group-title", "indexed", "is-referenced-by-count",
+  "issn-type", "issue", "issued", "license", "link", "member",
+  "original-title", "page", "posted", "prefix", "published",
+  "published-online", "published-print", "publisher", "publisher-location",
+  "reference", "references-count", "relation", "resource", "score",
+  "short-container-title", "short-title", "standards-body", "subject",
+  "subtitle", "title", "translator", "type", "update-policy", "update-to",
+  "updated-by", "volume"
+)
+
+# Map Crossref `select` columns to valid API `select=` fields, or NULL if full
+# records are needed. Crossref's `/works` route rejects `journal-issue` in
+# `select=` (HTTP 400), and `.crossref_parse_item()` prefers
+# `journal-issue$published-print` over `published` for `year`, so any request
+# asking for `year` omits `select=` to guarantee identical results to `/works/<doi>`.
+.crossref_api_select <- function(select) {
+  if (is.null(select) || length(select) == 0L) return(NULL)
+  fields <- c("DOI")
+  for (f in select) {
+    if (identical(f, "error")) next
+    if (identical(f, "year")) return(NULL)
+    if (f %in% .CROSSREF_SELECTABLE) {
+      fields <- c(fields, f)
+    } else {
+      return(NULL)
+    }
+  }
+  unique(fields)
+}
+
+# Partition character vector `items` into chunks whose combined encoded length
+# keeps the resulting URL under `max_url_len` and count <= `max_items`.
+.chunk_by_url_budget <- function(items, encode_fn, prefix_len, sep_len,
+                                 max_items, max_url_len = .BATCH_URL_MAX) {
+  if (length(items) == 0L) return(list())
+  chunks <- list()
+  cur <- character(0)
+  cur_len <- prefix_len
+  for (it in items) {
+    tok_len <- nchar(encode_fn(it), type = "bytes")
+    add_len <- tok_len + if (length(cur) > 0L) sep_len else 0L
+    if (length(cur) > 0L && (length(cur) >= max_items || cur_len + add_len > max_url_len)) {
+      chunks[[length(chunks) + 1L]] <- cur
+      cur <- it
+      cur_len <- prefix_len + tok_len
+    } else {
+      cur <- c(cur, it)
+      cur_len <- cur_len + add_len
+    }
+  }
+  if (length(cur) > 0L) chunks[[length(chunks) + 1L]] <- cur
+  chunks
+}
+
 #' Doi.org Info from DataCite
 #'
 #' @param doi the DOI(s) to get info for
@@ -29,14 +94,10 @@ datacite_doi <- function(doi) {
     return(res[match(doi, u), , drop = FALSE])
   }
 
-  # build requests for non-NA DOIs, perform in parallel
+  # build requests for non-NA DOIs, batching >= 3 unique DOIs via /dois?ids=...
   cleaned <- doi_clean(doi)
   is_valid <- !is.na(doi)
-
   valid_idx <- which(is_valid)
-  urls <- paste0("https://api.datacite.org/dois/", cleaned[valid_idx])
-
-  resps <- .batch_query(urls, msg = "Querying DataCite")
 
   bibdata <- vector("list", length(doi))
   for (i in seq_along(doi)) {
@@ -44,17 +105,100 @@ datacite_doi <- function(doi) {
       bibdata[[i]] <- list(doi = doi[i])
     }
   }
-  # A failed lookup is an empty row of its own: return() inside tryCatch()
-  # returned from datacite_doi(), so one error emptied the whole result, and
-  # bibdata[[i]] <- NULL deleted the element, shifting later rows (U12)
-  for (j in seq_along(valid_idx)) {
-    i <- valid_idx[j]
-    resp <- resps[[j]]
-    failed <- is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400
-    bd <- if (failed) NULL else tryCatch({
-      if (httr2::resp_content_type(resp) == "application/json") httr2::resp_body_json(resp) else NULL
-    }, error = \(e) NULL)
-    bibdata[i] <- list(bd %||% list(doi = doi[i]))
+
+  if (length(valid_idx) > 0L) {
+    found_by_lower <- new.env(parent = emptyenv())
+    todo_pos <- integer(0)
+    for (j in seq_along(valid_idx)) {
+      i <- valid_idx[j]
+      key <- tolower(cleaned[i])
+      hit <- .doi_cache_get("datacite", key)
+      if (!is.null(hit)) {
+        assign(key, hit, envir = found_by_lower)
+      } else {
+        todo_pos <- c(todo_pos, j)
+      }
+    }
+
+    todo_dois <- cleaned[valid_idx[todo_pos]]
+    batchable_mask <- !grepl(",", todo_dois, fixed = TRUE) & nzchar(todo_dois)
+    batch_dois <- todo_dois[batchable_mask]
+    all_conn_failed <- FALSE
+
+    if (length(batch_dois) >= .MULTI_DOI_MIN) {
+      enc_dc <- function(d) utils::URLencode(d, reserved = FALSE)
+      chunks <- .chunk_by_url_budget(
+        batch_dois,
+        encode_fn = enc_dc,
+        prefix_len = nchar("https://api.datacite.org/dois?ids=&page[size]=50"),
+        sep_len = 1L,
+        max_items = .DATACITE_BATCH_MAX
+      )
+      batch_urls <- vapply(chunks, function(ch) {
+        sprintf("https://api.datacite.org/dois?ids=%s&page[size]=%d",
+                paste(vapply(ch, enc_dc, character(1)), collapse = ","),
+                length(ch))
+      }, character(1))
+      # DataCite identified rate limit is 1,000 req / 5 min (~3.3 req/s; R/utils.R)
+      batch_resps <- .batch_query(batch_urls, msg = "Querying DataCite",
+                                  throttle_capacity = 3, throttle_fill_time_s = 1,
+                                  max_active = 3L)
+      all_conn_failed <- length(batch_resps) > 0L && all(vapply(batch_resps, is.null, logical(1)))
+      for (resp in batch_resps) {
+        if (is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400) next
+        body <- tryCatch({
+          if (httr2::resp_content_type(resp) == "application/json") httr2::resp_body_json(resp) else NULL
+        }, error = \(e) NULL)
+        items <- .field(body, "data")
+        if (!is.list(items)) next
+        for (it in items) {
+          att <- .field(it, "attributes")
+          d_raw <- .field(att, "doi") %||% .field(it, "id")
+          if (is.character(d_raw) && length(d_raw) == 1L && nzchar(d_raw)) {
+            k <- tolower(doi_clean(d_raw))
+            wrapped <- list(data = it)
+            assign(k, wrapped, envir = found_by_lower)
+            .doi_cache_put("datacite", k, wrapped)
+          }
+        }
+      }
+    }
+
+    fallback_pos <- if (all_conn_failed) {
+      todo_pos[!batchable_mask]
+    } else {
+      todo_pos[!vapply(todo_dois, function(d) exists(tolower(d), envir = found_by_lower, inherits = FALSE), logical(1))]
+    }
+
+    if (length(fallback_pos) > 0L) {
+      fb_dois <- cleaned[valid_idx[fallback_pos]]
+      fb_urls <- paste0("https://api.datacite.org/dois/", fb_dois)
+      fb_resps <- .batch_query(fb_urls, msg = "Querying DataCite",
+                               throttle_capacity = 3, throttle_fill_time_s = 1,
+                               max_active = 3L)
+      for (k_i in seq_along(fallback_pos)) {
+        resp <- fb_resps[[k_i]]
+        failed <- is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400
+        bd <- if (failed) NULL else tryCatch({
+          if (httr2::resp_content_type(resp) == "application/json") httr2::resp_body_json(resp) else NULL
+        }, error = \(e) NULL)
+        if (!is.null(bd)) {
+          key <- tolower(fb_dois[k_i])
+          assign(key, bd, envir = found_by_lower)
+          .doi_cache_put("datacite", key, bd)
+        }
+      }
+    }
+
+    # A failed lookup is an empty row of its own (U12)
+    for (j in seq_along(valid_idx)) {
+      i <- valid_idx[j]
+      key <- tolower(cleaned[i])
+      bd <- if (exists(key, envir = found_by_lower, inherits = FALSE)) {
+        get(key, envir = found_by_lower, inherits = FALSE)
+      } else NULL
+      bibdata[i] <- list(bd %||% list(doi = doi[i]))
+    }
   }
 
   bib_table <- lapply(bibdata, \(bd) {
@@ -224,37 +368,126 @@ crossref_doi <- function(doi, select = c(
   invalid_idx <- which(!valid)
 
   if (length(valid_idx) > 0) {
-    urls <- sprintf(
-      "https://api.crossref.org/works/%s?mailto=%s",
-      utils::URLencode(cleaned[valid_idx], reserved = TRUE),
-      email()
-    )
+    api_select <- .crossref_api_select(select)
+    found_items <- new.env(parent = emptyenv())
+    todo_pos <- integer(0)
+    for (j in seq_along(valid_idx)) {
+      i <- valid_idx[j]
+      key <- tolower(cleaned[i])
+      hit <- .doi_cache_get("crossref", key, required_fields = api_select)
+      if (!is.null(hit)) {
+        assign(key, hit, envir = found_items)
+      } else {
+        todo_pos <- c(todo_pos, j)
+      }
+    }
 
-    # api.crossref.org single-record works/{doi} lookup: polite pool allows
-    # 10 req/s (https://www.crossref.org/blog/announcing-changes-to-rest-api-rate-limits/,
-    # effective 2025-12-01; verified with mailto identified above). Uses the
-    # production host, not the experimental api.labs.crossref.org mirror,
-    # which has no service guarantee and returns the same fields.
-    resps <- .batch_query(urls, msg = "Querying CrossRef by DOI",
-                          throttle_capacity = 10, throttle_fill_time_s = 1)
+    todo_dois <- cleaned[valid_idx[todo_pos]]
+    batchable_mask <- !grepl(",", todo_dois, fixed = TRUE) & nzchar(todo_dois)
+    batch_dois <- todo_dois[batchable_mask]
+    all_conn_failed <- FALSE
+
+    if (length(batch_dois) >= .MULTI_DOI_MIN) {
+      select_q <- if (!is.null(api_select)) {
+        paste0("&select=", paste(api_select, collapse = ","))
+      } else ""
+      mailto <- email()
+      prefix_len <- nchar(sprintf("https://api.crossref.org/works?filter=&rows=40&mailto=%s%s",
+                                  mailto, select_q), type = "bytes")
+      enc_cr <- function(d) paste0("doi:", utils::URLencode(d, reserved = TRUE))
+      chunks <- .chunk_by_url_budget(
+        batch_dois,
+        encode_fn = enc_cr,
+        prefix_len = prefix_len,
+        sep_len = 1L,
+        max_items = .CROSSREF_BATCH_MAX
+      )
+      batch_urls <- vapply(chunks, function(ch) {
+        sprintf("https://api.crossref.org/works?filter=%s&rows=%d&mailto=%s%s",
+                paste(vapply(ch, enc_cr, character(1)), collapse = ","),
+                length(ch), mailto, select_q)
+      }, character(1))
+      # Crossref list/filter /works endpoint: polite pool allows 3 req/s and
+      # at most 3 simultaneous requests (x-concurrency-limit: 3).
+      batch_resps <- .batch_query(batch_urls, msg = "Querying CrossRef by DOI",
+                                  throttle_capacity = 3, throttle_fill_time_s = 1,
+                                  max_active = 3L)
+      all_conn_failed <- length(batch_resps) > 0L && all(vapply(batch_resps, is.null, logical(1)))
+      for (resp in batch_resps) {
+        if (is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400) next
+        body <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
+        if (!is.list(body) || !identical(body[["status"]], "ok")) next
+        items <- .field(.field(body, "message"), "items")
+        if (!is.list(items)) next
+        for (it in items) {
+          d_raw <- .field(it, "DOI")
+          if (is.character(d_raw) && length(d_raw) == 1L && nzchar(d_raw)) {
+            k <- tolower(d_raw)
+            assign(k, it, envir = found_items)
+            .doi_cache_put("crossref", k, it, fields = api_select)
+          }
+        }
+      }
+    }
+
+    fallback_pos <- if (all_conn_failed) {
+      todo_pos[!batchable_mask]
+    } else {
+      todo_pos[!vapply(todo_dois, function(d) exists(tolower(d), envir = found_items, inherits = FALSE), logical(1))]
+    }
+
+    fb_errors <- new.env(parent = emptyenv())
+    if (length(fallback_pos) > 0L) {
+      fb_dois <- cleaned[valid_idx[fallback_pos]]
+      urls <- sprintf(
+        "https://api.crossref.org/works/%s?mailto=%s",
+        utils::URLencode(fb_dois, reserved = TRUE),
+        email()
+      )
+      # api.crossref.org single-record works/{doi} lookup: polite pool allows
+      # up to 10 req/s sustained, capped at 3 simultaneous requests
+      # (x-concurrency-limit: 3). Pace parallel fallback at 5 req/s, max 3 active.
+      resps <- .batch_query(urls, msg = "Querying CrossRef by DOI",
+                            throttle_capacity = 5, throttle_fill_time_s = 1,
+                            max_active = 3L)
+      for (k_i in seq_along(fallback_pos)) {
+        key <- tolower(fb_dois[k_i])
+        resp <- resps[[k_i]]
+        err_msg <- tryCatch({
+          if (is.null(resp) || inherits(resp, "error")) {
+            "connection error"
+          } else if (httr2::resp_status(resp) >= 400) {
+            paste("HTTP", httr2::resp_status(resp))
+          } else {
+            item <- httr2::resp_body_json(resp)
+            if (!identical(item[["status"]], "ok")) {
+              item$body$`message-type` %||% "unknown"
+            } else {
+              assign(key, item$message, envir = found_items)
+              .doi_cache_put("crossref", key, item$message, fields = NULL)
+              NULL
+            }
+          }
+        }, error = \(e) e$message)
+        if (!is.null(err_msg)) assign(key, err_msg, envir = fb_errors)
+      }
+    }
 
     valid_results <- lapply(seq_along(valid_idx), \(j) {
-      tryCatch({
-        resp <- resps[[j]]
-        if (is.null(resp) || inherits(resp, "error")) {
-          return(data.frame(DOI = doi[valid_idx[j]], error = "connection error"))
-        }
-        if (httr2::resp_status(resp) >= 400) {
-          return(data.frame(DOI = doi[valid_idx[j]], error = paste("HTTP", httr2::resp_status(resp))))
-        }
-        item <- httr2::resp_body_json(resp)
-        if (item$status != "ok") {
-          return(data.frame(DOI = doi[valid_idx[j]], error = item$body$`message-type` %||% "unknown"))
-        }
-        .crossref_parse_item(item$message, select)
-      }, error = \(e) {
-        data.frame(DOI = doi[valid_idx[j]], error = e$message)
-      })
+      i <- valid_idx[j]
+      key <- tolower(cleaned[i])
+      if (exists(key, envir = found_items, inherits = FALSE)) {
+        tryCatch(
+          .crossref_parse_item(get(key, envir = found_items, inherits = FALSE), select),
+          error = \(e) data.frame(DOI = doi[i], error = e$message)
+        )
+      } else if (exists(key, envir = fb_errors, inherits = FALSE)) {
+        data.frame(DOI = doi[i], error = get(key, envir = fb_errors, inherits = FALSE))
+      } else if (all_conn_failed) {
+        data.frame(DOI = doi[i], error = "connection error")
+      } else {
+        data.frame(DOI = doi[i], error = "HTTP 404")
+      }
     })
   } else {
     valid_results <- list()
@@ -455,7 +688,8 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
   urls <- unlist(urls)
   unique_urls <- unique(urls)
   resps <- .batch_query(unique_urls, msg = "Querying CrossRef",
-                        throttle_capacity = 3, throttle_fill_time_s = 1)
+                        throttle_capacity = 3, throttle_fill_time_s = 1,
+                        max_active = 3L)
   resps <- resps[match(urls, unique_urls)]
 
   table <- lapply(seq_along(ref), \(i) {
@@ -771,17 +1005,6 @@ openalex_doi <- function(doi, select = NULL) {
   valid_idx <- which(valid)
   invalid_idx <- which(!valid)
 
-  if (length(valid_idx) > 0) {
-    urls <- sprintf(
-      "https://api.openalex.org/works/https://doi.org/%s?mailto=%s",
-      utils::URLencode(cleaned[valid_idx], reserved = TRUE),
-      email()
-    )
-
-    resps <- .batch_query(urls, msg = "Querying OpenAlex by DOI",
-                          req_func = .openalex_headers)
-  }
-
   oa <- vector("list", length(doi))
   for (i in seq_along(doi)) {
     if (is.na(doi[i])) {
@@ -790,17 +1013,128 @@ openalex_doi <- function(doi, select = NULL) {
       oa[[i]] <- list(DOI = doi[i], error = "malformed")
     }
   }
-  # each DOI its own entry: return() inside tryCatch() returned from
-  # openalex_doi(), so one failure gave only that DOI's error (U12)
-  for (j in seq_along(valid_idx)) {
-    i <- valid_idx[j]
-    resp <- resps[[j]]
-    failed <- is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400
-    limit <- if (!failed) NULL else .openalex_limit(resp)
-    oa[[i]] <- if (!is.null(limit)) list(DOI = doi[i], error = limit) else
-      if (failed) list(DOI = doi[i], error = "not found") else
-      tryCatch(.openalex_add_abstract(httr2::resp_body_json(resp)),
-               error = \(e) list(DOI = doi[i], error = "not found"))
+
+  if (length(valid_idx) > 0L) {
+    found_oa <- new.env(parent = emptyenv())
+    limit_oa <- new.env(parent = emptyenv())
+    todo_pos <- integer(0)
+    for (j in seq_along(valid_idx)) {
+      i <- valid_idx[j]
+      key <- tolower(cleaned[i])
+      hit <- .doi_cache_get("openalex", key)
+      if (!is.null(hit)) {
+        assign(key, hit, envir = found_oa)
+      } else {
+        todo_pos <- c(todo_pos, j)
+      }
+    }
+
+    todo_dois <- cleaned[valid_idx[todo_pos]]
+    batchable_mask <- !grepl("[|,]", todo_dois) & nzchar(todo_dois)
+    batch_dois <- todo_dois[batchable_mask]
+    all_conn_failed <- FALSE
+
+    if (length(batch_dois) >= .MULTI_DOI_MIN) {
+      mailto <- email()
+      enc_oa <- function(d) paste0("https://doi.org/", utils::URLencode(d, reserved = FALSE))
+      prefix_len <- nchar(sprintf("https://api.openalex.org/works?filter=doi:&per-page=50&mailto=%s",
+                                  mailto), type = "bytes")
+      chunks <- .chunk_by_url_budget(
+        batch_dois,
+        encode_fn = enc_oa,
+        prefix_len = prefix_len,
+        sep_len = 1L,
+        max_items = .OPENALEX_BATCH_MAX
+      )
+      batch_urls <- vapply(chunks, function(ch) {
+        sprintf("https://api.openalex.org/works?filter=doi:%s&per-page=%d&mailto=%s",
+                paste(vapply(ch, enc_oa, character(1)), collapse = "|"),
+                length(ch), mailto)
+      }, character(1))
+      # Batched /works?filter=doi:... costs 1 credit ($0.0001) per up to 50 DOIs
+      # vs 0 credits for single-DOI lookups. Do not retry 429 on this list
+      # endpoint (a keyless user's daily budget may be spent, with Retry-After
+      # pointing to midnight UTC): fall through immediately to free single-DOI
+      # lookups instead of waiting or setting limit_oa prematurely.
+      oa_batch_req <- function(req) {
+        .openalex_headers(req) |>
+          httr2::req_retry(
+            max_tries = 5,
+            retry_on_failure = TRUE,
+            is_transient = \(resp) httr2::resp_status(resp) %in% c(500, 502, 503, 504)
+          )
+      }
+      batch_resps <- .batch_query(batch_urls, msg = "Querying OpenAlex by DOI",
+                                  req_func = oa_batch_req,
+                                  throttle_capacity = 10, throttle_fill_time_s = 1)
+      all_conn_failed <- length(batch_resps) > 0L && all(vapply(batch_resps, is.null, logical(1)))
+      for (c_i in seq_along(batch_resps)) {
+        resp <- batch_resps[[c_i]]
+        failed <- is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400
+        if (failed) next
+        body <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
+        results_list <- .field(body, "results")
+        if (!is.list(results_list)) next
+        for (it in results_list) {
+          d_raw <- .field(it, "doi")
+          if (is.character(d_raw) && length(d_raw) == 1L && nzchar(d_raw)) {
+            k <- tolower(doi_clean(d_raw))
+            parsed <- tryCatch(.openalex_add_abstract(it), error = \(e) it)
+            assign(k, parsed, envir = found_oa)
+            .doi_cache_put("openalex", k, parsed)
+          }
+        }
+      }
+    }
+
+    fallback_pos <- if (all_conn_failed) {
+      todo_pos[!batchable_mask]
+    } else {
+      todo_pos[!vapply(todo_dois, function(d) {
+        k <- tolower(d)
+        exists(k, envir = found_oa, inherits = FALSE) || exists(k, envir = limit_oa, inherits = FALSE)
+      }, logical(1))]
+    }
+
+    if (length(fallback_pos) > 0L) {
+      fb_dois <- cleaned[valid_idx[fallback_pos]]
+      urls <- sprintf(
+        "https://api.openalex.org/works/https://doi.org/%s?mailto=%s",
+        utils::URLencode(fb_dois, reserved = TRUE),
+        email()
+      )
+      resps <- .batch_query(urls, msg = "Querying OpenAlex by DOI",
+                            req_func = .openalex_headers,
+                            throttle_capacity = 10, throttle_fill_time_s = 1)
+      for (k_i in seq_along(fallback_pos)) {
+        resp <- resps[[k_i]]
+        key <- tolower(fb_dois[k_i])
+        failed <- is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400
+        if (failed) {
+          lim <- .openalex_limit(resp)
+          if (!is.null(lim)) assign(key, lim, envir = limit_oa)
+          next
+        }
+        parsed <- tryCatch(.openalex_add_abstract(httr2::resp_body_json(resp)), error = \(e) NULL)
+        if (!is.null(parsed)) {
+          assign(key, parsed, envir = found_oa)
+          .doi_cache_put("openalex", key, parsed)
+        }
+      }
+    }
+
+    # each DOI its own entry (U12)
+    for (j in seq_along(valid_idx)) {
+      i <- valid_idx[j]
+      key <- tolower(cleaned[i])
+      if (exists(key, envir = found_oa, inherits = FALSE)) {
+        oa[[i]] <- get(key, envir = found_oa, inherits = FALSE)
+      } else if (exists(key, envir = limit_oa, inherits = FALSE)) {
+        oa[[i]] <- list(DOI = doi[i], error = get(key, envir = limit_oa, inherits = FALSE))
+      } else {
+        oa[[i]] <- list(DOI = doi[i], error = "not found")
+      }
+    }
   }
   return(oa)
 }

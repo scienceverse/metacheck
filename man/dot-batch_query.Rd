@@ -15,7 +15,8 @@
  },
   throttle_capacity = NULL,
   throttle_fill_time_s = 1,
-  timeout_s = 60
+  timeout_s = 60,
+  max_active = NULL
 )
 }
 \arguments{
@@ -39,6 +40,9 @@ rate-limit (e.g. CrossRef).}
 applies to. Ignored when \code{throttle_capacity} is NULL.}
 
 \item{timeout_s}{per-request timeout (seconds)}
+
+\item{max_active}{maximum concurrent in-flight requests in production, or
+NULL to derive from \code{throttle_capacity} (when set) or \code{batch_size}.}
 }
 \value{
 a list of responses

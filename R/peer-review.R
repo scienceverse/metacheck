@@ -43,34 +43,37 @@ crossref_peer_reviews <- function(doi) {
                       reviewer = character(0), title = character(0), url = character(0))
   doi <- doi_clean(doi[[1]])
   if (is.na(doi) || !nzchar(doi)) return(empty)
-  # one request to Crossref: the response, or NULL when it could not be asked
-  ask <- function(url, ...) {
-    tryCatch({
-      .mc_request(url) |>
-        httr2::req_url_query(..., mailto = email()) |>
-        httr2::req_error(is_error = function(resp) FALSE) |>
-        httr2::req_retry(max_tries = 3) |>
-        httr2::req_perform()
-    }, error = function(e) NULL)
+  # build one Crossref GET request (performed in parallel below)
+  make_req <- function(url, ...) {
+    .mc_request(url) |>
+      httr2::req_url_query(..., mailto = email()) |>
+      httr2::req_error(is_error = function(resp) FALSE) |>
+      httr2::req_retry(max_tries = 3)
   }
   found <- function(resp) httr2::resp_body_json(resp)$message$items
 
   # Crossref's search for the reviews of an article tells capital letters
   # apart, and publishers write the article's DOI in their own way (as
   # "10.1098/RSOB.210098" for reviews on Web of Science, "10.7554/eLife.80984",
-  # "10.7717/peerj.1558"). So the reviews are asked for in two ways:
+  # "10.7717/peerj.1558"). So the reviews are asked for in two ways — sent
+  # concurrently in one parallel batch to halve wall-clock latency:
   # 1. the reviews of the DOI as given, in small letters and in capitals
-  forms <- unique(c(doi, tolower(doi), toupper(doi)))
-  resp <- ask("https://api.crossref.org/works",
-              filter = paste0("type:peer-review,relation.type:is-review-of,",
-                              paste0("relation.object:", forms, collapse = ",")),
-              rows = 100)
-  if (is.null(resp) || httr2::resp_status(resp) != 200) return(NULL)
-  items <- found(resp)
   # 2. the reviews the article's own record lists (capitals do not matter
   #    there), for a DOI written in yet another way; a record made in the
   #    last weeks can be missing from this list, so it does not replace 1.
-  art <- ask(paste0("https://api.crossref.org/works/", utils::URLencode(doi, reserved = TRUE)))
+  forms <- unique(c(doi, tolower(doi), toupper(doi)))
+  req_pr <- make_req("https://api.crossref.org/works",
+                     filter = paste0("type:peer-review,relation.type:is-review-of,",
+                                     paste0("relation.object:", forms, collapse = ",")),
+                     rows = 100)
+  req_art <- make_req(paste0("https://api.crossref.org/works/",
+                             utils::URLencode(doi, reserved = TRUE)))
+  pair <- tryCatch(.http_session_perform_parallel(list(req_pr, req_art), max_active = 2L),
+                   error = function(e) list(NULL, NULL))
+  resp <- pair[[1L]]
+  art <- pair[[2L]]
+  if (is.null(resp) || httr2::resp_status(resp) != 200) return(NULL)
+  items <- found(resp)
   art_ok <- !is.null(art) && httr2::resp_status(art) %in% c(200, 404)
   if (!art_ok && !length(items)) return(NULL)
   if (art_ok && httr2::resp_status(art) == 200) {
@@ -78,14 +81,22 @@ crossref_peer_reviews <- function(doi) {
     listed <- unique(tolower(unlist(lapply(listed, function(x) x$id))))
     have <- tolower(vapply(items, function(it) it$DOI %||% "", character(1)))
     listed <- setdiff(listed, have)
-    for (part in split(listed, ceiling(seq_along(listed) / 40))) {
-      more <- ask("https://api.crossref.org/works",
-                  filter = paste0("type:peer-review,", paste0("doi:", part, collapse = ",")), rows = 100)
-      if (is.null(more) || httr2::resp_status(more) != 200) {
-        if (!length(items)) return(NULL)
-        break
+    if (length(listed) > 0L) {
+      parts <- split(listed, ceiling(seq_along(listed) / 40))
+      more_reqs <- lapply(parts, function(part) {
+        make_req("https://api.crossref.org/works",
+                 filter = paste0("type:peer-review,", paste0("doi:", part, collapse = ",")),
+                 rows = 100)
+      })
+      more_resps <- tryCatch(.http_session_perform_parallel(more_reqs, max_active = 3L),
+                             error = function(e) vector("list", length(parts)))
+      for (more in more_resps) {
+        if (is.null(more) || httr2::resp_status(more) != 200) {
+          if (!length(items)) return(NULL)
+          break
+        }
+        items <- c(items, found(more))
       }
-      items <- c(items, found(more))
     }
   }
   if (!length(items)) return(empty)
@@ -138,13 +149,13 @@ crossref_peer_reviews <- function(doi) {
     hit <- .mc_request(paste0(base, "search")) |>
       httr2::req_url_query(query = paste0("DOI:", dQuote(doi, FALSE)), format = "json", resultType = "lite") |>
       httr2::req_error(is_error = function(resp) FALSE) |>
-      httr2::req_perform() |>
+      .http_session_perform() |>
       httr2::resp_body_json()
     r <- Filter(function(x) identical(tolower(x$doi %||% ""), tolower(doi)) && !is.null(x$pmcid), hit$resultList$result)
     if (!length(r)) return(NULL)
     txt <- .mc_request(paste0(base, r[[1]]$pmcid, "/fullTextXML")) |>
       httr2::req_error(is_error = function(resp) FALSE) |>
-      httr2::req_perform() |>
+      .http_session_perform() |>
       httr2::resp_body_string()
     # only an XML that prints reviews is read
     if (!grepl("<sub-article", txt, fixed = TRUE)) return(NULL)

@@ -104,7 +104,7 @@ Imports:
     jsonlite,
     xml2,
     curl,
-    httr2 (>= 1.1.0),
+    httr2 (>= 1.1.1),
     rvest,
     tidytext,
     statcheck,
