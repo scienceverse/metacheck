@@ -706,6 +706,53 @@ test_that(".docx_cite_author_year: citations by author and year become cross-ref
   expect_equal(.docx_cite_author_year(blocks, list(list(authors = list(), year = NA_character_))), blocks)
 })
 
+test_that(".docx_cite_author_year: a citation that crosses bold text or a link gives well-formed XML", {
+  refs <- .fallback_parse_reference_list(c(
+    "Long, B., & Konkle, T. (2017). A familiar-size Stroop effect. Cognition, 168, 234-242.",
+    "Silk, J. B. (2002). Using the F-word in primatology. Behaviour, 139, 421-446."))
+  xref <- function(rid, text) sprintf("<xref ref-type=\"bibr\" rid=\"%s\">%s</xref>", rid, text)
+  cite <- function(text) .docx_cite_author_year(list(.blk_p(text)), refs)[[1]]$text
+  well_formed <- function(text) {
+    expect_no_error(xml2::read_xml(paste0("<p>", text, "</p>")))
+  }
+  # the bracket is bold, the citation is not (umzsk_v1): the closing tag stays outside
+  out <- cite("limits<bold> (</bold>Long &amp; Konkle, 2017). More")
+  expect_equal(out, paste0("limits<bold> (</bold>", xref("r1", "Long &amp; Konkle, 2017"), "). More"))
+  # bold ends inside the citation (yvs2j_v1): closed before it, opened again inside
+  out <- cite("<bold>Scale (DBT-WCCL</bold>; Long &amp; Konkle, 2017)")
+  expect_equal(out, paste0("<bold>Scale (</bold>", xref("r1", "<bold>DBT-WCCL</bold>; Long &amp; Konkle, 2017"), ")"))
+  well_formed(out)
+  # a link begins inside the citation and ends after it (Paperpile, vgwqt_v2):
+  # closed at the citation's end, opened again after it
+  out <- cite("friends (e.g., <ext-link href=\"a\">Silk, 2002</ext-link>; but see <ext-link href=\"b\">Long &amp; Konkle, 2017)</ext-link> next")
+  expect_equal(out, paste0(
+    "friends (", xref("r2 r1", "e.g., <ext-link href=\"a\">Silk, 2002</ext-link>; but see <ext-link href=\"b\">Long &amp; Konkle, 2017</ext-link>"),
+    "<ext-link href=\"b\">)</ext-link> next"))
+  well_formed(out)
+  # brackets inside a link's address are not a citation
+  text <- "see <ext-link href=\"https://x.org/a_(Silk_2002)\">a page</ext-link>"
+  expect_equal(cite(text), text)
+})
+
+test_that("read - a .docx whose citation crosses bold text is read (six of 270 Word preprints were not)", {
+  r_ <- function(text, bold = FALSE) {
+    paste0("<w:r>", if (bold) "<w:rPr><w:b/></w:rPr>", "<w:t xml:space=\"preserve\">", text, "</w:t></w:r>")
+  }
+  p_ <- function(..., style = NULL) {
+    paste0("<w:p>", if (!is.null(style)) sprintf("<w:pPr><w:pStyle w:val=\"%s\"/></w:pPr>", style), ..., "</w:p>")
+  }
+  out <- synthetic_docx(paste0(
+    p_(r_("A Manuscript Without Fields"), style = "Title"),
+    p_(r_("Introduction"), style = "Heading1"),
+    p_(r_("The Stroop Checklist (SC", bold = TRUE), r_("; Long &amp; Konkle, 2017) was used.")),
+    p_(r_("References"), style = "Heading1"),
+    p_(r_("Long, B., &amp; Konkle, T. (2017). A familiar-size Stroop effect. Cognition, 168, 234-242."))
+  ))
+  p <- .docx_to_bibr12(out)
+  expect_equal(nrow(p$bib), 1)
+  expect_equal(sum(p$xref$xref_type == "bib"), 1)
+})
+
 test_that("read - a .docx without citation fields: references under the heading are parsed, citations found (#766, #767)", {
   p_ <- function(text, style = NULL) {
     paste0("<w:p>", if (!is.null(style)) sprintf("<w:pPr><w:pStyle w:val=\"%s\"/></w:pPr>", style),
