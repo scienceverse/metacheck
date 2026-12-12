@@ -253,6 +253,72 @@
   NA_character_
 }
 
+#' Whether an entry under the references heading looks like a reference
+#'
+#' A reference has a year (1600 to 2099), "n.d.", "in press" or
+#' "forthcoming", or a DOI; a figure or table caption, an appendix's or
+#' supplement's label, does not count even with a year in it. Used to end a
+#' reference list at its last such entry: what follows it under the same
+#' heading (figure captions, a table, the authors' statements) is not part
+#' of the list (`.blk_reference_list_end()`).
+#' @param text entries, as markup
+#' @returns one TRUE or FALSE per entry
+#' @noRd
+.blk_is_reference_entry <- function(text) {
+  plain <- .blk_plain(text)
+  caption <- grepl(paste0(
+    "^\\s*(fig(ure)?s?|figura|abbildung|figuur|gr[a\u00e1]fico|table|tabla|tabela|tableau|tabelle|tabel|",
+    "appendix|anhang|ap[e\u00e9]ndice|annexe?|supplementary|supplemental)\\b\\.?\\s*[A-Z0-9]"),
+    plain, ignore.case = TRUE, perl = TRUE)
+  signal <- grepl(paste0(
+    "(?<![0-9])(1[6-9]|20)[0-9]{2}[a-z]?(?![0-9])|\\bn\\.\\s?d\\.|\\bin press\\b|\\bforthcoming\\b|",
+    "\\b10\\.[0-9]{4,9}/"), plain, ignore.case = TRUE, perl = TRUE)
+  signal & !caption
+}
+
+#' Where a reference list ends
+#'
+#' At its last entry that looks like a reference
+#' (`.blk_is_reference_entry()`), and past it for each next entry that is
+#' shaped like a reference (`.blk_reference_shaped()`): software and web
+#' pages are often cited without a year (on 270 Word preprints, a numbered
+#' list ended in three such references).
+#' @param entries a list with one character vector of entries per block
+#' @returns the position in `entries`, or 0 when no entry looks like one
+#' @noRd
+.blk_reference_list_end <- function(entries) {
+  is_ref <- vapply(entries, \(e) length(e) > 0 && any(.blk_is_reference_entry(e)), logical(1))
+  if (!any(is_ref)) return(0L)
+  end <- max(which(is_ref))
+  while (end < length(entries)) {
+    e <- .blk_plain(entries[[end + 1L]])
+    e <- e[nzchar(trimws(e))]
+    if (!length(e) || !.blk_reference_shaped(e[1])) break
+    end <- end + 1L
+  }
+  end
+}
+
+#' Whether an entry without a year is shaped like a reference
+#'
+#' Its parts are separated by full stops inside the line ("Chang W, et al.
+#' shiny: Web Application Framework for R. R package documentation.
+#' Available from: ..."): two or more, or one with a part in brackets. A
+#' sentence of prose has its full stop at the end; a caption or a note
+#' ("Table 1.", "Note.") is not a reference.
+#' @param text one entry, as plain text
+#' @noRd
+.blk_reference_shaped <- function(text) {
+  label <- grepl(paste0(
+    "^\\s*(fig(ure)?s?|figura|abbildung|figuur|gr[a\u00e1]fico|table|tabla|tabela|tableau|tabelle|tabel|",
+    "appendix|anhang|ap[e\u00e9]ndice|annexe?|supplementary|supplemental|notes?|source)\\b"),
+    text, ignore.case = TRUE, perl = TRUE)
+  # full stops followed by more text, not those of initials ("J. B.") or "et al."
+  stops <- lengths(regmatches(text, gregexpr("(?<!\\b[[:upper:]])(?<!\\bal)\\.\\s+\\S", text, perl = TRUE)))
+  brackets <- grepl("\\([^)]+\\)|\\[[^]]+\\]", text, perl = TRUE)
+  !label & (stops >= 2 | (stops >= 1 & brackets))
+}
+
 #' Whether a line cannot be an article's title: a section's name, an article
 #' type, a table or figure caption, or a line of the journal's details
 #' @noRd
@@ -355,6 +421,7 @@
 
   # the abstract, keywords and references, by their headings ----
   keep <- rep(TRUE, length(blocks))
+  entries <- vector("list", length(blocks))
   i <- 1L
   while (i <= length(blocks)) {
     b <- blocks[[i]]
@@ -404,10 +471,26 @@
           character(0)
         }
         got <- c(got, more)
+        entries[[j]] <- more
         # what is not an entry (a figure or table placed after the list)
         # stays in the paper
         if (length(more) || kind != "references" || bj$type == "h") taken <- c(taken, j)
         j <- j + 1L
+      }
+      if (kind == "references" && j > i + 1L) {
+        # the list ends at its last entry that looks like a reference: what
+        # follows it under the heading (figure captions, a table, the
+        # authors' statements) is not a reference and stays in the paper.
+        # With a citation manager's references (`extra_refs`) and no such
+        # entry, nothing under the heading is a list: the manager's list
+        # was taken out of the body, and what is left is other text
+        under <- seq(i + 1L, j - 1L)
+        end <- .blk_reference_list_end(entries[under])
+        if (end > 0L || length(meta$extra_refs)) {
+          last <- if (end > 0L) under[end] else i
+          got <- unlist(entries[under[under <= last]]) %||% character(0)
+          taken <- taken[taken <= last]
+        }
       }
       if (kind == "abstract" && !length(abstract) && length(got)) {
         abstract <- got

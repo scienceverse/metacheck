@@ -230,6 +230,11 @@
       if (bj$type %in% c("p", "list")) at <- c(at, j)
       j <- j + 1L
     }
+    # the list ends at its last entry that looks like a reference: figure
+    # captions or the authors' statements after it are not references
+    # (`.blk_reference_list_end()`); with no such entry, all is kept as before
+    end <- .blk_reference_list_end(lapply(blocks[at], \(b) if (b$type == "list") unlist(b$items) else b$text))
+    if (end > 0L) at <- at[seq_len(end)]
     return(at)
   }
   integer(0)
