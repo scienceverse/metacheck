@@ -666,6 +666,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # the mean correlation between items, and each item's correlation with
     # the rest (.scale_reliability())
     scales_osd <- .osd_add_reliability(scales_osd, scale_input$previews)
+    # the occasions of one scale (the same items at waves, time points,
+    # rounds, ...) as one record that lists them (.osd_merge_occasions())
+    scales_osd <- .osd_merge_occasions(scales_osd)
     # files with many rating columns that are in no scale: items of a scale
     # that was not found (.scale_unassigned_items())
     if (have_previews)

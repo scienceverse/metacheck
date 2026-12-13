@@ -396,7 +396,9 @@
   num <- function(x) if (is.null(x) || !length(x) || is.na(x[[1]])) NULL else unname(x[[1]])
   scales <- list()
   groups <- list()
-  for (o in osd %||% list()) {
+  # (a scale measured on several occasions: one record per occasion, each
+  # with its own columns, all pointing to the scale's one record)
+  for (o in .osd_occasion_views(osd)) {
     d <- o$definition
     mc <- o[["_metacheck"]] %||% list()
     items <- vapply(d$items %||% list(), function(it) as.character(it$id %||% NA_character_), character(1))
@@ -432,7 +434,8 @@
         rule_p = num(mc$rule_p),
         rule_sources = mc$rule_sources,
         grim = .repo_metadata_grim(items, here, lik, mc$evidence),
-        .osd = o))
+        occasion = attr(o, "occasion"),
+        .osd = attr(o, "osd") %||% o))
     }
   }
   scales <- .repo_metadata_same_data(scales, cols)

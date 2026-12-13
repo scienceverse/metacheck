@@ -169,6 +169,7 @@
       `metacheck:abbreviation` = s[["abbreviation"]],
       `metacheck:nameSource` = s[["name_source"]],
       `metacheck:nameConfidence` = s[["confidence"]],
+      `metacheck:occasion` = s[["occasion"]],
       `metacheck:numberOfItems` = length(s[["items"]]),
       `metacheck:items` = if (any(!is.na(at))) .rocrate_ref(vars$ids[at[!is.na(at)]]),
       `metacheck:itemNames` = as.list(s[["items"]]),
