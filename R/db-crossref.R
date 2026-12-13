@@ -286,9 +286,11 @@ crossref_doi <- function(doi, select = c(
     # 5 or more DOIs are asked for together, up to 40 in one request
     # (/works?filter=doi:a,doi:b), which takes one request where the
     # single-record route takes 40. No DOI has a comma, which would split the
-    # filter: doi_valid_format() does not allow one.
+    # filter: doi_valid_format() does not allow one. Not when the score is
+    # wanted: Crossref gives 0 for a record of a request for several and 1 for
+    # a single record, so the value would depend on the number of DOIs.
     no_connection <- FALSE
-    if (length(todo) >= .CROSSREF_BATCH_MIN) {
+    if (length(todo) >= .CROSSREF_BATCH_MIN && !"score" %in% select) {
       api_select <- .crossref_api_select(select)
       select_q <- if (is.null(api_select)) "" else
         paste0("&select=", paste(api_select, collapse = ","))

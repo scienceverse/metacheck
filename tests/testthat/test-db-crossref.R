@@ -501,8 +501,8 @@ test_that("crossref_query leaves a missing title or journal out of the search (M
   fail <- match.arg(fail)
   calls <- new.env()
   calls$urls <- character(0)
-  record <- \(d) list(DOI = d, type = "journal-article", title = list(paste("Title of", d)),
-                      published = list(`date-parts` = list(list(2020))))
+  record <- \(d, score = 1L) list(DOI = d, type = "journal-article", title = list(paste("Title of", d)),
+                                  published = list(`date-parts` = list(list(2020))), score = score)
   query <- \(urls, ...) {
     calls$urls <- c(calls$urls, urls)
     lapply(urls, \(url) {
@@ -511,7 +511,7 @@ test_that("crossref_query leaves a missing title or journal out of the search (M
         if (fail == "http") return(httr2::response(400))
         asked <- sub("&rows=.*$", "", sub("^.*filter=", "", url))
         asked <- sub("^doi:", "", utils::URLdecode(strsplit(asked, ",", fixed = TRUE)[[1]]))
-        items <- lapply(intersect(tolower(asked), known), record)
+        items <- lapply(intersect(tolower(asked), known), record, score = 0)
         httr2::response_json(body = list(status = "ok", message = list(items = items)))
       } else {
         d <- tolower(utils::URLdecode(sub("\\?mailto=.*$", "", sub("^.*/works/", "", url))))
@@ -561,6 +561,13 @@ test_that("crossref_doi asks for 5 or more DOIs in one request", {
   obs <- crossref_doi(doi, c("DOI", "title", "error"))
   expect_match(cr$calls$urls[1], "&select=DOI,title", fixed = TRUE)
   expect_equal(names(obs), c("DOI", "title", "error"))
+
+  # the score differs between the two kinds of request: one request each
+  cr$calls$urls <- character(0)
+  obs <- crossref_doi(doi, c("DOI", "score"))
+  expect_equal(length(cr$calls$urls), 5)
+  expect_false(any(grepl("filter=", cr$calls$urls, fixed = TRUE)))
+  expect_identical(obs$score, c(1L, 1L, NA, 1L, 1L))
 })
 
 test_that("crossref_doi asks for at most 40 DOIs and 1800 bytes in one request", {
