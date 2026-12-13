@@ -80,7 +80,7 @@ test_that("codebook_check adds the reliability of each scale to its record", {
   osd <- Filter(function(o) "anx_1" %in% vapply(o$definition$items, function(it) it$id, ""),
                 mo$codebook_check$scales_osd)
   expect_length(osd, 1)
-  rel <- osd[[1]]$definition$metacheck$reliability
+  rel <- osd[[1]][["_metacheck"]]$reliability
   expect_equal(rel$n_items, 6)
   expect_equal(rel$alpha, round(metacheck:::.scale_reliability(X)$alpha, 3))
   expect_true(all(c("alpha_standardized", "omega_total", "mean_r", "item_rest_r") %in% names(rel)))
@@ -90,10 +90,10 @@ test_that(".osd_add_reliability gives a scale found in two data files the reliab
   X <- as.data.frame(items_with_reversed())
   Y <- as.data.frame(items_with_reversed(n = 200, seed = 9))
   osd <- list(list(definition = list(
-    items = lapply(paste0("i", 1:6), function(x) list(id = x)),
-    metacheck = list(source_files = list("a.csv", "b.sav")))))
+    items = lapply(paste0("i", 1:6), function(x) list(id = x))),
+    `_metacheck` = list(source_files = list("a.csv", "b.sav"))))
   out <- metacheck:::.osd_add_reliability(osd, list(a.csv = X, b.sav = Y))
-  mc <- out[[1]]$definition$metacheck
+  mc <- out[[1]][["_metacheck"]]
   # the first file's, as before, and each file's own
   expect_equal(mc$reliability$file, "a.csv")
   expect_equal(mc$reliability$alpha, round(metacheck:::.scale_reliability(X)$alpha, 3))
@@ -103,8 +103,8 @@ test_that(".osd_add_reliability gives a scale found in two data files the reliab
 
   # a scale in one file gets no list by file
   one <- metacheck:::.osd_add_reliability(osd, list(a.csv = X))
-  expect_null(one[[1]]$definition$metacheck$reliability_by_file)
-  expect_equal(one[[1]]$definition$metacheck$reliability$n_complete, 300)
+  expect_null(one[[1]][["_metacheck"]]$reliability_by_file)
+  expect_equal(one[[1]][["_metacheck"]]$reliability$n_complete, 300)
   # no file with the items: the record is left as is
   expect_identical(metacheck:::.osd_add_reliability(osd, list(c.csv = X)), osd)
 })

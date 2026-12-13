@@ -234,7 +234,9 @@
 # number of values, of missing values, mean and standard deviation in each
 # file (data_check's statistics, to 6 significant digits) are one record,
 # of the first file (of the first that has a name, when only some have
-# one), with the others' paths as `same_data`.
+# one), with the others' paths as `same_data`. Each record keeps the scale's
+# OpenScales record as `.osd` (the records of one scale in several files
+# share it), which the crate writes as a file of its own (.rocrate_scales()).
 # Also, by file path, the columns data_check judged rating answers that are
 # in no scale (.scale_unassigned_items(), from one column). `cols` and
 # `structure_df` are data_check's tables, `labels` codebook_check's.
@@ -253,7 +255,7 @@
   groups <- list()
   for (o in osd %||% list()) {
     d <- o$definition
-    mc <- d$metacheck %||% list()
+    mc <- o[["_metacheck"]] %||% list()
     items <- vapply(d$items %||% list(), function(it) as.character(it$id %||% NA_character_), character(1))
     items <- items[!is.na(items)]
     if (length(items) < 2) next
@@ -275,7 +277,7 @@
         items = items,
         reference_items = num(mc$reference$n_items),
         response = if (length(lik)) Filter(Negate(is.null), list(
-          points = num(lik$points), min = num(lik$min), max = num(lik$max), source = lik$source)),
+          points = num(lik$points), min = num(lik$min), max = num(lik$max), source = mc$response_source)),
         item_scoring = mc$item_scoring,
         reliability = if (length(r)) Filter(Negate(is.null), list(
           n_complete = num(r$n_complete), alpha = num(r$alpha),
@@ -286,7 +288,8 @@
         evidence = mc$evidence,
         rule_p = num(mc$rule_p),
         rule_sources = mc$rule_sources,
-        grim = .repo_metadata_grim(items, here, lik, mc$evidence)))
+        grim = .repo_metadata_grim(items, here, lik, mc$evidence),
+        .osd = o))
     }
   }
   scales <- .repo_metadata_same_data(scales, cols)
@@ -487,14 +490,16 @@
 .repo_metadata_write <- function(output_dir, name, url, files, variables, rows, licence,
                                  paper = NULL, funding = NULL, scales = list(),
                                  unassigned = list()) {
+  ids <- .repo_metadata_id(files$path)
   vars <- .rocrate_variables(variables)
-  sc <- .rocrate_scales(scales, unassigned, vars)
+  sc <- .rocrate_scales(scales, unassigned, vars, taken = ids)
   vars$entities <- sc$variables
   rows_of <- rows
   if (length(rows_of)) names(rows_of) <- .repo_metadata_id(names(rows_of))
+  # each scale's definition in the OpenScales format, as a file beside the crate
+  for (p in names(sc$osd_files)) .FAIR_repo_write_json(sc$osd_files[[p]], file.path(output_dir, p))
 
   ref <- .rocrate_ref
-  ids <- .repo_metadata_id(files$path)
   has <- function(x) !is.null(x) && !is.na(x) && nzchar(x)
   file_entities <- lapply(seq_len(nrow(files)), function(i) {
     c(Filter(Negate(is.null), list(
@@ -541,12 +546,12 @@
     license       = licence_field,
     funding       = pl$funding,
     url           = url,
-    hasPart       = ref(ids),
+    hasPart       = ref(c(ids, names(sc$osd_files))),
     variableMeasured = if (length(vars$ids)) ref(vars$ids),
     about         = c(study$about, ref(vapply(pl$credit, `[[`, character(1), "@id")))))
   crate <- list(
     `@context` = .rocrate_context(),
-    `@graph` = c(list(.rocrate_descriptor(), root), file_entities, vars$entities, sc$entities,
+    `@graph` = c(list(.rocrate_descriptor(), root), file_entities, sc$osd_entities, vars$entities, sc$entities,
                  pl$paper_entity, pl$grant, pl$funders, study$design, study$lifecycle,
                  pl$credit, pl$author_entities, pl$contacts, pl$reference_entities))
 
@@ -605,7 +610,12 @@
 #' labels as export machinery, such as PsychoPy's loop counters, are left
 #' out), and each item names its
 #' scale (`metacheck:inScale`). With `paper`, the checks then read the
-#' paper's text, which helps to name the scales.
+#' paper's text, which helps to name the scales. Each scale's definition is
+#' also written in the OpenScales format (OSD 1.1.0: its items, answer
+#' options and scoring, with metacheck's findings in `_metacheck`), as
+#' `openscales/<code>/<code>.osd` in `output_dir`. That file is part of the
+#' crate (`conformsTo` the OpenScales specification) and the scale points to
+#' it (`subjectOf`).
 #'
 #' The folder is read as [report_repository()] reads it: `repo_check`,
 #' `data_check` and `codebook_check` run on the folder (and on the unpacked

@@ -1895,17 +1895,41 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   res
 }
 
-# Response scale for a block of columns, letting the CODEBOOK LEAD:
-#   1. If the codebook gives value labels for the block's columns, take the
-#      numeric codes (excluding declared missings) as the range and the label
-#      strings as the anchor labels — ground truth.
-#   2. Otherwise fall back to the OBSERVED min/max/n_unique from data_check's
-#      column statistics, with no anchor labels (we do not know them).
-#   3. If neither yields a coherent integer-like scale, return NULL and the
-#      caller omits `likert_options` (no invention).
+# Response scale for a block of columns, letting the CODEBOOK LEAD, in the
+# shape of the OpenScales specification (OSD 1.1.0, section C2, "Named
+# Response Scales"): `points`, `min`, `max` (= min + points - 1) and
+# `labels`, one translation key per point ("likert_1" for the lowest), NULL
+# (null in the JSON) for a point without a label.
+#   1. If the codebook gives value labels for the block's columns, the range
+#      runs from the lowest to the highest code (declared missings left out)
+#      and each labelled code gets its label; points without a label are null
+#      and only their number is shown (`show_numbers = "labeled_only"`).
+#   2. Otherwise the OBSERVED min/max from data_check's column statistics,
+#      with every label null (we do not know them).
+#   3. If neither gives a whole-number range of at most 13 points, `options`
+#      is NULL and the caller writes no `likert_options`; `range` then holds
+#      the observed min and max, when known (for a `vas` item).
+# Returns list(options, text (label text by key, for the translations),
+# source ("codebook" or "observed"), range).
 .osd_likert_options <- function(cols, source_file, columns_df, labels_df) {
   key <- function(df) paste(df$source_file, df$column_name, sep = "\x01")
   want <- paste(source_file, cols, sep = "\x01")
+  # a range of whole numbers of at most 13 points, as rating scales have
+  likert_range <- function(lo, hi) is.finite(lo) && is.finite(hi) && hi > lo &&
+    lo == round(lo) && hi == round(hi) && (hi - lo) <= 12
+  options_of <- function(lo, hi, labelled = list()) {
+    points <- as.integer(hi - lo + 1L)
+    labels <- rep(list(NULL), points)
+    text <- character(0)
+    for (code in names(labelled)) {
+      k <- as.integer(code) - lo + 1L
+      labels[k] <- list(paste0("likert_", k))
+      text[paste0("likert_", k)] <- labelled[[code]]
+    }
+    opts <- list(points = points, min = lo, max = hi, labels = labels)
+    if (length(text) && length(text) < points) opts$show_numbers <- "labeled_only"
+    list(options = opts, text = text)
+  }
 
   # 1. Codebook value labels (per column); use the first column that has them,
   #    since a block shares one response scale.
@@ -1918,19 +1942,19 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
       if (is.na(i)) next
       vl <- .decode_value_labels(labels_df$value_labels[i])
       if (is.null(vl) || !length(vl)) next
-      codes <- suppressWarnings(as.integer(names(vl)))
+      codes <- suppressWarnings(as.numeric(names(vl)))
       miss  <- .decode_value_labels(labels_df$missing_values[i] %||% NA_character_)
       if (!is.null(miss)) {
         drop <- names(vl) %in% names(miss)
         codes <- codes[!drop]; vl <- vl[!drop]
       }
-      keep <- !is.na(codes)
+      keep <- !is.na(codes) & codes == round(codes) & !duplicated(codes)
       codes <- codes[keep]; vl <- vl[keep]
-      if (length(codes) >= 2)
-        return(Filter(Negate(is.null), list(
-          points = length(codes), min = min(codes), max = max(codes),
-          labels = unname(as.character(vl)),
-          order  = "ascending", source = "codebook")))
+      if (length(codes) >= 2 && likert_range(min(codes), max(codes))) {
+        o <- options_of(min(codes), max(codes),
+                        stats::setNames(as.list(as.character(vl)), codes))
+        return(list(options = o$options, text = o$text, source = "codebook"))
+      }
     }
   }
 
@@ -1943,33 +1967,41 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   #    minority of such columns and reflects the range the bulk of items share.
   #    `points` is the RANGE (max - min + 1), never n_unique (distinct observed
   #    values != response options for a score column).
+  range <- NULL
   if (!is.null(columns_df) && nrow(columns_df) > 0 &&
       all(c("source_file", "column_name", "min", "max") %in% names(columns_df))) {
     ck <- key(columns_df)
     idx <- which(ck %in% want)
     if (length(idx)) {
-      mn <- suppressWarnings(stats::median(columns_df$min[idx], na.rm = TRUE))
-      mx <- suppressWarnings(stats::median(columns_df$max[idx], na.rm = TRUE))
+      mn <- suppressWarnings(stats::median(as.numeric(columns_df$min[idx]), na.rm = TRUE))
+      mx <- suppressWarnings(stats::median(as.numeric(columns_df$max[idx]), na.rm = TRUE))
       # Only claim a scale when the median range is a small integer-like span
       # (a plausible rating scale). A score-dominated block whose median range
       # is wide emits NOTHING rather than a wrong likert_options.
-      if (is.finite(mn) && is.finite(mx) && mx > mn &&
-          mn == round(mn) && mx == round(mx) && (mx - mn) <= 12) {
-        return(list(points = as.integer(mx - mn + 1L),
-                    min = mn, max = mx, order = "ascending", source = "observed"))
+      if (likert_range(mn, mx)) {
+        o <- options_of(mn, mx)
+        return(list(options = o$options, text = character(0), source = "observed"))
       }
+      if (is.finite(mn) && is.finite(mx) && mx > mn) range <- c(min = mn, max = mx)
     }
   }
-  NULL
+  list(options = NULL, text = character(0), source = NULL, range = range)
 }
 
 # Express identified scales in the OpenScales OSD JSON structure, as faithfully
-# as the available evidence allows — one object per (file, scale-group). The
-# response scale lets the codebook lead (see .osd_likert_options); item wording
-# comes from the codebook labels and is placed in `translations` (with each
-# item's `text_key` pointing at it, per the spec) — absent when undocumented.
-# metacheck-specific facts (source file, provenance, confidence) live in a
-# namespaced `definition.metacheck` block so the spec objects stay clean.
+# as the available evidence allows — one object per (file, scale-group),
+# following the OSD specification 1.1.0 (github.com/stmueller/OpenScales,
+# documentation/SPECIFICATION.md; .osd_problems() checks a record against
+# its required fields). The response scale lets the codebook lead (see
+# .osd_likert_options). Every item has a `text_key` into `translations`,
+# under the language code `default` (the spec's code for a language that is
+# not known): the item wording from the codebook labels, else the column
+# name (listed in `_metacheck$item_text_from_column_name`), and the answer
+# labels. metacheck-specific facts (source file, provenance, confidence,
+# reliability) live in the top-level `_metacheck` block: the spec lets
+# converters add such keys, starting with `_`, and readers ignore them. The
+# code is the instrument's OpenScales code when it is a known one, else a
+# slug of its name or column prefix.
 #
 # Every named group yields an object; unnamed groups are returned too (for the
 # in-memory inventory / report) but carry `write = FALSE` so the file writer
@@ -2032,16 +2064,28 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     eff_source  <- if (named) r$scale_source else if (rating_like) "unnamed_block" else r$scale_source
     cp <- .osd_code_and_provenance(r$scale, r$prefix, eff_source, dict)
 
-    # Item wording -> translations; text_key points at the id when documented.
+    # Item wording -> translations; every item's text_key is its id. An item
+    # without wording gets its column name as its text.
     wording <- stats::setNames(vapply(cols, function(c) label_of(r$source_file, c),
                                       character(1)), cols)
-    translations_en <- as.list(wording[!is.na(wording) & nzchar(wording)])
+    documented <- !is.na(wording) & nzchar(wording)
+    translations_en <- as.list(wording[documented])
 
     lopts <- .osd_likert_options(cols, r$source_file, columns_df, labels_df)
+    lik <- lopts$options
+    # (an answer label's key must not be the id of an item)
+    clash <- intersect(names(lopts$text), cols)
+    if (length(clash)) {
+      new_key <- function(k) ifelse(k %in% names(lopts$text), paste0("answer_", k), k)
+      lik$labels <- lapply(lik$labels, function(k) if (is.null(k)) NULL else new_key(k))
+      names(lopts$text) <- new_key(names(lopts$text))
+    }
+    code <- if (length(cp$ref_code) == 1 && !is.na(cp$ref_code) && nzchar(cp$ref_code))
+      cp$ref_code else cp$code
 
     scale_info <- Filter(Negate(is.null), list(
       name         = if (named) r$scale else "",
-      code         = cp$code,
+      code         = code,
       abbreviation = r$prefix))
 
     # Reference instrument (OpenScales), when this scale is a known one. Gives
@@ -2059,24 +2103,27 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     # it to null, and the spec requires the key to be present. Single-bracket
     # assignment of list(NULL) keeps it, and jsonlite(null = "null") then
     # writes `"likert_options": null`.
-    definition["likert_options"] <- list(lopts)
+    definition["likert_options"] <- list(lik)
 
+    # The item type: likert with a response scale; else a visual analogue
+    # scale (vas) over the observed range; else a short entry. Reverse-keying
+    # is NOT written here: the spec declares it via signed weights in
+    # `scoring` (see below).
     definition$items <- lapply(seq_along(cols), function(k) {
-      it <- list(id = cols[k], text_key = cols[k])
-      if (!is.null(lopts)) it$type <- "likert"
-      # Reverse-keying is NOT written here. The spec declares it via signed
-      # weights in `scoring` (see below) and marks the per-item boolean
-      # deprecated, so a `reverse` field on the item would be silently ignored
-      # by a conformant reader. The link back to the reference instrument is
-      # metacheck's own information, so it lives under a namespaced key that
-      # other readers skip (spec section 1, unknown keys are ignored).
-      if (!is.null(ref_match)) {
-        j <- match(cols[k], ref_match$column_name)
-        if (!is.na(j) && !is.na(ref_match$ref_item_id[j]))
-          it$`metacheck:reference_item` <- unname(ref_match$ref_item_id[j])
+      it <- list(id = cols[k], type = if (!is.null(lik)) "likert" else
+        if (!is.null(lopts$range)) "vas" else "short", text_key = cols[k])
+      if (is.null(lik) && !is.null(lopts$range)) {
+        it$min <- unname(lopts$range[["min"]]); it$max <- unname(lopts$range[["max"]])
       }
       it
     })
+    # the item of the reference instrument each column matched (metacheck's
+    # own information, in _metacheck)
+    reference_items <- if (!is.null(ref_match)) {
+      j <- match(cols, ref_match$column_name)
+      m <- !is.na(j) & !is.na(ref_match$ref_item_id[j])
+      if (any(m)) stats::setNames(as.list(unname(ref_match$ref_item_id[j[m]])), cols[m])
+    }
 
     # ── dimensions + scoring (spec sections 7 and 9) ─────────────────────────
     # Reverse-keying belongs here, as a signed coding map: 1 = forward,
@@ -2166,10 +2213,11 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
         else NULL))
     } else NULL
 
-    # metacheck provenance extension (kept out of the spec's scale_info).
-    # source_files is always a list: one entry now, extended when the same scale
-    # is found in other data files (see .osd_dedup_by_source).
-    definition$metacheck <- Filter(Negate(is.null), list(
+    # metacheck provenance extension (kept out of the spec's objects, as the
+    # top-level `_metacheck`). source_files is always a list: one entry now,
+    # extended when the same scale is found in other data files (see
+    # .osd_dedup_by_source).
+    mc <- Filter(Negate(is.null), list(
       scale_source    = cp$source,
       provenance      = cp$provenance,
       confidence      = if (!is.na(r$confidence)) r$confidence else NULL,
@@ -2191,11 +2239,17 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
       # the sources that proposed them (.scale_groups_by_rule())
       rule_p          = if ("rule_p" %in% names(r) && !is.na(r$rule_p)) r$rule_p,
       rule_sources    = if ("rule_sources" %in% names(r) && !is.na(r$rule_sources) &&
-                            nzchar(r$rule_sources)) r$rule_sources))
+                            nzchar(r$rule_sources)) r$rule_sources,
+      # where the response scale came from: the codebook or the data
+      response_source = lopts$source,
+      reference_items = reference_items,
+      item_text_from_column_name = if (!all(documented)) as.list(cols[!documented])))
 
-    osd <- list(osd_version = "1.0", definition = definition)
-    if (length(translations_en))
-      osd$translations <- list(en = translations_en)
+    text <- c(as.list(stats::setNames(cols, cols)), translations_en, as.list(lopts$text))
+    text <- text[!duplicated(names(text), fromLast = TRUE)]
+    osd <- list(osd_version = "1.1.0", definition = definition,
+                translations = list(default = text))
+    osd[["_metacheck"]] <- mc
     # Marker for the writer: named scales AND unnamed-but-rating-like blocks
     # become files; other unnamed prefix groups stay report-only. A totals-only
     # block redundant with an exported item block is NOT written; an orphan total
@@ -2213,7 +2267,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     inferred    <- eff_source %in% c("self_generated", "unnamed_block", "column_names")
     too_small   <- inferred && n_items_block < .scale_min_items
     attr(osd, "write") <- ((named && !by_columns) || rating_like) && !redundant_total && !too_small
-    attr(osd, "code")  <- cp$code
+    attr(osd, "code")  <- code
     attr(osd, "orphan_total") <- orphan_total
     attr(osd, "scale") <- if (named) r$scale else NA_character_
     # Identity for cross-file de-duplication: the same instrument administered in
@@ -2221,7 +2275,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     # Key on scale name (or code) + the exact item set, so "same scale, different
     # file" collapses to one definition while "same name, different items" stays
     # separate.
-    attr(osd, "dedup_key") <- paste(tolower(cp$code),
+    attr(osd, "dedup_key") <- paste(tolower(code),
                                      paste(sort(cols), collapse = "\x01"),
                                      sep = "\x02")
     osd
@@ -2232,7 +2286,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 
 # Collapse OSD objects that describe the SAME scale seen in multiple source files
 # (identical dedup_key) into a single definition, recording every file it appears
-# in under definition$metacheck$source_files. The first occurrence is kept; later
+# in under _metacheck$source_files. The first occurrence is kept; later
 # duplicates only contribute their source file(s). Non-duplicate scales pass
 # through unchanged (source_files stays length 1).
 .osd_dedup_by_source <- function(osds) {
@@ -2243,10 +2297,10 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     o <- osds[[i]]; k <- keys[[i]]
     if (nzchar(k) && !is.null(seen[[k]])) {
       j <- seen[[k]]
-      mc <- kept[[j]]$definition$metacheck
+      mc <- kept[[j]][["_metacheck"]]
       mc$source_files <- as.list(unique(c(unlist(mc$source_files),
-                                          unlist(o$definition$metacheck$source_files))))
-      kept[[j]]$definition$metacheck <- mc
+                                          unlist(o[["_metacheck"]]$source_files))))
+      kept[[j]][["_metacheck"]] <- mc
       next
     }
     kept[[length(kept) + 1L]] <- o
@@ -2255,10 +2309,84 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   kept
 }
 
+# What in one scale record (an element of .scales_to_osd()) does not meet the
+# required parts of the OpenScales specification, OSD 1.1.0
+# (github.com/stmueller/OpenScales, documentation/SPECIFICATION.md): the
+# bundle's three keys, other top-level keys only when they start with "_";
+# scale_info's name and code; every item's id (unique), type and text_key;
+# every translation key an item or answer label uses present in each
+# language; likert_options' points, min, max (= min + points - 1) and one
+# label (a key or null) per point; scoring as an object whose blocks have a
+# known method; each dimension's id and name, the id a key of scoring.
+# Returns a character vector of problems, empty when there are none.
+.osd_problems <- function(osd) {
+  out <- character(0)
+  bad <- function(...) out <<- c(out, paste0(...))
+  str1 <- function(x) is.character(x) && length(x) == 1 && !is.na(x)
+  if (!is.list(osd)) return("the record is not a list")
+  if (!str1(osd$osd_version)) bad("osd_version is not a string")
+  other <- setdiff(names(osd), c("osd_version", "definition", "translations"))
+  if (length(other <- other[!startsWith(other, "_")]))
+    bad("top-level keys that do not start with _: ", paste(other, collapse = ", "))
+  d <- osd$definition
+  if (!is.list(d)) return(c(out, "definition is missing"))
+  tr <- osd$translations
+  if (!is.list(tr) || !length(tr) || is.null(names(tr)))
+    bad("translations is missing or not keyed by language")
+  si <- d$scale_info
+  if (!str1(si$name)) bad("scale_info$name is not a string")
+  if (!str1(si$code) || !nzchar(si$code)) bad("scale_info$code is missing")
+  types <- c("inst", "section", "likert", "vas", "grid", "multi", "multicheck", "short", "long")
+  items <- d$items
+  if (!is.list(items) || !length(items)) bad("there are no items")
+  keys <- character(0)
+  for (it in items) {
+    if (!str1(it$id)) bad("an item without an id")
+    if (!str1(it$type) || !it$type %in% types) bad("item ", it$id, ": type is missing or unknown")
+    if (!identical(it$type, "section")) {
+      if (!str1(it$text_key)) bad("item ", it$id, ": text_key is missing") else keys <- c(keys, it$text_key)
+    }
+  }
+  ids <- vapply(items, function(it) if (str1(it$id)) it$id else "", "")
+  if (anyDuplicated(ids)) bad("item ids are not unique")
+  lo <- d$likert_options
+  if (!is.null(lo)) {
+    whole <- function(x) is.numeric(x) && length(x) == 1 && !is.na(x) && x == round(x)
+    if (!whole(lo$points) || !whole(lo$min) || !whole(lo$max)) {
+      bad("likert_options: points, min and max must be whole numbers")
+    } else if (lo$max != lo$min + lo$points - 1) {
+      bad("likert_options: max is not min + points - 1")
+    }
+    if (!is.list(lo$labels) || length(lo$labels) != (lo$points %||% -1))
+      bad("likert_options: labels must have one entry per point")
+    lab <- unlist(Filter(Negate(is.null), lo$labels %||% list()))
+    if (!all(vapply(lo$labels %||% list(), function(x) is.null(x) || str1(x), TRUE)))
+      bad("likert_options: a label is neither a key nor null")
+    keys <- c(keys, lab)
+  } else if (any(vapply(items, function(it) identical(it$type, "likert") && is.null(it$likert_points), TRUE))) {
+    bad("likert items without likert_options")
+  }
+  for (lang in names(tr)) {
+    miss <- setdiff(keys, names(tr[[lang]]))
+    if (length(miss)) bad("translations$", lang, " lacks the keys ", paste(miss, collapse = ", "))
+  }
+  sc <- d$scoring
+  if (!is.list(sc) || (length(sc) && is.null(names(sc)))) bad("scoring is not an object")
+  methods <- c("mean_coded", "sum_coded", "sd", "weighted_sum", "weighted_mean",
+               "sum_correct", "max", "min")
+  for (k in names(sc)) if (!str1(sc[[k]]$method) || !sc[[k]]$method %in% methods)
+    bad("scoring$", k, ": method is missing or unknown")
+  for (dm in d$dimensions %||% list()) {
+    if (!str1(dm$id) || !str1(dm$name)) bad("a dimension without id or name")
+    else if (!dm$id %in% names(sc)) bad("dimension ", dm$id, " has no scoring block")
+  }
+  out
+}
+
 # Add the reliability of each scale's items (.scale_reliability()) to its
-# OpenScales record, as definition$metacheck$reliability, computed in the
+# OpenScales record, as _metacheck$reliability, computed in the
 # first data file the scale was found in (`file`), and, for a scale found in
-# more than one data file, as definition$metacheck$reliability_by_file: the
+# more than one data file, as _metacheck$reliability_by_file: the
 # reliability in each of them, by file (each data file has its own
 # respondents). Values are rounded to 3 decimals. A record whose files or
 # items are not in `previews` is left as is.
@@ -2266,14 +2394,14 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   if (!length(osds) || !length(previews)) return(osds)
   lapply(osds, function(o) {
     ids <- vapply(o$definition$items %||% list(), function(it) it$id %||% "", character(1))
-    files <- unlist(o$definition$metacheck$source_files)
+    files <- unlist(o[["_metacheck"]]$source_files)
     files <- unique(files[files %in% names(previews)])
     if (!length(files) || length(ids) < 2) return(o)
     by_file <- Filter(Negate(is.null), stats::setNames(lapply(files, function(f)
       .osd_reliability_in(previews[[f]], ids, f)), files))
     if (!length(by_file)) return(o)
-    o$definition$metacheck$reliability <- by_file[[1]]
-    if (length(by_file) > 1) o$definition$metacheck$reliability_by_file <- by_file
+    o[["_metacheck"]]$reliability <- by_file[[1]]
+    if (length(by_file) > 1) o[["_metacheck"]]$reliability_by_file <- by_file
     o
   })
 }

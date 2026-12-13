@@ -987,5 +987,66 @@ test_that("rating answers stored as text with their numbers are read as numbers"
   s <- mo$scales_osd[[1]]$definition
   expect_equal(vapply(s$items, `[[`, "", "id"), names(dat))
   expect_equal(s$likert_options[c("min", "max")], list(min = 1, max = 5))
-  expect_gt(s$metacheck$reliability$alpha, .8)
+  expect_gt(mo$scales_osd[[1]][["_metacheck"]]$reliability$alpha, .8)
+})
+
+test_that("the scale records meet the OpenScales specification", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  withr::local_seed(3)
+  n <- 80
+  f <- stats::rnorm(n)
+  lik <- function() pmin(5, pmax(1, round(3 + f + stats::rnorm(n, 0, .6))))
+  utils::write.csv(data.frame(id = 1:n, panas_1 = lik(), panas_2 = lik(), panas_3 = 6 - lik(),
+                              panas_4 = lik(), q_a1 = lik(), q_a2 = lik(), q_a3 = lik()),
+                   file.path(d, "x.csv"), row.names = FALSE)
+  writeLines(c("variable,label,values", "id,Participant,",
+               paste0("panas_", 1:4, ",", c("Interested", "Excited", "Upset", "Strong"),
+                      ",1 = Very slightly; 5 = Extremely")),
+             file.path(d, "codebook.csv"))
+  p <- test_paper("We measured affect with the Positive and Negative Affect Schedule (PANAS).")
+  osd <- cbc_run(d, paper = p, extract_scales = TRUE)$scales_osd
+  code <- vapply(osd, function(o) o$definition$scale_info$abbreviation, "")
+  expect_setequal(code, c("panas", "q_a"))
+  for (o in osd) expect_equal(.cbc$.osd_problems(o), character(0))
+
+  # the codebook's labels: one key per point, null without a label, the text
+  # in the translations (language "default"), the item wording there too
+  pa <- osd[[which(code == "panas")]]
+  lo <- pa$definition$likert_options
+  expect_equal(lo[c("points", "min", "max")], list(points = 5L, min = 1, max = 5))
+  expect_equal(lo$labels, list("likert_1", NULL, NULL, NULL, "likert_5"))
+  expect_equal(lo$show_numbers, "labeled_only")
+  tr <- pa$translations$default
+  expect_equal(unlist(tr[c("likert_1", "likert_5", "panas_3")]),
+               c(likert_1 = "Very slightly", likert_5 = "Extremely", panas_3 = "Upset"))
+  # metacheck's own information is in the top-level _metacheck block
+  expect_equal(pa$osd_version, "1.1.0")
+  expect_null(pa$definition$metacheck)
+  expect_equal(pa[["_metacheck"]]$response_source, "codebook")
+  expect_gt(pa[["_metacheck"]]$reliability$alpha, .7)
+
+  # without labels or wording: null labels, the column names as item text
+  qa <- osd[[which(code == "q_a")]]
+  expect_equal(qa$definition$likert_options$labels, rep(list(NULL), 5))
+  expect_equal(unlist(qa$translations$default), c(q_a1 = "q_a1", q_a2 = "q_a2", q_a3 = "q_a3"))
+  expect_equal(unlist(qa[["_metacheck"]]$item_text_from_column_name), c("q_a1", "q_a2", "q_a3"))
+  # null labels are written as null in the JSON
+  json <- jsonlite::toJSON(qa, auto_unbox = TRUE, null = "null")
+  expect_match(json, '"labels":[null,null,null,null,null]', fixed = TRUE)
+
+  # the check finds what the specification requires
+  old <- list(osd_version = "1.0", definition = list(
+    scale_info = list(name = "X", code = "X"),
+    likert_options = list(points = 2, min = 1, max = 5, labels = list("low", NULL, "high")),
+    items = list(list(id = "x1", text_key = "x1"), list(id = "x1", type = "likert", text_key = "x2")),
+    scoring = list(list(method = "average"))), metacheck = list())
+  probs <- .cbc$.osd_problems(old)
+  expect_true(any(grepl("translations is missing", probs)))
+  expect_true(any(grepl("top-level keys that do not start with _: metacheck", probs, fixed = TRUE)))
+  expect_true(any(grepl("type is missing", probs)))
+  expect_true(any(grepl("not unique", probs)))
+  expect_true(any(grepl("max is not min + points - 1", probs, fixed = TRUE)))
+  expect_true(any(grepl("one entry per point", probs)))
+  expect_true(any(grepl("scoring is not an object", probs)))
 })

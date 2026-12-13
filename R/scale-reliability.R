@@ -1,6 +1,6 @@
 # Reliability of the items of one scale
 #
-# Used by codebook_check for every scale it reports (definition$metacheck$
+# Used by codebook_check for every scale it reports (_metacheck$
 # reliability of the OpenScales record, see .osd_add_reliability()).
 
 #' Reliability of the items of one scale

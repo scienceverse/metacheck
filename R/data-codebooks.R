@@ -158,12 +158,13 @@ normalize_label <- function(x) {
 }
 
 # Mint the OSD `code` and provenance for one identified scale. The `code` is a
-# short, readable slug used as BOTH scale_info$code and the on-disk file name
-# (scales/<code>.osd): the scale NAME when it has one (PANAS ->
+# short, readable slug: the scale NAME when it has one (PANAS ->
 # "positive_and_negative_affect_schedule"), else the column prefix (unnamed block
-# -> "response"). Provenance is NOT encoded in the slug -- it is carried in the
+# -> "response"). .scales_to_osd() writes it as scale_info$code unless the
+# scale is a known OpenScales instrument (`ref_code`), whose own code is then
+# used. Provenance is NOT encoded in the slug -- it is carried in the
 # returned `source` (dictionary / manuscript / self_generated / unnamed_block),
-# which the .osd's metacheck block and the README record. Three levels of trust:
+# which the record's `_metacheck` block records. Three levels of trust:
 #   * dictionary     -- matched a known instrument (OpenScales / curated).
 #   * manuscript     -- a real instrument named in the paper.
 #   * self_generated -- an LLM-inferred construct label, NOT a named instrument.

@@ -95,8 +95,18 @@
 # metacheck:itemNames only. A scale also in copies of its data file links
 # to them as metacheck:sameDataIn; its items link to the variables of its
 # own file only.
-.rocrate_scales <- function(scales, unassigned, vars) {
+# Each scale's OpenScales record (`.osd` of a scale) is a file of the crate,
+# "openscales/<code>/<code>.osd" as the OpenScales specification lays its
+# scales out, under a folder of its own so that it cannot be taken for a
+# folder of the repository. The scale points to it (subjectOf) and the file
+# to the scales it defines (about); the records of one scale in several data
+# files are one file. A code already used, or whose path is one of `taken`
+# (the paths of the repository's files), gets "-2", "-3", ..., also as the
+# record's scale_info$code. Also returned: the File entities (`osd_entities`)
+# and, by path, the records to write (`osd_files`).
+.rocrate_scales <- function(scales, unassigned, vars, taken = character(0)) {
   entities <- list(); by_file <- list(); free <- list()
+  osd_files <- list(); osd_about <- list(); osd_seen <- list()
   variables <- vars$entities
   vname <- vapply(variables, function(v) as.character(v$name %||% NA_character_), character(1))
   key <- paste(vars$file, vname, sep = "\x01")
@@ -116,10 +126,34 @@
     g <- s[["grim"]]
     if (length(g)) names(g) <- c(items_whole = "itemsWhole", scoring = "scoring",
                                  score_step = "scoreStep", testable = "testable")[names(g)]
+    osd_id <- NULL
+    o <- s[[".osd"]]
+    if (is.list(o) && length(o)) {
+      seen <- which(vapply(osd_seen, identical, logical(1), o))
+      if (length(seen)) {
+        osd_id <- names(osd_files)[seen[1]]
+      } else {
+        code <- gsub("[^A-Za-z0-9_-]+", "_", as.character(o$definition$scale_info$code %||% ""))
+        if (!nzchar(code)) code <- "scale"
+        path <- function(cd) paste0("openscales/", cd, "/", cd, ".osd")
+        stem <- code
+        i <- 1L
+        while (path(code) %in% c(names(osd_files), taken)) {
+          i <- i + 1L
+          code <- paste0(stem, "-", i)
+        }
+        osd_seen[[length(osd_seen) + 1L]] <- o
+        o$definition$scale_info$code <- code
+        osd_id <- path(code)
+        osd_files[[osd_id]] <- o
+      }
+      osd_about[[osd_id]] <- c(osd_about[[osd_id]], id)
+    }
     entities[[k]] <- Filter(Negate(is.null), list(
       `@id` = id,
       `@type` = "metacheck:Scale",
       name = s[["name"]],
+      subjectOf = if (!is.null(osd_id)) list(`@id` = osd_id),
       `metacheck:sourceFile` = list(`@id` = fid),
       `metacheck:sameDataIn` = if (length(s[["same_data"]]))
         lapply(s[["same_data"]], function(f) list(`@id` = .repo_metadata_id(f))),
@@ -148,8 +182,20 @@
   }
   for (j in which(lengths(in_scale) > 0))
     variables[[j]][["metacheck:inScale"]] <- .rocrate_ref(unique(in_scale[[j]]))
-  list(entities = entities, variables = variables, by_file = by_file, free = free)
+  osd_entities <- lapply(names(osd_files), function(p) list(
+    `@id` = p,
+    `@type` = "File",
+    name = basename(p),
+    description = "The scale's definition in the OpenScales format (OSD 1.1.0).",
+    encodingFormat = "application/json",
+    conformsTo = list(`@id` = .rocrate_osd_spec),
+    about = .rocrate_ref(osd_about[[p]])))
+  list(entities = entities, variables = variables, by_file = by_file, free = free,
+       osd_entities = osd_entities, osd_files = osd_files)
 }
+
+# The OpenScales specification the scales' .osd files follow
+.rocrate_osd_spec <- "https://github.com/stmueller/OpenScales/blob/main/documentation/SPECIFICATION.md"
 
 # What a data table's File entity says of its rows and variables: `vars` as
 # .rocrate_variables() gives them, `rows_of` the number of rows of each

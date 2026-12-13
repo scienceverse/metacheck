@@ -597,12 +597,29 @@ test_that("the scales in the data files are described, with their items and rati
                   unname(vid[match(c("q_a", "q_b", "q_c"), vname)]))
   v <- graph[[which(id == vid[match("b2", vname)])]]
   expect_equal(v[["metacheck:inScale"]][[1]][["@id"]], sb[["@id"]])
+  # each scale's OpenScales record is a file beside the crate, openscales/<code>/<code>.osd,
+  # that meets the specification; the scale and the file point to each other
+  osd <- vapply(scales, function(s) s$subjectOf[["@id"]], "")
+  expect_true(all(grepl("^openscales/([^/]+)/\\1[.]osd$", osd)))
+  expect_true(all(file.exists(file.path(out, osd))))
+  for (k in seq_along(osd)) {
+    rec <- jsonlite::fromJSON(file.path(out, osd[k]), simplifyVector = FALSE)
+    expect_equal(.osd_problems(rec), character(0))
+    expect_equal(basename(dirname(osd[k])), rec$definition$scale_info$code)
+    fe <- graph[[which(id == osd[k])]]
+    expect_equal(fe[["@type"]], "File")
+    expect_match(fe$conformsTo[["@id"]], "OpenScales")
+    expect_equal(fe$about[[1]][["@id"]], scales[[k]][["@id"]])
+  }
+  expect_true(all(osd %in% vapply(graph[[which(id == "./")]]$hasPart, `[[`, "", "@id")))
 
   # without scales = TRUE (the default) no scale is looked for
-  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), paper = paper, quiet = TRUE),
+  out2 <- withr::local_tempdir()
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, out2, paper = paper, quiet = TRUE),
                               simplifyVector = FALSE)[["@graph"]]
   type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
   expect_false("metacheck:Scale" %in% type)
+  expect_false(dir.exists(file.path(out2, "openscales")))
   fx <- graph[[which(vapply(graph, `[[`, "", "@id") == "x.csv")]]
   expect_null(fx[["metacheck:scales"]])
   expect_null(fx[["metacheck:ratingColumnsNotInScale"]])
@@ -627,6 +644,27 @@ test_that("a scale found in two data files has the reliability in each", {
   n <- vapply(scales, function(s) s[["metacheck:reliability"]]$nComplete %||% NA_real_, 0)
   expect_equal(unname(n[match(c("study1.csv", "study2.csv"), file)]), c(80, 50))
   expect_true(all(vapply(scales, function(s) s[["metacheck:reliability"]]$alpha > .7, TRUE)))
+  # one scale in two files: one .osd file, about both
+  osd <- unique(vapply(scales, function(s) s$subjectOf[["@id"]], ""))
+  expect_length(osd, 1)
+  fe <- graph[[which(vapply(graph, `[[`, "", "@id") == osd)]]
+  expect_setequal(vapply(fe$about, `[[`, "", "@id"), vapply(scales, `[[`, "", "@id"))
+})
+
+test_that("an .osd file gets a code of its own when its path is taken", {
+  rec <- function(code, items) list(osd_version = "1.1.0",
+                                    definition = list(scale_info = list(name = code, code = code),
+                                                      items = lapply(items, function(i) list(id = i))))
+  vars <- list(entities = list(), ids = character(0), file = character(0))
+  scales <- list(list(file = "a.csv", items = c("x1", "x2"), .osd = rec("anx", c("x1", "x2"))),
+                 list(file = "b.csv", items = c("y1", "y2"), .osd = rec("anx", c("y1", "y2"))),
+                 list(file = "c.csv", items = c("z1", "z2"), .osd = rec("a b/c", c("z1", "z2"))))
+  got <- metacheck:::.rocrate_scales(scales, list(), vars, taken = "openscales/anx/anx.osd")
+  expect_equal(names(got$osd_files),
+               c("openscales/anx-2/anx-2.osd", "openscales/anx-3/anx-3.osd", "openscales/a_b_c/a_b_c.osd"))
+  expect_equal(vapply(got$osd_files, function(o) o$definition$scale_info$code, "", USE.NAMES = FALSE),
+               c("anx-2", "anx-3", "a_b_c"))
+  expect_equal(vapply(got$entities, function(e) e$subjectOf[["@id"]], ""), names(got$osd_files))
 })
 
 test_that("a scale in copies of one data file is described once", {

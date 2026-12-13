@@ -101,7 +101,12 @@ scale (\code{metacheck:ratingColumnsNotInScale}; columns codebook_check
 labels as export machinery, such as PsychoPy's loop counters, are left
 out), and each item names its
 scale (\code{metacheck:inScale}). With \code{paper}, the checks then read the
-paper's text, which helps to name the scales.
+paper's text, which helps to name the scales. Each scale's definition is
+also written in the OpenScales format (OSD 1.1.0: its items, answer
+options and scoring, with metacheck's findings in \verb{_metacheck}), as
+\verb{openscales/<code>/<code>.osd} in \code{output_dir}. That file is part of the
+crate (\code{conformsTo} the OpenScales specification) and the scale points to
+it (\code{subjectOf}).
 
 The folder is read as \code{\link[=report_repository]{report_repository()}} reads it: \code{repo_check},
 \code{data_check} and \code{codebook_check} run on the folder (and on the unpacked
