@@ -709,7 +709,7 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   paper$text$text <- new
 
   if (!"text_id" %in% names(tx)) return(paper)
-  for (tbl in c("url", "xref", "eq")) {
+  for (tbl in c("url", "xref", "eq", "stat")) {
     df <- paper[[tbl]]
     if (!is.data.frame(df) || !nrow(df) ||
         !all(c("text_id", "start", "end") %in% names(df))) next

@@ -321,7 +321,7 @@ extract_tests <- function(paper) {
     out <- dplyr::bind_rows(lapply(paper, extract_tests))
     return(if (nrow(out)) out else .empty_tests())
   }
-  eq <- paper$eq
+  eq <- if (is.data.frame(paper$stat) && nrow(paper$stat)) paper$stat else paper$eq
   if (is.null(eq) || !nrow(eq)) eq <- tryCatch(extract_eq(paper),
                                                error = function(e) NULL)
   if (is.null(eq) || !nrow(eq)) return(.empty_tests())
