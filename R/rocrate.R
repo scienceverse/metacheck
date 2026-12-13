@@ -125,9 +125,6 @@
              omega_total = "omegaTotal", mean_r = "meanInterItemCorrelation",
              alpha_as_stored = "alphaAsStored", item_rest_r = "itemRestCorrelation")
     if (length(rel)) names(rel) <- ren[names(rel)]
-    g <- s[["grim"]]
-    if (length(g)) names(g) <- c(items_whole = "itemsWhole", scoring = "scoring",
-                                 score_step = "scoreStep", testable = "testable")[names(g)]
     osd_id <- NULL
     o <- s[[".osd"]]
     if (is.list(o) && length(o)) {
@@ -181,7 +178,7 @@
       `metacheck:evidence` = if (length(s[["evidence"]])) s[["evidence"]],
       `metacheck:selectionProbability` = s[["rule_p"]],
       `metacheck:proposedBy` = s[["rule_sources"]],
-      `metacheck:grim` = g))
+      `metacheck:scoredAs` = s[["scored_as"]]))
   }
   for (f in names(unassigned)) {
     fid <- .repo_metadata_id(f)

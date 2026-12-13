@@ -371,7 +371,7 @@
 # name and where it came from, the instrument's code, the items, the answer
 # options, the reliability in that file, the reversed items, what the
 # scripts and stored score columns say, the selection rule's probability,
-# and what a GRIM test of the scale's scores needs (.repo_metadata_grim()).
+# and whether its items were summed or averaged (.repo_metadata_scoring()).
 # A data file stored twice (in two folders, or as .sav and .csv) gives the
 # same scale twice: records with the same items whose items have the same
 # number of values, of missing values, mean and standard deviation in each
@@ -405,7 +405,6 @@
     rel <- mc$reliability
     for (f in unique(unlist(mc$source_files))) {
       groups[[length(groups) + 1L]] <- list(source_file = f, columns = items)
-      here <- cols[cols$source_file %in% f, , drop = FALSE]
       r <- mc$reliability_by_file[[f]] %||% (if (!is.null(rel) && identical(rel$file, f)) rel)
       name <- d$scale_info$name
       lik <- d$likert_options
@@ -431,7 +430,7 @@
         evidence = mc$evidence,
         rule_p = num(mc$rule_p),
         rule_sources = mc$rule_sources,
-        grim = .repo_metadata_grim(items, here, lik, mc$evidence),
+        scored_as = .repo_metadata_scoring(mc$evidence),
         .osd = o))
     }
   }
@@ -482,17 +481,11 @@
   lapply(scales[!drop], function(s) { s$.source <- NULL; s })
 }
 
-# What a GRIM test (Brown & Heathers, 2017) of a scale's mean scores needs:
-# whether every item holds whole numbers (data_check's `whole`), how the
-# items were scored, by the scripts or a stored score column (mean or sum),
-# and from these the step of a person's score: 1 for a sum of whole
-# numbers, 1/k for the mean of k items. testable is "yes" when the items are
-# whole and the scoring is known, "no" when the items are not whole, and
-# "unknown" otherwise; how missing items were handled is not known, and a
-# score prorated over the items answered breaks the test.
-.repo_metadata_grim <- function(items, cols, lik, evidence) {
-  w <- cols$whole[match(items, cols$column_name)]
-  whole <- if (length(w) && all(!is.na(w))) all(as.logical(w)) else NA
+# How a scale's items were made into a score, by the scripts or a stored
+# score column (the evidence of the scale's record, without the statements
+# that only compute a reliability): "mean", "sum", "mean or sum" when both
+# are found, and NULL when neither is.
+.repo_metadata_scoring <- function(evidence) {
   how <- character(0)
   for (e in evidence %||% list()) {
     t <- tolower(paste(e$text %||% "", collapse = " "))
@@ -501,14 +494,7 @@
     else if (grepl("sum|total", t)) how <- c(how, "sum")
   }
   how <- unique(how)
-  scoring <- if (length(how) == 1) how else if (length(how) > 1) "mean or sum" else "unknown"
-  k <- length(items)
-  step <- if (isTRUE(whole) && scoring == "sum") 1 else if (isTRUE(whole) && scoring == "mean") 1 / k
-  Filter(Negate(is.null), list(
-    items_whole = if (!is.na(whole)) whole,
-    scoring = scoring,
-    score_step = if (!is.null(step)) round(step, 6),
-    testable = if (isFALSE(whole)) "no" else if (isTRUE(whole) && scoring %in% c("mean", "sum")) "yes" else "unknown"))
+  if (length(how) == 1) how else if (length(how) > 1) "mean or sum"
 }
 
 # Where each file of a repository folder (`paths`, from the top of the
@@ -789,9 +775,8 @@
 #' (1) or incorrect (0): `metacheck:itemScoring`), Cronbach's alpha and
 #' omega in that file, the items
 #' that are reversed, what the scripts and stored score columns say about
-#' how the items were scored, the selection rule's probability, and whether
-#' a GRIM test of its scores can be done (the items hold whole numbers and
-#' are summed or averaged). A scale found in copies of one data file (stored
+#' how the items were scored (and from these whether they were summed or
+#' averaged: `metacheck:scoredAs`), and the selection rule's probability. A scale found in copies of one data file (stored
 #' in two folders, or as .sav and .csv: its items have the same number of
 #' values, of missing values, mean and standard deviation in each) is
 #' described once, with the other files as `metacheck:sameDataIn`. Each
