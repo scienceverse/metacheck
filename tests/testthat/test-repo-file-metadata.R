@@ -582,8 +582,7 @@ test_that("the scales in the data files are described, with their items and rati
   expect_equal(vapply(sp[["metacheck:items"]], `[[`, "", "@id"), unname(vid[match(paste0("panas_", 1:4), vname)]))
   expect_gt(sp[["metacheck:reliability"]]$alpha, .7)
   expect_equal(unlist(sp[["metacheck:reversedItems"]]), "panas_3")
-  expect_equal(sp[["metacheck:grim"]]$testable, "yes")
-  expect_equal(sp[["metacheck:grim"]]$scoreStep, .25)
+  expect_equal(sp[["metacheck:scoredAs"]], "mean")
   expect_gte(sp[["metacheck:selectionProbability"]], .3)
   # an unnamed scale has no name and no instrument code; its stored score is evidence
   sb <- scales[[b]]
