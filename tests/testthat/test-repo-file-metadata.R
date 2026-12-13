@@ -667,6 +667,55 @@ test_that("an .osd file gets a code of its own when its path is taken", {
   expect_equal(vapply(got$entities, function(e) e$subjectOf[["@id"]], ""), names(got$osd_files))
 })
 
+test_that("an .osd file's path is neither a name Windows reserves nor one taken in another letter case", {
+  rec <- function(code, items) list(osd_version = "1.1.0",
+                                    definition = list(scale_info = list(name = code, code = code),
+                                                      items = lapply(items, function(i) list(id = i))))
+  vars <- list(entities = list(), ids = character(0), file = character(0))
+  scales <- list(list(file = "a.csv", items = c("x1", "x2"), .osd = rec("CON", c("x1", "x2"))),
+                 list(file = "b.csv", items = c("y1", "y2"), .osd = rec("com1", c("y1", "y2"))),
+                 list(file = "c.csv", items = c("z1", "z2"), .osd = rec("Anx", c("z1", "z2"))),
+                 list(file = "d.csv", items = c("w1", "w2"), .osd = rec("ANX", c("w1", "w2"))))
+  got <- metacheck:::.rocrate_scales(scales, list(), vars, taken = "openscales/anx/ANX.osd")
+  expect_equal(names(got$osd_files),
+               c("openscales/CON_/CON_.osd", "openscales/com1_/com1_.osd",
+                 "openscales/Anx-2/Anx-2.osd", "openscales/ANX-3/ANX-3.osd"))
+  # (a code that only begins with a reserved name is left as it is)
+  scales <- list(list(file = "a.csv", items = c("x1", "x2"), .osd = rec("console", c("x1", "x2"))))
+  expect_equal(names(metacheck:::.rocrate_scales(scales, list(), vars)$osd_files),
+               "openscales/console/console.osd")
+})
+
+test_that("a check that failed is named in the RO-Crate and in its parts, also when written from them", {
+  repo <- withr::local_tempdir()
+  file.copy(list.files(demofile("repo"), full.names = TRUE), repo, recursive = TRUE)
+  root <- function(path) Filter(function(e) identical(e[["@id"]], "./"),
+                                jsonlite::fromJSON(path, simplifyVector = FALSE)[["@graph"]])[[1]]
+  args <- list(repo_check = list(local_path = repo, local_only = TRUE),
+               data_check = list(local_only = TRUE, describe_only = TRUE),
+               codebook_check = list(local_only = TRUE))
+  results <- suppressMessages(report_module_run(test_paper(), names(args), args = args))
+  # checks that ran
+  expect_null(root(repo_file_metadata(repo, withr::local_tempdir(), results = results,
+                                      quiet = TRUE))[["metacheck:checksFailed"]])
+  # one that stopped with an error (report_module_run()'s result for it)
+  results$codebook_check$traffic_light <- "fail"
+  results$codebook_check$table <- NULL
+  parts <- file.path(withr::local_tempdir(), "parts.rds")
+  path <- repo_file_metadata(repo, withr::local_tempdir(), results = results, parts = parts, quiet = TRUE)
+  expect_equal(root(path)[["metacheck:checksFailed"]], list("codebook_check"))
+  cb <- metacheck:::.rocrate_part(metacheck:::.rocrate_parts_read(parts), "codebook_check")
+  expect_true(cb[[1]]$failed)
+  expect_equal(root(repo_file_metadata(output_dir = withr::local_tempdir(), parts = parts, checks = FALSE,
+                                       quiet = TRUE))[["metacheck:checksFailed"]], list("codebook_check"))
+  # checks that gave nothing at all (they ran out of time, say)
+  testthat::local_mocked_bindings(report_module_run = function(...) stop("reached elapsed time limit"))
+  parts <- file.path(withr::local_tempdir(), "parts.rds")
+  path <- repo_file_metadata(repo, withr::local_tempdir(), parts = parts, quiet = TRUE)
+  expect_equal(root(path)[["metacheck:checksFailed"]], list("codebook_check", "data_check", "repo_check"))
+  expect_true(metacheck:::.rocrate_part(metacheck:::.rocrate_parts_read(parts), "data_check")[[1]]$failed)
+})
+
 test_that("a scale in copies of one data file is described once", {
   repo <- withr::local_tempdir()
   set.seed(4)

@@ -198,17 +198,21 @@
 # licences it found, data_check's tables of the columns and of the files, and
 # codebook_check's table of labels and the scales it found (with `scales`).
 # Each is a list that begins with `root`, so that the parts of one folder are
-# found again.
+# found again, and has `failed` TRUE when the check failed (it gave no result,
+# or the result of a module that stopped with an error), so that a crate
+# does not take a failed check for one that found nothing.
 .repo_metadata_checked <- function(full, root, paper = NULL, scales = FALSE, deposit_files = NULL) {
   ops <- suppressMessages(.repo_metadata_run_checks(if (nzchar(root)) file.path(full, root) else full,
                                                     paper, scales, deposit_files))
+  failed <- function(check) is.null(ops[[check]]) || identical(ops[[check]]$traffic_light, "fail")
   list(repo_check = list(root = root, table = ops[["repo_check"]]$table,
-                         licence = ops[["repo_check"]]$repo_metadata$license),
+                         licence = ops[["repo_check"]]$repo_metadata$license,
+                         failed = failed("repo_check")),
        data_check = list(root = root, table = ops[["data_check"]]$table,
-                         structure = ops[["data_check"]]$structure),
+                         structure = ops[["data_check"]]$structure, failed = failed("data_check")),
        codebook_check = list(root = root, table = ops[["codebook_check"]]$table,
                              scales_osd = ops[["codebook_check"]]$scales_osd,
-                             scales = isTRUE(scales)))
+                             scales = isTRUE(scales), failed = failed("codebook_check")))
 }
 
 # The same, from checks that have already run on a paper (`results`, what
@@ -267,10 +271,14 @@
     cols <- cols[order(match(path, sort(unique(path))), seq_len(nrow(cols))), , drop = FALSE]
     rownames(cols) <- NULL
   }
-  list(repo_check = list(root = "", table = placed(results[["repo_check"]]$table), licence = licence),
-       data_check = list(root = "", table = cols, structure = structure_df),
+  # (a check that did not run at all did not fail)
+  failed <- function(check) identical(results[[check]]$traffic_light, "fail")
+  list(repo_check = list(root = "", table = placed(results[["repo_check"]]$table), licence = licence,
+                         failed = failed("repo_check")),
+       data_check = list(root = "", table = cols, structure = structure_df, failed = failed("data_check")),
        codebook_check = list(root = "", table = results[["codebook_check"]]$table,
-                             scales_osd = osd, scales = !is.null(osd)),
+                             scales_osd = osd, scales = !is.null(osd),
+                             failed = failed("codebook_check")),
        downloads = .repo_metadata_downloads(results))
 }
 
@@ -579,6 +587,8 @@
 # the paths and the address of each file's repository (`repo`), `ids` the
 # files' @ids.
 .repo_metadata_licence <- function(files, ids, licence = NULL) {
+  # (no licence known from elsewhere: NULL, which cannot be given names below)
+  licence <- licence %||% character(0)
   licence <- licence[!is.na(licence) & nzchar(licence)]
   key <- function(u) tolower(sub("/+$", "", sub("^https?://(www[.])?", "", u)))
   named <- if (length(names(licence))) nzchar(names(licence)) else rep(FALSE, length(licence))
@@ -625,11 +635,12 @@
 # NULL) is what was missing from the files downloaded: the crate then names
 # the repositories whose list of files is incomplete
 # (metacheck:repositoriesIncomplete) and the files that were not downloaded
-# (metacheck:filesNotDownloaded), each with the reason. Returns the path of
-# the file.
+# (metacheck:filesNotDownloaded), each with the reason. `failed` names the
+# checks that failed (metacheck:checksFailed), so that what they would have
+# described is not taken to be absent. Returns the path of the file.
 .repo_metadata_write <- function(output_dir, name, url, files, variables, rows, licence,
                                  paper = NULL, funding = NULL, scales = list(),
-                                 unassigned = list(), downloads = NULL) {
+                                 unassigned = list(), downloads = NULL, failed = character(0)) {
   ids <- .repo_metadata_id(files$path)
   vars <- .rocrate_variables(variables)
   sc <- .rocrate_scales(scales, unassigned, vars, taken = ids)
@@ -697,6 +708,7 @@
         name = downloads$missing$file_name[i],
         url = downloads$missing$repo_url[i],
         `metacheck:reason` = downloads$missing$reason[i])),
+    `metacheck:checksFailed` = if (length(failed)) as.list(sort(unique(failed))),
     variableMeasured = if (length(vars$ids)) ref(vars$ids),
     about         = c(study$about, ref(vapply(pl$credit, `[[`, character(1), "@id")))))
   crate <- list(
@@ -881,6 +893,11 @@
 #' The scales are found from the data itself, so a change to how they are
 #' found needs the checks, and the files, again.
 #'
+#' A check that failed (it stopped with an error, or ran out of time) is
+#' named in the description (`metacheck:checksFailed`), and the parts note
+#' it, so that what it would have described is not taken to be absent and
+#' the check can be run again on the files.
+#'
 #' @return the path of the file written, invisibly
 #' @seealso [repo_archive_pack()], [FAIR_repo()]
 #' @export
@@ -1055,7 +1072,10 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
                                paper = paper, funding = part("funding"),
                                scales = unlist(lapply(found, `[[`, "scales"), recursive = FALSE) %||% list(),
                                unassigned = unlist(lapply(found, `[[`, "unassigned"), recursive = FALSE) %||% list(),
-                               downloads = part("downloads"))
+                               downloads = part("downloads"),
+                               failed = Filter(function(check)
+                                 any(vapply(part(check) %||% list(), function(k) isTRUE(k$failed), logical(1))),
+                                 c("repo_check", "data_check", "codebook_check")))
   if (isTRUE(psychds)) {
     pd <- .repo_metadata_write_psychds(output_dir, parts$name,
                                        unlist(lapply(found, `[[`, "psychds"), recursive = FALSE) %||% list(),

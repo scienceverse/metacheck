@@ -1943,9 +1943,11 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
       vl <- .decode_value_labels(labels_df$value_labels[i])
       if (is.null(vl) || !length(vl)) next
       codes <- suppressWarnings(as.numeric(names(vl)))
-      miss  <- .decode_value_labels(labels_df$missing_values[i] %||% NA_character_)
-      if (!is.null(miss)) {
-        drop <- names(vl) %in% names(miss)
+      # the missing-value codes, written with reasons ({"99":"Refused"}) or
+      # as a bare list (["99"], a codebook's or SPSS's codes without labels)
+      miss  <- names(.FAIR_repo_decode_missing(labels_df$missing_values[i] %||% NA_character_))
+      if (length(miss)) {
+        drop <- names(vl) %in% miss | codes %in% suppressWarnings(as.numeric(miss))
         codes <- codes[!drop]; vl <- vl[!drop]
       }
       keep <- !is.na(codes) & codes == round(codes) & !duplicated(codes)

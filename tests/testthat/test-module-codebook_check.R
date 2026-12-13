@@ -1050,3 +1050,21 @@ test_that("the scale records meet the OpenScales specification", {
   expect_true(any(grepl("one entry per point", probs)))
   expect_true(any(grepl("scoring is not an object", probs)))
 })
+
+test_that("missing-value codes given as a bare list are not answer options", {
+  labels <- data.frame(source_file = "d.csv", column_name = c("q1", "q2"),
+                       value_labels = '{"1":"never","2":"sometimes","3":"often","99":"refused"}',
+                       missing_values = '["99"]')
+  got <- metacheck:::.osd_likert_options(c("q1", "q2"), "d.csv", NULL, labels)
+  expect_equal(got$source, "codebook")
+  expect_equal(got$options[c("points", "min", "max")], list(points = 3L, min = 1, max = 3))
+  expect_equal(unname(got$text), c("never", "sometimes", "often"))
+  # with reasons, as before
+  labels$missing_values <- '{"99":"Refused"}'
+  got <- metacheck:::.osd_likert_options(c("q1", "q2"), "d.csv", NULL, labels)
+  expect_equal(got$options$max, 3)
+  # a code written as 99.0 in the list is still 99
+  labels$missing_values <- '[99.0]'
+  got <- metacheck:::.osd_likert_options(c("q1", "q2"), "d.csv", NULL, labels)
+  expect_equal(got$options$max, 3)
+})

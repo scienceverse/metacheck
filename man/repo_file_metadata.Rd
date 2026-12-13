@@ -188,6 +188,11 @@ repo_file_metadata(output_dir = out, paper = newer_paper,
 
 The scales are found from the data itself, so a change to how they are
 found needs the checks, and the files, again.
+
+A check that failed (it stopped with an error, or ran out of time) is
+named in the description (\code{metacheck:checksFailed}), and the parts note
+it, so that what it would have described is not taken to be absent and
+the check can be run again on the files.
 }
 }
 \examples{

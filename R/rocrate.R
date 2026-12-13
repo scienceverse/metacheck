@@ -102,7 +102,9 @@
 # to the scales it defines (about); the records of one scale in several data
 # files are one file. A code already used, or whose path is one of `taken`
 # (the paths of the repository's files), gets "-2", "-3", ..., also as the
-# record's scale_info$code. Also returned: the File entities (`osd_entities`)
+# record's scale_info$code; codes are compared without regard to case, as
+# Windows and pCloud store "SWLS" and "swls" in one folder, and a name
+# Windows reserves for a device (con, nul, com1, ...) gets "_". Also returned: the File entities (`osd_entities`)
 # and, by path, the records to write (`osd_files`).
 .rocrate_scales <- function(scales, unassigned, vars, taken = character(0)) {
   entities <- list(); by_file <- list(); free <- list()
@@ -135,10 +137,16 @@
       } else {
         code <- gsub("[^A-Za-z0-9_-]+", "_", as.character(o$definition$scale_info$code %||% ""))
         if (!nzchar(code)) code <- "scale"
+        # a name Windows reserves for a device (CON, NUL, COM1, ...) cannot be
+        # a file or folder there, also with an extension: "con" becomes "con_"
+        if (grepl("^(con|prn|aux|nul|com[0-9]|lpt[0-9])$", code, ignore.case = TRUE))
+          code <- paste0(code, "_")
         path <- function(cd) paste0("openscales/", cd, "/", cd, ".osd")
         stem <- code
         i <- 1L
-        while (path(code) %in% c(names(osd_files), taken)) {
+        # compared without regard to case: on Windows and pCloud "SWLS" and
+        # "swls" are one folder, so the second would overwrite the first
+        while (tolower(path(code)) %in% tolower(c(names(osd_files), taken))) {
           i <- i + 1L
           code <- paste0(stem, "-", i)
         }
