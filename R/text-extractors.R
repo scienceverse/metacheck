@@ -136,6 +136,33 @@ extract_p_values <- function(paper) {
   place
 }
 
+# Split a table's contents (list of row character vectors) into a combined
+# header vector and remaining data rows, honouring bibr 12.6+/13.0 `header_rows`
+# when > 1. For header_rows = NA / 1L, returns row 1 and rows 2..N unchanged.
+.table_split_header <- function(content, header_rows = NA_integer_) {
+  if (!is.list(content) || length(content) < 2L) return(NULL)
+  h <- suppressWarnings(as.integer(header_rows[[1L]]))
+  if (is.na(h) || h < 1L) h <- 1L
+  if (h >= length(content)) h <- 1L
+  if (h == 1L) {
+    return(list(header = as.character(content[[1L]]), data = content[-1L]))
+  }
+  hdr_rows <- content[seq_len(h)]
+  ncols <- max(lengths(hdr_rows))
+  header <- vapply(seq_len(ncols), function(k) {
+    parts <- vapply(hdr_rows, function(r) {
+      if (k <= length(r) && !is.na(r[[k]])) trimws(as.character(r[[k]])) else ""
+    }, character(1))
+    parts <- parts[nzchar(parts)]
+    # drop consecutive duplicate spanned super-headers
+    if (length(parts) > 1L) {
+      parts <- parts[c(TRUE, parts[-1L] != parts[-length(parts)])]
+    }
+    paste(parts, collapse = " / ")
+  }, character(1))
+  list(header = header, data = content[seq.int(h + 1L, length(content))])
+}
+
 # The p-values in the cells of a paper's tables (#736): a p-value written
 # out ("p = .03"), found with `pattern`, and the value in a column whose
 # header names a p-value (typed "p" by .stat_family(), as the table reader of
@@ -152,14 +179,17 @@ extract_p_values <- function(paper) {
   number <- paste0("(?:0?\\.\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]\\s*-\\s*\\d+|[x\u00d7]\\s*10\\s*\\^?\\s*-\\s*\\d+)|",
                    "(?i:n\\.?s\\.?))")
   cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
+  has_hr <- "header_rows" %in% names(tb)
   out <- list()
   for (i in seq_len(nrow(tb))) {
     ct <- tb$contents[[i]]
     if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
-    header <- sub("^.* / ", "", ct[[1]])
+    split_tbl <- .table_split_header(ct, if (has_hr) tb$header_rows[[i]] else NA_integer_)
+    if (is.null(split_tbl)) next
+    header <- sub("^.* / ", "", split_tbl$header)
     p_col <- which(.stat_family(header) %in% "p")
     found <- character(0)
-    for (row in ct[-1]) {
+    for (row in split_tbl$data) {
       for (k in seq_along(row)) {
         cell <- trimws(row[[k]] %NA% "")
         if (!nzchar(cell)) next

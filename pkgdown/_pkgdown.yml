@@ -76,6 +76,7 @@ reference:
   - '`paper_id`'
   - '`paper_write`'
   - '`paper_validate`'
+  - '`extraction_quality`'
 - title: Paper Database Corpora
   desc: ~
   contents:

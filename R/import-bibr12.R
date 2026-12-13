@@ -211,6 +211,15 @@
   isTRUE(grepl("^1[23]\\.", paper$info$schema_version[1]))
 }
 
+#' Is this a paper in bibr export schema 13.x form?
+#'
+#' @param paper a paper object
+#' @returns logical
+#' @noRd
+.is_bibr13 <- function(paper) {
+  isTRUE(grepl("^13\\.", paper$info$schema_version[1]))
+}
+
 #' The paper_ids of the papers in bibr export schema 12.x form
 #'
 #' @param paper a paper or paperlist
