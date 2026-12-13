@@ -230,12 +230,31 @@
   if (!is.data.frame(links) || !nrow(links) || !all(c("href", "text_id") %in% names(links))) {
     return(data.frame())
   }
+  if (!"paper_id" %in% names(links)) links$paper_id <- paper_id(paper)[[1L]]
+  # bibr 12.5+/13.0 records links printed inside table cells with text_id = NA
+  # and table_id set; resolve them to their table's caption text_id so they are
+  # kept rather than silently dropped.
+  if ("table_id" %in% names(links) && any(is.na(links$text_id) & !is.na(links$table_id))) {
+    tbls <- tryCatch(paper_table(paper, "table", c("paper_id", "table_id", "text_id")),
+                     error = \(e) data.frame())
+    if (is.data.frame(tbls) && nrow(tbls) &&
+        all(c("paper_id", "table_id", "text_id") %in% names(tbls))) {
+      tkey <- paste(tbls$paper_id, tbls$table_id, sep = "\u001f")
+      lkey <- paste(links$paper_id, links$table_id, sep = "\u001f")
+      fill <- is.na(links$text_id) & !is.na(links$table_id)
+      m <- match(lkey[fill], tkey)
+      resolved <- tbls$text_id[m]
+      ok_res <- !is.na(resolved)
+      if (any(ok_res)) {
+        links$text_id[which(fill)[ok_res]] <- resolved[ok_res]
+      }
+    }
+  }
   links <- links[!is.na(links$href) & !is.na(links$text_id), , drop = FALSE]
   if (!nrow(links)) return(data.frame())
   if (!"link_text" %in% names(links)) links$link_text <- NA_character_
   if (!"start" %in% names(links)) links$start <- NA_integer_
   if (!"end" %in% names(links)) links$end <- NA_integer_
-  if (!"paper_id" %in% names(links)) links$paper_id <- paper_id(paper)[[1L]]
 
   urls <- mapply(.all_urls_link_target, links$href, links$link_text,
                  SIMPLIFY = TRUE, USE.NAMES = FALSE)

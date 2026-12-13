@@ -16,7 +16,10 @@ convert_bibr(
   poll_interval = 2,
   timeout = 600,
   max_retries = 5,
-  max_retry_wait = 120
+  max_retry_wait = 120,
+  include_region_meta = NULL,
+  enrich_references = NULL,
+  ocr_mode = NULL
 )
 }
 \arguments{
@@ -64,6 +67,18 @@ and \code{"selfhosted"} backends (default 5)}
 \item{max_retry_wait}{Maximum seconds to wait on a single HTTP 429
 \code{Retry-After} delay for the \code{"bibr"} and \code{"selfhosted"}
 backends (default 120)}
+
+\item{include_region_meta}{Optional logical for \code{"bibr"} and
+\code{"selfhosted"} backends: whether to request bounding-box region
+metadata in the export (default \code{NULL}, server default)}
+
+\item{enrich_references}{Optional logical for \code{"bibr"} and
+\code{"selfhosted"} backends: whether to run reference enrichment
+(default \code{NULL}, server default)}
+
+\item{ocr_mode}{Optional character string for \code{"bibr"} and
+\code{"selfhosted"} backends selecting the OCR mode (e.g. \code{"auto"},
+\code{"force"}, \code{"off"}; default \code{NULL}, server default)}
 }
 \value{
 Path(s) to the saved JSON file(s)
