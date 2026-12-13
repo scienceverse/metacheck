@@ -97,3 +97,14 @@ test_that(".dv_careless_block names a respondent without an id by the row number
   by_resp <- .dv_careless_by_respondent(obs)
   expect_setequal(by_resp$respondent, c("row 5", "row 6", "row 9"))
 })
+
+test_that(".longstring gives careless::longstring's runs, also with missing answers", {
+  skip_if_not_installed("careless")
+  set.seed(3)
+  for (k in c(1, 2, 5, 25)) {
+    m <- as.data.frame(matrix(sample(c(1:3, NA), 500 * k, TRUE, prob = c(.4, .3, .2, .1)), ncol = k))
+    expect_equal(.longstring(m), as.integer(careless::longstring(m)))
+  }
+  expect_equal(.longstring(data.frame(a = c(1, NA, NA), b = c(1, NA, 2), c = c(1, 2, 2))), c(3L, 1L, 2L))
+  expect_equal(.longstring(data.frame(a = numeric(0), b = numeric(0))), integer(0))
+})

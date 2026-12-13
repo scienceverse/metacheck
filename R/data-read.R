@@ -594,13 +594,21 @@ txt_classify_content <- function(path) {
   if (length(path) != 1 || is.na(path) || !grepl("\\.xls$", path, ignore.case = TRUE) ||
       !file.exists(path) || !requireNamespace("callr", quietly = TRUE)) return(TRUE)
   key <- paste(normalizePath(path, winslash = "/", mustWork = FALSE), file.mtime(path))
-  if (exists(key, envir = .xls_readable_cache, inherits = FALSE))
-    return(get(key, envir = .xls_readable_cache, inherits = FALSE))
-  ok <- tryCatch(isTRUE(callr::r(function(p) {
+  if (exists(key, envir = .xls_readable_cache, inherits = FALSE)) {
+    ok <- get(key, envir = .xls_readable_cache, inherits = FALSE)
+    if (inherits(ok, "metacheck_out_of_memory")) stop(ok)
+    return(ok)
+  }
+  # (stopped before the computer runs out of memory, see .run_memory_guarded():
+  # the reader holds the whole file even for 10 rows; that error is passed on)
+  ok <- tryCatch(isTRUE(.run_memory_guarded(function(p) {
     for (sh in readxl::excel_sheets(p)) readxl::read_excel(p, sheet = sh, n_max = 10)
     TRUE
-  }, args = list(p = path), timeout = 120)), error = function(e) FALSE)
+  }, list(p = path), what = basename(path))),
+  error = function(e) if (inherits(e, "metacheck_out_of_memory")) e else FALSE)
+  # (stopped for memory: remembered, so that it is not read again this session)
   assign(key, ok, envir = .xls_readable_cache)
+  if (inherits(ok, "metacheck_out_of_memory")) stop(ok)
   ok
 }
 
@@ -615,14 +623,25 @@ txt_classify_content <- function(path) {
 # and every other cell as written. Any other file, a file that cannot be
 # opened as a zip, or a session without the zip package gives the path as it
 # is. Remembered per file for the session.
+#
+# A file with a sheet whose XML is larger than .xlsx_max_sheet_bytes() is
+# split into copies with blocks of that sheet's rows (.xlsx_split_sheets(),
+# which leaves out the same cells): the path is that of the first copy, which
+# readxl opens as the file, and attribute "split" gives the copies, which
+# .read_excel_safe() reads. A file that cannot be split is read as before.
 .xlsx_safe_cache <- new.env(parent = emptyenv())
 .xlsx_safe_path <- function(path) {
   if (length(path) != 1 || is.na(path) || !grepl("\\.xlsx$", path, ignore.case = TRUE) ||
       !file.exists(path)) return(path)
-  key <- paste(normalizePath(path, winslash = "/", mustWork = FALSE), file.mtime(path))
+  key <- paste(normalizePath(path, winslash = "/", mustWork = FALSE), file.mtime(path),
+               .xlsx_max_sheet_bytes())
   if (exists(key, envir = .xlsx_safe_cache, inherits = FALSE))
     return(get(key, envir = .xlsx_safe_cache, inherits = FALSE))
-  out <- tryCatch(.xlsx_without_empty_text_cells(path), error = function(e) path)
+  out <- tryCatch({
+    split <- .xlsx_split_sheets(path)
+    if (is.null(split)) .xlsx_without_empty_text_cells(path)
+    else structure(split$files[1], split = split)
+  }, error = function(e) tryCatch(.xlsx_without_empty_text_cells(path), error = function(e) path))
   assign(key, out, envir = .xlsx_safe_cache)
   out
 }
@@ -718,6 +737,19 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
 
 .data_read_head_impl <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
+  # a large file is read in a separate process that is stopped before the
+  # computer runs out of memory (.run_memory_guarded())
+  if (.memory_guard_needed(path)) return(tryCatch(
+    .run_memory_guarded(function(path, n_rows, sheet) metacheck::data_read_head(path, n_rows, sheet),
+                        list(path = path, n_rows = n_rows, sheet = sheet),
+                        what = basename(path), metacheck = TRUE),
+    metacheck_out_of_memory = function(e) {
+      .warn_out_of_memory(e)   # reported by data_check
+      NULL
+    }, error = function(e) {
+      warning("Could not read ", basename(path), ": ", conditionMessage(e))
+      NULL
+    }))
   tryCatch({
     df <- switch(ext,
       csv = , txt = , tsv = , dat = , tab = , table = {
@@ -765,9 +797,9 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         if (!requireNamespace("readxl", quietly = TRUE))
           stop("The 'readxl' package is required to read Excel files.")
         if (!.xls_readable(path)) return(NULL)   # crashes the reader (see .xls_readable())
-        # (.xlsx_safe_path(): without the cells that crash readxl)
-        .read_sheet_head(readxl::read_excel, .xlsx_safe_path(path), n_rows,
-                         sheet, text_types = "text")
+        # (.read_excel_safe(): without the cells that crash readxl, and a
+        # sheet too large to read whole read in blocks of rows)
+        .read_sheet_head(.read_excel_safe, path, n_rows, sheet, text_types = "text")
       },
       ods = , fods = {
         # OpenDocument spreadsheet -- LibreOffice/OpenOffice's native format, and
@@ -781,7 +813,8 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         # reachable through the same optional-dependency policy but is far more
         # commonly installed; returning NULL here keeps .ods degradation soft.)
         if (!requireNamespace("readODS", quietly = TRUE)) return(NULL)
-        .read_sheet_head(readODS::read_ods, path, n_rows, sheet, text_types = NA)
+        # (.read_ods_safe(): a file too large to read whole read in blocks)
+        .read_sheet_head(.read_ods_safe, path, n_rows, sheet, text_types = NA)
       },
       sav = , dta = , sas7bdat = , por = {
         if (!requireNamespace("haven", quietly = TRUE))
@@ -843,6 +876,9 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     # only on a whole file: the first rows alone cannot show a column is empty
     if (is.data.frame(df) && !is.finite(n_rows)) df <- .drop_trailing_blank_cols(df)
     df
+  }, metacheck_out_of_memory = function(e) {
+    .warn_out_of_memory(e)   # reported by data_check (see .run_memory_guarded())
+    NULL
   }, error = function(e) {
     if (grepl("time limit", conditionMessage(e), ignore.case = TRUE)) stop(e)
     warning("Could not read ", basename(path), ": ", conditionMessage(e))
@@ -882,6 +918,8 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
            read(path, sheet = sheet, col_names = FALSE, n_max = .header_scan_rows,
                 col_types = text_types, .name_repair = "minimal")))),
          error = function(e) NULL)
+  # kept, so that data_validate's check of the header does not read them again
+  if (!is.null(raw)) .file_scan_put(path, sheet, raw)
   if (is.null(raw) || nrow(raw) < 2) return(df)
   raw_rows <- lapply(seq_len(nrow(raw)),
                      function(i) as.character(raw[i, , drop = TRUE]))
@@ -1050,9 +1088,13 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
   tryCatch(
     if (ext %in% c("xlsx", "xls")) {
-      if (.xls_readable(path)) readxl::excel_sheets(path)
+      if (.xls_readable(path)) .excel_sheets_safe(path)
     } else if (ext %in% c("ods", "fods") && requireNamespace("readODS", quietly = TRUE)) {
-      readODS::list_ods_sheets(path)
+      .ods_sheets_safe(path)
+    },
+    metacheck_out_of_memory = function(e) {
+      .warn_out_of_memory(e)
+      NULL
     },
     error = function(e) NULL)
 }
@@ -1109,10 +1151,16 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     sep = "\n"),
     deparse(path), if (is.finite(nmax)) nmax else "Inf", deparse(out_rds))
 
+  # in a separate process that is stopped before the computer runs out of
+  # memory (.run_memory_guarded()), whatever the file's size: restoring a
+  # workspace can crash R. (It was given 60 seconds, after which the file
+  # counted as unreadable.)
   tryCatch(
-    processx::run(rscript_path(), args = c("-e", script),
-                  error_on_status = FALSE, timeout = 60),
-    error = function(e) NULL)
+    .run_memory_guarded(function(script) {
+      eval(parse(text = script), envir = new.env())
+      TRUE
+    }, list(script = script), what = basename(path)),
+    error = function(e) if (inherits(e, "metacheck_out_of_memory")) stop(e))
 
   if (!file.exists(out_rds)) return(NULL)
   # The table as a plain data frame (see .plain_table()): as.data.frame() in

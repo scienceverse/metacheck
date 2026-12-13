@@ -321,12 +321,26 @@ test_that("plain_json keeps data-frame list-columns (e.g. keywords) as JSON arra
   expect_null(parsed[[4]]$keywords)
 })
 
-test_that("endpoints/paper.R excludes opt-in bibr modules from DEFAULT_MODULES and registers plain_json_serializer", {
+test_that("endpoints/paper.R uses the default modules of report() and registers plain_json_serializer", {
   paper_ep <- testthat::test_path("..", "..", "inst", "plumber", "endpoints", "paper.R")
   skip_if_not(file.exists(paper_ep), "endpoints/paper.R not in installed package")
   lines <- readLines(paper_ep, warn = FALSE)
   txt <- paste(lines, collapse = "\n")
   expect_match(txt, "pr_set_serializer\\(pr,\\s*plain_json_serializer\\(\\)\\)", perl = TRUE)
-  expect_match(txt, 'OPT_IN_MODULES\\s*<-\\s*c\\("author_check",\\s*"license_check",\\s*"figure_table_refs"\\)', perl = TRUE)
-  expect_match(txt, "DEFAULT_MODULES\\s*<-\\s*setdiff\\(AVAILABLE_MODULES,\\s*OPT_IN_MODULES\\)", perl = TRUE)
+  expect_match(txt, "DEFAULT_MODULES\\s*<-\\s*eval\\(formals\\(metacheck::report\\)\\$modules\\)", perl = TRUE)
+
+  # the parts that set the defaults, run on their own: the defaults are those
+  # of report(), the modules not among them are not, and "all" is every module
+  env <- new.env()
+  env$AVAILABLE_MODULES <- tools::file_path_sans_ext(list.files(system.file("modules", package = "metacheck"), "\\.R$"))
+  start <- grep("^DEFAULT_MODULES <-", lines)
+  parse_start <- grep("^\\.parse_modules <- function", lines)
+  parse_end <- parse_start - 1 + match("}", lines[parse_start:length(lines)])
+  eval(parse(text = c(lines[start], lines[parse_start:parse_end])), envir = env)
+  expect_equal(env$.parse_modules(NULL), eval(formals(report)$modules))
+  expect_equal(env$.parse_modules(""), eval(formals(report)$modules))
+  expect_false(any(c("author_check", "license_check", "figure_table_refs", "tortured_phrases") %in% env$.parse_modules(NULL)))
+  expect_equal(env$.parse_modules("all"), env$AVAILABLE_MODULES)
+  expect_equal(env$.parse_modules("ALL"), env$AVAILABLE_MODULES)
+  expect_equal(env$.parse_modules("power, tortured_phrases"), c("power", "tortured_phrases"))
 })

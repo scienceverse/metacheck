@@ -655,7 +655,11 @@ repro_defined_vars <- function(code_text_list) {
     exprs <- tryCatch(parse(text = code_text, keep.source = FALSE), error = function(e) NULL)
     unlist(lapply(Filter(is.call, as.list(exprs)), walk), use.names = FALSE)
   }
-  unique(tolower(basename(gsub("\\\\", "/", found %||% character(0)))))
+  found <- found %||% character(0)
+  # text that is not valid UTF-8 (escapes turned into bytes by parse()) names no
+  # file, and stopped gsub() (see .repro_assigned_names())
+  found <- found[validUTF8(found)]
+  unique(tolower(basename(gsub("\\\\", "/", found))))
 }
 
 # Which rows of a repro_rewrite_paths() table name a file that can be checked before
