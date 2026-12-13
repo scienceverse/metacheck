@@ -545,3 +545,127 @@ test_that("each file gets the address it can be downloaded from, and its reposit
   expect_null(s2$contentUrl)
   expect_equal(s2$url, "https://researchbox.org/15")
 })
+
+test_that("the scales in the data files are described, with their items and rating columns in no scale", {
+  repo <- withr::local_tempdir()
+  set.seed(3)
+  n <- 60
+  f1 <- rnorm(n); f2 <- rnorm(n)
+  lik <- function(f) pmin(5, pmax(1, round(3 + f + rnorm(n, 0, .6))))
+  df <- data.frame(id = 1:n, panas_1 = lik(f1), panas_2 = lik(f1), panas_3 = 6 - lik(f1),
+                   panas_4 = lik(f1), b1 = lik(f2), b2 = lik(f2), b3 = lik(f2),
+                   q_a = lik(rnorm(n)), q_b = lik(rnorm(n)), q_c = lik(rnorm(n)))
+  df$b_mean <- rowMeans(df[, c("b1", "b2", "b3")])
+  utils::write.csv(df, file.path(repo, "x.csv"), row.names = FALSE)
+  writeLines(c('df$b <- rowMeans(df[, c("b1", "b2", "b3")])',
+               'df$p <- rowMeans(df[, c("panas_1", "panas_2", "panas_3", "panas_4")])'),
+             file.path(repo, "s.R"))
+  paper <- test_paper("We measured affect with the Positive and Negative Affect Schedule (PANAS).")
+  out <- withr::local_tempdir()
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, out, paper = paper, quiet = TRUE, scales = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  id <- vapply(graph, `[[`, "", "@id")
+  scales <- graph[type == "metacheck:Scale"]
+  expect_length(scales, 2)
+  items <- lapply(scales, function(s) unlist(s[["metacheck:itemNames"]]))
+  p <- which(vapply(items, function(x) identical(x, paste0("panas_", 1:4)), TRUE))
+  b <- which(vapply(items, function(x) identical(x, paste0("b", 1:3)), TRUE))
+  expect_length(p, 1)
+  expect_length(b, 1)
+  # the named scale: its name, items as variables, reliability, reversed item, scoring
+  sp <- scales[[p]]
+  expect_equal(sp$name, "Positive and Negative Affect Schedule")
+  expect_equal(sp[["metacheck:sourceFile"]][["@id"]], "x.csv")
+  vname <- vapply(graph[type == "PropertyValue"], `[[`, "", "name")
+  vid <- vapply(graph[type == "PropertyValue"], `[[`, "", "@id")
+  expect_equal(vapply(sp[["metacheck:items"]], `[[`, "", "@id"), unname(vid[match(paste0("panas_", 1:4), vname)]))
+  expect_gt(sp[["metacheck:reliability"]]$alpha, .7)
+  expect_equal(unlist(sp[["metacheck:reversedItems"]]), "panas_3")
+  expect_equal(sp[["metacheck:grim"]]$testable, "yes")
+  expect_equal(sp[["metacheck:grim"]]$scoreStep, .25)
+  expect_gte(sp[["metacheck:selectionProbability"]], .3)
+  # an unnamed scale has no name and no instrument code; its stored score is evidence
+  sb <- scales[[b]]
+  expect_null(sb$name)
+  expect_null(sb[["metacheck:instrumentCode"]])
+  expect_true("score column" %in% vapply(sb[["metacheck:evidence"]], `[[`, "", "source"))
+  # the file lists its scales and its rating columns in no scale; an item points to its scale
+  fx <- graph[[which(id == "x.csv")]]
+  expect_setequal(vapply(fx[["metacheck:scales"]], `[[`, "", "@id"), c(sp[["@id"]], sb[["@id"]]))
+  expect_setequal(vapply(fx[["metacheck:ratingColumnsNotInScale"]], `[[`, "", "@id"),
+                  unname(vid[match(c("q_a", "q_b", "q_c"), vname)]))
+  v <- graph[[which(id == vid[match("b2", vname)])]]
+  expect_equal(v[["metacheck:inScale"]][[1]][["@id"]], sb[["@id"]])
+
+  # without scales = TRUE (the default) no scale is looked for
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), paper = paper, quiet = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  expect_false("metacheck:Scale" %in% type)
+  fx <- graph[[which(vapply(graph, `[[`, "", "@id") == "x.csv")]]
+  expect_null(fx[["metacheck:scales"]])
+  expect_null(fx[["metacheck:ratingColumnsNotInScale"]])
+})
+
+test_that("a scale found in two data files has the reliability in each", {
+  repo <- withr::local_tempdir()
+  set.seed(4)
+  make <- function(n) {
+    f <- rnorm(n)
+    lik <- function() pmin(5, pmax(1, round(3 + f + rnorm(n, 0, .6))))
+    data.frame(id = seq_len(n), anx_1 = lik(), anx_2 = lik(), anx_3 = lik(), anx_4 = lik())
+  }
+  utils::write.csv(make(80), file.path(repo, "study1.csv"), row.names = FALSE)
+  utils::write.csv(make(50), file.path(repo, "study2.csv"), row.names = FALSE)
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), quiet = TRUE, scales = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  scales <- graph[type == "metacheck:Scale"]
+  file <- vapply(scales, function(s) s[["metacheck:sourceFile"]][["@id"]], "")
+  expect_setequal(file, c("study1.csv", "study2.csv"))
+  n <- vapply(scales, function(s) s[["metacheck:reliability"]]$nComplete %||% NA_real_, 0)
+  expect_equal(unname(n[match(c("study1.csv", "study2.csv"), file)]), c(80, 50))
+  expect_true(all(vapply(scales, function(s) s[["metacheck:reliability"]]$alpha > .7, TRUE)))
+})
+
+test_that("a scale in copies of one data file is described once", {
+  repo <- withr::local_tempdir()
+  set.seed(4)
+  f <- rnorm(80)
+  lik <- function() pmin(5, pmax(1, round(3 + f + rnorm(80, 0, .6))))
+  d <- data.frame(id = 1:80, anx_1 = lik(), anx_2 = lik(), anx_3 = lik(), anx_4 = lik())
+  dir.create(file.path(repo, "original"))
+  utils::write.csv(d, file.path(repo, "study.csv"), row.names = FALSE)
+  utils::write.csv(d, file.path(repo, "original", "study.csv"), row.names = FALSE)
+  # the same items with other values: another sample, described apart
+  d2 <- d; d2$anx_1 <- lik()
+  utils::write.csv(d2, file.path(repo, "study_b.csv"), row.names = FALSE)
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), quiet = TRUE, scales = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  scales <- graph[type == "metacheck:Scale"]
+  file <- vapply(scales, function(s) s[["metacheck:sourceFile"]][["@id"]], "")
+  expect_length(scales, 2)
+  expect_true("study_b.csv" %in% file)
+  copy <- scales[[which(file != "study_b.csv")]]
+  same <- vapply(copy[["metacheck:sameDataIn"]], function(x) x[["@id"]], "")
+  expect_setequal(c(copy[["metacheck:sourceFile"]][["@id"]], same), c("study.csv", "original/study.csv"))
+  expect_null(scales[[which(file == "study_b.csv")]][["metacheck:sameDataIn"]])
+})
+
+test_that("scales of text answers are copies only when every answer count is the same", {
+  rec <- function(src) list(file = src, items = c("q1", "q2", "q3"), .source = src)
+  cols <- data.frame(source_file = rep(c("a.csv", "b.csv", "c.csv"), each = 3),
+                     column_name = rep(c("q1", "q2", "q3"), 3), n = 50, n_missing = 0,
+                     mean = NA_real_, sd = NA_real_,
+                     value_counts = c(rep('{"Yes":30,"No":20}', 6), '{"Yes":20,"No":30}',
+                                      rep('{"Yes":30,"No":20}', 2)))
+  got <- metacheck:::.repo_metadata_same_data(list(rec("a.csv"), rec("b.csv"), rec("c.csv")), cols)
+  expect_equal(vapply(got, `[[`, "", "file"), c("a.csv", "c.csv"))
+  expect_equal(got[[1]]$same_data, "b.csv")
+  # without the counts the same n is not enough
+  cols$value_counts <- NA
+  got <- metacheck:::.repo_metadata_same_data(list(rec("a.csv"), rec("b.csv"), rec("c.csv")), cols)
+  expect_length(got, 3)
+})

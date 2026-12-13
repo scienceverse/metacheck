@@ -13,7 +13,8 @@ repo_file_metadata(
   psychds = FALSE,
   quiet = FALSE,
   listing = NULL,
-  licence = NULL
+  licence = NULL,
+  scales = FALSE
 )
 }
 \arguments{
@@ -59,6 +60,10 @@ whole folder, or values named by the address of each repository (as in
 nothing, so they cannot know it. A repository without a stated licence
 gets the LICENSE file at its top, when it has one; a folder with several
 repositories gets the licence of each, as a list.}
+
+\item{scales}{if \code{TRUE}, find the scales in the data tables and describe
+them (see Details); this runs codebook_check's scale detection, which is
+still being validated and takes longer. Default \code{FALSE}.}
 }
 \value{
 the path of the file written, invisibly
@@ -76,6 +81,28 @@ as its sheets each have their own. The description is small, so it can be kept w
 is too large to keep, and it tells what the file was and where to get it.
 }
 \details{
+With \code{scales = TRUE}, the scales codebook_check finds in the data tables
+(\code{extract_scales}, chosen with its selection rule) are described too, each
+as an entity of
+type \code{metacheck:Scale}: its file, its items (the variables), its name and
+where the name came from (the paper, metacheck's list of instruments),
+the answer options (and, for a test, that each answer is scored correct
+(1) or incorrect (0): \code{metacheck:itemScoring}), Cronbach's alpha and
+omega in that file, the items
+that are reversed, what the scripts and stored score columns say about
+how the items were scored, the selection rule's probability, and whether
+a GRIM test of its scores can be done (the items hold whole numbers and
+are summed or averaged). A scale found in copies of one data file (stored
+in two folders, or as .sav and .csv: its items have the same number of
+values, of missing values, mean and standard deviation in each) is
+described once, with the other files as \code{metacheck:sameDataIn}. Each
+data table lists its scales (\code{metacheck:scales}) and the columns of rating answers that are in no
+scale (\code{metacheck:ratingColumnsNotInScale}; columns codebook_check
+labels as export machinery, such as PsychoPy's loop counters, are left
+out), and each item names its
+scale (\code{metacheck:inScale}). With \code{paper}, the checks then read the
+paper's text, which helps to name the scales.
+
 The folder is read as \code{\link[=report_repository]{report_repository()}} reads it: \code{repo_check},
 \code{data_check} and \code{codebook_check} run on the folder (and on the unpacked
 contents of each downloaded archive in it), nothing is downloaded,

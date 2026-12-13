@@ -14,7 +14,9 @@
 #   * SQLITE (JASP >= ~0.17): a single entry internal.sqlite (a SQLite database).
 #     Table `Columns` holds name/type/order; a `DataSet_<n>` table holds the
 #     values as paired `Column_<id>_DBL`/`Column_<id>_INT` fields; `Labels` maps
-#     integer codes to label strings.
+#     integer codes to label strings. For ordinal and nominal columns the _INT
+#     field holds JASP's internal label key, NOT the value in the data: the
+#     value itself is in _DBL (numbers) and in Labels.originalValueJson.
 #
 # The reader returns columns as their raw values with haven-style attributes
 # attached — attr(col, "label") = variable label, attr(col, "labels") = a named
@@ -166,15 +168,69 @@ import_jasp <- function(path) {
   if (!length(dtab)) stop("No DataSet_* table in internal.sqlite.")
   dtab <- dtab[[1]]
   phys <- DBI::dbListFields(con, dtab)
+  nrows <- DBI::dbGetQuery(con, sprintf('SELECT COUNT(*) AS n FROM "%s"', dtab))$n
+  # A field can hold numbers and text in one column (a missing value is the
+  # text 'nan'; some numbers are stored as text). RSQLite gives such a column
+  # one type from its first values and turns the rest into 0 or into text, so
+  # numbers and text are read as two separate columns and joined here.
+  read_col <- function(col) {
+    if (!col %in% phys) return(NULL)
+    r <- DBI::dbGetQuery(con, sprintf(paste(
+      "SELECT CASE WHEN typeof(\"%1$s\") IN ('real', 'integer')",
+      "THEN CAST(\"%1$s\" AS REAL) END AS n,",
+      "CASE WHEN typeof(\"%1$s\") = 'text' THEN \"%1$s\" END AS t",
+      "FROM \"%2$s\" ORDER BY rowNumber"), col, dtab))
+    v <- suppressWarnings(as.numeric(r$n))
+    txt <- !is.na(r$t)
+    if (any(txt)) v[txt] <- suppressWarnings(as.numeric(as.character(r$t[txt])))
+    v[is.nan(v)] <- NA
+    v
+  }
+  has_orig <- "originalValueJson" %in%
+    tryCatch(DBI::dbListFields(con, "Labels"), error = function(e) character(0))
 
-  labels_for <- function(cid) {
-    l <- DBI::dbGetQuery(con, sprintf(
-      "SELECT value, label FROM Labels WHERE columnId = %d ORDER BY ordering",
-      as.integer(cid)))
-    if (!nrow(l)) return(numeric(0))
-    keep <- !is.na(l$value) & nzchar(l$label %||% "")
-    if (!any(keep)) return(numeric(0))
-    stats::setNames(as.numeric(l$value[keep]), l$label[keep])
+  # One row per label of a column: `value` is JASP's internal key (what the
+  # _INT field holds), `label` the label text (empty when none was given), and
+  # since JASP 0.17 `originalValueJson` the value as it was in the data, a JSON
+  # number or string. orig_num/orig_chr hold that value parsed.
+  labels_tab <- function(cid) {
+    sel <- if (has_orig) "value, label, originalValueJson AS orig" else "value, label"
+    l <- tryCatch(DBI::dbGetQuery(con, sprintf(
+      "SELECT %s FROM Labels WHERE columnId = %d ORDER BY ordering",
+      sel, as.integer(cid))), error = function(e) NULL)
+    if (is.null(l) || !nrow(l)) return(NULL)
+    l$value <- suppressWarnings(as.numeric(l$value))
+    l$label <- as.character(l$label)
+    l$label[is.na(l$label)] <- ""
+    l$orig_num <- NA_real_
+    l$orig_chr <- NA_character_
+    if (has_orig) {
+      for (k in seq_len(nrow(l))) {
+        p <- tryCatch(jsonlite::fromJSON(trimws(as.character(l$orig[k]))),
+                      error = function(e) NULL)
+        if (length(p) != 1 || is.na(p)) next
+        if (is.numeric(p)) l$orig_num[k] <- p
+        l$orig_chr[k] <- as.character(p)
+      }
+    }
+    l
+  }
+  # haven-style labels keyed on the value in the data. A label that only
+  # repeats its number (JASP shows "1.0" for an unlabelled 1) is no label.
+  number_labels <- function(lt) {
+    if (is.null(lt)) return(numeric(0))
+    same <- suppressWarnings(as.numeric(lt$label)) == lt$orig_num
+    keep <- !is.na(lt$orig_num) & nzchar(lt$label) & !(same %in% TRUE)
+    stats::setNames(lt$orig_num[keep], lt$label[keep])
+  }
+  # labels keyed on JASP's internal key, for columns whose values are text:
+  # the key then serves as the code (as in SPSS) and the text as its label.
+  key_labels <- function(lt) {
+    if (is.null(lt)) return(numeric(0))
+    alt <- ifelse(is.na(lt$orig_chr), "", lt$orig_chr)
+    nm <- ifelse(nzchar(lt$label), lt$label, alt)
+    keep <- !is.na(lt$value) & !is.na(nm) & nzchar(nm)
+    stats::setNames(lt$value[keep], nm[keep])
   }
 
   cols <- vector("list", nrow(cmeta))
@@ -186,13 +242,35 @@ import_jasp <- function(path) {
     dblc <- sprintf("Column_%d_DBL", cid)
     intc <- sprintf("Column_%d_INT", cid)
     is_scale <- ctype == "scale"
-    phys_col <- if (is_scale && dblc %in% phys) dblc else if (intc %in% phys) intc else dblc
-    v <- DBI::dbGetQuery(con, sprintf('SELECT "%s" AS v FROM "%s" ORDER BY rowNumber',
-                                      phys_col, dtab))$v
-    if (!is_scale) {
-      v <- suppressWarnings(as.numeric(v))
-      v[v == .JASP_INT_MIN] <- NA
-      labs <- labels_for(cid)
+    if (is_scale) {
+      v <- read_col(dblc) %||% read_col(intc) %||% rep(NA_real_, nrows)
+    } else {
+      int <- read_col(intc)
+      dbl <- read_col(dblc)
+      lt <- labels_tab(cid)
+      if (!is.null(int)) {
+        int[int == .JASP_INT_MIN] <- NA
+        # -1 in _INT means "this value has no label" (the value is in _DBL),
+        # unless -1 is itself one of the column's label keys
+        if (!(-1 %in% lt$value)) int[int == -1] <- NA
+      }
+      key_num <- if (!is.null(int) && !is.null(lt))
+        lt$orig_num[match(int, lt$value)] else NULL
+      if (!is.null(dbl) && any(!is.na(dbl)) &&
+          (is.null(int) || !anyNA(dbl[!is.na(int)]))) {
+        # every value is a number: _DBL holds it
+        v <- dbl
+        labs <- number_labels(lt)
+      } else if (!is.null(key_num) && any(!is.na(int)) &&
+                 !anyNA(key_num[!is.na(int)])) {
+        # numbers recoverable only through the labels table
+        v <- key_num
+        labs <- number_labels(lt)
+      } else {
+        # text values (or no labels table): keep JASP's key as the code
+        v <- int %||% dbl %||% rep(NA_real_, nrows)
+        labs <- key_labels(lt)
+      }
       if (length(labs)) attr(v, "labels") <- labs
     }
     if (!is.na(cmeta$name[i]) && !is.null(cmeta$name[i])) {

@@ -423,6 +423,17 @@ test_that(".unnest_result", {
   df <- .unnest_result(result)
   exp <- data.frame(n_letters = 5, is_number = FALSE)
   expect_equal(df, exp)
+
+  # a field holding a list of values stays one row, as a list column, also
+  # when the list is empty or has several values
+  df <- .unnest_result(list(is_scale = TRUE, remove = list(), reason = "r"))
+  expect_equal(nrow(df), 1)
+  expect_true(df$is_scale)
+  expect_length(df$remove[[1]], 0)
+  df <- .unnest_result(list(is_scale = FALSE, remove = c("a", "b"), reason = NULL))
+  expect_equal(nrow(df), 1)
+  expect_equal(df$remove[[1]], c("a", "b"))
+  expect_true(is.na(df$reason))
 })
 
 test_that("llm handles an empty structured result without error", {

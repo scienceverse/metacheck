@@ -2615,6 +2615,82 @@ test_that("data_check finds codes paired with text, scale scores and the unit of
   expect_equal(get("groups.csv", "payoff", "unit_column"), "group_id")
 })
 
+test_that("data_check finds recoded copies, and scores of items of which some were reversed", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  withr::local_seed(11)
+  n <- 80
+  trait <- stats::rnorm(n)
+  key <- c(1, -1, 1, -1, -1, 1, 1)          # items 2, 4 and 5 are worded the other way
+  items <- sapply(key, function(s) pmin(5, pmax(1, round(3 + s * trait + stats::rnorm(n, 0, .7)))))
+  colnames(items) <- paste0("bsc", 1:7)
+  scored <- items
+  scored[, key < 0] <- 6 - scored[, key < 0]
+  dat <- data.frame(id = sprintf("p%02d", 1:n), items,
+                    bscr2 = 6 - items[, 2], bscr4 = 6 - items[, 4], bscr5 = 6 - items[, 5],
+                    bsc_mean = round(rowMeans(scored), 2),
+                    group = sample(1:3, n, TRUE), session = sample(1:3, n, TRUE),
+                    stringsAsFactors = FALSE)
+  dat$group_c <- dat$group - 2
+  # the answers to item 1 as text beside their codes
+  dat$bsc1_text <- c("never", "rarely", "sometimes", "often", "always")[dat$bsc1]
+  d <- withr::local_tempdir()
+  utils::write.csv(dat, file.path(d, "scales.csv"), row.names = FALSE)
+  cols <- suppressMessages(module_run(test_paper("x"), "data_check",
+                                      local_path = d, local_only = TRUE))$table
+  get <- function(v, what) cols[[what]][cols$column_name == v]
+
+  # a reversed item stored beside the raw one is its copy, and says how;
+  # the copy is the column whose name is the other's name with a tag
+  expect_equal(get("bscr2", "copy_of"), "bsc2")
+  expect_equal(get("bscr2", "copy_how"), "reversed: 6 - x")
+  expect_equal(get("group_c", "copy_of"), "group")
+  expect_equal(get("group_c", "copy_how"), "shifted: x - 2")
+  expect_true(is.na(get("bsc2", "copy_of")))
+  expect_true(is.na(get("session", "copy_of")))
+  # a text column is the copy of the codes it labels
+  expect_equal(get("bsc1_text", "copy_of"), "bsc1")
+  expect_match(get("bsc1_text", "copy_how"), "^labels: 1 = never, 2 = rarely")
+  # a mean taken after reversing items 2, 4 and 5 is the score of the block
+  expect_equal(get("bsc_mean", "score_of"),
+               "mean of 7 items, 3 reversed (bsc2, bsc4, bsc5): bsc1 to bsc7")
+
+  # two page timers that are empty in the same rows (the other condition's
+  # respondents) and differ in every row with a value are not copies
+  t1 <- c(round(stats::runif(40, 1, 60), 3), rep(NA, 120))
+  t2 <- c(t1[1:40] + round(stats::runif(40, 0, 5), 3), rep(NA, 120))
+  rc <- metacheck:::.recoded_copies(data.frame(Q3_First_Click = t1, Q3_Last_Click = t2),
+                                    c(TRUE, TRUE), c(40L, 40L), 160L)
+  expect_true(all(is.na(rc$copy_of)))
+
+  # how a copy recodes, directly
+  expect_equal(metacheck:::.copy_how(1:5, c(2, 4, 6, 8, 10)), "linear: 0 + 2 x")
+  expect_equal(metacheck:::.copy_how(1:3, c(0, 1, 1.5)), "recoded: 1 = 0, 2 = 1, 3 = 1.5")
+  expect_equal(metacheck:::.copy_how(c(1, 2, NA), c(1, 2, 3)), "identical")
+
+  # codebook_check: the copies form no scale of their own, and no scale holds
+  # a copy or the score; the original items stay together
+  mo <- suppressMessages(report_module_run(test_paper("x"), c("data_check", "codebook_check"),
+                                    args = list(data_check = list(local_path = d, local_only = TRUE),
+                                                codebook_check = list(extract_scales = TRUE))))
+  scale_items <- lapply(mo$codebook_check$scales_osd, function(o)
+    vapply(o$definition$items, function(it) it$id, ""))
+  expect_false(any(c("bscr2", "bscr4", "bscr5", "bsc_mean") %in% unlist(scale_items)))
+  expect_true(any(vapply(scale_items, function(x) all(paste0("bsc", 1:7) %in% x), logical(1))))
+
+  # the same in an SPSS file, where the items are numbers with value labels
+  skip_if_not_installed("haven")
+  d2 <- withr::local_tempdir()
+  sav <- dat[, c("id", paste0("bsc", 1:7), "bscr2", "bscr4", "bscr5", "bsc_mean")]
+  for (v in c(paste0("bsc", 1:7), "bscr2", "bscr4", "bscr5"))
+    sav[[v]] <- haven::labelled(as.numeric(sav[[v]]), c(never = 1, always = 5))
+  haven::write_sav(sav, file.path(d2, "scales.sav"))
+  cols2 <- suppressMessages(module_run(test_paper("x"), "data_check",
+                                       local_path = d2, local_only = TRUE))$table
+  expect_equal(cols2$copy_of[cols2$column_name == "bscr4"], "bsc4")
+  expect_equal(cols2$score_of[cols2$column_name == "bsc_mean"],
+               "mean of 7 items, 3 reversed (bsc2, bsc4, bsc5): bsc1 to bsc7")
+})
+
 test_that("the header row is found below titles, banners and group labels", {
   rows_of <- function(...) lapply(list(...), as.character)
 

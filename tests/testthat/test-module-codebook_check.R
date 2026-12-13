@@ -297,6 +297,16 @@ test_that("an aggregate column is split out of an item block by its name", {
   expect_equal(length(sp$items), 10)
 })
 
+test_that("an aggregate word that most columns end in is part of the naming", {
+  set.seed(14)
+  cols <- c(sprintf("CES.D_%d_index", 1:6), "CES.D_7_indexR", "CES.D_8_indexR")
+  df <- as.data.frame(matrix(sample(0:3, 8 * 20, TRUE), nrow = 20))
+  names(df) <- cols
+  sp <- .cbc$.scale_split_items(cols, df, marked = c("CES.D_7_indexR", "CES.D_8_indexR"))
+  expect_equal(sp$items, cols)
+  expect_length(sp$derived, 0)
+})
+
 test_that("a non-integer mean is split out even without an aggregate name", {
   set.seed(12)
   cols <- paste0("bfi_", 1:9)
@@ -849,6 +859,35 @@ test_that("a column the model matches in two batches of codebook variables is ma
   expect_equal(out$labels_df$codebook_variable, "var001")
 })
 
+test_that("matching columns to codebook variables is skipped whole when it needs more requests than codebook_max_calls", {
+  calls <- 0L
+  testthat::local_mocked_bindings(llm = function(...) {
+    calls <<- calls + 1L
+    r <- data.frame(column_name = "anx_tot", codebook_variable = "var001")
+    attr(r, "llm") <- list(model = "fake")
+    r
+  })
+  labels_df <- data.frame(paper_id = "p", source_file = "d.csv", column_name = "anx_tot",
+                          label = NA_character_, codebook_variable = NA_character_,
+                          label_source = NA_character_, label_status = "unlabelled",
+                          label_method = NA_character_)
+  cb <- data.frame(paper_id = "p", codebook_variable = sprintf("var%03d", 1:60),
+                   label = sprintf("label %d", 1:60), codebook_source = "cb.csv")
+  # 60 variables need two requests; a cap of 1 sends none and says so
+  out <- .cbc$codebook_match_llm(labels_df, data.frame(), cb, model = "x",
+                                 params = list(), max_calls = 1L)
+  expect_equal(calls, 0L)
+  expect_equal(out$n_matched, 0L)
+  expect_equal(out$labels_df$label_status, "unlabelled")
+  expect_length(out$gates, 1)
+  expect_match(out$gates, "2 requests.*codebook_max_calls")
+  # within the cap the requests are sent as before
+  out <- .cbc$codebook_match_llm(labels_df, data.frame(), cb, model = "x",
+                                 params = list(), max_calls = 2L)
+  expect_equal(calls, 2L)
+  expect_length(out$gates, 0)
+})
+
 test_that("codebook_check's summary table counts the column groups the report counts (K-15)", {
   llm_use(FALSE)
   # three scales in one file: the table said 1 block and 0 without a name,
@@ -856,7 +895,12 @@ test_that("codebook_check's summary table counts the column groups the report co
   d <- withr::local_tempdir()
   nm <- unlist(lapply(c("panas", "bfi", "rse"), function(s) sprintf("%s_%02d", s, 1:10)))
   withr::local_seed(4)
-  dat <- as.data.frame(matrix(sample(1:5, 100 * length(nm), TRUE), 100))
+  # items of one scale share a factor: random answers are removed as not a
+  # scale (alpha below .3, .scale_groups_filter())
+  dat <- as.data.frame(do.call(cbind, lapply(1:3, function(s) {
+    f <- stats::rnorm(100)
+    sapply(1:10, function(i) round(pmin(5, pmax(1, 3 + f + stats::rnorm(100)))))
+  })))
   names(dat) <- nm
   utils::write.csv(cbind(id = 1:100, dat), file.path(d, "study_data.csv"), row.names = FALSE)
 
@@ -872,4 +916,76 @@ test_that("codebook_check's summary table counts the column groups the report co
   mo <- module_run(test_paper("x"), "codebook_check", local_path = d, local_only = TRUE)
   expect_equal(mo$summary_table$scale_blocks_n, 0)
   expect_equal(mo$summary_table$scale_unnamed_n, 0)
+})
+
+test_that("llm_scale_names uses the LLM only to name the scales", {
+  d <- cbc_dir("llmnames")
+  set.seed(5)
+  z <- rnorm(60)
+  wb <- sapply(1:5, function(k) pmin(7, pmax(1, round(4 + 1.5 * z + rnorm(60, 0, .7)))))
+  colnames(wb) <- paste0("wb_", 1:5)
+  utils::write.csv(data.frame(id = 1:60, wb), file.path(d, "data", "survey.csv"), row.names = FALSE)
+  writeLines(c("varname,description", "id,Participant id", paste0("wb_", 1:5, ",Wellbeing item ", 1:5)),
+             file.path(d, "codebook.csv"))
+  p <- test_paper("Wellbeing was measured with five items.")
+  phases <- character(0)
+  fake_llm <- function(..., phase = "") { phases <<- c(phases, phase); NULL }
+  testthat::local_mocked_bindings(llm = fake_llm)
+  # with llm_use() FALSE only the scales are named with the LLM, in this and
+  # in data_check before it
+  withr::local_options(metacheck.llm.use = FALSE)
+  cc <- cbc_run(d, paper = p, extract_scales = TRUE, llm_scale_names = TRUE)
+  expect_equal(unique(phases), "Naming scales")
+  expect_false(llm_use())
+  # the same from the option
+  phases <- character(0)
+  withr::local_options(metacheck.llm.scale_names = TRUE)
+  cc <- cbc_run(d, paper = p, extract_scales = TRUE)
+  expect_equal(unique(phases), "Naming scales")
+  # without either, no LLM; with llm_use(TRUE) the other steps use it too
+  phases <- character(0)
+  withr::local_options(metacheck.llm.scale_names = FALSE)
+  cc <- cbc_run(d, paper = p, extract_scales = TRUE)
+  expect_length(phases, 0)
+  withr::local_options(metacheck.llm.use = TRUE)
+  cc <- suppressWarnings(cbc_run(d, paper = p, extract_scales = TRUE))
+  expect_true("Naming scales" %in% phases && any(phases != "Naming scales"))
+})
+
+test_that("rating answers stored as text with their numbers are read as numbers", {
+  # the helper: numbered answers become their numbers, neutral answers missing
+  pv <- list(s.csv = data.frame(a = c("1 = Never", "3 = Often", "2 = Sometimes", "Don't know"),
+                                b = c("x", "y", "z", "x")))
+  cdf <- data.frame(source_file = "s.csv", column_name = c("a", "b"),
+                    answer_order = c("numbers in the answers", NA),
+                    min = NA_real_, max = NA_real_, n_unique = c(4, 3),
+                    representation = "text")
+  got <- .cbc$.scale_numbers_from_answers(pv, cdf)
+  expect_equal(got$previews$s.csv$a, c(1, 3, 2, NA))
+  expect_equal(got$previews$s.csv$b, pv$s.csv$b)
+  expect_equal(unlist(got$columns[1, c("min", "max", "n_unique")]),
+               c(min = 1, max = 3, n_unique = 3))
+  expect_equal(got$columns$representation, c("numeric", "text"))
+  # an answer without a number leaves the column as it was
+  pv$s.csv$a[4] <- "Very often"
+  expect_equal(.cbc$.scale_numbers_from_answers(pv, cdf)$previews, pv)
+
+  # the module finds the scale and its reliability from the numbers
+  d <- withr::local_tempdir()
+  withr::local_seed(8)
+  pts <- c("1 = Strongly disagree", "2 = Disagree", "3 = Neither agree nor disagree",
+           "4 = Agree", "5 = Strongly agree")
+  f <- stats::rnorm(80)
+  dat <- as.data.frame(sapply(1:6, function(i)
+    pts[pmin(5, pmax(1, round(3 + f + stats::rnorm(80, 0, .6))))]))
+  names(dat) <- sprintf("tdds_%d", 1:6)
+  utils::write.csv(cbind(id = 1:80, dat), file.path(d, "study.csv"), row.names = FALSE)
+  llm_use(FALSE)
+  mo <- module_run(test_paper("x"), "codebook_check", local_path = d, local_only = TRUE,
+                   extract_scales = TRUE)
+  expect_length(mo$scales_osd, 1)
+  s <- mo$scales_osd[[1]]$definition
+  expect_equal(vapply(s$items, `[[`, "", "id"), names(dat))
+  expect_equal(s$likert_options[c("min", "max")], list(min = 1, max = 5))
+  expect_gt(s$metacheck$reliability$alpha, .8)
 })

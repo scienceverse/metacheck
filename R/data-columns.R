@@ -322,7 +322,7 @@ data_col_type <- function(col_name, values) {
 
 #' The order of the distinct values of an ordered text column
 #'
-#' Ranks the values of a column that [.col_ordered_text()] found ordered,
+#' Ranks the values of a column that `.col_ordered_text()` found ordered,
 #' from the low to the high end of the scale, so that their frequencies can
 #' be given in that order. Answer words: an agreement, satisfaction or
 #' likelihood answer by its direction and strength ("strongly disagree" <

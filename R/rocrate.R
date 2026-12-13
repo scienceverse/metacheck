@@ -84,6 +84,73 @@
        unnamed = unnamed)
 }
 
+# The scales found in the data files (.repo_metadata_scales()) as entities
+# "#scale-<n>" of type metacheck:Scale, each linking to its file and to the
+# variables that are its items; `unassigned` gives, by file path, the rating
+# columns in no scale. `vars` as .rocrate_variables() gives them. Returns
+# the scale entities (`entities`), the variable entities with
+# "metacheck:inScale" added to each item (`variables`), and by file @id the
+# @ids of its scales (`by_file`) and of its rating columns in no scale
+# (`free`). An item without a variable (a column not written) is named in
+# metacheck:itemNames only. A scale also in copies of its data file links
+# to them as metacheck:sameDataIn; its items link to the variables of its
+# own file only.
+.rocrate_scales <- function(scales, unassigned, vars) {
+  entities <- list(); by_file <- list(); free <- list()
+  variables <- vars$entities
+  vname <- vapply(variables, function(v) as.character(v$name %||% NA_character_), character(1))
+  key <- paste(vars$file, vname, sep = "\x01")
+  in_scale <- vector("list", length(variables))
+  for (k in seq_along(scales)) {
+    s <- scales[[k]]
+    fid <- .repo_metadata_id(s[["file"]])
+    id <- paste0("#scale-", k)
+    at <- match(paste(fid, s[["items"]], sep = "\x01"), key)
+    for (j in at[!is.na(at)]) in_scale[[j]] <- c(in_scale[[j]], id)
+    by_file[[fid]] <- c(by_file[[fid]], id)
+    rel <- s[["reliability"]]
+    ren <- c(n_complete = "nComplete", alpha = "alpha", alpha_standardized = "alphaStandardized",
+             omega_total = "omegaTotal", mean_r = "meanInterItemCorrelation",
+             alpha_as_stored = "alphaAsStored", item_rest_r = "itemRestCorrelation")
+    if (length(rel)) names(rel) <- ren[names(rel)]
+    g <- s[["grim"]]
+    if (length(g)) names(g) <- c(items_whole = "itemsWhole", scoring = "scoring",
+                                 score_step = "scoreStep", testable = "testable")[names(g)]
+    entities[[k]] <- Filter(Negate(is.null), list(
+      `@id` = id,
+      `@type` = "metacheck:Scale",
+      name = s[["name"]],
+      `metacheck:sourceFile` = list(`@id` = fid),
+      `metacheck:sameDataIn` = if (length(s[["same_data"]]))
+        lapply(s[["same_data"]], function(f) list(`@id` = .repo_metadata_id(f))),
+      `metacheck:instrumentCode` = s[["code"]],
+      `metacheck:abbreviation` = s[["abbreviation"]],
+      `metacheck:nameSource` = s[["name_source"]],
+      `metacheck:nameConfidence` = s[["confidence"]],
+      `metacheck:numberOfItems` = length(s[["items"]]),
+      `metacheck:items` = if (any(!is.na(at))) .rocrate_ref(vars$ids[at[!is.na(at)]]),
+      `metacheck:itemNames` = as.list(s[["items"]]),
+      `metacheck:referenceItemCount` = s[["reference_items"]],
+      `metacheck:responseOptions` = s[["response"]],
+      `metacheck:itemScoring` = if (identical(s[["item_scoring"]], "correct_incorrect"))
+        "correct (1) or incorrect (0)",
+      `metacheck:reliability` = rel,
+      `metacheck:reversedItems` = if (length(s[["reversed"]])) as.list(s[["reversed"]]),
+      `metacheck:evidence` = if (length(s[["evidence"]])) s[["evidence"]],
+      `metacheck:selectionProbability` = s[["rule_p"]],
+      `metacheck:proposedBy` = s[["rule_sources"]],
+      `metacheck:grim` = g))
+  }
+  for (f in names(unassigned)) {
+    fid <- .repo_metadata_id(f)
+    at <- match(paste(fid, unassigned[[f]], sep = "\x01"), key)
+    free[[fid]] <- unique(c(free[[fid]], vars$ids[at[!is.na(at)]]))
+  }
+  for (j in which(lengths(in_scale) > 0))
+    variables[[j]][["metacheck:inScale"]] <- .rocrate_ref(unique(in_scale[[j]]))
+  list(entities = entities, variables = variables, by_file = by_file, free = free)
+}
+
 # What a data table's File entity says of its rows and variables: `vars` as
 # .rocrate_variables() gives them, `rows_of` the number of rows of each
 # table, named by its @id.

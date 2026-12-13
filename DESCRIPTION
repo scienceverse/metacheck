@@ -57,6 +57,7 @@ Suggests:
     readODS,
     openxlsx,
     haven,
+    hunspell,
     callr,
     readxl,
     data.table,

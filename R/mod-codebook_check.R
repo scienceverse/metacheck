@@ -798,7 +798,10 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 #      convention, AQ01..AQ20), a column that does NOT — i.e. it ends in a WORD
 #      (AQ_SUM, AQ_CHILD, CRT_Check) — breaks the pattern and is suspect. A word
 #      suffix matching a known aggregate token (sum/mean/total/score/avg/index/
-#      check/count) is treated as derived outright, even without the number test.
+#      check/count) is treated as derived outright, even without the number test,
+#      unless most of the block's columns end in that same word: then the word
+#      is part of the block's naming (CES.D_1_index ... CES.D_19_index), not
+#      the mark of a score.
 #   2. VALUE ANOMALY, from the preview values: relative to the item columns, a
 #      column is derived when it is NON-INTEGER while the items are integer (a
 #      MEAN like 4.3 among 1-5 ratings), or its observed range is much wider than
@@ -825,7 +828,8 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   (!isTRUE(st$int)) || (is.finite(st$rng) && st$rng > 10)
 }
 
-.scale_split_items <- function(cols, df = NULL, min_items = .scale_min_items) {
+.scale_split_items <- function(cols, df = NULL, min_items = .scale_min_items,
+                               marked = character(0)) {
   keep_all <- function(totals_only = FALSE)
     list(items = cols, derived = character(0), totals_only = totals_only)
 
@@ -842,11 +846,17 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   ends_num  <- grepl("[0-9]$", cols)
   is_word   <- grepl("[A-Za-z]$", cols)
   agg_token <- grepl(.AGG_TOKEN_RE, tolower(suffix)) | grepl(.AGG_TOKEN_RE, tolower(cols))
+  agg_word  <- ifelse(agg_token, sub("^.*?([a-z]+)$", "\\1", tolower(cols)), NA)
+  shared    <- names(which(table(agg_word) > length(cols) / 2))
+  agg_token <- agg_token & !agg_word %in% shared
 
   # Naming anomaly only fires when a clear numbering convention exists: the
   # MAJORITY of columns end in a number. Then word-suffix columns are anomalies.
   numbered_block <- mean(ends_num) >= 0.5
   name_flag <- agg_token | (numbered_block & is_word & !ends_num)
+  # items joined by a mark for reversed (SDO3R, .scale_number_groups()) end
+  # in a letter but are items; only the value tests below apply to them
+  name_flag[cols %in% marked] <- FALSE
 
   # Value anomaly, when preview values are available for these columns.
   value_flag <- rep(FALSE, length(cols))
@@ -896,6 +906,51 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     return(keep_all(totals_only = totals_only))
   list(items = cols[!derived_mask], derived = cols[derived_mask],
        totals_only = totals_only)
+}
+
+# Splits a group of items into the scales it holds, from the correlations
+# between the items. The items are clustered (average linkage, distance
+# 1 - |r|) and cut in two; the cut is kept when each part has at least
+# `min_part` items, the mean |r| between the parts is below half the mean
+# |r| within them, and the parts also differ in how they look: no name
+# pattern (the name with every number replaced by #) or no answer range
+# (lowest and highest value) is found in both parts. The parts are split
+# again in the same way. Without that last condition, 19 of 94 groups that
+# held one labelled scale were split on 50 labelled data files; with it,
+# none, while a group holding two scales of different formats is still
+# split. Groups of fewer than 2 * min_part items, of more than `max_items`
+# items (the correlations grow with the square of their number), or whose
+# correlations cannot all be computed are left whole. Returns a list of
+# character vectors, in the order of `cols`.
+.scale_split_by_correlation <- function(cols, df, min_part = 3L, max_items = 200L) {
+  if (is.null(df) || length(cols) < 2L * min_part || length(cols) > max_items ||
+      !all(cols %in% names(df))) return(list(cols))
+  X <- as.data.frame(lapply(df[cols], function(x) {
+    if (inherits(x, "haven_labelled") || is.factor(x)) x <- as.vector(unclass(x))
+    suppressWarnings(as.numeric(as.character(x)))
+  }), check.names = FALSE)
+  if (any(vapply(X, function(v) !isTRUE(stats::sd(v, na.rm = TRUE) > 0), logical(1))))
+    return(list(cols))
+  R <- suppressWarnings(stats::cor(X, use = "pairwise.complete.obs"))
+  if (anyNA(R)) return(list(cols))
+  look <- gsub("[0-9]+", "#", tolower(cols))
+  rng <- vapply(X, function(v) paste(range(v, na.rm = TRUE), collapse = "-"), character(1))
+  names(look) <- names(rng) <- cols
+  mean_abs <- function(M) mean(abs(M))
+  split_rec <- function(cc) {
+    if (length(cc) < 2L * min_part) return(list(cc))
+    h <- stats::hclust(stats::as.dist(1 - abs(R[cc, cc])), method = "average")
+    cl <- stats::cutree(h, 2)
+    a <- cc[cl == 1]; b <- cc[cl == 2]
+    if (length(a) < min_part || length(b) < min_part) return(list(cc))
+    within <- mean(c(abs(R[a, a][upper.tri(R[a, a])]), abs(R[b, b][upper.tri(R[b, b])])))
+    if (mean_abs(R[a, b]) >= within / 2) return(list(cc))
+    if (length(intersect(look[a], look[b])) && length(intersect(rng[a], rng[b])))
+      return(list(cc))
+    c(split_rec(a), split_rec(b))
+  }
+  parts <- split_rec(cols)
+  parts[order(vapply(parts, function(p) match(p[[1]], cols), 1L))]
 }
 
 # .qualtrics_col_stem() lives in R/data_check_helpers.R so it is in the package
@@ -1160,6 +1215,133 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   out
 }
 
+# Groups of columns whose names are the same apart from one number: the
+# item number, wherever it stands in the name (bfi_1, CES.D_1_index,
+# q_24_SNSatti, KH1correct, ac_threshold_right_baseline_500hz). Each run of
+# digits in a name gives one key, the name with that run replaced by "#". A
+# column takes the key that the most columns share, and of keys shared by
+# as many columns, the one of the last number (items are numbered last more
+# often than first: SS_1.0 takes SS_#.0, Q8.1_3 takes Q8.1_#). Keys are
+# compared in lower case. A group needs min_cols columns. The name shown for
+# a group is its key's text before the "#", or after it when the text
+# before has fewer than two letters (q_#_SNSatti shows SNSatti); separators
+# at either end are removed.
+#
+# Reverse-scored items are often stored only under the item's name with a
+# mark for reversed added (neuro_1 neuro_2 neuro_3r, SDO1 SDO2 SDO3R,
+# item.4.rev, R_abl2). With join_marks, a column whose key is another key
+# with such a mark at its end or start takes that other key, when at least
+# two columns have the other key and none of them has the column's number
+# (a column with the same number is the item itself, so the marked column
+# is a copy and is left alone). The marks are the spellings of reversed and
+# recoded found in the column names of 1,742 studies on 2026-12-11. Such
+# columns are named in `marked`, so that .scale_prefix_groups() can check
+# that they go with the other items. A mark without its unmarked key (a
+# whole scale stored as q1r q2r q3r) is a group of its own, as before.
+#
+# Returns a list of list(cols, stem, ap, by_number = TRUE, marked), in the
+# order of the columns.
+.scale_reversal_mark_end <- paste0(
+  "[_. -]?(r|rev|reversed?|reverse[_. ]?(coded|scored)|rc|recoded?|inv|",
+  "inverse|inverted|to[_. ]?reverse)$")
+.scale_reversal_mark_start <- "^(r|rev|reversed?|inv|neg)[_. -]?"
+.scale_number_groups <- function(nms, min_cols = .scale_min_items, join_marks = TRUE) {
+  if (length(nms) < min_cols) return(list())
+  m <- gregexpr("[0-9]+", nms)
+  keys <- lapply(seq_along(nms), function(j) {
+    st <- m[[j]]
+    if (st[1] == -1L) return(character(0))
+    len <- attr(st, "match.length")
+    tolower(vapply(seq_along(st), function(i)
+      paste0(substr(nms[j], 1L, st[i] - 1L), "#",
+             substring(nms[j], st[i] + len[i])), character(1)))
+  })
+  # the number at each key's "#"
+  nums <- lapply(regmatches(nms, m), as.numeric)
+  joined <- lapply(keys, function(k) logical(length(k)))
+  if (join_marks) {
+    flat <- data.frame(key = unlist(keys), num = unlist(nums))
+    key_nums <- split(flat$num, flat$key)
+    for (j in seq_along(keys)) for (i in seq_along(keys[[j]])) {
+      k <- keys[[j]][i]
+      for (base in unique(c(sub(.scale_reversal_mark_end, "", k),
+                            sub(.scale_reversal_mark_start, "", k)))) {
+        if (base == k || !grepl("#", base, fixed = TRUE) ||
+            is.null(key_nums[[base]])) next
+        other <- key_nums[[base]]
+        if (length(unique(other)) >= 2L && !nums[[j]][i] %in% other) {
+          keys[[j]][i] <- base
+          joined[[j]][i] <- TRUE
+          break
+        }
+      }
+    }
+  }
+  n_share <- table(unlist(lapply(keys, unique)))
+  pick_i <- vapply(keys, function(k) {
+    if (!length(k)) return(NA_integer_)
+    n <- as.integer(n_share[k])
+    if (max(n) < min_cols) return(NA_integer_)
+    max(which(n == max(n)))
+  }, integer(1))
+  pick <- vapply(seq_along(keys), function(j)
+    if (is.na(pick_i[j])) NA_character_ else keys[[j]][pick_i[j]], character(1))
+  is_marked <- vapply(seq_along(keys), function(j)
+    !is.na(pick_i[j]) && joined[[j]][pick_i[j]], logical(1))
+  # a key's group is the columns that took it, which can be fewer than the
+  # columns that share it
+  sizes <- table(pick[!is.na(pick)])
+  pick[!is.na(pick) & pick %in% names(sizes)[sizes < min_cols]] <- NA_character_
+  out <- list()
+  for (k in unique(pick[!is.na(pick)])) {
+    in_k <- !is.na(pick) & pick == k
+    cols <- nms[in_k]
+    marked <- nms[in_k & is_marked]
+    # all marked (the unmarked columns took other keys): nothing to compare
+    if (length(marked) == length(cols)) marked <- character(0)
+    # the name shown comes from the first column without a mark
+    j <- match(setdiff(cols, marked)[[1]], nms)
+    st <- m[[j]]; len <- attr(st, "match.length")
+    # the varying number's position in that column's name
+    i <- pick_i[j]
+    before <- sub("[^A-Za-z0-9]+$", "", substr(nms[j], 1L, st[i] - 1L))
+    after  <- sub("^[^A-Za-z0-9]+", "", substring(nms[j], st[i] + len[i]))
+    n_let  <- function(x) nchar(gsub("[^A-Za-z]", "", x))
+    stem <- if (n_let(before) >= 2L || n_let(after) < 2L) before else after
+    # a group without a name that starts with a letter and has two letters
+    # is left to the run heuristic (as emit() in .scale_prefix_groups()
+    # would refuse it)
+    if (!grepl("^[A-Za-z]", stem) || n_let(stem) < 2L) next
+    out[[length(out) + 1L]] <- list(cols = cols, stem = stem,
+                                    ap = .scale_alpha_prefix(stem),
+                                    by_number = TRUE, marked = marked)
+  }
+  out
+}
+
+# Whether columns joined to a group by a mark for reversed
+# (.scale_number_groups()) go with the group's other items: the mean |r|
+# between the marked and the other items is at least half the mean |r|
+# among the other items (the measure .scale_split_by_correlation() uses to
+# keep a group whole). |r| is used because a marked item may be stored
+# before its reversal. TRUE when it cannot be computed (no data, no
+# variation, or more than max_items items), as the names are evidence too.
+.scale_marked_join_ok <- function(unmarked, marked, df, max_items = 200L) {
+  cols <- c(unmarked, marked)
+  if (is.null(df) || !all(cols %in% names(df)) || length(cols) > max_items)
+    return(TRUE)
+  X <- as.data.frame(lapply(df[cols], function(x) {
+    if (inherits(x, "haven_labelled") || is.factor(x)) x <- as.vector(unclass(x))
+    suppressWarnings(as.numeric(as.character(x)))
+  }), check.names = FALSE)
+  R <- suppressWarnings(stats::cor(X, use = "pairwise.complete.obs"))
+  within  <- abs(R[unmarked, unmarked, drop = FALSE])
+  within  <- within[upper.tri(within)]
+  between <- abs(R[marked, unmarked, drop = FALSE])
+  if (!any(is.finite(within)) || !any(is.finite(between))) return(TRUE)
+  mean(between, na.rm = TRUE) >= mean(within, na.rm = TRUE) / 2
+}
+
 .scale_prefix_groups <- function(df, min_cols = .scale_min_items,
                                  min_chars = .scale_group_min_chars,
                                  scale_group = NULL, qualtrics = FALSE) {
@@ -1191,8 +1373,25 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   claimed_stems <- names(which(table(claim[!is.na(claim)]) >= min_cols))
   claim[!(claim %in% claimed_stems)] <- NA_character_
 
+  # Columns whose names are the same apart from one number (the item number,
+  # wherever it stands: CES.D_1_index, q_24_SNSatti, KH1correct) are grouped
+  # first (.scale_number_groups()); the run heuristic below sees only the
+  # columns left over. On 50 labelled data files, grouping by name with the
+  # numbers taken out found 84% of the labelled scales, the runs alone 73%.
+  num_groups <- .scale_number_groups(all_nms[is.na(claim[all_nms])], min_cols)
+  # columns joined by a mark for reversed stay only when they go with the
+  # other items; otherwise the group's columns are grouped again without
+  # joining (.scale_marked_join_ok())
+  num_groups <- unlist(lapply(num_groups, function(g) {
+    if (!length(g$marked) ||
+        .scale_marked_join_ok(setdiff(g$cols, g$marked), g$marked, df))
+      return(list(g))
+    .scale_number_groups(g$cols, min_cols, join_marks = FALSE)
+  }), recursive = FALSE)
+  in_num <- unlist(lapply(num_groups, `[[`, "cols"), use.names = FALSE)
+
   # The heuristic walks only the UNCLAIMED columns, in original order.
-  nms <- all_nms[is.na(claim[all_nms])]
+  nms <- all_nms[is.na(claim[all_nms]) & !all_nms %in% in_num]
 
   # Walk columns in order, extending a run while each next column shares a
   # >= min_chars stem with the run's stem. Emit a block when a run is long enough.
@@ -1239,6 +1438,12 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     }
     merged[[length(merged) + 1L]] <- list(cols = r$cols, stem = r$stem, ap = ap)
   }
+  # the groups by number join here, in the order of their first column, so
+  # that the loop collapse below also applies to them
+  if (length(num_groups)) {
+    merged <- c(merged, num_groups)
+    merged <- merged[order(vapply(merged, function(m) match(m$cols[[1]], all_nms), 1L))]
+  }
 
   # Pass 2.5: COLLAPSE loop/stimulus repetitions. One instrument shown for many
   # stimuli exports many stem families differing only by an embedded index
@@ -1270,7 +1475,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   }
 
   out <- list()
-  emit <- function(cols, stem, min_stem = min_chars) {
+  emit <- function(cols, stem, min_stem = min_chars, marked = character(0)) {
     if (length(cols) < min_cols || nchar(stem) < min_stem) return(invisible())
     # The stem must be a real variable-name prefix: it has to START WITH A LETTER
     # and contain at least two letters. This rejects placeholder / auto-named
@@ -1284,7 +1489,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     # Separate genuine items from derived/aggregate columns (AQ_SUM, CRS_MEAN,
     # CRT_Check) that share the prefix but are not items. Items drive naming and
     # likert_options; derived columns are recorded but not counted as items.
-    split   <- .scale_split_items(cols, df, min_items = min_cols)
+    split   <- .scale_split_items(cols, df, min_items = min_cols, marked = marked)
     items   <- split$items
     if (length(items) < min_cols) return(invisible())
     # A "totals-only" block (no genuine items, only aggregated scores) is only
@@ -1293,20 +1498,27 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     # ID) whose wide/non-integer values are not scale totals.
     n_lead_letters <- nchar(sub("^([A-Za-z]+).*$", "\\1", stem))
     totals_only <- isTRUE(split$totals_only) && n_lead_letters >= 3L
-    nums <- suppressWarnings(as.integer(sub(".*?([0-9]+)$", "\\1",
-             grep("[0-9]+$", items, value = TRUE))))
-    # Key per emitted run (not per stem): a stem that recurs in a second,
-    # non-adjacent run must NOT overwrite the first block. Suffix on collision.
-    key <- tolower(stem); base <- key; i <- 2L
-    while (!is.null(out[[key]])) { key <- paste0(base, "#", i); i <- i + 1L }
-    out[[key]] <<- list(
-      prefix      = base,               # the stem (shared by same-name runs)
-      display     = stem,               # original-case shared stem
-      columns     = items,              # genuine items only
-      derived     = split$derived,      # aggregate/score/check columns excluded
-      totals_only = totals_only,        # block is orphan totals, no items found
-      n_columns   = length(items),
-      max_item    = if (length(nums)) max(nums, na.rm = TRUE) else NA_integer_)
+    # a group can hold more than one scale: split it by the correlations of
+    # its items (.scale_split_by_correlation()); the derived columns go
+    # with the first part
+    parts <- if (totals_only) list(items) else .scale_split_by_correlation(items, df)
+    for (p in seq_along(parts)) {
+      items_p <- parts[[p]]
+      nums <- suppressWarnings(as.integer(sub(".*?([0-9]+)$", "\\1",
+               grep("[0-9]+$", items_p, value = TRUE))))
+      # Key per emitted run (not per stem): a stem that recurs in a second,
+      # non-adjacent run must NOT overwrite the first block. Suffix on collision.
+      key <- tolower(stem); base <- key; i <- 2L
+      while (!is.null(out[[key]])) { key <- paste0(base, "#", i); i <- i + 1L }
+      out[[key]] <<- list(
+        prefix      = base,               # the stem (shared by same-name runs)
+        display     = stem,               # original-case shared stem
+        columns     = items_p,            # genuine items only
+        derived     = if (p == 1L) split$derived else character(0),
+        totals_only = totals_only,        # block is orphan totals, no items found
+        n_columns   = length(items_p),
+        max_item    = if (length(nums)) max(nums, na.rm = TRUE) else NA_integer_)
+    }
   }
 
   for (m in merged) {
@@ -1314,7 +1526,9 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     # its shared stem. A genuine alpha-prefix from numbered items (AQ, RSE) may be
     # only 2 chars, so relax the stem-length floor to 2 for it; the "at least two
     # letters" guard in emit() still rejects junk stems.
-    if (nzchar(m$ap) && grepl("^[A-Za-z]{2,}$", m$ap)) {
+    if (isTRUE(m$by_number)) {
+      emit(m$cols, m$stem, min_stem = 2L, marked = m$marked)
+    } else if (nzchar(m$ap) && grepl("^[A-Za-z]{2,}$", m$ap)) {
       stem <- toupper(substr(m$cols[[1]], 1, nchar(m$ap)))
       emit(m$cols, stem, min_stem = 2L)
     } else {
@@ -1809,7 +2023,11 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     # block (0-100 sliders, Likert, etc.) — recorded for its structure under an
     # "unnamed_block" provenance. Non-scale prefix groups (probability triplets,
     # unbounded model parameters) fail the gate and stay report-only.
-    rating_like <- !named &&
+    # a name taken from the words of the column names (.scale_names_from_columns())
+    # says nothing of whether the columns are a scale: such a set is written
+    # only when it is rating-like, as an unnamed one
+    by_columns  <- named && identical(r$scale_source, "column_names")
+    rating_like <- (!named || by_columns) &&
       .scale_block_is_ratinglike(cols, r$source_file, columns_df)
     eff_source  <- if (named) r$scale_source else if (rating_like) "unnamed_block" else r$scale_source
     cp <- .osd_code_and_provenance(r$scale, r$prefix, eff_source, dict)
@@ -1956,11 +2174,24 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
       provenance      = cp$provenance,
       confidence      = if (!is.na(r$confidence)) r$confidence else NULL,
       kind            = if (orphan_total) "scale_total_only" else NULL,
+      # answers scored correct (1) or incorrect (0), a test rather than ratings
+      # (.scale_items_scored_correct())
+      item_scoring    = if (.scale_items_scored_correct(cols, r$source_file, columns_df, labels_df))
+        "correct_incorrect",
       note            = total_note,
       reference       = ref_block,
       source_files    = as.list(r$source_file),
       n_columns       = r$n_columns,
-      declared_length = if (!is.na(r$max_item)) r$max_item else NULL))
+      declared_length = if (!is.na(r$max_item)) r$max_item else NULL,
+      # what the scripts and stored score columns say about these columns
+      # (.scale_groups_add_evidence())
+      evidence        = if ("evidence" %in% names(r) && length(r$evidence[[1]]))
+        r$evidence[[1]],
+      # the selection rule's probability that the columns are a scale, and
+      # the sources that proposed them (.scale_groups_by_rule())
+      rule_p          = if ("rule_p" %in% names(r) && !is.na(r$rule_p)) r$rule_p,
+      rule_sources    = if ("rule_sources" %in% names(r) && !is.na(r$rule_sources) &&
+                            nzchar(r$rule_sources)) r$rule_sources))
 
     osd <- list(osd_version = "1.0", definition = definition)
     if (length(translations_en))
@@ -1979,9 +2210,9 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     # short (a validated 2-item scale), and its name is evidence in its own right.
     n_items_block <- length(intersect(cols, names(translations_en)))
     if (n_items_block == 0L) n_items_block <- length(cols)  # no wording -> count cols
-    inferred    <- eff_source %in% c("self_generated", "unnamed_block")
+    inferred    <- eff_source %in% c("self_generated", "unnamed_block", "column_names")
     too_small   <- inferred && n_items_block < .scale_min_items
-    attr(osd, "write") <- (named || rating_like) && !redundant_total && !too_small
+    attr(osd, "write") <- ((named && !by_columns) || rating_like) && !redundant_total && !too_small
     attr(osd, "code")  <- cp$code
     attr(osd, "orphan_total") <- orphan_total
     attr(osd, "scale") <- if (named) r$scale else NA_character_
@@ -2022,6 +2253,124 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     if (nzchar(k)) seen[[k]] <- length(kept)
   }
   kept
+}
+
+# Add the reliability of each scale's items (.scale_reliability()) to its
+# OpenScales record, as definition$metacheck$reliability, computed in the
+# first data file the scale was found in (`file`), and, for a scale found in
+# more than one data file, as definition$metacheck$reliability_by_file: the
+# reliability in each of them, by file (each data file has its own
+# respondents). Values are rounded to 3 decimals. A record whose files or
+# items are not in `previews` is left as is.
+.osd_add_reliability <- function(osds, previews) {
+  if (!length(osds) || !length(previews)) return(osds)
+  lapply(osds, function(o) {
+    ids <- vapply(o$definition$items %||% list(), function(it) it$id %||% "", character(1))
+    files <- unlist(o$definition$metacheck$source_files)
+    files <- unique(files[files %in% names(previews)])
+    if (!length(files) || length(ids) < 2) return(o)
+    by_file <- Filter(Negate(is.null), stats::setNames(lapply(files, function(f)
+      .osd_reliability_in(previews[[f]], ids, f)), files))
+    if (!length(by_file)) return(o)
+    o$definition$metacheck$reliability <- by_file[[1]]
+    if (length(by_file) > 1) o$definition$metacheck$reliability_by_file <- by_file
+    o
+  })
+}
+
+# The reliability of the items `ids` in the data frame `df` of data file `f`
+# (see .osd_add_reliability()), or NULL when fewer than 2 items are in it.
+.osd_reliability_in <- function(df, ids, f) {
+  r3 <- function(x) if (is.null(x)) NULL else round(x, 3)
+  ids <- ids[ids %in% names(df)]
+  if (length(ids) < 2) return(NULL)
+  one <- function(cols) {
+    rel <- .scale_reliability(df[, cols, drop = FALSE])
+    Filter(Negate(is.null), list(
+      n_items = rel$n_items, n_complete = rel$n_complete,
+      alpha = r3(rel$alpha), alpha_standardized = r3(rel$alpha_standardized),
+      omega_total = r3(rel$omega_total), mean_r = r3(rel$mean_r),
+      alpha_as_stored = r3(rel$alpha_as_stored),
+      reversed = if (length(rel$reversed)) as.list(rel$reversed),
+      item_rest_r = if (length(rel$item_rest_r)) as.list(r3(rel$item_rest_r)),
+      dropped = if (length(rel$dropped)) as.list(rel$dropped),
+      note = rel$note))
+  }
+  rel <- one(ids)
+  # items that no respondent answered all of can be parallel versions of
+  # the scale, each answered by other respondents (.scale_versions()):
+  # then the reliability is given for each version
+  vers <- if (rel$n_complete < 10L) .scale_versions(df[, ids, drop = FALSE])
+  if (length(vers)) {
+    rel$note <- sprintf(paste("the items are in %d parallel versions, each",
+                              "answered by other respondents; reliability",
+                              "is given for each version"), length(vers))
+    rel$versions <- lapply(vers, function(v) c(list(items = as.list(v)), one(v)))
+  }
+  c(list(file = f), rel)
+}
+
+# Removes the groups of columns that are not scales, judged from their
+# answers (.scale_reliability()): a group with fewer than `min_rows` rows in
+# which every item has a value, unless its items are parallel versions
+# answered by different respondents (.scale_versions()); and a group whose
+# items barely go together, Cronbach's alpha below `min_alpha` after
+# reverse-worded items are reversed. On 50 labelled data files, 23 of 28
+# groups without complete rows were not scales, and the other 5 were
+# parallel versions or ratings by 100 raters; an alpha below .3 marked 4
+# groups that were not scales and no scale.
+#
+# A group named from the paper or the codebook is kept whatever its answers
+# say: scale_source "manuscript", "task_matched", or "matched" with high
+# confidence (a name the dictionary found confirmed in the text). A name
+# the language model made up from the items is not such evidence.
+#
+# Returns `scale_groups` without the removed groups, with the attribute
+# "dropped": a data frame of the removed groups (source_file, prefix,
+# scale, columns, n_complete, alpha, reason).
+.scale_groups_filter <- function(scale_groups, previews, min_rows = 10L,
+                                 min_alpha = 0.3) {
+  none <- data.frame(source_file = character(), prefix = character(),
+                     scale = character(), columns = I(list()),
+                     n_complete = integer(), alpha = numeric(),
+                     reason = character())
+  if (is.null(scale_groups) || !nrow(scale_groups)) {
+    if (!is.null(scale_groups)) attr(scale_groups, "dropped") <- none
+    return(scale_groups)
+  }
+  src <- scale_groups$scale_source %||% rep(NA_character_, nrow(scale_groups))
+  conf <- scale_groups$confidence %||% rep(NA_character_, nrow(scale_groups))
+  named_outside <- src %in% c("manuscript", "task_matched") |
+    (src %in% "matched" & conf %in% "high")
+  reason <- rep(NA_character_, nrow(scale_groups))
+  n_complete <- rep(NA_integer_, nrow(scale_groups))
+  alpha <- rep(NA_real_, nrow(scale_groups))
+  for (i in seq_len(nrow(scale_groups))) {
+    df <- previews[[scale_groups$source_file[i]]]
+    if (is.null(df)) next
+    cols <- intersect(scale_groups$columns[[i]], names(df))
+    if (length(cols) < 2) next
+    rel <- .scale_reliability(df[, cols, drop = FALSE], min_rows = min_rows)
+    n_complete[i] <- rel$n_complete
+    alpha[i] <- rel$alpha
+    if (rel$n_complete < min_rows) {
+      if (is.null(.scale_versions(df[, cols, drop = FALSE], min_rows = min_rows)))
+        reason[i] <- sprintf("fewer than %d rows with a value for every item", min_rows)
+    } else if (is.na(rel$alpha)) {
+      reason[i] <- "fewer than two items that vary"
+    } else if (rel$alpha < min_alpha) {
+      reason[i] <- sprintf("Cronbach's alpha %.2f, below %.2f", rel$alpha, min_alpha)
+    }
+  }
+  drop <- !is.na(reason) & !named_outside
+  out <- scale_groups[!drop, , drop = FALSE]
+  for (a in setdiff(names(attributes(scale_groups)), c("names", "row.names", "class")))
+    attr(out, a) <- attr(scale_groups, a)
+  attr(out, "dropped") <- if (any(drop)) data.frame(
+    source_file = scale_groups$source_file[drop], prefix = scale_groups$prefix[drop],
+    scale = scale_groups$scale[drop], columns = I(scale_groups$columns[drop]),
+    n_complete = n_complete[drop], alpha = alpha[drop], reason = reason[drop]) else none
+  out
 }
 
 # LLM self-generated scale labels. For scale-like blocks that matched NO known
@@ -2210,6 +2559,72 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     res$scale[idx] <- unname(canon[res$scale[idx]])
   }
   res
+}
+
+# The tables without the columns data_check found to be derived from other
+# columns: recoded copies (`copy_of`) and scores of item blocks (`score_of`),
+# see .table_relations(). Tables are matched to data_check's rows by their
+# key (source_file), the name previews are stored under.
+.drop_derived_columns <- function(previews, columns_df) {
+  if (!length(previews) || !is.data.frame(columns_df) || !nrow(columns_df)) return(previews)
+  derived <- rep(FALSE, nrow(columns_df))
+  for (f in intersect(c("copy_of", "score_of"), names(columns_df)))
+    derived <- derived | (!is.na(columns_df[[f]]) & nzchar(columns_df[[f]]))
+  if (!any(derived)) return(previews)
+  drop <- split(columns_df$column_name[derived], columns_df$source_file[derived])
+  for (f in intersect(names(drop), names(previews))) {
+    df <- previews[[f]]
+    if (!is.data.frame(df)) next
+    previews[[f]] <- df[, !names(df) %in% drop[[f]], drop = FALSE]
+  }
+  previews
+}
+
+# Rating answers stored as text with their numbers ("1 (Not at all)",
+# "7 = Strongly agree"): data_check orders them by those numbers
+# (answer_order "numbers in the answers", .col_answer_order()), but the
+# column stays text, so the scale steps, which read numbers, saw no ratings
+# (990 columns of 27 PsyArXiv preprints were in no scale for this reason).
+# For the scale steps each such column is replaced by the number of each
+# answer (.answer_numbers()); neutral answers ("Don't know", "NA") become
+# missing. The copy of data_check's table gets the minimum, maximum, mean,
+# sd, distinct values and representation of the numbers. A column whose
+# answers in the table do not all carry one different number stays as it
+# was. Returns list(previews, columns).
+.scale_numbers_from_answers <- function(previews, columns_df) {
+  out <- list(previews = previews, columns = columns_df)
+  if (!length(previews) || !is.data.frame(columns_df) || !nrow(columns_df) ||
+      !all(c("answer_order", "source_file", "column_name") %in% names(columns_df)))
+    return(out)
+  rows <- which(columns_df$answer_order %in% "numbers in the answers")
+  set <- function(r, field, v) {
+    if (!field %in% names(columns_df)) return()
+    columns_df[[field]][r] <<- if (is.character(columns_df[[field]])) as.character(v) else v
+  }
+  for (r in rows) {
+    f <- columns_df$source_file[r]; cn <- columns_df$column_name[r]
+    df <- previews[[f]]
+    if (!is.data.frame(df) || !cn %in% names(df)) next
+    x <- df[[cn]]
+    if (!is.character(x) && !is.factor(x)) next
+    x <- trimws(as.character(x))
+    x[!nzchar(x)] <- NA
+    u <- unique(x[!is.na(x)])
+    num <- if (length(u)) .answer_numbers(u)
+    if (is.null(num)) next
+    num[!is.finite(num)] <- NA
+    y <- num[match(x, u)]
+    if (!any(!is.na(y))) next
+    df[[cn]] <- y
+    previews[[f]] <- df
+    v <- y[!is.na(y)]
+    set(r, "min", min(v)); set(r, "max", max(v))
+    set(r, "mean", mean(v)); set(r, "sd", if (length(v) > 1) stats::sd(v) else NA)
+    set(r, "n_unique", length(unique(v)))
+    set(r, "whole", all(v == floor(v)))
+    set(r, "representation", "numeric")
+  }
+  list(previews = previews, columns = columns_df)
 }
 
 codebook_identify_scales <- function(previews, labels_df, model, params,
@@ -2431,11 +2846,19 @@ codebook_identify_scales <- function(previews, labels_df, model, params,
 # variables, and merge conflicting label definitions into a canonical label.
 # Returns list(labels_df, n_matched, n_merged, model).
 codebook_match_llm <- function(labels_df, columns_df, codebook_vars_df,
-                               model, params) {
+                               model, params, max_calls = 40L) {
   n_matched <- 0L
   n_merged  <- 0L
   model_used <- NA_character_
+  gates <- character(0)
   norm_col <- normalize_varname(labels_df$column_name)
+
+  # Each tier counts its requests first and is skipped whole when it needs more
+  # than max_calls (cap_gate_count()), like the other LLM tiers of
+  # codebook_check: without this, a deposit of 59 data files with 7,096
+  # unlabelled column names and 13,753 codebook variables asked for one request
+  # per 50 x 50 block, about 39,000 requests (two days on a GPU), nearly all
+  # answered with no match.
 
   # Tier: merge conflicting definitions.
   # Grouped by paper_id + column_name, not column_name alone: two different
@@ -2448,6 +2871,13 @@ codebook_match_llm <- function(labels_df, columns_df, codebook_vars_df,
     conflict_keys <- paste(labels_df$paper_id[conflict_idx],
                            labels_df$column_name[conflict_idx], sep = "\x01")
     conflict_cols <- unique(conflict_keys)
+    gate <- cap_gate_count(length(conflict_cols), "codebook_max_calls", max_calls,
+                           "column with conflicting labels",
+                           context = "label merging", action = "merge")
+    if (!is.null(gate)) {
+      gates <- c(gates, gate)
+      conflict_cols <- character(0)
+    }
     type_spec <- ellmer::type_object(
       equivalent = ellmer::type_boolean("Whether all labels describe the same construct"),
       canonical  = ellmer::type_string("Best single label if equivalent, else empty",
@@ -2492,29 +2922,47 @@ codebook_match_llm <- function(labels_df, columns_df, codebook_vars_df,
   # column named e.g. "age" in one paper could get fuzzy-matched to a
   # different paper's "age" codebook variable. The batching/prompt logic
   # inside is unchanged from before -- only the paper_id scoping is new.
+  # The columns and codebook variables of each paper are worked out first, so
+  # the requests of all papers can be counted before any is sent. (A paper's
+  # sets do not change when another paper's columns get labels.)
+  fuzzy_sets <- function(pid) {
+    # %in%, not ==: a local folder checked without a paper has paper_id NA
+    # (#651), and NA == NA selects nothing
+    labels_paper_idx <- which(labels_df$paper_id %in% pid)
+    cbk_paper_idx    <- which(codebook_vars_df$paper_id %in% pid)
+    documented <- labels_df$label_status %in% c("labelled", "llm")
+    unlabelled_idx <- labels_paper_idx[labels_df$label_status[labels_paper_idx] == "unlabelled"]
+    matched_norm <- unique(normalize_varname(
+      labels_df$codebook_variable[documented & labels_df$paper_id %in% pid &
+                                  !is.na(labels_df$codebook_variable)]
+    ))
+    unmatched_vars <- codebook_vars_df[
+      cbk_paper_idx[!normalize_varname(codebook_vars_df$codebook_variable[cbk_paper_idx]) %in% matched_norm],
+      , drop = FALSE
+    ]
+    # A codebook variable without a label does not label a column, as in the
+    # match by name (match_column_labels()): 2,403 of the 2,533 columns this
+    # step matched in the Meta-Psychology run got no label and still counted
+    # as documented (#695, point 32)
+    unmatched_vars <- unmatched_vars[!is.na(unmatched_vars$label) &
+                                       nzchar(trimws(as.character(unmatched_vars$label))), , drop = FALSE]
+    n_cols <- length(unique(labels_df$column_name[unlabelled_idx]))
+    list(unlabelled_idx = unlabelled_idx, unmatched_vars = unmatched_vars,
+         n_requests = ceiling(n_cols / 50) * ceiling(nrow(unmatched_vars) / 50))
+  }
   paper_ids_here <- unique(labels_df$paper_id)
-  for (pid in paper_ids_here) {
-  # %in%, not ==: a local folder checked without a paper has paper_id NA
-  # (#651), and NA == NA selects nothing
-  labels_paper_idx <- which(labels_df$paper_id %in% pid)
-  cbk_paper_idx    <- which(codebook_vars_df$paper_id %in% pid)
-
-  documented <- labels_df$label_status %in% c("labelled", "llm")
-  unlabelled_idx <- labels_paper_idx[labels_df$label_status[labels_paper_idx] == "unlabelled"]
-  matched_norm <- unique(normalize_varname(
-    labels_df$codebook_variable[documented & labels_df$paper_id %in% pid &
-                                !is.na(labels_df$codebook_variable)]
-  ))
-  unmatched_vars <- codebook_vars_df[
-    cbk_paper_idx[!normalize_varname(codebook_vars_df$codebook_variable[cbk_paper_idx]) %in% matched_norm],
-    , drop = FALSE
-  ]
-  # A codebook variable without a label does not label a column, as in the
-  # match by name (match_column_labels()): 2,403 of the 2,533 columns this step
-  # matched in the Meta-Psychology run got no label and still counted as
-  # documented (#695, point 32)
-  unmatched_vars <- unmatched_vars[!is.na(unmatched_vars$label) &
-                                     nzchar(trimws(as.character(unmatched_vars$label))), , drop = FALSE]
+  sets <- lapply(paper_ids_here, fuzzy_sets)
+  n_requests <- sum(vapply(sets, function(s) s$n_requests, numeric(1)))
+  gate <- cap_gate_count(n_requests, "codebook_max_calls", max_calls,
+                         "request", context = "matching unlabelled columns to codebook variables",
+                         action = "send")
+  if (!is.null(gate)) {
+    gates <- c(gates, gate)
+    sets <- list()
+  }
+  for (si in seq_along(sets)) {
+  unlabelled_idx <- sets[[si]]$unlabelled_idx
+  unmatched_vars <- sets[[si]]$unmatched_vars
 
   if (length(unlabelled_idx) > 0 && nrow(unmatched_vars) > 0) {
     unlab_cols <- unique(labels_df$column_name[unlabelled_idx])
@@ -2585,8 +3033,8 @@ codebook_match_llm <- function(labels_df, columns_df, codebook_vars_df,
       }
     }
   }
-  } # end for (pid in paper_ids_here)
+  } # end for (si in seq_along(sets)): one paper each
 
   list(labels_df = labels_df, n_matched = n_matched, n_merged = n_merged,
-       model = model_used)
+       model = model_used, gates = gates)
 }

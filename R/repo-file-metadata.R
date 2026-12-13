@@ -55,11 +55,15 @@
 # nothing to the description. A check that stops with an error gives no result
 # for itself and the checks after it; the file is then written without what
 # that check would have added.
-.repo_metadata_run_checks <- function(path) {
+.repo_metadata_run_checks <- function(path, paper = NULL, scales = FALSE) {
+  # with `scales`, codebook_check also finds the scales in the data
+  # (extract_scales), and the paper's text helps to name them; without, the
+  # checks run as before, without the paper
   args <- list(repo_check = list(local_path = path, local_only = TRUE),
                data_check = list(local_only = TRUE, describe_only = TRUE),
-               codebook_check = list(local_only = TRUE))
-  tryCatch(report_module_run(test_paper(), names(args), args = args),
+               codebook_check = list(local_only = TRUE, extract_scales = isTRUE(scales)))
+  tryCatch(report_module_run(if (isTRUE(scales)) paper %||% test_paper() else test_paper(),
+                             names(args), args = args),
            error = function(e) list())
 }
 
@@ -189,8 +193,9 @@
 # (repo_check's file table), `variables` (see .repo_metadata_variables()),
 # `psychds` (the same variables with Psych-DS's names), `rows` (the number
 # of rows of each data table, named by its path) and `licence`.
-.repo_metadata_describe <- function(full, root) {
-  ops <- suppressMessages(.repo_metadata_run_checks(if (nzchar(root)) file.path(full, root) else full))
+.repo_metadata_describe <- function(full, root, paper = NULL, scales = FALSE) {
+  ops <- suppressMessages(.repo_metadata_run_checks(if (nzchar(root)) file.path(full, root) else full,
+                                                    paper, scales))
   top <- function(path) if (nzchar(root)) paste(root, path, sep = "/") else path
   known <- ops[["repo_check"]]$table
   known <- if (is.data.frame(known) && nrow(known))
@@ -208,8 +213,156 @@
   rows <- described$rows
   if (length(rows)) names(rows) <- top(names(rows))
   licence <- ops[["repo_check"]]$repo_metadata$license
+  sc <- if (isTRUE(scales)) .repo_metadata_scales(ops[["codebook_check"]]$scales_osd, ops[["data_check"]]$table,
+                                                 ops[["data_check"]]$structure, ops[["codebook_check"]]$table) else
+    list(scales = list(), unassigned = list())
+  for (i in seq_along(sc$scales)) sc$scales[[i]]$file <- top(sc$scales[[i]]$file)
+  if (length(sc$unassigned)) names(sc$unassigned) <- top(names(sc$unassigned))
   list(known = known, variables = variables, psychds = psychds, rows = rows,
-       licence = licence[!is.na(licence) & nzchar(licence)])
+       licence = licence[!is.na(licence) & nzchar(licence)],
+       scales = sc$scales, unassigned = sc$unassigned)
+}
+
+# The scales codebook_check found (its scales_osd), one record per scale and
+# data file, for the RO-Crate: the file (its path in the repository), the
+# name and where it came from, the instrument's code, the items, the answer
+# options, the reliability in that file, the reversed items, what the
+# scripts and stored score columns say, the selection rule's probability,
+# and what a GRIM test of the scale's scores needs (.repo_metadata_grim()).
+# A data file stored twice (in two folders, or as .sav and .csv) gives the
+# same scale twice: records with the same items whose items have the same
+# number of values, of missing values, mean and standard deviation in each
+# file (data_check's statistics, to 6 significant digits) are one record,
+# of the first file (of the first that has a name, when only some have
+# one), with the others' paths as `same_data`.
+# Also, by file path, the columns data_check judged rating answers that are
+# in no scale (.scale_unassigned_items(), from one column). `cols` and
+# `structure_df` are data_check's tables, `labels` codebook_check's.
+.repo_metadata_scales <- function(osd, cols, structure_df, labels = NULL) {
+  none <- list(scales = list(), unassigned = list())
+  if (!is.data.frame(cols) || !nrow(cols)) return(none)
+  path_of <- character(0)
+  if (is.data.frame(structure_df) && all(c("source_file", "file_path") %in% names(structure_df))) {
+    ok <- !is.na(structure_df$source_file) & !is.na(structure_df$file_path)
+    path_of <- stats::setNames(structure_df$file_path[ok], structure_df$source_file[ok])
+    path_of <- path_of[!duplicated(names(path_of))]
+  }
+  path <- function(f) ifelse(f %in% names(path_of), path_of[f], f)
+  num <- function(x) if (is.null(x) || !length(x) || is.na(x[[1]])) NULL else unname(x[[1]])
+  scales <- list()
+  groups <- list()
+  for (o in osd %||% list()) {
+    d <- o$definition
+    mc <- d$metacheck %||% list()
+    items <- vapply(d$items %||% list(), function(it) as.character(it$id %||% NA_character_), character(1))
+    items <- items[!is.na(items)]
+    if (length(items) < 2) next
+    rel <- mc$reliability
+    for (f in unique(unlist(mc$source_files))) {
+      groups[[length(groups) + 1L]] <- list(source_file = f, columns = items)
+      here <- cols[cols$source_file %in% f, , drop = FALSE]
+      r <- mc$reliability_by_file[[f]] %||% (if (!is.null(rel) && identical(rel$file, f)) rel)
+      name <- d$scale_info$name
+      lik <- d$likert_options
+      scales[[length(scales) + 1L]] <- Filter(Negate(is.null), list(
+        .source = f,
+        file = unname(path(f)),
+        name = if (length(name) && nzchar(name)) name,
+        code = if (length(name) && nzchar(name)) d$scale_info$code,
+        abbreviation = d$scale_info$abbreviation,
+        name_source = mc$scale_source,
+        confidence = mc$confidence,
+        items = items,
+        reference_items = num(mc$reference$n_items),
+        response = if (length(lik)) Filter(Negate(is.null), list(
+          points = num(lik$points), min = num(lik$min), max = num(lik$max), source = lik$source)),
+        item_scoring = mc$item_scoring,
+        reliability = if (length(r)) Filter(Negate(is.null), list(
+          n_complete = num(r$n_complete), alpha = num(r$alpha),
+          alpha_standardized = num(r$alpha_standardized), omega_total = num(r$omega_total),
+          mean_r = num(r$mean_r), alpha_as_stored = num(r$alpha_as_stored),
+          item_rest_r = if (length(r$item_rest_r)) r$item_rest_r)),
+        reversed = if (length(r$reversed)) unlist(r$reversed),
+        evidence = mc$evidence,
+        rule_p = num(mc$rule_p),
+        rule_sources = mc$rule_sources,
+        grim = .repo_metadata_grim(items, here, lik, mc$evidence)))
+    }
+  }
+  scales <- .repo_metadata_same_data(scales, cols)
+  sg <- if (length(groups)) {
+    g <- data.frame(source_file = vapply(groups, `[[`, "", "source_file"))
+    g$columns <- I(lapply(groups, `[[`, "columns"))
+    g
+  }
+  u <- .scale_unassigned_items(sg, cols, min_cols = 1L, labels_df = labels)
+  unassigned <- stats::setNames(lapply(u$columns, as.character), unname(path(u$source_file)))
+  list(scales = scales, unassigned = unassigned)
+}
+
+# One record for a scale found in copies of a data file (see
+# .repo_metadata_scales()): `scales` are its records, each with .source,
+# the data file as data_check names it; `cols` is data_check's table.
+# Records are copies when they have the same items with the same number of
+# answers and of missing answers, and, for each item, the same mean and sd
+# or, for items of text answers (which have no mean), the same count of each
+# answer (value_counts). An item with neither cannot show that two files
+# hold the same data, and its scale is not merged.
+.repo_metadata_same_data <- function(scales, cols) {
+  if (length(scales) < 2) return(lapply(scales, function(s) { s$.source <- NULL; s }))
+  stat <- c("n", "n_missing", "mean", "sd")
+  sig <- vapply(scales, function(s) {
+    h <- cols[cols$source_file %in% s$.source, , drop = FALSE]
+    i <- match(s$items, h$column_name)
+    if (anyNA(i) || !all(stat %in% names(h))) return(NA_character_)
+    v <- lapply(stat, function(k) signif(suppressWarnings(as.numeric(h[[k]][i])), 6))
+    vc <- if ("value_counts" %in% names(h)) as.character(h$value_counts[i]) else rep(NA_character_, length(i))
+    described <- (!is.na(v[[3]]) & !is.na(v[[4]])) | !is.na(vc)
+    if (anyNA(v[[1]]) || anyNA(v[[2]]) || !any(v[[1]] > 0) || !all(described))
+      return(NA_character_)
+    paste(c(paste(s$items, collapse = "\x01"), vapply(v, paste, "", collapse = ","),
+            paste(vc, collapse = "\x01")), collapse = "\x02")
+  }, character(1))
+  drop <- logical(length(scales))
+  for (k in unique(sig[!is.na(sig)])) {
+    at <- which(sig %in% k)
+    if (length(at) < 2) next
+    named <- at[vapply(scales[at], function(s) length(s$name) > 0, logical(1))]
+    keep <- if (length(named)) named[1] else at[1]
+    others <- setdiff(at, keep)
+    scales[[keep]]$same_data <- unique(vapply(scales[others], function(s) s$file, ""))
+    drop[others] <- TRUE
+  }
+  lapply(scales[!drop], function(s) { s$.source <- NULL; s })
+}
+
+# What a GRIM test (Brown & Heathers, 2017) of a scale's mean scores needs:
+# whether every item holds whole numbers (data_check's `whole`), how the
+# items were scored, by the scripts or a stored score column (mean or sum),
+# and from these the step of a person's score: 1 for a sum of whole
+# numbers, 1/k for the mean of k items. testable is "yes" when the items are
+# whole and the scoring is known, "no" when the items are not whole, and
+# "unknown" otherwise; how missing items were handled is not known, and a
+# score prorated over the items answered breaks the test.
+.repo_metadata_grim <- function(items, cols, lik, evidence) {
+  w <- cols$whole[match(items, cols$column_name)]
+  whole <- if (length(w) && all(!is.na(w))) all(as.logical(w)) else NA
+  how <- character(0)
+  for (e in evidence %||% list()) {
+    t <- tolower(paste(e$text %||% "", collapse = " "))
+    if (identical(e$kind, "reliability")) next
+    if (grepl("mean|average|avg", t)) how <- c(how, "mean")
+    else if (grepl("sum|total", t)) how <- c(how, "sum")
+  }
+  how <- unique(how)
+  scoring <- if (length(how) == 1) how else if (length(how) > 1) "mean or sum" else "unknown"
+  k <- length(items)
+  step <- if (isTRUE(whole) && scoring == "sum") 1 else if (isTRUE(whole) && scoring == "mean") 1 / k
+  Filter(Negate(is.null), list(
+    items_whole = if (!is.na(whole)) whole,
+    scoring = scoring,
+    score_step = if (!is.null(step)) round(step, 6),
+    testable = if (isFALSE(whole)) "no" else if (isTRUE(whole) && scoring %in% c("mean", "sum")) "yes" else "unknown"))
 }
 
 # Where each file of a repository folder (`paths`, from the top of the
@@ -332,8 +485,11 @@
 # licence, `paper` the paper the files belong to (or NULL) and `funding`
 # .FAIR_repo_funding() of it. Returns the path of the file.
 .repo_metadata_write <- function(output_dir, name, url, files, variables, rows, licence,
-                                 paper = NULL, funding = NULL) {
+                                 paper = NULL, funding = NULL, scales = list(),
+                                 unassigned = list()) {
   vars <- .rocrate_variables(variables)
+  sc <- .rocrate_scales(scales, unassigned, vars)
+  vars$entities <- sc$variables
   rows_of <- rows
   if (length(rows_of)) names(rows_of) <- .repo_metadata_id(names(rows_of))
 
@@ -354,6 +510,8 @@
       `metacheck:dataType` = if (!is.na(files$type[i])) files$type[i])),
       .rocrate_table_fields(ids[i], vars, rows_of),
       Filter(Negate(is.null), list(
+        `metacheck:scales` = if (length(sc$by_file[[ids[i]]])) .rocrate_ref(sc$by_file[[ids[i]]]),
+        `metacheck:ratingColumnsNotInScale` = if (length(sc$free[[ids[i]]])) .rocrate_ref(sc$free[[ids[i]]]),
         `metacheck:stored`        = if (!is.na(files$stored[i])) files$stored[i],
         `metacheck:notStoredReason` = if (!is.na(files$reason[i])) files$reason[i])))
   })
@@ -388,7 +546,7 @@
     about         = c(study$about, ref(vapply(pl$credit, `[[`, character(1), "@id")))))
   crate <- list(
     `@context` = .rocrate_context(),
-    `@graph` = c(list(.rocrate_descriptor(), root), file_entities, vars$entities,
+    `@graph` = c(list(.rocrate_descriptor(), root), file_entities, vars$entities, sc$entities,
                  pl$paper_entity, pl$grant, pl$funders, study$design, study$lifecycle,
                  pl$credit, pl$author_entities, pl$contacts, pl$reference_entities))
 
@@ -426,6 +584,28 @@
 #' with that file, each with its sheet; such a file gets no number of rows,
 #' as its sheets each have their own. The description is small, so it can be kept when a file itself
 #' is too large to keep, and it tells what the file was and where to get it.
+#'
+#' With `scales = TRUE`, the scales codebook_check finds in the data tables
+#' (`extract_scales`, chosen with its selection rule) are described too, each
+#' as an entity of
+#' type `metacheck:Scale`: its file, its items (the variables), its name and
+#' where the name came from (the paper, metacheck's list of instruments),
+#' the answer options (and, for a test, that each answer is scored correct
+#' (1) or incorrect (0): `metacheck:itemScoring`), Cronbach's alpha and
+#' omega in that file, the items
+#' that are reversed, what the scripts and stored score columns say about
+#' how the items were scored, the selection rule's probability, and whether
+#' a GRIM test of its scores can be done (the items hold whole numbers and
+#' are summed or averaged). A scale found in copies of one data file (stored
+#' in two folders, or as .sav and .csv: its items have the same number of
+#' values, of missing values, mean and standard deviation in each) is
+#' described once, with the other files as `metacheck:sameDataIn`. Each
+#' data table lists its scales (`metacheck:scales`) and the columns of rating answers that are in no
+#' scale (`metacheck:ratingColumnsNotInScale`; columns codebook_check
+#' labels as export machinery, such as PsychoPy's loop counters, are left
+#' out), and each item names its
+#' scale (`metacheck:inScale`). With `paper`, the checks then read the
+#' paper's text, which helps to name the scales.
 #'
 #' The folder is read as [report_repository()] reads it: `repo_check`,
 #' `data_check` and `codebook_check` run on the folder (and on the unpacked
@@ -469,6 +649,9 @@
 #'   A `dataset_description.json` the repository has at its top is completed,
 #'   as [FAIR_repo()] completes it: what its authors wrote is kept, and the
 #'   fields and variables they did not give are added.
+#' @param scales if `TRUE`, find the scales in the data tables and describe
+#'   them (see Details); this runs codebook_check's scale detection, which is
+#'   still being validated and takes longer. Default `FALSE`.
 #' @param quiet if `FALSE` (default), report what was written
 #' @param listing the table of files of the repositories the folder was
 #'   downloaded from, if known: `repo_check`'s table, or any table with
@@ -498,7 +681,7 @@
 #' }
 repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL,
                                paper = NULL, psychds = FALSE, quiet = FALSE,
-                               listing = NULL, licence = NULL) {
+                               listing = NULL, licence = NULL, scales = FALSE) {
   if (!is.null(licence) && !is.character(licence))
     stop("`licence` must be a character vector", call. = FALSE)
   if (!is.character(repo_dir) || length(repo_dir) != 1 || !dir.exists(repo_dir))
@@ -513,7 +696,7 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
     out
   }
   found <- lapply(.repo_metadata_roots(full), function(root)
-    step(paste0("checks on ", if (nzchar(root)) root else "the folder"), .repo_metadata_describe(full, root)))
+    step(paste0("checks on ", if (nzchar(root)) root else "the folder"), .repo_metadata_describe(full, root, paper, scales)))
 
   # every file, with what repo_check knows about it. With the list of
   # contents of a compact archive, the files are those it lists (also the
@@ -572,7 +755,9 @@ repo_file_metadata <- function(repo_dir, output_dir, url = NULL, contents = NULL
   path <- .repo_metadata_write(output_dir, basename(full), url, files, variables,
                                rows = unlist(lapply(found, `[[`, "rows")),
                                licence = c(licence, unlist(lapply(found, `[[`, "licence"))),
-                               paper = paper, funding = funding)
+                               paper = paper, funding = funding,
+                               scales = unlist(lapply(found, `[[`, "scales"), recursive = FALSE) %||% list(),
+                               unassigned = unlist(lapply(found, `[[`, "unassigned"), recursive = FALSE) %||% list())
   if (isTRUE(psychds)) {
     pd <- .repo_metadata_write_psychds(output_dir, basename(full),
                                        unlist(lapply(found, `[[`, "psychds"), recursive = FALSE) %||% list(),

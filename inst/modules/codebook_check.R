@@ -36,6 +36,37 @@
 #' to still-unmatched codebook variables, and merging conflicting label
 #' definitions into a single canonical label.
 #'
+#' **Finding and naming scales: what works.** What authors can do so that
+#' the scales in their data are found and named (`extract_scales = TRUE`),
+#' with how often each worked on 1,361 scales labelled by hand in 303 shared
+#' data files (measured 2026-12-13 with `scale_method = "rule"` and no LLM;
+#' the selection rule's weights were fitted on these files, so the rates are
+#' somewhat optimistic; scienceverse-database,
+#' work/scale_eval/35_best_practices.R):
+#'
+#' - Name the item columns of a scale with one shared start and the item
+#'   number (`DASS_1` to `DASS_21`, `pi1` to `pi7`). Such scales were found
+#'   84% of the time, other scales 43%.
+#' - Give the wording of each item: as variable labels in the data file
+#'   (SPSS .sav, Stata .dta, jamovi .omv, JASP .jasp), in a codebook, or in
+#'   the Qualtrics .qsf file. With numbered columns, 94% of the scales were
+#'   found, against 78% without the wording.
+#' - Define the instrument in the paper with its abbreviation ("the
+#'   Depression Anxiety Stress Scales (DASS-21)"), and begin the item columns
+#'   with that same abbreviation. Only then does metacheck name a scale
+#'   without an LLM: 81% of such scales with numbered columns were found and
+#'   named correctly, 25% of those without numbered columns (16 scales), and
+#'   1% or less of the scales the paper gives no abbreviation for. With the
+#'   item wording as well, 10 of 10 scales (in 4 data files) were found and
+#'   named, too few to promise it.
+#' - A subscale's columns can add its name after the abbreviation
+#'   (`DASS_Stress_1`): an English word there is added to the scale's name
+#'   ("Depression Anxiety Stress Scales: Stress"). Not measured yet.
+#' - Without the paper's abbreviation, a scale is named, with low confidence,
+#'   by the English words its column names begin with
+#'   (`National_Identification_1`: "National Identification"); 9% of all
+#'   scales were found and named correctly that way.
+#'
 #' <validation>This module has not been validated. All checks in the codebook_check module have unknown error rates. Carefully evaluate the output of this module. You can help improve this module by reporting an issue on GitHub.</validation>
 #'
 #' @keywords results
@@ -55,23 +86,43 @@
 #'   fallback for unmatched blocks), and report them in a "Scales"/"Tasks"
 #'   section. This part of the module is experimental and has not been
 #'   validated, so it defaults to FALSE; set TRUE to opt in.
+#' @param scale_method how the groups of columns that are scales are chosen
+#'   (only relevant when `extract_scales = TRUE`): "rule" (the default) judges
+#'   every set of columns that the names, answers, labels, scripts, jamovi
+#'   files and stored scores propose with weights fitted on 500 labelled data
+#'   files, and keeps the likely scales that do not overlap; "groups" keeps
+#'   the groups by name prefix and the scripts, without those that have too
+#'   few complete rows or an alpha below .3.
 #' @param codebook_max_calls the maximum number of LLM calls a single tier will
 #'   make (default 40): the number of 100-line text blocks per unstructured
-#'   codebook file, and the number of distinct survey layouts sent for scale
-#'   identification (only relevant when `extract_scales = TRUE`). This is an
+#'   codebook file, the number of requests that match unlabelled columns to
+#'   codebook variables (one per 50 columns by 50 variables) or merge
+#'   conflicting labels, and the number of distinct survey layouts sent for
+#'   scale identification (only relevant when `extract_scales = TRUE`). This is an
 #'   upfront gate: if a tier would need more calls than this, the whole tier is
 #'   skipped (not truncated) with a message naming `codebook_max_calls` and the
 #'   number needed.
 #' @param model the LLM model name (see `llm_model_list()`) used only when
 #'   `llm_use(TRUE)`
 #' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
+#' @param llm_scale_names use the LLM to name the scales found (from the
+#'   paper, the item wording and the column names) also when `llm_use()` is
+#'   FALSE, so that this is the only step of this and the other checks that
+#'   uses it (default FALSE; with `llm_use(TRUE)` the scales are named with
+#'   it anyway). The default is taken from
+#'   `options(metacheck.llm.scale_names = )`, so that a run of several checks
+#'   (repo_file_metadata(), for one) can set it.
 #'
 #' @returns a list
 codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                            extract_scales = FALSE,
+                           scale_method = c("rule", "groups"),
                            codebook_max_calls = 40L,
                            model = llm_model(),
-                           params = list()) {
+                           params = list(),
+                           llm_scale_names = getOption("metacheck.llm.scale_names", FALSE)) {
+  scale_method <- match.arg(scale_method)
+  llm_naming <- llm_use() || isTRUE(llm_scale_names)
 
   # Documentation ROLES (not data_type values — codebook/readme are no longer
   # top-level data_check types, see .data_doc_role()) that carry codebook-like
@@ -336,7 +387,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   if (llm_use() && nrow(codebook_vars_df) > 0) {
     merged <- codebook_match_llm(labels_df, columns_df, codebook_vars_df,
-                                 model, params)
+                                 model, params, max_calls = codebook_max_calls)
+    for (g in merged$gates) .cap_report(g)
+    gate_msgs      <- c(gate_msgs, merged$gates)
     labels_df      <- merged$labels_df
     llm_match_cols <- merged$n_matched
     llm_merge_cols <- merged$n_merged
@@ -378,12 +431,29 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   tasks_paper_only   <- character(0)
   n_tasks_paper_only <- 0L
   scales_osd         <- list()
+  scale_groups_dropped <- NULL  # groups removed as not scales (.scale_groups_filter())
+  scale_unassigned <- .scale_unassigned_items(NULL, NULL)  # rating columns in no scale
   # Scale/task identification is experimental and off by default (see
   # extract_scales's own roxygen docs) -- skip the whole stage-1..4 pipeline
   # below when not opted into, leaving labels_df$scale/scale_confidence/
   # scale_source all NA and every count above at its zero default.
   have_previews <- isTRUE(extract_scales) &&
     !is.null(previews) && length(previews) > 0
+  # Columns derived from other columns are not items: a recoded copy of an
+  # item (a reversed item stored beside the raw one) and the score of a block
+  # (data_check's copy_of and score_of, see .table_relations()). They stay in
+  # data_check's table, with what they copy or score; the scale stages below
+  # see the tables without them (scale_previews; the checks further down
+  # still see every column). On 50 labelled data files, 233 of 238
+  # recoded copies were such columns, and 18 of 85 false scales were made of
+  # copies or scores.
+  # Rating answers stored as text with their numbers ("1 (Not at all)") are
+  # read as those numbers by the scale stages (.scale_numbers_from_answers());
+  # scale_columns_df is data_check's table with the statistics of the numbers.
+  scale_input <- if (have_previews) .scale_numbers_from_answers(previews, columns_df) else
+    list(previews = previews, columns = columns_df)
+  scale_columns_df <- scale_input$columns
+  scale_previews <- if (have_previews) .drop_derived_columns(scale_input$previews, columns_df) else previews
 
   apply_scale <- function(sc, source = "matched") {
     # Fill scale/confidence/source from a PER-COLUMN result, without overwriting
@@ -402,7 +472,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # Stage 1: prefix-group + one-call LLM matcher (the primary namer).
   if (have_previews) {
     scale_groups <- .identify_scales_prefix_llm(
-      previews, labels_df, paper, model, params, max_calls = codebook_max_calls)
+      scale_previews, labels_df, paper, model, params, max_calls = codebook_max_calls)
     if (!is.null(scale_groups) && nrow(scale_groups) > 0) {
       n_scale_files <- length(unique(scale_groups$source_file))
       # Expand named groups to per-column rows for apply_scale.
@@ -424,7 +494,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # Stage 2: dictionary rules matcher (fallback; also the only namer w/o an LLM).
   if (have_previews) {
-    scr <- .identify_scales_rules(previews, labels_df, paper)
+    scr <- .identify_scales_rules(scale_previews, labels_df, paper)
     if (!is.null(attr(scr, "n_detected")))
       n_scale_files <- max(n_scale_files, attr(scr, "n_detected"))
     apply_scale(scr, source = "matched")
@@ -437,7 +507,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # earlier stage set, so a file holding both a questionnaire and a task keeps
   # the questionnaire's naming for its Likert columns.
   if (have_previews) {
-    tkr <- .identify_tasks_rules(previews, labels_df, paper)
+    tkr <- .identify_tasks_rules(scale_previews, labels_df, paper)
     if (nrow(tkr) > 0) {
       apply_scale(tkr, source = "task_matched")
       n_tasks_found <- length(unique(paste(tkr$source_file, tkr$scale)))
@@ -447,8 +517,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # Stage 3: LLM self-generated fallback.
   if (llm_use() && have_previews) {
-    sg <- .identify_scales_selfgen(previews, labels_df, paper, model, params,
-                                   columns_df = columns_df,
+    sg <- .identify_scales_selfgen(scale_previews, labels_df, paper, model, params,
+                                   columns_df = scale_columns_df,
                                    text_scales = text_scales,
                                    max_calls = codebook_max_calls)
     if (!is.null(sg) && nrow(sg) > 0) {
@@ -504,11 +574,80 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       }
     }
 
+    # What the authors' scripts and the stored score columns say about which
+    # columns were scored as one (.scale_groups_add_evidence()): it is added
+    # to a group, splits a group, or makes a new group (also of 2 columns).
+    if (have_previews) {
+      code_files <- if (!is.null(structure_df) && nrow(structure_df) &&
+                        all(c("data_type", "file_location") %in% names(structure_df))) {
+        cf <- structure_df[structure_df$data_type %in% "code" &
+                             !is.na(structure_df$file_location), , drop = FALSE]
+        data.frame(paper_id = cf$paper_id %||% rep(NA_character_, nrow(cf)),
+                   path = cf$file_location)
+      }
+      scale_groups <- .scale_groups_add_evidence(scale_groups, scale_previews,
+                                                 scale_columns_df, code_files)
+    }
+
+    # Groups whose answers show they are not scales are removed: too few
+    # complete rows (unless the items are parallel versions), or alpha below
+    # .3; a group named from the paper or the codebook stays
+    # (.scale_groups_filter()). A name a removed group's columns got from a
+    # later stage is removed with it.
+    scale_groups_all <- scale_groups
+    scale_groups <- .scale_groups_filter(scale_groups, scale_previews)
+    # With scale_method "rule", the sets of columns that are scales are
+    # chosen by the selection rule (.scale_groups_by_rule()), the groups kept
+    # and dropped above being two of the sources of sets it judges.
+    if (have_previews && scale_method == "rule")
+      scale_groups <- .scale_groups_by_rule(scale_groups_all, scale_groups,
+                                            scale_input$previews, scale_columns_df,
+                                            labels_df, structure_df, paper)
+    scale_groups_dropped <- attr(scale_groups, "dropped")
+    # Chosen sets still without a name take the name the paper defines for
+    # the abbreviation their columns begin with (.scale_names_from_text()),
+    # then, with the language model on, the name it gives from the paper, the
+    # item wording and the column names (.scale_names_llm()), else the words
+    # their column names begin with (.scale_names_from_columns()). Which sets
+    # are scales is not changed.
+    if (have_previews) {
+      scale_groups <- .scale_names_from_text(scale_groups, columns_df, paper)
+      if (llm_naming) {
+        # (llm_use() is TRUE only while the scales are named, with
+        # llm_scale_names alone)
+        naming_llm_use <- options(metacheck.llm.use = TRUE)
+        scale_groups <- tryCatch(.scale_names_llm(scale_groups, columns_df, labels_df, paper,
+                                                  model, params, max_calls = codebook_max_calls),
+                                 finally = options(naming_llm_use))
+      }
+      scale_groups <- .scale_names_from_columns(scale_groups)
+    }
+    if (!is.null(scale_groups_dropped) && nrow(scale_groups_dropped)) {
+      for (i in seq_len(nrow(scale_groups_dropped))) {
+        nm <- scale_groups_dropped$scale[i]
+        if (is.na(nm) || !nzchar(nm)) next
+        clear <- labels_df$source_file == scale_groups_dropped$source_file[i] &
+          labels_df$column_name %in% scale_groups_dropped$columns[[i]] &
+          labels_df$scale %in% nm
+        labels_df$scale[clear] <- NA_character_
+        labels_df$scale_confidence[clear] <- NA_character_
+        labels_df$scale_source[clear] <- NA_character_
+      }
+    }
+
     # OSD export of the full per-group inventory (named + unmatched groups kept).
     # Response scale lets the codebook lead (columns_df = data_check stats fallback,
     # labels_df = codebook value labels + item wording).
     scales_osd <- if (!is.null(scale_groups) && nrow(scale_groups) > 0)
-      .scales_to_osd(scale_groups, columns_df, labels_df) else list()
+      .scales_to_osd(scale_groups, scale_columns_df, labels_df) else list()
+    # the reliability of each scale's items: Cronbach's alpha, omega total,
+    # the mean correlation between items, and each item's correlation with
+    # the rest (.scale_reliability())
+    scales_osd <- .osd_add_reliability(scales_osd, scale_input$previews)
+    # files with many rating columns that are in no scale: items of a scale
+    # that was not found (.scale_unassigned_items())
+    if (have_previews)
+      scale_unassigned <- .scale_unassigned_items(scale_groups, scale_columns_df, labels_df = labels_df)
 
     named <- !is.na(labels_df$scale) & nzchar(labels_df$scale)
     n_scales_found <- length(unique(labels_df$scale[named]))
@@ -871,8 +1010,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       n_grp   <- nrow(sg)
       n_named <- sum(!is.na(sg$scale) & nzchar(sg$scale))
       report <- c(report, "#### Scales",
-        sprintf("We detected %d column group%s (by shared abbreviation) that look like scales; %d %s matched to a named instrument from the paper text or dictionary. Groups we could not name are listed too — they are real scale-like column families whose instrument the manuscript did not identify. Identified scales are exported in the OpenScales OSD structure.",
-                n_grp, plural(n_grp), n_named, if (n_named == 1) "was" else "were"),
+        sprintf("We detected %d column group%s (%s) that look like scales; %d %s matched to a named instrument from the paper text or dictionary. Groups we could not name are listed too — they are real scale-like column families whose instrument the manuscript did not identify. Identified scales are exported in the OpenScales OSD structure.",
+                n_grp, plural(n_grp),
+                if (scale_method == "rule") "judged from their names, answers, labels and the authors' scripts" else "by shared abbreviation",
+                n_named, if (n_named == 1) "was" else "were"),
         scroll_table(inv_tbl, maxrows = 40))
       # Orphan totals: a totals-only block whose scale has no genuine item block
       # anywhere (matched by name). Warn — we found the score but not the items.
@@ -907,9 +1048,25 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
           "\n- **Name the instrument in the manuscript with its abbreviation** — e.g. \"the Breakup Distress Scale (BDS)\" — matching the column prefix.",
           "\n- **Add a codebook** giving the item wording, or state the number of items (\"a 15-item scale\").",
           sep = ""))
-    } else if (!llm_use() && !is.null(previews) && length(previews) > 0) {
+    } else if (!llm_naming && !is.null(previews) && length(previews) > 0) {
       report <- c(report, "#### Scales",
         "Scale naming from the manuscript needs an LLM (enable with `llm_use(TRUE)`); the dictionary rules matcher still names instruments whose abbreviation matches a known scale.")
+    }
+
+    # Rating columns in no scale: the authors can make the scales findable.
+    if (nrow(scale_unassigned)) {
+      lines <- vapply(seq_len(nrow(scale_unassigned)), function(j) {
+        cols <- scale_unassigned$columns[[j]]
+        sprintf("- %s: %d columns (`%s`%s)", scale_unassigned$source_file[j],
+                scale_unassigned$n[j], paste(utils::head(cols, 6), collapse = "`, `"),
+                if (length(cols) > 6) ", ..." else "")
+      }, character(1))
+      report <- c(report, paste0(
+        "**Rating columns in no scale.** These files hold many columns of ",
+        "ratings that we could not place in a scale. If they are the items ",
+        "of scales, name each item with the scale's abbreviation and its ",
+        "number (for example `bfi_1`, `bfi_2`), or add a codebook that lists ",
+        "the items of each scale:"), lines)
     }
 
     # Instruments the manuscript describes but the shared data does not carry.
@@ -1016,6 +1173,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # One row per column holding values its own codebook does not list.
     scale_violations = scale_violation_df,
     scales_osd = scales_osd,           # per-group inventory in OpenScales OSD form
+    # groups of columns removed because their answers show they are not scales
+    scale_groups_dropped = scale_groups_dropped,
+    # per data file, the rating columns that are in no scale (5 or more)
+    scale_unassigned = scale_unassigned,
     summary_table = summary_table,
     na_replace = c(column_n = 0, matched_n = 0, unmatched_n = 0, clean_n = 0,
                    conflicted_n = 0, codebook_var_n = 0, unused_var_n = 0,

@@ -1060,9 +1060,12 @@ data_check_is_psychopy <- function(df) {
 
 # Variable-name prefix: strip a trailing item number (bfi_1 -> bfi, RSE10 -> rse)
 # so PANAS_1..10 and RSE_1..5 are recognised as two scales even when adjacent
-# and on the same response range.
+# and on the same response range. A name of the form QUESTION[ITEM] is how
+# LimeSurvey writes the items of one rating question (SUPPORT[UTIL01],
+# SUPPORT[QUAL01]): its prefix is the question, the part before the bracket.
 .scale_name_prefix <- function(nm) {
-  p <- sub("[._-]?[0-9]+$", "", nm)
+  br <- grepl("^[^[]+\\[[^]]+\\]$", nm)
+  p <- ifelse(br, sub("\\[[^]]+\\]$", "", nm), sub("[._-]?[0-9]+$", "", nm))
   p <- sub("[._-]+$", "", p)
   tolower(p)
 }
@@ -1102,7 +1105,13 @@ data_check_is_psychopy <- function(df) {
 #     posterior means) that are NOT ratings, and
 #   * the pooled maximum is <= 100 -- the upper bound of a plausible rating
 #     envelope (0-100 sliders, 1-7 Likert, 0-10 scales all pass; a summed total
-#     or a count that runs into the hundreds does not).
+#     or a count that runs into the hundreds does not), and
+#   * fewer than half of its columns hold numbers that are not whole (data_check's
+#     `whole` is FALSE) -- answers to rating questions are whole numbers, while
+#     means, estimates and model parameters (drift rates of 0.9 .. 3.6) are not.
+#     Columns without a verdict (two-valued, text) do not count against it. On
+#     500 labelled deposits, 6 of 1,614 candidate sets with half or more such
+#     columns were a labelled scale (items scored in half points, rater means).
 # `cols` are the block's column names; `source_file` scopes the lookup so a
 # same-named column in another file is not mixed in.
 .scale_block_is_ratinglike <- function(cols, source_file, columns_df) {
@@ -1122,5 +1131,7 @@ data_check_is_psychopy <- function(df) {
   lo <- suppressWarnings(min(mn, na.rm = TRUE))
   hi <- suppressWarnings(max(mx, na.rm = TRUE))
   if (!is.finite(lo) || !is.finite(hi)) return(FALSE)
+  if ("whole" %in% names(columns_df) &&
+      mean(columns_df$whole[idx] %in% FALSE) >= 0.5) return(FALSE)
   lo >= -1 && hi > 1 && hi <= 100
 }

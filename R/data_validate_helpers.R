@@ -789,7 +789,7 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
   tmp <- tempfile("xlsx_")
   dir.create(tmp)
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
-  ok <- tryCatch({ utils::unzip(path, exdir = tmp); TRUE },
+  ok <- tryCatch({ suppressWarnings(utils::unzip(path, exdir = tmp)); TRUE },  # unzip() warns on a non-zip; the missing xl/ or content.xml below says so
                  error = function(e) FALSE)
   if (!ok) return(NULL)
 
@@ -962,7 +962,7 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
     tmp <- tempfile("ods_")
     dir.create(tmp)
     on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
-    ok <- tryCatch({ utils::unzip(path, exdir = tmp); TRUE },
+    ok <- tryCatch({ suppressWarnings(utils::unzip(path, exdir = tmp)); TRUE },  # unzip() warns on a non-zip; the missing xl/ or content.xml below says so
                    error = function(e) FALSE)
     if (!ok) return(NULL)
     cx <- file.path(tmp, "content.xml")
