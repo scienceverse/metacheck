@@ -2657,6 +2657,11 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     # One row per COLUMN: what each column is (representation, level, concept,
     # role, unit, quality). Read by codebook_check and psychds_check.
     table = columns_df %||% data.frame(),
+    # the files whose download failed (repo_url, file_name, error) and those
+    # left out as too large (repo_url, file_name, file_size), which the report
+    # names; for the RO-Crate (repo_file_metadata(results = ))
+    download_failed = failed_files,
+    download_oversize = oversize_files,
     # One row per FINDING: what is wrong with a column, a sheet or a respondent.
     # A different grain from `table` on purpose -- one column can raise several
     # findings, and a spreadsheet-formatting or careless-responding finding has

@@ -5,7 +5,7 @@
 \title{Describe the files of a downloaded repository}
 \usage{
 repo_file_metadata(
-  repo_dir,
+  repo_dir = NULL,
   output_dir,
   url = NULL,
   contents = NULL,
@@ -14,11 +14,16 @@ repo_file_metadata(
   quiet = FALSE,
   listing = NULL,
   licence = NULL,
-  scales = FALSE
+  scales = FALSE,
+  parts = NULL,
+  checks = TRUE,
+  results = NULL,
+  name = NULL
 )
 }
 \arguments{
-\item{repo_dir}{a repository folder, such as a folder in \code{\link[=repo_cache_dir]{repo_cache_dir()}}}
+\item{repo_dir}{a repository folder, such as a folder in \code{\link[=repo_cache_dir]{repo_cache_dir()}}.
+Not needed with \code{checks = FALSE}.}
 
 \item{output_dir}{the folder to write \code{ro-crate-metadata.json} to}
 
@@ -64,6 +69,42 @@ repositories gets the licence of each, as a list.}
 \item{scales}{if \code{TRUE}, find the scales in the data tables and describe
 them (see Details); this runs codebook_check's scale detection, which is
 still being validated and takes longer. Default \code{FALSE}.}
+
+\item{parts}{the path of a file to keep the parts of the description in
+(an .rds file), or \code{NULL} (default) to keep none. The description is
+written from parts: what each of the three checks found, the list of
+files with their hashes, and what is known from elsewhere (\code{url},
+\code{listing}, \code{licence}, \code{paper} and the paper's funding). Each part is kept
+with the version of metacheck that made it and the time. See Details.}
+
+\item{checks}{if \code{TRUE} (default), run the checks on the folder and hash
+its files. If \code{FALSE}, run nothing and read no file of the repository:
+the description is written again from the file \code{parts} an earlier call
+wrote, with \code{url}, \code{listing}, \code{licence} and \code{paper} replacing what it
+holds when they are given. \code{contents} and \code{scales} are then not used.}
+
+\item{results}{the results of \code{repo_check}, \code{data_check} and
+\code{codebook_check} when they have already run on the paper, as
+\code{\link[=report_module_run]{report_module_run()}} or \code{\link[=report]{report()}} return them, or \code{NULL} (default).
+The checks are then not run again: the description is written from
+these results, and \code{repo_dir} is the folder the checks downloaded the
+files to, with one folder per repository (\code{\link[=repo_cache_dir]{repo_cache_dir()}}, or the
+session's folder of downloads). \code{listing} is then \code{repo_check}'s table
+unless given, and the scales are described when \code{codebook_check} ran
+with \code{extract_scales = TRUE}.
+The description then also says what was missing from the downloads,
+which only such a run knows: the repositories whose list of files is
+incomplete (\code{metacheck:repositoriesIncomplete}, from \code{repo_check}) and
+the files that were listed but not downloaded, because the download
+failed or the file was too large (\code{metacheck:filesNotDownloaded}, from
+\code{data_check} and \code{code_check}), each with the reason. With \code{parts}, this
+is kept as the part \code{downloads}, also when the folder is checked again
+later without \code{results}.}
+
+\item{name}{the name the description gives the repository when no paper
+gives a title, and in its description; default the name of the folder
+\code{repo_dir}. Give it when the folder's name says nothing, as that of a
+folder of downloads.}
 }
 \value{
 the path of the file written, invisibly
@@ -132,6 +173,22 @@ paper prints it), and the
 fields metacheck cannot fill in, for the authors to complete: the authors
 ("unknown" without a paper), the licence when the folder has none, the
 study design, and when and how the data were collected and processed.
+\subsection{Writing the description again from its parts}{
+
+Reading every data file takes most of the time. With \code{parts}, what was
+found is kept, so a later change that does not need the files (the
+paper's references, the licences, the addresses of the files, how the
+file is laid out) takes seconds:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{repo_file_metadata(repo, out, paper = paper, parts = "crate-parts.rds")
+# later, without the repository's files:
+repo_file_metadata(output_dir = out, paper = newer_paper,
+                   parts = "crate-parts.rds", checks = FALSE)
+}\if{html}{\out{</div>}}
+
+The scales are found from the data itself, so a change to how they are
+found needs the checks, and the files, again.
+}
 }
 \examples{
 \donttest{

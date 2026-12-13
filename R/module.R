@@ -399,6 +399,9 @@ module_info <- function(module) {
   for (n in unique(names)) {
     val <- vals[names == n]
     if (length(val) == 1) val <- val[[1]]
+    # roxygen2 gives the description and details an empty name when its
+    # markdown setting is on in the session (after devtools::document())
+    if (is.character(val)) val <- unname(val)
     info[[n]] <- val
   }
 

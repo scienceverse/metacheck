@@ -1279,6 +1279,9 @@ code_check <- function(paper, local_path = NULL,
     # otherwise -- see .repro_docker_image_for() (R/reproducibility_check_docker.R).
     version_pin = version_pin,
     # repositories refused for their number of files, for reproducibility_check (#706)
-    count_refused = count_refused
+    count_refused = count_refused,
+    # the code files whose download failed (repo_url, file_name, error), which
+    # the report names; for the RO-Crate (repo_file_metadata(results = ))
+    download_failed = code_failed_files
   )
 }

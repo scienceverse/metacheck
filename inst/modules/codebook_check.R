@@ -112,6 +112,17 @@
 #'   it anyway). The default is taken from
 #'   `options(metacheck.llm.scale_names = )`, so that a run of several checks
 #'   (repo_file_metadata(), for one) can set it.
+#' @param deposit_files names (or paths) of files of the deposit that are
+#'   known from elsewhere and are not among the files checked: a
+#'   repository's full list of files, when only the files that were
+#'   downloaded are checked (as [repo_file_metadata()] does). Only the names
+#'   are used, by the scale steps (`extract_scales = TRUE`): whether the
+#'   deposit has a document whose name suggests a questionnaire, materials or
+#'   a codebook is one of the signs the selection rule weighs. Default NULL.
+#' @param scale_report if FALSE, the scales found (`extract_scales = TRUE`)
+#'   are returned but the sections about them are left out of this module's
+#'   report: the `scale_check` module, which reports them, asks for that.
+#'   Default TRUE.
 #'
 #' @returns a list
 codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
@@ -120,7 +131,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                            codebook_max_calls = 40L,
                            model = llm_model(),
                            params = list(),
-                           llm_scale_names = getOption("metacheck.llm.scale_names", FALSE)) {
+                           llm_scale_names = getOption("metacheck.llm.scale_names", FALSE),
+                           deposit_files = NULL,
+                           scale_report = TRUE) {
   scale_method <- match.arg(scale_method)
   llm_naming <- llm_use() || isTRUE(llm_scale_names)
 
@@ -157,6 +170,13 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     previews     <- mo$previews
     doc_sheets   <- mo$doc_sheets
   }
+
+  # What the scale steps know of the deposit's files besides the data: where
+  # the authors' scripts are on disk, also when only code_check downloaded
+  # them, and the names of the files that were not checked
+  # (.scale_structure()). data_check's own table is left as it is.
+  scale_structure_df <- .scale_structure(structure_df, get_prev_outputs("code_check", "table"),
+                                         deposit_files)
 
   # repositories data_check refused for their number of files (#706)
   count_refused <- get_prev_outputs("data_check", "count_refused") %||%
@@ -196,6 +216,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                      conflicted_n = 0, codebook_var_n = 0, unused_var_n = 0),
       traffic_light = refused_note$traffic_light %||% "na",
       summary_text = refused_note$summary_text %||% text,
+      # (for the scale_check module: the scale steps had nothing to work on)
+      scales_extracted = isTRUE(extract_scales),
       report = character(0)
     )
   }
@@ -578,10 +600,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # columns were scored as one (.scale_groups_add_evidence()): it is added
     # to a group, splits a group, or makes a new group (also of 2 columns).
     if (have_previews) {
-      code_files <- if (!is.null(structure_df) && nrow(structure_df) &&
-                        all(c("data_type", "file_location") %in% names(structure_df))) {
-        cf <- structure_df[structure_df$data_type %in% "code" &
-                             !is.na(structure_df$file_location), , drop = FALSE]
+      code_files <- if (!is.null(scale_structure_df) && nrow(scale_structure_df) &&
+                        all(c("data_type", "file_location") %in% names(scale_structure_df))) {
+        cf <- scale_structure_df[scale_structure_df$data_type %in% "code" &
+                                   !is.na(scale_structure_df$file_location), , drop = FALSE]
         data.frame(paper_id = cf$paper_id %||% rep(NA_character_, nrow(cf)),
                    path = cf$file_location)
       }
@@ -602,7 +624,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (have_previews && scale_method == "rule")
       scale_groups <- .scale_groups_by_rule(scale_groups_all, scale_groups,
                                             scale_input$previews, scale_columns_df,
-                                            labels_df, structure_df, paper)
+                                            labels_df, scale_structure_df, paper)
     scale_groups_dropped <- attr(scale_groups, "dropped")
     # Chosen sets still without a name take the name the paper defines for
     # the abbreviation their columns begin with (.scale_names_from_text()),
@@ -988,8 +1010,13 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # ── Scales / Tasks ───────────────────────────────────────────────────────────
   # Both sections are gated on extract_scales (off by default, see its roxygen
   # docs): with it FALSE, none of the stage 1..4 detection above ran, so there
-  # is nothing real to report here.
+  # is nothing real to report here. What is said about the scales is
+  # gathered apart (scale_lines), returned as `scale_report` for the
+  # scale_check module, and put in this report unless `scale_report` is FALSE.
+  scale_lines <- character(0)
   if (isTRUE(extract_scales)) {
+    report_so_far <- report
+    report <- character(0)
     # Report the scale-group inventory: every column group detected by its shared
     # abbreviation, with the instrument it was matched to (from the manuscript /
     # dictionary) or "not matched" when the text did not name it. Unmatched groups
@@ -1076,6 +1103,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     report <- c(report,
                 .scale_text_report(text_scales,
                                    matched = unique(labels_df$scale[named])))
+    scale_lines <- report
+    report <- c(report_so_far, if (isTRUE(scale_report)) scale_lines)
 
     # Reported separately from scales because the evidence is different: a task is
     # recognised from rt/accuracy columns rather than a Likert block, and a task
@@ -1173,6 +1202,11 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # One row per column holding values its own codebook does not list.
     scale_violations = scale_violation_df,
     scales_osd = scales_osd,           # per-group inventory in OpenScales OSD form
+    # for the scale_check module: whether the scale steps ran, the groups of
+    # columns kept as scales, and what the report says about them
+    scales_extracted = isTRUE(extract_scales),
+    scale_groups = if (exists("scale_groups", inherits = FALSE)) scale_groups,
+    scale_report = scale_lines,
     # groups of columns removed because their answers show they are not scales
     scale_groups_dropped = scale_groups_dropped,
     # per data file, the rating columns that are in no scale (5 or more)

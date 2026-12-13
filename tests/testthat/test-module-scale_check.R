@@ -1,0 +1,116 @@
+# Module tests for scale_check: it reports the scales codebook_check finds
+# (extract_scales), and only when the data hold something that could be a scale.
+
+.sc <- asNamespace("metacheck")
+
+# a data file with seven items of one scale (named with a shared start and
+# the item number, answered on five points, correlated)
+sc_items <- function(d, n = 60) {
+  set.seed(11)
+  trait <- stats::rnorm(n)
+  items <- lapply(1:7, function(i) pmin(5, pmax(1, round(3 + trait + stats::rnorm(n, sd = 0.7)))))
+  names(items) <- paste0("dass_", 1:7)
+  utils::write.csv(cbind(data.frame(id = seq_len(n)), as.data.frame(items)),
+                   file.path(d, "data", "survey.csv"), row.names = FALSE)
+}
+sc_run <- function(d, modules, codebook = list(), scale = list(), paper = test_paper("x")) {
+  report_module_run(paper, modules,
+                    args = list(data_check = list(local_path = d, local_only = TRUE),
+                                codebook_check = codebook, scale_check = scale))
+}
+
+test_that("scale_check reports the scales codebook_check found before it", {
+  llm_use(FALSE)
+  d <- cbc_dir("scale_chain")
+  sc_items(d)
+  ops <- sc_run(d, c("data_check", "codebook_check", "scale_check"),
+                codebook = list(extract_scales = TRUE, scale_report = FALSE))
+  cc <- ops$codebook_check
+  sc <- ops$scale_check
+  # the scales are reported once, by scale_check
+  expect_false(any(grepl("#### Scales", cc$report, fixed = TRUE)))
+  expect_match(paste(sc$report, collapse = "\n"), "#### Scales", fixed = TRUE)
+  expect_true(nrow(sc$table) >= 1)
+  expect_true("dass" %in% tolower(sc$table$abbreviation))
+  expect_identical(sc$scales_osd, cc$scales_osd)
+  expect_true(length(sc$scales_osd) >= 1)
+  expect_true(sc$traffic_light %in% c("green", "yellow"))
+  expect_equal(sc$summary_table$scales_n, nrow(sc$table))
+})
+
+test_that("codebook_check reports the scales itself unless scale_report is FALSE", {
+  llm_use(FALSE)
+  d <- cbc_dir("scale_default")
+  sc_items(d)
+  cc <- cbc_run(d, extract_scales = TRUE)
+  expect_match(paste(cc$report, collapse = "\n"), "#### Scales", fixed = TRUE)
+  expect_true(cc$scales_extracted)
+  expect_false(cbc_run(d)$scales_extracted)
+})
+
+test_that("scale_check runs codebook_check itself when it did not find scales before", {
+  llm_use(FALSE)
+  d <- cbc_dir("scale_alone")
+  sc_items(d)
+  p <- test_paper("x")
+  chain <- sc_run(d, c("data_check", "codebook_check", "scale_check"), paper = p,
+                  codebook = list(extract_scales = TRUE, scale_report = FALSE))$scale_check
+  # codebook_check ran without the scale steps: its results cannot be used
+  after <- sc_run(d, c("data_check", "codebook_check", "scale_check"), paper = p,
+                  scale = list(local_path = d, local_only = TRUE))$scale_check
+  alone <- sc_run(d, "scale_check", paper = p, scale = list(local_path = d, local_only = TRUE))$scale_check
+  expect_equal(after$table, chain$table)
+  expect_equal(alone$table, chain$table)
+  expect_equal(alone$traffic_light, chain$traffic_light)
+})
+
+test_that("scale_check says nothing when no columns could be a scale", {
+  llm_use(FALSE)
+  d <- cbc_dir("scale_none")
+  set.seed(5)
+  utils::write.csv(data.frame(id = 1:30, rt_ms = round(stats::runif(30, 300, 900)),
+                              age = sample(18:70, 30, replace = TRUE)),
+                   file.path(d, "data", "task.csv"), row.names = FALSE)
+  sc <- sc_run(d, c("data_check", "codebook_check", "scale_check"),
+               codebook = list(extract_scales = TRUE, scale_report = FALSE))$scale_check
+  expect_equal(sc$traffic_light, "na")
+  expect_equal(nrow(sc$table), 0)
+  expect_false(any(grepl("#### Scales", sc$report, fixed = TRUE)))
+  # and without any data
+  e <- cbc_dir("scale_empty")
+  none <- sc_run(e, c("data_check", "codebook_check", "scale_check"),
+                 codebook = list(extract_scales = TRUE, scale_report = FALSE))$scale_check
+  expect_equal(none$traffic_light, "na")
+  expect_length(none$report, 0)
+})
+
+test_that(".scale_check_result is yellow for what could be a scale but is not recognised", {
+  groups <- data.frame(source_file = "s.csv", prefix = c("dass", "q"), n_columns = c(7L, 6L),
+                       scale = c("Depression Anxiety Stress Scales", NA),
+                       confidence = c("high", NA), scale_source = c("dictionary", NA))
+  groups$columns <- list(paste0("dass_", 1:7), paste0("q", 1:6))
+  none <- .sc$.scale_unassigned_items(NULL, NULL)
+
+  both <- .sc$.scale_check_result(test_paper("x"), list(scale_groups = groups, scale_unassigned = none))
+  expect_equal(both$traffic_light, "yellow")
+  expect_equal(both$table$recognised, c(TRUE, FALSE))
+  expect_match(both$summary_text, "1 set of columns that we could not name", fixed = TRUE)
+  expect_equal(both$summary_table$scales_not_recognised_n, 1)
+
+  named <- .sc$.scale_check_result(test_paper("x"), list(scale_groups = groups[1, ], scale_unassigned = none))
+  expect_equal(named$traffic_light, "green")
+
+  # a name of low confidence, and a file with rating columns in no scale
+  groups$confidence[1] <- "low"
+  unsure <- .sc$.scale_check_result(test_paper("x"), list(scale_groups = groups[1, ], scale_unassigned = none))
+  expect_equal(unsure$traffic_light, "yellow")
+  left <- data.frame(source_file = "s.csv", n = 6L)
+  left$columns <- list(paste0("v", 1:6))
+  loose <- .sc$.scale_check_result(test_paper("x"), list(scale_groups = NULL, scale_unassigned = left))
+  expect_equal(loose$traffic_light, "yellow")
+  expect_match(loose$summary_text, "1 file with rating columns in no scale", fixed = TRUE)
+
+  expect_equal(.sc$.scale_check_result(test_paper("x"), list())$traffic_light, "na")
+  expect_error(.sc$.scale_check_result(bad_arg, list()))
+  expect_error(module_run(test_paper("x"), "scale_check", scale_method = "bad_arg"))
+})

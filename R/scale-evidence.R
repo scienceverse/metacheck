@@ -26,6 +26,51 @@
   "group_by\\s*\\(|\\bAGGREGATE\\b|\\.groupby\\s*\\(|\\.agg\\s*\\()")
 .code_rowwise_re <- "(rowwise|c_across|rowMeans|rowSums|row_means|row_sums|axis\\s*=\\s*1)"
 
+#' The deposit's files as the scale steps need them
+#'
+#' data_check's table of files has a place on disk (`file_location`) only for
+#' the files data_check read itself: data and documentation. In a check of a
+#' paper it downloads no code, so the authors' scripts have no place in it,
+#' also when code_check downloaded them; a check of a folder has every place.
+#' The scale steps read the scripts (.scale_groups_add_evidence(),
+#' .scale_groups_by_rule()) and would find none. Here each script without a
+#' place gets the place code_check recorded for it, when that file exists.
+#'
+#' The steps also look at the names of the deposit's files
+#' (.scale_file_features()). A check of the files that were downloaded does
+#' not see the files that were not; their names are added as rows that hold
+#' a name only.
+#'
+#' @param structure_df data_check's structure
+#' @param code_tbl code_check's table (repo_url, file_path, file_location),
+#'   or NULL when code_check did not run
+#' @param deposit_files names or paths of further files of the deposit, or
+#'   NULL
+#' @returns structure_df with those places filled in and those rows added
+#' @noRd
+.scale_structure <- function(structure_df, code_tbl = NULL, deposit_files = NULL) {
+  if (!is.data.frame(structure_df)) return(structure_df)
+  s <- structure_df
+  key <- function(t) paste(t$repo_url, gsub("^/+", "", gsub("[\\\\]", "/", t$file_path)), sep = "\r")
+  if (nrow(s) && is.data.frame(code_tbl) && nrow(code_tbl) &&
+      all(c("repo_url", "file_path", "file_location", "data_type") %in% names(s)) &&
+      all(c("repo_url", "file_path", "file_location") %in% names(code_tbl))) {
+    loc <- as.character(code_tbl$file_location)[match(key(s), key(code_tbl))]
+    fill <- s$data_type %in% "code" & (is.na(s$file_location) | !nzchar(s$file_location)) &
+      !is.na(loc) & nzchar(loc) & file.exists(loc)
+    s$file_location[fill] <- loc[fill]
+  }
+  more <- basename(as.character(deposit_files[!is.na(deposit_files)]))
+  if ("file_name" %in% names(s)) more <- setdiff(more, s$file_name)
+  if (length(more) && "file_name" %in% names(s)) {
+    add <- s[rep(NA_integer_, length(more)), , drop = FALSE]
+    add$file_name <- more
+    s <- rbind(s, add)
+    rownames(s) <- NULL
+  }
+  s
+}
+
 #' Statements of the authors' scripts that compute scales
 #'
 #' Reads code files and keeps every statement that averages or sums named

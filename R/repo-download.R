@@ -191,6 +191,21 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # Both requests go through .auth_for_url(): Dryad answers 401 to an
 # unauthenticated request on ANY byte-touching endpoint (verified live
 # 2026-08-16, see .dryad_headers()'s own comment).
+# Why a download failed, in one line, for each error message of
+# download_repo_files()'s attribute "failed": the first line that says why
+# (httr2 starts with "Failed to perform HTTP request." and "Caused by error
+# in ...:", and gives the reason after them).
+.download_failed_reason <- function(error) {
+  vapply(strsplit(as.character(error), "\n", fixed = TRUE), function(l) {
+    if (!length(l) || all(is.na(l))) return("no reason given")
+    l <- trimws(sub("^! ", "", l[!is.na(l)]))
+    keep <- l[nzchar(l) & !grepl("^Failed to perform HTTP request\\.?$|^Caused by error", l)]
+    msg <- if (length(keep)) keep[[1]] else if (length(l)) l[[1]] else ""
+    msg <- sub(":$", "", msg)
+    if (!nzchar(msg)) "no reason given" else msg
+  }, character(1))
+}
+
 # The report section and summary sentence for files whose download failed
 # (#667). Until 0.4.4.12 a failure was said only in a message during the run,
 # not in the report or the results, so a fault that lost the same kind of file
@@ -202,16 +217,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   if (!is.data.frame(failed) || !nrow(failed)) return(list(report = NULL, summary = NULL))
   failed <- failed[!duplicated(paste(failed$repo_url, failed$file_name)), , drop = FALSE]
   n <- nrow(failed)
-  # the first line that says why: httr2 starts with "Failed to perform HTTP
-  # request." and "Caused by error in ...:", and gives the reason after them
-  err <- vapply(strsplit(as.character(failed$error), "\n", fixed = TRUE), function(l) {
-    if (!length(l) || all(is.na(l))) return("no reason given")
-    l <- trimws(sub("^! ", "", l[!is.na(l)]))
-    keep <- l[nzchar(l) & !grepl("^Failed to perform HTTP request\\.?$|^Caused by error", l)]
-    msg <- if (length(keep)) keep[[1]] else if (length(l)) l[[1]] else ""
-    msg <- sub(":$", "", msg)
-    if (!nzchar(msg)) "no reason given" else msg
-  }, character(1))
+  err <- .download_failed_reason(failed$error)
   kinds <- sort(table(err), decreasing = TRUE)
   why <- paste(sprintf("%s (%d)", names(kinds), as.integer(kinds))[seq_len(min(3, length(kinds)))],
                collapse = "; ")

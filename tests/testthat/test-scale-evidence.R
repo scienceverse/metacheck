@@ -145,3 +145,33 @@ test_that(".scale_groups_add_evidence reads the scripts of files without a paper
   expect_equal(nrow(sg), 1)
   expect_equal(as.character(sg$columns[[1]]), c("a1", "a2", "a3"))
 })
+
+test_that(".scale_structure gives a script the place code_check recorded and adds the names of files not checked", {
+  d <- withr::local_tempdir()
+  script <- file.path(d, "score.R")
+  writeLines("x <- 1", script)
+  structure_df <- data.frame(repo_url = "https://osf.io/abcde",
+                             file_path = c("data.csv", "code/score.R", "code/gone.R"),
+                             file_name = c("data.csv", "score.R", "gone.R"),
+                             data_type = c("data", "code", "code"),
+                             file_location = c(file.path(d, "data.csv"), NA, NA))
+  code_tbl <- data.frame(repo_url = "https://osf.io/abcde", file_path = c("code/score.R", "code/gone.R"),
+                         file_location = c(script, file.path(d, "not there.R")))
+  got <- metacheck:::.scale_structure(structure_df, code_tbl, c("docs/Supplementary Materials.docx", "data.csv", NA))
+  # the script that is on disk has its place; the one that is not stays without
+  expect_equal(got$file_location[1:3], c(file.path(d, "data.csv"), script, NA))
+  # a file not among those checked is a row with its name only
+  expect_equal(got$file_name, c("data.csv", "score.R", "gone.R", "Supplementary Materials.docx"))
+  expect_true(all(is.na(got[4, setdiff(names(got), "file_name")])))
+
+  # without code_check's table or further files, nothing changes
+  expect_equal(metacheck:::.scale_structure(structure_df), structure_df)
+  expect_equal(metacheck:::.scale_structure(structure_df, code_tbl[0, ]), structure_df)
+  expect_null(metacheck:::.scale_structure(NULL, code_tbl, "a.docx"))
+  # a place data_check gave is not replaced
+  structure_df$file_location[2] <- file.path(d, "own.R")
+  expect_equal(metacheck:::.scale_structure(structure_df, code_tbl)$file_location[2], file.path(d, "own.R"))
+  # the names of further files count for the selection rule's sign of a document
+  expect_true(metacheck:::.scale_file_features(structure_df[0, ], "", got$file_name)$docs)
+  expect_false(metacheck:::.scale_file_features(structure_df[0, ], "", structure_df$file_name)$docs)
+})
