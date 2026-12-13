@@ -524,7 +524,11 @@
 # repository); a file from an archive by the folder its archive was unpacked
 # in (.archive_member_paths()); any other file gets the repository whose
 # folder it is in. An address that is not a web address (a path on the
-# computer) is left out.
+# computer) is left out. Two attributes say how the folder and the listing
+# differ: `listed`, for each file, whether the listing has it (or the archive
+# it was unpacked from); and `not_downloaded`, the files of the listing that
+# are not in the folder (path, name, size, type, url, repo, and `unpacked`:
+# an archive whose files are in the folder), NULL when there are none.
 .repo_metadata_addresses <- function(paths, listing = NULL, url = NULL) {
   n <- length(paths)
   one <- if (length(url) == 1 && !is.na(url) && nzchar(url)) as.character(url) else NA_character_
@@ -571,6 +575,22 @@
   by_folder <- repos[match(top, dirname(place(repos, "x")))]
   fill <- is.na(at) & grepl("/", paths) & !is.na(by_folder)
   out$repo[fill] <- by_folder[fill]
+
+  attr(out, "listed") <- !is.na(at) | !is.na(folder)
+  # the listing's files that are not in the folder, at the place they would
+  # have been downloaded to (in a folder of one repository, their own path)
+  plain <- tidy(rel)
+  in_folders <- any(paths %in% in_repo) || !any(paths %in% plain)
+  would_be <- ifelse(in_folders & !is.na(in_repo), in_repo, plain)
+  absent <- own & !is.na(would_be) & !(in_repo %in% paths) & !(plain %in% paths) & !duplicated(would_be)
+  if (any(absent)) {
+    key_of <- function(u) gsub("[^A-Za-z0-9._-]+", "_", gsub("^https?://", "", u))
+    attr(out, "not_downloaded") <- data.frame(
+      path = would_be[absent], name = basename(plain[absent]),
+      size = suppressWarnings(as.numeric(col("file_size")))[absent],
+      type = col("data_type")[absent], url = file_url[absent], repo = repo[absent],
+      unpacked = !is.na(file_url[absent]) & key_of(file_url[absent]) %in% stats::na.omit(folder))
+  }
   out
 }
 
@@ -626,8 +646,11 @@
 # Write ro-crate-metadata.json into `output_dir`. `files` has one row per
 # file: `path` (from the top of the repository), `size`, `sha256`, `type`,
 # `url`, `stored` and `reason`, of which all but the path may be NA, and
-# may have `repo` (the address of the file's repository) and `archive` (the
-# address of the archive it was unpacked from).
+# may have `repo` (the address of the file's repository), `archive` (the
+# address of the archive it was unpacked from), `downloaded` (FALSE for a
+# file the repository lists that is not in the folder, with `why`) and
+# `unlisted` (TRUE for a file in the folder that the repository's list does
+# not have).
 # `variables` are those of .repo_metadata_variables(), `rows` the number of
 # rows of each data table, named by its path, `licence` what is known of the
 # licence, `paper` the paper the files belong to (or NULL) and `funding`
@@ -669,7 +692,12 @@
         `metacheck:scales` = if (length(sc$by_file[[ids[i]]])) .rocrate_ref(sc$by_file[[ids[i]]]),
         `metacheck:ratingColumnsNotInScale` = if (length(sc$free[[ids[i]]])) .rocrate_ref(sc$free[[ids[i]]]),
         `metacheck:stored`        = if (!is.na(files$stored[i])) files$stored[i],
-        `metacheck:notStoredReason` = if (!is.na(files$reason[i])) files$reason[i])))
+        `metacheck:notStoredReason` = if (!is.na(files$reason[i])) files$reason[i],
+        # a file the repository lists that was not downloaded, and a file in
+        # the folder of a repository whose list does not have it
+        `metacheck:downloaded`    = if (isFALSE(files$downloaded[i])) FALSE,
+        `metacheck:notDownloadedReason` = if (isFALSE(files$downloaded[i]) && !is.na(files$why[i])) files$why[i],
+        `metacheck:inRepositoryList` = if (isTRUE(files$unlisted[i])) FALSE)))
   })
 
   # the paper, when there is one, and how the study was run (mostly
@@ -1060,6 +1088,36 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
   files$url <- ifelse(is.na(where$file), files$url, where$file)
   files$repo <- where$repo
   files$archive <- where$archive
+  downloads <- part("downloads")
+  # a file in the folder that its repository's list of files does not have
+  # (left from an earlier check of a repository that has changed since): said
+  # so. It keeps the address of the repository whose folder it is in. Not
+  # for a repository whose list is known to be incomplete.
+  listed <- attr(where, "listed")
+  files$unlisted <- rep(FALSE, nrow(files))
+  if (is.logical(listed) && length(listed) == nrow(files)) {
+    part_listed <- as.character(downloads$incomplete$repo_url)
+    files$unlisted <- !listed & !is.na(files$repo) & !(files$repo %in% part_listed)
+  }
+  # the files the repositories list that were not downloaded: described from
+  # the list alone (no hash), with the reason
+  files$downloaded <- rep(NA, nrow(files))
+  files$why <- rep(NA_character_, nrow(files))
+  extra <- attr(where, "not_downloaded")
+  if (is.data.frame(extra) && nrow(extra)) {
+    missing <- downloads$missing
+    known_why <- if (is.data.frame(missing) && nrow(missing))
+      missing$reason[match(paste(extra$repo, extra$name), paste(missing$repo_url, missing$file_name))] else
+        rep(NA_character_, nrow(extra))
+    why <- ifelse(extra$unpacked, "an archive: its files were unpacked and are described, the archive itself was not kept",
+                  ifelse(is.na(known_why), "not downloaded for the checks", known_why))
+    extra <- extra[order(extra$path), , drop = FALSE]
+    why <- why[order(attr(where, "not_downloaded")$path)]
+    files <- rbind(files, data.frame(
+      path = extra$path, size = extra$size, sha256 = NA_character_, type = extra$type,
+      stored = NA, reason = NA_character_, url = extra$url, repo = extra$repo, archive = NA_character_,
+      unlisted = FALSE, downloaded = FALSE, why = why)[names(files)])
+  }
   no_type <- is.na(files$type)
   if (any(no_type))
     files$type[no_type] <- data_classify_files(basename(files$path[no_type]), file_path = files$path[no_type])
@@ -1072,7 +1130,7 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
                                paper = paper, funding = part("funding"),
                                scales = unlist(lapply(found, `[[`, "scales"), recursive = FALSE) %||% list(),
                                unassigned = unlist(lapply(found, `[[`, "unassigned"), recursive = FALSE) %||% list(),
-                               downloads = part("downloads"),
+                               downloads = downloads,
                                failed = Filter(function(check)
                                  any(vapply(part(check) %||% list(), function(k) isTRUE(k$failed), logical(1))),
                                  c("repo_check", "data_check", "codebook_check")))

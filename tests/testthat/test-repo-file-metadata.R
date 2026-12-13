@@ -941,3 +941,65 @@ test_that("the description is given a name when the folder's name says nothing",
   expect_equal(root(repo_file_metadata(output_dir = out, parts = parts, checks = FALSE, name = "other", quiet = TRUE))$name, "other")
   expect_error(repo_file_metadata(demofile("repo"), out, name = c("a", "b"), quiet = TRUE), "one name")
 })
+
+test_that("the RO-Crate lists the repository's files that were not downloaded, and marks files its list does not have", {
+  full <- gsub("\\\\", "/", normalizePath(withr::local_tempdir(), winslash = "/"))
+  dir.create(file.path(full, "osf.io_abcde", "data"), recursive = TRUE)
+  writeLines("a,b\n1,2", file.path(full, "osf.io_abcde", "data", "d.csv"))
+  writeLines("old", file.path(full, "osf.io_abcde", "left.csv"))
+  dir.create(file.path(full, "osf.io_abcde", ".archive_members", "osf.io_download_all.zip.contents"), recursive = TRUE)
+  writeLines("x", file.path(full, "osf.io_abcde", ".archive_members", "osf.io_download_all.zip.contents", "in.csv"))
+  listing <- data.frame(repo_url = "https://osf.io/abcde",
+                        file_path = c("data/d.csv", "docs/manual.pdf", "big.sav", "all.zip"),
+                        file_name = c("d.csv", "manual.pdf", "big.sav", "all.zip"),
+                        file_size = c(8, 1234, 5e9, 99),
+                        file_url = c(NA, "https://osf.io/download/m", NA, "https://osf.io/download/all.zip"),
+                        data_type = c("data", "documentation", "data", "archive"),
+                        provider = "osfstorage", archive_member = NA_character_)
+  paths <- list.files(full, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+  where <- metacheck:::.repo_metadata_addresses(paths, listing)
+  expect_equal(attr(where, "listed"), !grepl("left.csv", paths))
+  nd <- attr(where, "not_downloaded")
+  expect_equal(nd$path, paste0("osf.io_abcde/", c("docs/manual.pdf", "big.sav", "all.zip")))
+  expect_equal(nd$unpacked, c(FALSE, FALSE, TRUE))
+  # every file is there: nothing to say
+  all_there <- metacheck:::.repo_metadata_addresses("osf.io_abcde/data/d.csv", listing[1, ])
+  expect_null(attr(all_there, "not_downloaded"))
+
+  results <- list(repo_check = list(table = listing),
+                  data_check = list(structure = listing[0, ],
+                                    download_oversize = data.frame(repo_url = "https://osf.io/abcde", file_name = "big.sav",
+                                                                   file_size = 5e9)))
+  entries <- function(path) {
+    g <- jsonlite::fromJSON(path, simplifyVector = FALSE)[["@graph"]]
+    f <- Filter(function(e) identical(e[["@type"]], "File"), g)
+    stats::setNames(f, vapply(f, function(e) basename(e[["@id"]]), ""))
+  }
+  out <- withr::local_tempdir()
+  parts <- file.path(out, "parts.rds")
+  f <- entries(repo_file_metadata(full, out, results = results, quiet = TRUE, parts = parts))
+  expect_setequal(names(f), c("d.csv", "left.csv", "in.csv", "manual.pdf", "big.sav", "all.zip"))
+  # in the folder and in the list: as before
+  expect_false(any(c("metacheck:downloaded", "metacheck:inRepositoryList") %in% names(f$d.csv)))
+  expect_true(nzchar(f$d.csv$sha256))
+  # listed, not downloaded: from the list alone, with the reason
+  expect_false(f$manual.pdf[["metacheck:downloaded"]])
+  expect_equal(f$manual.pdf[["metacheck:notDownloadedReason"]], "not downloaded for the checks")
+  expect_equal(f$manual.pdf$contentSize, "1234")
+  expect_equal(f$manual.pdf$contentUrl, "https://osf.io/download/m")
+  expect_null(f$manual.pdf$sha256)
+  expect_equal(f$big.sav[["metacheck:notDownloadedReason"]], "larger than the size limit for downloads")
+  expect_match(f$all.zip[["metacheck:notDownloadedReason"]], "its files were unpacked")
+  # in the folder, not in the list: said so
+  expect_false(f$left.csv[["metacheck:inRepositoryList"]])
+  expect_equal(f$left.csv$url, "https://osf.io/abcde")
+  expect_equal(f$d.csv$url, "https://osf.io/abcde")
+  # the same from the parts alone
+  again <- entries(repo_file_metadata(output_dir = withr::local_tempdir(), parts = parts, checks = FALSE, quiet = TRUE))
+  expect_equal(again, f)
+  # a repository whose list is incomplete: a file not in it is not marked
+  results$repo_check$partial_repos <- data.frame(repo_url = "https://osf.io/abcde", files_listed = 4L, reason = "request limit")
+  part <- entries(repo_file_metadata(full, withr::local_tempdir(), results = results, quiet = TRUE))
+  expect_null(part$left.csv[["metacheck:inRepositoryList"]])
+  expect_equal(part$left.csv$url, "https://osf.io/abcde")
+})
