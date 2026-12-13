@@ -285,6 +285,18 @@ test_that(".run_memory_guarded returns the value, passes on errors and stops bef
                min(max(0.1 * lim[["total"]], 2 * 1024^3), 0.25 * lim[["total"]]))
 })
 
+test_that("a separate R process looks first in the library metacheck was loaded from", {
+  lib <- withr::local_tempdir()
+  dir.create(file.path(lib, "metacheck", "Meta"), recursive = TRUE)
+  file.create(file.path(lib, "metacheck", "Meta", "package.rds"))
+  got <- .metacheck_libpaths(file.path(lib, "metacheck"))
+  expect_equal(got[1], normalizePath(lib, winslash = "/"))
+  expect_true(all(.libPaths() %in% got))
+  # loaded from source (no Meta/package.rds), or not found: .libPaths() alone
+  expect_equal(.metacheck_libpaths(withr::local_tempdir()), .libPaths())
+  expect_equal(.metacheck_libpaths(""), .libPaths())
+})
+
 test_that(".memory_limit reads a cgroup's limit (v2 and v1)", {
   d <- withr::local_tempdir()
   writeLines("max", file.path(d, "memory.max"))

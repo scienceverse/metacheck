@@ -109,6 +109,18 @@
   NA_real_
 }
 
+# The package libraries for a separate R process: first the library this
+# metacheck was loaded from, when it is an installed package (`path`, its
+# folder, holds Meta/package.rds), so that the process loads this version of
+# metacheck and not another one found earlier in .libPaths(). Loaded from
+# source with pkgload::load_all(), .libPaths() alone.
+.metacheck_libpaths <- function(path = tryCatch(getNamespaceInfo("metacheck", "path"),
+                                                error = function(e) "")) {
+  if (!nzchar(path) || !file.exists(file.path(path, "Meta", "package.rds")))
+    return(.libPaths())
+  unique(c(normalizePath(dirname(path), winslash = "/"), .libPaths()))
+}
+
 # Runs `fun(...)` with `args` in a separate R process and returns its value.
 # While it runs, the free memory is checked every `interval` seconds; when it
 # falls below `reserve` bytes, the process is stopped and an error of class
@@ -150,6 +162,7 @@
   }
   p <- callr::r_bg(child, args = list(fun = fun, args = args, opts = opts,
                                       load = metacheck, src = src),
+                   libpath = .metacheck_libpaths(),
                    stdout = NULL, stderr = NULL, supervise = TRUE)
   on.exit(if (p$is_alive()) p$kill(), add = TRUE)
   peak <- 0
