@@ -1073,14 +1073,23 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       n_unnamed <- n_grp - n_named
       n_low <- sum(sg$confidence %in% c("medium","low"))
       if (n_unnamed > 0 || n_low > 0)
+        # What helps metacheck find and name a scale without an LLM, with the
+        # rates measured on 1,361 scales labelled by hand in 303 data files
+        # (see the module's documentation, "Finding and naming scales: what
+        # works"). A stated number of items is not among them: only the LLM
+        # namers use it.
         report <- c(report, paste(
-          "To let this tool (and anyone reusing the data) identify these scales with **high confidence**:",
-          "\n- **Name the instrument in the manuscript with its abbreviation** — e.g. \"the Breakup Distress Scale (BDS)\" — matching the column prefix.",
-          "\n- **Add a codebook** giving the item wording, or state the number of items (\"a 15-item scale\").",
+          "To let metacheck (and anyone reusing the data) find and name these scales:",
+          "\n- **Number the items, with one shared start**, and keep a scale's columns next to each other: `DASS_1`, `DASS_2`, ... `DASS_21`. Scales named this way were found 84% of the time, other scales 43%.",
+          "\n- **Define the instrument in the paper with its abbreviation, and begin the column names with it**: \"the Depression Anxiety Stress Scales (DASS-21)\" with columns `DASS_1`, `DASS_2`, .... Scales whose abbreviation the paper does not define were named correctly 1% of the time or less.",
+          "\n- **Give the wording of each item**: as variable labels in an SPSS, Stata, jamovi or JASP file, in a codebook table with a column of variable names and a column of labels, or in the Qualtrics (.qsf) or LimeSurvey (.lss) survey file.",
+          "\n- **Share the script that scores the scales.** metacheck reads R, R Markdown, Quarto, Python, SPSS and Stata scripts in the deposit. A line that averages or sums columns (`rowMeans()` or `rowSums()` in R, `COMPUTE ... = MEAN(...)` in SPSS, `egen ... = rowmean()` in Stata, `.mean(axis=1)` in pandas), a reliability test (`alpha()`, `omega()`, SPSS `RELIABILITY`) or a factor model (`F =~ a + b + c` in lavaan) tells it that those columns are the items of one scale. The columns can be named one by one, as a range (`a:b`, `a TO b`) or with `starts_with()`. A mean or sum that only compares or counts, such as `mean(x == 1)`, is not taken as a score. The line also tells metacheck whether the scale is scored as a mean or a sum. In a jamovi (.omv) file, the columns a computed variable's formula uses (`MEAN(a, b, c)`) count in the same way.",
+          "\n- **Or store each scale score in the data**, as the exact mean or sum of its items: a column that equals the mean or sum of other columns in at least 95% of the complete rows tells metacheck that those columns are its items, also when some items are reversed.",
+          "\n- **Mark measurement occasions in the column names**, with T and a number (`T1_anx_1`, `T2_anx_1`), with wave or session and a number (`wave1_anx_1`), or with pre, post or baseline (`anx_1_pre`, `anx_1_post`). metacheck then knows these are one scale answered at several times, not two scales. A bare number (`anx1_1`, `anx2_1`) can as well number different questions, so it is not read as a time.",
           sep = ""))
     } else if (!llm_naming && !is.null(previews) && length(previews) > 0) {
       report <- c(report, "#### Scales",
-        "Scale naming from the manuscript needs an LLM (enable with `llm_use(TRUE)`); the dictionary rules matcher still names instruments whose abbreviation matches a known scale.")
+        "No set of columns in the data files was recognised as a scale.")
     }
 
     # Rating columns in no scale: the authors can make the scales findable.

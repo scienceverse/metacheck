@@ -64,6 +64,25 @@ test_that("scale_check runs codebook_check itself when it did not find scales be
   expect_equal(alone$traffic_light, chain$traffic_light)
 })
 
+test_that("a set without a name gets the advice on what helps to find and name it", {
+  llm_use(FALSE)
+  d <- cbc_dir("scale_advice")
+  sc_items(d)
+  # items whose shared start names no instrument
+  f <- file.path(d, "data", "survey.csv")
+  x <- utils::read.csv(f)
+  names(x) <- sub("^dass_", "xq_", names(x))
+  utils::write.csv(x, f, row.names = FALSE)
+  sc <- sc_run(d, c("data_check", "codebook_check", "scale_check"),
+               codebook = list(extract_scales = TRUE, scale_report = FALSE))$scale_check
+  txt <- paste(sc$report, collapse = "\n")
+  expect_match(txt, "find and name these scales", fixed = TRUE)
+  expect_match(txt, "Number the items, with one shared start", fixed = TRUE)
+  expect_match(txt, "Share the script that scores the scales", fixed = TRUE)
+  expect_match(txt, "Mark measurement occasions", fixed = TRUE)
+  expect_false(grepl("number of items", txt, fixed = TRUE))
+})
+
 test_that("scale_check says nothing when no columns could be a scale", {
   llm_use(FALSE)
   d <- cbc_dir("scale_none")
