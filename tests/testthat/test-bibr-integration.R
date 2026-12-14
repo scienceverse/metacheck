@@ -378,3 +378,77 @@ test_that("legacy PDFium hyphens are safe in table headers and cells", {
   expect_true(is.na(p$table$html[[2]]))
   expect_equal(p$table$contents[[2]], list())
 })
+
+test_that(".contents_header_rows handles int IDs, duplicate IDs, future versions, and unflattened JATS", {
+  # 1. Future numeric versions ("13", "14.0") and integer paper_id in a paperlist
+  for (ver in c("13", "14.0")) {
+    p <- test_paper(c("Main text.", "Table 1."))
+    p$paper_id <- 123L
+    p$info$schema_version <- ver
+    p$table <- data.frame(
+      table_id = 1L, label = "1", section_id = 1L, text_id = 2L,
+      html = NA_character_, caption = "Table 1.",
+      page_number = 1L, header_rows = 2L, stringsAsFactors = FALSE
+    )
+    p$table$contents <- list(list(c("Var", "Model / p"), c("X", ".011")))
+    pl <- paperlist(p)
+    pv <- extract_p_values(pl)
+    expect_equal(pv$p_value[pv$place == "table_cell"], 0.011)
+  }
+
+  # 2. Duplicate paper_id across mixed schemas aligns by position, not ID
+  p_raw <- test_paper(c("Main text.", "Table 1."))
+  p_raw$paper_id <- "dup"
+  p_raw$info$schema_version <- "12.5"
+  p_raw$table <- data.frame(
+    table_id = 1L, label = "1", section_id = 1L, text_id = 2L,
+    html = NA_character_, caption = "Table 1.",
+    page_number = 1L, header_rows = 2L, stringsAsFactors = FALSE
+  )
+  p_raw$table$contents <- list(list(c("Var", "Model"), c("Var", "p"), c("X", ".021")))
+
+  p_flat <- test_paper(c("Main text.", "Table 1."))
+  p_flat$paper_id <- "dup"
+  p_flat$info$schema_version <- "13.0"
+  p_flat$table <- data.frame(
+    table_id = 1L, label = "1", section_id = 1L, text_id = 2L,
+    html = NA_character_, caption = "Table 1.",
+    page_number = 1L, header_rows = 2L, stringsAsFactors = FALSE
+  )
+  p_flat$table$contents <- list(list(c("Var", "Model / p"), c("X", ".032")))
+
+  pl_dup <- paperlist(p_raw, p_flat)
+  pv_dup <- extract_p_values(pl_dup)
+  expect_equal(sort(pv_dup$p_value[pv_dup$place == "table_cell"]), c(0.021, 0.032))
+
+  # 3. JATS-extras unflattened fallback (schema_version=12.6, contents rows == HTML <tr> count)
+  p_jats <- test_paper(c("Main text.", "Table 1."))
+  p_jats$info$schema_version <- "12.6"
+  p_jats$table <- data.frame(
+    table_id = 1L, label = "1", section_id = 1L, text_id = 2L,
+    html = "<table><thead><tr><th>Var</th><th>Model</th></tr><tr><th>Var</th><th>p</th></tr></thead><tbody><tr><td>X</td><td>.043</td></tr></tbody></table>",
+    caption = "Table 1.", page_number = 1L, header_rows = 2L, stringsAsFactors = FALSE
+  )
+  p_jats$table$contents <- list(list(c("Var", "Model"), c("Var", "p"), c("X", ".043")))
+  pv_jats <- extract_p_values(p_jats)
+  expect_equal(pv_jats$p_value[pv_jats$place == "table_cell"], 0.043)
+  expect_equal(length(.table_tests(p_jats)), 1L)
+})
+
+test_that("bibr 12.x import recursively repairs U+FFFE in list-typed contents rows", {
+  x <- list(
+    schema_version = "12.7",
+    metadata = list(title = "Nested list contents"),
+    text = list(list(text_id = 1L, section_id = 1L, text = "Table 1.")),
+    table = list(
+      list(
+        table_id = 1L,
+        html = "<table>p\uFFFEvalue</table>",
+        contents = list(list("well\uFFFEbeing", NULL), list("\u22122", ".05"))
+      )
+    )
+  )
+  p <- .read_bibr12_from_list(x)
+  expect_equal(p$table$html[[1]], "<table>p-value</table>")
+  expect_false(any(grepl("\uFFFE", unlist(p$table$contents[[1]]), fixed = TRUE)))
+})

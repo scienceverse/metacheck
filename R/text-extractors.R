@@ -136,20 +136,86 @@ extract_p_values <- function(paper) {
   place
 }
 
-# bibr 12.7, 13.x and 12.6 backports count HTML levels, but contents already
-# has one flattened header. Keep the printed depth for other (raw) grids.
-.contents_header_rows <- function(paper, tables) {
-  depth <- if ("header_rows" %in% names(tables)) tables$header_rows else rep(NA_integer_, nrow(tables))
-  flattened <- function(p) {
-    isTRUE(grepl("^(12[.][67]$|13[.])", p$info$schema_version[1L]))
-  }
-  if (.is_paper(paper)) {
-    if (flattened(paper)) depth[] <- 1L
+.schema_ge_126 <- function(p) {
+  sv <- p$info$schema_version[1L]
+  if (is.null(sv) || length(sv) == 0L || is.na(sv)) return(FALSE)
+  s <- trimws(as.character(sv))
+  m <- regexec("^([0-9]+)(?:\\.([0-9]+))?", s, perl = TRUE)
+  parts <- regmatches(s, m)[[1L]]
+  if (length(parts) < 2L) return(FALSE)
+  major <- suppressWarnings(as.integer(parts[[2L]]))
+  minor <- if (length(parts) >= 3L && nzchar(parts[[3L]])) {
+    suppressWarnings(as.integer(parts[[3L]]))
   } else {
-    ids <- vapply(Filter(flattened, paper), function(p) as.character(p$paper_id), character(1))
-    depth[tables$paper_id %in% ids] <- 1L
+    0L
   }
-  depth
+  if (is.na(major) || is.na(minor)) return(FALSE)
+  major > 12L || (major == 12L && minor >= 6L)
+}
+
+.row_effective_header_depth <- function(content, depth, html, schema_flattened) {
+  n_rows <- if (is.list(content)) length(content) else 0L
+  raw_h <- suppressWarnings(as.integer(depth[[1L]]))
+  if (length(raw_h) == 0L || is.na(raw_h) || raw_h < 1L) raw_h <- NA_integer_
+
+  html_thead_h <- NA_integer_
+  n_tr <- 0L
+  if (is.character(html) && length(html) == 1L && !is.na(html) &&
+      grepl("<tr\\b", html, ignore.case = TRUE, perl = TRUE)) {
+    tr_m <- gregexpr("<tr\\b", html, ignore.case = TRUE, perl = TRUE)[[1L]]
+    if (length(tr_m) && tr_m[[1L]] > 0L) n_tr <- length(tr_m)
+    th_m <- regexec("<thead\\b[^>]*>([\\s\\S]*?)</thead>", html, ignore.case = TRUE, perl = TRUE)
+    th_parts <- regmatches(html, th_m)[[1L]]
+    if (length(th_parts) >= 2L) {
+      th_tr <- gregexpr("<tr\\b", th_parts[[2L]], ignore.case = TRUE, perl = TRUE)[[1L]]
+      if (length(th_tr) && th_tr[[1L]] > 0L) html_thead_h <- length(th_tr)
+    }
+  }
+
+  effective_raw <- if (!is.na(raw_h)) raw_h else if (!is.na(html_thead_h)) html_thead_h else 1L
+  if (effective_raw <= 1L) return(if (!is.na(raw_h) && raw_h == 1L) 1L else depth)
+
+  if (n_tr > 0L && n_rows > 0L) {
+    if (n_rows == n_tr) return(effective_raw)
+    if (n_rows <= n_tr - effective_raw + 1L) return(1L)
+  }
+
+  if (isTRUE(schema_flattened)) 1L else effective_raw
+}
+
+# Effective header depth per row of `tables`, aligned by position.
+# Uses HTML <tr> counts to detect flattened contents directly (covering
+# bibr 12.0+ and protecting JATS-extras unflattened fallbacks) and falls
+# back to numeric schema_version >= 12.6 when HTML is absent.
+.contents_header_rows <- function(paper, tables) {
+  n <- nrow(tables)
+  if (!n) return(integer(0))
+  depths <- if ("header_rows" %in% names(tables)) tables$header_rows else rep(NA_integer_, n)
+  contents <- if ("contents" %in% names(tables)) tables$contents else rep(list(NULL), n)
+  htmls <- if ("html" %in% names(tables)) tables$html else rep(NA_character_, n)
+
+  if (.is_paper(paper)) {
+    schema_flags <- rep(.schema_ge_126(paper), n)
+  } else {
+    pos_flags <- logical(0)
+    for (p in paper) {
+      pt <- p$table
+      cnt <- if (is.data.frame(pt)) nrow(pt) else 0L
+      if (cnt > 0L) pos_flags <- c(pos_flags, rep(.schema_ge_126(p), cnt))
+    }
+    if (length(pos_flags) == n) {
+      schema_flags <- pos_flags
+    } else {
+      ids <- vapply(paper, function(p) as.character(p$paper_id), character(1))
+      fl <- vapply(paper, .schema_ge_126, logical(1))
+      idx <- match(as.character(tables$paper_id), ids)
+      schema_flags <- ifelse(is.na(idx), FALSE, fl[idx])
+    }
+  }
+
+  vapply(seq_len(n), function(i) {
+    as.integer(.row_effective_header_depth(contents[[i]], depths[[i]], htmls[[i]], schema_flags[[i]]))
+  }, integer(1))
 }
 
 # Split a grid using its effective header depth.

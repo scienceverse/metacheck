@@ -327,12 +327,16 @@
   # R's case conversion fails on U+FFFE. Keep mathematical minus signs intact.
   if (nrow(paper$table)) {
     repair <- function(x) {
-      if (is.character(x)) gsub("\uFFFE", "-", x, fixed = TRUE) else x
+      if (is.character(x)) {
+        gsub("\uFFFE", "-", x, fixed = TRUE)
+      } else if (is.list(x)) {
+        lapply(x, repair)
+      } else {
+        x
+      }
     }
     paper$table$html <- repair(paper$table$html)
-    paper$table$contents <- lapply(paper$table$contents, function(rows) {
-      if (is.list(rows)) lapply(rows, repair) else repair(rows)
-    })
+    paper$table$contents <- repair(paper$table$contents)
   }
 
   # the older given/family columns metacheck's modules read (ref_accuracy)
