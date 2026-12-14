@@ -136,9 +136,23 @@ extract_p_values <- function(paper) {
   place
 }
 
-# Split a table's contents (list of row character vectors) into a combined
-# header vector and remaining data rows, honouring bibr 12.6+/13.0 `header_rows`
-# when > 1. For header_rows = NA / 1L, returns row 1 and rows 2..N unchanged.
+# bibr 12.7, 13.x and 12.6 backports count HTML levels, but contents already
+# has one flattened header. Keep the printed depth for other (raw) grids.
+.contents_header_rows <- function(paper, tables) {
+  depth <- if ("header_rows" %in% names(tables)) tables$header_rows else rep(NA_integer_, nrow(tables))
+  flattened <- function(p) {
+    isTRUE(grepl("^(12[.][67]$|13[.])", p$info$schema_version[1L]))
+  }
+  if (.is_paper(paper)) {
+    if (flattened(paper)) depth[] <- 1L
+  } else {
+    ids <- vapply(Filter(flattened, paper), function(p) as.character(p$paper_id), character(1))
+    depth[tables$paper_id %in% ids] <- 1L
+  }
+  depth
+}
+
+# Split a grid using its effective header depth.
 .table_split_header <- function(content, header_rows = NA_integer_) {
   if (!is.list(content) || length(content) < 2L) return(NULL)
   h <- suppressWarnings(as.integer(header_rows[[1L]]))
@@ -179,12 +193,12 @@ extract_p_values <- function(paper) {
   number <- paste0("(?:0?\\.\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]\\s*-\\s*\\d+|[x\u00d7]\\s*10\\s*\\^?\\s*-\\s*\\d+)|",
                    "(?i:n\\.?s\\.?))")
   cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
-  has_hr <- "header_rows" %in% names(tb)
+  depths <- .contents_header_rows(paper, tb)
   out <- list()
   for (i in seq_len(nrow(tb))) {
     ct <- tb$contents[[i]]
     if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
-    split_tbl <- .table_split_header(ct, if (has_hr) tb$header_rows[[i]] else NA_integer_)
+    split_tbl <- .table_split_header(ct, depths[[i]])
     if (is.null(split_tbl)) next
     header <- sub("^.* / ", "", split_tbl$header)
     p_col <- which(.stat_family(header) %in% "p")

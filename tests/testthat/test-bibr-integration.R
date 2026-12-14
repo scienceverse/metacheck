@@ -336,3 +336,45 @@ test_that("reg_check excludes reference list rows when passing paper text to Reg
   expect_false(grepl("999999", seen_paper_text, fixed = TRUE))
 })
 
+
+
+test_that("bibr contents already flatten the HTML header before the first result", {
+  for (version in c("12.6", "12.7", "13.0")) {
+    p <- test_paper(c("Results.", "Table 1. Regression summary."))
+    p$info$schema_version <- version
+    p$table <- data.frame(
+      table_id = 1L, section_id = 1L, text_id = 2L,
+      caption = "Table 1. Regression summary.", header_rows = 2L
+    )
+    p$table$contents <- list(list(
+      c("Predictor", "Model / b", "Model / SE", "Model / p"),
+      c("Treatment", "0.52", "0.14", ".001"),
+      c("Age", "0.10", "0.08", ".214")
+    ))
+    expect_equal(extract_p_values(p)$p_value, c(.001, .214))
+    expect_length(.table_tests(p), 2L)
+    expect_equal(p$table$header_rows, 2L)
+  }
+})
+
+
+test_that("legacy PDFium hyphens are safe in table headers and cells", {
+  x <- list(
+    schema_version = "13.0", paper_id = "legacy",
+    table = list(
+      list(
+        table_id = 1L, html = "<table>well\uFFFEbeing</table>",
+        contents = list(c("well\uFFFEbeing", "p"), c("\u22122", ".127"))
+      ),
+      list(
+        table_id = 2L, html = NULL,
+        contents = NULL
+      )
+    )
+  )
+  p <- .read_bibr12_from_list(x)
+  expect_equal(p$table$html[[1]], "<table>well-being</table>")
+  expect_equal(p$table$contents[[1]], list(c("well-being", "p"), c("\u22122", ".127")))
+  expect_true(is.na(p$table$html[[2]]))
+  expect_equal(p$table$contents[[2]], list())
+})

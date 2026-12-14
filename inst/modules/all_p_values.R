@@ -10,7 +10,7 @@
 #'
 #' A p-value written with a minus (e.g., 'p = -.13'), which no p-value can be, is listed too.
 #'
-#' This module only checks p-values reported in the running text of the manuscript. It cannot (yet) process p-values reported only in tables.
+#' This module reads running text and, when structured tables are available, p-values written in cells or identified by a p-value column header. The `place` field of `extract_p_values()` identifies these results as `table_cell`. Table coverage depends on the extracted headers and cells.
 #'
 #' @keywords results
 #'

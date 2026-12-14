@@ -323,6 +323,18 @@
                                                  .bibr12_cols[[tbl]])
   }
 
+  # Older PDFium exports can contain a line-end hyphen marker in tables.
+  # R's case conversion fails on U+FFFE. Keep mathematical minus signs intact.
+  if (nrow(paper$table)) {
+    repair <- function(x) {
+      if (is.character(x)) gsub("\uFFFE", "-", x, fixed = TRUE) else x
+    }
+    paper$table$html <- repair(paper$table$html)
+    paper$table$contents <- lapply(paper$table$contents, function(rows) {
+      if (is.list(rows)) lapply(rows, repair) else repair(rows)
+    })
+  }
+
   # the older given/family columns metacheck's modules read (ref_accuracy)
   names_df <- function(persons) {
     data.frame(
