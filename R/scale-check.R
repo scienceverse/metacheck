@@ -11,9 +11,9 @@
   groups <- found$scale_groups
   unassigned <- found$scale_unassigned
   lines <- as.character(found$scale_report %||% character(0))
-  # codebook_check's note that naming scales from the paper needs an LLM,
-  # which it gives when it found no set of columns, is no finding
-  note <- grep("^Scale naming from the manuscript needs an LLM", lines)
+  # codebook_check's note that it found no set of columns, which it gives
+  # without an LLM, is no finding
+  note <- grep("^No set of columns in the data files was recognised as a scale", lines)
   if (length(note)) lines <- lines[-c(note, (note - 1)[lines[note - 1] %in% "#### Scales"])]
   n_groups <- NROW(groups)
   n_left <- NROW(unassigned)
