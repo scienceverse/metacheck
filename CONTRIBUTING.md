@@ -67,6 +67,10 @@ Metacheck is meant to be modular and for users to be able to buil their own libr
     - [ ] If not internal, add it to the appropriate category in `pkgdown/_pkgdown.yml`
     - [ ] Rerender the website sections with `pkgdown::build_reference_index()` and `pkgdown::build_reference()`
 
+## Using the package's datasets in code
+
+Read a dataset of the package (such as `scales`, `tasks`, `file_types` or `emojis`) with `metacheck::name`, also inside the package's own functions. Do not look it up by name with `get("name")`, `get("name", envir = asNamespace("metacheck"))` or `exists()`, and do not use the bare name. With `LazyData: true`, the datasets are kept in the package's store of lazy data, not in its namespace, so these lookups find them only when metacheck is attached with `library()` or `devtools::load_all()`. The tests attach it, so they do not show the problem; a script that only calls `metacheck::` functions gets nothing, without an error (#844). A lookup by name can also return a user's own object with the same name.
+
 
 
 ## Unit Tests

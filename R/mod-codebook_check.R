@@ -135,14 +135,14 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 # Scale dictionary: the curated `scales` dataset (see R/scales.R / data-raw/
 # scales.R), one row per instrument with name / acronym / code / source. Loaded
 # once and cached. Acronyms may collide (AQ, MFQ, SDS, ...); the matcher
-# disambiguates a collision from the codebook and paper text.
+# disambiguates a collision from the codebook and paper text. Read with
+# metacheck:: (#844): a dataset is kept in the package's store of lazy data,
+# not in its namespace, so get() found it only when metacheck was attached.
 .scale_dictionary <- local({
   cached <- NULL
   function() {
     if (!is.null(cached)) return(cached)
-    d <- tryCatch(get("scales", envir = asNamespace("metacheck")),
-                  error = function(e) NULL)
-    if (is.null(d)) d <- tryCatch(get("scales"), error = function(e) NULL)
+    d <- tryCatch(metacheck::scales, error = function(e) NULL)
     if (is.null(d)) d <- data.frame(name = character(), acronym = character(),
                                     code = character(), source = character())
     cached <<- d
@@ -158,9 +158,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   cached <- NULL
   function() {
     if (!is.null(cached)) return(cached)
-    d <- tryCatch(get("tasks", envir = asNamespace("metacheck")),
-                  error = function(e) NULL)
-    if (is.null(d)) d <- tryCatch(get("tasks"), error = function(e) NULL)
+    d <- tryCatch(metacheck::tasks, error = function(e) NULL)
     if (is.null(d)) d <- data.frame(name = character(), acronym = character(),
                                     code = character(), atlas_id = character())
     cached <<- d

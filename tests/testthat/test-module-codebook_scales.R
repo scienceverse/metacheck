@@ -127,3 +127,30 @@ test_that("a dictionary instrument resolves to its reference items and scoring",
   expect_true(is.na(metacheck:::.scale_ref_code("Not A Real Scale", scales)))
   expect_null(metacheck:::.scale_reference(NA_character_))
 })
+
+test_that("the instrument and task lists are read without metacheck attached (#844)", {
+  skip_if_not_installed("callr")
+  # A dataset is kept in the package's store of lazy data, not in its
+  # namespace, so reading it by name found it only when metacheck was attached
+  # (library() or devtools::load_all(), as in these tests). A fresh R process
+  # loads metacheck without attaching it: from the source when the tests run
+  # on it, else the installed package (as in R CMD check).
+  root <- normalizePath(test_path("..", ".."), mustWork = FALSE)
+  src <- if (file.exists(file.path(root, "DESCRIPTION"))) root else ""
+  n <- callr::r(function(src) {
+    if (nzchar(src)) suppressMessages(pkgload::load_all(src, attach = FALSE, quiet = TRUE))
+    else loadNamespace("metacheck")
+    ref <- metacheck:::.scale_ref_data()
+    c(attached = "package:metacheck" %in% search(),
+      scales = nrow(metacheck:::.scale_dictionary()), scales_data = nrow(metacheck::scales),
+      tasks = nrow(metacheck:::.task_dictionary()), tasks_data = nrow(metacheck::tasks),
+      meta = NROW(ref$meta), items = NROW(ref$items), scoring = NROW(ref$scoring))
+  }, args = list(src = src), show = FALSE)
+  expect_equal(unname(n["attached"]), 0)
+  expect_gt(n[["scales"]], 0)
+  expect_equal(n[["scales"]], n[["scales_data"]])
+  expect_equal(n[["tasks"]], n[["tasks_data"]])
+  expect_gt(n[["meta"]], 0)
+  expect_gt(n[["items"]], 0)
+  expect_gt(n[["scoring"]], 0)
+})
