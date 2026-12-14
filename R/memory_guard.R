@@ -121,9 +121,26 @@
   unique(c(normalizePath(dirname(path), winslash = "/"), .libPaths()))
 }
 
+# The memory the separate R process of .run_memory_guarded() must use before
+# it is stopped for a lack of free memory, in bytes: option
+# `metacheck.memory_guard_min_gb` (in GB), 1 GB by default. R itself takes
+# about 0.3 GB at the start. Stopping a process that uses less frees too
+# little to matter, and when other programs had filled the memory, every
+# workspace (.RData) file and every large file read while they did was
+# stopped, however small: in the remake of the preprint crates of 14
+# December 2026, with six R programs at work, a crate that had 35 variables
+# the night before got none, and a 40 KB workspace was stopped with "0.3 GB"
+# taken.
+.memory_guard_min_use <- function() {
+  gb <- getOption("metacheck.memory_guard_min_gb", 1)
+  if (!is.numeric(gb) || length(gb) != 1 || is.na(gb)) gb <- 1
+  gb * 1024^3
+}
+
 # Runs `fun(...)` with `args` in a separate R process and returns its value.
 # While it runs, the free memory is checked every `interval` seconds; when it
-# falls below `reserve` bytes, the process is stopped and an error of class
+# falls below `reserve` bytes while the process uses `min_use` bytes or more,
+# the process is stopped and an error of class
 # "metacheck_out_of_memory" is raised, naming `what` (the file read). An error
 # in `fun`, or the process ending without a value (a crash), is raised as an
 # error here, and its warnings are given here. `fun` runs with the
@@ -135,7 +152,7 @@
 # directly.
 .run_memory_guarded <- function(fun, args = list(), what = "the file",
                                 reserve = .memory_reserve_bytes(), interval = 0.2,
-                                metacheck = FALSE) {
+                                metacheck = FALSE, min_use = .memory_guard_min_use()) {
   if (.in_memory_guard() || !requireNamespace("callr", quietly = TRUE) ||
       !requireNamespace("ps", quietly = TRUE))
     return(do.call(fun, args))
@@ -172,7 +189,8 @@
     used <- tryCatch(ps::ps_memory_info(p$as_ps_handle())[["rss"]], error = function(e) NA_real_)
     if (!is.na(used)) peak <- max(peak, used)
     avail <- .memory_available()
-    if (!is.na(avail) && avail < reserve) {
+    # (a process whose memory could not be read counts as using enough)
+    if (!is.na(avail) && avail < reserve && (is.na(used) || used >= min_use)) {
       p$kill()
       stop(structure(class = c("metacheck_out_of_memory", "error", "condition"), list(
         message = sprintf(paste(

@@ -1347,6 +1347,12 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     all_files$non_tabular_reason[nt] <-
       unlist(non_tabular_files[all_files$source_file[nt]], use.names = FALSE)
   }
+  # Why a data file gave no columns, for the RO-Crate (metacheck:notRead,
+  # repo_file_metadata()): its reading was stopped before the computer ran out
+  # of memory (.run_memory_guarded()). The column always exists.
+  all_files$not_read_reason <- rep(NA_character_, nrow(all_files))
+  all_files$not_read_reason[all_files$source_file %in% memory_stopped$source_file] <-
+    "reading it was stopped because the computer that ran the check had too little free memory"
 
   # Only the description of the files and their columns (repo_file_metadata()):
   # nothing below changes `columns_df`, `all_files`, the previews or the
