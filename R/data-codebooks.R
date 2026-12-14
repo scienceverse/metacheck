@@ -224,18 +224,17 @@ normalize_label <- function(x) {
 #
 # Lazily loaded and cached: the datasets live in the package, but a module may
 # run against a partially-installed namespace, so every access is guarded.
+# Read with metacheck:: (#844): a dataset is kept in the package's store of
+# lazy data, not in its namespace, so get() found it only when metacheck was
+# attached.
 .scale_ref_data <- local({
   cached <- NULL
   function() {
     if (!is.null(cached)) return(cached)
-    get_ds <- function(nm) {
-      d <- tryCatch(get(nm, envir = asNamespace("metacheck")), error = function(e) NULL)
-      if (is.null(d)) d <- tryCatch(get(nm), error = function(e) NULL)
-      d
-    }
-    cached <<- list(meta    = get_ds("scale_meta"),
-                    items   = get_ds("scale_items"),
-                    scoring = get_ds("scale_scoring"))
+    guard <- function(d) tryCatch(d, error = function(e) NULL)
+    cached <<- list(meta    = guard(metacheck::scale_meta),
+                    items   = guard(metacheck::scale_items),
+                    scoring = guard(metacheck::scale_scoring))
     cached
   }
 })
