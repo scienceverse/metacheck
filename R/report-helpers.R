@@ -144,16 +144,22 @@ report_type <- function(report_type = NULL) {
   if (!identical(names(table), nm)) names(table) <- nm
 
   cut <- FALSE
-  for (j in seq_along(table)) {
-    x <- table[[j]]
-    if (!is.character(x) && !is.factor(x)) next
-    x <- as.character(x)
+  # the cells as they were, so that a long cell is cut around the text of
+  # another cell of its row (.report_cut_cell()), also when that cell was cut
+  text_cols <- which(vapply(table, function(x) is.character(x) || is.factor(x), logical(1)))
+  uncut <- lapply(table[text_cols], as.character)
+  for (j in text_cols) {
+    x <- as.character(table[[j]])
     # NA for a text that is not valid in its encoding: left as it is
     len <- suppressWarnings(nchar(x, type = "chars", allowNA = TRUE))
     long <- !is.na(len) & len > max_chars &
       !grepl("<a\\b", x, ignore.case = TRUE, perl = TRUE, useBytes = TRUE)
     if (any(long)) {
-      x[long] <- paste0(substr(x[long], 1L, max_chars), "\u2026")
+      others <- uncut[text_cols != j]
+      for (i in which(long)) {
+        keys <- vapply(others, function(o) o[i], character(1))
+        x[i] <- .report_cut_cell(x[i], keys, max_chars)
+      }
       table[[j]] <- x
       cut <- TRUE
     }
@@ -169,6 +175,32 @@ report_type <- function(report_type = NULL) {
   )
   list(table = table,
        note = if (length(note)) paste0("*", paste(note, collapse = " "), "*"))
+}
+
+# A cell longer than `max_chars`, cut to `max_chars` characters. When the
+# text of another cell of its row (`keys`: such as the p-value next to the
+# sentence it was found in) occurs in the cell, but not within its first
+# `max_chars` characters, the characters around that text are kept, so the
+# report shows what the module found (#846); "\u2026" marks each end that was
+# cut. A key of fewer than 3 characters, or not shorter than the cell, is not
+# looked for. Otherwise the cell keeps its first `max_chars` characters.
+.report_cut_cell <- function(x, keys, max_chars) {
+  len <- nchar(x, type = "chars")
+  keys <- trimws(keys[!is.na(keys)])
+  klen <- suppressWarnings(nchar(keys, type = "chars", allowNA = TRUE))
+  keys <- keys[!is.na(klen) & klen >= 3 & klen < len]
+  for (k in keys) {
+    at <- suppressWarnings(regexpr(k, x, fixed = TRUE))
+    if (is.na(at) || at < 1) next
+    kl <- nchar(k, type = "chars")
+    # shown already by the usual cut
+    if (at + kl - 1L <= max_chars) break
+    from <- max(1L, at - (max_chars - min(kl, max_chars)) %/% 2L)
+    to <- min(len, from + max_chars - 1L)
+    from <- max(1L, to - max_chars + 1L)
+    return(paste0(if (from > 1L) "\u2026", substr(x, from, to), if (to < len) "\u2026"))
+  }
+  paste0(substr(x, 1L, max_chars), "\u2026")
 }
 
 # Whether a report_type value shows only flagged modules (red/yellow/fail)
