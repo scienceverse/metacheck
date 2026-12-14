@@ -56,6 +56,28 @@ test_that(".code_score_statements: a mean in a statement that summarises rows is
   expect_equal(cols, list(c("s1", "s2", "s3"), c("t1", "t2"), c("u1", "u2")))
 })
 
+test_that(".code_score_statements: a mean or sum that only compares or counts is no score", {
+  d <- withr::local_tempdir()
+  writeLines(c(
+    "share_agree <- mean(agree$sentence_tobii == agree$sentence_corrected)",
+    "n_miss <- sum(is.na(dat$q1))",
+    "n_q <- sum(grepl(\"^q\", names(dat)))",
+    "hits <- dat %>% filter(sum(q1 > 3) > 0)",
+    "dat$m <- mean(c(dat$q1, dat$q2), na.rm = TRUE)",
+    "dat$s <- rowSums(dat[, c(\"q1\", \"q2\")] == 1)",
+    "dat <- dat |> mutate(t = mean(c(q1, q2))) |> select(id, t)"), file.path(d, "a.R"))
+  st <- metacheck:::.code_score_statements(file.path(d, "a.R"))
+  # comparisons and counts of missing values or names go; a plain mean, a
+  # row-by-row function (also of a comparison) and a pipe stay scores
+  expect_equal(st$target, c("m", "s", "t"))
+  expect_true(metacheck:::.code_score_only_counts("x <- mean(a$p == a$q)"))
+  expect_true(metacheck:::.code_score_only_counts("x <- sum(a %in% c(1, 2))"))
+  expect_false(metacheck:::.code_score_only_counts("x <- mean(c(a, b))"))
+  expect_false(metacheck:::.code_score_only_counts("x <- sum(a == 1) + mean(c(a, b))"))
+  expect_false(metacheck:::.code_score_only_counts("COMPUTE x = MEAN(a, b)."))
+  expect_false(metacheck:::.code_score_only_counts("x <- y"))
+})
+
 test_that(".code_score_statements reads sprintf() name sequences, and skips formats with two directives", {
   d <- withr::local_tempdir()
   writeLines(c("dat$s <- rowMeans(dat[, sprintf(\"s%d\", 1:3)])",

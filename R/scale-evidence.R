@@ -26,6 +26,46 @@
   "group_by\\s*\\(|\\bAGGREGATE\\b|\\.groupby\\s*\\(|\\.agg\\s*\\()")
 .code_rowwise_re <- "(rowwise|c_across|rowMeans|rowSums|row_means|row_sums|axis\\s*=\\s*1)"
 
+#' Whether a statement's means and sums only count or compare
+#'
+#' A statement whose only score words are R or Python mean() and sum()
+#' (not a function that works row by row, SPSS MEAN/SUM, Stata egen or
+#' apply(x, 1, ...)), and in which every such call's argument compares
+#' values (==, !=, <, >, <=, >=, %in%) or counts missing values or names
+#' (is.na(), grepl(), names()), computes a share or a count over rows: the
+#' share of rows where two columns agree (mean(d$a == d$b)), the number of
+#' missing answers, the number of columns whose names match. It does not
+#' combine the items of a scale. In the RO-Crates of 315 preprints, 58 sets
+#' had such statements as their only script evidence, and the sets read were
+#' not scales.
+#'
+#' @param s the text of a statement
+#' @returns TRUE when it has at least one mean() or sum() call and all of
+#'   them count or compare
+#' @noRd
+.code_score_only_counts <- function(s) {
+  if (grepl(.code_rowwise_re, s, perl = TRUE) ||
+      grepl("\\b(MEAN|SUM)(\\.[0-9]+)?\\s*\\(|\\brow(mean|total)\\b|\\bapply\\s*\\([^,]*,\\s*1\\s*,",
+            s, perl = TRUE)) return(FALSE)
+  starts <- gregexpr("(?<![A-Za-z0-9_.])(mean|sum)\\s*\\(", s, perl = TRUE)[[1]]
+  if (starts[1] < 0) return(FALSE)
+  ch <- strsplit(s, "")[[1]]
+  args <- vapply(seq_along(starts), function(k) {
+    i <- starts[k] + attr(starts, "match.length")[k]
+    from <- i; depth <- 1L
+    while (i <= length(ch) && depth > 0L) {
+      if (ch[i] == "(") depth <- depth + 1L else if (ch[i] == ")") depth <- depth - 1L
+      i <- i + 1L
+    }
+    paste(ch[from:max(from, i - 2L)], collapse = "")
+  }, "")
+  # pipes and assignments hold < and > that compare nothing
+  bare <- gsub("%>%|\\|>|<-|->|<<-", " ", args)
+  counts <- grepl("==|!=|<=|>=|%in%|<|>", bare) |
+    grepl("\\b(is\\.na|grepl|names)\\s*\\(", args, perl = TRUE)
+  all(counts)
+}
+
 #' The deposit's files as the scale steps need them
 #'
 #' data_check's table of files has a place on disk (`file_location`) only for
@@ -86,7 +126,8 @@
 #' Stata `gen x = a + b if ...`) counts as a score, each sum on its own. A
 #' mean or sum in a statement that summarises rows (group_by, summarise,
 #' aggregate; .code_row_summary_re) is not a score: it averages trials,
-#' people or groups. A
+#' people or groups. Nor is a statement whose means and sums only count or
+#' compare (mean(d$a == d$b), sum(is.na(x)); .code_score_only_counts()). A
 #' lavaan measurement model (`F =~ a + b + c`) is read from the whole file,
 #' as its model strings run over several lines. Notebooks (.ipynb) are read
 #' cell by cell.
@@ -139,7 +180,8 @@
       is_score <- (grepl(.code_score_re, s$text, perl = TRUE, ignore.case = FALSE) ||
         grepl("^(rowmean|rowtotal)", tolower(s$text))) &&
         !(grepl(.code_row_summary_re, s$text, perl = TRUE) &&
-            !grepl(.code_rowwise_re, s$text, perl = TRUE))
+            !grepl(.code_rowwise_re, s$text, perl = TRUE)) &&
+        !.code_score_only_counts(s$text)
       is_rel <- grepl(.code_reliability_re, s$text, perl = TRUE, ignore.case = TRUE)
       sums <- .code_written_sums(s$text)
       for (ws in sums) out[[length(out) + 1L]] <-

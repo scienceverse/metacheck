@@ -183,6 +183,12 @@ test_that(".scale_rule_signals, .scale_rule_probability and .scale_candidates_se
   expect_equal(keep, c(TRUE, FALSE, TRUE))
   expect_equal(metacheck:::.scale_candidates_select(cands, c(.9, .2, .1)), c(TRUE, FALSE, FALSE))
   expect_equal(metacheck:::.scale_candidates_select(cands, c(NA, .4, .1)), c(FALSE, TRUE, FALSE))
+  # columns that correlate more than .98 on average are copies, never kept
+  # (the second is then kept, and the third overlaps it)
+  near <- cands
+  near$mean_r <- c(.995, .5, NA)
+  expect_equal(metacheck:::.scale_candidates_select(near, c(.9, .8, .7)), c(FALSE, TRUE, FALSE))
+  expect_equal(metacheck:::.scale_candidates_select(near, c(.9, .8, .7), max_r = 1), c(TRUE, FALSE, TRUE))
 })
 
 test_that(".scale_groups_by_rule keeps likely sets, with the names of their groups", {
