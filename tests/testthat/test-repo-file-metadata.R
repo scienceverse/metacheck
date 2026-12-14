@@ -13,6 +13,7 @@ test_that("repo_file_metadata writes an RO-Crate that describes every file and v
   root <- graph[[which(id == "./")]]
   expect_true(all(c("@type", "name", "description", "datePublished", "license") %in% names(root)))
   expect_match(root$datePublished, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+  expect_match(root$dateModified, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
   expect_equal(root$url, "https://example.org/repository")
 
   # every file, with its size and hash
@@ -770,10 +771,11 @@ test_that("the parts of the description are kept, and the RO-Crate is written ag
   expect_true(all(c("repo_check", "data_check", "codebook_check", "files", "url", "paper") %in% info$part))
   expect_equal(unique(info$metacheck), as.character(utils::packageVersion("metacheck")))
 
-  # again from the parts alone: no folder, no check, the same file
+  # again from the parts alone: no folder, no check, the same file but for
+  # the time it was written
   out2 <- withr::local_tempdir()
   expect_no_message(path <- repo_file_metadata(output_dir = out2, parts = parts, checks = FALSE, quiet = TRUE))
-  expect_equal(jsonlite::fromJSON(path, simplifyVector = FALSE), first)
+  expect_equal(crate_untimed(jsonlite::fromJSON(path, simplifyVector = FALSE)), crate_untimed(first))
 
   # a paper given now replaces the one kept; the files and variables stay
   p$info$title <- "Another title"
@@ -851,7 +853,7 @@ test_that("the RO-Crate is written from the results of checks that already ran, 
   # (no check may run now)
   testthat::local_mocked_bindings(report_module_run = function(...) stop("a check ran"))
   expect_no_message(path <- repo_file_metadata(repo, withr::local_tempdir(), results = results, quiet = TRUE))
-  expect_equal(jsonlite::fromJSON(path, simplifyVector = FALSE), by_folder)
+  expect_equal(crate_untimed(jsonlite::fromJSON(path, simplifyVector = FALSE)), crate_untimed(by_folder))
 
   expect_error(repo_file_metadata(repo, withr::local_tempdir(), results = "none", quiet = TRUE),
                "results of repo_check")

@@ -232,3 +232,10 @@ local_pps_list <- function(fingerprint = c(
   saveRDS(df, path)
   invisible(path)
 }
+
+# an RO-Crate read with jsonlite::fromJSON(simplifyVector = FALSE), without the
+# time it was written (dateModified), to compare two crates written apart
+crate_untimed <- function(crate) {
+  crate[["@graph"]] <- lapply(crate[["@graph"]], function(e) { e$dateModified <- NULL; e })
+  crate
+}

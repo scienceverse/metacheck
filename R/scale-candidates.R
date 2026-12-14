@@ -623,18 +623,29 @@
 #' Per file, the candidates with a probability of at least `threshold` are
 #' taken from the most to the least likely (the larger first when equally
 #' likely); a candidate is left out when more than `max_overlap` of its
-#' columns are in one taken already.
+#' columns are in one taken already. A candidate whose columns correlate
+#' more than `max_r` on average (mean_r, .scale_candidate_properties()) is
+#' never kept: such columns are copies or codings of one variable (a
+#' sentence number from two sources, one gene in several assays), not the
+#' items of a scale. Of 9,368 candidates in 499 labelled data files, 66 had
+#' a mean correlation above .98 and none of them was a labelled scale; above
+#' .95, 5 of 111 were.
 #'
-#' @param cands the candidates of one file (with the list column columns)
+#' @param cands the candidates of one file (with the list column columns,
+#'   and mean_r when known)
 #' @param p their probabilities (.scale_rule_probability())
 #' @param threshold the lowest probability a kept candidate has
 #' @param max_overlap the largest share of a kept candidate's columns that
 #'   may be in candidates kept before it
+#' @param max_r the highest mean correlation between a kept candidate's
+#'   columns
 #' @returns a logical vector: which candidates are kept
 #' @noRd
-.scale_candidates_select <- function(cands, p, threshold = .3, max_overlap = .2) {
+.scale_candidates_select <- function(cands, p, threshold = .3, max_overlap = .2, max_r = .98) {
   keep <- logical(nrow(cands))
-  r <- which(!is.na(p) & p >= threshold)
+  copies <- if ("mean_r" %in% names(cands))
+    !is.na(cands$mean_r) & cands$mean_r > max_r else logical(nrow(cands))
+  r <- which(!is.na(p) & p >= threshold & !copies)
   r <- r[order(-p[r], -lengths(cands$columns)[r])]
   taken <- character(0)
   for (j in r) {

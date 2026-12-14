@@ -710,6 +710,11 @@
     keywords      = .FAIR_repo_keywords(.FAIR_repo_info(paper, "keywords")),
     citation      = pl$citation,
     datePublished = format(Sys.Date(), "%Y-%m-%d"),
+    # the time it was written, to the second: a crate written again is never
+    # byte for byte the same file, so a storage service that keeps one copy
+    # of each content (pCloud does) stores it anew, and a damaged stored copy
+    # is repaired by writing the crate again
+    dateModified  = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
     author        = pl$author,
     license       = licence_field,
     funding       = pl$funding,
