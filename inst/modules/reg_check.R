@@ -88,7 +88,8 @@ reg_check <- function(paper,
     pid <- prereg_info$paper_id[[i]]
     if (is.null(pid) || is.na(pid)) pid <- paper_id(paper)[[1]]
     p <- if (inherits(paper, "scivrs_paperlist")) paper[[pid]] else paper
-    full_text <- paste(p$text$text, collapse = " ")
+    body_rows <- .non_ref_text_rows(p)
+    full_text <- paste(if (nrow(body_rows)) body_rows$text else p$text$text, collapse = " ")
     prereg_text <- prereg_row_text(prereg_info[i, , drop = FALSE])
 
     message("RegCheck: comparing preregistration ", prereg_info$id[[i]],

@@ -211,6 +211,15 @@
   isTRUE(grepl("^1[23]\\.", paper$info$schema_version[1]))
 }
 
+#' Is this a paper in bibr export schema 13.x form?
+#'
+#' @param paper a paper object
+#' @returns logical
+#' @noRd
+.is_bibr13 <- function(paper) {
+  isTRUE(grepl("^13\\.", paper$info$schema_version[1]))
+}
+
 #' The paper_ids of the papers in bibr export schema 12.x form
 #'
 #' @param paper a paper or paperlist
@@ -344,6 +353,18 @@
 #' @noRd
 .read_bibr12 <- function(file_path, include_images = FALSE) {
   x <- jsonlite::read_json(file_path, simplifyVector = FALSE)
+  .read_bibr12_from_list(x, include_images = include_images, label = basename(file_path))
+}
+
+#' Build a paper object from a parsed bibr 12.x/13.x export list
+#'
+#' @param x named list parsed from bibr 12.x/13.x JSON or reconstructed from
+#'   a Parquet corpus archive
+#' @param include_images whether to keep figure images
+#' @param label file or source label for error messages
+#' @returns a paper object
+#' @noRd
+.read_bibr12_from_list <- function(x, include_images = FALSE, label = "<memory>") {
   # keys read exactly ([[ ]], not $), which matches a unique prefix (U25)
 
   version <- as.character(x[["schema_version"]][[1]])
@@ -356,7 +377,7 @@
     }
     stop("bibr export schema ", version, " is not supported: metacheck ",
          "reads schema 12.x and 13.x and the older files without a root ",
-         "schema_version (", basename(file_path), "). ", advice, call. = FALSE)
+         "schema_version (", label, "). ", advice, call. = FALSE)
   }
 
   tables <- lapply(stats::setNames(nm = names(.bibr12_tables)), \(tbl) {

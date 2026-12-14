@@ -75,7 +75,11 @@ reference:
   - '`test_paper`'
   - '`paper_id`'
   - '`paper_write`'
+  - '`write_bibr_jsonl`'
+  - '`read_bibr_corpus`'
+  - '`list_bibr_corpus`'
   - '`paper_validate`'
+  - '`extraction_quality`'
 - title: Paper Database Corpora
   desc: ~
   contents:
@@ -159,6 +163,10 @@ reference:
   desc: ~
   contents:
   - '`add_bib_match`'
+  - '`paper_to_bibtex`'
+  - '`paper_to_ris`'
+  - '`paper_to_csl_json`'
+  - '`export_references`'
   - '`crossref_doi`'
   - '`crossref_query`'
   - '`datacite_doi`'

@@ -316,6 +316,34 @@
   }
   found_by <- "bibr"
   statement <- if (!is.na(text)) text else if (!is.na(url)) url else spdx
+  # Fallback to bibr's info_match (Crossref / OpenAlex license metadata) before
+  # scanning body text.
+  if (is.na(spdx)) {
+    im <- .field(p, "info_match")
+    if (is.data.frame(im) && nrow(im)) {
+      for (i in seq_len(nrow(im))) {
+        im_spdx <- if ("license_spdx" %in% names(im)) im$license_spdx[[i]] else NA_character_
+        im_url <- if ("license_url" %in% names(im)) im$license_url[[i]] else NA_character_
+        if (!is.na(im_spdx) && is.character(im_spdx) && nzchar(trimws(im_spdx))) {
+          spdx <- trimws(im_spdx)
+          if (is.na(url) && !is.na(im_url) && is.character(im_url) && nzchar(trimws(im_url))) {
+            url <- trimws(im_url)
+          }
+          statement <- if (!is.na(url)) url else spdx
+          break
+        }
+        if (!is.na(im_url) && is.character(im_url) && nzchar(trimws(im_url))) {
+          got <- .license_from_text(trimws(im_url))
+          if (!is.na(got)) {
+            spdx <- got
+            if (is.na(url)) url <- trimws(im_url)
+            statement <- url
+            break
+          }
+        }
+      }
+    }
+  }
   if (is.na(spdx)) {
     found_by <- NA_character_
     statement <- NA_character_

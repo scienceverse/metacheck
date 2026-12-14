@@ -131,9 +131,8 @@ the answer options (and, for a test, that each answer is scored correct
 (1) or incorrect (0): \code{metacheck:itemScoring}), Cronbach's alpha and
 omega in that file, the items
 that are reversed, what the scripts and stored score columns say about
-how the items were scored, the selection rule's probability, and whether
-a GRIM test of its scores can be done (the items hold whole numbers and
-are summed or averaged). A scale found in copies of one data file (stored
+how the items were scored (and from these whether they were summed or
+averaged: \code{metacheck:scoredAs}), and the selection rule's probability. A scale found in copies of one data file (stored
 in two folders, or as .sav and .csv: its items have the same number of
 values, of missing values, mean and standard deviation in each) is
 described once, with the other files as \code{metacheck:sameDataIn}. Each

@@ -66,6 +66,15 @@
 #' @param max_retry_wait Maximum seconds to wait on a single HTTP 429
 #'   \code{Retry-After} delay for the \code{"bibr"} and \code{"selfhosted"}
 #'   backends (default 120)
+#' @param include_region_meta Optional logical for \code{"bibr"} and
+#'   \code{"selfhosted"} backends: whether to request bounding-box region
+#'   metadata in the export (default \code{NULL}, server default)
+#' @param enrich_references Optional logical for \code{"bibr"} and
+#'   \code{"selfhosted"} backends: whether to run reference enrichment
+#'   (default \code{NULL}, server default)
+#' @param ocr_mode Optional character string for \code{"bibr"} and
+#'   \code{"selfhosted"} backends selecting the OCR mode (e.g. \code{"auto"},
+#'   \code{"force"}, \code{"off"}; default \code{NULL}, server default)
 #'
 #' @return Path(s) to the saved JSON file(s)
 #' @export
@@ -104,7 +113,10 @@ convert_bibr <- function(file_path,
                          poll_interval = 2,
                          timeout = 600,
                          max_retries = 5,
-                         max_retry_wait = 120) {
+                         max_retry_wait = 120,
+                         include_region_meta = NULL,
+                         enrich_references = NULL,
+                         ocr_mode = NULL) {
   backend <- match.arg(backend)
   # before any file is sent to a server: there is no default folder
   force(save_path)
@@ -202,9 +214,15 @@ convert_bibr <- function(file_path,
   # handle directory or multiple files ----
   if (length(file_path) == 1 && dir.exists(file_path)) {
     dir_path <- file_path
+    pat <- if (backend %in% c("bibr", "selfhosted")) {
+      "\\.(docx?|pdf|x?html?|epub|nxml)$"
+    } else {
+      "\\.(docx?|pdf)$"
+    }
     file_path <- list.files(dir_path,
-                            pattern = "\\.(docx?|pdf)$",
-                            full.names = TRUE)
+                            pattern = pat,
+                            full.names = TRUE,
+                            ignore.case = TRUE)
   }
 
   if (length(file_path) > 1) {
@@ -224,7 +242,10 @@ convert_bibr <- function(file_path,
                      poll_interval = poll_interval,
                      timeout = timeout,
                      max_retries = max_retries,
-                     max_retry_wait = max_retry_wait),
+                     max_retry_wait = max_retry_wait,
+                     include_region_meta = include_region_meta,
+                     enrich_references = enrich_references,
+                     ocr_mode = ocr_mode),
         error = \(e) {
           if (inherits(e, "metacheck_bibr_auth_error")) stop(e)
           logger("convert_bibr", conditionMessage(e))
@@ -249,13 +270,19 @@ convert_bibr <- function(file_path,
     bibr = .bibr_request_bibr(
       file_path, api_url, api_key, include_figures,
       zb_start_page, zb_end_page, poll_interval, timeout,
-      max_retries = max_retries, max_retry_wait = max_retry_wait
+      max_retries = max_retries, max_retry_wait = max_retry_wait,
+      include_region_meta = include_region_meta,
+      enrich_references = enrich_references,
+      ocr_mode = ocr_mode
     ),
     selfhosted = .bibr_request_selfhosted(
       file_path, api_url, include_figures,
       zb_start_page, zb_end_page,
       api_key = api_key, timeout = timeout,
-      max_retries = max_retries, max_retry_wait = max_retry_wait
+      max_retries = max_retries, max_retry_wait = max_retry_wait,
+      include_region_meta = include_region_meta,
+      enrich_references = enrich_references,
+      ocr_mode = ocr_mode
     )
   )
 
@@ -849,12 +876,49 @@ format_bib_authors <- function(authors) {
   if (!is.null(code) && nzchar(as.character(code))) sprintf("%s (%s)", txt, as.character(code)) else txt
 }
 
+.bibr_add_serve_opts <- function(body,
+                                 include_region_meta = NULL,
+                                 enrich_references = NULL,
+                                 ocr_mode = NULL) {
+  if (!is.null(include_region_meta)) {
+    body$include_region_meta <- tolower(as.character(isTRUE(include_region_meta)))
+  }
+  if (!is.null(enrich_references)) {
+    body$enrich_references <- tolower(as.character(isTRUE(enrich_references)))
+  }
+  if (!is.null(ocr_mode) && nzchar(trimws(as.character(ocr_mode)[[1L]]))) {
+    body$ocr_mode <- trimws(as.character(ocr_mode)[[1L]])
+  }
+  body
+}
+
+.bibr_cancel_job <- function(sess, api_url, job_id_enc) {
+  tryCatch({
+    req <- httr2::request(api_url) |>
+      httr2::req_url_path_append("papers", "jobs", job_id_enc) |>
+      httr2::req_method("DELETE") |>
+      httr2::req_timeout(10) |>
+      httr2::req_error(is_error = \(r) FALSE)
+    if (!is.null(sess$api_key)) {
+      req <- httr2::req_auth_bearer_token(req, sess$api_key)
+    }
+    if (!sess$follow_redirects) {
+      req <- httr2::req_options(req, followlocation = FALSE)
+    }
+    httr2::req_perform(req)
+    invisible(TRUE)
+  }, error = \(e) invisible(FALSE))
+}
+
 #' Submit and poll a job via bibr's asynchronous job API (POST /papers/jobs)
 #' @noRd
 .bibr_request_bibr <- function(file_path, api_url, api_key,
                                 include_figures, start_page, end_page,
                                 poll_interval, timeout,
-                                max_retries = 5, max_retry_wait = 120) {
+                                max_retries = 5, max_retry_wait = 120,
+                                include_region_meta = NULL,
+                                enrich_references = NULL,
+                                ocr_mode = NULL) {
   sess <- .bibr_session(api_url, api_key, timeout, max_retries, max_retry_wait,
                         follow_redirects = FALSE)
 
@@ -868,6 +932,7 @@ format_bib_authors <- function(authors) {
   )
   if (!is.null(start_page)) body$start_page <- as.character(start_page)
   if (!is.null(end_page)) body$end_page <- as.character(end_page)
+  body <- .bibr_add_serve_opts(body, include_region_meta, enrich_references, ocr_mode)
   submit_req <- do.call(httr2::req_body_multipart, body) |>
     httr2::req_timeout(60)
 
@@ -962,12 +1027,12 @@ format_bib_authors <- function(authors) {
     }
 
     if (.bibr_elapsed(sess) >= sess$timeout) {
+      .bibr_cancel_job(sess, api_url, job_id_enc)
       logger("convert_bibr", list(job_id = shown, error = "timeout"))
       stop(
         "Job ", shown, " timed out after ", sess$timeout, "s ",
         "(last status: ", if (!is.null(state)) as.character(state) else "", "); ",
-        "it may still finish on the server, and counts against your limit on active ",
-        "jobs there until it does",
+        "cancellation was requested on the server",
         call. = FALSE
       )
     }
@@ -983,7 +1048,10 @@ format_bib_authors <- function(authors) {
 .bibr_request_selfhosted <- function(file_path, api_url,
                                       include_figures, start_page, end_page,
                                       api_key = NULL, timeout = 300,
-                                      max_retries = 5, max_retry_wait = 120) {
+                                      max_retries = 5, max_retry_wait = 120,
+                                      include_region_meta = NULL,
+                                      enrich_references = NULL,
+                                      ocr_mode = NULL) {
   sess <- .bibr_session(api_url, api_key, timeout, max_retries, max_retry_wait,
                         follow_redirects = is.null(api_key) || !nzchar(api_key))
   req <- httr2::request(api_url) |>
@@ -996,6 +1064,7 @@ format_bib_authors <- function(authors) {
   )
   if (!is.null(start_page)) body$start_page <- as.character(start_page)
   if (!is.null(end_page)) body$end_page <- as.character(end_page)
+  body <- .bibr_add_serve_opts(body, include_region_meta, enrich_references, ocr_mode)
 
   req <- do.call(httr2::req_body_multipart, body) |>
     httr2::req_timeout(timeout)

@@ -169,7 +169,9 @@ normalize_label <- function(x) {
 #   * manuscript     -- a real instrument named in the paper.
 #   * self_generated -- an LLM-inferred construct label, NOT a named instrument.
 #   * column_names   -- the words the columns' names begin with.
-#   * unnamed_block  -- a coherent same-prefix rating block, unnamed.
+#   * unnamed_block  -- a set of columns detected as a scale, unnamed.
+# A scale with a name and no other source is one named in the manuscript; a
+# scale without a name is always an unnamed one.
 # `prefix` is the column abbreviation, used when the scale has no name. Shared by
 # codebook_check (writing .osd files) and psychds-convert (cross-referencing
 # variables to a scale code), so it lives here rather than in the module. Returns
@@ -199,9 +201,9 @@ normalize_label <- function(x) {
   } else if (identical(src, "column_names")) {
     list(code = code, ref_code = NA_character_, source = "column_names",
          provenance = "Named from the words its column names begin with: what the items measure, NOT a recognised instrument, and not checked against the paper.")
-  } else if (identical(src, "unnamed_block")) {
+  } else if (identical(src, "unnamed_block") || is.na(scale) || !nzchar(scale)) {
     list(code = code, ref_code = NA_character_, source = "unnamed_block",
-         provenance = "A coherent block of same-prefix rating columns detected in the data, but NOT named: neither a known instrument nor a construct metacheck could infer from the available text. Recorded for its structure (items + response scale) only.")
+         provenance = "A set of columns detected in the data as the items of one scale, but NOT named: neither a known instrument nor a construct metacheck could infer from the available text. Recorded for its structure (items + response scale) only.")
   } else {
     list(code = code, ref_code = ref_code, source = "manuscript",
          provenance = "A named instrument identified from the manuscript text but not present in the OpenScales registry.")

@@ -21,10 +21,12 @@ ref_miscitation <- function(paper, db = .miscite_db()) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
-  # consolidate bib tables and filter to relevant DOI
+  # consolidate bib tables (including bib_match DOIs via ref_table()) and filter
   # DOIs compared in lower case (U157), and a missing DOI matches nothing:
   # an NA DOI in the database matched every reference without a DOI (U117)
-  bibs <- paper_table(paper, "bib", c("paper_id", "bib_id", "doi"))
+  bibs <- ref_table(paper)
+  bibs <- bibs[, intersect(c("paper_id", "bib_id", "doi"), names(bibs)), drop = FALSE]
+  bibs <- unique(bibs)
   bibs_doi <- as.character(bibs$doi)
   bibs <- bibs[!is.na(bibs_doi) & nzchar(bibs_doi), , drop = FALSE]
   bibs$.doi_key <- tolower(as.character(bibs$doi))

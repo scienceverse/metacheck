@@ -2005,9 +2005,8 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 # code is the instrument's OpenScales code when it is a known one, else a
 # slug of its name or column prefix.
 #
-# Every named group yields an object; unnamed groups are returned too (for the
-# in-memory inventory / report) but carry `write = FALSE` so the file writer
-# skips them — an unnamed block is an unresolved detection, not a scale.
+# Every group yields an object, named or not: which groups are scales the
+# selection rule decided before (.scale_groups_by_rule()).
 .scales_to_osd <- function(scale_groups, columns_df = NULL, labels_df = NULL,
                            dict = .scale_dictionary()) {
   if (is.null(scale_groups) || !nrow(scale_groups)) return(list())
@@ -2032,9 +2031,9 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 
   # Scale names (across the whole paper) that HAVE a genuine item block — a named
   # group that is NOT totals-only. A totals-only group whose scale name is in this
-  # set is the redundant aggregate of items we already exported, so it is skipped;
-  # one with a name NOT in the set is an orphan total (items not shared) and is
-  # written with a warning. Matched by scale NAME, so it works across files.
+  # set is the redundant aggregate of items we already exported; one with a name
+  # NOT in the set is an orphan total (items not shared) and is flagged with a
+  # warning. Matched by scale NAME, so it works across files.
   tot_col <- if ("totals_only" %in% names(scale_groups))
     !is.na(scale_groups$totals_only) & scale_groups$totals_only else
     rep(FALSE, nrow(scale_groups))
@@ -2050,20 +2049,15 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     named <- !is.na(r$scale) && nzchar(r$scale)
     totals_only <- "totals_only" %in% names(r) && isTRUE(r$totals_only)
     # A totals-only block whose scale ALSO has a real item block elsewhere is the
-    # redundant aggregate of those items — drop it (report-only, not written).
+    # redundant aggregate of those items; one without is an orphan total
+    # (flagged below).
     redundant_total <- totals_only && named &&
       tolower(r$scale) %in% has_items_for
-    # A group with no name is still WRITTEN when it is a coherent rating-like
-    # block (0-100 sliders, Likert, etc.) — recorded for its structure under an
-    # "unnamed_block" provenance. Non-scale prefix groups (probability triplets,
-    # unbounded model parameters) fail the gate and stay report-only.
-    # a name taken from the words of the column names (.scale_names_from_columns())
-    # says nothing of whether the columns are a scale: such a set is written
-    # only when it is rating-like, as an unnamed one
-    by_columns  <- named && identical(r$scale_source, "column_names")
-    rating_like <- (!named || by_columns) &&
-      .scale_block_is_ratinglike(cols, r$source_file, columns_df)
-    eff_source  <- if (named) r$scale_source else if (rating_like) "unnamed_block" else r$scale_source
+    # A group without a name is recorded as unnamed, whatever its answers
+    # (0/1, -3 to 3, a 1 to 5 scale): which groups are scales the selection
+    # rule decided (.scale_groups_by_rule()). Its source was NA, which
+    # .osd_code_and_provenance() took for a scale named in the manuscript.
+    eff_source  <- if (named) r$scale_source else "unnamed_block"
     cp <- .osd_code_and_provenance(r$scale, r$prefix, eff_source, dict)
 
     # Item wording -> translations; every item's text_key is its id. An item
@@ -2252,23 +2246,6 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     osd <- list(osd_version = "1.1.0", definition = definition,
                 translations = list(default = text))
     osd[["_metacheck"]] <- mc
-    # Marker for the writer: named scales AND unnamed-but-rating-like blocks
-    # become files; other unnamed prefix groups stay report-only. A totals-only
-    # block redundant with an exported item block is NOT written; an orphan total
-    # IS written (flagged), so the record + warning survive.
-    #
-    # Size backstop for INFERRED labels. A self-generated or unnamed block that,
-    # after item/derived splitting, holds fewer than .scale_min_items genuine
-    # items is not a scale — it is one survey question that some export machinery
-    # (e.g. glued-on Qualtrics timer columns the paradata filter did not strip)
-    # inflated to block size. We refuse to mint an .osd for it. Dictionary and
-    # manuscript matches are exempt: a recognised instrument can legitimately be
-    # short (a validated 2-item scale), and its name is evidence in its own right.
-    n_items_block <- length(intersect(cols, names(translations_en)))
-    if (n_items_block == 0L) n_items_block <- length(cols)  # no wording -> count cols
-    inferred    <- eff_source %in% c("self_generated", "unnamed_block", "column_names")
-    too_small   <- inferred && n_items_block < .scale_min_items
-    attr(osd, "write") <- ((named && !by_columns) || rating_like) && !redundant_total && !too_small
     attr(osd, "code")  <- code
     attr(osd, "orphan_total") <- orphan_total
     attr(osd, "scale") <- if (named) r$scale else NA_character_

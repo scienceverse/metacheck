@@ -1068,3 +1068,26 @@ test_that("missing-value codes given as a bare list are not answer options", {
   got <- metacheck:::.osd_likert_options(c("q1", "q2"), "d.csv", NULL, labels)
   expect_equal(got$options$max, 3)
 })
+
+test_that("a scale without a name is recorded as unnamed, whatever its answers", {
+  cols <- function(prefix, n) paste0(prefix, seq_len(n))
+  groups <- data.frame(source_file = "d.csv", prefix = c("Agg", "Know", "Warm"),
+                       scale = c(NA, "", "Warmth Scale"), confidence = NA_character_,
+                       scale_source = NA_character_, n_columns = c(3L, 4L, 3L),
+                       max_item = c(3L, 4L, 3L), totals_only = FALSE)
+  groups$columns <- I(list(cols("Agg", 3), cols("Know", 4), cols("Warm", 3)))
+  columns_df <- data.frame(source_file = "d.csv",
+                           column_name = c(cols("Agg", 3), cols("Know", 4), cols("Warm", 3)),
+                           min = c(rep(-2, 3), rep(0, 4), rep(1, 3)),
+                           max = c(rep(2, 3), rep(1, 4), rep(7, 3)), whole = TRUE)
+  osd <- metacheck:::.scales_to_osd(groups, columns_df, dict = data.frame(name = character(0)))
+  src <- vapply(osd, function(o) o[["_metacheck"]]$scale_source, character(1))
+  # a -2 to 2 scale and 0/1 items without a name: unnamed, not named in the manuscript
+  expect_equal(src, c("unnamed_block", "unnamed_block", "manuscript"))
+  expect_match(osd[[1]][["_metacheck"]]$provenance, "NOT named")
+  expect_null(attr(osd[[1]], "write"))
+  # a name without another source is still one named in the manuscript
+  expect_equal(osd[[3]]$definition$scale_info$name, "Warmth Scale")
+  expect_equal(metacheck:::.osd_code_and_provenance(NA, "agg", NA, data.frame(name = character(0)))$source,
+               "unnamed_block")
+})
