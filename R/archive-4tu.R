@@ -49,7 +49,7 @@ researchdata4tu_links <- function(paper) {
   fourtu_bare_regex <- paste0(
     "(?:https?://)?(?:www\\.)?data\\.4tu\\.nl/(?:articles|datasets)/",
     "[A-Za-z0-9/_.-]*",
-    "|(?:https?://)?(?:doi\\.org/)?10\\.4121/(?:uuid:)?[A-Za-z0-9-]+(?:\\.v[0-9]+)?"
+    "|(?:https?://)?(?:doi\\.org/)?10\\.4121/(?:uuid:)?(?>[A-Za-z0-9-]+)(?>\\.v[0-9]+)?(?![A-Za-z0-9_-])(?!\\.v)"
   )
   other_fourtu <- text_search(paper, fourtu_bare_regex, return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))
@@ -97,7 +97,11 @@ researchdata4tu_links <- function(paper) {
     "10\\.4121/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     "^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
     "data\\.4tu\\.nl/datasets/([0-9a-f-]{36})",
-    "10\\.4121/([0-9]+)",
+    # Guard the end of a numeric DOI (with an atomic version suffix) so neither
+    # a truncated hex UUID starting with digits ("10.4121/6ec9e536-afd3-") nor
+    # a malformed version suffix ("10.4121/123.v1-extra", "10.4121/123.vXYZ")
+    # falls back to a prefix numeric ID
+    "10\\.4121/([0-9]+)(?>\\.v[0-9]+)?(?![0-9a-z_-])(?!\\.v)",
     "data\\.4tu\\.nl/articles/(?:_/|[^/]+/[^/]+/)?([0-9]+)"
   )
 
