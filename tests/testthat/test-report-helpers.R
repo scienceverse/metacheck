@@ -715,3 +715,43 @@ test_that(".report_fold_markdown escapes HTML in <summary> titles and checklist 
   expect_true(grepl("<details><summary>a &lt; b &amp; &#96;c&#96;</summary>", row_md, fixed = TRUE))
   expect_false(grepl("callout-note", row_md, fixed = TRUE))
 })
+
+test_that(".report_table_limits keeps the text another cell of the row flags (#846)", {
+  opts <- c("metacheck.report_max_rows", "metacheck.report_max_cols",
+            "metacheck.report_max_cell_chars")
+  old <- options()[opts]
+  names(old) <- opts
+  on.exit(options(old), add = TRUE)
+  options(stats::setNames(vector("list", 3), opts))
+
+  # a sentence of 800 characters with its p-value at character 400
+  p <- "p = .049"
+  sentence <- paste0(strrep("a", 399), p, strrep("b", 800 - 399 - nchar(p)))
+  lim <- .report_table_limits(data.frame(Text = p, Sentence = sentence))
+  shown <- lim$table$Sentence
+  expect_match(shown, p, fixed = TRUE)
+  expect_true(startsWith(shown, "…"))
+  expect_true(endsWith(shown, "…"))
+  expect_equal(nchar(gsub("…", "", shown)), 300)
+  expect_equal(lim$table$Text, p)
+  expect_equal(lim$note, "*Cells longer than 300 characters are cut (…).*")
+
+  # near the end: the last 300 characters, cut only at the start
+  end <- paste0(strrep("a", 495), "p<.01")
+  lim <- .report_table_limits(data.frame(t = "p<.01", s = end))
+  expect_equal(lim$table$s, paste0("…", substr(end, 201, 500)))
+
+  # already within the first 300 characters: cut as before
+  early <- paste0("p = .03 ", strrep("c", 400))
+  lim <- .report_table_limits(data.frame(t = "p = .03", s = early))
+  expect_equal(lim$table$s, paste0(substr(early, 1, 300), "…"))
+
+  # a key of fewer than 3 characters, or one the cell does not hold, is not used
+  long <- paste0(strrep("d", 350), "xy", strrep("d", 50))
+  lim <- .report_table_limits(data.frame(t = c("xy", "zzz"), s = c(long, long)))
+  expect_equal(lim$table$s, rep(paste0(strrep("d", 300), "…"), 2))
+
+  # the order of the columns does not matter, and a factor column is used too
+  lim <- .report_table_limits(data.frame(Sentence = sentence, Text = factor(p)))
+  expect_match(lim$table$Sentence, p, fixed = TRUE)
+})
