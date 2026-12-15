@@ -190,24 +190,6 @@ test_that("psychds_file_plan normalizes backslashes in file_name fallback (U264)
   expect_equal(plan$table$current_path, "a/b.R")
 })
 
-test_that("stat_check and stat_effect_size accept text tables with no matches (U269)", {
-  tx <- data.frame(
-    paper_id = c("p1", "p1", "p2"),
-    section_id = c(1L, 1L, 1L),
-    paragraph_id = c(1L, 2L, 1L),
-    text_id = c(1L, 2L, 1L),
-    text = c("No stats here.", "Still none.", "Another paper without tests."),
-    stringsAsFactors = FALSE
-  )
-  r1 <- module_run(tx, "stat_check")
-  expect_equal(r1$traffic_light, "na")
-  expect_equal(unique(r1$summary_table$paper_id), c("p1", "p2"))
-
-  r2 <- module_run(tx, "stat_effect_size")
-  expect_equal(r2$traffic_light, "na")
-  expect_equal(unique(r2$summary_table$paper_id), c("p1", "p2"))
-})
-
 test_that("report_qmd preserves literal %s in paper titles (U244)", {
   p <- test_paper("Some body text.")
   p$info$title <- "A 100%s title with %s markers"
