@@ -12,7 +12,9 @@
 
 #' Ask the Scienceverse Database search API
 #'
-#' One GET request for one page of rows (`_shape=objects`). The server allows
+#' One GET request for one page of rows (`_shape=objects`, with the column
+#' names: `_extra=columns`, which Datasette 1.0 gives only when asked). The
+#' server allows
 #' 120 requests a minute per address and answers 429 above that, and 503
 #' while it restarts with a new database: both are tried again, up to 3
 #' times. An error answer stops with the server's message.
@@ -28,7 +30,8 @@
 .scienceverse_get <- function(path, query = list(),
                               api_url = .scienceverse_api_url()) {
   req <- .mc_request(paste0(sub("/+$", "", api_url), "/", path))
-  req <- do.call(httr2::req_url_query, c(list(req), query, `_shape` = "objects")) |>
+  req <- do.call(httr2::req_url_query,
+                 c(list(req), query, `_shape` = "objects", `_extra` = "columns")) |>
     httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
                      is_transient = \(resp) httr2::resp_status(resp) %in%
                        c(429, 502, 503, 504),
@@ -239,7 +242,7 @@ scienceverse_sql <- function(sql, params = list()) {
     stop("params must be a named list, such as list(study = \"researchbox-3048\")",
          call. = FALSE)
   }
-  page <- .scienceverse_get("scienceverse.json", c(list(sql = sql), params))
+  page <- .scienceverse_get("scienceverse/-/query.json", c(list(sql = sql), params))
   if (page$truncated) {
     warning("More than ", length(page$rows), " rows: only the first ",
             length(page$rows), " are given. Use limit and offset to get ",

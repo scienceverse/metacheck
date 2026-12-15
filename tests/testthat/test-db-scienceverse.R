@@ -41,6 +41,7 @@ test_that("scienceverse_search: the address, the query and the data frame", {
   expect_match(sent, "^https://example.org/sv-api/scienceverse/search_scales.json\\?")
   expect_match(sent, "q=rosenberg%20self-esteem", fixed = TRUE)
   expect_match(sent, "_shape=objects", fixed = TRUE)
+  expect_match(sent, "_extra=columns", fixed = TRUE)
   expect_s3_class(res, "data.frame")
   expect_equal(names(res), c("scale_id", "name", "alpha"))
   expect_equal(res$scale_id, c(1, 2))
@@ -123,7 +124,7 @@ test_that("scienceverse_sql: parameters and more rows than given", {
   expect_warning(res <- scienceverse_sql("select count(*) as n from scales where study_id = :s",
                                          params = list(s = "rb-1")),
                  "limit and offset")
-  expect_match(sent, "/scienceverse.json?", fixed = TRUE)
+  expect_match(sent, "/scienceverse/-/query.json?", fixed = TRUE)
   expect_match(sent, "s=rb-1", fixed = TRUE)
   expect_equal(res$n, 3)
 })
