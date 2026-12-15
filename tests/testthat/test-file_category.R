@@ -75,9 +75,10 @@ test_that("data_classify_files types build files, notices, Stata help and compre
 
 test_that("data_classify_files does not make media files code for a code folder", {
   p <- c("ecind.famous.b code.zip/images/ah1.jpg", "scripts/beep.wav",
-         "code/demo.mp4", "code/analysis.R", "data/faces/ah1.jpg", "code/notes.txt")
+         "code/demo.mp4", "code/head.obj", "code/fonts/arial.otf",
+         "code/analysis.R", "data/faces/ah1.jpg", "code/notes.txt")
   expect_equal(data_classify_files(basename(p), p),
-               c("materials", "materials", "materials", "code", "data", "code"))
+               c(rep("materials", 5), "code", "data", "code"))
 })
 
 test_that("add_filetype", {

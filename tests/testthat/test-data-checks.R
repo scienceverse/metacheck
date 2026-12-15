@@ -1807,6 +1807,11 @@ test_that("data_group_llm makes no model request and reports nothing unanswered 
 
 test_that("data_group_llm marks groups that rest on the repository alone", {
   llm_use(FALSE)
+  # every file in a group shows the same label
+  one_label_per_group <- function(grp) {
+    lab <- .data_group_label(grp$group, grp$by_repo)
+    expect_true(all(tapply(lab, grp$group, \(x) length(unique(x))) == 1))
+  }
   files <- data.frame(
     repo_url = rep(c("https://osf.io/aaaaa", "https://osf.io/bbbbb"), c(2, 2)),
     file_name = c("meta.R", "SOM.docx", "plan.docx", "ah1.jpg"),
@@ -1819,22 +1824,46 @@ test_that("data_group_llm marks groups that rest on the repository alone", {
   expect_equal(grp$by_repo, rep(TRUE, 4))
   expect_equal(.data_group_label(grp$group, grp$by_repo),
                c("repo 1", "repo 1", "repo 2", "repo 2"))
+  one_label_per_group(grp)
   # no mismatch with the one study the paper names
   expect_length(attr(grp, "roster_check")$extra, 0)
   expect_length(attr(grp, "roster_check")$missing, 0)
 
-  # a path that names a study keeps the study code
+  # a paper that names no study at all
+  paper0 <- demopaper()
+  paper0$text$text <- gsub("(?i)\\b(study|experiment|pilot)", "work",
+                           paper0$text$text, perl = TRUE)
+  expect_length(data_study_roster(paper0), 0)
+  grp <- data_group_llm(files, paper = paper0)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2"))
+  expect_length(attr(grp, "roster_check")$extra, 0)
+
+  # a path that names a study makes its whole group that study
   files2 <- files
   files2$file_path[3] <- "Study 2/plan.docx"
   grp <- data_group_llm(files2, paper = paper)
+  expect_equal(grp$group, c("ex1", "ex1", "ex2", "ex2"))
   expect_equal(.data_group_label(grp$group, grp$by_repo),
-               c("repo 1", "repo 1", "ex2", "repo 2"))
+               c("repo 1", "repo 1", "ex2", "ex2"))
+  one_label_per_group(grp)
 
-  # so does a paper that names two studies
+  # a file without a repository that falls into a group does not change its label
+  files3 <- rbind(files, data.frame(repo_url = NA, file_name = "notes.docx",
+                                    file_path = "notes.docx",
+                                    data_type = "documentation"))
+  grp <- data_group_llm(files3, paper = paper)
+  expect_equal(grp$group[5], "ex1")
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2", "repo 1"))
+  one_label_per_group(grp)
+
+  # a paper that names two studies keeps the study codes
   paper$text$text[1] <- "Study 1 is a meta-analysis and Study 2 an experiment."
   grp <- data_group_llm(files, paper = paper)
   expect_equal(.data_group_label(grp$group, grp$by_repo),
                c("ex1", "ex1", "ex2", "ex2"))
+  one_label_per_group(grp)
 })
 
 test_that("a column name that suggests personal data is confirmed by its values when it can be (#648, K6)", {

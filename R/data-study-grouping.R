@@ -837,9 +837,6 @@ data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) 
   pre[is.na(pre)] <- short[is.na(pre)]
   fixed <- send & !is.na(pre)
   group[fixed] <- pre[fixed]
-  # Grouped by repository alone; cleared below if the paper names two or
-  # more studies.
-  by_repo <- !is.na(repo_grp) & !fixed
 
   # CODE-REFERENCE pass: a script names the data it reads and writes, so every
   # file it references belongs to the script's study. This is hard evidence (no
@@ -1064,7 +1061,12 @@ data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) 
       })
     }
   }
-  if (length(roster) >= 2) by_repo[] <- FALSE
+  # Per group: "repo N" when a repository placed the group and no file's own
+  # path named its study. Files without a repository don't count. Not when
+  # the paper names two or more studies.
+  repo_only <- setdiff(unique(group[!is.na(repo_grp) & !is.na(group)]),
+                       group[fixed])
+  by_repo <- !is.na(group) & group %in% repo_only & length(roster) < 2
   out <- data.frame(group = group)
   out$referenced_by <- referenced_by
   out$by_repo <- by_repo
