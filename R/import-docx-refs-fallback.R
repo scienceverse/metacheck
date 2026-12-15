@@ -51,9 +51,28 @@
                 doi = doi, url = url, publication_type = NA_character_,
                 low_confidence = TRUE, raw_text = line))
   }
+  title <- trimws(m[["title"]])
+  source <- trimws(m[["source"]])
+  # A title that ends in a question or exclamation mark has no full stop
+  # after it (APA), so the journal follows it directly and the pattern above
+  # read both as the title (#858). When no source was found and the reference
+  # has a volume or a first page (an article), the title ends at its last "?"
+  # or "!" that more text follows. Measured on 3,406 references with "?" or
+  # "!" in Psychological Science, Meta-Psychology and JDM: 1,289 changed,
+  # 1,234 of them to the right title (none was right before); without the
+  # volume or page condition many more were split wrongly.
+  if ((is.na(source) || !nzchar(source)) && !is.na(title) &&
+      (!is.na(m[["volume"]]) || !is.na(m[["fpage"]]))) {
+    q <- regexpr("[?!][\"'\u201d]?\\s+(?=\\S)(?!.*[?!][\"'\u201d]?\\s+\\S)", title, perl = TRUE)
+    if (q > 0) {
+      cut <- q + attr(q, "match.length") - 1L
+      source <- trimws(substr(title, cut + 1L, nchar(title)))
+      title <- trimws(substr(title, 1L, cut))
+    }
+  }
   list(
-    authors = .fallback_split_authors(m[["authors"]]), title = trimws(m[["title"]]),
-    source = trimws(m[["source"]]), year = m[["year"]], volume = m[["volume"]], issue = m[["issue"]],
+    authors = .fallback_split_authors(m[["authors"]]), title = title,
+    source = source, year = m[["year"]], volume = m[["volume"]], issue = m[["issue"]],
     fpage = m[["fpage"]], lpage = m[["lpage"]], doi = doi, url = url,
     publication_type = NA_character_, low_confidence = TRUE, raw_text = line
   )

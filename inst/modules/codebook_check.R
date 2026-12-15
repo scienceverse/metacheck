@@ -1039,11 +1039,16 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
         check.names = FALSE, stringsAsFactors = FALSE)
       n_grp   <- nrow(sg)
       n_named <- sum(!is.na(sg$scale) & nzchar(sg$scale))
+      # matched to a named instrument: a name from the paper or the
+      # dictionary, not one made from the column names or by the LLM (#859)
+      n_matched <- sum(!is.na(sg$scale) & nzchar(sg$scale) &
+                         (sg$scale_source %||% rep(NA_character_, nrow(sg))) %in%
+                         c("dictionary", "matched", "task_matched", "manuscript"))
       report <- c(report, "#### Scales",
         sprintf("We detected %d column group%s (%s) that look like scales; %d %s matched to a named instrument from the paper text or dictionary. Groups we could not name are listed too — they are real scale-like column families whose instrument the manuscript did not identify. Identified scales are exported in the OpenScales OSD structure.",
                 n_grp, plural(n_grp),
                 if (scale_method == "rule") "judged from their names, answers, labels and the authors' scripts" else "by shared abbreviation",
-                n_named, if (n_named == 1) "was" else "were"),
+                n_matched, if (n_matched == 1) "was" else "were"),
         scroll_table(inv_tbl, maxrows = 40))
       # Orphan totals: a totals-only block whose scale has no genuine item block
       # anywhere (matched by name). Warn — we found the score but not the items.
