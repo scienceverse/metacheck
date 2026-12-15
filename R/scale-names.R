@@ -235,6 +235,67 @@
        later = unique(later[nchar(gsub("[^a-z]", "", later)) >= 2]))
 }
 
+#' Is a word an abbreviation written as parts joined by dashes?
+#'
+#' TABS-R, QIDS-SR16, MDS-UPDRS, SCOPA-AUT: every part capitals and digits,
+#' the first part with at least two capitals, and at least two parts with
+#' letters; not when all parts with letters have the same letters, which is
+#' a range of items (SDR2-SDR4).
+#'
+#' @param x words, as a character vector
+#' @returns TRUE or FALSE for each
+#' @noRd
+.is_dash_abbreviation <- function(x) {
+  vapply(strsplit(as.character(x), "-"), function(p) {
+    lt <- gsub("[0-9]", "", p)
+    length(p) >= 2 && all(grepl("^[A-Z0-9]+$", p)) && sum(nzchar(lt)) >= 2 &&
+      nchar(lt[1]) >= 2 && length(unique(lt[nzchar(lt)])) > 1
+  }, logical(1))
+}
+
+#' The abbreviations a text writes as parts joined by dashes
+#'
+#' An abbreviation of parts joined by dashes (.is_dash_abbreviation(): TABS-R,
+#' QIDS-SR16, MDS-UPDRS, SCOPA-AUT, not COVID-19 or SDR2-SDR4). A column can hold it
+#' by a part of it with 3 or more letters (its digits removed: scopa, updrs)
+#' or by the letters of all its parts joined (qidssr). Its name is the name
+#' the paper defines (.text_acronym_definitions(), .acronym_pick_name()) for
+#' the whole abbreviation or, when the whole is not defined, for one of its
+#' parts of 3 or more letters (QIDS-SR16: the name of QIDS); without a
+#' definition, the abbreviation as written. Tested on the labelled scales of
+#' 549 data files that the paper rule left without a name (#850): 18 named,
+#' 14 rightly, 3 by another version of the same instrument.
+#'
+#' @param text the text, as a character vector
+#' @param defs .text_acronym_definitions() of the same text
+#' @returns a list with one entry per abbreviation, most often written
+#'   first: token (as written), keys (small letters), name (NA when the paper
+#'   defines it with different names), defined (TRUE when the paper defines
+#'   it or a part)
+#' @noRd
+.text_dash_abbreviations <- function(text, defs = .text_acronym_definitions(text)) {
+  text <- as.character(text)
+  text <- text[!is.na(text) & nzchar(text)]
+  if (!length(text)) return(list())
+  tk <- unlist(regmatches(text, gregexpr(
+    "(?<![A-Za-z0-9-])[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![A-Za-z0-9-])", text, perl = TRUE)))
+  if (!length(tk)) return(list())
+  tk <- names(sort(table(tk), decreasing = TRUE))
+  keep <- .is_dash_abbreviation(tk)
+  dbase <- tolower(defs$base)
+  dwhole <- tolower(gsub("[^A-Za-z]", "", defs$abbreviation))
+  lapply(tk[keep], function(t) {
+    p <- tolower(gsub("[0-9]", "", strsplit(t, "-")[[1]]))
+    joined <- paste(p, collapse = "")
+    long <- p[nchar(p) >= 3]
+    hit <- dbase == joined | dwhole == joined
+    if (!any(hit)) hit <- dbase %in% long
+    # defined with different names: no name
+    nm <- if (any(hit)) .acronym_pick_name(defs$name[hit]) else t
+    list(token = t, keys = unique(c(joined, long)), defined = any(hit), name = nm)
+  })
+}
+
 #' Name the scales from the abbreviations the paper defines
 #'
 #' A set of columns without a name takes the name the paper gives the
@@ -250,7 +311,11 @@
 #' defines the abbreviation with different names (apart from their version
 #' words and the word for the kind of instrument, .acronym_bare_name()), the
 #' set is not named; else it takes the fullest form the paper gives
-#' (.acronym_pick_name()). When the names' common start
+#' (.acronym_pick_name()). A set the definitions do not name may hold an
+#' abbreviation the paper writes as parts joined by dashes
+#' (.text_dash_abbreviations(): QIDS-SR16 by t1_qidssr16_1, SCOPA-AUT by
+#' scopa_gi); it takes that abbreviation's name, when all the ones it holds
+#' give the same name, without a subscale. When the names' common start
 #' goes on after the abbreviation with English words (bfas_compassion_01,
 #' DASS_Stress_1), these are the subscale, added after a colon ("Big Five
 #' Aspect Scales: Compassion"; .column_name_words()). A set named before is not
@@ -278,25 +343,38 @@
     p <- if (.is_paper(paper)) paper else if (.is_paper_list(paper) && length(pid) && !is.na(pid) &&
                                               pid %in% names(paper)) paper[[pid]] else NULL
     txt <- if (.is_paper(p) && !is.null(p$text) && nrow(p$text)) as.character(p$text$text) else character(0)
-    defs_cache[[key]] <<- .text_acronym_definitions(txt)
+    defs <- .text_acronym_definitions(txt)
+    defs_cache[[key]] <<- list(defs = defs, dash = .text_dash_abbreviations(txt, defs))
     defs_cache[[key]]
   }
   for (i in seq_len(nrow(groups))) {
     if (!is.na(groups$scale[i]) && nzchar(groups$scale[i])) next
-    defs <- defs_for(groups$source_file[i])
-    if (!nrow(defs)) next
+    paper_abbr <- defs_for(groups$source_file[i])
+    defs <- paper_abbr$defs
+    if (!nrow(defs) && !length(paper_abbr$dash)) next
     cols <- as.character(groups$columns[[i]])
     parts <- lapply(cols, .column_name_parts)
-    whole <- tolower(gsub("[^A-Za-z]", "", defs$abbreviation))
-    hit <- vapply(seq_len(nrow(defs)), function(j) {
-      keys <- unique(c(tolower(defs$base[j]), whole[j]))
+    holds <- function(keys) {
       keys_later <- keys[nchar(gsub("[^a-z]", "", keys)) >= 3]
       mean(vapply(parts, function(p) any(keys %in% p$start) || any(keys_later %in% p$later),
                   logical(1))) > .5
-    }, logical(1))
-    if (!any(hit)) next
-    name <- .acronym_pick_name(defs$name[hit])
-    if (is.na(name)) next
+    }
+    whole <- tolower(gsub("[^A-Za-z]", "", defs$abbreviation))
+    hit <- vapply(seq_len(nrow(defs)), function(j) holds(unique(c(tolower(defs$base[j]), whole[j]))),
+                  logical(1))
+    name <- if (any(hit)) .acronym_pick_name(defs$name[hit]) else NA_character_
+    if (is.na(name)) {
+      # an abbreviation written as parts joined by dashes (TABS-R,
+      # QIDS-SR16), named without a subscale
+      dash <- Filter(function(t) !is.na(t$name) && holds(t$keys), paper_abbr$dash)
+      if (!length(dash)) next
+      nms <- vapply(dash, function(t) t$name, "")
+      if (length(unique(.acronym_bare_name(nms))) > 1) next
+      groups$scale[i] <- nms[1]
+      groups$confidence[i] <- "high"
+      groups$scale_source[i] <- "manuscript"
+      next
+    }
     # the subscale: the words of the names' common start after the
     # abbreviation (bfas_compassion_01 ... : Compassion)
     keys <- unique(c(tolower(defs$base[hit]), whole[hit]))
@@ -445,7 +523,9 @@
 #' is then recorded as named from the manuscript. A set named from the
 #' paper's abbreviations or metacheck's list of instruments keeps its name; a
 #' name taken from the column words (.scale_names_from_columns()) is
-#' replaced. Which sets are scales is not changed, nor whether their items
+#' replaced, and a name from the paper that names a topic
+#' (.scale_name_is_topic()) only by a name from the paper that names an
+#' instrument. Which sets are scales is not changed, nor whether their items
 #' are scored correct or incorrect (.scale_items_scored_correct() decides
 #' that from the column names and the codebook).
 #'
@@ -585,6 +665,9 @@
       if (nzchar(sub_nm) && in_text(sub_nm) && !column_like(sub_nm, cols) &&
           !grepl(sub_nm, nm, fixed = TRUE))
         nm <- paste0(nm, ": ", sub_nm)
+      # a topic from the paper (#850) gives way only to a name from the
+      # paper that names an instrument
+      if (groups$scale_source[r] %in% "topic" && !(from_paper && !.scale_name_is_topic(nm))) next
       cf <- tolower(val("confidence"))
       groups$scale[r] <- nm
       groups$confidence[r] <- if (cf %in% c("high", "medium", "low")) cf else "medium"
@@ -593,4 +676,131 @@
   }
   attr(groups, "llm_answers") <- answers
   groups
+}
+
+#' A scale's name in a form for comparing names
+#'
+#' Two names are the same name when they are equal in this form (#850): in
+#' small letters, without punctuation, hyphens and apostrophes, without a
+#' plural s at the end of a word (of four letters or more, and not ending in
+#' ss) and without the word "version". Numbers and words such as "short" or
+#' "revised" stay, as they name another form of an instrument: the Big Five
+#' Inventory-2 is not the Big Five Inventory.
+#'
+#' @param x names, as a character vector
+#' @returns a character vector as long as `x`; NA for NA
+#' @noRd
+.scale_name_key <- function(x) {
+  s <- tolower(as.character(x))
+  s <- gsub("['\u2019]", "", s)
+  s <- gsub("[^a-z0-9]+", " ", s)
+  out <- vapply(strsplit(trimws(s), " +"), function(w) {
+    w <- w[nzchar(w) & w != "version"]
+    plural <- nchar(w) > 3 & endsWith(w, "s") & !endsWith(w, "ss")
+    w[plural] <- substr(w[plural], 1, nchar(w[plural]) - 1L)
+    paste(w, collapse = " ")
+  }, character(1), USE.NAMES = FALSE)
+  out[is.na(x)] <- NA_character_
+  out
+}
+
+# .scale_name_key() of a list's names, kept for the session: the lists are
+# compared with every scale's name, and preparing their names each time took
+# 24 ms per scale. One entry per list (the instruments, the instruments and
+# tasks in the order .scale_standard_names() uses, ...).
+.scale_name_keys_of <- local({
+  cache <- new.env(parent = emptyenv())
+  function(x) {
+    x <- as.character(x)
+    id <- paste(length(x), x[1], x[length(x)], sep = "\x01")
+    hit <- cache[[id]]
+    if (is.null(hit) || !identical(hit$names, x)) {
+      hit <- list(names = x, keys = .scale_name_key(x))
+      assign(id, hit, envir = cache)
+    }
+    hit$keys
+  }
+})
+
+#' The instrument list's spelling of scale names
+#'
+#' A name that is the same name (.scale_name_key()) as an instrument or task
+#' in metacheck's lists takes the list's spelling, whatever stage of
+#' codebook_check named the scale: "social dominance orientation" becomes
+#' "Social Dominance Orientation" and "Generalized Self Efficacy Scale" the
+#' "Generalized Self-Efficacy Scale" (#850). The instruments come before the
+#' tasks. When a list gives one name in more than one spelling, the spelling
+#' with the most capitals is used, then the first.
+#'
+#' @param x names, as a character vector
+#' @param dict the lists, data frames with a column `name`
+#' @returns `x`, with every name the lists have in the lists' spelling
+#' @noRd
+.scale_standard_names <- function(x, dict = list(.scale_dictionary(), .task_dictionary())) {
+  x <- as.character(x)
+  names_list <- unlist(lapply(dict, function(d) as.character(d$name)))
+  names_list <- names_list[!is.na(names_list) & nzchar(names_list)]
+  if (!length(x) || !length(names_list)) return(x)
+  caps <- nchar(gsub("[^A-Z]", "", names_list))
+  names_list <- names_list[order(-caps, seq_along(names_list))]
+  i <- match(.scale_name_key(x), .scale_name_keys_of(names_list))
+  hit <- !is.na(x) & nzchar(x) & !is.na(i)
+  x[hit] <- names_list[i[hit]]
+  x
+}
+
+# Words for a kind of instrument: a name from the paper with one of them (or
+# its plural) names an instrument, not only what is measured (#850).
+.scale_kind_words <- c("scale", "subscale", "questionnaire", "inventory", "index",
+                       "test", "measure", "survey", "checklist", "schedule", "battery",
+                       "task", "assessment", "interview", "profile", "screener", "form",
+                       "rating")
+
+#' Does a name from the paper name a topic rather than an instrument?
+#'
+#' The paper rule (.scale_names_from_text()) names a set after any
+#' abbreviation the paper defines, so a set can be named "artificial
+#' intelligence" or "attention deficit hyperactivity disorder": what is
+#' measured, not the instrument. A name names an instrument when the part
+#' before a colon (the part after it is the subscale) is a name in
+#' metacheck's lists of instruments and tasks (.scale_name_key()), or holds a
+#' word for a kind of instrument (.scale_kind_words: "Big Five Aspect Scales",
+#' "Beck Depression Inventory-II"), or is an abbreviation written as parts
+#' joined by dashes (TABS-R, .is_dash_abbreviation()); else
+#' it names a topic (#850). Tested on
+#' the names the paper rule gives in 499 labelled data files: every name kept
+#' is an instrument's; of the 21 made a topic, most name what is measured
+#' ("sense of coherence", "cardiac output"), about 3 an instrument without
+#' such a word ("Propensity to Trust in Automation").
+#'
+#' @param x names, as a character vector
+#' @returns TRUE for a topic; FALSE for an instrument, a name in the lists, NA
+#'   or ""
+#' @noRd
+.scale_name_is_topic <- function(x) {
+  x <- as.character(x)
+  inst <- trimws(sub(":.*$", "", x))
+  named <- !is.na(inst) & nzchar(inst)
+  lists <- c(as.character(.scale_dictionary()$name), as.character(.task_dictionary()$name))
+  in_list <- .scale_name_key(inst) %in% .scale_name_keys_of(lists[!is.na(lists)])
+  kind <- grepl(paste0("\\b(", paste(.scale_kind_words, collapse = "|"), ")(s|es)?\\b"),
+                inst, ignore.case = TRUE, perl = TRUE)
+  named & !in_list & !kind & !.is_dash_abbreviation(inst)
+}
+
+#' Mark names from the paper that name a topic
+#'
+#' A name recorded as from the paper (scale_source "manuscript") that names
+#' a topic (.scale_name_is_topic()) is recorded as a topic (scale_source
+#' "topic"); the name and the set stay (#850).
+#'
+#' @param scale names
+#' @param source their scale_source
+#' @returns `source`, with "topic" for those names
+#' @noRd
+.scale_source_topics <- function(scale, source) {
+  if (!length(source)) return(source)
+  topic <- source %in% "manuscript" & .scale_name_is_topic(scale)
+  source[topic] <- "topic"
+  source
 }

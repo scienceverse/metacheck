@@ -1027,3 +1027,24 @@ test_that("the RO-Crate lists the repository's files that were not downloaded, a
   expect_null(part$left.csv[["metacheck:inRepositoryList"]])
   expect_equal(part$left.csv$url, "https://osf.io/abcde")
 })
+
+test_that("a set of scores is described as a score without its items (#850)", {
+  repo <- withr::local_tempdir()
+  withr::local_seed(4)
+  n <- 120
+  f <- stats::rnorm(n)
+  tot <- function(k) round(3 * k + 4 * f + stats::rnorm(n, 0, 3))
+  df <- data.frame(id = 1:n, parent_distress = tot(12), child_interaction = tot(12),
+                   difficult_child = tot(12))
+  utils::write.csv(df, file.path(repo, "x.csv"), row.names = FALSE)
+  writeLines('df$psi_total <- rowSums(df[, c("parent_distress", "child_interaction", "difficult_child")])',
+             file.path(repo, "s.R"))
+  llm_use(FALSE)
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), paper = test_paper("x"),
+                                                 quiet = TRUE, scales = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  scales <- graph[type == "metacheck:Scale"]
+  expect_length(scales, 1)
+  expect_true(scales[[1]][["metacheck:totalOnly"]])
+})

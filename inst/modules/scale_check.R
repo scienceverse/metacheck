@@ -23,8 +23,10 @@
 #' every scale found was matched with high confidence to a named instrument
 #' and no file has rating columns left over, and yellow when something could
 #' be a scale but was not recognised as one: a set of columns without a name
-#' or with a name of medium or low confidence, a score without its items, or
-#' a file with five or more rating columns that are in no scale.
+#' or with a name of medium or low confidence, a set named after what the
+#' paper says it measures and not after an instrument (scale_source "topic"),
+#' a score without its items, or a file with five or more rating columns that
+#' are in no scale.
 #'
 #' Returns the scales as `scales_osd` (OpenScales records, OSD 1.1.0), which
 #' [repo_file_metadata()] writes into the RO-Crate, `table` (one row per

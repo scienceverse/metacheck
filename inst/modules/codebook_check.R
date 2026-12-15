@@ -626,6 +626,14 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                                             scale_input$previews, scale_columns_df,
                                             labels_df, scale_structure_df, paper)
     scale_groups_dropped <- attr(scale_groups, "dropped")
+    # A chosen set whose columns mostly look like totals or means on their own
+    # values is a set of scores, not the items of one scale: it is marked as
+    # only totals, and written as a score without its items
+    # (.scale_groups_mark_totals(), #850).
+    if (have_previews) {
+      scale_groups <- .scale_groups_mark_totals(scale_groups, scale_input$previews)
+      attr(scale_groups, "dropped") <- scale_groups_dropped
+    }
     # Chosen sets still without a name take the name the paper defines for
     # the abbreviation their columns begin with (.scale_names_from_text()),
     # then, with the language model on, the name it gives from the paper, the
@@ -634,6 +642,11 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # are scales is not changed.
     if (have_previews) {
       scale_groups <- .scale_names_from_text(scale_groups, columns_df, paper)
+      # a name from the paper that names what is measured, not an
+      # instrument, is a topic (.scale_source_topics(), #850); the language
+      # model may still give the instrument's name
+      if (!is.null(scale_groups) && nrow(scale_groups) && "scale_source" %in% names(scale_groups))
+        scale_groups$scale_source <- .scale_source_topics(scale_groups$scale, scale_groups$scale_source)
       if (llm_naming) {
         # (llm_use() is TRUE only while the scales are named, with
         # llm_scale_names alone)
@@ -655,6 +668,23 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
         labels_df$scale_confidence[clear] <- NA_character_
         labels_df$scale_source[clear] <- NA_character_
       }
+    }
+    # A name that is an instrument or task of metacheck's lists apart from
+    # capitals, punctuation, a plural s and the word "version" takes the
+    # list's spelling, in the sets and in the columns, so that the table, the
+    # report and the .osd files give one name (.scale_standard_names(), #850).
+    # Then a name from the paper or the language model that names what is
+    # measured, not an instrument, is recorded as a topic
+    # (.scale_source_topics(), #850).
+    if (!is.null(scale_groups) && nrow(scale_groups) && "scale" %in% names(scale_groups)) {
+      scale_groups$scale <- .scale_standard_names(scale_groups$scale)
+      if ("scale_source" %in% names(scale_groups))
+        scale_groups$scale_source <- .scale_source_topics(scale_groups$scale, scale_groups$scale_source)
+    }
+    if (!is.null(labels_df) && nrow(labels_df) && "scale" %in% names(labels_df)) {
+      labels_df$scale <- .scale_standard_names(labels_df$scale)
+      if ("scale_source" %in% names(labels_df))
+        labels_df$scale_source <- .scale_source_topics(labels_df$scale, labels_df$scale_source)
     }
 
     # OSD export of the full per-group inventory (named + unmatched groups kept).
@@ -684,7 +714,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # the "measured but not shared" signal — the task counterpart of an orphan
     # total. Reported, never treated as an error: a task may legitimately live in
     # a file we could not read, and not finding a task in the data is common.
-    tasks_in_paper <- .scan_paper_for_tasks(paper)
+    # (in the spelling the names in the data were given above)
+    tasks_in_paper <- unique(.scale_standard_names(.scan_paper_for_tasks(paper)))
     tasks_in_data  <- unique(labels_df$scale[named &
                        labels_df$scale_source %in% "task_matched"])
     tasks_paper_only <- setdiff(tasks_in_paper, tasks_in_data)
@@ -1077,7 +1108,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       # Guidance when some groups are unnamed or only tentatively named.
       n_unnamed <- n_grp - n_named
       n_low <- sum(sg$confidence %in% c("medium","low"))
-      if (n_unnamed > 0 || n_low > 0)
+      # named after what is measured, not an instrument (#850)
+      n_topic <- sum((sg$scale_source %||% rep(NA_character_, nrow(sg))) %in% "topic")
+      if (n_unnamed > 0 || n_low > 0 || n_topic > 0)
         # What helps metacheck find and name a scale without an LLM, with the
         # rates measured on 1,361 scales labelled by hand in 303 data files
         # (see the module's documentation, "Finding and naming scales: what
