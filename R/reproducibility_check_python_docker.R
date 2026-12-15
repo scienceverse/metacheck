@@ -421,10 +421,9 @@ repro_run_scripts_py_docker <- function(run_tbl, order, sandbox_root, lib_dir = 
              # screen, so plots and windows must not ask for one.
              "-e", "HOME=/tmp", "-e", "NUMBA_CACHE_DIR=/tmp/numba", "-e", "MPLCONFIGDIR=/tmp/matplotlib",
              "-e", "XDG_CACHE_HOME=/tmp/.cache", "-e", "MPLBACKEND=Agg", "-e", "QT_QPA_PLATFORM=offscreen")
-    # Mount /pylib read-only during script execution (D136) so an earlier script
-    # cannot tamper with installed packages loaded by later scripts.
+    # writable, so a package can keep data in its own folder, as in R (#575, item 8)
     if (!is.null(lib_dir_norm))
-      args <- c(args, "-v", .repro_docker_lib_mount(lib_dir_norm, "/pylib", read_only = TRUE, image = image))
+      args <- c(args, "-v", .repro_docker_lib_mount(lib_dir_norm, "/pylib", image = image))
     # the repository's own modules first, then what was installed (see
     # .repro_py_module_folders())
     own <- if ("module_folders" %in% names(row)) row$module_folders else NA_character_
