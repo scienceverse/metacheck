@@ -94,6 +94,12 @@ reference:
   - '`text_expand`'
   - '`paper_table`'
   - '`ref_table`'
+- title: Scienceverse Database
+  desc: ~
+  contents:
+  - '`scienceverse_search`'
+  - '`scienceverse_table`'
+  - '`scienceverse_sql`'
 - title: Module Functions
   desc: ~
   contents:
