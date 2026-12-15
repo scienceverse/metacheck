@@ -269,13 +269,21 @@ test_that(".run_memory_guarded returns the value, passes on errors and stops bef
   # a process that dies (as readxl's xls library can crash R) gives an error
   expect_error(.run_memory_guarded(function() tools::pskill(Sys.getpid())))
   # a reserve larger than the computer's memory: stopped at the first check
+  # (min_use = 0: also while the process uses less than 1 GB)
   t0 <- Sys.time()
   err <- tryCatch(.run_memory_guarded(function() { Sys.sleep(30); 1 }, what = "big.xls",
-                                      reserve = Inf),
+                                      reserve = Inf, min_use = 0),
                   metacheck_out_of_memory = function(e) e)
   expect_s3_class(err, "metacheck_out_of_memory")
   expect_match(conditionMessage(err), "Reading big.xls was stopped before the computer ran out of memory")
   expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 20)
+  # a process that uses less than 1 GB is not stopped, however little is
+  # free: other programs took the memory, and stopping it frees too little
+  expect_equal(.run_memory_guarded(function() { Sys.sleep(1); 7 }, reserve = Inf), 7)
+  withr::local_options(metacheck.memory_guard_min_gb = 0.5)
+  expect_equal(.memory_guard_min_use(), 0.5 * 1024^3)
+  withr::local_options(metacheck.memory_guard_min_gb = NULL)
+  expect_equal(.memory_guard_min_use(), 1024^3)
   withr::local_options(metacheck.memory_reserve_gb = 3)
   expect_equal(.memory_reserve_bytes(), 3 * 1024^3)
   withr::local_options(metacheck.memory_reserve_gb = NULL)
@@ -334,7 +342,8 @@ test_that("a file whose reading is stopped for memory is named in data_check's r
   expect_true(any(grepl("datasets", ok$table$source_file)))
 
   # every file read in a watched process, which leaves more than there is
-  withr::local_options(metacheck.memory_guard_mb = 0, metacheck.memory_reserve_gb = 1e6)
+  withr::local_options(metacheck.memory_guard_mb = 0, metacheck.memory_reserve_gb = 1e6,
+                       metacheck.memory_guard_min_gb = 0)
   # data_read_head gives NULL with a warning of the class
   d <- withr::local_tempdir()
   file.copy(xls, file.path(d, "datasets.xls"))
@@ -354,6 +363,15 @@ test_that("a file whose reading is stopped for memory is named in data_check's r
   expect_true(any(grepl("could not be checked, because reading it was stopped before the computer ran out of memory",
                         mo$report, fixed = TRUE)))
   expect_true(any(grepl("datasets.xls: Reading datasets.xls was stopped", mo$report, fixed = TRUE)))
+  expect_match(mo$structure$not_read_reason[mo$structure$file_name == "datasets.xls"], "too little free memory")
+  expect_true(all(is.na(mo$structure$not_read_reason[mo$structure$file_name != "datasets.xls"])))
+  # the RO-Crate says why the file has no variables
+  d <- withr::local_tempdir()
+  file.copy(xls, file.path(d, "datasets.xls"))
+  graph <- jsonlite::fromJSON(repo_file_metadata(d, withr::local_tempdir(), quiet = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  entry <- Filter(function(e) identical(e[["@id"]], "datasets.xls"), graph)[[1]]
+  expect_match(entry[["metacheck:notRead"]], "too little free memory")
 })
 
 test_that(".memory_guard_needed: files from option metacheck.memory_guard_mb, not in a watched process", {

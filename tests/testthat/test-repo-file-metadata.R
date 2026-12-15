@@ -106,6 +106,29 @@ test_that("files unpacked from a downloaded archive in the cache are described t
   expect_true(all(vapply(vars, function(v) v[["metacheck:sourceFile"]][["@id"]], "") == csv[["@id"]]))
 })
 
+test_that("files unpacked from an archive in the folder of one of a paper's repositories are described too", {
+  # the downloads for a paper: one folder per repository, each with its own
+  # .archive_members (download_repo_files())
+  full <- withr::local_tempdir()
+  inside <- file.path(full, "doi.org_10.5281_zenodo.1", ".archive_members", "zenodo.org_files_all.zip.contents", "data")
+  dir.create(inside, recursive = TRUE)
+  utils::write.csv(data.frame(id = 1:12, score = c(1:11, NA)), file.path(inside, "scores.csv"), row.names = FALSE)
+  dir.create(file.path(full, "osf.io_abcde"))
+  utils::write.csv(data.frame(age = 20:29), file.path(full, "osf.io_abcde", "ages.csv"), row.names = FALSE)
+  expect_equal(metacheck:::.repo_metadata_roots(full),
+               c("", "doi.org_10.5281_zenodo.1/.archive_members/zenodo.org_files_all.zip.contents"))
+  graph <- jsonlite::fromJSON(repo_file_metadata(full, withr::local_tempdir(), quiet = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  id <- vapply(graph, `[[`, "", "@id")
+  csv <- graph[[which(id == "doi.org_10.5281_zenodo.1/.archive_members/zenodo.org_files_all.zip.contents/data/scores.csv")]]
+  expect_equal(csv$caseQuantity, 12)
+  expect_equal(csv[["metacheck:variableCount"]], 2)
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), graph)
+  expect_setequal(vapply(vars, `[[`, "", "name"), c("id", "score", "age"))
+  # no folder of unpacked archives: the folder alone
+  expect_equal(metacheck:::.repo_metadata_roots(file.path(full, "osf.io_abcde")), "")
+})
+
 test_that("with the list of contents, only the files it lists are described and the stored hashes are reused (#763)", {
   repo <- withr::local_tempdir()
   utils::write.csv(data.frame(a = 1:5), file.path(repo, "values.csv"), row.names = FALSE)

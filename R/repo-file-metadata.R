@@ -183,13 +183,19 @@
 
 # The folders of a cache folder the checks are run on, relative to it: the
 # folder itself ("") and the unpacked contents of each downloaded archive
-# (".archive_members/<name>.contents"). repo_check does not look inside a
-# folder whose name starts with a dot, so without these the files of a
-# repository that was downloaded as one archive would get no description.
+# ("<folder>/.archive_members/<name>.contents"). repo_check does not look
+# inside a folder whose name starts with a dot, so without these the files of
+# a repository that was downloaded as one archive would get no description.
+# The ".archive_members" folder is at the top of the folder of one
+# repository, and in the folder of each repository in a folder of downloads
+# for a paper (download_repo_files()); it was looked for only at the top, so
+# the files of every archive of a paper's downloads went undescribed (in
+# December 2026, 3% of the CSV files from archives in the preprint crates
+# had their variables described, against 72% of the other CSV files).
 .repo_metadata_roots <- function(full) {
-  members <- file.path(full, ".archive_members")
-  inside <- if (dir.exists(members)) list.dirs(members, full.names = FALSE, recursive = FALSE) else character(0)
-  c("", file.path(".archive_members", inside[grepl("[.]contents$", inside)]))
+  dirs <- list.dirs(full, full.names = FALSE, recursive = TRUE)
+  inside <- dirs[basename(dirname(dirs)) == ".archive_members" & grepl("[.]contents$", dirs)]
+  c("", sort(inside))
 }
 
 # Run the checks on the folder `root` of the repository folder `full` and
@@ -324,7 +330,9 @@
 # every path given from the top of the repository: `known` (repo_check's file
 # table), `variables` (see .repo_metadata_variables()), `psychds` (the same
 # variables with Psych-DS's names), `rows` (the number of rows of each data
-# table, named by its path) and `licence`. `repo`, `data` and `codebook` are
+# table, named by its path), `not_read` (why a data file gave no columns,
+# named by its path: data_check's not_read_reason) and `licence`. `repo`,
+# `data` and `codebook` are
 # what .repo_metadata_checked() gave for that folder (NULL for a check
 # without a result).
 .repo_metadata_describe <- function(root, repo = NULL, data = NULL, codebook = NULL) {
@@ -348,6 +356,13 @@
   psychds <- at_top(attr(described$variables, "psychds") %||% list())
   rows <- described$rows
   if (length(rows)) names(rows) <- top(names(rows))
+  st <- ops[["data_check"]]$structure
+  not_read <- character(0)
+  if (is.data.frame(st) && all(c("file_path", "not_read_reason") %in% names(st))) {
+    why <- !is.na(st$not_read_reason) & !is.na(st$file_path)
+    # (top() of no paths gives one path in a folder of an archive)
+    if (any(why)) not_read <- stats::setNames(as.character(st$not_read_reason[why]), top(st$file_path[why]))
+  }
   licence <- ops[["repo_check"]]$repo_metadata$license
   sc <- if (isTRUE(scales)) .repo_metadata_scales(ops[["codebook_check"]]$scales_osd, ops[["data_check"]]$table,
                                                  ops[["data_check"]]$structure, ops[["codebook_check"]]$table) else
@@ -361,7 +376,7 @@
     sc$scales <- sc$scales[order(match(of_file, sort(unique(of_file))), seq_along(of_file))]
   }
   if (length(sc$unassigned)) names(sc$unassigned) <- top(names(sc$unassigned))
-  list(known = known, variables = variables, psychds = psychds, rows = rows,
+  list(known = known, variables = variables, psychds = psychds, rows = rows, not_read = not_read,
        licence = licence[!is.na(licence) & nzchar(licence)],
        scales = sc$scales, unassigned = sc$unassigned)
 }
@@ -639,7 +654,7 @@
 # address of the archive it was unpacked from), `downloaded` (FALSE for a
 # file the repository lists that is not in the folder, with `why`) and
 # `unlisted` (TRUE for a file in the folder that the repository's list does
-# not have).
+# not have) and `not_read` (why a data file gave no columns, or NA).
 # `variables` are those of .repo_metadata_variables(), `rows` the number of
 # rows of each data table, named by its path, `licence` what is known of the
 # licence, `paper` the paper the files belong to (or NULL) and `funding`
@@ -686,7 +701,9 @@
         # the folder of a repository whose list does not have it
         `metacheck:downloaded`    = if (isFALSE(files$downloaded[i])) FALSE,
         `metacheck:notDownloadedReason` = if (isFALSE(files$downloaded[i]) && !is.na(files$why[i])) files$why[i],
-        `metacheck:inRepositoryList` = if (isTRUE(files$unlisted[i])) FALSE)))
+        `metacheck:inRepositoryList` = if (isTRUE(files$unlisted[i])) FALSE,
+        # a data file that gave no columns, and why (data_check's not_read_reason)
+        `metacheck:notRead` = if (!is.null(files$not_read) && !is.na(files$not_read[i])) files$not_read[i])))
   })
 
   # the paper, when there is one, and how the study was run (mostly
@@ -1114,6 +1131,9 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
   no_type <- is.na(files$type)
   if (any(no_type))
     files$type[no_type] <- data_classify_files(basename(files$path[no_type]), file_path = files$path[no_type])
+  # why a data file the checks were given gave no columns
+  not_read <- unlist(lapply(found, `[[`, "not_read")) %||% character(0)
+  files$not_read <- unname(not_read[files$path])
 
   variables <- unlist(lapply(found, `[[`, "variables"), recursive = FALSE) %||% list()
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
