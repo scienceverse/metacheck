@@ -990,3 +990,22 @@ test_that(".docx_reference_blocks: the entries under the references heading, up 
   expect_equal(.docx_reference_blocks(blocks[1:2]), integer(0))
   expect_equal(.docx_reference_blocks(list(.blk_h("References", 1L))), integer(0))
 })
+
+test_that("fallback reference parser: a title that ends in a question or exclamation mark keeps its journal apart (#858)", {
+  r <- .fallback_parse_one_reference(paste0(
+    "Job, V., Dweck, C. S., & Walton, G. M. (2010). Ego depletion: Is it all in your head? ",
+    "Psychological Science, 21(11), 1686-1693. https://doi.org/10.1177/0956797610384745"))
+  expect_equal(r$title, "Ego depletion: Is it all in your head?")
+  expect_equal(r$source, "Psychological Science")
+  expect_equal(c(r$volume, r$issue, r$fpage, r$lpage), c("21", "11", "1686", "1693"))
+  r <- .fallback_parse_one_reference("Roe, R. (2015). Is it real? Yes! Journal of Tests, 3, 1-9.")
+  expect_equal(r$title, "Is it real? Yes!")
+  expect_equal(r$source, "Journal of Tests")
+  # a question mark inside a title that a full stop ends is part of the title
+  r <- .fallback_parse_one_reference("Roe, R. (2015). Is it real? A test of things. Journal of Tests, 3, 1-9.")
+  expect_equal(r$title, "Is it real? A test of things")
+  expect_equal(r$source, "Journal of Tests")
+  # without a volume or a page (not an article) the title is left whole
+  r <- .fallback_parse_one_reference("Roe, R. (2015). What now? A guide to things.")
+  expect_equal(r$title, "What now? A guide to things")
+})

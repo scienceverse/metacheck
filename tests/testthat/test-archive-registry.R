@@ -89,7 +89,8 @@ test_that("the real list holds the repositories #755 missed, and no name of one 
   expect_true(all(c("id", "name", "url", "host", "path", "names", "access") %in% names(reg)))
   nm <- unlist(strsplit(reg$names, "|", fixed = TRUE))
   nm <- nm[!is.na(nm)]
-  one_word <- nm[!grepl(" ", nm, fixed = TRUE)]
+  # (PDB, three letters, is added by hand, #857)
+  one_word <- setdiff(nm[!grepl(" ", nm, fixed = TRUE)], "PDB")
   # an abbreviation has two capitals or a digit, and four characters or more
   expect_true(all(nchar(one_word) >= 4))
   expect_true(all(nchar(gsub("[^A-Z]", "", one_word)) >= 2 | grepl("[0-9]", one_word)))
@@ -98,4 +99,20 @@ test_that("the real list holds the repositories #755 missed, and no name of one 
     expect_true(any(grepl(w, nm, fixed = TRUE)), label = w)
   # the repositories other finders read are not on it
   expect_false(any(reg$host %in% c("osf.io", "zenodo.org", "github.com", "figshare.com", "datadryad.org")))
+})
+
+test_that("a deposit in the Protein Data Bank or the PDB counts, by the names papers use (#857)", {
+  shared <- function(x) module_run(test_paper(x), "open_practices")$summary_table$data_sharing
+  for (x in c("The data have been deposited in the Protein Data Bank.",
+              "All data are available at the Protein Data Bank under accession 7XYZ.",
+              "The data have been deposited in the PDB under accession code 7XYZ.")) {
+    expect_equal(shared(x), "repository", label = x)
+    expect_equal(registry_links(test_paper(x))$registry_name, "Worldwide Protein Data Bank", label = x)
+  }
+  # a longer name still gives its own repository, and only that one
+  r <- registry_links(test_paper("The data have been deposited in the RCSB Protein Data Bank."))
+  expect_equal(r$registry_name, "RCSB Protein Data Bank")
+  # reusing a structure is not sharing, and "pdb" in small letters is no name
+  expect_true(is.na(shared("Structures were downloaded from the Protein Data Bank.")))
+  expect_equal(nrow(registry_links(test_paper("Models were saved in the pdb file format and deposited."))), 0)
 })
