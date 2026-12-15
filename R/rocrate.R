@@ -174,6 +174,7 @@
       `metacheck:responseOptions` = s[["response"]],
       `metacheck:itemScoring` = if (identical(s[["item_scoring"]], "correct_incorrect"))
         "correct (1) or incorrect (0)",
+      `metacheck:totalOnly` = if (isTRUE(s[["total_only"]])) TRUE,
       `metacheck:reliability` = rel,
       `metacheck:reversedItems` = if (length(s[["reversed"]])) as.list(s[["reversed"]]),
       `metacheck:evidence` = if (length(s[["evidence"]])) s[["evidence"]],

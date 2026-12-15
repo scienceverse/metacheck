@@ -263,3 +263,32 @@ test_that(".scale_unassigned_items lists the rating columns in no scale", {
   expect_equal(as.character(metacheck:::.scale_unassigned_items(NULL, cdf, min_cols = 3, labels_df = lab)$columns[[1]]),
                paste0("q", 3:6))
 })
+
+test_that(".scale_set_is_scores finds a set of totals or means (#850)", {
+  withr::local_seed(4)
+  n <- 50
+  df <- data.frame(psi_pd = sample(12:60, n, TRUE), psi_pcdi = sample(12:60, n, TRUE),
+                   psi_dc = sample(12:60, n, TRUE),
+                   m1 = round(stats::runif(n, 1, 5), 2), m2 = round(stats::runif(n, 1, 5), 2),
+                   q1 = sample(1:5, n, TRUE), q2 = sample(1:5, n, TRUE), q3 = sample(1:5, n, TRUE),
+                   vas1 = sample(0:100, n, TRUE), vas2 = sample(0:100, n, TRUE))
+  is_scores <- metacheck:::.scale_set_is_scores
+  expect_true(is_scores(c("psi_pd", "psi_pcdi", "psi_dc"), df))   # sums: a range wider than 10
+  expect_true(is_scores(c("m1", "m2", "q1"), df))                 # means: not whole numbers
+  expect_false(is_scores(c("q1", "q2", "q3"), df))                # items on 1 to 5
+  expect_false(is_scores(c("q1", "q2", "m1"), df))                # not more than half
+  # the known cost: items answered on a slider from 0 to 100 look like totals
+  expect_true(is_scores(c("vas1", "vas2"), df))
+  expect_false(is_scores(c("q1", "q2"), NULL))
+  expect_false(is_scores(c("not_there"), df))
+  # values with labels (SPSS)
+  df$q1 <- structure(df$q1, class = c("haven_labelled", "vctrs_vctr", "integer"))
+  expect_false(is_scores(c("q1", "q2", "q3"), df))
+
+  g <- data.frame(source_file = "d.csv", totals_only = c(FALSE, TRUE, NA))
+  g$columns <- I(list(c("psi_pd", "psi_pcdi", "psi_dc"), c("q1", "q2"), c("q2", "q3")))
+  out <- metacheck:::.scale_groups_mark_totals(g, list(d.csv = df))
+  # a mark found before stays
+  expect_equal(out$totals_only, c(TRUE, TRUE, FALSE))
+  expect_null(metacheck:::.scale_groups_mark_totals(NULL, list()))
+})

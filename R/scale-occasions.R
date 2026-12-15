@@ -104,7 +104,7 @@
   if (!length(name) || is.na(name[1]) || !nzchar(name[1])) return(9L)
   src <- o[["_metacheck"]]$scale_source %||% ""
   r <- match(src, c("dictionary", "matched", "task_matched", "manuscript",
-                    "self_generated", "column_names"))
+                    "topic", "self_generated", "column_names"))
   if (is.na(r)) 7L else r
 }
 

@@ -897,3 +897,57 @@
   out <- do.call(rbind, Filter(Negate(is.null), out))
   if (is.null(out)) none else out
 }
+
+#' Is a set of columns a set of scores rather than the items of one scale?
+#'
+#' More than half of its columns look like a total or a mean on their own
+#' values (.col_looks_like_total(): values that are not whole numbers, or a
+#' range wider than 10), as three subscale totals of the Parenting Stress
+#' Index (psi_pd, psi_pcdi, psi_dc) do (#850). data_check marks a column as
+#' a score (score_of) only when its items are in the same file; this needs
+#' no items. On the sets of a stored run on 499 labelled data files it marked
+#' 150 of the 158 sets made mostly of columns the labels call scores, and 17
+#' of the 944 sets that are a labelled scale (mostly items answered on a
+#' slider or as a frequency).
+#'
+#' @param cols the set's columns
+#' @param df the data file's values (a preview)
+#' @returns TRUE or FALSE; FALSE without values
+#' @noRd
+.scale_set_is_scores <- function(cols, df) {
+  if (is.null(df)) return(FALSE)
+  cols <- intersect(as.character(cols), names(df))
+  if (!length(cols)) return(FALSE)
+  total <- vapply(cols, function(col) {
+    x <- df[[col]]
+    v <- if (is.numeric(x)) as.numeric(unclass(x)) else suppressWarnings(as.numeric(as.character(x)))
+    v <- v[is.finite(v)]
+    if (!length(v)) return(NA)
+    .col_looks_like_total(list(rng = diff(range(v)), int = all(v == round(v))))
+  }, logical(1))
+  if (all(is.na(total))) return(FALSE)
+  mean(total, na.rm = TRUE) > .5
+}
+
+#' Mark the chosen sets that are sets of scores
+#'
+#' Every chosen set that is a set of scores (.scale_set_is_scores()) is
+#' marked `totals_only`, as a block of only totals is when it is found
+#' (.scale_split_items()); a set the selection rule took from another source
+#' (a script, the codebook, numbered columns) was never tested (#850). Such
+#' a set is written as a score without its items (kind "scale_total_only").
+#'
+#' @param groups the chosen sets (source_file, columns, totals_only)
+#' @param previews the data files' values, by file
+#' @returns `groups`, with totals_only TRUE for the sets of scores
+#' @noRd
+.scale_groups_mark_totals <- function(groups, previews) {
+  if (is.null(groups) || !nrow(groups)) return(groups)
+  if (!"totals_only" %in% names(groups)) groups$totals_only <- FALSE
+  for (i in seq_len(nrow(groups))) {
+    if (isTRUE(groups$totals_only[i])) next
+    groups$totals_only[i] <- .scale_set_is_scores(groups$columns[[i]],
+                                                  previews[[groups$source_file[i]]])
+  }
+  groups
+}

@@ -990,6 +990,26 @@ test_that("rating answers stored as text with their numbers are read as numbers"
   expect_gt(mo$scales_osd[[1]][["_metacheck"]]$reliability$alpha, .8)
 })
 
+test_that("a name from the paper takes the instrument list's spelling (#850)", {
+  d <- withr::local_tempdir()
+  withr::local_seed(5)
+  n <- 80
+  f <- stats::rnorm(n)
+  lik <- function() pmin(7, pmax(1, round(4 + f + stats::rnorm(n, 0, .6))))
+  dat <- as.data.frame(replicate(5, lik()))
+  names(dat) <- sprintf("sdos_%d", 1:5)
+  utils::write.csv(cbind(id = 1:n, dat), file.path(d, "study.csv"), row.names = FALSE)
+  llm_use(FALSE)
+  # the paper's abbreviation is not the list's (SDO), so the paper names the
+  # set, in small letters and as a plural
+  p <- test_paper("We measured social dominance orientations (SDOS; Pratto et al., 1994) with eight items.")
+  mo <- suppressMessages(module_run(p, "codebook_check", local_path = d, local_only = TRUE,
+                                    extract_scales = TRUE))
+  expect_equal(mo$scale_groups$scale, "Social Dominance Orientation")
+  expect_equal(mo$scales_osd[[1]]$definition$scale_info$name, "Social Dominance Orientation")
+  expect_equal(mo$scales_osd[[1]][["_metacheck"]]$scale_source, "dictionary")
+})
+
 test_that("the scale records meet the OpenScales specification", {
   llm_use(FALSE)
   d <- withr::local_tempdir()
@@ -1090,4 +1110,23 @@ test_that("a scale without a name is recorded as unnamed, whatever its answers",
   expect_equal(osd[[3]]$definition$scale_info$name, "Warmth Scale")
   expect_equal(metacheck:::.osd_code_and_provenance(NA, "agg", NA, data.frame(name = character(0)))$source,
                "unnamed_block")
+})
+
+test_that("a set of subscale totals scored in a script is a score without its items (#850)", {
+  d <- withr::local_tempdir()
+  withr::local_seed(4)
+  n <- 120
+  f <- stats::rnorm(n)
+  tot <- function(k) round(3 * k + 4 * f + stats::rnorm(n, 0, 3))
+  dat <- data.frame(id = 1:n, parent_distress = tot(12), child_interaction = tot(12),
+                    difficult_child = tot(12))
+  utils::write.csv(dat, file.path(d, "study.csv"), row.names = FALSE)
+  writeLines(c('d <- read.csv("study.csv")',
+               'd$psi_total <- rowSums(d[, c("parent_distress", "child_interaction", "difficult_child")])'),
+             file.path(d, "analysis.R"))
+  llm_use(FALSE)
+  mo <- suppressMessages(module_run(test_paper("x"), "codebook_check", local_path = d,
+                                    local_only = TRUE, extract_scales = TRUE))
+  expect_true(all(mo$scale_groups$totals_only))
+  expect_equal(mo$scales_osd[[1]][["_metacheck"]]$kind, "scale_total_only")
 })

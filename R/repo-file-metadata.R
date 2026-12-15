@@ -438,6 +438,8 @@
         response = if (length(lik)) Filter(Negate(is.null), list(
           points = num(lik$points), min = num(lik$min), max = num(lik$max), source = mc$response_source)),
         item_scoring = mc$item_scoring,
+        # a score without its items: a set of scores, not of items (#850)
+        total_only = if (identical(mc$kind, "scale_total_only")) TRUE,
         reliability = if (length(r)) Filter(Negate(is.null), list(
           n_complete = num(r$n_complete), alpha = num(r$alpha),
           alpha_standardized = num(r$alpha_standardized), omega_total = num(r$omega_total),

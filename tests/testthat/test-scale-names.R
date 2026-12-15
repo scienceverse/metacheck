@@ -153,3 +153,128 @@ test_that(".acronym_expand_name gives the paper's full name of an abbreviation",
   expect_equal(ex("mindfulness"), "mindfulness")
   expect_equal(metacheck:::.acronym_expand_name("FFMQ", NULL), "FFMQ")
 })
+
+test_that(".scale_name_key compares names apart from capitals, punctuation, plurals and 'version' (#850)", {
+  key <- metacheck:::.scale_name_key
+  expect_equal(key("Big Five Aspects Scale"), key("big five aspect scales"))
+  expect_equal(key("Generalized Self Efficacy Scale"), key("Generalized Self-Efficacy Scale"))
+  expect_equal(key("Patient Health Questionnaire 8"), key("Patient Health Questionnaire-8"))
+  expect_equal(key("Raven's Matrices"), key("Ravens Matrices"))
+  expect_equal(key("Short Grit Scale version"), key("Short Grit Scale"))
+  # numbers and words for another form stay
+  expect_false(key("Big Five Inventory-2") == key("Big Five Inventory"))
+  expect_false(key("Revised Life Orientation Test") == key("Life Orientation Test"))
+  # a word ending in ss keeps its s
+  expect_equal(key("Perceived Stress Scale"), "perceived stress scale")
+  expect_equal(key(c(NA, "")), c(NA, ""))
+})
+
+test_that(".scale_standard_names gives names the instrument list's spelling (#850)", {
+  dict <- list(data.frame(name = c("Social Dominance Orientation", "Generalized Self-Efficacy Scale",
+                                   "Big Five Inventory", "boston naming test", "Boston Naming Test")))
+  std <- function(x) metacheck:::.scale_standard_names(x, dict)
+  expect_equal(std(c("social dominance orientation", "Generalized Self Efficacy Scale",
+                     "Big Five Inventory-2", "Depression Anxiety Stress Scales: Stress", NA, "")),
+               c("Social Dominance Orientation", "Generalized Self-Efficacy Scale",
+                 "Big Five Inventory-2", "Depression Anxiety Stress Scales: Stress", NA, ""))
+  # a list with two spellings of one name: the one with the most capitals
+  expect_equal(std("boston naming tests"), "Boston Naming Test")
+  expect_equal(metacheck:::.scale_standard_names(character(0), dict), character(0))
+  # with the package's own lists
+  expect_equal(metacheck:::.scale_standard_names("Alcohol Use Disorders Identification test"),
+               "Alcohol Use Disorders Identification Test")
+})
+
+test_that(".osd_code_and_provenance finds a list name spelled otherwise (#850)", {
+  dict <- data.frame(name = "Generalized Self-Efficacy Scale", acronym = "GSE", code = "GSE", source = "curated")
+  cp <- metacheck:::.osd_code_and_provenance("generalized self efficacy scales", "gse", "manuscript", dict)
+  expect_equal(cp$source, "dictionary")
+  cp <- metacheck:::.osd_code_and_provenance("Generalized Efficacy Scale", "gse", "manuscript", dict)
+  expect_equal(cp$source, "manuscript")
+})
+
+test_that(".scale_name_is_topic tells a topic from an instrument (#850)", {
+  topic <- metacheck:::.scale_name_is_topic
+  # the issue's names: what is measured, not the instrument
+  expect_equal(topic(c("artificial intelligence", "attention deficit hyperactivity disorder",
+                       "cardiac output: Base")), c(TRUE, TRUE, TRUE))
+  # a word for a kind of instrument, also in the plural and before a subscale
+  expect_equal(topic(c("Big Five Aspect Scales: Compassion", "Beck Depression Inventory-II",
+                       "Sibling Type Questionnaire", "Power of Food Scale")), rep(FALSE, 4))
+  # a name in metacheck's lists without such a word
+  expect_false(topic("Social Dominance Orientation"))
+  expect_false(topic("social dominance orientations"))
+  expect_equal(topic(c(NA, "")), c(FALSE, FALSE))
+})
+
+test_that(".scale_source_topics marks only names from the paper (#850)", {
+  out <- metacheck:::.scale_source_topics(
+    c("artificial intelligence", "artificial intelligence", "Need Scale", NA, "artificial intelligence"),
+    c("manuscript", "self_generated", "manuscript", "manuscript", NA))
+  expect_equal(out, c("topic", "self_generated", "manuscript", "manuscript", NA))
+  expect_equal(metacheck:::.scale_source_topics(character(0), character(0)), character(0))
+})
+
+test_that(".scale_names_llm replaces a topic only with an instrument named in the paper (#850)", {
+  answer <- NULL
+  fake_llm <- function(text, text_col, ...) {
+    df <- data.frame(sets.id = paste0("S", 1:3), sets.name = answer$name, sets.subscale = "",
+                     sets.named_in = answer$named_in, sets.confidence = "high")
+    class(df) <- c("metacheck_llm", "data.frame")
+    df
+  }
+  testthat::local_mocked_bindings(llm = fake_llm, llm_use = function(...) TRUE)
+  g <- data.frame(source_file = "f.csv", prefix = c("AI", "AT", "ADHD"),
+                  scale = c("artificial intelligence", "artificial intelligence",
+                            "attention deficit hyperactivity disorder"),
+                  scale_source = "topic", confidence = "high")
+  g$columns <- I(list(paste0("ai_", 1:3), paste0("at_", 1:3), paste0("adhd_", 1:3)))
+  cdf <- data.frame(source_file = "f.csv", column_name = unlist(g$columns), min = 1, max = 5)
+  paper <- test_paper(c("Attitudes were measured with the General Attitudes towards Artificial Intelligence Scale.",
+                        "Symptoms of attention deficit hyperactivity disorder (ADHD) were reported by parents."))
+  answer <- list(name = c("General Attitudes towards Artificial Intelligence Scale", "attitudes to AI",
+                          "attention deficit hyperactivity disorder"),
+                 named_in = c("paper", "column names", "paper"))
+  out <- metacheck:::.scale_names_llm(g, cdf, NULL, paper)
+  # an instrument from the paper replaces the topic; a name the model made
+  # up, or a topic again, does not
+  expect_equal(out$scale, c("General Attitudes towards Artificial Intelligence Scale",
+                            "artificial intelligence", "attention deficit hyperactivity disorder"))
+  expect_equal(out$scale_source, c("manuscript", "topic", "topic"))
+})
+
+test_that("a topic is recorded as a topic in the scale record (#850)", {
+  cp <- metacheck:::.osd_code_and_provenance("artificial intelligence", "ai", "topic",
+                                             data.frame(name = character(0)))
+  expect_equal(cp$source, "topic")
+  expect_match(cp$provenance, "NOT a recognised instrument", fixed = TRUE)
+})
+
+test_that(".scale_names_from_text uses abbreviations written as parts joined by dashes", {
+  paper <- test_paper(c(
+    "Depression with the Quick Inventory of Depressive Symptomatology (QIDS); here the QIDS-SR16.",
+    "Motor signs with the Movement Disorders Society-Unified Parkinson's Disease Rating Scale (MDS-UPDRS).",
+    "Autonomic symptoms with the SCOPA-AUT; trust in artificial intelligence (AI) with the WADD-AI."))
+  g <- data.frame(source_file = rep("f.csv", 5))
+  g$columns <- I(list(paste0("t1_qidssr16_", 1:16), paste0("updrs", 1:3, "_score"),
+                      paste0("scopa_", c("gi", "ur", "cv")), paste0("wadd_", 1:3), paste0("Q", 1:3)))
+  out <- metacheck:::.scale_names_from_text(g, NULL, paper)
+  # a part of the abbreviation that the paper defines gives the name; a part
+  # of 2 letters (AI) does not; without a definition the abbreviation as written
+  expect_equal(out$scale, c("Quick Inventory of Depressive Symptomatology",
+                            "Movement Disorders Society-Unified Parkinson's Disease Rating Scale",
+                            "SCOPA-AUT", "WADD-AI", NA))
+  expect_equal(out$scale_source, c(rep("manuscript", 4), NA))
+  # two such abbreviations with different names: no name
+  paper2 <- test_paper("We used the SCOPA-AUT and the SCOPA-COG.")
+  expect_true(is.na(metacheck:::.scale_names_from_text(g[3, ], NULL, paper2)$scale))
+  ab <- metacheck:::.text_dash_abbreviations(c("The QIDS-SR16 and QIDS-SR16, the COVID-19 and Hyposmia-DEB.",
+                                                 "Items SDR2-SDR4 were reversed."))
+  expect_equal(vapply(ab, function(t) t$token, ""), "QIDS-SR16")
+  expect_equal(ab[[1]]$keys, c("qidssr", "qids"))
+  # such an abbreviation names an instrument, not a topic
+  expect_equal(metacheck:::.scale_name_is_topic(c("TABS-R", "COVID-19", "SDR2-SDR4", "sense of coherence")),
+               c(FALSE, TRUE, TRUE, TRUE))
+  expect_equal(metacheck:::.is_dash_abbreviation(c("MDS-UPDRS", "QIDS-C16", "DSM-5-TR", "Q1-Q5", "SDR2-SDR4", NA)),
+               c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE))
+})
