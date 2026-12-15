@@ -389,14 +389,16 @@ report_type <- function(report_type = NULL) {
       # Regex mode: power_type is the only llm_cols member present, and its
       # value is a classification label, not a missingness signal -- only
       # "unknown" (classification failed) is an issue.
-      return(tbl[is.na(tbl$power_type) | tbl$power_type == "unknown", ])
+      # drop = FALSE: a table with power_type as its only column (the report's
+      # tables are read back as data frames, not tibbles) would become a vector
+      return(tbl[is.na(tbl$power_type) | tbl$power_type == "unknown", , drop = FALSE])
     }
 
     # LLM mode: any of these columns being NA for a row is the issue,
     # regardless of which one(s). Rows with no NA among them had every
     # essential detail and are not a to-do item.
     has_na <- Reduce(`|`, lapply(tbl[present], is.na))
-    tbl[has_na, ]
+    tbl[has_na, , drop = FALSE]
   }
 )
 
@@ -973,8 +975,10 @@ report_type <- function(report_type = NULL) {
         outcome <- transcript_rows$Outcome[i]
         outcome_text <- if (outcome == "timed_out") "timed out when run" else
           "resulted in an error when run"
+        # the title is written with .repro_safe_title() (.repro_output_blocks()),
+        # which drops " { } and backticks from the file name: look it up the same way
         callout <- .report_find_callout(module_output$report,
-                                        sprintf("Output \u2014 %s (%s)", file, outcome))
+                                        sprintf("Output \u2014 %s (%s)", .repro_safe_title(file), outcome))
         bullet <- sprintf("- The following file %s (see Error details below for more information): %s",
                           outcome_text, file)
         if (is.null(callout)) return(bullet)
