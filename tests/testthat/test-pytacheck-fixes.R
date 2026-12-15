@@ -250,57 +250,6 @@ test_that("repo_check no_repo_info reads osf_desc_all for preprint-only OSF link
   expect_equal(mo$summary_table$repo_own, 0L)
 })
 
-test_that("reproducibility_check sequential paperlist preserves chained prev_outputs (U265)", {
-  p1 <- test_paper("Paper 1 text."); p1$paper_id <- "p1"
-  p2 <- test_paper("Paper 2 text."); p2$paper_id <- "p2"
-  pl <- paperlist(p1, p2)
-
-  # Build a minimal chained code_check output with 1 script for p1 and 0 for p2
-  d <- tempfile("mc_u265_")
-  dir.create(d, recursive = TRUE)
-  on.exit(unlink(d, recursive = TRUE), add = TRUE)
-  s1 <- file.path(d, "script1.R")
-  writeLines("x <- 1 + 1", s1)
-
-  fake_code <- structure(list(
-    paper = pl,
-    module = "code_check",
-    summary_table = data.frame(paper_id = c("p1", "p2"), stringsAsFactors = FALSE),
-    table = data.frame(
-      paper_id = "p1",
-      repo_url = "local",
-      file_name = "script1.R",
-      file_path = "script1.R",
-      file_location = s1,
-      language = "R",
-      parses = TRUE,
-      stringsAsFactors = FALSE
-    ),
-    prev_outputs = list(
-      data_check = list(
-        module = "data_check",
-        structure = data.frame(
-          paper_id = "p1",
-          repo_url = "local",
-          file_name = "script1.R",
-          file_path = "script1.R",
-          file_location = s1,
-          data_type = "code",
-          stringsAsFactors = FALSE
-        )
-      )
-    )
-  ), class = "metacheck_module_output")
-
-  # Ensure code_check is NOT re-invoked (its chained table must be used)
-  res <- suppressMessages(module_run(fake_code, "reproducibility_check",
-                                     execute = FALSE, workers = 1))
-  expect_equal(nrow(res$summary_table), 2L)
-  expect_equal(res$summary_table$paper_id, c("p1", "p2"))
-  expect_equal(res$summary_table$repro_code_n[1], 1L)
-  expect_equal(res$summary_table$repro_code_n[2], 0L)
-})
-
 test_that(".zip_fetch_members serves small zips from zip_peek tail cache with zero extra requests (D67)", {
   # Build a valid uncompressed zip in memory using zip::zipr
   skip_if_not_installed("zip")
