@@ -621,7 +621,10 @@ test_that("osf_info: the result kept for the session depends on id_col", {
   local_mocked_bindings(.osf_info = function(...) stop("asked again"))
   expect_equal(suppressMessages(osf_info(links, id_col = "second")), by_second)
 
-  # a vector of links has the key it had
+  # a vector of links has the key it had (without an OSF token: with one,
+  # the key also holds a hash of it)
+  withr::local_options(metacheck.osf.pat = NULL)
+  withr::local_envvar(OSF_PAT = "")
   expect_equal(metacheck:::.osf_cache_key(c("b", "a", "b"), TRUE),
                "a|b::recursive=TRUE")
 })
