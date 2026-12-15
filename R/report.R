@@ -236,8 +236,12 @@ report <- function(paper,
     # R Markdown text built above, using the SAME Pandoc binary Quarto
     # bundles (.report_pandoc_dir()), since requiring a second, separate
     # Pandoc install just for this would be a real new dependency.
-    temp_input <- tempfile(fileext = ".Rmd")
-    temp_output <- sub("Rmd$", output_format, temp_input)
+    # Written as .md, which rmarkdown::render() passes to Pandoc without
+    # knitting it: the report holds no R code of its own, so nothing in it is
+    # run, whatever text from the paper's files it quotes (#854; that text is
+    # also made inert in report_qmd()).
+    temp_input <- tempfile(fileext = ".md")
+    temp_output <- sub("md$", output_format, temp_input)
 
     on.exit(unlink(temp_input), add = TRUE)
     on.exit(unlink(temp_output), add = TRUE)
@@ -929,17 +933,11 @@ report_qmd <- function(module_output, paper = list()) {
     module_reports <- .report_html_tables_static(module_reports)
   }
 
-  # Standalone HTML tables (D75) require no R execution when rendering. Only
-  # emit the R setup chunk when a custom/legacy module still wrote an R chunk.
+  # Standalone HTML tables (D75) need no R to run when rendering, and the
+  # report has no R setup chunk any more: an R chunk in a module's report
+  # text cannot be told apart from text quoted from the paper's files, so it
+  # is made inert like that text (#854, .report_inert_code()).
   body_combined <- paste(summary_text, module_reports, sep = "\n\n")
-  setup_chunk <- if (grepl("```\\{r\\b", body_combined, perl = TRUE)) {
-    sprintf(
-      "```{r, include=FALSE}\nmetacheck::report_type(\"%s\")\n```",
-      report_type()
-    )
-  } else {
-    NULL
-  }
 
   # Interactive reports that include standalone HTML tables append one shared
   # CSS + pagination script block (zero R / DT / jQuery dependency).
@@ -958,9 +956,11 @@ report_qmd <- function(module_output, paper = list()) {
   # never opens it).
   closing_div <- if (.report_is_static(report_type())) "\n\n</div>\n" else ""
 
-  parts <- c(qmd_header, setup_chunk, summary_text, module_reports,
+  parts <- c(qmd_header, summary_text, module_reports,
              table_assets, closing_div, "\n")
-  report_text <- paste(parts, collapse = "\n\n")
+  # nothing quoted from the paper or its files is run when the page is built
+  # (#854): the title in the YAML header, the module texts, all of it
+  report_text <- .report_inert_code(paste(parts, collapse = "\n\n"))
 
   return(report_text)
 }

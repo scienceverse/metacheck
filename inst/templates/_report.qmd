@@ -34,6 +34,7 @@ format:
 execute: 
   echo: false
   error: true
+engine: markdown
 ---
 
 <style>

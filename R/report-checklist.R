@@ -310,11 +310,7 @@
   main_body <- .report_html_tables_static(
     sprintf("::: {.mc-main}\n\n%s\n\n:::", paste(body, collapse = "\n\n"))
   )
-  # Only emit the R setup chunk when a legacy/custom module wrote an R chunk (D75).
-  setup_chunk <- if (grepl("```\\{r\\b", main_body, perl = TRUE)) {
-    "```{r, include=FALSE}\nmetacheck::report_type(\"checklist\")\n```"
-  } else {
-    NULL
-  }
-  paste(c(head, setup_chunk, main_body, footer, "\n"), collapse = "\n\n")
+  # No R setup chunk, and nothing quoted from the paper or its files is run
+  # when the page is built (#854, .report_inert_code())
+  .report_inert_code(paste(c(head, main_body, footer, "\n"), collapse = "\n\n"))
 }

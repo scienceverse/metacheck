@@ -292,9 +292,17 @@ test_that("scroll_table emits standalone HTML without R chunks (D75)", {
   expect_identical(rt$a_b[3], "")
   expect_match(rt$issues[1], "<br>", fixed = TRUE)
 
-  # Legacy ```{r} scroll_table chunks still extract for backwards compatibility
-  legacy <- "\n```{r}\n#| echo: false\n\n# table data --------------------------------------\ntable <- structure(list(x = 'ok'), class = 'data.frame', row.names = 1L)\n\n# display table -----------------------------------\nmetacheck::report_table(table, \"auto\", 2, FALSE)\n```\n"
-  expect_equal(.report_extract_tables(legacy)[[1]]$x, "ok")
+  # an R chunk of the kind scroll_table() wrote before D75 is not run (#854):
+  # its code comes from a module's report text, which also quotes the
+  # paper's files
+  marker <- withr::local_tempfile()
+  legacy <- sprintf(paste0(
+    "\n```{r}\n#| echo: false\n\n# table data --------------------------------------\n",
+    "table <- {writeLines('ran', '%s'); structure(list(x = 'ok'), class = 'data.frame', row.names = 1L)}\n\n",
+    "# display table -----------------------------------\nmetacheck::report_table(table, \"auto\", 2, FALSE)\n```\n"),
+    gsub("\\", "/", marker, fixed = TRUE))
+  expect_length(.report_extract_tables(legacy), 0)
+  expect_false(file.exists(marker))
 })
 
 test_that("report_table", {
@@ -754,4 +762,34 @@ test_that(".report_table_limits keeps the text another cell of the row flags (#8
   # the order of the columns does not matter, and a factor column is used too
   lim <- .report_table_limits(data.frame(Sentence = sentence, Text = factor(p)))
   expect_match(lim$table$Sentence, p, fixed = TRUE)
+})
+
+test_that(".report_inert_code makes what knitr would run inert (#854)", {
+  zw <- "\u200b"
+  inert <- .report_inert_code
+  # inline code, also inside a fenced block
+  expect_equal(inert("a `r 1 + 1` b"), paste0("a `", zw, "r 1 + 1` b"))
+  expect_equal(inert("`r#x`"), paste0("`", zw, "r#x`"))
+  expect_equal(inert("`{r} 1 + 1`"), paste0("`", zw, "{r} 1 + 1`"))
+  expect_equal(inert("````\n`r intercept` = 1\n````"),
+               paste0("````\n`", zw, "r intercept` = 1\n````"))
+  # chunk headers of any engine, indented or quoted
+  for (h in c("```{r}", "``` {bash}", "> ```{python}", "````{r, echo=FALSE}", "  ```{r label}"))
+    expect_false(grepl(knitr::all_patterns$md$chunk.begin, inert(h), perl = TRUE))
+  # the reader sees the same characters
+  txt <- "x `r stop()` y\n```{r}\nstop()\n```\n``` {bash}\nls\n```"
+  expect_equal(gsub(zw, "", inert(txt), fixed = TRUE), txt)
+  # left as they are: tables, code blocks without braces, attributes, `r`
+  same <- c("```{=html}\n<table></table>\n```", "```r\nx <- 1\n```", "`code`{.class}",
+            "the letter `r`", "no code here")
+  for (x in same) expect_equal(inert(x), x)
+  expect_equal(inert(character(0)), character(0))
+
+  # knitr runs nothing of it
+  marker <- gsub("\\", "/", withr::local_tempfile(), fixed = TRUE)
+  code <- sprintf("writeLines('ran', '%s')", marker)
+  rmd <- paste0("Inline `r ", code, "` and\n\n````\n```{r}\n", code, "\n```\n````\n\n```{r}\n", code, "\n```\n")
+  out <- knitr::knit(text = inert(rmd), quiet = TRUE, envir = new.env())
+  expect_false(file.exists(marker))
+  expect_match(out, "writeLines", fixed = TRUE)
 })

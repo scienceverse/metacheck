@@ -463,25 +463,22 @@ report_type <- function(report_type = NULL) {
             class = "data.frame")
 }
 
+# Only standalone HTML tables (D75) are read. An R chunk of the kind
+# scroll_table() wrote before D75 is not run any more (#854): its code came
+# from a module's report text, which also holds text quoted from the paper's
+# files, and running it ran whatever that text held.
 .report_extract_tables <- function(report) {
   html_pat <- "(?s)```\\{=html\\}\\n(.*?)\\n```"
-  r_pat <- "(?s)```\\{r\\}.*?# table data -+\\s*\\n(table <- .*?)\\n\\n# display table.*?```"
-  both_pat <- paste0("(?:", html_pat, "|", r_pat, ")")
 
   tbls <- unlist(lapply(report, \(chunk) {
     if (!is.character(chunk) || !nzchar(chunk)) return(NULL)
-    m <- gregexpr(both_pat, chunk, perl = TRUE)
+    m <- gregexpr(html_pat, chunk, perl = TRUE)
     codes <- regmatches(chunk, m)[[1L]]
     if (length(codes) == 0L) return(NULL)
 
     lapply(codes, \(code) {
-      if (startsWith(code, "```{=html}")) {
-        inner <- sub(html_pat, "\\1", code, perl = TRUE)
-        .report_extract_html_table(inner)
-      } else {
-        table_code <- sub(r_pat, "\\1", code, perl = TRUE)
-        tryCatch(eval(parse(text = table_code)), error = \(e) NULL)
-      }
+      inner <- sub(html_pat, "\\1", code, perl = TRUE)
+      .report_extract_html_table(inner)
     })
   }), recursive = FALSE)
   Filter(\(t) is.data.frame(t) && nrow(t) > 0, tbls)
@@ -1191,6 +1188,23 @@ scroll_table <- function(table,
   "(?i)<(?!(?:/?(?:a|abbr|b|br|code|del|em|i|ins|kbd|mark|s|small|span|",
   "strong|sub|sup|u|wbr)(?:\\s[^<>]*|\\s*/?)>))"
 )
+
+# Makes inert all that knitr would run in a report's text (#854). A report
+# quotes text from the paper and its files (script output, code lines, file
+# and column names, the paper's title), and knitr runs inline code
+# (`` `r ...` ``, and Quarto's `` `{r} ...` ``) and code chunks (a line
+# ```` ```{r} ````, or of another engine such as bash) wherever they stand,
+# inside fenced blocks and the YAML header too. metacheck's own report text
+# holds neither, so a zero-width space is put after the opening backtick of
+# each: knitr no longer finds them, and the reader sees the same characters.
+# A ```{=html} block (a table) is left as it is.
+.report_inert_code <- function(x) {
+  zw <- "\u200b"
+  # a chunk header: ```{r}, ``` {bash}, > ```{python}, ...
+  x <- gsub("(?m)^([\t >]*`{3,})(?=\\s*\\{[a-zA-Z0-9_])", paste0("\\1", zw), x, perl = TRUE)
+  # inline code: `r ...`, `r#...` and `{r} ...`
+  gsub("`(?=r[ #]|\\{[a-zA-Z0-9_])", paste0("`", zw), x, perl = TRUE)
+}
 
 .report_sanitize_table_html <- function(x) {
   x <- gsub(.report_safe_inline_re, "&lt;", x, perl = TRUE)
