@@ -120,6 +120,19 @@ extract_p_values <- function(paper) {
   place <- rep("body", nrow(p))
   if (!nrow(p) || !(.is_paper(paper) || .is_paper_list(paper))) return(place)
   col <- function(rows, name) if (name %in% names(rows)) rows[[name]] else rep(NA_integer_, nrow(rows))
+  # In bibr 12+/13+ exports, a captionless table/figure (text_id = NA) carries the
+  # enclosing prose section's section_id (e.g. "results"); never let the pre-12.x
+  # section_id fallback relabel body prose sections as table_note / figure_caption.
+  secs <- paper_table(paper, "section")
+  non_float_sec <- character(0)
+  if (nrow(secs) && all(c("paper_id", "section_id", "section_type") %in% names(secs))) {
+    st <- tolower(trimws(as.character(secs$section_type)))
+    is_prose <- !is.na(secs$section_id) & !is.na(secs$section_type) &
+      !(st %in% c("table", "figure", "foot", "footnote"))
+    if (any(is_prose)) {
+      non_float_sec <- paste(secs$paper_id[is_prose], secs$section_id[is_prose])
+    }
+  }
   mark <- function(rows, label) {
     if (!nrow(rows)) return()
     tid <- col(rows, "text_id")
@@ -127,7 +140,13 @@ extract_p_values <- function(paper) {
     by_text <- !is.na(tid)
     at <- paste(p$paper_id, p$text_id) %in% paste(rows$paper_id[by_text], tid[by_text])
     if (any(!by_text & !is.na(sid)) && "section_id" %in% names(p)) {
-      at <- at | paste(p$paper_id, p$section_id) %in% paste(rows$paper_id[!by_text], sid[!by_text])
+      sec_keys <- paste(rows$paper_id[!by_text], sid[!by_text])
+      if (length(non_float_sec)) {
+        sec_keys <- setdiff(sec_keys, non_float_sec)
+      }
+      if (length(sec_keys)) {
+        at <- at | paste(p$paper_id, p$section_id) %in% sec_keys
+      }
     }
     place[at & place == "body"] <<- label
   }
@@ -302,6 +321,8 @@ extract_p_values <- function(paper) {
   # operator is invalid for atomic vectors" (U150)
   if (is.character(paper))
     paper <- data.frame(text = paper, text_id = seq_along(paper))
+  # repair statistical superscripts/subscripts from bibr's text$formatted when present
+  paper <- .stat_formatted_text(paper)
   # "p = 0\u00B70079" in the style of The Lancet (#648)
   paper <- .stat_decimal_point(paper)
 
@@ -500,6 +521,8 @@ extract_eq <- function(paper) {
   # below (U150)
   if (is.character(paper))
     paper <- data.frame(text = paper, text_id = seq_along(paper))
+  # repair statistical superscripts/subscripts from bibr's text$formatted when present
+  paper <- .stat_formatted_text(paper)
   # "p = 0\u00B70079" in the style of The Lancet (#648)
   paper <- .stat_decimal_point(paper)
   # "\u03C7 2 (10) = 9.61": the chi joined to its 2 (#351)

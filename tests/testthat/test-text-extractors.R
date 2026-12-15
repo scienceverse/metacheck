@@ -525,3 +525,40 @@ test_that("extract_p_values: where each p-value stands, and the p-values in the 
   expect_equal(unique(extract_p_values(c("p = .03", "and p < .05"))$place), "body")
   expect_equal(unique(extract_p_values(test_paper(c("p = .03", "p < .05")))$place), "body")
 })
+
+test_that("captionless bibr 12/13 table in a results section does not relabel body prose as table_note", {
+  p <- test_paper("The interaction was nonsignificant, F(1, 49) = 1.95, p = .169.")
+  p$text$section_id <- 14L
+  p$section <- data.frame(
+    section_id = 14L,
+    header = "Results",
+    section_type = "results",
+    stringsAsFactors = FALSE
+  )
+  p$table <- data.frame(
+    table_id = 1L,
+    section_id = 14L,
+    text_id = NA_integer_,
+    stringsAsFactors = FALSE
+  )
+  x <- extract_p_values(p)
+  expect_equal(nrow(x), 1L)
+  expect_equal(x$place, "body")
+})
+
+test_that("bibr text$formatted repairs statistical superscripts and subscripts in R parity with pytacheck", {
+  p <- test_paper(c(
+    "Accuracy differed, F(1, 54) = 5.79, p = 0.020, ηp2 = 0.10.",
+    "RT differed, F(1, 49) = 15.45, p < 10-4, ηp2 = .240.",
+    "Order flipped, F(2, 40) = 6.10, p = .005, η2p = .23."
+  ))
+  p$text$formatted <- c(
+    "Accuracy differed, <i>F</i>(1, 54) = 5.79, <i>p</i> = 0.020, ηp<sup>2</sup> = 0.10.",
+    "RT differed, <i>F</i>(1, 49) = 15.45, <i>p</i> &lt; 10<sup>\u22124</sup>, η<i><sub>p</sub></i><sup>2</sup> = .240.",
+    "Order flipped, <i>F</i>(2, 40) = 6.10, <i>p</i> = .005, η<sup>2</sup><sub>p</sub> = .23."
+  )
+  es <- module_run(p, "stat_effect_size")$table
+  expect_equal(es$es, c("ηp² = 0.10", "ηp² = .240", "ηp² = .23"))
+  pv <- extract_p_values(p)
+  expect_equal(pv$p_value[pv$text_id == 2L], 1e-4)
+})

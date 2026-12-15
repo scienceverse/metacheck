@@ -24,6 +24,9 @@ stats <- function(text, ...) {
   if (is.character(text))
     text <- data.frame(text = text, text_id = seq_along(text))
 
+  # repair statistical superscripts/subscripts from bibr's text$formatted when present
+  text <- .stat_formatted_text(text)
+
   # lines with stats must have at least one number
   text <- text_search(text, "[0-9]")
 
