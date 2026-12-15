@@ -798,35 +798,48 @@ assignInNamespace("rbox_file_download", .real_rbox_file_download, ns = "metachec
 
 test_that("repo_check reads the licence of the project a cited registration was made from (#486)", {
   # 10.1002/2688-8319.12402 cites registration TP78A, made from project
-  # qw685, whose files repo_check lists.
+  # qw685, whose files repo_check lists. The licence numbers come from the
+  # records osf_info() reads anyway; only their names are asked for.
+  parent_lic <- "cc-by"
+  reg_lic <- NA_character_
   osf_info_mock <- function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE, ...) {
     if (grepl("tp78a", osf_url, ignore.case = TRUE))
-      return(data.frame(osf_url = osf_url, osf_type = "registrations", parent = "qw685",
+      return(data.frame(osf_url = osf_url, osf_id = "tp78a", osf_type = "registrations",
+                        parent = "qw685", license_id = reg_lic,
                         kind = NA_character_, public = TRUE, name = NA_character_,
                         path = NA_character_, download_url = NA_character_, size = NA_real_,
                         filetype = NA_character_, provider = NA_character_))
-    data.frame(osf_url = osf_url, osf_type = c("nodes", "files"), parent = NA_character_,
+    data.frame(osf_url = osf_url, osf_id = c("qw685", "f1"), osf_type = c("nodes", "files"),
+               parent = NA_character_, license_id = c(parent_lic, NA),
                kind = c(NA, "file"), public = TRUE, name = c(NA, "data.csv"),
                path = c(NA, "/data.csv"), download_url = c(NA, "https://osf.io/download/abcde"),
                size = c(NA, 10), filetype = c(NA, "data"), provider = c(NA, "osfstorage"))
   }
   paper <- test_paper(text = "Data: https://doi.org/10.17605/OSF.IO/TP78A")
-
+  asked <- character(0)
   local_mocked_bindings(
     online = \(...) TRUE, osf_info = osf_info_mock,
-    .osf_license = \(osf_id) if (osf_id == "qw685") "CC-By Attribution 4.0 International" else NA_character_
+    .osf_license_name = \(ids) {
+      asked <<- c(asked, ids)
+      ifelse(ids %in% "cc-by", "CC-By Attribution 4.0 International", NA_character_)
+    }
   )
-  mo <- module_run(paper, "repo_check", peek_zips = FALSE, osf_license = TRUE)
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE)
   expect_equal(mo$repo_metadata$repo_url, "https://osf.io/qw685")
   expect_equal(mo$repo_metadata$license, "CC-By Attribution 4.0 International")
   expect_false(is.na(mo$repo_metadata$paper_id))
+  expect_equal(asked, "cc-by")
 
   # a parent without a licence takes the registration's
-  local_mocked_bindings(
-    .osf_license = \(osf_id) if (osf_id == "tp78a") "CC-By Attribution 4.0 International" else NA_character_
-  )
-  mo <- module_run(paper, "repo_check", peek_zips = FALSE, osf_license = TRUE)
+  parent_lic <- NA_character_
+  reg_lic <- "cc-by"
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE)
   expect_equal(mo$repo_metadata$license, "CC-By Attribution 4.0 International")
+
+  # neither has one: no licence
+  reg_lic <- NA_character_
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE)
+  expect_true(is.na(mo$repo_metadata$license))
 })
 
 test_that("repo_check names an OSF project listed only in part at osf_max_requests", {

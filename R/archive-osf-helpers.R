@@ -251,6 +251,10 @@ osf_pat <- function(pat = NULL) {
       if (is.data.frame(hit) && any(hit$osf_type %in% c("nodes", "registrations", "preprints")) &&
           !"contributors" %in% names(hit))
         hit <- NULL
+      # and so is one stored before its licence number was read
+      if (is.data.frame(hit) && any(hit$osf_type %in% c("nodes", "registrations", "preprints")) &&
+          !"license_id" %in% names(hit))
+        hit <- NULL
       # a refusal (401/403, "private") is not kept any more (see below); one
       # stored before that is asked for again
       if (is.data.frame(hit) && any(hit$osf_type %in% "private")) hit <- NULL
@@ -769,6 +773,8 @@ osf_pat <- function(pat = NULL) {
   obj$contributor_orcids <- cb[[2]]
   obj$contributor_families <- cb[[3]]
   obj$n_contributors <- as.integer(cb[[4]])
+  # the licence's number (.osf_license_id()), which repo_check names
+  obj$license_id <- .osf_license_id(data)
 
   return(obj)
 }
@@ -871,6 +877,8 @@ osf_pat <- function(pat = NULL) {
   obj$contributor_orcids <- cb[[2]]
   obj$contributor_families <- cb[[3]]
   obj$n_contributors <- as.integer(cb[[4]])
+  # the licence's number (.osf_license_id()), which repo_check names
+  obj$license_id <- .osf_license_id(data)
 
   return(obj)
 }
@@ -913,6 +921,8 @@ osf_pat <- function(pat = NULL) {
   obj$contributor_orcids <- cb[[2]]
   obj$contributor_families <- cb[[3]]
   obj$n_contributors <- as.integer(cb[[4]])
+  # the licence's number (.osf_license_id()), which repo_check names
+  obj$license_id <- .osf_license_id(data)
 
   return(obj)
 }

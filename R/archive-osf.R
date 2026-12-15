@@ -191,6 +191,7 @@ osf_cache_clear <- function() {
   rm(list = ls(.osf_file_server_memo, all.names = TRUE), envir = .osf_file_server_memo)
   rm(list = ls(.osf_lookup_cache, all.names = TRUE), envir = .osf_lookup_cache)
   rm(list = ls(.osf_schema_cache, all.names = TRUE), envir = .osf_schema_cache)
+  rm(list = ls(.osf_license_names, all.names = TRUE), envir = .osf_license_names)
   invisible(n)
 }
 

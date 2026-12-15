@@ -127,20 +127,6 @@
 #'   inspected this way; other archive formats have no tail index. A plain
 #'   (uncompressed) `.tar` of known size up to 50 MB is listed too, by
 #'   downloading it once; its files are later taken from that copy.
-#' @param osf_license if TRUE, make one extra lightweight API request
-#'   (`?embed=license`, not the full four-call project-metadata lookup) per
-#'   OSF project, to include OSF's licence in `repo_metadata`. A cited
-#'   registration is looked up as the project it was registered from, which
-#'   is where its files are listed from; when that project is closed or has
-#'   no licence, the registration's own licence is used.
-#'   FALSE (the default) skips this, since it is one additional request per
-#'   OSF project on top of what this module otherwise makes -- meaningful
-#'   added latency across a large corpus. Every other supported repository
-#'   platform (Dryad, Zenodo, Dataverse, Figshare, ReShare, GitHub, GitLab,
-#'   PsychArchives) already fetches its own licence as part of a request
-#'   this module makes anyway, so `repo_metadata` has their licence
-#'   populated regardless of this parameter. ResearchBox's licence costs one
-#'   extra request per downloaded box, which is always made.
 #' @param cache if TRUE, reuse a previously cached Dryad/Zenodo listing (see
 #'   [repo_info_cache_clear()]) instead of re-querying the host's API for a
 #'   repository already looked up. FALSE (the default) always queries fresh.
@@ -192,7 +178,6 @@
 #' @returns a list
 repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                        peek_zips = TRUE,
-                       osf_license = FALSE,
                        cache = FALSE,
                        osf_max_requests = 50,
                        model = llm_model(),
@@ -312,7 +297,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         old_opt <- options(metacheck.repo_check.records_only = TRUE)
         inner <- tryCatch(
           repo_check(.own_reference_paper(id, refl$repo_url[!pre]), peek_zips = FALSE,
-                     osf_license = FALSE, cache = cache, references = FALSE,
+                     cache = cache, references = FALSE,
                      skip_on_api_limit = skip_on_api_limit),
           error = \(e) NULL, finally = options(old_opt))
         facts <- inner$ownership
@@ -908,43 +893,48 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     }, error = fail_links(osf_urls))
   }
 
-  # OSF has no project-level DOI field to surface (see .osf_license()'s own
-  # docs) -- only license is fetched here, one extra lightweight request
-  # (?embed=license alone, not the full four-call .osf_node_metadata()) per
-  # OSF repository. Gated behind osf_license (default FALSE, see its own docs
-  # above): unlike every other backend, this is a genuinely extra request this
-  # module would not otherwise make, so it is opt-in rather than always-on.
+  # The licence of each OSF repository, from the licence number in the
+  # records osf_info() already read (.osf_license_id()), named from the
+  # OSF's fixed list of licences (.osf_license_name()): no extra request.
+  # OSF has no project-level DOI field to surface.
   #
   # Done AFTER the registration -> parent resolution above, for the OSF rows
   # left in `repos` (#486): a cited registration has been replaced there by
   # the project it was registered from, which is where the files are listed
-  # from, so that project's licence is the one asked for, and its metadata
-  # row joins to the paper below (a row keyed to the removed registration
-  # URL had no paper_id). A parent that is closed or has no licence set
-  # takes its registration's licence, which covers the same files.
-  if (isTRUE(osf_license)) {
-    osf_repo_urls <- unique(repos$repo_url[repos$repo_type %in% "osf"])
-    lic_of <- function(url) {
+  # from, so that project's licence is the one used, and its metadata row
+  # joins to the paper below (a row keyed to the removed registration URL had
+  # no paper_id). A parent that is closed or has no licence set takes its
+  # registration's licence, which covers the same files.
+  osf_repo_urls <- unique(repos$repo_url[repos$repo_type %in% "osf"])
+  if (length(osf_repo_urls) > 0) {
+    recs <- dplyr::bind_rows(
+      if (exists("osf_info", inherits = FALSE) && is.data.frame(osf_info)) osf_info,
+      if (exists("parent_info", inherits = FALSE) && is.data.frame(parent_info)) parent_info)
+    if (is.null(recs)) recs <- data.frame()
+    recs <- recs[.col_chr(recs, "osf_type") %in% c("nodes", "registrations", "preprints"), , drop = FALSE]
+    recs <- recs[!is.na(.col_chr(recs, "license_id")), , drop = FALSE]
+    rec_lic <- stats::setNames(.col_chr(recs, "license_id"),
+                               tolower(sub("[?/].*$", "", .col_chr(recs, "osf_id"))))
+    lic_id_of <- function(url) {
       id <- osf_check_id(url)[[1]]
       if (is.na(id)) return(NA_character_)
-      tryCatch(.osf_license(id), error = \(e) NA_character_)
+      unname(rec_lic[tolower(sub("[?/].*$", "", id))][1])
     }
     osf_lic <- vapply(osf_repo_urls, \(url) {
-      lic <- lic_of(url)
+      lic <- lic_id_of(url)
       regs <- names(reg_url_to_parent)[reg_url_to_parent == url]
       for (r in regs) {
         if (!is.na(lic)) break
-        lic <- lic_of(r)
+        lic <- lic_id_of(r)
       }
       lic
     }, character(1))
-    if (length(osf_repo_urls) > 0) {
-      osf_meta_df <- data.frame(
-        repo_url = osf_repo_urls,
-        doi = NA_character_,
-        license = unname(osf_lic)
-      )
-    }
+    osf_meta_df <- data.frame(
+      repo_url = osf_repo_urls,
+      doi = NA_character_,
+      license = tryCatch(.osf_license_name(unname(osf_lic)),
+                         error = \(e) rep(NA_character_, length(osf_lic)))
+    )
   }
 
   # Each OSF project's own title, description, category, dates and
