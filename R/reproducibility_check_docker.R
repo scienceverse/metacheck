@@ -1512,9 +1512,9 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
 #' @param order a vector of `file_name`s in the order to run
 #' @param sandbox_root the materialised layout root on the HOST (from
 #'   [repro_materialize_layout()]) — mounted read-write at `/sandbox`
-#' @param lib_dir throwaway library ON THE HOST (or NULL) — mounted read-only
-#'   at `/rlib` during script execution (D136) so earlier scripts cannot modify
-#'   packages loaded by later scripts (mounted writable during installation only)
+#' @param lib_dir throwaway library ON THE HOST (or NULL) — mounted
+#'   at `/rlib` when supplied, writable, so a package can keep data in its own
+#'   folder
 #' @param image the Docker image to run scripts in (see [.repro_docker_image_for()])
 #' @param timeout per-script timeout in seconds
 #' @param skip character vector of `file_name`s to record as
@@ -1771,11 +1771,12 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
              # the image with Java 21.
              "-e", "JAVA_TOOL_OPTIONS=--add-opens=java.base/java.util=ALL-UNNAMED",
              "-v", .repro_docker_bind(sandbox_root, "/sandbox"))
-    # Mount /rlib read-only during script execution (D136): writable only during
-    # the install phase so an earlier script cannot tamper with installed
-    # packages loaded by later scripts.
+    # The library is writable: a package can keep data in its own folder, as
+    # zipcodeR::download_zip_data() does in /rlib/zipcodeR/data, which stopped
+    # with "Read-only file system" (10.1002/pan3.10527; #575, item 8). The
+    # library is the paper's own and is removed after the check.
     if (!is.null(lib_dir_norm))
-      args <- c(args, "-v", .repro_docker_lib_mount(lib_dir_norm, "/rlib", read_only = TRUE, image = image))
+      args <- c(args, "-v", .repro_docker_lib_mount(lib_dir_norm, "/rlib", image = image))
     args <- c(args, image, .repro_docker_counted_cmd(c("Rscript", container_wrapper), net))
     # kept for the environment element of the output (R/provenance.R)
     .repro_prov_note_docker("r_run", args, image)
