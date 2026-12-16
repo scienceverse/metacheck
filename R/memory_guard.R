@@ -146,7 +146,8 @@
 # error here, and its warnings are given here. `fun` runs with the
 # metacheck.* options of this session; with `metacheck = TRUE` metacheck is
 # loaded first (the source loaded with pkgload::load_all() when this session
-# uses it), so `fun` can call metacheck:::<function>. `fun` must refer to
+# uses it), so `fun` can call its internal functions (through
+# utils::getFromNamespace(), as R CMD check notes `:::`). `fun` must refer to
 # what it uses with `::`, as it runs in an empty session. In one of these
 # processes already, or without the callr or ps package, `fun` is run
 # directly.
