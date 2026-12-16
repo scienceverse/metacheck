@@ -29,14 +29,14 @@ the main ones are studies, authors, files, variables, scales,
 scale_items, code_files, works and study_references.
 }
 \details{
-Each filter is a column name and a value: \code{study_id = "researchbox-3048"}
+Each filter is a column name and a value: \code{study_id = "psyarxiv-egra2_v3"}
 keeps the rows with that value. A name can end in an operation:
 \code{n__gt = 100} (greater than), \verb{__gte}, \verb{__lt}, \verb{__lte}, \verb{__not},
 \verb{__contains}, \verb{__startswith}, \verb{__isnull = 1}, or \verb{__in = "a,b"} (one of these values).
 }
 \examples{
 \donttest{
-scienceverse_table("scales", study_id = "researchbox-3048")
+scienceverse_table("scales", study_id = "psyarxiv-egra2_v3")
 }
 }
 \seealso{
