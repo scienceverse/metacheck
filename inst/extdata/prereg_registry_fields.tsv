@@ -274,3 +274,13 @@ pcte	PreclinicalTrials.eu API (2018-)	link_to_data	Link to data	data_sharing_des
 pcte	PreclinicalTrials.eu API (2018-)	link_to_publication	Link to publication	documents	character	
 pcte	PreclinicalTrials.eu API (2018-)		(no item)	contact	character	no public item
 pcte	PreclinicalTrials.eu API (2018-)		(no item)	statistical_tests	character	no item; the experimental design may name the analysis
+asr	DataCite metadata of Animal Study Registry DOIs	doi	DOI	id	character	
+asr	DataCite metadata of Animal Study Registry DOIs	titles[].title	Title	title	character	
+asr	DataCite metadata of Animal Study Registry DOIs	descriptions[].description	Abstract	description	character	
+asr	DataCite metadata of Animal Study Registry DOIs	subjects[].subject	Keywords	conditions	character	
+asr	DataCite metadata of Animal Study Registry DOIs	publicationYear	Publication year	year_registered	character	
+asr	DataCite metadata of Animal Study Registry DOIs	version	Version	record_version	character	
+asr	DataCite metadata of Animal Study Registry DOIs	creators[].familyName	Creator	contact	character	the creator's name and organisation
+asr	DataCite metadata of Animal Study Registry DOIs	dates[].date	Created	date_registered	character	the date the DOI's record was created
+asr	DataCite metadata of Animal Study Registry DOIs		(no item)	primary_outcomes	character	in the registration's PDF, not in the metadata
+asr	DataCite metadata of Animal Study Registry DOIs		(no item)	date_start	character	in the registration's PDF, not in the metadata

@@ -413,6 +413,27 @@ fields_pcte <- tibble::tribble(
 )
 fields <- rbind(fields, fields_pcte)
 
+# Animal Study Registry: the DataCite metadata of a registration's DOI
+# (https://api.datacite.org/dois), many in one request. A path is a path in
+# a DOI's attributes. The registration itself is a PDF on the registry's
+# site, which is not read.
+asr <- "DataCite metadata of Animal Study Registry DOIs"
+
+fields_asr <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "asr", asr, "doi", "DOI", "id", "character", NA,
+  "asr", asr, "titles[].title", "Title", "title", "character", NA,
+  "asr", asr, "descriptions[].description", "Abstract", "description", "character", NA,
+  "asr", asr, "subjects[].subject", "Keywords", "conditions", "character", NA,
+  "asr", asr, "publicationYear", "Publication year", "year_registered", "character", NA,
+  "asr", asr, "version", "Version", "record_version", "character", NA,
+  "asr", asr, "creators[].familyName", "Creator", "contact", "character", "the creator's name and organisation",
+  "asr", asr, "dates[].date", "Created", "date_registered", "character", "the date the DOI's record was created",
+  "asr", asr, NA, "(no item)", "primary_outcomes", "character", "in the registration's PDF, not in the metadata",
+  "asr", asr, NA, "(no item)", "date_start", "character", "in the registration's PDF, not in the metadata"
+)
+fields <- rbind(fields, fields_asr)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))
