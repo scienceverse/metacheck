@@ -17,7 +17,8 @@
 .scale_candidate_sources <- c(
   "kept", "dropped", "number_any", "word_start", "same_range", "value_labels",
   "label_start", "question", "script_score", "script_reliability",
-  "script_measurement", "omv_formula", "other_file", "pair_name",
+  "script_measurement", "analysis_reliability", "analysis_measurement",
+  "omv_formula", "other_file", "pair_name",
   "number_pos", "range_gap", "score_col")
 
 #' Sets of columns that may form a scale, by the source that proposes them
@@ -26,7 +27,11 @@
 #' identifiers, and columns derived from other columns (a recoded copy of an
 #' item, the stored score of a block: data_check's copy_of and score_of), are
 #' never part of a set, as they are left out of codebook_check's groups. A
-#' stored score still proposes the items it is the score of (score_col).
+#' stored score still proposes the items it is the score of (score_col). In
+#' a set the authors name themselves (a script statement, a jamovi formula, a
+#' JASP or jamovi analysis), a recoded copy stands for the column it copies:
+#' a reliability analysis of ssdo_1R, ssdo_2, ssdo_3R and ssdo_4 proposes
+#' ssdo_1 to ssdo_4, where dropping the copies would leave half the scale.
 #' The sources:
 #'   * kept, dropped: the groups codebook_check formed and kept, or dropped
 #'     as not scales (.scale_groups_filter());
@@ -43,6 +48,12 @@
 #'   * script_score, script_reliability, script_measurement: the columns a
 #'     statement of the authors' scripts averages or sums, tests for
 #'     reliability, or models as a factor (.code_score_statements());
+#'   * analysis_reliability, analysis_measurement: the items of a reliability
+#'     analysis, or of a factor of a confirmatory factor analysis or SEM
+#'     model, stored in a JASP or jamovi file (.analysis_item_sets()); the
+#'     decision rule weighs them as script_reliability and
+#'     script_measurement, the same evidence written in a script
+#'     (.scale_rule_signals());
 #'   * omv_formula: the columns a computed variable of a jamovi file uses;
 #'   * other_file: the columns of this file whose names make a group of
 #'     another data file (at least 3);
@@ -63,7 +74,8 @@
 #'   (label, value_labels, question), or NULL
 #' @param kept,dropped,other lists of character vectors: the groups kept
 #'   and dropped in this file, and the groups of the other data files
-#' @param code_files,omv_files paths of the deposit's code and jamovi files
+#' @param code_files,omv_files,jasp_files paths of the deposit's code,
+#'   jamovi and JASP files
 #' @param code_statements the statements of the code files
 #'   (.code_score_statements()), when already read: a deposit's scripts are
 #'   then not read again for each of its data files
@@ -75,14 +87,26 @@
                                   dropped = list(), other = list(),
                                   code_files = character(0),
                                   omv_files = character(0),
+                                  jasp_files = character(0),
                                   code_statements = NULL, max_cols = 200L) {
   out <- list()
   derived <- function(x) if (x %in% names(columns)) !is.na(columns[[x]]) & nzchar(columns[[x]]) else FALSE
   ident <- nm[columns$role %in% "identifier" | derived("copy_of") | derived("score_of")]
-  add <- function(source, sets, info = NA_character_) {
+  copy_of <- if ("copy_of" %in% names(columns)) as.character(columns$copy_of) else
+    rep(NA_character_, length(nm))
+  # the column a recoded copy copies, when it is in this file (copies of
+  # copies followed); any other column as it is
+  original <- function(x) {
+    for (k in 1:3) {
+      o <- copy_of[match(x, nm)]
+      x <- ifelse(!is.na(o) & nzchar(o) & o %in% nm, o, x)
+    }
+    unique(x)
+  }
+  add <- function(source, sets, info = NA_character_, copies = FALSE) {
     info <- rep_len(info, length(sets))
     for (i in seq_along(sets)) {
-      cols <- nm[nm %in% setdiff(sets[[i]], ident)]
+      cols <- nm[nm %in% setdiff(if (copies) original(sets[[i]]) else sets[[i]], ident)]
       if (length(cols) < 2 || length(cols) > max_cols) next
       out[[length(out) + 1L]] <<- data.frame(source = source, info = info[i],
                                             columns = I(list(cols)))
@@ -114,12 +138,18 @@
     for (i in seq_len(if (is.null(st)) 0L else nrow(st))) {
       cols <- .code_statement_columns(st[i, ], nm, attr(st, "sets"))
       add(switch(st$kind[i], score = "script_score", reliability = "script_reliability",
-                 "script_measurement"), list(cols))
+                 "script_measurement"), list(cols), copies = TRUE)
     }
   }
   if (length(omv_files) && length(nm)) {
     low <- tolower(nm)
-    for (f in unlist(lapply(omv_files, .omv_formulas))) add("omv_formula", list(nm[low %in% tolower(.formula_names(f))]))
+    for (f in unlist(lapply(omv_files, .omv_formulas))) add("omv_formula", list(nm[low %in% tolower(.formula_names(f))]), copies = TRUE)
+  }
+  if (length(c(omv_files, jasp_files)) && length(nm)) {
+    low <- tolower(nm)
+    for (s in unlist(lapply(c(omv_files, jasp_files), .analysis_item_sets), recursive = FALSE))
+      add(if (s$kind == "reliability") "analysis_reliability" else "analysis_measurement",
+          list(nm[low %in% tolower(s$items)]), copies = TRUE)
   }
   if (length(other) && length(nm)) {
     key <- .norm_name(nm)
@@ -316,12 +346,119 @@
 # file that is missing or cannot be read.
 .omv_formulas <- function(path) {
   if (!isTRUE(file.exists(path))) return(character(0))
-  m <- tryCatch(jsonlite::fromJSON(readLines(unz(path, "metadata.json"), warn = FALSE),
-                                   simplifyVector = FALSE),
-                error = function(e) NULL, warning = function(w) NULL)
+  m <- tryCatch({
+    con <- unz(path, "metadata.json")
+    on.exit(close(con))
+    .read_archive_json(con, simplifyVector = FALSE)
+  }, error = function(e) NULL, warning = function(w) NULL)
   f <- unlist(lapply(m$dataSet$fields %||% list(), function(x)
     if (nzchar(x$formula %||% "")) x$formula else NULL))
   f %||% character(0)
+}
+
+# The sets of items that the analyses stored in a JASP (.jasp) or jamovi
+# (.omv) file state measure one thing: the items of a reliability analysis,
+# and the items of each factor of a confirmatory factor analysis or of the
+# measurement part of an SEM model. An exploratory factor analysis or a
+# principal component analysis is left out: it is run over items whose
+# grouping is not yet known, often of several scales. Returns a list of
+# list(kind = "reliability" or "measurement", items); none for a file that is
+# missing or cannot be read. At most `max_analyses` analyses are read.
+.analysis_item_sets <- function(path, max_analyses = 200L) {
+  if (!isTRUE(file.exists(path))) return(list())
+  ext <- tolower(tools::file_ext(path))
+  out <- tryCatch(if (ext == "jasp") .jasp_item_sets(path, max_analyses) else
+    if (ext == "omv") .omv_item_sets(path, max_analyses) else list(),
+    error = function(e) list(), warning = function(w) list())
+  Filter(function(s) length(s$items) >= 2, out)
+}
+
+# The item sets of a .jasp file's analyses.json: the variables of each
+# reliability analysis (ReliabilityAnalysis, unidimensionalReliability...,
+# reliabilityUniDim...), the indicators of each factor of a
+# confirmatoryFactorAnalysis, and the factors of each SEM model's syntax as
+# its author wrote it (modelOriginal, else model). JASP 0.19 and later store a
+# list of variables as list(types, value), older versions as a plain list.
+.jasp_item_sets <- function(path, max_analyses = 200L) {
+  if (!"analyses.json" %in% utils::unzip(path, list = TRUE)$Name) return(list())
+  con <- unz(path, "analyses.json")
+  on.exit(close(con))
+  a <- .read_archive_json(con, simplifyVector = FALSE)
+  al <- utils::head(a$analyses %||% a, max_analyses)
+  vals <- function(v) as.character(unlist(if (is.list(v) && !is.null(v$value)) v$value else v))
+  out <- list()
+  for (x in al) {
+    nm <- as.character(x$name %||% "")
+    op <- x$options %||% list()
+    if (grepl("reliab", nm, ignore.case = TRUE) && !is.null(op$variables)) {
+      out[[length(out) + 1L]] <- list(kind = "reliability", items = vals(op$variables))
+    } else if (identical(nm, "confirmatoryFactorAnalysis")) {
+      for (f in op$factors %||% list())
+        out[[length(out) + 1L]] <- list(kind = "measurement", items = vals(f$indicators))
+    } else if (grepl("^SEM", nm)) {
+      for (m in op$models %||% list(op)) {
+        syn <- m$syntax %||% m$model
+        syn <- if (is.list(syn)) syn$modelOriginal %||% syn$model else syn
+        if (!is.character(syn)) next
+        for (f in .code_measurement_models(unlist(strsplit(syn, "\n", fixed = TRUE))))
+          out[[length(out) + 1L]] <- list(kind = "measurement", items = f$items)
+      }
+    }
+  }
+  out
+}
+
+# The item sets of a .omv file's analyses, from the R call jamovi stores
+# with each analysis (.omv_extract_syntax()): the vars of a reliability
+# analysis (jmv::reliability), the vars of each factor of a confirmatory
+# factor analysis (jmv::cfa), and the factors of any lavaan model in the call
+# (F =~ a + b).
+.omv_item_sets <- function(path, max_analyses = 200L) {
+  ent <- utils::unzip(path, list = TRUE)
+  ent <- utils::head(ent[basename(ent$Name) == "analysis", , drop = FALSE], max_analyses)
+  out <- list()
+  for (i in seq_len(nrow(ent))) {
+    con <- unz(path, ent$Name[i], open = "rb")
+    raw <- readBin(con, "raw", n = ent$Length[i])
+    close(con)
+    raw[raw < as.raw(32) | raw > as.raw(126)] <- as.raw(32)
+    syn <- .omv_extract_syntax(rawToChar(raw))
+    fn <- sub("^[A-Za-z0-9.]+::([A-Za-z0-9_.]+).*$", "\\1", syn)
+    if (identical(fn, "reliability")) {
+      v <- .call_name_lists(syn, "vars")
+      if (length(v)) out[[length(out) + 1L]] <- list(kind = "reliability", items = v[[1]])
+    } else if (identical(fn, "cfa")) {
+      for (v in .call_name_lists(syn, "vars"))
+        out[[length(out) + 1L]] <- list(kind = "measurement", items = v)
+    }
+    if (grepl("=~", syn, fixed = TRUE)) {
+      model <- gsub("\\\\n", "\n", syn)
+      for (f in .code_measurement_models(unlist(strsplit(model, "\n", fixed = TRUE))))
+        out[[length(out) + 1L]] <- list(kind = "measurement", items = f$items)
+    }
+  }
+  out
+}
+
+# The lists of names given to the argument `arg` in an R call: each
+# `arg = vars(a, b)` or `arg = c("a", "b")`, as a character vector of the
+# names without their backticks or quotes.
+.call_name_lists <- function(syn, arg) {
+  m <- gregexpr(paste0("\\b", arg, "\\s*=\\s*(vars|c)\\s*\\("), syn, perl = TRUE)[[1]]
+  if (m[1] == -1) return(list())
+  chars <- strsplit(syn, "", fixed = TRUE)[[1]]
+  lapply(seq_along(m), function(i) {
+    open <- m[i] + attr(m, "match.length")[i] - 1L
+    depth <- 0L; end <- length(chars)
+    for (k in open:length(chars)) {
+      if (chars[k] == "(") depth <- depth + 1L
+      else if (chars[k] == ")") { depth <- depth - 1L; if (depth == 0L) { end <- k; break } }
+    }
+    inner <- paste(chars[(open + 1L):(end - 1L)], collapse = "")
+    v <- trimws(strsplit(inner, ",", fixed = TRUE)[[1]])
+    v <- gsub("^[`\"']|[`\"']$", "", v)
+    v[nzchar(v)]
+  })
 }
 
 # The names a formula uses: names in backticks (which may hold spaces or
@@ -556,7 +693,9 @@
 #' The yes/no signals of each candidate, as the decision rule weighs them
 #'
 #' One column per signal, 1 for yes and 0 for no: each source
-#' (.scale_candidate_sources) and score_exact; the properties as thresholds
+#' (.scale_candidate_sources; analysis_reliability and analysis_measurement
+#' count as script_reliability and script_measurement) and score_exact; the
+#' properties as thresholds
 #' (rating_like; complete10: at least 10 complete rows; alpha_6,
 #' alpha_stored_6: alpha at least .6 with items reversed, and as stored;
 #' pair_r_2: mean pairwise correlation at least .2; contiguous,
@@ -576,6 +715,11 @@
   yes <- function(x) as.numeric(!is.na(x) & x)
   s <- data.frame(row.names = seq_len(nrow(cands)))
   for (k in c(.scale_candidate_sources, "score_exact")) s[[k]] <- yes(cands[[k]])
+  # a reliability analysis or factor model stored in a JASP or jamovi file is
+  # the same evidence as one written in a script: one signal each
+  s$script_reliability <- pmax(s$script_reliability, s$analysis_reliability)
+  s$script_measurement <- pmax(s$script_measurement, s$analysis_measurement)
+  s$analysis_reliability <- s$analysis_measurement <- NULL
   s$rating_like <- yes(cands$rating_like)
   s$complete10 <- yes(cands$n_complete >= 10)
   s$alpha_6 <- yes(cands$alpha >= .6)
@@ -714,7 +858,7 @@
   ldf <- labels_df %||% data.frame()
   lcol <- function(x) if (x %in% names(ldf)) as.character(ldf[[x]]) else rep(NA_character_, nrow(ldf))
 
-  # what is shared by all data files of one paper: code, jamovi files, the
+  # what is shared by all data files of one paper: code, jamovi and JASP files, the
   # text of the paper and the names of the files
   paper_parts <- list()
   parts_of <- function(pid) {
@@ -725,6 +869,7 @@
     ok <- !is.na(loc) & file.exists(loc)
     code <- loc[ok & scol("data_type")[mine] %in% "code"]
     omv <- loc[ok & tolower(tools::file_ext(loc)) %in% "omv"]
+    jasp <- loc[ok & tolower(tools::file_ext(loc)) %in% "jasp"]
     code_text <- if (length(code)) tolower(paste(unlist(lapply(utils::head(code, 100), function(p)
       if (isTRUE(file.size(p) < 2e6)) tryCatch(code_read(p), error = function(e) "") else "")),
       collapse = "\n")) else ""
@@ -733,7 +878,7 @@
     txt <- if (.is_paper(p) && !is.null(p$text) && nrow(p$text)) as.character(p$text$text) else ""
     nm <- scol("file_name")[mine]
     st <- tryCatch(.code_score_statements(code), error = function(e) NULL)
-    paper_parts[[key]] <<- list(code = code, statements = st, omv = omv, code_text = code_text,
+    paper_parts[[key]] <<- list(code = code, statements = st, omv = omv, jasp = jasp, code_text = code_text,
                                 text = txt, files = nm[!is.na(nm)])
     paper_parts[[key]]
   }
@@ -767,7 +912,7 @@
                                   kept = stats::setNames(groups$columns[gk], gk),
                                   dropped = stats::setNames(groups$columns[gd], gd),
                                   other = other, code_statements = pp$statements,
-                                  omv_files = pp$omv)
+                                  omv_files = pp$omv, jasp_files = pp$jasp)
     if (!nrow(sets)) next
     cands <- .scale_candidates_pool(sets)
     cands <- .scale_candidate_properties(cands, d, cb, previews[[f]], pp$code_text)

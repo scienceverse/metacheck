@@ -179,3 +179,15 @@ test_that("import_jasp reads fields that mix numbers and text", {
   expect_equal(attr(r$data$done, "labels"),
                stats::setNames(c(1, 2, 0), c("0", "1", "WAHR")))
 })
+
+test_that(".read_archive_json drops a character JASP cut in half", {
+  # JASP can end a long text with the first byte of a two-byte letter; the
+  # rest of the file, a whole letter included, is kept
+  f <- withr::local_tempfile(fileext = ".json")
+  writeBin(c(charToRaw('{"a": "dok'), as.raw(c(0xc5, 0x82)), charToRaw('adnie", "b": "najbli'),
+             as.raw(0xc5), charToRaw('"}')), f)
+  expect_error(jsonlite::fromJSON(f))
+  j <- metacheck:::.read_archive_json(f)
+  expect_equal(j$a, "dokładnie")
+  expect_equal(j$b, "najbli")
+})
