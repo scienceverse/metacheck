@@ -541,6 +541,8 @@ test_that("without a ResearchBox key, the report says AsPredicted's web pages we
 })
 
 test_that("registration numbers of other registries are named, not counted", {
+  # made-up numbers: ClinicalTrials.gov is not asked, and finds none of them
+  local_mocked_bindings(.ctgov_fetch = function(ids) list(), .package = "metacheck")
   # no OSF or AsPredicted link: no request is made
   p <- test_paper(c("The trial was registered at ClinicalTrials.gov (NCT01234567).",
                     "The review protocol is in PROSPERO (CRD42020123456)."))
@@ -584,6 +586,8 @@ test_that("registration numbers of other registries are named, not counted", {
 })
 
 test_that("a trial the article only mentions is shown apart and not counted", {
+  # made-up numbers: ClinicalTrials.gov is not asked, and finds none of them
+  local_mocked_bindings(.ctgov_fetch = function(ids) list(), .package = "metacheck")
   p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT01234567).",
                     "A previous phase II trial (NCT07654321) found a large effect."))
   mo <- module_run(p, "prereg_check")

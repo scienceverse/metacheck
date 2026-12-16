@@ -223,6 +223,7 @@ reference:
   - '`aspredicted_links`'
   - '`aspredicted_info`'
   - '`registration_ids`'
+  - '`ctgov_info`'
   - '`rbox_links`'
   - '`rbox_info`'
   - '`rbox_file_download`'

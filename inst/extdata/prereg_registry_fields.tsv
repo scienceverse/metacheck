@@ -1,0 +1,51 @@
+registry	format	path	label	field	type	notes
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.nctId	NCT Number	id	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.briefTitle	Brief Title	title	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.officialTitle	Official Title	official_title	character	required for studies starting from 18 January 2017
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.acronym	Acronym	acronym	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.secondaryIdInfos[].id	Secondary IDs	secondary_ids	character	other numbers of the study, such as its EudraCT, CTIS or ISRCTN number
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.sponsorCollaboratorsModule.leadSponsor.name	Sponsor	sponsor	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.overallStatus	Overall Recruitment Status	status	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.studyFirstSubmitDate	Study First Submitted Date	date_registered	character	the date the registration was first submitted
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.studyFirstPostDateStruct.date	First Posted	date_first_posted	character	the date the registration was first public, after ClinicalTrials.gov's review
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.startDateStruct.date	Study Start Date	date_start	character	the date the first participant was enrolled; often a month only (2019-02)
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.startDateStruct.type	Study Start Date type	date_start_type	character	ACTUAL, or ESTIMATED for a study that had not started when the record was last updated
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.primaryCompletionDateStruct.date	Primary Completion Date	date_primary_completion	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.completionDateStruct.date	Study Completion Date	date_completion	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.lastUpdateSubmitDate	Last Update Submitted Date	date_last_update	character	a record changed after the study started may differ from what was registered
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.descriptionModule.briefSummary	Brief Summary	description	character	asked to include a brief statement of the study's hypothesis
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.descriptionModule.detailedDescription	Detailed Description	description_detailed	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)		(no item)	research_questions	character	ClinicalTrials.gov has no item for the hypothesis; the brief summary may state it
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.conditionsModule.conditions[]	Conditions	conditions	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.conditionsModule.keywords[]	Keywords	keywords	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.studyType	Study Type	study_type	character	INTERVENTIONAL, OBSERVATIONAL or EXPANDED_ACCESS
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.phases[]	Study Phase	phases	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.primaryPurpose	Primary Purpose	primary_purpose	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.allocation	Allocation	randomization	character	RANDOMIZED, NON_RANDOMIZED or NA
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.interventionModel	Interventional Study Model	design_model	character	PARALLEL, CROSSOVER, FACTORIAL, ...
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.observationalModel	Observational Study Model	design_model_observational	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.maskingInfo.masking	Masking	blinding	character	NONE, SINGLE, DOUBLE, TRIPLE or QUADRUPLE
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.maskingInfo.whoMasked[]	Masking roles	blinding_who	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.enrollmentInfo.count	Enrollment	sample_size	integer	the planned number while sample_size_type is ESTIMATED, the number enrolled once it is ACTUAL
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.enrollmentInfo.type	Enrollment type	sample_size_type	character	ESTIMATED (earlier: Anticipated) or ACTUAL
+ctgov	ClinicalTrials.gov API v2 (2024-)		(no item)	sample_size_rationale	character	no item; may be in the protocol or statistical analysis plan
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.armsInterventionsModule.armGroups[].label	Arm Title	arms	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.armsInterventionsModule.interventions[].name	Intervention Name	interventions	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.armsInterventionsModule.interventions[].type	Intervention Type	intervention_types	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.primaryOutcomes[].measure	Primary Outcome Measure: Title	primary_outcomes	character	one line per outcome
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.primaryOutcomes[].timeFrame	Primary Outcome Measure: Time Frame	primary_outcomes_time_frame	character	one line per outcome; a time frame left empty gives no line
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.primaryOutcomes[].description	Primary Outcome Measure: Description	primary_outcomes_description	character	one line per outcome; a description left empty gives no line
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.secondaryOutcomes[].measure	Secondary Outcome Measure: Title	secondary_outcomes	character	one line per outcome
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.secondaryOutcomes[].timeFrame	Secondary Outcome Measure: Time Frame	secondary_outcomes_time_frame	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.otherOutcomes[].measure	Other Pre-specified Outcome Measures	other_outcomes	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.eligibilityCriteria	Eligibility Criteria	eligibility_criteria	character	the inclusion and exclusion criteria for participants (not for data)
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.sex	Sex	eligibility_sex	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.minimumAge	Minimum Age	eligibility_minimum_age	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.maximumAge	Maximum Age	eligibility_maximum_age	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.healthyVolunteers	Accepts Healthy Volunteers	eligibility_healthy_volunteers	logical	
+ctgov	ClinicalTrials.gov API v2 (2024-)		(no item)	statistical_tests	character	no item; the analysis plan is in the protocol or statistical analysis plan, when uploaded (documents)
+ctgov	ClinicalTrials.gov API v2 (2024-)	documentSection.largeDocumentModule.largeDocs[].label	Document Upload	documents	character	uploaded protocol, statistical analysis plan or consent form
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.ipdSharingStatementModule.ipdSharing	Plan to Share IPD	data_sharing	character	YES, NO or UNDECIDED
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.ipdSharingStatementModule.description	IPD Sharing Plan Description	data_sharing_description	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)		Human Subjects Review	ethics_approval	character	entered in the registration, but not made public
+ctgov	ClinicalTrials.gov API v2 (2024-)	hasResults	(results posted)	has_results	logical	

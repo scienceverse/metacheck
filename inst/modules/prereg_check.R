@@ -11,7 +11,7 @@
 #'
 #' When the article links an OSF project and not the registration, the registrations made from that project are read, and the report says that the article links the project. When the sentence with the link says the study was registered, and no registration was made from the project, the report says so and the check is yellow: a project can be changed after the fact. An Open-Ended Registration, the OSF's free-text template that is also used to store a fixed copy of files, counts as a preregistration only when the article says, without denying it, that the study was preregistered, or the sentence with the link says it was registered; otherwise it is named in the report and not counted (`open_ended_not_counted`). The OSF is asked once per linked id, and the answers are kept for the session (`osf_cache_clear()`).
 #'
-#' The module also finds the registration numbers of other study registries in the text and links of the article (`registration_ids()`): ClinicalTrials.gov, ISRCTN, the EU registers (EudraCT, CTIS), the WHO's primary clinical trial registries (ANZCTR, ChiCTR, DRKS, CTRI, jRCT and UMIN, PACTR, IRCT, the Netherlands Trial Register, ReBEC, CRiS, TCTR and others), PROSPERO and INPLASY, the AEA RCT Registry, EGAP, RIDIE, PreclinicalTrials.eu and the Animal Study Registry. These are named in the report with a link to the record where one can be made, and returned as `registrations`; their content is not read yet, and they are not counted in `preregistration`. The summary table gives their number (`registrations_other`) and the numbers themselves (`registration_ids`).
+#' The module also finds the registration numbers of other study registries in the text and links of the article (`registration_ids()`): ClinicalTrials.gov, ISRCTN, the EU registers (EudraCT, CTIS), the WHO's primary clinical trial registries (ANZCTR, ChiCTR, DRKS, CTRI, jRCT and UMIN, PACTR, IRCT, the Netherlands Trial Register, ReBEC, CRiS, TCTR and others), PROSPERO and INPLASY, the AEA RCT Registry, EGAP, RIDIE, PreclinicalTrials.eu and the Animal Study Registry. These are named in the report with a link to the record where one can be made, and returned as `registrations`; they are not counted in `preregistration`. The summary table gives their number (`registrations_other`) and the numbers themselves (`registration_ids`). The study's own registrations on ClinicalTrials.gov are read (`ctgov_info()`, up to 100 in one request): the report gives when each was registered and the study started, the sample size and the primary outcomes, they are returned as `registration_info`, and `registered_after_start` in the summary table counts those submitted after the study started, which makes the check yellow. ClinicalTrials.gov gives the current version of a registration, which may have been changed since the study started. The content of the other registries is not read yet.
 #'
 #' The summary table also says what the article itself states: `not_preregistered` (with the sentence in `not_preregistered_statement`) when it says the study was not preregistered, and `registered_report` when the article type or the title names a Registered Report.
 #'
@@ -72,8 +72,24 @@ prereg_check <- function(paper, cache = FALSE) {
     st$registrations_other[is.na(st$registrations_other)] <- 0L
     st$registration_ids <- vapply(st$paper_id, \(p)
       paste(own$id[own$paper_id %in% p], collapse = "; "), character(1), USE.NAMES = FALSE)
+    # the study's own registrations on ClinicalTrials.gov are read, all in
+    # one request (up to 100 numbers); the other registries are named only
+    own_ct <- own[own$read_via %in% "ctgov", c("paper_id", "id", "url"), drop = FALSE]
+    ct <- NULL
+    if (nrow(own_ct) > 0) {
+      info <- ctgov_info(unique(own_ct$id), cache = cache)
+      info <- info[is.na(info$error), , drop = FALSE]
+      if (nrow(info) > 0) ct <- merge(own_ct[, c("paper_id", "id")], info, by = "id", sort = FALSE)
+    }
+    read <- paste(own$paper_id, own$id) %in% paste(ct$paper_id, ct$id)
+    late <- if (is.null(ct)) own_ct[0, , drop = FALSE] else
+      ct[ct$registered_prospectively %in% FALSE, , drop = FALSE]
+    n_late <- c(table(late$paper_id))
+    st$registered_after_start <- unname(n_late[st$paper_id])
+    st$registered_after_start[is.na(st$registered_after_start)] <- 0L
     resp$summary_table <- st
     resp$registrations <- regs_other
+    if (!is.null(ct)) resp$registration_info <- ct
 
     as_table <- function(x) {
       shown <- data.frame(
@@ -93,13 +109,21 @@ prereg_check <- function(paper, cache = FALSE) {
         resp$summary_text <- paste(resp$summary_text, sprintf(
           "We found %d registration%s in other registries (%s).",
           nrow(own), plural(nrow(own)), paste(reg_names, collapse = ", ")))
-        other_text <- c(
-          sprintf("The article names %d registration%s in %s that metacheck cannot read yet. Check %s by hand, and compare %s with the article:",
-                  nrow(own), plural(nrow(own)),
-                  plural(length(reg_names), "a registry", "registries"),
-                  plural(nrow(own), "it", "them"), plural(nrow(own), "it", "them")),
-          scroll_table(as_table(own))
-        )
+        if (nrow(late) > 0) resp$summary_text <- paste(resp$summary_text, sprintf(
+          "%d %s submitted after the study started.",
+          nrow(late), plural(nrow(late), "was", "were")))
+        if (!is.null(ct)) other_text <- c(other_text, .prereg_ctgov_report(ct, nrow(st) > 1))
+        unread <- own[!read, , drop = FALSE]
+        if (nrow(unread) > 0) {
+          unread_names <- unique(unread$registry_name)
+          other_text <- c(other_text,
+            sprintf("The article names %d registration%s in %s that metacheck cannot read yet. Check %s by hand, and compare %s with the article:",
+                    nrow(unread), plural(nrow(unread)),
+                    plural(length(unread_names), "a registry", "registries"),
+                    plural(nrow(unread), "it", "them"), plural(nrow(unread), "it", "them")),
+            scroll_table(as_table(unread))
+          )
+        }
       }
       # trials the article names without saying they are its own (an earlier
       # trial, the trials of a review): shown apart, not counted
@@ -116,6 +140,8 @@ prereg_check <- function(paper, cache = FALSE) {
       }
       resp$report <- c(resp$report, other_text)
       if (nrow(own) > 0 && identical(resp$traffic_light, "na")) resp$traffic_light <- "info"
+      # a registration submitted after the study started
+      if (nrow(late) > 0 && resp$traffic_light %in% c("na", "info")) resp$traffic_light <- "yellow"
     }
 
     said_text <- NULL

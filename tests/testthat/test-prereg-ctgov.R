@@ -1,0 +1,145 @@
+test_that("ctgov_info", {
+  expect_true(is.function(metacheck::ctgov_info))
+  expect_no_error(helplist <- help(ctgov_info, metacheck))
+
+  expect_error(ctgov_info(bad_arg))
+  expect_error(ctgov_info(list(1)), "nct must be")
+
+  # nothing asked for: the columns, no rows, and no request
+  local_mocked_bindings(.ctgov_fetch = function(ids) stop("no request expected"), .package = "metacheck")
+  r <- ctgov_info(character(0))
+  expect_equal(nrow(r), 0)
+  expect_equal(names(r)[1:2], c("id", "url"))
+  expect_equal(tail(names(r), 3), c("registered_prospectively", "days_registered_after_start", "error"))
+
+  # not an NCT number: not asked for
+  r <- ctgov_info("ISRCTN12345678")
+  expect_equal(r$error, "not an NCT number")
+  expect_true(is.na(r$url))
+})
+
+test_that("the fields table", {
+  f <- metacheck:::.prereg_registry_fields()
+  expect_equal(names(f), c("registry", "format", "path", "label", "field", "type", "notes"))
+  expect_false(anyDuplicated(paste(f$registry, f$format, f$field)) > 0)
+  expect_true(all(f$type %in% c("character", "integer", "logical")))
+  expect_true(all(f$registry %in% metacheck:::.prereg_registries()$registry))
+  ct <- metacheck:::.prereg_registry_fields("ctgov")
+  expect_true(all(c("id", "date_registered", "date_start", "sample_size",
+                    "primary_outcomes", "ethics_approval") %in% ct$field))
+  # an item ClinicalTrials.gov does not make public has no path
+  expect_true(is.na(ct$path[ct$field == "ethics_approval"]))
+})
+
+test_that("reading a record by the fields table", {
+  rec <- list(protocolSection = list(
+    identificationModule = list(nctId = "NCT01234567", briefTitle = "A trial"),
+    statusModule = list(studyFirstSubmitDate = "2020-01-05",
+                        startDateStruct = list(date = "2020-02", type = "ACTUAL")),
+    designModule = list(enrollmentInfo = list(count = 120, type = "ESTIMATED")),
+    outcomesModule = list(primaryOutcomes = list(
+      list(measure = "Pain", timeFrame = "12 weeks"),
+      list(measure = "Function", timeFrame = "")))
+  ), hasResults = FALSE)
+  expect_equal(metacheck:::.json_path(rec, "protocolSection.identificationModule.nctId"), "NCT01234567")
+  expect_equal(metacheck:::.json_path(rec, "protocolSection.outcomesModule.primaryOutcomes[].measure"),
+               c("Pain", "Function"))
+  expect_equal(metacheck:::.json_path(rec, "protocolSection.nothing.here"), NULL)
+
+  row <- metacheck:::.prereg_record_row(rec, metacheck:::.prereg_registry_fields("ctgov"))
+  expect_equal(nrow(row), 1)
+  expect_equal(row$title, "A trial")
+  expect_identical(row$sample_size, 120L)
+  expect_equal(row$sample_size_type, "ESTIMATED")
+  expect_equal(row$primary_outcomes, "Pain\nFunction")
+  # an empty value gives no line
+  expect_equal(row$primary_outcomes_time_frame, "12 weeks")
+  expect_identical(row$has_results, FALSE)
+  expect_true(is.na(row$official_title))
+  # items without a path are not columns
+  expect_false("ethics_approval" %in% names(row))
+})
+
+test_that("registered before the study started", {
+  pro <- metacheck:::.ctgov_prospective
+  expect_equal(pro("2020-01-05", "2020-02-01"), TRUE)
+  expect_equal(pro("2020-02-01", "2020-02-01"), TRUE)
+  expect_equal(pro("2020-03-05", "2020-02-01"), FALSE)
+  # a start date that is a month only
+  expect_equal(pro("2020-01-05", "2020-02"), TRUE)
+  expect_equal(pro("2020-03-01", "2020-02"), FALSE)
+  expect_equal(pro("2020-02-20", "2020-02"), NA)
+  expect_equal(pro("2020-02-20", NA), NA)
+  expect_equal(pro(c("2020-01-05", "2020-03-05"), c("2020-02", "2020-02-01")), c(TRUE, FALSE))
+})
+
+test_that("ctgov_info reads records in one request", {
+  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  r <- ctgov_info(c("NCT04582994", "nct 00000102", "NCT99999999", "foo", "NCT04582994"))
+  expect_equal(nrow(r), 5)
+  expect_equal(r$id, c("NCT04582994", "NCT00000102", "NCT99999999", "foo", "NCT04582994"))
+  expect_equal(r$error, c(NA, NA, "not found on ClinicalTrials.gov", "not an NCT number", NA))
+  expect_equal(r$url[1], "https://clinicaltrials.gov/study/NCT04582994")
+  expect_equal(r$title[1], "The Role of Beta Oscillation in Mental Time Travel")
+  expect_equal(r$date_registered[1], "2020-10-04")
+  expect_equal(r$date_start[1], "2019-02-01")
+  expect_identical(r$sample_size[1], 30L)
+  expect_false(r$registered_prospectively[1])
+  expect_equal(r$days_registered_after_start[1], 611)
+  # an old record without a start date
+  expect_true(is.na(r$registered_prospectively[2]))
+  expect_equal(r$date_registered[2], "1999-11-03")
+
+  # read again from the session, without a request
+  local_mocked_bindings(.ctgov_fetch = function(ids) stop("no request expected"), .package = "metacheck")
+  expect_equal(ctgov_info("NCT04582994")$title, r$title[1])
+}, mock = "mock")
+
+test_that("ctgov_info with a table and the cache", {
+  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  dir <- withr::local_tempdir()
+  withr::local_options(metacheck.repo_info_cache.dir = dir)
+  p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT03052504).",
+                    "It is also registered as ISRCTN12345678."))
+  regs <- registration_ids(p)
+  r <- ctgov_info(regs, cache = TRUE)
+  # the rows of other registries are left out, the table's columns kept
+  expect_equal(nrow(r), 1)
+  expect_true(all(c("paper_id", "role", "title", "registered_prospectively") %in% names(r)))
+  expect_equal(r$id, "NCT03052504")
+  expect_false(r$registered_prospectively)
+  expect_true(file.exists(metacheck:::.repo_info_cache_path("clinicaltrials.gov", "NCT03052504")))
+
+  # a new session reads it from the cache, without a request
+  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  local_mocked_bindings(.ctgov_fetch = function(ids) stop("no request expected"), .package = "metacheck")
+  expect_equal(ctgov_info("NCT03052504", cache = TRUE)$title, r$title)
+}, mock = "mock")
+
+test_that("ClinicalTrials.gov cannot be reached", {
+  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  local_mocked_bindings(.ctgov_fetch = function(ids) "ClinicalTrials.gov could not be reached: timeout",
+                        .package = "metacheck")
+  r <- ctgov_info(c("NCT01234567", "NCT07654321"))
+  expect_equal(r$error, rep("ClinicalTrials.gov could not be reached: timeout", 2))
+})
+
+test_that("prereg_check reads the study's ClinicalTrials.gov registration", {
+  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT03052504).",
+                    "Earlier work (NCT00000102) found effects.",
+                    "It is also registered as ISRCTN12345678."))
+  mo <- module_run(p, "prereg_check")
+  # registered after it started
+  expect_equal(mo$traffic_light, "yellow")
+  expect_equal(mo$summary_table$registered_after_start, 1)
+  expect_match(mo$summary_text, "1 was submitted after the study started.", fixed = TRUE)
+  expect_equal(mo$registration_info$id, "NCT03052504")
+  expect_equal(mo$registration_info$paper_id, mo$summary_table$paper_id)
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "registration on ClinicalTrials.gov was read", fixed = TRUE)
+  expect_match(report, "162 days after it started", fixed = TRUE)
+  # the ISRCTN registration is named as not read; the mentioned trial is not read
+  expect_match(report, "1 registration in a registry that metacheck cannot read yet", fixed = TRUE)
+  expect_false(grepl("Congenital Adrenal", report))
+}, mock = "mock")
