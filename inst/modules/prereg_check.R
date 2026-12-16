@@ -11,9 +11,11 @@
 #'
 #' When the article links an OSF project and not the registration, the registrations made from that project are read, and the report says that the article links the project. When the sentence with the link says the study was registered, and no registration was made from the project, the report says so and the check is yellow: a project can be changed after the fact. An Open-Ended Registration, the OSF's free-text template that is also used to store a fixed copy of files, counts as a preregistration only when the article says, without denying it, that the study was preregistered, or the sentence with the link says it was registered; otherwise it is named in the report and not counted (`open_ended_not_counted`). The OSF is asked once per linked id, and the answers are kept for the session (`osf_cache_clear()`).
 #'
+#' The module also finds the registration numbers of other study registries in the text and links of the article (`registration_ids()`): ClinicalTrials.gov, ISRCTN, the EU registers (EudraCT, CTIS), the WHO's primary clinical trial registries (ANZCTR, ChiCTR, DRKS, CTRI, jRCT and UMIN, PACTR, IRCT, the Netherlands Trial Register, ReBEC, CRiS, TCTR and others), PROSPERO and INPLASY, the AEA RCT Registry, EGAP, RIDIE, PreclinicalTrials.eu and the Animal Study Registry. These are named in the report with a link to the record where one can be made, and returned as `registrations`; their content is not read yet, and they are not counted in `preregistration`. The summary table gives their number (`registrations_other`) and the numbers themselves (`registration_ids`).
+#'
 #' The summary table also says what the article itself states: `not_preregistered` (with the sentence in `not_preregistered_statement`) when it says the study was not preregistered, and `registered_report` when the article type or the title names a Registered Report.
 #'
-#' If you want to extend the package to be able to download information from other preregistration sites, reach out to the Metacheck development team.
+#' If you want to extend the package to be able to download information from other registries, reach out to the Metacheck development team.
 
 #'
 #' @keywords method
@@ -38,6 +40,9 @@ prereg_check <- function(paper, cache = FALSE) {
   # table ----
   links_ap <- aspredicted_links(paper)
   links_osf <- osf_links(paper)
+  # registration numbers of the other registries (ClinicalTrials.gov, ISRCTN,
+  # the WHO's primary registries, PROSPERO, ...): found and named, not read
+  regs_other <- registration_ids(paper)
 
   # what the article itself says ----
   # Whether it says the study was (not) preregistered, and whether it is a
@@ -58,7 +63,43 @@ prereg_check <- function(paper, cache = FALSE) {
     # "" and not NA, which the summary of a list replaces with 0
     st$not_preregistered_statement <- ifelse(st$not_preregistered, said$not_preregistered[i], "")
     st$registered_report <- said$registered_report[i] %in% TRUE
+    # the registration numbers of other registries, per paper ("" and not NA)
+    n_other <- c(table(regs_other$paper_id))
+    st$registrations_other <- unname(n_other[st$paper_id])
+    st$registrations_other[is.na(st$registrations_other)] <- 0L
+    st$registration_ids <- vapply(st$paper_id, \(p)
+      paste(regs_other$id[regs_other$paper_id %in% p], collapse = "; "), character(1), USE.NAMES = FALSE)
     resp$summary_table <- st
+    resp$registrations <- regs_other
+
+    if (nrow(regs_other) > 0) {
+      reg_names <- unique(regs_other$registry_name)
+      old_summary <- resp$summary_text
+      if (identical(resp$summary_text, "No preregistration links were found."))
+        resp$summary_text <- "No OSF or AsPredicted preregistration links were found."
+      resp$summary_text <- paste(resp$summary_text, sprintf(
+        "We found %d registration number%s in other registries (%s).",
+        nrow(regs_other), plural(nrow(regs_other)), paste(reg_names, collapse = ", ")))
+      shown <- data.frame(
+        registry = regs_other$registry_name,
+        registration = ifelse(is.na(regs_other$url), regs_other$id, link(regs_other$url, regs_other$id))
+      )
+      if (nrow(st) > 1) shown <- cbind(paper_id = regs_other$paper_id, shown)
+      other_text <- c(
+        sprintf("The article names %d registration%s in %s that metacheck cannot read yet. Check %s by hand, and compare %s with the article:",
+                nrow(regs_other), plural(nrow(regs_other)),
+                plural(length(reg_names), "a registry", "registries"),
+                plural(nrow(regs_other), "it", "them"), plural(nrow(regs_other), "it", "them")),
+        scroll_table(shown)
+      )
+      if (is.null(resp$report)) {
+        resp$report <- resp$summary_text
+      } else if (identical(resp$report[[1]], old_summary)) {
+        resp$report[[1]] <- resp$summary_text
+      }
+      resp$report <- c(resp$report, other_text)
+      if (identical(resp$traffic_light, "na")) resp$traffic_light <- "info"
+    }
 
     said_text <- NULL
     if (nrow(st) == 1) {

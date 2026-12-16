@@ -222,6 +222,7 @@ reference:
   - '`local_files`'
   - '`aspredicted_links`'
   - '`aspredicted_info`'
+  - '`registration_ids`'
   - '`rbox_links`'
   - '`rbox_info`'
   - '`rbox_file_download`'

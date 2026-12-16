@@ -539,3 +539,46 @@ test_that("without a ResearchBox key, the report says AsPredicted's web pages we
   mo <- suppressMessages(module_run(test_paper(url = urls), "prereg_check"))
   expect_false(grepl(note, paste(unlist(mo$report), collapse = "\n"), fixed = TRUE))
 })
+
+test_that("registration numbers of other registries are named, not counted", {
+  # no OSF or AsPredicted link: no request is made
+  p <- test_paper(c("The trial was registered at ClinicalTrials.gov (NCT01234567).",
+                    "The review protocol is in PROSPERO (CRD42020123456)."))
+  mo <- module_run(p, "prereg_check")
+  expect_equal(mo$traffic_light, "info")
+  expect_equal(mo$summary_table$preregistration, 0)
+  expect_equal(mo$summary_table$registrations_other, 2)
+  expect_equal(mo$summary_table$registration_ids, "NCT01234567; CRD42020123456")
+  expect_equal(mo$registrations$id, c("NCT01234567", "CRD42020123456"))
+  expect_match(mo$summary_text, "No OSF or AsPredicted preregistration links were found.", fixed = TRUE)
+  expect_match(mo$summary_text, "2 registration numbers in other registries (ClinicalTrials.gov, PROSPERO)", fixed = TRUE)
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "https://clinicaltrials.gov/study/NCT01234567", fixed = TRUE)
+  expect_match(report, "cannot read yet", fixed = TRUE)
+
+  # none: as before
+  mo <- module_run(test_paper("We ran a study."), "prereg_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_text, "No preregistration links were found.")
+  expect_equal(mo$summary_table$registrations_other, 0)
+  expect_equal(mo$summary_table$registration_ids, "")
+
+  # with an OSF registration, both are reported
+  reg <- list(id = "reg01", type = "registrations",
+              attributes = list(title = "Registration reg01", registration_supplement = "OSF Preregistration"))
+  mo <- testthat::with_mocked_bindings(
+    module_run(test_paper(c("We preregistered the study (https://osf.io/reg01).",
+                            "The trial is registered as ISRCTN12345678.")), "prereg_check"),
+    .osf_lookup = function(guid) list(type = "registrations", info = reg, registrations = list()),
+    .package = "metacheck"
+  )
+  expect_equal(mo$summary_table$preregistration, 1)
+  expect_equal(mo$summary_table$registrations_other, 1)
+  expect_match(mo$summary_text, "We found 1 preregistration. We found 1 registration number in other registries (ISRCTN registry).", fixed = TRUE)
+
+  # a list of papers: one row each
+  ps <- paperlist(test_paper("We ran a study."), test_paper("Registered at DRKS00012345 and NCT01234567."))
+  mo <- module_run(ps, "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, c(0, 2))
+  expect_equal(mo$summary_table$registration_ids, c("", "DRKS00012345; NCT01234567"))
+})
