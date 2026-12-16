@@ -59,7 +59,8 @@
 # empty     a one-row data frame with every field NA
 # url       function: ids -> the address of each record
 # batch     the most keys one call of `fetch` gets
-# wait      seconds between calls of `fetch`
+# wait      seconds between calls of `fetch` (the option metacheck.prereg.wait
+#           overrides it, for tests)
 # cache     store and reuse records between sessions (repo_info cache)
 .prereg_read <- function(id, id_col, registry, name, key, fetch, empty, url,
                          batch = 1, wait = 0, cache = FALSE) {
@@ -73,6 +74,7 @@
     stop("id must be ", name, " numbers or a table that holds them.", call. = FALSE)
   given <- as.character(id)
   keys <- key(given)
+  wait <- getOption("metacheck.prereg.wait", wait)
 
   session <- .prereg_session_env(registry)
   wanted <- unique(keys[!is.na(keys)])
@@ -204,4 +206,21 @@
   strip <- function(b) trimws(sub("(?is)^\\s*(Current|Previous|Original)\\b[^:\\n]{0,80}:\\s*", "", b, perl = TRUE))
   list(current = strip(blocks[1]), registered = strip(blocks[length(blocks)]),
        changed = length(blocks) > 1)
+}
+
+# The texts at an XPath of a registry's HTML page, without the placeholders
+# registries show for an empty item ("No Entry", "/", "n/a")
+.prereg_html_value <- function(doc, path) {
+  if (is.null(doc)) return(character(0))
+  v <- trimws(gsub("\r", "", xml2::xml_text(xml2::xml_find_all(doc, path)), fixed = TRUE))
+  v[nzchar(v) & !tolower(v) %in% c("no entry", "/", "n/a", "na", "-", "keine angabe")]
+}
+
+# A registry's HTML page, parsed; or an error message
+.prereg_get_html <- function(url, name) {
+  resp <- .prereg_get(url, name, accept = "text/html")
+  if (is.character(resp)) return(resp)
+  doc <- tryCatch(xml2::read_html(httr2::resp_body_raw(resp), encoding = "UTF-8"), error = \(e) NULL)
+  if (is.null(doc)) return(paste0(name, "'s page could not be read"))
+  doc
 }

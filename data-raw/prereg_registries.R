@@ -54,7 +54,7 @@ reg <- tibble::tribble(
   "chictr", "Chinese Clinical Trial Registry (ChiCTR)", "ChiCTR(\\d{10}|(?:-[A-Z]{2,4}){1,2}-\\d{8})", "ChiCTR\\1", NA, "ChiCTR2000029308",
     ictrp, "ictrp", "clinical",
   "drks", "German Clinical Trials Register (DRKS)", "DRKS\\s?(\\d{8})", "DRKS\\1", NA, "DRKS00012345",
-    "https://drks.de/search/en/trial/{id}", "ictrp", "clinical",
+    "https://drks.de/search/en/trial/{id}", "drks", "clinical",
   "ctri", "Clinical Trials Registry - India (CTRI)", "CTRI/(\\d{4}/\\d{2,3}/\\d{6})", "CTRI/\\1", NA, "CTRI/2020/05/025013",
     ictrp, "ictrp", "clinical",
   "jrct", "Japan Registry of Clinical Trials (jRCT)", "jRCT([a-z]?\\d{9,10})", "jRCT\\1", NA, "jRCTs031180001",
@@ -176,7 +176,7 @@ reg <- rbind(reg, links[, names(reg)])
 
 # ── checks ────────────────────────────────────────────────────────────────────
 stopifnot(!anyDuplicated(reg$registry), !anyNA(reg$pattern), !anyNA(reg$canonical),
-          all(reg$read_via %in% c("ctgov", "isrctn", "ctis", "prospero", "euctr", "ictrp", "none")))
+          all(reg$read_via %in% c("ctgov", "isrctn", "ctis", "prospero", "euctr", "drks", "aea", "pcte", "asr", "inplasy", "ictrp", "none")))
 wrap <- function(p) paste0("(?<![A-Za-z0-9])", p, "(?![A-Za-z0-9])")
 for (i in which(reg$kind == "link")) {
   if (!grepl(wrap(reg$pattern[i]), reg$example[i], perl = TRUE))

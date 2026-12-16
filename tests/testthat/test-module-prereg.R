@@ -544,7 +544,8 @@ test_that("registration numbers of other registries are named, not counted", {
   # made-up numbers: the registries are not asked, and find none of them
   local_mocked_bindings(.ctgov_fetch = function(ids) list(),
                         .prospero_fetch = function(id) "not found on PROSPERO",
-                        .isrctn_fetch = function(keys) list(), .package = "metacheck")
+                        .isrctn_fetch = function(keys) list(),
+                        .drks_fetch = function(id) "not found on DRKS", .package = "metacheck")
   # no OSF or AsPredicted link: no request is made
   p <- test_paper(c("The trial was registered at ClinicalTrials.gov (NCT01234567).",
                     "The review protocol is in PROSPERO (CRD42020123456)."))
@@ -580,7 +581,9 @@ test_that("registration numbers of other registries are named, not counted", {
   expect_equal(mo$summary_table$registrations_other, 1)
   expect_match(mo$summary_text, "We found 1 preregistration. We found 1 registration in other registries (ISRCTN registry).", fixed = TRUE)
 
-  # a list of papers: one row each
+  # a list of papers: one row each (made-up numbers: the registries are not asked)
+  local_mocked_bindings(.ctgov_fetch = function(ids) list(),
+                        .drks_fetch = function(id) "not found on DRKS", .package = "metacheck")
   ps <- paperlist(test_paper("We ran a study."), test_paper("Registered at DRKS00012345 and NCT01234567."))
   mo <- module_run(ps, "prereg_check")
   expect_equal(mo$summary_table$registrations_other, c(0, 2))
@@ -591,7 +594,8 @@ test_that("a trial the article only mentions is shown apart and not counted", {
   # made-up numbers: the registries are not asked, and find none of them
   local_mocked_bindings(.ctgov_fetch = function(ids) list(),
                         .prospero_fetch = function(id) "not found on PROSPERO",
-                        .isrctn_fetch = function(keys) list(), .package = "metacheck")
+                        .isrctn_fetch = function(keys) list(),
+                        .drks_fetch = function(id) "not found on DRKS", .package = "metacheck")
   p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT01234567).",
                     "A previous phase II trial (NCT07654321) found a large effect."))
   mo <- module_run(p, "prereg_check")

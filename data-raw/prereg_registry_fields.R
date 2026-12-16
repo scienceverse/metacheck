@@ -184,6 +184,60 @@ fields_isrctn <- tibble::tribble(
 )
 fields <- rbind(fields, fields_isrctn)
 
+# DRKS: the public page of a trial's current version
+# (https://drks.de/search/en/trial/{id}), one request every 10 seconds, as
+# DRKS's robots.txt asks. A path is an XPath on the page: dd("Label:") is the
+# value after a label, sec("Heading") the text after a heading. DRKS keeps
+# earlier versions (the page's "Version History"); they are not read.
+drks <- "DRKS trial page (2023-)"
+dd <- function(label) sprintf("//dt[normalize-space()='%s']/following-sibling::dd[1]", label)
+sec <- function(heading) sprintf("//*[self::h3 or self::h4][normalize-space()='%s']/following::p[1]", heading)
+card <- function(heading) sprintf("//h4[normalize-space()='%s']/ancestor::div[contains(concat(' ', @class, ' '), ' card ')][1]//dd[1]/div", heading)
+
+fields_drks <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "drks", drks, dd("DRKS-ID:"), "DRKS-ID", "id", "character", NA,
+  "drks", drks, "//h2[contains(@class, 'title-bold')]", "Title", "title", "character", NA,
+  "drks", drks, sec("Acronym/abbreviation of the study"), "Acronym/abbreviation of the study", "acronym", "character", NA,
+  "drks", drks, dd("Date of registration in DRKS:"), "Date of registration in DRKS", "date_registered", "character", NA,
+  "drks", drks, dd("Last update in DRKS:"), "Last update in DRKS", "date_last_update", "character", NA,
+  "drks", drks, dd("Registration type:"), "Registration type", "registration_type", "character", "DRKS's own label: Prospective or Retrospective",
+  "drks", drks, dd("Actual study start date:"), "Actual study start date", "date_start", "character", "the planned start date when there is no actual one",
+  "drks", drks, dd("Planned study start date:"), "Planned study start date", "date_start_planned", "character", NA,
+  "drks", drks, dd("Actual Study Completion Date:"), "Actual Study Completion Date", "date_completion", "character", NA,
+  "drks", drks, paste0("(", dd("Recruitment Status:"), ")[1]"), "Recruitment Status", "status", "character", NA,
+  "drks", drks, sec("Brief summary in lay language"), "Brief summary in lay language", "description", "character", NA,
+  "drks", drks, sec("Brief summary in scientific language"), "Brief summary in scientific language", "description_scientific", "character", NA,
+  "drks", drks, "//dt[normalize-space()='Free text:' or starts-with(normalize-space(), 'ICD-10')]/following-sibling::dd[1]", "Health condition or problem studied (free text, ICD-10)", "conditions", "character", NA,
+  "drks", drks, "//dt[starts-with(normalize-space(), 'Arm ')]/following-sibling::dd[1]", "Interventions, Observational Groups (Arm 1, Arm 2, ...)", "interventions", "character", NA,
+  "drks", drks, dd("Primary outcome:"), "Primary outcome", "primary_outcomes", "character", NA,
+  "drks", drks, dd("Secondary outcome:"), "Secondary outcome", "secondary_outcomes", "character", NA,
+  "drks", drks, dd("Purpose:"), "Purpose", "purpose", "character", NA,
+  "drks", drks, dd("Study type:"), "Study type", "study_type", "character", NA,
+  "drks", drks, dd("Allocation:"), "Allocation", "randomization", "character", NA,
+  "drks", drks, dd("Control:"), "Control", "control", "character", NA,
+  "drks", drks, dd("Blinding:"), "Blinding", "blinding", "character", NA,
+  "drks", drks, dd("Who is blinded:"), "Who is blinded", "blinding_who", "character", NA,
+  "drks", drks, dd("Assignment:"), "Assignment", "assignment", "character", NA,
+  "drks", drks, dd("Phase:"), "Phase", "phases", "character", NA,
+  "drks", drks, dd("Target Sample Size:"), "Target Sample Size", "sample_size", "integer", "the planned number",
+  "drks", drks, dd("Final Sample Size:"), "Final Sample Size", "sample_size_actual", "integer", NA,
+  "drks", drks, dd("Sex:"), "Sex", "eligibility_sex", "character", NA,
+  "drks", drks, dd("Minimum Age:"), "Minimum Age", "eligibility_minimum_age", "character", NA,
+  "drks", drks, dd("Maximum Age:"), "Maximum Age", "eligibility_maximum_age", "character", NA,
+  "drks", drks, dd("Additional Inclusion Criteria:"), "Additional Inclusion Criteria", "eligibility_inclusion", "character", NA,
+  "drks", drks, sec("Exclusion Criteria"), "Exclusion Criteria", "eligibility_exclusion", "character", NA,
+  "drks", drks, card("Primary Sponsor"), "Primary Sponsor", "sponsor", "character", NA,
+  "drks", drks, card("Contact for Scientific Queries"), "Contact for Scientific Queries", "contact", "character", "name and address; DRKS shows no e-mail address, only a contact form",
+  "drks", drks, dd("Vote of the Ethics Committee:"), "Vote of the Ethics Committee", "ethics_approval", "character", NA,
+  "drks", drks, dd("EudraCT Number:") , "EudraCT Number", "secondary_ids", "character", NA,
+  "drks", drks, dd("Do you plan to make participant-related data (IPD) available to other researchers in an anonymized form?:"), "IPD available to other researchers", "data_sharing", "character", NA,
+  "drks", drks, dd("IPD Sharing Plan:"), "IPD Sharing Plan", "data_sharing_description", "character", NA,
+  "drks", drks, dd("Study protocols:"), "Study protocols", "documents", "character", NA,
+  "drks", drks, NA, "(no item)", "statistical_tests", "character", "no item; may be in a study protocol"
+)
+fields <- rbind(fields, fields_drks)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))

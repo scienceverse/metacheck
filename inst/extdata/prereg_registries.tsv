@@ -5,7 +5,7 @@ ctis	EU Clinical Trials Information System (CTIS)	(\d{4}-5\d{5}-\d{2}-\d{2})	\1	
 euctr	EU Clinical Trials Register (EudraCT)	(?<!-)(\d{4}-\d{6}-\d{2})(?!-\d)	\1	EudraCT|EU-?CTR|EU Clinical Trials? Regist|clinicaltrialsregister	2004-001234-12	https://www.clinicaltrialsregister.eu/ctr-search/search?query=eudract_number:{id}	euctr	clinical	number	
 anzctr	Australian New Zealand Clinical Trials Registry (ANZCTR)	ACTRN[\s=:]?(\d{14})	ACTRN\1		ACTRN12618000123456	https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN={digits}	ictrp	clinical	number	
 chictr	Chinese Clinical Trial Registry (ChiCTR)	ChiCTR(\d{10}|(?:-[A-Z]{2,4}){1,2}-\d{8})	ChiCTR\1		ChiCTR2000029308	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
-drks	German Clinical Trials Register (DRKS)	DRKS\s?(\d{8})	DRKS\1		DRKS00012345	https://drks.de/search/en/trial/{id}	ictrp	clinical	number	
+drks	German Clinical Trials Register (DRKS)	DRKS\s?(\d{8})	DRKS\1		DRKS00012345	https://drks.de/search/en/trial/{id}	drks	clinical	number	
 ctri	Clinical Trials Registry - India (CTRI)	CTRI/(\d{4}/\d{2,3}/\d{6})	CTRI/\1		CTRI/2020/05/025013	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
 jrct	Japan Registry of Clinical Trials (jRCT)	jRCT([a-z]?\d{9,10})	jRCT\1		jRCTs031180001	https://jrct.niph.go.jp/en-latest-detail/{id}	ictrp	clinical	number	
 umin	UMIN Clinical Trials Registry (UMIN-CTR)	UMIN\s?(\d{9})	UMIN\1		UMIN000012345	https://trialsearch.who.int/Trial2.aspx?TrialID=JPRN-{id}	ictrp	clinical	number	
