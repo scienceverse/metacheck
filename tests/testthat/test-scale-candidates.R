@@ -61,6 +61,75 @@ test_that(".scale_candidate_sets reads the formulas of jamovi files", {
   expect_equal(metacheck:::.omv_formulas(file.path(d, "missing.omv")), character(0))
 })
 
+test_that(".analysis_item_sets reads reliability analyses and factor models of JASP and jamovi files", {
+  skip_if_not(nzchar(Sys.which("zip")), "zip utility not available")
+  d <- withr::local_tempdir()
+  # JASP: a reliability analysis (JASP 0.19 list), an older one (plain list),
+  # a confirmatory factor analysis, an SEM model, and an exploratory factor
+  # analysis, which is left out
+  writeLines('{"analyses": [
+    {"name": "unidimensionalReliabilityFrequentist", "options": {"variables": {"types": ["scale", "scale"], "value": ["pa1", "pa2"]}}},
+    {"name": "ReliabilityAnalysis", "options": {"variables": ["na1", "na2", "na3"]}},
+    {"name": "confirmatoryFactorAnalysis", "options": {"factors": [
+      {"name": "Factor1", "indicators": {"types": ["scale", "scale"], "value": ["f1", "f2"]}},
+      {"name": "Factor2", "indicators": {"types": ["scale", "scale"], "value": ["g1", "g2"]}}]}},
+    {"name": "SEM", "options": {"models": [{"name": "Model 1", "syntax": {"model": "A =~ JaspColumn_1_Encoded + JaspColumn_2_Encoded", "modelOriginal": "# latent\\nA =~ s1 + s2 + s3\\nA ~ x"}}]}},
+    {"name": "exploratoryFactorAnalysis", "options": {"variables": ["e1", "e2", "e3"]}}]}',
+    file.path(d, "analyses.json"))
+  withr::with_dir(d, utils::zip("a.jasp", "analyses.json", flags = "-q"))
+  sets <- metacheck:::.analysis_item_sets(file.path(d, "a.jasp"))
+  expect_equal(vapply(sets, `[[`, "", "kind"), c("reliability", "reliability", rep("measurement", 3)))
+  expect_equal(lapply(sets, `[[`, "items"),
+               list(c("pa1", "pa2"), c("na1", "na2", "na3"), c("f1", "f2"), c("g1", "g2"), c("s1", "s2", "s3")))
+  # jamovi: the R call stored with each analysis, between protobuf bytes
+  blob <- function(dir, syntax) {
+    dir.create(file.path(d, "omv", dir), recursive = TRUE)
+    writeBin(c(as.raw(c(10, 3)), charToRaw("abc"), as.raw(0x52), charToRaw(syntax), as.raw(c(0, 1))),
+             file.path(d, "omv", dir, "analysis"))
+  }
+  blob("01 reliability", "jmv::reliability( data = data, vars = vars(r1, r2, `r 3`), omegaScale = TRUE)")
+  blob("02 cfa", 'jmv::cfa( data = data, factors = list( list( label="F1", vars=c("c1", "c2")), list( label="F2", vars=c("c3", "c4"))), resCov = NULL)')
+  blob("03 efa", "jmv::efa( data = data, vars = vars(e1, e2, e3))")
+  blob("04 descriptives", "jmv::descriptives( data = data, vars = vars(r1, r2))")
+  withr::with_dir(file.path(d, "omv"), utils::zip(file.path(d, "a.omv"), list.files(recursive = TRUE), flags = "-q"))
+  sets <- metacheck:::.analysis_item_sets(file.path(d, "a.omv"))
+  expect_equal(vapply(sets, `[[`, "", "kind"), c("reliability", "measurement", "measurement"))
+  expect_equal(lapply(sets, `[[`, "items"), list(c("r1", "r2", "r 3"), c("c1", "c2"), c("c3", "c4")))
+  expect_equal(metacheck:::.analysis_item_sets(file.path(d, "missing.jasp")), list())
+  writeLines("not a zip", file.path(d, "bad.omv"))
+  expect_equal(metacheck:::.analysis_item_sets(file.path(d, "bad.omv")), list())
+
+  # the sets become candidates of their own source, matched to the columns
+  # without regard to case
+  nm <- c("PA1", "pa2", "r1", "r2", "r 3", "x")
+  columns <- data.frame(column_name = nm, role = NA, min = 1, max = 5, score_of = NA)
+  cs <- metacheck:::.scale_candidate_sets(nm, columns, omv_files = file.path(d, "a.omv"),
+                                          jasp_files = file.path(d, "a.jasp"))
+  of <- function(src) lapply(cs$columns[cs$source == src], as.character)
+  expect_equal(of("analysis_reliability"), list(c("r1", "r2", "r 3"), c("PA1", "pa2")))
+  expect_equal(of("analysis_measurement"), list())
+})
+
+test_that("in a set the authors name, a recoded copy stands for the column it copies", {
+  skip_if_not(nzchar(Sys.which("zip")), "zip utility not available")
+  d <- withr::local_tempdir()
+  writeLines('{"dataSet": {"fields": [{"name": "s_mean", "formula": "MEAN(s1r, s2, s3r, s4)"}]}}',
+             file.path(d, "metadata.json"))
+  withr::with_dir(d, utils::zip("data.omv", "metadata.json", flags = "-q"))
+  writeLines(c("library(psych)", "alpha(d[, c('s1r', 's2', 's3r', 's4')])"), file.path(d, "a.R"))
+  nm <- c("s1", "s2", "s3", "s4", "s1r", "s3r")
+  columns <- data.frame(column_name = nm, role = NA, min = 1, max = 5, score_of = NA,
+                        copy_of = c(NA, NA, NA, NA, "s1", "s3"))
+  sets <- metacheck:::.scale_candidate_sets(nm, columns, kept = list(c("s1r", "s2", "s3r")),
+                                            code_files = file.path(d, "a.R"),
+                                            omv_files = file.path(d, "data.omv"))
+  of <- function(src) lapply(sets$columns[sets$source == src], as.character)
+  expect_equal(of("omv_formula"), list(paste0("s", 1:4)))
+  expect_equal(of("script_reliability"), list(paste0("s", 1:4)))
+  # in a group metacheck formed itself, a copy is still left out
+  expect_length(of("kept"), 0)
+})
+
 test_that(".scale_candidates_pool pools overlapping sets and records their sources", {
   sets <- data.frame(source = c("number_any", "kept", "same_range", "score_col"),
                      info = c(NA, "Mood", NA, "m_mean"))
@@ -148,6 +217,8 @@ test_that(".scale_rule_signals, .scale_rule_probability and .scale_candidates_se
   for (k in metacheck:::.scale_candidate_sources) cands[[k]] <- FALSE
   cands$kept <- c(TRUE, FALSE, FALSE)
   cands$number_any <- c(TRUE, FALSE, TRUE)
+  cands$analysis_reliability <- c(FALSE, TRUE, FALSE)
+  cands$analysis_measurement <- c(FALSE, FALSE, TRUE)
   cands$score_exact <- c(FALSE, FALSE, TRUE)
   cands$rating_like <- c(TRUE, NA, FALSE)
   cands$n_complete <- c(50, 50, NA)
@@ -164,6 +235,11 @@ test_that(".scale_rule_signals, .scale_rule_probability and .scale_candidates_se
   expect_equal(nrow(s), 3)
   expect_true(all(vapply(s, is.numeric, logical(1))))
   expect_equal(s$kept, c(1, 0, 0))
+  # a reliability analysis or factor model of a JASP or jamovi file is the
+  # same signal as one in a script
+  expect_equal(s$script_reliability, c(0, 1, 0))
+  expect_equal(s$script_measurement, c(0, 0, 1))
+  expect_false(any(c("analysis_reliability", "analysis_measurement") %in% names(s)))
   expect_equal(s$rating_like, c(1, 0, 0))
   expect_equal(s$complete10, c(1, 1, 0))
   expect_equal(s$alpha_6, c(1, 0, 0))

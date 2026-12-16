@@ -70,10 +70,10 @@ import_omv <- function(path) {
     stop("Unrecognised .omv: no 'metadata.json'/'data.bin' entry in ",
          basename(path), ".")
 
-  meta <- jsonlite::fromJSON(files[base == "metadata.json"][[1]],
+  meta <- .read_archive_json(files[base == "metadata.json"][[1]],
                              simplifyVector = FALSE)
   xdat <- if (any(base == "xdata.json"))
-    jsonlite::fromJSON(files[base == "xdata.json"][[1]], simplifyVector = FALSE) else list()
+    .read_archive_json(files[base == "xdata.json"][[1]], simplifyVector = FALSE) else list()
   ds     <- meta$dataSet
   fields <- ds$fields
   nrow   <- ds$rowCount %||% 0L
