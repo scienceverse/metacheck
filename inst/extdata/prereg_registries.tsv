@@ -27,7 +27,7 @@ itmctr	International Traditional Medicine Clinical Trial Registry (ITMCTR)	ITMCT
 hkuctr	HKU Clinical Trials Registry (HKUCTR)	HKUCTR-(\d{3,5})	HKUCTR-\1		HKUCTR-1234		none	clinical	number	
 eupas	EU PAS Register (HMA-EMA Catalogue of real-world data studies)	EUPAS(\d{3,6})	EUPAS\1		EUPAS12345		none	clinical	number	
 utn	WHO Universal Trial Number	U(\d{4}-\d{4}-\d{4})	U\1		U1111-1234-5678		none	clinical	number	
-prospero	PROSPERO	CRD\s?(4\d{10,13})	CRD\1		CRD42020123456	https://www.crd.york.ac.uk/PROSPERO/view/{id}	none	systematic review	number	
+prospero	PROSPERO	CRD\s?(4\d{10,13})	CRD\1		CRD42020123456	https://www.crd.york.ac.uk/PROSPERO/view/{id}	prospero	systematic review	number	
 inplasy	INPLASY	INPLASY\s?(\d{9,10})	INPLASY\1		INPLASY202050001		none	systematic review	number	
 researchregistry	Research Registry	(researchregistry|reviewregistry)(\d{1,5})	\1\2		researchregistry1234		none	clinical	number	
 aea	AEA RCT Registry	AEARCTR-(\d{7})	AEARCTR-\1		AEARCTR-0001234	https://www.socialscienceregistry.org/trials/{num}	none	social science	number	
@@ -38,7 +38,7 @@ asr	Animal Study Registry	10\.17590/asr\.(\d{7})	10.17590/asr.\1		10.17590/asr.0
 anzctr_search	Australian New Zealand Clinical Trials Registry (ANZCTR)	(?i:anzctr\.org\.au/\S*?searchTxt=(\d{14}))	ACTRN\1		http://www.anzctr.org.au/TrialSearch.aspx?searchTxt=12618000609257&isBasic=True	https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN={digits}	ictrp	clinical	link	
 anzctr_record	Australian New Zealand Clinical Trials Registry (ANZCTR)	(?i:anzctr\.org\.au/\S*?[?&]id=(\d+))	ANZCTR record \1		https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?id=336603	{match}	none	clinical	link	
 chictr_record	Chinese Clinical Trial Registry (ChiCTR)	(?i:chictr\.org\.cn/showproj(?:en)?\.(?:aspx|html)\?proj=(\d+))	ChiCTR record \1		http://www.chictr.org.cn/showproj.aspx?proj=40996	{match}	none	clinical	link	
-prospero_record	PROSPERO	(?i:crd\.york\.ac\.uk/prospero/display_record\.php\?RecordID=(\d+))	PROSPERO record \1		https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609	{match}	none	systematic review	link	
+prospero_record	PROSPERO	(?i:crd\.york\.ac\.uk/prospero/(?:display_record\.php\?RecordID=|view/)(\d+))	PROSPERO record \1		https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609	{match}	prospero	systematic review	link	
 ctri_record	Clinical Trials Registry - India (CTRI)	(?i:ctri\.nic\.in/\S*?trialid=(\d+))	CTRI record \1		http://ctri.nic.in/Clinicaltrials/pmaindet2.php?trialid=12345	{match}	none	clinical	link	
 umin_record	UMIN Clinical Trials Registry (UMIN-CTR)	(?i:umin\.ac\.jp/\S*?recptno=(R\d{9}))	UMIN-CTR record \1		https://center6.umin.ac.jp/cgi-open-bin/ctr_e/ctr_view.cgi?recptno=R000012345	{match}	none	clinical	link	
 irct_record	Iranian Registry of Clinical Trials (IRCT)	(?i:irct\.(?:ir|behdasht\.gov\.ir)/trial/(\d+))	IRCT record \1		https://www.irct.ir/trial/12345	{match}	none	clinical	link	

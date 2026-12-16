@@ -88,6 +88,50 @@ fields <- tibble::tribble(
   "ctgov", ctgov, "hasResults", "(results posted)", "has_results", "logical", NA
 )
 
+# PROSPERO: the record as its public page reads it from PROSPERO's API
+# (https://www.crd.york.ac.uk/PROSPERO/api/view/{id}/0/0), used with CRD's
+# consent for good-faith use. Every record, also those registered from 2011,
+# is in one template; a section's path is its TemplateSection, and a path
+# starting with "record." is an item of the record itself. Each section holds
+# the text of every version, so prospero_info() also gives what was
+# registered first. The review team and named contact are not read.
+prospero <- "PROSPERO record (2025-)"
+
+fields_prospero <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "prospero", prospero, "TemplateTitle", "Review title", "title", "character", NA,
+  "prospero", prospero, "record.TemplateVariantCaption", "Review type", "study_type", "character", "systematic review of interventions, of diagnostic accuracy, ...",
+  "prospero", prospero, "TemplateReviewQuestion", "Review objectives", "research_questions", "character", NA,
+  "prospero", prospero, "TemplateKeywords", "Keywords", "keywords", "character", NA,
+  "prospero", prospero, "TemplateSearches", "Searches", "searches", "character", "the sources searched and the dates",
+  "prospero", prospero, "TemplateStudyDesign", "Study design", "eligibility_study_designs", "character", "the designs of the studies included",
+  "prospero", prospero, "TemplateCondition", "Condition or domain being studied", "conditions", "character", NA,
+  "prospero", prospero, "TemplatePopulation", "Population", "eligibility_population", "character", NA,
+  "prospero", prospero, "TemplateIntervention", "Intervention(s) or exposure(s)", "interventions", "character", NA,
+  "prospero", prospero, "TemplateComparator", "Comparator(s) or control(s)", "comparators", "character", NA,
+  "prospero", prospero, "TemplateContext", "Context", "eligibility_context", "character", NA,
+  "prospero", prospero, "TemplateOutcomesMain", "Main outcomes", "primary_outcomes", "character", NA,
+  "prospero", prospero, "TemplateOutcomesAdditional", "Additional outcomes", "secondary_outcomes", "character", NA,
+  "prospero", prospero, "TemplateDataExtractionLegacy", "Data extraction (selection and coding)", "data_extraction", "character", NA,
+  "prospero", prospero, "TemplateRiskOfBiasLegacy", "Risk of bias (quality) assessment", "risk_of_bias", "character", NA,
+  "prospero", prospero, "TemplateDataSynthesisLegacy", "Strategy for data synthesis", "statistical_tests", "character", "the planned synthesis (meta-analysis model, heterogeneity, ...)",
+  "prospero", prospero, "TemplateSubgroups", "Analysis of subgroups or subsets", "subgroup_analyses", "character", NA,
+  "prospero", prospero, "TemplateFunding", "Funding source", "funding", "character", NA,
+  "prospero", prospero, "TemplateConflict", "Review conflict of interest", "conflicts_of_interest", "character", NA,
+  "prospero", prospero, "TemplateCountry", "Country", "country", "character", NA,
+  "prospero", prospero, "TemplateReviewTimeline", "Review timeline", "review_timeline", "character", "\"Start date: 02 May 2016. End date: 31 August 2018\"; read into date_start and date_end",
+  "prospero", prospero, "TemplateFirstSubmitted", "Date of first submission to PROSPERO", "date_registered", "character", "read as a date (2018-02-12); in some older records it is later than the date of registration, which is then taken",
+  "prospero", prospero, "TemplateFirstPublished", "Date of registration in PROSPERO", "date_first_posted", "character", "read as a date (2018-02-14)",
+  "prospero", prospero, "TemplateReviewStage", "Stage of the review at this submission", "review_stage", "character", "which stages had started or were completed when the version was submitted",
+  "prospero", prospero, "TemplateReviewPublication", "Publication of review results", "review_publication", "character", NA,
+  "prospero", prospero, "TemplateRevisionNote", "Revision note", "revision_note", "character", "why the record was changed",
+  "prospero", prospero, "TemplateOtherRegDetails", "Other registration details", "other_registration", "character", NA,
+  "prospero", prospero, "TemplateMeSH", "Medical Subject Headings", "mesh", "character", NA,
+  "prospero", prospero, NA, "Review team members, Named contact", "review_team", "character", "names and e-mail addresses; not read",
+  "prospero", prospero, NA, "(no item)", "sample_size", "character", "no item; the number of studies is not planned"
+)
+fields <- rbind(fields, fields_prospero)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))

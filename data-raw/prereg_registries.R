@@ -26,9 +26,9 @@
 #              digits, {num} its digits without leading zeros; NA when the
 #              registry has no address made from the number
 #   read_via   how its records can be read: the registry's API ("ctgov",
-#              "isrctn", "ctis"), its downloadable text ("euctr"), the WHO
-#              ICTRP's copy ("ictrp"), or "none"; metacheck does not read
-#              these yet
+#              "isrctn", "ctis", "prospero"), its downloadable text ("euctr"),
+#              the WHO ICTRP's copy ("ictrp"), or "none"; metacheck reads
+#              "ctgov" and "prospero" (ctgov_info(), prospero_info())
 #   field      clinical, systematic review, social science or animal research
 #
 # The forms of the numbers follow the registries' own descriptions, and for
@@ -100,7 +100,7 @@ reg <- tibble::tribble(
   "utn", "WHO Universal Trial Number", "U(\\d{4}-\\d{4}-\\d{4})", "U\\1", NA, "U1111-1234-5678",
     NA, "none", "clinical",
   "prospero", "PROSPERO", "CRD\\s?(4\\d{10,13})", "CRD\\1", NA, "CRD42020123456",
-    "https://www.crd.york.ac.uk/PROSPERO/view/{id}", "none", "systematic review",
+    "https://www.crd.york.ac.uk/PROSPERO/view/{id}", "prospero", "systematic review",
   "inplasy", "INPLASY", "INPLASY\\s?(\\d{9,10})", "INPLASY\\1", NA, "INPLASY202050001",
     NA, "none", "systematic review",
   "researchregistry", "Research Registry", "(researchregistry|reviewregistry)(\\d{1,5})", "\\1\\2", NA, "researchregistry1234",
@@ -145,9 +145,9 @@ links <- tibble::tribble(
     "http://www.chictr.org.cn/showproj.aspx?proj=40996",
     "{match}", "none", "clinical", NA,
   "prospero_record", "PROSPERO",
-    "crd\\.york\\.ac\\.uk/prospero/display_record\\.php\\?RecordID=(\\d+)", "PROSPERO record \\1",
+    "crd\\.york\\.ac\\.uk/prospero/(?:display_record\\.php\\?RecordID=|view/)(\\d+)", "PROSPERO record \\1",
     "https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609",
-    "{match}", "none", "systematic review", NA,
+    "{match}", "prospero", "systematic review", NA,
   "ctri_record", "Clinical Trials Registry - India (CTRI)",
     "ctri\\.nic\\.in/\\S*?trialid=(\\d+)", "CTRI record \\1",
     "http://ctri.nic.in/Clinicaltrials/pmaindet2.php?trialid=12345",
@@ -176,7 +176,7 @@ reg <- rbind(reg, links[, names(reg)])
 
 # ── checks ────────────────────────────────────────────────────────────────────
 stopifnot(!anyDuplicated(reg$registry), !anyNA(reg$pattern), !anyNA(reg$canonical),
-          all(reg$read_via %in% c("ctgov", "isrctn", "ctis", "euctr", "ictrp", "none")))
+          all(reg$read_via %in% c("ctgov", "isrctn", "ctis", "prospero", "euctr", "ictrp", "none")))
 wrap <- function(p) paste0("(?<![A-Za-z0-9])", p, "(?![A-Za-z0-9])")
 for (i in which(reg$kind == "link")) {
   if (!grepl(wrap(reg$pattern[i]), reg$example[i], perl = TRUE))

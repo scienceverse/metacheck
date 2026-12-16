@@ -210,6 +210,20 @@ registration_ids <- function(paper) {
     text_id = where$text_id[found$i],
     text = sentence
   )
+  # a link to a PROSPERO record by its record number ("PROSPERO record
+  # 89581") is the same registration as its CRD number (CRD42018089581)
+  # when the paper gives both
+  pr <- which(out$registry %in% "prospero")
+  if (length(pr) > 1) {
+    pkey <- paste(out$paper_id[pr], .prospero_key(out$id[pr]))
+    crd <- grepl("^CRD", out$id[pr])
+    same <- !crd & pkey %in% pkey[crd]
+    if (any(same)) {
+      to <- pr[crd][match(pkey[same], pkey[crd])]
+      out$id[pr[same]] <- out$id[to]
+      out$url[pr[same]] <- out$url[to]
+    }
+  }
   # each number once per paper, where it is first found in the text; it is
   # the paper's registration when any of the sentences it is in says so
   key <- paste(out$paper_id, out$id)

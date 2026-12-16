@@ -133,7 +133,7 @@ test_that("prereg_check reads the study's ClinicalTrials.gov registration", {
   # registered after it started
   expect_equal(mo$traffic_light, "yellow")
   expect_equal(mo$summary_table$registered_after_start, 1)
-  expect_match(mo$summary_text, "1 was submitted after the study started.", fixed = TRUE)
+  expect_match(mo$summary_text, "1 was registered after the study started.", fixed = TRUE)
   expect_equal(mo$registration_info$id, "NCT03052504")
   expect_equal(mo$registration_info$paper_id, mo$summary_table$paper_id)
   report <- paste(unlist(mo$report), collapse = "\n")

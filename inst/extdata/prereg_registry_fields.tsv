@@ -49,3 +49,33 @@ ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.ipdSharingStatementModul
 ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.ipdSharingStatementModule.description	IPD Sharing Plan Description	data_sharing_description	character	
 ctgov	ClinicalTrials.gov API v2 (2024-)		Human Subjects Review	ethics_approval	character	entered in the registration, but not made public
 ctgov	ClinicalTrials.gov API v2 (2024-)	hasResults	(results posted)	has_results	logical	
+prospero	PROSPERO record (2025-)	TemplateTitle	Review title	title	character	
+prospero	PROSPERO record (2025-)	record.TemplateVariantCaption	Review type	study_type	character	systematic review of interventions, of diagnostic accuracy, ...
+prospero	PROSPERO record (2025-)	TemplateReviewQuestion	Review objectives	research_questions	character	
+prospero	PROSPERO record (2025-)	TemplateKeywords	Keywords	keywords	character	
+prospero	PROSPERO record (2025-)	TemplateSearches	Searches	searches	character	the sources searched and the dates
+prospero	PROSPERO record (2025-)	TemplateStudyDesign	Study design	eligibility_study_designs	character	the designs of the studies included
+prospero	PROSPERO record (2025-)	TemplateCondition	Condition or domain being studied	conditions	character	
+prospero	PROSPERO record (2025-)	TemplatePopulation	Population	eligibility_population	character	
+prospero	PROSPERO record (2025-)	TemplateIntervention	Intervention(s) or exposure(s)	interventions	character	
+prospero	PROSPERO record (2025-)	TemplateComparator	Comparator(s) or control(s)	comparators	character	
+prospero	PROSPERO record (2025-)	TemplateContext	Context	eligibility_context	character	
+prospero	PROSPERO record (2025-)	TemplateOutcomesMain	Main outcomes	primary_outcomes	character	
+prospero	PROSPERO record (2025-)	TemplateOutcomesAdditional	Additional outcomes	secondary_outcomes	character	
+prospero	PROSPERO record (2025-)	TemplateDataExtractionLegacy	Data extraction (selection and coding)	data_extraction	character	
+prospero	PROSPERO record (2025-)	TemplateRiskOfBiasLegacy	Risk of bias (quality) assessment	risk_of_bias	character	
+prospero	PROSPERO record (2025-)	TemplateDataSynthesisLegacy	Strategy for data synthesis	statistical_tests	character	the planned synthesis (meta-analysis model, heterogeneity, ...)
+prospero	PROSPERO record (2025-)	TemplateSubgroups	Analysis of subgroups or subsets	subgroup_analyses	character	
+prospero	PROSPERO record (2025-)	TemplateFunding	Funding source	funding	character	
+prospero	PROSPERO record (2025-)	TemplateConflict	Review conflict of interest	conflicts_of_interest	character	
+prospero	PROSPERO record (2025-)	TemplateCountry	Country	country	character	
+prospero	PROSPERO record (2025-)	TemplateReviewTimeline	Review timeline	review_timeline	character	"Start date: 02 May 2016. End date: 31 August 2018"; read into date_start and date_end
+prospero	PROSPERO record (2025-)	TemplateFirstSubmitted	Date of first submission to PROSPERO	date_registered	character	read as a date (2018-02-12); in some older records it is later than the date of registration, which is then taken
+prospero	PROSPERO record (2025-)	TemplateFirstPublished	Date of registration in PROSPERO	date_first_posted	character	read as a date (2018-02-14)
+prospero	PROSPERO record (2025-)	TemplateReviewStage	Stage of the review at this submission	review_stage	character	which stages had started or were completed when the version was submitted
+prospero	PROSPERO record (2025-)	TemplateReviewPublication	Publication of review results	review_publication	character	
+prospero	PROSPERO record (2025-)	TemplateRevisionNote	Revision note	revision_note	character	why the record was changed
+prospero	PROSPERO record (2025-)	TemplateOtherRegDetails	Other registration details	other_registration	character	
+prospero	PROSPERO record (2025-)	TemplateMeSH	Medical Subject Headings	mesh	character	
+prospero	PROSPERO record (2025-)		Review team members, Named contact	review_team	character	names and e-mail addresses; not read
+prospero	PROSPERO record (2025-)		(no item)	sample_size	character	no item; the number of studies is not planned
