@@ -43,19 +43,6 @@
   out
 }
 
-# Column numbers to letters (28 -> "AB").
-.xlsx_col_letters <- function(num) {
-  vapply(num, function(n) {
-    s <- ""
-    while (n > 0) {
-      r <- (n - 1) %% 26
-      s <- paste0(LETTERS[r + 1], s)
-      n <- (n - r - 1) %/% 26
-    }
-    s
-  }, "")
-}
-
 # The names of an .xlsx file's sheets by the file inside it that holds each
 # ("xl/worksheets/sheet2.xml" -> "Data"), from the workbook and its relations;
 # empty when they cannot be read.
@@ -99,20 +86,28 @@
   state <- "prefix"
   last_row <- 0
   # every row tag with its number, as the rows are counted
+  # The tags are found and cut out by byte (useBytes): by character, R counts
+  # the characters of the text from its start for every tag, which in a piece
+  # with accented letters took time with the square of its length (a sheet of
+  # 97 MB, p6buw_v2, took more than 25 minutes). The text with tags put in is
+  # given back with its encoding as rawToChar() gave it.
   number_rows <- function(text) {
-    m <- gregexpr(paste0("<", ns, "row\\b[^>]*>"), text, perl = TRUE)
+    m <- gregexpr(paste0("<", ns, "row\\b[^>]*>"), text, perl = TRUE, useBytes = TRUE)
     tags <- regmatches(text, m)[[1]]
     if (!length(tags)) return(list(text = text, rows = numeric(0)))
-    r <- suppressWarnings(as.numeric(sub('^.*\\sr="([0-9]+)".*$', "\\1", tags)))
+    r <- suppressWarnings(as.numeric(sub('^.*\\sr="([0-9]+)".*$', "\\1", tags, useBytes = TRUE)))
     if (anyNA(r)) {
       for (i in seq_along(r)) {
         if (is.na(r[i])) {
           r[i] <- last_row + 1
-          tags[i] <- sub(paste0("^<", ns, "row"), sprintf('<%srow r="%d"', ns, r[i]), tags[i])
+          tags[i] <- sub(paste0("^<", ns, "row"), sprintf('<%srow r="%d"', ns, r[i]), tags[i],
+                         useBytes = TRUE)
         }
         last_row <<- r[i]
       }
+      enc <- Encoding(text)
       regmatches(text, m) <- list(tags)
+      Encoding(text) <- enc
     }
     last_row <<- r[length(r)]
     list(text = text, rows = r)
@@ -182,24 +177,48 @@
 # where xml2 took 53 (600,000 cells of 30 columns, the same results); cells
 # without their reference (r="...") are left to xml2
 # (.xlsx_rows_cells_xml()), which counts their place in the row.
+#
+# Only the attributes of each cell's tag are copied out of the text (the
+# first group of the pattern), not the cells themselves; whether a cell holds
+# a value is found from where "<v>" followed by a character, or "<is", stands
+# in the text: inside a cell's span. This gives the same cells as copying out
+# each cell and searching it, in two thirds of the time (7.5 million cells
+# of 59 workbooks: the same cells, in 17 s against 26).
 .xlsx_rows_cells <- function(text, root, ns) {
-  cells <- regmatches(text, gregexpr(paste0("<", ns, "c\\b[^>]*?(?:/>|>.*?</", ns, "c>)"),
-                                     text, perl = TRUE, useBytes = TRUE))[[1]]
-  if (!length(cells)) {
+  m <- gregexpr(paste0("<", ns, "c\\b([^>]*?)(?:/>|>.*?</", ns, "c>)"),
+                text, perl = TRUE, useBytes = TRUE)[[1]]
+  if (m[1] == -1) {
     return(data.frame(row = numeric(0), col = numeric(0), value = logical(0), s = integer(0)))
   }
-  open <- regmatches(cells, regexpr(paste0("^<", ns, "c\\b[^>]*>"), cells, perl = TRUE, useBytes = TRUE))
-  ref <- regmatches(open, regexpr('\\sr="[A-Za-z]+[0-9]+"', open, perl = TRUE, useBytes = TRUE))
-  if (length(open) != length(cells) || length(ref) != length(cells))
-    return(.xlsx_rows_cells_xml(text, root, ns))
-  ref <- substr(ref, 5, nchar(ref) - 1)
-  has_s <- regexpr('\\ss="[0-9]+"', open, perl = TRUE, useBytes = TRUE)
-  s <- rep(NA_integer_, length(cells))
-  s[has_s > 0] <- as.integer(gsub("[^0-9]", "", regmatches(open, has_s)))
-  value <- grepl(paste0("<", ns, "v>[^<]"), cells, perl = TRUE, useBytes = TRUE) |
-    grepl(paste0("<", ns, "is\\b"), cells, perl = TRUE, useBytes = TRUE)
-  data.frame(row = as.numeric(sub("^[A-Za-z]+", "", ref)),
-             col = .xlsx_col_num(sub("[0-9]+$", "", ref)), value = value, s = s)
+  # positions are bytes: cut by byte
+  tb <- text
+  Encoding(tb) <- "bytes"
+  start <- as.integer(m)
+  end <- start + attr(m, "match.length") - 1L
+  a_start <- attr(m, "capture.start")[, 1]
+  attrs <- substring(tb, a_start, a_start + attr(m, "capture.length")[, 1] - 1L)
+  ref <- regexpr('\\sr="([A-Za-z]+)([0-9]+)"', attrs, perl = TRUE, useBytes = TRUE)
+  if (any(ref == -1)) return(.xlsx_rows_cells_xml(text, root, ns))
+  r_start <- attr(ref, "capture.start")
+  r_len <- attr(ref, "capture.length")
+  has_s <- regexpr('\\ss="([0-9]+)"', attrs, perl = TRUE, useBytes = TRUE)
+  s <- rep(NA_integer_, length(attrs))
+  if (any(has_s > 0)) {
+    s_start <- attr(has_s, "capture.start")[has_s > 0, 1]
+    s[has_s > 0] <- as.integer(substring(attrs[has_s > 0], s_start,
+                                         s_start + attr(has_s, "capture.length")[has_s > 0, 1] - 1L))
+  }
+  value <- logical(length(attrs))
+  v <- gregexpr(paste0("<", ns, "v>[^<]|<", ns, "is\\b"), text, perl = TRUE, useBytes = TRUE)[[1]]
+  if (v[1] != -1) {
+    at <- findInterval(as.integer(v), start)
+    inside <- at > 0
+    inside[inside] <- as.integer(v)[inside] + attr(v, "match.length")[inside] - 1L <= end[at[inside]]
+    value[at[inside]] <- TRUE
+  }
+  data.frame(row = as.numeric(substring(attrs, r_start[, 2], r_start[, 2] + r_len[, 2] - 1L)),
+             col = .xlsx_col_num(substring(attrs, r_start[, 1], r_start[, 1] + r_len[, 1] - 1L)),
+             value = value, s = s)
 }
 
 # .xlsx_rows_cells() with xml2, inside the sheet's own <worksheet> tag
@@ -277,7 +296,10 @@
       file.copy(src, dest, overwrite = TRUE)
     }
     files[k] <- file.path(work, sprintf("block%d.xlsx", k))
-    zip::zipr(files[k], list.files(base, full.names = TRUE, all.files = TRUE, no.. = TRUE))
+    # the lightest compression: a copy is read once, and zip's default level
+    # (9) took a third of the time of reading a sheet of 61 MB (ds_popdata_sex)
+    zip::zipr(files[k], list.files(base, full.names = TRUE, all.files = TRUE, no.. = TRUE),
+              compression_level = 1)
   }
   unlink(c(base, file.path(work, paste0("sheet", seq_along(big)))), recursive = TRUE)
   names_of <- .xlsx_sheet_files(path)
@@ -328,10 +350,16 @@
     ins$add(cells)
     cells <- cells[cells$value, , drop = FALSE]
     if (nrow(cells)) {
+      # the first and last column of each row, rows in order: sorted by row
+      # and column, the first and last cell of each row (tapply() took a
+      # tenth of the time of reading a large sheet)
+      o <- order(cells$row, cells$col)
+      r <- cells$row[o]
+      cl <- as.numeric(cells$col[o])
       extent[[length(extent) + 1]] <<- data.frame(
-        row = sort(unique(cells$row)),
-        min_col = as.numeric(tapply(cells$col, cells$row, min)),
-        max_col = as.numeric(tapply(cells$col, cells$row, max)))
+        row = r[!duplicated(r)],
+        min_col = cl[!duplicated(r)],
+        max_col = cl[!duplicated(r, fromLast = TRUE)])
     }
     if (is.null(out)) {
       files[length(files) + 1] <<- file.path(dir, sprintf("block%d.xml", length(files) + 1))
@@ -384,9 +412,12 @@
   list(prefix = prefix, root = root, ns = ns)
 }
 
-# A range in A1 notation ("B3:D7").
-.xlsx_a1_range <- function(r1, c1, r2, c2) {
-  sprintf("%s%d:%s%d", .xlsx_col_letters(c1), as.integer(r1), .xlsx_col_letters(c2), as.integer(r2))
+# The range of rows `r1` to `r2` and columns `c1` to `c2`, for readxl. Given
+# as numbers (readxl::cell_limits()), not in A1 notation: readxl parses
+# "A66076:H128150" with cellranger, which takes no row number of more than 5
+# digits, so every sheet read in blocks failed from row 100,000 on (p6buw_v2).
+.xlsx_range <- function(r1, c1, r2, c2) {
+  readxl::cell_limits(c(r1, c1), c(r2, c2))
 }
 
 # readxl's type of a column it guessed, as the rank readxl uses to combine
@@ -426,7 +457,7 @@
   ext <- s$extent
   read <- function(k, r1, r2, c1, c2, types, guess = 1000) {
     as.data.frame(readxl::read_excel(
-      split$files[k], sheet = sheet, range = .xlsx_a1_range(r1, c1, r2, c2),
+      split$files[k], sheet = sheet, range = .xlsx_range(r1, c1, r2, c2),
       col_names = FALSE, col_types = types, guess_max = guess,
       .name_repair = "minimal", ...))
   }
@@ -458,12 +489,12 @@
   c2 <- max(ext$max_col[in_rows])
   # the names as readxl gives them: from the header row, or its own
   names <- names(readxl::read_excel(
-    split$files[pieces(h, h)$block[1]], sheet = sheet, range = .xlsx_a1_range(h, c1, h, c2),
+    split$files[pieces(h, h)$block[1]], sheet = sheet, range = .xlsx_range(h, c1, h, c2),
     col_names = col_names, col_types = "text", .name_repair = .name_repair, ...))
   if (last < first) {
     # a header and no data
     out <- readxl::read_excel(split$files[pieces(h, h)$block[1]], sheet = sheet,
-                              range = .xlsx_a1_range(h, c1, h, c2), col_names = col_names,
+                              range = .xlsx_range(h, c1, h, c2), col_names = col_names,
                               col_types = col_types, .name_repair = .name_repair, ...)
     return(out)
   }
