@@ -125,6 +125,10 @@
 #'   (see [repo_info_cache_clear()]) instead of asking again, and store the
 #'   ones read. Off by default.
 #'
+#' @details Studies in a snapshot of the whole registry are read from it, without
+#' asking: set `options(metacheck.snapshot.dir = dir)` to a folder with
+#' `ctgov/ctgov.rds`, as made by `data-raw/ctgov_snapshot.R`.
+#'
 #' @returns a data frame with one row per NCT number: `id`, `url`, the
 #'   fields, `registered_prospectively`, `days_registered_after_start`, and
 #'   `error`, which is `NA` for a registration that was read and gives the

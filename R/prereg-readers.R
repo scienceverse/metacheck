@@ -80,9 +80,15 @@
   wanted <- unique(keys[!is.na(keys)])
   records <- list()
   failed <- character(0)
+  snapshot <- if (length(wanted)) .prereg_snapshot(registry, key) else NULL
   for (k in wanted) {
     rec <- session[[k]]
     if (is.null(rec) && isTRUE(cache)) rec <- .repo_info_cache_get(registry, k)
+    # a snapshot of the whole registry (see .prereg_snapshot())
+    if (is.null(rec) && !is.null(snapshot)) {
+      i <- match(k, snapshot$key)
+      if (!is.na(i)) rec <- snapshot[i, setdiff(names(snapshot), c("key", "url", "snapshot_date")), drop = FALSE]
+    }
     if (!is.null(rec)) records[[k]] <- rec
   }
   ask <- setdiff(wanted, names(records))
@@ -223,4 +229,26 @@
   doc <- tryCatch(xml2::read_html(httr2::resp_body_raw(resp), encoding = "UTF-8"), error = \(e) NULL)
   if (is.null(doc)) return(paste0(name, "'s page could not be read"))
   doc
+}
+
+# A snapshot of a whole registry, made by data-raw/<registry>_snapshot.R:
+# the table <dir>/<registry>/<registry>.rds, where <dir> is
+# getOption("metacheck.snapshot.dir"). Records found in it are not asked
+# for; it is read once per session, with the key of each record. NULL when
+# there is none.
+.prereg_snapshot <- function(registry, key) {
+  dir <- getOption("metacheck.snapshot.dir")
+  if (is.null(dir)) return(NULL)
+  path <- file.path(path.expand(dir), registry, paste0(registry, ".rds"))
+  if (!file.exists(path)) return(NULL)
+  env <- .prereg_session_env("snapshots")
+  if (!identical(env[[paste0(registry, "_path")]], path)) {
+    snap <- tryCatch(readRDS(path), error = \(e) NULL)
+    if (is.null(snap) || !"id" %in% names(snap)) return(NULL)
+    snap$key <- key(snap$id)
+    snap <- snap[!is.na(snap$key) & !duplicated(snap$key), , drop = FALSE]
+    env[[registry]] <- snap
+    env[[paste0(registry, "_path")]] <- path
+  }
+  env[[registry]]
 }

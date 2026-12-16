@@ -55,6 +55,10 @@ started, so \code{registered_prospectively} is \code{TRUE} when data extraction 
 not started when the first version was submitted; for a record without
 the stage of the review, when it was submitted on or before the start
 date.
+
+Reviews in a snapshot of the whole registry are read from it, without
+asking: set \code{options(metacheck.snapshot.dir = dir)} to a folder with
+\code{prospero/prospero.rds}, as made by \code{data-raw/prospero_snapshot.R}.
 }
 \examples{
 \donttest{

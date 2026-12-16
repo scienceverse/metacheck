@@ -197,6 +197,10 @@
 #'   (see [repo_info_cache_clear()]) instead of asking again, and store the
 #'   ones read. Off by default.
 #'
+#' @details Reviews in a snapshot of the whole registry are read from it, without
+#' asking: set `options(metacheck.snapshot.dir = dir)` to a folder with
+#' `prospero/prospero.rds`, as made by `data-raw/prospero_snapshot.R`.
+#'
 #' @returns a data frame with one row per id: `id`, `url`, the fields, and
 #'   `error`, which is `NA` for a registration that was read and gives the
 #'   reason otherwise. For a table, the rows of its PROSPERO ids with these

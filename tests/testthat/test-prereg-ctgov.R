@@ -143,3 +143,34 @@ test_that("prereg_check reads the study's ClinicalTrials.gov registration", {
   expect_match(report, "1 registration in a registry that metacheck cannot read yet", fixed = TRUE)
   expect_false(grepl("Congenital Adrenal", report))
 }, mock = "mock")
+
+test_that("a snapshot of the registry is read instead of asking", {
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "ctgov"))
+  fields <- metacheck:::.prereg_registry_fields("ctgov")
+  snap <- metacheck:::.prereg_timing(metacheck:::.prereg_record_row(list(protocolSection = list(
+    identificationModule = list(nctId = "NCT99999901", briefTitle = "A snapshot trial"),
+    statusModule = list(studyFirstSubmitDate = "2020-01-05",
+                        startDateStruct = list(date = "2020-02-01", type = "ACTUAL")))), fields))
+  snap$url <- "https://clinicaltrials.gov/study/NCT99999901"
+  snap$snapshot_date <- "2026-12-17"
+  saveRDS(snap, file.path(dir, "ctgov", "ctgov.rds"))
+  withr::local_options(metacheck.snapshot.dir = dir)
+  rm(list = ls(metacheck:::.prereg_session), envir = metacheck:::.prereg_session)
+
+  asked <- character(0)
+  local_mocked_bindings(.ctgov_fetch = function(ids) { asked <<- c(asked, ids); list() }, .package = "metacheck")
+  r <- ctgov_info(c("NCT99999901", "NCT99999902"))
+  # only the number that is not in the snapshot is asked for
+  expect_equal(asked, "NCT99999902")
+  expect_equal(r$title[1], "A snapshot trial")
+  expect_true(r$registered_prospectively[1])
+  expect_true(is.na(r$error[1]))
+  expect_equal(r$error[2], "not found on ClinicalTrials.gov")
+  expect_false("snapshot_date" %in% names(r))
+  expect_equal(r$url[1], "https://clinicaltrials.gov/study/NCT99999901")
+
+  # no snapshot there: nothing changes
+  withr::local_options(metacheck.snapshot.dir = withr::local_tempdir())
+  expect_null(metacheck:::.prereg_snapshot("ctgov", identity))
+})

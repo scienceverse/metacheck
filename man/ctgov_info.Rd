@@ -55,6 +55,10 @@ ClinicalTrials.gov's API gives the current version of a registration.
 What was registered before the study started may differ from it:
 \code{date_last_update} gives the date of the last change, and the record's
 history is on its page on ClinicalTrials.gov.
+
+Studies in a snapshot of the whole registry are read from it, without
+asking: set \code{options(metacheck.snapshot.dir = dir)} to a folder with
+\code{ctgov/ctgov.rds}, as made by \code{data-raw/ctgov_snapshot.R}.
 }
 \examples{
 \donttest{
