@@ -684,7 +684,9 @@ txt_classify_content <- function(path) {
     writeBin(charToRaw(x), f)
   }
   out <- tempfile("xlsx_repair_", fileext = ".xlsx")
-  zip::zipr(out, list.files(dir, full.names = TRUE, all.files = TRUE, no.. = TRUE))
+  # the lightest compression: the copy is only read (see .xlsx_split_sheets())
+  zip::zipr(out, list.files(dir, full.names = TRUE, all.files = TRUE, no.. = TRUE),
+            compression_level = 1)
   unlink(dir, recursive = TRUE)
   out
 }
