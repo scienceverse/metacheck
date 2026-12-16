@@ -2,20 +2,47 @@ test_that(".onLoad", {
   op.defaults <- c(
     metacheck.llm_max_calls = 30L,
     metacheck.llm.use = FALSE,
-    metacheck.llm.model = "groq",
     metacheck.osf.delay = 0,
     metacheck.osf.api = "https://api.osf.io/v2"
   )
+  ops <- c(names(op.defaults), "metacheck.llm.model")
+  # the options are as they were after the test
+  withr::local_options(stats::setNames(lapply(ops, getOption), ops))
+  # no LLM key in the environment, whatever this computer has
+  vars <- metacheck:::.llm_key_vars()
+  withr::local_envvar(stats::setNames(rep(NA_character_, length(vars)), vars))
+  unset <- function() options(stats::setNames(rep(list(NULL), length(ops)), ops))
 
-  # op.current <- names(op.defaults) |> sapply(getOption)
-  names(op.defaults) |> sapply(\(o) options(setNames(list(NULL), o)))
-  op.null <- names(op.defaults) |> sapply(getOption)
-  expect_true(sapply(op.null, is.null) |> all())
-
+  unset()
+  expect_true(sapply(ops, getOption) |> sapply(is.null) |> all())
   metacheck:::.onLoad()
-  op.reset <- names(op.defaults) |> sapply(getOption)
-  expect_false(sapply(op.reset, is.null) |> any())
-  expect_equal(op.reset, op.defaults)
+  expect_equal(sapply(names(op.defaults), getOption), op.defaults)
+  # without a key, no provider
+  expect_null(getOption("metacheck.llm.model"))
+
+  # a key makes its provider the default, whichever provider it is
+  for (provider in names(vars)) {
+    withr::with_envvar(stats::setNames("key", vars[[provider]]), {
+      unset()
+      metacheck:::.onLoad()
+      expect_identical(getOption("metacheck.llm.model"), provider)
+    })
+  }
+
+  # with several keys, the first in the list wins
+  withr::with_envvar(stats::setNames(c("key", "key"), vars[c(3, 2)]), {
+    unset()
+    metacheck:::.onLoad()
+    expect_identical(getOption("metacheck.llm.model"), names(vars)[2])
+  })
+
+  # an option already set is kept
+  withr::with_envvar(stats::setNames("key", vars[[1]]), {
+    unset()
+    options(metacheck.llm.model = "chosen/model")
+    metacheck:::.onLoad()
+    expect_identical(getOption("metacheck.llm.model"), "chosen/model")
+  })
 })
 
 test_that(".onAttach", {

@@ -5,6 +5,8 @@
 library(plumber)
 library(metacheck)
 
+source("utils/helpers.R", local = TRUE)
+
 # --- LLM configuration (env-driven, per-deploy) -----------------------------
 # Load-bearing: metacheck.llm.use defaults to FALSE and the LLM-using modules
 # silently fall back to non-LLM paths — without this block the LLM half of
@@ -47,14 +49,15 @@ function(pr) {
   # the 50MB cap — and a malformed body would throw an uncaught 500 in
   # plumber's parse phase, before the handler's read_paper()/error_response()
   # can turn it into a clean 400.
+  plumber::pr_set_serializer(pr, plain_json_serializer())
   paper_pr <- plumber::pr("endpoints/paper.R")
   plumber::pr_set_parsers(paper_pr, c("multi", "octet"))
+  plumber::pr_set_serializer(paper_pr, plain_json_serializer())
   plumber::pr_mount(pr, "/paper", paper_pr)
 }
 
 #* Health check endpoint
 #* @get /health
-#* @serializer json
 function() {
   list(status = "ok", timestamp = Sys.time())
 }

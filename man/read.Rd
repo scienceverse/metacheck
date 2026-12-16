@@ -8,9 +8,11 @@ read(file_path, include_images = FALSE, recursive = FALSE)
 }
 \arguments{
 \item{file_path}{path to a single directory containing XML, JSON and/or
-DOCX files, or a vector of such paths. Other documents in a directory (a
-PDF, a web page, a .doc or .txt file) are not read, and a warning names
-them}
+DOCX files, a \code{bibr} corpus directory (\verb{bibr batch} output, \verb{tables/}, or
+\verb{shards/}), or a vector of paper / corpus archive paths (\code{.json}, \code{.xml},
+\code{.docx}, \code{.jsonl}, \code{.jsonl.zst}, \code{.parquet}). Other documents in a
+directory (a PDF, a web page, a .doc or .txt file) are not read, and a
+warning names them}
 
 \item{include_images}{whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)}
 

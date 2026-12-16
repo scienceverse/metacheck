@@ -16,8 +16,10 @@
 # Names: the repository's name and its additional names. A name of several
 # words counts whatever its capitals; a name of one word only when it is an
 # abbreviation (two capitals or a digit, four characters or more), so that
-# "PDB" is found and "Edmond" or "Archive" is not. A name whose words are all
-# general ("Research Data Archive") is left out.
+# "wwPDB" is found and "Edmond" or "Archive" is not. A name whose words are all
+# general ("Research Data Archive") is left out. A few names that papers use
+# but re3data does not give, or that these rules leave out, are added by hand
+# (`extra_names`, below).
 suppressMessages(pkgload::load_all(".", quiet = TRUE))
 src <- "data-raw/repo_tables/re3data.csv"
 out <- "inst/extdata/repo_registry.tsv"
@@ -141,6 +143,17 @@ names_of <- function(i) {
   unique(nm[(ok_multi | ok_abbr) & !nm %in% not_names])
 }
 nm <- vapply(seq_len(nrow(d)), \(i) paste(names_of(i), collapse = "|"), character(1))
+# names that papers use but re3data does not give, or that the rules above
+# leave out, by re3data id (#857): most papers name the Protein Data Bank by
+# that name or "PDB" (three letters), and re3data gives neither as such; the
+# Worldwide Protein Data Bank is the joint archive of its members
+extra_names <- c(r3d100011104 = "Protein Data Bank|PDB")
+for (id in names(extra_names)) {
+  i <- match(id, d$id)
+  if (is.na(i)) { message("not in the table, so not given its extra names: ", id); next }
+  nm[i] <- paste(unique(c(strsplit(nm[i], "|", fixed = TRUE)[[1]], strsplit(extra_names[[id]], "|", fixed = TRUE)[[1]])),
+                 collapse = "|")
+}
 # a name two repositories share counts for neither
 all_nm <- unlist(strsplit(nm, "|", fixed = TRUE))
 shared <- unique(all_nm[duplicated(tolower(all_nm))])

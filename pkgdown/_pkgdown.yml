@@ -75,7 +75,11 @@ reference:
   - '`test_paper`'
   - '`paper_id`'
   - '`paper_write`'
+  - '`write_bibr_jsonl`'
+  - '`read_bibr_corpus`'
+  - '`list_bibr_corpus`'
   - '`paper_validate`'
+  - '`extraction_quality`'
 - title: Paper Database Corpora
   desc: ~
   contents:
@@ -90,6 +94,12 @@ reference:
   - '`text_expand`'
   - '`paper_table`'
   - '`ref_table`'
+- title: Scienceverse Database
+  desc: ~
+  contents:
+  - '`scienceverse_search`'
+  - '`scienceverse_table`'
+  - '`scienceverse_sql`'
 - title: Module Functions
   desc: ~
   contents:
@@ -159,6 +169,10 @@ reference:
   desc: ~
   contents:
   - '`add_bib_match`'
+  - '`paper_to_bibtex`'
+  - '`paper_to_ris`'
+  - '`paper_to_csl_json`'
+  - '`export_references`'
   - '`crossref_doi`'
   - '`crossref_query`'
   - '`datacite_doi`'
@@ -176,6 +190,9 @@ reference:
   - '`retractionwatch`'
   - '`rw_date`'
   - '`rw_update`'
+  - '`pps_tortured`'
+  - '`pps_date`'
+  - '`pps_update`'
 - title: OSF Functions
   desc: ~
   contents:

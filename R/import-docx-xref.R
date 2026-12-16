@@ -102,10 +102,113 @@
   out <- character(0)
   pos <- 1L
   for (k in seq_len(nrow(found))) {
-    out <- c(out, substr(text, pos, found$start[k] - 1L),
-             sprintf("<xref ref-type=\"bibr\" rid=\"%s\">%s</xref>", found$rids[k],
-                     substr(text, found$start[k], found$end[k])))
+    wrapped <- .docx_xref_wrap(text, found$start[k], found$end[k], found$rids[k])
+    if (is.null(wrapped)) next
+    out <- c(out, substr(text, pos, found$start[k] - 1L), wrapped)
     pos <- found$end[k] + 1L
   }
   paste0(paste(out, collapse = ""), substr(text, pos, nchar(text)))
+}
+
+#' Wrap one citation of a text with inline markup in a cross-reference
+#'
+#' A citation found by its characters can begin or end inside bold or
+#' italic text or a link ("<bold>Scale (</bold>Name, 2010)", or a
+#' Paperpile link that holds only part of the citation): wrapped as it is,
+#' the cross-reference and that element cross, and the paper's XML cannot
+#' be read at all (six of 270 Word preprints). A closing tag at the start
+#' of the citation, or an opening tag at its end, is left outside it; an
+#' element that still crosses it is closed at its edge and opened again on
+#' the other side, so no text, formatting or link is lost.
+#' @param text a paragraph's text with JATS inline markup
+#' @param start,end the citation's first and last character in `text`
+#' @param rids the references it cites ("r1 r3")
+#' @returns the citation as `<xref>` markup, to take the place of
+#'   `substr(text, start, end)`; NULL when it starts or ends inside a tag
+#'   (an address with brackets in it) or its markup cannot be put right
+#' @noRd
+.docx_xref_wrap <- function(text, start, end, rids) {
+  inside_tag <- function(upto) {
+    s <- substr(text, 1L, upto)
+    lt <- regexpr("<[^>]*$", s)
+    lt > 0
+  }
+  if (inside_tag(start - 1L) || inside_tag(end)) return(NULL)
+  tag_re <- "<(/?)([A-Za-z][-A-Za-z0-9:]*)(?:\\s[^>]*)?(/?)>"
+  # each tag's whole text, name, and whether it opens, closes or stands alone
+  tags_of <- function(s) {
+    m <- gregexpr(tag_re, s, perl = TRUE)[[1]]
+    if (m[1] == -1) return(data.frame(tag = character(0), name = character(0), kind = character(0)))
+    tag <- regmatches(s, list(m))[[1]]
+    name <- sub(tag_re, "\\2", tag, perl = TRUE)
+    kind <- ifelse(startsWith(tag, "</"), "close", ifelse(endsWith(tag, "/>"), "empty", "open"))
+    data.frame(tag = tag, name = name, kind = kind)
+  }
+  # a closing tag at the start, or an opening tag at the end, is left out
+  span <- substr(text, start, end)
+  lead_out <- trail_out <- ""
+  repeat {
+    lead <- regmatches(span, regexpr("^</[^>]+>", span))
+    trail <- regmatches(span, regexpr("<[A-Za-z][^>]*[^/]>$|<[A-Za-z]>$", span))
+    if (!length(lead) && !length(trail)) break
+    if (length(lead)) {
+      start <- start + nchar(lead)
+      lead_out <- paste0(lead_out, lead)
+      span <- substr(span, nchar(lead) + 1L, nchar(span))
+    }
+    if (length(trail)) {
+      end <- end - nchar(trail)
+      trail_out <- paste0(trail, trail_out)
+      span <- substr(span, 1L, nchar(span) - nchar(trail))
+    }
+  }
+  if (!nzchar(trimws(gsub("<[^>]*>", "", span)))) return(NULL)
+  # the elements the citation closes (opened before it) and leaves open
+  closes <- character(0)
+  stack <- data.frame(tag = character(0), name = character(0))
+  tg <- tags_of(span)
+  for (i in seq_len(nrow(tg))) {
+    if (tg$kind[i] == "open") {
+      stack <- rbind(stack, tg[i, c("tag", "name")])
+    } else if (tg$kind[i] == "close") {
+      if (nrow(stack) && stack$name[nrow(stack)] == tg$name[i]) {
+        stack <- stack[-nrow(stack), , drop = FALSE]
+      } else if (nrow(stack)) {
+        return(NULL)
+      } else {
+        closes <- c(closes, tg$name[i])
+      }
+    }
+  }
+  # the elements open where the citation starts, innermost last
+  before <- data.frame(tag = character(0), name = character(0))
+  pre <- tags_of(substr(text, 1L, start - 1L))
+  for (i in seq_len(nrow(pre))) {
+    if (pre$kind[i] == "open") {
+      before <- rbind(before, pre[i, c("tag", "name")])
+    } else if (pre$kind[i] == "close" && nrow(before) && before$name[nrow(before)] == pre$name[i]) {
+      before <- before[-nrow(before), , drop = FALSE]
+    }
+  }
+  reopen <- character(0)
+  if (length(closes)) {
+    n_before <- nrow(before)
+    if (length(closes) > n_before) return(NULL)
+    outer <- before[seq(n_before, n_before - length(closes) + 1L), , drop = FALSE]
+    if (!identical(outer$name, closes)) return(NULL)
+    # closed before the cross-reference, opened again inside it
+    reopen <- rev(outer$tag)
+  }
+  close_tags <- function(names) paste(sprintf("</%s>", names), collapse = "")
+  paste0(
+    lead_out,
+    close_tags(closes),
+    sprintf("<xref ref-type=\"bibr\" rid=\"%s\">", rids),
+    paste(reopen, collapse = ""),
+    span,
+    close_tags(rev(stack$name)),
+    "</xref>",
+    paste(stack$tag, collapse = ""),
+    trail_out
+  )
 }

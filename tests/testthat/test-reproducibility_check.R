@@ -1341,7 +1341,14 @@ test_that(".repro_recorded_plan keeps only the packages the scripts load", {
     looked_up <<- date
     structure(stats::setNames(rep("1.0.0", length(pkgs)), pkgs), failed = FALSE)
   })
+  # the copy of CRAN to install from, found from the recorded versions (#652)
+  asked <- NULL
+  local_mocked_bindings(.repro_snapshot_date = function(versions) { asked <<- versions; "2021-03-04" })
   p <- .repro_recorded_plan(deps, vp)
+  expect_equal(p$snapshot_date, "2021-03-04")
+  expect_equal(asked[["dplyr"]], "1.1.3")
+  expect_false("papaja" %in% names(asked))   # from GitHub, not CRAN
+  expect_true(is.na(.repro_recorded_plan(deps, vp, use_dates = FALSE)$snapshot_date))
   d <- p$deps
   # no base package, no package manager, nothing that is only listed
   expect_setequal(d$package, c("dplyr", "lme4", "papaja", "limma", "praise"))
@@ -1366,6 +1373,7 @@ test_that(".repro_recorded_plan returns NULL when nothing records a loaded packa
   none <- function(pkg) list(
     renv_packages = data.frame(file_name = "renv.lock", package = pkg, version = "1.0", source = "Repository"),
     session_packages = NULL, pin_dates = NULL)
+  local_mocked_bindings(.repro_snapshot_date = function(versions) NA_character_)
   expect_null(.repro_recorded_plan(deps, none("other")))
   expect_null(.repro_recorded_plan(deps, none("groundhog")))
   expect_null(.repro_recorded_plan(deps, NULL))
@@ -1384,6 +1392,53 @@ test_that(".repro_recorded_plan warns when a date's versions cannot be looked up
   expect_null(p)
   expect_silent(p <- .repro_recorded_plan(deps, vp, use_dates = FALSE))
   expect_null(p)
+})
+
+test_that(".repro_snapshot_date finds the copy of CRAN that holds every recorded version (#652)", {
+  versions <- c(jsonlite = "2.0.0", ggplot2 = "4.0.1", mypkg = "0.1")   # mypkg never on CRAN
+  local_mocked_bindings(.repro_cran_published = function(v)
+    stats::setNames(as.Date(c("2025-10-01", "2025-11-14", NA)), names(v)))
+  asked <- character(0)
+  local_mocked_bindings(.repro_date_versions = function(pkgs, date) {
+    asked <<- c(asked, date)
+    # ggplot2 4.0.1 appears in the copy of 2025-11-18 only
+    structure(stats::setNames(c("2.0.0", if (date >= "2025-11-18") "4.0.1" else "4.0.0")[seq_along(pkgs)], pkgs), failed = FALSE)
+  })
+  expect_equal(.repro_snapshot_date(versions), "2025-11-18")
+  expect_equal(asked, c("2025-11-17", "2025-11-18"))
+  expect_false("mypkg" %in% names(asked))
+  # no publication date at all, or no copy readable: no snapshot
+  local_mocked_bindings(.repro_cran_published = function(v) rep(as.Date(NA), length(v)))
+  expect_true(is.na(.repro_snapshot_date(versions)))
+  expect_true(is.na(.repro_snapshot_date(c(a = NA_character_))))
+  local_mocked_bindings(.repro_cran_published = function(v) stats::setNames(rep(as.Date("2025-10-01"), length(v)), names(v)),
+                        .repro_date_versions = function(pkgs, date) structure(rep(NA_character_, length(pkgs)), failed = TRUE))
+  expect_true(is.na(.repro_snapshot_date(versions)))
+  # never later than yesterday
+  local_mocked_bindings(.repro_cran_published = function(v) stats::setNames(rep(Sys.Date(), length(v)), names(v)),
+                        .repro_date_versions = function(pkgs, date) structure(stats::setNames(rep("9.9", length(pkgs)), pkgs), failed = FALSE))
+  expect_equal(.repro_snapshot_date(versions), format(Sys.Date() - 1))
+
+  # the install scripts then take their packages from that copy
+  lines <- .repro_repos_lines("2025-11-18")
+  expect_no_error(parse(text = lines))
+  expect_true(any(grepl("packagemanager.posit.co/cran/__linux__/\", codename, \"/\", snapshot", lines, fixed = TRUE)))
+  expect_true(any(grepl('snapshot <- "2025-11-18"', lines, fixed = TRUE)))
+  expect_false(any(grepl("snapshot <- ", .repro_repos_lines(NULL), fixed = TRUE)))
+  expect_false(any(grepl("snapshot <- ", .repro_repos_lines(NA_character_), fixed = TRUE)))
+  # on this computer (no Ubuntu /etc/os-release) the copy without a release
+  repos <- withr::with_options(list(repos = c(CRAN = "@CRAN@")), { eval(parse(text = lines)); getOption("repos") })
+  expect_true(grepl("packagemanager.posit.co/cran/(__linux__/[a-z]+/)?2025-11-18$", unname(repos[["CRAN"]])))
+  expect_true(any(grepl("packagemanager.posit.co", .repro_load_check_lines("/rlib", "a", "a", "/sandbox/r.rds", "2025-11-18"), fixed = TRUE)))
+})
+
+test_that(".repro_cran_published reads when a version was published", {
+  skip_if_offline()
+  skip_on_cran()
+  d <- .repro_cran_published(c(R6 = "2.5.0", jsonlite = "1.7.2", notapackage = "1.0", R6 = "0.0.0.1"))
+  # an archived version, a version of the past, never on CRAN, never that version
+  expect_equal(unname(format(d[1:2], "%Y")), c("2020", "2020"))
+  expect_true(all(is.na(d[3:4])))
 })
 
 test_that("the warning and report state that the R version is not changed", {
@@ -1423,6 +1478,23 @@ test_that("the warning and report state that the R version is not changed", {
   expect_match(rep_txt, "also load c", fixed = TRUE)
   expect_match(rep_txt, "The R version is not changed", fixed = TRUE)
   expect_match(.repro_recorded_summary(recorded, results), "1 of the 3 packages", fixed = TRUE)
+  # without a copy of CRAN the unlisted package got the current version, and
+  # nothing is said of a copy; with one, both say the date (#652)
+  expect_match(rep_txt, "got the current version", fixed = TRUE)
+  expect_false(grepl("as it was on", rep_txt, fixed = TRUE))
+  with_snapshot <- c(recorded, list(snapshot_date = "2025-11-18"))
+  snap_txt <- paste(.repro_recorded_report(with_snapshot, results, vp, "process"), collapse = "\n")
+  expect_match(snap_txt, "as it was on 2025-11-18", fixed = TRUE)
+  expect_match(snap_txt, "got the version of 2025-11-18", fixed = TRUE)
+  # two recorded versions that do not build on this R: the recorded R version is suggested, in Docker only
+  no_build <- results
+  no_build$version_note[1:2] <- "the recorded version does not build on R 4.6.1: error: 'Rf_allocSExp' was not declared"
+  no_build$version_installed[1] <- "1.5"
+  expect_match(paste(.repro_recorded_report(recorded, no_build, vp, "docker"), collapse = "\n"),
+               "docker_use_declared_version = TRUE", fixed = TRUE)
+  expect_false(grepl("docker_use_declared_version", paste(.repro_recorded_report(recorded, no_build, vp, "process"), collapse = "\n"), fixed = TRUE))
+  expect_false(grepl("docker_use_declared_version", paste(.repro_recorded_report(recorded, no_build, vp, "docker", TRUE), collapse = "\n"), fixed = TRUE))
+  expect_false(grepl("docker_use_declared_version", paste(.repro_recorded_report(recorded, results, vp, "docker"), collapse = "\n"), fixed = TRUE))
   expect_match(.repro_recorded_summary(recorded, results), "did not change the R version", fixed = TRUE)
   # a Docker run with the declared version used the recorded R version (#649)
   s <- .repro_recorded_summary(recorded, results, vp, "docker", TRUE)
@@ -1685,6 +1757,7 @@ test_that("repro_write_scripts replaces package-manager calls only when asked", 
 
 test_that("repro_install_deps_docker passes the versions to its script and reports them", {
   skip_if_not_installed("processx")
+  withr::local_options(metacheck.docker_lib_volume = FALSE)
   captured <- NULL
   local_mocked_bindings(.repro_docker_run_install = function(command, args, timeout, out_file, status_file,
                                                              install_deps, versions) {
@@ -1705,17 +1778,62 @@ test_that("repro_install_deps_docker passes the versions to its script and repor
   expect_true(any(grepl("/sandbox/.install_status", captured, fixed = TRUE)))
   # a bare image has no remotes, and before R 4.0 data.frame() makes factors
   expect_true(any(grepl('install.packages("remotes", lib = lib', captured, fixed = TRUE)))
-  expect_true(any(grepl("version_note = note, via_archive = FALSE, stringsAsFactors = FALSE", captured, fixed = TRUE)))
+  expect_true(any(grepl('elsewhere = "not tried", stringsAsFactors = FALSE', captured, fixed = TRUE)))
   # the row the script reached, and one it did not
   expect_equal(out$package, c("a", "b"))
   expect_equal(out$installed, c(TRUE, FALSE))
   expect_equal(out$version_recorded, c("1.0", NA))
   expect_equal(out$version_installed, c("1.0", NA))
   expect_equal(out$version_note, c("", ""))
+  # the recorded version is taken from the repository when it has it, else
+  # built; a build that only warned gives its reason (#652)
+  expect_true(any(grepl("repo_versions[[pkg]], ver", captured, fixed = TRUE)))
+  expect_true(any(grepl("the recorded version does not build on R", captured, fixed = TRUE)))
+  expect_false(any(grepl("packagemanager.posit.co/cran/__linux__", captured, fixed = TRUE)))
+  # with a copy of CRAN of one date, the script installs from it (#652)
+  out <- repro_install_deps_docker(deps, withr::local_tempdir(), image = "x", snapshot_date = "2025-11-18")
+  expect_no_error(parse(text = captured))
+  expect_true(any(grepl('snapshot <- "2025-11-18"', captured, fixed = TRUE)))
+  expect_true(any(grepl("packagemanager.posit.co/cran/__linux__", captured, fixed = TRUE)))
   # without a version column, as before
   out <- repro_install_deps_docker(deps[c("package", "source", "ref")], withr::local_tempdir(), image = "x")
   expect_true('.repro_docker_vers <- c(NA_character_, NA_character_)' %in% captured)
   expect_true(all(is.na(out$version_recorded)))
+})
+
+test_that("a CRAN package the second pass did not reach says so when the install was cut short (#617)", {
+  tbl <- data.frame(package = c("Smisc", "jnsa9", "sp", "fine", "far", "later"), source = c(rep("cran", 5), "github"),
+                    installed = c(FALSE, FALSE, FALSE, TRUE, FALSE, FALSE),
+                    message = c("package 'Smisc' is not available for this version of R",
+                                "package 'jnsa9' is not available; found nowhere else: not on Bioconductor",
+                                "compilation failed", "", "package 'far' is not available", "cannot open URL"),
+                    elsewhere = c("not tried", "round 2", "not tried", "not tried", "round 1", "not tried"))
+  # the run ended at the time limit: the untried row and the cut-off row say so
+  out <- .repro_elsewhere_not_reached(tbl, list(status = NA_integer_, timeout = TRUE), 300)
+  expect_false("elsewhere" %in% names(out))
+  expect_match(out$message[1], "is not available for this version of R; not tried on Bioconductor, in the CRAN Archive or elsewhere: the install's time limit of 300 s was reached first", fixed = TRUE)
+  expect_match(out$message[5], "; the search on Bioconductor, in the CRAN Archive and elsewhere was cut off: the install's time limit of 300 s", fixed = TRUE)
+  # a row that already says what was tried, one that failed to compile, an
+  # installed one and a GitHub one are left alone
+  expect_equal(out$message[c(2, 3, 4, 6)], tbl$message[c(2, 3, 4, 6)])
+  # still filed as not available on CRAN
+  expect_equal(.repro_classify_install_message(out$message[1]), .repro_classify_install_message(tbl$message[1]))
+  # the install ran to the end: nothing is appended, the column goes
+  done <- .repro_elsewhere_not_reached(tbl, list(status = 0L, timeout = FALSE), 300)
+  expect_equal(done$message, tbl$message)
+  expect_false("elsewhere" %in% names(done))
+  # a container that did not start, or stopped with an error
+  expect_match(.repro_elsewhere_not_reached(tbl, NULL, 300)$message[1], "the install could not be started", fixed = TRUE)
+  expect_match(.repro_elsewhere_not_reached(tbl, list(status = 137L, timeout = FALSE), 300)$message[1],
+               "the install stopped first (status 137)", fixed = TRUE)
+  # a table without the column (an install run another way, as under SURF's guard) is left as it is
+  no_col <- tbl[names(tbl) != "elsewhere"]
+  expect_equal(.repro_elsewhere_not_reached(no_col, list(status = NA_integer_, timeout = TRUE), 300), no_col)
+  # a padded row (not reached at all) has no column value and keeps its message
+  padded <- rbind(tbl[1, ], data.frame(package = "zz", source = "cran", installed = FALSE,
+                                       message = "docker install timed out after 300s", elsewhere = NA))
+  expect_equal(.repro_elsewhere_not_reached(padded, list(status = NA_integer_, timeout = TRUE), 300)$message[2],
+               "docker install timed out after 300s")
 })
 
 test_that(".repro_docker_resource_args always keeps R from writing a crash file", {
@@ -1808,8 +1926,56 @@ test_that("the load check script parses and runs from R 3.6", {
   lines <- .repro_load_check_lines("/rlib", c("a", "b"), "a", "/sandbox/results.rds")
   expect_no_error(parse(text = lines))
   # data.frame() makes factors before R 4.0
-  expect_equal(sum(grepl("stringsAsFactors = FALSE", lines, fixed = TRUE)), 2)
+  expect_equal(sum(grepl("stringsAsFactors = FALSE", lines, fixed = TRUE)), 4)
   expect_false(any(grepl("deparse1|\\|>", lines)))
+  # the requirements stage runs before the load repairs, with a copy of .repro_unmet_requirements()
+  expect_true(any(grepl("^unmet_requirements <- function", lines)))
+  expect_lt(grep("try(fix_requirements(), silent = TRUE)", lines, fixed = TRUE), grep("for (p in pkgs) repair(p)", lines, fixed = TRUE))
+})
+
+test_that("unmet requirements between installed packages are found, moved and reported (#652)", {
+  lib <- withr::local_tempdir()
+  desc <- function(pkg, version, imports = NULL, depends = NULL) {
+    dir.create(file.path(lib, pkg, "Meta"), recursive = TRUE, showWarnings = FALSE)
+    writeLines(c(paste("Package:", pkg), paste("Version:", version), "Title: t", "Description: d",
+                 "License: MIT", if (!is.null(imports)) paste("Imports:", imports),
+                 if (!is.null(depends)) paste("Depends:", depends)), file.path(lib, pkg, "DESCRIPTION"))
+    saveRDS(list(), file.path(lib, pkg, "Meta", "package.rds"))
+  }
+  desc("xfun", "0.52")
+  desc("knitr", "1.50", imports = "xfun (>= 0.54), evaluate (>= 0.15),\n    highr")
+  desc("evaluate", "1.0.0")
+  desc("rmarkdown", "2.29", depends = "R (>= 3.5)", imports = "knitr (>= 1.43), xfun (>= 0.36)")
+  unmet <- .repro_unmet_requirements(lib)
+  expect_equal(unmet$package, "knitr")
+  expect_equal(unmet$needs, "xfun")
+  expect_equal(unmet$required, "0.54")
+  expect_equal(unmet$has, "0.52")
+  desc("xfun", "0.54")
+  expect_null(.repro_unmet_requirements(lib))
+
+  # what the check found goes into the install results and the report
+  ir <- data.frame(package = c("xfun", "knitr"), source = "cran", installed = TRUE, message = "",
+                   version_recorded = c("0.52", NA), version_installed = c("0.52", "1.50"), version_note = "")
+  found <- list(set_aside = NULL, not_loading = NULL,
+                replaced = data.frame(package = "knitr", from = "1.50", to = "1.46", needs = "xfun", has = "0.52"),
+                unmet = data.frame(package = "rmarkdown", needs = "xfun", required = "0.53", has = "0.52"))
+  out <- .repro_load_check_apply(ir, found)
+  expect_equal(out$version_installed[2], "1.46")
+  expect_match(out$version_note[2], "moved from 1.50 to 1.46, the newest version that accepts the recorded xfun 0.52", fixed = TRUE)
+  expect_equal(attr(out, "requirements")$unmet$package, "rmarkdown")
+  recorded <- list(deps = data.frame(package = c("xfun", "knitr"), source = "cran", ref = NA_character_, base = FALSE,
+                                     version = c("0.52", NA), recorded_from = "renv.lock"),
+                   kept_with_r = data.frame(package = character(0), version = character(0)), dates = character(0),
+                   date_failed = FALSE, snapshot_date = NA_character_, requirements = attr(out, "requirements"))
+  vp <- list(r_versions = "4.3.1", renv_packages = data.frame(file_name = "renv.lock", package = "xfun", version = "0.52", source = "Repository"),
+             session_packages = NULL, pin_dates = NULL)
+  txt <- paste(.repro_recorded_report(recorded, out, vp, "process"), collapse = "\n")
+  expect_match(txt, "an unlisted package was moved to an older version: knitr from 1.50 to 1.46 (it needs xfun newer than the recorded 0.52)", fixed = TRUE)
+  expect_match(txt, "A requirement was not met: rmarkdown needs xfun >= 0.53, but the recorded xfun is 0.52", fixed = TRUE)
+  # a script that stops on such a version counts as a package problem, not an error in the code
+  expect_equal(.repro_failure_reason("errored", "Error: namespace 'xfun' 0.52 is already loaded, but >= 0.54 is required"), "package")
+  expect_equal(.repro_failure_reason("errored", "namespace 'scales' 1.2.1 is being loaded, but >= 1.4.0 is required"), "package")
 })
 
 test_that(".repro_docker_uid runs the containers as the user running R on Linux", {
@@ -2514,7 +2680,7 @@ test_that("the package layout runs code that reads folders and imports its own m
   w("code/other.py", "print(open('C:/Users/author/project/raw_data/notes.txt').read())")
 
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = pkg,
-                                    local_only = TRUE, execute = TRUE))
+                                    local_only = TRUE, execute = TRUE, sandbox = "process"))
   oc <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(oc[["main.py"]], "ran_ok")
   expect_equal(oc[["other.py"]], "ran_ok")      # absolute path rewritten
@@ -2630,7 +2796,7 @@ test_that("reproducibility_check searches only the first lines of long output (#
   writeLines("for (i in 1:5000) cat('row', i, 'value', i / 7, '\\n')",
              file.path(pkg, "chatty.R"))
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = pkg,
-                                    local_only = TRUE, execute = TRUE))
+                                    local_only = TRUE, execute = TRUE, sandbox = "process"))
   expect_equal(mo$run_results$outcome, "ran_ok")
   report <- paste(unlist(mo$report), collapse = "\n")
   # 5,000 lines and the echoed command
@@ -2653,7 +2819,7 @@ test_that("the package layout runs scripts that write next to themselves (#523)"
              file.path(pkg, "Study 2", "2_analyse.R"))
 
   mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = pkg,
-                                    local_only = TRUE, execute = TRUE))
+                                    local_only = TRUE, execute = TRUE, sandbox = "process"))
   oc <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
   expect_equal(oc[["1_clean.R"]], "ran_ok")
   expect_equal(oc[["2_analyse.R"]], "ran_ok")
@@ -2671,7 +2837,7 @@ test_that("repro_write_scripts leaves writes in place in the package layout", {
   expect_match(txt[2], "output/", fixed = TRUE)
 })
 
-test_that("repro_materialize_layout makes the copy writable", {
+test_that("repro_materialize_layout makes the copy owner-writable without world-write (D135)", {
   skip_on_os("windows")   # file modes
   d <- withr::local_tempdir()
   writeLines("x", file.path(d, "a.csv"))
@@ -2680,7 +2846,7 @@ test_that("repro_materialize_layout makes the copy writable", {
                              file_location = file.path(d, "a.csv"))
   root <- withr::local_tempdir()
   repro_materialize_layout(.repro_package_plan(structure_df), structure_df, root)
-  expect_equal(as.character(file.mode(file.path(root, "raw_data/a.csv"))), "666")
+  expect_equal(as.character(file.mode(file.path(root, "raw_data/a.csv"))), "644")
 })
 
 test_that(".repro_py_manifest_pins reads only pyproject.toml's dependencies (U236)", {
@@ -3584,6 +3750,17 @@ test_that(".repro_assigned_names finds text assigned to a variable (#568)", {
   expect_length(.repro_assigned_names("x <- ("), 0)
   expect_equal(.repro_assigned_names(c('f = "d.csv"', 'g = "e.csv"  # note', 'pd.read_csv("z.csv")',
                                        'h = x + "w.csv"'), "Python"), c("d.csv", "e.csv"))
+})
+
+test_that("text that parse() turns into bytes that are not UTF-8 does not stop the path checks (medrxiv_metacheck#14)", {
+  # the pattern for control characters in malariafwd's R/params.R
+  code <- c('p <- "[\\001-\\037\\177]|\\302[\\200-\\237]"', 'f <- "d.csv"',
+            'g <- paste0(x, "\\302[\\200-\\237]")', 'h <- paste0(x, "site.csv")')
+  expect_equal(.repro_assigned_names(code), "d.csv")
+  expect_equal(.repro_built_names(code), "site.csv")
+  plan <- data.frame(file_name = "d.csv", current_path = "d.csv", target_path = "data/d.csv")
+  expect_no_error(rw <- repro_rewrite_paths(code, "R/params.R", plan))
+  expect_equal(rw$target, "data/d.csv")
 })
 
 test_that("repro_rewrite_paths follows a name in a variable and the folders in a path (#568)", {
@@ -4531,6 +4708,15 @@ test_that(".repro_install_error_lines finds why a package did not install (#568)
   expect_equal(.repro_install_error_lines(txt, "DESeq2"), "ERROR: dependency 'XVector' is not available for package 'DESeq2'")
   expect_match(.repro_install_error_lines(txt, "ellipsenm"), "rgdal")
   expect_equal(.repro_install_error_lines(txt, "other"), "")
+  # the recorded version's build failed and the current version's then worked:
+  # the earlier section has the reason (#652)
+  two <- paste(c("* installing *source* package 'dplyr' ...",
+                 "rlang.c:12:3: error: 'Rf_allocSExp' was not declared in this scope",
+                 "ERROR: compilation failed for package 'dplyr'",
+                 "* installing *source* package 'dplyr' ...",
+                 "** testing if installed package can be loaded",
+                 "* DONE (dplyr)"), collapse = "\n")
+  expect_match(.repro_install_error_lines(two, "dplyr"), "Rf_allocSExp", fixed = TRUE)
 })
 
 test_that("Stan programs held in R code get the newer syntax, and other R text is left alone (#568)", {
@@ -4644,13 +4830,51 @@ test_that("of several different files of one name, the one in the folders the pa
                     error = "cannot open file 'output/ADMIXTURE/popmap/popmap_Cm.txt': No such file or directory")
   run_tbl <- data.frame(file_name = "plot.R", run_dir = file.path(root, "code"))
   placed <- .repro_place_from_deposit(res, run_tbl, root, before)
-  expect_equal(placed$from, "zip/output/ADMIXTURE/popmap/popmap_Cm.txt")
+  # the file, and the folder output/ the whole path lies under (see the next test)
+  expect_equal(placed$from, c("zip/output/ADMIXTURE/popmap/popmap_Cm.txt", "zip/output/"))
   expect_equal(readLines(file.path(root, "code/output/ADMIXTURE/popmap/popmap_Cm.txt")), "A")
+  expect_equal(readLines(file.path(root, "code/output/RAxML/popmap_Cm.txt")), "B")
+  unlink(file.path(root, "code/output"), recursive = TRUE)
   # only the file name in common with both: no choice
   res$error <- "cannot open file 'other/popmap_Cm.txt': No such file or directory"
   expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)
   expect_equal(.repro_path_tail_match("output/RAxML/popmap_HC.txt",
                                       c("x/output/RAxML/popmap_HC.txt", "y/popmap_HC.txt")), c(3L, 1L))
+})
+
+test_that("a path the deposit holds whole under one folder brings its top folder along (#590)", {
+  root <- withr::local_tempdir()
+  for (i in 1:3) dir.create(file.path(root, "zip/Data", paste0("net", i)), recursive = TRUE)
+  for (i in 1:3) writeLines(paste0("net", i), file.path(root, "zip/Data", paste0("net", i), "M_inc.csv"))
+  writeLines("x", file.path(root, "zip/Data/readme.txt"))
+  dir.create(file.path(root, "zip/code"))
+  before <- .repro_sandbox_names(root)
+  res <- data.frame(file_name = "loop.R", outcome = "errored", stderr = "",
+                    error = "cannot open file 'Data/net1/M_inc.csv': No such file or directory")
+  run_tbl <- data.frame(file_name = "loop.R", run_dir = file.path(root, "zip/code"))
+  # the file the script asked for, and the whole folder Data beside the script
+  placed <- .repro_place_from_deposit(res, run_tbl, root, before)
+  expect_equal(placed$from, c("zip/Data/net1/M_inc.csv", "zip/Data/"))
+  expect_equal(placed$to, c("zip/code/Data/net1/M_inc.csv", "zip/code/Data/"))
+  expect_equal(placed$file, c("M_inc.csv", "Data/"))
+  expect_equal(readLines(file.path(root, "zip/code/Data/net2/M_inc.csv")), "net2")
+  expect_true(file.exists(file.path(root, "zip/code/Data/readme.txt")))
+  txt <- .repro_placed_text(placed)
+  expect_match(txt, "the folder `zip/Data/` to `zip/code/Data/`", fixed = TRUE)
+  expect_match(txt, "copied it there", fixed = TRUE)
+  # nothing left to copy the second time
+  expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)
+  # over the cap, or only the file name in common: the file alone
+  unlink(file.path(root, "zip/code/Data"), recursive = TRUE)
+  expect_equal(.repro_place_from_deposit(res, run_tbl, root, before, folder_cap = 3)$file, "M_inc.csv")
+  unlink(file.path(root, "zip/code/Data"), recursive = TRUE)
+  res$error <- "cannot open file 'M_inc.csv': No such file or directory"
+  expect_equal(nrow(.repro_place_from_deposit(res, run_tbl, root, before)), 0)   # three different files
+  writeLines("x", file.path(root, "zip/only.csv"))
+  before <- .repro_sandbox_names(root)
+  res$error <- "cannot open file 'input/only.csv': No such file or directory"
+  one <- .repro_place_from_deposit(res, run_tbl, root, before)
+  expect_equal(one$to, "zip/code/input/only.csv")
 })
 
 test_that("the files sf and terra could not open are read from their errors (#575, item 2)", {
@@ -4965,6 +5189,11 @@ test_that("why a script stopped: files, packages, programs, settings and argumen
   # a program our run does not have
   expect_equal(r("Error in find_chrome() : Cannot find Chromium or Google Chrome"), "environment")
   expect_equal(.repro_missing_program("Error: python3 is required when rerun_text_analysis is TRUE."), "Python")
+  # reticulate in an image without Python (#589)
+  expect_equal(.repro_missing_program(c("Error: uv bootstrap failed",
+                                        "Error: Installation of Python not found, Python bindings not loaded.")),
+               c("Python", "Python"))
+  expect_equal(r("Error: uv bootstrap failed"), "environment")
   # a setting a deposit cannot hold
   expect_equal(r("LEVELS_DB is not set. Set it to the path of the study DuckDB database"), "settings")
   expect_equal(r("ValueError: ANTHROPIC_API_KEY environment variable is required"), "settings")
@@ -5114,9 +5343,10 @@ test_that("the per-paper counts and the table by repository count the same scrip
   expect_equal(.repro_run_counts(tb)$repro_scripts_n, 3)
   out <- paste(.repro_by_repository(tb), collapse = "\n")
   # repository a: 2 scripts, 1 ran to the end; repository b: 1 script, 1 ran
-  out <- gsub("[[:space:]]", "", out)
-  expect_match(out, "Scripts=2:1", fixed = TRUE)
-  expect_match(out, '"Rantotheend"=c(1L,1L)', fixed = TRUE)
+  tbl <- .report_extract_tables(out)[[1]]
+  expect_equal(tbl$Repository, c("a", "b"))
+  expect_equal(tbl$Scripts, c("2", "1"))
+  expect_equal(tbl[["Ran to the end"]], c("1", "1"))
 })
 
 test_that("repro_install_deps_py notes a pinned version it replaced (P2-16)", {
@@ -5198,4 +5428,145 @@ test_that("repro_write_scripts keeps a write to ../ inside the package and lists
   # a write at the top of a package is judged from there
   out <- repro_write_scripts(code, rw, NULL, root, writes_in_place = TRUE)
   expect_match(readLines(file.path(root, "clean.R"))[2], 'write.csv(d, "output/clean.csv"', fixed = TRUE)
+})
+
+test_that(".repro_sysreqs names the Ubuntu packages tesseract needs (#652, point 2)", {
+  skip_on_cran()
+  skip_if_offline("packagemanager.posit.co")
+  debs <- .repro_sysreqs(c("tesseract", "not a name"))
+  skip_if(is.null(debs), "Posit's list could not be read")
+  expect_true(all(c("libtesseract-dev", "tesseract-ocr-eng", "libleptonica-dev") %in% debs))
+  # the dependencies' needs come along (tesseract imports curl and pdftools)
+  expect_true("libcurl4-openssl-dev" %in% debs)
+  expect_equal(.repro_sysreqs(character(0)), character(0))
+  expect_equal(.repro_sysreqs(c(NA, "not a name")), character(0))
+})
+
+test_that(".repro_sysreqs leaves out a name Posit's list does not know, and keeps the rest (#589)", {
+  # the list refuses a whole request with one name it does not know
+  known <- list(git2r = c("libgit2-dev", "libssl-dev"), jqr = "libjq-dev", dplyr = character(0))
+  asked <- character(0)
+  local_mocked_bindings(.repro_sysreqs_fetch = function(url) {
+    asked <<- c(asked, url)
+    names <- regmatches(url, gregexpr("(?<=pkgname=)[^&]+", url, perl = TRUE))[[1]]
+    if (!all(names %in% names(known))) return(list(packages = character(0), unknown = TRUE))
+    list(packages = as.character(unlist(known[names])), unknown = FALSE)
+  })
+  expect_setequal(.repro_sysreqs(c("git2r", "limma", "jqr", "dplyr")), c("libgit2-dev", "libssl-dev", "libjq-dev"))
+  expect_equal(.repro_sysreqs("limma"), character(0))
+  expect_equal(.repro_sysreqs(c("limma", "minfi")), character(0))
+  # a request the list answers is asked once
+  asked <- character(0)
+  expect_setequal(.repro_sysreqs(c("git2r", "jqr")), c("libgit2-dev", "libssl-dev", "libjq-dev"))
+  expect_length(asked, 1)
+  # the list could not be read: NULL, also when only a later half fails
+  local_mocked_bindings(.repro_sysreqs_fetch = function(url) {
+    names <- regmatches(url, gregexpr("(?<=pkgname=)[^&]+", url, perl = TRUE))[[1]]
+    if (identical(names, "jqr")) return(NULL)
+    if (!all(names %in% names(known))) return(list(packages = character(0), unknown = TRUE))
+    list(packages = as.character(unlist(known[names])), unknown = FALSE)
+  })
+  expect_null(.repro_sysreqs(c("git2r", "limma", "jqr")))
+})
+
+test_that(".repro_sysreqs reads Posit's list for a CRAN package asked with a Bioconductor one (#589)", {
+  skip_on_cran()
+  skip_if_offline("packagemanager.posit.co")
+  debs <- .repro_sysreqs(c("git2r", "limma"))
+  skip_if(is.null(debs), "Posit's list could not be read")
+  expect_true("libgit2-dev" %in% debs)
+})
+
+test_that(".repro_docker_image_with_sysreqs builds a derived image only when Ubuntu lacks a library (#652, point 2)", {
+  built <- list()
+  asked <- list()
+  ubuntu <- c(ID = "ubuntu", VERSION_ID = "24.04", VERSION_CODENAME = "noble")
+  os <- ubuntu
+  have <- c("libcurl4-openssl-dev", "libgdal-dev")
+  local_mocked_bindings(
+    .repro_sysreqs = function(pkgs, distribution, release) {
+      asked$release <<- release
+      c("libtesseract-dev", "libcurl4-openssl-dev", "tesseract-ocr-eng")
+    },
+    .repro_docker_image_lacks = function(image, debs, timeout = 120)
+      list(os = os, missing = setdiff(debs, have)),
+    .repro_docker_build = function(tag, dir, timeout = 900, log = NULL) {
+      built[[tag]] <<- readLines(file.path(dir, "Dockerfile"))
+      TRUE
+    },
+    .repro_docker_image_exists = function(tag, timeout = 30) tag %in% names(built),
+    .repro_prov_note_docker = function(kind, args, image) NULL)
+  # nothing to install: the image as it is, and nothing asked
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", character(0)), "img:1")
+  expect_null(asked$release)
+  # two libraries missing: a derived image, named after the Dockerfile
+  expect_message(tag <- .repro_docker_image_with_sysreqs("img:1", "tesseract"),
+                 "Adding 2 system libraries to the image for tesseract: libtesseract-dev, tesseract-ocr-eng")
+  expect_match(as.character(tag), "^metacheck_run_[0-9a-f]{12}$")
+  expect_equal(attr(tag, "debs"), c("libtesseract-dev", "tesseract-ocr-eng"))
+  expect_equal(asked$release, "24.04")
+  df <- built[[as.character(tag)]]
+  expect_equal(df[1], "FROM img:1")
+  expect_equal(df[2], "USER root")
+  expect_match(df[4], "^RUN apt-get update && apt-get install -y --no-install-recommends libtesseract-dev tesseract-ocr-eng && ")
+  expect_match(df[5], "^USER [0-9]+:[0-9]+$")
+  # the same needs give the same tag, and the image built earlier is used, not built again
+  expect_message(tag_again <- .repro_docker_image_with_sysreqs("img:1", "tesseract"),
+                 "Using the image built earlier with 2 system libraries added: libtesseract-dev, tesseract-ocr-eng")
+  expect_equal(as.character(tag_again), as.character(tag))
+  expect_length(built, 1)
+  # all there: the image as it is
+  have <- c(have, "libtesseract-dev", "tesseract-ocr-eng")
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", "tesseract"), "img:1")
+  have <- "libcurl4-openssl-dev"
+  # not Ubuntu: nothing asked and the image as it is
+  os <- c(ID = "debian", VERSION_ID = "12")
+  asked <- list()
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", "tesseract"), "img:1")
+  expect_null(asked$release)
+  os <- ubuntu
+  # the image cannot be asked: as it is
+  local_mocked_bindings(.repro_docker_image_lacks = function(image, debs, timeout = 120) NULL)
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", "tesseract"), "img:1")
+  # the list cannot be read: as it is
+  local_mocked_bindings(
+    .repro_docker_image_lacks = function(image, debs, timeout = 120) list(os = os, missing = setdiff(debs, have)),
+    .repro_sysreqs = function(pkgs, distribution, release) NULL)
+  expect_identical(.repro_docker_image_with_sysreqs("img:1", "tesseract"), "img:1")
+  # the build fails: as it is, with a message that quotes the build's last lines
+  local_mocked_bindings(
+    .repro_sysreqs = function(pkgs, distribution, release) "libtesseract-dev",
+    .repro_docker_build = function(tag, dir, timeout = 900, log = NULL) {
+      writeLines(c("Step 3/4 : RUN apt-get update", "E: guard: docker build is not allowed"), log)
+      FALSE
+    })
+  expect_message(expect_message(out <- .repro_docker_image_with_sysreqs("img:1", "tesseract"), "Adding 1 system library"),
+                 "could not be built (Step 3/4 : RUN apt-get update | E: guard: docker build is not allowed); the run uses img:1 as it is",
+                 fixed = TRUE)
+  expect_identical(out, "img:1")
+})
+
+test_that(".repro_docker_remove_image touches only derived images (#652, point 2)", {
+  # a name that is not a derived image's is refused before Docker is asked
+  expect_null(.repro_docker_remove_image("ghcr.io/scienceverse/metacheck_r_large:latest"))
+  # a derived image that does not exist: Docker's complaint is swallowed
+  expect_null(.repro_docker_remove_image("metacheck_run_0123456789ab"))
+})
+
+test_that("an install that fails for a missing system library is classified system_library (#652, point 2)", {
+  expect_equal(.repro_classify_install_message(
+    "ERROR: configuration failed for package 'tesseract'\nPackage 'tesseract' was not found in the pkg-config search path"),
+    "system_library")
+  expect_equal(.repro_classify_install_message("No package 'libgit2' found\nconfigure: error: ..."), "system_library")
+  expect_equal(.repro_classify_install_message(
+    "unable to load shared object '/lib/R/library/sf/libs/sf.so': libgdal.so.34: cannot open shared object file: No such file or directory"),
+    "system_library")
+  expect_equal(.repro_classify_install_message("fatal error: jq.h: No such file or directory\ncompilation terminated."),
+               "system_library")
+  expect_equal(.repro_classify_install_message("/usr/bin/ld: cannot find -lgsl: No such file or directory"), "system_library")
+  # a build that fails for another reason stays a compile failure
+  expect_equal(.repro_classify_install_message(
+    "error: 'Rf_allocSExp' was not declared in this scope\nmake: *** [foo.o] Error 1\nERROR: compilation failed for package 'foo'"),
+    "compile_failure")
+  expect_equal(.repro_classify_install_message("installation of package 'x' had non-zero exit status"), "compile_failure")
 })

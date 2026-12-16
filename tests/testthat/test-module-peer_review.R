@@ -22,8 +22,8 @@ test_that("peer_review: the report has a row per address", {
   env <- new.env(parent = asNamespace("metacheck"))
   sys.source(metacheck:::module_find("peer_review"), envir = env)
   # one document: its kind; several: counted by kind, in the order given
-  expect_equal(env$.peer_review_count("referee_report"), "Reviewer report")
-  expect_equal(env$.peer_review_count(c("referee_report", "decision_letter", "referee_report", "history", "history")),
+  expect_equal(metacheck:::.peer_review_count("referee_report"), "Reviewer report")
+  expect_equal(metacheck:::.peer_review_count(c("referee_report", "decision_letter", "referee_report", "history", "history")),
                "2 reviewer reports, 1 decision letter, 2 peer review histories")
 
   # twelve documents at one address are one row of the report

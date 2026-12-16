@@ -1007,16 +1007,17 @@ repo_archive_pack <- function(repo_dir, archive_dir, rewrap = c("content", "exac
   on.exit(unlink(attr(x, "tmp"), recursive = TRUE), add = TRUE)
   full <- x$source
   x$source <- NULL
-  x$sha256 <- NA_character_
+  # (rep(): a folder without files has no rows to give one value to)
+  x$sha256 <- rep(NA_character_, nrow(x))
   x$sha256[x$keep] <- .sha256_file(full[x$keep])
-  x$form <- NA_character_
-  x$block <- NA_integer_
-  x$offset <- NA_real_
-  x$stored_size <- NA_real_
-  x$gz_level <- NA_integer_
-  x$gz_header <- NA_character_
-  x$content_sha256 <- NA_character_
-  x$tif_compression <- NA_character_
+  x$form <- rep(NA_character_, nrow(x))
+  x$block <- rep(NA_integer_, nrow(x))
+  x$offset <- rep(NA_real_, nrow(x))
+  x$stored_size <- rep(NA_real_, nrow(x))
+  x$gz_level <- rep(NA_integer_, nrow(x))
+  x$gz_header <- rep(NA_character_, nrow(x))
+  x$content_sha256 <- rep(NA_character_, nrow(x))
+  x$tif_compression <- rep(NA_character_, nrow(x))
 
   # a file that cannot be read is reported, never left out without a word
   unreadable <- x$keep & is.na(x$sha256)
@@ -1192,8 +1193,11 @@ repo_archive_unpack <- function(archive_dir, dest_dir, verify = TRUE, quiet = FA
   if (any(bad)) stop("The list of contents has a path outside the archive: ",
                      x$path[which(bad)[1]], call. = FALSE)
   dir.create(dest_dir, showWarnings = FALSE, recursive = TRUE)
-  out <- data.frame(path = x$path, form = x$form, restored = FALSE, identical = NA,
-                    content_identical = NA, stringsAsFactors = FALSE)
+  # (rep(): an archive of a folder without files has no rows)
+  n_files <- nrow(x)
+  out <- data.frame(path = x$path, form = x$form, restored = rep(FALSE, n_files),
+                    identical = rep(NA, n_files), content_identical = rep(NA, n_files),
+                    stringsAsFactors = FALSE)
 
   for (b in sort(unique(x$block))) {
     rows <- which(x$block == b)

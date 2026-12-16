@@ -64,6 +64,41 @@ test_that("import_omv decodes Integer, Decimal and Text columns", {
   expect_equal(r$data$note, c("yes", "no", "yes"))     # strings.bin resolved
 })
 
+test_that("import_omv reads Text columns by the storage type real archives record", {
+  # Real archives give each field a `type`: a Text column stored as "integer"
+  # holds level codes that xdata.json's labels turn into text; one stored as
+  # "string" holds the BYTE OFFSET of its text in strings.bin. Both were read
+  # as positions in the string pool before (dev file 11 of the scale
+  # evaluation, 2026-12-11).
+  skip_if_not(nzchar(Sys.which("zip")), "zip utility not available")
+  d <- withr::local_tempdir()
+  meta <- list(dataSet = list(rowCount = 3L, fields = list(
+    list(name = "race", dataType = "Text", measureType = "Nominal", type = "integer"),
+    list(name = "note", dataType = "Text", measureType = "ID", type = "string"),
+    list(name = "n", dataType = "Integer", measureType = "Continuous", type = "integer"))))
+  writeLines(jsonlite::toJSON(meta, auto_unbox = TRUE), file.path(d, "metadata.json"))
+  xdata <- list(race = list(labels = list(list(0, "Asian", "Asian", FALSE),
+                                          list(1, "White", "White", FALSE))))
+  writeLines(jsonlite::toJSON(xdata, auto_unbox = TRUE), file.path(d, "xdata.json"))
+  con <- file(file.path(d, "data.bin"), "wb")
+  writeBin(c(1L, 0L, NA_integer_), con, size = 4, endian = "little")  # NA is -2147483648 on disk
+  # "yes" starts at byte 0, "no" at byte 4 (after "yes" and its NUL byte)
+  writeBin(as.integer(c(4, -1, 0)), con, size = 4, endian = "little")
+  writeBin(as.integer(c(7, 8, 9)), con, size = 4, endian = "little")
+  close(con)
+  con <- file(file.path(d, "strings.bin"), "wb")
+  writeBin(charToRaw("yes"), con); writeBin(as.raw(0), con)
+  writeBin(charToRaw("no"), con); writeBin(as.raw(0), con)
+  close(con)
+  wd <- setwd(d); on.exit(setwd(wd))
+  utils::zip("typed.omv", c("metadata.json", "xdata.json", "data.bin", "strings.bin"),
+             flags = "-q")
+  r <- import_omv(file.path(d, "typed.omv"))$data
+  expect_equal(r$race, c("White", "Asian", NA))
+  expect_equal(r$note, c("no", NA, "yes"))
+  expect_equal(r$n, c(7L, 8L, 9L), ignore_attr = TRUE)
+})
+
 test_that("import_omv attaches haven-style labels and variable label", {
   skip_if_not(nzchar(Sys.which("zip")), "zip utility not available")
   d <- withr::local_tempdir()

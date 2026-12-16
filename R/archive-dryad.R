@@ -421,9 +421,9 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
       failed <- TRUE
       break
     }
-    total <- total %||% rec$total
-    files <- c(files, rec$`_embedded`$`stash:files` %||% list())
-    next_href <- rec$`_links`$`next`$href
+    total <- total %||% .field(rec, "total")
+    files <- c(files, .field(.field(rec, "_embedded"), "stash:files", list()))
+    next_href <- .field(.field(.field(rec, "_links"), "next"), "href")
     url <- if (is.null(next_href) || !nzchar(next_href)) NULL else .dryad_abs(next_href)
   }
 

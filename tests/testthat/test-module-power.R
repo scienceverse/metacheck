@@ -541,10 +541,8 @@ test_that("power, with Ollama (structured)", {
            # native /api/chat endpoint, not structured mode's /v1/ one.
 
 
-# The module's internal helpers are not in the package namespace, so source the
-# module into an environment to reach them directly.
-.pw <- new.env()
-sys.source(metacheck:::module_find("power"), envir = .pw)
+# Module internal helpers live in the package namespace (R/mod-power.R).
+.pw <- asNamespace("metacheck")
 
 test_that("power maps free-text answers onto the known values (#475)", {
   sw <- .pw$.power_canonical(

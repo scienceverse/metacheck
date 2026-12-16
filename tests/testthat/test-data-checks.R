@@ -567,6 +567,163 @@ test_that("data_col_stats returns numeric summaries", {
   expect_equal(s2$n_missing, 1)
 })
 
+test_that("data_col_stats gives the facts about the values of every column", {
+  # text with few values: each value with its frequency, most frequent first
+  s <- data_col_stats(NULL, c("Male", "Female", "Male", NA, "Other", "Male"))
+  expect_equal(s$n, 5)
+  expect_equal(s$n_unique, 3)
+  expect_equal(s$mode, "Male")
+  expect_equal(s$mode_n, 3)
+  expect_equal(jsonlite::fromJSON(s$value_counts), list(Male = 3L, Female = 1L, Other = 1L))
+  expect_false(s$all_different)
+  expect_true(is.na(s$whole))
+
+  # numbers: in ascending order, and whole numbers are recognised
+  s <- data_col_stats(c(7, 1, 5, 5, 3, 3, 5), c(7, 1, 5, 5, 3, 3, 5))
+  expect_equal(names(jsonlite::fromJSON(s$value_counts)), c("1", "3", "5", "7"))
+  expect_true(s$whole)
+  expect_false(data_col_stats(c(1.5, 2), c(1.5, 2))$whole)
+
+  # every value equally often, and more than once
+  expect_true(data_col_stats(1:3, rep(1:3, 2))$equal_counts)
+  expect_false(data_col_stats(1:3, c(1, 1, 2, 3))$equal_counts)
+
+  # nothing is copied from an identifier, from a column in which every value
+  # differs, or from free text
+  id <- data_col_stats(NULL, c("p1", "p2", "p1"), counts = FALSE)
+  expect_true(is.na(id$mode) && is.na(id$value_counts))
+  all_diff <- data_col_stats(NULL, c("a", "b", "c"))
+  expect_true(all_diff$all_different)
+  expect_true(is.na(all_diff$mode) && is.na(all_diff$value_counts))
+  free <- data_col_stats(NULL, rep(c(strrep("word ", 12), strrep("other ", 10)), 3))
+  expect_true(is.na(free$mode) && is.na(free$value_counts))
+
+  # more than 20 distinct values: the most frequent value, no frequencies
+  many <- data_col_stats(NULL, c(letters, "a"))
+  expect_equal(many$mode, "a")
+  expect_true(is.na(many$value_counts))
+
+  # a blank value has a name, and every kind of column gives the same columns
+  expect_equal(names(jsonlite::fromJSON(data_col_stats(NULL, c("", "", "x"))$value_counts)),
+               c("(blank)", "x"))
+  rows <- rbind(data_col_stats(1:3, 1:3), data_col_stats(NULL, c(NA, NA)),
+                data_col_stats(NULL, data.frame(a = 1:2)))
+  expect_equal(nrow(rows), 3)
+})
+
+test_that("the frequencies of ordered answers follow their scale", {
+  counts <- function(x) names(jsonlite::fromJSON(data_col_stats(NULL, x)$value_counts))
+  # a frequency scale written out, with "every time" (it was not an ordered answer)
+  x <- rep(c("Sometimes", "Never", "Every time", "Sometimes"), 3)
+  expect_equal(.col_ordered_text(unique(x)), "ordered answer words")
+  expect_equal(counts(x), c("Never", "Sometimes", "Every time"))
+  expect_equal(counts(rep(c("Often", "Always", "Rarely", "Never", "Sometimes", "Often"), 2)),
+               c("Never", "Rarely", "Sometimes", "Often", "Always"))
+  # agreement by direction and strength, neutral in the middle, "don't know" after it
+  x <- rep(c("Agree", "Strongly disagree", "Neither agree nor disagree", "Strongly agree",
+             "Disagree", "Don't know", "Agree"), 2)
+  expect_equal(counts(x), c("Strongly disagree", "Disagree", "Neither agree nor disagree",
+                            "Agree", "Strongly agree", "Don't know"))
+  expect_equal(.col_ordered_rank(c("somewhat agree", "agree", "somewhat disagree", "strongly agree"),
+                                 "ordered answer words"), c(4, 5, 2, 6))
+  # a number before the answer, and quality words
+  expect_equal(counts(rep(c("3. Good", "1. Poor", "4. Excellent", "2. Fair", "3. Good"), 2)),
+               c("1. Poor", "2. Fair", "3. Good", "4. Excellent"))
+  # ranges of numbers by their first number
+  x <- rep(c("25-34", "65+", "under 18", "18-24", "35-64", "25-34"), 2)
+  expect_equal(counts(x), c("under 18", "18-24", "25-34", "35-64", "65+"))
+  # two words of one place ("rarely", "seldom"), or a word that is not on the
+  # list: no order, the most frequent first as before
+  expect_null(.col_ordered_rank(c("never", "rarely", "seldom", "always"), "ordered answer words"))
+  expect_null(.col_ordered_rank(c("never", "now and then", "always"), "ordered answer words"))
+  expect_equal(counts(rep(c("Seldom", "Never", "Rarely", "Always", "Never"), 2)),
+               c("Never", "Seldom", "Rarely", "Always"))
+  # text that is not ordered keeps the most frequent first
+  expect_equal(counts(c("red", "blue", "blue", "green")), c("blue", "red", "green"))
+})
+
+test_that("the numbers in answers give their order", {
+  expect_equal(.answer_numbers(c("2 = soms", "1 = nooit", "3 = vaak")), c(2, 1, 3))
+  # a neutral answer without a number comes after the others
+  expect_equal(.answer_numbers(c("3. Vaak", "1) Nooit", "2 - Soms", "Don't know")), c(3, 1, 2, Inf))
+  expect_equal(.answer_numbers(c("Altijd (4)", "Nooit (1)", "Soms (2)")), c(4, 1, 2))
+  # not every answer has a number, or two have the same: no order
+  expect_null(.answer_numbers(c("1 = nooit", "soms", "3 = vaak")))
+  expect_null(.answer_numbers(c("1 = nooit", "1 = soms", "3 = vaak")))
+  expect_null(.answer_numbers(c("1 = a", "2 = b")))
+  # ratings stored as text because a missing value is written out ("NA")
+  expect_equal(.answer_numbers(c("NA", "1", "5", "4", "2", "3")), c(Inf, 1, 5, 4, 2, 3))
+})
+
+test_that("cases found in real preprints are read right", {
+  counts <- function(x) names(jsonlite::fromJSON(data_col_stats(NULL, x)$value_counts))
+  # ISSNs are no ranges of numbers: ranges of a scale do not overlap
+  expect_true(is.na(.col_ordered_text(c("1932-6203", "1545-7885", "1549-1676", "1553-7358"))))
+  expect_equal(.col_ordered_text(c("0-10", "10-20", "20-30")), "ranges of numbers")
+  # "No, never" and "Not at all satisfied" have their place on the scale
+  expect_equal(counts(rep(c("Always", "Most of the time", "Some of the time", "No, never", "Always"), 2)),
+               c("No, never", "Some of the time", "Most of the time", "Always"))
+  expect_equal(counts(rep(c("Satisfied", "Extremely Satisfied", "Somewhat satisfied",
+                            "Not at all satisfied", "Satisfied"), 2)),
+               c("Not at all satisfied", "Somewhat satisfied", "Satisfied", "Extremely Satisfied"))
+  # yes and no with a blank or "Prefer not to answer" is no battery of answers
+  vc <- '{"(blank)":4,"N":10,"Y":6}'
+  cols <- data.frame(source_file = "s.csv", sheet = NA, representation = "text",
+                     column_name = paste0("x", 1:4), value_counts = vc, ordered_text = NA)
+  expect_true(all(is.na(.col_answer_order(cols)$answer_set)))
+})
+
+test_that("the order of text answers comes from codes, numbers and batteries of items", {
+  vc <- function(...) as.character(jsonlite::toJSON(list(...), auto_unbox = TRUE))
+  nl <- vc(Soms = 9, Altijd = 3, Nooit = 5, Vaak = 7)
+  cols <- data.frame(
+    source_file = "s.csv", sheet = NA, representation = "text",
+    column_name = c("q1", "q2", "q3", "r1", "r2", "r3", "c1_code", "c1", "c2", "c3", "cat"),
+    value_counts = c(nl, vc(Vaak = 4, Nooit = 6, Soms = 1, Altijd = 2), nl,
+                     rep(vc(`3 = vaak` = 1, `1 = nooit` = 2, `2 = soms` = 3), 3), NA,
+                     rep(vc(Eens = 5, Oneens = 2, `Helemaal eens` = 1, `Helemaal oneens` = 3), 3),
+                     vc(`2. Biology` = 4, `1. Psychology` = 9, `3. Economics` = 2)),
+    ordered_text = NA, labels_from = NA, paired_labels = NA)
+  cols$representation[7] <- "numeric"
+  cols$labels_from[7] <- "c1"
+  cols$paired_labels[7] <- vc(`1` = "Helemaal oneens", `2` = "Oneens", `3` = "Eens", `4` = "Helemaal eens")
+  out <- .col_answer_order(cols)
+  order_of <- function(i) names(jsonlite::fromJSON(out$value_counts[i]))
+  # a battery without an order: one order for all its columns, by the
+  # frequencies of all of them, and not ordinal
+  expect_equal(order_of(1), c("Soms", "Vaak", "Nooit", "Altijd"))
+  expect_equal(order_of(2), order_of(1))
+  expect_equal(out$answer_set[1:3], rep(3L, 3))
+  expect_true(all(is.na(out$ordered_text[1:3])))
+  # numbered answers in a battery: in order, and a rating scale
+  expect_equal(order_of(4), c("1 = nooit", "2 = soms", "3 = vaak"))
+  expect_equal(out$ordered_text[4], "numbers in the answers, the same answers as 3 columns")
+  # the codes of a paired column, taken over by the other columns of the battery
+  expect_equal(order_of(9), c("Helemaal oneens", "Oneens", "Eens", "Helemaal eens"))
+  expect_equal(out$answer_order[9], "the codes of column c1_code")
+  expect_match(out$ordered_text[10], "^the codes of column c1_code")
+  # numbered categories outside a battery: in order, but not ordinal
+  expect_equal(order_of(11), c("1. Psychology", "2. Biology", "3. Economics"))
+  expect_true(is.na(out$ordered_text[11]))
+  # the level and its evidence (data_check gives text columns "nominal" first)
+  lv <- .col_shape_level(transform(out, n = 100, n_unique = 4, quality = NA, role = "measure",
+                                   measurement_level = ifelse(representation == "text", "nominal", NA),
+                                   min = NA, max = NA))
+  expect_equal(lv$measurement_level[c(1, 4, 8, 11)], c("nominal", "ordinal", "ordinal", "nominal"))
+  expect_equal(lv$level_source[1], "the same answers as 3 columns, order unknown")
+})
+
+test_that("a codebook's codes give the order of a text column of its labels", {
+  vl <- metacheck:::.encode_value_labels(c(1, 2, 3, 9), c("Nooit", "Soms", "Vaak", "Weet niet"))
+  cols <- data.frame(source_file = "s.csv", column_name = "q", representation = "text",
+                     measurement_level = "nominal", n = 30, n_unique = 4,
+                     value_counts = '{"Vaak":5,"Weet niet":1,"Nooit":9,"Soms":7}',
+                     value_labels = vl)
+  pv <- .FAIR_repo_variable_measured(cols)[[1]]
+  expect_equal(names(pv[["metacheck:categoryStatistics"]]), c("Nooit", "Soms", "Vaak", "Weet niet"))
+  expect_equal(pv[["metacheck:answerOrder"]], "the codes of the codebook")
+})
+
 # ── PII / disclosure checks ───────────────────────────────────────────────────
 
 test_that("data_check_pii_values detects value patterns without false positives", {
@@ -1054,7 +1211,7 @@ test_that("data_check flags a straightliner but not an alternating responder", {
                    row.names = FALSE)
 
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   expect_true("careless" %in% names(mo))
   expect_equal(anyDuplicated(mo$careless$respondent), 0L)
 
@@ -1072,6 +1229,20 @@ test_that("data_check flags a straightliner but not an alternating responder", {
   expect_true(all(mo$careless$reasons == "straightlining"))
 })
 
+test_that("data_check screens for careless responding only with careless = TRUE", {
+  skip_if_not_installed("careless")
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  utils::write.csv(make_careless_survey(), file.path(d, "data", "survey.csv"), row.names = FALSE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(nrow(mo$careless), 0)
+  expect_false(any(grepl("careless", mo$report, ignore.case = TRUE)))
+  on <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
+  expect_true("51" %in% on$careless$respondent)
+  expect_true(any(grepl("Careless Responding", on$report)))
+})
+
 test_that("data_check does not screen scale blocks below the item minimum", {
   skip_if_not_installed("careless")
   llm_use(FALSE)
@@ -1085,7 +1256,7 @@ test_that("data_check does not screen scale blocks below the item minimum", {
   utils::write.csv(flat, file.path(d, "data", "survey.csv"), row.names = FALSE)
 
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   expect_equal(nrow(mo$careless), 0)
 })
 
@@ -1101,7 +1272,7 @@ test_that("data_check reports the same respondent id in two files as two respond
   utils::write.csv(make_careless_survey(seed = 2), file.path(d, "data", "study4.csv"),
                    row.names = FALSE)
 
-  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
   hit <- mo$careless[mo$careless$respondent == "51", ]
   expect_equal(nrow(hit), 2L)
   expect_setequal(hit$source_file, c("study2.csv", "study4.csv"))
@@ -1122,7 +1293,7 @@ test_that("a file whose scale blocks are all below the item minimum is not count
                    age = sample(18:60, 40, TRUE), rt = round(rnorm(40, 600, 80)))
   utils::write.csv(df, file.path(d, "data", "survey.csv"), row.names = FALSE)
 
-  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
   expect_equal(nrow(mo$careless), 0)
   report <- paste(unlist(mo$report), collapse = "\n")
   expect_false(grepl("in the 1 file that could be screened", report, fixed = TRUE))
@@ -1141,7 +1312,7 @@ test_that("data_check names straightliners without an id by their row number (#7
   df$participant_id[c(51, 53)] <- NA
   utils::write.csv(df, file.path(d, "data", "survey.csv"), row.names = FALSE)
 
-  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
   expect_setequal(mo$careless$respondent, c("row 51", "row 53"))
   expect_true(all(mo$careless$max_longstring == 10))
 })
@@ -1198,7 +1369,7 @@ test_that("data_check reports careless coverage limits when nothing is flagged",
                    file.path(d, "data", "survey.csv"), row.names = FALSE)
 
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   rp <- paste(mo$report, collapse = "\n")
   expect_true(grepl("#### Careless Responding", rp, fixed = TRUE))
   expect_match(rp, "What this does not cover")
@@ -1220,7 +1391,7 @@ test_that("a person whose answers are repeated on several rows is flagged once (
   log <- survey[rep(seq_len(40), each = 20), ]
   log$trial <- rep(1:20, 40)
   utils::write.csv(log, file.path(d, "data", "log.csv"), row.names = FALSE)
-  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE, careless = TRUE)
   expect_equal(mo$careless$respondent, "1")
   expect_equal(mo$careless$n_blocks_flagged, 1L)
 })
@@ -1238,7 +1409,7 @@ test_that("careless scale blocks split by variable-name prefix", {
   utils::write.csv(wide, file.path(d, "data", "survey.csv"), row.names = FALSE)
 
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   scales <- unique(unlist(strsplit(mo$careless$scales, "; ")))
   expect_true(any(grepl("^panas", scales)))
   expect_true(any(grepl("^rse", scales)))
@@ -1253,7 +1424,7 @@ test_that("data_check does not run careless without an id or a scale block", {
   s <- make_careless_survey()[, -1, drop = FALSE]   # drop participant_id
   utils::write.csv(s, file.path(d, "data", "survey.csv"), row.names = FALSE)
   mo <- module_run(test_paper("x"), "data_check",
-                   local_path = d, local_only = TRUE)
+                   local_path = d, local_only = TRUE, careless = TRUE)
   expect_equal(nrow(mo$careless), 0)
 
   # Non-survey data (no Likert block): careless produces nothing either.
@@ -1263,7 +1434,7 @@ test_that("data_check does not run careless without an id or a scale block", {
                               age = sample(18:65, 40, replace = TRUE)),
                    file.path(d2, "data", "d.csv"), row.names = FALSE)
   mo2 <- module_run(test_paper("x"), "data_check",
-                    local_path = d2, local_only = TRUE)
+                    local_path = d2, local_only = TRUE, careless = TRUE)
   expect_equal(nrow(mo2$careless), 0)
 })
 
@@ -1498,13 +1669,13 @@ test_that("data_check spreadsheet checks are clean for a clean .ods file", {
   expect_equal(mo$summary_table$spreadsheet_flagged_file_n, 0)
 })
 
-test_that("data_check emits plain headings instead of a tabset in simple mode", {
+test_that("data_check emits plain headings instead of a tabset when rendered in simple mode (D132)", {
   llm_use(FALSE)
   # Explicit set + reset, not withr::local_options(): relying on automatic
   # end-of-test restoration was confirmed to leak "simple" into whichever
   # test runs next under this project's actual test runner (devtools::test())
   # -- see test-report-helpers.R's "report_type" test for the full story.
-  report_type("simple")
+  report_type("full")
   d <- file.path(tempdir(), paste0("simple_tabset_", as.integer(runif(1, 1, 1e6))))
   dir.create(file.path(d, "data"), recursive = TRUE, showWarnings = FALSE)
   utils::write.csv(data.frame(id = 1:5, x = 1:5),
@@ -1514,8 +1685,13 @@ test_that("data_check emits plain headings instead of a tabset in simple mode", 
 
   mo <- module_run(test_paper("x"), "data_check",
                    local_path = d, local_only = TRUE)
-  rpt <- paste(mo$report, collapse = "\n")
+  # Module output is canonical (report_type()-independent):
+  expect_match(paste(mo$report, collapse = "\n"), "panel-tabset", fixed = TRUE)
 
+  # Rendering in simple mode rewrites the tabset to stacked ##### headings:
+  report_type("simple")
+  on.exit(report_type("full"), add = TRUE)
+  rpt <- module_report(mo)
   report_type("full")
 
   expect_false(grepl("panel-tabset", rpt, fixed = TRUE))
@@ -1573,10 +1749,12 @@ test_that("data_check still uses a tabset in full mode", {
   expect_match(rpt, "## study2.csv", fixed = TRUE)
 })
 
-test_that("a brief report leaves out the study-group and demographics sentences", {
+test_that("a brief report leaves out the study-group and demographics sentences at render time (D128)", {
   # A brief report is about what to improve: how files were grouped into
   # studies, and which columns hold demographics, are left to the full report
-  # (decided 2026-10-14).
+  # (decided 2026-10-14). The module itself always returns the same summary
+  # regardless of report_type(); report_qmd() strips those lines for brief
+  # reports at render time.
   d <- withr::local_tempdir()
   utils::write.csv(data.frame(
     id = 1:6, Age = c(21, 25, 30, 22, 28, 35),
@@ -1586,21 +1764,29 @@ test_that("a brief report leaves out the study-group and demographics sentences"
   writeLines("Data for study 1.", file.path(d, "README.md"))
   withr::defer(report_type("full"))
 
-  summary_for <- function(rt) {
-    report_type(rt)
-    suppressWarnings(suppressMessages(module_run(
-      test_paper(), "data_check", local_path = d, local_only = TRUE)))$summary_text
-  }
-  full <- summary_for("full")
-  expect_match(full, "study group")
-  expect_match(full, "demographic column")
+  report_type("full")
+  mo <- suppressWarnings(suppressMessages(module_run(
+    test_paper(), "data_check", local_path = d, local_only = TRUE)))
+  expect_match(mo$summary_text, "study group")
+  expect_match(mo$summary_text, "demographic column")
+
+  # Running under "brief" produces the same summary_text on the module output.
+  report_type("brief")
+  mo_brief <- suppressWarnings(suppressMessages(module_run(
+    test_paper(), "data_check", local_path = d, local_only = TRUE)))
+  expect_identical(mo_brief$summary_text, mo$summary_text)
+
+  # Rendering the single module output in brief / simple_brief drops them.
+  mo_flagged <- mo
+  mo_flagged$traffic_light <- "yellow"
   for (rt in c("brief", "simple_brief")) {
-    s <- summary_for(rt)
-    expect_no_match(s, "study group")
-    expect_no_match(s, "did not get an answer")
-    expect_no_match(s, "demographic")
+    report_type(rt)
+    qmd <- report_qmd(list(mo_flagged), test_paper())
+    expect_no_match(qmd, "study group")
+    expect_no_match(qmd, "did not get an answer")
+    expect_no_match(qmd, "demographic column")
     # the data-quality sentence stays
-    expect_match(s, "data-quality checks")
+    expect_match(qmd, "data-quality checks")
   }
 })
 
@@ -1860,7 +2046,8 @@ test_that("an .xls that crashes the reader in a separate process is not read (tu
   expect_true(nrow(data_read_head(ok)) > 0)
 
   bad <- file.path(withr::local_tempdir(), "bad.xls"); file.copy(src, bad)
-  local_mocked_bindings(r = function(...) stop("R session crashed"), .package = "callr")
+  # (the file is opened in a separate process by .run_memory_guarded())
+  local_mocked_bindings(.run_memory_guarded = function(...) stop("R session crashed"))
   expect_false(.xls_readable(bad))
   expect_null(data_read_head(bad))
 })
@@ -2304,4 +2491,327 @@ test_that("a codebook column 'scoring' is a coding-instruction column only (DC-1
   # the value-label names still count
   expect_equal(.find_value_label_col(c("variable", "values", "scoring")), "values")
   expect_equal(.find_value_label_col(c("variable", "Value Labels")), "Value Labels")
+})
+
+test_that(".col_shape_level gives the shape, and a level only with evidence", {
+  set.seed(1)
+  n <- 40
+  d <- data.frame(
+    pid = sprintf("P%03d", seq_len(n)),
+    row = seq_len(n),
+    rt_ms = sample(200:2000, n),
+    half = rep(c("a", "b"), each = n / 2),
+    good = sample(1:7, n, TRUE), moral = sample(1:7, n, TRUE),
+    kind = sample(1:7, n, TRUE), fair = sample(1:7, n, TRUE),
+    children = sample(0:4, n, TRUE),
+    score = round(stats::rnorm(n), 2),
+    stringsAsFactors = FALSE)
+  d$good[1:2] <- c(1, 7); d$moral[1:2] <- c(1, 7)
+  d$kind[1:2] <- c(1, 7); d$fair[1:2] <- c(1, 7)
+  tmp <- withr::local_tempdir()
+  dir.create(file.path(tmp, "data"))
+  utils::write.csv(d, file.path(tmp, "data", "study.csv"), row.names = FALSE)
+  withr::local_options(metacheck.llm.use = FALSE)
+  res <- suppressMessages(module_run(test_paper("x"), "data_check",
+                                     local_path = tmp, local_only = TRUE))
+  cols <- res$table
+  get <- function(v, what) cols[[what]][cols$column_name == v]
+  expect_false(anyNA(cols$measurement_level))
+  # every value differs: text, or whole numbers without gaps
+  expect_equal(get("pid", "shape"), "all different")
+  expect_equal(get("pid", "role"), "identifier")
+  expect_equal(get("row", "role"), "identifier")
+  # whole numbers that all differ but have gaps are a measure
+  expect_equal(get("rt_ms", "role"), "measure")
+  # every value equally often: set by the design
+  expect_equal(get("half", "shape"), "two values")
+  expect_equal(get("half", "role"), "design")
+  # four neighbouring columns with the same range are rating items
+  for (v in c("good", "moral", "kind", "fair")) {
+    expect_equal(get(v, "shape"), "few whole numbers")
+    expect_equal(get(v, "measurement_level"), "ordinal")
+    expect_equal(get(v, "level_source"), "neighbouring columns with the same range")
+  }
+  # a few whole numbers on their own: rating, codes or count, so unknown
+  expect_equal(get("children", "measurement_level"), "unknown")
+  expect_equal(get("children", "level_source"), "none")
+  # decimals: interval or ratio, not known which
+  expect_equal(get("score", "shape"), "signed numbers")
+  expect_equal(get("score", "measurement_level"), "continuous")
+
+  # fewer than 30 values: the shape cannot be told
+  few <- .col_shape_level(data.frame(
+    representation = "numeric", measurement_level = NA_character_,
+    role = "measure", n = 10L, n_unique = 5L, min = 1, max = 5, whole = TRUE,
+    stringsAsFactors = FALSE))
+  expect_equal(few$shape, "too few values")
+  expect_equal(few$measurement_level, "unknown")
+})
+
+test_that("data_check finds codes paired with text, scale scores and the unit of a table", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  set.seed(3)
+  n_p <- 20; n_t <- 6
+  long <- data.frame(
+    row = seq_len(n_p * n_t),
+    subjID = rep(sprintf("s%02d", seq_len(n_p)), each = n_t),
+    age = rep(sample(18:60, n_p, TRUE), each = n_t),
+    sex = rep(sample(c("f", "m"), n_p, TRUE), each = n_t),
+    cnd = rep(c(1, 2, 3), times = n_p * n_t / 3),
+    cond = rep(c("low", "middle", "high"), times = n_p * n_t / 3),
+    yes_no = rep(c(0, 1), times = n_p * n_t / 2),
+    answer = rep(c("no", "yes"), times = n_p * n_t / 2),
+    rt = round(stats::runif(n_p * n_t, 300, 900)),
+    stringsAsFactors = FALSE)
+  items <- as.data.frame(matrix(sample(1:5, 60 * 4, TRUE), ncol = 4,
+                                dimnames = list(NULL, paste0("rse_", 1:4))))
+  wide <- cbind(data.frame(Response.ID = sprintf("R_%03d", 1:60), stringsAsFactors = FALSE),
+                items, rse_mean = round(rowMeans(items), 2), rse_total = rowSums(items),
+                other = round(stats::rnorm(60), 2))
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  utils::write.csv(long, file.path(d, "data", "long.csv"), row.names = FALSE)
+  utils::write.csv(wide, file.path(d, "data", "wide.csv"), row.names = FALSE)
+  utils::write.csv(wide[1:10, ], file.path(d, "data", "small.csv"), row.names = FALSE)
+  # every participant answers every item: neither identifier is the unit alone
+  crossed <- expand.grid(item_id = sprintf("word%02d", 1:12), subjID = sprintf("s%02d", 1:10),
+                         stringsAsFactors = FALSE)
+  crossed$frequency <- rep(round(stats::runif(12, 1, 7), 2), times = 10)
+  crossed$rt <- round(stats::runif(120, 300, 900))
+  utils::write.csv(crossed, file.path(d, "data", "crossed.csv"), row.names = FALSE)
+  # two participants in each group: the group's identifier repeats, and a
+  # text column of codes differs in every row
+  dyads <- data.frame(label = sprintf("p%03d", 1:80), group_id = rep(sprintf("g%02d", 1:40), each = 2),
+                      comment = sprintf("answer number %d of the session", 1:80),
+                      payoff = round(stats::runif(80), 2), stringsAsFactors = FALSE)
+  utils::write.csv(dyads, file.path(d, "data", "dyads.csv"), row.names = FALSE)
+  # ... but not a column of sentences that differs in every row
+  utils::write.csv(dyads[-1], file.path(d, "data", "groups.csv"), row.names = FALSE)
+  cols <- suppressMessages(module_run(test_paper("x"), "data_check",
+                                      local_path = d, local_only = TRUE))$table
+  get <- function(file, v, what) cols[[what]][basename(cols$source_file) == file & cols$column_name == v]
+
+  # codes that pair one to one with a text column are categories, with labels
+  expect_equal(get("long.csv", "cnd", "labels_from"), "cond")
+  expect_equal(get("long.csv", "cnd", "measurement_level"), "nominal")
+  expect_equal(get("long.csv", "cnd", "level_source"), "pairs one to one with a text column")
+  expect_equal(jsonlite::fromJSON(get("long.csv", "cnd", "paired_labels")),
+               list(`1` = "low", `2` = "middle", `3` = "high"))
+  # two values pair by coincidence too often: not used
+  expect_true(is.na(get("long.csv", "yes_no", "labels_from")))
+
+  # a column that equals the mean or the sum of the items is their score
+  expect_equal(get("wide.csv", "rse_mean", "score_of"), "mean of 4 items: rse_1 to rse_4")
+  expect_equal(get("wide.csv", "rse_total", "score_of"), "sum of 4 items: rse_1 to rse_4")
+  expect_equal(get("wide.csv", "rse_total", "measurement_level"), "continuous")
+  expect_equal(get("wide.csv", "rse_total", "level_source"), "equals the mean or sum of items")
+  expect_true(is.na(get("wide.csv", "other", "score_of")))
+
+  # the unit: an identifier by its name ("subjID", "Response.ID"); the row
+  # number, which also differs in every row, decides nothing
+  expect_equal(unique(cols$table_kind[basename(cols$source_file) == "long.csv"]), "several rows per unit")
+  expect_equal(get("long.csv", "rt", "unit_column"), "subjID")
+  expect_equal(get("long.csv", "rt", "rows_per_unit"), n_t)
+  expect_equal(get("long.csv", "rt", "unit_evidence"), "identifier by its name")
+  # two identifiers that repeat are units together, when they tell the rows apart
+  expect_equal(get("crossed.csv", "rt", "table_kind"), "one row per combination of units")
+  expect_equal(get("crossed.csv", "rt", "unit_column"), "item_id + subjID")
+  expect_equal(get("crossed.csv", "rt", "rows_per_unit"), 1)
+  expect_match(get("crossed.csv", "rt", "unit_evidence"), "together they tell 100% of the rows apart")
+  expect_equal(get("wide.csv", "other", "table_kind"), "one row per unit")
+  expect_equal(get("wide.csv", "other", "unit_column"), "Response.ID")
+  expect_equal(get("small.csv", "other", "table_kind"), "few rows")
+  # a text column of codes that differs in every row comes before an
+  # identifier that repeats; a column of sentences does not
+  expect_equal(get("dyads.csv", "payoff", "table_kind"), "one row per unit")
+  expect_equal(get("dyads.csv", "payoff", "unit_column"), "label")
+  expect_equal(get("dyads.csv", "payoff", "unit_evidence"), "every value differs")
+  expect_equal(get("groups.csv", "payoff", "table_kind"), "several rows per unit")
+  expect_equal(get("groups.csv", "payoff", "unit_column"), "group_id")
+})
+
+test_that("data_check finds recoded copies, and scores of items of which some were reversed", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  withr::local_seed(11)
+  n <- 80
+  trait <- stats::rnorm(n)
+  key <- c(1, -1, 1, -1, -1, 1, 1)          # items 2, 4 and 5 are worded the other way
+  items <- sapply(key, function(s) pmin(5, pmax(1, round(3 + s * trait + stats::rnorm(n, 0, .7)))))
+  colnames(items) <- paste0("bsc", 1:7)
+  scored <- items
+  scored[, key < 0] <- 6 - scored[, key < 0]
+  dat <- data.frame(id = sprintf("p%02d", 1:n), items,
+                    bscr2 = 6 - items[, 2], bscr4 = 6 - items[, 4], bscr5 = 6 - items[, 5],
+                    bsc_mean = round(rowMeans(scored), 2),
+                    group = sample(1:3, n, TRUE), session = sample(1:3, n, TRUE),
+                    stringsAsFactors = FALSE)
+  dat$group_c <- dat$group - 2
+  # the answers to item 1 as text beside their codes
+  dat$bsc1_text <- c("never", "rarely", "sometimes", "often", "always")[dat$bsc1]
+  d <- withr::local_tempdir()
+  utils::write.csv(dat, file.path(d, "scales.csv"), row.names = FALSE)
+  cols <- suppressMessages(module_run(test_paper("x"), "data_check",
+                                      local_path = d, local_only = TRUE))$table
+  get <- function(v, what) cols[[what]][cols$column_name == v]
+
+  # a reversed item stored beside the raw one is its copy, and says how;
+  # the copy is the column whose name is the other's name with a tag
+  expect_equal(get("bscr2", "copy_of"), "bsc2")
+  expect_equal(get("bscr2", "copy_how"), "reversed: 6 - x")
+  expect_equal(get("group_c", "copy_of"), "group")
+  expect_equal(get("group_c", "copy_how"), "shifted: x - 2")
+  expect_true(is.na(get("bsc2", "copy_of")))
+  expect_true(is.na(get("session", "copy_of")))
+  # a text column is the copy of the codes it labels
+  expect_equal(get("bsc1_text", "copy_of"), "bsc1")
+  expect_match(get("bsc1_text", "copy_how"), "^labels: 1 = never, 2 = rarely")
+  # a mean taken after reversing items 2, 4 and 5 is the score of the block
+  expect_equal(get("bsc_mean", "score_of"),
+               "mean of 7 items, 3 reversed (bsc2, bsc4, bsc5): bsc1 to bsc7")
+
+  # two page timers that are empty in the same rows (the other condition's
+  # respondents) and differ in every row with a value are not copies
+  t1 <- c(round(stats::runif(40, 1, 60), 3), rep(NA, 120))
+  t2 <- c(t1[1:40] + round(stats::runif(40, 0, 5), 3), rep(NA, 120))
+  rc <- metacheck:::.recoded_copies(data.frame(Q3_First_Click = t1, Q3_Last_Click = t2),
+                                    c(TRUE, TRUE), c(40L, 40L), 160L)
+  expect_true(all(is.na(rc$copy_of)))
+
+  # how a copy recodes, directly
+  expect_equal(metacheck:::.copy_how(1:5, c(2, 4, 6, 8, 10)), "linear: 0 + 2 x")
+  expect_equal(metacheck:::.copy_how(1:3, c(0, 1, 1.5)), "recoded: 1 = 0, 2 = 1, 3 = 1.5")
+  expect_equal(metacheck:::.copy_how(c(1, 2, NA), c(1, 2, 3)), "identical")
+
+  # codebook_check: the copies form no scale of their own, and no scale holds
+  # a copy or the score; the original items stay together
+  mo <- suppressMessages(report_module_run(test_paper("x"), c("data_check", "codebook_check"),
+                                    args = list(data_check = list(local_path = d, local_only = TRUE),
+                                                codebook_check = list(extract_scales = TRUE))))
+  scale_items <- lapply(mo$codebook_check$scales_osd, function(o)
+    vapply(o$definition$items, function(it) it$id, ""))
+  expect_false(any(c("bscr2", "bscr4", "bscr5", "bsc_mean") %in% unlist(scale_items)))
+  expect_true(any(vapply(scale_items, function(x) all(paste0("bsc", 1:7) %in% x), logical(1))))
+
+  # the same in an SPSS file, where the items are numbers with value labels
+  skip_if_not_installed("haven")
+  d2 <- withr::local_tempdir()
+  sav <- dat[, c("id", paste0("bsc", 1:7), "bscr2", "bscr4", "bscr5", "bsc_mean")]
+  for (v in c(paste0("bsc", 1:7), "bscr2", "bscr4", "bscr5"))
+    sav[[v]] <- haven::labelled(as.numeric(sav[[v]]), c(never = 1, always = 5))
+  haven::write_sav(sav, file.path(d2, "scales.sav"))
+  cols2 <- suppressMessages(module_run(test_paper("x"), "data_check",
+                                       local_path = d2, local_only = TRUE))$table
+  expect_equal(cols2$copy_of[cols2$column_name == "bscr4"], "bsc4")
+  expect_equal(cols2$score_of[cols2$column_name == "bsc_mean"],
+               "mean of 7 items, 3 reversed (bsc2, bsc4, bsc5): bsc1 to bsc7")
+})
+
+test_that("the header row is found below titles, banners and group labels", {
+  rows_of <- function(...) lapply(list(...), as.character)
+
+  # header on the first row: nothing changes
+  plain <- rows_of(c("id", "rt", "acc"), c(1, 512, 1), c(2, 640, 0), c(3, 498, 1))
+  expect_equal(.detect_header_row(plain)$header_row, 1L)
+  # a file of numbers without a header: no row of data becomes the header
+  numbers <- rows_of(c(1, 1, 3, 2), c(2, 1, 4, 2), c(3, 2, 3, 1), c(4, 2, 1, 1))
+  expect_equal(.detect_header_row(numbers)$header_row, 1L)
+  # a table of text with its header on the first row
+  text <- rows_of(c("author", "design", "country"), c("Barry", "review", "USA"),
+                  c("Lee", "trial", "Korea"), c("Smit", "review", "NL"))
+  expect_equal(.detect_header_row(text)$header_row, 1L)
+
+  # a title above the header of a table of numbers (found before as well)
+  titled <- rows_of(c("Exported by lab software", "", ""), c("id", "rt", "acc"),
+                    c(1, 512, 1), c(2, 640, 0), c(3, 498, 1))
+  expect_equal(.detect_header_row(titled)$header_row, 2L)
+  # a banner, one label repeated over the columns (found before as well)
+  banner <- rows_of(c("CDA", "CDA", "CDA", "CDA"), c("Participant", "Reject", "-100", "0"),
+                    c(1, 0, 0.2, 0.4), c(2, 0, 0.1, 0.3), c(3, 1, 0.5, 0.2))
+  expect_equal(.detect_header_row(banner)$header_row, 2L)
+
+  # titles and an empty row above the header of a table of text
+  text_titled <- rows_of(c("Table 1", "", "", ""), c("Study characteristics", "", "", ""),
+                         c("", "", "", ""), c("Author", "Design", "Level", "Country"),
+                         c("Barry", "review", "school", "USA"), c("Lee", "trial", "home", "Korea"),
+                         c("Smit", "review", "school", "NL"))
+  det <- .detect_header_row(text_titled)
+  expect_equal(det$header_row, 4L)
+  expect_equal(det$data_row, 5L)
+  expect_null(det$names)
+  # ... but not the first line of a block of notes, which names fewer columns
+  # than a row below it fills
+  notes <- rows_of(c("About this study", "", ""), c("Start", "April 2022", ""),
+                   c("End", "May 2023", ""), c("Instrument", "Source", "Translation"),
+                   c("Sleep", "adapted", "own"))
+  expect_equal(.detect_header_row(notes)$header_row, 1L)
+  # ... and not when the row below the title holds a number: that is data
+  text_data <- rows_of(c("Table 1", "", "", ""), c("Barry", "2015", "school", "USA"),
+                       c("Lee", "2016", "home", "Korea"), c("Smit", "2017", "school", "NL"))
+  expect_equal(.detect_header_row(text_data)$header_row, 1L)
+
+  # a header of two rows: group labels above names that repeat in each group
+  two_rows <- rows_of(c("ID", "Easy", "", "", "Hard", "", ""),
+                      c("", "M", "SD", "N", "M", "SD", "N"),
+                      c(1, 0.5, 0.1, 20, 0.7, 0.2, 21), c(2, 0.4, 0.2, 22, 0.6, 0.1, 19),
+                      c(3, 0.6, 0.1, 21, 0.8, 0.3, 20))
+  det <- .detect_header_row(two_rows)
+  expect_equal(det$header_row, 2L)
+  expect_equal(det$names, c("ID", "Easy: M", "Easy: SD", "Easy: N", "Hard: M", "Hard: SD", "Hard: N"))
+
+  # a header of three rows: a column without a name in the row of names takes
+  # the nearest label above it (not the title, which names no column)
+  three_rows <- rows_of(c("Results of the first task", "", "", "", "", "", ""),
+                        c("Participant", "Minutes", "Accuracy", "", "", "", ""),
+                        c("", "", "Old", "", "New", "", ""),
+                        c("", "", "small", "large", "small", "large", "all"),
+                        c("p1", 25, 0.5, 0.6, 0.7, 0.8, 0.65), c("p2", 31, 0.4, 0.5, 0.6, 0.7, 0.55),
+                        c("p3", 28, 0.6, 0.7, 0.8, 0.9, 0.75))
+  det <- .detect_header_row(three_rows)
+  expect_equal(det$header_row, 4L)
+  expect_equal(det$names, c("Participant", "Minutes", "Old: small", "Old: large",
+                            "New: small", "New: large", "all"))
+
+  # a row of question texts between the header and the data is left out, and
+  # names the column the header has no name for
+  labelled <- rows_of(c("pid", "", "q1", "q2"), c("", "choice", "How important is a?", "How important is b?"),
+                      c(1, 2, 3, 4), c(2, 1, 5, 4), c(3, 2, 2, 1), c(4, 1, 3, 3))
+  # (the header is on the first row here: the rule leaves such a table alone)
+  expect_equal(.detect_header_row(labelled)$header_row, 1L)
+  labelled <- c(rows_of(c("", "Ratings of the first task", "", "")), labelled)
+  det <- .detect_header_row(labelled)
+  expect_equal(det$header_row, 2L)
+  expect_equal(det$data_row, 4L)
+  expect_equal(det$names, c("pid", "choice", "q1", "q2"))
+})
+
+test_that("a table is read with the names of a header of two rows", {
+  want <- c("ID", "Easy: M", "Easy: SD", "Easy: N", "Hard: M", "Hard: SD", "Hard: N")
+  df <- data.frame(a = c("", "1", "2", "3"), b = c("M", "0.5", "0.4", "0.6"),
+                   c = c("SD", "0.1", "0.2", "0.1"), d = c("N", "20", "22", "21"),
+                   e = c("M", "0.7", "0.6", "0.8"), f = c("SD", "0.2", "0.1", "0.3"),
+                   g = c("N", "21", "19", "20"), stringsAsFactors = FALSE)
+  raw <- c(list(c("ID", "Easy", "", "", "Hard", "", "")),
+           lapply(seq_len(nrow(df)), function(i) as.character(df[i, ])))
+  res <- data_promote_header_row(df, raw_rows = raw)
+  expect_equal(res$promoted, 1L)
+  expect_equal(names(res$df), want)
+  expect_equal(nrow(res$df), 3L)
+  expect_true(all(vapply(res$df, is.numeric, logical(1))))
+
+  skip_if_not_installed("writexl")
+  skip_if_not_installed("readxl")
+  f <- tempfile(fileext = ".xlsx")
+  on.exit(unlink(f))
+  sheet <- as.data.frame(do.call(rbind, c(
+    list(c("Results of the first study", "", "", "", "", "", ""), c("ID", "Easy", "", "", "Hard", "", ""),
+         c("", "M", "SD", "N", "M", "SD", "N")),
+    lapply(1:8, function(i) c(i, 0.5 + i / 100, 0.1, 20 + i, 0.7 + i / 100, 0.2, 30 + i)))),
+    stringsAsFactors = FALSE)
+  writexl::write_xlsx(sheet, f, col_names = FALSE)
+  got <- data_read_head(f, n_rows = Inf)
+  expect_equal(names(got), want)
+  expect_equal(nrow(got), 8L)
+  # (the cells of this file are text: the values are the numbers written)
+  expect_equal(as.numeric(got$ID), 1:8)
+  expect_equal(as.numeric(got[["Hard: N"]]), 31:38)
 })

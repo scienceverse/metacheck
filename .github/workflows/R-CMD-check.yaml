@@ -164,6 +164,22 @@ jobs:
             # before these rules could look at it
             args <- if ("fail" %in% names(formals(urlchecker::url_check))) list(fail = FALSE) else list()
             res <- do.call(urlchecker::url_check, args)
+            # sites with a copy elsewhere pass when the copy answers: the
+            # Problematic Paper Screener, whose list of tortured phrases
+            # tortured_phrases downloads, takes about 8 seconds to answer
+            # (urlchecker waits 5) and pps_update() falls back on its backup
+            backups <- c("dbrech.irit.fr" = "https://raw.githubusercontent.com/scienceverse/problematic-paper-screener-backup/main/data/tortured.csv")
+            for (site in names(backups)) {
+              on_site <- startsWith(sub("^https?://", "", res$URL), site)
+              if (!any(on_site)) next
+              status <- tryCatch(curl::curl_fetch_memory(backups[[site]])$status_code,
+                                 error = \(e) NA_integer_)
+              if (identical(status, 200L)) {
+                message("No answer from ", site, ", but its backup answers (", backups[[site]], "): ",
+                        paste(unique(res$URL[on_site]), collapse = ", "))
+                res <- res[!on_site, ]
+              }
+            }
             arriving <- grepl("Timeout was reached", res$Message) &
               grepl("with [1-9][0-9]* bytes received", res$Message)
             if (any(arriving)) message("Working, but large (still arriving after 5 seconds): ",
@@ -184,6 +200,14 @@ jobs:
           silent <- grepl("Timeout was reached", res$Message)
           if (any(silent)) message("::warning::No answer from: ", paste(unique(res$URL[silent]), collapse = ", "))
           res <- res[!silent, ]
+          # A server error (500-599, such as "503 Service Unavailable") after
+          # the second try is the server being down for a while, not a wrong
+          # address (api.labs.crossref.org gave 503 twice on 12 December 2026
+          # and answered again soon after): reported, not failed.
+          server <- suppressWarnings(as.integer(res$Status)) %in% 500:599
+          if (any(server)) message("::warning::Server error from: ",
+                                   paste(unique(paste(res$URL[server], res$Status[server])), collapse = ", "))
+          res <- res[!server, ]
           print(res)
           if (nrow(res)) quit(status = 1)
         shell: Rscript {0}

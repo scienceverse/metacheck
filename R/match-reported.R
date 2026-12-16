@@ -615,11 +615,13 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
     tests <- .tests_from_extract(paper)
   } else if (inherits(paper, "scivrs_paper")) {
     tt <- tryCatch(extract_tests(paper), error = function(e) NULL)
+    stat_tbl <- if (is.data.frame(paper$stat) && nrow(paper$stat)) paper$stat else paper$eq
     if (!is.null(tt) && nrow(tt)) tests <- .tests_from_extract(tt)
-    else tests <- .recompose_eq(paper$eq)
+    else tests <- .recompose_eq(stat_tbl)
   }
-  if (is.null(tests)) tests <- .recompose_eq(if (inherits(paper, "scivrs_paper"))
-    paper$eq else paper)
+  if (is.null(tests)) tests <- .recompose_eq(if (inherits(paper, "scivrs_paper")) {
+    if (is.data.frame(paper$stat) && nrow(paper$stat)) paper$stat else paper$eq
+  } else paper)
 
   # Table-derived tests (opt-in): .table_tests() (R/match-table.R) scans
   # paper$table$contents (statistics reported only inside a results table's

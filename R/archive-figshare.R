@@ -782,8 +782,10 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
   authors <- if (is.list(authors_field)) {
     # %empty_or% (not %||%) because a$full_name can come back as a
     # length-zero value rather than NULL; vapply(..., character(1))
-    # requires exactly length 1 from every call.
-    vapply(authors_field, function(a) a$full_name %empty_or% NA_character_, character(1))
+    # requires exactly length 1 from every call. Guard non-list elements (U254).
+    vapply(authors_field, function(a) {
+      if (is.list(a)) a[["full_name"]] %empty_or% NA_character_ else NA_character_
+    }, character(1))
   } else {
     character(0)
   }
@@ -793,30 +795,28 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
   # would let that through unchanged and break the $<- assignment above with
   # "replacement has 0 rows". List-wrapped fields (authors, files) don't
   # need it: wrapping in list() always yields length 1.
-  obj$title <-            rec$title %empty_or% NA_character_
-  obj$doi <-              rec$doi %empty_or% NA_character_
-  obj$publication_date <- rec$published_date %empty_or% NA_character_
-  obj$updated_date <-     rec$modified_date %empty_or% NA_character_
+  obj$title <-            .field(rec, "title") %empty_or% NA_character_
+  obj$doi <-              .field(rec, "doi") %empty_or% NA_character_
+  obj$publication_date <- .field(rec, "published_date") %empty_or% NA_character_
+  obj$updated_date <-     .field(rec, "modified_date") %empty_or% NA_character_
   obj$authors <-          list(authors)
-  # who made it (ORCID iDs), what kind of record it is ("dataset",
-  # "software", "preprint", "journal contribution"), what it says, and the
-  # article it belongs to (resource_doi): they tell the paper's own deposit
-  # from one it reuses (#634), and come in this same answer
-  obj$orcids <-           .meta_orcids(lapply(authors_field %||% list(), \(a) a$orcid_id))
-  obj$resource_type <-    rec$defined_type_name %empty_or% NA_character_
-  obj$description <-      .meta_text(rec$description %||% "")
+  obj$orcids <-           .meta_orcids(if (is.list(authors_field)) {
+    lapply(authors_field, \(a) .field(a, "orcid_id"))
+  } else list())
+  obj$resource_type <-    .field(rec, "defined_type_name") %empty_or% NA_character_
+  obj$description <-      .meta_text(.field(rec, "description", ""))
   obj$related <-          {
-    rd <- rec$resource_doi %empty_or% ""
-    mats <- vapply(rec$related_materials %||% list(), \(m) {
-      i <- m$identifier %empty_or% ""
-      if (nzchar(i)) paste0(m$relation %empty_or% "related", ":", i) else NA_character_
+    rd <- .field(rec, "resource_doi") %empty_or% ""
+    mats <- vapply(.field(rec, "related_materials", list()), \(m) {
+      i <- .field(m, "identifier") %empty_or% ""
+      if (nzchar(i)) paste0(.field(m, "relation") %empty_or% "related", ":", i) else NA_character_
     }, character(1))
     v <- c(if (nzchar(rd)) paste0("IsSupplementTo:", rd), mats[!is.na(mats)])
     if (length(v)) paste(unique(v), collapse = " | ") else NA_character_
   }
-  obj$license <-          .field_or_value(rec$license, "name") %empty_or% NA_character_
+  obj$license <-          .field_or_value(.field(rec, "license"), "name") %empty_or% NA_character_
 
-  files <- rec$files %||% list()
+  files <- .field(rec, "files", list())
 
   # Figshare's own API specification describes the article response's
   # `files` as a "List of up to 10 article files" (docs.figshare.com,

@@ -222,7 +222,7 @@
         sprintf(paste("%s could not be installed with <code>pip</code>. List it with its version in",
                       "<code>requirements.txt</code>. If it is not on PyPI, or its name there differs from the",
                       "name the code imports, say in the README how to install it."), code(p))
-      else if (cat_p %in% "compile_failure")
+      else if (cat_p %in% c("compile_failure", "system_library"))
         sprintf(paste("%s could not be built, because it needs software outside R that our computer does not",
                       "have. Name that software in the README; a Docker image can include it."), code(p))
       else if (cat_p %in% c("source_unknown", "cran_unavailable"))

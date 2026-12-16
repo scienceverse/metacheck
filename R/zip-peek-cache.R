@@ -23,6 +23,7 @@
 #' @examples
 #' zip_peek_cache_clear()
 zip_peek_cache_clear <- function() {
+  rm(list = ls(.zip_tail_cache, all.names = TRUE), envir = .zip_tail_cache)
   .cache_rds_clear(.zip_peek_cache_dir())
 }
 

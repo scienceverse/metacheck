@@ -1,3 +1,20 @@
+.flora_cache <- new.env(parent = emptyenv())
+
+.miscite_cache <- new.env(parent = emptyenv())
+
+.miscite_db <- function() {
+  path <- system.file("databases/miscite.Rds", package = "metacheck")
+  fi <- file.info(path)
+  sig <- paste(path, format(as.numeric(fi$mtime), digits = 17), fi$size, sep = "|")
+  if (identical(.miscite_cache$sig, sig) && !is.null(.miscite_cache$df)) {
+    return(.miscite_cache$df)
+  }
+  df <- readRDS(path)
+  .miscite_cache$sig <- sig
+  .miscite_cache$df <- df
+  df
+}
+
 #' FORRT Library of Reproduction and Replication Attempts (FLoRA)
 #'
 #' FLoRA database containing DOIs of original studies and replications. Use `FLoRA_date()` to find the date of the FLoRA release it comes from, and `FLoRA_update()` to download the latest release. `FLoRA()` uses that download instead of the built-in data when it was published on the same day or later and has all the built-in columns. The release's version and DOI are in `attr(FLoRA(), "version")` and `attr(FLoRA(), "doi")`.
@@ -24,22 +41,37 @@
 #' FLoRA()
 FLoRA <- function() {
   int <- system.file("databases/FLoRA.Rds", package = "metacheck")
-  int_FLoRA <- readRDS(int)
-
   ext <- tools::R_user_dir("metacheck", "data") |>
     file.path("FLoRA.Rds")
 
+  fi_int <- file.info(int)
+  fi_ext <- if (file.exists(ext)) file.info(ext) else NULL
+  sig <- paste(
+    int, format(as.numeric(fi_int$mtime), digits = 17), fi_int$size,
+    ext, !is.null(fi_ext),
+    if (!is.null(fi_ext)) format(as.numeric(fi_ext$mtime), digits = 17) else "",
+    if (!is.null(fi_ext)) fi_ext$size else "",
+    sep = "|"
+  )
+  if (identical(.flora_cache$sig, sig) && !is.null(.flora_cache$df)) {
+    return(.flora_cache$df)
+  }
+
+  df <- readRDS(int)
+
   # a downloaded copy is used when it is from the same or a later release date
   # and has every built-in column (the former OSF download lacks some)
-  if (file.exists(ext)) {
+  if (!is.null(fi_ext)) {
     ext_FLoRA <- readRDS(ext)
-    if (all(names(int_FLoRA) %in% names(ext_FLoRA)) &&
-        isTRUE(attr(ext_FLoRA, "date") >= attr(int_FLoRA, "date"))) {
-      return(ext_FLoRA)
+    if (all(names(df) %in% names(ext_FLoRA)) &&
+        isTRUE(attr(ext_FLoRA, "date") >= attr(df, "date"))) {
+      df <- ext_FLoRA
     }
   }
 
-  return(int_FLoRA)
+  .flora_cache$sig <- sig
+  .flora_cache$df <- df
+  df
 }
 
 #' Get date of the FLoRA release
@@ -153,4 +185,21 @@ FLoRA_update <- function() {
   cols <- c("doi_o", "apa_ref_o", "doi_r", "apa_ref_r", "url_r", "title_r",
             "alt_identifier_r", "outcome", "outcome_quote", "type")
   dplyr::distinct(raw[rows, cols])
+}
+
+#' The year of a date, or the first year in brackets of a reference
+#'
+#' Used by the module ref_replication to leave out a replication published
+#' after the paper that cites its original (#716).
+#'
+#' @param x dates ("2022-01-06", "2015-05", "2005") or, with `in_brackets`,
+#'   references in APA form ("Nauts, S., ... (2014). Forming ...")
+#' @param in_brackets whether to take the first year written in brackets
+#' @returns integer, NA where there is no year
+#' @noRd
+.ref_replication_year <- function(x, in_brackets = FALSE) {
+  x <- as.character(x)
+  pattern <- if (in_brackets) "[(]((1[5-9]|20)[0-9]{2})[a-z]?[,)]" else "^((1[5-9]|20)[0-9]{2})(-|$)"
+  m <- regmatches(x, regexec(pattern, x))
+  suppressWarnings(as.integer(vapply(m, \(v) if (length(v) > 1) v[[2]] else NA_character_, character(1))))
 }

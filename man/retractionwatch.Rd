@@ -5,11 +5,18 @@
 \alias{rw}
 \title{RetractionWatch data}
 \format{
-A data frame with 44784+ rows and 2 columns:
+A data frame with 65000+ rows and 3 columns:
 \describe{
 \item{doi}{Document ID}
-\item{retractionwatch}{Nature of note(s)}
+\item{retractionwatch}{Nature of note(s), separated by ";"}
+\item{retraction_date}{The date of each note ("YYYY-MM-DD"), separated by
+";" in the order of \code{retractionwatch}; the earliest date when the
+database has several notes of one nature for a document}
 }
+
+A copy downloaded with \code{rw_update()} before the dates were kept (metacheck
+0.5.2.30) is not used: the built-in table is used until \code{rw_update()} is
+run again.
 }
 \source{
 \url{https://api.labs.crossref.org/data/retractionwatch}, or

@@ -731,8 +731,7 @@ repro_run_scripts_py <- function(run_tbl, order, lib_dir = NULL,
     pb_run$tick(1, list(what = fn))
     row <- run_tbl[run_tbl$file_name == fn, ][1, ]
 
-    no_lines <- function(df) dplyr::mutate(df, script_lines = list(character(0)),
-                                           captures = list(NULL))
+    no_lines <- .repro_no_lines
     if (!is.null(parses) && fn %in% names(parses) && !isTRUE(parses[[fn]]))
       return(no_lines(data.frame(file_name = fn, outcome = "not_parsed", error = "",
                         error_type = NA_character_, undefined_var = NA_character_,

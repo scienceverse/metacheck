@@ -494,3 +494,127 @@ test_that("crossref_query leaves a missing title or journal out of the search (M
   expect_match(urls[[2]], "query.container-title=Journal%20of%20Journals", fixed = TRUE)
   expect_equal(nrow(obs), 2)
 })
+
+# a Crossref that knows the DOIs in `known` (small letters), answering
+# .batch_query() without a connection; `fail` chooses what the list route does
+.fake_crossref <- function(known, fail = c("none", "http", "connection")) {
+  fail <- match.arg(fail)
+  calls <- new.env()
+  calls$urls <- character(0)
+  record <- \(d, score = 1L) list(DOI = d, type = "journal-article", title = list(paste("Title of", d)),
+                                  published = list(`date-parts` = list(list(2020))), score = score)
+  query <- \(urls, ...) {
+    calls$urls <- c(calls$urls, urls)
+    lapply(urls, \(url) {
+      if (grepl("/works?filter=", url, fixed = TRUE)) {
+        if (fail == "connection") return(NULL)
+        if (fail == "http") return(httr2::response(400))
+        asked <- sub("&rows=.*$", "", sub("^.*filter=", "", url))
+        asked <- sub("^doi:", "", utils::URLdecode(strsplit(asked, ",", fixed = TRUE)[[1]]))
+        items <- lapply(intersect(tolower(asked), known), record, score = 0)
+        httr2::response_json(body = list(status = "ok", message = list(items = items)))
+      } else {
+        d <- tolower(utils::URLdecode(sub("\\?mailto=.*$", "", sub("^.*/works/", "", url))))
+        if (!d %in% known) return(httr2::response(404))
+        httr2::response_json(body = list(status = "ok", message = record(d)))
+      }
+    })
+  }
+  list(query = query, calls = calls)
+}
+
+test_that("crossref_doi asks for 5 or more DOIs in one request", {
+  doi <- c("10.1000/A1", "10.1000/b2", "10.1000/missing", "10.1000/c3", "10.1000/d4")
+  known <- c("10.1000/a1", "10.1000/b2", "10.1000/c3", "10.1000/d4")
+  cr <- .fake_crossref(known)
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = cr$query)
+
+  obs <- crossref_doi(doi)
+  is_batch <- grepl("/works?filter=", cr$calls$urls, fixed = TRUE)
+  # one request for all five, and one for the DOI it did not return
+  expect_equal(sum(is_batch), 1)
+  expect_equal(sum(!is_batch), 1)
+  expect_match(cr$calls$urls[!is_batch], "/works/10.1000%2Fmissing", fixed = TRUE)
+  expect_match(cr$calls$urls[is_batch], "rows=5", fixed = TRUE)
+  # whole records are asked for when the year is wanted
+  expect_no_match(cr$calls$urls[is_batch], "select=", fixed = TRUE)
+  # in the order given, whatever the capitals
+  expect_equal(nrow(obs), 5)
+  expect_equal(obs$DOI, c(known[1:2], doi[3], known[3:4]))
+  expect_equal(obs$title[c(1, 2, 4, 5)], paste("Title of", known))
+  expect_equal(obs$year[c(1, 2, 4, 5)], rep(2020, 4))
+  expect_equal(obs$error, c(NA, NA, "HTTP 404", NA, NA))
+
+  # the same answer as one DOI at a time
+  single <- lapply(doi, crossref_doi) |> do.call(dplyr::bind_rows, args = _)
+  expect_equal(obs, single)
+
+  # fewer than 5 DOIs: one request each
+  cr$calls$urls <- character(0)
+  obs <- crossref_doi(doi[c(1, 2, 4, 5)])
+  expect_equal(length(cr$calls$urls), 4)
+  expect_false(any(grepl("filter=", cr$calls$urls, fixed = TRUE)))
+  expect_equal(obs$DOI, known)
+
+  # fields that can be selected are selected
+  cr$calls$urls <- character(0)
+  obs <- crossref_doi(doi, c("DOI", "title", "error"))
+  expect_match(cr$calls$urls[1], "&select=DOI,title", fixed = TRUE)
+  expect_equal(names(obs), c("DOI", "title", "error"))
+
+  # the score differs between the two kinds of request: one request each
+  cr$calls$urls <- character(0)
+  obs <- crossref_doi(doi, c("DOI", "score"))
+  expect_equal(length(cr$calls$urls), 5)
+  expect_false(any(grepl("filter=", cr$calls$urls, fixed = TRUE)))
+  expect_identical(obs$score, c(1L, 1L, NA, 1L, 1L))
+})
+
+test_that("crossref_doi asks for at most 40 DOIs and 1800 bytes in one request", {
+  doi <- sprintf("10.1000/x%03d", 1:95)
+  cr <- .fake_crossref(doi)
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = cr$query)
+  obs <- crossref_doi(doi)
+  expect_equal(length(cr$calls$urls), 3)
+  expect_equal(obs$DOI, doi)
+
+  # long DOIs: more requests, none longer than 1800 bytes
+  doi <- paste0("10.1000/", strrep("y", 150), 1:30)
+  cr <- .fake_crossref(doi)
+  local_mocked_bindings(.batch_query = cr$query)
+  obs <- crossref_doi(doi)
+  expect_gt(length(cr$calls$urls), 1)
+  expect_true(all(nchar(cr$calls$urls, type = "bytes") <= 1800))
+  expect_equal(obs$DOI, doi)
+
+  expect_equal(.chunk_by_length(c("aa", "bb", "cc", "dd", "ee"), 2, 100), c(1, 1, 2, 2, 3))
+  expect_equal(.chunk_by_length(c("aa", "bb", "cc"), 10, 5), c(1, 1, 2))
+  expect_equal(.chunk_by_length(c("aaaaaaaa", "bb"), 10, 5), c(1, 2))
+  expect_equal(.chunk_by_length(character(0), 10, 5), integer(0))
+})
+
+test_that("crossref_doi asks one at a time for what a request for several did not give", {
+  # with characters a DOI may have that mean something in an address
+  doi <- c("10.1000/a1", "10.1002/(sici)1097-4679(199911)55:11<1401::aid-jclp8>3.0.co;2-g",
+           "10.1000/c3", "10.1000/d4", "10.1000/e5")
+  cr <- .fake_crossref(doi)
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = cr$query)
+  obs <- crossref_doi(doi)
+  expect_equal(length(cr$calls$urls), 1)
+  expect_equal(obs$DOI, doi)
+
+  # Crossref refuses the request for several: each DOI is asked for
+  cr <- .fake_crossref(doi, fail = "http")
+  local_mocked_bindings(.batch_query = cr$query)
+  obs <- crossref_doi(doi)
+  expect_equal(sum(!grepl("/works?filter=", cr$calls$urls, fixed = TRUE)), 5)
+  expect_equal(obs$DOI, doi)
+
+  # no connection: no DOI is asked for again
+  cr <- .fake_crossref(doi, fail = "connection")
+  local_mocked_bindings(.batch_query = cr$query)
+  obs <- crossref_doi(doi)
+  expect_equal(length(cr$calls$urls), 1)
+  expect_equal(obs$DOI, doi)
+  expect_equal(obs$error, rep("connection error", 5))
+})

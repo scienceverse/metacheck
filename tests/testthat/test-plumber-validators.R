@@ -6,6 +6,9 @@
 # on the installed package, where the file does not exist.
 plumber_file <- testthat::test_path("..", "..", "inst", "plumber", "utils", "validators.R")
 testthat::skip_if_not(file.exists(plumber_file), "the plumber API is not in the installed package")
+# validate_file_upload() logs with logger, which the API's image installs
+# (inst/plumber/Dockerfile) and metacheck only suggests
+testthat::skip_if_not_installed("logger")
 source(plumber_file)
 
 test_that("rejects missing file", {

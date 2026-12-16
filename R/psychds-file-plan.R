@@ -246,8 +246,10 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
   }
   target_path  <- vapply(seq_len(n_files), target_of, character(1))
   target_path[no_name] <- NA_character_   # neither name nor path: excluded (U113)
-  current_path <- gsub("\\\\", "/", structure_df$file_path %||% structure_df$file_name)
-  current_path <- ifelse(is.na(current_path), structure_df$file_name, current_path)
+  raw_path <- structure_df$file_path %||% structure_df$file_name
+  raw_path <- ifelse(is.na(raw_path), structure_df$file_name, raw_path)
+  # Normalize backslashes on the file_name fallback too (U264)
+  current_path <- gsub("\\\\", "/", raw_path)
   # target_of() always returns a real path now (consumed archive containers
   # never reach this table at all -- data_check.R drops those rows once their
   # contents are extracted, rather than keeping a placeholder row for them).

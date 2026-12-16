@@ -149,10 +149,26 @@ test_that(".report_checklist_qmd: the file tree once, after the module sections"
   report_type("full")
 })
 
-test_that("collapse_section folds in a checklist report", {
+test_that("collapse_section folds in a checklist report at render time (D132)", {
+  report_type("full")
+  raw <- collapse_section(c("One.", "Two."), "How It Works")
   report_type("checklist")
-  obs <- collapse_section(c("One.", "Two."), "How It Works")
-  expect_equal(obs, "<details><summary>How It Works</summary>\n\nOne.\n\nTwo.\n\n</details>\n")
+  expect_identical(collapse_section(c("One.", "Two."), "How It Works"), raw)
+  expect_equal(
+    metacheck:::.report_fold_markdown(raw),
+    "<details><summary>How It Works</summary>\n\nOne.\n\nTwo.\n\n</details>\n"
+  )
+  # A module run under "full" still renders folded <details> and stacked tabs
+  # when passed to .report_checklist_qmd().
+  mo <- checklist_mo(
+    "demo", "Demo", "yellow",
+    summary_text = "Summary.",
+    report = paste(raw, "::: {.panel-tabset}\n\n## a.csv\n\nBody.\n\n:::", sep = "\n\n")
+  )
+  txt <- .report_checklist_qmd(list(demo = mo), test_paper())
+  expect_match(txt, "<details><summary>How It Works</summary>", fixed = TRUE)
+  expect_false(grepl("panel-tabset", txt, fixed = TRUE))
+  expect_match(txt, "##### a.csv", fixed = TRUE)
   report_type("full")
 })
 

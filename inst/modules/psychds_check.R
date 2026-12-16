@@ -68,14 +68,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
                           cache = FALSE,
                           skip_on_api_limit = FALSE) {
 
-  .pid <- function(...) {
-    id <- paper_id(paper)
-    for (df in list(...)) {
-      if (length(id) > 0) break
-      if (!is.null(df) && "paper_id" %in% names(df)) id <- unique(df$paper_id)
-    }
-    if (length(id) == 0) NA_character_ else id[[1]]
-  }
+  .pid <- function(...) .first_paper_id(paper, ...)
 
   # ── 1. Inputs from data_check (+ codebook_check for documentation) ───────────
   structure_df <- get_prev_outputs("data_check", "structure")

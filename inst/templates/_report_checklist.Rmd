@@ -130,6 +130,7 @@ output:
   table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
   th { text-align: left; background: var(--green-tint); color: var(--text); font-weight: 700; }
   th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th.dt-right, td.dt-right { text-align: right; }
   table strong { color: var(--fix); }
 
   /* the checks that passed, did not apply, or are for information */

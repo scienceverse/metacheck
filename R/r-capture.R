@@ -176,7 +176,7 @@
   if (is.null(cl) || !is.call(cl)) return(NA_character_)
   fname <- tryCatch(as.character(cl[[1]])[1], error = function(e) NA_character_)
   if (is.na(fname) || !nzchar(fname)) return(NA_character_)
-  f <- tryCatch(get(fname, mode = "function"), error = function(e) NULL)
+  f <- tryCatch(get(fname, envir = globalenv(), mode = "function"), error = function(e) NULL)
   if (is.null(f)) return(NA_character_)
 
   pick <- function(m) {
@@ -199,11 +199,11 @@
   # item 4).
   is_generic <- !is.primitive(f) &&
     any(grepl("UseMethod", deparse(body(f)), fixed = TRUE))
-  meths <- if (is_generic) tryCatch(suppressWarnings(as.character(utils::methods(fname))),
+  meths <- if (is_generic) tryCatch(suppressWarnings(as.character(utils::.S3methods(fname, envir = globalenv()))),
                                     error = function(e) character(0)) else character(0)
   for (mn in meths) {
     short <- sub(paste0("^", fname, "\\."), "", mn)
-    mf <- tryCatch(utils::getS3method(fname, short), error = function(e) NULL)
+    mf <- tryCatch(utils::getS3method(fname, short, envir = globalenv()), error = function(e) NULL)
     if (is.null(mf) || !("FUN" %in% names(formals(mf)))) next
     hit <- pick(tryCatch(match.call(mf, cl), error = function(e) NULL))
     if (!is.null(hit)) return(hit)
@@ -398,16 +398,23 @@
     # package does not take this child session for the user's
     att <- get("attach", envir = baseenv())
     att(stand_ins, name = "metacheck:stand_ins", warn.conflicts = FALSE)
-    # Recreate the reducer helpers in the child (they cannot be referenced from
-    # the parent's namespace inside callr). A helper copied from metacheck's
-    # namespace would still call the other helpers in whatever metacheck is
-    # installed where the script runs (an older version, or none), not the
-    # copies sent here, so it is moved into this environment
-    # (Lakens/tue_datamanager_check#5, item 4).
+    # Place the reducer helpers in a private environment whose parent is
+    # baseenv() rather than globalenv() (U267): untrusted scripts that define
+    # their own sapply/vapply/etc. or run rm(list = ls(all.names = TRUE))
+    # cannot shadow or wipe the capture helpers.
+    cap_env <- new.env(parent = baseenv())
     for (nm in names(helpers)) {
       f <- helpers[[nm]]
-      if (is.function(f) && isNamespace(environment(f))) environment(f) <- env
-      assign(nm, f, envir = env)
+      if (is.function(f)) {
+        f_env <- environment(f)
+        if (!is.null(f_env) && !isNamespace(f_env) &&
+            exists("stato_tables", envir = f_env, inherits = FALSE)) {
+          assign("stato_tables", get("stato_tables", envir = f_env, inherits = FALSE),
+                 envir = cap_env)
+        }
+        environment(f) <- cap_env
+      }
+      assign(nm, f, envir = cap_env)
     }
     captures <- list()
     # Always leave a file behind, even on error/timeout, so the parent can read
@@ -432,7 +439,7 @@
         print(res$value)          # autoprint, as the REPL/source(echo=) does
       }
       call_txt <- paste(txt, collapse = " ")
-      rec <- tryCatch(.r_capture_value(res$value, call_txt),
+      rec <- tryCatch(cap_env$.r_capture_value(res$value, call_txt),
                       error = function(e) NULL)
       if (!is.null(rec)) {
         rec$line <- if (!is.null(sr)) as.integer(sr[1L]) else NA_integer_

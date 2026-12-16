@@ -1092,7 +1092,9 @@ test_that("a member is fetched with one range request, and nearby members share 
   expect_identical(got, readBin(file.path(d0, "data.csv"), "raw", 1e5))
   expect_length(log$calls, 1)
 
-  # Both members sit next to each other: one request for the two.
+  # Both members sit next to each other: one request for the two (when not
+  # already served from the cached tail bytes of zip_peek()).
+  metacheck:::.zip_tail_cache_drop(url)
   log$calls <- character(0)
   d <- withr::local_tempdir()
   fetched <- metacheck:::.zip_fetch_members(url, dest = d)

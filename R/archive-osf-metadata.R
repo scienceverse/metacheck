@@ -127,34 +127,94 @@
   out
 }
 
-#' Get an OSF project's licence
+#' The licence number of an OSF record
 #'
-#' A single, lightweight lookup for the one field repo_check() actually
-#' needs from an OSF project's metadata: its licence name. Unlike
-#' [.osf_node_metadata()] (four API calls: node + citation + registrations +
-#' forks, built for full metadata archiving), this makes exactly one request
-#' with `?embed=license` -- confirmed live that this alone returns the same
-#' license name .osf_node_metadata() reads from the identical embed, without
-#' the other three calls.
+#' A project's, registration's or preprint's record names its licence by the
+#' OSF's number for it (`relationships$license$data$id`), so the record
+#' [osf_info()] asks for anyway holds it, at no extra request. (Asking for
+#' the licence's name in that request does not work: through `/guids/`, the
+#' OSF keeps only the last of two `embed=` parts, and the contributors would
+#' be lost; checked 2026-12-15.) [.osf_license_name()] gives the name.
 #'
-#' OSF has no project-level DOI field in this response (DOI-minting is a
-#' separate, opt-in OSF feature most projects never use) -- there is
-#' nothing to extract for a doi column here, unlike the dedicated data
-#' repositories (Dryad, Zenodo, Dataverse, Figshare, ReShare), which all
-#' return one directly.
+#' @param data one record of an OSF API answer
 #'
-#' @param osf_id the OSF node ID
-#'
-#' @returns the licence name (character), or NA if none is set or the
-#'   project could not be read
+#' @returns the licence number, or NA when the record has none (no licence
+#'   set, a file, a user)
 #' @keywords internal
-.osf_license <- function(osf_id) {
-  node <- .osf_node_record(osf_id, "?embed=license")
+.osf_license_id <- function(data) {
+  id <- tryCatch(data$relationships$license$data$id, error = \(e) NULL)
+  id <- as.character(unlist(id))[1]
+  if (is.na(id) || !nzchar(id)) NA_character_ else id
+}
 
-  # %empty_or% (not %||%) because name can come back as a length-zero value
-  # rather than NULL, and this function's contract is to always return a
-  # length-1 scalar.
-  node$embeds$license$data$attributes$name %empty_or% NA_character_
+# The OSF's licences by number. The numbers do not change: the 19 licences
+# of the OSF's list (/licenses/, 2015 and 2021) and two of 2018 that projects
+# still carry but the list leaves out (CC-BY-SA 4.0 and CC-BY-NC-ND 4.0),
+# read from the OSF on 2026-12-15. They cover every licence (13 kinds) of
+# the 245 of 940 OSF repositories linked by preprints of the report sites
+# that have one.
+.osf_license_list <- c(
+  `563c1cf88c5e4a3877f9e970` = "Academic Free License (AFL) 3.0",
+  `563c1cf88c5e4a3877f9e96d` = "Apache License 2.0",
+  `563c1cf88c5e4a3877f9e96b` = "Artistic License 2.0",
+  `563c1cf88c5e4a3877f9e968` = "BSD 2-Clause \"Simplified\" License",
+  `563c1cf88c5e4a3877f9e967` = "BSD 3-Clause \"New\"/\"Revised\" License",
+  `563c1cf88c5e4a3877f9e96a` = "CC-By Attribution 4.0 International",
+  `60bf983b58510b0009a5a9a4` = "CC-BY Attribution-No Derivatives 4.0 International",
+  `60bf992258510b0009a5a9a6` = "CC-BY Attribution-NonCommercial 4.0 International",
+  `5ad7979bc69830002d8190e3` = "CC-By Attribution-NonCommercial-NoDerivatives 4.0 International",
+  `60bf99e058510b0009a5a9a9` = "CC-BY Attribution-NonCommercial-ShareAlike 4.0 International",
+  `5ad7979bc69830002d8190e2` = "CC-By Attribution-ShareAlike 4.0 International",
+  `563c1cf88c5e4a3877f9e96c` = "CC0 1.0 Universal",
+  `563c1cf88c5e4a3877f9e971` = "Eclipse Public License 1.0",
+  `563c1cf88c5e4a3877f9e974` = "GNU General Public License (GPL) 2.0",
+  `563c1cf88c5e4a3877f9e973` = "GNU General Public License (GPL) 3.0",
+  `563c1cf88c5e4a3877f9e969` = "GNU Lesser General Public License (LGPL) 2.1",
+  `563c1cf88c5e4a3877f9e966` = "GNU Lesser General Public License (LGPL) 3.0",
+  `563c1cf88c5e4a3877f9e972` = "MIT License",
+  `563c1cf88c5e4a3877f9e96f` = "Mozilla Public License 2.0",
+  `563c1cf88c5e4a3877f9e965` = "No license",
+  `563c1cf88c5e4a3877f9e96e` = "Other"
+)
+
+# Session cache of the names of licences not in .osf_license_list
+# (.osf_license_name()). Cleared by osf_cache_clear().
+.osf_license_names <- new.env(parent = emptyenv())
+
+#' The names of OSF licences, from their numbers
+#'
+#' The OSF names a licence by a number that does not change, so the names of
+#' the OSF's licences are kept in `.osf_license_list` and cost no request.
+#' Only a number not in that list (a licence the OSF added later) is asked
+#' for (`/licenses/<id>/`), once a session; a name the OSF did not give is
+#' not kept, so it is asked again.
+#'
+#' @param ids licence numbers, as [.osf_license_id()] gives them
+#'
+#' @returns the licence names, NA for a number that is NA or could not be read
+#' @keywords internal
+.osf_license_name <- function(ids) {
+  ids <- as.character(ids)
+  osf_api <- getOption("metacheck.osf.api")
+  unknown <- setdiff(unique(ids[!is.na(ids) & nzchar(ids)]),
+                     c(names(.osf_license_list), ls(.osf_license_names)))
+  for (id in unknown) {
+    resp <- tryCatch(
+      .mc_request(sprintf("%s/licenses/%s/", osf_api, id)) |>
+        .osf_headers() |>
+        httr2::req_error(is_error = \(r) FALSE) |>
+        httr2::req_perform(),
+      error = \(e) NULL)
+    if (is.null(resp) || httr2::resp_status(resp) != 200) next
+    nm <- tryCatch(httr2::resp_body_json(resp)$data$attributes$name, error = \(e) NULL)
+    if (is.character(nm) && length(nm) == 1 && nzchar(nm)) assign(id, nm, envir = .osf_license_names)
+  }
+  vapply(ids, \(id) {
+    if (is.na(id)) return(NA_character_)
+    if (id %in% names(.osf_license_list)) return(.osf_license_list[[id]])
+    if (exists(id, envir = .osf_license_names, inherits = FALSE)) return(get(id, envir = .osf_license_names))
+    NA_character_
+  }, character(1), USE.NAMES = FALSE)
 }
 
 #' Get an OSF project's or registration's own record

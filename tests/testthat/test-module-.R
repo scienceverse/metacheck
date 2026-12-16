@@ -366,3 +366,23 @@ test_that("marginal cites its reference with readable authors (U3)", {
   r <- paste(unlist(module_run(demopaper(), "marginal")$report), collapse = "\n")
   expect_match(r, "Olsson-Collentine A, van Assen MALM, Hartgerink CHJ (2019)", fixed = TRUE)
 })
+
+test_that("module_info gives the same texts when roxygen2's markdown setting is on", {
+  # devtools::document() switches it on for the rest of the session; the
+  # description and details then came with an empty name
+  ns <- asNamespace("roxygen2")
+  skip_if_not(exists("roxy_meta_set", ns) && exists("roxy_meta_get", ns))
+  cache <- metacheck:::.module_info_cache
+  forget <- function() rm(list = ls(cache), envir = cache)
+  old <- ns$roxy_meta_get("markdown")
+  withr::defer({ ns$roxy_meta_set("markdown", old); forget() })
+  forget()
+  ns$roxy_meta_set("markdown", FALSE)
+  off <- module_info("marginal")
+  forget()
+  ns$roxy_meta_set("markdown", TRUE)
+  on <- module_info("marginal")
+  expect_null(names(on$description))
+  expect_null(names(on$details))
+  expect_equal(on$description, off$description)
+})

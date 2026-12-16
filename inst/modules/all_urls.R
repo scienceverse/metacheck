@@ -11,9 +11,15 @@
 #' @author Daniel Lakens (\email{D.Lakens@tue.nl})
 #'
 #' @param paper a paper object or paperlist object
+#' @param use_bibr logical; when `TRUE`, merges hyperlinks from bibr's
+#'   `paper$url` table with plain-text URLs and filters bare dotted non-URLs
+#'   using the Public Suffix List (opt-in pending validation; default `FALSE`
+#'   keeps legacy text-regex extraction)
 #'
 #' @returns a list
-all_urls <- function(paper) {
+all_urls <- function(paper, use_bibr = FALSE) {
+  if (isTRUE(use_bibr)) return(.all_urls_run(paper))
+
   # detailed table of results ----
   table <- extract_urls(paper)
 

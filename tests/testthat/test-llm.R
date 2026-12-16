@@ -3,6 +3,10 @@ test_that("llm", {
   expect_true(is.function(metacheck::llm))
   expect_no_error(helplist <- help(llm, metacheck))
 
+  # the checks of the arguments come before any call, but after the model is
+  # known: some model is set here, as no LLM key may be in the environment
+  # (no call is made, so any name does)
+  withr::local_options(metacheck.llm.model = "provider/model")
   llm_use(TRUE)
 
   expect_error(llm())
@@ -19,7 +23,7 @@ test_that("llm", {
                fixed = TRUE)
 
   llm_use(FALSE)
-  expect_error(llm("hi", "repeat this", model = "groq"),
+  expect_error(llm("hi", "repeat this", model = "provider/model"),
                "llm_use(TRUE)",
                fixed = TRUE)
 
@@ -419,6 +423,17 @@ test_that(".unnest_result", {
   df <- .unnest_result(result)
   exp <- data.frame(n_letters = 5, is_number = FALSE)
   expect_equal(df, exp)
+
+  # a field holding a list of values stays one row, as a list column, also
+  # when the list is empty or has several values
+  df <- .unnest_result(list(is_scale = TRUE, remove = list(), reason = "r"))
+  expect_equal(nrow(df), 1)
+  expect_true(df$is_scale)
+  expect_length(df$remove[[1]], 0)
+  df <- .unnest_result(list(is_scale = FALSE, remove = c("a", "b"), reason = NULL))
+  expect_equal(nrow(df), 1)
+  expect_equal(df$remove[[1]], c("a", "b"))
+  expect_true(is.na(df$reason))
 })
 
 test_that("llm handles an empty structured result without error", {
