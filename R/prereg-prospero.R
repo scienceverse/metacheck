@@ -1,7 +1,6 @@
 # Reading registrations on PROSPERO, the register of systematic reviews, with
 # the API its public pages use (https://www.crd.york.ac.uk/PROSPERO/api/),
-# with CRD's consent for good-faith use: one request per registration, which
-# gives every version of it. The sections read and their fields are in
+# one request per registration, which gives every version of it. The sections read and their fields are in
 # inst/extdata/prereg_registry_fields.tsv.
 
 # The text of a section's HTML, with a new line for each paragraph and item
@@ -64,17 +63,8 @@
   url <- paste0("https://www.crd.york.ac.uk/PROSPERO/api/view/", id, "/0/0")
   # the header PROSPERO's own pages send with each request
   token <- base64enc::base64encode(charToRaw(format(round(as.numeric(Sys.time()) * 1000), scientific = FALSE)))
-  resp <- tryCatch(
-    .mc_request(url) |>
-      httr2::req_headers(Accept = "application/json", `prospero-auth-token` = token) |>
-      httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)") |>
-      .http_req_retry() |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform(),
-    error = \(e) conditionMessage(e))
-  if (is.character(resp)) return(paste("PROSPERO could not be reached:", resp))
-  if (httr2::resp_status(resp) != 200)
-    return(sprintf("PROSPERO answered with status %d", httr2::resp_status(resp)))
+  resp <- .prereg_get(url, "PROSPERO", headers = list(`prospero-auth-token` = token))
+  if (is.character(resp)) return(resp)
   body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE), error = \(e) NULL)
   if (is.null(body)) return("PROSPERO's answer could not be read")
   if (!length(body$json)) return("not found on PROSPERO")
@@ -156,13 +146,19 @@
     !identical(gsub("\\s+", " ", a %||% ""), gsub("\\s+", " ", b %||% ""))
   }, logical(1))]
   row$changed_since_registration <- if (length(changed)) paste(changed, collapse = "; ") else NA_character_
+  # PROSPERO registers a review until data extraction has started: that is
+  # the rule when the first version says how far the review was, and the
+  # start date of its timeline otherwise
+  row <- .prereg_timing(row)
+  if (!is.na(row$data_extraction_started_at_registration))
+    row$registered_prospectively <- !row$data_extraction_started_at_registration
   row
 }
 
 #' Retrieve registrations from PROSPERO
 #'
 #' Reads the registrations of systematic reviews on PROSPERO, with the API
-#' that PROSPERO's public pages use, which CRD lets good-faith tools use: one
+#' that PROSPERO's public pages use: one
 #' request per registration, which gives every version of it. A registration
 #' asked for twice (also as "CRD42018089581" and "PROSPERO record 89581") is
 #' read once, and one read before in the session is not asked for again.
@@ -175,8 +171,8 @@
 #' `risk_of_bias`, `statistical_tests` (the strategy for data synthesis),
 #' `subgroup_analyses`, `date_registered` (first submitted),
 #' `date_first_posted` (registered), `review_stage` and others, from the
-#' current version. The names and e-mail addresses of the review team are
-#' not read.
+#' current version, and `review_team` and `contact` (the named contact, with
+#' an e-mail address), as PROSPERO makes them public.
 #'
 #' What was registered first is given too: `review_stage_at_registration`
 #' (the stages that had started or were completed when the first version was
@@ -213,83 +209,23 @@
 #' }
 #' }
 prospero_info <- function(id, id_col = "id", cache = FALSE) {
-  table <- NULL
-  if (is.data.frame(id)) {
-    table <- id
-    if ("registry" %in% names(table)) table <- table[table$registry %in% "prospero", , drop = FALSE]
-    id <- table[[id_col]]
-  }
-  if (!is.character(id) && !is.factor(id) && !(is.atomic(id) && length(id) == 0))
-    stop("id must be PROSPERO ids or a table that holds them.")
-  given <- gsub("\\s", "", as.character(id))
-  given <- sub("^(?i)crd", "CRD", given, perl = TRUE)
-  keys <- .prospero_key(given)
-
   fields <- .prospero_fields()
-  wanted <- unique(keys[!is.na(keys)])
-  records <- list()
-  failed <- character(0)
-  asked <- 0
-  for (k in wanted) {
-    rec <- .prospero_session[[k]]
-    if (is.null(rec) && isTRUE(cache)) rec <- .repo_info_cache_get("prospero", k)
-    if (!is.null(rec)) {
-      records[[k]] <- rec
-      next
-    }
-    # ask by the CRD number when one was given, else by the record number
-    crd <- given[keys %in% k & grepl("^CRD4", given)]
-    if (asked > 0) Sys.sleep(0.5)
-    asked <- asked + 1
-    body <- .prospero_fetch(if (length(crd)) crd[1] else k)
-    if (is.character(body)) {
-      failed[k] <- body
-      next
-    }
-    rec <- .prospero_record_row(body, fields)
-    records[[k]] <- rec
-    .prospero_session[[k]] <- rec
-    if (isTRUE(cache)) .repo_info_cache_put("prospero", k, rec)
-  }
-
-  empty <- .prospero_record_row(list(record = list(), json = list()), fields)
-  rows <- lapply(seq_along(given), \(i) {
-    k <- keys[i]
-    row <- if (!is.na(k) && !is.null(records[[k]])) records[[k]] else empty
-    if (is.na(row$id)) row$id <- given[i]
-    row$error <- if (is.na(k)) "not a PROSPERO id"
-                 else if (k %in% names(failed)) failed[[k]]
-                 else NA_character_
-    row
-  })
-  info <- if (length(rows)) do.call(rbind, rows) else empty[0, , drop = FALSE]
-  if (!length(rows)) info$error <- character(0)
-  info$url <- ifelse(is.na(info$error) | grepl("^CRD4", info$id),
-                     paste0("https://www.crd.york.ac.uk/PROSPERO/view/", info$id), NA_character_)
-  info$url[is.na(keys)] <- NA_character_
-  # PROSPERO registers a review until data extraction has started: that is
-  # the rule when the first version says how far the review was, and the
-  # start date of its timeline otherwise
-  info$registered_prospectively <- ifelse(
-    is.na(info$data_extraction_started_at_registration),
-    .ctgov_prospective(info$date_registered, info$date_start),
-    !info$data_extraction_started_at_registration)
-  info$days_registered_after_start <- as.integer(
-    .ctgov_date(info$date_registered) - .ctgov_date(info$date_start))
-  first <- c("id", "url")
-  last <- c("registered_prospectively", "days_registered_after_start", "error")
-  info <- info[, c(first, setdiff(names(info), c(first, last)), last), drop = FALSE]
-  rownames(info) <- NULL
-
-  if (is.null(table)) return(info)
-  keep <- setdiff(names(table), setdiff(names(info), id_col))
-  out <- cbind(table[, keep, drop = FALSE], info[, setdiff(names(info), "id"), drop = FALSE])
-  rownames(out) <- NULL
-  out
+  .prereg_read(
+    id, id_col, registry = "prospero", name = "PROSPERO",
+    key = \(x) .prospero_key(sub("^(?i)crd", "CRD", gsub("\\s", "", x), perl = TRUE)),
+    fetch = \(keys, given) {
+      # asked by the CRD number when one was given, else by the record number
+      g <- sub("^(?i)crd", "CRD", gsub("\\s", "", given[[1]]), perl = TRUE)
+      crd <- g[grepl("^CRD4", g)]
+      body <- .prospero_fetch(if (length(crd)) crd[1] else keys[1])
+      out <- list(if (is.character(body)) body else .prospero_record_row(body, fields))
+      names(out) <- keys[1]
+      out
+    },
+    empty = .prospero_record_row(list(record = list(), json = list()), fields),
+    url = \(id) ifelse(grepl("^CRD4", id), paste0("https://www.crd.york.ac.uk/PROSPERO/view/", id), NA_character_),
+    batch = 1, wait = 0.5, cache = cache)
 }
-
-# Records already read this session, by record number
-.prospero_session <- new.env(parent = emptyenv())
 
 # PROSPERO's rows of the fields table
 .prospero_fields <- function() .prereg_registry_fields("prospero")

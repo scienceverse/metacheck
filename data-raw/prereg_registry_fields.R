@@ -94,7 +94,7 @@ fields <- tibble::tribble(
 # is in one template; a section's path is its TemplateSection, and a path
 # starting with "record." is an item of the record itself. Each section holds
 # the text of every version, so prospero_info() also gives what was
-# registered first. The review team and named contact are not read.
+# registered first.
 prospero <- "PROSPERO record (2025-)"
 
 fields_prospero <- tibble::tribble(
@@ -127,10 +127,63 @@ fields_prospero <- tibble::tribble(
   "prospero", prospero, "TemplateRevisionNote", "Revision note", "revision_note", "character", "why the record was changed",
   "prospero", prospero, "TemplateOtherRegDetails", "Other registration details", "other_registration", "character", NA,
   "prospero", prospero, "TemplateMeSH", "Medical Subject Headings", "mesh", "character", NA,
-  "prospero", prospero, NA, "Review team members, Named contact", "review_team", "character", "names and e-mail addresses; not read",
+  "prospero", prospero, "TemplateReviewTeam", "Review team members", "review_team", "character", "one line per member, with affiliation",
+  "prospero", prospero, "TemplateNamedContact", "Named contact", "contact", "character", "name, affiliation and e-mail address of the review's contact",
   "prospero", prospero, NA, "(no item)", "sample_size", "character", "no item; the number of studies is not planned"
 )
 fields <- rbind(fields, fields_prospero)
+
+# ISRCTN: the API's "default" XML (https://www.isrctn.com/api/), one request
+# for up to 20 trials. A path is an XPath from a trial's fullTrial element,
+# without namespaces; "a | b" reads both (the structured outcomes and design
+# of the registration form of November 2025, and the free text before it).
+# ISRCTN keeps a record's history in its text ("Current primary outcome
+# measure as of 30/04/2024: ... Previous primary outcome measure: ..."):
+# isrctn_info() gives the current text, and the first one as registered.
+isrctn <- "ISRCTN API, default format (2022-)"
+
+fields_isrctn <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "isrctn", isrctn, "trial/trialDescription/scientificTitle", "Scientific title", "title", "character", NA,
+  "isrctn", isrctn, "trial/trialDescription/title", "Public title", "public_title", "character", NA,
+  "isrctn", isrctn, "trial/trialDescription/acronym", "Acronym", "acronym", "character", NA,
+  "isrctn", isrctn, "trial/externalRefs/eudraCTNumber | trial/externalRefs/clinicalTrialsGovNumber | trial/externalRefs/irasNumber | trial/externalRefs/protocolSerialNumber", "Secondary identifying numbers", "secondary_ids", "character", NA,
+  "isrctn", isrctn, "sponsor/organisation", "Sponsor", "sponsor", "character", NA,
+  "isrctn", isrctn, "funder/name", "Funder", "funding", "character", NA,
+  "isrctn", isrctn, "trial/isrctn/@dateAssigned", "Date assigned", "date_registered", "character", "the date the ISRCTN was assigned",
+  "isrctn", isrctn, "trial/participants/recruitmentStart", "Recruitment start date (Date of first enrolment)", "date_start", "character", "ISRCTN's start of the study for its \"prospectively registered\" label; the record has no other start date",
+  "isrctn", isrctn, "trial/participants/recruitmentEnd", "Recruitment end date", "date_recruitment_end", "character", NA,
+  "isrctn", isrctn, "trial/trialDesign/overallEndDate", "Overall study end date", "date_completion", "character", NA,
+  "isrctn", isrctn, "trial/@lastUpdated", "(last edited)", "date_last_update", "character", NA,
+  "isrctn", isrctn, "trial/@version", "(edit counter)", "record_version", "character", "rises with every edit; earlier versions are not kept apart",
+  "isrctn", isrctn, "trial/trialDescription/plainEnglishSummary", "Plain English summary", "description", "character", NA,
+  "isrctn", isrctn, "trial/trialDescription/studyHypothesis", "Study hypothesis / Study objectives", "research_questions", "character", "current text; the registered text is in research_questions_registered",
+  "isrctn", isrctn, "trial/conditions/condition/description", "Condition", "conditions", "character", NA,
+  "isrctn", isrctn, "trial/trialDesign/primaryStudyDesign", "Primary study design", "study_type", "character", "Interventional or Observational",
+  "isrctn", isrctn, "trial/trialDesign/studyDesign", "Study design", "study_design_overview", "character", NA,
+  "isrctn", isrctn, "trial/trialDesign/interventionalTrialDesign/allocation | trial/trialDesign/secondaryStudyDesign", "Allocation / Secondary study design", "randomization", "character", NA,
+  "isrctn", isrctn, "trial/trialDesign/interventionalTrialDesign/masking", "Masking", "blinding", "character", "from the November 2025 form",
+  "isrctn", isrctn, "trial/interventions/intervention/description", "Intervention", "interventions", "character", NA,
+  "isrctn", isrctn, "trial/interventions/intervention/interventionType", "Intervention type", "intervention_types", "character", NA,
+  "isrctn", isrctn, "trial/interventions/intervention/phase", "Phase", "phases", "character", NA,
+  "isrctn", isrctn, "trial/trialDescription/primaryOutcome | trial/trialDescription/primaryOutcomes/outcomeMeasure/variable", "Primary outcome measure", "primary_outcomes", "character", "current text; the registered text is in primary_outcomes_registered",
+  "isrctn", isrctn, "trial/trialDescription/primaryOutcomes/outcomeMeasure/timepoints", "Primary outcome: timepoint(s)", "primary_outcomes_time_frame", "character", "from the November 2025 form",
+  "isrctn", isrctn, "trial/trialDescription/secondaryOutcome | trial/trialDescription/secondaryOutcomes/outcomeMeasure/variable", "Secondary outcome measures", "secondary_outcomes", "character", NA,
+  "isrctn", isrctn, "trial/participants/inclusion", "Participant inclusion criteria", "eligibility_inclusion", "character", NA,
+  "isrctn", isrctn, "trial/participants/exclusion", "Participant exclusion criteria", "eligibility_exclusion", "character", NA,
+  "isrctn", isrctn, "trial/participants/gender", "Sex", "eligibility_sex", "character", NA,
+  "isrctn", isrctn, "trial/participants/lowerAgeLimit", "Lower age limit", "eligibility_minimum_age", "character", NA,
+  "isrctn", isrctn, "trial/participants/upperAgeLimit", "Upper age limit", "eligibility_maximum_age", "character", NA,
+  "isrctn", isrctn, "trial/participants/targetEnrolment", "Target number of participants", "sample_size", "integer", "the planned number",
+  "isrctn", isrctn, "trial/participants/totalFinalEnrolment", "Total final enrolment", "sample_size_actual", "integer", NA,
+  "isrctn", isrctn, "trial/trialDescription/ethicsApproval | trial/trialDescription/ethicsCommittees/ethicsCommittee/committeeName", "Ethics approval", "ethics_approval", "character", "free text before 2022-23, the committees after",
+  "isrctn", isrctn, "trial/miscellaneous/ipdSharingPlan", "IPD sharing plan", "data_sharing", "character", NA,
+  "isrctn", isrctn, "trial/results/ipdSharingStatement", "IPD sharing statement", "data_sharing_description", "character", NA,
+  "isrctn", isrctn, "trial/attachedFiles/attachedFile/name", "Attached files", "documents", "character", "such as the protocol",
+  "isrctn", isrctn, "contact", "Contact", "contact", "character", "name, type and e-mail address of each contact",
+  "isrctn", isrctn, NA, "(no item)", "statistical_tests", "character", "no item; may be in an attached protocol"
+)
+fields <- rbind(fields, fields_isrctn)
 
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))

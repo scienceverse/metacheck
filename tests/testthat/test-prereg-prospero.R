@@ -12,7 +12,7 @@ test_that("prospero_info", {
   expect_equal(names(r)[1:2], c("id", "url"))
   expect_equal(tail(names(r), 3), c("registered_prospectively", "days_registered_after_start", "error"))
   r <- prospero_info("NCT01234567")
-  expect_equal(r$error, "not a PROSPERO id")
+  expect_equal(r$error, "not a PROSPERO number")
   expect_true(is.na(r$url))
 })
 
@@ -41,17 +41,18 @@ test_that("the PROSPERO rows of the fields table", {
   f <- metacheck:::.prereg_registry_fields("prospero")
   expect_true(all(c("title", "primary_outcomes", "statistical_tests", "date_registered",
                     "review_stage") %in% f$field))
-  # the names and e-mail addresses of the review team are not read
-  expect_true(is.na(f$path[f$field == "review_team"]))
+  # the review team and the named contact, as PROSPERO makes them public
+  expect_equal(f$path[f$field == "review_team"], "TemplateReviewTeam")
+  expect_equal(f$path[f$field == "contact"], "TemplateNamedContact")
 })
 
 test_that("prospero_info reads every version in one request", {
-  rm(list = ls(metacheck:::.prospero_session), envir = metacheck:::.prospero_session)
+  metacheck:::.prereg_session_clear()
   r <- prospero_info(c("CRD42016034040", "CRD 42016034040", "PROSPERO record 88609",
                        "CRD420251000000", "foo"))
   expect_equal(nrow(r), 5)
   expect_equal(r$id, c("CRD42016034040", "CRD42016034040", "CRD42018088609", "CRD420251000000", "foo"))
-  expect_equal(r$error, c(NA, NA, NA, "not found on PROSPERO", "not a PROSPERO id"))
+  expect_equal(r$error, c(NA, NA, NA, "not found on PROSPERO", "not a PROSPERO number"))
   expect_equal(r$url[1], "https://www.crd.york.ac.uk/PROSPERO/view/CRD42016034040")
   expect_match(r$title[1], "^Gabapentinoids")
   # three versions; what was registered first differs from the current version
@@ -72,6 +73,8 @@ test_that("prospero_info reads every version in one request", {
   expect_equal(r$days_registered_after_start[1], 65)
   expect_true(r$registered_prospectively[1])
 
+  # the named contact
+  expect_match(r$contact[3], "@", fixed = TRUE)
   # a record with one version
   expect_equal(r$versions[3], 1)
   expect_true(is.na(r$changed_since_registration[3]))
@@ -84,7 +87,7 @@ test_that("prospero_info reads every version in one request", {
 }, mock = "mock")
 
 test_that("prospero_info by record number, with a table and the cache", {
-  rm(list = ls(metacheck:::.prospero_session), envir = metacheck:::.prospero_session)
+  metacheck:::.prereg_session_clear()
   dir <- withr::local_tempdir()
   withr::local_options(metacheck.repo_info_cache.dir = dir)
   p <- test_paper(c("The review protocol is at https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609.",
@@ -96,7 +99,7 @@ test_that("prospero_info by record number, with a table and the cache", {
   expect_equal(r$url, "https://www.crd.york.ac.uk/PROSPERO/view/CRD42018088609")
   expect_true(file.exists(metacheck:::.repo_info_cache_path("prospero", "88609")))
 
-  rm(list = ls(metacheck:::.prospero_session), envir = metacheck:::.prospero_session)
+  metacheck:::.prereg_session_clear()
   local_mocked_bindings(.prospero_fetch = function(id) stop("no request expected"), .package = "metacheck")
   expect_equal(prospero_info("CRD42018088609", cache = TRUE)$title, r$title)
 }, mock = "mock")
@@ -109,7 +112,7 @@ test_that("a PROSPERO record link and its CRD number are one registration", {
 })
 
 test_that("prereg_check reads the review's PROSPERO registration", {
-  rm(list = ls(metacheck:::.prospero_session), envir = metacheck:::.prospero_session)
+  metacheck:::.prereg_session_clear()
   p <- test_paper(c("The review was registered in PROSPERO (CRD42016034040).",
                     "See https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=34040 for the protocol."))
   mo <- module_run(p, "prereg_check")

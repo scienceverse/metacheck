@@ -32,20 +32,10 @@
   unlist(vals, use.names = FALSE)
 }
 
-# One row of fields from one record, by the registry's rows of the fields
-# table. A list of values is joined with a new line between them.
+# One row of fields from one record read from JSON, by the registry's rows
+# of the fields table
 .prereg_record_row <- function(record, fields) {
-  fields <- fields[!is.na(fields$path), , drop = FALSE]
-  row <- lapply(seq_len(nrow(fields)), \(i) {
-    v <- .json_path(record, fields$path[i])
-    v <- v[!is.na(v) & nzchar(as.character(v))]
-    switch(fields$type[i],
-      integer = if (length(v)) as.integer(v[[1]]) else NA_integer_,
-      logical = if (length(v)) as.logical(v[[1]]) else NA,
-      if (length(v)) paste(v, collapse = "\n") else NA_character_)
-  })
-  names(row) <- fields$field
-  as.data.frame(row, check.names = FALSE)
+  .prereg_fields_row(fields, \(path) .json_path(record, path))
 }
 
 # The day a date of ClinicalTrials.gov stands for: "2019-02" is a month, read
@@ -67,9 +57,6 @@
   out[same_month %in% TRUE] <- NA
   out
 }
-
-# Records already read this session, by NCT number
-.ctgov_session <- new.env(parent = emptyenv())
 
 # Ask ClinicalTrials.gov for the records of up to `batch` NCT numbers in one
 # request. Gives the parsed records by NCT number, or an error message.
@@ -151,75 +138,28 @@
 #' }
 #' }
 ctgov_info <- function(nct, id_col = "id", cache = FALSE) {
-  table <- NULL
-  if (is.data.frame(nct)) {
-    table <- nct
-    if ("registry" %in% names(table)) table <- table[table$registry %in% "ctgov", , drop = FALSE]
-    nct <- table[[id_col]]
-  }
-  if (!is.character(nct) && !is.factor(nct) && !(is.atomic(nct) && length(nct) == 0))
-    stop("nct must be NCT numbers or a table that holds them.")
-  nct <- as.character(nct)
-  # the usual form, from "nct 04582994" or a link to the record
-  found <- regmatches(nct, regexpr("(?i)NCT\\s?\\d{8}", nct, perl = TRUE))
-  ids <- rep(NA_character_, length(nct))
-  ids[grepl("(?i)NCT\\s?\\d{8}", nct, perl = TRUE)] <- toupper(gsub("\\s", "", found))
-
   fields <- .prereg_registry_fields("ctgov")
-  wanted <- unique(ids[!is.na(ids)])
-  records <- list()
-  for (id in wanted) {
-    rec <- .ctgov_session[[id]]
-    if (is.null(rec) && isTRUE(cache)) rec <- .repo_info_cache_get("clinicaltrials.gov", id)
-    if (!is.null(rec)) records[[id]] <- rec
-  }
-  ask <- setdiff(wanted, names(records))
-  failed <- character(0)
-  for (batch in split(ask, ceiling(seq_along(ask) / 100))) {
-    got <- .ctgov_fetch(batch)
-    if (is.character(got)) {
-      failed[batch] <- got
-      next
-    }
-    for (id in batch) {
-      if (is.null(got[[id]])) {
-        failed[id] <- "not found on ClinicalTrials.gov"
-        next
-      }
-      rec <- .prereg_record_row(got[[id]], fields)
-      records[[id]] <- rec
-      .ctgov_session[[id]] <- rec
-      if (isTRUE(cache)) .repo_info_cache_put("clinicaltrials.gov", id, rec)
-    }
-  }
-
-  # one row per number asked for, in the order given
-  empty <- .prereg_record_row(list(), fields)
-  rows <- lapply(seq_along(nct), \(i) {
-    id <- ids[i]
-    row <- if (!is.na(id) && !is.null(records[[id]])) records[[id]] else empty
-    row$id <- if (is.na(id)) nct[i] else id
-    row$error <- if (is.na(id)) "not an NCT number"
-                 else if (id %in% names(failed)) failed[[id]]
-                 else NA_character_
-    row
-  })
-  info <- if (length(rows)) do.call(rbind, rows) else empty[0, , drop = FALSE]
-  if (!length(rows)) info$error <- character(0)
-  info$url <- ifelse(is.na(ids), NA_character_, paste0("https://clinicaltrials.gov/study/", ids))
-  info$registered_prospectively <- .ctgov_prospective(info$date_registered, info$date_start)
-  info$days_registered_after_start <- as.integer(
-    .ctgov_date(info$date_registered) - .ctgov_date(info$date_start))
-  first <- c("id", "url")
-  last <- c("registered_prospectively", "days_registered_after_start", "error")
-  info <- info[, c(first, setdiff(names(info), c(first, last)), last), drop = FALSE]
-  rownames(info) <- NULL
-
-  if (is.null(table)) return(info)
-  keep <- setdiff(names(table), setdiff(names(info), id_col))
-  out <- cbind(table[, keep, drop = FALSE], info[, setdiff(names(info), "id"), drop = FALSE])
-  rownames(out) <- NULL
-  out
+  empty <- .prereg_timing(.prereg_record_row(list(), fields))
+  .prereg_read(
+    nct, id_col, registry = "ctgov", name = "ClinicalTrials.gov",
+    # the usual form, from "nct 04582994" or a link to the record
+    key = \(x) {
+      m <- regmatches(x, regexpr("(?i)NCT\\s?\\d{8}", x, perl = TRUE))
+      out <- rep(NA_character_, length(x))
+      out[grepl("(?i)NCT\\s?\\d{8}", x, perl = TRUE)] <- toupper(gsub("\\s", "", m))
+      out
+    },
+    fetch = \(keys, given) {
+      got <- .ctgov_fetch(keys)
+      if (is.character(got)) return(got)
+      out <- lapply(keys, \(k) if (is.null(got[[k]])) NULL else
+        .prereg_timing(.prereg_record_row(got[[k]], fields)))
+      names(out) <- keys
+      out
+    },
+    empty = empty,
+    url = \(id) paste0("https://clinicaltrials.gov/study/", id),
+    batch = 100, cache = cache)
 }
 
 # The part of prereg_check's report on the study's own registrations read

@@ -1,1 +1,989 @@
-{"record": {"PublicationStatus": "Registered", "EditingStatus": "Stable", "TemplateName": "People v1", "TemplateVariantCaption": "Systematic review of interventions", "Latest": "Latest", "RecordStatusMessage": "", "RecordStatusID": 0, "previousversions": 2, "IsLiving": 0, "Purpose": "live"}, "json": [{"TemplateBlockCaption": "", "TemplateBlockHTML": "", "blockcontent": [{"caption": "", "PublishedHTML": [{"PublishedHTML": "<div class=\"prosperocitation-title\">Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies</div>\r\n\t\t\t\t\t<br />\r\n\t\t\t\t\t<div class=\"prosperocitation-authors\">Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath, Lehana Thabane, Ian Gilron, Philip Devereaux, Mohit Bhandari\r\n\t\t\t\t\t</div>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<div class=\"prosperocitation-title\">Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies</div>\r\n\t\t\t\t\t<br />\r\n\t\t\t\t\t<div class=\"prosperocitation-authors\">Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath, Lehana Thabane, Ian Gilron, Philip Devereaux, Mohit Bhandari\r\n\t\t\t\t\t</div>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<div class=\"prosperocitation-title\">Are gabapentinoids beneficial in chronic low back pain: a systematic review and meta-analysis of randomized controlled studies</div>\r\n\t\t\t\t\t<br />\r\n\t\t\t\t\t<div class=\"prosperocitation-authors\">Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath\r\n\t\t\t\t\t</div>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateProsperoCitation"}, {"caption": "", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateRecordStatusLabel"}, {"caption": "Citation", "PublishedHTML": [{"PublishedHTML": "<div>Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath, Lehana Thabane, Ian Gilron, Philip Devereaux, Mohit Bhandari. Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies. PROSPERO 2024 Available from <a href=\"https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040\">https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040</a> \r\n\t\t\t\t\t\t\t</div>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<div>Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath, Lehana Thabane, Ian Gilron, Philip Devereaux, Mohit Bhandari. Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies. PROSPERO 2024 Available from <a href=\"https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040\">https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040</a> \r\n\t\t\t\t\t\t\t</div>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<div>Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath. Are gabapentinoids beneficial in chronic low back pain: a systematic review and meta-analysis of randomized controlled studies. PROSPERO 2024 Available from <a href=\"https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040\">https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040</a> \r\n\t\t\t\t\t\t\t</div>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateProsperoFullCitation"}]}, {"TemplateBlockCaption": "REVIEW TITLE AND BASIC DETAILS", "TemplateBlockHTML": "<p>Information provided in this section and in the eligibility criteria section below will be used to identify similar systematic reviews already registered in PROSPERO.</p>", "blockcontent": [{"caption": "Review title", "PublishedHTML": [{"PublishedHTML": "<p>Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Are gabapentinoids beneficial in chronic low back pain: a systematic review and meta-analysis of randomized controlled studies</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateTitle"}, {"caption": "Review type", "PublishedHTML": [{"VersionID": 1, "MinorVersionID": 2}, {"VersionID": 1, "MinorVersionID": 1}, {"VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateReviewType"}, {"caption": "Original language title", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateOriginalTitle"}, {"caption": "Review objectives", "PublishedHTML": [{"PublishedHTML": "<p>Is there any benefit for pain relief in treating patients with predominant, chronic low back pain with gabapentin or pregabalin?</p><p>What is the safety and tolerability of gabapentin or pregabalin in patients with predominant, chronic low back pain?</p><p>Are there any other benefits of gabapentin or pregabalin for the improvement of physical or emotional functioning, or for overall satisfaction in patients with predominant, chronic low back pain?</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Is there any benefit for pain relief in treating patients with predominant, chronic low back pain with gabapentin or pregabalin?</p><p>What is the safety and tolerability of gabapentin or pregabalin in patients with predominant, chronic low back pain?</p><p>Are there any other benefits of gabapentin or pregabalin for the improvement of physical or emotional functioning, or for overall satisfaction in patients with predominant, chronic low back pain?</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Is there any benefit for pain relief in treating patients with predominant, chronic low back pain with gabapentin or pregabalin?</p><p>Is there any benefit for pain relief in treating patients with predominant, neuropathic-chronic low back pain with gabapentin or pregabalin?</p><p>Is there any benefit for functional improvement in treating patients with predominant, chronic low back pain, with gabapentin or pregabalin?</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateReviewQuestion"}, {"caption": "Keywords", "PublishedHTML": [{"PublishedHTML": "Gabapentin, Low Back Pain, Neuropathic Pain, Pregabalin", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "Gabapentin, Low Back Pain, Neuropathic Pain, Pregabalin", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "Gabapentin, Low Back Pain, Neuropathic Pain, Pregabalin", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateKeywords"}]}, {"TemplateBlockCaption": "SEARCHING AND SCREENING", "TemplateBlockHTML": " <p>PROSPERO captures the key features of a review search strategy. A full search strategy may also be uploaded but do not enter it here.</p>", "blockcontent": [{"caption": "Searches", "PublishedHTML": [{"PublishedHTML": "<p>We will search the electronic databases of EMBASE, MEDLINE, and the Cochrane Central Registry of Controlled Trials (CENTRAL), from their inception till 26th January 2016. Our search will be limited to reports published in English. Further, we will search the WHO clinical trial registry (http://apps.who.int/trialsearch/Default.aspx), and clinical trial registry (https://clinicaltrials.gov/), to look for any registered studies, which fulfill our eligibility criteria and crosscheck for their published results.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>We will search the electronic databases of EMBASE, MEDLINE, and the Cochrane Central Registry of Controlled Trials (CENTRAL), from their inception till 26th January 2016. Our search will be limited to reports published in English. Further, we will search the WHO clinical trial registry (http://apps.who.int/trialsearch/Default.aspx), and clinical trial registry (https://clinicaltrials.gov/), to look for any registered studies, which fulfill our eligibility criteria and crosscheck for their published results.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>We will search three primary databases; the MEDLINE, EMBASE, and Cochrane databases will be searched from their inception.</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateSearches"}, {"caption": "Study design", "PublishedHTML": [{"PublishedHTML": "<p>Randomized controlled studies published in the English language.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Randomized controlled studies published in the English language.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Randomized control studies only</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateStudyDesign"}, {"caption": "Link to search strategy", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplatePublishedSearch"}]}, {"TemplateBlockCaption": "ELIGIBILITY CRITERIA", "TemplateBlockHTML": "", "blockcontent": [{"caption": "Condition or domain being studied", "PublishedHTML": [{"PublishedHTML": "<p>Chronic low back pain of three months or more duration.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Chronic low back pain of three months or more duration.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Chronic Low Back Pain</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateCondition"}, {"caption": "Population", "PublishedHTML": [{"PublishedHTML": "<p>We will include studies with adult (>=18 years of age) patients with CLBP of three months or more, with or without lower limb pain. Studies with patients of back and leg/radicular pain will only be included if the population consisted of predominant CLBP, with or without leg/radicular pain.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>We will include studies with adult (>=18 years of age) patients with CLBP of three months or more, with or without lower limb pain. Studies with patients of back and leg/radicular pain will only be included if the population consisted of predominant CLBP, with or without leg/radicular pain.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Patients with chronic low back pain; if patients have both leg pain and low back pain, we will include the study only if >90% participants have predominant low back pain.</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplatePopulation"}, {"caption": "Intervention(s) or exposure(s)", "PublishedHTML": [{"PublishedHTML": "<p>Oral pregabalin, or gabapentin, either alone or in combination with other treatment.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Oral pregabalin, or gabapentin, either alone or in combination with other treatment.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Oral pregabalin, or gabapentin, either singly or in combination with other treatment</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateIntervention"}, {"caption": "Comparator(s) or control(s)", "PublishedHTML": [{"PublishedHTML": "<p>Active or active comparator.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Active or active comparator.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Placebo or active comparator</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateComparator"}, {"caption": "Context", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateContext"}]}, {"TemplateBlockCaption": "LIVING REVIEW METHODS", "TemplateBlockHTML": "", "blockcontent": [{"caption": "Rationale for the review", "PublishedHTML": [{"VersionID": 1, "MinorVersionID": 2}, {"VersionID": 1, "MinorVersionID": 1}, {"VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateRationale"}, {"caption": "Living systematic review methods", "PublishedHTML": [{"VersionID": 1, "MinorVersionID": 2}, {"VersionID": 1, "MinorVersionID": 1}, {"VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateLiving"}]}, {"TemplateBlockCaption": "OUTCOMES TO BE ANALYSED", "TemplateBlockHTML": "<p>Provide the pre-specified outcomes that you will analyse.</p>", "blockcontent": [{"caption": "Main outcomes", "PublishedHTML": [{"PublishedHTML": "<p>Pain relief and safety.</p><h3>Measures of effect</h3><p>For pain relief, we will extract both continuous outcomes and dichotomous outcomes (success/failure) reported in each study, at various time points. For pooling across studies, we will use the most common outcome type reported. If we consider pooling using the continuous outcomes, we will convert all into a common 0-10 numerical rating scale (NRS), as it is commonly used, and easy to interpret. We will prioritize change scores, if reported, for the analysis. We will consider the pain relief outcomes reported at the most common time point, or the longest follow up time point for pooling. </p><p>Safety will be assessed by comparing the risk of serious adverse events causing death, hospitalization, or treatment or study withdrawal.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Pain relief and safety.</p><h3>Measures of effect</h3><p>For pain relief, we will extract both continuous outcomes and dichotomous outcomes (success/failure) reported in each study, at various time points. For pooling across studies, we will use the most common outcome type reported. If we consider pooling using the continuous outcomes, we will convert all into a common 0-10 numerical rating scale (NRS), as it is commonly used, and easy to interpret. We will prioritize change scores, if reported, for the analysis. We will consider the pain relief outcomes reported at the most common time point, or the longest follow up time point for pooling. </p><p>Safety will be assessed by comparing the risk of serious adverse events causing death, hospitalization, or treatment or study withdrawal.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Pain Relief</p><h3>Measures of effect</h3><p>Primary outcome of pain relief will be captured using continuous outcome scores. Outcomes assessed at the most common time point will be noted for analysis. All scores will be converted into 0-10 numerical rating scale, as it is commonly used, and interpreted as per the IMMPACT statement. We will capture both baseline scores, end scores, and change scores. We will prioritize change scores, if reported, for the analysis. Otherwise, we will consider the change scores. We will also prioritize intention to treat analysis, and assess for loss to follow up.</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateOutcomesMain"}, {"caption": "Additional outcomes", "PublishedHTML": [{"PublishedHTML": "<p>Secondary outcomes will include comparisons of improvement in physical functioning, emotional functioning and participant ratings of global improvement and satisfaction.</p><h3>Measures of effect</h3><p>We will consider outcomes reported at the most common time point, or the longest follow-up time point for pooling.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Secondary outcomes will include comparisons of improvement in physical functioning, emotional functioning and participant ratings of global improvement and satisfaction.</p><h3>Measures of effect</h3><p>We will consider outcomes reported at the most common time point, or the longest follow-up time point for pooling.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Pain relief in sub-population identified as having neuropathic pain</p><p>Functional Improvement</p><p>Quality of Life</p><p>Global Change</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateOutcomesAdditional"}]}, {"TemplateBlockCaption": "DATA COLLECTION PROCESS", "TemplateBlockHTML": "", "blockcontent": [{"caption": " Data extraction (selection and coding)", "PublishedHTML": [{"PublishedHTML": "<p>Paired reviewers will screen eligible articles in two stages for study selection. A kappa agreement score will be calculated and reported for full text screening.</p><p>Data extraction will be done using piloted forms. Paired reviewers will extract data independently and in duplicate. To assist with the data extraction, an instruction manual will be provided along with each relevant form.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Paired reviewers will screen eligible articles in two stages for study selection. A kappa agreement score will be calculated and reported for full text screening.</p><p>Data extraction will be done using piloted forms. Paired reviewers will extract data independently and in duplicate. To assist with the data extraction, an instruction manual will be provided along with each relevant form.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Paired reviewers will screen eligible articles in two stages for study selection. A kappa agreement score will be calculated and reported for full text screening.</p><p>Data extraction will be done using piloted forms. Paired reviewers will extract data independently and in duplicate.</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateDataExtractionLegacy"}, {"caption": "Risk of bias (quality) assessment", "PublishedHTML": [{"PublishedHTML": "<p>Risk of bias assessment will be done using a modified Cochrane risk of tool based on the components of random sequence generation; allocation concealment; blinding of participants; blinding of outcome assessment; incomplete outcome data; and selective outcome reporting.</p><p>Further, we will consider the potential for bias in trials with outcome assessment <p>Publication bias will be considered based on funnel plot (if there are more than 10 studies), and based on low sample size (", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Risk of bias assessment will be done using a modified Cochrane risk of tool based on the components of random sequence generation; allocation concealment; blinding of participants; blinding of outcome assessment; incomplete outcome data; and selective outcome reporting.</p><p>Further, we will consider the potential for bias in trials with outcome assessment <p>Publication bias will be considered based on funnel plot (if there are more than 10 studies), and based on low sample size (", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Risk of Bias assessment will be done using modified Cochrane risk of tool</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateRiskOfBiasLegacy"}]}, {"TemplateBlockCaption": "PLANNED DATA SYNTHESIS", "TemplateBlockHTML": "", "blockcontent": [{"caption": "Strategy for data synthesis", "PublishedHTML": [{"PublishedHTML": "<p>Included study characteristics will be noted in a table. Meta-analysis will be done if there are three or more studies for a specific outcome using a random effects model.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Included study characteristics will be noted in a table. Meta-analysis will be done if there are three or more studies for a specific outcome using a random effects model.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Meta-analysis will be done if there are three or more studies for a specific outcome using a random effects model.</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateDataSynthesisLegacy"}, {"caption": "Analysis of subgroups or subsets", "PublishedHTML": [{"PublishedHTML": "<p>In the study population identified as having neuropathic pain due to the presence of associated leg pain, or due to positive screening questionnaires, we will perform a subgroup analysis to look for the effect of our study interventions on pain relief. </p><p>Sensitivity analyses will be carried out for studies with loss to follow-up (LTFU) and studies with high risk of bias on a particular component across studies. We will consider patients loss to follow-up (LTFU) subsequent to randomization as missing for data analysis, and will be explored further for imputation, if it is >5%.</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>In the study population identified as having neuropathic pain due to the presence of associated leg pain, or due to positive screening questionnaires, we will perform a subgroup analysis to look for the effect of our study interventions on pain relief. </p><p>Sensitivity analyses will be carried out for studies with loss to follow-up (LTFU) and studies with high risk of bias on a particular component across studies. We will consider patients loss to follow-up (LTFU) subsequent to randomization as missing for data analysis, and will be explored further for imputation, if it is >5%.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Planned subgroups include population with identified neuropathic pain</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateSubgroups"}]}, {"TemplateBlockCaption": "REVIEW AFFILIATION, FUNDING AND PEER REVIEW", "TemplateBlockHTML": " <p>Information about the review team, funders and peer review status. The review team status will change when the PROSPERO record is submitted for publication.</p>", "blockcontent": [{"caption": "Review team members", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateReviewTeam"}, {"caption": "Review affiliation", "PublishedHTML": [{"PublishedHTML": "<p>Department of Anesthesiology, McMaster University</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Department of Anesthesiology, McMaster University</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Department of Anesthesiology, McMaster University</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateOrgAffil"}, {"caption": "Funding source", "PublishedHTML": [{"PublishedHTML": "<p>None</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>None</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>None</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateFunding"}, {"caption": "Named contact", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateNamedContact"}]}, {"TemplateBlockCaption": "TIMELINE OF THE REVIEW", "TemplateBlockHTML": "<p>Information about the expected or actual timeline of the review.</p>", "blockcontent": [{"caption": "Review timeline", "PublishedHTML": [{"PublishedHTML": "<p>Start date: 01 December 2015. End date: 30 April 2016</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Start date: 01 December 2015. End date: 30 April 2016</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Start date: 01 December 2015. End date: 30 April 2016</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateReviewTimeline"}, {"caption": "Date of first submission to PROSPERO", "PublishedHTML": [{"PublishedHTML": "<p>09 December 2018</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>09 December 2018</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>09 December 2018</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateFirstSubmitted"}, {"caption": "Date of registration in PROSPERO", "PublishedHTML": [{"PublishedHTML": "<p>04 February 2016</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>04 February 2016</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>04 February 2016</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateFirstPublished"}]}, {"TemplateBlockCaption": "AVAILABILITY OF FULL PROTOCOL", "TemplateBlockHTML": "<p><b>A PROSPERO registration record is NOT a protocol.</b></p>\r\n            <p>A PROSPERO record provides a short summary of the key aspects of a systematic review’s design. Good quality systematic reviews will also produce a full protocol that is made available publicly.</p>", "blockcontent": [{"caption": "Availability of full protocol", "PublishedHTML": [{"VersionID": 1, "MinorVersionID": 2}, {"VersionID": 1, "MinorVersionID": 1}, {"VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplatePublishedProtocolLegacy"}]}, {"TemplateBlockCaption": "CURRENT REVIEW STAGE", "TemplateBlockHTML": " <p>Information about the current stage of the review. You will be prompted to update this information at key points in the review process.</p>", "blockcontent": [{"caption": "Publication of review results", "PublishedHTML": [{"PublishedHTML": "<p>The intention is to publish the review once completed.The review will be publcished in English</p><p><br />Harsha Shanthanna, Ian Gilron, Manikandan Rajarathinam, Rizq AlAmri, Sriganesh Kamath, Lehana Thabane, Philip J. Devereaux, Mohit Bhandari. Benefits and safety of gabapentinoids in chronic low back pain: A systematic review and meta-analysis of randomized controlled trials. PLOS Medicine. Published: August 15, 2017. https://doi.org/10.1371/journal.pmed.1002369</p><p>https://journals.plos.org/plosmedicine/article?id&#61;10.1371/journal.pmed.1002369</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>The intention is to publish the review once completed.The review will be publcished in English</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>The intention is to publish the review once completed.The review will be publcished in English</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateReviewPublication"}, {"caption": "Stage of the review at this submission", "PublishedHTML": [{"PublishedHTML": "<div style=\"padding-top: 2rem; overflow-x:auto;\"><table class=\"preview-table\"><thead><tr><th>Review stage</th><th class=\"preview-center\">Started</th><th class=\"preview-center\">Completed</th></tr></thead><tbody><tr class=\"preview-row\"><td class=\"preview-caption\">Pilot work</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-green\">&check;</td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Formal searching/study identification</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-green\">&check;</td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Screening search results against inclusion criteria</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-green\">&check;</td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data extraction or receipt of IP</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-green\">&check;</td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Risk of bias/quality assessment</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-green\">&check;</td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data synthesis</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-green\">&check;</td></tr></tbody></table><p><br />The protocol has been revised.</p></div><div><h2>Review status</h2><p>The review is completed.</p></div>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<div style=\"padding-top: 2rem; overflow-x:auto;\"><table class=\"preview-table\"><thead><tr><th>Review stage</th><th class=\"preview-center\">Started</th><th class=\"preview-center\">Completed</th></tr></thead><tbody><tr class=\"preview-row\"><td class=\"preview-caption\">Pilot work</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-green\">&check;</td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Formal searching/study identification</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-green\">&check;</td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Screening search results against inclusion criteria</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-blank\"></td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data extraction or receipt of IP</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-blank\"></td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Risk of bias/quality assessment</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-blank\"></td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data synthesis</td><td class=\"preview-border preview-blank\">&nbsp;</td><td class=\"preview-blank\"></td></tr></tbody></table><p><br />The protocol has been revised.</p></div><div><h2>Review status</h2><p>The review is currently planned or ongoing.</p></div>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<div style=\"padding-top: 2rem; overflow-x:auto;\"><table class=\"preview-table\"><thead><tr><th>Review stage</th><th class=\"preview-center\">Started</th><th class=\"preview-center\">Completed</th></tr></thead><tbody><tr class=\"preview-row\"><td class=\"preview-caption\">Pilot work</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-blank\"></td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Formal searching/study identification</td><td class=\"preview-border preview-green\">&check;&nbsp;</td><td class=\"preview-blank\"></td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Screening search results against inclusion criteria</td><td class=\"preview-border preview-blank\">&nbsp;</td><td class=\"preview-blank\"></td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data extraction or receipt of IP</td><td class=\"preview-border preview-blank\">&nbsp;</td><td class=\"preview-blank\"></td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Risk of bias/quality assessment</td><td class=\"preview-border preview-blank\">&nbsp;</td><td class=\"preview-blank\"></td></tr><tr class=\"preview-spacer\"><td/><td/><td/></tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data synthesis</td><td class=\"preview-border preview-blank\">&nbsp;</td><td class=\"preview-blank\"></td></tr></tbody></table></div><div><h2>Review status</h2><p>The review is currently planned or ongoing.</p></div>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateReviewStage"}]}, {"TemplateBlockCaption": "ADDITIONAL INFORMATION", "TemplateBlockHTML": "<p>Use this section for any information not collected elsewhere in the form.</p>", "blockcontent": [{"caption": "Additional information", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateAdditionalInfo"}, {"caption": "PROSPERO version history", "PublishedHTML": [{"PublishedHTML": "<ul><li onClick=\"showrecord('CRD42016034040', 1, 2)\">Version 1.2 published on 17 Jan 2019</li><li onClick=\"showrecord('CRD42016034040', 1, 1)\">Version 1.1 published on 22 Jun 2016</li><li onClick=\"showrecord('CRD42016034040', 1, 0)\">Version 1.0 published on 04 Feb 2016</li></ul>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<ul><li onClick=\"showrecord('CRD42016034040', 1, 2)\">Version 1.2 published on 17 Jan 2019</li><li onClick=\"showrecord('CRD42016034040', 1, 1)\">Version 1.1 published on 22 Jun 2016</li><li onClick=\"showrecord('CRD42016034040', 1, 0)\">Version 1.0 published on 04 Feb 2016</li></ul>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<ul><li onClick=\"showrecord('CRD42016034040', 1, 2)\">Version 1.2 published on 17 Jan 2019</li><li onClick=\"showrecord('CRD42016034040', 1, 1)\">Version 1.1 published on 22 Jun 2016</li><li onClick=\"showrecord('CRD42016034040', 1, 0)\">Version 1.0 published on 04 Feb 2016</li></ul>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateVersions"}, {"caption": "Review conflict of interest", "PublishedHTML": [{"PublishedHTML": "<p>None known</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>None known</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>None known</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateConflict"}, {"caption": "Country", "PublishedHTML": [{"PublishedHTML": "<p>Canada</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>Canada</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>Canada</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateCountry"}, {"caption": "Other registration details", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateOtherRegDetails"}, {"caption": "Medical Subject Headings", "PublishedHTML": [{"PublishedHTML": "Humans; Low Back Pain; Research Design; Treatment Outcome", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "Humans; Low Back Pain; Research Design; Treatment Outcome", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "Humans; Low Back Pain; Research Design; Treatment Outcome", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateMeSH"}, {"caption": "Details of any existing review of the same topic by the same authors", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateSameAuthor"}, {"caption": "Revision note", "PublishedHTML": [{"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>We have made changes to our primary and secondary outcomes. We have also revised the risk of bias methods that will be considered to assess the included studies and have added other co-investigators to the review team.</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateRevisionNote"}, {"caption": "Disclaimer", "PublishedHTML": [{"PublishedHTML": "<p>The content of this record displays the information provided by the review team. PROSPERO does not peer review registration records or endorse their content.</p>\r\n\t\t<p>PROSPERO accepts and posts the information provided in good faith; responsibility for record content rests with the review team. The owner of this record has affirmed that the information provided is truthful and that they understand that deliberate provision of inaccurate information may be construed as scientific misconduct.</p> \r\n\t\t<p>PROSPERO does not accept any liability for the content provided in this record or for its use. Readers use the information provided in this record at their own risk.</p>\r\n\t\t<p>Any enquiries about the record should be referred to the named review contact</p>", "VersionID": 1, "MinorVersionID": 2}, {"PublishedHTML": "<p>The content of this record displays the information provided by the review team. PROSPERO does not peer review registration records or endorse their content.</p>\r\n\t\t<p>PROSPERO accepts and posts the information provided in good faith; responsibility for record content rests with the review team. The owner of this record has affirmed that the information provided is truthful and that they understand that deliberate provision of inaccurate information may be construed as scientific misconduct.</p> \r\n\t\t<p>PROSPERO does not accept any liability for the content provided in this record or for its use. Readers use the information provided in this record at their own risk.</p>\r\n\t\t<p>Any enquiries about the record should be referred to the named review contact</p>", "VersionID": 1, "MinorVersionID": 1}, {"PublishedHTML": "<p>The content of this record displays the information provided by the review team. PROSPERO does not peer review registration records or endorse their content.</p>\r\n\t\t<p>PROSPERO accepts and posts the information provided in good faith; responsibility for record content rests with the review team. The owner of this record has affirmed that the information provided is truthful and that they understand that deliberate provision of inaccurate information may be construed as scientific misconduct.</p> \r\n\t\t<p>PROSPERO does not accept any liability for the content provided in this record or for its use. Readers use the information provided in this record at their own risk.</p>\r\n\t\t<p>Any enquiries about the record should be referred to the named review contact</p>", "VersionID": 1, "MinorVersionID": 0}], "TemplateSection": "TemplateDisclaimer"}]}, {"TemplateBlockCaption": "", "TemplateBlockHTML": ""}]}
+{
+    "record": {
+        "PublicationStatus": "Registered",
+        "EditingStatus": "Stable",
+        "TemplateName": "People v1",
+        "TemplateVariantCaption": "Systematic review of interventions",
+        "Latest": "Latest",
+        "RecordStatusMessage": "",
+        "RecordStatusID": 0,
+        "previousversions": 2,
+        "IsLiving": 0,
+        "Purpose": "live"
+    },
+    "json": [
+        {
+            "TemplateBlockCaption": "",
+            "TemplateBlockHTML": "",
+            "blockcontent": [
+                {
+                    "caption": "",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<div class=\"prosperocitation-title\">Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies<\/div>\r\n\t\t\t\t\t<br />\r\n\t\t\t\t\t<div class=\"prosperocitation-authors\">Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath, Lehana Thabane, Ian Gilron, Philip Devereaux, Mohit Bhandari\r\n\t\t\t\t\t<\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<div class=\"prosperocitation-title\">Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies<\/div>\r\n\t\t\t\t\t<br />\r\n\t\t\t\t\t<div class=\"prosperocitation-authors\">Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath, Lehana Thabane, Ian Gilron, Philip Devereaux, Mohit Bhandari\r\n\t\t\t\t\t<\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<div class=\"prosperocitation-title\">Are gabapentinoids beneficial in chronic low back pain: a systematic review and meta-analysis of randomized controlled studies<\/div>\r\n\t\t\t\t\t<br />\r\n\t\t\t\t\t<div class=\"prosperocitation-authors\">Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath\r\n\t\t\t\t\t<\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateProsperoCitation"
+                },
+                {
+                    "caption": "",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateRecordStatusLabel"
+                },
+                {
+                    "caption": "Citation",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<div>Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath, Lehana Thabane, Ian Gilron, Philip Devereaux, Mohit Bhandari. Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies. PROSPERO 2024 Available from <a href=\"https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040\">https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040<\/a> \r\n\t\t\t\t\t\t\t<\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<div>Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath, Lehana Thabane, Ian Gilron, Philip Devereaux, Mohit Bhandari. Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies. PROSPERO 2024 Available from <a href=\"https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040\">https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040<\/a> \r\n\t\t\t\t\t\t\t<\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<div>Harsha Shanthanna, Rizg AlAmri, Manikandan Rajarathinam, Sriganesh Kamath. Are gabapentinoids beneficial in chronic low back pain: a systematic review and meta-analysis of randomized controlled studies. PROSPERO 2024 Available from <a href=\"https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040\">https://www.crd.york.ac.uk/prospero/display_record.php?ID=CRD42016034040<\/a> \r\n\t\t\t\t\t\t\t<\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateProsperoFullCitation"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "REVIEW TITLE AND BASIC DETAILS",
+            "TemplateBlockHTML": "<p>Information provided in this section and in the eligibility criteria section below will be used to identify similar systematic reviews already registered in PROSPERO.<\/p>",
+            "blockcontent": [
+                {
+                    "caption": "Review title",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Gabapentinoids for the treatment of chronic low back pain: a systematic review and meta-analysis of randomized controlled studies<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Are gabapentinoids beneficial in chronic low back pain: a systematic review and meta-analysis of randomized controlled studies<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateTitle"
+                },
+                {
+                    "caption": "Review type",
+                    "PublishedHTML": [
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateReviewType"
+                },
+                {
+                    "caption": "Original language title",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateOriginalTitle"
+                },
+                {
+                    "caption": "Review objectives",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Is there any benefit for pain relief in treating patients with predominant, chronic low back pain with gabapentin or pregabalin?<\/p><p>What is the safety and tolerability of gabapentin or pregabalin in patients with predominant, chronic low back pain?<\/p><p>Are there any other benefits of gabapentin or pregabalin for the improvement of physical or emotional functioning, or for overall satisfaction in patients with predominant, chronic low back pain?<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Is there any benefit for pain relief in treating patients with predominant, chronic low back pain with gabapentin or pregabalin?<\/p><p>What is the safety and tolerability of gabapentin or pregabalin in patients with predominant, chronic low back pain?<\/p><p>Are there any other benefits of gabapentin or pregabalin for the improvement of physical or emotional functioning, or for overall satisfaction in patients with predominant, chronic low back pain?<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Is there any benefit for pain relief in treating patients with predominant, chronic low back pain with gabapentin or pregabalin?<\/p><p>Is there any benefit for pain relief in treating patients with predominant, neuropathic-chronic low back pain with gabapentin or pregabalin?<\/p><p>Is there any benefit for functional improvement in treating patients with predominant, chronic low back pain, with gabapentin or pregabalin?<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateReviewQuestion"
+                },
+                {
+                    "caption": "Keywords",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "Gabapentin, Low Back Pain, Neuropathic Pain, Pregabalin",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "Gabapentin, Low Back Pain, Neuropathic Pain, Pregabalin",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "Gabapentin, Low Back Pain, Neuropathic Pain, Pregabalin",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateKeywords"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "SEARCHING AND SCREENING",
+            "TemplateBlockHTML": " <p>PROSPERO captures the key features of a review search strategy. A full search strategy may also be uploaded but do not enter it here.<\/p>",
+            "blockcontent": [
+                {
+                    "caption": "Searches",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>We will search the electronic databases of EMBASE, MEDLINE, and the Cochrane Central Registry of Controlled Trials (CENTRAL), from their inception till 26th January 2016. Our search will be limited to reports published in English. Further, we will search the WHO clinical trial registry (http://apps.who.int/trialsearch/Default.aspx), and clinical trial registry (https://clinicaltrials.gov/), to look for any registered studies, which fulfill our eligibility criteria and crosscheck for their published results.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>We will search the electronic databases of EMBASE, MEDLINE, and the Cochrane Central Registry of Controlled Trials (CENTRAL), from their inception till 26th January 2016. Our search will be limited to reports published in English. Further, we will search the WHO clinical trial registry (http://apps.who.int/trialsearch/Default.aspx), and clinical trial registry (https://clinicaltrials.gov/), to look for any registered studies, which fulfill our eligibility criteria and crosscheck for their published results.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>We will search three primary databases; the MEDLINE, EMBASE, and Cochrane databases will be searched from their inception.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateSearches"
+                },
+                {
+                    "caption": "Study design",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Randomized controlled studies published in the English language.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Randomized controlled studies published in the English language.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Randomized control studies only<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateStudyDesign"
+                },
+                {
+                    "caption": "Link to search strategy",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplatePublishedSearch"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "ELIGIBILITY CRITERIA",
+            "TemplateBlockHTML": "",
+            "blockcontent": [
+                {
+                    "caption": "Condition or domain being studied",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Chronic low back pain of three months or more duration.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Chronic low back pain of three months or more duration.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Chronic Low Back Pain<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateCondition"
+                },
+                {
+                    "caption": "Population",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>We will include studies with adult (>=18 years of age) patients with CLBP of three months or more, with or without lower limb pain. Studies with patients of back and leg/radicular pain will only be included if the population consisted of predominant CLBP, with or without leg/radicular pain.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>We will include studies with adult (>=18 years of age) patients with CLBP of three months or more, with or without lower limb pain. Studies with patients of back and leg/radicular pain will only be included if the population consisted of predominant CLBP, with or without leg/radicular pain.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Patients with chronic low back pain; if patients have both leg pain and low back pain, we will include the study only if >90% participants have predominant low back pain.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplatePopulation"
+                },
+                {
+                    "caption": "Intervention(s) or exposure(s)",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Oral pregabalin, or gabapentin, either alone or in combination with other treatment.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Oral pregabalin, or gabapentin, either alone or in combination with other treatment.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Oral pregabalin, or gabapentin, either singly or in combination with other treatment<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateIntervention"
+                },
+                {
+                    "caption": "Comparator(s) or control(s)",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Active or active comparator.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Active or active comparator.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Placebo or active comparator<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateComparator"
+                },
+                {
+                    "caption": "Context",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateContext"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "LIVING REVIEW METHODS",
+            "TemplateBlockHTML": "",
+            "blockcontent": [
+                {
+                    "caption": "Rationale for the review",
+                    "PublishedHTML": [
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateRationale"
+                },
+                {
+                    "caption": "Living systematic review methods",
+                    "PublishedHTML": [
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateLiving"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "OUTCOMES TO BE ANALYSED",
+            "TemplateBlockHTML": "<p>Provide the pre-specified outcomes that you will analyse.<\/p>",
+            "blockcontent": [
+                {
+                    "caption": "Main outcomes",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Pain relief and safety.<\/p><h3>Measures of effect<\/h3><p>For pain relief, we will extract both continuous outcomes and dichotomous outcomes (success/failure) reported in each study, at various time points. For pooling across studies, we will use the most common outcome type reported. If we consider pooling using the continuous outcomes, we will convert all into a common 0-10 numerical rating scale (NRS), as it is commonly used, and easy to interpret. We will prioritize change scores, if reported, for the analysis. We will consider the pain relief outcomes reported at the most common time point, or the longest follow up time point for pooling. <\/p><p>Safety will be assessed by comparing the risk of serious adverse events causing death, hospitalization, or treatment or study withdrawal.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Pain relief and safety.<\/p><h3>Measures of effect<\/h3><p>For pain relief, we will extract both continuous outcomes and dichotomous outcomes (success/failure) reported in each study, at various time points. For pooling across studies, we will use the most common outcome type reported. If we consider pooling using the continuous outcomes, we will convert all into a common 0-10 numerical rating scale (NRS), as it is commonly used, and easy to interpret. We will prioritize change scores, if reported, for the analysis. We will consider the pain relief outcomes reported at the most common time point, or the longest follow up time point for pooling. <\/p><p>Safety will be assessed by comparing the risk of serious adverse events causing death, hospitalization, or treatment or study withdrawal.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Pain Relief<\/p><h3>Measures of effect<\/h3><p>Primary outcome of pain relief will be captured using continuous outcome scores. Outcomes assessed at the most common time point will be noted for analysis. All scores will be converted into 0-10 numerical rating scale, as it is commonly used, and interpreted as per the IMMPACT statement. We will capture both baseline scores, end scores, and change scores. We will prioritize change scores, if reported, for the analysis. Otherwise, we will consider the change scores. We will also prioritize intention to treat analysis, and assess for loss to follow up.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateOutcomesMain"
+                },
+                {
+                    "caption": "Additional outcomes",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Secondary outcomes will include comparisons of improvement in physical functioning, emotional functioning and participant ratings of global improvement and satisfaction.<\/p><h3>Measures of effect<\/h3><p>We will consider outcomes reported at the most common time point, or the longest follow-up time point for pooling.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Secondary outcomes will include comparisons of improvement in physical functioning, emotional functioning and participant ratings of global improvement and satisfaction.<\/p><h3>Measures of effect<\/h3><p>We will consider outcomes reported at the most common time point, or the longest follow-up time point for pooling.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Pain relief in sub-population identified as having neuropathic pain<\/p><p>Functional Improvement<\/p><p>Quality of Life<\/p><p>Global Change<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateOutcomesAdditional"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "DATA COLLECTION PROCESS",
+            "TemplateBlockHTML": "",
+            "blockcontent": [
+                {
+                    "caption": " Data extraction (selection and coding)",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Paired reviewers will screen eligible articles in two stages for study selection. A kappa agreement score will be calculated and reported for full text screening.<\/p><p>Data extraction will be done using piloted forms. Paired reviewers will extract data independently and in duplicate. To assist with the data extraction, an instruction manual will be provided along with each relevant form.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Paired reviewers will screen eligible articles in two stages for study selection. A kappa agreement score will be calculated and reported for full text screening.<\/p><p>Data extraction will be done using piloted forms. Paired reviewers will extract data independently and in duplicate. To assist with the data extraction, an instruction manual will be provided along with each relevant form.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Paired reviewers will screen eligible articles in two stages for study selection. A kappa agreement score will be calculated and reported for full text screening.<\/p><p>Data extraction will be done using piloted forms. Paired reviewers will extract data independently and in duplicate.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateDataExtractionLegacy"
+                },
+                {
+                    "caption": "Risk of bias (quality) assessment",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Risk of bias assessment will be done using a modified Cochrane risk of tool based on the components of random sequence generation; allocation concealment; blinding of participants; blinding of outcome assessment; incomplete outcome data; and selective outcome reporting.<\/p><p>Further, we will consider the potential for bias in trials with outcome assessment <p>Publication bias will be considered based on funnel plot (if there are more than 10 studies), and based on low sample size (",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Risk of bias assessment will be done using a modified Cochrane risk of tool based on the components of random sequence generation; allocation concealment; blinding of participants; blinding of outcome assessment; incomplete outcome data; and selective outcome reporting.<\/p><p>Further, we will consider the potential for bias in trials with outcome assessment <p>Publication bias will be considered based on funnel plot (if there are more than 10 studies), and based on low sample size (",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Risk of Bias assessment will be done using modified Cochrane risk of tool<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateRiskOfBiasLegacy"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "PLANNED DATA SYNTHESIS",
+            "TemplateBlockHTML": "",
+            "blockcontent": [
+                {
+                    "caption": "Strategy for data synthesis",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Included study characteristics will be noted in a table. Meta-analysis will be done if there are three or more studies for a specific outcome using a random effects model.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Included study characteristics will be noted in a table. Meta-analysis will be done if there are three or more studies for a specific outcome using a random effects model.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Meta-analysis will be done if there are three or more studies for a specific outcome using a random effects model.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateDataSynthesisLegacy"
+                },
+                {
+                    "caption": "Analysis of subgroups or subsets",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>In the study population identified as having neuropathic pain due to the presence of associated leg pain, or due to positive screening questionnaires, we will perform a subgroup analysis to look for the effect of our study interventions on pain relief. <\/p><p>Sensitivity analyses will be carried out for studies with loss to follow-up (LTFU) and studies with high risk of bias on a particular component across studies. We will consider patients loss to follow-up (LTFU) subsequent to randomization as missing for data analysis, and will be explored further for imputation, if it is >5%.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>In the study population identified as having neuropathic pain due to the presence of associated leg pain, or due to positive screening questionnaires, we will perform a subgroup analysis to look for the effect of our study interventions on pain relief. <\/p><p>Sensitivity analyses will be carried out for studies with loss to follow-up (LTFU) and studies with high risk of bias on a particular component across studies. We will consider patients loss to follow-up (LTFU) subsequent to randomization as missing for data analysis, and will be explored further for imputation, if it is >5%.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Planned subgroups include population with identified neuropathic pain<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateSubgroups"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "REVIEW AFFILIATION, FUNDING AND PEER REVIEW",
+            "TemplateBlockHTML": " <p>Information about the review team, funders and peer review status. The review team status will change when the PROSPERO record is submitted for publication.<\/p>",
+            "blockcontent": [
+                {
+                    "caption": "Review team members",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<ul><li>Dr Harsha Shanthanna, McMaster University<\/li><li>Dr Rizg AlAmri, McMaster University<\/li><li>Dr Manikandan Rajarathinam, McMaster University<\/li><li>Dr Sriganesh Kamath, McMaster University<\/li><li>Dr Lehana Thabane, McMaster University<\/li><li>Dr Ian Gilron, Queen's University<\/li><li>Dr Philip Devereaux, McMaster University<\/li><li>Dr Mohit Bhandari, McMaster University<\/li><\/ul>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<ul><li>Dr Harsha Shanthanna, McMaster University<\/li><li>Dr Rizg AlAmri, McMaster University<\/li><li>Dr Manikandan Rajarathinam, McMaster University<\/li><li>Dr Sriganesh Kamath, McMaster University<\/li><li>Dr Lehana Thabane, McMaster University<\/li><li>Dr Ian Gilron, Queen's University<\/li><li>Dr Philip Devereaux, McMaster University<\/li><li>Dr Mohit Bhandari, McMaster University<\/li><\/ul>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<ul><li>Dr Harsha Shanthanna, McMaster University<\/li><li>Dr Rizg AlAmri, <\/li><li>Dr Manikandan Rajarathinam, <\/li><li>Dr Sriganesh Kamath, <\/li><\/ul>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateReviewTeam"
+                },
+                {
+                    "caption": "Review affiliation",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Department of Anesthesiology, McMaster University<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Department of Anesthesiology, McMaster University<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Department of Anesthesiology, McMaster University<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateOrgAffil"
+                },
+                {
+                    "caption": "Funding source",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>None<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>None<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>None<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateFunding"
+                },
+                {
+                    "caption": "Named contact",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Harsha Shanthanna. 50 Charlton Avenue E.Hamilton. ONCanada.  L8N 4A6<br />harshamd@gmail.com<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Harsha Shanthanna. 50 Charlton Avenue E.Hamilton. ONCanada.  L8N 4A6<br />harshamd@gmail.com<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Dr Shanthanna. 50 Charlton Avenue E.Hamilton. ONCanada.  L8N 4A6<br />harshamd@gmail.com<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateNamedContact"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "TIMELINE OF THE REVIEW",
+            "TemplateBlockHTML": "<p>Information about the expected or actual timeline of the review.<\/p>",
+            "blockcontent": [
+                {
+                    "caption": "Review timeline",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Start date: 01 December 2015. End date: 30 April 2016<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Start date: 01 December 2015. End date: 30 April 2016<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Start date: 01 December 2015. End date: 30 April 2016<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateReviewTimeline"
+                },
+                {
+                    "caption": "Date of first submission to PROSPERO",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>09 December 2018<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>09 December 2018<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>09 December 2018<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateFirstSubmitted"
+                },
+                {
+                    "caption": "Date of registration in PROSPERO",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>04 February 2016<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>04 February 2016<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>04 February 2016<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateFirstPublished"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "AVAILABILITY OF FULL PROTOCOL",
+            "TemplateBlockHTML": "<p><b>A PROSPERO registration record is NOT a protocol.<\/b><\/p>\r\n            <p>A PROSPERO record provides a short summary of the key aspects of a systematic review’s design. Good quality systematic reviews will also produce a full protocol that is made available publicly.<\/p>",
+            "blockcontent": [
+                {
+                    "caption": "Availability of full protocol",
+                    "PublishedHTML": [
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplatePublishedProtocolLegacy"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "CURRENT REVIEW STAGE",
+            "TemplateBlockHTML": " <p>Information about the current stage of the review. You will be prompted to update this information at key points in the review process.<\/p>",
+            "blockcontent": [
+                {
+                    "caption": "Publication of review results",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>The intention is to publish the review once completed.The review will be publcished in English<\/p><p><br />Harsha Shanthanna, Ian Gilron, Manikandan Rajarathinam, Rizq AlAmri, Sriganesh Kamath, Lehana Thabane, Philip J. Devereaux, Mohit Bhandari. Benefits and safety of gabapentinoids in chronic low back pain: A systematic review and meta-analysis of randomized controlled trials. PLOS Medicine. Published: August 15, 2017. https://doi.org/10.1371/journal.pmed.1002369<\/p><p>https://journals.plos.org/plosmedicine/article?id&#61;10.1371/journal.pmed.1002369<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>The intention is to publish the review once completed.The review will be publcished in English<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>The intention is to publish the review once completed.The review will be publcished in English<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateReviewPublication"
+                },
+                {
+                    "caption": "Stage of the review at this submission",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<div style=\"padding-top: 2rem; overflow-x:auto;\"><table class=\"preview-table\"><thead><tr><th>Review stage<\/th><th class=\"preview-center\">Started<\/th><th class=\"preview-center\">Completed<\/th><\/tr><\/thead><tbody><tr class=\"preview-row\"><td class=\"preview-caption\">Pilot work<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-green\">&check;<\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Formal searching/study identification<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-green\">&check;<\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Screening search results against inclusion criteria<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-green\">&check;<\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data extraction or receipt of IP<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-green\">&check;<\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Risk of bias/quality assessment<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-green\">&check;<\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data synthesis<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-green\">&check;<\/td><\/tr><\/tbody><\/table><p><br />The protocol has been revised.<\/p><\/div><div><h2>Review status<\/h2><p>The review is completed.<\/p><\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<div style=\"padding-top: 2rem; overflow-x:auto;\"><table class=\"preview-table\"><thead><tr><th>Review stage<\/th><th class=\"preview-center\">Started<\/th><th class=\"preview-center\">Completed<\/th><\/tr><\/thead><tbody><tr class=\"preview-row\"><td class=\"preview-caption\">Pilot work<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-green\">&check;<\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Formal searching/study identification<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-green\">&check;<\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Screening search results against inclusion criteria<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data extraction or receipt of IP<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Risk of bias/quality assessment<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data synthesis<\/td><td class=\"preview-border preview-blank\">&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><\/tbody><\/table><p><br />The protocol has been revised.<\/p><\/div><div><h2>Review status<\/h2><p>The review is currently planned or ongoing.<\/p><\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<div style=\"padding-top: 2rem; overflow-x:auto;\"><table class=\"preview-table\"><thead><tr><th>Review stage<\/th><th class=\"preview-center\">Started<\/th><th class=\"preview-center\">Completed<\/th><\/tr><\/thead><tbody><tr class=\"preview-row\"><td class=\"preview-caption\">Pilot work<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Formal searching/study identification<\/td><td class=\"preview-border preview-green\">&check;&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Screening search results against inclusion criteria<\/td><td class=\"preview-border preview-blank\">&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data extraction or receipt of IP<\/td><td class=\"preview-border preview-blank\">&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Risk of bias/quality assessment<\/td><td class=\"preview-border preview-blank\">&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><tr class=\"preview-spacer\"><td/><td/><td/><\/tr><tr class=\"preview-row\"><td class=\"preview-caption\">Data synthesis<\/td><td class=\"preview-border preview-blank\">&nbsp;<\/td><td class=\"preview-blank\"><\/td><\/tr><\/tbody><\/table><\/div><div><h2>Review status<\/h2><p>The review is currently planned or ongoing.<\/p><\/div>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateReviewStage"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "ADDITIONAL INFORMATION",
+            "TemplateBlockHTML": "<p>Use this section for any information not collected elsewhere in the form.<\/p>",
+            "blockcontent": [
+                {
+                    "caption": "Additional information",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateAdditionalInfo"
+                },
+                {
+                    "caption": "PROSPERO version history",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<ul><li onClick=\"showrecord('CRD42016034040', 1, 2)\">Version 1.2 published on 17 Jan 2019<\/li><li onClick=\"showrecord('CRD42016034040', 1, 1)\">Version 1.1 published on 22 Jun 2016<\/li><li onClick=\"showrecord('CRD42016034040', 1, 0)\">Version 1.0 published on 04 Feb 2016<\/li><\/ul>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<ul><li onClick=\"showrecord('CRD42016034040', 1, 2)\">Version 1.2 published on 17 Jan 2019<\/li><li onClick=\"showrecord('CRD42016034040', 1, 1)\">Version 1.1 published on 22 Jun 2016<\/li><li onClick=\"showrecord('CRD42016034040', 1, 0)\">Version 1.0 published on 04 Feb 2016<\/li><\/ul>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<ul><li onClick=\"showrecord('CRD42016034040', 1, 2)\">Version 1.2 published on 17 Jan 2019<\/li><li onClick=\"showrecord('CRD42016034040', 1, 1)\">Version 1.1 published on 22 Jun 2016<\/li><li onClick=\"showrecord('CRD42016034040', 1, 0)\">Version 1.0 published on 04 Feb 2016<\/li><\/ul>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateVersions"
+                },
+                {
+                    "caption": "Review conflict of interest",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>None known<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>None known<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>None known<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateConflict"
+                },
+                {
+                    "caption": "Country",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>Canada<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>Canada<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>Canada<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateCountry"
+                },
+                {
+                    "caption": "Other registration details",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateOtherRegDetails"
+                },
+                {
+                    "caption": "Medical Subject Headings",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "Humans; Low Back Pain; Research Design; Treatment Outcome",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "Humans; Low Back Pain; Research Design; Treatment Outcome",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "Humans; Low Back Pain; Research Design; Treatment Outcome",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateMeSH"
+                },
+                {
+                    "caption": "Details of any existing review of the same topic by the same authors",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateSameAuthor"
+                },
+                {
+                    "caption": "Revision note",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>We have made changes to our primary and secondary outcomes. We have also revised the risk of bias methods that will be considered to assess the included studies and have added other co-investigators to the review team.<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateRevisionNote"
+                },
+                {
+                    "caption": "Disclaimer",
+                    "PublishedHTML": [
+                        {
+                            "PublishedHTML": "<p>The content of this record displays the information provided by the review team. PROSPERO does not peer review registration records or endorse their content.<\/p>\r\n\t\t<p>PROSPERO accepts and posts the information provided in good faith; responsibility for record content rests with the review team. The owner of this record has affirmed that the information provided is truthful and that they understand that deliberate provision of inaccurate information may be construed as scientific misconduct.<\/p> \r\n\t\t<p>PROSPERO does not accept any liability for the content provided in this record or for its use. Readers use the information provided in this record at their own risk.<\/p>\r\n\t\t<p>Any enquiries about the record should be referred to the named review contact<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 2
+                        },
+                        {
+                            "PublishedHTML": "<p>The content of this record displays the information provided by the review team. PROSPERO does not peer review registration records or endorse their content.<\/p>\r\n\t\t<p>PROSPERO accepts and posts the information provided in good faith; responsibility for record content rests with the review team. The owner of this record has affirmed that the information provided is truthful and that they understand that deliberate provision of inaccurate information may be construed as scientific misconduct.<\/p> \r\n\t\t<p>PROSPERO does not accept any liability for the content provided in this record or for its use. Readers use the information provided in this record at their own risk.<\/p>\r\n\t\t<p>Any enquiries about the record should be referred to the named review contact<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 1
+                        },
+                        {
+                            "PublishedHTML": "<p>The content of this record displays the information provided by the review team. PROSPERO does not peer review registration records or endorse their content.<\/p>\r\n\t\t<p>PROSPERO accepts and posts the information provided in good faith; responsibility for record content rests with the review team. The owner of this record has affirmed that the information provided is truthful and that they understand that deliberate provision of inaccurate information may be construed as scientific misconduct.<\/p> \r\n\t\t<p>PROSPERO does not accept any liability for the content provided in this record or for its use. Readers use the information provided in this record at their own risk.<\/p>\r\n\t\t<p>Any enquiries about the record should be referred to the named review contact<\/p>",
+                            "VersionID": 1,
+                            "MinorVersionID": 0
+                        }
+                    ],
+                    "TemplateSection": "TemplateDisclaimer"
+                }
+            ]
+        },
+        {
+            "TemplateBlockCaption": "",
+            "TemplateBlockHTML": ""
+        }
+    ]
+}

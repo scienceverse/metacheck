@@ -3,7 +3,7 @@ test_that("ctgov_info", {
   expect_no_error(helplist <- help(ctgov_info, metacheck))
 
   expect_error(ctgov_info(bad_arg))
-  expect_error(ctgov_info(list(1)), "nct must be")
+  expect_error(ctgov_info(list(1)), "id must be")
 
   # nothing asked for: the columns, no rows, and no request
   local_mocked_bindings(.ctgov_fetch = function(ids) stop("no request expected"), .package = "metacheck")
@@ -14,7 +14,7 @@ test_that("ctgov_info", {
 
   # not an NCT number: not asked for
   r <- ctgov_info("ISRCTN12345678")
-  expect_equal(r$error, "not an NCT number")
+  expect_equal(r$error, "not a ClinicalTrials.gov number")
   expect_true(is.na(r$url))
 })
 
@@ -74,11 +74,11 @@ test_that("registered before the study started", {
 })
 
 test_that("ctgov_info reads records in one request", {
-  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  metacheck:::.prereg_session_clear()
   r <- ctgov_info(c("NCT04582994", "nct 00000102", "NCT99999999", "foo", "NCT04582994"))
   expect_equal(nrow(r), 5)
   expect_equal(r$id, c("NCT04582994", "NCT00000102", "NCT99999999", "foo", "NCT04582994"))
-  expect_equal(r$error, c(NA, NA, "not found on ClinicalTrials.gov", "not an NCT number", NA))
+  expect_equal(r$error, c(NA, NA, "not found on ClinicalTrials.gov", "not a ClinicalTrials.gov number", NA))
   expect_equal(r$url[1], "https://clinicaltrials.gov/study/NCT04582994")
   expect_equal(r$title[1], "The Role of Beta Oscillation in Mental Time Travel")
   expect_equal(r$date_registered[1], "2020-10-04")
@@ -96,7 +96,7 @@ test_that("ctgov_info reads records in one request", {
 }, mock = "mock")
 
 test_that("ctgov_info with a table and the cache", {
-  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  metacheck:::.prereg_session_clear()
   dir <- withr::local_tempdir()
   withr::local_options(metacheck.repo_info_cache.dir = dir)
   p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT03052504).",
@@ -108,16 +108,16 @@ test_that("ctgov_info with a table and the cache", {
   expect_true(all(c("paper_id", "role", "title", "registered_prospectively") %in% names(r)))
   expect_equal(r$id, "NCT03052504")
   expect_false(r$registered_prospectively)
-  expect_true(file.exists(metacheck:::.repo_info_cache_path("clinicaltrials.gov", "NCT03052504")))
+  expect_true(file.exists(metacheck:::.repo_info_cache_path("ctgov", "NCT03052504")))
 
   # a new session reads it from the cache, without a request
-  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  metacheck:::.prereg_session_clear()
   local_mocked_bindings(.ctgov_fetch = function(ids) stop("no request expected"), .package = "metacheck")
   expect_equal(ctgov_info("NCT03052504", cache = TRUE)$title, r$title)
 }, mock = "mock")
 
 test_that("ClinicalTrials.gov cannot be reached", {
-  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  metacheck:::.prereg_session_clear()
   local_mocked_bindings(.ctgov_fetch = function(ids) "ClinicalTrials.gov could not be reached: timeout",
                         .package = "metacheck")
   r <- ctgov_info(c("NCT01234567", "NCT07654321"))
@@ -125,7 +125,7 @@ test_that("ClinicalTrials.gov cannot be reached", {
 })
 
 test_that("prereg_check reads the study's ClinicalTrials.gov registration", {
-  rm(list = ls(metacheck:::.ctgov_session), envir = metacheck:::.ctgov_session)
+  metacheck:::.prereg_session_clear()
   p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT03052504).",
                     "Earlier work (NCT00000102) found effects.",
                     "It is also registered as ISRCTN12345678."))

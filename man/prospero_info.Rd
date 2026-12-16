@@ -26,7 +26,7 @@ columns added.
 }
 \description{
 Reads the registrations of systematic reviews on PROSPERO, with the API
-that PROSPERO's public pages use, which CRD lets good-faith tools use: one
+that PROSPERO's public pages use: one
 request per registration, which gives every version of it. A registration
 asked for twice (also as "CRD42018089581" and "PROSPERO record 89581") is
 read once, and one read before in the session is not asked for again.
@@ -39,8 +39,8 @@ The sections of the registration and the fields they are read into are in
 \code{risk_of_bias}, \code{statistical_tests} (the strategy for data synthesis),
 \code{subgroup_analyses}, \code{date_registered} (first submitted),
 \code{date_first_posted} (registered), \code{review_stage} and others, from the
-current version. The names and e-mail addresses of the review team are
-not read.
+current version, and \code{review_team} and \code{contact} (the named contact, with
+an e-mail address), as PROSPERO makes them public.
 
 What was registered first is given too: \code{review_stage_at_registration}
 (the stages that had started or were completed when the first version was

@@ -1,11 +1,207 @@
-# The registries whose registrations prereg_check reads, by their read_via
-# in inst/extdata/prereg_registries.tsv: for each, the function that reads
-# its registrations (a table of registration_ids() rows in, the rows with
-# the fields added out, with `error`), and the function that writes its part
-# of the report. A reader for another registry is added here.
+# Reading registrations in other study registries. Each registry metacheck
+# reads has a function `<registry>_info()` that hands its own steps to
+# .prereg_read(): how a number becomes the key a record is asked for by, how
+# records are fetched (one or many per request), and the address of a record.
+# .prereg_read() does the rest the same way for all: a number asked for twice
+# is read once, a record read before in the session (or, with cache = TRUE,
+# stored by an earlier session) is not asked for again, every number gives a
+# row in the order given, with `error` when it could not be read, and a table
+# of registration_ids() keeps its columns.
+#
+# prereg_check reads the study's own registrations with the readers in
+# .prereg_readers(), by the registry's read_via in
+# inst/extdata/prereg_registries.tsv.
+
 .prereg_readers <- function() {
-  list(
-    ctgov = list(info = ctgov_info, report = .prereg_ctgov_report),
-    prospero = list(info = prospero_info, report = .prereg_prospero_report)
-  )
+  readers <- c("ctgov", "prospero", "isrctn", "ctis", "euctr", "aea", "pcte", "asr", "drks", "inplasy")
+  ns <- environment(.prereg_readers)
+  out <- lapply(readers, \(r) {
+    info <- paste0(r, "_info")
+    report <- paste0(".prereg_", r, "_report")
+    if (!exists(info, envir = ns) || !exists(report, envir = ns)) return(NULL)
+    list(info = get(info, envir = ns), report = get(report, envir = ns))
+  })
+  names(out) <- readers
+  out[!vapply(out, is.null, logical(1))]
+}
+
+# Records read this session, one environment per registry
+.prereg_session <- new.env(parent = emptyenv())
+
+# Forget the records read this session (all registries)
+.prereg_session_clear <- function() {
+  rm(list = ls(.prereg_session), envir = .prereg_session)
+  invisible(NULL)
+}
+
+.prereg_session_env <- function(registry) {
+  env <- .prereg_session[[registry]]
+  if (is.null(env)) {
+    env <- new.env(parent = emptyenv())
+    assign(registry, env, envir = .prereg_session)
+  }
+  env
+}
+
+# The shared steps of the readers.
+#
+# id        the numbers, or a table of registration_ids() rows (rows of other
+#           registries are left out)
+# id_col    the column of the table with the numbers
+# registry  the registry's key (prereg_registries.tsv)
+# name      the registry's name, for the error messages
+# key       function: the numbers as given -> the key each is asked for by
+#           (NA for a number that is not of this registry)
+# fetch     function(keys, given): `given` is a list with the numbers as
+#           given for each key. Returns a list named by key, each a one-row
+#           data frame of fields or an error message (a key it leaves out
+#           was not found), or one error message for all of them
+# empty     a one-row data frame with every field NA
+# url       function: ids -> the address of each record
+# batch     the most keys one call of `fetch` gets
+# wait      seconds between calls of `fetch`
+# cache     store and reuse records between sessions (repo_info cache)
+.prereg_read <- function(id, id_col, registry, name, key, fetch, empty, url,
+                         batch = 1, wait = 0, cache = FALSE) {
+  table <- NULL
+  if (is.data.frame(id)) {
+    table <- id
+    if ("registry" %in% names(table)) table <- table[table$registry %in% registry, , drop = FALSE]
+    id <- table[[id_col]]
+  }
+  if (!is.character(id) && !is.factor(id) && !(is.atomic(id) && length(id) == 0))
+    stop("id must be ", name, " numbers or a table that holds them.", call. = FALSE)
+  given <- as.character(id)
+  keys <- key(given)
+
+  session <- .prereg_session_env(registry)
+  wanted <- unique(keys[!is.na(keys)])
+  records <- list()
+  failed <- character(0)
+  for (k in wanted) {
+    rec <- session[[k]]
+    if (is.null(rec) && isTRUE(cache)) rec <- .repo_info_cache_get(registry, k)
+    if (!is.null(rec)) records[[k]] <- rec
+  }
+  ask <- setdiff(wanted, names(records))
+  batches <- split(ask, ceiling(seq_along(ask) / batch))
+  for (b in seq_along(batches)) {
+    keys_b <- batches[[b]]
+    if (b > 1 && wait > 0) Sys.sleep(wait)
+    got <- fetch(keys_b, lapply(keys_b, \(k) unique(given[keys %in% k])))
+    if (is.character(got) && is.null(names(got))) {
+      failed[keys_b] <- got[1]
+      next
+    }
+    for (k in keys_b) {
+      rec <- got[[k]]
+      if (is.null(rec)) {
+        failed[k] <- paste("not found on", name)
+      } else if (is.character(rec)) {
+        failed[k] <- rec
+      } else {
+        records[[k]] <- rec
+        session[[k]] <- rec
+        if (isTRUE(cache)) .repo_info_cache_put(registry, k, rec)
+      }
+    }
+  }
+
+  # one row per number asked for, in the order given
+  rows <- lapply(seq_along(given), \(i) {
+    k <- keys[i]
+    row <- if (!is.na(k) && !is.null(records[[k]])) records[[k]] else empty
+    # a record read gives its id in the usual form; otherwise the number as given
+    if (is.null(row$id) || is.na(row$id)) row$id <- given[i]
+    row$error <- if (is.na(k)) sprintf("not a %s number", name)
+                 else if (k %in% names(failed)) failed[[k]]
+                 else NA_character_
+    row
+  })
+  info <- if (length(rows)) dplyr::bind_rows(rows) else {
+    e <- empty[0, , drop = FALSE]
+    e$id <- character(0)
+    e$error <- character(0)
+    e
+  }
+  info$url <- ifelse(is.na(keys), NA_character_, url(info$id))
+  for (col in c("registered_prospectively", "days_registered_after_start"))
+    if (!col %in% names(info)) info[[col]] <- NA
+  first <- c("id", "url")
+  last <- c("registered_prospectively", "days_registered_after_start", "error")
+  info <- as.data.frame(info[, c(first, setdiff(names(info), c(first, last)), last), drop = FALSE])
+  rownames(info) <- NULL
+
+  if (is.null(table)) return(info)
+  keep <- setdiff(names(table), setdiff(names(info), id_col))
+  out <- cbind(table[, keep, drop = FALSE], info[, setdiff(names(info), "id"), drop = FALSE])
+  rownames(out) <- NULL
+  out
+}
+
+# One row of fields from one record, by a registry's rows of the fields
+# table: `value(path)` gives the values at a path (a vector), which are
+# joined with a new line; `type` converts them
+.prereg_fields_row <- function(fields, value) {
+  fields <- fields[!is.na(fields$path), , drop = FALSE]
+  row <- lapply(seq_len(nrow(fields)), \(i) {
+    v <- value(fields$path[i])
+    v <- v[!is.na(v) & nzchar(trimws(as.character(v)))]
+    switch(fields$type[i],
+      integer = if (length(v)) .prereg_first_number(v[[1]]) else NA_integer_,
+      logical = if (length(v)) as.logical(v[[1]]) else NA,
+      if (length(v)) paste(trimws(v), collapse = "\n") else NA_character_)
+  })
+  names(row) <- fields$field
+  as.data.frame(row, check.names = FALSE)
+}
+
+# The first whole number in a text ("1500 (500 per arm)": 1500), with
+# thousands separators ("1,200") read as part of it
+.prereg_first_number <- function(x) {
+  x <- gsub("(?<=[0-9])[,.](?=[0-9]{3}\\b)", "", as.character(x), perl = TRUE)
+  m <- regmatches(x, regexpr("[0-9]+", x))
+  if (length(m)) suppressWarnings(as.integer(m)) else NA_integer_
+}
+
+# Whether a study was registered on or before it started, and how many days
+# after it started it was registered (negative: before). Dates are
+# "YYYY-MM-DD", or "YYYY-MM" for a month (see .ctgov_prospective()).
+.prereg_timing <- function(row, registered = row$date_registered, start = row$date_start) {
+  registered <- registered %||% NA_character_
+  start <- start %||% NA_character_
+  row$registered_prospectively <- .ctgov_prospective(registered, start)
+  row$days_registered_after_start <- as.integer(.ctgov_date(registered) - .ctgov_date(start))
+  row
+}
+
+# A request to a registry, identified as metacheck; gives the response, or
+# an error message
+.prereg_get <- function(url, name, accept = "application/json", headers = list()) {
+  resp <- tryCatch(
+    .mc_request(url) |>
+      httr2::req_headers(Accept = accept, !!!headers) |>
+      httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)") |>
+      .http_req_retry() |>
+      httr2::req_error(is_error = \(resp) FALSE) |>
+      httr2::req_perform(),
+    error = \(e) conditionMessage(e))
+  if (is.character(resp)) return(paste(name, "could not be reached:", resp))
+  if (httr2::resp_status(resp) == 404) return(paste("not found on", name))
+  if (httr2::resp_status(resp) != 200)
+    return(sprintf("%s answered with status %d", name, httr2::resp_status(resp)))
+  resp
+}
+
+# A text that keeps its history inline, as ISRCTN does ("Current primary
+# outcome measure as of 30/04/2024: ... _____ Previous primary outcome
+# measure: ..."): the current text and the first (registered) one
+.prereg_inline_history <- function(x) {
+  if (is.na(x) || !grepl("(?i)(^|\\n)\\s*(Current|Previous|Original)\\b[^:\\n]{0,80}:", x, perl = TRUE))
+    return(list(current = x, registered = x, changed = FALSE))
+  blocks <- trimws(strsplit(x, "\\n?\\s*_{3,}\\s*\\n?", perl = TRUE)[[1]])
+  blocks <- blocks[nzchar(blocks)]
+  strip <- function(b) trimws(sub("(?is)^\\s*(Current|Previous|Original)\\b[^:\\n]{0,80}:\\s*", "", b, perl = TRUE))
+  list(current = strip(blocks[1]), registered = strip(blocks[length(blocks)]),
+       changed = length(blocks) > 1)
 }

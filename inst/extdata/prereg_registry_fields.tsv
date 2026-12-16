@@ -77,5 +77,44 @@ prospero	PROSPERO record (2025-)	TemplateReviewPublication	Publication of review
 prospero	PROSPERO record (2025-)	TemplateRevisionNote	Revision note	revision_note	character	why the record was changed
 prospero	PROSPERO record (2025-)	TemplateOtherRegDetails	Other registration details	other_registration	character	
 prospero	PROSPERO record (2025-)	TemplateMeSH	Medical Subject Headings	mesh	character	
-prospero	PROSPERO record (2025-)		Review team members, Named contact	review_team	character	names and e-mail addresses; not read
+prospero	PROSPERO record (2025-)	TemplateReviewTeam	Review team members	review_team	character	one line per member, with affiliation
+prospero	PROSPERO record (2025-)	TemplateNamedContact	Named contact	contact	character	name, affiliation and e-mail address of the review's contact
 prospero	PROSPERO record (2025-)		(no item)	sample_size	character	no item; the number of studies is not planned
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/scientificTitle	Scientific title	title	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/title	Public title	public_title	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/acronym	Acronym	acronym	character	
+isrctn	ISRCTN API, default format (2022-)	trial/externalRefs/eudraCTNumber | trial/externalRefs/clinicalTrialsGovNumber | trial/externalRefs/irasNumber | trial/externalRefs/protocolSerialNumber	Secondary identifying numbers	secondary_ids	character	
+isrctn	ISRCTN API, default format (2022-)	sponsor/organisation	Sponsor	sponsor	character	
+isrctn	ISRCTN API, default format (2022-)	funder/name	Funder	funding	character	
+isrctn	ISRCTN API, default format (2022-)	trial/isrctn/@dateAssigned	Date assigned	date_registered	character	the date the ISRCTN was assigned
+isrctn	ISRCTN API, default format (2022-)	trial/participants/recruitmentStart	Recruitment start date (Date of first enrolment)	date_start	character	ISRCTN's start of the study for its "prospectively registered" label; the record has no other start date
+isrctn	ISRCTN API, default format (2022-)	trial/participants/recruitmentEnd	Recruitment end date	date_recruitment_end	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/overallEndDate	Overall study end date	date_completion	character	
+isrctn	ISRCTN API, default format (2022-)	trial/@lastUpdated	(last edited)	date_last_update	character	
+isrctn	ISRCTN API, default format (2022-)	trial/@version	(edit counter)	record_version	character	rises with every edit; earlier versions are not kept apart
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/plainEnglishSummary	Plain English summary	description	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/studyHypothesis	Study hypothesis / Study objectives	research_questions	character	current text; the registered text is in research_questions_registered
+isrctn	ISRCTN API, default format (2022-)	trial/conditions/condition/description	Condition	conditions	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/primaryStudyDesign	Primary study design	study_type	character	Interventional or Observational
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/studyDesign	Study design	study_design_overview	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/interventionalTrialDesign/allocation | trial/trialDesign/secondaryStudyDesign	Allocation / Secondary study design	randomization	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/interventionalTrialDesign/masking	Masking	blinding	character	from the November 2025 form
+isrctn	ISRCTN API, default format (2022-)	trial/interventions/intervention/description	Intervention	interventions	character	
+isrctn	ISRCTN API, default format (2022-)	trial/interventions/intervention/interventionType	Intervention type	intervention_types	character	
+isrctn	ISRCTN API, default format (2022-)	trial/interventions/intervention/phase	Phase	phases	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/primaryOutcome | trial/trialDescription/primaryOutcomes/outcomeMeasure/variable	Primary outcome measure	primary_outcomes	character	current text; the registered text is in primary_outcomes_registered
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/primaryOutcomes/outcomeMeasure/timepoints	Primary outcome: timepoint(s)	primary_outcomes_time_frame	character	from the November 2025 form
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/secondaryOutcome | trial/trialDescription/secondaryOutcomes/outcomeMeasure/variable	Secondary outcome measures	secondary_outcomes	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/inclusion	Participant inclusion criteria	eligibility_inclusion	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/exclusion	Participant exclusion criteria	eligibility_exclusion	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/gender	Sex	eligibility_sex	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/lowerAgeLimit	Lower age limit	eligibility_minimum_age	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/upperAgeLimit	Upper age limit	eligibility_maximum_age	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/targetEnrolment	Target number of participants	sample_size	integer	the planned number
+isrctn	ISRCTN API, default format (2022-)	trial/participants/totalFinalEnrolment	Total final enrolment	sample_size_actual	integer	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/ethicsApproval | trial/trialDescription/ethicsCommittees/ethicsCommittee/committeeName	Ethics approval	ethics_approval	character	free text before 2022-23, the committees after
+isrctn	ISRCTN API, default format (2022-)	trial/miscellaneous/ipdSharingPlan	IPD sharing plan	data_sharing	character	
+isrctn	ISRCTN API, default format (2022-)	trial/results/ipdSharingStatement	IPD sharing statement	data_sharing_description	character	
+isrctn	ISRCTN API, default format (2022-)	trial/attachedFiles/attachedFile/name	Attached files	documents	character	such as the protocol
+isrctn	ISRCTN API, default format (2022-)	contact	Contact	contact	character	name, type and e-mail address of each contact
+isrctn	ISRCTN API, default format (2022-)		(no item)	statistical_tests	character	no item; may be in an attached protocol
