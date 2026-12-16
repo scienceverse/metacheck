@@ -238,7 +238,8 @@
   # Naming detail by file_name, first match only (a name flagged by several
   # rules shows its first; the full list remains in repo_check's own table).
   naming_of <- function(file_name) {
-    if (is.null(naming_issues) || nrow(naming_issues) == 0)
+    # not a data frame: none given, or an empty table read back from JSON as list()
+    if (!is.data.frame(naming_issues) || nrow(naming_issues) == 0)
       return(rep(NA_character_, length(file_name)))
     hit <- match(file_name, naming_issues$file_name)
     ifelse(is.na(hit), NA_character_, naming_issues$detail[hit])
