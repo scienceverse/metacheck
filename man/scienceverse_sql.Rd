@@ -27,9 +27,10 @@ scales_fts, works_fts and code_texts_fts (SQLite FTS5).
 }
 \examples{
 \donttest{
-scienceverse_sql("select source, count(*) as n from studies group by source")
-scienceverse_sql("select name, n_items, alpha from scales where study_id = :study",
-                 params = list(study = "psyarxiv-egra2_v3"))
+# try(): when the server does not answer, the error is shown and the examples go on
+try(scienceverse_sql("select source, count(*) as n from studies group by source"))
+try(scienceverse_sql("select name, n_items, alpha from scales where study_id = :study",
+                     params = list(study = "psyarxiv-egra2_v3")))
 }
 }
 \seealso{
