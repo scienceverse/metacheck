@@ -242,3 +242,35 @@ aea	AEA RCT Registry trial page (2013-)	//div[@id='analysis_plan']/div[@class='a
 aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Is public data available?']/following-sibling::div[@class='field'][1]	Is public data available?	data_sharing	character	
 aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Public Data URL']/following-sibling::div[@class='field'][1]	Public Data URL	data_sharing_description	character	
 aea	AEA RCT Registry trial page (2013-)	//h3[normalize-space()='Primary Investigator']/following::div[@class='field'][position() <= 2]	Primary Investigator (name, affiliation)	contact	character	the registry shows no e-mail address
+pcte	PreclinicalTrials.eu API (2018-)	record.pct_id	PCT ID	id	character	
+pcte	PreclinicalTrials.eu API (2018-)	title	Title	title	character	
+pcte	PreclinicalTrials.eu API (2018-)	short_title	Short title	acronym	character	
+pcte	PreclinicalTrials.eu API (2018-)	record.registration_date	Registration date	date_registered	character	
+pcte	PreclinicalTrials.eu API (2018-)	start_date	Start date	date_start	character	current; the registered one is in date_start_registered
+pcte	PreclinicalTrials.eu API (2018-)	end_date	End date	date_completion	character	
+pcte	PreclinicalTrials.eu API (2018-)	study_status	Study status	status	character	
+pcte	PreclinicalTrials.eu API (2018-)	study_stage	Study stage	study_stage	character	
+pcte	PreclinicalTrials.eu API (2018-)	research_field	Research field	conditions	character	
+pcte	PreclinicalTrials.eu API (2018-)	hypothesis	Hypothesis	research_questions	character	current; the registered text is in research_questions_registered
+pcte	PreclinicalTrials.eu API (2018-)	species	Species	species	character	
+pcte	PreclinicalTrials.eu API (2018-)	strain	Strain	strain	character	
+pcte	PreclinicalTrials.eu API (2018-)	sex	Sex	eligibility_sex	character	
+pcte	PreclinicalTrials.eu API (2018-)	intervention_type	Intervention type	intervention_types	character	
+pcte	PreclinicalTrials.eu API (2018-)	study_arms	Study arms (type, number, intervention)	interventions	character	
+pcte	PreclinicalTrials.eu API (2018-)	placebo_controlled	Placebo controlled	placebo	character	
+pcte	PreclinicalTrials.eu API (2018-)	primary_readout_parameter	Primary readout parameter	primary_outcomes	character	current; the registered text is in primary_outcomes_registered
+pcte	PreclinicalTrials.eu API (2018-)	secondary_readout_parameter	Secondary readout parameter	secondary_outcomes	character	
+pcte	PreclinicalTrials.eu API (2018-)	experimental_design	Experimental design	study_design_overview	character	
+pcte	PreclinicalTrials.eu API (2018-)	sample_size_calculation_details	Sample size calculation	power_analysis	character	
+pcte	PreclinicalTrials.eu API (2018-)	sum_of_animals	Sum of animals	sample_size	integer	the first number of the text
+pcte	PreclinicalTrials.eu API (2018-)	randomisation	Randomisation	randomization	character	
+pcte	PreclinicalTrials.eu API (2018-)	randomisation_method_used	Randomisation method	randomization_method	character	
+pcte	PreclinicalTrials.eu API (2018-)	investigators_blinded_intervention	Investigators blinded (intervention)	blinding	character	
+pcte	PreclinicalTrials.eu API (2018-)	investigators_blinded_assessment	Investigators blinded (assessment)	blinding_assessment	character	
+pcte	PreclinicalTrials.eu API (2018-)	original_animal_ethics_committee_application	Animal ethics committee application	ethics_approval	character	
+pcte	PreclinicalTrials.eu API (2018-)	study_centre	Study centre	sponsor	character	
+pcte	PreclinicalTrials.eu API (2018-)	financial_support	Financial support	funding	character	
+pcte	PreclinicalTrials.eu API (2018-)	link_to_data	Link to data	data_sharing_description	character	
+pcte	PreclinicalTrials.eu API (2018-)	link_to_publication	Link to publication	documents	character	
+pcte	PreclinicalTrials.eu API (2018-)		(no item)	contact	character	no public item
+pcte	PreclinicalTrials.eu API (2018-)		(no item)	statistical_tests	character	no item; the experimental design may name the analysis

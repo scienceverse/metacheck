@@ -226,6 +226,7 @@ reference:
   - '`ctgov_info`'
   - '`prospero_info`'
   - '`isrctn_info`'
+  - '`pcte_info`'
   - '`aea_info`'
   - '`ctis_info`'
   - '`euctr_info`'

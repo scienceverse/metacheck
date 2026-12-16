@@ -369,6 +369,50 @@ fields_aea <- tibble::tribble(
 )
 fields <- rbind(fields, fields_aea)
 
+# PreclinicalTrials.eu: its API gives all published protocols in one
+# request (https://preclinicaltrials.eu/api/protocols), each with its
+# revisions (the old and new value of each item changed). A path is the key
+# of an item of a protocol's details; "record." is an item of the protocol
+# itself.
+pcte <- "PreclinicalTrials.eu API (2018-)"
+
+fields_pcte <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "pcte", pcte, "record.pct_id", "PCT ID", "id", "character", NA,
+  "pcte", pcte, "title", "Title", "title", "character", NA,
+  "pcte", pcte, "short_title", "Short title", "acronym", "character", NA,
+  "pcte", pcte, "record.registration_date", "Registration date", "date_registered", "character", NA,
+  "pcte", pcte, "start_date", "Start date", "date_start", "character", "current; the registered one is in date_start_registered",
+  "pcte", pcte, "end_date", "End date", "date_completion", "character", NA,
+  "pcte", pcte, "study_status", "Study status", "status", "character", NA,
+  "pcte", pcte, "study_stage", "Study stage", "study_stage", "character", NA,
+  "pcte", pcte, "research_field", "Research field", "conditions", "character", NA,
+  "pcte", pcte, "hypothesis", "Hypothesis", "research_questions", "character", "current; the registered text is in research_questions_registered",
+  "pcte", pcte, "species", "Species", "species", "character", NA,
+  "pcte", pcte, "strain", "Strain", "strain", "character", NA,
+  "pcte", pcte, "sex", "Sex", "eligibility_sex", "character", NA,
+  "pcte", pcte, "intervention_type", "Intervention type", "intervention_types", "character", NA,
+  "pcte", pcte, "study_arms", "Study arms (type, number, intervention)", "interventions", "character", NA,
+  "pcte", pcte, "placebo_controlled", "Placebo controlled", "placebo", "character", NA,
+  "pcte", pcte, "primary_readout_parameter", "Primary readout parameter", "primary_outcomes", "character", "current; the registered text is in primary_outcomes_registered",
+  "pcte", pcte, "secondary_readout_parameter", "Secondary readout parameter", "secondary_outcomes", "character", NA,
+  "pcte", pcte, "experimental_design", "Experimental design", "study_design_overview", "character", NA,
+  "pcte", pcte, "sample_size_calculation_details", "Sample size calculation", "power_analysis", "character", NA,
+  "pcte", pcte, "sum_of_animals", "Sum of animals", "sample_size", "integer", "the first number of the text",
+  "pcte", pcte, "randomisation", "Randomisation", "randomization", "character", NA,
+  "pcte", pcte, "randomisation_method_used", "Randomisation method", "randomization_method", "character", NA,
+  "pcte", pcte, "investigators_blinded_intervention", "Investigators blinded (intervention)", "blinding", "character", NA,
+  "pcte", pcte, "investigators_blinded_assessment", "Investigators blinded (assessment)", "blinding_assessment", "character", NA,
+  "pcte", pcte, "original_animal_ethics_committee_application", "Animal ethics committee application", "ethics_approval", "character", NA,
+  "pcte", pcte, "study_centre", "Study centre", "sponsor", "character", NA,
+  "pcte", pcte, "financial_support", "Financial support", "funding", "character", NA,
+  "pcte", pcte, "link_to_data", "Link to data", "data_sharing_description", "character", NA,
+  "pcte", pcte, "link_to_publication", "Link to publication", "documents", "character", NA,
+  "pcte", pcte, NA, "(no item)", "contact", "character", "no public item",
+  "pcte", pcte, NA, "(no item)", "statistical_tests", "character", "no item; the experimental design may name the analysis"
+)
+fields <- rbind(fields, fields_pcte)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))
