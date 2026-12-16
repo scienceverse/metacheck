@@ -72,7 +72,7 @@ import_jasp <- function(path) {
   analyses <- NULL
   aj <- files[base == "analyses.json"]
   if (length(aj))
-    analyses <- tryCatch(jsonlite::fromJSON(aj[[1]], simplifyVector = FALSE),
+    analyses <- tryCatch(.read_archive_json(aj[[1]], simplifyVector = FALSE),
                          error = function(e) NULL)
 
   out <- if (any(base == "internal.sqlite"))
@@ -92,12 +92,24 @@ import_jasp <- function(path) {
 # missing values: as.data.frame() stopped on columns of different lengths (U145).
 .pad_to <- function(v, n) if (length(v) < n) c(v, rep(NA, n - length(v))) else v
 
+# A JSON file of a JASP or jamovi archive (a path or a connection), parsed.
+# Both programs write UTF-8, but JASP can cut a long text in the middle of a
+# character (a Polish label ending in the first byte of a two-byte letter),
+# and jsonlite then refuses the whole file, so that none of its data could be
+# read. Bytes that are not valid UTF-8 are dropped first.
+.read_archive_json <- function(x, ...) {
+  txt <- readLines(x, warn = FALSE, encoding = "UTF-8")
+  bad <- !validUTF8(txt)
+  if (any(bad)) txt[bad] <- iconv(txt[bad], "UTF-8", "UTF-8", sub = "")
+  jsonlite::fromJSON(paste(txt, collapse = "\n"), ...)
+}
+
 .read_jasp_binary <- function(files) {
   base <- basename(files)
-  meta <- jsonlite::fromJSON(files[base == "metadata.json"][[1]],
+  meta <- .read_archive_json(files[base == "metadata.json"][[1]],
                              simplifyVector = FALSE)
   xdat <- if (any(base == "xdata.json"))
-    jsonlite::fromJSON(files[base == "xdata.json"][[1]], simplifyVector = FALSE) else list()
+    .read_archive_json(files[base == "xdata.json"][[1]], simplifyVector = FALSE) else list()
   ds     <- meta$dataSet
   fields <- ds$fields
   nrow   <- ds$rowCount
