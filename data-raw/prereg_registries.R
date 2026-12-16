@@ -49,7 +49,7 @@ reg <- tibble::tribble(
   "euctr", "EU Clinical Trials Register (EudraCT)", "(?<!-)(\\d{4}-\\d{6}-\\d{2})(?!-\\d)", "\\1",
     "EudraCT|EU-?CTR|EU Clinical Trials? Regist|clinicaltrialsregister", "2004-001234-12",
     "https://www.clinicaltrialsregister.eu/ctr-search/search?query=eudract_number:{id}", "euctr", "clinical",
-  "anzctr", "Australian New Zealand Clinical Trials Registry (ANZCTR)", "ACTRN\\s?(\\d{14})", "ACTRN\\1", NA, "ACTRN12618000123456",
+  "anzctr", "Australian New Zealand Clinical Trials Registry (ANZCTR)", "ACTRN[\\s=:]?(\\d{14})", "ACTRN\\1", NA, "ACTRN12618000123456",
     "https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN={digits}", "ictrp", "clinical",
   "chictr", "Chinese Clinical Trial Registry (ChiCTR)", "ChiCTR(\\d{10}|(?:-[A-Z]{2,4}){1,2}-\\d{8})", "ChiCTR\\1", NA, "ChiCTR2000029308",
     ictrp, "ictrp", "clinical",
@@ -117,11 +117,72 @@ reg <- tibble::tribble(
     "https://doi.org/{id}", "none", "animal research"
 )
 
+reg$kind <- "number"
+reg$pad <- NA_integer_
+
+# ── Record links ──────────────────────────────────────────────────────────────
+# A link to a record whose address holds the registry's own record number, not
+# the registration number ("chictr.org.cn/showproj.aspx?proj=40996",
+# "crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609"): papers in PLOS
+# Medicine and BMC Medicine give many of these instead of the number. The
+# pattern is matched without case; `canonical` makes the id the report shows,
+# and url "{match}" is the address itself. `pad` left-pads the digits of the id
+# to that width (the AEA's "AEARCTR-0001234" from ".../trials/1234"). Rows
+# whose address holds the registration number itself ("TrialReview.aspx?ACTRN=
+# 12618000123456", ".../DRKS00012345") need none: the number rows find it.
+links <- tibble::tribble(
+  ~registry, ~name, ~pattern, ~canonical, ~example, ~url, ~read_via, ~field, ~pad,
+  "anzctr_search", "Australian New Zealand Clinical Trials Registry (ANZCTR)",
+    "anzctr\\.org\\.au/\\S*?searchTxt=(\\d{14})", "ACTRN\\1",
+    "http://www.anzctr.org.au/TrialSearch.aspx?searchTxt=12618000609257&isBasic=True",
+    "https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN={digits}", "ictrp", "clinical", NA,
+  "anzctr_record", "Australian New Zealand Clinical Trials Registry (ANZCTR)",
+    "anzctr\\.org\\.au/\\S*?[?&]id=(\\d+)", "ANZCTR record \\1",
+    "https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?id=336603",
+    "{match}", "none", "clinical", NA,
+  "chictr_record", "Chinese Clinical Trial Registry (ChiCTR)",
+    "chictr\\.org\\.cn/showproj(?:en)?\\.(?:aspx|html)\\?proj=(\\d+)", "ChiCTR record \\1",
+    "http://www.chictr.org.cn/showproj.aspx?proj=40996",
+    "{match}", "none", "clinical", NA,
+  "prospero_record", "PROSPERO",
+    "crd\\.york\\.ac\\.uk/prospero/display_record\\.php\\?RecordID=(\\d+)", "PROSPERO record \\1",
+    "https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609",
+    "{match}", "none", "systematic review", NA,
+  "ctri_record", "Clinical Trials Registry - India (CTRI)",
+    "ctri\\.nic\\.in/\\S*?trialid=(\\d+)", "CTRI record \\1",
+    "http://ctri.nic.in/Clinicaltrials/pmaindet2.php?trialid=12345",
+    "{match}", "none", "clinical", NA,
+  "umin_record", "UMIN Clinical Trials Registry (UMIN-CTR)",
+    "umin\\.ac\\.jp/\\S*?recptno=(R\\d{9})", "UMIN-CTR record \\1",
+    "https://center6.umin.ac.jp/cgi-open-bin/ctr_e/ctr_view.cgi?recptno=R000012345",
+    "{match}", "none", "clinical", NA,
+  "irct_record", "Iranian Registry of Clinical Trials (IRCT)",
+    "irct\\.(?:ir|behdasht\\.gov\\.ir)/trial/(\\d+)", "IRCT record \\1",
+    "https://www.irct.ir/trial/12345",
+    "{match}", "none", "clinical", NA,
+  "nl_record", "Netherlands Trial Register (NTR)",
+    "trialregister\\.nl/trial/(\\d{3,5})", "NL\\1",
+    "https://www.trialregister.nl/trial/7254",
+    "https://trialsearch.who.int/Trial2.aspx?TrialID={id}", "ictrp", "clinical", NA,
+  "aea_record", "AEA RCT Registry",
+    "socialscienceregistry\\.org/trials/(\\d{1,7})", "AEARCTR-\\1",
+    "https://www.socialscienceregistry.org/trials/1234",
+    "https://www.socialscienceregistry.org/trials/{num}", "none", "social science", 7L
+)
+links$pattern <- paste0("(?i:", links$pattern, ")")
+links$context <- NA_character_
+links$kind <- "link"
+reg <- rbind(reg, links[, names(reg)])
+
 # ── checks ────────────────────────────────────────────────────────────────────
 stopifnot(!anyDuplicated(reg$registry), !anyNA(reg$pattern), !anyNA(reg$canonical),
           all(reg$read_via %in% c("ctgov", "isrctn", "ctis", "euctr", "ictrp", "none")))
 wrap <- function(p) paste0("(?<![A-Za-z0-9])", p, "(?![A-Za-z0-9])")
-for (i in seq_len(nrow(reg))) {
+for (i in which(reg$kind == "link")) {
+  if (!grepl(wrap(reg$pattern[i]), reg$example[i], perl = TRUE))
+    stop(reg$registry[i], ": the example is not matched")
+}
+for (i in which(reg$kind == "number")) {
   rx <- wrap(reg$pattern[i])
   # each example is found, and is already in its usual form
   if (!grepl(rx, reg$example[i], perl = TRUE))
@@ -129,7 +190,7 @@ for (i in seq_len(nrow(reg))) {
   if (!identical(sub(reg$pattern[i], reg$canonical[i], reg$example[i], perl = TRUE), reg$example[i]))
     stop(reg$registry[i], ": the example is not in canonical form")
   # and no other row's number, unless that row needs a context
-  other <- setdiff(seq_len(nrow(reg)), i)
+  other <- setdiff(which(reg$kind == "number"), i)
   hit <- other[vapply(other, \(j) grepl(rx, reg$example[j], perl = TRUE), logical(1))]
   if (length(hit) && is.na(reg$context[i]))
     stop(reg$registry[i], " also matches the example of ", paste(reg$registry[hit], collapse = ", "))
@@ -145,4 +206,5 @@ for (k in seq_along(variants)) {
 
 out <- "inst/extdata/prereg_registries.tsv"
 utils::write.table(reg, out, sep = "\t", quote = FALSE, row.names = FALSE, na = "", fileEncoding = "UTF-8")
-message(nrow(reg), " forms of registration number, ", length(unique(reg$name)), " registries, written to ", out)
+message(sum(reg$kind == "number"), " forms of registration number and ", sum(reg$kind == "link"),
+        " forms of record link, ", length(unique(reg$name)), " registries, written to ", out)

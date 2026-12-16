@@ -551,7 +551,7 @@ test_that("registration numbers of other registries are named, not counted", {
   expect_equal(mo$summary_table$registration_ids, "NCT01234567; CRD42020123456")
   expect_equal(mo$registrations$id, c("NCT01234567", "CRD42020123456"))
   expect_match(mo$summary_text, "No OSF or AsPredicted preregistration links were found.", fixed = TRUE)
-  expect_match(mo$summary_text, "2 registration numbers in other registries (ClinicalTrials.gov, PROSPERO)", fixed = TRUE)
+  expect_match(mo$summary_text, "2 registrations in other registries (ClinicalTrials.gov, PROSPERO)", fixed = TRUE)
   report <- paste(unlist(mo$report), collapse = "\n")
   expect_match(report, "https://clinicaltrials.gov/study/NCT01234567", fixed = TRUE)
   expect_match(report, "cannot read yet", fixed = TRUE)
@@ -574,11 +574,27 @@ test_that("registration numbers of other registries are named, not counted", {
   )
   expect_equal(mo$summary_table$preregistration, 1)
   expect_equal(mo$summary_table$registrations_other, 1)
-  expect_match(mo$summary_text, "We found 1 preregistration. We found 1 registration number in other registries (ISRCTN registry).", fixed = TRUE)
+  expect_match(mo$summary_text, "We found 1 preregistration. We found 1 registration in other registries (ISRCTN registry).", fixed = TRUE)
 
   # a list of papers: one row each
   ps <- paperlist(test_paper("We ran a study."), test_paper("Registered at DRKS00012345 and NCT01234567."))
   mo <- module_run(ps, "prereg_check")
   expect_equal(mo$summary_table$registrations_other, c(0, 2))
   expect_equal(mo$summary_table$registration_ids, c("", "DRKS00012345; NCT01234567"))
+})
+
+test_that("a trial the article only mentions is shown apart and not counted", {
+  p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT01234567).",
+                    "A previous phase II trial (NCT07654321) found a large effect."))
+  mo <- module_run(p, "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, 1)
+  expect_equal(mo$summary_table$registration_ids, "NCT01234567")
+  expect_equal(mo$registrations$role, c("registration", "mentioned"))
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "Other registered studies named in the article", fixed = TRUE)
+  # only mentioned: nothing counted, and the traffic light stays na
+  mo <- module_run(test_paper("Several phase 1 trials are ongoing (NCT03008122, NCT02952833)."), "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, 0)
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_text, "No preregistration links were found.")
 })

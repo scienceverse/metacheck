@@ -63,42 +63,59 @@ prereg_check <- function(paper, cache = FALSE) {
     # "" and not NA, which the summary of a list replaces with 0
     st$not_preregistered_statement <- ifelse(st$not_preregistered, said$not_preregistered[i], "")
     st$registered_report <- said$registered_report[i] %in% TRUE
-    # the registration numbers of other registries, per paper ("" and not NA)
-    n_other <- c(table(regs_other$paper_id))
+    # the registrations of the study in other registries, per paper ("" and
+    # not NA); a trial the article only mentions is not counted
+    own <- regs_other[regs_other$role == "registration", , drop = FALSE]
+    mentioned <- regs_other[regs_other$role != "registration", , drop = FALSE]
+    n_other <- c(table(own$paper_id))
     st$registrations_other <- unname(n_other[st$paper_id])
     st$registrations_other[is.na(st$registrations_other)] <- 0L
     st$registration_ids <- vapply(st$paper_id, \(p)
-      paste(regs_other$id[regs_other$paper_id %in% p], collapse = "; "), character(1), USE.NAMES = FALSE)
+      paste(own$id[own$paper_id %in% p], collapse = "; "), character(1), USE.NAMES = FALSE)
     resp$summary_table <- st
     resp$registrations <- regs_other
 
-    if (nrow(regs_other) > 0) {
-      reg_names <- unique(regs_other$registry_name)
-      old_summary <- resp$summary_text
-      if (identical(resp$summary_text, "No preregistration links were found."))
-        resp$summary_text <- "No OSF or AsPredicted preregistration links were found."
-      resp$summary_text <- paste(resp$summary_text, sprintf(
-        "We found %d registration number%s in other registries (%s).",
-        nrow(regs_other), plural(nrow(regs_other)), paste(reg_names, collapse = ", ")))
+    as_table <- function(x) {
       shown <- data.frame(
-        registry = regs_other$registry_name,
-        registration = ifelse(is.na(regs_other$url), regs_other$id, link(regs_other$url, regs_other$id))
+        registry = x$registry_name,
+        registration = ifelse(is.na(x$url), x$id, link(x$url, x$id))
       )
-      if (nrow(st) > 1) shown <- cbind(paper_id = regs_other$paper_id, shown)
-      other_text <- c(
-        sprintf("The article names %d registration%s in %s that metacheck cannot read yet. Check %s by hand, and compare %s with the article:",
-                nrow(regs_other), plural(nrow(regs_other)),
-                plural(length(reg_names), "a registry", "registries"),
-                plural(nrow(regs_other), "it", "them"), plural(nrow(regs_other), "it", "them")),
-        scroll_table(shown)
-      )
+      if (nrow(st) > 1) shown <- cbind(paper_id = x$paper_id, shown)
+      shown
+    }
+    if (nrow(regs_other) > 0) {
+      old_summary <- resp$summary_text
+      other_text <- NULL
+      if (nrow(own) > 0) {
+        reg_names <- unique(own$registry_name)
+        if (identical(resp$summary_text, "No preregistration links were found."))
+          resp$summary_text <- "No OSF or AsPredicted preregistration links were found."
+        resp$summary_text <- paste(resp$summary_text, sprintf(
+          "We found %d registration%s in other registries (%s).",
+          nrow(own), plural(nrow(own)), paste(reg_names, collapse = ", ")))
+        other_text <- c(
+          sprintf("The article names %d registration%s in %s that metacheck cannot read yet. Check %s by hand, and compare %s with the article:",
+                  nrow(own), plural(nrow(own)),
+                  plural(length(reg_names), "a registry", "registries"),
+                  plural(nrow(own), "it", "them"), plural(nrow(own), "it", "them")),
+          scroll_table(as_table(own))
+        )
+      }
+      # trials the article names without saying they are its own (an earlier
+      # trial, the trials of a review): shown apart, not counted
+      if (nrow(mentioned) > 0) other_text <- c(other_text, collapse_section(c(
+        sprintf("The article also names %d registered stud%s without saying %s the study's own registration:",
+                nrow(mentioned), plural(nrow(mentioned), "y", "ies"),
+                plural(nrow(mentioned), "it is", "they are")),
+        scroll_table(as_table(mentioned))
+      ), "Other registered studies named in the article"))
       if (is.null(resp$report)) {
         resp$report <- resp$summary_text
       } else if (identical(resp$report[[1]], old_summary)) {
         resp$report[[1]] <- resp$summary_text
       }
       resp$report <- c(resp$report, other_text)
-      if (identical(resp$traffic_light, "na")) resp$traffic_light <- "info"
+      if (nrow(own) > 0 && identical(resp$traffic_light, "na")) resp$traffic_light <- "info"
     }
 
     said_text <- NULL

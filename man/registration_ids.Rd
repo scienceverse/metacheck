@@ -15,8 +15,12 @@ paper_id, the number in its usual form (\code{id}), the \code{registry} (a short
 key) and its name (\code{registry_name}), the address of the record (\code{url}, NA
 when it cannot be made from the number), \code{read_via} (how the record
 could be read; metacheck does not read these registries yet), the
-\code{field}, and where the number was found (\code{source}, "text" or "link",
-with its \code{text_id} and the sentence or link as \code{text})
+\code{field}, the \code{role} ("registration" when a sentence it is in speaks of
+registration or holds little besides the number, so that it is the
+paper's own registration; "mentioned" for a trial the paper only names,
+such as an earlier trial or the trials of a review), and where the number
+was first found (\code{source}, "text" or "link", with its \code{text_id} and the
+sentence as \code{text})
 }
 \description{
 Finds the registration numbers of clinical trial registries and other study

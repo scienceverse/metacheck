@@ -9,7 +9,7 @@ test_that("registration_ids", {
   r <- registration_ids(test_paper("We ran a study."))
   expect_equal(nrow(r), 0)
   expect_equal(names(r), c("paper_id", "id", "registry", "registry_name", "url",
-                           "read_via", "field", "source", "text_id", "text"))
+                           "read_via", "field", "role", "source", "text_id", "text"))
 })
 
 test_that("the registry table: every example is found as itself", {
@@ -18,7 +18,7 @@ test_that("the registry table: every example is found as itself", {
   expect_false(anyDuplicated(reg$registry) > 0)
   # an example in a sentence that names its registry, so a number that needs
   # a context word is found too
-  for (i in seq_len(nrow(reg))) {
+  for (i in which(reg$kind == "number")) {
     s <- sprintf("Registered in the %s (EudraCT, EGAP, Netherlands Trial Register, Peru): %s.",
                  reg$name[i], reg$example[i])
     r <- registration_ids(test_paper(s))
@@ -68,6 +68,31 @@ test_that("a number of a general form counts only with its registry named", {
   expect_true(is.na(registration_ids(test_paper("EUPAS12345"))$url))
 })
 
+test_that("a link to a record by the registry's own record number", {
+  txt <- c("Chinese Clinical Trial Registry, http://www.chictr.org.cn/showproj.aspx?proj=40996.",
+           "We registered the protocol in PROSPERO (https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609).",
+           "Registered at ANZCTR (http://www.anzctr.org.au/TrialSearch.aspx?searchTxt=12618000609257&isBasic=True).",
+           "Australian New Zealand Clinical Trials Registry https://anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN=12610000338066",
+           "ANZCTR: https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?id=336603.",
+           "AEA RCT Registry: AEARCTR-0001234.")
+  url <- "https://www.socialscienceregistry.org/trials/1234"
+  r <- registration_ids(test_paper(txt, url))
+  expect_equal(r$id, c("ChiCTR record 40996", "PROSPERO record 88609", "ACTRN12618000609257",
+                       "ACTRN12610000338066", "ANZCTR record 336603", "AEARCTR-0001234"))
+  expect_equal(r$registry, c("chictr", "prospero", "anzctr", "anzctr", "anzctr", "aea"))
+  # the address of a record link is the link itself, as the paper gives it
+  expect_equal(r$url[1], "http://www.chictr.org.cn/showproj.aspx?proj=40996")
+  expect_equal(r$url[2], "https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609")
+  expect_equal(registration_ids(test_paper("See chictr.org.cn/showproj.aspx?proj=1"))$url,
+               "https://chictr.org.cn/showproj.aspx?proj=1")
+  expect_equal(r$url[3], "https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN=12618000609257")
+  # the AEA link is the number given in the text, so listed once
+  expect_equal(sum(r$id == "AEARCTR-0001234"), 1)
+  # and the host in capitals
+  expect_equal(registration_ids(test_paper("See HTTP://WWW.CHICTR.ORG.CN/showproj.aspx?proj=12866"))$id,
+               "ChiCTR record 12866")
+})
+
 test_that("a list of papers: each number with its paper", {
   ps <- paperlist(test_paper("We ran a study."),
                   test_paper("Registered at NCT01234567 and DRKS00012345."),
@@ -75,4 +100,33 @@ test_that("a list of papers: each number with its paper", {
   r <- registration_ids(ps)
   expect_equal(r$id, c("NCT01234567", "DRKS00012345", "NCT01234567"))
   expect_equal(r$paper_id, names(ps)[c(2, 2, 3)])
+})
+
+test_that("the paper's own registration or a trial it mentions", {
+  role <- function(s) registration_ids(test_paper(s))$role
+  for (s in c("The trial was registered with ClinicalTrials.gov (NCT01234567).",
+              "ClinicalTrials.gov, number NCT01234567.",
+              "NCT01234567, ClinicalTrials.gov.",
+              "Trial registration: ISRCTN12345678",
+              "The review protocol was registered in PROSPERO (CRD42020123456).",
+              "We conducted a 2-centre, parallel arm randomised clinical trial in Melbourne (ACTRN12618000123456).",
+              "In this trial (NCT01234567), adults were randomised to two arms.",
+              "https://clinicaltrials.gov/ct2/show/NCT01234567.")) {
+    expect_equal(role(s), "registration", info = s)
+  }
+  for (s in c("A previous phase II trial (NCT01234567) found a large effect.",
+              "Several phase 1 trials are ongoing (NCT03008122, NCT02952833).",
+              "KEYNOTE-671 (NCT03425643) showed a 42% reduction in risk.")) {
+    expect_true(all(role(s) == "mentioned"), info = s)
+  }
+  # a number that is mentioned once and called the registration elsewhere is
+  # the registration
+  r <- registration_ids(test_paper(c("The design followed our pilot (NCT01234567) closely.",
+                                     "Trial registration: ClinicalTrials.gov NCT01234567.")))
+  expect_equal(r$role, "registration")
+  # in a section on registration
+  p <- test_paper("ClinicalTrials.gov NCT01234567 (first posted 2020-01-01; recruitment began in May 2020 in 12 hospitals).")
+  p$text$section_id <- 1L
+  p$section$header <- "Trial registration"
+  expect_equal(registration_ids(p)$role, "registration")
 })
