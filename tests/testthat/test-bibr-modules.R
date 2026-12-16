@@ -35,14 +35,17 @@ test_that(".all_urls_run bibr-readiness helper merges paper$url links and filter
   expect_equal(metacheck:::.all_urls_run(paper())$traffic_light, "na")
 })
 
-test_that(".funding_bibr_statements and .paper_skipped_types helpers are ready for bibr switch (D84/D85 prep)", {
+test_that("the declared funding statement and .paper_skipped_types are ready for bibr switch (D84/D85 prep)", {
   p <- test_paper(text = "This study examines visual perception in adults.")
-  p$info$funding_statement <- "Supported by   National Grant 12345."
+  p$info$funding_statement <- "Supported by National Grant 12345."
 
-  got <- metacheck:::.funding_bibr_statements(p)
-  expect_equal(nrow(got), 1L)
-  expect_equal(got$text[[1]], "Supported by National Grant 12345.")
-  expect_equal(nrow(metacheck:::.funding_bibr_statements(p, skip_ids = paper_id(p))), 0L)
+  # the declared statement is used with and without use_bibr (#719)
+  for (ub in c(FALSE, TRUE)) {
+    res <- module_run(p, "funding_check", use_bibr = ub)
+    expect_equal(res$traffic_light, "green")
+    expect_equal(res$summary_table$funding_source, "metadata")
+    expect_equal(res$table$text, "Supported by National Grant 12345.")
+  }
 
   p$info$paper_type <- "review"
   p$info$paper_type_confidence <- 0.9

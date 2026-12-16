@@ -1,4 +1,4 @@
-# bibr paper-type and metadata-statement helpers (D84, D85).
+# bibr paper-type helpers (D84, D85).
 #
 # bibr classifies each paper into info$paper_type (empirical, review,
 # meta_analysis, case_study, commentary, corrigendum, erratum, retraction,
@@ -56,19 +56,6 @@
   stats::setNames(kinds[keep], pids[keep])
 }
 
-# Read bibr's info$funding_statement fallback for papers not matched by text
-# regexes and not declaring structured funders (D84).
-.funding_bibr_statements <- function(paper, skip_ids = character(0)) {
-  empty <- data.frame(paper_id = character(0), text = character(0), stringsAsFactors = FALSE)
-  info <- tryCatch(paper_table(paper, "info"), error = \(e) NULL)
-  if (!is.data.frame(info) || !nrow(info) ||
-      !all(c("paper_id", "funding_statement") %in% names(info))) {
-    return(empty)
-  }
-  pids <- as.character(info$paper_id)
-  raw <- as.character(info$funding_statement)
-  clean <- trimws(gsub("[[:space:]]+", " ", ifelse(is.na(raw), "", raw)))
-  keep <- nzchar(clean) & !(pids %in% as.character(skip_ids)) & !duplicated(pids)
-  if (!any(keep)) return(empty)
-  data.frame(paper_id = pids[keep], text = clean[keep], stringsAsFactors = FALSE)
-}
+# The declared funding statement (info$funding_statement, D84) is read by
+# .funding_declared_statement() in R/mod-funding_check.R for every paper,
+# with or without use_bibr (#719).
