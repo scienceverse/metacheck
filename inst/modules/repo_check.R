@@ -126,7 +126,12 @@
 #'   as single opaque entries and make no per-archive request. Only `.zip` can be
 #'   inspected this way; other archive formats have no tail index. A plain
 #'   (uncompressed) `.tar` of known size up to 50 MB is listed too, by
-#'   downloading it once; its files are later taken from that copy.
+#'   downloading it once; its files are later taken from that copy. Of 10 or
+#'   more zips of the same kind and similar size in one folder (one per
+#'   participant, say), only 3 are read; when these hold files of the same
+#'   kind and number, and no code, the others are taken to hold the same,
+#'   are not read, and keep one row each, with `similar_to` naming the first
+#'   zip read. `options(metacheck.sample_similar = FALSE)` reads every zip.
 #' @param cache if TRUE, reuse a previously cached Dryad/Zenodo listing (see
 #'   [repo_info_cache_clear()]) instead of re-querying the host's API for a
 #'   repository already looked up. FALSE (the default) always queries fresh.
@@ -2073,14 +2078,30 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # download step, unchanged.
     has_url <- !is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")
     zip_src <- .zip_local_source(all_files)
+    on_disk <- !is.na(zip_src)
     zip_src[is.na(zip_src)] <- all_files$file_url[is.na(zip_src)]
     is_zip <- .is_zip(all_files$file_name) & has_url
     is_tar <- grepl("[.]tar$", all_files$file_name, ignore.case = TRUE) & has_url
-    if (any(is_zip | is_tar)) {
-      zpb <- pb(sum(is_zip | is_tar), "Reading archive contents [:bar] :current/:total")
+    # Many zips of one kind in one folder (one per participant, say): a sample
+    # of each group is opened, and when it agrees the others are taken to
+    # hold the same and are not opened (#864, .zip_sample_similar(),
+    # R/similar-files.R). A zip on disk costs no request, so it is always
+    # read. A zip not opened stays one row, with `similar_to` naming a
+    # sampled zip; code_check and data_check read that instead of opening
+    # each, and below it takes the type of the sampled zips' files.
+    # (options(metacheck.sample_similar = FALSE) opens every zip)
+    similar_to <- if (.sample_similar_on() && any(is_zip & !on_disk))
+      .zip_sample_similar(all_files, which(is_zip & !on_disk), zip_src,
+                          function(i) zip_peek(zip_src[i], cache = cache,
+                                               skip_on_api_limit = skip_on_api_limit,
+                                               size = all_files$file_size[i]))
+      else rep(NA_character_, nrow(all_files))
+    if (any(!is.na(similar_to))) all_files$similar_to <- similar_to
+    if (any((is_zip | is_tar) & is.na(similar_to))) {
+      zpb <- pb(sum((is_zip | is_tar) & is.na(similar_to)), "Reading archive contents [:bar] :current/:total")
       on.exit(zpb$terminate(), add = TRUE)
       expanded <- list(); consumed <- integer(0)
-      for (i in which(is_zip | is_tar)) {
+      for (i in which((is_zip | is_tar) & is.na(similar_to))) {
         # The listing's own size, where it gave one, saves a HEAD request per
         # archive (see zip_peek()'s `size`); a tar is listed only when its
         # size is known (see .tar_peek()).
@@ -2188,6 +2209,22 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # the same classification, so the two parts of the report agree (#648, K8d)
   all_files$file_kind <- .repo_file_kind(all_files$file_name, all_files$data_type,
                                          all_files$file_size)
+  # A zip that was not opened because a sample of its group was (#864, see
+  # "look inside .zip archives" above) takes the type of the files in the
+  # first sampled zip, which all have one type: from its name alone
+  # ("l1_155.edf.zip") it would count as an archive that could not be listed,
+  # which turns the light yellow, or as a file of unknown type.
+  if ("similar_to" %in% names(all_files)) {
+    for (i in which(!is.na(all_files$similar_to))) {
+      m <- which(all_files$archive_url %in% all_files$similar_to[i])
+      if (!length(m)) next
+      all_files$data_type[i] <- all_files$data_type[m[1]]
+      all_files$doc_role[i]  <- all_files$doc_role[m[1]]
+      all_files$file_kind[i] <- all_files$file_kind[m[1]]
+      if ("file_type" %in% names(all_files))
+        all_files$file_type[i] <- all_files$file_type[m[1]]
+    }
+  }
 
   ## whose deposit is it (#634) ----
   # with the records and files of the publications set aside above, so their
@@ -2785,6 +2822,18 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     )
   } else {
     summary_zip <- NULL
+  }
+  # zips not opened because a sample of their group was (#864)
+  n_similar <- if ("similar_to" %in% names(all_files)) sum(!is.na(all_files$similar_to)) else 0L
+  if (n_similar > 0) {
+    n_sampled <- length(unique(all_files$similar_to[!is.na(all_files$similar_to)]))
+    similar_text <- sprintf(
+      "%d ZIP file%s %s not opened. %s to %s of many ZIP files of the same kind and similar size in one folder; we opened 3 of each group, and as these held files of the same kind and number, we took the others to hold the same.",
+      n_similar, plural(n_similar), if (n_similar == 1) "was" else "were",
+      if (n_similar == 1) "It belongs" else "They belong",
+      if (n_sampled == 1) "a group" else sprintf("%d groups", n_sampled))
+    summary_zip <- c(summary_zip, similar_text)
+    report_zip <- c(report_zip, paste0("#### ZIP Files Not Opened\n\n", similar_text))
   }
 
   ## proprietary E-Prime binary files ----
