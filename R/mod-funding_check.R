@@ -53,11 +53,11 @@
     text_search(paste(pattern_fund, collapse = "|"), perl = TRUE) |>
     text_search(pattern_study) |>
     dplyr::filter(
-      !any(section_type %in% likely_section) |
-        section_type %in% likely_section,
+      !any(.data$section_type %in% likely_section) |
+        .data$section_type %in% likely_section,
       .by = paper_id
     ) |>
-    dplyr::select(paper_id, text)
+    dplyr::select(paper_id, "text")
 }
 
 #' The funders a paper declares

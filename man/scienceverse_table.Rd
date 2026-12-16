@@ -36,7 +36,8 @@ keeps the rows with that value. A name can end in an operation:
 }
 \examples{
 \donttest{
-scienceverse_table("scales", study_id = "psyarxiv-egra2_v3")
+# try(): when the server does not answer, the error is shown and the examples go on
+try(scienceverse_table("scales", study_id = "psyarxiv-egra2_v3"))
 }
 }
 \seealso{

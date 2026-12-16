@@ -43,7 +43,8 @@ the environment variable \code{SCIENCEVERSE_API_URL} to use another server.
 }
 \examples{
 \donttest{
-scienceverse_search("rosenberg self-esteem", "scales")
+# try(): when the server does not answer, the error is shown and the examples go on
+try(scienceverse_search("rosenberg self-esteem", "scales"))
 }
 }
 \seealso{
