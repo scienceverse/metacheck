@@ -238,6 +238,49 @@ fields_drks <- tibble::tribble(
 )
 fields <- rbind(fields, fields_drks)
 
+# EU Clinical Trials Register (EudraCT): the full text download of a search
+# (https://www.clinicaltrialsregister.eu/ctr-search/rest/download/full),
+# which gives the protocol of a trial once for each member state it was
+# submitted to, with "code label: value" items; a path is the code and label
+# of an item. The fields are read from the protocol submitted first; the
+# register has no start date of the trial.
+euctr <- "EudraCT protocol, full text download (2004-2023)"
+
+fields_euctr <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "euctr", euctr, "A.2 EudraCT number", "A.2 EudraCT number", "id", "character", NA,
+  "euctr", euctr, "A.3 Full title of the trial", "A.3 Full title of the trial", "title", "character", NA,
+  "euctr", euctr, "A.3.1 Title of the trial for lay people, in easily understood, i.e. non-technical, language", "A.3.1 Title for lay people", "public_title", "character", NA,
+  "euctr", euctr, "A.3.2 Name or abbreviated title of the trial where available", "A.3.2 Abbreviated title", "acronym", "character", NA,
+  "euctr", euctr, "A.4.1 Sponsor's protocol code number", "A.4.1 Sponsor's protocol code number", "secondary_ids", "character", NA,
+  "euctr", euctr, "B.1.1 Name of Sponsor", "B.1.1 Name of Sponsor", "sponsor", "character", NA,
+  "euctr", euctr, "B.4.1 Name of organisation providing support", "B.4.1 Source of monetary or material support", "funding", "character", NA,
+  "euctr", euctr, "Date on which this record was first entered in the EudraCT database", "Date on which this record was first entered in the EudraCT database", "date_registered", "character", "the earliest of the member states",
+  "euctr", euctr, "Trial Status", "Trial Status", "status", "character", NA,
+  "euctr", euctr, "P. Date of the global end of the trial", "P. Date of the global end of the trial", "date_completion", "character", NA,
+  "euctr", euctr, "E.1.1 Medical condition(s) being investigated", "E.1.1 Medical condition(s) being investigated", "conditions", "character", NA,
+  "euctr", euctr, "E.2.1 Main objective of the trial", "E.2.1 Main objective of the trial", "research_questions", "character", NA,
+  "euctr", euctr, "E.2.2 Secondary objectives of the trial", "E.2.2 Secondary objectives of the trial", "research_questions_secondary", "character", NA,
+  "euctr", euctr, "E.3 Principal inclusion criteria", "E.3 Principal inclusion criteria", "eligibility_inclusion", "character", NA,
+  "euctr", euctr, "E.4 Principal exclusion criteria", "E.4 Principal exclusion criteria", "eligibility_exclusion", "character", NA,
+  "euctr", euctr, "E.5.1 Primary end point(s)", "E.5.1 Primary end point(s)", "primary_outcomes", "character", NA,
+  "euctr", euctr, "E.5.1.1 Timepoint(s) of evaluation of this end point", "E.5.1.1 Timepoint(s) of evaluation of this end point", "primary_outcomes_time_frame", "character", NA,
+  "euctr", euctr, "E.5.2 Secondary end point(s)", "E.5.2 Secondary end point(s)", "secondary_outcomes", "character", NA,
+  "euctr", euctr, "E.8.1.1 Randomised", "E.8.1.1 Randomised", "randomization", "character", "Yes or No",
+  "euctr", euctr, "E.8.1.2 Open", "E.8.1.2 Open", "blinding_open", "character", NA,
+  "euctr", euctr, "E.8.1.3 Single blind", "E.8.1.3 Single blind", "blinding_single", "character", NA,
+  "euctr", euctr, "E.8.1.4 Double blind", "E.8.1.4 Double blind", "blinding_double", "character", NA,
+  "euctr", euctr, "E.8.2.2 Placebo", "E.8.2.2 Placebo", "placebo", "character", NA,
+  "euctr", euctr, "E.7.1 Human pharmacology (Phase I) | E.7.2 Therapeutic exploratory (Phase II) | E.7.3 Therapeutic confirmatory (Phase III) | E.7.4 Therapeutic use (Phase IV)", "E.7 Trial type and phase", "phases", "character", "the phases answered Yes",
+  "euctr", euctr, "D.3.1 Product name", "D.3.1 Product name", "interventions", "character", "the investigational medicinal products",
+  "euctr", euctr, "F.4.2.2 In the whole clinical trial | F.4.2.1 In the EEA | F.4.1 In the member state", "F.4 Planned number of subjects to be included", "sample_size", "integer", "in the whole trial, else in the EEA, else in the member state",
+  "euctr", euctr, "N. Ethics Committee Opinion of the trial application", "N. Ethics Committee Opinion", "ethics_approval", "character", NA,
+  "euctr", euctr, "B.5.6 E-mail", "B.5 Contact point designated by the sponsor", "contact", "character", "organisation, contact point and e-mail address",
+  "euctr", euctr, NA, "(no item)", "date_start", "character", "no item; the register gives the dates of the authorities' decisions, not the start of the trial",
+  "euctr", euctr, NA, "(no item)", "statistical_tests", "character", "no item"
+)
+fields <- rbind(fields, fields_euctr)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))

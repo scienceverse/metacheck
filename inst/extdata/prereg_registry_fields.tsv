@@ -156,3 +156,33 @@ drks	DRKS trial page (2023-)	//dt[normalize-space()='Do you plan to make partici
 drks	DRKS trial page (2023-)	//dt[normalize-space()='IPD Sharing Plan:']/following-sibling::dd[1]	IPD Sharing Plan	data_sharing_description	character	
 drks	DRKS trial page (2023-)	//dt[normalize-space()='Study protocols:']/following-sibling::dd[1]	Study protocols	documents	character	
 drks	DRKS trial page (2023-)		(no item)	statistical_tests	character	no item; may be in a study protocol
+euctr	EudraCT protocol, full text download (2004-2023)	A.2 EudraCT number	A.2 EudraCT number	id	character	
+euctr	EudraCT protocol, full text download (2004-2023)	A.3 Full title of the trial	A.3 Full title of the trial	title	character	
+euctr	EudraCT protocol, full text download (2004-2023)	A.3.1 Title of the trial for lay people, in easily understood, i.e. non-technical, language	A.3.1 Title for lay people	public_title	character	
+euctr	EudraCT protocol, full text download (2004-2023)	A.3.2 Name or abbreviated title of the trial where available	A.3.2 Abbreviated title	acronym	character	
+euctr	EudraCT protocol, full text download (2004-2023)	A.4.1 Sponsor's protocol code number	A.4.1 Sponsor's protocol code number	secondary_ids	character	
+euctr	EudraCT protocol, full text download (2004-2023)	B.1.1 Name of Sponsor	B.1.1 Name of Sponsor	sponsor	character	
+euctr	EudraCT protocol, full text download (2004-2023)	B.4.1 Name of organisation providing support	B.4.1 Source of monetary or material support	funding	character	
+euctr	EudraCT protocol, full text download (2004-2023)	Date on which this record was first entered in the EudraCT database	Date on which this record was first entered in the EudraCT database	date_registered	character	the earliest of the member states
+euctr	EudraCT protocol, full text download (2004-2023)	Trial Status	Trial Status	status	character	
+euctr	EudraCT protocol, full text download (2004-2023)	P. Date of the global end of the trial	P. Date of the global end of the trial	date_completion	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.1.1 Medical condition(s) being investigated	E.1.1 Medical condition(s) being investigated	conditions	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.2.1 Main objective of the trial	E.2.1 Main objective of the trial	research_questions	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.2.2 Secondary objectives of the trial	E.2.2 Secondary objectives of the trial	research_questions_secondary	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.3 Principal inclusion criteria	E.3 Principal inclusion criteria	eligibility_inclusion	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.4 Principal exclusion criteria	E.4 Principal exclusion criteria	eligibility_exclusion	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.5.1 Primary end point(s)	E.5.1 Primary end point(s)	primary_outcomes	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.5.1.1 Timepoint(s) of evaluation of this end point	E.5.1.1 Timepoint(s) of evaluation of this end point	primary_outcomes_time_frame	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.5.2 Secondary end point(s)	E.5.2 Secondary end point(s)	secondary_outcomes	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.1.1 Randomised	E.8.1.1 Randomised	randomization	character	Yes or No
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.1.2 Open	E.8.1.2 Open	blinding_open	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.1.3 Single blind	E.8.1.3 Single blind	blinding_single	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.1.4 Double blind	E.8.1.4 Double blind	blinding_double	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.2.2 Placebo	E.8.2.2 Placebo	placebo	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.7.1 Human pharmacology (Phase I) | E.7.2 Therapeutic exploratory (Phase II) | E.7.3 Therapeutic confirmatory (Phase III) | E.7.4 Therapeutic use (Phase IV)	E.7 Trial type and phase	phases	character	the phases answered Yes
+euctr	EudraCT protocol, full text download (2004-2023)	D.3.1 Product name	D.3.1 Product name	interventions	character	the investigational medicinal products
+euctr	EudraCT protocol, full text download (2004-2023)	F.4.2.2 In the whole clinical trial | F.4.2.1 In the EEA | F.4.1 In the member state	F.4 Planned number of subjects to be included	sample_size	integer	in the whole trial, else in the EEA, else in the member state
+euctr	EudraCT protocol, full text download (2004-2023)	N. Ethics Committee Opinion of the trial application	N. Ethics Committee Opinion	ethics_approval	character	
+euctr	EudraCT protocol, full text download (2004-2023)	B.5.6 E-mail	B.5 Contact point designated by the sponsor	contact	character	organisation, contact point and e-mail address
+euctr	EudraCT protocol, full text download (2004-2023)		(no item)	date_start	character	no item; the register gives the dates of the authorities' decisions, not the start of the trial
+euctr	EudraCT protocol, full text download (2004-2023)		(no item)	statistical_tests	character	no item

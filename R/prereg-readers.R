@@ -115,7 +115,7 @@
     row <- if (!is.na(k) && !is.null(records[[k]])) records[[k]] else empty
     # a record read gives its id in the usual form; otherwise the number as given
     if (is.null(row$id) || is.na(row$id)) row$id <- given[i]
-    row$error <- if (is.na(k)) sprintf("not %s %s number", if (grepl("^[AEIOU]", name)) "an" else "a", name)
+    row$error <- if (is.na(k)) sprintf("not %s %s number", if (grepl("^([AIO]|E(?!U)|U(?![A-Z]))", name, perl = TRUE)) "an" else "a", name)
                  else if (k %in% names(failed)) failed[[k]]
                  else NA_character_
     row
