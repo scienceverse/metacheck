@@ -324,6 +324,51 @@ fields_ctis <- tibble::tribble(
 )
 fields <- rbind(fields, fields_ctis)
 
+# The AEA RCT Registry: the public page of a trial's current version
+# (https://www.socialscienceregistry.org/trials/{number}). A path is an XPath
+# on the page; lab("Label") is the value after a label (the first, where the
+# page repeats a label for a paper). The registry keeps earlier versions
+# (the page's history); they are not read.
+aea <- "AEA RCT Registry trial page (2013-)"
+lab <- function(label, first = FALSE) {
+  x <- sprintf("//div[@class='field-label'][normalize-space()='%s']/following-sibling::div[@class='field'][1]", label)
+  if (first) paste0("(", x, ")[1]") else x
+}
+
+fields_aea <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "aea", aea, lab("RCT ID"), "RCT ID", "id", "character", NA,
+  "aea", aea, lab("Title", TRUE), "Title", "title", "character", NA,
+  "aea", aea, lab("Initial registration date"), "Initial registration date", "date_registered", "character", "when the registration was submitted",
+  "aea", aea, lab("First published"), "First published", "date_first_posted", "character", NA,
+  "aea", aea, lab("Start date"), "Start date", "date_start", "character", "the start of the trial",
+  "aea", aea, lab("End date"), "End date", "date_completion", "character", NA,
+  "aea", aea, lab("Intervention Start Date"), "Intervention Start Date", "date_intervention_start", "character", NA,
+  "aea", aea, lab("Status"), "Status", "status", "character", NA,
+  "aea", aea, lab("Country"), "Country", "countries", "character", NA,
+  "aea", aea, lab("Keywords"), "Keywords", "conditions", "character", "the topic",
+  "aea", aea, lab("Secondary IDs"), "Secondary IDs", "secondary_ids", "character", NA,
+  "aea", aea, lab("Abstract", TRUE), "Abstract", "description", "character", NA,
+  "aea", aea, lab("Intervention(s)"), "Intervention(s)", "interventions", "character", NA,
+  "aea", aea, lab("Primary Outcomes (end points)"), "Primary Outcomes (end points)", "primary_outcomes", "character", NA,
+  "aea", aea, lab("Primary Outcomes (explanation)"), "Primary Outcomes (explanation)", "primary_outcomes_description", "character", NA,
+  "aea", aea, lab("Secondary Outcomes (end points)"), "Secondary Outcomes (end points)", "secondary_outcomes", "character", NA,
+  "aea", aea, lab("Experimental Design"), "Experimental Design", "study_design_overview", "character", NA,
+  "aea", aea, lab("Randomization Method"), "Randomization Method", "randomization", "character", NA,
+  "aea", aea, lab("Randomization Unit"), "Randomization Unit", "randomization_unit", "character", NA,
+  "aea", aea, lab("Was the treatment clustered?"), "Was the treatment clustered?", "clustered", "character", NA,
+  "aea", aea, lab("Sample size: planned number of observations"), "Sample size: planned number of observations", "sample_size", "integer", "the planned number",
+  "aea", aea, lab("Sample size (or number of clusters) by treatment arms"), "Sample size by treatment arms", "sample_size_arms", "character", NA,
+  "aea", aea, "//div[@class='field-label'][starts-with(normalize-space(), 'Minimum detectable effect size')]/following-sibling::div[@class='field'][1]", "Minimum detectable effect size for main outcomes", "power_analysis", "character", NA,
+  "aea", aea, lab("Final Sample Size: Total Number of Observations"), "Final Sample Size: Total Number of Observations", "sample_size_actual", "integer", NA,
+  "aea", aea, lab("IRB Name"), "IRB Name", "ethics_approval", "character", "each IRB",
+  "aea", aea, "//div[@id='analysis_plan']/div[@class='accordion-inner']", "Analysis Plan", "statistical_tests", "character", "the pre-analysis plan's documents, when they are public",
+  "aea", aea, lab("Is public data available?"), "Is public data available?", "data_sharing", "character", NA,
+  "aea", aea, lab("Public Data URL"), "Public Data URL", "data_sharing_description", "character", NA,
+  "aea", aea, "//h3[normalize-space()='Primary Investigator']/following::div[@class='field'][position() <= 2]", "Primary Investigator (name, affiliation)", "contact", "character", "the registry shows no e-mail address"
+)
+fields <- rbind(fields, fields_aea)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))

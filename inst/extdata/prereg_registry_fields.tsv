@@ -213,3 +213,32 @@ ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.
 ctis	CTIS public API (2023-)	documents[].title	Documents	documents	character	such as the protocol
 ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.sponsors[].scientificContacts[].functionalName	Scientific contact	contact	character	name and, when public, e-mail address
 ctis	CTIS public API (2023-)		(no item)	statistical_tests	character	no item; may be in the protocol
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='RCT ID']/following-sibling::div[@class='field'][1]	RCT ID	id	character	
+aea	AEA RCT Registry trial page (2013-)	(//div[@class='field-label'][normalize-space()='Title']/following-sibling::div[@class='field'][1])[1]	Title	title	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Initial registration date']/following-sibling::div[@class='field'][1]	Initial registration date	date_registered	character	when the registration was submitted
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='First published']/following-sibling::div[@class='field'][1]	First published	date_first_posted	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Start date']/following-sibling::div[@class='field'][1]	Start date	date_start	character	the start of the trial
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='End date']/following-sibling::div[@class='field'][1]	End date	date_completion	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Intervention Start Date']/following-sibling::div[@class='field'][1]	Intervention Start Date	date_intervention_start	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Status']/following-sibling::div[@class='field'][1]	Status	status	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Country']/following-sibling::div[@class='field'][1]	Country	countries	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Keywords']/following-sibling::div[@class='field'][1]	Keywords	conditions	character	the topic
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Secondary IDs']/following-sibling::div[@class='field'][1]	Secondary IDs	secondary_ids	character	
+aea	AEA RCT Registry trial page (2013-)	(//div[@class='field-label'][normalize-space()='Abstract']/following-sibling::div[@class='field'][1])[1]	Abstract	description	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Intervention(s)']/following-sibling::div[@class='field'][1]	Intervention(s)	interventions	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Primary Outcomes (end points)']/following-sibling::div[@class='field'][1]	Primary Outcomes (end points)	primary_outcomes	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Primary Outcomes (explanation)']/following-sibling::div[@class='field'][1]	Primary Outcomes (explanation)	primary_outcomes_description	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Secondary Outcomes (end points)']/following-sibling::div[@class='field'][1]	Secondary Outcomes (end points)	secondary_outcomes	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Experimental Design']/following-sibling::div[@class='field'][1]	Experimental Design	study_design_overview	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Randomization Method']/following-sibling::div[@class='field'][1]	Randomization Method	randomization	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Randomization Unit']/following-sibling::div[@class='field'][1]	Randomization Unit	randomization_unit	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Was the treatment clustered?']/following-sibling::div[@class='field'][1]	Was the treatment clustered?	clustered	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Sample size: planned number of observations']/following-sibling::div[@class='field'][1]	Sample size: planned number of observations	sample_size	integer	the planned number
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Sample size (or number of clusters) by treatment arms']/following-sibling::div[@class='field'][1]	Sample size by treatment arms	sample_size_arms	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][starts-with(normalize-space(), 'Minimum detectable effect size')]/following-sibling::div[@class='field'][1]	Minimum detectable effect size for main outcomes	power_analysis	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Final Sample Size: Total Number of Observations']/following-sibling::div[@class='field'][1]	Final Sample Size: Total Number of Observations	sample_size_actual	integer	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='IRB Name']/following-sibling::div[@class='field'][1]	IRB Name	ethics_approval	character	each IRB
+aea	AEA RCT Registry trial page (2013-)	//div[@id='analysis_plan']/div[@class='accordion-inner']	Analysis Plan	statistical_tests	character	the pre-analysis plan's documents, when they are public
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Is public data available?']/following-sibling::div[@class='field'][1]	Is public data available?	data_sharing	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Public Data URL']/following-sibling::div[@class='field'][1]	Public Data URL	data_sharing_description	character	
+aea	AEA RCT Registry trial page (2013-)	//h3[normalize-space()='Primary Investigator']/following::div[@class='field'][position() <= 2]	Primary Investigator (name, affiliation)	contact	character	the registry shows no e-mail address

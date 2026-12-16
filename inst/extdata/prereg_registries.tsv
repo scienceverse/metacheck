@@ -28,13 +28,13 @@ hkuctr	HKU Clinical Trials Registry (HKUCTR)	HKUCTR-(\d{3,5})	HKUCTR-\1		HKUCTR-
 eupas	EU PAS Register (HMA-EMA Catalogue of real-world data studies)	EUPAS(\d{3,6})	EUPAS\1		EUPAS12345		none	clinical	number	
 utn	WHO Universal Trial Number	U(\d{4}-\d{4}-\d{4})	U\1		U1111-1234-5678		none	clinical	number	
 prospero	PROSPERO	CRD\s?(4\d{10,13})	CRD\1		CRD42020123456	https://www.crd.york.ac.uk/PROSPERO/view/{id}	prospero	systematic review	number	
-inplasy	INPLASY	INPLASY\s?(\d{9,10})	INPLASY\1		INPLASY202050001		none	systematic review	number	
+inplasy	INPLASY	INPLASY\s?(\d{9,10})	INPLASY\1		INPLASY202050001		inplasy	systematic review	number	
 researchregistry	Research Registry	(researchregistry|reviewregistry)(\d{1,5})	\1\2		researchregistry1234		none	clinical	number	
-aea	AEA RCT Registry	AEARCTR-(\d{7})	AEARCTR-\1		AEARCTR-0001234	https://www.socialscienceregistry.org/trials/{num}	none	social science	number	
+aea	AEA RCT Registry	AEARCTR-(\d{7})	AEARCTR-\1		AEARCTR-0001234	https://www.socialscienceregistry.org/trials/{num}	aea	social science	number	
 egap	EGAP Registry	(20\d{6}[A-Z]{2})	\1	EGAP	20150708AA		none	social science	number	
 ridie	Registry for International Development Impact Evaluations (RIDIE)	RIDIE-STUDY-ID-([0-9a-f]{12,14})	RIDIE-STUDY-ID-\1		RIDIE-STUDY-ID-5a1b2c3d4e5f6		none	social science	number	
-pcte	PreclinicalTrials.eu	PCTE(\d{7})	PCTE\1		PCTE0000405		none	animal research	number	
-asr	Animal Study Registry	10\.17590/asr\.(\d{7})	10.17590/asr.\1		10.17590/asr.0000123	https://doi.org/{id}	none	animal research	number	
+pcte	PreclinicalTrials.eu	PCTE(\d{7})	PCTE\1		PCTE0000405		pcte	animal research	number	
+asr	Animal Study Registry	10\.17590/asr\.(\d{7})	10.17590/asr.\1		10.17590/asr.0000123	https://doi.org/{id}	asr	animal research	number	
 anzctr_search	Australian New Zealand Clinical Trials Registry (ANZCTR)	(?i:anzctr\.org\.au/\S*?searchTxt=(\d{14}))	ACTRN\1		http://www.anzctr.org.au/TrialSearch.aspx?searchTxt=12618000609257&isBasic=True	https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN={digits}	ictrp	clinical	link	
 anzctr_record	Australian New Zealand Clinical Trials Registry (ANZCTR)	(?i:anzctr\.org\.au/\S*?[?&]id=(\d+))	ANZCTR record \1		https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?id=336603	{match}	none	clinical	link	
 chictr_record	Chinese Clinical Trial Registry (ChiCTR)	(?i:chictr\.org\.cn/showproj(?:en)?\.(?:aspx|html)\?proj=(\d+))	ChiCTR record \1		http://www.chictr.org.cn/showproj.aspx?proj=40996	{match}	none	clinical	link	

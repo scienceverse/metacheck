@@ -102,19 +102,19 @@ reg <- tibble::tribble(
   "prospero", "PROSPERO", "CRD\\s?(4\\d{10,13})", "CRD\\1", NA, "CRD42020123456",
     "https://www.crd.york.ac.uk/PROSPERO/view/{id}", "prospero", "systematic review",
   "inplasy", "INPLASY", "INPLASY\\s?(\\d{9,10})", "INPLASY\\1", NA, "INPLASY202050001",
-    NA, "none", "systematic review",
+    NA, "inplasy", "systematic review",
   "researchregistry", "Research Registry", "(researchregistry|reviewregistry)(\\d{1,5})", "\\1\\2", NA, "researchregistry1234",
     NA, "none", "clinical",
   "aea", "AEA RCT Registry", "AEARCTR-(\\d{7})", "AEARCTR-\\1", NA, "AEARCTR-0001234",
-    "https://www.socialscienceregistry.org/trials/{num}", "none", "social science",
+    "https://www.socialscienceregistry.org/trials/{num}", "aea", "social science",
   "egap", "EGAP Registry", "(20\\d{6}[A-Z]{2})", "\\1", "EGAP", "20150708AA",
     NA, "none", "social science",
   "ridie", "Registry for International Development Impact Evaluations (RIDIE)", "RIDIE-STUDY-ID-([0-9a-f]{12,14})", "RIDIE-STUDY-ID-\\1", NA,
     "RIDIE-STUDY-ID-5a1b2c3d4e5f6", NA, "none", "social science",
   "pcte", "PreclinicalTrials.eu", "PCTE(\\d{7})", "PCTE\\1", NA, "PCTE0000405",
-    NA, "none", "animal research",
+    NA, "pcte", "animal research",
   "asr", "Animal Study Registry", "10\\.17590/asr\\.(\\d{7})", "10.17590/asr.\\1", NA, "10.17590/asr.0000123",
-    "https://doi.org/{id}", "none", "animal research"
+    "https://doi.org/{id}", "asr", "animal research"
 )
 
 reg$kind <- "number"
