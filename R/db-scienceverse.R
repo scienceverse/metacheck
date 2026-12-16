@@ -145,7 +145,7 @@ scienceverse_search <- function(q, what = c("variables", "scales", "studies",
 #' the main ones are studies, authors, files, variables, scales,
 #' scale_items, code_files, works and study_references.
 #'
-#' Each filter is a column name and a value: `study_id = "researchbox-3048"`
+#' Each filter is a column name and a value: `study_id = "psyarxiv-egra2_v3"`
 #' keeps the rows with that value. A name can end in an operation:
 #' `n__gt = 100` (greater than), `__gte`, `__lt`, `__lte`, `__not`,
 #' `__contains`, `__startswith`, `__isnull = 1`, or `__in =
@@ -164,7 +164,7 @@ scienceverse_search <- function(q, what = c("variables", "scales", "studies",
 #'
 #' @examples
 #' \donttest{
-#' scienceverse_table("scales", study_id = "researchbox-3048")
+#' scienceverse_table("scales", study_id = "psyarxiv-egra2_v3")
 #' }
 scienceverse_table <- function(table, ..., search = NULL, max_rows = 10000) {
   if (!is.character(table) || length(table) != 1 ||
@@ -173,7 +173,7 @@ scienceverse_table <- function(table, ..., search = NULL, max_rows = 10000) {
   }
   filters <- list(...)
   if (length(filters) && (is.null(names(filters)) || any(names(filters) == ""))) {
-    stop("every filter needs a column name, such as study_id = \"researchbox-3048\"",
+    stop("every filter needs a column name, such as study_id = \"psyarxiv-egra2_v3\"",
          call. = FALSE)
   }
   filters <- lapply(filters, \(x) paste(x, collapse = ","))
@@ -221,7 +221,7 @@ scienceverse_table <- function(table, ..., search = NULL, max_rows = 10000) {
 #'
 #' @param sql the query
 #' @param params a named list of values for parameters in the query, such
-#'   as `list(study = "researchbox-3048")` for `:study`
+#'   as `list(study = "psyarxiv-egra2_v3")` for `:study`
 #'
 #' @returns a data frame
 #' @export
@@ -231,7 +231,7 @@ scienceverse_table <- function(table, ..., search = NULL, max_rows = 10000) {
 #' \donttest{
 #' scienceverse_sql("select source, count(*) as n from studies group by source")
 #' scienceverse_sql("select name, n_items, alpha from scales where study_id = :study",
-#'                  params = list(study = "researchbox-3048"))
+#'                  params = list(study = "psyarxiv-egra2_v3"))
 #' }
 scienceverse_sql <- function(sql, params = list()) {
   if (!is.character(sql) || length(sql) != 1 || is.na(sql)) {
@@ -239,7 +239,7 @@ scienceverse_sql <- function(sql, params = list()) {
   }
   if (!is.list(params) || (length(params) &&
       (is.null(names(params)) || any(names(params) == "")))) {
-    stop("params must be a named list, such as list(study = \"researchbox-3048\")",
+    stop("params must be a named list, such as list(study = \"psyarxiv-egra2_v3\")",
          call. = FALSE)
   }
   page <- .scienceverse_get("scienceverse/-/query.json", c(list(sql = sql), params))

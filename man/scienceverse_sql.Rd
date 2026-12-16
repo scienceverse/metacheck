@@ -10,7 +10,7 @@ scienceverse_sql(sql, params = list())
 \item{sql}{the query}
 
 \item{params}{a named list of values for parameters in the query, such
-as \code{list(study = "researchbox-3048")} for \verb{:study}}
+as \code{list(study = "psyarxiv-egra2_v3")} for \verb{:study}}
 }
 \value{
 a data frame
@@ -29,7 +29,7 @@ scales_fts, works_fts and code_texts_fts (SQLite FTS5).
 \donttest{
 scienceverse_sql("select source, count(*) as n from studies group by source")
 scienceverse_sql("select name, n_items, alpha from scales where study_id = :study",
-                 params = list(study = "researchbox-3048"))
+                 params = list(study = "psyarxiv-egra2_v3"))
 }
 }
 \seealso{
