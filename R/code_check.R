@@ -798,7 +798,11 @@ code_lang <- function(file_name) {
   # earned a 406 answer (verified 2026-10-13). See .zip_local_source().
   # Only rows with a file_url here; a zip of the user's own is unpacked above.
   local_src <- .zip_local_source(all_files)
-  is_zip <- grepl("\\.zip$", all_files$file_name, ignore.case = TRUE) & has_url
+  # A zip repo_check did not open because a sample of its group was
+  # (`similar_to`, #864) holds no code: the sample is only trusted when its
+  # zips held no code file and no zip (.zip_sample_similar()).
+  similar <- !is.na(all_files$similar_to %||% rep(NA_character_, nrow(all_files)))
+  is_zip <- grepl("\\.zip$", all_files$file_name, ignore.case = TRUE) & has_url & !similar
   if (!any(is_zip)) return(all_files)
 
   req <- list()

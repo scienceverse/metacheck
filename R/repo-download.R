@@ -1734,8 +1734,9 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   if (is.null(listing) || !nrow(listing)) return(logical(0))
   name <- as.character(listing$file_name %||% basename(listing$file_path))
   path <- as.character(listing$file_path %||% name)
+  similar <- as.character(listing$similar_to %||% rep(NA_character_, nrow(listing)))
   key <- digest::digest(list(name, path, as.character(listing$repo_url),
-                             as.character(listing$file_url), .download_for_run()),
+                             as.character(listing$file_url), .download_for_run(), similar),
                         algo = "sha1")
   if (!is.null(.budget_counted_memo[[key]])) return(.budget_counted_memo[[key]])
   type <- data_classify_files(name, path, group = listing$repo_url)
@@ -1745,6 +1746,13 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     (type %in% "documentation" & .data_doc_role(name) %in% c("codebook", "readme")) |
     grepl("[.](txt|iqdat|html?)$", name, ignore.case = TRUE) |
     .is_readable_archive(name)
+  # A file taken to be like a sampled one (`similar_to`, #864) is not
+  # downloaded, so it does not count: in 9msby_v3 the 714 zips repo_check
+  # did not open (recordings, which no check reads; without sampling their
+  # files are in the listing in their place) took the room of two tables of
+  # 41 and 65 MB. A zip data_check downloads after all, when its own sample
+  # disagrees, comes from what is left.
+  counted <- counted & is.na(similar)
   if (.download_for_run()) counted <- counted | .run_download_want(listing)
   counted <- unname(counted & !.in_renv_folder(listing))
   .budget_counted_memo[[key]] <- counted
