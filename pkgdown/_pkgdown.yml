@@ -226,6 +226,7 @@ reference:
   - '`ctgov_info`'
   - '`prospero_info`'
   - '`isrctn_info`'
+  - '`ctis_info`'
   - '`euctr_info`'
   - '`drks_info`'
   - '`rbox_links`'

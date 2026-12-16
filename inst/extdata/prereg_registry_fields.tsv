@@ -186,3 +186,30 @@ euctr	EudraCT protocol, full text download (2004-2023)	N. Ethics Committee Opini
 euctr	EudraCT protocol, full text download (2004-2023)	B.5.6 E-mail	B.5 Contact point designated by the sponsor	contact	character	organisation, contact point and e-mail address
 euctr	EudraCT protocol, full text download (2004-2023)		(no item)	date_start	character	no item; the register gives the dates of the authorities' decisions, not the start of the trial
 euctr	EudraCT protocol, full text download (2004-2023)		(no item)	statistical_tests	character	no item
+ctis	CTIS public API (2023-)	ctNumber	EU CT number	id	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.clinicalTrialIdentifiers.fullTitle	Full title	title	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.clinicalTrialIdentifiers.publicTitle	Public title	public_title	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.clinicalTrialIdentifiers.shortTitle	Short title / acronym	acronym	character	
+ctis	CTIS public API (2023-)	authorizedApplication.eudraCt.eudraCtCode	EudraCT number	eudract_number	character	for a trial moved from EudraCT
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.clinicalTrialIdentifiers.secondaryIdentifyingNumbers.nctNumber.number	NCT number	secondary_ids	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.sponsors[].organisation.name	Sponsor	sponsor	character	
+ctis	CTIS public API (2023-)	authorizedApplication.applicationInfo[].submissionDate	Submission date (initial application)	date_registered	character	the first submission; for a trial moved from EudraCT, the date of the move
+ctis	CTIS public API (2023-)	startDateEU	Start of the trial in the EU/EEA	date_start	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.trialDuration.estimatedRecruitmentStartDate	Estimated recruitment start date	date_start_planned	character	
+ctis	CTIS public API (2023-)	endDateEU	End of the trial in the EU/EEA	date_completion	character	
+ctis	CTIS public API (2023-)	decisionDate	Decision date	date_authorised	character	
+ctis	CTIS public API (2023-)	ctStatus	Overall trial status	status	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.medicalCondition.partIMedicalConditions[].medicalCondition	Medical condition(s)	conditions	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.trialObjective.mainObjective	Main objective	research_questions	character	not public for a phase I trial until 30 months after its end
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.trialObjective.secondaryObjectives[].secondaryObjective	Secondary objectives	research_questions_secondary	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.eligibilityCriteria.principalInclusionCriteria[].principalInclusionCriteria	Principal inclusion criteria	eligibility_inclusion	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.eligibilityCriteria.principalExclusionCriteria[].principalExclusionCriteria	Principal exclusion criteria	eligibility_exclusion	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.endPoint.primaryEndPoints[].endPoint	Primary end points	primary_outcomes	character	not public for a phase I trial until 30 months after its end
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.endPoint.secondaryEndPoints[].endPoint	Secondary end points	secondary_outcomes	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.trialCategory.justificationForTrialCategory	Trial category (justification)	study_design_overview	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.products[].productName	Investigational medicinal products	interventions	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartsII[].recruitmentSubjectCount	Number of subjects (per member state)	sample_size	integer	the sum over the member states
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.individualParticipantData.planDescription	Plan to share individual participant data	data_sharing_description	character	
+ctis	CTIS public API (2023-)	documents[].title	Documents	documents	character	such as the protocol
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.sponsors[].scientificContacts[].functionalName	Scientific contact	contact	character	name and, when public, e-mail address
+ctis	CTIS public API (2023-)		(no item)	statistical_tests	character	no item; may be in the protocol

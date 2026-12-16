@@ -281,6 +281,49 @@ fields_euctr <- tibble::tribble(
 )
 fields <- rbind(fields, fields_euctr)
 
+# CTIS, the EU's Clinical Trials Information System (trials under the
+# Clinical Trials Regulation, from 2023): its public API
+# (https://euclinicaltrials.eu/ctis-public-api/retrieve/{EU CT number}), one
+# request per trial. A path is a path in the JSON, as for ClinicalTrials.gov.
+# For a trial moved from EudraCT ("transitioned"), the first submission to
+# CTIS is the date of the move, not of the registration. CTIS publishes the
+# objectives and end points of a phase I trial only 30 months after it ends.
+ctis <- "CTIS public API (2023-)"
+p1 <- "authorizedApplication.authorizedPartI."
+ti <- paste0(p1, "trialDetails.trialInformation.")
+
+fields_ctis <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "ctis", ctis, "ctNumber", "EU CT number", "id", "character", NA,
+  "ctis", ctis, paste0(p1, "trialDetails.clinicalTrialIdentifiers.fullTitle"), "Full title", "title", "character", NA,
+  "ctis", ctis, paste0(p1, "trialDetails.clinicalTrialIdentifiers.publicTitle"), "Public title", "public_title", "character", NA,
+  "ctis", ctis, paste0(p1, "trialDetails.clinicalTrialIdentifiers.shortTitle"), "Short title / acronym", "acronym", "character", NA,
+  "ctis", ctis, "authorizedApplication.eudraCt.eudraCtCode", "EudraCT number", "eudract_number", "character", "for a trial moved from EudraCT",
+  "ctis", ctis, paste0(p1, "trialDetails.clinicalTrialIdentifiers.secondaryIdentifyingNumbers.nctNumber.number"), "NCT number", "secondary_ids", "character", NA,
+  "ctis", ctis, paste0(p1, "sponsors[].organisation.name"), "Sponsor", "sponsor", "character", NA,
+  "ctis", ctis, "authorizedApplication.applicationInfo[].submissionDate", "Submission date (initial application)", "date_registered", "character", "the first submission; for a trial moved from EudraCT, the date of the move",
+  "ctis", ctis, "startDateEU", "Start of the trial in the EU/EEA", "date_start", "character", NA,
+  "ctis", ctis, paste0(ti, "trialDuration.estimatedRecruitmentStartDate"), "Estimated recruitment start date", "date_start_planned", "character", NA,
+  "ctis", ctis, "endDateEU", "End of the trial in the EU/EEA", "date_completion", "character", NA,
+  "ctis", ctis, "decisionDate", "Decision date", "date_authorised", "character", NA,
+  "ctis", ctis, "ctStatus", "Overall trial status", "status", "character", NA,
+  "ctis", ctis, paste0(ti, "medicalCondition.partIMedicalConditions[].medicalCondition"), "Medical condition(s)", "conditions", "character", NA,
+  "ctis", ctis, paste0(ti, "trialObjective.mainObjective"), "Main objective", "research_questions", "character", "not public for a phase I trial until 30 months after its end",
+  "ctis", ctis, paste0(ti, "trialObjective.secondaryObjectives[].secondaryObjective"), "Secondary objectives", "research_questions_secondary", "character", NA,
+  "ctis", ctis, paste0(ti, "eligibilityCriteria.principalInclusionCriteria[].principalInclusionCriteria"), "Principal inclusion criteria", "eligibility_inclusion", "character", NA,
+  "ctis", ctis, paste0(ti, "eligibilityCriteria.principalExclusionCriteria[].principalExclusionCriteria"), "Principal exclusion criteria", "eligibility_exclusion", "character", NA,
+  "ctis", ctis, paste0(ti, "endPoint.primaryEndPoints[].endPoint"), "Primary end points", "primary_outcomes", "character", "not public for a phase I trial until 30 months after its end",
+  "ctis", ctis, paste0(ti, "endPoint.secondaryEndPoints[].endPoint"), "Secondary end points", "secondary_outcomes", "character", NA,
+  "ctis", ctis, paste0(ti, "trialCategory.justificationForTrialCategory"), "Trial category (justification)", "study_design_overview", "character", NA,
+  "ctis", ctis, paste0(p1, "products[].productName"), "Investigational medicinal products", "interventions", "character", NA,
+  "ctis", ctis, "authorizedApplication.authorizedPartsII[].recruitmentSubjectCount", "Number of subjects (per member state)", "sample_size", "integer", "the sum over the member states",
+  "ctis", ctis, paste0(ti, "individualParticipantData.planDescription"), "Plan to share individual participant data", "data_sharing_description", "character", NA,
+  "ctis", ctis, "documents[].title", "Documents", "documents", "character", "such as the protocol",
+  "ctis", ctis, paste0(p1, "sponsors[].scientificContacts[].functionalName"), "Scientific contact", "contact", "character", "name and, when public, e-mail address",
+  "ctis", ctis, NA, "(no item)", "statistical_tests", "character", "no item; may be in the protocol"
+)
+fields <- rbind(fields, fields_ctis)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))
