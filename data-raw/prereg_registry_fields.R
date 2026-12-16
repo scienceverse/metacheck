@@ -134,7 +134,7 @@ fields_prospero <- tibble::tribble(
 fields <- rbind(fields, fields_prospero)
 
 # ISRCTN: the API's "default" XML (https://www.isrctn.com/api/), one request
-# for up to 20 trials. A path is an XPath from a trial's fullTrial element,
+# for up to 40 trials. A path is an XPath from a trial's fullTrial element,
 # without namespaces; "a | b" reads both (the structured outcomes and design
 # of the registration form of November 2025, and the free text before it).
 # ISRCTN keeps a record's history in its text ("Current primary outcome
@@ -172,15 +172,14 @@ fields_isrctn <- tibble::tribble(
   "isrctn", isrctn, "trial/participants/inclusion", "Participant inclusion criteria", "eligibility_inclusion", "character", NA,
   "isrctn", isrctn, "trial/participants/exclusion", "Participant exclusion criteria", "eligibility_exclusion", "character", NA,
   "isrctn", isrctn, "trial/participants/gender", "Sex", "eligibility_sex", "character", NA,
-  "isrctn", isrctn, "trial/participants/lowerAgeLimit", "Lower age limit", "eligibility_minimum_age", "character", NA,
-  "isrctn", isrctn, "trial/participants/upperAgeLimit", "Upper age limit", "eligibility_maximum_age", "character", NA,
+  "isrctn", isrctn, "trial/participants/ageRange", "Age group", "eligibility_age", "character", NA,
   "isrctn", isrctn, "trial/participants/targetEnrolment", "Target number of participants", "sample_size", "integer", "the planned number",
   "isrctn", isrctn, "trial/participants/totalFinalEnrolment", "Total final enrolment", "sample_size_actual", "integer", NA,
   "isrctn", isrctn, "trial/trialDescription/ethicsApproval | trial/trialDescription/ethicsCommittees/ethicsCommittee/committeeName", "Ethics approval", "ethics_approval", "character", "free text before 2022-23, the committees after",
   "isrctn", isrctn, "trial/miscellaneous/ipdSharingPlan", "IPD sharing plan", "data_sharing", "character", NA,
   "isrctn", isrctn, "trial/results/ipdSharingStatement", "IPD sharing statement", "data_sharing_description", "character", NA,
   "isrctn", isrctn, "trial/attachedFiles/attachedFile/name", "Attached files", "documents", "character", "such as the protocol",
-  "isrctn", isrctn, "contact", "Contact", "contact", "character", "name, type and e-mail address of each contact",
+  "isrctn", isrctn, "contact", "Contact", "contact", "character", "name, role and e-mail address of each public contact",
   "isrctn", isrctn, NA, "(no item)", "statistical_tests", "character", "no item; may be in an attached protocol"
 )
 fields <- rbind(fields, fields_isrctn)

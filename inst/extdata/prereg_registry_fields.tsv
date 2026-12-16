@@ -108,13 +108,12 @@ isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/secondaryOutcom
 isrctn	ISRCTN API, default format (2022-)	trial/participants/inclusion	Participant inclusion criteria	eligibility_inclusion	character	
 isrctn	ISRCTN API, default format (2022-)	trial/participants/exclusion	Participant exclusion criteria	eligibility_exclusion	character	
 isrctn	ISRCTN API, default format (2022-)	trial/participants/gender	Sex	eligibility_sex	character	
-isrctn	ISRCTN API, default format (2022-)	trial/participants/lowerAgeLimit	Lower age limit	eligibility_minimum_age	character	
-isrctn	ISRCTN API, default format (2022-)	trial/participants/upperAgeLimit	Upper age limit	eligibility_maximum_age	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/ageRange	Age group	eligibility_age	character	
 isrctn	ISRCTN API, default format (2022-)	trial/participants/targetEnrolment	Target number of participants	sample_size	integer	the planned number
 isrctn	ISRCTN API, default format (2022-)	trial/participants/totalFinalEnrolment	Total final enrolment	sample_size_actual	integer	
 isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/ethicsApproval | trial/trialDescription/ethicsCommittees/ethicsCommittee/committeeName	Ethics approval	ethics_approval	character	free text before 2022-23, the committees after
 isrctn	ISRCTN API, default format (2022-)	trial/miscellaneous/ipdSharingPlan	IPD sharing plan	data_sharing	character	
 isrctn	ISRCTN API, default format (2022-)	trial/results/ipdSharingStatement	IPD sharing statement	data_sharing_description	character	
 isrctn	ISRCTN API, default format (2022-)	trial/attachedFiles/attachedFile/name	Attached files	documents	character	such as the protocol
-isrctn	ISRCTN API, default format (2022-)	contact	Contact	contact	character	name, type and e-mail address of each contact
+isrctn	ISRCTN API, default format (2022-)	contact	Contact	contact	character	name, role and e-mail address of each public contact
 isrctn	ISRCTN API, default format (2022-)		(no item)	statistical_tests	character	no item; may be in an attached protocol
