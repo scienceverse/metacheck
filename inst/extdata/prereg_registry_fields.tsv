@@ -284,3 +284,31 @@ asr	DataCite metadata of Animal Study Registry DOIs	creators[].familyName	Creato
 asr	DataCite metadata of Animal Study Registry DOIs	dates[].date	Created	date_registered	character	the date the DOI's record was created
 asr	DataCite metadata of Animal Study Registry DOIs		(no item)	primary_outcomes	character	in the registration's PDF, not in the metadata
 asr	DataCite metadata of Animal Study Registry DOIs		(no item)	date_start	character	in the registration's PDF, not in the metadata
+inplasy	INPLASY protocol PDF (2020-)	title	Title	title	character	the record page's heading
+inplasy	INPLASY protocol PDF (2020-)	Received	Received	date_registered	character	the date the protocol was submitted
+inplasy	INPLASY protocol PDF (2020-)	Published	Published	date_first_posted	character	
+inplasy	INPLASY protocol PDF (2020-)	Review question / Objective	Review question / Objective	research_questions	character	
+inplasy	INPLASY protocol PDF (2020-)	Rationale	Rationale	rationale	character	
+inplasy	INPLASY protocol PDF (2020-)	Condition being studied	Condition being studied	conditions	character	
+inplasy	INPLASY protocol PDF (2020-)	Participant or population	Participant or population	eligibility_population	character	
+inplasy	INPLASY protocol PDF (2020-)	Intervention	Intervention	interventions	character	
+inplasy	INPLASY protocol PDF (2020-)	Comparator	Comparator	comparators	character	
+inplasy	INPLASY protocol PDF (2020-)	Study designs to be included	Study designs to be included	study_type	character	
+inplasy	INPLASY protocol PDF (2020-)	Eligibility criteria	Eligibility criteria	eligibility_criteria	character	
+inplasy	INPLASY protocol PDF (2020-)	Information sources | Search strategy	Information sources	searches	character	
+inplasy	INPLASY protocol PDF (2020-)	Main outcome(s)	Main outcome(s)	primary_outcomes	character	
+inplasy	INPLASY protocol PDF (2020-)	Additional outcome(s)	Additional outcome(s)	secondary_outcomes	character	
+inplasy	INPLASY protocol PDF (2020-)	Data management	Data management	data_management	character	
+inplasy	INPLASY protocol PDF (2020-)	Quality assessment / Risk of bias analysis	Quality assessment / Risk of bias analysis	risk_of_bias	character	
+inplasy	INPLASY protocol PDF (2020-)	Strategy of data synthesis	Strategy of data synthesis	statistical_tests	character	
+inplasy	INPLASY protocol PDF (2020-)	Subgroup analysis	Subgroup analysis	subgroup_analyses	character	
+inplasy	INPLASY protocol PDF (2020-)	Sensitivity analysis | Sensibility analysis	Sensitivity analysis	sensitivity_analyses	character	
+inplasy	INPLASY protocol PDF (2020-)	Language restriction | Language	Language restriction	language_restriction	character	
+inplasy	INPLASY protocol PDF (2020-)	Country(ies) involved	Country(ies) involved	countries	character	
+inplasy	INPLASY protocol PDF (2020-)	Keywords	Keywords	keywords	character	
+inplasy	INPLASY protocol PDF (2020-)	Dissemination plans	Dissemination plans	dissemination	character	
+inplasy	INPLASY protocol PDF (2020-)	Review Stage at time of this submission	Review Stage at time of this submission	review_stage	character	
+inplasy	INPLASY protocol PDF (2020-)	Support	Support	funding	character	
+inplasy	INPLASY protocol PDF (2020-)	Conflicts of interest | Con icts of interest	Conflicts of interest	conflicts_of_interest	character	
+inplasy	INPLASY protocol PDF (2020-)	Corresponding author	Corresponding author	contact	character	name and e-mail address
+inplasy	INPLASY protocol PDF (2020-)		(no item)	date_start	character	no item; review_stage says how far the review was

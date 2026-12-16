@@ -434,6 +434,45 @@ fields_asr <- tibble::tribble(
 )
 fields <- rbind(fields, fields_asr)
 
+# INPLASY: the protocol's PDF, linked from the record's page
+# (https://inplasy.com/inplasy-{year}-{month}-{number}/). A path is the
+# label of a section of the protocol ("Main outcome(s)"); the text is read
+# with pdftools.
+inplasy <- "INPLASY protocol PDF (2020-)"
+
+fields_inplasy <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "inplasy", inplasy, "title", "Title", "title", "character", "the record page's heading",
+  "inplasy", inplasy, "Received", "Received", "date_registered", "character", "the date the protocol was submitted",
+  "inplasy", inplasy, "Published", "Published", "date_first_posted", "character", NA,
+  "inplasy", inplasy, "Review question / Objective", "Review question / Objective", "research_questions", "character", NA,
+  "inplasy", inplasy, "Rationale", "Rationale", "rationale", "character", NA,
+  "inplasy", inplasy, "Condition being studied", "Condition being studied", "conditions", "character", NA,
+  "inplasy", inplasy, "Participant or population", "Participant or population", "eligibility_population", "character", NA,
+  "inplasy", inplasy, "Intervention", "Intervention", "interventions", "character", NA,
+  "inplasy", inplasy, "Comparator", "Comparator", "comparators", "character", NA,
+  "inplasy", inplasy, "Study designs to be included", "Study designs to be included", "study_type", "character", NA,
+  "inplasy", inplasy, "Eligibility criteria", "Eligibility criteria", "eligibility_criteria", "character", NA,
+  "inplasy", inplasy, "Information sources | Search strategy", "Information sources", "searches", "character", NA,
+  "inplasy", inplasy, "Main outcome(s)", "Main outcome(s)", "primary_outcomes", "character", NA,
+  "inplasy", inplasy, "Additional outcome(s)", "Additional outcome(s)", "secondary_outcomes", "character", NA,
+  "inplasy", inplasy, "Data management", "Data management", "data_management", "character", NA,
+  "inplasy", inplasy, "Quality assessment / Risk of bias analysis", "Quality assessment / Risk of bias analysis", "risk_of_bias", "character", NA,
+  "inplasy", inplasy, "Strategy of data synthesis", "Strategy of data synthesis", "statistical_tests", "character", NA,
+  "inplasy", inplasy, "Subgroup analysis", "Subgroup analysis", "subgroup_analyses", "character", NA,
+  "inplasy", inplasy, "Sensitivity analysis | Sensibility analysis", "Sensitivity analysis", "sensitivity_analyses", "character", NA,
+  "inplasy", inplasy, "Language restriction | Language", "Language restriction", "language_restriction", "character", NA,
+  "inplasy", inplasy, "Country(ies) involved", "Country(ies) involved", "countries", "character", NA,
+  "inplasy", inplasy, "Keywords", "Keywords", "keywords", "character", NA,
+  "inplasy", inplasy, "Dissemination plans", "Dissemination plans", "dissemination", "character", NA,
+  "inplasy", inplasy, "Review Stage at time of this submission", "Review Stage at time of this submission", "review_stage", "character", NA,
+  "inplasy", inplasy, "Support", "Support", "funding", "character", NA,
+  "inplasy", inplasy, "Conflicts of interest | Con icts of interest", "Conflicts of interest", "conflicts_of_interest", "character", NA,
+  "inplasy", inplasy, "Corresponding author", "Corresponding author", "contact", "character", "name and e-mail address",
+  "inplasy", inplasy, NA, "(no item)", "date_start", "character", "no item; review_stage says how far the review was"
+)
+fields <- rbind(fields, fields_inplasy)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))
