@@ -38,36 +38,47 @@ request <- function(req) {
 log_line <- function(...) cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), ..., "\n")
 
 # 1. The ids of all records, by pages of 1,000 of a search that finds every
-# record (all records are of a review). The order of the pages is not
-# strictly by id, so the ids are deduplicated, and searched again from the
-# other end for any that were missed.
+# record (all records are of a review). The search gives at most 500,000
+# results, and the order of the pages is not strictly by id, so the ids are
+# deduplicated, and searched again from the other end for the rest. Each
+# page is kept (list/), so the step resumes where it stopped.
 if (step == "list") {
+  dir.create(file.path(dir, "list"), showWarnings = FALSE)
   ids <- list()
+  total <- NA
+  n <- 0
   for (order in c("asc", "desc")) {
     page <- 1
-    total <- Inf
-    while ((page - 1) * 1000 < total) {
-      body <- list(term = "review", actual = "review", line = 1, page = page, nperpage = 1000,
-                   sort = "id", sortorder = order, filters = list(), download = FALSE)
-      resp <- request(httr2::request(paste0(api, "search")) |> httr2::req_body_json(body))
-      if (httr2::resp_status(resp) != 200) stop("search page ", page, ": status ", httr2::resp_status(resp))
-      res <- httr2::resp_body_json(resp)[[1]]
-      total <- res$retvals$hits$total$value
-      hits <- res$retvals$hits$hits
-      if (!length(hits)) break
-      ids[[length(ids) + 1]] <- do.call(rbind, lapply(hits, \(h) {
-        s <- h[["_source"]]
-        data.frame(recordid = s$recordid, accessionnumber = s$accessionnumber,
-                   yearfirstpublished = s$yearfirstpublished %||% NA, recordtype = s$recordtype %||% NA,
-                   reviewstatus = s$reviewstatus %||% NA, editingstatus = s$editingstatus %||% NA)
-      }))
+    repeat {
+      path <- file.path(dir, "list", sprintf("%s_%03d.rds", order, page))
+      if (file.exists(path)) {
+        got <- readRDS(path)
+      } else {
+        body <- list(term = "review", actual = "review", line = 1, page = page, nperpage = 1000,
+                     sort = "id", sortorder = order, filters = list(), download = FALSE)
+        resp <- request(httr2::request(paste0(api, "search")) |> httr2::req_body_json(body))
+        if (httr2::resp_status(resp) != 200) stop("search page ", page, ": status ", httr2::resp_status(resp))
+        res <- httr2::resp_body_json(resp)[[1]]
+        hits <- res$retvals$hits$hits
+        # past the last page the search gives (no total, no hits)
+        if (is.null(res$retvals$hits$total$value) || !length(hits)) break
+        got <- list(total = res$retvals$hits$total$value, ids = do.call(rbind, lapply(hits, \(h) {
+          s <- h[["_source"]]
+          data.frame(recordid = s$recordid, accessionnumber = s$accessionnumber,
+                     yearfirstpublished = s$yearfirstpublished %||% NA, recordtype = s$recordtype %||% NA,
+                     reviewstatus = s$reviewstatus %||% NA, editingstatus = s$editingstatus %||% NA)
+        })))
+        saveRDS(got, path)
+        Sys.sleep(1)
+      }
+      total <- got$total
+      ids[[length(ids) + 1]] <- got$ids
       n <- length(unique(unlist(lapply(ids, `[[`, "recordid"))))
       log_line(order, "page", page, "of", ceiling(total / 1000), "-", n, "ids of", total)
-      if (n >= total) break
+      if (n >= total || page * 1000 >= total) break
       page <- page + 1
-      Sys.sleep(1)
     }
-    if (n >= total) break
+    if (!is.na(total) && n >= total) break
   }
   ids <- do.call(rbind, ids)
   ids <- ids[!duplicated(ids$recordid), ]
