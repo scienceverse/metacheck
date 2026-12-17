@@ -1,6 +1,6 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.6.0.19
+Version: 0.6.0.22
 Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
@@ -91,7 +91,8 @@ Suggests:
     logger,
     plumber,
     uuid,
-    webutils
+    webutils,
+    mcptools
 Config/testthat/edition: 3
 Config/testthat/parallel: false
 Imports: 
