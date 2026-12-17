@@ -55,7 +55,7 @@ a data frame of matches
 Search the text of a paper or list of paper objects. Also works on the table results of a \code{text_search()} call.
 }
 \details{
-The section argument can take a vector of section names, or a PERL regular expression (use ".*" to match all sections). Possible section types are abstract, intro, method, results, discussion, references, acknowledgment, funding, endnote, footnote, table, figure, and unknown. The default includes all sections except references, tables and figures.
+To search only some sections, filter the result on its \code{section_type} column, for example \code{text_search(paper, "power") |> dplyr::filter(section_type == "method")}. Possible section types are abstract, intro, method, results, discussion, references, acknowledgment, funding, endnote, footnote, table, figure, and unknown. The reference section is searched only when \code{include_refs = TRUE}.
 }
 \examples{
 paper <- demopaper()

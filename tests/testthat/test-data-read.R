@@ -596,3 +596,48 @@ test_that("an .rds with a labelled text column is read and counted before haven 
   expect_true("values: 826 250 " %in% out)
   expect_true("manifest: FALSE " %in% out)
 })
+
+test_that("a labelled table read in a watched process can be checked in this one (#883)", {
+  # A file of 50 MB or more is read in a separate R process
+  # (.run_memory_guarded()), which loads haven there and not here. Without
+  # haven, .is_likert_item() stopped data_check ("<haven_labelled> -
+  # <haven_labelled> is not permitted", the 76 MB gfs_all_countries_wave2.sav
+  # of PsyArXiv preprint cd2hn_v2). This session has loaded haven already, so
+  # the check runs in a new one, with every file read in a watched process.
+  skip_on_cran()
+  skip_on_covr()   # see the test above
+  skip_if_not_installed("processx")
+  skip_if_not_installed("callr")
+  skip_if_not_installed("ps")
+  skip_if_not_installed("haven")
+  wd <- withr::local_tempdir()
+  sav <- file.path(wd, "survey.sav")
+  set.seed(883)
+  item <- function() haven::labelled(sample(1:5, 30, TRUE), c(never = 1, always = 5))
+  haven::write_sav(data.frame(q_1 = item(), q_2 = item(), q_3 = item(),
+                              cnt = haven::labelled(sample(c("SE", "NO"), 30, TRUE),
+                                                    c(Sweden = "SE", Norway = "NO"))), sav)
+  root <- normalizePath(test_path("..", ".."), winslash = "/", mustWork = FALSE)
+  load <- if (file.exists(file.path(root, "DESCRIPTION")) && dir.exists(file.path(root, "R")))
+    sprintf("suppressMessages(pkgload::load_all(%s, quiet = TRUE, helpers = FALSE))", deparse(root))
+  else "suppressMessages(library(metacheck))"
+  prog <- file.path(wd, "p.R")
+  writeLines(c(load,
+               'options(metacheck.memory_guard_mb = 0)',
+               sprintf('f <- %s', deparse(gsub("\\\\", "/", sav))),
+               'cat("watched:", metacheck:::.memory_guard_needed(f), "\n")',
+               'cat("haven before:", "haven" %in% loadedNamespaces(), "\n")',
+               'df <- metacheck:::.data_read_file(f)$tables[[1]]',
+               'cat("haven after:", "haven" %in% loadedNamespaces(), "\n")',
+               'cat("blocks:", length(metacheck:::.detect_scale_blocks(df)), "\n")',
+               'cat("values:", metacheck:::.text_counts(df$cnt)$values, "\n")'), prog)
+  rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  res <- processx::run(rscript, prog, error_on_status = FALSE, timeout = 180)
+  expect_equal(res$status, 0L, info = res$stderr)
+  out <- strsplit(res$stdout, "\r?\n")[[1]]
+  expect_true("watched: TRUE " %in% out)
+  expect_true("haven before: FALSE " %in% out)   # the case of the fault
+  expect_true("haven after: TRUE " %in% out)
+  expect_true("blocks: 1 " %in% out)
+  expect_true(any(grepl("^values: (SE NO|NO SE) $", out)))
+})
