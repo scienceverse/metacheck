@@ -312,3 +312,33 @@ inplasy	INPLASY protocol PDF (2020-)	Support	Support	funding	character
 inplasy	INPLASY protocol PDF (2020-)	Conflicts of interest | Con icts of interest	Conflicts of interest	conflicts_of_interest	character	
 inplasy	INPLASY protocol PDF (2020-)	Corresponding author	Corresponding author	contact	character	name and e-mail address
 inplasy	INPLASY protocol PDF (2020-)		(no item)	date_start	character	no item; review_stage says how far the review was
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	TrialID	Main ID	id	character	the id in ICTRP's form (JPRN-UMIN000012345)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Source_Register	Source register	source_register	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	web_address	Web address	registry_url	character	the record on the registry's own site
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Public_title	Public title	title	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Scientific_title	Scientific title	scientific_title	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Acronym	Acronym	acronym	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Date_registration3	Date of registration	date_registered	character	yyyymmdd; Date_registration in the registry's own form
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Date_enrollement	Date of first enrolment	date_start	character	in the registry's own form (five forms of date)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Prospective_registration	Prospective registration	prospective_who	character	WHO's own judgement (Yes/No)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Recruitment_Status	Recruitment status	status	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Primary_sponsor	Primary sponsor	sponsor	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Source_Support	Source(s) of monetary support	funding	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Secondary_ID	Secondary ID(s)	secondary_ids	character	ids of the same trial in other registries
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Target_size	Target sample size	sample_size	integer	the first number
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Study_type	Study type	study_type	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Study_design	Study design	design	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Phase	Phase	phase	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Countries	Countries of recruitment	countries	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Condition	Health condition(s) or problem(s) studied	conditions	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Intervention	Intervention(s)	interventions	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Inclusion_Criteria	Inclusion criteria	eligibility_criteria	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Exclusion_Criteria	Exclusion criteria	exclusion_criteria	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Primary_outcome	Primary outcome(s)	primary_outcomes	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Secondary_outcome	Key secondary outcomes	secondary_outcomes	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Contact_Firstname	Contact for scientific queries	contact	character	first and last name, affiliation, e-mail
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Ethics_review_status	Ethics review	ethics_approval	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Ethics_review_approval_date	Ethics approval date	ethics_approval_date	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Last_Refreshed_on	Last refreshed on	date_last_update	character	when ICTRP last read the registry's record
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Export_date	Export date	date_processed	character	when the snapshot was exported (WHO's terms ask to show it)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)		(no item)	changed_since_registration	character	ICTRP gives the current version only

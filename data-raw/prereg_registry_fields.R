@@ -473,11 +473,53 @@ fields_inplasy <- tibble::tribble(
 )
 fields <- rbind(fields, fields_inplasy)
 
+# WHO ICTRP: the trials of the registries in the WHO network, in the 24
+# items of the WHO Trial Registration Data Set, as the search portal's XML
+# export gives them (read from a snapshot made by data-raw/ictrp_snapshot.R;
+# https://trialsearch.who.int/). A path is the name of an element of a
+# <Trial>.
+ictrp <- "WHO ICTRP XML export (Trial Registration Data Set)"
+
+fields_ictrp <- tibble::tribble(
+  ~registry, ~format, ~path, ~label, ~field, ~type, ~notes,
+  "ictrp", ictrp, "TrialID", "Main ID", "id", "character", "the id in ICTRP's form (JPRN-UMIN000012345)",
+  "ictrp", ictrp, "Source_Register", "Source register", "source_register", "character", NA,
+  "ictrp", ictrp, "web_address", "Web address", "registry_url", "character", "the record on the registry's own site",
+  "ictrp", ictrp, "Public_title", "Public title", "title", "character", NA,
+  "ictrp", ictrp, "Scientific_title", "Scientific title", "scientific_title", "character", NA,
+  "ictrp", ictrp, "Acronym", "Acronym", "acronym", "character", NA,
+  "ictrp", ictrp, "Date_registration3", "Date of registration", "date_registered", "character", "yyyymmdd; Date_registration in the registry's own form",
+  "ictrp", ictrp, "Date_enrollement", "Date of first enrolment", "date_start", "character", "in the registry's own form (five forms of date)",
+  "ictrp", ictrp, "Prospective_registration", "Prospective registration", "prospective_who", "character", "WHO's own judgement (Yes/No)",
+  "ictrp", ictrp, "Recruitment_Status", "Recruitment status", "status", "character", NA,
+  "ictrp", ictrp, "Primary_sponsor", "Primary sponsor", "sponsor", "character", NA,
+  "ictrp", ictrp, "Source_Support", "Source(s) of monetary support", "funding", "character", NA,
+  "ictrp", ictrp, "Secondary_ID", "Secondary ID(s)", "secondary_ids", "character", "ids of the same trial in other registries",
+  "ictrp", ictrp, "Target_size", "Target sample size", "sample_size", "integer", "the first number",
+  "ictrp", ictrp, "Study_type", "Study type", "study_type", "character", NA,
+  "ictrp", ictrp, "Study_design", "Study design", "design", "character", NA,
+  "ictrp", ictrp, "Phase", "Phase", "phase", "character", NA,
+  "ictrp", ictrp, "Countries", "Countries of recruitment", "countries", "character", NA,
+  "ictrp", ictrp, "Condition", "Health condition(s) or problem(s) studied", "conditions", "character", NA,
+  "ictrp", ictrp, "Intervention", "Intervention(s)", "interventions", "character", NA,
+  "ictrp", ictrp, "Inclusion_Criteria", "Inclusion criteria", "eligibility_criteria", "character", NA,
+  "ictrp", ictrp, "Exclusion_Criteria", "Exclusion criteria", "exclusion_criteria", "character", NA,
+  "ictrp", ictrp, "Primary_outcome", "Primary outcome(s)", "primary_outcomes", "character", NA,
+  "ictrp", ictrp, "Secondary_outcome", "Key secondary outcomes", "secondary_outcomes", "character", NA,
+  "ictrp", ictrp, "Contact_Firstname", "Contact for scientific queries", "contact", "character", "first and last name, affiliation, e-mail",
+  "ictrp", ictrp, "Ethics_review_status", "Ethics review", "ethics_approval", "character", NA,
+  "ictrp", ictrp, "Ethics_review_approval_date", "Ethics approval date", "ethics_approval_date", "character", NA,
+  "ictrp", ictrp, "Last_Refreshed_on", "Last refreshed on", "date_last_update", "character", "when ICTRP last read the registry's record",
+  "ictrp", ictrp, "Export_date", "Export date", "date_processed", "character", "when the snapshot was exported (WHO's terms ask to show it)",
+  "ictrp", ictrp, NA, "(no item)", "changed_since_registration", "character", "ICTRP gives the current version only"
+)
+fields <- rbind(fields, fields_ictrp)
+
 # checks
 stopifnot(!anyDuplicated(paste(fields$registry, fields$format, fields$field)))
 stopifnot(all(fields$type %in% c("character", "integer", "logical")))
 reg <- utils::read.delim("inst/extdata/prereg_registries.tsv", na.strings = "")
-stopifnot(all(fields$registry %in% reg$registry))
+stopifnot(all(fields$registry %in% c(reg$registry, reg$read_via)))
 
 out <- "inst/extdata/prereg_registry_fields.tsv"
 utils::write.table(fields, out, sep = "\t", quote = FALSE, row.names = FALSE, na = "", fileEncoding = "UTF-8")

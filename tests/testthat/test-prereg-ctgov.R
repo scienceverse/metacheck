@@ -23,7 +23,8 @@ test_that("the fields table", {
   expect_equal(names(f), c("registry", "format", "path", "label", "field", "type", "notes"))
   expect_false(anyDuplicated(paste(f$registry, f$format, f$field)) > 0)
   expect_true(all(f$type %in% c("character", "integer", "logical")))
-  expect_true(all(f$registry %in% metacheck:::.prereg_registries()$registry))
+  reg <- metacheck:::.prereg_registries()
+  expect_true(all(f$registry %in% c(reg$registry, reg$read_via)))
   ct <- metacheck:::.prereg_registry_fields("ctgov")
   expect_true(all(c("id", "date_registered", "date_start", "sample_size",
                     "primary_outcomes", "ethics_approval") %in% ct$field))

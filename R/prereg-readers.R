@@ -13,7 +13,7 @@
 # inst/extdata/prereg_registries.tsv.
 
 .prereg_readers <- function() {
-  readers <- c("ctgov", "prospero", "isrctn", "ctis", "euctr", "aea", "pcte", "asr", "drks", "inplasy")
+  readers <- c("ctgov", "prospero", "isrctn", "ctis", "euctr", "aea", "pcte", "asr", "drks", "inplasy", "ictrp")
   ns <- environment(.prereg_readers)
   out <- lapply(readers, \(r) {
     info <- paste0(r, "_info")
@@ -67,7 +67,13 @@
   table <- NULL
   if (is.data.frame(id)) {
     table <- id
-    if ("registry" %in% names(table)) table <- table[table$registry %in% registry, , drop = FALSE]
+    # the rows of this registry, or of the registries it is read through
+    # (read_via: ICTRP reads ANZCTR, ChiCTR and others)
+    if ("registry" %in% names(table)) {
+      keep <- table$registry %in% registry
+      if ("read_via" %in% names(table)) keep <- keep | table$read_via %in% registry
+      table <- table[keep, , drop = FALSE]
+    }
     id <- table[[id_col]]
   }
   if (!is.character(id) && !is.factor(id) && !(is.atomic(id) && length(id) == 0))

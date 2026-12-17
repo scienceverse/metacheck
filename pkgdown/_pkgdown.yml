@@ -226,6 +226,7 @@ reference:
   - '`ctgov_info`'
   - '`prospero_info`'
   - '`isrctn_info`'
+  - '`ictrp_info`'
   - '`inplasy_info`'
   - '`asr_info`'
   - '`pcte_info`'
