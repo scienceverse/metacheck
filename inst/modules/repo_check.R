@@ -2595,7 +2595,13 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       paste(reg_lead,
             sprintf("We list %s, but cannot check %s files or whose deposit %s.",
                     plural(n_r, "it", "them"), plural(n_r, "its", "their"), plural(n_r, "it is", "each is")),
-            if (any(controlled)) "Data under controlled access cannot be opened; documentation should say how readers apply for them."),
+            if (any(controlled)) {
+              if (isFALSE(check_ownership)) {
+                "Data under controlled access cannot be opened; documentation should say how readers apply for them."
+              } else {
+                "Data under controlled access cannot be opened; the paper should say how readers apply for them."
+              }
+            }),
       scroll_table(registry_tbl, maxrows = 10))
     summary_registry <- if (isFALSE(check_ownership)) {
       sprintf("This check includes %s registered at re3data.org (%s), which we list but cannot read.",
@@ -2626,8 +2632,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     report_cran <- c(
       "#### R packages on CRAN",
       paste(cran_lead,
-            sprintf("We list %s, but do not download or check %s: CRAN checks its packages, and a package is not an analysis repository.",
-                    plural(n_c, "it", "them"), plural(n_c, "it", "them"))),
+            sprintf("We list %s, but do not download or check %s: CRAN checks its packages, and a package is not %s.",
+                    plural(n_c, "it", "them"), plural(n_c, "it", "them"),
+                    if (isFALSE(check_ownership)) "an analysis repository" else "the paper's analysis")),
       scroll_table(cran_tbl, maxrows = 10))
     summary_cran <- if (isFALSE(check_ownership)) {
       sprintf("This check includes %s on CRAN (%s), which we list but do not check.",

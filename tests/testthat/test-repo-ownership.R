@@ -673,6 +673,30 @@ test_that("repo_check(check_ownership = FALSE) uses neutral wording for standalo
   expect_false(grepl("The paper's own R", rc$summary_text, fixed = TRUE))
   expect_true(any(grepl("This check includes an R package on CRAN", rc$report, fixed = TRUE)))
   expect_true(grepl("This check includes an R package on CRAN", rc$summary_text, fixed = TRUE))
+  expect_true(any(grepl("a package is not an analysis repository", rc$report, fixed = TRUE)))
+})
+
+test_that("a paper's own CRAN package keeps the paper's wording when ownership is checked", {
+  cran_url <- "https://CRAN.R-project.org/package=dplyr"
+  p <- test_paper(text = cran_url, url = cran_url)
+  local_mocked_bindings(
+    cran_info = function(urls, ...) {
+      data.frame(cran_url = urls, package = "dplyr", title = "A Grammar of Data Manipulation",
+                 authors = "Hadley Wickham", version = "1.1.4", publication_date = "2023-11-17",
+                 description = "A fast, consistent tool for working with data frame like objects.",
+                 doi = "10.32614/CRAN.package.dplyr", license = "MIT", error = NA_character_)
+    },
+    .own_classify = function(paper, links, all_files, ...) {
+      data.frame(paper_id = paper$paper_id, source = "text", repo_url = cran_url,
+                 repo_type = "cran", ownership = "own_this",
+                 ownership_group = "own", ownership_reason = "the authors' package")
+    },
+    .package = "metacheck"
+  )
+  rc <- module_run(p, "repo_check", references = FALSE, peek_zips = FALSE)
+  expect_true(any(grepl("The paper's own R package is on CRAN", rc$report, fixed = TRUE)))
+  expect_true(any(grepl("a package is not the paper's analysis", rc$report, fixed = TRUE)))
+  expect_false(any(grepl("This check includes", rc$report, fixed = TRUE)))
 })
 
 test_that("standalone mode uses neutral wording for private boxes, downstream code_check sequence deposits, and strips query tokens in file tree", {
