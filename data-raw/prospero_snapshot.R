@@ -1,11 +1,11 @@
 # A snapshot of all of PROSPERO: every registration with every version, so
 # metacheck can look registrations up without asking PROSPERO each time, and
 # as a lasting copy. Made with the API PROSPERO's public pages use, with the
-# consent of CRD for good-faith use: one request at a time, about one a
+# consent of CRD for good-faith use: one request at a time, about three a
 # second, identified as metacheck.
 #
 #   Rscript data-raw/prospero_snapshot.R list    # the record ids (~540 requests)
-#   Rscript data-raw/prospero_snapshot.R fetch   # every record (~1 week; resumes)
+#   Rscript data-raw/prospero_snapshot.R fetch   # every record (~2 days; resumes)
 #   Rscript data-raw/prospero_snapshot.R build   # one table of all records
 #
 # The files go to getOption("metacheck.snapshot.dir") or the environment
@@ -126,7 +126,7 @@ if (step == "fetch") {
       rate <- i / as.numeric(difftime(Sys.time(), start, units = "secs"))
       log_line(i, "of", nrow(todo), sprintf("(%.2f a second; %.1f days to go)", rate, (nrow(todo) - i) / rate / 86400))
     }
-    Sys.sleep(0.5)
+    Sys.sleep(0.2)
   }
   log_line("done")
 }
