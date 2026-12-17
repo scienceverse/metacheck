@@ -68,6 +68,7 @@
         NULL
       })
     if (is.null(out)) return(list(tables = list(NULL), sheets = NULL, cache = NULL))
+    .load_haven_if_labelled(out$tables)   # loaded in that process, not in this one (#883)
     if (!is.null(out$cache)) .file_cache_set(path, out$cache)
     return(out)
   }
