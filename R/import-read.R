@@ -340,6 +340,20 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   "data.4tu.nl", "psycharchives.org", "reshare.ukdataservice.ac.uk",
   "ldbase.org", "archive.softwareheritage.org")
 
+# A 4TU.ResearchData UUID DOI or dataset link split at a hyphen or colon across
+# a line break ("10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c199",
+# "10.4121/uuid: 04b25e70-...", "data.4tu.nl/datasets/ decee3aa-...");
+# restricted to the exact 8-4-4-4-12 hex UUID grammar so discretionary
+# line-break hyphens in other DOIs ("10.1371/jour- nal.pone...") are never
+# joined. A space inside a hex group without a hyphen ("8a5b5a d3c199") is
+# deliberately not joined.
+.repair_4tu_uuid <- paste0(
+  "(?i)(?:(?<![0-9a-z.])10\\.4121/(?:uuid\\s*:\\s*)?",
+  "|(?<![0-9a-z./_-])(?:https?://)?(?:www\\.)?data\\.4tu\\.nl/\\s*datasets/\\s*)",
+  "[0-9a-f]{8}\\s*-\\s*[0-9a-f]{4}\\s*-\\s*[0-9a-f]{4}\\s*-\\s*",
+  "[0-9a-f]{4}\\s*-\\s*[0-9a-f]{12}(?![0-9a-z_-])"
+)
+
 #' Join a website's name that reading the PDF split at a dot
 #'
 #' A space after a dot ("doi. org/", "hdl. handle. net/") or before one
@@ -439,6 +453,11 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     if (identical(joined, x)) break
     x <- joined
   }
+
+  # a 4TU.ResearchData UUID DOI or dataset link split at a hyphen or colon
+  # across a line break (see `.repair_4tu_uuid`)
+  m_4tu <- gregexpr(.repair_4tu_uuid, x, perl = TRUE)
+  regmatches(x, m_4tu) <- lapply(regmatches(x, m_4tu), \(s) gsub("\\s+", "", s))
   x
 }
 
