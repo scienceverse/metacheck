@@ -175,3 +175,125 @@ test_that("a snapshot of the registry is read instead of asking", {
   withr::local_options(metacheck.snapshot.dir = withr::local_tempdir())
   expect_null(metacheck:::.prereg_snapshot("ctgov", identity))
 })
+
+# A folder laid out as the online snapshots (registries/manifest.json and
+# registries/ctgov/<prefix>.parquet) with two made-up studies
+ctgov_online_snapshot <- function(dir) {
+  dir.create(file.path(dir, "registries", "ctgov"), recursive = TRUE)
+  rows <- data.frame(id = c("NCT99999901", "NCT99999903"),
+                     title = c("An online trial", "Another online trial"),
+                     date_registered = c("2020-01-05", "2021-03-01"),
+                     date_start = c("2020-02-01", "2021-01-01"),
+                     registered_prospectively = c(TRUE, FALSE),
+                     registry = "ctgov", snapshot_date = "2026-12-17")
+  arrow::write_parquet(rows, file.path(dir, "registries", "ctgov", "NCT9999.parquet"))
+  manifest <- list(topic = "registries", registries = list(ctgov = list(
+    registry = "ctgov", prefix_length = 7,
+    files = list(list(path = "registries/ctgov/NCT9999.parquet", records = 2)))))
+  jsonlite::write_json(manifest, file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  dir
+}
+
+test_that("the online snapshot is read before asking ClinicalTrials.gov", {
+  skip_if_not_installed("arrow")
+  withr::local_options(metacheck.snapshot.dir = NULL,
+                       metacheck.snapshot.url = ctgov_online_snapshot(withr::local_tempdir()))
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+
+  asked <- character(0)
+  read <- character(0)
+  file <- metacheck:::.prereg_snapshot_file
+  local_mocked_bindings(
+    .ctgov_fetch = function(ids) { asked <<- c(asked, ids); list() },
+    .prereg_snapshot_file = function(base, rel) { read <<- c(read, rel); file(base, rel) },
+    .package = "metacheck")
+  r <- ctgov_info(c("NCT99999901", "NCT99999902", "nct 99999903", "NCT01234567"))
+  # only numbers not in the snapshot are asked for
+  expect_equal(asked, c("NCT99999902", "NCT01234567"))
+  expect_equal(r$title[c(1, 3)], c("An online trial", "Another online trial"))
+  expect_equal(r$id[3], "NCT99999903")
+  expect_equal(r$registered_prospectively[c(1, 3)], c(TRUE, FALSE))
+  expect_true(all(is.na(r$error[c(1, 3)])))
+  expect_equal(r$error[2], "not found on ClinicalTrials.gov")
+  expect_equal(r$url[1], "https://clinicaltrials.gov/study/NCT99999901")
+  # only the reader's columns
+  expect_false(any(c("registry", "snapshot_date", "key") %in% names(r)))
+  # the manifest and one file: NCT0123 has no file, so it is not asked for
+  expect_equal(read, c("registries/manifest.json", "registries/ctgov/NCT9999.parquet"))
+
+  # a new number of the same file: read from the file read before
+  read <- character(0)
+  asked <- character(0)
+  e <- metacheck:::.prereg_session_env("ctgov")
+  rm(list = ls(e), envir = e)
+  r <- ctgov_info("NCT99999901")
+  expect_equal(r$title, "An online trial")
+  expect_length(read, 0)
+  expect_length(asked, 0)
+})
+
+test_that("without the online snapshot, ClinicalTrials.gov is asked", {
+  skip_if_not_installed("arrow")
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+  asked <- character(0)
+  read <- 0
+  local_mocked_bindings(
+    .ctgov_fetch = function(ids) { asked <<- c(asked, ids); list() },
+    .prereg_get = function(url, name, ...) { read <<- read + 1; "the snapshot could not be reached: timeout" },
+    .package = "metacheck")
+  withr::local_options(metacheck.snapshot.dir = NULL)
+
+  # turned off: nothing is read
+  for (off in list(FALSE, "")) {
+    withr::local_options(metacheck.snapshot.url = off)
+    ctgov_info("NCT99999901")
+    expect_equal(read, 0)
+  }
+
+  # not reached: asked from the registry, and the snapshot is not tried again
+  withr::local_options(metacheck.snapshot.url = "https://snapshots.example.org/data/")
+  metacheck:::.prereg_session_clear()
+  asked <- character(0)
+  r <- ctgov_info("NCT99999901")
+  expect_equal(asked, "NCT99999901")
+  expect_equal(read, 1)
+  ctgov_info("NCT99999904")
+  expect_equal(read, 1)
+
+  # an empty folder, or a manifest without the registry
+  dir <- withr::local_tempdir()
+  withr::local_options(metacheck.snapshot.url = dir)
+  expect_equal(metacheck:::.prereg_snapshot_online("ctgov", "NCT99999901", identity, "id"), list())
+  dir.create(file.path(dir, "registries"))
+  writeLines('{"registries": {"prospero": {"prefix_length": 3, "files": []}}}',
+             file.path(dir, "registries", "manifest.json"))
+  metacheck:::.prereg_session_clear()
+  expect_equal(metacheck:::.prereg_snapshot_online("ctgov", "NCT99999901", identity, "id"), list())
+})
+
+test_that("the online snapshot's address and file names", {
+  skip_if_not_installed("arrow")
+  urls <- character(0)
+  local_mocked_bindings(
+    .prereg_get = function(url, name, ...) { urls <<- c(urls, url); "not found on the snapshot" },
+    .package = "metacheck")
+  expect_null(metacheck:::.prereg_snapshot_file("https://example.org/data", "registries/manifest.json"))
+  expect_equal(urls, "https://example.org/data/registries/manifest.json")
+  # the default address is the data branch of scienceverse/snapshots
+  expect_match(metacheck:::.prereg_snapshot_url, "scienceverse/snapshots/data$")
+  # characters other than letters, digits and '-' are '_' in a file name
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "registries", "x"), recursive = TRUE)
+  arrow::write_parquet(data.frame(id = "AB/12-3", title = "slash"),
+                       file.path(dir, "registries", "x", "AB_1.parquet"))
+  jsonlite::write_json(list(registries = list(x = list(prefix_length = 4,
+    files = list(list(path = "registries/x/AB_1.parquet"))))),
+    file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  withr::local_options(metacheck.snapshot.url = dir)
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+  got <- metacheck:::.prereg_snapshot_online("x", "AB/12-3", identity, c("id", "title"))
+  expect_equal(got[["AB/12-3"]]$title, "slash")
+})

@@ -59,6 +59,15 @@ history is on its page on ClinicalTrials.gov.
 Studies in a snapshot of the whole registry are read from it, without
 asking: set \code{options(metacheck.snapshot.dir = dir)} to a folder with
 \code{ctgov/ctgov.rds}, as made by \code{data-raw/ctgov_snapshot.R}.
+
+Otherwise studies are looked up in the online snapshot of
+\href{https://github.com/scienceverse/snapshots}{scienceverse/snapshots},
+updated monthly, when the arrow package is installed: the study's number
+leads to one file of about 1 MB with some 1,000 studies, read once per
+session, so the studies of many papers take few requests. Only studies not
+in it (registered since the snapshot) are asked from ClinicalTrials.gov.
+\code{options(metacheck.snapshot.url = FALSE)} turns this off; a folder or web
+address with the same layout can take the snapshot's place.
 }
 \examples{
 \donttest{

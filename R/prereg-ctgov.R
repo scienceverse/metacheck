@@ -129,6 +129,15 @@
 #' asking: set `options(metacheck.snapshot.dir = dir)` to a folder with
 #' `ctgov/ctgov.rds`, as made by `data-raw/ctgov_snapshot.R`.
 #'
+#' Otherwise studies are looked up in the online snapshot of
+#' [scienceverse/snapshots](https://github.com/scienceverse/snapshots),
+#' updated monthly, when the arrow package is installed: the study's number
+#' leads to one file of about 1 MB with some 1,000 studies, read once per
+#' session, so the studies of many papers take few requests. Only studies not
+#' in it (registered since the snapshot) are asked from ClinicalTrials.gov.
+#' `options(metacheck.snapshot.url = FALSE)` turns this off; a folder or web
+#' address with the same layout can take the snapshot's place.
+#'
 #' @returns a data frame with one row per NCT number: `id`, `url`, the
 #'   fields, `registered_prospectively`, `days_registered_after_start`, and
 #'   `error`, which is `NA` for a registration that was read and gives the

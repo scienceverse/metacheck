@@ -98,6 +98,13 @@
     if (!is.null(rec)) records[[k]] <- rec
   }
   ask <- setdiff(wanted, names(records))
+  # the online snapshot of the registry (see .prereg_snapshot_online())
+  online <- if (length(ask)) .prereg_snapshot_online(registry, ask, key, names(empty)) else list()
+  for (k in names(online)) {
+    records[[k]] <- online[[k]]
+    session[[k]] <- online[[k]]
+  }
+  ask <- setdiff(ask, names(online))
   batches <- split(ask, ceiling(seq_along(ask) / batch))
   for (b in seq_along(batches)) {
     keys_b <- batches[[b]]
@@ -257,4 +264,74 @@
     env[[paste0(registry, "_path")]] <- path
   }
   env[[registry]]
+}
+
+# The online snapshots of whole registries (github.com/scienceverse/snapshots),
+# at getOption("metacheck.snapshot.url"): by default the snapshots' data on
+# GitHub; FALSE or "" turns them off, and a folder on disk with the same
+# layout works too. The records of a registry are in Parquet files of about
+# 2,000 records named by the start of their number (registries/manifest.json
+# says how many characters, and which files there are), so a number is found
+# by reading one file of about 1 MB, not the whole registry. The manifest and
+# each file are read once per session, and not at all when no number is asked
+# for; when the snapshot cannot be reached, or arrow is not installed, nothing
+# is found in it and the registry is asked. Gives the records found, named by
+# key, with the `columns` the reader gives.
+.prereg_snapshot_url <- "https://raw.githubusercontent.com/scienceverse/snapshots/data"
+
+.prereg_snapshot_online <- function(registry, keys, key, columns) {
+  base <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
+  if (isFALSE(base) || !is.character(base) || !nzchar(base[1])) return(list())
+  if (!requireNamespace("arrow", quietly = TRUE)) return(list())
+  base <- sub("/+$", "", base[1])
+  env <- .prereg_session_env("snapshots_online")
+  if (!identical(env$base, base)) {
+    rm(list = ls(env), envir = env)
+    env$base <- base
+  }
+  # FALSE: the manifest or a file could not be read; not asked for again
+  if (is.null(env$manifest)) {
+    got <- .prereg_snapshot_file(base, "registries/manifest.json")
+    env$manifest <- if (is.null(got)) FALSE else
+      tryCatch(jsonlite::fromJSON(rawToChar(got), simplifyVector = FALSE), error = \(e) FALSE)
+  }
+  entry <- if (is.list(env$manifest)) env$manifest$registries[[registry]] else NULL
+  if (is.null(entry$prefix_length) || !length(entry$files)) return(list())
+  have <- vapply(entry$files, \(f) f$path %||% NA_character_, character(1))
+  rel <- sprintf("registries/%s/%s.parquet", registry,
+                 gsub("[^A-Za-z0-9-]", "_", substr(keys, 1, entry$prefix_length)))
+  out <- list()
+  for (r in unique(rel[rel %in% have])) {
+    if (is.null(env[[r]])) {
+      got <- .prereg_snapshot_file(base, r)
+      tab <- if (is.null(got)) NULL else
+        tryCatch(as.data.frame(arrow::read_parquet(got)), error = \(e) NULL)
+      if (is.null(tab) || !"id" %in% names(tab)) {
+        env[[r]] <- FALSE
+      } else {
+        tab$key <- key(tab$id)
+        env[[r]] <- tab
+      }
+    }
+    tab <- env[[r]]
+    if (!is.data.frame(tab)) next
+    for (k in keys[rel == r]) {
+      i <- match(k, tab$key)
+      if (!is.na(i)) out[[k]] <- tab[i, intersect(columns, names(tab)), drop = FALSE]
+    }
+  }
+  out
+}
+
+# A file of the online snapshots (`rel`, such as "registries/manifest.json")
+# as raw bytes, from the web or from a folder; NULL when it cannot be read
+.prereg_snapshot_file <- function(base, rel) {
+  if (!grepl("^https?://", base)) {
+    path <- file.path(path.expand(base), rel)
+    if (!file.exists(path)) return(NULL)
+    return(readBin(path, "raw", file.size(path)))
+  }
+  resp <- .prereg_get(paste0(base, "/", rel), "the snapshot", accept = "*/*")
+  if (is.character(resp)) return(NULL)
+  httr2::resp_body_raw(resp)
 }
