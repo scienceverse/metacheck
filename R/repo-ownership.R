@@ -486,6 +486,25 @@
   out
 }
 
+# Standalone repository checks (`repo_check(check_ownership = FALSE)`, such as
+# the repository-check web apps or external modules checking a URL directly
+# without a manuscript): relabel text-linked deposits that ownership rules
+# would otherwise set aside (`others_*`, `own_earlier_*`, `preregistration`) as
+# `own_this`, so their files remain in `table` and standalone CRAN/ICPSR/GEO/
+# re3data links remain listed. `not_data` publications are left untouched.
+.own_keep_all <- function(ownership) {
+  if (!is.data.frame(ownership) || !nrow(ownership)) return(ownership)
+  k <- ownership$source %in% "text" &
+    (grepl("^(others|own_earlier)", ownership$ownership) |
+       ownership$ownership %in% c("preregistration", "own_this"))
+  if (any(k)) {
+    ownership$ownership[k] <- "own_this"
+    ownership$ownership_group[k] <- "own"
+    ownership$ownership_reason[k] <- "checked on its own, without a paper"
+  }
+  ownership
+}
+
 # Why a link is a preregistration and not the paper's deposit (#747)
 .own_prereg_reasons <- c(
   template = "a preregistration (its OSF template says so), through which no data or code file was reached",
