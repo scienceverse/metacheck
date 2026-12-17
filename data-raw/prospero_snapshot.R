@@ -40,8 +40,9 @@ log_line <- function(...) cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), ..., "\n"
 # 1. The ids of all records, by pages of 1,000 of a search that finds every
 # record (all records are of a review). The search gives at most 500,000
 # results, and the order of the pages is not strictly by id, so the ids are
-# deduplicated, and searched again from the other end for the rest. Each
-# page is kept (list/), so the step resumes where it stopped.
+# deduplicated, and searched again from the other end for the rest, until
+# 5 pages add nothing. About 1,600 of the total (0.3%) are not found either
+# way. Each page is kept (list/), so the step resumes where it stopped.
 if (step == "list") {
   dir.create(file.path(dir, "list"), showWarnings = FALSE)
   ids <- list()
@@ -49,6 +50,7 @@ if (step == "list") {
   n <- 0
   for (order in c("asc", "desc")) {
     page <- 1
+    idle <- 0
     repeat {
       path <- file.path(dir, "list", sprintf("%s_%03d.rds", order, page))
       if (file.exists(path)) {
@@ -73,9 +75,12 @@ if (step == "list") {
       }
       total <- got$total
       ids[[length(ids) + 1]] <- got$ids
+      n_before <- n
       n <- length(unique(unlist(lapply(ids, `[[`, "recordid"))))
+      idle <- if (n > n_before) 0 else idle + 1
       log_line(order, "page", page, "of", ceiling(total / 1000), "-", n, "ids of", total)
-      if (n >= total || page * 1000 >= total) break
+      # the pages from the other end that add nothing more
+      if (n >= total || page * 1000 >= total || (order == "desc" && idle >= 5)) break
       page <- page + 1
     }
     if (!is.na(total) && n >= total) break
