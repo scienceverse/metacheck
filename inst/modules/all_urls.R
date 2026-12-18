@@ -15,9 +15,10 @@
 #'   `paper$url` table with plain-text URLs and filters bare dotted non-URLs
 #'   using the Public Suffix List (opt-in pending validation; default `FALSE`
 #'   keeps legacy text-regex extraction)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-all_urls <- function(paper, use_bibr = FALSE) {
+all_urls <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   if (isTRUE(use_bibr)) return(.all_urls_run(paper))
 
   # detailed table of results ----

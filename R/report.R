@@ -59,6 +59,13 @@
 #' args <- list(power = list(seed = 8675309))
 #' ```
 #'
+#' Every module has the argument `llm`, which says whether that module may use the language model. Its default copies the global setting `llm_use()`. To let only some modules use the model, turn the global setting off and turn it on for those modules:
+#' ```
+#' llm_use(FALSE)
+#' args <- list(power = list(llm = TRUE))
+#' ```
+#' A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
+#'
 #' @param paper a paper object or a paperlist object
 #' @param modules a vector of modules to run (names for built-in modules or paths for custom modules)
 #' @param output_file the name of the output file. Without it, the report is
@@ -461,6 +468,13 @@ report_repository <- function(path,
 #' ```
 #' args <- list(power = list(seed = 8675309))
 #' ```
+#'
+#' Every module has the argument `llm`, which says whether that module may use the language model. Its default copies the global setting `llm_use()`. To let only some modules use the model, turn the global setting off and turn it on for those modules:
+#' ```
+#' llm_use(FALSE)
+#' args <- list(power = list(llm = TRUE))
+#' ```
+#' A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
 #'
 #' @param paper a paper object
 #' @param modules a vector of modules to run

@@ -1805,6 +1805,36 @@ test_that("data_group_llm makes no model request and reports nothing unanswered 
   expect_false(anyNA(grp$group))
 })
 
+test_that("the LLM classifications of repo_check and data_check are blocked, also with LLM use on (#893)", {
+  # study groups, file types and column concepts: they do not add enough to
+  # run them currently (.data_llm_classify())
+  withr::local_options(metacheck.llm.use = TRUE)
+  expect_false(.data_llm_classify())
+  local_mocked_bindings(
+    llm = function(...) stop("llm() must not be called"),
+    .llm_classify_batched = function(...) stop("llm() must not be called"))
+
+  # study groups: the rules place every file
+  files <- data.frame(
+    file_name = c("data.csv", "analysis.R", "stimulus1.png", "notes.txt"),
+    file_path = c("data.csv", "analysis.R", "materials/stimulus1.png", "notes.txt"),
+    data_type = c("data", "code", "materials", "documentation"))
+  grp <- data_group_llm(files)
+  expect_length(attr(grp, "unresolved"), 0)
+  expect_false(anyNA(grp$group))
+
+  # file types and column concepts: a file the rules cannot name and a column
+  # without a concept are not sent to the model, and the report names no model
+  d <- withr::local_tempdir()
+  write.csv(data.frame(q3 = c(512, 430, 655), zz = c("a", "b", "c")),
+            file.path(d, "data.csv"), row.names = FALSE)
+  writeLines("x", file.path(d, "thing.zzz"))
+  expect_no_error(mo <- module_run(NULL, "data_check", local_path = d, llm = TRUE))
+  expect_false(any(grepl("LLM", mo$report)))
+  expect_true(is.na(mo$summary_table$llm_cols_unanswered))
+  expect_true(is.na(mo$summary_table$llm_files_unanswered))
+})
+
 test_that("a column name that suggests personal data is confirmed by its values when it can be (#648, K6)", {
   f <- function(nm, x) data_check_pii_name(nm, x)$problem
   expect_false(f("phone", c("iPhone", "Android")))

@@ -143,7 +143,9 @@
 #'   restart re-listing repositories nothing new needs fetching for, rather
 #'   than on the actual (usually much smaller) download workload.
 #' @param model the LLM model name (see `llm_model_list()`), used only when
-#'   `llm_use(TRUE)` for study grouping the deterministic passes cannot place
+#'   `llm_use(TRUE)` for study grouping the deterministic passes cannot place;
+#'   unused for now: this language model step is blocked, as it does not add
+#'   enough to run it currently (#893), and the rules place every file
 #' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
 #' @param skip_on_api_limit if TRUE, a confirmed exhausted rate-limit bucket
 #'   hit while peeking a zip's contents (`peek_zips = TRUE`) skips that
@@ -189,6 +191,7 @@
 #'   `reproducibility_check`) re-run `repo_check` with its defaults if called
 #'   without prior `repo_check` output, so pass the `repo_check` result to them
 #'   when using `check_ownership = FALSE`.
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
 repo_check <- function(paper, local_path = NULL, local_only = FALSE,
@@ -201,7 +204,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                        references = TRUE,
                        max_file_size = 100,
                        max_download_size = 500,
-                       check_ownership = TRUE) {
+                       check_ownership = TRUE,
+                       llm = llm_use()) {
   if (!is.logical(check_ownership) || length(check_ownership) != 1L || is.na(check_ownership)) {
     stop("`check_ownership` must be TRUE or FALSE.", call. = FALSE)
   }

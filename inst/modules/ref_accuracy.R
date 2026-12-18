@@ -59,11 +59,13 @@
 #'   not suggested. Raise to be more conservative, lower to suggest more.
 #'   Papers read from bibr 12.x exports score their matches 0-1, so for them
 #'   the score is compared with `suggest_score / 100`.
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns report list
 ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
                          min_mismatches = 1, year_tolerance = 1,
-                         suggest_score = 70) {
+                         suggest_score = 70,
+                         llm = llm_use()) {
   # table ----
   bib <- paper_table(paper, "bib")
   bib_match <- paper_table(paper, "bib_match")

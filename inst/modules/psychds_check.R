@@ -60,13 +60,15 @@
 #' @param model the LLM model name (see `llm_model_list()`) used only when
 #'   `llm_use(TRUE)`
 #' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
 psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
                           model = llm_model(),
                           params = list(),
                           cache = FALSE,
-                          skip_on_api_limit = FALSE) {
+                          skip_on_api_limit = FALSE,
+                          llm = llm_use()) {
 
   .pid <- function(...) .first_paper_id(paper, ...)
 
@@ -89,11 +91,13 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     mo <- if (!is.null(local_path)) {
       module_run(paper, "data_check", local_path = local_path,
                  local_only = local_only, model = model, params = params,
-                 cache = cache, skip_on_api_limit = skip_on_api_limit)
+                 cache = cache, skip_on_api_limit = skip_on_api_limit,
+                 llm = llm)
     } else {
       module_run(paper, "data_check", local_only = local_only,
                  model = model, params = params,
-                 cache = cache, skip_on_api_limit = skip_on_api_limit)
+                 cache = cache, skip_on_api_limit = skip_on_api_limit,
+                 llm = llm)
     }
     structure_df <- mo$structure
     columns_df   <- mo$table
@@ -316,12 +320,14 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     report <- c(report,
       paste0("*Study subgrouping could not be detected: no file path or ",
              "repository split names a study",
-             if (!llm_use()) ", and no LLM was used" else "",
+             # (neither LLM remark while data_check's LLM study grouping is
+             # blocked, see .data_llm_classify(), #893)
+             if (.data_llm_classify() && !llm_use()) ", and no LLM was used" else "",
              ". Every file was placed in a single default study (`ex1`) rather ",
              "than from real evidence. If this repository contains multiple ",
              "studies, name the study in the file or folder names ",
              "(`study1/`, `experiment2_data.csv`)",
-             if (!llm_use()) " or run with `llm_use(TRUE)`" else "",
+             if (.data_llm_classify() && !llm_use()) " or run with `llm_use(TRUE)`" else "",
              " so a multi-study Psych-DS layout can be modelled.*"))
   }
 

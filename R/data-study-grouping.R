@@ -153,7 +153,7 @@
     r_version = R.version.string,
     platform  = R.version$platform,
     prod_date = generated,
-    llm       = if (isTRUE(llm_use()))
+    llm       = if (isTRUE(.data_llm_classify()))
       list(used = TRUE, model = model %||% llm_model())
     else list(used = FALSE),
     ddi_mapping = list(
@@ -321,6 +321,27 @@ manifest_merge <- function(path, patch) {
 # `system_prompt` should instruct the model to return one {index, value} per
 # input line; `value_desc` documents the `value` field; `valid` optionally
 # restricts accepted values (others become NA). Runs only when llm_use(TRUE).
+# BLOCKED (#893): the three LLM classifications of repo_check and data_check
+# do not add enough to run them currently, so they are switched off here,
+# whatever llm_use() or a module's `llm` argument says:
+#   1. study groups ("Assigning study groups", .data_group_llm_impl(); in
+#      repo_check and in data_check): the rules already give every file a
+#      study, and the model was asked only about the files they could not
+#      place, from their names alone;
+#   2. file types ("Classifying file types", data_check): from a file's name
+#      and extension, the model could only answer documentation, materials,
+#      output or unknown, never data or code;
+#   3. column concepts and measurement levels ("Classifying column concepts",
+#      data_check): they fill a column of the variables table.
+# They only add labels to the report (no traffic light, count or download
+# depends on them), their answers were never compared with the rules', and
+# they cost hundreds of model calls for a repository with many files (268 for
+# one paper of the Glasgow SPN corpus, which ran out of time). The code of
+# each step is kept: to run them again, return llm_use() here.
+.data_llm_classify <- function() {
+  FALSE
+}
+
 .llm_classify_batched <- function(item_texts, system_prompt, value_desc,
                                   valid = NULL, batch_size = .data_check_llm_batch,
                                   model = llm_model(), params = list(),
@@ -925,7 +946,9 @@ data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) 
   # request failed" -- on the hosted apps, which never switch LLM use on, for
   # every run (found 2026-10-14). The files go straight to the fallback rules
   # below, as this function's documentation already promised.
-  if (!llm_use()) send_rows <- integer(0)
+  # The same now holds for every run: this LLM classification is blocked, see
+  # .data_llm_classify() (#893).
+  if (!.data_llm_classify()) send_rows <- integer(0)
   batches <- split(send_rows, ceiling(seq_along(send_rows) / batch_size))
 
   any_ok <- FALSE
