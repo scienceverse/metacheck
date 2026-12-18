@@ -46,6 +46,16 @@ test_that(".file_tree_block", {
   expect_null(.file_tree_block(data.frame(file_name = "a.csv")))
 })
 
+test_that(".file_tree_block shows repository-only groups as repo N", {
+  files <- data.frame(repo_url = "my_study", file_name = c("a.csv", "b.csv"),
+                      file_path = c("a.csv", "b.csv"), data_type = "data",
+                      doc_role = NA, group = c("ex2", "ex2"),
+                      group_by_repo = c(TRUE, FALSE))
+  tree <- .file_tree_block(files)[[4]]
+  expect_match(tree, "a.csv\\s+\U0001F4CA data\\s+repo 2")
+  expect_match(tree, "b.csv\\s+\U0001F4CA data\\s+ex2")
+})
+
 test_that(".file_tree_block marks junk from repo_check for a repository link", {
   files <- data.frame(repo_url = "https://osf.io/abcde", file_name = "raw.csv",
                       file_path = "data/raw.csv", data_type = "data")
