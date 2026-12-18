@@ -1,0 +1,3187 @@
+{
+    "ctNumber": "2026-527098-13-00",
+    "ctStatus": "Authorised",
+    "startDateEU": "2026-12-09",
+    "decisionDate": "2026-11-26T11:06:29.813",
+    "publishDate": "2026-12-12T02:37:33.656465138",
+    "ctPublicStatusCode": 3,
+    "authorizedApplication": {
+        "authorizedPartI": {
+            "id": 154839,
+            "rowSubjectCount": 53,
+            "rowCountriesInfo": [
+                {
+                    "eutctId": 100000000439,
+                    "name": "Korea, Republic of",
+                    "isoNumber": 410,
+                    "isoAlpha2Code": "KR",
+                    "isoAlpha3Code": "KOR",
+                    "current": true
+                },
+                {
+                    "eutctId": 100000000556,
+                    "name": "United Kingdom",
+                    "isoNumber": 826,
+                    "isoAlpha2Code": "GB",
+                    "isoAlpha3Code": "GBR",
+                    "current": true
+                },
+                {
+                    "eutctId": 100000000354,
+                    "name": "Canada",
+                    "isoNumber": 124,
+                    "isoAlpha2Code": "CA",
+                    "isoAlpha3Code": "CAN",
+                    "current": true
+                },
+                {
+                    "eutctId": 100000000465,
+                    "name": "Mexico",
+                    "isoNumber": 484,
+                    "isoAlpha2Code": "MX",
+                    "isoAlpha3Code": "MEX",
+                    "current": true
+                },
+                {
+                    "eutctId": 100000000329,
+                    "name": "Australia",
+                    "isoNumber": 36,
+                    "isoAlpha2Code": "AU",
+                    "isoAlpha3Code": "AUS",
+                    "current": true
+                },
+                {
+                    "eutctId": 100000000432,
+                    "name": "Japan",
+                    "isoNumber": 392,
+                    "isoAlpha2Code": "JP",
+                    "isoAlpha3Code": "JPN",
+                    "current": true
+                },
+                {
+                    "eutctId": 100000000557,
+                    "name": "United States",
+                    "isoNumber": 840,
+                    "isoAlpha2Code": "US",
+                    "isoAlpha3Code": "USA",
+                    "current": true
+                }
+            ],
+            "products": [
+                {
+                    "id": 649151,
+                    "part1MpRoleTypeCode": "1",
+                    "productDictionaryInfo": {
+                        "productPk": "11470018",
+                        "productPharmForm": "SOLUTION FOR INJECTION/INFUSION",
+                        "euMpNumber": "PRD11470018",
+                        "prodAuthStatus": 1,
+                        "prodName": "BI 3810477",
+                        "pharmForm": "SOLUTION FOR INJECTION/INFUSION",
+                        "sponsorProductCode": "BI 3810477",
+                        "activeSubstanceName": "BI 3810477",
+                        "euSubstNumber": "SUB396474",
+                        "nameOrg": "BOEHRINGER INGELHEIM INTERNATIONAL",
+                        "productSubstances": [
+                            {
+                                "productPk": "11470018",
+                                "substancePk": "396477",
+                                "nameOrg": "BOEHRINGER INGELHEIM INTERNATIONAL",
+                                "substanceOrigin": "Protein - Other",
+                                "actSubstOrigin": "Protein - Other",
+                                "actSubstName": "BI 3810477",
+                                "substanceEvCode": "SUB396474"
+                            }
+                        ],
+                        "activeSubstanceOtherDescriptiveName": ""
+                    },
+                    "isPaediatricFormulation": false,
+                    "mpRoleInTrial": "1",
+                    "orphanDrugEdit": false,
+                    "doseUom": "mg milligram(s)",
+                    "maxDailyDoseAmount": "00",
+                    "doseUomTotal": "mg milligram(s)",
+                    "maxTotalDoseAmount": "00",
+                    "maxTreatmentPeriod": 12,
+                    "timeUnitCode": "2",
+                    "otherMedicinalProduct": "of biological origin",
+                    "evCode": "PRD11470018",
+                    "sponsorProductCodeEdit": "BI 3810477",
+                    "devices": [
+
+                    ],
+                    "characteristics": [
+                        "11"
+                    ],
+                    "routes": [
+                        "SUBCUTANEOUS INJECTION"
+                    ],
+                    "allSubstancesChemicals": false,
+                    "productName": "BI 3810477",
+                    "jsonActiveSubstanceNames": "bi 3810477",
+                    "pharmaceuticalFormDisplay": "SOLUTION FOR INJECTION/INFUSION"
+                },
+                {
+                    "id": 649150,
+                    "part1MpRoleTypeCode": "1",
+                    "productDictionaryInfo": {
+                        "productPharmForm": "N/A",
+                        "euMpNumber": "N/A",
+                        "marketingAuthNumber": "N/A",
+                        "prodName": "Placebo to BI 3810477",
+                        "pharmForm": "N/A",
+                        "activeSubstanceName": "N/A",
+                        "euSubstNumber": "N/A",
+                        "productOtherName": "N/A",
+                        "authorisationCountryCode": "IS",
+                        "nameOrg": "N/A",
+                        "sponsorSubstanceCode": "N/A",
+                        "atcCode": "N/A",
+                        "atcName": "N/A",
+                        "atcTermLevel": "N/A",
+                        "activeSubstanceOtherDescriptiveName": "N/A"
+                    },
+                    "isPaediatricFormulation": false,
+                    "mpRoleInTrial": "3",
+                    "timeUnitCode": "2",
+                    "evCode": "N/A",
+                    "devices": [
+
+                    ],
+                    "characteristics": [
+
+                    ],
+                    "routes": [
+
+                    ],
+                    "allSubstancesChemicals": false,
+                    "productName": "Placebo to BI 3810477",
+                    "jsonActiveSubstanceNames": "n/a",
+                    "pharmaceuticalFormDisplay": "N/A"
+                }
+            ],
+            "trialDetails": {
+                "clinicalTrialIdentifiers": {
+                    "fullTitle": "A randomised, double-blind, placebo-controlled Phase IIa trial to evaluate the efficacy, pharmacokinetics, pharmacodynamics, safety, and tolerability of BI 3810477 with or without standard of care in patients with idiopathic pulmonary fibrosis",
+                    "fullTitleTranslations": [
+                        {
+                            "id": 13352556,
+                            "uuid": "a29d4610-4b6a-452a-800f-6cb477c42b33",
+                            "attributeTranslation": "Ensayo de fase IIa, aleatorizado, doble ciego y comparado con placebo para evaluar la eficacia, la farmacocinética, la farmacodinámica, la seguridad y la tolerabilidad de BI 3810477 con o sin el tratamiento de referencia en pacientes con fibrosis pulmonar idiopática.",
+                            "language": 7,
+                            "languageDescription": "Spanish"
+                        }
+                    ],
+                    "publicTitle": "A study to test whether BI 3810477 helps people with idiopathic pulmonary fibrosis when taken with or without standard treatment.",
+                    "publicTitleTranslations": [
+                        {
+                            "id": 13352567,
+                            "uuid": "26c5758e-07b5-4ed3-952d-5071e8039c12",
+                            "attributeTranslation": "Estudio para comprobar si BI 3810477 administrado con o sin el tratamiento de referencia ayuda a las personas con fibrosis pulmonar idiopática.",
+                            "language": 7,
+                            "languageDescription": "Spanish"
+                        }
+                    ],
+                    "shortTitle": "1530-0005",
+                    "secondaryIdentifyingNumbers": {
+                        "whoUniversalTrialNumber": {
+                            "id": 611814,
+                            "number": "U1111-1341-7731"
+                        },
+                        "additionalRegistries": [
+
+                        ]
+                    }
+                },
+                "trialInformation": {
+                    "trialCategory": {
+                        "isLowIntervention": false,
+                        "trialPhase": "4",
+                        "trialCategory": "2",
+                        "justificationForTrialCategory": "This clinical trial is carried out to investigate safety and efficacy of a new therapy in patients.",
+                        "trialCategoryId": 143943
+                    },
+                    "medicalCondition": {
+                        "partIMedicalConditions": [
+                            {
+                                "id": 163049,
+                                "medicalCondition": "Idiopathic pulmonary fibrosis",
+                                "medicalConditionTranslations": [
+                                    {
+                                        "id": 13352541,
+                                        "uuid": "fac0a9a1-6b3c-4a7b-a239-300fee1f3ba4",
+                                        "attributeTranslation": "Fibrosis pulmonar idiopática.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ],
+                                "isConditionRareDisease": true
+                            }
+                        ]
+                    },
+                    "trialObjective": {
+                        "trialScopes": [
+                            {
+                                "code": "5",
+                                "trialScopeId": 473015
+                            },
+                            {
+                                "code": "13",
+                                "otherDescription": "Tolerability",
+                                "trialScopeId": 473012
+                            },
+                            {
+                                "code": "6",
+                                "trialScopeId": 473013
+                            },
+                            {
+                                "code": "4",
+                                "trialScopeId": 473016
+                            },
+                            {
+                                "code": "7",
+                                "trialScopeId": 473014
+                            }
+                        ],
+                        "mainObjective": "The primary objective is to investigate the effect of BI 3810477 on lung function decline by estimating the absolute difference in the mean change from baseline in FVC [mL] at Week 12 between BI 3810477 and placebo.",
+                        "mainObjectiveTranslations": [
+                            {
+                                "id": 13352566,
+                                "uuid": "564256cd-7e51-427d-8899-2122fffa8666",
+                                "attributeTranslation": "El objetivo principal es investigar el efecto de BI 3810477 en el deterioro de la función pulmonar mediante la estimación de la variación absoluta en el cambio medio con respecto al inicio en la CVF [ml] en la semana 12 entre el BI 3810477 y el placebo.",
+                                "language": 7,
+                                "languageDescription": "Spanish"
+                            }
+                        ],
+                        "secondaryObjectives": [
+                            {
+                                "id": 560673,
+                                "number": 1,
+                                "secondaryObjective": "The secondary objective is to investigate the effect on the extent of fibrotic involvement in the lung via QLF (%), epithelial/endothelial barrier integrity via SP-D (ng/mL), and gas exchange via DLCO % at Week 12 between BI 3810477 and placebo.",
+                                "secondaryObjectiveTranslations": [
+                                    {
+                                        "id": 13352568,
+                                        "uuid": "8a8cc60c-3e6a-46d1-8743-f21b09344776",
+                                        "attributeTranslation": "El objetivo secundario es investigar el efecto en la amplitud de la afectación fibrótica en el pulmón mediante la puntuación de la fibrosis pulmonar cuantitativa (Quantitative Lung Fibrosis score, QLF) (%), la integridad de la barrera epitelial o endotelial mediante la concentración de SP-D (ng/ml) y el intercambio de gases mediante la DPCO (%) en la semana 12 entre el BI 3810477 y el placebo.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    "eligibilityCriteria": {
+                        "principalInclusionCriteria": [
+                            {
+                                "id": 1061491,
+                                "number": 1,
+                                "principalInclusionCriteria": "1. Diagnosis of Idiopathic Pulmonary Fibrosis (IPF)",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352557,
+                                        "uuid": "9678f0b5-8a27-4896-80f9-ea623faf105f",
+                                        "attributeTranslation": "1. Diagnóstico de fibrosis pulmonar idiopática (FPI).",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1061492,
+                                "number": 2,
+                                "principalInclusionCriteria": "2. Participants may be either:  - On stable monotherapy with nintedanib, pirfenidone, or nerandomilast for at least 12 weeks prior to Visit 1 and are planning to stay on this background treatment through the screening period and during the treatment period.  OR - Not currently on treatment with nintedanib, pirfenidone, or nerandomilast for at least 12 weeks prior to Visit 1 (i.e. either antifibrotic-treatment naïve or previously discontinued) and do not plan to start or re-start antifibrotic treatment during the screening or the treatment periods.",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352558,
+                                        "uuid": "f8ff4ab4-9ec3-4a72-9fcb-bcd7f8498382",
+                                        "attributeTranslation": "2. Los participante pueden encontrarse en una de estas dos situaciones: \n— Han recibido monoterapia estable con nintedanib, pirfenidona o nerandomilast durante al menos 12 semanas antes de la visita 1 y tienen previsto permanecer con este tratamiento de base durante el periodo de selección y durante el periodo de tratamiento. \nO\n— No reciben tratamiento con nintedanib, pirfenidona o nerandomilast ni actualmente ni durante al menos 12 semanas antes de la visita 1 (es decir, sin tratamiento previo con antifibróticos o con suspensión previa del tratamiento) y no tienen previsto iniciar ni reiniciar el tratamiento con antifibróticos durante los periodos de selección o de tratamiento.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1061493,
+                                "number": 3,
+                                "principalInclusionCriteria": "3. Patients with an extent of fibrosis ≥10% as per an HRCT of the chest performed within 12 months prior to Visit 1 or during the screening period (if not available) and confirmed by central review",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352559,
+                                        "uuid": "a6a008dd-e71e-42bd-979d-6121450a1115",
+                                        "attributeTranslation": "3. Pacientes con una extensión de la fibrosis ≥10 % según una TCAR del tórax realizada en los 12 meses anteriores a la visita 1 o durante el periodo de selección (si no está disponible) y confirmada por la revisión central.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1061494,
+                                "number": 4,
+                                "principalInclusionCriteria": "4. Patients with a Forced vital capacity (FVC) ≥45% predicted at Visit 1. Predicted normal values will be calculated according to Global Lung Function Initiative (GLI)",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352560,
+                                        "uuid": "5570cdb7-0ffb-4115-ba06-3e50379caab2",
+                                        "attributeTranslation": "4. Pacientes con una capacidad vital forzada (CVF) ≥45 % del valor previsto en la visita 1. Los valores normales previstos se calcularán según la Iniciativa Global para la Función Pulmonar (Global Lung Function Initiative, GLI).",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1061495,
+                                "number": 5,
+                                "principalInclusionCriteria": "5. Diffusing capacity of the lung for carbon monoxide (DLCO) ≥25% and <80% of predicted normal corrected for Haemoglobin (Hb) at Visit 1",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352561,
+                                        "uuid": "c435eba0-e1e4-4b74-a2af-2daa1c8a2ab9",
+                                        "attributeTranslation": "5. Capacidad de difusión pulmonar del monóxido de carbono (DPCO) ≥25 % y <80 % del valor normal previsto corregido para la hemoglobina (Hb) en la visita 1.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1061496,
+                                "number": 6,
+                                "principalInclusionCriteria": "6. 40 years of age or older at the time of informed consent signature",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352562,
+                                        "uuid": "3fea8719-4482-4479-9b7a-a90d9d980636",
+                                        "attributeTranslation": "6. Edad de 40 años o más en el momento de la firma del consentimiento informado.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1061497,
+                                "number": 7,
+                                "principalInclusionCriteria": "7. Signed and dated written informed consent in accordance with ICH-GCP and local legislation prior to admission to the trial",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352563,
+                                        "uuid": "e2859122-9060-4426-8714-820f28b349fa",
+                                        "attributeTranslation": "7. Consentimiento informado por escrito, firmado y fechado, de conformidad con las directrices de BPC del ICH y la legislación local antes de la inclusión en el ensayo.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1061498,
+                                "number": 8,
+                                "principalInclusionCriteria": "8. Males or females of non-childbearing potential •  A woman of non-childbearing potential is considered eligible for participation if nonfertile, i.e. postmenopausal (defined as no menses for 12 months without an alternative medical cause) or after permanent sterilisation which must have included a bilateral oophorectomy. Not eligible for the trial are women that still have the potential for future oocyte donation for in vitro fertilisation methods, including women that have had a hysterectomy or bilateral salpingectomy without bilateral oophorectomy. Tubal ligation is NOT a method of permanent sterilization.",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352564,
+                                        "uuid": "0ed59dc4-78af-4f7c-9988-fb0c03da73e5",
+                                        "attributeTranslation": "8. Hombres o mujeres sin posibilidad de quedarse embarazadas.\n• Una mujer sin posibilidad de quedarse embarazada se considera apta para participar si no es fértil, es decir, posmenopáusica (definida como la ausencia de menstruación durante 12 meses sin una causa médica alternativa) o después de la esterilización permanente, que debe haber incluido una ooforectomía bilateral. No son aptas para el ensayo las mujeres que todavía tienen la posibilidad de donar óvulos para métodos de fecundación in vitro, incluidas las mujeres que se hayan sometido a una histerectomía o salpingectomía bilateral sin ooforectomía bilateral. La ligadura de trompas NO es un método de esterilización permanente.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1061499,
+                                "number": 9,
+                                "principalInclusionCriteria": "9. Further inclusion criteria apply.",
+                                "principalInclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352565,
+                                        "uuid": "d867302a-ad3d-44c6-9770-09f4ad572f0e",
+                                        "attributeTranslation": "9. Se aplican otros criterios de inclusión.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            }
+                        ],
+                        "principalExclusionCriteria": [
+                            {
+                                "id": 1810049,
+                                "number": 1,
+                                "principalExclusionCriteria": "1. Acute exacerbation of Idiopathic Pulmonary Fibrosis (IPF) within at least 12 weeks prior to Visit 1 and/or during the screening period (per investigator judgment)",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352547,
+                                        "uuid": "c26de673-8c5f-4dd4-a7fb-b0806f2f2fb9",
+                                        "attributeTranslation": "1. Exacerbación aguda de la fibrosis pulmonar idiopática (FPI) durante las 12 semanas previas a la visita 1 o durante el periodo de selección (según criterio del investigador).",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1810050,
+                                "number": 2,
+                                "principalExclusionCriteria": "2. Relevant airways obstruction (pre-bronchodilator Forced expiratory volume in 1 second (FEV1)/Forced vital capacity (FVC) <0.7) at Visit 1",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352548,
+                                        "uuid": "e5e9de7f-5f4b-4d8c-a38b-04fd6ee891eb",
+                                        "attributeTranslation": "2. Obstrucción relevante de las vías respiratorias (volumen espiratorio máximo en 1 segundo [VEM1]/capacidad vital forzada [CVF] <0,7 antes del broncodilatador) en la visita 1.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1810051,
+                                "number": 3,
+                                "principalExclusionCriteria": "3. Exclusion of patients with emphysema >15 % of total lung volume on High-resolution computed tomography (HRCT) on central review",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352549,
+                                        "uuid": "1afac1e9-a9ee-4dd1-9e76-22067365d0b3",
+                                        "attributeTranslation": "3. Exclusión de los pacientes con enfisema >15 % del volumen pulmonar total en la tomografía computarizada de alta resolución (TCAR) según la revisión central.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1810052,
+                                "number": 4,
+                                "principalExclusionCriteria": "4. In the opinion of the investigator, other clinically significant pulmonary abnormalities",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352550,
+                                        "uuid": "478b2ff1-7fa1-4e8c-a3fa-e38bd48118cc",
+                                        "attributeTranslation": "4. En opinión del investigador, otras anomalías pulmonares clínicamente significativas.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1810053,
+                                "number": 5,
+                                "principalExclusionCriteria": "5. Lower respiratory tract infection requiring treatment within 4 weeks prior to Visit 1 and/or during the screening period",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352551,
+                                        "uuid": "ba15b29a-b12b-412d-9c7e-b74c5ce80cd7",
+                                        "attributeTranslation": "5. Infección respiratoria de vías bajas que requiere tratamiento en las 4 semanas anteriores a la visita 1 o durante el periodo de selección.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1810054,
+                                "number": 6,
+                                "principalExclusionCriteria": "6. Major surgery (major according to the investigator's assessment) performed within 12 weeks prior to randomisation or planned during the trial, e.g. hip replacement",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352552,
+                                        "uuid": "9f48b302-b44e-4d49-bdef-f87313bb85c4",
+                                        "attributeTranslation": "6. Cirugía mayor (mayor según la evaluación del investigador) realizada en las 12 semanas previas a la aleatorización o programada durante el periodo del ensayo, p. ej., reemplazo de cadera.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1810055,
+                                "number": 7,
+                                "principalExclusionCriteria": "7. Any documented active or suspected malignancy or history of malignancy within 5 years prior to screening, except appropriately treated basal cell carcinoma of the skin, squamous cell carcinoma of the skin, or in situ carcinoma of uterine cervix",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352553,
+                                        "uuid": "30e364e5-84a3-42cf-961b-7feffd0ed20b",
+                                        "attributeTranslation": "7. Cualquier sospecha o confirmación de tumor maligno activo, o antecedentes de tumor maligno en los 5 años previos a la selección, excepto el carcinoma basocelular de piel, el carcinoma epidermoide de piel o el carcinoma localizado de cuello uterino tratados de forma adecuada.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1810056,
+                                "number": 8,
+                                "principalExclusionCriteria": "8. Cardiovascular comorbidities including: Severe hypertension (uncontrolled under treatment ≥160/100 mmHg at multiple occasions per investigator judgment) within 3 months of Visit 1, Myocardial infarction, stroke, or transient ischemic attack within 6 months of Visit 1, Unstable cardiac angina within 6 months of Visit 1",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352554,
+                                        "uuid": "aea6f65b-409e-4dea-8d71-28c804e8adba",
+                                        "attributeTranslation": "8. Comorbilidades cardiovasculares, entre otras: hipertensión grave (no controlada con tratamiento ≥160/100 mmHg en varias ocasiones, según el criterio del investigador) en un plazo de 3 meses desde la visita 1, infarto de miocardio, accidente cerebrovascular o accidente isquémico transitorio en un plazo de 6 meses desde la visita 1, angina de pecho inestable en un plazo de 6 meses desde la visita 1.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1810057,
+                                "number": 9,
+                                "principalExclusionCriteria": "9. Further exclusion criteria apply.",
+                                "principalExclusionCriteriaTranslations": [
+                                    {
+                                        "id": 13352555,
+                                        "uuid": "6e0c954f-ebb7-4820-a481-ad408cbeac4b",
+                                        "attributeTranslation": "9. Se aplican otros criterios de exclusión.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    "endPoint": {
+                        "primaryEndPoints": [
+                            {
+                                "id": 1242418,
+                                "number": 1,
+                                "endPoint": "Absolute change from baseline in FVC [mL] at Week 12",
+                                "isPrimary": true,
+                                "endPointTranslations": [
+                                    {
+                                        "id": 13352542,
+                                        "uuid": "e6608e90-a160-4a00-8539-c005a0dc0982",
+                                        "attributeTranslation": "Variación absoluta desde el inicio en la CVF (ml) en la semana 12.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            }
+                        ],
+                        "secondaryEndPoints": [
+                            {
+                                "id": 1242419,
+                                "number": 1,
+                                "endPoint": "Absolute change from baseline in QLF Draft[%] on HRCT at Week 12",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+                                    {
+                                        "id": 13352543,
+                                        "uuid": "d48f43d5-5134-43b8-b88c-6c112417d40d",
+                                        "attributeTranslation": "Variación absoluta desde el inicio en la QLF [%] en la TCAR en la semana 12.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1242420,
+                                "number": 2,
+                                "endPoint": "Absolute change from baseline in log10-transformed SP-D plasma concentration [ng/mL] at Week 12",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+                                    {
+                                        "id": 13352544,
+                                        "uuid": "b39b7df0-cbfa-4b2e-aa64-25dec7f46759",
+                                        "attributeTranslation": "Variación absoluta desde el inicio en la concentración plasmática de SP-D transformada por log10 [ng/ml] en la semana 12.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1242421,
+                                "number": 3,
+                                "endPoint": "Absolute change from baseline in FVC % predicted at Week 12",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+                                    {
+                                        "id": 13352545,
+                                        "uuid": "2b55126e-1fb6-42a0-a962-791cf6bc405a",
+                                        "attributeTranslation": "Variación absoluta desde el inicio en la CVF (% del valor previsto) en la semana 12.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            },
+                            {
+                                "id": 1242422,
+                                "number": 4,
+                                "endPoint": "Absolute change from baseline in DLCO % predicted at Week 12",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+                                    {
+                                        "id": 13352546,
+                                        "uuid": "6fc0e213-22dd-4958-992c-52271c04a879",
+                                        "attributeTranslation": "Variación absoluta desde el inicio en la DPCO (% del valor previsto) en la semana 12.",
+                                        "language": 7,
+                                        "languageDescription": "Spanish"
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    "trialDuration": {
+                        "estimatedGlobalEndDate": "2028-04-27",
+                        "estimatedEndDate": "2028-04-27",
+                        "estimatedRecruitmentStartDate": "2026-11-13"
+                    },
+                    "sourceOfMonetarySupport": [
+
+                    ],
+                    "populationOfTrialSubjects": {
+                        "ageRanges": [
+                            {
+                                "id": 426691,
+                                "ageRangeCategoryCode": "4",
+                                "ageRangeCategory": "4"
+                            },
+                            {
+                                "id": 426690,
+                                "ageRangeCategoryCode": "3",
+                                "ageRangeCategory": "3"
+                            }
+                        ],
+                        "ageRangeSecondaryIds": [
+                            {
+                                "id": 426692,
+                                "ageRangeCategoryCode": "4",
+                                "ctAgeRangeCode": "7",
+                                "ctAgeRange": "7",
+                                "ageRangeCategory": "4"
+                            },
+                            {
+                                "id": 426693,
+                                "ageRangeCategoryCode": "4",
+                                "ctAgeRangeCode": "8",
+                                "ctAgeRange": "8",
+                                "ageRangeCategory": "4"
+                            }
+                        ],
+                        "clinicalTrialGroups": [
+                            {
+                                "code": "2",
+                                "name": "Patients"
+                            }
+                        ],
+                        "isFemaleSubjects": true,
+                        "isMaleSubjects": true,
+                        "isVulnerablePopulationSelected": false
+                    },
+                    "individualParticipantData": {
+                        "planToShareIPD": "1",
+                        "planDescription": "Researchers can request access to the documents regarding this study using the link https://www.clinicalstudies.boehringer-ingelheim.com/msw/datasharing, and upon a signed “Document Sharing Agreement”. Furthermore, researchers can request access to the clinical study data, for this and other listed studies, after the submission of a research proposal and according to the terms outlined on the website. Time Frame: One year after the approval has been granted by major Regulatory Authorities and after the primary manuscript has been accepted for publication, or after termination of the development program. Access Criteria: For study documents – upon signing of a ‚Document Sharing Agreement‘. For study data – 1. after the submission and approval of the research proposal (checks will be performed by the sponsor and/or the independent review panel, including checking that the planned analysis does not compete with sponsor's publication plan); 2. and upon signing of a legal agreement."
+                    }
+                },
+                "protocolInformation": {
+                    "studyDesign": {
+                        "periodDetails": [
+
+                        ]
+                    }
+                },
+                "scientificAdviceAndPip": {
+                    "scientificAdvices": [
+
+                    ],
+                    "paediatricInvestigationPlan": [
+
+                    ]
+                },
+                "associatedClinicalTrials": [
+
+                ],
+                "references": [
+
+                ],
+                "pubmedCode": [
+
+                ],
+                "pubmedUrl": [
+
+                ]
+            },
+            "assessmentOutcome": "acceptable",
+            "assessmentOutcomeDate": "2026-11-25",
+            "conclusionDate": "2026-11-25",
+            "therapeuticAreas": [
+                {
+                    "code": "8",
+                    "name": "Diseases [C] - Respiratory Tract Diseases [C08]"
+                }
+            ],
+            "medicalConditions": [
+                {
+                    "id": 163049,
+                    "medicalCondition": "Idiopathic pulmonary fibrosis",
+                    "isConditionRareDisease": true
+                }
+            ],
+            "sponsors": [
+                {
+                    "id": 176826,
+                    "primary": true,
+                    "publicContacts": [
+                        {
+                            "id": 523326,
+                            "type": "Public",
+                            "functionalName": "CT Disclosure & Data Transparency",
+                            "functionalEmailAddress": "clintriage.rdg@boehringer-ingelheim.com",
+                            "telephone": "+498002430127",
+                            "organisation": {
+                                "id": 1013001,
+                                "type": "Pharmaceutical company",
+                                "typeCode": "10",
+                                "name": "Boehringer Ingelheim International GmbH",
+                                "commercial": true,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100000481",
+                                "organisationLocationStatus": "Active"
+                            }
+                        }
+                    ],
+                    "scientificContacts": [
+                        {
+                            "id": 523327,
+                            "type": "Scientific",
+                            "functionalName": "CT Disclosure & Data Transparency",
+                            "functionalEmailAddress": "clintriage.rdg@boehringer-ingelheim.com",
+                            "telephone": "+498002430127",
+                            "organisation": {
+                                "id": 1013001,
+                                "type": "Pharmaceutical company",
+                                "typeCode": "10",
+                                "name": "Boehringer Ingelheim International GmbH",
+                                "commercial": true,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100000481",
+                                "organisationLocationStatus": "Active"
+                            }
+                        }
+                    ],
+                    "thirdParties": [
+                        {
+                            "id": 821654,
+                            "organisationAddress": {
+                                "id": 1019774,
+                                "organisation": {
+                                    "id": 1066164,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Voiant LLC",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100051555",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150844,
+                                    "oneLine": "135 Beaver Street Suite 208",
+                                    "addressLine1": "135 Beaver Street Suite 208",
+                                    "addressLine2": "",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Waltham",
+                                    "postcode": "02452-8463",
+                                    "country": 840,
+                                    "countryName": "United States"
+                                },
+                                "phone": "+18889633742",
+                                "email": "info@voiantlcinical.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100090486"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270603,
+                                    "code": "7"
+                                }
+                            ],
+                            "phoneNumber": "+18889633742",
+                            "email": "info@voiantlcinical.com"
+                        },
+                        {
+                            "id": 821661,
+                            "organisationAddress": {
+                                "id": 1019781,
+                                "organisation": {
+                                    "id": 1066171,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "IQVIA Limited",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100008655",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150851,
+                                    "oneLine": "The Point, Paddington, 37 North Wharf Road",
+                                    "addressLine1": "The Point",
+                                    "addressLine2": "Paddington",
+                                    "addressLine3": "37 North Wharf Road",
+                                    "addressLine4": "",
+                                    "city": "London",
+                                    "postcode": "W2 1AF",
+                                    "country": 826,
+                                    "countryName": "United Kingdom"
+                                },
+                                "phone": "+441184506016",
+                                "email": "eu_clinical_trials_information@iqvia.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100078764"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270611,
+                                    "code": "1"
+                                },
+                                {
+                                    "id": 1270612,
+                                    "code": "12"
+                                },
+                                {
+                                    "id": 1270613,
+                                    "code": "15",
+                                    "value": "Informed consent"
+                                },
+                                {
+                                    "id": 1270614,
+                                    "code": "2"
+                                }
+                            ],
+                            "phoneNumber": "+441184506016",
+                            "email": "eu_clinical_trials_information@iqvia.com"
+                        },
+                        {
+                            "id": 821657,
+                            "organisationAddress": {
+                                "id": 1019788,
+                                "organisation": {
+                                    "id": 1066178,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Syneos Health UK Limited",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100008519",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150858,
+                                    "oneLine": "Business Park, 1 Pinehurst Road",
+                                    "addressLine1": "Business Park",
+                                    "addressLine2": "1 Pinehurst Road",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Farnborough",
+                                    "postcode": "GU14 7BF",
+                                    "country": 826,
+                                    "countryName": "United Kingdom"
+                                },
+                                "phone": "+31203018500",
+                                "email": "syneoshealth_euctr@syneoshealth.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100076804"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270607,
+                                    "code": "10"
+                                }
+                            ],
+                            "phoneNumber": "+31203018500",
+                            "email": "syneoshealth_euctr@syneoshealth.com"
+                        },
+                        {
+                            "id": 821652,
+                            "organisationAddress": {
+                                "id": 1019785,
+                                "organisation": {
+                                    "id": 1066175,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Transperfect Translations International Inc.",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100043494",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150855,
+                                    "oneLine": "1250 Broadway Fl 32th",
+                                    "addressLine1": "1250 Broadway Fl 32th",
+                                    "addressLine2": "",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "New York",
+                                    "postcode": "10001-3749",
+                                    "country": 840,
+                                    "countryName": "United States"
+                                },
+                                "phone": "+12126895555",
+                                "email": "info@transperfect.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100071938"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270601,
+                                    "code": "15",
+                                    "value": "Translations"
+                                }
+                            ],
+                            "phoneNumber": "+12126895555",
+                            "email": "info@transperfect.com"
+                        },
+                        {
+                            "id": 821653,
+                            "organisationAddress": {
+                                "id": 1019787,
+                                "organisation": {
+                                    "id": 1066177,
+                                    "type": "Non-Pharmaceutical company",
+                                    "typeCode": "11",
+                                    "name": "Staburo GmbH",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100042826",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150857,
+                                    "oneLine": "Aschauer Strasse 26a, Ramersdorf-Perlach",
+                                    "addressLine1": "Aschauer Strasse 26a",
+                                    "addressLine2": "Ramersdorf-Perlach",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Munich",
+                                    "postcode": "81549",
+                                    "country": 2013,
+                                    "countryName": "Germany"
+                                },
+                                "phone": "+498955271520",
+                                "email": "info@staburo.de",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100070791"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270602,
+                                    "code": "10"
+                                }
+                            ],
+                            "phoneNumber": "+498955271520",
+                            "email": "info@staburo.de"
+                        },
+                        {
+                            "id": 821656,
+                            "organisationAddress": {
+                                "id": 1019782,
+                                "organisation": {
+                                    "id": 1066172,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Tata Consultancy Services Deutschland GmbH",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100044872",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150852,
+                                    "oneLine": "Messeturm, Westend Sued",
+                                    "addressLine1": "Messeturm",
+                                    "addressLine2": "Westend Sued",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Frankfurt Am Main",
+                                    "postcode": "60308",
+                                    "country": 2013,
+                                    "countryName": "Germany"
+                                },
+                                "phone": "+4969787020",
+                                "email": "connect.lifescienceshealthcare@tcs.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100074146"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270606,
+                                    "code": "15",
+                                    "value": "TMF Management"
+                                }
+                            ],
+                            "phoneNumber": "+4969787020",
+                            "email": "connect.lifescienceshealthcare@tcs.com"
+                        },
+                        {
+                            "id": 821655,
+                            "organisationAddress": {
+                                "id": 1019783,
+                                "organisation": {
+                                    "id": 1066173,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "ClinTriCare GmbH & Co. KG",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100046398",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150853,
+                                    "oneLine": "Speyerer Strasse 4, Weststadt",
+                                    "addressLine1": "Speyerer Strasse 4",
+                                    "addressLine2": "Weststadt",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Heidelberg",
+                                    "postcode": "69115",
+                                    "country": 2013,
+                                    "countryName": "Germany"
+                                },
+                                "phone": "+49622139505200",
+                                "email": "info@clintricare.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100101582"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270604,
+                                    "code": "1"
+                                },
+                                {
+                                    "id": 1270605,
+                                    "code": "15",
+                                    "value": "Project Management (non-trial)"
+                                }
+                            ],
+                            "phoneNumber": "+49622139505200",
+                            "email": "info@clintricare.com"
+                        },
+                        {
+                            "id": 821662,
+                            "organisationAddress": {
+                                "id": 1019773,
+                                "organisation": {
+                                    "id": 1066163,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "ESMS Global Limited",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100023149",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150843,
+                                    "oneLine": "2nd Floor, Godfree Court, 29 Long Lane",
+                                    "addressLine1": "2nd Floor",
+                                    "addressLine2": "Godfree Court",
+                                    "addressLine3": "29 Long Lane",
+                                    "addressLine4": "",
+                                    "city": "London",
+                                    "postcode": "SE1 4PL",
+                                    "country": 826,
+                                    "countryName": "United Kingdom"
+                                },
+                                "phone": "+442071137878",
+                                "email": "info@esmsglobal.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100031903"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270615,
+                                    "code": "13"
+                                }
+                            ],
+                            "phoneNumber": "+442071137878",
+                            "email": "info@esmsglobal.com"
+                        },
+                        {
+                            "id": 821665,
+                            "organisationAddress": {
+                                "id": 1019771,
+                                "organisation": {
+                                    "id": 1066161,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Labcorp Central Laboratory Services LP",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100032236",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150841,
+                                    "oneLine": "8211 Scicor Drive",
+                                    "addressLine1": "8211 Scicor Drive",
+                                    "addressLine2": "",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Indianapolis",
+                                    "postcode": "46214-2942",
+                                    "country": 840,
+                                    "countryName": "United States"
+                                },
+                                "phone": "+41588227000",
+                                "email": "ctasubmissions@labcorp.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100050427"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270618,
+                                    "code": "4"
+                                }
+                            ],
+                            "phoneNumber": "+41588227000",
+                            "email": "ctasubmissions@labcorp.com"
+                        },
+                        {
+                            "id": 821664,
+                            "organisationAddress": {
+                                "id": 1019775,
+                                "organisation": {
+                                    "id": 1066165,
+                                    "type": "Non-Pharmaceutical company",
+                                    "typeCode": "11",
+                                    "name": "Momentive Software Inc.",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100055622",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150845,
+                                    "oneLine": "360 Central Avenue Suite 1120",
+                                    "addressLine1": "360 Central Avenue Suite 1120",
+                                    "addressLine2": "",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Saint Petersburg",
+                                    "postcode": "33701-3837",
+                                    "country": 840,
+                                    "countryName": "United States"
+                                },
+                                "phone": "+18666472677",
+                                "email": "quality@patheclinical.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100099001"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270617,
+                                    "code": "15",
+                                    "value": "Training Services"
+                                }
+                            ],
+                            "phoneNumber": "+18666472677",
+                            "email": "quality@patheclinical.com"
+                        },
+                        {
+                            "id": 821660,
+                            "organisationAddress": {
+                                "id": 1019780,
+                                "organisation": {
+                                    "id": 1066170,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Eresearchtechnology Inc.",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100013039",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150850,
+                                    "oneLine": "1818 Market Street Ste 2600",
+                                    "addressLine1": "1818 Market Street Ste 2600",
+                                    "addressLine2": "",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Philadelphia",
+                                    "postcode": "19103-3600",
+                                    "country": 840,
+                                    "countryName": "United States"
+                                },
+                                "phone": "+41799674061",
+                                "email": "customercare@clario.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100058657"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270610,
+                                    "code": "7"
+                                }
+                            ],
+                            "phoneNumber": "+41799674061",
+                            "email": "customercare@clario.com"
+                        },
+                        {
+                            "id": 821658,
+                            "organisationAddress": {
+                                "id": 1019784,
+                                "organisation": {
+                                    "id": 1066174,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Labfish Rental Solutions GmbH",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100053777",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150854,
+                                    "oneLine": "Usedomstrasse 7-9, Tonndorf",
+                                    "addressLine1": "Usedomstrasse 7-9",
+                                    "addressLine2": "Tonndorf",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Hamburg",
+                                    "postcode": "22047",
+                                    "country": 2013,
+                                    "countryName": "Germany"
+                                },
+                                "phone": "+494053005848",
+                                "email": "info@labfish.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100097893"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270608,
+                                    "code": "14"
+                                }
+                            ],
+                            "phoneNumber": "+494053005848",
+                            "email": "info@labfish.com"
+                        },
+                        {
+                            "id": 821651,
+                            "organisationAddress": {
+                                "id": 1019772,
+                                "organisation": {
+                                    "id": 1066162,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Almac Clinical Technologies LLC",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100043036",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150842,
+                                    "oneLine": "25 Fretz Road",
+                                    "addressLine1": "25 Fretz Road",
+                                    "addressLine2": "",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Souderton",
+                                    "postcode": "18964-2610",
+                                    "country": 840,
+                                    "countryName": "United States"
+                                },
+                                "phone": "+12156608500",
+                                "email": "AlmacCTQAGRC@almacgroup.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100071178"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270600,
+                                    "code": "3"
+                                }
+                            ],
+                            "phoneNumber": "+12156608500",
+                            "email": "AlmacCTQAGRC@almacgroup.com"
+                        },
+                        {
+                            "id": 821663,
+                            "organisationAddress": {
+                                "id": 1019786,
+                                "organisation": {
+                                    "id": 1066176,
+                                    "type": "Hospital/Clinic/Other health care facility",
+                                    "typeCode": "8",
+                                    "name": "Scout Clinical",
+                                    "commercial": false,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100042228",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150856,
+                                    "oneLine": "15770 Dallas Pkwy Ste 1075",
+                                    "addressLine1": "15770 Dallas Pkwy Ste 1075",
+                                    "addressLine2": "",
+                                    "addressLine3": "",
+                                    "addressLine4": "",
+                                    "city": "Dallas",
+                                    "postcode": "75248-3331",
+                                    "country": 840,
+                                    "countryName": "United States"
+                                },
+                                "phone": "+19725036119",
+                                "email": "info@scoutclinical.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100069713"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270616,
+                                    "code": "15",
+                                    "value": "Patient Related Services"
+                                }
+                            ],
+                            "phoneNumber": "+19725036119",
+                            "email": "info@scoutclinical.com"
+                        },
+                        {
+                            "id": 821659,
+                            "organisationAddress": {
+                                "id": 1019779,
+                                "organisation": {
+                                    "id": 1066169,
+                                    "type": "Pharmaceutical company",
+                                    "typeCode": "10",
+                                    "name": "Parexel International (IRL) Limited",
+                                    "commercial": true,
+                                    "isBusinessKeyValidated": true,
+                                    "businessKey": "ORG-100022780",
+                                    "organisationLocationStatus": "Active"
+                                },
+                                "address": {
+                                    "addressId": 1150849,
+                                    "oneLine": "1st Floor Block C, One Park Place, Hatch Street Upper",
+                                    "addressLine1": "1st Floor Block C",
+                                    "addressLine2": "One Park Place",
+                                    "addressLine3": "Hatch Street Upper",
+                                    "addressLine4": "",
+                                    "city": "Dublin 2",
+                                    "postcode": "D02 E762",
+                                    "country": 2017,
+                                    "countryName": "Ireland"
+                                },
+                                "phone": "+35314739500",
+                                "email": "clinicaltrial.enquiries@parexel.com",
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "LOC-100097697"
+                            },
+                            "sponsorDuties": [
+                                {
+                                    "id": 1270609,
+                                    "code": "14"
+                                }
+                            ],
+                            "phoneNumber": "+35314739500",
+                            "email": "clinicaltrial.enquiries@parexel.com"
+                        }
+                    ],
+                    "legislationComplianceResp": true,
+                    "contactPointResp": true,
+                    "article77ComplianceResp": true,
+                    "organisation": {
+                        "id": 1013001,
+                        "type": "Pharmaceutical company",
+                        "typeCode": "10",
+                        "name": "Boehringer Ingelheim International GmbH",
+                        "commercial": true,
+                        "isBusinessKeyValidated": true,
+                        "businessKey": "ORG-100000481",
+                        "organisationLocationStatus": "Active"
+                    },
+                    "addresses": [
+                        {
+                            "id": 969559,
+                            "organisation": {
+                                "id": 1013001,
+                                "type": "Pharmaceutical company",
+                                "typeCode": "10",
+                                "name": "Boehringer Ingelheim International GmbH",
+                                "commercial": true,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100000481",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1090990,
+                                "oneLine": "Binger Strasse 173",
+                                "addressLine1": "Binger Strasse 173",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Ingelheim Am Rhein",
+                                "postcode": "55216",
+                                "country": 2013,
+                                "countryName": "Germany"
+                            },
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100018243"
+                        }
+                    ],
+                    "isCommercial": true,
+                    "commercial": "Commercial"
+                },
+                {
+                    "id": 176825,
+                    "primary": false,
+                    "publicContacts": [
+
+                    ],
+                    "scientificContacts": [
+
+                    ],
+                    "thirdParties": [
+
+                    ],
+                    "organisation": {
+                        "id": 1066602,
+                        "type": "Pharmaceutical company",
+                        "typeCode": "10",
+                        "name": "Boehringer Ingelheim Espana S.A.",
+                        "commercial": true,
+                        "isBusinessKeyValidated": true,
+                        "businessKey": "ORG-100001431",
+                        "organisationLocationStatus": "Active"
+                    },
+                    "addresses": [
+                        {
+                            "id": 1020200,
+                            "organisation": {
+                                "id": 1066602,
+                                "type": "Pharmaceutical company",
+                                "typeCode": "10",
+                                "name": "Boehringer Ingelheim Espana S.A.",
+                                "commercial": true,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100001431",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1151361,
+                                "oneLine": "Carrer Prat De La Riba 50, Sant Cugat Del Valles",
+                                "addressLine1": "Carrer Prat De La Riba 50",
+                                "addressLine2": "Sant Cugat Del Valles",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Barcelona",
+                                "postcode": "08173",
+                                "country": 2027,
+                                "countryName": "Spain"
+                            },
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100001302"
+                        }
+                    ],
+                    "isCommercial": true,
+                    "commercial": "Commercial"
+                }
+            ],
+            "trialCategoryCode": "2",
+            "trialCategoryJustificationComment": "This clinical trial is carried out to investigate safety and efficacy of a new therapy in patients.",
+            "partOneTherapeuticAreas": [
+                {
+                    "id": 1312412,
+                    "therapeuticArea": {
+                        "code": "8",
+                        "name": "Diseases [C] - Respiratory Tract Diseases [C08]"
+                    }
+                }
+            ],
+            "productRoleGroupInfos": [
+                {
+                    "id": 478728,
+                    "comments": "BI 3810477",
+                    "productRoleCode": "1",
+                    "productRoleName": "Test",
+                    "products": [
+                        {
+                            "id": 649151,
+                            "part1MpRoleTypeCode": "1",
+                            "productDictionaryInfo": {
+                                "productPk": "11470018",
+                                "productPharmForm": "SOLUTION FOR INJECTION/INFUSION",
+                                "euMpNumber": "PRD11470018",
+                                "prodAuthStatus": 1,
+                                "prodName": "BI 3810477",
+                                "pharmForm": "SOLUTION FOR INJECTION/INFUSION",
+                                "sponsorProductCode": "BI 3810477",
+                                "activeSubstanceName": "BI 3810477",
+                                "euSubstNumber": "SUB396474",
+                                "nameOrg": "BOEHRINGER INGELHEIM INTERNATIONAL",
+                                "productSubstances": [
+                                    {
+                                        "productPk": "11470018",
+                                        "substancePk": "396477",
+                                        "nameOrg": "BOEHRINGER INGELHEIM INTERNATIONAL",
+                                        "substanceOrigin": "Protein - Other",
+                                        "actSubstOrigin": "Protein - Other",
+                                        "actSubstName": "BI 3810477",
+                                        "substanceEvCode": "SUB396474"
+                                    }
+                                ],
+                                "activeSubstanceOtherDescriptiveName": ""
+                            },
+                            "isPaediatricFormulation": false,
+                            "mpRoleInTrial": "1",
+                            "orphanDrugEdit": false,
+                            "doseUom": "mg milligram(s)",
+                            "maxDailyDoseAmount": "00",
+                            "doseUomTotal": "mg milligram(s)",
+                            "maxTotalDoseAmount": "00",
+                            "maxTreatmentPeriod": 12,
+                            "timeUnitCode": "2",
+                            "otherMedicinalProduct": "of biological origin",
+                            "evCode": "PRD11470018",
+                            "sponsorProductCodeEdit": "BI 3810477",
+                            "devices": [
+
+                            ],
+                            "characteristics": [
+                                "11"
+                            ],
+                            "routes": [
+                                "SUBCUTANEOUS INJECTION"
+                            ],
+                            "allSubstancesChemicals": false,
+                            "productName": "BI 3810477",
+                            "jsonActiveSubstanceNames": "bi 3810477",
+                            "pharmaceuticalFormDisplay": "SOLUTION FOR INJECTION/INFUSION"
+                        }
+                    ]
+                },
+                {
+                    "id": 478727,
+                    "comments": "Placebo to BI 3810477",
+                    "productRoleCode": "3",
+                    "productRoleName": "Placebo",
+                    "products": [
+                        {
+                            "id": 649150,
+                            "part1MpRoleTypeCode": "1",
+                            "productDictionaryInfo": {
+                                "productPharmForm": "N/A",
+                                "euMpNumber": "N/A",
+                                "marketingAuthNumber": "N/A",
+                                "prodName": "Placebo to BI 3810477",
+                                "pharmForm": "N/A",
+                                "activeSubstanceName": "N/A",
+                                "euSubstNumber": "N/A",
+                                "productOtherName": "N/A",
+                                "authorisationCountryCode": "IS",
+                                "nameOrg": "N/A",
+                                "sponsorSubstanceCode": "N/A",
+                                "atcCode": "N/A",
+                                "atcName": "N/A",
+                                "atcTermLevel": "N/A",
+                                "activeSubstanceOtherDescriptiveName": "N/A"
+                            },
+                            "isPaediatricFormulation": false,
+                            "mpRoleInTrial": "3",
+                            "timeUnitCode": "2",
+                            "evCode": "N/A",
+                            "devices": [
+
+                            ],
+                            "characteristics": [
+
+                            ],
+                            "routes": [
+
+                            ],
+                            "allSubstancesChemicals": false,
+                            "productName": "Placebo to BI 3810477",
+                            "jsonActiveSubstanceNames": "n/a",
+                            "pharmaceuticalFormDisplay": "N/A"
+                        }
+                    ]
+                }
+            ],
+            "isLowIntervention": false
+        },
+        "authorizedPartsII": [
+            {
+                "id": 354473,
+                "mscId": 63482,
+                "mscInfo": {
+                    "id": 63482,
+                    "clinicalTrialId": 29058,
+                    "countryOrganisationId": 2002,
+                    "reportingStatusCode": "Authorised",
+                    "fromDate": "2026-11-06",
+                    "toDate": "2026-11-06",
+                    "isProposedRms": false,
+                    "expressDecision": "unwilling",
+                    "countryName": "Belgium",
+                    "organisationInfo": {
+
+                    },
+                    "firstDecisionDate": "2026-11-26",
+                    "trialStatus": "Authorised",
+                    "trialPeriod": [
+
+                    ],
+                    "trialRecruitmentPeriod": [
+
+                    ],
+                    "hasRecruitmentStarted": false,
+                    "activeTrialPeriod": {
+
+                    },
+                    "activeTrialRecruitmentPeriod": {
+
+                    },
+                    "isWillingAtDayThreeView": false,
+                    "clinicalTrialStatusHistory": [
+                        {
+                            "id": 506194,
+                            "mscId": 63482,
+                            "trialStatus": "Under evaluation",
+                            "trialStatusDate": "2026-09-16T09:18:11.775"
+                        },
+                        {
+                            "id": 529149,
+                            "mscId": 63482,
+                            "trialStatus": "Authorised",
+                            "trialStatusDate": "2026-11-26T17:13:31.307"
+                        }
+                    ],
+                    "applicationTypeMsc": "1",
+                    "mscName": "Belgium",
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2026-11-19",
+                    "decision": "authorized",
+                    "decisionDate": "2026-11-26"
+                },
+                "decisionDate": "2026-11-26",
+                "recruitmentSubjectCount": 3,
+                "trialSites": [
+                    {
+                        "id": 2499299,
+                        "organisationAddressInfo": {
+                            "id": 1017689,
+                            "organisation": {
+                                "id": 1064069,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Centre hospitalier universitaire de Liege",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100011851",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148242,
+                                "oneLine": "Avenue De L'Hopital 1",
+                                "addressLine1": "Avenue De L'Hopital 1",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Liege",
+                                "postcode": "4000",
+                                "country": 2002,
+                                "countryName": "Belgium"
+                            },
+                            "phone": "+3242443985",
+                            "email": "j.guiot@chuliege.be",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100021678"
+                        },
+                        "personInfo": {
+                            "id": 2769301,
+                            "firstName": "Julien",
+                            "lastName": "Guiot",
+                            "telephone": "+3242443985",
+                            "email": "j.guiot@chuliege.be",
+                            "title": "1"
+                        },
+                        "departmentName": "Pneumology-Allergology"
+                    }
+                ],
+                "applicationStatusCode": "Authorised"
+            },
+            {
+                "id": 354444,
+                "mscId": 63484,
+                "mscInfo": {
+                    "id": 63484,
+                    "clinicalTrialId": 29058,
+                    "countryOrganisationId": 2013,
+                    "reportingStatusCode": "Authorised",
+                    "fromDate": "2026-11-06",
+                    "toDate": "2026-11-06",
+                    "isProposedRms": false,
+                    "expressDecision": "unwilling",
+                    "countryName": "Germany",
+                    "organisationInfo": {
+
+                    },
+                    "firstDecisionDate": "2026-11-27",
+                    "trialStatus": "Authorised",
+                    "trialPeriod": [
+
+                    ],
+                    "trialRecruitmentPeriod": [
+
+                    ],
+                    "hasRecruitmentStarted": false,
+                    "activeTrialPeriod": {
+
+                    },
+                    "activeTrialRecruitmentPeriod": {
+
+                    },
+                    "isWillingAtDayThreeView": false,
+                    "clinicalTrialStatusHistory": [
+                        {
+                            "id": 506196,
+                            "mscId": 63484,
+                            "trialStatus": "Under evaluation",
+                            "trialStatusDate": "2026-09-16T09:18:11.816"
+                        },
+                        {
+                            "id": 529282,
+                            "mscId": 63484,
+                            "trialStatus": "Authorised",
+                            "trialStatusDate": "2026-11-27T12:16:48.903"
+                        }
+                    ],
+                    "applicationTypeMsc": "1",
+                    "mscName": "Germany",
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2026-11-16",
+                    "decision": "authorized",
+                    "decisionDate": "2026-11-27"
+                },
+                "decisionDate": "2026-11-27",
+                "recruitmentSubjectCount": 5,
+                "trialSites": [
+                    {
+                        "id": 2499072,
+                        "organisationAddressInfo": {
+                            "id": 1017727,
+                            "organisation": {
+                                "id": 1064108,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "HELIOS Hanseklinikum Stralsund GmbH",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100034366",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148289,
+                                "oneLine": "Grosse Parower Strasse 47-53, Knieper",
+                                "addressLine1": "Grosse Parower Strasse 47-53",
+                                "addressLine2": "Knieper",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Stralsund",
+                                "postcode": "18435",
+                                "country": 2013,
+                                "countryName": "Germany"
+                            },
+                            "phone": "+493831352930",
+                            "email": "christian.warnke@helios-gesundheit.de",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100054470"
+                        },
+                        "personInfo": {
+                            "id": 2769049,
+                            "firstName": "Christian",
+                            "lastName": "Warnke",
+                            "telephone": "+493831352930",
+                            "email": "christian.warnke@helios-gesundheit.de",
+                            "title": "1"
+                        },
+                        "departmentName": "Pneumologie"
+                    },
+                    {
+                        "id": 2499073,
+                        "organisationAddressInfo": {
+                            "id": 1017730,
+                            "organisation": {
+                                "id": 1064111,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Vivantes Netzwerk fuer Gesundheit GmbH",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100023624",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148292,
+                                "oneLine": "Rudower Strasse 48, Buckow",
+                                "addressLine1": "Rudower Strasse 48",
+                                "addressLine2": "Buckow",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Berlin",
+                                "postcode": "12351",
+                                "country": 2013,
+                                "countryName": "Germany"
+                            },
+                            "phone": "+4930130142031",
+                            "email": "sven.glaeser@vivantes.de",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100055087"
+                        },
+                        "personInfo": {
+                            "id": 2769050,
+                            "firstName": "Sven",
+                            "lastName": "Glaeser",
+                            "telephone": "+4930130142031",
+                            "email": "sven.glaeser@vivantes.de",
+                            "title": "2"
+                        },
+                        "departmentName": "Vivantes Klinikum Neukölln - Klinik für Innere Medizin – Pneumologie und Infektiologie"
+                    },
+                    {
+                        "id": 2499076,
+                        "organisationAddressInfo": {
+                            "id": 1017735,
+                            "organisation": {
+                                "id": 1064116,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Caritas Krankenhaus St. Maria gGmbH",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100043678",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148297,
+                                "oneLine": "Ludwigstrasse 68",
+                                "addressLine1": "Ludwigstrasse 68",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Donaustauf",
+                                "postcode": "93093",
+                                "country": 2013,
+                                "countryName": "Germany"
+                            },
+                            "phone": "+49940380751",
+                            "email": "Christoph.fisser@klinik.uni-regensburg.de",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100072222"
+                        },
+                        "personInfo": {
+                            "id": 2769053,
+                            "firstName": "Christoph",
+                            "lastName": "Fisser",
+                            "telephone": "+49940380751",
+                            "email": "Christoph.fisser@klinik.uni-regensburg.de",
+                            "title": "2"
+                        },
+                        "departmentName": "Hospital"
+                    },
+                    {
+                        "id": 2499074,
+                        "organisationAddressInfo": {
+                            "id": 1017734,
+                            "organisation": {
+                                "id": 1064115,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Universitaetsklinikum Aachen AöR",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100023618",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148296,
+                                "oneLine": "Pauwelsstrasse 30",
+                                "addressLine1": "Pauwelsstrasse 30",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Aachen",
+                                "postcode": "52074",
+                                "country": 2013,
+                                "countryName": "Germany"
+                            },
+                            "phone": "+492418088763",
+                            "email": "mdreher@ukaachen.de",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100032772"
+                        },
+                        "personInfo": {
+                            "id": 2769051,
+                            "firstName": "Michael",
+                            "lastName": "Dreher",
+                            "telephone": "+492418088763",
+                            "email": "mdreher@ukaachen.de",
+                            "title": "2"
+                        },
+                        "departmentName": "Medizinische Klinik V - Klinik für Pneumologie und Internistische Intensivmedizin"
+                    },
+                    {
+                        "id": 2499075,
+                        "organisationAddressInfo": {
+                            "id": 1017732,
+                            "organisation": {
+                                "id": 1064113,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Krankenhaus Bethanien gGmbH",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042719",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148294,
+                                "oneLine": "Aufderhoeher Strasse 169, Ohligs/Aufderhoehe",
+                                "addressLine1": "Aufderhoeher Strasse 169",
+                                "addressLine2": "Ohligs/Aufderhoehe",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Solingen",
+                                "postcode": "42699",
+                                "country": 2013,
+                                "countryName": "Germany"
+                            },
+                            "phone": "+49212636004",
+                            "email": "lars.hagmeyer@klinik-bethanien.de",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100070622"
+                        },
+                        "personInfo": {
+                            "id": 2769052,
+                            "firstName": "Lars",
+                            "lastName": "Hagmeyer",
+                            "telephone": "+49212636004",
+                            "email": "lars.hagmeyer@klinik-bethanien.de",
+                            "title": "1"
+                        },
+                        "departmentName": "Innere Medizin und Pneumologie, Allergologie, Schlafmedizin"
+                    }
+                ],
+                "applicationStatusCode": "Authorised"
+            },
+            {
+                "id": 343208,
+                "mscId": 63485,
+                "mscInfo": {
+                    "id": 63485,
+                    "clinicalTrialId": 29058,
+                    "countryOrganisationId": 2027,
+                    "reportingStatusCode": "Authorised",
+                    "fromDate": "2026-09-28",
+                    "toDate": "2026-09-28",
+                    "isProposedRms": false,
+                    "expressDecision": "unwilling",
+                    "countryName": "Spain",
+                    "organisationInfo": {
+
+                    },
+                    "firstDecisionDate": "2026-11-30",
+                    "trialStatus": "Authorised",
+                    "trialPeriod": [
+                        {
+                            "id": 96424,
+                            "trialStartDate": "2026-12-09",
+                            "fromDate": "2026-12-10"
+                        },
+                        {
+                            "id": 96425,
+                            "trialStartDate": "2026-12-09",
+                            "fromDate": "2026-12-10"
+                        }
+                    ],
+                    "trialRecruitmentPeriod": [
+
+                    ],
+                    "hasRecruitmentStarted": false,
+                    "activeTrialPeriod": {
+                        "id": 166668,
+                        "trialStartDate": "2026-12-09",
+                        "fromDate": "2026-12-10"
+                    },
+                    "activeTrialRecruitmentPeriod": {
+
+                    },
+                    "isWillingAtDayThreeView": false,
+                    "clinicalTrialStatusHistory": [
+                        {
+                            "id": 506197,
+                            "mscId": 63485,
+                            "trialStatus": "Under evaluation",
+                            "trialStatusDate": "2026-09-16T09:18:11.837"
+                        },
+                        {
+                            "id": 529435,
+                            "mscId": 63485,
+                            "trialStatus": "Authorised",
+                            "trialStatusDate": "2026-11-30T07:36:42.61"
+                        }
+                    ],
+                    "applicationTypeMsc": "1",
+                    "mscName": "Spain",
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2026-10-28",
+                    "decision": "authorized",
+                    "decisionDate": "2026-11-30"
+                },
+                "decisionDate": "2026-11-30",
+                "recruitmentSubjectCount": 5,
+                "trialSites": [
+                    {
+                        "id": 2412004,
+                        "organisationAddressInfo": {
+                            "id": 1017769,
+                            "organisation": {
+                                "id": 1064150,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Hospital Universitari Vall D Hebron",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100030781",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148337,
+                                "oneLine": "Passeig De La Vall D'Hebron 119-129",
+                                "addressLine1": "Passeig De La Vall D'Hebron 119-129",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Barcelona",
+                                "postcode": "08035",
+                                "country": 2027,
+                                "countryName": "Spain"
+                            },
+                            "phone": "932746157",
+                            "email": "inigo.ojanguren@vallhebron.cat",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100048437"
+                        },
+                        "personInfo": {
+                            "id": 2673306,
+                            "firstName": "Iñigo",
+                            "lastName": "Ojanguren",
+                            "telephone": "932746157",
+                            "email": "inigo.ojanguren@vallhebron.cat",
+                            "title": "1"
+                        },
+                        "departmentName": "Servicio de Neumologia. Planta 5"
+                    },
+                    {
+                        "id": 2412001,
+                        "organisationAddressInfo": {
+                            "id": 1017768,
+                            "organisation": {
+                                "id": 1064149,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Hospital Universitario De La Princesa",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100028549",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148336,
+                                "oneLine": "Calle De Diego De Leon 62",
+                                "addressLine1": "Calle De Diego De Leon 62",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Madrid",
+                                "postcode": "28006",
+                                "country": 2027,
+                                "countryName": "Spain"
+                            },
+                            "phone": "+34915202277",
+                            "email": "claudiavale@hotmail.com",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100045673"
+                        },
+                        "personInfo": {
+                            "id": 2673303,
+                            "firstName": "Claudia",
+                            "lastName": "Valenzuela",
+                            "telephone": "+34915202277",
+                            "email": "claudiavale@hotmail.com",
+                            "title": "1"
+                        },
+                        "departmentName": "Servicio Neumologia"
+                    },
+                    {
+                        "id": 2412002,
+                        "organisationAddressInfo": {
+                            "id": 1017770,
+                            "organisation": {
+                                "id": 1064151,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "University Hospital Virgen Del Rocio S.L.",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100030783",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148338,
+                                "oneLine": "Avenida De Manuel Siurot S/n",
+                                "addressLine1": "Avenida De Manuel Siurot S/n",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Sevilla",
+                                "postcode": "41013",
+                                "country": 2027,
+                                "countryName": "Spain"
+                            },
+                            "phone": "+34955013166",
+                            "email": "josearportal@gmail.com",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100048439"
+                        },
+                        "personInfo": {
+                            "id": 2673304,
+                            "firstName": "José Antonio",
+                            "lastName": "Rodríguez Portal",
+                            "telephone": "+34955013166",
+                            "email": "josearportal@gmail.com",
+                            "title": "1"
+                        },
+                        "departmentName": "Servicio Neumologia. Edificio Laboratorio. Planta baja consulta 10"
+                    },
+                    {
+                        "id": 2412003,
+                        "organisationAddressInfo": {
+                            "id": 1017767,
+                            "organisation": {
+                                "id": 1064148,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Bellvitge University Hospital",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100028921",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148335,
+                                "oneLine": "Carrer De La Feixa Llarga S/N",
+                                "addressLine1": "Carrer De La Feixa Llarga S/N",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "L'Hospitalet De Llobregat",
+                                "postcode": "08907",
+                                "country": 2027,
+                                "countryName": "Spain"
+                            },
+                            "phone": "+34932607089",
+                            "email": "mariamolinamolina@hotmail.com",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100046131"
+                        },
+                        "personInfo": {
+                            "id": 2673305,
+                            "firstName": "Maria",
+                            "lastName": "Molina Molina",
+                            "telephone": "+34932607089",
+                            "email": "mariamolinamolina@hotmail.com",
+                            "title": "1"
+                        },
+                        "departmentName": "Servicio de Neumologia. Unidad de Intersticio Pulmunar"
+                    }
+                ],
+                "applicationStatusCode": "Authorised"
+            },
+            {
+                "id": 364179,
+                "mscId": 63483,
+                "mscInfo": {
+                    "id": 63483,
+                    "clinicalTrialId": 29058,
+                    "countryOrganisationId": 2011,
+                    "reportingStatusCode": "Authorised",
+                    "fromDate": "2026-11-06",
+                    "toDate": "2026-11-06",
+                    "isProposedRms": true,
+                    "expressDecision": "willing",
+                    "countryName": "Finland",
+                    "organisationInfo": {
+
+                    },
+                    "firstDecisionDate": "2026-11-26",
+                    "trialStatus": "Authorised",
+                    "trialPeriod": [
+
+                    ],
+                    "trialRecruitmentPeriod": [
+
+                    ],
+                    "hasRecruitmentStarted": false,
+                    "activeTrialPeriod": {
+
+                    },
+                    "activeTrialRecruitmentPeriod": {
+
+                    },
+                    "isWillingAtDayThreeView": true,
+                    "clinicalTrialStatusHistory": [
+                        {
+                            "id": 506195,
+                            "mscId": 63483,
+                            "trialStatus": "Under evaluation",
+                            "trialStatusDate": "2026-09-16T09:18:11.796"
+                        },
+                        {
+                            "id": 529100,
+                            "mscId": 63483,
+                            "trialStatus": "Authorised",
+                            "trialStatusDate": "2026-11-26T11:06:28.911"
+                        }
+                    ],
+                    "applicationTypeMsc": "1",
+                    "mscName": "Finland",
+                    "decision": "authorized_conditions",
+                    "decisionDate": "2026-11-26"
+                },
+                "decisionDate": "2026-11-26",
+                "recruitmentSubjectCount": 4,
+                "trialSites": [
+                    {
+                        "id": 2573506,
+                        "organisationAddressInfo": {
+                            "id": 1017715,
+                            "organisation": {
+                                "id": 1064096,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Turku University Hospital",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100030555",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148277,
+                                "oneLine": "Hameentie 11",
+                                "addressLine1": "Hameentie 11",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Turku",
+                                "postcode": "20520",
+                                "country": 2011,
+                                "countryName": "Finland"
+                            },
+                            "phone": "+35823133319",
+                            "email": "matfeu@utu.fi",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100077222"
+                        },
+                        "personInfo": {
+                            "id": 2850641,
+                            "firstName": "Matthijs",
+                            "lastName": "Feuth",
+                            "telephone": "+35823133319",
+                            "email": "matfeu@utu.fi",
+                            "title": "1"
+                        },
+                        "departmentName": "Keuhkosairauksien klinikka - T-sairaala"
+                    },
+                    {
+                        "id": 2573504,
+                        "organisationAddressInfo": {
+                            "id": 1017720,
+                            "organisation": {
+                                "id": 1064101,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Pirkanmaan hyvinvointialue",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100048271",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148282,
+                                "oneLine": "Elamanaukio 2",
+                                "addressLine1": "Elamanaukio 2",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Tampere",
+                                "postcode": "33520",
+                                "country": 2011,
+                                "countryName": "Finland"
+                            },
+                            "phone": "+358331163103",
+                            "email": "joni.niskanen@pirha.fi",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100089410"
+                        },
+                        "personInfo": {
+                            "id": 2850639,
+                            "firstName": "Joni",
+                            "lastName": "Niskanen",
+                            "telephone": "+358331163103",
+                            "email": "joni.niskanen@pirha.fi",
+                            "title": "1"
+                        },
+                        "departmentName": "Tutkimuspalvelut, Tutkimusvastaanotto"
+                    },
+                    {
+                        "id": 2573505,
+                        "organisationAddressInfo": {
+                            "id": 1017714,
+                            "organisation": {
+                                "id": 1064095,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "HUS-yhtymae",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100022862",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1148276,
+                                "oneLine": "Tukholmankatu 8",
+                                "addressLine1": "Tukholmankatu 8",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Helsinki",
+                                "postcode": "00290",
+                                "country": 2011,
+                                "countryName": "Finland"
+                            },
+                            "phone": "+358407330896",
+                            "email": "marjukka.myllarniemi@hus.fi",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100096664"
+                        },
+                        "personInfo": {
+                            "id": 2850640,
+                            "firstName": "Marjukka",
+                            "lastName": "Myllärniemi",
+                            "telephone": "+358407330896",
+                            "email": "marjukka.myllarniemi@hus.fi",
+                            "title": "1"
+                        },
+                        "departmentName": "HUS, Sydan- ja keuhkokeskuksen tutkimusyksikko - Biomedicum 2C"
+                    }
+                ],
+                "applicationStatusCode": "Authorised"
+            }
+        ],
+        "applicationInfo": [
+            {
+                "id": 85367,
+                "type": "INITIAL",
+                "status": "Authorised",
+                "ctNumber": "2026-527098-13-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2026-09-16",
+                "partI": {
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2026-11-25"
+                },
+                "partIIInfo": [
+                    {
+                        "id": 354473,
+                        "mscId": 63482,
+                        "mscInfo": {
+                            "id": 63482,
+                            "mscName": "Belgium",
+                            "countryOrganisationId": 2002,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2026-11-19",
+                            "decision": "authorized",
+                            "decisionDate": "2026-11-26",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Belgium",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2026-11-26"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    },
+                    {
+                        "id": 354520,
+                        "mscId": 63483,
+                        "mscInfo": {
+                            "id": 63483,
+                            "mscName": "Finland",
+                            "countryOrganisationId": 2011,
+                            "assessmentOutcome": "acceptable_conditions",
+                            "assessmentOutcomeDate": "2026-11-24",
+                            "decision": "authorized_conditions",
+                            "decisionDate": "2026-11-26",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Finland",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2026-11-26"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    },
+                    {
+                        "id": 354444,
+                        "mscId": 63484,
+                        "mscInfo": {
+                            "id": 63484,
+                            "mscName": "Germany",
+                            "countryOrganisationId": 2013,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2026-11-16",
+                            "decision": "authorized",
+                            "decisionDate": "2026-11-27",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Germany",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2026-11-27"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    },
+                    {
+                        "id": 343208,
+                        "mscId": 63485,
+                        "mscInfo": {
+                            "id": 63485,
+                            "mscName": "Spain",
+                            "countryOrganisationId": 2027,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2026-10-28",
+                            "decision": "authorized",
+                            "decisionDate": "2026-11-30",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Spain",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2026-11-30"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    }
+                ],
+                "decisionDate": "2026-11-26",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 63482,
+                        "mscName": "Belgium",
+                        "reportingStatusCode": "Authorised"
+                    },
+                    {
+                        "id": 63483,
+                        "mscName": "Finland",
+                        "reportingStatusCode": "Authorised"
+                    },
+                    {
+                        "id": 63484,
+                        "mscName": "Germany",
+                        "reportingStatusCode": "Authorised"
+                    },
+                    {
+                        "id": 63485,
+                        "mscName": "Spain",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "IN",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 153002,
+                        "applicationId": 85367,
+                        "mscId": 63483,
+                        "mscName": "Finland",
+                        "decisionDate": "2026-11-26T11:06:29.813",
+                        "decision": "authorized_conditions",
+                        "assessmentOutcome": "acceptable_conditions",
+                        "eventType": "decision",
+                        "part2Id": 354520,
+                        "part1Id": 150711,
+                        "applicationType": "INITIAL",
+                        "isRMS": true
+                    },
+                    {
+                        "id": 153443,
+                        "applicationId": 85367,
+                        "mscId": 63485,
+                        "mscName": "Spain",
+                        "decisionDate": "2026-11-30T07:36:43.133",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 343208,
+                        "part1Id": 150711,
+                        "applicationType": "INITIAL",
+                        "isRMS": false
+                    },
+                    {
+                        "id": 153301,
+                        "applicationId": 85367,
+                        "mscId": 63484,
+                        "mscName": "Germany",
+                        "decisionDate": "2026-11-27T12:16:49.565",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 354444,
+                        "part1Id": 150711,
+                        "applicationType": "INITIAL",
+                        "isRMS": false
+                    },
+                    {
+                        "id": 153159,
+                        "applicationId": 85367,
+                        "mscId": 63482,
+                        "mscName": "Belgium",
+                        "decisionDate": "2026-11-26T17:13:31.979",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 354473,
+                        "part1Id": 150711,
+                        "applicationType": "INITIAL",
+                        "isRMS": false
+                    }
+                ]
+            },
+            {
+                "id": 101642,
+                "type": "NON SUBSTANTIAL MODIFICATION",
+                "status": "Authorised",
+                "ctNumber": "2026-527098-13-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2026-12-11",
+                "partI": {
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2026-11-25"
+                },
+                "partIIInfo": [
+                    {
+                        "id": 364179,
+                        "mscId": 63483,
+                        "mscInfo": {
+                            "id": 63483,
+                            "mscName": "Finland",
+                            "countryOrganisationId": 2011,
+                            "decision": "authorized_conditions",
+                            "decisionDate": "2026-11-26",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Finland",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2026-11-26"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    }
+                ],
+                "decisionDate": "2026-12-11",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 63483,
+                        "mscName": "Finland",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "NSM-1",
+                "modScope": "PART_II",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 155458,
+                        "applicationId": 101642,
+                        "mscId": 63483,
+                        "mscName": "Finland",
+                        "decisionDate": "2026-12-11T08:09:58.616",
+                        "decision": "authorized",
+                        "eventType": "decision",
+                        "part2Id": 364179,
+                        "part1Id": 154839,
+                        "applicationType": "NON SUBSTANTIAL MODIFICATION",
+                        "isRMS": true
+                    }
+                ]
+            }
+        ],
+        "trialGlobalEnd": [
+
+        ],
+        "memberStatesConcerned": [
+            {
+                "mscName": "Finland",
+                "mscId": 63483,
+                "firstDecisionDate": "2026-11-26T11:06:29.813",
+                "lastDecisionDate": "2026-12-11T08:09:58.616",
+                "mscPublicStatusCode": 2
+            },
+            {
+                "mscName": "Spain",
+                "mscId": 63485,
+                "firstDecisionDate": "2026-11-30T07:36:43.133",
+                "lastDecisionDate": "2026-11-30T07:36:43.133",
+                "mscPublicStatusCode": 3
+            },
+            {
+                "mscName": "Germany",
+                "mscId": 63484,
+                "firstDecisionDate": "2026-11-27T12:16:49.565",
+                "lastDecisionDate": "2026-11-27T12:16:49.565",
+                "mscPublicStatusCode": 2
+            },
+            {
+                "mscName": "Belgium",
+                "mscId": 63482,
+                "firstDecisionDate": "2026-11-26T17:13:31.979",
+                "lastDecisionDate": "2026-11-26T17:13:31.979",
+                "mscPublicStatusCode": 2
+            }
+        ],
+        "eudraCt": {
+            "isTransitioned": false
+        }
+    },
+    "events": {
+        "temporaryHaltList": [
+
+        ],
+        "trialEvents": [
+            {
+                "mscId": 63482,
+                "mscName": "Belgium",
+                "events": [
+
+                ]
+            },
+            {
+                "mscId": 63483,
+                "mscName": "Finland",
+                "events": [
+
+                ]
+            },
+            {
+                "mscId": 63484,
+                "mscName": "Germany",
+                "events": [
+
+                ]
+            },
+            {
+                "mscId": 63485,
+                "mscName": "Spain",
+                "events": [
+                    {
+                        "notificationType": "START_OF_TRIAL",
+                        "date": "2026-12-09"
+                    }
+                ]
+            }
+        ],
+        "unexpectedEvents": [
+
+        ],
+        "seriousBreaches": [
+
+        ],
+        "urgentSafetyMeasures": [
+
+        ]
+    },
+    "results": {
+
+    },
+    "documents": [
+        {
+            "title": "k1_recruitment-arrangements-be",
+            "uuid": "c32ac964-373d-46d3-93e5-b7ae4c8b574e",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-patient-flyer-be-dut-public",
+            "uuid": "47269f2f-d13c-4988-be19-f46ff8e81d3b",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 36,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-referral-letter-be-fre-public",
+            "uuid": "98c776e9-c060-42c8-9ef0-6f79a770db24",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 33,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-referral-letter-be-eng-public",
+            "uuid": "56bac6da-26f5-4258-8242-dfe71a5718e1",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-patient-flyer-be-eng-public",
+            "uuid": "b17ef88e-4b0a-44cc-a723-8fb7f7324c09",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-referral-letter-be-dut-public",
+            "uuid": "8346cfa9-71f2-46b4-ad5d-393a0bc189b1",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 36,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-wall-poster-be-dut-public",
+            "uuid": "da141c6c-7ead-47df-81b0-f986e2644d58",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 36,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-wall-poster-be-eng-public",
+            "uuid": "db46832c-f598-4666-b5cd-1726ca5494a0",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-patient-flyer-be-fre-public",
+            "uuid": "5a2fab94-4603-40c6-ad94-fea8fce95e03",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 33,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-wall-poster-be-fre-public",
+            "uuid": "2edea722-051c-43e3-8304-17a18487a765",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 33,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "l1_icf-main-be-fre-public",
+            "uuid": "a93a218e-34c7-4f6c-ad29-aaa407382683",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 33,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1-2",
+            "systemVersion": "2"
+        },
+        {
+            "title": "l1_icf-main-be-dut-public",
+            "uuid": "ca8f0a0b-74d3-4a48-be5a-4b8dc2a1bdc8",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 36,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1-2",
+            "systemVersion": "2"
+        },
+        {
+            "title": "l1_icf-main-be-eng-public",
+            "uuid": "4e0240ac-6330-44ab-bac4-7a7bb8184598",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1-2",
+            "systemVersion": "2"
+        },
+        {
+            "title": "l2_other-subject-information-material-icf-sponsor-statement-be-eng-public",
+            "uuid": "dd09cb8c-1ba3-4f3c-9f39-96d622ef7974",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354473,
+            "manualVersion": "1-1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k2_recruitment-material-referral-letter-de-ger-public",
+            "uuid": "7aecbbec-d250-4fbf-93c7-1ef8ceda03e7",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 29,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k2_recruitment-material-wall-poster-de-ger-public",
+            "uuid": "8bf374be-df06-4911-a104-fc5cc41dd5b7",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 29,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-patient-flyer-de-ger-public",
+            "uuid": "78f23565-c7a3-4282-baaf-2692a6f16f46",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 29,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k2_recruitment-material-patient-flyer-de-eng-public",
+            "uuid": "9d68f4d9-4c7f-4a47-8672-58f3662e199f",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k2_recruitment-material-referral-letter-layout-de-public",
+            "uuid": "5e864b3d-ac57-454f-8e55-1a2e0eaeee2e",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-arrangements-de",
+            "uuid": "3a0a4543-ee9f-4772-b081-0b8c78bbb4cc",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k2_recruitment-material-wall-poster-de-eng-public",
+            "uuid": "07b2d3bc-24fc-4a43-844e-a06e2c474f3f",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "l1_icf-biobanking-de-public",
+            "uuid": "1739f4d8-fa5d-4f82-a206-9e21647327e2",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 29,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1-2",
+            "systemVersion": "2"
+        },
+        {
+            "title": "l1_icf-other-newborn-de-public",
+            "uuid": "a1aff4bc-b056-4433-8c49-dde6182da2db",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 29,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "2",
+            "systemVersion": "2"
+        },
+        {
+            "title": "l1_icf-main-de-public",
+            "uuid": "503da6a2-4107-40a3-a54c-ac2f66d81e6c",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 29,
+            "fileType": "PDF",
+            "associatedEntityId": 354444,
+            "manualVersion": "1-2",
+            "systemVersion": "2"
+        },
+        {
+            "title": "k1_recruitment-arrangements-es",
+            "uuid": "571cd3ff-de81-4bdf-b957-99ce1bb66522",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 343208,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k2_recruitment-material-study-flyer-es-public",
+            "uuid": "36d7999b-94cd-4884-ab60-afd1dc46275d",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 7,
+            "fileType": "PDF",
+            "associatedEntityId": 343208,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-material-referral-letter-es-public",
+            "uuid": "a635fbdd-f7f2-4d6f-9a8d-6271918d5dec",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 7,
+            "fileType": "PDF",
+            "associatedEntityId": 343208,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k2_recruitment-material-poster-es",
+            "uuid": "21ca3c05-3f80-4dfc-b73d-13f0e4540243",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 7,
+            "fileType": "PDF",
+            "associatedEntityId": 343208,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "l1_icf-biobanking-es-public",
+            "uuid": "8da3022c-0524-4bcf-9f71-0e1e8b1ddc71",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 7,
+            "fileType": "PDF",
+            "associatedEntityId": 343208,
+            "manualVersion": "1-1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "l1_icf-main-es-public",
+            "uuid": "fa980885-e801-4f55-9c89-b5e2428b901c",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 7,
+            "fileType": "PDF",
+            "associatedEntityId": 343208,
+            "manualVersion": "1-1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "d1_protocol-2026-527098-13-00-public",
+            "uuid": "994c1bda-2c22-4ccc-a7f8-0f3edc724639",
+            "documentType": "104",
+            "documentTypeLabel": "Protocol (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "2"
+        },
+        {
+            "title": "d4_patient-facing-documents-pgis",
+            "uuid": "725337a6-561b-4579-8637-29f3376024c8",
+            "documentType": "104",
+            "documentTypeLabel": "Protocol (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "d1_protocol-synopsis-2026-527098-13-00-be-dut-public",
+            "uuid": "7b2b81aa-113c-4711-891f-0f2ceb749eb0",
+            "documentType": "7",
+            "documentTypeLabel": "Synopsis of the protocol (for publication)",
+            "languageCode": 36,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "d1_protocol-synopsis-2026-527098-13-00-fi-fin-public",
+            "uuid": "82c2a8c3-406d-4727-81e8-7e7e0f2e0e67",
+            "documentType": "7",
+            "documentTypeLabel": "Synopsis of the protocol (for publication)",
+            "languageCode": 9,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "d1_protocol-synopsis-2026-527098-13-00-be-fre-public",
+            "uuid": "0e599449-b8a6-4248-afeb-7d8007c1ed41",
+            "documentType": "7",
+            "documentTypeLabel": "Synopsis of the protocol (for publication)",
+            "languageCode": 33,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "d1_protocol-synopsis-2026-527098-13-00-be-ger-public",
+            "uuid": "6f0a859a-16f5-4c4b-8d3c-19e6f566ed0f",
+            "documentType": "7",
+            "documentTypeLabel": "Synopsis of the protocol (for publication)",
+            "languageCode": 28,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "d1_protocol-synopsis-2026-527098-13-00-de-ger-public",
+            "uuid": "ec9cc1d5-adae-44e2-b245-2dbc30940fa2",
+            "documentType": "7",
+            "documentTypeLabel": "Synopsis of the protocol (for publication)",
+            "languageCode": 29,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "d1_protocol-synopsis-2026-527098-13-00-es-spa-public",
+            "uuid": "9466984c-3228-4b59-82ea-eff720d93d74",
+            "documentType": "7",
+            "documentTypeLabel": "Synopsis of the protocol (for publication)",
+            "languageCode": 7,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "d1_protocol-synopsis-2026-527098-13-00-eng-public",
+            "uuid": "947477c3-b3f5-482b-b96d-2e1fd9dd8667",
+            "documentType": "7",
+            "documentTypeLabel": "Synopsis of the protocol (for publication)",
+            "languageCode": 6,
+            "fileType": "PDF",
+            "associatedEntityId": 154839,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k2_recruitment-material-website-fi",
+            "uuid": "721aeffb-c365-4cae-abbc-4bcb77171c95",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 9,
+            "fileType": "PDF",
+            "associatedEntityId": 364179,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "k1_recruitment-arrangements-fi",
+            "uuid": "7717b46b-1fb5-4076-b40f-6cd6f1c3d6e6",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 9,
+            "fileType": "PDF",
+            "associatedEntityId": 364179,
+            "manualVersion": "2",
+            "systemVersion": "2"
+        },
+        {
+            "title": "k2_recruitment-material-wall-poster-fi",
+            "uuid": "3c2785b2-7be5-4acf-8f3c-284b95e18bdf",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "languageCode": 9,
+            "fileType": "PDF",
+            "associatedEntityId": 364179,
+            "manualVersion": "3",
+            "systemVersion": "2.01"
+        },
+        {
+            "title": "l1_icf-biobanking-fi-public",
+            "uuid": "a4993159-19e7-417e-8c03-9c8b5ba8e5d5",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 9,
+            "fileType": "PDF",
+            "associatedEntityId": 364179,
+            "manualVersion": "1-3",
+            "systemVersion": "2.01"
+        },
+        {
+            "title": "l1_icf-main-fi-public",
+            "uuid": "874965f2-b8a3-4847-b376-46be5d13ab90",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "languageCode": 9,
+            "fileType": "PDF",
+            "associatedEntityId": 364179,
+            "manualVersion": "1-2",
+            "systemVersion": "2"
+        }
+    ],
+    "trialRegion": "Both",
+    "trialRegionCode": 3,
+    "correctiveMeasures": [
+
+    ]
+}
