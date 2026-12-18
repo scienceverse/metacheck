@@ -793,3 +793,53 @@ test_that(".report_inert_code makes what knitr would run inert (#854)", {
   expect_false(file.exists(marker))
   expect_match(out, "writeLines", fixed = TRUE)
 })
+
+test_that(".report_inert_code makes Quarto's shortcodes inert for a page Quarto builds", {
+  inert <- function(x) .report_inert_code(x, quarto = TRUE)
+  expect_equal(inert("a {{< env HOME >}} b"), "a {{{< env HOME >}}} b")
+  expect_equal(inert("`{{< include /etc/passwd >}}.csv`"), "`{{{< include /etc/passwd >}}}.csv`")
+  # without spaces, and spread over lines
+  expect_equal(inert("{{<env X>}}"), "{{{<env X>}}}")
+  expect_equal(inert("{{< env\nX >}}"), "{{{< env\nX >}}}")
+  # the shortcodes of metacheck's own template stay; others of the same kind do not
+  own <- c("version {{< meta metacheck.version >}}  ", "Created: {{< meta metacheck.report-created >}}  ")
+  expect_equal(inert(own), own)
+  expect_equal(inert(paste(own[1], "{{< env X >}}")), paste(own[1], "{{{< env X >}}}"))
+  expect_equal(inert("{{< meta title >}}"), "{{{< meta title >}}}")
+  # text without a shortcode is not touched, nor is any text for other pages
+  same <- c("if (a > b) {x}}", "f(x) >}} y", "{{ mustache }}", "no code here")
+  expect_equal(inert(same), same)
+  expect_equal(.report_inert_code("a {{< env HOME >}} b"), "a {{< env HOME >}} b")
+  expect_equal(inert(character(0)), character(0))
+  # the page of a full report is made so, the others are not
+  paper <- test_paper()
+  paper$info$title <- "A title {{< env HOME >}}"
+  withr::with_options(list(metacheck.report_type = "full"),
+    expect_match(report_qmd(list(), paper), "{{{< env HOME >}}}", fixed = TRUE))
+  withr::with_options(list(metacheck.report_type = "simple"),
+    expect_match(report_qmd(list(), paper), "A title {{< env HOME >}}", fixed = TRUE))
+
+  # Quarto shows the text and puts in no value and no file
+  skip_on_cran()
+  skip_if_not_installed("quarto")
+  skip_if(is.null(tryCatch(quarto::quarto_path(), error = function(e) NULL)), "Quarto is not installed")
+  dir <- withr::local_tempdir()
+  writeLines("CONTENT_OF_THE_FILE", file.path(dir, "secret.txt"))
+  qmd <- c("---", "title: \"t\"", "subtitle: \"s {{< env MC_SHORTCODE_TEST >}}\"", "format: html", "---", "",
+           "Inline `{{< env MC_SHORTCODE_TEST >}}.csv` and plain {{< env\nMC_SHORTCODE_TEST >}}.", "",
+           "````", "{{< include secret.txt >}}", "{{<env MC_SHORTCODE_TEST>}}", "````", "",
+           "{{< meta title >}}")
+  writeLines(inert(paste(qmd, collapse = "\n")), file.path(dir, "page.qmd"), useBytes = TRUE)
+  withr::local_envvar(MC_SHORTCODE_TEST = "VALUE_OF_THE_VARIABLE")
+  quarto::quarto_render(file.path(dir, "page.qmd"), quiet = TRUE)
+  html <- paste(readLines(file.path(dir, "page.html"), warn = FALSE), collapse = "\n")
+  expect_false(grepl("VALUE_OF_THE_VARIABLE", html, fixed = TRUE))
+  expect_false(grepl("CONTENT_OF_THE_FILE", html, fixed = TRUE))
+  expect_match(html, "{{&lt; include secret.txt &gt;}}", fixed = TRUE)
+  # and without the change both are put in: the test tests what it should
+  writeLines(paste(qmd, collapse = "\n"), file.path(dir, "open.qmd"), useBytes = TRUE)
+  quarto::quarto_render(file.path(dir, "open.qmd"), quiet = TRUE)
+  open <- paste(readLines(file.path(dir, "open.html"), warn = FALSE), collapse = "\n")
+  expect_match(open, "VALUE_OF_THE_VARIABLE", fixed = TRUE)
+  expect_match(open, "CONTENT_OF_THE_FILE", fixed = TRUE)
+})
