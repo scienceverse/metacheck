@@ -506,7 +506,8 @@ server <- function(input, output, session) {
       paper <- metacheck::test_paper(text = url, url = url)
       paper$info$title <- url
       list(paper = paper,
-           args = list(code_check = download_args, data_check = download_args))
+           args = list(repo_check = list(check_ownership = FALSE),
+                       code_check = download_args, data_check = download_args))
     })
   })
 

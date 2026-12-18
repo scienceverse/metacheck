@@ -1202,12 +1202,38 @@ scroll_table <- function(table,
 # holds neither, so a zero-width space is put after the opening backtick of
 # each: knitr no longer finds them, and the reader sees the same characters.
 # A ```{=html} block (a table) is left as it is.
-.report_inert_code <- function(x) {
+#
+# With `quarto = TRUE`, for a page Quarto builds, Quarto's shortcodes are made
+# inert as well. Quarto replaces `{{< env NAME >}}` by the value of an
+# environment variable and `{{< include file >}}` by a file's content,
+# wherever they stand: in the YAML header, in inline code and fenced blocks
+# too, also when spread over lines. A file name or a README line of a
+# stranger's upload could so put a key or a file of the computer that builds
+# the report into the report. Each is written in Quarto's own escaped form,
+# with a third brace on both sides, which Quarto shows as the text itself; a
+# zero-width space, as for knitr, stops the build when it stands in the YAML
+# header. The two shortcodes of metacheck's own template (the version and
+# the date, _report.qmd) stay as they are.
+.report_inert_code <- function(x, quarto = FALSE) {
   zw <- "\u200b"
   # a chunk header: ```{r}, ``` {bash}, > ```{python}, ...
   x <- gsub("(?m)^([\t >]*`{3,})(?=\\s*\\{[a-zA-Z0-9_])", paste0("\\1", zw), x, perl = TRUE)
   # inline code: `r ...`, `r#...` and `{r} ...`
-  gsub("`(?=r[ #]|\\{[a-zA-Z0-9_])", paste0("`", zw), x, perl = TRUE)
+  x <- gsub("`(?=r[ #]|\\{[a-zA-Z0-9_])", paste0("`", zw), x, perl = TRUE)
+  if (isTRUE(quarto)) x <- .report_inert_shortcodes(x)
+  x
+}
+
+.report_inert_shortcodes <- function(x) {
+  has <- grepl("{{<", x, fixed = TRUE)
+  if (!any(has)) return(x)
+  own <- "meta metacheck\\.(?:version|report-created)"
+  # the closing braces first: the pattern for them looks back at the opening
+  x[has] <- gsub(paste0("(?<!\\{\\{< meta metacheck\\.version )",
+                        "(?<!\\{\\{< meta metacheck\\.report-created )>\\}\\}"),
+                 ">}}}", x[has], perl = TRUE)
+  x[has] <- gsub(paste0("\\{\\{<(?! ", own, " >\\}\\})"), "{{{<", x[has], perl = TRUE)
+  x
 }
 
 .report_sanitize_table_html <- function(x) {
