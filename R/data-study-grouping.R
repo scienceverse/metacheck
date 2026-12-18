@@ -444,9 +444,11 @@ manifest_merge <- function(path, patch) {
 #' @param params a named list passed to `llm()`
 #' @param batch_size number of files per LLM call
 #'
-#' @returns a data.frame with `group` and `referenced_by` columns (one row per
-#'   input file, same order) and `"model"`/`"roster"`/`"roster_check"`/
-#'   `"unresolved"` attributes, or `NULL` only when `files` is empty/NULL.
+#' @returns a data.frame with `group`, `referenced_by` and `by_repo` columns
+#'   (one row per input file, same order; `by_repo` is `TRUE` when the group
+#'   rests on the repository split alone) and
+#'   `"model"`/`"roster"`/`"roster_check"`/`"unresolved"` attributes, or
+#'   `NULL` only when `files` is empty/NULL.
 #'   Every placeable file resolves to a real study group -- there is no
 #'   `"shared"` value and no partial-failure NULL return.
 #' @export
@@ -883,6 +885,12 @@ data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) 
   out
 }
 
+# Report label for a group: "repo N" when it rests on the repository alone.
+.data_group_label <- function(group, by_repo = NULL) {
+  if (is.null(by_repo)) return(group)
+  ifelse(by_repo %in% TRUE & !is.na(group), sub("^ex", "repo ", group), group)
+}
+
 .data_group_llm_impl <- function(files, model = llm_model(), params = list(),
                                  batch_size = 30, paper = NULL) {
   if (is.null(files) || nrow(files) == 0) return(NULL)
@@ -1160,11 +1168,28 @@ data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) 
       })
     }
   }
+  # Per group: "repo N" when a repository placed the group and no file's own
+  # path named its study. Files without a repository don't count. Also when
+  # the paper names two or more studies: that the first repository holds
+  # Study 1 would be a guess from the order of the links.
+  repo_only <- setdiff(unique(group[!is.na(repo_grp) & !is.na(group)]),
+                       group[fixed])
+  by_repo <- !is.na(group) & group %in% repo_only
   out <- data.frame(group = group)
   out$referenced_by <- referenced_by
+  out$by_repo <- by_repo
   attr(out, "model") <- used_model
   attr(out, "roster") <- roster
-  attr(out, "roster_check") <- .data_group_check_roster(group, roster)
+  # A group that rests on the repository alone names no study, so it is left
+  # out of the comparison with the paper (the reader sees it as "repo N", not
+  # as a study code). Such a group may hold a study the paper names, so with
+  # one present no study of the paper is reported as without files.
+  roster_check <- .data_group_check_roster(group[!by_repo], roster)
+  if (any(by_repo)) {
+    roster_check$missing <- character(0)
+    roster_check$agrees <- FALSE
+  }
+  attr(out, "roster_check") <- roster_check
   # TRUE when no file's path, repository split, code reference, or LLM answer
   # ever named a real study anywhere in this file set -- every group came from
   # the blanket "ex1" default, not actual evidence. psychds_check uses this to

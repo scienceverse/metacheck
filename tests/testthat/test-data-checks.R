@@ -1805,6 +1805,94 @@ test_that("data_group_llm makes no model request and reports nothing unanswered 
   expect_false(anyNA(grp$group))
 })
 
+test_that("data_group_llm marks groups that rest on the repository alone", {
+  llm_use(FALSE)
+  # every file in a group shows the same label
+  one_label_per_group <- function(grp) {
+    lab <- .data_group_label(grp$group, grp$by_repo)
+    expect_true(all(tapply(lab, grp$group, \(x) length(unique(x))) == 1))
+  }
+  files <- data.frame(
+    repo_url = rep(c("https://osf.io/aaaaa", "https://osf.io/bbbbb"), c(2, 2)),
+    file_name = c("meta.R", "SOM.docx", "plan.docx", "ah1.jpg"),
+    file_path = c("meta.R", "SOM.docx", "plan.docx", "images/ah1.jpg"),
+    data_type = c("code", "documentation", "documentation", "materials"))
+  paper <- demopaper()
+  paper$text$text[1] <- "In Study 1, we ran a meta-analysis."
+  grp <- data_group_llm(files, paper = paper)
+  expect_equal(grp$group, c("ex1", "ex1", "ex2", "ex2"))
+  expect_equal(grp$by_repo, rep(TRUE, 4))
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2"))
+  one_label_per_group(grp)
+  # no mismatch with the one study the paper names
+  expect_length(attr(grp, "roster_check")$extra, 0)
+  expect_length(attr(grp, "roster_check")$missing, 0)
+
+  # a paper that names no study at all
+  paper0 <- demopaper()
+  paper0$text$text <- gsub("(?i)\\b(study|experiment|pilot)", "work",
+                           paper0$text$text, perl = TRUE)
+  expect_length(data_study_roster(paper0), 0)
+  grp <- data_group_llm(files, paper = paper0)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2"))
+  expect_length(attr(grp, "roster_check")$extra, 0)
+
+  # a path that names a study makes its whole group that study
+  files2 <- files
+  files2$file_path[3] <- "Study 2/plan.docx"
+  grp <- data_group_llm(files2, paper = paper)
+  expect_equal(grp$group, c("ex1", "ex1", "ex2", "ex2"))
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "ex2", "ex2"))
+  one_label_per_group(grp)
+
+  # the comparison with the paper names only codes the reader can find: the
+  # repository group ("repo 2") is not reported as a study the paper lacks
+  files4 <- files
+  files4$file_path[1] <- "Study 1/meta.R"
+  grp <- data_group_llm(files4, paper = paper)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("ex1", "ex1", "repo 2", "repo 2"))
+  expect_length(attr(grp, "roster_check")$extra, 0)
+  expect_length(attr(grp, "roster_check")$missing, 0)
+  # a study in a path that the paper does not name is still reported, and the
+  # paper's own study is not called missing while a repository group remains
+  files5 <- files
+  files5$file_path[3] <- "Study 3/plan.docx"
+  grp <- data_group_llm(files5, paper = paper)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "ex3", "repo 2"))
+  expect_equal(attr(grp, "roster_check")$extra, "ex3")
+  expect_length(attr(grp, "roster_check")$missing, 0)
+
+  # a file without a repository that falls into a group does not change its label
+  files3 <- rbind(files, data.frame(repo_url = NA, file_name = "notes.docx",
+                                    file_path = "notes.docx",
+                                    data_type = "documentation"))
+  grp <- data_group_llm(files3, paper = paper)
+  expect_equal(grp$group[5], "ex1")
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2", "repo 1"))
+  one_label_per_group(grp)
+
+  # also for a paper that names two studies: which repository holds which
+  # study is not known, so nothing is reported as missing or extra
+  paper$text$text[1] <- "Study 1 is a meta-analysis and Study 2 an experiment."
+  grp <- data_group_llm(files, paper = paper)
+  expect_equal(grp$group, c("ex1", "ex1", "ex2", "ex2"))
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2"))
+  expect_length(attr(grp, "roster_check")$extra, 0)
+  expect_length(attr(grp, "roster_check")$missing, 0)
+  one_label_per_group(grp)
+  # a path that names a study still gives that group its study code
+  grp <- data_group_llm(files2, paper = paper)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "ex2", "ex2"))
+})
+
 test_that("a column name that suggests personal data is confirmed by its values when it can be (#648, K6)", {
   f <- function(nm, x) data_check_pii_name(nm, x)$problem
   expect_false(f("phone", c("iPhone", "Android")))

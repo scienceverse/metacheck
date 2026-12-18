@@ -205,7 +205,8 @@
                                is.na(.tree_type_label(data_type, doc_role)), "",
                              paste(.tree_type_icon(data_type, doc_role),
                                    .tree_type_label(data_type, doc_role)))
-  entries$study <- ifelse(is.na(hit), "", dplyr::coalesce(col(sub, "group")[hit], ""))
+  study <- .data_group_label(col(sub, "group")[hit], col(sub, "group_by_repo")[hit])
+  entries$study <- ifelse(is.na(hit), "", dplyr::coalesce(study, ""))
   entries$file_name <- col(sub, "file_name")[hit]
   hidden <- grepl("(^|/)\\.", entries$path)
   sev <- .useless_file_severity(kind)

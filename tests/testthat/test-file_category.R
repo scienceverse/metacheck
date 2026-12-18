@@ -73,6 +73,18 @@ test_that("data_classify_files types build files, notices, Stata help and compre
   expect_equal(nrow(check_file_naming("model.joblib", data_type = "unknown")), 0L)
 })
 
+test_that("data_classify_files does not make media files code for a code folder", {
+  p <- c("ecind.famous.b code.zip/images/ah1.jpg", "scripts/beep.wav",
+         "code/demo.mp4", "code/head.obj", "code/fonts/arial.otf",
+         "code/analysis.R", "data/faces/ah1.jpg", "code/notes.txt")
+  expect_equal(data_classify_files(basename(p), p),
+               c(rep("materials", 5), "code", "data", "code"))
+  # listed with the media in file_types, but not media in a code folder
+  q <- c("code/case.scad", "code/print.gcode", "code/model.mod",
+         "code/talk.srt", "code/route.gpx")
+  expect_equal(data_classify_files(basename(q), q), rep("code", 5))
+})
+
 test_that("add_filetype", {
   # edge case classification
   files <- c(
