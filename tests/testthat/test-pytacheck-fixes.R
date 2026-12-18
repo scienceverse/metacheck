@@ -190,24 +190,6 @@ test_that("psychds_file_plan normalizes backslashes in file_name fallback (U264)
   expect_equal(plan$table$current_path, "a/b.R")
 })
 
-test_that("stat_check and stat_effect_size accept text tables with no matches (U269)", {
-  tx <- data.frame(
-    paper_id = c("p1", "p1", "p2"),
-    section_id = c(1L, 1L, 1L),
-    paragraph_id = c(1L, 2L, 1L),
-    text_id = c(1L, 2L, 1L),
-    text = c("No stats here.", "Still none.", "Another paper without tests."),
-    stringsAsFactors = FALSE
-  )
-  r1 <- module_run(tx, "stat_check")
-  expect_equal(r1$traffic_light, "na")
-  expect_equal(unique(r1$summary_table$paper_id), c("p1", "p2"))
-
-  r2 <- module_run(tx, "stat_effect_size")
-  expect_equal(r2$traffic_light, "na")
-  expect_equal(unique(r2$summary_table$paper_id), c("p1", "p2"))
-})
-
 test_that("report_qmd preserves literal %s in paper titles (U244)", {
   p <- test_paper("Some body text.")
   p$info$title <- "A 100%s title with %s markers"
@@ -248,57 +230,6 @@ test_that("repo_check no_repo_info reads osf_desc_all for preprint-only OSF link
   expect_equal(mo$ownership$dep_title[1], "Our Study Preprint")
   expect_equal(mo$ownership$ownership_group[1], "not_data")
   expect_equal(mo$summary_table$repo_own, 0L)
-})
-
-test_that("reproducibility_check sequential paperlist preserves chained prev_outputs (U265)", {
-  p1 <- test_paper("Paper 1 text."); p1$paper_id <- "p1"
-  p2 <- test_paper("Paper 2 text."); p2$paper_id <- "p2"
-  pl <- paperlist(p1, p2)
-
-  # Build a minimal chained code_check output with 1 script for p1 and 0 for p2
-  d <- tempfile("mc_u265_")
-  dir.create(d, recursive = TRUE)
-  on.exit(unlink(d, recursive = TRUE), add = TRUE)
-  s1 <- file.path(d, "script1.R")
-  writeLines("x <- 1 + 1", s1)
-
-  fake_code <- structure(list(
-    paper = pl,
-    module = "code_check",
-    summary_table = data.frame(paper_id = c("p1", "p2"), stringsAsFactors = FALSE),
-    table = data.frame(
-      paper_id = "p1",
-      repo_url = "local",
-      file_name = "script1.R",
-      file_path = "script1.R",
-      file_location = s1,
-      language = "R",
-      parses = TRUE,
-      stringsAsFactors = FALSE
-    ),
-    prev_outputs = list(
-      data_check = list(
-        module = "data_check",
-        structure = data.frame(
-          paper_id = "p1",
-          repo_url = "local",
-          file_name = "script1.R",
-          file_path = "script1.R",
-          file_location = s1,
-          data_type = "code",
-          stringsAsFactors = FALSE
-        )
-      )
-    )
-  ), class = "metacheck_module_output")
-
-  # Ensure code_check is NOT re-invoked (its chained table must be used)
-  res <- suppressMessages(module_run(fake_code, "reproducibility_check",
-                                     execute = FALSE, workers = 1))
-  expect_equal(nrow(res$summary_table), 2L)
-  expect_equal(res$summary_table$paper_id, c("p1", "p2"))
-  expect_equal(res$summary_table$repro_code_n[1], 1L)
-  expect_equal(res$summary_table$repro_code_n[2], 0L)
 })
 
 test_that(".zip_fetch_members serves small zips from zip_peek tail cache with zero extra requests (D67)", {

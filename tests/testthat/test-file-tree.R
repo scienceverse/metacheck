@@ -196,3 +196,16 @@ test_that(".file_tree_block prints nothing after a file that was not classified"
   expect_match(tree, "a\\.csv\\s+\U0001F4CA data")
   expect_no_match(tree, "NA", fixed = TRUE)
 })
+
+test_that(".file_tree_block takes empty tables read back from JSON as list() (#868)", {
+  # an empty naming_issues or useless_files table is stored as [] and read
+  # back as list(); nrow(list()) is NULL, which stopped the report page
+  files <- data.frame(repo_url = "my_study", file_name = c("a.csv", "b.R"),
+                      file_path = c("a.csv", "sub/b.R"), data_type = c("data", "code"))
+  expected <- .file_tree_block(files)
+  expect_equal(.file_tree_block(files, list(), list()), expected)
+  json <- jsonlite::toJSON(list(naming_issues = data.frame(file_name = character(0),
+                                                           detail = character(0))))
+  back <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  expect_equal(.file_tree_block(files, back$naming_issues), expected)
+})

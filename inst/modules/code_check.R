@@ -816,8 +816,14 @@ code_check <- function(paper, local_path = NULL,
     ids <- unique(code_files$paper_id[which(code_files$loaded_files_missing > 0)] %||% character(0))
     ad <- archive_deposits[archive_deposits$paper_id %in% ids | !length(ids), , drop = FALSE]
     if (nrow(ad)) {
+      lead <- if (isTRUE(attr(archive_deposits, "standalone"))) {
+        "This check includes raw data in %s."
+      } else {
+        "The paper deposited raw data in %s."
+      }
       arch_txt <- sprintf(paste(
-        "The paper deposited raw data in %s. If some of these files were made from those raw data by a processing",
+        lead,
+        "If some of these files were made from those raw data by a processing",
         "pipeline (for example OTU, ASV or count tables, alignments, or genotype files), deposit them as well, so the",
         "analysis can be rerun without the pipeline."),
         paste(sprintf("%s: %s", ad$archive, ad$accession), collapse = "; "))

@@ -18,7 +18,13 @@ detail.}
 }
 \source{
 OpenScales (\url{https://github.com/stmueller/OpenScales}); curated
-additions from published scale indexes. Rebuild with \code{data-raw/scales.R}.
+additions from published scale indexes and from the lists of instruments
+in the Synthometricon repository
+(\url{https://github.com/synth-science/synthometricon}, MIT licence),
+which include names from the Semantic Scale Network (Rosenbusch, Wanders
+& Pit, 2020, \url{https://osf.io/y87pe/}, CC BY 4.0). Each curated name
+was checked by hand; the list is \code{data-raw/scales_curated.csv}.
+Rebuild with \code{data-raw/scales.R}.
 }
 \usage{
 scales

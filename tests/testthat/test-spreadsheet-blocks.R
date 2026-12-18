@@ -115,6 +115,39 @@ test_that("an .xlsx sheet whose rows and cells do not give their place is read i
   }
 })
 
+test_that("an .xlsx sheet of more than 99,999 rows, with accented letters in its XML and rows without their number, is read in blocks as readxl reads it", {
+  # readxl's ranges in A1 notation take no row number of more than 5 digits,
+  # and the rows' tags were numbered by character, which took more than 25
+  # minutes for a sheet of 97 MB with accented letters (p6buw_v2)
+  skip_if_not_installed("readxl")
+  skip_if_not_installed("openxlsx")
+  skip_if_not_installed("zip")
+  d <- withr::local_tempdir()
+  path <- file.path(d, "t.xlsx")
+  n <- 100500
+  openxlsx::write.xlsx(data.frame(id = seq_len(n), word = rep(c("a", "b", "c"), length.out = n)), path)
+  # the words as texts in the sheet itself, with accented letters, and the
+  # rows without r="..."
+  x <- file.path(d, "x")
+  utils::unzip(path, exdir = x)
+  f <- file.path(x, "xl", "worksheets", "sheet1.xml")
+  xml <- paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "")
+  xml <- gsub(' t="s"><v>([0-9]+)</v>', ' t="inlineStr"><is><t>caf\u00e9 na\u00efve \\1</t></is>', xml)
+  xml <- gsub('<row r="[0-9]+"', "<row", xml)
+  writeLines(enc2utf8(xml), f, useBytes = TRUE)
+  accented <- file.path(d, "accented.xlsx")
+  zip::zipr(accented, list.files(x, full.names = TRUE))
+  withr::local_options(metacheck.xlsx_max_sheet_mb = 1)
+  split <- attr(.xlsx_safe_path(accented), "split")
+  expect_gt(length(split$files), 2)
+  whole <- readxl::read_excel(accented)
+  blocks <- .read_excel_safe(accented)
+  expect_equal(nrow(blocks), n)
+  expect_same_table(whole, blocks, "accented")
+  # the texts (also of the header) keep their accented letters
+  expect_true(all(grepl("^caf\u00e9 na\u00efve [0-9]+$", c(names(blocks)[2], blocks[[2]]))))
+})
+
 test_that("a large .xlsx sheet with text cells without a value is read in blocks without crashing R", {
   # readxl crashes R on such a cell (PsyArXiv mqyu2_v3, see .xlsx_safe_path());
   # the cells lose their mark in every block

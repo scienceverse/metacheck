@@ -152,7 +152,7 @@
     # `power_analyses` rows with nothing found come back as power_type = NA,
     # the structured equivalent of the fallback path's power_type == "none".
     if ("power_type" %in% names(table)) {
-      table <- dplyr::filter(table, !is.na(power_type))
+      table <- dplyr::filter(table, !is.na(.data$power_type))
     } else {
       # No input row's power_analyses ever produced ANY object (every call
       # returned an empty array), so llm()'s join never added a power_type
@@ -222,7 +222,7 @@
     # "none" is this schema's "no power analysis here"; mapped onto the known
     # values like the structured path's answers, it becomes NA.
     table <- .power_canonicalise(table)
-    table <- dplyr::filter(table, !is.na(power_type) & !row_failed)
+    table <- dplyr::filter(table, !is.na(.data$power_type) & !row_failed)
   } else {
     table <- table[0, , drop = FALSE]
   }

@@ -56,7 +56,8 @@
 .data_read_file <- function(path) {
   if (.memory_guard_needed(path)) {
     out <- tryCatch(
-      .run_memory_guarded(function(path) metacheck:::.data_read_file(path),
+      # (getFromNamespace(), not `:::`, which R CMD check notes in a package's own code)
+      .run_memory_guarded(function(path) utils::getFromNamespace(".data_read_file", "metacheck")(path),
                           list(path = path), what = basename(path), metacheck = TRUE),
       metacheck_out_of_memory = function(e) {
         .warn_out_of_memory(e)   # reported by data_check
@@ -67,6 +68,7 @@
         NULL
       })
     if (is.null(out)) return(list(tables = list(NULL), sheets = NULL, cache = NULL))
+    .load_haven_if_labelled(out$tables)   # loaded in that process, not in this one (#883)
     if (!is.null(out$cache)) .file_cache_set(path, out$cache)
     return(out)
   }

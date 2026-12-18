@@ -5,9 +5,10 @@
 #   * The `scale_meta` dataset (data-raw/scale_items.R), harvested from the
 #     OpenScales .osd definition files: ~1,061 instruments, of which the ones
 #     safe to match against prose (`text_ok`) become dictionary rows.
-#   * Curated additions (embedded below): widely-used instruments not in
-#     OpenScales, hand-selected from published scale indexes (arabpsychology.com
-#     CC-BY list; Wikipedia list of psychiatric rating scales).
+#   * Curated additions: one finished list, data-raw/scales_curated.csv:
+#     widely-used instruments not in OpenScales, hand-selected from published
+#     scale indexes, and names from the lists in the Synthometricon repository
+#     (see below).
 #
 # Why scale_meta and not manifest.json: the manifest lists ~204 instruments,
 # while the repo ships ~1,095 .osd definitions. Building from the manifest left
@@ -63,187 +64,38 @@ open_df <- data.frame(
 open_df <- open_df[nzchar(trimws(open_df$name)), , drop = FALSE]
 rownames(open_df) <- NULL
 
-# ── Curated additions (widely-used instruments not in OpenScales) ─────────────
+# ── Curated additions (instruments not in OpenScales) ─────────────────────────
+# One finished list, data-raw/scales_curated.csv (name, acronym, list, doi):
+#   * list "hand-picked: <group>": widely-used instruments, hand-selected from
+#     published scale indexes (arabpsychology.com CC-BY list; Wikipedia list of
+#     psychiatric rating scales);
+#   * the other lists: names from the lists in the Synthometricon repository
+#     (synth-science/synthometricon, MIT licence; branch archive/main, commits
+#     21faaed and 0c6ae54 of 2026-09-18/19): "hunt targets" and "top 200
+#     missing" (the most used instruments of APA PsycTests its corpus lacked;
+#     the hunt targets with abbreviation), "SSN matches" and "ALIGNS matches"
+#     (instruments matched to those two sources), "ALIGNS <catalogue>" (the
+#     ALIGNS item corpus of Larsen et al., from public catalogues) and "SSN"
+#     (the Semantic Scale Network, Rosenbusch, Wanders & Pit, 2020, CC BY 4.0,
+#     https://osf.io/y87pe/). Lower-case names were written in Title Case.
+#     Left out: names without a word besides generic words, names that name a
+#     topic (.scale_name_is_topic()), subscales, experimental tasks (they
+#     belong in `tasks`), and four that are not a set of items or are in the
+#     list under another name. Each name was then checked by hand (2026-12-17):
+#     names that do not single out one instrument ("Depression Scale",
+#     "Coping Measure"), misspelled or cut-off duplicates, and versions made
+#     for one study were removed; cut-off names were given the instrument's
+#     full name and three wrong abbreviations were corrected. A language,
+#     adapted or modified version was given its instrument's name; a catalogue abbreviation that does not
+#     begin with the first letter of one of the name's words was dropped, and
+#     so was QOL (it abbreviates quality of life itself).
 # Collisions intentional (AQ, MFQ, RAS, SDS, SSS, ...). Duplicates of OpenScales
-# entries are dropped by the merge step below, so harmless to list here.
-curated <- tibble::tribble(
-  ~name, ~acronym,
-  # depression / mood
-  "Beck Depression Inventory","BDI",
-  "Center for Epidemiologic Studies Depression Scale","CES-D",
-  "Hamilton Depression Rating Scale","HAM-D",
-  "Montgomery-Asberg Depression Rating Scale","MADRS",
-  "Mood Disorder Questionnaire","MDQ",
-  "Edinburgh Postnatal Depression Scale","EPDS",
-  "Zung Self-Rating Depression Scale","SDS",
-  "Geriatric Depression Scale","GDS",
-  "Quick Inventory of Depressive Symptomatology","QIDS",
-  "Young Mania Rating Scale","YMRS",
-  "Beck Hopelessness Scale","BHS",
-  "Children's Depression Inventory","CDI",
-  "Kutcher Adolescent Depression Scale","KADS",
-  "Major Depression Inventory","MDI",
-  "Mood and Feelings Questionnaire","MFQ",
-  "Altman Self-Rating Mania Scale","ASRM",
-  "Hypomania Checklist","HCL-32",
-  "General Behavior Inventory","GBI",
-  # anxiety / stress / worry / trauma
-  "Beck Anxiety Inventory","BAI",
-  "State-Trait Anxiety Inventory","STAI",
-  "Hamilton Anxiety Rating Scale","HAM-A",
-  "Hospital Anxiety and Depression Scale","HADS",
-  "Penn State Worry Questionnaire","PSWQ",
-  "Perceived Stress Scale","PSS",
-  "Liebowitz Social Anxiety Scale","LSAS",
-  "Social Phobia Inventory","SPIN",
-  "Social Interaction Anxiety Scale","SIAS",
-  "Social Phobia and Anxiety Inventory","SPAI",
-  "Kessler Psychological Distress Scale","K10",
-  "Intolerance of Uncertainty Scale","IUS",
-  "Connor-Davidson Resilience Scale","CD-RISC",
-  "Brief Resilience Scale","BRS",
-  "Taylor Manifest Anxiety Scale","TMAS",
-  "Zung Self-Rating Anxiety Scale","SAS",
-  "Impact of Event Scale-Revised","IES-R",
-  "Posttraumatic Growth Inventory","PTGI",
-  "Clinician Administered PTSD Scale","CAPS",
-  "UCLA PTSD Reaction Index","UCLA-PTSD",
-  "Panic Disorder Severity Scale","PDSS",
-  # OCD / dissociation
-  "Yale-Brown Obsessive Compulsive Scale","Y-BOCS",
-  "Obsessive-Compulsive Inventory","OCI",
-  "Dissociative Experiences Scale","DES",
-  # personality / individual differences
-  "NEO Personality Inventory","NEO-PI-R",
-  "NEO Five-Factor Inventory","NEO-FFI",
-  "Eysenck Personality Questionnaire","EPQ",
-  "Narcissistic Personality Inventory","NPI",
-  "Barratt Impulsiveness Scale","BIS-11",
-  "Short Grit Scale","Grit-S",
-  "Need for Cognition Scale","NFC",
-  "Frost Multidimensional Perfectionism Scale","FMPS",
-  "Almost Perfect Scale-Revised","APS-R",
-  "Ten Item Personality Inventory","TIPI",
-  "UPPS-P Impulsive Behavior Scale","UPPS-P",
-  "Machiavellianism Scale","MACH-IV",
-  "Levenson Self-Report Psychopathy Scale","LSRP",
-  "Psychopathic Personality Inventory-Revised","PPI-R",
-  "Regulatory Focus Questionnaire","RFQ",
-  "Regulatory Mode Questionnaire","RMQ",
-  "Behavioral Inhibition and Activation Scales","BIS/BAS",
-  "Sensation Seeking Scale","SSS",
-  "Minnesota Multiphasic Personality Inventory","MMPI",
-  "Hare Psychopathy Checklist","PCL-R",
-  "Personality Inventory for DSM-5","PID-5",
-  "Big Five Inventory","BFI",
-  "HEXACO Personality Inventory","HEXACO",
-  # judgment / decision-making / cognition
-  "Cognitive Reflection Test","CRT",
-  "Berlin Numeracy Test","BNT",
-  "Need for Cognitive Closure Scale","NFCC",
-  "Actively Open-Minded Thinking Scale","AOT",
-  "Rational-Experiential Inventory","REI",
-  "Maximization Scale","MS",
-  "General Decision-Making Style","GDMS",
-  # emotion / regulation / wellbeing
-  "Difficulties in Emotion Regulation Scale","DERS",
-  "Toronto Alexithymia Scale","TAS-20",
-  "Mindful Attention Awareness Scale","MAAS",
-  "Subjective Happiness Scale","SHS",
-  "Oxford Happiness Questionnaire","OHQ",
-  "Warwick-Edinburgh Mental Wellbeing Scale","WEMWBS",
-  "Meaning in Life Questionnaire","MLQ",
-  "Berkeley Expressivity Questionnaire","BEQ",
-  "Emotional Contagion Scale","ECS",
-  "Flourishing Scale","FS",
-  "Scale of Positive and Negative Experience","SPANE",
-  "Positive and Negative Affect Schedule","PANAS",
-  # self / social / moral / political
-  "UCLA Loneliness Scale","UCLA-LS",
-  "Multidimensional Scale of Perceived Social Support","MSPSS",
-  "Marlowe-Crowne Social Desirability Scale","MCSDS",
-  "Balanced Inventory of Desirable Responding","BIDR",
-  "Interpersonal Reactivity Index","IRI",
-  "Social Dominance Orientation","SDO",
-  "Right-Wing Authoritarianism Scale","RWA",
-  "Rathus Assertiveness Schedule","RAS",
-  "Basic Psychological Needs Scale","BPNS",
-  "Intrinsic Motivation Inventory","IMI",
-  "Subjective Vitality Scale","SVS",
-  "Self-Determination Scale","SDS",
-  "Social Value Orientation","SVO",
-  "Moral Foundations Questionnaire","MFQ",
-  "Belief in a Just World Scale","BJW",
-  "System Justification Scale","SJS",
-  "Disgust Scale","DS",
-  "Identification with All Humanity Scale","IWAH",
-  # relationships / attachment
-  "Experiences in Close Relationships","ECR",
-  "Experiences in Close Relationships-Revised","ECR-R",
-  "Relationship Assessment Scale","RAS",
-  "Investment Model Scale","IMS",
-  "Passionate Love Scale","PLS",
-  "Inclusion of Other in the Self Scale","IOS",
-  # body image / eating
-  "Eating Attitudes Test","EAT-26",
-  "Eating Disorder Examination Questionnaire","EDE-Q",
-  "Eating Disorder Inventory","EDI",
-  "Binge Eating Scale","BES",
-  "SCOFF Questionnaire","SCOFF",
-  "Body Appreciation Scale","BAS",
-  "Drive for Muscularity Scale","DMS",
-  # substance / addiction
-  "Internet Addiction Test","IAT",
-  "CRAFFT Screening Test","CRAFFT",
-  "Bergen Shopping Addiction Scale","BSAS",
-  # work / organizational
-  "Maslach Burnout Inventory","MBI",
-  "Utrecht Work Engagement Scale","UWES",
-  "Minnesota Satisfaction Questionnaire","MSQ",
-  "Organizational Commitment Questionnaire","OCQ",
-  # ADHD / autism / child / clinical rating
-  "Autism Spectrum Quotient","AQ",
-  "Empathy Quotient","EQ",
-  "Systemizing Quotient","SQ",
-  "Adult ADHD Self-Report Scale","ASRS",
-  "Strengths and Difficulties Questionnaire","SDQ",
-  "Vanderbilt ADHD Diagnostic Parent Rating Scale","VADPRS",
-  "Aggression Questionnaire","AQ",
-  "Buss-Perry Aggression Questionnaire","BPAQ",
-  "Wender Utah Rating Scale","WURS",
-  "Conners Comprehensive Behavior Rating Scale","CBRS",
-  "Childhood Autism Rating Scale","CARS",
-  "Childhood Autism Spectrum Test","CAST",
-  "Autism Diagnostic Observation Schedule","ADOS",
-  "Ritvo Autism and Asperger Diagnostic Scale","RAADS",
-  # cognition / dementia
-  "Addenbrooke's Cognitive Examination","ACE-III",
-  "Clinical Dementia Rating","CDR",
-  "Mini-Mental State Examination","MMSE",
-  "Montreal Cognitive Assessment","MoCA",
-  "Informant Questionnaire on Cognitive Decline in the Elderly","IQCODE",
-  # borderline / psychosis / general psychiatry
-  "McLean Screening Instrument for Borderline Personality Disorder","MSI-BPD",
-  "Zanarini Rating Scale for Borderline Personality Disorder","ZAN-BPD",
-  "Brief Psychiatric Rating Scale","BPRS",
-  "Positive and Negative Syndrome Scale","PANSS",
-  "Scale for the Assessment of Positive Symptoms","SAPS",
-  "Scale for the Assessment of Negative Symptoms","SANS",
-  "Barnes Akathisia Rating Scale","BARS",
-  "Comprehensive Psychopathological Rating Scale","CPRS",
-  "Global Assessment of Functioning","GAF",
-  "Children's Global Assessment Scale","CGAS",
-  "Clinical Global Impression","CGI",
-  # health / sleep / coping
-  "Fatigue Severity Scale","FSS",
-  "Insomnia Severity Index","ISI",
-  "Pittsburgh Sleep Quality Index","PSQI",
-  "Brief COPE","Brief-COPE",
-  "Ways of Coping Questionnaire","WCQ"
-)
+# entries, and of rows earlier in the list, are dropped by the merge step below.
+curated <- utils::read.csv("data-raw/scales_curated.csv", encoding = "UTF-8")
+curated <- data.frame(name = curated$name,
+                      acronym = ifelse(is.na(curated$acronym), "", curated$acronym))
 curated$code   <- ""
 curated$source <- "curated"
-curated <- as.data.frame(curated, stringsAsFactors = FALSE)
 
 # ── Curation helpers (kept identical in spirit to codebook_check's matcher) ────
 

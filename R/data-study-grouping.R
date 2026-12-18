@@ -97,6 +97,7 @@
   archive_url <- files$archive_url %||% rep(NA_character_, n)
   in_archive <- !is.na(archive_url) & nzchar(archive_url)
   restricted <- (files$file_restricted %||% rep(FALSE, n)) %in% TRUE
+  similar <- files$similar_to %||% rep(NA_character_, n)
 
   reason      <- rep(NA_character_, n)
   intentional <- rep(NA, n)
@@ -110,6 +111,10 @@
       intentional[i] <- TRUE
     } else if (!is.na(zip_peek[i]) && nzchar(zip_peek[i])) {
       reason[i] <- zip_peek[i]; intentional[i] <- TRUE
+    } else if (!isTRUE(want[i]) && !is.na(similar[i])) {
+      # many files of one kind, of which a sample was read (#864)
+      reason[i] <- "like the files sampled from its group, which had the same columns (#864)"
+      intentional[i] <- TRUE
     } else if (!isTRUE(want[i])) {
       reason[i] <- "not a data/codebook/README file (use download = \"all\")"
       intentional[i] <- TRUE

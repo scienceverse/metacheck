@@ -26,6 +26,12 @@ test_that("researchdata4tu_links finds real hyperlinks and bare mentions", {
   links_uuid <- researchdata4tu_links(paper_uuid)
   expect_equal(nrow(links_uuid), 1)
   expect_equal(unname(links_uuid$researchdata4tu_id), "ce413614-1c82-4e81-90c0-323aa7d2fabd")
+
+  # Malformed version suffixes in bare text must not extract a truncated numeric ID
+  paper_bad_ver <- test_paper(
+    text = "Malformed DOIs 10.4121/123.v1-extra, 10.4121/123.vXYZ, 10.4121/123.v-1 and 10.4121/123.v"
+  )
+  expect_equal(nrow(researchdata4tu_links(paper_bad_ver)), 0L)
 })
 
 
@@ -35,11 +41,19 @@ test_that(".researchdata4tu_id extracts an id or uuid from every citation form",
   researchdata4tu_url <- c(
     "16766929",
     "https://doi.org/10.4121/16766929.v1",
+    "https://doi.org/10.4121/16766929.v1.",
     "https://doi.org/10.4121/16766929",
+    "https://doi.org/10.4121/16766929.",
     "https://doi.org/10.4121/uuid:ce413614-1c82-4e81-90c0-323aa7d2fabd",
     "10.4121/ce413614-1c82-4e81-90c0-323aa7d2fabd",
     "https://data.4tu.nl/datasets/ce413614-1c82-4e81-90c0-323aa7d2fabd/1",
     "https://data.4tu.nl/articles/dataset/some_title/16766929",
+    "https://doi.org/10.4121/6ec9e536-afd3-",
+    "https://doi.org/10.4121/12345678-afd3-",
+    "https://doi.org/10.4121/16766929.v1-extra",
+    "https://doi.org/10.4121/16766929.vXYZ",
+    "https://doi.org/10.4121/16766929.v-1",
+    "https://doi.org/10.4121/16766929.v",
     "not-a-4tu-url",
     "",
     NA_character_
@@ -47,11 +61,12 @@ test_that(".researchdata4tu_id extracts an id or uuid from every citation form",
 
   ids <- .researchdata4tu_id(researchdata4tu_url)
   expect_equal(unname(ids), c(
-    "16766929", "16766929", "16766929",
+    "16766929", "16766929", "16766929", "16766929", "16766929",
     "ce413614-1c82-4e81-90c0-323aa7d2fabd",
     "ce413614-1c82-4e81-90c0-323aa7d2fabd",
     "ce413614-1c82-4e81-90c0-323aa7d2fabd",
     "16766929",
+    NA, NA, NA, NA, NA, NA,
     NA, NA, NA
   ))
 

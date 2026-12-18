@@ -10,6 +10,12 @@
 # expectations. Production default stays TRUE (set in zzz.R).
 options(metacheck.osf.cache = FALSE)
 
+# The registry readers look a number up in the online snapshots
+# (github.com/scienceverse/snapshots) before asking the registry: off during
+# tests, so the recorded requests stay the ones made; the tests of the online
+# snapshots turn it on with a folder of their own.
+options(metacheck.snapshot.url = FALSE)
+
 # Redirect BOTH on-disk caches to a throwaway temp dir for the whole test run.
 # The production default is now a folder in the working directory, so without
 # this a test could write .metacheck_repo_cache / .metacheck_llm_cache into the
@@ -30,6 +36,7 @@ Sys.setenv(METACHECK_LLM_CACHE_DIR = file.path(.mc_test_cache, "llm"))
 # it, each reset runs as soon as this file has run, before the first test, and
 # the tests would write to the package source and the user's own state folder.
 withr::defer(options(metacheck.osf.cache = TRUE), teardown_env())
+withr::defer(options(metacheck.snapshot.url = NULL), teardown_env())
 withr::defer(options(metacheck.cache.dir = NULL), teardown_env())
 withr::defer(options(metacheck.state.dir = NULL), teardown_env())
 withr::defer({

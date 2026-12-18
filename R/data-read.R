@@ -684,7 +684,9 @@ txt_classify_content <- function(path) {
     writeBin(charToRaw(x), f)
   }
   out <- tempfile("xlsx_repair_", fileext = ".xlsx")
-  zip::zipr(out, list.files(dir, full.names = TRUE, all.files = TRUE, no.. = TRUE))
+  # the lightest compression: the copy is only read (see .xlsx_split_sheets())
+  zip::zipr(out, list.files(dir, full.names = TRUE, all.files = TRUE, no.. = TRUE),
+            compression_level = 1)
   unlink(dir, recursive = TRUE)
   out
 }
@@ -739,17 +741,19 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
   # a large file is read in a separate process that is stopped before the
   # computer runs out of memory (.run_memory_guarded())
-  if (.memory_guard_needed(path)) return(tryCatch(
-    .run_memory_guarded(function(path, n_rows, sheet) metacheck::data_read_head(path, n_rows, sheet),
-                        list(path = path, n_rows = n_rows, sheet = sheet),
-                        what = basename(path), metacheck = TRUE),
-    metacheck_out_of_memory = function(e) {
-      .warn_out_of_memory(e)   # reported by data_check
-      NULL
-    }, error = function(e) {
-      warning("Could not read ", basename(path), ": ", conditionMessage(e))
-      NULL
-    }))
+  if (.memory_guard_needed(path)) return(tryCatch({
+    df <- .run_memory_guarded(function(path, n_rows, sheet) metacheck::data_read_head(path, n_rows, sheet),
+                              list(path = path, n_rows = n_rows, sheet = sheet),
+                              what = basename(path), metacheck = TRUE)
+    .load_haven_if_labelled(df)   # loaded in that process, not in this one (#883)
+    df
+  }, metacheck_out_of_memory = function(e) {
+    .warn_out_of_memory(e)   # reported by data_check
+    NULL
+  }, error = function(e) {
+    warning("Could not read ", basename(path), ": ", conditionMessage(e))
+    NULL
+  }))
   tryCatch({
     df <- switch(ext,
       csv = , txt = , tsv = , dat = , tab = , table = {
@@ -866,12 +870,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
       },
       NULL
     )
-    # A labelled column (haven) in an .rds or .RData file: readRDS() and load()
-    # do not load haven, and without its rules as.character() on a labelled
-    # text column stopped data_check ("Can't convert `x` <haven_labelled> to
-    # <character>", the PISA country codes of PsyArXiv preprint jev3u_v1)
-    if (is.data.frame(df) && any(vapply(df, inherits, logical(1), "haven_labelled")))
-      loadNamespace("haven")
+    .load_haven_if_labelled(df)
     df <- .utf8_repair_df(df)
     # only on a whole file: the first rows alone cannot show a column is empty
     if (is.data.frame(df) && !is.finite(n_rows)) df <- .drop_trailing_blank_cols(df)
@@ -884,6 +883,24 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     warning("Could not read ", basename(path), ": ", conditionMessage(e))
     NULL
   })
+}
+
+# Loads haven in this R process when a table (or a list of tables) has a
+# labelled column. Without haven's rules, vctrs refuses arithmetic on a
+# labelled column ("<haven_labelled> - <haven_labelled> is not permitted",
+# in .is_likert_item()) and as.character() on a labelled text column ("Can't
+# convert `x` <haven_labelled> to <character>"), which stopped data_check.
+# readRDS() and load() do not load haven (the PISA country codes of PsyArXiv
+# preprint jev3u_v1), and neither does a table read in the separate process
+# of .run_memory_guarded(), which loads haven there and not here (#883: the
+# 76 MB gfs_all_countries_wave2.sav of PsyArXiv preprint cd2hn_v2).
+.load_haven_if_labelled <- function(tables) {
+  if (is.data.frame(tables)) tables <- list(tables)
+  labelled <- vapply(tables, function(df)
+    is.data.frame(df) && any(vapply(df, inherits, logical(1), "haven_labelled")),
+    logical(1))
+  if (any(labelled)) loadNamespace("haven")
+  invisible(tables)
 }
 
 # The first `n_rows` rows of one sheet of a spreadsheet, for data_read_head().

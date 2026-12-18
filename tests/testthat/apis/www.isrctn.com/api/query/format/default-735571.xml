@@ -1,0 +1,954 @@
+<allTrials totalCount="1" xmlns="http://www.67bricks.com/isrctn"><fullTrial>
+  <trial lastUpdated="2026-03-11T14:03:35.527715175Z" version="111" isPublished="true" publicIdentifierType="isrctn" publicIdentifierCanonical="ISRCTN17573805" publicIdentifierDateAssigned="2018-02-01T14:13:23.234Z">
+    <isrctn dateAssigned="2018-02-01T14:13:23.234Z">17573805</isrctn>
+    <trialDescription thirdPartyFilesAcknowledgement="false">
+      <acknowledgment>true</acknowledgment>
+      <title>UK cohort study to investigate the prevention of parastomal hernia</title>
+      <scientificTitle>The CIPHER study: UK Cohort study to Investigate the prevention of Parastomal HERnia</scientificTitle>
+      <acronym>The CIPHER study</acronym>
+      <studyHypothesis>Current study hypothesis as of 30/04/2024: 
+
+The CIPHER study aims to establish the incidence of symptomatic and clinically confirmed PSH during a minimum of 2 years follow up. Additionally, CIPHER aims to evaluate the effects of key technical surgical steps during index stoma formation on the risk of subsequent PSH formation.
+
+_____
+
+Previous study hypothesis:
+
+The CIPHER study aims to establish the incidence of symptomatic and radiologically confirmed PSH during a minimum of 2 years follow up. Additionally, CIPHER aims to evaluate the effects of key technical surgical steps during index stoma formation on the risk of subsequent PSH formation.</studyHypothesis>
+      <plainEnglishSummary>Background and study aims
+During abdominal surgery, it is sometimes necessary to create a stoma (an opening) to divert faeces from the bowel into an external pouch or bag. Unfortunately, the formation of the stoma can be associated with future complications, including the risk of developing a parastomal hernia (PSH). A PSH is an incisional hernia, immediately adjacent and related to the stoma that occurs when the fascia (a band of connective tissue) in the abdominal wall splits. Contents of the abdomen, e.g. fatty tissue or intestine, can be forced through the split in the fascia causing a bulge in the skin. PSH are relatively common and affect approximately 40% of patients within 2 years of their bowel surgery. Complications of PSH can be severe and are known to negatively influence patients’ quality of life. Specifically, PSH can make it difficult to attach stoma bags which can cause the bag contents to leak and smell, irritate the surrounding skin and make patients anxious and avoid social situations. PSH can also cause pain and serious problems, e.g. bowel obstruction, which need emergency treatment in hospital. PSH are difficult to manage and in most cases treatment involves specialist stoma care with expensive appliances. In some cases, a surgeon may reoperate to repair the hernia but additional surgery is risky and recurrence of a hernia is not uncommon. Therefore, it is very important to prevent a PSH forming in the first place. Both patient and surgical factors are believed to influence the development of PSH. Of the surgical factors, the size and shape of the incision in the body wall, the use of mesh when the stoma is formed and, if mesh is used, exactly how it is used, have all been described as potentially important considerations. However, the way in which surgeons create stomata is very varied and research is needed to investigate whether these factors influence the risk of developing a PSH. The aim of this study is to establish the incidence of PSH over a period of two years and to evaluate the effects of key technical surgical steps that influence the risks of PSH formation.
+
+Who can participate?
+Adults aged 18 and older who are undergoing a surgery to create a stoma.
+
+What does the study involve?
+Participants are approached about the study before their surgery by a stoma care nurse or other appropriately trained and qualified member of the direct care team and given a patient information leaflet. Once the participant has consented, baseline details will be collected prior to their surgery and the participant is asked to complete a baseline questionnaire. Details about their surgery are collected by the surgical team in theatre. Post-operative data is collected by the stoma care nurses or research nurses at discharge. Participants are asked to complete questionnaires at set intervals (about 6 weeks after surgery and then at 6, 12, 18 and 24 months after surgery). Participants are given the option to complete the questionnaires by post or online. If the participant agrees, they may continue to complete the 6 monthly questionnaires up to the end of the whole study period (at 30, 36, 42 and 48 months after surgery). The questionnaires include quality of life questionnaires and questionnaires about symptoms relating to their stoma. Participants are also asked if they have been admitted to hospital or had a CT scan since their last questionnaire. Any CT scans the participant has had are requested from the hospital and reviewed by surgical trainees. Participants also consent for details to be collected from NHS Digital and databases containing records of contacts with stoma care nurses and stoma products prescribed periodically throughout the study.
+
+What are the possible benefits and risks of participating?
+There are no direct benefits or risks with participating. This is because nothing about their operation or aftercare will change. We simply wish to collect details about their surgery and recovery to better understand why some patients develop parastomal hernias and others do not. This information will be very useful to the NHS and future patients.
+
+Where is the study run from? 
+This study is being run by University of Bristol (UK) and takes place in hospitals in the UK.
+
+When is the study starting and how long is it expected to run for?
+October 2016 to January 2024
+
+Who is funding the study?
+National Institute for Health Research (UK)
+
+Who is the main contact?
+Miss Lucy Ellis (Scientific)
+cipher-study@bristol.ac.uk</plainEnglishSummary>
+      <primaryOutcomes/>
+      <primaryOutcome>Current primary outcome measure as of 30/04/2024: 
+
+PSH incidence during follow-up after index surgery to form a stoma (an incident PSH is defined as symptoms of PSH and clinical PSH) are assessed using a custom-designed questionnaire and participants’ reports of having “been told by a nurse or doctor that you have a parastomal hernia” at 6, 12, 18 and 24 months after surgery.
+
+_____
+
+Previous primary outcome measure:
+
+PSH incidence during follow-up after index surgery to form a stoma (an incident PSH is defined as symptoms of PSH and anatomical PSH) are assessed using a custom-designed questionnaire and CT scans at 6 weeks and 6, 12, 18 and 24 months after surgery.</primaryOutcome>
+      <secondaryOutcomes/>
+      <secondaryOutcome>Current secondary outcome measures as of 08/09/2021:
+
+1. Intensive care unit (ICU) stay (days) are recorded during admission for index surgery
+2. Hospital stay (days) are recorded during admission for index surgery
+3. Surgical site infection is measured using a questionnaire during admission for index surgery and 30 days afterward 
+4. Other complications are documented using the Clavien Dindo classification and the Comprehensive Complication Index at discharge
+5. Symptoms of PSH are measured using a questionnaire at 12 months after index surgery
+6. Generic health status is assessed using the EQ-5D-5L, SF12 scales at baseline and follow up time points: 6 weeks, 6, 12, 18, and 24 months after index surgery
+7. Appointments with SCNs and advice about stoma care products 
+8. PSH repair is assessed using procedure codes for stoma formation in HES, information from SCNs
+9. Health and social care resource use is measured using HES data at the end of the study
+10. PSH identified from CT scan assessment by surgical trainees if CT scan is reported by participants in questionnaires at 6 weeks, 6, 12, 18, and 24 months after index surgery
+
+_____
+
+Previous secondary outcome measures:
+
+1. Intensive care unit (ICU) stay (days) are recorded during admission for index surgery
+2. Hospital stay (days) are recorded during admission for index surgery
+3. Surgical site infection is measured using a questionnaire during admission for index surgery and 30 days afterwards 
+4. Other complications are documented using the Clavien Dindo classification and the Comprehensive Complication Index at discharge
+5. Symptoms of PSH are measured using a questionnaire at 12 months after index surgery
+6. Generic health status is assessed using the EQ-5D-5L, SF12 scales at baseline and follow up time points: 6 weeks, 6, 12, 18 and 24 months after index surgery
+7. Appointments with SCNs and advice about stoma care products 
+8. PSH repair is assessed using procedure codes for stoma formation in HES, information from SCNs
+9. Health and social care resource use is measured using HES data at the end of the study</secondaryOutcome>
+      <ethicsApprovalRequired>Old ethics approval format</ethicsApprovalRequired>
+      <ethicsCommittees/>
+      <ethicsApproval>West Midlands - Black Country Research Ethics Committee, 08/11/2017, ref: 17/WM/0401</ethicsApproval>
+    </trialDescription>
+    <externalRefs>
+      <doi>10.1186/ISRCTN17573805</doi>
+      <eudraCTNumber/>
+      <irasNumber/>
+      <clinicalTrialsGovNumber/>
+      <protocolSerialNumber>CPMS: 35821</protocolSerialNumber>
+      <secondaryNumbers>
+	<secondaryNumber id="2d336da5-d249-4bd3-b5f5-faefc5636e61" numberType="cpms" canonicalSecondaryNumber="CPMS35821">35821</secondaryNumber>
+      </secondaryNumbers>
+    </externalRefs>
+    <trialDesign>
+      <studyDesign>Observational cohort study</studyDesign>
+      <primaryStudyDesign>Observational</primaryStudyDesign>
+      <secondaryStudyDesign>Cohort study</secondaryStudyDesign>
+      <trialTypes>
+	<trialType>Treatment</trialType>
+      </trialTypes>
+      <overallEndDate>2024-01-29T00:00:00.000Z</overallEndDate>
+    </trialDesign>
+    <participants>
+      <recruitmentCountries>
+	<country>United Kingdom</country>
+	<country>England</country>
+	<country>Scotland</country>
+	<country>Wales</country>
+      </recruitmentCountries>
+      <trialCentres>
+	<trialCentre id="0a504b36-89ca-4ee2-a379-1896bac0946d">
+	  <name>Royal Devon University Healthcare NHS Foundation Trust</name>
+	  <address>Royal Devon University NHS Ft
+Barrack Road</address>
+	  <city>Exeter</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>EX2 5DW</zip>
+	  <rtsId>RH8@2.16.840.1.113883.2.1.3.2.4.18.48</rtsId>
+	</trialCentre>
+	<trialCentre id="67745f01-4ebb-4426-abfd-bcb759f3a6ec">
+	  <name>University Hospital Bristol NHS Foundation Trust</name>
+	  <address>Upper Maudlin Street</address>
+	  <city>Bristol</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>BS2 8HW</zip>
+	</trialCentre>
+	<trialCentre id="c8a41a81-7237-41ae-9e68-4a7ab4a22588">
+	  <name>North Bristol NHS Trust</name>
+	  <address>Southmead Road</address>
+	  <city>Bristol</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>BS10 5NB</zip>
+	</trialCentre>
+	<trialCentre id="102f5b0d-b39d-47c1-9ba2-e38b90c28ef6">
+	  <name>Royal Cornwall Hospitals NHS Trust</name>
+	  <address>Treliske</address>
+	  <city>Truro</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>TR1 3LQ</zip>
+	</trialCentre>
+	<trialCentre id="b5087d12-9c97-48af-8c6a-890a3bc4c89c">
+	  <name>Yeovil District Hospital NHS Foundation Trust</name>
+	  <address>Yeovil Hospital
+Higher Kingston
+Yeovil</address>
+	  <city>Somerset</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>BA21 4AT</zip>
+	</trialCentre>
+	<trialCentre id="f0b4f859-c0ca-41df-b239-8adb916244f0">
+	  <name>Royal Bolton Hospital NHS Foundation Trust</name>
+	  <address>Royal Bolton Hospital
+Minerva Road
+Farnworth</address>
+	  <city>Bolton</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>BL4 0JR</zip>
+	</trialCentre>
+	<trialCentre id="f58f2404-b53e-4abe-85bb-83b4bfe5fbc8">
+	  <name>Salisbury NHS Foundation Trust</name>
+	  <address>Salisbury District Hospital 
+Salisbury</address>
+	  <city>Wiltshire</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SP2 8BJ</zip>
+	</trialCentre>
+	<trialCentre id="42a0a619-bcd6-4b34-93df-978bfae2eb9e">
+	  <name>University Hospitals of Morecambe Bay NHS Foundation Trust</name>
+	  <address>Westmorland General Hospital
+Burton Road</address>
+	  <city>Kendal</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>LA9 7RG</zip>
+	</trialCentre>
+	<trialCentre id="1c8c2020-49cc-4eee-a1b8-fd7f7ce38414">
+	  <name>Doncaster &amp; Bassetlaw Teaching Hospitals NHS Foundation Trust</name>
+	  <address>Doncaster Royal Infirmary 
+Armthorpe Road 
+Doncaster</address>
+	  <city>South Yorkshire</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>DN2 5LT</zip>
+	</trialCentre>
+	<trialCentre id="d61585cd-e2e8-4af6-add5-f4d286ce84f2">
+	  <name>North West Anglia NHS Foundation Trust</name>
+	  <address>Peterborough City Hospital 
+Bretton Gate 
+Bretton</address>
+	  <city>Peterborough</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>PE3 9GZ</zip>
+	</trialCentre>
+	<trialCentre id="c55e4847-e0f2-490d-8566-980956d711e2">
+	  <name>Basildon and Thurrock University Hospitals NHS Foundation Trust</name>
+	  <address>Nether Mayne</address>
+	  <city>Basildon</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SS16 5NL</zip>
+	</trialCentre>
+	<trialCentre id="dc659580-4ad8-40e2-93b1-c0620150b99a">
+	  <name>Blackpool Teaching Hospitals NHS Foundation Trust</name>
+	  <address>Blackpool Victoria Hospital
+Whinney Heys Road</address>
+	  <city>Blackpool</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>FY3 8NR</zip>
+	</trialCentre>
+	<trialCentre id="6e3b9ea0-e7ce-4c0b-ab3b-b54f8aa672f1">
+	  <name>Queen Elizabeth Hospital King's Lynn NHS Foundation Trust</name>
+	  <address>Gayton Road</address>
+	  <city>King's Lynn</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>PE30 4ET</zip>
+	</trialCentre>
+	<trialCentre id="183a0b48-4f36-49d9-9797-8e4cfeec5172">
+	  <name>East Lancashire Hospitals NHS Trust</name>
+	  <address>Royal Blackburn Teaching Hospital
+Haslingden Road</address>
+	  <city>Blackburn</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>BB2 3HH</zip>
+	</trialCentre>
+	<trialCentre id="4b122b1c-54e3-44b0-acf7-80c9098f1e65">
+	  <name>Sherwood Forest Hospitals NHS Foundation Trust</name>
+	  <address>Sherwood Forest Hospitals
+King's Mill Hospital
+Mansfield Road</address>
+	  <city>Sutton in Ashfield</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>NG17 4JL</zip>
+	</trialCentre>
+	<trialCentre id="f65e6e29-9b12-4110-a616-f396a4f5ef88">
+	  <name>Warrington and Halton Hospitals NHS Foundation Trust</name>
+	  <address>Warrington Hospital
+Lovely Lane</address>
+	  <city>Warrington</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>WA5 1QG</zip>
+	</trialCentre>
+	<trialCentre id="02d63830-f4b3-4886-85a5-32bff3e39bc4">
+	  <name>University Hospitals Coventry and Warwickshire NHS Trust</name>
+	  <address>University Hospital
+Clifford Bridge Road</address>
+	  <city>Coventry</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CV2 2DX</zip>
+	</trialCentre>
+	<trialCentre id="4bf4f62d-02ab-4388-9e25-444653c8720b">
+	  <name>East Kent Hospitals University NHS Foundation Trust</name>
+	  <address>Kent and Canterbury Hospital
+Ethelbert Road</address>
+	  <city>Canterbury</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CT1 3NG</zip>
+	</trialCentre>
+	<trialCentre id="211006f7-a17b-495b-9b30-31c6c738c290">
+	  <name>Royal Surrey County Hospital NHS Foundation Trust</name>
+	  <address>Royal Surrey County Hospital
+Egerton Road</address>
+	  <city>Guildford</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>GU2 7XX</zip>
+	</trialCentre>
+	<trialCentre id="18376ee8-2414-4d35-83c5-bb3f98874d85">
+	  <name>Manchester University NHS Foundation Trust (Wythenshawe Hospital)</name>
+	  <address>Wythenshawe Hospital
+Southmoor Road
+Wythenshawe</address>
+	  <city>Manchester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>M23 9LT</zip>
+	</trialCentre>
+	<trialCentre id="829b878c-a6a1-4239-918d-f9f052dca641">
+	  <name>Manchester University NHS Foundation Trust (Manchester Royal Infirmary)</name>
+	  <address>Manchester Royal Infirmary 
+Oxford Rd</address>
+	  <city>Manchester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>M13 9WL</zip>
+	</trialCentre>
+	<trialCentre id="287798c8-9e62-4cf2-8b6e-ffd588225594">
+	  <name>East and North Hertfordshire NHS Trust</name>
+	  <address>Lister Hospital 
+Coreys Mill Lane</address>
+	  <city>Stevenage</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SG1 4AB</zip>
+	</trialCentre>
+	<trialCentre id="4431c34f-baa9-48a6-9e32-653f72dd7ac4">
+	  <name>Tameside and Glossop Integrated Care NHS Foundation Trust</name>
+	  <address>Fountain Street</address>
+	  <city>Ashton-under-Lyne</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>OL6 9RW</zip>
+	</trialCentre>
+	<trialCentre id="eccbd8cd-2346-46e4-950d-00366e4fe638">
+	  <name>Norfolk and Norwich University Hospitals NHS Foundation Trust</name>
+	  <address>Colney Lane</address>
+	  <city>Norwich</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>NR4 7UY</zip>
+	</trialCentre>
+	<trialCentre id="1c27215a-e638-43c4-848b-fec074f1d8b2">
+	  <name>Countess of Chester Hospital NHS Foundation Trust</name>
+	  <address>The Countess Of Chester Health Park   </address>
+	  <city>Chester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CH2 1UL</zip>
+	</trialCentre>
+	<trialCentre id="3351c9af-8144-49e5-8639-7222f8a95155">
+	  <name>Plymouth Hospitals NHS Trust</name>
+	  <address>Derriford Road 
+Crownhill</address>
+	  <city>Plymouth</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>PL6 8DH</zip>
+	</trialCentre>
+	<trialCentre id="e150d0b8-8181-4c88-95ae-98bb7084fe13">
+	  <name>Wirral University Teaching Hospital NHS Foundation Trust</name>
+	  <address>Arrowe Park Hospital 
+Arrowe Park Rd 
+Birkenhead</address>
+	  <city>Wirral</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CH49 5PE</zip>
+	</trialCentre>
+	<trialCentre id="e0a0f299-6ccb-48bf-83c3-215aa13d6e9c">
+	  <name>Colchester Hospital University NHS Foundation Trust</name>
+	  <address>Colchester Hospital 
+Turner Road</address>
+	  <city>Colchester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CO4 5JL</zip>
+	</trialCentre>
+	<trialCentre id="3c9f13a5-5b30-4e71-970b-81081d8479ea">
+	  <name>East Cheshire NHS Trust</name>
+	  <address>Macclesfield District General Hospital
+Victoria Rd</address>
+	  <city>Macclesfield</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SK10 3BL</zip>
+	</trialCentre>
+	<trialCentre id="b0c22c4c-81f9-410a-a1aa-e3d07f595b2a">
+	  <name>University Hospitals Birmingham NHS Foundation Trust</name>
+	  <address>Queen Elizabeth Hospital Birmingham
+Mindelsohn Way
+Edgbaston</address>
+	  <city>Birmingham</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>B15 2GW</zip>
+	</trialCentre>
+	<trialCentre id="a5f9f2a2-cb25-445b-91a9-22b87674a403">
+	  <name>Sheffield Teaching Hospitals NHS Foundation Trust</name>
+	  <address>Northern General Hospital
+Herries Road</address>
+	  <city>Sheffield</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>S5 7AU</zip>
+	</trialCentre>
+	<trialCentre id="639e0c2b-75ef-4c25-a945-06aa7e05b4c2">
+	  <name>Mid Cheshire Hospitals NHS Foundation Trust</name>
+	  <address>Leighton Hospital Middlewich Road
+Crewe</address>
+	  <city>Cheshire</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CW1 4QJ</zip>
+	</trialCentre>
+	<trialCentre id="051648fe-69da-4f15-bf15-57879aa5e5fd">
+	  <name>The Newcastle Upon Tyne Hospitals NHS Foundation Trust</name>
+	  <address>Freeman Hospital
+Freeman Road
+High Heaton</address>
+	  <city>Newcastle upon Tyne</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>NE7 7DN</zip>
+	</trialCentre>
+	<trialCentre id="94e6fea2-0382-4baf-aea3-16a13284ce0c">
+	  <name>North Tees and Hartlepool NHS Foundation Trust</name>
+	  <address>Hardwick Road 
+Stockton on Tees</address>
+	  <city>Cleveland</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>TS19 8PE</zip>
+	</trialCentre>
+	<trialCentre id="05923abd-d28e-4f3d-9982-a16505d39c2e">
+	  <name>University Hospital of Wales Cardiff</name>
+	  <address>Heath Park</address>
+	  <city>Cardiff</city>
+	  <state/>
+	  <country>Wales</country>
+	  <zip>CF14 4XW</zip>
+	</trialCentre>
+	<trialCentre id="f00271f6-ec72-4f5a-b566-f45dd62f096f">
+	  <name>Kingston Hospital NHS Foundation Trust</name>
+	  <address>Galsworthy Road</address>
+	  <city>Kingston upon Thames</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>KT2 7QB</zip>
+	</trialCentre>
+	<trialCentre id="93ce566d-f211-45e0-ba0a-355509271cd2">
+	  <name>United Lincolnshire Hospitals NHS Trust</name>
+	  <address>Pilgrim Hospital Boston
+Sibsey Road</address>
+	  <city>Boston</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>PE21 9QS</zip>
+	</trialCentre>
+	<trialCentre id="e8b2994f-5599-4498-9700-117f440ef388">
+	  <name>Chesterfield Royal Hospital NHS Foundation Trust</name>
+	  <address>Calow</address>
+	  <city>Chesterfield</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>S44 5BL</zip>
+	</trialCentre>
+	<trialCentre id="3028d5d2-4f08-4509-bc58-a864087736b6">
+	  <name>Croydon Health Services NHS Trust</name>
+	  <address>530 London Road
+Thornton Heath</address>
+	  <city>Croydon</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CR7 7YE</zip>
+	</trialCentre>
+	<trialCentre id="b92db0e7-4796-4cc8-b60f-2c6e32033b08">
+	  <name>Ipswich Hospital NHS Trust</name>
+	  <address>Heath Road</address>
+	  <city>Ipswich</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>IP4 5PD</zip>
+	</trialCentre>
+	<trialCentre id="bef469f8-40b7-4866-87ca-4b412ed09ccf">
+	  <name>London North West Healthcare NHS Trust</name>
+	  <address>St. Mark's Hospital
+Watford Road</address>
+	  <city>Harrow</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>HA1 3UJ</zip>
+	</trialCentre>
+	<trialCentre id="47482c36-79ef-40a7-b83a-9f0d234d7878">
+	  <name>Cambridge University Hospitals NHS Foundation Trust</name>
+	  <address>Hills Road</address>
+	  <city>Cambridge</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CB2 0QQ</zip>
+	</trialCentre>
+	<trialCentre id="16b0329b-db35-4af6-b0c5-658d42b77517">
+	  <name>Imperial College Healthcare NHS Trust</name>
+	  <address>The Bays
+South Wharf Road
+St Mary's Hospital</address>
+	  <city>London</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>W2 1NY</zip>
+	</trialCentre>
+	<trialCentre id="90b3a464-b6fc-4072-b02a-e3dad94f317d">
+	  <name>Salford Royal NHS Foundation Trust</name>
+	  <address>Stott Lane</address>
+	  <city>Salford</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>M6 8HD</zip>
+	</trialCentre>
+	<trialCentre id="6f600994-7e59-4138-b319-9fe251953838">
+	  <name>Poole Hospital NHS Foundation Trust</name>
+	  <address>Longfleet Road</address>
+	  <city>Poole</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>BH15 2JB</zip>
+	</trialCentre>
+	<trialCentre id="a2caaade-bfcd-4f31-83fe-398fae539fd7">
+	  <name>Oxford University Hospitals NHS Foundation Trust</name>
+	  <address>John Radcliffe Hospital
+Headley Way 
+Headington</address>
+	  <city>Oxford</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>OX3 9DU</zip>
+	</trialCentre>
+	<trialCentre id="463c35b0-9942-443f-a535-2ab978ce9db1">
+	  <name>Barking Havering and Redbridge University Hospitals NHS Trust</name>
+	  <address>Queen's Hospital
+Rom Valley Way</address>
+	  <city>Romford</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>RM7 0AG</zip>
+	</trialCentre>
+	<trialCentre id="8376b684-63ce-473c-868b-8cb21c595eeb">
+	  <name>Ashford and St Peter's Hospitals NHS Foundation Trust</name>
+	  <address>St Peter's Hospital 
+Guildford Road</address>
+	  <city>Chertsey</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>KT16 0PZ</zip>
+	</trialCentre>
+	<trialCentre id="9be77878-4913-4e9c-8513-7048527cbbd8">
+	  <name>Stockport NHS Foundation Trust</name>
+	  <address>Stepping Hill Hospital
+Poplar Grove
+Hazel Grove</address>
+	  <city>Stockport</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SK2 7JE</zip>
+	</trialCentre>
+	<trialCentre id="f28aea49-d5a7-4d99-8ed7-97e655a6002d">
+	  <name>Derby Teaching Hospital NHS Foundation Trust</name>
+	  <address>Uttoxeter Road</address>
+	  <city>Derby</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>DE22 3NE</zip>
+	</trialCentre>
+	<trialCentre id="e63f648f-c932-4996-ac3a-880632ca0b68">
+	  <name>City Hospitals Sunderland NHS Foundation Trust</name>
+	  <address>Sunderland Royal Hospital 
+Kayll Rd</address>
+	  <city>Sunderland</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SR4 7TP</zip>
+	</trialCentre>
+	<trialCentre id="2bc75d53-ebcb-47b2-9890-e63a492e17fd">
+	  <name>Mid Yorkshire Hospital NHS Trust</name>
+	  <address>Pinderfields Hospital
+Aberford Road</address>
+	  <city>Wakefield</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>WF1 4DG</zip>
+	</trialCentre>
+	<trialCentre id="6a9e5f0a-6554-41fc-a63b-024bf8159cec">
+	  <name>Raigmore Hospital Inverness (NHS Highland)</name>
+	  <address>Old Perth Road</address>
+	  <city>Inverness</city>
+	  <state/>
+	  <country>Scotland</country>
+	  <zip>IV2 3UJ</zip>
+	</trialCentre>
+	<trialCentre id="8a50fb79-f9a9-4acf-9fe7-127a263e6041">
+	  <name>Royal Alexandra Hospital Paisley (NHS Greater Glasgow &amp; Clyde)</name>
+	  <address>Castlehead</address>
+	  <city>Paisley</city>
+	  <state/>
+	  <country>Scotland</country>
+	  <zip>PA2 9PJ</zip>
+	</trialCentre>
+	<trialCentre id="62b4cb57-9de3-4d3c-b3e8-72d2f4ebccf7">
+	  <name>Wrightington Wigan and Leigh NHS Foundation Trust</name>
+	  <address>Wrightington Hospital 
+Hall Lane 
+Appley Bridge</address>
+	  <city>Wigan</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>WN6 9EP</zip>
+	</trialCentre>
+	<trialCentre id="18c109c3-47d1-4074-a6db-8e036048696a">
+	  <name>Gateshead Health NHS Foundation Trust</name>
+	  <address>Fontwell Dr</address>
+	  <city>Gateshead</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>NE8 4YL</zip>
+	</trialCentre>
+	<trialCentre id="ee899ab1-1feb-450c-abce-c7033ec2639b">
+	  <name>Great Western Hospitals NHS Foundation Trust</name>
+	  <address>Marlborough Road</address>
+	  <city>Swindon</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SN3 6BB</zip>
+	</trialCentre>
+	<trialCentre id="2f401cfa-e01a-483c-8dee-6b61bc9a5a97">
+	  <name>Heart of England NHS Foundation Trust</name>
+	  <address>Bordesley Green East</address>
+	  <city>Birmingham</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>B9 5SS</zip>
+	</trialCentre>
+	<trialCentre id="3f80b3be-d731-4719-bba7-947e1df29fea">
+	  <name>Nottingham University Hospitals NHS Trust</name>
+	  <address>Queen's Medical Centre
+Derby Road</address>
+	  <city>Nottingham</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>NG7 2UH</zip>
+	</trialCentre>
+	<trialCentre id="93a3a56e-f4d8-461e-bf49-71810d0e582e">
+	  <name>Morriston Hospital Swansea (ABM University Health Board)</name>
+	  <address>Heol Maes Eglwys Morriston 
+Cwmrhydyceirw</address>
+	  <city>Swansea</city>
+	  <state/>
+	  <country>Wales</country>
+	  <zip>SA6 6NL</zip>
+	</trialCentre>
+	<trialCentre id="bb5809e9-840b-4cd7-a063-727e464b457e">
+	  <name>Leeds Teaching Hospitals NHS Trust</name>
+	  <address>St James's Hospital 
+Beckett Street</address>
+	  <city>Leeds</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>LS9 7TF</zip>
+	</trialCentre>
+	<trialCentre id="2ea82522-a97a-4960-8335-838a14d6d605">
+	  <name>Portsmouth Hospitals NHS Trust</name>
+	  <address>Queen Alexandra Hospital 
+Cosham</address>
+	  <city>Portsmouth</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>PO6 3LY</zip>
+	</trialCentre>
+	<trialCentre id="79cc0f9c-f1ec-4fd7-8604-038f28f66e2f">
+	  <name>University Hospitals Derby and Burton NHS FT</name>
+	  <address>Queens hospital
+Belvedere Rd</address>
+	  <city>Burton-on-Trent</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>DE13 0RB</zip>
+	</trialCentre>
+	<trialCentre id="677aee7a-121d-4d0e-84f6-88c842c81ce0">
+	  <name>University Hospitals Southampton NHS Foundation Trust</name>
+	  <address>Southampton General Hospital
+Tremona Road</address>
+	  <city>Southampton</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SO16 6YD</zip>
+	</trialCentre>
+	<trialCentre id="e1d5adc0-fa07-4238-ab5d-7f7085471c05">
+	  <name>Aintree University Hospitals NHS Foundation Trust</name>
+	  <address>Lower Lane
+Fazakerley</address>
+	  <city>Liverpool</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>L9 7AL</zip>
+	</trialCentre>
+	<trialCentre id="fdbf29c4-5351-40db-a49c-93b2eaf9546e">
+	  <name>Glasgow Royal Infirmary (NHS Greater Glasgow and Clyde)</name>
+	  <address>84 Castle Street</address>
+	  <city>Glasgow</city>
+	  <state/>
+	  <country>Scotland</country>
+	  <zip>G4 0SF</zip>
+	</trialCentre>
+	<trialCentre id="3f9244e3-de22-474c-b1e9-f113f8ee6edd">
+	  <name>Calderdale and Huddersfield NHS Foundation Trust</name>
+	  <address>Huddersfield Royal Infirmary
+Acre Street
+Lindley</address>
+	  <city>Huddersfield</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>HD3 3EA</zip>
+	</trialCentre>
+	<trialCentre id="015872a4-dc32-425a-aff2-ccf4790b4846">
+	  <name>The Royal Wolverhampton NHS Trust</name>
+	  <address>New Cross Hospital
+Wolverhampton Road</address>
+	  <city>Wolverhampton</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>WV10 0QP</zip>
+	</trialCentre>
+	<trialCentre id="56e0da70-a116-4b41-9cc0-01afdfc71a62">
+	  <name>Dorset County Hospital NHS Foundation Trust</name>
+	  <address>Williams Avenue</address>
+	  <city>Dorchester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>DT1 2JY</zip>
+	</trialCentre>
+	<trialCentre id="88259f4f-d39d-4e5c-9367-c323dc2f55d5">
+	  <name>Worcestershire Acute Hospitals NHS Trust</name>
+	  <address>Charles Hastings Way </address>
+	  <city>Worcester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>WR5 1DD</zip>
+	</trialCentre>
+	<trialCentre id="1c265ceb-75a0-410a-8a33-09afdd6a2cfa">
+	  <name>Western General Hospital Edinburgh (NHS Lothian)</name>
+	  <address>Crewe Rd S</address>
+	  <city>Edinburgh</city>
+	  <state/>
+	  <country>Scotland</country>
+	  <zip>EH4 2XU</zip>
+	</trialCentre>
+	<trialCentre id="2f00a8aa-2b8f-40e1-9b94-e140842fac74">
+	  <name>Chelsea and Westminster Hospital NHS Foundation Trust</name>
+	  <address>Chelsea and Westminster Hospital
+369 Fulham Road</address>
+	  <city>London</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>SW10 9NH</zip>
+	</trialCentre>
+	<trialCentre id="93cbe248-6990-401e-935f-48ebc6aa7640">
+	  <name>University Hospitals of Leicester NHS Trust</name>
+	  <address>Leicester General Hospital
+Gwendolen Road</address>
+	  <city>Leicester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>LE5 4PW</zip>
+	</trialCentre>
+	<trialCentre id="07bf9441-6c49-444e-a83b-08b8fe1ab3b3">
+	  <name>The Christie NHS Foundation Trust</name>
+	  <address>Wilmslow Road</address>
+	  <city>Manchester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>M20 4BX</zip>
+	</trialCentre>
+	<trialCentre id="9aecb317-9b98-4ac7-86d7-49bf30447baf">
+	  <name>South Warwickshire NHS Foundation Trust</name>
+	  <address>Warwick Hospital 
+Lakin Road</address>
+	  <city>Warwick</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CV34 5BW</zip>
+	</trialCentre>
+	<trialCentre id="734d5829-eac2-496a-a1e5-2adccc4ec9f0">
+	  <name>St Helens and Knowsley Teaching Hospitals NHS Trust (Whiston Hospital)</name>
+	  <address>Whiston Hospital
+Warrington Rd 
+Rainhill</address>
+	  <city>Prescot</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>L35 5DR</zip>
+	</trialCentre>
+	<trialCentre id="34e2a609-9c75-429e-80df-09617ffb4192">
+	  <name>Gloucestershire Hospitals NHS Foundation Trust</name>
+	  <address>Gloucestershire Royal Hospital
+Great Western Road</address>
+	  <city>Gloucester</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>GL1 3NN</zip>
+	</trialCentre>
+	<trialCentre id="125d90f7-0925-4fd3-a8ec-2452f81a6dd8">
+	  <name>George Elliot Hospital NHS Trust</name>
+	  <address>George Eliot Hospital
+College Street</address>
+	  <city>Nuneaton</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>CV10 7DJ</zip>
+	</trialCentre>
+	<trialCentre id="da435185-7075-4123-9098-631e4ef21f88">
+	  <name>Medway NHS Foundation Trust</name>
+	  <address>Medway Maritime Hospital
+Windmill Road</address>
+	  <city>Gillingham</city>
+	  <state/>
+	  <country>England</country>
+	  <zip>ME7 5NY</zip>
+	</trialCentre>
+      </trialCentres>
+      <participantTypes>
+	<participantType>Patient</participantType>
+      </participantTypes>
+      <inclusion>1. Aged 18 years or over 
+2. Able to give written informed consent 
+3. Undergoing elective or expedited surgery to create a stoma; either an ileostomy or colostomy</inclusion>
+      <ageRange>Mixed</ageRange>
+      <lowerAgeLimit unit="years" value="18.0">18 Years</lowerAgeLimit>
+      <upperAgeLimit unit="years" value="120.0">120 Years</upperAgeLimit>
+      <gender>All</gender>
+      <targetEnrolment>4000</targetEnrolment>
+      <totalFinalEnrolment>2500</totalFinalEnrolment>
+      <exclusion>Current exclusion criteria as of 19/12/2018:
+1. Lacking the capacity to consent 
+2. Having emergency surgery 
+3. Previous abdominal wall stoma 
+4. Life expectancy &lt;12 months from the index procedure 
+5. Having surgery with intention of forming a double-barrelled stoma 
+6. Having surgery with intention of forming a urostomy
+
+Previous exclusion criteria: 
+1. Lacking the capacity to consent 
+2. Having emergency surgery 
+3. Previous abdominal wall stoma 
+4. Life expectancy &lt;12 months from the index procedure 
+5. Having surgery with the intention of forming a loop ileostomy 
+6. Having surgery with intention of forming a double-barrelled stoma 
+7. Having surgery with intention of forming a urostomy</exclusion>
+      <recruitmentStart>2017-12-11T00:00:00.000Z</recruitmentStart>
+      <recruitmentEnd>2021-06-30T00:00:00.000Z</recruitmentEnd>
+      <recruitmentStartStatusOverride/>
+      <recruitmentStatusOverride/>
+    </participants>
+    <conditions>
+      <condition>
+	<description>Colorectal surgery for hernia</description>
+	<diseaseClass1>Surgery</diseaseClass1>
+	<diseaseClass2>Colorectal surgery</diseaseClass2>
+      </condition>
+    </conditions>
+    <interventions>
+      <intervention>
+	<description>Once a participant has consented, baseline details are collected prior to their index surgery and the participants are asked to complete a baseline questionnaire. Intra-operative details are collected by the surgical team. Post-operative data is collected at discharge. Participants are followed up for a minimum of 2 years post index surgery and are asked to complete questionnaires at set intervals (about 6 weeks after surgery and then 6, 12, 18 and 24 months after surgery). Participants have the option to complete the questionnaire by post or online. If the participant agrees, they may continue to complete the 6 monthly questionnaires up to the end of the whole study period (maximum 4 years). 
+
+The questionnaires include quality of life questionnaires (EQ-5D-5L &amp; SF-12) and questionnaires to ascertain symptoms of PSH. Participants are also asked if they have been admitted to hospital or had a CT scan since their last questionnaire. Any CT scans are requested from the hospital and reviewed by surgical trainees to ascertain whether PSH is radiologically evident. 
+
+Participants consent for details to be collected from NHS Digital and databases containing records of contacts with stoma care nurses and stoma products prescribed periodically throughout the study. Patient involvement in the study finishes once all questionnaires have been submitted.</description>
+	<interventionType>Other</interventionType>
+	<phase/>
+	<drugNames/>
+      </intervention>
+    </interventions>
+    <results>
+      <ipdSharingStatement>The study data may be shared for other research (by researchers in NHS or academic institutions) relating to patients who have stomas at any time, providing the data are used for objectives that do not overlap with the CIPHER study objectives. Data relating to CIPHER study objectives may be shared for secondary research after the publication of the main results. NHS digital data (HES data) will not be shared. Data will only be shared where participants have agreed for it to be used in future ethically approved research. In all instances, sharing of anonymised individual patient data should be conditional on assurance from the researcher that the proposed use of the data is compliant with the MRC Policy on Data Preservation and Sharing regarding scientific quality, ethical requirements and value for money. A minimum requirement with respect to scientific quality will be a publicly available pre-specified protocol describing the purpose, methods and analysis of the research, e.g. a study protocol or a protocol for a Cochrane systematic review. The second file containing patient identifiers would be made available for record linkage or a similar purpose, subject to confirmation that the secondary research protocol has been approved by a UK REC or other similar, approved ethics review body.</ipdSharingStatement>
+      <dataPolicies>
+	<dataPolicy>Available on request</dataPolicy>
+      </dataPolicies>
+      <publicationDetails>2021 Protocol article in https://pubmed.ncbi.nlm.nih.gov/33686656/ (added 09/06/2021)
+2024 Interim results article in https://doi.org/10.1111/codi.16850 Phase A results (added 11/03/2026)
+2022 Other publications in https://pubmed.ncbi.nlm.nih.gov/36198447/ What should be included in case report forms? Development and application of novel methods to inform surgical study design: a mixed methods case study in parastomal hernia prevention (added 06/10/2022)</publicationDetails>
+      <publicationStage>Protocol</publicationStage>
+      <basicReport/>
+      <plainEnglishReport/>
+    </results>
+    <outputs>
+      <output id="93f0035a-1bd5-44ec-957e-4ec2548eaf02" outputType="protocolarticle" artefactType="ExternalLink" dateCreated="2021-07-01T00:00:00.000Z" dateUploaded="2021-06-09T00:00:00.000Z" peerReviewed="true" patientFacing="false" createdBy="Data migration">
+	<externalLink url="https://pubmed.ncbi.nlm.nih.gov/33686656/"/>
+	<description/>
+	<productionNotes/>
+      </output>
+      <output id="84e16556-fc9b-4ee1-8401-8a7b6bc6bf94" outputType="hrasummary" artefactType="ExternalLink" dateCreated="" dateUploaded="2023-06-28T00:00:00.000Z" peerReviewed="false" patientFacing="false" createdBy="System">
+	<externalLink url="https://www.hra.nhs.uk/planning-and-improving-research/application-summaries/research-summaries/the-cipher-study/"/>
+	<description/>
+	<productionNotes>Added from spreadsheet</productionNotes>
+      </output>
+      <output id="3c70c68d-55a4-4c9b-9932-42dbf7adb73c" outputType="interimresults" artefactType="ExternalLink" dateCreated="2024-01-04T00:00:00.000Z" dateUploaded="2026-03-11T00:00:00.000Z" peerReviewed="true" patientFacing="false" createdBy="">
+	<externalLink url="https://doi.org/10.1111/codi.16850"/>
+	<description>Phase A results</description>
+	<productionNotes/>
+      </output>
+      <output id="ecc07edf-a54d-45e2-a9d9-c645abc93573" outputType="otherpublications" artefactType="ExternalLink" dateCreated="2022-10-05T00:00:00.000Z" dateUploaded="2022-10-06T00:00:00.000Z" peerReviewed="true" patientFacing="false" createdBy="">
+	<externalLink url="https://pubmed.ncbi.nlm.nih.gov/36198447/"/>
+	<description>What should be included in case report forms? Development and application of novel methods to inform surgical study design: a mixed methods case study in parastomal hernia prevention</description>
+	<productionNotes/>
+      </output>
+      <output id="bdd803fd-5a6b-4048-8ffb-ec98bced9a47" outputType="protocolfile" artefactType="LocalFile" dateCreated="2024-01-05T00:00:00.000Z" dateUploaded="2024-04-30T00:00:00.000Z" peerReviewed="false" patientFacing="false" createdBy="">
+	<localFile fileId="13ca6e03-0aaf-45cb-9ba5-1369e9505750" originalFilename="ISRCTN17573805 CIPHER_Protocol V5.0 05Jan24.pdf" downloadFilename="ISRCTN17573805 CIPHER_Protocol V5.0 05Jan24.pdf" version="5.0" mimeType="application/pdf" length="632572" md5sum="0e8a9e6f1ef3d0c73afd4803be0bfd6e"/>
+	<description/>
+	<productionNotes/>
+      </output>
+    </outputs>
+    <parties xmlns:ssb="http://www.67bricks.com/isrctn/functions">
+      <funderId>b7cf1c8b-fbd0-445f-af74-9ea1b2c65593</funderId>
+      <contactId>8d096950-4364-4611-8ad1-157eb4f0c3e6</contactId>
+      <sponsorId>5a8dc971-7003-4782-ab3a-251cc8445858</sponsorId>
+    </parties>
+    <miscellaneous xmlns:ssb="http://www.67bricks.com/isrctn/functions">
+      <ipdSharingPlan>Yes</ipdSharingPlan>
+    </miscellaneous>
+    <attachedFiles>
+      <attachedFile downloadUrl="https://www.isrctn.com/editorial/retrieveFile/13ca6e03-0aaf-45cb-9ba5-1369e9505750/34486">
+	<description>Protocol file</description>
+	<name>ISRCTN17573805 CIPHER_Protocol V5.0 05Jan24.pdf</name>
+	<id>13ca6e03-0aaf-45cb-9ba5-1369e9505750</id>
+	<public>true</public>
+	<mimeType>application/pdf</mimeType>
+	<length>632572</length>
+	<md5sum>0e8a9e6f1ef3d0c73afd4803be0bfd6e</md5sum>
+      </attachedFile>
+    </attachedFiles>
+  </trial>
+  <contact id="8d096950-4364-4611-8ad1-157eb4f0c3e6">
+    <title>Miss</title>
+    <forename>Lucy</forename>
+    <surname>Ellis</surname>
+    <orcid>https://orcid.org/0000-0001-8179-5172</orcid>
+    <contactTypes>
+      <contactType>Scientific</contactType>
+    </contactTypes>
+    <contactDetails>
+      <address>CIPHER Study Coordination Team
+University of Bristol 
+Bristol Trials Centre 
+1-5 Whiteladies Road</address>
+      <city>Bristol</city>
+      <state/>
+      <country>United Kingdom</country>
+      <zip>BS8 1NU</zip>
+      <telephone xmlns:ssb="http://www.67bricks.com/isrctn/functions">+44 (0)117 455 9216</telephone>
+      <email xmlns:ssb="http://www.67bricks.com/isrctn/functions">Cipher-study@bristol.ac.uk</email>
+    </contactDetails>
+    <privacy>Public</privacy>
+  </contact>
+  <sponsor id="5a8dc971-7003-4782-ab3a-251cc8445858">
+    <organisation>Royal Devon University Healthcare NHS Foundation Trust</organisation>
+    <sponsorType>Hospital/treatment centre</sponsorType>
+    <commercialStatus>Non-commercial</commercialStatus>
+  </sponsor>
+  <funder id="b7cf1c8b-fbd0-445f-af74-9ea1b2c65593">
+    <name>National Institute for Health Research</name>
+    <fundRef>http://dx.doi.org/10.13039/501100000272</fundRef>
+  </funder>
+</fullTrial></allTrials>
