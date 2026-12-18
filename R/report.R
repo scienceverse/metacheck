@@ -959,8 +959,10 @@ report_qmd <- function(module_output, paper = list()) {
   parts <- c(qmd_header, summary_text, module_reports,
              table_assets, closing_div, "\n")
   # nothing quoted from the paper or its files is run when the page is built
-  # (#854): the title in the YAML header, the module texts, all of it
-  report_text <- .report_inert_code(paste(parts, collapse = "\n\n"))
+  # (#854): the title in the YAML header, the module texts, all of it; for
+  # the page Quarto builds, Quarto's shortcodes too
+  report_text <- .report_inert_code(paste(parts, collapse = "\n\n"),
+                                    quarto = !.report_is_static(report_type()))
 
   return(report_text)
 }
