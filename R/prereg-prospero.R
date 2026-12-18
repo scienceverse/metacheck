@@ -9,7 +9,7 @@
   h <- gsub("(?i)</p>|<br\\s*/?>|</li>|</h\\d>|</tr>", "\n", h, perl = TRUE)
   txt <- tryCatch(xml2::xml_text(xml2::read_html(paste0("<div>", h, "</div>"))),
                   error = \(e) gsub("<[^>]+>", " ", h))
-  txt <- gsub("[ \t\r ]+", " ", txt)
+  txt <- gsub("[ \t\r\u00a0]+", " ", txt)
   txt <- gsub(" *\n[ \n]*", "\n", txt)
   txt <- trimws(txt)
   if (nzchar(txt)) txt else NA_character_
