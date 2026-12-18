@@ -24,9 +24,11 @@ see Details)}
 \item{batch_size}{number of files per LLM call}
 }
 \value{
-a data.frame with \code{group} and \code{referenced_by} columns (one row per
-input file, same order) and \code{"model"}/\code{"roster"}/\code{"roster_check"}/
-\code{"unresolved"} attributes, or \code{NULL} only when \code{files} is empty/NULL.
+a data.frame with \code{group}, \code{referenced_by} and \code{by_repo} columns
+(one row per input file, same order; \code{by_repo} is \code{TRUE} when the group
+rests on the repository split alone) and
+\code{"model"}/\code{"roster"}/\code{"roster_check"}/\code{"unresolved"} attributes, or
+\code{NULL} only when \code{files} is empty/NULL.
 Every placeable file resolves to a real study group -- there is no
 \code{"shared"} value and no partial-failure NULL return.
 }
