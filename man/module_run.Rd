@@ -12,7 +12,7 @@ only local files (a module's \code{local_path} argument)}
 
 \item{module}{the name of a module or path to a module to run on this object}
 
-\item{...}{further arguments to the module (e.g., arguments for the \code{llm()} function like \code{params}); these will override any arguments in the module}
+\item{...}{further arguments to the module (e.g., arguments for the \code{llm()} function like \code{params}); these will override any arguments in the module. Every built-in module has the argument \code{llm} (TRUE or FALSE): whether this module may use the language model. Its default copies the global setting \code{llm_use()}; a value given here holds for this module only, and for a module it starts itself}
 }
 \value{
 a list of the returned table and report text

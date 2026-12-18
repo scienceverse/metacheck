@@ -17,9 +17,10 @@
 #' @author Daniel Lakens (\email{D.Lakens@tue.nl})
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-tortured_phrases <- function(paper) {
+tortured_phrases <- function(paper, llm = llm_use()) {
   # Not a default module: tortured phrases are rare. In 10,076 papers (4,724
   # published, 5,352 preprints) only 1 paper had a likely real case, so this
   # module is not worth running by default; run it when asked for.

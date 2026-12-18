@@ -15,9 +15,10 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param db the miscitation database (data frame with doi, reftext, and warning columns)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-ref_miscitation <- function(paper, db = .miscite_db()) {
+ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 

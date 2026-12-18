@@ -162,6 +162,16 @@ test_that("manifest records the LLM model when LLM assistance is on", {
     path, files, want = FALSE, gated = NULL, paper_id = "p1", download = "none",
     max_file_size = 100, max_download_size = 500, model = "groq/test-model")
   m <- jsonlite::fromJSON(path, simplifyVector = FALSE)
+  # data_check's LLM classifications are blocked (.data_llm_classify(), #893),
+  # so no model is recorded, also with LLM assistance on
+  expect_false(m$provenance$llm$used)
+
+  # with the classifications running again, the model is recorded
+  local_mocked_bindings(.data_llm_classify = function() TRUE)
+  metacheck:::.data_check_write_manifest(
+    path, files, want = FALSE, gated = NULL, paper_id = "p1", download = "none",
+    max_file_size = 100, max_download_size = 500, model = "groq/test-model")
+  m <- jsonlite::fromJSON(path, simplifyVector = FALSE)
   expect_true(m$provenance$llm$used)
   expect_equal(m$provenance$llm$model, "groq/test-model")
 })

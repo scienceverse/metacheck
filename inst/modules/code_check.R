@@ -41,6 +41,7 @@
 #' @param cache if TRUE, keep downloaded files in a persistent on-disk cache (see [repo_cache_dir()]) so they are reused on later runs. If FALSE (the default), download to a temporary directory discarded when the session ends. Clear the cache with [repo_cache_clear()].
 #' @param skip_on_api_limit if TRUE, a 429 that carries a confirmed rate-limit-exhausted signal (e.g. Dryad's per-day quota) skips that file instead of waiting out the host's own reset. Default FALSE (always wait for a confirmed reset) -- see [download_repo_files()]'s own parameter of the same name. Also forwarded to `repo_check()` and to `.code_expand_zip()`'s own zip-peeking step, both of which make the same kind of request and can hit the same rate limit.
 #' @param manifest optional path to a metacheck manifest directory or `*.manifest.json` file. When given, the distinct packages loaded across the paper's code are merged into the manifest's `code$packages` section, and any code file this module tried and failed to download (after retries) is recorded in `code$files_failed` (`file_name`, `repo_url`, `file_url`, `error` per file -- the `file_url` is a direct link to fetch it manually) (see [manifest_merge()]), preserving any `files`/`provenance` written by `data_check`. A directory resolves to `<paper_id>.manifest.json` inside it; the manifest is created if it does not yet exist.
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
 code_check <- function(paper, local_path = NULL,
@@ -50,7 +51,8 @@ code_check <- function(paper, local_path = NULL,
                         max_code_size = 5,
                         osf_max_requests = 50,
                         cache = FALSE, skip_on_api_limit = FALSE,
-                        manifest = NULL) {
+                        manifest = NULL,
+                       llm = llm_use()) {
   # example with osf Rmd files and github files: paper <- psychsci[[203]]
   # example with missing data files: paper <- psychsci[[221]]
   # Many R files, some with library in different places. paper <- psychsci[[225]]
@@ -104,13 +106,15 @@ code_check <- function(paper, local_path = NULL,
                        cache = cache, osf_max_requests = osf_max_requests,
                        skip_on_api_limit = skip_on_api_limit,
                        max_file_size = max_file_size,
-                       max_download_size = max_download_size)
+                       max_download_size = max_download_size,
+                       llm = llm)
     } else {
       mo <- module_run(paper, "repo_check", local_only = local_only, cache = cache,
                        osf_max_requests = osf_max_requests,
                        skip_on_api_limit = skip_on_api_limit,
                        max_file_size = max_file_size,
-                       max_download_size = max_download_size)
+                       max_download_size = max_download_size,
+                       llm = llm)
     }
     all_files <- mo$table %||% data.frame(file_name = character(0), repo_url = character(0))
     listing_partial <- mo$partial_repos

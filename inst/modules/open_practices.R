@@ -26,9 +26,10 @@
 #'   `corrigendum`, `erratum`, `retraction`) and falls back to bibr 12.6
 #'   `info$open_practices_statement` when no data availability statement is
 #'   present (opt-in pending validation; default `FALSE`)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-open_practices <- function(paper, use_bibr = FALSE) {
+open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 

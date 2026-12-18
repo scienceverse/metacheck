@@ -49,11 +49,13 @@
 #' @param deposit_files names of files of the deposit that are not among the
 #'   files checked, when this module runs `codebook_check` itself (see
 #'   `codebook_check`)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
 scale_check <- function(paper, local_path = NULL, local_only = FALSE,
                         scale_method = c("rule", "groups"),
-                        deposit_files = NULL) {
+                        deposit_files = NULL,
+                        llm = llm_use()) {
   scale_method <- match.arg(scale_method)
 
   # the scales codebook_check found, when it ran before this module with

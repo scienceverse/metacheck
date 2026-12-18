@@ -31,6 +31,12 @@
 #' header rows are stripped so columns type correctly, and the reserved
 #' response-metadata columns (StartDate, Duration, Finished, ...) are tagged.
 #'
+#' The module's language model steps (file types, column concepts and
+#' measurement levels, study groups) are blocked for now, whatever `llm_use()`
+#' or the `llm` argument says: they do not add enough to run them currently
+#' (#893), so everything described below as done with `llm_use(TRUE)` is done
+#' by the rules alone.
+#'
 #' The module defaults to **rules-only** when `llm_use(FALSE)`: columns the
 #' rules cannot resolve (ambiguous 3–20-unique integers, ambiguous character
 #' columns) fall back to `continuous` / `text` respectively. When
@@ -200,9 +206,10 @@
 #'   (findings, spreadsheet formatting, careless responding). Used by
 #'   [repo_file_metadata()]; FALSE (default) runs the whole module.
 #' @param model the LLM model name (see `llm_model_list()`) used only when
-#'   `llm_use(TRUE)`
+#'   `llm_use(TRUE)`; unused while the module's language model steps are blocked
 #' @param params a named list passed to `llm()` (e.g., `list(seed = 123)`),
 #'   used only when `llm_use(TRUE)`
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
 data_check <- function(paper, local_path = NULL, local_only = FALSE,
@@ -222,7 +229,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                        careless = FALSE,
                        describe_only = FALSE,
                        model = llm_model(),
-                       params = list()) {
+                       params = list(),
+                       llm = llm_use()) {
 
   # Normalise `download` to one of "none" / "data" / "all". Accept the legacy
   # logical form (TRUE = "data", FALSE = "none").
@@ -334,13 +342,15 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                        osf_max_requests = osf_max_requests,
                        skip_on_api_limit = skip_on_api_limit,
                        max_file_size = max_file_size,
-                       max_download_size = max_download_size)
+                       max_download_size = max_download_size,
+                       llm = llm)
     } else {
       mo <- module_run(paper, "repo_check", local_only = local_only, cache = cache,
                        osf_max_requests = osf_max_requests,
                        skip_on_api_limit = skip_on_api_limit,
                        max_file_size = max_file_size,
-                       max_download_size = max_download_size)
+                       max_download_size = max_download_size,
+                       llm = llm)
     }
     all_files <- mo$table %||% data.frame(
       file_name = character(0), repo_url = character(0),
@@ -454,7 +464,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   llm_model_used <- NA_character_
 
   # Optional LLM pass for files still unresolved after rules.
-  if (llm_use()) {
+  # BLOCKED: this LLM classification does not add enough to run it currently,
+  # see .data_llm_classify() (#893).
+  if (.data_llm_classify()) {
     amb_files <- which(all_files$data_type == "unknown")
     if (length(amb_files) > 0) {
       file_text <- vapply(amb_files, function(i) {
@@ -1406,7 +1418,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     # rules left NA, ask the model what the column measures. Concepts under
     # cryptic names (q3 = a reaction time) are exactly what the rules cannot get.
     # The LLM also gives a measurement level, used only to fill an NA level.
-    if (!is.null(columns_df) && nrow(columns_df) > 0 && llm_use()) {
+    # BLOCKED: this LLM classification does not add enough to run it
+    # currently, see .data_llm_classify() (#893).
+    if (!is.null(columns_df) && nrow(columns_df) > 0 && .data_llm_classify()) {
       # Header-signature dedup: classify only the FIRST file of each schema
       # group (the representative) and broadcast its concept/level to the
       # identical-header files afterwards. In a repo of pp1.csv … pp30.csv this
@@ -1817,7 +1831,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   }
 
-  if (llm_use()) {
+  # (no sentence while the LLM classifications are blocked, see
+  # .data_llm_classify(), #893)
+  if (.data_llm_classify()) {
     n_groups <- length(unique(stats::na.omit(all_files$group)))
     llm_text <- sprintf(
       "%sreviewed ambiguous cases (%d file%s, %d column%s) and assigned study groups (%d study group%s detected).",
@@ -1976,7 +1992,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # columns and files the model gave no usable answer for, per paper (#673);
   # NA when the model was not used, so a run without it does not read as one
   # without failures
-  count_by_paper <- function(pids) if (!llm_use()) NA_integer_ else
+  # (always NA while the LLM classifications are blocked, see
+  # .data_llm_classify(), #893)
+  count_by_paper <- function(pids) if (!.data_llm_classify()) NA_integer_ else
     if (nrow(summary_table) == 1) length(pids) else
     vapply(summary_table$paper_id, \(id) sum(pids %in% id), integer(1), USE.NAMES = FALSE)
   summary_table$llm_cols_unanswered <- count_by_paper(llm_col_unanswered)

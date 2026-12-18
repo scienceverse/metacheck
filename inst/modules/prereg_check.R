@@ -29,9 +29,10 @@
 #' @param cache if TRUE, reuse a previously cached AsPredicted preregistration
 #'   (see `aspredicted_info()` and `repo_info_cache_clear()`) instead of asking
 #'   again
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-prereg_check <- function(paper, cache = FALSE) {
+prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   # paper <- psychsci[[218]] # to test
   # and paper <- xml[["09567976251396084"]] for multiple aspredicted
   # osf: paper <- xml[["09567976221114055"]]

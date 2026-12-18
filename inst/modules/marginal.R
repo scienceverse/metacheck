@@ -15,9 +15,10 @@
 #' @author Daniel Lakens (\email{D.Lakens@tue.nl})
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-marginal <- function(paper) {
+marginal <- function(paper, llm = llm_use()) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 

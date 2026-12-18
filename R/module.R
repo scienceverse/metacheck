@@ -3,7 +3,7 @@
 #' @param paper a paper object or a list of paper objects, or NULL to check
 #'   only local files (a module's `local_path` argument)
 #' @param module the name of a module or path to a module to run on this object
-#' @param ... further arguments to the module (e.g., arguments for the `llm()` function like `params`); these will override any arguments in the module
+#' @param ... further arguments to the module (e.g., arguments for the `llm()` function like `params`); these will override any arguments in the module. Every built-in module has the argument `llm` (TRUE or FALSE): whether this module may use the language model. Its default copies the global setting `llm_use()`; a value given here holds for this module only, and for a module it starts itself
 #'
 #' @return a list of the returned table and report text
 #' @export
@@ -107,6 +107,13 @@ module_run <- function(paper, module, ...) {
     }
   )
 
+  # A module's own `llm` value (#894) is the setting llm_use() reads while
+  # that module runs, and for nothing after it: the module's helpers, llm()
+  # and any module it starts itself all follow it. Without the argument the
+  # module copies the global setting, as before.
+  llm_prev <- .module_llm_set(list(...)[["llm"]])
+  on.exit(options(llm_prev), add = TRUE)
+
   # Check session-scoped memo for eligible dependency modules (repo_check,
   # data_check, code_check, prereg_check) so implicit nested re-runs within
   # one report() / module_run() compute once.
@@ -134,6 +141,13 @@ module_run <- function(paper, module, ...) {
   } else {
     results <- tryCatch({
         module_fun <- get(info$func_name, envir = mod_env, mode = "function")
+        # a module written before the `llm` argument existed (#894) is
+        # called without it: its value is applied above, and the module
+        # would stop with "unused argument"
+        if (!any(c("llm", "...") %in% names(formals(module_fun)))) {
+          module_no_llm <- module_fun
+          module_fun <- function(paper, ..., llm) module_no_llm(paper, ...)
+        }
         module_fun(paper, ...)
       },
       error = function(e) {
@@ -229,7 +243,8 @@ module_run <- function(paper, module, ...) {
     summary_text = results$summary_text,
     summary_table = summary_table,
     paper = paper,
-    prev_outputs = .__mc__prev_outputs
+    prev_outputs = .__mc__prev_outputs,
+    llm = llm_use()
   )
 
   # add any extra results
@@ -239,6 +254,17 @@ module_run <- function(paper, module, ...) {
   class(report_items) <- "metacheck_module_output"
 
   return(report_items)
+}
+
+# Puts a module's `llm` value (TRUE or FALSE) in place as the setting that
+# llm_use() reads, and returns the earlier setting for module_run() to
+# restore; NULL (no `llm` argument given) changes nothing (#894).
+.module_llm_set <- function(llm) {
+  if (is.null(llm)) return(list())
+  if (!is.logical(llm) || length(llm) != 1L || is.na(llm)) {
+    stop("`llm` must be TRUE or FALSE.", call. = FALSE)
+  }
+  options(metacheck.llm.use = llm)
 }
 
 #' Find a module by name or path

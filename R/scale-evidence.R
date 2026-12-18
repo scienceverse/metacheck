@@ -166,6 +166,9 @@
         simplifyVector = FALSE)$cells, function(c)
           if (identical(c$cell_type, "code")) c(unlist(c$source), "") else NULL)),
         error = function(e) character(0))
+      # a notebook without code cells has no statements: strsplit() stopped
+      # on its NULL with "non-character argument" (#891)
+      if (!length(txt)) next
       txt <- unlist(strsplit(txt, "\n", fixed = TRUE))
     }
     # a statement with only its words (written sums, measurement models)
