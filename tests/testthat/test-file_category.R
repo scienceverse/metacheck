@@ -79,6 +79,10 @@ test_that("data_classify_files does not make media files code for a code folder"
          "code/analysis.R", "data/faces/ah1.jpg", "code/notes.txt")
   expect_equal(data_classify_files(basename(p), p),
                c(rep("materials", 5), "code", "data", "code"))
+  # listed with the media in file_types, but not media in a code folder
+  q <- c("code/case.scad", "code/print.gcode", "code/model.mod",
+         "code/talk.srt", "code/route.gpx")
+  expect_equal(data_classify_files(basename(q), q), rep("code", 5))
 })
 
 test_that("add_filetype", {

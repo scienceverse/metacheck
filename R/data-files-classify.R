@@ -676,9 +676,13 @@ data_classify_files <- function(file_name, file_path = NULL, group = NULL) {
     # deposit's README (#487), and a PDF in "Data/" is not a dataset. It
     # falls through to the crosswalk below, which makes it documentation.
     if (rule$type == "data") hit <- hit & !ext %in% .document_exts
-    # Media files are never code; "data" can still claim them.
+    # Media files are never code; "data" can still claim them. Five extensions
+    # that file_types lists with the media are not media in a code folder:
+    # OpenSCAD programs, machine instructions, module files, subtitles and
+    # GPS tracks.
     if (rule$type == "code")
-      hit <- hit & !coarse_first %in% c("image", "audio", "video", "3D", "font")
+      hit <- hit & (!coarse_first %in% c("image", "audio", "video", "3D", "font") |
+                      ext %in% c("scad", "gcode", "mod", "srt", "gpx"))
     type[hit] <- rule$type
     claimed <- claimed | hit
   }

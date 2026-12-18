@@ -1067,21 +1067,27 @@ data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) 
     }
   }
   # Per group: "repo N" when a repository placed the group and no file's own
-  # path named its study. Files without a repository don't count. Not when
-  # the paper names two or more studies.
+  # path named its study. Files without a repository don't count. Also when
+  # the paper names two or more studies: that the first repository holds
+  # Study 1 would be a guess from the order of the links.
   repo_only <- setdiff(unique(group[!is.na(repo_grp) & !is.na(group)]),
                        group[fixed])
-  by_repo <- !is.na(group) & group %in% repo_only & length(roster) < 2
+  by_repo <- !is.na(group) & group %in% repo_only
   out <- data.frame(group = group)
   out$referenced_by <- referenced_by
   out$by_repo <- by_repo
   attr(out, "model") <- used_model
   attr(out, "roster") <- roster
-  # A grouping by repository alone names no study to compare with the paper.
-  attr(out, "roster_check") <- if (any(by_repo) && all(by_repo | is.na(group)))
-    list(roster = roster, found = character(0), missing = character(0),
-         extra = character(0), agrees = FALSE) else
-    .data_group_check_roster(group, roster)
+  # A group that rests on the repository alone names no study, so it is left
+  # out of the comparison with the paper (the reader sees it as "repo N", not
+  # as a study code). Such a group may hold a study the paper names, so with
+  # one present no study of the paper is reported as without files.
+  roster_check <- .data_group_check_roster(group[!by_repo], roster)
+  if (any(by_repo)) {
+    roster_check$missing <- character(0)
+    roster_check$agrees <- FALSE
+  }
+  attr(out, "roster_check") <- roster_check
   # TRUE when no file's path, repository split, code reference, or LLM answer
   # ever named a real study anywhere in this file set -- every group came from
   # the blanket "ex1" default, not actual evidence. psychds_check uses this to
