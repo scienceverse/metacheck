@@ -476,7 +476,15 @@ data_group_llm <- function(files, model = llm_model(), params = list(),
 #'
 #' Only mentions of the form `<word><optional space/punct><number><optional
 #' single letter>` count; a bare "the experiment" names no specific study and is
-#' ignored. Sorted by number then letter, so the order is stable.
+#' ignored. After a plural a list or a range is read ("Studies 1, 2 and 3",
+#' "Experiments 1-3"). Sorted by number then letter, so the order is stable.
+#'
+#' A number is left out when it is not a study of this paper: a percentage, a
+#' decimal or a section number ("the study 25%", "experiment2.4.1."), a study
+#' of a cited paper ("Experiment 2 of Kosch et al. (2022)"), and a number that
+#' does not continue the paper's numbers from 1 on ("a previous study 37",
+#' where 37 is a reference number). Beyond a gap a number still counts when the
+#' paper names it with a capital at least twice ("Study 3").
 #'
 #' @param paper a paper object
 #' @param words the words that name a study; by default study, experiment and
@@ -495,21 +503,115 @@ data_group_llm <- function(files, model = llm_model(), params = list(),
 data_study_roster <- function(paper, words = c("study", "experiment", "pilot")) {
   if (!.is_paper(paper)) return(character(0))
   .session_memo("study_roster", paper, function() {
+    # the sentences that hold a candidate; .data_study_mentions() then reads
+    # each mention with the text around it
     hits <- tryCatch(
-      text_search(paper, paste0("\\b(?:", paste(words, collapse = "|"),
-                                ")[ ._-]?[0-9]{1,2}[a-z]?\\b"),
-                  return = "match", ignore.case = TRUE, perl = TRUE),
+      text_search(paper, "\\b(?:stud(?:y|ies)|experiments?|pilots?)[ ._-]?[0-9]",
+                  return = "sentence", ignore.case = TRUE, perl = TRUE),
       error = function(e) NULL)
     if (is.null(hits) || !nrow(hits)) return(character(0))
-    m <- tolower(gsub("[ ._-]", "", as.character(hits$text)))
-    # A trailing letter is a sub-study suffix ("2a"); anything else is dropped by
-    # the normalizer, which also maps experiment/study -> ex and keeps pilot.
-    code <- .data_group_normalize(m)
-    code <- unique(code[!is.na(code)])
-    if (!length(code)) return(character(0))
-    # Stable order: by number, then by sub-study letter.
-    .data_group_sort(code)
+    .data_study_roster_text(as.character(hits$text), words)
   }, extra = as.character(words))
+}
+
+# The roster of the given words from a vector of text. A study number counts
+# when it continues the numbers from 1 on: a paper's own studies are
+# numbered 1, 2, 3, while "a previous study 37" (a reference number) or
+# "Study 4" of a cited paper stand alone. The numbers of studies and
+# experiments are one series (both are "ex"), whatever word is asked for;
+# pilots are their own series.
+.data_study_roster_text <- function(text, words = c("study", "experiment", "pilot")) {
+  m <- .data_study_mentions(text)
+  if (!nrow(m)) return(character(0))
+  pilot <- m$word == "pilot"
+  keep <- rep(FALSE, nrow(m))
+  for (series in list(pilot, !pilot)) {
+    have <- unique(m$num[series])
+    last <- 0L
+    while ((last + 1L) %in% have) last <- last + 1L
+    # beyond a gap, a number below 10 that the paper writes with a capital at
+    # least twice ("Study 3 ... Study 3") still counts when the paper has a
+    # Study 1: the study between may be named in a way that is not read
+    often <- table(m$num[series & m$capital & m$num < 10L])
+    often <- as.integer(names(often)[often >= 2L])
+    keep[series] <- m$num[series] <= last | (last > 0L & m$num[series] %in% often)
+  }
+  m <- m[keep & m$word %in% tolower(words), , drop = FALSE]
+  if (!nrow(m)) return(character(0))
+  code <- unique(paste0(ifelse(m$word == "pilot", "pilot", "ex"), m$num, m$letter))
+  # Stable order: by number, then by sub-study letter.
+  .data_group_sort(code)
+}
+
+# Every mention of a numbered study in a vector of text, as a table with the
+# word (study, experiment or pilot), the number, the sub-study letter and
+# whether the word had a capital. "Study 2a", "Experiment 1", "Pilot 2"; a
+# plural only with a list or a range ("Studies 1, 2 and 3", "Experiments 1a
+# and 1b", "Studies 1-3"; "the included studies 7" is no mention). After a
+# singular only the one number is read: in "In Study 1, 2 participants were
+# excluded" the 2 is no study. "Pilot Study 1" is a pilot.
+# Not a mention of the paper's own study:
+# - the number 0, a percentage, a decimal or a section number ("the study
+#   25% ...", "that pilot 0.5 s", "this study 4.88", "experiment2.4.1.")
+# - an item of a numbered list ("Included studies 1) intervened ...")
+# - a study of a cited paper ("Experiment 2 of Kosch et al. (2022)",
+#   "Nadarevic et al., 2021 Study 3", "(2024, Experiment 2", "Burnett et
+#   al.'s (1998) experiments 1 and 2", "their Study 1")
+.data_study_mentions <- function(text) {
+  none <- data.frame(word = character(0), num = integer(0), letter = character(0),
+                     capital = logical(0))
+  text <- as.character(text)
+  text <- text[!is.na(text) & nzchar(text)]
+  if (!length(text)) return(none)
+  one <- "[0-9]{1,2}[a-z]?"
+  sep <- "\\s*(?:,|;|&|\\band\\b|\\bor\\b|-|\u2013|\u2014|\\bto\\b|\\bthrough\\b)\\s*(?:(?:and|or)\\s+)?"
+  pat <- paste0("(?i)\\b(?:(?:study|experiment|pilot)[ ._-]?", one,
+                "|(?:studies|experiments|pilots)[ ._-]?", one,
+                "(?:", sep, one, ")+)\\b")
+  pos <- gregexpr(pat, text, perl = TRUE)
+  n <- vapply(pos, function(p) sum(p > 0), integer(1))
+  if (!sum(n)) return(none)
+  row <- rep(seq_along(text), n)
+  start <- unlist(lapply(pos, function(p) p[p > 0]))
+  len <- unlist(lapply(pos, function(p) attr(p, "match.length")[p > 0]))
+  hit <- substring(text[row], start, start + len - 1L)
+  before <- substring(text[row], pmax(1L, start - 40L), start - 1L)
+  after <- substring(text[row], start + len, start + len + 90L)
+  # "(Study 1)" closes a bracket that the text before opened; "studies 1)" is
+  # an item of a numbered list
+  opened <- vapply(gregexpr("[()]", before), function(p)
+    length(p) && p[length(p)] > 0, logical(1)) &
+    grepl("\\([^()]*$", before, perl = TRUE)
+  not_own <-
+    grepl("^\\s?%|^[.,][0-9]", after, perl = TRUE) |
+    (grepl("^\\)", after, perl = TRUE) & !opened) |
+    grepl(paste0("^\\s*,?\\s*(?i:of|in|from|by)\\s+(?i:the\\s+)?[A-Z][^.;()]{0,60}?",
+                 "(?:\\bet al|\\(?(?:19|20)[0-9]{2})"), after, perl = TRUE) |
+    grepl("(?i)(?:\\bet al\\.?|\\b(?:19|20)[0-9]{2}[a-z]?\\)?)\\s*[,;:]?\\s*\\(?\\s*$|\\b(?:their|his|her)\\s+$",
+          before, perl = TRUE)
+  capital <- grepl("^[A-Z]", hit)[!not_own]
+  is_pilot <- grepl("(?i)\\bpilot\\s+$", before[!not_own], perl = TRUE)
+  hit <- tolower(hit[!not_own])
+  if (!length(hit)) return(none)
+  word <- sub("^(stud|experiment|pilot).*$", "\\1", hit)
+  word[word == "stud"] <- "study"
+  word[is_pilot] <- "pilot"
+  plural <- grepl("^(studies|experiments|pilots)", hit)
+  rest <- sub("^[a-z]+[ ._-]?", "", hit)
+  out <- lapply(seq_along(hit), function(i) {
+    num <- regmatches(rest[i], gregexpr(one, rest[i], perl = TRUE))[[1]]
+    n <- as.integer(sub("[a-z]$", "", num))
+    l <- sub("^[0-9]+", "", num)
+    # a range between two plain numbers ("Studies 1-3", "Experiments 2 to 4")
+    if (plural[i] && length(num) == 2 && all(l == "") && n[2] > n[1] &&
+        n[2] - n[1] <= 8 &&
+        grepl("^[0-9]+\\s*(?:-|\u2013|\u2014|to\\b|through\\b)", rest[i], perl = TRUE)) {
+      n <- seq(n[1], n[2]); l <- rep("", length(n))
+    }
+    data.frame(word = word[i], num = n, letter = l, capital = capital[i])
+  })
+  out <- do.call(rbind, out)
+  out[out$num > 0, , drop = FALSE]
 }
 
 # Stable sort for study group codes: by leading number, then by trailing

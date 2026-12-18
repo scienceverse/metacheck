@@ -28,7 +28,15 @@ already extracted -- so it runs BEFORE any LLM.
 }
 \details{
 Only mentions of the form \verb{<word><optional space/punct><number><optional single letter>} count; a bare "the experiment" names no specific study and is
-ignored. Sorted by number then letter, so the order is stable.
+ignored. After a plural a list or a range is read ("Studies 1, 2 and 3",
+"Experiments 1-3"). Sorted by number then letter, so the order is stable.
+
+A number is left out when it is not a study of this paper: a percentage, a
+decimal or a section number ("the study 25\%", "experiment2.4.1."), a study
+of a cited paper ("Experiment 2 of Kosch et al. (2022)"), and a number that
+does not continue the paper's numbers from 1 on ("a previous study 37",
+where 37 is a reference number). Beyond a gap a number still counts when the
+paper names it with a capital at least twice ("Study 3").
 }
 \examples{
 paper <- demopaper()
