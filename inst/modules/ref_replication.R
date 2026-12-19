@@ -28,9 +28,10 @@
 #' @param paper a paper object or paperlist object
 #' @param show_outcomes logical. If TRUE, include the replication or
 #'   reproduction outcome in the report table. Default is FALSE.
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-ref_replication <- function(paper, show_outcomes = FALSE) {
+ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
   # create table ----
   refs <- ref_table(paper)
   bib <- dplyr::filter(refs, !is.na(doi), doi != "")

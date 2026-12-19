@@ -1597,6 +1597,29 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   utils::head(s, max_sent)
 }
 
+# BLOCKED: the LLM steps of codebook_check that FIND scales do not add enough
+# to run them currently, so they are switched off here, whatever llm_use() or
+# the module's `llm` argument says:
+#   1. the instruments the paper names ("Identifying scales in the
+#      manuscript", .identify_scales_text_llm());
+#   2. matching groups of columns to those instruments ("Matching scales to
+#      text", .identify_scales_prefix_llm(), Stage 1);
+#   3. the scales the model makes up from the columns itself ("Identifying
+#      scales" and "Labelling scales", .identify_scales_selfgen(), Stage 3).
+# Measured on 2026-12-13 with gpt-oss 120b: the model found the scales of a
+# data file no better than the rules (73% found / 77% correct against 76% /
+# 80%, 80 deposits, 223 scales), and the whole module with llm_use(TRUE) found
+# the same scales as without, at the cost of many requests. NAMING the scales
+# the rules found is not blocked (.scale_names_llm(), "Naming scales"): there
+# the model helps (names taken from the paper agreed with the labels for 79%),
+# and it runs with llm_use(TRUE), `llm = TRUE` or `llm_scale_names = TRUE`.
+# Parsing a codebook and matching columns to codebook entries are not blocked
+# either: they were not measured. The code of each step is kept: to run them
+# again, return llm_use() here.
+.scale_llm_find <- function() {
+  FALSE
+}
+
 # TEXT-ONLY scale detection: name the instruments the MANUSCRIPT describes, with
 # no reference to the data. `.identify_scales_prefix_llm()` can only name a scale
 # that surfaced as a column group sharing a leading abbreviation, so it is blind
@@ -1611,7 +1634,9 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 # Returns a data.frame (scale_name, acronym, n_items, administered, confidence)
 # or NULL.
 .identify_scales_text_llm <- function(paper, model, params) {
-  if (!llm_use() || !.is_paper(paper)) return(NULL)
+  # BLOCKED: this LLM step does not add enough to run it currently, see
+  # .scale_llm_find()
+  if (!.scale_llm_find() || !.is_paper(paper)) return(NULL)
   sents <- .scale_description_sentences(paper, max_sent = 30L)
   if (!length(sents)) return(NULL)
 
@@ -1842,7 +1867,10 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
       if (nzchar(hints)) paste0("\n\nKnown instruments (hints only, confirm from the text): ", hints) else "")
 
     resp <- NULL
-    if (llm_use() && n_calls < max_calls) {
+    # BLOCKED: this LLM step does not add enough to run it currently, see
+    # .scale_llm_find(); the groups of columns are made as before, without
+    # the model's names
+    if (.scale_llm_find() && n_calls < max_calls) {
       n_calls <- n_calls + 1L
       resp <- tryCatch(
         llm(text = data.frame(text = text_in), text_col = "text",

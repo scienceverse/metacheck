@@ -23,10 +23,11 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param lookup whether to ask Crossref, Europe PMC and PubPeer; FALSE uses only what the paper itself holds
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
 #'
-peer_review <- function(paper, lookup = TRUE) {
+peer_review <- function(paper, lookup = TRUE, llm = llm_use()) {
   # nothing to check in an empty paper or list: "na"
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 

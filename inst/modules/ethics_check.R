@@ -118,9 +118,10 @@
 #'   `meta_analysis`, `commentary`, `corrigendum`, `erratum`, `retraction`),
 #'   treating them as `data_source = "none"` / `needs_ethics = FALSE` (opt-in
 #'   pending validation; default `FALSE`)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself (it reads the result of the power check), so the value has no effect yet
 #'
 #' @returns a list
-ethics_check <- function(paper, use_bibr = FALSE) {
+ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
 
   ## patterns ----
   ethics_words <- c(

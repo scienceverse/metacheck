@@ -281,3 +281,24 @@ test_that(".scale_structure gives a script the place code_check recorded and add
   expect_true(metacheck:::.scale_file_features(structure_df[0, ], "", got$file_name)$docs)
   expect_false(metacheck:::.scale_file_features(structure_df[0, ], "", structure_df$file_name)$docs)
 })
+
+test_that(".code_score_statements reads a notebook, and one without code cells gives no statements (#891)", {
+  d <- withr::local_tempdir()
+  # an empty notebook and one with only text stopped with "non-character argument"
+  writeLines('{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}',
+             file.path(d, "empty.ipynb"))
+  writeLines('{"cells": [{"cell_type": "markdown", "source": ["# Notes"]}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}',
+             file.path(d, "text.ipynb"))
+  expect_no_error(st <- metacheck:::.code_score_statements(file.path(d, c("empty.ipynb", "text.ipynb"))))
+  expect_equal(nrow(st), 0)
+
+  # a code cell is still read, also next to a notebook without one
+  nb <- list(cells = list(list(cell_type = "code", source = list(
+    'df$wb <- rowMeans(df[, c("wb_1", "wb_2", "wb_3")])'))),
+    metadata = list(kernelspec = list(language = "R", name = "ir")),
+    nbformat = 4, nbformat_minor = 5)
+  writeLines(jsonlite::toJSON(nb, auto_unbox = TRUE), file.path(d, "code.ipynb"))
+  st <- metacheck:::.code_score_statements(file.path(d, c("empty.ipynb", "code.ipynb")))
+  expect_equal(basename(st$code_file), "code.ipynb")
+  expect_true(all(c("wb_1", "wb_2", "wb_3") %in% st$words[[1]]))
+})

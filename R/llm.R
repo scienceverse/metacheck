@@ -1134,6 +1134,8 @@ llm_model <- function(model = NULL) {
 #'
 #' Mainly for use in optional LLM workflows in modules
 #'
+#' This is the global setting. Every module copies it in its argument `llm`, unless that argument is given: `module_run(paper, "power", llm = TRUE)` lets one module use the model while the global setting is off.
+#'
 #' @param llm_use if logical, sets whether to use LLMs
 #'
 #' @returns the current option value (logical)

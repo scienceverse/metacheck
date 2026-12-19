@@ -746,6 +746,9 @@ test_that("on a paper list, the scale prefix stage sends each file's own paper's
   # `paper` was a list, so no manuscript sentences were sent at all
   llm_use(TRUE)
   on.exit(llm_use(FALSE), add = TRUE)
+  # the LLM steps that find scales are blocked (.scale_llm_find()); this
+  # tests the code that is kept for them
+  testthat::local_mocked_bindings(.scale_llm_find = function() TRUE)
   sent <- character(0)
   testthat::local_mocked_bindings(llm = function(text, ...) {
     sent <<- c(sent, text$text)
@@ -942,14 +945,23 @@ test_that("llm_scale_names uses the LLM only to name the scales", {
   withr::local_options(metacheck.llm.scale_names = TRUE)
   cc <- cbc_run(d, paper = p, extract_scales = TRUE)
   expect_equal(unique(phases), "Naming scales")
-  # without either, no LLM; with llm_use(TRUE) the other steps use it too
+  # without either, no LLM; with llm_use(TRUE) the scales are named, and the
+  # LLM steps that find scales stay blocked (.scale_llm_find())
   phases <- character(0)
   withr::local_options(metacheck.llm.scale_names = FALSE)
   cc <- cbc_run(d, paper = p, extract_scales = TRUE)
   expect_length(phases, 0)
   withr::local_options(metacheck.llm.use = TRUE)
   cc <- suppressWarnings(cbc_run(d, paper = p, extract_scales = TRUE))
-  expect_true("Naming scales" %in% phases && any(phases != "Naming scales"))
+  expect_true("Naming scales" %in% phases)
+  finding <- c("Identifying scales in the manuscript", "Matching scales to text",
+               "Identifying scales", "Labelling scales")
+  expect_false(any(phases %in% finding))
+  # with those steps running again, they use the LLM too
+  phases <- character(0)
+  testthat::local_mocked_bindings(.scale_llm_find = function() TRUE)
+  cc <- suppressWarnings(cbc_run(d, paper = p, extract_scales = TRUE))
+  expect_true("Naming scales" %in% phases && any(phases %in% finding))
 })
 
 test_that("rating answers stored as text with their numbers are read as numbers", {
