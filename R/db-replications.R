@@ -115,11 +115,7 @@ FLoRA_update <- function() {
 # and then at the EOSC; FALSE leaves these out), FORRT's nightly file, and the
 # latest version on Zenodo
 .FLoRA_sources <- function() {
-  snap <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
-  snap <- if (is.character(snap) && length(snap) && nzchar(snap[1])) {
-    unique(sub("/+$", "", c(snap[1], "https://s3.eu-1.iaas.open-science-cloud.ec.europa.eu/metacheck")))
-  } else character(0)
-  c(lapply(snap, \(u) list(kind = "snapshot", url = u)),
+  c(lapply(.db_snapshot_bases(), \(u) list(kind = "snapshot", url = u)),
     list(list(kind = "forrt", url = "https://raw.githubusercontent.com/forrtproject/flora-validation/main/output"),
          list(kind = "zenodo", url = "https://zenodo.org/api/records/24461022/versions/latest")))
 }
@@ -135,16 +131,11 @@ FLoRA_update <- function() {
 # when nothing was looked for or no source answered.
 .FLoRA_refresh <- function(force = FALSE) {
   stamp <- file.path(tools::R_user_dir("metacheck", "data"), "FLoRA_checked.txt")
-  if (!force) {
-    every <- getOption("metacheck.flora.check", 1)
-    if (isFALSE(every) || !is.numeric(every) || isTRUE(.flora_cache$checked)) return(invisible(NULL))
-    .flora_cache$checked <- TRUE
-    last <- suppressWarnings(as.numeric(tryCatch(readLines(stamp, n = 1, warn = FALSE), error = \(e) NA)))
-    if (every > 0 && length(last) && !is.na(last) && as.numeric(Sys.time()) - last < every * 86400) return(invisible(NULL))
+  if (force) {
+    .db_stamp(stamp)
+  } else if (!.db_check_due(stamp, getOption("metacheck.flora.check", 1), .flora_cache)) {
+    return(invisible(NULL))
   }
-  dir.create(dirname(stamp), recursive = TRUE, showWarnings = FALSE)
-  # the attempt counts also when there is no connection: once a day is enough
-  try(writeLines(sprintf("%.0f", as.numeric(Sys.time())), stamp), silent = TRUE)
 
   builtin <- readRDS(system.file("databases/FLoRA.Rds", package = "metacheck"))
   local <- if (file.exists(.FLoRA_local_path())) tryCatch(readRDS(.FLoRA_local_path()), error = \(e) NULL)
@@ -168,37 +159,6 @@ FLoRA_update <- function() {
   invisible(NULL)
 }
 
-# A file at an address on the web, or under a folder on disk (a copy of the
-# snapshots, or tests), to `path`: TRUE when it was got, else NULL. A short time
-# to connect, and no repeats, so a computer without a connection is not kept
-# waiting.
-.FLoRA_fetch <- function(url, path) {
-  if (!grepl("^https?://", url)) {
-    from <- path.expand(url)
-    if (!file.exists(from)) return(NULL)
-    return(if (file.copy(from, path, overwrite = TRUE)) TRUE else NULL)
-  }
-  resp <- tryCatch(
-    .mc_request(url, low_speed_time = 30) |>
-      httr2::req_options(connecttimeout = 5L) |>
-      httr2::req_timeout(300) |>
-      httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)") |>
-      httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_perform(path = path),
-    error = \(e) NULL)
-  if (is.null(resp) || httr2::resp_status(resp) != 200) return(NULL)
-  TRUE
-}
-
-.FLoRA_fetch_json <- function(url) {
-  tmp <- tempfile(fileext = ".json")
-  on.exit(unlink(tmp), add = TRUE)
-  if (is.null(.FLoRA_fetch(url, tmp))) return(NULL)
-  tryCatch(jsonlite::fromJSON(paste(readLines(tmp, warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
-                              simplifyVector = FALSE),
-           error = \(e) NULL)
-}
-
 .FLoRA_read_csv <- function(path, na) {
   as.data.frame(readr::read_csv(path, col_types = readr::cols(.default = "c"),
                                 na = na, progress = FALSE))
@@ -209,33 +169,30 @@ FLoRA_update <- function() {
 # copy, "current" when it is the copy in use, "stale" when it is more than a
 # week old, or NULL when it cannot be read or lacks a column metacheck needs
 .FLoRA_from_snapshot <- function(base, current, columns) {
-  manifest <- .FLoRA_fetch_json(paste0(base, "/databases/manifest.json"))
-  entry <- manifest$databases$flora
-  file <- entry$files[[1]]
-  if (is.null(file$path) || !all(columns %in% unlist(entry$columns))) return(NULL)
-  date <- as.Date(substr(entry$prepared_at %||% "", 1, 10), optional = TRUE)
-  if (is.na(date)) return(NULL)
+  snap <- .db_snapshot_entry(base, "flora", columns)
+  if (is.null(snap)) return(NULL)
+  entry <- snap$entry
   if (!is.null(current) && identical(attr(current, "source_sha256"), entry$sha256_source)) return("current")
-  if (Sys.Date() - date > 7) return("stale")
+  if (Sys.Date() - snap$prepared > 7) return("stale")
   tmp <- tempfile(fileext = ".csv")
   on.exit(unlink(tmp), add = TRUE)
-  if (is.null(.FLoRA_fetch(paste0(base, "/", file$path), tmp))) return(NULL)
-  if (!identical(unname(tools::md5sum(tmp)), file$md5)) return(NULL)
+  if (is.null(.db_fetch(paste0(base, "/", snap$file$path), tmp))) return(NULL)
+  if (!identical(unname(tools::md5sum(tmp)), snap$file$md5)) return(NULL)
   df <- .FLoRA_read_csv(tmp, na = "")
   if (!nrow(df) || !all(columns %in% names(df))) return(NULL)
-  .FLoRA_label(df, date, entry$version, entry$source, entry$sha256_source)
+  .FLoRA_label(df, snap$prepared, entry$version, entry$source, entry$sha256_source)
 }
 
 # FORRT's nightly flora.csv (output/flora.csv, with
 # output/flora_release_manifest.json), summarised here
 .FLoRA_from_forrt <- function(base, current, columns) {
-  made <- .FLoRA_fetch_json(paste0(base, "/flora_release_manifest.json"))
+  made <- .db_fetch_json(paste0(base, "/flora_release_manifest.json"))
   date <- as.Date(substr(made$generated_at %||% "", 1, 10), optional = TRUE)
   if (is.null(made$md5) || is.na(date)) return(NULL)
   if (!is.null(current) && identical(attr(current, "source_sha256"), made$sha256)) return("current")
   tmp <- tempfile(fileext = ".csv")
   on.exit(unlink(tmp), add = TRUE)
-  if (is.null(.FLoRA_fetch(paste0(base, "/flora.csv"), tmp))) return(NULL)
+  if (is.null(.db_fetch(paste0(base, "/flora.csv"), tmp))) return(NULL)
   if (!identical(unname(tools::md5sum(tmp)), made$md5)) return(NULL)
   df <- .FLoRA_summarise(.FLoRA_read_csv(tmp, na = c("", "NA")))
   if (!nrow(df) || !all(columns %in% names(df))) return(NULL)
@@ -245,7 +202,7 @@ FLoRA_update <- function() {
 # The latest FLoRA version on Zenodo (its record answers with the latest
 # version's record), summarised here
 .FLoRA_from_zenodo <- function(url, current, columns) {
-  record <- .FLoRA_fetch_json(url)
+  record <- .db_fetch_json(url)
   date <- as.Date(record$metadata$publication_date %||% "", optional = TRUE)
   if (is.na(date)) return(NULL)
   if (!is.null(current) && !isTRUE(date > attr(current, "date"))) return("current")
@@ -253,7 +210,7 @@ FLoRA_update <- function() {
   if (!length(csv)) return(NULL)
   tmp <- tempfile(fileext = ".csv")
   on.exit(unlink(tmp), add = TRUE)
-  if (is.null(.FLoRA_fetch(csv[[1]]$links$self, tmp))) return(NULL)
+  if (is.null(.db_fetch(csv[[1]]$links$self, tmp))) return(NULL)
   if (!identical(unname(tools::md5sum(tmp)), sub("^md5:", "", csv[[1]]$checksum))) return(NULL)
   # every field is text (see the release's CODEBOOK.md)
   df <- .FLoRA_summarise(.FLoRA_read_csv(tmp, na = c("", "NA")))

@@ -10,12 +10,7 @@ rw_update()
 the path to the data frame (invisibly)
 }
 \description{
-metacheck comes with a built-in data frame called \code{retractionwatch}. We update it regularly, but you can use this function to download the newest version. The download is >50MB, but this function will summarise the information into a smaller version (~0.5 MB) and delete the original file.
-}
-\details{
-The data come from the Crossref Labs API. Crossref is retiring that API;
-when it cannot be reached, Crossref's copy on GitLab
-(\url{https://gitlab.com/crossref/retraction-watch-data}) is used.
+metacheck comes with a built-in copy of the Retraction Watch database, and \code{retractionwatch()} looks for a newer one once a day. \code{rw_update()} looks now, in the same order (metacheck's online snapshots, Crossref's file on GitLab, the Crossref Labs API; see \code{\link[=retractionwatch]{retractionwatch()}}), and keeps the copy it gets in \code{tools::R_user_dir("metacheck", "data")}, also when it is not newer than the one in use. Crossref's file is more than 60 MB; it is summarised into a smaller table (about 0.5 MB) and not kept.
 }
 \examples{
 \dontrun{

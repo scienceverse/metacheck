@@ -21,6 +21,10 @@ options(metacheck.snapshot.url = FALSE)
 # that look turn it on with sources of their own.
 options(metacheck.flora.check = FALSE)
 
+# retractionwatch() looks for a newer copy online once a day in the same way:
+# off during tests too.
+options(metacheck.rw.check = FALSE)
+
 # Redirect BOTH on-disk caches to a throwaway temp dir for the whole test run.
 # The production default is now a folder in the working directory, so without
 # this a test could write .metacheck_repo_cache / .metacheck_llm_cache into the
@@ -43,6 +47,7 @@ Sys.setenv(METACHECK_LLM_CACHE_DIR = file.path(.mc_test_cache, "llm"))
 withr::defer(options(metacheck.osf.cache = TRUE), teardown_env())
 withr::defer(options(metacheck.snapshot.url = NULL), teardown_env())
 withr::defer(options(metacheck.flora.check = NULL), teardown_env())
+withr::defer(options(metacheck.rw.check = NULL), teardown_env())
 withr::defer(options(metacheck.cache.dir = NULL), teardown_env())
 withr::defer(options(metacheck.state.dir = NULL), teardown_env())
 withr::defer({
