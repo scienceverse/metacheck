@@ -60,22 +60,17 @@
 #' @param model the LLM model name (see `llm_model_list()`) used only when
 #'   `llm_use(TRUE)`
 #' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
 psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
                           model = llm_model(),
                           params = list(),
                           cache = FALSE,
-                          skip_on_api_limit = FALSE) {
+                          skip_on_api_limit = FALSE,
+                          llm = llm_use()) {
 
-  .pid <- function(...) {
-    id <- paper_id(paper)
-    for (df in list(...)) {
-      if (length(id) > 0) break
-      if (!is.null(df) && "paper_id" %in% names(df)) id <- unique(df$paper_id)
-    }
-    if (length(id) == 0) NA_character_ else id[[1]]
-  }
+  .pid <- function(...) .first_paper_id(paper, ...)
 
   # ── 1. Inputs from data_check (+ codebook_check for documentation) ───────────
   structure_df <- get_prev_outputs("data_check", "structure")
@@ -96,11 +91,13 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     mo <- if (!is.null(local_path)) {
       module_run(paper, "data_check", local_path = local_path,
                  local_only = local_only, model = model, params = params,
-                 cache = cache, skip_on_api_limit = skip_on_api_limit)
+                 cache = cache, skip_on_api_limit = skip_on_api_limit,
+                 llm = llm)
     } else {
       module_run(paper, "data_check", local_only = local_only,
                  model = model, params = params,
-                 cache = cache, skip_on_api_limit = skip_on_api_limit)
+                 cache = cache, skip_on_api_limit = skip_on_api_limit,
+                 llm = llm)
     }
     structure_df <- mo$structure
     columns_df   <- mo$table
@@ -148,10 +145,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   current_path <- plan_table$current_path
   target_path  <- plan_table$target_path
-  is_excluded  <- plan_table$status == "excluded"
   misplaced    <- plan_table$status == "move"
-  needs_convert    <- plan_table$convert
-  original_target  <- plan_table$original_target
   doc_role <- if ("doc_role" %in% names(structure_df))
     structure_df$doc_role else rep(NA_character_, nrow(structure_df))
   groups   <- plan_table$group
@@ -326,12 +320,14 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     report <- c(report,
       paste0("*Study subgrouping could not be detected: no file path or ",
              "repository split names a study",
-             if (!llm_use()) ", and no LLM was used" else "",
+             # (neither LLM remark while data_check's LLM study grouping is
+             # blocked, see .data_llm_classify(), #893)
+             if (.data_llm_classify() && !llm_use()) ", and no LLM was used" else "",
              ". Every file was placed in a single default study (`ex1`) rather ",
              "than from real evidence. If this repository contains multiple ",
              "studies, name the study in the file or folder names ",
              "(`study1/`, `experiment2_data.csv`)",
-             if (!llm_use()) " or run with `llm_use(TRUE)`" else "",
+             if (.data_llm_classify() && !llm_use()) " or run with `llm_use(TRUE)`" else "",
              " so a multi-study Psych-DS layout can be modelled.*"))
   }
 
@@ -351,29 +347,11 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     misplaced_n         = n_misplaced
   )
 
-  # referenced_by: which OTHER studies reuse this file (cross-study reuse via
-  # a script's own read/write references — see data_group_llm()). A plain list
-  # column so convert_psychds() can write a reference into each of those
-  # studies' own metadata instead of copying the file (see
-  # .psychds_dataset_description() / .psychds_rocrate_json()).
-  plan_table <- data.frame(
-    file_name       = structure_df$file_name,
-    data_type       = structure_df$data_type,
-    group           = groups,
-    current_path    = current_path,
-    target_path     = target_path,
-    # `excluded` = a data_type target_of() could not map (should not occur in
-    # practice; see the comment above is_excluded).
-    status          = ifelse(is_excluded, "excluded",
-                             ifelse(misplaced, "move", "present")),
-    # convert = TRUE → converter writes a real CSV at target_path from the
-    # read data; original_target = where to also copy the untouched original.
-    convert         = needs_convert,
-    original_target = original_target
-  )
-  plan_table$referenced_by <- if ("referenced_by" %in% names(structure_df))
-    structure_df$referenced_by else vector("list", n_files)
-
+  # The table is the plan as psychds_file_plan() gave it (plan_table, above),
+  # with its `referenced_by` column: which OTHER studies reuse a file, so that
+  # convert_psychds() can write a reference into each of those studies' own
+  # metadata instead of copying the file. It was built a second time here,
+  # column for column, which undid the plan's repair of a missing file name.
   list(
     table = plan_table,
     summary_table = summary_table,
@@ -439,6 +417,8 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
 # with `path`, `status` ("present" | "move" | "missing" | "present-scaffold"),
 # and `note`. Missing leaves are shown in red; move leaves carry their note.
 psychds_tree_html <- function(nodes) {
+  # a file with neither name nor path has no place in the tree
+  if (!is.null(nodes)) nodes <- nodes[!is.na(nodes$path) & nzchar(nodes$path), , drop = FALSE]
   if (is.null(nodes) || nrow(nodes) == 0) return("")
   nodes <- nodes[!duplicated(nodes$path), , drop = FALSE]
   norm  <- gsub("\\\\", "/", nodes$path)

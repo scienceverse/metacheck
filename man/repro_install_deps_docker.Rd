@@ -9,7 +9,8 @@ repro_install_deps_docker(
   lib_dir,
   image = "rocker/r-ver:latest",
   timeout = 600,
-  deposit_pkgs = NULL
+  deposit_pkgs = NULL,
+  snapshot_date = NULL
 )
 }
 \arguments{
@@ -30,6 +31,13 @@ source)}
 \code{.repro_deposit_packages()} gives them: a named vector of folders or
 source tarballs on the host. A package that is not on CRAN is installed
 from its copy first (#588); \code{NULL} for none.}
+
+\item{snapshot_date}{the date of the copy of CRAN at Posit's package manager
+that every package is installed from, as \code{.repro_snapshot_date()} gives it
+(#652): on an Ubuntu image the copy with ready-built packages for its
+release. A recorded version the copy has is installed with
+\code{install.packages()}, not compiled from the Archive. \code{NULL} (the default)
+or \code{NA} keeps the image's own repository}
 }
 \value{
 a data frame with \code{package}, \code{source}, \code{installed} (logical),

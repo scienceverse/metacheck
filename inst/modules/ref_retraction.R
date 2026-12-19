@@ -10,6 +10,8 @@
 #'
 #' It is possible the authors are already aware that a study was retracted, but the module can't evaluate this.
 #'
+#' The table gives the date of each notice (`retraction_date`, in the order of the notices in `retractionwatch`). For a paper with a publication date (`published_date` in `info`), `notice_after_paper` says whether every notice of a reference is dated after it: the authors could not have known of such a notice when they wrote the paper.
+#'
 #' The database can be manually updated with the rw_update function. For more information, see https://gitlab.com/crossref/retraction-watch-data.
 #'
 #' @keywords reference
@@ -21,13 +23,17 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-ref_retraction <- function(paper) {
+ref_retraction <- function(paper, llm = llm_use()) {
   # for testing: paper <- demopaper()
 
   # table ----
-  bib <- ref_table(paper) |>
+  refs <- ref_table(paper)
+  # the number of references, with and without a DOI
+  n_refs <- nrow(unique(refs[, c("paper_id", "bib_id")]))
+  bib <- refs |>
     dplyr::filter(!is.na(doi), doi != "")
 
   # If there are no rows, return immediately
@@ -44,15 +50,48 @@ ref_retraction <- function(paper) {
   # capitals (the Wakefield paper, 10.1016/S0140-6736(97)11096-0), while
   # reference DOIs are lower case, so they were never flagged (U157). A DOI
   # listed under two spellings gets both notices; the reference keeps its DOI.
-  rw_lower <- rw()
-  rw_lower$.doi_key <- tolower(rw_lower$doi)
-  rw_lower <- dplyr::summarise(
-    rw_lower, .by = ".doi_key",
-    retractionwatch = paste(unique(unlist(strsplit(retractionwatch, ";"))), collapse = ";"))
+  # Only the rows for this paper's DOIs are grouped: grouping all 61,000 rows
+  # of the database took about two seconds on every run.
+  rw_idx <- .rw_index()
   bib$.doi_key <- tolower(bib$doi)
+  keep_rw <- rw_idx$doi_lower %in% bib$.doi_key
+  rw_lower <- rw_idx$df[keep_rw, , drop = FALSE]
+  rw_lower$.doi_key <- rw_idx$doi_lower[keep_rw]
+  # one row per notice (a nature and its date), so that the natures of a DOI
+  # under two spellings are joined with their dates: of two notices of one
+  # nature the earliest date is kept (#716)
+  if (is.null(rw_lower$retraction_date)) rw_lower$retraction_date <- rep("", nrow(rw_lower))
+  notices <- do.call(rbind, lapply(seq_len(nrow(rw_lower)), \(i) {
+    kind <- strsplit(rw_lower$retractionwatch[[i]], ";")[[1]]
+    # ";." keeps an empty date at the end, which strsplit() would drop
+    date <- strsplit(paste0(rw_lower$retraction_date[[i]], ";."), ";")[[1]]
+    date <- c(date[-length(date)], rep("", length(kind)))[seq_along(kind)]
+    data.frame(.doi_key = rep(rw_lower$.doi_key[[i]], length(kind)), kind = kind, date = date)
+  }))
+  if (is.null(notices)) notices <- data.frame(.doi_key = character(0), kind = character(0), date = character(0))
+  notices <- notices[order(notices$date == "", notices$date), , drop = FALSE]
+  notices <- notices[!duplicated(notices[, c(".doi_key", "kind")]), , drop = FALSE]
+  rw_lower <- dplyr::summarise(
+    notices, .by = ".doi_key",
+    retractionwatch = paste(kind, collapse = ";"),
+    retraction_date = paste(date, collapse = ";"))
   table <- dplyr::inner_join(bib, rw_lower, by = ".doi_key")
   table$.doi_key <- NULL
   bib$.doi_key <- NULL
+
+  # whether every notice of a reference is dated after the paper's own
+  # publication date, so that the authors could not have known of it; NA when
+  # the paper has no publication date (a manuscript) or a notice has no date.
+  # The dates are compared as far as the paper's date goes: a paper of "2021"
+  # and a notice of 2021-11-03 are of the same year, so not later
+  own <- paper_table(paper, "info", c("doi", "published_date"))
+  if (!"published_date" %in% names(own)) own$published_date <- rep(NA_character_, nrow(own))
+  own_date <- as.character(own$published_date[match(table$paper_id, own$paper_id)])
+  table$notice_after_paper <- vapply(seq_len(nrow(table)), \(i) {
+    dates <- strsplit(table$retraction_date[[i]], ";")[[1]]
+    if (is.na(own_date[[i]]) || !nzchar(own_date[[i]]) || !length(dates) || any(!nzchar(dates))) return(NA)
+    all(substr(dates, 1, nchar(own_date[[i]])) > own_date[[i]])
+  }, logical(1))
 
   # traffic_light ----
   tl <- if (nrow(table)) "info" else "na"
@@ -68,8 +107,8 @@ ref_retraction <- function(paper) {
   if (nrow(table) == 0) {
     summary_text <- "No citations to articles in the RetractionWatch database were found."
     report <- sprintf(
-      "We checked %d reference%s with DOIs. %s",   # "1 references" (U82)
-      sum(!is.na(bib$doi)), plural(sum(!is.na(bib$doi))), summary_text
+      "%s %s",
+      .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text
     )
   } else {
     ## sumary_text ----
@@ -82,13 +121,19 @@ ref_retraction <- function(paper) {
     ## report_text ----
     n_doi <- sum(!is.na(bib$doi))
     report_text <- sprintf(
-      "We checked %d reference%s with DOIs. %s\n\nCheck if you are aware of the retraction, correction, or expression of concern for each reference, and consider whether it still supports your claims.",
-      n_doi, plural(n_doi), summary_text
+      "%s %s\n\nCheck if you are aware of the retraction, correction, or expression of concern for each reference, and consider whether it still supports your claims.",
+      .ref_checked_text(n_doi, n_refs), summary_text
     )
 
+    n_after <- sum(table$notice_after_paper %in% TRUE)
+    if (n_after > 0) report_text <- paste0(report_text, sprintf(
+      "\n\nFor %d of these references every notice is dated after your paper was published. A notice dated after your paper could not have been known to you.",
+      n_after))
+
     ## report_table ----
-    report_table <- table[, c("text", "retractionwatch")]
-    names(report_table) <- c("Reference", "RW Type")
+    report_table <- table[, c("text", "retractionwatch", "retraction_date")]
+    report_table$retraction_date <- gsub(";", "; ", report_table$retraction_date, fixed = TRUE)
+    names(report_table) <- c("Reference", "RW Type", "Notice date")
 
     ## report ----
     report <- c(report_text, scroll_table(report_table))

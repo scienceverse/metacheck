@@ -21,9 +21,12 @@ recorded on every row as provenance for downstream matching, and as the
 \code{result_id} prefix (see below)}
 }
 \value{
-a data.frame with columns \code{paper_id}, \code{source_file}, \code{result_id},
-\code{analysis}, \code{table_title}, \code{row_label}, \code{statistic}, \code{stato_label},
-\code{stato_iri}, and \code{value}. \code{result_id} identifies ONE CELL — one statistic
+a data.frame with columns \code{paper_id}, \code{source_file}, \code{test_id},
+\code{result_id}, \code{analysis}, \code{table_title}, \code{row_label}, \code{statistic},
+\code{stato_label}, \code{stato_iri}, \code{value} and \code{model_ref}. \code{test_id} is shared by
+the values of one analysis that a paper reports together. \code{model_ref} is
+the name of the fitted model an R statement worked on, where known.
+\code{result_id} identifies ONE CELL — one statistic
 of one code row — sanitised to lower-case letters/digits/underscores:
 \verb{<source_file>_l<line>_<line_seq>_r<row>_<statistic>} for an executed R
 script (from \code{\link[=read_r_output]{read_r_output()}}'s echo-based line attribution), or
@@ -33,9 +36,10 @@ in the rendered document stands in for one); \code{row} is the 1-based
 position of this result within its table, and \code{statistic} is that cell's
 own column header, sanitised the same way and disambiguated with a
 trailing counter on the rare repeat within one row (a coefficients matrix
-with a duplicated header). Every ROW's shared prefix (everything before
-the trailing \verb{_<statistic>}) is \code{.stat_test_id()}'s locator, so cells from
-the same row share that prefix — only the final segment tells them apart.
+with a duplicated header). The values of one row share everything before
+the trailing \verb{_<statistic>}; that shared start is the \code{result_id} of the
+row in \code{\link[=stat_output_json]{stat_output_json()}}. A cell with two degrees of freedom
+(\code{"2, 560"}) gives two rows, \code{..._df_df1} and \code{..._df_df2}.
 Empty frame (same columns) when there is nothing to flatten.
 }
 \description{
@@ -43,6 +47,8 @@ Turns the nested output of \code{\link[=read_stat_tables]{read_stat_tables()}} i
 row per (analysis, table, result-row, statistic) cell, carrying the STATO
 typing. This is the form stored in the scienceverse SQLite database, and the
 basis for later matching of extracted results against the manuscript.
+\code{\link[=stat_output_json]{stat_output_json()}} holds the same rows, put back under their table and
+row.
 }
 \examples{
 out <- utils::capture.output(t.test(extra ~ group, data = sleep))

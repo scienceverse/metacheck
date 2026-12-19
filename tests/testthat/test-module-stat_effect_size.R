@@ -308,3 +308,64 @@ test_that("Hedges' corrected d, eta squared in words and a t counter (#695, poin
   # a counter is no test
   expect_false(any(t$text_id %in% 4:5))
 })
+
+test_that("eta written with a look-alike letter or as n, R-squared of an F test, and t as a count (#748)", {
+  txt <- c("F(2, 37) = 0.63, ƞp2 = .03, p = .95.",
+           "F(1, 65) = 4.22, p = .04, Ƞp2 = .06.",
+           "F(21, 41) = 2.20, p < 0.05, partial ɳ2 = 0.53.",
+           "F(1,10) = 200.56, p < .001, np2 = .95.",
+           "F(1,10) = 69.510, p < 0.001, n2p = 0.874.",
+           "The model was significant, R² = 0.64, F(3,95) = 55.22, p < .001.",
+           "F (3, 40) = 9.83, p < 0.001), accounting for 42% of the variance.",
+           "At baseline (t = 0) values were stable.",
+           "The groups differed, t = 3, p = .01.",
+           "In groups of n1 = 20 and n2 = 22, t(40) = 2.1, p = .04, d = 0.65.",
+           "The prediction error differed from zero, t(30) = 2.5, p = .02, R² = .40.",
+           "R² = .30, ΔR² = .05, F(1, 95) = 6.8, p = .01.",
+           "R² = .90, F(2, 50) = 3.1, p = .05.")
+  mo <- module_run(test_paper(txt), "stat_effect_size")
+  t <- as.data.frame(mo$table)
+  coh <- function(i) t$eta_coherence[t$text_id == i]
+  # look-alike letters and n read as eta, and checked
+  expect_equal(t$es[t$text_id %in% 1:2], c("ηp2 = .03", "ηp2 = .06"))
+  expect_equal(t$es[t$text_id == 3], "partial η2 = 0.53")
+  expect_equal(t$es[t$text_id %in% 4:5], c("ηp2 = .95", "ηp2 = 0.874"))
+  for (i in 1:5) expect_equal(coh(i), "match_under_assumptions", info = i)
+  # R-squared, and the share of variance in words, for an F test
+  expect_equal(coh(6), "match_under_assumptions")
+  expect_equal(t$eta_coherence_assumption[t$text_id == 6], "r_squared")
+  expect_equal(t$es[t$text_id == 7], "variance explained = 0.42")
+  expect_equal(coh(7), "match_under_assumptions")
+  # a count is no test; a t with a p value is, here without an effect size
+  expect_false(8 %in% t$text_id)
+  expect_true(is.na(t$es[t$text_id == 9]))
+  # n2, the size of a group, is no effect size
+  expect_equal(t$es[t$text_id == 10], "d = 0.65")
+  # R-squared next to a t test belongs to another result
+  expect_true(is.na(t$es[t$text_id == 11]))
+  # next to a change in R-squared the F test may test the change
+  expect_equal(coh(12), "indeterminate")
+  expect_equal(coh(13), "no_match")
+  # a sentence with an F test and a t test: R-squared goes with the F test only
+  s <- "F(1, 30) = 5.2, p = .03, R² = .15, and t(28) = 2.2, p = .04."
+  b <- as.data.frame(module_run(test_paper(s), "stat_effect_size")$table)
+  expect_equal(b$es, c("R² = .15", NA))
+  # an adjusted R-squared keeps its word and is not checked as R-squared; an F
+  # value with a thousands separator is read whole; "t < 1" is a test
+  s <- c("sitting, F(11, 67) = 9.31, p < 0.001, adjusted R² = 0.54.",
+         "The model explained 87.1% of the variance, F(1, 473) = 3,193, p < .001, R² = .87.",
+         "There was no difference, t < 1.")
+  b <- as.data.frame(module_run(test_paper(s), "stat_effect_size")$table)
+  expect_equal(b$es[1], "adjusted R² = 0.54")
+  expect_equal(b$eta_coherence[1:2], c("indeterminate", "match_under_assumptions"))
+  expect_equal(b$test_text[2], "F(1, 473) = 3193")
+  expect_equal(b$test_text[3], "t < 1")
+})
+
+test_that("extract_eq reads a letter that looks like eta as eta (#748)", {
+  eq <- extract_eq(c("F(2, 37) = 0.63, ƞp2 = .03", "partial ɳ2 = 0.53", "Ƞp2 = .06"))
+  expect_equal(eq$lhs[eq$lhs != "F"], c("ηp2", "η2", "ηp2"))
+  # and with its subscript after it, it is no p-value (#336)
+  pv <- extract_p_values(c("F(1, 20) = 5, ɳ²p = .20", "Ƞ² p = .06, p = .03"))
+  expect_equal(pv$p_value, .03)
+})

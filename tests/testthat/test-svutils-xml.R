@@ -16,6 +16,23 @@ test_that(".xml_find_text", {
   expect_equal(bjoin, "B1-B2")
 })
 
+test_that(".xml_find_text finds a path with a prefix when given the namespaces (C-1)", {
+  # ORCID's answers are searched with prefixed paths; with the empty list of
+  # namespaces every such search gave "" and get_orcid() found nothing
+  xml <- xml2::read_xml(paste0(
+    '<search:search xmlns:search="http://www.orcid.org/ns/search" ',
+    'xmlns:common="http://www.orcid.org/ns/common"><search:result>',
+    '<common:orcid-identifier><common:path>0000-0002-7523-5539</common:path>',
+    '</common:orcid-identifier></search:result></search:search>'
+  ))
+
+  orcid <- .xml_find_text(xml, "//common:path", ns = xml2::xml_ns(xml))
+  expect_equal(orcid, "0000-0002-7523-5539")
+
+  none <- .xml_find_text(xml, "//common:nothing", ns = xml2::xml_ns(xml))
+  expect_equal(none, "")
+})
+
 test_that(".xml_find1_text", {
   expect_true(is.function(metacheck:::.xml_find1_text))
   expect_no_error(helplist <- help(.xml_find1_text, metacheck))

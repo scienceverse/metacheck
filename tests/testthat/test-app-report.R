@@ -6,6 +6,20 @@ test_that("report_app", {
   expect_no_error(helplist <- help(report_app, metacheck))
 })
 
+test_that("report_app and osf_app start their own app file, or name the missing packages", {
+  skip_shiny()
+  # the app is not started: shiny::runApp() only gives back the file it got
+  local_mocked_bindings(runApp = function(appDir, ...) appDir, .package = "shiny")
+  expect_equal(basename(report_app()), "report_app.R")
+  expect_equal(basename(osf_app()), "osf_app.R")
+  expect_true(file.exists(report_app()))
+  expect_true(file.exists(osf_app()))
+
+  local_mocked_bindings(requireNamespace = function(...) FALSE)
+  expect_warning(report_app(), "You need to install the following packages to run the app: shiny, shinydashboard, shinyjs, DT")
+  expect_warning(osf_app(), "You need to install the following packages")
+})
+
 
 test_that("report_app server loads", {
   skip_shiny()
@@ -151,7 +165,8 @@ test_that("the generated R code is syntactically valid R", {
   skip_shiny()
   env <- load_app_env("report_app.R")
 
-  snippet_code <- function(crossref, pubpeer, repos, llm, local) {
+  snippet_code <- function(crossref, pubpeer, repos, llm, local,
+                           grobid = "metacheck") {
     txt <- NULL
     shiny::testServer(env$server, {
       session$setInputs(
@@ -160,7 +175,7 @@ test_that("the generated R code is syntactically valid R", {
         query_repos          = repos,
         llm_model_choice     = llm,
         local_path           = local,
-        grobid_server_choice = "metacheck"
+        grobid_server_choice = grobid
       )
       txt <<- as.character(output$r_code$html %||% output$r_code)
     })
@@ -183,6 +198,22 @@ test_that("the generated R code is syntactically valid R", {
     code <- snippet_code(grid$crossref[i], grid$pubpeer[i], grid$repos[i],
                          "none", as.character(grid$local[i]))
     expect_no_error(parse(text = code))
+  }
+
+  # the model is named between quotation marks: llm_model(ollama/llama3)
+  # stopped with "object 'ollama' not found" (R-7)
+  env$llm_model <- function(...) "ollama/llama3"
+  env$llm_use <- function(...) invisible(NULL)
+  code <- snippet_code(TRUE, TRUE, TRUE, "ollama/llama3", "")
+  expect_match(code, 'llm_model("ollama/llama3")', fixed = TRUE)
+
+  # the code names the server that converts the PDF ("local" is left out
+  # here: choosing it asks the computer whether a server answers) (R-7)
+  servers <- c(metacheck = "https://grobid.hti.ieis.tue.nl",
+               huggingface = "https://grobidOrg-grobid.hf.space")
+  for (s in names(servers)) {
+    code <- snippet_code(TRUE, TRUE, TRUE, "none", "", grobid = s)
+    expect_match(code, sprintf('api_url = "%s"', servers[[s]]), fixed = TRUE)
   }
 })
 
@@ -282,6 +313,18 @@ test_that("the report run passes the right modules and args to report()", {
     expect_equal(r4$args[[m]]$local_path, dir)
     expect_false(r4$args[[m]]$local_only)
   }
+
+  # on a server (SHINY_PORT is set) a folder named by a visitor is not used:
+  # it would be a folder of the server (R-6)
+  withr::with_envvar(
+    c(SHINY_PORT = "3838", METACHECK_USAGE_DIR = withr::local_tempdir()), {
+      r5 <- run(repos = TRUE, local = dir)
+      r6 <- run(repos = FALSE, local = dir)
+    })
+  expect_true(all(repo_mods %in% r5$modules))
+  expect_length(r5$args, 0)
+  expect_false(any(repo_mods %in% r6$modules))
+  expect_length(r6$args, 0)
 
   # the settings-dependent modules behave the same way here as in the snippet
   expect_false("ref_pubpeer"  %in% run(TRUE, "", pubpeer  = FALSE)$modules)

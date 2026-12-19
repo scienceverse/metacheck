@@ -14,9 +14,10 @@
 #' @import tidyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns report list
-ref_summary <- function(paper, ...) {
+ref_summary <- function(paper, ..., llm = llm_use()) {
   # if all tables null, quit here
   table <- ref_table(paper)
   if (nrow(table) == 0) {

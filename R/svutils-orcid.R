@@ -157,7 +157,9 @@ get_orcid <- function(family, given = "*") {
     return("")
   }
 
-  orcid <- .xml_find_text(xml, "//common:path")
+  # the paths have prefixes, so the search needs the document's namespaces
+  ns <- xml2::xml_ns(xml)
+  orcid <- .xml_find_text(xml, "//common:path", ns = ns)
 
   n <- length(orcid)
   if (n == 0) {
@@ -205,15 +207,17 @@ orcid_person <- function(orcid) {
       ))
     }
 
+    ns <- xml2::xml_ns(xml)
+
     list(
       orcid = x,
       # name  = .xml_find_text(xml, "//personal-details:credit-name", ";"),
-      given = .xml_find_text(xml, "//personal-details:given-names", " "),
-      family = .xml_find_text(xml, "//personal-details:family-name", " "),
-      email = .xml_find_text(xml, "//email:email //email:email") |> list(),
-      country = .xml_find_text(xml, "//address:country", ";"),
-      keywords = .xml_find_text(xml, "//keyword:content") |> list(),
-      urls = .xml_find_text(xml, "//researcher-url:url") |> list()
+      given = .xml_find_text(xml, "//personal-details:given-names", " ", ns = ns),
+      family = .xml_find_text(xml, "//personal-details:family-name", " ", ns = ns),
+      email = .xml_find_text(xml, "//email:email //email:email", ns = ns) |> list(),
+      country = .xml_find_text(xml, "//address:country", ";", ns = ns),
+      keywords = .xml_find_text(xml, "//keyword:content", ns = ns) |> list(),
+      urls = .xml_find_text(xml, "//researcher-url:url", ns = ns) |> list()
     )
   })
 

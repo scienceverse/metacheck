@@ -4,7 +4,7 @@
 \alias{aspredicted_info}
 \title{Retrieve info from AsPredicted by URL}
 \usage{
-aspredicted_info(ap_url, id_col = 1, wait = 1, cache = FALSE)
+aspredicted_info(ap_url, id_col = 1, wait = 1, cache = FALSE, pb = NULL)
 }
 \arguments{
 \item{ap_url}{an AsPredicted URL, or a table containing them (e.g., as created by \code{aspredicted_links()})}
@@ -17,9 +17,17 @@ requests are spaced by ResearchBox's own limits)}
 \item{cache}{if \code{TRUE}, reuse a previously cached result for a
 preregistration already looked up (see \code{\link[=repo_info_cache_clear]{repo_info_cache_clear()}})
 instead of asking again. Off by default.}
+
+\item{pb}{a progress bar passed from another function. When one is given,
+the progress texts are shown on it; without one they are messages}
 }
 \value{
-a data frame of information
+a data frame of information; the column \code{error} gives the
+reason a record could not be read, and is \code{NA} for a record that was read. The title is in the column \code{title}, as in the other \verb{*_info()}
+functions; \code{AP_title} holds the same values, is kept for now and will be
+removed
+When no record of a call could be read, the result still has the columns
+of a record that was read, empty (\code{NA}), and each reason in \code{error}.
 }
 \description{
 With a ResearchBox API key set (see \code{\link[=rbox_token]{rbox_token()}}), each preregistration

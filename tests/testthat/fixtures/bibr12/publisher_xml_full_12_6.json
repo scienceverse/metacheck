@@ -1,0 +1,279 @@
+{
+  "paper_id": "example",
+  "schema_version": "12.6",
+  "source": {
+    "file_name": "example.xml",
+    "sha256": "1381be58ff61c837f922512c19392ea90fd3caec38cd0ba4a2e4344fcfd48a71",
+    "input_format": "jats"
+  },
+  "metadata": {
+    "title": "An example from a publisher's XML",
+    "abstract": null,
+    "keywords": [],
+    "doi": "10.1234/example.2026.1",
+    "pmid": null,
+    "pmcid": null,
+    "arxiv": null,
+    "language": "en",
+    "paper_type": null,
+    "oecd_l1": null,
+    "oecd_l2": null,
+    "journal": "Journal of Examples",
+    "volume": "12",
+    "issue": "2",
+    "first_page": "101",
+    "last_page": "120",
+    "issn": "1234-5678",
+    "publisher": "Example Press",
+    "published": "2026",
+    "published_date": "2026-03-05",
+    "license": null,
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "license_spdx": "CC-BY-4.0",
+    "funding_statement": "This work was funded by the Example Foundation (grant 123).",
+    "coi_statement": "The authors declare no competing interests.",
+    "ethics_statement": null,
+    "data_availability": null,
+    "article_type": "research-article",
+    "received_date": "2025-10-01",
+    "revised_date": "2026-01-15",
+    "accepted_date": "2026-02-01",
+    "copyright_statement": "© 2026 The Authors",
+    "copyright_holder": "The Authors",
+    "copyright_year": 2026,
+    "significance_statement": "Statements of relevance can be read.",
+    "ai_statement": "No generative AI was used.",
+    "open_practices_statement": "All data and materials are on OSF.",
+    "word_count": 4210,
+    "figure_count": 1,
+    "table_count": 0,
+    "ref_count": 1,
+    "page_count": 20
+  },
+  "author": [
+    {
+      "author_id": 1,
+      "given": "Anna",
+      "family": "Smith",
+      "suffix": null,
+      "literal": null,
+      "email": null,
+      "corresponding": true,
+      "orcid": null,
+      "role": [
+        "Conceptualization"
+      ],
+      "credit_roles": [
+        "https://credit.niso.org/contributor-roles/conceptualization/"
+      ]
+    }
+  ],
+  "affiliation": [
+    {
+      "affiliation_id": 1,
+      "text": "Example University",
+      "institution": null,
+      "department": null,
+      "city": null,
+      "country": null,
+      "author_ids": [
+        1
+      ],
+      "ror": "https://ror.org/02c2kyt77"
+    }
+  ],
+  "funding": [
+    {
+      "funding_id": 1,
+      "funder": "Example Foundation",
+      "award_ids": [
+        "123"
+      ],
+      "funder_doi": "10.13039/501100001659",
+      "recipients": [
+        "Anna Smith"
+      ]
+    }
+  ],
+  "text": [
+    {
+      "text": "Supplementary data.",
+      "text_id": 1,
+      "paragraph_id": 1,
+      "section_id": null,
+      "page_number": null,
+      "formatted": null
+    }
+  ],
+  "section": [],
+  "url": [],
+  "bib": [
+    {
+      "bib_id": 1,
+      "text_id": null,
+      "bib_type": "dataset",
+      "doi": "10.5061/dryad.example",
+      "title": "Data for the example",
+      "authors": "Smith, A.",
+      "editors": null,
+      "publisher": null,
+      "year": 2026,
+      "year_suffix": null,
+      "date": null,
+      "published_date": "2026",
+      "container": null,
+      "volume": null,
+      "issue": null,
+      "first_page": null,
+      "last_page": null,
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null,
+      "relation": "supplements"
+    }
+  ],
+  "xref": [],
+  "figure": [
+    {
+      "figure_id": 1,
+      "label": "1",
+      "section_id": null,
+      "text_id": null,
+      "image": null,
+      "caption": null,
+      "page_number": null,
+      "alt_text": "A bar chart of mean scores in two groups.",
+      "image_file": "pone.0000001.g001.tif"
+    }
+  ],
+  "table": [
+    {
+      "table_id": 1,
+      "label": "1",
+      "section_id": null,
+      "text_id": null,
+      "html": null,
+      "contents": [
+        [
+          "Group",
+          "M"
+        ],
+        [
+          "",
+          "(SD)"
+        ],
+        [
+          "A",
+          "3.1"
+        ]
+      ],
+      "caption": null,
+      "page_number": null,
+      "header_rows": 2
+    }
+  ],
+  "footnote": [],
+  "eq": [],
+  "subject": [
+    {
+      "subject_id": 1,
+      "scheme": "heading",
+      "term": "Research Article",
+      "code": null
+    },
+    {
+      "subject_id": 2,
+      "scheme": "open-science-badge",
+      "term": "Open Data",
+      "code": "open-data"
+    },
+    {
+      "subject_id": 3,
+      "scheme": "jel",
+      "term": "Field experiments",
+      "code": "C93"
+    }
+  ],
+  "related": [
+    {
+      "related_id": 1,
+      "relation": "preprint",
+      "doi": "10.31234/osf.io/abcde",
+      "url": null,
+      "title": null
+    }
+  ],
+  "contributor": [
+    {
+      "contributor_id": 1,
+      "given": "Carl",
+      "family": "Editor",
+      "literal": null,
+      "orcid": null,
+      "role": [
+        "Academic Editor"
+      ],
+      "affiliation": "Other University"
+    }
+  ],
+  "supplement": [
+    {
+      "supplement_id": 1,
+      "label": "S1 Data",
+      "text_id": 1,
+      "caption": "Supplementary data.",
+      "doi": "10.1234/example.2026.1.s001",
+      "url": null,
+      "file_name": "s1_data.csv",
+      "media_type": "text/csv"
+    }
+  ],
+  "review": [
+    {
+      "review_id": 1,
+      "review_type": "decision_letter",
+      "title": "Decision Letter 0",
+      "round": 1,
+      "date": "2025-11-20",
+      "doi": "10.1234/example.2026.1.r001",
+      "url": null,
+      "contributor_ids": [
+        1
+      ]
+    }
+  ],
+  "review_text": [
+    {
+      "review_text_id": 1,
+      "review_id": 1,
+      "paragraph_id": 1,
+      "text": "Please revise the analysis."
+    }
+  ],
+  "metadata_match": [],
+  "affiliation_match": [],
+  "funding_match": [],
+  "bib_match": [],
+  "extraction": {
+    "producer": {
+      "name": "jats",
+      "version": "1.3",
+      "build_sha": null
+    },
+    "converter": {
+      "name": "metacheck",
+      "version": "0.0.0.9000",
+      "build_sha": null
+    },
+    "completed_at": "2026-11-27T12:00:00Z",
+    "ocr": null,
+    "llm": null,
+    "warnings": []
+  }
+}

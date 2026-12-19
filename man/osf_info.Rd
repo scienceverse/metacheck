@@ -43,7 +43,9 @@ a folder already started is listed in full, with its retries, so the count
 can end a little above the limit. Default \code{Inf} (no limit).}
 }
 \value{
-a data frame of information. With \code{recursive = TRUE}, a folder or
+a data frame of information; the column \code{error} gives the reason
+a link could not be read, and is \code{NA} for a link that was read. With
+\code{recursive = TRUE}, a folder or
 component the OSF refused or sent back short (as it does under load) is
 asked for once more, after 30 seconds; when it still fails, the result
 has a column \code{listing_short} (\code{TRUE}), with a warning: files in that

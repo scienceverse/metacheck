@@ -91,10 +91,13 @@ test_that(".report_checklist_qmd", {
   expect_match(txt, "::: {.text .todo}\nRemove them.\n:::", fixed = TRUE)
   expect_match(txt, "[2 Files]{.where}", fixed = TRUE)
   # the details of a check that needs work fold under it; of a fine one,
-  # under "More detail", by its title
+  # under "More detail", by its title, with the line's title a link there
   expect_match(txt, "<details><summary>Show the files</summary>", fixed = TRUE)
   expect_match(txt, "## More detail", fixed = TRUE)
-  expect_match(txt, "<details><summary>Size</summary>", fixed = TRUE)
+  expect_match(txt, '<details id="detail-2"><summary>Size</summary>', fixed = TRUE)
+  expect_match(txt, "::: {.t}\n[Size](#detail-2)\n:::", fixed = TRUE)
+  # a line without details has no link
+  expect_match(txt, "::: {.t}\nORCIDs\n:::", fixed = TRUE)
   # fenced divs are balanced
   opens <- lengths(regmatches(txt, gregexpr("(?m)^::: \\{", txt, perl = TRUE)))
   closes <- lengths(regmatches(txt, gregexpr("(?m)^:::$", txt, perl = TRUE)))
@@ -104,6 +107,17 @@ test_that(".report_checklist_qmd", {
   mo2 <- checklist_mo("other", "Other", "green", summary_text = "Fine.")
   txt <- .report_checklist_qmd(list(my_check = mo, other = mo2), paper)
   expect_match(txt, "<h1>MetaCheck Report</h1>", fixed = TRUE)
+
+  # the DOI of the paper is named; a paper whose info table has no rows
+  # stopped the report ("missing value where TRUE/FALSE needed") (R-5)
+  with_doi <- paper
+  with_doi$info$doi <- "10.1234/abc"
+  expect_match(.report_checklist_qmd(list(my_check = mo), with_doi),
+               "DOI 10.1234/abc", fixed = TRUE)
+  no_info <- paper
+  no_info$info <- no_info$info[0, , drop = FALSE]
+  expect_no_error(txt <- .report_checklist_qmd(list(my_check = mo), no_info))
+  expect_false(grepl("· DOI", txt, fixed = TRUE))
   report_type("full")
 })
 
@@ -135,10 +149,26 @@ test_that(".report_checklist_qmd: the file tree once, after the module sections"
   report_type("full")
 })
 
-test_that("collapse_section folds in a checklist report", {
+test_that("collapse_section folds in a checklist report at render time (D132)", {
+  report_type("full")
+  raw <- collapse_section(c("One.", "Two."), "How It Works")
   report_type("checklist")
-  obs <- collapse_section(c("One.", "Two."), "How It Works")
-  expect_equal(obs, "<details><summary>How It Works</summary>\n\nOne.\n\nTwo.\n\n</details>\n")
+  expect_identical(collapse_section(c("One.", "Two."), "How It Works"), raw)
+  expect_equal(
+    metacheck:::.report_fold_markdown(raw),
+    "<details><summary>How It Works</summary>\n\nOne.\n\nTwo.\n\n</details>\n"
+  )
+  # A module run under "full" still renders folded <details> and stacked tabs
+  # when passed to .report_checklist_qmd().
+  mo <- checklist_mo(
+    "demo", "Demo", "yellow",
+    summary_text = "Summary.",
+    report = paste(raw, "::: {.panel-tabset}\n\n## a.csv\n\nBody.\n\n:::", sep = "\n\n")
+  )
+  txt <- .report_checklist_qmd(list(demo = mo), test_paper())
+  expect_match(txt, "<details><summary>How It Works</summary>", fixed = TRUE)
+  expect_false(grepl("panel-tabset", txt, fixed = TRUE))
+  expect_match(txt, "##### a.csv", fixed = TRUE)
   report_type("full")
 })
 

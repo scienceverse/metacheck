@@ -15,20 +15,29 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param db the miscitation database (data frame with doi, reftext, and warning columns)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-ref_miscitation <- function(paper, db = readRDS(system.file("databases/miscite.Rds", package = "metacheck"))) {
+ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
-  # consolidate bib tables and filter to relevant DOI
+  # consolidate bib tables (including bib_match DOIs via ref_table()) and filter
   # DOIs compared in lower case (U157), and a missing DOI matches nothing:
   # an NA DOI in the database matched every reference without a DOI (U117)
-  bibs <- paper_table(paper, "bib", c("paper_id", "bib_id", "doi"))
-  bibs <- bibs[!is.na(bibs$doi) & nzchar(bibs$doi), , drop = FALSE]
-  bibs$.doi_key <- tolower(bibs$doi)
-  db_keyed <- db[!is.na(db$doi) & nzchar(db$doi), , drop = FALSE]
-  db_keyed$.doi_key <- tolower(db_keyed$doi)
+  bibs <- ref_table(paper)
+  bibs <- bibs[, intersect(c("paper_id", "bib_id", "doi"), names(bibs)), drop = FALSE]
+  bibs <- unique(bibs)
+  bibs_doi <- as.character(bibs$doi)
+  # the number of references, and of those with a DOI, for the report
+  n_refs <- nrow(unique(bibs[, c("paper_id", "bib_id")]))
+  bibs <- bibs[!is.na(bibs_doi) & nzchar(bibs_doi), , drop = FALSE]
+  checked_text <- .ref_checked_text(nrow(unique(bibs[, c("paper_id", "bib_id")])), n_refs)
+  bibs$.doi_key <- tolower(as.character(bibs$doi))
+  # Coerce factor/categorical doi columns to character before nzchar() (U253)
+  db_doi <- as.character(db$doi)
+  db_keyed <- db[!is.na(db_doi) & nzchar(db_doi), , drop = FALSE]
+  db_keyed$.doi_key <- tolower(as.character(db_keyed$doi))
   db_keyed$doi <- NULL
   bibs <- dplyr::inner_join(bibs, db_keyed, by = ".doi_key") |>
     unique()
@@ -65,8 +74,10 @@ ref_miscitation <- function(paper, db = readRDS(system.file("databases/miscite.R
   # summary output for paperlists ----
   # one bib_id per paper and DOI: two references with the same DOI made list
   # columns with a warning (U117)
+  # (sort()[1] is the lowest bib_id; min() gave the warning "no non-missing
+  # arguments to min" for every paper that cites none of the listed papers)
   summary_table <- table |>
-    dplyr::summarise(bib_id = min(bib_id), .by = c(paper_id, doi)) |>
+    dplyr::summarise(bib_id = sort(bib_id)[1], .by = c(paper_id, doi)) |>
     tidyr::pivot_wider(
       names_from = doi, values_from = bib_id,
       names_prefix = "miscite_"
@@ -83,7 +94,7 @@ ref_miscitation <- function(paper, db = readRDS(system.file("databases/miscite.R
   # report text for each possible traffic light ----
   if (nrow(table) == 0) {
     summary_text <- "We detected no miscited papers"
-    report <- summary_text
+    report <- paste(checked_text, summary_text)
   } else {
     to_warn <- xrefs[, c("doi", "warning", "reftext")] |>
       unique()
@@ -113,6 +124,7 @@ ref_miscitation <- function(paper, db = readRDS(system.file("databases/miscite.R
         paste(">", instances, collapse = "\n\n")
       )
     }
+    report <- c(checked_text, report)
   }
 
   # return a list ----

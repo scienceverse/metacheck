@@ -290,7 +290,7 @@ doi_lookup <- function(doi) {
     } else NA_real_
 
     info <- list(
-      doi        = .json_chr(bd[["DOI"]]),
+      doi        = .json_chr(bd[["DOI"]] %||% bd[["doi"]]),
       type       = .json_chr(bd[["type"]]),
       title      = .json_chr(bd[["title"]]),
       container  = .json_chr(bd[["container-title"]]),

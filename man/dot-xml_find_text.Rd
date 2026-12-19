@@ -4,7 +4,7 @@
 \alias{.xml_find_text}
 \title{Find and return text from XML by xpath}
 \usage{
-.xml_find_text(xml, xpath, join = NULL)
+.xml_find_text(xml, xpath, join = NULL, ns = .xml_no_ns)
 }
 \arguments{
 \item{xml}{the xml document, node, or nodeset}
@@ -12,6 +12,10 @@
 \item{xpath}{a string containing an xpath expression}
 
 \item{join}{optional string to join vectors}
+
+\item{ns}{the namespaces the xpath's prefixes refer to; the default is an
+empty list, which is fast and right for paths without a prefix. A path
+with a prefix ("//common:path") needs \code{xml2::xml_ns(xml)}}
 }
 \value{
 text

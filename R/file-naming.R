@@ -134,44 +134,42 @@
   "case-clash"           = "bad"
 )
 
-# Check ONE filename (basename only, no directory) against the naming-
+# Check every file name (basename only, no directory) against the naming-
 # convention rules that apply to a single file in isolation (i.e. everything
 # except zero-padded numbering, which needs the sibling files in its family —
-# see .file_naming_check_padding()). Returns a data.frame of violations (0
-# rows when clean), one row per rule broken: `rule`, `detail`.
-.file_naming_check_one <- function(file_name, data_type = NA_character_) {
+# see .file_naming_check_padding()). All names are checked at once: one data
+# frame per file took 17 seconds for 20,000 files. Returns a data.frame of
+# violations (0 rows when clean), one row per file and rule broken, the files
+# in the order given and each file's rules in the order below: `file_name`,
+# `rule`, `detail`.
+.file_naming_check_names <- function(file_name) {
   base <- basename(file_name)
-  stem <- tools::file_path_sans_ext(base)
-  issues <- list()
-
-  add <- function(rule, detail) {
-    issues[[length(issues) + 1L]] <<- data.frame(
-      rule = rule, detail = detail, stringsAsFactors = FALSE)
-  }
-
-  # Spaces: never allowed in file/folder names.
-  if (grepl(" ", base, fixed = TRUE))
-    add("spaces", "contains a space")
-
-  # Special characters: only letters, digits, underscore, dash, and the
-  # extension's leading dot are allowed. Spaces are EXCLUDED from this class
-  # (not `[^A-Za-z0-9._ -]`) even though they aren't in the allowed set,
-  # because a bare space is already fully reported by its own "spaces" rule
-  # above — including it here too would report the same single problem
-  # twice under two different rule names. Diacritics are similarly covered by
-  # their own dedicated rule below, but those bytes ALSO fall outside
-  # A-Za-z0-9._-, so an accented filename correctly gets both "special-
-  # characters" and "diacritics" (they are genuinely two different kinds of
-  # character, unlike a space, which is only ever one thing).
-  if (grepl("[^A-Za-z0-9._ -]", base))
-    add("special-characters", "contains a character other than letters, digits, underscore, or dash")
-
-  # Non-ASCII / diacritics.
-  if (grepl("[^\x01-\x7F]", base))
-    add("diacritics", "contains non-ASCII characters (e.g. accented letters)")
-
-  if (length(issues)) do.call(rbind, issues) else
-    data.frame(rule = character(0), detail = character(0), stringsAsFactors = FALSE)
+  rules <- list(
+    # Spaces: never allowed in file/folder names.
+    "spaces" = list(grepl(" ", base, fixed = TRUE), "contains a space"),
+    # Special characters: only letters, digits, underscore, dash, and the
+    # extension's leading dot are allowed. Spaces are EXCLUDED from this class
+    # (not `[^A-Za-z0-9._ -]`) even though they aren't in the allowed set,
+    # because a bare space is already fully reported by its own "spaces" rule
+    # above — including it here too would report the same single problem
+    # twice under two different rule names. Diacritics are similarly covered by
+    # their own dedicated rule below, but those bytes ALSO fall outside
+    # A-Za-z0-9._-, so an accented filename correctly gets both "special-
+    # characters" and "diacritics" (they are genuinely two different kinds of
+    # character, unlike a space, which is only ever one thing).
+    "special-characters" = list(
+      grepl("[^A-Za-z0-9._ -]", base),
+      "contains a character other than letters, digits, underscore, or dash"),
+    # Non-ASCII / diacritics.
+    "diacritics" = list(grepl("[^\x01-\x7F]", base),
+                        "contains non-ASCII characters (e.g. accented letters)"))
+  hit <- do.call(cbind, lapply(rules, `[[`, 1))
+  # rules in rows, so which() goes through the files in order, and through
+  # each file's rules in order
+  at <- which(t(hit), arr.ind = TRUE)
+  detail <- vapply(rules, `[[`, character(1), 2)
+  data.frame(file_name = file_name[at[, 2]], rule = names(rules)[at[, 1]],
+             detail = unname(detail[at[, 1]]))
 }
 
 # Zero-padded numbering: within a family of files sharing the same stem prefix
@@ -180,11 +178,14 @@
 # family's largest number needs, so lexicographic sort matches numeric sort.
 # Returns a data.frame (file_name, rule, detail) for members that break this,
 # or 0 rows when every family already sorts correctly (including families of
-# size 1, which have nothing to be inconsistent with).
-.file_naming_check_padding <- function(file_names) {
-  if (!length(file_names)) return(data.frame(
-    file_name = character(0), rule = character(0), detail = character(0),
-    stringsAsFactors = FALSE))
+# size 1, which have nothing to be inconsistent with). `folder` is the
+# repository and folder each file is in: only files of one folder are compared
+# ("fig1.png" in one repository was marked because another repository held
+# "fig10.png"). NULL: all files are compared, as in one folder.
+.file_naming_check_padding <- function(file_names, folder = NULL) {
+  none <- data.frame(file_name = character(0), rule = character(0), detail = character(0))
+  if (!length(file_names)) return(none)
+  if (is.null(folder)) folder <- rep("", length(file_names))
 
   base <- basename(file_names)
   # Split each name into (prefix, number, suffix) around its LAST run of
@@ -192,35 +193,28 @@
   m <- regexec("^(.*?)([0-9]+)([^0-9]*)$", base)
   parts <- regmatches(base, m)
   has_num <- lengths(parts) == 4L
+  if (!any(has_num)) return(none)
 
-  out <- list()
-  if (any(has_num)) {
-    prefix <- vapply(parts[has_num], `[[`, character(1), 2)
-    numstr <- vapply(parts[has_num], `[[`, character(1), 3)
-    suffix <- vapply(parts[has_num], `[[`, character(1), 4)
-    family_key <- paste(prefix, suffix, sep = "\r")
-    idx <- which(has_num)
-
-    for (key in unique(family_key)) {
-      members <- idx[family_key == key]
-      if (length(members) < 2L) next   # nothing to be inconsistent with
-      widths <- nchar(numstr[family_key == key])
-      target <- max(widths)
-      bad <- members[widths < target]
-      if (length(bad)) {
-        out[[length(out) + 1L]] <- data.frame(
-          file_name = file_names[bad],
-          rule = "zero-padding",
-          detail = sprintf(
-            "numbered inconsistently with sibling files (pad to %d digit%s so names sort in numeric order)",
-            target, if (target == 1) "" else "s"),
-          stringsAsFactors = FALSE)
-      }
-    }
-  }
-  if (length(out)) do.call(rbind, out) else data.frame(
-    file_name = character(0), rule = character(0), detail = character(0),
-    stringsAsFactors = FALSE)
+  prefix <- vapply(parts[has_num], `[[`, character(1), 2)
+  numstr <- vapply(parts[has_num], `[[`, character(1), 3)
+  suffix <- vapply(parts[has_num], `[[`, character(1), 4)
+  family_key <- paste(folder[has_num], prefix, suffix, sep = "\r")
+  family <- factor(family_key, levels = unique(family_key))
+  # every family at once: the width its largest number needs, and its size
+  # (a family of one has nothing to be inconsistent with)
+  width <- nchar(numstr)
+  target <- stats::ave(width, family, FUN = max)
+  size <- stats::ave(width, family, FUN = length)
+  bad <- which(size >= 2L & width < target)
+  if (!length(bad)) return(none)
+  # family by family, in the order the families first occur
+  bad <- bad[order(as.integer(family)[bad])]
+  data.frame(
+    file_name = file_names[which(has_num)[bad]],
+    rule = "zero-padding",
+    detail = sprintf(
+      "numbered inconsistently with sibling files (pad to %d digit%s so names sort in numeric order)",
+      target[bad], ifelse(target[bad] == 1, "", "s")))
 }
 
 # Path-length budgets: the four thresholds from the FAIR data/code guide —
@@ -300,8 +294,9 @@
 #' @param data_type not used any more: it was only used for a rule that made
 #'   a file of an unknown type a naming problem, which was removed (#648)
 #' @param repo optional repository of each file: paths that differ only in
-#'   capital letters are looked for within each repository (default: all files
-#'   are one repository)
+#'   capital letters are looked for within each repository, and numbering is
+#'   compared within each folder of each repository (default: all files are
+#'   one repository)
 #'
 #' @returns a data.frame with one row per naming violation: `file_name`,
 #'   `rule`, `severity` (`"bad"` or `"suggestion"` — see Details), `detail`.
@@ -346,23 +341,13 @@ check_file_naming <- function(file_name, file_path = file_name,
 
   # a file without a name (a platform listing can have one) has nothing to
   # check; it stopped the module ("missing value where TRUE/FALSE needed", U122)
-  per_file <- lapply(which(!is.na(file_name)), function(i) {
-    df <- .file_naming_check_one(file_name[[i]], data_type[[i]])
-    # Add file_name even when 0 rows, so rbind()-ing an all-clean batch still
-    # produces a data.frame with a file_name column to select below (a bare
-    # 0-row rule/detail frame, with no file_name column at all, otherwise made
-    # the later `per_file[, c("file_name", ...)]` error with "undefined
-    # columns selected" whenever every checked file was clean).
-    df$file_name <- if (nrow(df)) file_name[[i]] else character(0)
-    df
-  })
-  per_file <- do.call(rbind, per_file)
-  if (is.null(per_file)) per_file <- data.frame(
-    file_name = character(0), rule = character(0), detail = character(0),
-    stringsAsFactors = FALSE)
-  per_file <- per_file[, c("file_name", "rule", "detail")]
+  per_file <- .file_naming_check_names(file_name[!is.na(file_name)])
 
-  padding <- .file_naming_check_padding(file_name[!is.na(file_name)])
+  # sibling files are the files of one folder of one repository
+  folder <- paste(if (is.null(repo)) "" else rep_len(as.character(repo), n),
+                  dirname(gsub("\\\\", "/", file_path)), sep = "\r")
+  padding <- .file_naming_check_padding(file_name[!is.na(file_name)],
+                                        folder[!is.na(file_name)])
   length_issues <- .file_naming_check_length(file_path[!is.na(file_path)])
   case_issues <- .file_naming_check_case(file_path, repo)
 

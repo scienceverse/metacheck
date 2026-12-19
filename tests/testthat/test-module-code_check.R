@@ -206,6 +206,33 @@ test_that("code_check local_path finds code files", {
                     "stata_latin1.do", "stata_utf16.do") %in% mo$table$file_name))
 })
 
+test_that("code_check finds the code in a zip given as local_path, or in a local folder (#757)", {
+  # data_check unpacked such a zip, but code_check did not look inside it
+  # and reported no code
+  d <- withr::local_tempdir()
+  src <- file.path(d, "src")
+  dir.create(file.path(src, "Code"), recursive = TRUE)
+  dir.create(file.path(src, "Data"))
+  writeLines(c("# read the data", "x <- read.csv('Data/d.csv')"), file.path(src, "Code", "analysis.R"))
+  writeLines(c("a,b", "1,2"), file.path(src, "Data", "d.csv"))
+  z <- file.path(d, "box.zip")
+  withr::with_dir(src, utils::zip(z, c("Code/analysis.R", "Data/d.csv"), flags = "-q"))
+  skip_if_not(file.exists(z), "zip utility unavailable")
+
+  mo <- module_run(test_paper(), "code_check", local_path = z, local_only = TRUE)
+  expect_equal(mo$summary_table$code_n, 1)
+  expect_equal(mo$table$file_name, "analysis.R")
+  expect_equal(mo$table$file_path, "box.zip/Code/analysis.R")
+  expect_equal(mo$table$language, "R")
+
+  folder <- file.path(d, "folder")
+  dir.create(folder)
+  file.copy(z, folder)
+  mo <- module_run(test_paper(), "code_check", local_path = folder, local_only = TRUE)
+  expect_equal(mo$summary_table$code_n, 1)
+  expect_equal(mo$table$file_name, "analysis.R")
+})
+
 test_that("code_check local_path names the files in its report table", {
   # A local file has no web address; its name was turned into a link to that
   # missing address, which left the File Name column empty (NA).
@@ -335,6 +362,18 @@ test_that("code_check detects a renv.lock and its R version + locked packages", 
   expect_match(report_txt, "renv.lock", fixed = TRUE)
   expect_match(report_txt, "4.3.1", fixed = TRUE)
   expect_match(report_txt, "dplyr", fixed = TRUE)
+})
+
+test_that("code_check counts packages and the pinned environment of a folder checked without a paper (K-1)", {
+  tmp <- withr::local_tempdir()
+  writeLines(c("library(dplyr)", "library(lme4)", "x <- 1"), file.path(tmp, "analysis.R"))
+  writeLines('{"R": {"Version": "4.3.1"}, "Packages": {"dplyr": {"Package": "dplyr", "Version": "1.1.4", "Source": "Repository"}}}',
+             file.path(tmp, "renv.lock"))
+
+  # without a paper the paper_id is NA, and split() dropped the NA group
+  mo <- module_run(NULL, "code_check", local_path = tmp, local_only = TRUE)
+  expect_equal(mo$summary_table$code_packages_n, 2L)
+  expect_true(mo$summary_table$code_version_pinned)
 })
 
 test_that("code_check detects a sessionInfo.txt dump by filename + content", {

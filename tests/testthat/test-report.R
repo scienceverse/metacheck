@@ -32,6 +32,13 @@ test_that("errors", {
   expect_no_error(rep <- report(paper, modules, output_file, ok_output_format))
   save_path <- attr(rep, "save_path")
   expect_equal(save_path, output_file)
+
+  # checking the path leaves an existing file as it was (R-2)
+  kept <- withr::local_tempfile(fileext = ".html")
+  writeLines("an older report", kept)
+  expect_error(report(bad_paper, modules, kept, "html"),
+               "The paper argument must be a paper object")
+  expect_equal(readLines(kept), "an older report")
 })
 
 test_that("rendering error", {
@@ -40,7 +47,10 @@ test_that("rendering error", {
   modules <- test_path("modules", "bad-report.R")
   output_format <- "html"
 
-  # qmd fails to render
+  # qmd fails to render: the R code in bad-report's text is not run any more
+  # (#854), so the renderer itself fails here
+  local_mocked_bindings(quarto_render = function(...) stop("rendering failed"),
+                        .package = "quarto")
   output_file <- withr::local_tempfile(fileext = paste0(".", output_format))
   expect_warning(rep <- report(paper, modules, output_file, output_format),
                  "There was an error rendering your report")
@@ -48,6 +58,8 @@ test_that("rendering error", {
   exp <- sub("html$", "qmd", output_file)
   save_path <- attr(rep, "save_path")
   expect_equal(save_path, exp)
+  # no file is left at the place of the report that was not made (R-2)
+  expect_false(file.exists(output_file))
   # browseURL(report_file)
 })
 
@@ -212,9 +224,57 @@ test_that("report_repository passes report_type through to the generated report"
                     modules = "repo_check")
 
   qmd_txt <- paste(readLines(output_file), collapse = "\n")
-  # report_qmd()'s own setup chunk records which mode generated the text --
-  # see its own comment for why the subprocess needs this spelled out.
-  expect_match(qmd_txt, 'report_type\\("simple"\\)')
+  # Simple mode uses the static template + static HTML tables with zero R chunks
+  # and zero <script> tags (D75).
+  expect_match(qmd_txt, "dt-static", fixed = TRUE)
+  expect_false(grepl("```{r", qmd_txt, fixed = TRUE))
+  expect_false(grepl("<script", qmd_txt, fixed = TRUE))
+})
+
+test_that("report_qmd emits standalone HTML tables with zero R chunks across all report types (D75)", {
+  prev <- report_type()
+  on.exit(report_type(prev), add = TRUE)
+
+  tbl <- data.frame(Item = paste("row", 1:5), Value = 1:5, stringsAsFactors = FALSE)
+  mo <- list(
+    module = "demo_tbl",
+    title = "Demo Table",
+    section = "results",
+    traffic_light = "yellow",
+    summary_text = "Found 5 items.",
+    report = c("Short intro.", scroll_table(tbl, maxrows = 2))
+  )
+
+  # A module report containing a table always folds, even when short (D75)
+  report_type("full")
+  mr <- module_report(mo)
+  expect_match(mr, "<details><summary>View detailed feedback</summary>", fixed = TRUE)
+
+  # Full interactive report: zero R chunks, keeps interactive datatables + 1 script block
+  full_qmd <- report_qmd(list(mo), test_paper())
+  expect_false(grepl("```{r", full_qmd, fixed = TRUE))
+  expect_match(full_qmd, 'class="datatables"', fixed = TRUE)
+  expect_match(full_qmd, 'data-page-length="2"', fixed = TRUE)
+  expect_match(full_qmd, "<script>", fixed = TRUE)
+
+  # Static modes: zero R chunks, zero <script>, tables converted to dt-static
+  for (rt in c("simple", "simple_brief", "checklist")) {
+    report_type(rt)
+    qmd <- report_qmd(list(mo), test_paper())
+    expect_false(grepl("```{r", qmd, fixed = TRUE))
+    expect_false(grepl("<script", qmd, fixed = TRUE))
+    if (rt != "simple_brief") {
+      expect_match(qmd, 'class="dt-static"', fixed = TRUE)
+      expect_false(grepl('class="datatables"', qmd, fixed = TRUE))
+      expect_equal(lengths(gregexpr("<div\\b", qmd)), lengths(gregexpr("</div>", qmd)))
+    }
+  }
+
+  # Brief interactive mode: zero R chunks and flagged bullets extracted from HTML table
+  report_type("brief")
+  brief_qmd <- report_qmd(list(mo), test_paper())
+  expect_false(grepl("```{r", brief_qmd, fixed = TRUE))
+  expect_match(brief_qmd, "row 1", fixed = TRUE)
 })
 
 test_that("render qmd", {
@@ -529,6 +589,25 @@ test_that("a paper without a title or DOI keeps the whole report header (#497)",
   }
 })
 
+test_that("a backslash or quotation mark in the title keeps the report header readable (R-4)", {
+  # only the quotation mark was escaped, so "\sigma" in a title gave a header
+  # that could not be read ("found unknown escape character") and the full
+  # and simple reports were not rendered
+  skip_if_not_installed("yaml")
+  llm_use(FALSE)
+  paper <- demopaper()
+  paper$info$title <- "Effects of \\sigma on \"x\""
+
+  for (type in c("full", "simple")) {
+    output_file <- withr::local_tempfile(fileext = ".qmd")
+    report(paper, "marginal", output_file, "qmd", report_type = type)
+    txt <- readLines(output_file, warn = FALSE)
+    header <- txt[2:(which(txt == "---")[[2]] - 1)]
+    expect_no_error(yaml <- yaml::yaml.load(paste(header, collapse = "\n")))
+    expect_equal(yaml$subtitle, paper$info$title)
+  }
+})
+
 test_that("the brief report keeps a green module that asks to be shown (#504)", {
   # reproducibility_check is green when the code ran, which is its main
   # result; the brief report dropped every green module, so a successful run
@@ -567,4 +646,38 @@ test_that("module_report credits every author, and scroll_table breaks lines in 
   rep <- module_report(module_run(demopaper(), "stat_p_exact"))
   expect_match(rep, "developed by Lisa DeBruine and Daniel Lakens", fixed = TRUE)
   expect_match(scroll_table(c("a\nb", "c")), "a<br>b", fixed = TRUE)
+})
+
+test_that("report pages run no R code quoted from the paper or its files (#854)", {
+  prev <- report_type()
+  withr::defer(report_type(prev))
+  marker <- gsub("\\", "/", withr::local_tempfile(), fixed = TRUE)
+  code <- sprintf("writeLines('ran', '%s')", marker)
+  paper <- test_paper()
+  paper$info$title <- sprintf("A title with `r %s`", code)
+  mo <- list(module = "quoted", title = "Quoted", traffic_light = "red",
+             summary_text = sprintf("Column `r %s` in the data", code),
+             report = paste0("````\n`r intercept` = c(NA, r_int)\n```{r}\n", code,
+                             "\n```\n````\n\n```{bash}\necho ran\n```"))
+  for (rt in c("full", "brief", "simple", "checklist")) {
+    report_type(rt)
+    qmd <- report_qmd(list(quoted = mo), paper)
+    # no R setup chunk, and knitr finds nothing to run
+    expect_false(grepl("include=FALSE", qmd, fixed = TRUE))
+    expect_false(grepl(knitr::all_patterns$md$chunk.begin, strsplit(qmd, "\n")[[1]], perl = TRUE) |> any())
+    expect_false(grepl(knitr::all_patterns$md$inline.code, qmd, perl = TRUE))
+    suppressWarnings(knitr::knit(text = qmd, quiet = TRUE, envir = new.env()))
+    expect_false(file.exists(marker))
+  }
+})
+
+test_that("a module's report text with broken R code renders as text (#854)", {
+  skip_if_quick()
+  skip_on_ci()
+  skip_on_cran()
+  skip_if_not_installed("quarto")
+  output_file <- withr::local_tempfile(fileext = ".html")
+  expect_no_warning(rep <- report(demopaper(), test_path("modules", "bad-report.R"), output_file, "html"))
+  txt <- paste(readLines(output_file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  expect_match(txt, "bad code", fixed = TRUE)
 })

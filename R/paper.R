@@ -37,26 +37,13 @@ paper <- function(id = NULL, ...) {
     id <- unname(tools::md5sum(tmp)) |> substr(1, 14)
   }
 
-  paper <- list(
-    paper_id = id
-  )
-  class(paper) <- c("scivrs_paper", "list")
-
-  schema <- .paper_schema()
-
-  for (tbl in setdiff(schema$required, "paper_id")) {
-    ref <- schema$properties[[tbl]]$`$ref` %||%
-      schema$properties[[tbl]]$items$`$ref`
-    def <- strsplit(ref, "/")[[1]][[3]]
-    cols <- schema$`$defs`[[def]]$properties |> names()
-
-    paper[[tbl]] <- data.frame()
-    for (col in cols) {
-      paper[[tbl]][[col]] <- character(0)
-    }
-  }
-
-  paper <- .paper_coerce(paper)
+  # an empty paper in the form every reader gives (bibr export schema 12.x):
+  # the same tables and columns as a paper read from a file
+  producer <- list(name = "metacheck",
+                   version = as.character(utils::packageVersion("metacheck")))
+  info <- .bibr12_info(list(), list(), "12.0", producer)
+  paper <- .bibr12_paper(id, info, list(),
+                         list(producer = producer, warnings = list()))
 
   invisible(paper)
 }
@@ -132,38 +119,26 @@ paperlist <- function(..., merge_duplicates = FALSE) {
 #' # to test a paper with a specific URL
 #' p <- test_paper("https://osf.io/abcde")
 test_paper <- function(text = LETTERS, url = character(0)) {
-  p <- paper()
+  empty <- paper()
+  text <- as.character(text)
+  url <- as.character(url)
 
-  p$text <- dplyr::tibble(
-    text_id = seq_along(text),
-    section_id = 0,
-    paragraph_id = 0,
-    text = as.character(text),
-    formatted = as.character(text)
+  # one section holding every text; ids count from 1, as in a paper read
+  # from a file
+  tables <- list(
+    text = list(text = text, text_id = seq_along(text),
+                paragraph_id = rep(1L, length(text)),
+                section_id = rep(1L, length(text)), formatted = text),
+    section = list(section_id = 1L, header = "Test", section_type = "unknown"),
+    url = list(url_id = seq_along(url), href = url, text_id = seq_along(url))
   )
 
-  p$section <- dplyr::tibble(
-    section_id = 0,
-    header = "Test",
-    parent_section_id = NA_integer_,
-    section_type = "unknown",
-    classification_score = 0
-  )
+  info <- empty$info
+  info$title <- "Test Paper"
+  info$file_hash <- empty$paper_id
+  info$input_format <- "test"
 
-  # Fill a row of the info table paper() already built from the schema, rather
-  # than replacing it with a narrower one. Overwriting dropped every column not
-  # set here -- including `doi`, which report_qmd() reads, so building a report
-  # from a test paper warned "Unknown or uninitialised column" on every run.
-  p$info[1, ] <- NA
-  p$info$title <- "Test Paper"
-  p$info$file_hash <- p$paper_id
-  p$info$input_format <- "test"
-
-  p$url <- dplyr::tibble(
-    href = url,
-    link_text = NA_character_,
-    text_id = seq_along(url)
-  )
+  p <- .bibr12_paper(empty$paper_id, info, tables, empty$extraction)
 
   return(p)
 }
@@ -539,26 +514,47 @@ demofile <- function(ext = c("json", "pdf", "docx", "doc", "xml", "qmd", "repo")
 #' biblio <- paper_table(paper, "bib")
 #' xrefs <- paper_table(paper, "xref")
 paper_table <- function(paper, table, cols = NULL) {
+  single_paper <- FALSE
   if (!.is_paper_list(paper)) {
     if (!.is_paper(paper)) stop("paper must be a paper or paperlist object.")
-    paper <- list(paper)
+    single_paper <- TRUE
   }
-  # An empty paper list has no tables to bind, so the result had no columns,
-  # or logical ones once text_search() added them: joins on paper_id and
-  # string functions on text stopped nearly every module (U79). An empty
-  # paper's tables are typed and have no rows.
-  if (length(paper) == 0) paper <- list(paper())
 
-  # add paper_id to tables
-  table_list <- lapply(paper, `[[`, table)
-  for (i in seq_along(paper)) {
-    x <- table_list[[i]]
+  # Fast path for a single paper: avoid dplyr::bind_rows() overhead when
+  # reading one paper's own table.
+  if (single_paper) {
+    x <- paper[[table]]
     if (is.data.frame(x)) {
-      table_list[[i]]$paper_id <- rep(paper[[i]]$paper_id, nrow(x))
+      x$paper_id <- rep(paper$paper_id, nrow(x))
+      merged_table <- x
+    } else if (is.null(x)) {
+      merged_table <- dplyr::tibble()
+    } else {
+      merged_table <- dplyr::bind_rows(list(x))
     }
+  } else {
+    # An empty paper list has no tables to bind, so the result had no columns,
+    # or logical ones once text_search() added them: joins on paper_id and
+    # string functions on text stopped nearly every module (U79). An empty
+    # paper's tables are typed and have no rows.
+    # (the info table of an empty paper has one row, which is left out: there
+    # is no paper)
+    no_papers <- length(paper) == 0
+    if (no_papers) paper <- list(paper())
+
+    # add paper_id to tables
+    table_list <- lapply(paper, `[[`, table)
+    for (i in seq_along(paper)) {
+      x <- table_list[[i]]
+      if (is.data.frame(x)) {
+        table_list[[i]]$paper_id <- rep(paper[[i]]$paper_id, nrow(x))
+      }
+    }
+
+    merged_table <- dplyr::bind_rows(table_list)
+    if (no_papers) merged_table <- merged_table[0, , drop = FALSE]
   }
 
-  merged_table <- dplyr::bind_rows(table_list)
   # the names of known sites broken by a line-end hyphen, joined (see
   # .known_host_unbroken())
   if (identical(table, "text") && "text" %in% names(merged_table))
@@ -573,12 +569,30 @@ paper_table <- function(paper, table, cols = NULL) {
 }
 
 
+# The links marked in a paper, for the functions that look for links to one
+# site (osf_links(), github_links(), ...): the url table with the address
+# first and without url_id, start and end. Those three differ between a
+# marked link and the same address found in the text, so a link that is both
+# was listed twice; and with url_id first, a function that reads the address
+# from the first column of the links it is given (dataverse_info(
+# dataverse_links(paper)), and the like) read the row number.
+.paper_links <- function(paper) {
+  paper_table(paper, "url", c("href", "link_text", "text_id"))
+}
+
 # The sites whose links the checks look for: repositories, registries and
 # DOIs. None of their names holds a hyphen.
 .known_hosts <- c("aspredicted.org", "github.com", "gitlab.com", "bitbucket.org", "osf.io",
                   "zenodo.org", "figshare.com", "datadryad.org", "researchbox.org",
                   "dataverse.org", "psycharchives.org", "clinicaltrials.gov", "openicpsr.org",
                   "codeocean.com", "huggingface.co", "kaggle.com", "doi.org")
+
+.known_host_patterns <- vapply(.known_hosts, function(h) {
+  name <- sub("\\..*$", "", h)
+  tld <- sub("^[^.]*", "", h)
+  letters_hy <- paste(strsplit(name, "")[[1]], collapse = "-?")
+  paste0("(?<![\\w-])", letters_hy, "\\Q", tld, "\\E(?![a-z])")
+}, character(1))
 
 # A known site's name broken by a line-end hyphen in the text of a PDF, joined:
 # "aspre-dicted.org/BUC_HUQ" becomes "aspredicted.org/BUC_HUQ", which
@@ -587,16 +601,16 @@ paper_table <- function(paper, table, cols = NULL) {
 # hyphen at a line end can be the word's own ("baby-names").
 .known_host_unbroken <- function(x) {
   if (!length(x)) return(x)
-  maybe <- !is.na(x) & grepl("-", x, fixed = TRUE) &
-    grepl("\\.(?:org|com|io|gov|co)", x, perl = TRUE, ignore.case = TRUE)
-  if (!any(maybe)) return(x)
-  for (h in .known_hosts) {
-    name <- sub("\\..*$", "", h)
-    tld <- sub("^[^.]*", "", h)
-    letters_hy <- paste(strsplit(name, "")[[1]], collapse = "-?")
-    pat <- paste0("(?<![\\w-])", letters_hy, "\\Q", tld, "\\E(?![a-z])")
-    hit <- maybe & grepl(pat, x, perl = TRUE, ignore.case = TRUE)
-    if (any(hit)) x[hit] <- gsub(pat, h, x[hit], perl = TRUE, ignore.case = TRUE)
+  # each test only on the texts that passed the one before, so the 17
+  # patterns are searched in the few texts that can hold a broken name
+  maybe <- which(!is.na(x) & grepl("-", x, fixed = TRUE))
+  if (!length(maybe)) return(x)
+  maybe <- maybe[grepl("\\.(?:org|com|io|gov|co)", x[maybe], perl = TRUE, ignore.case = TRUE)]
+  if (!length(maybe)) return(x)
+  for (i in seq_along(.known_hosts)) {
+    pat <- .known_host_patterns[[i]]
+    hit <- maybe[grepl(pat, x[maybe], perl = TRUE, ignore.case = TRUE)]
+    if (length(hit)) x[hit] <- gsub(pat, .known_hosts[[i]], x[hit], perl = TRUE, ignore.case = TRUE)
   }
   x
 }
@@ -621,6 +635,18 @@ paper_id <- function(paper) {
     return(unname(vapply(paper, \(p) as.character(p$paper_id), character(1))))
   }
   paper_table(paper, "info", "paper_id")$paper_id
+}
+
+# Scalar paper_id helper shared by repository/data/codebook/psychds/repro
+# modules: returns the first paper_id from `paper` or fallback data frames
+# carrying a `paper_id` column, else NA_character_.
+.first_paper_id <- function(paper, ...) {
+  id <- paper_id(paper)
+  for (df in list(...)) {
+    if (length(id) > 0L) break
+    if (!is.null(df) && "paper_id" %in% names(df)) id <- unique(df$paper_id)
+  }
+  if (length(id) == 0L) NA_character_ else id[[1L]]
 }
 
 # A module's summary table with one row per paper and the same value in every
@@ -669,6 +695,29 @@ paper_id <- function(paper) {
   nrow(paper_table(paper, "text")) == 0 && nrow(paper_table(paper, "bib")) == 0
 }
 
+# What kind of notice a paper is, when it is a notice about another article
+# and not an article itself: a correction (correction, corrigendum, erratum),
+# an addendum, a retraction or an expression of concern. From the article
+# type the publisher declares (`info$article_type`, in a paper read from a
+# publisher's XML). Such a notice reports no study, so a module that asks for
+# a funding or conflict-of-interest statement, or for shared data, should not
+# count their absence against it: in 400 Psychological Science papers, 15 of
+# the 24 papers without a conflict-of-interest statement were such notices.
+# Returns one value per paper, named by paper id: the kind, in words ("a
+# correction notice"), or NA for an article or a paper without a declared type.
+.paper_notice <- function(paper) {
+  ids <- paper_id(paper)
+  out <- stats::setNames(rep(NA_character_, length(ids)), ids)
+  info <- tryCatch(paper_table(paper, "info"), error = function(e) NULL)
+  if (!is.data.frame(info) || !all(c("paper_id", "article_type") %in% names(info))) return(out)
+  type <- tolower(as.character(info$article_type[match(ids, info$paper_id)]))
+  out[grepl("^(correction|corrigend|errat)", type)] <- "a correction notice"
+  out[grepl("^addend", type)] <- "an addendum"
+  out[grepl("^(partial-)?retraction", type)] <- "a retraction notice"
+  out[grepl("^expression-of-concern", type)] <- "an expression of concern"
+  out
+}
+
 # The result of a text or reference module for an empty input (see
 # .paper_is_empty()).
 .empty_input_result <- function(paper) {
@@ -690,27 +739,59 @@ paper_id <- function(paper) {
 #' paper <- demopaper()
 #' biblio <- ref_table(paper)
 ref_table <- function(paper) {
-  bib_id <- text <- NULL
-  cols <- c("paper_id", "bib_id", "doi")
-  bib_orig <- paper_table(paper, "bib", cols)
-  bib_match <- paper_table(paper, "bib_match", cols)
-  if (nrow(bib_match) == 0) {
-    bib <- bib_orig
-  } else {
-    bib <- dplyr::anti_join(bib_orig, bib_match,
-                            by = c("paper_id", "bib_id")) |>
-      dplyr::bind_rows(bib_match) |>
-      dplyr::arrange(paper_id, bib_id)
-  }
+  .session_memo("ref_table", paper, function() {
+    bib_id <- text <- NULL
+    bib_full <- paper_table(paper, "bib", c("paper_id", "bib_id", "doi", "text_id"))
+    # a paper whose reference list could not be read has a bib table without
+    # rows or columns, and every reference module stopped at the join below
+    # (27 of 5,063 papers in nine psychology corpora)
+    if (nrow(bib_full) == 0) {
+      return(dplyr::tibble(paper_id = character(0), bib_id = integer(0),
+                           doi = character(0), text = character(0)))
+    }
+    cols <- intersect(c("paper_id", "bib_id", "doi"), names(bib_full))
+    bib_orig <- bib_full[, cols, drop = FALSE]
+    bib_match <- paper_table(paper, "bib_match", c("paper_id", "bib_id", "doi"))
+    if (nrow(bib_match) == 0) {
+      bib <- bib_orig
+    } else {
+      bib <- dplyr::anti_join(bib_orig, bib_match,
+                              by = c("paper_id", "bib_id")) |>
+        dplyr::bind_rows(bib_match) |>
+        dplyr::arrange(paper_id, bib_id)
+    }
 
-  ref_text <- dplyr::inner_join(
-    paper_table(paper, "bib"),
-    paper_table(paper, "text"),
-    by = c("paper_id", "text_id")
-  ) |>
-    dplyr::select(paper_id, bib_id, text)
+    # Only pull text rows whose text_id appears in bib (skips binding/regexing
+    # all body sentences when only reference rows are needed).
+    if ("text_id" %in% names(bib_full)) {
+      if (.is_paper(paper) && is.data.frame(paper$text) &&
+          "text_id" %in% names(paper$text)) {
+        tx <- paper$text
+        keep_tx <- tx$text_id %in% bib_full$text_id
+        tx_sub <- tx[keep_tx, intersect(c("text_id", "text"), names(tx)), drop = FALSE]
+        tx_sub$paper_id <- rep(paper$paper_id, nrow(tx_sub))
+        if ("text" %in% names(tx_sub)) tx_sub$text <- .known_host_unbroken(tx_sub$text)
+        txt_tbl <- dplyr::as_tibble(tx_sub)
+      } else {
+        txt_tbl <- paper_table(paper, "text", c("paper_id", "text_id", "text"))
+      }
+      ref_text <- dplyr::inner_join(
+        bib_full[, intersect(c("paper_id", "bib_id", "text_id"), names(bib_full)), drop = FALSE],
+        txt_tbl,
+        by = c("paper_id", "text_id")
+      ) |>
+        dplyr::select(paper_id, bib_id, text)
+    } else {
+      ref_text <- dplyr::inner_join(
+        paper_table(paper, "bib"),
+        paper_table(paper, "text"),
+        by = c("paper_id", "text_id")
+      ) |>
+        dplyr::select(paper_id, bib_id, text)
+    }
 
-  dplyr::inner_join(bib, ref_text, by = c("paper_id", "bib_id"))
+    dplyr::inner_join(bib, ref_text, by = c("paper_id", "bib_id"))
+  })
 }
 
 
@@ -723,11 +804,10 @@ ref_table <- function(paper) {
 #' @param save_path the directory to save the JSON file in; there is no default, because CRAN does not allow writing into the
 #'   working directory unless you ask for it
 #' @param schema_version NULL (the default) saves the paper object as is;
-#'   "12.0" saves a bibr export schema 12.0 file, for a paper read from a bibr
-#'   12.0 export or converted with `grobid_to_bibr(schema_version = "12.0")`.
-#'   The file keeps the paper's extraction block (a bibr export keeps bibr as
-#'   its producer and the time bibr extracted it) and names metacheck as the
-#'   converter.
+#'   "12.0" saves a bibr export schema 12.0 (or 12.6 for publisher XML) file;
+#'   "13.0" saves a bibr export schema 13.0 file. The file keeps the paper's
+#'   extraction block (a bibr export keeps bibr as its producer and the time
+#'   bibr extracted it) and names metacheck as the converter.
 #'
 #' @returns the path to the JSON file
 #' @export
@@ -739,8 +819,8 @@ ref_table <- function(paper) {
 #' read(json)$info$title
 paper_write <- function(paper, file_name = NULL, save_path,
                         schema_version = NULL) {
-  if (!is.null(schema_version) && !identical(schema_version, "12.0")) {
-    stop("schema_version must be NULL or \"12.0\"", call. = FALSE)
+  if (!is.null(schema_version) && !schema_version %in% c("12.0", "13.0")) {
+    stop("schema_version must be NULL, \"12.0\", or \"13.0\"", call. = FALSE)
   }
 
   # made before its full path is asked for, which warned for a new folder
@@ -768,7 +848,7 @@ paper_write <- function(paper, file_name = NULL, save_path,
     # digits = NA writes 15 significant digits, so rewriting a bibr export
     # changed values such as 0.9411764705882353 (U22); those are written with
     # the digits they need
-    jsonlite::write_json(.json_exact_doubles(.paper_to_bibr12(paper)), json_path,
+    jsonlite::write_json(.json_exact_doubles(.paper_to_bibr12(paper, schema_version)), json_path,
                          na = "null",
                          null = "null",
                          auto_unbox = TRUE,

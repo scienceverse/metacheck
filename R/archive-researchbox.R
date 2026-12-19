@@ -40,7 +40,7 @@
 rbox_links <- function(paper) {
   href <- text <- NULL
 
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl("researchbox\\.org", href, ignore.case = TRUE))
 
   # a peer-review link's passcode is part of the link: without it a box that
@@ -368,6 +368,17 @@ rbox_token <- function(token = NULL) {
   list(ok = FALSE, error = error, body = body)
 }
 
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.rbox_info_cols <- c(
+  files = "list", box_id = "character", reference = "character",
+  RB_target = "character", RB_license = "character", RB_public = "character",
+  RB_authors = "character", RB_abstract = "character", title = "character",
+  RB_title = "character", RB_status = "character",
+  RB_paper_doi = "character", RB_zenodo_doi = "character",
+  RB_paper_authors = "character", RB_license_url = "character",
+  RB_last_modified = "character")
+
 #' Retrieve info from ResearchBox by URL
 #'
 #' With an API key set (see [rbox_token()]), each box costs two API requests:
@@ -378,7 +389,7 @@ rbox_token <- function(token = NULL) {
 #' `RB_license` is the licence's SPDX identifier (such as `"CC-BY-4.0"`) and
 #' `RB_public` the date the box became public (`"2023-06-09"`), from either
 #' route. The web page does not give the title, status, DOIs, licence link or
-#' date of the last change (`RB_title`, `RB_status`, `RB_paper_doi`,
+#' date of the last change (`title`, `RB_status`, `RB_paper_doi`,
 #' `RB_zenodo_doi`, `RB_paper_authors`, `RB_license_url`, `RB_last_modified`),
 #' so these are `NA` when the page was read. The `files` column holds a table
 #' of the box's files; from the API it also has each file's section, type,
@@ -391,7 +402,12 @@ rbox_token <- function(token = NULL) {
 #'   looked up (see [repo_info_cache_clear()]) instead of asking ResearchBox
 #'   again. Off by default.
 #'
-#' @returns a data frame of information
+#' @returns a data frame of information; the column `error` gives the
+#'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
+#'   functions; `RB_title` holds the same values, is kept for now and will be
+#'   removed
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -412,74 +428,16 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  # handle list of links
-  if (is.data.frame(rb_url)) {
-    table <- rb_url
-    id_col_name <- colnames(table[id_col])
-    raw_urls <- table[[id_col]]
-  } else {
-    id_col_name <- "rb_url"
-    raw_urls <- unique(rb_url) |> stats::na.omit()
-    table <- data.frame(rb_url = raw_urls)
-  }
-
-  # remove blank, missing, duplicate, or invalid IDs
-  ids <- data.frame(
-    rb_url = raw_urls
-  )
-  ids <- ids[!is.na(ids$rb_url), , drop = FALSE] |> unique()
-  valid_ids <- unique(ids$rb_url)
-
-  if (length(valid_ids) == 0) {
-    ("No valid ResearchBox links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(table)
-  }
-
-  # iterate over valid IDs
-  paste0(
-    "Starting ResearchBox retrieval for ",
-    length(valid_ids), " file",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  # Every box is looked up, as in zenodo_info(): this loop used to stop at the
-  # first box that failed, leaving every later box without information.
-  id_info <- vector("list", length(valid_ids))
-  for (i in seq_along(valid_ids)) {
-    u <- valid_ids[[i]]
-    rb_id <- .rbox_id(u)
-    cached <- if (isTRUE(cache) && !is.na(rb_id)) .repo_info_cache_get("researchbox", rb_id) else NULL
-    if (!is.null(cached)) {
-      # cached by box id, so a different link to the same box gets its own url
-      cached$rb_url <- u
-      id_info[[i]] <- cached
-    } else {
-      id_info[[i]] <- .rbox_info(u, pb = pb)
-      if (isTRUE(cache) && !is.na(rb_id) && .repo_info_ok(id_info[[i]]))
-        .repo_info_cache_put("researchbox", rb_id, id_info[[i]])
-    }
-  }
-
-  info <- id_info |>
-    do.call(dplyr::bind_rows, args = _) |>
-    dplyr::left_join(ids, by = "rb_url")
-
-  # reduplicate and add original table info
-  by <- stats::setNames("rb_url", id_col_name)
-  data <- dplyr::left_join(table, info,
-    by = by,
-    suffix = c("", ".rb")
-  )
-
-  paste0("...ResearchBox retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  # a box is stored under its number, so that every form of its link finds
+  # it; a link without a number is not stored
+  .repo_info_table(
+    rb_url, id_col, url_col = "rb_url",
+    fetch = .rbox_info, label = "ResearchBox", unit = "file",
+    cache = cache, pb = pb, cache_host = "researchbox",
+    key = .rbox_id,
+    after = function(info) .info_title_col(.info_error_col(info), "RB_title"),
+    suffix = ".rb",
+    cols = .rbox_info_cols)
 }
 
 #' Retrieve info from ResearchBox by URL
@@ -526,7 +484,7 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
 
 # Columns that only one of the two routes can fill, added as NA by the other so
 # both return the same columns.
-.rbox_api_only <- c("RB_title", "RB_status", "RB_paper_doi", "RB_zenodo_doi",
+.rbox_api_only <- c("title", "RB_title", "RB_status", "RB_paper_doi", "RB_zenodo_doi",
                     "RB_paper_authors", "RB_license_url", "RB_last_modified")
 
 # A box's details and file list from the API (two requests). Returns the same
@@ -568,7 +526,9 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   authors <- vapply(authors, \(a) trimws(paste(a$first, a$last)), character(1))
   obj$RB_authors <- if (length(authors)) paste(authors, collapse = ", ") else NA_character_
   obj$RB_abstract <- field(m$abstract)
-  obj$RB_title <- field(m$box_title)
+  # `title` as in the other *_info() functions; `RB_title` is kept for now
+  obj$title <- field(m$box_title)
+  obj$RB_title <- obj$title
   obj$RB_status <- field(m$status)
   obj$RB_paper_doi <- field(m$paper_doi)
   obj$RB_zenodo_doi <- field(m$zenodo_doi)
@@ -730,9 +690,9 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   html <- xml2::read_html(page_text, encoding = "UTF-8")
 
   # get file list
-  file_names <- xml2::xml_find_all(html, "//p [@class='file_name']") |>
+  file_names <- .xml_all(html, "//p [@class='file_name']") |>
     xml2::xml_text()
-  # filedesc <- xml2::xml_find_all(html, "//p [@class='preview_link']") |> # blocked out, seems gone after website redesign?
+  # filedesc <- .xml_all(html, "//p [@class='preview_link']") |> # blocked out, seems gone after website redesign?
   #   xml2::xml_text()
   # filedesc <- filedesc[filedesc!=""]
 
@@ -741,7 +701,7 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   # file_name <p> tags above, so they're paired positionally. These file_ids
   # (plus box_id and reference below) are what download_files.php needs to
   # generate the zip -- see rbox_file_download().
-  file_ids <- xml2::xml_find_all(
+  file_ids <- .xml_all(
     html, "//input[@type='checkbox'][starts-with(@name, 'file')]"
   ) |>
     xml2::xml_attr("value")
@@ -753,13 +713,13 @@ rbox_info <- function(rb_url, id_col = 1, pb = NULL, cache = FALSE) {
   )
   obj$files <- list(file_list)
 
-  obj$box_id <- xml2::xml_find_first(html, "//input[@id='box_id']") |>
+  obj$box_id <- .xml_first(html, "//input[@id='box_id']") |>
     xml2::xml_attr("value")
-  obj$reference <- xml2::xml_find_first(html, "//input[@id='reference']") |>
+  obj$reference <- .xml_first(html, "//input[@id='reference']") |>
     xml2::xml_attr("value")
 
   # get info from bottom table
-  body <- xml2::xml_find_all(html, "//body") |>
+  body <- .xml_all(html, "//body") |>
     rvest::html_text2() # xml2::xml_text()
 
   # section borders
@@ -1549,8 +1509,11 @@ rbox_file_download <- function(rb_url, pb = NULL, file_ids = "all",
   }
 
   md5 <- tolower(unname(tools::md5sum(file.path(out_dir, paths))))
+  # a file whose name not every system allows is on disk under another name
+  # (.archive_disk_path(), #752), and is looked for under that name
+  listed_name <- .portable_name(listed$name)
   for (i in seq_along(paths)) {
-    expected <- tolower(listed$md5[listed$name == basename(paths[[i]])])
+    expected <- tolower(listed$md5[listed_name == basename(paths[[i]])])
     if (length(expected)) checksum_ok[[i]] <- md5[[i]] %in% expected
   }
 
@@ -1558,7 +1521,7 @@ rbox_file_download <- function(rb_url, pb = NULL, file_ids = "all",
   wanted <- if (identical(as.character(file_ids), "all")) seq_len(nrow(listed))
             else which(listed$file_id %in% as.character(file_ids))
   for (i in wanted) {
-    same_name <- basename(paths) == listed$name[[i]]
+    same_name <- basename(paths) == listed_name[[i]]
     if (!any(same_name)) {
       error <- "not in the download"
     } else if (!tolower(listed$md5[[i]]) %in% md5[same_name]) {

@@ -22,8 +22,9 @@ everything else only needs the basename)}
 a file of an unknown type a naming problem, which was removed (#648)}
 
 \item{repo}{optional repository of each file: paths that differ only in
-capital letters are looked for within each repository (default: all files
-are one repository)}
+capital letters are looked for within each repository, and numbering is
+compared within each folder of each repository (default: all files are
+one repository)}
 }
 \value{
 a data.frame with one row per naming violation: \code{file_name},

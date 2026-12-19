@@ -15,8 +15,10 @@ a list with:
 \item{\code{gated}}{logical; \code{TRUE} only when the repository could
 not be listed at all (invalid/inaccessible, or a truncated tree)}
 \item{\code{reason}}{character reason, or \code{NA}}
-\item{\code{files}}{data.frame shaped like \code{github_files()} output,
-or \code{NULL} when the tree could not be fetched}
+\item{\code{files}}{data.frame shaped like \code{github_files()} output
+(\code{repo}, \code{clean_repo}, \code{name}, \code{path},
+\code{download_url}, \code{size}, \code{ext}, \code{type}), or
+\code{NULL} when the tree could not be fetched}
 \item{\code{default_branch}}{character}
 \item{\code{license}}{character licence key, or NA}
 \item{\code{info}}{list with the repository's \code{full_name},

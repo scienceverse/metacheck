@@ -29,6 +29,43 @@ test_that("parse_codebook reads a structured CSV codebook", {
 
 # ── DDI: value labels / code lists, missing scheme, question ──────────────────
 
+test_that("parse_codebook leaves out blank rows of a spreadsheet codebook", {
+  skip_if_not_installed("writexl")
+  skip_if_not_installed("readxl")
+  # an empty cell of a spreadsheet is NA: a blank row became a variable "NA"
+  f <- withr::local_tempfile(fileext = ".xlsx")
+  writexl::write_xlsx(data.frame(Variable = c("age", NA, "sex", NA),
+                                 Label = c("Age in years", NA, "Sex", NA)), f)
+  cb <- parse_codebook(f)
+  expect_equal(cb$codebook_variable, c("age", "sex"))
+  expect_equal(cb$label, c("Age in years", "Sex"))
+})
+
+test_that("parse_codebook gives a JSON codebook named .csv its group", {
+  d <- withr::local_tempdir()
+  js <- '[{"name":"age","label":"Age in years"},{"name":"sex","label":"Sex"}]'
+  writeLines(js, file.path(d, "cb.json"))
+  writeLines(js, file.path(d, "cb.csv"))
+  as_json <- parse_codebook(file.path(d, "cb.json"), group = "ex1")
+  as_csv <- parse_codebook(file.path(d, "cb.csv"), group = "ex1")
+  expect_equal(as_json$group, c("ex1", "ex1"))
+  expect_equal(as_csv$group, as_json$group)
+  expect_equal(as_csv$codebook_variable, as_json$codebook_variable)
+})
+
+test_that("parse_qsf gives a matrix row without text the wording of the question", {
+  f <- withr::local_tempfile(fileext = ".qsf")
+  writeLines(paste0(
+    '{"SurveyEntry":{"SurveyName":"Demo"},"SurveyElements":[',
+    '{"Element":"SQ","Payload":{"QuestionText":"Rate each statement",',
+    '"DataExportTag":"M","QuestionType":"Matrix","Selector":"Likert",',
+    '"Choices":{"1":{"Display":"I am calm"},"2":{"Display":""}},',
+    '"Answers":{"1":{"Display":"No"},"2":{"Display":"Yes"}}}}]}'), f)
+  q <- parse_qsf(f)
+  expect_equal(q$codebook_variable, c("M_1", "M_2"))
+  expect_equal(q$label, c("I am calm", "Rate each statement"))
+})
+
 test_that("value-label JSON round-trips through encode/decode", {
   s <- metacheck:::.encode_value_labels(c(1, 2, -99),
                                         c("Male", "Female", "Refused"))
@@ -135,6 +172,26 @@ test_that("match_column_labels flags conflicting definitions", {
     stringsAsFactors = FALSE)
   res <- match_column_labels(cols, cbk)
   expect_equal(res$label_status, "conflicting_definition")
+})
+
+test_that("match_column_labels: a Qualtrics question tag labels only columns of its own paper", {
+  # "Q5" is a question in nearly every Qualtrics survey: the survey file of
+  # paper A labelled the columns Q5_1 and Q5_4 of paper B
+  cbk <- data.frame(
+    codebook_variable = "Q5_4", label = "I feel calm",
+    codebook_source = "survey.qsf", group = NA_character_,
+    value_labels = '{"1":"No","2":"Yes"}', missing_values = NA_character_,
+    question = "How do you feel?", coding_instructions = NA_character_,
+    scale_group = "Q5", parse_method = "qsf", paper_id = "paperA")
+  cols <- data.frame(paper_id = c("paperA", "paperB", "paperB", "paperA"),
+                     source_file = c("a.csv", "b.csv", "b.csv", "a.csv"),
+                     column_name = c("Q5_1_1", "Q5_1", "Q5_4", NA))
+  res <- match_column_labels(cols, cbk)
+  expect_equal(res$label_status,
+               c("labelled", "unlabelled", "unlabelled", "unlabelled"))
+  expect_equal(res$label_method[1], "qsf_question_tag")
+  expect_equal(res$label[1], "How do you feel?")
+  expect_true(all(is.na(res$value_labels[2:3])))
 })
 
 test_that("match_column_labels returns unlabelled when no codebook", {
@@ -313,4 +370,96 @@ test_that("match_column_labels: a codebook row without a label does not label th
   # no label, but its value labels still count
   expect_true(is.na(res$label[2]))
   expect_equal(res$value_labels[2], '{"1":"control","2":"treatment"}')
+})
+
+# a LimeSurvey file with a list question (with "Other"), an array and a
+# multiple choice question; `l10n` writes the wording as LimeSurvey 4 and
+# later do (in separate tables), otherwise as LimeSurvey 3 and earlier
+lss_demo <- function(path, l10n = FALSE) {
+  tab <- function(name, df) {
+    cell <- function(v) sprintf("<%s><![CDATA[%s]]></%s>", names(df), v, names(df))
+    paste0("<", name, "><fields>", paste0("<fieldname>", names(df), "</fieldname>", collapse = ""),
+           "</fields><rows>",
+           paste0("<row>", apply(df, 1, function(r) paste0(cell(r), collapse = "")), "</row>", collapse = ""),
+           "</rows></", name, ">")
+  }
+  q <- data.frame(qid = 1:3, parent_qid = 0, gid = 1, type = c("L", "F", "M"),
+                  title = c("country", "calm", "tools"), other = c("Y", "N", "N"),
+                  question_order = 1:3, scale_id = 0,
+                  question = c("<p>Where do you live?</p>", "How do you feel?", "Which tools do you use?"),
+                  language = "en")
+  sq <- data.frame(qid = 4:7, parent_qid = c(2, 2, 3, 3), gid = 1, type = "T",
+                   title = c("SQ001", "SQ002", "r", "py"), other = "N",
+                   question_order = c(1, 2, 1, 2), scale_id = 0,
+                   question = c("I feel calm", "I feel tense", "R", "Python"), language = "en")
+  an <- data.frame(aid = 1:5, qid = c(1, 1, 2, 2, 2), code = c("NL", "BE", "A1", "A2", "A3"),
+                   sortorder = c(1, 2, 1, 2, 3), scale_id = 0,
+                   answer = c("Netherlands", "Belgium", "Not at all", "Somewhat", "Very"), language = "en")
+  parts <- if (l10n) {
+    ql <- rbind(q[, c("qid", "question", "language")], sq[, c("qid", "question", "language")])
+    al <- an[, c("aid", "answer", "language")]
+    drop <- function(df, cols) df[, setdiff(names(df), cols)]
+    c(tab("answers", drop(an, c("answer", "language"))), tab("answer_l10ns", cbind(id = al$aid, al)),
+      tab("questions", drop(q, c("question", "language"))),
+      tab("subquestions", drop(sq, c("question", "language"))),
+      tab("question_l10ns", cbind(id = ql$qid, ql)))
+  } else c(tab("answers", an), tab("questions", q), tab("subquestions", sq))
+  writeLines(c('<?xml version="1.0" encoding="UTF-8"?>', "<document>",
+               "<LimeSurveyDocType>Survey</LimeSurveyDocType>",
+               "<languages><language>en</language></languages>", parts,
+               tab("surveys", data.frame(sid = 1, language = "en")), "</document>"), path)
+}
+
+test_that("parse_lss reads a LimeSurvey file of both forms into codebook rows", {
+  for (l10n in c(FALSE, TRUE)) {
+    f <- withr::local_tempfile(fileext = ".lss")
+    lss_demo(f, l10n = l10n)
+    q <- parse_lss(f)
+    expect_equal(q$codebook_variable,
+                 c("country", "country_other", "calm_SQ001", "calm_SQ002", "tools_r", "tools_py"))
+    expect_equal(q$label, c("Where do you live?", "Where do you live?", "I feel calm",
+                            "I feel tense", "R", "Python"))
+    expect_equal(q$question[3], "How do you feel?")
+    expect_equal(q$scale_group, c("country", "country", "calm", "calm", "tools", "tools"))
+    expect_equal(q$value_labels[1], '{"NL":"Netherlands","BE":"Belgium"}')
+    expect_true(is.na(q$value_labels[2]))
+    expect_equal(q$value_labels[3], '{"A1":"Not at all","A2":"Somewhat","A3":"Very"}')
+    expect_equal(q$value_labels[5], '{"Y":"Yes"}')
+    expect_equal(unique(q$parse_method), "lss")
+    expect_equal(names(q), names(parse_qsf_names <- c(
+      codebook_variable = 1, label = 1, codebook_source = 1, group = 1, value_labels = 1,
+      missing_values = 1, question = 1, coding_instructions = 1, scale_group = 1, parse_method = 1)))
+    # the same route as the other codebook formats
+    cb <- parse_codebook(f)
+    expect_equal(cb$codebook_variable, q$codebook_variable)
+    expect_equal(unique(cb$parse_method), "lss")
+  }
+})
+
+test_that("parse_lss returns NULL for a file that is not a LimeSurvey survey", {
+  expect_error(parse_lss(bad_arg))
+  expect_null(parse_lss(file.path(withr::local_tempdir(), "missing.lss")))
+  f <- withr::local_tempfile(fileext = ".lss")
+  writeLines("not xml at all", f)
+  expect_null(parse_lss(f))
+  writeLines("<document><LimeSurveyDocType>Label set</LimeSurveyDocType></document>", f)
+  expect_null(parse_lss(f))
+  writeLines("<document><LimeSurveyDocType>Survey</LimeSurveyDocType></document>", f)
+  expect_null(parse_lss(f))
+})
+
+test_that("a LimeSurvey file is found as a codebook and labels the columns of the data", {
+  d <- withr::local_tempdir()
+  lss_demo(file.path(d, "survey.lss"))
+  expect_equal(data_classify_files("survey.lss"), "documentation")
+  q <- parse_lss(file.path(d, "survey.lss"))
+  cols <- data.frame(paper_id = "paperA", source_file = "data.csv",
+                     column_name = c("country", "calm_SQ001", "tools_python", "age"))
+  res <- match_column_labels(cols, q)
+  expect_equal(res$label_status, c("labelled", "labelled", "labelled", "unlabelled"))
+  expect_equal(res$label[2], "I feel calm")
+  # a column the authors renamed gets the question, and no coded answers
+  expect_equal(res$label_method[3], "lss_question_tag")
+  expect_equal(res$label[3], "Which tools do you use?")
+  expect_true(is.na(res$value_labels[3]))
 })

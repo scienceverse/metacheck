@@ -70,20 +70,23 @@ import_omv <- function(path) {
     stop("Unrecognised .omv: no 'metadata.json'/'data.bin' entry in ",
          basename(path), ".")
 
-  meta <- jsonlite::fromJSON(files[base == "metadata.json"][[1]],
+  meta <- .read_archive_json(files[base == "metadata.json"][[1]],
                              simplifyVector = FALSE)
   xdat <- if (any(base == "xdata.json"))
-    jsonlite::fromJSON(files[base == "xdata.json"][[1]], simplifyVector = FALSE) else list()
+    .read_archive_json(files[base == "xdata.json"][[1]], simplifyVector = FALSE) else list()
   ds     <- meta$dataSet
   fields <- ds$fields
   nrow   <- ds$rowCount %||% 0L
 
-  # String pool (strings.bin): NUL-separated; a Text cell's int is its 0-based
-  # index here. Absent when the dataset has no text columns.
+  # String pool (strings.bin): NUL-separated. Absent when the dataset has no
+  # text columns. A cell of a column stored as "string" (see below) is the BYTE
+  # OFFSET of its string here; `pool_raw` keeps the bytes for that lookup.
   pool <- character(0)
+  pool_raw <- raw(0)
   if (any(base == "strings.bin")) {
     sp   <- files[base == "strings.bin"][[1]]
     raw  <- readBin(sp, "raw", n = file.info(sp)$size)
+    pool_raw <- raw
     # Split on the NUL byte separator. The NUL cannot be written as a source-code
     # string literal (R rejects it), so split the raw vector on 0x00 and convert
     # each run to a character string.
@@ -105,12 +108,31 @@ import_omv <- function(path) {
     f  <- fields[[j]]
     dt <- f$dataType %||% "Integer"
     mt <- f$measureType %||% "Nominal"
-    if (identical(dt, "Decimal")) {
+    # How the cells are stored is in the field's `type` ("number", "integer" or
+    # "string"), present in every real archive seen (versions 8.0 to 11.0). A
+    # Text column is stored either as "integer" (each cell a level code that
+    # xdata.json's labels turn into its text) or as "string" (each cell the
+    # byte offset of its text in strings.bin). Reading every Text cell as the
+    # position of a string in the pool gave unrelated strings for the first
+    # kind and shifted values for the second (labelling of dev file 11,
+    # 2026-12-11).
+    st <- f$type
+    if (identical(st, "number") ||
+        (is.null(st) && identical(dt, "Decimal"))) {
       v <- .pad_to(readBin(con, "double", n = nrow, size = 8, endian = "little"), nrow)
       v[is.nan(v)] <- NA
     } else {
       idx <- .pad_to(readBin(con, "integer", n = nrow, size = 4, endian = "little"), nrow)  # short column padded (U145)
-      if (identical(dt, "Text")) {
+      if (identical(st, "string")) {
+        v <- .omv_strings_at(pool_raw, idx)
+      } else if (identical(st, "integer") && identical(dt, "Text")) {
+        # level codes -> their text; a code without a label keeps its number
+        labs <- .jasp_binary_labels(f, xdat)
+        v <- rep(NA_character_, length(idx))
+        ok <- !is.na(idx) & idx != .OMV_INT_MIN
+        hit <- match(idx[ok], labs)
+        v[ok] <- ifelse(is.na(hit), as.character(idx[ok]), names(labs)[hit])
+      } else if (is.null(st) && identical(dt, "Text")) {
         # Text: the int is a 0-based index into the NUL-separated string pool.
         v <- rep(NA_character_, length(idx))
         ok <- !is.na(idx) & idx >= 0L & idx < length(pool)
@@ -118,7 +140,9 @@ import_omv <- function(path) {
       } else {
         v <- idx
         v[v == .OMV_INT_MIN] <- NA
-        labs <- .omv_labels(f, xdat)
+        # the labels have the same form as JASP's, [code, "label", ...], so
+        # JASP's reader is used (R/jasp.R)
+        labs <- .jasp_binary_labels(f, xdat)
         if (length(labs)) attr(v, "labels") <- labs
       }
     }
@@ -146,22 +170,27 @@ import_omv <- function(path) {
        data_file_path = NA_character_)
 }
 
-# Value labels for one field as a haven-style named vector (names = label
-# strings, values = integer codes). Reads the field's own `labels`, else
-# xdata.json[name]$labels. Each entry is [code, "label", ...] — same shape as
-# JASP, so this parallels `.jasp_binary_labels`.
-.omv_labels <- function(field, xdat) {
-  lst <- field$labels
-  if (is.null(lst) || !length(lst)) {
-    x <- xdat[[field$name]]
-    lst <- if (!is.null(x)) x$labels else NULL
+
+# The strings at byte offsets `offsets` (0-based) of strings.bin's bytes `pool`,
+# each running to the next NUL byte; NA for a negative, missing or out-of-range
+# offset. Text is UTF-8.
+.omv_strings_at <- function(pool, offsets) {
+  out <- rep(NA_character_, length(offsets))
+  ok <- !is.na(offsets) & offsets >= 0L & offsets < length(pool)
+  if (!any(ok)) return(out)
+  nul <- which(pool == as.raw(0L))
+  get_one <- function(o) {
+    start <- o + 1L
+    end <- nul[nul >= start][1]
+    end <- if (is.na(end)) length(pool) else end - 1L
+    s <- if (end < start) "" else rawToChar(pool[start:end])
+    Encoding(s) <- "UTF-8"
+    s
   }
-  if (is.null(lst) || !length(lst)) return(numeric(0))
-  codes <- suppressWarnings(as.numeric(vapply(lst, function(l) as.character(l[[1]]), character(1))))
-  labs  <- vapply(lst, function(l) as.character(l[[2]]), character(1))
-  keep  <- !is.na(codes) & nzchar(labs)
-  if (!any(keep)) return(numeric(0))
-  stats::setNames(codes[keep], labs[keep])
+  u <- unique(offsets[ok])
+  vals <- vapply(u, get_one, character(1))
+  out[ok] <- vals[match(offsets[ok], u)]
+  out
 }
 
 # One-line-per-analysis summary of a .omv's analyses, for the recovered "code"

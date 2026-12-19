@@ -80,3 +80,46 @@ test_that("an empty .zip is called empty, not damaged (Lakens/tue_datamanager_ch
   skip_if_not(file.exists(folders), "zip utility unavailable")
   expect_error(check_zip(folders), "holds no files")
 })
+
+test_that("an error is explained by its HTTP status, not by digits found anywhere (R-9)", {
+  explain_error <- .repocheck_fun("explain_error")$fun
+  environment(explain_error)$MAX_UPLOAD_MB <- 50
+
+  # digits in the name of a temporary file, and R's own "not found", are
+  # shown as they are
+  other <- "Something went wrong while checking the repository: "
+  for (msg in c("cannot open file '/tmp/RtmpX/file4130ab5.json'",
+                "object 'x' not found",
+                "The rendered report was not found (/tmp/file4290404.html).")) {
+    expect_equal(explain_error(msg), paste0(other, msg))
+  }
+
+  # a status next to the word HTTP or status is still explained
+  expect_match(explain_error("HTTP 413 Payload Too Large."), "too large")
+  expect_match(explain_error("HTTP 429 Too Many Requests."), "rate-limiting")
+  expect_match(explain_error("API rate limit exhausted: HTTP 429"), "rate-limiting")
+  expect_match(explain_error("HTTP 404 Not Found."), "could not be found")
+  expect_match(explain_error("Not Found"), "could not be found")
+  expect_match(explain_error("Status: 404"), "could not be found")
+
+  # the same function of the PDF report app (inst/app/shiny_app/app.R)
+  src <- readLines(file.path(dirname(.repocheck_fun("explain_error")$appdir),
+                             "shiny_app", "app.R"))
+  s <- grep("^explain_error <- function", src)
+  e <- s + which(src[(s + 1):length(src)] == "}")[1]
+  env <- new.env(parent = globalenv())
+  env$MAX_UPLOAD_MB <- 50
+  eval(parse(text = src[s:e]), envir = env)
+  other <- "Something went wrong while generating your report: "
+  for (msg in c("cannot open file '/tmp/RtmpX/file4130ab5.json'",
+                "cannot open file '/tmp/RtmpX/file5004010.json'",
+                "The table has 400 rows and 3 columns")) {
+    expect_equal(env$explain_error(msg), paste0(other, msg))
+  }
+  expect_match(env$explain_error("HTTP 413 Payload Too Large."), "too large")
+  expect_match(env$explain_error("Internal Server Error"), "could not be converted")
+  expect_match(env$explain_error("HTTP 500 Internal Server Error."), "could not be converted")
+  expect_match(env$explain_error("Status: 400"), "could not be converted")
+  expect_match(env$explain_error("HTTP 401 Unauthorized."), "could not authenticate")
+  expect_match(env$explain_error("Request failed [status 403]"), "could not authenticate")
+})

@@ -85,6 +85,11 @@ test_that("code_lang", {
   file_name <- character(0)
   obs <- code_lang(file_name)
   expect_equal(obs, character(0))
+
+  # all names are looked up at once; a missing name gives NA (K-10)
+  file_name <- c("dir/a.R", "b.py", "c", NA, "d.DO")
+  expect_equal(unname(code_lang(file_name)), c("R", "Python", NA, NA, "Stata"))
+  expect_equal(names(code_lang(file_name)), file_name)
 })
 
 test_that("code_lang recognizes Julia and NetLogo (issue #456)", {
@@ -380,6 +385,14 @@ test_that("code_setwd", {
 
   # no calls at all
   expect_equal(nrow(code_setwd("x <- 1")), 0L)
+
+  # a longer name that ends in the function's name is another function (K-5)
+  expect_equal(nrow(code_setwd(c("my_setwd(x)", "obj.setwd(x)"))), 0L)
+  expect_equal(code_setwd(c("my_setwd(x)", "setwd(y)"))$line, 2)
+  expect_equal(nrow(code_install_packages(c("my_install.packages(x)", "obj.install.packages(x)"))), 0L)
+  obs <- code_install_packages(c("x <- 1", "utils::install.packages('a')", "install.packages(c('b', 'c'))"))
+  expect_equal(obs$install_packages_call, c("utils::install.packages('a')", "install.packages(c('b', 'c'))"))
+  expect_equal(obs$line, 2:3)
 })
 
 test_that("code_remove_comments", {
@@ -840,6 +853,26 @@ test_that("code_library_names R", {
   expect_equal(names(obs), c("package", "source", "line"))
 })
 
+test_that("code_library_names gives the package, not an argument's name or a word in a text (K-3)", {
+  # reproducibility_check installs these names
+  expect_equal(code_library_names('library(package = "lme4")', "R")$package, "lme4")
+  expect_equal(code_library_names("library(help = dplyr)", "R")$package, character(0))
+  # a call or a namespace named inside a text is no call
+  expect_equal(code_library_names('message("please run library(instring) first")', "R")$package, character(0))
+  expect_equal(code_library_names('x <- xml2::xml_find_all(doc, "ancestor::sec | parent::p")', "R")$package, "xml2")
+  # groundhog.library() takes code as a text
+  obs <- code_library_names('groundhog.library("library(aaa); library(bbb)", "2024-01-01")', "R")
+  expect_true(all(c("aaa", "bbb") %in% obs$package))
+  # p_load() with its packages on the following lines
+  obs <- code_library_names(c("x <- 1", "pacman::p_load(", "  dplyr,", "  lme4)"), "R")
+  expect_setequal(obs$package, c("pacman", "dplyr", "lme4"))
+  expect_equal(obs$line[obs$package == "dplyr"], 2)
+  expect_type(obs$line, "integer")
+  # Python: two statements on one line
+  expect_setequal(code_library_names("import os; import json", "Python")$package, c("os", "json"))
+  expect_setequal(code_library_names("import numpy as np; x = 1", "Python")$package, "numpy")
+})
+
 test_that("code_library_names reads the packages of groundhog.library()", {
   # c("a", "b") was read as library(c), and a variable as a package with the
   # variable's name, so packages called "c" and "pkgs" were installed.
@@ -1163,6 +1196,35 @@ test_that("code_remove_comments keeps markers inside strings (Stata, MATLAB)", {
                "data/a%20b.csv")
 })
 
+test_that("a /* */ comment after code on the same line leaves the code (SAS, SPSS, Stata) (K-2)", {
+  # the whole line was removed, so its file was not seen
+  expect_equal(code_file_refs("use data2.dta /* load */", "Stata"), "data2.dta")
+  expect_equal(code_file_refs("proc import datafile='a.csv' out=a; /* note */", "SAS"), "a.csv")
+  expect_equal(code_file_refs("GET FILE='w.sav'. /* note */", "SPSS"), "w.sav")
+
+  stata <- c("use data2.dta /* load */", "/* only a comment */", "reg y x", "/* a block", "gen z = 1", "ends */", "sum y")
+  expect_equal(code_remove_comments(stata, "Stata"), c("use data2.dta ", "reg y x", "sum y"))
+  expect_equal(code_line_stats(stata, "Stata")$code_lines, 3)
+  # a block that opens after a one-line comment is still a block
+  sas <- c("x = 1; /* a */ /* b", "y = 2;", "c */", "z = 3;")
+  expect_equal(code_remove_comments(sas, "SAS"), "z = 3;")
+})
+
+test_that("comments_removed = TRUE gives the same answers without removing comments again (K-9)", {
+  r <- c("# library(old)", "library(dplyr) # load", "x <- read.csv('a.csv') # data",
+         "y <- 'a # b'", "write.csv(x, 'out.csv')")
+  nc <- code_remove_comments(r, "R")
+  expect_equal(code_library_lines(nc, "R", comments_removed = TRUE), code_library_lines(r, "R"))
+  expect_equal(code_library_names(nc, "R", comments_removed = TRUE), code_library_names(r, "R"))
+  expect_equal(code_file_refs(nc, "R", comments_removed = TRUE), code_file_refs(r, "R"))
+  expect_equal(code_file_refs(nc, "R", writes_only = TRUE, comments_removed = TRUE), "out.csv")
+
+  # a whole vector of lines gives what one line at a time gives
+  lines <- c("x <- 1 # c", "u <- 'http://a.org/#top' # c", "no comment", "", "'it\'s' # c")
+  expect_equal(.code_strip_inline_comments(lines, "#"),
+               vapply(lines, .code_strip_inline_comment, character(1), marker = "#", USE.NAMES = FALSE))
+})
+
 
 test_that("code_library_lines Python", {
   code_text <- c(
@@ -1296,6 +1358,33 @@ test_that("code_file_refs ignores capitals in SAS, SPSS and Mplus", {
                   c("UP.sav", "low.sav", "bare_low.txt"))
   # Stata does not: USE is not a command
   expect_equal(code_file_refs(c('use "a.dta"', 'USE "b.dta"'), "Stata"), "a.dta")
+})
+
+test_that("code_file_refs reads Stata and Mplus file names in full, and no argument values as files (K-4)", {
+  # Stata adds .dta to a name without an extension
+  expect_equal(code_file_refs("use data, clear", "Stata"), "data.dta")
+  expect_equal(code_file_refs("merge 1:1 id using other", "Stata"), "other.dta")
+  # variables before `using` are not the file
+  expect_equal(code_file_refs("use id age using big.dta", "Stata"), "big.dta")
+  expect_equal(code_file_refs('import excel using "x.xlsx", firstrow', "Stata"), "x.xlsx")
+  expect_equal(code_file_refs("import excel using x.xlsx", "Stata"), "x.xlsx")
+  # a name in quotation marks may hold a space
+  expect_equal(code_file_refs('use "my data", clear', "Stata"), "my data.dta")
+  # a name that ends in a macro gets no .dta
+  expect_equal(code_file_refs("use `file', clear", "Stata"), "`file'")
+  # as before
+  expect_equal(code_file_refs(c("use wave1.dta", 'insheet using "07. Study 6 (Clean).csv", clear'), "Stata"),
+               c("07. Study 6 (Clean).csv", "wave1.dta"))
+
+  # Mplus: FILE IS, and a name without quotation marks
+  expect_equal(code_file_refs("DATA: FILE IS ex3.1.dat;", "Mplus"), "ex3.1.dat")
+  expect_equal(code_file_refs("DATA: FILE = ex3.1.dat;", "Mplus"), "ex3.1.dat")
+  expect_equal(code_file_refs("TITLE: this file is about a model;", "Mplus"), character(0))
+
+  # the value of an argument that never names a file
+  expect_equal(code_file_refs('read.csv("data.csv", na.strings = "N.A")', "R"), "data.csv")
+  expect_equal(code_file_refs('readxl::read_excel("d.xlsx", sheet = "Sheet.1")', "R"), "d.xlsx")
+  expect_equal(code_file_refs('pd.read_csv("d.csv", na_values="n.a", sep=";")', "Python"), "d.csv")
 })
 
 
@@ -1569,6 +1658,19 @@ test_that(".code_not_text() names files whose content is no code (#700)", {
   expect_match(r[2], "PNG image")
   expect_match(r[3], "HTML page")
   expect_true(all(is.na(r[4:5])))
+
+  # text that code_read() reads was refused: a script that starts with "BZh"
+  # as "a compressed file", UTF-16 without a byte order mark as "binary data" (K-6)
+  writeLines(c("BZhang <- 1", "x <- 2"), file.path(d, "bzh.R"))
+  writeBin(iconv("* Stata\nuse a.dta\n", "UTF-8", "UTF-16LE", toRaw = TRUE)[[1]], file.path(d, "utf16_nobom.do"))
+  expect_true(is.na(.code_not_text(file.path(d, "bzh.R"))))
+  expect_true(is.na(.code_not_text(file.path(d, "utf16_nobom.do"))))
+  expect_equal(code_read(file.path(d, "bzh.R")), c("BZhang <- 1", "x <- 2"))
+  # still refused: data saved without compression, and bzip2 data
+  saveRDS(1:10, file.path(d, "plain.R"), compress = FALSE)
+  saveRDS(1:10, file.path(d, "bz.R"), compress = "bzip2")
+  expect_match(.code_not_text(file.path(d, "plain.R")), "binary data")
+  expect_match(.code_not_text(file.path(d, "bz.R")), "compressed file")
 })
 
 test_that("code_check names the code files it did not check, with the reason (#700)", {

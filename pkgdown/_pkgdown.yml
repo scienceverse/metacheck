@@ -69,12 +69,17 @@ reference:
   - '`convert_grobid`'
   - '`grobid_to_bibr`'
   - '`read`'
+  - '`add_xml`'
   - '`demopaper`'
   - '`demofile`'
   - '`test_paper`'
   - '`paper_id`'
   - '`paper_write`'
+  - '`write_bibr_jsonl`'
+  - '`read_bibr_corpus`'
+  - '`list_bibr_corpus`'
   - '`paper_validate`'
+  - '`extraction_quality`'
 - title: Paper Database Corpora
   desc: ~
   contents:
@@ -89,6 +94,12 @@ reference:
   - '`text_expand`'
   - '`paper_table`'
   - '`ref_table`'
+- title: Scienceverse Database
+  desc: ~
+  contents:
+  - '`scienceverse_search`'
+  - '`scienceverse_table`'
+  - '`scienceverse_sql`'
 - title: Module Functions
   desc: ~
   contents:
@@ -158,6 +169,10 @@ reference:
   desc: ~
   contents:
   - '`add_bib_match`'
+  - '`paper_to_bibtex`'
+  - '`paper_to_ris`'
+  - '`paper_to_csl_json`'
+  - '`export_references`'
   - '`crossref_doi`'
   - '`crossref_query`'
   - '`datacite_doi`'
@@ -171,9 +186,13 @@ reference:
   - '`openalex_doi`'
   - '`openalex_query`'
   - '`pubpeer_comments`'
+  - '`crossref_peer_reviews`'
   - '`retractionwatch`'
   - '`rw_date`'
   - '`rw_update`'
+  - '`pps_tortured`'
+  - '`pps_date`'
+  - '`pps_update`'
 - title: OSF Functions
   desc: ~
   contents:
@@ -203,6 +222,18 @@ reference:
   - '`local_files`'
   - '`aspredicted_links`'
   - '`aspredicted_info`'
+  - '`registration_ids`'
+  - '`ctgov_info`'
+  - '`prospero_info`'
+  - '`isrctn_info`'
+  - '`ictrp_info`'
+  - '`inplasy_info`'
+  - '`asr_info`'
+  - '`pcte_info`'
+  - '`aea_info`'
+  - '`ctis_info`'
+  - '`euctr_info`'
+  - '`drks_info`'
   - '`rbox_links`'
   - '`rbox_info`'
   - '`rbox_file_download`'
@@ -237,6 +268,9 @@ reference:
   - '`ldbase_info`'
   - '`ckan_links`'
   - '`ckan_info`'
+  - '`supplement_links`'
+  - '`supplement_files`'
+  - '`figure_files`'
   - '`dataone_links`'
   - '`dataone_info`'
   - '`dspace_links`'
@@ -257,6 +291,7 @@ reference:
   - '`cran_links`'
   - '`cran_info`'
   - '`handle_links`'
+  - '`registry_links`'
   - '`file_share_links`'
   - '`gitlab_links`'
   - '`gitlab_repo`'
@@ -278,7 +313,7 @@ reference:
   - '`email`'
   - '`filetype`'
   - '`file_category`'
-  - '`causal_relations`'
+  - '`randomization_sentences`'
   - '`regcheck_compare`'
   - '`regcheck_setup_local`'
   - '`regcheck_start_local`'
@@ -361,6 +396,7 @@ reference:
   desc: ~
   contents:
   - '`metacheck_cache_info`'
+  - '`metadata_cache_dir`'
   - '`osf_cache_clear`'
   - '`repo_cache_dir`'
   - '`repo_cache_size`'

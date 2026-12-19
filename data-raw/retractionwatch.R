@@ -1,6 +1,6 @@
 ## code to prepare `retractionwatch` dataset goes here
 
-library(dplyr)
+devtools::load_all(".")
 
 # download newest RW update
 options(timeout=300)
@@ -12,21 +12,14 @@ download.file(url, destfile = tmp)
 
 # tmp <- "../retractions.csv"
 
-retractionwatch <- utils::read.csv(tmp) |>
-  select(doi = OriginalPaperDOI,
-         #pmid = OriginalPaperPubMedID,
-         retractionwatch = RetractionNature) |>
-  mutate(doi = trimws(doi)) |>
-  filter(doi != "unavailable", doi != "", retractionwatch != "") |>   # no blank DOIs (U15)
-  summarise(retractionwatch = unique(retractionwatch) |> paste(collapse = ";"), .by = doi)
+# the same summary as rw_update(): one row per DOI, with the natures of its
+# notes and the date of each (#716)
+retractionwatch <- .rw_summarise(utils::read.csv(tmp))
 
-count(retractionwatch, retractionwatch)
+dplyr::count(retractionwatch, retractionwatch)
 
 attr(retractionwatch, "date") <- Sys.Date()
 
 #usethis::use_data(retractionwatch, overwrite = TRUE, compress = "xz")
 
 saveRDS(retractionwatch, "inst/databases/retractionwatch.Rds", compress = "xz")
-
-
-

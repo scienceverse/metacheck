@@ -3,7 +3,7 @@
 # 12.x paper is the integer url_id, so no GitHub or GitLab link was ever
 # found (U196).
 .url_hrefs <- function(paper) {
-  urls <- paper_table(paper, "url")
+  urls <- .paper_links(paper)
   if ("href" %in% names(urls)) urls$text <- urls$href
   urls
 }
@@ -319,6 +319,8 @@ github_files <- function(repo, dir = "",
     file_lists <- lapply(unique_repos, github_files, dir = dir, recursive = recursive)
     info <- do.call(dplyr::bind_rows, args = file_lists)
     orig <- data.frame(repo = repo)
+    # none of the names is a repository: there is no table to join
+    if (!"repo" %in% names(info)) return(orig)
     df <- dplyr::left_join(orig, info, by = "repo")
 
     return(df)
@@ -329,6 +331,13 @@ github_files <- function(repo, dir = "",
     return(NULL)
   }
 
+  .github_dir_files(repo, clean_repo, dir, recursive)
+}
+
+# The files of one folder of a repository, and of the folders below it when
+# `recursive`. Calls itself for each folder, so that github_files() checks
+# only once that the repository exists (it was once per folder).
+.github_dir_files <- function(repo, clean_repo, dir = "", recursive = FALSE) {
   url <- sprintf(
     "https://api.github.com/repos/%s/contents/%s",
     clean_repo,
@@ -385,16 +394,19 @@ github_files <- function(repo, dir = "",
     }) |>
     tolower()
   files <- dplyr::left_join(files, metacheck::file_types, by = "ext")
-  files$type[is.na(files$type)] <- files$ft[is.na(files$type)]
+  # a folder is "dir"; a file whose extension is not in `file_types` keeps a
+  # missing type, as in every other archive
+  is_dir <- is.na(files$type) & files$ft %in% "dir"
+  files$type[is_dir] <- "dir"
   files$ft <- NULL
 
   # get dir contents if recursive ----
   if (isTRUE(recursive)) {
-    subdirs <- files$path[files$type == "dir"]
+    subdirs <- files$path[files$type %in% "dir"]
     if (length(subdirs)) {
       dir_contents <- lapply(subdirs, \(subdir) {
         # message(subdir)
-        github_files(repo, subdir, recursive = TRUE)
+        .github_dir_files(repo, clean_repo, subdir, recursive = TRUE)
       }) |> do.call(rbind, args = _)
 
       files <- rbind(files, dir_contents)
@@ -432,8 +444,10 @@ github_files <- function(repo, dir = "",
 #'   \item{\code{gated}}{logical; \code{TRUE} only when the repository could
 #'     not be listed at all (invalid/inaccessible, or a truncated tree)}
 #'   \item{\code{reason}}{character reason, or \code{NA}}
-#'   \item{\code{files}}{data.frame shaped like \code{github_files()} output,
-#'     or \code{NULL} when the tree could not be fetched}
+#'   \item{\code{files}}{data.frame shaped like \code{github_files()} output
+#'     (\code{repo}, \code{clean_repo}, \code{name}, \code{path},
+#'     \code{download_url}, \code{size}, \code{ext}, \code{type}), or
+#'     \code{NULL} when the tree could not be fetched}
 #'   \item{\code{default_branch}}{character}
 #'   \item{\code{license}}{character licence key, or NA}
 #'   \item{\code{info}}{list with the repository's \code{full_name},
@@ -554,43 +568,17 @@ github_tree_files <- function(repo) {
   is_link <- vapply(blobs, \(x) identical(x$mode, "120000"), logical(1))
   link_paths <- vapply(blobs[is_link], \(x) x$path %empty_or% "", character(1))
   blobs   <- blobs[!is_link]
-  n_files <- length(blobs)
-
   # ── 3. Build file data.frame ─────────────────────────────────────────────────
   # %empty_or% (not %||%) because a field can come back as a length-zero
   # value rather than NULL; vapply(..., character(1)/numeric(1)) requires
   # exactly length 1 from every call.
   paths <- vapply(blobs, \(x) x$path %empty_or% "", character(1))
-  if (n_files == 0) {
-    files_df <- data.frame(
-      repo = character(0), clean_repo = character(0), name = character(0),
-      path = character(0), download_url = character(0), size = numeric(0),
-      type = character(0), stringsAsFactors = FALSE)
-  } else {
-    raw_base <- sprintf("https://raw.githubusercontent.com/%s/%s/",
-                        clean_repo, default_branch)
-    # each part of the path encoded (a space, "#", "?", "%" or "+" in a
-    # folder or file name), the slashes kept; `path` and `name` stay as they
-    # are, as the cache's file names and the paths a paper's code reads are
-    # built from them. Unencoded, curl refused every address with a space,
-    # and 184 files of one OSF project's GitHub storage were lost (#667).
-    enc_paths <- vapply(strsplit(paths, "/", fixed = TRUE),
-                        \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
-    files_df <- data.frame(
-      repo         = repo,
-      clean_repo   = clean_repo,
-      name         = basename(paths),
-      path         = paths,
-      download_url = paste0(raw_base, enc_paths),
-      size         = vapply(blobs, \(x) x$size %empty_or% NA_real_, numeric(1)),
-      ft           = "file",
-      stringsAsFactors = FALSE)
-    files_df$ext  <- tolower(tools::file_ext(files_df$name))
-    files_df      <- dplyr::left_join(files_df, metacheck::file_types, by = "ext")
-    files_df$type[is.na(files_df$type)] <- files_df$ft[is.na(files_df$type)]
-    files_df$ft   <- NULL
-    files_df$ext  <- NULL
-  }
+  files_df <- .tree_files_table(
+    repo, clean_repo, paths,
+    raw_base = sprintf("https://raw.githubusercontent.com/%s/%s/",
+                       clean_repo, default_branch),
+    size = vapply(blobs, \(x) x$size %empty_or% NA_real_, numeric(1)),
+    keep_ext = TRUE)
 
   links <- if (length(link_paths)) {
     enc_links <- vapply(strsplit(link_paths, "/", fixed = TRUE),
@@ -604,6 +592,42 @@ github_tree_files <- function(repo) {
   list(gated = FALSE, reason = NA_character_,
        files = files_df, default_branch = default_branch, license = license, info = info,
        links = links)
+}
+
+# The table of files of a GitHub or GitLab tree listing: repo, clean_repo,
+# name, path, download_url, size and type (from metacheck::file_types, NA
+# for an extension that is not in it). `paths` are the files' paths,
+# `raw_base` the address their paths are added to, `size` their sizes. With
+# `keep_ext`, the extension is kept as the column `ext` before `type`, where
+# github_files() has it: github_tree_files() gave `ext` only when it had to
+# list the repository folder by folder with github_files().
+.tree_files_table <- function(repo, clean_repo, paths, raw_base, size = NA_real_, keep_ext = FALSE) {
+  if (length(paths) == 0) {
+    out <- data.frame(
+      repo = character(0), clean_repo = character(0), name = character(0),
+      path = character(0), download_url = character(0), size = numeric(0),
+      ext = character(0), type = character(0))
+    if (!keep_ext) out$ext <- NULL
+    return(out)
+  }
+  # each part of the path encoded (a space, "#", "?", "%" or "+" in a
+  # folder or file name), the slashes kept; `path` and `name` stay as they
+  # are, as the cache's file names and the paths a paper's code reads are
+  # built from them. Unencoded, curl refused every address with a space,
+  # and 184 files of one OSF project's GitHub storage were lost (#667).
+  enc_paths <- vapply(strsplit(paths, "/", fixed = TRUE),
+                      \(p) paste(utils::URLencode(p, reserved = TRUE), collapse = "/"), character(1))
+  files_df <- data.frame(
+    repo = repo,
+    clean_repo = clean_repo,
+    name = basename(paths),
+    path = paths,
+    download_url = paste0(raw_base, enc_paths),
+    size = size)
+  files_df$ext <- tolower(tools::file_ext(files_df$name))
+  files_df <- dplyr::left_join(files_df, metacheck::file_types, by = "ext")
+  if (!keep_ext) files_df$ext <- NULL
+  files_df
 }
 
 # The symbolic links of a repository listing, as a data frame: path, target

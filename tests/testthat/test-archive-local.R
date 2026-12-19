@@ -170,3 +170,12 @@ test_that("local_files lists several paths recursively when asked (U49)", {
   file.create(file.path(d2, "b.csv"))
   expect_setequal(local_files(c(d1, d2), recursive = TRUE)$file_name, c("a.csv", "b.csv"))
 })
+
+test_that("local_files leaves out installed software such as node_modules (#763)", {
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "node_modules", "pkg"), recursive = TRUE)
+  writeLines("{}", file.path(d, "node_modules", "pkg", "package.json"))
+  writeLines("x <- 1", file.path(d, "analysis.R"))
+  f <- local_files(d, recursive = TRUE)
+  expect_equal(f$file_name, "analysis.R")
+})

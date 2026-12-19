@@ -113,9 +113,15 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param use_bibr logical; when `TRUE`, respects confident bibr
+#'   `info$paper_type` classifications for non-live-data papers (`review`,
+#'   `meta_analysis`, `commentary`, `corrigendum`, `erratum`, `retraction`),
+#'   treating them as `data_source = "none"` / `needs_ethics = FALSE` (opt-in
+#'   pending validation; default `FALSE`)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself (it reads the result of the power check), so the value has no effect yet
 #'
 #' @returns a list
-ethics_check <- function(paper) {
+ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
 
   ## patterns ----
   ethics_words <- c(
@@ -158,13 +164,9 @@ ethics_check <- function(paper) {
     "comit[eé]\\s+d.[ée]thique\\s+(en\\s+exp[eé]rimentation\\s+animale|animale)",
     "\\bceea\\b",
     # approval phrasing
-    "ethics\\s+(approval|clearance)\\s+(was\\s+)?(granted|obtained|received|given|secured)",
     "ethics\\s+(approval|clearance)",
-    "ethical\\s+(approval|clearance)\\s+(was\\s+)?(granted|obtained|received|given|secured)",
     "ethical\\s+(approval|clearance)",
     "ethically\\s+approved",
-    "ethical\\s+approval\\s+was\\s+(granted|obtained|received|given|secured)",
-    "ethics\\s+approval\\s+was\\s+(granted|obtained|received|given|secured)",
     "received\\s+ethical?\\s+approval",
     "approved\\s+by\\s+(the\\s+)?(ethics|irb|institutional|independent|local|review|research)",
     "approved\\s+by\\s+.{0,60}ethics\\s+(committee|board|panel|sub-?committee)",
@@ -274,6 +276,41 @@ ethics_check <- function(paper) {
   ethics_null <- vapply(summary_table$ethics_statements, is.null, logical(1))
   summary_table$ethics_statements[ethics_null] <- NA_character_
 
+  # Optional bibr paper_type override (D85): non-live-data papers confidently
+  # classified by bibr do not require an ethics statement.
+  if (isTRUE(use_bibr)) {
+    skipped <- .paper_skipped_types(paper, .PAPER_NO_LIVE_DATA)
+    if (length(skipped)) {
+      hit <- summary_table$paper_id %in% names(skipped)
+      if (any(hit)) {
+        hit_ids <- summary_table$paper_id[hit]
+        summary_table$data_source[hit] <- "none"
+        summary_table$needs_ethics[hit] <- FALSE
+        summary_table$data_source_signs[hit] <- paste0(
+          "bibr paper_type: ", unname(skipped[hit_ids])
+        )
+        summary_table$data_source_statements[hit] <- rep(list(NA_character_), sum(hit))
+        if (nrow(source_table)) {
+          source_table <- source_table[!(source_table$paper_id %in% hit_ids), , drop = FALSE]
+        }
+      }
+    }
+  }
+
+  # The ethics statement the article declares (a paper read from a
+  # publisher's XML has it in `info$ethics_statement`) wins over a search
+  # that found nothing: it is the statement. `ethics_source` says where the
+  # statement is from: "text", "metadata" or "both"; NA when neither.
+  declared <- .ethics_declared(paper)
+  k <- match(summary_table$paper_id, declared$paper_id)
+  in_meta <- !is.na(k)
+  in_text <- summary_table$ethics_approved
+  summary_table$ethics_source <- ifelse(in_text & in_meta, "both",
+                                        ifelse(in_meta, "metadata", ifelse(in_text, "text", NA_character_)))
+  only_meta <- in_meta & !in_text
+  summary_table$ethics_approved[only_meta] <- TRUE
+  summary_table$ethics_statements[only_meta] <- as.list(declared$text[k[only_meta]])
+
   # traffic_light + summary_text ----
   # A statement is expected for the authors' own data and for records
   # obtained for the study; a paper whose data source is uncertain is
@@ -319,6 +356,8 @@ ethics_check <- function(paper) {
     src <- summary_table$data_source[[1]]
     is_approved <- summary_table$ethics_approved[[1]]
     statements <- unique(table$text[table$ethics])
+    # the declared statement, when the search found none
+    if (!length(statements) && is_approved) statements <- unlist(summary_table$ethics_statements[[1]])
     evidence <- source_table$text
     signs <- summary_table$data_source_signs[[1]]
 
@@ -370,4 +409,18 @@ ethics_check <- function(paper) {
     summary_text = summary_text,
     report = report
   )
+}
+
+#' The ethics statement an article declares
+#'
+#' @param paper a paper object or paperlist object
+#' @returns a data frame: `paper_id` and `text`, a row per paper whose info
+#'   table has a declared statement (a paper read from a publisher's XML)
+#' @noRd
+.ethics_declared <- function(paper) {
+  empty <- data.frame(paper_id = character(0), text = character(0))
+  info <- tryCatch(paper_table(paper, "info"), error = function(e) NULL)
+  if (!is.data.frame(info) || !all(c("paper_id", "ethics_statement") %in% names(info))) return(empty)
+  has <- !is.na(info$ethics_statement) & nzchar(info$ethics_statement)
+  data.frame(paper_id = as.character(info$paper_id[has]), text = as.character(info$ethics_statement[has]))
 }

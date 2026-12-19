@@ -4,13 +4,16 @@
 \alias{.aspredicted_info}
 \title{Retrieve and process info from AsPredicted by URL}
 \usage{
-.aspredicted_info(ap_url, page = TRUE)
+.aspredicted_info(ap_url, page = TRUE, pb = NULL)
 }
 \arguments{
 \item{ap_url}{an AsPredicted URL}
 
 \item{page}{if \code{FALSE}, the web page is not read when the API fails (after
 AsPredicted asked for a captcha)}
+
+\item{pb}{a progress bar passed from another function; the progress texts
+are shown on it when given, and are messages otherwise}
 }
 \value{
 a data frame of information; attribute \code{route} is \code{"api"} or

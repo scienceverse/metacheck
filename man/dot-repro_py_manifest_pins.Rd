@@ -10,8 +10,10 @@
 \item{manifest_text}{character vector of the manifest file's lines, or NULL}
 }
 \value{
-a data frame with \code{package} (lowercased, as PyPI names are
-case-insensitive) and \code{requirement} (the requirement text, for
+a data frame with \code{package} (in lower case with "-" for "_" and
+".", as PyPI compares names, see \code{.repro_py_norm_name()}; for an install
+from a repository or web address the name after \verb{#egg=}, and such a line
+without a name is left out) and \code{requirement} (the requirement text, for
 \code{repro_install_deps_py()}/\code{repro_install_deps_py_docker()} to pass to
 \verb{pip install} verbatim). Empty frame when \code{manifest_text} is NULL/empty.
 }

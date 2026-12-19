@@ -1,59 +1,86 @@
 {
   "paper_id": "to_err_is_human",
-  "info": [
-    {
-      "title": "To Err is Human: An Empirical Investigation",
-      "keywords": null,
-      "doi": "10.32614/10.5281/zenodo.2669586",
-      "file_hash": "62ede2964b174f6d",
-      "input_format": "grobid 0.9.0",
-      "file_name": "/Users/debruine/rproj/scienceverse/metacheck/inst/demos/to_err_is_human.xml",
-      "bibr_version": "10.0",
-      "paper_type": "unknown",
-      "paper_type_confidence": 0,
-      "oecd_l1": null,
-      "oecd_l2": null,
-      "oecd_confidence": null
-    }
-  ],
+  "schema_version": "12.0",
+  "source": {
+    "file_name": "to_err_is_human.pdf",
+    "sha256": "a26373a4f28e3718c84fafb510916131a15daea45ffa232e802871f71281ab6f",
+    "input_format": "pdf"
+  },
+  "metadata": {
+    "title": "To Err is Human: An Empirical Investigation",
+    "abstract": "This paper demonstrates some good and poor practices for use with the {metacheck} R package. All data are simulated. The paper shows examples of (1) open and closed OSF links; (2a) citation of retracted papers, (2b) citations without a doi, (2c) citations with Pubpeer comments, (2d) citations in the FLoRA replication database, and (2e) missing/mismatched/incorrect citations and references; (3a) R files with code on GitHub that do not load libraries in one location, (3b) load files that are not shared in the repository, (3c) lack comments, and (3d) have absolute file paths; (4) imprecise reporting of non-significant p-values; (5) tests with and without effect sizes; (6) use of \"marginally significant\" to describe non-significant findings; (7) a power analysis reporting some of the essential attributes; and (8) retrieving information from preregistrations.",
+    "keywords": [],
+    "doi": null,
+    "pmid": null,
+    "pmcid": null,
+    "arxiv": null,
+    "language": null,
+    "paper_type": null,
+    "oecd_l1": null,
+    "oecd_l2": null,
+    "journal": null,
+    "volume": null,
+    "issue": null,
+    "first_page": null,
+    "last_page": null,
+    "issn": null,
+    "publisher": null,
+    "published": null,
+    "published_date": null,
+    "license": null,
+    "license_url": null,
+    "license_spdx": null,
+    "funding_statement": null,
+    "coi_statement": null,
+    "ethics_statement": null,
+    "data_availability": null
+  },
   "author": [
     {
       "author_id": 1,
       "given": "Daniel",
       "family": "Lakens",
-      "affiliation": "",
-      "email": "",
+      "suffix": null,
+      "literal": null,
+      "email": null,
       "corresponding": false,
-      "orcid": "",
-      "role": []
+      "orcid": null,
+      "role": [],
+      "credit_roles": []
     },
     {
       "author_id": 2,
       "given": "Lisa",
       "family": "Debruine",
-      "affiliation": "",
-      "email": "",
+      "suffix": null,
+      "literal": null,
+      "email": null,
       "corresponding": false,
-      "orcid": "",
-      "role": []
+      "orcid": null,
+      "role": [],
+      "credit_roles": []
     },
     {
       "author_id": 3,
       "given": "Jakub",
       "family": "Werner",
-      "affiliation": "",
-      "email": "",
+      "suffix": null,
+      "literal": null,
+      "email": null,
       "corresponding": false,
-      "orcid": "",
-      "role": []
+      "orcid": null,
+      "role": [],
+      "credit_roles": []
     }
   ],
+  "affiliation": [],
+  "funding": [],
   "text": [
     {
       "text": "This paper demonstrates some good and poor practices for use with the {metacheck} R package.",
       "text_id": 1,
       "paragraph_id": 1,
-      "section_id": 0,
+      "section_id": 1,
       "page_number": null,
       "formatted": null
     },
@@ -61,7 +88,7 @@
       "text": "All data are simulated.",
       "text_id": 2,
       "paragraph_id": 1,
-      "section_id": 0,
+      "section_id": 1,
       "page_number": null,
       "formatted": null
     },
@@ -69,7 +96,7 @@
       "text": "The paper shows examples of (1) open and closed OSF links; (2a) citation of retracted papers, (2b) citations without a doi, (2c) citations with Pubpeer comments, (2d) citations in the FLoRA replication database, and (2e) missing/mismatched/incorrect citations and references; (3a) R files with code on GitHub that do not load libraries in one location, (3b) load files that are not shared in the repository, (3c) lack comments, and (3d) have absolute file paths; (4) imprecise reporting of non-significant p-values; (5) tests with and without effect sizes; (6) use of \"marginally significant\" to describe non-significant findings; (7) a power analysis reporting some of the essential attributes; and (8) retrieving information from preregistrations.",
       "text_id": 3,
       "paragraph_id": 1,
-      "section_id": 0,
+      "section_id": 1,
       "page_number": null,
       "formatted": null
     },
@@ -77,15 +104,15 @@
       "text": "Although intentional dishonesty might be a successful way to boost creativity (Gino and Wiltermuth 2014), it is safe to say most mistakes researchers make are unintentional.",
       "text_id": 4,
       "paragraph_id": 2,
-      "section_id": 1,
+      "section_id": 2,
       "page_number": null,
-      "formatted": "Although intentional dishonesty might be a successful way to boost creativity <ref type=\"bibr\" target=\"#b2\">(Gino and Wiltermuth 2014)<\/ref>, it is safe to say most mistakes researchers make are unintentional."
+      "formatted": null
     },
     {
       "text": "From a human factors perspective, human error is a symptom of a poor design (Smithy, 2020).",
       "text_id": 5,
       "paragraph_id": 2,
-      "section_id": 1,
+      "section_id": 2,
       "page_number": null,
       "formatted": null
     },
@@ -93,7 +120,7 @@
       "text": "Automation can be used to check for errors in scientific manuscripts, and inform authors about possible corrections.",
       "text_id": 6,
       "paragraph_id": 2,
-      "section_id": 1,
+      "section_id": 2,
       "page_number": null,
       "formatted": null
     },
@@ -101,7 +128,7 @@
       "text": "In this study we examine the usefulness of metacheck to improve best practices.",
       "text_id": 7,
       "paragraph_id": 2,
-      "section_id": 1,
+      "section_id": 2,
       "page_number": null,
       "formatted": null
     },
@@ -109,23 +136,23 @@
       "text": "In this studyfoot_0 we examine whether automated checks reduce the amount of errors that researchers make in scientific manuscripts.",
       "text_id": 8,
       "paragraph_id": 3,
-      "section_id": 2,
+      "section_id": 3,
       "page_number": null,
-      "formatted": "In this study<ref type=\"foot\" target=\"#foot_0\">foot_0<\/ref> we examine whether automated checks reduce the amount of errors that researchers make in scientific manuscripts."
+      "formatted": null
     },
     {
       "text": "This study was preregistered at https://osf.io/48ncu and on AsPredicted at https://aspredicted.org/by8i8v.pdf.",
       "text_id": 9,
       "paragraph_id": 3,
-      "section_id": 2,
+      "section_id": 3,
       "page_number": null,
-      "formatted": "This study was preregistered at <ref type=\"url\" target=\"https://osf.io/48ncu\">https://osf.io/48ncu<\/ref> and on AsPredicted at <ref type=\"url\" target=\"https://aspredicted.org/by8i8v.pdf\">https://aspredicted.org/by8i8v.pdf<\/ref>."
+      "formatted": null
     },
     {
       "text": "We randomly assigned 50 scientists to a condition where their manuscript was automatically checked for errors, and 50 scientists to a control condition with a checklist.",
       "text_id": 10,
       "paragraph_id": 4,
-      "section_id": 3,
+      "section_id": 4,
       "page_number": null,
       "formatted": null
     },
@@ -133,7 +160,7 @@
       "text": "Scientists had the opportunity to make changes to their manuscript based on the feedback of the tool.",
       "text_id": 11,
       "paragraph_id": 4,
-      "section_id": 3,
+      "section_id": 4,
       "page_number": null,
       "formatted": null
     },
@@ -141,7 +168,7 @@
       "text": "We subsequently coded all manuscripts for mistakes, and counted the total number of mistakes.",
       "text_id": 12,
       "paragraph_id": 4,
-      "section_id": 3,
+      "section_id": 4,
       "page_number": null,
       "formatted": null
     },
@@ -149,7 +176,7 @@
       "text": "We also measured the expertise of researchers (in years) to explore whether the automated tool would be more useful, the less research experience researchers had.",
       "text_id": 13,
       "paragraph_id": 4,
-      "section_id": 3,
+      "section_id": 4,
       "page_number": null,
       "formatted": null
     },
@@ -157,23 +184,23 @@
       "text": "We also asked researchers to rate how useful they found the checklist or app on a scale from 1 (not at all) to 7 (extremely useful).",
       "text_id": 14,
       "paragraph_id": 4,
-      "section_id": 3,
+      "section_id": 4,
       "page_number": null,
       "formatted": null
     },
     {
-      "text": "On average researchers in the experimental (app) condition made fewer mistakes (M = 9.12) than researchers in the control (checklist) condition (M = 10.9), t(97.7) = 2.9, p = 0.005, d =0.59.",
+      "text": "On average researchers in the experimental (app) condition made fewer mistakes (M = 9.12) than researchers in the control (checklist) condition (M = 10.9), t(97.7) = 2.9, p = 0.005, d = 0.59.",
       "text_id": 15,
       "paragraph_id": 4,
-      "section_id": 3,
+      "section_id": 4,
       "page_number": null,
       "formatted": null
     },
     {
-      "text": "On average researchers in the experimental condition found the app marginally significantly more useful (M = 5.06) than researchers in the control condition found the checklist (M = 4.5), t(97.2) = -1.96, p =0.152.",
+      "text": "On average researchers in the experimental condition found the app marginally significantly more useful (M = 5.06) than researchers in the control condition found the checklist (M = 4.5), t(97.2) = -1.96, p = 0.152.",
       "text_id": 16,
       "paragraph_id": 5,
-      "section_id": 3,
+      "section_id": 4,
       "page_number": null,
       "formatted": null
     },
@@ -181,15 +208,15 @@
       "text": "There was no effect of experience on the reduction in errors when using the tool (p > .05), as the correlation was non-significant (Figure 2).",
       "text_id": 17,
       "paragraph_id": 6,
-      "section_id": 3,
+      "section_id": 4,
       "page_number": null,
-      "formatted": "There was no effect of experience on the reduction in errors when using the tool (p &gt; .05), as the correlation was non-significant (Figure <ref type=\"figure\" target=\"#fig_0\">2<\/ref>)."
+      "formatted": null
     },
     {
       "text": "Since our data are simulated for demonstration purposes, of course they confirm our hypotheses.",
       "text_id": 18,
       "paragraph_id": 7,
-      "section_id": 4,
+      "section_id": 5,
       "page_number": null,
       "formatted": null
     },
@@ -197,7 +224,7 @@
       "text": "It seems automated tools can help prevent errors by providing researchers with feedback about potential mistakes, and researchers feel the app",
       "text_id": 19,
       "paragraph_id": 7,
-      "section_id": 4,
+      "section_id": 5,
       "page_number": null,
       "formatted": null
     },
@@ -205,23 +232,23 @@
       "text": "Data and analysis code is available on GitHub from https://github.com/Lak-ens/to_err_is_human and from https://researchbox.org/4377.",
       "text_id": 20,
       "paragraph_id": 8,
-      "section_id": 5,
+      "section_id": 6,
       "page_number": null,
-      "formatted": "Data and analysis code is available on GitHub from <ref type=\"url\" target=\"https://github.com/Lak-\">https://github.com/Lak-<\/ref>ens/to_err_is_human and from <ref type=\"url\" target=\"https://researchbox.org/4377\">https://researchbox.org/4377<\/ref>."
+      "formatted": null
     },
     {
       "text": "Data is also available from https://osf.io/5tbm9 and code is also available from https://osf.io/629bx.",
       "text_id": 21,
       "paragraph_id": 9,
-      "section_id": 5,
+      "section_id": 6,
       "page_number": null,
-      "formatted": "Data is also available from <ref type=\"url\" target=\"https://osf.io/5tbm9\">https://osf.io/5tbm9<\/ref> and code is also available from <ref type=\"url\" target=\"https://osf.io/629bx\">https://osf.io/629bx<\/ref>."
+      "formatted": null
     },
     {
       "text": "The authors declare a conflict of interest.",
       "text_id": 22,
       "paragraph_id": 10,
-      "section_id": 6,
+      "section_id": 7,
       "page_number": null,
       "formatted": null
     },
@@ -229,7 +256,7 @@
       "text": "We really want to see this project succeed and help researchers make their papers better.",
       "text_id": 23,
       "paragraph_id": 10,
-      "section_id": 6,
+      "section_id": 7,
       "page_number": null,
       "formatted": null
     },
@@ -237,505 +264,648 @@
       "text": "We conducted a sensitivity power analysis 2 to determine that a Cohen's d of 0.50 is the smallest effect size that we could detect with N = 50 participants in each group and 80% power.",
       "text_id": 24,
       "paragraph_id": 11,
-      "section_id": 7,
+      "section_id": 8,
       "page_number": null,
       "formatted": null
     },
     {
-      "text": "We simulated the data using Faux (DeBruine 2025) (Table 1, Figure 1).2",
+      "text": "We simulated the data using Faux (DeBruine 2025) (Table 1, Figure 1).",
       "text_id": 25,
       "paragraph_id": 12,
-      "section_id": 8,
-      "page_number": null,
-      "formatted": "We simulated the data using Faux (DeBruine 2025) (Table <ref type=\"table\">1<\/ref>, Figure <ref type=\"figure\" target=\"#fig_1\">1<\/ref>).2"
-    },
-    {
-      "text": "The code we used for this analysis is as follows.",
-      "text_id": 26,
-      "paragraph_id": 13,
-      "section_id": 8,
-      "page_number": null,
-      "formatted": null
-    },
-    {
-      "text": "pwr::pwr.t.test(n = 50, power = 0.8, alternative = \"greater\") is useful.",
-      "text_id": 27,
-      "paragraph_id": 14,
-      "section_id": 8,
-      "page_number": null,
-      "formatted": null
-    },
-    {
-      "text": "We conclude the use of automated checks has potential to reduce the number of mistakes in scientific manuscripts.",
-      "text_id": 28,
-      "paragraph_id": 14,
-      "section_id": 8,
-      "page_number": null,
-      "formatted": null
-    },
-    {
-      "text": "Figure2: The effect of experience on the reduction in errors.",
-      "text_id": 29,
-      "paragraph_id": 15,
       "section_id": 9,
       "page_number": null,
       "formatted": null
     },
     {
-      "text": "The average number of mistakes and usefulness score for the control and experimental conditions.",
+      "text": "2",
+      "text_id": 26,
+      "paragraph_id": 12,
+      "section_id": 9,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "The code we used for this analysis is as follows.",
+      "text_id": 27,
+      "paragraph_id": 13,
+      "section_id": 9,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "pwr::pwr.t.test(n = 50, power = 0.8, alternative = \"greater\") is useful.",
+      "text_id": 28,
+      "paragraph_id": 14,
+      "section_id": 9,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "We conclude the use of automated checks has potential to reduce the number of mistakes in scientific manuscripts.",
+      "text_id": 29,
+      "paragraph_id": 14,
+      "section_id": 9,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "DeBruine, Lisa. 2025. Faux: Simulation for Factorial Designs. Zenodo. https://doi.org/10.5281/10.5281/zenodo.2669586.",
       "text_id": 30,
+      "paragraph_id": 15,
+      "section_id": 10,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "Eagly, Alice H., and Wendy Wood. 1999. \"The Origins of Sex Differences in Human Behavior: Evolved Dispositions Versus Social Roles.\" American Psychologist 54 (6): 408-23. https://doi.org/10.1037/0003-066x.54.6.408.",
+      "text_id": 31,
       "paragraph_id": 16,
       "section_id": 10,
       "page_number": null,
       "formatted": null
     },
     {
-      "text": "The simulated data.",
-      "text_id": 31,
-      "paragraph_id": 17,
-      "section_id": 11,
-      "page_number": null,
-      "formatted": null
-    },
-    {
-      "text": "Remember, this is a demo and none of this is real.",
-      "text_id": 32,
-      "paragraph_id": 18,
-      "section_id": 12,
-      "page_number": null,
-      "formatted": "<note place=\"foot\" n=\"1\" xml:id=\"foot_0\">   <p>Remember, this is a demo and none of this is real.<\/p> <\/note>"
-    },
-    {
-      "text": "DeBruine, Lisa. 2025. Faux: Simulation for Factorial Designs. Zenodo. https: //doi.org/10.5281/10.5281/zenodo.2669586.",
-      "text_id": 33,
-      "paragraph_id": 19,
-      "section_id": 13,
-      "page_number": null,
-      "formatted": null
-    },
-    {
-      "text": "Eagly, Alice H., and Wendy Wood. 1999. \"The Origins of Sex Differences in Human Behavior: Evolved Dispositions Versus Social Roles.\" American Psychologist 54 (6): 408-23. https://doi.org/10.1037/0003-066x.54.6.408.",
-      "text_id": 34,
-      "paragraph_id": 20,
-      "section_id": 13,
-      "page_number": null,
-      "formatted": null
-    },
-    {
       "text": "Gino, Francesca, and Scott S. Wiltermuth. 2014. \"Evil Genius? How Dishonesty Can Lead to Greater Creativity.\" Psychological Science 25 (4): 973-81. https://doi.org/10.1177/0956797614520714.",
-      "text_id": 35,
-      "paragraph_id": 21,
-      "section_id": 13,
+      "text_id": 32,
+      "paragraph_id": 17,
+      "section_id": 10,
       "page_number": null,
       "formatted": null
     },
     {
       "text": "Lakens, Daniël. 2018. \"Equivalence Testing for Psychological Research.\" Ad- vances in Methods and Practices in Psychological Science 1: 259-70.",
-      "text_id": 36,
-      "paragraph_id": 22,
-      "section_id": 13,
+      "text_id": 33,
+      "paragraph_id": 18,
+      "section_id": 10,
       "page_number": null,
       "formatted": null
     },
     {
       "text": "Smith, F. 2021. \"Human Error Is a Symptom of a Poor Design.\" Journal of Journals. https://doi.org/10.0000/0123456789.",
+      "text_id": 34,
+      "paragraph_id": 19,
+      "section_id": 10,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "Figure2: The effect of experience on the reduction in errors.",
+      "text_id": 35,
+      "paragraph_id": 20,
+      "section_id": null,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "Table 1: The average number of mistakes and usefulness score for the control and experimental conditions.",
+      "text_id": 36,
+      "paragraph_id": 21,
+      "section_id": null,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "Figure 1: The simulated data.",
       "text_id": 37,
+      "paragraph_id": 22,
+      "section_id": null,
+      "page_number": null,
+      "formatted": null
+    },
+    {
+      "text": "Remember, this is a demo and none of this is real.",
+      "text_id": 38,
       "paragraph_id": 23,
-      "section_id": 13,
+      "section_id": null,
       "page_number": null,
       "formatted": null
     }
   ],
   "section": [
     {
-      "section_id": 0,
-      "header": "Abstract",
-      "parent_section_id": null,
-      "section_type": "abstract",
-      "classification_score": null
-    },
-    {
       "section_id": 1,
-      "header": "[div-01]",
+      "header": "Abstract",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "intro",
-      "classification_score": null
+      "section_type": "abstract"
     },
     {
       "section_id": 2,
-      "header": "Method",
+      "header": null,
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "method",
-      "classification_score": null
+      "section_type": "intro"
     },
     {
       "section_id": 3,
-      "header": "Procedure",
+      "header": "Method",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "method",
-      "classification_score": null
+      "section_type": "method"
     },
     {
       "section_id": 4,
-      "header": "Discussion",
+      "header": "Procedure",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "discussion",
-      "classification_score": null
+      "section_type": "method"
     },
     {
       "section_id": 5,
-      "header": "Data Availability",
+      "header": "Discussion",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "availability",
-      "classification_score": null
+      "section_type": "discussion"
     },
     {
       "section_id": 6,
-      "header": "Author Notes",
+      "header": "Data Availability",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "contribution",
-      "classification_score": null
+      "section_type": "data_availability"
     },
     {
       "section_id": 7,
-      "header": "Power Analysis",
+      "header": "Author Notes",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "annex",
-      "classification_score": null
+      "section_type": "author_contributions"
     },
     {
       "section_id": 8,
-      "header": "Results",
+      "header": "Power Analysis",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "annex",
-      "classification_score": null
+      "section_type": "appendix"
     },
     {
       "section_id": 9,
-      "header": "Figure 2 :",
+      "header": "Results",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "figure",
-      "classification_score": null
+      "section_type": "appendix"
     },
     {
       "section_id": 10,
-      "header": "Table 1 :",
-      "parent_section_id": null,
-      "section_type": "table",
-      "classification_score": null
-    },
-    {
-      "section_id": 11,
-      "header": "Figure 1 :",
-      "parent_section_id": null,
-      "section_type": "figure",
-      "classification_score": null
-    },
-    {
-      "section_id": 12,
-      "header": "",
-      "parent_section_id": null,
-      "section_type": "foot",
-      "classification_score": null
-    },
-    {
-      "section_id": 13,
       "header": "References",
+      "level": 1,
       "parent_section_id": null,
-      "section_type": "references",
-      "classification_score": null
+      "section_type": "references"
     }
   ],
   "url": [
     {
+      "url_id": 1,
       "href": "https://osf.io/48ncu",
       "link_text": null,
-      "text_id": 9
+      "text_id": 9,
+      "start": 32,
+      "end": 52
     },
     {
+      "url_id": 2,
       "href": "https://aspredicted.org/by8i8v.pdf",
       "link_text": null,
-      "text_id": 9
+      "text_id": 9,
+      "start": 75,
+      "end": 109
     },
     {
+      "url_id": 3,
       "href": "https://github.com/Lak-",
       "link_text": null,
-      "text_id": 20
+      "text_id": 20,
+      "start": 51,
+      "end": 74
     },
     {
+      "url_id": 4,
       "href": "https://researchbox.org/4377",
       "link_text": null,
-      "text_id": 20
+      "text_id": 20,
+      "start": 103,
+      "end": 131
     },
     {
+      "url_id": 5,
       "href": "https://osf.io/5tbm9",
       "link_text": null,
-      "text_id": 21
+      "text_id": 21,
+      "start": 28,
+      "end": 48
     },
     {
+      "url_id": 6,
       "href": "https://osf.io/629bx",
       "link_text": null,
-      "text_id": 21
+      "text_id": 21,
+      "start": 81,
+      "end": 101
     }
   ],
   "bib": [
     {
+      "bib_id": 1,
+      "text_id": 30,
       "bib_type": "book",
       "doi": "10.32614/10.5281/zenodo.2669586",
       "title": "Faux: Simulation for Factorial Designs",
       "authors": "Debruine, Lisa",
-      "editors": "",
-      "publisher": "",
+      "editors": null,
+      "publisher": null,
       "year": 2025,
-      "volume": "",
-      "issue": "",
+      "year_suffix": null,
+      "date": null,
+      "published_date": "2025",
+      "container": null,
+      "volume": null,
+      "issue": null,
       "first_page": null,
       "last_page": null,
-      "container": null,
-      "bib_id": 0,
-      "year_suffix": "",
-      "text_id": 33
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null
     },
     {
-      "bib_type": "article",
+      "bib_id": 2,
+      "text_id": 31,
+      "bib_type": "journal_article",
       "doi": "10.1037/0003-066x.54.6.408",
       "title": "The Origins of Sex Differences in Human Behavior: Evolved Dispositions Versus Social Roles",
       "authors": "Eagly, Alice H; Wood, Wendy",
-      "editors": "",
-      "publisher": "",
+      "editors": null,
+      "publisher": null,
       "year": 1999,
+      "year_suffix": null,
+      "date": null,
+      "published_date": "1999",
+      "container": "American Psychologist",
       "volume": "54",
       "issue": "6",
       "first_page": "408",
       "last_page": "423",
-      "container": "American Psychologist",
-      "bib_id": 1,
-      "year_suffix": "",
-      "text_id": 34
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null
     },
     {
-      "bib_type": "article",
+      "bib_id": 3,
+      "text_id": 32,
+      "bib_type": "journal_article",
       "doi": "10.1177/0956797614520714",
       "title": "Evil Genius? How Dishonesty Can Lead to Greater Creativity",
       "authors": "Gino, Francesca; Wiltermuth, Scott S",
-      "editors": "",
-      "publisher": "",
+      "editors": null,
+      "publisher": null,
       "year": 2014,
+      "year_suffix": null,
+      "date": null,
+      "published_date": "2014",
+      "container": "Psychological Science",
       "volume": "25",
       "issue": "4",
       "first_page": "973",
       "last_page": "981",
-      "container": "Psychological Science",
-      "bib_id": 2,
-      "year_suffix": "",
-      "text_id": 35
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null
     },
     {
-      "bib_type": "article",
-      "doi": "",
+      "bib_id": 4,
+      "text_id": 33,
+      "bib_type": "journal_article",
+      "doi": null,
       "title": "Equivalence Testing for Psychological Research",
       "authors": "Lakens, Daniël",
-      "editors": "",
-      "publisher": "",
+      "editors": null,
+      "publisher": null,
       "year": 2018,
+      "year_suffix": null,
+      "date": null,
+      "published_date": "2018",
+      "container": "Psychological Science",
       "volume": "1",
-      "issue": "",
+      "issue": null,
       "first_page": "259",
       "last_page": "270",
-      "container": "Psychological Science",
-      "bib_id": 3,
-      "year_suffix": "",
-      "text_id": 36
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null
     },
     {
-      "bib_type": "article",
+      "bib_id": 5,
+      "text_id": 34,
+      "bib_type": "journal_article",
       "doi": "10.0000/0123456789",
       "title": "Human Error Is a Symptom of a Poor Design",
       "authors": "Smith, F",
-      "editors": "",
-      "publisher": "",
+      "editors": null,
+      "publisher": null,
       "year": 2021,
-      "volume": "",
-      "issue": "",
+      "year_suffix": null,
+      "date": null,
+      "published_date": "2021",
+      "container": "Journal of Journals",
+      "volume": null,
+      "issue": null,
       "first_page": null,
       "last_page": null,
-      "container": "Journal of Journals",
-      "bib_id": 4,
-      "year_suffix": "",
-      "text_id": 37
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null
     }
   ],
   "xref": [
     {
-      "xref_id": 2,
-      "xref_type": "bibr",
+      "xref_id": 1,
+      "target_id": 3,
+      "xref_type": "bib",
       "contents": "(Gino and Wiltermuth 2014)",
-      "text_id": 4
+      "text_id": 4,
+      "start": 78,
+      "end": 104
     },
     {
-      "xref_id": 0,
+      "xref_id": 2,
+      "target_id": 1,
       "xref_type": "foot",
       "contents": "foot_0",
-      "text_id": 8
+      "text_id": 8,
+      "start": 13,
+      "end": 19
     },
     {
-      "xref_id": 0,
+      "xref_id": 3,
+      "target_id": 1,
       "xref_type": "figure",
       "contents": "2",
-      "text_id": 17
+      "text_id": 17,
+      "start": 139,
+      "end": 140
     },
     {
-      "xref_id": null,
+      "xref_id": 4,
+      "target_id": null,
       "xref_type": "table",
       "contents": "1",
-      "text_id": 25
+      "text_id": 25,
+      "start": null,
+      "end": null
     },
     {
-      "xref_id": 1,
+      "xref_id": 5,
+      "target_id": 2,
       "xref_type": "figure",
       "contents": "1",
-      "text_id": 25
+      "text_id": 25,
+      "start": null,
+      "end": null
     }
   ],
   "figure": [
     {
       "figure_id": 1,
-      "section_id": 9,
+      "label": "2",
+      "section_id": null,
+      "text_id": 35,
       "image": null,
+      "caption": "Figure2: The effect of experience on the reduction in errors.",
       "page_number": null
     },
     {
       "figure_id": 2,
-      "section_id": 11,
+      "label": "1",
+      "section_id": null,
+      "text_id": 37,
       "image": null,
+      "caption": "Figure 1: The simulated data.",
       "page_number": null
     }
   ],
   "table": [
     {
       "table_id": 1,
-      "section_id": 10,
-      "html": "<table>\n  <row>\n    <cell>Condition<\/cell>\n    <cell cols=\"2\">Mistakes Usefulness<\/cell>\n  <\/row>\n  <row>\n    <cell>control<\/cell>\n    <cell>10.90<\/cell>\n    <cell>4.50<\/cell>\n  <\/row>\n  <row>\n    <cell>experimental<\/cell>\n    <cell>9.12<\/cell>\n    <cell>5.06<\/cell>\n  <\/row>\n<\/table>",
-      "contents": null,
+      "label": "1",
+      "section_id": null,
+      "text_id": 36,
+      "html": null,
+      "contents": [
+        ["Condition", "Mistakes Usefulness", "Mistakes Usefulness"],
+        ["control", "10.90", "4.50"],
+        ["experimental", "9.12", "5.06"]
+      ],
+      "caption": "Table 1: The average number of mistakes and usefulness score for the control and experimental conditions.",
       "page_number": null
+    }
+  ],
+  "footnote": [
+    {
+      "footnote_id": 1,
+      "label": "1",
+      "text_id": 38
     }
   ],
   "eq": [
     {
+      "eq_id": 1,
       "text_id": 15,
+      "start": null,
+      "end": null,
       "grp_id": 1,
+      "verbatim": null,
       "lhs": "M",
       "df": null,
       "comp": "=",
       "rhs": "9.12"
     },
     {
+      "eq_id": 2,
       "text_id": 15,
+      "start": null,
+      "end": null,
       "grp_id": 1,
+      "verbatim": null,
       "lhs": "M",
       "df": null,
       "comp": "=",
       "rhs": "10.9"
     },
     {
+      "eq_id": 3,
       "text_id": 15,
+      "start": null,
+      "end": null,
       "grp_id": 1,
+      "verbatim": null,
       "lhs": "t",
-      "df": "(97.7)",
+      "df": "97.7",
       "comp": "=",
       "rhs": "2.9"
     },
     {
+      "eq_id": 4,
       "text_id": 15,
+      "start": null,
+      "end": null,
       "grp_id": 1,
+      "verbatim": null,
       "lhs": "p",
       "df": null,
       "comp": "=",
       "rhs": "0.005"
     },
     {
+      "eq_id": 5,
       "text_id": 15,
+      "start": null,
+      "end": null,
       "grp_id": 1,
+      "verbatim": null,
       "lhs": "d",
       "df": null,
       "comp": "=",
       "rhs": "0.59"
     },
     {
+      "eq_id": 6,
       "text_id": 16,
+      "start": null,
+      "end": null,
       "grp_id": 2,
+      "verbatim": null,
       "lhs": "M",
       "df": null,
       "comp": "=",
       "rhs": "5.06"
     },
     {
+      "eq_id": 7,
       "text_id": 16,
+      "start": null,
+      "end": null,
       "grp_id": 2,
+      "verbatim": null,
       "lhs": "M",
       "df": null,
       "comp": "=",
       "rhs": "4.5"
     },
     {
+      "eq_id": 8,
       "text_id": 16,
+      "start": null,
+      "end": null,
       "grp_id": 2,
+      "verbatim": null,
       "lhs": "t",
-      "df": "(97.2)",
+      "df": "97.2",
       "comp": "=",
       "rhs": "-1.96"
     },
     {
+      "eq_id": 9,
       "text_id": 16,
+      "start": null,
+      "end": null,
       "grp_id": 2,
+      "verbatim": null,
       "lhs": "p",
       "df": null,
       "comp": "=",
       "rhs": "0.152"
     },
     {
+      "eq_id": 10,
       "text_id": 17,
-      "grp_id": 5,
+      "start": null,
+      "end": null,
+      "grp_id": 3,
+      "verbatim": null,
       "lhs": "p",
       "df": null,
       "comp": ">",
       "rhs": ".05"
     },
     {
+      "eq_id": 11,
       "text_id": 24,
-      "grp_id": 3,
+      "start": null,
+      "end": null,
+      "grp_id": 4,
+      "verbatim": null,
       "lhs": "N",
       "df": null,
       "comp": "=",
       "rhs": "50"
     },
     {
-      "text_id": 27,
-      "grp_id": 4,
+      "eq_id": 12,
+      "text_id": 28,
+      "start": null,
+      "end": null,
+      "grp_id": 5,
+      "verbatim": null,
       "lhs": "n",
       "df": null,
       "comp": "=",
       "rhs": "50"
     },
     {
-      "text_id": 27,
-      "grp_id": 4,
+      "eq_id": 13,
+      "text_id": 28,
+      "start": null,
+      "end": null,
+      "grp_id": 5,
+      "verbatim": null,
       "lhs": "power",
       "df": null,
       "comp": "=",
       "rhs": "0.8"
     }
   ],
+  "metadata_match": [],
+  "affiliation_match": [],
+  "funding_match": [],
   "bib_match": [
     {
-      "bib_id": 1,
+      "bib_id": 2,
       "service": "crossref",
       "service_id": null,
       "score": null,
-      "bib_type": "article",
+      "bib_type": "journal_article",
       "doi": "10.1037/0003-066x.54.6.408",
       "title": "The origins of sex differences in human behavior: Evolved dispositions versus social roles.",
-      "authors": [
+      "author": [
         {
           "given": "Alice H.",
           "family": "Eagly"
@@ -745,10 +915,10 @@
           "family": "Wood"
         }
       ],
-      "editors": [],
+      "editor": [],
       "publisher": null,
       "year": 1999,
-      "date": null,
+      "published_date": null,
       "container": "American Psychologist",
       "volume": "54",
       "issue": "6",
@@ -756,17 +926,20 @@
       "last_page": "423",
       "edition": null,
       "version": null,
-      "url": "https://doi.org/10.1037/0003-066x.54.6.408"
+      "url": "https://doi.org/10.1037/0003-066x.54.6.408",
+      "license_url": null,
+      "license_spdx": null,
+      "funder": null
     },
     {
-      "bib_id": 2,
+      "bib_id": 3,
       "service": "crossref",
       "service_id": null,
       "score": null,
-      "bib_type": "article",
+      "bib_type": "journal_article",
       "doi": "10.1177/0956797614520714",
       "title": "Retracted: Evil Genius? How Dishonesty Can Lead to Greater Creativity",
-      "authors": [
+      "author": [
         {
           "given": "Francesca",
           "family": "Gino"
@@ -776,10 +949,10 @@
           "family": "Wiltermuth"
         }
       ],
-      "editors": [],
+      "editor": [],
       "publisher": null,
       "year": 2014,
-      "date": null,
+      "published_date": null,
       "container": "Psychological Science",
       "volume": "25",
       "issue": "4",
@@ -787,17 +960,20 @@
       "last_page": "981",
       "edition": null,
       "version": null,
-      "url": "https://doi.org/10.1177/0956797614520714"
+      "url": "https://doi.org/10.1177/0956797614520714",
+      "license_url": null,
+      "license_spdx": null,
+      "funder": null
     },
     {
-      "bib_id": 3,
+      "bib_id": 4,
       "service": "crossref",
       "service_id": null,
-      "score": 61.7559,
-      "bib_type": "article",
+      "score": null,
+      "bib_type": "journal_article",
       "doi": "10.1177/2515245918770963",
       "title": "Equivalence Testing for Psychological Research: A Tutorial",
-      "authors": [
+      "author": [
         {
           "given": "Daniël",
           "family": "Lakens"
@@ -811,10 +987,10 @@
           "family": "Isager"
         }
       ],
-      "editors": [],
+      "editor": [],
       "publisher": "SAGE Publications",
       "year": 2018,
-      "date": null,
+      "published_date": null,
       "container": "Advances in Methods and Practices in Psychological Science",
       "volume": "1",
       "issue": "2",
@@ -822,7 +998,35 @@
       "last_page": "269",
       "edition": null,
       "version": null,
-      "url": "https://doi.org/10.1177/2515245918770963"
+      "url": "https://doi.org/10.1177/2515245918770963",
+      "license_url": null,
+      "license_spdx": null,
+      "funder": null
     }
-  ]
+  ],
+  "extraction": {
+    "producer": {
+      "name": "grobid",
+      "version": "0.9.0",
+      "build_sha": null
+    },
+    "converter": {
+      "name": "metacheck",
+      "version": "0.5.1.11",
+      "build_sha": null
+    },
+    "completed_at": "2026-05-27T08:58:00Z",
+    "ocr": null,
+    "llm": null,
+    "warnings": [
+      {
+        "code": "METACHECK_FLOAT_SECTION_UNKNOWN",
+        "message": "Grobid lists figures and tables after the body, so the section each is printed in is unknown: their section_id is null."
+      },
+      {
+        "code": "METACHECK_MATCH_SCORE_NOT_0_1",
+        "message": "1 bib_match score(s) were not on the 0-1 scale (e.g. CrossRef relevance scores) and were written as null"
+      }
+    ]
+  }
 }

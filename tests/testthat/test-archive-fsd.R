@@ -117,3 +117,25 @@ test_that("fsd_info returns error=unfound for a nonexistent study id", {
   )
   expect_equal(result$error, "unfound")
 })
+
+test_that("fsd_info goes on after a study it cannot read", {
+  # the loop stopped at the first study with an error, so every later study
+  # came back without its record
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    .fsd_ddi_xml = function(study_id) {
+      if (study_id == "FSD0001") return(NULL)
+      xml2::read_xml(paste0(
+        "<codeBook><stdyDscr><citation><titlStmt><titl>Election Study</titl>",
+        "<IDNo agency='DOI'>10.60686/t-fsd2653</IDNo></titlStmt></citation>",
+        "</stdyDscr></codeBook>"))
+    })
+  unreadable <- "https://services.fsd.tuni.fi/catalogue/FSD0001"
+  readable <- "https://services.fsd.tuni.fi/catalogue/FSD2653"
+  expect_warning(result <- fsd_info(c(unreadable, readable)),
+                 "could not be found")
+  expect_equal(result$error, c("unfound", NA))
+  expect_equal(result$FSD_title, c(NA, "Election Study"))
+  # the title is in `title` too, as in the other *_info() functions (A1-19b)
+  expect_equal(result$title, c(NA, "Election Study"))
+})

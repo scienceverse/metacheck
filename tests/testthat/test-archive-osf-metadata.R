@@ -145,9 +145,9 @@ test_that(".osf_metadata_download handles an unreachable project", {
     .osf_metadata_download("notanid", download_to)))
 })
 
-test_that(".osf_license reads a registration's licence from /registrations/ (#486)", local({
+test_that(".osf_node_record asks /registrations/ when /nodes/ answers 404 (#486)", local({
   # Reported 2026-10-15: /nodes/tp78a/ answers 404 for the registration
-  # 10.17605/OSF.IO/TP78A, and /registrations/tp78a/ holds its licence.
+  # 10.17605/OSF.IO/TP78A, and /registrations/tp78a/ holds its record.
   seen <- character(0)
   testthat::local_mocked_bindings(
     req_perform = function(req, ...) {
@@ -156,13 +156,11 @@ test_that(".osf_license reads a registration's licence from /registrations/ (#48
       httr2::response(
         status_code = 200,
         headers = list(`Content-Type` = "application/vnd.api+json"),
-        body = charToRaw(paste0(
-          '{"data":{"id":"tp78a","type":"registrations","embeds":{"license":',
-          '{"data":{"attributes":{"name":"CC-By Attribution 4.0 International"}}}}}}')))
+        body = charToRaw('{"data":{"id":"tp78a","type":"registrations"}}'))
     },
     .package = "httr2"
   )
-  expect_equal(.osf_license("tp78a"), "CC-By Attribution 4.0 International")
+  expect_equal(.osf_node_record("tp78a", "?embed=license")$type, "registrations")
   expect_equal(sub("^.*/v2/", "", seen),
                c("nodes/tp78a/?embed=license", "registrations/tp78a/?embed=license"))
 
@@ -175,6 +173,57 @@ test_that(".osf_license reads a registration's licence from /registrations/ (#48
     },
     .package = "httr2"
   )
-  expect_true(is.na(.osf_license("tp78a")))
+  expect_null(.osf_node_record("tp78a"))
   expect_length(seen, 1)
+}))
+
+test_that(".osf_license_id reads the licence number an OSF record holds", {
+  rec <- jsonlite::fromJSON(paste0(
+    '{"id":"5bv8r","type":"nodes","relationships":{"license":{"data":',
+    '{"id":"563c1cf88c5e4a3877f9e96a","type":"licenses"}}}}'))
+  expect_equal(.osf_license_id(rec), "563c1cf88c5e4a3877f9e96a")
+  # a project without a licence: the relation is null
+  expect_true(is.na(.osf_license_id(jsonlite::fromJSON(
+    '{"id":"wrjt4","type":"nodes","relationships":{"license":null}}'))))
+  expect_true(is.na(.osf_license_id(list(id = "abcde", type = "files"))))
+  expect_true(is.na(.osf_license_id(NULL)))
+})
+
+test_that(".osf_license_name names the OSF's licences without a request", local({
+  osf_cache_clear()
+  withr::defer(osf_cache_clear())
+  seen <- character(0)
+  fail <- FALSE
+  testthat::local_mocked_bindings(
+    req_perform = function(req, ...) {
+      seen <<- c(seen, req$url)
+      if (fail) return(httr2::response(status_code = 503))
+      httr2::response(
+        status_code = 200,
+        headers = list(`Content-Type` = "application/vnd.api+json"),
+        body = charToRaw(sprintf('{"data":{"id":"%s","attributes":{"name":"Licence %s"}}}',
+                                 basename(req$url), basename(req$url))))
+    },
+    .package = "httr2"
+  )
+  # numbers in the fixed list, also the two of 2018 the OSF's list leaves out
+  expect_equal(.osf_license_name(c("563c1cf88c5e4a3877f9e96a", NA, "5ad7979bc69830002d8190e3")),
+               c("CC-By Attribution 4.0 International", NA,
+                 "CC-By Attribution-NonCommercial-NoDerivatives 4.0 International"))
+  expect_length(seen, 0)
+  expect_length(.osf_license_list, 21)
+  expect_false(anyDuplicated(names(.osf_license_list)) > 0)
+
+  # a number not in the list is asked for once a session
+  expect_equal(.osf_license_name(c("aa", "aa", "563c1cf88c5e4a3877f9e96c")),
+               c("Licence aa", "Licence aa", "CC0 1.0 Universal"))
+  expect_equal(sub("^.*/v2/", "", seen), "licenses/aa/")
+  expect_equal(.osf_license_name("aa"), "Licence aa")
+  expect_length(seen, 1)
+  # a name the OSF did not give is NA, and asked again next time
+  fail <- TRUE
+  expect_true(is.na(.osf_license_name("cc")))
+  expect_true(is.na(.osf_license_name("cc")))
+  expect_length(seen, 3)
+  expect_equal(.osf_license_name(character(0)), character(0))
 }))

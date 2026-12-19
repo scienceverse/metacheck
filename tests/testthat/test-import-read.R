@@ -28,7 +28,7 @@ test_that("read", {
   # no relevant files
   txt_path <- file.path(file_path, "hi.txt")
   write("hi", txt_path)
-  expect_message(paper <- read(file_path))
+  expect_message(expect_warning(paper <- read(file_path), "hi.txt"))
   expect_equal(length(paper), 0)
 })
 
@@ -127,6 +127,54 @@ test_that("read - directory", {
   expect_true(paper_validate(papers[[1]]))
   expect_true(paper_validate(papers[[2]]))
   expect_true(paper_validate(papers[[3]]))
+})
+
+test_that("read - a file of another kind gives a warning; extensions in capitals are found in a folder", {
+  pdf <- withr::local_tempfile(fileext = ".pdf")
+  writeLines("%PDF-1.5", pdf)
+  expect_warning(papers <- read(pdf), "not a JSON, XML or DOCX file")
+  expect_equal(length(papers), 0)
+
+  dir <- withr::local_tempdir()
+  file.copy(demofile("xml"), file.path(dir, "PAPER.XML"))
+  paper <- read(dir)
+  expect_s3_class(paper, "scivrs_paper")
+
+  # the JSON file is read, not the XML file of the same name
+  file.copy(demofile("json"), file.path(dir, "PAPER.JSON"))
+  paper <- read(dir)
+  expect_s3_class(paper, "scivrs_paper")
+})
+
+test_that("read - a folder names the papers it does not read (a PDF, a web page)", {
+  dir <- withr::local_tempdir()
+  file.copy(demofile("xml"), file.path(dir, "a.xml"))
+  writeLines("%PDF-1.5", file.path(dir, "b.pdf"))
+  writeLines("<html><body><p>x</p></body></html>", file.path(dir, "c.html"))
+  # data and images in the folder are not papers: no word about them
+  writeLines("x,y", file.path(dir, "d.csv"))
+  expect_warning(paper <- read(dir), "Not read, as not a JSON, XML or DOCX file: b.pdf, c.html$")
+  expect_s3_class(paper, "scivrs_paper")
+  expect_equal(paper$paper_id, "a")
+
+  # in a subfolder, with recursive = TRUE, the path within the folder is named
+  sub <- file.path(dir, "sub")
+  dir.create(sub)
+  writeLines("%PDF-1.5", file.path(sub, "e.PDF"))
+  expect_warning(papers <- read(dir, recursive = TRUE), "b.pdf, c.html, sub/e.PDF$")
+
+  # a folder with no paper metacheck reads: the warning and the message
+  only <- withr::local_tempdir()
+  writeLines("%PDF-1.5", file.path(only, "b.pdf"))
+  expect_message(
+    expect_warning(papers <- read(only), "b.pdf"),
+    "No JSON, XML or DOCX files found")
+  expect_equal(length(papers), 0)
+
+  # a folder with only data: the message alone
+  data_only <- withr::local_tempdir()
+  writeLines("x,y", file.path(data_only, "d.csv"))
+  expect_no_warning(expect_message(read(data_only), "No JSON, XML or DOCX files found"))
 })
 
 test_that("a JSON file that is not a paper is refused with a clear message (#499)", {
@@ -239,6 +287,89 @@ test_that(".paper_repair_text moves the positions of items after a removed space
                "See https://github.com/owner/repo and https://doi.org/10.1/x (Smith, 2020).")
   expect_equal(substr(q$text$text, q$url$start + 1, q$url$end), "https://doi.org/10.1/x")
   expect_equal(substr(q$text$text, q$xref$start + 1, q$xref$end), "Smith, 2020")
+})
+
+test_that(".repair_links repairs wrapped 4TU.ResearchData UUID DOIs and dataset links", {
+  x <- c(
+    "4TU.ResearchData dataset. https://doi.org/10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c199.",
+    "Multi-wrap: https://doi. org/ 10.4121/ 6ec9e536- afd3- 468a-\n9ca3- 8a5b5ad3c199.v1 (see note).",
+    "Legacy label: 10.4121/UUID: 04b25e70-1234- 5678-9abc- DEF012345678, archived.",
+    "Dataset page: https://data.4tu.nl/datasets/ decee3aa-f7e7- 4cbe-b320-15c0d3fc8504/1."
+  )
+  expect_equal(metacheck:::.repair_links(x), c(
+    "4TU.ResearchData dataset. https://doi.org/10.4121/6ec9e536-afd3-468a-9ca3-8a5b5ad3c199.",
+    "Multi-wrap: https://doi.org/10.4121/6ec9e536-afd3-468a-9ca3-8a5b5ad3c199.v1 (see note).",
+    "Legacy label: 10.4121/UUID:04b25e70-1234-5678-9abc-DEF012345678, archived.",
+    "Dataset page: https://data.4tu.nl/datasets/decee3aa-f7e7-4cbe-b320-15c0d3fc8504/1."
+  ))
+
+  # researchdata4tu_links() gets the full UUID after repair (not the leading digit "6")
+  p <- test_paper(text = x[[1]])
+  p <- metacheck:::.paper_repair_text(p)
+  links <- researchdata4tu_links(p)
+  expect_equal(links$researchdata4tu_id, "6ec9e536-afd3-468a-9ca3-8a5b5ad3c199")
+
+  # Even when paper$url$href holds a truncated hyperlink alongside the wrapped
+  # text, .researchdata4tu_id() does not misread the prefix as article "6" and
+  # .repo_links_tidy() collapses the truncated prefix into the repaired UUID
+  p_trunc <- test_paper(
+    text = x[[1]],
+    url = "https://doi.org/10.4121/6ec9e536-afd3-"
+  )
+  p_trunc <- metacheck:::.paper_repair_text(p_trunc)
+  links_trunc <- researchdata4tu_links(p_trunc)
+  expect_equal(
+    unname(links_trunc$researchdata4tu_id[!is.na(links_trunc$researchdata4tu_id)]),
+    "6ec9e536-afd3-468a-9ca3-8a5b5ad3c199"
+  )
+  tidy_trunc <- metacheck:::.repo_links_tidy(
+    data.frame(paper_id = links_trunc$paper_id,
+               repo_url = links_trunc$researchdata4tu_url,
+               repo_type = "researchdata4tu"),
+    p_trunc
+  )
+  expect_equal(nrow(tidy_trunc), 1L)
+  expect_equal(
+    tidy_trunc$repo_url,
+    "https://doi.org/10.4121/6ec9e536-afd3-468a-9ca3-8a5b5ad3c199"
+  )
+})
+
+test_that(".repair_links leaves discretionary line-break hyphens in other DOIs untouched", {
+  x <- c(
+    "See 10.1371/jour- nal.pone.0176706 for the original study.",
+    "Archived at 10.5281/ze- nodo.10207005 and 10.5061/dry- ad.0cfxp.",
+    "Also 10.1016/j.bio- psych.2007.05.018.",
+    "Truncated UUID: 10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c19.",
+    "Overlong trailing hex: 10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c199a.",
+    "Non-4TU host: https://evil.data.4tu.nl/datasets/decee3aa-f7e7- 4cbe-b320-15c0d3fc8504.",
+    "Embedded path lookalike: https://example.org/data.4tu.nl/datasets/decee3aa-f7e7- 4cbe-b320-15c0d3fc8504.",
+    "Extended hyphen suffix: 10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c199-supplement.",
+    "Extended underscore suffix: 10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c199_raw.",
+    "Sentence break before version-like word: 10.4121/6ec9e536-afd3-468a-9ca3-8a5b5ad3c199. v1 was used."
+  )
+  expect_equal(metacheck:::.repair_links(x), x)
+})
+
+test_that(".paper_repair_text shifts offsets after repairing a wrapped 4TU UUID DOI", {
+  p <- paper("t")
+  s <- "Data: https://doi.org/10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c199 (van Vliet, 2025)."
+  p$text <- data.frame(text = s, text_id = 1L)
+  at <- function(x) regexpr(x, s, fixed = TRUE)[[1]] - 1L
+  p$url <- data.frame(url_id = 1L, text_id = 1L, start = at("https://doi"),
+                      end = at("8a5b5ad3c199") + 12L)
+  p$xref <- data.frame(xref_id = 1L, text_id = 1L, start = at("van Vliet"),
+                       end = at("2025") + 4L)
+  q <- metacheck:::.paper_repair_text(p)
+  expect_equal(
+    q$text$text,
+    "Data: https://doi.org/10.4121/6ec9e536-afd3-468a-9ca3-8a5b5ad3c199 (van Vliet, 2025)."
+  )
+  expect_equal(
+    substr(q$text$text, q$url$start + 1, q$url$end),
+    "https://doi.org/10.4121/6ec9e536-afd3-468a-9ca3-8a5b5ad3c199"
+  )
+  expect_equal(substr(q$text$text, q$xref$start + 1, q$xref$end), "van Vliet, 2025")
 })
 
 test_that(".repair_bib_dois joins a reference's DOI with the DOI the reader found (#459)", {

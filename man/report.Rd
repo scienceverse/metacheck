@@ -8,7 +8,8 @@ report(
   paper,
   modules = c("prereg_check", "funding_check", "coi_check", "power", "repo_check",
     "code_check", "stat_check", "stat_p_exact", "stat_p_nonsig", "stat_effect_size",
-    "marginal", "ref_replication", "ref_retraction", "ref_pubpeer", "ref_summary"),
+    "marginal", "ref_replication", "ref_retraction", "ref_pubpeer", "ref_summary",
+    "peer_review"),
   output_file = file.path(tempdir(), paste0(paper$paper_id, "_report.", output_format)),
   output_format = c("html", "qmd"),
   report_type = c("full", "brief", "simple", "simple_brief", "checklist"),
@@ -54,6 +55,14 @@ Pass arguments to modules in a named list of lists, using the same names as the 
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{args <- list(power = list(seed = 8675309))
 }\if{html}{\out{</div>}}
+
+Every module has the argument \code{llm}, which says whether that module may use the language model. Its default copies the global setting \code{llm_use()}. To let only some modules use the model, turn the global setting off and turn it on for those modules:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{llm_use(FALSE)
+args <- list(power = list(llm = TRUE))
+}\if{html}{\out{</div>}}
+
+A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
 }
 \examples{
 paper <- demopaper()

@@ -82,7 +82,7 @@ test_that("module_help", {
   help <- module_help("marginal")
 
   title <- "Marginal Significance"
-  usage <- "module_run(paper, \"marginal\")"
+  usage <- "module_run(paper, \"marginal\", llm = llm_use())"
   desc <- "List all sentences that describe an effect as 'marginally significant'."
   def <- "- paper: a paper object or paperlist object  "
 
@@ -119,6 +119,18 @@ test_that("module_template", {
   expect_no_error(mo <- module_run(demopaper(), file.path(mod_dir, "demo.R")))
   expect_true("paper_id" %in% names(mo$summary_table))
   expect_equal(mo$traffic_light, "info")
+})
+
+test_that("printing a module's result without summary_text shows its title (C-9)", {
+  # sprintf() with a NULL gave nothing to print
+  dir <- withr::local_tempdir()
+  mod <- file.path(dir, "no_summary.R")
+  writeLines(c("#' No Summary", "#'", "#' @description", "#' Test.", "#'",
+               "#' @param paper a paper", "#' @returns a list",
+               "no_summary <- function(paper) list(traffic_light = \"green\")"), mod)
+  mo <- module_run(test_paper(), mod)
+  expect_null(mo$summary_text)
+  expect_output(print(mo), "No Summary: ", fixed = TRUE)
 })
 
 test_that("module_run", {
@@ -176,6 +188,60 @@ test_that("module_run", {
   mod_output <- module_run(paper, module,
                            demo_arg = "demo")
   expect_equal(mod_output$summary_text, "summary textdemo")
+})
+
+test_that("module_run: a name at the top of a module's file does not replace module_run()'s own (C-6)", {
+  # the file was read into module_run()'s own frame, so a top-level `info`
+  # or `paper` gave a result without title, section or paper, and no message
+  dir <- withr::local_tempdir()
+  mod <- file.path(dir, "collide.R")
+  writeLines(c("#' Collide", "#'", "#' @description", "#' Test.", "#'",
+               "#' @keywords results", "#'",
+               "#' @param paper a paper", "#' @returns a list",
+               "collide <- function(paper) list(summary_text = helper(paper))",
+               "helper <- function(paper) paper$paper_id",
+               "info <- list(note = \"a table of the module\")",
+               "results <- 1",
+               "paper <- NULL",
+               "summary_table <- NULL"), mod)
+  paper <- demopaper()
+  out <- module_run(paper, mod)
+  expect_equal(out$title, "Collide")
+  expect_equal(out$section, "results")
+  expect_equal(out$paper, paper)
+  expect_equal(out$summary_text, paper$paper_id)
+  expect_equal(out$summary_table, data.frame(paper_id = paper$paper_id))
+})
+
+test_that("module_run: @importFrom with several functions or on several lines (C-5)", {
+  # two functions on one line: the second "was not there"; two lines:
+  # module_run() stopped with "the condition has length > 1"
+  module_lines <- function(func, import, body) {
+    c("#' Imports", "#'", "#' @description", "#' Test.", "#'", import,
+      "#'", "#' @param paper a paper", "#' @returns a list",
+      paste0(func, " <- function(paper) { ", body, " }"))
+  }
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+
+  mod <- file.path(dir, "one_line.R")
+  writeLines(module_lines(
+    "one_line", "#' @importFrom tools file_ext file_path_sans_ext",
+    "list(summary_text = paste(file_ext('a.txt'), file_path_sans_ext('a.txt')))"
+  ), mod)
+  expect_equal(module_info(mod)$importFrom,
+               list(c("tools", "file_ext", "file_path_sans_ext")))
+  expect_equal(module_run(paper, mod)$summary_text, "txt a")
+
+  mod <- file.path(dir, "two_lines.R")
+  writeLines(module_lines(
+    "two_lines",
+    c("#' @importFrom tools file_ext file_path_sans_ext", "#' @importFrom stats sd"),
+    "list(summary_text = paste(file_ext('a.txt'), file_path_sans_ext('a.txt'), sd(1:3)))"
+  ), mod)
+  expect_equal(module_info(mod)$importFrom,
+               list(c("tools", "file_ext", "file_path_sans_ext"), c("stats", "sd")))
+  expect_equal(module_run(paper, mod)$summary_text, "txt a 1")
 })
 
 test_that("chaining modules - one paper", {
@@ -299,4 +365,163 @@ test_that("marginal cites its reference with readable authors (U3)", {
   # the authors as one string were re-parsed into "Hartgerink &amp;, J. CH"
   r <- paste(unlist(module_run(demopaper(), "marginal")$report), collapse = "\n")
   expect_match(r, "Olsson-Collentine A, van Assen MALM, Hartgerink CHJ (2019)", fixed = TRUE)
+})
+
+test_that("module_info gives the same texts when roxygen2's markdown setting is on", {
+  # devtools::document() switches it on for the rest of the session; the
+  # description and details then came with an empty name
+  ns <- asNamespace("roxygen2")
+  skip_if_not(exists("roxy_meta_set", ns) && exists("roxy_meta_get", ns))
+  cache <- metacheck:::.module_info_cache
+  forget <- function() rm(list = ls(cache), envir = cache)
+  old <- ns$roxy_meta_get("markdown")
+  withr::defer({ ns$roxy_meta_set("markdown", old); forget() })
+  forget()
+  ns$roxy_meta_set("markdown", FALSE)
+  off <- module_info("marginal")
+  forget()
+  ns$roxy_meta_set("markdown", TRUE)
+  on <- module_info("marginal")
+  expect_null(names(on$description))
+  expect_null(names(on$details))
+  expect_equal(on$description, off$description)
+})
+
+# a module's own `llm` argument (#894) ----
+
+# a module that reports its `llm` value and the setting llm_use() has while
+# it runs
+.llm_module <- function(dir, name, args = "paper, llm = llm_use()",
+                        body = "list(summary_text = paste(llm, llm_use()))") {
+  mod <- file.path(dir, paste0(name, ".R"))
+  writeLines(c(paste0("#' ", name), "#'", "#' @description", "#' Test.", "#'",
+               "#' @param paper a paper", "#' @returns a list",
+               paste0(name, " <- function(", args, ") { ", body, " }")), mod)
+  normalizePath(mod, winslash = "/")
+}
+
+test_that("every builtin module has the llm argument, which copies llm_use() (#894)", {
+  for (module in module_list()$name) {
+    exprs <- parse(module_find(module))
+    def <- Filter(\(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
+                    identical(e[[2]], as.name(module)), exprs)
+    expect_equal(length(def), 1, info = module)
+    expect_equal(formals(eval(def[[1]][[3]]))$llm, quote(llm_use()), info = module)
+    expect_true("llm" %in% sapply(module_info(module)$param, \(p) p$name), info = module)
+  }
+})
+
+test_that("module_run: a module's llm value holds only while it runs (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+  mod <- .llm_module(dir, "says")
+
+  expect_error(module_run(paper, mod, llm = bad_arg))
+  expect_error(module_run(paper, mod, llm = "yes"), "`llm` must be TRUE or FALSE")
+  expect_error(module_run(paper, mod, llm = NA), "`llm` must be TRUE or FALSE")
+
+  # without the argument the module copies the global setting, as before
+  out <- module_run(paper, mod)
+  expect_equal(out$summary_text, "FALSE FALSE")
+  expect_false(out$llm)
+  llm_use(TRUE)
+  out <- module_run(paper, mod)
+  expect_equal(out$summary_text, "TRUE TRUE")
+  expect_true(out$llm)
+
+  # its own value, and the global setting is as it was afterwards
+  out <- module_run(paper, mod, llm = FALSE)
+  expect_equal(out$summary_text, "FALSE FALSE")
+  expect_false(out$llm)
+  expect_true(llm_use())
+  llm_use(FALSE)
+  out <- module_run(paper, mod, llm = TRUE)
+  expect_equal(out$summary_text, "TRUE TRUE")
+  expect_true(out$llm)
+  expect_false(llm_use())
+
+  # also after an error in the module
+  fails <- .llm_module(dir, "fails", body = "stop('no')")
+  expect_error(module_run(paper, fails, llm = TRUE), "no")
+  expect_false(llm_use())
+})
+
+test_that("module_run: a module without the llm argument still runs, and follows the value (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+  old <- .llm_module(dir, "old", args = "paper",
+                     body = "list(summary_text = as.character(llm_use()))")
+  expect_equal(module_run(paper, old)$summary_text, "FALSE")
+  expect_equal(module_run(paper, old, llm = TRUE)$summary_text, "TRUE")
+  expect_false(llm_use())
+
+  # it still reads the results of the modules before it in a chain
+  first <- .llm_module(dir, "first")
+  reads <- .llm_module(dir, "reads", args = "paper", body = sprintf(
+    "list(summary_text = get_prev_outputs('%s', 'summary_text'))", first))
+  out <- module_run(paper, first) |> module_run(reads, llm = TRUE)
+  expect_equal(out$summary_text, "FALSE FALSE")
+})
+
+test_that("a series of modules: each module has its own llm value (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+  a <- .llm_module(dir, "mod_a")
+  b <- .llm_module(dir, "mod_b")
+  # reads the result made earlier in the series, and does not run mod_a again
+  c <- .llm_module(dir, "mod_c", body = sprintf(
+    "list(summary_text = paste(llm, get_prev_outputs('%s', 'summary_text')))", a))
+
+  args <- list(list(llm = TRUE), list(llm = TRUE))
+  names(args) <- c(b, c)
+  out <- report_module_run(paper, c(a, b, c), args = args)
+  expect_equal(out[[a]]$summary_text, "FALSE FALSE")
+  expect_equal(out[[b]]$summary_text, "TRUE TRUE")
+  expect_equal(out[[c]]$summary_text, "TRUE FALSE FALSE")
+  expect_equal(unname(sapply(out[c(a, b, c)], \(mo) mo$llm)), c(FALSE, TRUE, TRUE))
+  expect_false(llm_use())
+
+  # the same with the pipe, and with the global setting on
+  llm_use(TRUE)
+  out <- module_run(paper, a, llm = FALSE) |> module_run(b) |> module_run(c, llm = FALSE)
+  expect_equal(out$summary_text, "FALSE FALSE FALSE")
+  expect_equal(out$prev_outputs[[b]]$summary_text, "TRUE TRUE")
+  expect_true(llm_use())
+})
+
+test_that("a module that starts another module hands its llm value on (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+  inner <- .llm_module(dir, "inner")
+  # hands the value on by name, as the builtin modules do
+  outer <- .llm_module(dir, "outer", body = sprintf(
+    "list(summary_text = module_run(paper, '%s', llm = llm)$summary_text)", inner))
+  # an inner module started without it copies the value in force
+  plain <- .llm_module(dir, "plain", body = sprintf(
+    "list(summary_text = module_run(paper, '%s')$summary_text)", inner))
+  # an inner module given the opposite value, and the outer one's after it
+  mixed <- .llm_module(dir, "mixed", body = sprintf(
+    "list(summary_text = paste(module_run(paper, '%s', llm = !llm)$summary_text, llm_use()))", inner))
+
+  expect_equal(module_run(paper, outer, llm = TRUE)$summary_text, "TRUE TRUE")
+  expect_equal(module_run(paper, plain, llm = TRUE)$summary_text, "TRUE TRUE")
+  expect_equal(module_run(paper, mixed, llm = TRUE)$summary_text, "FALSE FALSE TRUE")
+  llm_use(TRUE)
+  expect_equal(module_run(paper, outer, llm = FALSE)$summary_text, "FALSE FALSE")
+  expect_equal(module_run(paper, plain, llm = FALSE)$summary_text, "FALSE FALSE")
+  expect_equal(module_run(paper, mixed, llm = FALSE)$summary_text, "TRUE TRUE FALSE")
+  expect_true(llm_use())
+})
+
+test_that("the run's memory of a module's result keeps llm = TRUE and FALSE apart (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  f <- function(paper, llm = llm_use()) NULL
+  expect_false(.session_module_args(f, list())$llm)
+  expect_true(.session_module_args(f, list(llm = TRUE))$llm)
+  expect_false(identical(.session_module_args(f, list()),
+                         .session_module_args(f, list(llm = TRUE))))
 })

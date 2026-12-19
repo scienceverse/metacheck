@@ -19,12 +19,12 @@ scroll_table(
 
 \item{maxrows}{if the table has more rows than this, paginate}
 
-\item{escape}{whether or not to escape the DT (necessary if using raw html)}
+\item{escape}{whether or not to escape HTML special characters in table cells and headers}
 
 \item{column}{which quarto column to show tables in}
 }
 \value{
-the markdown R chunk to create this table
+a raw HTML markdown block (\verb{```\{=html\}}) rendering this table without R execution
 }
 \description{
 A helper function for making module reports.

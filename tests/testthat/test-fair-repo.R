@@ -468,8 +468,10 @@ test_that("the RO-Crate has the paper, authors, CRediT roles and contact, and fe
                  "https://credit.niso.org/contributor-roles/writing-original-draft/"))
   expect_equal(roles[[2]]$roleName, "unknown")
   # unknown only for the licence, Bob's roles, and when and how the data were
-  # collected and processed
+  # collected and processed. The two columns of the file with one row are
+  # "constant", as level and as shape.
   expect_equal(sum(unlist(g) == "unknown"), 5)
+  expect_equal(sum(unlist(g) == "constant"), 4)
   # the language and package the code uses
   expect_true(all(c("#language-r", "#package-r-dplyr") %in% names(by_id)))
   expect_equal(by_id[["#package-r-dplyr"]]$programmingLanguage[["@id"]], "#language-r")
@@ -881,4 +883,156 @@ test_that("FAIR_repo adds the library() calls reproducibility_check added when i
   expect_true(startsWith(code[1], "library(dplyr)  # [metacheck FAIR_repo added"))
   expect_equal(code[2], "x <- mutate(df, y = 1)")
   expect_equal(sc$libraries_added, "dplyr")
+})
+
+test_that("the README's variable tables are found for data files with one name in two folders", {
+  # data_check names such a file by its path; the tables were looked up by
+  # the file name alone, so they were left out
+  sf <- .data_source_keys(c("log.csv", "log.csv"), c("scan1/log.csv", "scan2/log.csv"))
+  plan <- data.frame(file_name = c("log.csv", "log.csv"), group = NA_character_, source_file = sf,
+                     written = c("data/scan1/study-log_data.csv", "data/scan2/study-log_data.csv"))
+  cols <- data.frame(source_file = sf, column_name = c("rt", "acc"))
+  labs <- data.frame(source_file = sf, column_name = c("rt", "acc"),
+                     label = c("Reaction time", "Accuracy"))
+  tab <- .FAIR_repo_variable_tables(plan, cols, labs, 1:2)
+  expect_true(any(grepl("data/scan1/study-log_data.csv", tab, fixed = TRUE)))
+  expect_true(any(grepl("| rt | Reaction time |", tab, fixed = TRUE)))
+  expect_true(any(grepl("| acc | Accuracy |", tab, fixed = TRUE)))
+  # a plan without the column is read by file name, as before
+  one <- .FAIR_repo_variable_tables(
+    data.frame(file_name = "log.csv", group = NA_character_, written = "data/study-log_data.csv"),
+    data.frame(source_file = "log.csv", column_name = "rt"),
+    data.frame(source_file = "log.csv", column_name = "rt", label = "Reaction time"), 1)
+  expect_true(any(grepl("| rt | Reaction time |", one, fixed = TRUE)))
+
+  # and in the README FAIR_repo() writes for such a folder
+  d <- withr::local_tempdir()
+  for (s in c("scan1", "scan2")) {
+    dir.create(file.path(d, s))
+    utils::write.csv(data.frame(rt = c(300, 400, 350), acc = c(1, 0, 1)),
+                     file.path(d, s, "log.csv"), row.names = FALSE)
+  }
+  writeLines(c("variable,label", "rt,Reaction time in ms", "acc,Accuracy"),
+             file.path(d, "codebook.csv"))
+  res <- fair_run(d)
+  readme <- readLines(file.path(res$output_dir, "README.md"))
+  expect_true("### `data/scan1/study-log_data.csv`" %in% readme)
+  expect_true("### `data/scan2/study-log_data.csv`" %in% readme)
+  expect_equal(sum(readme == "| rt | Reaction time in ms |  |"), 2)
+})
+
+test_that(".FAIR_repo_file_list names a file without a path by its file name", {
+  p <- withr::local_tempfile(fileext = ".json")
+  s <- data.frame(file_name = c("a.csv", "b.R"), file_path = c("data/a.csv", NA),
+                  data_type = c("data", "code"))
+  .FAIR_repo_file_list(s, "pid", p)
+  expect_equal(jsonlite::fromJSON(p)$files$file_path, c("data/a.csv", "b.R"))
+  # a table without the column
+  .FAIR_repo_file_list(s[, c("file_name", "data_type")], "pid", p)
+  expect_equal(jsonlite::fromJSON(p)$files$file_path, c("a.csv", "b.R"))
+})
+
+test_that("FAIR_repo's RO-Crate describes every file and variable as repo_file_metadata() does", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- fair_fixture()
+  writeLines("Notes.", file.path(d, "my notes.txt"))
+  res <- fair_run(d)
+  crate <- jsonlite::fromJSON(file.path(res$output_dir, "ro-crate-metadata.json"), simplifyVector = FALSE)
+  g <- crate[["@graph"]]
+  ids <- crate_ids(crate)
+  by_id <- stats::setNames(g, ids$described)
+  root <- by_id[["./"]]
+  expect_match(root$datePublished, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+  # every file with its hash and kind; a path with a space is percent-encoded
+  files <- Filter(function(e) "File" %in% unlist(e[["@type"]]), g)
+  copied <- Filter(function(e) file.exists(file.path(res$output_dir, utils::URLdecode(e[["@id"]]))), files)
+  expect_true(length(copied) > 0)
+  for (f in copied)
+    expect_equal(f$sha256, .sha256_file(file.path(res$output_dir, utils::URLdecode(f[["@id"]]))))
+  expect_false(any(grepl(" ", ids$described)))
+  expect_true(any(grepl("my%20notes.txt$", ids$described)))
+  expect_true(all(setdiff(ids$referenced, ids$described) %in% "https://w3id.org/ro/crate/1.3"))
+
+  # the variables, with DDI's names, each linked to its data file in the copy
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), g)
+  expect_setequal(vapply(vars, `[[`, "", "name"), c("id", "score", "id", "x"))
+  expect_true(all(vapply(vars, function(v) !is.null(v$classificationLevel), logical(1))))
+  expect_false(any(grepl("metacheck:(measurementLevel|statistics)", unlist(lapply(vars, names)))))
+  expect_setequal(vapply(root$variableMeasured, `[[`, "", "@id"), vapply(vars, `[[`, "", "@id"))
+  src <- vapply(vars, function(v) v[["metacheck:sourceFile"]][["@id"]], "")
+  expect_true(all(src %in% ids$described))
+  scores <- by_id[[src[vapply(vars, `[[`, "", "name") == "score"]]]
+  expect_equal(scores$caseQuantity, 5)
+  expect_equal(scores[["metacheck:variableCount"]], 2)
+  expect_equal(scores[["metacheck:dataType"]], "data")
+
+  # the same variables as repo_file_metadata() gives the original folder,
+  # apart from their file's path
+  out <- withr::local_tempdir()
+  other <- jsonlite::fromJSON(repo_file_metadata(d, out, quiet = TRUE), simplifyVector = FALSE)
+  strip <- function(v) { v[["@id"]] <- NULL; v[["metacheck:sourceFile"]] <- NULL; v }
+  by_name <- function(vs) vs[order(vapply(vs, `[[`, "", "name"), vapply(vs, function(v) v$summaryStatistic$n %||% 0, 0))]
+  theirs <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), other[["@graph"]])
+  expect_equal(lapply(by_name(vars), strip), lapply(by_name(theirs), strip))
+  expect_identical(crate[["@context"]], other[["@context"]])
+})
+
+test_that("FAIR_repo writes no Psych-DS dataset_description.json with psychds = FALSE", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- fair_fixture()
+  res <- fair_run(d, psychds = FALSE)
+  expect_length(list.files(res$output_dir, "^dataset_description[.]json$", recursive = TRUE), 0)
+  expect_length(res$descriptions, 0)
+  crate <- jsonlite::fromJSON(file.path(res$output_dir, "ro-crate-metadata.json"), simplifyVector = FALSE)
+  expect_true(any(vapply(crate[["@graph"]], function(e) identical(e[["@type"]], "PropertyValue"), logical(1))))
+})
+
+test_that(".FAIR_repo_merge_description keeps the authors' text and adds what they left out", {
+  own <- list(`@context` = "https://schema.org/", `@type` = "Dataset", name = "Our data",
+              description = "Written by us.",
+              variableMeasured = list(
+                list(`@type` = "PropertyValue", name = "id", description = "Participant"),
+                "score",
+                list(`@type` = "PropertyValue", name = "gone", description = "Not in the data")))
+  made <- list(`@context` = "https://schema.org/", `@type` = "Dataset", name = "Made",
+               description = "Psych-DS dataset generated by metacheck.", schemaVersion = "Psych-DS 1.5.1",
+               variableMeasured = list(
+                 list(`@type` = "PropertyValue", name = "id", description = "id from codebook",
+                      `metacheck:measurementLevel` = "nominal"),
+                 list(`@type` = "PropertyValue", name = "score", `metacheck:measurementLevel` = "ratio"),
+                 list(`@type` = "PropertyValue", name = "age", `metacheck:measurementLevel` = "ratio")))
+  out <- .FAIR_repo_merge_description(own, made)
+  expect_equal(out$name, "Our data")
+  expect_equal(out$description, "Written by us.")
+  expect_equal(out$schemaVersion, "Psych-DS 1.5.1")
+  v <- out$variableMeasured
+  expect_equal(vapply(v, `[[`, "", "name"), c("id", "score", "gone", "age"))
+  expect_equal(v[[1]]$description, "Participant")
+  expect_equal(v[[1]][["metacheck:measurementLevel"]], "nominal")
+  expect_equal(v[[2]][["metacheck:measurementLevel"]], "ratio")
+  expect_equal(v[[3]], own$variableMeasured[[3]])
+})
+
+test_that("FAIR_repo completes a folder's own dataset_description.json and says so", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- fair_fixture()
+  jsonlite::write_json(list(`@context` = "https://schema.org/", `@type` = "Dataset",
+                            name = "Scores", description = "Our scores.",
+                            variableMeasured = list(list(`@type` = "PropertyValue", name = "score",
+                                                         description = "Outcome, our words"))),
+                       file.path(d, "dataset_description.json"), auto_unbox = TRUE)
+  res <- fair_run(d)
+  desc <- jsonlite::fromJSON(file.path(res$output_dir, "dataset_description.json"), simplifyVector = FALSE)
+  expect_equal(desc$name, "Scores")
+  expect_equal(desc$description, "Our scores.")
+  v <- desc$variableMeasured
+  names_v <- vapply(v, `[[`, "", "name")
+  expect_equal(names_v[1], "score")
+  expect_equal(v[[1]]$description, "Outcome, our words")
+  expect_false(is.null(v[[1]][["metacheck:measurementLevel"]]))
+  expect_true(all(c("id", "x") %in% names_v))
+  changes <- readLines(file.path(res$output_dir, "CHANGES.md"))
+  expect_true(any(grepl("Psych-DS descriptions completed", changes)))
+  expect_true(any(grepl("`dataset_description.json`", changes, fixed = TRUE)))
 })

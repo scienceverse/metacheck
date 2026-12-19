@@ -62,10 +62,7 @@ llm_cache <- function(enabled = NULL) {
 #' @examples
 #' llm_cache_clear()
 llm_cache_clear <- function() {
-  dir <- .llm_cache_dir()
-  files <- list.files(dir, pattern = "\\.rds$", full.names = TRUE)
-  if (length(files)) unlink(files)
-  invisible(length(files))
+  .cache_rds_clear(.llm_cache_dir())
 }
 
 # Root directory for cached LLM responses. By default (llm_cache() FALSE) a
@@ -91,13 +88,16 @@ llm_cache_clear <- function() {
 # The payload is serialised to a canonical byte stream (xdr = version-stable,
 # ascii = no embedded object addresses) and md5-summed via a temp file, so no
 # external hashing dependency is needed.
-.llm_cache_key <- function(text, system_prompt, type, model, params) {
+.llm_cache_key <- function(text, system_prompt, type, model, params, api_args = list()) {
   p <- if (length(params)) params[order(names(params))] else params
   payload <- list(
     text = text, system_prompt = system_prompt, model = model,
     type = if (is.null(type)) NULL else utils::capture.output(print(type)),
     params = p
   )
+  # what is sent beside params (the reasoning setting); left out when there
+  # is none, so the keys of answers stored before stay the same
+  if (length(api_args)) payload$api_args <- api_args[order(names(api_args))]
   raw <- serialize(payload, connection = NULL, ascii = TRUE, xdr = TRUE)
   # without the header fields that record the R version that wrote it
   # (lines 3 and 4 of the ascii form): with them, an R upgrade changed every
@@ -117,9 +117,7 @@ llm_cache_clear <- function() {
 
 # Read a cached entry, or NULL on a miss / unreadable file.
 .llm_cache_get <- function(key) {
-  path <- .llm_cache_path(key)
-  if (!file.exists(path)) return(NULL)
-  tryCatch(readRDS(path), error = function(e) NULL)
+  .cache_rds_get(.llm_cache_path(key))
 }
 
 # Write an entry for a key. `df` is the unnested per-call data frame; `raw` is
@@ -129,8 +127,6 @@ llm_cache_clear <- function() {
     df = df, raw = raw, thinking = thinking,
     created = Sys.time(), version = 1L
   )
-  path <- .llm_cache_path(key)
-  dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
-  tryCatch(saveRDS(entry, path), error = function(e) NULL)
-  invisible(entry)
+  # through a temporary file, so an interrupted write leaves no partial entry
+  .cache_rds_put(.llm_cache_path(key), entry)
 }

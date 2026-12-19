@@ -289,13 +289,22 @@
 .repo_links_cut_short <- function(repos) {
   key <- sub("[/.]+$", "", sub("^(?:https?://)?(?:www\\.|dx\\.)?(?:doi\\.org/)?", "",
                                tolower(repos$repo_url), perl = TRUE))
+  # each link is asked about once: a link that several shorter forms begin
+  # was asked about for each of them
+  known <- list()
+  exists <- function(j) {
+    k <- paste(repos$repo_type[[j]], repos$repo_url[[j]])
+    if (is.null(known[[k]]))
+      known[[k]] <<- list(.repo_link_exists(repos$repo_url[[j]], repos$repo_type[[j]]))
+    known[[k]][[1]]
+  }
   vapply(seq_len(nrow(repos)), \(i) {
     others <- which(repos$paper_id == repos$paper_id[[i]] & key != key[[i]] &
                       startsWith(key, key[[i]]))
     if (!length(others)) return(FALSE)
-    if (!isFALSE(.repo_link_exists(repos$repo_url[[i]], repos$repo_type[[i]]))) return(FALSE)
-    any(vapply(others, \(j) isTRUE(.repo_link_exists(repos$repo_url[[j]], repos$repo_type[[j]])),
-               logical(1)))
+    if (!isFALSE(exists(i))) return(FALSE)
+    for (j in others) if (isTRUE(exists(j))) return(TRUE)
+    FALSE
   }, logical(1))
 }
 

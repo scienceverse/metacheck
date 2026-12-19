@@ -228,7 +228,10 @@
 
   lapply(seq_along(starts), function(k) {
     seg <- rendered[starts[k]:ends[k]]
-    echo_n <- sum(grepl("^(\\. |> |\\s*[0-9]+\\. )", seg))
+    # only the echo lines at the start: a row of `list` output ("  1. | ...")
+    # looks like a numbered command line, and was taken as part of the command
+    is_e <- grepl("^(\\. |> |\\s*[0-9]+\\. )", seg)
+    echo_n <- if (all(is_e)) length(seg) else which(!is_e)[[1]] - 1L
     cmd <- trimws(sub("^(\\. |> |\\s*[0-9]+\\. )", "", seg[seq_len(echo_n)]))
     output <- if (echo_n < length(seg)) seg[(echo_n + 1L):length(seg)] else character(0)
     list(command = paste(cmd, collapse = " "), output = output)
@@ -254,7 +257,8 @@
 
 # Split a set of block lines at columns blank in EVERY line -- identical
 # technique to R/r-output.R's split_block(), duplicated per this file's
-# self-containment convention (see the file header).
+# self-containment convention (see the file header). The Mplus reader
+# (R/mplus.R) uses this function too: its own copy had the same body.
 .stata_split_block <- function(block) {
   block <- gsub("\t", strrep(" ", 8), block, fixed = TRUE)
   w <- max(nchar(block))
@@ -338,13 +342,17 @@
 
 # -- One-line results (e.g. "estat gof"'s "Deviance goodness-of-fit = 367.79",
 # or "Iteration 2: log pseudolikelihood = -640.68206") -- shares
-# .r_stat_pattern() (R/r-output.R) since the underlying "<name> <op> <value>"
+# .r_stat_pattern() (R/stat_helpers.R) since the underlying "<name> <op> <value>"
 # shape is identical to R's one-line test output; not duplicated since it is
 # a pure regex helper with no R-specific assumptions baked in.
 .stata_output_oneline <- function(lines, source_label) {
   pp <- .r_stat_pattern()
   results <- list()
   for (ln in lines) {
+    # "Number of obs = 1,234" was read as 1: a comma between digit groups of
+    # three is removed. "Prob > F = 0.0000" was stored under the name F.
+    ln <- gsub("(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", ln, perl = TRUE)
+    ln <- gsub("Prob\\s*>\\s*(F|chi2|\\|?[tz]\\|?)", "p", ln)
     fr <- regmatches(ln, gregexpr(pp$pattern, ln, perl = TRUE))[[1]]
     if (!length(fr)) next
     stat <- character(0); val <- character(0)
@@ -473,7 +481,7 @@ export_stata_smcl_html <- function(path, out = NULL) {
       tb <- tables[[i]]
       heading <- ""
       if (!identical(tb$analysis, last_cmd)) {
-        heading <- sprintf("<h3><code>%s</code></h3>", .spv_html_escape(tb$analysis))
+        heading <- sprintf("<h3><code>%s</code></h3>", .stat_html_escape(tb$analysis))
         last_cmd <- tb$analysis
       }
       sections[[i]] <- paste0(heading, .spv_table_html(tb$data))
@@ -492,7 +500,7 @@ export_stata_smcl_html <- function(path, out = NULL) {
     "th { background: #f0f0f0; text-align: center; }\n",
     "td:first-child, th:first-child { text-align: left; }\n",
     "</style>\n</head>\n<body>\n<h1>%s</h1>\n%s\n</body>\n</html>\n"),
-    .spv_html_escape(basename(path)), .spv_html_escape(basename(path)), body)
+    .stat_html_escape(basename(path)), .stat_html_escape(basename(path)), body)
 
   writeLines(html, out, useBytes = TRUE)
   invisible(out)

@@ -10,14 +10,16 @@ metacheck_cache_info()
 a data.frame (\code{cache}, \code{path}, \code{size_mb}), invisibly.
 }
 \description{
-Prints the location and size of all three on-disk caches — the downloaded
+Prints the location and size of all four on-disk caches — the downloaded
 repository-FILE cache, the repository-LISTING cache (dataset/record
-metadata, off by default -- see \code{\link[=repo_info_cache_clear]{repo_info_cache_clear()}}), and the LLM-response
-cache — so they are never hidden. Files are kept between sessions only when
+metadata, off by default -- see \code{\link[=repo_info_cache_clear]{repo_info_cache_clear()}}), the LLM-response
+cache, and the METADATA cache (a description of each repository's files,
+see \code{\link[=metadata_cache_dir]{metadata_cache_dir()}}) — so they are never hidden. Files are kept
+between sessions only when
 you ask for it (\code{cache = TRUE} in a module, or \code{llm_cache(TRUE)}); each
 lasting cache then sits in a folder in the current working directory
-(\code{.metacheck_repo_cache}, \code{.metacheck_repo_info_cache}, and
-\code{.metacheck_llm_cache}); relocate all three with
+(\code{.metacheck_repo_cache}, \code{.metacheck_repo_info_cache},
+\code{.metacheck_llm_cache} and \code{.metacheck_metadata}); relocate all four with
 \code{options(metacheck.cache.dir = "/some/path")}. While \code{\link[=llm_cache]{llm_cache()}} is
 \code{FALSE}, the LLM row shows this session's temporary folder.
 }

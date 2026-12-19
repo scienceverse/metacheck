@@ -26,9 +26,10 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-stat_p_exact <- function(paper) {
+stat_p_exact <- function(paper, llm = llm_use()) {
   # table ----
   p <- extract_p_values(paper)
   # p-values written with a minus, which extract_p_values() does not read:
@@ -44,6 +45,9 @@ stat_p_exact <- function(paper) {
 
   # "==" is "=": it counted as imprecise (U127)
   p$p_comp[p$p_comp %in% "=="] <- "="
+  # "p ≤ .001" is as precise as "p < .001": it counted as imprecise,
+  # while stat_p_nonsig reads the same sign as "<" (M-11)
+  p$p_comp[p$p_comp %in% c("≤", "<=", "=<")] <- "<"
   # the match keeps trailing spaces (U127)
   p$text <- trimws(p$text)
 

@@ -20,7 +20,10 @@ icpsr_info(icpsr_url, id_col = 1, pb = NULL, cache = FALSE)
 a data frame with a row per address: \code{icpsr_url}, \code{doi}, \code{title},
 \code{creators} (names separated by "; "), \code{publication_date}, \code{description},
 \code{resource_type}, \code{related} (\verb{<relation>:<DOI>} pairs), and \code{error}
-("unfound" when DataCite has no such DOI)
+("unfound" when DataCite has no such DOI). Given a table, that table
+with these columns joined to it: one row per row of the table, all its
+columns kept, the addresses under the name they have in the table; a
+column the table already has gets \code{.icpsr} after its name in the record
 }
 \description{
 Reads each deposit's record from DataCite: title, creators, publication

@@ -17,7 +17,7 @@ test_that("stat_p_exact", {
     "Bad p-value example (p > .1)",
     "Bad p-value example (p = n.s.)",
     "Bad p-value example; p=ns",
-    "Bad p-value example; p \u2264 .001",
+    "OK p-value example; p \u2264 .001",
     "OK p-value example; p < .001",
     "OK p-value example; p < .0005"
   ))
@@ -25,7 +25,7 @@ test_that("stat_p_exact", {
   mod_output <- module_run(paper, module)
   expect_equal(mod_output$traffic_light, "red")
   expect_equal(nrow(mod_output$table), 12)
-  expect_equal(sum(mod_output$table$imprecise), 10)
+  expect_equal(sum(mod_output$table$imprecise), 9)
 
   # zero p-values
   paper <- test_paper(c(
@@ -310,4 +310,75 @@ test_that("stat_check without statistics gives every paper of a list a summary r
   p2 <- test_paper("none"); p2$paper_id <- "b"
   mo <- module_run(paperlist(p1, p2), "stat_check")
   expect_equal(mo$summary_table$paper_id, c("a", "b"))
+})
+
+test_that("stat_check and stat_effect_size without tests give every paper its counts as 0 (M-12)", {
+  p1 <- test_paper("no stats"); p1$paper_id <- "a"
+  p2 <- test_paper("none"); p2$paper_id <- "b"
+  pl <- paperlist(p1, p2)
+
+  mo <- module_run(pl, "stat_check")
+  expect_equal(mo$summary_table$paper_id, c("a", "b"))
+  expect_equal(mo$summary_table$statcheck_found, c(0L, 0L))
+  expect_equal(mo$summary_table$statcheck_errors, c(0L, 0L))
+  expect_equal(mo$summary_table$statcheck_decision_errors, c(0L, 0L))
+
+  # a list of papers gave a table without any column
+  mo <- module_run(pl, "stat_effect_size")
+  expect_equal(mo$summary_table$paper_id, c("a", "b"))
+  expect_equal(mo$summary_table$ttests_with_es, c(0L, 0L))
+  expect_equal(mo$summary_table$ttests_without_es, c(0L, 0L))
+  expect_equal(mo$summary_table$Ftests_with_es, c(0L, 0L))
+  expect_equal(mo$summary_table$Ftests_without_es, c(0L, 0L))
+
+  # the same columns as for a paper with tests
+  with_tests <- module_run(demopaper(), "stat_effect_size")$summary_table
+  expect_equal(names(mo$summary_table), names(with_tests))
+  with_tests <- module_run(demopaper(), "stat_check")$summary_table
+  expect_equal(names(module_run(pl, "stat_check")$summary_table), names(with_tests))
+})
+
+test_that("stat_p_exact, stat_p_nonsig and all_p_values agree about a sentence (M-11)", {
+  s <- paste("The first effect was reliable, t(134) = -2.32, p = -.13, the second too",
+             "(p ≤ .001), and the third was close (p ≈ .04), unlike the fourth (p ≤ .05).")
+  p <- test_paper(s)
+  exact <- module_run(p, "stat_p_exact")
+  all_p <- module_run(p, "all_p_values")
+
+  # the same p-values, the negative one too
+  expect_equal(sort(all_p$table$text), sort(exact$table$text))
+  expect_equal(nrow(all_p$table), 4)
+  expect_equal(all_p$summary_table$p_values, 4)
+  expect_true(any(all_p$table$p_value < 0))
+
+  # "p <= .001" is precise, "p <= .05" and "p ~ .04" are not
+  tab <- exact$table
+  expect_false(tab$imprecise[grepl("≤ .001", tab$text, fixed = TRUE)])
+  expect_true(tab$imprecise[grepl("≤ .05", tab$text, fixed = TRUE)])
+  expect_true(tab$imprecise[grepl("≈", tab$text, fixed = TRUE)])
+  expect_equal(exact$summary_table$n_imprecise, 2)
+  expect_equal(exact$summary_table$n_impossible, 1)
+})
+
+test_that("stat_p_exact: the legend forms of a table note or figure caption are not results (#736)", {
+  p <- jats_736()
+  m <- module_run(p, "stat_p_exact")
+  tab <- m$table
+  expect_equal(tab$not_a_test[tab$place == "table_note" & tab$text == "p < .01"], "marker")
+  expect_equal(tab$not_a_test[tab$place == "table_note" & tab$text == "p < .05"], "legend")
+  expect_equal(tab$not_a_test[tab$place == "figure_caption"], "legend")
+  # the imprecise p-values: the body's "differ at p < .05" is a result there,
+  # and a cell's "n.s." has no value
+  expect_setequal(paste(tab$place, tab$text)[tab$imprecise %in% TRUE], c("body p < .05", "table_cell p = n.s."))
+  expect_true(all(is.na(tab$not_a_test[tab$place == "table_cell"])))
+  # the same words in the body are not a legend
+  s <- c("Means with different subscripts differ at p < .05.", "Differences are significant at p < .05 for all.")
+  q <- data.frame(paper_id = "x", text_id = 1:2, expanded = s, text = c("p < .05", "p < .05"))
+  expect_equal(.p_not_test(q), c(NA_character_, NA_character_))
+  q$place <- "table_note"
+  expect_equal(.p_not_test(q), c("legend", "legend"))
+  # the all_p_values and stat_p_nonsig tables carry the place
+  expect_true("place" %in% names(module_run(p, "all_p_values")$table))
+  ns <- module_run(p, "stat_p_nonsig")$table
+  expect_true(all(ns$place %in% c("body", "table_cell")))
 })

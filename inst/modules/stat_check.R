@@ -28,9 +28,10 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-stat_check <- function(paper) {
+stat_check <- function(paper, llm = llm_use()) {
   # detailed table of results ----
   # a test whose own sentence says it is one-sided is checked as one: of 29
   # flags in 149 Meta-Psychology papers, 14 were one-sided tests, and 4 of
@@ -41,7 +42,11 @@ stat_check <- function(paper) {
   # handle no stats
   if (nrow(stat_table) == 0) {
     ret <- list(
-      summary_table = .per_paper_table(paper),   # every paper of a list (U124)
+      # every paper of a list (U124), with its counts as 0, as a paper
+      # without tests gets beside papers with tests
+      summary_table = .per_paper_table(paper, statcheck_found = 0L,
+                                       statcheck_errors = 0L,
+                                       statcheck_decision_errors = 0L),
       table = data.frame(),
       traffic_light = "na",
       report = "No detectable t- or F-tests. StatCheck currently only detects statistics written in APA format.",
@@ -82,7 +87,11 @@ stat_check <- function(paper) {
   # no validated stats
   if (nrow(table) == 0) {
     ret <- list(
-      summary_table = .per_paper_table(paper),   # every paper of a list (U124)
+      # every paper of a list (U124), with its counts as 0, as a paper
+      # without tests gets beside papers with tests
+      summary_table = .per_paper_table(paper, statcheck_found = 0L,
+                                       statcheck_errors = 0L,
+                                       statcheck_decision_errors = 0L),
       table = data.frame(),
       traffic_light = "na",
       report = "No t-tests or F-tests detected.\n\nThe accuracy of StatCheck has only been validated for *t*-tests and *F*-tests.",

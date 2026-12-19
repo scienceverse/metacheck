@@ -26,11 +26,11 @@ extract_urls <- function(paper) {
 }
 
 
-# Eta, or the Latin letter that looks like it (U+019E), with an optional
-# squared sign: before a p, it is partial eta squared written with its
-# subscript after it ("eta-squared p = .06"), which extract_p_values() and
-# extract_eq() do not read as a p-value (#336)
-.eta_p_prefix <- "[\u03b7\u019e]\\s*[\u00b22\u2082]?\\s*"
+# Eta, or a Latin letter that looks like it (U+019E, U+0220, U+0273; #748),
+# with an optional squared sign: before a p, it is partial eta squared
+# written with its subscript after it ("eta-squared p = .06"), which
+# extract_p_values() and extract_eq() do not read as a p-value (#336)
+.eta_p_prefix <- "[\u03b7\u019e\u0220\u0273]\\s*[\u00b22\u2082]?\\s*"
 
 # Names written after p, glued or after a space, hyphen or underscore, that
 # make it a corrected or otherwise named p-value ("pFWE = .006", "p adj =
@@ -84,7 +84,9 @@ extract_urls <- function(paper) {
 #'
 #' @param paper a paper object or paperlist object
 #'
-#' @returns a table with one row per p-value: the matched text (`text`), its location, the comparison (`p_comp`), the value (`p_value`) and the name after the p (`p_name`, NA for a plain p)
+#' A p-value in a figure caption, a table caption or a table note is read like one in the body; the column `place` says where each stands ("body", "figure_caption", "table_note", "table_cell"), so a check can treat them apart. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).
+#'
+#' @returns a table with one row per p-value: the matched text (`text`), its location, where it stands (`place`), the comparison (`p_comp`), the value (`p_value`) and the name after the p (`p_name`, NA for a plain p)
 #' @export
 #'
 #' @examples
@@ -108,6 +110,106 @@ extract_p_values <- function(paper) {
 .p_symbol_prefix <- paste0(
   "(?<![\\w.'\u2019-])[rR\u0391-\u03A9\u03B1-\u03C9]\\s+",  # a standing letter
   "|\u00B2\\s*|[\u0394\u2206]")                               # against the p
+
+# Where each p-value stands (#736): "body", "figure_caption", "table_note"
+# (a table's caption and notes, one line of the text) or "table_cell". A
+# figure's or table's line is its `text_id`; a paper read before 12.x (an
+# older bibr file) has only its `section_id`. A text table or a character
+# vector has no figures or tables: every p-value is in the body.
+.p_place <- function(p, paper) {
+  place <- rep("body", nrow(p))
+  if (!nrow(p) || !(.is_paper(paper) || .is_paper_list(paper))) return(place)
+  col <- function(rows, name) if (name %in% names(rows)) rows[[name]] else rep(NA_integer_, nrow(rows))
+  mark <- function(rows, label) {
+    if (!nrow(rows)) return()
+    tid <- col(rows, "text_id")
+    sid <- col(rows, "section_id")
+    by_text <- !is.na(tid)
+    at <- paste(p$paper_id, p$text_id) %in% paste(rows$paper_id[by_text], tid[by_text])
+    if (any(!by_text & !is.na(sid)) && "section_id" %in% names(p)) {
+      at <- at | paste(p$paper_id, p$section_id) %in% paste(rows$paper_id[!by_text], sid[!by_text])
+    }
+    place[at & place == "body"] <<- label
+  }
+  mark(paper_table(paper, "table"), "table_note")
+  mark(paper_table(paper, "figure"), "figure_caption")
+  place
+}
+
+# Split a table's contents (list of row character vectors) into a combined
+# header vector and remaining data rows, honouring bibr 12.6+/13.0 `header_rows`
+# when > 1. For header_rows = NA / 1L, returns row 1 and rows 2..N unchanged.
+.table_split_header <- function(content, header_rows = NA_integer_) {
+  if (!is.list(content) || length(content) < 2L) return(NULL)
+  h <- suppressWarnings(as.integer(header_rows[[1L]]))
+  if (is.na(h) || h < 1L) h <- 1L
+  if (h >= length(content)) h <- 1L
+  if (h == 1L) {
+    return(list(header = as.character(content[[1L]]), data = content[-1L]))
+  }
+  hdr_rows <- content[seq_len(h)]
+  ncols <- max(lengths(hdr_rows))
+  header <- vapply(seq_len(ncols), function(k) {
+    parts <- vapply(hdr_rows, function(r) {
+      if (k <= length(r) && !is.na(r[[k]])) trimws(as.character(r[[k]])) else ""
+    }, character(1))
+    parts <- parts[nzchar(parts)]
+    # drop consecutive duplicate spanned super-headers
+    if (length(parts) > 1L) {
+      parts <- parts[c(TRUE, parts[-1L] != parts[-length(parts)])]
+    }
+    paste(parts, collapse = " / ")
+  }, character(1))
+  list(header = header, data = content[seq.int(h + 1L, length(content))])
+}
+
+# The p-values in the cells of a paper's tables (#736): a p-value written
+# out ("p = .03"), found with `pattern`, and the value in a column whose
+# header names a p-value (typed "p" by .stat_family(), as the table reader of
+# reproducibility_check types it), written as "p = .03" or "p < .001" with
+# the cell's own comparison. A bare 0 or 1 is left out: in a p column it is
+# as often a count. Each row stands at its table's line in the text
+# (`text_id`, the caption) with place "table_cell".
+.p_table_cells <- function(paper, pattern) {
+  if (!(.is_paper(paper) || .is_paper_list(paper))) return(NULL)
+  tb <- paper_table(paper, "table")
+  # (a paper read before 12.x has no contents or no line for its tables)
+  if (!nrow(tb) || !all(c("contents", "text_id") %in% names(tb))) return(NULL)
+  comp <- "[<>=~\u2248\u2264\u2265]{1,2}"
+  number <- paste0("(?:0?\\.\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]\\s*-\\s*\\d+|[x\u00d7]\\s*10\\s*\\^?\\s*-\\s*\\d+)|",
+                   "(?i:n\\.?s\\.?))")
+  cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
+  has_hr <- "header_rows" %in% names(tb)
+  out <- list()
+  for (i in seq_len(nrow(tb))) {
+    ct <- tb$contents[[i]]
+    if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
+    split_tbl <- .table_split_header(ct, if (has_hr) tb$header_rows[[i]] else NA_integer_)
+    if (is.null(split_tbl)) next
+    header <- sub("^.* / ", "", split_tbl$header)
+    p_col <- which(.stat_family(header) %in% "p")
+    found <- character(0)
+    for (row in split_tbl$data) {
+      for (k in seq_along(row)) {
+        cell <- trimws(row[[k]] %NA% "")
+        if (!nzchar(cell)) next
+        if (k %in% p_col && grepl(cell_value, cell, perl = TRUE)) {
+          m <- regmatches(cell, regexec(cell_value, cell, perl = TRUE))[[1]]
+          found <- c(found, paste0("p ", if (nzchar(m[[2]])) m[[2]] else "=", " ", m[[3]]))
+        } else {
+          hit <- regmatches(cell, gregexpr(pattern, cell, perl = TRUE))[[1]]
+          found <- c(found, hit)
+        }
+      }
+    }
+    if (!length(found)) next
+    out[[length(out) + 1L]] <- data.frame(
+      paper_id = tb$paper_id[[i]], section_id = tb$section_id[[i]], text_id = tb$text_id[[i]],
+      text = found, place = "table_cell")
+  }
+  if (!length(out)) return(NULL)
+  do.call(rbind, out)
+}
 
 # The p-values of a paper, as extract_p_values() returns them; with
 # `negative` TRUE, only the p-values written with a minus ("p = -.22"), which
@@ -150,21 +252,29 @@ extract_p_values <- function(paper) {
   # ("p < 10 -15"), and a whole 0 or 1 ("p = 1"). GROBID reads the minus
   # sign as A with a grave accent and the multiplication sign as A with a
   # circumflex or a tilde in some PDFs ("p<2.2\u00c210 \u00c016" was read as 2.2).
-  minus <- "[-\u2212\u00c0]"
-  sci_e <- paste0("[eE]\\s*", minus, "\\d+")
-  sci_x <- paste0("[x\\*\u00d7\u00c2\u00c3]\\s*10\\s*\\^?\\s*", minus, "\\s*\\d+")
+  # The minus of the exponent may also be an en or em dash (SAGE's XML writes
+  # "p = 1.5e\u20135", "p < 10\u20134": 28 p-values in 9 Psychological Science
+  # papers were read above 1 or not at all) or the superscript minus, and the
+  # digits of the power may be superscript digits ("10\u207b\u00b9\u2075\u00b9") (#647)
+  minus <- "[-\u2212\u2013\u2014\u00c0\u207b]"
+  digits <- "[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+"
+  sci_e <- paste0("[eE]\\s*", minus, digits)
+  sci_x <- paste0("[x\\*\u00d7\u00c2\u00c3]\\s*10\\s*\\^?\\s*", minus, "\\s*", digits)
   # what may follow a whole 0 or 1: a bracket, a semicolon, or a comma with
-  # no digit after it; after 1 also a full stop or the end of the text. Not
-  # "p < 0." (the digits of "p < 0.05" were lost), "p = 0,05",
-  # "p = 1/6", "P = 1 bar" or "p = 1 \u00d7 10\u207b\u2076" (an exponent that cannot be read).
+  # no digit after it, unless the digits are a percentage ("p = 1, 95% CI";
+  # #647); after 1 also a full stop or the end of the text. Not "p < 0." (the
+  # digits of "p < 0.05" were lost), "p = 1/6" or "P = 1 bar".
   # "p = 0\u00b705", in the style of The Lancet, is read as 0.05: the text is
   # changed first (.stat_decimal_point(); #648)
-  end01 <- "\\s*(?:[)\\];]|,(?!\\s*\\d))"
+  end01 <- "\\s*(?:[)\\];]|,(?!\\s*\\d(?!\\d*\\s*%)))"
   number <- paste0(
     "n\\.?s\\.?",                                   # ns
     "|\\d?\\.\\d+",                                 # a number with a decimal point
     "|[1-9](?=\\s*(?:", sci_e, "|", sci_x, "))",    # 1e-10, 5 x 10^-8
-    "|10\\s*\\^?\\s*", minus, "\\s*\\d+",           # 10^-15, written "10 -15"
+    "|10\\s*\\^?\\s*", minus, "\\s*", digits,      # 10^-15, written "10 -15"
+    # a decimal comma, only after a 0 and with no second comma glued to the
+    # digits: "p = 0,037", not "p = 1,000 permutations" or "p = 0,1,2" (#647)
+    "|0,\\d+(?!\\d*,\\d)",
     "|0(?=", end01, ")",                            # p = 0
     "|1(?=", end01, "|\\s*\\.(?!\\s*\\d)|\\s*$)"    # p = 1
   )
@@ -189,7 +299,15 @@ extract_p_values <- function(paper) {
     return = "match",
     perl = TRUE, ignore.case = FALSE
   )
-  p <- p[!grepl("^[\u03b7\u019e]", p$text), , drop = FALSE]
+  p <- p[!grepl("^[\u03b7\u019e\u0220\u0273]", p$text), , drop = FALSE]
+
+  # where each p-value stands, and the p-values in the cells of the tables,
+  # which are no sentence of the text (#736)
+  p$place <- .p_place(p, paper)
+  if (!negative) {
+    cells <- .p_table_cells(paper, pattern)
+    if (!is.null(cells)) p <- dplyr::bind_rows(p, cells)
+  }
 
   # get operator
   op_pattern <- paste0("[", operators, "]{1,2}")
@@ -219,7 +337,8 @@ extract_p_values <- function(paper) {
   } else {
     # the one reader of written scientific notation, shared with the matcher's
     # .norm_value() (R/stat_helpers.R) (#642)
-    p$p_value <- suppressWarnings(as.numeric(.sci_text(pvals, ten_power = TRUE)))
+    # a decimal comma is a decimal point (#647); trim trailing space first (U268)
+    p$p_value <- suppressWarnings(as.numeric(.sci_text(sub("^0,(\\d+)$", "0.\\1", trimws(pvals)), ten_power = TRUE)))
   }
   # the name after the p: a raw and a corrected p-value of one test are two
   # rows, which this tells apart (#642)
@@ -241,7 +360,8 @@ extract_p_values <- function(paper) {
   # A value below 0 or above 1 is not a p-value when a unit follows it, a
   # logarithm comes before it, or the p is part of a name or a formula
   # ("P = 2.9 \u00b5m", "-log10 P = 7.5", "Ca/P = 1.67"; .p_not_a_value(); #351)
-  odd <- !is.na(p$p_value) & (p$p_value < 0 | p$p_value > 1)
+  # (a table cell has no sentence: its value stands as written)
+  odd <- !is.na(p$p_value) & (p$p_value < 0 | p$p_value > 1) & p$place != "table_cell"
   if (any(odd)) {
     # every p-value of those sentences, so .p_clause() counts their places
     key <- paste(p$paper_id, p$text_id, sep = "\r")
@@ -265,7 +385,7 @@ extract_p_values <- function(paper) {
   # model parameter ("with p = 1", "ARIMA values p = 0"). In 6,280 papers no
   # rule was written from, 26 of 114 were not p-values without that, and 11
   # of 93 with it, which kept 82 of the 88 p-values (#642)
-  whole <- grepl(paste0("[", operators, "]\\s*[01]$"), trimws(p$text))
+  whole <- grepl(paste0("[", operators, "]\\s*[01]$"), trimws(p$text)) & p$place != "table_cell"
   if (any(whole)) {
     ok <- p$p_comp[whole] %in% c("=", "==", "\u2248", "~")
     sentence <- sentence_of(which(whole))
@@ -304,6 +424,8 @@ extract_eq <- function(paper) {
   paper <- .stat_decimal_point(paper)
   # "\u03C7 2 (10) = 9.61": the chi joined to its 2 (#351)
   paper <- .stat_chi_join(paper)
+  # "\u019ep2 = .03": a letter that looks like eta read as eta (#748)
+  paper <- .stat_eta_lookalike(paper)
 
   # set up pattern
   operators <- c(
@@ -317,7 +439,7 @@ extract_eq <- function(paper) {
   )
   greek <- c(
     beta  = "\u03B2",  # regression coefficient
-    eta   = "\u03B7",  # effect size (η²)
+    eta   = "\u03B7",  # effect size (\u03b7\u00b2)
     alpha = "\u03B1",  # significance level
     delta = "\u03B4",  # small delta
     Delta = "\u0394",  # big delta
@@ -365,6 +487,9 @@ extract_eq <- function(paper) {
   # to for the bare, unscoped case).
   # \\b: the g or d is a word of its own, else "and z = 3.1" was "d z" (U218)
   bare_subscript <- paste0("\\b[gd]\\s+(?:av|z|rm|s)(?=\\s*[", op, "])")
+  # the minus of an exponent and its digits, as .p_extract() reads them (#647)
+  eq_minus <- "[-\u2212\u2013\u2014\u00c0\u207b]"
+  eq_digits <- "[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+"
   # partial eta squared with its subscript after it, "eta-squared p = .06",
   # is one statistic, not "p = .06" (#336)
   bare_subscript <- paste0(bare_subscript, "|", .eta_p_prefix, "[pP](?=\\s*[", op, "])")
@@ -396,15 +521,16 @@ extract_eq <- function(paper) {
     "((?:\u2212\\s?)?[0-9\\.,+\u2212-]*[0-9]|\\[[^\\]]+\\]|n\\.?\\s*s\\.?)",
     # 10 to a power with nothing before it, "p < 10 -15", was "10": kept
     # below only for a p-value, as elsewhere "10 -15" can be a range (#642)
-    "((?<=(?<![\\d.])10)\\s*\\^?\\s*[-\u2212\u00c0]\\s*\\d+)?",
+    "((?<=(?<![\\d.])10)\\s*\\^?\\s*", eq_minus, "\\s*", eq_digits, ")?",
     # also match scientific notation, with GROBID's A-accent readings of
-    # the minus and multiplication signs ("2.2\u00c210 \u00c016"; #642)
-    "\\s*(e\\s*[-\u2212\u00c0]\\d+)?",
-    "(\\s*[x\\*\u00d7\u00c2\u00c3]\\s*10\\s*\\^?\\s*[-\u2212\u00c0]\\s*\\d+)?"
+    # the minus and multiplication signs ("2.2\u00c210 \u00c016"; #642), an en
+    # or em dash or the superscript minus, and superscript digits (#647)
+    "\\s*(e\\s*", eq_minus, eq_digits, ")?",
+    "(\\s*[x\\*\u00d7\u00c2\u00c3]\\s*10\\s*\\^?\\s*", eq_minus, "\\s*", eq_digits, ")?"
   )
 
   eq <- paper |>
-    text_search(operators) |>
+    text_search(paste0("[", op, "]")) |>
     text_search(pattern,
                 return = "match",
                 perl = TRUE,
@@ -452,7 +578,7 @@ extract_eq <- function(paper) {
   # value stays "10", as before (#642)
   is_p <- grepl(paste0("^[pP](?:s|-?values?|['\u2019]s)?(?:[\\s_-]?", .p_subscripts, ")?$"),
                 eq$lhs, perl = TRUE)
-  eq$rhs[!is_p] <- sub("^10(?=\\s|\\^|\u00c0)\\s*\\^?\\s*[-\u00c0]\\s*\\d+$", "10",
+  eq$rhs[!is_p] <- sub(paste0("^10(?=\\s|\\^|[\u2212\u2013\u2014\u00c0\u207b])\\s*\\^?\\s*", eq_minus, "\\s*", eq_digits, "$"), "10",
                        eq$rhs[!is_p], perl = TRUE)
   #   gsub("\\s", "", x = _) |>
   #   gsub("[x*]10\\^", "e", x = _)

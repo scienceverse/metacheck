@@ -217,18 +217,20 @@ repro_docker_available <- function() {
 .repro_install_error_lines <- function(txt, pkg) {
   l <- strsplit(txt %||% "", "\n", fixed = TRUE)[[1]]
   if (!length(l) || is.na(pkg) || !nzchar(pkg)) return("")
-  q <- .repro_sw_escape(pkg)   # the [...] class used here escaped nothing (#597)
+  q <- .regex_escape(pkg)   # the [...] class used here escaped nothing (#597)
   # "... for package 'pkg'": the package that failed, not one it needs
   named <- grep(paste0("^ERROR: .*package ['\u2018\"]", q, "['\u2019\"]"), l, value = TRUE, perl = TRUE)
   start <- grep(paste0("installing \\*source\\* package ['\u2018\"]", q, "['\u2019\"]"), l, perl = TRUE)
   own <- character(0)
-  if (length(start)) {
-    s <- start[length(start)]
-    nxt <- grep("^\\* (installing|DONE)", l)
+  # from the last section backwards: the last can be the current version's
+  # build that worked, after the recorded version's that did not (#652)
+  nxt <- grep("^\\* (installing|DONE)", l)
+  for (s in rev(start)) {
     e <- c(nxt[nxt > s], length(l) + 1L)[1] - 1L
     # the compiler's errors; an "ERROR:" line counts only when it names this package (above)
     sect <- l[s:e]
     own <- sect[grepl("fatal error|error: ", sect) & !grepl("^ERROR: ", sect)]
+    if (length(own)) break
   }
   out <- unique(trimws(c(named, own)))
   if (!length(out)) return("")
@@ -341,18 +343,131 @@ repro_docker_available <- function() {
 # checks is still counted towards the total, so a later script is stopped.
 # `arriving` says whether data was still coming in when the time ran out, so a slow
 # download is named as the reason.
+# Pure lexical path normalization (collapses '.' and '..' segments even when
+# the target does not exist, unlike normalizePath(mustWork = FALSE)).
+.repro_norm_lexical_path <- function(path) {
+  p <- gsub("\\\\", "/", path)
+  prefix <- ""
+  if (grepl("^[A-Za-z]:/", p)) {
+    prefix <- substr(p, 1L, 3L)
+    p <- substr(p, 4L, nchar(p))
+  } else if (startsWith(p, "/")) {
+    prefix <- "/"
+    p <- sub("^/+", "", p)
+  }
+  parts <- strsplit(p, "/", fixed = TRUE)[[1L]]
+  stack <- character(0)
+  for (seg in parts) {
+    if (!nzchar(seg) || identical(seg, ".")) next
+    if (identical(seg, "..")) {
+      if (length(stack) > 0L) stack <- stack[-length(stack)]
+    } else {
+      stack <- c(stack, seg)
+    }
+  }
+  paste0(prefix, paste(stack, collapse = "/"))
+}
+
+# Remove escaping symlinks and FIFOs/sockets left inside a bind-mounted sandbox
+# directory after a container exits, so host-side readers (capture/results/
+# provenance/cleanup) never follow a symlink outside `sandbox_root` or block on
+# a named pipe created by untrusted code (D62).
+.repro_sanitize_sandbox <- function(sandbox_root) {
+  if (is.null(sandbox_root) || !nzchar(sandbox_root) || !dir.exists(sandbox_root)) {
+    return(invisible(character(0)))
+  }
+  root_norm <- normalizePath(sandbox_root, winslash = "/", mustWork = TRUE)
+  root_clean <- sub("/+$", "", root_norm)
+  root_prefix <- paste0(root_clean, "/")
+  removed <- character(0)
+
+  # Remove FIFOs and sockets without following symlinks (Unix only; R's
+  # file.info() exposes only permission bits, not S_IFMT). Delete directly via
+  # `find ... -print -delete` so host-side R never splits filenames on newlines
+  # or expands globs/tildes in unlink() (D62).
+  if (!identical(Sys.info()[["sysname"]], "Windows") && nzchar(Sys.which("find"))) {
+    found <- if (requireNamespace("processx", quietly = TRUE)) {
+      res <- tryCatch(
+        processx::run("find", c(root_norm, "-mindepth", "1", "(", "-type", "p", "-o", "-type", "s", ")", "-print", "-delete"),
+                      error_on_status = FALSE),
+        error = function(e) NULL
+      )
+      if (!is.null(res) && nzchar(res$stdout %||% "")) {
+        strsplit(res$stdout, "\n", fixed = TRUE)[[1L]]
+      } else character(0)
+    } else {
+      c(
+        tryCatch(system2("find", c(shQuote(root_norm), "-mindepth", "1", "-type", "p", "-print", "-delete"),
+                         stdout = TRUE, stderr = FALSE), error = function(e) character(0)),
+        tryCatch(system2("find", c(shQuote(root_norm), "-mindepth", "1", "-type", "s", "-print", "-delete"),
+                         stdout = TRUE, stderr = FALSE), error = function(e) character(0))
+      )
+    }
+    found <- found[nzchar(found)]
+    if (length(found)) removed <- c(removed, found)
+  }
+
+  # Walk directories level-by-level without following directory symlinks
+  # (list.files(recursive = TRUE) follows directory symlinks on Unix).
+  queue <- root_norm
+  while (length(queue) > 0L) {
+    dir <- queue[[1L]]
+    queue <- queue[-1L]
+    entries <- list.files(dir, all.files = TRUE, full.names = TRUE, no.. = TRUE)
+    if (!length(entries)) next
+    links <- Sys.readlink(entries)
+    is_link <- !is.na(links) & nzchar(links)
+    for (idx in which(is_link)) {
+      p <- entries[[idx]]
+      target <- links[[idx]]
+      cand <- if (grepl("^(/|[A-Za-z]:[/\\\\])", target)) target else file.path(dirname(p), target)
+      resolved <- normalizePath(cand, winslash = "/", mustWork = FALSE)
+      lex <- .repro_norm_lexical_path(resolved)
+      inside <- !is.na(resolved) && !is.na(lex) &&
+        (identical(lex, root_clean) || startsWith(lex, root_prefix)) &&
+        !grepl("(^|/)\\.\\.(/|$)", lex)
+      if (!inside) {
+        unlink(p, expand = FALSE)
+        removed <- c(removed, p)
+      }
+    }
+    real_entries <- entries[!is_link]
+    if (length(real_entries)) {
+      sub_dirs <- real_entries[dir.exists(real_entries)]
+      if (length(sub_dirs)) queue <- c(queue, sub_dirs)
+    }
+  }
+  invisible(removed)
+}
+
 .repro_docker_run_watched <- function(args, name, timeout, stdout, stderr, sandbox_root, net = NULL) {
-  if (is.null(net))
-    return(list(res = tryCatch(
+  container_done <- FALSE
+  on.exit({
+    if (!container_done) .repro_docker_stop(name)
+    .repro_sanitize_sandbox(sandbox_root)
+  }, add = TRUE)
+  if (is.null(net)) {
+    res <- tryCatch(
       processx::run("docker", args, error_on_status = FALSE, timeout = timeout,
                     stdout = stdout, stderr = stderr),
-      error = function(e) e), stopped = NA_character_, arriving = FALSE))
+      error = function(e) e
+    )
+    is_timeout <- (inherits(res, "condition") && isTRUE(attr(res, "timeout") %||%
+      grepl("timed? ?out", conditionMessage(res), ignore.case = TRUE))) ||
+      (is.list(res) && isTRUE(res$timeout))
+    if (is_timeout) .repro_docker_stop(name)
+    container_done <- TRUE
+    return(list(res = res, stopped = NA_character_, arriving = FALSE))
+  }
 
   received_file <- file.path(sandbox_root, ".repro_received")
-  unlink(received_file)
+  unlink(received_file, expand = FALSE)
   p <- tryCatch(processx::process$new("docker", args, stdout = stdout, stderr = stderr),
                 error = function(e) e)
-  if (inherits(p, "condition")) return(list(res = p, stopped = NA_character_, arriving = FALSE))
+  if (inherits(p, "condition")) {
+    container_done <- TRUE
+    return(list(res = p, stopped = NA_character_, arriving = FALSE))
+  }
   t0 <- Sys.time()
   before <- net$used$bytes
   rx <- 0
@@ -394,6 +509,7 @@ repro_docker_available <- function() {
     p$wait(10000)
     if (p$is_alive()) p$kill()
   }
+  container_done <- TRUE
   if (file.exists(received_file)) {
     final <- suppressWarnings(as.numeric(readLines(received_file, warn = FALSE)[1]))
     if (length(final) && !is.na(final)) rx <- max(rx, final)
@@ -563,6 +679,10 @@ repro_docker_available <- function() {
     r"(  pkg <- pkgs[i])",
     r"(  writeLines(as.character(i), "/sandbox/.install_status"))",
     r"(  last_log <- character(0))",
+    # noted before the attempt, and saved after it: a time limit that stops the
+    # attempt leaves the row at the round it was in (#617)
+    r"(  out[[i]]$elsewhere <- paste("round", round))",
+    r"(  saveRDS(do.call(rbind, out), "/sandbox/.install_results.rds"))",
     r"(  from <- tryCatch(in_elsewhere(pkg), error = function(e) conditionMessage(e)))",
     r"(  usable <- function() file.exists(file.path(lib, pkg, "DESCRIPTION")) && requireNamespace(pkg, quietly = TRUE, lib.loc = lib))",
     # what stopped it is kept, next to the first pass's "not available"
@@ -696,6 +816,166 @@ repro_docker_available <- function() {
   paste0("rocker/r-ver:", tag)
 }
 
+# The Ubuntu packages the given R packages, and the packages they depend on,
+# need, from Posit's list (the one `pak` and the package manager use): for
+# tesseract libtesseract-dev and tesseract-ocr-eng, for sf libgdal-dev and
+# three more (#652, point 2; #589). In groups of 40 names, as the address
+# carries them. character(0) when none are needed, NULL when the list could
+# not be read.
+# The list refuses a whole request when it does not know one of its names (a
+# Bioconductor package, a package from GitHub): "git2r" alone gave libgit2-dev,
+# "git2r" with "limma" nothing, so a paper that installs one such package got
+# no system library at all. A refused group is asked again in two halves, down
+# to the single name the list does not know, which is left out (#589).
+.repro_sysreqs <- function(pkgs, distribution = "ubuntu", release = "24.04") {
+  pkgs <- unique(pkgs[!is.na(pkgs) & grepl("^[A-Za-z][A-Za-z0-9.]*$", pkgs)])
+  if (!length(pkgs)) return(character(0))
+  base <- paste0("https://packagemanager.posit.co/__api__/repos/cran/sysreqs?distribution=", distribution,
+                 "&release=", release)
+  ask <- function(group) {
+    ans <- .repro_sysreqs_fetch(paste0(base, paste0("&pkgname=", group, collapse = "")))
+    if (is.null(ans)) return(NULL)
+    if (!isTRUE(ans$unknown)) return(ans$packages)
+    if (length(group) == 1) return(character(0))
+    half <- seq_len(length(group) %/% 2)
+    first <- ask(group[half])
+    if (is.null(first)) return(NULL)
+    second <- ask(group[-half])
+    if (is.null(second)) return(NULL)
+    c(first, second)
+  }
+  out <- character(0)
+  for (group in split(pkgs, ceiling(seq_along(pkgs) / 40))) {
+    got <- ask(group)
+    if (is.null(got)) return(NULL)
+    out <- c(out, got)
+  }
+  unique(out[grepl("^[a-z0-9][a-z0-9.+-]*$", out)])
+}
+
+# One request to Posit's list of system requirements: list(packages, unknown),
+# `packages` the Ubuntu packages it names, `unknown` TRUE when it refused the
+# request because it does not know one of the names ("unrecognized package
+# id"). NULL when the list could not be read (no connection, any other answer).
+.repro_sysreqs_fetch <- function(url) {
+  resp <- tryCatch(.mc_request(url) |>
+                     httr2::req_error(is_error = function(resp) FALSE) |>
+                     httr2::req_perform(),
+                   error = function(e) NULL)
+  if (is.null(resp)) return(NULL)
+  body <- tryCatch(httr2::resp_body_string(resp), error = function(e) "")
+  if (httr2::resp_status(resp) != 200L) {
+    if (grepl("unrecognized package id", body, fixed = TRUE)) return(list(packages = character(0), unknown = TRUE))
+    return(NULL)
+  }
+  ans <- tryCatch(jsonlite::fromJSON(body, simplifyVector = FALSE), error = function(e) NULL)
+  if (is.null(ans)) return(NULL)
+  list(packages = as.character(unlist(lapply(ans$requirements, function(r) unlist(r$requirements$packages)))),
+       unknown = FALSE)
+}
+
+# What a Docker image lacks of the Ubuntu packages `debs`: list(os, missing),
+# `os` the ID, VERSION_ID and VERSION_CODENAME of its /etc/os-release (named),
+# `missing` the packages dpkg does not know as installed. NULL when the image
+# could not be asked. One `docker run` without the network, as a user.
+.repro_docker_image_lacks <- function(image, debs, timeout = 120) {
+  debs <- debs[grepl("^[a-z0-9][a-z0-9.+-]*$", debs)]
+  script <- paste0(
+    "grep -E '^(ID|VERSION_ID|VERSION_CODENAME)=' /etc/os-release; echo '=='; ",
+    "for p in ", paste(debs, collapse = " "), "; do ",
+    "dpkg-query -W -f='${Status}' \"$p\" 2>/dev/null | grep -q 'ok installed' || echo \"$p\"; done")
+  res <- tryCatch(processx::run("docker", c("run", "--rm", "--network", "none", "--entrypoint", "sh",
+                                            "--user", .repro_docker_uid(), image, "-c", script),
+                                error_on_status = FALSE, timeout = timeout), error = function(e) NULL)
+  if (is.null(res) || !identical(as.integer(res$status), 0L)) return(NULL)
+  lines <- strsplit(res$stdout, "\n", fixed = TRUE)[[1]]
+  cut <- match("==", lines)
+  if (is.na(cut)) return(NULL)
+  os_lines <- lines[seq_len(cut - 1L)]
+  os <- stats::setNames(gsub("\"", "", sub("^[A-Z_]+=", "", os_lines)), sub("=.*$", "", os_lines))
+  list(os = os, missing = trimws(lines[-seq_len(cut)])[nzchar(trimws(lines[-seq_len(cut)]))])
+}
+
+# `docker build` of the Dockerfile in `dir` as `tag`; TRUE when it worked. The
+# build's output goes to `log` (a file), for the message when it fails.
+.repro_docker_build <- function(tag, dir, timeout = 900, log = tempfile(fileext = ".log")) {
+  res <- tryCatch(processx::run("docker", c("build", "-t", tag, dir),
+                                error_on_status = FALSE, timeout = timeout, stdout = log, stderr = "2>&1"),
+                  error = function(e) NULL)
+  !is.null(res) && identical(as.integer(res$status), 0L) && !isTRUE(res$timeout)
+}
+
+# An image with the system libraries the packages to install need (#652, point
+# 2). The bare rocker/r-ver image lacks ImageMagick and Tesseract, and even
+# metacheck_r_large lacks tesseract, libgit2 and libjq; every container runs as
+# a user without capabilities, so apt cannot run in one, and a library installed
+# in the install container is gone before the run. So, before the install, the
+# Ubuntu packages Posit's list names for the R packages are compared with what
+# the image has, and when any is missing a derived image is built from a
+# Dockerfile (FROM image, USER root, apt-get install, USER back), root only inside
+# the build, never in a `docker run`. Its tag comes from the Dockerfile's
+# content, so a later run with the same needs finds it built. Returns the image
+# to use: the derived tag, or `image` itself when nothing is missing, the image
+# is not Ubuntu, the list could not be read, or the build failed (then with a
+# message; on a server whose guard refuses `docker build`, the run goes on as
+# before). With attribute `debs`, the packages added.
+.repro_docker_image_with_sysreqs <- function(image, pkgs, timeout = 900) {
+  pkgs <- unique(pkgs[!is.na(pkgs)])
+  if (!length(pkgs)) return(image)
+  probe <- .repro_docker_image_lacks(image, character(0))
+  if (is.null(probe) || !identical(unname(probe$os["ID"]), "ubuntu") || is.na(probe$os["VERSION_ID"])) return(image)
+  debs <- .repro_sysreqs(pkgs, "ubuntu", unname(probe$os["VERSION_ID"]))
+  if (!length(debs)) return(image)
+  lacks <- .repro_docker_image_lacks(image, debs)
+  if (is.null(lacks) || !length(lacks$missing)) return(image)
+  missing <- sort(lacks$missing)
+  dir <- tempfile("repro_docker_build_")
+  dir.create(dir, recursive = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  writeLines(c(paste("FROM", image),
+               "USER root",
+               "ENV DEBIAN_FRONTEND=noninteractive",
+               paste("RUN apt-get update && apt-get install -y --no-install-recommends", paste(missing, collapse = " "),
+                     "&& rm -rf /var/lib/apt/lists/*"),
+               paste("USER", .repro_docker_uid())),
+             file.path(dir, "Dockerfile"))
+  tag <- paste0("metacheck_run_", substr(unname(tools::md5sum(file.path(dir, "Dockerfile"))), 1, 12))
+  if (.repro_docker_image_exists(tag)) {
+    message("[repro/docker]   Using the image built earlier with ", length(missing), " system librar",
+            if (length(missing) == 1) "y" else "ies", " added: ", paste(missing, collapse = ", "))
+    return(structure(tag, debs = missing))
+  }
+  message("[repro/docker]   Adding ", length(missing), " system librar", if (length(missing) == 1) "y" else "ies",
+          " to the image for ", paste(utils::head(pkgs, 5), collapse = ", "), if (length(pkgs) > 5) ", ...",
+          ": ", paste(missing, collapse = ", "), " ...")
+  log <- tempfile(fileext = ".log")
+  ok <- .repro_docker_build(tag, dir, timeout = timeout, log = log)
+  if (!ok) {
+    said <- tryCatch(utils::tail(readLines(log, warn = FALSE), 3), error = function(e) character(0))
+    message("[repro/docker]   The image could not be built (", if (length(said)) paste(said, collapse = " | ") else "no output",
+            "); the run uses ", image, " as it is.")
+    return(image)
+  }
+  .repro_prov_note_docker("image_build", c("FROM", image, "apt-get", "install", missing), tag)
+  structure(tag, debs = missing)
+}
+
+# Whether Docker has an image of this name.
+.repro_docker_image_exists <- function(tag, timeout = 30) {
+  res <- tryCatch(processx::run("docker", c("image", "inspect", tag), error_on_status = FALSE, timeout = timeout),
+                  error = function(e) NULL)
+  !is.null(res) && identical(as.integer(res$status), 0L)
+}
+
+# Removes a derived image (see .repro_docker_image_with_sysreqs()) at the end
+# of a run, unless keep_sandbox.
+.repro_docker_remove_image <- function(tag, timeout = 60) {
+  if (!grepl("^metacheck_run_[0-9a-f]{12}$", tag)) return(invisible(NULL))
+  tryCatch(processx::run("docker", c("rmi", "-f", tag), error_on_status = FALSE, timeout = timeout),
+           error = function(e) NULL)
+  invisible(NULL)
+}
+
 # The deposit's own copies of packages the code loads (#588): a folder whose
 # DESCRIPTION names the package, or a source tarball <package>_<version>.tar.gz. Of
 # several copies of one package, the highest version. In the BES run of 0.4.4.27,
@@ -790,6 +1070,12 @@ repro_docker_available <- function() {
 #'   `.repro_deposit_packages()` gives them: a named vector of folders or
 #'   source tarballs on the host. A package that is not on CRAN is installed
 #'   from its copy first (#588); `NULL` for none.
+#' @param snapshot_date the date of the copy of CRAN at Posit's package manager
+#'   that every package is installed from, as `.repro_snapshot_date()` gives it
+#'   (#652): on an Ubuntu image the copy with ready-built packages for its
+#'   release. A recorded version the copy has is installed with
+#'   `install.packages()`, not compiled from the Archive. `NULL` (the default)
+#'   or `NA` keeps the image's own repository
 #'
 #' @returns a data frame with `package`, `source`, `installed` (logical),
 #'   `message` (error text on failure, else ""), `via_archive` (`TRUE` when the
@@ -809,7 +1095,7 @@ repro_docker_available <- function() {
 #' repro_install_deps_docker(deps, file.path(tempdir(), "lib"))
 #' }
 repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-ver:latest",
-                                      timeout = 600, deposit_pkgs = NULL) {
+                                      timeout = 600, deposit_pkgs = NULL, snapshot_date = NULL) {
   empty <- data.frame(package = character(0), source = character(0),
                       installed = logical(0), message = character(0),
                       via_archive = logical(0), category = character(0),
@@ -825,8 +1111,6 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   # batch, and install.packages() already reports per-package success/failure
   # on its own -- so the script below installs every package in one process,
   # then writes a small per-package result table the host reads back.
-  results_file <- tempfile(fileext = ".rds")
-  results_file_container <- "/sandbox/.install_results.rds"
 
   # Results are written back to the host INCREMENTALLY (one saveRDS() after
   # each package, not one at the very end) so a batch that times out partway
@@ -844,7 +1128,11 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
     'lib <- "/rlib"',
     'dir.create(lib, recursive = TRUE, showWarnings = FALSE)',
     '.libPaths(c(lib, .libPaths()))',
-    .repro_repos_lines(),
+    .repro_repos_lines(snapshot_date),
+    # the versions the repository (a dated copy of CRAN, with `snapshot_date`)
+    # has: a recorded version it has comes from install.packages(), ready built
+    # when the copy has binaries, instead of being compiled from the Archive (#652)
+    'repo_versions <- tryCatch(utils::available.packages()[, "Version"], error = function(e) character(0))',
     'pkgs   <- .repro_docker_pkgs',
     'srcs   <- .repro_docker_srcs',
     'refs   <- .repro_docker_refs',
@@ -885,14 +1173,26 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
     '  if (!version_done && !is.na(ver) && identical(src, "bioc")) {',
     '    note <- "Bioconductor versions follow the R version, so the current version was installed"',
     '  } else if (!version_done && !is.na(ver) && identical(src, "cran")) {',
-    '    if (gh_avail) {',
+    # the repository's own version when it is the recorded one (#652)
+    '    if (pkg %in% names(repo_versions) && same_version(repo_versions[[pkg]], ver)) {',
+    '      try(install.packages(pkg, lib = lib, quiet = FALSE), silent = TRUE)',
+    '      version_done <- same_version(have_version(pkg), ver)',
+    '    }',
+    '    if (!version_done && gh_avail) {',
+    # a build that failed only warns ("had non-zero exit status"), and
+    # install_version() returns: the warnings say why (#652)
+    '      vwarns <- character(0)',
     '      version_done <- tryCatch({',
-    '        remotes::install_version(pkg, version = ver, lib = lib, upgrade = "never",',
-    '                                 dependencies = NA, force = TRUE, quiet = FALSE)',
+    '        withCallingHandlers(',
+    '          remotes::install_version(pkg, version = ver, lib = lib, upgrade = "never",',
+    '                                   dependencies = NA, force = TRUE, quiet = FALSE),',
+    '          warning = function(w) vwarns <<- c(vwarns, conditionMessage(w)))',
     '        same_version(have_version(pkg), ver)',
     '      }, error = function(e) { note <<- conditionMessage(e); FALSE })',
-    '      if (!version_done && !nzchar(note)) note <- paste0("the recorded version could not be installed on R ", getRversion())',
-    '    } else note <- "the remotes package is not available in this image"',
+    '      if (!version_done && !nzchar(note)) note <- paste0(',
+    '        if (any(grepl("non-zero exit status", vwarns))) "the recorded version does not build on R "',
+    '        else "the recorded version could not be installed on R ", getRversion())',
+    '    } else if (!version_done) note <- "the remotes package is not available in this image"',
     '  }',
     '  res <- tryCatch({',
     '    withCallingHandlers({',
@@ -951,9 +1251,12 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
     '  v <- have_version(pkg)',
     '  if (res$ok && !is.na(ver) && !same_version(v, ver) && !nzchar(note))',
     '    note <- "the source gave another version than the recorded one"',
-    # stringsAsFactors: the default is TRUE before R 4.0, and the image may be that old
+    # stringsAsFactors: the default is TRUE before R 4.0, and the image may be that old.
+    # `elsewhere`: how far the second pass got with this row (#617; see
+    # .repro_elsewhere_not_reached()), dropped on the host.
     '  out[[i]] <- data.frame(package = pkg, source = src, installed = res$ok, message = res$msg,',
-    '                         version_installed = v, version_note = note, via_archive = FALSE, stringsAsFactors = FALSE)',
+    '                         version_installed = v, version_note = note, via_archive = FALSE,',
+    '                         elsewhere = "not tried", stringsAsFactors = FALSE)',
     '  saveRDS(do.call(rbind, out), "/sandbox/.install_results.rds")',
     '}',
     .repro_docker_elsewhere_lines()
@@ -1041,6 +1344,7 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   # simply a harmless no-op (.repro_docker_stop() swallows the "no such
   # container" error).
   if (is.null(res) || isTRUE(res$timeout)) .repro_docker_stop(container_name)
+  .repro_sanitize_sandbox(sandbox_dir)
 
   # A results file with FEWER rows than install_deps is a real, expected
   # outcome now that results are written incrementally (see script_lines'
@@ -1068,6 +1372,14 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
       why <- .repro_install_error_lines(txt, tbl$package[i])
       if (nzchar(why)) tbl$message[i] <- paste0(tbl$message[i], if (nzchar(tbl$message[i])) "; " else "", why)
     }
+    # A recorded version that did not build, replaced by the current one: the
+    # compiler's lines say why (dplyr 1.1.4 on R 4.6.1: "'Rf_allocSExp' was
+    # not declared"), where the note only said it could not be installed (#652)
+    replaced <- tbl$installed & startsWith(tbl$version_note %||% "", "the recorded version")
+    for (i in which(replaced)) {
+      why <- .repro_install_error_lines(txt, tbl$package[i])
+      if (nzchar(why)) tbl$version_note[i] <- paste0(tbl$version_note[i], ": ", why)
+    }
   }
   msg <- if (!is.null(res)) {
     if (isTRUE(res$timeout)) paste0("docker install timed out after ", round(timeout), "s")
@@ -1083,6 +1395,7 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   } else NULL
 
   out <- dplyr::bind_rows(tbl, padding)
+  out <- .repro_elsewhere_not_reached(out, res, timeout)
   out$version_recorded <- as.character(versions)[match(out$package, install_deps$package)]
   if (!"version_installed" %in% names(out)) out$version_installed <- NA_character_
   if (!"version_note" %in% names(out)) out$version_note <- ""
@@ -1096,6 +1409,34 @@ repro_install_deps_docker <- function(install_deps, lib_dir, image = "rocker/r-v
   out$category <- ifelse(out$installed, NA_character_,
                          vapply(out$message, .repro_classify_install_message,
                                 character(1)))
+  out
+}
+
+# A CRAN package that "is not available" and was not looked for elsewhere: when
+# the install's time limit, or a stop of the container, ended the run before the
+# second pass (Bioconductor, the CRAN Archive, the known places) reached the
+# package, its row says so, and a bare "is not available" can be told from
+# "looked everywhere" (#617; Smisc on SURF). The container script writes the
+# column `elsewhere`: "not tried" from the first pass, "round 1" or "round 2"
+# when the second pass started on the row. A row with a second-pass suffix
+# already says what was tried; a table without the column (an install run
+# another way) is left alone. The column is dropped.
+.repro_elsewhere_not_reached <- function(out, res, timeout) {
+  if (is.null(out) || !nrow(out) || !"elsewhere" %in% names(out)) return(out)
+  ended <- is.null(res) || isTRUE(res$timeout) || !identical(as.integer(res$status), 0L)
+  why <- if (is.null(res)) "the install could not be started" else
+    if (isTRUE(res$timeout)) paste0("the install's time limit of ", round(timeout), " s was reached first") else
+    paste0("the install stopped first (status ", res$status, ")")
+  rows <- ended & !out$installed %in% TRUE & out$source %in% "cran" & !is.na(out$elsewhere) &
+    grepl("is not available|there is no package called", out$message %||% "") &
+    !grepl("; also tried elsewhere: |; installing it from |; found nowhere else: ", out$message %||% "")
+  not_tried <- rows & out$elsewhere == "not tried"
+  cut_off <- rows & out$elsewhere != "not tried"
+  out$message[not_tried] <- paste0(out$message[not_tried],
+    "; not tried on Bioconductor, in the CRAN Archive or elsewhere: ", why)
+  out$message[cut_off] <- paste0(out$message[cut_off],
+    "; the search on Bioconductor, in the CRAN Archive and elsewhere was cut off: ", why)
+  out$elsewhere <- NULL
   out
 }
 
@@ -1241,8 +1582,7 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       as.numeric(difftime(Sys.time(), run_started, units = "secs"))))))
     row <- run_tbl[run_tbl$file_name == fn, ][1, ]
 
-    no_lines <- function(df) dplyr::mutate(df, script_lines = list(character(0)),
-                                           captures = list(NULL))
+    no_lines <- .repro_no_lines
     if (!is.null(parses) && fn %in% names(parses) && !isTRUE(parses[[fn]]))
       return(no_lines(data.frame(file_name = fn, outcome = "not_parsed", error = "",
                         error_type = NA_character_, undefined_var = NA_character_,
@@ -1324,6 +1664,14 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       '    pandoc <- pandoc[file.exists(pandoc)]',
       '    if (length(pandoc)) Sys.setenv(RSTUDIO_PANDOC = dirname(pandoc[1]))',
       '  }',
+      # reticulate does not use the image's Python by itself: it downloads uv
+      # to fetch one, and without the internet stops with "uv bootstrap
+      # failed", "Installation of Python not found" (10.1111/1365-2664.14382,
+      # #589). The fallback setting names the image's Python for a script that
+      # chooses none; a script's own use_python() or environment still wins.
+      '  python <- Sys.which("python3")',
+      '  if (nzchar(python) && !nzchar(Sys.getenv("RETICULATE_PYTHON_FALLBACK")))',
+      '    Sys.setenv(RETICULATE_PYTHON_FALLBACK = unname(python))',
       # as in .r_capture_runner(): what a person\'s computer has and a check does not
       '  options(knitr.graphics.error = FALSE)',
       # Plots without a screen go to R's pdf device, which stops on a font it does
@@ -1347,8 +1695,11 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       '  attach(stand_ins, name = "metacheck:stand_ins", warn.conflicts = FALSE)'
     )
     wrapper_lines <- c(
-      capture_preamble,
       '.repro_docker_run <- function() {',
+      '  .mc_cap_env <- local({',
+      capture_preamble,
+      '    environment()',
+      '  }, envir = new.env(parent = baseenv()))',
       env_setup,
       libpath_setup,
       '  captures <- list()',
@@ -1373,7 +1724,7 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       '    res <- withVisible(eval(e, envir = env))',
       '    if (res$visible) print(res$value)',
       '    call_txt <- paste(txt, collapse = " ")',
-      '    rec <- tryCatch(.r_capture_value(res$value, call_txt), error = function(e) NULL)',
+      '    rec <- tryCatch(.mc_cap_env$.r_capture_value(res$value, call_txt), error = function(e) NULL)',
       '    if (!is.null(rec)) {',
       '      rec$line <- if (!is.null(sr)) as.integer(sr[1L]) else NA_integer_',
       '      rec$call_text <- call_txt',
@@ -1463,9 +1814,7 @@ repro_run_scripts_docker <- function(run_tbl, order, sandbox_root, lib_dir = NUL
       tryCatch(readRDS(cap_file_host), error = function(e) NULL) else NULL
     unlink(cap_file_host)
 
-    read_cap <- function(f) if (file.exists(f))
-      paste(.utf8_lines(readLines(f, warn = FALSE)), collapse = "\n") else ""
-    so <- read_cap(out_file); se <- read_cap(err_file)
+    so <- .repro_read_cap(out_file); se <- .repro_read_cap(err_file)
     unlink(c(out_file, err_file))
 
     message("[repro/docker]   <- '", fn, "' done in ", round(elapsed, 1), "s")

@@ -64,6 +64,41 @@ test_that("import_omv decodes Integer, Decimal and Text columns", {
   expect_equal(r$data$note, c("yes", "no", "yes"))     # strings.bin resolved
 })
 
+test_that("import_omv reads Text columns by the storage type real archives record", {
+  # Real archives give each field a `type`: a Text column stored as "integer"
+  # holds level codes that xdata.json's labels turn into text; one stored as
+  # "string" holds the BYTE OFFSET of its text in strings.bin. Both were read
+  # as positions in the string pool before (dev file 11 of the scale
+  # evaluation, 2026-12-11).
+  skip_if_not(nzchar(Sys.which("zip")), "zip utility not available")
+  d <- withr::local_tempdir()
+  meta <- list(dataSet = list(rowCount = 3L, fields = list(
+    list(name = "race", dataType = "Text", measureType = "Nominal", type = "integer"),
+    list(name = "note", dataType = "Text", measureType = "ID", type = "string"),
+    list(name = "n", dataType = "Integer", measureType = "Continuous", type = "integer"))))
+  writeLines(jsonlite::toJSON(meta, auto_unbox = TRUE), file.path(d, "metadata.json"))
+  xdata <- list(race = list(labels = list(list(0, "Asian", "Asian", FALSE),
+                                          list(1, "White", "White", FALSE))))
+  writeLines(jsonlite::toJSON(xdata, auto_unbox = TRUE), file.path(d, "xdata.json"))
+  con <- file(file.path(d, "data.bin"), "wb")
+  writeBin(c(1L, 0L, NA_integer_), con, size = 4, endian = "little")  # NA is -2147483648 on disk
+  # "yes" starts at byte 0, "no" at byte 4 (after "yes" and its NUL byte)
+  writeBin(as.integer(c(4, -1, 0)), con, size = 4, endian = "little")
+  writeBin(as.integer(c(7, 8, 9)), con, size = 4, endian = "little")
+  close(con)
+  con <- file(file.path(d, "strings.bin"), "wb")
+  writeBin(charToRaw("yes"), con); writeBin(as.raw(0), con)
+  writeBin(charToRaw("no"), con); writeBin(as.raw(0), con)
+  close(con)
+  wd <- setwd(d); on.exit(setwd(wd))
+  utils::zip("typed.omv", c("metadata.json", "xdata.json", "data.bin", "strings.bin"),
+             flags = "-q")
+  r <- import_omv(file.path(d, "typed.omv"))$data
+  expect_equal(r$race, c("White", "Asian", NA))
+  expect_equal(r$note, c("no", NA, "yes"))
+  expect_equal(r$n, c(7L, 8L, 9L), ignore_attr = TRUE)
+})
+
 test_that("import_omv attaches haven-style labels and variable label", {
   skip_if_not(nzchar(Sys.which("zip")), "zip utility not available")
   d <- withr::local_tempdir()
@@ -101,4 +136,20 @@ test_that("import_omv reads a real .omv file", {
   # It carries at least one recovered analysis with reproducible jmv:: syntax.
   expect_true(length(r$analyses) >= 1L)
   expect_true(any(grepl("jmv::", r$analyses, fixed = TRUE)))
+})
+
+test_that("jamovi: a negative whole number in a table cell is read (S-11)", {
+  # -3 is stored in ten bytes as 2^64 - 3, and was read as 18446744073709551616
+  minus3 <- as.raw(c(0xfd, rep(0xff, 8), 0x01))
+  expect_equal(.pb_varint(minus3, 1L), list(value = -3, pos = 11L))
+  expect_equal(.pb_varint(as.raw(c(rep(0xff, 9), 0x01)), 1L)$value, -1)
+  expect_equal(.pb_varint(as.raw(c(0x80, 0xff, rep(0xff, 7), 0x01)), 1L)$value, -128)
+  expect_equal(.pb_varint(as.raw(c(0xe0, 0xf2, 0xf9, rep(0xff, 6), 0x01)), 1L)$value, -100000)
+  # the cell: field 1 (a whole number), then the value
+  expect_equal(.jmv_cell(c(as.raw(0x08), minus3)), "-3")
+  # numbers of zero and above are read as before
+  expect_equal(.pb_varint(as.raw(0x00), 1L)$value, 0)
+  expect_equal(.pb_varint(as.raw(0x2a), 1L)$value, 42)
+  expect_equal(.pb_varint(as.raw(c(0xac, 0x02)), 1L)$value, 300)
+  expect_equal(.pb_varint(as.raw(c(0x85, 0x80, 0x80, 0x80, 0x80, 0x20)), 1L)$value, 2^40 + 5)
 })

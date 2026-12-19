@@ -46,6 +46,16 @@ test_that(".file_tree_block", {
   expect_null(.file_tree_block(data.frame(file_name = "a.csv")))
 })
 
+test_that(".file_tree_block shows repository-only groups as repo N", {
+  files <- data.frame(repo_url = "my_study", file_name = c("a.csv", "b.csv"),
+                      file_path = c("a.csv", "b.csv"), data_type = "data",
+                      doc_role = NA, group = c("ex2", "ex2"),
+                      group_by_repo = c(TRUE, FALSE))
+  tree <- .file_tree_block(files)[[4]]
+  expect_match(tree, "a.csv\\s+\U0001F4CA data\\s+repo 2")
+  expect_match(tree, "b.csv\\s+\U0001F4CA data\\s+ex2")
+})
+
 test_that(".file_tree_block marks junk from repo_check for a repository link", {
   files <- data.frame(repo_url = "https://osf.io/abcde", file_name = "raw.csv",
                       file_path = "data/raw.csv", data_type = "data")
@@ -171,4 +181,31 @@ test_that(".path_ancestors() gives every folder above each path", {
   a <- .path_ancestors(c("a/b/c.csv", "x.csv", "a/", "/r/s"))
   expect_equal(a$i, c(1L, 1L, 4L, 4L))
   expect_equal(a$prefix, c("a", "a/b", "", "/r"))
+})
+
+test_that(".file_tree_block prints nothing after a file that was not classified", {
+  # "NA NA" was printed after every file of a table without data_type
+  files <- data.frame(repo_url = "my_study", file_name = c("a.csv", "b.R"),
+                      file_path = c("a.csv", "sub/b.R"))
+  tree <- .file_tree_block(files)[[4]]
+  expect_no_match(tree, "NA", fixed = TRUE)
+  expect_match(tree, "b\\.R\\s*\n")
+  # a classified file next to one that is not keeps what it is
+  files$data_type <- c("data", NA)
+  tree <- .file_tree_block(files)[[4]]
+  expect_match(tree, "a\\.csv\\s+\U0001F4CA data")
+  expect_no_match(tree, "NA", fixed = TRUE)
+})
+
+test_that(".file_tree_block takes empty tables read back from JSON as list() (#868)", {
+  # an empty naming_issues or useless_files table is stored as [] and read
+  # back as list(); nrow(list()) is NULL, which stopped the report page
+  files <- data.frame(repo_url = "my_study", file_name = c("a.csv", "b.R"),
+                      file_path = c("a.csv", "sub/b.R"), data_type = c("data", "code"))
+  expected <- .file_tree_block(files)
+  expect_equal(.file_tree_block(files, list(), list()), expected)
+  json <- jsonlite::toJSON(list(naming_issues = data.frame(file_name = character(0),
+                                                           detail = character(0))))
+  back <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  expect_equal(.file_tree_block(files, back$naming_issues), expected)
 })

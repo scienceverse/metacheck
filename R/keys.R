@@ -154,6 +154,10 @@
   text
 }
 
+# What .key_find() gives for a text without keys.
+.key_none <- data.frame(start = integer(0), end = integer(0), rule = character(0),
+                        key = character(0), stringsAsFactors = FALSE)
+
 # The keys in one text: a data frame with the `start` and `end` (character
 # positions) of each, the `rule` that found it and the `key` itself. `rules`
 # can be given to try only some (see .key_remove()); with `checked = TRUE`
@@ -161,34 +165,37 @@
 # from, decides the rules made for some files only (such as a Terraform
 # password, for .tf files); without a path these are not tried.
 .key_find <- function(text, rules = NULL, checked = FALSE, path = NULL) {
-  none <- data.frame(start = integer(0), end = integer(0), rule = character(0),
-                     key = character(0), stringsAsFactors = FALSE)
+  none <- .key_none
   if (length(text) != 1 || is.na(text) || !nzchar(text)) return(none)
   if (!validUTF8(text)) text <- iconv(text, "UTF-8", "UTF-8", sub = "?")
   text <- .key_mask_encoded(text)
   pats <- rules %||% .key_rules()$patterns
   for_path <- if (is.null(path)) is.na(pats$path) else
     is.na(pats$path) | vapply(pats$path, function(rx) is.na(rx) || grepl(rx, path, perl = TRUE), logical(1))
-  pats <- pats[for_path, , drop = FALSE]
+  # (rows of a data frame are taken only where needed: .key_remove() calls
+  # this for every text with a keyword, up to hundreds of thousands)
+  if (!all(for_path)) pats <- pats[for_path, , drop = FALSE]
   if (!nrow(pats)) return(none)
   low <- .tolower_long(text)
   # only the rules with a keyword in the text
   if (!checked) {
     present <- .key_present(low)
     has_kw <- vapply(pats$keywords, function(k) !length(k) || any(k %in% present), logical(1))
-    pats <- pats[has_kw, , drop = FALSE]
+    if (!all(has_kw)) pats <- pats[has_kw, , drop = FALSE]
   }
   if (!nrow(pats)) return(none)
   out <- list()
+  keywords <- pats$keywords; regex <- pats$regex
   for (r in seq_len(nrow(pats))) {
-    rule <- pats[r, ]
-    kw <- rule$keywords[[1]]
+    kw <- keywords[[r]]
     win <- if (length(kw)) .key_windows(low, kw) else matrix(c(1L, nchar(text)), ncol = 2)
+    rule <- NULL
     for (w in seq_len(nrow(win))) {
       part <- substr(text, win[w, 1], win[w, 2])
-      m <- tryCatch(gregexpr(rule$regex, part, perl = TRUE)[[1]], error = function(e) -1L,
+      m <- tryCatch(gregexpr(regex[[r]], part, perl = TRUE)[[1]], error = function(e) -1L,
                     warning = function(w) -1L)
       if (m[[1]] == -1) next
+      if (is.null(rule)) rule <- pats[r, ]
       cs <- attr(m, "capture.start")
       cl <- attr(m, "capture.length")
       for (j in seq_along(m)) {
@@ -275,9 +282,16 @@
     hits <- vapply(present, function(k) grepl(k, lt[idx], fixed = TRUE), logical(length(idx)))
     if (!is.matrix(hits)) hits <- matrix(hits, nrow = length(idx))
     found <- vector("list", length(idx))
+    # the rules for each set of keywords, picked once: many texts share a set
+    rules_for <- list()
     for (j in seq_along(idx)) {
       kws <- present[hits[j, ]]
-      rules <- pats[vapply(pats$keywords, function(k) any(k %in% kws), logical(1)), , drop = FALSE]
+      set <- paste(kws, collapse = "\r")
+      rules <- rules_for[[set]]
+      if (is.null(rules)) {
+        rules <- pats[vapply(pats$keywords, function(k) any(k %in% kws), logical(1)), , drop = FALSE]
+        rules_for[[set]] <- rules
+      }
       f <- .key_find(todo[[idx[j]]], rules, checked = TRUE)
       if (nrow(f)) {
         n_removed <- n_removed + nrow(f)

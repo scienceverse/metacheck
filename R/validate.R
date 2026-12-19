@@ -40,8 +40,8 @@ accuracy <- function(expected, observed) {
     false_alarms = fa,
     correct_rejections = cr,
     accuracy = (hit + cr) / (hit + cr + fa + miss),
-    sensitivity = hit_rate,
-    specificity = fa_rate,
+    sensitivity = hit / (hit + miss),
+    specificity = cr / (fa + cr),
     d_prime = d_prime,
     beta = beta
   )
@@ -85,9 +85,9 @@ validate <- function(gt, module, compare = "table") {
     )
   }
 
-  # create a test paper for each id containing the text
-  paper <- lapply(gt$paper_id, \(paper_id) {
-    t <- gt[gt$paper_id == paper_id, "text"]
+  # create one test paper for each id, containing all texts of that id
+  paper <- lapply(unique(gt$paper_id), \(paper_id) {
+    t <- gt$text[gt$paper_id == paper_id]
     p <- test_paper(t)
     p$paper_id <- paper_id
     p

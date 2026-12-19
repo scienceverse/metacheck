@@ -5,7 +5,7 @@
 \alias{file_types}
 \title{File Types}
 \format{
-A data frame with 377 rows (one per extension) and 2 columns:
+A data frame with 486 rows (one per extension) and 2 columns:
 \describe{
 \item{ext}{File extension}
 \item{type}{Type of file}
@@ -18,6 +18,6 @@ A data frame with 377 rows (one per extension) and 2 columns:
 file_types
 }
 \description{
-File types from extension, c("3D", "archive", "audio", "book", "code", "config", data", "exec", "font", "image", "slide", "stats", text", "video", "web")
+File types from extension, c("3D", "archive", "audio", "book", "code", "config", data", "exec", "experiment", "font", "image", "reference", "slide", "stats", "survey", text", "typesetting", "video", "web")
 }
 \keyword{internal}

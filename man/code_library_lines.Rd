@@ -6,7 +6,8 @@
 \usage{
 code_library_lines(
   code_text,
-  lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB")
+  lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
+  comments_removed = FALSE
 )
 }
 \arguments{
@@ -14,6 +15,10 @@ code_library_lines(
 
 \item{lang}{the language (we only currently handle R, Python, SPSS, SAS,
 Stata, Mplus, MATLAB)}
+
+\item{comments_removed}{set to TRUE when \code{code_text} is the result of
+\code{\link[=code_remove_comments]{code_remove_comments()}} for this language, so that the comments are not
+searched for a second time}
 }
 \value{
 a data frame with columns \code{code} and \code{line} (the line numbers on which library calls exist, after removing blank lines and comments)

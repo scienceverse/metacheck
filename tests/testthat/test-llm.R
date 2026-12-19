@@ -3,6 +3,10 @@ test_that("llm", {
   expect_true(is.function(metacheck::llm))
   expect_no_error(helplist <- help(llm, metacheck))
 
+  # the checks of the arguments come before any call, but after the model is
+  # known: some model is set here, as no LLM key may be in the environment
+  # (no call is made, so any name does)
+  withr::local_options(metacheck.llm.model = "provider/model")
   llm_use(TRUE)
 
   expect_error(llm())
@@ -19,7 +23,7 @@ test_that("llm", {
                fixed = TRUE)
 
   llm_use(FALSE)
-  expect_error(llm("hi", "repeat this", model = "groq"),
+  expect_error(llm("hi", "repeat this", model = "provider/model"),
                "llm_use(TRUE)",
                fixed = TRUE)
 
@@ -279,6 +283,43 @@ test_that("llm_model_list", {
   })
 }, "mock")
 
+test_that("llm_model_list checks the connection once, not once for each platform (C-12)", {
+  n <- 0
+  local_mocked_bindings(online = function(...) {
+    n <<- n + 1
+    FALSE
+  })
+  m <- llm_model_list(c("groq", "openai", "anthropic"))
+  expect_equal(n, 1)
+  expect_equal(nrow(m), 0)
+})
+
+test_that("llm_model_list lists Gemini models with only GEMINI_API_KEY set (C-13)", {
+  local_mocked_bindings(online = function(...) TRUE)
+  # stand-ins for ellmer's functions, so no request goes to Google
+  local_mocked_bindings(
+    models_google_gemini = function(...) data.frame(id = "gemini-test"),
+    models_google_vertex = function(...) data.frame(id = "vertex-test"),
+    .package = "ellmer"
+  )
+  platforms <- c("google_gemini", "google_vertex")
+
+  # no key: neither platform is asked
+  withr::local_envvar(GOOGLE_API_KEY = "", GEMINI_API_KEY = "")
+  expect_equal(nrow(llm_model_list(platforms)), 0)
+
+  # only GEMINI_API_KEY: google_gemini is asked, google_vertex is not
+  withr::local_envvar(GEMINI_API_KEY = "test-key")
+  m <- llm_model_list(platforms)
+  expect_equal(m$platform, "google_gemini")
+  expect_equal(m$id, "gemini-test")
+
+  # GOOGLE_API_KEY: both are asked, as before
+  withr::local_envvar(GOOGLE_API_KEY = "test-key", GEMINI_API_KEY = "")
+  m <- llm_model_list(platforms)
+  expect_equal(m$platform, platforms)
+})
+
 test_that(".llm_model_list_groq", {
   expect_true(is.function(metacheck:::.llm_model_list_groq))
 
@@ -382,6 +423,17 @@ test_that(".unnest_result", {
   df <- .unnest_result(result)
   exp <- data.frame(n_letters = 5, is_number = FALSE)
   expect_equal(df, exp)
+
+  # a field holding a list of values stays one row, as a list column, also
+  # when the list is empty or has several values
+  df <- .unnest_result(list(is_scale = TRUE, remove = list(), reason = "r"))
+  expect_equal(nrow(df), 1)
+  expect_true(df$is_scale)
+  expect_length(df$remove[[1]], 0)
+  df <- .unnest_result(list(is_scale = FALSE, remove = c("a", "b"), reason = NULL))
+  expect_equal(nrow(df), 1)
+  expect_equal(df$remove[[1]], c("a", "b"))
+  expect_true(is.na(df$reason))
 })
 
 test_that("llm handles an empty structured result without error", {
@@ -448,6 +500,23 @@ test_that("llm(): a failed call keeps the other answers; sanitised, numeric and 
   expect_equal(r$answer, c("answer to first ok", NA, "answer to controlchar", NA))
   expect_false("NA" %in% sent)
   expect_equal(llm(c(1, 2), "Say something")$answer, c("answer to 1", "answer to 2"))
+})
+
+test_that("llm(): when every text is NA, every answer is NA (C-2)", {
+  # stopped with "object 'structured' not found": the variable was used
+  # before it was made
+  llm_use(TRUE)
+  withr::defer(llm_use(FALSE))
+  withr::local_options(metacheck.llm.cache = FALSE)
+  r <- llm(NA_character_, "Say something", model = "groq/x")
+  expect_equal(nrow(r), 1)
+  expect_equal(r$answer, NA_character_)
+
+  # with a type, no answer column is added
+  type <- ellmer::type_object(a = ellmer::type_string())
+  r <- llm(c(NA, NA), "Say something", type = type, model = "groq/x")
+  expect_equal(nrow(r), 2)
+  expect_null(r$answer)
 })
 
 test_that("llm() bounds each request by llm_timeout() and stops retrying after it (tue_datamanager_check#4)", {

@@ -119,10 +119,19 @@ test_that("Grobid 12.0 without an extraction time: the conversion time", {
   expect_lt(abs(difftime(completed_at, Sys.time(), units = "mins")), 10)
 })
 
-test_that("grobid_to_bibr keeps its default output", {
+test_that("grobid_to_bibr gives the 12.x form by default", {
+  # the same tables and columns as a publisher's XML; Grobid and its version
+  # are the producer
   paper <- grobid_to_bibr(demofile("xml"), NULL)
-  expect_null(paper$extraction)
-  expect_match(paper$info$input_format, "^grobid ")
+  expect_equal(paper, grobid_to_bibr(demofile("xml"), NULL, schema_version = "12.0"))
+  expect_equal(paper$extraction$producer$name, "grobid")
+  expect_match(paper$extraction$producer$version, "^[0-9]+[.][0-9]+")
+  expect_equal(paper$info$input_format, "pdf")
+  jats <- read(test_path("fixtures", "formats", "jats_cases.xml"))
+  expect_setequal(names(paper), names(jats))
+  for (tbl in names(paper)) {
+    if (is.data.frame(paper[[tbl]])) expect_setequal(names(paper[[tbl]]), names(jats[[tbl]]))
+  }
 
   expect_error(grobid_to_bibr(demofile("xml"), NULL, schema_version = "11"),
                "schema_version must be NULL or \"12.0\"")
@@ -186,4 +195,17 @@ test_that(".bibr12_utc writes four-digit years and works on a vector (U26)", {
   # years before 1000 lost their zero padding; a vector failed
   expect_equal(.bibr12_utc(c("0026-05-27T08:58+0000", "2024-03-01T12:30:45+01:00", "bad")),
                c("0026-05-27T08:58:00Z", "2024-03-01T11:30:45Z", NA))
+})
+
+test_that("the publication date of the header is stored (#716)", {
+  paper <- .grobid_to_bibr12(test_path("fixtures", "formats", "published.pdf.tei.xml"))
+  expect_equal(paper$info$published_date, "2022-01-06")
+  expect_true(paper_validate(paper))
+  # a header without a publication date, or with one in another form
+  none <- xml2::read_xml("<TEI><teiHeader><fileDesc><publicationStmt><date/></publicationStmt></fileDesc></teiHeader></TEI>")
+  expect_true(is.na(.grobid_published_date(none)))
+  odd <- xml2::read_xml("<TEI><teiHeader><fileDesc><publicationStmt><date type='published' when='May 2020'/></publicationStmt></fileDesc></teiHeader></TEI>")
+  expect_true(is.na(.grobid_published_date(odd)))
+  part <- xml2::read_xml("<TEI><teiHeader><fileDesc><publicationStmt><date type='published' when='2015-05'/></publicationStmt></fileDesc></teiHeader></TEI>")
+  expect_equal(.grobid_published_date(part), "2015-05")
 })

@@ -9,9 +9,25 @@ test_that("accuracy", {
   expect_equal(a$correct_rejections, 40)
   expect_equal(a$accuracy, 0.8)
   expect_equal(a$sensitivity, 0.8)
-  expect_equal(a$specificity, 0.2)
+  expect_equal(a$specificity, 0.8)
   expect_equal(round(a$d_prime, 2), 1.68)
   expect_equal(a$beta, 1)
+})
+
+test_that("accuracy: sensitivity and specificity are proportions of the counts (C-3)", {
+  # specificity was the false-alarm rate, and sensitivity the value adjusted
+  # for d-prime (0.5 instead of 1 when there is one hit and no miss)
+  exp <- c(TRUE, FALSE, FALSE, FALSE, FALSE)
+  obs <- c(TRUE, TRUE, FALSE, FALSE, FALSE)
+  a <- accuracy(exp, obs)
+  expect_equal(a$hits, 1)
+  expect_equal(a$misses, 0)
+  expect_equal(a$false_alarms, 1)
+  expect_equal(a$correct_rejections, 3)
+  expect_equal(a$sensitivity, 1)
+  expect_equal(a$specificity, 0.75)
+  # d-prime still uses the adjusted hit rate
+  expect_equal(a$d_prime, stats::qnorm(0.5) - stats::qnorm(0.25))
 })
 
 test_that("validate", {
@@ -44,4 +60,16 @@ test_that("validate", {
   exp <- c("p_comp.gt", "p_comp.mod", "p_comp.valid")
   expect_in(exp, names(v))
   expect_equal(v$p_comp.valid, c(T, T, T))
+})
+
+test_that("validate makes one test paper per paper_id, not per row (C-8)", {
+  # two rows with the same id gave the paper twice: 5 result rows for 3
+  # texts, and a warning that a paper was renamed
+  gt <- data.frame(
+    paper_id = c("a", "a", "b"),
+    text = c("p < .05", "p = 0.034", "p > .10")
+  )
+  expect_no_warning(v <- validate(gt, "stat_p_exact"))
+  expect_equal(v$paper_id, c("a", "a", "b"))
+  expect_equal(v$p_comp, c("<", "=", ">"))
 })

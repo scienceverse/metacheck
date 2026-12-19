@@ -1,0 +1,53 @@
+test_that("aea_info", {
+  expect_true(is.function(metacheck::aea_info))
+  expect_no_error(helplist <- help(aea_info, metacheck))
+
+  expect_error(aea_info(bad_arg))
+  expect_error(aea_info(list(1)), "id must be")
+
+  # nothing asked for, or no AEA id: no request
+  local_mocked_bindings(.aea_fetch = function(id) stop("no request expected"), .package = "metacheck")
+  r <- aea_info(character(0))
+  expect_equal(nrow(r), 0)
+  r <- aea_info("NCT01234567")
+  expect_equal(r$error, "not an AEA RCT Registry number")
+  expect_equal(metacheck:::.aea_key(c("AEARCTR-0001234", "aearctr-0001234", "AEARCTR-123")),
+               c("AEARCTR-0001234", "AEARCTR-0001234", NA))
+  expect_equal(metacheck:::.aea_date(c("July 26, 2016", "July 26, 2016,  2:47 PM EDT", "", NA)),
+               c("2016-07-26", "2016-07-26", NA, NA))
+})
+
+test_that("aea_info reads a trial's page", {
+  metacheck:::.prereg_session_clear()
+  withr::local_options(metacheck.prereg.wait = 0)
+  r <- aea_info(c("AEARCTR-0001234", "AEARCTR-0000211", "AEARCTR-9999999"))
+  expect_equal(r$error, c(NA, NA, "not found on the AEA RCT Registry"))
+  expect_equal(r$url[1], "https://www.socialscienceregistry.org/trials/1234")
+  expect_match(r$title[1], "^Behind the GATE Experiment")
+  # registered years after the trial
+  expect_equal(r$date_registered[1], "2016-07-26")
+  expect_equal(r$date_start[1], "2003-09-01")
+  expect_false(r$registered_prospectively[1])
+  # and one registered before it started
+  expect_true(r$registered_prospectively[2])
+  expect_equal(r$days_registered_after_start[2], -196)
+  expect_equal(r$sample_size[1:2], c(4197L, 3392L))
+  expect_equal(r$contact[1], "Dean Karlan, Northwestern University")
+  expect_match(r$ethics_approval[2], "^MIT, Committee")
+  expect_true(is.na(r$ethics_approval[1]))
+  expect_equal(r$analysis_plan[1:2], c("none", "on request"))
+  expect_true(all(is.na(r$statistical_tests)))
+  expect_match(r$primary_outcomes[1], "business plan", fixed = TRUE)
+}, mock = "mock")
+
+test_that("prereg_check reads the study's AEA registration", {
+  metacheck:::.prereg_session_clear()
+  p <- test_paper("The experiment was registered in the AEA RCT Registry (AEARCTR-0001234).")
+  mo <- module_run(p, "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, 1)
+  expect_equal(mo$summary_table$registered_after_start, 1)
+  expect_equal(mo$traffic_light, "yellow")
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "registration on the AEA RCT Registry was read", fixed = TRUE)
+  expect_match(report, "4712 days after it started", fixed = TRUE)
+}, mock = "mock")

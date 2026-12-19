@@ -165,7 +165,11 @@
 # ═══════════════════════════════════════════════════════════════════════════
 # ── Fixed-width text tables (duplicated blank-column technique -- see the
 # file header for why this is not shared with R/r-output.R or R/stata.R's
-# own versions: Mplus's table conventions are genuinely different again). ────
+# own versions: Mplus's table conventions are genuinely different again).
+# The one step that is the same in Stata's and Mplus's tables, splitting a
+# block of lines at the columns that are blank in every line, is
+# .stata_split_block() (R/stata.R): this file had a copy with the same body
+# under the name .mplus_split_block(). ──────────────────────────────────────
 # ═══════════════════════════════════════════════════════════════════════════
 
 .mplus_is_numlike <- function(x) {
@@ -174,20 +178,6 @@
   grepl("(?i)^(inf|-?inf|na|nan|\\*+)$", x)
 }
 
-.mplus_split_block <- function(block) {
-  block <- gsub("\t", strrep(" ", 8), block, fixed = TRUE)
-  w <- max(nchar(block))
-  # padded in characters; formatC() miscounts a line with a backslash (see
-  # split_block() in R/r-output.R)
-  padded <- paste0(block, strrep(" ", w - nchar(block)))
-  chars <- do.call(rbind, strsplit(padded, "", fixed = TRUE))
-  blank_col <- apply(chars, 2, function(cc) all(cc == " "))
-  nb <- !blank_col
-  if (!any(nb)) return(NULL)
-  d <- diff(c(0L, as.integer(nb), 0L))
-  starts <- which(d == 1L); ends <- which(d == -1L) - 1L
-  lapply(seq_along(starts), function(k) trimws(substr(padded, starts[k], ends[k])))
-}
 
 # A candidate header line inside a section: >= 2 word-groups, not mostly
 # numeric, not a lone dashed underline row ("________      ________").
@@ -196,17 +186,6 @@
   if (!nzchar(tl) || grepl("^_+(\\s+_+)*$", tl)) return(FALSE)
   grps <- strsplit(tl, "\\s+")[[1]]; grps <- grps[nzchar(grps)]
   length(grps) >= 1 && mean(.mplus_is_numlike(grps)) < 0.5
-}
-
-# A bare group-label line inside a "MODEL RESULTS"-style table: no digits at
-# all (a real data row always has numbers), not blank. Confirmed against real
-# files: "Within Level", "Between Level", " IW       |", " SW       WITH",
-# " Variances", " Residual Variances", " IB         ON", "STDYX
-# Standardization" all have this shape -- Mplus's way of tagging which
-# parameter block the rows underneath belong to.
-.mplus_is_group_label <- function(ln) {
-  tl <- trimws(ln)
-  nzchar(tl) && !grepl("[0-9]", tl)
 }
 
 # A "MODEL RESULTS"-style header line: Mplus draws these result-table column
@@ -295,7 +274,7 @@
   group_col <- sub("\u241f.*$", "", rest_lines)
   has_group <- any(nzchar(group_col))
   body_lines <- sub("^[^\u241f]*\u241f", "", rest_lines)
-  cols <- .mplus_split_block(c(header_lines, body_lines))
+  cols <- .stata_split_block(c(header_lines, body_lines))
   if (is.null(cols) || length(cols) < 2) return(list(data = NULL, next_line = start + 1L))
   n_header <- length(header_lines)
   header <- vapply(cols, function(cl) paste(trimws(cl[seq_len(n_header)]), collapse = " "), character(1))
@@ -303,6 +282,10 @@
   df <- as.data.frame(body, stringsAsFactors = FALSE)
   nm <- trimws(header); nm[!nzchar(nm)] <- paste0("V", which(!nzchar(nm)))
   names(df) <- make.unique(nm)
+  # 999.000 is what Mplus prints for a parameter that was fixed, not a result:
+  # it was stored as a test statistic and as a p-value
+  fixed <- names(df) == "Est./S.E." | grepl("P-Value$", names(df))
+  df[fixed] <- lapply(df[fixed], function(x) { x[trimws(x) == .MPLUS_FIXED_SENTINEL] <- ""; x })
   if (has_group) df <- cbind(data.frame(group = group_col, stringsAsFactors = FALSE), df)
   if (has_level) df <- cbind(data.frame(level = level_col, stringsAsFactors = FALSE), df)
   if (!any(vapply(df, function(c_) any(.mplus_is_numlike(c_)), logical(1))))
@@ -339,7 +322,7 @@
     j <- j + 1L
   }
   if (!length(data_lines)) return(list(data = NULL, next_line = start + 1L))
-  cols <- .mplus_split_block(c(header_lines, data_lines))
+  cols <- .stata_split_block(c(header_lines, data_lines))
   if (is.null(cols) || length(cols) < 2) return(list(data = NULL, next_line = start + 1L))
   n_header <- length(header_lines)
   header <- vapply(cols, function(cl) paste(trimws(cl[seq_len(n_header)]), collapse = " "), character(1))
@@ -386,7 +369,7 @@
     j <- j + 1L
   }
   if (!length(data_lines)) return(list(data = NULL, next_line = start + 1L))
-  cols <- .mplus_split_block(c(header_lines, data_lines))
+  cols <- .stata_split_block(c(header_lines, data_lines))
   if (is.null(cols) || length(cols) < 2) return(list(data = NULL, next_line = start + 1L))
   n_header <- length(header_lines)
   header <- vapply(cols, function(cl) paste(trimws(cl[seq_len(n_header)]), collapse = " "), character(1))
@@ -656,11 +639,11 @@ export_mplus_html <- function(path, out = NULL) {
       tb <- tables[[i]]
       heading <- ""
       if (!identical(tb$analysis, last_section)) {
-        heading <- sprintf("<h3>%s</h3>", .spv_html_escape(tb$analysis))
+        heading <- sprintf("<h3>%s</h3>", .stat_html_escape(tb$analysis))
         last_section <- tb$analysis
       }
       title <- if (!identical(tb$title, tb$analysis) && !is.na(tb$title %||% NA))
-        sprintf("<h4>%s</h4>", .spv_html_escape(tb$title)) else ""
+        sprintf("<h4>%s</h4>", .stat_html_escape(tb$title)) else ""
       sections[[i]] <- paste0(heading, title, .spv_table_html(tb$data))
     }
     paste(unlist(sections), collapse = "\n")
@@ -677,7 +660,7 @@ export_mplus_html <- function(path, out = NULL) {
     "th { background: #f0f0f0; text-align: center; }\n",
     "td:first-child, th:first-child { text-align: left; }\n",
     "</style>\n</head>\n<body>\n<h1>%s</h1>\n%s\n</body>\n</html>\n"),
-    .spv_html_escape(basename(path)), .spv_html_escape(basename(path)), body)
+    .stat_html_escape(basename(path)), .stat_html_escape(basename(path)), body)
 
   writeLines(html, out, useBytes = TRUE)
   invisible(out)

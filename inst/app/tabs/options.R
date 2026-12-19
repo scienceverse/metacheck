@@ -47,7 +47,8 @@ options_tab <- tabItem(
       tags$span("Use API to query repositories such as GitHub, Zenodo, and the OSF")
     ),
 
-    textInput(
+    # only on the user's own computer; see is_local in the server function
+    if (Sys.getenv("SHINY_PORT") == "") textInput(
       "local_path",
       "If you want to check a local folder that contains all files you plan to upload to a data repository, or if you unchecked the option to retrieve information from online data repositories, you can still run the repo_check, code_check, data_check, and codebook_check modules by manually downloading the repositories and speciying the local folder.",
       value = "",

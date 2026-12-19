@@ -203,3 +203,23 @@ test_that("a link whose ending was written twice gets its single form when the P
                       repo_url = "https://github.com/wrshoemaker/macroeco_phylophylo")
   expect_equal(.repo_links_tidy(repos, paper)$repo_url, "https://github.com/wrshoemaker/macroeco_phylo")
 })
+
+test_that(".repo_links_cut_short asks about each link once", {
+  repos <- data.frame(paper_id = "p", repo_type = "github",
+                      repo_url = c("https://github.com/lab/proj", "https://github.com/lab/proj-data",
+                                   "https://github.com/lab/proj-code", "https://github.com/lab/proj-code-v2",
+                                   "https://github.com/lab/pro"))
+  asked <- character(0)
+  exists_rule <- function(u) !grepl("pro(j)?$", u)
+  local_mocked_bindings(
+    .repo_link_exists = function(url, repo_type) { asked <<- c(asked, url); exists_rule(url) },
+    .package = "metacheck")
+  # the two shortest links do not exist, the longer forms do
+  expect_equal(.repo_links_cut_short(repos), c(TRUE, FALSE, FALSE, FALSE, TRUE))
+  expect_false(any(duplicated(asked)))
+  # no link can be checked: none is dropped
+  asked <- character(0)
+  exists_rule <- function(u) NA
+  expect_equal(.repo_links_cut_short(repos), rep(FALSE, 5))
+  expect_false(any(duplicated(asked)))
+})

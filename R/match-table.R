@@ -72,10 +72,11 @@
 # list(col, family, name, value, dec, censored) — one element per cell that
 # resolved to SOME family; untyped cells (a genuine label column, e.g.
 # "Condition") are dropped, same as .recompose_eq() drops a junk component.
-.table_typed_cells <- function(content, caption) {
-  if (is.null(content) || length(content) < 2) return(list())
-  header <- content[[1]]
-  data_rows <- content[-1]
+.table_typed_cells <- function(content, caption, header_rows = NA_integer_) {
+  split_tbl <- .table_split_header(content, header_rows)
+  if (is.null(split_tbl)) return(list())
+  header <- split_tbl$header
+  data_rows <- split_tbl$data
   w <- length(header)
 
   # A folded multi-row header (.tei_table_contents()'s own " / "-joined
@@ -144,7 +145,9 @@
       # above closes off for a full label COLUMN; this closes it for a stray
       # label-like cell in an otherwise-numeric column, e.g. a "-" or "n/a"
       # placeholder cell that happens to start with a digit elsewhere).
-      if (!grepl("^[<>]?\\s*[-+]?[0-9.]", val)) return(NULL)
+      # (the true minus sign and the en dash count as a sign: a cell that
+      # began with one was dropped here, although .norm_value() reads it)
+      if (!grepl("^[<>]?\\s*[-+\u2212\u2013]?[0-9.]", val)) return(NULL)
 
       nv <- .norm_value(val)
       if (is.na(nv$num)) return(NULL)
@@ -154,7 +157,7 @@
       # (a header can be right about the column's general type while one
       # cell is still a non-numeric placeholder or footnote marker).
       stripped <- sub("^[<>]?\\s*", "", val)
-      consumed <- regmatches(stripped, regexpr("^[-+]?[0-9.,]+", stripped))
+      consumed <- regmatches(stripped, regexpr("^[-+\u2212\u2013]?[0-9.,]+", stripped))
       remainder <- substr(stripped, nchar(consumed) + 1, nchar(stripped))
       if (nzchar(trimws(remainder)) &&
           grepl("[a-zA-Z]{2,}", remainder)) return(NULL)
@@ -207,10 +210,12 @@
 # (table_id, row) — see match_reported_output()'s own comment on why: it must
 # never collide with a real paper$text row id, and result rows display it, so a
 # reader can tell a table-derived row apart from a text-derived one at a glance.
-.table_tests_one <- function(table_id, content, caption) {
-  if (is.null(content) || length(content) < 2) return(list())
-  matrix_cols <- .table_matrix_cols(content)
-  typed <- .table_typed_cells(content, caption)
+.table_tests_one <- function(table_id, content, caption, header_rows = NA_integer_) {
+  split_tbl <- .table_split_header(content, header_rows)
+  if (is.null(split_tbl)) return(list())
+  normalized_content <- c(list(split_tbl$header), split_tbl$data)
+  matrix_cols <- .table_matrix_cols(normalized_content)
+  typed <- .table_typed_cells(content, caption, header_rows = header_rows)
 
   tests <- list()
   for (ri in seq_along(typed)) {
@@ -276,7 +281,8 @@
     } else {
       .table_caption(paper, paper$table$section_id[[i]])
     }
-    .table_tests_one(paper$table$table_id[[i]], content, caption)
+    hr <- if ("header_rows" %in% names(paper$table)) paper$table$header_rows[[i]] else NA_integer_
+    .table_tests_one(paper$table$table_id[[i]], content, caption, header_rows = hr)
   })
   unlist(out, recursive = FALSE)
 }

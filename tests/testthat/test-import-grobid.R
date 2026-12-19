@@ -13,6 +13,10 @@ test_that("grobid_to_bibr", {
 }, "mock")
 
 test_that("1 paper, fail", {
+  # empty: fails to parse under both the strict TEI route and the lenient
+  # publisher-XML recovery route (a malformed-but-recoverable TEI fragment no
+  # longer fails here, now that .read_xml_fulltext() reads such files on
+  # purpose; see #741)
   xml_file <- test_path("fixtures", "problems", "corrupt.xml")
   expect_warning(paper <- grobid_to_bibr(xml_file, NULL))
   expect_null(paper)
@@ -25,7 +29,8 @@ test_that("multiple paper, one fails", {
   )
   expect_warning( paper <- grobid_to_bibr(xml_file, NULL) )
   expect_equal(length(paper), 1)
-  expect_equal(paper[[1]]$info$file_name, xml_file[[1]])
+  # the source is the PDF Grobid read
+  expect_equal(paper[[1]]$info$file_name, "preprint.pdf")
 }, "mock")
 
 
@@ -35,21 +40,24 @@ test_that("1 paper, NULL save_path, no CR lookup", {
 
   expect_s3_class(paper, "scivrs_paper")
   expect_contains(paper$bib$doi, "10.0000/0123456789")
-  expect_false("bib_match" %in% names(paper))
+  expect_equal(nrow(paper$bib_match), 0)
   expect_true(paper_validate(paper))
-  expect_match(paper$info$input_format, "grobid", ignore.case = TRUE)
-  expect_match(paper$info$input_format, "0\\.\\d\\.\\d")
+  # the source is the PDF; Grobid and its version are the producer
+  expect_equal(paper$info$input_format, "pdf")
+  expect_equal(paper$extraction$producer$name, "grobid")
+  expect_match(paper$extraction$producer$version, "0\\.\\d\\.\\d")
 
-  expect_equal(paper$info$keywords[[1]], NULL)
+  expect_length(paper$info$keywords[[1]], 0)
   expect_contains(paper$bib$authors, "Smith, F")
 
   expect_equal(paper$table$table_id, 1)
-  tab_sec <-paper$section[paper$section$section_id == paper$table$section_id, ]$section_type
-  expect_equal(tab_sec, "table")
+  # a caption is a text row without a section, which the table points at
+  cap <- paper$text[paper$text$text_id == paper$table$text_id, ]
+  expect_equal(nrow(cap), 1)
+  expect_true(is.na(cap$section_id))
 
   expect_equal(paper$figure$figure_id, 1:2)
-  fig_sec <-paper$section[paper$section$section_id %in% paper$figure$section_id, ]$section_type
-  expect_in(fig_sec, "figure")
+  expect_true(all(is.na(paper$text$section_id[paper$text$text_id %in% paper$figure$text_id])))
 }, "mock")
 
 
@@ -179,21 +187,16 @@ test_that("both grobid xml and bibr", {
   expect_s3_class(obs, "scivrs_paperlist")
 })
 
-test_that(".tei_xrefs handles URL refs with query strings", {
-  xml <- xml2::read_xml(
-    "<TEI><text><body><div><p>The gridded soil data are available at <ref type=\"url\" target=\"https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=2358\">ORNL DAAC</ref> for download.</p></div></body></text></TEI>"
-  )
-
-  text_table <- data.frame(
-    text_id = 1,
-    text = "The gridded soil data are available at ORNL DAAC for download.",
-    formatted = "The gridded soil data are available at <ref type=\"url\" target=\"https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=2358\">ORNL DAAC</ref> for download."
-  )
-
-  expect_no_error(
-    xrefs <- .tei_xrefs(text_table)
-  )
-  expect_s3_class(xrefs, "data.frame")
+test_that("a link with a query string is read", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<TEI xmlns=\"http://www.tei-c.org/ns/1.0\"><teiHeader/><text><body><div><head>Data</head>",
+    "<p>The gridded soil data are available at <ref type=\"url\" ",
+    "target=\"https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=2358\">ORNL DAAC</ref> ",
+    "for download.</p></div></body></text></TEI>"), f)
+  expect_no_error(p <- .grobid_to_bibr(f))
+  expect_equal(p$url$href, "https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=2358")
+  expect_equal(p$url$link_text, "ORNL DAAC")
 })
 
 # convert_grobid ----
@@ -210,6 +213,36 @@ test_that("convert_grobid", {
   filename <- c("wrongfile.pdf", "wrongfile.pdf")
   expect_error(convert_grobid(filename), "Files do not exist")
 }, "mock")
+
+test_that("convert_grobid - a folder: an empty one gives a warning, and the page and consolidate arguments reach each file", {
+  local_mocked_bindings(.grobid_isalive = function(api_url, error = TRUE) TRUE)
+  empty <- withr::local_tempdir()
+  expect_warning(xmls <- convert_grobid(empty, empty, api_url = "https://grobid.example.org"),
+                 "There are no PDF files in the directory")
+  expect_equal(xmls, character(0))
+
+  # two PDFs, and a file whose name only contains ".pdf"
+  dir <- withr::local_tempdir()
+  for (name in c("a.pdf", "b.PDF", "notes.pdf.txt")) writeLines("%PDF-1.5", file.path(dir, name))
+  out <- withr::local_tempdir()
+  sent <- list()
+  httr2::local_mocked_responses(function(req) {
+    sent[[length(sent) + 1L]] <<- req$body$data
+    httr2::response(body = charToRaw("<TEI/>"))
+  })
+  xmls <- suppressMessages(
+    convert_grobid(dir, out, api_url = "https://grobid.example.org", start_page = 2, end_page = 5,
+                   consolidate_citations = 1, consolidate_header = 1, consolidate_funders = 1)
+  )
+  expect_equal(sort(basename(xmls)), c("a.xml", "b.xml"))
+  expect_equal(length(sent), 2)
+  field <- function(name) vapply(sent, \(d) as.character(d[[name]]), "")
+  expect_equal(field("start"), c("2", "2"))
+  expect_equal(field("end"), c("5", "5"))
+  expect_equal(field("consolidateCitations"), c("1", "1"))
+  expect_equal(field("consolidateHeader"), c("1", "1"))
+  expect_equal(field("consolidateFunders"), c("1", "1"))
+})
 
 test_that("invalid URL error", {
   filename <- demofile("pdf")
@@ -646,6 +679,6 @@ test_that("GROBID TEI edge cases load; the paper DOI comes from the header only 
   # reference's DOI
   p <- .grobid_to_bibr(test_path("fixtures", "grobid_edge.xml"))
   expect_false(identical(p$info$doi, "10.1234/first.reference"))
-  expect_equal(p$bib$first_page[p$bib$bib_id == 0], "12")
+  expect_equal(p$bib$first_page[p$bib$bib_id == 1], "12")
   expect_equal(nrow(p$bib), 3)
 })

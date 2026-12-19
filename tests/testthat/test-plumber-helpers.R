@@ -46,7 +46,7 @@ test_that("json_safe handles a list-column of per-row ellmer_output", {
 
 test_that("json_safe sanitizes nested module-output lists", {
   obj <- structure(
-    list(module = "causal_claims", table = ellmer_table(),
+    list(module = "coi_check", table = ellmer_table(),
          section = "general", traffic_light = "info"),
     class = "metacheck_module_output"
   )
@@ -112,6 +112,63 @@ test_that("the /check module pipeline yields a JSON-serializable result", {
   expect_silent(jsonlite::toJSON(view, auto_unbox = TRUE))
 })
 
+test_that("/check runs its modules in one chain, repo_check first and ethics_check last (R-12)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  # stand-in for the chain: records the order and what each module received
+  asked <- NULL
+  local_mocked_bindings(
+    report_module_run = function(paper, modules, ...) {
+      asked <<- modules
+      out <- lapply(modules, \(m) {
+        structure(list(module = m, section = if (m == "marginal") NULL else "method"),
+                  class = "metacheck_module_output")
+      })
+      names(out) <- modules
+      out
+    },
+    .package = "metacheck"
+  )
+  out <- run_modules(paper, c("all_urls", "codebook_check", "ethics_check",
+                              "marginal", "repo_check", "data_check"))
+  expect_equal(asked, c("repo_check", "data_check", "codebook_check",
+                        "all_urls", "marginal", "ethics_check"))
+  expect_equal(names(out), asked)
+  # a module without a section (one that failed) gets one for the report
+  expect_equal(out$marginal$section, "general")
+  expect_equal(out$all_urls$section, "method")
+})
+
+test_that("/check keeps a module that stops with an error as a failed result (R-12)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  mods <- c(test_path("modules", "no_error.R"), test_path("modules", "module-error.R"))
+  out <- run_modules(paper, mods)
+  expect_equal(length(out), 2)
+  lights <- vapply(out, \(x) x$traffic_light, "")
+  expect_equal(unname(lights[mods[2]]), "fail")
+  expect_false(unname(lights[mods[1]]) == "fail")
+  expect_true(all(vapply(out, \(x) is.character(x$section), TRUE)))
+})
+
+test_that("/module runs a module as /check does, and keeps its extra fields (R-3)", {
+  skip_if_not(exists("demopaper"), "metacheck not loaded")
+  paper <- demopaper()
+  # a module that names a package in @import and returns an extra field
+  out <- run_module(paper, test_path("modules", "no_error.R"))
+  mo <- module_run(paper, test_path("modules", "no_error.R"))
+  # the fields of /check, with the same values
+  for (f in c("module", "title", "table", "summary_table", "summary_text",
+              "report", "traffic_light")) {
+    expect_equal(out[[f]], json_safe(mo[[f]]))
+  }
+  # the module's own extra field stays; the copy of the paper is left out
+  expect_equal(out$na_replace, 0)
+  expect_false(any(c("paper", "prev_outputs") %in% names(out)))
+  expect_null(attr(out, "class"))
+  expect_silent(jsonlite::toJSON(out, auto_unbox = TRUE))
+})
+
 test_that("render_report_html renders HTML from real module outputs", {
   skip_if_not(exists("demopaper"), "metacheck not loaded")
   skip_if_not(nzchar(Sys.which("quarto")), "quarto CLI not available")
@@ -125,7 +182,9 @@ test_that("render_report_html renders HTML from real module outputs", {
 
 test_that("render_report_html degrades gracefully (never throws, one string)", {
   # Best-effort contract: any failure returns "" rather than erroring, so the
-  # JSON /check response is never sunk by a bad render.
+  # JSON /check response is never sunk by a bad render. (It logs the failure
+  # with logger, which the API's image installs and metacheck only suggests.)
+  skip_if_not_installed("logger")
   out <- tryCatch(render_report_html(list(), list(), "test"),
                   error = function(e) e)
   expect_false(inherits(out, "error"))
@@ -175,4 +234,113 @@ test_that("parse_upload returns every file sent under one field, for rejection (
 test_that("parse_upload returns no fields for a body that is not multipart", {
   expect_equal(parse_upload(list(bodyRaw = charToRaw("{}"), CONTENT_TYPE = "application/json")), list())
   expect_equal(parse_upload(list()), list())
+})
+
+# --- D79: plain, unboxed, full-precision JSON serialization -----------------
+
+test_that("plain_json writes unboxed scalars, full numeric precision, and null for NA/NaN/Inf/NULL (D79)", {
+  df <- data.frame(
+    p = c(0.00001234, NA_real_, NaN, Inf, -Inf),
+    label = c("sig", NA_character_, "nan", "inf", "ninf"),
+    stringsAsFactors = FALSE
+  )
+  payload <- list(
+    status = "ok",
+    count = 1L,
+    report_html = "<html></html>",
+    absent_field = NULL,
+    modules_run = json_array("all_urls"),
+    empty_modules = json_array(character(0)),
+    references = table_or_empty(NULL),
+    empty_tbl = table_or_empty(df[0, , drop = FALSE]),
+    results = df,
+    ellmer = ellmer_table()
+  )
+
+  raw_json <- as.character(plain_json(payload))
+
+  # Unboxed scalars (never ["ok"] or [1])
+  expect_match(raw_json, '"status":"ok"', fixed = TRUE)
+  expect_match(raw_json, '"count":1', fixed = TRUE)
+  expect_match(raw_json, '"report_html":"<html>', fixed = TRUE)
+  # NULL is JSON null, not {}
+  expect_match(raw_json, '"absent_field":null', fixed = TRUE)
+  # Single-element array stays an array; absent/empty tables are []
+  expect_match(raw_json, '"modules_run":["all_urls"]', fixed = TRUE)
+  expect_match(raw_json, '"empty_modules":[]', fixed = TRUE)
+  expect_match(raw_json, '"references":[]', fixed = TRUE)
+  expect_match(raw_json, '"empty_tbl":[]', fixed = TRUE)
+  # Full precision preserved (0.00001234 is not rounded to 0)
+  expect_match(raw_json, "1.234e-05|0\\.00001234", perl = TRUE)
+  # Non-finite values are null, never "NaN"/"Inf"/"-Inf"/"NA" strings
+  expect_false(grepl('"NaN"|"Inf"|"-Inf"|"NA"', raw_json, perl = TRUE))
+
+  # Parse back and verify every row retains every column with NULL for missing
+  parsed <- jsonlite::fromJSON(raw_json, simplifyVector = FALSE)
+  expect_identical(parsed$status, "ok")
+  expect_identical(parsed$count, 1L)
+  expect_identical(parsed$report_html, "<html></html>")
+  expect_null(parsed$absent_field)
+  expect_equal(parsed$modules_run, list("all_urls"))
+  expect_equal(parsed$references, list())
+  expect_length(parsed$results, 5L)
+  expect_equal(parsed$results[[1]]$p, 0.00001234, tolerance = 1e-12)
+  for (i in 2:5) {
+    expect_true("p" %in% names(parsed$results[[i]]))
+    expect_null(parsed$results[[i]]$p)
+  }
+  expect_true("label" %in% names(parsed$results[[2]]))
+  expect_null(parsed$results[[2]]$label)
+})
+
+test_that("json_safe preserves Date and POSIXct while sanitizing non-finite doubles (D79)", {
+  ts <- as.POSIXct("2026-12-09 12:00:00", tz = "UTC")
+  d <- as.Date("2026-12-09")
+  out <- json_safe(list(ts = ts, d = d, x = c(1.5, NaN, Inf, -Inf)))
+  expect_s3_class(out$ts, "POSIXct")
+  expect_s3_class(out$d, "Date")
+  expect_equal(out$x, c(1.5, NA_real_, NA_real_, NA_real_))
+  raw <- as.character(plain_json(list(status = "ok", timestamp = ts)))
+  expect_match(raw, '"status":"ok"', fixed = TRUE)
+  expect_match(raw, '"timestamp":"2026-12-09', fixed = TRUE)
+})
+
+test_that("plain_json keeps data-frame list-columns (e.g. keywords) as JSON arrays for any length (D79)", {
+  df <- data.frame(id = 1:4, stringsAsFactors = FALSE)
+  df$keywords <- I(list(character(0), "solo", c("a", "b"), NULL))
+  raw <- as.character(plain_json(df))
+  expect_match(raw, '"id":1,"keywords":\\[\\]', perl = TRUE)
+  expect_match(raw, '"id":2,"keywords":\\["solo"\\]', perl = TRUE)
+  expect_match(raw, '"id":3,"keywords":\\["a","b"\\]', perl = TRUE)
+  expect_match(raw, '"id":4,"keywords":null', perl = TRUE)
+
+  parsed <- jsonlite::fromJSON(raw, simplifyVector = FALSE)
+  expect_equal(parsed[[1]]$keywords, list())
+  expect_equal(parsed[[2]]$keywords, list("solo"))
+  expect_equal(parsed[[3]]$keywords, list("a", "b"))
+  expect_null(parsed[[4]]$keywords)
+})
+
+test_that("endpoints/paper.R uses the default modules of report() and registers plain_json_serializer", {
+  paper_ep <- testthat::test_path("..", "..", "inst", "plumber", "endpoints", "paper.R")
+  skip_if_not(file.exists(paper_ep), "endpoints/paper.R not in installed package")
+  lines <- readLines(paper_ep, warn = FALSE)
+  txt <- paste(lines, collapse = "\n")
+  expect_match(txt, "pr_set_serializer\\(pr,\\s*plain_json_serializer\\(\\)\\)", perl = TRUE)
+  expect_match(txt, "DEFAULT_MODULES\\s*<-\\s*eval\\(formals\\(metacheck::report\\)\\$modules\\)", perl = TRUE)
+
+  # the parts that set the defaults, run on their own: the defaults are those
+  # of report(), the modules not among them are not, and "all" is every module
+  env <- new.env()
+  env$AVAILABLE_MODULES <- tools::file_path_sans_ext(list.files(system.file("modules", package = "metacheck"), "\\.R$"))
+  start <- grep("^DEFAULT_MODULES <-", lines)
+  parse_start <- grep("^\\.parse_modules <- function", lines)
+  parse_end <- parse_start - 1 + match("}", lines[parse_start:length(lines)])
+  eval(parse(text = c(lines[start], lines[parse_start:parse_end])), envir = env)
+  expect_equal(env$.parse_modules(NULL), eval(formals(report)$modules))
+  expect_equal(env$.parse_modules(""), eval(formals(report)$modules))
+  expect_false(any(c("author_check", "license_check", "figure_table_refs", "tortured_phrases") %in% env$.parse_modules(NULL)))
+  expect_equal(env$.parse_modules("all"), env$AVAILABLE_MODULES)
+  expect_equal(env$.parse_modules("ALL"), env$AVAILABLE_MODULES)
+  expect_equal(env$.parse_modules("power, tortured_phrases"), c("power", "tortured_phrases"))
 })

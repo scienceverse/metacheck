@@ -41,6 +41,7 @@
 #' @param cache if TRUE, keep downloaded files in a persistent on-disk cache (see [repo_cache_dir()]) so they are reused on later runs. If FALSE (the default), download to a temporary directory discarded when the session ends. Clear the cache with [repo_cache_clear()].
 #' @param skip_on_api_limit if TRUE, a 429 that carries a confirmed rate-limit-exhausted signal (e.g. Dryad's per-day quota) skips that file instead of waiting out the host's own reset. Default FALSE (always wait for a confirmed reset) -- see [download_repo_files()]'s own parameter of the same name. Also forwarded to `repo_check()` and to `.code_expand_zip()`'s own zip-peeking step, both of which make the same kind of request and can hit the same rate limit.
 #' @param manifest optional path to a metacheck manifest directory or `*.manifest.json` file. When given, the distinct packages loaded across the paper's code are merged into the manifest's `code$packages` section, and any code file this module tried and failed to download (after retries) is recorded in `code$files_failed` (`file_name`, `repo_url`, `file_url`, `error` per file -- the `file_url` is a direct link to fetch it manually) (see [manifest_merge()]), preserving any `files`/`provenance` written by `data_check`. A directory resolves to `<paper_id>.manifest.json` inside it; the manifest is created if it does not yet exist.
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
 code_check <- function(paper, local_path = NULL,
@@ -50,7 +51,8 @@ code_check <- function(paper, local_path = NULL,
                         max_code_size = 5,
                         osf_max_requests = 50,
                         cache = FALSE, skip_on_api_limit = FALSE,
-                        manifest = NULL) {
+                        manifest = NULL,
+                       llm = llm_use()) {
   # example with osf Rmd files and github files: paper <- psychsci[[203]]
   # example with missing data files: paper <- psychsci[[221]]
   # Many R files, some with library in different places. paper <- psychsci[[225]]
@@ -104,13 +106,15 @@ code_check <- function(paper, local_path = NULL,
                        cache = cache, osf_max_requests = osf_max_requests,
                        skip_on_api_limit = skip_on_api_limit,
                        max_file_size = max_file_size,
-                       max_download_size = max_download_size)
+                       max_download_size = max_download_size,
+                       llm = llm)
     } else {
       mo <- module_run(paper, "repo_check", local_only = local_only, cache = cache,
                        osf_max_requests = osf_max_requests,
                        skip_on_api_limit = skip_on_api_limit,
                        max_file_size = max_file_size,
-                       max_download_size = max_download_size)
+                       max_download_size = max_download_size,
+                       llm = llm)
     }
     all_files <- mo$table %||% data.frame(file_name = character(0), repo_url = character(0))
     listing_partial <- mo$partial_repos
@@ -512,7 +516,7 @@ code_check <- function(paper, local_path = NULL,
         paste(install_packages_calls$install_packages_call, collapse = " | ")
 
       # Find lines where libraries/imports/includes are loaded
-      library_lines <- code_library_lines(file_nc, the_file$language)
+      library_lines <- code_library_lines(file_nc, the_file$language, comments_removed = TRUE)
 
       # If the import statements are at most 3 lines apart, we consider it OK
       the_file$library_lines <- nrow(library_lines)
@@ -525,7 +529,7 @@ code_check <- function(paper, local_path = NULL,
       # Names of the packages/libraries loaded, for cataloguing and for a
       # requirements.txt. Stored comma-joined (like absolute_paths above);
       # non-R languages return none. Sorted + de-duplicated per file.
-      pkgs <- code_library_names(file_nc, the_file$language)$package |>
+      pkgs <- code_library_names(file_nc, the_file$language, comments_removed = TRUE)$package |>
         unique() |> sort()
       the_file$packages_n <- length(pkgs)
       the_file$packages <- paste(pkgs, collapse = ", ")
@@ -540,8 +544,10 @@ code_check <- function(paper, local_path = NULL,
       # the files the code reads, and those it writes or downloads; which
       # of the files it reads are missing is decided after every script is
       # read (.code_missing_files()), as another script may make them (#648)
-      the_file$loaded_refs <- paste(code_file_refs(file_nc, the_file$language), collapse = "\u001f")
-      the_file$files_written <- paste(unique(code_file_refs(file_nc, the_file$language, writes_only = TRUE)),
+      the_file$loaded_refs <- paste(code_file_refs(file_nc, the_file$language, comments_removed = TRUE),
+                                    collapse = "\u001f")
+      the_file$files_written <- paste(unique(code_file_refs(file_nc, the_file$language, writes_only = TRUE,
+                                                            comments_removed = TRUE)),
                                       collapse = ", ")
       # downloads or unpacks files it does not name (#648)
       the_file$fetches_unnamed <- .code_fetches_unnamed(file_nc, the_file$language)
@@ -814,8 +820,14 @@ code_check <- function(paper, local_path = NULL,
     ids <- unique(code_files$paper_id[which(code_files$loaded_files_missing > 0)] %||% character(0))
     ad <- archive_deposits[archive_deposits$paper_id %in% ids | !length(ids), , drop = FALSE]
     if (nrow(ad)) {
+      lead <- if (isTRUE(attr(archive_deposits, "standalone"))) {
+        "This check includes raw data in %s."
+      } else {
+        "The paper deposited raw data in %s."
+      }
       arch_txt <- sprintf(paste(
-        "The paper deposited raw data in %s. If some of these files were made from those raw data by a processing",
+        lead,
+        "If some of these files were made from those raw data by a processing",
         "pipeline (for example OTU, ASV or count tables, alignments, or genotype files), deposit them as well, so the",
         "analysis can be rerun without the pipeline."),
         paste(sprintf("%s: %s", ad$archive, ad$accession), collapse = "; "))
@@ -839,7 +851,9 @@ code_check <- function(paper, local_path = NULL,
     library_max_between   = "Code Between Libraries"
   )
   cols <- c(names(col_labels), "file_url", "file_path") |> intersect(names(code_files))
-  report_table <- unique(code_files[, cols])
+  # drop = FALSE: with file_name as the only column left, the selection became
+  # a vector and `$` below stopped (#759)
+  report_table <- unique(code_files[, cols, drop = FALSE])
   # A file without a web address (a local folder) is shown by its path in the
   # folder: link() gives NA without an address, which left the column empty,
   # and a path tells apart same-named files (__init__.py in every package).
@@ -1172,12 +1186,15 @@ code_check <- function(paper, local_path = NULL,
   # separate step (not inside summarise) because the union needs to split and
   # de-duplicate the comma-joined strings, which is awkward in a grouped
   # summarise; a small join keeps it correct for multi-paper paperlists.
+  # a local folder checked without a paper has paper_id NA: split() drops the
+  # NA group, so NA gets the key the loop above uses for it
+  pid_key <- function(x) ifelse(is.na(x), "_NA", as.character(x))
   pkg_counts <- vapply(
-    split(seq_len(nrow(code_files)), code_files$paper_id),
+    split(seq_len(nrow(code_files)), pid_key(code_files$paper_id)),
     function(rows) length(pkg_union(rows)), integer(1)
   )
   summary_table$code_packages_n <-
-    pkg_counts[as.character(summary_table$paper_id)] |> unname()
+    pkg_counts[pid_key(summary_table$paper_id)] |> unname()
   summary_table$code_packages_n[is.na(summary_table$code_packages_n)] <- 0L
   # code files whose download failed, per paper (#667)
   summary_table$code_files_failed <- if (!is.data.frame(code_failed_files) || !nrow(code_failed_files)) 0L else
@@ -1190,10 +1207,12 @@ code_check <- function(paper, local_path = NULL,
   # pkg_counts just above, but keyed on all_files (renv.lock/sessionInfo.txt
   # are not in code_files at all, since code_lang() never classifies them).
   if ("paper_id" %in% names(all_files)) {
-    pin_by_paper <- vapply(
-      split(seq_len(nrow(all_files)), all_files$paper_id),
+    groups <- split(seq_len(nrow(all_files)), pid_key(all_files$paper_id))
+    # one paper: its files are all the files, checked above
+    pin_by_paper <- if (length(groups) == 1) stats::setNames(env_pinned, names(groups)) else vapply(
+      groups,
       function(rows) {
-        pid_here <- as.character(all_files$paper_id[rows[1]])
+        pid_here <- pid_key(all_files$paper_id[rows[1]])
         .code_env_pinned(
           # with the module's caps and cache: without them a failed pin
           # download was fetched again with the defaults (U88)
@@ -1203,11 +1222,11 @@ code_check <- function(paper, local_path = NULL,
             max_file_size = max_file_size, max_download_size = max_download_size,
             cache = cache, skip_on_api_limit = skip_on_api_limit,
             max_files_per_repo = max_files_per_repo),
-          code_files$language[as.character(code_files$paper_id) == pid_here])
+          code_files$language[pid_key(code_files$paper_id) == pid_here])
       },
       logical(1))
     summary_table$code_version_pinned <-
-      pin_by_paper[as.character(summary_table$paper_id)] |> unname()
+      pin_by_paper[pid_key(summary_table$paper_id)] |> unname()
   } else {
     summary_table$code_version_pinned <- env_pinned
   }
@@ -1270,6 +1289,9 @@ code_check <- function(paper, local_path = NULL,
     # otherwise -- see .repro_docker_image_for() (R/reproducibility_check_docker.R).
     version_pin = version_pin,
     # repositories refused for their number of files, for reproducibility_check (#706)
-    count_refused = count_refused
+    count_refused = count_refused,
+    # the code files whose download failed (repo_url, file_name, error), which
+    # the report names; for the RO-Crate (repo_file_metadata(results = ))
+    download_failed = code_failed_files
   )
 }

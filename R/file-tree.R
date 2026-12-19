@@ -199,10 +199,14 @@
   hit <- match(entries$path, table_paths)
   data_type <- col(sub, "data_type")[hit]
   doc_role <- col(sub, "doc_role")[hit]
-  entries$type_txt <- ifelse(is.na(hit) | entries$is_dir, "",
+  # nothing for a file that was not classified (a table without data_type):
+  # "NA NA" was printed after it
+  entries$type_txt <- ifelse(is.na(hit) | entries$is_dir |
+                               is.na(.tree_type_label(data_type, doc_role)), "",
                              paste(.tree_type_icon(data_type, doc_role),
                                    .tree_type_label(data_type, doc_role)))
-  entries$study <- ifelse(is.na(hit), "", dplyr::coalesce(col(sub, "group")[hit], ""))
+  study <- .data_group_label(col(sub, "group")[hit], col(sub, "group_by_repo")[hit])
+  entries$study <- ifelse(is.na(hit), "", dplyr::coalesce(study, ""))
   entries$file_name <- col(sub, "file_name")[hit]
   hidden <- grepl("(^|/)\\.", entries$path)
   sev <- .useless_file_severity(kind)
@@ -235,7 +239,8 @@
   # Naming detail by file_name, first match only (a name flagged by several
   # rules shows its first; the full list remains in repo_check's own table).
   naming_of <- function(file_name) {
-    if (is.null(naming_issues) || nrow(naming_issues) == 0)
+    # not a data frame: none given, or an empty table read back from JSON as list()
+    if (!is.data.frame(naming_issues) || nrow(naming_issues) == 0)
       return(rep(NA_character_, length(file_name)))
     hit <- match(file_name, naming_issues$file_name)
     ifelse(is.na(hit), NA_character_, naming_issues$detail[hit])
@@ -310,7 +315,7 @@
     # computer that ran the check, on a server its job folder
     # (Lakens/tue_datamanager_check#5, item 2). A Windows drive written as
     # "C://" is a local folder too (#723).
-    label <- if (.is_web_address(b$repo)) b$repo else basename(b$repo)
+    label <- if (.is_web_address(b$repo)) sub("[?#].*$", "", b$repo) else basename(b$repo)
     c(paste0("**Repository: ", label, "**"),
       paste(c("::: {style=\"max-height: 40em; overflow: auto;\"}",
               "```", b$lines, "```", ":::"), collapse = "\n"))

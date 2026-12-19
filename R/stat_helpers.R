@@ -9,9 +9,11 @@
 #   * a caller does not have to source an unrelated format reader to reuse a
 #     one-line formatter -- the reason code_check's syntax recovery previously
 #     pulled in the whole of R/r-output.R and R/stat-tables.R;
-#   * a helper shared by the paper-prose path and the output path (notably
-#     .r_stat_pattern(), which extract_eq() and read_r_output() must agree on)
-#     has a single, obvious home, so the two cannot drift apart.
+#   * a helper shared by several output readers (notably .r_stat_pattern(),
+#     used by the readers of R, Stata, Mplus and notebook output) has a
+#     single, obvious home, so the readers cannot drift apart. extract_eq(),
+#     which reads the paper's text, builds its own pattern
+#     (R/text-extractors.R) and does not use this one.
 #
 # Nothing here knows about a specific file format. Format-specific parsing
 # stays in its own file (R/spv.R, R/stata.R, R/mplus.R, R/stat-tables.R, ...).
@@ -158,7 +160,9 @@
 # extract_p_values() and .norm_value(), so the two cannot disagree (#642).
 .sci_text <- function(x, ten_power = FALSE) {
   s <- gsub("\\s", "", x)
-  s <- gsub("[\u2212\u00c0]", "-", s)
+  # an en or em dash or the superscript minus as the minus, and superscript digits (#647)
+  s <- gsub("[\u2212\u2013\u2014\u00c0\u207b]", "-", s)
+  s <- chartr("\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079", "0123456789", s)
   if (ten_power) s <- sub("^([<>]?)10\\^?(?=-\\d)", "\\11e", s, perl = TRUE)
   gsub("[x*\u00d7\u00c2\u00c3]10\\^?(?=[-+]?\\d)", "e", s, perl = TRUE)
 }
@@ -172,11 +176,7 @@
   s <- trimws(as.character(x %||% ""))
   cens <- ""
   if (grepl("^[<>]", s)) { cens <- substr(s, 1, 1); s <- trimws(sub("^[<>]\\s*", "", s)) }
-  s <- gsub(",", "", s)
-  # "1.8 x 10 -6" was read as 1.8, so a reported p never matched its own
-  # output (#642)
-  s <- .sci_text(s, ten_power = ten_power)
-  s <- sub("[^0-9.eE+-].*$", "", s)
+  s <- .norm_num_text(s, ten_power = ten_power)
   dm <- regmatches(s, regexpr("\\.[0-9]+", s))
   dec <- if (length(dm)) nchar(dm) - 1L else 0L
   # the exponent counts: 1.5e-05 has 6 decimals, not 1, which gave a
@@ -186,6 +186,38 @@
   s2 <- sub("^(-?)\\.", "\\10.", s)
   num <- suppressWarnings(as.numeric(s2))
   list(num = num, dec = dec, censored = cens)
+}
+
+# The text of a number as R reads it, for .norm_value() and .norm_num(): the
+# rules stand here once. `s` is a vector of value strings without their "<" or
+# ">"; what follows the number (a unit, a star) is cut off.
+.norm_num_text <- function(s, ten_power = FALSE) {
+  # any minus sign (ASCII, Unicode minus, en/em dash, superscript minus, or
+  # GROBID's 'À') plus optional space before a number or decimal separator
+  # becomes "-" directly before the digits before decimal-comma rules run (U266)
+  s <- sub("^[-\u2212\u2013\u2014\u00c0\u207b]\\s*(?=[0-9.,])", "-", s, perl = TRUE)
+  # a decimal comma: "0,05" was read as 5, "12,5" as 125 and "1.234,5" as
+  # 1.2345; "1,234" and "1,234.5" stay thousands
+  dot_thousands <- grepl("^-?[0-9]{1,3}(\\.[0-9]{3})+,[0-9]+$", s)
+  s[dot_thousands] <- sub(",", ".", gsub(".", "", s[dot_thousands], fixed = TRUE), fixed = TRUE)
+  decimal_comma <- !dot_thousands & grepl("^-?[0-9]*,[0-9]+$", s) &
+    !grepl("^-?[1-9][0-9]{0,2},[0-9]{3}$", s)
+  s[decimal_comma] <- sub(",", ".", s[decimal_comma], fixed = TRUE)
+  s <- gsub(",", "", s)
+  # "1.8 x 10 -6" was read as 1.8, so a reported p never matched its own
+  # output (#642)
+  s <- .sci_text(s, ten_power = ten_power)
+  sub("[^0-9.eE+-].*$", "", s)
+}
+
+# The numbers of a whole vector of value strings: what .norm_value(x)$num gives
+# for each, read in one pass. match_reported_output() read the output values
+# one at a time, which took most of its time on a large output.
+.norm_num <- function(x) {
+  s <- trimws(as.character(x))
+  s <- trimws(sub("^[<>]\\s*", "", s))
+  s <- .norm_num_text(s)
+  suppressWarnings(as.numeric(sub("^(-?)\\.", "\\10.", s)))
 }
 
 # A bracketed interval, as extract_eq() captures a CI: "[.16, .29]" (the
@@ -321,6 +353,17 @@
   })
 }
 
+# A paper's text with the letters that look like eta read as eta: Latin n
+# with a long right leg (U+019E, its capital U+0220) and n with a retroflex
+# hook (U+0273), which authors or typesetters put in for the Greek letter
+# ("\u019ep2 = .03", "partial \u02732 = 0.53"; in the publisher's XML of 15 of
+# 180 articles of a sports science journal that report eta-squared, #748).
+# They are not Greek, so extract_eq() dropped them ("p2 = .03") or did not
+# read the equation at all. In a result they are never anything else.
+.stat_eta_lookalike <- function(paper) {
+  .stat_text_apply(paper, function(x) gsub("[\u019e\u0220\u0273]", "\u03b7", x, perl = TRUE))
+}
+
 # Apply `fix` to the text of a paper, of each paper of a paper list, or of a
 # data frame with a `text` column. Only a single paper's text was changed
 # before, so a paper list kept "p = 0\u00b70079" and its p-values were not read.
@@ -337,7 +380,10 @@
 
 # ---- shared result pattern --------------------------------------------
 
-# The "<name> [(df)] <op> <value>" statistic pattern, shared with extract_eq().
+# The "<name> [(df)] <op> <value>" statistic pattern of the output readers.
+# extract_eq() builds its own (R/text-extractors.R), and the two differ: on
+# "t(38) = 2.31, p = .026, d = -0.73" with a true minus sign this one finds
+# one statistic, extract_eq() three.
 .r_stat_pattern <- function() {
   operators <- c("=", "<", ">", "~", "\u2248", "\u2260", "\u2264", "\u2265",
                  "\u226a", "\u226b")
@@ -365,7 +411,8 @@
 .test_stat_head <- paste0(
   "(?<![\\w\u0370-\u03ff-])(?:t|F|z|Z|r|rs|R(?![\u00b22])|W|U|H|D|V|Q|T|B|b|d|g|OR|HR|RR|",
   "\u03c7\\s?[\u00b22\u2082]?|X\\s?[2\u00b2]|chi[- ]?squared?|chi\\s?[2\u00b2]|\u03c1|rho|\u03c4|\u03b2|\u03b7\u00b2?p?|\u03c9\u00b2?)",
-  "[0-9]{0,4}\\s*(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])?\\s*",
+  # a closing bar of an absolute value ("|t(68)| < 2") may stand before the comparison (#647)
+  "[0-9]{0,4}\\s*(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])?\\s*\\|?\\s*",
   "(?:=|<|>|\u2264|\u2265|\u00bc)\\s*[-\u2212\u00c0]?\\s*")
 .test_stat_pattern <- paste0(.test_stat_head, "\\.?\\d")
 # the same, with a value that is not 0 ("d = 0", "T = 0.00" are left out):
@@ -386,7 +433,7 @@
   stat[nonzero] <- grepl(.test_stat_nonzero, sentence[nonzero], perl = TRUE)
   other_p <- paste0(
     "(?<![\\w])[pP]s?(?:-?values?)?\\s*[=<>\u2264\u2265\u2248~\u00bc]\\s*",
-    "(?:\\d?\\.\\d|\\d+\\s*(?:[eE]|[x\u00d7*\u00c2\u00c3]\\s*10)\\s*[-\u2212\u00c0]|10\\s*\\^?\\s*[-\u2212\u00c0]\\s*\\d)")
+    "(?:\\d?\\.\\d|0,\\d|\\d+\\s*(?:[eE]|[x\u00d7*\u00c2\u00c3]\\s*10)\\s*[-\u2212\u2013\u2014\u00c0\u207b]|10\\s*\\^?\\s*[-\u2212\u2013\u2014\u00c0\u207b]\\s*[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079])")
   words <- paste0(
     "\\btest(?:s|ed|ing)?\\b|significan|\\bdiffer|Fisher|Wilcoxon|Mann.?Whitney|",
     "Kruskal|Kolmogorov|binomial|chi.?squ|AN(?:C|M)?OVA|permut|bootstrap|",
@@ -423,7 +470,7 @@
   boundary <- paste0(";|\\.\\s+|\\.(?=", .p_note_symbol, ")|:\\s+(?=[A-Z])")
   for (i in seq_len(n)) {
     s <- sentence[[i]]
-    at <- gregexpr(paste0(gsub("([][{}()+*^$|\\\\.?])", "\\\\\\1", ptext[[i]]), "(?![0-9])"),
+    at <- gregexpr(paste0(.regex_escape(ptext[[i]]), "(?![0-9])"),
                    s, perl = TRUE)[[1]]
     if (at[[1]] == -1 || k[[i]] > length(at)) next
     start <- at[[k[[i]]]]
@@ -575,7 +622,9 @@
     "orange|yellow|purple|pink|colou?red|bold|thick|shaded)\\s+)+",
     "(?:dots?|circles?|squares?|triangles?|diamonds?|lines?|bars?|arrows?|symbols?|markers?|",
     "boxes|cells?|areas?|regions?|channels?|clusters?|voxels?|points?|values?|entries|estimates|numbers|fonts?|text)",
-    "|bold(?:ed|face)?\\s+(?:values?|entries|estimates|numbers|coefficients|correlations|cells?|text|font)")
+    "|bold(?:ed|face)?\\s+(?:values?|entries|estimates|numbers|coefficients|correlations|cells?|text|font|type(?:face)?)",
+    # "An x indicates that the effect was nonsignificant (p > .05)" (#736)
+    "|an\\s+x\\b|checkmarks?|check\\s+marks?|crosses|ticks?|dashes|blanks?")
   verb <- "(?:indicat|denot|represent|mark|show|highlight|depict|signif|correspond|identif)\\w*"
   legend <- paste0(
     "\\b(?:", vis, ")\\s+(?:\\S+\\s+){0,3}?", verb, "|",
@@ -587,6 +636,17 @@
     # "* and ** indicate p < .05 and p < .01", "red dotted line: corrected p < .05"
     "|(?:", symbol, "\\s*)+(?:(?:and|or|,)\\s*(?:", symbol, "\\s*)+)*(?:indicat|denot|represent|mark|correspond)\\w*",
     "|\\b(?:", vis, ")\\s*:")
+  # forms of a legend read only in a table note or a figure caption (#736):
+  # "means differ at p < .05", "significant at p < .05", "(p < .05) for all",
+  # "means with different subscripts differ". In the body the same words
+  # report a result against the level ("the groups differed at p < .05").
+  in_note <- (p$place %||% rep("body", nrow(p))) %in% c("table_note", "figure_caption")
+  note_before <- paste0("\\b(?:differ(?:s|ed)?|different|significan(?:t|ce|tly))\\s+(?:significantly\\s+)?",
+                        "(?:at|from\\s+(?:zero|0|chance|each\\s+other)\\s+at)\\s*(?:the\\s+)?",
+                        "(?:\\(?\\s*(?:two|one)-tailed\\s*\\)?\\s*)?(?:level\\s+of\\s+)?$")
+  note_after <- "^\\s*\\)?\\s*(?:for|in)\\s+all\\b"
+  note_clause <- paste0("\\b(?:different|differing)\\s+(?:superscripts?|subscripts?|letters)\\b|",
+                        "\\b(?:superscripts?|subscripts?|letters)\\s+(?:differ|denote|indicate|mark)")
 
   ctx <- .p_clause(p)
   for (i in seq_along(out)) {
@@ -595,6 +655,13 @@
     before <- ctx$before[[i]]
     after <- ctx$after[[i]]
     clause <- paste(before, after)
+    if (in_note[[i]] && !grepl(stat_name, clause, perl = TRUE) &&
+        (grepl(note_before, before, perl = TRUE, ignore.case = TRUE) ||
+         grepl(note_after, after, perl = TRUE, ignore.case = TRUE) ||
+         grepl(note_clause, clause, perl = TRUE, ignore.case = TRUE))) {
+      out[[i]] <- "legend"
+      next
+    }
 
     # a marker note: unless a test statistic comes right before the p-value,
     # with no other p-value between them ("t52 = 6.92, ***p < .001"), or

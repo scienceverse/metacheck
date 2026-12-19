@@ -3,7 +3,7 @@
 #' @param paper a paper object or a list of paper objects, or NULL to check
 #'   only local files (a module's `local_path` argument)
 #' @param module the name of a module or path to a module to run on this object
-#' @param ... further arguments to the module (e.g., arguments for the `llm()` function like `params`); these will override any arguments in the module
+#' @param ... further arguments to the module (e.g., arguments for the `llm()` function like `params`); these will override any arguments in the module. Every built-in module has the argument `llm` (TRUE or FALSE): whether this module may use the language model. Its default copies the global setting `llm_use()`; a value given here holds for this module only, and for a module it starts itself
 #'
 #' @return a list of the returned table and report text
 #' @export
@@ -12,6 +12,8 @@
 #' paper <- demopaper()
 #' module_run(paper, "all_p_values")
 module_run <- function(paper, module, ...) {
+  .sess_owned <- .session_enter()
+  on.exit(.session_exit(.sess_owned), add = TRUE)
   module_path <- module_find(module)
 
   # paper = NULL is documented for checking local files only (local_path):
@@ -67,17 +69,20 @@ module_run <- function(paper, module, ...) {
     }
   }
 
-  # loading required functions
+  # The module's file is read into an environment of its own, so that a name
+  # the file defines at its top level (`info`, `paper`, `results`) cannot
+  # replace a variable of module_run() itself
+  mod_env <- new.env(parent = environment())
+
+  # loading required functions: each is given to the module's environment
+  import_from_names <- character(0)
   for (imp in info[["importFrom"]]) {
     pkg <- .pkg_name(imp[[1]])
     for (arg in imp[-1]) {
-      if (!require(pkg,
-        quietly = TRUE,
-        warn.conflicts = FALSE,
-        character.only = TRUE,
-        include.only = arg
-      ) ||
-        !exists(arg)) {
+      fun <- if (requireNamespace(pkg, quietly = TRUE)) {
+        tryCatch(getExportedValue(pkg, arg), error = \(e) NULL)
+      }
+      if (is.null(fun)) {
         problem <- .pkg_problem(pkg)
         stop(
           "The function '", pkg, "::", arg, "' is required, but ",
@@ -86,16 +91,14 @@ module_run <- function(paper, module, ...) {
           call. = FALSE
         )
       }
+      assign(arg, fun, envir = mod_env)
+      import_from_names <- c(import_from_names, arg)
     }
   }
 
-  # can't pass relative paths to modules if you change the wd here
-  # orig_wd <- getwd()
-  # on.exit(setwd(orig_wd))
-  # dirname(module_path) |> setwd()
-
-  #tryCatch(basename(module_path) |> source(local = TRUE),
-  tryCatch(module_path |> source(local = TRUE),
+  # Load module code from cached parsed/compiled expressions (auto-invalidated
+  # on file mtime/size change), avoiding repeated disk reads and full parses.
+  tryCatch(.module_load_into(module_path, mod_env),
     error = function(e) {
       m <- basename(module) |> gsub("\\.R$", "", x = _)
       logger(m, list(paper = paper$paper_id,
@@ -104,34 +107,79 @@ module_run <- function(paper, module, ...) {
     }
   )
 
-  if (list(...) |> length()) {
-    code <- sprintf("%s(paper, ...)", info$func_name)
-  } else {
-    code <- sprintf("%s(paper)", info$func_name)
-  }
+  # A module's own `llm` value (#894) is the setting llm_use() reads while
+  # that module runs, and for nothing after it: the module's helpers, llm()
+  # and any module it starts itself all follow it. Without the argument the
+  # module copies the global setting, as before.
+  llm_prev <- .module_llm_set(list(...)[["llm"]])
+  on.exit(options(llm_prev), add = TRUE)
 
-  results <- tryCatch(eval(parse(text = code)),
-    error = function(e) {
-      m <- basename(module) |> gsub("\\.R$", "", x = _)
-      # paper_id() can fail too (a paper with no id, #499); that must not
-      # replace the module's own error, which is the one to report
-      logger(m, list(paper = tryCatch(paper_id(paper), error = \(e2) NA_character_),
-                     error = e$message,
-                     details = as.character(e)))
-      stop("Running the module '", m, "' produced errors: ", e$message, call. = FALSE)
+  # Check session-scoped memo for eligible dependency modules (repo_check,
+  # data_check, code_check, prereg_check) so implicit nested re-runs within
+  # one report() / module_run() compute once.
+  norm_mod_path <- normalizePath(module_path, winslash = "/", mustWork = FALSE)
+  memo_eligible <- .session_module_eligible(info$func_name, .__mc__prev_outputs)
+  memo_args_key <- NULL
+  memo_ambient <- NULL
+  memo_hit <- NULL
+  if (memo_eligible) {
+    module_fun_for_key <- tryCatch(
+      get(info$func_name, envir = mod_env, mode = "function"),
+      error = \(e) NULL
+    )
+    if (!is.null(module_fun_for_key)) {
+      memo_args_key <- .session_module_args(module_fun_for_key, list(...))
+      if (!is.null(memo_args_key)) {
+        memo_ambient <- .session_module_ambient()
+        memo_hit <- .session_module_get(norm_mod_path, paper, memo_args_key, memo_ambient)
+      }
     }
-  )
-
-  if (is.data.frame(results)) {
-    results <- list(table = results)
   }
 
-  # A key (an API key, an access token) that a module read from a file is
-  # replaced by "[key removed]" in its result, so metacheck never copies one
-  # into its report, tables or saved results (#607). data_check warns about the
-  # key itself, by its first characters only (.key_scan_files()).
-  results <- .key_remove(results)
-  attr(results, "keys_removed") <- NULL
+  if (!is.null(memo_hit)) {
+    results <- memo_hit$value
+  } else {
+    results <- tryCatch({
+        module_fun <- get(info$func_name, envir = mod_env, mode = "function")
+        # a module written before the `llm` argument existed (#894) is
+        # called without it: its value is applied above, and the module
+        # would stop with "unused argument"
+        if (!any(c("llm", "...") %in% names(formals(module_fun)))) {
+          module_no_llm <- module_fun
+          module_fun <- function(paper, ..., llm) module_no_llm(paper, ...)
+        }
+        module_fun(paper, ...)
+      },
+      error = function(e) {
+        m <- basename(module) |> gsub("\\.R$", "", x = _)
+        # paper_id() can fail too (a paper with no id, #499); that must not
+        # replace the module's own error, which is the one to report
+        logger(m, list(paper = tryCatch(paper_id(paper), error = \(e2) NA_character_),
+                       error = e$message,
+                       details = as.character(e)))
+        stop("Running the module '", m, "' produced errors: ", e$message, call. = FALSE)
+      }
+    )
+
+    if (is.data.frame(results)) {
+      results <- list(table = results)
+    }
+
+    # A key (an API key, an access token) that a module read from a file is
+    # replaced by "[key removed]" in its result, so metacheck never copies one
+    # into its report, tables or saved results (#607). data_check warns about the
+    # key itself, by its first characters only (.key_scan_files()).
+    results <- .key_remove(results)
+    attr(results, "keys_removed") <- NULL
+
+    # the description of the repository's files in the metadata cache (see
+    # metadata-cache.R); it never stops a module
+    .metadata_after_module(info$func_name, results, list(...))
+
+    if (memo_eligible && !is.null(memo_args_key)) {
+      .session_module_set(norm_mod_path, paper, memo_args_key, memo_ambient, results)
+    }
+  }
 
   # add defaults
   if (is.null(results$traffic_light)) {
@@ -195,7 +243,8 @@ module_run <- function(paper, module, ...) {
     summary_text = results$summary_text,
     summary_table = summary_table,
     paper = paper,
-    prev_outputs = .__mc__prev_outputs
+    prev_outputs = .__mc__prev_outputs,
+    llm = llm_use()
   )
 
   # add any extra results
@@ -205,6 +254,17 @@ module_run <- function(paper, module, ...) {
   class(report_items) <- "metacheck_module_output"
 
   return(report_items)
+}
+
+# Puts a module's `llm` value (TRUE or FALSE) in place as the setting that
+# llm_use() reads, and returns the earlier setting for module_run() to
+# restore; NULL (no `llm` argument given) changes nothing (#894).
+.module_llm_set <- function(llm) {
+  if (is.null(llm)) return(list())
+  if (!is.logical(llm) || length(llm) != 1L || is.na(llm)) {
+    stop("`llm` must be TRUE or FALSE.", call. = FALSE)
+  }
+  options(metacheck.llm.use = llm)
 }
 
 #' Find a module by name or path
@@ -295,6 +355,37 @@ module_list <- function(module_dir = system.file("modules", package = "metacheck
   return(display)
 }
 
+# Process-level caches for module metadata (`module_info()`) and parsed/compiled
+# module expressions (`.module_load_into()`). Entries are invalidated
+# automatically whenever a file's mtime or size changes on disk.
+.module_info_cache <- new.env(parent = emptyenv())
+.module_code_cache <- new.env(parent = emptyenv())
+
+.module_file_sig <- function(module_path) {
+  norm <- normalizePath(module_path, winslash = "/", mustWork = FALSE)
+  fi <- file.info(module_path)
+  if (is.na(fi$mtime)) return(NULL)
+  list(
+    norm = norm,
+    sig = paste(format(as.numeric(fi$mtime), digits = 17), fi$size, sep = "|")
+  )
+}
+
+# Parse module files once per (path, mtime, size) and evaluate the cached
+# expression list into each run's fresh `mod_env`. Avoids repeated disk reads
+# and parsing while keeping srcrefs for informative interactive tracebacks.
+.module_load_into <- function(module_path, mod_env) {
+  fs <- .module_file_sig(module_path)
+  entry <- if (!is.null(fs)) .module_code_cache[[fs$norm]] else NULL
+  if (is.null(entry) || !identical(entry$sig, fs$sig)) {
+    exprs <- parse(file = module_path, keep.source = TRUE)
+    entry <- list(sig = if (is.null(fs)) NULL else fs$sig, exprs = exprs)
+    if (!is.null(fs)) .module_code_cache[[fs$norm]] <- entry
+  }
+  eval(entry$exprs, envir = mod_env)
+  invisible(NULL)
+}
+
 #' Get module information
 #'
 #' @param module the name of a module or path to a module
@@ -306,6 +397,16 @@ module_list <- function(module_dir = system.file("modules", package = "metacheck
 #' module_info("all_p_values")
 module_info <- function(module) {
   module_path <- module_find(module)
+  fs <- .module_file_sig(module_path)
+  src <- .module_source(module_path)
+  if (!is.null(fs)) {
+    cached <- .module_info_cache[[fs$norm]]
+    if (!is.null(cached) && identical(cached$sig, fs$sig) &&
+        identical(cached$source, src)) {
+      return(cached$info)
+    }
+  }
+
   tryCatch(
     {
       roxy <- roxygen2::parse_file(module_path, env = NULL)
@@ -324,10 +425,13 @@ module_info <- function(module) {
   for (n in unique(names)) {
     val <- vals[names == n]
     if (length(val) == 1) val <- val[[1]]
+    # roxygen2 gives the description and details an empty name when its
+    # markdown setting is on in the session (after devtools::document())
+    if (is.character(val)) val <- unname(val)
     info[[n]] <- val
   }
 
-  if (is.vector(info$importFrom)) {
+  if (is.character(info$importFrom)) {
     info$importFrom <- list(info$importFrom)
   }
 
@@ -342,7 +446,11 @@ module_info <- function(module) {
   info$func_name <- regmatches(lines[funcs[1]], match)[[1]][2]
 
   # the GitHub repository and commit of a module from module_install()
-  info$source <- .module_source(module_path)
+  info$source <- src
+
+  if (!is.null(fs)) {
+    .module_info_cache[[fs$norm]] <- list(sig = fs$sig, source = src, info = info)
+  }
 
   info
 }
@@ -423,7 +531,7 @@ print.metacheck_module_output <- function(x, ...) {
   #
   # txt <- do.call(module_report, args)
 
-  txt <- sprintf("%s: %s", x$title, x$summary_text)
+  txt <- sprintf("%s: %s", x$title, x$summary_text %||% "")
 
   cat(txt)
   invisible(x)
@@ -502,8 +610,8 @@ module_template <- function(module_name, path) {
     stop("The file ", filepath, " did not save")
   }
 
-  if (interactive() &
-    requireNamespace("rstudioapi", quietly = TRUE) &
+  if (interactive() &&
+    requireNamespace("rstudioapi", quietly = TRUE) &&
     rstudioapi::isAvailable()) {
     rstudioapi::documentOpen(filepath)
   }

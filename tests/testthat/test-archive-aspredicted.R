@@ -69,6 +69,8 @@ test_that("aspredicted_info pdf", {
   expect_equal(info$ap_url, ap_url)
   exp <- "How infants encode unexpected events: a SSVEP study"
   expect_equal(info$AP_title, exp)
+  # the title is in `title` too, as in the other *_info() functions (A1-19b)
+  expect_equal(info$title, exp)
 }, "mock")
 
 test_that("aspredicted_info multiple", {
@@ -177,6 +179,7 @@ test_that(".aspredicted_info reads ResearchBox's API, each answer placed by its 
   expect_equal(attr(info, "route"), "api")
   expect_null(info$error)
   expect_equal(info$AP_title, "How infants encode unexpected events: a SSVEP study")
+  expect_equal(info$title, info$AP_title)
   # version 1.05 asks about secondary analyses where 2.00 asks about outliers
   expect_equal(info$AP_version, "1.05")
   expect_true(is.na(info$AP_outliers))
@@ -351,9 +354,35 @@ test_that("cache = TRUE reuses a preregistration already read", {
   expect_equal(calls, 1)
   expect_equal(info$ap_url, "http://www.aspredicted.org/abcd1.pdf")
   expect_equal(info$AP_title, "Study A")
+  # a record stored with `AP_title` only has its title in `title` too (A1-19b)
+  expect_equal(info$title, "Study A")
   # off by default
   suppressMessages(aspredicted_info("https://aspredicted.org/abcd1.pdf"))
   expect_equal(calls, 2)
+})
+
+test_that("aspredicted_info takes a progress bar, as the other *_info() functions (A1-19d)", {
+  withr::local_options(metacheck.researchbox.token = "test-token")
+  local_mocked_bindings(
+    online = function(...) TRUE,
+    .aspredicted_info_api = function(ap_url) data.frame(ap_url = ap_url, title = "A"))
+  url <- "https://aspredicted.org/abcd1.pdf"
+  shown <- character(0)
+  bar <- list(tick = function(len = 1, tokens = list()) shown <<- c(shown, tokens$what))
+  # with a progress bar the texts are shown on it, and are no messages
+  msgs <- testthat::capture_messages(info <- aspredicted_info(url, wait = 0, pb = bar))
+  expect_equal(length(msgs), 0)
+  expect_equal(shown, c("Starting AsPredicted retrieval for 1 file...",
+                        paste0("* Retrieving info from ", url, "..."),
+                        "...AsPredicted retrieval complete!"))
+  expect_equal(info$title, "A")
+  # no valid link
+  shown <- character(0)
+  expect_no_message(aspredicted_info(NA_character_, pb = bar))
+  expect_equal(shown, "No valid AsPredicted links")
+  # without one they are messages, as before
+  expect_message(aspredicted_info(url, wait = 0), "Starting AsPredicted retrieval for 1 file")
+  expect_message(aspredicted_info(url, wait = 0), "Retrieving info from")
 })
 
 test_that("without a ResearchBox key, a message says so once per session", {

@@ -142,9 +142,13 @@
   if (length(v)) paste(unique(v), collapse = " | ") else NA_character_
 }
 
-# Text without HTML tags, entities or runs of spaces, at most `n` characters
+# Text without HTML tags, entities or runs of spaces, at most `n` characters.
+# A missing value stays missing: it was pasted into the text as "NA", so a
+# record that could not be read had the title "NA".
 .meta_text <- function(x, n = 1000) {
-  s <- paste(unlist(x), collapse = " ")
+  v <- unlist(x)
+  if (length(v) && all(is.na(v))) return(NA_character_)
+  s <- paste(v[!is.na(v)], collapse = " ")
   s <- gsub("<[^>]+>", " ", s)
   s <- gsub("&nbsp;", " ", s, fixed = TRUE)
   s <- gsub("&[a-z]+;|&#[0-9]+;", " ", s, perl = TRUE)
@@ -168,189 +172,15 @@
   }, character(1), USE.NAMES = FALSE)
 }
 
-# A request with a stall guard (#473): curl gives up when the connection
-# moves less than 1 KB/s for `low_speed_time` seconds, or cannot connect
-# within 30 s. Without one, a connection that stalled without closing (a
-# Zenodo range request that slowed to ~7 KB/s and then stopped) kept
-# repo_check waiting, with no output and no CPU, for 40+ minutes. It is not a
-# limit on total time, so a large download that keeps moving is never cut
-# off. Not for requests where the server works before it answers (LLM calls,
-# GROBID and bibr conversions, uploads): those send nothing for a long time
-# on purpose and have timeouts of their own. A stall is an ordinary request
-# error, so callers that retry or record failures do so for a stall too.
-#
-# The address is encoded first, so a space in a repository's file path does
-# not stop the request (#667); an address already encoded is left as it is.
-.mc_request <- function(url, low_speed_time = 60) {
-  httr2::request(utils::URLencode(url)) |>
-    httr2::req_options(low_speed_limit = 1024L,
-                       low_speed_time = as.integer(low_speed_time),
-                       connecttimeout = 30L)
+# Exact list/object field lookup (never uses `$` partial matching and never
+# throws "$ operator is invalid for atomic vectors" on malformed JSON payloads).
+.field <- function(x, name, default = NULL) {
+  if (!is.list(x)) return(default)
+  val <- x[[name]]
+  if (is.null(val)) default else val
 }
 
-#' Batch query
-#'
-#' @param urls A vector of URLs
-#' @param batch_size Size of each batch
-#' @param msg Message to show in progress bar - set to NULL to omit progressbar
-#' @param delay Courtesy delay between batches (in seconds)
-#' @param accept The header type to accept
-#' @param throttle_capacity requests per `throttle_fill_time_s` to allow, or
-#'   NULL (default) for no throttling. Only set this for a host known to
-#'   rate-limit (e.g. CrossRef); for others, req_retry's backoff already
-#'   handles the rare 429 and a proactive throttle would just slow things down
-#'   for no benefit.
-#' @param throttle_fill_time_s time window (seconds) `throttle_capacity`
-#'   applies to. Ignored when `throttle_capacity` is NULL.
-#' @param timeout_s per-request timeout (seconds). req_perform_sequential()
-#'   is a single blocking call with no timeout of its own, so a connection the
-#'   remote accepts but then stalls on (no error, no close, just silence)
-#'   blocks forever -- confirmed live 2026-09-07 (Cooper corpus rerun) via
-#'   zenodo_info()'s call here, hanging on a Zenodo record lookup for over an
-#'   hour with near-zero CPU and one open connection. Unlike a file download,
-#'   a metadata/listing response has no meaningful "expected size" to scale
-#'   against (see download_repo_files()'s size-scaled timeout for that case),
-#'   so this is a flat default generous enough for a slow-but-real API
-#'   response while still bounding a truly stalled connection.
-#' @param max_tries attempts per request, including the first, for a
-#'   refused or failed request
-#'
-#' @returns a list of responses
-#' @keywords internal
-.batch_query <- function(urls,
-                         batch_size = 5,
-                         msg = "Batch Query",
-                         delay = 0.5,
-                         accept = "application/json",
-                         req_func = \(req) {req},
-                         throttle_capacity = NULL,
-                         throttle_fill_time_s = 1,
-                         timeout_s = 60,
-                         max_tries = 5) {
-  if (length(urls) == 0) return(list())
-
-  # set up requests from urls
-  reqs <- lapply(urls, \(url) {
-    tryCatch({
-      req <- httr2::request(utils::URLencode(url)) |>
-        httr2::req_headers(Accept = accept) |>
-        httr2::req_timeout(timeout_s) |>
-        req_func()
-      if (!is.null(throttle_capacity)) {
-        # Throttle to stay under the host's rate limit; exceeding it returns
-        # 429 and, in bursts, the retries get 429'd too. httr2 shares one
-        # token bucket across requests (by host), so this paces the whole
-        # batch. req_perform_sequential (below) is what makes this effective:
-        # req_perform_parallel does not honour req_throttle.
-        req <- req |> httr2::req_throttle(capacity = throttle_capacity,
-                                          fill_time_s = throttle_fill_time_s)
-      }
-      req |>
-        # retry transient statuses and connection-level failures (timeouts,
-        # dropped connections). retry_on_failure covers the latter, which a
-        # status-only is_transient would otherwise miss.
-        #
-        # getOption("metacheck.skip_on_api_limit"): this LISTING path (every
-        # *_info()/*_links() call across archive-*.R -- Dryad, Zenodo, OSF,
-        # Dataverse, Figshare, Mendeley, DataONE, ReShare -- all share this one
-        # function) is completely separate from download_repo_files()'s own
-        # skip_on_api_limit parameter, and has no parameter of its own to
-        # thread one through from each of those ~10 call sites individually.
-        # A session-scoped option, set once by reproducibility_check() around
-        # its whole per-paper run (same temporary-override pattern already
-        # used here for llm_use()) and read here, gives every caller the same
-        # skip behaviour without a signature change fanning out across every
-        # archive backend. Confirmed live: without this, a NEW (not yet
-        # listing-cached) Dryad repository's plain dryad_info() lookup, made
-        # during repo_check() -- well before any file download -- blocked for
-        # 5+ hours on Dryad's daily quota reset even with skip_on_api_limit =
-        # TRUE requested throughout the reproducibility_check -> data_check ->
-        # download_repo_files() chain, because that chain never reaches this
-        # function at all.
-        httr2::req_retry(
-          max_tries = max_tries,
-          retry_on_failure = TRUE,
-          is_transient = \(resp) {
-            status <- httr2::resp_status(resp)
-            if (isTRUE(getOption("metacheck.skip_on_api_limit", FALSE)) && status == 429L) {
-              return(FALSE)
-            }
-            status %in% c(429, 500, 502, 503, 504)
-          }
-        ) |>
-        httr2::req_error(is_error = \(resp) FALSE)
-    }, error = \(e) {
-      warning("Bad URL: ", url, call. = FALSE)
-      return(NULL)
-    })
-  })
-
-  # batch to avoid rate limiting
-  n <- length(reqs)
-  resps <- vector("list", n)
-
-  batches <- split(seq_len(n), ceiling(seq_len(n) / batch_size))
-
-  if (!is.null(msg)) {
-    format <- sprintf("%s [:bar] :current/:total", msg)
-    pb <- pb(n, format = format)
-  }
-
-  # set to false during mocking capture
-  mocking <- isTRUE(Sys.getenv("MOCK_CAPTURE") == "TRUE")
-  if (!mocking) {
-    for (b in seq_along(batches)) {
-      idx <- batches[[b]]
-      valid_idx <- !sapply(reqs[idx], is.null) # skip errors
-
-      # sequential rather than parallel: req_perform_parallel does not honour
-      # req_throttle, so parallel bursts exceed the API rate limit and get 429s.
-      # req_perform_sequential respects the throttle, keeping us under the limit.
-      resps[idx][valid_idx] <- httr2::req_perform_sequential(
-        reqs[idx][valid_idx],
-        on_error = "continue",
-        progress = FALSE
-      )
-      if (!is.null(msg)) { pb$tick(length(idx)) }
-
-      # courtesy delay BETWEEN batches only. Sleeping after the final (or
-      # only) batch paced nothing -- no further request follows it from here
-      # -- and cost every single-URL caller (each *_info() record lookup goes
-      # through this one URL at a time) a flat extra `delay` (0.5 s) per
-      # record (found in a 2026-10-13 survey of request costs). The gap
-      # between batches stays, since it is the only pacing an unthrottled
-      # host gets (Figshare's docs ask for no more than 1 request/second).
-      if (b < length(batches)) Sys.sleep(delay)
-    }
-  } else { # non-parallel for mocking - workaround
-    for (idx in seq_along(reqs)) {
-      if (is.null(reqs[[idx]])) break # skip errors
-
-      resps[[idx]] <- httr2::req_perform(
-        reqs[[idx]]
-      )
-      if (!is.null(msg)) { pb$tick(1) }
-
-      # courtesy delay between requests, not after the last one (see above)
-      if (idx < length(reqs)) Sys.sleep(delay)
-    }
-  }
-
-  # req_error(is_error = \(resp) FALSE) above suppresses httr2's usual error
-  # on a bad HTTP STATUS, so a real response always comes back for those.
-  # A connection-level failure (timeout, DNS, dropped connection) is a
-  # different thing entirely: req_perform_sequential's on_error = "continue"
-  # still returns one, but as an httr2_failure condition object, not a
-  # response -- every caller across archive-*.R checks is.null(resp) before
-  # calling httr2::resp_status(resp), which crashes ("resp must be an HTTP
-  # response object") when given an httr2_failure instead. Normalizing that
-  # to NULL here, once, means every existing is.null(resp) check across all
-  # ~10 callers already does the right thing without each needing its own
-  # is_response() guard.
-  resps <- lapply(resps, \(r) if (is.null(r) || inherits(r, "httr2_response")) r else NULL)
-
-  resps
-}
+# HTTP transport, retry, rate-limit, and .batch_query() helpers live in R/http.R.
 
 
 
@@ -407,7 +237,7 @@ path_sanitize <- function(path, replacement = "_",
                           keep_sep = TRUE) {
   # the replacement is escaped where it is searched for: "+" or "(" made the
   # pattern invalid, and "." replaced every character
-  rep_esc <- .repro_sw_escape(replacement)
+  rep_esc <- .regex_escape(replacement)
   rep_plus <- paste0("(", rep_esc, ")+")
   invalid <- '[\\:*?"<>|]'
   sep <- ifelse(keep_sep, rep_esc, "\\/")
@@ -719,3 +549,8 @@ path_sanitize <- function(path, replacement = "_",
   if (!grepl("/", x) || nzchar(system.file(package = .pkg_name(x)))) return("")
   sprintf("; install it from GitHub with remotes::install_github(\"%s\")", x)
 }
+
+# A text made safe to paste into a regular expression: a backslash is put
+# before every character that has a meaning there, so the text matches only
+# itself. Folder paths, package names and DOIs routinely hold "." and "(".
+.regex_escape <- function(x) gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", x)

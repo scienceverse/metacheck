@@ -246,8 +246,10 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
   }
   target_path  <- vapply(seq_len(n_files), target_of, character(1))
   target_path[no_name] <- NA_character_   # neither name nor path: excluded (U113)
-  current_path <- gsub("\\\\", "/", structure_df$file_path %||% structure_df$file_name)
-  current_path <- ifelse(is.na(current_path), structure_df$file_name, current_path)
+  raw_path <- structure_df$file_path %||% structure_df$file_name
+  raw_path <- ifelse(is.na(raw_path), structure_df$file_name, raw_path)
+  # Normalize backslashes on the file_name fallback too (U264)
+  current_path <- gsub("\\\\", "/", raw_path)
   # target_of() always returns a real path now (consumed archive containers
   # never reach this table at all -- data_check.R drops those rows once their
   # contents are extracted, rather than keeping a placeholder row for them).
@@ -307,6 +309,17 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
     if (isTRUE(is_raw_data[i])) same_dir_real_name(target_path[i], i) else NA_character_,
     character(1))
   target_path <- ifelse(is_raw_data, raw_target, target_path)
+  # A file that programs look for at the top of a dataset stays there (the
+  # Psych-DS description of the dataset, and renv's list of package
+  # versions): the repository's own dataset_description.json went to data/
+  # and renv.lock to analysis/.
+  top_file <- tolower(basename(gsub("\\\\", "/", structure_df$file_name))) %in% .plan_top_files &
+    !is.na(rel) & !grepl("/", rel, fixed = TRUE) & !no_name
+  target_path[top_file] <- paste0(
+    ifelse(multi_study & !is.na(groups[top_file]), paste0("study-", groups[top_file], "/"), ""),
+    basename(gsub("\\\\", "/", structure_df$file_name[top_file])))
+  needs_convert[top_file] <- FALSE
+  original_target[top_file] <- NA_character_
   # judged against the final target: computed before raw data got its own
   # name, data/eeg.npy was told "Move data/eeg.npy -> data/eeg.npy" (U112)
   is_excluded  <- is.na(target_path)
@@ -354,6 +367,9 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
   slug <- gsub("(^-+|-+$)", "", gsub("[^A-Za-z0-9]+", "-", basename(d)))
   if (nzchar(slug)) slug else NA_character_
 }
+
+# Files that stay at the top of a dataset, by name in small letters.
+.plan_top_files <- c("dataset_description.json", "renv.lock")
 
 # Folder names that only say what kind of file is in them, as the copy's own
 # data/, analysis/, materials/, documentation/ and outputs/ folders do.

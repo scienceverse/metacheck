@@ -90,11 +90,11 @@ test_that(".zenodo_license_id maps every OSF license", {
 })
 
 
-test_that(".zenodo_regex_escape", {
+test_that(".regex_escape", {
   # A folder path is pasted into a pattern to strip it off the front of each
   # file path, so metacharacters in project names must not be interpreted.
   strip <- function(fp, folder) {
-    sub(paste0("^", .zenodo_regex_escape(folder), "[/\\\\]*"), "", fp)
+    sub(paste0("^", .regex_escape(folder), "[/\\\\]*"), "", fp)
   }
 
   expect_equal(strip("/a/b/data.csv", "/a/b"), "data.csv")
@@ -250,4 +250,36 @@ test_that("zenodo_upload(as_zip = TRUE) leaves skipped files out of the zip (U47
   zf <- file.path(tempdir(), "metacheck_zip_1", "Study.zip")
   expect_equal(utils::unzip(zf, list = TRUE)$Name, "Study/data.csv")
   expect_equal(res$files_skipped, 1L)
+})
+
+
+test_that("zenodo_upload(publish = TRUE) leaves a record with a failed file as a draft (A2-1)", {
+  withr::local_options(metacheck.zenodo.pat.sandbox = "fake-token")
+  folder <- file.path(withr::local_tempdir(), "Study")
+  dir.create(folder)
+  writeLines("a", file.path(folder, "a.csv"))
+  writeLines("b", file.path(folder, "b.csv"))
+  asked <- character(0)
+  httr2::local_mocked_responses(function(req) {
+    asked <<- c(asked, req$url)
+    create <- grepl("deposit/depositions$", req$url)
+    body <- if (create)
+      '{"id": 1, "links": {"bucket": "https://sandbox.zenodo.org/api/files/b1"}, "metadata": {}}'
+    else '{"id": 1, "links": {}, "metadata": {}}'
+    status <- if (grepl("b.csv", req$url, fixed = TRUE)) 500 else if (create) 201 else 200
+    httr2::response(status, headers = list(`Content-Type` = "application/json"),
+                    body = charToRaw(body))
+  })
+  warned <- character(0)
+  res <- withCallingHandlers(
+    suppressMessages(zenodo_upload(folder, ask = FALSE, as_zip = FALSE, publish = TRUE)),
+    warning = function(w) {
+      warned <<- c(warned, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+  expect_true(any(grepl("failed to upload", warned)))
+  expect_true(any(grepl("left as a draft", warned)))
+  expect_false(any(grepl("actions/publish", asked)))
+  expect_false(res$published)
+  expect_equal(res$files_uploaded, 1L)
 })

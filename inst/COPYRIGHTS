@@ -97,3 +97,10 @@ HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
 LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
 OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
+
+inst/extdata/tlds.txt
+  ICANN top-level domain list derived from the Public Suffix List maintained by
+  the Mozilla Foundation, https://publicsuffix.org/. Licence:
+
+  Mozilla Public License Version 2.0 (MPL-2.0)
+  https://www.mozilla.org/en-US/MPL/2.0/

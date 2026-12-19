@@ -47,19 +47,21 @@
 #'   http://localhost:8000 for ollama, the hosted RegCheck app otherwise)
 #' @param dimensions optional data frame with columns `dimension` and
 #'   `definition` to override RegCheck's default comparison dimensions
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
 reg_check <- function(paper,
                       client = "ollama",
                       base_url = NULL,
-                      dimensions = NULL) {
+                      dimensions = NULL,
+                      llm = llm_use()) {
   # chained: paper |> module_run("prereg_check") |> module_run("reg_check")
 
   # get prereg info ----
   # from a chained prereg_check run, or by running prereg_check now
   prereg_info <- get_prev_outputs("prereg_check", "table")
   if (is.null(prereg_info)) {
-    prereg_out <- module_run(paper, "prereg_check")
+    prereg_out <- module_run(paper, "prereg_check", llm = llm)
     prereg_info <- prereg_out$table
   }
 
@@ -88,7 +90,8 @@ reg_check <- function(paper,
     pid <- prereg_info$paper_id[[i]]
     if (is.null(pid) || is.na(pid)) pid <- paper_id(paper)[[1]]
     p <- if (inherits(paper, "scivrs_paperlist")) paper[[pid]] else paper
-    full_text <- paste(p$text$text, collapse = " ")
+    body_rows <- .non_ref_text_rows(p)
+    full_text <- paste(if (nrow(body_rows)) body_rows$text else p$text$text, collapse = " ")
     prereg_text <- prereg_row_text(prereg_info[i, , drop = FALSE])
 
     message("RegCheck: comparing preregistration ", prereg_info$id[[i]],
@@ -248,65 +251,3 @@ reg_check <- function(paper,
     summary_text = summary_text
   )
 }
-
-# helper functions ----
-
-## Flatten a prereg_info row to text for RegCheck ----
-# one "field_name\nvalue" block per non-empty schema field, so RegCheck
-# receives the full structured content of the preregistration
-prereg_row_text <- function(row) {
-  skip <- c("paper_id", "link", "ia_url")
-  out <- character(0)
-  for (nm in setdiff(names(row), skip)) {
-    val <- row[[nm]]
-    if (is.null(val) || length(val) == 0) next
-    val <- as.character(val)[[1]]
-    if (is.na(val) || !nzchar(trimws(val))) next
-    out <- c(out, paste0(nm, "\n", val))
-  }
-  paste(out, collapse = "\n\n")
-}
-
-# references
-
-vandenAkker2024 <- bibentry(
-  bibtype = "Article",
-  title = "The potential of preregistration in psychology: Assessing preregistration producibility and preregistration-study consistency",
-  author = c(
-    person("O. R.", "van den Akker"),
-    person("M.", "Bakker"),
-    person("M. A. L. M.", "van Assen"),
-    person("C. R.", "Pennington"),
-    person("L.", "Verweij"),
-    person("M. M.", "Elsherif"),
-    person("A.", "Claesen"),
-    person("S. D. M.", "Gaillard"),
-    person("S. K.", "Yeung"),
-    person("J.-L.", "Frankenberger"),
-    person("K.", "Krautter"),
-    person("J. P.", "Cockcroft"),
-    person("K. S.", "Kreuer"),
-    person("T. R.", "Evans"),
-    person("F. M.", "Heppel"),
-    person("S. F.", "Schoch"),
-    person("M.", "Korbmacher"),
-    person("Y.", "Yamada"),
-    person("N.", "Albayrak-Aydemir"),
-    person("J. M.", "Wicherts")
-  ),
-  journal = "Psychological Methods",
-  year = 2024,
-  doi = "10.1037/met0000687"
-)
-
-Lakens2024 <- bibentry(
-  bibtype = "Article",
-  author  = "Lakens, Daniël",
-  year    = 2024,
-  title   = "When and How to Deviate From a Preregistration",
-  journal = "Collabra: Psychology",
-  volume  = 10,
-  number  = 1,
-  pages   = "117094",
-  doi     = "10.1525/collabra.117094"
-)

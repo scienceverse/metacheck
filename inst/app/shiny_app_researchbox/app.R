@@ -219,6 +219,13 @@ server <- function(input, output, session) {
   # One row per visit. See the note above: this counts visits, not people.
   usage_record("session")
 
+  # A folder on the computer that runs the app can be named only when that
+  # computer is the user's own. On a server the field is not shown and its
+  # value is not used: a visitor could otherwise have any folder of the server
+  # listed, with previews of its files, in the report. SHINY_PORT is set when a
+  # Shiny Server runs the app (as in osf_app.R).
+  is_local <- Sys.getenv("SHINY_PORT") == ""
+
   output$api_key_notice <- renderUI(api_key_notice("researchbox", session))
 
   ## reactiveVals ----
@@ -281,7 +288,7 @@ server <- function(input, output, session) {
     paper <- test_paper(url = url)
     paper$info$title <- url
 
-    local_path <- trimws(input$local_path %||% "")
+    local_path <- if (is_local) trimws(input$local_path %||% "") else ""
     has_local  <- nzchar(local_path) &&
                     (file.exists(local_path) || dir.exists(local_path))
     max_fs   <- input$max_file_size %||% 100
@@ -293,10 +300,11 @@ server <- function(input, output, session) {
 
     size_args <- list(max_file_size = max_fs, max_download_size = max_ds,
                       cache = cache_dl)
-    if (has_local) size_args$local_path <- local_path
+    repo_args <- c(list(check_ownership = FALSE), size_args,
+                   if (has_local) list(local_path = local_path))
 
     module_args <- list(
-      repo_check = if (has_local) list(local_path = local_path) else list(),
+      repo_check = repo_args,
       code_check = size_args,
       data_check = size_args
     )
@@ -347,7 +355,7 @@ server <- function(input, output, session) {
     url <- normalize_rbox_url(input$rbox_url)
     if (is.na(url)) url <- "https://researchbox.org/6018"
 
-    local_path_snip <- trimws(input$local_path %||% "")
+    local_path_snip <- if (is_local) trimws(input$local_path %||% "") else ""
     has_local_snip <- nzchar(local_path_snip) &&
       (file.exists(local_path_snip) || dir.exists(local_path_snip))
     # A Windows path pasted in as C:\Users\... would put \U into the string
@@ -357,11 +365,16 @@ server <- function(input, output, session) {
 
     max_fs   <- input$max_file_size %||% 100
     max_ds   <- input$max_download_size %||% 500
-    cache_dl <- isTRUE(input$cache_downloads)
-    local_arg <- if (has_local_snip) sprintf(', local_path = "%s"', local_path_snip) else ""
+    keys_snip <- api_keys_entered(input, "researchbox")
+    cache_dl <- isTRUE(input$cache_downloads) && length(keys_snip) == 0
+    local_arg <- if (has_local_snip) paste0(", local_path = ", deparse(local_path_snip)[[1]]) else ""
 
     size_args_code <- sprintf(
-      'list(max_file_size = %s, max_download_size = %s, cache = %s%s)',
+      'list(max_file_size = %s, max_download_size = %s, cache = %s)',
+      max_fs, max_ds, cache_dl
+    )
+    repo_args_code <- sprintf(
+      'list(check_ownership = FALSE, max_file_size = %s, max_download_size = %s, cache = %s%s)',
       max_fs, max_ds, cache_dl, local_arg
     )
 
@@ -374,6 +387,7 @@ server <- function(input, output, session) {
       '# run the checks and write the brief report (this app also adds\n',
       '# the folded list of files, which report() does not)\n',
       'args <- list(\n',
+      '  repo_check = ', repo_args_code, ',\n',
       '  code_check = ', size_args_code, ',\n',
       '  data_check = ', size_args_code, '\n',
       ')\n',

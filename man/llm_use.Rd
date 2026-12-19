@@ -15,6 +15,9 @@ the current option value (logical)
 \description{
 Mainly for use in optional LLM workflows in modules
 }
+\details{
+This is the global setting. Every module copies it in its argument \code{llm}, unless that argument is given: \code{module_run(paper, "power", llm = TRUE)} lets one module use the model while the global setting is off.
+}
 \examples{
 if (llm_use()) {
   print("We can use LLMs")

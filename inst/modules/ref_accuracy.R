@@ -19,7 +19,7 @@
 #' - **DOI**: URL wrappers, spaces, punctuation, the old double slash (`10.1037//`), and DOIs truncated or split by a PDF line-break hyphen when the intact DOI is recoverable. A cited DOI that the registry lists as an alias of the record's DOI is a note.
 #' - **Year**: up to `year_tolerance` years, or the year of the record's online, print or issue date. A year off by one more year is a note when it is near the year the DOI was created or the work accepted.
 #' - **Authors**: the record's first `max_authors` surnames must all be cited, its first author first. Surnames are compared on their letters (accents, spacing and case are ignored), allowing shortened compound surnames, particles, ASCII umlaut/Nordic transliterations (`ue`, `oe`, `ae`, `aa`), and corrupted replacement characters in the registry record. A list truncated with "et al." needs only the authors it cites, and given and family names swapped on one side are a note (as they are often metadata errors).
-#' - **Journal**: ISO 4 abbreviations and common contractions (`Jt.`, `Natl.`), acronyms, "&" for "and", British and American spellings, European stopwords, bilingual `=` titles, publisher journal codes, a missing subtitle, a 1-character tail or transposition typo in a long word of a multi-word name, and a conference's proceedings cited without "Proceedings of" or by its acronym ("AAAI"). No word may be skipped. A journal cited by another of its names is accepted when Wikidata gives that name for the journal or for its predecessor or successor (including aliases with a city or subtitle); other names may be flagged. Only journal articles are compared.
+#' - **Journal**: ISO 4 abbreviations and common contractions (`Jt.`, `Natl.`, `Compost`), acronyms, a journal code in capitals as the record's name (`QUAGEO`), "&" for "and", British and American spellings, European stopwords, bilingual `=` titles, publisher journal codes, a missing subtitle, a 1-character tail or transposition typo in a long word of a multi-word name, and a conference's proceedings cited without "Proceedings of" or by its acronym ("AAAI"). No word may be skipped. A journal cited by another of its names is accepted when Wikidata gives that name for the journal or for its predecessor or successor (including aliases with a city or subtitle); other names may be flagged. Only journal articles are compared.
 #' - **Title**: case, punctuation, Unicode forms, a missing subtitle, a translation in square brackets, corrupted replacement characters in the registry record, and British, Canadian and Australian spellings (folded to the American from VarCon's list of spelling variants). Any other difference, even of one word, is flagged.
 #' - **Preprints**: a cited preprint is not compared on its year, journal or title with its published version, which is a note. A reference cited in a journal whose work is found only as a preprint is flagged, unless its venue is a conference.
 #'
@@ -69,6 +69,7 @@
 #'   at about one a second, so FALSE is faster; the references it would have
 #'   been asked about are then counted as not checked (`search_failed`), not
 #'   as not found.
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a module output list. Its `table` has one row per reference, with
 #'   the cited (`.orig`) and record (`.match`) values and these columns:
@@ -93,6 +94,10 @@
 #'     note).
 #'   - `name_note`: an author's given and family names are swapped in the
 #'     citation or the record (a note).
+#'   - `record_note`: a difference that comes from the record and not from
+#'     the citation, so it is a note and not a flag: a publisher, repository
+#'     or university in place of the journal, or the title and year of a
+#'     software or data record.
 #'   - `preprint_only`: the reference is cited in a journal, but only a
 #'     preprint with its title was found (flagged).
 #'   - `published_doi`: the cited preprint has a published version with this
@@ -113,7 +118,8 @@
 #'   counted as flagged, as suggested or as not found, but in only one of them.
 ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
                          min_mismatches = 1, year_tolerance = 1,
-                         suggest_score = 70, semantic_scholar = TRUE) {
+                         suggest_score = 70, semantic_scholar = TRUE,
+                         llm = llm_use()) {
   if (!missing(min_mismatches))
     warning("`min_mismatches` is deprecated and will be removed: set to 2, it misses ",
             "citation errors in a title or in the authors.", call. = FALSE)
@@ -398,17 +404,24 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   # finds the right work, so this is a note, not an incoherence. A record from
   # a title search (it has a score) can show that the cited DOI is wrong; that
   # is the route for a cited DOI that is not valid as printed, such as a DOI
-  # written as a URL before add_bib_match() cleaned DOIs. bibr 12.x exports do
-  # not record how a record was found (writing one drops the score), so there
-  # a different DOI stays a mismatch.
+  # written as a URL before add_bib_match() cleaned DOIs. A paper in bibr 12.x
+  # form that metacheck wrote has lost its Crossref scores (they are not on
+  # the 0-1 scale of that form), so a record without a score may come from a
+  # title search. Such a paper is known by a record without a score for a
+  # reference that cites no DOI, which only a title search can have found:
+  # there a different DOI stays a mismatch.
   tbl_keys <- paste(table$paper_id, table$bib_id, sep = "\001")
   prov_known <- as.character(table$paper_id) %in% prov_paper_ids
   by_doi_evid <- ifelse(prov_known,
                         tbl_keys %in% doi_bib_keys | (table$doi_exists %in% TRUE),
                         is.na(table$score))
+  scores_lost <- unique(table$paper_id[
+    blank(table$doi.orig) & !blank(table$title.match) & is.na(table$score) &
+      is.na(table$doi_exists)])
+  scores_lost <- intersect(as.character(scores_lost), .bibr12_paper_ids(paper))
   looked_up_by_doi <- by_doi_evid &
     doi_valid_format(doi_clean(table$doi.orig)) %in% TRUE &
-    !table$paper_id %in% .bibr12_paper_ids(paper)
+    (prov_known | !as.character(table$paper_id) %in% scores_lost)
   table$doi_alias <- (doi_differs %in% TRUE) & looked_up_by_doi
   table$doi_mismatch <- doi_differs & !table$doi_alias
 
@@ -431,7 +444,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
           !grepl(paste0("\\b", ys, "\\b"), tx_clean, perl = TRUE)
       }, year_num, table$doi.orig, text_no_url, table$text, USE.NAMES = FALSE)
   )
-  year_diff <- abs(year_num - as.numeric(table$year.match))
+  year_diff <- abs(year_num - suppressWarnings(as.numeric(table$year.match)))
   table$year_mismatch <- !is.na(year_diff) & !year_from_doi & year_diff > year_tolerance
 
   # fold accented Latin letters to plain ASCII ("Gredebäck" and "Gredeback",
@@ -519,13 +532,24 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   # strip trailing footnote superscript markers ("Title<sup>1</sup>",
   # "Title<sup>*</sup>") without removing scientific/math superscripts such as
   # "R<sup>2</sup>" or "CO<sup>2</sup>" (even at the end of a title)
+  # the pages of an article at the end of the record's title ("...
+  # Responses to Stress; pp. 49\u201360"), as in records made when older
+  # volumes were put online
+  title_pages <- ";\\s*pp?\\.\\s*\\d+\\s*[\u2010-\u2015-]\\s*\\d+\\s*$"
   strip_footnote_sup <- \(x) {
+    x <- sub(title_pages, "", x, perl = TRUE)
     # non-digit footnote symbols (*, dagger, double dagger, section sign)
     x <- gsub("<sup>\\s*[*\u2020\u2021\u00a7,\\- ]+\\s*</sup>\\s*$", "",
               x, ignore.case = TRUE, perl = TRUE)
     # numeric footnote markers only after a >=4-letter word or closing punctuation/quote
-    gsub("(?<=\\p{L}{4}|[.\"'?!\u2019\u201d)])<sup>\\s*[0-9,\\- ]+\\s*</sup>\\s*$", "",
-         x, ignore.case = TRUE, perl = TRUE)
+    x <- gsub("(?<=\\p{L}{4}|[.\"'?!\u2019\u201d)])<sup>\\s*[0-9,\\- ]+\\s*</sup>\\s*$", "",
+              x, ignore.case = TRUE, perl = TRUE)
+    # the number of the title's footnote printed as a plain "1" at the end of
+    # the record's title ("... Arthropods in Soybeans 1", "...Soybeans1"),
+    # but not a title that counts ("Part 1", "Study 1")
+    counted <- grepl("(?i)\\b(part|study|experiment|volume|phase|type|version|chapter|book|number|no)\\.?\\s?1\\s*$",
+                     x, perl = TRUE)
+    ifelse(counted, x, sub("(?<=\\p{Ll}{4})\\s?1\\s*$", "", x, perl = TRUE))
   }
 
   # fold isolated Greek letters (and micro sign) to their English names for
@@ -707,7 +731,10 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     mgmt = "management", mfg = "manufacturing", assn = "association",
     govt = "government", jrnl = "journal", hlth = "health",
     bldg = "building", cntrl = "control", ctrl = "control",
-    envt = "environment", cnty = "county", hsp = "hospital"
+    envt = "environment", cnty = "county", hsp = "hospital",
+    # the National Library of Medicine's "J Food Compost Anal", "Jpn J Appl
+    # Phys" and "Dtsch Arztebl"
+    compost = "composition", jpn = "japan", dtsch = "deutsch"
   )
   is_iso4_contraction <- \(s, l) {
     if (is.na(s) || is.na(l)) return(FALSE)
@@ -843,7 +870,27 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     }
     TRUE
   }
+  # a journal code in capitals as the record's name, made of the first
+  # letters of every main word of the cited name in turn ("QUAGEO" for
+  # "Quaestiones Geographicae")
+  prefix_code_match <- \(cited, record) {
+    if (is.na(cited) || is.na(record)) return(FALSE)
+    rc <- trimws(record)
+    if (!grepl("^[A-Z]{4,8}$", rc)) return(FALSE)
+    toks <- as.character(journal_tokens(cited))
+    if (length(toks) < 2L) return(FALSE)
+    fits <- \(code, toks) {
+      if (!length(toks)) return(!nzchar(code))
+      for (k in seq_len(min(nchar(code), nchar(toks[1])))) {
+        if (!startsWith(toks[1], substr(code, 1L, k))) break
+        if (fits(substring(code, k + 1L), toks[-1])) return(TRUE)
+      }
+      FALSE
+    }
+    fits(tolower(rc), toks)
+  }
   journal_coherent <- \(cited, record, text) {
+    if (prefix_code_match(cited, record)) return(TRUE)
     # bilingual parallel journal titles in PubMed/Medline ("Local Name = English Name")
     if (grepl("\\s*=\\s*", cited)) {
       parts <- trimws(strsplit(cited, "\\s*=\\s*", perl = TRUE)[[1]])
@@ -1571,6 +1618,20 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       }
     }, error = \(e) return(NA))
   })
+  # an entry of the record that is no person ("Members*", for the members of
+  # a study group listed after the authors) is not looked for in the reference
+  last_names <- lapply(last_names, \(l) {
+    no_person <- !is.na(l) & grepl("^\\W*members\\W*$", l, ignore.case = TRUE, perl = TRUE)
+    if (!any(no_person)) return(l)
+    structure(l[!no_person], given = attr(l, "given")[!no_person])
+  })
+  # initials that a record has in front of the surname, without a space
+  # ("Y.L.Wang"), are not part of the surname
+  last_names <- lapply(last_names, \(l) {
+    if (!is.character(l)) return(l)
+    structure(sub("^(?:\\p{Lu}\\.)+(?=\\p{Lu}\\p{Ll}{2})", "", l, perl = TRUE),
+              given = attr(l, "given"))
+  })
 
   # The cited authors are read one person at a time ("Family, Given; ..."),
   # and a record surname must equal one cited surname. Surnames are compared
@@ -1611,8 +1672,9 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     if (sum(nchar(pl)) < 4L) return(NA_character_)
     paste0("^", paste(pl, collapse = "[a-z]{1,2}"), "$")
   }
-  # strip trailing generational suffixes ("Galetti Jr." -> "Galetti")
-  strip_gen_suffix <- \(x) sub("\\s+(?:jr|sr|ii|iii|iv)\\.?$", "", trimws(x),
+  # strip trailing generational suffixes ("Galetti Jr." -> "Galetti", and
+  # a record's "Garland, Jr.," -> "Garland")
+  strip_gen_suffix <- \(x) sub(",?\\s+(?:jr|sr|ii|iii|iv)\\.?,?$", "", trimws(x),
                                ignore.case = TRUE, perl = TRUE)
   # the last part of a surname, after a space, a hyphen or an elided
   # particle: "O'Connell" read from the PDF as "Connell", "Purdie-Vaughns"
@@ -1672,6 +1734,11 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       ))
     } else character(0)
     g <- if (is.na(g)) "" else letters_only(g)
+    # a record that gives a person as one name without a comma, the surname
+    # first ("Caillaud Matthieu", as DataCite has it for "Caillaud, M.")
+    rec_words <- letters_only(strsplit(x_clean, "[[:space:]\u00a0]+")[[1]])
+    rec_words <- rec_words[nzchar(rec_words)]
+    family_first <- !nzchar(g) && length(rec_words) == 2L
     corrupt_pat <- corrupt_surname_pat(x_clean)
     corrupt_hit <- if (!is.na(corrupt_pat)) {
       grepl(corrupt_pat, cs$name, perl = TRUE) | grepl(corrupt_pat, cs$last, perl = TRUE)
@@ -1682,6 +1749,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       (record_one_word & !cs$given_first & ((cs$last %in% fulls) | (cs$last_u %in% fulls))) |
       (cs$given_first & vapply(cs$ends, \(e) any(fulls %in% e), logical(1))) |
       corrupt_hit |
+      (family_first & cs$one_word & cs$name == rec_words[1] & nzchar(cs$given) &
+         substr(cs$given, 1, 1) == substr(rec_words[2], 1, 1)) |
       (swapped & nzchar(g) & nzchar(full) & cs$name == g & nzchar(cs$given) &
          substr(cs$given, 1, 1) == substr(full, 1, 1))
   }
@@ -1715,7 +1784,17 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     w <- strsplit(o, "[[:space:]\u00a0,;&]+")[[1]]
     w[nzchar(letters_only(w))]
   }
-  bibr <- table$paper_id %in% .bibr12_paper_ids(paper)
+  # the author list is taken as printed only where a bibr 12.x paper does
+  # not give it one person at a time: a list with ";" between people
+  # ("Eagly, Alice H; Wood, Wendy"), or one "Family, Given", is read person
+  # by person like any other
+  per_person <- vapply(table$authors.orig, \(o) {
+    o <- paste(o[!is.na(o)], collapse = "; ")
+    grepl(";", o, fixed = TRUE) ||
+      (lengths(regmatches(o, gregexpr(",", o, fixed = TRUE))) <= 1 &&
+         !grepl("&|\\band\\b", o, perl = TRUE))
+  }, logical(1), USE.NAMES = FALSE)
+  bibr <- table$paper_id %in% .bibr12_paper_ids(paper) & !per_person
   # A list truncated with "et al." (or "and others", as BibTeX gives it) or
   # shortened with an ellipsis ("\u2026", "...", ". . .", as APA/Wiley do for
   # long lists) is a citation style. The PDF reader may drop "et al." or the
@@ -1997,6 +2076,59 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   table$container_mismatch[provided_pub] <- FALSE
   table$title_mismatch[provided_pub] <- FALSE
   table$year_note[provided_pub] <- NA_character_
+  # Differences that come from the record, where the record alone shows it,
+  # are a note and not a flag (`record_note`).
+  table$record_note <- NA_character_
+  add_note <- \(rows, txt) {
+    table$record_note[rows] <<- ifelse(is.na(table$record_note[rows]), txt,
+                                       paste(table$record_note[rows], txt))
+  }
+  # The record of software or data has the repository's name for the deposit
+  # as its title ("willemsleegers/tidystats: tidystats 0.5") and the year of
+  # the first or the latest version, where the reference gives the version
+  # used. Such records are known by their type, or by the DOI of CRAN, Zenodo,
+  # figshare, Dryad or the OSF; a Zenodo, figshare or OSF record may also be a
+  # report or preprint, so there the title is left out only when it has the
+  # form of a repository name.
+  rec_doi <- tolower(dplyr::coalesce(table$doi.match, ""))
+  deposit <- grepl("^10\\.(32614|5281|6084|5061|17605)/", rec_doi)
+  soft_type <- table$bib_type.match %in% c("software", "dataset")
+  cran <- startsWith(rec_doi, "10.32614/")
+  repo_title <- deposit & grepl("^[[:alnum:]_.-]+/[[:alnum:]_.-]+(:|\\s|$)",
+                                dplyr::coalesce(table$title.match, ""))
+  soft_year <- (soft_type | deposit) & (table$year_mismatch %in% TRUE)
+  soft_title <- (soft_type | cran | repo_title) & (table$title_mismatch %in% TRUE)
+  add_note(which(soft_year | soft_title),
+           "The record is of software or data: its title can be the name of the deposit and its year that of another version, so these were not compared.")
+  table$year_mismatch[soft_year] <- FALSE
+  table$title_mismatch[soft_title] <- FALSE
+  # A record whose title ends in the article's pages was made when older
+  # volumes were put online, and has the year of that work ("2010" for an
+  # article of 1996).
+  later_copy <- (table$year_mismatch %in% TRUE) &
+    grepl(title_pages, dplyr::coalesce(table$title.match, ""), perl = TRUE) &
+    (suppressWarnings(as.numeric(table$year.match)) >
+       suppressWarnings(as.numeric(table$year.orig))) %in% TRUE
+  add_note(which(later_copy),
+           "The record's title ends in the article's pages, as in records made when older volumes were put online, which have the year of that work; the year was not compared.")
+  table$year_mismatch[later_copy] <- FALSE
+  # A record that names a publisher, a repository or a university where the
+  # journal belongs (a DataCite record of a repository copy, or a fault in
+  # the registry) says nothing about the cited journal.
+  rec_cont <- dplyr::coalesce(table$container.match, "")
+  no_journal <- (table$container_mismatch %in% TRUE) &
+    grepl(paste0(
+      "(?i)\\buniversit|\\bresearch collection\\b|\\brepositor(y|ies)\\b|",
+      "\\b(zenodo|figshare|dryad|dataverse|osf|open science framework)\\b|^cran\\b|",
+      "^(springer|elsevier|wiley|sage|routledge|taylor (&|and) francis|eth zurich)",
+      "( (nature|bv|ltd|inc|verlag|publications|publishing))*$|",
+      "\\b(publishers?|verlag)$| press$"), rec_cont, perl = TRUE) &
+    !grepl("(?i)\\b(journal|review|bulletin|proceedings|annals|quarterly|transactions|letters|archives)\\b",
+           rec_cont, perl = TRUE)
+  add_note(which(no_journal), sprintf(
+    "The record names \"%s\" where the journal belongs, which is a publisher, repository or university, so the journal was not compared.",
+    rec_cont[no_journal]))
+  table$container_mismatch[no_journal] <- FALSE
   strong <- (table$doi_mismatch %in% TRUE) |
             (table$year_mismatch %in% TRUE) |
             (table$container_mismatch %in% TRUE)
@@ -2527,7 +2659,11 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       early <- pub_of_preprint | rec$source == "semanticscholar"
       ymis <- !is.na(ydiff) & ydiff > year_tolerance &
         !(cited_preprint[i] & !rec_preprint) &
-        !(early & later > 0 & later <= year_tolerance + 1)
+        !(early & later > 0 & later <= year_tolerance + 1) &
+        # a record made when older volumes were put online (its title ends
+        # in the article's pages) has the year of that work
+        !(grepl(title_pages, dplyr::coalesce(rec$title, ""), perl = TRUE) &
+            (later < 0) %in% TRUE)
       ychk <- which(ymis & rec$source == "crossref")
       if (length(ychk)) {
         src <- year_source(rec$doi[ychk], as.integer(table$year.orig[i[ychk]]), rec$year[ychk])
@@ -2816,6 +2952,19 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
 
   guidance <- "Check each possible citation error against the original source before changing the reference. A difference may come from a citation mistake, an error in reading the PDF, an error in the registry's record, a search that found another work, or an AI-generated reference."
 
+  # References of a paper that was not read from a publisher's XML file are
+  # flagged in error more often, because reading a PDF adds faults of its own:
+  # on publisher XML 68 of 95 checked flags were real errors, on PDFs 18 of 50
+  # and 10 of 28 (pull request #693). The report says so.
+  from_xml <- vapply(paper_list, \(p) {
+    isTRUE(as.character(p$info[["input_format"]])[1] %in% c("jats", "xml"))
+  }, logical(1))
+  xml_ids <- vapply(paper_list[from_xml], \(p) as.character(p$paper_id %||% NA_character_), character(1))
+  flagged_not_xml <- any(table$incoherent %in% TRUE & !as.character(table$paper_id) %in% xml_ids)
+  if (flagged_not_xml) guidance <- paste(
+    guidance,
+    "These references were read from a PDF or a Word file, not from the publisher's XML file. When we checked such flags by hand, about one in three was a real citation error, against about three in four for papers read from publisher XML.")
+
   if (n_inc + n_inc_nodoi == 0) guidance <- ""
 
   # report ----
@@ -2930,10 +3079,16 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
         return(sprintf("%s<br>The cited DOI %s; the DOI shown is that of the work found by the cited title in %s.",
                        correction("DOI", r$doi.orig, r$doi.match, words = FALSE), gone,
                        source_name(r$record_source)))
+      # a SICI DOI with one colon where two belong ("18:4<375:AID-SIM20>"
+      # for "18:4<375::AID-SIM20>"), as some publisher files print it
+      sici <- grepl("(SICI)", r$doi.orig, fixed = TRUE) &&
+        grepl("<[^<>:]+:[^<>:]", r$doi.orig, perl = TRUE)
       return(sprintf(
-        "<b>DOI:</b> the cited DOI %s %s%s", strike(r$doi.orig), gone,
+        "<b>DOI:</b> the cited DOI %s %s%s%s", strike(r$doi.orig), gone,
         if (!is.na(r$record_source))
           sprintf("; the work found by the cited title in %s is shown", source_name(r$record_source))
+        else "",
+        if (sici) ". A DOI of this kind has two colons after the page number (\"&lt;375::AID\"); the cited DOI has one, so a colon may be missing"
         else ""))
     }
     parts <- c(
@@ -3064,7 +3219,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
 
   ## preprints with a published version, years of another date, swapped names ----
   note_rows <- which(!is.na(table$published_doi) | !is.na(table$year_note) |
-                       !is.na(table$name_note))
+                       !is.na(table$name_note) |
+                       (!is.na(table$record_note) & !table$incoherent))
   notes_report <- NULL
   if (length(note_rows)) {
     r <- table[note_rows, ]
@@ -3072,7 +3228,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     notes <- vapply(seq_len(nrow(r)), \(j) paste(c(
       if (!is.na(r$published_doi[j])) "Cites a preprint; a published version was found.",
       if (!is.na(r$year_note[j])) paste0("Year: ", esc(r$year_note[j]), "."),
-      if (!is.na(r$name_note[j])) paste0("Authors: ", esc(r$name_note[j]), ".")),
+      if (!is.na(r$name_note[j])) paste0("Authors: ", esc(r$name_note[j]), "."),
+      if (!is.na(r$record_note[j])) paste0("Record: ", esc(r$record_note[j]))),
       collapse = "<br>"), "")
     out <- data.frame(
       Reference = esc(ref_text(r)),

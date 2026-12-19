@@ -102,6 +102,8 @@ test_that(".rbox_info from the API", {
   expect_equal(info$RB_authors, "Joyce He, Stéphane Côté")
   expect_match(info$RB_abstract, "Are individuals adept at perceiving other")
   expect_equal(info$RB_title, "Empathic Accuracy and Self Views on Adju")
+  # the title is in `title` too, as in the other *_info() functions (A1-19b)
+  expect_equal(info$title, "Empathic Accuracy and Self Views on Adju")
   expect_equal(info$RB_status, "public")
   expect_equal(info$RB_paper_doi, "10.1177/09567976231185127")
   expect_equal(info$RB_zenodo_doi, "10.5281/zenodo.15038649")
@@ -182,6 +184,37 @@ test_that("rbox_info cache", {
   expect_equal(again$rb_url, "researchbox.org/801")
   expect_equal(again$RB_title, first$RB_title)
 }, "mock")
+
+test_that("the title is in `title`, and the old title column is kept (A1-19b)", {
+  local_mocked_bindings(online = function(...) TRUE)
+  withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
+  # a record as it was stored before `title` existed: the old column only
+  stored <- function(url_col, old) {
+    function(u, ...) stats::setNames(data.frame(u, paste("Title of", u)), c(url_col, old))
+  }
+  local_mocked_bindings(
+    rbox_token = function(...) "",
+    .aspredicted_warn_if_no_key = function() NULL,
+    .rbox_info = stored("rb_url", "RB_title"),
+    .aspredicted_info = stored("ap_url", "AP_title"),
+    .fsd_info = stored("fsd_url", "FSD_title"))
+  links <- list(rbox_info = c("https://researchbox.org/801", "RB_title"),
+                aspredicted_info = c("https://aspredicted.org/ve2qn.pdf", "AP_title"),
+                fsd_info = c("https://services.fsd.tuni.fi/catalogue/FSD2653", "FSD_title"))
+  for (f in names(links)) {
+    u <- links[[f]][[1]]; old <- links[[f]][[2]]
+    info <- suppressMessages(get(f)(u))
+    expect_equal(info$title, paste("Title of", u), label = f)
+    expect_equal(info[[old]], info$title, label = f)
+    # a table that already has a column `title` keeps it; the record's title
+    # gets the function's suffix, as any other column both have
+    info <- suppressMessages(get(f)(data.frame(href = u, title = "the paper's own")))
+    expect_equal(info$title, "the paper's own", label = f)
+    expect_equal(info[[setdiff(grep("title.", names(info), fixed = TRUE, value = TRUE), old)]],
+                 paste("Title of", u), label = f)
+    expect_equal(info[[old]], paste("Title of", u), label = f)
+  }
+})
 
 test_that("rbox_files", {
   withr::local_options(metacheck.researchbox.token = "test-token",

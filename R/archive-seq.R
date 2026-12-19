@@ -118,7 +118,9 @@ seq_archive_links <- function(paper, max_n = 25) {
     return(list(text = NULL,
                 unreachable = is.na(status) || status %in% c(408L, 429L) || status >= 500L))
   }
-  list(text = httr2::resp_body_string(r), unreachable = FALSE)
+  # an answer without a body ("Can't retrieve empty body") is an answer
+  # without the record
+  list(text = tryCatch(httr2::resp_body_string(r), error = \(e) NULL), unreachable = FALSE)
 }
 
 # A text answer from an archive (NULL when it fails)
@@ -155,6 +157,10 @@ seq_archive_links <- function(paper, max_n = 25) {
   as.character(out)
 }
 
+# The first value, or NULL when there is none. `x[1]` of an empty vector is
+# NA, not NULL, so `x[1] %||% other` never reached `other`.
+.seq_first <- function(x) if (length(x)) x[[1]] else NULL
+
 # One GEO series -> one row
 .seq_geo_info <- function(url) {
   acc <- .seq_acc_of(url)
@@ -172,12 +178,18 @@ seq_archive_links <- function(paper, max_n = 25) {
   }
   # "Manish,V,Bais" -> "Manish Bais"
   people <- unique(c(tag("Series_contributor"), tag("Series_contact_name")))
-  people <- vapply(strsplit(people, ","), \(p) paste(p[nzchar(p)][c(1, length(p[nzchar(p)]))], collapse = " "), "")
-  obj$title <- tag("Series_title")[1] %||% NA_character_
+  # a name of one word (a consortium) is written once
+  people <- vapply(strsplit(people, ","), \(p) {
+    p <- p[nzchar(p)]
+    paste(unique(p[c(1, length(p))]), collapse = " ")
+  }, "")
+  obj$title <- .seq_first(tag("Series_title")) %||% NA_character_
   obj$creators <- if (length(people)) paste(unique(people), collapse = "; ") else NA_character_
-  obj$organisation <- paste(tag("Series_contact_institute"), collapse = "; ")
-  obj$publication_date <- .seq_date(tag("Series_submission_date")[1] %||% NA)
-  obj$description <- substr(paste(tag("Series_summary"), collapse = " "), 1, 2000)
+  institutes <- tag("Series_contact_institute")
+  obj$organisation <- if (length(institutes)) paste(institutes, collapse = "; ") else NA_character_
+  obj$publication_date <- .seq_date(.seq_first(tag("Series_submission_date")) %||% NA)
+  summary <- tag("Series_summary")
+  obj$description <- if (length(summary)) substr(paste(summary, collapse = " "), 1, 2000) else NA_character_
   dois <- .seq_pubmed_dois(tag("Series_pubmed_id"))
   if (length(dois)) obj$related <- paste(paste0("IsSupplementTo:", dois), collapse = " | ")
   obj
@@ -240,11 +252,12 @@ seq_archive_links <- function(paper, max_n = 25) {
   authors <- unlist(lapply(flat[type_of == "author"], \(s) val(s$attributes, "Name")))
   orgs <- unlist(lapply(flat[type_of %in% c("organization", "organisation")], \(s) val(s$attributes, "Name")))
   pubs <- flat[type_of == "publication"]
-  obj$title <- val(sec$attributes, "Title")[1] %||% val(j$attributes, "Title")[1] %||% NA_character_
-  obj$description <- substr(val(sec$attributes, "Description")[1] %||% NA_character_, 1, 2000)
+  obj$title <- .seq_first(val(sec$attributes, "Title")) %||%
+    .seq_first(val(j$attributes, "Title")) %||% NA_character_
+  obj$description <- substr(.seq_first(val(sec$attributes, "Description")) %||% NA_character_, 1, 2000)
   obj$creators <- if (length(authors)) paste(unique(authors), collapse = "; ") else NA_character_
   obj$organisation <- if (length(orgs)) paste(unique(orgs), collapse = "; ") else NA_character_
-  obj$publication_date <- .seq_date(val(j$attributes, "ReleaseDate")[1] %||% NA)
+  obj$publication_date <- .seq_date(.seq_first(val(j$attributes, "ReleaseDate")) %||% NA)
   dois <- unlist(lapply(pubs, \(s) tolower(val(s$attributes, "DOI"))))
   dois <- c(dois, .seq_pubmed_dois(unlist(lapply(pubs, \(s) val(s$attributes, "PubMed ID")))))
   dois <- unique(dois[!is.na(dois) & nzchar(dois)])
@@ -353,30 +366,43 @@ seq_archive_size <- function(info) {
   if (!is.data.frame(info) || !nrow(info)) return(none)
   rows <- lapply(seq_len(nrow(info)), function(i) {
     u <- info$seq_url[[i]]; acc <- info$accession[[i]]; type <- info$repo_type[[i]] %||% NA_character_
-    out <- data.frame(seq_url = u, units = NA_integer_, unit = NA_character_, bytes = NA_real_)
-    if (type %in% "ena") {
-      study <- if ("study" %in% names(info) && !is.na(info$study[[i]])) info$study[[i]] else acc
-      t <- .seq_get(paste0("https://www.ebi.ac.uk/ena/portal/api/filereport?accession=", study,
-                           "&result=read_run&fields=run_accession,fastq_bytes,submitted_bytes&format=tsv"))
-      tab <- tryCatch(utils::read.delim(text = t %||% "", colClasses = "character"), error = \(e) NULL)
-      if (is.data.frame(tab)) {
-        b <- ifelse(nzchar(tab$fastq_bytes %||% ""), tab$fastq_bytes, tab$submitted_bytes %||% "")
-        out$units <- nrow(tab); out$unit <- "runs"
-        out$bytes <- sum(vapply(strsplit(b, ";"), \(x) sum(suppressWarnings(as.numeric(x)), na.rm = TRUE), 1))
+    unknown <- data.frame(seq_url = u, units = NA_integer_, unit = NA_character_, bytes = NA_real_)
+    # an answer that cannot be read gives NA for its record; the other
+    # records keep their sizes
+    tryCatch({
+      out <- unknown
+      if (type %in% "ena") {
+        study <- if ("study" %in% names(info) && !is.na(info$study[[i]])) info$study[[i]] else acc
+        t <- .seq_get(paste0("https://www.ebi.ac.uk/ena/portal/api/filereport?accession=", study,
+                             "&result=read_run&fields=run_accession,fastq_bytes,submitted_bytes&format=tsv"))
+        tab <- tryCatch(utils::read.delim(text = t %||% "", colClasses = "character"), error = \(e) NULL)
+        # a file report, also one without runs (its header alone): 0 runs
+        if (is.data.frame(tab) && "run_accession" %in% names(tab)) {
+          none_given <- rep("", nrow(tab))
+          fastq <- as.character(tab$fastq_bytes %||% none_given)
+          submitted <- as.character(tab$submitted_bytes %||% none_given)
+          # (not ifelse(), which gives a logical for no rows)
+          b <- fastq
+          b[!nzchar(b)] <- submitted[!nzchar(b)]
+          out$units <- nrow(tab); out$unit <- "runs"
+          out$bytes <- sum(vapply(strsplit(b, ";"), \(x) sum(suppressWarnings(as.numeric(x)), na.rm = TRUE), 1))
+        }
+      } else if (type %in% "geo") {
+        t <- .seq_get(paste0("https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=", acc, "&targ=self&form=text&view=brief"))
+        if (!is.null(t)) {
+          # gregexpr() gives -1 when nothing matches, which is no sample
+          found <- gregexpr("(?m)^!Series_sample_id", t, perl = TRUE)[[1]]
+          out$units <- sum(found > 0)
+          out$unit <- "samples"
+          out$bytes <- .seq_geo_suppl_bytes(acc)
+        }
+      } else if (type %in% "arrayexpress") {
+        j <- tryCatch(jsonlite::fromJSON(.seq_get(paste0("https://www.ebi.ac.uk/biostudies/api/v1/studies/", acc,
+                                                         "/info")) %||% ""), error = \(e) NULL)
+        if (!is.null(j$files)) { out$units <- as.integer(j$files); out$unit <- "files" }
       }
-    } else if (type %in% "geo") {
-      t <- .seq_get(paste0("https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=", acc, "&targ=self&form=text&view=brief"))
-      if (!is.null(t)) {
-        out$units <- length(gregexpr("(?m)^!Series_sample_id", t, perl = TRUE)[[1]])
-        out$unit <- "samples"
-        out$bytes <- .seq_geo_suppl_bytes(acc)
-      }
-    } else if (type %in% "arrayexpress") {
-      j <- tryCatch(jsonlite::fromJSON(.seq_get(paste0("https://www.ebi.ac.uk/biostudies/api/v1/studies/", acc,
-                                                       "/info")) %||% ""), error = \(e) NULL)
-      if (!is.null(j$files)) { out$units <- as.integer(j$files); out$unit <- "files" }
-    }
-    out
+      out
+    }, error = \(e) unknown)
   })
   dplyr::bind_rows(rows)
 }

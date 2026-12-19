@@ -178,7 +178,7 @@
 # signs in the results of other modules
 .ds_col_id <- r"---(^(participant|subject|subj|ppt|pp|pid|prolific|worker|response|respondent|user)_?(id|nr|no|num|number|code)?$|^(id|sub|ppn|responseid|workerid|prolific_pid)$)---"
 .ds_col_sim <- r"---(^(iter|iteration|rep|replication|seed|nsim|n_sim|sim|bias|rmse|mse|coverage|true_\w+|power|type_?1|alpha)(_|\d|$))---"
-.ds_file_material <- r"---(\.(qsf|psyexp|psydat|osexp|iqx|jasp|ebs\d?|es\d?)$|jspsych|consent|debrief|questionnaire|survey|stimul|instruction|ethic|irb|information[ _-]?sheet|recruit)---"
+.ds_file_material <- r"---(\.(qsf|lss|psyexp|psydat|osexp|iqx|jasp|ebs\d?|es\d?)$|jspsych|consent|debrief|questionnaire|survey|stimul|instruction|ethic|irb|information[ _-]?sheet|recruit)---"
 .ds_file_sim <- r"---(simulat|\bsim[_-]|_sim\b|monte)---"
 .ds_prereg_people <- r"---(participant|recruit|prolific|mturk|respondent|sample\s+of|students|patients|children|adults)---"
 .ds_human_concepts <- c("age", "gender", "race", "reaction_time", "likert", "accuracy")
@@ -268,8 +268,11 @@
     out$sim_cols <- .ds_count(.ds_has(.ds_col_sim, cname), cols$paper_id, ids)
   }
   pre <- .ds_module_table(prev, "prereg_check", "table", ids)
+  # only what prereg_check counts as a preregistration: not an Open-Ended
+  # Registration the article does not call one (#324)
+  if (!is.null(pre) && "counted" %in% names(pre)) pre <- pre[pre$counted %in% TRUE, , drop = FALSE]
   if (!is.null(pre)) {
-    keep <- setdiff(names(pre), c("link", "id", "ia_url", "paper_id"))
+    keep <- setdiff(names(pre), c("link", "id", "ia_url", "paper_id", "via_project", "counted"))
     txt <- vapply(seq_len(nrow(pre)), \(r) {
       v <- unlist(lapply(pre[r, keep, drop = FALSE], \(x) as.character(unlist(x))))
       paste(v[!is.na(v) & nzchar(v)], collapse = " ")
@@ -383,7 +386,10 @@
   f$n_chars <- cnt(nchar(txt))
 
   # title and abstract, and the headings
-  abstract <- vapply(ids, \(i) paste(txt[pid == i & is_abstract], collapse = " "), character(1))
+  # each paper's sentences, found once: comparing every sentence with every
+  # paper took 47 seconds for 4,000 papers
+  by_paper <- split(seq_along(pid), factor(pid, levels = ids))
+  abstract <- vapply(by_paper, \(r) paste(txt[r[is_abstract[r]]], collapse = " "), character(1))
   # recycle0: an empty paper list has no ids, and paste() would still give
   # one " . ", so the table of signs could not be made
   ta <- paste(title, ".", abstract, recycle0 = TRUE)
@@ -391,7 +397,7 @@
   f$comment_title <- as.integer(.ds_has(.ds_comment_title, title))
   f$existing_ta <- as.integer(.ds_has(.ds_existing, ta))
   f$named_ta <- as.integer(.ds_has(.ds_named, ta, ignore.case = FALSE))
-  heads <- lapply(ids, \(i) { h <- unique(header[pid == i]); h[nzchar(h)] })
+  heads <- lapply(unname(by_paper), \(r) { h <- unique(header[r]); h[nzchar(h)] })
   f$head_participants <- vapply(heads, \(h) sum(.ds_has(.ds_head_participants, h)), integer(1))
   f$head_method <- vapply(heads, \(h) sum(.ds_has(.ds_head_method, h)), integer(1))
   f$named_head <- vapply(heads, \(h) sum(.ds_has(.ds_named, h, ignore.case = FALSE)), integer(1))

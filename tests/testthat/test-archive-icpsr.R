@@ -13,6 +13,20 @@ test_that("icpsr_links finds openICPSR and ICPSR deposits in their forms (#660)"
   expect_equal(nrow(icpsr_links(test_paper(text = "No ICPSR link."))), 0)
 })
 
+test_that(".icpsr_doi_of gives each link its own DOI", {
+  # a link with "10.3886/" that is not a study's DOI moved the DOIs of the
+  # other links one place, and alone it stopped with "replacement has length
+  # zero"
+  links <- c("https://doi.org/10.3886/W4",
+             "https://doi.org/10.3886/E195681V1",
+             "https://doi.org/10.3886/ICPSR36138.v1",
+             NA)
+  expect_no_warning(dois <- .icpsr_doi_of(links))
+  expect_equal(dois, c(NA, "10.3886/E195681V1", "10.3886/ICPSR36138.v1", NA))
+  expect_equal(.icpsr_doi_of(links[1]), NA_character_)
+  expect_equal(.icpsr_doi_of(character(0)), character(0))
+})
+
 test_that("an ICPSR study is others' unless its investigators include a paper author (#660)", {
   pf <- list(title = "Purpose in life as a predictor of mortality", doi = "10.1177/0956797614531799",
              family = c("Hill", "Turiano"), full = c("Patrick Hill", "Nicholas Turiano"), orcids = character(0),

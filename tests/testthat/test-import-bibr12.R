@@ -232,49 +232,75 @@ test_that("a bibr export from a later 12.x reads, with what it adds", {
   expect_equal(paper$extraction$fields$data_availability$state, "extracted")
 })
 
-test_that("files without a schema_version read in the older format", {
-  paper <- read(demofile("json"))
+test_that("a file in metacheck's older form is brought to the 12.x form", {
+  # the demo paper as it was stored before (bibr 10.0, made from Grobid's
+  # output), and the same paper made anew from that output
+  old <- test_path("fixtures", "formats", "bibr10_to_err_is_human.json")
+  paper <- read(old)
+  new <- .grobid_to_bibr(demofile("xml"))
   expect_true(paper_validate(paper))
-  for (path in c(demofile("json"),
-                 system.file("demos", "golden_bibr_10_2.json",
-                             package = "metacheck"))) {
-    paper <- read(path)
-    expect_false(.is_bibr12(paper))
-    expect_null(paper$extraction)
-    expect_false(is.na(paper$info$title))
+  expect_true(.is_bibr12(paper))
+  expect_equal(paper$extraction$producer$name, "grobid")
+  expect_equal(paper$extraction$warnings[[1]]$code, "METACHECK_FROM_OLDER_FORM")
+  expect_equal(paper$info$title, new$info$title)
+  expect_setequal(names(paper), names(new))
+  for (tbl in names(new)) {
+    if (is.data.frame(new[[tbl]])) expect_setequal(names(paper[[tbl]]), names(new[[tbl]]))
   }
+  # numbered from 1, and a citation names the row it cites in target_id
+  expect_equal(paper$section, new$section)
+  expect_equal(paper$bib$bib_id, 1:5)
+  cols <- c("xref_id", "target_id", "xref_type", "contents", "text_id")
+  expect_equal(paper$xref[cols], new$xref[cols])
+  # captions and footnotes: text without a section that the tables point at
+  expect_equal(paper$figure$label, new$figure$label)
+  expect_true(all(is.na(paper$text$section_id[paper$text$text_id %in%
+    c(paper$figure$text_id, paper$table$text_id, paper$footnote$text_id)])))
+  expect_equal(nrow(paper$footnote), 1)
+  # the Crossref matches that were stored
+  expect_equal(paper$bib_match$bib_id, 2:4)
+  expect_equal(paper$bib_match$service, rep("crossref", 3))
+
+  # another older layout (here: sentences without ids) is not read
+  other <- withr::local_tempfile(fileext = ".json")
+  jsonlite::write_json(
+    list(paper_id = "other", info = list(title = "T"),
+         text = data.frame(text = "A sentence.", section = "intro")),
+    other, auto_unbox = TRUE)
+  expect_error(.read_bibr(other),
+               "older form of bibr output that metacheck no longer reads")
 
   # a folder can hold both
   dir <- withr::local_tempdir()
-  file.copy(demofile("json"), file.path(dir, "demo.json"))
+  file.copy(old, file.path(dir, "demo.json"))
   file.copy(bibr12("platform_12_1"), file.path(dir, "platform.json"))
   papers <- read(dir)
   expect_length(papers, 2)
-  expect_equal(unname(vapply(papers, .is_bibr12, logical(1))), c(FALSE, TRUE))
+  expect_equal(unname(vapply(papers, .is_bibr12, logical(1))), c(TRUE, TRUE))
 })
 
-test_that("only bibr schema 12.x is read from files with a schema_version", {
+test_that("only bibr schema 12.x and 13.x are read from files with a schema_version", {
   json <- jsonlite::read_json(bibr12("probe_html"))
   path <- file.path(withr::local_tempdir(), "v11.json")
 
   json$schema_version <- "11.0"
   jsonlite::write_json(json, path, auto_unbox = TRUE, null = "null")
   expect_error(.read_bibr(path), paste(
-    "schema 11.0 is not supported.*reads schema 12.x.*\\(v11\\.json\\)\\.",
-    "Extract the paper again with a bibr version that writes schema 12\\.x\\.$"
+    "schema 11.0 is not supported.*reads schema 12.x and 13.x.*\\(v11\\.json\\)\\.",
+    "Extract the paper again with a bibr version that writes schema 12\\.x or 13\\.x\\.$"
   ))
 
-  json$schema_version <- "13.0"
+  json$schema_version <- "14.0"
   jsonlite::write_json(json, path, auto_unbox = TRUE, null = "null")
   expect_error(.read_bibr(path),
-               "schema 13.0 is not supported.*Update metacheck, or extract")
+               "schema 14.0 is not supported.*Update metacheck, or extract")
 
   # read() warns with the reason and skips the file
   expect_warning(papers <- read(path),
-                 "Could not read v11.json: bibr export schema 13.0")
+                 "Could not read v11.json: bibr export schema 14.0")
   expect_length(papers, 0)
   file.copy(bibr12("platform_12_1"), dirname(path))
-  expect_warning(paper <- read(dirname(path)), "schema 13.0 is not supported")
+  expect_warning(paper <- read(dirname(path)), "schema 14.0 is not supported")
   expect_equal(paper$info$schema_version, "12.1")
 })
 
@@ -333,12 +359,14 @@ test_that("paper_write keeps its default output", {
   expect_true(file.exists(json_path))
 
   # 12.0 needs a 12.x paper
-  expect_error(paper_write(demopaper(), save_path = save_path,
+  older <- paper("older")
+  older$info$schema_version <- NA_character_
+  expect_error(paper_write(older, save_path = save_path,
                            schema_version = "12.0"),
                "metacheck's older format")
   expect_error(paper_write(paper, save_path = save_path,
                            schema_version = "11.0"),
-               "schema_version must be NULL or \"12.0\"")
+               "schema_version must be NULL, \"12.0\", or \"13.0\"")
 
   # a paper read from a later 12.x file is not rewritten
   paper$info$schema_version <- "12.1"
@@ -386,4 +414,90 @@ test_that("paper_write(schema_version = '12.0') keeps long decimals exactly (U22
   expect_identical(p2$extraction$diagnostics$citation_linking, 0.9411764705882353)
   expect_equal(.json_exact_doubles(list(a = c(0.1, 0.9411764705882353), b = 0.5)),
                list(a = list(0.1, structure("0.9411764705882353", class = "json")), b = 0.5))
+})
+
+test_that("bibr 13.0 exports are read, validated, mirrored into eq, and written cleanly", {
+  save_path <- withr::local_tempdir()
+
+  for (name in c("v13_full", "v13_publisher_xml")) {
+    path <- bibr12(name)
+    paper <- read(path)
+
+    expect_true(.is_bibr12(paper))
+    expect_equal(.bibr12_paper_ids(paper), paper$paper_id)
+    expect_equal(paper$info$schema_version, "13.0")
+    expect_no_warning(expect_true(paper_validate(paper)))
+    expect_true(all(c("stat", "equation", "bib_author") %in% names(paper)))
+    expect_true("kind" %in% names(paper$text))
+
+    # paper_write(schema_version = "13.0") produces valid strict v13 JSON
+    json_path <- paper_write(paper, save_path = save_path, schema_version = "13.0")
+    if (requireNamespace("jsonvalidate", quietly = TRUE)) {
+      expect_valid_bibr13(json_path)
+    }
+
+    # round-trip through read() keeps all v13 tables identical
+    paper2 <- read(json_path)
+    paper$extraction["converter"] <- NULL
+    paper2$extraction["converter"] <- NULL
+    expect_equal(paper2, paper)
+
+    # paper_write(schema_version = NULL) round-trips without running v10 upgrade
+    obj_path <- paper_write(paper, file_name = paste0(name, "_obj"),
+                            save_path = save_path)
+    paper3 <- read(obj_path)
+    expect_equal(paper3$info$schema_version, "13.0")
+    expect_equal(paper3$stat, paper$stat)
+    expect_equal(paper3$equation, paper$equation)
+    expect_equal(paper3$bib_author, paper$bib_author)
+  }
+
+  # v13_full specific checks: stat mirrored into eq with parenthesized df,
+  # equation, bib_author, text$kind, and downstream modules
+  p <- read(bibr12("v13_full"))
+  expect_gt(nrow(p$stat), 0L)
+  expect_equal(nrow(p$eq), nrow(p$stat))
+  expect_equal(p$eq$eq_id, p$stat$stat_id)
+  expect_equal(p$stat$df[[1]], "(28)")
+  expect_equal(p$eq$df[[1]], "(28)")
+  expect_s3_class(p$equation, "data.frame")
+  expect_gt(nrow(p$bib_author), 0L)
+  expect_true(all(p$text$kind %in% c("body", "abstract", "caption", "footnote", "reference")))
+
+  # equation rows round-trip through paper_write(schema_version = "13.0")
+  p_eq <- p
+  p_eq$equation <- data.frame(
+    equation_id = 1L, label = "(1)", latex = "E = mc^2",
+    section_id = 1L, paragraph_id = 1L, text_id = NA_integer_, page_number = 1L
+  )
+  eq_path <- paper_write(p_eq, file_name = "v13_with_eq",
+                         save_path = save_path, schema_version = "13.0")
+  if (requireNamespace("jsonvalidate", quietly = TRUE)) {
+    expect_valid_bibr13(eq_path)
+  }
+  p_eq2 <- read(eq_path)
+  expect_equal(nrow(p_eq2$equation), 1L)
+  expect_equal(p_eq2$equation$latex, "E = mc^2")
+  expect_no_warning(expect_true(paper_validate(p_eq2)))
+
+  # extract_tests() and reference checks work seamlessly on v13
+  tests <- extract_tests(p)
+  expect_s3_class(tests, "data.frame")
+  expect_gt(nrow(tests), 0L)
+  rc <- module_run(p, "ref_consistency")
+  expect_false(identical(rc$status, "error"))
+
+  # upgrading a 12.0 paper to strict 13.0 produces valid v13 JSON
+  p12 <- read(bibr12("full"))
+  v13_from_12 <- paper_write(p12, file_name = "full_upgraded_13",
+                             save_path = save_path, schema_version = "13.0")
+  if (requireNamespace("jsonvalidate", quietly = TRUE)) {
+    expect_valid_bibr13(v13_from_12)
+  }
+  upgraded <- read(v13_from_12)
+  expect_equal(upgraded$info$schema_version, "13.0")
+  expect_equal(nrow(upgraded$stat), nrow(p12$eq))
+  expect_true(all(!is.na(upgraded$text$kind)))
+  expect_false("foot" %in% upgraded$xref$xref_type)
+  expect_false("supplementary" %in% upgraded$xref$xref_type)
 })

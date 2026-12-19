@@ -16,6 +16,60 @@
   if (is.na(v)) default else v
 }
 
+# crossref_doi() asks for 5 or more DOIs together, at most 40 in one request
+# and in an address of at most 1800 bytes. Below 5 one request each is as fast:
+# a request for several takes 0.3 to 3 seconds, one for a single DOI 0.2.
+.CROSSREF_BATCH_MIN <- 5
+.CROSSREF_BATCH_MAX <- 40
+.CROSSREF_URL_MAX <- 1800
+
+# The fields the list route (/works?select=) can be limited to
+.CROSSREF_SELECTABLE <- c(
+  "DOI", "ISBN", "ISSN", "URL", "abstract", "accepted", "alternative-id",
+  "approved", "archive", "article-number", "assertion", "author", "chair",
+  "clinical-trial-number", "container-title", "content-created",
+  "content-domain", "created", "degree", "deposited", "editor", "event",
+  "funder", "group-title", "indexed", "is-referenced-by-count", "issn-type",
+  "issue", "issued", "license", "link", "member", "original-title", "page",
+  "posted", "prefix", "published", "published-online", "published-print",
+  "publisher", "publisher-location", "reference", "references-count",
+  "relation", "resource", "score", "short-container-title", "short-title",
+  "standards-body", "subject", "subtitle", "title", "translator", "type",
+  "update-policy", "update-to", "updated-by", "volume"
+)
+
+# The fields to limit a list request to for crossref_doi()'s `select`, or NULL
+# for whole records. The year is read from `journal-issue` first, which
+# Crossref refuses in select= (HTTP 400), so whole records are asked for when
+# the year is wanted, and for any column that is not a selectable field.
+.crossref_api_select <- function(select) {
+  select <- setdiff(select, "error")
+  if (!length(select) || !all(select %in% .CROSSREF_SELECTABLE)) return(NULL)
+  union("DOI", select)
+}
+
+# The number of the chunk each of `x` belongs to, with at most `max_items` in
+# a chunk and at most `max_bytes` bytes for a chunk joined by a 1-byte separator
+.chunk_by_length <- function(x, max_items, max_bytes) {
+  chunk <- integer(length(x))
+  k <- 1
+  n <- 0
+  bytes <- 0
+  for (i in seq_along(x)) {
+    add <- nchar(x[i], type = "bytes") + (n > 0)
+    if (n > 0 && (n >= max_items || bytes + add > max_bytes)) {
+      k <- k + 1
+      n <- 0
+      bytes <- 0
+      add <- add - 1
+    }
+    chunk[i] <- k
+    n <- n + 1
+    bytes <- bytes + add
+  }
+  chunk
+}
+
 #' Doi.org Info from DataCite
 #'
 #' @param doi the DOI(s) to get info for
@@ -37,6 +91,13 @@ datacite_doi <- function(doi) {
       authors = I(list()),
       doi = character(0)
     ))
+  }
+
+  # a DOI that is given more than once is requested once
+  if (is.character(doi) && anyDuplicated(doi)) {
+    u <- unique(doi)
+    res <- datacite_doi(u)
+    return(res[match(doi, u), , drop = FALSE])
   }
 
   # build requests for non-NA DOIs, perform in parallel
@@ -470,6 +531,16 @@ crossref_doi <- function(doi, select = c(
     doi <- paper_table(papers, "info", "doi")$doi
   }
 
+  # a DOI that is given more than once (the same reference in several papers)
+  # is requested once
+  if (is.character(doi) && anyDuplicated(doi)) {
+    u <- unique(doi)
+    res <- crossref_doi(u, select)
+    res <- res[match(doi, u), , drop = FALSE]
+    rownames(res) <- NULL
+    return(res)
+  }
+
   if (!online("api.crossref.org")) {
     message("Crossref is offline")
     return(data.frame(DOI = doi, error = "offline"))
@@ -484,35 +555,99 @@ crossref_doi <- function(doi, select = c(
   invalid_idx <- which(!valid)
 
   if (length(valid_idx) > 0) {
-    urls <- sprintf(
-      "https://api.crossref.org/works/%s?mailto=%s",
-      utils::URLencode(cleaned[valid_idx], reserved = TRUE),
-      email()
-    )
+    todo <- cleaned[valid_idx]
+    keys <- tolower(todo)
+    # the record (a list) or the error (a text) of each DOI, by DOI in small letters
+    found <- list()
 
-    # api.crossref.org single-record works/{doi} lookup: polite pool allows
-    # 10 req/s (https://www.crossref.org/blog/announcing-changes-to-rest-api-rate-limits/,
-    # effective 2025-12-01; verified with mailto identified above). Uses the
-    # production host, not the experimental api.labs.crossref.org mirror,
-    # which has no service guarantee and returns the same fields.
-    resps <- .batch_query(urls, msg = "Querying CrossRef by DOI",
-                          throttle_capacity = 10, throttle_fill_time_s = 1)
+    # 5 or more DOIs are asked for together, up to 40 in one request
+    # (/works?filter=doi:a,doi:b), which takes one request where the
+    # single-record route takes 40. No DOI has a comma, which would split the
+    # filter: doi_valid_format() does not allow one. Not when the score is
+    # wanted: Crossref gives 0 for a record of a request for several and 1 for
+    # a single record, so the value would depend on the number of DOIs.
+    no_connection <- FALSE
+    if (length(todo) >= .CROSSREF_BATCH_MIN && !"score" %in% select) {
+      api_select <- .crossref_api_select(select)
+      select_q <- if (is.null(api_select)) "" else
+        paste0("&select=", paste(api_select, collapse = ","))
+      enc <- paste0("doi:", utils::URLencode(todo, reserved = TRUE))
+      prefix <- sprintf("https://api.crossref.org/works?filter=&rows=%d&mailto=%s%s",
+                        .CROSSREF_BATCH_MAX, email(), select_q)
+      chunk <- .chunk_by_length(enc, .CROSSREF_BATCH_MAX,
+                                .CROSSREF_URL_MAX - nchar(prefix, type = "bytes"))
+      batch_urls <- vapply(split(enc, chunk), \(ch) {
+        sprintf("https://api.crossref.org/works?filter=%s&rows=%d&mailto=%s%s",
+                paste(ch, collapse = ","), length(ch), email(), select_q)
+      }, character(1), USE.NAMES = FALSE)
+
+      # api.crossref.org list route (/works?filter=): the polite pool allows
+      # 3 req/s (same announcement as below), a third of the single-record route
+      batch_resps <- .batch_query(batch_urls, msg = "Querying CrossRef by DOI",
+                                  throttle_capacity = 3, throttle_fill_time_s = 1)
+      no_connection <- all(vapply(batch_resps, is.null, logical(1)))
+      for (resp in batch_resps) {
+        items <- tryCatch({
+          if (is.null(resp) || httr2::resp_status(resp) >= 400) NULL else {
+            body <- httr2::resp_body_json(resp)
+            if (identical(body$status, "ok")) body$message$items else NULL
+          }
+        }, error = \(e) NULL)
+        for (it in items) {
+          if (is.character(it$DOI) && length(it$DOI) == 1) found[[tolower(it$DOI)]] <- it
+        }
+      }
+    }
+
+    # each DOI no batch returned is asked for on its own: a DOI Crossref does
+    # not have, one whose batch failed, and all of them when there are fewer
+    # than 5. When no batch got an answer at all, the connection is down and
+    # they are not asked for again.
+    single <- which(!keys %in% names(found))
+    if (no_connection) {
+      found[keys[single]] <- "connection error"
+      single <- integer(0)
+    }
+    if (length(single) > 0) {
+      urls <- sprintf(
+        "https://api.crossref.org/works/%s?mailto=%s",
+        utils::URLencode(todo[single], reserved = TRUE),
+        email()
+      )
+
+      # api.crossref.org single-record works/{doi} lookup: polite pool allows
+      # 10 req/s (https://www.crossref.org/blog/announcing-changes-to-rest-api-rate-limits/,
+      # effective 2025-12-01; verified with mailto identified above). Uses the
+      # production host, not the experimental api.labs.crossref.org mirror,
+      # which has no service guarantee and returns the same fields.
+      resps <- .batch_query(urls, msg = "Querying CrossRef by DOI",
+                            throttle_capacity = 10, throttle_fill_time_s = 1)
+
+      for (j in seq_along(single)) {
+        found[[keys[single[j]]]] <- tryCatch({
+          resp <- resps[[j]]
+          if (is.null(resp) || inherits(resp, "error")) {
+            "connection error"
+          } else if (httr2::resp_status(resp) >= 400) {
+            paste("HTTP", httr2::resp_status(resp))
+          } else {
+            item <- httr2::resp_body_json(resp)
+            if (item$status != "ok") {
+              item$body$`message-type` %||% "unknown"
+            } else {
+              item$message
+            }
+          }
+        }, error = \(e) e$message)
+      }
+    }
 
     valid_results <- lapply(seq_along(valid_idx), \(j) {
-      tryCatch({
-        resp <- resps[[j]]
-        if (is.null(resp) || inherits(resp, "error")) {
-          return(data.frame(DOI = doi[valid_idx[j]], error = "connection error"))
-        }
-        if (httr2::resp_status(resp) >= 400) {
-          return(data.frame(DOI = doi[valid_idx[j]], error = paste("HTTP", httr2::resp_status(resp))))
-        }
-        item <- httr2::resp_body_json(resp)
-        if (item$status != "ok") {
-          return(data.frame(DOI = doi[valid_idx[j]], error = item$body$`message-type` %||% "unknown"))
-        }
-        .crossref_parse_item(item$message, select)
-      }, error = \(e) {
+      item <- found[[keys[j]]]
+      if (is.character(item)) {
+        return(data.frame(DOI = doi[valid_idx[j]], error = item))
+      }
+      tryCatch(.crossref_parse_item(item, select), error = \(e) {
         data.frame(DOI = doi[valid_idx[j]], error = e$message)
       })
     })
@@ -668,22 +803,20 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
       author =(ref$authors %||% ref$author), # |> paste(collapse = ", "),
       container = ref$container %||% ref$journal %||% ref$booktitle
     )
+    # a missing title, author or container is left out of the search:
+    # URLencode(NA) is "NA", which was sent to Crossref as a search word
+    x[is.na(x)] <- ""
     # split into a list of 1-row tables (revisit)
     ref <- lapply(seq_along(x$title), \(i) x[i, , drop = FALSE])
   }
 
   if (!online("api.crossref.org")) {
     message("Crossref is offline")
-    ref_labels <- vapply(seq_along(ref), \(i) {
-      if (is.character(ref[[i]])) {
-        as.character(ref[[i]])[[1]]
-      } else {
-        nonblank <- !ref[[i]] %in% c("", NA_character_)
-        paste(ref[[i]][, nonblank], collapse = "; \\n")
-      }
-    }, character(1))
-    return(data.frame(ref = ref_labels, DOI = rep(NA_character_, length(ref_labels)),
-                      error = rep("offline", length(ref_labels))))
+    # one row per reference; a reference table is by now a list of one-row
+    # tables, which data.frame() spread over the columns of a single row
+    out <- data.frame(DOI = rep(NA_character_, length(ref)), error = "offline")
+    if (is.character(ref)) out <- cbind(data.frame(ref = ref), out)
+    return(out)
   }
 
   # build requests in parallel
@@ -725,8 +858,13 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
   # 3 req/s here, vs 10 req/s for single-record works/{doi} lookups
   # (https://www.crossref.org/blog/announcing-changes-to-rest-api-rate-limits/,
   # effective 2025-12-01; verified with mailto identified above)
-  resps <- .batch_query(urls, msg = "Querying CrossRef",
+  # an address that occurs more than once (the same reference in several
+  # papers) is requested once
+  urls <- unlist(urls)
+  unique_urls <- unique(urls)
+  resps <- .batch_query(unique_urls, msg = "Querying CrossRef",
                         throttle_capacity = 3, throttle_fill_time_s = 1)
+  resps <- resps[match(urls, unique_urls)]
 
   table <- lapply(seq_along(ref), \(i) {
     r <- if (is.character(ref[[i]])) {
@@ -1052,6 +1190,15 @@ openalex_doi <- function(doi, select = NULL) {
   if (.is_paper(doi) || .is_paper_list(doi)) {
     papers <- doi
     doi <- paper_table(papers, "info", "doi")$doi
+  }
+
+  # a DOI that is given more than once is requested once
+  if (is.character(doi) && anyDuplicated(doi)) {
+    u <- unique(doi)
+    res <- openalex_doi(u, select)
+    # the offline answer is one list for all DOIs, not one entry per DOI
+    if (!is.null(names(res))) return(list(DOI = doi, error = res$error))
+    return(res[match(doi, u)])
   }
 
   if (!online("api.openalex.org")) {

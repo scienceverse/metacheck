@@ -132,6 +132,25 @@ test_that(".repo_readme_from_listing reads the top-level README, README.md first
   expect_equal(asked, "u/md")
 })
 
+test_that("a README that is not UTF-8 is read, not an error (medrxiv_metacheck#8)", {
+  # "Code by M<fc>ller" in Latin-1: marked as UTF-8, substr() stopped with
+  # "invalid multibyte string" and repo_check with it
+  latin1 <- c(charToRaw("Code by M"), as.raw(0xfc), charToRaw("ller"))
+  s <- .repo_readme_utf8(latin1)
+  expect_true(validUTF8(s))
+  expect_equal(s, "Code by M\u00fcller")
+  expect_equal(substr(s, 1, 5), "Code ")
+  # UTF-8 stays as it is
+  utf8 <- c(charToRaw("Code by M"), as.raw(c(0xc3, 0xbc)), charToRaw("ller"))
+  expect_equal(.repo_readme_utf8(utf8), "Code by M\u00fcller")
+  # UTF-8 cut in the middle of its last character: that character is
+  # dropped, and the rest is not read as Latin-1
+  cut <- c(charToRaw("M"), as.raw(c(0xc3, 0xbc)), charToRaw("ller "), as.raw(0xc3))
+  expect_equal(.repo_readme_utf8(cut, cut = TRUE), "M\u00fcller ")
+  expect_true(validUTF8(.repo_readme_utf8(cut)))
+  expect_equal(.repo_readme_utf8(raw(0)), "")
+})
+
 test_that(".own_reference_links finds deposits cited only in the reference list (#634)", {
   p <- paper("p1")
   p$text <- data.frame(
@@ -416,4 +435,389 @@ test_that("the authors' repository is judged by its last change, not its creatio
   # last changed long before the paper, or no last change known: earlier work
   expect_equal(own("2013-01-05")$ownership, "own_earlier_code")
   expect_equal(own(NA)$ownership, "own_earlier_code")
+})
+
+test_that(".own_citations reads both forms of a paper's citations", {
+  # Grobid's TEI: a "bibr" xref whose xref_id is the bib_id
+  old <- list(xref = data.frame(xref_id = c(2L, 0L, 5L), xref_type = c("bibr", "foot", "bibr"),
+                                text_id = c(4L, 8L, 9L)))
+  expect_equal(.own_citations(old), data.frame(bib_id = c(2L, 5L), text_id = c(4L, 9L)))
+  # bibr 12.x (bibr's JSON, publisher XML): a "bib" xref with the bib_id in target_id
+  v12 <- list(xref = data.frame(xref_id = 1:3, target_id = c(7L, 1L, NA), xref_type = c("bib", "figure", "bib"),
+                                text_id = c(4L, 8L, 9L)))
+  expect_equal(.own_citations(v12), data.frame(bib_id = 7L, text_id = 4L))
+  expect_equal(nrow(.own_citations(list(xref = NULL))), 0)
+})
+
+test_that("every preprint server is known at each place that asks (EdArXiv, SSRN)", {
+  # three lists of DOI prefixes differed: a deposit that supplements the
+  # paper's own EdArXiv preprint was called another paper's, by others
+  x <- own1(source = "text", repo_url = "https://zenodo.org/records/123", repo_type = "zenodo",
+            dep_related = c("IsSupplementTo: 10.31234/osf.io/abcde", "IsSupplementTo: 10.35542/osf.io/abcde",
+                            "IsSupplementTo: 10.1016/j.cognition.2019.01.001"),
+            context = "Data are at zenodo.")
+  expect_equal(x$ownership, c("own_this", "own_this", "others_data"))
+  # a preprint server's DOI as the link itself is a publication
+  expect_true(all(.own_preprint_link(c("https://doi.org/10.35542/osf.io/abcde", "https://doi.org/10.2139/ssrn.1234567",
+                                       "https://doi.org/10.20944/preprints202001.0001.v1"))))
+  # PsyArXiv's own site gives DOIs without "osf.io"; more preprint servers
+  expect_true(all(.own_preprint_link(c("https://doi.org/10.31234/sb2cy_v1", "https://doi.org/10.26434/chemrxiv-2024-abcde",
+                                       "https://doi.org/10.31223/X5ABCD", "https://doi.org/10.36227/techrxiv.1234567.v1",
+                                       "https://doi.org/10.7287/peerj.preprints.1234v1"))))
+  # a journal article and an OSF project are not preprints
+  expect_false(any(.own_preprint_link(c("https://doi.org/10.1016/j.cognition.2019.01.001", "https://doi.org/10.17605/OSF.IO/ABCDE"))))
+  # an OSF link whose reference gives the preprint's new form of DOI
+  expect_true(.own_preprint_link("https://osf.io/sb2cy", "Smith (2026). A study. PsyArXiv. https://doi.org/10.31234/sb2cy_v1"))
+  expect_false(.own_preprint_link("https://osf.io/sb2cy", "Smith (2026). Data. https://doi.org/10.17605/osf.io/sb2cy"))
+})
+
+test_that("a README that says it accompanies the paper counts when the first author's family name is short", {
+  # "Li", "Wu" and "Xu" are too short to look for in a repository's name; the
+  # README's own words were then passed over as well, and the repository was
+  # set aside as a tool by others
+  short <- function(fam) {
+    p <- pf
+    p$family <- fam
+    .repo_ownership(data.frame(
+      source = "text", repo_url = "https://github.com/someone/proj", repo_type = "github",
+      readme = "This repository accompanies the paper. Run pip install -r requirements.txt first.",
+      context = "See https://github.com/someone/proj."), p)$ownership
+  }
+  expect_equal(short("Smith"), "own_this")
+  expect_equal(short("Li"), "own_this")
+  expect_equal(short("Wu"), "own_this")
+})
+
+test_that("a GitHub address with capital letters in the host is read like any other", {
+  # the repository's name was not found in "https://GitHub.com/...", so the
+  # whole address, with the account's name, was searched for the author's name
+  x <- own1(source = "text", repo_type = "github", context = "Code is at the link.",
+            repo_url = c("https://github.com/smith2023/tools", "https://GitHub.com/smith2023/tools"))
+  expect_equal(x$ownership_reason[2], x$ownership_reason[1])
+  expect_equal(x$ownership[2], x$ownership[1])
+})
+
+test_that(".own_prereg_said finds a sentence that calls a link a preregistration or protocol (#747)", {
+  expect_true(.own_prereg_said("The design and analysis of this study were pre-registered (https://osf.io/abcde)."))
+  expect_true(.own_prereg_said("The study protocol can be accessed on the Open Science Framework."))
+  # data named only as the moment of registering are not shared data
+  expect_true(.own_prereg_said("The hypotheses were preregistered prior to data collection: https://osf.io/abcde."))
+  # data, code or materials shared there: a deposit
+  expect_false(.own_prereg_said("The preregistration, data and analysis code are available at https://osf.io/abcde."))
+  expect_false(.own_prereg_said("Materials and the preregistration: https://osf.io/abcde."))
+  # denied, or not about registering
+  expect_false(.own_prereg_said("This study was not preregistered; data are at https://osf.io/abcde."))
+  expect_false(.own_prereg_said("The study was not pre-registered (https://osf.io/abcde)."))
+  expect_false(.own_prereg_said("See https://osf.io/abcde."))
+  expect_false(.own_prereg_said(NA))
+})
+
+test_that(".own_preregistrations labels own OSF links that lead to no data or code (#747)", {
+  own <- data.frame(
+    paper_id = "p1", source = "text", repo_type = "osf",
+    repo_url = c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/reg03",
+                 "https://osf.io/proj4", "https://osf.io/proj5", "https://osf.io/reg06"),
+    osf_type = c("registrations", "registrations", "registrations", "nodes", "nodes", "registrations"),
+    osf_template = c("OSF Preregistration", "Open-Ended Registration", "Open-Ended Registration",
+                     NA, NA, "AsPredicted Preregistration"),
+    context = c("See https://osf.io/reg01.", "See https://osf.io/reg02.",
+                "The study was preregistered (https://osf.io/reg03).",
+                "The protocol is on https://osf.io/proj4.", "Data are on https://osf.io/proj5.",
+                "Preregistration: https://osf.io/reg06."),
+    ownership = "own_this", ownership_group = "own", ownership_reason = "x")
+  # a data file reached through the registration's parent project (reg06)
+  files <- data.frame(repo_url = c("https://osf.io/reg01", "https://osf.io/par06"),
+                      file_name = c("prereg.pdf", "data.csv"), data_type = c("text", "data"))
+  r <- .own_preregistrations(own, files, c("https://osf.io/reg06" = "https://osf.io/par06"))
+  # a dedicated template; an Open-Ended Registration the sentence calls a
+  # preregistration; a project the sentence calls a protocol
+  expect_equal(r$ownership, c("preregistration", "own_this", "preregistration",
+                              "preregistration", "own_this", "own_this"))
+  expect_equal(r$ownership_group[1], "not_data")
+  expect_equal(r$ownership_reason[c(1, 3)], unname(.own_prereg_reasons[c("template", "said")]))
+  # only the paper's own links in the text are looked at
+  o2 <- own; o2$ownership <- "others_data"
+  expect_equal(.own_preregistrations(o2, files)$ownership, o2$ownership)
+  o3 <- own; o3$source <- "reference"
+  expect_equal(.own_preregistrations(o3, files)$ownership, o3$ownership)
+})
+
+test_that(".own_not_this sets aside a preregistration, not the project the paper also links as its own (#747)", {
+  own <- data.frame(paper_id = "p1", source = "text",
+                    repo_url = c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/proj1"),
+                    ownership = c("preregistration", "preregistration", "own_this"))
+  out <- .own_not_this(own, c("https://osf.io/reg01" = "https://osf.io/proj1",
+                              "https://osf.io/reg02" = "https://osf.io/proj2"))
+  expect_setequal(out$repo_url, c("https://osf.io/reg01", "https://osf.io/reg02", "https://osf.io/proj2"))
+})
+
+test_that(".own_keep_all relabels text-linked set-aside deposits as own_this for standalone repo checks", {
+  own <- data.frame(
+    paper_id = "p1",
+    source = c("text", "text", "text", "text", "text", "reference"),
+    repo_url = c(
+      "https://github.com/org/tool",
+      "https://zenodo.org/records/13136174",
+      "https://osf.io/reg01",
+      "https://zenodo.org/records/999",
+      "https://osf.io/preprint",
+      "https://github.com/other/ref"
+    ),
+    ownership = c("others_code", "own_earlier_data", "preregistration",
+                  "own_this", "not_data", "others_code"),
+    ownership_group = c("others", "own", "not_data", "own", "not_data", "others"),
+    ownership_reason = c("a tool by others", "earlier", "template",
+                         "this paper", "a publication", "ref by others")
+  )
+  kept <- metacheck:::.own_keep_all(own)
+  expect_equal(kept$ownership,
+               c("own_this", "own_this", "own_this", "own_this", "not_data", "others_code"))
+  expect_equal(kept$ownership_group,
+               c("own", "own", "own", "own", "not_data", "others"))
+  expect_equal(kept$ownership_reason[1:4], rep("checked on its own, without a paper", 4))
+  expect_equal(kept$ownership_reason[5:6], c("a publication", "ref by others"))
+  expect_equal(nrow(metacheck:::.own_not_this(kept)), 0L)
+  expect_equal(nrow(metacheck:::.own_keep_all(own[0, , drop = FALSE])), 0L)
+})
+
+test_that("repo_check() rejects invalid check_ownership values", {
+  p <- test_paper(text = "No repositories here.")
+  for (bad in list(NA, NULL, 1, "TRUE", c(TRUE, FALSE))) {
+    expect_error(module_run(p, "repo_check", local_only = TRUE, check_ownership = bad),
+                 "check_ownership")
+  }
+})
+
+test_that("repo_check(check_ownership = FALSE) keeps offline mocked GitHub and Zenodo repos and omits Whose Deposits", {
+  gh_url <- "https://github.com/org/analysis-pkg"
+  zn_url <- "https://zenodo.org/records/13136174"
+  p <- test_paper(text = paste(gh_url, zn_url))
+  p$info$title <- "Unrelated Manuscript Title"
+
+  fake_gh_tree <- function(url, ...) {
+    list(
+      gated = FALSE,
+      files = data.frame(repo = url, name = "run.R", path = "run.R",
+                         download_url = paste0(url, "/run.R"),
+                         size = 100, type = "file"),
+      license = "MIT",
+      info = list(owner = "org", description = "analysis package")
+    )
+  }
+  fake_zn_info <- function(urls, ...) {
+    data.frame(
+      zenodo_url = urls,
+      zenodo_id = "13136174",
+      doi = "10.5281/zenodo.13136174",
+      license = "CC-BY-4.0",
+      resource_type = "dataset",
+      files = I(list(list(list(key = "data.csv", size = 200,
+                               links = list(self = paste0(urls, "/files/data.csv"))))))
+    )
+  }
+  fake_own <- function(paper, links, all_files, ...) {
+    data.frame(
+      paper_id = rep(paper$paper_id, 2),
+      source = c("text", "text"),
+      repo_url = c(gh_url, zn_url),
+      ownership = c("others_code", "others_data"),
+      ownership_group = c("others", "others"),
+      ownership_reason = c("tool by others", "unrelated record")
+    )
+  }
+
+  local_mocked_bindings(
+    github_tree_files = fake_gh_tree,
+    .github_owner_names = function(owners, ...) rep(NA_character_, length(owners)),
+    .repo_readme_from_listing = function(...) NA_character_,
+    zenodo_info = fake_zn_info,
+    .own_classify = fake_own,
+    .package = "metacheck"
+  )
+
+  # Default check_ownership = TRUE sets both deposits aside
+  rc_true <- module_run(p, "repo_check", references = FALSE, peek_zips = FALSE)
+  expect_equal(nrow(rc_true$table), 0L)
+  expect_equal(nrow(rc_true$table_not_checked), 2L)
+  expect_true(any(grepl("Whose Deposits", rc_true$report, fixed = TRUE)))
+
+  # Standalone check_ownership = FALSE keeps both and omits Whose Deposits
+  rc_false <- module_run(p, "repo_check", references = FALSE, peek_zips = FALSE, check_ownership = FALSE)
+  expect_equal(nrow(rc_false$table), 2L)
+  expect_setequal(rc_false$table$repo_url, c(gh_url, zn_url))
+  expect_equal(nrow(rc_false$table_not_checked), 0L)
+  expect_equal(rc_false$ownership$ownership, c("own_this", "own_this"))
+  expect_equal(rc_false$ownership$ownership_reason, rep("checked on its own, without a paper", 2))
+  expect_false(any(grepl("Whose Deposits", rc_false$report, fixed = TRUE)))
+})
+
+test_that("repo_check(check_ownership = FALSE) uses neutral wording for standalone CRAN packages", {
+  cran_url <- "https://CRAN.R-project.org/package=dplyr"
+  p <- test_paper(text = cran_url, url = cran_url)
+  local_mocked_bindings(
+    cran_info = function(urls, ...) {
+      data.frame(cran_url = urls, package = "dplyr", title = "A Grammar of Data Manipulation",
+                 authors = "Hadley Wickham", version = "1.1.4", publication_date = "2023-11-17",
+                 description = "A fast, consistent tool for working with data frame like objects.",
+                 doi = "10.32614/CRAN.package.dplyr", license = "MIT", error = NA_character_)
+    },
+    .own_classify = function(paper, links, all_files, ...) {
+      data.frame(paper_id = paper$paper_id, source = "text", repo_url = cran_url,
+                 repo_type = "cran", ownership = "others_code",
+                 ownership_group = "others", ownership_reason = "CRAN package by others")
+    },
+    .package = "metacheck"
+  )
+  rc <- module_run(p, "repo_check", references = FALSE, peek_zips = FALSE, check_ownership = FALSE)
+  expect_false(any(grepl("The paper's own R", rc$report, fixed = TRUE)))
+  expect_false(grepl("The paper's own R", rc$summary_text, fixed = TRUE))
+  expect_true(any(grepl("This check includes an R package on CRAN", rc$report, fixed = TRUE)))
+  expect_true(grepl("This check includes an R package on CRAN", rc$summary_text, fixed = TRUE))
+  expect_true(any(grepl("a package is not an analysis repository", rc$report, fixed = TRUE)))
+})
+
+test_that("a paper's own CRAN package keeps the paper's wording when ownership is checked", {
+  cran_url <- "https://CRAN.R-project.org/package=dplyr"
+  p <- test_paper(text = cran_url, url = cran_url)
+  local_mocked_bindings(
+    cran_info = function(urls, ...) {
+      data.frame(cran_url = urls, package = "dplyr", title = "A Grammar of Data Manipulation",
+                 authors = "Hadley Wickham", version = "1.1.4", publication_date = "2023-11-17",
+                 description = "A fast, consistent tool for working with data frame like objects.",
+                 doi = "10.32614/CRAN.package.dplyr", license = "MIT", error = NA_character_)
+    },
+    .own_classify = function(paper, links, all_files, ...) {
+      data.frame(paper_id = paper$paper_id, source = "text", repo_url = cran_url,
+                 repo_type = "cran", ownership = "own_this",
+                 ownership_group = "own", ownership_reason = "the authors' package")
+    },
+    .package = "metacheck"
+  )
+  rc <- module_run(p, "repo_check", references = FALSE, peek_zips = FALSE)
+  expect_true(any(grepl("The paper's own R package is on CRAN", rc$report, fixed = TRUE)))
+  expect_true(any(grepl("a package is not the paper's analysis", rc$report, fixed = TRUE)))
+  expect_false(any(grepl("This check includes", rc$report, fixed = TRUE)))
+})
+
+test_that("standalone mode uses neutral wording for private boxes, downstream code_check sequence deposits, and strips query tokens in file tree", {
+  # 1. File tree strips view_only query tokens from web repository headings
+  ft_tbl <- data.frame(
+    repo_url = "https://osf.io/abcde/?view_only=SUPER_SECRET_TOKEN",
+    file_path = "data/results.csv",
+    file_name = "results.csv",
+    data_type = "data"
+  )
+  ft <- .file_tree_block(ft_tbl)
+  expect_false(any(grepl("SUPER_SECRET_TOKEN", ft, fixed = TRUE)))
+  expect_true(any(grepl("https://osf.io/abcde/", ft, fixed = TRUE)))
+
+  # 2. Private ResearchBox box in standalone mode does not assume a public preprint
+  rb_url <- "https://researchbox.org/999"
+  p_rb <- test_paper(text = rb_url, url = rb_url)
+  local_mocked_bindings(
+    rbox_file_download = function(urls, ...) {
+      df <- data.frame(rb_url = character(0), name = character(0), file_location = character(0),
+                       size = numeric(0), isdir = logical(0))
+      attr(df, "failed") <- data.frame(rb_url = urls, name = NA_character_,
+                                       error = "does not exist or is not public")
+      df
+    },
+    .package = "metacheck"
+  )
+  rc_rb <- module_run(p_rb, "repo_check", references = FALSE, peek_zips = FALSE, check_ownership = FALSE)
+  expect_false(any(grepl("As the preprint is public", rc_rb$report, fixed = TRUE)))
+  expect_false(grepl("As the preprint is public", rc_rb$summary_text, fixed = TRUE))
+  expect_true(any(grepl("does not exist or is not public, so it could not be opened", rc_rb$report, fixed = TRUE)))
+
+  # 3. Private OSF view-only project in standalone mode does not assume a public preprint
+  osf_vo_url <- "https://osf.io/abcde/?view_only=SUPER_SECRET_TOKEN"
+  p_osf_vo <- test_paper(text = osf_vo_url, url = osf_vo_url)
+  local_mocked_bindings(
+    osf_info = function(urls, ...) {
+      data.frame(
+        osf_url = urls,
+        osf_id = "abcde?view_only=SUPER_SECRET_TOKEN",
+        osf_type = "nodes",
+        public = FALSE,
+        title = "Private Study",
+        category = "project",
+        kind = "file",
+        name = "data.csv",
+        path = "data.csv",
+        size = 100,
+        download_url = "https://files.osf.io/v1/resources/abcde/providers/osfstorage/data.csv",
+        filetype = "data",
+        stringsAsFactors = FALSE
+      )
+    },
+    .package = "metacheck"
+  )
+  rc_osf_vo <- module_run(p_osf_vo, "repo_check", references = FALSE, peek_zips = FALSE, check_ownership = FALSE)
+  expect_false(any(grepl("As the preprint is public", rc_osf_vo$report, fixed = TRUE)))
+  expect_false(grepl("As the preprint is public", rc_osf_vo$summary_text, fixed = TRUE))
+  expect_true(any(grepl("Make the OSF project public when you are ready to share it openly", rc_osf_vo$report, fixed = TRUE)))
+  expect_true(grepl("Make the OSF project public when you are ready to share it openly", rc_osf_vo$summary_text, fixed = TRUE))
+
+  # 4. Standalone sequence deposit propagates standalone flag into code_check
+  script_dir <- withr::local_tempdir()
+  writeLines("df <- read.csv('counts_matrix.csv')", file.path(script_dir, "run.R"))
+  p_seq_only <- test_paper(text = "GSE123456")
+  local_mocked_bindings(
+    seq_archive_info = function(urls, ...) {
+      data.frame(repo_url = urls, accession = "GSE123456", archive = "GEO",
+                 title = "RNA-seq", creators = "Someone", stringsAsFactors = FALSE)
+    },
+    seq_archive_size = function(urls, ...) {
+      data.frame(repo_url = urls, units = 2L, unit = "samples", bytes = 1024, stringsAsFactors = FALSE)
+    },
+    .package = "metacheck"
+  )
+  rc_geo <- module_run(p_seq_only, "repo_check", references = FALSE, peek_zips = FALSE, check_ownership = FALSE)
+  expect_true(isTRUE(attr(rc_geo$archive_deposits, "standalone")))
+  rc_seq <- module_run(p_seq_only, "repo_check", local_path = script_dir, local_only = TRUE, check_ownership = FALSE)
+  rc_seq$archive_deposits <- rc_geo$archive_deposits
+  cc <- module_run(rc_seq, "code_check", local_only = TRUE)
+  expect_false(any(grepl("The paper deposited raw data", cc$report, fixed = TRUE)))
+  expect_false(grepl("The paper deposited raw data", cc$summary_text, fixed = TRUE))
+  expect_true(any(grepl("This check includes raw data in GEO: GSE123456", cc$report, fixed = TRUE)))
+
+  # 5. HTTP-peeked nested archive preserves parent directory in archive_file_path
+  gh_zip_url <- "https://github.com/example/nested-zip"
+  p_zip <- test_paper(text = gh_zip_url, url = gh_zip_url)
+  local_mocked_bindings(
+    github_tree_files = function(url, ...) {
+      list(
+        files = data.frame(repo = url, name = "bundle.zip", path = "data/bundle.zip",
+                           download_url = paste0(url, "/raw/main/data/bundle.zip"),
+                           size = 500, type = "file", stringsAsFactors = FALSE),
+        license = "MIT",
+        info = list(owner = "example", description = "nested archive")
+      )
+    },
+    .github_owner_names = function(owners, ...) rep(NA_character_, length(owners)),
+    .repo_readme_from_listing = function(...) NA_character_,
+    zip_peek = function(url, ...) {
+      data.frame(name = "raw.csv", size = 123, stringsAsFactors = FALSE)
+    },
+    .package = "metacheck"
+  )
+  rc_zip <- module_run(p_zip, "repo_check", references = FALSE, peek_zips = TRUE, check_ownership = FALSE)
+  expect_equal(nrow(rc_zip$table), 1L)
+  expect_equal(rc_zip$table$archive_file_path, "data/bundle.zip")
+  expect_equal(rc_zip$table$archive_member, "raw.csv")
+})
+
+test_that("repo_check(check_ownership = FALSE) keeps live standalone GitHub repo", {
+  skip_on_cran()
+  skip_if_offline()
+  skip_if_not(online("api.github.com"), "api.github.com unreachable")
+
+  url <- "https://github.com/SysBioOncology/AutoencoderABM"
+  p <- test_paper(text = url, url = url)
+  rc <- module_run(p, "repo_check", check_ownership = FALSE)
+  expect_gt(nrow(rc$table), 0L)
+  expect_equal(nrow(rc$table_not_checked), 0L)
+  expect_equal(rc$ownership$ownership, "own_this")
+  expect_equal(rc$ownership$ownership_reason, "checked on its own, without a paper")
+  expect_false(any(grepl("Whose Deposits", rc$report, fixed = TRUE)))
 })

@@ -14,9 +14,10 @@
 #' @importFrom tidyr pivot_wider
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-ref_consistency <- function(paper) {
+ref_consistency <- function(paper, llm = llm_use()) {
   # detailed table of results ----
   # once per reference: ref_table() repeats a reference that has several
   # bib_match rows (U114)

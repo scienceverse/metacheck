@@ -1,0 +1,46 @@
+registry	name	pattern	canonical	context	example	url	read_via	field	kind	pad
+ctgov	ClinicalTrials.gov	NCT\s?(\d{8})	NCT\1		NCT01234567	https://clinicaltrials.gov/study/{id}	ctgov	clinical	number	
+isrctn	ISRCTN registry	ISRCTN[\s-]*(\d{8})	ISRCTN\1		ISRCTN12345678	https://www.isrctn.com/{id}	isrctn	clinical	number	
+ctis	EU Clinical Trials Information System (CTIS)	(\d{4}-5\d{5}-\d{2}-\d{2})	\1		2023-501234-12-00	https://euclinicaltrials.eu/search-for-clinical-trials/?lang=en&EUCT={id}	ctis	clinical	number	
+euctr	EU Clinical Trials Register (EudraCT)	(?<!-)(\d{4}-\d{6}-\d{2})(?!-\d)	\1	EudraCT|EU-?CTR|EU Clinical Trials? Regist|clinicaltrialsregister	2004-001234-12	https://www.clinicaltrialsregister.eu/ctr-search/search?query=eudract_number:{id}	euctr	clinical	number	
+anzctr	Australian New Zealand Clinical Trials Registry (ANZCTR)	ACTRN[\s=:]?(\d{14})	ACTRN\1		ACTRN12618000123456	https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN={digits}	ictrp	clinical	number	
+chictr	Chinese Clinical Trial Registry (ChiCTR)	ChiCTR(\d{10}|(?:-[A-Z]{2,4}){1,2}-\d{8})	ChiCTR\1		ChiCTR2000029308	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+drks	German Clinical Trials Register (DRKS)	DRKS\s?(\d{8})	DRKS\1		DRKS00012345	https://drks.de/search/en/trial/{id}	drks	clinical	number	
+ctri	Clinical Trials Registry - India (CTRI)	CTRI/(\d{4}/\d{2,3}/\d{6})	CTRI/\1		CTRI/2020/05/025013	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+jrct	Japan Registry of Clinical Trials (jRCT)	jRCT([a-z]?\d{9,10})	jRCT\1		jRCTs031180001	https://jrct.niph.go.jp/en-latest-detail/{id}	ictrp	clinical	number	
+umin	UMIN Clinical Trials Registry (UMIN-CTR)	UMIN\s?(\d{9})	UMIN\1		UMIN000012345	https://trialsearch.who.int/Trial2.aspx?TrialID=JPRN-{id}	ictrp	clinical	number	
+japic	JAPIC Clinical Trials Information (JapicCTI)	JapicCTI-?(\d{6})	JapicCTI-\1		JapicCTI-121234	https://trialsearch.who.int/Trial2.aspx?TrialID=JPRN-{id}	ictrp	clinical	number	
+jma	JMA Center for Clinical Trials (JMACCT)	JMA-IIA(\d{5})	JMA-IIA\1		JMA-IIA00123	https://trialsearch.who.int/Trial2.aspx?TrialID=JPRN-{id}	ictrp	clinical	number	
+pactr	Pan African Clinical Trials Registry (PACTR)	PACTR(\d{12,16})	PACTR\1		PACTR201812804455281	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+irct	Iranian Registry of Clinical Trials (IRCT)	IRCT(\d{6,16}N\d{1,3})	IRCT\1		IRCT20150303021315N1	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+omon	Overview of Medical Research in the Netherlands (OMON)	NL-OMON(\d{3,6})	NL-OMON\1		NL-OMON12345	https://onderzoekmetmensen.nl/en/trial/{digits}	ictrp	clinical	number	
+ntr	Netherlands Trial Register (NTR)	NTR\s?(\d{3,5})	NTR\1		NTR1234	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+nl	Netherlands Trial Register (NTR)	NL(\d{4,5})	NL\1	Netherlands Trial Regist|Dutch Trial Regist|Nederlands Trial Register|trialregister\.nl|\bNTR\b|onderzoekmetmensen	NL7254	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+rebec	Brazilian Clinical Trials Registry (ReBEC)	RBR-([0-9a-z]{6,8})	RBR-\1		RBR-7j4wbk	https://ensaiosclinicos.gov.br/rg/{id}	ictrp	clinical	number	
+rpcec	Cuban Public Registry of Clinical Trials (RPCEC)	RPCEC(\d{8})	RPCEC\1		RPCEC00000320	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+repec	Peruvian Clinical Trial Registry (REPEC)	PER-(\d{3}-\d{2})	PER-\1	REPEC|Peru|ensayosclinicos	PER-012-19	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+tctr	Thai Clinical Trials Registry (TCTR)	TCTR(\d{11})	TCTR\1		TCTR20200101001	https://www.thaiclinicaltrials.org/show/{id}	ictrp	clinical	number	
+slctr	Sri Lanka Clinical Trials Registry (SLCTR)	SLCTR/(\d{4}/\d{3})	SLCTR/\1		SLCTR/2019/012	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+cris	Clinical Research Information Service, Korea (CRiS)	KCT(\d{7})	KCT\1		KCT0001234	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+lbctr	Lebanese Clinical Trials Registry (LBCTR)	LBCTR(\d{10})	LBCTR\1		LBCTR2019010123	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+itmctr	International Traditional Medicine Clinical Trial Registry (ITMCTR)	ITMCTR(\d{10,13})	ITMCTR\1		ITMCTR2021000123	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
+hkuctr	HKU Clinical Trials Registry (HKUCTR)	HKUCTR-(\d{3,5})	HKUCTR-\1		HKUCTR-1234		none	clinical	number	
+eupas	EU PAS Register (HMA-EMA Catalogue of real-world data studies)	EUPAS(\d{3,6})	EUPAS\1		EUPAS12345		none	clinical	number	
+utn	WHO Universal Trial Number	U(\d{4}-\d{4}-\d{4})	U\1		U1111-1234-5678		none	clinical	number	
+prospero	PROSPERO	CRD\s?(4\d{10,13})	CRD\1		CRD42020123456	https://www.crd.york.ac.uk/PROSPERO/view/{id}	prospero	systematic review	number	
+inplasy	INPLASY	INPLASY\s?(\d{9,10})	INPLASY\1		INPLASY202050001		inplasy	systematic review	number	
+researchregistry	Research Registry	(researchregistry|reviewregistry)(\d{1,5})	\1\2		researchregistry1234		none	clinical	number	
+aea	AEA RCT Registry	AEARCTR-(\d{7})	AEARCTR-\1		AEARCTR-0001234	https://www.socialscienceregistry.org/trials/{num}	aea	social science	number	
+egap	EGAP Registry	(20\d{6}[A-Z]{2})	\1	EGAP	20150708AA		none	social science	number	
+ridie	Registry for International Development Impact Evaluations (RIDIE)	RIDIE-STUDY-ID-([0-9a-f]{12,14})	RIDIE-STUDY-ID-\1		RIDIE-STUDY-ID-5a1b2c3d4e5f6		none	social science	number	
+pcte	PreclinicalTrials.eu	PCTE(\d{7})	PCTE\1		PCTE0000405		pcte	animal research	number	
+asr	Animal Study Registry	10\.17590/asr\.(\d{7})	10.17590/asr.\1		10.17590/asr.0000123	https://doi.org/{id}	asr	animal research	number	
+anzctr_search	Australian New Zealand Clinical Trials Registry (ANZCTR)	(?i:anzctr\.org\.au/\S*?searchTxt=(\d{14}))	ACTRN\1		http://www.anzctr.org.au/TrialSearch.aspx?searchTxt=12618000609257&isBasic=True	https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?ACTRN={digits}	ictrp	clinical	link	
+anzctr_record	Australian New Zealand Clinical Trials Registry (ANZCTR)	(?i:anzctr\.org\.au/\S*?[?&]id=(\d+))	ANZCTR record \1		https://www.anzctr.org.au/Trial/Registration/TrialReview.aspx?id=336603	{match}	none	clinical	link	
+chictr_record	Chinese Clinical Trial Registry (ChiCTR)	(?i:chictr\.org\.cn/showproj(?:en)?\.(?:aspx|html)\?proj=(\d+))	ChiCTR record \1		http://www.chictr.org.cn/showproj.aspx?proj=40996	{match}	none	clinical	link	
+prospero_record	PROSPERO	(?i:crd\.york\.ac\.uk/prospero/(?:display_record\.php\?RecordID=|view/)(\d+))	PROSPERO record \1		https://www.crd.york.ac.uk/PROSPERO/display_record.php?RecordID=88609	{match}	prospero	systematic review	link	
+ctri_record	Clinical Trials Registry - India (CTRI)	(?i:ctri\.nic\.in/\S*?trialid=(\d+))	CTRI record \1		http://ctri.nic.in/Clinicaltrials/pmaindet2.php?trialid=12345	{match}	none	clinical	link	
+umin_record	UMIN Clinical Trials Registry (UMIN-CTR)	(?i:umin\.ac\.jp/\S*?recptno=(R\d{9}))	UMIN-CTR record \1		https://center6.umin.ac.jp/cgi-open-bin/ctr_e/ctr_view.cgi?recptno=R000012345	{match}	none	clinical	link	
+irct_record	Iranian Registry of Clinical Trials (IRCT)	(?i:irct\.(?:ir|behdasht\.gov\.ir)/trial/(\d+))	IRCT record \1		https://www.irct.ir/trial/12345	{match}	none	clinical	link	
+nl_record	Netherlands Trial Register (NTR)	(?i:trialregister\.nl/trial/(\d{3,5}))	NL\1		https://www.trialregister.nl/trial/7254	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	link	
+aea_record	AEA RCT Registry	(?i:socialscienceregistry\.org/trials/(\d{1,7}))	AEARCTR-\1		https://www.socialscienceregistry.org/trials/1234	https://www.socialscienceregistry.org/trials/{num}	none	social science	link	7

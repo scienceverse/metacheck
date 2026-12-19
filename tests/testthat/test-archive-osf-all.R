@@ -156,3 +156,56 @@ test_that("mode = 'all' names folders after component titles", {
   expect_true("Papercheck_Test_pngda" %in% dl$folder)
   expect_false(any(duplicated(dl$folder)))
 })
+
+
+test_that("a refused add-on folder does not stop the download (mode = 'all')", {
+  # the refusal is an empty list marked "osf_error"; only NULL was left out,
+  # so .osf_parse_response() stopped with "`resp` must be an HTTP response
+  # object"
+  api <- getOption("metacheck.osf.api")
+  parse_real <- metacheck:::.osf_parse_response
+  local_mocked_bindings(
+    osf_get_all_pages = function(url, ...) {
+      if (grepl("/files/$", url)) {
+        return(data.frame(id = "p", attributes = I(data.frame(
+          provider = c("osfstorage", "github")))))
+      }
+      if (grepl("/files/github/$", url)) return(data.frame(id = "x"))
+      # the listing of the folder "sub" is refused
+      metacheck:::.osf_error_result("forbidden")
+    },
+    .osf_parse_response = function(resp, ...) {
+      if (is.data.frame(resp) && identical(resp$id, "x")) {
+        return(data.frame(
+          osf_id = "d1", kind = "folder",
+          files = paste0(api, "/nodes/abcde/files/github/sub/"),
+          download_url = NA_character_, path = "/sub/", name = "sub"))
+      }
+      parse_real(resp, ...)
+    })
+  download_to <- withr::local_tempdir()
+  expect_no_error(res <- .osf_download_addons("abcde", download_to))
+  expect_equal(res, list(files = 0L, bytes = 0))
+})
+
+
+test_that(".osf_walk_nodes says so when the components of a node are not listed", {
+  # a failed listing was read as "no components", so a whole branch was not
+  # downloaded and nothing said so
+  local_mocked_bindings(
+    .mc_request = function(...) stop("no web request in this test"),
+    .osf_tree = function(...) NULL,
+    osf_get_all_pages = function(url, ...) {
+      if (grepl("/nodes/abcde/children/", url)) {
+        return(data.frame(id = c("child", "other"),
+                          attributes = I(data.frame(title = c("Child", "Other")))))
+      }
+      if (grepl("/nodes/child/children/", url)) {
+        return(metacheck:::.osf_error_result("request_failed"))
+      }
+      data.frame()
+    })
+  expect_warning(nodes <- .osf_walk_nodes("abcde"),
+                 "did not list the components of child")
+  expect_equal(nodes$osf_id, c("abcde", "child", "other"))
+})

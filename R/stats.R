@@ -128,12 +128,39 @@ stats <- function(text, ...) {
   out
 }
 
-# Whether a paper says its tests are one-sided, anywhere in its text: statcheck
-# reads one sentence at a time, and "All tests were one-sided" in the Method left
-# the results later flagged (#695, point 5). A named logical by paper_id.
+# Manuscript text rows excluding the reference list (section_type == "references"
+# or text$kind == "reference" in bibr 13.x). Used where cited paper titles in
+# the bibliography should not count as statements by the paper itself.
+.non_ref_text_rows <- function(paper) {
+  tx <- paper_table(paper, "text")
+  if (!is.data.frame(tx) || !nrow(tx)) return(tx)
+  is_ref <- rep(FALSE, nrow(tx))
+  if ("kind" %in% names(tx)) {
+    is_ref <- is_ref | (tolower(as.character(tx$kind)) %in% "reference")
+  }
+  if ("section_id" %in% names(tx)) {
+    sec <- tryCatch(paper_table(paper, "section", cols = c("section_id", "section_type")),
+                    error = \(e) NULL)
+    if (is.data.frame(sec) && nrow(sec) &&
+        all(c("section_id", "section_type") %in% names(sec))) {
+      m <- match(paste(tx$paper_id, tx$section_id, sep = "\u001f"),
+                 paste(sec$paper_id, sec$section_id, sep = "\u001f"))
+      sec_type <- tolower(as.character(sec$section_type[m]))
+      is_ref <- is_ref | (sec_type %in% "references")
+    }
+  }
+  tx[!is_ref, , drop = FALSE]
+}
+
+# Whether a paper says its tests are one-sided, anywhere in its text (excluding
+# the reference list): statcheck reads one sentence at a time, and "All tests
+# were one-sided" in the Method left the results later flagged (#695, point 5).
+# A named logical by paper_id.
 .paper_says_one_sided <- function(paper) {
-  tx <- paper_table(paper, "text", cols = "text")
-  if (!nrow(tx)) return(stats::setNames(logical(0), character(0)))
+  tx <- .non_ref_text_rows(paper)
+  if (!is.data.frame(tx) || !nrow(tx) || !"text" %in% names(tx)) {
+    return(stats::setNames(logical(0), character(0)))
+  }
   says <- grepl(paste0("\\bone[- ]?(?:tailed|sided)\\b|\\bdirectional\\s+(?:tests?|hypothes[ie]s|predictions?)\\b|",
                        "\\b(?:tests?|hypothes[ie]s)\\s+(?:were|was)\\s+directional\\b"),
                 tx$text, ignore.case = TRUE, perl = TRUE)

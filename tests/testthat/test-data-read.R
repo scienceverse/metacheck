@@ -18,6 +18,136 @@ test_that("data_read_head reads delimited text and detects the delimiter", {
   expect_equal(nrow(dft), 2)
 })
 
+test_that("data_read_head finds the delimiter when column names hold commas", {
+  # the comma was chosen because it occurs most often in the first line, so
+  # the file was read as one column and none of its columns was checked
+  semi <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c('"Age, years";"Score, raw, total";id', "23;5;1", "24;6;2"), semi)
+  expect_equal(.sniff_delimiter(semi), ";")
+  expect_equal(names(data_read_head(semi, n_rows = Inf)),
+               c("Age, years", "Score, raw, total", "id"))
+
+  tab <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("id\tnote, long, with, commas\tcond", "1\tx\ta", "2\ty\tb"), tab)
+  expect_equal(.sniff_delimiter(tab), "\t")
+
+  # a comma-separated file with semicolons inside a quoted value stays a csv
+  txt <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id,comment", '1,"well; it was fine; really"', "2,ok"), txt)
+  expect_equal(.sniff_delimiter(txt), ",")
+  # semicolons with decimal commas
+  dec <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id;rt;acc", "1;501,5;0,81", "2;503,0;0,82"), dec)
+  expect_equal(.sniff_delimiter(dec), ";")
+})
+
+test_that(".count_fields counts a delimiter only outside double quotes", {
+  expect_equal(.count_fields("", ","), 0L)
+  expect_equal(.count_fields("a", ","), 1L)
+  expect_equal(.count_fields('"a,b",c', ","), 2L)
+  expect_equal(.count_fields('"a""b,c",d,,', ","), 4L)
+  expect_equal(.count_fields("caf\u00e9;\"x;y\";z", ";"), 3L)
+})
+
+test_that("data_read_head keeps a header with more fields than the rows (#805)", {
+  # PsychoPy writes a header with every column of the experiment, and rows
+  # that end before the last columns; fread skipped the header and took the
+  # first row for the column names
+  skip_if_not_installed("data.table")
+  csv <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("trial,rt,resp,key,extra1,extra2",
+               "1,0.512,left,x",
+               "2,0.634,right,y",
+               "3,0.498,left,x"), csv)
+  df <- data_read_head(csv, n_rows = Inf)
+  expect_equal(names(df), c("trial", "rt", "resp", "key", "extra1", "extra2"))
+  expect_equal(nrow(df), 3)
+  expect_equal(df$rt, c(0.512, 0.634, 0.498))
+  expect_true(all(is.na(df$extra2)))
+  expect_equal(names(data_read_head(csv, n_rows = 2)), names(df))
+  expect_equal(.first_line_fields(csv, ","), 6L)
+
+  # a title line above a table is still not taken for the header
+  title <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("Table 1", "id,score", "1,10", "2,12", "3,9"), title)
+  expect_equal(names(data_read_head(title, n_rows = Inf)), c("id", "score"))
+})
+
+test_that("a table written with row names keeps its header (#631)", {
+  # R's write.table() writes the row names as a first column without a name,
+  # so the header has one field fewer than the rows; fread skipped the header
+  # and took the first row for the column names
+  skip_if_not_installed("data.table")
+  d <- data.frame(site = c("a", "b", "c", "d"), rich = c(7L, 10L, 14L, 9L),
+                  ph = c(7.09, 7.2, 7.25, 6.9))
+  txt <- withr::local_tempfile(fileext = ".txt")
+  utils::write.table(d, txt, sep = "\t")
+  expect_equal(.row_names_header(txt, "\t"), 1L)
+  df <- data_read_head(txt, n_rows = Inf)
+  expect_equal(names(df), c("row_names", "site", "rich", "ph"))
+  expect_equal(nrow(df), 4)
+  expect_equal(df$rich, d$rich)
+  expect_equal(df$ph, d$ph)
+  expect_equal(as.character(df$row_names), as.character(1:4))
+  expect_equal(names(data_read_head(txt, n_rows = 2)), names(df))
+  expect_equal(nrow(data_read_head(txt, n_rows = 2)), 2)
+  expect_equal(txt_classify_content(txt), "data")
+
+  # with commas, without quotes, and below a comment line
+  csv <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("# plots", "Achmil,Dacglo,Plalan", "LDF1,7.75,1.7,37.1",
+               "LDF2,10.2,0,65.55", "LDF3,3.1,2.2,40"), csv)
+  expect_equal(.row_names_header(csv, ","), 2L)
+  df <- data_read_head(csv, n_rows = Inf)
+  expect_equal(names(df), c("row_names", "Achmil", "Dacglo", "Plalan"))
+  expect_equal(df$row_names, c("LDF1", "LDF2", "LDF3"))
+  expect_equal(df$Dacglo, c(1.7, 0, 2.2))
+
+  # not a table with row names: the same number of fields on every line, a
+  # delimiter at the end of every row, a title line with one delimiter above
+  # the real header, and a file of two rows
+  same <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id,score", "1,10", "2,12", "3,9"), same)
+  expect_true(is.na(.row_names_header(same, ",")))
+  ends <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id,score", "1,10,", "2,12,", "3,9,"), ends)
+  expect_true(is.na(.row_names_header(ends, ",")))
+  title <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("Table 1, results", "id,group,score", "1,a,10", "2,b,12"), title)
+  expect_true(is.na(.row_names_header(title, ",")))
+  short <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("a,b", "x,1,2"), short)
+  expect_true(is.na(.row_names_header(short, ",")))
+})
+
+test_that("txt_classify_content recognises a table whose rows end in empty cells (#631)", {
+  # strsplit() drops the empty cells at the end of a row, so the rows had
+  # different numbers of fields
+  txt <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("id\tweight\tdate\tnote", "1\t132.0\t2018-06-28\t",
+               "2\t142.9\t2018-06-29\tdead", "3\t120.1\t\t"), txt)
+  expect_equal(txt_classify_content(txt), "data")
+  # prose with the odd comma is still not data
+  prose <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("This file describes the data, the code, and the licence.",
+               "Contact the authors for questions.", "Thank you."), prose)
+  expect_true(is.na(txt_classify_content(prose)))
+  # lines that end in a delimiter are not a table of two columns: program
+  # code, and a list with a comma after each value
+  code <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("import java.io.*;", "import javax.imageio.*;", "int n = 3;", "run(n);"), code)
+  expect_true(is.na(txt_classify_content(code)))
+  lst <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("\"Bellbird\",", "\"Falcon\",", "\"Kaka\",", "\"Tui\","), lst)
+  expect_true(is.na(txt_classify_content(lst)))
+  # a table that ends only its header, or only its rows, with a delimiter
+  # is recognised as before
+  head_end <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c("Selection\tView\tSpecies\t", "1\tSpectrogram 1\tWOTH",
+               "2\tSpectrogram 1\tEATO", "3\tSpectrogram 1\tWOTH"), head_end)
+  expect_equal(txt_classify_content(head_end), "data")
+})
+
 test_that("data_read_head honours n_rows", {
   csv <- withr::local_tempfile(fileext = ".csv")
   utils::write.csv(data.frame(a = 1:100), csv, row.names = FALSE)
@@ -42,6 +172,25 @@ test_that("data_read_head recovers a data frame from an .RData workspace", {
   expect_s3_class(df, "data.frame")
   expect_equal(names(df), c("id", "score"))
   expect_equal(nrow(df), 5)
+})
+
+test_that("data_read_head reads the largest table of an .RData workspace", {
+  skip_if_not_installed("processx")
+  # the tables of a workspace have no fixed order: of the data and a two-row
+  # codebook, the codebook was read and the data were not checked
+  f <- withr::local_tempfile(fileext = ".RData")
+  d <- data.frame(id = 1:50, score = rnorm(50))
+  codebook <- data.frame(variable = c("id", "score"), label = c("Person", "Score"))
+  save(d, codebook, file = f)
+  expect_equal(names(data_read_head(f, n_rows = Inf)), c("id", "score"))
+  expect_equal(nrow(data_read_head(f, n_rows = 5)), 5)
+
+  f2 <- withr::local_tempfile(fileext = ".RData")
+  demographics <- data.frame(id = 1:10, age = 21:30)
+  trials <- data.frame(id = rep(1:10, 20), rt = rnorm(200), correct = 1)
+  summary_table <- data.frame(m = 1, sd = 2)
+  save(demographics, trials, summary_table, file = f2)
+  expect_equal(names(data_read_head(f2, n_rows = Inf)), c("id", "rt", "correct"))
 })
 
 test_that("data_read_head returns NULL for an .RData with no data frame", {
@@ -446,4 +595,49 @@ test_that("an .rds with a labelled text column is read and counted before haven 
   expect_true("haven loaded: FALSE " %in% out)   # the case of the fault
   expect_true("values: 826 250 " %in% out)
   expect_true("manifest: FALSE " %in% out)
+})
+
+test_that("a labelled table read in a watched process can be checked in this one (#883)", {
+  # A file of 50 MB or more is read in a separate R process
+  # (.run_memory_guarded()), which loads haven there and not here. Without
+  # haven, .is_likert_item() stopped data_check ("<haven_labelled> -
+  # <haven_labelled> is not permitted", the 76 MB gfs_all_countries_wave2.sav
+  # of PsyArXiv preprint cd2hn_v2). This session has loaded haven already, so
+  # the check runs in a new one, with every file read in a watched process.
+  skip_on_cran()
+  skip_on_covr()   # see the test above
+  skip_if_not_installed("processx")
+  skip_if_not_installed("callr")
+  skip_if_not_installed("ps")
+  skip_if_not_installed("haven")
+  wd <- withr::local_tempdir()
+  sav <- file.path(wd, "survey.sav")
+  set.seed(883)
+  item <- function() haven::labelled(sample(1:5, 30, TRUE), c(never = 1, always = 5))
+  haven::write_sav(data.frame(q_1 = item(), q_2 = item(), q_3 = item(),
+                              cnt = haven::labelled(sample(c("SE", "NO"), 30, TRUE),
+                                                    c(Sweden = "SE", Norway = "NO"))), sav)
+  root <- normalizePath(test_path("..", ".."), winslash = "/", mustWork = FALSE)
+  load <- if (file.exists(file.path(root, "DESCRIPTION")) && dir.exists(file.path(root, "R")))
+    sprintf("suppressMessages(pkgload::load_all(%s, quiet = TRUE, helpers = FALSE))", deparse(root))
+  else "suppressMessages(library(metacheck))"
+  prog <- file.path(wd, "p.R")
+  writeLines(c(load,
+               'options(metacheck.memory_guard_mb = 0)',
+               sprintf('f <- %s', deparse(gsub("\\\\", "/", sav))),
+               'cat("watched:", metacheck:::.memory_guard_needed(f), "\n")',
+               'cat("haven before:", "haven" %in% loadedNamespaces(), "\n")',
+               'df <- metacheck:::.data_read_file(f)$tables[[1]]',
+               'cat("haven after:", "haven" %in% loadedNamespaces(), "\n")',
+               'cat("blocks:", length(metacheck:::.detect_scale_blocks(df)), "\n")',
+               'cat("values:", metacheck:::.text_counts(df$cnt)$values, "\n")'), prog)
+  rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  res <- processx::run(rscript, prog, error_on_status = FALSE, timeout = 180)
+  expect_equal(res$status, 0L, info = res$stderr)
+  out <- strsplit(res$stdout, "\r?\n")[[1]]
+  expect_true("watched: TRUE " %in% out)
+  expect_true("haven before: FALSE " %in% out)   # the case of the fault
+  expect_true("haven after: TRUE " %in% out)
+  expect_true("blocks: 1 " %in% out)
+  expect_true(any(grepl("^values: (SE NO|NO SE) $", out)))
 })

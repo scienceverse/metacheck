@@ -93,6 +93,9 @@ llm <- function(text, system_prompt,
   unique_text <- .llm_sanitise_text(unique_text)
   ncalls <- length(unique_text)
 
+  # check if json schema type is set for a structured return
+  structured <- !is.null(type)
+
   if (ncalls == 0 && nrow(text) == 0) stop("No calls to the LLM")
   if (ncalls == 0) {
     # every text is NA: nothing to ask, every answer is missing
@@ -140,9 +143,6 @@ llm <- function(text, system_prompt,
   }, error = \(e) {
     stop("Misspecified params argument:\n", e$message, call. = FALSE)
   })
-
-  # check if json schema type is set for a structured return
-  structured <- !is.null(type)
 
   # ollama checks ----
   use_ollama_native <- FALSE
@@ -263,12 +263,22 @@ llm <- function(text, system_prompt,
   # iterate over the text ----
   responses <- lapply(seq_along(unique_text), function(i) {
     key <- if (use_cache)
-      .llm_cache_key(unique_text[i], system_prompt, type, model, params) else NULL
+      .llm_cache_key(unique_text[i], system_prompt, type, model, params,
+                     reasoning_api_args) else NULL
     if (!is.null(key)) {
       hit <- .llm_cache_get(key)
       if (!is.null(hit)) {
         pb$tick()
-        return(hit$df)
+        df <- hit$df
+        if (structured && nrow(df) > 0) {
+          # the stored rows carry the text they were made for; a text that
+          # differs from it only by a removed character has the same key
+          df$.join_key. <- orig_text[i]
+          # an answer stored without capture_reasoning has no such column
+          if (isTRUE(capture_reasoning) && is.null(df$.reasoning))
+            df$.reasoning <- hit$thinking %||% NA_character_
+        }
+        return(df)
       }
     }
     # Each request waits at most llm_timeout() (ellmer's own default is 5
@@ -673,6 +683,21 @@ llm <- function(text, system_prompt,
   # Single object -- convert NULLs to NAs and make one-row df
   if (is.list(result)) {
     result[vapply(result, is.null, logical(1))] <- NA
+    # A field holding a list of values ({is_scale: true, remove: []}, or
+    # remove: ["a", "b"]) is kept as a list column of the one row:
+    # as.data.frame() stopped on an empty list ("differing number of rows:
+    # 1, 0") and made one row per value of a longer one. Arrays of objects
+    # (data frames) keep the path below.
+    multi <- vapply(result, function(v) !is.data.frame(v) && (is.list(v) || length(v) != 1),
+                    logical(1))
+    if (any(multi) && !is.null(names(result)) &&
+        !any(vapply(result, is.data.frame, logical(1)))) {
+      out <- data.frame(row.names = 1L)
+      for (nm in names(result)) {
+        out[[nm]] <- if (multi[[nm]]) I(list(unlist(result[[nm]]))) else result[[nm]]
+      }
+      return(out)
+    }
   }
   as.data.frame(result)
 }
@@ -739,15 +764,25 @@ llm_model_list <- function(platform = NULL) {
     stop("Invalid platforms: ", paste(invalid, collapse = ", "))
   }
 
+  # the connection is checked once, not once for each platform (without
+  # internet each check is three tries); ollama is local and needs none
+  is_online <- if (any(platform != "ollama")) online() else TRUE
+
   # get models and ignore errors, add platform name
   models <- lapply(platform, \(p) {
-    if (p != "ollama" && !online()) {
+    if (p != "ollama" && !is_online) {
       return(NULL)
     }
     tryCatch({
-        # skip if google api key isn't set, otherwise it requests login
-      if (p %in% c("google_gemini", "google_vertex") &&
-        Sys.getenv("GOOGLE_API_KEY") == "") {
+        # skip if google api key isn't set, otherwise it requests login.
+        # google_gemini takes GOOGLE_API_KEY or GEMINI_API_KEY (as ellmer
+        # does), so a user with only GEMINI_API_KEY, whose default platform
+        # is google_gemini (.onLoad()), sees its models (C-13)
+      google_keys <- switch(p,
+        google_gemini = c("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+        google_vertex = "GOOGLE_API_KEY"
+      )
+      if (!is.null(google_keys) && all(Sys.getenv(google_keys) == "")) {
         return(NULL)
       }
 
@@ -1098,6 +1133,8 @@ llm_model <- function(model = NULL) {
 #' Set or get metacheck LLM use
 #'
 #' Mainly for use in optional LLM workflows in modules
+#'
+#' This is the global setting. Every module copies it in its argument `llm`, unless that argument is given: `module_run(paper, "power", llm = TRUE)` lets one module use the model while the global setting is off.
 #'
 #' @param llm_use if logical, sets whether to use LLMs
 #'

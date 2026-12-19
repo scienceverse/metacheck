@@ -37,9 +37,11 @@
     v[[1]] <- bitwAnd(v[[1]], 0x7FL)
     return(sum(v * 256^(rev(seq_along(v)) - 1)))
   }
-  s <- gsub("[^0-7]", "", .tar_str(r))
-  if (!nzchar(s)) return(0)
-  d <- as.integer(strsplit(s, "", fixed = TRUE)[[1]])
+  # the octal digits before the first null byte, taken from the bytes: read
+  # as text first, a field of a file that is not a tar stopped gsub()
+  # ("input string 1 is invalid")
+  d <- as.integer(r[r >= as.raw(0x30) & r <= as.raw(0x37) & cumsum(r == as.raw(0)) == 0]) - 48L
+  if (!length(d)) return(0)
   sum(d * 8^(rev(seq_along(d)) - 1))
 }
 
@@ -199,8 +201,9 @@
 
   # Keyed apart from zip_peek()'s entries for the same URL.
   key <- paste0("tar:", url)
-  if (isTRUE(cache) && .zip_peek_cache_has(key)) {
-    listing <- .zip_peek_cache_get(key)
+  entry <- if (isTRUE(cache)) .zip_peek_cache_entry(key)
+  if (!is.null(entry)) {
+    listing <- entry[[1]]
     assign(url, listing, envir = .tar_peek_cache)
     return(listing)
   }

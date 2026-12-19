@@ -428,7 +428,7 @@ test_that("dataverse_file_download extracts only wanted members with unzip_types
   requested <- character(0)
   testthat::local_mocked_bindings(
     .dataverse_info = .zip_dataset_info,
-    .dataverse_zip_members = function(url, dest, keep_types, max_file_size,
+    .archive_zip_members = function(url, dest, keep_types, max_file_size,
                                       size = NULL) {
       requested <<- c(requested, url)
       expect_equal(keep_types, "data")
@@ -457,7 +457,7 @@ test_that("dataverse_file_download extracts only wanted members with unzip_types
 test_that("dataverse_file_download falls back to a whole download when the zip cannot be read", {
   testthat::local_mocked_bindings(
     .dataverse_info = .zip_dataset_info,
-    .dataverse_zip_members = function(url, dest, keep_types, max_file_size,
+    .archive_zip_members = function(url, dest, keep_types, max_file_size,
                                       size = NULL) NULL
   )
   testthat::local_mocked_bindings(
@@ -703,3 +703,51 @@ test_that("the repository survey's Dataverse hosts and prefixes are added to the
   expect_true(all(grepl("^10\\.[0-9]{4,9}$", p)))
   expect_true(all(c("10.18150") %in% unlist(.dataverse_doi_prefix_hosts_survey())))
 })
+
+test_that("two Dataverse files with one name in different folders are both saved (A2-4)", local({
+  # Dataverse gives a file's folder in directoryLabel
+  entry <- function(id, dir, txt) list(
+    label = "data.csv", directoryLabel = dir,
+    dataFile = list(id = id, filesize = nchar(txt),
+                    checksum = list(type = "MD5", value = digest::digest(txt, "md5", serialize = FALSE))))
+  e <- .dataverse_file_entry(entry(1, "study1", "one"), "dv.example.org")
+  expect_equal(e$name, "data.csv")
+  expect_equal(e$path, "study1/data.csv")
+  # a file without a folder: the path is the name
+  e <- .dataverse_file_entry(list(label = "a.csv", dataFile = list(id = 3, filesize = 1)),
+                             "dv.example.org")
+  expect_equal(e$path, "a.csv")
+
+  info <- data.frame(dataverse_host = "dataverse.nl", dataverse_doi = "10.1/X")
+  info$files <- list(list(entry(1, "study1", "one"), entry(2, "study2", "second")))
+  to <- withr::local_tempdir()
+  local_mocked_bindings(.dataverse_info = function(...) info,
+                        .dataverse_headers = function(req) req)
+  httr2::local_mocked_responses(function(req) {
+    httr2::response(200, body = charToRaw(if (grepl("/1$", req$url)) "one" else "second"))
+  })
+  dl <- suppressMessages(dataverse_file_download("dataverse.nl", "10.1/X", download_to = to))
+  expect_equal(dl$key, c("study1/data.csv", "study2/data.csv"))
+  expect_true(all(dl$downloaded))
+  saved <- list.files(to, recursive = TRUE)
+  expect_equal(sum(grepl("study1/data.csv$", saved)), 1)
+  expect_equal(sum(grepl("study2/data.csv$", saved)), 1)
+}))
+
+test_that("dataverse_info reads the other hosts when one host cannot be found (A2-17)", local({
+  # only the first link's host was checked, so the call stopped when that
+  # host was unreachable and ran when the same link came second
+  local_mocked_bindings(online = function(url, ...) !grepl("dataverse.nl", url, fixed = TRUE),
+                        .batch_query = function(...) list(NULL))
+  urls <- c("https://dataverse.nl/dataset.xhtml?persistentId=doi:10.34894/AAAAAA",
+            "https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/GGDUND")
+  info <- suppressWarnings(suppressMessages(dataverse_info(urls)))
+  expect_equal(info$dataverse_host, c("dataverse.nl", "dataverse.harvard.edu"))
+  info <- suppressWarnings(suppressMessages(dataverse_info(rev(urls))))
+  expect_equal(nrow(info), 2)
+
+  # no host can be found: the computer has no connection
+  local_mocked_bindings(online = function(...) FALSE)
+  expect_error(suppressMessages(dataverse_info(urls)), "seems to be offline")
+  expect_true(.any_host_online("a.example.org") %in% FALSE)
+}))

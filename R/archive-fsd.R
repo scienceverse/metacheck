@@ -64,7 +64,7 @@ fsd_links <- function(paper) {
     "|(?:https?://)?doi\\.org/10\\.60686/[A-Za-z0-9.-]+",
     "|(?:https?://)?urn\\.fi/urn:nbn:fi:fsd:[A-Za-z0-9.-]+"
   )
-  found_href <- paper_table(paper, "url") |>
+  found_href <- .paper_links(paper) |>
     dplyr::filter(grepl(fsd_regex, href, ignore.case = TRUE, perl = TRUE))
 
   fsd_bare_regex <- "FSD[0-9]{3,6}"
@@ -79,6 +79,12 @@ fsd_links <- function(paper) {
     dplyr::mutate(href = sub("/+$", "", href)) |>
     unique()
 }
+
+# The columns of a record that was read and the kind of each, which the
+# records get too when none of a call was read (see .info_same_columns())
+.fsd_info_cols <- c(
+  title = "character", FSD_title = "character", FSD_doi = "character",
+  FSD_access = "character", files = "list")
 
 #' Retrieve info from FSD by URL
 #'
@@ -99,7 +105,12 @@ fsd_links <- function(paper) {
 #'   same study instead of re-querying FSD (see [repo_info_cache_clear()]);
 #'   default `FALSE`
 #'
-#' @returns a data frame of information
+#' @returns a data frame of information; the column `error` gives the
+#'   reason a record could not be read, and is `NA` for a record that was read. The title is in the column `title`, as in the other `*_info()`
+#'   functions; `FSD_title` holds the same values, is kept for now and will be
+#'   removed
+#'   When no record of a call could be read, the result still has the columns
+#'   of a record that was read, empty (`NA`), and each reason in `error`.
 #' @export
 #' @examples
 #' \donttest{
@@ -121,74 +132,13 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
-  # handle list of links
-  if (is.data.frame(fsd_url)) {
-    table <- fsd_url
-    id_col_name <- colnames(table[id_col])
-    raw_urls <- table[[id_col]]
-  } else {
-    id_col_name <- "fsd_url"
-    raw_urls <- unique(fsd_url) |> stats::na.omit()
-    table <- data.frame(fsd_url = raw_urls)
-  }
-
-  # remove blank, missing, duplicate, or invalid IDs
-  ids <- data.frame(
-    fsd_url = raw_urls
-  )
-  ids <- ids[!is.na(ids$fsd_url), , drop = FALSE] |> unique()
-  valid_ids <- unique(ids$fsd_url)
-
-  if (length(valid_ids) == 0) {
-    ("No valid FSD links") |>
-      list(what = _) |>
-      pb$tick(0, tokens = _)
-    return(table)
-  }
-
-  # iterate over valid IDs
-  paste0(
-    "Starting FSD retrieval for ",
-    length(valid_ids), " item",
-    ifelse(length(valid_ids) == 1, "", "s"), "..."
-  ) |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  id_info <- vector("list", length(valid_ids))
-  i <- 0
-  error <- FALSE
-  while (!error & i < length(valid_ids)) {
-    i <- i + 1
-    id <- valid_ids[[i]]
-    cached <- if (isTRUE(cache)) .repo_info_cache_get("fsd", id) else NULL
-    if (!is.null(cached)) {
-      info <- cached
-    } else {
-      info <- .fsd_info(id)
-      if (isTRUE(cache) && .repo_info_ok(info))
-        .repo_info_cache_put("fsd", id, info)
-    }
-    if ("error" %in% names(info)) error <- TRUE
-    id_info[[i]] <- info
-  }
-
-  info <- id_info |>
-    do.call(dplyr::bind_rows, args = _) |>
-    dplyr::left_join(ids, by = "fsd_url")
-
-  # reduplicate and add original table info
-  by <- stats::setNames("fsd_url", id_col_name)
-  data <- dplyr::left_join(table, info,
-    by = by,
-    suffix = c("", ".fsd")
-  )
-
-  paste0("...FSD retrieval complete!") |>
-    list(what = _) |>
-    pb$tick(0, tokens = _)
-
-  return(data)
+  .repo_info_table(
+    fsd_url, id_col, url_col = "fsd_url",
+    fetch = function(url, pb) .fsd_info(url), label = "FSD", unit = "item",
+    cache = cache, pb = pb, cache_host = "fsd",
+    after = function(info) .info_title_col(.info_error_col(info), "FSD_title"),
+    suffix = ".fsd",
+    cols = .fsd_info_cols)
 }
 
 #' Retrieve info from FSD by URL
@@ -231,10 +181,12 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
   # RECORD itself also has its own titlStmt under docDscr (its title is
   # "DDI description: <study title>", not the study's own title), so this
   # must be anchored at stdyDscr specifically, not a bare //titl.
-  stdy_titl <- xml2::xml_find_first(doc, "//stdyDscr/citation/titlStmt/titl")
-  obj$FSD_title <- if (!is.na(stdy_titl)) xml2::xml_text(stdy_titl) else NA_character_
+  stdy_titl <- .xml_first(doc, "//stdyDscr/citation/titlStmt/titl")
+  # `title` as in the other *_info() functions; `FSD_title` is kept for now
+  obj$title <- if (!is.na(stdy_titl)) xml2::xml_text(stdy_titl) else NA_character_
+  obj$FSD_title <- obj$title
 
-  doi_node <- xml2::xml_find_first(
+  doi_node <- .xml_first(
     doc, "//stdyDscr/citation/titlStmt/IDNo[@agency='DOI']")
   obj$FSD_doi <- if (!is.na(doi_node)) xml2::xml_text(doi_node) else NA_character_
 
@@ -243,15 +195,15 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
   # style license string; reported as-is rather than reinterpreted, since
   # the lettered categories are FSD's own internal scheme, not a standard
   # this package should try to re-derive.
-  restrctn <- xml2::xml_find_first(doc, "//stdyDscr/dataAccs/useStmt/restrctn")
+  restrctn <- .xml_first(doc, "//stdyDscr/dataAccs/useStmt/restrctn")
   obj$FSD_access <- if (!is.na(restrctn)) xml2::xml_text(restrctn) else NA_character_
 
   # File inventory: one fileDscr per data file. name/format/case/variable
   # counts only -- no download URI exists in this record at all (see file
   # header comment), so there is no file_url/size-in-bytes to carry here.
-  file_nodes <- xml2::xml_find_all(doc, "//fileDscr")
+  file_nodes <- .xml_all(doc, "//fileDscr")
   .node_text <- function(n, path) {
-    v <- xml2::xml_find_first(n, path)
+    v <- .xml_first(n, path)
     if (is.na(v)) NA_character_ else xml2::xml_text(v)
   }
   file_list <- if (length(file_nodes) == 0) {

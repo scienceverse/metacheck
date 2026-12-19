@@ -33,7 +33,8 @@ against), and \code{category} (always NA — pip's own error text is not
 classified into categories the way \code{\link[=.repro_classify_install_message]{.repro_classify_install_message()}}
 does for R's install.packages()/BiocManager error shapes) — same column
 SET as \code{\link[=repro_install_deps]{repro_install_deps()}} so callers do not need to branch on which
-language ran.
+language ran — and \code{version_note} (says that a pinned version could not
+be installed and the current one was, else "").
 }
 \description{
 The process-sandbox twin of \code{\link[=repro_install_deps]{repro_install_deps()}}: installs each

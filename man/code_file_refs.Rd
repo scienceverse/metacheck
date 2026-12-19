@@ -8,7 +8,8 @@ code_file_refs(
   code_text,
   lang = c("R", "Python", "SPSS", "SAS", "Stata", "Mplus", "MATLAB"),
   include_writes = FALSE,
-  writes_only = FALSE
+  writes_only = FALSE,
+  comments_removed = FALSE
 )
 }
 \arguments{
@@ -28,6 +29,10 @@ consumes.}
 Python, MATLAB, Stata and SAS (see \code{.code_write_regex()}), so that
 \code{code_check} does not report a file a script of the deposit makes as
 missing (#648)}
+
+\item{comments_removed}{set to TRUE when \code{code_text} is the result of
+\code{\link[=code_remove_comments]{code_remove_comments()}} for this language, so that the comments are not
+searched for a second time}
 }
 \value{
 a vector of files that are referenced in the code

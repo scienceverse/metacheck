@@ -1,3 +1,16 @@
+# the demo paper with its references numbered 0 to 4, as it was stored when
+# the tests of ref_accuracy below were written (it is stored with 1 to 5 since
+# the bibr 12.0 form); these tests name references by those numbers
+demopaper0 <- function() {
+  p <- demopaper()
+  p$bib$bib_id <- p$bib$bib_id - 1L
+  p$bib_match$bib_id <- p$bib_match$bib_id - 1L
+  cites <- p$xref$xref_type == "bib"
+  p$xref$target_id[cites] <- p$xref$target_id[cites] - 1L
+  p
+}
+
+
 # title searches that find nothing, for tests whose references cite a DOI
 # that does not exist (these are searched by title)
 mock_no_search <- function(env = parent.frame()) {
@@ -52,8 +65,9 @@ test_that("ref_miscitation", {
 
   mod_output <- module_run(paper, module, db = db)
   expect_equal(mod_output$table$doi[[1]], test_doi)
+  # the bib_id of the miscited reference
   expect_equal(mod_output$summary_table$`miscite_10.1037/0003-066x.54.6.408`,
-               1)
+               2)
 
   ## all matched papers are reported
   db <- data.frame(
@@ -62,7 +76,8 @@ test_that("ref_miscitation", {
     warning = c("Warning A", "Warning B")
   )
   mod_output <- module_run(paper, module, db = db)
-  expect_length(mod_output$report, 2)
+  # the sentence on how many references were checked, and one part per paper
+  expect_length(mod_output$report, 3)
 })
 
 
@@ -296,8 +311,9 @@ test_that("ref_consistency reports a citation to a missing reference, and reads 
   # a citation with a bib_id that is not in the bibliography was never
   # reported, and an older bibr export ("bib" xrefs) had no citations at all
   p <- demopaper()
-  x <- p$xref[p$xref$xref_type == "bibr", ][1, ]
-  x$xref_id <- 99L; x$contents <- "(Nobody, 1900)"
+  x <- p$xref[p$xref$xref_type == "bib", ][1, ]
+  x$xref_id <- max(p$xref$xref_id) + 1L
+  x$target_id <- 99L; x$contents <- "(Nobody, 1900)"
   p$xref <- rbind(p$xref, x)
   mo <- module_run(p, "ref_consistency")
   expect_equal(mo$summary_table$n_missing, 1)
@@ -331,7 +347,7 @@ test_that("ref_accuracy counts a reference with several bib_match rows once, and
 
 test_that("ref_accuracy accepts a cited DOI written as a URL", {
   # a PLOS article URL around the matched DOI was flagged as a DOI mismatch
-  p <- demopaper()
+  p <- demopaper0()
   i <- match(p$bib_match$bib_id[1], p$bib$bib_id)
   doi <- p$bib_match$doi[1]
   p$bib$doi[i] <- paste0("http://journals.plos.org/plosone/article?id=", doi)
@@ -365,7 +381,7 @@ test_that("ref_accuracy accepts a cited DOI written as a URL", {
 })
 
 test_that("ref_accuracy asks doi.org about a cited DOI without a record", {
-  p <- demopaper()
+  p <- demopaper0()
   i <- match(1, p$bib$bib_id)
   own_rec <- p$bib_match[p$bib_match$bib_id == 1, ]
   p$bib_match <- p$bib_match[p$bib_match$bib_id != 1, ]
@@ -432,7 +448,7 @@ test_that("ref_accuracy asks doi.org about a cited DOI without a record", {
 test_that("ref_accuracy lists references without a DOI that no registry holds", {
   # bib 3 (Lakens 2018) has no DOI; without its CrossRef match it is searched
   # by title in CrossRef, then in DataCite, then in Semantic Scholar
-  p <- demopaper()
+  p <- demopaper0()
   p$bib_match <- p$bib_match[p$bib_match$bib_id != 3, ]
   title <- p$bib$title[p$bib$bib_id == 3]
   local_mocked_bindings(doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = NA))
@@ -551,7 +567,7 @@ test_that("ref_accuracy lists references without a DOI that no registry holds", 
 test_that("ref_accuracy accepts author lists truncated with et al.", {
   # bib 3 (Lakens, Scheel & Isager 2018) cites only Lakens; its record has
   # all three. A confident match, so the record is compared.
-  p <- demopaper()
+  p <- demopaper0()
   i <- p$bib$bib_id == 3
   m <- p$bib_match$bib_id == 3
   p$bib_match$score[m] <- 90
@@ -580,7 +596,7 @@ test_that("ref_accuracy accepts author lists truncated with et al.", {
 test_that("ref_accuracy compares a record that a title search finds", {
   # bib 3 without its CrossRef match is searched by title; a record with the
   # same title whose authors or year differ flags it
-  p <- demopaper()
+  p <- demopaper0()
   p$bib_match <- p$bib_match[p$bib_match$bib_id != 3, ]
   title <- p$bib$title[p$bib$bib_id == 3]
   local_mocked_bindings(doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = NA),
@@ -698,7 +714,7 @@ test_that("ref_accuracy compares a record that a title search finds", {
 test_that("ref_accuracy discovers synthetic errors and ignores cosmetic differences", {
   # bib 1 (Eagly & Wood 1999) cites its own DOI and matches its record; each
   # case changes the citation or the record and runs the module on it
-  base <- demopaper()
+  base <- demopaper0()
   i <- match(1, base$bib$bib_id)
   m <- match(1, base$bib_match$bib_id)
   # a cited DOI that does not exist is searched by its title, which finds
@@ -1052,9 +1068,16 @@ test_that("ref_accuracy discovers synthetic errors and ignores cosmetic differen
 
   # a cited DOI that the registry lists as an alias of the record's DOI is a
   # note, not an incoherence
-  r <- run(\(p) { p$bib_match$doi[m] <- "10.1037/alias-of-the-cited"; p })
+  # (in a paper that kept the score of the record a title search found)
+  kept <- \(p) { p$bib_match$score[p$bib_match$bib_id == 3] <- 0.9; p }
+  r <- run(\(p) { p$bib_match$doi[m] <- "10.1037/alias-of-the-cited"; kept(p) })
   expect_true(r$doi_alias)
   expect_false(r$incoherent)
+  # a paper that lost its scores (a record without a score for a reference
+  # that cites no DOI): the record may come from a title search, so a flag
+  r <- run(\(p) { p$bib_match$doi[m] <- "10.1037/alias-of-the-cited"; p })
+  expect_false(r$doi_alias)
+  expect_true(r$doi_mismatch)
 })
 
 test_that("ref_accuracy counts references without a DOI and suggests a DOI for confident matches (#528)", {
@@ -1063,7 +1086,7 @@ test_that("ref_accuracy counts references without a DOI and suggests a DOI for c
   # bib 3 printed no DOI; CrossRef found one. The demo cites only its first
   # author, which would be flagged
   demo3 <- \() {
-    p <- demopaper()
+    p <- demopaper0()
     p$bib$authors[p$bib$bib_id == 3] <- "Lakens, Daniël; Scheel, Anne M; Isager, Peder M"
     p
   }
@@ -1126,7 +1149,7 @@ test_that("ref_accuracy reads DOIs from the reference text and lists entries it 
     p$text$text[p$text$text_id == p$bib$text_id[p$bib$bib_id == id]] <- text
     p
   }
-  base <- demopaper()
+  base <- demopaper0()
   i <- match(3, base$bib$bib_id)
   k <- match(3, base$bib_match$bib_id)
   base$bib_match$score[k] <- 85
@@ -1159,7 +1182,7 @@ test_that("ref_accuracy reads DOIs from the reference text and lists entries it 
 
   # two references read as one entry are listed, not compared, and do not
   # change the traffic light
-  p <- demopaper()
+  p <- demopaper0()
   j <- match(1, p$bib$bib_id)
   p$bib$container[j] <- "Nature Reviews Neuroscience"
   p <- set_text(p, 1, "Eagly, A. H., & Wood, W. (1999). The origins of sex differences in human behavior: Evolved dispositions versus social roles. American Psychologist, 54(6), 408-423. https://doi.org/10.1037/ 0003-066x.54.6.408 Bar, M. (2004). Visual objects in context. Nature Reviews Neuroscience, 5(8), 617-629.")
@@ -1193,7 +1216,7 @@ test_that("ref_accuracy reads DOIs from the reference text and lists entries it 
 })
 
 test_that("ref_accuracy names the missing author, and ref_summary reports the same references", {
-  p <- demopaper()
+  p <- demopaper0()
   i <- match(1, p$bib$bib_id)
   p$bib$authors[i] <- "Eagley, Alice H; Wood, Wendy"
   mo <- module_run(p, "ref_accuracy")
@@ -1278,6 +1301,128 @@ test_that("ref_replication does not suggest the citing paper itself (#695)", {
   expect_true(tolower(row$doi_r) %in% tolower(mo$table$replication_doi[mo$table$paper_id == "B"]))
 })
 
+test_that("ref_replication keeps the individual report's URL in a project paper's reference", {
+  # "Individual report available at <url>" lost its URL, which was taken for a
+  # repeat of the link to the project paper's DOI
+  fl <- FLoRA()
+  row <- fl[grepl("available at https?://[^[:space:]]+$", fl$apa_ref_r), ][1, ]
+  report_url <- sub(".*available at (https?://[^[:space:]]+)$", "\\1", row$apa_ref_r)
+  p <- test_paper("x")
+  local_mocked_bindings(ref_table = function(paper)
+    data.frame(paper_id = p$paper_id, bib_id = 1L, doi = row$doi_o, text = "original"))
+  mo <- module_run(p, "ref_replication")
+  refs <- mo$table$replication_ref[mo$table$replication_doi %in% row$doi_r]
+  expect_true(any(endsWith(refs, report_url)))
+  report <- paste(unlist(mo$report), collapse = " ")
+  expect_match(report, paste0("href='", report_url, "'"), fixed = TRUE)
+})
+
+test_that("ref_replication counts a replication as cited by any DOI FLoRA gives for it", {
+  # an Open Science Collaboration row: doi_r is the project paper, url_r the
+  # study's own report, as a DOI link
+  fl <- FLoRA()
+  rpp <- fl[fl$doi_r %in% "10.1126/science.aac4716" & grepl("doi.org/", fl$url_r), ]
+  orig <- names(which(table(rpp$doi_o) >= 2))[1]
+  rows <- rpp[rpp$doi_o == orig, ]
+  report_doi <- sub("^https?://doi.org/", "", rows$url_r[1])
+  p <- test_paper("x")
+  local_mocked_bindings(ref_table = function(paper)
+    data.frame(paper_id = p$paper_id, bib_id = 1:2, doi = c(orig, tolower(report_doi)),
+               text = c("original", "report")))
+  mo <- module_run(p, "ref_replication")
+  # the cited study report is left out; the other study of the same original stays
+  expect_false(rows$url_r[1] %in% mo$table$replication_url)
+  expect_true(rows$url_r[2] %in% mo$table$replication_url)
+
+  # the citing paper is a preprint listed in alt_identifier_r
+  row <- fl[grepl("^10\\.31234/", fl$alt_identifier_r) & !grepl(",", fl$alt_identifier_r) &
+              !is.na(fl$doi_r), ][1, ]
+  p$info$doi <- paste0("https://doi.org/", row$alt_identifier_r)
+  local_mocked_bindings(ref_table = function(paper)
+    data.frame(paper_id = p$paper_id, bib_id = 1L, doi = row$doi_o, text = "original"))
+  mo <- module_run(p, "ref_replication")
+  expect_false(row$doi_r %in% mo$table$replication_doi)
+})
+
+test_that("ref_replication matches identifiers and titles as FLoRA writes them (#716)", {
+  sici <- "10.1002/(sici)1099-0771(199806)11:2<107::aid-bdm292>3.0.co;2-y"
+  fake <- dplyr::tibble(
+    doi_o = c("10.1/orig", "10.1/orig", "10.1/orig", sici, "10.1/twin", "10.1/twin", "10.1/asch"),
+    apa_ref_o = "Original",
+    doi_r = c("10.2/rep1", "10.2/rep2", "10.2/rep4", "10.2/rep3",
+              "10.2/twin1", "10.2/twin2", "10.2/nauts"),
+    apa_ref_r = c("Rep 1", "Jones, A., & Lee, B. (2021). A replication of the original effect in a new sample. J.",
+                  "Rep 4", "Rep 3",
+                  "Brown, A. (2020). Reproduction of a twin study in management science. M.",
+                  "Kim, B. (2021). Reproduction of a twin study in management science. M.",
+                  "Nauts, S. (2014). Forming Impressions of Personality. Social Psychology."),
+    url_r = NA_character_,
+    title_r = c("Rep one", "A replication of the original effect in a new sample", "Rep four",
+                "Rep three", rep("Reproduction of a twin study in management science", 2),
+                "Forming Impressions of Personality"),
+    alt_identifier_r = c("10.3/pre1, 10.3/pre2", NA, NA, NA, NA, NA, NA),
+    outcome = "failed", outcome_quote = NA_character_, type = "replication"
+  )
+  p <- test_paper("x")
+  local_mocked_bindings(FLoRA = function() fake)
+  refs <- \(doi, text) data.frame(paper_id = p$paper_id, bib_id = seq_along(doi), doi = doi, text = text)
+  local_mocked_bindings(ref_table = function(paper) refs(
+    c("10.1/orig", "10.3/PRE2", NA, sici,
+      "https://doi.org/10.1002/(sici)1099-0771(199806)11:2%3C107::aid-bdm292%3E3.0.co;2-y"),
+    c("original", "preprint",
+      "Jones, A. & Lee, B. (2021). A Replication of the Original Effect in a New Sample. Journal of Tests, 1.",
+      "Hsee", "Hsee again")))
+  mo <- module_run(p, "ref_replication")
+  # rep1 is cited as its second alternative identifier; rep2 by its title and
+  # first author without a DOI
+  expect_setequal(mo$table$replication_doi, c("10.2/rep4", "10.2/rep3"))
+  # an original cited twice, once percent-encoded, is one original with one
+  # replication
+  expect_equal(sum(mo$table$replication_doi == "10.2/rep3"), 2)
+  expect_match(mo$summary_text, "We found 2 replications for 2 originals")
+  expect_equal(mo$summary_table$replications, 2)
+
+  # two reproductions with one title: the cited one is found by its first
+  # author, and a third author's work with that title hides neither
+  local_mocked_bindings(ref_table = function(paper) refs(
+    c("10.1/twin", NA, NA),
+    c("original", "Brown, A. (2020). Reproduction of a twin study in management science. M.",
+      "Lee, C. (2019). Reproduction of a twin study in management science. Working paper.")))
+  mo <- module_run(p, "ref_replication")
+  expect_equal(mo$table$replication_doi, "10.2/twin2")
+
+  # another version of the replication (a preprint with its own DOI) counts
+  local_mocked_bindings(ref_table = function(paper) refs(
+    c("10.1/orig", "10.31234/osf.io/abcde"),
+    c("original", "Jones, A. (2020). A replication of the original effect in a new sample. PsyArXiv.")))
+  mo <- module_run(p, "ref_replication")
+  expect_false("10.2/rep2" %in% mo$table$replication_doi)
+
+  # the paper is the replication, with a DOI FLoRA does not list
+  p$info$title <- "A Replication of the Original Effect in a New Sample"
+  p$info$doi <- "10.5/published"
+  local_mocked_bindings(ref_table = function(paper) refs("10.1/orig", "original"))
+  mo <- module_run(p, "ref_replication")
+  expect_false("10.2/rep2" %in% mo$table$replication_doi)
+
+  # a replication titled like its original is not cited by citing the original
+  local_mocked_bindings(ref_table = function(paper) refs(
+    "10.1/asch", "Asch, S. E. (1946). Forming impressions of personality. JASP, 41, 258."))
+  mo <- module_run(p, "ref_replication")
+  expect_equal(mo$table$replication_doi, "10.2/nauts")
+})
+
+test_that("reference modules run on a paper whose reference list could not be read", {
+  # bib has no rows and only bib_id; ref_table() stopped at its join
+  p <- test_paper("x")
+  p$bib <- data.frame(bib_id = integer(0))
+  rt <- ref_table(p)
+  expect_equal(nrow(rt), 0)
+  expect_equal(names(rt), c("paper_id", "bib_id", "doi", "text"))
+  mo <- module_run(p, "ref_replication")
+  expect_equal(mo$traffic_light, "na")
+})
+
 test_that("ref_summary labels unmatched references and keeps one row per reference (U119)", {
   # no_match with every *_mismatch FALSE gave NA; two replications repeated
   # the reference
@@ -1352,7 +1497,7 @@ test_that("ref_accuracy compares a reference without a DOI only with a record it
   dates <- data.frame()
   local_mocked_bindings(crossref_doi = \(doi, ...) if (nrow(dates)) dates else data.frame(DOI = doi),
                         doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = FALSE))
-  p <- demopaper()
+  p <- demopaper0()
   k <- match(3, p$bib_match$bib_id)
   p$bib_match$year[k] <- 1900L
   p$bib_match$score[k] <- 40
@@ -1394,7 +1539,7 @@ test_that("ref_accuracy compares a reference without a DOI only with a record it
   expect_false(tbl$doi_suggested[tbl$bib_id == 3])
   # differing authors alone need min_mismatches = 1, as the title is not
   # compared; the demo cites only the first of the record's three authors
-  p <- demopaper()
+  p <- demopaper0()
   p$bib_match$score[k] <- 85
   tbl <- module_run(p, "ref_accuracy")$table
   expect_equal(tbl$author_note[tbl$bib_id == 3], "Scheel is in the record but not in the reference; Isager is in the record but not in the reference")
@@ -1410,8 +1555,8 @@ test_that("ref_accuracy compares a reference without a DOI only with a record it
 
   # in a paper list, a paper that was not looked up has no DOIs that "could
   # not be found"
-  a <- demopaper()
-  b <- demopaper()
+  a <- demopaper0()
+  b <- demopaper0()
   b$paper_id <- "nolookup"
   b$bib_match <- b$bib_match[0, ]
   mo <- module_run(paperlist(a, b), "ref_accuracy")
@@ -1424,7 +1569,7 @@ test_that("ref_accuracy compares a reference without a DOI only with a record it
 
   # a reference whose title was not read is not compared with, and gets no
   # DOI from, a confident match with another title
-  p <- demopaper()
+  p <- demopaper0()
   i <- p$bib$bib_id == 3
   p$bib$title[i] <- ""
   p$bib_match$score[k] <- 85
@@ -1434,7 +1579,7 @@ test_that("ref_accuracy compares a reference without a DOI only with a record it
   expect_false(tbl$doi_suggested[tbl$bib_id == 3])
 
   # below suggest_score, an article with almost the same title is compared
-  p <- demopaper()
+  p <- demopaper0()
   p$bib_match$title[k] <- p$bib$title[i]
   p$bib_match$score[k] <- 60
   p$bib_match$year[k] <- 2010L
@@ -1452,7 +1597,7 @@ test_that("ref_accuracy compares a reference without a DOI only with a record it
 
   # a cited preprint is not compared on its year or journal with a published
   # version, which is noted instead of suggested
-  p <- demopaper()
+  p <- demopaper0()
   p$bib_match$score[k] <- 85
   p$bib_match$year[k] <- 2010L
   p$bib_match$authors[[k]] <- data.frame(given = "Daniël", family = "Lakens")
@@ -1479,7 +1624,7 @@ test_that("ref_accuracy compares a reference without a DOI only with a record it
     datacite_query = \(title, ...) data.frame(query = integer(0), doi = character(0),
       title = character(0), year = integer(0), authors = character(0), error = logical(0)),
     doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = FALSE))
-  q <- demopaper()
+  q <- demopaper0()
   q$bib_match$score[k] <- 85
   q$bib_match$bib_type[k] <- "misc"
   q$bib$container[i] <- "Journal of Imaginary Results"
@@ -1568,7 +1713,7 @@ test_that("ref_accuracy handles markup, footers, fragments, Greek, and title spi
     crossref_doi = \(doi, ...) data.frame(DOI = doi),
     doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = NA)
   )
-  base <- demopaper()
+  base <- demopaper0()
   i <- match(1, base$bib$bib_id)
   m <- match(1, base$bib_match$bib_id)
   ti <- match(base$bib$text_id[i], base$text$text_id)
@@ -1713,8 +1858,8 @@ test_that("ref_accuracy handles markup, footers, fragments, Greek, and title spi
 test_that("ref_accuracy title search is invariant to paper order for shared titles", {
   # Two papers cite the same title with different years and venue classes;
   # candidate selection must evaluate each reference independently.
-  p1 <- demopaper(); p1$paper_id <- "P1"
-  p2 <- demopaper(); p2$paper_id <- "P2"
+  p1 <- demopaper0(); p1$paper_id <- "P1"
+  p2 <- demopaper0(); p2$paper_id <- "P2"
   k1 <- match(3, p1$bib$bib_id)
   p1$bib_match <- p1$bib_match[p1$bib_match$bib_id != 3, ]
   p2$bib_match <- p2$bib_match[p2$bib_match$bib_id != 3, ]
@@ -1763,7 +1908,7 @@ test_that("ref_accuracy handles PDF diacritics, journal variants, author shifts,
     crossref_doi = \(doi, ...) data.frame(DOI = doi),
     doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = NA)
   )
-  base <- demopaper()
+  base <- demopaper0()
   i <- match(1, base$bib$bib_id)
   m <- match(1, base$bib_match$bib_id)
   ti <- match(base$bib$text_id[i], base$text$text_id)
@@ -1888,7 +2033,7 @@ test_that("ref_accuracy handles PDF diacritics, journal variants, author shifts,
   expect_true(run1(p_typo)$author_mismatch)
 
   # 8. Title search ranks by author/container & rejects "Re: <Title>" and zero-corroboration hits
-  p_s <- demopaper()
+  p_s <- demopaper0()
   k3 <- match(3, p_s$bib$bib_id)
   p_s$bib_match <- p_s$bib_match[p_s$bib_match$bib_id != 3, ]
   t3 <- p_s$bib$title[k3]
@@ -1990,7 +2135,7 @@ test_that("ref_accuracy preserves batch invariance, scientific superscripts, DOI
     crossref_doi = \(doi, ...) data.frame(DOI = doi),
     doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = NA)
   )
-  base <- demopaper()
+  base <- demopaper0()
   i <- match(1, base$bib$bib_id)
   m <- match(1, base$bib_match$bib_id)
   ti <- match(base$bib$text_id[i], base$text$text_id)
@@ -2089,8 +2234,8 @@ test_that("ref_accuracy preserves batch invariance, scientific superscripts, DOI
 
   # 7. Batch-independent DataCite fallback: adding another paper that triggers
   #    DataCite for a shared title must NOT change P2's result
-  p_a <- demopaper(); p_a$paper_id <- "PA"
-  p_b <- demopaper(); p_b$paper_id <- "PB"
+  p_a <- demopaper0(); p_a$paper_id <- "PA"
+  p_b <- demopaper0(); p_b$paper_id <- "PB"
   k3 <- match(3, p_a$bib$bib_id)
   p_a$bib_match <- p_a$bib_match[p_a$bib_match$bib_id != 3, ]
   p_b$bib_match <- p_b$bib_match[p_b$bib_match$bib_id != 3, ]
@@ -2149,7 +2294,7 @@ test_that("ref_accuracy preserves batch invariance, scientific superscripts, DOI
 
 test_that("ref_accuracy handles journal abbreviations, encoding corruption, umlauts, and DOI recovery", {
   mock_no_search()
-  base <- demopaper()
+  base <- demopaper0()
   i <- match(1, base$bib$bib_id)
   m <- match(1, base$bib_match$bib_id)
   ti <- match(base$bib$text_id[i], base$text$text_id)
@@ -2342,4 +2487,280 @@ test_that("ref_accuracy handles journal abbreviations, encoding corruption, umla
   r_hy_bad <- run1(p_hy_bad)
   expect_true(r_hy_bad$incoherent)
   expect_true(r_hy_bad$year_mismatch)
+})
+
+test_that("ref_accuracy compares DOIs without the link before them, and accepts a year that is no number (M-5)", {
+  p <- demopaper()
+  k <- which(p$bib$bib_id %in% p$bib_match$bib_id &
+               !is.na(p$bib$doi) & nzchar(p$bib$doi))[1]
+  id <- p$bib$bib_id[k]
+  before <- module_run(p, "ref_accuracy")$table
+  expect_false(before$doi_mismatch[before$bib_id == id])
+
+  # the same DOI written as a link, in capitals, was called a different DOI
+  p$bib$doi[k] <- paste0("https://doi.org/", toupper(p$bib$doi[k]))
+  after <- module_run(p, "ref_accuracy")$table
+  expect_false(after$doi_mismatch[after$bib_id == id])
+
+  # a different DOI is still reported
+  p$bib$doi[k] <- "https://doi.org/10.1234/another"
+  other <- module_run(p, "ref_accuracy")$table
+  expect_true(other$doi_mismatch[other$bib_id == id])
+
+  # "in press" gave the warning "NAs introduced by coercion"
+  p <- demopaper()
+  p$bib$year <- as.character(p$bib$year)
+  p$bib$year[k] <- "in press"
+  expect_no_warning(press <- module_run(p, "ref_accuracy")$table)
+  expect_false(press$year_mismatch[press$bib_id == id])
+})
+
+test_that("ref_miscitation gives no warning when none of the listed papers is cited (M-6)", {
+  paper <- demopaper()
+  db <- data.frame(doi = "10.1234/not.cited", reftext = "Ref", warning = "Warn")
+  expect_no_warning(mo <- module_run(paper, "ref_miscitation", db = db))
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(nrow(mo$table), 0)
+
+  # two references with the same DOI: the lowest bib_id is reported
+  test_doi <- "10.1037/0003-066x.54.6.408"
+  paper$bib$doi[paper$bib$bib_id %in% c(2, 4)] <- test_doi
+  db <- data.frame(doi = test_doi, reftext = "Ref", warning = "Warn")
+  expect_no_warning(mo <- module_run(paper, "ref_miscitation", db = db))
+  expect_equal(mo$summary_table[[paste0("miscite_", test_doi)]], 2)
+})
+
+test_that("ref_retraction gives the date of each notice, and whether all came after the paper (#716)", {
+  ref <- function(paper)
+    data.frame(paper_id = paper$paper_id, bib_id = 1, doi = "10.1016/s0140-6736(97)11096-0",
+               text = "Wakefield")
+  local_mocked_bindings(ref_table = ref)
+  # a manuscript has no publication date
+  p <- test_paper("x")
+  mo <- module_run(p, "ref_retraction")
+  expect_equal(mo$table$retractionwatch, "Correction;Retraction")
+  expect_equal(mo$table$retraction_date, "2004-03-06;2010-02-06")
+  expect_true(is.na(mo$table$notice_after_paper))
+  expect_match(paste(mo$report, collapse = " "), "Notice date", fixed = TRUE)
+  expect_no_match(paste(mo$report, collapse = " "), "could not have been known", fixed = TRUE)
+  # published before the first notice: the authors could not know of either
+  p$info$published_date <- "2003-05-01"
+  mo <- module_run(p, "ref_retraction")
+  expect_true(mo$table$notice_after_paper)
+  expect_match(paste(mo$report, collapse = " "), "could not have been known", fixed = TRUE)
+  # published between the two notices, or in the year of the first
+  p$info$published_date <- "2006"
+  expect_false(module_run(p, "ref_retraction")$table$notice_after_paper)
+  p$info$published_date <- "2004"
+  expect_false(module_run(p, "ref_retraction")$table$notice_after_paper)
+})
+
+test_that("ref_replication leaves out a replication published more than a year after the paper (#716)", {
+  fl <- FLoRA()
+  yr <- .ref_replication_year(fl$apa_ref_r, in_brackets = TRUE)
+  ok <- !is.na(fl$doi_r) & nzchar(fl$doi_r) & !is.na(fl$doi_o) & nzchar(fl$doi_o) & !is.na(yr)
+  # an original with one replication, so that the count is that replication's
+  one <- ok & !fl$doi_o %in% fl$doi_o[duplicated(tolower(fl$doi_o))]
+  row <- fl[one, ][1, ]; year <- yr[one][1]
+  local_mocked_bindings(ref_table = function(paper)
+    data.frame(paper_id = paper$paper_id, bib_id = 1L, doi = row$doi_o, text = "original"))
+  p <- test_paper("x")
+  # a manuscript without a date gets the reminder
+  expect_equal(nrow(module_run(p, "ref_replication")$table), 1)
+  # so does a paper of the year before the replication
+  p$info$published_date <- sprintf("%d-06-01", year - 1L)
+  expect_equal(nrow(module_run(p, "ref_replication")$table), 1)
+  # a paper from two years before it does not, and the report says so
+  p$info$published_date <- as.character(year - 2L)
+  mo <- module_run(p, "ref_replication")
+  expect_equal(nrow(mo$table), 0)
+  expect_match(paste(mo$report, collapse = " "), "We left out 1 replication", fixed = TRUE)
+})
+
+test_that(".ref_replication_year reads the year of a date and of a reference", {
+  expect_equal(.ref_replication_year(c("2022-01-06", "2015-05", "2005", NA, "January 2020")),
+               c(2022L, 2015L, 2005L, NA, NA))
+  expect_equal(.ref_replication_year(c("Nauts, S., & Wigboldus, D. (2014). Forming impressions (1946).",
+                                       "Open Science Collaboration (2015a, May). Estimating",
+                                       "No year here (in press)."), in_brackets = TRUE),
+               c(2014L, 2015L, NA))
+})
+
+test_that("ref_accuracy gives a note, not a flag, for a difference that comes from the record (#693)", {
+  base <- demopaper()
+  i <- match(2, base$bib$bib_id)
+  m <- match(2, base$bib_match$bib_id)
+  run <- function(edit) {
+    mo <- module_run(edit(base), "ref_accuracy", semantic_scholar = FALSE)
+    c(as.list(mo$table[mo$table$bib_id == 2, ]), list(report = paste(unlist(mo$report), collapse = "\n")))
+  }
+  mock_no_search()
+  local_mocked_bindings(doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = FALSE))
+
+  # a publisher, repository or university where the journal belongs
+  for (cont in c("North Carolina State University", "ETH Zurich Research Collection",
+                 "Springer", "Zenodo")) {
+    r <- run(\(p) { p$bib_match$container[m] <- cont; p })
+    expect_false(r$incoherent, label = cont)
+    expect_match(r$record_note, "where the journal belongs", label = cont)
+    expect_match(r$report, "where the journal belongs", fixed = TRUE, label = cont)
+  }
+  # another journal is still a flag
+  r <- run(\(p) { p$bib_match$container[m] <- "Journal of the University of Somewhere"; p })
+  expect_true(r$container_mismatch)
+  expect_true(is.na(r$record_note))
+
+  # "Members*" in the record's author list is no person
+  r <- run(\(p) {
+    p$bib_match$authors[[m]] <- rbind(p$bib_match$authors[[m]],
+                                      data.frame(given = NA, family = "Members*"))
+    p
+  })
+  expect_false(r$incoherent)
+  # a missing person is still a flag
+  r <- run(\(p) {
+    p$bib_match$authors[[m]] <- rbind(p$bib_match$authors[[m]],
+                                      data.frame(given = "Jo", family = "Membersen"))
+    p
+  })
+  expect_true(r$author_mismatch)
+
+  # software and data: the title and the year of the record are not compared
+  soft <- \(p) {
+    p$bib_match$title[m] <- "willemsleegers/tidystats: tidystats 0.5"
+    p$bib_match$year[m] <- 2015L
+    p
+  }
+  r <- run(\(p) { p <- soft(p); p$bib_match$bib_type[m] <- "software"; p })
+  expect_false(r$incoherent)
+  expect_match(r$record_note, "software or data")
+  r <- run(\(p) { p <- soft(p); p$bib$doi[i] <- p$bib_match$doi[m] <- "10.5281/zenodo.123456"; p })
+  expect_false(r$incoherent)
+  # a CRAN record: the year is that of the first version
+  r <- run(\(p) { p$bib$doi[i] <- p$bib_match$doi[m] <- "10.32614/CRAN.package.x"; p$bib_match$year[m] <- 2010L; p })
+  expect_false(r$incoherent)
+  # a journal article with another title and year is still a flag
+  r <- run(soft)
+  expect_true(r$title_mismatch)
+  expect_true(r$year_mismatch)
+  # a report on Zenodo with another title is still a flag
+  r <- run(\(p) {
+    p$bib$doi[i] <- p$bib_match$doi[m] <- "10.5281/zenodo.123456"
+    p$bib_match$title[m] <- "A wholly different title about something else"
+    p
+  })
+  expect_true(r$title_mismatch)
+
+  # the number of the title's footnote at the end of the record's title
+  for (mark in c(" 1", "1")) {
+    r <- run(\(p) { p$bib_match$title[m] <- paste0(p$bib_match$title[m], mark); p })
+    expect_false(r$incoherent, label = mark)
+  }
+  # a title that counts is still compared
+  r <- run(\(p) {
+    p$bib$title[i] <- "The origins of sex differences in human behavior, part 2"
+    p$bib_match$title[m] <- "The origins of sex differences in human behavior, part 1"
+    p
+  })
+  expect_true(r$title_mismatch)
+
+  # a contraction of the National Library of Medicine that is not the
+  # start of the word
+  r <- run(\(p) {
+    p$bib$container[i] <- "J Food Compost Anal"
+    p$bib_match$container[m] <- "Journal of Food Composition and Analysis"
+    p
+  })
+  expect_false(r$incoherent)
+  r <- run(\(p) {
+    p$bib$container[i] <- "J Food Compos Anal"
+    p$bib_match$container[m] <- "Journal of Food Compression and Analysis"
+    p
+  })
+  expect_true(r$container_mismatch)
+  # a journal code in capitals as the record's journal
+  r <- run(\(p) {
+    p$bib$container[i] <- "Quaestiones Geographicae"
+    p$bib_match$container[m] <- "QUAGEO"
+    p
+  })
+  expect_false(r$incoherent)
+  r <- run(\(p) { p$bib_match$container[m] <- "QUAGEO"; p })
+  expect_true(r$container_mismatch)
+
+  # initials in front of the record's surname, and a record that gives a
+  # person as one name, the surname first
+  r <- run(\(p) { p$bib_match$authors[[m]]$family[2] <- "W.Wood"; p })
+  expect_false(r$incoherent)
+  r <- run(\(p) { p$bib_match$authors[[m]]$family[2] <- "Wood, Jr.,"; p })
+  expect_false(r$incoherent)
+  r <- run(\(p) {
+    p$bib_match$authors[[m]] <- data.frame(given = NA, family = c("Eagly Alice", "Wood Wendy"))
+    p
+  })
+  expect_false(r$incoherent)
+  r <- run(\(p) {
+    p$bib_match$authors[[m]] <- data.frame(given = NA, family = c("Eagly Alice", "Smith Wanda"))
+    p
+  })
+  expect_true(r$author_mismatch)
+
+  # the article's pages at the end of the record's title
+  r <- run(\(p) {
+    p$bib_match$title[m] <- paste0(p$bib_match$title[m], "; pp. 408\u2013423")
+    p$bib_match$year[m] <- 2010L
+    p
+  })
+  expect_false(r$incoherent)
+  # such a record has the year in which it was made
+  other <- "A wholly different title about something else"
+  r <- run(\(p) {
+    p$bib_match$title[m] <- paste0(other, "; pp. 408\u2013423")
+    p$bib_match$year[m] <- 2010L
+    p
+  })
+  expect_false(r$year_mismatch)
+  expect_match(r$record_note, "article's pages")
+  r <- run(\(p) { p$bib_match$title[m] <- other; p$bib_match$year[m] <- 2010L; p })
+  expect_true(r$year_mismatch)
+
+  # a SICI DOI with one colon where two belong: the message names the colon
+  r <- run(\(p) {
+    p$bib$doi[i] <- "10.1002/(SICI)1097-0258(19990228)18:4<375:AID-SIM20>3.0.CO;2-J"
+    p$bib_match <- p$bib_match[-m, ]
+    p
+  })
+  expect_equal(r$tier, "unresolved")
+  expect_match(r$report, "a colon may be missing", fixed = TRUE)
+  r <- run(\(p) { p$bib$doi[i] <- "10.1037/0003-066x.54.6.999"; p$bib_match <- p$bib_match[-m, ]; p })
+  expect_no_match(r$report, "a colon may be missing", fixed = TRUE)
+
+  # flags of a paper read from a PDF: the report says how often they are real
+  pdf <- run(\(p) { p$bib$year[i] <- 1990L; p })
+  expect_true(pdf$incoherent)
+  expect_match(pdf$report, "about one in three was a real citation error", fixed = TRUE)
+  xml <- run(\(p) { p$bib$year[i] <- 1990L; p$info$input_format <- "xml"; p })
+  expect_true(xml$incoherent)
+  expect_no_match(xml$report, "about one in three", fixed = TRUE)
+})
+
+test_that("the reference checks say how many references have no DOI (#716, point 17)", {
+  expect_equal(.ref_checked_text(3, 3), "We checked 3 references with DOIs.")
+  expect_equal(.ref_checked_text(1, 1), "We checked 1 reference with DOIs.")
+  expect_equal(.ref_checked_text(3, 5), "We checked 3 of 5 references; 2 had no DOI.")
+
+  # the demo paper: 5 references, 1 without a DOI in the list or from Crossref
+  p <- demopaper()
+  p$bib_match <- p$bib_match[p$bib_match$bib_id != 4, ]
+  said <- "We checked 4 of 5 references; 1 had no DOI."
+  mo <- module_run(p, "ref_miscitation")
+  expect_match(paste(unlist(mo$report), collapse = "\n"), said, fixed = TRUE)
+  mo <- module_run(p, "ref_retraction")
+  expect_match(paste(unlist(mo$report), collapse = "\n"), said, fixed = TRUE)
+  mo <- module_run(p, "ref_replication")
+  expect_match(paste(unlist(mo$report), collapse = "\n"), said, fixed = TRUE)
+  local_mocked_bindings(pubpeer_comments = \(doi) data.frame(
+    doi = doi, total_comments = 0L, url = NA_character_, users = NA_character_))
+  mo <- module_run(p, "ref_pubpeer")
+  expect_match(paste(unlist(mo$report), collapse = "\n"), said, fixed = TRUE)
 })

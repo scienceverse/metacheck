@@ -59,6 +59,13 @@
 #' args <- list(power = list(seed = 8675309))
 #' ```
 #'
+#' Every module has the argument `llm`, which says whether that module may use the language model. Its default copies the global setting `llm_use()`. To let only some modules use the model, turn the global setting off and turn it on for those modules:
+#' ```
+#' llm_use(FALSE)
+#' args <- list(power = list(llm = TRUE))
+#' ```
+#' A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
+#'
 #' @param paper a paper object or a paperlist object
 #' @param modules a vector of modules to run (names for built-in modules or paths for custom modules)
 #' @param output_file the name of the output file. Without it, the report is
@@ -110,7 +117,8 @@ report <- function(paper,
                      "ref_replication",
                      "ref_retraction",
                      "ref_pubpeer",
-                     "ref_summary"
+                     "ref_summary",
+                     "peer_review"
                    ),
                    output_file = file.path(tempdir(), paste0(paper$paper_id,
                                                              "_report.",
@@ -205,11 +213,15 @@ report <- function(paper,
 
   ## check if the output_file is valid
   # so the modules don't run then failure
-  tryCatch(suppressWarnings(write("test", output_file)),
+  # the file is opened and closed without writing: a word written here stayed
+  # behind as the report when rendering failed, and replaced an older report
+  existed <- file.exists(output_file)
+  tryCatch(close(suppressWarnings(file(output_file, open = "a"))),
     error = \(e) {
       stop("The output_file is not a valid path.", call. = FALSE)
     }
   )
+  if (!existed) unlink(output_file)
 
   ## check paper has required things
   if (!"scivrs_paper" %in% class(paper)) {
@@ -231,8 +243,12 @@ report <- function(paper,
     # R Markdown text built above, using the SAME Pandoc binary Quarto
     # bundles (.report_pandoc_dir()), since requiring a second, separate
     # Pandoc install just for this would be a real new dependency.
-    temp_input <- tempfile(fileext = ".Rmd")
-    temp_output <- sub("Rmd$", output_format, temp_input)
+    # Written as .md, which rmarkdown::render() passes to Pandoc without
+    # knitting it: the report holds no R code of its own, so nothing in it is
+    # run, whatever text from the paper's files it quotes (#854; that text is
+    # also made inert in report_qmd()).
+    temp_input <- tempfile(fileext = ".md")
+    temp_output <- sub("md$", output_format, temp_input)
 
     on.exit(unlink(temp_input), add = TRUE)
     on.exit(unlink(temp_output), add = TRUE)
@@ -453,6 +469,13 @@ report_repository <- function(path,
 #' args <- list(power = list(seed = 8675309))
 #' ```
 #'
+#' Every module has the argument `llm`, which says whether that module may use the language model. Its default copies the global setting `llm_use()`. To let only some modules use the model, turn the global setting off and turn it on for those modules:
+#' ```
+#' llm_use(FALSE)
+#' args <- list(power = list(llm = TRUE))
+#' ```
+#' A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
+#'
 #' @param paper a paper object
 #' @param modules a vector of modules to run
 #' @param args optional list of arguments to pass to modules
@@ -465,12 +488,14 @@ report_repository <- function(path,
 #' modules <- c("stat_p_exact", "stat_p_nonsig")
 #' module_output <- report_module_run(paper, modules)
 report_module_run <- function(paper, modules, args = list()) {
+  .sess_owned <- .session_enter()
+  on.exit(.session_exit(.sess_owned), add = TRUE)
   # set up progress bar
   pb <- pb(
     length(modules),
     ":what [:bar] :current/:total :elapsedfull"
   )
-  on.exit(pb$terminate())
+  on.exit(pb$terminate(), add = TRUE)
   pb$tick(0, tokens = list(what = "Running modules"))
 
   # When the code will run, the first module that downloads fetches what the run
@@ -621,7 +646,9 @@ report_qmd <- function(module_output, paper = list()) {
   # whole (#497).
   title <- paper$info$title
   if (length(title) == 0 || is.na(title[[1]])) title <- ""
-  subtitle <- gsub('"', '\\\\"', title[[1]])
+  # a backslash is escaped as well as a quotation mark: "\sigma" in a title
+  # stopped the rendering ("found unknown escape character")
+  subtitle <- gsub('(["\\\\])', "\\\\\\1", title[[1]])
   # No paper (the default list()), a zero-row info table or no doi column gave
   # a zero-length doi_text, and nrow(NULL) > 0 below stopped with "argument is
   # of length zero" (U128): the report is written without them.
@@ -671,11 +698,26 @@ report_qmd <- function(module_output, paper = list()) {
   # embed-resources, the CSS, the banner and the info box all became the
   # word "NA"), and a zero-length one (a paper with no doi field at all makes
   # doi_text logical(0)) stops with "invalid 'replacement' argument" (#497).
-  qmd_header <- rt_head
-  for (arg in header_args) {
+  # Replace %s placeholders in ONE pass so a literal "%s" inside a paper title
+  # cannot steal a later placeholder (U244).
+  vals <- vapply(header_args, function(arg) {
     arg <- as.character(arg)
-    if (length(arg) == 0 || is.na(arg[[1]])) arg <- ""
-    qmd_header <- sub("%s", arg[[1]], qmd_header, fixed = TRUE)
+    if (length(arg) == 0L || is.na(arg[[1L]])) "" else arg[[1L]]
+  }, character(1L))
+  hits <- gregexpr("%s", rt_head, fixed = TRUE)[[1L]]
+  if (length(hits) == 1L && hits[[1L]] == -1L) {
+    qmd_header <- rt_head
+  } else {
+    k <- min(length(hits), length(vals))
+    pieces <- character(2L * k + 1L)
+    pos <- 1L
+    for (j in seq_len(k)) {
+      pieces[[2L * j - 1L]] <- substr(rt_head, pos, hits[[j]] - 1L)
+      pieces[[2L * j]] <- vals[[j]]
+      pos <- hits[[j]] + 2L
+    }
+    pieces[[2L * k + 1L]] <- substr(rt_head, pos, nchar(rt_head))
+    qmd_header <- paste(pieces, collapse = "")
   }
 
   # Brief mode (see .report_is_brief()'s own comment) drops the template's
@@ -798,11 +840,12 @@ report_qmd <- function(module_output, paper = list()) {
     # a summary of several parts is joined: nzchar() of a vector stopped the
     # whole report in R >= 4.3 ("'length = 2' in coercion to 'logical(1)'", U7)
     summary_text <- paste(x$summary_text %||% "", collapse = " ")
+    if (brief) summary_text <- .report_brief_summary_text(x$module, summary_text)
     # Some modules' summary_text is ITSELF a multi-item markdown list (one
     # "- " bullet per finding, e.g. code_check's "- We found 33 R...\n- 1
     # code file had no comments.\n..."), not a single sentence -- confirmed
     # against a live run: code_check, codebook_check, data_check, repo_check,
-    # reproducibility_check, causal_claims all do this. Dumped into the raw
+    # reproducibility_check all do this. Dumped into the raw
     # HTML row's one-line <span> as before, every "- " marker and newline
     # just ran together into one unreadable paragraph (confirmed live: "- We
     # found 33 R... - 1 code file had no comments. - 11 files..." as a
@@ -899,25 +942,25 @@ report_qmd <- function(module_output, paper = list()) {
       gsub("\\n{3,}", "\n\n", x = _)
   }
 
-  # Both quarto::quarto_render() and rmarkdown::render() always execute this
-  # document's R chunks in a separate subprocess -- options() set in the
-  # calling R session, including report_type()'s, never reach it. The text
-  # above (scroll_table()'s .panel-tabset vs. plain headings,
-  # codebook_file_tabset()) was already built correctly in THIS process,
-  # which does see report_type() -- but the embedded
-  # `metacheck::report_table(...)` calls inside those R chunks only run
-  # later, in the subprocess, so it needs its own explicit setup chunk to
-  # pick the same mode. Also makes a saved/re-rendered document
-  # self-consistent: whatever generated its text is what re-rendering it
-  # reproduces. Classic `{r, include=FALSE}` chunk-option syntax, not
-  # Quarto's `#| include: false` YAML form, since this chunk is shared by
-  # both the Quarto .qmd and the plain R Markdown .Rmd template -- Quarto
-  # accepts the classic form too, but plain knitr/rmarkdown does not
-  # understand Quarto's YAML chunk-option syntax.
-  setup_chunk <- sprintf(
-    "```{r, include=FALSE}\nmetacheck::report_type(\"%s\")\n```",
-    report_type()
-  )
+  if (.report_is_static(report_type())) {
+    summary_text <- .report_html_tables_static(summary_text)
+    module_reports <- .report_html_tables_static(module_reports)
+  }
+
+  # Standalone HTML tables (D75) need no R to run when rendering, and the
+  # report has no R setup chunk any more: an R chunk in a module's report
+  # text cannot be told apart from text quoted from the paper's files, so it
+  # is made inert like that text (#854, .report_inert_code()).
+  body_combined <- paste(summary_text, module_reports, sep = "\n\n")
+
+  # Interactive reports that include standalone HTML tables append one shared
+  # CSS + pagination script block (zero R / DT / jQuery dependency).
+  table_assets <- if (!.report_is_static(report_type()) &&
+                      grepl('class="datatables', body_combined, fixed = TRUE)) {
+    .report_datatables_assets()
+  } else {
+    NULL
+  }
 
   # The static template opens a `<div class="mc-page">` right after its
   # banner (see _report_simple.Rmd's own comment) to keep the
@@ -927,30 +970,27 @@ report_qmd <- function(module_output, paper = list()) {
   # never opens it).
   closing_div <- if (.report_is_static(report_type())) "\n\n</div>\n" else ""
 
-  report_text <- paste(qmd_header,
-    setup_chunk,
-    summary_text,
-    module_reports,
-    closing_div,
-    "\n", # prevent incomplete final line warnings
-    sep = "\n\n"
-  )
+  parts <- c(qmd_header, summary_text, module_reports,
+             table_assets, closing_div, "\n")
+  # nothing quoted from the paper or its files is run when the page is built
+  # (#854): the title in the YAML header, the module texts, all of it; for
+  # the page Quarto builds, Quarto's shortcodes too
+  report_text <- .report_inert_code(paste(parts, collapse = "\n\n"),
+                                    quarto = !.report_is_static(report_type()))
 
   return(report_text)
 }
 
 # Modules with no chapter yet in the online manual
 # (https://www.scienceverse.org/metacheck_book/) -- utility/listing modules
-# (all_urls, all_p_values), overinclusive variants (coi_check_oi,
-# funding_check_oi), and modules still too early-stage to document
-# (causal_claims, ref_miscitation -- see its own roxygen @description).
+# (all_urls, all_p_values), and modules still too early-stage to document
+# (ref_miscitation -- see its own roxygen @description).
 # Every other built-in module's chapter lives at a predictable URL (see
 # .module_chapter_link()'s own comment), so this is a manually-maintained
 # exception list, not the rule -- update it when the book's table of
 # contents gains or loses a module chapter.
 .module_no_chapter <- c(
-  "all_urls", "all_p_values", "coi_check_oi", "funding_check_oi",
-  "causal_claims", "ref_miscitation"
+  "all_urls", "all_p_values", "ref_miscitation"
 )
 
 # One sentence linking to a module's chapter in the online manual, or NULL
@@ -1168,14 +1208,26 @@ module_report <- function(module_output,
   pre <- "<details><summary>View detailed feedback</summary>"
   post <- "</details>"
   # without summary_text, all(NULL == report) was TRUE and the report was
-  # dropped (U129)
+  # dropped (U129). A report that contains a table always folds (D75); one
+  # without keeps the 300-character threshold.
+  has_table <- !is.null(report) &&
+    any(grepl("```\\{=html\\}|<table\\b|```\\{r\\b", report, perl = TRUE))
   if (is.null(report) ||
     (!is.null(module_output$summary_text) &&
        all(module_output$summary_text == report))) {
     pre <- post <- report <- NULL
-  } else if (paste(report, collapse = "\n\n") |> nchar() < 300) {
+  } else if (!has_table && (paste(report, collapse = "\n\n") |> nchar() < 300)) {
     pre <- post <- NULL
   }
 
-  paste0(c(head, summary, pre, report, post, hiw, validation), collapse = "\n\n")
+  out <- paste0(c(head, summary, pre, report, post, hiw, validation), collapse = "\n\n")
+  rt <- report_type()
+  if (rt == "checklist") {
+    out <- .report_fold_markdown(out)
+    out <- .report_html_tables_static(out)
+  } else if (.report_is_static(rt)) {
+    out <- .report_static_markdown(out)
+    out <- .report_html_tables_static(out)
+  }
+  out
 }
