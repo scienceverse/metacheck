@@ -238,6 +238,16 @@ osf_schema_labels <- function(info) {
     labels
   }
 
+  # the template as the online snapshot of the OSF's registrations has it;
+  # the OSF is asked for a template that is not there
+  schema <- .osf_snapshot_schema(info$relationships$registration_schema$data$id)
+  if (!is.null(schema$blocks)) {
+    return(keep(osf_blocks_labels(schema$blocks)))
+  }
+  if (!is.null(schema$pages)) {
+    return(keep(osf_pages_labels(schema$pages)))
+  }
+
   schema <- tryCatch(
     .mc_request(schema_url) |>
       .osf_headers() |>

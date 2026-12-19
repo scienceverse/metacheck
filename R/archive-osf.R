@@ -1146,6 +1146,17 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     return(get(cache_key, envir = .osf_lookup_cache))
   }
   osf_api <- getOption("metacheck.osf.api")
+  # a public registration is in the online snapshot of the OSF's
+  # registrations: read from there, the OSF is not asked (a link with a
+  # view-only key is to something that is not public)
+  if (!nzchar(key)) {
+    info <- .osf_snapshot_registration(id)
+    if (!is.null(info)) {
+      out <- answer("registrations", info)
+      if (use_cache) assign(cache_key, out, envir = .osf_lookup_cache)
+      return(out)
+    }
+  }
   view <- if (nzchar(key)) paste0("&view_only=", key) else ""
   get_raw <- function(url) {
     Sys.sleep(osf_delay())
@@ -1196,6 +1207,77 @@ osf_get_all_pages <- function(url, page_end = Inf) {
   }
   if (use_cache) assign(cache_key, out, envir = .osf_lookup_cache)
   out
+}
+
+#' A registration from the online snapshot of the OSF's registrations
+#'
+#' The snapshot (github.com/scienceverse/snapshots, see
+#' `.prereg_snapshot_online()`) has every public registration with its
+#' answers as the OSF gave them. A registration found there is given in the
+#' form `.osf_lookup()` gets from the OSF, with the items that
+#' `osf_prereg_extract()` reads, so everything after it works the same. The
+#' registration date is a day, without the time. Not found, so the OSF is
+#' asked: an id that is not a registration's (a project, a file), a
+#' registration made after the snapshot, one under embargo, and one the OSF
+#' no longer lists. A registration withdrawn after the snapshot was made is
+#' still read as it was.
+#'
+#' @param id an OSF id, without a view-only key
+#' @returns the record, or NULL when the id is not in the snapshot
+#' @noRd
+.osf_snapshot_registration <- function(id) {
+  id <- tolower(id)
+  if (!grepl("^[a-z0-9]{5}$", id)) return(NULL)
+  cols <- c("id", "title", "template_name", "template_id", "status", "listed_by_osf",
+            "date_created", "date_modified", "date_registered", "embargo_end_date",
+            "ia_url", "responses_json")
+  row <- tryCatch(.prereg_snapshot_online("osf", id, tolower, cols, file_columns = cols)[[id]],
+                  error = \(e) NULL)
+  if (is.null(row) || nrow(row) != 1 || isFALSE(row$listed_by_osf)) return(NULL)
+  item <- function(name) {
+    v <- row[[name]]
+    if (is.null(v) || is.na(v)) NULL else as.character(v)
+  }
+  responses <- tryCatch(
+    if (is.null(item("responses_json"))) list() else
+      jsonlite::fromJSON(item("responses_json"), simplifyVector = TRUE),
+    error = \(e) NULL)
+  schema_id <- item("template_id")
+  if (is.null(responses) || is.null(schema_id)) return(NULL)
+  list(
+    id = row$id,
+    type = "registrations",
+    attributes = list(
+      title = item("title"),
+      registration_supplement = item("template_name"),
+      date_created = item("date_created"),
+      date_modified = item("date_modified"),
+      date_registered = item("date_registered"),
+      embargo_end_date = item("embargo_end_date"),
+      ia_url = item("ia_url"),
+      withdrawn = identical(item("status"), "withdrawn"),
+      registration_responses = responses
+    ),
+    relationships = list(registration_schema = list(
+      data = list(id = schema_id, type = "registration-schemas"),
+      links = list(related = list(href = sprintf(
+        "%s/schemas/registrations/%s/", getOption("metacheck.osf.api"), schema_id)))
+    ))
+  )
+}
+
+#' The schema of an OSF registration template from the online snapshot
+#'
+#' @param schema_id the template version's id
+#' @returns the schema as the OSF gives it (`blocks` or `pages`), or NULL
+#' @noRd
+.osf_snapshot_schema <- function(schema_id) {
+  if (is.null(schema_id) || length(schema_id) != 1 || is.na(schema_id)) return(NULL)
+  tab <- tryCatch(.prereg_snapshot_table("osf_templates"), error = \(e) NULL)
+  if (is.null(tab) || !all(c("template_id", "schema_json") %in% names(tab))) return(NULL)
+  i <- match(schema_id, tab$template_id)
+  if (is.na(i)) return(NULL)
+  tryCatch(jsonlite::fromJSON(tab$schema_json[i], simplifyVector = FALSE), error = \(e) NULL)
 }
 
 # Fetch several OSF API pages in parallel. Same per-URL return contract as
