@@ -30,7 +30,10 @@ ref_retraction <- function(paper, llm = llm_use()) {
   # for testing: paper <- demopaper()
 
   # table ----
-  bib <- ref_table(paper) |>
+  refs <- ref_table(paper)
+  # the number of references, with and without a DOI
+  n_refs <- nrow(unique(refs[, c("paper_id", "bib_id")]))
+  bib <- refs |>
     dplyr::filter(!is.na(doi), doi != "")
 
   # If there are no rows, return immediately
@@ -104,8 +107,8 @@ ref_retraction <- function(paper, llm = llm_use()) {
   if (nrow(table) == 0) {
     summary_text <- "No citations to articles in the RetractionWatch database were found."
     report <- sprintf(
-      "We checked %d reference%s with DOIs. %s",   # "1 references" (U82)
-      sum(!is.na(bib$doi)), plural(sum(!is.na(bib$doi))), summary_text
+      "%s %s",
+      .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text
     )
   } else {
     ## sumary_text ----
@@ -118,8 +121,8 @@ ref_retraction <- function(paper, llm = llm_use()) {
     ## report_text ----
     n_doi <- sum(!is.na(bib$doi))
     report_text <- sprintf(
-      "We checked %d reference%s with DOIs. %s\n\nCheck if you are aware of the retraction, correction, or expression of concern for each reference, and consider whether it still supports your claims.",
-      n_doi, plural(n_doi), summary_text
+      "%s %s\n\nCheck if you are aware of the retraction, correction, or expression of concern for each reference, and consider whether it still supports your claims.",
+      .ref_checked_text(n_doi, n_refs), summary_text
     )
 
     n_after <- sum(table$notice_after_paper %in% TRUE)

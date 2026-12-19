@@ -217,6 +217,9 @@
 #'   applies to. Ignored when `throttle_capacity` is NULL.
 #' @param timeout_s per-request timeout (seconds)
 #'
+#' @param max_tries attempts per request, including the first, for a
+#'   refused or failed request
+#'
 #' @returns a list of responses
 #' @keywords internal
 .batch_query <- function(urls,
@@ -227,7 +230,8 @@
                          req_func = \(req) {req},
                          throttle_capacity = NULL,
                          throttle_fill_time_s = 1,
-                         timeout_s = 60) {
+                         timeout_s = 60,
+                         max_tries = 5) {
   if (length(urls) == 0) return(list())
 
   reqs <- lapply(urls, \(url) {
@@ -242,7 +246,7 @@
       }
       req |>
         httr2::req_retry(
-          max_tries = 5,
+          max_tries = max_tries,
           retry_on_failure = TRUE,
           is_transient = \(resp) {
             status <- httr2::resp_status(resp)

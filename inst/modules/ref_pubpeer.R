@@ -23,7 +23,10 @@
 #' @returns a list
 ref_pubpeer <- function(paper, llm = llm_use()) {
   # create table ----
-  bib <- ref_table(paper) |>
+  refs <- ref_table(paper)
+  # the number of references, with and without a DOI
+  n_refs <- nrow(unique(refs[, c("paper_id", "bib_id")]))
+  bib <- refs |>
     dplyr::filter(!is.na(doi), doi != "")
 
   # If there are no rows, return immediately
@@ -80,8 +83,8 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
   if (nrow(table) == 0) {
     summary_text <- "No references with comments in PubPeer were found."
     report <- sprintf(
-      "We checked %d reference%s with DOIs. %s",   # "1 references" (U82)
-      sum(!is.na(bib$doi)), plural(sum(!is.na(bib$doi))), summary_text
+      "%s %s",
+      .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text
     )
   } else {
     ## summary_text ----
@@ -94,8 +97,8 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
     ## report_text ----
     n_doi <- sum(!is.na(bib$doi))
     report_text <- sprintf(
-      "We checked %d reference%s with DOIs. %s\n\nPubpeer is a platform for post-publication peer review. We have filtered out Pubpeer comments by 'Statcheck'. You can check out the comments by visiting the URLs below:",
-      n_doi, plural(n_doi), summary_text
+      "%s %s\n\nPubpeer is a platform for post-publication peer review. We have filtered out Pubpeer comments by 'Statcheck'. You can check out the comments by visiting the URLs below:",
+      .ref_checked_text(n_doi, n_refs), summary_text
     )
 
     ## report_table ----

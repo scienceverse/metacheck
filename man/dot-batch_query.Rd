@@ -15,7 +15,8 @@
  },
   throttle_capacity = NULL,
   throttle_fill_time_s = 1,
-  timeout_s = 60
+  timeout_s = 60,
+  max_tries = 5
 )
 }
 \arguments{
@@ -39,6 +40,9 @@ rate-limit (e.g. CrossRef).}
 applies to. Ignored when \code{throttle_capacity} is NULL.}
 
 \item{timeout_s}{per-request timeout (seconds)}
+
+\item{max_tries}{attempts per request, including the first, for a
+refused or failed request}
 }
 \value{
 a list of responses
