@@ -1,9 +1,11 @@
 # Reading registrations of the registries in the WHO network (ANZCTR,
 # ChiCTR, CRiS, CTRI, jRCT, UMIN, IRCT, PACTR, the Dutch register and
 # others) from a snapshot of the WHO ICTRP, made by
-# data-raw/ictrp_snapshot.R from the search portal's XML export. No request
-# is made: a trial not in the snapshot is not found. The items read and
-# their fields are in inst/extdata/prereg_registry_fields.tsv.
+# data-raw/ictrp_snapshot.R from the search portal's XML export: a copy on
+# this computer, or else the online snapshots (scienceverse/snapshots, see
+# .prereg_snapshot_online()). No registry is asked: a trial not in the
+# snapshot is not found. The items read and their fields are in
+# inst/extdata/prereg_registry_fields.tsv.
 
 # The registries read from ICTRP, as rows of the registry table (numbers
 # only: the context words some forms need in an article are not needed for
@@ -50,6 +52,56 @@
     env$ictrp_path <- path
   }
   env$ictrp
+}
+
+# The trials of `keys` in the online snapshots, where each registry of the
+# WHO network has a folder of its own (registries/anzctr/, .../pactr/), with
+# the columns and types of `empty` (ictrp_info()'s empty row). A number given only as another trial's
+# secondary id (an old NTR number of an NL-OMON record) is found through the
+# crosswalk, when that trial is in a registry read from ICTRP. Gives a list
+# named by key, or an error message when there are no online snapshots.
+.ictrp_online <- function(keys, empty) {
+  columns <- names(empty)
+  if (is.null(.prereg_snapshot_manifest()))
+    return("no WHO ICTRP snapshot (see ?ictrp_info)")
+  reg <- .ictrp_registries()
+  found <- .prereg_numbers_in(keys, reg)
+  found <- found[!duplicated(found$i), , drop = FALSE]
+  registry <- rep(NA_character_, length(keys))
+  registry[found$i] <- found$registry
+  out <- list()
+  for (r in unique(stats::na.omit(registry))) {
+    k <- keys[registry %in% r]
+    got <- .prereg_snapshot_online(r, k, identity, columns)
+    # the others by the crosswalk: the record that gives them as secondary id
+    rest <- setdiff(k, names(got))
+    cw <- if (length(rest)) .prereg_snapshot_crosswalk(r) else NULL
+    if (!is.null(cw)) {
+      cw <- cw[cw$key %in% rest & cw$registry %in% reg$registry, , drop = FALSE]
+      cw <- cw[!duplicated(cw$key), , drop = FALSE]
+      for (j in seq_len(nrow(cw))) {
+        rec <- .prereg_snapshot_online(cw$registry[j], cw$id[j], identity, columns)
+        if (length(rec)) got[[cw$key[j]]] <- rec[[1]]
+      }
+    }
+    for (kk in names(got)) {
+      row <- got[[kk]]
+      # the types of ictrp_info()'s own rows (the snapshot stores the sample
+      # size as a number)
+      for (col in intersect(names(row), columns)) {
+        if (is.character(empty[[col]])) row[[col]] <- as.character(row[[col]])
+        else if (is.logical(empty[[col]])) row[[col]] <- as.logical(row[[col]])
+        else if (is.integer(empty[[col]])) row[[col]] <- suppressWarnings(as.integer(row[[col]]))
+      }
+      # every column of ictrp_info()'s rows, empty where the file has none
+      for (col in setdiff(columns, names(row))) row[[col]] <- empty[[col]]
+      row <- row[, columns, drop = FALSE]
+      # the number as asked for; ICTRP's own is ictrp_id
+      row$id <- kk
+      out[[kk]] <- row
+    }
+  }
+  out
 }
 
 # A date in any of the forms ICTRP gives ("20240301", "2024-03-01",
@@ -137,12 +189,18 @@
 #' number or by one of its secondary ids, so an old NTR number finds its
 #' NL-OMON record. ICTRP gives the current version of a registration only.
 #'
-#' No request is made: the snapshot is the table `ictrp/ictrp.rds` in the
+#' No registry is asked. The snapshot is the table `ictrp/ictrp.rds` in the
 #' folder `getOption("metacheck.snapshot.dir")`, made by
 #' `data-raw/ictrp_snapshot.R` from the XML export of the ICTRP search
-#' portal (https://trialsearch.who.int/). Without a snapshot every number
-#' gives an error, and a trial registered after the snapshot is not found.
-#' The data are WHO ICTRP's: credit WHO ICTRP when you publish them.
+#' portal (https://trialsearch.who.int/), or else the online snapshots of
+#' [scienceverse/snapshots](https://github.com/scienceverse/snapshots)
+#' (`options(metacheck.snapshot.url)`, see [ctgov_info()]), when the arrow
+#' package is installed: a number leads to one file of the trials of its
+#' registry whose numbers start the same, read once per session, and a
+#' secondary id to its trial through the snapshots' crosswalk. Without
+#' either, every number gives an error; a trial registered after the
+#' snapshot is not found. The data are WHO ICTRP's: credit WHO ICTRP when
+#' you publish them.
 #'
 #' @param id registration numbers (such as "ACTRN12618000123456",
 #'   "ChiCTR2000029308" or "UMIN000012345"), or a table that holds them (as
@@ -159,19 +217,17 @@
 #' @export
 #' @examples
 #' \donttest{
-#' if (!is.null(getOption("metacheck.snapshot.dir"))) {
-#'   ictrp_info("ACTRN12618000123456")
-#' }
+#' ictrp_info("ACTRN12618000123456")
 #' }
 ictrp_info <- function(id, id_col = "id", cache = FALSE) {
   fields <- .prereg_registry_fields("ictrp")
+  empty <- .ictrp_record_row(list(), fields)
   info <- .prereg_read(
     id, id_col, registry = "ictrp", name = "WHO ICTRP",
     key = .ictrp_key,
     fetch = \(keys, given) {
       snap <- .ictrp_snapshot()
-      if (is.null(snap))
-        return("no WHO ICTRP snapshot (see ?ictrp_info)")
+      if (is.null(snap)) return(.ictrp_online(keys, empty))
       rows <- snap$index$row[match(keys, snap$index$key)]
       out <- lapply(seq_along(keys), \(i) {
         if (is.na(rows[i])) return(NULL)
@@ -184,7 +240,7 @@ ictrp_info <- function(id, id_col = "id", cache = FALSE) {
       names(out) <- keys
       out
     },
-    empty = .ictrp_record_row(list(), fields),
+    empty = empty,
     url = \(id) paste0("https://trialsearch.who.int/Trial2.aspx?TrialID=", id),
     batch = 10000, cache = FALSE)
   # the record on the registry's own site, when ICTRP gives it

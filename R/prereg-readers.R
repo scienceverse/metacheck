@@ -280,47 +280,78 @@
 .prereg_snapshot_url <- "https://raw.githubusercontent.com/scienceverse/snapshots/data"
 
 .prereg_snapshot_online <- function(registry, keys, key, columns) {
-  base <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
-  if (isFALSE(base) || !is.character(base) || !nzchar(base[1])) return(list())
-  if (!requireNamespace("arrow", quietly = TRUE)) return(list())
-  base <- sub("/+$", "", base[1])
-  env <- .prereg_session_env("snapshots_online")
-  if (!identical(env$base, base)) {
-    rm(list = ls(env), envir = env)
-    env$base <- base
-  }
-  # FALSE: the manifest or a file could not be read; not asked for again
-  if (is.null(env$manifest)) {
-    got <- .prereg_snapshot_file(base, "registries/manifest.json")
-    env$manifest <- if (is.null(got)) FALSE else
-      tryCatch(jsonlite::fromJSON(rawToChar(got), simplifyVector = FALSE), error = \(e) FALSE)
-  }
-  entry <- if (is.list(env$manifest)) env$manifest$registries[[registry]] else NULL
+  manifest <- .prereg_snapshot_manifest()
+  entry <- manifest$registries[[registry]]
   if (is.null(entry$prefix_length) || !length(entry$files)) return(list())
   have <- vapply(entry$files, \(f) f$path %||% NA_character_, character(1))
   rel <- sprintf("registries/%s/%s.parquet", registry,
                  gsub("[^A-Za-z0-9-]", "_", substr(keys, 1, entry$prefix_length)))
   out <- list()
   for (r in unique(rel[rel %in% have])) {
-    if (is.null(env[[r]])) {
-      got <- .prereg_snapshot_file(base, r)
-      tab <- if (is.null(got)) NULL else
-        tryCatch(as.data.frame(arrow::read_parquet(got)), error = \(e) NULL)
-      if (is.null(tab) || !"id" %in% names(tab)) {
-        env[[r]] <- FALSE
-      } else {
-        tab$key <- key(tab$id)
-        env[[r]] <- tab
-      }
-    }
-    tab <- env[[r]]
-    if (!is.data.frame(tab)) next
+    tab <- .prereg_snapshot_table(r, key)
+    if (is.null(tab)) next
     for (k in keys[rel == r]) {
       i <- match(k, tab$key)
       if (!is.na(i)) out[[k]] <- tab[i, intersect(columns, names(tab)), drop = FALSE]
     }
   }
   out
+}
+
+# The manifest of the online snapshots (a list), read once per session; NULL
+# when the snapshots are turned off, cannot be reached, or arrow is not
+# installed (then not asked for again in the session)
+.prereg_snapshot_manifest <- function() {
+  base <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
+  if (isFALSE(base) || !is.character(base) || !nzchar(base[1])) return(NULL)
+  if (!requireNamespace("arrow", quietly = TRUE)) return(NULL)
+  base <- sub("/+$", "", base[1])
+  env <- .prereg_session_env("snapshots_online")
+  if (!identical(env$base, base)) {
+    rm(list = ls(env), envir = env)
+    env$base <- base
+  }
+  # FALSE: the manifest could not be read
+  if (is.null(env$manifest)) {
+    got <- .prereg_snapshot_file(base, "registries/manifest.json")
+    env$manifest <- if (is.null(got)) FALSE else
+      tryCatch(jsonlite::fromJSON(rawToChar(got), simplifyVector = FALSE), error = \(e) FALSE)
+  }
+  if (is.list(env$manifest)) env$manifest else NULL
+}
+
+# A file of the online snapshots as a table (`rel`, such as
+# "registries/ctgov/NCT0458.parquet"), with the `key` of each row's id, read
+# once per session; NULL when it cannot be read (not asked for again)
+.prereg_snapshot_table <- function(rel, key = identity) {
+  env <- .prereg_session_env("snapshots_online")
+  if (is.null(env[[rel]])) {
+    got <- .prereg_snapshot_file(env$base, rel)
+    tab <- if (is.null(got)) NULL else
+      tryCatch(as.data.frame(arrow::read_parquet(got)), error = \(e) NULL)
+    if (is.null(tab)) {
+      env[[rel]] <- FALSE
+    } else {
+      # (a crosswalk has a key of its own)
+      if ("id" %in% names(tab) && !"key" %in% names(tab)) tab$key <- key(tab$id)
+      env[[rel]] <- tab
+    }
+  }
+  if (is.data.frame(env[[rel]])) env[[rel]] else NULL
+}
+
+# Where the online snapshots' crosswalk puts numbers of `registry` given as
+# another registry's secondary id: a data frame of key, registry and id (the
+# record's registry and number), from crosswalk/<registry>.parquet; NULL when
+# there is none
+.prereg_snapshot_crosswalk <- function(registry) {
+  manifest <- .prereg_snapshot_manifest()
+  rel <- file.path("registries", "crosswalk", paste0(registry, ".parquet"))
+  have <- vapply(manifest$crosswalk %||% list(), \(f) f$path %||% NA_character_, character(1))
+  if (!rel %in% have) return(NULL)
+  tab <- .prereg_snapshot_table(rel)
+  if (is.null(tab) || !all(c("key", "registry", "id") %in% names(tab))) return(NULL)
+  tab
 }
 
 # A file of the online snapshots (`rel`, such as "registries/manifest.json")
