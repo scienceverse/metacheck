@@ -263,6 +263,7 @@ pcte	PreclinicalTrials.eu API (2018-)	secondary_readout_parameter	Secondary read
 pcte	PreclinicalTrials.eu API (2018-)	experimental_design	Experimental design	study_design_overview	character	
 pcte	PreclinicalTrials.eu API (2018-)	sample_size_calculation_details	Sample size calculation	power_analysis	character	
 pcte	PreclinicalTrials.eu API (2018-)	sum_of_animals	Sum of animals	sample_size	integer	the first number of the text
+pcte	PreclinicalTrials.eu API (2018-)	sum_of_animals	Sum of animals	sample_size_text	character	the answer as written: sample_size, its first number, may be another number (#889)
 pcte	PreclinicalTrials.eu API (2018-)	randomisation	Randomisation	randomization	character	
 pcte	PreclinicalTrials.eu API (2018-)	randomisation_method_used	Randomisation method	randomization_method	character	
 pcte	PreclinicalTrials.eu API (2018-)	investigators_blinded_intervention	Investigators blinded (intervention)	blinding	character	
@@ -326,6 +327,7 @@ ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Primary_sponsor	Primary
 ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Source_Support	Source(s) of monetary support	funding	character	
 ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Secondary_ID	Secondary ID(s)	secondary_ids	character	ids of the same trial in other registries
 ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Target_size	Target sample size	sample_size	integer	the first number
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Target_size	Target sample size	sample_size_text	character	the answer as written: sample_size, its first number, may be another number (#889)
 ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Study_type	Study type	study_type	character	
 ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Study_design	Study design	design	character	
 ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Phase	Phase	phase	character	

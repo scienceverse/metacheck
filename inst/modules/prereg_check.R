@@ -15,6 +15,8 @@
 #'
 #' The summary table also says what the article itself states: `not_preregistered` (with the sentence in `not_preregistered_statement`) when it says the study was not preregistered, and `registered_report` when the article type or the title names a Registered Report.
 #'
+#' In the table, `sample_size_text` is the answer about the sample size as it was written, and `sample_size` the sample size as a whole number only when the whole answer is one ("120", "1,200"; not "14 people"), as the other registries give it.
+#'
 #' If you want to extend the package to be able to download information from other registries, reach out to the Metacheck development team.
 
 #'
@@ -307,6 +309,10 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   prereg_schemas <- c(ps, ap_rows) |>
     lapply(\(x) lapply(x, collapse_field))
   prereg_info <- do.call(dplyr::bind_rows, prereg_schemas)
+  # collapse_field() made every field text; the sample size is a number, as
+  # in the other registries, and the answer is in sample_size_text (#889)
+  if ("sample_size_text" %in% names(prereg_info))
+    prereg_info$sample_size <- .prereg_sample_count(prereg_info$sample_size_text)
 
   ## every registration inaccessible, nothing else found ----
   # The sentences naming the links that could not be read, used below
@@ -481,7 +487,7 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   }
 
   # report ----
-  has_sample_size <- "sample_size" %in% names(counted)
+  has_sample_size <- "sample_size_text" %in% names(counted)
   report_text <- sprintf(
     "Meta-scientific research has shown that deviations from preregistrations are often not reported or checked, and that the most common deviations concern the sample size. We recommend manually checking the full preregistration at the link%s above%s.",
     nrow(counted) |> plural(),
@@ -498,7 +504,8 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   )
 
   if (has_sample_size) {
-    samplesize_table <- counted[, c("id", "sample_size")]
+    # the answer as it was written (#889)
+    samplesize_table <- data.frame(id = counted$id, sample_size = counted$sample_size_text)
   } else {
     samplesize_table <- NULL
   }

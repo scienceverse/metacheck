@@ -143,12 +143,41 @@ osf_prereg_extract <- function(info) {
   # version of the van 't Veer template). These need dedicated extractors.
   handler <- osf_special_handlers()[[schema_id]]
   if (!is.null(handler)) {
-    return(handler(info))
+    return(.prereg_split_sample_size(handler(info)))
   }
 
   # Everything else is read generically from the schema's field labels, which
   # works for both blocks-format and flat pages-format schemas (old and new).
-  osf_pr_schema(info)
+  .prereg_split_sample_size(osf_pr_schema(info))
+}
+
+# The sample size as a number, when the whole answer is one count: digits
+# only, or digits in groups of three with a comma, full stop or space between
+# them (a count has no decimals, so such a mark separates thousands), with or
+# without a full stop at the end. Up to 7 digits; anything else is NA, so
+# "14 people" and "24 teams of 3 (N = 72)" give no number (#889). Also used
+# by data-raw/osf_snapshot.R.
+.prereg_sample_count <- function(text) {
+  t <- trimws(sub("\\.$", "", trimws(as.character(text))))
+  grouped <- grepl("^[1-9][0-9]{0,2}([,. ][0-9]{3})+$", t)
+  t[grouped] <- gsub("[,. ]", "", t[grouped])
+  out <- rep(NA_integer_, length(t))
+  whole <- grepl("^[0-9]{1,7}$", t)
+  out[whole] <- as.integer(t[whole])
+  out
+}
+
+# The sample size of an OSF or AsPredicted registration (`x`, a list or a
+# data frame) as the other registries give it (#889): `sample_size_text` the
+# answer as it was written, `sample_size` a whole number only when the whole
+# answer is one (.prereg_sample_count()). Before, `sample_size` was the
+# answer, text, while the other registries' is a number, so the tables could
+# not be combined.
+.prereg_split_sample_size <- function(x) {
+  if (is.null(x[["sample_size"]]) || !is.null(x[["sample_size_text"]])) return(x)
+  x[["sample_size_text"]] <- as.character(x[["sample_size"]])
+  x[["sample_size"]] <- .prereg_sample_count(x[["sample_size_text"]])
+  x
 }
 
 # map of schema_id -> dedicated extractor, for schemas the generic, label-driven
@@ -434,7 +463,7 @@ ap_schema <- function(table_ap) {
   # a column aspredicted_info() did not give (an older cached result) is NA
   col <- \(name) if (name %in% names(table_ap)) table_ap[[name]] else NA_character_
 
-  data.frame(
+  out <- data.frame(
     template_name = "AsPredicted",
     id = ap_id,
     link = table_ap$ap_url,
@@ -454,6 +483,7 @@ ap_schema <- function(table_ap) {
     sample_size = col("AP_sample_size"),
     additional_comments = col("AP_anything_else")
   )
+  .prereg_split_sample_size(out)
 }
 
 ## Common OSF
@@ -695,7 +725,10 @@ prereg_schema <- data.frame(
   data_collection_location = NA_character_,
   data_collection_started = NA_character_,
   data_looked = NA_character_,
-  sample_size = NA_character_,
+  # a whole number only when the whole answer is one; the answer itself is
+  # in sample_size_text (#889)
+  sample_size = NA_integer_,
+  sample_size_text = NA_character_,
   sample_size_rationale = NA_character_,
   stopping_rule = NA_character_,
   fail_safe_exclusion_levels = NA_character_,
