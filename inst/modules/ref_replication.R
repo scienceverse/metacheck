@@ -20,7 +20,7 @@
 #'
 #' @author Daniel Lakens (\email{D.Lakens@tue.nl})
 #' @author Lisa DeBruine (\email{lisa.debruine@glasgow.ac.uk})
-#' @author Lukas Wallrich (\email{lukas.wallrich@gmail.com})
+#' @author Lukas Wallrich (\email{l.wallrich@bbk.ac.uk})
 #'
 #'
 #' @import dplyr
@@ -34,6 +34,8 @@
 ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
   # create table ----
   refs <- ref_table(paper)
+  # the number of references, with and without a DOI
+  n_refs <- nrow(unique(refs[, c("paper_id", "bib_id")]))
   bib <- dplyr::filter(refs, !is.na(doi), doi != "")
 
   # If there are no rows, return immediately
@@ -195,8 +197,8 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
       "No citations to articles in the FLoRA database were found."
     }
     report <- sprintf(
-      "We checked %d reference%s with DOIs. %s%s",   # "1 references" (U82)
-      sum(!is.na(bib$doi)), plural(sum(!is.na(bib$doi))), summary_text, later_text
+      "%s %s%s",
+      .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text, later_text
     )
   } else {
     ## summary_text ----
@@ -239,8 +241,8 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     }
 
     report_text <- sprintf(
-      "We checked %d reference%s with DOIs. %s%s\n\nCheck if you are aware of the %s, and cite them where appropriate.",
-      n_doi, plural(n_doi), summary_text, later_text, study_type_text
+      "%s %s%s\n\nCheck if you are aware of the %s, and cite them where appropriate.",
+      .ref_checked_text(n_doi, n_refs), summary_text, later_text, study_type_text
     )
 
     ## report_table ----

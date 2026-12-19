@@ -29,7 +29,10 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
   bibs <- bibs[, intersect(c("paper_id", "bib_id", "doi"), names(bibs)), drop = FALSE]
   bibs <- unique(bibs)
   bibs_doi <- as.character(bibs$doi)
+  # the number of references, and of those with a DOI, for the report
+  n_refs <- nrow(unique(bibs[, c("paper_id", "bib_id")]))
   bibs <- bibs[!is.na(bibs_doi) & nzchar(bibs_doi), , drop = FALSE]
+  checked_text <- .ref_checked_text(nrow(unique(bibs[, c("paper_id", "bib_id")])), n_refs)
   bibs$.doi_key <- tolower(as.character(bibs$doi))
   # Coerce factor/categorical doi columns to character before nzchar() (U253)
   db_doi <- as.character(db$doi)
@@ -91,7 +94,7 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
   # report text for each possible traffic light ----
   if (nrow(table) == 0) {
     summary_text <- "We detected no miscited papers"
-    report <- summary_text
+    report <- paste(checked_text, summary_text)
   } else {
     to_warn <- xrefs[, c("doi", "warning", "reftext")] |>
       unique()
@@ -121,6 +124,7 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
         paste(">", instances, collapse = "\n\n")
       )
     }
+    report <- c(checked_text, report)
   }
 
   # return a list ----

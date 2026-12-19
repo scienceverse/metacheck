@@ -1,6 +1,6 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.6.0.31
+Version: 0.6.0.33
 Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
@@ -111,6 +111,7 @@ Imports:
     rvest,
     tidytext,
     statcheck,
+    stringi,
     base64enc,
     gitcreds, 
     roxygen2, 
