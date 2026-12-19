@@ -122,7 +122,9 @@
   for (f in forms) {
     i <- is.na(out) & grepl(f[1], x)
     if (any(i)) {
-      d <- withr::with_locale(c(LC_TIME = "C"), as.Date(x[i], format = f[2]))
+      # only the date: text after it (some registries add a note) can be too
+      # long for as.Date()
+      d <- withr::with_locale(c(LC_TIME = "C"), as.Date(regmatches(x[i], regexpr(f[1], x[i])), format = f[2]))
       out[i] <- format(d)
     }
   }

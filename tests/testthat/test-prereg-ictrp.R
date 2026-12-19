@@ -63,6 +63,8 @@ test_that("ICTRP's forms of date", {
   expect_equal(metacheck:::.ictrp_date(c("20240301", "2024-03-01", "2024/3/1", "01/03/2024", "01-03-2024",
                                          "March 1, 2024", "1 March 2024", "01/01/1900", "soon", NA)),
                c(rep("2024-03-01", 7), NA, NA, NA))
+  # a date followed by a long note
+  expect_equal(metacheck:::.ictrp_date(paste("2024-03-01", strrep("note ", 50))), "2024-03-01")
 })
 
 test_that("ictrp_info reads trials from the snapshot", {
