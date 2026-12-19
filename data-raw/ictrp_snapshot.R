@@ -9,6 +9,7 @@
 #
 #   Rscript data-raw/ictrp_snapshot.R fetch   # every month since 1999 (~1,300 requests; resumes)
 #   Rscript data-raw/ictrp_snapshot.R update  # the months of the last 90 days again
+#   Rscript data-raw/ictrp_snapshot.R gaps    # the days no stored export covers (after failures)
 #   Rscript data-raw/ictrp_snapshot.R build   # one table of all trials
 #
 # The files go to getOption("metacheck.snapshot.dir") or the environment
@@ -143,6 +144,21 @@ if (step == "update") {
   log_line("done")
 }
 
+# 2b. The days that no stored export covers (a range whose export failed
+# down to single days, as when the network dropped), fetched one by one
+if (step == "gaps") {
+  old <- list.files(file.path(dir, "raw"), "\\.xml\\.gz$")
+  ranges <- do.call(rbind, strsplit(sub("\\.xml\\.gz$", "", old), "_"))
+  from <- as.Date(ranges[, 1])
+  to <- as.Date(ranges[, 2])
+  days <- seq(as.Date("1999-01-01"), max(to), by = "day")
+  covered <- unique(do.call(c, lapply(which(from >= as.Date("1999-01-01")), \(i) seq(from[i], to[i], by = "day"))))
+  missing <- days[!days %in% covered]
+  log_line(length(missing), "days not covered:", paste(format(missing), collapse = ", "))
+  for (d in as.list(missing)) fetch_range(d, d)
+  log_line("done")
+}
+
 # 3. One table of all trials: one row per trial (the last export of it),
 # the 24 items as text, and the date WHO processed it
 if (step == "build") {
@@ -183,5 +199,9 @@ if (step == "build") {
   utils::write.table(out, con, sep = "\t", quote = TRUE, row.names = FALSE, na = "")
   close(con)
   saveRDS(out, file.path(dir, "ictrp.rds"))
+  # the same table as Parquet, with the start of each trial's number, so that
+  # the snapshots' publish.R reads only the columns and trials it needs
+  out$trial_prefix <- sub("[-/0-9].*$", "", toupper(out$TrialID))
+  arrow::write_parquet(out, file.path(dir, "ictrp.parquet"), compression = "zstd")
   log_line(nrow(out), "trials written to", file.path(dir, "ictrp.tsv.gz"))
 }
