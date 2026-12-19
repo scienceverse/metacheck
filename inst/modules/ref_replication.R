@@ -14,7 +14,7 @@
 #'
 #' It is possible the original study was cited for other reasons than the empirical claim tested, or that the replication/reproduction in the FLoRA database is for only one of the studies in the paper, and not the study the authors discuss.
 #'
-#' The database can be manually updated with the `FLoRA_update()` function. For more information, see <https://forrt.org/replication-hub/flora/>.
+#' metacheck looks for a newer FLoRA once a day (see `FLoRA()`), and `FLoRA_update()` looks at once. For more information, see <https://forrt.org/replication-hub/flora/>.
 #'
 #' @keywords reference
 #'
