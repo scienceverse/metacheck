@@ -20,8 +20,11 @@
 # without a value are left out), templates/<id>.json, contributors/<id>.json.gz,
 # parts_v2/<file>.rds (the rows made from each), questions.rds (the wording of
 # each template version's questions, by the key of the answer in
-# responses_json), and osf.rds, with each registration once: as the API gives it now, or else
-# as it was in the earlier download. All steps resume where they stopped.
+# responses_json), and table/osf_<first>-<last>.parquet: the table, with each
+# registration once (as the API gives it now, or else as it was in the earlier
+# download), in files by the first character of the id, sorted by id; the
+# snapshots' publish.R reads it a group of registrations at a time. All steps
+# resume where they stopped.
 
 args <- commandArgs(TRUE)
 step <- if (length(args)) args[1] else "build"
@@ -437,12 +440,55 @@ if (step == "build") {
     saveRDS(rows, part_file[k])
     log_line(basename(part_file[k]), "-", nrow(rows), "registrations,", length(known), "templates")
   }
-  out <- dplyr::bind_rows(lapply(part_file[file.exists(part_file)], readRDS))
-  n_all <- nrow(out)
-  out <- out[!duplicated(out$id), ]
-  log_line(n_all - nrow(out), "duplicates taken out")
-  for (col in setdiff(schema_fields, names(out))) out[[col]] <- NA_character_
-  out$sample_size <- sample_count(out$sample_size_text)
-  saveRDS(out, file.path(dir, "osf.rds"))
-  log_line(nrow(out), "registrations,", ncol(out), "columns written to", file.path(dir, "osf.rds"))
+
+  # The table, as Parquet files in osf/table/, each with the registrations
+  # whose id starts with some characters, sorted by id. The whole table (8 GB
+  # in memory) is never held at once: the parts are read once for the ids and
+  # the columns, then once for each file.
+  parts <- part_file[file.exists(part_file)]
+  info <- lapply(parts, \(f) { r <- readRDS(f); list(id = r$id, type = vapply(r, \(v) class(v)[1], character(1))) })
+  ids <- unlist(lapply(info, \(i) i$id))
+  # each registration once: the first part that has it (see the order above)
+  keep <- split(!duplicated(ids), rep(seq_along(parts), vapply(info, \(i) length(i$id), integer(1))))
+  log_line(sum(duplicated(ids)), "duplicates taken out")
+  ids <- ids[!duplicated(ids)]
+  # the columns in the order they first appear, then the fields of metacheck's
+  # schema no registration has; text where any part has text
+  types <- unlist(lapply(info, \(i) i$type))
+  columns <- unique(c(names(types), setdiff(schema_fields, names(types))))
+  type <- vapply(columns, \(col) {
+    t <- unique(types[names(types) == col])
+    if (!length(t) || "character" %in% t) "character" else if (all(t == "logical")) "logical" else setdiff(t, "logical")[1]
+  }, character(1))
+  type["sample_size"] <- "integer"
+  rm(info, types)
+  # files of about 40,000 registrations, by the first character of the id
+  counts <- table(substr(ids, 1, 1))
+  counts <- counts[sort(names(counts), method = "radix")]
+  group <- stats::setNames(cumsum(!duplicated(c(0, cumsum(counts)[-length(counts)]) %/% 40000)), names(counts))
+  table_dir <- file.path(dir, "table")
+  new_dir <- paste0(table_dir, "_new")
+  unlink(new_dir, recursive = TRUE)
+  dir.create(new_dir)
+  for (g in unique(group)) {
+    first <- names(group)[group == g]
+    rows <- dplyr::bind_rows(lapply(seq_along(parts), \(k) {
+      r <- readRDS(parts[k])
+      r[keep[[k]] & substr(r$id, 1, 1) %in% first, , drop = FALSE]
+    }))
+    for (col in columns) {
+      v <- if (col %in% names(rows)) rows[[col]] else rep(NA, nrow(rows))
+      rows[[col]] <- switch(type[[col]], character = as.character(v), logical = as.logical(v),
+                            integer = as.integer(v), numeric = as.numeric(v), v)
+    }
+    rows <- as.data.frame(rows)[, columns, drop = FALSE]
+    rows$sample_size <- sample_count(rows$sample_size_text)
+    rows <- rows[order(rows$id, method = "radix"), , drop = FALSE]
+    path <- file.path(new_dir, sprintf("osf_%s-%s.parquet", first[1], first[length(first)]))
+    arrow::write_parquet(rows, path, compression = "zstd", chunk_size = 10000)
+    log_line(basename(path), "-", nrow(rows), "registrations")
+  }
+  unlink(table_dir, recursive = TRUE)
+  file.rename(new_dir, table_dir)
+  log_line(length(ids), "registrations,", length(columns), "columns written to", table_dir)
 }
