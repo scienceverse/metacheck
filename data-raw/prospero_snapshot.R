@@ -6,12 +6,13 @@
 #
 #   Rscript data-raw/prospero_snapshot.R list    # the record ids (~540 requests)
 #   Rscript data-raw/prospero_snapshot.R fetch   # every record (~2 days; resumes)
-#   Rscript data-raw/prospero_snapshot.R build   # one table of all records
+#   Rscript data-raw/prospero_snapshot.R build   # one table of all records, on several cores
 #
 # The files go to getOption("metacheck.snapshot.dir") or the environment
 # variable METACHECK_SNAPSHOT_DIR (default ~/metacheck_snapshots), under
 # prospero/: ids.tsv, raw/<thousands>/<record id>.json.gz (the API's answer
-# as is), errors.tsv, and prospero.tsv.gz.
+# as is), errors.tsv, and prospero.tsv.gz, prospero.rds and prospero.parquet.
+# Run fetch again after network failures: it fetches the records still missing.
 
 args <- commandArgs(TRUE)
 step <- if (length(args)) args[1] else "list"
@@ -138,20 +139,43 @@ if (step == "build") {
   fields <- metacheck:::.prospero_fields()
   files <- list.files(file.path(dir, "raw"), "\\.json\\.gz$", recursive = TRUE, full.names = TRUE)
   log_line(length(files), "records")
-  rows <- vector("list", length(files))
-  for (i in seq_along(files)) {
-    body <- tryCatch(jsonlite::fromJSON(paste(readLines(files[i], warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
-                                        simplifyVector = FALSE), error = \(e) NULL)
-    if (is.null(body) || !length(body$json)) next
-    rows[[i]] <- tryCatch(metacheck:::.prospero_record_row(body, fields), error = \(e) NULL)
-    if (i %% 10000 == 0) log_line(i, "of", length(files))
+  # the records are split over worker processes (METACHECK_BUILD_CORES, default
+  # 6); each part is saved, so a part already built is not built again (empty
+  # build_parts/ after a new fetch: the parts follow the order of the files)
+  cores <- as.integer(Sys.getenv("METACHECK_BUILD_CORES", "6"))
+  parts_dir <- file.path(dir, "build_parts")
+  dir.create(parts_dir, showWarnings = FALSE)
+  chunks <- split(files, ceiling(seq_along(files) / 5000))
+  todo <- which(!file.exists(file.path(parts_dir, paste0(seq_along(chunks), ".rds"))))
+  log_line(length(todo), "of", length(chunks), "parts of 5000 records to build on", cores, "cores")
+  build_part <- function(k) {
+    rows <- lapply(chunks[[k]], \(f) {
+      body <- tryCatch(jsonlite::fromJSON(paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
+                                          simplifyVector = FALSE), error = \(e) NULL)
+      if (is.null(body) || !length(body$json)) return(NULL)
+      tryCatch(metacheck:::.prospero_record_row(body, fields), error = \(e) NULL)
+    })
+    saveRDS(dplyr::bind_rows(rows), file.path(parts_dir, paste0(k, ".rds")))
+    cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "part", k, "of", length(chunks), "\n",
+        file = log_file, append = TRUE)
+    k
   }
-  out <- dplyr::bind_rows(rows)
+  log_file <- file.path(dirname(dir), "prospero_log.txt")
+  if (length(todo)) {
+    cl <- parallel::makePSOCKcluster(cores)
+    parallel::clusterCall(cl, \(p) suppressMessages(devtools::load_all(p, quiet = TRUE)), normalizePath("."))
+    parallel::clusterExport(cl, c("chunks", "fields", "parts_dir", "log_file"), environment())
+    parallel::parLapplyLB(cl, todo, build_part)
+    parallel::stopCluster(cl)
+  }
+  out <- dplyr::bind_rows(lapply(file.path(parts_dir, paste0(seq_along(chunks), ".rds")), readRDS))
   out$url <- paste0("https://www.crd.york.ac.uk/PROSPERO/view/", out$id)
   out$snapshot_date <- format(Sys.Date())
   con <- gzfile(file.path(dir, "prospero.tsv.gz"), "w", encoding = "UTF-8")
   utils::write.table(out, con, sep = "\t", quote = TRUE, row.names = FALSE, na = "")
   close(con)
   saveRDS(out, file.path(dir, "prospero.rds"))
+  # the same table as Parquet, which the snapshots' publish.R can read in part
+  arrow::write_parquet(out, file.path(dir, "prospero.parquet"), compression = "zstd")
   log_line(nrow(out), "records written to", file.path(dir, "prospero.tsv.gz"))
 }
