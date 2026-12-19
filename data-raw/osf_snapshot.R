@@ -38,15 +38,8 @@ import_date <- "2024-05-25"
 # only, or digits in groups of three with a comma, full stop or space between
 # them (a count has no decimals, so such a mark separates thousands), with or
 # without a full stop at the end. Up to 7 digits; anything else stays text.
-sample_count <- function(text) {
-  t <- trimws(sub("\\.$", "", trimws(as.character(text))))
-  grouped <- grepl("^[1-9][0-9]{0,2}([,. ][0-9]{3})+$", t)
-  t[grouped] <- gsub("[,. ]", "", t[grouped])
-  out <- rep(NA_integer_, length(t))
-  whole <- grepl("^[0-9]{1,7}$", t)
-  out[whole] <- as.integer(t[whole])
-  out
-}
+# The rule is metacheck's, so the snapshot and prereg_check agree (#889).
+sample_count <- function(text) asNamespace("metacheck")$.prereg_sample_count(text)
 
 # Every registration, in the order they were made, in two passes: those made
 # since the earlier download, then all before. The API can filter and sort on
@@ -383,9 +376,8 @@ if (step == "build") {
     row$date_registered <- substr(row$date_registered %||% NA, 1, 10)
     row$url <- row$link
     row$link <- NULL
-    # the answer is text; the registries' sample_size is a number
-    row$sample_size_text <- row$sample_size
-    row$sample_size <- NULL
+    # osf_prereg_extract() gives the answer as sample_size_text; sample_size,
+    # a number as in the other registries, is made from it below (#889)
     if (is.null(row$description)) row$description <- one(ra$description)
     subjects <- unlist(lapply(ra$subjects, \(s) unlist(s)))
     row <- c(row, list(

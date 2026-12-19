@@ -73,7 +73,8 @@ test_that("a registration in the snapshot is read without asking the OSF", {
   expect_equal(x$link, "https://osf.io/ab123")
   expect_equal(x$date_registered, "2021-03-01")
   expect_true("We predict an effect." %in% unlist(x))
-  expect_equal(x$sample_size, "120 participants")
+  expect_equal(x$sample_size_text, "120 participants")
+  expect_identical(x$sample_size, NA_integer_)
   expect_equal(asked$urls, character(0))
 
   # only the columns that are needed are kept from the file
