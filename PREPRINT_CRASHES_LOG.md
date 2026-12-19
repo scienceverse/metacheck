@@ -1,6 +1,6 @@
 # Checks of large deposits stopped by the server's time limit: change log
 
-Branch `fix_preprint_crashes`, made from `origin/dev` at 0.6.0.28 (f851bc90) on 2026-12-18. It does not contain pull request 895 (the per-module `llm` argument).
+Branch `fix_preprint_crashes`, made from `origin/dev` at 0.6.0.28 (f851bc90) on 2026-12-18. `dev` with pull request 895 (the per-module `llm` argument, 0.6.0.29) was merged into it on 2026-12-19; the version here is 0.6.0.30.
 
 The task: fix the crashes named in the open issues of the seven preprint report sites (`Lakens/{psyarxiv,medrxiv,socarxiv,edarxiv,ecoevorxiv,metaarxiv,sportrxiv}_metacheck`). Nearly all of them are one kind: "The job took longer than 70 minutes and was stopped" (metacheck issues #839, #890, #828).
 
@@ -40,7 +40,7 @@ Thousands of small files fit any budget in bytes. Two limits on time were added,
 
 ## Notes
 
-- `R/scale-evidence.R` also gets the guard for a notebook without code cells (#891), which pull request 895 adds at the same place: the two branches will conflict there, and this branch's version of `.code_score_statements()` / `.code_file_statements()` is the one to keep.
+- `R/scale-evidence.R`: pull request 895 added a guard for a notebook without code cells (#891) in the loop that this branch moved into `.code_file_statements()`. In the merge this branch's version was kept; it has the same guard, and the test of #891 passes.
 - reproducibility_check was not changed: it already keeps a clock time for the whole run (`total_timeout`, which the server sets to its job limit less 10 minutes) and cuts each script's time to what is left. The stops "in Reproducibility Check (step 16 of 16)" in the issues are from 7 to 11 December, before that was in place. Checked on preprint 8qrht_v2 (github.com/RealityBending/InteroceptionScale) with a job limit of 40 minutes: the whole run took 17.7 minutes and ended 12 minutes before the code deadline.
 - The crash of preprint vbkfg_v1 ("Can't convert `haven_labelled` to character") is metacheck #883, already fixed in dev; verified with the real file, no new code.
 
@@ -55,3 +55,7 @@ Thousands of small files fit any budget in bytes. Two limits on time were added,
 ## Not faults of metacheck (not changed)
 
 GROBID not running on the server (PsyArXiv issue 27), a PDF without text (SocArXiv 2), HTTP 403 from medRxiv (medRxiv 16), OSF or GitLab not answering (PsyArXiv 28), a result file over 100 MB that GitHub refuses (PsyArXiv 30, the site's script).
+
+## A test of dev that failed before this work
+
+`test-module-code_check.R`, "parse errors": code_check's table has the column `group_by_repo` since 0.6.0.12 (commit 6f6120bc, Lukas Wallrich, 2026-12-12), and the test's expected table did not. The column was added to the expected table.
