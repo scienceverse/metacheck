@@ -535,9 +535,12 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
   plan
 }
 
-# What an R data file holds: "table" (what data_read_head() reads as a data
-# frame), "model" (a fitted model: an object with a model call, or of a
-# common model class), or "other".
+# What an R data file holds: "table" (a data frame or matrix the file holds
+# as it is), "model" (a fitted model: an object with a model call, or of a
+# common model class), or "other". The objects are gone through with
+# .r_object_tables(), which runs no code of their classes: is.data.frame()
+# and inherits() of an object whose R package is not installed stopped with
+# "unable to load required package", and so did FAIR_repo() (#826).
 .FAIR_repo_r_data_kind <- function(path) {
   # an object of a package that is not installed loads with a warning
   # ("namespace 'rjags' is not available"), which says nothing here
@@ -549,17 +552,10 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
     }
   }), error = function(e) list())
   if (!length(objs)) return("other")
-  is_model <- function(o) {
-    inherits(o, c("lm", "glm", "merMod", "lmerMod", "glmerMod", "brmsfit",
-                  "stanfit", "stanreg", "gam", "lavaan", "rfsrc",
-                  "randomForest", "train", "nls", "coxph", "survreg",
-                  "MCMCglmm", "glmmTMB", "betareg", "polr", "clm", "htest")) ||
-      (is.list(o) && !is.data.frame(o) && is.call(o$call)) ||
-      (isS4(o) && "call" %in% methods::slotNames(o))
-  }
-  if (any(vapply(objs, is_model, logical(1)))) return("model")
-  if (any(vapply(objs, function(o) is.data.frame(o) || is.matrix(o), logical(1))))
-    return("table")
+  # the objects the file holds are at level 1 of this list
+  found <- .r_object_tables(objs, top = 1L)
+  if (any(vapply(found$models, function(m) m$depth == 1L, logical(1)))) return("model")
+  if (any(vapply(found$tables, function(t) t$depth == 1L, logical(1)))) return("table")
   "other"
 }
 

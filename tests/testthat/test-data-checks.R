@@ -1183,6 +1183,51 @@ test_that("data_check does not flag an .RData that holds a data frame", {
   expect_false(grepl("R workspace file", paste(mo$summary_text, collapse = "\n")))
 })
 
+test_that("data_check reports R files whose table lies inside an object or that need a missing package (#826, #843)", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  env <- new.env()
+  methods::setClass("Thing", representation(x = "numeric"), where = env)
+  methods::setClass("Holder", representation(samples = "ANY"), where = env)
+  fake <- function(obj) {
+    cl <- class(obj)
+    attr(cl, "package") <- "notapkgxyz"
+    class(obj) <- cl
+    obj
+  }
+  saveRDS(fake(methods::new("Thing", x = 1)), file.path(d, "data", "thing.rds"))
+  saveRDS(fake(methods::new("Holder", samples = data.frame(id = 1:4, age = c(20, 31, 45, 28)))),
+          file.path(d, "data", "holder.rds"))
+  saveRDS(lm(mpg ~ wt, mtcars), file.path(d, "data", "model.rds"))
+  utils::write.csv(data.frame(id = 1:5, x = c(2, 4, 3, 5, 1)),
+                   file.path(d, "data", "study.csv"), row.names = FALSE)
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  # the table inside the object was read
+  expect_true("holder.rds" %in% mo$table$source_file)
+  expect_setequal(mo$table$column_name[mo$table$source_file == "holder.rds"], c("id", "age"))
+  f <- mo$findings[is.na(mo$findings$column), ]
+  expect_equal(f$check[f$source_file == "holder.rds"], "Table inside an R object")
+  expect_match(f$detail[f$source_file == "holder.rds"], "`@samples`", fixed = TRUE)
+  expect_match(f$detail[f$source_file == "holder.rds"], "notapkgxyz, which was not installed")
+  expect_equal(f$check[f$source_file == "thing.rds"], "File needs an R package")
+  # a saved model gets the sharing recommendation, not a finding
+  expect_false("model.rds" %in% f$source_file)
+  st <- paste(mo$summary_text, collapse = "\n")
+  expect_match(st, "R workspace file")
+  expect_match(st, "model.rds")
+  expect_match(st, "1 R file could not be checked")
+  expect_match(st, "1 R file holds an R object, not a table")
+  expect_equal(mo$traffic_light, "yellow")
+  # why the two files gave no columns, for the RO-Crate (metacheck:notRead)
+  why <- stats::setNames(mo$structure$not_read_reason, mo$structure$file_name)
+  expect_match(why[["thing.rds"]], "^it holds an object of class Thing from the R package notapkgxyz, which was not installed")
+  expect_equal(why[["model.rds"]], "it holds no table, only an object of class lm")
+  expect_true(is.na(why[["holder.rds"]]))
+  expect_true(is.na(why[["study.csv"]]))
+})
+
 # ── Careless responding ───────────────────────────────────────────────────────
 
 # Build a survey fixture: `n_ok` varied respondents on a Likert scale, plus a
