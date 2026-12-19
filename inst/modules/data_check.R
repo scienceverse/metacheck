@@ -133,7 +133,13 @@
 #'   `max_file_size` or what is left of the budget, whichever is smaller, and
 #'   left out if it is larger. Skipped
 #'   files are named in the summary text, with the size to lift the limit. Set
-#'   `Inf` for no cap.
+#'   `Inf` for no cap. Time is limited too: downloading the files of one
+#'   repository may take 15 minutes (`options(metacheck.max_download_time = )`,
+#'   in minutes), and reading the data files of one paper 15 minutes
+#'   (`options(metacheck.max_read_time = )`); `Inf` lifts either. The report
+#'   says how many files were not downloaded or not read by then (a file not
+#'   read has the reason in `structure$not_read_reason`), and the check goes
+#'   on with the others.
 #' @param max_files_per_repo largest file COUNT a single repository may have
 #'   before it is refused outright (default 100,000; `Inf` for no cap),
 #'   before data_check looks at its files one by one (#702). Unlike the size
@@ -750,18 +756,25 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         repo <- row1$repo_url
         left <- Inf
         # the same budget as the unpacking below
-        if (!is.na(loc[j]) && .in_download_folder(loc[j]) && !is.na(repo)) {
+        counted <- !is.na(loc[j]) && .in_download_folder(loc[j]) && !is.na(repo)
+        if (counted) {
           if (is.null(zbudgets[[repo]]))
             zbudgets[[repo]] <- .repo_budget(repo, all_files, cache = cache,
                                              max_file_size = mfs0,
                                              max_download_size = max_download_size %||% Inf)
           left <- .budget_free(zbudgets[[repo]])
         }
+        # What the unpacking adds is counted in the archive's own folder
+        # (.archive_dest()), not by counting the repository's whole folder
+        # again after each archive: with 9,072 .json.gz files beside 7,000
+        # others (y4x29_v3) that count took most of the check's time (#839).
+        held <- if (counted) .repo_disk_bytes(.archive_dest(loc[j]))
         s <- .archive_data_signature(loc[j], row1, skip_types = skip_types %||% "materials",
                                      max_bytes = if (is.finite(mfs0)) mfs0 * 1024 * 1024 else Inf,
                                      max_total = left)
-        if (!is.na(loc[j]) && !is.null(zbudgets[[repo]]))
-          zbudgets[[repo]]$disk <- .repo_disk_bytes(.repo_cache_subdir(repo, cache))
+        if (counted)
+          zbudgets[[repo]]$disk <- zbudgets[[repo]]$disk +
+            .repo_disk_bytes(.archive_dest(loc[j])) - held
         s
       }, character(1))
     }
@@ -926,13 +939,16 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
             bud <- budgets[[repo]]
           }
           left <- if (is.null(bud)) Inf else .budget_free(bud)
+          # what the unpacking adds is counted in the archive's own folder,
+          # as for the sampled archives above (#839)
+          held <- if (!is.null(bud)) .repo_disk_bytes(.archive_dest(loc))
           rows <- if (i %in% da_zip) .expand_zip(loc, row1, skip_types = st, max_bytes = max_bytes,
                                                  max_total = left)
                   else if (i %in% da_tar) .expand_tar(loc, row1, skip_types = st, max_bytes = max_bytes,
                                                       max_total = left)
                   else .expand_compressed(loc, row1, skip_types = st, max_bytes = max_bytes,
                                           max_total = left)
-          if (!is.null(bud)) bud$disk <- .repo_disk_bytes(.repo_cache_subdir(repo, cache))
+          if (!is.null(bud)) bud$disk <- bud$disk + .repo_disk_bytes(.archive_dest(loc)) - held
           nb <- attr(rows, "over_budget")
           if (!is.null(nb) && nrow(nb) > 0) {
             msg <- sprintf(
@@ -1128,6 +1144,11 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # file that can only be read whole, see .run_memory_guarded())
   memory_stopped <- data.frame(paper_id = character(0), source_file = character(0),
                                reason = character(0))
+  # files not read because the time for reading one paper's data files was
+  # used up (.read_time_limit(), #839), and the seconds spent per paper
+  time_stopped <- character(0)
+  read_limit <- .read_time_limit()
+  read_spent <- list()
   if (nrow(data_files) > 0) {
     pb_cols <- pb(nrow(data_files), ":what [:bar] :current/:total")
     pb_cols$tick(0, list(what = ""))
@@ -1138,6 +1159,15 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       f <- data_files[i, ]
       reading <<- f
       pb_cols$tick(1, list(what = f$file_name))
+      # no time left for this paper's files (#839)
+      read_key <- paste0("paper:", as.character(f$paper_id %||% NA_character_)[1])
+      if (is.finite(read_limit) && isTRUE((read_spent[[read_key]] %||% 0) > read_limit)) {
+        time_stopped <<- c(time_stopped, f$source_file)
+        return(NULL)
+      }
+      read_t0 <- Sys.time()
+      on.exit(read_spent[[read_key]] <<- (read_spent[[read_key]] %||% 0) +
+                as.numeric(difftime(Sys.time(), read_t0, units = "secs")), add = TRUE)
       # the file, all its sheets, read once (.data_read_file())
       read <- .data_read_file(f$file_location)
       df <- read$tables[[1]]
@@ -1543,6 +1573,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   all_files$not_read_reason <- rep(NA_character_, nrow(all_files))
   all_files$not_read_reason[all_files$source_file %in% memory_stopped$source_file] <-
     "reading it was stopped because the computer that ran the check had too little free memory"
+  all_files$not_read_reason[all_files$source_file %in% time_stopped] <- sprintf(
+    "it was not read, because the %s minutes for reading the data files of one paper were used up (options(metacheck.max_read_time))",
+    .cap_num(round(read_limit / 60, 1)))
 
   # Only the description of the files and their columns (repo_file_metadata()):
   # nothing below changes `columns_df`, `all_files`, the previews or the
@@ -1759,6 +1792,12 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         paste(previews_partial$source_file, collapse = ", "),
         plural(n_part, "this table", "these tables")))
     }
+  }
+  if (length(time_stopped) > 0) {
+    n_late <- length(time_stopped)
+    report <- c(report, sprintf(
+      "%d data file%s not read, because the %s minutes for reading the data files of one paper were used up: the columns and the data-quality checks below describe the files read before that. Raise `options(metacheck.max_read_time = )` to read more.",
+      n_late, plural(n_late, " was", "s were"), .cap_num(round(read_limit / 60, 1))))
   }
   if (nrow(memory_stopped) > 0) {
     n_stop <- nrow(memory_stopped)

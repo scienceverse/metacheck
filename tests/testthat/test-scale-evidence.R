@@ -121,6 +121,90 @@ test_that(".code_score_statements reads written sums inside longer statements, a
                           paste0("p", 1:3), paste0("m_", 1:3)))
 })
 
+test_that(".code_score_statements reads a script once when a repository holds copies of it", {
+  # osf.io/as2tq keeps a generated experiment script of 1.6 MB in 24 folders;
+  # each copy took 45 seconds, and the server stopped the check (r8swx_v3)
+  d <- withr::local_tempdir()
+  script <- c("# Financial actions", "dat$act <- rowMeans(dat[, c(\"ACT1_1\", \"ACT1_2\")])")
+  for (f in c("1A", "1B", "2A")) {
+    dir.create(file.path(d, f))
+    writeLines(script, file.path(d, f, "score.R"))
+  }
+  # of the same size, with other content
+  writeLines(sub("ACT1_2", "ACT1_9", script), file.path(d, "other.R"))
+  paths <- c(file.path(d, c("1A", "1B", "2A"), "score.R"), file.path(d, "other.R"))
+  expect_equal(metacheck:::.same_file_before(paths), c(FALSE, TRUE, TRUE, FALSE))
+  expect_equal(metacheck:::.same_file_before(character(0)), logical(0))
+  st <- metacheck:::.code_score_statements(paths)
+  expect_equal(st$code_file, paths[c(1, 4)])
+  expect_equal(st$target, c("act", "act"))
+  # the copies do not count for the number of files read
+  st <- metacheck:::.code_score_statements(paths, max_files = 2)
+  expect_equal(st$code_file, paths[c(1, 4)])
+})
+
+test_that(".code_score_statements reads a script once per run, with the same result", {
+  d <- withr::local_tempdir()
+  writeLines(c("items <- c(\"rse1\", \"rse2\")", "dat$rse <- rowMeans(dat[, items])"), file.path(d, "a.R"))
+  # cancels the vector of a.R and keeps one of its own
+  writeLines(c("items <- 3", "more <- c(\"k1\", \"k2\")", "dat$k <- rowMeans(dat[, more])"), file.path(d, "b.R"))
+  paths <- file.path(d, c("a.R", "b.R"))
+  plain <- metacheck:::.code_score_statements(paths)
+  expect_equal(plain$target, c("rse", "k"))
+  expect_equal(attr(plain, "sets"), list(more = c("k1", "k2")))
+  expect_equal(attr(metacheck:::.code_score_statements(paths[1]), "sets"), list(items = c("rse1", "rse2")))
+
+  n_read <- 0L
+  real <- metacheck:::.code_file_statements
+  local_mocked_bindings(.code_file_statements = function(p) {
+    n_read <<- n_read + 1L
+    real(p)
+  }, .package = "metacheck")
+  metacheck:::.with_session({
+    first <- metacheck:::.code_score_statements(paths)
+    again <- metacheck:::.code_score_statements(paths)
+  })
+  expect_equal(n_read, 2L)
+  expect_identical(first, plain)
+  expect_identical(again, plain)
+  # a notebook without code cells has no statements
+  writeLines(as.character(jsonlite::toJSON(list(cells = list(list(cell_type = "markdown", source = list("# Notes")))),
+                                           auto_unbox = TRUE)), file.path(d, "notes.ipynb"))
+  expect_equal(nrow(metacheck:::.code_score_statements(file.path(d, "notes.ipynb"))), 0)
+})
+
+test_that(".code_score_statements reads the smallest scripts when there is more code than `max_total`", {
+  d <- withr::local_tempdir()
+  writeLines(c("dat$a <- rowMeans(dat[, c(\"a1\", \"a2\")])", rep("# generated", 200)), file.path(d, "big.R"))
+  writeLines("dat$b <- rowMeans(dat[, c(\"b1\", \"b2\")])", file.path(d, "small.R"))
+  writeLines("dat$c <- rowMeans(dat[, c(\"c1\", \"c2\")])", file.path(d, "tiny.R"))
+  paths <- file.path(d, c("big.R", "small.R", "tiny.R"))
+  expect_equal(metacheck:::.code_score_statements(paths)$target, c("a", "b", "c"))
+  # room for the two small files only, in the order given
+  room <- sum(file.size(paths[2:3])) + 10
+  expect_equal(metacheck:::.code_score_statements(paths, max_total = room)$target, c("b", "c"))
+  # a file over `max_size` is not read, and does not count
+  expect_equal(metacheck:::.code_score_statements(paths, max_size = 1000, max_total = room)$target, c("b", "c"))
+  expect_equal(nrow(metacheck:::.code_score_statements(paths, max_total = 0)), 0)
+})
+
+test_that(".code_statements_of joins the lines of a statement and keeps the comment above it", {
+  txt <- c("", "# Self-esteem", "items <- c(\"rse1\", \"rse2\",", "  \"rse3\")  # the items",
+           "x <- 1", "", "", "", "dat$o <-", "  transmute(dat, o_1) %>%", "  apply(., 1, mean)")
+  st <- metacheck:::.code_statements_of(txt, "R")
+  expect_equal(vapply(st, \(s) s$text, ""),
+               c("items <- c(\"rse1\", \"rse2\", \"rse3\")", "x <- 1",
+                 "dat$o <- transmute(dat, o_1) %>% apply(., 1, mean)"))
+  expect_equal(vapply(st, \(s) s$line, 1L), c(3L, 5L, 9L))
+  expect_equal(vapply(st, \(s) s$comment, ""), c("Self-esteem", "Self-esteem", NA))
+  # SPSS statements end with a full stop, Stata's go on after ///
+  expect_equal(vapply(metacheck:::.code_statements_of(c("COMPUTE hz = MEAN(h1 TO", "  h3)."), "sps"),
+                      \(s) s$text, ""), "COMPUTE hz = MEAN(h1 TO h3).")
+  expect_equal(vapply(metacheck:::.code_statements_of(c("egen t = rowtotal(x1 ///", "  x2)", "gen y = 1"), "do"),
+                      \(s) s$text, ""), c("egen t = rowtotal(x1 /// x2)", "gen y = 1"))
+  expect_length(metacheck:::.code_statements_of(character(0), "R"), 0)
+})
+
 test_that(".scale_groups_add_evidence adds pairs, new groups and splits from scripts and stored scores", {
   withr::local_seed(1)
   n <- 80
