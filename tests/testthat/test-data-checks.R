@@ -2985,3 +2985,30 @@ test_that("a table is read with the names of a header of two rows", {
   expect_equal(as.numeric(got$ID), 1:8)
   expect_equal(as.numeric(got[["Hard: N"]]), 31:38)
 })
+
+test_that("data files are not read once the time for reading a paper's files is used up (#839)", {
+  # Checks of deposits with 974 to 9,841 data files were stopped from outside
+  # at the end of the reading loop. The files not read by then are named.
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  for (i in 1:3)
+    utils::write.csv(data.frame(id = 1:5, score = 5:1), file.path(d, sprintf("data%d.csv", i)),
+                     row.names = FALSE)
+  all_read <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(length(unique(all_read$table$source_file)), 3)
+  expect_true(all(is.na(all_read$structure$not_read_reason)))
+  expect_false(any(grepl("metacheck.max_read_time", all_read$report, fixed = TRUE)))
+
+  # no time at all: the first file is read, the others are not
+  withr::local_options(metacheck.max_read_time = 0)
+  late <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(length(unique(late$table$source_file)), 1)
+  expect_equal(sum(grepl("metacheck.max_read_time", late$structure$not_read_reason, fixed = TRUE)), 2)
+  expect_true(any(grepl("2 data files were not read, because the 0 minutes for reading",
+                        late$report, fixed = TRUE)))
+
+  # no limit
+  withr::local_options(metacheck.max_read_time = Inf)
+  unlimited <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(length(unique(unlimited$table$source_file)), 3)
+})

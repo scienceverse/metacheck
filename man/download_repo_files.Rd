@@ -109,7 +109,8 @@ paperlist batch), \code{NA} otherwise — lets a caller attribute a failure back
 to the paper it belongs to without re-joining on \code{repo_url}). A fourth
 attribute, \code{"limit_refused"}, is a character vector with one element per
 row of \code{files}: why a file was left out by \code{max_file_size},
-\code{max_download_size} or \code{max_files_per_repo}, and \code{NA} for every other
+\code{max_download_size}, \code{max_files_per_repo} or the time for downloading
+(\code{options(metacheck.max_download_time)}), and \code{NA} for every other
 row, so that a caller does not fetch such a file another way (#699).
 }
 \description{
@@ -146,6 +147,17 @@ Whatever the choice, nothing is downloaded once the folder holds
 \code{max_download_size}: files from earlier calls, earlier runs (with
 \code{cache = TRUE}), archive copies and the files unpacked from them all count,
 a file unpacked from an archive at its unpacked size (#699).
+
+A third limit counts time: the requests for the files of one repository may
+take 15 minutes within one run (\code{options(metacheck.max_download_time = )},
+in minutes; \code{Inf} for no limit). Thousands of small files fit any budget in
+bytes, but each is a request, and such downloads took over an hour (#839).
+When the time is used up, the files not yet fetched are left out and
+reported like the files over the budget. With more than 100 files to fetch
+one by one, code, readmes and codebooks are asked for first, then tables of
+data, then the rest, so that the files left out are those the checks need
+least. From GitHub and GitLab, more than 500 wanted files are fetched as
+the repository's archive, whatever else it holds (#890).
 }
 \examples{
 \donttest{
