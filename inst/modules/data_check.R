@@ -1134,6 +1134,11 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # .rds files that are R workspaces, made with save() rather than saveRDS():
   # readRDS() cannot open them (Lakens/tue_datamanager_check#5, item 3).
   rds_workspace_files <- character(0)
+  # .rds and .RData files whose R object is not a data frame (#826, #843):
+  # what the reader found in it (.r_object_info()), for the files whose table
+  # lies inside another object, whose object needs an R package that is not
+  # installed, or that hold no table. source_file -> that description.
+  r_object_files <- list()
   # Files that read as a data frame but are not a usable rectangular dataset
   # (human-formatted coding worksheets: mostly free-text columns and/or almost
   # entirely empty; see .tabular_usable()). Columns are NOT extracted from these
@@ -1186,13 +1191,23 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       # columns data_read_head could only read as their plain stored values,
       # because their values need an R package (see .plain_s4_columns())
       s4_conv <- attr(df, "s4_converted") %||% character(0)
-      rds_ws <- tolower(tools::file_ext(f$file_name)) == "rds" &&
-        .rds_is_workspace(f$file_location)
+      f_ext <- tolower(tools::file_ext(f$file_name))
+      rds_ws <- f_ext == "rds" && .rds_is_workspace(f$file_location)
       if (rds_ws) rds_workspace_files <<- c(rds_workspace_files, f$source_file)
+      # what the reader found in an R object that is not a data frame (#826):
+      # kept for the file by .rds_object_table() or .read_rdata_isolated(),
+      # also when the file was read in a separate process
+      robj <- if (f_ext %in% c("rds", "rdata", "rda"))
+        .file_facts_get(f$file_location, "r_object")
+      if (!is.null(robj) && (isTRUE(robj$inside) || length(robj$missing) || is.na(robj$where)))
+        r_object_files[[f$source_file]] <<- robj
       if (is.null(df) || ncol(df) == 0) {
-        # An .RData/.rda that yielded no data frame is an analysis workspace,
-        # not reusable shared data — record it for a sharing recommendation.
-        if (rds_ws || tolower(tools::file_ext(f$file_name)) %in% c("rdata", "rda"))
+        # An R file that yielded no table is an analysis workspace or a saved
+        # model, not reusable shared data — record it for a sharing
+        # recommendation; one whose object needs a package that is not
+        # installed is reported as that instead (#826)
+        if (rds_ws || f_ext %in% c("rdata", "rda") ||
+            (f_ext == "rds" && !is.null(robj) && !length(robj$missing)))
           workspace_files <<- c(workspace_files, f$source_file)
         return(NULL)
       }
@@ -1590,6 +1605,14 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   all_files$not_read_reason[all_files$source_file %in% time_stopped] <- sprintf(
     "it was not read, because the %s minutes for reading the data files of one paper were used up (options(metacheck.max_read_time))",
     .cap_num(round(read_limit / 60, 1)))
+  # an R file that holds no table: one whose object needs an R package that
+  # was not installed, or only models and other R objects (#843; the crate
+  # otherwise lists it as if it had been read and held nothing)
+  for (sf in names(r_object_files)) {
+    k <- r_object_files[[sf]]
+    if (!is.na(k$where)) next
+    all_files$not_read_reason[all_files$source_file == sf] <- .r_object_not_read(k)
+  }
 
   # Only the description of the files and their columns (repo_file_metadata()):
   # nothing below changes `columns_df`, `all_files`, the previews or the
@@ -1728,7 +1751,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # .RData/.rda workspaces with no reusable data: a sharing recommendation.
   n_workspace <- length(unique(workspace_files))
   summary_workspace <- if (n_workspace > 0) sprintf(
-    paste0("%d R workspace file%s (`.RData`/`.rda`) contain%s no reusable ",
+    paste0("%d R workspace file%s (`.RData`/`.rda`/`.rds`) contain%s no reusable ",
            "tabular data — only fitted models or saved session objects. Such ",
            "files need R (and the exact packages used) to open and are not ",
            "machine-readable. Share the underlying data as CSV (or a documented ",
@@ -2105,6 +2128,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # yields a usable preview to check (see .dv_space_csv_findings() below).
   space_csv_findings_df <- .dv_space_csv_findings(structure_df)
   rds_ws_findings_df <- .dv_rds_workspace_findings(rds_workspace_files)
+  r_object_findings_df <- .dv_r_object_findings(r_object_files)
 
   # Per-paper spreadsheet counts, for both the early return (empty(), below)
   # and the main return's dv_summary_table.
@@ -2158,18 +2182,23 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # a paper's whole data_check summary and report were lost.
   empty <- function(text) {
     file_findings_df <- dplyr::bind_rows(spreadsheet_findings_df, space_csv_findings_df,
-                                         rds_ws_findings_df)
+                                         rds_ws_findings_df, r_object_findings_df)
     if (nrow(spreadsheet_findings_df) > 0)
       text <- paste(text, .dv_spreadsheet_summary_text(spreadsheet_findings_df,
                                                        n_spreadsheet_files))
     if (nrow(space_csv_findings_df) > 0)
       text <- paste(text, .dv_space_csv_summary_text(space_csv_findings_df))
+    if (nrow(r_object_findings_df) > 0)
+      text <- paste(text, .dv_r_object_summary_text(r_object_findings_df))
     dv_report <- c(
       if (nrow(spreadsheet_findings_df) > 0)
         .dv_spreadsheet_report(spreadsheet_findings_df, n_spreadsheet_files),
       if (nrow(space_csv_findings_df) > 0)
         c("#### Space-separated .csv files",
-          .dv_space_csv_summary_text(space_csv_findings_df)))
+          .dv_space_csv_summary_text(space_csv_findings_df)),
+      if (nrow(r_object_findings_df) > 0)
+        c("#### R files that are not tables",
+          .dv_r_object_summary_text(r_object_findings_df)))
     # Same "worst of the two halves" rule as the main return's light.
     rank <- c(na = 0L, green = 1L, yellow = 2L, red = 3L)
     # Yellow also when tabular data files were found but none could be read:
@@ -2602,7 +2631,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # "Potential Issues" table but are excluded from n_flagged/check_counts
   # below, which are column-level tallies.
   findings_df <- dplyr::bind_rows(findings_df, spreadsheet_findings_df,
-                                  space_csv_findings_df, rds_ws_findings_df)
+                                  space_csv_findings_df, rds_ws_findings_df,
+                                  r_object_findings_df)
 
 
 
@@ -2687,6 +2717,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (nrow(space_csv_findings_df) > 0 && dv_tl == "green") dv_tl <- "yellow"
   # And for an .rds file that readRDS() cannot open.
   if (nrow(rds_ws_findings_df) > 0 && dv_tl == "green") dv_tl <- "yellow"
+  # And for an R file whose table lies inside another object, or that needs
+  # an R package that is not installed (#826).
+  if (nrow(r_object_findings_df) > 0 && dv_tl == "green") dv_tl <- "yellow"
 
   # ── 4. Report ────────────────────────────────────────────────────────────────
   dv_summary_text <- if (n_flagged == 0) {
@@ -2746,6 +2779,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (nrow(rds_ws_findings_df) > 0)
     dv_summary_text <- paste(dv_summary_text,
                              .dv_rds_workspace_summary_text(rds_ws_findings_df))
+  if (nrow(r_object_findings_df) > 0)
+    dv_summary_text <- paste(dv_summary_text,
+                             .dv_r_object_summary_text(r_object_findings_df))
 
   dv_report <- c(
     sprintf("This module runs automated data-quality checks (empty columns, SPSS filter variables, category casing, stray whitespace, numbers stored as text, problematic and colliding column names, mixed text encodings, personal information, %s) on the extracted data files.",

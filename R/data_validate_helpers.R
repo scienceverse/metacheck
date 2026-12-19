@@ -586,6 +586,104 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
           if (n == 1) "it" else "them", paste(unique(findings_df$source_file), collapse = ", "))
 }
 
+# What an R file's object is, for the findings of #826: "an object of class
+# phyloseq from the R package phyloseq" (with ", which was not installed
+# where the check ran" when it was not), "an R list", ... `k` is the
+# description .r_object_info() keeps for the file.
+.r_object_what <- function(k) {
+  if (isTRUE(k$workspace)) return("an R workspace")
+  if (!is.na(k$class))
+    return(paste0("an object of class ", k$class,
+                  if (!is.na(k$package)) paste0(" from the R package ", k$package,
+                    if (k$package %in% k$missing) ", which was not installed where the check ran")))
+  if (identical(k$kind, "matrix") && identical(k$where, "")) "a matrix" else "an R list"
+}
+
+# The R packages of `pkgs` as text: "the R package phyloseq", "the R packages
+# phyloseq and ape".
+.r_packages_text <- function(pkgs) {
+  paste0(if (length(pkgs) == 1) "the R package " else "the R packages ",
+         if (length(pkgs) <= 2) paste(pkgs, collapse = " and ")
+         else paste0(paste(pkgs[-length(pkgs)], collapse = ", "), " and ", pkgs[length(pkgs)]))
+}
+
+# The packages an R file's object needs that were not installed, other than
+# the one .r_object_what() names already: "; it also needs the R package
+# ape, which was not installed where the check ran", or "".
+.r_object_missing_text <- function(k) {
+  other <- setdiff(k$missing, if (!is.na(k$class)) k$package)
+  if (!length(other)) return("")
+  paste0(if (!is.na(k$class) && k$package %in% k$missing) "; it also needs " else "; it needs ",
+         .r_packages_text(other), ", which ", if (length(other) == 1) "was" else "were",
+         " not installed where the check ran")
+}
+
+# Why an R file gave no table, for data_check's not_read_reason and so for the
+# RO-Crate's metacheck:notRead (#843).
+.r_object_not_read <- function(k) {
+  if (length(k$missing))
+    paste0("it holds ", .r_object_what(k), .r_object_missing_text(k),
+           ", and no table was found inside it")
+  else sprintf("it holds no table, only %s", .r_object_what(k))
+}
+
+# One finding per .rds or .RData file whose R object is not a data frame (see
+# .r_object_tables(), #826): "Table inside an R object" when a table was read
+# from inside it, "File needs an R package" when its object needs an R package
+# that is not installed and no table was found in it. A file that holds no
+# table and needs no such package (a saved model) gets the sharing
+# recommendation for R workspaces instead, and no finding here. `files` is
+# data_check's list source_file -> .r_object_info().
+.dv_r_object_findings <- function(files) {
+  rows <- lapply(names(files), function(sf) {
+    k <- files[[sf]]
+    miss <- .r_object_missing_text(k)
+    if (is.na(k$where)) {
+      if (!length(k$missing)) return(NULL)
+      # No "." before the first full stop: .dv_issue_cell() shows the text up
+      # to the first "." as the short description.
+      return(data.frame(source_file = sf, column = NA_character_, label = NA_character_,
+                        check = "File needs an R package",
+                        detail = paste0(
+                          "This file holds an R object that cannot be opened without an R package. ",
+                          "It is ", .r_object_what(k), miss, ".",
+                          " metacheck found no table inside it, so the file was not checked. ",
+                          "Share the data in an open format such as CSV.")))
+    }
+    if (!isTRUE(k$inside)) return(NULL)
+    place <- if (identical(k$where, "")) "the object itself, as a table"
+             else paste0("the table at `", k$where, "`")
+    data.frame(source_file = sf, column = NA_character_, label = NA_character_,
+               check = "Table inside an R object",
+               detail = paste0(
+                 "This file holds an R object, not a table that can be read without R. ",
+                 "It is ", .r_object_what(k), miss, ".",
+                 " metacheck read ", place,
+                 if (k$n_tables > 1) sprintf(" (one of %d tables found in the file)", k$n_tables),
+                 "; nothing else in the file was checked. ",
+                 "Share the data in an open format such as CSV."))
+  })
+  dplyr::bind_rows(data.frame(source_file = character(0), column = character(0),
+                              label = character(0), check = character(0),
+                              detail = character(0)), rows)
+}
+
+.dv_r_object_summary_text <- function(findings_df) {
+  files <- function(check) unique(findings_df$source_file[findings_df$check == check])
+  inside <- files("Table inside an R object")
+  need <- files("File needs an R package")
+  paste(c(
+    if (length(inside)) sprintf(
+      "%d R file%s %s an R object, not a table, so metacheck read a table it found inside %s; share the data as CSV: %s.",
+      length(inside), plural(length(inside)), if (length(inside) == 1) "holds" else "hold",
+      if (length(inside) == 1) "it" else "them", paste(inside, collapse = ", ")),
+    if (length(need)) sprintf(
+      "%d R file%s could not be checked, because %s an R object that needs an R package that was not installed, and no table was found inside %s: %s.",
+      length(need), plural(length(need)), if (length(need) == 1) "it holds" else "they hold",
+      if (length(need) == 1) "it" else "them", paste(need, collapse = ", "))),
+    collapse = " ")
+}
+
 .dv_space_csv_summary_text <- function(findings_df) {
   n <- length(unique(findings_df$source_file))
   sprintf("%d .csv file%s %s separated by spaces instead of commas, so %s columns could not be checked; save %s as comma-separated .csv (or tab-separated .tsv): %s.",

@@ -641,3 +641,141 @@ test_that("a labelled table read in a watched process can be checked in this one
   expect_true("blocks: 1 " %in% out)
   expect_true(any(grepl("^values: (SE NO|NO SE) $", out)))
 })
+
+# ── R objects that are not data frames (#826) ─────────────────────────────────
+
+# Objects whose classes belong to an R package that is not installed
+# ("notapkgxyz"), shaped like phyloseq's: a table of samples (a class built on a
+# data frame) and a table of counts (a class built on a matrix) in the slots
+# of an outer object. Written to `dir`; the file names are returned.
+write_r_objects <- function(dir) {
+  env <- new.env()
+  methods::setClass("Thing", representation(x = "numeric"), where = env)
+  methods::setClass("SampleData", contains = "data.frame",
+                    representation(note = "character"), where = env)
+  methods::setClass("OtuTable", contains = "matrix",
+                    representation(taxa_are_rows = "logical"), where = env)
+  methods::setClass("Phylo", representation(otu_table = "ANY", sam_data = "ANY"),
+                    where = env)
+  fake <- function(obj) {
+    cl <- class(obj)
+    attr(cl, "package") <- "notapkgxyz"
+    class(obj) <- cl
+    obj
+  }
+  samples <- methods::new("SampleData", data.frame(id = c("s1", "s2", "s3"),
+                                                   age = c(31, 45, 28)), note = "x")
+  counts <- methods::new("OtuTable", matrix(1:12, 3, 4, dimnames = list(
+    c("s1", "s2", "s3"), paste0("otu", 1:4))), taxa_are_rows = FALSE)
+  files <- c(thing = "thing.rds", phylo = "phylo.rds", list = "list.rds",
+             matrix = "matrix.rds", model = "model.rds")
+  saveRDS(fake(methods::new("Thing", x = 1)), file.path(dir, files[["thing"]]))
+  saveRDS(fake(methods::new("Phylo", otu_table = fake(counts), sam_data = fake(samples))),
+          file.path(dir, files[["phylo"]]))
+  saveRDS(list(trials = data.frame(rt = c(300, 410), ok = c(TRUE, FALSE)), note = "x"),
+          file.path(dir, files[["list"]]))
+  saveRDS(matrix(c(1.5, 2, 3, 4), 2, dimnames = list(NULL, c("a", "b"))),
+          file.path(dir, files[["matrix"]]))
+  saveRDS(lm(mpg ~ wt, mtcars), file.path(dir, files[["model"]]))
+  stats::setNames(file.path(dir, files), names(files))
+}
+
+test_that("data_read_head reads a table inside an R object whose package is not installed (#826)", {
+  f <- write_r_objects(withr::local_tempdir())
+  # is.data.frame() of such an object stops; the reader does not
+  expect_error(is.data.frame(readRDS(f[["phylo"]])), "unable to load required package")
+  expect_no_warning(df <- data_read_head(f[["phylo"]], n_rows = Inf))
+  # of the two tables, the data frame is read before the matrix
+  expect_equal(names(df), c("id", "age"))
+  expect_equal(df$age, c(31, 45, 28))
+  info <- .file_facts_get(f[["phylo"]], "r_object")
+  expect_equal(info$class, "Phylo")
+  expect_equal(info$package, "notapkgxyz")
+  expect_equal(info$missing, "notapkgxyz")
+  expect_equal(info$where, "@sam_data")
+  expect_equal(info$n_tables, 2)
+  expect_true(info$inside)
+  expect_equal(nrow(data_read_head(f[["phylo"]], n_rows = 2)), 2)
+
+  # an object without a table: NULL, and what it is is kept
+  expect_no_warning(expect_null(data_read_head(f[["thing"]], n_rows = Inf)))
+  info <- .file_facts_get(f[["thing"]], "r_object")
+  expect_true(is.na(info$where))
+  expect_equal(info$missing, "notapkgxyz")
+  expect_equal(info$n_tables, 0)
+})
+
+test_that("data_read_head reads a table from a list or a matrix in an .rds file, not from a fitted model (#826)", {
+  f <- write_r_objects(withr::local_tempdir())
+  df <- data_read_head(f[["list"]], n_rows = Inf)
+  expect_equal(names(df), c("rt", "ok"))
+  info <- .file_facts_get(f[["list"]], "r_object")
+  expect_equal(info$where, "trials")
+  expect_true(is.na(info$class))   # a plain list has no class
+  expect_length(info$missing, 0)
+
+  df <- data_read_head(f[["matrix"]], n_rows = Inf)
+  expect_equal(df, data.frame(a = c(1.5, 2), b = c(3, 4)))
+  expect_equal(.file_facts_get(f[["matrix"]], "r_object")$kind, "matrix")
+
+  # the model's own table is not taken for shared data
+  expect_null(data_read_head(f[["model"]], n_rows = Inf))
+  info <- .file_facts_get(f[["model"]], "r_object")
+  expect_equal(info$class, "lm")
+  expect_true(is.na(info$where))
+
+  # a data frame saved as it is gives no description
+  rds <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(data.frame(x = 1:2), rds)
+  expect_equal(data_read_head(rds)$x, 1:2)
+  expect_null(.file_facts_get(rds, "r_object"))
+})
+
+test_that(".r_object_tables names where each table lies, ranks them, and stops at its limits (#826)", {
+  x <- list(a = list(data.frame(p = 1:10), matrix(1:100, 10)), b = data.frame(q = 1:2))
+  found <- .r_object_tables(x)
+  # a data frame before a matrix, then the larger one
+  expect_equal(vapply(found$tables, `[[`, "", "where"), c("$a[[1]]", "$b", "$a[[2]]"))
+  # as the objects of a workspace (level 1), the one the file holds comes first
+  found <- .r_object_tables(x, top = 1L)
+  expect_equal(found$tables[[1]]$where, "$b")
+  expect_length(.r_object_tables(x, max_depth = 1L)$tables, 1)
+  expect_length(.r_object_tables(x, max_nodes = 2L)$tables, 0)
+  # environments, functions and calls are left out; a model is recorded, not searched
+  y <- list(e = new.env(), f = mean, q = quote(a + b), m = lm(mpg ~ wt, mtcars))
+  found <- .r_object_tables(y)
+  expect_length(found$tables, 0)
+  expect_equal(found$models[[1]]$where, "$m")
+  # a column of another length is left out of the table
+  bad <- structure(list(a = 1:3, b = 1:2), names = c("a", "b"), row.names = 1:3,
+                   class = "data.frame")
+  expect_equal(names(.r_object_table(.r_object_tables(list(bad))$tables[[1]])), "a")
+  expect_error(.r_object_tables(bad_arg))
+})
+
+test_that("data_read_head reads a table inside an object of an .RData workspace without a data frame (#826)", {
+  skip_if_not_installed("processx")
+  dir <- withr::local_tempdir()
+  f <- write_r_objects(dir)
+  ws <- file.path(dir, "ws.RData")
+  results <- readRDS(f[["list"]])
+  phylo <- readRDS(f[["phylo"]])
+  save(results, phylo, file = ws)
+  df <- data_read_head(ws, n_rows = Inf)
+  # the larger of the two data frames inside the objects
+  expect_equal(names(df), c("id", "age"))
+  info <- .file_facts_get(ws, "r_object")
+  expect_equal(info$where, "phylo@sam_data")
+  expect_true(info$workspace)
+  expect_true(info$inside)
+  expect_equal(info$missing, "notapkgxyz")
+
+  # a data frame of the workspace itself is still read first, also when a
+  # table inside another object is larger
+  small <- data.frame(id = 1:3)
+  big <- list(d = data.frame(x = 1:100, y = 1:100))
+  ws2 <- file.path(dir, "ws2.RData")
+  save(small, big, file = ws2)
+  expect_equal(names(data_read_head(ws2, n_rows = Inf)), "id")
+  expect_false(.file_facts_get(ws2, "r_object")$inside)
+})
