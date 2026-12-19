@@ -833,6 +833,8 @@ test_that("parse errors", {
     # what repo_check counts each file as (#648; .repo_file_kind())
     file_kind = rep("code", 8),
     group = rep("ex1", 8),
+    # the group comes from a study in the path, not from the repository alone
+    group_by_repo = rep(FALSE, 8),
     language = rep("R", 8),
     checked = rep(TRUE, 8),
     parse_error = rep(c(TRUE, FALSE), c(4, 4)),

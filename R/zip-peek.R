@@ -1250,7 +1250,16 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
                                cache = FALSE, skip_on_api_limit = FALSE,
                                max_whole_bytes = 0, archive_path = NULL,
                                min_whole_members = 3, request_bytes = 1048576,
-                               size = NULL) {
+                               size = NULL, deadline = NULL, priority = NULL) {
+  # `deadline` (a time, or NULL for none): no request is started after it; the
+  # members not asked for by then are returned with .download_time_error, so
+  # that download_repo_files() reports them as left out for time (#839).
+  # `priority` (a number per element of `names`, or NULL): the byte ranges are
+  # asked for in the order of the lowest number among their members, so that
+  # a deadline leaves out the members with the highest numbers. The ranges
+  # themselves, and the choice between ranges and the whole archive, are the
+  # same with and without it.
+  out_of_time <- function() !is.null(deadline) && Sys.time() >= deadline
   cd <- tryCatch(zip_peek(url, cache = cache, skip_on_api_limit = skip_on_api_limit,
                           size = size),
                  error = function(e) NULL)
@@ -1317,9 +1326,19 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # Byte ranges for whatever the whole archive did not deliver. Serve ranges
   # already held in the cached tail from zip_peek() without extra HTTP requests (D67).
   todo <- rangeable(which(!ok))
-  for (g in .zip_range_plan(want[todo, , drop = FALSE], cd)) {
+  ranges <- .zip_range_plan(want[todo, , drop = FALSE], cd)
+  if (!is.null(priority) && !is.null(names) && length(ranges) > 1L) {
+    rank <- suppressWarnings(as.numeric(priority[match(want$name, names)]))
+    rank[is.na(rank)] <- Inf
+    ranges <- ranges[order(vapply(ranges, function(g) min(rank[todo[g$rows]]), numeric(1)))]
+  }
+  for (g in ranges) {
     reason <- new.env(parent = emptyenv())
     buf <- .zip_tail_cache_slice(url, g$from, g$to)
+    if (is.null(buf) && out_of_time()) {
+      error[todo[g$rows]] <- .download_time_error
+      next
+    }
     if (is.null(buf)) {
       buf <- .http_range_bytes(url, g$from, g$to, skip_on_api_limit = skip_on_api_limit,
                                reason = reason, allow_short = TRUE)
@@ -1346,6 +1365,10 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # listing does not give (.zip_member_fetch() records why).
   for (i in which(!ok & !is.na(targets))) {
     if (i %in% todo) next   # already tried by range above
+    if (out_of_time() && isTRUE(want$csize[i] > 0)) {
+      error[i] <- .download_time_error
+      next
+    }
     reason <- new.env(parent = emptyenv())
     bytes <- .zip_member_fetch(url, want[i, , drop = FALSE], verify = verify,
                                skip_on_api_limit = skip_on_api_limit,
