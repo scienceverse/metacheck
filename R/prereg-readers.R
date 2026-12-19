@@ -276,7 +276,9 @@
 # each file are read once per session, and not at all when no number is asked
 # for; when the snapshot cannot be reached, or arrow is not installed, nothing
 # is found in it and the registry is asked. Gives the records found, named by
-# key, with the `columns` the reader gives.
+# key, with the `columns` the reader gives. The snapshots hold no personal
+# contact information, so `contact` (and any other column a file lacks) is
+# empty in a record found there.
 .prereg_snapshot_url <- "https://raw.githubusercontent.com/scienceverse/snapshots/data"
 
 .prereg_snapshot_online <- function(registry, keys, key, columns) {
@@ -292,7 +294,10 @@
     if (is.null(tab)) next
     for (k in keys[rel == r]) {
       i <- match(k, tab$key)
-      if (!is.na(i)) out[[k]] <- tab[i, intersect(columns, names(tab)), drop = FALSE]
+      if (is.na(i)) next
+      rec <- tab[i, intersect(columns, names(tab)), drop = FALSE]
+      for (col in setdiff(columns, names(rec))) rec[[col]] <- NA
+      out[[k]] <- rec[, columns, drop = FALSE]
     }
   }
   out
