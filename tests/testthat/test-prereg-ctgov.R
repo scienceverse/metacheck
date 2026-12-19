@@ -231,6 +231,9 @@ test_that("the online snapshot is read before asking ClinicalTrials.gov", {
   expect_equal(r$title, "An online trial")
   expect_length(read, 0)
   expect_length(asked, 0)
+  # columns the file does not have (such as a contact, which the snapshots never hold) are empty
+  expect_true("sponsor" %in% names(r))
+  expect_true(is.na(r$sponsor))
 })
 
 test_that("without the online snapshot, ClinicalTrials.gov is asked", {

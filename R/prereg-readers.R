@@ -276,65 +276,102 @@
 # each file are read once per session, and not at all when no number is asked
 # for; when the snapshot cannot be reached, or arrow is not installed, nothing
 # is found in it and the registry is asked. Gives the records found, named by
-# key, with the `columns` the reader gives. With `file_columns`, only those
-# columns of a file are read and kept (the OSF's files have hundreds of
-# columns, one for each question of each template). At most
-# getOption("metacheck.snapshot.files", 200) files are kept for the session,
-# the ones read last: a run over thousands of papers would otherwise keep
-# every file of a registry in memory.
+# key, with the `columns` the reader gives. The snapshots hold no personal
+# contact information, so `contact` (and any other column a file lacks) is
+# empty in a record found there. With `file_columns`, only those columns of a
+# file are read and kept (the OSF's files have hundreds of columns, one for
+# each question of each template).
 .prereg_snapshot_url <- "https://raw.githubusercontent.com/scienceverse/snapshots/data"
 
 .prereg_snapshot_online <- function(registry, keys, key, columns, file_columns = NULL) {
-  base <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
-  if (isFALSE(base) || !is.character(base) || !nzchar(base[1])) return(list())
-  if (!requireNamespace("arrow", quietly = TRUE)) return(list())
-  base <- sub("/+$", "", base[1])
-  env <- .prereg_session_env("snapshots_online")
-  if (!identical(env$base, base)) {
-    rm(list = ls(env), envir = env)
-    env$base <- base
-  }
-  # FALSE: the manifest or a file could not be read; not asked for again
-  if (is.null(env$manifest)) {
-    got <- .prereg_snapshot_file(base, "registries/manifest.json")
-    env$manifest <- if (is.null(got)) FALSE else
-      tryCatch(jsonlite::fromJSON(rawToChar(got), simplifyVector = FALSE), error = \(e) FALSE)
-  }
-  entry <- if (is.list(env$manifest)) env$manifest$registries[[registry]] else NULL
+  manifest <- .prereg_snapshot_manifest()
+  entry <- manifest$registries[[registry]]
   if (is.null(entry$prefix_length) || !length(entry$files)) return(list())
   have <- vapply(entry$files, \(f) f$path %||% NA_character_, character(1))
   rel <- sprintf("registries/%s/%s.parquet", registry,
                  gsub("[^A-Za-z0-9-]", "_", substr(keys, 1, entry$prefix_length)))
   out <- list()
   for (r in unique(rel[rel %in% have])) {
-    if (is.null(env[[r]])) {
-      got <- .prereg_snapshot_file(base, r)
-      tab <- if (is.null(got)) NULL else tryCatch({
-        if (is.null(file_columns)) as.data.frame(arrow::read_parquet(got)) else
-          as.data.frame(arrow::read_parquet(got, col_select = dplyr::any_of(c("id", file_columns))))
-      }, error = \(e) NULL)
-      if (is.null(tab) || !"id" %in% names(tab)) {
-        env[[r]] <- FALSE
-      } else {
-        tab$key <- key(tab$id)
-        env[[r]] <- tab
-        env$kept_files <- c(setdiff(env$kept_files, r), r)
-        most <- getOption("metacheck.snapshot.files", 200)
-        if (is.numeric(most) && length(env$kept_files) > most) {
-          drop <- utils::head(env$kept_files, length(env$kept_files) - most)
-          rm(list = drop, envir = env)
-          env$kept_files <- setdiff(env$kept_files, drop)
-        }
-      }
-    }
-    tab <- env[[r]]
-    if (!is.data.frame(tab)) next
+    tab <- .prereg_snapshot_part(r, key, file_columns)
+    if (is.null(tab)) next
     for (k in keys[rel == r]) {
       i <- match(k, tab$key)
-      if (!is.na(i)) out[[k]] <- tab[i, intersect(columns, names(tab)), drop = FALSE]
+      if (is.na(i)) next
+      rec <- tab[i, intersect(columns, names(tab)), drop = FALSE]
+      for (col in setdiff(columns, names(rec))) rec[[col]] <- NA
+      out[[k]] <- rec[, columns, drop = FALSE]
     }
   }
   out
+}
+
+# The manifest of the online snapshots (a list), read once per session; NULL
+# when the snapshots are turned off, cannot be reached, or arrow is not
+# installed (then not asked for again in the session)
+.prereg_snapshot_manifest <- function() {
+  base <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
+  if (isFALSE(base) || !is.character(base) || !nzchar(base[1])) return(NULL)
+  if (!requireNamespace("arrow", quietly = TRUE)) return(NULL)
+  base <- sub("/+$", "", base[1])
+  env <- .prereg_session_env("snapshots_online")
+  if (!identical(env$base, base)) {
+    rm(list = ls(env), envir = env)
+    env$base <- base
+  }
+  # FALSE: the manifest could not be read
+  if (is.null(env$manifest)) {
+    got <- .prereg_snapshot_file(base, "registries/manifest.json")
+    env$manifest <- if (is.null(got)) FALSE else
+      tryCatch(jsonlite::fromJSON(rawToChar(got), simplifyVector = FALSE), error = \(e) FALSE)
+  }
+  if (is.list(env$manifest)) env$manifest else NULL
+}
+
+# A file of the online snapshots as a table (`rel`, such as
+# "registries/ctgov/NCT0458.parquet"), with the `key` of each row's id (only
+# the `file_columns` and id, when given), read once per session; NULL when it
+# cannot be read (not asked for again). At most
+# getOption("metacheck.snapshot.files", 200) files are kept for the session,
+# the ones read last: a run over thousands of papers would otherwise keep
+# every file of a registry in memory.
+.prereg_snapshot_part <- function(rel, key = identity, file_columns = NULL) {
+  env <- .prereg_session_env("snapshots_online")
+  if (is.null(env[[rel]])) {
+    got <- .prereg_snapshot_file(env$base, rel)
+    tab <- if (is.null(got)) NULL else tryCatch({
+      if (is.null(file_columns)) as.data.frame(arrow::read_parquet(got)) else
+        as.data.frame(arrow::read_parquet(got, col_select = dplyr::any_of(c("id", file_columns))))
+    }, error = \(e) NULL)
+    if (is.null(tab)) {
+      env[[rel]] <- FALSE
+    } else {
+      # (a crosswalk has a key of its own)
+      if ("id" %in% names(tab) && !"key" %in% names(tab)) tab$key <- key(tab$id)
+      env[[rel]] <- tab
+      env$kept_files <- c(setdiff(env$kept_files, rel), rel)
+      most <- getOption("metacheck.snapshot.files", 200)
+      if (is.numeric(most) && length(env$kept_files) > most) {
+        drop <- utils::head(env$kept_files, length(env$kept_files) - most)
+        rm(list = drop, envir = env)
+        env$kept_files <- setdiff(env$kept_files, drop)
+      }
+    }
+  }
+  if (is.data.frame(env[[rel]])) env[[rel]] else NULL
+}
+
+# Where the online snapshots' crosswalk puts numbers of `registry` given as
+# another registry's secondary id: a data frame of key, registry and id (the
+# record's registry and number), from crosswalk/<registry>.parquet; NULL when
+# there is none
+.prereg_snapshot_crosswalk <- function(registry) {
+  manifest <- .prereg_snapshot_manifest()
+  rel <- file.path("registries", "crosswalk", paste0(registry, ".parquet"))
+  have <- vapply(manifest$crosswalk %||% list(), \(f) f$path %||% NA_character_, character(1))
+  if (!rel %in% have) return(NULL)
+  tab <- .prereg_snapshot_part(rel)
+  if (is.null(tab) || !all(c("key", "registry", "id") %in% names(tab))) return(NULL)
+  tab
 }
 
 # A file of the online snapshots (`rel`, such as "registries/manifest.json")
@@ -354,25 +391,13 @@
 # name in the manifest's `tables` (such as "osf_templates"), read once per
 # session; NULL when the snapshots are off or the table cannot be read
 .prereg_snapshot_table <- function(name) {
-  base <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
-  if (isFALSE(base) || !is.character(base) || !nzchar(base[1])) return(NULL)
-  if (!requireNamespace("arrow", quietly = TRUE)) return(NULL)
-  base <- sub("/+$", "", base[1])
-  env <- .prereg_session_env("snapshots_online")
-  if (!identical(env$base, base)) {
-    rm(list = ls(env), envir = env)
-    env$base <- base
-  }
-  if (is.null(env$manifest)) {
-    got <- .prereg_snapshot_file(base, "registries/manifest.json")
-    env$manifest <- if (is.null(got)) FALSE else
-      tryCatch(jsonlite::fromJSON(rawToChar(got), simplifyVector = FALSE), error = \(e) FALSE)
-  }
-  rel <- if (is.list(env$manifest)) env$manifest$tables[[name]]$path else NULL
+  manifest <- .prereg_snapshot_manifest()
+  rel <- manifest$tables[[name]]$path
   if (is.null(rel)) return(NULL)
+  env <- .prereg_session_env("snapshots_online")
   slot <- paste0("table:", name)
   if (is.null(env[[slot]])) {
-    got <- .prereg_snapshot_file(base, rel)
+    got <- .prereg_snapshot_file(env$base, rel)
     tab <- if (is.null(got)) NULL else
       tryCatch(as.data.frame(arrow::read_parquet(got)), error = \(e) NULL)
     env[[slot]] <- if (is.null(tab)) FALSE else tab

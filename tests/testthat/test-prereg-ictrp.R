@@ -63,6 +63,8 @@ test_that("ICTRP's forms of date", {
   expect_equal(metacheck:::.ictrp_date(c("20240301", "2024-03-01", "2024/3/1", "01/03/2024", "01-03-2024",
                                          "March 1, 2024", "1 March 2024", "01/01/1900", "soon", NA)),
                c(rep("2024-03-01", 7), NA, NA, NA))
+  # a date followed by a long note
+  expect_equal(metacheck:::.ictrp_date(paste("2024-03-01", strrep("note ", 50))), "2024-03-01")
 })
 
 test_that("ictrp_info reads trials from the snapshot", {
@@ -122,4 +124,82 @@ test_that("prereg_check reads the study's ICTRP registration from the snapshot",
   report <- paste(unlist(mo$report), collapse = "\n")
   expect_match(report, "registration was read from the WHO International Clinical Trials Registry Platform", fixed = TRUE)
   expect_no_match(report, "cannot read yet", fixed = TRUE)
+})
+
+# A folder laid out as the online snapshots: a PACTR trial and a Dutch trial
+# in folders of their own, and a crosswalk of NTR numbers (one to the Dutch
+# trial, one to a ClinicalTrials.gov study, which ictrp_info() leaves out)
+ictrp_online_snapshot <- function(dir) {
+  for (r in c("pactr", "omon", "crosswalk"))
+    dir.create(file.path(dir, "registries", r), recursive = TRUE, showWarnings = FALSE)
+  trial <- \(id, ictrp_id, registry, title, registered, start)
+    data.frame(id = id, registry = registry, source = "ictrp", title = title,
+               date_registered = registered, date_start = start,
+               registered_prospectively = registered <= start,
+               sample_size = 120L, ictrp_id = ictrp_id,
+               registry_url = NA_character_, source_register = toupper(registry),
+               prospective_who = "Yes", date_processed = "2026-12-17 05:01:48",
+               snapshot_date = "2026-12-17")
+  arrow::write_parquet(trial("PACTR202510891836729", "PACTR202510891836729", "pactr",
+                             "An online African trial", "2025-10-01", "2025-11-01"),
+                       file.path(dir, "registries", "pactr", "PACTR2025.parquet"))
+  arrow::write_parquet(trial("NL-OMON99999", "NL-OMON99999", "omon",
+                             "An online Dutch trial", "2015-06-15", "2015-03-01"),
+                       file.path(dir, "registries", "omon", "NL-OMON.parquet"))
+  arrow::write_parquet(data.frame(key = c("NTR4321", "NTR5555"), key_registry = "ntr",
+                                  registry = c("omon", "ctgov"), id = c("NL-OMON99999", "NCT01234567")),
+                       file.path(dir, "registries", "crosswalk", "ntr.parquet"))
+  manifest <- list(registries = list(
+    pactr = list(prefix_length = 9, files = list(list(path = "registries/pactr/PACTR2025.parquet"))),
+    omon = list(prefix_length = 7, files = list(list(path = "registries/omon/NL-OMON.parquet")))),
+    crosswalk = list(list(path = "registries/crosswalk/ntr.parquet")))
+  jsonlite::write_json(manifest, file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  dir
+}
+
+test_that("ictrp_info reads trials from the online snapshots", {
+  skip_if_not_installed("arrow")
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+  withr::local_options(metacheck.snapshot.dir = NULL,
+                       metacheck.snapshot.url = ictrp_online_snapshot(withr::local_tempdir()))
+  read <- character(0)
+  file <- metacheck:::.prereg_snapshot_file
+  local_mocked_bindings(
+    .prereg_snapshot_file = function(base, rel) { read <<- c(read, rel); file(base, rel) },
+    .package = "metacheck")
+
+  r <- ictrp_info(c("PACTR202510891836729", "NTR4321", "NTR5555", "PACTR202599999999999", "ACTRN12624000206527"))
+  expect_equal(r$error, c(NA, NA, rep("not found on WHO ICTRP", 3)))
+  expect_equal(r$title[1:2], c("An online African trial", "An online Dutch trial"))
+  # the number as asked for; the trial's own number in ictrp_id
+  expect_equal(r$id[2], "NTR4321")
+  expect_equal(r$ictrp_id[2], "NL-OMON99999")
+  expect_equal(r$registered_prospectively[1:2], c(TRUE, FALSE))
+  # the types of ictrp_info()'s own rows
+  expect_type(r$sample_size, "integer")
+  expect_equal(r$sample_size[1], 120L)
+  expect_equal(r$url[1], "https://trialsearch.who.int/Trial2.aspx?TrialID=PACTR202510891836729")
+  # each file once: the manifest, the two trials' files, the crosswalk
+  expect_equal(sort(unique(read)), sort(c("registries/manifest.json", "registries/pactr/PACTR2025.parquet",
+                                          "registries/crosswalk/ntr.parquet", "registries/omon/NL-OMON.parquet")))
+  expect_equal(anyDuplicated(read), 0L)
+
+  # the report of a paper's registration read from the online snapshot
+  paper <- test_paper("The trial was registered with the Pan African Clinical Trials Registry (PACTR202510891836729).")
+  mo <- module_run(paper, "prereg_check")
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "read from the WHO International Clinical Trials Registry Platform", fixed = TRUE)
+  expect_match(report, "data processed by WHO ICTRP on 2026-12-17", fixed = TRUE)
+  expect_equal(mo$summary_table$registered_after_start, 0L)
+
+  # a local snapshot goes first
+  withr::local_options(metacheck.snapshot.dir = ictrp_test_snapshot(withr::local_tempdir()))
+  metacheck:::.prereg_session_clear()
+  expect_equal(ictrp_info("PACTR202510891836729")$error, "not found on WHO ICTRP")
+
+  # the online snapshots turned off, and no local one: the reason
+  withr::local_options(metacheck.snapshot.dir = NULL, metacheck.snapshot.url = FALSE)
+  metacheck:::.prereg_session_clear()
+  expect_equal(ictrp_info("PACTR202510891836729")$error, "no WHO ICTRP snapshot (see ?ictrp_info)")
 })

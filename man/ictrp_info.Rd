@@ -41,17 +41,21 @@ number or by one of its secondary ids, so an old NTR number finds its
 NL-OMON record. ICTRP gives the current version of a registration only.
 }
 \details{
-No request is made: the snapshot is the table \code{ictrp/ictrp.rds} in the
+No registry is asked. The snapshot is the table \code{ictrp/ictrp.rds} in the
 folder \code{getOption("metacheck.snapshot.dir")}, made by
 \code{data-raw/ictrp_snapshot.R} from the XML export of the ICTRP search
-portal (https://trialsearch.who.int/). Without a snapshot every number
-gives an error, and a trial registered after the snapshot is not found.
-The data are WHO ICTRP's: credit WHO ICTRP when you publish them.
+portal (https://trialsearch.who.int/), or else the online snapshots of
+\href{https://github.com/scienceverse/snapshots}{scienceverse/snapshots}
+(\code{options(metacheck.snapshot.url)}, see \code{\link[=ctgov_info]{ctgov_info()}}), when the arrow
+package is installed: a number leads to one file of the trials of its
+registry whose numbers start the same, read once per session, and a
+secondary id to its trial through the snapshots' crosswalk. Without
+either, every number gives an error; a trial registered after the
+snapshot is not found. The data are WHO ICTRP's: credit WHO ICTRP when
+you publish them.
 }
 \examples{
 \donttest{
-if (!is.null(getOption("metacheck.snapshot.dir"))) {
-  ictrp_info("ACTRN12618000123456")
-}
+ictrp_info("ACTRN12618000123456")
 }
 }
