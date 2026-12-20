@@ -198,12 +198,15 @@
 
 # A request to a registry, identified as metacheck; gives the response, or
 # an error message
-.prereg_get <- function(url, name, accept = "application/json", headers = list()) {
+.prereg_get <- function(url, name, accept = "application/json", headers = list(), quick = FALSE) {
+  req <- .mc_request(url) |>
+    httr2::req_headers(Accept = accept, !!!headers) |>
+    httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)")
+  # quick: 5 seconds to connect and no repeats, for a first look at an address
+  # that has another to fall back on
+  req <- if (quick) httr2::req_options(req, connecttimeout = 5L) else .http_req_retry(req)
   resp <- tryCatch(
-    .mc_request(url) |>
-      httr2::req_headers(Accept = accept, !!!headers) |>
-      httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)") |>
-      .http_req_retry() |>
+    req |>
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_perform(),
     error = \(e) conditionMessage(e))
@@ -267,9 +270,13 @@
 }
 
 # The online snapshots of whole registries (github.com/scienceverse/snapshots),
-# at getOption("metacheck.snapshot.url"): by default the snapshots' data on
-# GitHub; FALSE or "" turns them off, and a folder on disk with the same
-# layout works too. The records of a registry are in Parquet files of about
+# at the addresses of .db_snapshot_bases(): by default the copy at the EOSC,
+# then the same files on GitHub; getOption("metacheck.snapshot.url") replaces
+# them (a folder on disk with the same layout works too), and FALSE or "" turns
+# them off. The manifest is read from the first address that answers, and the
+# files from the same address; a file that cannot be read there is read from
+# the next address, which is then used for the rest of the session. The
+# records of a registry are in Parquet files of about
 # 2,000 records named by the start of their number (registries/manifest.json
 # says how many characters, and which files there are), so a number is found
 # by reading one file of about 1 MB, not the whole registry. The manifest and
@@ -305,26 +312,55 @@
   out
 }
 
-# The manifest of the online snapshots (a list), read once per session; NULL
-# when the snapshots are turned off, cannot be reached, or arrow is not
-# installed (then not asked for again in the session)
+# The manifest of the online snapshots (a list), read once per session from
+# the first address of .db_snapshot_bases() that gives it (a quick look at
+# each, so an address that is down costs a few seconds once); NULL when the
+# snapshots are turned off, none can be reached, or arrow is not installed
+# (then not asked for again in the session). The session keeps the address
+# it came from (`base`) and the ones after it (`others`).
 .prereg_snapshot_manifest <- function() {
-  base <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
-  if (isFALSE(base) || !is.character(base) || !nzchar(base[1])) return(NULL)
+  bases <- .db_snapshot_bases()
+  if (!length(bases)) return(NULL)
   if (!requireNamespace("arrow", quietly = TRUE)) return(NULL)
-  base <- sub("/+$", "", base[1])
   env <- .prereg_session_env("snapshots_online")
-  if (!identical(env$base, base)) {
+  if (!identical(env$bases, bases)) {
     rm(list = ls(env), envir = env)
-    env$base <- base
+    env$bases <- bases
   }
   # FALSE: the manifest could not be read
   if (is.null(env$manifest)) {
-    got <- .prereg_snapshot_file(base, "registries/manifest.json")
-    env$manifest <- if (is.null(got)) FALSE else
-      tryCatch(jsonlite::fromJSON(rawToChar(got), simplifyVector = FALSE), error = \(e) FALSE)
+    env$manifest <- FALSE
+    for (i in seq_along(bases)) {
+      got <- .prereg_snapshot_file(bases[i], "registries/manifest.json", quick = TRUE)
+      man <- if (is.null(got)) NULL else
+        tryCatch(jsonlite::fromJSON(rawToChar(got), simplifyVector = FALSE), error = \(e) NULL)
+      if (is.list(man)) {
+        env$manifest <- man
+        env$base <- bases[i]
+        env$others <- bases[-seq_len(i)]
+        break
+      }
+    }
   }
   if (is.list(env$manifest)) env$manifest else NULL
+}
+
+# A file of the online snapshots (`rel`) as raw bytes, from the address the
+# manifest came from, else from the next address that has it, which is then
+# used first for the rest of the session; NULL when none has it
+.prereg_snapshot_get <- function(rel) {
+  env <- .prereg_session_env("snapshots_online")
+  if (is.null(env$base)) return(NULL)
+  got <- .prereg_snapshot_file(env$base, rel)
+  for (other in env$others) {
+    if (!is.null(got)) break
+    got <- .prereg_snapshot_file(other, rel)
+    if (!is.null(got)) {
+      env$others <- c(setdiff(env$others, other), env$base)
+      env$base <- other
+    }
+  }
+  got
 }
 
 # A file of the online snapshots as a table (`rel`, such as
@@ -337,7 +373,7 @@
 .prereg_snapshot_part <- function(rel, key = identity, file_columns = NULL) {
   env <- .prereg_session_env("snapshots_online")
   if (is.null(env[[rel]])) {
-    got <- .prereg_snapshot_file(env$base, rel)
+    got <- .prereg_snapshot_get(rel)
     tab <- if (is.null(got)) NULL else tryCatch({
       if (is.null(file_columns)) as.data.frame(arrow::read_parquet(got)) else
         as.data.frame(arrow::read_parquet(got, col_select = dplyr::any_of(c("id", file_columns))))
@@ -374,15 +410,16 @@
   tab
 }
 
-# A file of the online snapshots (`rel`, such as "registries/manifest.json")
-# as raw bytes, from the web or from a folder; NULL when it cannot be read
-.prereg_snapshot_file <- function(base, rel) {
+# A file of the online snapshots at one address (`base`; `rel`, such as
+# "registries/manifest.json") as raw bytes, from the web or from a folder;
+# NULL when it cannot be read. quick: see .prereg_get().
+.prereg_snapshot_file <- function(base, rel, quick = FALSE) {
   if (!grepl("^https?://", base)) {
     path <- file.path(path.expand(base), rel)
     if (!file.exists(path)) return(NULL)
     return(readBin(path, "raw", file.size(path)))
   }
-  resp <- .prereg_get(paste0(base, "/", rel), "the snapshot", accept = "*/*")
+  resp <- .prereg_get(paste0(base, "/", rel), "the snapshot", accept = "*/*", quick = quick)
   if (is.character(resp)) return(NULL)
   httr2::resp_body_raw(resp)
 }
@@ -397,7 +434,7 @@
   env <- .prereg_session_env("snapshots_online")
   slot <- paste0("table:", name)
   if (is.null(env[[slot]])) {
-    got <- .prereg_snapshot_file(env$base, rel)
+    got <- .prereg_snapshot_get(rel)
     tab <- if (is.null(got)) NULL else
       tryCatch(as.data.frame(arrow::read_parquet(got)), error = \(e) NULL)
     env[[slot]] <- if (is.null(tab)) FALSE else tab

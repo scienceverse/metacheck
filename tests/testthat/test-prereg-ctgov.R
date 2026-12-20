@@ -206,7 +206,7 @@ test_that("the online snapshot is read before asking ClinicalTrials.gov", {
   file <- metacheck:::.prereg_snapshot_file
   local_mocked_bindings(
     .ctgov_fetch = function(ids) { asked <<- c(asked, ids); list() },
-    .prereg_snapshot_file = function(base, rel) { read <<- c(read, rel); file(base, rel) },
+    .prereg_snapshot_file = function(base, rel, ...) { read <<- c(read, rel); file(base, rel, ...) },
     .package = "metacheck")
   r <- ctgov_info(c("NCT99999901", "NCT99999902", "nct 99999903", "NCT01234567"))
   # only numbers not in the snapshot are asked for
@@ -299,4 +299,68 @@ test_that("the online snapshot's address and file names", {
   withr::defer(metacheck:::.prereg_session_clear())
   got <- metacheck:::.prereg_snapshot_online("x", "AB/12-3", identity, c("id", "title"))
   expect_equal(got[["AB/12-3"]]$title, "slash")
+})
+
+test_that("the online snapshots are read at the EOSC first, then on GitHub", {
+  withr::local_options(metacheck.snapshot.url = NULL)
+  expect_equal(metacheck:::.db_snapshot_bases(),
+               c("https://s3.eu-1.iaas.open-science-cloud.ec.europa.eu/metacheck",
+                 "https://raw.githubusercontent.com/scienceverse/snapshots/data"))
+  # the databases look in the same order before their own sources
+  for (sources in list(metacheck:::.FLoRA_sources(), metacheck:::.rw_sources(),
+                       metacheck:::.journal_sources(), metacheck:::.pps_sources())) {
+    expect_equal(vapply(sources[1:2], \(s) s$kind, ""), c("snapshot", "snapshot"))
+    expect_equal(vapply(sources[1:2], \(s) s$url, ""), metacheck:::.db_snapshot_bases())
+  }
+  # addresses that are set are used instead, in their order
+  withr::local_options(metacheck.snapshot.url = c("https://a.example.org/data/", "/some/folder"))
+  expect_equal(metacheck:::.db_snapshot_bases(), c("https://a.example.org/data", "/some/folder"))
+  for (off in list(FALSE, "", NA_character_, character(0))) {
+    withr::local_options(metacheck.snapshot.url = off)
+    expect_equal(metacheck:::.db_snapshot_bases(), character(0))
+  }
+})
+
+test_that("a registry's file is read from the next address when the first fails", {
+  skip_if_not_installed("arrow")
+  withr::local_options(metacheck.snapshot.dir = NULL)
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+  good <- ctgov_online_snapshot(withr::local_tempdir())
+  e <- metacheck:::.prereg_session_env("snapshots_online")
+
+  # the first address cannot be reached: the manifest and the files come from the second
+  urls <- character(0)
+  seen_quick <- logical(0)
+  local_mocked_bindings(
+    .prereg_get = function(url, name, ..., quick = FALSE) {
+      urls <<- c(urls, url)
+      seen_quick <<- c(seen_quick, quick)
+      "the snapshot could not be reached: timeout"
+    },
+    .package = "metacheck")
+  withr::local_options(metacheck.snapshot.url = c("https://down.example.org/data", good))
+  got <- metacheck:::.prereg_snapshot_online("ctgov", "NCT99999901", identity, c("id", "title"))
+  expect_equal(got[["NCT99999901"]]$title, "An online trial")
+  # one quick look at the address that is down, and not again
+  expect_equal(urls, "https://down.example.org/data/registries/manifest.json")
+  expect_true(seen_quick)
+  expect_equal(e$base, good)
+  metacheck:::.prereg_snapshot_online("ctgov", "NCT99999903", identity, c("id", "title"))
+  expect_length(urls, 1)
+
+  # the first address has the manifest but not a file: the file is read from
+  # the second, which is used first from then on
+  partial <- withr::local_tempdir()
+  dir.create(file.path(partial, "registries"))
+  file.copy(file.path(good, "registries", "manifest.json"), file.path(partial, "registries"))
+  withr::local_options(metacheck.snapshot.url = c(partial, good))
+  got <- metacheck:::.prereg_snapshot_online("ctgov", "NCT99999903", identity, c("id", "title"))
+  expect_equal(got[["NCT99999903"]]$title, "Another online trial")
+  expect_equal(e$base, good)
+  expect_equal(e$others, partial)
+
+  # no address has it: nothing is found, and the registry would be asked
+  withr::local_options(metacheck.snapshot.url = c(partial, withr::local_tempdir()))
+  expect_equal(metacheck:::.prereg_snapshot_online("ctgov", "NCT99999901", identity, "id"), list())
 })

@@ -18,7 +18,7 @@
 
 #' Tortured phrases from the Problematic Paper Screener
 #'
-#' The fingerprints of tortured phrases that the Problematic Paper Screener (PPS) searches for in the scientific literature. A tortured phrase is an odd replacement of an established term, such as "preparation data" for "training data", typically produced by software that rewrites text to hide plagiarism. metacheck does not include the list: the first time it is needed, it is downloaded into `tools::R_user_dir("metacheck", "data")` from metacheck's daily copy of the Screener's lists in its online snapshots (\url{https://github.com/scienceverse/snapshots}, on GitHub and then at the EOSC), or, when that cannot be reached, from the PPS itself. After that, a newer list is looked for at most once a day (option `metacheck.pps.check`, in days; `FALSE` never looks); without a connection the list kept is used. Use `pps_date()` to find the date the list was got from the PPS, and `pps_update()` to get the latest list now.
+#' The fingerprints of tortured phrases that the Problematic Paper Screener (PPS) searches for in the scientific literature. A tortured phrase is an odd replacement of an established term, such as "preparation data" for "training data", typically produced by software that rewrites text to hide plagiarism. metacheck does not include the list: the first time it is needed, it is downloaded into `tools::R_user_dir("metacheck", "data")` from metacheck's daily copy of the Screener's lists in its online snapshots (\url{https://github.com/scienceverse/snapshots}, at the European Open Science Cloud (EOSC) and then on GitHub), or, when that cannot be reached, from the PPS itself. After that, a newer list is looked for at most once a day (option `metacheck.pps.check`, in days; `FALSE` never looks); without a connection the list kept is used. Use `pps_date()` to find the date the list was got from the PPS, and `pps_update()` to get the latest list now.
 #'
 #' @format A data frame with 3 columns:
 #' \describe{
@@ -56,7 +56,7 @@ pps_date <- function() {
 
 #' Update the tortured phrases list
 #'
-#' Gets the newest list of tortured phrases (see `pps_tortured()`) now: from metacheck's daily copy of the Problematic Paper Screener's lists in its online snapshots (\url{https://github.com/scienceverse/snapshots}, on GitHub and then at the EOSC), or, when that cannot be reached or is more than a week old, from the Screener itself. This happens by itself the first time the list is needed, and a newer list is looked for once a day. Fingerprints that metacheck cannot read are left out with a warning.
+#' Gets the newest list of tortured phrases (see `pps_tortured()`) now: from metacheck's daily copy of the Problematic Paper Screener's lists in its online snapshots (\url{https://github.com/scienceverse/snapshots}, at the European Open Science Cloud (EOSC) and then on GitHub), or, when that cannot be reached or is more than a week old, from the Screener itself. This happens by itself the first time the list is needed, and a newer list is looked for once a day. Fingerprints that metacheck cannot read are left out with a warning.
 #'
 #' @returns the path to the data frame (invisibly)
 #' @export
