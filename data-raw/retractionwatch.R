@@ -1,25 +1,18 @@
-## code to prepare `retractionwatch` dataset goes here
+## code to prepare the built-in `retractionwatch` table
+##
+## Crossref's Retraction Watch file on GitLab, at its last commit, summarised
+## by .rw_summarise() into one row per DOI: the same function and the same
+## file that retractionwatch() uses when it finds a newer copy online, and that
+## the snapshots' databases/publish.R uses for metacheck's daily summary. The
+## table's date is the day of that commit.
 
 devtools::load_all(".")
 
-# download newest RW update
-options(timeout=300)
-tmp <- tempfile(fileext = ".csv")
-url <- paste0("https://api.labs.crossref.org/data/retractionwatch?", email())
-# when Crossref has retired the Labs API, use its copy on GitLab (#305):
-# url <- "https://gitlab.com/crossref/retraction-watch-data/-/raw/main/retraction_watch.csv"
-download.file(url, destfile = tmp)
+src <- Filter(\(s) s$kind == "gitlab", .rw_sources())[[1]]
+retractionwatch <- .rw_from_gitlab(src$url, src$api, current = NULL)
+stopifnot(is.data.frame(retractionwatch), nrow(retractionwatch) > 60000)
 
-# tmp <- "../retractions.csv"
-
-# the same summary as rw_update(): one row per DOI, with the natures of its
-# notes and the date of each (#716)
-retractionwatch <- .rw_summarise(utils::read.csv(tmp))
-
-dplyr::count(retractionwatch, retractionwatch)
-
-attr(retractionwatch, "date") <- Sys.Date()
-
-#usethis::use_data(retractionwatch, overwrite = TRUE, compress = "xz")
+dplyr::count(retractionwatch, retractionwatch, sort = TRUE) |> head(10)
+attributes(retractionwatch)[c("date", "source", "source_sha256")]
 
 saveRDS(retractionwatch, "inst/databases/retractionwatch.Rds", compress = "xz")

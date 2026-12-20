@@ -15,12 +15,11 @@ database has several notes of one nature for a document}
 }
 
 A copy downloaded with \code{rw_update()} before the dates were kept (metacheck
-0.5.2.30) is not used: the built-in table is used until \code{rw_update()} is
-run again.
+0.5.2.30) is not used.
 }
 \source{
-\url{https://api.labs.crossref.org/data/retractionwatch}, or
-\url{https://gitlab.com/crossref/retraction-watch-data}
+\url{https://gitlab.com/crossref/retraction-watch-data}, or
+\url{https://api.labs.crossref.org/data/retractionwatch}
 }
 \usage{
 retractionwatch()
@@ -31,7 +30,7 @@ rw()
 a data frame
 }
 \description{
-DOIs and nature of statements from the RetractionWatch database. Use \code{rw_date()} to find the date it was downloaded, and \code{rw_update()} to update it.
+DOIs and nature of statements from the Retraction Watch database, which Crossref keeps and updates every day. metacheck comes with a copy, and \code{retractionwatch()} (and the module \code{ref_retraction}) looks for a newer one at most once a day (option \code{metacheck.rw.check}, in days; \code{FALSE} never looks): first metacheck's own daily summary in its online snapshots (\url{https://github.com/scienceverse/snapshots}, at the European Open Science Cloud (EOSC) and then on GitHub), then Crossref's file on GitLab (\url{https://gitlab.com/crossref/retraction-watch-data}), summarised on this computer, and, when the copy in use is more than a week old, the Crossref Labs API. A newer copy is kept in \code{tools::R_user_dir("metacheck", "data")} and used from then on. Without an internet connection, or when no source answers, the copy kept last is used, or else the built-in one, without an error. \code{rw_date()} gives the date of the copy in use (the day Crossref last changed the file), and \code{attr(retractionwatch(), "source")} where it comes from.
 }
 \examples{
 retractionwatch() |> head()

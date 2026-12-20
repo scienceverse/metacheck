@@ -206,7 +206,7 @@ test_that("the online snapshot is read before asking ClinicalTrials.gov", {
   file <- metacheck:::.prereg_snapshot_file
   local_mocked_bindings(
     .ctgov_fetch = function(ids) { asked <<- c(asked, ids); list() },
-    .prereg_snapshot_file = function(base, rel) { read <<- c(read, rel); file(base, rel) },
+    .prereg_snapshot_file = function(base, rel, ...) { read <<- c(read, rel); file(base, rel, ...) },
     .package = "metacheck")
   r <- ctgov_info(c("NCT99999901", "NCT99999902", "nct 99999903", "NCT01234567"))
   # only numbers not in the snapshot are asked for
@@ -231,6 +231,62 @@ test_that("the online snapshot is read before asking ClinicalTrials.gov", {
   expect_equal(r$title, "An online trial")
   expect_length(read, 0)
   expect_length(asked, 0)
+  # columns the file does not have (such as a contact, which the snapshots never hold) are empty
+  expect_true("sponsor" %in% names(r))
+  expect_true(is.na(r$sponsor))
+})
+
+test_that("a study that changed after the registry's files were written is read from the file of changes", {
+  skip_if_not_installed("arrow")
+  dir <- ctgov_online_snapshot(withr::local_tempdir())
+  day <- file.path(dir, "registries", "ctgov", "changes", "2026-12-27")
+  dir.create(day, recursive = TRUE)
+  arrow::write_parquet(data.frame(id = c("NCT07000001", "NCT99999903"),
+                                  title = c("A new trial", "Another online trial, changed"),
+                                  registry = "ctgov", snapshot_date = "2026-12-27"),
+                       file.path(day, "NCT0.parquet"))
+  arrow::write_parquet(data.frame(id = c("NCT07000001", "NCT99999903"),
+                                  path = "registries/ctgov/changes/2026-12-27/NCT0.parquet"),
+                       file.path(dir, "registries", "ctgov", "changes", "index.parquet"))
+  m <- jsonlite::read_json(file.path(dir, "registries", "manifest.json"))
+  m$registries$ctgov$changes <- list(
+    records = 2, index = list(path = "registries/ctgov/changes/index.parquet"),
+    days = list(list(date = "2026-12-27", prefix_length = 4,
+                     files = list(list(path = "registries/ctgov/changes/2026-12-27/NCT0.parquet")))))
+  jsonlite::write_json(m, file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  withr::local_options(metacheck.snapshot.dir = NULL, metacheck.snapshot.url = dir)
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+
+  asked <- character(0)
+  read <- character(0)
+  file <- metacheck:::.prereg_snapshot_file
+  local_mocked_bindings(
+    .ctgov_fetch = function(ids) { asked <<- c(asked, ids); list() },
+    .prereg_snapshot_file = function(base, rel, ...) { read <<- c(read, rel); file(base, rel, ...) },
+    .package = "metacheck")
+  r <- ctgov_info(c("NCT99999901", "NCT99999903", "NCT07000001"))
+  expect_equal(r$title, c("An online trial", "Another online trial, changed", "A new trial"))
+  expect_length(asked, 0)
+  expect_setequal(read, c("registries/manifest.json", "registries/ctgov/changes/index.parquet",
+                          "registries/ctgov/changes/2026-12-27/NCT0.parquet",
+                          "registries/ctgov/NCT9999.parquet"))
+
+  # a file of changes that cannot be read: the record in the registry's file
+  unlink(file.path(day, "NCT0.parquet"))
+  metacheck:::.prereg_session_clear()
+  r <- ctgov_info(c("NCT99999903", "NCT07000001"))
+  expect_equal(r$title[1], "Another online trial")
+  expect_equal(asked, "NCT07000001")
+
+  # without changes in the manifest the registry's files alone are read
+  m$registries$ctgov$changes <- NULL
+  jsonlite::write_json(m, file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  metacheck:::.prereg_session_clear()
+  read <- character(0)
+  r <- ctgov_info("NCT99999903")
+  expect_equal(r$title, "Another online trial")
+  expect_equal(read, c("registries/manifest.json", "registries/ctgov/NCT9999.parquet"))
 })
 
 test_that("without the online snapshot, ClinicalTrials.gov is asked", {
@@ -296,4 +352,68 @@ test_that("the online snapshot's address and file names", {
   withr::defer(metacheck:::.prereg_session_clear())
   got <- metacheck:::.prereg_snapshot_online("x", "AB/12-3", identity, c("id", "title"))
   expect_equal(got[["AB/12-3"]]$title, "slash")
+})
+
+test_that("the online snapshots are read at the EOSC first, then on GitHub", {
+  withr::local_options(metacheck.snapshot.url = NULL)
+  expect_equal(metacheck:::.db_snapshot_bases(),
+               c("https://s3.eu-1.iaas.open-science-cloud.ec.europa.eu/metacheck",
+                 "https://raw.githubusercontent.com/scienceverse/snapshots/data"))
+  # the databases look in the same order before their own sources
+  for (sources in list(metacheck:::.FLoRA_sources(), metacheck:::.rw_sources(),
+                       metacheck:::.journal_sources(), metacheck:::.pps_sources())) {
+    expect_equal(vapply(sources[1:2], \(s) s$kind, ""), c("snapshot", "snapshot"))
+    expect_equal(vapply(sources[1:2], \(s) s$url, ""), metacheck:::.db_snapshot_bases())
+  }
+  # addresses that are set are used instead, in their order
+  withr::local_options(metacheck.snapshot.url = c("https://a.example.org/data/", "/some/folder"))
+  expect_equal(metacheck:::.db_snapshot_bases(), c("https://a.example.org/data", "/some/folder"))
+  for (off in list(FALSE, "", NA_character_, character(0))) {
+    withr::local_options(metacheck.snapshot.url = off)
+    expect_equal(metacheck:::.db_snapshot_bases(), character(0))
+  }
+})
+
+test_that("a registry's file is read from the next address when the first fails", {
+  skip_if_not_installed("arrow")
+  withr::local_options(metacheck.snapshot.dir = NULL)
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+  good <- ctgov_online_snapshot(withr::local_tempdir())
+  e <- metacheck:::.prereg_session_env("snapshots_online")
+
+  # the first address cannot be reached: the manifest and the files come from the second
+  urls <- character(0)
+  seen_quick <- logical(0)
+  local_mocked_bindings(
+    .prereg_get = function(url, name, ..., quick = FALSE) {
+      urls <<- c(urls, url)
+      seen_quick <<- c(seen_quick, quick)
+      "the snapshot could not be reached: timeout"
+    },
+    .package = "metacheck")
+  withr::local_options(metacheck.snapshot.url = c("https://down.example.org/data", good))
+  got <- metacheck:::.prereg_snapshot_online("ctgov", "NCT99999901", identity, c("id", "title"))
+  expect_equal(got[["NCT99999901"]]$title, "An online trial")
+  # one quick look at the address that is down, and not again
+  expect_equal(urls, "https://down.example.org/data/registries/manifest.json")
+  expect_true(seen_quick)
+  expect_equal(e$base, good)
+  metacheck:::.prereg_snapshot_online("ctgov", "NCT99999903", identity, c("id", "title"))
+  expect_length(urls, 1)
+
+  # the first address has the manifest but not a file: the file is read from
+  # the second, which is used first from then on
+  partial <- withr::local_tempdir()
+  dir.create(file.path(partial, "registries"))
+  file.copy(file.path(good, "registries", "manifest.json"), file.path(partial, "registries"))
+  withr::local_options(metacheck.snapshot.url = c(partial, good))
+  got <- metacheck:::.prereg_snapshot_online("ctgov", "NCT99999903", identity, c("id", "title"))
+  expect_equal(got[["NCT99999903"]]$title, "Another online trial")
+  expect_equal(e$base, good)
+  expect_equal(e$others, partial)
+
+  # no address has it: nothing is found, and the registry would be asked
+  withr::local_options(metacheck.snapshot.url = c(partial, withr::local_tempdir()))
+  expect_equal(metacheck:::.prereg_snapshot_online("ctgov", "NCT99999901", identity, "id"), list())
 })

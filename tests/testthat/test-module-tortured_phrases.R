@@ -118,19 +118,27 @@ test_that("tortured_phrases fails when the list cannot be downloaded", {
   expect_equal(mo$traffic_light, "na")
 })
 
-test_that("the report says when the list came from the backup", {
+test_that("the report says where the list came from", {
   path <- local_pps_list()
   paper <- test_paper("We trained the model on the preparation data.")
 
   mo <- module_run(paper, "tortured_phrases")
   report <- paste(unlist(mo$report), collapse = " ")
   expect_match(report, "from the Problematic Paper Screener. New tortured phrases", fixed = TRUE)
-  expect_no_match(report, "backup")
+  expect_no_match(report, "backup|daily copy")
 
+  # metacheck's daily copy in the online snapshots
   df <- readRDS(path)
-  attr(df, "source") <- .pps_tortured_urls[["backup"]]
+  attr(df, "source") <- "https://raw.githubusercontent.com/scienceverse/snapshots/data/databases/pps/tortured.csv"
   saveRDS(df, path)
   mo <- module_run(paper, "tortured_phrases")
   report <- paste(unlist(mo$report), collapse = " ")
-  expect_match(report, "its [backup on GitHub](https://github.com/scienceverse/problematic-paper-screener-backup), as the Problematic Paper Screener could not be reached", fixed = TRUE)
+  expect_match(report, "from metacheck's [daily copy](https://github.com/scienceverse/snapshots) of the Problematic Paper Screener's list", fixed = TRUE)
+
+  # a list an older metacheck got from the former backup
+  attr(df, "source") <- "https://raw.githubusercontent.com/scienceverse/problematic-paper-screener-backup/main/data/tortured.csv"
+  saveRDS(df, path)
+  mo <- module_run(paper, "tortured_phrases")
+  report <- paste(unlist(mo$report), collapse = " ")
+  expect_match(report, "its former [backup on GitHub]", fixed = TRUE)
 })

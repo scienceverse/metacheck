@@ -1,17 +1,24 @@
 .pps_cache <- new.env(parent = emptyenv())
+.pps_check <- new.env(parent = emptyenv())
 
 # the CSV dump of the tortured phrases on the Fingerprints page of the
 # Problematic Paper Screener (the page says "We invite publishers to screen
-# their incoming manuscripts against this CSV dump of fingerprints"), and the
-# weekly backup copy of it on GitHub, used when the Screener cannot be reached
-.pps_tortured_urls <- c(
-  pps = "https://dbrech.irit.fr/pls/apex/f?p=9999:5::IR%5Btortured%5D_CSV::::",
-  backup = "https://raw.githubusercontent.com/scienceverse/problematic-paper-screener-backup/main/data/tortured.csv"
-)
+# their incoming manuscripts against this CSV dump of fingerprints")
+.pps_tortured_url <- "https://dbrech.irit.fr/pls/apex/f?p=9999:5::IR%5Btortured%5D_CSV::::"
+
+# The places the list is got from, in order: metacheck's daily copy of the
+# Screener's lists in the online snapshots (databases/pps/, made by the
+# snapshots' databases/publish.R; see .db_snapshot_bases()), then the Screener
+# itself. The copy comes first: it answers at once, where the Screener, a
+# small university server, takes about 8 seconds, and fewer requests reach it.
+.pps_sources <- function() {
+  c(lapply(.db_snapshot_bases(), \(u) list(kind = "snapshot", url = u)),
+    list(list(kind = "screener", url = .pps_tortured_url)))
+}
 
 #' Tortured phrases from the Problematic Paper Screener
 #'
-#' The fingerprints of tortured phrases that the Problematic Paper Screener (PPS) searches for in the scientific literature. A tortured phrase is an odd replacement of an established term, such as "preparation data" for "training data", typically produced by software that rewrites text to hide plagiarism. metacheck does not include the list: the first time it is needed, it is downloaded from the PPS into `tools::R_user_dir("metacheck", "data")`, or, when the PPS cannot be reached, from a weekly backup copy on GitHub. Use `pps_date()` to find the date it was downloaded, and `pps_update()` to download the latest list.
+#' The fingerprints of tortured phrases that the Problematic Paper Screener (PPS) searches for in the scientific literature. A tortured phrase is an odd replacement of an established term, such as "preparation data" for "training data", typically produced by software that rewrites text to hide plagiarism. metacheck does not include the list: the first time it is needed, it is downloaded into `tools::R_user_dir("metacheck", "data")` from metacheck's daily copy of the Screener's lists in its online snapshots (\url{https://github.com/scienceverse/snapshots}, at the European Open Science Cloud (EOSC) and then on GitHub), or, when that cannot be reached, from the PPS itself. After that, a newer list is looked for at most once a day (option `metacheck.pps.check`, in days; `FALSE` never looks); without a connection the list kept is used. Use `pps_date()` to find the date the list was got from the PPS, and `pps_update()` to get the latest list now.
 #'
 #' @format A data frame with 3 columns:
 #' \describe{
@@ -19,7 +26,7 @@
 #'   \item{expected}{the established term the tortured phrase replaces}
 #'   \item{n_papers}{the number of papers in Dimensions that matched the fingerprint on the day of the download}
 #' }
-#' @source The Fingerprints page of the Problematic Paper Screener, \url{https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::}, and its weekly backup, \url{https://github.com/scienceverse/problematic-paper-screener-backup}. Cabanac, G., Labbé, C., & Magazinov, A. (2022). The 'Problematic Paper Screener' automatically selects suspect publications for post-publication (re)assessment. \doi{10.48550/arXiv.2210.04895}
+#' @source The Fingerprints page of the Problematic Paper Screener, \url{https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::}, and metacheck's daily copy of it, \url{https://github.com/scienceverse/snapshots} (`databases/pps/`). Cabanac, G., Labbé, C., & Magazinov, A. (2022). The 'Problematic Paper Screener' automatically selects suspect publications for post-publication (re)assessment. \doi{10.48550/arXiv.2210.04895}
 #'
 #' @returns a data frame
 #' @export
@@ -35,7 +42,7 @@ pps_tortured <- function() {
 
 #' Get the date of the tortured phrases list
 #'
-#' @returns the date the list of tortured phrases that `pps_tortured()` uses was downloaded from the Problematic Paper Screener
+#' @returns the date the list of tortured phrases that `pps_tortured()` uses was got from the Problematic Paper Screener (for metacheck's daily copy, the last day it was found to be the Screener's current list)
 #' @export
 #'
 #' @examples
@@ -49,7 +56,7 @@ pps_date <- function() {
 
 #' Update the tortured phrases list
 #'
-#' Downloads the list of tortured phrases from the Problematic Paper Screener (see `pps_tortured()`). This happens by itself the first time the list is needed; the screener adds phrases often, and you can use this function to download the newest list. When the Screener cannot be reached or does not send the list, the list is downloaded from its backup copy on GitHub (\url{https://github.com/scienceverse/problematic-paper-screener-backup}), which is updated every week. Fingerprints that metacheck cannot read are left out with a warning.
+#' Gets the newest list of tortured phrases (see `pps_tortured()`) now: from metacheck's daily copy of the Problematic Paper Screener's lists in its online snapshots (\url{https://github.com/scienceverse/snapshots}, at the European Open Science Cloud (EOSC) and then on GitHub), or, when that cannot be reached or is more than a week old, from the Screener itself. This happens by itself the first time the list is needed, and a newer list is looked for once a day. Fingerprints that metacheck cannot read are left out with a warning.
 #'
 #' @returns the path to the data frame (invisibly)
 #' @export
@@ -60,47 +67,87 @@ pps_date <- function() {
 #' pps_update()
 #' }
 pps_update <- function() {
-  # the Screener first, then its backup
-  tortured <- NULL
-  for (url in .pps_tortured_urls) {
-    tortured <- .pps_download(url)
-    if (!is.null(tortured)) break
-  }
-  if (is.null(tortured)) {
-    stop("Could not download the tortured phrases from the Problematic Paper ",
-         "Screener (https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::) or from its ",
-         "backup (https://github.com/scienceverse/problematic-paper-screener-backup)",
+  got <- .pps_refresh(force = TRUE)
+  if (!is.data.frame(got)) {
+    stop("Could not download the tortured phrases from metacheck's copy ",
+         "(https://github.com/scienceverse/snapshots) or from the Problematic Paper ",
+         "Screener (https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::)",
          call. = FALSE)
   }
-  if (url != .pps_tortured_urls[["pps"]]) {
-    message("The Problematic Paper Screener could not be reached; the list ",
-            "was downloaded from its backup on GitHub")
-  }
-  attr(tortured, "date") <- Sys.Date()
-  attr(tortured, "source") <- url
-
-  dir <- tools::R_user_dir("metacheck", "data")
-  dir.create(dir, FALSE, TRUE)
-  path <- file.path(dir, "pps_tortured.Rds")
-  saveRDS(tortured, path, compress = "xz")
-
-  invisible(path)
+  invisible(.pps_local_path())
 }
 
-# the list from one address, read by .pps_read_csv(); NULL when it cannot be
-# downloaded or is not the list (a failed download is often an HTML page)
-.pps_download <- function(url) {
+.pps_local_path <- function() {
+  file.path(tools::R_user_dir("metacheck", "data"), "pps_tortured.Rds")
+}
+
+# Looks for a newer list at most once a day (getOption("metacheck.pps.check"),
+# in days; FALSE never), as .rw_refresh() does, and keeps it at
+# .pps_local_path(). With `force`, the daily limit is left out and the list got
+# is kept even when it is the one in use. Gives the list kept (a data frame),
+# "current" when the newest list is the one in use, or NULL when nothing was
+# looked for or no source answered.
+.pps_refresh <- function(force = FALSE) {
+  stamp <- file.path(tools::R_user_dir("metacheck", "data"), "pps_checked.txt")
+  if (force) {
+    .db_stamp(stamp)
+  } else if (!.db_check_due(stamp, getOption("metacheck.pps.check", 1), .pps_check)) {
+    return(invisible(NULL))
+  }
+  current <- if (!force && file.exists(.pps_local_path())) tryCatch(readRDS(.pps_local_path()), error = \(e) NULL)
+  for (src in .pps_sources()) {
+    got <- tryCatch(switch(src$kind,
+      snapshot = .pps_from_snapshot(src$url, current),
+      screener = .pps_from_screener(src$url, current)
+    ), error = \(e) NULL)
+    if (is.null(got)) next
+    if (identical(got, "stale")) next
+    if (identical(got, "current")) return(invisible("current"))
+    dir.create(dirname(.pps_local_path()), FALSE, TRUE)
+    saveRDS(got, .pps_local_path(), compress = "xz")
+    return(invisible(got))
+  }
+  invisible(NULL)
+}
+
+# metacheck's daily copy of the Screener's tortured phrases in the online
+# snapshots (databases/pps/tortured.csv, the Screener's file as it sends it):
+# the list, "current" when it is the list in use, "stale" when the daily job
+# has not found it current for a week, or NULL
+.pps_from_snapshot <- function(base, current) {
+  manifest <- .db_fetch_json(paste0(base, "/databases/manifest.json"))
+  entry <- manifest$databases$pps
+  file <- Filter(\(f) identical(basename(f$path %||% ""), "tortured.csv"), entry$files)
+  if (!length(file) || is.null(file[[1]]$md5)) return(NULL)
+  file <- file[[1]]
+  checked <- as.Date(substr(entry$checked_at %||% entry$prepared_at %||% "", 1, 10), optional = TRUE)
+  if (is.na(checked)) return(NULL)
+  if (Sys.Date() - checked > 7) return("stale")
+  if (!is.null(current) && identical(attr(current, "source_md5"), file$md5)) return("current")
   tmp <- tempfile(fileext = ".csv")
   on.exit(unlink(tmp), add = TRUE)
-  resp <- tryCatch(
-    .mc_request(url) |>
-      httr2::req_retry(max_tries = 3) |>
-      httr2::req_error(is_error = \(r) FALSE) |>
-      httr2::req_perform(path = tmp),
-    error = \(e) NULL
-  )
-  if (is.null(resp) || httr2::resp_status(resp) != 200) return(NULL)
-  tryCatch(.pps_read_csv(tmp), error = \(e) NULL)
+  url <- paste0(base, "/", file$path)
+  if (is.null(.db_fetch(url, tmp))) return(NULL)
+  if (!identical(unname(tools::md5sum(tmp)), file$md5)) return(NULL)
+  .pps_label(.pps_read_csv(tmp), checked, url, file$md5)
+}
+
+# The Screener itself (its file is about 0.5 MB, and it gives no checksum
+# before the download)
+.pps_from_screener <- function(url, current) {
+  tmp <- tempfile(fileext = ".csv")
+  on.exit(unlink(tmp), add = TRUE)
+  if (is.null(.db_fetch(url, tmp))) return(NULL)
+  md5 <- unname(tools::md5sum(tmp))
+  if (!is.null(current) && identical(attr(current, "source_md5"), md5)) return("current")
+  .pps_label(.pps_read_csv(tmp), Sys.Date(), url, md5)
+}
+
+.pps_label <- function(df, date, source, md5) {
+  attr(df, "date") <- date
+  attr(df, "source") <- source
+  attr(df, "source_md5") <- md5
+  df
 }
 
 #' Read the CSV dump of the tortured phrases
@@ -151,12 +198,13 @@ pps_update <- function() {
 # list: the PPS invites everyone to screen against it, but gives no licence
 # to pass it on, so it is downloaded the first time it is needed.
 .pps_index <- function() {
-  path <- tools::R_user_dir("metacheck", "data") |>
-    file.path("pps_tortured.Rds")
+  path <- .pps_local_path()
   if (!file.exists(path)) {
-    message("Downloading the list of tortured phrases from the Problematic ",
+    message("Downloading the list of tortured phrases of the Problematic ",
             "Paper Screener (only the first time)")
     pps_update()
+  } else {
+    .pps_refresh()
   }
 
   fi <- file.info(path)

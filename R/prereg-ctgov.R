@@ -131,12 +131,15 @@
 #'
 #' Otherwise studies are looked up in the online snapshot of
 #' [scienceverse/snapshots](https://github.com/scienceverse/snapshots),
-#' updated monthly, when the arrow package is installed: the study's number
+#' updated weekly, when the arrow package is installed: first its copy at the
+#' European Open Science Cloud (EOSC), and, when that cannot be reached, the
+#' same files on GitHub. The study's number
 #' leads to one file of about 1 MB with some 1,000 studies, read once per
 #' session, so the studies of many papers take few requests. Only studies not
 #' in it (registered since the snapshot) are asked from ClinicalTrials.gov.
-#' `options(metacheck.snapshot.url = FALSE)` turns this off; a folder or web
-#' address with the same layout can take the snapshot's place.
+#' `options(metacheck.snapshot.url = FALSE)` turns this off; one or more
+#' folders or web addresses with the same layout can take the snapshot's place,
+#' tried in their order.
 #'
 #' @returns a data frame with one row per NCT number: `id`, `url`, the
 #'   fields, `registered_prospectively`, `days_registered_after_start`, and
