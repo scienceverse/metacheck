@@ -166,7 +166,7 @@ test_that("ictrp_info reads trials from the online snapshots", {
   read <- character(0)
   file <- metacheck:::.prereg_snapshot_file
   local_mocked_bindings(
-    .prereg_snapshot_file = function(base, rel) { read <<- c(read, rel); file(base, rel) },
+    .prereg_snapshot_file = function(base, rel, ...) { read <<- c(read, rel); file(base, rel, ...) },
     .package = "metacheck")
 
   r <- ictrp_info(c("PACTR202510891836729", "NTR4321", "NTR5555", "PACTR202599999999999", "ACTRN12624000206527"))

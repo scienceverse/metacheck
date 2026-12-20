@@ -1,15 +1,24 @@
 # Shared by the built-in databases that look for a newer copy online (FLoRA(),
-# retractionwatch()): where metacheck's own summaries are published, when to
+# retractionwatch(), the journal lists, the Problematic Paper Screener's
+# tortured phrases): where metacheck's own summaries are published, when to
 # look, and how a file is got without keeping a computer without a connection
 # waiting.
 
-# The addresses of metacheck's online snapshots, where the snapshots'
-# databases/publish.R puts its daily summaries: getOption("metacheck.snapshot.url")
-# (by default GitHub), then the EOSC. FALSE leaves both out.
+# The addresses of metacheck's online snapshots (github.com/scienceverse/snapshots:
+# the registries, and the daily summaries of the databases), in the order they
+# are tried. By default the copy at the EOSC (the European Open Science Cloud),
+# then the same files on GitHub; the snapshots' update writes both. A value of
+# getOption("metacheck.snapshot.url") (one or more web addresses or folders
+# with the same layout) is used instead, in its order; FALSE or "" turns the
+# online snapshots off.
+.snapshot_url_eosc <- "https://s3.eu-1.iaas.open-science-cloud.ec.europa.eu/metacheck"
+
 .db_snapshot_bases <- function() {
-  snap <- getOption("metacheck.snapshot.url", .prereg_snapshot_url)
-  if (!is.character(snap) || !length(snap) || !nzchar(snap[1])) return(character(0))
-  unique(sub("/+$", "", c(snap[1], "https://s3.eu-1.iaas.open-science-cloud.ec.europa.eu/metacheck")))
+  snap <- getOption("metacheck.snapshot.url")
+  if (is.null(snap)) snap <- c(.snapshot_url_eosc, .prereg_snapshot_url)
+  if (!is.character(snap) || !length(snap) || is.na(snap[1]) || !nzchar(snap[1])) return(character(0))
+  snap <- snap[!is.na(snap) & nzchar(snap)]
+  unique(sub("/+$", "", snap))
 }
 
 # Whether it is time to look for a newer copy: once a session, and at most once

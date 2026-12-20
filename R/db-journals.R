@@ -11,7 +11,7 @@
 # data-raw/journal_successions.R), and .journal_lists() looks for a newer one
 # at most once a day, as FLoRA() does: metacheck's daily summary in the online
 # snapshots (databases/journals/, made by the snapshots' databases/publish.R
-# with the functions below), on GitHub and then at the EOSC; and, only when the
+# with the functions below), at the EOSC and then on GitHub; and, only when the
 # copy in use is more than a week old, Wikidata itself through QLever.
 
 .journals_cache <- new.env(parent = emptyenv())

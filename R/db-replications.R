@@ -17,7 +17,7 @@
 
 #' FORRT Library of Reproduction and Replication Attempts (FLoRA)
 #'
-#' FLoRA database containing DOIs of original studies and replications. metacheck comes with a copy, and `FLoRA()` looks for a newer one at most once a day (option `metacheck.flora.check`, in days; `FALSE` never looks): first metacheck's own daily summary of FLoRA in its online snapshots (\url{https://github.com/scienceverse/snapshots}, on GitHub and then at the EOSC), then the `flora.csv` that FORRT prepares every night in \url{https://github.com/forrtproject/flora-validation}, summarised on this computer, then the latest FLoRA version on Zenodo. A newer copy is kept in `tools::R_user_dir("metacheck", "data")` and used from then on. Without an internet connection, or when no source answers, `FLoRA()` uses the copy it kept last, or else the built-in one, without an error. `FLoRA_date()` gives the date of the copy in use, `attr(FLoRA(), "version")` its version (the date FORRT prepared the file, or the Zenodo version) and `attr(FLoRA(), "source")` where it comes from.
+#' FLoRA database containing DOIs of original studies and replications. metacheck comes with a copy, and `FLoRA()` looks for a newer one at most once a day (option `metacheck.flora.check`, in days; `FALSE` never looks): first metacheck's own daily summary of FLoRA in its online snapshots (\url{https://github.com/scienceverse/snapshots}, at the European Open Science Cloud (EOSC) and then on GitHub), then the `flora.csv` that FORRT prepares every night in \url{https://github.com/forrtproject/flora-validation}, summarised on this computer, then the latest FLoRA version on Zenodo. A newer copy is kept in `tools::R_user_dir("metacheck", "data")` and used from then on. Without an internet connection, or when no source answers, `FLoRA()` uses the copy it kept last, or else the built-in one, without an error. `FLoRA_date()` gives the date of the copy in use, `attr(FLoRA(), "version")` its version (the date FORRT prepared the file, or the Zenodo version) and `attr(FLoRA(), "source")` where it comes from.
 #'
 #' @format A data frame with 10 columns:
 #' \describe{
@@ -111,8 +111,8 @@ FLoRA_update <- function() {
 }
 
 # The places a newer FLoRA is looked for, in order: metacheck's summary in the
-# online snapshots (at getOption("metacheck.snapshot.url"), by default GitHub,
-# and then at the EOSC; FALSE leaves these out), FORRT's nightly file, and the
+# online snapshots (see .db_snapshot_bases(): by default at the EOSC and then
+# on GitHub; FALSE leaves these out), FORRT's nightly file, and the
 # latest version on Zenodo
 .FLoRA_sources <- function() {
   c(lapply(.db_snapshot_bases(), \(u) list(kind = "snapshot", url = u)),
