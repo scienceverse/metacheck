@@ -12,6 +12,14 @@
 #' restricts commercial reuse or derivatives, or "all rights reserved", is
 #' yellow; no license found is na.
 #'
+#' Only when neither source identifies a license does the check use a record
+#' bibr matched to the paper. The paper and record must have the same valid
+#' DOI after normalization and the match score must be between 0.99 and 1
+#' inclusive. A matched license gets an informational light because the
+#' version of record may have a different license from the checked document.
+#' Both `table` and `summary_table` mark this source with `found_by = "match"`.
+#' The `open` column describes the license from the indicated source.
+#'
 #' @keywords general
 #'
 #' @author Jakub Werner (\email{jakub@jakubwerner.com})
