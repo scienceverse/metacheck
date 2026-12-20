@@ -341,7 +341,12 @@
 # rules whose mean is near the column's mean are compared row by row (an
 # exclusion of outliers moves a mean little). Of rules that agree equally
 # well (bounds that remove the same trials), one the authors' scripts state
-# (`prefer`, per rule of the bank) is taken, else the first.
+# (`prefer`, per rule of the bank) is taken; of those left, the rule whose
+# values are closest to the stored ones (the smallest mean difference), and
+# of rules as close as each other the first. A stored value agrees within
+# 1%, so means over all trials and over the correct trials often agree for
+# every participant, and the first, "all", was taken for a column of means
+# over the correct trials (#915).
 .task_summary_best <- function(x, pre, bank, prefer = rep(FALSE, nrow(bank$rules))) {
   if (!length(pre)) return(NULL)
   ok <- !is.na(x) & !is.na(pre[[1]]$v[, 1])
@@ -364,7 +369,8 @@
     if (all(is.na(share))) next
     j <- which(share == max(share, na.rm = TRUE))
     use <- p$use[keep]
-    j <- if (any(prefer[use][j])) j[prefer[use][j]][1] else j[1]
+    if (any(prefer[use][j])) j <- j[prefer[use][j]]
+    j <- j[which.min(colMeans(abs(x - v[, j, drop = FALSE]), na.rm = TRUE))]
     if (is.null(best) || share[j] > best$agreement)
       best <- list(rule = bank$rules[use[j], ], form = f, agreement = unname(share[j]), n = unname(n[j]),
                    correlation = suppressWarnings(stats::cor(x, v[, j], use = "complete.obs")))
