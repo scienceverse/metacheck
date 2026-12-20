@@ -17,7 +17,7 @@
 
 #' FORRT Library of Reproduction and Replication Attempts (FLoRA)
 #'
-#' FLoRA database containing DOIs of original studies and replications. Use `FLoRA_date()` to find the date of the FLoRA release it comes from, and `FLoRA_update()` to download the latest release. `FLoRA()` uses that download instead of the built-in data when it was published on the same day or later and has all the built-in columns. The release's version and DOI are in `attr(FLoRA(), "version")` and `attr(FLoRA(), "doi")`.
+#' FLoRA database containing DOIs of original studies and replications. metacheck comes with a copy, and `FLoRA()` looks for a newer one at most once a day (option `metacheck.flora.check`, in days; `FALSE` never looks): first metacheck's own daily summary of FLoRA in its online snapshots (\url{https://github.com/scienceverse/snapshots}, on GitHub and then at the EOSC), then the `flora.csv` that FORRT prepares every night in \url{https://github.com/forrtproject/flora-validation}, summarised on this computer, then the latest FLoRA version on Zenodo. A newer copy is kept in `tools::R_user_dir("metacheck", "data")` and used from then on. Without an internet connection, or when no source answers, `FLoRA()` uses the copy it kept last, or else the built-in one, without an error. `FLoRA_date()` gives the date of the copy in use, `attr(FLoRA(), "version")` its version (the date FORRT prepared the file, or the Zenodo version) and `attr(FLoRA(), "source")` where it comes from.
 #'
 #' @format A data frame with 10 columns:
 #' \describe{
@@ -32,7 +32,7 @@
 #'   \item{outcome_quote}{quote describing replication outcome}
 #'   \item{type}{replication or reproduction}
 #' }
-#' @source FLoRA releases on Zenodo, \doi{10.5281/zenodo.24461022} (all versions)
+#' @source FORRT's FLoRA repository, \url{https://github.com/forrtproject/flora-validation}, and FLoRA releases on Zenodo, \doi{10.5281/zenodo.24461022} (all versions)
 #'
 #' @returns a data frame
 #' @export
@@ -40,9 +40,9 @@
 #' @examples
 #' FLoRA()
 FLoRA <- function() {
+  .FLoRA_refresh()
   int <- system.file("databases/FLoRA.Rds", package = "metacheck")
-  ext <- tools::R_user_dir("metacheck", "data") |>
-    file.path("FLoRA.Rds")
+  ext <- .FLoRA_local_path()
 
   fi_int <- file.info(int)
   fi_ext <- if (file.exists(ext)) file.info(ext) else NULL
@@ -59,11 +59,11 @@ FLoRA <- function() {
 
   df <- readRDS(int)
 
-  # a downloaded copy is used when it is from the same or a later release date
-  # and has every built-in column (the former OSF download lacks some)
+  # a downloaded copy is used when it is from the same or a later date and has
+  # every built-in column (the former OSF download lacks some)
   if (!is.null(fi_ext)) {
-    ext_FLoRA <- readRDS(ext)
-    if (all(names(df) %in% names(ext_FLoRA)) &&
+    ext_FLoRA <- tryCatch(readRDS(ext), error = \(e) NULL)
+    if (is.data.frame(ext_FLoRA) && all(names(df) %in% names(ext_FLoRA)) &&
         isTRUE(attr(ext_FLoRA, "date") >= attr(df, "date"))) {
       df <- ext_FLoRA
     }
@@ -74,9 +74,9 @@ FLoRA <- function() {
   df
 }
 
-#' Get date of the FLoRA release
+#' Get date of the FLoRA copy in use
 #'
-#' @returns the publication date of the FLoRA release on Zenodo that `FLoRA()` uses
+#' @returns the date of the FLoRA copy that `FLoRA()` uses: the day FORRT prepared it, or the publication date of its Zenodo version
 #' @export
 #'
 #' @examples
@@ -87,57 +87,145 @@ FLoRA_date <- function() {
 
 #' Update FLoRA
 #'
-#' metacheck comes with a built-in data frame called `FLoRA`. We update it regularly, but you can use this function to download the newest version. It downloads `flora.csv` from the latest FLoRA release on Zenodo (\doi{10.5281/zenodo.24461022}), which is >5MB, summarises the information into a smaller version and deletes the original file.
+#' metacheck comes with a built-in copy of FLoRA, and `FLoRA()` looks for a newer one once a day. `FLoRA_update()` looks now, in the same order as `FLoRA()` (metacheck's online snapshots, FORRT's repository, Zenodo; see [FLoRA()]), and keeps the copy it gets in `tools::R_user_dir("metacheck", "data")`, also when it is not newer than the one in use.
 #'
 #' @returns the path to the data frame (invisibly)
 #' @export
 #'
 #' @examples
 #' \dontrun{
-#' # downloads the FLoRA database into tools::R_user_dir("metacheck", "data")
+#' # downloads FLoRA into tools::R_user_dir("metacheck", "data")
 #' FLoRA_update()
 #' }
 FLoRA_update <- function() {
-  # the concept record (all versions) answers with the latest version's record
-  concept <- "https://zenodo.org/api/records/24461022/versions/latest"
-  record <- .mc_request(concept) |>
-    httr2::req_retry(max_tries = 3) |>
-    httr2::req_perform() |>
-    httr2::resp_body_json()
-  csv <- Filter(\(f) identical(f$key, "flora.csv"), record$files)
-  if (length(csv) == 0) {
-    stop("The FLoRA release at https://doi.org/", record$doi,
-         " has no flora.csv", call. = FALSE)
+  got <- .FLoRA_refresh(force = TRUE)
+  if (is.null(got)) {
+    stop("FLoRA could not be downloaded from metacheck's snapshots, FORRT's repository or Zenodo; check the internet connection and try again", call. = FALSE)
   }
-  csv <- csv[[1]]
+  invisible(.FLoRA_local_path())
+}
 
+# Where FLoRA() keeps a downloaded copy
+.FLoRA_local_path <- function() {
+  file.path(tools::R_user_dir("metacheck", "data"), "FLoRA.Rds")
+}
+
+# The places a newer FLoRA is looked for, in order: metacheck's summary in the
+# online snapshots (at getOption("metacheck.snapshot.url"), by default GitHub,
+# and then at the EOSC; FALSE leaves these out), FORRT's nightly file, and the
+# latest version on Zenodo
+.FLoRA_sources <- function() {
+  c(lapply(.db_snapshot_bases(), \(u) list(kind = "snapshot", url = u)),
+    list(list(kind = "forrt", url = "https://raw.githubusercontent.com/forrtproject/flora-validation/main/output"),
+         list(kind = "zenodo", url = "https://zenodo.org/api/records/24461022/versions/latest")))
+}
+
+# Looks for a newer FLoRA at most once a day (getOption("metacheck.flora.check"),
+# in days; FALSE never), and keeps it at .FLoRA_local_path(). The sources are
+# asked in order (.FLoRA_sources()); the first that answers decides, except a
+# snapshot more than a week old (its daily update stopped), after which FORRT is
+# asked too. Each request has a short time limit and no repeats, so without a
+# connection this takes a few seconds once a day. With `force`, the daily limit
+# is left out and the copy got is kept even when it is not newer. Gives the copy
+# kept (a data frame), "current" when the newest copy is the one in use, or NULL
+# when nothing was looked for or no source answered.
+.FLoRA_refresh <- function(force = FALSE) {
+  stamp <- file.path(tools::R_user_dir("metacheck", "data"), "FLoRA_checked.txt")
+  if (force) {
+    .db_stamp(stamp)
+  } else if (!.db_check_due(stamp, getOption("metacheck.flora.check", 1), .flora_cache)) {
+    return(invisible(NULL))
+  }
+
+  builtin <- readRDS(system.file("databases/FLoRA.Rds", package = "metacheck"))
+  local <- if (file.exists(.FLoRA_local_path())) tryCatch(readRDS(.FLoRA_local_path()), error = \(e) NULL)
+  in_use <- if (is.data.frame(local) && all(names(builtin) %in% names(local)) &&
+                isTRUE(attr(local, "date") >= attr(builtin, "date"))) local else builtin
+  current <- if (force) NULL else in_use
+
+  for (src in .FLoRA_sources()) {
+    got <- tryCatch(switch(src$kind,
+      snapshot = .FLoRA_from_snapshot(src$url, current, names(builtin)),
+      forrt = .FLoRA_from_forrt(src$url, current, names(builtin)),
+      zenodo = .FLoRA_from_zenodo(src$url, current, names(builtin))
+    ), error = \(e) NULL)
+    if (is.null(got)) next
+    if (identical(got, "stale")) next
+    if (identical(got, "current")) return(invisible("current"))
+    if (!force && !isTRUE(attr(got, "date") >= attr(in_use, "date"))) return(invisible("current"))
+    saveRDS(got, .FLoRA_local_path(), compress = "xz")
+    return(invisible(got))
+  }
+  invisible(NULL)
+}
+
+.FLoRA_read_csv <- function(path, na) {
+  as.data.frame(readr::read_csv(path, col_types = readr::cols(.default = "c"),
+                                na = na, progress = FALSE))
+}
+
+# metacheck's daily summary in the online snapshots (databases/manifest.json,
+# databases/flora/flora.csv, made by the snapshots' databases/publish.R): the
+# copy, "current" when it is the copy in use, "stale" when it is more than a
+# week old, or NULL when it cannot be read or lacks a column metacheck needs
+.FLoRA_from_snapshot <- function(base, current, columns) {
+  snap <- .db_snapshot_entry(base, "flora", columns)
+  if (is.null(snap)) return(NULL)
+  entry <- snap$entry
+  if (!is.null(current) && identical(attr(current, "source_sha256"), entry$sha256_source)) return("current")
+  if (Sys.Date() - snap$checked > 7) return("stale")
   tmp <- tempfile(fileext = ".csv")
   on.exit(unlink(tmp), add = TRUE)
-  .mc_request(csv$links$self) |>
-    httr2::req_retry(max_tries = 3) |>
-    httr2::req_perform(path = tmp)
-  md5 <- sub("^md5:", "", csv$checksum)
-  if (!identical(unname(tools::md5sum(tmp)), md5)) {
-    stop("The download of flora.csv from https://doi.org/", record$doi,
-         " is incomplete; try again", call. = FALSE)
-  }
+  if (is.null(.db_fetch(paste0(base, "/", snap$file$path), tmp))) return(NULL)
+  if (!identical(unname(tools::md5sum(tmp)), snap$file$md5)) return(NULL)
+  df <- .FLoRA_read_csv(tmp, na = "")
+  if (!nrow(df) || !all(columns %in% names(df))) return(NULL)
+  .FLoRA_label(df, snap$prepared, entry$version, entry$source, entry$sha256_source)
+}
 
+# FORRT's nightly flora.csv (output/flora.csv, with
+# output/flora_release_manifest.json), summarised here
+.FLoRA_from_forrt <- function(base, current, columns) {
+  made <- .db_fetch_json(paste0(base, "/flora_release_manifest.json"))
+  date <- as.Date(substr(made$generated_at %||% "", 1, 10), optional = TRUE)
+  if (is.null(made$md5) || is.na(date)) return(NULL)
+  if (!is.null(current) && identical(attr(current, "source_sha256"), made$sha256)) return("current")
+  tmp <- tempfile(fileext = ".csv")
+  on.exit(unlink(tmp), add = TRUE)
+  if (is.null(.db_fetch(paste0(base, "/flora.csv"), tmp))) return(NULL)
+  if (!identical(unname(tools::md5sum(tmp)), made$md5)) return(NULL)
+  df <- .FLoRA_summarise(.FLoRA_read_csv(tmp, na = c("", "NA")))
+  if (!nrow(df) || !all(columns %in% names(df))) return(NULL)
+  .FLoRA_label(df, date, format(date), paste0(base, "/flora.csv"), made$sha256)
+}
+
+# The latest FLoRA version on Zenodo (its record answers with the latest
+# version's record), summarised here
+.FLoRA_from_zenodo <- function(url, current, columns) {
+  record <- .db_fetch_json(url)
+  date <- as.Date(record$metadata$publication_date %||% "", optional = TRUE)
+  if (is.na(date)) return(NULL)
+  if (!is.null(current) && !isTRUE(date > attr(current, "date"))) return("current")
+  csv <- Filter(\(f) identical(f$key, "flora.csv"), record$files)
+  if (!length(csv)) return(NULL)
+  tmp <- tempfile(fileext = ".csv")
+  on.exit(unlink(tmp), add = TRUE)
+  if (is.null(.db_fetch(csv[[1]]$links$self, tmp))) return(NULL)
+  if (!identical(unname(tools::md5sum(tmp)), sub("^md5:", "", csv[[1]]$checksum))) return(NULL)
   # every field is text (see the release's CODEBOOK.md)
-  raw <- readr::read_csv(tmp, col_types = readr::cols(.default = "c"),
-                         na = c("", "NA"), progress = FALSE)
-  FLoRA <- .FLoRA_summarise(raw)
-  attr(FLoRA, "date") <- as.Date(record$metadata$publication_date)
-  attr(FLoRA, "version") <- record$metadata$version
-  attr(FLoRA, "doi") <- record$doi
+  df <- .FLoRA_summarise(.FLoRA_read_csv(tmp, na = c("", "NA")))
+  if (!nrow(df) || !all(columns %in% names(df))) return(NULL)
+  df <- .FLoRA_label(df, date, record$metadata$version, paste0("https://doi.org/", record$doi), NA_character_)
+  attr(df, "doi") <- record$doi
+  df
+}
 
-  # how/where to save this file?
-  # https://blog.r-hub.io/2020/03/12/user-preferences/
-  dir <- tools::R_user_dir("metacheck", "data")
-  dir.create(dir, FALSE, TRUE)
-  path <- file.path(dir, "FLoRA.Rds")
-  saveRDS(FLoRA, path, compress = "xz")
-
-  invisible(path)
+.FLoRA_label <- function(df, date, version, source, sha256) {
+  attr(df, "date") <- date
+  attr(df, "version") <- version
+  attr(df, "source") <- source
+  attr(df, "source_sha256") <- sha256
+  df
 }
 
 #' Summarise the FLoRA release's flora.csv

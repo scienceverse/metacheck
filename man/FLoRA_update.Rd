@@ -10,11 +10,11 @@ FLoRA_update()
 the path to the data frame (invisibly)
 }
 \description{
-metacheck comes with a built-in data frame called \code{FLoRA}. We update it regularly, but you can use this function to download the newest version. It downloads \code{flora.csv} from the latest FLoRA release on Zenodo (\doi{10.5281/zenodo.24461022}), which is >5MB, summarises the information into a smaller version and deletes the original file.
+metacheck comes with a built-in copy of FLoRA, and \code{FLoRA()} looks for a newer one once a day. \code{FLoRA_update()} looks now, in the same order as \code{FLoRA()} (metacheck's online snapshots, FORRT's repository, Zenodo; see \code{\link[=FLoRA]{FLoRA()}}), and keeps the copy it gets in \code{tools::R_user_dir("metacheck", "data")}, also when it is not newer than the one in use.
 }
 \examples{
 \dontrun{
-# downloads the FLoRA database into tools::R_user_dir("metacheck", "data")
+# downloads FLoRA into tools::R_user_dir("metacheck", "data")
 FLoRA_update()
 }
 }
