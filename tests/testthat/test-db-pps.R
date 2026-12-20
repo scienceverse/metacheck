@@ -234,41 +234,94 @@ test_that("pps_update() downloads the list of tortured phrases", {
   expect_setequal(unique(.pps_index()$terms$fp_id), seq_len(nrow(df)))
 })
 
-test_that("pps_update() uses the backup when the Screener fails", {
-  withr::local_envvar(R_USER_DATA_DIR = withr::local_tempdir())
-  df <- data.frame(fingerprint = '"preparation data"', expected = "training data", n_papers = 1L)
-  tried <- character(0)
+# a folder laid out as metacheck's online snapshots, with the Screener's list of
+# tortured phrases as the Screener sends it
+pps_snapshot_dir <- function(fingerprints = '"preparation data"', checked = Sys.Date(),
+                             prepared = checked, md5 = NULL) {
+  base <- withr::local_tempdir(.local_envir = parent.frame())
+  dir.create(file.path(base, "databases", "pps"), recursive = TRUE)
+  path <- file.path(base, "databases", "pps", "tortured.csv")
+  write.csv(data.frame(`Fingerprint - Tortured Phrase` = fingerprints, `Expected Text` = "training data",
+                       `Nb Retrieved Papers` = "1,234", check.names = FALSE), path, row.names = FALSE)
+  manifest <- list(databases = list(pps = list(
+    version = format(prepared), prepared_at = paste0(format(prepared), "T05:00:00Z"),
+    checked_at = paste0(format(checked), "T05:00:00Z"),
+    files = list(list(path = "databases/pps/tortured.csv", md5 = md5 %||% unname(tools::md5sum(path)))))))
+  jsonlite::write_json(manifest, file.path(base, "databases", "manifest.json"), auto_unbox = TRUE)
+  base
+}
+pps_screener_file <- function(fingerprints = '"irregular woodland"') {
+  path <- withr::local_tempfile(fileext = ".csv", .local_envir = parent.frame())
+  write.csv(data.frame(`Fingerprint - Tortured Phrase` = fingerprints, `Expected Text` = "random forest",
+                       `Nb Retrieved Papers` = "7", check.names = FALSE), path, row.names = FALSE)
+  path
+}
+local_pps_sources <- function(sources, check = 1, env = parent.frame()) {
+  withr::local_envvar(R_USER_DATA_DIR = withr::local_tempdir(.local_envir = env), .local_envir = env)
+  withr::local_options(metacheck.pps.check = check, .local_envir = env)
+  testthat::local_mocked_bindings(.pps_sources = function() sources, .env = env)
+  rm(list = ls(.pps_check), envir = .pps_check)
+  withr::defer(rm(list = ls(.pps_check), envir = .pps_check), envir = env)
+}
+pps_snap <- function(base) list(kind = "snapshot", url = base)
+pps_scr <- function(path) list(kind = "screener", url = path)
 
-  # the Screener answers: the backup is not tried
-  testthat::local_mocked_bindings(.pps_download = function(url) {
-    tried <<- c(tried, url)
-    df
-  })
-  expect_no_message(path <- pps_update())
-  expect_equal(tried, unname(.pps_tortured_urls["pps"]))
-  expect_equal(attr(readRDS(path), "source"), .pps_tortured_urls[["pps"]])
+test_that("pps_update() reads metacheck's copy first, and the Screener when the copy fails or is a week old", {
+  copy <- pps_snapshot_dir()
+  screener <- pps_screener_file()
+  local_pps_sources(list(pps_snap(copy), pps_scr(screener)))
+  path <- pps_update()
+  df <- readRDS(path)
+  expect_equal(df$fingerprint, '"preparation data"')
+  expect_equal(df$n_papers, 1234L)
+  expect_match(attr(df, "source"), "/databases/pps/tortured.csv", fixed = TRUE)
 
-  # the Screener fails: the backup, with a message
-  tried <- character(0)
-  testthat::local_mocked_bindings(.pps_download = function(url) {
-    tried <<- c(tried, url)
-    if (url == .pps_tortured_urls[["pps"]]) NULL else df
-  })
-  expect_message(path <- pps_update(), "downloaded from its backup")
-  expect_equal(tried, unname(.pps_tortured_urls))
-  expect_equal(attr(readRDS(path), "source"), .pps_tortured_urls[["backup"]])
-  expect_equal(readRDS(path)$fingerprint, df$fingerprint)
+  # a copy whose source has not changed for a month, but was checked today, is used
+  local_pps_sources(list(pps_snap(pps_snapshot_dir(prepared = Sys.Date() - 30)), pps_scr(screener)))
+  expect_equal(readRDS(pps_update())$fingerprint, '"preparation data"')
 
-  # both fail
-  testthat::local_mocked_bindings(.pps_download = function(url) NULL)
-  expect_error(pps_update(), "or from its backup")
+  # not reachable, not checked for a week, or not its checksum: the Screener
+  cases <- list(offline = list(kind = "snapshot", url = "http://127.0.0.1:9"),
+                stale = pps_snap(pps_snapshot_dir(checked = Sys.Date() - 10)),
+                checksum = pps_snap(pps_snapshot_dir(md5 = "0")))
+  for (case in names(cases)) {
+    local_pps_sources(list(cases[[case]], pps_scr(screener)))
+    df <- readRDS(pps_update())
+    expect_equal(df$fingerprint, '"irregular woodland"', label = case)
+    expect_equal(attr(df, "source"), screener, label = case)
+    expect_equal(attr(df, "date"), Sys.Date(), label = case)
+  }
+
+  # nothing answers
+  local_pps_sources(list(list(kind = "snapshot", url = "http://127.0.0.1:9"), pps_scr(file.path(tempdir(), "none.csv"))))
+  expect_error(pps_update(), "Could not download")
 })
 
-test_that("the backup of the list can be downloaded", {
+test_that("a newer list is looked for at most once a day, and the list kept is used without a connection", {
+  local_pps_sources(list(pps_snap(pps_snapshot_dir())))
+  # the first time, the list is downloaded
+  expect_message(expect_equal(pps_tortured()$fingerprint, '"preparation data"'), "only the first time")
+  # a newer list appears: not looked for again today
+  newer <- pps_snapshot_dir('"bosom disease"')
+  testthat::local_mocked_bindings(.pps_sources = function() list(pps_snap(newer)))
+  rm(list = ls(.pps_check), envir = .pps_check)
+  expect_equal(pps_tortured()$fingerprint, '"preparation data"')
+  # with metacheck.pps.check = 0, at each new session
+  withr::local_options(metacheck.pps.check = 0)
+  rm(list = ls(.pps_check), envir = .pps_check)
+  expect_equal(pps_tortured()$fingerprint, '"bosom disease"')
+  # without a connection, the list kept, without an error
+  testthat::local_mocked_bindings(.pps_sources = function() list(list(kind = "snapshot", url = "http://127.0.0.1:9")))
+  rm(list = ls(.pps_check), envir = .pps_check)
+  expect_no_error(expect_equal(pps_tortured()$fingerprint, '"bosom disease"'))
+})
+
+test_that("metacheck's copy of the list can be downloaded", {
   skip_if_quick()
   skip_on_cran()
   skip_if_offline("raw.githubusercontent.com")
-  df <- .pps_download(.pps_tortured_urls[["backup"]])
+  withr::local_options(metacheck.snapshot.url = NULL)
+  df <- .pps_from_snapshot(.db_snapshot_bases()[1], NULL)
   expect_equal(names(df), c("fingerprint", "expected", "n_papers"))
   expect_true(nrow(df) > 8000)
 })

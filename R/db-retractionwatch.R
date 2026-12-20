@@ -184,7 +184,7 @@ rw_update <- function() {
   if (is.null(snap)) return(NULL)
   entry <- snap$entry
   if (!is.null(current) && identical(attr(current, "source_sha256"), entry$sha256_source)) return("current")
-  if (Sys.Date() - snap$prepared > 7) return("stale")
+  if (Sys.Date() - snap$checked > 7) return("stale")
   date <- as.Date(entry$version %||% "", optional = TRUE)
   if (is.na(date)) return(NULL)
   tmp <- tempfile(fileext = ".csv")
