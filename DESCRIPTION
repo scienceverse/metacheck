@@ -1,6 +1,6 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.6.1.4
+Version: 0.6.1.5
 Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
@@ -120,7 +120,6 @@ Imports:
     progress,
     graphics,
     grDevices,
-    methods,
     utils
 URL: https://github.com/scienceverse/metacheck, https://www.scienceverse.org/metacheck/
 BugReports: https://github.com/scienceverse/metacheck/issues
