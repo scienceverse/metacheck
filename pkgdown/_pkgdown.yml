@@ -291,6 +291,8 @@ reference:
   - '`cran_links`'
   - '`cran_info`'
   - '`handle_links`'
+  - '`unknown_doi_links`'
+  - '`datacite_related_deposits`'
   - '`registry_links`'
   - '`file_share_links`'
   - '`gitlab_links`'

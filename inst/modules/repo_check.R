@@ -191,6 +191,15 @@
 #'   `reproducibility_check`) re-run `repo_check` with its defaults if called
 #'   without prior `repo_check` output, so pass the `repo_check` result to them
 #'   when using `check_ownership = FALSE`.
+#' @param resolve_unknown_dois if TRUE, use [unknown_doi_links()] to find
+#'   additional deposits through DOIs in the text. Default FALSE.
+#' @param datacite_reverse if TRUE, use [datacite_related_deposits()] to find
+#'   datasets and software linked to this paper in DataCite. Default FALSE.
+#'   A link alone does not establish ownership. When the evidence is
+#'   insufficient, `ownership` and `ownership_group` are `unconfirmed` and
+#'   the files are set aside. Both lookups respect `local_only` and
+#'   `skip_on_api_limit`. Failures appear in the report and in
+#'   `lookup_errors` with `paper_id`, `doi`, `lookup` and `repo_error`.
 #' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
@@ -205,7 +214,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                        max_file_size = 100,
                        max_download_size = 500,
                        check_ownership = TRUE,
-                       llm = llm_use()) {
+                       llm = llm_use(),
+                       resolve_unknown_dois = FALSE,
+                       datacite_reverse = FALSE) {
   if (!is.logical(check_ownership) || length(check_ownership) != 1L || is.na(check_ownership)) {
     stop("`check_ownership` must be TRUE or FALSE.", call. = FALSE)
   }
@@ -295,6 +306,19 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     pb$tick(0, list(what = "Checking links that may be split"))
     repos <- .repo_links_joined(repos, paper)
   }
+  # Keep a DOI found in the text with the text links, including its
+  # original sentence. A DataCite-only link is added after references so
+  # neither a citation nor an existing ownership decision is displaced.
+  lookup_errors <- data.frame()
+  unknown_links <- reverse_links <- NULL
+  if (isTRUE(resolve_unknown_dois) && !isTRUE(local_only)) {
+    u <- .repo_lookup(paper, repos, FALSE, skip_on_api_limit)
+    lookup_errors <- u$errors
+    unknown_links <- u$links
+    if (NROW(unknown_links)) {
+      repos <- dplyr::bind_rows(repos, dplyr::rename(unknown_links[, cols], repo_url = href))
+    }
+  }
   repos$repo_error <- NA_character_
   # the links as the paper gives them, for telling whose deposit each is
   # (#634) after the lookups below have changed `repos`
@@ -354,10 +378,21 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   own_ownership <- function(meta, files, osf_desc) {
     x <- .own_facts(paper, own_links, meta, files, osf_desc)
     x$source <- rep("text", nrow(x))
+    if (NROW(reverse_links)) {
+      j <- match(paste(x$paper_id, x$repo_url), paste(reverse_links$paper_id, reverse_links$href))
+      x$source[!is.na(j)] <- "datacite"
+      x$datacite_relation <- reverse_links$relation[j]
+      # Fall back to the deposit's title and type, never to an assumption
+      # about whose work it is. The classifier sees its usual host facts.
+      x$dep_title <- dplyr::coalesce(x$dep_title, reverse_links$title[j])
+      x$dep_type <- dplyr::coalesce(x$dep_type, reverse_links$resource_type[j])
+    }
     if (nrow(x)) {
       ctx <- dplyr::bind_rows(lapply(unique(own_links$paper_id), function(id) {
         p <- if (.is_paper_list(paper)) paper[[id]] else paper
-        cbind(paper_id = id, .own_text_context(p, unique(own_links$repo_url[own_links$paper_id %in% id])))
+        urls <- unique(own_links$repo_url[own_links$paper_id %in% id])
+        resolved <- if (NROW(unknown_links)) unknown_links[unknown_links$paper_id %in% id, , drop = FALSE]
+        cbind(paper_id = id, .own_text_context(p, urls, resolved))
       }))
       x <- dplyr::left_join(x, ctx[!duplicated(ctx[c("paper_id", "repo_url")]), , drop = FALSE],
                             by = c("paper_id", "repo_url"))
@@ -365,6 +400,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     # a link repo_check ignored as a publication (see "Publications") is not
     # a deposit
     out <- .own_mark_publications(.own_classify(paper, x), repo_publications)
+    dc <- out$source %in% "datacite"
+    if (any(dc)) {
+      out$ownership_reason[dc] <- sprintf("DataCite (%s) — %s", out$datacite_relation[dc],
+                                          out$ownership_reason[dc])
+    }
     # the deposits cited in the reference list, looked up once below
     # ("deposits cited in the reference list"); a table without rows has
     # empty logical columns, which cannot be joined to the reference rows'
@@ -402,6 +442,18 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         repos <- dplyr::bind_rows(repos, add)
         ref_checked <- add[, c("paper_id", "repo_url")]
       }
+    }
+  }
+
+  if (isTRUE(datacite_reverse) && !isTRUE(local_only)) {
+    known <- dplyr::bind_rows(own_links, ref_rows)
+    dc <- .repo_lookup(paper, known, TRUE, skip_on_api_limit)
+    lookup_errors <- dplyr::bind_rows(lookup_errors, dc$errors)
+    reverse_links <- dc$links
+    if (NROW(reverse_links)) {
+      add <- dplyr::rename(reverse_links[, cols], repo_url = href)
+      own_links <- dplyr::bind_rows(own_links, add)
+      repos <- dplyr::bind_rows(repos, add)
     }
   }
 
@@ -1966,7 +2018,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       # the files that can be downloaded, for data_check and code_check
       if (nrow(supp$to_check)) info$table <- supp$to_check
     }
-    info
+    .repo_report_lookups(info, lookup_errors)
   }
   if (nrow(repos) == 0) return(no_repo_info())
 
@@ -2289,7 +2341,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # deposits cited in the reference list (see above)
   checked_ref <- ownership$source %in% "reference" &
     paste(ownership$paper_id, ownership$repo_url) %in% paste(ref_checked$paper_id, ref_checked$repo_url)
-  own_text <- ownership[ownership$source %in% "text" | checked_ref,
+  own_text <- ownership[ownership$source %in% c("text", "datacite") | checked_ref,
                         c("paper_id", "repo_url", "ownership", "ownership_group", "ownership_reason"), drop = FALSE]
   own_text <- own_text[!duplicated(own_text[c("paper_id", "repo_url")]), , drop = FALSE]
 
@@ -2581,8 +2633,18 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       rep(NA_integer_, nrow(registry_own))
     col <- function(nm) if (is.data.frame(reg_found)) reg_found[[nm]][k] else rep(NA, nrow(registry_own))
     reg_name <- col("registry_name")
+    # A resolved DOI may have supplied the registry address after the
+    # original text search. Read its name and access from the same registry.
+    access <- col("access")
+    if (anyNA(reg_name)) {
+      missing <- which(is.na(reg_name))
+      reg <- .repo_registry()
+      row <- .registry_match_hosts(registry_own$repo_url[missing], reg)
+      reg_name[missing] <- reg$name[row]
+      access[missing] <- reg$access[row]
+    }
     reg_name[is.na(reg_name)] <- registry_own$repo_url[is.na(reg_name)]
-    controlled <- !grepl("open", col("access") %||% "", ignore.case = TRUE) & !is.na(col("access"))
+    controlled <- !grepl("open", access, ignore.case = TRUE) & !is.na(access)
     named <- col("named") %in% TRUE
     registry_tbl <- data.frame(
       Repository = sprintf("<a href='%s' target='_blank'>%s</a>", registry_own$repo_url, reg_name),
@@ -2740,6 +2802,17 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # counted as the paper's own (.repo_ownership(), "the deposit names this
   # paper"), before any other rule
   not_checked <- own_text[paste(own_text$paper_id, own_text$repo_url, sep = "\x01") %in% not_this_key, , drop = FALSE]
+  # Separate reverse-only candidates before collapsing repeated links.
+  # A different paper in the batch can also have cited this repository.
+  reverse_aside <- ownership$source %in% "datacite" & !ownership$ownership %in% "own_this"
+  summary_reverse <- NULL
+  if (any(reverse_aside)) {
+    keys <- paste(ownership$paper_id, ownership$repo_url)[reverse_aside]
+    not_checked <- not_checked[!paste(not_checked$paper_id, not_checked$repo_url) %in% keys, , drop = FALSE]
+    summary_reverse <- paste("We set aside the following DataCite results because we could not",
+                             "confirm them as the authors' deposits for this paper.",
+                             paste(unique(ownership$repo_url[reverse_aside]), collapse = ", "))
+  }
   not_checked <- not_checked[!duplicated(not_checked$repo_url), , drop = FALSE]
   # preregistrations and protocols are named apart: the advice to name the
   # paper in the deposit does not apply to them (#747)
@@ -3343,7 +3416,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # (check_ownership = FALSE), where there is no manuscript to compare against
   report_ownership <- NULL
   if (!isFALSE(check_ownership) && is.data.frame(ownership) && nrow(ownership) > 0) {
-    whose <- c(own_this = "the authors', for this paper",
+    whose <- c(unconfirmed = "ownership unconfirmed", own_this = "the authors', for this paper",
                own_earlier_data = "the authors' earlier data",
                own_earlier_code = "the authors' earlier code",
                others_data = "others' data", others_code = "others' code",
@@ -3351,7 +3424,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                preregistration = "a preregistration or protocol, not a deposit")
     own_tbl <- data.frame(
       Repository = link(ownership$repo_url),
-      `Cited in` = ifelse(ownership$source %in% "text", "text", "reference list"),
+      `Cited in` = ifelse(ownership$source %in% "datacite", "DataCite",
+                          ifelse(ownership$source %in% "text", "text", "reference list")),
       Whose = unname(whose[ownership$ownership]),
       Why = ownership$ownership_reason,
       check.names = FALSE)
@@ -3401,7 +3475,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # Every linked deposit holds other people's or the authors' earlier work:
   # there is nothing of this paper's to judge, as when no repository is linked.
   # The same when the only links are preregistrations or protocols (#747).
-  if (nrow(repos) == 0 && (nrow(not_checked) > 0 || nrow(prereg_links) > 0 ||
+  if (nrow(repos) == 0 && (any(reverse_aside) || nrow(not_checked) > 0 || nrow(prereg_links) > 0 ||
                            nrow(arch_own) > 0 || nrow(cran_own) > 0 || nrow(icpsr_own) > 0 ||
                            nrow(registry_own) > 0)) {
     tl <- "na"
@@ -3488,6 +3562,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     summary_file_share,
     supp_text$summary,
     summary_not_checked,
+    summary_reverse,
     summary_prereg_links,
     summary_readme,
     summary_zip,
@@ -3513,7 +3588,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                        drop = FALSE]
 
   # return a list ----
-  list(
+  result <- list(
     # with the publisher's supplementary files that can be downloaded and are
     # not copies of a repository's files, for data_check and code_check
     table = if (nrow(supp_to_check)) dplyr::bind_rows(all_files, supp_to_check) else all_files,
@@ -3545,7 +3620,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     repo_metadata = repo_metadata,
     # Whose deposit each link is (#634): one row per repository linked in the
     # text (source "text") and per deposit cited only in the reference list
-    # (source "reference"), with `ownership`, `ownership_group` and
+    # (source "reference") or discovered via DataCite (source "datacite"),
+    # with `ownership`, `ownership_group` and
     # `ownership_reason`, and what the deposit's record and files showed.
     ownership = ownership,
     # The files of the deposits linked in the text that hold other people's
@@ -3570,4 +3646,5 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     report = report,
     summary_text = summary_text
   )
+  .repo_report_lookups(result, lookup_errors)
 }

@@ -1,0 +1,281 @@
+{
+  "nature": [
+    {
+      "id": "10.71929/rubin/2570545",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Dataset"
+        },
+        "url": "https://www.osti.gov/servlets/purl/2570545",
+        "titles": [
+          {
+            "title": "PSTN-019: The LSST Science Pipelines Software: Optical Survey Pipeline Reduction and Analysis Environment"
+          }
+        ],
+        "relatedIdentifiers": [
+          {
+            "relationType": "Cites",
+            "relatedIdentifier": "10.1038/s41586-020-2649-2",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.5281/zenodo.24602463",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24602463",
+        "titles": [
+          {
+            "title": "vestigium: computer-assisted proofs of chaotic geodesics in the Manko–Novikov spacetime (AI-assisted)"
+          }
+        ],
+        "relatedIdentifiers": [
+          {
+            "relationType": "References",
+            "resourceTypeGeneral": "JournalArticle",
+            "relatedIdentifier": "10.1038/s41586-020-2649-2",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.5281/zenodo.17218596",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.17218596",
+        "titles": [
+          {
+            "title": "Static-Fire Toolkit"
+          },
+          {
+            "titleType": "AlternativeTitle",
+            "lang": "enc",
+            "title": "HANARO SFT"
+          }
+        ],
+        "relatedIdentifiers": [
+          {
+            "relationType": "Requires",
+            "resourceTypeGeneral": "Software",
+            "relatedIdentifier": "10.1038/s41586-020-2649-2",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.24435/materialscloud:3k-4e",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Dataset"
+        },
+        "url": "https://archive.materialscloud.org/doi/10.24435/materialscloud:3k-4e",
+        "titles": [
+          {
+            "lang": "en",
+            "title": "Density functional Bogoliubov-de Gennes theory for superconductors implemented in the SIESTA code"
+          }
+        ],
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "JournalArticle",
+            "relatedIdentifier": "10.1038/s41586-020-2649-2",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "JournalArticle",
+            "relatedIdentifier": "10.1109/MCSE.2007.55",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    }
+  ],
+  "dryad": [
+    {
+      "id": "10.5061/dryad.0p2ngf20h",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Dataset"
+        },
+        "url": "https://datadryad.org/dataset/doi:10.5061/dryad.0p2ngf20h",
+        "titles": [
+          {
+            "title": "Species abundance along the railway of Kashmir Himalaya"
+          }
+        ],
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsCitedBy",
+            "relatedIdentifier": "10.1111/1365-2664.13961",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    }
+  ],
+  "reuse": [
+    {
+      "id": "10.5061/dryad.7sqv9s4sh",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Dataset"
+        },
+        "url": "https://datadryad.org/dataset/doi:10.5061/dryad.7sqv9s4sh",
+        "titles": [
+          {
+            "title": "Data from: Rocky Mountain forests are poised to recover following bark beetle outbreaks, but with altered composition"
+          }
+        ],
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsCitedBy",
+            "relatedIdentifier": "10.1111/1365-2745.13634",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "IsCitedBy",
+            "relatedIdentifier": "10.1111/1365-2745.13999",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    }
+  ],
+  "unimi": [
+    {
+      "id": "10.13130/rd_unimi/5zxgiv",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Dataset"
+        },
+        "url": "https://dataverse.unimi.it/citation?persistentId=doi:10.13130/RD_UNIMI/5ZXGIV",
+        "titles": [
+          {
+            "title": "Replication Data for \"No more silent (and uncoloured) springs in vineyards? Experimental evidence for positive impact of alternate inter-row management on birds and butterflies\""
+          }
+        ],
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "relatedIdentifier": "10.1111/1365-2664.14229",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    }
+  ],
+  "zenodo": [
+    {
+      "id": "10.5281/zenodo.24602463",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24602463",
+        "created": "2026-11-27T19:36:24Z",
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "Preprint",
+            "relatedIdentifier": "10.5281/zenodo.24623275",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "HasVersion",
+            "relatedIdentifier": "10.5281/zenodo.24602464",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "HasVersion",
+            "relatedIdentifier": "10.5281/zenodo.24817536",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "HasVersion",
+            "relatedIdentifier": "10.5281/zenodo.24706058",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.5281/zenodo.24817536",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24817536",
+        "created": "2026-12-04T07:17:55Z",
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "Preprint",
+            "relatedIdentifier": "10.5281/zenodo.24623275",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "IsVersionOf",
+            "relatedIdentifier": "10.5281/zenodo.24602463",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.5281/zenodo.24706058",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24706058",
+        "created": "2026-12-01T04:16:58Z",
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "Preprint",
+            "relatedIdentifier": "10.5281/zenodo.24623275",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "IsVersionOf",
+            "relatedIdentifier": "10.5281/zenodo.24602463",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.5281/zenodo.24602464",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24602464",
+        "created": "2026-11-27T19:36:24Z",
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "Preprint",
+            "relatedIdentifier": "10.5281/zenodo.24623275",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "IsVersionOf",
+            "relatedIdentifier": "10.5281/zenodo.24602463",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    }
+  ]
+}

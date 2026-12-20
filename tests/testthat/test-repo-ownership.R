@@ -821,3 +821,31 @@ test_that("repo_check(check_ownership = FALSE) keeps live standalone GitHub repo
   expect_equal(rc$ownership$ownership_reason, "checked on its own, without a paper")
   expect_false(any(grepl("Whose Deposits", rc$report, fixed = TRUE)))
 })
+
+test_that("a reverse match needs evidence specific to this paper (#786)", {
+  x <- own1(source = "datacite", repo_type = "dryad", repo_url = "https://doi.org/10.5061/dryad.x",
+            dep_creators = c("B Smith", NA, NA, NA, NA),
+            dep_date = c("2050-01-01", rep(NA, 4)),
+            dep_title = c(NA, NA, pf$title, NA, pf$title),
+            readme = c(NA, "This accompanies the paper.", NA, "Cites 10.1234/abcd.56789", NA),
+            dep_related = c(NA, "article:10.1234/abcd.5678", "primary_article:10.5555/other", NA, NA))
+  expect_equal(x$ownership, c("unconfirmed", "unconfirmed", "others_data", "unconfirmed", "own_this"))
+})
+
+test_that("generic wording and citations cannot override a different primary article (#786)", {
+  x <- own1(source = "datacite", repo_type = c("osf", "github", "zenodo"),
+            repo_url = c("https://osf.io/abcde", "https://github.com/lab/test", "https://doi.org/10.5281/zenodo.1"),
+            dep_creators = c(NA, NA, "Anna Smith"), dep_date = "2023-01-01",
+            dep_description = c("Data for the paper", NA, NA),
+            readme = c(NA, "Code to reproduce the study", NA),
+            dep_related = c(NA, NA, "isSupplementTo:10.5555/other | isCitedBy:10.1234/abcd.5678"))
+  expect_equal(x$ownership, c("unconfirmed", "others_code", "own_earlier_data"))
+})
+
+test_that("a preprint does not displace a reverse deposit's primary article (#786)", {
+  x <- own1(source = "datacite", repo_type = "zenodo", repo_url = "https://doi.org/10.5281/zenodo.5",
+            dep_related = c("IsSupplementTo:10.1101/preprint | IsSupplementTo:10.1234/abcd.5678",
+                            "IsSupplementTo:10.1101/preprint | IsCitedBy:10.1234/abcd.5678",
+                            "IsSupplementTo:10.1234/abcd.5678 | IsSupplementTo:10.2222/other"))
+  expect_equal(x$ownership, c("own_this", "unconfirmed", "unconfirmed"))
+})
