@@ -185,8 +185,7 @@ test_that("extract_p_values honours multi-row table header_rows from bibr 12.6+/
 })
 
 
-test_that("funding_check enriches funder_doi from funding_match and falls back to info_match$funder", {
-  # 1. funding_match fills missing funder_doi
+test_that("funding_check enriches a declared funder's DOI from funding_match", {
   p1 <- test_paper("We conducted a study.")
   p1$funding <- data.frame(
     funding_id = 1L, funder = "National Science Foundation",
@@ -202,38 +201,195 @@ test_that("funding_check enriches funder_doi from funding_match and falls back t
   r1 <- module_run(p1, "funding_check")
   expect_equal(r1$traffic_light, "green")
   expect_equal(r1$funders$funder_doi[[1L]], "10.13039/100000001")
-
-  # 2. info_match$funder fallback when paper$funding is empty
-  p2 <- test_paper("We conducted a study.")
-  p2$funding <- p2$funding[0, , drop = FALSE]
-  p2$info_match <- data.frame(service = "crossref", doi = "10.1234/x", stringsAsFactors = FALSE)
-  p2$info_match$funder <- list(list(
-    list(name = "Wellcome Trust", doi = "10.13039/100010269", award = list("WT-99"))
-  ))
-  r2 <- module_run(p2, "funding_check")
-  expect_equal(r2$traffic_light, "green")
-  expect_equal(r2$funders$funder[[1L]], "Wellcome Trust")
-  expect_equal(r2$funders$funder_doi[[1L]], "10.13039/100010269")
-  expect_equal(r2$funders$award_ids[[1L]], "WT-99")
 })
 
+# Leave the funding and license on the matched Crossref record only (#861).
+match_only_paper <- function() {
+  p <- read(test_path("fixtures", "bibr12", "v13_full.json"))
+  p$funding <- p$funding[0, , drop = FALSE]
+  p$info$funding_statement <- NA_character_
+  p$info$license <- p$info$license_url <- p$info$license_spdx <- NA_character_
+  p
+}
 
-test_that("license_check falls back to info_match license metadata before text scan", {
-  p <- test_paper("An article with no license printed in the body.")
-  p$info$license <- NA_character_
-  p$info$license_url <- NA_character_
-  p$info$license_spdx <- NA_character_
-  p$info_match <- data.frame(
-    service = "crossref",
-    license_spdx = "CC-BY-4.0",
-    license_url = "https://creativecommons.org/licenses/by/4.0/",
-    stringsAsFactors = FALSE
-  )
+test_that("funding and license checks ignore weak, missing or invalid matches (#861)", {
+  p <- match_only_paper()
+  for (score in list(0.30, 0.90, 0.9899, 1.0001, 99, NA_real_, Inf, "1", TRUE, NULL)) {
+    p$info_match$score <- score
+    funding <- module_run(p, "funding_check", use_bibr = TRUE)
+    expect_equal(funding$traffic_light, "red")
+    expect_equal(nrow(funding$matched_funders), 0L)
+    expect_equal(module_run(p, "license_check")$traffic_light, "na")
+  }
+})
+
+test_that("even a score of 1 requires the checked paper's DOI (#861)", {
+  p <- match_only_paper()
+  p$info_match$score <- 1
+  p$info$doi <- "https://doi.org/10.1234/DEMO"
+  other <- p
+  other$paper_id <- "other"
+  other$info$doi <- "10.1234/other"
+  missing <- p
+  missing$paper_id <- "missing"
+  missing$info_match$doi <- NA_character_
+  unknown <- p
+  unknown$paper_id <- "unknown"
+  unknown$info$doi <- NA_character_
+  malformed <- p
+  malformed$paper_id <- "malformed"
+  malformed$info$doi <- malformed$info_match$doi <- "unknown"
+  papers <- paperlist(other, p, missing, unknown, malformed)
+  funding <- module_run(papers, "funding_check", use_bibr = TRUE)
+  expect_equal(funding$matched_funders$paper_id, p$paper_id)
+  expect_equal(module_run(papers, "license_check")$table$paper_id, p$paper_id)
+})
+
+test_that("a matched record can supply context but never a funding declaration (#861)", {
+  p <- match_only_paper()
+  off <- module_run(p, "funding_check")
+  expect_equal(off$traffic_light, "red")
+  expect_equal(nrow(off$matched_funders), 0L)
+  expect_false(any(grepl("National Science Foundation", off$report)))
+
+  on <- module_run(p, "funding_check", use_bibr = TRUE)
+  expect_equal(on$traffic_light, "red")
+  expect_false(on$summary_table$funding_found)
+  expect_true(is.na(on$summary_table$funding_source))
+  expect_equal(on$summary_table$funder_n, 0L)
+  expect_equal(on$summary_table$award_n, 0L)
+  expect_equal(nrow(on$funders), 0L)
+  expect_equal(on$matched_funders$service, "crossref")
+  expect_equal(on$matched_funders$score, 0.99)
+  expect_equal(on$matched_funders$funder, "National Science Foundation")
+  expect_equal(on$matched_funders$funder_doi, "10.13039/100000001")
+  expect_equal(on$matched_funders$award_ids[[1]], "12345")
+  expect_true(any(grepl("matched", on$report)))
+  expect_true(any(grepl("Crossref", on$report)))
+})
+
+test_that("license_check prefers the checked document to the version of record (#861)", {
+  p <- match_only_paper()
+  p$info$license_url <- "https://example.org/rights"
+  p$text$text[1] <- "This preprint is licensed under CC BY-NC-ND 4.0."
+  res <- module_run(p, "license_check")
+  expect_equal(res$traffic_light, "yellow")
+  expect_equal(res$table$license, "CC-BY-NC-ND-4.0")
+  expect_equal(res$table$found_by, "text")
+  expect_true(is.na(res$table$license_url))
+
+  p$text$text[1] <- "All rights reserved."
+  res <- module_run(p, "license_check")
+  expect_equal(res$table$license_kind, "restricted")
+  expect_equal(res$table$found_by, "text")
+  expect_true(is.na(res$table$license))
+  p$info$license_spdx <- "CC0-1.0"
+  res <- module_run(p, "license_check")
+  expect_equal(res$table$license, "CC0-1.0")
+  expect_equal(res$table$found_by, "bibr")
+})
+
+test_that("the best usable match is selected per paper and labelled as a match (#861)", {
+  p <- match_only_paper()
+  other <- p$info_match
+  p$info_match$score <- 1
+  other$service <- "openalex"
+  other$license_spdx <- "CC0-1.0"
+  other$license_url <- NA_character_
+  other$funder[[1]][[1]]$name <- "Other funder"
+  p$info_match$license_spdx <- NA_character_ # use the matched license URL
+  p$info_match <- rbind(other, p$info_match)
+  declared <- read(test_path("fixtures", "bibr12", "v13_full.json"))
+  declared$paper_id <- "declared"
+  text <- p
+  text$paper_id <- "text"
+  text$text$text[1] <- "This research received no external funding."
+  papers <- paperlist(p, declared, text)
+  funding <- module_run(papers, "funding_check", use_bibr = TRUE)
+  expect_equal(funding$summary_table$funding_found, c(FALSE, TRUE, TRUE))
+  expect_equal(funding$funders$funder, "NSF")
+  expect_equal(funding$matched_funders$paper_id, p$paper_id)
+  expect_equal(funding$matched_funders$funder, "National Science Foundation")
 
   res <- module_run(p, "license_check")
-  expect_equal(res$traffic_light, "green")
-  expect_equal(res$table$license[[1L]], "CC-BY-4.0")
-  expect_equal(res$table$found_by[[1L]], "bibr")
+  expect_equal(res$table$license, "CC-BY-4.0")
+  expect_equal(res$table$found_by, "match")
+  expect_equal(res$traffic_light, "info")
+  expect_match(res$report, "matched record")
+  expect_match(res$summary_text, "matched record")
+  licenses <- module_run(papers, "license_check")
+  expect_equal(licenses$table$found_by, c("match", "bibr", "match"))
+  expect_equal(licenses$summary_table$found_by, licenses$table$found_by)
+  expect_match(licenses$report, "matched record")
+  expect_match(licenses$summary_text, "open license was found in 1 of 3 papers")
+  expect_match(licenses$summary_text, "2 papers")
+})
+
+test_that("a matched license is informational even when restricted (#861)", {
+  p <- match_only_paper()
+  p$info_match$license_spdx <- "CC-BY-NC-ND-4.0"
+  p$info_match$license_url <- NULL
+  res <- module_run(p, "license_check")
+  expect_equal(res$traffic_light, "info")
+  expect_equal(res$summary_table$found_by, "match")
+  expect_false(res$summary_table$open)
+  expect_match(res$report, "CC-BY-NC-ND-4.0")
+})
+
+test_that("matches stay with their own paper across different export formats (#861)", {
+  p <- match_only_paper()
+  other <- p
+  other$info$doi <- "10.1234/other"
+  other$info_match$year <- "2026" # integer in the other export
+  plain <- test_paper("An article with no matches.")
+  plain$info_match <- NULL
+  expect_warning(papers <- paperlist(other, p, plain), "shared a paper_id")
+  funding <- module_run(papers, "funding_check", use_bibr = TRUE)
+  expect_equal(funding$matched_funders$paper_id, "demo~2")
+  licenses <- module_run(papers, "license_check")
+  expect_equal(licenses$table$paper_id, "demo~2")
+  expect_match(licenses$report, "No license was found for 2 papers")
+})
+
+test_that("notices and papers with declared statements omit matched funders (#861)", {
+  p <- match_only_paper()
+  p$info$article_type <- "correction"
+  declared <- match_only_paper()
+  declared$paper_id <- "declared"
+  declared$info$funding_statement <- "None."
+  res <- module_run(paperlist(p, declared), "funding_check", use_bibr = TRUE)
+  expect_equal(res$summary_table$funding_found, c(FALSE, TRUE))
+  expect_equal(nrow(res$matched_funders), 0L)
+  expect_false(any(grepl("National Science Foundation", res$report)))
+})
+
+test_that("incomplete fields leave other matched data usable (#861)", {
+  p <- match_only_paper()
+  p$info_match$service <- NULL
+  p$info_match$funder[[1]][[1]]$funder_doi <- list()
+  p$info_match$funder[[1]][[2]] <- list(name = c("one", "two"))
+  p$info_match$license_spdx <- list(character())
+  funding <- module_run(p, "funding_check", use_bibr = TRUE)
+  expect_equal(funding$matched_funders$funder, "National Science Foundation")
+  expect_identical(funding$matched_funders$funder_doi, NA_character_)
+  expect_identical(funding$matched_funders$service, NA_character_)
+  expect_equal(module_run(p, "license_check")$table$license, "CC-BY-4.0")
+})
+
+test_that("a higher scoring record with no usable data leaves the next match available (#861)", {
+  p <- match_only_paper()
+  empty <- p$info_match
+  empty$score <- 1
+  empty$funder <- list(list(list(name = " ")))
+  empty$license_spdx <- empty$license_url <- NA_character_
+  p$info_match$service <- "openalex"
+  p$info_match$funder[[1]][[2]] <- list(name = "Wellcome Trust", award = list("WT-99"))
+  p$info_match <- rbind(empty, p$info_match)
+  res <- module_run(p, "funding_check", use_bibr = TRUE)
+  expect_equal(res$matched_funders$funder, c("National Science Foundation", "Wellcome Trust"))
+  expect_equal(res$matched_funders$award_ids[[2]], "WT-99")
+  expect_true(any(grepl("OpenAlex", res$report)))
+  expect_equal(module_run(p, "license_check")$table$license, "CC-BY-4.0")
 })
 
 
