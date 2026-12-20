@@ -594,13 +594,21 @@ txt_classify_content <- function(path) {
   if (length(path) != 1 || is.na(path) || !grepl("\\.xls$", path, ignore.case = TRUE) ||
       !file.exists(path) || !requireNamespace("callr", quietly = TRUE)) return(TRUE)
   key <- paste(normalizePath(path, winslash = "/", mustWork = FALSE), file.mtime(path))
-  if (exists(key, envir = .xls_readable_cache, inherits = FALSE))
-    return(get(key, envir = .xls_readable_cache, inherits = FALSE))
-  ok <- tryCatch(isTRUE(callr::r(function(p) {
+  if (exists(key, envir = .xls_readable_cache, inherits = FALSE)) {
+    ok <- get(key, envir = .xls_readable_cache, inherits = FALSE)
+    if (inherits(ok, "metacheck_out_of_memory")) stop(ok)
+    return(ok)
+  }
+  # (stopped before the computer runs out of memory, see .run_memory_guarded():
+  # the reader holds the whole file even for 10 rows; that error is passed on)
+  ok <- tryCatch(isTRUE(.run_memory_guarded(function(p) {
     for (sh in readxl::excel_sheets(p)) readxl::read_excel(p, sheet = sh, n_max = 10)
     TRUE
-  }, args = list(p = path), timeout = 120)), error = function(e) FALSE)
+  }, list(p = path), what = basename(path))),
+  error = function(e) if (inherits(e, "metacheck_out_of_memory")) e else FALSE)
+  # (stopped for memory: remembered, so that it is not read again this session)
   assign(key, ok, envir = .xls_readable_cache)
+  if (inherits(ok, "metacheck_out_of_memory")) stop(ok)
   ok
 }
 
@@ -615,14 +623,25 @@ txt_classify_content <- function(path) {
 # and every other cell as written. Any other file, a file that cannot be
 # opened as a zip, or a session without the zip package gives the path as it
 # is. Remembered per file for the session.
+#
+# A file with a sheet whose XML is larger than .xlsx_max_sheet_bytes() is
+# split into copies with blocks of that sheet's rows (.xlsx_split_sheets(),
+# which leaves out the same cells): the path is that of the first copy, which
+# readxl opens as the file, and attribute "split" gives the copies, which
+# .read_excel_safe() reads. A file that cannot be split is read as before.
 .xlsx_safe_cache <- new.env(parent = emptyenv())
 .xlsx_safe_path <- function(path) {
   if (length(path) != 1 || is.na(path) || !grepl("\\.xlsx$", path, ignore.case = TRUE) ||
       !file.exists(path)) return(path)
-  key <- paste(normalizePath(path, winslash = "/", mustWork = FALSE), file.mtime(path))
+  key <- paste(normalizePath(path, winslash = "/", mustWork = FALSE), file.mtime(path),
+               .xlsx_max_sheet_bytes())
   if (exists(key, envir = .xlsx_safe_cache, inherits = FALSE))
     return(get(key, envir = .xlsx_safe_cache, inherits = FALSE))
-  out <- tryCatch(.xlsx_without_empty_text_cells(path), error = function(e) path)
+  out <- tryCatch({
+    split <- .xlsx_split_sheets(path)
+    if (is.null(split)) .xlsx_without_empty_text_cells(path)
+    else structure(split$files[1], split = split)
+  }, error = function(e) tryCatch(.xlsx_without_empty_text_cells(path), error = function(e) path))
   assign(key, out, envir = .xlsx_safe_cache)
   out
 }
@@ -665,7 +684,9 @@ txt_classify_content <- function(path) {
     writeBin(charToRaw(x), f)
   }
   out <- tempfile("xlsx_repair_", fileext = ".xlsx")
-  zip::zipr(out, list.files(dir, full.names = TRUE, all.files = TRUE, no.. = TRUE))
+  # the lightest compression: the copy is only read (see .xlsx_split_sheets())
+  zip::zipr(out, list.files(dir, full.names = TRUE, all.files = TRUE, no.. = TRUE),
+            compression_level = 1)
   unlink(dir, recursive = TRUE)
   out
 }
@@ -718,6 +739,21 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
 
 .data_read_head_impl <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
+  # a large file is read in a separate process that is stopped before the
+  # computer runs out of memory (.run_memory_guarded())
+  if (.memory_guard_needed(path)) return(tryCatch({
+    df <- .run_memory_guarded(function(path, n_rows, sheet) metacheck::data_read_head(path, n_rows, sheet),
+                              list(path = path, n_rows = n_rows, sheet = sheet),
+                              what = basename(path), metacheck = TRUE)
+    .load_haven_if_labelled(df)   # loaded in that process, not in this one (#883)
+    df
+  }, metacheck_out_of_memory = function(e) {
+    .warn_out_of_memory(e)   # reported by data_check
+    NULL
+  }, error = function(e) {
+    warning("Could not read ", basename(path), ": ", conditionMessage(e))
+    NULL
+  }))
   tryCatch({
     df <- switch(ext,
       csv = , txt = , tsv = , dat = , tab = , table = {
@@ -765,9 +801,9 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         if (!requireNamespace("readxl", quietly = TRUE))
           stop("The 'readxl' package is required to read Excel files.")
         if (!.xls_readable(path)) return(NULL)   # crashes the reader (see .xls_readable())
-        # (.xlsx_safe_path(): without the cells that crash readxl)
-        .read_sheet_head(readxl::read_excel, .xlsx_safe_path(path), n_rows,
-                         sheet, text_types = "text")
+        # (.read_excel_safe(): without the cells that crash readxl, and a
+        # sheet too large to read whole read in blocks of rows)
+        .read_sheet_head(.read_excel_safe, path, n_rows, sheet, text_types = "text")
       },
       ods = , fods = {
         # OpenDocument spreadsheet -- LibreOffice/OpenOffice's native format, and
@@ -781,7 +817,8 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         # reachable through the same optional-dependency policy but is far more
         # commonly installed; returning NULL here keeps .ods degradation soft.)
         if (!requireNamespace("readODS", quietly = TRUE)) return(NULL)
-        .read_sheet_head(readODS::read_ods, path, n_rows, sheet, text_types = NA)
+        # (.read_ods_safe(): a file too large to read whole read in blocks)
+        .read_sheet_head(.read_ods_safe, path, n_rows, sheet, text_types = NA)
       },
       sav = , dta = , sas7bdat = , por = {
         if (!requireNamespace("haven", quietly = TRUE))
@@ -813,13 +850,32 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
         # input format"), load() opens it (Lakens/tue_datamanager_check#5, item 3)
         .read_rdata_isolated(path, n_rows)
       } else {
-        obj <- readRDS(path)
-        if (is.data.frame(obj)) {
+        # R says which packages an object needs that are not installed
+        # ("namespace 'X' is not available"); kept for data_check (#826)
+        said <- character(0)
+        obj <- withCallingHandlers(readRDS(path), warning = function(w) {
+          if (grepl("is not available", conditionMessage(w), fixed = TRUE)) {
+            said <<- c(said, conditionMessage(w))
+            invokeRestart("muffleWarning")
+          }
+        })
+        # isS4() first: is.data.frame() of an object of a package that is not
+        # installed stops (#826)
+        if (!isS4(obj) && is.data.frame(obj)) {
           obj <- .plain_s4_columns(.plain_table(obj))
           out <- .head_keep_attrs(obj, n_rows)
           attr(out, "s4_converted") <- attr(obj, "s4_converted")
           out
-        } else NULL
+        } else {
+          # a table inside another object (#826)
+          obj <- .rds_object_table(obj, path, said)
+          if (!is.null(obj)) {
+            obj <- .plain_s4_columns(.plain_table(obj))
+            out <- .head_keep_attrs(obj, n_rows)
+            attr(out, "s4_converted") <- attr(obj, "s4_converted")
+            out
+          }
+        }
       },
       rda = , rdata = {
         # An .RData/.rda workspace can hold arbitrary objects -- fitted models,
@@ -833,21 +889,37 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
       },
       NULL
     )
-    # A labelled column (haven) in an .rds or .RData file: readRDS() and load()
-    # do not load haven, and without its rules as.character() on a labelled
-    # text column stopped data_check ("Can't convert `x` <haven_labelled> to
-    # <character>", the PISA country codes of PsyArXiv preprint jev3u_v1)
-    if (is.data.frame(df) && any(vapply(df, inherits, logical(1), "haven_labelled")))
-      loadNamespace("haven")
+    .load_haven_if_labelled(df)
     df <- .utf8_repair_df(df)
     # only on a whole file: the first rows alone cannot show a column is empty
     if (is.data.frame(df) && !is.finite(n_rows)) df <- .drop_trailing_blank_cols(df)
     df
+  }, metacheck_out_of_memory = function(e) {
+    .warn_out_of_memory(e)   # reported by data_check (see .run_memory_guarded())
+    NULL
   }, error = function(e) {
     if (grepl("time limit", conditionMessage(e), ignore.case = TRUE)) stop(e)
     warning("Could not read ", basename(path), ": ", conditionMessage(e))
     NULL
   })
+}
+
+# Loads haven in this R process when a table (or a list of tables) has a
+# labelled column. Without haven's rules, vctrs refuses arithmetic on a
+# labelled column ("<haven_labelled> - <haven_labelled> is not permitted",
+# in .is_likert_item()) and as.character() on a labelled text column ("Can't
+# convert `x` <haven_labelled> to <character>"), which stopped data_check.
+# readRDS() and load() do not load haven (the PISA country codes of PsyArXiv
+# preprint jev3u_v1), and neither does a table read in the separate process
+# of .run_memory_guarded(), which loads haven there and not here (#883: the
+# 76 MB gfs_all_countries_wave2.sav of PsyArXiv preprint cd2hn_v2).
+.load_haven_if_labelled <- function(tables) {
+  if (is.data.frame(tables)) tables <- list(tables)
+  labelled <- vapply(tables, function(df)
+    is.data.frame(df) && any(vapply(df, inherits, logical(1), "haven_labelled")),
+    logical(1))
+  if (any(labelled)) loadNamespace("haven")
+  invisible(tables)
 }
 
 # The first `n_rows` rows of one sheet of a spreadsheet, for data_read_head().
@@ -882,6 +954,8 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
            read(path, sheet = sheet, col_names = FALSE, n_max = .header_scan_rows,
                 col_types = text_types, .name_repair = "minimal")))),
          error = function(e) NULL)
+  # kept, so that data_validate's check of the header does not read them again
+  if (!is.null(raw)) .file_scan_put(path, sheet, raw)
   if (is.null(raw) || nrow(raw) < 2) return(df)
   raw_rows <- lapply(seq_len(nrow(raw)),
                      function(i) as.character(raw[i, , drop = TRUE]))
@@ -1022,6 +1096,206 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   df
 }
 
+# The tables inside an R object that is not itself a data frame (#826): a
+# list of tables, or an object made by an R package, such as phyloseq's,
+# which keeps a table of samples (a data frame) and a table of counts (a
+# matrix) in its slots. Such a file gave no table, and data_check said
+# nothing about it. When the object's package is not installed, R stops on
+# nearly everything done with it ("unable to load required package
+# 'phyloseq'", also is.data.frame() and length()), and prints "Failed with
+# error" on the screen. R's own basic functions (typeof(), attr(),
+# attributes(), .subset2(), and `attributes<-`) run no code of the object's
+# class, so the object is gone through with these only: an object of a formal
+# (S4) class keeps its slots as attributes, a list its elements.
+#
+# A table is a list with row names and names (a data frame, also one of a
+# formal class built on a data frame), or a matrix of numbers, text or
+# logical values. The search does not go into a table, nor into a fitted
+# model (an object with a model call, or of a class of .r_model_classes): the
+# table of a model holds only the variables of that model, often changed,
+# and a file holding only a model is not shared data (data_check advises
+# sharing the data instead). Environments, functions and calls are left out.
+# It stops after `max_nodes` parts or `max_depth` levels. `top` is the level
+# of the objects the file itself holds: 0 for the object of an .rds file, 1
+# for the objects of a workspace, which is given as a list of them.
+#
+# Returns list(tables, classes, models): `tables` the tables found, best first (a
+# data frame before a matrix, one the file holds itself before one inside
+# another object, then the one with the most cells, then by `where`; of a
+# workspace's tables the largest is read, DC-8), each
+# list(value, where, kind, depth, rows, cols);
+# `classes` each class met, list(class, package, where), the outer object
+# first; `models` each fitted model met, list(where, depth). `where` says where in the object a part is: "@sam_data" for a slot,
+# "$trials" for an element of a list, "[[2]]" for one without a name, after
+# `where` of the object itself.
+#
+# It uses no other function of metacheck, so that .read_rdata_isolated()
+# can run it in its separate R process without loading metacheck.
+.r_object_tables <- function(obj, where = "", top = 0L, max_nodes = 10000L,
+                             max_depth = 8L) {
+  model_classes <- c("lm", "glm", "mlm", "merMod", "lmerMod", "glmerMod", "nlmerMod",
+                     "brmsfit", "stanfit", "stanreg", "gam", "lavaan", "rfsrc",
+                     "randomForest", "train", "nls", "coxph", "survreg", "MCMCglmm",
+                     "glmmTMB", "betareg", "polr", "clm", "clmm", "htest", "aov",
+                     "Arima", "mira", "mipo")
+  tables <- list()
+  classes <- list()
+  models <- list()
+  n <- 0L
+  visit <- function(x, where, depth) {
+    n <<- n + 1L
+    if (n > max_nodes || depth > max_depth) return(invisible(NULL))
+    tp <- typeof(x)
+    if (tp %in% c("NULL", "environment", "closure", "builtin", "special", "symbol",
+                  "language", "expression", "externalptr", "weakref", "bytecode",
+                  "promise", "char", "..."))
+      return(invisible(NULL))
+    cl <- attr(x, "class", exact = TRUE)
+    if (!is.null(cl)) {
+      pkg <- attr(cl, "package", exact = TRUE)
+      classes[[length(classes) + 1L]] <<- list(
+        class = as.character(cl)[1], package = if (is.null(pkg)) NA_character_ else pkg,
+        where = where)
+    }
+    att <- attributes(x)
+    # a fitted model: its class, or a model call in a slot or an element
+    calls <- att[tolower(names(att)) == "call"]
+    if (tp == "list" && !is.null(att[["names"]])) {
+      k <- which(tolower(att[["names"]]) == "call")
+      if (length(k)) calls <- c(calls, list(.subset2(x, k[1])))
+    }
+    if (any(as.character(cl) %in% model_classes) || any(vapply(calls, is.call, logical(1)))) {
+      models[[length(models) + 1L]] <<- list(where = where, depth = depth)
+      return(invisible(NULL))
+    }
+    d <- att[["dim"]]
+    if (tp == "list" && !is.null(att[["row.names"]]) && !is.null(att[["names"]]) && length(d) != 2L) {
+      if (length(att[["row.names"]]) > 0 && length(att[["names"]]) > 0)
+        tables[[length(tables) + 1L]] <<- list(
+          value = x, where = where, kind = "data frame", depth = depth,
+          rows = length(att[["row.names"]]), cols = length(att[["names"]]))
+      return(invisible(NULL))
+    }
+    if (tp %in% c("logical", "integer", "double", "character") && length(d) == 2L) {
+      if (all(d > 0))
+        tables[[length(tables) + 1L]] <<- list(
+          value = x, where = where, kind = "matrix", depth = depth,
+          rows = d[1], cols = d[2])
+      return(invisible(NULL))
+    }
+    if (isS4(x)) {
+      # the slots (the attributes but the class)
+      for (s in setdiff(names(att), "class"))
+        visit(att[[s]], paste0(where, "@", s), depth + 1L)
+    }
+    if (tp == "list") {
+      # without its attributes: length() of an object of a package that is not
+      # installed stops
+      y <- x
+      attributes(y) <- NULL
+      nm <- att[["names"]]
+      for (j in seq_along(y)) {
+        part <- if (!is.null(nm) && !is.na(nm[j]) && nzchar(nm[j])) paste0("$", nm[j])
+                else paste0("[[", j, "]]")
+        visit(y[[j]], paste0(where, part), depth + 1L)
+      }
+    }
+    invisible(NULL)
+  }
+  visit(obj, where, 0L)
+  if (length(tables)) {
+    key <- order(vapply(tables, function(t) t$kind != "data frame", logical(1)),
+                 vapply(tables, function(t) t$depth > top, logical(1)),
+                 -vapply(tables, function(t) as.numeric(t$rows) * t$cols, numeric(1)),
+                 vapply(tables, function(t) t$where, character(1)))
+    tables <- tables[key]
+  }
+  list(tables = tables, classes = classes, models = models)
+}
+
+# One table found by .r_object_tables() as a plain data frame, made with R's
+# basic functions only (see there): a data frame keeps its columns, names
+# and row names; a matrix becomes a data frame of its columns, with its
+# column names (V1, V2, ... when it has none) and row names. A column of
+# another length than the table's rows is left out. NULL when nothing is
+# left. Like .r_object_tables(), it uses no other function of metacheck.
+.r_object_table <- function(found) {
+  x <- found$value
+  att <- attributes(x)
+  if (found$kind == "matrix") {
+    m <- x
+    attributes(m) <- NULL
+    dim(m) <- att[["dim"]]
+    if (!is.null(att[["dimnames"]])) dimnames(m) <- att[["dimnames"]]
+    return(as.data.frame(m, stringsAsFactors = FALSE))
+  }
+  y <- x
+  attributes(y) <- NULL
+  nr <- length(att[["row.names"]])
+  # NROW() of a column of a formal class whose package is not installed stops
+  # (Lakens/tue_datamanager_check#4, item 8a), so its rows are counted from
+  # what is stored
+  rows <- function(v) {
+    if (!isS4(v)) return(NROW(v))
+    a <- attributes(v)
+    if (!is.null(a[["dim"]])) return(a[["dim"]][[1]])
+    if (!is.null(a[["row.names"]])) return(length(a[["row.names"]]))
+    attributes(v) <- NULL
+    length(v)
+  }
+  keep <- vapply(y, function(v) rows(v) == nr, logical(1))
+  if (!any(keep)) return(NULL)
+  nm <- att[["names"]][keep]
+  nm[is.na(nm) | !nzchar(nm)] <- paste0("V", which(keep))[is.na(nm) | !nzchar(nm)]
+  structure(y[keep], names = nm, row.names = att[["row.names"]], class = "data.frame")
+}
+
+# What data_check needs to know about the R object of an .rds or .RData file
+# that is not a data frame (#826, #843), kept for the file with
+# .file_facts_put(path, "r_object", ...): the class of an .rds file's object
+# and its package (`class`, `package`; NA for a workspace, and for an object
+# without a class, such as a plain list), where the table that was read lies in it
+# (`where`, NA when none was found; the object's name first in a workspace),
+# how many tables were found (`n_tables`),
+# and the R packages the object needs that are not installed (`missing`):
+# those of its classes, and those R named while reading the file ("namespace
+# 'glmmTMB' is not available and has been replaced by .GlobalEnv").
+.r_object_info <- function(found, warnings = character(0), chosen = NULL, workspace = FALSE) {
+  # the class of the object itself (an .rds file's), when it has one
+  root <- Filter(function(k) identical(k$where, ""), found$classes)
+  outer <- if (length(root) && !workspace) root[[1]]
+           else list(class = NA_character_, package = NA_character_)
+  pkgs <- vapply(found$classes, function(k) k$package, character(1))
+  pkgs <- c(pkgs, regmatches(warnings, regexpr("(?<=namespace .)[A-Za-z0-9.]+(?=. is not available)",
+                                               warnings, perl = TRUE)))
+  pkgs <- unique(pkgs[!is.na(pkgs) & !pkgs %in% c("base", "methods", ".GlobalEnv", "")])
+  missing <- pkgs[!nzchar(vapply(pkgs, function(p) system.file(package = p), character(1)))]
+  # `inside`: the table read is not a data frame the file holds as it is (an
+  # .rds file's object that is not a data frame, or a table inside an object
+  # of a workspace, or a matrix), which data_check says
+  inside <- !is.null(chosen) && (!workspace || chosen$kind == "matrix" || chosen$depth > 1L)
+  list(class = outer$class, package = outer$package,
+       where = if (is.null(chosen)) NA_character_ else sub("^\\$", "", chosen$where),
+       kind = if (is.null(chosen)) NA_character_ else chosen$kind,
+       n_tables = length(found$tables), missing = missing, inside = inside,
+       workspace = workspace)
+}
+
+# The table of an .rds file whose object is not a data frame (#826): the
+# best table inside it (.r_object_tables()), or NULL; what was found is kept
+# for data_check with .file_facts_put(path, "r_object", ...).
+.rds_object_table <- function(obj, path, warnings = character(0)) {
+  found <- .r_object_tables(obj)
+  chosen <- NULL
+  df <- NULL
+  for (t in found$tables) {
+    df <- .r_object_table(t)
+    if (!is.null(df)) { chosen <- t; break }
+  }
+  .file_facts_put(path, "r_object", .r_object_info(found, warnings, chosen))
+  df
+}
+
 # The first n rows of a data frame with each column's attributes kept (all but
 # its names and dimensions): head() drops the label of unclassed and factor
 # columns, and a haven_labelled column keeps its labels only when vctrs is
@@ -1050,9 +1324,13 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
   tryCatch(
     if (ext %in% c("xlsx", "xls")) {
-      if (.xls_readable(path)) readxl::excel_sheets(path)
+      if (.xls_readable(path)) .excel_sheets_safe(path)
     } else if (ext %in% c("ods", "fods") && requireNamespace("readODS", quietly = TRUE)) {
-      readODS::list_ods_sheets(path)
+      .ods_sheets_safe(path)
+    },
+    metacheck_out_of_memory = function(e) {
+      .warn_out_of_memory(e)
+      NULL
     },
     error = function(e) NULL)
 }
@@ -1076,48 +1354,72 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   nmax <- if (is.finite(n_rows)) n_rows else Inf
 
   # The child loads the workspace with its message stream sunk to null, then
-  # writes the largest data frame (or NULL) to out_rds. It never errors to the
-  # parent, so a model-heavy or broken workspace cannot make noise or crash.
+  # writes the best table (or NULL) and what was found to out_rds. It never
+  # errors to the parent, so a model-heavy or broken workspace cannot make
+  # noise or crash. The tables are looked for in every object of the
+  # workspace with .r_object_tables() (#826): of a data table and a two-row
+  # codebook the table with the most cells is read (DC-8), and a table inside
+  # another object (a list, an object of a package) when the workspace holds
+  # no data frame itself. Those two functions are written into the script,
+  # because metacheck is not loaded there.
+  code <- function(f) gsub("%", "%%", paste(deparse(f), collapse = "\n"), fixed = TRUE)
   script <- sprintf(paste(
     "con <- file(nullfile(), open='wt'); sink(con, type='message')",
     "e <- new.env()",
     "ok <- tryCatch({ load(%s, envir = e); TRUE }, error = function(x) FALSE)",
     "sink(type='message'); close(con)",
-    "df <- NULL",
-    "if (ok) { dfs <- Filter(is.data.frame, as.list(e))",
-    # the table with the most cells (of equal ones the first by name): the
-    # objects of a workspace have no fixed order, so of a data table and a
-    # two-row codebook either one was read
-    "  if (length(dfs) > 0) { size <- vapply(dfs, function(x) as.numeric(nrow(x)) * ncol(x), numeric(1))",
-    "    d <- dfs[[order(-size, names(dfs))[1]]]; conv <- character(0)",
+    paste("find_tables <-", code(.r_object_tables)),
+    paste("one_table <-", code(.r_object_table)),
+    "df <- NULL; found <- list(tables = list(), classes = list()); chosen <- NULL",
+    "if (ok) { objs <- as.list(e); objs <- objs[order(names(objs))]",
+    "  found <- tryCatch(find_tables(objs, top = 1L), error = function(x) found)",
+    "  for (t in found$tables) { d <- tryCatch(one_table(t), error = function(x) NULL)",
+    "    if (!is.null(d)) { chosen <- t; break } }",
+    "  if (!is.null(chosen)) { conv <- character(0)",
     # a column of a formal (S4) class: its plain values (see .plain_s4_columns())
     "    for (j in seq_along(d)) if (isS4(d[[j]])) { cl <- attr(d[[j]], 'class')",
     "      v <- unclass(d[[j]]); attributes(v) <- NULL",
     "      if (!is.atomic(v) || length(v) != nrow(d)) v <- rep(NA, nrow(d))",
     "      d[[j]] <- v; p <- attr(cl, 'package'); if (is.null(p)) p <- 'that defines it'",
     "      conv[names(d)[j]] <- paste0(cl[[1]], ', from the R package ', p) }",
-    "    d <- as.data.frame(d); n <- %s",
+    "    n <- %s",
     "    df <- if (is.finite(n)) utils::head(d, n) else d",
     # each column's attributes, as .head_keep_attrs() keeps them
     "    for (j in seq_along(d)) for (a in setdiff(names(attributes(d[[j]])), c('names', 'dim', 'dimnames'))) {",
     "      v <- attr(d[[j]], a, exact = TRUE)",
     "      if (is.null(attr(df[[j]], a, exact = TRUE))) try(attr(df[[j]], a) <- v, silent = TRUE) }",
     "    if (length(conv)) attr(df, 's4_converted') <- conv } }",
+    # what was found, without the tables themselves
+    "info <- list(n_tables = length(found$tables), classes = found$classes,",
+    "  chosen = if (!is.null(chosen)) chosen[c('where', 'kind', 'depth')])",
     # not compressed: the file is read back at once and then removed, and
     # compressing a table of 160,000 rows took 3 to 4 of the 7 seconds
-    "saveRDS(df, %s, compress = FALSE)",
+    "saveRDS(list(df = df, info = info), %s, compress = FALSE)",
     sep = "\n"),
     deparse(path), if (is.finite(nmax)) nmax else "Inf", deparse(out_rds))
 
+  # in a separate process that is stopped before the computer runs out of
+  # memory (.run_memory_guarded()), whatever the file's size: restoring a
+  # workspace can crash R. (It was given 60 seconds, after which the file
+  # counted as unreadable.)
   tryCatch(
-    processx::run(rscript_path(), args = c("-e", script),
-                  error_on_status = FALSE, timeout = 60),
-    error = function(e) NULL)
+    .run_memory_guarded(function(script) {
+      eval(parse(text = script), envir = new.env())
+      TRUE
+    }, list(script = script), what = basename(path)),
+    error = function(e) if (inherits(e, "metacheck_out_of_memory")) stop(e))
 
   if (!file.exists(out_rds)) return(NULL)
+  res <- tryCatch(readRDS(out_rds), error = function(e) NULL)
+  if (is.null(res)) return(NULL)
+  # what was found, for data_check (#826)
+  info <- res$info
+  .file_facts_put(path, "r_object", .r_object_info(
+    list(tables = vector("list", info$n_tables %||% 0L), classes = info$classes %||% list()),
+    chosen = info$chosen, workspace = TRUE))
   # The table as a plain data frame (see .plain_table()): as.data.frame() in
   # the separate process keeps what another package attached to it
-  tryCatch(.plain_table(readRDS(out_rds)), error = function(e) NULL)
+  tryCatch(.plain_table(res$df), error = function(e) NULL)
 }
 
 # Path to the Rscript executable of the current R installation.

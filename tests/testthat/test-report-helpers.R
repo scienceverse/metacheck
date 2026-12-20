@@ -292,9 +292,17 @@ test_that("scroll_table emits standalone HTML without R chunks (D75)", {
   expect_identical(rt$a_b[3], "")
   expect_match(rt$issues[1], "<br>", fixed = TRUE)
 
-  # Legacy ```{r} scroll_table chunks still extract for backwards compatibility
-  legacy <- "\n```{r}\n#| echo: false\n\n# table data --------------------------------------\ntable <- structure(list(x = 'ok'), class = 'data.frame', row.names = 1L)\n\n# display table -----------------------------------\nmetacheck::report_table(table, \"auto\", 2, FALSE)\n```\n"
-  expect_equal(.report_extract_tables(legacy)[[1]]$x, "ok")
+  # an R chunk of the kind scroll_table() wrote before D75 is not run (#854):
+  # its code comes from a module's report text, which also quotes the
+  # paper's files
+  marker <- withr::local_tempfile()
+  legacy <- sprintf(paste0(
+    "\n```{r}\n#| echo: false\n\n# table data --------------------------------------\n",
+    "table <- {writeLines('ran', '%s'); structure(list(x = 'ok'), class = 'data.frame', row.names = 1L)}\n\n",
+    "# display table -----------------------------------\nmetacheck::report_table(table, \"auto\", 2, FALSE)\n```\n"),
+    gsub("\\", "/", marker, fixed = TRUE))
+  expect_length(.report_extract_tables(legacy), 0)
+  expect_false(file.exists(marker))
 })
 
 test_that("report_table", {
@@ -714,4 +722,157 @@ test_that(".report_fold_markdown escapes HTML in <summary> titles and checklist 
   row_md <- metacheck:::.checklist_row(row_chk)
   expect_true(grepl("<details><summary>a &lt; b &amp; &#96;c&#96;</summary>", row_md, fixed = TRUE))
   expect_false(grepl("callout-note", row_md, fixed = TRUE))
+})
+
+test_that(".report_table_limits keeps the text another cell of the row flags (#846)", {
+  opts <- c("metacheck.report_max_rows", "metacheck.report_max_cols",
+            "metacheck.report_max_cell_chars")
+  old <- options()[opts]
+  names(old) <- opts
+  on.exit(options(old), add = TRUE)
+  options(stats::setNames(vector("list", 3), opts))
+
+  # a sentence of 800 characters with its p-value at character 400
+  p <- "p = .049"
+  sentence <- paste0(strrep("a", 399), p, strrep("b", 800 - 399 - nchar(p)))
+  lim <- .report_table_limits(data.frame(Text = p, Sentence = sentence))
+  shown <- lim$table$Sentence
+  expect_match(shown, p, fixed = TRUE)
+  expect_true(startsWith(shown, "…"))
+  expect_true(endsWith(shown, "…"))
+  expect_equal(nchar(gsub("…", "", shown)), 300)
+  expect_equal(lim$table$Text, p)
+  expect_equal(lim$note, "*Cells longer than 300 characters are cut (…).*")
+
+  # near the end: the last 300 characters, cut only at the start
+  end <- paste0(strrep("a", 495), "p<.01")
+  lim <- .report_table_limits(data.frame(t = "p<.01", s = end))
+  expect_equal(lim$table$s, paste0("…", substr(end, 201, 500)))
+
+  # already within the first 300 characters: cut as before
+  early <- paste0("p = .03 ", strrep("c", 400))
+  lim <- .report_table_limits(data.frame(t = "p = .03", s = early))
+  expect_equal(lim$table$s, paste0(substr(early, 1, 300), "…"))
+
+  # a key of fewer than 3 characters, or one the cell does not hold, is not used
+  long <- paste0(strrep("d", 350), "xy", strrep("d", 50))
+  lim <- .report_table_limits(data.frame(t = c("xy", "zzz"), s = c(long, long)))
+  expect_equal(lim$table$s, rep(paste0(strrep("d", 300), "…"), 2))
+
+  # the order of the columns does not matter, and a factor column is used too
+  lim <- .report_table_limits(data.frame(Sentence = sentence, Text = factor(p)))
+  expect_match(lim$table$Sentence, p, fixed = TRUE)
+})
+
+test_that(".report_inert_code makes what knitr would run inert (#854)", {
+  zw <- "\u200b"
+  inert <- .report_inert_code
+  # inline code, also inside a fenced block
+  expect_equal(inert("a `r 1 + 1` b"), paste0("a `", zw, "r 1 + 1` b"))
+  expect_equal(inert("`r#x`"), paste0("`", zw, "r#x`"))
+  expect_equal(inert("`{r} 1 + 1`"), paste0("`", zw, "{r} 1 + 1`"))
+  expect_equal(inert("````\n`r intercept` = 1\n````"),
+               paste0("````\n`", zw, "r intercept` = 1\n````"))
+  # chunk headers of any engine, indented or quoted
+  for (h in c("```{r}", "``` {bash}", "> ```{python}", "````{r, echo=FALSE}", "  ```{r label}"))
+    expect_false(grepl(knitr::all_patterns$md$chunk.begin, inert(h), perl = TRUE))
+  # the reader sees the same characters
+  txt <- "x `r stop()` y\n```{r}\nstop()\n```\n``` {bash}\nls\n```"
+  expect_equal(gsub(zw, "", inert(txt), fixed = TRUE), txt)
+  # left as they are: tables, code blocks without braces, attributes, `r`
+  same <- c("```{=html}\n<table></table>\n```", "```r\nx <- 1\n```", "`code`{.class}",
+            "the letter `r`", "no code here")
+  for (x in same) expect_equal(inert(x), x)
+  expect_equal(inert(character(0)), character(0))
+
+  # knitr runs nothing of it
+  marker <- gsub("\\", "/", withr::local_tempfile(), fixed = TRUE)
+  code <- sprintf("writeLines('ran', '%s')", marker)
+  rmd <- paste0("Inline `r ", code, "` and\n\n````\n```{r}\n", code, "\n```\n````\n\n```{r}\n", code, "\n```\n")
+  out <- knitr::knit(text = inert(rmd), quiet = TRUE, envir = new.env())
+  expect_false(file.exists(marker))
+  expect_match(out, "writeLines", fixed = TRUE)
+})
+
+test_that(".report_inert_code makes Quarto's shortcodes inert for a page Quarto builds", {
+  inert <- function(x) .report_inert_code(x, quarto = TRUE)
+  expect_equal(inert("a {{< env HOME >}} b"), "a {{{< env HOME >}}} b")
+  expect_equal(inert("`{{< include /etc/passwd >}}.csv`"), "`{{{< include /etc/passwd >}}}.csv`")
+  # without spaces, and spread over lines
+  expect_equal(inert("{{<env X>}}"), "{{{<env X>}}}")
+  expect_equal(inert("{{< env\nX >}}"), "{{{< env\nX >}}}")
+  # the shortcodes of metacheck's own template stay; others of the same kind do not
+  own <- c("version {{< meta metacheck.version >}}  ", "Created: {{< meta metacheck.report-created >}}  ")
+  expect_equal(inert(own), own)
+  expect_equal(inert(paste(own[1], "{{< env X >}}")), paste(own[1], "{{{< env X >}}}"))
+  expect_equal(inert("{{< meta title >}}"), "{{{< meta title >}}}")
+  # text without a shortcode is not touched, nor is any text for other pages
+  same <- c("if (a > b) {x}}", "f(x) >}} y", "{{ mustache }}", "no code here")
+  expect_equal(inert(same), same)
+  expect_equal(.report_inert_code("a {{< env HOME >}} b"), "a {{< env HOME >}} b")
+  expect_equal(inert(character(0)), character(0))
+  # the page of a full report is made so, the others are not
+  paper <- test_paper()
+  paper$info$title <- "A title {{< env HOME >}}"
+  withr::with_options(list(metacheck.report_type = "full"),
+    expect_match(report_qmd(list(), paper), "{{{< env HOME >}}}", fixed = TRUE))
+  withr::with_options(list(metacheck.report_type = "simple"),
+    expect_match(report_qmd(list(), paper), "A title {{< env HOME >}}", fixed = TRUE))
+
+  # Quarto shows the text and puts in no value and no file
+  skip_on_cran()
+  skip_if_not_installed("quarto")
+  skip_if(is.null(tryCatch(quarto::quarto_path(), error = function(e) NULL)), "Quarto is not installed")
+  dir <- withr::local_tempdir()
+  writeLines("CONTENT_OF_THE_FILE", file.path(dir, "secret.txt"))
+  qmd <- c("---", "title: \"t\"", "subtitle: \"s {{< env MC_SHORTCODE_TEST >}}\"", "format: html", "---", "",
+           "Inline `{{< env MC_SHORTCODE_TEST >}}.csv` and plain {{< env\nMC_SHORTCODE_TEST >}}.", "",
+           "````", "{{< include secret.txt >}}", "{{<env MC_SHORTCODE_TEST>}}", "````", "",
+           "{{< meta title >}}")
+  writeLines(inert(paste(qmd, collapse = "\n")), file.path(dir, "page.qmd"), useBytes = TRUE)
+  withr::local_envvar(MC_SHORTCODE_TEST = "VALUE_OF_THE_VARIABLE")
+  quarto::quarto_render(file.path(dir, "page.qmd"), quiet = TRUE)
+  html <- paste(readLines(file.path(dir, "page.html"), warn = FALSE), collapse = "\n")
+  expect_false(grepl("VALUE_OF_THE_VARIABLE", html, fixed = TRUE))
+  expect_false(grepl("CONTENT_OF_THE_FILE", html, fixed = TRUE))
+  expect_match(html, "{{&lt; include secret.txt &gt;}}", fixed = TRUE)
+  # and without the change both are put in: the test tests what it should
+  writeLines(paste(qmd, collapse = "\n"), file.path(dir, "open.qmd"), useBytes = TRUE)
+  quarto::quarto_render(file.path(dir, "open.qmd"), quiet = TRUE)
+  open <- paste(readLines(file.path(dir, "open.html"), warn = FALSE), collapse = "\n")
+  expect_match(open, "VALUE_OF_THE_VARIABLE", fixed = TRUE)
+  expect_match(open, "CONTENT_OF_THE_FILE", fixed = TRUE)
+})
+
+test_that(".report_table_limits truncates HTML diff cells without breaking tags", {
+  opts <- c("metacheck.report_max_rows", "metacheck.report_max_cols",
+            "metacheck.report_max_cell_chars")
+  old <- options()[opts]
+  names(old) <- opts
+  on.exit(options(old), add = TRUE)
+  options(metacheck.report_max_cell_chars = 40L)
+
+  # raw length > 40 because of style attributes, but visible length <= 40: kept whole
+  short_vis <- '<b>title:</b> <del style="color:#c00">old</del> <ins style="color:#1a7f37">new</ins>'
+  lim1 <- .report_table_limits(data.frame(d = short_vis, stringsAsFactors = FALSE))
+  expect_equal(lim1$table$d, short_vis)
+  expect_null(lim1$note)
+
+  # visible length > 40: cut cleanly with closing </del> before end of cell
+  long_vis <- paste0('<b>title:</b> <del style="color:#c00">', strrep("word ", 20), '</del>')
+  lim2 <- .report_table_limits(data.frame(d = long_vis, stringsAsFactors = FALSE))
+  expect_match(lim2$table$d, "\u2026</del>$")
+  expect_false(grepl("<del[^>]*\u2026", lim2$table$d))
+  expect_match(lim2$note, "Cells longer than 40 characters are cut", fixed = TRUE)
+
+  # literal "<" and ">" comparisons are NOT treated as HTML tags
+  cmp_cell <- paste0("<b>t:</b> p < .05 and q > 2 <del>", strrep("a", 40), "</del>")
+  lim3 <- .report_table_limits(data.frame(d = cmp_cell, stringsAsFactors = FALSE))
+  expect_match(lim3$table$d, "\u2026</del>$")
+  expect_false(grepl("</<", lim3$table$d, fixed = TRUE))
+
+  # entity-only plain cells are not cut mid-entity
+  ent_cell <- paste0(strrep("x", 38), "&amp;&amp;more")
+  lim4 <- .report_table_limits(data.frame(d = ent_cell, stringsAsFactors = FALSE))
+  expect_equal(lim4$table$d, paste0(strrep("x", 38), "&amp;&amp;\u2026"))
 })

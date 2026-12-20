@@ -135,6 +135,11 @@
     }
     if (has(field(row, "labels_from"))) pv[["metacheck:labelsFrom"]] <- row$labels_from
     if (has(field(row, "score_of"))) pv[["metacheck:scoreOf"]] <- row$score_of
+    # a recoded copy of another column (a reversed item): which, and how
+    if (has(field(row, "copy_of"))) {
+      pv[["metacheck:copyOf"]] <- row$copy_of
+      if (has(field(row, "copy_how"))) pv[["metacheck:copyHow"]] <- row$copy_how
+    }
     if (length(vl)) {
       pv[["metacheck:valueLabels"]] <- vl_json
       pv[["metacheck:codeList"]] <- unname(lapply(seq_along(vl), function(k)
@@ -410,7 +415,8 @@
     purpose                   = if_found("research_questions"),
     dataCollectionMethodology = .FAIR_repo_ddi_array(get_f("study_design_overview")),
     populationOfConcern       = if_found("data_exclusion_criteria"),
-    targetSampleSize          = if_found("sample_size")))
+    # the answer as written; `sample_size` in a result made before #889
+    targetSampleSize          = if_found("sample_size_text") %||% if_found("sample_size")))
 }
 
 # The study's two life-cycle events metacheck cannot find out, as DDI

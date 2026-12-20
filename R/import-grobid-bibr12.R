@@ -67,17 +67,12 @@
   # floats, notes and references, in document (TEI) order ----
   floats <- .xml_all(xml, "//figure")
   is_tab <- xml2::xml_attr(floats, "type") %in% "table"
-  note_xpath <- paste0(
-    "//text//note[@place='foot' or @place='end' or @place='margin' or ",
-    "@type='footnote' or @type='endnote'] | ",
-    "//teiHeader//note[@place='foot' or @place='headnote' or @type='footnote']"
-  )
-  notes <- .xml_all(xml, note_xpath)
+  notes <- .xml_all(xml, "//note[@place='foot']")
   bibs <- .xml_all(xml, "//listBibl //biblStruct")
 
   # body: sentences as .grobid_to_bibr() makes them, without floats and notes
   body_xml <- xml2::read_xml(as.character(xml))
-  .xml_all(body_xml, paste0("//figure | ", note_xpath)) |>
+  .xml_all(body_xml, "//figure | //note[@place='foot']") |>
     xml2::xml_remove()
   body <- .tei_text(body_xml)
   sec <- dplyr::count(body, section_id, header, section_type)
@@ -134,8 +129,7 @@
   add_head <- !is.na(caption) & nzchar(float_head) & !labelled
   caption[add_head] <- paste(float_head[add_head], caption[add_head])
   has_caption <- !is.na(caption)
-  caption[has_caption] <- .repair_links(caption[has_caption])
-  note_text <- .repair_links(squish(xml2::xml_text(notes)))
+  note_text <- squish(xml2::xml_text(notes))
 
   # the text table, and the TEI markup of each row to find <ref>s in
   n_body <- nrow(body)

@@ -14,13 +14,13 @@
 #'
 #' It is possible the original study was cited for other reasons than the empirical claim tested, or that the replication/reproduction in the FLoRA database is for only one of the studies in the paper, and not the study the authors discuss.
 #'
-#' The database can be manually updated with the `FLoRA_update()` function. For more information, see <https://forrt.org/replication-hub/flora/>.
+#' metacheck looks for a newer FLoRA once a day (see `FLoRA()`), and `FLoRA_update()` looks at once. For more information, see <https://forrt.org/replication-hub/flora/>.
 #'
 #' @keywords reference
 #'
 #' @author Daniel Lakens (\email{D.Lakens@tue.nl})
 #' @author Lisa DeBruine (\email{lisa.debruine@glasgow.ac.uk})
-#' @author Lukas Wallrich (\email{lukas.wallrich@gmail.com})
+#' @author Lukas Wallrich (\email{l.wallrich@bbk.ac.uk})
 #'
 #'
 #' @import dplyr
@@ -28,11 +28,14 @@
 #' @param paper a paper object or paperlist object
 #' @param show_outcomes logical. If TRUE, include the replication or
 #'   reproduction outcome in the report table. Default is FALSE.
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-ref_replication <- function(paper, show_outcomes = FALSE) {
+ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
   # create table ----
   refs <- ref_table(paper)
+  # the number of references, with and without a DOI
+  n_refs <- nrow(unique(refs[, c("paper_id", "bib_id")]))
   bib <- dplyr::filter(refs, !is.na(doi), doi != "")
 
   # If there are no rows, return immediately
@@ -194,8 +197,8 @@ ref_replication <- function(paper, show_outcomes = FALSE) {
       "No citations to articles in the FLoRA database were found."
     }
     report <- sprintf(
-      "We checked %d reference%s with DOIs. %s%s",   # "1 references" (U82)
-      sum(!is.na(bib$doi)), plural(sum(!is.na(bib$doi))), summary_text, later_text
+      "%s %s%s",
+      .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text, later_text
     )
   } else {
     ## summary_text ----
@@ -238,8 +241,8 @@ ref_replication <- function(paper, show_outcomes = FALSE) {
     }
 
     report_text <- sprintf(
-      "We checked %d reference%s with DOIs. %s%s\n\nCheck if you are aware of the %s, and cite them where appropriate.",
-      n_doi, plural(n_doi), summary_text, later_text, study_type_text
+      "%s %s%s\n\nCheck if you are aware of the %s, and cite them where appropriate.",
+      .ref_checked_text(n_doi, n_refs), summary_text, later_text, study_type_text
     )
 
     ## report_table ----

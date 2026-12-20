@@ -1715,7 +1715,7 @@ r3d100013649	WOVOdat	https://www.wovodat.org/	wovodat.org		WOVOdat|Database of V
 r3d100010177	World Radiation Data Centre	http://wrdc.mgo.rssi.ru/wrdc_en.htm	wrdc.mgo.rssi.ru		World Radiation Data Centre|WRDC	open|restricted	other
 r3d100014240	WueData	https://wuedata.uni-wuerzburg.de	wuedata.uni-wuerzburg.de		WueData|Forschungsdatenrepositorium der JMU	embargoed|open	institutional
 r3d100011924	WorldWide Antimalarial Resistance Network	http://www.wwarn.org/	wwarn.org		WorldWide Antimalarial Resistance Network|WWARN	closed|open|restricted	disciplinary
-r3d100011104	Worldwide Protein Data Bank	https://www.wwpdb.org/	wwpdb.org		Worldwide Protein Data Bank|wwPDB	embargoed|open	disciplinary|other
+r3d100011104	Worldwide Protein Data Bank	https://www.wwpdb.org/	wwpdb.org		Worldwide Protein Data Bank|wwPDB|Protein Data Bank|PDB	embargoed|open	disciplinary|other
 r3d100011489	Experimental Nuclear Reaction Data	https://www-nds.iaea.org/exfor/exfor.htm	www-nds.iaea.org	/exfor	Experimental Nuclear Reaction Data|EXFOR	open	disciplinary
 r3d100012043	Statistics Canada Data Tables	https://www150.statcan.gc.ca/n1/en/type/data	www150.statcan.gc.ca	/n1/en/type/data	Statistics Canada Data Tables|Statcan Data Tables|CANSIM|Canadian Socio-economic Information Management System	open	institutional
 r3d100010907	B.C. Conservation Data Centre	https://www2.gov.bc.ca/gov/content/environment/plants-animals-ecosystems/conservation-data-centre	www2.gov.bc.ca	/gov/content/environment/plants-animals-ecosystems/conservation-data-centre	B.C. Conservation Data Centre	open	disciplinary|other

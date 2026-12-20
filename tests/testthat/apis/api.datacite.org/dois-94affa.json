@@ -1,0 +1,285 @@
+{
+    "data": [
+        {
+            "id": "10.17590/asr.0000274",
+            "type": "dois",
+            "attributes": {
+                "doi": "10.17590/asr.0000274",
+                "identifiers": [
+
+                ],
+                "creators": [
+                    {
+                        "givenName": "Matthias",
+                        "familyName": "Tenbusch",
+                        "name": "Federal Institute for Risk Assessment",
+                        "affiliation": [
+
+                        ],
+                        "nameIdentifiers": [
+
+                        ]
+                    }
+                ],
+                "titles": [
+                    {
+                        "lang": "en-EN",
+                        "title": "RSV-Protect"
+                    }
+                ],
+                "publisher": "Animal Study Registry",
+                "container": {
+
+                },
+                "publicationYear": 2021,
+                "subjects": [
+                    {
+                        "subject": "Vaccination, virus, respiratory syncytial virus, influenza, mucosal immunity"
+                    }
+                ],
+                "contributors": [
+                    {
+                        "name": "Institute of Virology- University Hospital Erlangen",
+                        "contributorType": "Distributor",
+                        "affiliation": [
+
+                        ],
+                        "nameIdentifiers": [
+
+                        ]
+                    }
+                ],
+                "dates": [
+                    {
+                        "date": "2021-11-05",
+                        "dateType": "Created"
+                    },
+                    {
+                        "date": "2026-12-15",
+                        "dateType": "Updated"
+                    }
+                ],
+                "language": "en",
+                "types": {
+                    "schemaOrg": "ScholarlyArticle",
+                    "resourceTypeGeneral": "Text",
+                    "citeproc": "article-journal",
+                    "bibtex": "article",
+                    "ris": "RPRT",
+                    "resourceType": "StudyRegistration"
+                },
+                "relatedIdentifiers": [
+
+                ],
+                "relatedItems": [
+
+                ],
+                "sizes": [
+                    "179,186 bytes"
+                ],
+                "formats": [
+                    "application/pdf"
+                ],
+                "version": "2",
+                "rightsList": [
+                    {
+                        "rightsUri": "http://www.bfr.bund.de/de/datenschutzerklaerung-107546.html",
+                        "rights": "All rights reserved."
+                    }
+                ],
+                "descriptions": [
+                    {
+                        "descriptionType": "Abstract",
+                        "description": "Respiratory syncytial virus (RSV) causes severe respiratory tract infections in infants and elderly. Without antiviral therapies there is an urgent need for a RSV vaccine. Based on an exploratory study in non-human primates (NHP) and the importance of tissue-resident memory T cells for rapid mucosal immune responses the project aims to confirm the striking efficacy of a systemic prime - oropharyngeal booster immunization regimen against RSV. To further corroborate this novel vaccine approach the efficacy against a second viral pathogen, the influenza A virus (IAV), will also be determined. Using a three-arm parallel-group design two experimental groups of NHPs will be immunized by intramuscular injection of DNA vaccines and oropharyngeal spray application of adenoviral vector vaccines both encoding either the F protein of RSV or the HA and NP proteins of IAV. Both groups will be challenged by RSV and after an extended resting period with heterosubtypic IAV. A third comparator group previously infected with RSV and immunized by a licensed influenza vaccine will be challenged in parallel to demonstrate superiority of our novel vaccine regimen. Primary read-out is the viral load in bronchoalveolar lavage samples. The statistical evaluation is performed as a nonparametric analysis of distributional differences between two groups at a time employing a gatekeeping procedure with a hierarchically ordered set of null hypotheses to avoid multiplicity problems of statistical testing. The results obtained should justify the clinical development of the novel immunization regimen."
+                    },
+                    {
+                        "descriptionType": "Other",
+                        "description": "THE NUMBER OF EXPERIMENTAL GROUPS AND DESIGNThe primary experimental group (RSV group) will be immunized against RSV-F, the second group (IAV group) against HA and NP of IAV. A third comparator group will be immunized by intranasal RSV infection and intramuscular injection of the quadrivalent influenza virus vaccine (QIV). All three groups will first be challenged by RSV and after a time interval of 32 weeks with heterologous IAV.To prime systemic immune responses, monkeys will receive a single intramuscular DNA immunization (week 0) delivered by the TriGrid Delivery system of ICHOR Medical Systems.This electroporation device allows improved intracellular delivery of nucleic acid, has already been shown to induce cellular and humoral immune responses in our previous non-human primate studies and in a number of clinical trials, and was considered to be acceptable for a prophylactic vaccine. To raise TRM cells specific for the vaccine antigens, animals will receive two adenoviral vector booster immunizations (week 8 and 28) by oropharyngeal spray delivery. Using this atraumatic delivery route, we have seen direct delivery of vector encoded antigens to the inductive site of the mucosa-associated lymphatic tissue of the tonsils and induction of long-lasting T cell responses in BAL samples.The DNA and the adenoviral vector vaccines encode RSV-F or HA and NP of IAV as in our previous experiments in mice and non-human primates. To allow better comparison with our previous results, the RSV-F antigen encoded by the DNA and adenoviral vector vaccine will not be modified although this implies that most of the F antigen expressed in the vaccinees will be in a post-fusion state. This is also consistent with our hypothesis, that TRM cells are the major mediators of protection. The dose of the DNA (1mg) and adenoviral vector vaccines (1x1011 particles) will be identical to our previous study. One difference to the exploratory study is the omission of a DNA booster immunization after the two oropharyngeal booster immunizations in order to simplify the immunization regimen for clinical use.The comparator group will be immunized intramuscularly with QIV on week 24 and 28 according to the recommendations for children between 6 and 36 months of age . In addition, monkeys will be intranasally infected by instilling 105 PFU of RSV on week 8 to induce immunity to RSV by “natural” infection.The same approach will be used for challenge of all monkeys with RSV on week 40. The IAV challenge will be performed by the intratracheal, tonsillar and conjuctival route at week 72.5.2 CONTROL(S) / COMPARATOR(S)The IAV group, which is immunized against the HA/NP of IAV but not against RSV, will serve as a “RSV-naïve” control group to demonstrate the efficacy of our RSV vaccine. Vice versa, the RSV group will serve as “IAV-naïve” control group for the IAV challenge. Additionally, we would like to demonstrate superiority to natural immunity in case of RSV and to current licensed vaccines in case of IAV. Therefore, a comparator group will be immunized twice by a licensed quadrivalent inactivated influenza vaccine (QIV) and then be infected with RSV in order to model the immunity induced by natural RSV infection. This group will be compared in regard to efficacy with our newly established systemic prime oropharyngeal boost immunization regimen."
+                    },
+                    {
+                        "descriptionType": "Other",
+                        "description": "Relevance for answering the clinical question: By the age of 2 years, nearly every child has experienced an RSV infection. RSV infection is the most frequent cause of acute lower respiratory tract infections in infants. Approximately 10% of these cases are hospitalized in high-income countries and lead to &gt;100.000 child deaths a year globally. RSV infection does not provide long-lasting protection and re-infections occur throughout life. In the elderly, re-infection with RSV has been reported to be as severe with respect to the rate of hospitalization, the need for intensive care, and mortality as seasonal influenza. The only prophylaxis available is the neutralizing monoclonal antibody (Pavalizumab) restricted to high-risk neonates. Therefore, an RSV vaccine that can prevent severe RSV disease in infants and/or elderly remains an urgent unmet need. Currently, major efforts are directed towards maternal RSV vaccine development that aim to provide passive antibody based protection for infants during the first months of life. Our vaccine approach aims to harness the mucosal cellular and humoral immune response against RSV targeting infants older than 6 months and the elderly.There is also an urgent need for better IAV vaccines, since the efficacy of existing vaccines is only in the range of 30 to 70% and limited to the first half year after immunization varying with seasons and vaccine strains. A second major obstacle of the current vaccination is the absence of cross-protection against drift variants or pandemic strains with an antigenic shift.Novelty: All licensed vaccines and most experimental vaccine approaches were developed and optimized based on the induction of systemic immune responses. However, given the rapid spread and the short incubation period of acute viral respiratory tract infections systemic immune responses may simply be too late. This is also supported by the observation that neuraminidase inhibitors only ameliorate influenza symptoms if therapy is initiated within the first two days after disease onset. We therefore propose to develop a vaccine regimen that induces mucosal immune responses in the upper airways. After virus exposure to the upper airway, this should allow an immediate response reducing the speed of viral spread and accelerating establishment of antiviral effector mechanisms in the lower respiratory tract."
+                    }
+                ],
+                "geoLocations": [
+
+                ],
+                "fundingReferences": [
+
+                ],
+                "url": "https://www.animalstudyregistry.org/10.17590/asr.0000274",
+                "contentUrl": null,
+                "metadataVersion": 1,
+                "schemaVersion": "http://datacite.org/schema/kernel-4",
+                "source": "mds",
+                "isActive": true,
+                "state": "findable",
+                "reason": null,
+                "viewCount": 0,
+                "downloadCount": 0,
+                "referenceCount": 0,
+                "citationCount": 0,
+                "partCount": 0,
+                "partOfCount": 0,
+                "versionCount": 0,
+                "versionOfCount": 0,
+                "created": "2021-12-29T06:00:02Z",
+                "registered": "2021-12-29T06:00:02Z",
+                "published": null,
+                "updated": "2026-12-15T06:00:13Z"
+            },
+            "relationships": {
+                "client": {
+                    "data": {
+                        "id": "zbmed.bfr",
+                        "type": "clients"
+                    }
+                }
+            }
+        },
+        {
+            "id": "10.17590/asr.0000300",
+            "type": "dois",
+            "attributes": {
+                "doi": "10.17590/asr.0000300",
+                "identifiers": [
+
+                ],
+                "creators": [
+                    {
+                        "givenName": "Saad El-Din",
+                        "familyName": "El-Gendy",
+                        "name": "El-Gendy, Saad El-Din",
+                        "affiliation": [
+
+                        ],
+                        "nameIdentifiers": [
+
+                        ]
+                    }
+                ],
+                "titles": [
+                    {
+                        "lang": "en-EN",
+                        "title": "HISTOLOGICAL EVALUATION OF REVASCULARIZATION IN NECROTIC MATURE PERMANENT TEETH USING COMBINED BLOOD CLOT AND PLATELET RICH FIBRIN SCAFFOLDS IN DOGS (EXPERIMENTAL STUDY)"
+                    }
+                ],
+                "publisher": "Animal Study Registry",
+                "container": {
+
+                },
+                "publicationYear": 2022,
+                "subjects": [
+                    {
+                        "subject": "PRF, Blood clot, Mature teeth regeneration, Cell homing, Autologous platelet concentrate, Animal study"
+                    }
+                ],
+                "contributors": [
+                    {
+                        "nameType": "Personal",
+                        "affiliation": [
+
+                        ],
+                        "givenName": "Alexandria University",
+                        "familyName": "Faculty Of Dentistry",
+                        "name": "Faculty Of Dentistry, Alexandria University",
+                        "nameIdentifiers": [
+
+                        ],
+                        "contributorType": "Distributor"
+                    }
+                ],
+                "dates": [
+                    {
+                        "date": "2022-11-26",
+                        "dateType": "Created"
+                    },
+                    {
+                        "date": "2022-12-12",
+                        "dateType": "Updated"
+                    },
+                    {
+                        "date": "2022",
+                        "dateType": "Issued"
+                    }
+                ],
+                "language": "en",
+                "types": {
+                    "schemaOrg": "Report",
+                    "resourceTypeGeneral": "Text",
+                    "citeproc": "report",
+                    "bibtex": "techreport",
+                    "ris": "RPRT",
+                    "resourceType": "REPORT"
+                },
+                "relatedIdentifiers": [
+
+                ],
+                "relatedItems": [
+
+                ],
+                "sizes": [
+                    "63,264 bytes"
+                ],
+                "formats": [
+                    "application/pdf"
+                ],
+                "version": "1",
+                "rightsList": [
+                    {
+                        "rightsUri": "http://www.bfr.bund.de/de/datenschutzerklaerung-107546.html",
+                        "rights": "All rights reserved."
+                    }
+                ],
+                "descriptions": [
+                    {
+                        "descriptionType": "Abstract",
+                        "description": "Background: Concept of endodontic regeneration is now extending to treat mature teeth to obtain regenerated tissue that will offer defensive properties against infection and decrease risk of fractures and loss of teeth.Objective of the study: The aim of this study is to compare and evaluate histologically the regenerated tissue following regenerative endodontic procedures in necrotic mature permanent teeth, with apical periodontitis, in dogs using three different scaffold materials: induced blood clot alone, Induced blood clot combined with autologous platelet rich fibrin scaffold and autologous platelet rich fibrin scaffold alone.Materials and Methods: Thirty-six mature permanent incisors from 4 male mongrel dogs will be used in this study. Pulpal necrosis and apical periodontitis will be experimentally induced by removing the pulpal tissue and leaving the access opened for three weeks. Regenerative endodontic procedures (REPs) will be carried out in two visits. In Group I, (n=12), REPs will be done using blood clot as a scaffold alone. In Group II, (n=12), REPs will be done using PRF and Blood clot together as a scaffold. In Group III (n=12), REPs will be done using PRF as a scaffold alone. Three months later, Dogs will be sacrificed and bone blocks containing incisors will be processed and stained with Hematoxylin &amp; Eosin for general histological examination, Masson’s trichrome stain for detection of collagen fibres, and Gram stain for detection of any residual bacteria. The intracanal and periapical tissues will be analyzed and scored according to histological parameters including presence or absence of vital tissues inside the pulp space, intracanal mineralization, vascularity, residual bacteria, bone resorptions, apical cementum resorptions and inflammatory infiltrate. Results: The obtained histological results will be evaluated, tabulated and statistically analyzed."
+                    }
+                ],
+                "geoLocations": [
+
+                ],
+                "fundingReferences": [
+
+                ],
+                "url": "https://www.animalstudyregistry.org/10.17590/asr.0000300",
+                "contentUrl": null,
+                "metadataVersion": 0,
+                "schemaVersion": "http://datacite.org/schema/kernel-4",
+                "source": "mds",
+                "isActive": true,
+                "state": "findable",
+                "reason": null,
+                "viewCount": 0,
+                "downloadCount": 0,
+                "referenceCount": 0,
+                "citationCount": 0,
+                "partCount": 0,
+                "partOfCount": 0,
+                "versionCount": 0,
+                "versionOfCount": 0,
+                "created": "2022-12-12T06:00:05Z",
+                "registered": "2022-12-12T06:00:06Z",
+                "published": null,
+                "updated": "2022-12-12T06:00:06Z"
+            },
+            "relationships": {
+                "client": {
+                    "data": {
+                        "id": "zbmed.bfr",
+                        "type": "clients"
+                    }
+                }
+            }
+        }
+    ],
+    "meta": {
+        "total": 2,
+        "totalPages": 1,
+        "page": 1
+    },
+    "links": {
+        "self": "https://api.datacite.org/dois?query=doi%3A%2210.17590%2Fasr.0000274%22%20OR%20doi%3A%2210.17590%2Fasr.0000300%22%20OR%20doi%3A%2210.17590%2Fasr.0000123%22&page%5Bsize%5D=3"
+    }
+}

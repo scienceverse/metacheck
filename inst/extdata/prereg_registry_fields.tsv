@@ -1,0 +1,346 @@
+registry	format	path	label	field	type	notes
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.nctId	NCT Number	id	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.briefTitle	Brief Title	title	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.officialTitle	Official Title	official_title	character	required for studies starting from 18 January 2017
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.acronym	Acronym	acronym	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.identificationModule.secondaryIdInfos[].id	Secondary IDs	secondary_ids	character	other numbers of the study, such as its EudraCT, CTIS or ISRCTN number
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.sponsorCollaboratorsModule.leadSponsor.name	Sponsor	sponsor	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.overallStatus	Overall Recruitment Status	status	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.studyFirstSubmitDate	Study First Submitted Date	date_registered	character	the date the registration was first submitted
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.studyFirstPostDateStruct.date	First Posted	date_first_posted	character	the date the registration was first public, after ClinicalTrials.gov's review
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.startDateStruct.date	Study Start Date	date_start	character	the date the first participant was enrolled; often a month only (2019-02)
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.startDateStruct.type	Study Start Date type	date_start_type	character	ACTUAL, or ESTIMATED for a study that had not started when the record was last updated
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.primaryCompletionDateStruct.date	Primary Completion Date	date_primary_completion	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.completionDateStruct.date	Study Completion Date	date_completion	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.statusModule.lastUpdateSubmitDate	Last Update Submitted Date	date_last_update	character	a record changed after the study started may differ from what was registered
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.descriptionModule.briefSummary	Brief Summary	description	character	asked to include a brief statement of the study's hypothesis
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.descriptionModule.detailedDescription	Detailed Description	description_detailed	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)		(no item)	research_questions	character	ClinicalTrials.gov has no item for the hypothesis; the brief summary may state it
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.conditionsModule.conditions[]	Conditions	conditions	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.conditionsModule.keywords[]	Keywords	keywords	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.studyType	Study Type	study_type	character	INTERVENTIONAL, OBSERVATIONAL or EXPANDED_ACCESS
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.phases[]	Study Phase	phases	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.primaryPurpose	Primary Purpose	primary_purpose	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.allocation	Allocation	randomization	character	RANDOMIZED, NON_RANDOMIZED or NA
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.interventionModel	Interventional Study Model	design_model	character	PARALLEL, CROSSOVER, FACTORIAL, ...
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.observationalModel	Observational Study Model	design_model_observational	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.maskingInfo.masking	Masking	blinding	character	NONE, SINGLE, DOUBLE, TRIPLE or QUADRUPLE
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.designInfo.maskingInfo.whoMasked[]	Masking roles	blinding_who	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.enrollmentInfo.count	Enrollment	sample_size	integer	the planned number while sample_size_type is ESTIMATED, the number enrolled once it is ACTUAL
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.designModule.enrollmentInfo.type	Enrollment type	sample_size_type	character	ESTIMATED (earlier: Anticipated) or ACTUAL
+ctgov	ClinicalTrials.gov API v2 (2024-)		(no item)	sample_size_rationale	character	no item; may be in the protocol or statistical analysis plan
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.armsInterventionsModule.armGroups[].label	Arm Title	arms	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.armsInterventionsModule.interventions[].name	Intervention Name	interventions	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.armsInterventionsModule.interventions[].type	Intervention Type	intervention_types	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.primaryOutcomes[].measure	Primary Outcome Measure: Title	primary_outcomes	character	one line per outcome
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.primaryOutcomes[].timeFrame	Primary Outcome Measure: Time Frame	primary_outcomes_time_frame	character	one line per outcome; a time frame left empty gives no line
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.primaryOutcomes[].description	Primary Outcome Measure: Description	primary_outcomes_description	character	one line per outcome; a description left empty gives no line
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.secondaryOutcomes[].measure	Secondary Outcome Measure: Title	secondary_outcomes	character	one line per outcome
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.secondaryOutcomes[].timeFrame	Secondary Outcome Measure: Time Frame	secondary_outcomes_time_frame	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.outcomesModule.otherOutcomes[].measure	Other Pre-specified Outcome Measures	other_outcomes	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.eligibilityCriteria	Eligibility Criteria	eligibility_criteria	character	the inclusion and exclusion criteria for participants (not for data)
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.sex	Sex	eligibility_sex	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.minimumAge	Minimum Age	eligibility_minimum_age	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.maximumAge	Maximum Age	eligibility_maximum_age	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.eligibilityModule.healthyVolunteers	Accepts Healthy Volunteers	eligibility_healthy_volunteers	logical	
+ctgov	ClinicalTrials.gov API v2 (2024-)		(no item)	statistical_tests	character	no item; the analysis plan is in the protocol or statistical analysis plan, when uploaded (documents)
+ctgov	ClinicalTrials.gov API v2 (2024-)	documentSection.largeDocumentModule.largeDocs[].label	Document Upload	documents	character	uploaded protocol, statistical analysis plan or consent form
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.ipdSharingStatementModule.ipdSharing	Plan to Share IPD	data_sharing	character	YES, NO or UNDECIDED
+ctgov	ClinicalTrials.gov API v2 (2024-)	protocolSection.ipdSharingStatementModule.description	IPD Sharing Plan Description	data_sharing_description	character	
+ctgov	ClinicalTrials.gov API v2 (2024-)		Human Subjects Review	ethics_approval	character	entered in the registration, but not made public
+ctgov	ClinicalTrials.gov API v2 (2024-)	hasResults	(results posted)	has_results	logical	
+prospero	PROSPERO record (2025-)	TemplateTitle	Review title	title	character	
+prospero	PROSPERO record (2025-)	record.TemplateVariantCaption	Review type	study_type	character	systematic review of interventions, of diagnostic accuracy, ...
+prospero	PROSPERO record (2025-)	TemplateReviewQuestion	Review objectives	research_questions	character	
+prospero	PROSPERO record (2025-)	TemplateKeywords	Keywords	keywords	character	
+prospero	PROSPERO record (2025-)	TemplateSearches	Searches	searches	character	the sources searched and the dates
+prospero	PROSPERO record (2025-)	TemplateStudyDesign	Study design	eligibility_study_designs	character	the designs of the studies included
+prospero	PROSPERO record (2025-)	TemplateCondition	Condition or domain being studied	conditions	character	
+prospero	PROSPERO record (2025-)	TemplatePopulation	Population	eligibility_population	character	
+prospero	PROSPERO record (2025-)	TemplateIntervention	Intervention(s) or exposure(s)	interventions	character	
+prospero	PROSPERO record (2025-)	TemplateComparator	Comparator(s) or control(s)	comparators	character	
+prospero	PROSPERO record (2025-)	TemplateContext	Context	eligibility_context	character	
+prospero	PROSPERO record (2025-)	TemplateOutcomesMain	Main outcomes	primary_outcomes	character	
+prospero	PROSPERO record (2025-)	TemplateOutcomesAdditional	Additional outcomes	secondary_outcomes	character	
+prospero	PROSPERO record (2025-)	TemplateDataExtractionLegacy	Data extraction (selection and coding)	data_extraction	character	
+prospero	PROSPERO record (2025-)	TemplateRiskOfBiasLegacy	Risk of bias (quality) assessment	risk_of_bias	character	
+prospero	PROSPERO record (2025-)	TemplateDataSynthesisLegacy	Strategy for data synthesis	statistical_tests	character	the planned synthesis (meta-analysis model, heterogeneity, ...)
+prospero	PROSPERO record (2025-)	TemplateSubgroups	Analysis of subgroups or subsets	subgroup_analyses	character	
+prospero	PROSPERO record (2025-)	TemplateFunding	Funding source	funding	character	
+prospero	PROSPERO record (2025-)	TemplateConflict	Review conflict of interest	conflicts_of_interest	character	
+prospero	PROSPERO record (2025-)	TemplateCountry	Country	country	character	
+prospero	PROSPERO record (2025-)	TemplateReviewTimeline	Review timeline	review_timeline	character	"Start date: 02 May 2016. End date: 31 August 2018"; read into date_start and date_end
+prospero	PROSPERO record (2025-)	TemplateFirstSubmitted	Date of first submission to PROSPERO	date_registered	character	read as a date (2018-02-12); in some older records it is later than the date of registration, which is then taken
+prospero	PROSPERO record (2025-)	TemplateFirstPublished	Date of registration in PROSPERO	date_first_posted	character	read as a date (2018-02-14)
+prospero	PROSPERO record (2025-)	TemplateReviewStage	Stage of the review at this submission	review_stage	character	which stages had started or were completed when the version was submitted
+prospero	PROSPERO record (2025-)	TemplateReviewPublication	Publication of review results	review_publication	character	
+prospero	PROSPERO record (2025-)	TemplateRevisionNote	Revision note	revision_note	character	why the record was changed
+prospero	PROSPERO record (2025-)	TemplateOtherRegDetails	Other registration details	other_registration	character	
+prospero	PROSPERO record (2025-)	TemplateMeSH	Medical Subject Headings	mesh	character	
+prospero	PROSPERO record (2025-)	TemplateReviewTeam	Review team members	review_team	character	one line per member, with affiliation
+prospero	PROSPERO record (2025-)	TemplateNamedContact	Named contact	contact	character	name, affiliation and e-mail address of the review's contact
+prospero	PROSPERO record (2025-)		(no item)	sample_size	character	no item; the number of studies is not planned
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/scientificTitle	Scientific title	title	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/title	Public title	public_title	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/acronym	Acronym	acronym	character	
+isrctn	ISRCTN API, default format (2022-)	trial/externalRefs/eudraCTNumber | trial/externalRefs/clinicalTrialsGovNumber | trial/externalRefs/irasNumber | trial/externalRefs/protocolSerialNumber	Secondary identifying numbers	secondary_ids	character	
+isrctn	ISRCTN API, default format (2022-)	sponsor/organisation	Sponsor	sponsor	character	
+isrctn	ISRCTN API, default format (2022-)	funder/name	Funder	funding	character	
+isrctn	ISRCTN API, default format (2022-)	trial/isrctn/@dateAssigned	Date assigned	date_registered	character	the date the ISRCTN was assigned
+isrctn	ISRCTN API, default format (2022-)	trial/participants/recruitmentStart	Recruitment start date (Date of first enrolment)	date_start	character	ISRCTN's start of the study for its "prospectively registered" label; the record has no other start date
+isrctn	ISRCTN API, default format (2022-)	trial/participants/recruitmentEnd	Recruitment end date	date_recruitment_end	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/overallEndDate	Overall study end date	date_completion	character	
+isrctn	ISRCTN API, default format (2022-)	trial/@lastUpdated	(last edited)	date_last_update	character	
+isrctn	ISRCTN API, default format (2022-)	trial/@version	(edit counter)	record_version	character	rises with every edit; earlier versions are not kept apart
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/plainEnglishSummary	Plain English summary	description	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/studyHypothesis	Study hypothesis / Study objectives	research_questions	character	current text; the registered text is in research_questions_registered
+isrctn	ISRCTN API, default format (2022-)	trial/conditions/condition/description	Condition	conditions	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/primaryStudyDesign	Primary study design	study_type	character	Interventional or Observational
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/studyDesign	Study design	study_design_overview	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/interventionalTrialDesign/allocation | trial/trialDesign/secondaryStudyDesign	Allocation / Secondary study design	randomization	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDesign/interventionalTrialDesign/masking	Masking	blinding	character	from the November 2025 form
+isrctn	ISRCTN API, default format (2022-)	trial/interventions/intervention/description	Intervention	interventions	character	
+isrctn	ISRCTN API, default format (2022-)	trial/interventions/intervention/interventionType	Intervention type	intervention_types	character	
+isrctn	ISRCTN API, default format (2022-)	trial/interventions/intervention/phase	Phase	phases	character	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/primaryOutcome | trial/trialDescription/primaryOutcomes/outcomeMeasure/variable	Primary outcome measure	primary_outcomes	character	current text; the registered text is in primary_outcomes_registered
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/primaryOutcomes/outcomeMeasure/timepoints	Primary outcome: timepoint(s)	primary_outcomes_time_frame	character	from the November 2025 form
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/secondaryOutcome | trial/trialDescription/secondaryOutcomes/outcomeMeasure/variable	Secondary outcome measures	secondary_outcomes	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/inclusion	Participant inclusion criteria	eligibility_inclusion	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/exclusion	Participant exclusion criteria	eligibility_exclusion	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/gender	Sex	eligibility_sex	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/ageRange	Age group	eligibility_age	character	
+isrctn	ISRCTN API, default format (2022-)	trial/participants/targetEnrolment	Target number of participants	sample_size	integer	the planned number
+isrctn	ISRCTN API, default format (2022-)	trial/participants/totalFinalEnrolment	Total final enrolment	sample_size_actual	integer	
+isrctn	ISRCTN API, default format (2022-)	trial/trialDescription/ethicsApproval | trial/trialDescription/ethicsCommittees/ethicsCommittee/committeeName	Ethics approval	ethics_approval	character	free text before 2022-23, the committees after
+isrctn	ISRCTN API, default format (2022-)	trial/miscellaneous/ipdSharingPlan	IPD sharing plan	data_sharing	character	
+isrctn	ISRCTN API, default format (2022-)	trial/results/ipdSharingStatement	IPD sharing statement	data_sharing_description	character	
+isrctn	ISRCTN API, default format (2022-)	trial/attachedFiles/attachedFile/name	Attached files	documents	character	such as the protocol
+isrctn	ISRCTN API, default format (2022-)	contact	Contact	contact	character	name, role and e-mail address of each public contact
+isrctn	ISRCTN API, default format (2022-)		(no item)	statistical_tests	character	no item; may be in an attached protocol
+drks	DRKS trial page (2023-)	//dt[normalize-space()='DRKS-ID:']/following-sibling::dd[1]	DRKS-ID	id	character	
+drks	DRKS trial page (2023-)	//h2[contains(@class, 'title-bold')]	Title	title	character	
+drks	DRKS trial page (2023-)	//*[self::h3 or self::h4][normalize-space()='Acronym/abbreviation of the study']/following::p[1]	Acronym/abbreviation of the study	acronym	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Date of registration in DRKS:']/following-sibling::dd[1]	Date of registration in DRKS	date_registered	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Last update in DRKS:']/following-sibling::dd[1]	Last update in DRKS	date_last_update	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Registration type:']/following-sibling::dd[1]	Registration type	registration_type	character	DRKS's own label: Prospective or Retrospective
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Actual study start date:']/following-sibling::dd[1]	Actual study start date	date_start	character	the planned start date when there is no actual one
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Planned study start date:']/following-sibling::dd[1]	Planned study start date	date_start_planned	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Actual Study Completion Date:']/following-sibling::dd[1]	Actual Study Completion Date	date_completion	character	
+drks	DRKS trial page (2023-)	(//dt[normalize-space()='Recruitment Status:']/following-sibling::dd[1])[1]	Recruitment Status	status	character	
+drks	DRKS trial page (2023-)	//*[self::h3 or self::h4][normalize-space()='Brief summary in lay language']/following::p[1]	Brief summary in lay language	description	character	
+drks	DRKS trial page (2023-)	//*[self::h3 or self::h4][normalize-space()='Brief summary in scientific language']/following::p[1]	Brief summary in scientific language	description_scientific	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Free text:' or starts-with(normalize-space(), 'ICD-10')]/following-sibling::dd[1]	Health condition or problem studied (free text, ICD-10)	conditions	character	
+drks	DRKS trial page (2023-)	//dt[starts-with(normalize-space(), 'Arm ')]/following-sibling::dd[1]	Interventions, Observational Groups (Arm 1, Arm 2, ...)	interventions	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Primary outcome:']/following-sibling::dd[1]	Primary outcome	primary_outcomes	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Secondary outcome:']/following-sibling::dd[1]	Secondary outcome	secondary_outcomes	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Purpose:']/following-sibling::dd[1]	Purpose	purpose	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Study type:']/following-sibling::dd[1]	Study type	study_type	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Allocation:']/following-sibling::dd[1]	Allocation	randomization	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Control:']/following-sibling::dd[1]	Control	control	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Blinding:']/following-sibling::dd[1]	Blinding	blinding	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Who is blinded:']/following-sibling::dd[1]	Who is blinded	blinding_who	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Assignment:']/following-sibling::dd[1]	Assignment	assignment	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Phase:']/following-sibling::dd[1]	Phase	phases	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Target Sample Size:']/following-sibling::dd[1]	Target Sample Size	sample_size	integer	the planned number
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Final Sample Size:']/following-sibling::dd[1]	Final Sample Size	sample_size_actual	integer	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Sex:']/following-sibling::dd[1]	Sex	eligibility_sex	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Minimum Age:']/following-sibling::dd[1]	Minimum Age	eligibility_minimum_age	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Maximum Age:']/following-sibling::dd[1]	Maximum Age	eligibility_maximum_age	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Additional Inclusion Criteria:']/following-sibling::dd[1]	Additional Inclusion Criteria	eligibility_inclusion	character	
+drks	DRKS trial page (2023-)	//*[self::h3 or self::h4][normalize-space()='Exclusion Criteria']/following::p[1]	Exclusion Criteria	eligibility_exclusion	character	
+drks	DRKS trial page (2023-)	//h4[normalize-space()='Primary Sponsor']/ancestor::div[contains(concat(' ', @class, ' '), ' card ')][1]//dd[1]/div	Primary Sponsor	sponsor	character	
+drks	DRKS trial page (2023-)	//h4[normalize-space()='Contact for Scientific Queries']/ancestor::div[contains(concat(' ', @class, ' '), ' card ')][1]//dd[1]/div	Contact for Scientific Queries	contact	character	name and address; DRKS shows no e-mail address, only a contact form
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Vote of the Ethics Committee:']/following-sibling::dd[1]	Vote of the Ethics Committee	ethics_approval	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='EudraCT Number:']/following-sibling::dd[1]	EudraCT Number	secondary_ids	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Do you plan to make participant-related data (IPD) available to other researchers in an anonymized form?:']/following-sibling::dd[1]	IPD available to other researchers	data_sharing	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='IPD Sharing Plan:']/following-sibling::dd[1]	IPD Sharing Plan	data_sharing_description	character	
+drks	DRKS trial page (2023-)	//dt[normalize-space()='Study protocols:']/following-sibling::dd[1]	Study protocols	documents	character	
+drks	DRKS trial page (2023-)		(no item)	statistical_tests	character	no item; may be in a study protocol
+euctr	EudraCT protocol, full text download (2004-2023)	A.2 EudraCT number	A.2 EudraCT number	id	character	
+euctr	EudraCT protocol, full text download (2004-2023)	A.3 Full title of the trial	A.3 Full title of the trial	title	character	
+euctr	EudraCT protocol, full text download (2004-2023)	A.3.1 Title of the trial for lay people, in easily understood, i.e. non-technical, language	A.3.1 Title for lay people	public_title	character	
+euctr	EudraCT protocol, full text download (2004-2023)	A.3.2 Name or abbreviated title of the trial where available	A.3.2 Abbreviated title	acronym	character	
+euctr	EudraCT protocol, full text download (2004-2023)	A.4.1 Sponsor's protocol code number	A.4.1 Sponsor's protocol code number	secondary_ids	character	
+euctr	EudraCT protocol, full text download (2004-2023)	B.1.1 Name of Sponsor	B.1.1 Name of Sponsor	sponsor	character	
+euctr	EudraCT protocol, full text download (2004-2023)	B.4.1 Name of organisation providing support	B.4.1 Source of monetary or material support	funding	character	
+euctr	EudraCT protocol, full text download (2004-2023)	Date on which this record was first entered in the EudraCT database	Date on which this record was first entered in the EudraCT database	date_registered	character	the earliest of the member states
+euctr	EudraCT protocol, full text download (2004-2023)	Trial Status	Trial Status	status	character	
+euctr	EudraCT protocol, full text download (2004-2023)	P. Date of the global end of the trial	P. Date of the global end of the trial	date_completion	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.1.1 Medical condition(s) being investigated	E.1.1 Medical condition(s) being investigated	conditions	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.2.1 Main objective of the trial	E.2.1 Main objective of the trial	research_questions	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.2.2 Secondary objectives of the trial	E.2.2 Secondary objectives of the trial	research_questions_secondary	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.3 Principal inclusion criteria	E.3 Principal inclusion criteria	eligibility_inclusion	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.4 Principal exclusion criteria	E.4 Principal exclusion criteria	eligibility_exclusion	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.5.1 Primary end point(s)	E.5.1 Primary end point(s)	primary_outcomes	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.5.1.1 Timepoint(s) of evaluation of this end point	E.5.1.1 Timepoint(s) of evaluation of this end point	primary_outcomes_time_frame	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.5.2 Secondary end point(s)	E.5.2 Secondary end point(s)	secondary_outcomes	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.1.1 Randomised	E.8.1.1 Randomised	randomization	character	Yes or No
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.1.2 Open	E.8.1.2 Open	blinding_open	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.1.3 Single blind	E.8.1.3 Single blind	blinding_single	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.1.4 Double blind	E.8.1.4 Double blind	blinding_double	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.8.2.2 Placebo	E.8.2.2 Placebo	placebo	character	
+euctr	EudraCT protocol, full text download (2004-2023)	E.7.1 Human pharmacology (Phase I) | E.7.2 Therapeutic exploratory (Phase II) | E.7.3 Therapeutic confirmatory (Phase III) | E.7.4 Therapeutic use (Phase IV)	E.7 Trial type and phase	phases	character	the phases answered Yes
+euctr	EudraCT protocol, full text download (2004-2023)	D.3.1 Product name	D.3.1 Product name	interventions	character	the investigational medicinal products
+euctr	EudraCT protocol, full text download (2004-2023)	F.4.2.2 In the whole clinical trial | F.4.2.1 In the EEA | F.4.1 In the member state	F.4 Planned number of subjects to be included	sample_size	integer	in the whole trial, else in the EEA, else in the member state
+euctr	EudraCT protocol, full text download (2004-2023)	N. Ethics Committee Opinion of the trial application	N. Ethics Committee Opinion	ethics_approval	character	
+euctr	EudraCT protocol, full text download (2004-2023)	B.5.6 E-mail	B.5 Contact point designated by the sponsor	contact	character	organisation, contact point and e-mail address
+euctr	EudraCT protocol, full text download (2004-2023)		(no item)	date_start	character	no item; the register gives the dates of the authorities' decisions, not the start of the trial
+euctr	EudraCT protocol, full text download (2004-2023)		(no item)	statistical_tests	character	no item
+ctis	CTIS public API (2023-)	ctNumber	EU CT number	id	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.clinicalTrialIdentifiers.fullTitle	Full title	title	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.clinicalTrialIdentifiers.publicTitle	Public title	public_title	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.clinicalTrialIdentifiers.shortTitle	Short title / acronym	acronym	character	
+ctis	CTIS public API (2023-)	authorizedApplication.eudraCt.eudraCtCode	EudraCT number	eudract_number	character	for a trial moved from EudraCT
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.clinicalTrialIdentifiers.secondaryIdentifyingNumbers.nctNumber.number	NCT number	secondary_ids	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.sponsors[].organisation.name	Sponsor	sponsor	character	
+ctis	CTIS public API (2023-)	authorizedApplication.applicationInfo[].submissionDate	Submission date (initial application)	date_registered	character	the first submission; for a trial moved from EudraCT, the date of the move
+ctis	CTIS public API (2023-)	startDateEU	Start of the trial in the EU/EEA	date_start	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.trialDuration.estimatedRecruitmentStartDate	Estimated recruitment start date	date_start_planned	character	
+ctis	CTIS public API (2023-)	endDateEU	End of the trial in the EU/EEA	date_completion	character	
+ctis	CTIS public API (2023-)	decisionDate	Decision date	date_authorised	character	
+ctis	CTIS public API (2023-)	ctStatus	Overall trial status	status	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.medicalCondition.partIMedicalConditions[].medicalCondition	Medical condition(s)	conditions	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.trialObjective.mainObjective	Main objective	research_questions	character	not public for a phase I trial until 30 months after its end
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.trialObjective.secondaryObjectives[].secondaryObjective	Secondary objectives	research_questions_secondary	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.eligibilityCriteria.principalInclusionCriteria[].principalInclusionCriteria	Principal inclusion criteria	eligibility_inclusion	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.eligibilityCriteria.principalExclusionCriteria[].principalExclusionCriteria	Principal exclusion criteria	eligibility_exclusion	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.endPoint.primaryEndPoints[].endPoint	Primary end points	primary_outcomes	character	not public for a phase I trial until 30 months after its end
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.endPoint.secondaryEndPoints[].endPoint	Secondary end points	secondary_outcomes	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.trialCategory.justificationForTrialCategory	Trial category (justification)	study_design_overview	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.products[].productName	Investigational medicinal products	interventions	character	
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartsII[].recruitmentSubjectCount	Number of subjects (per member state)	sample_size	integer	the sum over the member states
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.trialDetails.trialInformation.individualParticipantData.planDescription	Plan to share individual participant data	data_sharing_description	character	
+ctis	CTIS public API (2023-)	documents[].title	Documents	documents	character	such as the protocol
+ctis	CTIS public API (2023-)	authorizedApplication.authorizedPartI.sponsors[].scientificContacts[].functionalName	Scientific contact	contact	character	name and, when public, e-mail address
+ctis	CTIS public API (2023-)		(no item)	statistical_tests	character	no item; may be in the protocol
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='RCT ID']/following-sibling::div[@class='field'][1]	RCT ID	id	character	
+aea	AEA RCT Registry trial page (2013-)	(//div[@class='field-label'][normalize-space()='Title']/following-sibling::div[@class='field'][1])[1]	Title	title	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Initial registration date']/following-sibling::div[@class='field'][1]	Initial registration date	date_registered	character	when the registration was submitted
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='First published']/following-sibling::div[@class='field'][1]	First published	date_first_posted	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Start date']/following-sibling::div[@class='field'][1]	Start date	date_start	character	the start of the trial
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='End date']/following-sibling::div[@class='field'][1]	End date	date_completion	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Intervention Start Date']/following-sibling::div[@class='field'][1]	Intervention Start Date	date_intervention_start	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Status']/following-sibling::div[@class='field'][1]	Status	status	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Country']/following-sibling::div[@class='field'][1]	Country	countries	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Keywords']/following-sibling::div[@class='field'][1]	Keywords	conditions	character	the topic
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Secondary IDs']/following-sibling::div[@class='field'][1]	Secondary IDs	secondary_ids	character	
+aea	AEA RCT Registry trial page (2013-)	(//div[@class='field-label'][normalize-space()='Abstract']/following-sibling::div[@class='field'][1])[1]	Abstract	description	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Intervention(s)']/following-sibling::div[@class='field'][1]	Intervention(s)	interventions	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Primary Outcomes (end points)']/following-sibling::div[@class='field'][1]	Primary Outcomes (end points)	primary_outcomes	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Primary Outcomes (explanation)']/following-sibling::div[@class='field'][1]	Primary Outcomes (explanation)	primary_outcomes_description	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Secondary Outcomes (end points)']/following-sibling::div[@class='field'][1]	Secondary Outcomes (end points)	secondary_outcomes	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Experimental Design']/following-sibling::div[@class='field'][1]	Experimental Design	study_design_overview	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Randomization Method']/following-sibling::div[@class='field'][1]	Randomization Method	randomization	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Randomization Unit']/following-sibling::div[@class='field'][1]	Randomization Unit	randomization_unit	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Was the treatment clustered?']/following-sibling::div[@class='field'][1]	Was the treatment clustered?	clustered	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Sample size: planned number of observations']/following-sibling::div[@class='field'][1]	Sample size: planned number of observations	sample_size	integer	the planned number
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Sample size (or number of clusters) by treatment arms']/following-sibling::div[@class='field'][1]	Sample size by treatment arms	sample_size_arms	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][starts-with(normalize-space(), 'Minimum detectable effect size')]/following-sibling::div[@class='field'][1]	Minimum detectable effect size for main outcomes	power_analysis	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Final Sample Size: Total Number of Observations']/following-sibling::div[@class='field'][1]	Final Sample Size: Total Number of Observations	sample_size_actual	integer	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='IRB Name']/following-sibling::div[@class='field'][1]	IRB Name	ethics_approval	character	each IRB
+aea	AEA RCT Registry trial page (2013-)	//div[@id='analysis_plan']/div[@class='accordion-inner']	Analysis Plan	statistical_tests	character	the pre-analysis plan's documents, when they are public
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Is public data available?']/following-sibling::div[@class='field'][1]	Is public data available?	data_sharing	character	
+aea	AEA RCT Registry trial page (2013-)	//div[@class='field-label'][normalize-space()='Public Data URL']/following-sibling::div[@class='field'][1]	Public Data URL	data_sharing_description	character	
+aea	AEA RCT Registry trial page (2013-)	//h3[normalize-space()='Primary Investigator']/following::div[@class='field'][position() <= 2]	Primary Investigator (name, affiliation)	contact	character	the registry shows no e-mail address
+pcte	PreclinicalTrials.eu API (2018-)	record.pct_id	PCT ID	id	character	
+pcte	PreclinicalTrials.eu API (2018-)	title	Title	title	character	
+pcte	PreclinicalTrials.eu API (2018-)	short_title	Short title	acronym	character	
+pcte	PreclinicalTrials.eu API (2018-)	record.registration_date	Registration date	date_registered	character	
+pcte	PreclinicalTrials.eu API (2018-)	start_date	Start date	date_start	character	current; the registered one is in date_start_registered
+pcte	PreclinicalTrials.eu API (2018-)	end_date	End date	date_completion	character	
+pcte	PreclinicalTrials.eu API (2018-)	study_status	Study status	status	character	
+pcte	PreclinicalTrials.eu API (2018-)	study_stage	Study stage	study_stage	character	
+pcte	PreclinicalTrials.eu API (2018-)	research_field	Research field	conditions	character	
+pcte	PreclinicalTrials.eu API (2018-)	hypothesis	Hypothesis	research_questions	character	current; the registered text is in research_questions_registered
+pcte	PreclinicalTrials.eu API (2018-)	species	Species	species	character	
+pcte	PreclinicalTrials.eu API (2018-)	strain	Strain	strain	character	
+pcte	PreclinicalTrials.eu API (2018-)	sex	Sex	eligibility_sex	character	
+pcte	PreclinicalTrials.eu API (2018-)	intervention_type	Intervention type	intervention_types	character	
+pcte	PreclinicalTrials.eu API (2018-)	study_arms	Study arms (type, number, intervention)	interventions	character	
+pcte	PreclinicalTrials.eu API (2018-)	placebo_controlled	Placebo controlled	placebo	character	
+pcte	PreclinicalTrials.eu API (2018-)	primary_readout_parameter	Primary readout parameter	primary_outcomes	character	current; the registered text is in primary_outcomes_registered
+pcte	PreclinicalTrials.eu API (2018-)	secondary_readout_parameter	Secondary readout parameter	secondary_outcomes	character	
+pcte	PreclinicalTrials.eu API (2018-)	experimental_design	Experimental design	study_design_overview	character	
+pcte	PreclinicalTrials.eu API (2018-)	sample_size_calculation_details	Sample size calculation	power_analysis	character	
+pcte	PreclinicalTrials.eu API (2018-)	sum_of_animals	Sum of animals	sample_size	integer	the first number of the text
+pcte	PreclinicalTrials.eu API (2018-)	sum_of_animals	Sum of animals	sample_size_text	character	the answer as written: sample_size, its first number, may be another number (#889)
+pcte	PreclinicalTrials.eu API (2018-)	randomisation	Randomisation	randomization	character	
+pcte	PreclinicalTrials.eu API (2018-)	randomisation_method_used	Randomisation method	randomization_method	character	
+pcte	PreclinicalTrials.eu API (2018-)	investigators_blinded_intervention	Investigators blinded (intervention)	blinding	character	
+pcte	PreclinicalTrials.eu API (2018-)	investigators_blinded_assessment	Investigators blinded (assessment)	blinding_assessment	character	
+pcte	PreclinicalTrials.eu API (2018-)	original_animal_ethics_committee_application	Animal ethics committee application	ethics_approval	character	
+pcte	PreclinicalTrials.eu API (2018-)	study_centre	Study centre	sponsor	character	
+pcte	PreclinicalTrials.eu API (2018-)	financial_support	Financial support	funding	character	
+pcte	PreclinicalTrials.eu API (2018-)	link_to_data	Link to data	data_sharing_description	character	
+pcte	PreclinicalTrials.eu API (2018-)	link_to_publication	Link to publication	documents	character	
+pcte	PreclinicalTrials.eu API (2018-)		(no item)	contact	character	no public item
+pcte	PreclinicalTrials.eu API (2018-)		(no item)	statistical_tests	character	no item; the experimental design may name the analysis
+asr	DataCite metadata of Animal Study Registry DOIs	doi	DOI	id	character	
+asr	DataCite metadata of Animal Study Registry DOIs	titles[].title	Title	title	character	
+asr	DataCite metadata of Animal Study Registry DOIs	descriptions[].description	Abstract	description	character	
+asr	DataCite metadata of Animal Study Registry DOIs	subjects[].subject	Keywords	conditions	character	
+asr	DataCite metadata of Animal Study Registry DOIs	publicationYear	Publication year	year_registered	character	
+asr	DataCite metadata of Animal Study Registry DOIs	version	Version	record_version	character	
+asr	DataCite metadata of Animal Study Registry DOIs	creators[].familyName	Creator	contact	character	the creator's name and organisation
+asr	DataCite metadata of Animal Study Registry DOIs	dates[].date	Created	date_registered	character	the date the DOI's record was created
+asr	DataCite metadata of Animal Study Registry DOIs		(no item)	primary_outcomes	character	in the registration's PDF, not in the metadata
+asr	DataCite metadata of Animal Study Registry DOIs		(no item)	date_start	character	in the registration's PDF, not in the metadata
+inplasy	INPLASY protocol PDF (2020-)	title	Title	title	character	the record page's heading
+inplasy	INPLASY protocol PDF (2020-)	Received	Received	date_registered	character	the date the protocol was submitted
+inplasy	INPLASY protocol PDF (2020-)	Published	Published	date_first_posted	character	
+inplasy	INPLASY protocol PDF (2020-)	Review question / Objective	Review question / Objective	research_questions	character	
+inplasy	INPLASY protocol PDF (2020-)	Rationale	Rationale	rationale	character	
+inplasy	INPLASY protocol PDF (2020-)	Condition being studied	Condition being studied	conditions	character	
+inplasy	INPLASY protocol PDF (2020-)	Participant or population	Participant or population	eligibility_population	character	
+inplasy	INPLASY protocol PDF (2020-)	Intervention	Intervention	interventions	character	
+inplasy	INPLASY protocol PDF (2020-)	Comparator	Comparator	comparators	character	
+inplasy	INPLASY protocol PDF (2020-)	Study designs to be included	Study designs to be included	study_type	character	
+inplasy	INPLASY protocol PDF (2020-)	Eligibility criteria	Eligibility criteria	eligibility_criteria	character	
+inplasy	INPLASY protocol PDF (2020-)	Information sources | Search strategy	Information sources	searches	character	
+inplasy	INPLASY protocol PDF (2020-)	Main outcome(s)	Main outcome(s)	primary_outcomes	character	
+inplasy	INPLASY protocol PDF (2020-)	Additional outcome(s)	Additional outcome(s)	secondary_outcomes	character	
+inplasy	INPLASY protocol PDF (2020-)	Data management	Data management	data_management	character	
+inplasy	INPLASY protocol PDF (2020-)	Quality assessment / Risk of bias analysis	Quality assessment / Risk of bias analysis	risk_of_bias	character	
+inplasy	INPLASY protocol PDF (2020-)	Strategy of data synthesis	Strategy of data synthesis	statistical_tests	character	
+inplasy	INPLASY protocol PDF (2020-)	Subgroup analysis	Subgroup analysis	subgroup_analyses	character	
+inplasy	INPLASY protocol PDF (2020-)	Sensitivity analysis | Sensibility analysis	Sensitivity analysis	sensitivity_analyses	character	
+inplasy	INPLASY protocol PDF (2020-)	Language restriction | Language	Language restriction	language_restriction	character	
+inplasy	INPLASY protocol PDF (2020-)	Country(ies) involved	Country(ies) involved	countries	character	
+inplasy	INPLASY protocol PDF (2020-)	Keywords	Keywords	keywords	character	
+inplasy	INPLASY protocol PDF (2020-)	Dissemination plans	Dissemination plans	dissemination	character	
+inplasy	INPLASY protocol PDF (2020-)	Review Stage at time of this submission	Review Stage at time of this submission	review_stage	character	
+inplasy	INPLASY protocol PDF (2020-)	Support	Support	funding	character	
+inplasy	INPLASY protocol PDF (2020-)	Conflicts of interest | Con icts of interest	Conflicts of interest	conflicts_of_interest	character	
+inplasy	INPLASY protocol PDF (2020-)	Corresponding author	Corresponding author	contact	character	name and e-mail address
+inplasy	INPLASY protocol PDF (2020-)		(no item)	date_start	character	no item; review_stage says how far the review was
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	TrialID	Main ID	id	character	the id in ICTRP's form (JPRN-UMIN000012345)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Source_Register	Source register	source_register	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	web_address	Web address	registry_url	character	the record on the registry's own site
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Public_title	Public title	title	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Scientific_title	Scientific title	scientific_title	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Acronym	Acronym	acronym	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Date_registration3	Date of registration	date_registered	character	yyyymmdd; Date_registration in the registry's own form
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Date_enrollement	Date of first enrolment	date_start	character	in the registry's own form (five forms of date)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Prospective_registration	Prospective registration	prospective_who	character	WHO's own judgement (Yes/No)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Recruitment_Status	Recruitment status	status	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Primary_sponsor	Primary sponsor	sponsor	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Source_Support	Source(s) of monetary support	funding	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Secondary_ID	Secondary ID(s)	secondary_ids	character	ids of the same trial in other registries
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Target_size	Target sample size	sample_size	integer	the first number
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Target_size	Target sample size	sample_size_text	character	the answer as written: sample_size, its first number, may be another number (#889)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Study_type	Study type	study_type	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Study_design	Study design	design	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Phase	Phase	phase	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Countries	Countries of recruitment	countries	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Condition	Health condition(s) or problem(s) studied	conditions	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Intervention	Intervention(s)	interventions	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Inclusion_Criteria	Inclusion criteria	eligibility_criteria	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Exclusion_Criteria	Exclusion criteria	exclusion_criteria	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Primary_outcome	Primary outcome(s)	primary_outcomes	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Secondary_outcome	Key secondary outcomes	secondary_outcomes	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Contact_Firstname	Contact for scientific queries	contact	character	first and last name, affiliation, e-mail
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Ethics_review_status	Ethics review	ethics_approval	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Ethics_review_approval_date	Ethics approval date	ethics_approval_date	character	
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Last_Refreshed_on	Last refreshed on	date_last_update	character	when ICTRP last read the registry's record
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)	Export_date	Export date	date_processed	character	when the snapshot was exported (WHO's terms ask to show it)
+ictrp	WHO ICTRP XML export (Trial Registration Data Set)		(no item)	changed_since_registration	character	ICTRP gives the current version only

@@ -2,15 +2,15 @@
 % Please edit documentation in R/db-replications.R
 \name{FLoRA_date}
 \alias{FLoRA_date}
-\title{Get date of the FLoRA release}
+\title{Get date of the FLoRA copy in use}
 \usage{
 FLoRA_date()
 }
 \value{
-the publication date of the FLoRA release on Zenodo that \code{FLoRA()} uses
+the date of the FLoRA copy that \code{FLoRA()} uses: the day FORRT prepared it, or the publication date of its Zenodo version
 }
 \description{
-Get date of the FLoRA release
+Get date of the FLoRA copy in use
 }
 \examples{
 FLoRA_date()

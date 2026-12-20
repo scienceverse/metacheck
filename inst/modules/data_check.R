@@ -31,6 +31,12 @@
 #' header rows are stripped so columns type correctly, and the reserved
 #' response-metadata columns (StartDate, Duration, Finished, ...) are tagged.
 #'
+#' The module's language model steps (file types, column concepts and
+#' measurement levels, study groups) are blocked for now, whatever `llm_use()`
+#' or the `llm` argument says: they do not add enough to run them currently
+#' (#893), so everything described below as done with `llm_use(TRUE)` is done
+#' by the rules alone.
+#'
 #' The module defaults to **rules-only** when `llm_use(FALSE)`: columns the
 #' rules cannot resolve (ambiguous 3–20-unique integers, ambiguous character
 #' columns) fall back to `continuous` / `text` respectively. When
@@ -111,7 +117,18 @@
 #'   release to link to rather than mirror. Zips whose contents cannot be peeked
 #'   are downloaded as usual. A downloaded zip is also unpacked, and its files
 #'   are classified and listed as their own rows. On by default (with it off,
-#'   data inside zip archives was never found, see issue #424).
+#'   data inside zip archives was never found, see issue #424). Of 10 or more
+#'   data files from a repository of the same kind and similar size in one
+#'   folder (one per participant, say), only 3 are downloaded and read first;
+#'   when these have the same columns, the others are taken to have the same
+#'   and are neither downloaded nor read (`similar_to` in `structure` names
+#'   the first file read). Likewise, of 10 or more such zips that repo_check
+#'   did not open, and of 10 or more such single compressed files (.gz, .bz2,
+#'   .xz), 3 are downloaded and unpacked first, and when these hold the same
+#'   (tables with the same columns, other files of the same kind) the others
+#'   are not downloaded. A zip repo_check did not open is not downloaded when
+#'   the zip opened in its place holds no file the checks read.
+#'   `options(metacheck.sample_similar = FALSE)` reads every file.
 #' @param max_file_size largest single file to download, in MB (default 100).
 #'   A file over this is skipped on its own; the rest of the repository is
 #'   still downloaded. Set `Inf` for no cap.
@@ -122,7 +139,13 @@
 #'   `max_file_size` or what is left of the budget, whichever is smaller, and
 #'   left out if it is larger. Skipped
 #'   files are named in the summary text, with the size to lift the limit. Set
-#'   `Inf` for no cap.
+#'   `Inf` for no cap. Time is limited too: downloading the files of one
+#'   repository may take 15 minutes (`options(metacheck.max_download_time = )`,
+#'   in minutes), and reading the data files of one paper 15 minutes
+#'   (`options(metacheck.max_read_time = )`); `Inf` lifts either. The report
+#'   says how many files were not downloaded or not read by then (a file not
+#'   read has the reason in `structure$not_read_reason`), and the check goes
+#'   on with the others.
 #' @param max_files_per_repo largest file COUNT a single repository may have
 #'   before it is refused outright (default 100,000; `Inf` for no cap),
 #'   before data_check looks at its files one by one (#702). Unlike the size
@@ -137,6 +160,13 @@
 #'   `previews`). Each file is still read whole and its columns are described
 #'   from all its rows; a table that would take the kept tables over this size
 #'   is kept with its first 1000 rows only, and is listed in `previews_partial`.
+#'   (An .xlsx or .ods sheet too large to read whole is read in blocks of
+#'   rows, see option `metacheck.xlsx_max_sheet_mb`. A file of 50 MB or more,
+#'   option `metacheck.memory_guard_mb`, is read in a separate R process that
+#'   is stopped when less memory than option `metacheck.memory_reserve_gb` is
+#'   left free (by default 10 percent of the memory, of the computer or of a
+#'   container's limit, at least 2 GB but at most a quarter of it); the file is
+#'   then named in the report and listed in `memory_stopped`.)
 #'   The checks that read the kept tables (outliers, missing-value codes,
 #'   constant columns, keys, careless responding, codebook_check's scales)
 #'   then see only those rows of it. Without a limit, the 147 eBird tables of
@@ -172,15 +202,20 @@
 #'   great many of them.
 #' @param max_facets the most distribution panels to draw in one plot when
 #'   `plot_distributions = TRUE`; columns beyond this are not plotted.
+#' @param careless if TRUE, respondents of survey data are screened for
+#'   careless responding (straightlining in a block of rating items, in files
+#'   with an identifier), and listed in `careless`. FALSE (default): not
+#'   screened, as it takes long on large files and tells little.
 #' @param describe_only if TRUE, return only what describes the files and
 #'   their columns (`table`, `structure`, `previews`, `doc_sheets`, ...),
 #'   without the report, the search for keys and the data validation
 #'   (findings, spreadsheet formatting, careless responding). Used by
 #'   [repo_file_metadata()]; FALSE (default) runs the whole module.
 #' @param model the LLM model name (see `llm_model_list()`) used only when
-#'   `llm_use(TRUE)`
+#'   `llm_use(TRUE)`; unused while the module's language model steps are blocked
 #' @param params a named list passed to `llm()` (e.g., `list(seed = 123)`),
 #'   used only when `llm_use(TRUE)`
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
 data_check <- function(paper, local_path = NULL, local_only = FALSE,
@@ -197,9 +232,11 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                        manifest = NULL,
                        plot_distributions = FALSE,
                        max_facets = .dv_max_facets,
+                       careless = FALSE,
                        describe_only = FALSE,
                        model = llm_model(),
-                       params = list()) {
+                       params = list(),
+                       llm = llm_use()) {
 
   # Normalise `download` to one of "none" / "data" / "all". Accept the legacy
   # logical form (TRUE = "data", FALSE = "none").
@@ -311,13 +348,15 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                        osf_max_requests = osf_max_requests,
                        skip_on_api_limit = skip_on_api_limit,
                        max_file_size = max_file_size,
-                       max_download_size = max_download_size)
+                       max_download_size = max_download_size,
+                       llm = llm)
     } else {
       mo <- module_run(paper, "repo_check", local_only = local_only, cache = cache,
                        osf_max_requests = osf_max_requests,
                        skip_on_api_limit = skip_on_api_limit,
                        max_file_size = max_file_size,
-                       max_download_size = max_download_size)
+                       max_download_size = max_download_size,
+                       llm = llm)
     }
     all_files <- mo$table %||% data.frame(
       file_name = character(0), repo_url = character(0),
@@ -388,8 +427,19 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     ))
   }
 
+  rc_type <- all_files$data_type
   all_files$data_type <- data_classify_files(all_files$file_name, all_files$file_path,
                                              group = all_files$repo_url)
+  # A zip repo_check did not open because a sample of its group was
+  # (`similar_to`, #864) keeps the type repo_check gave it, that of the
+  # sample's files; by its name alone it is "unknown" (an archive not yet
+  # opened), so 714 zips of data in 9msby_v3 were counted as unknown files.
+  sim_zip <- !is.na(all_files$similar_to %||% rep(NA_character_, nrow(all_files))) &
+    .is_zip(all_files$file_name)
+  if (any(sim_zip) && !is.null(rc_type)) {
+    keep_rc <- sim_zip & !is.na(rc_type)
+    all_files$data_type[keep_rc] <- rc_type[keep_rc]
+  }
   # Fine-grained documentation role (readme / codebook / supplemental), NA for
   # non-documentation rows. Drives root-vs-per-study placement (readme is
   # collection-level) and which files codebook_check parses.
@@ -397,6 +447,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   ext <- tolower(tools::file_ext(all_files$file_name))
   all_files$data_format <- ifelse(all_files$data_type == "data",
                                   data_format(ext), NA_character_)
+  # (the format of such a zip is that of the files in it, not known here)
+  all_files$data_format[sim_zip] <- NA_character_
   # Study-group assignment (ex1 / pilot2) is only attempted with an LLM for the
   # residual cases the deterministic passes leave unresolved; without an LLM it
   # is still fully deterministic (see data_group_llm()). The root readme and
@@ -418,7 +470,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   llm_model_used <- NA_character_
 
   # Optional LLM pass for files still unresolved after rules.
-  if (llm_use()) {
+  # BLOCKED: this LLM classification does not add enough to run it currently,
+  # see .data_llm_classify() (#893).
+  if (.data_llm_classify()) {
     amb_files <- which(all_files$data_type == "unknown")
     if (length(amb_files) > 0) {
       file_text <- vapply(amb_files, function(i) {
@@ -496,6 +550,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (!is.null(grp)) {
     all_files$group[!is_root_readme] <- grp$group
     all_files$referenced_by[!is_root_readme] <- grp$referenced_by
+    all_files$group_by_repo <- FALSE
+    all_files$group_by_repo[!is_root_readme] <- grp$by_repo
     llm_group_updates <- sum(!is.na(grp$group))
     # an attribute, not a column: grp$model was always NULL, so the
     # study-group model was never reported (U99)
@@ -577,6 +633,71 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     keep_archive <- .is_readable_archive(all_files$file_name) & !.in_renv_folder(all_files)
     want <- (want & !(all_files$data_type %in% never_fetch)) | keep_archive
   }
+  # A zip repo_check did not open because a sample of its group was
+  # (`similar_to`, #864) is downloaded only when that sample holds a file the
+  # checks read. Without sampling, repo_check opens every zip and each of its
+  # files is fetched or not on its own; a zip that cannot be seen into is
+  # always downloaded, so the 714 zips of eye-tracking recordings in
+  # 9msby_v3 (.asc and .edf, which nothing reads) filled the download limit
+  # and left 2 tables unread.
+  zip_peek_reason <- rep(NA_character_, nrow(all_files))
+  # archives a sample stands for (#864, below), which are not unpacked either
+  sampled_out <- rep(FALSE, nrow(all_files))
+  sim_zip_want <- want & .is_zip(all_files$file_name) &
+    !is.na(all_files$similar_to %||% rep(NA_character_, nrow(all_files)))
+  for (src in unique(all_files$similar_to[sim_zip_want])) {
+    mem <- which(all_files$archive_url %in% src &
+                   !is.na(all_files$archive_member %||% rep(NA_character_, nrow(all_files))))
+    if (!any(want[mem])) {
+      rows <- which(sim_zip_want & all_files$similar_to %in% src)
+      want[rows] <- FALSE
+      zip_peek_reason[rows] <- paste0("zip skipped: like the zip sampled from its group, ",
+                                      "which holds no file the checks read (#864)")
+    }
+  }
+  # Many data files of one kind in one folder (one per participant, say): a
+  # sample of each group is downloaded and read first, and when the sampled
+  # files have the same columns the others are taken to be the same and are
+  # neither downloaded nor read (#864, .data_sample_similar(),
+  # R/similar-files.R). Only files from a repository: a folder of the user's
+  # own (`local_path`) costs no download and is read whole. A zip repo_check
+  # did not open (`similar_to` already set) is decided further below.
+  # (options(metacheck.sample_similar = FALSE) reads every file)
+  similar_to <- all_files$similar_to %||% rep(NA_character_, nrow(all_files))
+  # downloads the rows idx of all_files for a sample (a file already on disk
+  # is not downloaded again); their file_location, NA where it failed
+  fetch_sample <- function(idx) {
+    loc <- all_files$file_location[idx]
+    need <- is.na(loc) | !nzchar(loc %||% "") | !file.exists(loc %||% "")
+    if (any(need)) {
+      dl <- suppressMessages(download_repo_files(
+        all_files[idx[need], , drop = FALSE],
+        max_file_size = max_file_size, max_download_size = max_download_size,
+        max_files_per_repo = max_files_per_repo, repo_listing = all_files,
+        cache = cache, skip_on_api_limit = skip_on_api_limit))
+      loc[need] <- dl$file_location
+    }
+    loc
+  }
+  if (download != "none" && .sample_similar_on() && nrow(all_files)) {
+    remote <- (!is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")) |
+      (!is.na(all_files$archive_url %||% NA_character_) &
+         !is.na(all_files$archive_member %||% NA_character_))
+    is_data_file <- (all_files$data_type == "data" & !is.na(all_files$data_format) &
+                       all_files$data_format == "tabular") |
+      grepl("[.](txt|iqdat)$", all_files$file_name, ignore.case = TRUE)
+    cand <- which(want & remote & is_data_file & is.na(similar_to) &
+                    !.is_readable_archive(all_files$file_name))
+    if (length(cand) >= 10L) {
+      sim <- .data_sample_similar(all_files, cand, fetch_sample)
+      got <- !is.na(sim$location)
+      all_files$file_location[got] <- sim$location[got]
+      skip <- !is.na(sim$similar_to)
+      similar_to[skip] <- sim$similar_to[skip]
+      want[skip] <- FALSE
+    }
+  }
+  if (any(!is.na(similar_to))) all_files$similar_to <- similar_to
   # When the code will run, every file the run could need is fetched too (see
   # .download_for_run()); code_check, which runs first in a chain, has usually
   # fetched them already, and download_repo_files() then finds them on disk.
@@ -586,7 +707,6 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # that hold actual data/documentation content; a zip of only materials is
   # left to be linked, not mirrored. Zips we cannot peek are kept (downloaded
   # as usual).
-  zip_peek_reason <- rep(NA_character_, nrow(all_files))
   if (isTRUE(peek_zips) && download != "none") {
     is_zip <- want & grepl("[.]zip$", all_files$file_name, ignore.case = TRUE) &
       !is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")
@@ -598,17 +718,110 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       # and a size the listing already gave saves the peek a HEAD request (see
       # .zip_local_source() and zip_peek()'s `size`).
       zip_src <- .zip_local_source(all_files)
+      # A zip repo_check did not open because a sample of its group was
+      # (`similar_to`, #864) is decided by that sampled zip, whose listing
+      # zip_peek() keeps in memory: one request per group at most, not one
+      # per zip. Its size is the sampled zip's (archive_size of its members).
+      # (`similar_to` as set above)
       for (i in which(is_zip)) {
         src <- if (!is.na(zip_src[i])) zip_src[i] else all_files$file_url[i]
+        src_size <- all_files$file_size[i] %||% NULL
+        if (!is.na(similar_to[i])) {
+          src <- similar_to[i]
+          src_size <- all_files$archive_size[match(src, all_files$archive_url)] %||% NULL
+        }
         d <- zip_decision(src, skip_types = skip_types %||% "materials",
                          cache = cache, skip_on_api_limit = skip_on_api_limit,
-                         size = all_files$file_size[i] %||% NULL)
+                         size = src_size)
         if (isFALSE(d$worth)) {
           want[i] <- FALSE
           zip_peek_reason[i] <- paste0("zip skipped: ", d$reason)
         }
         zpb$tick()
       }
+    }
+  }
+  # Archives that data_check would download one by one to unpack them, of
+  # which a sample is downloaded and unpacked first; when the sampled archives
+  # hold the same (tables with the same columns, other files of the same
+  # extension and type), the others are not downloaded (#864,
+  # .archive_data_signature()). These are the zips repo_check took from a
+  # sample (`similar_to`) whose sample holds a table (one zip of tables per
+  # participant), and single compressed files (.gz, .bz2, .xz; y4x29_v3: 9,072
+  # .json.gz files, 750 to a folder). An archive already on disk (from an
+  # earlier run, or fetched for running the code) is sampled too, and one the
+  # sample stands for is not unpacked (`sampled_out`), as a data file taken to
+  # be like a sampled one is not read when it is on disk.
+  n_zip_similar <- 0L
+  n_zip_similar_groups <- 0L
+  n_gz_similar <- 0L
+  n_gz_similar_groups <- 0L
+  if (download != "none" && .sample_similar_on() && nrow(all_files)) {
+    has_url0 <- !is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")
+    mfs0 <- max_file_size %||% Inf
+    zbudgets <- new.env(parent = emptyenv())
+    archive_sigs <- function(idx) {
+      loc <- fetch_sample(idx)
+      all_files$file_location[idx] <<- loc
+      vapply(seq_along(idx), function(j) {
+        row1 <- all_files[idx[j], , drop = FALSE]
+        repo <- row1$repo_url
+        left <- Inf
+        # the same budget as the unpacking below
+        counted <- !is.na(loc[j]) && .in_download_folder(loc[j]) && !is.na(repo)
+        if (counted) {
+          if (is.null(zbudgets[[repo]]))
+            zbudgets[[repo]] <- .repo_budget(repo, all_files, cache = cache,
+                                             max_file_size = mfs0,
+                                             max_download_size = max_download_size %||% Inf)
+          left <- .budget_free(zbudgets[[repo]])
+        }
+        # What the unpacking adds is counted in the archive's own folder
+        # (.archive_dest()), not by counting the repository's whole folder
+        # again after each archive: with 9,072 .json.gz files beside 7,000
+        # others (y4x29_v3) that count took most of the check's time (#839).
+        held <- if (counted) .repo_disk_bytes(.archive_dest(loc[j]))
+        s <- .archive_data_signature(loc[j], row1, skip_types = skip_types %||% "materials",
+                                     max_bytes = if (is.finite(mfs0)) mfs0 * 1024 * 1024 else Inf,
+                                     max_total = left)
+        if (counted)
+          zbudgets[[repo]]$disk <- zbudgets[[repo]]$disk +
+            .repo_disk_bytes(.archive_dest(loc[j])) - held
+        s
+      }, character(1))
+    }
+    zcand <- if (isTRUE(peek_zips))
+      which(want & !is.na(similar_to) & .is_zip(all_files$file_name) & has_url0)
+      else integer(0)
+    if (length(zcand) >= 10L) {
+      like <- .similar_plan(all_files, zcand, archive_sigs)
+      zskip <- !is.na(like)
+      want[zskip] <- FALSE
+      sampled_out[zskip] <- TRUE
+      zip_peek_reason[zskip] <- paste0("zip skipped: like the zips sampled from its group, ",
+                                       "which hold the same (#864)")
+      n_zip_similar <- sum(zskip)
+      n_zip_similar_groups <- length(unique(like[zskip]))
+    }
+    # (also one inside a zip repo_check listed file by file, fetched on its
+    # own: y4x29_v3 has 3,024 .json.gz files in one zip)
+    remote0 <- has_url0 | (!is.na(all_files$archive_url %||% NA_character_) &
+                             !is.na(all_files$archive_member %||% NA_character_))
+    gcand <- which(want & is.na(similar_to) & .is_single_compress(all_files$file_name) &
+                     !.in_renv_folder(all_files) & remote0)
+    if (length(gcand) >= 10L) {
+      like <- .similar_plan(all_files, gcand, archive_sigs)
+      gskip <- !is.na(like)
+      want[gskip] <- FALSE
+      addr0 <- dplyr::coalesce(as.character(all_files$file_url),
+                               as.character(all_files$file_path), all_files$file_name)
+      similar_to[gskip] <- addr0[like[gskip]]
+      sampled_out[gskip] <- TRUE
+      zip_peek_reason[gskip] <- paste0("compressed file skipped: like the files sampled from ",
+                                       "its group, which hold the same (#864)")
+      n_gz_similar <- sum(gskip)
+      n_gz_similar_groups <- length(unique(like[gskip]))
+      all_files$similar_to <- similar_to
     }
   }
   if (download != "none") {
@@ -698,6 +911,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       # renv/library/ inside a Zenodo zip, failed to unpack because its path
       # passed the Windows limit of 260 characters.
       on_disk <- on_disk & !.in_renv_folder(all_files)
+      # nor an archive a sample stands for that is on disk from an earlier
+      # run (#864)
+      on_disk <- on_disk & !sampled_out
       da_zip <- if (isTRUE(peek_zips))
         which(on_disk & .is_zip(all_files$file_name)) else integer(0)
       da_tar <- which(on_disk & .is_tar_archive(all_files$file_name))
@@ -735,13 +951,16 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
             bud <- budgets[[repo]]
           }
           left <- if (is.null(bud)) Inf else .budget_free(bud)
+          # what the unpacking adds is counted in the archive's own folder,
+          # as for the sampled archives above (#839)
+          held <- if (!is.null(bud)) .repo_disk_bytes(.archive_dest(loc))
           rows <- if (i %in% da_zip) .expand_zip(loc, row1, skip_types = st, max_bytes = max_bytes,
                                                  max_total = left)
                   else if (i %in% da_tar) .expand_tar(loc, row1, skip_types = st, max_bytes = max_bytes,
                                                       max_total = left)
                   else .expand_compressed(loc, row1, skip_types = st, max_bytes = max_bytes,
                                           max_total = left)
-          if (!is.null(bud)) bud$disk <- .repo_disk_bytes(.repo_cache_subdir(repo, cache))
+          if (!is.null(bud)) bud$disk <- bud$disk + .repo_disk_bytes(.archive_dest(loc)) - held
           nb <- attr(rows, "over_budget")
           if (!is.null(nb) && nrow(nb) > 0) {
             msg <- sprintf(
@@ -768,13 +987,19 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # the zip-peek reasons follow the rows too: left as they were, the
         # manifest gave reasons to the wrong files (U99)
         zip_peek_reason <- zip_peek_reason[-da]
+        sampled_out <- sampled_out[-da]
         if (length(extracted) > 0) {
           added <- dplyr::bind_rows(extracted)
+          # The rows of an archive's files are copies of the archive's row: a
+          # zip repo_check took from a sample (`similar_to`, #864) that is
+          # downloaded after all has its files read like any other.
+          if ("similar_to" %in% names(added)) added$similar_to <- NA_character_
           all_files <- dplyr::bind_rows(all_files, added)
           # Keep `want` aligned with `all_files`: inner files from accepted archives
           # are part of the mirrored data/documentation payload.
           want <- c(want, rep(TRUE, nrow(added)))
           zip_peek_reason <- c(zip_peek_reason, rep(NA_character_, nrow(added)))
+          sampled_out <- c(sampled_out, rep(FALSE, nrow(added)))
         }
         # Files that do not belong in a repository (__MACOSX/, "._" files,
         # .DS_Store, .Rproj.user/, ...; see .useless_file_kind()) are left out,
@@ -786,6 +1011,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
           all_files <- all_files[!sys, , drop = FALSE]
           want <- want[!sys]
           zip_peek_reason <- zip_peek_reason[!sys]
+          sampled_out <- sampled_out[!sys]
         }
       }
     }
@@ -882,10 +1108,14 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # .iqdat): the manifest then says what it is, where it said "raw".
   all_files$data_format[is_trial_level & !is_tabular_data] <- "trial_level"
 
-  data_files <- all_files[is_tabular_data & has_local & !is_json_text, , drop = FALSE]
+  # A file taken to be like a sampled one (`similar_to`, #864, see 2c) is not
+  # read, also when it is on disk (fetched for running the code), and is not
+  # counted as a file that could not be read.
+  is_similar <- !is.na(all_files$similar_to %||% rep(NA_character_, nrow(all_files)))
+  data_files <- all_files[is_tabular_data & has_local & !is_json_text & !is_similar, , drop = FALSE]
 
   n_tabular_all <- sum(is_tabular_data)
-  n_no_local <- sum(is_tabular_data & !has_local & !is_lfs)
+  n_no_local <- sum(is_tabular_data & !has_local & !is_lfs & !is_similar)
 
   # File names detected as manifests (a table-of-contents listing other repo
   # files) rather than real data; demoted to documentation (doc_role
@@ -904,6 +1134,11 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # .rds files that are R workspaces, made with save() rather than saveRDS():
   # readRDS() cannot open them (Lakens/tue_datamanager_check#5, item 3).
   rds_workspace_files <- character(0)
+  # .rds and .RData files whose R object is not a data frame (#826, #843):
+  # what the reader found in it (.r_object_info()), for the files whose table
+  # lies inside another object, whose object needs an R package that is not
+  # installed, or that hold no table. source_file -> that description.
+  r_object_files <- list()
   # Files that read as a data frame but are not a usable rectangular dataset
   # (human-formatted coding worksheets: mostly free-text columns and/or almost
   # entirely empty; see .tabular_usable()). Columns are NOT extracted from these
@@ -922,25 +1157,57 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   previews_mb <- 0
   previews_partial <- data.frame(paper_id = character(0), source_file = character(0),
                                  n_rows = integer(0), kept_rows = integer(0))
+  # files whose reading was stopped before the computer ran out of memory (a
+  # file that can only be read whole, see .run_memory_guarded())
+  memory_stopped <- data.frame(paper_id = character(0), source_file = character(0),
+                               reason = character(0))
+  # files not read because the time for reading one paper's data files was
+  # used up (.read_time_limit(), #839), and the seconds spent per paper
+  time_stopped <- character(0)
+  read_limit <- .read_time_limit()
+  read_spent <- list()
   if (nrow(data_files) > 0) {
     pb_cols <- pb(nrow(data_files), ":what [:bar] :current/:total")
     pb_cols$tick(0, list(what = ""))
     on.exit(pb_cols$terminate(), add = TRUE)
 
-    per_file <- lapply(seq_len(nrow(data_files)), function(i) {
+    reading <- NULL
+    per_file <- withCallingHandlers(lapply(seq_len(nrow(data_files)), function(i) {
       f <- data_files[i, ]
+      reading <<- f
       pb_cols$tick(1, list(what = f$file_name))
-      df <- data_read_head(f$file_location, n_rows = Inf)
+      # no time left for this paper's files (#839)
+      read_key <- paste0("paper:", as.character(f$paper_id %||% NA_character_)[1])
+      if (is.finite(read_limit) && isTRUE((read_spent[[read_key]] %||% 0) > read_limit)) {
+        time_stopped <<- c(time_stopped, f$source_file)
+        return(NULL)
+      }
+      read_t0 <- Sys.time()
+      on.exit(read_spent[[read_key]] <<- (read_spent[[read_key]] %||% 0) +
+                as.numeric(difftime(Sys.time(), read_t0, units = "secs")), add = TRUE)
+      # the file, all its sheets, read once (.data_read_file())
+      read <- .data_read_file(f$file_location)
+      df <- read$tables[[1]]
       # columns data_read_head could only read as their plain stored values,
       # because their values need an R package (see .plain_s4_columns())
       s4_conv <- attr(df, "s4_converted") %||% character(0)
-      rds_ws <- tolower(tools::file_ext(f$file_name)) == "rds" &&
-        .rds_is_workspace(f$file_location)
+      f_ext <- tolower(tools::file_ext(f$file_name))
+      rds_ws <- f_ext == "rds" && .rds_is_workspace(f$file_location)
       if (rds_ws) rds_workspace_files <<- c(rds_workspace_files, f$source_file)
+      # what the reader found in an R object that is not a data frame (#826):
+      # kept for the file by .rds_object_table() or .read_rdata_isolated(),
+      # also when the file was read in a separate process
+      robj <- if (f_ext %in% c("rds", "rdata", "rda"))
+        .file_facts_get(f$file_location, "r_object")
+      if (!is.null(robj) && (isTRUE(robj$inside) || length(robj$missing) || is.na(robj$where)))
+        r_object_files[[f$source_file]] <<- robj
       if (is.null(df) || ncol(df) == 0) {
-        # An .RData/.rda that yielded no data frame is an analysis workspace,
-        # not reusable shared data — record it for a sharing recommendation.
-        if (rds_ws || tolower(tools::file_ext(f$file_name)) %in% c("rdata", "rda"))
+        # An R file that yielded no table is an analysis workspace or a saved
+        # model, not reusable shared data — record it for a sharing
+        # recommendation; one whose object needs a package that is not
+        # installed is reported as that instead (#826)
+        if (rds_ws || f_ext %in% c("rdata", "rda") ||
+            (f_ext == "rds" && !is.null(robj) && !length(robj$missing)))
           workspace_files <<- c(workspace_files, f$source_file)
         return(NULL)
       }
@@ -999,7 +1266,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       }
 
       first <- prepare_table(df)
-      sheets <- .data_file_sheets(f$file_location)
+      sheets <- read$sheets
       if (length(sheets) < 2) {
         # Skip a file manifest / table-of-contents (see above), or a file that
         # holds no usable table.
@@ -1020,9 +1287,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # of notes or a codebook is documentation: it counts as a table only
         # when the file holds no other (#379 looked further only when the first
         # sheet failed).
-        prepared <- c(list(first), lapply(sheets[-1], function(sh) {
-          d <- tryCatch(data_read_head(f$file_location, n_rows = Inf, sheet = sh),
-                        error = function(e) NULL)
+        prepared <- c(list(first), lapply(read$tables[-1], function(d) {
           if (is.null(d) || ncol(d) == 0) return(list(manifest = FALSE))
           prepare_table(d)
         }))
@@ -1155,6 +1420,12 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         .table_relations(df, cls, stats_mat, tables[[tb]]$blocks %||% list())
       )
       }))
+    }), metacheck_out_of_memory = function(w) {
+      if (!reading$source_file %in% memory_stopped$source_file)
+        memory_stopped <<- rbind(memory_stopped, data.frame(
+          paper_id = as.character(reading$paper_id %||% NA_character_),
+          source_file = reading$source_file, reason = conditionMessage(w)))
+      invokeRestart("muffleWarning")
     })
     n_files_read <- sum(lengths(per_file) > 0)
     columns_df <- dplyr::bind_rows(Filter(Negate(is.null), per_file))
@@ -1185,14 +1456,16 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         !is.na(all_files$data_format) & all_files$data_format == "tabular"
       n_tabular_all <- sum(is_tabular_data)
       # (not a Git LFS pointer, which has its own line in the summary)
-      n_no_local    <- sum(is_tabular_data & !has_local & !is_lfs)
+      n_no_local    <- sum(is_tabular_data & !has_local & !is_lfs & !is_similar)
     }
 
     # LLM tier (rules-first, LLM fills gaps): for columns whose *concept* the
     # rules left NA, ask the model what the column measures. Concepts under
     # cryptic names (q3 = a reaction time) are exactly what the rules cannot get.
     # The LLM also gives a measurement level, used only to fill an NA level.
-    if (!is.null(columns_df) && nrow(columns_df) > 0 && llm_use()) {
+    # BLOCKED: this LLM classification does not add enough to run it
+    # currently, see .data_llm_classify() (#893).
+    if (!is.null(columns_df) && nrow(columns_df) > 0 && .data_llm_classify()) {
       # Header-signature dedup: classify only the FIRST file of each schema
       # group (the representative) and broadcast its concept/level to the
       # identical-header files afterwards. In a repo of pp1.csv … pp30.csv this
@@ -1323,6 +1596,23 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     all_files$non_tabular_reason[nt] <-
       unlist(non_tabular_files[all_files$source_file[nt]], use.names = FALSE)
   }
+  # Why a data file gave no columns, for the RO-Crate (metacheck:notRead,
+  # repo_file_metadata()): its reading was stopped before the computer ran out
+  # of memory (.run_memory_guarded()). The column always exists.
+  all_files$not_read_reason <- rep(NA_character_, nrow(all_files))
+  all_files$not_read_reason[all_files$source_file %in% memory_stopped$source_file] <-
+    "reading it was stopped because the computer that ran the check had too little free memory"
+  all_files$not_read_reason[all_files$source_file %in% time_stopped] <- sprintf(
+    "it was not read, because the %s minutes for reading the data files of one paper were used up (options(metacheck.max_read_time))",
+    .cap_num(round(read_limit / 60, 1)))
+  # an R file that holds no table: one whose object needs an R package that
+  # was not installed, or only models and other R objects (#843; the crate
+  # otherwise lists it as if it had been read and held nothing)
+  for (sf in names(r_object_files)) {
+    k <- r_object_files[[sf]]
+    if (!is.na(k$where)) next
+    all_files$not_read_reason[all_files$source_file == sf] <- .r_object_not_read(k)
+  }
 
   # Only the description of the files and their columns (repo_file_metadata()):
   # nothing below changes `columns_df`, `all_files`, the previews or the
@@ -1336,6 +1626,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       structure = all_files,
       previews = file_previews,
       previews_partial = previews_partial,
+      memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
       group_no_evidence = group_no_evidence,
@@ -1415,6 +1706,37 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # Tabular data files with no readable copy (download off, no URL, or fetch
   # failed). These are counted but not column-extracted.
+  # Data files taken to be like a sampled one (#864, see 2c)
+  sim_rows <- !is.na(all_files$similar_to %||% rep(NA_character_, nrow(all_files))) &
+    all_files$data_type %in% "data" & !.is_readable_archive(all_files$file_name)
+  n_similar <- sum(sim_rows)
+  n_similar_groups <- length(unique(all_files$similar_to[sim_rows]))
+  summary_similar <- if (n_similar > 0) sprintf(
+    paste0("%d data file%s %s not read. %s to %s of many data files of the same ",
+           "kind and similar size in one folder; we read 3 of each group, and as ",
+           "these had the same columns, we took the others to have the same."),
+    n_similar, plural(n_similar), if (n_similar == 1) "was" else "were",
+    if (n_similar == 1) "It belongs" else "They belong",
+    if (n_similar_groups == 1) "a group" else sprintf("%d groups", n_similar_groups)
+  ) else NULL
+  if (n_zip_similar > 0) summary_similar <- c(summary_similar, sprintf(
+    paste0("%d ZIP file%s %s not downloaded. %s to %s of many ZIP files of the same ",
+           "kind and similar size in one folder; we downloaded 3 of each group, and as ",
+           "these held the same (tables with the same columns, other files of the same ",
+           "kind), we took the others to hold the same."),
+    n_zip_similar, plural(n_zip_similar), if (n_zip_similar == 1) "was" else "were",
+    if (n_zip_similar == 1) "It belongs" else "They belong",
+    if (n_zip_similar_groups == 1) "a group" else sprintf("%d groups", n_zip_similar_groups)))
+  if (n_gz_similar > 0) summary_similar <- c(summary_similar, sprintf(
+    paste0("%d compressed file%s (.gz, .bz2 or .xz) %s not downloaded. %s to %s of many ",
+           "compressed files of the same kind and similar size in one folder; we ",
+           "downloaded and unpacked 3 of each group, and as these held the same (a table ",
+           "with the same columns, or another file of the same kind), we took the others ",
+           "to hold the same."),
+    n_gz_similar, plural(n_gz_similar), if (n_gz_similar == 1) "was" else "were",
+    if (n_gz_similar == 1) "It belongs" else "They belong",
+    if (n_gz_similar_groups == 1) "a group" else sprintf("%d groups", n_gz_similar_groups)))
+
   summary_nolocal <- if (n_no_local > 0) sprintf(
     paste0("%d tabular data file%s could not be read because %s not downloaded. ",
            "%s"),
@@ -1429,7 +1751,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # .RData/.rda workspaces with no reusable data: a sharing recommendation.
   n_workspace <- length(unique(workspace_files))
   summary_workspace <- if (n_workspace > 0) sprintf(
-    paste0("%d R workspace file%s (`.RData`/`.rda`) contain%s no reusable ",
+    paste0("%d R workspace file%s (`.RData`/`.rda`/`.rds`) contain%s no reusable ",
            "tabular data — only fitted models or saved session objects. Such ",
            "files need R (and the exact packages used) to open and are not ",
            "machine-readable. Share the underlying data as CSV (or a documented ",
@@ -1508,6 +1830,19 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         plural(n_part, "this table", "these tables")))
     }
   }
+  if (length(time_stopped) > 0) {
+    n_late <- length(time_stopped)
+    report <- c(report, sprintf(
+      "%d data file%s not read, because the %s minutes for reading the data files of one paper were used up: the columns and the data-quality checks below describe the files read before that. Raise `options(metacheck.max_read_time = )` to read more.",
+      n_late, plural(n_late, " was", "s were"), .cap_num(round(read_limit / 60, 1))))
+  }
+  if (nrow(memory_stopped) > 0) {
+    n_stop <- nrow(memory_stopped)
+    report <- c(report, sprintf(
+      "%d file%s could not be checked, because reading %s was stopped before the computer ran out of memory. Check %s on a computer with more memory, or share the data in smaller files (an old .xls file is read whole; the sheets of an .xlsx or .ods file are read in blocks of rows).",
+      n_stop, plural(n_stop), plural(n_stop, "it", "them"), plural(n_stop, "it", "them")),
+      paste0("- ", memory_stopped$source_file, ": ", memory_stopped$reason))
+  }
 
   if (n_columns > 0) {
     # Descriptives overview, one table per source file. columns_df already
@@ -1558,7 +1893,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   }
 
-  if (llm_use()) {
+  # (no sentence while the LLM classifications are blocked, see
+  # .data_llm_classify(), #893)
+  if (.data_llm_classify()) {
     n_groups <- length(unique(stats::na.omit(all_files$group)))
     llm_text <- sprintf(
       "%sreviewed ambiguous cases (%d file%s, %d column%s) and assigned study groups (%d study group%s detected).",
@@ -1717,7 +2054,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # columns and files the model gave no usable answer for, per paper (#673);
   # NA when the model was not used, so a run without it does not read as one
   # without failures
-  count_by_paper <- function(pids) if (!llm_use()) NA_integer_ else
+  # (always NA while the LLM classifications are blocked, see
+  # .data_llm_classify(), #893)
+  count_by_paper <- function(pids) if (!.data_llm_classify()) NA_integer_ else
     if (nrow(summary_table) == 1) length(pids) else
     vapply(summary_table$paper_id, \(id) sum(pids %in% id), integer(1), USE.NAMES = FALSE)
   summary_table$llm_cols_unanswered <- count_by_paper(llm_col_unanswered)
@@ -1728,7 +2067,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # .report_brief_summary_text().
   summary_text <- c(failed_text$summary, not_listed$summary, unpack_text$summary, lfs_text$summary,
                     summary_keys, summary_files,
-                     summary_data, summary_studies,
+                     summary_data, summary_similar, summary_studies,
                      summary_ungrouped, summary_nolocal, summary_omitted,
                      summary_workspace, summary_nontabular, summary_trial_level) |>
     paste("\n- ", x = _, collapse = "")
@@ -1789,6 +2128,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # yields a usable preview to check (see .dv_space_csv_findings() below).
   space_csv_findings_df <- .dv_space_csv_findings(structure_df)
   rds_ws_findings_df <- .dv_rds_workspace_findings(rds_workspace_files)
+  r_object_findings_df <- .dv_r_object_findings(r_object_files)
 
   # Per-paper spreadsheet counts, for both the early return (empty(), below)
   # and the main return's dv_summary_table.
@@ -1842,18 +2182,23 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # a paper's whole data_check summary and report were lost.
   empty <- function(text) {
     file_findings_df <- dplyr::bind_rows(spreadsheet_findings_df, space_csv_findings_df,
-                                         rds_ws_findings_df)
+                                         rds_ws_findings_df, r_object_findings_df)
     if (nrow(spreadsheet_findings_df) > 0)
       text <- paste(text, .dv_spreadsheet_summary_text(spreadsheet_findings_df,
                                                        n_spreadsheet_files))
     if (nrow(space_csv_findings_df) > 0)
       text <- paste(text, .dv_space_csv_summary_text(space_csv_findings_df))
+    if (nrow(r_object_findings_df) > 0)
+      text <- paste(text, .dv_r_object_summary_text(r_object_findings_df))
     dv_report <- c(
       if (nrow(spreadsheet_findings_df) > 0)
         .dv_spreadsheet_report(spreadsheet_findings_df, n_spreadsheet_files),
       if (nrow(space_csv_findings_df) > 0)
         c("#### Space-separated .csv files",
-          .dv_space_csv_summary_text(space_csv_findings_df)))
+          .dv_space_csv_summary_text(space_csv_findings_df)),
+      if (nrow(r_object_findings_df) > 0)
+        c("#### R files that are not tables",
+          .dv_r_object_summary_text(r_object_findings_df)))
     # Same "worst of the two halves" rule as the main return's light.
     rank <- c(na = 0L, green = 1L, yellow = 2L, red = 3L)
     # Yellow also when tabular data files were found but none could be read:
@@ -1893,6 +2238,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       structure = all_files,
       previews = file_previews,
       previews_partial = previews_partial,
+      memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
       manifest_path = manifest_path,
@@ -2178,6 +2524,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # respondents that look careless. Needs the `careless` package; skipped (with a
   # note) when it is not installed. Findings feed the same per-column tally as a
   # "Careless responding" check, one row per (file, flagged respondent).
+  # Only with `careless = TRUE`: off by default, as it takes long on large
+  # files and tells little.
   careless_specs <- list()   # per flagged respondent, for the dv_report table
   careless_note  <- NULL
   careless_avail <- requireNamespace("careless", quietly = TRUE)
@@ -2187,7 +2535,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # "nothing there" — see .dv_careless_coverage_text().
   careless_scored  <- 0L
   careless_skipped <- 0L
-  for (file in names(previews)) {
+  for (file in if (isTRUE(careless)) names(previews) else character(0)) {
     df <- previews[[file]]
     if (is.null(df) || ncol(df) < .dv_careless_min_items ||
         nrow(df) < .dv_careless_min_rows) {
@@ -2283,7 +2631,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # "Potential Issues" table but are excluded from n_flagged/check_counts
   # below, which are column-level tallies.
   findings_df <- dplyr::bind_rows(findings_df, spreadsheet_findings_df,
-                                  space_csv_findings_df, rds_ws_findings_df)
+                                  space_csv_findings_df, rds_ws_findings_df,
+                                  r_object_findings_df)
 
 
 
@@ -2368,6 +2717,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (nrow(space_csv_findings_df) > 0 && dv_tl == "green") dv_tl <- "yellow"
   # And for an .rds file that readRDS() cannot open.
   if (nrow(rds_ws_findings_df) > 0 && dv_tl == "green") dv_tl <- "yellow"
+  # And for an R file whose table lies inside another object, or that needs
+  # an R package that is not installed (#826).
+  if (nrow(r_object_findings_df) > 0 && dv_tl == "green") dv_tl <- "yellow"
 
   # ── 4. Report ────────────────────────────────────────────────────────────────
   dv_summary_text <- if (n_flagged == 0) {
@@ -2427,13 +2779,26 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (nrow(rds_ws_findings_df) > 0)
     dv_summary_text <- paste(dv_summary_text,
                              .dv_rds_workspace_summary_text(rds_ws_findings_df))
+  if (nrow(r_object_findings_df) > 0)
+    dv_summary_text <- paste(dv_summary_text,
+                             .dv_r_object_summary_text(r_object_findings_df))
 
   dv_report <- c(
-    "This module runs automated data-quality checks (empty columns, SPSS filter variables, category casing, stray whitespace, numbers stored as text, problematic and colliding column names, mixed text encodings, personal information, spreadsheet formatting, and careless responding) on the extracted data files.",
+    sprintf("This module runs automated data-quality checks (empty columns, SPSS filter variables, category casing, stray whitespace, numbers stored as text, problematic and colliding column names, mixed text encodings, personal information, %s) on the extracted data files.",
+            if (isTRUE(careless)) "spreadsheet formatting, and careless responding" else "and spreadsheet formatting"),
     sprintf("We examined %d column%s across %d data file%s.",
             n_columns, plural(n_columns),
             length(previews), plural(length(previews)))
   )
+  # Say plainly that the results rest on a sample when files of a group were
+  # not opened (#864, see 2c); the summary gives the counts per kind.
+  n_sampled_out <- n_similar + n_zip_similar + n_gz_similar
+  if (n_sampled_out > 0) dv_report <- c(dv_report, sprintf(
+    paste0("Not every file was opened: %d file%s belong%s to groups of many ",
+           "similar files in one folder, and opening all of them would take too ",
+           "long. We opened a sample of each group; the column counts and the ",
+           "traffic light are based on the files opened."),
+    n_sampled_out, plural(n_sampled_out), if (n_sampled_out == 1) "s" else ""))
 
   # Single "Issues identified" table: one row per (file, column) that has at
   # least one issue, one cell listing every issue found for it (icon + short
@@ -2621,6 +2986,11 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     # One row per COLUMN: what each column is (representation, level, concept,
     # role, unit, quality). Read by codebook_check and psychds_check.
     table = columns_df %||% data.frame(),
+    # the files whose download failed (repo_url, file_name, error) and those
+    # left out as too large (repo_url, file_name, file_size), which the report
+    # names; for the RO-Crate (repo_file_metadata(results = ))
+    download_failed = failed_files,
+    download_oversize = oversize_files,
     # One row per FINDING: what is wrong with a column, a sheet or a respondent.
     # A different grain from `table` on purpose -- one column can raise several
     # findings, and a spreadsheet-formatting or careless-responding finding has
@@ -2633,6 +3003,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     previews = file_previews,       # full read data frames
     # tables kept with their first rows only (max_previews_size, #733)
     previews_partial = previews_partial,
+    # files whose reading was stopped before the computer ran out of memory
+    memory_stopped = memory_stopped,
     gated_repos = listing_gated,    # repos found but not listable (size gate, ...)
     # repos refused for their number of files (max_files_per_repo), whose rows
     # `structure` no longer has: the later checks name them (#706)

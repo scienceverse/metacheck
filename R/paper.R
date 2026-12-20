@@ -655,15 +655,7 @@ paper_id <- function(paper) {
 # character(0), repo_n = 0) stopped with "arguments imply differing number of
 # rows: 0, 1" (U79).
 .per_paper_table <- function(paper, ...) {
-  # Accept a text_search() table (data frame with paper_id) as well as a paper
-  # or paperlist, so stat_check/stat_effect_size do not fail on a text table
-  # with no matches (U269).
-  pids <- if (is.data.frame(paper) && "paper_id" %in% names(paper)) {
-    unique(as.character(paper$paper_id))
-  } else {
-    paper_id(paper) %||% character(0)
-  }
-  out <- data.frame(paper_id = pids,
+  out <- data.frame(paper_id = paper_id(paper) %||% character(0),
                     stringsAsFactors = FALSE)
   cols <- list(...)
   for (nm in names(cols)) out[[nm]] <- rep(cols[[nm]], length.out = nrow(out))
@@ -812,11 +804,10 @@ ref_table <- function(paper) {
 #' @param save_path the directory to save the JSON file in; there is no default, because CRAN does not allow writing into the
 #'   working directory unless you ask for it
 #' @param schema_version NULL (the default) saves the paper object as is;
-#'   "12.0" saves a bibr export schema 12.0 file, for a paper read from a bibr
-#'   12.0 export or converted with `grobid_to_bibr(schema_version = "12.0")`.
-#'   The file keeps the paper's extraction block (a bibr export keeps bibr as
-#'   its producer and the time bibr extracted it) and names metacheck as the
-#'   converter.
+#'   "12.0" saves a bibr export schema 12.0 (or 12.6 for publisher XML) file;
+#'   "13.0" saves a bibr export schema 13.0 file. The file keeps the paper's
+#'   extraction block (a bibr export keeps bibr as its producer and the time
+#'   bibr extracted it) and names metacheck as the converter.
 #'
 #' @returns the path to the JSON file
 #' @export
@@ -828,8 +819,8 @@ ref_table <- function(paper) {
 #' read(json)$info$title
 paper_write <- function(paper, file_name = NULL, save_path,
                         schema_version = NULL) {
-  if (!is.null(schema_version) && !identical(schema_version, "12.0")) {
-    stop("schema_version must be NULL or \"12.0\"", call. = FALSE)
+  if (!is.null(schema_version) && !schema_version %in% c("12.0", "13.0")) {
+    stop("schema_version must be NULL, \"12.0\", or \"13.0\"", call. = FALSE)
   }
 
   # made before its full path is asked for, which warned for a new folder
@@ -857,7 +848,7 @@ paper_write <- function(paper, file_name = NULL, save_path,
     # digits = NA writes 15 significant digits, so rewriting a bibr export
     # changed values such as 0.9411764705882353 (U22); those are written with
     # the digits they need
-    jsonlite::write_json(.json_exact_doubles(.paper_to_bibr12(paper)), json_path,
+    jsonlite::write_json(.json_exact_doubles(.paper_to_bibr12(paper, schema_version)), json_path,
                          na = "null",
                          null = "null",
                          auto_unbox = TRUE,

@@ -47,7 +47,10 @@ test_that("rendering error", {
   modules <- test_path("modules", "bad-report.R")
   output_format <- "html"
 
-  # qmd fails to render
+  # qmd fails to render: the R code in bad-report's text is not run any more
+  # (#854), so the renderer itself fails here
+  local_mocked_bindings(quarto_render = function(...) stop("rendering failed"),
+                        .package = "quarto")
   output_file <- withr::local_tempfile(fileext = paste0(".", output_format))
   expect_warning(rep <- report(paper, modules, output_file, output_format),
                  "There was an error rendering your report")
@@ -643,4 +646,38 @@ test_that("module_report credits every author, and scroll_table breaks lines in 
   rep <- module_report(module_run(demopaper(), "stat_p_exact"))
   expect_match(rep, "developed by Lisa DeBruine and Daniel Lakens", fixed = TRUE)
   expect_match(scroll_table(c("a\nb", "c")), "a<br>b", fixed = TRUE)
+})
+
+test_that("report pages run no R code quoted from the paper or its files (#854)", {
+  prev <- report_type()
+  withr::defer(report_type(prev))
+  marker <- gsub("\\", "/", withr::local_tempfile(), fixed = TRUE)
+  code <- sprintf("writeLines('ran', '%s')", marker)
+  paper <- test_paper()
+  paper$info$title <- sprintf("A title with `r %s`", code)
+  mo <- list(module = "quoted", title = "Quoted", traffic_light = "red",
+             summary_text = sprintf("Column `r %s` in the data", code),
+             report = paste0("````\n`r intercept` = c(NA, r_int)\n```{r}\n", code,
+                             "\n```\n````\n\n```{bash}\necho ran\n```"))
+  for (rt in c("full", "brief", "simple", "checklist")) {
+    report_type(rt)
+    qmd <- report_qmd(list(quoted = mo), paper)
+    # no R setup chunk, and knitr finds nothing to run
+    expect_false(grepl("include=FALSE", qmd, fixed = TRUE))
+    expect_false(grepl(knitr::all_patterns$md$chunk.begin, strsplit(qmd, "\n")[[1]], perl = TRUE) |> any())
+    expect_false(grepl(knitr::all_patterns$md$inline.code, qmd, perl = TRUE))
+    suppressWarnings(knitr::knit(text = qmd, quiet = TRUE, envir = new.env()))
+    expect_false(file.exists(marker))
+  }
+})
+
+test_that("a module's report text with broken R code renders as text (#854)", {
+  skip_if_quick()
+  skip_on_ci()
+  skip_on_cran()
+  skip_if_not_installed("quarto")
+  output_file <- withr::local_tempfile(fileext = ".html")
+  expect_no_warning(rep <- report(demopaper(), test_path("modules", "bad-report.R"), output_file, "html"))
+  txt <- paste(readLines(output_file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  expect_match(txt, "bad code", fixed = TRUE)
 })

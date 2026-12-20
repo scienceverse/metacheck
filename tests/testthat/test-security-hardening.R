@@ -258,11 +258,16 @@ test_that("repro_materialize_layout uses non-world-writable permissions (D135)",
   expect_equal(bitwAnd(dmode, strtoi("0002", 8L)), 0L)
 })
 
-test_that("Docker run phase mounts /rlib and /pylib read-only (D136)", {
+test_that("Docker run phase mounts /rlib and /pylib writable (#575, item 8)", {
+  # a package can keep data in its own folder while a script runs:
+  # zipcodeR::download_zip_data() stopped with "Read-only file system"
+  # (10.1002/pan3.10527); the library is the paper's own, removed after the check
   r_body <- paste(deparse(body(repro_run_scripts_docker)), collapse = "\n")
   py_body <- paste(deparse(body(repro_run_scripts_py_docker)), collapse = "\n")
-  expect_match(r_body, '\\.repro_docker_lib_mount\\([^)]*read_only\\s*=\\s*TRUE')
-  expect_match(py_body, '\\.repro_docker_lib_mount\\([^)]*read_only\\s*=\\s*TRUE')
+  expect_match(r_body, '\\.repro_docker_lib_mount\\(lib_dir_norm,\\s*"/rlib"')
+  expect_match(py_body, '\\.repro_docker_lib_mount\\(lib_dir_norm,\\s*"/pylib"')
+  expect_no_match(r_body, '\\.repro_docker_lib_mount\\([^)]*read_only\\s*=\\s*TRUE')
+  expect_no_match(py_body, '\\.repro_docker_lib_mount\\([^)]*read_only\\s*=\\s*TRUE')
 })
 
 test_that("scroll_table defeats R-chunk and inline-R injection in headers, list-columns, and CR/LF cells (D75)", {

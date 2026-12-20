@@ -375,6 +375,7 @@
 #'   and a crashed/killed run does not lose the papers that already
 #'   completed. `NULL` (the default) does not write anything; every paper's
 #'   result is still returned in memory either way.
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
 reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
@@ -397,7 +398,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                                   skip_on_api_limit = FALSE,
                                   tables_dir = NULL,
                                   workers = 1,
-                                  results_dir = NULL) {
+                                  results_dir = NULL,
+                                  llm = llm_use()) {
   # paper <- psychsci[[233]] # to test (many code files, several issues)
   sandbox <- match.arg(sandbox)
   # Provenance, kept for a TRO (metacheck #404; R/provenance.R): when the check
@@ -459,7 +461,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     return(.reproducibility_check_batch(
       paper, workers = workers, results_dir = results_dir,
       local_path = local_path, local_only = local_only,
-      model = model, params = params,
+      model = model, params = params, llm = llm,
       execute = execute, sandbox = sandbox,
       docker_use_declared_version = docker_use_declared_version,
       install_missing = install_missing,
@@ -478,26 +480,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # one, the scripts of all papers were pooled and given to the first paper.
   if (.is_paper_list(paper) && length(paper) > 1) {
     pids <- names(paper)
-    # Keep chained upstream outputs (code_check, data_check, repo_check) cut to
-    # each paper's rows so sequential multi-paper runs reuse them instead of
-    # re-running and dropping injected outputs (U265).
-    live_prev <- get0(".__mc__prev_outputs", ifnotfound = list())
-    slice_prev_for_pid <- function(prev, pid) {
-      if (!length(prev)) return(prev)
-      stats::setNames(lapply(names(prev), function(mod_nm) {
-        mo <- prev[[mod_nm]]
-        if (!is.list(mo)) return(mo)
-        out <- lapply(mo, function(el) {
-          if (is.data.frame(el) && "paper_id" %in% names(el)) {
-            el[el$paper_id %in% pid, , drop = FALSE]
-          } else {
-            el
-          }
-        })
-        if (is.null(out$module)) out$module <- mod_nm
-        out
-      }), names(prev))
-    }
     if (isTRUE(execute) && sandbox == "process" &&
         !isTRUE(getOption("metacheck._repro_process_warned"))) {
       warning("Running paper code with sandbox = \"process\" does not isolate ",
@@ -507,29 +489,22 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       options(metacheck._repro_process_warned = TRUE)
       on.exit(options(metacheck._repro_process_warned = prev_pw), add = TRUE)
     }
-    results <- stats::setNames(lapply(pids, function(pid) {
-      paper_in <- if (length(live_prev)) {
-        .repro_chain_paper(paper[[pid]], slice_prev_for_pid(live_prev, pid))
-      } else {
-        paper[[pid]]
-      }
-      module_run(
-        paper_in, "reproducibility_check",
-        local_path = local_path, local_only = local_only,
-        model = model, params = params,
-        execute = execute, sandbox = sandbox,
-        docker_use_declared_version = docker_use_declared_version,
-        install_missing = install_missing,
-        recorded_versions = recorded_versions,
-        install_timeout = install_timeout,
-        cran_install_main = cran_install_main,
-        timeout = timeout, total_timeout = total_timeout, internet = internet,
-        keep_sandbox = keep_sandbox,
-        cache = cache, download = download, skip_types = skip_types,
-        peek_zips = peek_zips, max_file_size = max_file_size,
-        max_download_size = max_download_size,
-        skip_on_api_limit = skip_on_api_limit, tables_dir = tables_dir)
-    }), pids)
+    results <- stats::setNames(lapply(pids, function(pid) module_run(
+      paper[[pid]], "reproducibility_check",
+      local_path = local_path, local_only = local_only,
+      model = model, params = params, llm = llm,
+      execute = execute, sandbox = sandbox,
+      docker_use_declared_version = docker_use_declared_version,
+      install_missing = install_missing,
+      recorded_versions = recorded_versions,
+      install_timeout = install_timeout,
+      cran_install_main = cran_install_main,
+      timeout = timeout, total_timeout = total_timeout, internet = internet,
+      keep_sandbox = keep_sandbox,
+      cache = cache, download = download, skip_types = skip_types,
+      peek_zips = peek_zips, max_file_size = max_file_size,
+      max_download_size = max_download_size,
+      skip_on_api_limit = skip_on_api_limit, tables_dir = tables_dir)), pids)
     return(.repro_combine_papers(results, pids, workers = 1))
   }
 
@@ -650,16 +625,12 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # column classification or scale naming (data_check's own optional
     # refinement over what deterministic rules already resolve) -- only on
     # file names/locations, code language, and the path-rewrite plan. So
-    # force llm_use(FALSE) for JUST this fallback call, regardless of
-    # whatever the caller's session has set globally: a solo
-    # reproducibility_check retest run with llm_use(TRUE) left on from
-    # unrelated work would otherwise pay data_check's full LLM-classification
-    # cost (which can be slow) for a result this module never uses. Restored
-    # unconditionally on exit, including on error, so it never leaks into the
-    # caller's session.
-    prev_llm_use <- llm_use()
-    llm_use(FALSE)
-    on.exit(llm_use(prev_llm_use), add = TRUE)
+    # this fallback call runs with llm = FALSE, whatever this module's own
+    # `llm` value or the global llm_use() is: a solo reproducibility_check
+    # run with the model on would otherwise pay data_check's full
+    # LLM-classification cost (which can be slow) for a result this module
+    # never uses. module_run() applies the value to that call only (#894).
+    args$llm <- FALSE
 
     do.call(module_run, args)
   }

@@ -5,7 +5,7 @@
 \title{Describe the files of a downloaded repository}
 \usage{
 repo_file_metadata(
-  repo_dir,
+  repo_dir = NULL,
   output_dir,
   url = NULL,
   contents = NULL,
@@ -13,11 +13,18 @@ repo_file_metadata(
   psychds = FALSE,
   quiet = FALSE,
   listing = NULL,
-  licence = NULL
+  licence = NULL,
+  scales = FALSE,
+  parts = NULL,
+  checks = TRUE,
+  results = NULL,
+  name = NULL,
+  tasks = FALSE
 )
 }
 \arguments{
-\item{repo_dir}{a repository folder, such as a folder in \code{\link[=repo_cache_dir]{repo_cache_dir()}}}
+\item{repo_dir}{a repository folder, such as a folder in \code{\link[=repo_cache_dir]{repo_cache_dir()}}.
+Not needed with \code{checks = FALSE}.}
 
 \item{output_dir}{the folder to write \code{ro-crate-metadata.json} to}
 
@@ -59,6 +66,73 @@ whole folder, or values named by the address of each repository (as in
 nothing, so they cannot know it. A repository without a stated licence
 gets the LICENSE file at its top, when it has one; a folder with several
 repositories gets the licence of each, as a list.}
+
+\item{scales}{if \code{TRUE}, find the scales in the data tables and describe
+them (see Details); this runs codebook_check's scale detection, which is
+still being validated and takes longer. Default \code{FALSE}.}
+
+\item{parts}{the path of a file to keep the parts of the description in
+(an .rds file), or \code{NULL} (default) to keep none. The description is
+written from parts: what each of the three checks found, the list of
+files with their hashes, and what is known from elsewhere (\code{url},
+\code{listing}, \code{licence}, \code{paper} and the paper's funding). Each part is kept
+with the version of metacheck that made it and the time. See Details.}
+
+\item{checks}{if \code{TRUE} (default), run the checks on the folder and hash
+its files. If \code{FALSE}, run nothing and read no file of the repository:
+the description is written again from the file \code{parts} an earlier call
+wrote, with \code{url}, \code{listing}, \code{licence} and \code{paper} replacing what it
+holds when they are given. \code{contents} and \code{scales} are then not used.}
+
+\item{results}{the results of \code{repo_check}, \code{data_check} and
+\code{codebook_check} when they have already run on the paper, as
+\code{\link[=report_module_run]{report_module_run()}} or \code{\link[=report]{report()}} return them, or \code{NULL} (default).
+The checks are then not run again: the description is written from
+these results, and \code{repo_dir} is the folder the checks downloaded the
+files to, with one folder per repository (\code{\link[=repo_cache_dir]{repo_cache_dir()}}, or the
+session's folder of downloads). \code{listing} is then \code{repo_check}'s table
+unless given, and the scales are described when \code{codebook_check} ran
+with \code{extract_scales = TRUE}.
+The description then also says what was missing from the downloads,
+which only such a run knows: the repositories whose list of files is
+incomplete (\code{metacheck:repositoriesIncomplete}, from \code{repo_check}) and
+the files that were listed but not downloaded, because the download
+failed or the file was too large (\code{metacheck:filesNotDownloaded}, from
+\code{data_check} and \code{code_check}), each with the reason. With \code{parts}, this
+is kept as the part \code{downloads}, also when the folder is checked again
+later without \code{results}.}
+
+\item{name}{the name the description gives the repository when no paper
+gives a title, and in its description; default the name of the folder
+\code{repo_dir}. Give it when the folder's name says nothing, as that of a
+folder of downloads.}
+
+\item{tasks}{if \code{TRUE}, find the experimental tasks (a Stroop task, a
+go/no-go task) in the trial-by-trial files that jsPsych, Inquisit,
+E-Prime and Behaverse write, and describe each as a \code{metacheck:Task}:
+its files, the number of participants and of trials, the columns of the
+response time, the accuracy and the condition, the mean and standard
+deviation of the participants' response times and accuracy (overall and
+per condition), and their split-half reliability. It reads every such
+file in full. The columns of the folder's other tables that hold the
+participants' averages of a task (a mean response time per condition,
+a percentage of errors) are listed as its \code{metacheck:summaryColumns}:
+each is compared with the averages of the trials under rules for
+excluding outlying trials (bounds and standard deviations, also those
+the scripts state), and listed when at least 70\% of the participants
+agree and the correlation is at least .9, with the rule that agrees
+best (\code{metacheck:trialExclusion}). A task whose name, files or folders
+carry the name of a task in the dictionary of tasks (the Cognitive
+Atlas, with tasks added by hand) also gets that name as
+\code{metacheck:standardName}, with the task's page in the Atlas when it
+has one (\code{sameAs}) and \code{metacheck:nameConfidence} ("high" when
+\code{paper} has the full name, else "medium"). A task whose columns fit
+certain tasks (a condition "congruent" fits a Stroop, a Simon and a
+flanker task) gets the fitting name that \code{paper} uses in at least two
+sentences. The files PsychoPy saves of one session (a file with every
+trial, a workbook and a file per loop) count once, and a task links
+to the PsychoPy program that wrote it (\code{metacheck:program}) when the
+deposit holds it.}
 }
 \value{
 the path of the file written, invisibly
@@ -76,6 +150,32 @@ as its sheets each have their own. The description is small, so it can be kept w
 is too large to keep, and it tells what the file was and where to get it.
 }
 \details{
+With \code{scales = TRUE}, the scales codebook_check finds in the data tables
+(\code{extract_scales}, chosen with its selection rule) are described too, each
+as an entity of
+type \code{metacheck:Scale}: its file, its items (the variables), its name and
+where the name came from (the paper, metacheck's list of instruments),
+the answer options (and, for a test, that each answer is scored correct
+(1) or incorrect (0): \code{metacheck:itemScoring}), Cronbach's alpha and
+omega in that file, the items
+that are reversed, what the scripts and stored score columns say about
+how the items were scored (and from these whether they were summed or
+averaged: \code{metacheck:scoredAs}), and the selection rule's probability. A scale found in copies of one data file (stored
+in two folders, or as .sav and .csv: its items have the same number of
+values, of missing values, mean and standard deviation in each) is
+described once, with the other files as \code{metacheck:sameDataIn}. Each
+data table lists its scales (\code{metacheck:scales}) and the columns of rating answers that are in no
+scale (\code{metacheck:ratingColumnsNotInScale}; columns codebook_check
+labels as export machinery, such as PsychoPy's loop counters, are left
+out), and each item names its
+scale (\code{metacheck:inScale}). With \code{paper}, the checks then read the
+paper's text, which helps to name the scales. Each scale's definition is
+also written in the OpenScales format (OSD 1.1.0: its items, answer
+options and scoring, with metacheck's findings in \verb{_metacheck}), as
+\verb{openscales/<code>/<code>.osd} in \code{output_dir}. That file is part of the
+crate (\code{conformsTo} the OpenScales specification) and the scale points to
+it (\code{subjectOf}).
+
 The folder is read as \code{\link[=report_repository]{report_repository()}} reads it: \code{repo_check},
 \code{data_check} and \code{codebook_check} run on the folder (and on the unpacked
 contents of each downloaded archive in it), nothing is downloaded,
@@ -100,6 +200,35 @@ paper prints it), and the
 fields metacheck cannot fill in, for the authors to complete: the authors
 ("unknown" without a paper), the licence when the folder has none, the
 study design, and when and how the data were collected and processed.
+\subsection{Writing the description again from its parts}{
+
+Reading every data file takes most of the time. With \code{parts}, what was
+found is kept, so a later change that does not need the files (the
+paper's references, the licences, the addresses of the files, how the
+file is laid out) takes seconds:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{repo_file_metadata(repo, out, paper = paper, parts = "crate-parts.rds")
+# later, without the repository's files:
+repo_file_metadata(output_dir = out, paper = newer_paper,
+                   parts = "crate-parts.rds", checks = FALSE)
+}\if{html}{\out{</div>}}
+
+The scales are found from the data itself, so a change to how they are
+found needs the checks, and the files, again. The tasks can be added on
+their own: with \code{checks = FALSE} and \code{tasks = TRUE}, only the tasks are
+found in the files of \code{repo_dir} (the files the parts list), and the rest
+of the description is kept as the parts hold it. The tasks are named
+from \code{paper} when it is given, else from the paper the parts hold:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{repo_file_metadata(repo, out, parts = "crate-parts.rds", checks = FALSE,
+                   tasks = TRUE)
+}\if{html}{\out{</div>}}
+
+A check that failed (it stopped with an error, or ran out of time) is
+named in the description (\code{metacheck:checksFailed}), and the parts note
+it, so that what it would have described is not taken to be absent and
+the check can be run again on the files.
+}
 }
 \examples{
 \donttest{

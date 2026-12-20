@@ -34,10 +34,11 @@
 #'   validation; default `FALSE`). The declared `info$funding_statement` is
 #'   used whenever the text search finds nothing, with or without this option
 #'   (#719)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
 #'
-funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE) {
+funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = llm_use()) {
   # nothing to check in an empty paper or list: "na", not red or green
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
@@ -103,21 +104,11 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE) {
   # 58 British Ecological Society papers with declared funders, 10 had "no
   # funding statement". Declared funders count as a funding statement.
   funders <- .funding_declared(paper)
-  bibr_stmt <- if (isTRUE(use_bibr)) {
-    .funding_bibr_statements(paper)
-  } else {
-    data.frame(paper_id = character(0), text = character(0), stringsAsFactors = FALSE)
-  }
 
   # summary_table ----
   ids <- paper_id(paper)
   in_text <- ids %in% from_text
-  in_meta <- ids %in% funders$paper_id | ids %in% declared$paper_id | ids %in% bibr_stmt$paper_id
-  only_stmt <- bibr_stmt[!(bibr_stmt$paper_id %in% table$paper_id) &
-                         !(bibr_stmt$paper_id %in% funders$paper_id), , drop = FALSE]
-  if (nrow(only_stmt)) {
-    table <- dplyr::bind_rows(table, only_stmt)
-  }
+  in_meta <- ids %in% funders$paper_id | ids %in% declared$paper_id
   summary_table <- data.frame(paper_id = ids)
   summary_table$funding_found <- in_text | in_meta
   # where the answer is from: the sentence found ("text"), the statement or

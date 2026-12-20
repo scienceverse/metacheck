@@ -3,7 +3,7 @@
 #' Search the text of a paper or list of paper objects. Also works on the table results of a `text_search()` call.
 #'
 #' @details
-#' The section argument can take a vector of section names, or a PERL regular expression (use ".*" to match all sections). Possible section types are abstract, intro, method, results, discussion, references, acknowledgment, funding, endnote, footnote, table, figure, and unknown. The default includes all sections except references, tables and figures.
+#' To search only some sections, filter the result on its `section_type` column, for example `text_search(paper, "power") |> dplyr::filter(section_type == "method")`. Possible section types are abstract, intro, method, results, discussion, references, acknowledgment, funding, endnote, footnote, table, figure, and unknown. The reference section is searched only when `include_refs = TRUE`.
 #'
 #' @param paper a paper object or a list of paper objects
 #' @param pattern the regex pattern to search for, if a vector with length > 1, the patterns will be searched separately and combined

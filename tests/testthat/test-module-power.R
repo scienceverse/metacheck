@@ -656,3 +656,37 @@ test_that("power's fallback uses the module's own schema, and a field no answer 
   expect_false(isTRUE(mo$table$complete))    # alpha, power and software were not given
   expect_true(any(grepl("\"title\": \"Power Analyses\"", prompts, fixed = TRUE)))
 })
+
+test_that("power: the llm argument sets the model for this module only (#894)", {
+  module <- "power"
+  withr::local_options(metacheck.llm.use = FALSE, metacheck.llm.cache = FALSE)
+  llm_model("groq/llama-3.3-70b-versatile")
+  paper <- test_paper(text = "The a priori power analysis determined a sample size of 15 in each group for 80% power with a medium effect size.")
+  testthat::local_mocked_bindings(
+    chat = .mock_structured_chat(list(
+      "sample size of 15" = list(power_analyses = list(list(
+        power_type = "apriori", sample_size = 30, power = 0.8
+      )))
+    )), .package = "ellmer")
+
+  # the model is off globally: only llm = TRUE asks it
+  mo <- module_run(paper, module)
+  expect_false("sample_size" %in% names(mo$table))
+  mo <- module_run(paper, module, llm = TRUE)
+  expect_equal(mo$table$sample_size, 30)
+  expect_false(llm_use())
+
+  # the model is on globally: llm = FALSE keeps this module from asking it
+  llm_use(TRUE)
+  mo <- module_run(paper, module, llm = FALSE)
+  expect_false("sample_size" %in% names(mo$table))
+  expect_true(llm_use())
+
+  # in a series, ethics_check reads the result power made with its own value
+  llm_use(FALSE)
+  out <- report_module_run(paper, c("power", "ethics_check"),
+                           args = list(power = list(llm = TRUE)))
+  expect_equal(out$power$table$sample_size, 30)
+  expect_true(out$power$llm)
+  expect_false(out$ethics_check$llm)
+})

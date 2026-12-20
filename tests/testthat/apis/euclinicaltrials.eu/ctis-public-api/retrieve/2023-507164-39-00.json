@@ -1,0 +1,3238 @@
+{
+    "ctNumber": "2023-507164-39-00",
+    "ctStatus": "Authorised",
+    "startDateEU": "2021-12-01",
+    "decisionDate": "2023-10-23T14:00:50.164",
+    "publishDate": "2026-06-11T03:40:10.502515815",
+    "ctPublicStatusCode": 4,
+    "authorizedApplication": {
+        "authorizedPartI": {
+            "id": 127431,
+            "rowSubjectCount": 0,
+            "products": [
+                {
+                    "id": 529368,
+                    "part1MpRoleTypeCode": "1",
+                    "productDictionaryInfo": {
+                        "productPk": "9909994",
+                        "productPharmForm": "TABLETTER",
+                        "euMpNumber": "PRD4975258",
+                        "marketingAuthNumber": "54486",
+                        "prodAuthStatus": 2,
+                        "prodName": "Angusta 25 mikrogram tabletter",
+                        "pharmForm": "TABLET",
+                        "activeSubstanceName": "MISOPROSTOL",
+                        "euSubstNumber": "SUB08998MIG",
+                        "authorisationCountryCode": "SE",
+                        "mrpNumber": "DK/H/2584/001",
+                        "nameOrg": "NORGINE B.V.",
+                        "productSubstances": [
+                            {
+                                "productPk": "9909994",
+                                "substancePk": "263089",
+                                "nameOrg": "NORGINE B.V.",
+                                "substanceOrigin": "Chemical",
+                                "actSubstOrigin": "Chemical",
+                                "actSubstName": "MISOPROSTOL",
+                                "substanceEvCode": "SUB08998MIG"
+                            }
+                        ],
+                        "atcCode": "G02AD06",
+                        "atcName": "-",
+                        "atcTermLevel": "5",
+                        "activeSubstanceOtherDescriptiveName": ""
+                    },
+                    "isPaediatricFormulation": false,
+                    "mpRoleInTrial": "1",
+                    "orphanDrugEdit": false,
+                    "doseUom": "µg microgram(s)",
+                    "maxDailyDoseAmount": "200",
+                    "doseUomTotal": "µg microgram(s)",
+                    "maxTotalDoseAmount": "400",
+                    "productChangedRelationMA": false,
+                    "maxTreatmentPeriod": 2,
+                    "timeUnitCode": "1",
+                    "evCode": "PRD4975258",
+                    "devices": [
+
+                    ],
+                    "characteristics": [
+
+                    ],
+                    "routes": [
+                        "ORAL"
+                    ],
+                    "allSubstancesChemicals": true,
+                    "productName": "Angusta 25 mikrogram tabletter",
+                    "jsonActiveSubstanceNames": "misoprostol",
+                    "pharmaceuticalFormDisplay": "TABLET"
+                }
+            ],
+            "trialDetails": {
+                "clinicalTrialIdentifiers": {
+                    "fullTitle": "OPTION – OutPatienT InductiON: Labour induction in an outpatient setting - a multicentre randomized controlled trial",
+                    "fullTitleTranslations": [
+
+                    ],
+                    "publicTitle": "OPTION – OutPatienT InductiON: Labour induction in an outpatient setting - a multicentre randomized controlled trial",
+                    "publicTitleTranslations": [
+
+                    ],
+                    "secondaryIdentifyingNumbers": {
+                        "additionalRegistries": [
+
+                        ]
+                    }
+                },
+                "trialInformation": {
+                    "trialCategory": {
+                        "isLowIntervention": false,
+                        "trialPhase": "6",
+                        "trialCategory": "3",
+                        "justificationForTrialCategory": "The clinical trial is considered to be a Phase IV trial.",
+                        "trialCategoryId": 117138
+                    },
+                    "medicalCondition": {
+                        "partIMedicalConditions": [
+                            {
+                                "id": 132887,
+                                "medicalCondition": "Induction of labour",
+                                "medicalConditionTranslations": [
+                                    {
+                                        "id": 10588623,
+                                        "uuid": "f00dacbb-a915-4377-aa75-5fda2ac2f3c0",
+                                        "attributeTranslation": "Igångsättning av förlossning",
+                                        "language": 24,
+                                        "languageDescription": "Swedish"
+                                    }
+                                ],
+                                "isConditionRareDisease": false
+                            }
+                        ]
+                    },
+                    "trialObjective": {
+                        "trialScopes": [
+                            {
+                                "code": "5",
+                                "trialScopeId": 386319
+                            },
+                            {
+                                "code": "4",
+                                "trialScopeId": 386320
+                            }
+                        ],
+                        "mainObjective": "The primary objective of the study is to show if outpatient induction is as safe and as effective as inpatient induction.",
+                        "mainObjectiveTranslations": [
+
+                        ],
+                        "secondaryObjectives": [
+                            {
+                                "id": 451172,
+                                "number": 1,
+                                "secondaryObjective": "Efficacy and health care costs: Do the proportions of spontaneous and instrumental vaginal delivery (VD) in each group, VD within 24 and 48h from start of induction (VD24, VD48), and induction-to-delivery interval (hours), total hours in hospital, number of visits, telephone calls, need for ambulance transport, number of subsequent pregnancies, and mode of delivery in future pregnancies differ between the outpatient and inpatient group?",
+                                "secondaryObjectiveTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 451173,
+                                "number": 2,
+                                "secondaryObjective": "Efficacy and health care costs: Is outpatient induction cost-effective compared with inpatient induction?",
+                                "secondaryObjectiveTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 451174,
+                                "number": 3,
+                                "secondaryObjective": "Acceptability: Does outpatient induction differ from inpatient induction with respect to acceptability in patients, partners, and healthcare staff?",
+                                "secondaryObjectiveTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 451175,
+                                "number": 4,
+                                "secondaryObjective": "Acceptability: How do women and their partner experience induction of labour at home i.e. outpatient induction?",
+                                "secondaryObjectiveTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 451176,
+                                "number": 5,
+                                "secondaryObjective": "Acceptability: How do women and their partners experience induction of labour at the hospital i.e. inpatient induction?",
+                                "secondaryObjectiveTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 451177,
+                                "number": 6,
+                                "secondaryObjective": "Acceptability: Does acceptability of induction of labour differ between women and partners in the outpatient and inpatient groups?",
+                                "secondaryObjectiveTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 451178,
+                                "number": 7,
+                                "secondaryObjective": "Acceptability: How does medical health staff experience outpatient induction?",
+                                "secondaryObjectiveTranslations": [
+
+                                ]
+                            }
+                        ]
+                    },
+                    "eligibilityCriteria": {
+                        "principalInclusionCriteria": [
+                            {
+                                "id": 861139,
+                                "number": 1,
+                                "principalInclusionCriteria": "Based on medical history: women 18-45 years old",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861140,
+                                "number": 10,
+                                "principalInclusionCriteria": "Based on medical history: Able to reach the hospital in a reasonable time, at the discretion of the investigator with a maximum of  60 min as a benchmark",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861141,
+                                "number": 2,
+                                "principalInclusionCriteria": "Based on medical history: able to communicate with the hospital",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861142,
+                                "number": 3,
+                                "principalInclusionCriteria": "Based on medical history: uncomplicated live singleton pregnancy",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861143,
+                                "number": 4,
+                                "principalInclusionCriteria": "Based on medical history: pregnancy week ≥37+0 to 41+6 according to crown rump length (CRL) or biparietal diameter (BPD<55 mm) at first or second trimester ultrasound",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861144,
+                                "number": 5,
+                                "principalInclusionCriteria": "Based on medical history: Stable cephalic presentation",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861145,
+                                "number": 6,
+                                "principalInclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: Stable cephalic presentation.",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861146,
+                                "number": 7,
+                                "principalInclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: Bishop score <6",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861147,
+                                "number": 8,
+                                "principalInclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: CTG classified as normal according to the antepartal Swedish Society of Obstetrics and Gynaecology (Svensk Förening för Obstetrik och Gynekologi, SFOG) criteria (www.ctgutbildning.se)",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 861148,
+                                "number": 9,
+                                "principalInclusionCriteria": "Based on observation the first 45 min after start of induction: in case of induction with catheter method: CTG classified as normal according to the antepartal Swedish Society of Obstetrics and Gynaecology (Svensk Förening för Obstetrik och Gynekologi, SFOG) criteria (www.ctgutbildning.se)",
+                                "principalInclusionCriteriaTranslations": [
+
+                                ]
+                            }
+                        ],
+                        "principalExclusionCriteria": [
+                            {
+                                "id": 1472723,
+                                "number": 1,
+                                "principalExclusionCriteria": "Based on medical history: previous uterine surgery with uterine scar, e.g. caesarean section or myomectomy",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472724,
+                                "number": 10,
+                                "principalExclusionCriteria": "Based on medical history: pregestational (diagnosis before pregnancy or before gestational week 25) or insulin treated gestational diabetes",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472725,
+                                "number": 11,
+                                "principalExclusionCriteria": "Based on observation the first 45 min after start of induction: any adverse events within the first 45 min after start of induction, e.g. heavy bleeding, pain, PROM in case PROM was not indication for induction of labour",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472726,
+                                "number": 12,
+                                "principalExclusionCriteria": "Based on observation the first 45 min after start of induction: start of contractions",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472727,
+                                "number": 13,
+                                "principalExclusionCriteria": "Based on medical history: dietary or metformin treated gestational diabetes with small or large for gestational age foetus",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472728,
+                                "number": 14,
+                                "principalExclusionCriteria": "Based on medical history: preeclampsia or instable hypertensive disease",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472729,
+                                "number": 15,
+                                "principalExclusionCriteria": "Based on medical history: Intrahepatic cholestasis with serum bile acids ≥40 µmol/L",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472730,
+                                "number": 16,
+                                "principalExclusionCriteria": "Based on medical history: intrauterine foetal death (IUFD) in previous pregnancy",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472731,
+                                "number": 17,
+                                "principalExclusionCriteria": "Based on medical history: known foetal malformations or other foetal condition affecting the delivery or immediate care of the new-born",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472732,
+                                "number": 18,
+                                "principalExclusionCriteria": "Based on medical history: congenital uterine malformation which may affect safety",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472733,
+                                "number": 19,
+                                "principalExclusionCriteria": "Based on medical history: other condition requiring inpatient care, e.g. delivery within 60 min from arriving at the hospital in previous pregnancy",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472734,
+                                "number": 2,
+                                "principalExclusionCriteria": "Based on medical history: Known small for gestational age (SGA) defined as <2 standard deviations according to Marsal et al or intrauterine growth restriction (IUGR)",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472735,
+                                "number": 20,
+                                "principalExclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: •\tSmall for gestational age (SGA) defined as <2 and in case of diabetes either large for gestational age (LGA) defined as >2 standard deviation according to Marsal et al or suspected growth acceleration.",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472736,
+                                "number": 3,
+                                "principalExclusionCriteria": "Based on medical history: known allergy to any of the components of the balloon catheter or Angusta® (for the respective method only)",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472737,
+                                "number": 4,
+                                "principalExclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: If the criteria outlined below are not met in their respective situation, the patient shall be excluded from the study: 1) In case of late term ≥41+0 to 41+6 weeks abdominal ultrasound will be performed and mean abdominal diameter (MAD) must be ≥110 mm.  In case MAD <110 mm, the foetal weight will be estimated to exclude SGA foetus defined as <2 standard deviations according to Marsal et al the patient should be excluded. 2) In case of dietary or metformin treated gestational diabetes foetal weight to be or have been estimated by abdominal ultrasound within the last three weeks before induction and the result needs to be within normal range. 3) In case of stable hypertension foetal weight needs to be estimated by abdominal ultrasound within the last two weeks before induction and showing no SGA/IUGR foetus.  4) In case of indication for induction being prolonged latent phase, maternal age, mild intrahepatic cholestasis, pelvic girdle pain, PROM or psychosocial, a normal fundal height measurement according to the Swedish reference curves must be normal. In case of not-normal fundal height measurement: foetal weight estimation must be performed and showing no SGA/IUGR. 5) For all other indications foetal weight is estimated by abdominal ultrasound at the discretion of the investigator.",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472738,
+                                "number": 5,
+                                "principalExclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: Oligohydramniosis: deepest vertical pocket <20 mm or amniotic fluid index <50 mm",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472739,
+                                "number": 6,
+                                "principalExclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: polyhydramniosis: amniotic fluid index >250 mm",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472740,
+                                "number": 7,
+                                "principalExclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: maternal pyrexia ≥38°C",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472741,
+                                "number": 8,
+                                "principalExclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature: known low-lying placenta (less than 20 mm from internal os measured by ultrasound)",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1472742,
+                                "number": 9,
+                                "principalExclusionCriteria": "Based on clinical examination before start of induction including Leopold´s manoeuvres, digital cervical exam, abdominal ultrasound, blood pressure and CTG scan, if indicated temperature:  Regarding premature rupture of membranes (PROM): 1) PROM is exclusion criteria for catheter method 2) PROM is exclusion criteria for prostaglandin method if: 2.1) Time point for confirmed PROM with timepoint for PROM as indicated by the woman >48 hours. 2.2) Known colonisation with group B streptococci or previous pregnancy complication linked to group B streptococci",
+                                "principalExclusionCriteriaTranslations": [
+
+                                ]
+                            }
+                        ]
+                    },
+                    "endPoint": {
+                        "primaryEndPoints": [
+                            {
+                                "id": 1008198,
+                                "number": 1,
+                                "endPoint": "Safety defined as a composite outcome of severe perinatal morbidity or mortality",
+                                "isPrimary": true,
+                                "endPointTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1008199,
+                                "number": 2,
+                                "endPoint": "Efficacy defined as proportion of women with vaginal delivery",
+                                "isPrimary": true,
+                                "endPointTranslations": [
+
+                                ]
+                            }
+                        ],
+                        "secondaryEndPoints": [
+                            {
+                                "id": 1008200,
+                                "number": 1,
+                                "endPoint": "Pregnancy and delivery-related outcomes (including safety, e.g. mother admitted to the intensive care unit, post-partum bleeding >1000 ml, proportion of women delivered vaginally within 24 or 48 hours from start of induction as well as for the children, e.g. the different variables being part of the primary safety composite outcome will be studied individually in form of exploratory analyses). These secondary end points are descriptive and obtained via registry data.",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1008201,
+                                "number": 2,
+                                "endPoint": "Woman and partner's experience of self-efficacy, health-related quality of life, pain catastrophizing, anxiety and depression; women and partners' experience of childhood experiences and levels of breastfeeding; women and partners' experience as per qualitative interviews",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1008202,
+                                "number": 3,
+                                "endPoint": "Understanding of healthcare staff's experience of outpatient vs inpatient induction of low-risk pregnancies",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1008203,
+                                "number": 4,
+                                "endPoint": "Cost-effectiveness",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+
+                                ]
+                            },
+                            {
+                                "id": 1008204,
+                                "number": 5,
+                                "endPoint": "Future pregnancy outcome",
+                                "isPrimary": false,
+                                "endPointTranslations": [
+
+                                ]
+                            }
+                        ]
+                    },
+                    "trialDuration": {
+                        "estimatedEndDate": "2028-12-31",
+                        "estimatedRecruitmentStartDate": "2021-12-01"
+                    },
+                    "sourceOfMonetarySupport": [
+
+                    ],
+                    "populationOfTrialSubjects": {
+                        "ageRanges": [
+                            {
+                                "id": 349991,
+                                "ageRangeCategoryCode": "3",
+                                "ageRangeCategory": "3"
+                            }
+                        ],
+                        "ageRangeSecondaryIds": [
+
+                        ],
+                        "clinicalTrialGroups": [
+                            {
+                                "code": "2",
+                                "name": "Patients"
+                            }
+                        ],
+                        "isFemaleSubjects": true,
+                        "isMaleSubjects": false,
+                        "isVulnerablePopulationSelected": true
+                    },
+                    "individualParticipantData": {
+                        "planToShareIPD": "3",
+                        "planDescription": "The dataset generated during the current study will not be made publicly available due to the high granularity, current Swedish legislation, ethical approval, and European union GDPR act but is available from the coordinating principal investigator on reasonable request and with appropriate permits from adequate authorities."
+                    }
+                },
+                "protocolInformation": {
+                    "studyDesign": {
+                        "periodDetails": [
+
+                        ]
+                    }
+                },
+                "scientificAdviceAndPip": {
+                    "scientificAdvices": [
+
+                    ],
+                    "paediatricInvestigationPlan": [
+
+                    ]
+                },
+                "associatedClinicalTrials": [
+
+                ],
+                "references": [
+
+                ],
+                "pubmedCode": [
+
+                ],
+                "pubmedUrl": [
+
+                ]
+            },
+            "assessmentOutcome": "acceptable",
+            "assessmentOutcomeDate": "2026-06-02",
+            "conclusionDate": "2026-06-02",
+            "therapeuticAreas": [
+                {
+                    "code": "13",
+                    "name": "Diseases [C] - Female Urogenital Diseases and Pregnancy Complications [C13]"
+                }
+            ],
+            "medicalConditions": [
+                {
+                    "id": 132887,
+                    "medicalCondition": "Induction of labour",
+                    "isConditionRareDisease": false
+                }
+            ],
+            "sponsors": [
+                {
+                    "id": 144571,
+                    "primary": true,
+                    "publicContacts": [
+                        {
+                            "id": 426097,
+                            "type": "Public",
+                            "functionalName": "Verena Sengpiel",
+                            "functionalEmailAddress": "verena.sengpiel@obgyn.gu.se",
+                            "telephone": "+46313421000",
+                            "organisation": {
+                                "id": 176672,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Vaestra Goetalandsregionen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100040070",
+                                "organisationLocationStatus": "Active"
+                            }
+                        }
+                    ],
+                    "scientificContacts": [
+                        {
+                            "id": 426098,
+                            "type": "Scientific",
+                            "functionalName": "Verena Sengpiel",
+                            "functionalEmailAddress": "verena.sengpiel@obgyn.gu.se",
+                            "telephone": "+46313421000",
+                            "organisation": {
+                                "id": 176672,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Vaestra Goetalandsregionen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100040070",
+                                "organisationLocationStatus": "Active"
+                            }
+                        }
+                    ],
+                    "thirdParties": [
+
+                    ],
+                    "legislationComplianceResp": true,
+                    "contactPointResp": true,
+                    "article77ComplianceResp": true,
+                    "organisation": {
+                        "id": 176672,
+                        "type": "Hospital/Clinic/Other health care facility",
+                        "typeCode": "8",
+                        "name": "Vaestra Goetalandsregionen",
+                        "commercial": false,
+                        "isBusinessKeyValidated": true,
+                        "businessKey": "ORG-100040070",
+                        "organisationLocationStatus": "Active"
+                    },
+                    "addresses": [
+                        {
+                            "id": 173246,
+                            "organisation": {
+                                "id": 176672,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Vaestra Goetalandsregionen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100040070",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 183619,
+                                "oneLine": "Regionens Hus",
+                                "addressLine1": "Regionens Hus",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Vänersborg",
+                                "postcode": "462 80",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100069481"
+                        }
+                    ],
+                    "isCommercial": false,
+                    "commercial": "Non-Commercial"
+                },
+                {
+                    "id": 145378,
+                    "primary": false,
+                    "publicContacts": [
+                        {
+                            "id": 428783,
+                            "type": "Public",
+                            "functionalName": "Verena Sengpiel",
+                            "functionalEmailAddress": "verena.sengpiel@obgyn.gu.se",
+                            "telephone": "+46317860000",
+                            "organisation": {
+                                "id": 1001212,
+                                "type": "Educational Institution",
+                                "typeCode": "1",
+                                "name": "University Of Gothenburg",
+                                "commercial": true,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100011888",
+                                "organisationLocationStatus": "Active"
+                            }
+                        }
+                    ],
+                    "scientificContacts": [
+                        {
+                            "id": 428779,
+                            "type": "Scientific",
+                            "functionalName": "Verena Sengpiel",
+                            "functionalEmailAddress": "verena.sengpiel@obgyn.gu.se",
+                            "telephone": "+46317860000",
+                            "organisation": {
+                                "id": 1001212,
+                                "type": "Educational Institution",
+                                "typeCode": "1",
+                                "name": "University Of Gothenburg",
+                                "commercial": true,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100011888",
+                                "organisationLocationStatus": "Active"
+                            }
+                        }
+                    ],
+                    "thirdParties": [
+
+                    ],
+                    "legislationComplianceResp": true,
+                    "organisation": {
+                        "id": 1001212,
+                        "type": "Educational Institution",
+                        "typeCode": "1",
+                        "name": "University Of Gothenburg",
+                        "commercial": true,
+                        "isBusinessKeyValidated": true,
+                        "businessKey": "ORG-100011888",
+                        "organisationLocationStatus": "Active"
+                    },
+                    "addresses": [
+                        {
+                            "id": 957834,
+                            "organisation": {
+                                "id": 1001212,
+                                "type": "Educational Institution",
+                                "typeCode": "1",
+                                "name": "University Of Gothenburg",
+                                "commercial": true,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100011888",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 1076821,
+                                "oneLine": "P. O. Box 100",
+                                "addressLine1": "P. O. Box 100",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Gothenburg",
+                                "postcode": "405 30",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100011888"
+                        }
+                    ],
+                    "isCommercial": false,
+                    "commercial": "Non-Commercial"
+                }
+            ],
+            "trialCategoryCode": "3",
+            "trialCategoryJustificationComment": "The clinical trial is considered to be a Phase IV trial.",
+            "partOneTherapeuticAreas": [
+                {
+                    "id": 1148124,
+                    "therapeuticArea": {
+                        "code": "13",
+                        "name": "Diseases [C] - Female Urogenital Diseases and Pregnancy Complications [C13]"
+                    }
+                }
+            ],
+            "productRoleGroupInfos": [
+                {
+                    "id": 394666,
+                    "comments": "Angusta 25 mikrogram tabletter",
+                    "productRoleCode": "1",
+                    "productRoleName": "Test",
+                    "products": [
+                        {
+                            "id": 529368,
+                            "part1MpRoleTypeCode": "1",
+                            "productDictionaryInfo": {
+                                "productPk": "9909994",
+                                "productPharmForm": "TABLETTER",
+                                "euMpNumber": "PRD4975258",
+                                "marketingAuthNumber": "54486",
+                                "prodAuthStatus": 2,
+                                "prodName": "Angusta 25 mikrogram tabletter",
+                                "pharmForm": "TABLET",
+                                "activeSubstanceName": "MISOPROSTOL",
+                                "euSubstNumber": "SUB08998MIG",
+                                "authorisationCountryCode": "SE",
+                                "mrpNumber": "DK/H/2584/001",
+                                "nameOrg": "NORGINE B.V.",
+                                "productSubstances": [
+                                    {
+                                        "productPk": "9909994",
+                                        "substancePk": "263089",
+                                        "nameOrg": "NORGINE B.V.",
+                                        "substanceOrigin": "Chemical",
+                                        "actSubstOrigin": "Chemical",
+                                        "actSubstName": "MISOPROSTOL",
+                                        "substanceEvCode": "SUB08998MIG"
+                                    }
+                                ],
+                                "atcCode": "G02AD06",
+                                "atcName": "-",
+                                "atcTermLevel": "5",
+                                "activeSubstanceOtherDescriptiveName": ""
+                            },
+                            "isPaediatricFormulation": false,
+                            "mpRoleInTrial": "1",
+                            "orphanDrugEdit": false,
+                            "doseUom": "µg microgram(s)",
+                            "maxDailyDoseAmount": "200",
+                            "doseUomTotal": "µg microgram(s)",
+                            "maxTotalDoseAmount": "400",
+                            "productChangedRelationMA": false,
+                            "maxTreatmentPeriod": 2,
+                            "timeUnitCode": "1",
+                            "evCode": "PRD4975258",
+                            "devices": [
+
+                            ],
+                            "characteristics": [
+
+                            ],
+                            "routes": [
+                                "ORAL"
+                            ],
+                            "allSubstancesChemicals": true,
+                            "productName": "Angusta 25 mikrogram tabletter",
+                            "jsonActiveSubstanceNames": "misoprostol",
+                            "pharmaceuticalFormDisplay": "TABLET"
+                        }
+                    ]
+                }
+            ],
+            "isLowIntervention": false
+        },
+        "authorizedPartsII": [
+            {
+                "id": 301072,
+                "mscId": 14077,
+                "mscInfo": {
+                    "id": 14077,
+                    "clinicalTrialId": 7593,
+                    "countryOrganisationId": 2028,
+                    "reportingStatusCode": "Authorised",
+                    "fromDate": "2023-08-29",
+                    "toDate": "2023-08-29",
+                    "isProposedRms": true,
+                    "countryName": "Sweden",
+                    "organisationInfo": {
+
+                    },
+                    "firstDecisionDate": "2023-10-23",
+                    "trialStatus": "Authorised",
+                    "trialPeriod": [
+                        {
+                            "id": 6149,
+                            "trialStartDate": "2021-12-01",
+                            "fromDate": "2023-10-31"
+                        },
+                        {
+                            "id": 6150,
+                            "trialStartDate": "2021-12-01",
+                            "fromDate": "2023-10-31"
+                        }
+                    ],
+                    "trialRecruitmentPeriod": [
+                        {
+                            "id": 5877,
+                            "recruitmentStartDate": "2021-12-01",
+                            "fromDate": "2023-10-31"
+                        },
+                        {
+                            "id": 5878,
+                            "recruitmentStartDate": "2021-12-01",
+                            "fromDate": "2023-10-31"
+                        }
+                    ],
+                    "hasRecruitmentStarted": true,
+                    "activeTrialPeriod": {
+                        "id": 6978,
+                        "trialStartDate": "2021-12-01",
+                        "fromDate": "2023-10-31"
+                    },
+                    "activeTrialRecruitmentPeriod": {
+                        "recruitmentStartDate": "2021-12-01"
+                    },
+                    "isWillingAtDayThreeView": false,
+                    "clinicalTrialStatusHistory": [
+                        {
+                            "id": 14611,
+                            "mscId": 14077,
+                            "trialStatus": "Authorised",
+                            "trialStatusDate": "2023-10-23T14:00:49.628"
+                        },
+                        {
+                            "id": 14175,
+                            "mscId": 14077,
+                            "trialStatus": "Under evaluation",
+                            "trialStatusDate": "2023-10-13T15:13:40.807"
+                        }
+                    ],
+                    "applicationTypeMsc": "1",
+                    "mscName": "Sweden",
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2026-06-09",
+                    "decision": "authorized",
+                    "decisionDate": "2023-10-23"
+                },
+                "decisionDate": "2023-10-23",
+                "recruitmentSubjectCount": 8891,
+                "trialSites": [
+                    {
+                        "id": 2088790,
+                        "organisationAddressInfo": {
+                            "id": 217665,
+                            "organisation": {
+                                "id": 221352,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Soedertalje Sjukhus AB",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042507",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231649,
+                                "oneLine": "Rosenborgsgatan 6-10, Ostertalje",
+                                "addressLine1": "Rosenborgsgatan 6-10",
+                                "addressLine2": "Ostertalje",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Sodertalje",
+                                "postcode": "152 40",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046812324000",
+                            "email": "marie-christine.krusell@regionstockholm",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042507"
+                        },
+                        "personInfo": {
+                            "id": 2318277,
+                            "firstName": "Marie-Christine",
+                            "lastName": "Krusell",
+                            "telephone": "0046812324000",
+                            "email": "marie-christine.krusell@regionstockholm",
+                            "title": "1"
+                        },
+                        "departmentName": "Södertälje Hospital, Rosenborgsgatan 10, 152 86 Södertälje"
+                    },
+                    {
+                        "id": 2088764,
+                        "organisationAddressInfo": {
+                            "id": 216991,
+                            "organisation": {
+                                "id": 220671,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Skane Skanes Universitetssjukhus",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100011290",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230934,
+                                "oneLine": "Entregatan 7",
+                                "addressLine1": "Entregatan 7",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Lund",
+                                "postcode": "222 42",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004646171000",
+                            "email": "linda.iorizzo@med.lu.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100011290"
+                        },
+                        "personInfo": {
+                            "id": 2318251,
+                            "firstName": "Linda",
+                            "lastName": "Iorizzo",
+                            "telephone": "004646171000",
+                            "email": "linda.iorizzo@med.lu.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Skåne University Hospital, Entrégatan 7, 221 85 Lund"
+                    },
+                    {
+                        "id": 2088767,
+                        "organisationAddressInfo": {
+                            "id": 232019,
+                            "organisation": {
+                                "id": 235777,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Stockholm – SLSO",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042877",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 247149,
+                                "oneLine": "Solnavagen 1 E, S:t Matteus",
+                                "addressLine1": "Solnavagen 1 E",
+                                "addressLine2": "S:t Matteus",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Stockholm",
+                                "postcode": "113 65",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046498269000",
+                            "email": "jan.wesstrom@gotland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042877"
+                        },
+                        "personInfo": {
+                            "id": 2318254,
+                            "firstName": "Jan",
+                            "lastName": "Wesström",
+                            "telephone": "0046498269000",
+                            "email": "jan.wesstrom@gotland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Visby Hospital, Dep. of Obstetrics and Gynecology, St. Göransgatan 5, 62155 Visby"
+                    },
+                    {
+                        "id": 2088784,
+                        "organisationAddressInfo": {
+                            "id": 216984,
+                            "organisation": {
+                                "id": 220664,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Halland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100044053",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230927,
+                                "oneLine": "Lasarettsvagen 1",
+                                "addressLine1": "Lasarettsvagen 1",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Halmstad",
+                                "postcode": "302 33",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004635131000",
+                            "email": "sofia.stalnacke@regionhalland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100044053"
+                        },
+                        "personInfo": {
+                            "id": 2318271,
+                            "firstName": "Sofia",
+                            "lastName": "Stålnacke",
+                            "telephone": "004635131000",
+                            "email": "sofia.stalnacke@regionhalland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Hallands hospital Halmstad, Lasarettsvägen, 301 85 Halmstad"
+                    },
+                    {
+                        "id": 2088765,
+                        "organisationAddressInfo": {
+                            "id": 221086,
+                            "organisation": {
+                                "id": 224792,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Joenkoepings Laen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042546",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 235391,
+                                "oneLine": "Lanssjukhuset Ryhov, Sjukhusgatan",
+                                "addressLine1": "Lanssjukhuset Ryhov",
+                                "addressLine2": "Sjukhusgatan",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Jonkoping",
+                                "postcode": "553 05",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046102410000",
+                            "email": "anna.cala@rjl.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042546"
+                        },
+                        "personInfo": {
+                            "id": 2318252,
+                            "firstName": "Anna",
+                            "lastName": "Cala",
+                            "telephone": "0046102410000",
+                            "email": "anna.cala@rjl.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Women´s clinic, Region Hospital Ryhov, Sjukhusgatan, 551 85 Jönköping"
+                    },
+                    {
+                        "id": 2088793,
+                        "organisationAddressInfo": {
+                            "id": 893310,
+                            "organisation": {
+                                "id": 935367,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Jaemtland Haerjedalen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100043455",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 997993,
+                                "oneLine": "Kyrkgatan 12",
+                                "addressLine1": "Kyrkgatan 12",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Ostersund",
+                                "postcode": "831 50",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "063153000",
+                            "email": "malin.huber@regionjh.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100043455"
+                        },
+                        "personInfo": {
+                            "id": 2318280,
+                            "firstName": "Malin",
+                            "lastName": "Huber",
+                            "telephone": "063153000",
+                            "email": "malin.huber@regionjh.se"
+                        },
+                        "departmentName": "Women's Clinic, Östersunds Sjukhus, 831 83 Östersund"
+                    },
+                    {
+                        "id": 2088771,
+                        "organisationAddressInfo": {
+                            "id": 217664,
+                            "organisation": {
+                                "id": 221351,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Vaesternorrland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100043625",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231648,
+                                "oneLine": "Lasarettsvagen 21",
+                                "addressLine1": "Lasarettsvagen 21",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Sundsvall",
+                                "postcode": "856 43",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004660181000",
+                            "email": "elin.svensk@rvn.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100043625"
+                        },
+                        "personInfo": {
+                            "id": 2318258,
+                            "firstName": "Elin",
+                            "lastName": "Svensk",
+                            "telephone": "004660181000",
+                            "email": "elin.svensk@rvn.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Sundsvall Hospital, Lasarettsvagen 21, 856 43 Sundsvall, Women's Health Unit"
+                    },
+                    {
+                        "id": 2088778,
+                        "organisationAddressInfo": {
+                            "id": 217666,
+                            "organisation": {
+                                "id": 221353,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "NU Hospital Group-Vastra Gotalandsregionen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042604",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231650,
+                                "oneLine": "Larketorpsvagen",
+                                "addressLine1": "Larketorpsvagen",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Trollhattan",
+                                "postcode": "461 85",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046104350000",
+                            "email": "martin.c.berntsson@vgregion.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042604"
+                        },
+                        "personInfo": {
+                            "id": 2318265,
+                            "firstName": "Martin",
+                            "lastName": "Berndtsson",
+                            "telephone": "0046104350000",
+                            "email": "martin.c.berntsson@vgregion.se",
+                            "title": "1"
+                        },
+                        "departmentName": "NÄL Hospital, Department of obstetrics and gynecology, Lärketorpsvägen, 461 73 Trollhättan"
+                    },
+                    {
+                        "id": 2088781,
+                        "organisationAddressInfo": {
+                            "id": 221129,
+                            "organisation": {
+                                "id": 224835,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Vaermland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100049031",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 235439,
+                                "oneLine": "Rosenborgsgatan 50",
+                                "addressLine1": "Rosenborgsgatan 50",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Karlstad",
+                                "postcode": "652 33",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046108315000",
+                            "email": "camilla.spendilow@regionvarmland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100049031"
+                        },
+                        "personInfo": {
+                            "id": 2318268,
+                            "firstName": "Camilla",
+                            "lastName": "Spendilow",
+                            "telephone": "0046108315000",
+                            "email": "camilla.spendilow@regionvarmland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "District Hospital Karlstad, Rosenborgsgatan 2, 651 85 Karlstad"
+                    },
+                    {
+                        "id": 2088774,
+                        "organisationAddressInfo": {
+                            "id": 216992,
+                            "organisation": {
+                                "id": 220672,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Skane Skanes Universitetssjukhus",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100011290",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230935,
+                                "oneLine": "St. Johns, Fritz Bauers Gata 5, Malmo St. Johns",
+                                "addressLine1": "St. Johns",
+                                "addressLine2": "Fritz Bauers Gata 5",
+                                "addressLine3": "Malmo St. Johns",
+                                "addressLine4": "",
+                                "city": "Malmo",
+                                "postcode": "214 28",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004640331000",
+                            "email": "Andreas.Herbst@skane.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100011290"
+                        },
+                        "personInfo": {
+                            "id": 2318261,
+                            "firstName": "Andreas",
+                            "lastName": "Herbst",
+                            "telephone": "004640331000",
+                            "email": "Andreas.Herbst@skane.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Skåne University Hospital Carl Bertil Laurellsg.9, 205 02 Malmö"
+                    },
+                    {
+                        "id": 2088773,
+                        "organisationAddressInfo": {
+                            "id": 217662,
+                            "organisation": {
+                                "id": 221349,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Karolinska University Hospital",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100000573",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231646,
+                                "oneLine": "Eugeniavagen 3",
+                                "addressLine1": "Eugeniavagen 3",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Solna",
+                                "postcode": "171 64",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046812370000",
+                            "email": "charlotte.lindblad-wollmann@regionstockholm.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100000573"
+                        },
+                        "personInfo": {
+                            "id": 2318260,
+                            "firstName": "Charlotte",
+                            "lastName": "Lindblad Wollmann",
+                            "telephone": "0046812370000",
+                            "email": "charlotte.lindblad-wollmann@regionstockholm.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Medical Unit Pregnancy and Childbirth, Karolinska University Hospital Solna, 171 76 Stockholm"
+                    },
+                    {
+                        "id": 2088789,
+                        "organisationAddressInfo": {
+                            "id": 216993,
+                            "organisation": {
+                                "id": 220673,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Vrinnevisjukhuset I Norrkoeping Region Oestergoetland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042259",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230936,
+                                "oneLine": "S Borg, Gamla Ovagen 25, Norrkopings Borg",
+                                "addressLine1": "S Borg",
+                                "addressLine2": "Gamla Ovagen 25",
+                                "addressLine3": "Norrkopings Borg",
+                                "addressLine4": "",
+                                "city": "Norrkoping",
+                                "postcode": "603 79",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046101030000",
+                            "email": "Ushani.Mohapatra@regionostergotland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042259"
+                        },
+                        "personInfo": {
+                            "id": 2318276,
+                            "firstName": "Ushani",
+                            "lastName": "Mohapatra",
+                            "telephone": "0046101030000",
+                            "email": "Ushani.Mohapatra@regionostergotland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Maternity ward, Vrinnevi Hospital, Gamla Övägen 25, 603 79 Norrköping"
+                    },
+                    {
+                        "id": 2088783,
+                        "organisationAddressInfo": {
+                            "id": 217669,
+                            "organisation": {
+                                "id": 221356,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Uppsala University Hospital",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100006249",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231653,
+                                "oneLine": "Akademiska Sjukhuset",
+                                "addressLine1": "Akademiska Sjukhuset",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Uppsala",
+                                "postcode": "751 85",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046186110000",
+                            "email": "maria.jonsson@akademiska.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100006249"
+                        },
+                        "personInfo": {
+                            "id": 2318270,
+                            "firstName": "Maria",
+                            "lastName": "Jonsson",
+                            "telephone": "0046186110000",
+                            "email": "maria.jonsson@akademiska.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Department of Obstetrics and Gynecology, 751 85 Uppsala, Uppsala University Hospital"
+                    },
+                    {
+                        "id": 2088775,
+                        "organisationAddressInfo": {
+                            "id": 221088,
+                            "organisation": {
+                                "id": 224794,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Blekinge",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100043459",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 235395,
+                                "oneLine": "Lasarettsvagen",
+                                "addressLine1": "Lasarettsvagen",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Karlskrona",
+                                "postcode": "371 85",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046455731000",
+                            "email": "christina.gunnervik@regionblekinge.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100043459"
+                        },
+                        "personInfo": {
+                            "id": 2318262,
+                            "firstName": "Christina",
+                            "lastName": "Gunnervik",
+                            "telephone": "0046455731000",
+                            "email": "christina.gunnervik@regionblekinge.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Women´s clinic, Lasarettsvägen, 37185 Karlskrona, Blekinge Country Hospital, Blekinge"
+                    },
+                    {
+                        "id": 2088770,
+                        "organisationAddressInfo": {
+                            "id": 217651,
+                            "organisation": {
+                                "id": 221338,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Vaesterbotten",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100041239",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231635,
+                                "oneLine": "Koksvagen 11, Alidhem",
+                                "addressLine1": "Koksvagen 11",
+                                "addressLine2": "Alidhem",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Umea",
+                                "postcode": "907 37",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046907850000",
+                            "email": "marie-therese.vinnars@umu.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100041239"
+                        },
+                        "personInfo": {
+                            "id": 2318257,
+                            "firstName": "Marie-Therese",
+                            "lastName": "Vinnars",
+                            "telephone": "0046907850000",
+                            "email": "marie-therese.vinnars@umu.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Norrland University Hospital, Daniel Naezéns väg, 907 37 Umeå, Center for Obstetrics and Gynecology"
+                    },
+                    {
+                        "id": 2088786,
+                        "organisationAddressInfo": {
+                            "id": 200560,
+                            "organisation": {
+                                "id": 204144,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Sahlgrenska University Hospital-Vastra Gotalandsregionen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100006518",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 213203,
+                                "oneLine": "Diagnosvagen 11, Harlanda",
+                                "addressLine1": "Diagnosvagen 11",
+                                "addressLine2": "Harlanda",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Gothenburg",
+                                "postcode": "416 50",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046313421000",
+                            "email": "ylva.carlsson@vgregion.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "LOC-100070212"
+                        },
+                        "personInfo": {
+                            "id": 2318273,
+                            "firstName": "Ylva",
+                            "lastName": "Carlsson",
+                            "telephone": "0046313421000",
+                            "email": "ylva.carlsson@vgregion.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Department of Obstetrics, Sahlgrenska University Hospital, Diagnosvägen 14, 416 85 Gothenburg"
+                    },
+                    {
+                        "id": 2088787,
+                        "organisationAddressInfo": {
+                            "id": 217649,
+                            "organisation": {
+                                "id": 221336,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Soermland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042956",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231633,
+                                "oneLine": "Repslagaregatan 19",
+                                "addressLine1": "Repslagaregatan 19",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Nykoping",
+                                "postcode": "611 32",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046155245000",
+                            "email": "tove.wrande@regionsormland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042956"
+                        },
+                        "personInfo": {
+                            "id": 2318274,
+                            "firstName": "Tove",
+                            "lastName": "Wrande",
+                            "telephone": "0046155245000",
+                            "email": "tove.wrande@regionsormland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Gynecology department, Olrogs väg 1, 611 39 Nyköping, Nyköping Hospital, Nyköping"
+                    },
+                    {
+                        "id": 2088759,
+                        "organisationAddressInfo": {
+                            "id": 216987,
+                            "organisation": {
+                                "id": 220667,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Skane Helsingborg Hospital",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100041731",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230930,
+                                "oneLine": "Charlotte Yhlens Gata 10, Helsingborgs Maria",
+                                "addressLine1": "Charlotte Yhlens Gata 10",
+                                "addressLine2": "Helsingborgs Maria",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Helsingborg",
+                                "postcode": "252 23",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046424061000",
+                            "email": "asa.leijonhufvud@skane.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100041731"
+                        },
+                        "personInfo": {
+                            "id": 2318246,
+                            "firstName": "Åsa",
+                            "lastName": "Leijonhufvud",
+                            "telephone": "0046424061000",
+                            "email": "asa.leijonhufvud@skane.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Dept.of Obstetrics and Gynecology, Helsingborg Hospital,Charlotte Yhléns gata 10, 252 23 Helsingborg"
+                    },
+                    {
+                        "id": 2088755,
+                        "organisationAddressInfo": {
+                            "id": 217663,
+                            "organisation": {
+                                "id": 221350,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Norrbotten",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100043469",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231647,
+                                "oneLine": "Robertsviksgatan 7, Lulea Domkyrkofors.",
+                                "addressLine1": "Robertsviksgatan 7",
+                                "addressLine2": "Lulea Domkyrkofors.",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Lulea",
+                                "postcode": "972 41",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046920282000",
+                            "email": "malin.strand@norrbotten.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100043469"
+                        },
+                        "personInfo": {
+                            "id": 2318242,
+                            "firstName": "Malin",
+                            "lastName": "Strand",
+                            "telephone": "0046920282000",
+                            "email": "malin.strand@norrbotten.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Sunderby Hospital, Sjukhusvägen 10, 971 80 Luleå, Department of Obstetrics and Gyneacology"
+                    },
+                    {
+                        "id": 2088758,
+                        "organisationAddressInfo": {
+                            "id": 577395,
+                            "organisation": {
+                                "id": 610115,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Halland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100044053",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 622428,
+                                "oneLine": "Traslovsvagen 68",
+                                "addressLine1": "Traslovsvagen 68",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Varberg",
+                                "postcode": "432 37",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046340481000",
+                            "email": "maria.smedberg@regionhalland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100044053"
+                        },
+                        "personInfo": {
+                            "id": 2318245,
+                            "firstName": "Maria",
+                            "lastName": "Smedberg",
+                            "telephone": "0046340481000",
+                            "email": "maria.smedberg@regionhalland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Department of Obstetrics and Gynecology, Träslövsv.68, 43200 Varberg"
+                    },
+                    {
+                        "id": 2088779,
+                        "organisationAddressInfo": {
+                            "id": 231363,
+                            "organisation": {
+                                "id": 235118,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Joenkoepings Laen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042546",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 246461,
+                                "oneLine": "Vastanagatan 9",
+                                "addressLine1": "Vastanagatan 9",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Eksjo",
+                                "postcode": "575 33",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "046102410000",
+                            "email": "emma.lindqvist@rjl.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042546"
+                        },
+                        "personInfo": {
+                            "id": 2318266,
+                            "firstName": "Emma",
+                            "lastName": "Lindqvist",
+                            "telephone": "046102410000",
+                            "email": "emma.lindqvist@rjl.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Department of Obstetrics and Gynecology, Highland hospital Eksjö, Tallvägen, hus 11, 57581 Eksjö"
+                    },
+                    {
+                        "id": 2088780,
+                        "organisationAddressInfo": {
+                            "id": 221083,
+                            "organisation": {
+                                "id": 224789,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Gaevleborg",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100046930",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 235388,
+                                "oneLine": "Rektorsgatan 1",
+                                "addressLine1": "Rektorsgatan 1",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Gavle",
+                                "postcode": "802 50",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004626154000",
+                            "email": "karin.azimi@regiongavleborg.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100046930"
+                        },
+                        "personInfo": {
+                            "id": 2318267,
+                            "firstName": "Karin",
+                            "lastName": "Azimi",
+                            "telephone": "004626154000",
+                            "email": "karin.azimi@regiongavleborg.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Gävle Hospital, women´s clinic, Lasarettsvägen 1, 80188 Gävle"
+                    },
+                    {
+                        "id": 2088756,
+                        "organisationAddressInfo": {
+                            "id": 217659,
+                            "organisation": {
+                                "id": 221346,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Karolinska University Hospital",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100000573",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231643,
+                                "oneLine": "Halsovagen, Flemingsberg",
+                                "addressLine1": "Halsovagen",
+                                "addressLine2": "Flemingsberg",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Huddinge",
+                                "postcode": "141 86",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046812380000",
+                            "email": "gunilla.ajne@regionstockholm.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100000573"
+                        },
+                        "personInfo": {
+                            "id": 2318243,
+                            "firstName": "Gunilla",
+                            "lastName": "Ajne",
+                            "telephone": "0046812380000",
+                            "email": "gunilla.ajne@regionstockholm.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Karolinska University Hospital, K 68, 141 86 Huddinge"
+                    },
+                    {
+                        "id": 2088791,
+                        "organisationAddressInfo": {
+                            "id": 221290,
+                            "organisation": {
+                                "id": 224997,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Kronoberg",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100047012",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 235616,
+                                "oneLine": "Nygatan 20, Vaxjo Stads- Och Domkyrkofors.",
+                                "addressLine1": "Nygatan 20",
+                                "addressLine2": "Vaxjo Stads- Och Domkyrkofors.",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Vaxjo",
+                                "postcode": "352 31",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046470588399",
+                            "email": "emmie.rydstrom@kronberg.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100047012"
+                        },
+                        "personInfo": {
+                            "id": 2318278,
+                            "firstName": "Emmie",
+                            "lastName": "Rydström",
+                            "telephone": "0046470588399",
+                            "email": "emmie.rydstrom@kronberg.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Växjö Hospital, Strandvägen 8, 352 34 Växjö, Women's clinic"
+                    },
+                    {
+                        "id": 2088761,
+                        "organisationAddressInfo": {
+                            "id": 216990,
+                            "organisation": {
+                                "id": 220670,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Linkoping University Hospital Region Ostergotland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100010599",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230933,
+                                "oneLine": "Universitetssjukhuset I Linkoping",
+                                "addressLine1": "Universitetssjukhuset I Linkoping",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Linkoping",
+                                "postcode": "581 85",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046101030000",
+                            "email": "eric.hildebrand@regionostergotland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100010599"
+                        },
+                        "personInfo": {
+                            "id": 2318248,
+                            "firstName": "Eric",
+                            "lastName": "Hildebrand",
+                            "telephone": "0046101030000",
+                            "email": "eric.hildebrand@regionostergotland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Dept. Of OB/GYN, University Hospital Linköping,SE-58185 Linköping"
+                    },
+                    {
+                        "id": 2088788,
+                        "organisationAddressInfo": {
+                            "id": 216982,
+                            "organisation": {
+                                "id": 220662,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Dalarna",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100043607",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230925,
+                                "oneLine": "Vasagatan 27, Falu Kristine",
+                                "addressLine1": "Vasagatan 27",
+                                "addressLine2": "Falu Kristine",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Falun",
+                                "postcode": "791 37",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004623490000",
+                            "email": "susanne.hesselman@regiondalarna.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100043607"
+                        },
+                        "personInfo": {
+                            "id": 2318275,
+                            "firstName": "Susanne",
+                            "lastName": "Hesselman",
+                            "telephone": "004623490000",
+                            "email": "susanne.hesselman@regiondalarna.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Women´s clinic, Falu hospital, 791 82 Falun"
+                    },
+                    {
+                        "id": 2088785,
+                        "organisationAddressInfo": {
+                            "id": 231567,
+                            "organisation": {
+                                "id": 235322,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Danderyds Sjukhus AB",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100010124",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 246675,
+                                "oneLine": "Morbygardsvagen 88",
+                                "addressLine1": "Morbygardsvagen 88",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Danderyd",
+                                "postcode": "182 88",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046812358926",
+                            "email": "victoria.liversedge-ankarcrona@regionsstockholm.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100010124"
+                        },
+                        "personInfo": {
+                            "id": 2318272,
+                            "firstName": "Victoria",
+                            "lastName": "Ankarcrona",
+                            "telephone": "0046812358926",
+                            "email": "victoria.liversedge-ankarcrona@regionsstockholm.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Department of Women's Health, Danderyd Hospital, 182 88 Stockholm"
+                    },
+                    {
+                        "id": 2088776,
+                        "organisationAddressInfo": {
+                            "id": 232028,
+                            "organisation": {
+                                "id": 235786,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Oerebro Laen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100010829",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 247163,
+                                "oneLine": "Sodra Grev Rosengatan",
+                                "addressLine1": "Sodra Grev Rosengatan",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Orebro",
+                                "postcode": "701 85",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046196021000",
+                            "email": "Hanna.ostling@regionorebrolan.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100010829"
+                        },
+                        "personInfo": {
+                            "id": 2318263,
+                            "firstName": "Hanna",
+                            "lastName": "Östling",
+                            "telephone": "0046196021000",
+                            "email": "Hanna.ostling@regionorebrolan.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Örebro University Hospital, Södra Grev Rosengatan 1, 701 85 Örebro"
+                    },
+                    {
+                        "id": 2088792,
+                        "organisationAddressInfo": {
+                            "id": 232672,
+                            "organisation": {
+                                "id": 236431,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Vaestmanland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042462",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 247836,
+                                "oneLine": "Sigtunagatan",
+                                "addressLine1": "Sigtunagatan",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Vasteras",
+                                "postcode": "721 89",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004621173000",
+                            "email": "merit.kullinger@regionvastmanland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042462"
+                        },
+                        "personInfo": {
+                            "id": 2318279,
+                            "firstName": "Merit",
+                            "lastName": "Kullinger",
+                            "telephone": "004621173000",
+                            "email": "merit.kullinger@regionvastmanland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Västmanland Hospital, Sigtunagatan, 721 89 Västerås"
+                    },
+                    {
+                        "id": 2088769,
+                        "organisationAddressInfo": {
+                            "id": 217655,
+                            "organisation": {
+                                "id": 221342,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Danderyds Sjukhus AB",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100010124",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231639,
+                                "oneLine": "Morbygardsvagen 88",
+                                "addressLine1": "Morbygardsvagen 88",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Danderyd",
+                                "postcode": "182 88",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046812355000",
+                            "email": "sofie.graner@bbstockholm.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100010124"
+                        },
+                        "personInfo": {
+                            "id": 2318256,
+                            "firstName": "Sofie",
+                            "lastName": "Graner",
+                            "telephone": "0046812355000",
+                            "email": "sofie.graner@bbstockholm.se",
+                            "title": "1"
+                        },
+                        "departmentName": "BB Stockholm, Danderyd Hospital, Bäckenvägen 5, 182 88 Stockholm"
+                    },
+                    {
+                        "id": 2088766,
+                        "organisationAddressInfo": {
+                            "id": 216856,
+                            "organisation": {
+                                "id": 220536,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Malarsjukhuset Eskilstuna",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100043147",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230789,
+                                "oneLine": "Kungsvagen 42, Tunafors",
+                                "addressLine1": "Kungsvagen 42",
+                                "addressLine2": "Tunafors",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Eskilstuna",
+                                "postcode": "633 49",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004616103000",
+                            "email": "frida.cederlund@regionsormland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100043147"
+                        },
+                        "personInfo": {
+                            "id": 2318253,
+                            "firstName": "Frida",
+                            "lastName": "Cederlund",
+                            "telephone": "004616103000",
+                            "email": "frida.cederlund@regionsormland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Delivery department,  Mälarsjukhuset Eskilstuna, Kungsvagen 42, 63349 Eskilstuna"
+                    },
+                    {
+                        "id": 2088782,
+                        "organisationAddressInfo": {
+                            "id": 217671,
+                            "organisation": {
+                                "id": 221358,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Joenkoepings Laen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042546",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231655,
+                                "oneLine": "Doktorsgatan 5",
+                                "addressLine1": "Doktorsgatan 5",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Varnamo",
+                                "postcode": "331 56",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046102410000",
+                            "email": "elin.boozon@rjl.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042546"
+                        },
+                        "personInfo": {
+                            "id": 2318269,
+                            "firstName": "Elin",
+                            "lastName": "Boozon",
+                            "telephone": "0046102410000",
+                            "email": "elin.boozon@rjl.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Värnamo Hospital, Department of Obstetrics and Gynecology"
+                    },
+                    {
+                        "id": 2088760,
+                        "organisationAddressInfo": {
+                            "id": 216841,
+                            "organisation": {
+                                "id": 220521,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Sodra Alvsborg Hospital-Vastra Gotalandsregionen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100029913",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230772,
+                                "oneLine": "Bramhultsvagen 53, Boras Gustav Adolf",
+                                "addressLine1": "Bramhultsvagen 53",
+                                "addressLine2": "Boras Gustav Adolf",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Boras",
+                                "postcode": "504 55",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046336161000",
+                            "email": "stina.berver@vgregion.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100029913"
+                        },
+                        "personInfo": {
+                            "id": 2318247,
+                            "firstName": "Stina",
+                            "lastName": "Berver",
+                            "telephone": "0046336161000",
+                            "email": "stina.berver@vgregion.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Department for Gynecology and obstetrics, South Älvsborg Hospital, Brämhultsvägen 53, 510 82 Borås"
+                    },
+                    {
+                        "id": 2088757,
+                        "organisationAddressInfo": {
+                            "id": 221876,
+                            "organisation": {
+                                "id": 225585,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Vaesterbotten",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100041239",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 236259,
+                                "oneLine": "Koksvagen 11, Alidhem",
+                                "addressLine1": "Koksvagen 11",
+                                "addressLine2": "Alidhem",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Umea",
+                                "postcode": "907 37",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046907850000",
+                            "email": "linda.mikaelsson@regionvasterbotten.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100041239"
+                        },
+                        "personInfo": {
+                            "id": 2318244,
+                            "firstName": "Linda",
+                            "lastName": "Mikaelsson",
+                            "telephone": "0046907850000",
+                            "email": "linda.mikaelsson@regionvasterbotten.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Skellefteå Hospital, Lasarettsvägen 29D, 931 41 Skellefteå"
+                    },
+                    {
+                        "id": 2088768,
+                        "organisationAddressInfo": {
+                            "id": 217652,
+                            "organisation": {
+                                "id": 221339,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Skaraborg Hospital-Vastra Gotalandsregionen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100042605",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231636,
+                                "oneLine": "Lovangsvagen 1",
+                                "addressLine1": "Lovangsvagen 1",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Skovde",
+                                "postcode": "541 42",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046500431000",
+                            "email": "emelie.ottosson@vgregion.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100042605"
+                        },
+                        "personInfo": {
+                            "id": 2318255,
+                            "firstName": "Emelie",
+                            "lastName": "Ottosson",
+                            "telephone": "0046500431000",
+                            "email": "emelie.ottosson@vgregion.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Department of Obstetrics and Gynaecology, Central Hospital, Lövängsvägen, 541 50 Skövde"
+                    },
+                    {
+                        "id": 2088772,
+                        "organisationAddressInfo": {
+                            "id": 216985,
+                            "organisation": {
+                                "id": 220665,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Halland",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100044053",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230928,
+                                "oneLine": "Traslovsvagen 68",
+                                "addressLine1": "Traslovsvagen 68",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Varberg",
+                                "postcode": "432 37",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046340481000",
+                            "email": "johan.dennefors@regionhalland.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100044053"
+                        },
+                        "personInfo": {
+                            "id": 2318259,
+                            "firstName": "Johan",
+                            "lastName": "Dennefors",
+                            "telephone": "0046340481000",
+                            "email": "johan.dennefors@regionhalland.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Department of Obstetrics and Gynecology, Träslövsv.68, 43200 Varberg"
+                    },
+                    {
+                        "id": 2088777,
+                        "organisationAddressInfo": {
+                            "id": 217673,
+                            "organisation": {
+                                "id": 221360,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Vaesterviks Sjukhus Region Kalmar Laen",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100043026",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231657,
+                                "oneLine": "Ostra Kyrkogatan 48",
+                                "addressLine1": "Ostra Kyrkogatan 48",
+                                "addressLine2": "",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Vastervik",
+                                "postcode": "593 33",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "004649086000",
+                            "email": "maria.kallman@regionkalmar.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100043026"
+                        },
+                        "personInfo": {
+                            "id": 2318264,
+                            "firstName": "Maria",
+                            "lastName": "Källman",
+                            "telephone": "004649086000",
+                            "email": "maria.kallman@regionkalmar.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Västervik Hospital, Department of Womens health"
+                    },
+                    {
+                        "id": 2088762,
+                        "organisationAddressInfo": {
+                            "id": 216989,
+                            "organisation": {
+                                "id": 220669,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Region Skane Kristianstad Central Hospital",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100041728",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 230932,
+                                "oneLine": "J A Hedlunds Vag 5, Kristianstads Heliga Trefaldighet",
+                                "addressLine1": "J A Hedlunds Vag 5",
+                                "addressLine2": "Kristianstads Heliga Trefaldighet",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Kristianstad",
+                                "postcode": "291 33",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046443091000",
+                            "email": "hanna.q.nordlof@skane.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100041728"
+                        },
+                        "personInfo": {
+                            "id": 2318249,
+                            "firstName": "Hanna",
+                            "lastName": "Nordlöf",
+                            "telephone": "0046443091000",
+                            "email": "hanna.q.nordlof@skane.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Kristianstad Central Hospital, J A Hedlundsväg 5, 291 33 Kristianstad"
+                    },
+                    {
+                        "id": 2088763,
+                        "organisationAddressInfo": {
+                            "id": 217656,
+                            "organisation": {
+                                "id": 221343,
+                                "type": "Hospital/Clinic/Other health care facility",
+                                "typeCode": "8",
+                                "name": "Soedersjukhuset AB",
+                                "commercial": false,
+                                "isBusinessKeyValidated": true,
+                                "businessKey": "ORG-100029910",
+                                "organisationLocationStatus": "Active"
+                            },
+                            "address": {
+                                "addressId": 231640,
+                                "oneLine": "Sjukhusbacken 10, Hogalid",
+                                "addressLine1": "Sjukhusbacken 10",
+                                "addressLine2": "Hogalid",
+                                "addressLine3": "",
+                                "addressLine4": "",
+                                "city": "Stockholm",
+                                "postcode": "118 61",
+                                "country": 2028,
+                                "countryName": "Sweden"
+                            },
+                            "phone": "0046812361000",
+                            "email": "tove.wallstrom@regionstockholm.se",
+                            "isBusinessKeyValidated": true,
+                            "businessKey": "ORG-100029910"
+                        },
+                        "personInfo": {
+                            "id": 2318250,
+                            "firstName": "Tove",
+                            "lastName": "Wallstrom",
+                            "telephone": "0046812361000",
+                            "email": "tove.wallstrom@regionstockholm.se",
+                            "title": "1"
+                        },
+                        "departmentName": "Clinical science and education KI SÖS, sjukhusbacken 10, 118 83 Stockholm"
+                    }
+                ],
+                "applicationStatusCode": "Authorised"
+            }
+        ],
+        "applicationInfo": [
+            {
+                "id": 10569,
+                "type": "INITIAL",
+                "status": "Authorised",
+                "ctNumber": "2023-507164-39-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2023-10-13",
+                "partI": {
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2023-10-23"
+                },
+                "partIIInfo": [
+                    {
+                        "id": 37939,
+                        "mscId": 14077,
+                        "mscInfo": {
+                            "id": 14077,
+                            "mscName": "Sweden",
+                            "countryOrganisationId": 2028,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2023-10-23",
+                            "decision": "authorized",
+                            "decisionDate": "2023-10-23",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Sweden",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2023-10-23"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    }
+                ],
+                "decisionDate": "2023-10-23",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 14077,
+                        "mscName": "Sweden",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "IN",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 7572,
+                        "applicationId": 10569,
+                        "mscId": 14077,
+                        "mscName": "Sweden",
+                        "decisionDate": "2023-10-23T14:00:50.164",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 37939,
+                        "part1Id": 14728,
+                        "applicationType": "INITIAL",
+                        "isRMS": true
+                    }
+                ],
+                "productRoleGroupDocument": [
+                    {
+                        "documentUuid": "e6f6c60c-ca15-43dd-ba65-15b676e66a44",
+                        "productRoleGroupId": 51358
+                    }
+                ]
+            },
+            {
+                "id": 14548,
+                "type": "SUBSTANTIAL MODIFICATION",
+                "status": "Authorised",
+                "ctNumber": "2023-507164-39-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2023-11-17",
+                "partI": {
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2023-12-20"
+                },
+                "partIIInfo": [
+                    {
+                        "id": 47550,
+                        "mscId": 14077,
+                        "mscInfo": {
+                            "id": 14077,
+                            "mscName": "Sweden",
+                            "countryOrganisationId": 2028,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2024-01-11",
+                            "decision": "authorized",
+                            "decisionDate": "2023-10-23",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Sweden",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2023-10-23"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    }
+                ],
+                "decisionDate": "2024-01-16",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 14077,
+                        "mscName": "Sweden",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "SM-1",
+                "modScope": "PART_I_AND_PART_II",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 11290,
+                        "applicationId": 14548,
+                        "mscId": 14077,
+                        "mscName": "Sweden",
+                        "decisionDate": "2024-01-16T16:28:04.383",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 47550,
+                        "part1Id": 21038,
+                        "applicationType": "SUBSTANTIAL MODIFICATION",
+                        "isRMS": true
+                    }
+                ],
+                "productRoleGroupDocument": [
+                    {
+                        "documentUuid": "e6f6c60c-ca15-43dd-ba65-15b676e66a44",
+                        "productRoleGroupId": 61152
+                    }
+                ]
+            },
+            {
+                "id": 34461,
+                "type": "SUBSTANTIAL MODIFICATION",
+                "status": "Authorised",
+                "ctNumber": "2023-507164-39-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2024-09-23",
+                "partI": {
+                    "assessmentOutcome": "acceptable"
+                },
+                "partIIInfo": [
+                    {
+                        "id": 132838,
+                        "mscId": 14077,
+                        "mscInfo": {
+                            "id": 14077,
+                            "mscName": "Sweden",
+                            "countryOrganisationId": 2028,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2024-10-28",
+                            "decision": "authorized",
+                            "decisionDate": "2023-10-23",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Sweden",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2023-10-23"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    }
+                ],
+                "decisionDate": "2024-10-30",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 14077,
+                        "mscName": "Sweden",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "SM-2",
+                "modScope": "PART_II",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 44259,
+                        "applicationId": 34461,
+                        "mscId": 14077,
+                        "mscName": "Sweden",
+                        "decisionDate": "2024-10-30T13:39:07.887",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 132838,
+                        "part1Id": 52639,
+                        "applicationType": "SUBSTANTIAL MODIFICATION",
+                        "isRMS": true
+                    }
+                ],
+                "productRoleGroupDocument": [
+                    {
+                        "documentUuid": "e6f6c60c-ca15-43dd-ba65-15b676e66a44",
+                        "productRoleGroupId": 164927
+                    }
+                ]
+            },
+            {
+                "id": 54271,
+                "type": "SUBSTANTIAL MODIFICATION",
+                "status": "Authorised",
+                "ctNumber": "2023-507164-39-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2025-04-28",
+                "partI": {
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2025-07-08"
+                },
+                "partIIInfo": [
+                    {
+                        "id": 204709,
+                        "mscId": 14077,
+                        "mscInfo": {
+                            "id": 14077,
+                            "mscName": "Sweden",
+                            "countryOrganisationId": 2028,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2025-06-04",
+                            "decision": "authorized",
+                            "decisionDate": "2023-10-23",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Sweden",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2023-10-23"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    }
+                ],
+                "decisionDate": "2025-07-09",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 14077,
+                        "mscName": "Sweden",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "SM-3",
+                "modScope": "PART_I_AND_PART_II",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 79530,
+                        "applicationId": 54271,
+                        "mscId": 14077,
+                        "mscName": "Sweden",
+                        "decisionDate": "2025-07-09T10:46:28.447",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 204709,
+                        "part1Id": 89545,
+                        "applicationType": "SUBSTANTIAL MODIFICATION",
+                        "isRMS": true
+                    }
+                ],
+                "productRoleGroupDocument": [
+                    {
+                        "documentUuid": "e6f6c60c-ca15-43dd-ba65-15b676e66a44",
+                        "productRoleGroupId": 278579
+                    }
+                ]
+            },
+            {
+                "id": 54283,
+                "type": "NON SUBSTANTIAL MODIFICATION",
+                "status": "Authorised",
+                "ctNumber": "2023-507164-39-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2025-07-10",
+                "partI": {
+
+                },
+                "partIIInfo": [
+
+                ],
+                "decisionDate": "2025-07-10",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 14077,
+                        "mscName": "Sweden",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "NSM-1",
+                "modScope": "PART_I",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 79777,
+                        "applicationId": 54283,
+                        "mscId": 14077,
+                        "mscName": "Sweden",
+                        "decisionDate": "2025-07-10T11:01:17.505",
+                        "decision": "authorized",
+                        "eventType": "decision",
+                        "part1Id": 83738,
+                        "applicationType": "NON SUBSTANTIAL MODIFICATION",
+                        "isRMS": true
+                    }
+                ],
+                "productRoleGroupDocument": [
+                    {
+                        "documentUuid": "e6f6c60c-ca15-43dd-ba65-15b676e66a44",
+                        "productRoleGroupId": 261200
+                    }
+                ]
+            },
+            {
+                "id": 72867,
+                "type": "SUBSTANTIAL MODIFICATION",
+                "status": "Authorised",
+                "ctNumber": "2023-507164-39-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2026-01-08",
+                "partI": {
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2026-02-16"
+                },
+                "partIIInfo": [
+                    {
+                        "id": 266711,
+                        "mscId": 14077,
+                        "mscInfo": {
+                            "id": 14077,
+                            "mscName": "Sweden",
+                            "countryOrganisationId": 2028,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2026-02-09",
+                            "decision": "authorized",
+                            "decisionDate": "2023-10-23",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Sweden",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2023-10-23"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    }
+                ],
+                "decisionDate": "2026-02-18",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 14077,
+                        "mscName": "Sweden",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "SM-5",
+                "modScope": "PART_I_AND_PART_II",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 110446,
+                        "applicationId": 72867,
+                        "mscId": 14077,
+                        "mscName": "Sweden",
+                        "decisionDate": "2026-02-18T13:48:28.226",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 266711,
+                        "part1Id": 111844,
+                        "applicationType": "SUBSTANTIAL MODIFICATION",
+                        "isRMS": true
+                    }
+                ],
+                "productRoleGroupDocument": [
+                    {
+                        "documentUuid": "e6f6c60c-ca15-43dd-ba65-15b676e66a44",
+                        "productRoleGroupId": 347444
+                    }
+                ]
+            },
+            {
+                "id": 83238,
+                "type": "SUBSTANTIAL MODIFICATION",
+                "status": "Authorised",
+                "ctNumber": "2023-507164-39-00",
+                "trialStatus": "Authorised",
+                "submissionDate": "2026-05-07",
+                "partI": {
+                    "assessmentOutcome": "acceptable",
+                    "assessmentOutcomeDate": "2026-06-02"
+                },
+                "partIIInfo": [
+                    {
+                        "id": 301072,
+                        "mscId": 14077,
+                        "mscInfo": {
+                            "id": 14077,
+                            "mscName": "Sweden",
+                            "countryOrganisationId": 2028,
+                            "assessmentOutcome": "acceptable",
+                            "assessmentOutcomeDate": "2026-06-09",
+                            "decision": "authorized",
+                            "decisionDate": "2023-10-23",
+                            "reportingStatusCode": "Authorised",
+                            "countryName": "Sweden",
+                            "trialStatus": "Authorised",
+                            "firstDecisionDate": "2023-10-23"
+                        },
+                        "applicationStatusCode": "Authorised"
+                    }
+                ],
+                "decisionDate": "2026-06-10",
+                "ctMSCsByApplication": [
+                    {
+                        "id": 14077,
+                        "mscName": "Sweden",
+                        "reportingStatusCode": "Authorised"
+                    }
+                ],
+                "businessKey": "SM-6",
+                "modScope": "PART_I_AND_PART_II",
+                "allPartTwosOutOfScope": false,
+                "applicationTrialDecisionByMsc": {
+
+                },
+                "decisions": [
+                    {
+                        "id": 127933,
+                        "applicationId": 83238,
+                        "mscId": 14077,
+                        "mscName": "Sweden",
+                        "decisionDate": "2026-06-10T11:56:11.604",
+                        "decision": "authorized",
+                        "assessmentOutcome": "acceptable",
+                        "eventType": "decision",
+                        "part2Id": 301072,
+                        "part1Id": 127431,
+                        "applicationType": "SUBSTANTIAL MODIFICATION",
+                        "isRMS": true
+                    }
+                ],
+                "productRoleGroupDocument": [
+                    {
+                        "documentUuid": "e6f6c60c-ca15-43dd-ba65-15b676e66a44",
+                        "productRoleGroupId": 394666
+                    }
+                ]
+            }
+        ],
+        "trialGlobalEnd": [
+
+        ],
+        "memberStatesConcerned": [
+            {
+                "mscName": "Sweden",
+                "mscId": 14077,
+                "firstDecisionDate": "2023-10-23T14:00:50.164",
+                "lastDecisionDate": "2026-06-10T11:56:11.604",
+                "mscPublicStatusCode": 4
+            }
+        ],
+        "eudraCt": {
+            "isTransitioned": true,
+            "eudraCtCode": "2020-000233-41"
+        }
+    },
+    "events": {
+        "temporaryHaltList": [
+
+        ],
+        "trialEvents": [
+            {
+                "mscId": 14077,
+                "mscName": "Sweden",
+                "events": [
+                    {
+                        "notificationType": "START_OF_TRIAL",
+                        "date": "2021-12-01"
+                    },
+                    {
+                        "notificationType": "START_OF_RECRUITMENT",
+                        "date": "2021-12-01"
+                    }
+                ]
+            }
+        ],
+        "unexpectedEvents": [
+
+        ],
+        "seriousBreaches": [
+
+        ],
+        "urgentSafetyMeasures": [
+
+        ]
+    },
+    "results": {
+
+    },
+    "documents": [
+        {
+            "title": "D1_Protocol_2023-507164-39-00_SM_CLEAN",
+            "uuid": "76ea7dbb-7241-43ff-9093-f49bc0518269",
+            "documentType": "104",
+            "documentTypeLabel": "Protocol (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 127431,
+            "manualVersion": "16",
+            "systemVersion": "6"
+        },
+        {
+            "title": "D1_Protocol_CIP_2023-507164-39-00_public",
+            "uuid": "88636cf4-c06e-4f95-9b21-21e8db3a89a4",
+            "documentType": "104",
+            "documentTypeLabel": "Protocol (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 127431,
+            "manualVersion": "16",
+            "systemVersion": "4"
+        },
+        {
+            "title": "D1_Protocol_synopsis_SE_2023-507164-39-00",
+            "uuid": "810d5d67-01ca-4052-9467-bf3c54f481c0",
+            "documentType": "7",
+            "documentTypeLabel": "Synopsis of the protocol (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 127431,
+            "manualVersion": "N/A",
+            "systemVersion": "1"
+        },
+        {
+            "title": "G2_SmPC_Angusta",
+            "uuid": "e6f6c60c-ca15-43dd-ba65-15b676e66a44",
+            "documentType": "19",
+            "documentTypeLabel": "Summary of Product Characteristics (SmPC) (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 394666,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K1_ Rekryteringsmaterial_Affisch_2023-507164-39-00",
+            "uuid": "fb4c0c75-c4c8-4a97-9c3e-eeed850b0946",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "3",
+            "systemVersion": "2"
+        },
+        {
+            "title": "K1_ Rekryteringsmaterial_Infobroschyr_2023-507164-39-00",
+            "uuid": "eef336b3-a51b-4cdd-b5ef-2cb40de7667b",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "3",
+            "systemVersion": "2"
+        },
+        {
+            "title": "K1_ Rekryteringsmaterial_Powerpoint_Vantrum_2023-507164-39-00",
+            "uuid": "092538fb-9b03-4cde-b0d3-7dc48f2a8591",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K1_ Rekryteringsmaterial_Rollup_2023-507164-39-00",
+            "uuid": "03aea2b9-01c8-4844-9014-c2329d73cfae",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K1_ Rekryteringsforfarande_2023-507164-39-00",
+            "uuid": "878fed78-9ea4-4f32-aba5-9416d00ee37d",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K1_Rekryteringsmaterial_OPTION-hemsida_2023-507164-39-00",
+            "uuid": "03bbbc78-d2fe-4d4b-a050-38b0c7cf7d23",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "2",
+            "systemVersion": "2"
+        },
+        {
+            "title": "K1_Rekryteringsmaterial_text_social_media_2023-507164-39-00",
+            "uuid": "34401039-2c4c-4196-b5a1-0cb65862d770",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K1_Rekryteringsmaterial_kallelse_2023-507164-39-00",
+            "uuid": "bc3a8e7c-749b-413b-9d07-68b009f65048",
+            "documentType": "14",
+            "documentTypeLabel": "Recruitment arrangements (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K2_Patientinformation om induktion med Foley_clean",
+            "uuid": "3a2fd560-cde1-4567-b0d4-5f31d8c40a65",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K2_Patientinfo engelska induktion Foley_clean",
+            "uuid": "f337e37e-f71e-464e-ac68-cf2b77ade6eb",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "1",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K2_Forsokspersonsinformation och samtycke_2023-507164-39-00_Kvinnan RCT_SM_CLEAN",
+            "uuid": "7b60701e-2603-431e-adc0-bc9205fdf9ec",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "6",
+            "systemVersion": "3"
+        },
+        {
+            "title": "K2_Forsokspersonsinformation och samtycke_2023-507164-39-00_Kvinnan kvalitativ_SM_CLEAN",
+            "uuid": "2b70092d-749f-49f0-bc60-3a456d716406",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "3",
+            "systemVersion": "3"
+        },
+        {
+            "title": "K2_Forsokspersonsinformation och samtycke_2023-507164-39-00_Partner RCT_SM_CLEAN",
+            "uuid": "918ad50d-8c70-4603-bbe4-45fdf9dca107",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "4",
+            "systemVersion": "3"
+        },
+        {
+            "title": "K2_Forsokspersonsinformation och samtycke_2023-507164-39-00_Partnern kvalitativ_SM_CLEAN",
+            "uuid": "08cc94b4-dfcd-450a-a249-1010144e7f6c",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "3",
+            "systemVersion": "3"
+        },
+        {
+            "title": "K2_Forsokspersonsinformation och samtycke_2023-507164-39-00_Personal kvalitativ_SM_CLEAN",
+            "uuid": "e7ff6f87-b5db-4c58-a109-e7b7939df24e",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "3",
+            "systemVersion": "3"
+        },
+        {
+            "title": "K2_Patientinformation om induktion med lakemedel Angusta_PROM",
+            "uuid": "7fa1d6c3-c9c7-452e-8745-fc2a68cc2303",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "2",
+            "systemVersion": "1"
+        },
+        {
+            "title": "K2_Patientinformation om induktion med lakemedel Angusta_ickePROM",
+            "uuid": "38f2a01d-36f0-4dae-bd25-39a744d1e19d",
+            "documentType": "15",
+            "documentTypeLabel": "Subject information and informed consent form (for publication)",
+            "fileType": "PDF",
+            "associatedEntityId": 301072,
+            "manualVersion": "2",
+            "systemVersion": "1"
+        }
+    ],
+    "trialRegion": "EEA",
+    "trialRegionCode": 1,
+    "correctiveMeasures": [
+
+    ]
+}

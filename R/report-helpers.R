@@ -112,6 +112,72 @@ report_type <- function(report_type = NULL) {
   n
 }
 
+# Truncate an HTML-formatted or entity-containing cell to at most `max_chars`
+# visible characters without slicing inside a recognised tag or HTML entity,
+# closing any open formatting tags before appending the ellipsis. Literal
+# comparisons such as "p < .05 and q > 2" are treated as plain text, not tags.
+# Returns list(text, cut).
+.report_cut_html <- function(s, max_chars) {
+  # match only genuine HTML tags, not arbitrary "<...>" comparisons
+  m <- gregexpr("</?[A-Za-z][A-Za-z0-9:-]*(?:\\s[^<>]*)?/?>", s, perl = TRUE)
+  tags <- regmatches(s, m)[[1]]
+  texts <- regmatches(s, m, invert = TRUE)[[1]]
+  void_tags <- c("br", "hr", "img", "wbr")
+  out <- character()
+  stack <- character()
+  vis <- 0L
+  cut <- FALSE
+
+  for (i in seq_along(texts)) {
+    txt <- texts[[i]]
+    if (nzchar(txt)) {
+      # count decoded entities (&amp;, &lt;, ...) as 1 visible char, never split one
+      em <- gregexpr("&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);", txt, perl = TRUE)
+      ents <- regmatches(txt, em)[[1]]
+      plains <- regmatches(txt, em, invert = TRUE)[[1]]
+      for (k in seq_along(plains)) {
+        p <- plains[[k]]
+        np <- nchar(p, type = "chars")
+        if (vis + np > max_chars) {
+          keep <- max_chars - vis
+          if (keep > 0L) out <- c(out, substr(p, 1L, keep))
+          vis <- max_chars
+          cut <- TRUE
+          break
+        }
+        if (np > 0L) {
+          out <- c(out, p)
+          vis <- vis + np
+        }
+        if (k <= length(ents)) {
+          if (vis + 1L > max_chars) {
+            cut <- TRUE
+            break
+          }
+          out <- c(out, ents[[k]])
+          vis <- vis + 1L
+        }
+      }
+      if (cut) break
+    }
+    if (i <= length(tags)) {
+      tg <- tags[[i]]
+      out <- c(out, tg)
+      if (grepl("^</", tg)) {
+        nm <- tolower(sub("^</\\s*([A-Za-z][A-Za-z0-9:-]*).*", "\\1", tg))
+        hit <- which(stack == nm)
+        if (length(hit)) stack <- stack[-utils::tail(hit, 1L)]
+      } else if (!grepl("/>$", tg)) {
+        nm <- tolower(sub("^<\\s*([A-Za-z][A-Za-z0-9:-]*).*", "\\1", tg))
+        if (!nm %in% void_tags) stack <- c(stack, nm)
+      }
+    }
+  }
+  if (!cut) return(list(text = s, cut = FALSE))
+  close_tags <- if (length(stack)) paste0("</", rev(stack), ">", collapse = "") else ""
+  list(text = paste0(paste(out, collapse = ""), "\u2026", close_tags), cut = TRUE)
+}
+
 # What a report shows of a table that scroll_table() writes into a report: at
 # most getOption("metacheck.report_max_rows", 100) rows and
 # getOption("metacheck.report_max_cols", 100) columns, and each text cell cut
@@ -144,19 +210,40 @@ report_type <- function(report_type = NULL) {
   if (!identical(names(table), nm)) names(table) <- nm
 
   cut <- FALSE
-  for (j in seq_along(table)) {
-    x <- table[[j]]
-    if (!is.character(x) && !is.factor(x)) next
-    x <- as.character(x)
+  html_or_ent <- "<(del|ins|b|i|em|strong|span|code|br|sub|sup)\\b|&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);"
+  # the cells as they were, so that a long cell is cut around the text of
+  # another cell of its row (.report_cut_cell()), also when that cell was cut
+  text_cols <- which(vapply(table, function(x) is.character(x) || is.factor(x), logical(1)))
+  uncut <- lapply(table[text_cols], as.character)
+  for (j in text_cols) {
+    x <- as.character(table[[j]])
     # NA for a text that is not valid in its encoding: left as it is
     len <- suppressWarnings(nchar(x, type = "chars", allowNA = TRUE))
-    long <- !is.na(len) & len > max_chars &
-      !grepl("<a\\b", x, ignore.case = TRUE, perl = TRUE, useBytes = TRUE)
-    if (any(long)) {
-      x[long] <- paste0(substr(x[long], 1L, max_chars), "\u2026")
-      table[[j]] <- x
+    has_link <- !is.na(x) & grepl("<a\\b", x, ignore.case = TRUE, perl = TRUE, useBytes = TRUE)
+    # a cell with other HTML or an entity is cut by .report_cut_html(), which
+    # closes the tags it leaves open
+    has_html <- !is.na(x) & !has_link &
+      grepl(html_or_ent, x, ignore.case = TRUE, perl = TRUE, useBytes = TRUE)
+    long_plain <- !is.na(len) & len > max_chars & !has_link & !has_html
+    if (any(long_plain)) {
+      others <- uncut[text_cols != j]
+      for (i in which(long_plain)) {
+        keys <- vapply(others, function(o) o[i], character(1))
+        x[i] <- .report_cut_cell(x[i], keys, max_chars)
+      }
       cut <- TRUE
     }
+    long_html <- which(!is.na(len) & len > max_chars & has_html)
+    if (length(long_html)) {
+      for (k in long_html) {
+        res <- .report_cut_html(x[[k]], max_chars)
+        if (res$cut) {
+          x[[k]] <- res$text
+          cut <- TRUE
+        }
+      }
+    }
+    if (any(long_plain) || length(long_html)) table[[j]] <- x
   }
 
   shown <- c(
@@ -169,6 +256,32 @@ report_type <- function(report_type = NULL) {
   )
   list(table = table,
        note = if (length(note)) paste0("*", paste(note, collapse = " "), "*"))
+}
+
+# A cell longer than `max_chars`, cut to `max_chars` characters. When the
+# text of another cell of its row (`keys`: such as the p-value next to the
+# sentence it was found in) occurs in the cell, but not within its first
+# `max_chars` characters, the characters around that text are kept, so the
+# report shows what the module found (#846); "\u2026" marks each end that was
+# cut. A key of fewer than 3 characters, or not shorter than the cell, is not
+# looked for. Otherwise the cell keeps its first `max_chars` characters.
+.report_cut_cell <- function(x, keys, max_chars) {
+  len <- nchar(x, type = "chars")
+  keys <- trimws(keys[!is.na(keys)])
+  klen <- suppressWarnings(nchar(keys, type = "chars", allowNA = TRUE))
+  keys <- keys[!is.na(klen) & klen >= 3 & klen < len]
+  for (k in keys) {
+    at <- suppressWarnings(regexpr(k, x, fixed = TRUE))
+    if (is.na(at) || at < 1) next
+    kl <- nchar(k, type = "chars")
+    # shown already by the usual cut
+    if (at + kl - 1L <= max_chars) break
+    from <- max(1L, at - (max_chars - min(kl, max_chars)) %/% 2L)
+    to <- min(len, from + max_chars - 1L)
+    from <- max(1L, to - max_chars + 1L)
+    return(paste0(if (from > 1L) "\u2026", substr(x, from, to), if (to < len) "\u2026"))
+  }
+  paste0(substr(x, 1L, max_chars), "\u2026")
 }
 
 # Whether a report_type value shows only flagged modules (red/yellow/fail)
@@ -357,14 +470,16 @@ report_type <- function(report_type = NULL) {
       # Regex mode: power_type is the only llm_cols member present, and its
       # value is a classification label, not a missingness signal -- only
       # "unknown" (classification failed) is an issue.
-      return(tbl[is.na(tbl$power_type) | tbl$power_type == "unknown", ])
+      # drop = FALSE: a table with power_type as its only column (the report's
+      # tables are read back as data frames, not tibbles) would become a vector
+      return(tbl[is.na(tbl$power_type) | tbl$power_type == "unknown", , drop = FALSE])
     }
 
     # LLM mode: any of these columns being NA for a row is the issue,
     # regardless of which one(s). Rows with no NA among them had every
     # essential detail and are not a to-do item.
     has_na <- Reduce(`|`, lapply(tbl[present], is.na))
-    tbl[has_na, ]
+    tbl[has_na, , drop = FALSE]
   }
 )
 
@@ -431,25 +546,22 @@ report_type <- function(report_type = NULL) {
             class = "data.frame")
 }
 
+# Only standalone HTML tables (D75) are read. An R chunk of the kind
+# scroll_table() wrote before D75 is not run any more (#854): its code came
+# from a module's report text, which also holds text quoted from the paper's
+# files, and running it ran whatever that text held.
 .report_extract_tables <- function(report) {
   html_pat <- "(?s)```\\{=html\\}\\n(.*?)\\n```"
-  r_pat <- "(?s)```\\{r\\}.*?# table data -+\\s*\\n(table <- .*?)\\n\\n# display table.*?```"
-  both_pat <- paste0("(?:", html_pat, "|", r_pat, ")")
 
   tbls <- unlist(lapply(report, \(chunk) {
     if (!is.character(chunk) || !nzchar(chunk)) return(NULL)
-    m <- gregexpr(both_pat, chunk, perl = TRUE)
+    m <- gregexpr(html_pat, chunk, perl = TRUE)
     codes <- regmatches(chunk, m)[[1L]]
     if (length(codes) == 0L) return(NULL)
 
     lapply(codes, \(code) {
-      if (startsWith(code, "```{=html}")) {
-        inner <- sub(html_pat, "\\1", code, perl = TRUE)
-        .report_extract_html_table(inner)
-      } else {
-        table_code <- sub(r_pat, "\\1", code, perl = TRUE)
-        tryCatch(eval(parse(text = table_code)), error = \(e) NULL)
-      }
+      inner <- sub(html_pat, "\\1", code, perl = TRUE)
+      .report_extract_html_table(inner)
     })
   }), recursive = FALSE)
   Filter(\(t) is.data.frame(t) && nrow(t) > 0, tbls)
@@ -944,8 +1056,10 @@ report_type <- function(report_type = NULL) {
         outcome <- transcript_rows$Outcome[i]
         outcome_text <- if (outcome == "timed_out") "timed out when run" else
           "resulted in an error when run"
+        # the title is written with .repro_safe_title() (.repro_output_blocks()),
+        # which drops " { } and backticks from the file name: look it up the same way
         callout <- .report_find_callout(module_output$report,
-                                        sprintf("Output \u2014 %s (%s)", file, outcome))
+                                        sprintf("Output \u2014 %s (%s)", .repro_safe_title(file), outcome))
         bullet <- sprintf("- The following file %s (see Error details below for more information): %s",
                           outcome_text, file)
         if (is.null(callout)) return(bullet)
@@ -1159,6 +1273,49 @@ scroll_table <- function(table,
   "(?i)<(?!(?:/?(?:a|abbr|b|br|code|del|em|i|ins|kbd|mark|s|small|span|",
   "strong|sub|sup|u|wbr)(?:\\s[^<>]*|\\s*/?)>))"
 )
+
+# Makes inert all that knitr would run in a report's text (#854). A report
+# quotes text from the paper and its files (script output, code lines, file
+# and column names, the paper's title), and knitr runs inline code
+# (`` `r ...` ``, and Quarto's `` `{r} ...` ``) and code chunks (a line
+# ```` ```{r} ````, or of another engine such as bash) wherever they stand,
+# inside fenced blocks and the YAML header too. metacheck's own report text
+# holds neither, so a zero-width space is put after the opening backtick of
+# each: knitr no longer finds them, and the reader sees the same characters.
+# A ```{=html} block (a table) is left as it is.
+#
+# With `quarto = TRUE`, for a page Quarto builds, Quarto's shortcodes are made
+# inert as well. Quarto replaces `{{< env NAME >}}` by the value of an
+# environment variable and `{{< include file >}}` by a file's content,
+# wherever they stand: in the YAML header, in inline code and fenced blocks
+# too, also when spread over lines. A file name or a README line of a
+# stranger's upload could so put a key or a file of the computer that builds
+# the report into the report. Each is written in Quarto's own escaped form,
+# with a third brace on both sides, which Quarto shows as the text itself; a
+# zero-width space, as for knitr, stops the build when it stands in the YAML
+# header. The two shortcodes of metacheck's own template (the version and
+# the date, _report.qmd) stay as they are.
+.report_inert_code <- function(x, quarto = FALSE) {
+  zw <- "\u200b"
+  # a chunk header: ```{r}, ``` {bash}, > ```{python}, ...
+  x <- gsub("(?m)^([\t >]*`{3,})(?=\\s*\\{[a-zA-Z0-9_])", paste0("\\1", zw), x, perl = TRUE)
+  # inline code: `r ...`, `r#...` and `{r} ...`
+  x <- gsub("`(?=r[ #]|\\{[a-zA-Z0-9_])", paste0("`", zw), x, perl = TRUE)
+  if (isTRUE(quarto)) x <- .report_inert_shortcodes(x)
+  x
+}
+
+.report_inert_shortcodes <- function(x) {
+  has <- grepl("{{<", x, fixed = TRUE)
+  if (!any(has)) return(x)
+  own <- "meta metacheck\\.(?:version|report-created)"
+  # the closing braces first: the pattern for them looks back at the opening
+  x[has] <- gsub(paste0("(?<!\\{\\{< meta metacheck\\.version )",
+                        "(?<!\\{\\{< meta metacheck\\.report-created )>\\}\\}"),
+                 ">}}}", x[has], perl = TRUE)
+  x[has] <- gsub(paste0("\\{\\{<(?! ", own, " >\\}\\})"), "{{{<", x[has], perl = TRUE)
+  x
+}
 
 .report_sanitize_table_html <- function(x) {
   x <- gsub(.report_safe_inline_re, "&lt;", x, perl = TRUE)
@@ -1640,6 +1797,18 @@ collapse_section <- function(text, title = "Learn More",
     ifelse(collapse, "true", "false"),
     body
   )
+}
+
+# The sentence that opens the report of a check on the references' DOIs
+# (ref_pubpeer, ref_retraction, ref_replication, ref_miscitation): how many
+# of the references could be checked, and how many could not because they
+# have no DOI (#716, point 17).
+.ref_checked_text <- function(n_doi, n_all) {
+  n_all <- max(n_all, n_doi)
+  if (n_all == n_doi) {
+    return(sprintf("We checked %d reference%s with DOIs.", n_doi, plural(n_doi)))
+  }
+  sprintf("We checked %d of %d references; %d had no DOI.", n_doi, n_all, n_all - n_doi)
 }
 
 #' Pluralise

@@ -1,6 +1,6 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.5.2.31
+Version: 0.6.1.3
 Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
@@ -56,7 +56,9 @@ Suggests:
     careless,
     readODS,
     openxlsx,
+    R.matlab,
     haven,
+    hunspell,
     callr,
     readxl,
     data.table,
@@ -69,10 +71,12 @@ Suggests:
     pkgload,
     httptest2,
     processx,
+    ps,
     remotes,
     rmarkdown,
     sf,
     archive (>= 1.1.14),
+    arrow,
     testthat (>= 3.0.0),
     rstudioapi,
     withr,
@@ -88,7 +92,8 @@ Suggests:
     logger,
     plumber,
     uuid,
-    webutils
+    webutils,
+    mcptools
 Config/testthat/edition: 3
 Config/testthat/parallel: false
 Imports: 
@@ -107,6 +112,7 @@ Imports:
     rvest,
     tidytext,
     statcheck,
+    stringi,
     base64enc,
     gitcreds, 
     roxygen2, 

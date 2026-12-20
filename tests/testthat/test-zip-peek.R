@@ -1104,6 +1104,55 @@ test_that("a member is fetched with one range request, and nearby members share 
                    readBin(file.path(d0, "notes.txt"), "raw", 100))
 })
 
+test_that("no member is asked for after the deadline (#839)", {
+  # An OSF zip of 49,669 members took 87 minutes by byte range, and the
+  # computer that ran the check stopped it at 70. After `deadline`, the
+  # members not yet fetched are returned with the reason, without a request.
+  d0 <- withr::local_tempdir()
+  bytes <- .test_zip_bytes(d0)
+  skip_if(is.null(bytes), "zip utility unavailable")
+  url <- "https://range-host.example/deadline.zip"
+  withr::defer(suppressWarnings(rm(list = url, envir = metacheck:::.zip_peek_cache)))
+  log <- new.env(); log$calls <- character(0)
+  httr2::local_mocked_responses(.range_host(bytes, log))
+  cd <- metacheck:::zip_peek(url, size = length(bytes))
+
+  metacheck:::.zip_tail_cache_drop(url)
+  log$calls <- character(0)
+  d <- withr::local_tempdir()
+  late <- metacheck:::.zip_fetch_members(url, dest = d, deadline = Sys.time() - 1)
+  expect_false(any(late$ok))
+  expect_true(all(late$error == metacheck:::.download_time_error))
+  expect_length(log$calls, 0)
+
+  # a deadline that has not passed changes nothing
+  fetched <- metacheck:::.zip_fetch_members(url, dest = d, deadline = Sys.time() + 600)
+  expect_true(all(fetched$ok))
+})
+
+test_that("byte ranges are asked for in the order of `priority` (#839)", {
+  # three members far apart, so each is a range of its own
+  cd <- data.frame(name = c("img.png", "analysis.R", "data.csv"), size = 10, method = 0,
+                   csize = 10, offset = c(0, 1e6, 2e6), crc = NA_real_)
+  asked <- numeric(0)
+  local_mocked_bindings(
+    zip_peek = function(url, ...) cd,
+    .zip_tail_cache_slice = function(...) NULL,
+    .http_range_bytes = function(url, from, to, ...) {
+      asked <<- c(asked, from)
+      NULL
+    }
+  )
+  d <- withr::local_tempdir()
+  url <- "https://range-host.example/priority.zip"
+  got <- metacheck:::.zip_fetch_members(url, names = cd$name, dest = d)
+  expect_equal(asked, c(0, 1e6, 2e6))
+  asked <- numeric(0)
+  got <- metacheck:::.zip_fetch_members(url, names = cd$name, dest = d, priority = c(3, 1, 2))
+  expect_equal(asked, c(1e6, 2e6, 0))
+  expect_equal(got$name, cd$name)
+})
+
 test_that(".zip_range_plan merges members within the gap and splits the rest", {
   want <- data.frame(name = c("a", "b", "c"), size = 10, method = 0,
                      csize = c(100, 100, 100), offset = c(0, 200, 1e6), crc = NA)

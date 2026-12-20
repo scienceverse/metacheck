@@ -15,11 +15,10 @@ paper_write(paper, file_name = NULL, save_path, schema_version = NULL)
 working directory unless you ask for it}
 
 \item{schema_version}{NULL (the default) saves the paper object as is;
-"12.0" saves a bibr export schema 12.0 file, for a paper read from a bibr
-12.0 export or converted with \code{grobid_to_bibr(schema_version = "12.0")}.
-The file keeps the paper's extraction block (a bibr export keeps bibr as
-its producer and the time bibr extracted it) and names metacheck as the
-converter.}
+"12.0" saves a bibr export schema 12.0 (or 12.6 for publisher XML) file;
+"13.0" saves a bibr export schema 13.0 file. The file keeps the paper's
+extraction block (a bibr export keeps bibr as its producer and the time
+bibr extracted it) and names metacheck as the converter.}
 }
 \value{
 the path to the JSON file

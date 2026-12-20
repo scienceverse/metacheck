@@ -13,6 +13,7 @@ test_that("repo_file_metadata writes an RO-Crate that describes every file and v
   root <- graph[[which(id == "./")]]
   expect_true(all(c("@type", "name", "description", "datePublished", "license") %in% names(root)))
   expect_match(root$datePublished, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+  expect_match(root$dateModified, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
   expect_equal(root$url, "https://example.org/repository")
 
   # every file, with its size and hash
@@ -103,6 +104,29 @@ test_that("files unpacked from a downloaded archive in the cache are described t
   vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), graph)
   expect_setequal(vapply(vars, `[[`, "", "name"), c("id", "score"))
   expect_true(all(vapply(vars, function(v) v[["metacheck:sourceFile"]][["@id"]], "") == csv[["@id"]]))
+})
+
+test_that("files unpacked from an archive in the folder of one of a paper's repositories are described too", {
+  # the downloads for a paper: one folder per repository, each with its own
+  # .archive_members (download_repo_files())
+  full <- withr::local_tempdir()
+  inside <- file.path(full, "doi.org_10.5281_zenodo.1", ".archive_members", "zenodo.org_files_all.zip.contents", "data")
+  dir.create(inside, recursive = TRUE)
+  utils::write.csv(data.frame(id = 1:12, score = c(1:11, NA)), file.path(inside, "scores.csv"), row.names = FALSE)
+  dir.create(file.path(full, "osf.io_abcde"))
+  utils::write.csv(data.frame(age = 20:29), file.path(full, "osf.io_abcde", "ages.csv"), row.names = FALSE)
+  expect_equal(metacheck:::.repo_metadata_roots(full),
+               c("", "doi.org_10.5281_zenodo.1/.archive_members/zenodo.org_files_all.zip.contents"))
+  graph <- jsonlite::fromJSON(repo_file_metadata(full, withr::local_tempdir(), quiet = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  id <- vapply(graph, `[[`, "", "@id")
+  csv <- graph[[which(id == "doi.org_10.5281_zenodo.1/.archive_members/zenodo.org_files_all.zip.contents/data/scores.csv")]]
+  expect_equal(csv$caseQuantity, 12)
+  expect_equal(csv[["metacheck:variableCount"]], 2)
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue"), graph)
+  expect_setequal(vapply(vars, `[[`, "", "name"), c("id", "score", "age"))
+  # no folder of unpacked archives: the folder alone
+  expect_equal(metacheck:::.repo_metadata_roots(file.path(full, "osf.io_abcde")), "")
 })
 
 test_that("with the list of contents, only the files it lists are described and the stored hashes are reused (#763)", {
@@ -544,4 +568,483 @@ test_that("each file gets the address it can be downloaded from, and its reposit
   s2 <- Filter(function(e) identical(e$name, "survey.csv"), g2)[[1]]
   expect_null(s2$contentUrl)
   expect_equal(s2$url, "https://researchbox.org/15")
+})
+
+test_that("the scales in the data files are described, with their items and rating columns in no scale", {
+  repo <- withr::local_tempdir()
+  set.seed(3)
+  n <- 60
+  f1 <- rnorm(n); f2 <- rnorm(n)
+  lik <- function(f) pmin(5, pmax(1, round(3 + f + rnorm(n, 0, .6))))
+  df <- data.frame(id = 1:n, panas_1 = lik(f1), panas_2 = lik(f1), panas_3 = 6 - lik(f1),
+                   panas_4 = lik(f1), b1 = lik(f2), b2 = lik(f2), b3 = lik(f2),
+                   q_a = lik(rnorm(n)), q_b = lik(rnorm(n)), q_c = lik(rnorm(n)))
+  df$b_mean <- rowMeans(df[, c("b1", "b2", "b3")])
+  utils::write.csv(df, file.path(repo, "x.csv"), row.names = FALSE)
+  writeLines(c('df$b <- rowMeans(df[, c("b1", "b2", "b3")])',
+               'df$p <- rowMeans(df[, c("panas_1", "panas_2", "panas_3", "panas_4")])'),
+             file.path(repo, "s.R"))
+  paper <- test_paper("We measured affect with the Positive and Negative Affect Schedule (PANAS).")
+  out <- withr::local_tempdir()
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, out, paper = paper, quiet = TRUE, scales = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  id <- vapply(graph, `[[`, "", "@id")
+  scales <- graph[type == "metacheck:Scale"]
+  expect_length(scales, 2)
+  items <- lapply(scales, function(s) unlist(s[["metacheck:itemNames"]]))
+  p <- which(vapply(items, function(x) identical(x, paste0("panas_", 1:4)), TRUE))
+  b <- which(vapply(items, function(x) identical(x, paste0("b", 1:3)), TRUE))
+  expect_length(p, 1)
+  expect_length(b, 1)
+  # the named scale: its name, items as variables, reliability, reversed item, scoring
+  sp <- scales[[p]]
+  expect_equal(sp$name, "Positive and Negative Affect Schedule")
+  expect_equal(sp[["metacheck:sourceFile"]][["@id"]], "x.csv")
+  vname <- vapply(graph[type == "PropertyValue"], `[[`, "", "name")
+  vid <- vapply(graph[type == "PropertyValue"], `[[`, "", "@id")
+  expect_equal(vapply(sp[["metacheck:items"]], `[[`, "", "@id"), unname(vid[match(paste0("panas_", 1:4), vname)]))
+  expect_gt(sp[["metacheck:reliability"]]$alpha, .7)
+  expect_equal(unlist(sp[["metacheck:reversedItems"]]), "panas_3")
+  expect_equal(sp[["metacheck:scoredAs"]], "mean")
+  expect_gte(sp[["metacheck:selectionProbability"]], .3)
+  # an unnamed scale has no name and no instrument code; its stored score is evidence
+  sb <- scales[[b]]
+  expect_null(sb$name)
+  expect_null(sb[["metacheck:instrumentCode"]])
+  expect_true("score column" %in% vapply(sb[["metacheck:evidence"]], `[[`, "", "source"))
+  # the file lists its scales and its rating columns in no scale; an item points to its scale
+  fx <- graph[[which(id == "x.csv")]]
+  expect_setequal(vapply(fx[["metacheck:scales"]], `[[`, "", "@id"), c(sp[["@id"]], sb[["@id"]]))
+  expect_setequal(vapply(fx[["metacheck:ratingColumnsNotInScale"]], `[[`, "", "@id"),
+                  unname(vid[match(c("q_a", "q_b", "q_c"), vname)]))
+  v <- graph[[which(id == vid[match("b2", vname)])]]
+  expect_equal(v[["metacheck:inScale"]][[1]][["@id"]], sb[["@id"]])
+  # each scale's OpenScales record is a file beside the crate, openscales/<code>/<code>.osd,
+  # that meets the specification; the scale and the file point to each other
+  osd <- vapply(scales, function(s) s$subjectOf[["@id"]], "")
+  expect_true(all(grepl("^openscales/([^/]+)/\\1[.]osd$", osd)))
+  expect_true(all(file.exists(file.path(out, osd))))
+  for (k in seq_along(osd)) {
+    rec <- jsonlite::fromJSON(file.path(out, osd[k]), simplifyVector = FALSE)
+    expect_equal(.osd_problems(rec), character(0))
+    expect_equal(basename(dirname(osd[k])), rec$definition$scale_info$code)
+    fe <- graph[[which(id == osd[k])]]
+    expect_equal(fe[["@type"]], "File")
+    expect_match(fe$conformsTo[["@id"]], "OpenScales")
+    expect_equal(fe$about[[1]][["@id"]], scales[[k]][["@id"]])
+  }
+  expect_true(all(osd %in% vapply(graph[[which(id == "./")]]$hasPart, `[[`, "", "@id")))
+
+  # without scales = TRUE (the default) no scale is looked for
+  out2 <- withr::local_tempdir()
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, out2, paper = paper, quiet = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  expect_false("metacheck:Scale" %in% type)
+  expect_false(dir.exists(file.path(out2, "openscales")))
+  fx <- graph[[which(vapply(graph, `[[`, "", "@id") == "x.csv")]]
+  expect_null(fx[["metacheck:scales"]])
+  expect_null(fx[["metacheck:ratingColumnsNotInScale"]])
+})
+
+test_that("a scale found in two data files has the reliability in each", {
+  repo <- withr::local_tempdir()
+  set.seed(4)
+  make <- function(n) {
+    f <- rnorm(n)
+    lik <- function() pmin(5, pmax(1, round(3 + f + rnorm(n, 0, .6))))
+    data.frame(id = seq_len(n), anx_1 = lik(), anx_2 = lik(), anx_3 = lik(), anx_4 = lik())
+  }
+  utils::write.csv(make(80), file.path(repo, "study1.csv"), row.names = FALSE)
+  utils::write.csv(make(50), file.path(repo, "study2.csv"), row.names = FALSE)
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), quiet = TRUE, scales = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  scales <- graph[type == "metacheck:Scale"]
+  file <- vapply(scales, function(s) s[["metacheck:sourceFile"]][["@id"]], "")
+  expect_setequal(file, c("study1.csv", "study2.csv"))
+  n <- vapply(scales, function(s) s[["metacheck:reliability"]]$nComplete %||% NA_real_, 0)
+  expect_equal(unname(n[match(c("study1.csv", "study2.csv"), file)]), c(80, 50))
+  expect_true(all(vapply(scales, function(s) s[["metacheck:reliability"]]$alpha > .7, TRUE)))
+  # one scale in two files: one .osd file, about both
+  osd <- unique(vapply(scales, function(s) s$subjectOf[["@id"]], ""))
+  expect_length(osd, 1)
+  fe <- graph[[which(vapply(graph, `[[`, "", "@id") == osd)]]
+  expect_setequal(vapply(fe$about, `[[`, "", "@id"), vapply(scales, `[[`, "", "@id"))
+})
+
+test_that("an .osd file gets a code of its own when its path is taken", {
+  rec <- function(code, items) list(osd_version = "1.1.0",
+                                    definition = list(scale_info = list(name = code, code = code),
+                                                      items = lapply(items, function(i) list(id = i))))
+  vars <- list(entities = list(), ids = character(0), file = character(0))
+  scales <- list(list(file = "a.csv", items = c("x1", "x2"), .osd = rec("anx", c("x1", "x2"))),
+                 list(file = "b.csv", items = c("y1", "y2"), .osd = rec("anx", c("y1", "y2"))),
+                 list(file = "c.csv", items = c("z1", "z2"), .osd = rec("a b/c", c("z1", "z2"))))
+  got <- metacheck:::.rocrate_scales(scales, list(), vars, taken = "openscales/anx/anx.osd")
+  expect_equal(names(got$osd_files),
+               c("openscales/anx-2/anx-2.osd", "openscales/anx-3/anx-3.osd", "openscales/a_b_c/a_b_c.osd"))
+  expect_equal(vapply(got$osd_files, function(o) o$definition$scale_info$code, "", USE.NAMES = FALSE),
+               c("anx-2", "anx-3", "a_b_c"))
+  expect_equal(vapply(got$entities, function(e) e$subjectOf[["@id"]], ""), names(got$osd_files))
+})
+
+test_that("an .osd file's path is neither a name Windows reserves nor one taken in another letter case", {
+  rec <- function(code, items) list(osd_version = "1.1.0",
+                                    definition = list(scale_info = list(name = code, code = code),
+                                                      items = lapply(items, function(i) list(id = i))))
+  vars <- list(entities = list(), ids = character(0), file = character(0))
+  scales <- list(list(file = "a.csv", items = c("x1", "x2"), .osd = rec("CON", c("x1", "x2"))),
+                 list(file = "b.csv", items = c("y1", "y2"), .osd = rec("com1", c("y1", "y2"))),
+                 list(file = "c.csv", items = c("z1", "z2"), .osd = rec("Anx", c("z1", "z2"))),
+                 list(file = "d.csv", items = c("w1", "w2"), .osd = rec("ANX", c("w1", "w2"))))
+  got <- metacheck:::.rocrate_scales(scales, list(), vars, taken = "openscales/anx/ANX.osd")
+  expect_equal(names(got$osd_files),
+               c("openscales/CON_/CON_.osd", "openscales/com1_/com1_.osd",
+                 "openscales/Anx-2/Anx-2.osd", "openscales/ANX-3/ANX-3.osd"))
+  # (a code that only begins with a reserved name is left as it is)
+  scales <- list(list(file = "a.csv", items = c("x1", "x2"), .osd = rec("console", c("x1", "x2"))))
+  expect_equal(names(metacheck:::.rocrate_scales(scales, list(), vars)$osd_files),
+               "openscales/console/console.osd")
+})
+
+test_that("a check that failed is named in the RO-Crate and in its parts, also when written from them", {
+  repo <- withr::local_tempdir()
+  file.copy(list.files(demofile("repo"), full.names = TRUE), repo, recursive = TRUE)
+  root <- function(path) Filter(function(e) identical(e[["@id"]], "./"),
+                                jsonlite::fromJSON(path, simplifyVector = FALSE)[["@graph"]])[[1]]
+  args <- list(repo_check = list(local_path = repo, local_only = TRUE),
+               data_check = list(local_only = TRUE, describe_only = TRUE),
+               codebook_check = list(local_only = TRUE))
+  results <- suppressMessages(report_module_run(test_paper(), names(args), args = args))
+  # checks that ran
+  expect_null(root(repo_file_metadata(repo, withr::local_tempdir(), results = results,
+                                      quiet = TRUE))[["metacheck:checksFailed"]])
+  # one that stopped with an error (report_module_run()'s result for it)
+  results$codebook_check$traffic_light <- "fail"
+  results$codebook_check$table <- NULL
+  parts <- file.path(withr::local_tempdir(), "parts.rds")
+  path <- repo_file_metadata(repo, withr::local_tempdir(), results = results, parts = parts, quiet = TRUE)
+  expect_equal(root(path)[["metacheck:checksFailed"]], list("codebook_check"))
+  cb <- metacheck:::.rocrate_part(metacheck:::.rocrate_parts_read(parts), "codebook_check")
+  expect_true(cb[[1]]$failed)
+  expect_equal(root(repo_file_metadata(output_dir = withr::local_tempdir(), parts = parts, checks = FALSE,
+                                       quiet = TRUE))[["metacheck:checksFailed"]], list("codebook_check"))
+  # checks that gave nothing at all (they ran out of time, say)
+  testthat::local_mocked_bindings(report_module_run = function(...) stop("reached elapsed time limit"))
+  parts <- file.path(withr::local_tempdir(), "parts.rds")
+  path <- repo_file_metadata(repo, withr::local_tempdir(), parts = parts, quiet = TRUE)
+  expect_equal(root(path)[["metacheck:checksFailed"]], list("codebook_check", "data_check", "repo_check"))
+  expect_true(metacheck:::.rocrate_part(metacheck:::.rocrate_parts_read(parts), "data_check")[[1]]$failed)
+})
+
+test_that("a scale in copies of one data file is described once", {
+  repo <- withr::local_tempdir()
+  set.seed(4)
+  f <- rnorm(80)
+  lik <- function() pmin(5, pmax(1, round(3 + f + rnorm(80, 0, .6))))
+  d <- data.frame(id = 1:80, anx_1 = lik(), anx_2 = lik(), anx_3 = lik(), anx_4 = lik())
+  dir.create(file.path(repo, "original"))
+  utils::write.csv(d, file.path(repo, "study.csv"), row.names = FALSE)
+  utils::write.csv(d, file.path(repo, "original", "study.csv"), row.names = FALSE)
+  # the same items with other values: another sample, described apart
+  d2 <- d; d2$anx_1 <- lik()
+  utils::write.csv(d2, file.path(repo, "study_b.csv"), row.names = FALSE)
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), quiet = TRUE, scales = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  scales <- graph[type == "metacheck:Scale"]
+  file <- vapply(scales, function(s) s[["metacheck:sourceFile"]][["@id"]], "")
+  expect_length(scales, 2)
+  expect_true("study_b.csv" %in% file)
+  copy <- scales[[which(file != "study_b.csv")]]
+  same <- vapply(copy[["metacheck:sameDataIn"]], function(x) x[["@id"]], "")
+  expect_setequal(c(copy[["metacheck:sourceFile"]][["@id"]], same), c("study.csv", "original/study.csv"))
+  expect_null(scales[[which(file == "study_b.csv")]][["metacheck:sameDataIn"]])
+})
+
+test_that("scales of text answers are copies only when every answer count is the same", {
+  rec <- function(src) list(file = src, items = c("q1", "q2", "q3"), .source = src)
+  cols <- data.frame(source_file = rep(c("a.csv", "b.csv", "c.csv"), each = 3),
+                     column_name = rep(c("q1", "q2", "q3"), 3), n = 50, n_missing = 0,
+                     mean = NA_real_, sd = NA_real_,
+                     value_counts = c(rep('{"Yes":30,"No":20}', 6), '{"Yes":20,"No":30}',
+                                      rep('{"Yes":30,"No":20}', 2)))
+  got <- metacheck:::.repo_metadata_same_data(list(rec("a.csv"), rec("b.csv"), rec("c.csv")), cols)
+  expect_equal(vapply(got, `[[`, "", "file"), c("a.csv", "c.csv"))
+  expect_equal(got[[1]]$same_data, "b.csv")
+  # without the counts the same n is not enough
+  cols$value_counts <- NA
+  got <- metacheck:::.repo_metadata_same_data(list(rec("a.csv"), rec("b.csv"), rec("c.csv")), cols)
+  expect_length(got, 3)
+})
+
+test_that("the parts of the description are kept, and the RO-Crate is written again from them without the files", {
+  repo <- demofile("repo")
+  out <- withr::local_tempdir()
+  parts <- file.path(withr::local_tempdir(), "kept", "crate-parts.rds")
+  p <- test_paper("x")
+  p$info$title <- "A test paper"
+  first <- jsonlite::fromJSON(repo_file_metadata(repo, out, paper = p, parts = parts, quiet = TRUE,
+                                                 url = "https://example.org/repository"),
+                              simplifyVector = FALSE)
+  expect_true(file.exists(parts))
+  info <- metacheck:::.rocrate_parts_info(metacheck:::.rocrate_parts_read(parts))
+  expect_true(all(c("repo_check", "data_check", "codebook_check", "files", "url", "paper") %in% info$part))
+  expect_equal(unique(info$metacheck), as.character(utils::packageVersion("metacheck")))
+
+  # again from the parts alone: no folder, no check, the same file but for
+  # the time it was written
+  out2 <- withr::local_tempdir()
+  expect_no_message(path <- repo_file_metadata(output_dir = out2, parts = parts, checks = FALSE, quiet = TRUE))
+  expect_equal(crate_untimed(jsonlite::fromJSON(path, simplifyVector = FALSE)), crate_untimed(first))
+
+  # a paper given now replaces the one kept; the files and variables stay
+  p$info$title <- "Another title"
+  again <- jsonlite::fromJSON(repo_file_metadata(output_dir = out2, parts = parts, checks = FALSE,
+                                                 paper = p, quiet = TRUE), simplifyVector = FALSE)
+  root <- function(crate) Filter(function(e) identical(e[["@id"]], "./"), crate[["@graph"]])[[1]]
+  expect_equal(root(again)$name, "Another title")
+  expect_equal(root(again)$hasPart, root(first)$hasPart)
+  expect_equal(root(again)$variableMeasured, root(first)$variableMeasured)
+  expect_equal(root(again)$url, "https://example.org/repository")
+  # and is kept in its turn
+  expect_equal(metacheck:::.rocrate_part(metacheck:::.rocrate_parts_read(parts), "paper")$info$title, "Another title")
+
+  # without `parts` nothing is kept, as before
+  expect_equal(list.files(out), "ro-crate-metadata.json")
+
+  expect_error(repo_file_metadata(repo, out, parts = 1, quiet = TRUE), "path of one file")
+  expect_error(repo_file_metadata(output_dir = out, checks = FALSE, quiet = TRUE), "file of parts")
+  expect_error(repo_file_metadata(output_dir = out, parts = file.path(out, "none.rds"), checks = FALSE),
+               "file of parts")
+  expect_error(repo_file_metadata(output_dir = out, checks = TRUE, quiet = TRUE), "not a folder")
+})
+
+test_that("the parts of an RO-Crate are set, read, removed and stored", {
+  p <- metacheck:::.rocrate_parts_new("a repository")
+  expect_equal(p$name, "a repository")
+  expect_equal(nrow(metacheck:::.rocrate_parts_info(p)), 0)
+  expect_null(metacheck:::.rocrate_part(p, "files"))
+
+  p <- metacheck:::.rocrate_part_set(p, "files", data.frame(path = "a.csv"))
+  p <- metacheck:::.rocrate_part_set(p, "something new", list(1, "two"))
+  expect_equal(metacheck:::.rocrate_part(p, "files")$path, "a.csv")
+  expect_equal(metacheck:::.rocrate_parts_info(p)$part, c("files", "something new"))
+  expect_match(metacheck:::.rocrate_parts_info(p)$made[1], "^[0-9]{4}-[0-9]{2}-[0-9]{2}T")
+
+  # stored and read back as they were; a second saving replaces the first
+  path <- file.path(withr::local_tempdir(), "sub", "parts.rds")
+  metacheck:::.rocrate_parts_save(p, path)
+  expect_equal(metacheck:::.rocrate_parts_read(path), p)
+  p <- metacheck:::.rocrate_part_set(p, "files", NULL)
+  expect_equal(metacheck:::.rocrate_parts_info(p)$part, "something new")
+  metacheck:::.rocrate_parts_save(p, path)
+  expect_equal(metacheck:::.rocrate_parts_read(path), p)
+  expect_false(file.exists(paste0(path, ".tmp")))
+
+  # no file, or a file that does not hold parts
+  expect_null(metacheck:::.rocrate_parts_read(NULL))
+  expect_null(metacheck:::.rocrate_parts_read(file.path(dirname(path), "none.rds")))
+  other <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(1:3, other)
+  expect_null(metacheck:::.rocrate_parts_read(other))
+  expect_error(metacheck:::.rocrate_part_set(bad_arg))
+})
+
+test_that("a part repo_file_metadata() does not make is kept when the checks run again", {
+  repo <- demofile("repo")
+  parts <- file.path(withr::local_tempdir(), "crate-parts.rds")
+  repo_file_metadata(repo, withr::local_tempdir(), parts = parts, quiet = TRUE)
+  p <- metacheck:::.rocrate_part_set(metacheck:::.rocrate_parts_read(parts), "from elsewhere", "kept")
+  metacheck:::.rocrate_parts_save(p, parts)
+  repo_file_metadata(repo, withr::local_tempdir(), parts = parts, quiet = TRUE)
+  expect_equal(metacheck:::.rocrate_part(metacheck:::.rocrate_parts_read(parts), "from elsewhere"), "kept")
+})
+
+test_that("the RO-Crate is written from the results of checks that already ran, without running them again", {
+  repo <- withr::local_tempdir()
+  file.copy(list.files(demofile("repo"), full.names = TRUE), repo, recursive = TRUE)
+  by_folder <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), quiet = TRUE),
+                                  simplifyVector = FALSE)
+  # the checks as repo_file_metadata() runs them, run here
+  args <- list(repo_check = list(local_path = repo, local_only = TRUE),
+               data_check = list(local_only = TRUE, describe_only = TRUE),
+               codebook_check = list(local_only = TRUE))
+  results <- suppressMessages(report_module_run(test_paper(), names(args), args = args))
+  # (no check may run now)
+  testthat::local_mocked_bindings(report_module_run = function(...) stop("a check ran"))
+  expect_no_message(path <- repo_file_metadata(repo, withr::local_tempdir(), results = results, quiet = TRUE))
+  expect_equal(crate_untimed(jsonlite::fromJSON(path, simplifyVector = FALSE)), crate_untimed(by_folder))
+
+  expect_error(repo_file_metadata(repo, withr::local_tempdir(), results = "none", quiet = TRUE),
+               "results of repo_check")
+})
+
+test_that("the RO-Crate says what was missing from the downloads, and keeps saying it", {
+  repo <- withr::local_tempdir()
+  file.copy(list.files(demofile("repo"), full.names = TRUE), repo, recursive = TRUE)
+  args <- list(repo_check = list(local_path = repo, local_only = TRUE),
+               data_check = list(local_only = TRUE, describe_only = TRUE),
+               codebook_check = list(local_only = TRUE))
+  results <- suppressMessages(report_module_run(test_paper(), names(args), args = args))
+  root_of <- function(path) jsonlite::fromJSON(path, simplifyVector = FALSE)[["@graph"]][[2]]
+  # nothing missing: nothing said
+  expect_null(metacheck:::.repo_metadata_downloads(results))
+  plain <- root_of(repo_file_metadata(repo, withr::local_tempdir(), results = results, quiet = TRUE))
+  expect_false(any(c("metacheck:repositoriesIncomplete", "metacheck:filesNotDownloaded") %in% names(plain)))
+
+  results$repo_check$partial_repos <- data.frame(paper_id = "x", repo_url = "https://osf.io/abcde",
+                                                 files_listed = 3L, reason = "request limit")
+  results$data_check$download_failed <- data.frame(
+    repo_url = "https://osf.io/abcde", file_name = c("b.csv", "a.csv"),
+    error = c("Failed to perform HTTP request.\nCaused by error in `curl`:\n! Timeout was reached", NA))
+  results$code_check <- list(download_failed = data.frame(repo_url = "https://osf.io/abcde", file_name = "a.csv",
+                                                          error = "HTTP 404 Not Found."))
+  results$data_check$download_oversize <- data.frame(repo_url = "https://osf.io/abcde", file_name = "big.sav",
+                                                     file_size = 5e9)
+  got <- metacheck:::.repo_metadata_downloads(results)
+  expect_equal(got$incomplete$reason, "request limit")
+  expect_equal(got$missing$file_name, c("a.csv", "b.csv", "big.sav"))
+  expect_equal(got$missing$reason, c("download failed: no reason given", "download failed: Timeout was reached",
+                                     "larger than the size limit for downloads"))
+
+  out <- withr::local_tempdir()
+  parts <- file.path(out, "parts.rds")
+  root <- root_of(repo_file_metadata(repo, out, results = results, quiet = TRUE, parts = parts))
+  expect_equal(root[["metacheck:repositoriesIncomplete"]],
+               list(list(url = "https://osf.io/abcde", `metacheck:filesListed` = 3L, `metacheck:reason` = "request limit")))
+  expect_equal(vapply(root[["metacheck:filesNotDownloaded"]], `[[`, "", "name"), c("a.csv", "b.csv", "big.sav"))
+  # written again from the parts alone, and after a check of the folder
+  # (which cannot know what was missing): still said
+  again <- root_of(repo_file_metadata(output_dir = withr::local_tempdir(), parts = parts, checks = FALSE, quiet = TRUE))
+  expect_equal(again[["metacheck:filesNotDownloaded"]], root[["metacheck:filesNotDownloaded"]])
+  folder <- root_of(repo_file_metadata(repo, withr::local_tempdir(), quiet = TRUE, parts = parts))
+  expect_equal(folder[["metacheck:repositoriesIncomplete"]], root[["metacheck:repositoriesIncomplete"]])
+  # a later run of the checks on the paper with nothing missing takes it away
+  results$repo_check$partial_repos <- NULL
+  results$data_check$download_failed <- results$data_check$download_oversize <- results$code_check <- NULL
+  none <- root_of(repo_file_metadata(repo, withr::local_tempdir(), results = results, quiet = TRUE, parts = parts))
+  expect_false("metacheck:filesNotDownloaded" %in% names(none))
+})
+
+test_that("results of checks on a paper give each file its place in the folder of downloads", {
+  full <- gsub("\\\\", "/", normalizePath(withr::local_tempdir(), winslash = "/"))
+  dir.create(file.path(full, "osf.io_abcde", "data"), recursive = TRUE)
+  writeLines("a,b\n1,2", file.path(full, "osf.io_abcde", "data", "read here.csv"))
+  listing <- data.frame(repo_url = c("https://osf.io/abcde", "https://osf.io/abcde", "https://github.com/a/b", "https://osf.io/abcde"),
+                        file_path = c("data/read here.csv", "code/run.R", "README.md", "all.zip"),
+                        file_url = c(NA, NA, NA, "https://osf.io/download/all.zip"),
+                        provider = c("osfstorage", "github", NA, "osfstorage"),
+                        archive_member = c(NA, NA, NA, "inside/x.csv"),
+                        file_location = c(file.path(full, "osf.io_abcde", "data", "read here.csv"), NA, NA, NA))
+  results <- list(repo_check = list(table = listing,
+                                    repo_metadata = data.frame(repo_url = "https://osf.io/abcde", license = "CC-BY-4.0")),
+                  data_check = list(structure = listing))
+  got <- metacheck:::.repo_metadata_from_results(results, full)
+  expect_equal(got$repo_check$table$file_path,
+               c("osf.io_abcde/data/read here.csv", "osf.io_abcde/_storage_github/code/run.R", "github.com_a_b/README.md",
+                 "osf.io_abcde/.archive_members/osf.io_download_all.zip.contents/inside/x.csv"))
+  expect_equal(got$data_check$structure$file_path, got$repo_check$table$file_path)
+  expect_equal(got$repo_check$licence, c("https://osf.io/abcde" = "CC-BY-4.0"))
+  expect_equal(got$repo_check$root, "")
+  expect_false(got$codebook_check$scales)
+})
+
+test_that("the description is given a name when the folder's name says nothing", {
+  root <- function(path) Filter(function(e) identical(e[["@id"]], "./"),
+                                jsonlite::fromJSON(path, simplifyVector = FALSE)[["@graph"]])[[1]]
+  parts <- file.path(withr::local_tempdir(), "crate-parts.rds")
+  got <- root(repo_file_metadata(demofile("repo"), withr::local_tempdir(), name = "abc12_v1", parts = parts, quiet = TRUE))
+  expect_equal(got$name, "abc12_v1")
+  expect_match(got$description, "repository abc12_v1,", fixed = TRUE)
+  # kept with the parts, and replaced when given again
+  out <- withr::local_tempdir()
+  expect_equal(root(repo_file_metadata(output_dir = out, parts = parts, checks = FALSE, quiet = TRUE))$name, "abc12_v1")
+  expect_equal(root(repo_file_metadata(output_dir = out, parts = parts, checks = FALSE, name = "other", quiet = TRUE))$name, "other")
+  expect_error(repo_file_metadata(demofile("repo"), out, name = c("a", "b"), quiet = TRUE), "one name")
+})
+
+test_that("the RO-Crate lists the repository's files that were not downloaded, and marks files its list does not have", {
+  full <- gsub("\\\\", "/", normalizePath(withr::local_tempdir(), winslash = "/"))
+  dir.create(file.path(full, "osf.io_abcde", "data"), recursive = TRUE)
+  writeLines("a,b\n1,2", file.path(full, "osf.io_abcde", "data", "d.csv"))
+  writeLines("old", file.path(full, "osf.io_abcde", "left.csv"))
+  dir.create(file.path(full, "osf.io_abcde", ".archive_members", "osf.io_download_all.zip.contents"), recursive = TRUE)
+  writeLines("x", file.path(full, "osf.io_abcde", ".archive_members", "osf.io_download_all.zip.contents", "in.csv"))
+  listing <- data.frame(repo_url = "https://osf.io/abcde",
+                        file_path = c("data/d.csv", "docs/manual.pdf", "big.sav", "all.zip"),
+                        file_name = c("d.csv", "manual.pdf", "big.sav", "all.zip"),
+                        file_size = c(8, 1234, 5e9, 99),
+                        file_url = c(NA, "https://osf.io/download/m", NA, "https://osf.io/download/all.zip"),
+                        data_type = c("data", "documentation", "data", "archive"),
+                        provider = "osfstorage", archive_member = NA_character_)
+  paths <- list.files(full, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+  where <- metacheck:::.repo_metadata_addresses(paths, listing)
+  expect_equal(attr(where, "listed"), !grepl("left.csv", paths))
+  nd <- attr(where, "not_downloaded")
+  expect_equal(nd$path, paste0("osf.io_abcde/", c("docs/manual.pdf", "big.sav", "all.zip")))
+  expect_equal(nd$unpacked, c(FALSE, FALSE, TRUE))
+  # every file is there: nothing to say
+  all_there <- metacheck:::.repo_metadata_addresses("osf.io_abcde/data/d.csv", listing[1, ])
+  expect_null(attr(all_there, "not_downloaded"))
+
+  results <- list(repo_check = list(table = listing),
+                  data_check = list(structure = listing[0, ],
+                                    download_oversize = data.frame(repo_url = "https://osf.io/abcde", file_name = "big.sav",
+                                                                   file_size = 5e9)))
+  entries <- function(path) {
+    g <- jsonlite::fromJSON(path, simplifyVector = FALSE)[["@graph"]]
+    f <- Filter(function(e) identical(e[["@type"]], "File"), g)
+    stats::setNames(f, vapply(f, function(e) basename(e[["@id"]]), ""))
+  }
+  out <- withr::local_tempdir()
+  parts <- file.path(out, "parts.rds")
+  f <- entries(repo_file_metadata(full, out, results = results, quiet = TRUE, parts = parts))
+  expect_setequal(names(f), c("d.csv", "left.csv", "in.csv", "manual.pdf", "big.sav", "all.zip"))
+  # in the folder and in the list: as before
+  expect_false(any(c("metacheck:downloaded", "metacheck:inRepositoryList") %in% names(f$d.csv)))
+  expect_true(nzchar(f$d.csv$sha256))
+  # listed, not downloaded: from the list alone, with the reason
+  expect_false(f$manual.pdf[["metacheck:downloaded"]])
+  expect_equal(f$manual.pdf[["metacheck:notDownloadedReason"]], "not downloaded for the checks")
+  expect_equal(f$manual.pdf$contentSize, "1234")
+  expect_equal(f$manual.pdf$contentUrl, "https://osf.io/download/m")
+  expect_null(f$manual.pdf$sha256)
+  expect_equal(f$big.sav[["metacheck:notDownloadedReason"]], "larger than the size limit for downloads")
+  expect_match(f$all.zip[["metacheck:notDownloadedReason"]], "its files were unpacked")
+  # in the folder, not in the list: said so
+  expect_false(f$left.csv[["metacheck:inRepositoryList"]])
+  expect_equal(f$left.csv$url, "https://osf.io/abcde")
+  expect_equal(f$d.csv$url, "https://osf.io/abcde")
+  # the same from the parts alone
+  again <- entries(repo_file_metadata(output_dir = withr::local_tempdir(), parts = parts, checks = FALSE, quiet = TRUE))
+  expect_equal(again, f)
+  # a repository whose list is incomplete: a file not in it is not marked
+  results$repo_check$partial_repos <- data.frame(repo_url = "https://osf.io/abcde", files_listed = 4L, reason = "request limit")
+  part <- entries(repo_file_metadata(full, withr::local_tempdir(), results = results, quiet = TRUE))
+  expect_null(part$left.csv[["metacheck:inRepositoryList"]])
+  expect_equal(part$left.csv$url, "https://osf.io/abcde")
+})
+
+test_that("a set of scores is described as a score without its items (#850)", {
+  repo <- withr::local_tempdir()
+  withr::local_seed(4)
+  n <- 120
+  f <- stats::rnorm(n)
+  tot <- function(k) round(3 * k + 4 * f + stats::rnorm(n, 0, 3))
+  df <- data.frame(id = 1:n, parent_distress = tot(12), child_interaction = tot(12),
+                   difficult_child = tot(12))
+  utils::write.csv(df, file.path(repo, "x.csv"), row.names = FALSE)
+  writeLines('df$psi_total <- rowSums(df[, c("parent_distress", "child_interaction", "difficult_child")])',
+             file.path(repo, "s.R"))
+  llm_use(FALSE)
+  graph <- jsonlite::fromJSON(repo_file_metadata(repo, withr::local_tempdir(), paper = test_paper("x"),
+                                                 quiet = TRUE, scales = TRUE),
+                              simplifyVector = FALSE)[["@graph"]]
+  type <- vapply(graph, function(e) paste(unlist(e[["@type"]]), collapse = "+"), "")
+  scales <- graph[type == "metacheck:Scale"]
+  expect_length(scales, 1)
+  expect_true(scales[[1]][["metacheck:totalOnly"]])
 })

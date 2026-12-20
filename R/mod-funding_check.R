@@ -53,11 +53,11 @@
     text_search(paste(pattern_fund, collapse = "|"), perl = TRUE) |>
     text_search(pattern_study) |>
     dplyr::filter(
-      !any(section_type %in% likely_section) |
-        section_type %in% likely_section,
+      !any(.data$section_type %in% likely_section) |
+        .data$section_type %in% likely_section,
       .by = paper_id
     ) |>
-    dplyr::select(paper_id, text)
+    dplyr::select(paper_id, "text")
 }
 
 #' The funders a paper declares
@@ -73,13 +73,65 @@
   empty <- data.frame(paper_id = character(0), funder = character(0), funder_doi = character(0))
   empty$award_ids <- list()
   f <- tryCatch(paper_table(paper, "funding"), error = \(e) NULL)
-  if (!is.data.frame(f) || !nrow(f) || !all(c("paper_id", "funder") %in% names(f))) return(empty)
-  f <- f[!is.na(f$funder) & nzchar(f$funder), , drop = FALSE]
-  if (!nrow(f)) return(empty)
-  out <- data.frame(paper_id = as.character(f$paper_id), funder = as.character(f$funder),
-                    funder_doi = as.character(f[["funder_doi"]] %||% rep(NA_character_, nrow(f))))
-  awards <- f[["award_ids"]] %||% rep(list(character(0)), nrow(f))
-  out$award_ids <- lapply(awards, \(a) { a <- as.character(unlist(a)); a[!is.na(a) & nzchar(a)] })
+  out <- empty
+  if (is.data.frame(f) && nrow(f) && all(c("paper_id", "funder") %in% names(f))) {
+    f <- f[!is.na(f$funder) & nzchar(f$funder), , drop = FALSE]
+    if (nrow(f)) {
+      funder_doi <- as.character(f[["funder_doi"]] %||% rep(NA_character_, nrow(f)))
+      # Enrich missing funder_doi from bibr's funding_match table when present.
+      if ("funding_id" %in% names(f) && any(is.na(funder_doi) | !nzchar(funder_doi))) {
+        fm <- tryCatch(paper_table(paper, "funding_match"), error = \(e) NULL)
+        if (is.data.frame(fm) && nrow(fm) &&
+            all(c("paper_id", "funding_id", "funder_doi") %in% names(fm))) {
+          fm_ok <- fm[!is.na(fm$funder_doi) & nzchar(trimws(as.character(fm$funder_doi))), , drop = FALSE]
+          if (nrow(fm_ok)) {
+            m <- match(paste(f$paper_id, f$funding_id, sep = "\u001f"),
+                       paste(fm_ok$paper_id, fm_ok$funding_id, sep = "\u001f"))
+            miss <- is.na(funder_doi) | !nzchar(funder_doi)
+            fill <- miss & !is.na(m)
+            if (any(fill)) funder_doi[fill] <- as.character(fm_ok$funder_doi[m[fill]])
+          }
+        }
+      }
+      out <- data.frame(paper_id = as.character(f$paper_id), funder = as.character(f$funder),
+                        funder_doi = funder_doi, stringsAsFactors = FALSE)
+      awards <- f[["award_ids"]] %||% rep(list(character(0)), nrow(f))
+      out$award_ids <- lapply(awards, \(a) { a <- as.character(unlist(a)); a[!is.na(a) & nzchar(a)] })
+    }
+  }
+
+  # Fallback: when a paper has no rows in paper$funding, read funders from
+  # bibr's info_match$funder (Crossref / OpenAlex metadata match).
+  im <- tryCatch(paper_table(paper, "info_match"), error = \(e) NULL)
+  if (is.data.frame(im) && nrow(im) && all(c("paper_id", "funder") %in% names(im))) {
+    covered <- unique(out$paper_id)
+    im_rows <- list()
+    for (i in seq_len(nrow(im))) {
+      pid <- as.character(im$paper_id[[i]])
+      if (pid %in% covered) next
+      funders_i <- im$funder[[i]]
+      if (!is.list(funders_i) || !length(funders_i)) next
+      for (entry in funders_i) {
+        if (!is.list(entry)) next
+        nm <- as.character(entry$name %||% entry$funder %||% NA_character_)[[1L]]
+        if (is.na(nm) || !nzchar(trimws(nm))) next
+        fdoi <- as.character(entry$doi %||% entry$funder_doi %||% NA_character_)[[1L]]
+        if (!is.na(fdoi) && !nzchar(trimws(fdoi))) fdoi <- NA_character_
+        aw <- entry$award %||% entry$award_ids %||% character(0)
+        aw <- as.character(unlist(aw))
+        aw <- aw[!is.na(aw) & nzchar(trimws(aw))]
+        row <- data.frame(paper_id = pid, funder = trimws(nm), funder_doi = fdoi,
+                          stringsAsFactors = FALSE)
+        row$award_ids <- list(aw)
+        im_rows[[length(im_rows) + 1L]] <- row
+      }
+      if (length(im_rows)) covered <- c(covered, pid)
+    }
+    if (length(im_rows)) {
+      out <- rbind(out, do.call(rbind, im_rows))
+    }
+  }
+
   out
 }
 

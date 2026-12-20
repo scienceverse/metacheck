@@ -20,9 +20,10 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param seed a seed for the LLM
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
-power <- function(paper, seed = 8675309) {
+power <- function(paper, seed = 8675309, llm = llm_use()) {
   # find potential power anlayses ----
 
   # select paragraphs with power/powers/powered

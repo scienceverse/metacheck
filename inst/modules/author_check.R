@@ -17,8 +17,9 @@
 #' @author Jakub Werner (\email{jakub@jakubwerner.com})
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-author_check <- function(paper) {
+author_check <- function(paper, llm = llm_use()) {
   .author_check_run(paper)
 }

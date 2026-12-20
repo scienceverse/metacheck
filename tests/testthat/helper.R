@@ -186,36 +186,6 @@ skip_no_psychsci <- function(env = parent.frame()) {
               "psychsci test corpus not available")
 }
 
-# codebook_check / data_check local-fixture helpers --------------------------
-# These must live in THIS file, not in an ordinary test-*.R file: testthat
-# sources every test-*.R file into its OWN private child environment
-# (test_one_file()'s `env(env)`), so a top-level function assigned in one
-# test file is never visible to another, however they are ordered -- only
-# helper-*.R/helper.R (sourced directly into the shared environment by
-# source_test_helpers()) is visible everywhere. Confirmed live: cbc_dir()
-# used to be defined in test-codebook-helpers.R, where it worked for tests in
-# THAT file (sourced together with its own definition) but threw "could not
-# find function" for every test in test-module-codebook_check.R that called
-# it, under this project's actual test runner (devtools::test()).
-
-# A fresh temp directory, removed when the calling test finishes.
-cbc_dir <- function(name) {
-  d <- file.path(tempdir(), paste0("cbc_", name, "_",
-                                   as.integer(runif(1, 1, 1e6))))
-  unlink(d, recursive = TRUE)
-  dir.create(file.path(d, "data"), recursive = TRUE, showWarnings = FALSE)
-  withr::defer(unlink(d, recursive = TRUE), envir = parent.frame())
-  d
-}
-
-# Run data_check then codebook_check over a local fixture directory.
-cbc_run <- function(d, paper = test_paper("x"), ...) {
-  report_module_run(
-    paper, c("data_check", "codebook_check"),
-    args = list(data_check = list(local_path = d, local_only = TRUE),
-                codebook_check = list(...)))[["codebook_check"]]
-}
-
 # A paper read from a JATS string with one table (a p column, a cell with a
 # p-value written out) and its notes, and one figure caption (#736)
 jats_736 <- function() {
@@ -237,4 +207,35 @@ jats_736 <- function() {
     "<fig id=\"f1\"><label>Figure 1</label><caption><p>Scores by group. Differences are significant at p &lt; .05 (two-tailed).</p></caption></fig>",
     "</sec></body></article>"), f)
   read(f)
+}
+
+# a short list of tortured phrases in a temporary user data folder, so that
+# pps_tortured() and the module tortured_phrases use it instead of
+# downloading the list from the Problematic Paper Screener
+local_pps_list <- function(fingerprint = c(
+                             '"preparation data"', '"irregular woodland"',
+                             '"counterfeit consciousness"', '"component extraction"',
+                             '"bosom disease"', '"surface highlights" NOT specular',
+                             '"profound learning" AND "deep learning"'),
+                           expected = c(
+                             "training data", "random forest", "artificial intelligence",
+                             "feature extraction", "breast cancer", "surface features",
+                             "deep learning"),
+                           date = Sys.Date(), env = parent.frame()) {
+  withr::local_envvar(R_USER_DATA_DIR = withr::local_tempdir(.local_envir = env),
+                      .local_envir = env)
+  dir <- tools::R_user_dir("metacheck", "data")
+  dir.create(dir, FALSE, TRUE)
+  df <- data.frame(fingerprint = fingerprint, expected = expected, n_papers = 1L)
+  attr(df, "date") <- date
+  path <- file.path(dir, "pps_tortured.Rds")
+  saveRDS(df, path)
+  invisible(path)
+}
+
+# an RO-Crate read with jsonlite::fromJSON(simplifyVector = FALSE), without the
+# time it was written (dateModified), to compare two crates written apart
+crate_untimed <- function(crate) {
+  crate[["@graph"]] <- lapply(crate[["@graph"]], function(e) { e$dateModified <- NULL; e })
+  crate
 }

@@ -683,6 +683,21 @@ llm <- function(text, system_prompt,
   # Single object -- convert NULLs to NAs and make one-row df
   if (is.list(result)) {
     result[vapply(result, is.null, logical(1))] <- NA
+    # A field holding a list of values ({is_scale: true, remove: []}, or
+    # remove: ["a", "b"]) is kept as a list column of the one row:
+    # as.data.frame() stopped on an empty list ("differing number of rows:
+    # 1, 0") and made one row per value of a longer one. Arrays of objects
+    # (data frames) keep the path below.
+    multi <- vapply(result, function(v) !is.data.frame(v) && (is.list(v) || length(v) != 1),
+                    logical(1))
+    if (any(multi) && !is.null(names(result)) &&
+        !any(vapply(result, is.data.frame, logical(1)))) {
+      out <- data.frame(row.names = 1L)
+      for (nm in names(result)) {
+        out[[nm]] <- if (multi[[nm]]) I(list(unlist(result[[nm]]))) else result[[nm]]
+      }
+      return(out)
+    }
   }
   as.data.frame(result)
 }
@@ -1118,6 +1133,8 @@ llm_model <- function(model = NULL) {
 #' Set or get metacheck LLM use
 #'
 #' Mainly for use in optional LLM workflows in modules
+#'
+#' This is the global setting. Every module copies it in its argument `llm`, unless that argument is given: `module_run(paper, "power", llm = TRUE)` lets one module use the model while the global setting is off.
 #'
 #' @param llm_use if logical, sets whether to use LLMs
 #'

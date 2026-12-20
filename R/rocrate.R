@@ -84,6 +84,220 @@
        unnamed = unnamed)
 }
 
+# The scales found in the data files (.repo_metadata_scales()) as entities
+# "#scale-<n>" of type metacheck:Scale, each linking to its file and to the
+# variables that are its items; `unassigned` gives, by file path, the rating
+# columns in no scale. `vars` as .rocrate_variables() gives them. Returns
+# the scale entities (`entities`), the variable entities with
+# "metacheck:inScale" added to each item (`variables`), and by file @id the
+# @ids of its scales (`by_file`) and of its rating columns in no scale
+# (`free`). An item without a variable (a column not written) is named in
+# metacheck:itemNames only. A scale also in copies of its data file links
+# to them as metacheck:sameDataIn; its items link to the variables of its
+# own file only.
+# Each scale's OpenScales record (`.osd` of a scale) is a file of the crate,
+# "openscales/<code>/<code>.osd" as the OpenScales specification lays its
+# scales out, under a folder of its own so that it cannot be taken for a
+# folder of the repository. The scale points to it (subjectOf) and the file
+# to the scales it defines (about); the records of one scale in several data
+# files are one file. A code already used, or whose path is one of `taken`
+# (the paths of the repository's files), gets "-2", "-3", ..., also as the
+# record's scale_info$code; codes are compared without regard to case, as
+# Windows and pCloud store "SWLS" and "swls" in one folder, and a name
+# Windows reserves for a device (con, nul, com1, ...) gets "_". Also returned: the File entities (`osd_entities`)
+# and, by path, the records to write (`osd_files`).
+.rocrate_scales <- function(scales, unassigned, vars, taken = character(0)) {
+  entities <- list(); by_file <- list(); free <- list()
+  osd_files <- list(); osd_about <- list(); osd_seen <- list()
+  variables <- vars$entities
+  vname <- vapply(variables, function(v) as.character(v$name %||% NA_character_), character(1))
+  key <- paste(vars$file, vname, sep = "\x01")
+  in_scale <- vector("list", length(variables))
+  for (k in seq_along(scales)) {
+    s <- scales[[k]]
+    fid <- .repo_metadata_id(s[["file"]])
+    id <- paste0("#scale-", k)
+    at <- match(paste(fid, s[["items"]], sep = "\x01"), key)
+    for (j in at[!is.na(at)]) in_scale[[j]] <- c(in_scale[[j]], id)
+    by_file[[fid]] <- c(by_file[[fid]], id)
+    rel <- s[["reliability"]]
+    ren <- c(n_complete = "nComplete", alpha = "alpha", alpha_standardized = "alphaStandardized",
+             omega_total = "omegaTotal", mean_r = "meanInterItemCorrelation",
+             alpha_as_stored = "alphaAsStored", item_rest_r = "itemRestCorrelation")
+    if (length(rel)) names(rel) <- ren[names(rel)]
+    osd_id <- NULL
+    o <- s[[".osd"]]
+    if (is.list(o) && length(o)) {
+      seen <- which(vapply(osd_seen, identical, logical(1), o))
+      if (length(seen)) {
+        osd_id <- names(osd_files)[seen[1]]
+      } else {
+        code <- gsub("[^A-Za-z0-9_-]+", "_", as.character(o$definition$scale_info$code %||% ""))
+        if (!nzchar(code)) code <- "scale"
+        # a name Windows reserves for a device (CON, NUL, COM1, ...) cannot be
+        # a file or folder there, also with an extension: "con" becomes "con_"
+        if (grepl("^(con|prn|aux|nul|com[0-9]|lpt[0-9])$", code, ignore.case = TRUE))
+          code <- paste0(code, "_")
+        path <- function(cd) paste0("openscales/", cd, "/", cd, ".osd")
+        stem <- code
+        i <- 1L
+        # compared without regard to case: on Windows and pCloud "SWLS" and
+        # "swls" are one folder, so the second would overwrite the first
+        while (tolower(path(code)) %in% tolower(c(names(osd_files), taken))) {
+          i <- i + 1L
+          code <- paste0(stem, "-", i)
+        }
+        osd_seen[[length(osd_seen) + 1L]] <- o
+        o$definition$scale_info$code <- code
+        osd_id <- path(code)
+        osd_files[[osd_id]] <- o
+      }
+      osd_about[[osd_id]] <- c(osd_about[[osd_id]], id)
+    }
+    entities[[k]] <- Filter(Negate(is.null), list(
+      `@id` = id,
+      `@type` = "metacheck:Scale",
+      name = s[["name"]],
+      subjectOf = if (!is.null(osd_id)) list(`@id` = osd_id),
+      `metacheck:sourceFile` = list(`@id` = fid),
+      `metacheck:sameDataIn` = if (length(s[["same_data"]]))
+        lapply(s[["same_data"]], function(f) list(`@id` = .repo_metadata_id(f))),
+      `metacheck:instrumentCode` = s[["code"]],
+      `metacheck:abbreviation` = s[["abbreviation"]],
+      `metacheck:nameSource` = s[["name_source"]],
+      `metacheck:nameConfidence` = s[["confidence"]],
+      `metacheck:occasion` = s[["occasion"]],
+      `metacheck:numberOfItems` = length(s[["items"]]),
+      `metacheck:items` = if (any(!is.na(at))) .rocrate_ref(vars$ids[at[!is.na(at)]]),
+      `metacheck:itemNames` = as.list(s[["items"]]),
+      `metacheck:referenceItemCount` = s[["reference_items"]],
+      `metacheck:responseOptions` = s[["response"]],
+      `metacheck:itemScoring` = if (identical(s[["item_scoring"]], "correct_incorrect"))
+        "correct (1) or incorrect (0)",
+      `metacheck:totalOnly` = if (isTRUE(s[["total_only"]])) TRUE,
+      `metacheck:reliability` = rel,
+      `metacheck:reversedItems` = if (length(s[["reversed"]])) as.list(s[["reversed"]]),
+      `metacheck:evidence` = if (length(s[["evidence"]])) s[["evidence"]],
+      `metacheck:selectionProbability` = s[["rule_p"]],
+      `metacheck:proposedBy` = s[["rule_sources"]],
+      `metacheck:scoredAs` = s[["scored_as"]]))
+  }
+  for (f in names(unassigned)) {
+    fid <- .repo_metadata_id(f)
+    at <- match(paste(fid, unassigned[[f]], sep = "\x01"), key)
+    free[[fid]] <- unique(c(free[[fid]], vars$ids[at[!is.na(at)]]))
+  }
+  for (j in which(lengths(in_scale) > 0))
+    variables[[j]][["metacheck:inScale"]] <- .rocrate_ref(unique(in_scale[[j]]))
+  osd_entities <- lapply(names(osd_files), function(p) list(
+    `@id` = p,
+    `@type` = "File",
+    name = basename(p),
+    description = "The scale's definition in the OpenScales format (OSD 1.1.0).",
+    encodingFormat = "application/json",
+    conformsTo = list(`@id` = .rocrate_osd_spec),
+    about = .rocrate_ref(osd_about[[p]])))
+  list(entities = entities, variables = variables, by_file = by_file, free = free,
+       osd_entities = osd_entities, osd_files = osd_files)
+}
+
+# The experimental tasks found in the trial-level data files
+# (.repo_metadata_tasks()) as entities "#task-<n>" of type metacheck:Task,
+# each linking to its files: what .rocrate_scales() does for scales. A task
+# mostly has one file per participant, so it links to all of them
+# (metacheck:sourceFiles); a file that is not among `file_ids`, the @ids of
+# the crate's files, is left out. Returns the task entities (`entities`) and,
+# by the @id of a file, the @ids of its tasks (`by_file`).
+.rocrate_tasks <- function(tasks, file_ids) {
+  by_file <- list()
+  entities <- lapply(seq_along(tasks), function(k) {
+    t <- tasks[[k]]
+    id <- paste0("#task-", k)
+    fids <- intersect(.repo_metadata_id(t[["files"]]), file_ids)
+    for (f in fids) by_file[[f]] <<- c(by_file[[f]], id)
+    stat <- function(x, extra = NULL) if (length(x)) Filter(Negate(is.null), c(list(
+      mean = x[["mean"]], sd = x[["sd"]], n = x[["n"]]), extra))
+    rel <- t[["reliability"]]
+    half <- function(x) if (length(x)) list(coefficient = x[["coefficient"]], n = x[["n"]])
+    diff <- rel[["condition_difference"]]
+    Filter(Negate(is.null), list(
+      `@id` = id,
+      `@type` = "metacheck:Task",
+      name = t[["name"]],
+      `metacheck:nameSource` = t[["name_source"]],
+      # the task's name in the dictionary of tasks, with its page there
+      `metacheck:standardName` = t[["standard_name"]],
+      `metacheck:nameConfidence` = t[["standard_name_confidence"]],
+      sameAs = t[["standard_name_url"]],
+      `metacheck:software` = t[["software"]],
+      # the program that wrote the task's files, when it is among the crate's files
+      `metacheck:program` = if (!is.null(t[["program"]]) && .repo_metadata_id(t[["program"]]) %in% file_ids)
+        list(`@id` = .repo_metadata_id(t[["program"]])),
+      `metacheck:sourceFiles` = if (length(fids)) .rocrate_ref(fids),
+      `metacheck:numberOfFiles` = length(t[["files"]]),
+      # (only when a task was described from a part of its files)
+      `metacheck:numberOfFilesRead` = t[["files_read"]],
+      `metacheck:numberOfParticipants` = t[["participants"]],
+      `metacheck:participantVariable` = t[["participant_column"]],
+      `metacheck:trialsPerParticipant` = t[["trials"]],
+      `metacheck:practiceTrialsPerParticipant` = t[["practice_trials"]],
+      `metacheck:numberOfBlocks` = t[["blocks"]],
+      `metacheck:numberOfStimuli` = t[["stimuli"]],
+      `metacheck:numberOfResponseOptions` = t[["response_options"]],
+      `metacheck:responseTimeVariable` = t[["response_time_column"]],
+      `metacheck:accuracyVariable` = t[["accuracy_column"]],
+      `metacheck:conditionVariable` = t[["condition_column"]],
+      `metacheck:conditions` = if (length(t[["conditions"]])) lapply(t[["conditions"]], function(cd)
+        Filter(Negate(is.null), list(
+          name = cd[["name"]],
+          `metacheck:trialsPerParticipant` = cd[["trials_per_participant"]],
+          `metacheck:responseTime` = stat(cd[["response_time"]]),
+          `metacheck:accuracy` = stat(cd[["accuracy"]])))),
+      `metacheck:responseTime` = stat(t[["response_time"]], list(
+        unit = t[["response_time"]][["unit"]],
+        `metacheck:recordedUnit` = t[["response_time"]][["recorded_unit"]],
+        `metacheck:trials` = t[["response_time"]][["trials"]])),
+      `metacheck:accuracy` = stat(t[["accuracy"]], list(
+        `metacheck:chance` = t[["accuracy"]][["chance"]],
+        `metacheck:nearChance` = t[["accuracy"]][["near_chance"]])),
+      `metacheck:reliability` = if (length(rel)) Filter(Negate(is.null), list(
+        `metacheck:method` = rel[["method"]],
+        `metacheck:responseTime` = half(rel[["response_time"]]),
+        `metacheck:accuracy` = half(rel[["accuracy"]]),
+        `metacheck:conditionDifference` = if (length(diff)) Filter(Negate(is.null), list(
+          name = diff[["contrast"]],
+          `metacheck:responseTime` = stat(diff[["response_time"]]),
+          coefficient = diff[["coefficient"]], n = if (!is.null(diff[["coefficient"]])) diff[["n"]])))),
+      `metacheck:trialsWithoutResponse` = t[["quality"]][["no_response"]],
+      `metacheck:responsesFasterThan200ms` = t[["quality"]][["faster_than_200_ms"]],
+      # the columns of the deposit's other tables that hold the participants'
+      # averages of this task (.task_summaries())
+      `metacheck:summaryColumns` = if (length(t[["summaries"]])) lapply(t[["summaries"]], function(sm) {
+        sid <- .repo_metadata_id(sm[["file"]])
+        Filter(Negate(is.null), list(
+          `metacheck:sourceFile` = if (sid %in% file_ids) list(`@id` = sid) else sm[["file"]],
+          name = sm[["column"]],
+          `metacheck:rowFilter` = sm[["row_filter"]],
+          `metacheck:participantVariable` = sm[["participant_column"]],
+          `metacheck:measure` = sm[["measure"]],
+          `metacheck:statistic` = sm[["statistic"]],
+          `metacheck:trials` = sm[["trials"]],
+          `metacheck:condition` = sm[["condition"]],
+          `metacheck:conditionDifference` = sm[["difference"]],
+          `metacheck:form` = sm[["form"]],
+          `metacheck:trialExclusion` = sm[["exclusion"]],
+          `metacheck:exclusionInCode` = if (length(sm[["code"]])) as.list(sm[["code"]]),
+          `metacheck:agreement` = sm[["agreement"]],
+          `metacheck:numberOfParticipants` = sm[["participants"]],
+          `metacheck:correlation` = sm[["correlation"]]))
+      })))
+  })
+  list(entities = entities, by_file = by_file)
+}
+
+# The OpenScales specification the scales' .osd files follow
+.rocrate_osd_spec <- "https://github.com/stmueller/OpenScales/blob/main/documentation/SPECIFICATION.md"
+
 # What a data table's File entity says of its rows and variables: `vars` as
 # .rocrate_variables() gives them, `rows_of` the number of rows of each
 # table, named by its @id.

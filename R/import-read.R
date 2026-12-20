@@ -15,9 +15,11 @@
 #' one did (see `.docx_to_bibr12()`).
 #'
 #' @param file_path path to a single directory containing XML, JSON and/or
-#'   DOCX files, or a vector of such paths. Other documents in a directory (a
-#'   PDF, a web page, a .doc or .txt file) are not read, and a warning names
-#'   them
+#'   DOCX files, a `bibr` corpus directory (`bibr batch` output, `tables/`, or
+#'   `shards/`), or a vector of paper / corpus archive paths (`.json`, `.xml`,
+#'   `.docx`, `.jsonl`, `.jsonl.zst`, `.parquet`). Other documents in a
+#'   directory (a PDF, a web page, a .doc or .txt file) are not read, and a
+#'   warning names them
 #' @param include_images whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)
 #' @param recursive whether to read files in subfolders (files should have unique paper_ids, or errors can occur)
 #'
@@ -29,10 +31,18 @@
 read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   # handle directory or multiple files ----
   if (length(file_path) == 1 && dir.exists(file_path)) {
+    if (.bibr_is_corpus_dir_for_read(file_path)) {
+      papers <- read_bibr_corpus(file_path, include_images = include_images)
+      if (length(papers) == 1) papers <- papers[[1]]
+      return(papers)
+    }
     dir_path <- file_path
     in_dir <- list.files(dir_path, recursive = recursive)
     readable <- grepl("\\.(json|xml|docx)$", in_dir, ignore.case = TRUE)
     file_path <- file.path(dir_path, in_dir[readable])
+    if (length(file_path)) {
+      file_path <- file_path[!vapply(file_path, .bibr_is_batch_run_info, logical(1))]
+    }
     # a paper in a format read() does not read (a PDF, a web page, a .doc)
     # is named, as a single file of another kind is; data, code and images
     # in the folder are not papers and are passed over without a word
@@ -57,25 +67,28 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   file_path <- unique(file_path[!tolower(file_path) %in% xml_dupes])
 
   pb <- pb(length(file_path), "Loading :current/:total [:bar] (:what)")
-  papers <- lapply(file_path, \(fp) {
+  papers_nested <- lapply(file_path, \(fp) {
     pb$tick(1, list(what = basename(fp)))
     tryCatch({
-      if (grepl("\\.json$", fp, ignore.case = TRUE)) {
-        .read_bibr(fp, include_images)
+      if (.bibr_is_corpus_file(fp)) {
+        unclass(read_bibr_corpus(fp, include_images = include_images))
+      } else if (grepl("\\.json$", fp, ignore.case = TRUE)) {
+        list(.read_bibr(fp, include_images))
       } else if (grepl("\\.xml$", fp, ignore.case = TRUE)) {
-        .read_xml_fulltext(fp)
+        list(.read_xml_fulltext(fp))
       } else if (grepl("\\.docx$", fp, ignore.case = TRUE)) {
-        .docx_to_bibr12(fp)
+        list(.docx_to_bibr12(fp))
       } else {
         stop("not a JSON, XML or DOCX file")
       }
     }, error = \(e) {
       logger("read", e$message)
       warning("Could not read ", basename(fp), ": ", e$message, call. = FALSE)
-      return(NULL)
+      return(list())
     })
   })
-  papers <- paperlist(papers[!vapply(papers, is.null, logical(1))])
+  flat <- unlist(papers_nested, recursive = FALSE)
+  papers <- paperlist(flat[!vapply(flat, is.null, logical(1))])
   if (length(papers) == 1) papers <- papers[[1]]
 
   return(papers)
@@ -327,6 +340,20 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   "data.4tu.nl", "psycharchives.org", "reshare.ukdataservice.ac.uk",
   "ldbase.org", "archive.softwareheritage.org")
 
+# A 4TU.ResearchData UUID DOI or dataset link split at a hyphen or colon across
+# a line break ("10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c199",
+# "10.4121/uuid: 04b25e70-...", "data.4tu.nl/datasets/ decee3aa-...");
+# restricted to the exact 8-4-4-4-12 hex UUID grammar so discretionary
+# line-break hyphens in other DOIs ("10.1371/jour- nal.pone...") are never
+# joined. A space inside a hex group without a hyphen ("8a5b5a d3c199") is
+# deliberately not joined.
+.repair_4tu_uuid <- paste0(
+  "(?i)(?:(?<![0-9a-z.])10\\.4121/(?:uuid\\s*:\\s*)?",
+  "|(?<![0-9a-z./_-])(?:https?://)?(?:www\\.)?data\\.4tu\\.nl/\\s*datasets/\\s*)",
+  "[0-9a-f]{8}\\s*-\\s*[0-9a-f]{4}\\s*-\\s*[0-9a-f]{4}\\s*-\\s*",
+  "[0-9a-f]{4}\\s*-\\s*[0-9a-f]{12}(?![0-9a-z_-])"
+)
+
 #' Join a website's name that reading the PDF split at a dot
 #'
 #' A space after a dot ("doi. org/", "hdl. handle. net/") or before one
@@ -426,14 +453,11 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     if (identical(joined, x)) break
     x <- joined
   }
-  # a DOI split right after a hyphen (e.g. a 4TU UUID DOI wrapped across lines:
-  # "10.4121/6ec9e536-afd3- 468a-9ca3-8a5b5ad3c199")
-  doi_hyphen <- "(\\b10\\.\\d{4,9}/\\S*-)\\s+(?=[0-9A-Za-z])"
-  for (i in 1:5) {
-    joined <- gsub(doi_hyphen, "\\1", x, perl = TRUE)
-    if (identical(joined, x)) break
-    x <- joined
-  }
+
+  # a 4TU.ResearchData UUID DOI or dataset link split at a hyphen or colon
+  # across a line break (see `.repair_4tu_uuid`)
+  m_4tu <- gregexpr(.repair_4tu_uuid, x, perl = TRUE)
+  regmatches(x, m_4tu) <- lapply(regmatches(x, m_4tu), \(s) gsub("\\s+", "", s))
   x
 }
 
@@ -717,7 +741,7 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
   paper$text$text <- new
 
   if (!"text_id" %in% names(tx)) return(paper)
-  for (tbl in c("url", "xref", "eq")) {
+  for (tbl in c("url", "xref", "eq", "stat")) {
     df <- paper[[tbl]]
     if (!is.data.frame(df) || !nrow(df) ||
         !all(c("text_id", "start", "end") %in% names(df))) next

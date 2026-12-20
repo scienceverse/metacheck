@@ -20,17 +20,18 @@
 # papers in 17 corpora, each round tested before the next rule was written.
 # On the rounds a rule had not seen, the three classes (the authors' own,
 # others', not a deposit) were right for about 97% of main-text links and
-# 92% of reference-list links. Each link gets one of six labels:
+# 92% of reference-list links. The labels are:
 #
 #   own_this          made by the authors for this paper
 #   own_earlier_data  the authors' own data from earlier work
 #   own_earlier_code  the authors' own code or tool from earlier work
 #   others_data       data or materials made by other people
 #   others_code       code or a tool made by other people
+#   unconfirmed       DataCite link without enough evidence of ownership
 #   not_data          not a deposit (a preprint, an article, a manuscript)
 #
-# and the step that decided it. The split between this paper and earlier
-# work is the least certain part; the three groups are reliable.
+# Each row includes the step that decided it. The split between this paper
+# and earlier work is the least certain part.
 
 # ---- the paper -------------------------------------------------------------
 
@@ -183,7 +184,7 @@
 # For main-text links: the sentences holding the link (at most two), their
 # sections ("type:header"), and whether those sentences cite other people's
 # work or the authors' own (a reference sharing a family name with them).
-.own_text_context <- function(paper, urls) {
+.own_text_context <- function(paper, urls, resolved = NULL) {
   n <- length(urls)
   out <- data.frame(repo_url = urls, context = rep(NA_character_, n), sections = rep(NA_character_, n),
                     cites_others = rep(NA, n), cites_own = rep(NA, n))
@@ -197,7 +198,15 @@
   fam <- .own_paper_facts(paper)$family
   b <- paper$bib; x <- .own_citations(paper)
   for (i in seq_len(n)) {
-    hit <- which(!is.na(tx$text) & grepl(.own_needle(urls[[i]]), squeezed, fixed = TRUE) & !refs)
+    # A DOI in the text may resolve to a different address. Keep the
+    # mapping local to the paper, including links on words such as "here".
+    j <- match(urls[i], resolved$href)
+    if (!is.na(j)) {
+      hit <- which(!refs & (tx$text_id == resolved$text_id[j] |
+                             grepl(resolved$doi[j], squeezed, fixed = TRUE)))
+    } else {
+      hit <- which(!is.na(tx$text) & grepl(.own_needle(urls[[i]]), squeezed, fixed = TRUE) & !refs)
+    }
     if (!length(hit)) next
     out$context[[i]] <- paste(unique(tx$text[hit])[seq_len(min(2, length(unique(tx$text[hit]))))], collapse = " || ")
     out$sections[[i]] <- paste(unique(paste0(sec$section_type[hit], ":", sec$header[hit])), collapse = " | ")
@@ -336,11 +345,32 @@
                   httr2::req_timeout(30) |> httr2::req_perform(), error = \(e) NULL)
   if (is.null(r) || httr2::resp_status(r) != 200) return(NA_character_)
   b <- httr2::resp_body_raw(r)
-  if (length(b) > 3e5) b <- b[seq_len(3e5)]
+  cut <- length(b) > 3e5
+  if (cut) b <- b[seq_len(3e5)]
+  s <- .repo_readme_utf8(b, cut)
+  if (is.na(s)) return(NA_character_)
+  substr(s, 1, n)
+}
+
+# The bytes of a README as UTF-8 text. A README is not always UTF-8: marked
+# as UTF-8 without a check, one in Latin-1 stopped substr() with "invalid
+# multibyte string", and with it repo_check and the four checks that use it
+# (medrxiv_metacheck#8). Bytes that are not valid UTF-8 are read as Latin-1,
+# as code_check reads code files; when the bytes were cut off (`cut`), a last
+# character left incomplete by the cut is dropped first. NA when the bytes
+# cannot be read as text.
+.repo_readme_utf8 <- function(b, cut = FALSE) {
   s <- tryCatch(rawToChar(b[b != as.raw(0)]), error = \(e) NA_character_)
   if (is.na(s)) return(NA_character_)
-  Encoding(s) <- "UTF-8"
-  substr(s, 1, n)
+  if (!validUTF8(s) && cut) {
+    r <- charToRaw(s)
+    for (k in seq_len(min(3, length(r) - 1))) {
+      whole <- rawToChar(r[seq_len(length(r) - k)])
+      if (validUTF8(whole)) { s <- whole; break }
+    }
+  }
+  if (validUTF8(s)) Encoding(s) <- "UTF-8" else s <- iconv(s, "latin1", "UTF-8", sub = "")
+  s
 }
 
 # The README at a code repository's top level, from its file listing (columns
@@ -448,6 +478,9 @@
   # and a preregistration or protocol (.own_preregistrations(), #747)
   k <- ownership$source %in% "text" &
     (grepl("^(others|own_earlier)", ownership$ownership) | ownership$ownership %in% "preregistration")
+  # No reverse-only deposit enters downstream checks without positive
+  # evidence that it is the authors' work for this paper.
+  k <- k | (ownership$source %in% "datacite" & !ownership$ownership %in% "own_this")
   out <- ownership[k, c("paper_id", "repo_url"), drop = FALSE]
   if (!nrow(out)) return(none)
   p <- intersect(out$repo_url, names(reg_parent))
@@ -456,13 +489,32 @@
     add <- data.frame(paper_id = out$paper_id[j], repo_url = unname(reg_parent[p]))
     # not a project the paper also links as its own deposit for this paper:
     # a preregistration is often made from the project that holds the data
-    own <- ownership$source %in% "text" & ownership$ownership %in% "own_this"
+    own <- ownership$source %in% c("text", "datacite") & ownership$ownership %in% "own_this"
     add <- add[!paste(add$paper_id, add$repo_url) %in% paste(ownership$paper_id, ownership$repo_url)[own], , drop = FALSE]
     out <- rbind(out, add)
   }
   out <- unique(out)
   rownames(out) <- NULL
   out
+}
+
+# Standalone repository checks (`repo_check(check_ownership = FALSE)`, such as
+# the repository-check web apps or external modules checking a URL directly
+# without a manuscript): relabel text-linked deposits that ownership rules
+# would otherwise set aside (`others_*`, `own_earlier_*`, `preregistration`) as
+# `own_this`, so their files remain in `table` and standalone CRAN/ICPSR/GEO/
+# re3data links remain listed. `not_data` publications are left untouched.
+.own_keep_all <- function(ownership) {
+  if (!is.data.frame(ownership) || !nrow(ownership)) return(ownership)
+  k <- ownership$source %in% "text" &
+    (grepl("^(others|own_earlier)", ownership$ownership) |
+       ownership$ownership %in% c("preregistration", "own_this"))
+  if (any(k)) {
+    ownership$ownership[k] <- "own_this"
+    ownership$ownership_group[k] <- "own"
+    ownership$ownership_reason[k] <- "checked on its own, without a paper"
+  }
+  ownership
 }
 
 # Why a link is a preregistration and not the paper's deposit (#747)
@@ -505,7 +557,7 @@
 .own_preregistrations <- function(ownership, files, reg_parent = character(0)) {
   if (!is.data.frame(ownership) || !nrow(ownership)) return(ownership)
   col <- function(nm) if (nm %in% names(ownership)) as.character(ownership[[nm]]) else rep(NA_character_, nrow(ownership))
-  k <- ownership$source %in% "text" & ownership$ownership %in% "own_this" & ownership$repo_type %in% "osf"
+  k <- ownership$source %in% c("text", "datacite") & ownership$ownership %in% "own_this" & ownership$repo_type %in% "osf"
   if (!any(k)) return(ownership)
   bare <- function(u) tolower(sub("[?#/].*$", "", vapply(u, \(x) osf_check_id(x)[[1]] %||% NA_character_,
                                                           character(1), USE.NAMES = FALSE)))
@@ -821,14 +873,14 @@
 
 #' Whose deposit is each repository link?
 #'
-#' @param x one row per link: `source` ("text" or "reference"), `repo_url`,
+#' @param x one row per link: `source` ("text", "reference" or "datacite"), `repo_url`,
 #'   `repo_type`, the citing text (`context`, `sections` for the main text;
 #'   `ref_text`, `ref_authors`, `ref_year`, `ref_title`, `citing`,
 #'   `citing_sections` for the reference list), and the deposit's record and
 #'   files (see `.own_columns`); missing columns count as unknown
 #' @param pf the paper's facts, from .own_paper_facts()
-#' @returns `x` with `ownership` (one of six labels), `ownership_group`
-#'   ("own", "others" or "not_data") and `ownership_reason`
+#' @returns `x` with `ownership`, `ownership_group`
+#'   ("own", "others", "not_data" or "unconfirmed") and `ownership_reason`
 #' @keywords internal
 #' @noRd
 .repo_ownership <- function(x, pf) {
@@ -947,6 +999,13 @@
   #    or 80% of its title's words), relates to its DOI, or the reference's
   #    title begins "Data for", "Code for"...
   rel <- chr(x$dep_related)
+  # Dryad lists papers that reused the data as article alongside the
+  # primary_article (e.g. 10.5061/dryad.7sqv9s4sh). For a reverse lookup
+  # only the primary article identifies the paper the deposit belongs to.
+  for (i in which(x$source == "datacite" & x$repo_type == "dryad")) {
+    primary <- .own_rel_dois(rel[i], "primary_article")
+    rel[i] <- if (length(primary)) paste("primary_article", primary[1], sep = ":") else NA_character_
+  }
   names_paper <- vapply(seq_len(n), \(i) {
     dc <- paste(x$dep_title[[i]], x$dep_description[[i]])
     .own_title_in(pf$title, rd[[i]]) || .own_doi_in(pdoi, rd[[i]]) ||
@@ -956,6 +1015,8 @@
          # ("IsDocumentedBy", "IsCitedBy": 376 for MIDUS), so there only a
          # supplement counts (#660)
          (if (x$repo_type[[i]] %in% "icpsr") pdoi %in% .own_rel_dois(rel[[i]], "IsSupplementTo")
+          else if (x$source[[i]] %in% "datacite")
+            pdoi %in% .own_rel_dois(rel[[i]], "primary_article|IsSupplementTo")
           else grepl(pdoi, tolower(rel[[i]]), fixed = TRUE)))
   }, logical(1)) |
     grepl("^\\s*(data|code|scripts?|supplementary (data|code|materials?|information)|replication (data|code|materials|package)|materials?|data and code|code and data)\\b.{0,20}\\b(for|from|of)\\b",
@@ -1080,7 +1141,8 @@
   }, logical(1))
   this_paper <- vapply(seq_len(n), \(i) {
     if (is.na(pdoi)) return(FALSE)
-    d <- c(.own_rel_dois(rel[[i]], "primary_article|article"),
+    types <- if (x$source[[i]] %in% "datacite") "primary_article" else "primary_article|article"
+    d <- c(.own_rel_dois(rel[[i]], types),
            unlist(strsplit(ifelse(is.na(x$cff_dois[[i]]), "", chr(x$cff_dois[[i]])), " ")))
     # "accompanies the paper" in a GitHub or OSF description; a data
     # repository's description says it of the paper it belongs to, which
@@ -1196,6 +1258,10 @@
     list(known_not_author & !presented & !shares_words, o, "made by others, and not presented as the paper's own"),
     list(known_not_author & reused, o, "made by others, and the sentence says it is used or taken from them"),
     list(org_only & reuse_wording, o, "the sentence says it is taken from elsewhere, and only the institute is shared"),
+    # The main-text default assumes the paper supplied the link. A
+    # DataCite search has no such evidence.
+    list(x$source == "datacite" & author & recent, "own_this", "a deposit by the authors from about the paper's time"),
+    list(x$source == "datacite", "unconfirmed", "the available record does not establish ownership"),
     list(rep(TRUE, n), "own_this", "a link in the main text, not shown to be anyone else's"))
   label <- rep(NA_character_, n); reason <- rep(NA_character_, n)
   for (st in steps) {
@@ -1205,6 +1271,7 @@
   }
   x$ownership <- label
   x$ownership_group <- ifelse(grepl("^own", label), "own", ifelse(grepl("^others", label), "others", "not_data"))
+  x$ownership_group[label %in% "unconfirmed"] <- "unconfirmed"
   x$ownership_reason <- reason
   x
 }

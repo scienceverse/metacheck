@@ -636,12 +636,12 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
 #' The order of the answers of text columns, from the evidence of the table
 #'
 #' Text columns of at most 20 answers are counted per answer (`value_counts`).
-#' [.col_ordered_rank()] puts the counts of answer words it knows in the
+#' `.col_ordered_rank()` puts the counts of answer words it knows in the
 #' order of their scale; this step finds the order from the data themselves,
 #' in any language:
 #'
 #' 1. the codes of a number column of the same table that pairs one to one
-#'    with the column ([.table_relations()]: `labels_from`, `paired_labels`);
+#'    with the column (`.table_relations()`: `labels_from`, `paired_labels`);
 #' 2. numbers in the answers ("1 = Never", "2. Sometimes", "Often (3)");
 #' 3. a battery of items: at least 3 columns of one table with the same set
 #'    of 3 to 10 answers. An order found for one of them holds for all.
@@ -759,6 +759,8 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
 # score rounded to two decimals), in what share of the rows, to be its score.
 .score_tolerance <- 0.006
 .score_min_share <- 0.95
+# The most pairs of items whose stored score is looked for in one table.
+.score_max_pairs <- 300L
 # The share of distinct values from which an identifier counts as different
 # in every row (a few rows entered twice do not make several rows per unit).
 .unit_distinct_share <- 0.95
@@ -772,9 +774,14 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
 #'   (`CondNR` 1 to 6 with `Condition`) holds the codes of categories: the
 #'   text column is `labels_from`, and `paired_labels` gives each code's text
 #'   (JSON). At least 3 values, and 30 rows with both.
+#' * a number column that recodes another one to one (a reversed item, a
+#'   shift, a centred column) is a copy: `copy_of` names the column it copies
+#'   and `copy_how` says how (.recoded_copies()).
 #' * a column that equals the mean or the sum of a block of items
-#'   (.detect_scale_blocks()) in at least 95% of the rows is that scale's
-#'   score: `score_of` says of which items.
+#'   (.detect_scale_blocks()) in at least 95% of the rows, as stored or after
+#'   the items that correlate negatively with the others were reversed, is
+#'   that scale's score: `score_of` says of which items, and which were
+#'   reversed.
 #' * the unit of the table: the column, recognised as an identifier by its
 #'   name, of which each value stands for one unit (a participant). When an
 #'   identifier differs in every row, the table has "one row per unit". Else,
@@ -794,13 +801,15 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
 #' @param stats data_col_stats() of the columns, one row per column
 #' @param blocks the item blocks of the table, as .detect_scale_blocks() gives them
 #' @returns a data frame with one row per column: `labels_from`,
-#'   `paired_labels`, `score_of`, and, the same in every row, `table_kind`,
+#'   `paired_labels`, `score_of`, `copy_of`, `copy_how`, and, the same in
+#'   every row, `table_kind`,
 #'   `unit_column`, `rows_per_unit` and `unit_evidence`
 #' @noRd
 .table_relations <- function(df, cls, stats, blocks = list()) {
   p <- ncol(df)
   na <- rep(NA_character_, p)
   out <- data.frame(labels_from = na, paired_labels = na, score_of = na,
+                    copy_of = na, copy_how = na,
                     table_kind = rep("unknown", p), unit_column = na,
                     rows_per_unit = rep(NA_real_, p), unit_evidence = na,
                     stringsAsFactors = FALSE)
@@ -824,6 +833,10 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   free <- vapply(cls, function(c) isTRUE(c$free_text), logical(1))
   n <- stats$n
   k <- stats$n_unique
+  # Numbers with value labels (SPSS and Stata files read by haven) are the
+  # numbers they store: without this, no relation was looked for in those
+  # files at all.
+  df[] <- lapply(df, function(x) if (inherits(x, "haven_labelled")) as.vector(unclass(x)) else x)
   plain <- vapply(df, .plain_number, logical(1))
   whole <- stats$whole %in% TRUE
   nm <- names(df)
@@ -851,30 +864,58 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
     break
   }
 
-  # 2. a column that is the mean or the sum of a block of items. The first
-  # 50 complete rows are compared first, so a table of many columns and rows
-  # is gone through whole only for the few columns that can be a score.
+  # 1b. a column that is a recoded copy of another column (a reversed item
+  # 6 - x, a shift x - 1, a centred column, the answers as text beside their
+  # codes, or any other one-to-one recoding): see .recoded_copies()
+  cp <- .recoded_copies(df, (plain | rep_ %in% "text") & !role %in% "identifier", k, n_row)
+  out$copy_of <- cp$copy_of
+  out$copy_how <- cp$copy_how
+
+  # 2. a column that is the mean or the sum of a block of items, as stored or
+  # after the items that correlate negatively with the others were reversed
+  # (lowest + highest - x), as authors do before they average. The first 50
+  # complete rows are compared first, so a table of many columns and rows is
+  # gone through whole only for the few columns that can be a score.
   cand <- which(plain & !is.na(k) & k >= 3)
-  for (b in blocks) {
+  close_to <- function(x, t) {
+    ok <- !is.na(x)
+    sum(ok) >= 10 && mean(abs(x[ok] - t[ok]) <= .score_tolerance) >= .score_min_share
+  }
+  # Pairs of items are tested too: two columns whose names differ in one
+  # number (.scale_number_groups()), of few values, outside the blocks. A
+  # scale of 2 items has no block (blocks need 3 items), and its stored
+  # score is what shows that the authors scored the two as one. At most
+  # .score_max_pairs pairs, as each is compared with every candidate column.
+  in_block <- unlist(blocks, use.names = FALSE)
+  pair_ok <- plain & !is.na(k) & k >= 2 & k <= .value_counts_max &
+    !role %in% "identifier" & !seq_along(nm) %in% in_block
+  pairs <- Filter(function(g) length(g$cols) == 2,
+                  .scale_number_groups(nm[pair_ok], min_cols = 2L))
+  pairs <- utils::head(lapply(pairs, function(g) match(g$cols, nm)), .score_max_pairs)
+  for (b in c(blocks, pairs)) {
     if (!length(cand) || !all(plain[b])) next
     items <- as.matrix(df[b])
     rows <- which(stats::complete.cases(items))
     if (length(rows) < 20) next
     head <- rows[seq_len(min(50, length(rows)))]
-    for (how in c("mean", "sum")) {
-      target <- if (how == "mean") rowMeans(items[rows, , drop = FALSE]) else
-        rowSums(items[rows, , drop = FALSE])
-      close_to <- function(x, t) {
-        ok <- !is.na(x)
-        sum(ok) >= 10 && mean(abs(x[ok] - t[ok]) <= .score_tolerance) >= .score_min_share
-      }
+    span <- paste0(nm[b[1]], if (length(b) == 2) " and " else " to ", nm[b[length(b)]])
+    versions <- list(list(items = items[rows, , drop = FALSE], note = ""))
+    rev <- .reversed_items(items[rows, , drop = FALSE])
+    if (any(rev)) {
+      flipped <- items[rows, , drop = FALSE]
+      lim <- range(flipped)
+      flipped[, rev] <- sum(lim) - flipped[, rev]
+      versions[[2]] <- list(items = flipped, note = sprintf(
+        ", %d reversed (%s)", sum(rev), paste(nm[b][rev], collapse = ", ")))
+    }
+    for (v in versions) for (how in c("mean", "sum")) {
+      target <- if (how == "mean") rowMeans(v$items) else rowSums(v$items)
       for (j in setdiff(cand, b)) {
         if (!is.na(out$score_of[j]) || !close_to(df[[j]][head], target[seq_along(head)])) next
         x <- df[[j]][rows]
         if (sum(!is.na(x)) < 20 || !close_to(x, target) ||
             !isTRUE(stats::sd(x, na.rm = TRUE) > 0)) next
-        out$score_of[j] <- sprintf("%s of %d items: %s to %s", how, length(b),
-                                   nm[b[1]], nm[b[length(b)]])
+        out$score_of[j] <- sprintf("%s of %d items%s: %s", how, length(b), v$note, span)
       }
     }
   }
@@ -964,6 +1005,129 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
     out$unit_evidence <- if (u %in% by_name) "identifier by its name" else "every value differs"
   }
   out
+}
+
+#' Columns that are recoded copies of another column
+#'
+#' Two columns recode each other when they split the rows into the same
+#' groups: each value of one always occurs with the same value of the other
+#' (a missing value counts as a value). A reversed item (6 - x), a shift
+#' (x - 1), a centred column, 1/2 -> 0/1 and the answers as text beside their
+#' codes ("1" with "Never") all do. Only columns with at least
+#' `.pair_min_values` values, and at most half as many values as rows that
+#' hold a value (at least `.shape_min_values` such rows), are compared: two
+#' columns whose values nearly all differ (identifiers, times) split the rows
+#' the same way by coincidence, also when both are empty in the same rows (a
+#' Qualtrics page timer of a condition, empty for the other conditions, has
+#' few values among all rows but a different value in every row that has
+#' one). The columns are grouped by a
+#' number computed from their split, so the time grows with the number of
+#' columns, not with its square; columns with the same number are then
+#' compared exactly.
+#'
+#' Of such columns a text column is the copy of a number column (it gives the
+#' codes' labels); else the copy is the one whose name is the other's name
+#' with a tag added ("BSCR2" of "BSC2", "rev.tight.4" of "tight.4",
+#' "age_c" of "age"); without such a tag, the later column.
+#'
+#' @param df the table
+#' @param ok which columns may be compared (numbers and text, not identifiers)
+#' @param k the number of distinct values of each column
+#' @param n_row the number of rows
+#' @returns a data frame with one row per column: `copy_of` (the name of the
+#'   column it copies) and `copy_how` ("reversed: 6 - x", "shifted: x - 1",
+#'   "linear: 2 + 0.5 x", or "recoded: 1 = 0, 2 = 1, ..."), NA for the others
+#' @noRd
+.recoded_copies <- function(df, ok, k, n_row) {
+  p <- ncol(df)
+  out <- data.frame(copy_of = rep(NA_character_, p), copy_how = rep(NA_character_, p),
+                    stringsAsFactors = FALSE)
+  n_present <- vapply(df, function(x) sum(!is.na(x)), integer(1))
+  cc <- which(ok & !is.na(k) & k >= .pair_min_values & n_present >= .shape_min_values &
+                k <= n_present / 2)
+  if (length(cc) < 2 || n_row < .shape_min_values) return(out)
+  w <- sqrt(seq_len(n_row))
+  split_of <- lapply(cc, function(j) { x <- df[[j]]; match(x, unique(x)) })
+  key <- vapply(split_of, function(g) sprintf("%.12g", sum(g * w)), character(1))
+  nm <- names(df)
+  norm <- gsub("[^a-z0-9]", "", tolower(nm))
+  # y is x's name with one tag of letters (and perhaps digits) added
+  tagged <- function(y, x) {
+    d <- nchar(y) - nchar(x)
+    if (d < 1 || d > 10) return(FALSE)
+    for (i in seq_len(nchar(x) + 1)) {
+      cut <- substr(y, i, i + d - 1)
+      if (grepl("[a-z]", cut) && paste0(substr(y, 1, i - 1), substr(y, i + d, nchar(y))) == x)
+        return(TRUE)
+    }
+    FALSE
+  }
+  for (grp in split(seq_along(cc), key)) {
+    if (length(grp) < 2) next
+    # exact check: the same split, not only the same number
+    same <- grp[vapply(grp, function(g) identical(split_of[[g]], split_of[[grp[1]]]), logical(1))]
+    if (length(same) < 2) next
+    cols <- cc[same]
+    num <- vapply(cols, function(j) is.numeric(df[[j]]), logical(1))
+    is_copy <- vapply(cols, function(a) any(vapply(setdiff(cols, a), function(b)
+      tagged(norm[a], norm[b]), logical(1))), logical(1))
+    if (any(num)) is_copy <- is_copy | !num
+    orig <- if (any(!is_copy)) cols[!is_copy][1] else cols[1]
+    for (j in setdiff(cols, orig)) {
+      out$copy_of[j] <- nm[orig]
+      out$copy_how[j] <- .copy_how(df[[orig]], df[[j]])
+    }
+  }
+  out
+}
+
+# How column y recodes column x (see .recoded_copies())
+.copy_how <- function(x, y) {
+  both <- !is.na(x) & !is.na(y)
+  x <- x[both]
+  y <- y[both]
+  fmt <- function(v) if (is.numeric(v))
+    vapply(signif(v, 6), format, character(1), trim = TRUE) else
+    substr(as.character(v), 1, .value_counts_nchar)
+  if (!is.numeric(x) || !is.numeric(y)) {
+    ux <- sort(unique(x))
+    uy <- y[match(ux, x)]
+    shown <- utils::head(seq_along(ux), .value_counts_max)
+    return(paste0(if (is.numeric(x)) "labels: " else "recoded: ",
+                  paste(fmt(ux[shown]), "=", fmt(uy[shown]), collapse = ", "),
+                  if (length(ux) > length(shown)) ", ..." else ""))
+  }
+  s <- unique(round(x + y, 8))
+  if (length(s) == 1) return(sprintf("reversed: %s - x", fmt(s)))
+  d <- unique(round(y - x, 8))
+  if (length(d) == 1) {
+    if (d == 0) return("identical")
+    return(sprintf("shifted: x %s %s", if (d < 0) "-" else "+", fmt(abs(d))))
+  }
+  ux <- sort(unique(x))
+  uy <- y[match(ux, x)]
+  b <- (uy[length(uy)] - uy[1]) / (ux[length(ux)] - ux[1])
+  a <- uy[1] - b * ux[1]
+  if (isTRUE(all(abs(a + b * ux - uy) < 1e-8)))
+    return(sprintf("linear: %s %s %s x", fmt(a), if (b < 0) "-" else "+", fmt(abs(b))))
+  shown <- utils::head(seq_along(ux), .value_counts_max)
+  paste0("recoded: ", paste(fmt(ux[shown]), "=", fmt(uy[shown]), collapse = ", "),
+         if (length(ux) > length(shown)) ", ..." else "")
+}
+
+# Which items of a block correlate negatively with the others: the sign of
+# each item's loading on the first principal component of their correlations,
+# turned so that most items load positively. A block without two items of
+# varying values, or of which no item is reversed, gives all FALSE.
+.reversed_items <- function(items) {
+  none <- rep(FALSE, ncol(items))
+  sds <- apply(items, 2, stats::sd)
+  if (ncol(items) < 3 || any(!is.finite(sds)) || any(sds == 0)) return(none)
+  r <- suppressWarnings(stats::cor(items))
+  if (anyNA(r)) return(none)
+  v <- eigen(r, symmetric = TRUE)$vectors[, 1]
+  if (sum(v > 0) < sum(v < 0)) v <- -v
+  v < 0
 }
 
 # Thresholds for the "is this a usable rectangular dataset?" test below. Named

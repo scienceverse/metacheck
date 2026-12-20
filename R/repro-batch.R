@@ -97,6 +97,7 @@
       },
       args = list(paper1 = paper[[i]], args = args_common, opts = mc_opts, dev_dir = dev_dir),
       package = if (is.null(dev_dir)) "metacheck" else FALSE,
+      libpath = .metacheck_libpaths(),
       supervise = TRUE,
       stdout = out_file,
       stderr = err_file

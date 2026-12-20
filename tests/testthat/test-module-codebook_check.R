@@ -297,6 +297,16 @@ test_that("an aggregate column is split out of an item block by its name", {
   expect_equal(length(sp$items), 10)
 })
 
+test_that("an aggregate word that most columns end in is part of the naming", {
+  set.seed(14)
+  cols <- c(sprintf("CES.D_%d_index", 1:6), "CES.D_7_indexR", "CES.D_8_indexR")
+  df <- as.data.frame(matrix(sample(0:3, 8 * 20, TRUE), nrow = 20))
+  names(df) <- cols
+  sp <- .cbc$.scale_split_items(cols, df, marked = c("CES.D_7_indexR", "CES.D_8_indexR"))
+  expect_equal(sp$items, cols)
+  expect_length(sp$derived, 0)
+})
+
 test_that("a non-integer mean is split out even without an aggregate name", {
   set.seed(12)
   cols <- paste0("bfi_", 1:9)
@@ -736,6 +746,9 @@ test_that("on a paper list, the scale prefix stage sends each file's own paper's
   # `paper` was a list, so no manuscript sentences were sent at all
   llm_use(TRUE)
   on.exit(llm_use(FALSE), add = TRUE)
+  # the LLM steps that find scales are blocked (.scale_llm_find()); this
+  # tests the code that is kept for them
+  testthat::local_mocked_bindings(.scale_llm_find = function() TRUE)
   sent <- character(0)
   testthat::local_mocked_bindings(llm = function(text, ...) {
     sent <<- c(sent, text$text)
@@ -849,6 +862,35 @@ test_that("a column the model matches in two batches of codebook variables is ma
   expect_equal(out$labels_df$codebook_variable, "var001")
 })
 
+test_that("matching columns to codebook variables is skipped whole when it needs more requests than codebook_max_calls", {
+  calls <- 0L
+  testthat::local_mocked_bindings(llm = function(...) {
+    calls <<- calls + 1L
+    r <- data.frame(column_name = "anx_tot", codebook_variable = "var001")
+    attr(r, "llm") <- list(model = "fake")
+    r
+  })
+  labels_df <- data.frame(paper_id = "p", source_file = "d.csv", column_name = "anx_tot",
+                          label = NA_character_, codebook_variable = NA_character_,
+                          label_source = NA_character_, label_status = "unlabelled",
+                          label_method = NA_character_)
+  cb <- data.frame(paper_id = "p", codebook_variable = sprintf("var%03d", 1:60),
+                   label = sprintf("label %d", 1:60), codebook_source = "cb.csv")
+  # 60 variables need two requests; a cap of 1 sends none and says so
+  out <- .cbc$codebook_match_llm(labels_df, data.frame(), cb, model = "x",
+                                 params = list(), max_calls = 1L)
+  expect_equal(calls, 0L)
+  expect_equal(out$n_matched, 0L)
+  expect_equal(out$labels_df$label_status, "unlabelled")
+  expect_length(out$gates, 1)
+  expect_match(out$gates, "2 requests.*codebook_max_calls")
+  # within the cap the requests are sent as before
+  out <- .cbc$codebook_match_llm(labels_df, data.frame(), cb, model = "x",
+                                 params = list(), max_calls = 2L)
+  expect_equal(calls, 2L)
+  expect_length(out$gates, 0)
+})
+
 test_that("codebook_check's summary table counts the column groups the report counts (K-15)", {
   llm_use(FALSE)
   # three scales in one file: the table said 1 block and 0 without a name,
@@ -856,7 +898,12 @@ test_that("codebook_check's summary table counts the column groups the report co
   d <- withr::local_tempdir()
   nm <- unlist(lapply(c("panas", "bfi", "rse"), function(s) sprintf("%s_%02d", s, 1:10)))
   withr::local_seed(4)
-  dat <- as.data.frame(matrix(sample(1:5, 100 * length(nm), TRUE), 100))
+  # items of one scale share a factor: random answers are removed as not a
+  # scale (alpha below .3, .scale_groups_filter())
+  dat <- as.data.frame(do.call(cbind, lapply(1:3, function(s) {
+    f <- stats::rnorm(100)
+    sapply(1:10, function(i) round(pmin(5, pmax(1, 3 + f + stats::rnorm(100)))))
+  })))
   names(dat) <- nm
   utils::write.csv(cbind(id = 1:100, dat), file.path(d, "study_data.csv"), row.names = FALSE)
 
@@ -872,4 +919,226 @@ test_that("codebook_check's summary table counts the column groups the report co
   mo <- module_run(test_paper("x"), "codebook_check", local_path = d, local_only = TRUE)
   expect_equal(mo$summary_table$scale_blocks_n, 0)
   expect_equal(mo$summary_table$scale_unnamed_n, 0)
+})
+
+test_that("llm_scale_names uses the LLM only to name the scales", {
+  d <- cbc_dir("llmnames")
+  set.seed(5)
+  z <- rnorm(60)
+  wb <- sapply(1:5, function(k) pmin(7, pmax(1, round(4 + 1.5 * z + rnorm(60, 0, .7)))))
+  colnames(wb) <- paste0("wb_", 1:5)
+  utils::write.csv(data.frame(id = 1:60, wb), file.path(d, "data", "survey.csv"), row.names = FALSE)
+  writeLines(c("varname,description", "id,Participant id", paste0("wb_", 1:5, ",Wellbeing item ", 1:5)),
+             file.path(d, "codebook.csv"))
+  p <- test_paper("Wellbeing was measured with five items.")
+  phases <- character(0)
+  fake_llm <- function(..., phase = "") { phases <<- c(phases, phase); NULL }
+  testthat::local_mocked_bindings(llm = fake_llm)
+  # with llm_use() FALSE only the scales are named with the LLM, in this and
+  # in data_check before it
+  withr::local_options(metacheck.llm.use = FALSE)
+  cc <- cbc_run(d, paper = p, extract_scales = TRUE, llm_scale_names = TRUE)
+  expect_equal(unique(phases), "Naming scales")
+  expect_false(llm_use())
+  # the same from the option
+  phases <- character(0)
+  withr::local_options(metacheck.llm.scale_names = TRUE)
+  cc <- cbc_run(d, paper = p, extract_scales = TRUE)
+  expect_equal(unique(phases), "Naming scales")
+  # without either, no LLM; with llm_use(TRUE) the scales are named, and the
+  # LLM steps that find scales stay blocked (.scale_llm_find())
+  phases <- character(0)
+  withr::local_options(metacheck.llm.scale_names = FALSE)
+  cc <- cbc_run(d, paper = p, extract_scales = TRUE)
+  expect_length(phases, 0)
+  withr::local_options(metacheck.llm.use = TRUE)
+  cc <- suppressWarnings(cbc_run(d, paper = p, extract_scales = TRUE))
+  expect_true("Naming scales" %in% phases)
+  finding <- c("Identifying scales in the manuscript", "Matching scales to text",
+               "Identifying scales", "Labelling scales")
+  expect_false(any(phases %in% finding))
+  # with those steps running again, they use the LLM too
+  phases <- character(0)
+  testthat::local_mocked_bindings(.scale_llm_find = function() TRUE)
+  cc <- suppressWarnings(cbc_run(d, paper = p, extract_scales = TRUE))
+  expect_true("Naming scales" %in% phases && any(phases %in% finding))
+})
+
+test_that("rating answers stored as text with their numbers are read as numbers", {
+  # the helper: numbered answers become their numbers, neutral answers missing
+  pv <- list(s.csv = data.frame(a = c("1 = Never", "3 = Often", "2 = Sometimes", "Don't know"),
+                                b = c("x", "y", "z", "x")))
+  cdf <- data.frame(source_file = "s.csv", column_name = c("a", "b"),
+                    answer_order = c("numbers in the answers", NA),
+                    min = NA_real_, max = NA_real_, n_unique = c(4, 3),
+                    representation = "text")
+  got <- .cbc$.scale_numbers_from_answers(pv, cdf)
+  expect_equal(got$previews$s.csv$a, c(1, 3, 2, NA))
+  expect_equal(got$previews$s.csv$b, pv$s.csv$b)
+  expect_equal(unlist(got$columns[1, c("min", "max", "n_unique")]),
+               c(min = 1, max = 3, n_unique = 3))
+  expect_equal(got$columns$representation, c("numeric", "text"))
+  # an answer without a number leaves the column as it was
+  pv$s.csv$a[4] <- "Very often"
+  expect_equal(.cbc$.scale_numbers_from_answers(pv, cdf)$previews, pv)
+
+  # the module finds the scale and its reliability from the numbers
+  d <- withr::local_tempdir()
+  withr::local_seed(8)
+  pts <- c("1 = Strongly disagree", "2 = Disagree", "3 = Neither agree nor disagree",
+           "4 = Agree", "5 = Strongly agree")
+  f <- stats::rnorm(80)
+  dat <- as.data.frame(sapply(1:6, function(i)
+    pts[pmin(5, pmax(1, round(3 + f + stats::rnorm(80, 0, .6))))]))
+  names(dat) <- sprintf("tdds_%d", 1:6)
+  utils::write.csv(cbind(id = 1:80, dat), file.path(d, "study.csv"), row.names = FALSE)
+  llm_use(FALSE)
+  mo <- module_run(test_paper("x"), "codebook_check", local_path = d, local_only = TRUE,
+                   extract_scales = TRUE)
+  expect_length(mo$scales_osd, 1)
+  s <- mo$scales_osd[[1]]$definition
+  expect_equal(vapply(s$items, `[[`, "", "id"), names(dat))
+  expect_equal(s$likert_options[c("min", "max")], list(min = 1, max = 5))
+  expect_gt(mo$scales_osd[[1]][["_metacheck"]]$reliability$alpha, .8)
+})
+
+test_that("a name from the paper takes the instrument list's spelling (#850)", {
+  d <- withr::local_tempdir()
+  withr::local_seed(5)
+  n <- 80
+  f <- stats::rnorm(n)
+  lik <- function() pmin(7, pmax(1, round(4 + f + stats::rnorm(n, 0, .6))))
+  dat <- as.data.frame(replicate(5, lik()))
+  names(dat) <- sprintf("sdos_%d", 1:5)
+  utils::write.csv(cbind(id = 1:n, dat), file.path(d, "study.csv"), row.names = FALSE)
+  llm_use(FALSE)
+  # the paper's abbreviation is not the list's (SDO), so the paper names the
+  # set, in small letters and as a plural
+  p <- test_paper("We measured social dominance orientations (SDOS; Pratto et al., 1994) with eight items.")
+  mo <- suppressMessages(module_run(p, "codebook_check", local_path = d, local_only = TRUE,
+                                    extract_scales = TRUE))
+  expect_equal(mo$scale_groups$scale, "Social Dominance Orientation")
+  expect_equal(mo$scales_osd[[1]]$definition$scale_info$name, "Social Dominance Orientation")
+  expect_equal(mo$scales_osd[[1]][["_metacheck"]]$scale_source, "dictionary")
+})
+
+test_that("the scale records meet the OpenScales specification", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  withr::local_seed(3)
+  n <- 80
+  f <- stats::rnorm(n)
+  lik <- function() pmin(5, pmax(1, round(3 + f + stats::rnorm(n, 0, .6))))
+  utils::write.csv(data.frame(id = 1:n, panas_1 = lik(), panas_2 = lik(), panas_3 = 6 - lik(),
+                              panas_4 = lik(), q_a1 = lik(), q_a2 = lik(), q_a3 = lik()),
+                   file.path(d, "x.csv"), row.names = FALSE)
+  writeLines(c("variable,label,values", "id,Participant,",
+               paste0("panas_", 1:4, ",", c("Interested", "Excited", "Upset", "Strong"),
+                      ",1 = Very slightly; 5 = Extremely")),
+             file.path(d, "codebook.csv"))
+  p <- test_paper("We measured affect with the Positive and Negative Affect Schedule (PANAS).")
+  osd <- cbc_run(d, paper = p, extract_scales = TRUE)$scales_osd
+  code <- vapply(osd, function(o) o$definition$scale_info$abbreviation, "")
+  expect_setequal(code, c("panas", "q_a"))
+  for (o in osd) expect_equal(.cbc$.osd_problems(o), character(0))
+
+  # the codebook's labels: one key per point, null without a label, the text
+  # in the translations (language "default"), the item wording there too
+  pa <- osd[[which(code == "panas")]]
+  lo <- pa$definition$likert_options
+  expect_equal(lo[c("points", "min", "max")], list(points = 5L, min = 1, max = 5))
+  expect_equal(lo$labels, list("likert_1", NULL, NULL, NULL, "likert_5"))
+  expect_equal(lo$show_numbers, "labeled_only")
+  tr <- pa$translations$default
+  expect_equal(unlist(tr[c("likert_1", "likert_5", "panas_3")]),
+               c(likert_1 = "Very slightly", likert_5 = "Extremely", panas_3 = "Upset"))
+  # metacheck's own information is in the top-level _metacheck block
+  expect_equal(pa$osd_version, "1.1.0")
+  expect_null(pa$definition$metacheck)
+  expect_equal(pa[["_metacheck"]]$response_source, "codebook")
+  expect_gt(pa[["_metacheck"]]$reliability$alpha, .7)
+
+  # without labels or wording: null labels, the column names as item text
+  qa <- osd[[which(code == "q_a")]]
+  expect_equal(qa$definition$likert_options$labels, rep(list(NULL), 5))
+  expect_equal(unlist(qa$translations$default), c(q_a1 = "q_a1", q_a2 = "q_a2", q_a3 = "q_a3"))
+  expect_equal(unlist(qa[["_metacheck"]]$item_text_from_column_name), c("q_a1", "q_a2", "q_a3"))
+  # null labels are written as null in the JSON
+  json <- jsonlite::toJSON(qa, auto_unbox = TRUE, null = "null")
+  expect_match(json, '"labels":[null,null,null,null,null]', fixed = TRUE)
+
+  # the check finds what the specification requires
+  old <- list(osd_version = "1.0", definition = list(
+    scale_info = list(name = "X", code = "X"),
+    likert_options = list(points = 2, min = 1, max = 5, labels = list("low", NULL, "high")),
+    items = list(list(id = "x1", text_key = "x1"), list(id = "x1", type = "likert", text_key = "x2")),
+    scoring = list(list(method = "average"))), metacheck = list())
+  probs <- .cbc$.osd_problems(old)
+  expect_true(any(grepl("translations is missing", probs)))
+  expect_true(any(grepl("top-level keys that do not start with _: metacheck", probs, fixed = TRUE)))
+  expect_true(any(grepl("type is missing", probs)))
+  expect_true(any(grepl("not unique", probs)))
+  expect_true(any(grepl("max is not min + points - 1", probs, fixed = TRUE)))
+  expect_true(any(grepl("one entry per point", probs)))
+  expect_true(any(grepl("scoring is not an object", probs)))
+})
+
+test_that("missing-value codes given as a bare list are not answer options", {
+  labels <- data.frame(source_file = "d.csv", column_name = c("q1", "q2"),
+                       value_labels = '{"1":"never","2":"sometimes","3":"often","99":"refused"}',
+                       missing_values = '["99"]')
+  got <- metacheck:::.osd_likert_options(c("q1", "q2"), "d.csv", NULL, labels)
+  expect_equal(got$source, "codebook")
+  expect_equal(got$options[c("points", "min", "max")], list(points = 3L, min = 1, max = 3))
+  expect_equal(unname(got$text), c("never", "sometimes", "often"))
+  # with reasons, as before
+  labels$missing_values <- '{"99":"Refused"}'
+  got <- metacheck:::.osd_likert_options(c("q1", "q2"), "d.csv", NULL, labels)
+  expect_equal(got$options$max, 3)
+  # a code written as 99.0 in the list is still 99
+  labels$missing_values <- '[99.0]'
+  got <- metacheck:::.osd_likert_options(c("q1", "q2"), "d.csv", NULL, labels)
+  expect_equal(got$options$max, 3)
+})
+
+test_that("a scale without a name is recorded as unnamed, whatever its answers", {
+  cols <- function(prefix, n) paste0(prefix, seq_len(n))
+  groups <- data.frame(source_file = "d.csv", prefix = c("Agg", "Know", "Warm"),
+                       scale = c(NA, "", "Warmth Scale"), confidence = NA_character_,
+                       scale_source = NA_character_, n_columns = c(3L, 4L, 3L),
+                       max_item = c(3L, 4L, 3L), totals_only = FALSE)
+  groups$columns <- I(list(cols("Agg", 3), cols("Know", 4), cols("Warm", 3)))
+  columns_df <- data.frame(source_file = "d.csv",
+                           column_name = c(cols("Agg", 3), cols("Know", 4), cols("Warm", 3)),
+                           min = c(rep(-2, 3), rep(0, 4), rep(1, 3)),
+                           max = c(rep(2, 3), rep(1, 4), rep(7, 3)), whole = TRUE)
+  osd <- metacheck:::.scales_to_osd(groups, columns_df, dict = data.frame(name = character(0)))
+  src <- vapply(osd, function(o) o[["_metacheck"]]$scale_source, character(1))
+  # a -2 to 2 scale and 0/1 items without a name: unnamed, not named in the manuscript
+  expect_equal(src, c("unnamed_block", "unnamed_block", "manuscript"))
+  expect_match(osd[[1]][["_metacheck"]]$provenance, "NOT named")
+  expect_null(attr(osd[[1]], "write"))
+  # a name without another source is still one named in the manuscript
+  expect_equal(osd[[3]]$definition$scale_info$name, "Warmth Scale")
+  expect_equal(metacheck:::.osd_code_and_provenance(NA, "agg", NA, data.frame(name = character(0)))$source,
+               "unnamed_block")
+})
+
+test_that("a set of subscale totals scored in a script is a score without its items (#850)", {
+  d <- withr::local_tempdir()
+  withr::local_seed(4)
+  n <- 120
+  f <- stats::rnorm(n)
+  tot <- function(k) round(3 * k + 4 * f + stats::rnorm(n, 0, 3))
+  dat <- data.frame(id = 1:n, parent_distress = tot(12), child_interaction = tot(12),
+                    difficult_child = tot(12))
+  utils::write.csv(dat, file.path(d, "study.csv"), row.names = FALSE)
+  writeLines(c('d <- read.csv("study.csv")',
+               'd$psi_total <- rowSums(d[, c("parent_distress", "child_interaction", "difficult_child")])'),
+             file.path(d, "analysis.R"))
+  llm_use(FALSE)
+  mo <- suppressMessages(module_run(test_paper("x"), "codebook_check", local_path = d,
+                                    local_only = TRUE, extract_scales = TRUE))
+  expect_true(all(mo$scale_groups$totals_only))
+  expect_equal(mo$scales_osd[[1]][["_metacheck"]]$kind, "scale_total_only")
 })

@@ -18,9 +18,10 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-stat_effect_size <- function(paper) {
+stat_effect_size <- function(paper, llm = llm_use()) {
   # paper <- psychsci[[9]] # to test
 
   parse_t_stats <- function(test_text) {

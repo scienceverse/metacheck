@@ -47,19 +47,21 @@
 #'   http://localhost:8000 for ollama, the hosted RegCheck app otherwise)
 #' @param dimensions optional data frame with columns `dimension` and
 #'   `definition` to override RegCheck's default comparison dimensions
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
 reg_check <- function(paper,
                       client = "ollama",
                       base_url = NULL,
-                      dimensions = NULL) {
+                      dimensions = NULL,
+                      llm = llm_use()) {
   # chained: paper |> module_run("prereg_check") |> module_run("reg_check")
 
   # get prereg info ----
   # from a chained prereg_check run, or by running prereg_check now
   prereg_info <- get_prev_outputs("prereg_check", "table")
   if (is.null(prereg_info)) {
-    prereg_out <- module_run(paper, "prereg_check")
+    prereg_out <- module_run(paper, "prereg_check", llm = llm)
     prereg_info <- prereg_out$table
   }
 
@@ -88,7 +90,8 @@ reg_check <- function(paper,
     pid <- prereg_info$paper_id[[i]]
     if (is.null(pid) || is.na(pid)) pid <- paper_id(paper)[[1]]
     p <- if (inherits(paper, "scivrs_paperlist")) paper[[pid]] else paper
-    full_text <- paste(p$text$text, collapse = " ")
+    body_rows <- .non_ref_text_rows(p)
+    full_text <- paste(if (nrow(body_rows)) body_rows$text else p$text$text, collapse = " ")
     prereg_text <- prereg_row_text(prereg_info[i, , drop = FALSE])
 
     message("RegCheck: comparing preregistration ", prereg_info$id[[i]],

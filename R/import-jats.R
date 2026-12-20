@@ -227,7 +227,7 @@
 #' The text of a MathML formula, spaced as it is typeset
 #'
 #' The text of the elements alone runs together ("P(b>0)=.97",
-#' "[0.09,0.17]"), which the statistics code does not read. Comparison signs
+#' `[0.09,0.17]`), which the statistics code does not read. Comparison signs
 #' get a space on each side, a comma a space after it, a MathML space a
 #' space; a fraction is a/b, a root sqrt(...), an exponent of a number ^, and
 #' a fenced group keeps its brackets and separators.
