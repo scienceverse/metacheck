@@ -201,6 +201,23 @@
        osd_entities = osd_entities, osd_files = osd_files)
 }
 
+# The tasks a paper names (.task_paper_tasks()) for the description of the
+# study: the names of the dictionary of tasks, and the paper's own names that
+# stand in at least `min_n` sentences, at most `max` of them. Each with the
+# number of sentences that have it and, for a name of the dictionary, its
+# page there. NULL when there are none.
+.rocrate_paper_tasks <- function(paper_tasks, min_n = 2, max = 20) {
+  if (!is.data.frame(paper_tasks) || !nrow(paper_tasks)) return(NULL)
+  keep <- utils::head(paper_tasks[paper_tasks$listed | paper_tasks$n >= min_n, ], max)
+  if (!nrow(keep)) return(NULL)
+  dict <- .task_dictionary()
+  lapply(seq_len(nrow(keep)), function(k) Filter(Negate(is.null), list(
+    name = keep$name[k],
+    `metacheck:inTaskList` = keep$listed[k],
+    sameAs = if (keep$listed[k] && isTRUE(nzchar(dict$url[keep$i[k]]))) dict$url[keep$i[k]],
+    `metacheck:sentences` = keep$n[k])))
+}
+
 # The experimental tasks found in the trial-level data files
 # (.repo_metadata_tasks()) as entities "#task-<n>" of type metacheck:Task,
 # each linking to its files: what .rocrate_scales() does for scales. A task
@@ -229,6 +246,8 @@
       `metacheck:standardName` = t[["standard_name"]],
       `metacheck:nameConfidence` = t[["standard_name_confidence"]],
       sameAs = t[["standard_name_url"]],
+      # the one task the paper names, for a task whose files give no name
+      `metacheck:nameInPaper` = t[["name_in_paper"]],
       `metacheck:software` = t[["software"]],
       # the program that wrote the task's files, when it is among the crate's files
       `metacheck:program` = if (!is.null(t[["program"]]) && .repo_metadata_id(t[["program"]]) %in% file_ids)

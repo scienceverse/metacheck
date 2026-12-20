@@ -666,11 +666,14 @@
 # (metacheck:repositoriesIncomplete) and the files that were not downloaded
 # (metacheck:filesNotDownloaded), each with the reason. `failed` names the
 # checks that failed (metacheck:checksFailed), so that what they would have
-# described is not taken to be absent. Returns the path of the file.
+# described is not taken to be absent. `paper_tasks` are the tasks the paper
+# names (.task_paper_tasks(), or NULL when the tasks were not looked for):
+# the study as a whole lists them (metacheck:tasksNamedInPaper), also the
+# ones that no file could be tied to. Returns the path of the file.
 .repo_metadata_write <- function(output_dir, name, url, files, variables, rows, licence,
                                  paper = NULL, funding = NULL, scales = list(),
                                  unassigned = list(), downloads = NULL, failed = character(0),
-                                 tasks = list()) {
+                                 tasks = list(), paper_tasks = NULL) {
   ids <- .repo_metadata_id(files$path)
   vars <- .rocrate_variables(variables)
   sc <- .rocrate_scales(scales, unassigned, vars, taken = ids)
@@ -754,6 +757,7 @@
         url = downloads$missing$repo_url[i],
         `metacheck:reason` = downloads$missing$reason[i])),
     `metacheck:checksFailed` = if (length(failed)) as.list(sort(unique(failed))),
+    `metacheck:tasksNamedInPaper` = .rocrate_paper_tasks(paper_tasks),
     variableMeasured = if (length(vars$ids)) ref(vars$ids),
     about         = c(study$about, ref(vapply(pl$credit, `[[`, character(1), "@id")))))
   crate <- list(
@@ -1207,6 +1211,9 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
                                unassigned = unlist(lapply(found, `[[`, "unassigned"), recursive = FALSE) %||% list(),
                                downloads = downloads,
                                tasks = part("tasks") %||% list(),
+                               # (only when the tasks were looked for)
+                               paper_tasks = if (!is.null(part("tasks")) && .is_paper(paper))
+                                 tryCatch(.task_paper_tasks(paper), error = function(e) NULL),
                                failed = Filter(function(check)
                                  any(vapply(part(check) %||% list(), function(k) isTRUE(k$failed), logical(1))),
                                  c("repo_check", "data_check", "codebook_check")))
