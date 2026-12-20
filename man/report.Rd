@@ -7,9 +7,9 @@
 report(
   paper,
   modules = c("prereg_check", "funding_check", "coi_check", "power", "repo_check",
-    "code_check", "stat_check", "stat_p_exact", "stat_p_nonsig", "stat_effect_size",
-    "marginal", "ref_replication", "ref_retraction", "ref_pubpeer", "ref_summary",
-    "peer_review"),
+    "code_check", "data_check", "codebook_check", "scale_check", "stat_check",
+    "stat_p_exact", "stat_p_nonsig", "stat_effect_size", "marginal", "ref_replication",
+    "ref_retraction", "ref_pubpeer", "ref_summary", "peer_review"),
   output_file = file.path(tempdir(), paste0(paper$paper_id, "_report.", output_format)),
   output_format = c("html", "qmd"),
   report_type = c("full", "brief", "simple", "simple_brief", "checklist"),
@@ -63,6 +63,8 @@ args <- list(power = list(llm = TRUE))
 }\if{html}{\out{</div>}}
 
 A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
+
+When \code{codebook_check} comes before \code{scale_check} in \code{modules}, \code{codebook_check} is run with \code{extract_scales = TRUE} and \code{scale_report = FALSE}, so that the data files are read once and the scales are reported once, by \code{scale_check}. Give \code{codebook_check} a value for \code{extract_scales} in \code{args} to decide this yourself.
 }
 \examples{
 paper <- demopaper()

@@ -142,3 +142,18 @@
       "\n- **Share the experiment program and the analysis script.** The variables the program declares, and the columns the script groups by, tell metacheck which columns are the conditions.",
       sep = ""))
 }
+
+# The arguments of report_module_run() for a list of modules in which codebook_check
+# comes before scale_check: codebook_check finds the scales in its own run
+# (extract_scales) and leaves their report to scale_check, so that the data
+# files are read once. Without this, scale_check finds no scale results and
+# runs codebook_check a second time. A value the caller gave for
+# extract_scales is kept, and so are the other arguments.
+.scale_check_args <- function(modules, args = list()) {
+  at <- match(c("codebook_check", "scale_check"), modules)
+  if (anyNA(at) || at[1] > at[2]) return(args)
+  given <- args$codebook_check %||% list()
+  if (!is.null(given$extract_scales)) return(args)
+  args$codebook_check <- utils::modifyList(list(extract_scales = TRUE, scale_report = FALSE), given)
+  args
+}

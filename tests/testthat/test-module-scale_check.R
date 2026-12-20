@@ -215,3 +215,22 @@ test_that(".scale_check_result advises only for data without scales and without 
   expect_equal(found$traffic_light, "green")
   expect_false(any(grepl("Making scales and tasks findable", found$report, fixed = TRUE)))
 })
+
+test_that("report_module_run() has codebook_check find the scales that scale_check reports", {
+  both <- c("data_check", "codebook_check", "scale_check")
+  set <- .sc$.scale_check_args(both, list(data_check = list(local_only = TRUE)))
+  expect_equal(set$codebook_check, list(extract_scales = TRUE, scale_report = FALSE))
+  expect_equal(set$data_check, list(local_only = TRUE))
+  # the caller's other arguments are kept, and a value given for extract_scales decides
+  kept <- .sc$.scale_check_args(both, list(codebook_check = list(local_path = "x")))
+  expect_equal(kept$codebook_check, list(extract_scales = TRUE, scale_report = FALSE, local_path = "x"))
+  own <- list(codebook_check = list(extract_scales = FALSE))
+  expect_equal(.sc$.scale_check_args(both, own), own)
+  # nothing is set without both modules, or when scale_check comes first
+  expect_equal(.sc$.scale_check_args("codebook_check", list()), list())
+  expect_equal(.sc$.scale_check_args("scale_check", list()), list())
+  expect_equal(.sc$.scale_check_args(rev(both), list()), list())
+  # the default modules of report() hold the three, in this order
+  defaults <- eval(formals(report)$modules)
+  expect_equal(defaults[match("data_check", defaults) + 0:2], both)
+})

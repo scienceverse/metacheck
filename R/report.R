@@ -66,6 +66,8 @@
 #' ```
 #' A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
 #'
+#' When `codebook_check` comes before `scale_check` in `modules`, `codebook_check` is run with `extract_scales = TRUE` and `scale_report = FALSE`, so that the data files are read once and the scales are reported once, by `scale_check`. Give `codebook_check` a value for `extract_scales` in `args` to decide this yourself.
+#'
 #' @param paper a paper object or a paperlist object
 #' @param modules a vector of modules to run (names for built-in modules or paths for custom modules)
 #' @param output_file the name of the output file. Without it, the report is
@@ -109,6 +111,9 @@ report <- function(paper,
                      "power",
                      "repo_check",
                      "code_check",
+                     "data_check",
+                     "codebook_check",
+                     "scale_check",
                      "stat_check",
                      "stat_p_exact",
                      "stat_p_nonsig",
@@ -490,6 +495,8 @@ report_repository <- function(path,
 report_module_run <- function(paper, modules, args = list()) {
   .sess_owned <- .session_enter()
   on.exit(.session_exit(.sess_owned), add = TRUE)
+  # codebook_check finds the scales that scale_check reports
+  args <- .scale_check_args(modules, args)
   # set up progress bar
   pb <- pb(
     length(modules),
