@@ -1773,9 +1773,11 @@
 # only when the paper has the full name.
 .task_name_coined <- c("stroop", "simon", "oddball", "cyberball", "fitts")
 # Names of the dictionary that are a measure, not a task.
-.task_name_not_tasks <- c("reaction time")
+.task_name_not_tasks <- c("reaction time", "video games")
 # Other spellings in file names, by the dictionary's name.
-.task_name_aliases <- c("(?<![a-z])flanker" = "Eriksen flanker task", "(?<![a-z0-9])[0-9][^a-z0-9]?back(?![a-z])" = "n-back task")
+.task_name_aliases <- c("(?<![a-z])flanker" = "Eriksen flanker task", "(?<![a-z0-9])[0-9][^a-z0-9]?back(?![a-z])" = "n-back task",
+                        "nback(?![a-z])|(?<![a-z])n[^a-z0-9]back(?![a-z])" = "n-back task",
+                        "(?<![a-z])posner" = "Posner cueing task", "(?<![a-z])corsi" = "Corsi Blocks")
 .task_name_index <- local({
   cached <- NULL
   function(dict = .task_dictionary()) {
@@ -1882,13 +1884,22 @@
 # (.task_standard_name(), else .task_name_from_columns()): `standard_name`,
 # `standard_name_url` (the task's page in the Cognitive Atlas, when it has
 # one) and `standard_name_confidence`, for the tasks that have one. `paper`
-# is the paper the files belong to, if known.
+# is the paper the files belong to, if known. A task that is still without a
+# name gets the one task the paper names (.task_paper_main()) as
+# `name_in_paper`, and as its standard name, with the confidence "low", when
+# that is a name of the dictionary: the files do not say that this task is
+# that one, only the paper says that the study is about it. Not when another
+# task of the study has that name: the unnamed one is then most likely
+# another task. Before that, a task whose files are named after one of the
+# tasks of the paper gets that one (.task_paper_match()), with the
+# confidence "medium": this is how the tasks of a study with several are
+# told apart.
 .task_standard_names <- function(tasks, paper = NULL) {
   if (!length(tasks)) return(tasks)
   sentences <- if (.is_paper(paper) && !is.null(paper$text) && nrow(paper$text) > 0)
     as.character(paper$text$text) else character(0)
   text <- paste(sentences, collapse = " \n ")
-  lapply(tasks, function(t) {
+  tasks <- lapply(tasks, function(t) {
     found <- tryCatch(.task_standard_name(t[["name"]], t[["files"]], text), error = function(e) NULL)
     if (is.null(found)) found <- tryCatch(.task_name_from_columns(t, sentences), error = function(e) NULL)
     if (is.null(found)) return(t)
@@ -1897,5 +1908,36 @@
     if (isTRUE(nzchar(found$url))) t$standard_name_url <- found$url
     t$standard_name_confidence <- found$confidence
     t
+  })
+  named <- vapply(tasks, function(t) !is.null(t[["standard_name"]]), logical(1))
+  if (all(named) || !length(sentences)) return(tasks)
+  dict <- .task_dictionary()
+  paper_tasks <- tryCatch(.task_paper_tasks(paper, dict), error = function(e) NULL)
+  # the name of the paper that `t` gets, with the confidence of a name of the
+  # dictionary
+  with_name <- function(t, row, confidence) {
+    t$name_in_paper <- row$name
+    if (isTRUE(row$listed)) {
+      t$standard_name <- row$name
+      if (isTRUE(nzchar(dict$url[row$i]))) t$standard_name_url <- dict$url[row$i]
+      t$standard_name_confidence <- confidence
+    }
+    t
+  }
+  # first the task of the paper that the files of a task are named after
+  # (.task_paper_match()): the files and the paper agree, so "medium"
+  tasks <- lapply(tasks, function(t) {
+    if (!is.null(t[["standard_name"]])) return(t)
+    at <- tryCatch(.task_paper_match(t[["name"]], t[["files"]], paper_tasks), error = function(e) NA_integer_)
+    if (is.na(at)) t else with_name(t, paper_tasks[at, ], "medium")
+  })
+  # then the one task the paper names, for the tasks still without a name
+  main <- tryCatch(.task_paper_main(paper_tasks), error = function(e) NULL)
+  if (is.null(main)) return(tasks)
+  have <- unlist(lapply(tasks, function(t) c(t[["standard_name"]], t[["name_in_paper"]])))
+  if (main$name %in% have) return(tasks)
+  lapply(tasks, function(t) {
+    if (!is.null(t[["standard_name"]]) || !is.null(t[["name_in_paper"]])) return(t)
+    with_name(t, main, "low")
   })
 }
