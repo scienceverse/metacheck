@@ -62,7 +62,7 @@ asking: set \code{options(metacheck.snapshot.dir = dir)} to a folder with
 
 Otherwise studies are looked up in the online snapshot of
 \href{https://github.com/scienceverse/snapshots}{scienceverse/snapshots},
-updated monthly, when the arrow package is installed: first its copy at the
+updated weekly, when the arrow package is installed: first its copy at the
 European Open Science Cloud (EOSC), and, when that cannot be reached, the
 same files on GitHub. The study's number
 leads to one file of about 1 MB with some 1,000 studies, read once per

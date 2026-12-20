@@ -236,6 +236,59 @@ test_that("the online snapshot is read before asking ClinicalTrials.gov", {
   expect_true(is.na(r$sponsor))
 })
 
+test_that("a study that changed after the registry's files were written is read from the file of changes", {
+  skip_if_not_installed("arrow")
+  dir <- ctgov_online_snapshot(withr::local_tempdir())
+  day <- file.path(dir, "registries", "ctgov", "changes", "2026-12-27")
+  dir.create(day, recursive = TRUE)
+  arrow::write_parquet(data.frame(id = c("NCT07000001", "NCT99999903"),
+                                  title = c("A new trial", "Another online trial, changed"),
+                                  registry = "ctgov", snapshot_date = "2026-12-27"),
+                       file.path(day, "NCT0.parquet"))
+  arrow::write_parquet(data.frame(id = c("NCT07000001", "NCT99999903"),
+                                  path = "registries/ctgov/changes/2026-12-27/NCT0.parquet"),
+                       file.path(dir, "registries", "ctgov", "changes", "index.parquet"))
+  m <- jsonlite::read_json(file.path(dir, "registries", "manifest.json"))
+  m$registries$ctgov$changes <- list(
+    records = 2, index = list(path = "registries/ctgov/changes/index.parquet"),
+    days = list(list(date = "2026-12-27", prefix_length = 4,
+                     files = list(list(path = "registries/ctgov/changes/2026-12-27/NCT0.parquet")))))
+  jsonlite::write_json(m, file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  withr::local_options(metacheck.snapshot.dir = NULL, metacheck.snapshot.url = dir)
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+
+  asked <- character(0)
+  read <- character(0)
+  file <- metacheck:::.prereg_snapshot_file
+  local_mocked_bindings(
+    .ctgov_fetch = function(ids) { asked <<- c(asked, ids); list() },
+    .prereg_snapshot_file = function(base, rel, ...) { read <<- c(read, rel); file(base, rel, ...) },
+    .package = "metacheck")
+  r <- ctgov_info(c("NCT99999901", "NCT99999903", "NCT07000001"))
+  expect_equal(r$title, c("An online trial", "Another online trial, changed", "A new trial"))
+  expect_length(asked, 0)
+  expect_setequal(read, c("registries/manifest.json", "registries/ctgov/changes/index.parquet",
+                          "registries/ctgov/changes/2026-12-27/NCT0.parquet",
+                          "registries/ctgov/NCT9999.parquet"))
+
+  # a file of changes that cannot be read: the record in the registry's file
+  unlink(file.path(day, "NCT0.parquet"))
+  metacheck:::.prereg_session_clear()
+  r <- ctgov_info(c("NCT99999903", "NCT07000001"))
+  expect_equal(r$title[1], "Another online trial")
+  expect_equal(asked, "NCT07000001")
+
+  # without changes in the manifest the registry's files alone are read
+  m$registries$ctgov$changes <- NULL
+  jsonlite::write_json(m, file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  metacheck:::.prereg_session_clear()
+  read <- character(0)
+  r <- ctgov_info("NCT99999903")
+  expect_equal(r$title, "Another online trial")
+  expect_equal(read, c("registries/manifest.json", "registries/ctgov/NCT9999.parquet"))
+})
+
 test_that("without the online snapshot, ClinicalTrials.gov is asked", {
   skip_if_not_installed("arrow")
   metacheck:::.prereg_session_clear()

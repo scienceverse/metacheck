@@ -279,7 +279,9 @@
 # records of a registry are in Parquet files of about
 # 2,000 records named by the start of their number (registries/manifest.json
 # says how many characters, and which files there are), so a number is found
-# by reading one file of about 1 MB, not the whole registry. The manifest and
+# by reading one file of about 1 MB, not the whole registry (or the file of
+# changes that holds it, for a record that changed after the registry's files
+# were written: see .prereg_snapshot_changes()). The manifest and
 # each file are read once per session, and not at all when no number is asked
 # for; when the snapshot cannot be reached, or arrow is not installed, nothing
 # is found in it and the registry is asked. Gives the records found, named by
@@ -297,19 +299,44 @@
   have <- vapply(entry$files, \(f) f$path %||% NA_character_, character(1))
   rel <- sprintf("registries/%s/%s.parquet", registry,
                  gsub("[^A-Za-z0-9-]", "_", substr(keys, 1, entry$prefix_length)))
+  # a record that changed after the registry's files were written is in a
+  # file of changes (see .prereg_snapshot_changes()); when that file cannot
+  # be read, the record in the registry's file is used
+  changed <- .prereg_snapshot_changes(entry, key)
+  now <- unname(changed[keys])
   out <- list()
-  for (r in unique(rel[rel %in% have])) {
+  take <- function(r, ks) {
     tab <- .prereg_snapshot_part(r, key, file_columns)
-    if (is.null(tab)) next
-    for (k in keys[rel == r]) {
+    if (is.null(tab)) return()
+    for (k in ks) {
       i <- match(k, tab$key)
       if (is.na(i)) next
       rec <- tab[i, intersect(columns, names(tab)), drop = FALSE]
       for (col in setdiff(columns, names(rec))) rec[[col]] <- NA
-      out[[k]] <- rec[, columns, drop = FALSE]
+      out[[k]] <<- rec[, columns, drop = FALSE]
     }
   }
+  for (r in unique(now[!is.na(now)])) take(r, keys[now %in% r])
+  for (r in unique(rel[rel %in% have])) {
+    ks <- setdiff(keys[rel == r], names(out))
+    if (length(ks)) take(r, ks)
+  }
   out
+}
+
+# The files of changes of a registry's online snapshot: a registry that is
+# updated between full downloads by adding files (ClinicalTrials.gov) has in
+# its manifest entry `changes`, whose index (registries/<registry>/changes/
+# index.parquet, read once per session) gives, for each record that changed
+# after the registry's files were written, the file that holds it now. Gives
+# those files' paths named by the key of the record's id; empty when there
+# are none or the index cannot be read.
+.prereg_snapshot_changes <- function(entry, key) {
+  rel <- entry$changes$index$path
+  if (is.null(rel) || identical(entry$changes$records, 0L) || identical(entry$changes$records, 0)) return(character(0))
+  tab <- .prereg_snapshot_part(rel, key)
+  if (is.null(tab) || !all(c("key", "path") %in% names(tab))) return(character(0))
+  stats::setNames(tab$path, tab$key)
 }
 
 # The manifest of the online snapshots (a list), read once per session from
