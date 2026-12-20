@@ -17,7 +17,9 @@ A data frame with \code{paper_id}, \code{href}, \code{repo_type}, \code{deposit_
 Returns datasets and software that name the exact paper DOI with
 \code{IsCitedBy}, \code{IsReferencedBy} or \code{IsSupplementTo}. A supplement naming
 several journal articles is ambiguous and that relation is ignored.
-These links are candidates. The repository check determines ownership.
+For versions of one Zenodo deposit, keeps the most recently registered
+matching version. The repository check gives a link in the paper
+precedence over all versions found this way and determines ownership.
 Only supported repositories and re3data entries are returned. The search
 warns on a failed page or a result beyond 10,000 records and keeps the
 results already read.

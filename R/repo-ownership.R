@@ -197,13 +197,14 @@
   refs <- sec$section_type %in% "references"
   fam <- .own_paper_facts(paper)$family
   b <- paper$bib; x <- .own_citations(paper)
+  if (NROW(resolved)) mentions <- .datacite_mentions(tx$text)
   for (i in seq_len(n)) {
     # A DOI in the text may resolve to a different address. Keep the
     # mapping local to the paper, including links on words such as "here".
     j <- match(urls[i], resolved$href)
     if (!is.na(j)) {
-      hit <- which(!refs & (tx$text_id == resolved$text_id[j] |
-                             grepl(resolved$doi[j], squeezed, fixed = TRUE)))
+      rows <- mentions$row[mentions$doi == resolved$doi[j]]
+      hit <- which(!refs & (tx$text_id == resolved$text_id[j] | seq_along(refs) %in% rows))
     } else {
       hit <- which(!is.na(tx$text) & grepl(.own_needle(urls[[i]]), squeezed, fixed = TRUE) & !refs)
     }
@@ -999,15 +1000,31 @@
   #    or 80% of its title's words), relates to its DOI, or the reference's
   #    title begins "Data for", "Code for"...
   rel <- chr(x$dep_related)
-  # Dryad lists papers that reused the data as article alongside the
-  # primary_article (e.g. 10.5061/dryad.7sqv9s4sh). For a reverse lookup
-  # only the primary article identifies the paper the deposit belongs to.
-  for (i in which(x$source == "datacite" & x$repo_type == "dryad")) {
-    primary <- .own_rel_dois(rel[i], "primary_article")
-    rel[i] <- if (length(primary)) paste("primary_article", primary[1], sep = ":") else NA_character_
+  # Reverse discovery has no in-paper link. Dryad lists papers that reused
+  # the data as article alongside the primary_article. Other repositories
+  # also list citing papers. Only a primary or supplement link identifies
+  # the paper, and takes precedence over a mention in the record.
+  preprint_rx <- paste0("^10\\.(", .own_preprint_prefixes, "|17605/osf\\.io)/")
+  reverse <- x$source %in% "datacite"
+  if (any(reverse)) {
+    target <- tolower(doi_clean(pdoi))
+    primary <- vector("list", n)
+    primary[reverse] <- lapply(rel[reverse], function(r) {
+      d <- .own_rel_dois(r, "primary_article|IsSupplementTo")
+      # A link to the preprint alongside the article need not name a
+      # second study. Retain the queried DOI if it is itself a preprint.
+      d[d %in% target | !grepl(preprint_rx, d, perl = TRUE)]
+    })
   }
   names_paper <- vapply(seq_len(n), \(i) {
     dc <- paste(x$dep_title[[i]], x$dep_description[[i]])
+    if (reverse[i]) {
+      d <- primary[[i]]
+      if (length(d)) return(length(d) == 1L && target %in% d)
+      # A README can cite a paper or say "accompanies the paper" even
+      # when the deposit belongs to an entirely different study.
+      return(.own_title_in(pf$title, x$dep_title[[i]]))
+    }
     .own_title_in(pf$title, rd[[i]]) || .own_doi_in(pdoi, rd[[i]]) ||
       .own_title_in(pf$title, dc) || .own_doi_in(pdoi, dc) ||
       (!is.na(pdoi) && !is.na(rel[[i]]) &&
@@ -1015,8 +1032,6 @@
          # ("IsDocumentedBy", "IsCitedBy": 376 for MIDUS), so there only a
          # supplement counts (#660)
          (if (x$repo_type[[i]] %in% "icpsr") pdoi %in% .own_rel_dois(rel[[i]], "IsSupplementTo")
-          else if (x$source[[i]] %in% "datacite")
-            pdoi %in% .own_rel_dois(rel[[i]], "primary_article|IsSupplementTo")
           else grepl(pdoi, tolower(rel[[i]]), fixed = TRUE)))
   }, logical(1)) |
     grepl("^\\s*(data|code|scripts?|supplementary (data|code|materials?|information)|replication (data|code|materials|package)|materials?|data and code|code and data)\\b.{0,20}\\b(for|from|of)\\b",
@@ -1041,7 +1056,7 @@
       (!is.na(yr) && grepl(paste0("\\b", fa, "\\s+et\\s+al\\.?,?\\s*\\(?(", yr, ")"), r, perl = TRUE)) ||
       accompanies
   }, logical(1))
-  names_paper <- names_paper | named_after
+  names_paper <- names_paper | (!reverse & named_after)
 
   # authorship: a family name of the paper's authors among the reference's
   # authors, the deposit's creators (20 at most: community software lists
@@ -1132,17 +1147,16 @@
 
   # names another paper: "is supplement to" (or Dryad's primary article,
   # Figshare's article) a different article's DOI, preprint servers left out
-  preprint_rx <- paste0("^10\\.(", .own_preprint_prefixes, "|17605/osf\\.io)/")
   supp <- "IsSupplementTo|IsReferencedBy|IsCitedBy|IsDocumentedBy|IsDescribedBy|primary_article|article|IsSupplementedBy"
   other_paper <- vapply(seq_len(n), \(i) {
+    if (reverse[i]) return(length(primary[[i]]) > 0L && !target %in% primary[[i]])
     d <- .own_rel_dois(rel[[i]], supp)
     d <- d[!grepl(preprint_rx, d, perl = TRUE) & !grepl("^10\\.5281/|^10\\.6084/|^10\\.5061/", d)]
     length(d) > 0 && !is.na(pdoi) && !(pdoi %in% d)
   }, logical(1))
   this_paper <- vapply(seq_len(n), \(i) {
     if (is.na(pdoi)) return(FALSE)
-    types <- if (x$source[[i]] %in% "datacite") "primary_article" else "primary_article|article"
-    d <- c(.own_rel_dois(rel[[i]], types),
+    d <- c(.own_rel_dois(rel[[i]], "primary_article|article"),
            unlist(strsplit(ifelse(is.na(x$cff_dois[[i]]), "", chr(x$cff_dois[[i]])), " ")))
     # "accompanies the paper" in a GitHub or OSF description; a data
     # repository's description says it of the paper it belongs to, which
@@ -1152,7 +1166,7 @@
     pdoi %in% d || grepl("\\b(accompan(y|ies|ying)|for|underlying|to reproduce)\\s+(the|this|our)\\s+(paper|manuscript|article|publication|study)\\b",
                          txt, perl = TRUE)
   }, logical(1))
-  names_paper <- names_paper | this_paper
+  names_paper <- names_paper | (!reverse & this_paper)
   # A software paper's own repository: its name is a word of the paper's title
   # ("ViXeN: An open-source package ..." for vixen-project/vixen, "rKIN: ..."
   # for salbeke/rKIN, "The OpenFeeder: ..." for OpenFeeder/mechanics). Such
@@ -1260,8 +1274,7 @@
     list(org_only & reuse_wording, o, "the sentence says it is taken from elsewhere, and only the institute is shared"),
     # The main-text default assumes the paper supplied the link. A
     # DataCite search has no such evidence.
-    list(x$source == "datacite" & author & recent, "own_this", "a deposit by the authors from about the paper's time"),
-    list(x$source == "datacite", "unconfirmed", "the available record does not establish ownership"),
+    list(reverse, "unconfirmed", "the available record does not establish ownership"),
     list(rep(TRUE, n), "own_this", "a link in the main text, not shown to be anyone else's"))
   label <- rep(NA_character_, n); reason <- rep(NA_character_, n)
   for (st in steps) {

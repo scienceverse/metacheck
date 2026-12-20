@@ -2802,6 +2802,17 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # counted as the paper's own (.repo_ownership(), "the deposit names this
   # paper"), before any other rule
   not_checked <- own_text[paste(own_text$paper_id, own_text$repo_url, sep = "\x01") %in% not_this_key, , drop = FALSE]
+  # Separate reverse-only candidates before collapsing repeated links.
+  # A different paper in the batch can also have cited this repository.
+  reverse_aside <- ownership$source %in% "datacite" & !ownership$ownership %in% "own_this"
+  summary_reverse <- NULL
+  if (any(reverse_aside)) {
+    keys <- paste(ownership$paper_id, ownership$repo_url)[reverse_aside]
+    not_checked <- not_checked[!paste(not_checked$paper_id, not_checked$repo_url) %in% keys, , drop = FALSE]
+    summary_reverse <- paste("We set aside the following DataCite results because we could not",
+                             "confirm them as the authors' deposits for this paper.",
+                             paste(unique(ownership$repo_url[reverse_aside]), collapse = ", "))
+  }
   not_checked <- not_checked[!duplicated(not_checked$repo_url), , drop = FALSE]
   # preregistrations and protocols are named apart: the advice to name the
   # paper in the deposit does not apply to them (#747)
@@ -2823,17 +2834,6 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       scroll_table(data.frame(Link = link(prereg_links$repo_url),
                               Why = prereg_links$ownership_reason,
                               check.names = FALSE), maxrows = 10))
-  }
-  # Reverse-only candidates have no link in the manuscript. Their decision
-  # and reason appear under Whose Deposits, not as links given by the paper.
-  reverse_aside <- ownership$source %in% "datacite" & !ownership$ownership %in% "own_this"
-  summary_reverse <- NULL
-  if (any(reverse_aside)) {
-    keys <- paste(ownership$paper_id, ownership$repo_url)[reverse_aside]
-    not_checked <- not_checked[!paste(not_checked$paper_id, not_checked$repo_url) %in% keys, , drop = FALSE]
-    summary_reverse <- paste("We set aside the following DataCite results because we could not",
-                             "confirm them as the authors' deposits for this paper.",
-                             paste(ownership$repo_url[reverse_aside], collapse = ", "))
   }
   whose_of <- c(own_earlier_data = "the authors' earlier data", own_earlier_code = "the authors' earlier code",
                 others_data = "others' data", others_code = "others' code")

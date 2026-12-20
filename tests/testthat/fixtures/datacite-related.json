@@ -173,5 +173,109 @@
         ]
       }
     }
+  ],
+  "zenodo": [
+    {
+      "id": "10.5281/zenodo.24602463",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24602463",
+        "created": "2026-11-27T19:36:24Z",
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "Preprint",
+            "relatedIdentifier": "10.5281/zenodo.24623275",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "HasVersion",
+            "relatedIdentifier": "10.5281/zenodo.24602464",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "HasVersion",
+            "relatedIdentifier": "10.5281/zenodo.24817536",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "HasVersion",
+            "relatedIdentifier": "10.5281/zenodo.24706058",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.5281/zenodo.24817536",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24817536",
+        "created": "2026-12-04T07:17:55Z",
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "Preprint",
+            "relatedIdentifier": "10.5281/zenodo.24623275",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "IsVersionOf",
+            "relatedIdentifier": "10.5281/zenodo.24602463",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.5281/zenodo.24706058",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24706058",
+        "created": "2026-12-01T04:16:58Z",
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "Preprint",
+            "relatedIdentifier": "10.5281/zenodo.24623275",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "IsVersionOf",
+            "relatedIdentifier": "10.5281/zenodo.24602463",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    },
+    {
+      "id": "10.5281/zenodo.24602464",
+      "attributes": {
+        "types": {
+          "resourceTypeGeneral": "Software"
+        },
+        "url": "https://zenodo.org/doi/10.5281/zenodo.24602464",
+        "created": "2026-11-27T19:36:24Z",
+        "relatedIdentifiers": [
+          {
+            "relationType": "IsSupplementTo",
+            "resourceTypeGeneral": "Preprint",
+            "relatedIdentifier": "10.5281/zenodo.24623275",
+            "relatedIdentifierType": "DOI"
+          },
+          {
+            "relationType": "IsVersionOf",
+            "relatedIdentifier": "10.5281/zenodo.24602463",
+            "relatedIdentifierType": "DOI"
+          }
+        ]
+      }
+    }
   ]
 }
