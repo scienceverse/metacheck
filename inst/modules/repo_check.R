@@ -143,7 +143,9 @@
 #'   restart re-listing repositories nothing new needs fetching for, rather
 #'   than on the actual (usually much smaller) download workload.
 #' @param model the LLM model name (see `llm_model_list()`), used only when
-#'   `llm_use(TRUE)` for study grouping the deterministic passes cannot place
+#'   `llm_use(TRUE)` for study grouping the deterministic passes cannot place;
+#'   unused for now: this language model step is blocked, as it does not add
+#'   enough to run it currently (#893), and the rules place every file
 #' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
 #' @param skip_on_api_limit if TRUE, a confirmed exhausted rate-limit bucket
 #'   hit while peeking a zip's contents (`peek_zips = TRUE`) skips that
@@ -179,6 +181,17 @@
 #'   the smallest files up to `max_download_size` are downloaded, none over
 #'   `max_file_size`; without a key a box larger than `max_download_size` is
 #'   not downloaded. See [rbox_file_download()].
+#' @param check_ownership if TRUE (default), filter out linked deposits that
+#'   ownership rules classify as other people's work (`others_*`), the authors'
+#'   earlier work (`own_earlier_*`), or preregistrations/protocols without data
+#'   or code (moving their files to `table_not_checked`). Set FALSE when
+#'   checking a standalone repository URL without a paper (as the repository
+#'   apps and external data-package modules do) so every text-linked deposit is
+#'   kept as `own_this`. Downstream modules (`data_check`, `code_check`,
+#'   `reproducibility_check`) re-run `repo_check` with its defaults if called
+#'   without prior `repo_check` output, so pass the `repo_check` result to them
+#'   when using `check_ownership = FALSE`.
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
 repo_check <- function(paper, local_path = NULL, local_only = FALSE,
@@ -190,7 +203,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                        skip_on_api_limit = FALSE,
                        references = TRUE,
                        max_file_size = 100,
-                       max_download_size = 500) {
+                       max_download_size = 500,
+                       check_ownership = TRUE,
+                       llm = llm_use()) {
+  if (!is.logical(check_ownership) || length(check_ownership) != 1L || is.na(check_ownership)) {
+    stop("`check_ownership` must be TRUE or FALSE.", call. = FALSE)
+  }
   # get repository links ----
   # paper <- demopaper()
   pb <- pb(NA, "(:spin) :what")
@@ -2143,6 +2161,14 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         # The archive's own size, so the later member fetch can skip the HEAD
         # request zip_peek() would otherwise make in a new session.
         rows$archive_size   <- as.numeric(all_files$file_size[i] %||% NA_real_)
+        # Preserve the archive's original relative path in the repository
+        # (including parent folders like "data/bundle.zip"), matching
+        # data_check's .archive_rows() schema.
+        rows$archive_file_path <- if (!is.na(all_files$file_path[i]) && nzchar(all_files$file_path[i])) {
+          all_files$file_path[i]
+        } else {
+          all_files$file_name[i]
+        }
         # The member has no copy of its own on disk yet (the inherited
         # file_location is the archive's), so the download step fetches it.
         rows$file_location  <- NA_character_
@@ -2256,6 +2282,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # set aside below like a deposit that is not this paper's, unless data or
   # code were reached through it
   ownership <- .own_preregistrations(ownership, all_files, reg_url_to_parent)
+  if (isFALSE(check_ownership)) {
+    ownership <- .own_keep_all(ownership)
+  }
   # the links that were checked: those in the text, and the authors' own
   # deposits cited in the reference list (see above)
   checked_ref <- ownership$source %in% "reference" &
@@ -2380,6 +2409,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   is_root_readme[is.na(is_root_readme)] <- FALSE
 
   all_files$group <- rep(NA_character_, nrow(all_files))
+  all_files$group_by_repo <- rep(FALSE, nrow(all_files))
   roster_check <- NULL
   group_no_evidence <- FALSE
   if (nrow(all_files) > 0 && any(!is_root_readme)) {
@@ -2387,6 +2417,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                           model = model, params = params, paper = paper)
     if (!is.null(grp)) {
       all_files$group[!is_root_readme] <- grp$group
+      all_files$group_by_repo[!is_root_readme] <- grp$by_repo
       roster_check <- attr(grp, "roster_check")
       group_no_evidence <- isTRUE(attr(grp, "no_evidence"))
     }
@@ -2507,16 +2538,29 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       Deposit = sprintf("<a href='%s' target='_blank'>%s</a>", icpsr_own$repo_url, doi),
       Title = substr(col("title"), 1, 120), Published = col("publication_date"), check.names = FALSE)
     n_i <- nrow(icpsr_own)
+    icpsr_lead <- if (isFALSE(check_ownership)) {
+      sprintf("This check includes %s at ICPSR (openICPSR, which holds the AEA Data and Code Repository).",
+              plural(n_i, "a replication package", sprintf("%d replication packages", n_i)))
+    } else {
+      sprintf("The paper's replication %s at ICPSR (openICPSR, which holds the AEA Data and Code Repository).",
+              plural(n_i, "package is", "packages are"))
+    }
     report_icpsr <- c(
       "#### Replication packages at ICPSR",
-      paste(sprintf("The paper's replication %s at ICPSR (openICPSR, which holds the AEA Data and Code Repository).",
-                    plural(n_i, "package is", "packages are")),
+      paste(icpsr_lead,
             sprintf("We list %s, but cannot check %s files: ICPSR's site does not allow automatic downloads.",
                     plural(n_i, "it", "them"), plural(n_i, "its", "their"))),
       scroll_table(icpsr_tbl, maxrows = 10))
-    summary_icpsr <- sprintf("The paper's replication %s at ICPSR (%s); we list %s but cannot check %s files.",
-                             plural(n_i, "package is", "packages are"), paste(doi, collapse = ", "),
-                             plural(n_i, "it", "them"), plural(n_i, "its", "their"))
+    summary_icpsr <- if (isFALSE(check_ownership)) {
+      sprintf("This check includes %s at ICPSR (%s); we list %s but cannot check %s files.",
+              plural(n_i, "a replication package", sprintf("%d replication packages", n_i)),
+              paste(doi, collapse = ", "),
+              plural(n_i, "it", "them"), plural(n_i, "its", "their"))
+    } else {
+      sprintf("The paper's replication %s at ICPSR (%s); we list %s but cannot check %s files.",
+              plural(n_i, "package is", "packages are"), paste(doi, collapse = ", "),
+              plural(n_i, "it", "them"), plural(n_i, "its", "their"))
+    }
   }
   # The other repositories registered at re3data.org (archive-registry.R,
   # #755, #660): a link to one, or its name in a sentence, is a deposit in a
@@ -2545,17 +2589,35 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       Found = ifelse(named, "named in the text", "linked"),
       Access = ifelse(controlled, "controlled access", "open"), check.names = FALSE)
     n_r <- nrow(registry_own)
+    reg_lead <- if (isFALSE(check_ownership)) {
+      sprintf("This check includes %s registered at re3data.org that metacheck does not read.",
+              plural(n_r, "a repository", "repositories"))
+    } else {
+      sprintf("The paper %s registered at re3data.org that metacheck does not read.",
+              plural(n_r, "links to or names a repository", "links to or names repositories"))
+    }
     report_registry <- c(
       "#### Repositories we recognise but cannot read",
-      paste(sprintf("The paper %s registered at re3data.org that metacheck does not read.",
-                    plural(n_r, "links to or names a repository", "links to or names repositories")),
+      paste(reg_lead,
             sprintf("We list %s, but cannot check %s files or whose deposit %s.",
                     plural(n_r, "it", "them"), plural(n_r, "its", "their"), plural(n_r, "it is", "each is")),
-            if (any(controlled)) "Data under controlled access cannot be opened; the paper should say how readers apply for them."),
+            if (any(controlled)) {
+              if (isFALSE(check_ownership)) {
+                "Data under controlled access cannot be opened; documentation should say how readers apply for them."
+              } else {
+                "Data under controlled access cannot be opened; the paper should say how readers apply for them."
+              }
+            }),
       scroll_table(registry_tbl, maxrows = 10))
-    summary_registry <- sprintf("The paper %s registered at re3data.org (%s), which we list but cannot read.",
-                                plural(n_r, "links to or names a repository", "links to or names repositories"),
-                                paste(unique(reg_name), collapse = ", "))
+    summary_registry <- if (isFALSE(check_ownership)) {
+      sprintf("This check includes %s registered at re3data.org (%s), which we list but cannot read.",
+              plural(n_r, "a repository", "repositories"),
+              paste(unique(reg_name), collapse = ", "))
+    } else {
+      sprintf("The paper %s registered at re3data.org (%s), which we list but cannot read.",
+              plural(n_r, "links to or names a repository", "links to or names repositories"),
+              paste(unique(reg_name), collapse = ", "))
+    }
   }
   report_cran <- NULL
   summary_cran <- NULL
@@ -2568,14 +2630,25 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       Title = substr(col("title"), 1, 120),
       Version = col("version"), Published = col("publication_date"), check.names = FALSE)
     n_c <- nrow(cran_own)
+    cran_lead <- if (isFALSE(check_ownership)) {
+      sprintf("This check includes %s on CRAN.", plural(n_c, "an R package", sprintf("%d R packages", n_c)))
+    } else {
+      sprintf("The paper's own R %s on CRAN.", plural(n_c, "package is", "packages are"))
+    }
     report_cran <- c(
       "#### R packages on CRAN",
-      paste(sprintf("The paper's own R %s on CRAN.", plural(n_c, "package is", "packages are")),
-            sprintf("We list %s, but do not download or check %s: CRAN checks its packages, and a package is not the paper's analysis.",
-                    plural(n_c, "it", "them"), plural(n_c, "it", "them"))),
+      paste(cran_lead,
+            sprintf("We list %s, but do not download or check %s: CRAN checks its packages, and a package is not %s.",
+                    plural(n_c, "it", "them"), plural(n_c, "it", "them"),
+                    if (isFALSE(check_ownership)) "an analysis repository" else "the paper's analysis")),
       scroll_table(cran_tbl, maxrows = 10))
-    summary_cran <- sprintf("The paper's own R %s on CRAN (%s), which we list but do not check.",
-                            plural(n_c, "package is", "packages are"), paste(pk, collapse = ", "))
+    summary_cran <- if (isFALSE(check_ownership)) {
+      sprintf("This check includes %s on CRAN (%s), which we list but do not check.",
+              plural(n_c, "an R package", sprintf("%d R packages", n_c)), paste(pk, collapse = ", "))
+    } else {
+      sprintf("The paper's own R %s on CRAN (%s), which we list but do not check.",
+              plural(n_c, "package is", "packages are"), paste(pk, collapse = ", "))
+    }
   }
   report_archives <- NULL
   summary_archives <- NULL
@@ -2601,18 +2674,31 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       Title = if (is.data.frame(info_k)) substr(info_k$title[k], 1, 120) else NA_character_,
       Holds = held, check.names = FALSE)
     n_a <- nrow(arch_own)
+    arch_lead <- if (isFALSE(check_ownership)) {
+      sprintf("This check includes %s in %s for sequence and expression data.",
+              plural(n_a, "a data set", sprintf("%d data sets", n_a)), plural(n_a, "an archive", "archives"))
+    } else {
+      sprintf("The paper deposited %s in %s for sequence and expression data.",
+              plural(n_a, "a data set", sprintf("%d data sets", n_a)), plural(n_a, "an archive", "archives"))
+    }
     report_archives <- c(
       "#### Sequence and expression archives",
-      paste(sprintf("The paper deposited %s in %s for sequence and expression data.",
-                    plural(n_a, "a data set", sprintf("%d data sets", n_a)), plural(n_a, "an archive", "archives")),
+      paste(arch_lead,
             "We list them, but do not download them or check them as data and code: these archives keep",
             "raw data, such as sequencing reads, in their own formats."),
       scroll_table(arch_tbl, maxrows = 10))
     arch_out <- data.frame(paper_id = arch_own$paper_id, accession = acc, archive = archive_name,
                            repo_url = arch_own$repo_url)
-    summary_archives <- sprintf("The paper deposited %s in archives for sequence and expression data (%s), which we list but do not check.",
-                                plural(n_a, "a data set", sprintf("%d data sets", n_a)),
-                                paste(sprintf("%s: %s", archive_name, acc), collapse = "; "))
+    attr(arch_out, "standalone") <- isFALSE(check_ownership)
+    summary_archives <- if (isFALSE(check_ownership)) {
+      sprintf("This check includes %s in archives for sequence and expression data (%s), which we list but do not check.",
+              plural(n_a, "a data set", sprintf("%d data sets", n_a)),
+              paste(sprintf("%s: %s", archive_name, acc), collapse = "; "))
+    } else {
+      sprintf("The paper deposited %s in archives for sequence and expression data (%s), which we list but do not check.",
+              plural(n_a, "a data set", sprintf("%d data sets", n_a)),
+              paste(sprintf("%s: %s", archive_name, acc), collapse = "; "))
+    }
   }
 
   repos <- dplyr::full_join(repos, all_files, by = c("paper_id", "repo_url"), relationship = "many-to-many") |>
@@ -2731,11 +2817,19 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   view_only <- rbind(osf_view_only, rb_view_only)
   view_only_projects <- unique(view_only$project)
   if (length(view_only_projects)) {
+    osf_fmt <- if (isFALSE(check_ownership)) {
+      "The OSF project %s is private. Metacheck examined the files through the view_only link. Make the OSF project public when you are ready to share it openly."
+    } else {
+      "The OSF project %s is private. Metacheck examined the files through the view_only link. As the preprint is public, and the OSF Files are accessible to anyone, consider making the OSF project public."
+    }
+    rb_fmt <- if (isFALSE(check_ownership)) {
+      "The ResearchBox box %s is private. Metacheck examined the files through the peer-review link. Make the box public when you are ready to share it openly."
+    } else {
+      "The ResearchBox box %s is private. Metacheck examined the files through the peer-review link. As the preprint is public, consider making the box public."
+    }
     summary_view_only <- paste(c(
-      sprintf("The OSF project %s is private. Metacheck examined the files through the view_only link. As the preprint is public, and the OSF Files are accessible to anyone, consider making the OSF project public.",
-              unique(osf_view_only$project)),
-      sprintf("The ResearchBox box %s is private. Metacheck examined the files through the peer-review link. As the preprint is public, consider making the box public.",
-              unique(rb_view_only$project))), collapse = " ")
+      sprintf(osf_fmt, unique(osf_view_only$project)),
+      sprintf(rb_fmt, unique(rb_view_only$project))), collapse = " ")
     report_view_only <- c("#### Private repositories checked through a view-only or peer-review link",
                           summary_view_only)
   }
@@ -2749,9 +2843,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (length(rb_not_public)) {
     box <- .rbox_id(rb_not_public)
     box <- unique(ifelse(is.na(box), rb_not_public, paste0("https://researchbox.org/", box)))
-    summary_not_public <- paste(sprintf(
-      "The ResearchBox box %s does not exist or is not public, so readers who follow the link cannot open it. As the preprint is public, consider making the box public. If the box has to stay private for now, link to its full peer-review link (%s&PEER_REVIEW_passcode=...), so that the link itself opens the box.",
-      box, box), collapse = " ")
+    np_fmt <- if (isFALSE(check_ownership)) {
+      "The ResearchBox box %s does not exist or is not public, so it could not be opened. If the box is private, check it with its full peer-review link (%s&PEER_REVIEW_passcode=...), or make the box public when ready to share."
+    } else {
+      "The ResearchBox box %s does not exist or is not public, so readers who follow the link cannot open it. As the preprint is public, consider making the box public. If the box has to stay private for now, link to its full peer-review link (%s&PEER_REVIEW_passcode=...), so that the link itself opens the box."
+    }
+    summary_not_public <- paste(sprintf(np_fmt, box, box), collapse = " ")
     report_not_public <- c("#### Repositories that readers cannot open", summary_not_public)
   }
 
@@ -3195,7 +3292,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       grp <- by_type[[dt]]
       tbl <- data.frame(
         File  = grp$file_name,
-        Group = ifelse(is.na(grp$group), "—", grp$group),
+        Group = ifelse(is.na(grp$group), "—",
+                       .data_group_label(grp$group, grp$group_by_repo)),
         Path  = grp$file_path %||% grp$file_name
       )
       sprintf("**%s** (%d file%s)\n\n%s", dt, nrow(grp), plural(nrow(grp)),
@@ -3241,9 +3339,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     repo_tbl$Error <- NULL
   }
 
-  # whose deposit each link is (#634)
+  # whose deposit each link is (#634); omitted on standalone checks
+  # (check_ownership = FALSE), where there is no manuscript to compare against
   report_ownership <- NULL
-  if (is.data.frame(ownership) && nrow(ownership) > 0) {
+  if (!isFALSE(check_ownership) && is.data.frame(ownership) && nrow(ownership) > 0) {
     whose <- c(own_this = "the authors', for this paper",
                own_earlier_data = "the authors' earlier data",
                own_earlier_code = "the authors' earlier code",

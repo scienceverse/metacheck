@@ -262,6 +262,265 @@ test_that("failed downloads are reported and recorded, not swallowed", {
   expect_equal(fa$file_url, files$file_url[2])
 })
 
+# The time limit per repository (#839, #890) -----
+test_that("the time limits are read from their options", {
+  withr::local_options(metacheck.max_download_time = NULL, metacheck.max_read_time = NULL)
+  expect_equal(metacheck:::.download_time_limit(), 15 * 60)
+  expect_equal(metacheck:::.read_time_limit(), 15 * 60)
+  withr::local_options(metacheck.max_download_time = 2, metacheck.max_read_time = 0.5)
+  expect_equal(metacheck:::.download_time_limit(), 120)
+  expect_equal(metacheck:::.read_time_limit(), 30)
+  withr::local_options(metacheck.max_download_time = Inf, metacheck.max_read_time = Inf)
+  expect_equal(metacheck:::.download_time_limit(), Inf)
+  expect_equal(metacheck:::.read_time_limit(), Inf)
+  # nonsense is the default
+  withr::local_options(metacheck.max_download_time = "soon", metacheck.max_read_time = -1)
+  expect_equal(metacheck:::.download_time_limit(), 15 * 60)
+  expect_equal(metacheck:::.read_time_limit(), 15 * 60)
+})
+
+test_that("files are left out, with the reason, once a repository's time is used up (#839)", {
+  withr::local_options(
+    metacheck.repo_cache.dir = withr::local_tempdir(),
+    metacheck.repo_cache.session_dir = withr::local_tempdir(),
+    metacheck.max_download_time = 0.1 / 60)
+  n_asked <- 0L
+  local_mocked_bindings(
+    .download_one = function(url, dest, skip_on_api_limit = FALSE,
+                             expected_bytes = NA_real_) {
+      n_asked <<- n_asked + 1L
+      Sys.sleep(0.3)
+      dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
+      writeBin(raw(1), dest)
+      NA_character_
+    },
+    .package = "metacheck"
+  )
+  files <- make_dl_files(sizes = c(100, 100, 100))
+  expect_message(
+    dl <- suppressWarnings(download_repo_files(files, max_file_size = 10, max_download_size = 100)),
+    "2 files not downloaded, because the 0 minutes for downloading")
+  expect_equal(n_asked, 1L)
+  expect_equal(sum(!is.na(dl$file_location)), 1)
+  refused <- attr(dl, "limit_refused")
+  expect_equal(sum(grepl("metacheck.max_download_time", refused, fixed = TRUE)), 2)
+  # left out, not failed
+  expect_equal(nrow(attr(dl, "failed")), 0)
+  expect_match(attr(dl, "gated")$message, "metacheck.max_download_time", fixed = TRUE)
+
+  # no limit: every file is asked for
+  withr::local_options(metacheck.max_download_time = Inf)
+  n_asked <- 0L
+  files <- make_dl_files(sizes = c(100, 100, 100))
+  dl <- download_repo_files(files, max_file_size = 10, max_download_size = 100)
+  expect_equal(n_asked, 3L)
+  expect_equal(sum(!is.na(dl$file_location)), 3)
+  expect_equal(nrow(attr(dl, "gated")), 0)
+})
+
+test_that("the checks of one run share a repository's time (#839)", {
+  withr::local_options(
+    metacheck.repo_cache.dir = withr::local_tempdir(),
+    metacheck.repo_cache.session_dir = withr::local_tempdir(),
+    metacheck.max_download_time = 0.1 / 60)
+  n_asked <- 0L
+  local_mocked_bindings(
+    .download_one = function(url, dest, skip_on_api_limit = FALSE,
+                             expected_bytes = NA_real_) {
+      n_asked <<- n_asked + 1L
+      Sys.sleep(0.3)
+      dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
+      writeBin(raw(1), dest)
+      NA_character_
+    },
+    .package = "metacheck"
+  )
+  files <- make_dl_files(sizes = c(100, 100))
+  other <- make_dl_files(sizes = 100)
+  metacheck:::.with_session({
+    dl1 <- suppressWarnings(suppressMessages(download_repo_files(files[1, ], max_file_size = 10, max_download_size = 100)))
+    # the second call of the run finds the repository's time used up
+    dl2 <- suppressWarnings(suppressMessages(download_repo_files(files[2, ], max_file_size = 10, max_download_size = 100)))
+    # another repository has its own time
+    dl3 <- suppressWarnings(suppressMessages(download_repo_files(other, max_file_size = 10, max_download_size = 100)))
+  })
+  expect_false(is.na(dl1$file_location))
+  expect_true(is.na(dl2$file_location))
+  expect_match(attr(dl2, "limit_refused"), "metacheck.max_download_time", fixed = TRUE)
+  expect_false(is.na(dl3$file_location))
+  expect_equal(n_asked, 2L)
+})
+
+test_that("many files are fetched in groups, the files the checks need most first (#839)", {
+  withr::local_options(
+    metacheck.repo_cache.dir = withr::local_tempdir(),
+    metacheck.repo_cache.session_dir = withr::local_tempdir(),
+    metacheck.max_download_time = 0.1 / 60)
+  groups <- list()
+  local_mocked_bindings(
+    .download_many_parallel = function(urls, dests, sizes, skip_on_api_limit = FALSE) {
+      groups[[length(groups) + 1L]] <<- urls
+      Sys.sleep(0.3)
+      for (d in dests) {
+        dir.create(dirname(d), showWarnings = FALSE, recursive = TRUE)
+        writeBin(raw(1), d)
+      }
+      rep(NA_character_, length(urls))
+    },
+    .package = "metacheck"
+  )
+  repo <- "https://osf.io/tmlmt"
+  files <- data.frame(
+    repo_url = repo,
+    file_name = c(sprintf("img%03d.png", 1:119), "analysis.R"),
+    file_url = c(sprintf("https://osf.io/download/img%03d/", 1:119), "https://osf.io/download/script/"),
+    # the script is the largest, so by size alone it is fetched last
+    file_size = c(rep(100, 119), 5000),
+    file_location = NA_character_,
+    provider = "osfstorage"
+  )
+  files$file_path <- files$file_name
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files, max_file_size = 10, max_download_size = 100)))
+  # one group of 50, then the time is used up
+  expect_length(groups, 1)
+  expect_length(groups[[1]], 50)
+  expect_true("https://osf.io/download/script/" %in% groups[[1]])
+  expect_equal(sum(!is.na(dl$file_location)), 50)
+  expect_false(is.na(dl$file_location[dl$file_name == "analysis.R"]))
+  expect_equal(sum(grepl("metacheck.max_download_time", attr(dl, "limit_refused"), fixed = TRUE)), 70)
+})
+
+test_that(".download_priority() puts code and documentation before tables, and tables before the rest", {
+  files <- data.frame(
+    repo_url = "https://example.org/prio",
+    file_name = c("photo.png", "data.csv", "analysis.R", "README.md", "codebook.xlsx", "movie.mp4"),
+    file_path = c("stim/photo.png", "data/data.csv", "analysis.R", "README.md", "codebook.xlsx", "movie.mp4")
+  )
+  expect_equal(metacheck:::.download_priority(files), c(3L, 2L, 1L, 1L, 1L, 3L))
+  expect_equal(metacheck:::.download_priority(files[0, ]), integer(0))
+})
+
+test_that("hundreds of files wanted from GitHub take the archive (#890)", {
+  # 7,243 files wanted of a repository of 700 MB were fetched one request
+  # each, about one a second, and the check was stopped after 70 minutes.
+  make_files <- function(n, repo) data.frame(
+    repo_url = repo,
+    file_name = sprintf("f%04d.csv", seq_len(n)),
+    file_path = sprintf("data/f%04d.csv", seq_len(n)),
+    file_url = sprintf("https://raw.githubusercontent.com/owner/repo/main/data/f%04d.csv", seq_len(n)),
+    file_size = 1024,
+    file_location = NA_character_
+  )
+  # the repository also holds a file of 50 MB that is not wanted, so the
+  # archive is far more than twice the bytes wanted
+  listing_of <- function(files) rbind(files, data.frame(
+    repo_url = files$repo_url[1], file_name = "big.bin", file_path = "big.bin",
+    file_url = "https://raw.githubusercontent.com/owner/repo/main/big.bin",
+    file_size = 50 * 1024 * 1024, file_location = NA_character_))
+  archive_n <- 0L
+  one_n <- 0L
+  local_mocked_bindings(
+    github_repo = function(repo) "owner/repo",
+    .download_zip_to_cache = function(files, row_idx, ...) {
+      archive_n <<- archive_n + 1L
+      files$file_location[row_idx] <- files$.cache_path[row_idx]
+      files
+    },
+    .download_one = function(url, dest, skip_on_api_limit = FALSE,
+                             expected_bytes = NA_real_) {
+      one_n <<- one_n + 1L
+      dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
+      writeBin(raw(1), dest)
+      NA_character_
+    },
+    .package = "metacheck"
+  )
+
+  files <- make_files(501, "https://github.com/owner/repo-many")
+  unlink(metacheck:::.repo_cache_subdir(files$repo_url[1]), recursive = TRUE)
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files, max_file_size = 10, max_download_size = 100,
+                                             repo_listing = listing_of(files))))
+  expect_equal(archive_n, 1L)
+  expect_equal(one_n, 0L)
+  expect_equal(sum(!is.na(dl$file_location)), 501)
+
+  # 60 files wanted: one request each, as before
+  files <- make_files(60, "https://github.com/owner/repo-some")
+  unlink(metacheck:::.repo_cache_subdir(files$repo_url[1]), recursive = TRUE)
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files, max_file_size = 10, max_download_size = 100,
+                                             repo_listing = listing_of(files))))
+  expect_equal(archive_n, 1L)
+  expect_equal(one_n, 60L)
+})
+
+test_that("the budget is not worked out for files that are all on disk (#839)", {
+  # data_check downloads a sample of each group of similar files with a call
+  # of its own; for a repository of 10,726 files each call spent half a
+  # minute on the budget, although its files were on disk already.
+  withr::local_options(
+    metacheck.repo_cache.dir = withr::local_tempdir(),
+    metacheck.repo_cache.session_dir = withr::local_tempdir())
+  files <- make_dl_files(sizes = c(100, 100, 100))
+  dl1 <- download_repo_files(files, max_file_size = 10, max_download_size = 100)
+  expect_equal(sum(!is.na(dl1$file_location)), 3)
+
+  local_mocked_bindings(
+    .repo_budget = function(...) stop("the budget should not be worked out"),
+    .package = "metacheck"
+  )
+  dl2 <- download_repo_files(files[2:3, ], max_file_size = 10, max_download_size = 100,
+                             repo_listing = files)
+  expect_equal(dl2$file_location, dl1$file_location[2:3])
+  expect_equal(nrow(attr(dl2, "gated")), 0)
+})
+
+test_that(".budget_place() keeps a place for the run, and works it out each time without one", {
+  n <- 0L
+  make <- function() {
+    n <<- n + 1L
+    "a/place"
+  }
+  expect_equal(metacheck:::.budget_place("key", make), "a/place")
+  expect_equal(metacheck:::.budget_place("key", make), "a/place")
+  expect_equal(n, 2L)
+  metacheck:::.with_session({
+    expect_equal(metacheck:::.budget_place("key", make), "a/place")
+    expect_equal(metacheck:::.budget_place("key", make), "a/place")
+    expect_equal(metacheck:::.budget_place("other", make), "a/place")
+  })
+  expect_equal(n, 4L)
+  # a place that cannot be used (NA) is kept as well
+  m <- 0L
+  metacheck:::.with_session({
+    for (i in 1:2) metacheck:::.budget_place("gone", function() {
+      m <<- m + 1L
+      NA_character_
+    })
+  })
+  expect_equal(m, 1L)
+})
+
+test_that(".repo_budget() gives the same budget within a run as without one", {
+  withr::local_options(
+    metacheck.repo_cache.dir = withr::local_tempdir(),
+    metacheck.repo_cache.session_dir = withr::local_tempdir())
+  files <- make_dl_files(sizes = c(100, 200, 300))
+  budget <- function() as.list(metacheck:::.repo_budget(files$repo_url[1], files, max_download_size = 100))
+  before <- budget()
+  expect_equal(before$reserve, sum(files$file_size))
+  dl <- download_repo_files(files[1:2, ], max_file_size = 10, max_download_size = 100,
+                            repo_listing = files)
+  plain <- budget()
+  expect_equal(plain$reserve, files$file_size[3])
+  expect_equal(plain$disk, sum(files$file_size[1:2]))
+  metacheck:::.with_session({
+    first <- budget()
+    again <- budget()
+  })
+  expect_equal(first[order(names(first))], plain[order(names(plain))])
+  expect_equal(again[order(names(again))], plain[order(names(plain))])
+})
+
 # Captured as plain top-level code before any test below replaces them, and
 # put back explicitly after the tests that do (see the note on
 # .real_req_perform below: local_mocked_bindings()'s own restore does not
@@ -358,6 +617,78 @@ test_that("a per-member ok=FALSE from .zip_fetch_members is recorded in `failed`
   fa <- attr(dl, "failed")
   expect_equal(nrow(fa), 1)
   expect_match(fa$error, "CRC32 mismatch")
+})
+
+test_that("archive members not fetched for lack of time are left out, not failed (#839)", {
+  # reported by .zip_fetch_members() when its deadline passed
+  files <- make_archive_member_files()
+  unlink(metacheck:::.repo_cache_subdir(files$repo_url[1]), recursive = TRUE)
+  local_mocked_bindings(
+    .zip_fetch_members = function(url, names, dest, ...) {
+      data.frame(name = names, path = NA_character_, size = 100, ok = FALSE,
+                 error = metacheck:::.download_time_error)
+    }
+  )
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files)))
+  expect_true(is.na(dl$file_location[1]))
+  expect_equal(nrow(attr(dl, "failed")), 0)
+  expect_match(attr(dl, "limit_refused"), "metacheck.max_download_time", fixed = TRUE)
+  expect_match(attr(dl, "gated")$message, "1 file not downloaded")
+
+  # with no time left, the archive is not asked for at all
+  withr::local_options(metacheck.max_download_time = 0)
+  files <- make_archive_member_files()
+  unlink(metacheck:::.repo_cache_subdir(files$repo_url[1]), recursive = TRUE)
+  local_mocked_bindings(
+    .zip_fetch_members = function(...) stop("the archive should not be asked for")
+  )
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files)))
+  expect_true(is.na(dl$file_location[1]))
+  expect_equal(nrow(attr(dl, "failed")), 0)
+  expect_match(attr(dl, "limit_refused"), "metacheck.max_download_time", fixed = TRUE)
+})
+
+test_that("the members of a large archive are given their order of use, with a time limit (#839)", {
+  repo <- paste0("https://example.org/repo-test-", paste(sample(c(letters, 0:9), 12, TRUE), collapse = ""))
+  files <- data.frame(
+    repo_url = repo,
+    file_name = c(sprintf("img%03d.png", 1:118), "data.csv", "analysis.R"),
+    file_url = NA_character_,
+    file_size = 100,
+    file_location = NA_character_,
+    archive_url = paste0(repo, "/archive.zip"),
+    paper_id = "p.1"
+  )
+  files$file_path <- files$file_name
+  files$archive_member <- files$file_name
+  unlink(metacheck:::.repo_cache_subdir(repo, cache = FALSE), recursive = TRUE)
+  given <- list()
+  local_mocked_bindings(
+    .zip_fetch_members = function(url, names, dest, ..., priority = NULL) {
+      given[[length(given) + 1L]] <<- list(names = names, priority = priority)
+      dir.create(dest, recursive = TRUE, showWarnings = FALSE)
+      for (nm in names) writeBin(raw(100), file.path(dest, nm))
+      data.frame(name = names, path = file.path(dest, names), size = 100, ok = TRUE,
+                 error = NA_character_)
+    }
+  )
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files)))
+  # one request for all members, with the order for the ranges
+  expect_length(given, 1)
+  order_of <- stats::setNames(given[[1]]$priority, given[[1]]$names)
+  expect_equal(order_of[["analysis.R"]], 1L)
+  expect_equal(order_of[["data.csv"]], 2L)
+  expect_equal(unique(unname(order_of[grepl("png$", names(order_of))])), 3L)
+  expect_equal(sum(!is.na(dl$file_location)), 120)
+
+  # without a time limit, no order is given
+  withr::local_options(metacheck.max_download_time = Inf)
+  unlink(metacheck:::.repo_cache_subdir(repo, cache = FALSE), recursive = TRUE)
+  given <- list()
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files)))
+  expect_length(given, 1)
+  expect_null(given[[1]]$priority)
+  expect_equal(sum(!is.na(dl$file_location)), 120)
 })
 
 test_that("a member the archive no longer holds is recorded in `failed`", {

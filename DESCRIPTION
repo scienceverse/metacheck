@@ -1,6 +1,6 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.6.0.19
+Version: 0.6.1.5
 Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
@@ -56,6 +56,7 @@ Suggests:
     careless,
     readODS,
     openxlsx,
+    R.matlab,
     haven,
     hunspell,
     callr,
@@ -91,7 +92,8 @@ Suggests:
     logger,
     plumber,
     uuid,
-    webutils
+    webutils,
+    mcptools
 Config/testthat/edition: 3
 Config/testthat/parallel: false
 Imports: 
@@ -110,6 +112,7 @@ Imports:
     rvest,
     tidytext,
     statcheck,
+    stringi,
     base64enc,
     gitcreds, 
     roxygen2, 
@@ -117,7 +120,6 @@ Imports:
     progress,
     graphics,
     grDevices,
-    methods,
     utils
 URL: https://github.com/scienceverse/metacheck, https://www.scienceverse.org/metacheck/
 BugReports: https://github.com/scienceverse/metacheck/issues

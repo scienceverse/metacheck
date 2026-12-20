@@ -107,10 +107,12 @@ test_that("blocks-format extraction maps to canonical fields", {
   # research-core fields are recognised and populated
   expect_contains(
     names(mo$table),
-    c("research_questions", "sample_size", "statistical_tests",
+    c("research_questions", "sample_size", "sample_size_text", "statistical_tests",
       "inference_criteria", "data_exclusion_criteria")
   )
-  expect_equal(mo$table$sample_size, "The total sample size will be 400.")
+  # the answer as written; no number, as the answer is not one (#889)
+  expect_equal(mo$table$sample_size_text, "The total sample size will be 400.")
+  expect_identical(mo$table$sample_size, NA_integer_)
 }, "mock")
 
 test_that("pages-format extraction maps to canonical fields", {
@@ -121,9 +123,10 @@ test_that("pages-format extraction maps to canonical fields", {
   # the same canonical field names are produced from the pages schema's titles
   expect_contains(
     names(mo$table),
-    c("research_questions", "sample_size", "statistical_tests")
+    c("research_questions", "sample_size", "sample_size_text", "statistical_tests")
   )
-  expect_true(nzchar(mo$table$sample_size))
+  expect_true(nzchar(mo$table$sample_size_text))
+  expect_type(mo$table$sample_size, "integer")
 }, "mock")
 
 test_that("AsPredicted-on-OSF extraction maps to canonical fields", {
@@ -134,9 +137,10 @@ test_that("AsPredicted-on-OSF extraction maps to canonical fields", {
 
   expect_contains(
     names(mo$table),
-    c("research_questions", "sample_size")
+    c("research_questions", "sample_size", "sample_size_text")
   )
-  expect_true(nzchar(mo$table$sample_size))
+  expect_true(nzchar(mo$table$sample_size_text))
+  expect_type(mo$table$sample_size, "integer")
 }, "mock")
 
 test_that("multiple papers", {
@@ -432,7 +436,9 @@ test_that("AsPredicted preregistrations: one row each, AsPredicted-only papers, 
 
   mo <- suppressMessages(module_run(paperlist(p1, p2), "prereg_check"))
   expect_equal(mo$table$paper_id, c("paper1", "paper2"))
-  expect_equal(mo$table$sample_size, c("100", "200"))
+  # a whole number as a number, the answer as written beside it (#889)
+  expect_identical(mo$table$sample_size, c(100L, 200L))
+  expect_equal(mo$table$sample_size_text, c("100", "200"))
   expect_true(all(is.na(mo$table$existing_data_explanation)))   # not "NA"
   expect_equal(mo$summary_table$preregistration, c(1, 1))
 
@@ -538,4 +544,119 @@ test_that("without a ResearchBox key, the report says AsPredicted's web pages we
   withr::local_options(metacheck.researchbox.token = "test-token")
   mo <- suppressMessages(module_run(test_paper(url = urls), "prereg_check"))
   expect_false(grepl(note, paste(unlist(mo$report), collapse = "\n"), fixed = TRUE))
+})
+
+test_that("registration numbers of other registries are named, not counted", {
+  # made-up numbers: the registries are not asked, and find none of them
+  local_mocked_bindings(.ctgov_fetch = function(ids) list(),
+                        .prospero_fetch = function(id) "not found on PROSPERO",
+                        .isrctn_fetch = function(keys) list(),
+                        .drks_fetch = function(id) "not found on DRKS", .package = "metacheck")
+  # no OSF or AsPredicted link: no request is made
+  p <- test_paper(c("The trial was registered at ClinicalTrials.gov (NCT01234567).",
+                    "The review protocol is in PROSPERO (CRD42020123456)."))
+  mo <- module_run(p, "prereg_check")
+  expect_equal(mo$traffic_light, "info")
+  expect_equal(mo$summary_table$preregistration, 0)
+  expect_equal(mo$summary_table$registrations_other, 2)
+  expect_equal(mo$summary_table$registration_ids, "NCT01234567; CRD42020123456")
+  expect_equal(mo$registrations$id, c("NCT01234567", "CRD42020123456"))
+  expect_match(mo$summary_text, "No OSF or AsPredicted preregistration links were found.", fixed = TRUE)
+  expect_match(mo$summary_text, "2 registrations in other registries (ClinicalTrials.gov, PROSPERO)", fixed = TRUE)
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "https://clinicaltrials.gov/study/NCT01234567", fixed = TRUE)
+  expect_match(report, "cannot read yet", fixed = TRUE)
+
+  # none: as before
+  mo <- module_run(test_paper("We ran a study."), "prereg_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_text, "No preregistration links were found.")
+  expect_equal(mo$summary_table$registrations_other, 0)
+  expect_equal(mo$summary_table$registration_ids, "")
+
+  # with an OSF registration, both are reported
+  reg <- list(id = "reg01", type = "registrations",
+              attributes = list(title = "Registration reg01", registration_supplement = "OSF Preregistration"))
+  mo <- testthat::with_mocked_bindings(
+    module_run(test_paper(c("We preregistered the study (https://osf.io/reg01).",
+                            "The trial is registered as ISRCTN12345678.")), "prereg_check"),
+    .osf_lookup = function(guid) list(type = "registrations", info = reg, registrations = list()),
+    .package = "metacheck"
+  )
+  expect_equal(mo$summary_table$preregistration, 1)
+  expect_equal(mo$summary_table$registrations_other, 1)
+  expect_match(mo$summary_text, "We found 1 preregistration. We found 1 registration in other registries (ISRCTN registry).", fixed = TRUE)
+
+  # a list of papers: one row each (made-up numbers: the registries are not asked)
+  local_mocked_bindings(.ctgov_fetch = function(ids) list(),
+                        .drks_fetch = function(id) "not found on DRKS", .package = "metacheck")
+  ps <- paperlist(test_paper("We ran a study."), test_paper("Registered at DRKS00012345 and NCT01234567."))
+  mo <- module_run(ps, "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, c(0, 2))
+  expect_equal(mo$summary_table$registration_ids, c("", "DRKS00012345; NCT01234567"))
+})
+
+test_that("a trial the article only mentions is shown apart and not counted", {
+  # made-up numbers: the registries are not asked, and find none of them
+  local_mocked_bindings(.ctgov_fetch = function(ids) list(),
+                        .prospero_fetch = function(id) "not found on PROSPERO",
+                        .isrctn_fetch = function(keys) list(),
+                        .drks_fetch = function(id) "not found on DRKS", .package = "metacheck")
+  p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT01234567).",
+                    "A previous phase II trial (NCT07654321) found a large effect."))
+  mo <- module_run(p, "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, 1)
+  expect_equal(mo$summary_table$registration_ids, "NCT01234567")
+  expect_equal(mo$registrations$role, c("registration", "mentioned"))
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "Other registered studies named in the article", fixed = TRUE)
+  # only mentioned: nothing counted, and the traffic light stays na
+  mo <- module_run(test_paper("Several phase 1 trials are ongoing (NCT03008122, NCT02952833)."), "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, 0)
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_text, "No preregistration links were found.")
+})
+
+test_that("the sample size is a number only when the whole answer is one, with the answer beside it (#889)", {
+  env <- asNamespace("metacheck")
+  expect_identical(
+    env$.prereg_sample_count(c("120", "120.", " 1,200 ", "1.200", "1 200", "12,5",
+                               "14 people", "N = 72", "", NA, "12345678", "0120")),
+    c(120L, 120L, 1200L, 1200L, 1200L, NA, NA, NA, NA, NA, NA, 120L))
+  expect_identical(env$.prereg_sample_count(character(0)), integer(0))
+
+  x <- env$.prereg_split_sample_size(list(id = "a", sample_size = "60"))
+  expect_identical(x$sample_size, 60L)
+  expect_identical(x$sample_size_text, "60")
+  # without a sample size, or split already, nothing changes
+  expect_identical(env$.prereg_split_sample_size(list(id = "a")), list(id = "a"))
+  expect_identical(env$.prereg_split_sample_size(x), x)
+
+  # the van 't Veer template, read by its own extractor
+  info <- list(id = "abcde", attributes = list(registration_responses = list(`84-34` = "200")),
+               relationships = list(registration_schema = list(data = list(id = "5730e99a9ad5a102c5745a8a"))))
+  x <- osf_prereg_extract(info)
+  expect_identical(x$sample_size, 200L)
+  expect_identical(x$sample_size_text, "200")
+
+  # in prereg_check's table, which can now be combined with another registry's
+  answers <- c("120", "1,200", "14 people",
+               "Our target sample size is 24 teams with 3 team members each (N = 72).")
+  local_mocked_bindings(
+    aspredicted_info = function(urls, ...) {
+      data.frame(ap_url = gsub("^(https://)?", "https://", urls),
+                 AP_title = paste("Study", seq_along(urls)), AP_created = "2020-01-01",
+                 AP_hypotheses = "H1", AP_sample_size = answers[seq_along(urls)])
+    },
+    osf_type = function(ids, ...) rep("nodes", length(ids))
+  )
+  paper <- test_paper(paste0("https://aspredicted.org/", c("a1b2c", "d3e4f", "g5h6i", "j7k8l"), ".pdf",
+                             collapse = " "))
+  mo <- suppressMessages(module_run(paper, "prereg_check"))
+  expect_identical(mo$table$sample_size, c(120L, 1200L, NA, NA))
+  expect_equal(mo$table$sample_size_text, answers)
+  both <- dplyr::bind_rows(mo$table, data.frame(id = "ISRCTN1", sample_size = 50L))
+  expect_identical(both$sample_size, c(120L, 1200L, NA, NA, 50L))
+  # the report shows the answer as written
+  expect_true(any(grepl("24 teams with 3 team members", mo$report, fixed = TRUE)))
 })

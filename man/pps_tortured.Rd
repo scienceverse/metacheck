@@ -12,7 +12,7 @@ A data frame with 3 columns:
 }
 }
 \source{
-The Fingerprints page of the Problematic Paper Screener, \url{https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::}, and its weekly backup, \url{https://github.com/scienceverse/problematic-paper-screener-backup}. Cabanac, G., Labbé, C., & Magazinov, A. (2022). The 'Problematic Paper Screener' automatically selects suspect publications for post-publication (re)assessment. \doi{10.48550/arXiv.2210.04895}
+The Fingerprints page of the Problematic Paper Screener, \url{https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::}, and metacheck's daily copy of it, \url{https://github.com/scienceverse/snapshots} (\verb{databases/pps/}). Cabanac, G., Labbé, C., & Magazinov, A. (2022). The 'Problematic Paper Screener' automatically selects suspect publications for post-publication (re)assessment. \doi{10.48550/arXiv.2210.04895}
 }
 \usage{
 pps_tortured()
@@ -21,7 +21,7 @@ pps_tortured()
 a data frame
 }
 \description{
-The fingerprints of tortured phrases that the Problematic Paper Screener (PPS) searches for in the scientific literature. A tortured phrase is an odd replacement of an established term, such as "preparation data" for "training data", typically produced by software that rewrites text to hide plagiarism. metacheck does not include the list: the first time it is needed, it is downloaded from the PPS into \code{tools::R_user_dir("metacheck", "data")}, or, when the PPS cannot be reached, from a weekly backup copy on GitHub. Use \code{pps_date()} to find the date it was downloaded, and \code{pps_update()} to download the latest list.
+The fingerprints of tortured phrases that the Problematic Paper Screener (PPS) searches for in the scientific literature. A tortured phrase is an odd replacement of an established term, such as "preparation data" for "training data", typically produced by software that rewrites text to hide plagiarism. metacheck does not include the list: the first time it is needed, it is downloaded into \code{tools::R_user_dir("metacheck", "data")} from metacheck's daily copy of the Screener's lists in its online snapshots (\url{https://github.com/scienceverse/snapshots}, at the European Open Science Cloud (EOSC) and then on GitHub), or, when that cannot be reached, from the PPS itself. After that, a newer list is looked for at most once a day (option \code{metacheck.pps.check}, in days; \code{FALSE} never looks); without a connection the list kept is used. Use \code{pps_date()} to find the date the list was got from the PPS, and \code{pps_update()} to get the latest list now.
 }
 \examples{
 \dontrun{

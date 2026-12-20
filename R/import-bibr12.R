@@ -777,9 +777,8 @@
 #' @returns character vector
 #' @noRd
 .bibr12_doi <- function(x) {
-  x <- tolower(trimws(as.character(x)))
-  x <- sub("^(https?://(dx\\.)?doi\\.org/|doi:\\s*)", "", x)
-  x[!grepl("^10\\.[0-9]{4,9}/\\S+$", x)] <- NA_character_
+  x <- tolower(doi_clean(x))
+  x[!doi_valid_format(x)] <- NA_character_
   x
 }
 

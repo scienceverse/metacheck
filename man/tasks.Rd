@@ -5,7 +5,7 @@
 \alias{tasks}
 \title{Behavioural and Cognitive Task Dictionary}
 \format{
-A data frame with one row per task and 13 columns:
+A data frame with one row per task and 14 columns:
 \describe{
 \item{code}{Slug used as the OSD \code{scale_info$code}: uppercase letters,
 digits and hyphens only.}
@@ -13,7 +13,7 @@ digits and hyphens only.}
 \item{acronym}{Acronym from the Atlas \code{alias} field, when that field holds
 a real acronym rather than a synonym; empty otherwise.}
 \item{atlas_id}{Cognitive Atlas identifier (\verb{trm_*} / \verb{tsk_*}). Populated
-for every row, and the key that links a task to its Atlas record and to
+for every row from the Atlas (empty for a task added by hand), and the key that links a task to its Atlas record and to
 an Expfactory implementation, whose \code{config.json} carries the same id
 under \code{cognitive_atlas_task_id}.}
 \item{description}{Atlas definition text. Empty when the Atlas records the
@@ -22,7 +22,8 @@ literal string \code{"None"}.}
 one: Atlas citations are unordered, and the Implicit Association Task's
 first citation is not Greenwald, McGhee & Schwartz (1998).}
 \item{pmid}{PubMed id for \code{citation}; empty when none.}
-\item{url}{Canonical Cognitive Atlas URL for the task.}
+\item{url}{Canonical Cognitive Atlas URL for the task; empty for a task
+added by hand.}
 \item{n_conditions}{Conditions recorded upstream (e.g. congruent /
 incongruent). Zero for most tasks.}
 \item{n_contrasts}{Contrasts recorded upstream. These are mostly names
@@ -38,6 +39,8 @@ small vocabulary and dropped when it does not map.}
 prose. Present for consistency with \code{scale_meta}; unlike PhenX entries,
 Atlas task names are instrument names rather than topic labels, so this
 is \code{TRUE} for every current row.}
+\item{source}{\code{"cognitive_atlas"}, or \code{"metacheck"} for a task added by
+hand.}
 }
 }
 \source{
@@ -53,7 +56,8 @@ tasks
 \description{
 A dictionary of behavioural and cognitive tasks (Stroop, Implicit Association
 Task, n-back, Raven's Progressive Matrices), harvested from the Cognitive
-Atlas task ontology. The task counterpart of \link{scales}.
+Atlas task ontology, with tasks the Atlas does not list added by hand. The
+task counterpart of \link{scales}.
 }
 \details{
 A task is not a different kind of object from a scale. It is expressed in the
@@ -68,6 +72,11 @@ definition carries items, subscales, scoring weights and often a reliability
 estimate, where the corresponding Atlas record carries only prose, so the
 OpenScales record wins and the duplicate is removed. 23 of the 857 Atlas
 tasks are dropped this way.
+
+Tasks that the Atlas does not list (dot-probe task, self-paced reading task,
+dictator game) are written by hand in \code{data-raw/tasks_additions.csv} and
+appended by \code{data-raw/tasks_additions.R}. They have \code{source} \code{"metacheck"}
+and an empty \code{atlas_id} and \code{url}.
 
 The Atlas records no design parameters, so no \code{parameters} block is
 harvested. Those are authored by hand per task.

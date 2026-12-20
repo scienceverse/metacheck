@@ -28,9 +28,10 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-stat_check <- function(paper) {
+stat_check <- function(paper, llm = llm_use()) {
   # detailed table of results ----
   # a test whose own sentence says it is one-sided is checked as one: of 29
   # flags in 149 Meta-Psychology papers, 14 were one-sided tests, and 4 of

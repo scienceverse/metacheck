@@ -1183,6 +1183,51 @@ test_that("data_check does not flag an .RData that holds a data frame", {
   expect_false(grepl("R workspace file", paste(mo$summary_text, collapse = "\n")))
 })
 
+test_that("data_check reports R files whose table lies inside an object or that need a missing package (#826, #843)", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  env <- new.env()
+  methods::setClass("Thing", representation(x = "numeric"), where = env)
+  methods::setClass("Holder", representation(samples = "ANY"), where = env)
+  fake <- function(obj) {
+    cl <- class(obj)
+    attr(cl, "package") <- "notapkgxyz"
+    class(obj) <- cl
+    obj
+  }
+  saveRDS(fake(methods::new("Thing", x = 1)), file.path(d, "data", "thing.rds"))
+  saveRDS(fake(methods::new("Holder", samples = data.frame(id = 1:4, age = c(20, 31, 45, 28)))),
+          file.path(d, "data", "holder.rds"))
+  saveRDS(lm(mpg ~ wt, mtcars), file.path(d, "data", "model.rds"))
+  utils::write.csv(data.frame(id = 1:5, x = c(2, 4, 3, 5, 1)),
+                   file.path(d, "data", "study.csv"), row.names = FALSE)
+
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  # the table inside the object was read
+  expect_true("holder.rds" %in% mo$table$source_file)
+  expect_setequal(mo$table$column_name[mo$table$source_file == "holder.rds"], c("id", "age"))
+  f <- mo$findings[is.na(mo$findings$column), ]
+  expect_equal(f$check[f$source_file == "holder.rds"], "Table inside an R object")
+  expect_match(f$detail[f$source_file == "holder.rds"], "`@samples`", fixed = TRUE)
+  expect_match(f$detail[f$source_file == "holder.rds"], "notapkgxyz, which was not installed")
+  expect_equal(f$check[f$source_file == "thing.rds"], "File needs an R package")
+  # a saved model gets the sharing recommendation, not a finding
+  expect_false("model.rds" %in% f$source_file)
+  st <- paste(mo$summary_text, collapse = "\n")
+  expect_match(st, "R workspace file")
+  expect_match(st, "model.rds")
+  expect_match(st, "1 R file could not be checked")
+  expect_match(st, "1 R file holds an R object, not a table")
+  expect_equal(mo$traffic_light, "yellow")
+  # why the two files gave no columns, for the RO-Crate (metacheck:notRead)
+  why <- stats::setNames(mo$structure$not_read_reason, mo$structure$file_name)
+  expect_match(why[["thing.rds"]], "^it holds an object of class Thing from the R package notapkgxyz, which was not installed")
+  expect_equal(why[["model.rds"]], "it holds no table, only an object of class lm")
+  expect_true(is.na(why[["holder.rds"]]))
+  expect_true(is.na(why[["study.csv"]]))
+})
+
 # ── Careless responding ───────────────────────────────────────────────────────
 
 # Build a survey fixture: `n_ok` varied respondents on a Likert scale, plus a
@@ -1805,6 +1850,124 @@ test_that("data_group_llm makes no model request and reports nothing unanswered 
   expect_false(anyNA(grp$group))
 })
 
+test_that("the LLM classifications of repo_check and data_check are blocked, also with LLM use on (#893)", {
+  # study groups, file types and column concepts: they do not add enough to
+  # run them currently (.data_llm_classify())
+  withr::local_options(metacheck.llm.use = TRUE)
+  expect_false(.data_llm_classify())
+  local_mocked_bindings(
+    llm = function(...) stop("llm() must not be called"),
+    .llm_classify_batched = function(...) stop("llm() must not be called"))
+
+  # study groups: the rules place every file
+  files <- data.frame(
+    file_name = c("data.csv", "analysis.R", "stimulus1.png", "notes.txt"),
+    file_path = c("data.csv", "analysis.R", "materials/stimulus1.png", "notes.txt"),
+    data_type = c("data", "code", "materials", "documentation"))
+  grp <- data_group_llm(files)
+  expect_length(attr(grp, "unresolved"), 0)
+  expect_false(anyNA(grp$group))
+
+  # file types and column concepts: a file the rules cannot name and a column
+  # without a concept are not sent to the model, and the report names no model
+  d <- withr::local_tempdir()
+  write.csv(data.frame(q3 = c(512, 430, 655), zz = c("a", "b", "c")),
+            file.path(d, "data.csv"), row.names = FALSE)
+  writeLines("x", file.path(d, "thing.zzz"))
+  expect_no_error(mo <- module_run(NULL, "data_check", local_path = d, llm = TRUE))
+  expect_false(any(grepl("LLM", mo$report)))
+  expect_true(is.na(mo$summary_table$llm_cols_unanswered))
+  expect_true(is.na(mo$summary_table$llm_files_unanswered))
+})
+
+test_that("data_group_llm marks groups that rest on the repository alone", {
+  llm_use(FALSE)
+  # every file in a group shows the same label
+  one_label_per_group <- function(grp) {
+    lab <- .data_group_label(grp$group, grp$by_repo)
+    expect_true(all(tapply(lab, grp$group, \(x) length(unique(x))) == 1))
+  }
+  files <- data.frame(
+    repo_url = rep(c("https://osf.io/aaaaa", "https://osf.io/bbbbb"), c(2, 2)),
+    file_name = c("meta.R", "SOM.docx", "plan.docx", "ah1.jpg"),
+    file_path = c("meta.R", "SOM.docx", "plan.docx", "images/ah1.jpg"),
+    data_type = c("code", "documentation", "documentation", "materials"))
+  paper <- demopaper()
+  paper$text$text[1] <- "In Study 1, we ran a meta-analysis."
+  grp <- data_group_llm(files, paper = paper)
+  expect_equal(grp$group, c("ex1", "ex1", "ex2", "ex2"))
+  expect_equal(grp$by_repo, rep(TRUE, 4))
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2"))
+  one_label_per_group(grp)
+  # no mismatch with the one study the paper names
+  expect_length(attr(grp, "roster_check")$extra, 0)
+  expect_length(attr(grp, "roster_check")$missing, 0)
+
+  # a paper that names no study at all
+  paper0 <- demopaper()
+  paper0$text$text <- gsub("(?i)\\b(study|experiment|pilot)", "work",
+                           paper0$text$text, perl = TRUE)
+  expect_length(data_study_roster(paper0), 0)
+  grp <- data_group_llm(files, paper = paper0)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2"))
+  expect_length(attr(grp, "roster_check")$extra, 0)
+
+  # a path that names a study makes its whole group that study
+  files2 <- files
+  files2$file_path[3] <- "Study 2/plan.docx"
+  grp <- data_group_llm(files2, paper = paper)
+  expect_equal(grp$group, c("ex1", "ex1", "ex2", "ex2"))
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "ex2", "ex2"))
+  one_label_per_group(grp)
+
+  # the comparison with the paper names only codes the reader can find: the
+  # repository group ("repo 2") is not reported as a study the paper lacks
+  files4 <- files
+  files4$file_path[1] <- "Study 1/meta.R"
+  grp <- data_group_llm(files4, paper = paper)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("ex1", "ex1", "repo 2", "repo 2"))
+  expect_length(attr(grp, "roster_check")$extra, 0)
+  expect_length(attr(grp, "roster_check")$missing, 0)
+  # a study in a path that the paper does not name is still reported, and the
+  # paper's own study is not called missing while a repository group remains
+  files5 <- files
+  files5$file_path[3] <- "Study 3/plan.docx"
+  grp <- data_group_llm(files5, paper = paper)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "ex3", "repo 2"))
+  expect_equal(attr(grp, "roster_check")$extra, "ex3")
+  expect_length(attr(grp, "roster_check")$missing, 0)
+
+  # a file without a repository that falls into a group does not change its label
+  files3 <- rbind(files, data.frame(repo_url = NA, file_name = "notes.docx",
+                                    file_path = "notes.docx",
+                                    data_type = "documentation"))
+  grp <- data_group_llm(files3, paper = paper)
+  expect_equal(grp$group[5], "ex1")
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2", "repo 1"))
+  one_label_per_group(grp)
+
+  # also for a paper that names two studies: which repository holds which
+  # study is not known, so nothing is reported as missing or extra
+  paper$text$text[1] <- "Study 1 is a meta-analysis and Study 2 an experiment."
+  grp <- data_group_llm(files, paper = paper)
+  expect_equal(grp$group, c("ex1", "ex1", "ex2", "ex2"))
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "repo 2", "repo 2"))
+  expect_length(attr(grp, "roster_check")$extra, 0)
+  expect_length(attr(grp, "roster_check")$missing, 0)
+  one_label_per_group(grp)
+  # a path that names a study still gives that group its study code
+  grp <- data_group_llm(files2, paper = paper)
+  expect_equal(.data_group_label(grp$group, grp$by_repo),
+               c("repo 1", "repo 1", "ex2", "ex2"))
+})
+
 test_that("a column name that suggests personal data is confirmed by its values when it can be (#648, K6)", {
   f <- function(nm, x) data_check_pii_name(nm, x)$problem
   expect_false(f("phone", c("iPhone", "Android")))
@@ -1867,6 +2030,58 @@ test_that("one-letter study labels in file names count only when the paper confi
   grp <- data_group_llm(files, paper = paper)
   expect_equal(grp$group, c("ex1a", "ex1b", "ex2"))
   expect_equal(data_study_roster(paper, words = "study"), character(0))
+})
+
+test_that("data_study_roster reads the paper's own numbered studies only", {
+  f <- function(...) .data_study_roster_text(c(...))
+  # singular, sub-studies and pilots; a plural with a list or a range
+  expect_equal(f("We report Study 1, Study 2a and a pilot (Pilot 1)."),
+               c("ex1", "pilot1", "ex2a"))
+  expect_equal(f("Studies 1, 2 and 3 used the same items."), c("ex1", "ex2", "ex3"))
+  expect_equal(f("Experiments 1a and 1b; Experiment 2"), c("ex1a", "ex1b", "ex2"))
+  expect_equal(f("Experiments 1-3 validated the task.", "Experiment 4 did so again."),
+               c("ex1", "ex2", "ex3", "ex4"))
+  expect_equal(f("Studies 1 \u2013 4"), c("ex1", "ex2", "ex3", "ex4"))
+  expect_equal(f("(Study 1) and (Study 2)"), c("ex1", "ex2"))
+  expect_equal(f("pilot studies 1 and 2", "Pilot Study 1A was a test."),
+               c("pilot1", "pilot1a", "pilot2"))
+  # after a singular only the one number is a study
+  expect_equal(f("In Study 1, 2 participants were excluded."), "ex1")
+  # numbers that are no study: text found in PsyArXiv preprints
+  expect_length(f("sellers outside the study 25% displacement"), 0)
+  expect_length(f("In a previous study 37 , we showed that"), 0)
+  expect_length(f("In that pilot 0.5 s performed better"), 0)
+  expect_length(f("Semantic decision experiment2.4.1. Overview"), 0)
+  expect_length(f("what I was required to do in this study 4.88 0.35"), 0)
+  expect_length(f("Risk of bias in studies 18 Present assessments"), 0)
+  expect_length(f("Included studies 1) intervened on grief, 2) implemented"), 0)
+  expect_length(f("an online study 10 weeks earlier"), 0)
+  # a study of a cited paper
+  expect_equal(f("data from study 3 in McMurtrie et al. (2024). Study 1 was ours."), "ex1")
+  expect_equal(f("Experiment 2 of Kosch et al. (2022) and our Experiment 1"), "ex1")
+  expect_length(f("(i.e., Nadarevic et al., 2021 Study 3), the two-step"), 0)
+  expect_length(f("from Wessler et al. (2024, Experiment 2; data"), 0)
+  expect_length(f("in Burnett et al.'s (1998) experiments 1 and 2"), 0)
+  expect_length(f("In their Experiment 2, one hundred participants"), 0)
+  expect_equal(f("Study 1 in the lab; Study 2 in Germany"), c("ex1", "ex2"))
+  # the numbers continue from 1: a number that stands alone is not the paper's
+  expect_length(f("Study 2 only"), 0)
+  expect_equal(f("Experiment 1 and Experiment 2.", "see experiment 40"), c("ex1", "ex2"))
+  # beyond a gap, a study named with a capital at least twice still counts
+  expect_equal(f("Study 1.", "Study 3 measures.", "Study 3 tests.", "Study 4 once."),
+               c("ex1", "ex3"))
+  expect_equal(f("Study 1.", "In study 4 the authors.", "In study 4, they."), "ex1")
+  # studies and experiments are one series, whatever word is asked for
+  expect_equal(.data_study_roster_text("Study 1 and Experiment 2", "experiment"), "ex2")
+  expect_equal(.data_study_roster_text("Study 1 and Experiment 2", "study"), "ex1")
+  expect_length(.data_study_roster_text(c(NA, "")), 0)
+  # through a paper
+  paper <- demopaper()
+  paper$text$text <- gsub("(?i)\\b(study|studies|experiments?|pilots?)", "work",
+                          paper$text$text, perl = TRUE)
+  expect_length(data_study_roster(paper), 0)
+  paper$text$text[1] <- "Studies 1 and 2 are ours; a previous study 37 is not."
+  expect_equal(data_study_roster(paper), c("ex1", "ex2"))
 })
 
 test_that(".bh_is_trial_level_file reads only the header line (#477)", {
@@ -2814,4 +3029,31 @@ test_that("a table is read with the names of a header of two rows", {
   # (the cells of this file are text: the values are the numbers written)
   expect_equal(as.numeric(got$ID), 1:8)
   expect_equal(as.numeric(got[["Hard: N"]]), 31:38)
+})
+
+test_that("data files are not read once the time for reading a paper's files is used up (#839)", {
+  # Checks of deposits with 974 to 9,841 data files were stopped from outside
+  # at the end of the reading loop. The files not read by then are named.
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  for (i in 1:3)
+    utils::write.csv(data.frame(id = 1:5, score = 5:1), file.path(d, sprintf("data%d.csv", i)),
+                     row.names = FALSE)
+  all_read <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(length(unique(all_read$table$source_file)), 3)
+  expect_true(all(is.na(all_read$structure$not_read_reason)))
+  expect_false(any(grepl("metacheck.max_read_time", all_read$report, fixed = TRUE)))
+
+  # no time at all: the first file is read, the others are not
+  withr::local_options(metacheck.max_read_time = 0)
+  late <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(length(unique(late$table$source_file)), 1)
+  expect_equal(sum(grepl("metacheck.max_read_time", late$structure$not_read_reason, fixed = TRUE)), 2)
+  expect_true(any(grepl("2 data files were not read, because the 0 minutes for reading",
+                        late$report, fixed = TRUE)))
+
+  # no limit
+  withr::local_options(metacheck.max_read_time = Inf)
+  unlimited <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(length(unique(unlimited$table$source_file)), 3)
 })

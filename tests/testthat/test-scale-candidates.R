@@ -368,3 +368,29 @@ test_that(".scale_set_is_scores finds a set of totals or means (#850)", {
   expect_equal(out$totals_only, c(TRUE, TRUE, FALSE))
   expect_null(metacheck:::.scale_groups_mark_totals(NULL, list()))
 })
+
+test_that(".code_uses_name gives the answer of a search of the code's text", {
+  # The search of the whole text for every column of every candidate set took
+  # almost all of codebook_check's time for a deposit with tens of megabytes
+  # of code (r8swx_v3); the names are now collected once and looked up.
+  lines <- tolower(c(
+    "dat$act <- rowMeans(dat[, c(\"ACT1_1\", \"ACT1_2\")])", "x = df.item1.mean()",
+    "y <- foo.bar..baz", ".hidden <- 1; a. <- 2", "df['my col'] = df['q1 - text']",
+    "z <- item10 + item1x + xitem1 + item_1.", "COMPUTE hz = MEAN(h1 TO h3)."))
+  text <- paste(lines, collapse = "\n")
+  index <- metacheck:::.code_name_index(lines)
+  search <- function(x) grepl(paste0("(?<![a-z0-9_.])", metacheck:::.regex_escape(x), "(?![a-z0-9_])"),
+                              text, perl = TRUE)
+  names <- c("act1_1", "act1", "act", "dat", "item1", "df.item1", "df", "df.item1.mean", "foo.bar",
+             "foo.bar.", "foo", "bar", "baz", ".hidden", "hidden", "a.", "a", "my col", "q1 - text",
+             "q1", "text", "item10", "item1x", "xitem1", "item_1", "item_1.", "h1", "h3", "hz",
+             "mean", "notthere", "x(y", ".")
+  expect_equal(vapply(names, \(x) metacheck:::.code_uses_name(x, index, text), logical(1)),
+               vapply(names, search, logical(1)))
+  # a name that is part of a longer name is not used; one before a full stop is
+  expect_false(metacheck:::.code_uses_name("item1", index, text))
+  expect_true(metacheck:::.code_uses_name("item_1", index, text))
+  # without the collected names, the text is searched
+  expect_true(metacheck:::.code_uses_name("act1_1", NULL, text))
+  expect_false(metacheck:::.code_uses_name("act1", NULL, text))
+})

@@ -1036,3 +1036,27 @@ test_that("FAIR_repo completes a folder's own dataset_description.json and says 
   expect_true(any(grepl("Psych-DS descriptions completed", changes)))
   expect_true(any(grepl("`dataset_description.json`", changes, fixed = TRUE)))
 })
+
+
+test_that(".FAIR_repo_r_data_kind does not stop on an object whose R package is not installed (#826)", {
+  d <- withr::local_tempdir()
+  env <- new.env()
+  methods::setClass("Holder", representation(samples = "ANY"), where = env)
+  obj <- methods::new("Holder", samples = data.frame(id = 1:3))
+  cl <- class(obj)
+  attr(cl, "package") <- "notapkgxyz"
+  class(obj) <- cl
+  saveRDS(obj, file.path(d, "holder.rds"))
+  expect_equal(.FAIR_repo_r_data_kind(file.path(d, "holder.rds")), "other")
+  saveRDS(lm(mpg ~ wt, mtcars), file.path(d, "model.rds"))
+  expect_equal(.FAIR_repo_r_data_kind(file.path(d, "model.rds")), "model")
+  saveRDS(data.frame(x = 1:3), file.path(d, "table.rds"))
+  expect_equal(.FAIR_repo_r_data_kind(file.path(d, "table.rds")), "table")
+  m <- lm(mpg ~ wt, mtcars)
+  d2 <- data.frame(x = 1:3)
+  save(m, d2, file = file.path(d, "ws.RData"))
+  expect_equal(.FAIR_repo_r_data_kind(file.path(d, "ws.RData")), "model")
+  nested <- list(d = data.frame(x = 1:3))
+  save(nested, file = file.path(d, "nested.RData"))
+  expect_equal(.FAIR_repo_r_data_kind(file.path(d, "nested.RData")), "other")
+})

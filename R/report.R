@@ -59,6 +59,15 @@
 #' args <- list(power = list(seed = 8675309))
 #' ```
 #'
+#' Every module has the argument `llm`, which says whether that module may use the language model. Its default copies the global setting `llm_use()`. To let only some modules use the model, turn the global setting off and turn it on for those modules:
+#' ```
+#' llm_use(FALSE)
+#' args <- list(power = list(llm = TRUE))
+#' ```
+#' A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
+#'
+#' When `codebook_check` comes before `scale_check` in `modules`, `codebook_check` is run with `extract_scales = TRUE` and `scale_report = FALSE`, so that the data files are read once and the scales are reported once, by `scale_check`. Give `codebook_check` a value for `extract_scales` in `args` to decide this yourself.
+#'
 #' @param paper a paper object or a paperlist object
 #' @param modules a vector of modules to run (names for built-in modules or paths for custom modules)
 #' @param output_file the name of the output file. Without it, the report is
@@ -102,6 +111,9 @@ report <- function(paper,
                      "power",
                      "repo_check",
                      "code_check",
+                     "data_check",
+                     "codebook_check",
+                     "scale_check",
                      "stat_check",
                      "stat_p_exact",
                      "stat_p_nonsig",
@@ -462,6 +474,13 @@ report_repository <- function(path,
 #' args <- list(power = list(seed = 8675309))
 #' ```
 #'
+#' Every module has the argument `llm`, which says whether that module may use the language model. Its default copies the global setting `llm_use()`. To let only some modules use the model, turn the global setting off and turn it on for those modules:
+#' ```
+#' llm_use(FALSE)
+#' args <- list(power = list(llm = TRUE))
+#' ```
+#' A module later in the series that reads the result of an earlier one (ethics_check reads the result of power) uses that result as it was made.
+#'
 #' @param paper a paper object
 #' @param modules a vector of modules to run
 #' @param args optional list of arguments to pass to modules
@@ -476,6 +495,8 @@ report_repository <- function(path,
 report_module_run <- function(paper, modules, args = list()) {
   .sess_owned <- .session_enter()
   on.exit(.session_exit(.sess_owned), add = TRUE)
+  # codebook_check finds the scales that scale_check reports
+  args <- .scale_check_args(modules, args)
   # set up progress bar
   pb <- pb(
     length(modules),
@@ -959,8 +980,10 @@ report_qmd <- function(module_output, paper = list()) {
   parts <- c(qmd_header, summary_text, module_reports,
              table_assets, closing_div, "\n")
   # nothing quoted from the paper or its files is run when the page is built
-  # (#854): the title in the YAML header, the module texts, all of it
-  report_text <- .report_inert_code(paste(parts, collapse = "\n\n"))
+  # (#854): the title in the YAML header, the module texts, all of it; for
+  # the page Quarto builds, Quarto's shortcodes too
+  report_text <- .report_inert_code(paste(parts, collapse = "\n\n"),
+                                    quarto = !.report_is_static(report_type()))
 
   return(report_text)
 }

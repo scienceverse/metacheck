@@ -1684,6 +1684,66 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # once by code_check and again by data_check.
 .download_for_run <- function() isTRUE(getOption("metacheck.download_for_run"))
 
+# ── A time limit for downloading from one repository (#839, #890) ───────────
+# The budget of download_repo_files() counts bytes only, and thousands of
+# small files cost next to nothing in bytes but a request each: checks of
+# deposits with thousands of files ran until the computer that started them
+# stopped the whole check, and the report was lost (an OSF zip of 49,669
+# members took 87 minutes by byte range, a GitHub repository of 9,929 files
+# 120 minutes one file per request). options(metacheck.max_download_time)
+# gives the minutes that may be spent on requests for the files of one
+# repository within one run (15 by default; Inf for no limit). When they
+# are used up, the files not yet fetched are left out and reported with that
+# reason, as the files over the byte budget are, and the check goes on with
+# the files it has. A request that is under way is not cut short.
+.download_time_limit <- function() {
+  minutes <- suppressWarnings(as.numeric(getOption("metacheck.max_download_time", 15)))
+  if (length(minutes) != 1L || is.na(minutes) || minutes < 0) minutes <- 15
+  minutes * 60
+}
+
+# The same for reading: the minutes data_check may spend reading the data
+# files of one paper (options(metacheck.max_read_time), 15 by default; Inf
+# for no limit). Four checks of deposits with 974 to 9,841 data files were
+# stopped from outside at the end of that loop (#839); the files not read by
+# then are named in the report, and the check goes on with the others.
+.read_time_limit <- function() {
+  minutes <- suppressWarnings(as.numeric(getOption("metacheck.max_read_time", 15)))
+  if (length(minutes) != 1L || is.na(minutes) || minutes < 0) minutes <- 15
+  minutes * 60
+}
+
+# The seconds spent per repository: kept for the run (report_module_run() or
+# a top-level module_run(), see session.R), so that the checks of one run
+# share the limit as they share the byte budget; without a run, for one call.
+.download_clock <- function() {
+  sess <- .mc_session_env$current
+  if (is.null(sess)) return(new.env(parent = emptyenv()))
+  if (is.null(sess$download_time)) sess$download_time <- new.env(parent = emptyenv())
+  sess$download_time
+}
+
+# What .zip_fetch_members() records for a member it did not ask for because
+# its deadline had passed
+.download_time_error <- "the time for downloading was used up"
+
+# The order in which files are fetched one by one when there are many, so
+# that what the time limit leaves out is what the checks need least: code,
+# readmes and codebooks first, then tables of data, then the rest. The order
+# within each kind is kept (smallest first).
+.download_priority <- function(files) {
+  if (is.null(files) || !nrow(files)) return(integer(0))
+  name <- as.character(files$file_name %||% basename(files$file_path))
+  path <- as.character(files$file_path %||% name)
+  type <- tryCatch(data_classify_files(name, path, group = files$repo_url),
+                   error = function(e) rep(NA_character_, length(name)))
+  ext <- tolower(tools::file_ext(name))
+  first <- type %in% c("code", "output") | !is.na(code_lang(name)) |
+    (type %in% "documentation" & .data_doc_role(name) %in% c("codebook", "readme"))
+  second <- type %in% "data" & data_format(ext) %in% "tabular"
+  unname(ifelse(first, 1L, ifelse(second, 2L, 3L)))
+}
+
 # The files of a listing a run of the code could need: every file, except
 # images, sound, video and documents that hosts send one by one, since there each
 # such file is a request of its own and a script rarely reads one; a script that
@@ -1797,6 +1857,29 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
        member_dest = .safe_write_path(paste0(arc_path, ".contents"), root = root))
 }
 
+# A place on disk that .repo_budget() works out (`make()`), kept under `key`
+# for the run (report_module_run() or a top-level module_run(), see
+# session.R); without a run it is worked out each time. Each place costs a
+# look at its folder and at the full path's length (.safe_write_path()), and
+# .repo_budget() asks for the place of every chosen file of a repository in
+# every call of download_repo_files(). data_check downloads a sample of each
+# group of similar files with a call of its own (#864): for a repository of
+# 10,726 files (github.com/JClingo/decanalization) that took over 40 minutes
+# of working out the same places, and the computer that ran the check stopped
+# it (#839). The places depend only on the repository, the file's path and
+# the download folder, which are in the key.
+.budget_place <- function(key, make) {
+  sess <- .mc_session_env$current
+  if (is.null(sess)) return(make())
+  if (is.null(sess$budget_places)) sess$budget_places <- new.env(parent = emptyenv())
+  place <- sess$budget_places[[key]]
+  if (is.null(place)) {
+    place <- make()
+    sess$budget_places[[key]] <- place
+  }
+  place
+}
+
 # The download budget of one repository (#699): from its full listing
 # (`listing`, repo_check()'s table), the files of the kinds the checks
 # download (.budget_counted()), with a known size and none over
@@ -1844,15 +1927,25 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   # under the names download_repo_files() stores them by (#700)
   rel <- .case_clash_rename(rep(repo, n), rel)
   storage_col <- L$provider %||% rep(NA_character_, n)
-  on_disk <- vapply(which(pick), function(j) {
-    p <- suppressWarnings(.safe_write_path(
-      .repo_cache_path(repo, rel[j], cache = cache, storage = storage_col[j]),
-      root = .repo_cache_subdir(repo, cache)))
-    if (isTRUE(file.size(p) > 0)) return(TRUE)
-    if (!is_mem[j]) return(FALSE)
-    m <- .zip_member_target(mem_col[j], .archive_member_paths(arc_col[j], repo, cache)$member_dest)
-    !is.na(m) && isTRUE(file.size(m) > 0)
-  }, logical(1))
+  # Where a chosen file is kept, and where a member of an archive is: the
+  # same in every call of a run, so worked out once per run (.budget_place()).
+  root <- .repo_cache_subdir(repo, cache)
+  picked <- which(pick)
+  place <- vapply(picked, function(j)
+    .budget_place(paste("file", root, storage_col[j], rel[j], sep = "\r"), function()
+      suppressWarnings(.safe_write_path(
+        .repo_cache_path(repo, rel[j], cache = cache, storage = storage_col[j]),
+        root = root))), character(1))
+  # the sizes of all of them in one question to the disk
+  on_disk <- (file.size(place) > 0) %in% TRUE
+  in_archive <- which(!on_disk & is_mem[picked])
+  if (length(in_archive)) {
+    member <- vapply(picked[in_archive], function(j)
+      .budget_place(paste("member", root, arc_col[j], mem_col[j], sep = "\r"), function()
+        .zip_member_target(mem_col[j], .budget_place(paste("archive", root, arc_col[j], sep = "\r"), function()
+          .archive_member_paths(arc_col[j], repo, cache)$member_dest))), character(1))
+    on_disk[in_archive] <- (file.size(member) > 0) %in% TRUE
+  }
   st$pick <- keys[pick]
   st$reserve <- sum(size[pick][!on_disk])
   st$disk <- .repo_disk_bytes(.repo_cache_subdir(repo, cache))
@@ -1910,6 +2003,17 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 #' `max_download_size`: files from earlier calls, earlier runs (with
 #' `cache = TRUE`), archive copies and the files unpacked from them all count,
 #' a file unpacked from an archive at its unpacked size (#699).
+#'
+#' A third limit counts time: the requests for the files of one repository may
+#' take 15 minutes within one run (`options(metacheck.max_download_time = )`,
+#' in minutes; `Inf` for no limit). Thousands of small files fit any budget in
+#' bytes, but each is a request, and such downloads took over an hour (#839).
+#' When the time is used up, the files not yet fetched are left out and
+#' reported like the files over the budget. With more than 100 files to fetch
+#' one by one, code, readmes and codebooks are asked for first, then tables of
+#' data, then the rest, so that the files left out are those the checks need
+#' least. From GitHub and GitLab, more than 500 wanted files are fetched as
+#' the repository's archive, whatever else it holds (#890).
 #'
 #' @param files a data.frame of files (as returned by `repo_check()`'s
 #'   `table`): needs `repo_url`, `file_url`, and `file_path` or `file_name`
@@ -1993,7 +2097,8 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 #'   to the paper it belongs to without re-joining on `repo_url`). A fourth
 #'   attribute, `"limit_refused"`, is a character vector with one element per
 #'   row of `files`: why a file was left out by `max_file_size`,
-#'   `max_download_size` or `max_files_per_repo`, and `NA` for every other
+#'   `max_download_size`, `max_files_per_repo` or the time for downloading
+#'   (`options(metacheck.max_download_time)`), and `NA` for every other
 #'   row, so that a caller does not fetch such a file another way (#699).
 #' @export
 #' @keywords internal
@@ -2084,6 +2189,28 @@ download_repo_files <- function(files,
   mb <- 1024 * 1024
   gated <- data.frame(repo_url = character(0), message = character(0),
                       stringsAsFactors = FALSE)
+  # The time limit per repository (.download_time_limit(), #839): the seconds
+  # each repository's requests have taken in this run, and what is left of
+  # them. A file not fetched because they were used up is left out with
+  # `refused_time`, like a file over the byte budget.
+  time_limit <- .download_time_limit()
+  clock <- .download_clock()
+  clock_key <- function(repo) paste0("repo:", repo)
+  time_left <- function(repo) {
+    if (!is.finite(time_limit)) return(Inf)
+    time_limit - (clock[[clock_key(repo)]] %||% 0)
+  }
+  time_spend <- function(repo, since, share = 1) {
+    secs <- as.numeric(difftime(Sys.time(), since, units = "secs")) * share
+    for (r in unique(repo)) {
+      key <- clock_key(r)
+      clock[[key]] <- (clock[[key]] %||% 0) + secs
+    }
+    invisible(NULL)
+  }
+  refused_time <- sprintf(
+    "it was not downloaded, because the %s minutes for downloading the files of one repository were used up (options(metacheck.max_download_time))",
+    .cap_num(round(time_limit / 60, 1)))
   # Individual files skipped because they exceed max_file_size (the repo is still
   # downloaded — only these files are left out). Recorded for reporting. Moved
   # up here (was previously defined just before the has_url loop below) so the
@@ -2272,9 +2399,12 @@ download_repo_files <- function(files,
       # members, smallest first: a member of the repository's choice of files
       # while the folder stays within the budget, any other member from what
       # is left after the whole choice (see budget_of() above, #699)
-      st <- budget_of(repo)
-      chosen <- files_key[cand] %in% st$pick
+      # (worked out only when a member is missing: it looks at every chosen
+      # file of the repository, and a call for files that are all on disk,
+      # such as data_check's samples of similar files, needs none of it, #839)
       miss <- which(!saved)
+      st <- if (length(miss)) budget_of(repo)
+      chosen <- if (length(miss)) files_key[cand] %in% st$pick else logical(length(cand))
       miss <- miss[order(cand_size[miss], files$archive_url[cand[miss]],
                          files$archive_member[cand[miss]])]
       take <- logical(length(cand))
@@ -2295,6 +2425,13 @@ download_repo_files <- function(files,
 
       for (arc in unique(files$archive_url[to_fetch])) {
         idx <- to_fetch[files$archive_url[to_fetch] == arc]
+        # no time left for this repository (#839)
+        if (time_left(repo) <= 0) {
+          files$.limit_refused[idx] <- refused_time
+          next
+        }
+        arc_t0 <- Sys.time()
+        arc_deadline <- if (is.finite(time_limit)) arc_t0 + time_left(repo)
         ap <- arc_paths(arc, repo)
         arc_path <- ap$arc_path
         member_dest <- ap$member_dest
@@ -2354,11 +2491,20 @@ download_repo_files <- function(files,
                                max_whole_bytes = whole_bytes,
                                skip_on_api_limit = skip_on_api_limit)
           else
+            # With many members wanted and a time limit, the byte ranges with
+            # the members the checks need most are asked for first
+            # (.download_priority(), #839): of the 49,669 members of the zips
+            # of osf.io/vd2jm the limit left out 16,113, among them most of
+            # its 292 tables.
             .zip_fetch_members(arc, names = files$archive_member[idx], dest = member_dest,
                               cache = cache, skip_on_api_limit = skip_on_api_limit,
                               max_whole_bytes = whole_bytes, archive_path = arc_path,
-                              request_bytes = request_bytes, size = arc_size),
+                              request_bytes = request_bytes, size = arc_size,
+                              deadline = arc_deadline,
+                              priority = if (!is.null(arc_deadline) && length(idx) > 100L)
+                                .download_priority(files[idx, , drop = FALSE])),
           error = function(e) conditionMessage(e))
+        time_spend(repo, arc_t0)
         # a whole copy of the archive kept by this fetch counts against the
         # budget, beside its members (#698, #699)
         if (!had_copy && file.exists(arc_path))
@@ -2383,8 +2529,12 @@ download_repo_files <- function(files,
             stringsAsFactors = FALSE))
           next
         }
-        for (k in idx) {
-          row <- fetched[fetched$name == files$archive_member[k], , drop = FALSE]
+        # each member's row, found for all at once: one comparison of all
+        # names per member took minutes for an archive of 20,000 members
+        at <- match(files$archive_member[idx], fetched$name)
+        for (j in seq_along(idx)) {
+          k <- idx[j]
+          row <- fetched[if (is.na(at[j])) 0L else at[j], , drop = FALSE]
           if (nrow(row) == 0) {
             # the archive no longer holds it: recorded, as every other member
             # that could not be fetched is
@@ -2396,6 +2546,11 @@ download_repo_files <- function(files,
             next
           }
           if (!isTRUE(row$ok[[1]]) || is.na(row$path[[1]])) {
+            # not asked for, because the repository's time was used up (#839)
+            if (identical(row$error[[1]], .download_time_error)) {
+              files$.limit_refused[k] <- refused_time
+              next
+            }
             # a file whose path would leave its folder ("../escape.txt") is
             # refused on purpose: reported as "failed after retries ... Re-run
             # to retry", which cannot help (#700), it is named with its reason
@@ -2480,9 +2635,10 @@ download_repo_files <- function(files,
     # missing files, smallest first: a file of the repository's choice while
     # the folder stays within the budget, any other file from what is left
     # after the whole choice (see budget_of() above, #698, #699)
-    st <- budget_of(repo)
-    chosen <- files_key[c_idx] %in% st$pick
+    # (worked out only when a file is missing, as for the members above)
     missing_order <- which(!c_cached)
+    st <- if (length(missing_order)) budget_of(repo)
+    chosen <- if (length(missing_order)) files_key[c_idx] %in% st$pick else logical(length(c_idx))
     missing_order <- missing_order[order(c_size[missing_order],
                                          files$.cache_path[c_idx[missing_order]])]
     take_missing <- integer(0)
@@ -2504,7 +2660,7 @@ download_repo_files <- function(files,
     # downloaded, so that together they stay within it (#699).
     unknown <- idx[!over & is.na(sizes) & !is_cached]
     if (length(unknown) > 0) {
-      left <- free_bytes(st)
+      left <- free_bytes(budget_of(repo))
       lim <- min(if (is.finite(repo_file_cap)) repo_file_cap * mb else Inf, left)
       if (lim > 0) {
         files$.byte_cap[unknown] <- lim
@@ -2635,6 +2791,12 @@ download_repo_files <- function(files,
           label, skip_why))
         return(invisible(NULL))
       }
+      # no time left for this repository: its rows stay in `remaining`, where
+      # the file-by-file loop below records why they were not fetched (#839)
+      zip_repo <- files$repo_url[ridx[1]]
+      if (time_left(zip_repo) <= 0) return(invisible(NULL))
+      zip_t0 <- Sys.time()
+      on.exit(time_spend(zip_repo, zip_t0), add = TRUE)
       # These rows are not cached, so a location they carry is out of date;
       # cleared, a location after the zip means the zip wrote that file.
       # Kept, a row the zip did not deliver counted as done and was never
@@ -2720,6 +2882,12 @@ download_repo_files <- function(files,
       archive_bytes <- .archive_size_estimate(listing, repo)
       if (.archive_worth_it(n_wanted, record_n, wanted_bytes, archive_bytes))
         return(NA_character_)
+      # hundreds of files wanted: the archive, whatever else it holds. One by
+      # one they take a request each, about one a second: 7,243 files of a
+      # repository of 700 MB were not fetched in 70 minutes (#890). The
+      # archive's size was held to twice the budget before this is asked
+      # (.archive_size_refusal()).
+      if (n_wanted > 500L && isTRUE(is.finite(archive_bytes))) return(NA_character_)
       # a small archive is taken for any two or more files: one request for
       # under 5 MB costs less than one request per file, and GitHub limits
       # the number of requests per hour
@@ -2874,6 +3042,12 @@ download_repo_files <- function(files,
       # checking repo_url alone would wrongly route those through the
       # unthrottled path too. is_osfstorage() (defined above) already makes
       # this per-file distinction; reuse it here.
+      # With many files to fetch, those the checks need most come first, so
+      # that the time limit leaves out the others (.download_priority(), #839)
+      if (is.finite(time_limit) && length(remaining) > 100L) {
+        repo_order <- match(files$repo_url[remaining], unique(files$repo_url[remaining]))
+        remaining <- remaining[order(repo_order, .download_priority(files[remaining, , drop = FALSE]))]
+      }
       is_zenodo_file <- grepl("zenodo\\.org", files$file_url[remaining], ignore.case = TRUE)
       # a file of unknown size is fetched one at a time with its byte limit
       # (.download_capped(), #583)
@@ -2882,13 +3056,28 @@ download_repo_files <- function(files,
       remaining_parallel <- remaining[is_parallel_safe]
       remaining_seq <- remaining[!is_parallel_safe]
 
-      if (length(remaining_parallel) > 0) {
+      # In groups of 50 when there are more, so that the time limit can be
+      # looked at between them (#839); the time of a group is shared by its
+      # repositories by their number of files
+      parallel_groups <- if (is.finite(time_limit) && length(remaining_parallel) > 50L)
+        split(remaining_parallel, ceiling(seq_along(remaining_parallel) / 50)) else
+        list(remaining_parallel)
+      for (group_rows in parallel_groups) {
+        if (length(group_rows) == 0) next
+        late <- vapply(files$repo_url[group_rows], \(r) time_left(r) <= 0, logical(1))
+        files$.limit_refused[group_rows[late]] <- refused_time
+        if (!is.null(pb)) for (k in which(late)) pb$tick()
+        group_rows <- group_rows[!late]
+        if (length(group_rows) == 0) next
+        group_t0 <- Sys.time()
         errs <- .download_many_parallel(
-          files$file_url[remaining_parallel], files$.cache_path[remaining_parallel],
-          as.numeric(files$file_size[remaining_parallel]),
+          files$file_url[group_rows], files$.cache_path[group_rows],
+          as.numeric(files$file_size[group_rows]),
           skip_on_api_limit = skip_on_api_limit)
-        for (k in seq_along(remaining_parallel)) {
-          i <- remaining_parallel[k]
+        for (r in unique(files$repo_url[group_rows]))
+          time_spend(r, group_t0, share = mean(files$repo_url[group_rows] %in% r))
+        for (k in seq_along(group_rows)) {
+          i <- group_rows[k]
           if (is.na(errs[k])) {
             files$file_location[i] <- files$.cache_path[i]
           } else {
@@ -2903,6 +3092,13 @@ download_repo_files <- function(files,
       }
 
       for (i in remaining_seq) {
+        # no time left for this file's repository (#839)
+        if (time_left(files$repo_url[i]) <= 0) {
+          files$.limit_refused[i] <- refused_time
+          if (!is.null(pb)) pb$tick()
+          next
+        }
+        file_t0 <- Sys.time()
         # A file of unknown size gets what is left after the files of
         # unknown size before it (#699)
         st_i <- if (!is.na(files$.byte_cap[i])) budget_of(files$repo_url[i])
@@ -2949,9 +3145,25 @@ download_repo_files <- function(files,
             paper_id = if ("paper_id" %in% names(files)) files$paper_id[i] else NA_character_,
             error = err, stringsAsFactors = FALSE))
         }
+        time_spend(files$repo_url[i], file_t0)
         if (!is.null(pb)) pb$tick()
       }
     }
+  }
+
+  # Report the files left out because a repository's time was used up (#839),
+  # as the files left out by the byte budget are reported.
+  timed_out <- files$.limit_refused %in% refused_time & is.na(files$file_location)
+  for (repo in unique(files$repo_url[timed_out])) {
+    n_late <- sum(timed_out & files$repo_url %in% repo)
+    msg <- sprintf(
+      paste0("Repository %s: %d file%s not downloaded, because the %s minutes for ",
+             "downloading the files of one repository were used up. Raise ",
+             "`options(metacheck.max_download_time = )` to include more."),
+      repo, n_late, plural(n_late), .cap_num(round(time_limit / 60, 1)))
+    .cap_report(msg)
+    gated <- rbind(gated, data.frame(repo_url = repo, message = msg,
+                                     stringsAsFactors = FALSE))
   }
 
   # Report the failures instead of swallowing them: without this, a transient

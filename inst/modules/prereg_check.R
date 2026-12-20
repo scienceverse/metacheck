@@ -11,9 +11,13 @@
 #'
 #' When the article links an OSF project and not the registration, the registrations made from that project are read, and the report says that the article links the project. When the sentence with the link says the study was registered, and no registration was made from the project, the report says so and the check is yellow: a project can be changed after the fact. An Open-Ended Registration, the OSF's free-text template that is also used to store a fixed copy of files, counts as a preregistration only when the article says, without denying it, that the study was preregistered, or the sentence with the link says it was registered; otherwise it is named in the report and not counted (`open_ended_not_counted`). The OSF is asked once per linked id, and the answers are kept for the session (`osf_cache_clear()`).
 #'
+#' The module also finds the registration numbers of other study registries in the text and links of the article (`registration_ids()`): ClinicalTrials.gov, ISRCTN, the EU registers (EudraCT, CTIS), the WHO's primary clinical trial registries (ANZCTR, ChiCTR, DRKS, CTRI, jRCT and UMIN, PACTR, IRCT, the Netherlands Trial Register, ReBEC, CRiS, TCTR and others), PROSPERO and INPLASY, the AEA RCT Registry, EGAP, RIDIE, PreclinicalTrials.eu and the Animal Study Registry. These are named in the report with a link to the record where one can be made, and returned as `registrations`; they are not counted in `preregistration`. The summary table gives their number (`registrations_other`) and the numbers themselves (`registration_ids`). The study's own registrations on ClinicalTrials.gov (`ctgov_info()`, up to 100 in one request), ISRCTN (`isrctn_info()`, up to 40 in one request), DRKS (`drks_info()`, one request every 10 seconds), the EU Clinical Trials Register (`euctr_info()`, up to 5 in one request), CTIS (`ctis_info()`, one request each), the AEA RCT Registry (`aea_info()`, one request each), PreclinicalTrials.eu (`pcte_info()`, all in one request), the Animal Study Registry (`asr_info()`, its DataCite metadata), INPLASY (`inplasy_info()`, the protocol's PDF) , PROSPERO (`prospero_info()`, one request each) and, from a snapshot of the WHO ICTRP when there is one (`ictrp_info()`, no requests), the other registries of the WHO network (ANZCTR, ChiCTR, CRiS, CTRI, jRCT and UMIN, IRCT, PACTR, the Dutch register and others) are read. For ClinicalTrials.gov the report gives when each was registered and the study started, the sample size and the primary outcomes; ClinicalTrials.gov gives the current version of a registration, which may have been changed since the study started. For ISRCTN, which keeps the earlier text of a changed item, it gives when the trial was registered and recruitment started, which items have changed, and the primary outcomes as registered. For PROSPERO, which keeps every version, it gives when the review was registered and started, how far the review was when it was registered, which items have changed since, and the main outcomes as registered. They are returned as `registration_info`, and `registered_after_start` in the summary table counts those registered after the study started (for a review on PROSPERO: after data extraction had started), which makes the check yellow. The content of the other registries is not read yet.
+#'
 #' The summary table also says what the article itself states: `not_preregistered` (with the sentence in `not_preregistered_statement`) when it says the study was not preregistered, and `registered_report` when the article type or the title names a Registered Report.
 #'
-#' If you want to extend the package to be able to download information from other preregistration sites, reach out to the Metacheck development team.
+#' In the table, `sample_size_text` is the answer about the sample size as it was written, and `sample_size` the sample size as a whole number only when the whole answer is one ("120", "1,200"; not "14 people"), as the other registries give it.
+#'
+#' If you want to extend the package to be able to download information from other registries, reach out to the Metacheck development team.
 
 #'
 #' @keywords method
@@ -27,9 +31,10 @@
 #' @param cache if TRUE, reuse a previously cached AsPredicted preregistration
 #'   (see `aspredicted_info()` and `repo_info_cache_clear()`) instead of asking
 #'   again
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-prereg_check <- function(paper, cache = FALSE) {
+prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   # paper <- psychsci[[218]] # to test
   # and paper <- xml[["09567976251396084"]] for multiple aspredicted
   # osf: paper <- xml[["09567976221114055"]]
@@ -38,6 +43,9 @@ prereg_check <- function(paper, cache = FALSE) {
   # table ----
   links_ap <- aspredicted_links(paper)
   links_osf <- osf_links(paper)
+  # registration numbers of the other registries (ClinicalTrials.gov, ISRCTN,
+  # the WHO's primary registries, PROSPERO, ...): found and named, not read
+  regs_other <- registration_ids(paper)
 
   # what the article itself says ----
   # Whether it says the study was (not) preregistered, and whether it is a
@@ -58,7 +66,93 @@ prereg_check <- function(paper, cache = FALSE) {
     # "" and not NA, which the summary of a list replaces with 0
     st$not_preregistered_statement <- ifelse(st$not_preregistered, said$not_preregistered[i], "")
     st$registered_report <- said$registered_report[i] %in% TRUE
+    # the registrations of the study in other registries, per paper ("" and
+    # not NA); a trial the article only mentions is not counted
+    own <- regs_other[regs_other$role == "registration", , drop = FALSE]
+    mentioned <- regs_other[regs_other$role != "registration", , drop = FALSE]
+    n_other <- c(table(own$paper_id))
+    st$registrations_other <- unname(n_other[st$paper_id])
+    st$registrations_other[is.na(st$registrations_other)] <- 0L
+    st$registration_ids <- vapply(st$paper_id, \(p)
+      paste(own$id[own$paper_id %in% p], collapse = "; "), character(1), USE.NAMES = FALSE)
+    # the study's own registrations in the registries metacheck reads
+    # (.prereg_readers(): ClinicalTrials.gov, ISRCTN, PROSPERO) are read, each number
+    # once; the other registries are named only
+    info_by <- list()
+    read <- rep(FALSE, nrow(own))
+    for (rv in intersect(names(.prereg_readers()), unique(own$read_via))) {
+      x <- .prereg_readers()[[rv]]$info(own[own$read_via %in% rv, , drop = FALSE], cache = cache)
+      x <- x[is.na(x$error), , drop = FALSE]
+      read <- read | paste(own$paper_id, own$id) %in% paste(x$paper_id, x$id)
+      # one row per registration of a paper ("CRD42018089581" and its record
+      # link "PROSPERO record 89581" are one)
+      x <- x[!duplicated(paste(x$paper_id, x$url)), , drop = FALSE]
+      if (nrow(x) > 0) info_by[[rv]] <- x
+    }
+    late <- do.call(rbind, lapply(info_by, \(x)
+      x[x$registered_prospectively %in% FALSE, c("paper_id", "id"), drop = FALSE]))
+    if (is.null(late)) late <- data.frame(paper_id = character(0), id = character(0))
+    n_late <- c(table(late$paper_id))
+    st$registered_after_start <- unname(n_late[st$paper_id])
+    st$registered_after_start[is.na(st$registered_after_start)] <- 0L
     resp$summary_table <- st
+    resp$registrations <- regs_other
+    if (length(info_by) > 0) resp$registration_info <- dplyr::bind_rows(info_by)
+
+    as_table <- function(x) {
+      shown <- data.frame(
+        registry = x$registry_name,
+        registration = ifelse(is.na(x$url), x$id, link(x$url, x$id))
+      )
+      if (nrow(st) > 1) shown <- cbind(paper_id = x$paper_id, shown)
+      shown
+    }
+    if (nrow(regs_other) > 0) {
+      old_summary <- resp$summary_text
+      other_text <- NULL
+      if (nrow(own) > 0) {
+        reg_names <- unique(own$registry_name)
+        if (identical(resp$summary_text, "No preregistration links were found."))
+          resp$summary_text <- "No OSF or AsPredicted preregistration links were found."
+        resp$summary_text <- paste(resp$summary_text, sprintf(
+          "We found %d registration%s in other registries (%s).",
+          nrow(own), plural(nrow(own)), paste(reg_names, collapse = ", ")))
+        if (nrow(late) > 0) resp$summary_text <- paste(resp$summary_text, sprintf(
+          "%d %s registered after the study started%s.",
+          nrow(late), plural(nrow(late), "was", "were"),
+          if (any(late$id %in% info_by$prospero$id)) " (for a review: after data extraction had started)" else ""))
+        for (rv in names(info_by))
+          other_text <- c(other_text, .prereg_readers()[[rv]]$report(info_by[[rv]], nrow(st) > 1))
+        unread <- own[!read, , drop = FALSE]
+        if (nrow(unread) > 0) {
+          unread_names <- unique(unread$registry_name)
+          other_text <- c(other_text,
+            sprintf("The article names %d registration%s in %s that metacheck cannot read yet. Check %s by hand, and compare %s with the article:",
+                    nrow(unread), plural(nrow(unread)),
+                    plural(length(unread_names), "a registry", "registries"),
+                    plural(nrow(unread), "it", "them"), plural(nrow(unread), "it", "them")),
+            scroll_table(as_table(unread))
+          )
+        }
+      }
+      # trials the article names without saying they are its own (an earlier
+      # trial, the trials of a review): shown apart, not counted
+      if (nrow(mentioned) > 0) other_text <- c(other_text, collapse_section(c(
+        sprintf("The article also names %d registered stud%s without saying %s the study's own registration:",
+                nrow(mentioned), plural(nrow(mentioned), "y", "ies"),
+                plural(nrow(mentioned), "it is", "they are")),
+        scroll_table(as_table(mentioned))
+      ), "Other registered studies named in the article"))
+      if (is.null(resp$report)) {
+        resp$report <- resp$summary_text
+      } else if (identical(resp$report[[1]], old_summary)) {
+        resp$report[[1]] <- resp$summary_text
+      }
+      resp$report <- c(resp$report, other_text)
+      if (nrow(own) > 0 && identical(resp$traffic_light, "na")) resp$traffic_light <- "info"
+      # a registration submitted after the study started
+      if (nrow(late) > 0 && resp$traffic_light %in% c("na", "info")) resp$traffic_light <- "yellow"
+    }
 
     said_text <- NULL
     if (nrow(st) == 1) {
@@ -215,6 +309,10 @@ prereg_check <- function(paper, cache = FALSE) {
   prereg_schemas <- c(ps, ap_rows) |>
     lapply(\(x) lapply(x, collapse_field))
   prereg_info <- do.call(dplyr::bind_rows, prereg_schemas)
+  # collapse_field() made every field text; the sample size is a number, as
+  # in the other registries, and the answer is in sample_size_text (#889)
+  if ("sample_size_text" %in% names(prereg_info))
+    prereg_info$sample_size <- .prereg_sample_count(prereg_info$sample_size_text)
 
   ## every registration inaccessible, nothing else found ----
   # The sentences naming the links that could not be read, used below
@@ -389,7 +487,7 @@ prereg_check <- function(paper, cache = FALSE) {
   }
 
   # report ----
-  has_sample_size <- "sample_size" %in% names(counted)
+  has_sample_size <- "sample_size_text" %in% names(counted)
   report_text <- sprintf(
     "Meta-scientific research has shown that deviations from preregistrations are often not reported or checked, and that the most common deviations concern the sample size. We recommend manually checking the full preregistration at the link%s above%s.",
     nrow(counted) |> plural(),
@@ -406,7 +504,8 @@ prereg_check <- function(paper, cache = FALSE) {
   )
 
   if (has_sample_size) {
-    samplesize_table <- counted[, c("id", "sample_size")]
+    # the answer as it was written (#889)
+    samplesize_table <- data.frame(id = counted$id, sample_size = counted$sample_size_text)
   } else {
     samplesize_table <- NULL
   }

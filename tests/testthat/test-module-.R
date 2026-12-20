@@ -82,7 +82,7 @@ test_that("module_help", {
   help <- module_help("marginal")
 
   title <- "Marginal Significance"
-  usage <- "module_run(paper, \"marginal\")"
+  usage <- "module_run(paper, \"marginal\", llm = llm_use())"
   desc <- "List all sentences that describe an effect as 'marginally significant'."
   def <- "- paper: a paper object or paperlist object  "
 
@@ -385,4 +385,143 @@ test_that("module_info gives the same texts when roxygen2's markdown setting is 
   expect_null(names(on$description))
   expect_null(names(on$details))
   expect_equal(on$description, off$description)
+})
+
+# a module's own `llm` argument (#894) ----
+
+# a module that reports its `llm` value and the setting llm_use() has while
+# it runs
+.llm_module <- function(dir, name, args = "paper, llm = llm_use()",
+                        body = "list(summary_text = paste(llm, llm_use()))") {
+  mod <- file.path(dir, paste0(name, ".R"))
+  writeLines(c(paste0("#' ", name), "#'", "#' @description", "#' Test.", "#'",
+               "#' @param paper a paper", "#' @returns a list",
+               paste0(name, " <- function(", args, ") { ", body, " }")), mod)
+  normalizePath(mod, winslash = "/")
+}
+
+test_that("every builtin module has the llm argument, which copies llm_use() (#894)", {
+  for (module in module_list()$name) {
+    exprs <- parse(module_find(module))
+    def <- Filter(\(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
+                    identical(e[[2]], as.name(module)), exprs)
+    expect_equal(length(def), 1, info = module)
+    expect_equal(formals(eval(def[[1]][[3]]))$llm, quote(llm_use()), info = module)
+    expect_true("llm" %in% sapply(module_info(module)$param, \(p) p$name), info = module)
+  }
+})
+
+test_that("module_run: a module's llm value holds only while it runs (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+  mod <- .llm_module(dir, "says")
+
+  expect_error(module_run(paper, mod, llm = bad_arg))
+  expect_error(module_run(paper, mod, llm = "yes"), "`llm` must be TRUE or FALSE")
+  expect_error(module_run(paper, mod, llm = NA), "`llm` must be TRUE or FALSE")
+
+  # without the argument the module copies the global setting, as before
+  out <- module_run(paper, mod)
+  expect_equal(out$summary_text, "FALSE FALSE")
+  expect_false(out$llm)
+  llm_use(TRUE)
+  out <- module_run(paper, mod)
+  expect_equal(out$summary_text, "TRUE TRUE")
+  expect_true(out$llm)
+
+  # its own value, and the global setting is as it was afterwards
+  out <- module_run(paper, mod, llm = FALSE)
+  expect_equal(out$summary_text, "FALSE FALSE")
+  expect_false(out$llm)
+  expect_true(llm_use())
+  llm_use(FALSE)
+  out <- module_run(paper, mod, llm = TRUE)
+  expect_equal(out$summary_text, "TRUE TRUE")
+  expect_true(out$llm)
+  expect_false(llm_use())
+
+  # also after an error in the module
+  fails <- .llm_module(dir, "fails", body = "stop('no')")
+  expect_error(module_run(paper, fails, llm = TRUE), "no")
+  expect_false(llm_use())
+})
+
+test_that("module_run: a module without the llm argument still runs, and follows the value (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+  old <- .llm_module(dir, "old", args = "paper",
+                     body = "list(summary_text = as.character(llm_use()))")
+  expect_equal(module_run(paper, old)$summary_text, "FALSE")
+  expect_equal(module_run(paper, old, llm = TRUE)$summary_text, "TRUE")
+  expect_false(llm_use())
+
+  # it still reads the results of the modules before it in a chain
+  first <- .llm_module(dir, "first")
+  reads <- .llm_module(dir, "reads", args = "paper", body = sprintf(
+    "list(summary_text = get_prev_outputs('%s', 'summary_text'))", first))
+  out <- module_run(paper, first) |> module_run(reads, llm = TRUE)
+  expect_equal(out$summary_text, "FALSE FALSE")
+})
+
+test_that("a series of modules: each module has its own llm value (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+  a <- .llm_module(dir, "mod_a")
+  b <- .llm_module(dir, "mod_b")
+  # reads the result made earlier in the series, and does not run mod_a again
+  c <- .llm_module(dir, "mod_c", body = sprintf(
+    "list(summary_text = paste(llm, get_prev_outputs('%s', 'summary_text')))", a))
+
+  args <- list(list(llm = TRUE), list(llm = TRUE))
+  names(args) <- c(b, c)
+  out <- report_module_run(paper, c(a, b, c), args = args)
+  expect_equal(out[[a]]$summary_text, "FALSE FALSE")
+  expect_equal(out[[b]]$summary_text, "TRUE TRUE")
+  expect_equal(out[[c]]$summary_text, "TRUE FALSE FALSE")
+  expect_equal(unname(sapply(out[c(a, b, c)], \(mo) mo$llm)), c(FALSE, TRUE, TRUE))
+  expect_false(llm_use())
+
+  # the same with the pipe, and with the global setting on
+  llm_use(TRUE)
+  out <- module_run(paper, a, llm = FALSE) |> module_run(b) |> module_run(c, llm = FALSE)
+  expect_equal(out$summary_text, "FALSE FALSE FALSE")
+  expect_equal(out$prev_outputs[[b]]$summary_text, "TRUE TRUE")
+  expect_true(llm_use())
+})
+
+test_that("a module that starts another module hands its llm value on (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  dir <- withr::local_tempdir()
+  paper <- test_paper()
+  inner <- .llm_module(dir, "inner")
+  # hands the value on by name, as the builtin modules do
+  outer <- .llm_module(dir, "outer", body = sprintf(
+    "list(summary_text = module_run(paper, '%s', llm = llm)$summary_text)", inner))
+  # an inner module started without it copies the value in force
+  plain <- .llm_module(dir, "plain", body = sprintf(
+    "list(summary_text = module_run(paper, '%s')$summary_text)", inner))
+  # an inner module given the opposite value, and the outer one's after it
+  mixed <- .llm_module(dir, "mixed", body = sprintf(
+    "list(summary_text = paste(module_run(paper, '%s', llm = !llm)$summary_text, llm_use()))", inner))
+
+  expect_equal(module_run(paper, outer, llm = TRUE)$summary_text, "TRUE TRUE")
+  expect_equal(module_run(paper, plain, llm = TRUE)$summary_text, "TRUE TRUE")
+  expect_equal(module_run(paper, mixed, llm = TRUE)$summary_text, "FALSE FALSE TRUE")
+  llm_use(TRUE)
+  expect_equal(module_run(paper, outer, llm = FALSE)$summary_text, "FALSE FALSE")
+  expect_equal(module_run(paper, plain, llm = FALSE)$summary_text, "FALSE FALSE")
+  expect_equal(module_run(paper, mixed, llm = FALSE)$summary_text, "TRUE TRUE FALSE")
+  expect_true(llm_use())
+})
+
+test_that("the run's memory of a module's result keeps llm = TRUE and FALSE apart (#894)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  f <- function(paper, llm = llm_use()) NULL
+  expect_false(.session_module_args(f, list())$llm)
+  expect_true(.session_module_args(f, list(llm = TRUE))$llm)
+  expect_false(identical(.session_module_args(f, list()),
+                         .session_module_args(f, list(llm = TRUE))))
 })

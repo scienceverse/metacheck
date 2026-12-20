@@ -415,7 +415,8 @@
     purpose                   = if_found("research_questions"),
     dataCollectionMethodology = .FAIR_repo_ddi_array(get_f("study_design_overview")),
     populationOfConcern       = if_found("data_exclusion_criteria"),
-    targetSampleSize          = if_found("sample_size")))
+    # the answer as written; `sample_size` in a result made before #889
+    targetSampleSize          = if_found("sample_size_text") %||% if_found("sample_size")))
 }
 
 # The study's two life-cycle events metacheck cannot find out, as DDI

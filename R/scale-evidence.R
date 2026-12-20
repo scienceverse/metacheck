@@ -138,7 +138,10 @@
 #'
 #' @param paths paths of code files on disk
 #' @param max_files,max_size code files beyond the first `max_files`, and
-#'   files larger than `max_size` bytes, are not read
+#'   files larger than `max_size` bytes, are not read; copies of a file
+#'   count once
+#' @param max_total the bytes of code read in all; when the files hold more,
+#'   the smallest are read
 #' @returns a data frame: code_file, line, kind ("score", "reliability" or
 #'   "measurement model"),
 #'   target (the name the result is stored under, or NA), comment, text (at
@@ -147,101 +150,161 @@
 #'   that statements assign to a name (items <- c("a", "b")), by name, used
 #'   when a score statement names such a vector
 #' @noRd
-.code_score_statements <- function(paths, max_files = 100L, max_size = 2e6) {
+.code_score_statements <- function(paths, max_files = 100L, max_size = 2e6, max_total = 2e7) {
   empty <- data.frame(code_file = character(), line = integer(), kind = character(),
                       target = character(), comment = character(), text = character())
   for (lc in c("words", "ranges", "stems", "contains", "sequences")) empty[[lc]] <- list()
   attr(empty, "sets") <- list()
   paths <- paths[!is.na(paths) & file.exists(paths)]
   if (!length(paths)) return(empty)
-  paths <- utils::head(paths, max_files)
+  paths <- utils::head(paths[!.same_file_before(paths)], max_files)
+  # at most `max_total` bytes of code in all, the smallest files when there
+  # is more: scripts written by hand are small, and a megabyte of generated
+  # code takes 4 seconds to read
+  size <- file.size(paths)
+  size[is.na(size)] <- 0
+  readable <- size <= max_size
+  if (sum(size[readable]) > max_total) {
+    by_size <- which(readable)[order(size[readable])]
+    readable[by_size[cumsum(size[by_size]) > max_total]] <- FALSE
+  }
+  paths <- paths[readable]
   out <- list(); sets <- list()
   for (p in paths) {
-    if (isTRUE(file.size(p) > max_size)) next
-    ext <- tolower(tools::file_ext(p))
-    txt <- tryCatch(code_read(p), error = function(e) character(0))
-    if (!length(txt)) next
-    if (ext == "ipynb") {
-      txt <- tryCatch(unlist(lapply(jsonlite::fromJSON(paste(txt, collapse = "\n"),
-        simplifyVector = FALSE)$cells, function(c)
-          if (identical(c$cell_type, "code")) c(unlist(c$source), "") else NULL)),
-        error = function(e) character(0))
-      txt <- unlist(strsplit(txt, "\n", fixed = TRUE))
-    }
-    # a statement with only its words (written sums, measurement models)
-    row_of <- function(line, kind, target, comment, text, words) data.frame(
-      code_file = p, line = line, kind = kind, target = target, comment = comment,
-      text = substr(text, 1, 300), words = I(list(words)), ranges = I(list(list())),
-      stems = I(list(character(0))), contains = I(list(character(0))),
-      sequences = I(list(list())))
-    st <- .code_statements_of(txt, ext)
-    for (s in st) {
-      w <- .code_words(s$text, ext)
-      is_score <- (grepl(.code_score_re, s$text, perl = TRUE, ignore.case = FALSE) ||
-        grepl("^(rowmean|rowtotal)", tolower(s$text))) &&
-        !(grepl(.code_row_summary_re, s$text, perl = TRUE) &&
-            !grepl(.code_rowwise_re, s$text, perl = TRUE)) &&
-        !.code_score_only_counts(s$text)
-      is_rel <- grepl(.code_reliability_re, s$text, perl = TRUE, ignore.case = TRUE)
-      sums <- .code_written_sums(s$text)
-      for (ws in sums) out[[length(out) + 1L]] <-
-        row_of(s$line, "score", ws$target, s$comment, ws$text, ws$words)
-      # a reliability test stores no score under a name of interest
-      target <- if (is_rel && !is_score) NA_character_ else .code_target(s$text)
-      # a vector of names (items <- c("a", "b"), items = ["a", "b"],
-      # items <- paste0("a", 1:5)): kept by its name, for statements that use
-      # it; any other assignment to that name cancels it
-      if (!is_score && !is_rel && !length(sums) && !is.na(target)) {
-        vec <- .code_name_vector(s$text)
-        sets[[target]] <- if (length(vec) >= 2) vec else NULL
-      }
-      if (!is_score && !is_rel) next
-      out[[length(out) + 1L]] <- data.frame(
-        code_file = p, line = s$line, kind = if (is_rel) "reliability" else "score",
-        target = target, comment = s$comment, text = substr(s$text, 1, 300),
-        words = I(list(w$words)), ranges = I(list(w$ranges)), stems = I(list(w$stems)),
-        contains = I(list(w$contains)), sequences = I(list(w$sequences)))
-    }
-    for (f in .code_measurement_models(txt)) out[[length(out) + 1L]] <-
-      row_of(f$line, "measurement model", f$target, NA_character_, f$text, f$items)
+    # read once per run: codebook_check asks for the statements of a
+    # deposit's scripts twice (.scale_groups_by_rule(),
+    # .scale_groups_add_evidence()), and scale_check again
+    one <- .session_file_memo("code_score_statements", p, NULL,
+                              function() .code_file_statements(p))
+    out <- c(out, one$rows)
+    # in the order of the statements, over all files: a later assignment to
+    # a name replaces or cancels the vector kept under it
+    for (a in one$sets) sets[[a$target]] <- a$names
   }
   res <- if (length(out)) do.call(rbind, out) else empty
   attr(res, "sets") <- sets
   res
 }
 
+# The statements of one code file (see .code_score_statements()): `rows`, a
+# list of one-row data frames, and `sets`, the assignments of a plain vector
+# of names in the file's order, each a list of target and names (NULL for
+# another assignment to that name, which cancels the vector).
+.code_file_statements <- function(p) {
+  out <- list(); sets <- list()
+  ext <- tolower(tools::file_ext(p))
+  txt <- tryCatch(code_read(p), error = function(e) character(0))
+  if (!length(txt)) return(list(rows = list(), sets = list()))
+  if (ext == "ipynb") {
+    txt <- tryCatch(unlist(lapply(jsonlite::fromJSON(paste(txt, collapse = "\n"),
+      simplifyVector = FALSE)$cells, function(c)
+        if (identical(c$cell_type, "code")) c(unlist(c$source), "") else NULL)),
+      error = function(e) character(0))
+    # a notebook without code cells has no lines (#891, also in pull request 895)
+    if (!length(txt)) return(list(rows = list(), sets = list()))
+    txt <- unlist(strsplit(txt, "\n", fixed = TRUE))
+  }
+  # a statement with only its words (written sums, measurement models)
+  row_of <- function(line, kind, target, comment, text, words) data.frame(
+    code_file = p, line = line, kind = kind, target = target, comment = comment,
+    text = substr(text, 1, 300), words = I(list(words)), ranges = I(list(list())),
+    stems = I(list(character(0))), contains = I(list(character(0))),
+    sequences = I(list(list())))
+  st <- .code_statements_of(txt, ext)
+  # asked of all statements at once, which is much faster than one by one
+  texts <- vapply(st, function(s) s$text, character(1))
+  may_score <- (grepl(.code_score_re, texts, perl = TRUE, ignore.case = FALSE) |
+    grepl("^(rowmean|rowtotal)", tolower(texts))) &
+    !(grepl(.code_row_summary_re, texts, perl = TRUE) &
+        !grepl(.code_rowwise_re, texts, perl = TRUE))
+  rel <- grepl(.code_reliability_re, texts, perl = TRUE, ignore.case = TRUE)
+  # a written sum needs a "+", a name to store under a "<-" or "="
+  has_plus <- grepl("+", texts, fixed = TRUE)
+  assigns <- grepl("=", texts, fixed = TRUE) | grepl("<-", texts, fixed = TRUE)
+  for (k in seq_along(st)) {
+    s <- st[[k]]
+    is_score <- may_score[k] && !.code_score_only_counts(s$text)
+    is_rel <- rel[k]
+    sums <- if (has_plus[k]) .code_written_sums(s$text) else list()
+    for (ws in sums) out[[length(out) + 1L]] <-
+      row_of(s$line, "score", ws$target, s$comment, ws$text, ws$words)
+    # a reliability test stores no score under a name of interest
+    target <- if ((is_rel && !is_score) || !assigns[k]) NA_character_ else .code_target(s$text)
+    # a vector of names (items <- c("a", "b"), items = ["a", "b"],
+    # items <- paste0("a", 1:5)): kept by its name, for statements that use
+    # it; any other assignment to that name cancels it
+    if (!is_score && !is_rel && !length(sums) && !is.na(target)) {
+      vec <- .code_name_vector(s$text)
+      sets[[length(sets) + 1L]] <- list(target = target, names = if (length(vec) >= 2) vec)
+    }
+    if (!is_score && !is_rel) next
+    # only for the statements that are kept: for every statement of a
+    # generated experiment script of 32,086 lines this took half of the 45
+    # seconds the file took, and osf.io/as2tq holds dozens of its copies
+    # (r8swx_v3, stopped by the server after 70 minutes)
+    w <- .code_words(s$text, ext)
+    out[[length(out) + 1L]] <- data.frame(
+      code_file = p, line = s$line, kind = if (is_rel) "reliability" else "score",
+      target = target, comment = s$comment, text = substr(s$text, 1, 300),
+      words = I(list(w$words)), ranges = I(list(w$ranges)), stems = I(list(w$stems)),
+      contains = I(list(w$contains)), sequences = I(list(w$sequences)))
+  }
+  for (f in .code_measurement_models(txt)) out[[length(out) + 1L]] <-
+    row_of(f$line, "measurement model", f$target, NA_character_, f$text, f$items)
+  list(rows = out, sets = sets)
+}
+
+# Which of `paths` hold the same bytes as a file earlier in `paths`: a copy
+# of a script says what the first one said. Only files of the same size are
+# compared, by their checksum. (osf.io/as2tq keeps a generated experiment
+# script of 1.6 MB in 24 folders.)
+.same_file_before <- function(paths) {
+  size <- file.size(paths)
+  again <- !is.na(size) & (duplicated(size) | duplicated(size, fromLast = TRUE))
+  sum_of <- rep(NA_character_, length(paths))
+  sum_of[again] <- unname(tools::md5sum(paths[again]))
+  !is.na(sum_of) & duplicated(sum_of)
+}
+
 # The statements of a code file: list(text, line, comment) per statement
 # (see .code_score_statements()).
 .code_statements_of <- function(txt, ext) {
-  out <- list(); buf <- character(0); start <- 0L; depth <- 0L
+  out <- list(); buf <- integer(0); start <- 0L; depth <- 0L
   last_comment <- NA_character_; comment_line <- -10L
-  is_comment <- function(l) grepl("^\\s*(#|\\*|//)", l)
   count <- function(l, ch) lengths(regmatches(l, gregexpr(ch, l, fixed = TRUE)))
+  # What is asked of each line is worked out for all lines at once: line by
+  # line it took 12 seconds for a generated script of 32,086 lines.
+  blank <- !nzchar(trimws(txt))
+  is_comment <- grepl("^\\s*(#|\\*|//)", txt)
+  comment_text <- rep(NA_character_, length(txt))
+  comment_text[is_comment] <- trimws(sub("^\\s*(#+'?|\\*+|//+)", "", txt[is_comment]))
+  # brackets inside strings and comments are rare in the statements of
+  # interest; they are counted as they come
+  code <- sub("(^|\\s)#.*$", "", txt)
+  opened <- count(code, "(") + count(code, "[") - count(code, ")") - count(code, "]")
+  t <- trimws(code)
+  ends <- if (ext == "sps") grepl("\\.$", t) else
+    if (ext == "do") !grepl("///$", t) else
+      !grepl("(%>%|\\|>|\\+|-|\\*|/|,|<-|=|&|\\||\\\\)$", t)
+  by_depth <- !ext %in% c("sps", "do")
   for (i in seq_along(txt)) {
-    l <- txt[i]
     if (!length(buf)) {
-      if (!nzchar(trimws(l))) next
-      if (is_comment(l)) {
-        last_comment <- trimws(sub("^\\s*(#+'?|\\*+|//+)", "", l))
+      if (blank[i]) next
+      if (is_comment[i]) {
+        last_comment <- comment_text[i]
         comment_line <- i
         next
       }
       start <- i
     }
-    # brackets inside strings and comments are rare in the statements of
-    # interest; they are counted as they come
-    code <- sub("(^|\\s)#.*$", "", l)
-    buf <- c(buf, code)
-    depth <- depth + count(code, "(") + count(code, "[") - count(code, ")") - count(code, "]")
-    t <- trimws(code)
-    done <- if (ext == "sps") grepl("\\.$", t) else
-      if (ext == "do") !grepl("///$", t) else
-        depth <= 0L && !grepl("(%>%|\\|>|\\+|-|\\*|/|,|<-|=|&|\\||\\\\)$", t)
+    buf <- c(buf, i)
+    depth <- depth + opened[i]
+    done <- if (by_depth) depth <= 0L && ends[i] else ends[i]
     if (done || length(buf) >= 30L) {
       out[[length(out) + 1L]] <- list(
-        text = paste(trimws(buf), collapse = " "), line = start,
+        text = paste(t[buf], collapse = " "), line = start,
         comment = if (start - comment_line <= 3L) last_comment else NA_character_)
-      buf <- character(0); depth <- 0L
+      buf <- integer(0); depth <- 0L
     }
   }
   out
@@ -280,8 +343,9 @@
     v <- trimws(strsplit(inner, ",", fixed = TRUE)[[1]])
     return(gsub("^[\"']|[\"']$", "", v[nzchar(v)]))
   }
+  if (!grepl("^(paste0?|sprintf)\\s*\\(.*\\)$", rhs)) return(character(0))
   sq <- .code_words(rhs, "")$sequences
-  if (length(sq) == 1 && grepl("^(paste0?|sprintf)\\s*\\(.*\\)$", rhs)) return(sq[[1]]$names)
+  if (length(sq) == 1) return(sq[[1]]$names)
   character(0)
 }
 

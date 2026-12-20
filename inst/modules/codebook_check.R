@@ -36,6 +36,13 @@
 #' to still-unmatched codebook variables, and merging conflicting label
 #' definitions into a single canonical label.
 #'
+#' The language model steps that FIND scales (the instruments the paper names,
+#' matching groups of columns to them, and scales the model makes up from the
+#' columns) are blocked for now, whatever `llm_use()` or the `llm` argument
+#' says: measured on 2026-12-13, the model found scales no better than the
+#' rules. Naming the scales the rules found still uses the model, with
+#' `llm_use(TRUE)`, `llm = TRUE` or `llm_scale_names = TRUE`.
+#'
 #' **Finding and naming scales: what works.** What authors can do so that
 #' the scales in their data are found and named (`extract_scales = TRUE`),
 #' with how often each worked on 1,361 scales labelled by hand in 303 shared
@@ -123,6 +130,7 @@
 #'   are returned but the sections about them are left out of this module's
 #'   report: the `scale_check` module, which reports them, asks for that.
 #'   Default TRUE.
+#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
 codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
@@ -133,7 +141,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                            params = list(),
                            llm_scale_names = getOption("metacheck.llm.scale_names", FALSE),
                            deposit_files = NULL,
-                           scale_report = TRUE) {
+                           scale_report = TRUE,
+                           llm = llm_use()) {
   scale_method <- match.arg(scale_method)
   llm_naming <- llm_use() || isTRUE(llm_scale_names)
 
@@ -161,9 +170,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (is.null(columns_df) || is.null(structure_df)) {
     mo <- if (!is.null(local_path)) {
       module_run(paper, "data_check", local_path = local_path,
-                 local_only = local_only)
+                 local_only = local_only, llm = llm)
     } else {
-      module_run(paper, "data_check", local_only = local_only)
+      module_run(paper, "data_check", local_only = local_only, llm = llm)
     }
     columns_df   <- mo$table
     structure_df <- mo$structure
@@ -538,7 +547,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   # Stage 3: LLM self-generated fallback.
-  if (llm_use() && have_previews) {
+  # BLOCKED: the LLM steps that find scales do not add enough to run them
+  # currently, see .scale_llm_find() (also Stage 1's model call and the
+  # reading of the manuscript for 1b, which are blocked inside their functions)
+  if (.scale_llm_find() && have_previews) {
     sg <- .identify_scales_selfgen(scale_previews, labels_df, paper, model, params,
                                    columns_df = scale_columns_df,
                                    text_scales = text_scales,
@@ -1261,6 +1273,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     scale_groups_dropped = scale_groups_dropped,
     # per data file, the rating columns that are in no scale (5 or more)
     scale_unassigned = scale_unassigned,
+    # for the scale_check module: the files with the columns of a task
+    task_files_n = n_task_files,
     summary_table = summary_table,
     na_replace = c(column_n = 0, matched_n = 0, unmatched_n = 0, clean_n = 0,
                    conflicted_n = 0, codebook_var_n = 0, unused_var_n = 0,

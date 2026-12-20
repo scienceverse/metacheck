@@ -383,6 +383,52 @@ test_that("data_check downloads 3 of 12 similar compressed files (#864)", local(
   expect_length(unique(mo$table$source_file), 12)
 }))
 
+test_that("what unpacking adds to a repository's folder counts for its budget, archive by archive (#699, #839)", local({
+  # Counted in each archive's own folder: counting the repository's whole
+  # folder again after each of 9,072 archives took most of a check's time.
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir(),
+                       metacheck.repo_cache.dir = withr::local_tempdir())
+  two_gz <- function(zenodo_url, ...) {
+    out <- similar_zenodo_gz(zenodo_url)
+    out$files <- list(out$files[[1]][1:2])
+    out
+  }
+  unpacked_bytes <- NA_real_
+  packed_bytes <- NA_real_
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    zenodo_info = two_gz,
+    download_repo_files = function(files, ...) {
+      dir <- metacheck:::.repo_cache_subdir(files$repo_url[1], cache = FALSE)
+      dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+      files$file_location <- vapply(files$file_name, function(nm) {
+        p <- file.path(dir, nm)
+        csv <- withr::local_tempfile(fileext = ".csv")
+        utils::write.csv(data.frame(id = 1:2000, rt = 1000 + 1:2000), csv, row.names = FALSE)
+        unpacked_bytes <<- file.size(csv)
+        con <- gzfile(p, "wb")
+        writeBin(readBin(csv, "raw", file.size(csv)), con)
+        close(con)
+        packed_bytes <<- file.size(p)
+        p
+      }, character(1), USE.NAMES = FALSE)
+      files
+    }
+  )
+  paper <- test_paper(text = "The data are at https://doi.org/10.5281/zenodo.8640004")
+  # room for both
+  mo <- suppressWarnings(suppressMessages(module_run(paper, "data_check", max_download_size = 1)))
+  expect_length(unique(mo$table$source_file), 2)
+  expect_false(grepl("unpacked the smallest files", mo$summary_text, fixed = TRUE))
+
+  # room for the two downloads and one of the unpacked files, not for both
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+  mo <- suppressWarnings(suppressMessages(module_run(paper, "data_check",
+                                                     max_download_size = (2 * packed_bytes + 1.5 * unpacked_bytes) / 1024^2)))
+  expect_length(unique(mo$table$source_file), 1)
+  expect_match(mo$summary_text, "unpacked the smallest files from p0[12].csv.gz up to the cap, 1 file omitted")
+}))
+
 test_that("data_check does not download zips like a sample that holds nothing it reads (#864)", local({
   rm(list = ls(.zip_peek_cache), envir = .zip_peek_cache)
   downloaded <- character(0)

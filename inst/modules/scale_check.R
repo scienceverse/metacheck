@@ -4,8 +4,10 @@
 #' This module reports the scales in the shared data: the sets of columns that
 #' are the items of one questionnaire. It lists the scales it recognised, and
 #' the columns that could be a scale but that it could not recognise as one,
-#' with what the authors can do so that they are recognised. It says nothing
-#' when the data hold no columns that could be a scale.
+#' with what the authors can do so that they are recognised. When the data
+#' files hold columns but no scale and no experimental task was found, it
+#' gives general advice on how to make scales and tasks findable. It says
+#' nothing when there are no data files.
 #'
 #' @details
 #' The scales are found by `codebook_check` (its `extract_scales = TRUE`),
@@ -19,7 +21,9 @@
 #' the scales are reported once, by this module. Otherwise this module runs
 #' `codebook_check` itself, which reads the data again.
 #'
-#' The result is "na" when no set of columns could be a scale, green when
+#' The result is "na" when no set of columns could be a scale ("info", with
+#' the general advice, when the data files hold columns and `codebook_check`
+#' also saw no file with the columns of an experimental task), green when
 #' every scale found was matched with high confidence to a named instrument
 #' and no file has rating columns left over, and yellow when something could
 #' be a scale but was not recognised as one: a set of columns without a name
@@ -49,11 +53,13 @@
 #' @param deposit_files names of files of the deposit that are not among the
 #'   files checked, when this module runs `codebook_check` itself (see
 #'   `codebook_check`)
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
 scale_check <- function(paper, local_path = NULL, local_only = FALSE,
                         scale_method = c("rule", "groups"),
-                        deposit_files = NULL) {
+                        deposit_files = NULL,
+                        llm = llm_use()) {
   scale_method <- match.arg(scale_method)
 
   # the scales codebook_check found, when it ran before this module with
@@ -64,6 +70,8 @@ scale_check <- function(paper, local_path = NULL, local_only = FALSE,
       scale_report = get_prev_outputs("codebook_check", "scale_report"),
       scales_osd = get_prev_outputs("codebook_check", "scales_osd"),
       scale_unassigned = get_prev_outputs("codebook_check", "scale_unassigned"),
+      table = get_prev_outputs("codebook_check", "table"),
+      task_files_n = get_prev_outputs("codebook_check", "task_files_n"),
       scale_groups_dropped = get_prev_outputs("codebook_check", "scale_groups_dropped"))
   } else {
     args <- list(paper, "codebook_check", local_only = local_only, extract_scales = TRUE,

@@ -502,10 +502,15 @@
 #' @param labels codebook_check's rows for the same columns, or NULL
 #' @param df the file's data (a preview), or NULL
 #' @param code_text the text of the deposit's code files, in lower case
+#' @param code_names the names that text uses (.code_name_index()), when the
+#'   caller has them already; made from `code_text` otherwise
 #' @returns cands with the properties added
 #' @noRd
 .scale_candidate_properties <- function(cands, columns, labels = NULL, df = NULL,
-                                        code_text = "") {
+                                        code_text = "", code_names = NULL) {
+  if (is.null(code_names) && nzchar(code_text))
+    code_names <- tryCatch(.code_name_index(strsplit(code_text, "\n", fixed = TRUE)[[1]]),
+                           error = function(e) NULL)
   nm <- columns$column_name
   src <- columns$source_file[1]
   col_of <- function(d, x) if (!is.null(d) && x %in% names(d)) as.character(d[[x]]) else
@@ -537,8 +542,7 @@
     lab <- col_of(labels, "label")[p]
     r$share_labelled <- mean(!is.na(lab) & nzchar(lab))
     r$share_in_code <- if (nzchar(code_text)) mean(vapply(tolower(cols), function(x)
-      grepl(paste0("(?<![a-z0-9_.])", .regex_escape(x), "(?![a-z0-9_])"), code_text, perl = TRUE),
-      logical(1))) else NA_real_
+      .code_uses_name(x, code_names, code_text), logical(1))) else NA_real_
     r$rating_like <- isTRUE(.scale_block_is_ratinglike(cols, src, columns))
     nu <- col_of(columns, "representation")[p] %in% "numeric"
     r$share_not_whole <- if (any(nu)) mean(col_of(columns, "whole")[p][nu] %in% "FALSE") else 0
@@ -564,6 +568,57 @@
     as.data.frame(r)
   })
   cbind(cands, do.call(rbind, rows))
+}
+
+# Whether code uses a name, asked for every column of every candidate set of
+# every data file. Searching the whole text of the code for each name took
+# almost all of codebook_check's time for a deposit whose code files hold tens
+# of megabytes (osf.io/as2tq, r8swx_v3: the server stopped the check after 70
+# minutes). The names are collected once instead (.code_name_index()), and
+# each name is then looked up (.code_uses_name()), with the same answer as
+# the search: the name stands in the text with no letter, digit, underscore
+# or full stop before it and no letter, digit or underscore after it.
+#
+# `lines`: the lines of the code, in lower case. Returns an environment with
+# `runs`, every unbroken run of letters, digits, underscores and full stops
+# in the code, and each such run cut off before each of its full stops
+# ("dat.item1.mean" also gives "dat" and "dat.item1"), as the names of an
+# environment; and `asked`, the answers given so far.
+.code_name_index <- function(lines) {
+  runs <- unique(unlist(lapply(split(lines, ceiling(seq_along(lines) / 20000)), function(part)
+    unique(unlist(regmatches(part, gregexpr("[a-z0-9_.]+", part))))), use.names = FALSE))
+  dotted <- runs[grepl(".", runs, fixed = TRUE)]
+  cut <- unique(unlist(lapply(dotted, function(r) {
+    at <- gregexpr(".", r, fixed = TRUE)[[1]]
+    at <- at[at > 1L]
+    if (length(at)) substring(r, 1L, at - 1L) else character(0)
+  }), use.names = FALSE))
+  all <- unique(c(runs, cut))
+  all <- all[!is.na(all) & nzchar(all)]
+  index <- new.env(parent = emptyenv())
+  index$runs <- list2env(stats::setNames(rep(list(TRUE), length(all)), all),
+                         envir = new.env(hash = TRUE, parent = emptyenv(), size = length(all)))
+  index$asked <- new.env(hash = TRUE, parent = emptyenv())
+  index
+}
+
+# Whether the code uses the name `x` (lower case): looked up in `index`
+# (.code_name_index()) when the name has only letters, digits, underscores and
+# full stops; any other name (with a space or a hyphen, say) is searched for in
+# `code_text`, once per name.
+.code_uses_name <- function(x, index, code_text) {
+  search <- function() grepl(paste0("(?<![a-z0-9_.])", .regex_escape(x), "(?![a-z0-9_])"),
+                             code_text, perl = TRUE)
+  # without an index (the names could not be collected), or without a name
+  if (is.null(index) || is.na(x) || !nzchar(x)) return(search())
+  if (grepl("^[a-z0-9_.]+$", x)) return(exists(x, envir = index$runs, inherits = FALSE))
+  key <- paste0("name:", x)
+  known <- index$asked[[key]]
+  if (is.null(known)) {
+    known <- search()
+    index$asked[[key]] <- known
+  }
+  known
 }
 
 #' What a data file and its deposit say about scales as a whole
@@ -870,15 +925,19 @@
     code <- loc[ok & scol("data_type")[mine] %in% "code"]
     omv <- loc[ok & tolower(tools::file_ext(loc)) %in% "omv"]
     jasp <- loc[ok & tolower(tools::file_ext(loc)) %in% "jasp"]
-    code_text <- if (length(code)) tolower(paste(unlist(lapply(utils::head(code, 100), function(p)
-      if (isTRUE(file.size(p) < 2e6)) tryCatch(code_read(p), error = function(e) "") else "")),
-      collapse = "\n")) else ""
+    # a copy of a script adds nothing to the text (.same_file_before())
+    code_lines <- if (length(code)) tolower(unlist(lapply(
+      utils::head(code[!.same_file_before(code)], 100), function(p)
+        if (isTRUE(file.size(p) < 2e6)) tryCatch(code_read(p), error = function(e) "") else "")))
+    code_text <- if (length(code)) paste(code_lines, collapse = "\n") else ""
+    code_names <- if (nzchar(code_text)) tryCatch(.code_name_index(code_lines), error = function(e) NULL)
     p <- if (.is_paper(paper)) paper else if (inherits(paper, "scivrs_paperlist") && !is.na(pid) &&
                                               pid %in% names(paper)) paper[[pid]] else NULL
     txt <- if (.is_paper(p) && !is.null(p$text) && nrow(p$text)) as.character(p$text$text) else ""
     nm <- scol("file_name")[mine]
     st <- tryCatch(.code_score_statements(code), error = function(e) NULL)
     paper_parts[[key]] <<- list(code = code, statements = st, omv = omv, jasp = jasp, code_text = code_text,
+                                code_names = code_names,
                                 text = txt, files = nm[!is.na(nm)])
     paper_parts[[key]]
   }
@@ -915,7 +974,7 @@
                                   omv_files = pp$omv, jasp_files = pp$jasp)
     if (!nrow(sets)) next
     cands <- .scale_candidates_pool(sets)
-    cands <- .scale_candidate_properties(cands, d, cb, previews[[f]], pp$code_text)
+    cands <- .scale_candidate_properties(cands, d, cb, previews[[f]], pp$code_text, pp$code_names)
     feats <- .scale_file_features(d, pp$text, pp$files)
     p <- .scale_rule_probability(.scale_rule_signals(cands, feats), weights)
     keep <- .scale_candidates_select(cands, p, threshold, max_overlap)

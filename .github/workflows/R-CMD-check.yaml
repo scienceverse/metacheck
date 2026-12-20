@@ -167,8 +167,8 @@ jobs:
             # sites with a copy elsewhere pass when the copy answers: the
             # Problematic Paper Screener, whose list of tortured phrases
             # tortured_phrases downloads, takes about 8 seconds to answer
-            # (urlchecker waits 5) and pps_update() falls back on its backup
-            backups <- c("dbrech.irit.fr" = "https://raw.githubusercontent.com/scienceverse/problematic-paper-screener-backup/main/data/tortured.csv")
+            # (urlchecker waits 5), and metacheck reads its daily copy first
+            backups <- c("dbrech.irit.fr" = "https://raw.githubusercontent.com/scienceverse/snapshots/data/databases/pps/tortured.csv")
             for (site in names(backups)) {
               on_site <- startsWith(sub("^https?://", "", res$URL), site)
               if (!any(on_site)) next

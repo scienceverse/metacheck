@@ -7,7 +7,7 @@
 rw_date()
 }
 \value{
-the date
+the date of the copy that \code{retractionwatch()} uses: the day Crossref last changed the Retraction Watch file (for a copy from the Crossref Labs API, or one downloaded before metacheck 0.6.0.38, the day it was downloaded)
 }
 \description{
 Get date retractionwatch was updated
