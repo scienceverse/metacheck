@@ -83,19 +83,33 @@ test_that("a set without a name gets the advice on what helps to find and name i
   expect_false(grepl("number of items", txt, fixed = TRUE))
 })
 
-test_that("scale_check says nothing when no columns could be a scale", {
+test_that("scale_check gives general advice when the data hold no scale and no task", {
   llm_use(FALSE)
   d <- cbc_dir("scale_none")
   set.seed(5)
+  utils::write.csv(data.frame(id = 1:30, height = round(stats::rnorm(30, 170, 10)),
+                              age = sample(18:70, 30, replace = TRUE)),
+                   file.path(d, "data", "body.csv"), row.names = FALSE)
+  sc <- sc_run(d, c("data_check", "codebook_check", "scale_check"),
+               codebook = list(extract_scales = TRUE, scale_report = FALSE))$scale_check
+  expect_equal(sc$traffic_light, "info")
+  expect_equal(nrow(sc$table), 0)
+  expect_false(any(grepl("#### Scales", sc$report, fixed = TRUE)))
+  expect_match(sc$summary_text, "no scales and no experimental tasks", fixed = TRUE)
+  expect_equal(sc$report, .sc$.scale_task_advice())
+  # the same when the module runs codebook_check itself
+  alone <- sc_run(d, "scale_check", scale = list(local_path = d, local_only = TRUE))$scale_check
+  expect_equal(alone$report, .sc$.scale_task_advice())
+  # nothing when a file has the columns of a task (codebook_check reports it)
+  d <- cbc_dir("scale_task")
   utils::write.csv(data.frame(id = 1:30, rt_ms = round(stats::runif(30, 300, 900)),
                               age = sample(18:70, 30, replace = TRUE)),
                    file.path(d, "data", "task.csv"), row.names = FALSE)
-  sc <- sc_run(d, c("data_check", "codebook_check", "scale_check"),
-               codebook = list(extract_scales = TRUE, scale_report = FALSE))$scale_check
-  expect_equal(sc$traffic_light, "na")
-  expect_equal(nrow(sc$table), 0)
-  expect_false(any(grepl("#### Scales", sc$report, fixed = TRUE)))
-  # and without any data
+  task <- sc_run(d, c("data_check", "codebook_check", "scale_check"),
+                 codebook = list(extract_scales = TRUE, scale_report = FALSE))$scale_check
+  expect_equal(task$traffic_light, "na")
+  expect_length(task$report, 0)
+  # and nothing without any data
   e <- cbc_dir("scale_empty")
   none <- sc_run(e, c("data_check", "codebook_check", "scale_check"),
                  codebook = list(extract_scales = TRUE, scale_report = FALSE))$scale_check
@@ -174,4 +188,30 @@ test_that("a set named after what it measures is a topic, not a named instrument
   src <- vapply(mo$scales_osd, function(o) o[["_metacheck"]]$scale_source, "")
   name <- vapply(mo$scales_osd, function(o) o$definition$scale_info$name, "")
   expect_equal(src[name == "artificial intelligence"], "topic")
+})
+
+test_that(".scale_check_result advises only for data without scales and without task files", {
+  cols <- data.frame(column_name = c("id", "height"))
+  none <- .sc$.scale_unassigned_items(NULL, NULL)
+  res <- function(...) .sc$.scale_check_result(test_paper("x"), list(scale_unassigned = none, ...))
+  advice <- .sc$.scale_task_advice()
+  expect_true(all(c("`rt`", "`correct`", "`DASS_1`") %in% unlist(regmatches(advice, gregexpr("`[^`]+`", advice)))))
+
+  plain <- res(table = cols, task_files_n = 0L)
+  expect_equal(plain$traffic_light, "info")
+  expect_equal(plain$report, advice)
+  # a file with the columns of a task: no advice
+  task <- res(table = cols, task_files_n = 1L)
+  expect_equal(task$traffic_light, "na")
+  expect_length(task$report, 0)
+  # no columns at all: no advice
+  empty <- res(table = cols[0, , drop = FALSE])
+  expect_equal(empty$traffic_light, "na")
+  # a scale was found: its report, without the general advice
+  groups <- data.frame(source_file = "s.csv", prefix = "dass", n_columns = 7L,
+                       scale = "Depression Anxiety Stress Scales", confidence = "high", scale_source = "dictionary")
+  groups$columns <- list(paste0("dass_", 1:7))
+  found <- res(scale_groups = groups, table = cols)
+  expect_equal(found$traffic_light, "green")
+  expect_false(any(grepl("Making scales and tasks findable", found$report, fixed = TRUE)))
 })
