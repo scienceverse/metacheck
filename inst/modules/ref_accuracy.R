@@ -1073,7 +1073,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       if (is.na(cited) || is.na(record) || !nzchar(trimws(cited)) || !nzchar(trimws(record)))
         return(FALSE)
       if (is.null(js)) {
-        js <<- readRDS(system.file("databases/journal_successions.Rds", package = "metacheck"))
+        js <<- .journal_lists()$successions
         js_journal <<- rep(seq_along(js$size), js$size)
         js_quick <<- quick_key(js$names)
       }
@@ -1536,10 +1536,10 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   acronym_word <- "(^|[^[:alnum:]])[[:alnum:]]*[A-Z][[:alnum:]]*[A-Z][[:alnum:]]*($|[^[:alnum:]])"
   # Journals whose names look like conferences ("IEEE Transactions on ...",
   # "Proceedings of the National Academy of Sciences", "PLoS ONE") are taken
-  # as journals: names of items with an ISSN in Wikidata (data-raw/journal_names.R),
+  # as journals: names of items with an ISSN in Wikidata (.journal_lists(), R/db-journals.R),
   # matched as journal names are, and a few journals cited by their acronym
   # alone ("PNAS", "JMLR").
-  journal_names <- readRDS(system.file("databases/journal_names.Rds", package = "metacheck"))
+  journal_names <- .journal_lists()$names
   listed_journal <- local({
     first <- NULL
     first_word <- \(x) {

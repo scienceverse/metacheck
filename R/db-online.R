@@ -78,8 +78,12 @@
 }
 
 # metacheck's entry for a database in the snapshots' databases/manifest.json,
-# and its file, when the entry has every column in `columns`: list(entry, file,
-# prepared) with the date the summary was made, or NULL
+# and its first file, when the entry has every column in `columns`:
+# list(entry, file, prepared, checked), with the date the summary was made and
+# the date the snapshots' daily job last found it current (`checked_at`; a
+# manifest written before that field has only the first), or NULL. A summary
+# whose source did not change for weeks is not old; one not checked for a
+# week means the daily job stopped.
 .db_snapshot_entry <- function(base, name, columns) {
   manifest <- .db_fetch_json(paste0(base, "/databases/manifest.json"))
   entry <- manifest$databases[[name]]
@@ -87,5 +91,7 @@
   if (is.null(file$path) || is.null(file$md5) || !all(columns %in% unlist(entry$columns))) return(NULL)
   prepared <- as.Date(substr(entry$prepared_at %||% "", 1, 10), optional = TRUE)
   if (is.na(prepared)) return(NULL)
-  list(entry = entry, file = file, prepared = prepared)
+  checked <- as.Date(substr(entry$checked_at %||% "", 1, 10), optional = TRUE)
+  if (is.na(checked)) checked <- prepared
+  list(entry = entry, file = file, prepared = prepared, checked = checked)
 }

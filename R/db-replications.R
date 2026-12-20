@@ -173,7 +173,7 @@ FLoRA_update <- function() {
   if (is.null(snap)) return(NULL)
   entry <- snap$entry
   if (!is.null(current) && identical(attr(current, "source_sha256"), entry$sha256_source)) return("current")
-  if (Sys.Date() - snap$prepared > 7) return("stale")
+  if (Sys.Date() - snap$checked > 7) return("stale")
   tmp <- tempfile(fileext = ".csv")
   on.exit(unlink(tmp), add = TRUE)
   if (is.null(.db_fetch(paste0(base, "/", snap$file$path), tmp))) return(NULL)
