@@ -1273,6 +1273,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     scale_groups_dropped = scale_groups_dropped,
     # per data file, the rating columns that are in no scale (5 or more)
     scale_unassigned = scale_unassigned,
+    # for the scale_check module: the files with the columns of a task
+    task_files_n = n_task_files,
     summary_table = summary_table,
     na_replace = c(column_n = 0, matched_n = 0, unmatched_n = 0, clean_n = 0,
                    conflicted_n = 0, codebook_var_n = 0, unused_var_n = 0,

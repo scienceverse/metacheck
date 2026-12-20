@@ -201,6 +201,100 @@
        osd_entities = osd_entities, osd_files = osd_files)
 }
 
+# The experimental tasks found in the trial-level data files
+# (.repo_metadata_tasks()) as entities "#task-<n>" of type metacheck:Task,
+# each linking to its files: what .rocrate_scales() does for scales. A task
+# mostly has one file per participant, so it links to all of them
+# (metacheck:sourceFiles); a file that is not among `file_ids`, the @ids of
+# the crate's files, is left out. Returns the task entities (`entities`) and,
+# by the @id of a file, the @ids of its tasks (`by_file`).
+.rocrate_tasks <- function(tasks, file_ids) {
+  by_file <- list()
+  entities <- lapply(seq_along(tasks), function(k) {
+    t <- tasks[[k]]
+    id <- paste0("#task-", k)
+    fids <- intersect(.repo_metadata_id(t[["files"]]), file_ids)
+    for (f in fids) by_file[[f]] <<- c(by_file[[f]], id)
+    stat <- function(x, extra = NULL) if (length(x)) Filter(Negate(is.null), c(list(
+      mean = x[["mean"]], sd = x[["sd"]], n = x[["n"]]), extra))
+    rel <- t[["reliability"]]
+    half <- function(x) if (length(x)) list(coefficient = x[["coefficient"]], n = x[["n"]])
+    diff <- rel[["condition_difference"]]
+    Filter(Negate(is.null), list(
+      `@id` = id,
+      `@type` = "metacheck:Task",
+      name = t[["name"]],
+      `metacheck:nameSource` = t[["name_source"]],
+      # the task's name in the dictionary of tasks, with its page there
+      `metacheck:standardName` = t[["standard_name"]],
+      `metacheck:nameConfidence` = t[["standard_name_confidence"]],
+      sameAs = t[["standard_name_url"]],
+      `metacheck:software` = t[["software"]],
+      # the program that wrote the task's files, when it is among the crate's files
+      `metacheck:program` = if (!is.null(t[["program"]]) && .repo_metadata_id(t[["program"]]) %in% file_ids)
+        list(`@id` = .repo_metadata_id(t[["program"]])),
+      `metacheck:sourceFiles` = if (length(fids)) .rocrate_ref(fids),
+      `metacheck:numberOfFiles` = length(t[["files"]]),
+      # (only when a task was described from a part of its files)
+      `metacheck:numberOfFilesRead` = t[["files_read"]],
+      `metacheck:numberOfParticipants` = t[["participants"]],
+      `metacheck:participantVariable` = t[["participant_column"]],
+      `metacheck:trialsPerParticipant` = t[["trials"]],
+      `metacheck:practiceTrialsPerParticipant` = t[["practice_trials"]],
+      `metacheck:numberOfBlocks` = t[["blocks"]],
+      `metacheck:numberOfStimuli` = t[["stimuli"]],
+      `metacheck:numberOfResponseOptions` = t[["response_options"]],
+      `metacheck:responseTimeVariable` = t[["response_time_column"]],
+      `metacheck:accuracyVariable` = t[["accuracy_column"]],
+      `metacheck:conditionVariable` = t[["condition_column"]],
+      `metacheck:conditions` = if (length(t[["conditions"]])) lapply(t[["conditions"]], function(cd)
+        Filter(Negate(is.null), list(
+          name = cd[["name"]],
+          `metacheck:trialsPerParticipant` = cd[["trials_per_participant"]],
+          `metacheck:responseTime` = stat(cd[["response_time"]]),
+          `metacheck:accuracy` = stat(cd[["accuracy"]])))),
+      `metacheck:responseTime` = stat(t[["response_time"]], list(
+        unit = t[["response_time"]][["unit"]],
+        `metacheck:recordedUnit` = t[["response_time"]][["recorded_unit"]],
+        `metacheck:trials` = t[["response_time"]][["trials"]])),
+      `metacheck:accuracy` = stat(t[["accuracy"]], list(
+        `metacheck:chance` = t[["accuracy"]][["chance"]],
+        `metacheck:nearChance` = t[["accuracy"]][["near_chance"]])),
+      `metacheck:reliability` = if (length(rel)) Filter(Negate(is.null), list(
+        `metacheck:method` = rel[["method"]],
+        `metacheck:responseTime` = half(rel[["response_time"]]),
+        `metacheck:accuracy` = half(rel[["accuracy"]]),
+        `metacheck:conditionDifference` = if (length(diff)) Filter(Negate(is.null), list(
+          name = diff[["contrast"]],
+          `metacheck:responseTime` = stat(diff[["response_time"]]),
+          coefficient = diff[["coefficient"]], n = if (!is.null(diff[["coefficient"]])) diff[["n"]])))),
+      `metacheck:trialsWithoutResponse` = t[["quality"]][["no_response"]],
+      `metacheck:responsesFasterThan200ms` = t[["quality"]][["faster_than_200_ms"]],
+      # the columns of the deposit's other tables that hold the participants'
+      # averages of this task (.task_summaries())
+      `metacheck:summaryColumns` = if (length(t[["summaries"]])) lapply(t[["summaries"]], function(sm) {
+        sid <- .repo_metadata_id(sm[["file"]])
+        Filter(Negate(is.null), list(
+          `metacheck:sourceFile` = if (sid %in% file_ids) list(`@id` = sid) else sm[["file"]],
+          name = sm[["column"]],
+          `metacheck:rowFilter` = sm[["row_filter"]],
+          `metacheck:participantVariable` = sm[["participant_column"]],
+          `metacheck:measure` = sm[["measure"]],
+          `metacheck:statistic` = sm[["statistic"]],
+          `metacheck:trials` = sm[["trials"]],
+          `metacheck:condition` = sm[["condition"]],
+          `metacheck:conditionDifference` = sm[["difference"]],
+          `metacheck:form` = sm[["form"]],
+          `metacheck:trialExclusion` = sm[["exclusion"]],
+          `metacheck:exclusionInCode` = if (length(sm[["code"]])) as.list(sm[["code"]]),
+          `metacheck:agreement` = sm[["agreement"]],
+          `metacheck:numberOfParticipants` = sm[["participants"]],
+          `metacheck:correlation` = sm[["correlation"]]))
+      })))
+  })
+  list(entities = entities, by_file = by_file)
+}
+
 # The OpenScales specification the scales' .osd files follow
 .rocrate_osd_spec <- "https://github.com/stmueller/OpenScales/blob/main/documentation/SPECIFICATION.md"
 

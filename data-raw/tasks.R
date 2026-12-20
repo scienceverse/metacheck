@@ -46,6 +46,7 @@
 #   name          canonical task name
 #   acronym       from Atlas `alias`, when it is a real acronym; "" otherwise
 #   atlas_id      Cognitive Atlas id (trm_*/tsk_*); the join key, 100% populated
+#                 for Atlas rows, empty for a task added by hand
 #   description   Atlas definition_text
 #   citation      first citation's description ("" when none); see note below
 #   pmid          first citation's PubMed id ("" when none)
@@ -55,6 +56,8 @@
 #   n_computable  contrasts carrying real condition weights
 #   indicators    comma-separated normalised indicators (response_time, accuracy)
 #   text_ok       TRUE when the name is safe to regex against manuscript prose
+#   source        "cognitive_atlas", or "metacheck" for a task added by hand
+#                 (data-raw/tasks_additions.R)
 #
 # Rebuild with:  source("data-raw/tasks.R")
 
@@ -234,5 +237,9 @@ message(sprintf("       %d text-matchable | %d with conditions | %d with contras
 if (nrow(dropped))
   message("       dropped: ", paste(utils::head(dropped$name, 6), collapse = "; "),
           if (nrow(dropped) > 6) sprintf(" ... (+%d more)", nrow(dropped) - 6) else "")
+
+# ── Tasks the Atlas does not list ─────────────────────────────────────────────
+# Written by hand; see data-raw/tasks_additions.R.
+source(file.path("data-raw", "tasks_additions.R"))
 
 usethis::use_data(tasks, overwrite = TRUE, compress = "xz")
