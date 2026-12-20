@@ -178,11 +178,11 @@ behaverse_validate <- function(doc) {
 #' @keywords internal
 #' @export
 print.behaverse_validation <- function(x, ...) {
-  cat(if (x$valid) "✓ VALID" else "✗ INVALID", "Behaverse trial document",
+  cat(if (x$valid) "\u2713 VALID" else "\u2717 INVALID", "Behaverse trial document",
       sprintf("(%d error%s, %d warning%s)\n",
               x$summary$n_errors, plural(x$summary$n_errors),
               x$summary$n_warnings, plural(x$summary$n_warnings)))
-  # Collapse repeated (code, table) issues — a bad field repeats per row.
+  # Collapse repeated (code, table) issues: a bad field repeats per row.
   seen <- character(0)
   for (iss in x$issues) {
     key <- paste(iss$code, iss$table, iss$reason)

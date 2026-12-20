@@ -965,7 +965,8 @@
 #' found needs the checks, and the files, again. The tasks can be added on
 #' their own: with `checks = FALSE` and `tasks = TRUE`, only the tasks are
 #' found in the files of `repo_dir` (the files the parts list), and the rest
-#' of the description is kept as the parts hold it:
+#' of the description is kept as the parts hold it. The tasks are named
+#' from `paper` when it is given, else from the paper the parts hold:
 #'
 #' ```
 #' repo_file_metadata(repo, out, parts = "crate-parts.rds", checks = FALSE,
@@ -1089,8 +1090,12 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
         stop("With `checks = FALSE`, `tasks = TRUE` needs `repo_dir`, the folder of the repository's files",
              call. = FALSE)
       full <- normalizePath(repo_dir, winslash = "/", mustWork = TRUE)
+      # the paper the tasks are named from: the one given now, else the one
+      # the parts hold (a crate written again from its parts is mostly given
+      # no paper), so that a name the paper uses is not lost
       p <- .rocrate_part_set(p, "tasks", step("tasks in the trial-level files",
-        .task_standard_names(.repo_metadata_tasks(full, .rocrate_part(p, "files")$path), paper)))
+        .task_standard_names(.repo_metadata_tasks(full, .rocrate_part(p, "files")$path),
+                             .rocrate_part(p, "paper"))))
     }
   }
 

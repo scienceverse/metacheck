@@ -154,7 +154,8 @@ test_that("repo_file_metadata adds the tasks to a description from its parts wit
   out <- withr::local_tempdir()
   parts <- withr::local_tempfile(fileext = ".rds")
   stroop_files(d, n = 12)
-  suppressMessages(repo_file_metadata(d, out, parts = parts, quiet = TRUE))
+  # (the paper is given to the first call only, which stores it in the parts)
+  suppressMessages(repo_file_metadata(d, out, parts = parts, paper = demopaper("stroop_effect"), quiet = TRUE))
   before <- readRDS(parts)
   expect_null(before$parts$tasks)
 
@@ -165,6 +166,9 @@ test_that("repo_file_metadata adds the tasks to a description from its parts wit
   expect_equal(task[[1]][["metacheck:numberOfParticipants"]], 12)
   file <- Filter(function(e) identical(e[["@id"]], "stroop_001.csv"), g)[[1]]
   expect_equal(file[["metacheck:tasks"]][[1]][["@id"]], "#task-1")
+  # named from the paper the parts hold, as no paper was given now
+  expect_equal(task[[1]][["metacheck:standardName"]], "Stroop task")
+  expect_equal(task[[1]][["metacheck:nameConfidence"]], "high")
   # the parts now hold the tasks; what the checks found is as it was
   after <- readRDS(parts)
   expect_length(after$parts$tasks$value, 1)

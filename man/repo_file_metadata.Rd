@@ -217,7 +217,8 @@ The scales are found from the data itself, so a change to how they are
 found needs the checks, and the files, again. The tasks can be added on
 their own: with \code{checks = FALSE} and \code{tasks = TRUE}, only the tasks are
 found in the files of \code{repo_dir} (the files the parts list), and the rest
-of the description is kept as the parts hold it:
+of the description is kept as the parts hold it. The tasks are named
+from \code{paper} when it is given, else from the paper the parts hold:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{repo_file_metadata(repo, out, parts = "crate-parts.rds", checks = FALSE,
                    tasks = TRUE)
