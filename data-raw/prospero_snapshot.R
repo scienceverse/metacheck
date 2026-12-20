@@ -13,6 +13,7 @@
 # prospero/: ids.tsv, raw/<thousands>/<record id>.json.gz (the API's answer
 # as is), errors.tsv, and prospero.tsv.gz, prospero.rds and prospero.parquet.
 # Run fetch again after network failures: it fetches the records still missing.
+# build lists the records that gave no row in build_missing.tsv, with the reason.
 
 args <- commandArgs(TRUE)
 step <- if (length(args)) args[1] else "list"
@@ -146,16 +147,31 @@ if (step == "build") {
   parts_dir <- file.path(dir, "build_parts")
   dir.create(parts_dir, showWarnings = FALSE)
   chunks <- split(files, ceiling(seq_along(files) / 5000))
-  todo <- which(!file.exists(file.path(parts_dir, paste0(seq_along(chunks), ".rds"))))
+  parts <- file.path(parts_dir, paste0(seq_along(chunks), ".rds"))
+  # a part saved before the rows carried their record id is built again
+  built <- vapply(parts, \(p) {
+    if (!file.exists(p)) return(FALSE)
+    x <- readRDS(p)
+    !nrow(x) || "recordid" %in% names(x)
+  }, logical(1))
+  todo <- which(!built)
   log_line(length(todo), "of", length(chunks), "parts of 5000 records to build on", cores, "cores")
+  record_of <- function(f) sub("\\.json\\.gz$", "", basename(f))
+  # one record as a row, or the reason why it gives none
+  read_record <- function(f, fields) {
+    body <- tryCatch(jsonlite::fromJSON(paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
+                                        simplifyVector = FALSE), error = \(e) conditionMessage(e))
+    if (is.character(body)) return(paste("file not read:", body))
+    # in the list of records, but PROSPERO shows no record ("not found")
+    if (!length(body$json)) return("no content at PROSPERO")
+    row <- tryCatch(metacheck:::.prospero_record_row(body, fields), error = \(e) conditionMessage(e))
+    if (is.character(row)) return(paste("record not read:", row))
+    row$recordid <- record_of(f)
+    row
+  }
   build_part <- function(k) {
-    rows <- lapply(chunks[[k]], \(f) {
-      body <- tryCatch(jsonlite::fromJSON(paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
-                                          simplifyVector = FALSE), error = \(e) NULL)
-      if (is.null(body) || !length(body$json)) return(NULL)
-      tryCatch(metacheck:::.prospero_record_row(body, fields), error = \(e) NULL)
-    })
-    saveRDS(dplyr::bind_rows(rows), file.path(parts_dir, paste0(k, ".rds")))
+    rows <- lapply(chunks[[k]], read_record, fields = fields)
+    saveRDS(dplyr::bind_rows(rows[!vapply(rows, is.character, logical(1))]), parts[k])
     cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "part", k, "of", length(chunks), "\n",
         file = log_file, append = TRUE)
     k
@@ -164,11 +180,35 @@ if (step == "build") {
   if (length(todo)) {
     cl <- parallel::makePSOCKcluster(cores)
     parallel::clusterCall(cl, \(p) suppressMessages(devtools::load_all(p, quiet = TRUE)), normalizePath("."))
-    parallel::clusterExport(cl, c("chunks", "fields", "parts_dir", "log_file"), environment())
+    parallel::clusterExport(cl, c("chunks", "fields", "parts", "log_file", "read_record", "record_of"), environment())
     parallel::parLapplyLB(cl, todo, build_part)
     parallel::stopCluster(cl)
   }
-  out <- dplyr::bind_rows(lapply(file.path(parts_dir, paste0(seq_along(chunks), ".rds")), readRDS))
+  out <- dplyr::bind_rows(lapply(parts, readRDS))
+  # the records that gave no row are read once more here, so that a failure
+  # in a worker process does not lose a record; the ones that still give none
+  # are listed with the reason in build_missing.tsv
+  left <- files[!record_of(files) %in% out$recordid]
+  again <- lapply(left, read_record, fields = fields)
+  failed <- vapply(again, is.character, logical(1))
+  out <- dplyr::bind_rows(c(list(out), again[!failed]))
+  ids <- utils::read.delim(file.path(dir, "ids.tsv"), colClasses = "character")
+  missing <- data.frame(recordid = record_of(left[failed]), reason = gsub("[\t\n]", " ", unlist(again[failed])))
+  missing$accessionnumber <- ids$accessionnumber[match(missing$recordid, ids$recordid)]
+  utils::write.table(missing[c("recordid", "accessionnumber", "reason")], file.path(dir, "build_missing.tsv"),
+                     sep = "\t", quote = FALSE, row.names = FALSE)
+  log_line(length(left), "records gave no row in the parts;", sum(!failed), "read now;",
+           sum(missing$reason == "no content at PROSPERO"), "without content at PROSPERO;",
+           sum(missing$reason != "no content at PROSPERO"), "not read (build_missing.tsv)")
+  # the id is the number PROSPERO lists the record under. The number in the
+  # citation, which .prospero_record_row() reads, is absent in some records
+  # (189 of 531,763 in December 2026) and that of another record in a few
+  number <- ids$accessionnumber[match(out$recordid, ids$recordid)]
+  log_line(sum(!is.na(number) & is.na(out$id)), "records without a number in the citation,",
+           sum(!is.na(number) & !is.na(out$id) & out$id != number), "with another number there")
+  out$id <- ifelse(is.na(number), out$id, number)
+  out$recordid <- NULL
+  if (anyDuplicated(out$id[!is.na(out$id)])) stop("the table has the same id more than once")
   out$url <- paste0("https://www.crd.york.ac.uk/PROSPERO/view/", out$id)
   out$snapshot_date <- format(Sys.Date())
   con <- gzfile(file.path(dir, "prospero.tsv.gz"), "w", encoding = "UTF-8")

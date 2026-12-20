@@ -126,3 +126,16 @@ test_that("prereg_check reads the review's PROSPERO registration", {
   expect_match(report, "the main outcomes were changed after registration", fixed = TRUE)
   expect_match(report, "65 days after it started", fixed = TRUE)
 }, mock = "mock")
+
+test_that("the id is read from a citation with characters outside the basic plane", {
+  # bold mathematical letters in an author's name (CRD420261338806): on
+  # Windows the match was cut 3 characters too early without perl = TRUE
+  name <- intToUtf8(c(0x1D403, 0x1D422, 0x1D427))
+  cite <- paste0("<p><span>", name, "</span>. A review. PROSPERO 2026 CRD420261338806 Available from: ",
+                 "<a href=\"https://www.crd.york.ac.uk/PROSPERO/view/CRD420261338806\">link</a></p>")
+  body <- list(record = list(), json = list(list(blockcontent = list(list(
+    TemplateSection = "TemplateProsperoFullCitation",
+    PublishedHTML = list(list(VersionID = 1, MinorVersionID = 0, PublishedHTML = cite)))))))
+  row <- metacheck:::.prospero_record_row(body, metacheck:::.prospero_fields())
+  expect_equal(row$id, "CRD420261338806")
+})

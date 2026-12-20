@@ -129,7 +129,10 @@
 
   # the id as PROSPERO gives it, from the record's citation
   cite <- paste(html_of("TemplateProsperoFullCitation", current), html_of("TemplateProsperoCitation", current))
-  crd <- regmatches(cite, regexpr("CRD4\\d{10,13}", cite))
+  # perl = TRUE: without it the match is cut at the wrong place on Windows
+  # when a name before it has characters outside the basic plane (bold
+  # mathematical letters in CRD420261338806)
+  crd <- regmatches(cite, regexpr("CRD4\\d{10,13}", cite, perl = TRUE))
   row$id <- if (length(crd)) crd else NA_character_
   row$versions <- length(versions)
   row$version_current <- current
