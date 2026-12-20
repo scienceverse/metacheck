@@ -89,6 +89,73 @@ test_that(".task_stats gives response times recorded in seconds in milliseconds"
   expect_lt(t$response_time$mean, 800)
 })
 
+test_that("a participant without a wrong answer belongs to the task of the others (#914)", {
+  d <- withr::local_tempdir()
+  stroop_files(d)
+  # three participants answer every trial correctly
+  for (p in c(8, 13, 17)) {
+    f <- file.path(d, sprintf("stroop_%03d.csv", p))
+    trials <- utils::read.csv(f, colClasses = "character")
+    trials$correct[trials$correct %in% "false"] <- "true"
+    utils::write.csv(trials, f, row.names = FALSE, na = "")
+  }
+  tasks <- metacheck:::.repo_metadata_tasks(d, list.files(d))
+  expect_length(tasks, 1)
+  t <- tasks[[1]]
+  expect_length(t$files, 20)
+  expect_equal(t$participants, 20)
+  expect_equal(t$accuracy_column, "correct")
+  # the mean over all 20 participants of their share of right test trials
+  share <- vapply(list.files(d, full.names = TRUE), function(f) {
+    trials <- utils::read.csv(f)
+    mean(trials$correct[trials$phase %in% "test"] %in% c("true", TRUE))
+  }, numeric(1))
+  expect_equal(sum(share == 1), 3)
+  expect_equal(t$accuracy$mean, round(mean(share), 4))
+  expect_equal(t$accuracy$n, 20)
+
+  # a file on its own in which every answer is right has no accuracy column
+  one <- withr::local_tempdir()
+  file.copy(file.path(d, "stroop_008.csv"), one)
+  alone <- metacheck:::.repo_metadata_tasks(one, list.files(one))
+  expect_null(alone[[1]]$accuracy_column)
+})
+
+test_that(".task_adopt_correct takes the column only for the key of a scored table", {
+  tbl <- function(v) data.frame(rt = 1:12, correct = v, .correct = NA)
+  roles <- function(correct, one = NULL) {
+    r <- c(.rt = "rt", .correct = correct)
+    if (!is.null(one)) attr(r, "correct_one_value") <- one
+    r
+  }
+  entry <- function(file, key_correct, ...) list(
+    table = tbl(...), file = file, label = "", frame = "",
+    key = paste(dirname(file), "rt", key_correct, "", "", sep = "\x01"))
+  scored <- entry("a/s1.csv", "correct", rep(c(1, 0), 6)); scored$roles <- roles("correct")
+  right <- entry("a/s2.csv", "NA", rep(1, 12)); right$roles <- roles(NA, "correct")
+  elsewhere <- entry("b/s3.csv", "NA", rep(1, 12)); elsewhere$roles <- roles(NA, "correct")
+  out <- metacheck:::.task_adopt_correct(list(scored, right, elsewhere))
+  expect_equal(out[[2]]$key, scored$key)
+  expect_equal(out[[2]]$roles[[".correct"]], "correct")
+  expect_true(all(out[[2]]$table$.correct))
+  # no scored table in folder b: unchanged
+  expect_equal(out[[3]]$key, elsewhere$key)
+  expect_true(is.na(out[[3]]$roles[[".correct"]]))
+})
+
+test_that(".task_split_half gives no coefficient below -1", {
+  a <- c(1:10) + 0
+  # halves that correlate at -1/2 would be corrected to -2
+  b <- c(10, 9, 8, 7, 6, 1, 2, 3, 4, 5)
+  expect_lt(stats::cor(a, b), -1 / 3)
+  expect_null(metacheck:::.task_split_half(a, b))
+  # a small negative correlation is still reported
+  b <- c(5, 6, 4, 7, 3, 8, 2, 6, 5, 4)
+  r <- stats::cor(a, b)
+  expect_true(r < 0 && r > -1 / 3)
+  expect_equal(metacheck:::.task_split_half(a, b)$coefficient, round(2 * r / (1 + r), 3))
+})
+
 test_that(".task_split_half needs ten participants", {
   expect_null(metacheck:::.task_split_half(1:9 + 0, 1:9 + 0))
   r <- metacheck:::.task_split_half(c(1:10) + 0, c(2, 1, 4, 3, 6, 5, 8, 7, 10, 9))

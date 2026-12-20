@@ -49,6 +49,35 @@ test_that(".repo_metadata_tasks finds the summary columns of a task and how they
   expect_null(tasks[[1]]$summaries)
 })
 
+test_that("means over the correct trials are not labelled as over all trials (#915)", {
+  d <- withr::local_tempdir()
+  trials <- stroop_trials()
+  # (response times that vary little within a participant, so that leaving
+  # out the wrong answers moves no participant's mean by 1%)
+  withr::local_seed(2)
+  trials$rt <- round(500 + 5 * as.integer(factor(trials$participant)) +
+                       ifelse(trials$congruency == "incongruent", 80, 0) + stats::rnorm(nrow(trials), 0, 15), 1)
+  utils::write.csv(trials, file.path(d, "stroop_trials.csv"), row.names = FALSE)
+  m <- function(rows) as.numeric(tapply(trials$rt[rows], trials$participant[rows], mean))
+  right <- trials$correct == 1
+  every <- rep(TRUE, nrow(trials))
+  ids <- sort(unique(trials$participant))
+  # for every participant the two differ by less than the 1% within which
+  # a stored value agrees, so both rules agree; they are not the same
+  off <- abs(m(right) - m(every)) / m(every)
+  expect_lt(max(off), .01)
+  expect_gt(mean(off > 0), .7)
+  utils::write.csv(data.frame(pp = as.integer(sub("s", "", ids)), rt_all = m(every),
+                              rt_correct = m(right)),
+                   file.path(d, "participant_means.csv"), row.names = FALSE)
+  tasks <- metacheck:::.repo_metadata_tasks(d, list.files(d))
+  s <- tasks[[1]]$summaries
+  by_col <- stats::setNames(s, vapply(s, `[[`, "", "column"))
+  expect_equal(by_col$rt_all$trials, "all")
+  expect_equal(by_col$rt_correct$trials, "correct")
+  expect_equal(by_col$rt_correct$agreement, 1)
+})
+
 test_that("repo_file_metadata lists a task's summary columns in the crate", {
   d <- withr::local_tempdir()
   out <- withr::local_tempdir()

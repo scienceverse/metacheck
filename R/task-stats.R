@@ -350,12 +350,17 @@
   if (length(rt)) roles[[".rt"]] <- nm[rt]
 
   # (OpenSesame names the accuracy of a response item `correct_<item>`)
-  acc <- which(.task_acc_name(nm) | grepl("^correct_[a-z0-9_]*response$", low))
-  scores_answers <- function(j) {
+  acc_named <- which(.task_acc_name(nm) | grepl("^correct_[a-z0-9_]*response$", low))
+  scores_answers <- function(j, values = 2L) {
     v <- .task_as_correct(df[[j]])
-    sum(!is.na(v)) >= 10 && length(unique(stats::na.omit(v))) == 2
+    sum(!is.na(v)) >= 10 && length(unique(stats::na.omit(v))) == values
   }
-  acc <- acc[vapply(acc, scores_answers, logical(1))]
+  acc <- acc_named[vapply(acc_named, scores_answers, logical(1))]
+  # (a column of answers that are all right, or all wrong, is taken as the
+  # accuracy column only when other files of the task score both in it:
+  # .task_adopt_correct(), #914)
+  acc_one_value <- if (!length(acc))
+    steady(not_practice(acc_named[vapply(acc_named, scores_answers, logical(1), values = 1L)]))
   if (length(acc) > 1 && length(rt)) {
     stem <- function(x) sub("[._ ]?(rt|acc|corr|correct|accuracy)$", "", x)
     paired <- acc[stem(low[acc]) == stem(low[rt])]
@@ -411,6 +416,7 @@
   kind <- kind[vapply(kind, filled, numeric(1)) > 0]
   if (length(kind)) roles[[".kind"]] <- nm[kind[1]]
   attr(roles, "error") <- length(acc) > 0 && grepl(.task_error_re, low[acc], perl = TRUE)
+  if (length(acc_one_value)) attr(roles, "correct_one_value") <- nm[acc_one_value]
   roles
 }
 
@@ -1125,13 +1131,16 @@
 # The correlation between the two halves of each participant's trials,
 # corrected to the full number of trials with the Spearman-Brown formula
 # (2r / (1 + r)): `a` and `b` are the participants' scores on the two
-# halves. NULL for fewer than `min_n` participants with both scores, or
-# when the scores do not vary.
+# halves. NULL for fewer than `min_n` participants with both scores, when
+# the scores do not vary, or when the corrected coefficient would be below
+# -1 (a correlation of the halves below -1/3: the correction then gives a
+# number outside the range of a correlation, -12 for halves with almost no
+# variance, #914).
 .task_split_half <- function(a, b, min_n = 10L) {
   ok <- is.finite(a) & is.finite(b)
   if (sum(ok) < min_n) return(NULL)
   r <- suppressWarnings(stats::cor(a[ok], b[ok]))
-  if (!is.finite(r) || r <= -1) return(NULL)
+  if (!is.finite(r) || r < -1 / 3) return(NULL)
   list(coefficient = round(2 * r / (1 + r), 3), n = sum(ok))
 }
 
@@ -1363,6 +1372,35 @@
   if (nzchar(stem)) stem else label
 }
 
+# The entries `read` of .repo_metadata_tasks() (one per table of trials:
+# table, file, label, roles, key, frame) in which a file whose participant
+# made no error, or only errors, has the accuracy column of the other files
+# of its task (#914). .task_roles() takes a column as the accuracy column
+# only when the table has both right and wrong answers in it, so such a
+# file had none, got another key and was described as a second task without
+# accuracy. Its column with one value (`correct_one_value` of its roles) is
+# taken when the key it then has is the key of a table that scores both.
+.task_adopt_correct <- function(read) {
+  scored <- vapply(read, function(r) !is.na(r$roles[[".correct"]]), logical(1))
+  keys <- unique(vapply(read[scored], `[[`, "", "key"))
+  for (i in which(!scored)) {
+    r <- read[[i]]
+    cn <- attr(r$roles, "correct_one_value")
+    if (is.null(cn) || !cn %in% names(r$table)) next
+    key <- paste(dirname(r$file), .task_key_column(r$roles[[".rt"]]), .task_key_column(cn),
+                 .task_label_stem(r$label), r$frame, sep = "\x01")
+    if (!key %in% keys) next
+    correct <- .task_as_correct(r$table[[cn]])
+    error <- grepl(.task_error_re, tolower(trimws(cn)), perl = TRUE)
+    r$table$.correct <- if (error) !correct else correct
+    r$roles[[".correct"]] <- cn
+    attr(r$roles, "error") <- error
+    r$key <- key
+    read[[i]] <- r
+  }
+  read
+}
+
 # A response-time or accuracy column as part of a task's key: without its
 # numbers ("quest1.ACC" as "quest.ACC", "key_resp_2.rt" as "key_resp.rt";
 # "NA" for none).
@@ -1530,6 +1568,8 @@
     }
   }
   if (!length(read)) return(list())
+  # (a participant without a wrong answer belongs to the task of the others)
+  read <- .task_adopt_correct(read)
   key <- vapply(read, `[[`, "", "key")
   family <- vapply(read, `[[`, "", "family")
   # one folder per participant ("data/01/", "data/02/"): tables that would be
