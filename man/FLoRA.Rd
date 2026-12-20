@@ -19,7 +19,7 @@ A data frame with 10 columns:
 }
 }
 \source{
-FLoRA releases on Zenodo, \doi{10.5281/zenodo.24461022} (all versions)
+FORRT's FLoRA repository, \url{https://github.com/forrtproject/flora-validation}, and FLoRA releases on Zenodo, \doi{10.5281/zenodo.24461022} (all versions)
 }
 \usage{
 FLoRA()
@@ -28,7 +28,7 @@ FLoRA()
 a data frame
 }
 \description{
-FLoRA database containing DOIs of original studies and replications. Use \code{FLoRA_date()} to find the date of the FLoRA release it comes from, and \code{FLoRA_update()} to download the latest release. \code{FLoRA()} uses that download instead of the built-in data when it was published on the same day or later and has all the built-in columns. The release's version and DOI are in \code{attr(FLoRA(), "version")} and \code{attr(FLoRA(), "doi")}.
+FLoRA database containing DOIs of original studies and replications. metacheck comes with a copy, and \code{FLoRA()} looks for a newer one at most once a day (option \code{metacheck.flora.check}, in days; \code{FALSE} never looks): first metacheck's own daily summary of FLoRA in its online snapshots (\url{https://github.com/scienceverse/snapshots}, on GitHub and then at the EOSC), then the \code{flora.csv} that FORRT prepares every night in \url{https://github.com/forrtproject/flora-validation}, summarised on this computer, then the latest FLoRA version on Zenodo. A newer copy is kept in \code{tools::R_user_dir("metacheck", "data")} and used from then on. Without an internet connection, or when no source answers, \code{FLoRA()} uses the copy it kept last, or else the built-in one, without an error. \code{FLoRA_date()} gives the date of the copy in use, \code{attr(FLoRA(), "version")} its version (the date FORRT prepared the file, or the Zenodo version) and \code{attr(FLoRA(), "source")} where it comes from.
 }
 \examples{
 FLoRA()

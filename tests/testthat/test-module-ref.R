@@ -1318,21 +1318,20 @@ test_that("ref_replication keeps the individual report's URL in a project paper'
 })
 
 test_that("ref_replication counts a replication as cited by any DOI FLoRA gives for it", {
-  # an Open Science Collaboration row: doi_r is the project paper, url_r the
-  # study's own report, as a DOI link
+  # an Open Science Collaboration row: doi_r is the project paper, and the
+  # study's own report a DOI among its other identifiers
   fl <- FLoRA()
-  rpp <- fl[fl$doi_r %in% "10.1126/science.aac4716" & grepl("doi.org/", fl$url_r), ]
+  rpp <- fl[fl$doi_r %in% "10.1126/science.aac4716" & grepl("^10\\.17605/[^,]+$", fl$alt_identifier_r), ]
   orig <- names(which(table(rpp$doi_o) >= 2))[1]
   rows <- rpp[rpp$doi_o == orig, ]
-  report_doi <- sub("^https?://doi.org/", "", rows$url_r[1])
   p <- test_paper("x")
   local_mocked_bindings(ref_table = function(paper)
-    data.frame(paper_id = p$paper_id, bib_id = 1:2, doi = c(orig, tolower(report_doi)),
+    data.frame(paper_id = p$paper_id, bib_id = 1:2, doi = c(orig, tolower(rows$alt_identifier_r[1])),
                text = c("original", "report")))
   mo <- module_run(p, "ref_replication")
   # the cited study report is left out; the other study of the same original stays
-  expect_false(rows$url_r[1] %in% mo$table$replication_url)
-  expect_true(rows$url_r[2] %in% mo$table$replication_url)
+  expect_false(rows$alt_identifier_r[1] %in% mo$table$replication_alt)
+  expect_true(rows$alt_identifier_r[2] %in% mo$table$replication_alt)
 
   # the citing paper is a preprint listed in alt_identifier_r
   row <- fl[grepl("^10\\.31234/", fl$alt_identifier_r) & !grepl(",", fl$alt_identifier_r) &
