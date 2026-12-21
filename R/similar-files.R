@@ -283,3 +283,48 @@
   similar_to[!is.na(like)] <- addr[like[!is.na(like)]]
   list(similar_to = similar_to, location = location)
 }
+
+# For the data files in `rows` of `files` that are on disk (a folder of the
+# user's own, the files unpacked from a downloaded zip): which need not be
+# read in full and described. Opening a file on disk costs no request, so
+# the first rows of every file are read (.data_file_signature()), and files
+# are alike when they are in the same repository, have the same extension,
+# the same columns, sheets and format, and a size within a factor
+# `size_factor` of the median of such files: no file is taken to be like
+# another on trust, wherever in the deposit it lies (a folder per
+# participant with several kinds of file in each, as in ResearchBox 7299,
+# makes no group by folder). Of `min_n` or more files that are alike, `k`
+# are read (the first, middle and last by path). `files` needs
+# file_location. Returns a character vector, one per row of `files`: for a
+# file that is not read, the address of the first file of its group that
+# is (file_url, or file_path), NA otherwise.
+.data_similar_on_disk <- function(files, rows, min_n = 10L, k = 3L, size_factor = 3) {
+  similar_to <- rep(NA_character_, nrow(files))
+  if (length(rows) < min_n) return(similar_to)
+  loc <- as.character(files$file_location[rows])
+  size <- file.size(loc)
+  repo <- if ("repo_url" %in% names(files)) as.character(files$repo_url[rows]) else rep("", length(rows))
+  repo[is.na(repo)] <- ""
+  # (only files of which there are `min_n` with one extension are opened:
+  # an .rds or .RData file is read whole for its first rows)
+  kind <- paste(repo, tolower(tools::file_ext(loc)), sep = "\r")
+  many <- kind %in% names(which(table(kind) >= min_n))
+  sig <- rep(NA_character_, length(rows))
+  sig[many] <- vapply(loc[many], function(p) tryCatch(.data_file_signature(p), error = function(e) NA_character_),
+                      character(1), USE.NAMES = FALSE)
+  key <- paste(kind, sig, sep = "\r")
+  paths <- dplyr::coalesce(as.character(files$file_path), as.character(files$file_name))
+  addr <- dplyr::coalesce(as.character(files$file_url), paths)
+  for (g in unique(key[!is.na(sig)])) {
+    i <- which(key == g & !is.na(sig))
+    if (length(i) < min_n) next
+    med <- stats::median(size[i], na.rm = TRUE)
+    i <- i[is.finite(size[i]) & size[i] >= med / size_factor & size[i] <= med * size_factor]
+    if (length(i) < min_n) next
+    idx <- rows[i]
+    ord <- idx[order(paths[idx])]
+    smp <- ord[unique(round(seq(1, length(ord), length.out = k)))]
+    similar_to[setdiff(idx, smp)] <- addr[smp[[1]]]
+  }
+  similar_to
+}

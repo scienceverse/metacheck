@@ -249,7 +249,8 @@ test_that("the summary table always carries the full set of count columns", {
     c("paper_id", "column_n", "matched_n", "unmatched_n", "clean_n",
       "conflicted_n", "codebook_var_n", "unused_var_n",
       "scale_blocks_n", "scale_named_n", "scale_unnamed_n",
-      "task_files_n", "task_named_n", "task_paper_only_n"))
+      "task_files_n", "task_named_n", "task_paper_only_n",
+      "trial_tasks_n", "trial_tasks_unnamed_n"))
   # na_replace must cover every count column, so a paper with no data can be
   # substituted into a paperlist summary without introducing NAs.
   counts <- setdiff(names(cc$summary_table), "paper_id")

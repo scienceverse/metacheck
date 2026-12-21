@@ -122,7 +122,11 @@
 #'   folder (one per participant, say), only 3 are downloaded and read first;
 #'   when these have the same columns, the others are taken to have the same
 #'   and are neither downloaded nor read (`similar_to` in `structure` names
-#'   the first file read). Likewise, of 10 or more such zips that repo_check
+#'   the first file read). Of the data files that are on disk (a local
+#'   folder, or the files unpacked from a downloaded zip) the first rows of
+#'   each are read, and of 10 or more with the same columns, sheets and a
+#'   similar size, wherever they lie, only 3 are read in full and
+#'   described. Likewise, of 10 or more such zips that repo_check
 #'   did not open, and of 10 or more such single compressed files (.gz, .bz2,
 #'   .xz), 3 are downloaded and unpacked first, and when these hold the same
 #'   (tables with the same columns, other files of the same kind) the others
@@ -659,9 +663,10 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # sample of each group is downloaded and read first, and when the sampled
   # files have the same columns the others are taken to be the same and are
   # neither downloaded nor read (#864, .data_sample_similar(),
-  # R/similar-files.R). Only files from a repository: a folder of the user's
-  # own (`local_path`) costs no download and is read whole. A zip repo_check
-  # did not open (`similar_to` already set) is decided further below.
+  # R/similar-files.R). Only files from a repository: the files on disk are
+  # sampled by their own columns in section 3 (.data_similar_on_disk()). A
+  # zip repo_check did not open (`similar_to` already set) is decided further
+  # below.
   # (options(metacheck.sample_similar = FALSE) reads every file)
   similar_to <- all_files$similar_to %||% rep(NA_character_, nrow(all_files))
   # downloads the rows idx of all_files for a sample (a file already on disk
@@ -1107,6 +1112,23 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # "trial_level" is kept only for a file that is not read as a table (an
   # .iqdat): the manifest then says what it is, where it said "raw".
   all_files$data_format[is_trial_level & !is_tabular_data] <- "trial_level"
+
+  # Many data files with the same columns that are on disk already (a folder
+  # of the user's own, the files unpacked from a downloaded zip) are not all
+  # read in full and described: reading and describing each of the 996
+  # tables of ResearchBox 7299, some per participant and session, took 4
+  # minutes. The first rows of each are read, and of 10 or more with the
+  # same columns 3 are read in full (.data_similar_on_disk(),
+  # R/similar-files.R).
+  if (.sample_similar_on() && nrow(all_files)) {
+    similar_to <- all_files$similar_to %||% rep(NA_character_, nrow(all_files))
+    cand <- which(is_tabular_data & has_local & !is_json_text & is.na(similar_to))
+    like <- .data_similar_on_disk(all_files, cand)
+    if (any(!is.na(like))) {
+      similar_to[!is.na(like)] <- like[!is.na(like)]
+      all_files$similar_to <- similar_to
+    }
+  }
 
   # A file taken to be like a sampled one (`similar_to`, #864, see 2c) is not
   # read, also when it is on disk (fetched for running the code), and is not
