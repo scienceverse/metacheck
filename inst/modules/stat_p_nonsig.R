@@ -1,16 +1,18 @@
 #' Non-Significant P Value Check
 #'
 #' @description
-#' This module checks for imprecisely reported p values. If p > .05 is detected, it warns for misinterpretations.
+#' List p-values that may warrant a check of the authors’ interpretation.
 #'
 #' @details
-#' The nonsignificant p-value check searches for regular expressions that match a predefined pattern. The module identifies all p-values in a manuscript and selects those that are not reported to be smaller than or equal to 0.05. It returns all sentences containing non-significant p-values.
+#' The screen uses a fixed .05 cutoff. It leaves out p = .05 and includes p > .05. It can also retain bounds such as p < .10 or p > .01, which leave significance at .05 unresolved. Check the study’s decision rule, including any adjustment for multiple tests.
 #'
 #' In the future, the Metacheck team aims to incorporate a machine learning classifier to only return sentences likely to contain misinterpretations. If you want to help to improve the module, reach out to the Metacheck development team.
 #'
 #' A p-value in a table note ("† p < .10, * p < .05") or a figure legend ("dashed lines indicate non-significant paths (p > .05)") is left out, as in stat_p_exact; the column `not_a_test` says why. A p-value next to words that state a threshold is kept, because such sentences often report a result against that level ("not significant at the conventional threshold (p = .054)").
 #'
-#' This module only checks p-values reported in the running text of the manuscript. It cannot (yet) process p-values reported only in tables.
+#' The module reads prose and structured tables. A cell can contain an explicit p-value or a number under a recognised p heading. For rows with `place = "table_cell"`, `text_id` points to the caption. Check the original row, column and adjustment label. One printed cell spanning several rows can produce multiple entries, and a missing caption link can hide a table.
+#'
+#' A yellow result asks for review. The caption may give no information about how the authors interpreted a result. The historical validation below predates this table handling.
 #'
 #' <validation>Validated on three hand-coded sets of papers (scienceverse/validation: 249 Psychological Science, 250 Economics and 250 MDPI papers). Of 1,783 non-significant p-values in the ground truth, version 0.4.4.3 found 1,719 (3.6% missed), and 94.8% of its 1,814 detections were in the ground truth. Some differences come from the ground truth: it lacks p-values with a correction name ("p Bonf = .061"), and counts partial eta squared written with its subscript after it ("η 2 p = .05"), "p = .05", and some table notes and figure legends ("† p < .10, *p < .05"), which this module leaves out, as non-significant p-values. These figures measure agreement with the hand-coding, which has known errors in both directions (scienceverse/validation#48).</validation>
 #'

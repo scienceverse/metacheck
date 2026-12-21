@@ -136,9 +136,45 @@ extract_p_values <- function(paper) {
   place
 }
 
-# Split a table's contents (list of row character vectors) into a combined
-# header vector and remaining data rows, honouring bibr 12.6+/13.0 `header_rows`
-# when > 1. For header_rows = NA / 1L, returns row 1 and rows 2..N unchanged.
+# Bibr's header_rows describes the HTML. Its contents grid folds those rows
+# into one. A raw grid (including some JATS fallbacks) still has every row.
+# Resolve the depth per paper, in paper_table() order, even for repeated IDs.
+.table_contents_depths <- function(paper) {
+  if (.is_paper_list(paper)) {
+    return(unlist(lapply(paper, .table_contents_depths), use.names = FALSE))
+  }
+  tb <- paper$table
+  if (!is.data.frame(tb) || !nrow(tb)) return(integer())
+  version <- as.character(paper$info$schema_version[1L])
+  v <- numeric_version(sub("^\\s*([0-9]+(\\.[0-9]+)?).*", "\\1", version), strict = FALSE)
+  folded <- isTRUE(v >= "12.6")
+  count_rows <- function(s) {
+    hits <- gregexpr("<tr\\b", s, ignore.case = TRUE, perl = TRUE)[[1L]]
+    if (hits[1L] < 0L) 0L else length(hits)
+  }
+  vapply(seq_len(nrow(tb)), function(i) {
+    depth <- if ("header_rows" %in% names(tb)) tb$header_rows[[i]] else NA_integer_
+    depth <- suppressWarnings(as.integer(depth)[1L])
+    if (isTRUE(depth == 1L)) return(1L)
+    html <- if ("html" %in% names(tb)) tb$html[[i]] else NA_character_
+    if (isTRUE(!is.na(html) & nzchar(html))) {
+      if (is.na(depth) || depth < 1L) {
+        head <- regmatches(html, regexpr("(?is)<thead\\b[^>]*>.*?</thead>", html, perl = TRUE))
+        if (length(head)) depth <- count_rows(head)
+      }
+      if (isTRUE(depth > 1L)) {
+        n <- count_rows(html)
+        grid <- length(tb$contents[[i]])
+        if (grid == n) return(depth)
+        if (grid <= n - depth + 1L) return(1L)
+      }
+    }
+    if (folded || is.na(depth) || depth < 1L) 1L else depth
+  }, integer(1))
+}
+
+# Split the grid using its effective header depth. Keep the printed depth
+# and original header text on the paper for display and export.
 .table_split_header <- function(content, header_rows = NA_integer_) {
   if (!is.list(content) || length(content) < 2L) return(NULL)
   h <- suppressWarnings(as.integer(header_rows[[1L]]))
@@ -179,22 +215,25 @@ extract_p_values <- function(paper) {
   number <- paste0("(?:0?\\.\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]\\s*-\\s*\\d+|[x\u00d7]\\s*10\\s*\\^?\\s*-\\s*\\d+)|",
                    "(?i:n\\.?s\\.?))")
   cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
-  has_hr <- "header_rows" %in% names(tb)
+  depths <- .table_contents_depths(paper)
   out <- list()
   for (i in seq_len(nrow(tb))) {
     ct <- tb$contents[[i]]
     if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
-    split_tbl <- .table_split_header(ct, if (has_hr) tb$header_rows[[i]] else NA_integer_)
+    split_tbl <- .table_split_header(ct, depths[[i]])
     if (is.null(split_tbl)) next
-    header <- sub("^.* / ", "", split_tbl$header)
-    p_col <- which(.stat_family(header) %in% "p")
+    headers <- .table_row_headers(split_tbl$header, split_tbl$data)
     found <- character(0)
-    for (row in split_tbl$data) {
+    for (j in seq_along(split_tbl$data)) {
+      row <- split_tbl$data[[j]]
+      families <- headers[[j]]$family
       for (k in seq_along(row)) {
         cell <- trimws(row[[k]] %NA% "")
         if (!nzchar(cell)) next
-        if (k %in% p_col && grepl(cell_value, cell, perl = TRUE)) {
-          m <- regmatches(cell, regexec(cell_value, cell, perl = TRUE))[[1]]
+        token <- if (isTRUE(families[k] == "p")) cell
+        if (isTRUE(families[k] == "ci_p")) token <- .ci_p_parts(cell)[3L]
+        if (length(token) && grepl(cell_value, token, perl = TRUE)) {
+          m <- regmatches(token, regexec(cell_value, token, perl = TRUE))[[1]]
           found <- c(found, paste0("p ", if (nzchar(m[[2]])) m[[2]] else "=", " ", m[[3]]))
         } else {
           hit <- regmatches(cell, gregexpr(pattern, cell, perl = TRUE))[[1]]

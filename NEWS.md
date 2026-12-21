@@ -1,5 +1,8 @@
 # metacheck 0.6.1
 
+* The [module review](tests/MODULE_REVIEW.md) records changes in traffic lights, known table failures and the limits of the local model pilot. Table changes remain under review.
+* Table p-value extraction and reported-test matching recognise adjusted p-value headings such as `Adj.p`. A combined column needs two ordered confidence bounds and a separate p-value. Repeated panel headings can change the order of the statistics without changing the row positions.
+* Table p-value extraction and reported-test matching keep the first data row when Bibr has already combined a multi-row header. They also recognise `valor p`, spaced or Unicode hyphens in `p-value`, and explicit p-value headings shared by adjacent group columns.
 * The Plumber API now accepts an explicit `ollama/`, `lmstudio/` or `vllm/` model in `METACHECK_LLM_MODEL` without a cloud key. Check existing model and endpoint settings before upgrading. An existing local model setting can enable processing of uploaded papers on startup. See `?llm` for a local Ollama example.
 * `codebook_check` skips manuscript searches for scale discovery when that model step is disabled or has reached its request limit. The rules still group columns.
 

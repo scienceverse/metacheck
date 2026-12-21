@@ -66,6 +66,80 @@
 
 # .table_header_ambiguous() is defined in R/stat_helpers.R (one copy only, #482).
 
+# Keep the generic statistic classifier on the last segment. A parent can
+# contain prose such as "Association with ...", which matches a loose CI
+# pattern. Only inherit an explicit p-value heading when it spans adjacent,
+# distinct group labels and neither label already names a statistic.
+.table_header_families <- function(header) {
+  leaf <- sub("^.* / ", "", header)
+  family <- .stat_family(leaf)
+  norm <- tolower(trimws(gsub("[[:space:]\u00a0]+", " ", header)))
+  norm <- gsub(" *[-\u2010\u2011\u2013] *", "-", norm)
+  label <- sub("^.* / ", "", norm)
+  adjusted <- "(?:adj(?:\\. ?| )|adjusted[- ])p(?:[- .]values?)?"
+  family[grepl(paste0("^(valor p|p[- ]values?|", adjusted, ")$"), label, perl = TRUE)] <- "p"
+  merged <- paste0("^(?:(?:90|95|99) ?% )?ci ", adjusted, "$")
+  # Internal only. The cell must confirm both statistics.
+  family[grepl(merged, label, perl = TRUE)] <- "ci_p"
+  parent <- sub(" / [^/]*$", "", norm)
+  group <- is.na(family) &
+    grepl("^([a-z]{3,} group|group [a-z0-9])$", label) &
+    grepl("(^| / )(([a-z0-9-]+ )?test )?p[- ]values?$", parent)
+  if (length(header) > 1L) {
+    i <- seq_len(length(header) - 1L)
+    shared <- i[group[i] & group[i + 1L] & parent[i] == parent[i + 1L] &
+                  label[i] != label[i + 1L]]
+    family[c(shared, shared + 1L)] <- "p"
+  }
+  family
+}
+
+# A later panel can change the order of the same statistics. Require a
+# complete repeat of the labels under at least two unambiguous spanners.
+.table_row_headers <- function(header, data, matching = FALSE) {
+  describe <- function(h) {
+    result <- list(header = h, family = .table_header_families(h))
+    if (matching) {
+      last <- sub("^.* / ", "", h)
+      result$ambiguous <- vapply(last, .table_header_ambiguous, logical(1), USE.NAMES = FALSE)
+    }
+    result
+  }
+  current <- describe(header)
+  labels <- tolower(trimws(sub("^.* / ", "", header[-1L])))
+  out <- rep(list(current), length(data))
+  if (sum(current$family[-1L] %in% "p") < 2L || anyNA(labels) || !all(nzchar(labels))) {
+    return(out)
+  }
+  expected <- sort(labels)
+  for (i in seq_along(data)) {
+    row <- data[[i]]
+    if (i >= 3L && length(row) == length(header) && length(data[[i - 1L]]) == length(header) &&
+        tolower(trimws(row[[2L]])) %in% labels) {
+      leaves <- trimws(row[-1L])
+      groups <- trimws(data[[i - 1L]][-1L])
+      if (identical(sort(tolower(leaves)), expected) &&
+          length(unique(groups)) >= 2L && all(grepl("[[:alpha:]]", groups)) &&
+          all(rle(groups)$lengths >= 2L)) {
+        current <- describe(c(row[[1L]], paste(groups, "/", leaves)))
+      }
+    }
+    out[[i]] <- current
+  }
+  out
+}
+
+# A complete interval followed by a distinct adjusted p-value.
+.ci_p_parts <- function(cell) {
+  bound <- "(-?[0-9]*\\.[0-9]+)"
+  pattern <- paste0("^", bound, "\\s*[-\u2013\u2014]\\s*", bound,
+                    "\\s+([<>]?\\s*(?:0?\\.[0-9]+|1\\.0+))\\s*[*\u2020\u2021]*$")
+  cell <- gsub("\u2212", "-", cell, fixed = TRUE)
+  m <- regmatches(cell, regexec(pattern, cell, perl = TRUE))[[1L]]
+  if (!length(m) || as.numeric(m[2L]) > as.numeric(m[3L])) return(NULL)
+  m[-1L]
+}
+
 # Type every cell in a table's rows (tiers 1-3): header family first, caption
 # family for cells the header left untyped, then value-shape (CI) for anything
 # still untyped. Returns a list of per-data-row lists of
@@ -79,31 +153,30 @@
   data_rows <- split_tbl$data
   w <- length(header)
 
-  # A folded multi-row header (.tei_table_contents()'s own " / "-joined
-  # super-header + sub-header + column-name rows) reads like a PROSE PHRASE
-  # ("Association with controllability-reappraisal slope / β11 (SE)"), and
-  # .stat_family()'s unanchored catch-all patterns (e.g. bare "ci" for a
-  # confidence interval) can match a substring INSIDE that prose rather than
-  # the real column name — confirmed against a real corpus paper: "Asso-CI-
-  # ation with..." matched the bare "ci" pattern and mistyped a β/SE cell as
-  # a confidence interval. Typed on the LAST segment only (the specific
-  # column name closest to the data, e.g. "β11 (SE)"), which is what a
-  # single-row header would have been in the first place; earlier segments
-  # (super-header context) are kept in `header` for display/caption purposes
-  # only, never handed to the family classifier.
-  hdr_last <- vapply(strsplit(header, " / ", fixed = TRUE),
-                     function(p) if (length(p)) p[[length(p)]] else "",
-                     character(1))
-  hdr_fam <- vapply(hdr_last, .stat_family, character(1), USE.NAMES = FALSE)
-  ambiguous <- vapply(hdr_last, .table_header_ambiguous, logical(1), USE.NAMES = FALSE)
+  headers <- .table_row_headers(header, data_rows, matching = TRUE)
   cap_fam <- .table_caption_family(caption)
 
-  lapply(data_rows, function(cells) {
+  lapply(seq_along(data_rows), function(i) {
+    cells <- data_rows[[i]]
+    header <- headers[[i]]$header
+    hdr_fam <- headers[[i]]$family
+    ambiguous <- headers[[i]]$ambiguous
     n <- min(length(cells), w)
     if (n == 0) return(list())
     out <- lapply(seq_len(n), function(ci) {
       val <- trimws(cells[[ci]])
-      if (!nzchar(val)) return(NULL)
+      if (is.na(val) || !nzchar(val)) return(NULL)
+      if (isTRUE(hdr_fam[ci] == "ci_p")) {
+        parts <- .ci_p_parts(val)
+        if (length(parts)) {
+          return(Map(function(family, token) {
+            nv <- .norm_value(token)
+            list(col = ci, family = family,
+                 name = if (family == "p") header[[ci]] else family,
+                 value = nv$num, dec = nv$dec, censored = nv$censored)
+          }, c("ci_lower", "ci_upper", "p"), parts, USE.NAMES = FALSE))
+        }
+      }
 
       # Tier 3 (value-shape) is tried FIRST, not last, for one deliberate
       # reason: a bracketed CI is unambiguous regardless of what the header
@@ -133,6 +206,7 @@
       # ("r", from a "Correlations" caption) — confirmed against a real
       # corpus paper's Table 2, whose OWN row-label column was then
       # (wrongly) scored as correlation values.
+      if (isTRUE(hdr_fam[ci] == "ci_p")) return(NULL)
       if (!is.na(hdr_fam[ci])) fam <- hdr_fam[ci]
       else if (ambiguous[ci]) fam <- cap_fam
       else return(NULL)
@@ -269,6 +343,7 @@
   if (is.null(paper$table) || nrow(paper$table) == 0 ||
       !"contents" %in% names(paper$table)) return(list())
 
+  depths <- .table_contents_depths(paper)
   out <- lapply(seq_len(nrow(paper$table)), function(i) {
     content <- paper$table$contents[[i]]
     if (is.null(content)) return(list())
@@ -281,8 +356,7 @@
     } else {
       .table_caption(paper, paper$table$section_id[[i]])
     }
-    hr <- if ("header_rows" %in% names(paper$table)) paper$table$header_rows[[i]] else NA_integer_
-    .table_tests_one(paper$table$table_id[[i]], content, caption, header_rows = hr)
+    .table_tests_one(paper$table$table_id[[i]], content, caption, header_rows = depths[[i]])
   })
   unlist(out, recursive = FALSE)
 }
