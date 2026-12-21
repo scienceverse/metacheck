@@ -419,6 +419,15 @@
     # trials: such a table has a row per participant)
     per_person <- nrow(df) > 1 && all(k == nrow(df))
     who <- who[k < nrow(df) | nrow(df) == 1]; k <- k[k < nrow(df) | nrow(df) == 1]
+    # (a column that is empty in most of the trials, the rows with a response
+    # time, names no participant of those trials when another is filled in
+    # them: a recruitment code written once per participant beside
+    # `participant`; its empty rows would count as one participant)
+    if (length(who) > 1) {
+      trials <- if (is.na(roles[[".rt"]])) rep(TRUE, nrow(df)) else !is.na(.task_as_text(df[[roles[[".rt"]]]]))
+      n <- vapply(who, function(j) sum(!is.na(.task_as_text(df[[j]])[trials])), numeric(1))
+      who <- who[n >= max(n) / 2]; k <- k[n >= max(n) / 2]
+    }
     # (a column with two rows per value numbers something else, such as the
     # trials, when another has the rows of a participant: `id` beside
     # `Parti_ID`)
