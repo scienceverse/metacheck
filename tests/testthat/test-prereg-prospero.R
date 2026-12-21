@@ -166,3 +166,30 @@ test_that("a date of submission before PROSPERO opened is not used", {
   expect_equal(row$date_registered, "2018-05-22")
   expect_equal(row$days_registered_after_start, 93)
 })
+
+test_that("a review is read from the online snapshot by its CRD number", {
+  skip_if_not_installed("arrow")
+  # the files are named by the start of the CRD number, the key is the record number
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "registries", "prospero"), recursive = TRUE)
+  rows <- data.frame(id = c("CRD42018088609", "CRD42018088700"),
+                     title = c("An online review", "Another online review"),
+                     date_registered = c("2018-02-12", "2018-03-01"),
+                     registry = "prospero", snapshot_date = "2026-12-21")
+  arrow::write_parquet(rows, file.path(dir, "registries", "prospero", "CRD42018088.parquet"))
+  manifest <- list(topic = "registries", registries = list(prospero = list(
+    registry = "prospero", prefix_length = 11,
+    files = list(list(path = "registries/prospero/CRD42018088.parquet", records = 2)))))
+  jsonlite::write_json(manifest, file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  withr::local_options(metacheck.snapshot.dir = NULL, metacheck.snapshot.url = dir)
+  metacheck:::.prereg_session_clear()
+  asked <- character(0)
+  local_mocked_bindings(.prospero_fetch = function(id, ...) { asked <<- c(asked, id); "not found on PROSPERO" },
+                        .package = "metacheck")
+  r <- prospero_info(c("crd 42018088609", "CRD42018088700", "CRD42018088999", "12345"))
+  expect_equal(r$title[1:2], c("An online review", "Another online review"))
+  expect_equal(r$date_registered[1], "2018-02-12")
+  # only the review that is not in the file, and the record number alone, are asked for
+  expect_equal(asked, c("CRD42018088999", "12345"))
+  expect_equal(r$error, c(NA, NA, "not found on PROSPERO", "not found on PROSPERO"))
+})

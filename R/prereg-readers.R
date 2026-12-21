@@ -62,8 +62,12 @@
 # wait      seconds between calls of `fetch` (the option metacheck.prereg.wait
 #           overrides it, for tests)
 # cache     store and reuse records between sessions (repo_info cache)
+# snapshot_id  function: the numbers given for one key -> the id as it stands
+#           in the online snapshot, whose files are named by the start of
+#           the id (NA: not looked up there); needed when the key is not the
+#           id (PROSPERO's key is the record number, its id CRD42018088609)
 .prereg_read <- function(id, id_col, registry, name, key, fetch, empty, url,
-                         batch = 1, wait = 0, cache = FALSE) {
+                         batch = 1, wait = 0, cache = FALSE, snapshot_id = NULL) {
   table <- NULL
   if (is.data.frame(id)) {
     table <- id
@@ -99,7 +103,9 @@
   }
   ask <- setdiff(wanted, names(records))
   # the online snapshot of the registry (see .prereg_snapshot_online())
-  online <- if (length(ask)) .prereg_snapshot_online(registry, ask, key, names(empty)) else list()
+  ids <- if (is.null(snapshot_id)) ask else
+    vapply(ask, \(k) snapshot_id(unique(given[keys %in% k])), character(1), USE.NAMES = FALSE)
+  online <- if (length(ask)) .prereg_snapshot_online(registry, ask, key, names(empty), ids = ids) else list()
   for (k in names(online)) {
     records[[k]] <- online[[k]]
     session[[k]] <- online[[k]]
@@ -331,13 +337,16 @@
 # each question of each template).
 .prereg_snapshot_url <- "https://raw.githubusercontent.com/scienceverse/snapshots/data"
 
-.prereg_snapshot_online <- function(registry, keys, key, columns, file_columns = NULL) {
+.prereg_snapshot_online <- function(registry, keys, key, columns, file_columns = NULL, ids = keys) {
   manifest <- .prereg_snapshot_manifest()
   entry <- manifest$registries[[registry]]
   if (is.null(entry$prefix_length) || !length(entry$files)) return(list())
   have <- vapply(entry$files, \(f) f$path %||% NA_character_, character(1))
+  # a file is named by the start of the ids it holds (`ids`: the id of each
+  # key, when the key is not the id itself)
   rel <- sprintf("registries/%s/%s.parquet", registry,
-                 gsub("[^A-Za-z0-9-]", "_", substr(keys, 1, entry$prefix_length)))
+                 gsub("[^A-Za-z0-9-]", "_", substr(ids, 1, entry$prefix_length)))
+  rel[is.na(ids)] <- NA_character_
   # a record that changed after the registry's files were written is in a
   # file of changes (see .prereg_snapshot_changes()); when that file cannot
   # be read, the record in the registry's file is used
@@ -357,7 +366,7 @@
   }
   for (r in unique(now[!is.na(now)])) take(r, keys[now %in% r])
   for (r in unique(rel[rel %in% have])) {
-    ks <- setdiff(keys[rel == r], names(out))
+    ks <- setdiff(keys[rel %in% r], names(out))
     if (length(ks)) take(r, ks)
   }
   out
