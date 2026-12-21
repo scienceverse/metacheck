@@ -496,6 +496,31 @@ test_that("code_check does not count a README in a revdep folder as a version re
   expect_equal(mo$version_pin$r_versions, "4.1.0")
 })
 
+test_that("code_check does not download files of installed software one by one (#920)", {
+  # a committed node_modules folder held 380 READMEs and 16 .html pages, each
+  # downloaded to look for a sessionInfo() or an analysis report
+  paper <- test_paper()
+  files <- c("analysis.py", "README.md", "report.html",
+             "node_modules/seedrandom/README.md",
+             "node_modules/seedrandom/coverage/lcov-report/index.html",
+             "lib/site-packages/numpy/readme.txt")
+  tbl <- data.frame(paper_id = paper_id(paper), repo_url = "https://github.com/a/b",
+                    file_name = basename(files), file_path = files,
+                    file_url = paste0("https://raw.githubusercontent.com/a/b/HEAD/", files),
+                    file_location = NA_character_, file_size = 100)
+  asked <- character(0)
+  local_mocked_bindings(download_repo_files = function(files, ...) {
+    asked <<- c(asked, files$file_path)
+    files
+  })
+  fake <- structure(list(module = "repo_check", table = tbl, paper = paper,
+                         summary_table = data.frame(paper_id = paper_id(paper))),
+                    class = "metacheck_module_output")
+  mo <- suppressWarnings(module_run(fake, "code_check"))
+  expect_true(all(c("analysis.py", "README.md", "report.html") %in% asked))
+  expect_false(any(grepl("node_modules|site-packages", asked)))
+})
+
 test_that("code_check keeps where a GitHub package in renv.lock came from", {
   tmp <- withr::local_tempdir()
   writeLines("library(papaja)", file.path(tmp, "analysis.R"))
