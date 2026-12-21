@@ -127,7 +127,9 @@
 #'
 #' @details Studies in a snapshot of the whole registry are read from it, without
 #' asking: set `options(metacheck.snapshot.dir = dir)` to a folder with
-#' `ctgov/ctgov.rds`, as made by `data-raw/ctgov_snapshot.R`.
+#' `ctgov/ctgov.parquet` or `ctgov/ctgov.rds`, as made by
+#' `data-raw/ctgov_snapshot.R`. Of the Parquet file only the studies asked for
+#' are read (the arrow package is needed); the R file is read whole.
 #'
 #' Otherwise studies are looked up in the online snapshot of
 #' [scienceverse/snapshots](https://github.com/scienceverse/snapshots),

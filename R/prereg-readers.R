@@ -86,7 +86,7 @@
   wanted <- unique(keys[!is.na(keys)])
   records <- list()
   failed <- character(0)
-  snapshot <- if (length(wanted)) .prereg_snapshot(registry, key) else NULL
+  snapshot <- if (length(wanted)) .prereg_snapshot(registry, key, wanted) else NULL
   for (k in wanted) {
     rec <- session[[k]]
     if (is.null(rec) && isTRUE(cache)) rec <- .repo_info_cache_get(registry, k)
@@ -247,17 +247,56 @@
   doc
 }
 
-# A snapshot of a whole registry, made by data-raw/<registry>_snapshot.R:
-# the table <dir>/<registry>/<registry>.rds, where <dir> is
-# getOption("metacheck.snapshot.dir"). Records found in it are not asked
-# for; it is read once per session, with the key of each record. NULL when
-# there is none.
-.prereg_snapshot <- function(registry, key) {
+# The rows of `ids` in a Parquet file (the column `column` holds them). The
+# range lets arrow skip the row groups that hold none of them, in a file
+# sorted by that column; arrow compares text by its bytes, hence the sort by
+# bytes (radix)
+.prereg_parquet_rows <- function(path, ids, column = "id") {
+  ids <- sort(unique(ids), method = "radix")
+  lo <- ids[1]
+  hi <- ids[length(ids)]
+  ds <- arrow::open_dataset(path, format = "parquet")
+  col <- as.name(column)
+  # !!: the values themselves, since a file may have a column of the same
+  # name (ICTRP's table has a column ids)
+  as.data.frame(dplyr::collect(dplyr::filter(ds, !!col >= !!lo, !!col <= !!hi, !!col %in% !!ids)))
+}
+
+# A snapshot of a whole registry, made by data-raw/<registry>_snapshot.R, in
+# <dir>/<registry>/, where <dir> is getOption("metacheck.snapshot.dir").
+# Records found in it are not asked for. With <registry>.parquet (and arrow
+# installed) only the ids are read, once per session, and then the rows of
+# `keys` (all rows when NULL): a whole registry takes gigabytes of memory
+# (PROSPERO 3.5 GB in December 2026). Else <registry>.rds is read whole, once
+# per session. Gives the rows with the key of each record; NULL when there is
+# no snapshot.
+.prereg_snapshot <- function(registry, key, keys = NULL) {
   dir <- getOption("metacheck.snapshot.dir")
   if (is.null(dir)) return(NULL)
+  env <- .prereg_session_env("snapshots")
+  path <- file.path(path.expand(dir), registry, paste0(registry, ".parquet"))
+  if (file.exists(path) && requireNamespace("arrow", quietly = TRUE)) {
+    if (!identical(env[[paste0(registry, "_path")]], path)) {
+      ids <- tryCatch(as.data.frame(arrow::read_parquet(path, col_select = dplyr::any_of("id"))), error = \(e) NULL)
+      if ("id" %in% names(ids)) {
+        ids$key <- key(ids$id)
+        env[[registry]] <- ids[!is.na(ids$key) & !duplicated(ids$key), , drop = FALSE]
+        env[[paste0(registry, "_path")]] <- path
+      }
+    }
+    if (identical(env[[paste0(registry, "_path")]], path)) {
+      index <- env[[registry]]
+      if (!is.null(keys)) index <- index[index$key %in% keys, , drop = FALSE]
+      if (!nrow(index)) return(index)
+      snap <- tryCatch(.prereg_parquet_rows(path, index$id), error = \(e) NULL)
+      if (!is.null(snap)) {
+        snap$key <- index$key[match(snap$id, index$id)]
+        return(snap[!duplicated(snap$key), , drop = FALSE])
+      }
+    }
+  }
   path <- file.path(path.expand(dir), registry, paste0(registry, ".rds"))
   if (!file.exists(path)) return(NULL)
-  env <- .prereg_session_env("snapshots")
   if (!identical(env[[paste0(registry, "_path")]], path)) {
     snap <- tryCatch(readRDS(path), error = \(e) NULL)
     if (is.null(snap) || !"id" %in% names(snap)) return(NULL)

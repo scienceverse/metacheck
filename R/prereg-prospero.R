@@ -121,6 +121,15 @@
   later <- !is.na(row$date_registered) & !is.na(row$date_first_posted) &
     row$date_registered > row$date_first_posted
   row$date_registered[later] <- row$date_first_posted[later]
+  # a few records show "01 January 1900" for the date of first submission
+  # (CRD42018038040); PROSPERO opened in February 2011, so a date before 2011
+  # is not a date of submission
+  row$date_registered[!is.na(row$date_registered) & row$date_registered < "2011-01-01"] <- NA_character_
+  # older records (most of 2011-2017) show "The record has not been
+  # submitted" for the date of first submission: the date the record was
+  # published is then the earliest date known for the registration
+  none <- is.na(row$date_registered)
+  row$date_registered[none] <- row$date_first_posted[none]
   timeline <- row$review_timeline %||% NA_character_
   row$date_start <- .prospero_date(sub(".*Start date:\\s*([^.]*).*", "\\1", timeline))
   if (!grepl("Start date:", timeline %||% "")) row$date_start <- NA_character_
@@ -129,7 +138,10 @@
 
   # the id as PROSPERO gives it, from the record's citation
   cite <- paste(html_of("TemplateProsperoFullCitation", current), html_of("TemplateProsperoCitation", current))
-  crd <- regmatches(cite, regexpr("CRD4\\d{10,13}", cite))
+  # perl = TRUE: without it the match is cut at the wrong place on Windows
+  # when a name before it has characters outside the basic plane (bold
+  # mathematical letters in CRD420261338806)
+  crd <- regmatches(cite, regexpr("CRD4\\d{10,13}", cite, perl = TRUE))
   row$id <- if (length(crd)) crd else NA_character_
   row$versions <- length(versions)
   row$version_current <- current
@@ -169,7 +181,8 @@
 #' `research_questions`, `searches`, `eligibility_population`,
 #' `interventions`, `comparators`, `primary_outcomes`, `secondary_outcomes`,
 #' `risk_of_bias`, `statistical_tests` (the strategy for data synthesis),
-#' `subgroup_analyses`, `date_registered` (first submitted),
+#' `subgroup_analyses`, `date_registered` (first submitted; when PROSPERO shows no date of
+#' submission, or one before 2011, the date the record was published),
 #' `date_first_posted` (registered), `review_stage` and others, from the
 #' current version, and `review_team` and `contact` (the named contact, with
 #' an e-mail address), as PROSPERO makes them public.
@@ -199,7 +212,10 @@
 #'
 #' @details Reviews in a snapshot of the whole registry are read from it, without
 #' asking: set `options(metacheck.snapshot.dir = dir)` to a folder with
-#' `prospero/prospero.rds`, as made by `data-raw/prospero_snapshot.R`.
+#' `prospero/prospero.parquet` or `prospero/prospero.rds`, as made by
+#' `data-raw/prospero_snapshot.R`. Of the Parquet file only the reviews asked
+#' for are read (the arrow package is needed); the R file is read whole, which
+#' takes 3.5 GB of memory.
 #'
 #' @returns a data frame with one row per id: `id`, `url`, the fields, and
 #'   `error`, which is `NA` for a registration that was read and gives the
