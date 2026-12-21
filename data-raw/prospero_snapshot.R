@@ -6,14 +6,15 @@
 #
 #   Rscript data-raw/prospero_snapshot.R list    # the record ids (~540 requests)
 #   Rscript data-raw/prospero_snapshot.R fetch   # every record (~2 days; resumes)
-#   Rscript data-raw/prospero_snapshot.R build   # one table of all records, on several cores
+#   Rscript data-raw/prospero_snapshot.R build   # one table of all records (new folders only; several cores)
 #
 # The files go to getOption("metacheck.snapshot.dir") or the environment
 # variable METACHECK_SNAPSHOT_DIR (default ~/metacheck_snapshots), under
 # prospero/: ids.tsv, raw/<thousands>/<record id>.json.gz (the API's answer
 # as is), errors.tsv, and prospero.tsv.gz, prospero.rds and prospero.parquet.
 # Run fetch again after network failures: it fetches the records still missing.
-# build lists the records that gave no row in build_missing.tsv, with the reason.
+# build lists the records that gave no row in build_missing.tsv, with the reason,
+# and builds only the folders of raw/ whose records changed since its last run.
 
 args <- commandArgs(TRUE)
 step <- if (length(args)) args[1] else "list"
@@ -140,23 +141,31 @@ if (step == "build") {
   fields <- metacheck:::.prospero_fields()
   files <- list.files(file.path(dir, "raw"), "\\.json\\.gz$", recursive = TRUE, full.names = TRUE)
   log_line(length(files), "records")
-  # the records are split over worker processes (METACHECK_BUILD_CORES, default
-  # 6); each part is saved, so a part already built is not built again (empty
-  # build_parts/ after a new fetch: the parts follow the order of the files)
+  # The records are built a folder of raw/ at a time (the records of one
+  # thousand record ids), in worker processes (METACHECK_BUILD_CORES, default
+  # 6). Each folder's rows are saved in build_parts/, and a folder is built
+  # again only when its files are no longer the ones its part was made of, or
+  # when the code that reads a record has changed. So an update builds the
+  # folders that got new records, and a build that is stopped goes on where
+  # it was. METACHECK_BUILD_ALL=1 builds every folder again.
   cores <- as.integer(Sys.getenv("METACHECK_BUILD_CORES", "6"))
   parts_dir <- file.path(dir, "build_parts")
   dir.create(parts_dir, showWarnings = FALSE)
-  chunks <- split(files, ceiling(seq_along(files) / 5000))
-  parts <- file.path(parts_dir, paste0(seq_along(chunks), ".rds"))
-  # a part saved before the rows carried their record id is built again
-  built <- vapply(parts, \(p) {
-    if (!file.exists(p)) return(FALSE)
-    x <- readRDS(p)
-    !nrow(x) || "recordid" %in% names(x)
+  record_of <- function(f) sub("\\.json\\.gz$", "", basename(f))
+  chunks <- split(files, basename(dirname(files)))
+  parts <- file.path(parts_dir, paste0(names(chunks), ".rds"))
+  # the code a row depends on: the functions that read a record, and the fields
+  reads <- c(".prospero_record_row", ".prospero_sections", ".prospero_text", ".prospero_stage",
+             ".prospero_date", ".prereg_timing")
+  code <- rlang::hash(list(lapply(reads, \(f) deparse(body(get(f, asNamespace("metacheck"))))), fields))
+  all_again <- nzchar(Sys.getenv("METACHECK_BUILD_ALL"))
+  built <- vapply(seq_along(chunks), \(k) {
+    if (all_again || !file.exists(parts[k])) return(FALSE)
+    x <- tryCatch(readRDS(parts[k]), error = \(e) NULL)
+    is.list(x) && identical(x$code, code) && setequal(x$records, record_of(chunks[[k]]))
   }, logical(1))
   todo <- which(!built)
-  log_line(length(todo), "of", length(chunks), "parts of 5000 records to build on", cores, "cores")
-  record_of <- function(f) sub("\\.json\\.gz$", "", basename(f))
+  log_line(length(todo), "of", length(chunks), "folders of records to build on", cores, "cores")
   # one record as a row, or the reason why it gives none
   read_record <- function(f, fields) {
     body <- tryCatch(jsonlite::fromJSON(paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
@@ -169,35 +178,43 @@ if (step == "build") {
     row$recordid <- record_of(f)
     row
   }
+  # the rows of a set of files, and the records that gave none with the reason
+  read_records <- function(f, fields) {
+    rows <- lapply(f, read_record, fields = fields)
+    none <- vapply(rows, is.character, logical(1))
+    list(rows = dplyr::bind_rows(rows[!none]),
+         missing = data.frame(recordid = record_of(f[none]), reason = gsub("[\t\n]", " ", as.character(unlist(rows[none])))))
+  }
   build_part <- function(k) {
-    rows <- lapply(chunks[[k]], read_record, fields = fields)
-    saveRDS(dplyr::bind_rows(rows[!vapply(rows, is.character, logical(1))]), parts[k])
-    cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "part", k, "of", length(chunks), "\n",
-        file = log_file, append = TRUE)
+    part <- read_records(chunks[[k]], fields)
+    saveRDS(c(part, list(records = record_of(chunks[[k]]), code = code)), parts[k])
+    cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "folder", names(chunks)[k], "\n", file = log_file, append = TRUE)
     k
   }
   log_file <- file.path(dirname(dir), "prospero_log.txt")
   if (length(todo)) {
-    cl <- parallel::makePSOCKcluster(cores)
+    cl <- parallel::makePSOCKcluster(min(cores, length(todo)))
     parallel::clusterCall(cl, \(p) suppressMessages(devtools::load_all(p, quiet = TRUE)), normalizePath("."))
-    parallel::clusterExport(cl, c("chunks", "fields", "parts", "log_file", "read_record", "record_of"), environment())
+    parallel::clusterExport(cl, c("chunks", "fields", "parts", "code", "log_file", "read_record", "read_records", "record_of"),
+                            environment())
     parallel::parLapplyLB(cl, todo, build_part)
     parallel::stopCluster(cl)
   }
-  out <- dplyr::bind_rows(lapply(parts, readRDS))
+  built <- lapply(parts, readRDS)
+  out <- dplyr::bind_rows(lapply(built, `[[`, "rows"))
   # the records that gave no row are read once more here, so that a failure
   # in a worker process does not lose a record; the ones that still give none
   # are listed with the reason in build_missing.tsv
-  left <- files[!record_of(files) %in% out$recordid]
-  again <- lapply(left, read_record, fields = fields)
-  failed <- vapply(again, is.character, logical(1))
-  out <- dplyr::bind_rows(c(list(out), again[!failed]))
+  left <- dplyr::bind_rows(lapply(built, `[[`, "missing"))$recordid
+  rm(built)
+  again <- read_records(files[match(left, record_of(files))], fields)
+  out <- dplyr::bind_rows(out, again$rows)
+  missing <- again$missing
   ids <- utils::read.delim(file.path(dir, "ids.tsv"), colClasses = "character")
-  missing <- data.frame(recordid = record_of(left[failed]), reason = gsub("[\t\n]", " ", unlist(again[failed])))
   missing$accessionnumber <- ids$accessionnumber[match(missing$recordid, ids$recordid)]
   utils::write.table(missing[c("recordid", "accessionnumber", "reason")], file.path(dir, "build_missing.tsv"),
                      sep = "\t", quote = FALSE, row.names = FALSE)
-  log_line(length(left), "records gave no row in the parts;", sum(!failed), "read now;",
+  log_line(length(left), "records gave no row in the parts;", nrow(again$rows), "read now;",
            sum(missing$reason == "no content at PROSPERO"), "without content at PROSPERO;",
            sum(missing$reason != "no content at PROSPERO"), "not read (build_missing.tsv)")
   # the id is the number PROSPERO lists the record under. The number in the
