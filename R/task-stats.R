@@ -107,6 +107,39 @@
 # checks that the instructions were understood.
 .task_not_task_re <- "(^|[^a-z])questions?([^a-z]|$)|comprehension.?check|attention.?check"
 
+# A lone table without a participant column and without the marks of an
+# experiment program is described as a task from this number of rows on.
+.task_min_lone_rows <- 250L
+
+# Words that name a phase of one task (its learning and its test, encoding
+# and retrieval), not a task: a column of parts whose values are made of
+# these words alone lists the phases of one task (Daniel, 2026-12-21).
+.task_phase_words <- c(
+  "phase", "stage", "part", "block", "blocks", "trial", "trials", "main", "experimental",
+  "study", "learning", "learn", "relearning", "relearn", "encoding", "encode", "acquisition", "training", "train",
+  "exposure", "familiarization", "familiarisation", "habituation", "conditioning", "extinction",
+  "test", "testing", "retrieval", "recall", "recognition", "generalization", "generalisation",
+  "generalize", "generalise", "transfer", "probe", "baseline", "pretest", "posttest", "pre", "post",
+  "practice", "critical", "retention", "delay", "delayed", "immediate", "reversal", "exploration",
+  "explore", "exploitation", "exploit", "sampling", "sample", "feedback", "final", "initial",
+  "first", "second", "third", "early", "late")
+
+# Whether the values `v` of a column of parts name phases of one task: each
+# is made of phase words (.task_phase_words), numbers and single letters.
+.task_phase_values <- function(v) {
+  v <- unique(tolower(stats::na.omit(v)))
+  if (length(v) < 2) return(FALSE)
+  words <- unlist(strsplit(v, "[^a-z]+"))
+  words <- words[nchar(words) > 1]
+  length(words) > 0 && all(words %in% .task_phase_words)
+}
+
+# A file or folder that by its name holds no data of participants: simulated
+# or made-up data, what a model predicts, and tables made for a figure.
+.task_not_data_re <- paste0(
+  "(^|[/_. -])(simulated|simulations?|synthetic|fake|faux|dummy|(model|gam|fit|posterior)[_ -]?predictions?|posteriors?|",
+  "bootstrap(ped)?|permutations?|plot_df)([/_. -]|$)")
+
 # A practice trial, by the name of its block or kind.
 # ("familiarisation", not "familiar": "SocialFamiliar" and "Unfamiliar" are
 # conditions)
@@ -212,9 +245,13 @@
 # What a group of file names has in common, as a name for the task they
 # hold: the start they share, without the numbers and separators of a
 # participant or a date at its end. NULL when that is shorter than 3
-# characters.
+# characters. Files named as BIDS names them ("sub-01_task-stroop_beh.tsv")
+# give the task they all state.
 .task_name_from_files <- function(paths) {
   stems <- tools::file_path_sans_ext(basename(paths))
+  bids <- regmatches(stems, regexpr("(?<=(^|_)task-)[A-Za-z0-9]+", stems, perl = TRUE), invert = NA)
+  bids <- unique(vapply(bids, function(m) if (length(m) > 1) m[2] else NA_character_, ""))
+  if (length(bids) == 1 && !is.na(bids)) return(bids)
   shared <- stems[1]
   for (s in stems[-1]) {
     n <- min(nchar(shared), nchar(s))
@@ -461,7 +498,8 @@
 .task_read_table <- function(path) {
   ext <- tolower(tools::file_ext(path))
   clean <- .task_without_version_lines(path)
-  if (!identical(clean, path)) {
+  cleaned <- !identical(clean, path)
+  if (cleaned) {
     on.exit(unlink(clean), add = TRUE)
     path <- clean
   }
@@ -470,7 +508,10 @@
                                      comment.char = "", check.names = FALSE), error = function(e) NULL)
     if (is.data.frame(df) && ncol(df) >= 3) return(df)
   }
-  suppressWarnings(.data_read_head_impl(path, n_rows = Inf))
+  # (the table the data checks read earlier in this run, when there is one)
+  if (cleaned) return(suppressWarnings(.data_read_head_impl(path, n_rows = Inf)))
+  .session_file_cached("data_read_head", path, list(n_rows = Inf, sheet = NULL)) %||%
+    suppressWarnings(.data_read_head_impl(path, n_rows = Inf))
 }
 
 # The table of trials a JSON file holds, or NULL: an array of objects (as
@@ -604,7 +645,8 @@
     sheets <- utils::head(sheets[!.sheet_is_notes(sheets)], max_tables)
     if (length(sheets) < 2) return(NULL)
     frames <- lapply(stats::setNames(nm = sheets), function(sh)
-      tryCatch(suppressWarnings(.data_read_head_impl(path, n_rows = Inf, sheet = sh)), error = function(e) NULL))
+      .session_file_cached("data_read_head", path, list(n_rows = Inf, sheet = sh)) %||%
+        tryCatch(suppressWarnings(.data_read_head_impl(path, n_rows = Inf, sheet = sh)), error = function(e) NULL))
   } else if (ext %in% c("rdata", "rda") || (ext == "rds" && isTRUE(tryCatch(.rds_is_workspace(path), error = function(e) FALSE)))) {
     # in a separate process: restoring a workspace can stop R (see
     # .read_rdata_isolated())
@@ -708,8 +750,9 @@
   if (isTRUE(attr(roles, "per_participant"))) return(NULL)
   df <- .task_standardise(df, roles)
 
+  phases <- NULL
   out <- function(tables, source) list(software = software, roles = roles, tables = tables,
-                                       label_source = source)
+                                       label_source = source, phases = phases)
   # each part of a divided table has the columns of its own rows: PsychoPy
   # writes the response time of each routine in that routine's own column
   out_parts <- function(tables, source) {
@@ -736,7 +779,13 @@
   split_by <- lapply(cand, function(cn) .task_split_values(.task_as_text(df[[cn]]), df$.participant))
   n_values <- vapply(split_by, function(t) length(unique(stats::na.omit(t))), integer(1))
   one <- which(n_values == 1 & tolower(cand) %in% .task_task_cols)[1]
-  several <- which(n_values > 1)[1]
+  # a column of parts that lists phases (learning, test) does not divide the
+  # table: the phases belong to one task, and are listed with it
+  # (by the column's own values: practice and test are phases too)
+  phase_like <- tolower(cand) %in% .task_stage_cols &
+    vapply(cand, function(cn) cn != ".loop" && .task_phase_values(.task_as_text(df[[cn]])), logical(1))
+  if (any(phase_like)) phases <- sort(unique(stats::na.omit(.task_as_text(df[[cand[which(phase_like)[1]]]]))))
+  several <- which(n_values > 1 & !phase_like)[1]
   if (!is.na(several)) {
     task <- split_by[[several]]
     numbered <- grepl("^[0-9.]+$", task)
@@ -1413,7 +1462,10 @@
 # files of one task agree and those of another differ ("stroop_01",
 # "flanker_01").
 .task_file_family <- function(path) {
-  tolower(gsub("[0-9]+", "#", tools::file_path_sans_ext(basename(path))))
+  stem <- tolower(tools::file_path_sans_ext(basename(path)))
+  # (BIDS names the participant with letters too: "sub-5d87a3c_task-risk_run-1")
+  stem <- sub("^sub-[a-z0-9]+(?=_)", "sub-#", stem, perl = TRUE)
+  gsub("[0-9]+", "#", stem)
 }
 
 # The tasks in the data files of the repository folder `full`, one record
@@ -1437,12 +1489,23 @@
 # from the files read until then (see below): `files` lists them all and
 # `files_read` is the number that was read. In the order of the first file
 # of each task.
+# Where the files `paths` of the deposit are on disk: in the folder `full`,
+# or, when `full` carries the places of its files (attribute "where", by
+# path: the files that a report has on disk lie in several folders, those of
+# an unpacked archive elsewhere), at those places.
+.task_at <- function(full, paths) {
+  where <- attr(full, "where")
+  if (is.null(where)) file.path(full, paths) else unname(where[paths])
+}
+
 .repo_metadata_tasks <- function(full, paths, max_bytes = 200 * 1024^2, summaries = TRUE, max_rows = 2e6) {
   paths <- sort(unique(paths[!is.na(paths)]))
   all_paths <- paths
   ext <- tolower(tools::file_ext(paths))
   paths <- paths[ext %in% c(.readable_extensions, "iqdat", "edat", "edat2", .task_json_exts, "mat")]
-  at <- file.path(full, paths)
+  # (simulated data and a model's predictions are no data of participants)
+  paths <- paths[!grepl(.task_not_data_re, tolower(tools::file_path_sans_ext(paths)), perl = TRUE)]
+  at <- .task_at(full, paths)
   size <- file.size(at)
   keep <- !is.na(size) & size > 0 & size <= max_bytes
   paths <- paths[keep]; at <- at[keep]
@@ -1497,8 +1560,14 @@
       # (by position: a table without a name has the name "")
       label <- names(res$tables)[j]
       label_source <- res$label_source
+      # (PsychoPy saves a workbook with a sheet per loop, and a sheet for each
+      # further time the loop ran: "trials", "trials1", "trials2" are one loop)
+      frame <- res$frame
+      if (several && grepl("^xls", tolower(tools::file_ext(at[i]))) &&
+          any(grepl("[.](rt|corr|keys)_(raw|mean|std)$", names(res$tables[[j]]))))
+        frame <- sub("(?<=[a-z])[_ ]?[0-9]+$", "", frame, perl = TRUE, ignore.case = TRUE)
       if (several && !nzchar(label)) {
-        label <- res$frame
+        label <- frame
         label_source <- if (grepl("^xls", tolower(tools::file_ext(at[i])))) "the name of the sheet" else
           "the name of the data frame in the R file"
       }
@@ -1507,13 +1576,14 @@
       tbl$.file <- paths[i]
       entries[[length(entries) + 1L]] <- list(
         table = tbl, file = paths[i], label = label, label_source = label_source,
-        software = res$software, roles = roles,
+        software = res$software, roles = roles, phases = res$phases,
         # (the files of one task can differ in the number of the object
         # that took the answer, "quest.ACC" and "quest1.ACC", and in the
         # list or version in the name the software gives the task)
         key = paste(dirname(paths[i]), .task_key_column(roles[[".rt"]]), .task_key_column(roles[[".correct"]]),
-                    .task_label_stem(label), if (several) res$frame else "", sep = "\x01"),
-        frame = if (several) res$frame else "",
+                    .task_label_stem(label), if (several) frame else "", sep = "\x01"),
+        frame = if (several) frame else "", sheet = if (several) res$frame else "",
+        columns = paste(setdiff(names(tbl), c(.task_std_cols, ".file", ".loop")), collapse = "\t"),
         family = .task_file_family(paths[i]))
     }
     entries
@@ -1576,18 +1646,32 @@
   # one task in one folder are one task across folders beside each other,
   # when there are at least three such folders and most hold one participant
   # (the median; folders of experiments or sessions hold several)
+  # The participant's folder can be further up, with the same folders under
+  # each ("sub-01/beh/", "sub-02/beh/", as BIDS has it; "S1/session1/"): the
+  # folders that differ in one part of their path, the last part first.
   folder <- vapply(read, function(r) dirname(r$file), "")
-  across <- paste0(dirname(folder), "\x01", substring(key, nchar(folder) + 1L))
+  parts <- strsplit(folder, "/", fixed = TRUE)
+  rest <- substring(key, nchar(folder) + 1L)
   moved <- character(0)
-  for (a in unique(across)) {
-    at_a <- which(across == a)
-    beside <- unique(folder[at_a])
-    if (length(beside) < 3) next
-    who <- vapply(beside, function(d) length(unique(unlist(lapply(read[at_a[folder[at_a] == d]], function(r)
-      unique(stats::na.omit(r$table$.participant)))))), 0L)
-    if (stats::median(who) > 1) next
-    moved[unique(key[at_a])] <- a
-    key[at_a] <- a
+  for (up in 0:3) {
+    # (the folder with the part `up` steps from its end left out)
+    without <- vapply(parts, function(p) {
+      at <- length(p) - up
+      if (at < 1) return(NA_character_)
+      p[at] <- "\x02"
+      paste(p, collapse = "/")
+    }, "")
+    across <- paste0(without, "\x01", rest)
+    for (a in unique(across[!is.na(without) & !key %in% moved])) {
+      at_a <- which(across == a & !key %in% moved)
+      beside <- unique(folder[at_a])
+      if (length(beside) < 3) next
+      who <- vapply(beside, function(d) length(unique(unlist(lapply(read[at_a[folder[at_a] == d]], function(r)
+        unique(stats::na.omit(r$table$.participant)))))), 0L)
+      if (stats::median(who) > 1) next
+      moved[unique(key[at_a])] <- a
+      key[at_a] <- a
+    }
   }
   # the same for the data frames of an R workspace or the sheets of a
   # workbook that name their task themselves: one per participant is one task
@@ -1604,6 +1688,51 @@
     if (stats::median(who) > 1) next
     moved[unique(key[at_a])] <- a
     key[at_a] <- a
+  }
+  # a workbook with a sheet per participant, or an R file with a data frame
+  # per participant: at least five sheets with the same columns, each named
+  # with a number or code ("001DAT", "P12") and none after an experiment or
+  # session, are one task, which the file names
+  for (f in unique(vapply(read[nzchar(frame)], `[[`, "", "file"))) {
+    at_f <- which(vapply(read, `[[`, "", "file") == f & nzchar(frame) &
+                    vapply(read, function(r) identical(r$label, r$frame), logical(1)))
+    for (cols in unique(vapply(read[at_f], function(r) r$columns %||% "", ""))) {
+      at_c <- at_f[vapply(read[at_f], function(r) r$columns %||% "", "") == cols]
+      names_c <- frame[at_c]
+      if (length(unique(names_c)) < 5 || !all(grepl("[0-9]", names_c)) ||
+          any(grepl("^(exp|experiment|study|session|sess|day|block|part|phase)[_ .-]?[0-9]+$", names_c, ignore.case = TRUE)))
+        next
+      r <- read[[at_c[1]]]
+      new <- paste(dirname(f), .task_key_column(r$roles[[".rt"]]), .task_key_column(r$roles[[".correct"]]),
+                   "\x03sheets", sep = "\x01")
+      moved[unique(key[at_c])] <- new
+      key[at_c] <- new
+      for (i in at_c) read[[i]]$label <- ""
+    }
+  }
+  # the sheets or data frames of one file that are named after the phases of
+  # a task ("learning", "relearning", "test") and have the same response-time
+  # column are one task, with its phases listed
+  for (f in unique(vapply(read[nzchar(frame)], `[[`, "", "file"))) {
+    at_f <- which(vapply(read, `[[`, "", "file") == f & nzchar(frame) &
+                    vapply(read, function(r) identical(r$label, r$frame), logical(1)))
+    rt_f <- vapply(read[at_f], function(r) .task_key_column(r$roles[[".rt"]]), "")
+    for (rt in unique(rt_f)) {
+      at_p <- at_f[rt_f == rt]
+      at_p <- at_p[vapply(frame[at_p], function(x) {
+        words <- unlist(strsplit(tolower(x), "[^a-z]+"))
+        words <- words[nchar(words) > 1]
+        length(words) > 0 && all(words %in% .task_phase_words)
+      }, logical(1))]
+      if (length(unique(frame[at_p])) < 2) next
+      new <- paste(f, rt, "\x03phases", sep = "\x01")
+      moved[unique(key[at_p])] <- new
+      key[at_p] <- new
+      for (i in at_p) {
+        read[[i]]$phases <- unique(c(read[[i]]$phases, frame[i]))
+        read[[i]]$label <- ""
+      }
+    }
   }
   # a few families of file names in one folder are different tasks; as many
   # families as files are the participants' own file names
@@ -1642,6 +1771,18 @@
     j <- which(seq_along(read) < i & is.na(copy_of) & timed & fp == fp[i])
     if (length(j)) copy_of[i] <- j[1]
   }
+  # and a table of a file with the same bytes as an earlier file (a second
+  # download of the project, a copy in another folder)
+  read_files <- unique(vapply(read, `[[`, "", "file"))
+  sums <- tryCatch(tools::md5sum(.task_at(full, read_files)), error = function(e) rep(NA_character_, length(read_files)))
+  same_as <- stats::setNames(read_files[match(sums, sums)], read_files)
+  same_as[is.na(sums)] <- read_files[is.na(sums)]
+  part_of <- paste(same_as[vapply(read, `[[`, "", "file")], vapply(read, function(r) r$sheet %||% "", ""),
+                   vapply(read, `[[`, "", "label"), sep = "\x01")
+  for (i in which(is.na(copy_of))) {
+    j <- which(seq_along(read) < i & is.na(copy_of) & part_of == part_of[i])
+    if (length(j)) copy_of[i] <- j[1]
+  }
   # files that each hold several participants, the same ones, are sessions
   # or parts of a study, each a task of its own (one file per participant
   # holds one participant), named by its file
@@ -1658,14 +1799,23 @@
     }
   }
   copies <- !is.na(copy_of)
+  # (a folder of which at least half of the files are copies of the files of
+  # one task is a second download of that task: its other files, as of a
+  # participant the first download lacks, belong to the task too)
+  first_key <- key
   key[copies] <- key[copy_of[copies]]
+  for (k in unique(first_key[copies])) {
+    at_k <- which(first_key == k)
+    to <- table(key[at_k][copies[at_k]])
+    if (length(to) == 1 && sum(copies[at_k]) >= length(at_k) / 2 && !k %in% sessions) key[at_k] <- names(to)
+  }
   # the names the authors' scripts use: a column they name is a condition
   code_paths <- tryCatch(.task_code_files(full, all_paths), error = function(e) character(0))
   code_words <- tryCatch(.task_code_words(code_paths), error = function(e) character(0))
   # the PsychoPy programs of the deposit, by their paths
   programs <- all_paths[tolower(tools::file_ext(all_paths)) == "psyexp"]
   programs <- Filter(Negate(is.null), lapply(stats::setNames(programs, programs), function(p)
-    tryCatch(.task_psychopy_program(file.path(full, p)), error = function(e) NULL)))
+    tryCatch(.task_psychopy_program(.task_at(full, p)), error = function(e) NULL)))
   tasks <- list(); tables <- list()
   for (k in unique(key[!copies])) {
     files <- unique(vapply(read[key == k], `[[`, "", "file"))
@@ -1680,6 +1830,11 @@
       first <- tapply(d$.participant, d$.file, function(x) stats::na.omit(x)[1])
       all(per_file == 1) && max(table(first)) > length(per_file) / 2
     }
+    # (a file of one table that names no participant, has fewer rows than
+    # .task_min_lone_rows and was not written by an experiment program is
+    # mostly a table of one row per participant, per model or per run: of 27
+    # such tables in 268 labelled studies, 1 held trials)
+    if (length(files) == 1 && length(g) == 1 && !nzchar(g[[1]]$frame %||% "") && all(is.na(d$.participant)) && is.na(g[[1]]$software) && nrow(d) < .task_min_lone_rows) next
     if (all(is.na(d$.participant)) || (length(g) > 1 && length(unique(d$.participant)) == 1) || isTRUE(one_each)) {
       d$.participant <- d$.file
       g[[1]]$roles[[".participant"]] <- NA_character_
@@ -1710,8 +1865,56 @@
       # (with the files of the task that were not read, and the other forms
       # of its sessions)
       files = c(files, not_read, paths[listed & paths[form_of] %in% files]),
-      files_read = if (length(not_read)) length(files))), stats)
+      files_read = if (length(not_read)) length(files),
+      phases = unique(unlist(lapply(g, `[[`, "phases"))))), stats)
     tables[[length(tasks)]] <- list(d = d, roles = g[[1]]$roles, software = software)
+  }
+  # a task that its files do not name is named by its folder, when the tasks
+  # of the deposit lie in folders beside each other ("Ospan/Data",
+  # "Cspan/Data"): the part of the path in which they differ
+  tasks <- .task_names_from_folders(tasks)
+  # the same trials in several versions (raw files, a processed table, a
+  # table after exclusions) are one task, described from the version with
+  # the most rows; the files of the others are its `versions`
+  # (first a second download of a task's files: at least half of the files
+  # of a task with three or more have the same bytes as files of a larger
+  # task. Of many similar files only some are read, and not the same ones
+  # in both folders, so their trials cannot be compared)
+  if (length(tasks) > 1) {
+    in_tasks <- table(unlist(lapply(tasks, function(t) unique(t$files))))
+    own <- lapply(tasks, function(t) setdiff(unique(t$files), names(in_tasks)[in_tasks > 1]))
+    sums <- lapply(own, function(f) if (length(f) >= 3 && length(f) <= 5000)
+      stats::na.omit(tryCatch(unname(tools::md5sum(.task_at(full, f))), error = function(e) NA_character_)) else character(0))
+    copy <- seq_along(tasks)
+    by_size <- order(-lengths(own), seq_along(tasks))
+    for (a in seq_along(by_size)) {
+      large <- by_size[a]
+      if (copy[large] != large || !length(sums[[large]])) next
+      for (small in by_size[-seq_len(a)]) {
+        if (copy[small] != small || length(sums[[small]]) < 3) next
+        if (mean(sums[[small]] %in% sums[[large]]) >= .5) copy[small] <- large
+      }
+    }
+    for (i in which(copy != seq_along(tasks)))
+      tasks[[copy[i]]]$versions <- unique(c(tasks[[copy[i]]]$versions, tasks[[i]]$files, tasks[[i]]$versions))
+    tables <- tables[copy == seq_along(tasks)]
+    tasks <- tasks[copy == seq_along(tasks)]
+  }
+  if (length(tasks) > 1) {
+    keep <- .task_versions(lapply(tables, `[[`, "d"), stems = vapply(tasks, .task_own_stem, ""))
+    for (i in which(keep$of != seq_along(tasks))) {
+      # (a table that is the sum of several tasks is a version of each)
+      for (to in unique(c(keep$of[i], which(vapply(keep$also, function(a) i %in% a, logical(1))))))
+        tasks[[to]]$versions <- unique(c(tasks[[to]]$versions, tasks[[i]]$files, tasks[[i]]$versions))
+    }
+    tasks <- tasks[keep$of == seq_along(tasks)]
+    tables <- tables[keep$of == seq_along(tables)]
+    # (another table of a file of the task itself is no other file)
+    tasks <- lapply(tasks, function(t) {
+      if (!is.null(t$versions)) t$versions <- setdiff(t$versions, t$files)
+      if (!length(t$versions)) t$versions <- NULL
+      t
+    })
   }
   # the summaries of the tasks in the deposit's other tables (a table of
   # summaries has response-time columns too, and was read above)
@@ -1732,6 +1935,204 @@
     }
   }
   tasks
+}
+
+# What the study itself calls a task (its name, else the names of its
+# files), without numbers and without the words for an experiment, a
+# session or a version of the data: the same for the same task run again.
+.task_own_stem <- function(t) {
+  own <- t[["name"]] %||% .task_name_from_files(t[["files"]]) %||% ""
+  own <- gsub("([a-z])([A-Z])", "\\1 \\2", own)
+  words <- unlist(strsplit(tolower(own), "[^a-z]+"))
+  words <- words[!words %in% c("", "exp", "experiment", "expt", "study", "session", "sess", "part", "pilot", "main",
+                               "raw", "clean", "cleaned", "processed", "final", "data", "dat", "trials", "trial",
+                               "results", "result", "all", "long", "df", "task", "a", "b", "c", "d", "e")]
+  paste(words, collapse = " ")
+}
+
+# A folder that by its name holds a participant's files, or data of any task.
+.task_folder_not_name_re <- paste0(
+  "^((sub|subj|subject|s|p|pp|ppt|participant|id|vp)[-_ ]?[0-9a-f]+|[0-9]+|",
+  "(raw|processed|preprocessed|clean|cleaned|derivatives?|source)?[-_ ]?(data|files?|results?|output|outputs|csv|beh|",
+  "behaviou?r(al)?|logs?|analys[ie]s|trials?)([-_ ]?(raw|processed|clean|files?))?|",
+  # (an unpacked archive, a repository's own folder, a kind of recording, a stage of the study)
+  ".*[.]contents|[.]archive_members|osf[.]io_.*|doi[.]org_.*|eeg|meg|fmri|mri|pilot|main|full[-_ ]?dataset|raw[-_ ]?session[-_ ]?data)$")
+
+# The task records `tasks` with a `name` for those without one, taken from
+# the folder of the task's files: the part of the path in which the folders
+# of two or more tasks differ while the rest of the path is the same. A
+# part that names a participant or data in general, and a part in which the
+# files of the task itself differ, is no name.
+.task_names_from_folders <- function(tasks) {
+  unnamed <- which(vapply(tasks, function(t) is.null(t$name), logical(1)))
+  if (!length(unnamed) || length(tasks) < 2) return(tasks)
+  folders <- lapply(tasks, function(t) unique(dirname(t$files)))
+  first <- lapply(folders, function(f) strsplit(f[1], "/", fixed = TRUE)[[1]])
+  # (the positions of its path in which all the files of a task agree)
+  steady <- lapply(folders, function(f) {
+    p <- strsplit(f, "/", fixed = TRUE)
+    n <- min(lengths(p))
+    vapply(seq_len(n), function(k) length(unique(vapply(p, `[`, "", k))) == 1, logical(1))
+  })
+  for (i in unnamed) {
+    p <- first[[i]]
+    for (at in rev(seq_along(p))) {
+      if (at > length(steady[[i]]) || !steady[[i]][at]) next
+      if (grepl(.task_folder_not_name_re, tolower(p[at]), perl = TRUE)) next
+      beside <- which(vapply(first, function(q) length(q) == length(p) && all(q[-at] == p[-at]), logical(1)))
+      if (length(unique(vapply(first[beside], `[`, "", at))) < 2) next
+      tasks[[i]]$name <- p[at]
+      tasks[[i]]$name_source <- "the name of the folder"
+      break
+    }
+  }
+  # (the name before the other fields, as for a task that its files name)
+  lapply(tasks, function(t) t[c(intersect(c("name", "name_source"), names(t)), setdiff(names(t), c("name", "name_source")))])
+}
+
+# Which of the task tables `ds` (the trials of each task, with the standard
+# columns) hold the same trials as a larger one: `of`, for each table the
+# position of the table that describes it (its own when it is no version).
+# Two tables hold the same trials when at least 80% of the response times of
+# the smaller are in the larger for the same participant; or, when the
+# participants are named otherwise (a file per participant against a table
+# of all, codes made anonymous), when at least 80% of the participants of
+# the smaller have 80% of their response times in one participant of the
+# larger. Response times that often repeat (seconds with one decimal) are
+# compared as pairs of trials that follow each other, since single values
+# would then agree by chance. Without response times, two tables hold the
+# same trials when at least 80% of the participants of the smaller have the
+# same number of rows and of right answers in the larger.
+# A table whose parts are other tables that the same participants did (a
+# file of all tasks beside a file per task) is a version of none: its parts
+# stay, and it stays too. Tables of which one holds the other are one part.
+.task_versions <- function(ds, min_share = .8, min_trials = 20L, stems = NULL) {
+  n <- length(ds)
+  of <- seq_len(n)
+  also <- vector("list", n)
+  rows <- vapply(ds, nrow, 0L)
+  timed <- lapply(ds, function(d) {
+    ok <- !is.na(d$.rt) & d$.rt > 0
+    who <- d$.participant[ok]
+    who[is.na(who)] <- ""
+    # (in milliseconds: a table in seconds, of which the median is below 20,
+    # times 1000, as a processed table often has the other unit; and with 6
+    # digits, as a processed table is often rounded)
+    ms <- d$.rt[ok]
+    if (length(ms) && stats::median(ms) < 20) ms <- ms * 1000
+    rt <- as.character(signif(ms, 6))
+    # (the response time of a trial with that of the next trial of the participant)
+    by_who <- split(seq_along(rt), who)
+    two <- unlist(lapply(by_who, function(i) if (length(i) > 1) paste(rt[i[-length(i)]], rt[i[-1]]) else character(0)),
+                  use.names = FALSE)
+    two_who <- rep(names(by_who), pmax(lengths(by_who) - 1L, 0L))
+    list(who = who, rt = rt, two = two, two_who = two_who, key = paste(who, rt), two_key = paste(two_who, two),
+         fine = length(rt) > 0 && length(unique(rt)) / length(rt) >= .3)
+  })
+  marks <- lapply(ds, function(d) {
+    who <- d$.participant
+    who[is.na(who)] <- ""
+    paste(names(table(who)), as.vector(table(who)), as.vector(tapply(d$.correct %in% TRUE, who, sum)))
+  })
+  # (the values as whole numbers, the same number for the same text in every
+  # table, and for the larger table of a comparison which numbers it has:
+  # looking texts up for every pair of tables took minutes in large deposits)
+  for (kind in c("rt", "two", "key", "two_key")) {
+    all_values <- unique(unlist(lapply(timed, `[[`, kind), use.names = FALSE))
+    for (i in seq_len(n)) timed[[i]][[paste0(kind, "_id")]] <- match(timed[[i]][[kind]], all_values)
+    timed[[1]][[paste0(kind, "_n")]] <- length(all_values)
+  }
+  has_of <- new.env()
+  has <- function(large, kind) {
+    if (!identical(has_of$large, large)) {
+      rm(list = ls(has_of), envir = has_of)
+      has_of$large <- large
+    }
+    if (is.null(has_of[[kind]])) {
+      there <- logical(timed[[1]][[paste0(kind, "_n")]])
+      there[timed[[large]][[paste0(kind, "_id")]]] <- TRUE
+      has_of[[kind]] <- there
+    }
+    has_of[[kind]]
+  }
+  # (who of a table has each value: made once for a table, as it is slow)
+  holders_of <- new.env()
+  holders <- function(large, fine) {
+    id <- paste(large, fine)
+    if (is.null(holders_of[[id]])) {
+      l <- timed[[large]]
+      holders_of[[id]] <- if (fine) split(l$who, l$rt) else split(l$two_who, l$two)
+    }
+    holders_of[[id]]
+  }
+  same <- function(small, large) {
+    s <- timed[[small]]; l <- timed[[large]]
+    if (length(s$rt) >= min_trials && length(l$rt)) {
+      fine <- s$fine && l$fine
+      s_who <- if (fine) s$who else s$two_who; s_val <- if (fine) s$rt else s$two
+      if (length(s_val) < min_trials) return(FALSE)
+      if (mean(has(large, if (fine) "key" else "two_key")[if (fine) s$key_id else s$two_key_id]) >= min_share) return(TRUE)
+      # (participants named otherwise: each participant of the smaller
+      # against the participant of the larger who has most of their values;
+      # only when enough participants have their values in the larger at all)
+      first <- !duplicated(if (fine) s$key_id else s$two_key_id)
+      by_who <- split(s_val[first], s_who[first])
+      in_large <- split(has(large, if (fine) "rt" else "two")[(if (fine) s$rt_id else s$two_id)[first]], s_who[first])
+      enough <- lengths(by_who) >= 10
+      by_who <- by_who[enough]
+      if (!length(by_who)) return(FALSE)
+      there <- vapply(in_large[enough], mean, numeric(1)) >= min_share
+      if (mean(there) < min_share) return(FALSE)
+      held <- holders(large, fine)
+      found <- vapply(by_who, function(v) {
+        votes <- table(unlist(held[v], use.names = FALSE))
+        length(votes) > 0 && max(votes) / length(v) >= min_share
+      }, logical(1))
+      return(mean(found) >= min_share)
+    }
+    if (length(s$rt) || length(l$rt)) return(FALSE)
+    length(marks[[small]]) >= 3 && rows[small] >= min_trials && mean(marks[[small]] %in% marks[[large]]) >= min_share
+  }
+  by_size <- order(-rows, seq_len(n))
+  for (a in seq_along(by_size)) {
+    large <- by_size[a]
+    if (of[large] != large) next
+    inside <- integer(0)
+    for (small in by_size[-seq_len(a)]) {
+      if (of[small] != small) next
+      if (isTRUE(tryCatch(same(small, large), error = function(e) FALSE))) inside <- c(inside, small)
+    }
+    if (!length(inside)) next
+    # (parts that the same participants did are tasks of their own; a part
+    # that is itself inside another part, as a table after exclusions inside
+    # the table before them, is no part of its own)
+    parts <- inside[1]
+    for (small in inside[-1])
+      if (!any(vapply(parts, function(p) isTRUE(tryCatch(same(small, p), error = function(e) FALSE)), logical(1))))
+        parts <- c(parts, small)
+    if (length(parts) > 1) {
+      who <- lapply(ds[parts], function(d) unique(stats::na.omit(d$.participant)))
+      shared <- table(unlist(who))
+      # (parts that the study names alike are one task in several files, as
+      # its conditions or sessions, and the larger table holds them all;
+      # parts with other names are tasks, and a larger table that they fill
+      # is only their sum: it is a version of each of them)
+      alike <- !is.null(stems) && length(unique(stems[parts])) == 1 && all(nzchar(stems[parts]))
+      if (mean(shared > 1) > .5 && !alike) {
+        if (!is.null(stems) && sum(rows[parts]) >= min_share * rows[large] && sum(rows[parts]) <= rows[large] / min_share) {
+          of[large] <- parts[1]
+          for (p in parts) also[[p]] <- c(also[[p]], large)
+          of[setdiff(inside, parts)] <- NA
+          for (small in setdiff(inside, parts)) for (p in parts)
+            if (is.na(of[small]) && isTRUE(tryCatch(same(small, p), error = function(e) FALSE))) of[small] <- p
+          of[is.na(of)] <- which(is.na(of))
+        }
+        next
+      }
+    }
+    of[inside] <- large
+  }
+  list(of = of, also = also)
 }
 
 # The tables of the deposit at `full` (files `paths`) that are not files of
@@ -1890,7 +2291,8 @@
 # that is a name of the dictionary: the files do not say that this task is
 # that one, only the paper says that the study is about it. Not when another
 # task of the study has that name: the unnamed one is then most likely
-# another task. Before that, a task whose files are named after one of the
+# another task. Nor when several tasks are without a name and the study's
+# own names for them differ (.task_own_stem()): they are different tasks. Before that, a task whose files are named after one of the
 # tasks of the paper gets that one (.task_paper_match()), with the
 # confidence "medium": this is how the tasks of a study with several are
 # told apart.
@@ -1936,6 +2338,12 @@
   if (is.null(main)) return(tasks)
   have <- unlist(lapply(tasks, function(t) c(t[["standard_name"]], t[["name_in_paper"]])))
   if (main$name %in% have) return(tasks)
+  # several tasks without a name get it only when they are the same task
+  # again (the experiments or sessions of a study, whose own names differ in
+  # nothing but a number): of 15 different tasks of one study, the paper's
+  # one task would name 14 wrongly
+  open <- vapply(tasks, function(t) is.null(t[["standard_name"]]) && is.null(t[["name_in_paper"]]), logical(1))
+  if (sum(open) > 1 && length(unique(vapply(tasks[open], .task_own_stem, ""))) > 1) return(tasks)
   lapply(tasks, function(t) {
     if (!is.null(t[["standard_name"]]) || !is.null(t[["name_in_paper"]])) return(t)
     with_name(t, main, "low")

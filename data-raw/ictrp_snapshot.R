@@ -147,7 +147,7 @@ months <- function(from, to) {
 
 # An export file as a table: one row per trial in it, the items as text. The
 # items are those of all its trials: a trial has no element for an item that
-# is empty, so the first trial alone does not name them all (until 0.6.1.7 it
+# is empty, so the first trial alone does not name them all (until 0.6.1.8 it
 # was used, and a file whose first trial had no primary outcome gave none for
 # any of its trials).
 read_export <- function(file) {

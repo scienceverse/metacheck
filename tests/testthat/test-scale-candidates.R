@@ -384,9 +384,16 @@ test_that(".code_uses_name gives the answer of a search of the code's text", {
   names <- c("act1_1", "act1", "act", "dat", "item1", "df.item1", "df", "df.item1.mean", "foo.bar",
              "foo.bar.", "foo", "bar", "baz", ".hidden", "hidden", "a.", "a", "my col", "q1 - text",
              "q1", "text", "item10", "item1x", "xitem1", "item_1", "item_1.", "h1", "h3", "hz",
-             "mean", "notthere", "x(y", ".")
+             "mean", "notthere", "x(y", ".", "dat[, c(", "notthere[1]", "item1.mean()", "df.item1.mean()",
+             "act1_1\", \"act1_2", "h1 to h3", "h2 to h3", " hz", "[, c(")
   expect_equal(vapply(names, \(x) metacheck:::.code_uses_name(x, index, text), logical(1)),
                vapply(names, search, logical(1)))
+  # a run of characters too long to be a name (compressed JavaScript) does not stop the index
+  long <- c(lines, paste(rep("a", 20000), collapse = ""))
+  index_long <- metacheck:::.code_name_index(long)
+  expect_true(metacheck:::.code_uses_name("act1_1", index_long, paste(long, collapse = "\n")))
+  expect_true(metacheck:::.code_uses_name(paste(rep("a", 20000), collapse = ""), index_long, paste(long, collapse = "\n")))
+  expect_false(metacheck:::.code_uses_name(paste(rep("a", 1500), collapse = ""), index_long, paste(long, collapse = "\n")))
   # a name that is part of a longer name is not used; one before a full stop is
   expect_false(metacheck:::.code_uses_name("item1", index, text))
   expect_true(metacheck:::.code_uses_name("item_1", index, text))

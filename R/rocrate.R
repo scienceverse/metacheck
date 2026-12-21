@@ -254,6 +254,12 @@
         list(`@id` = .repo_metadata_id(t[["program"]])),
       `metacheck:sourceFiles` = if (length(fids)) .rocrate_ref(fids),
       `metacheck:numberOfFiles` = length(t[["files"]]),
+      # the files with the same trials in another version (a processed table,
+      # a table after exclusions), which the task is not described from
+      `metacheck:versionFiles` = if (length(intersect(.repo_metadata_id(t[["versions"]]), file_ids)))
+        .rocrate_ref(intersect(.repo_metadata_id(t[["versions"]]), file_ids)),
+      # the phases of the task that a column of its files names (learning, test)
+      `metacheck:phases` = if (length(t[["phases"]])) as.list(t[["phases"]]),
       # (only when a task was described from a part of its files)
       `metacheck:numberOfFilesRead` = t[["files_read"]],
       `metacheck:numberOfParticipants` = t[["participants"]],
