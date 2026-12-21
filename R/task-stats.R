@@ -249,8 +249,12 @@
 # give the task they all state.
 .task_name_from_files <- function(paths) {
   stems <- tools::file_path_sans_ext(basename(paths))
-  bids <- regmatches(stems, regexpr("(?<=(^|_)task-)[A-Za-z0-9]+", stems, perl = TRUE), invert = NA)
-  bids <- unique(vapply(bids, function(m) if (length(m) > 1) m[2] else NA_character_, ""))
+  # (a group, not a lookbehind: a lookbehind for "task-" after either the
+  # start or "_" has two lengths inside a group, which PCRE2 accepts only from
+  # version 10.43; on the metacheck server's older PCRE2 it was an error, so
+  # no task was found there and its RO-Crates failed)
+  bids <- regmatches(stems, regexec("(^|_)task-([A-Za-z0-9]+)", stems))
+  bids <- unique(vapply(bids, function(m) if (length(m) == 3) m[3] else NA_character_, ""))
   if (length(bids) == 1 && !is.na(bids)) return(bids)
   shared <- stems[1]
   for (s in stems[-1]) {
