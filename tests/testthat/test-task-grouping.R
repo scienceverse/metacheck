@@ -214,3 +214,14 @@ test_that("a small lone table without participants is no task, and a part inside
   # the same task in two files and the table of both: one task
   expect_equal(.task_versions(list(rbind(a, b), a, b), stems = c("all", "flanker", "flanker"))$of, c(1L, 1L, 1L))
 })
+
+test_that("no lookbehind in the package needs PCRE2 10.43 or later", {
+  # "(?<=(^|_)task-)" worked on PCRE2 10.44 (Windows) and failed on the
+  # server's older PCRE2: a lookbehind may have alternatives of different
+  # lengths at its top level only, not inside a group
+  files <- list.files(test_path("..", "..", "R"), "[.]R$", full.names = TRUE)
+  files <- c(files, list.files(test_path("..", "..", "inst", "modules"), "[.]R$", full.names = TRUE))
+  skip_if(length(files) == 0, "no package sources")
+  code <- unlist(lapply(files, readLines, warn = FALSE))
+  expect_false(any(grepl("[(][?]<[=!][^)]*[(][^)]*[|]", code)))
+})
