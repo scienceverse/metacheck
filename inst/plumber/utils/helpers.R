@@ -1,6 +1,28 @@
 # helpers.R
 # Helper functions for plumber API
 
+# Only the server operator can enable a model. A server address alone
+# may be set for other tools and does not opt uploaded papers into LLM use.
+configure_llm <- function() {
+  model <- trimws(Sys.getenv("METACHECK_LLM_MODEL"))
+  local_model <- grepl("^(ollama|lmstudio|vllm)/[^[:space:]]+$", model)
+  if (!local_model && !nzchar(Sys.getenv("GEMINI_API_KEY"))) return(FALSE)
+
+  if (startsWith(model, "vllm/")) {
+    base <- trimws(Sys.getenv("VLLM_BASE_URL"))
+    if (nzchar(base)) {
+      options(metacheck.llm.vllm.base_url = base)
+    } else if (!nzchar(getOption("metacheck.llm.vllm.base_url", ""))) {
+      stop("Set VLLM_BASE_URL to the vLLM endpoint including /v1.")
+    }
+  }
+  # The library limit of 30 can be too low for a whole paper.
+  limit <- Sys.getenv("METACHECK_LLM_MAX_CALLS")
+  metacheck::llm_max_calls(if (nzchar(limit)) as.integer(limit) else 200L)
+  metacheck::llm_model(if (nzchar(model)) model else "google_gemini/gemini-3.1-flash-lite-preview")
+  metacheck::llm_use(TRUE)
+}
+
 # Classes the JSON serializer (jsonlite, via plain_json_serializer())
 # knows how to encode. Anything else must be stripped before it reaches the
 # response or serialization aborts the whole request.

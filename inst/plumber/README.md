@@ -91,10 +91,40 @@ By default `/paper/check` also renders metacheck's native HTML report (via Quart
 
 ## LLM configuration
 
-Set `GEMINI_API_KEY` to enable LLM-backed modules (provider
-`google_gemini`). Optional: `METACHECK_LLM_MODEL` (default
-`google_gemini/gemini-3.1-flash-lite-preview`) and `METACHECK_LLM_MAX_CALLS`
-(default 200). Without the key, LLM modules fall back to non-LLM behavior.
+To enable a local model, start Ollama, download a model once and set the
+model name before starting Plumber. No cloud API key is needed. The 2B
+example tests connectivity. Check extracted fields against the paper
+before relying on a model-generated result.
+
+```sh
+ollama pull qwen3.5:2b
+export METACHECK_LLM_MODEL=ollama/qwen3.5:2b
+Rscript run_api.R
+```
+
+Use these settings in the server environment. A base URL alone leaves LLM
+use off. An explicit model takes precedence over the Gemini default, even
+if the selected server is unavailable.
+
+| Model prefix | Server setting | Default |
+| --- | --- | --- |
+| `ollama/` | `OLLAMA_BASE_URL` | `http://localhost:11434` |
+| `lmstudio/` | `LMSTUDIO_BASE_URL` | `http://localhost:1234` |
+| `vllm/` | `VLLM_BASE_URL` including `/v1` | Set this or the R option `metacheck.llm.vllm.base_url` |
+
+For Docker, use an address reachable from the API container. Loopback
+refers to the container itself. Only use a server you trust with paper text
+and repository data. A provider prefix does not constrain the server address.
+Restart the process after changing settings. Removing the model variable in
+an active session can leave the earlier model enabled. Check the full model
+name even when a Gemini key is present.
+
+For Gemini, set `GEMINI_API_KEY`. Its default model is
+`google_gemini/gemini-3.1-flash-lite-preview`. All providers use
+`METACHECK_LLM_MAX_CALLS` (default 200) per call to `llm()`. Use a positive
+integer. Zero can leave an earlier limit in effect. For comparisons, use
+separate caches per model build or disable the response cache. See the
+[module review](../../tests/MODULE_REVIEW.md) before interpreting results.
 
 ## Example Usage
 

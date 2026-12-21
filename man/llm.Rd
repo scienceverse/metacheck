@@ -50,14 +50,22 @@ ellmer's structured output API to guarantee output conforming to the type
 spec; otherwise returns free-text responses in an \code{answer} column.
 }
 \details{
-You will need to get your own API key from \url{https://console.groq.com/keys}. To avoid having to type it out, add it to the .Renviron file in the following format (you can use \code{usethis::edit_r_environ()} to access the .Renviron file)
+To run locally, start Ollama and run \verb{ollama pull qwen3.5:2b} in a
+terminal once. No cloud API key is needed. The default server is
+\verb{http://localhost:11434}. Set \code{OLLAMA_BASE_URL} to change it.
+The 2B example tests connectivity. Check extracted fields against the
+paper before relying on a model-generated result.
 
-GROQ_API_KEY="key_value_asdf"
-
-See \url{https://console.groq.com/docs} for more information
+For a hosted model, set the credential required by that provider.
+For example, Groq uses \code{GROQ_API_KEY}. You can store it in
+\code{.Renviron} with \code{usethis::edit_r_environ()}.
 }
 \examples{
 \dontrun{
+llm_model("ollama/qwen3.5:2b")
+llm_reasoning("none")
+llm_use(TRUE)
+
 # Free-text query
 text <- c("hello", "number", "ten", 12)
 system_prompt <- "Is this a number? Answer only 'TRUE' or 'FALSE'"

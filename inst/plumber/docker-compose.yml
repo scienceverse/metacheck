@@ -12,9 +12,12 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=512m
-    # Optional LLM config, passed through from the host environment. Without
-    # GEMINI_API_KEY the LLM-backed modules fall back to non-LLM behaviour.
+    # Enable an explicit local model or supply a Gemini key.
     environment:
+      - OLLAMA_BASE_URL
+      - LMSTUDIO_BASE_URL
+      - VLLM_BASE_URL
+      - VLLM_API_KEY
       - GEMINI_API_KEY
       - METACHECK_LLM_MODEL
       - METACHECK_LLM_MAX_CALLS

@@ -20,7 +20,31 @@ You can install the development version of metacheck from [GitHub](https://githu
 pak::pkg_install("scienceverse/metacheck")
 ```
 
+## Run a check with a local model
 
+Start [Ollama](https://ollama.com/) and run `ollama pull qwen3.5:2b` in a
+terminal once. No cloud key is needed. This example tests connectivity.
+In a small Python client experiment using both schema variants, the 2B
+model made errors on all five synthetic passages containing power analyses.
+Check every value against the paper, including rows marked complete. See
+the [module review](tests/MODULE_REVIEW.md) for scope and examples.
+
+```r
+library(metacheck)
+llm_model("ollama/qwen3.5:2b")
+llm_reasoning("none")
+llm_use(TRUE)
+result <- module_run(demopaper(), "power")
+llm_use(FALSE)
+result$table
+```
+
+On versions with per-check model control, you can leave `llm_use(FALSE)`
+in place and run `module_run(demopaper(), "power", llm = TRUE)`.
+
+The default Ollama address is `http://localhost:11434`. See `?llm` for direct
+queries and the [Plumber instructions](inst/plumber/README.md#llm-configuration)
+for server configuration.
 
 ## Notes for Developers
 

@@ -5,11 +5,15 @@
 #' ellmer's structured output API to guarantee output conforming to the type
 #' spec; otherwise returns free-text responses in an `answer` column.
 #'
-#' You will need to get your own API key from <https://console.groq.com/keys>. To avoid having to type it out, add it to the .Renviron file in the following format (you can use `usethis::edit_r_environ()` to access the .Renviron file)
+#' To run locally, start Ollama and run `ollama pull qwen3.5:2b` in a
+#' terminal once. No cloud API key is needed. The default server is
+#' `http://localhost:11434`. Set `OLLAMA_BASE_URL` to change it.
+#' The 2B example tests connectivity. Check extracted fields against the
+#' paper before relying on a model-generated result.
 #'
-#' GROQ_API_KEY="key_value_asdf"
-#'
-#' See <https://console.groq.com/docs> for more information
+#' For a hosted model, set the credential required by that provider.
+#' For example, Groq uses `GROQ_API_KEY`. You can store it in
+#' `.Renviron` with `usethis::edit_r_environ()`.
 #'
 #' @param text The text to send to the LLM (vector of strings, or data frame with the text in a column)
 #' @param system_prompt A system prompt to set the behavior of the assistant
@@ -33,6 +37,10 @@
 #' @export
 #' @examples
 #' \dontrun{
+#' llm_model("ollama/qwen3.5:2b")
+#' llm_reasoning("none")
+#' llm_use(TRUE)
+#'
 #' # Free-text query
 #' text <- c("hello", "number", "ten", 12)
 #' system_prompt <- "Is this a number? Answer only 'TRUE' or 'FALSE'"

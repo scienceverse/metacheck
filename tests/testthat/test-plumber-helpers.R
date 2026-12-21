@@ -344,3 +344,54 @@ test_that("endpoints/paper.R uses the default modules of report() and registers 
   expect_equal(env$.parse_modules("ALL"), env$AVAILABLE_MODULES)
   expect_equal(env$.parse_modules("power, tortured_phrases"), c("power", "tortured_phrases"))
 })
+
+test_that("the API enables only explicitly selected local models without a Gemini key", {
+  withr::local_options(metacheck.llm.use = FALSE, metacheck.llm.model = NULL,
+                       metacheck.llm_max_calls = 30L, metacheck.llm.vllm.base_url = NULL)
+  withr::local_envvar(GEMINI_API_KEY = "", GOOGLE_API_KEY = "", METACHECK_LLM_MAX_CALLS = "7",
+                      OLLAMA_BASE_URL = "http://localhost:11434",
+                      VLLM_BASE_URL = "http://localhost:8001/v1")
+  for (model in c("", "ollama/", "ollama/   ", "ollama-cloud/m", "openai/m")) {
+    withr::with_envvar(c(METACHECK_LLM_MODEL = model), configure_llm())
+    expect_false(llm_use())
+    expect_null(llm_model())
+    expect_equal(llm_max_calls(), 30L)
+  }
+  for (model in c("ollama/qwen3.5:2b", "lmstudio/qwen", "vllm/Qwen/Qwen3.5-2B")) {
+    llm_use(FALSE)
+    withr::with_envvar(c(METACHECK_LLM_MODEL = model), configure_llm())
+    expect_true(llm_use())
+    expect_identical(llm_model(), model)
+    expect_equal(llm_max_calls(), 7L)
+  }
+  expect_equal(getOption("metacheck.llm.vllm.base_url"), "http://localhost:8001/v1")
+})
+
+test_that("an explicit local model takes precedence and an outage stays local", {
+  withr::local_options(metacheck.llm.use = FALSE, metacheck.llm.model = NULL,
+                       metacheck.llm_max_calls = 30L, metacheck.llm.cache = FALSE)
+  withr::local_envvar(GEMINI_API_KEY = "test-key", METACHECK_LLM_MODEL = "",
+                      METACHECK_LLM_MAX_CALLS = "", OLLAMA_BASE_URL = "http://localhost:19191")
+  configure_llm()
+  expect_true(llm_use())
+  expect_equal(llm_model(), "google_gemini/gemini-3.1-flash-lite-preview")
+  expect_equal(llm_max_calls(), 200L)
+
+  withr::local_envvar(METACHECK_LLM_MODEL = "ollama/qwen3.5:2b")
+  configure_llm()
+  expect_equal(llm_model(), "ollama/qwen3.5:2b")
+  urls <- character()
+  testthat::local_mocked_bindings(req_perform = function(req, ...) {
+    urls <<- c(urls, req$url)
+    stop("connection refused")
+  }, .package = "httr2")
+  expect_error(llm("hello", "Answer TRUE"), "Ollama is not running")
+  expect_equal(urls, "http://localhost:19191/api/version")
+})
+
+test_that("a vllm model needs an endpoint before the API enables generation", {
+  withr::local_options(metacheck.llm.use = FALSE, metacheck.llm.vllm.base_url = NULL)
+  withr::local_envvar(METACHECK_LLM_MODEL = "vllm/org/model", VLLM_BASE_URL = "")
+  expect_error(configure_llm(), "VLLM_BASE_URL")
+  expect_false(llm_use())
+})
