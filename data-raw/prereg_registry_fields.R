@@ -120,7 +120,7 @@ fields_prospero <- tibble::tribble(
   "prospero", prospero, "TemplateConflict", "Review conflict of interest", "conflicts_of_interest", "character", NA,
   "prospero", prospero, "TemplateCountry", "Country", "country", "character", NA,
   "prospero", prospero, "TemplateReviewTimeline", "Review timeline", "review_timeline", "character", "\"Start date: 02 May 2016. End date: 31 August 2018\"; read into date_start and date_end",
-  "prospero", prospero, "TemplateFirstSubmitted", "Date of first submission to PROSPERO", "date_registered", "character", "read as a date (2018-02-12); in some older records it is later than the date of registration, or not shown (\"The record has not been submitted\"); the date of registration is then taken",
+  "prospero", prospero, "TemplateFirstSubmitted", "Date of first submission to PROSPERO", "date_registered", "character", "read as a date (2018-02-12); in some older records it is later than the date of registration, or not shown (\"The record has not been submitted\"), or before PROSPERO opened (01 January 1900); the date of registration is then taken",
   "prospero", prospero, "TemplateFirstPublished", "Date of registration in PROSPERO", "date_first_posted", "character", "read as a date (2018-02-14)",
   "prospero", prospero, "TemplateReviewStage", "Stage of the review at this submission", "review_stage", "character", "which stages had started or were completed when the version was submitted",
   "prospero", prospero, "TemplateReviewPublication", "Publication of review results", "review_publication", "character", NA,

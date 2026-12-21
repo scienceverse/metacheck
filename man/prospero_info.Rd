@@ -38,7 +38,7 @@ The sections of the registration and the fields they are read into are in
 \code{interventions}, \code{comparators}, \code{primary_outcomes}, \code{secondary_outcomes},
 \code{risk_of_bias}, \code{statistical_tests} (the strategy for data synthesis),
 \code{subgroup_analyses}, \code{date_registered} (first submitted; when PROSPERO shows no date of
-submission, the date the record was published),
+submission, or one before 2011, the date the record was published),
 \code{date_first_posted} (registered), \code{review_stage} and others, from the
 current version, and \code{review_team} and \code{contact} (the named contact, with
 an e-mail address), as PROSPERO makes them public.

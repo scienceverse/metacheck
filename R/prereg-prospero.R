@@ -121,6 +121,10 @@
   later <- !is.na(row$date_registered) & !is.na(row$date_first_posted) &
     row$date_registered > row$date_first_posted
   row$date_registered[later] <- row$date_first_posted[later]
+  # a few records show "01 January 1900" for the date of first submission
+  # (CRD42018038040); PROSPERO opened in February 2011, so a date before 2011
+  # is not a date of submission
+  row$date_registered[!is.na(row$date_registered) & row$date_registered < "2011-01-01"] <- NA_character_
   # older records (most of 2011-2017) show "The record has not been
   # submitted" for the date of first submission: the date the record was
   # published is then the earliest date known for the registration
@@ -178,7 +182,7 @@
 #' `interventions`, `comparators`, `primary_outcomes`, `secondary_outcomes`,
 #' `risk_of_bias`, `statistical_tests` (the strategy for data synthesis),
 #' `subgroup_analyses`, `date_registered` (first submitted; when PROSPERO shows no date of
-#' submission, the date the record was published),
+#' submission, or one before 2011, the date the record was published),
 #' `date_first_posted` (registered), `review_stage` and others, from the
 #' current version, and `review_team` and `contact` (the named contact, with
 #' an e-mail address), as PROSPERO makes them public.

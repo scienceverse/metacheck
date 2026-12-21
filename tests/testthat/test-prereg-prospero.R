@@ -153,3 +153,16 @@ test_that("a record without a date of submission is registered on the day it was
   expect_equal(row$date_first_posted, "2016-11-29")
   expect_equal(row$days_registered_after_start, 89)
 })
+
+test_that("a date of submission before PROSPERO opened is not used", {
+  # CRD42018038040: "01 January 1900", published 22 May 2018
+  section <- function(key, html) list(TemplateSection = key, PublishedHTML = list(list(
+    VersionID = 1, MinorVersionID = 0, PublishedHTML = html)))
+  body <- list(record = list(), json = list(list(blockcontent = list(
+    section("TemplateFirstSubmitted", "01 January 1900"),
+    section("TemplateFirstPublished", "<p>22 May 2018</p>"),
+    section("TemplateReviewTimeline", "<p>Start date: 18 February 2018. End date: 30 January 2019</p>")))))
+  row <- metacheck:::.prospero_record_row(body, metacheck:::.prospero_fields())
+  expect_equal(row$date_registered, "2018-05-22")
+  expect_equal(row$days_registered_after_start, 93)
+})
