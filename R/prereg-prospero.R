@@ -244,7 +244,14 @@ prospero_info <- function(id, id_col = "id", cache = FALSE) {
     },
     empty = .prospero_record_row(list(record = list(), json = list()), fields),
     url = \(id) ifelse(grepl("^CRD4", id), paste0("https://www.crd.york.ac.uk/PROSPERO/view/", id), NA_character_),
-    batch = 1, wait = 0.5, cache = cache)
+    batch = 1, wait = 0.5, cache = cache,
+    # the online snapshot's files are named by the start of the CRD number;
+    # a record number alone does not tell the file
+    snapshot_id = \(given) {
+      g <- sub("^(?i)crd", "CRD", gsub("\\s", "", given), perl = TRUE)
+      g <- g[grepl("^CRD4\\d{10,13}$", g)]
+      if (length(g)) g[1] else NA_character_
+    })
 }
 
 # PROSPERO's rows of the fields table
