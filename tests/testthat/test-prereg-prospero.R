@@ -139,3 +139,17 @@ test_that("the id is read from a citation with characters outside the basic plan
   row <- metacheck:::.prospero_record_row(body, metacheck:::.prospero_fields())
   expect_equal(row$id, "CRD420261338806")
 })
+
+test_that("a record without a date of submission is registered on the day it was published", {
+  # CRD42016047186: "The record has not been submitted", published 29 November 2016
+  section <- function(key, html) list(TemplateSection = key, PublishedHTML = list(list(
+    VersionID = 1, MinorVersionID = 0, PublishedHTML = html)))
+  body <- list(record = list(), json = list(list(blockcontent = list(
+    section("TemplateFirstSubmitted", "<p>The record has not been submitted</p>"),
+    section("TemplateFirstPublished", "<p>29 November 2016</p>"),
+    section("TemplateReviewTimeline", "<p>Start date: 01 September 2016. End date: 30 January 2017</p>")))))
+  row <- metacheck:::.prospero_record_row(body, metacheck:::.prospero_fields())
+  expect_equal(row$date_registered, "2016-11-29")
+  expect_equal(row$date_first_posted, "2016-11-29")
+  expect_equal(row$days_registered_after_start, 89)
+})
