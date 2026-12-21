@@ -11,7 +11,10 @@
 # The files go to getOption("metacheck.snapshot.dir") or the environment
 # variable METACHECK_SNAPSHOT_DIR (default ~/metacheck_snapshots), under
 # prospero/: ids.tsv, raw/<thousands>/<record id>.json.gz (the API's answer
-# as is), errors.tsv, and prospero.tsv.gz, prospero.rds and prospero.parquet.
+# as is), errors.tsv, and prospero.parquet (sorted by id, written 50,000 rows
+# at a time, so that the build needs little memory) and, unless the
+# environment variable PROSPERO_PARQUET_ONLY is set, prospero.rds and
+# prospero.tsv.gz, which need the memory of the whole table.
 # Run fetch again after network failures: it fetches the records still missing.
 # build lists the records that gave no row in build_missing.tsv, with the reason,
 # and builds only the folders of raw/ whose records changed since its last run.
@@ -200,15 +203,21 @@ if (step == "build") {
     parallel::parLapplyLB(cl, todo, build_part)
     parallel::stopCluster(cl)
   }
-  built <- lapply(parts, readRDS)
-  out <- dplyr::bind_rows(lapply(built, `[[`, "rows"))
+  # The table is written without holding all of it (3.5 GB in December 2026):
+  # first each part's record ids are read, then the rows go to
+  # prospero.parquet 50,000 at a time, sorted by id.
+  seen <- lapply(parts, \(p) {
+    x <- readRDS(p)
+    # (a part of a folder whose records all gave no row has no columns)
+    index <- if (nrow(x$rows)) data.frame(recordid = x$rows$recordid, cited = x$rows$id) else
+      data.frame(recordid = character(0), cited = character(0))
+    list(index = index, missing = x$missing, types = x$rows[0, , drop = FALSE])
+  })
   # the records that gave no row are read once more here, so that a failure
   # in a worker process does not lose a record; the ones that still give none
   # are listed with the reason in build_missing.tsv
-  left <- dplyr::bind_rows(lapply(built, `[[`, "missing"))$recordid
-  rm(built)
+  left <- dplyr::bind_rows(lapply(seen, `[[`, "missing"))$recordid
   again <- read_records(files[match(left, record_of(files))], fields)
-  out <- dplyr::bind_rows(out, again$rows)
   missing <- again$missing
   ids <- utils::read.delim(file.path(dir, "ids.tsv"), colClasses = "character")
   missing$accessionnumber <- ids$accessionnumber[match(missing$recordid, ids$recordid)]
@@ -217,22 +226,62 @@ if (step == "build") {
   log_line(length(left), "records gave no row in the parts;", nrow(again$rows), "read now;",
            sum(missing$reason == "no content at PROSPERO"), "without content at PROSPERO;",
            sum(missing$reason != "no content at PROSPERO"), "not read (build_missing.tsv)")
+  # where each record's row is: the part (0: read just now), and its id
+  index <- dplyr::bind_rows(lapply(seq_along(seen), \(k) cbind(seen[[k]]$index, part = rep(k, nrow(seen[[k]]$index)))))
+  if (nrow(again$rows)) index <- rbind(index, data.frame(recordid = again$rows$recordid, cited = again$rows$id, part = 0L))
   # the id is the number PROSPERO lists the record under. The number in the
   # citation, which .prospero_record_row() reads, is absent in some records
   # (189 of 531,763 in December 2026) and that of another record in a few
-  number <- ids$accessionnumber[match(out$recordid, ids$recordid)]
-  log_line(sum(!is.na(number) & is.na(out$id)), "records without a number in the citation,",
-           sum(!is.na(number) & !is.na(out$id) & out$id != number), "with another number there")
-  out$id <- ifelse(is.na(number), out$id, number)
-  out$recordid <- NULL
-  if (anyDuplicated(out$id[!is.na(out$id)])) stop("the table has the same id more than once")
-  out$url <- paste0("https://www.crd.york.ac.uk/PROSPERO/view/", out$id)
-  out$snapshot_date <- format(Sys.Date())
-  con <- gzfile(file.path(dir, "prospero.tsv.gz"), "w", encoding = "UTF-8")
-  utils::write.table(out, con, sep = "\t", quote = TRUE, row.names = FALSE, na = "")
-  close(con)
-  saveRDS(out, file.path(dir, "prospero.rds"))
-  # the same table as Parquet, which the snapshots' publish.R can read in part
-  arrow::write_parquet(out, file.path(dir, "prospero.parquet"), compression = "zstd")
-  log_line(nrow(out), "records written to", file.path(dir, "prospero.tsv.gz"))
+  number <- ids$accessionnumber[match(index$recordid, ids$recordid)]
+  log_line(sum(!is.na(number) & is.na(index$cited)), "records without a number in the citation,",
+           sum(!is.na(number) & !is.na(index$cited) & index$cited != number), "with another number there")
+  index$id <- ifelse(is.na(number), index$cited, number)
+  if (anyDuplicated(index$id[!is.na(index$id)])) stop("the table has the same id more than once")
+  # sorted by id (by bytes, as arrow compares text) and in row groups of
+  # 10,000 rows, a reader skips the row groups that hold no id it looks for
+  index <- index[order(index$id, method = "radix"), , drop = FALSE]
+  # the columns and their types over all parts (a column that is empty in
+  # one part has the type it has in the others)
+  types <- dplyr::bind_rows(c(lapply(seen, `[[`, "types"), list(again$rows[0, , drop = FALSE])))
+  rm(seen)
+  today <- format(Sys.Date())
+  slice_rows <- as.integer(Sys.getenv("METACHECK_BUILD_ROWS", "50000"))
+  tmp <- file.path(dir, "prospero.parquet.tmp")
+  sink <- arrow::FileOutputStream$create(tmp)
+  writer <- NULL
+  for (start in seq(1, nrow(index), by = slice_rows)) {
+    want <- index[start:min(nrow(index), start + slice_rows - 1), , drop = FALSE]
+    rows <- lapply(setdiff(unique(want$part), 0L), \(k) {
+      x <- readRDS(parts[k])$rows
+      x[x$recordid %in% want$recordid[want$part == k], , drop = FALSE]
+    })
+    if (any(want$part == 0L)) rows <- c(rows, list(again$rows[again$rows$recordid %in% want$recordid, , drop = FALSE]))
+    rows <- dplyr::bind_rows(c(list(types), rows))
+    rows <- as.data.frame(rows[match(want$recordid, rows$recordid), , drop = FALSE])
+    rows$id <- want$id
+    rows$recordid <- NULL
+    rows$url <- paste0("https://www.crd.york.ac.uk/PROSPERO/view/", rows$id)
+    rows$snapshot_date <- today
+    if (is.null(writer)) {
+      schema <- arrow::arrow_table(rows[0, , drop = FALSE])$schema
+      writer <- arrow::ParquetFileWriter$create(schema, sink,
+        properties = arrow::ParquetWriterProperties$create(names(rows), compression = "zstd"))
+    }
+    writer$WriteTable(arrow::arrow_table(rows, schema = schema), chunk_size = 10000)
+  }
+  writer$Close()
+  sink$close()
+  file.rename(tmp, file.path(dir, "prospero.parquet"))
+  log_line(nrow(index), "records written to", file.path(dir, "prospero.parquet"))
+  # prospero.rds and prospero.tsv.gz hold the same table; writing them takes
+  # the memory of the whole table twice (8 GB in December 2026), and metacheck
+  # reads prospero.parquet, so PROSPERO_PARQUET_ONLY leaves them out
+  if (!nzchar(Sys.getenv("PROSPERO_PARQUET_ONLY"))) {
+    out <- as.data.frame(arrow::read_parquet(file.path(dir, "prospero.parquet")))
+    con <- gzfile(file.path(dir, "prospero.tsv.gz"), "w", encoding = "UTF-8")
+    utils::write.table(out, con, sep = "\t", quote = TRUE, row.names = FALSE, na = "")
+    close(con)
+    saveRDS(out, file.path(dir, "prospero.rds"))
+    log_line(nrow(out), "records written to", file.path(dir, "prospero.tsv.gz"), "and prospero.rds")
+  }
 }
