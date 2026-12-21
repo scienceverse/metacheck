@@ -1142,3 +1142,32 @@ test_that("a set of subscale totals scored in a script is a score without its it
   expect_true(all(mo$scale_groups$totals_only))
   expect_equal(mo$scales_osd[[1]][["_metacheck"]]$kind, "scale_total_only")
 })
+
+test_that("prefix groups survive without searching the paper when discovery is off or capped", {
+  d <- as.data.frame(setNames(rep(list(1:10), 6), paste0("Survey", 1:6)))
+  previews <- list(a.csv = d, b.csv = d)
+  paper <- test_paper("We used the Survey scale.")
+  enabled <- FALSE
+  searches <- calls <- 0L
+  testthat::local_mocked_bindings(
+    .scale_llm_find = function() enabled,
+    .scale_prefix_sentences = function(...) { searches <<- searches + 1L; character() },
+    .scale_description_sentences = function(...) { searches <<- searches + 1L; character() },
+    llm = function(...) { calls <<- calls + 1L; NULL }
+  )
+  groups <- function(cap) {
+    .cbc$.identify_scales_prefix_llm(previews, NULL, paper, model = NULL,
+                                     params = list(), max_calls = cap)
+  }
+  off <- groups(40L)
+  expect_equal(off$source_file, names(previews))
+  expect_equal(off$n_columns, c(6, 6))
+  expect_equal(searches, 0L)
+  expect_equal(calls, 0L)
+  enabled <- TRUE
+  expect_identical(groups(0L), off)
+  expect_equal(searches, 0L)
+  expect_identical(groups(1L), off)
+  expect_equal(searches, 2L)
+  expect_equal(calls, 1L)
+})

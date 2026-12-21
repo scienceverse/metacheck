@@ -1819,15 +1819,8 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     "it \u2014 do NOT guess and do NOT force a known instrument. Return one entry per",
     "group.")
 
-  out <- list(); model_used <- NA_character_; n_calls <- 0L
-  for (file in names(previews)) {
-    df <- previews[[file]]
-    if (is.null(df) || ncol(df) == 0) next
-    sga <- .scale_group_args(df, file, labels_df)
-    groups <- .scale_prefix_groups(df, scale_group = sga$scale_group,
-                                   qualtrics = sga$qualtrics)
-    if (length(groups) == 0) next
-
+  # Only retrieve manuscript evidence for a request we can actually send.
+  prompt_text <- function(file, groups) {
     # Sentences to give the model: (a) those mentioning this file's abbreviations,
     # PLUS (b) sentences that describe an instrument by name (Capitalised name /
     # acronym near a scale-signalling word). (b) is essential when the column
@@ -1860,17 +1853,25 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     }, character(1))
 
     sents <- utils::head(sents, 60L)   # cap the pooled evidence
-    text_in <- paste0(
+    paste0(
       "Column groups in this data file:\n", paste(grp_txt, collapse = "\n"),
       if (length(sents)) paste0("\n\nSentences from the paper (abbreviation mentions and instrument descriptions):\n",
         paste("-", sents, collapse = "\n")) else "\n\n(No relevant paper sentences found.)",
       if (nzchar(hints)) paste0("\n\nKnown instruments (hints only, confirm from the text): ", hints) else "")
+  }
+
+  out <- list(); model_used <- NA_character_; n_calls <- 0L
+  for (file in names(previews)) {
+    df <- previews[[file]]
+    if (is.null(df) || ncol(df) == 0) next
+    sga <- .scale_group_args(df, file, labels_df)
+    groups <- .scale_prefix_groups(df, scale_group = sga$scale_group,
+                                   qualtrics = sga$qualtrics)
+    if (length(groups) == 0) next
 
     resp <- NULL
-    # BLOCKED: this LLM step does not add enough to run it currently, see
-    # .scale_llm_find(); the groups of columns are made as before, without
-    # the model's names
     if (.scale_llm_find() && n_calls < max_calls) {
+      text_in <- prompt_text(file, groups)
       n_calls <- n_calls + 1L
       resp <- tryCatch(
         llm(text = data.frame(text = text_in), text_col = "text",
