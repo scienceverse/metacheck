@@ -37,7 +37,8 @@ The sections of the registration and the fields they are read into are in
 \code{research_questions}, \code{searches}, \code{eligibility_population},
 \code{interventions}, \code{comparators}, \code{primary_outcomes}, \code{secondary_outcomes},
 \code{risk_of_bias}, \code{statistical_tests} (the strategy for data synthesis),
-\code{subgroup_analyses}, \code{date_registered} (first submitted),
+\code{subgroup_analyses}, \code{date_registered} (first submitted; when PROSPERO shows no date of
+submission, or one before 2011, the date the record was published),
 \code{date_first_posted} (registered), \code{review_stage} and others, from the
 current version, and \code{review_team} and \code{contact} (the named contact, with
 an e-mail address), as PROSPERO makes them public.
@@ -58,7 +59,10 @@ date.
 
 Reviews in a snapshot of the whole registry are read from it, without
 asking: set \code{options(metacheck.snapshot.dir = dir)} to a folder with
-\code{prospero/prospero.rds}, as made by \code{data-raw/prospero_snapshot.R}.
+\code{prospero/prospero.parquet} or \code{prospero/prospero.rds}, as made by
+\code{data-raw/prospero_snapshot.R}. Of the Parquet file only the reviews asked
+for are read (the arrow package is needed); the R file is read whole, which
+takes 3.5 GB of memory.
 }
 \examples{
 \donttest{
