@@ -59,7 +59,10 @@ date.
 
 Reviews in a snapshot of the whole registry are read from it, without
 asking: set \code{options(metacheck.snapshot.dir = dir)} to a folder with
-\code{prospero/prospero.rds}, as made by \code{data-raw/prospero_snapshot.R}.
+\code{prospero/prospero.parquet} or \code{prospero/prospero.rds}, as made by
+\code{data-raw/prospero_snapshot.R}. Of the Parquet file only the reviews asked
+for are read (the arrow package is needed); the R file is read whole, which
+takes 3.5 GB of memory.
 }
 \examples{
 \donttest{

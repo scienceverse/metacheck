@@ -212,7 +212,10 @@
 #'
 #' @details Reviews in a snapshot of the whole registry are read from it, without
 #' asking: set `options(metacheck.snapshot.dir = dir)` to a folder with
-#' `prospero/prospero.rds`, as made by `data-raw/prospero_snapshot.R`.
+#' `prospero/prospero.parquet` or `prospero/prospero.rds`, as made by
+#' `data-raw/prospero_snapshot.R`. Of the Parquet file only the reviews asked
+#' for are read (the arrow package is needed); the R file is read whole, which
+#' takes 3.5 GB of memory.
 #'
 #' @returns a data frame with one row per id: `id`, `url`, the fields, and
 #'   `error`, which is `NA` for a registration that was read and gives the
