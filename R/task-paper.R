@@ -188,17 +188,21 @@
 # The words in the names a task has from its files: its name, the names of
 # its files and of their folders, in lower case, with words written together
 # with capitals set apart ("DFStroop", "StroopTask"). `tokens` are the words,
-# `joined` the same text without anything between the words.
+# `joined` the same text without anything between the words, `names` the
+# words that the names themselves set apart with a separator ("ds" in
+# "ds_testblock.csv", not the "op" of "opSpanLong.csv").
 .task_paper_file_words <- function(name, files) {
   stems <- unique(tools::file_path_sans_ext(basename(files)))
   folders <- unique(basename(dirname(files)))
+  whole <- unlist(strsplit(tolower(c(name, utils::head(stems, 50), utils::head(folders, 20))), "[^a-z0-9]+"))
+  whole <- unique(c(whole, sub("[0-9]+$", "", whole)))
   text <- paste(c(name, utils::head(stems, 50), utils::head(folders, 20)), collapse = " | ")
   text <- gsub("([a-z])([A-Z])", "\\1 \\2", gsub("([A-Z]+)([A-Z][a-z])", "\\1 \\2", text))
   text <- tolower(text)
   tokens <- unique(unlist(strsplit(text, "[^a-z0-9]+")))
   # (the digits of a participant or a version are no part of a word: "ds2", "corsi01")
   tokens <- unique(c(tokens, sub("[0-9]+$", "", tokens)))
-  list(tokens = tokens[nzchar(tokens)], joined = gsub("[^a-z0-9|]+", "", text))
+  list(tokens = tokens[nzchar(tokens)], joined = gsub("[^a-z0-9|]+", "", text), names = whole[nzchar(whole)])
 }
 
 # Which of the tasks the paper names (`paper_tasks`, .task_paper_tasks()) the
@@ -207,7 +211,9 @@
 # "corsi_task.csv" for the paper's "Corsi task"), when its words written
 # together are in them ("visualsearch_p1.csv"), or when a word there is its
 # initials, with or without the "t" of "task" ("ds", "MBRT" for "digit span
-# task", "mental body rotation task"). The paper's own names count from
+# task", "mental body rotation task"); initials of two letters only when the
+# name sets them apart itself ("ds_testblock.csv", not the "op" of
+# "opSpanLong.csv", which fitted "object perception task"). The paper's own names count from
 # `min_n` sentences. Of several names that fit, the one with the most words,
 # then a name of the dictionary, then the one the paper has most.
 .task_paper_match <- function(name, files, paper_tasks, min_n = 2) {
@@ -221,7 +227,8 @@
     together <- length(core) >= 2 && nchar(paste(core, collapse = "")) >= 6 &&
       grepl(paste(core, collapse = ""), words$joined, fixed = TRUE)
     initials <- paste(substr(core, 1, 1), collapse = "")
-    short <- length(core) >= 2 && any(c(initials, paste0(initials, "t")) %in% words$tokens)
+    short <- length(core) >= 2 && any(c(initials, paste0(initials, "t")) %in%
+                                        (if (length(core) == 2) words$names else words$tokens))
     if (whole || together || short) length(core) else 0L
   }, integer(1))
   if (!any(fits > 0)) return(NA_integer_)
