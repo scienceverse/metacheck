@@ -444,6 +444,16 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     keep_rc <- sim_zip & !is.na(rc_type)
     all_files$data_type[keep_rc] <- rc_type[keep_rc]
   }
+  # A file in a folder of installed software (node_modules, site-packages,
+  # renv/library; .in_installed_software_folder()) is the software's own,
+  # never the authors' data or documentation, also when it reads as such (a
+  # package's package.json, README or test .csv): materials, which are not
+  # downloaded. One repository with a committed node_modules folder (19,426
+  # of its 24,021 files) spent data_check's 15 minutes of downloading on it
+  # (#920). A local folder and an unpacked archive leave such folders out
+  # already (archive-local.R, .archive_keep()).
+  installed_sw <- .in_installed_software_rows(all_files)
+  all_files$data_type[installed_sw] <- "materials"
   # Fine-grained documentation role (readme / codebook / supplemental), NA for
   # non-documentation rows. Drives root-vs-per-study placement (readme is
   # collection-level) and which files codebook_check parses.
@@ -637,6 +647,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     keep_archive <- .is_readable_archive(all_files$file_name) & !.in_renv_folder(all_files)
     want <- (want & !(all_files$data_type %in% never_fetch)) | keep_archive
   }
+  # not the files of installed software, also with download = "all" or
+  # skip_types = character(0) (see installed_sw above, #920)
+  want[installed_sw] <- FALSE
   # A zip repo_check did not open because a sample of its group was
   # (`similar_to`, #864) is downloaded only when that sample holds a file the
   # checks read. Without sampling, repo_check opens every zip and each of its
