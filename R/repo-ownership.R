@@ -859,6 +859,22 @@
   "osf_category", "osf_template", "osf_contributors", "gh_owner_name", "gh_stars", "gh_forks", "cff_dois", "dep_org",
   "dep_creator_families", "dep_n_creators")
 
+# The heading of a reference list, without its spaces ("References",
+# "7. References", "Bibliography", "Literature cited"); not a heading that only
+# holds the word ("Preferences", "Reference group").
+.ref_list_header_rx <- "^([0-9]+|[ivx]+)?[.:]?(references?(list)?|referencesandnotes|bibliography|literaturecited|citedliterature|workscited)$"
+
+# Whether each link stands only under the heading of a reference list.
+# `sections`: per link, the sections of its sentences as "type:header",
+# joined by " | " (.own_text_context()).
+.own_in_ref_list <- function(sections) {
+  vapply(as.character(sections), \(s) {
+    if (is.na(s) || !nzchar(s)) return(FALSE)
+    header <- sub("^[^:]*:", "", strsplit(s, " | ", fixed = TRUE)[[1]])
+    all(grepl(.ref_list_header_rx, gsub("\\s", "", header), ignore.case = TRUE, perl = TRUE))
+  }, logical(1), USE.NAMES = FALSE)
+}
+
 #' Whose deposit is each repository link?
 #'
 #' @param x one row per link: `source` ("text" or "reference"), `repo_url`,
@@ -948,6 +964,17 @@
                          chr(x$sections), ignore.case = TRUE) |
     grepl("availab|supplement|accessib|open (data|science|practices)|data sharing|transparen",
           chr(x$citing_sections), ignore.case = TRUE)
+  # A link that stands only under the heading of the reference list is a
+  # reference, also when the conversion found no reference list and gave its
+  # lines to the section before it: spaCy's and wordfreq's Zenodo records,
+  # cited as software, stood under "References" with the section type of the
+  # data availability statement above it, and were called the paper's own
+  # (EdArXiv dbm8w_v1).
+  ref_list <- x$source %in% "text" & .own_in_ref_list(x$sections)
+  avail_section <- avail_section & !ref_list
+  # Zenodo's copy of a release of a GitHub repository
+  gh_release <- x$repo_type %in% "zenodo" &
+    grepl("isSupplementTo:https?://github\\.com/[^/ ]+/[^/ ]+/tree/", chr(x$dep_related), ignore.case = TRUE)
   reuse <- "(obtained|downloaded|taken|retrieved|derived|adapted|sourced) from|publicly available (data|dataset)|using (the )?[A-Za-z0-9._-]+ (package|toolbox|software|pipeline|library|algorithm)|implemented in|(provided|developed|written) by|as described (in|by)|(package|toolbox|software|pipeline|library) \\("
   reuse_wording <- grepl(reuse, said, ignore.case = TRUE, perl = TRUE)
 
@@ -1233,9 +1260,13 @@
     list(ref & author & recent, "own_this", "a reference by the authors, from about the paper's time"),
     list(ref & author, e, "an older reference by the authors"),
     list(ref, o, "a reference by others"),
+    list(ref_list & author & recent, "own_this", "a link in the reference list by the authors, from about the paper's time"),
+    list(ref_list & author, e, "an older link in the reference list by the authors"),
+    list(ref_list, o, "a link in the reference list, by others"),
     list(known_not_author & !presented & !shares_words, o, "made by others, and not presented as the paper's own"),
     list(known_not_author & reused, o, "made by others, and the sentence says it is used or taken from them"),
     list(org_only & reuse_wording, o, "the sentence says it is taken from elsewhere, and only the institute is shared"),
+    list(gh_release & known_not_author & !presented, "others_code", "Zenodo's copy of a GitHub release made by others, and not presented as the paper's own"),
     list(rep(TRUE, n), "own_this", "a link in the main text, not shown to be anyone else's"))
   label <- rep(NA_character_, n); reason <- rep(NA_character_, n)
   for (st in steps) {
