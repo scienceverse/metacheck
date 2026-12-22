@@ -76,3 +76,107 @@ test_that(".xml_read_grobid keeps a number before a tag, and fixes omega and g z
   expect_equal(p, c("See Table 1 and Hamilton 1964",
                     "It was \u03c9p\u00b2 = .12 and gz = 0.5 and dgz stays"))
 })
+
+# the first paragraph of a TEI file with this text, as .xml_read_grobid() reads it
+read_p <- function(text, ...) {
+  tei <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0("<TEI><text><body><p>", text, "</p></body></text></TEI>"), tei, useBytes = TRUE)
+  xml2::xml_text(xml2::xml_find_first(.xml_read_grobid(tei, ...), "//p"))
+}
+
+test_that(".xml_read_grobid puts back the signs of a symbol font (U281)", {
+  expect_equal(
+    read_p("F(1, 40) \u03ed 10.5, p \u03fd .01; t(40) \u03ed \u03ea0.5, p \u03fe .05; \u2423 \u03ed .80, 2 \u03eb 2"),
+    "F(1, 40) = 10.5, p < .01; t(40) = \u22120.5, p > .05; \u03b1 = .80, 2 \u00d7 2"
+  )
+  expect_equal(
+    read_p("r \u03ed .25\u0621\u0621, p \u0545 .01, n \u0546 30, M \u03ee SD"),
+    "r = .25**, p \u2264 .01, n \u2265 30, M \u00b1 SD"
+  )
+  # a star is an Arabic letter for Grobid, with marks of right-to-left text around it
+  expect_equal(
+    read_p("\u202b\u0621\u202c p \u03fd .05. \u202b\u0621\u0621\u202c p \u202b\u03ed\u202c .01"),
+    "* p < .05. ** p = .01"
+  )
+  expect_equal(read_p("\u202b\u0621\u202c p \u202b\u03fd\u202c .05"), "* p < .05")
+  # every glyph has its sign
+  expect_equal(nchar(.math_pi_signs), length(.math_pi_glyphs))
+  # angle brackets have the numbers of Alpha and Beta
+  expect_equal(read_p("p \u03fd .01, \u2329a\u232a"), "p < .01, \u2329a\u232a")
+
+  # the same characters in a text without the font
+  other <- "\u0545 and \u0546 are Armenian, \u03ed is Coptic"
+  expect_equal(read_p(other), other)
+
+  # not in a publisher's XML
+  expect_equal(read_p("p \u03fd .001", pdf_repairs = FALSE), "p \u03fd .001")
+})
+
+test_that(".xml_read_grobid puts back chi and eta squared (U281)", {
+  expect_equal(
+    read_p("fit, 2 (1, N \u03ed 120) \u03ed 4.0, \u232c 2 (2) \u03ed 5.1"),
+    "fit, \u03c72 (1, N = 120) = 4.0, \u0394\u03c72 (2) = 5.1"
+  )
+  expect_equal(read_p("p \u03fd .001, partial 2 \u03ed .11"), "p < .001, partial \u03b7\u00b2 = .11")
+  expect_equal(
+    read_p("p \u03fd .001, p 2 \u03ed .11, and p \u03ed .02, 2 \u03ed .04"),
+    "p < .001, \u03b7p\u00b2 = .11, and p = .02, \u03b7\u00b2 = .04"
+  )
+  # printed without a comma: the 2 is no digit of the p-value
+  expect_equal(read_p("p \u03ed .001 2 \u03ed .11"), "p = .001 \u03b7\u00b2 = .11")
+  # two p-values
+  expect_equal(
+    read_p("p 1 \u03ed .002, p 2 \u03ed .004, G 2 \u03ed .04"),
+    "p1 = .002, p2 = .004, \u03b7G\u00b2 = .04"
+  )
+  expect_equal(read_p("p 1 \u03ed 1.00, p 2 \u03ed .004"), "p1 = 1.00, p2 = .004")
+  expect_equal(read_p("p 1 \u03ed 1.50, p 2 \u03ed .16"), "p1 = 1.50, \u03b7p\u00b2 = .16")
+  # another letter is printed, or chi could be meant
+  expect_equal(read_p("G 2 (1) \u03ed 12.34, t 2 (15) \u03ed 2.9"), "G 2 (1) = 12.34, t 2 (15) = 2.9")
+  expect_no_match(read_p("the fit, 2 \u03ed .50, p \u03ed .48"), "[\u03b7\u03c7]")
+})
+
+test_that(".xml_read_grobid puts back the signs of some later APA articles (U281)", {
+  expect_equal(read_p("t(60) = 5.5, p , .001, and ps . .05"), "t(60) = 5.5, p < .001, and ps > .05")
+  expect_equal(read_p("p # .002, P , 0.05 and P 5 0.035"), "p \u2264 .002, P < 0.05 and P = 0.035")
+  expect_equal(
+    read_p("p = .02, h p 2 = .16, h 2 p = .25; cis-h 2 p&lt;0.01, cis\u2010h 2 p = 0.03"),
+    "p = .02, \u03b7p\u00b2 = .16, \u03b7p\u00b2 = .25; cis-h 2 p<0.01, cis\u2010h 2 p = 0.03"
+  )
+  expect_equal(
+    read_p("t(60) = \u00c05.5, p , .001, h G 2 = .06, h p 2 , .001"),
+    "t(60) = \u22125.5, p < .001, \u03b7G\u00b2 = .06, \u03b7p\u00b2 < .001"
+  )
+  expect_equal(
+    read_p("p , .05, F , 1, F(1, 66) , 1.2, ts[20] , 2, 4.2 ,.001"),
+    "p < .05, F < 1, F(1, 66) < 1.2, ts[20] < 2, 4.2 <.001"
+  )
+  # the fifth of several participants
+  expect_equal(read_p("P 4 0.12, P 5 0.48"), "P 4 0.12, P 5 0.48")
+  # commas that are commas, a heritability and a French word
+  expect_equal(read_p("the value of p, .05 or lower"), "the value of p, .05 or lower")
+  expect_equal(
+    read_p("p , .05. By <ref>Cohen (1988)</ref>, .20 is small. Miller F , 2010; F , 2nd; F , 50.5%, F , 50%"),
+    "p < .05. By Cohen (1988), .20 is small. Miller F , 2010; F , 2nd; F , 50.5%, F , 50%"
+  )
+  expect_equal(
+    read_p("CaCl 2 , 0.5 mol, in 85% N 2 ,10% H 2 (P value , 0.05; 2015 , 2016), h 2 = .45"),
+    "CaCl 2 , 0.5 mol, in 85% N 2 ,10% H 2 (P value < 0.05; 2015 , 2016), h2 = .45"
+  )
+  expect_equal(read_p("\u00c0 18 mois"), "\u00c0 18 mois")
+})
+
+test_that("the starred note of an APA article is no result of a test (U281)", {
+  note <- read_p("\u202b\u0621\u202c p \u03fd .05, \u202b\u0621\u0621\u202c p \u03fd .01.")
+  p <- extract_p_values(note)
+  p$expanded <- note
+  expect_equal(.p_not_test(p), c("marker", "marker"))
+})
+
+test_that("the p-values of an APA article are found (U281)", {
+  # a later article: every "<" was read as ","
+  paper <- read(test_path("fixtures", "formats", "published.pdf.tei.xml"))
+  p <- extract_p_values(paper)
+  expect_equal(sum(p$p_comp == "<"), 81) # none before
+  expect_equal(sum(p$p_comp == "="), 50)
+})

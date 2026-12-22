@@ -40,12 +40,13 @@
 #' Read in, strip TEI namespace, and fix common problems.
 #'
 #' @param path Path to a grobid/TEI XML file
-#' @param pdf_repairs whether to undo what reading a PDF does to numbers:
-#'   spaces inside a number split by a line break ("1. 5"), before a full
-#'   stop that ends an element, and before a number in front of a comparison.
-#'   FALSE for TEI translated from a publisher's XML (see R/import-jats.R),
-#'   whose text has none of these, and where joining "10. 10.1234" or "in
-#'   2019. 25 participants" would change correct text.
+#' @param pdf_repairs whether to undo what reading a PDF does to statistics:
+#'   signs that Grobid misreads (see `.repair_signs()`), and spaces inside a
+#'   number split by a line break ("1. 5"), before a full stop that ends an
+#'   element, and before a number in front of a comparison. FALSE for TEI
+#'   translated from a publisher's XML (see R/import-jats.R), whose text has
+#'   none of these, and where joining "10. 10.1234" or "in 2019. 25
+#'   participants" would change correct text.
 #'
 #' @returns a list with class "xml_document" for xml2
 #' @keywords internal
@@ -84,6 +85,8 @@
   if (length(addresses)) {
     regmatches(xml_text, at) <- list(paste0(mark[1], seq_along(addresses), mark[2]))
   }
+
+  if (pdf_repairs) xml_text <- .repair_signs(xml_text)
 
   xml_text <- xml_text |>
     # gsub(' xmlns="http://www.tei-c.org/ns/1.0"', "",
@@ -133,4 +136,113 @@
 
   xml2::read_xml(xml_text) |>
     xml2::xml_ns_strip() #strip tei namsapce to make find simpler
+}
+
+
+# The signs of the font "Mathematical Pi" by the numbers of their glyphs, for
+# .repair_signs(). Each was looked up on printed pages, but for 14 of the
+# capital Greek letters: these follow from their order, which is the alphabet's.
+# Alpha and Beta are left out, as their numbers are those of angle brackets.
+.math_pi_glyphs <- c(
+  9003:9024, # Gamma to Omega
+  9251:9254, 9280, # alpha to delta, epsilon
+  11001:11006, 11009, 11011, 11015, 11032, 11033, 11341, 11349, 11350,
+  11545, 11546, 11549, 11569, # bold
+  18546, 20678, 20844, 20848, 20857, 20858,
+  20849:20852, 20873:20876 # brackets
+)
+.math_pi_signs <- paste0(
+  intToUtf8(setdiff(0x393:0x3A9, 0x3A2)),
+  "\u03B1\u03B2\u03B3\u03B4\u03F5",
+  "+\u2212\u00D7\u00F7=\u00B1\u221E~\u2248\u2032\u2033|\u2264\u2265",
+  "+\u2212=*",
+  "\u25A0\u2208\u221A\u222B\u221A\u2211",
+  "()[]()[]"
+)
+
+#' Put back the signs that Grobid misreads, mostly in APA's journals
+#'
+#' Until March 2021 APA's journals, and some others, print operators, stars and
+#' Greek letters in the font "Mathematical Pi", which names its glyphs by
+#' number: "H11021" is "<". Grobid takes the last four digits of the name for
+#' the code of a character, so "p < .001" is read with the character U+03FD
+#' (which is 1021) in place of "<", and no check sees the p-value. The glyphs'
+#' numbers give the signs back.
+#'
+#' The other lower-case letters of the font have numbers that are no character,
+#' so Grobid leaves them out ("partial 2 = .11"). Chi and eta squared are put
+#' back where they nearly always stand: before degrees of freedom, and after
+#' "partial" or a p-value. In 893 articles compared with their PDFs, 12 of
+#' about 3,900 are another letter in print (omega, rho or G squared, in three
+#' articles).
+#'
+#' In some later articles Grobid reads the keys of the signs instead: "<" is on
+#' the comma, ">" on the full stop, "\u2264" on "#" and "=" on "5". They are put
+#' back next to p-values and, for "<", after F and t. In other fonts a minus is
+#' read as "\u00C0", and the eta of a partial or generalized eta squared as "h".
+#'
+#' @param text the raw text of a TEI file, as one string
+#'
+#' @returns the text with the signs
+#' @noRd
+.repair_signs <- function(text) {
+  # (*UCP): \w, \d and \b go by the letters and digits of all scripts
+  fix <- function(pattern, replacement, x) {
+    gsub(paste0("(*UCP)", pattern), replacement, x = x, perl = TRUE)
+  }
+  has <- function(pattern) grepl(paste0("(*UCP)", pattern), text, perl = TRUE)
+  compare <- "\\s*(?:=|&lt;|&gt;|\u2264|\u2265)\\s*"
+  share <- paste0("(?=", compare, "0?\\.\\d)") # a share of variance is below 1
+
+  # a file has the font when "=", "<" or ">" from it stands before a number
+  gap <- "[\\s\u202A-\u202C]*"
+  has_font <- has(paste0("[\u03ED\u03FD\u03FE]", gap, "(?:[\u03EA-]", gap, ")?\\.?\\d"))
+  if (has_font) {
+    text <- text |>
+      stringi::stri_trans_char(intToUtf8(.math_pi_glyphs %% 10000), .math_pi_signs) |>
+      gsub("\u03FD", "&lt;", x = _, fixed = TRUE) |> # 11021; raw XML has "&lt;" for "<"
+      gsub("\u03FE", "&gt;", x = _, fixed = TRUE) |> # 11022
+      # A star's number is that of an Arabic letter, so Grobid writes marks of
+      # right-to-left text around it. They hid the star of a note ("* p < .05").
+      fix("[\u202A-\u202C]", "", x = _)
+  }
+
+  # The later articles. If a file has "p , .05", a comma after a space or at the
+  # start of a cell is a "<" before every number that starts with its point
+  # (".001"), and after p, F and t. Before other numbers it can be a comma, as in
+  # "CaCl 2 , 0.5 mol" or "2015 , 2016". In such a file "P 5 0.04" is "P = 0.04";
+  # in others it can be a row or a participant with this number.
+  p <- "(\\b[Pp]s?(?:[\\s-]values?)?\\s+)"
+  if (has(paste0(p, ",\\s*0?\\.\\d"))) {
+    text <- text |>
+      fix(paste0(p, ",(?=\\s*0?\\.\\d)"), "\\1&lt;", x = _) |>
+      fix("(\\s|<cell[^>]*>),(?=\\s*\\.\\d)", "\\1&lt;", x = _) |>
+      fix("(\\b[Ft]s?(?:\\s*[(\\[][\\d\\s.,]+[)\\]])?\\s+),(?=\\s*\\d{1,3}(?![\\w%]|\\.\\d+%))", "\\1&lt;", x = _) |>
+      fix(paste0(p, "5(?=\\s+0?\\.\\d)"), "\\1=", x = _)
+  }
+  text <- text |>
+    fix(paste0(p, "\\.(?=\\s*0?\\.\\d)"), "\\1&gt;", x = _) |>
+    fix(paste0(p, "#(?=\\s*0?\\.\\d)"), "\\1\u2264", x = _) |>
+    fix("\u00C0(?=\\.?\\d)", "\u2212", x = _) |> # the French word has a space after it
+    fix(paste0("\\bh\\s*([pG])\\s*2", share), "\u03B7\\12", x = _) |>
+    # not with "<" or after a hyphen: "h 2 p < 0.01" and "cis-h 2 p = 0.03" can be
+    # a heritability with its p-value
+    fix("(?<![-\u2010])\\bh\\s*2\\s*([pG])(?=\\s*=\\s*0?\\.\\d)", "\u03B7\\12", x = _)
+  if (!has_font) return(text)
+
+  # no letter before it, as in "G 2 (1) = 5.1"
+  alone <- "(?<!G\\s)(?<!\\b[^\\W\\d_]\\s)(?<![\\w.)\\]])"
+  df <- paste0(
+    "(?=\\s*\\(\\s*\\d+(?:\\s*,\\s*[Nn]\\s*=\\s*[\\d,]+)?\\s*\\)", compare, "\\.?\\d)"
+  )
+  # "p1 = .002, p2 = .004" are two p-values
+  effect <- if (has(paste0("\\bp\\s?1", compare, "(?:0?\\.\\d|1\\.0+(?!\\d))"))) "G" else "[pG]"
+  text |>
+    fix(paste0(alone, "2", df), "\u03C72", x = _) |>
+    fix(paste0("\u0394\\s*2", df), "\u0394\u03C72", x = _) |>
+    fix(paste0(alone, "2(?=\\s*/\\s*df\\b)"), "\u03C72", x = _) |>
+    fix(paste0("(\\b[Pp]artial\\s+)2", share), "\\1\u03B72", x = _) |>
+    fix(paste0(alone, "(", effect, ")\\s?2", share), "\u03B7\\12", x = _) |>
+    # also without a comma, or the 2 would become a digit of the p-value
+    fix(paste0("(\\bp", compare, "0?\\.\\d+(?:\\s*[,;]\\s*|\\s+))2", share), "\\1\u03B72", x = _)
 }
