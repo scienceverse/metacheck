@@ -78,6 +78,31 @@ test_that("a paper without a title or DOI can be classified (#634)", {
   expect_equal(x$ownership_group, "own")
 })
 
+test_that("an institute below the authors' university is one of their affiliations", {
+  p <- paper("p1")
+  p$author <- data.frame(author_id = 1:2, given = c("Anna", "Ben"), family = c("Smith", "Wonder"))
+  p$affiliation <- data.frame(
+    affiliation_id = 1:2,
+    text = c("Donders Institute, Radboud University, Nijmegen, The Netherlands",
+             "Karolinska Institutet, Stockholm, Sweden"),
+    institution = c("Radboud University", "Karolinska Institutet"),
+    department = c("Donders Institute", NA))
+  p$affiliation$author_ids <- list(1L, 2L)
+  f <- .own_paper_facts(p)
+  expect_equal(f$affiliations, c("Radboud University", "Karolinska Institutet", "Donders Institute"))
+  expect_true(.own_org_match("Donders Institute", f$affiliations))
+  # the city is no affiliation: this is another university
+  expect_false(.own_org_match("Stockholm University", f$affiliations))
+  # a record that names only the institute that submitted it
+  x <- .repo_ownership(data.frame(source = "text", repo_url = "https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1",
+                                  repo_type = "sra", context = "The sequences are in PRJNA1.",
+                                  dep_type = "Dataset", dep_org = "Donders Institute"), f)
+  expect_equal(x$ownership_group, "own")
+  # without a table of affiliations nothing is added
+  p$affiliation <- NULL
+  expect_length(.own_paper_facts(p)$affiliations, 0)
+})
+
 test_that("an empty table gets the ownership columns (#634)", {
   x <- .repo_ownership(data.frame(source = character(0), repo_url = character(0), repo_type = character(0)), pf)
   expect_true(all(c("ownership", "ownership_group", "ownership_reason") %in% names(x)))
