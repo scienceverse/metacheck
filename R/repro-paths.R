@@ -560,31 +560,111 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 # With `by_extension = FALSE` only names count: for the files of deposits that
 # are not the paper's own (#648), where a pattern such as "\\.csv$" fetched all
 # 1,327 files of another team's repository (10.1101/2026.11.02.26367118).
+# A file the code names only where it saves a file is not fetched: it is made
+# by the code (.repro_code_names()).
 .repro_named_files <- function(structure_df, code_text, by_extension = TRUE) {
   want <- .repro_fetchable(structure_df)
   if (!any(want) || !length(code_text)) return(want)
+  base <- basename(gsub("\\\\", "/", .utf8_lines(structure_df$file_name)))
+  named <- logical(length(base))
+  named[want] <- .repro_code_names(base[want], code_text, by_extension)
+  want & named
+}
+
+# Which of the file names `base` the code `code_text` names, by file name, or,
+# with `by_extension`, by extension in a pattern such as
+# `list.files(pattern = "\\.wav$")` or `glob("*.tif")`. A name counts only
+# where the code does more than save a file by it (.repro_unsaved_code()):
+# `ggsave("Figures/Figure6.png")` makes the figure, and of 930 MB of images and
+# sound the code named in 164 preprints with code that was run, about 300 MB
+# were such figures, which were downloaded before the run only to be made
+# again by it. Used before a run (.repro_named_files()) and to choose the
+# files to store (repo_files_to_store()).
+.repro_code_names <- function(base, code_text, by_extension = TRUE) {
+  if (!length(base) || !length(code_text)) return(rep(FALSE, length(base)))
   # bytes that are not UTF-8 stopped tolower() for the whole paper (#568)
-  txt <- tolower(paste(.utf8_lines(code_text), collapse = "\n"))
-  base <- tolower(basename(gsub("\\\\", "/", .utf8_lines(structure_df$file_name))))
+  # (not tolower(): see .tolower_long())
+  txt <- .tolower_long(paste(.repro_unsaved_code(.utf8_lines(code_text)), collapse = "\n"))
+  base <- .tolower_long(base)
   ext <- ifelse(grepl("\\.", base), sub(".*\\.", "", base), "")
   # Only the files still to fetch are looked for, each name once, among the words
   # of the code: searching all of the code for every listed file took more than 4
   # minutes in 10.1111/2041-210X.13798, a software repository (#568). A name with
   # other characters than these is still searched for in the text.
-  cand <- unique(base[want])
+  cand <- unique(base)
   words <- unique(strsplit(txt, "[^a-z0-9._+-]+")[[1]])
   plain <- grepl("^[a-z0-9._+-]+$", cand)
   found <- cand[plain][cand[plain] %in% words]
   if (any(!plain)) found <- c(found, cand[!plain][vapply(cand[!plain], function(b)
     grepl(b, txt, fixed = TRUE), logical(1), USE.NAMES = FALSE)])
   by_name <- base %in% found
-  if (!isTRUE(by_extension)) return(want & by_name)
-  exts <- unique(ext[want & nzchar(ext)])
+  if (!isTRUE(by_extension)) return(by_name)
+  exts <- unique(ext[nzchar(ext)])
   # the extension is escaped: what follows the last dot of a name such as
   # "README (v1.2)" ("2)") made the pattern invalid
   ext_named <- exts[vapply(exts, function(e)
     grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.)", .regex_escape(e), "\\b"), txt, perl = TRUE), logical(1))]
-  want & (by_name | ext %in% ext_named)
+  by_name | ext %in% ext_named
+}
+
+# The calls by which code saves a file under a name it gives: the writes of
+# .code_write_calls (R, Python, MATLAB, downloads included, which make the
+# file they save), the graphics devices of R (as .repro_write_failed_folders()
+# knows them), and other calls that save a figure, a table or a sound.
+.repro_save_calls <- function() {
+  c(unique(unlist(.code_write_calls)),
+    "pdf", "png", "jpeg", "tiff", "bmp", "svg", "svglite", "cairo_pdf", "cairo_ps", "postscript",
+    "dev\\.copy", "dev\\.print", "saveWidget", "save_as_image", "save_kable", "anim_save",
+    "tmap_save", "audiowrite", "imsave")
+}
+
+# The lines of code `lines` without the calls that save a file
+# (.repro_save_calls()): a call over several lines is taken as a whole
+# (.code_open_calls()), as in repro_file_io(). A line that keeps a path in a
+# variable is left out too when every other line that uses the variable saves
+# a file: `fig <- paste0("Figure_", x, ".png")` before `ggsave(fig)`. Comments
+# stay: a file name in a comment still counts, so that a mistake here costs a
+# download, not a script that cannot run. A file read in the same line as a
+# file is saved is not seen; a script that stops on it gets it after the run
+# (.repro_fetch_unopened()). A line of more than 2,000 characters (compressed
+# JavaScript, data written out in the code) stays as it is: following each
+# call through such a line one character at a time took minutes for the 137 MB
+# of code of psyarxiv an3yb_v2.
+.repro_unsaved_code <- function(lines) {
+  if (length(lines) < 1) return(lines)
+  long <- nchar(lines, type = "bytes", allowNA = TRUE) > 2000L
+  long[is.na(long)] <- TRUE
+  kept_long <- lines[long]
+  lines <- lines[!long]
+  if (!length(lines)) return(kept_long)
+  save_re <- paste0("\\b(", paste(.repro_save_calls(), collapse = "|"), ")\\s*\\(")
+  open <- .code_open_calls(lines, save_re)
+  units <- c(if (length(open$lines)) lines[-open$lines] else lines, open$calls)
+  save <- grepl(save_re, units, perl = TRUE)
+  lhs_re <- "^\\s*([A-Za-z_.][A-Za-z0-9_.]*)\\s*(<-|=)(?!=)"
+  # (an assignment with a quoted file name or extension: ".png", "out/fig.svg")
+  kept <- !save & grepl("['\"][^'\"]*\\.[A-Za-z0-9]{1,5}['\"]", units, perl = TRUE) &
+    grepl(lhs_re, units, perl = TRUE)
+  if (any(kept)) {
+    var <- sub(paste0(lhs_re, ".*"), "\\1", units[kept], perl = TRUE)
+    # only the lines that name one of the variables are split into words: all
+    # 4.3 million lines of psyarxiv r8swx_v3 took 10 seconds
+    others <- which(!kept)
+    names_var <- unique(var)
+    hit <- logical(length(others))
+    for (part in split(names_var, ceiling(seq_along(names_var) / 200)))
+      hit <- hit | grepl(paste0("(?<![A-Za-z0-9_.])(", paste(.regex_escape(part), collapse = "|"),
+                                ")(?![A-Za-z0-9_.])"), units[others], perl = TRUE)
+    others <- others[hit]
+    words <- strsplit(units[others], "[^A-Za-z0-9_.]+")
+    uses <- data.frame(unit = rep(others, lengths(words)), word = as.character(unlist(words)))
+    uses <- uses[uses$word %in% var, , drop = FALSE]
+    if (nrow(uses)) {
+      only_saves <- tapply(save[uses$unit], uses$word, all)
+      save[which(kept)[var %in% names(only_saves)[only_saves]]] <- TRUE
+    }
+  }
+  c(units[!save], kept_long)
 }
 
 # The paths of the files in the sandbox, to see later which files the scripts
