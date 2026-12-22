@@ -185,9 +185,11 @@ test_that("many tables are compared for versions as two are", {
 })
 
 test_that("the folder of an unpacked archive or of a pilot names no task", {
-  no_names <- c("osf.io_download_mdbc7_.contents", ".archive_members", "osf.io_xhe8u", "pilot", "eeg", "sub-01", "raw_data")
+  no_names <- c("osf.io_download_mdbc7_.contents", ".archive_members", "osf.io_xhe8u", "pilot", "eeg", "sub-01", "raw_data",
+                "raw", "processed", "preprocessed", "clean", "cleaned", "derivatives", "source")
   expect_true(all(grepl(.task_folder_not_name_re, no_names, perl = TRUE)))
-  expect_false(any(grepl(.task_folder_not_name_re, c("stroop", "sustained attention task", "main_task"), perl = TRUE)))
+  expect_false(any(grepl(.task_folder_not_name_re, c("stroop", "sustained attention task", "main_task",
+                                                     "raw_stroop", "stroop_raw", "cleaning", "sources"), perl = TRUE)))
 })
 
 test_that("a small lone table without participants is no task, and a part inside a part is one part", {

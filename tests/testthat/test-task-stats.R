@@ -345,6 +345,18 @@ test_that(".task_roles takes a participant's number before a session's or a tria
   expect_equal(metacheck:::.task_roles(g)[[".participant"]], "Participant Private ID")
 })
 
+test_that(".task_roles takes no participant column that is empty in most trials", {
+  # a recruitment code written in one row per participant, before `participant`
+  tbl <- stroop_table(n = 6)
+  code <- paste0("557MU", tbl$participant)
+  code[duplicated(tbl$participant)] <- ""
+  tbl <- cbind(Subject = code, tbl)
+  expect_equal(metacheck:::.task_roles(tbl)[[".participant"]], "participant")
+  # the only column with a participant's name is kept, also when half empty
+  tbl$participant <- NULL
+  expect_equal(metacheck:::.task_roles(tbl)[[".participant"]], "Subject")
+})
+
 test_that(".task_roles finds an unnamed participant column by how the rows are ordered", {
   tbl <- stroop_table(n = 6)
   names(tbl)[names(tbl) == "participant"] <- "kod"
