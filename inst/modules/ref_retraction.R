@@ -132,6 +132,7 @@ ref_retraction <- function(paper, llm = llm_use()) {
 
     ## report_table ----
     report_table <- table[, c("text", "retractionwatch", "retraction_date")]
+    report_table$text <- .ref_shown(table$text, table, paper)
     report_table$retraction_date <- gsub(";", "; ", report_table$retraction_date, fixed = TRUE)
     names(report_table) <- c("Reference", "RW Type", "Notice date")
 
