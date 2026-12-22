@@ -247,6 +247,7 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
 
     ## report_table ----
     report_table <- table[, c("text", "replication_ref")]
+    report_table$text <- .ref_shown(table$text, table, paper)
     # the individual report's URL (after "available at") becomes a link
     ref_html <- table$replication_ref
     at <- regexpr(report_at, ref_html, ignore.case = TRUE)

@@ -1420,6 +1420,85 @@ test_that("reference modules run on a paper whose reference list could not be re
   expect_equal(names(rt), c("paper_id", "bib_id", "doi", "text"))
   mo <- module_run(p, "ref_replication")
   expect_equal(mo$traffic_light, "na")
+
+  # citations, and a reference list without any column
+  p <- demopaper()
+  p$bib <- data.frame()
+  expect_no_warning(mo <- module_run(p, "ref_consistency"))
+  expect_equal(mo$traffic_light, "na")
+})
+
+test_that("a reference without text is checked by its DOI", {
+  # a bibr export has no text_id for a reference it could not match to the
+  # text. Such a reference was dropped, and with it a retracted one
+  p <- demopaper()
+  p$bib$text_id[3] <- NA
+  details <- paste("Gino, Francesca; Wiltermuth, Scott S (2014). Evil Genius? How Dishonesty Can",
+                   "Lead to Greater Creativity. Psychological Science. https://doi.org/10.1177/0956797614520714")
+  report <- \(mo) paste(unlist(mo$report), collapse = "\n")
+
+  mo <- module_run(p, "ref_retraction")
+  expect_equal(mo$table$bib_id, 3)
+  expect_equal(mo$table$text, NA_character_)
+  expect_equal(mo$table$retractionwatch, "Retraction")
+  # the report says which reference it is, and that all five were checked
+  expect_match(report(mo), details, fixed = TRUE)
+  expect_match(report(mo), "We checked 5 references with DOIs.", fixed = TRUE)
+
+  asked <- NULL
+  local_mocked_bindings(pubpeer_comments = \(doi) {
+    asked <<- doi
+    data.frame(doi = doi, total_comments = ifelse(doi == "10.1177/0956797614520714", 1L, 0L),
+               url = "https://pubpeer.com/x", users = "Someone")
+  })
+  mo <- module_run(p, "ref_pubpeer")
+  expect_equal(asked, ref_table(p)$doi)
+  expect_equal(mo$table$bib_id, 3)
+  expect_match(report(mo), details, fixed = TRUE)
+
+  # an original that FLoRA has a replication of
+  q <- demopaper()
+  q$bib$text_id[2] <- NA
+  mo <- module_run(q, "ref_replication")
+  expect_equal(mo$table$bib_id, 2)
+  expect_match(report(mo), "Eagly, Alice H; Wood, Wendy (1999). The Origins of Sex Differences", fixed = TRUE)
+
+  mo <- module_run(p, "ref_summary")
+  expect_equal(mo$table$bib_id, 1:5)
+  expect_match(report(mo), details, fixed = TRUE)
+
+  # a list of papers
+  a <- p; a$paper_id <- "a"
+  b <- demopaper(); b$paper_id <- "b"
+  mo <- module_run(paperlist(a, b), "ref_retraction")
+  expect_equal(mo$table$paper_id, c("a", "b"))
+  expect_equal(is.na(mo$table$text), c(TRUE, FALSE))
+  expect_match(report(mo), details, fixed = TRUE)
+})
+
+test_that(".ref_shown gives what the bib table has of a reference without text", {
+  p <- test_paper("x")
+  p$bib <- data.frame(
+    bib_id = 1:6, text_id = NA_integer_,
+    doi = c("10.1/a", "https://doi.org/10.1/b", NA, NA, "10.1/e", NA),
+    authors = c("Smith, J.", "Smith, J.", "The Archive", NA, "", NA),
+    year = c(2016L, NA, 2015L, 2014L, NA, NA),
+    title = c("A title?", "Another title.", NA, NA, NA, NA),
+    container = c("Journal", NA, NA, "Book", NA, NA))
+  refs <- ref_table(p)
+  # nothing in brackets or between full stops for what is not known, never "NA"
+  shown <- c("Smith, J. (2016). A title? Journal. https://doi.org/10.1/a",
+             "Smith, J. Another title. https://doi.org/10.1/b",
+             "The Archive (2015).", "(2014). Book.", "https://doi.org/10.1/e", NA)
+  expect_equal(.ref_shown(refs$text, refs, p), shown)
+
+  # only a reference without text is changed, in any order of the rows
+  expect_equal(.ref_shown(c("As printed", "", NA), refs[c(2, 3, 1), ], p),
+               c("As printed", shown[3], shown[1]))
+  # a bib table without these columns, and a bib_id that is not in it
+  p$bib <- p$bib[, c("bib_id", "text_id", "doi")]
+  expect_equal(.ref_shown(refs$text, refs, p)[1:3], c("https://doi.org/10.1/a", "https://doi.org/10.1/b", NA))
+  expect_equal(.ref_shown(NA_character_, data.frame(paper_id = p$paper_id, bib_id = 99L), p), NA_character_)
 })
 
 test_that("ref_summary labels unmatched references and keeps one row per reference (U119)", {

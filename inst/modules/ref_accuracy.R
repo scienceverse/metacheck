@@ -2982,9 +2982,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   }
   # the reference as printed; a reference without text (a bibr 12.x export
   # can have none) is shown by its parsed details
-  ref_text <- \(r) ifelse(is.na(r$text),
-    paste0(r$authors.orig, " (", r$year.orig, "). ", r$title.orig, ". ", r$container.orig),
-    r$text)
+  ref_text <- \(r) .ref_shown(r$text, r, paper)
 
   # for one reference, build the "what is wrong" cell: each mismatching field is
   # shown as a difference between the printed reference and the record: text
