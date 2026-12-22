@@ -100,6 +100,11 @@ code_read <- function(file_path) {
   text <- to_utf8(enc)
   if (is.na(text)) text <- to_utf8("latin1")   # an encoding name iconv() does not know
   text <- sub("^\uFEFF", "", text)             # a byte order mark
+  # U+FFFE and U+FFFF are no characters, and tolower() and toupper() stop on
+  # them ("invalid input in 'utf8towcs'"): in a string of the spaCy sources of
+  # a Zenodo record, one stopped the whole reproducibility check (EdArXiv
+  # dbm8w_v1). They become U+FFFD, the replacement character.
+  text <- gsub("[\uFFFE\uFFFF]", "\uFFFD", text)
   file_lines <- strsplit(text, "\r\n|\r|\n")[[1]]
   # Remove any NA entries resulting from failed conversions
   file_lines <- file_lines[!is.na(file_lines)]
