@@ -842,3 +842,114 @@ test_that("files whose task names differ only in a list or version are one task"
   for (i in 1:4) utils::write.csv(one(paste0("p", i), paste0("Experiment ", 1 + i %% 2)), file.path(dir2, paste0("p", i, ".csv")), row.names = FALSE)
   expect_equal(length(.repo_metadata_tasks(dir2, list.files(dir2), summaries = FALSE)), 2)
 })
+
+test_that("the participant's own code in the file names does not divide a task", {
+  expect_error(.task_file_family("a.csv", bad_arg))
+  expect_equal(.task_file_family("day1_A15J42M6EC7Y1K.csv", "A15J42M6EC7Y1K"), "day#_#")
+  expect_equal(.task_file_family("01MG_rw.csv", "1"), "#_rw")
+  expect_equal(.task_file_family("1back_2.csv", "1"), "#back_#")
+  set.seed(1)
+  one <- function(who, n = 40) data.frame(subject = who, rt = round(stats::runif(n, 300, 900)),
+    correct = rep(c(1, 1, 1, 0), n / 4))
+  # two participants, whose file names differ in more than a number
+  dir <- withr::local_tempdir()
+  for (p in c("lxjzpv", "pzqdmk")) utils::write.csv(one(p), file.path(dir, paste0(p, ".csv")), row.names = FALSE)
+  tasks <- .repo_metadata_tasks(dir, list.files(dir), summaries = FALSE)
+  expect_equal(length(tasks), 1)
+  expect_equal(tasks[[1]]$participants, 2)
+  # one name in every file, and in some rows none, is no participant's
+  dir1 <- withr::local_tempdir()
+  for (p in 1:3) utils::write.csv(one(c(NA, rep("PARTICIPANT", 39))), file.path(dir1, paste0("run", p, ".csv")), row.names = FALSE)
+  expect_equal(.repo_metadata_tasks(dir1, list.files(dir1), summaries = FALSE)[[1]]$participants, 3)
+  # two tasks of the same participants stay two
+  dir2 <- withr::local_tempdir()
+  for (p in c("lxjzpv", "pzqdmk", "wwkabc")) for (t in c("stroop", "flanker"))
+    utils::write.csv(one(p), file.path(dir2, paste0(p, "_", t, ".csv")), row.names = FALSE)
+  tasks2 <- .repo_metadata_tasks(dir2, list.files(dir2), summaries = FALSE)
+  expect_equal(vapply(tasks2, function(t) t$participants, 1), c(3, 3))
+  # the code in two parts of the path, in an archive per participant
+  dir3 <- withr::local_tempdir()
+  for (p in c("11", "12", "13")) {
+    to <- file.path(dir3, ".archive_members", paste0("download_", letters[as.numeric(p) - 10], ".contents"),
+                    paste0("sub-", p), paste0("sub-", p, ".results"))
+    dir.create(to, recursive = TRUE)
+    utils::write.csv(one(paste0("90", p)), file.path(to, paste0("90", p, "-words.csv")), row.names = FALSE)
+  }
+  tasks3 <- .repo_metadata_tasks(dir3, list.files(dir3, recursive = TRUE, all.files = TRUE), summaries = FALSE)
+  expect_equal(length(tasks3), 1)
+  expect_equal(tasks3[[1]]$participants, 3)
+})
+
+test_that("a workbook per participant with a sheet named as the file is one task", {
+  skip_if_not_installed("writexl")
+  set.seed(1)
+  dir <- withr::local_tempdir()
+  one <- function(n = 40) data.frame(RT = round(stats::runif(n, 300, 900)), correct = rep(c(1, 1, 1, 0), n / 4))
+  for (p in c("ac", "bd", "ce", "df")) {
+    sheets <- stats::setNames(list(one(), one()), c(p, "practice list"))
+    writexl::write_xlsx(sheets, file.path(dir, paste0(p, ".xlsx")))
+  }
+  tasks <- .repo_metadata_tasks(dir, list.files(dir), summaries = FALSE)
+  expect_equal(length(tasks), 2)
+  expect_equal(vapply(tasks, function(t) t$participants, 1), c(4, 4))
+  # folders of experiments with such files are tasks of their own
+  dir2 <- withr::local_tempdir()
+  for (e in 1:3) {
+    dir.create(file.path(dir2, paste("Exp", e)))
+    for (p in c("ac", "bd", "ce", "df"))
+      utils::write.csv(one(), file.path(dir2, paste("Exp", e), paste0(p, letters[e], ".csv")), row.names = FALSE)
+  }
+  tasks2 <- .repo_metadata_tasks(dir2, list.files(dir2, recursive = TRUE), summaries = FALSE)
+  expect_equal(vapply(tasks2, function(t) t$participants, 1), c(4, 4, 4))
+})
+
+test_that(".task_roles finds participants by names that can be something else", {
+  expect_error(.task_participant_unclear(bad_arg))
+  set.seed(1)
+  tbl <- data.frame(who = rep(1:5, each = 40), rt = round(stats::runif(200, 300, 900)), picture = rep(1:40, 5))
+  named <- function(cn, d = tbl) { names(d)[1] <- cn; .task_roles(d)[[".participant"]] }
+  for (cn in c("ChildID", "Rater.ID", "personal_id", "pNO", "SNo", "Name", "num")) expect_equal(!!named(cn), !!cn)
+  # a clearer name goes first
+  expect_equal(named("SNo", cbind(tbl, subject = rep(1:5, each = 40))), "subject")
+  # (not a mean or standard deviation of the participant)
+  expect_equal(named("num", cbind(tbl, subjSD = rep(c(1.2345, 2.3456, 3.4567, 4.5678, 5.6789), each = 40))), "num")
+  # the name of the picture of each trial, and a serial number, are none
+  pictures <- data.frame(name = rep(paste0("pic", 1:5), 40), rt = tbl$rt)
+  expect_true(is.na(.task_roles(pictures)[[".participant"]]))
+  serial <- data.frame(SNo = 1:200, rt = tbl$rt)
+  roles <- .task_roles(serial)
+  expect_true(is.na(roles[[".participant"]]))
+  expect_false(isTRUE(attr(roles, "per_participant")))
+  # two experiments beside each other: the participant of the response time's
+  two <- data.frame(`Experiment 1: ID` = rep(1:10, each = 20), `Experiment 2: RT` = tbl$rt,
+                    `Experiment 2: ID` = rep(1:5, each = 40), check.names = FALSE)
+  expect_equal(.task_roles(two)[[".participant"]], "Experiment 2: ID")
+})
+
+test_that("a heading that is repeated in the table is no participant", {
+  set.seed(1)
+  f <- withr::local_tempfile(fileext = ".csv")
+  d <- data.frame(subject = rep(1:3, each = 20), rt = round(stats::runif(60, 300, 900)))
+  lines <- utils::capture.output(utils::write.csv(d, row.names = FALSE, quote = FALSE))
+  writeLines(append(lines, "subject,rt", after = 21), f)
+  tbl <- .task_file_tables(f)$tables[[1]]
+  expect_equal(nrow(tbl), 60)
+  expect_equal(sort(unique(tbl$.participant)), c("1", "2", "3"))
+})
+
+test_that("a survey without participants and response times is no task", {
+  expect_error(.task_is_survey(bad_arg))
+  n <- 300
+  survey <- data.frame(StartDate = seq_len(n), EndDate = seq_len(n), `Duration (in seconds)` = 60, Q1_correct = rep(0:1, n / 2),
+                       check.names = FALSE)
+  expect_true(.task_is_survey(survey))
+  expect_true(.task_is_survey(data.frame(ID_global = paste0("k", 1:n), correct = rep(0:1, n / 2))))
+  # trials with their own numbers, and pictures that differ in each trial, are none
+  trials <- data.frame(V1 = 1:n, trial_id = paste0("t", 1:n), stimulus = paste0("s", 1:n), correct = rep(0:1, n / 2))
+  expect_false(.task_is_survey(trials))
+  f <- withr::local_tempfile(fileext = ".csv")
+  utils::write.csv(survey, f, row.names = FALSE)
+  expect_null(.task_file_tables(f))
+  utils::write.csv(trials, f, row.names = FALSE)
+  expect_equal(nrow(.task_file_tables(f)$tables[[1]]), n)
+})

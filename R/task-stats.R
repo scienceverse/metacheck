@@ -41,6 +41,7 @@
   "respondent|^user|run_id|observer|private.?id|public.?id|^agent_id$|^ppt|",
   "^sub$|^sub[._ ]?(id|no|num|nr|number)$|^parti|^id[._ ]?(no|num|number|nr)$|",
   "^pp[._ ]?(nr|no|num|number)$|^part[._ ]?(numb?|no|nr|id)$|^pt[._ ]?(num|id)$|",
+  "^(child|infant|personal|rater|player|patient|student|listener|reader|learner)[._ ]?id$|",
   "^unique[._ ]?id$|^uin$|^sujet|^session[._ ]?id$|^recording_session_label$|^person$|^study[._ ]?id$")
 # A column with a participant's name that is something said of the
 # participant ("subjResponse", "subject_age", "participant_status").
@@ -51,6 +52,14 @@
 # a run's number, Gorilla's public ID, and the numbers recruitment sites give
 # (a participant's or subject's number is taken before them).
 .task_participant_weak_re <- "session|study|^run|public|prolific|worker|mturk|sona"
+# Names that can be a participant's and can be something else (a serial
+# number, the name of a picture): taken only when no column has a clearer
+# name and each value has the trials of a participant
+# (.task_participant_unclear()).
+.task_participant_unclear_re <- "^[ps][._ ]?(no|nr|num|number)$|^name$|^num$"
+# The experiment a column belongs to, at the start of its name, in a table
+# with the experiments beside each other ("Experiment 1: ID").
+.task_experiment_prefix_re <- "^(exp|expt|experiment|study)[._ ]?[0-9]+[a-z]? *[:._-] *"
 # A response-time column that is not the time of one answer: a transformed
 # or averaged one, or the time of a second answer (a confidence rating).
 .task_rt_not_re <- paste0(
@@ -410,9 +419,19 @@
   acc <- steady(not_practice(acc))
   if (length(acc)) roles[[".correct"]] <- nm[acc]
 
-  who <- which(grepl(.task_participant_re, low, perl = TRUE) &
+  prefix <- regexpr(.task_experiment_prefix_re, low, perl = TRUE)
+  prefix <- ifelse(prefix > 0, substr(low, 1, attr(prefix, "match.length")), "")
+  own_name <- substring(low, nchar(prefix) + 1L)
+  who <- which((grepl(.task_participant_re, low, perl = TRUE) | grepl(.task_participant_re, own_name, perl = TRUE)) &
                  !grepl(.task_participant_not_re, low, perl = TRUE))
   who <- who[vapply(who, filled, numeric(1)) > 0]
+  # (numbers with three or more decimals are a participant's mean or
+  # standard deviation, or a clock time: "subjM", "subj_q_txt.started")
+  who <- who[!vapply(who, function(j)
+    mean(grepl("^-?[0-9]*[.][0-9]{3,}(e-?[0-9]+)?$", stats::na.omit(.task_as_text(df[[j]])))) > .5, logical(1))]
+  # (experiments beside each other in one table: the participant of the
+  # experiment of the response time)
+  if (length(rt) && any(prefix[who] == prefix[rt])) who <- who[prefix[who] == prefix[rt]]
   if (length(who)) {
     k <- vapply(who, function(j) length(unique(stats::na.omit(.task_as_text(df[[j]])))), numeric(1))
     # (a column that differs in every row names no participant of a table of
@@ -439,6 +458,10 @@
       roles[[".participant"]] <- nm[who[which.max(k)]]
     }
     attr(roles, "per_participant") <- per_person
+  }
+  if (is.na(roles[[".participant"]])) {
+    j <- .task_participant_unclear(df)
+    if (length(j)) roles[[".participant"]] <- nm[j]
   }
   # without a participant's name: a column whose values each fill one
   # stretch of rows, as when the files of single participants are joined
@@ -761,6 +784,13 @@
   if (is.na(roles[[".rt"]]) && is.na(roles[[".correct"]])) return(NULL)
   # a table with a row per participant holds their summaries, not trials
   if (isTRUE(attr(roles, "per_participant"))) return(NULL)
+  if (is.na(roles[[".participant"]]) && is.na(roles[[".rt"]]) && is.na(software) && .task_is_survey(df)) return(NULL)
+  # (files joined with their headings: a row that repeats the names of the
+  # columns is no trial, and its "subject" no participant)
+  if (!is.na(roles[[".participant"]])) {
+    heading <- .task_as_text(df[[roles[[".participant"]]]]) %in% trimws(roles[[".participant"]])
+    if (any(heading) && !all(heading)) df <- df[!heading, , drop = FALSE]
+  }
   df <- .task_standardise(df, roles)
 
   phases <- NULL
@@ -853,6 +883,52 @@
     if (n > most) { best <- j; most <- n }
   }
   best
+}
+
+# The column of `df` that names its participants by a name that can also be
+# something else (.task_participant_unclear_re; its position, or
+# integer(0)): it has at least 2 values, with at least .task_min_trials rows
+# each (the median). The values of a column called only "name" or "num" must
+# also each fill one or two stretches of rows (on average), as when the
+# files of participants are joined: the names of pictures change from trial
+# to trial.
+.task_participant_unclear <- function(df) {
+  low <- tolower(trimws(names(df)))
+  js <- which(grepl(.task_participant_unclear_re, low, perl = TRUE))
+  js <- js[order(low[js] %in% c("name", "num"))]
+  for (j in js) {
+    v <- .task_as_text(df[[j]])
+    v <- v[!is.na(v) & v != names(df)[j]]
+    n <- length(unique(v))
+    if (n < 2 || stats::median(table(v)) < .task_min_trials) next
+    if (low[j] %in% c("name", "num") && length(rle(v)$lengths) > 2 * n) next
+    return(j)
+  }
+  integer(0)
+}
+
+# Whether the table `df`, in which no participant and no response time was
+# found, is a table with a row per person or per item: it has columns that
+# Qualtrics writes, or an identifier that differs in nearly every row (a
+# column called an ID, not that of a trial or an item shown; or a first
+# column without a name that holds text). Its "correct" column is then the
+# answer to a question of a survey, or something said of the item.
+.task_is_survey <- function(df) {
+  low <- gsub("[^a-z]+", "", tolower(names(df)))
+  qualtrics <- c("startdate", "enddate", "recordeddate", "responseid", "durationinseconds",
+                 "distributionchannel", "userlanguage", "progress")
+  if (sum(qualtrics %in% low) >= 3) return(TRUE)
+  differs <- function(x) {
+    v <- .task_as_text(x)
+    v <- v[!is.na(v)]
+    length(v) >= .95 * nrow(df) && length(unique(v)) >= .95 * nrow(df)
+  }
+  words <- .task_name_words(names(df))
+  id <- vapply(words, function(w) any(w %in% c("id", "ids")) &&
+    !any(w %in% c("trial", "stim", "stimulus", "item", "event", "node", "image", "row", "index")), logical(1))
+  if (any(vapply(df[id], differs, logical(1)))) return(TRUE)
+  names(df)[1] %in% c("", "V1", "X", "...1", "Unnamed: 0") && !is.numeric(df[[1]]) &&
+    all(is.na(.task_as_number(df[[1]]))) && differs(df[[1]])
 }
 
 # The table `df` with the standard columns (.task_std_cols) taken from its
@@ -1474,8 +1550,21 @@
 # The family of a file of trials: its name without its numbers, in which the
 # files of one task agree and those of another differ ("stroop_01",
 # "flanker_01").
-.task_file_family <- function(path) {
+# With `who`, the one participant of the file by its table, the participant's
+# own code is left out as well: a part of the name that is the code, or that
+# starts with it as a number before at most two letters, the initials
+# ("a15j42m6ec7y1k"; "01mg" of participant 1).
+.task_file_family <- function(path, who = NULL) {
   stem <- tolower(tools::file_path_sans_ext(basename(path)))
+  who <- tolower(who)
+  if (length(who) == 1 && nzchar(who)) {
+    parts <- strsplit(stem, "(?<=[_ .-])|(?=[_ .-])", perl = TRUE)[[1]]
+    own <- parts == who
+    if (grepl("^[0-9]+$", who)) own <- own | grepl(paste0("^0*", sub("^0+(?=.)", "", who, perl = TRUE), "[a-z]{0,2}$"), parts)
+    if (nchar(who) >= 4 && !any(own)) parts <- gsub(who, "#", parts, fixed = TRUE)
+    parts[own] <- "#"
+    stem <- paste(parts, collapse = "")
+  }
   # (BIDS names the participant with letters too: "sub-5d87a3c_task-risk_run-1")
   stem <- sub("^sub-[a-z0-9]+(?=_)", "sub-#", stem, perl = TRUE)
   gsub("[0-9]+", "#", stem)
@@ -1576,6 +1665,9 @@
       # (PsychoPy saves a workbook with a sheet per loop, and a sheet for each
       # further time the loop ran: "trials", "trials1", "trials2" are one loop)
       frame <- res$frame
+      # (a sheet named as its file names no task: one file per participant,
+      # "ac1510.xlsx" with the sheet "ac1510")
+      if (several && identical(tolower(frame), tolower(tools::file_path_sans_ext(basename(paths[i]))))) frame <- ""
       if (several && grepl("^xls", tolower(tools::file_ext(at[i]))) &&
           any(grepl("[.](rt|corr|keys)_(raw|mean|std)$", names(res$tables[[j]]))))
         frame <- sub("(?<=[a-z])[_ ]?[0-9]+$", "", frame, perl = TRUE, ignore.case = TRUE)
@@ -1587,6 +1679,7 @@
       tbl <- res$tables[[j]]
       roles <- if (!is.null(res$table_roles)) res$table_roles[[j]] else res$roles
       tbl$.file <- paths[i]
+      who <- unique(stats::na.omit(tbl$.participant))
       entries[[length(entries) + 1L]] <- list(
         table = tbl, file = paths[i], label = label, label_source = label_source,
         software = res$software, roles = roles, phases = res$phases,
@@ -1597,7 +1690,8 @@
                     .task_label_stem(label), if (several) frame else "", sep = "\x01"),
         frame = if (several) frame else "", sheet = if (several) res$frame else "",
         columns = paste(setdiff(names(tbl), c(.task_std_cols, ".file", ".loop")), collapse = "\t"),
-        family = .task_file_family(paths[i]))
+        family = .task_file_family(paths[i]),
+        family_own = .task_file_family(paths[i], if (length(who) == 1) who))
     }
     entries
   }
@@ -1643,7 +1737,7 @@
     for (e in entries) {
       n <- rows_read[[e$key]] %||% 0
       if (n >= max_rows) {
-        dropped[[length(dropped) + 1L]] <- e[c("file", "key", "family")]
+        dropped[[length(dropped) + 1L]] <- e[c("file", "key", "family", "family_own")]
         next
       }
       rows_read[[e$key]] <- n + nrow(e$table)
@@ -1655,6 +1749,7 @@
   read <- .task_adopt_correct(read)
   key <- vapply(read, `[[`, "", "key")
   family <- vapply(read, `[[`, "", "family")
+  family_own <- vapply(read, `[[`, "", "family_own")
   # one folder per participant ("data/01/", "data/02/"): tables that would be
   # one task in one folder are one task across folders beside each other,
   # when there are at least three such folders and most hold one participant
@@ -1671,7 +1766,13 @@
     without <- vapply(parts, function(p) {
       at <- length(p) - up
       if (at < 1) return(NA_character_)
+      # (also where another part repeats the participant's code, "sub-19/
+      # sub-19.results/", and an archive of its own per participant)
+      own <- p[at]
       p[at] <- "\x02"
+      if (nchar(own) >= 3 && grepl("[0-9]", own)) p <- gsub(own, "\x02", p, fixed = TRUE)
+      archive <- which(p == ".archive_members") + 1L
+      p[archive[archive <= length(p)]] <- "\x02"
       paste(p, collapse = "/")
     }, "")
     across <- paste0(without, "\x01", rest)
@@ -1681,6 +1782,15 @@
       if (length(beside) < 3) next
       who <- vapply(beside, function(d) length(unique(unlist(lapply(read[at_a[folder[at_a] == d]], function(r)
         unique(stats::na.omit(r$table$.participant)))))), 0L)
+      # (tables that name no participant: four or more files of a folder whose
+      # names, without numbers, are in none of the other folders are the files
+      # of as many participants, and the folder that of an experiment)
+      if (all(who == 0)) {
+        named_in <- unique(data.frame(folder = folder[at_a], family = family[at_a]))
+        only_here <- !named_in$family %in% named_in$family[duplicated(named_in$family)]
+        files_of <- vapply(beside, function(d) sum(only_here[named_in$folder == d]), 0L)
+        who <- ifelse(files_of >= 4, files_of, who)
+      }
       if (stats::median(who) > 1) next
       moved[unique(key[at_a])] <- a
       key[at_a] <- a
@@ -1756,6 +1866,9 @@
   for (k in unique(key)) {
     at_k <- which(key == k)
     if (all(named[at_k])) next
+    # (without the participants' own codes when the names then fall into
+    # fewer families)
+    if (length(unique(family_own[at_k])) < length(unique(family[at_k]))) family[at_k] <- family_own[at_k]
     fam <- unique(family[at_k])
     if (length(fam) > 1 && length(fam) <= max(3, length(at_k) / 2))
       key[at_k] <- paste(k, family[at_k], sep = "\x01")
@@ -1763,8 +1876,8 @@
   # (the files whose tables were not kept, by the task they belong to)
   dropped_key <- vapply(dropped, function(d) {
     if (d$key %in% names(moved)) d$key <- moved[[d$key]]
-    own <- paste(d$key, d$family, sep = "\x01")
-    if (own %in% key) own else d$key
+    own <- paste(d$key, c(d$family, d$family_own), sep = "\x01")
+    c(own[own %in% key], d$key)[1]
   }, "")
   dropped_file <- vapply(dropped, `[[`, "", "file")
   # a table with the same trials as another of its task (one table saved as
@@ -1848,7 +1961,7 @@
     # mostly a table of one row per participant, per model or per run: of 27
     # such tables in 268 labelled studies, 1 held trials)
     if (length(files) == 1 && length(g) == 1 && !nzchar(g[[1]]$frame %||% "") && all(is.na(d$.participant)) && is.na(g[[1]]$software) && nrow(d) < .task_min_lone_rows) next
-    if (all(is.na(d$.participant)) || (length(g) > 1 && length(unique(d$.participant)) == 1) || isTRUE(one_each)) {
+    if (all(is.na(d$.participant)) || (length(g) > 1 && length(unique(stats::na.omit(d$.participant))) == 1) || isTRUE(one_each)) {
       d$.participant <- d$.file
       g[[1]]$roles[[".participant"]] <- NA_character_
     }
