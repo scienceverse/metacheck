@@ -682,3 +682,17 @@ test_that("GROBID TEI edge cases load; the paper DOI comes from the header only 
   expect_equal(p$bib$first_page[p$bib$bib_id == 1], "12")
   expect_equal(nrow(p$bib), 3)
 })
+
+test_that("the reference list's heading keeps its type in a back section of another type", {
+  # grobid found no reference list and put its lines in the availability section
+  tei <- paste0('<?xml version="1.0" encoding="UTF-8"?><TEI><teiHeader/><text><body>',
+    '<div><head>Introduction</head><p>We study faces. They matter a lot.</p></div></body><back>',
+    '<div type="availability"><div><head>Data availability statement</head><p>The scripts are on Zenodo.</p></div>',
+    '<div><head>References</head><p>Honnibal, M. (2020). spaCy. Zenodo. https://doi.org/10.5281/zenodo.1212303</p></div>',
+    '<div><head>Preferences of readers</head><p>Readers prefer short texts.</p></div></div></back></text></TEI>')
+  body <- .tei_text(xml2::read_xml(tei))
+  type <- function(h) unique(body$section_type[grepl(h, body$header)])
+  expect_equal(type("Data availability"), "availability")
+  expect_equal(type("References"), "references")
+  expect_equal(type("Preferences"), "availability")
+})

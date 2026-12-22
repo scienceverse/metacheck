@@ -494,7 +494,13 @@ grobid_to_bibr <- function(xml_path,
   ft$section[discussion] <- "discussion"
   ft$section[results] <- "results"
   ft$section[references] <- "references"
-  ft$section[back] <- back_sections
+  # the heading of the reference list keeps the type "references" when grobid
+  # found no reference list and put its lines in a back section of another
+  # type: under "data_availability", every cited Zenodo record counted as
+  # stated in the paper's own availability statement (EdArXiv dbm8w_v1)
+  ref_header <- grepl(.ref_list_header_rx, gsub("<[^>]+>|\\s", "", ft$header),
+                      ignore.case = TRUE, perl = TRUE)
+  ft$section[back & !ref_header] <- back_sections[!ref_header[back]]
 
   # beginning sections after abstract with no header labelled intro
   non_blanks <- which(!is.na(ft$section) & ft$section != "abstract")
