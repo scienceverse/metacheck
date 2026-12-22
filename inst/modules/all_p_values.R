@@ -10,7 +10,7 @@
 #'
 #' A p-value written with a minus (e.g., 'p = -.13'), which no p-value can be, is listed too.
 #'
-#' This module only checks p-values reported in the running text of the manuscript. It cannot (yet) process p-values reported only in tables.
+#' This module checks the p-values in the running text of the manuscript and in the cells of its tables: a p-value written out in a cell, and the values in a column whose heading names a p-value. Tables for which no caption was found are skipped.
 #'
 #' @keywords results
 #'
