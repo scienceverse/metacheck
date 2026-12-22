@@ -64,3 +64,30 @@ test_that("bibr's 12.6 example keeps its two header rows", {
   expect_equal(table$header, c("Group", "M / (SD)"))
   expect_equal(table$data, list(c("A", "3.1")))
 })
+
+# bibr's example export for programs that read its files, and what they should
+# get from it: copies of valid/reader_contract.json and
+# expected/reader_contract.json in bibr's tests/fixtures/schema_conformance
+# (scienceverse/bibr#363)
+test_that("bibr's example export gives the tables and p-values bibr expects", {
+  p <- read(test_path("fixtures", "bibr12", "reader_contract.json"))
+  expected <- jsonlite::read_json(test_path("fixtures", "bibr12", "reader_contract_expected.json"))
+  expect_p_values <- function(found, wanted) {
+    expect_equal(found$p_comp, vapply(wanted, `[[`, "", "comparison"))
+    expect_equal(found$p_value, vapply(wanted, `[[`, numeric(1), "value"))
+  }
+
+  expect_equal(p$table$table_id, vapply(expected$tables, `[[`, integer(1), "table_id"))
+  values <- extract_p_values(p)
+  cells <- values[values$place == "table_cell", ]
+  for (i in seq_along(expected$tables)) {
+    wanted <- expected$tables[[i]]
+    expect_p_values(cells[cells$text_id == p$table$text_id[[i]], ], wanted$p_values)
+    table <- .table_split_header(p$table$contents[[i]], .table_contents_depths(p)[[i]])
+    expect_equal(table$header, unlist(wanted$header))
+    expect_length(table$data, wanted$data_rows)
+  }
+  expect_p_values(values[values$place != "table_cell", ], expected$text_p_values)
+  # every row of these tables has a statistic
+  expect_length(.table_tests(p), sum(vapply(expected$tables, `[[`, integer(1), "data_rows")))
+})
