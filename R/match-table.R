@@ -269,6 +269,7 @@
   if (is.null(paper$table) || nrow(paper$table) == 0 ||
       !"contents" %in% names(paper$table)) return(list())
 
+  depths <- .table_contents_depths(paper)
   out <- lapply(seq_len(nrow(paper$table)), function(i) {
     content <- paper$table$contents[[i]]
     if (is.null(content)) return(list())
@@ -281,8 +282,7 @@
     } else {
       .table_caption(paper, paper$table$section_id[[i]])
     }
-    hr <- if ("header_rows" %in% names(paper$table)) paper$table$header_rows[[i]] else NA_integer_
-    .table_tests_one(paper$table$table_id[[i]], content, caption, header_rows = hr)
+    .table_tests_one(paper$table$table_id[[i]], content, caption, header_rows = depths[[i]])
   })
   unlist(out, recursive = FALSE)
 }

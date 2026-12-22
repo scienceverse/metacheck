@@ -186,7 +186,8 @@
 # (#695, point 42). `code_text` is the lines of all the code.
 .repro_named_in_code <- function(fnames, code_text) {
   if (!length(fnames)) return(logical(0))
-  txt <- tolower(paste(code_text, collapse = "\n"))
+  # (not tolower(), which is slow for the code of a large deposit: .tolower_long())
+  txt <- .tolower_long(paste(code_text, collapse = "\n"))
   vapply(tolower(basename(gsub("\\\\", "/", fnames))), function(b)
     grepl(paste0("[\"'/\\\\]\\Q", b, "\\E[\"']"), txt, perl = TRUE),
     logical(1), USE.NAMES = FALSE)

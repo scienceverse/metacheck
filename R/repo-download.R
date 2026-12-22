@@ -1744,6 +1744,14 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   unname(ifelse(first, 1L, ifelse(second, 2L, 3L)))
 }
 
+# Images, sound, video and documents, by the extension of their names: the
+# files a host that sends files one by one does not give a run of the code
+# unless the code names them (.run_download_want()), and that are not stored
+# unless the code reads them (repo_files_to_store()).
+.media_file_re <- paste0("\\.(png|jpe?g|gif|bmp|svg|eps|ps|ico|webp|heic|",
+                         "wav|mp3|flac|ogg|m4a|aac|mp4|avi|mov|mkv|wmv|webm|",
+                         "pdf|docx?|pptx?|odt|odp|key|pages)$")
+
 # The files of a listing a run of the code could need: every file, except
 # images, sound, video and documents that hosts send one by one, since there each
 # such file is a request of its own and a script rarely reads one; a script that
@@ -1754,10 +1762,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # still apply.
 .run_download_want <- function(files) {
   if (is.null(files) || !nrow(files)) return(logical(0))
-  media <- grepl(paste0("\\.(png|jpe?g|gif|bmp|svg|eps|ps|ico|webp|heic|",
-                        "wav|mp3|flac|ogg|m4a|aac|mp4|avi|mov|mkv|wmv|webm|",
-                        "pdf|docx?|pptx?|odt|odp|key|pages)$"),
-                 files$file_name %||% "", ignore.case = TRUE)
+  media <- grepl(.media_file_re, files$file_name %||% "", ignore.case = TRUE)
   # a GitHub repository linked to an OSF project is fetched as one archive too,
   # known by its files' addresses (#675)
   repo <- as.character(files$repo_url %||% rep("", nrow(files)))

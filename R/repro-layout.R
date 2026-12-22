@@ -341,7 +341,8 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   arch <- ifelse(is.na(dep), NA_character_, sub(arch_re, "\\1", dep, perl = TRUE, ignore.case = TRUE))
   ok <- !is.na(arch) & arch != dep & !is.na(now) & now != dep
   if (!any(ok)) return("")
-  txt <- tolower(paste(unlist(code_text), collapse = "\n"))
+  # (not tolower(), which is slow for the code of a large deposit: .tolower_long())
+  txt <- .tolower_long(paste(unlist(code_text), collapse = "\n"))
   if (!nzchar(txt)) return("")
   named <- function(x) any(grepl(paste0("(^|[\"'/\\\\])", .regex_escape(tolower(x)), "([\"'/\\\\]|$)"),
                                  txt, perl = TRUE))
