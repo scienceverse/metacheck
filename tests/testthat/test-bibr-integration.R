@@ -165,8 +165,9 @@ test_that("ref_miscitation finds DOIs enriched in bib_match via ref_table()", {
 })
 
 
-test_that("extract_p_values honours multi-row table header_rows from bibr 12.6+/13.0", {
+test_that("extract_p_values honours multi-row table header_rows from bibr 12.6", {
   p <- test_paper(c("Main text without p values.", "Table 1. Multi-row header results."))
+  p$info$schema_version <- "12.6"
   p$table <- data.frame(
     table_id = 1L, label = "1", section_id = 1L, text_id = 2L,
     html = NA_character_, caption = "Table 1. Multi-row header results.",
@@ -268,8 +269,9 @@ test_that("extraction_quality summarises bibr extraction abstention and warning 
 })
 
 
-test_that(".table_tests honours multi-row header_rows from bibr 12.6+/13.0", {
+test_that(".table_tests honours multi-row header_rows from bibr 12.6", {
   p <- test_paper(c("Results in Table 1.", "Table 1. Regression summary."))
+  p$info$schema_version <- "12.6"
   p$table <- data.frame(
     table_id = 1L, label = "1", section_id = 1L, text_id = 2L,
     html = NA_character_, caption = "Table 1. Regression summary.",

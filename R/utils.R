@@ -550,6 +550,14 @@ path_sanitize <- function(path, replacement = "_",
   sprintf("; install it from GitHub with remotes::install_github(\"%s\")", x)
 }
 
+# A long text in small letters. tolower() takes a time that grows with the
+# square of the length of one text (R 4.6, on Linux and on Windows: 8 MB 17 to
+# 41 seconds, 33 MB 452 seconds on Linux), and the code of a whole deposit
+# joined into one text can be tens of MB (42 MB in psyarxiv 6ea4e_v1, for which
+# tolower() took 206 seconds); stringi takes a time in proportion to the length
+# (0.3 seconds there). For short texts and for vectors of lines tolower() is fine.
+.tolower_long <- function(x) stringi::stri_trans_tolower(x)
+
 # A text made safe to paste into a regular expression: a backslash is put
 # before every character that has a meaning there, so the text matches only
 # itself. Folder paths, package names and DOIs routinely hold "." and "(".

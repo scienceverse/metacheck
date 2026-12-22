@@ -112,7 +112,9 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
   ## keeps apart replications with the same title, such as two
   ## reproductions of one original, or a replication titled like its original
   cited <- split(doi_key(bib$doi), bib$paper_id)
-  ref_words <- split(words(refs$text), refs$paper_id)
+  # (a reference without text by its details in the reference list: a
+  # replication cited there without a DOI was suggested as not cited)
+  ref_words <- split(words(.ref_shown(refs$text, refs, paper)), refs$paper_id)
   rep_title <- words(table$replication_title)
   rep_author <- paste0(" ", first_author(table$replication_ref), " ")
   by_title <- nchar(rep_title) >= 22 & nchar(rep_author) >= 4  # title of 20+ characters
@@ -247,6 +249,7 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
 
     ## report_table ----
     report_table <- table[, c("text", "replication_ref")]
+    report_table$text <- .ref_shown(table$text, table, paper)
     # the individual report's URL (after "available at") becomes a link
     ref_html <- table$replication_ref
     at <- regexpr(report_at, ref_html, ignore.case = TRUE)
