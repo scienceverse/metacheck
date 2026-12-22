@@ -1,0 +1,696 @@
+{
+  "paper_id": "reader_contract",
+  "schema_version": "13.0",
+  "source": {
+    "file_name": "reader_contract.pdf",
+    "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "input_format": "pdf"
+  },
+  "metadata": {
+    "title": "Sorting Buttons by Lamplight: An Invented Study",
+    "title_formatted": null,
+    "abstract": "Sixty invented people sorted buttons, half by daylight and half by lamplight.",
+    "abstract_formatted": null,
+    "keywords": [],
+    "doi": "10.1234/jir.2026.001",
+    "pmid": null,
+    "pmcid": null,
+    "arxiv": null,
+    "language": null,
+    "paper_type": null,
+    "article_type": null,
+    "oecd_l1": null,
+    "oecd_l2": null,
+    "journal": null,
+    "volume": null,
+    "issue": null,
+    "first_page": null,
+    "last_page": null,
+    "issn": null,
+    "publisher": null,
+    "published": null,
+    "published_date": null,
+    "license": null,
+    "license_url": null,
+    "license_spdx": null,
+    "funding_statement": null,
+    "coi_statement": null,
+    "ethics_statement": null,
+    "data_availability": null
+  },
+  "author": [
+    {
+      "author_id": 1,
+      "given": "Ada",
+      "family": "Vole",
+      "suffix": null,
+      "literal": null,
+      "email": null,
+      "corresponding": false,
+      "orcid": null,
+      "role": [],
+      "credit_roles": []
+    }
+  ],
+  "affiliation": [],
+  "funding": [],
+  "section": [
+    {
+      "section_id": 1,
+      "header": "Sorting Buttons by Lamplight: An Invented Study",
+      "level": 1,
+      "parent_section_id": null,
+      "section_type": "title"
+    },
+    {
+      "section_id": 2,
+      "header": "Abstract",
+      "level": 1,
+      "parent_section_id": null,
+      "section_type": "abstract"
+    },
+    {
+      "section_id": 3,
+      "header": "Introduction",
+      "level": 1,
+      "parent_section_id": null,
+      "section_type": "intro"
+    },
+    {
+      "section_id": 4,
+      "header": "Results",
+      "level": 1,
+      "parent_section_id": null,
+      "section_type": "results"
+    },
+    {
+      "section_id": 5,
+      "header": "References",
+      "level": 1,
+      "parent_section_id": null,
+      "section_type": "references"
+    }
+  ],
+  "text": [
+    {
+      "text_id": 1,
+      "paragraph_id": 1,
+      "section_id": 2,
+      "page_number": 1,
+      "kind": "abstract",
+      "text": "Sixty invented people sorted buttons, half by daylight and half by lamplight.",
+      "formatted": null
+    },
+    {
+      "text_id": 2,
+      "paragraph_id": 2,
+      "section_id": 3,
+      "page_number": 1,
+      "kind": "body",
+      "text": "Poor light slows sorting by hand (Otterly, 2019).",
+      "formatted": null
+    },
+    {
+      "text_id": 3,
+      "paragraph_id": 2,
+      "section_id": 3,
+      "page_number": 1,
+      "kind": "body",
+      "text": "Practice makes up for some of it (Badgerov & Marmotte, 2021).",
+      "formatted": null
+    },
+    {
+      "text_id": 4,
+      "paragraph_id": 3,
+      "section_id": 4,
+      "page_number": 1,
+      "kind": "body",
+      "text": "Sorting took longer by lamplight, t(58) = 2.41, p = .019 (Figure 1).",
+      "formatted": null
+    },
+    {
+      "text_id": 5,
+      "paragraph_id": 3,
+      "section_id": 4,
+      "page_number": 1,
+      "kind": "body",
+      "text": "Table 1 compares the buttons, Table 2 gives the regression and Table 3 lists the errors in each block.",
+      "formatted": null
+    },
+    {
+      "text_id": 6,
+      "paragraph_id": 4,
+      "section_id": 5,
+      "page_number": 3,
+      "kind": "reference",
+      "text": "Otterly, C. (2019). Sorting buttons by hand. Journal of Invented Results, 4(2), 11-19. https://doi.org/10.1234/jir.2019.011",
+      "formatted": null
+    },
+    {
+      "text_id": 7,
+      "paragraph_id": 5,
+      "section_id": 5,
+      "page_number": 3,
+      "kind": "reference",
+      "text": "Badgerov, D., & Marmotte, E. (2021). Practice and the quick sorter. Journal of Invented Results, 6(1), 40-52. https://doi.org/10.1234/jir.2021.040",
+      "formatted": null
+    },
+    {
+      "text_id": 8,
+      "paragraph_id": 6,
+      "section_id": 5,
+      "page_number": 3,
+      "kind": "reference",
+      "text": "Marmotte, E. (1998). A drawer of buttons. Invented Press.",
+      "formatted": null
+    },
+    {
+      "text_id": 9,
+      "paragraph_id": 7,
+      "section_id": null,
+      "page_number": 2,
+      "kind": "caption",
+      "text": "Figure 1. Sorting time by light.",
+      "formatted": null
+    },
+    {
+      "text_id": 10,
+      "paragraph_id": 8,
+      "section_id": null,
+      "page_number": 1,
+      "kind": "caption",
+      "text": "Table 1. Sorting time in seconds by light.",
+      "formatted": null
+    },
+    {
+      "text_id": 11,
+      "paragraph_id": 9,
+      "section_id": null,
+      "page_number": 2,
+      "kind": "caption",
+      "text": "Table 2. Regression of sorting time.",
+      "formatted": null
+    },
+    {
+      "text_id": 12,
+      "paragraph_id": 10,
+      "section_id": null,
+      "page_number": 2,
+      "kind": "caption",
+      "text": "Table 3. Difference in errors by block.",
+      "formatted": null
+    }
+  ],
+  "bib": [
+    {
+      "bib_id": 1,
+      "text_id": 6,
+      "bib_type": "journal_article",
+      "doi": "10.1234/jir.2019.011",
+      "title": "Sorting buttons by hand",
+      "authors": "Otterly, C.",
+      "editors": null,
+      "publisher": null,
+      "year": 2019,
+      "year_suffix": null,
+      "date": null,
+      "published_date": "2019",
+      "container": "Journal of Invented Results",
+      "volume": "4",
+      "issue": "2",
+      "first_page": "11",
+      "last_page": "19",
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null
+    },
+    {
+      "bib_id": 2,
+      "text_id": null,
+      "bib_type": "journal_article",
+      "doi": "10.1234/jir.2021.040",
+      "title": null,
+      "authors": "Badgerov, D., & Marmotte, E.",
+      "editors": null,
+      "publisher": null,
+      "year": 2021,
+      "year_suffix": null,
+      "date": null,
+      "published_date": "2021",
+      "container": "Journal of Invented Results",
+      "volume": "6",
+      "issue": "1",
+      "first_page": "40",
+      "last_page": "52",
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null
+    },
+    {
+      "bib_id": 3,
+      "text_id": null,
+      "bib_type": "book",
+      "doi": null,
+      "title": null,
+      "authors": "Marmotte, E.",
+      "editors": null,
+      "publisher": "Invented Press",
+      "year": 1998,
+      "year_suffix": null,
+      "date": null,
+      "published_date": "1998",
+      "container": null,
+      "volume": null,
+      "issue": null,
+      "first_page": null,
+      "last_page": null,
+      "edition": null,
+      "version": null,
+      "url": null,
+      "is_in_press": false,
+      "arxiv": null,
+      "pmid": null,
+      "series": null,
+      "access_date": null,
+      "note": null
+    }
+  ],
+  "bib_author": [
+    {
+      "bib_author_id": 1,
+      "bib_id": 1,
+      "position": 1,
+      "given": "C.",
+      "family": "Otterly",
+      "suffix": null,
+      "literal": null
+    },
+    {
+      "bib_author_id": 2,
+      "bib_id": 2,
+      "position": 1,
+      "given": "D.",
+      "family": "Badgerov",
+      "suffix": null,
+      "literal": null
+    },
+    {
+      "bib_author_id": 3,
+      "bib_id": 2,
+      "position": 2,
+      "given": "E.",
+      "family": "Marmotte",
+      "suffix": null,
+      "literal": null
+    },
+    {
+      "bib_author_id": 4,
+      "bib_id": 3,
+      "position": 1,
+      "given": "E.",
+      "family": "Marmotte",
+      "suffix": null,
+      "literal": null
+    }
+  ],
+  "xref": [
+    {
+      "xref_id": 1,
+      "target_id": 1,
+      "xref_type": "figure",
+      "contents": "Figure 1",
+      "text_id": 4,
+      "start": 58,
+      "end": 66
+    },
+    {
+      "xref_id": 2,
+      "target_id": 1,
+      "xref_type": "table",
+      "contents": "Table 1",
+      "text_id": 5,
+      "start": 0,
+      "end": 7
+    },
+    {
+      "xref_id": 3,
+      "target_id": 2,
+      "xref_type": "table",
+      "contents": "Table 2",
+      "text_id": 5,
+      "start": 30,
+      "end": 37
+    },
+    {
+      "xref_id": 4,
+      "target_id": 3,
+      "xref_type": "table",
+      "contents": "Table 3",
+      "text_id": 5,
+      "start": 63,
+      "end": 70
+    },
+    {
+      "xref_id": 5,
+      "target_id": 1,
+      "xref_type": "bib",
+      "contents": "(Otterly, 2019)",
+      "text_id": 2,
+      "start": 33,
+      "end": 48
+    },
+    {
+      "xref_id": 6,
+      "target_id": 2,
+      "xref_type": "bib",
+      "contents": "(Badgerov & Marmotte, 2021)",
+      "text_id": 3,
+      "start": 33,
+      "end": 60
+    }
+  ],
+  "url": [
+    {
+      "url_id": 1,
+      "href": "https://doi.org/10.1234/jir.2019.011",
+      "link_text": null,
+      "text_id": 6,
+      "table_id": null,
+      "start": 87,
+      "end": 123,
+      "where": "references"
+    },
+    {
+      "url_id": 2,
+      "href": "https://doi.org/10.1234/jir.2021.040",
+      "link_text": null,
+      "text_id": 7,
+      "table_id": null,
+      "start": 110,
+      "end": 146,
+      "where": "references"
+    }
+  ],
+  "figure": [
+    {
+      "figure_id": 1,
+      "label": "1",
+      "section_id": 4,
+      "text_id": 9,
+      "image": null,
+      "caption": "Figure 1. Sorting time by light.",
+      "page_number": 2
+    }
+  ],
+  "table": [
+    {
+      "table_id": 1,
+      "label": "1",
+      "section_id": 4,
+      "text_id": 10,
+      "html": "<table><thead><tr><th rowspan=\"2\">Buttons</th><th colspan=\"2\">Daylight</th><th colspan=\"2\">Lamplight</th><th colspan=\"2\">Comparison</th></tr><tr><th>M</th><th>SD</th><th>M</th><th>SD</th><th>t</th><th>p</th></tr></thead><tbody><tr><td>Red</td><td>12.40</td><td>2.10</td><td>15.80</td><td>2.60</td><td>5.57</td><td>&lt;.001</td></tr><tr><td>Blue</td><td>13.00</td><td>2.40</td><td>14.40</td><td>2.53</td><td>2.20</td><td>.032</td></tr><tr><td>Clear</td><td>16.10</td><td>3.00</td><td>16.40</td><td>3.10</td><td>0.38</td><td>.705</td></tr></tbody></table>",
+      "contents": [
+        [
+          "Buttons",
+          "Daylight / M",
+          "Daylight / SD",
+          "Lamplight / M",
+          "Lamplight / SD",
+          "Comparison / t",
+          "Comparison / p"
+        ],
+        [
+          "Red",
+          "12.40",
+          "2.10",
+          "15.80",
+          "2.60",
+          "5.57",
+          "<.001"
+        ],
+        [
+          "Blue",
+          "13.00",
+          "2.40",
+          "14.40",
+          "2.53",
+          "2.20",
+          ".032"
+        ],
+        [
+          "Clear",
+          "16.10",
+          "3.00",
+          "16.40",
+          "3.10",
+          "0.38",
+          ".705"
+        ]
+      ],
+      "caption": "Table 1. Sorting time in seconds by light.",
+      "page_number": 1,
+      "header_rows": 2
+    },
+    {
+      "table_id": 2,
+      "label": "2",
+      "section_id": 4,
+      "text_id": 11,
+      "html": "<table><thead><tr><th>Predictor</th><th>b</th><th>SE</th><th>p</th></tr></thead><tbody><tr><td>Age</td><td>0.19</td><td>0.07</td><td>.009</td></tr><tr><td>Practice</td><td>-0.41</td><td>0.11</td><td>&lt;.001</td></tr></tbody></table>",
+      "contents": [
+        [
+          "Predictor",
+          "b",
+          "SE",
+          "p"
+        ],
+        [
+          "Age",
+          "0.19",
+          "0.07",
+          ".009"
+        ],
+        [
+          "Practice",
+          "-0.41",
+          "0.11",
+          "<.001"
+        ]
+      ],
+      "caption": "Table 2. Regression of sorting time.",
+      "page_number": 2,
+      "header_rows": 1
+    },
+    {
+      "table_id": 3,
+      "label": "3",
+      "section_id": 4,
+      "text_id": 12,
+      "html": "<table><thead><tr><th>Block</th><th>Difference</th><th>t</th><th>p</th></tr></thead><tbody><tr><td>1</td><td>1.9</td><td>2.37</td><td>.021</td></tr><tr><td>2</td><td>1.6</td><td>2.02</td><td>.048</td></tr><tr><td>3</td><td>1.1</td><td>1.50</td><td>.139</td></tr><tr><td>4</td><td>0.8</td><td>1.14</td><td>.259</td></tr></tbody></table>",
+      "contents": [
+        [
+          "Block",
+          "Difference",
+          "t",
+          "p"
+        ],
+        [
+          "1",
+          "1.9",
+          "2.37",
+          ".021"
+        ],
+        [
+          "2",
+          "1.6",
+          "2.02",
+          ".048"
+        ],
+        [
+          "3",
+          "1.1",
+          "1.50",
+          ".139"
+        ],
+        [
+          "4",
+          "0.8",
+          "1.14",
+          ".259"
+        ]
+      ],
+      "caption": "Table 3. Difference in errors by block.",
+      "page_number": 2,
+      "header_rows": 1
+    }
+  ],
+  "footnote": [],
+  "equation": [],
+  "stat": [
+    {
+      "stat_id": 1,
+      "text_id": 4,
+      "start": 34,
+      "end": 46,
+      "grp_id": 1,
+      "verbatim": "t(58) = 2.41",
+      "lhs": "t",
+      "df": "58",
+      "comp": "=",
+      "rhs": "2.41"
+    },
+    {
+      "stat_id": 2,
+      "text_id": 4,
+      "start": 48,
+      "end": 56,
+      "grp_id": 1,
+      "verbatim": "p = .019",
+      "lhs": "p",
+      "df": null,
+      "comp": "=",
+      "rhs": ".019"
+    }
+  ],
+  "supplement": [],
+  "subject": [],
+  "contributor": [],
+  "review": [],
+  "review_text": [],
+  "metadata_match": [],
+  "affiliation_match": [],
+  "funding_match": [],
+  "bib_match": [],
+  "extraction": {
+    "producer": {
+      "name": "bibr",
+      "version": "0.0.0-test",
+      "build_sha": null
+    },
+    "converter": null,
+    "completed_at": "2026-07-24T10:00:00Z",
+    "ocr": null,
+    "llm": null,
+    "settings": {
+      "ref_seg": "geom",
+      "ref_parse": "ner",
+      "crossref_enrich": false,
+      "consolidate": "off"
+    },
+    "diagnostics": {
+      "text_quality": null,
+      "references_complete": true,
+      "ref_seg_fallback_used": false,
+      "section_classification": [
+        {
+          "section_id": 1,
+          "score": 1.0,
+          "source": "title"
+        },
+        {
+          "section_id": 2,
+          "score": 1.0,
+          "source": "exact_alias"
+        },
+        {
+          "section_id": 3,
+          "score": 1.0,
+          "source": "exact_alias"
+        },
+        {
+          "section_id": 4,
+          "score": 1.0,
+          "source": "exact_alias"
+        },
+        {
+          "section_id": 5,
+          "score": 1.0,
+          "source": "exact_alias"
+        }
+      ],
+      "xref_tier": [
+        {
+          "xref_id": 1,
+          "tier": "label"
+        },
+        {
+          "xref_id": 2,
+          "tier": "label"
+        },
+        {
+          "xref_id": 3,
+          "tier": "label"
+        },
+        {
+          "xref_id": 4,
+          "tier": "label"
+        },
+        {
+          "xref_id": 5,
+          "tier": "author_year"
+        },
+        {
+          "xref_id": 6,
+          "tier": "author_year"
+        }
+      ]
+    },
+    "warnings": [],
+    "float_parts": [
+      {
+        "object_type": "figure",
+        "object_id": 1,
+        "part_index": 1,
+        "page_number": 2,
+        "bbox": null
+      },
+      {
+        "object_type": "table",
+        "object_id": 1,
+        "part_index": 1,
+        "page_number": 1,
+        "bbox": null
+      },
+      {
+        "object_type": "table",
+        "object_id": 2,
+        "part_index": 1,
+        "page_number": 2,
+        "bbox": null
+      },
+      {
+        "object_type": "table",
+        "object_id": 3,
+        "part_index": 1,
+        "page_number": 2,
+        "bbox": null
+      },
+      {
+        "object_type": "table",
+        "object_id": 3,
+        "part_index": 2,
+        "page_number": 3,
+        "bbox": null
+      }
+    ],
+    "validation": {
+      "errors": 0,
+      "warnings": 0,
+      "blocking": 0,
+      "promotable": true,
+      "issues": []
+    }
+  }
+}

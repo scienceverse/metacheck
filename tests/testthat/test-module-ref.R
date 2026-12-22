@@ -1476,6 +1476,36 @@ test_that("a reference without text is checked by its DOI", {
   expect_match(report(mo), details, fixed = TRUE)
 })
 
+test_that("every reference of bibr's example export is read, and no citation of one is missing", {
+  # An invented paper written by bibr, and the values to read from it: copies of
+  # valid/reader_contract.json and expected/reader_contract.json in bibr's
+  # tests/fixtures/schema_conformance (scienceverse/bibr#363).
+  # References 2 and 3 are not linked to the text; 1 and 2 are cited
+  p <- read(test_path("fixtures", "bibr12", "reader_contract.json"))
+  expected <- jsonlite::read_json(
+    test_path("fixtures", "bibr12", "reader_contract_expected.json"), simplifyVector = TRUE)
+
+  refs <- ref_table(p)
+  expect_equal(refs$bib_id, expected$references$bib_id)
+  expect_equal(refs$doi, expected$references$doi)
+  expect_equal(!is.na(refs$text), expected$references$has_text_row)
+  # the DOI of reference 2 is checked
+  expect_match(module_run(p, "ref_retraction")$report,
+               "We checked 2 of 3 references; 1 had no DOI.", fixed = TRUE)
+
+  mo <- module_run(p, "ref_consistency")
+  expect_equal(mo$summary_table$n_missing, expected$citations_without_reference)
+  expect_equal(mo$table$bib_id, setdiff(expected$references$bib_id, expected$cited_bib_ids))
+  # the report shows what the reference list has of the one that is not cited
+  expect_match(paste(mo$report, collapse = "\n"), "Marmotte, E. (1998).", fixed = TRUE)
+
+  # ref_accuracy prints the details it has, and no "NA" for the others
+  mock_no_search()
+  local_mocked_bindings(doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = NA))
+  mo <- module_run(p, "ref_accuracy")
+  expect_match(paste(unlist(mo$report), collapse = "\n"), "<td>Marmotte, E. (1998).</td>", fixed = TRUE)
+})
+
 test_that(".ref_shown gives what the bib table has of a reference without text", {
   p <- test_paper("x")
   p$bib <- data.frame(
