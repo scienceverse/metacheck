@@ -1463,6 +1463,17 @@ test_that("a reference without text is checked by its DOI", {
   expect_equal(mo$table$bib_id, 2)
   expect_match(report(mo), "Eagly, Alice H; Wood, Wendy (1999). The Origins of Sex Differences", fixed = TRUE)
 
+  # a replication that is in the reference list without text and without a DOI
+  # is cited: it is found by its title and first author in the list
+  cited <- q$bib[1, ]
+  cited$bib_id <- 6
+  cited$text_id <- NA
+  cited$doi <- NA
+  cited$title <- mo$table$replication_title
+  cited$authors <- "Zhang, Lingshan; Lee, Anthony J"
+  q$bib <- rbind(q$bib, cited)
+  expect_equal(nrow(module_run(q, "ref_replication")$table), 0)
+
   mo <- module_run(p, "ref_summary")
   expect_equal(mo$table$bib_id, 1:5)
   expect_match(report(mo), details, fixed = TRUE)
