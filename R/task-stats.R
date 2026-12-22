@@ -1968,6 +1968,8 @@
   "^((sub|subj|subject|s|p|pp|ppt|participant|id|vp)[-_ ]?[0-9a-f]+|[0-9]+|",
   "(raw|processed|preprocessed|clean|cleaned|derivatives?|source)?[-_ ]?(data|files?|results?|output|outputs|csv|beh|",
   "behaviou?r(al)?|logs?|analys[ie]s|trials?)([-_ ]?(raw|processed|clean|files?))?|",
+  # (a stage of the data alone, as a folder raw/ beside the processed data)
+  "raw|processed|preprocessed|clean|cleaned|derivatives?|source|",
   # (an unpacked archive, a repository's own folder, a kind of recording, a stage of the study)
   ".*[.]contents|[.]archive_members|osf[.]io_.*|doi[.]org_.*|eeg|meg|fmri|mri|pilot|main|full[-_ ]?dataset|raw[-_ ]?session[-_ ]?data)$")
 
