@@ -9,7 +9,7 @@ extract_p_values(paper)
 \arguments{
 \item{paper}{a paper object or paperlist object
 
-A p-value in a figure caption, a table caption or a table note is read like one in the body; the column \code{place} says where each stands ("body", "figure_caption", "table_note", "table_cell"), so a check can treat them apart. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).}
+A p-value in a figure caption, a table caption or a table note is read like one in the body; the column \code{place} says where each stands ("body", "figure_caption", "table_note", "footnote", "table_cell"), so a check can treat them apart. The notes below a table are often read as footnotes. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).}
 }
 \value{
 a table with one row per p-value: the matched text (\code{text}), its location, where it stands (\code{place}), the comparison (\code{p_comp}), the value (\code{p_value}) and the name after the p (\code{p_name}, NA for a plain p)

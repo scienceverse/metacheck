@@ -653,11 +653,12 @@
     # "* and ** indicate p < .05 and p < .01", "red dotted line: corrected p < .05"
     "|(?:", symbol, "\\s*)+(?:(?:and|or|,)\\s*(?:", symbol, "\\s*)+)*(?:indicat|denot|represent|mark|correspond)\\w*",
     "|\\b(?:", vis, ")\\s*:")
-  # forms of a legend read only in a table note or a figure caption (#736):
+  # forms of a legend read only in a note or a figure caption (#736):
   # "means differ at p < .05", "significant at p < .05", "(p < .05) for all",
   # "means with different subscripts differ". In the body the same words
   # report a result against the level ("the groups differed at p < .05").
-  in_note <- (p$place %||% rep("body", nrow(p))) %in% c("table_note", "figure_caption")
+  in_note <- (p$place %||% rep("body", nrow(p))) %in%
+    c("table_note", "figure_caption", "footnote")
   note_before <- paste0("\\b(?:differ(?:s|ed)?|different|significan(?:t|ce|tly))\\s+(?:significantly\\s+)?",
                         "(?:at|from\\s+(?:zero|0|chance|each\\s+other)\\s+at)\\s*(?:the\\s+)?",
                         "(?:\\(?\\s*(?:two|one)-tailed\\s*\\)?\\s*)?(?:level\\s+of\\s+)?$")

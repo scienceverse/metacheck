@@ -525,3 +525,27 @@ test_that("extract_p_values: where each p-value stands, and the p-values in the 
   expect_equal(unique(extract_p_values(c("p = .03", "and p < .05"))$place), "body")
   expect_equal(unique(extract_p_values(test_paper(c("p = .03", "p < .05")))$place), "body")
 })
+
+test_that("extract_p_values: a note stored as a footnote, and a table without a caption", {
+  # the notes below a table are often read as footnotes
+  p <- test_paper(c("Groups differed at p < .05.", "Differences are significant at p < .05 for all.", "A caption, p < .01."))
+  p$text$section_id <- c(1L, NA, NA)
+  p$footnote <- dplyr::tibble(footnote_id = 1L, label = NA_character_, text_id = 2L)
+  p$table <- dplyr::tibble(table_id = 1L, text_id = 3L, section_id = 1L)
+  x <- extract_p_values(p)
+  expect_equal(x$place[order(x$text_id)], c("body", "footnote", "table_note"))
+  # and are read as one: this is a legend, not a result
+  x$expanded <- p$text$text[match(x$text_id, p$text$text_id)]
+  expect_equal(.p_not_test(x[order(x$text_id), ]), c(NA_character_, "legend", NA_character_))
+
+  # a table for which no caption was found has no line of its own; its
+  # section_id is the section it is printed in, whose p-values stay in the body
+  p$table <- dplyr::tibble(table_id = 1L, text_id = NA_integer_, section_id = 1L)
+  p$section <- dplyr::tibble(section_id = 1L, header = "Results", section_type = "results")
+  x <- extract_p_values(p)
+  expect_equal(x$place[x$text_id == 1], "body")
+  # an older file, in which the table is a section
+  p$section$section_type <- "table"
+  x <- extract_p_values(p)
+  expect_equal(x$place[x$text_id == 1], "table_note")
+})
