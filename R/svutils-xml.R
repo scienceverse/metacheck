@@ -181,6 +181,11 @@
 #' back next to p-values and, for "<", after F and t. In other fonts a minus is
 #' read as "\u00C0", and the eta of a partial or generalized eta squared as "h".
 #'
+#' In other articles, mostly of Elsevier's journals, "=" is read as the fraction
+#' one quarter ("p \u00BC .81"). It is put back in the whole file when it stands
+#' between a statistic and a number somewhere in it; a real quarter was only
+#' found in files without this. "6 \u00BC" stays, as that is how "\u2260" is read.
+#'
 #' @param text the raw text of a TEI file, as one string
 #'
 #' @returns the text with the signs
@@ -205,6 +210,11 @@
       # A star's number is that of an Arabic letter, so Grobid writes marks of
       # right-to-left text around it. They hid the star of a note ("* p < .05").
       fix("[\u202A-\u202C]", "", x = _)
+  }
+
+  # "=" read as one quarter. This comes first: the rules below look for a "=".
+  if (has("(?:\\b(?:[pPtTFrRnNdMbBzZ]|S[DE]|df)|[\u03B1-\u03C9]|\\))\\s*\u00BC\\s*[\u00C0\u2212-]?\\s*[.:]?\\d")) {
+    text <- fix("(?<!6)(?<!6\\s)\u00BC", "=", x = text)
   }
 
   # The later articles. If a file has "p , .05", a comma after a space or at the

@@ -166,6 +166,25 @@ test_that(".xml_read_grobid puts back the signs of some later APA articles (U281
   expect_equal(read_p("\u00c0 18 mois"), "\u00c0 18 mois")
 })
 
+test_that(".xml_read_grobid puts back a \"=\" that is read as one quarter", {
+  expect_equal(
+    read_p("F(1,13) \u00bc 0.06, p \u00bc .811; t(8) \u00bc \u00c04.15, b\u00bc0.2 (1 \u00bc never, SMG \u00bc gyrus)"),
+    "F(1,13) = 0.06, p = .811; t(8) = \u22124.15, b=0.2 (1 = never, SMG = gyrus)"
+  )
+  # the rules for eta squared see the "="
+  expect_equal(read_p("p \u00bc .02, h p 2 \u00bc .16"), "p = .02, \u03b7p\u00b2 = .16")
+  # "6 \u00bc" is an unequal sign
+  expect_equal(read_p("p \u00bc .02, where a 6 \u00bc b"), "p = .02, where a 6 \u00bc b")
+  # a real quarter
+  quarter <- "within \u00bc of the diameter, \u00bc TR, p = .03"
+  expect_equal(read_p(quarter), quarter)
+  # not in a publisher's XML
+  expect_equal(read_p("p \u00bc .05", pdf_repairs = FALSE), "p \u00bc .05")
+
+  p <- extract_p_values(read_p("t(20) \u00bc 2.5, p \u00bc .02"))
+  expect_equal(p$p_value, .02)
+})
+
 test_that("the starred note of an APA article is no result of a test (U281)", {
   note <- read_p("\u202b\u0621\u202c p \u03fd .05, \u202b\u0621\u0621\u202c p \u03fd .01.")
   p <- extract_p_values(note)
