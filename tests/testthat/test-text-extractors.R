@@ -291,6 +291,15 @@ test_that("extract_eq reads the Unicode minus, and 'and z' is z (U205, U218)", {
   expect_equal(eq$rhs, c("-2.15", "-.32", "-0.12", "3.1"))
 })
 
+test_that("extract_eq reads a leading en dash as a minus", {
+  # the Journal of Cognition prints its negative numbers so, and bibr keeps the sign
+  eq <- extract_eq("They differed, t(92) = \u20135.33, p < .001, d = \u2013 0.40, r(614) = \u2013.07.")
+  expect_equal(eq$lhs, c("t", "p", "d", "r"))
+  expect_equal(eq$rhs, c("-5.33", ".001", "-0.40", "-.07"))
+  # the en dash of a range is none
+  expect_equal(extract_eq("with k = 4\u20136 trials")$rhs, "4")
+})
+
 test_that("extract_eq", {
   expect_true(is.function(metacheck::extract_eq))
   expect_no_error(helplist <- help(extract_eq, metacheck))

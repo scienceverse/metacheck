@@ -543,8 +543,9 @@ extract_eq <- function(paper) {
     "[", op , "]{1,3}\\s*", # 1-3 operators
     # valid numbers or anything in [] or NS; a number may have the Unicode
     # minus, a leading one with a space after it ("r = \u2212 0.12"): those
-    # statistics were lost (U205)
-    "((?:\u2212\\s?)?[0-9\\.,+\u2212-]*[0-9]|\\[[^\\]]+\\]|n\\.?\\s*s\\.?)",
+    # statistics were lost (U205). A leading en dash is a minus too: the Journal
+    # of Cognition prints "t(92) = \u20135.33", and bibr keeps the sign
+    "((?:[\u2212\u2013]\\s?)?[0-9\\.,+\u2212-]*[0-9]|\\[[^\\]]+\\]|n\\.?\\s*s\\.?)",
     # 10 to a power with nothing before it, "p < 10 -15", was "10": kept
     # below only for a p-value, as elsewhere "10 -15" can be a range (#642)
     "((?<=(?<![\\d.])10)\\s*\\^?\\s*", eq_minus, "\\s*", eq_digits, ")?",
@@ -597,9 +598,10 @@ extract_eq <- function(paper) {
   s <- strsplit(eq$text, paste0("\\s*[", op, "]{1,2}\\s*"))
   eq$lhs <- sapply(s, \(x) x[[1]]) |> trimws()
 
-  # the Unicode minus as "-" ("\u2212 0.12" gives "-0.12"; U205)
+  # the Unicode minus, and a leading en dash, as "-" ("\u2212 0.12" gives "-0.12"; U205)
   eq$rhs <- sapply(s, \(x) x[[2]]) |> trimws() |>
-    gsub("\u2212\\s?", "-", x = _)
+    gsub("\u2212\\s?", "-", x = _) |>
+    sub("^\u2013\\s?", "-", x = _)
   # "10 -15" is 10 to a power only for a p-value; for another statistic the
   # value stays "10", as before (#642)
   is_p <- grepl(paste0("^[pP](?:s|-?values?|['\u2019]s)?(?:[\\s_-]?", .p_subscripts, ")?$"),
