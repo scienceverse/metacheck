@@ -1103,6 +1103,14 @@ test_that("the spellings of a statistic that had no family have the one of the o
   cells <- .table_typed_cells(list(c("Variable", "B", "Std. Error", "Sig.", "R Square", "Exact Sig. (2-sided)"),
                                    c("age", "0.42", "0.11", ".003", ".21", ".04")), "Table 1")[[1]]
   expect_equal(vapply(cells, function(x) x$family, ""), c("b", "se", "p", "rsq", "p"))
+  # a title "P-value" gives the type of the columns below it that have none
+  expect_equal(.table_header_family(c("P-value / Linear", "p / Block 1 / Age", "Sig. / 1", "P values / T", "P-value / F",
+                                      "Mean / Linear", "P-value of the slope / Age", "Group p / Age", "P-value", "Linear", "", NA)),
+               c("p", "p", "p", "t", "F", NA, NA, NA, "p", NA, NA, NA))
+  cells <- .table_typed_cells(list(c("Item", "Height / 1", "P-value / Cut", "P-value / Linear"),
+                                   c("Dry matter", "249.3", "0.017", "<0.001")), "Table 3")[[1]]
+  expect_equal(vapply(cells, function(x) x$family, ""), c("p", "p"))
+  expect_equal(vapply(cells, function(x) x$value, 0), c(0.017, 0.001))
 
   eq <- function(lhs, rhs, comp = rep("=", length(lhs)), df = NA)
     data.frame(text_id = 1, grp_id = 1, lhs = lhs, df = df, comp = comp, rhs = rhs, paper_id = "p")
