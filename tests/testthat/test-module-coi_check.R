@@ -47,6 +47,30 @@ test_that("coi_check takes the statement under a conflict-of-interest heading (#
   expect_equal(mo$traffic_light, "red")
 })
 
+test_that("coi_check: nothing to disclose, under a heading of only 'Disclosure'", {
+  # the statement of Neurology and its sister journals names no interest, so
+  # the looser search showed other sentences with "disclosure" as the statement
+  llm_use(FALSE)
+  coi_paper <- function(header, paragraph) {
+    p <- test_paper(c("We offer a framework for diagnostic disclosure in competing health systems.", paragraph))
+    p$text$section_id <- 1:2
+    p$text$paragraph_id <- 1:2
+    p$section <- dplyr::tibble(section_id = 1:2, header = c("Discussion", header),
+                               parent_section_id = NA_integer_,
+                               section_type = "unknown", classification_score = 0)
+    p
+  }
+  for (s in c("The authors report no relevant disclosures.", "The authors have no disclosures.",
+              "The authors have nothing to disclose.", "None.")) {
+    mo <- suppressMessages(module_run(coi_paper("Disclosure", s), "coi_check"))
+    expect_equal(mo$traffic_light, "green", info = s)
+    expect_equal(mo$table$text, paste("Disclosure", s), info = s)
+  }
+  # another statement under that heading still does not count
+  mo <- suppressMessages(module_run(coi_paper("Disclosure", "Nonetheless, our study brings together authors from several countries."), "coi_check"))
+  expect_equal(mo$traffic_light, "red")
+})
+
 test_that("coi_check's report shows at most 5 sentences and 1,000 characters (#695, point 19)", {
   # the reading can let the paragraph under the heading run on into an
   # appendix's tables; the table keeps the whole statement

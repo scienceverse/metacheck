@@ -57,10 +57,14 @@
     head <- trimws(sec$header[i] %||% "")
     # a heading of only "Disclosure(s)" holds other statements too ("Statement
     # of Inclusion", "Benefit Sharing" in Ecology and Evolution): it counts only
-    # when its paragraph is about interests
+    # when its paragraph is about interests, or says that there is nothing to
+    # disclose ("The authors report no relevant disclosures.", in Neurology and
+    # its sister journals; "None.")
     if (grepl("^disclosures?(?:statement)?$", gsub("[^a-z]", "", tolower(head)), perl = TRUE) &&
-        !grepl("conflict|competing|interest|financial|funding|funded|honorari|consult|employ|shares|stock",
-               paste(body, collapse = " "), ignore.case = TRUE))
+        !grepl(paste0("conflict|competing|interest|financial|funding|funded|honorari|consult|employ|shares|stock|",
+                      "\\bno (?:\\w+ ){0,3}disclosures?\\b|\\b(?:nothing|none) to (?:disclose|declare|report)\\b|",
+                      "^\\W*(?:none|nil|nothing)\\b"),
+               paste(body, collapse = " "), ignore.case = TRUE, perl = TRUE))
       return(NULL)
     txt <- trimws(paste(c(if (nzchar(head)) head, body[!is.na(body)]), collapse = " "))
     data.frame(paper_id = sec$paper_id[i], text = txt)
