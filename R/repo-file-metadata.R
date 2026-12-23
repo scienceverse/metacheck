@@ -647,7 +647,13 @@
   # a LICENSE at the top of the whole folder, when nothing else is known
   if (!length(out) && any(at_top & depth == 0))
     out <- list(list(`@id` = ids[at_top & depth == 0][1]))
-  out <- unique(out)
+  # one licence that two platforms spell differently (GitHub's "MIT" and
+  # Zenodo's "mit-license", "CC-BY-4.0" and "cc-by-4.0") is written once,
+  # as it was found first: names are compared in small letters, without a
+  # last word "license" and without spaces, dashes and underscores
+  same <- function(x) if (is.character(x))
+    gsub("[ _-]", "", sub("[ _-]*licen[cs]e$", "", tolower(x))) else x
+  out <- out[!duplicated(lapply(out, same))]
   if (!length(out)) .FAIR_repo_unknown else if (length(out) == 1) out[[1]] else out
 }
 
