@@ -696,3 +696,25 @@ test_that("the reference list's heading keeps its type in a back section of anot
   expect_equal(type("References"), "references")
   expect_equal(type("Preferences"), "availability")
 })
+
+test_that("only a heading that names the reference list makes a section one", {
+  section_types <- function(headings) {
+    divs <- sprintf("<div><head>%s</head><p>The groups differed, t(20) = 2.50, p = .021.</p></div>", headings)
+    tei <- paste0('<?xml version="1.0" encoding="UTF-8"?><TEI><teiHeader/><text><body>',
+                  paste(divs, collapse = ""), "</body></text></TEI>")
+    body <- .tei_text(xml2::read_xml(tei))
+    body$section_type[match(headings, gsub("<[^>]+>", "", body$header))]
+  }
+
+  # these hold the word, and keep the type of the section before them
+  for (h in c("Leadership style preferences.", "Reference group", "Reference genome",
+              "Frames of reference", "Traffic references.", "Number of studies References")) {
+    expect_equal(section_types(c("Results", h, "Time perspective")), rep("results", 3), info = h)
+  }
+  expect_equal(section_types(c("Method", "Reference standard method")), rep("method", 2))
+
+  for (h in c("References", "7. REFERENCES", "R E FE R E N C E S", "Reference list", "Bibliography",
+              "References and Notes", "Literature cited")) {
+    expect_equal(section_types(c("Results", h)), c("results", "references"), info = h)
+  }
+})

@@ -486,20 +486,23 @@ grobid_to_bibr <- function(xml_path,
   method <- grepl("method|material", nospace_headers, ignore.case = TRUE)
   results <- grepl("result", nospace_headers, ignore.case = TRUE)
   discussion <- grepl("discuss", nospace_headers, ignore.case = TRUE)
-  references <- grepl("bibliography|reference", nospace_headers, ignore.case = TRUE)
+  # the whole heading has to name the reference list: "Leadership style
+  # preferences", "Reference group" and "Reference genome" were taken for it,
+  # so their text, and that of every section after them without a type, was
+  # left out of text_search(), stats() and the modules that use them
+  ref_header <- grepl(.ref_list_header_rx, gsub("<[^>]+>|\\s", "", ft$header),
+                      ignore.case = TRUE, perl = TRUE)
   ft$section <- rep(NA_character_, nrow(ft))
   ft$section[abstract] <- "abstract"
   ft$section[intro] <- "intro"
   ft$section[method] <- "method"
   ft$section[discussion] <- "discussion"
   ft$section[results] <- "results"
-  ft$section[references] <- "references"
+  ft$section[ref_header] <- "references"
   # the heading of the reference list keeps the type "references" when grobid
   # found no reference list and put its lines in a back section of another
   # type: under "data_availability", every cited Zenodo record counted as
   # stated in the paper's own availability statement (EdArXiv dbm8w_v1)
-  ref_header <- grepl(.ref_list_header_rx, gsub("<[^>]+>|\\s", "", ft$header),
-                      ignore.case = TRUE, perl = TRUE)
   ft$section[back & !ref_header] <- back_sections[!ref_header[back]]
 
   # beginning sections after abstract with no header labelled intro
