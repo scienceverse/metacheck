@@ -8,12 +8,14 @@ papers_load(
   name,
   repo = "scienceverse/papers",
   cache = FALSE,
-  overwrite = FALSE
+  overwrite = FALSE,
+  version = c("xml", "grobid")
 )
 }
 \arguments{
 \item{name}{name of the corpus, without the \code{.rds} extension
-(see \code{\link[=papers_available]{papers_available()}})}
+(see \code{\link[=papers_available]{papers_available()}}); without \verb{_xml} at the end, \code{version} decides
+which version is loaded}
 
 \item{repo}{GitHub repository in "owner/repo" format; a private
 repository needs a GitHub token with access to it (see \code{\link[=github_pat]{github_pat()}})}
@@ -23,6 +25,9 @@ reuse across sessions, instead of downloading it fresh each time}
 
 \item{overwrite}{whether to re-download if already cached (only relevant
 when \code{cache = TRUE})}
+
+\item{version}{\code{"xml"} (default) for the version read from the publisher's
+XML when there is one, or \code{"grobid"} for the version from the PDFs}
 }
 \value{
 a paperlist object
@@ -37,6 +42,19 @@ the cached copy rather than re-downloading. Use \code{\link[=papers_remove]{pape
 delete a cached corpus.
 }
 \details{
+Many corpora come in two versions: one read from the publisher's full-text
+XML and one read from the PDFs, converted by Grobid. The XML holds the text
+as the publisher wrote it, so \code{papers_load("joc")} loads the XML version
+(\code{joc_xml}) when there is one, and otherwise the version from the PDFs. The
+XML version can hold fewer papers, because not every paper has XML; use
+\code{version = "grobid"} for the version from the PDFs. A full name, such as
+\code{"joc_xml_publisher"}, always loads that version. A message says which
+version was loaded.
+
+With \code{cache = TRUE}, a corpus of which only the version from the PDFs is
+cached is looked up online first, to see whether there is an XML version;
+the cached version is used when there is none or GitHub cannot be reached.
+
 A corpus in a private repository (such as \code{scienceverse/papers_private})
 is read with the GitHub token \code{\link[=github_pat]{github_pat()}} returns, which needs access
 to that repository.
@@ -47,6 +65,10 @@ if (online("api.github.com")) {
   # GitHub can refuse when its request limit is reached; then this says why
   collabra <- tryCatch(papers_load("collabra"),
                        error = function(e) message(conditionMessage(e)))
+
+  # the version from the PDFs, of a corpus that also has XML
+  joc <- tryCatch(papers_load("joc", version = "grobid"),
+                  error = function(e) message(conditionMessage(e)))
 }
 }
 }

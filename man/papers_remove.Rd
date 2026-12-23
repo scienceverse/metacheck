@@ -13,7 +13,10 @@ papers_remove(name)
 \code{TRUE} invisibly if deleted, \code{FALSE} if not cached
 }
 \description{
-Deletes the locally cached RDS file for a corpus to free disk space.
+Deletes the locally cached RDS file for a corpus to free disk space. With
+the name of a corpus (\code{"joc"}), all its cached versions are deleted, also
+those read from XML (\code{joc_xml}); with the full name of an XML version, only
+that version.
 }
 \examples{
 \dontrun{
