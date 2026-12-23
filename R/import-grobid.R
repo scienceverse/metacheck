@@ -395,13 +395,10 @@ grobid_to_bibr <- function(xml_path,
       pattern <- "<ref[^>]*>(?:(?!</ref>).)*</ref>"
       fmt <- full_text$formatted
       pull_refs <- regmatches(fmt, gregexpr(pattern, fmt, perl = TRUE))
-      for (i in seq_along(pull_refs)) {
-        for (j in seq_along(pull_refs[[i]])) {
-          url <- pull_refs[[i]][[j]]
-          ref <- sprintf("{{ref%d-%d}}", i, j)
-          fmt <- sub(url, ref, fmt, fixed = TRUE)
-        }
-      }
+      keys <- lapply(seq_along(pull_refs), \(i) {
+        sprintf("{{ref%d-%d}}", i, seq_along(pull_refs[[i]]))
+      })
+      regmatches(fmt, gregexpr(pattern, fmt, perl = TRUE)) <- keys
       full_text$formatted <- fmt
     }, error = \(e) {
       logger(".process_full_text", list(msg = e$message))
@@ -414,20 +411,19 @@ grobid_to_bibr <- function(xml_path,
     tryCatch({
       fmt <- ft$formatted
 
-      for (i in seq_along(pull_refs)) {
-        for (j in seq_along(pull_refs[[i]])) {
-          url <- pull_refs[[i]][[j]]
-          ref <- sprintf("{{ref%d-%d}}", i, j)
-          fmt <- sub(ref, url,fmt, fixed = TRUE)
-        }
-      }
+      refs <- stats::setNames(unlist(pull_refs), unlist(keys))
+      at <- gregexpr("\\{\\{ref[0-9]+-[0-9]+\\}\\}", fmt, perl = TRUE)
+      regmatches(fmt, at) <- lapply(regmatches(fmt, at), \(key) unname(refs[key]))
       ft$formatted <- fmt
     }, error = \(e) {
       logger(".process_full_text", list(msg = e$message))
     })
 
 
-    ft$text <- sapply(ft$formatted, \(x) {
+    # only a sentence with a tag or an entity has to be parsed
+    ft$text <- trimws(ft$formatted)
+    markup <- grepl("[<&\r]", ft$formatted)
+    ft$text[markup] <- vapply(ft$formatted[markup], \(x) {
       tryCatch({
         x |> paste("<p>", x = _, "<p>") |>
           xml2::read_html(options = c("RECOVER", "NOERROR", "HUGE")) |>
@@ -436,7 +432,7 @@ grobid_to_bibr <- function(xml_path,
       }, error = \(e) {
         return(x)
       })
-    }, USE.NAMES = FALSE)
+    }, character(1), USE.NAMES = FALSE)
 
     # GROBID's PDF-to-text extraction sometimes re-flows a PDF column/line-wrap
     # boundary as a literal space instead of removing it, splitting a URL

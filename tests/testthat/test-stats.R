@@ -45,6 +45,29 @@ test_that("statcheck options", {
   expect_equal(nrow(all_table), nrow(test_text))
 })
 
+test_that("stats asks statcheck only about sentences that can hold a test", {
+  text <- c("The sample had 40 people, 20 of them men.",
+            "It was 3.5, and p < .05 for none.",
+            "It was significant, t(28) = 2.20, p = .036.",
+            "It was not, F(1, 30) = 1.20, ns.",
+            "Nor was r(50) = .10,p > .05.",
+            "And \u03c72(1, N = 90) = 3.20, n.s. (see Table 2)")
+  # with every p-value asked for, no sentence is left out
+  expect_equal(nrow(stats(text, AllPValues = TRUE)), 5)
+
+  asked <- character(0)
+  statcheck <- statcheck::statcheck
+  local_mocked_bindings(statcheck = function(texts, ...) {
+    asked <<- c(asked, texts)
+    statcheck(texts, ...)
+  }, .package = "statcheck")
+
+  obs <- stats(text)
+  expect_equal(asked, text[3:6])
+  expect_equal(obs$raw, c("t(28) = 2.20, p = .036", "F(1, 30) = 1.20, ns.", "r(50) = .10,p > .05",
+                          "\u03c72(1, N = 90) = 3.20, n.s."))
+})
+
 test_that("error", {
   skip_no_psychsci()
   # errored out at 154

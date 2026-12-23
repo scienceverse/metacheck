@@ -84,6 +84,17 @@ read_p <- function(text, ...) {
   xml2::xml_text(xml2::xml_find_first(.xml_read_grobid(tei, ...), "//p"))
 }
 
+test_that(".xml_read_grobid puts every web address back where it stood", {
+  # the addresses are found by their places in bytes: letters outside ASCII
+  # before, in and after an address must not move them
+  address <- "https://example.org/caf\u00e9/R2?q=\u03b7p2"
+  text <- paste0("\U0001F600 \u201cR 2 = .5\u201d: ", address, " and \U0001D702 ", address, "; \u03b7 p 2 = .1")
+  expect_equal(
+    read_p(text),
+    paste0("\U0001F600 \u201cR\u00b2 = .5\u201d: ", address, " and \U0001D702 ", address, "; \u03b7p\u00b2 = .1")
+  )
+})
+
 test_that(".xml_read_grobid puts back the signs of a symbol font (U281)", {
   expect_equal(
     read_p("F(1, 40) \u03ed 10.5, p \u03fd .01; t(40) \u03ed \u03ea0.5, p \u03fe .05; \u2423 \u03ed .80, 2 \u03eb 2"),

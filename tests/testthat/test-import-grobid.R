@@ -535,6 +535,28 @@ test_that("OSF view_only links", {
   expect_equal(text$text, exp)
 })
 
+test_that(".process_full_text puts every reference back where it stood, and parses only sentences with markup", {
+  ref <- function(n) sprintf('<ref type="bibr" target="#b%d">(Same, 2020)</ref>', n)
+  full_text <- data.frame(p = 1:2, div = 1, section = 1, header = "demo", formatted = c(
+    sprintf("<p>First %s. Then %s and %s again.</p>", ref(1), ref(2), ref(1)),
+    sprintf("<p>Other %s here. This &amp; that. No reference  here. Nor there.</p>", ref(1))
+  ))
+
+  parsed <- 0L
+  read_html <- xml2::read_html
+  local_mocked_bindings(read_html = function(...) {
+    parsed <<- parsed + 1L
+    read_html(...)
+  }, .package = "xml2")
+  obs <- .process_full_text(full_text)
+
+  expect_equal(obs$text, c("First (Same, 2020).", "Then (Same, 2020) and (Same, 2020) again.",
+                           "Other (Same, 2020) here.", "This & that.", "No reference  here.", "Nor there."))
+  expect_equal(obs$formatted, c(sprintf("First %s.", ref(1)), sprintf("Then %s and %s again.", ref(2), ref(1)),
+                                sprintf("Other %s here.", ref(1)), "This &amp; that.", NA, NA))
+  expect_equal(parsed, 4)
+})
+
 test_that(".process_full_text collapses GROBID's doi.org/https line-wrap whitespace (issue #411)", {
   # GROBID's PDF-to-text extraction sometimes re-flows a PDF column/line-wrap
   # boundary as a literal space, splitting a repository DOI/URL right where

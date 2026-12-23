@@ -44,11 +44,11 @@
   txt <- gsub("<!--.*?-->", "", txt, perl = TRUE)
   doctype <- regmatches(txt, regexpr("<!DOCTYPE[^>]*>", txt))
   doctype <- if (length(doctype)) doctype else NA_character_
-  tags <- regmatches(txt, gregexpr("<[^>]+>", txt))[[1]]
-  tags <- tags[!grepl("^<[?!]", tags)]
-  root <- if (length(tags)) sub("^<([^[:space:]>/]+).*$", "\\1", tags[[1]]) else NA_character_
+  # the first tag that is no declaration, processing instruction or DOCTYPE
+  first <- regmatches(txt, regexpr("<[^>?!][^>]*>", txt))
+  root <- if (length(first)) sub("^<([^[:space:]>/]+).*$", "\\1", first) else NA_character_
   local <- sub("^.*:", "", root %NA% "")
-  first <- if (length(tags)) tags[[1]] else ""
+  first <- if (length(first)) first else ""
   has <- function(pattern) grepl(pattern, txt, perl = TRUE)
   dt <- doctype %NA% ""
   # text before the XML declaration (a PHP notice an OJS server printed)
