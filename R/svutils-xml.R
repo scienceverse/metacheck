@@ -268,8 +268,10 @@
 #' "g 2 p = .21", which was read as a p-value of .21. The letters are ordinary
 #' ones, so they are put back only where the statistic can be nothing else: eta
 #' after an F-test, before or after its p-value, with a value below 1; chi
-#' before degrees of freedom and a value, or before a value and a p-value. A
-#' letter that stands for eta after an F-test does so in the rest of the file.
+#' before degrees of freedom and a value, or before a value and a p-value. The
+#' symbol for a tab (U+2429), which stands for eta in APA's journals, is put back
+#' everywhere. A letter that stands for eta after an F-test does so in the rest
+#' of the file.
 #'
 #' Without a letter, omega squared looks the same as eta squared, so nothing is
 #' put back for a missing letter in a file that mentions omega squared, and
@@ -295,6 +297,13 @@
   chi <- "[\U0001D6D8\U0001D712\U0001D74C\U0001D786\U0001D7C0]"
   sub_p <- "([pPG]|\U0001D45D)"
   text <- text |>
+    # the eta of a font of APA's journals, read as the symbol for a tab. This
+    # comes first: the rules for a missing letter would add a second eta.
+    fix(paste0("\u2429\\s*2\\s*([pPG])", share), "\u03B7\\12", x = _) |>
+    gsub("\u2429", "\u03B7", x = _, fixed = TRUE) |>
+    fix("\u03B7\\s*[\u02C6\u00B4]\\s*(?=[pPG]\\s*2)", "\u03B7", x = _) |> # with a hat
+    fix(paste0("\u03B7\\s*partial\\s*2", share), "\u03B7p2", x = _) |>
+    fix(paste0("\u03B7\\s*P\\s*2", share), "\u03B7P2", x = _) |>
     fix(paste0(eta, "+\\s*2\\s*", sub_p, share), "\u03B7\\12", x = _) |>
     fix(paste0(eta, "+(?=\\s*(?:", sub_p, "\\s*)?[2\u00B2]", share, ")"), "\u03B7", x = _) |>
     fix(paste0(chi, "+\\s*[2\u00B2](?=\\s*(?:\\(|", compare, "\\.?\\d))"), "\u03C72", x = _) |>
@@ -332,5 +341,9 @@
   text |>
     fix(paste0("(?<![\\w-])[cvx]\\s*2(?=", df, compare, "\\d)"), "\u03C72", x = _) |>
     fix(paste0("(?<![\\w-])[cvx]\\s*2", then_p), "\u03C72", x = _) |>
-    fix(paste0("(?<=[,;:(\\[])(\\s*)2(?=", df, value, sep, "[pP]", compare, "[01]?\\.\\d)"), "\\1\u03C72", x = _)
+    fix(paste0("(?<=[,;:(\\[])(\\s*)2(?=", df, value, sep, "[pP]", compare, "[01]?\\.\\d)"), "\\1\u03C72", x = _) |>
+    # without degrees of freedom in brackets: before "df =", or before a p-value
+    # with a value of 1 or more, as a value below 1 can be eta or R squared
+    fix(paste0("(?<=[,;:(\\[])(\\s*)2(?=\\s*=\\s*(?:\\d[\\d,]*\\.?\\d*", sep, "df\\s*=\\s*\\d|",
+               "[1-9][\\d,]*\\.?\\d*", sep, "[pP]", compare, "[01]?\\.\\d))"), "\\1\u03C72", x = _)
 }

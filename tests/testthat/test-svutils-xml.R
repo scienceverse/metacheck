@@ -234,6 +234,31 @@ test_that(".xml_read_grobid puts back the chi of a chi-squared test", {
   expect_equal(nrow(extract_eq(read_p("differed, v 2 (1) = 4.1, p = .043"))), 2)
 })
 
+test_that(".xml_read_grobid puts back the eta that is read as the symbol for a tab", {
+  after_f <- function(name) read_p(paste0("F(1, 40) \u03ed 10.5, p \u03ed .002, ", name, " \u03ed .21"))
+  start <- "F(1, 40) = 10.5, p = .002, "
+  # one eta, not two
+  for (name in c("\u2429 p 2", "\u2429 2 p", "\u2429p2", "\u2429 \u02c6 p 2", "\u2429 \u00b4p 2", "\u2429 partial 2")) {
+    expect_equal(after_f(name), paste0(start, "\u03b7p\u00b2 = .21"), info = name)
+  }
+  expect_equal(after_f("\u2429 2"), paste0(start, "\u03b7\u00b2 = .21"))
+  expect_equal(after_f("\u2429 G 2"), paste0(start, "\u03b7G\u00b2 = .21"))
+  expect_equal(after_f("\u2429 P 2"), paste0(start, "\u03b7P2 = .21"))
+  # without the signs of the font, and not in a statistic
+  expect_equal(read_p("a small effect (\u2429 2 = .01)"), "a small effect (\u03b7\u00b2 = .01)")
+  expect_equal(read_p("the learning rate \u2429 was fixed"), "the learning rate \u03b7 was fixed")
+})
+
+test_that(".xml_read_grobid puts back a missing chi without degrees of freedom in brackets", {
+  expect_equal(read_p("differed ( 2 \u03ed 0.11, df \u03ed 1, p \u03ed .74)"), "differed ( \u03c72 = 0.11, df = 1, p = .74)")
+  expect_equal(read_p("GLMM: 2 = 44, p &lt; .001"), "GLMM: \u03c72 = 44, p < .001")
+  # below 1 it can be eta or R squared; a number of something keeps its number
+  for (same in c("the fit, 2 = .50, p = .48", "in Study 2 = 4.1, p = .04", "G 2 = 3.82, df = 1, p = .05",
+                 "coded 1 = low, 2 = 5 or more")) {
+    expect_no_match(read_p(same), "\u03c7", info = same)
+  }
+})
+
 test_that("the starred note of an APA article is no result of a test (U281)", {
   note <- read_p("\u202b\u0621\u202c p \u03fd .05, \u202b\u0621\u0621\u202c p \u03fd .01.")
   p <- extract_p_values(note)
