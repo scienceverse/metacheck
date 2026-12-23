@@ -27,33 +27,6 @@
   .key_env$rules
 }
 
-# tolower() of each text, the long ones a line at a time: on a text with any
-# letter outside ASCII, tolower() takes time in the square of the text's length
-# (1 MB 7 seconds, 2 MB 27 seconds; split into lines, a fraction of a second),
-# and the texts searched for keys include file contents and a file tree of
-# 369,548 lines (#702). A line over `max_chars` is lowercased in pieces of
-# that many characters. The result is the same as tolower()'s.
-.tolower_long <- function(texts, max_chars = 10000L) {
-  long <- !is.na(texts) & nchar(texts, type = "bytes") > max_chars
-  low <- texts
-  low[!long] <- tolower(texts[!long])
-  for (i in which(long)) {
-    s <- texts[[i]]
-    lines <- strsplit(s, "\n", fixed = TRUE)[[1]]
-    big <- nchar(lines, type = "bytes") > max_chars
-    lines[!big] <- tolower(lines[!big])
-    for (j in which(big)) {
-      n <- nchar(lines[[j]])
-      at <- seq(1L, n, by = max_chars)
-      lines[[j]] <- paste(tolower(substring(lines[[j]], at, pmin(at + max_chars - 1L, n))),
-                          collapse = "")
-    }
-    # strsplit() drops the empty text after a last "\n"
-    low[[i]] <- paste0(paste(lines, collapse = "\n"), if (endsWith(s, "\n")) "\n" else "")
-  }
-  low
-}
-
 # The keywords that may be in `texts` (in lower case). The texts are split at
 # every character that is in no keyword, and each keyword is looked for once in
 # their unique pieces, joined: a keyword can only be inside one piece, and text

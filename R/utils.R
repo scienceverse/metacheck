@@ -556,6 +556,8 @@ path_sanitize <- function(path, replacement = "_",
 # joined into one text can be tens of MB (42 MB in psyarxiv 6ea4e_v1, for which
 # tolower() took 206 seconds); stringi takes a time in proportion to the length
 # (0.3 seconds there). For short texts and for vectors of lines tolower() is fine.
+# Also for the texts searched for keys, which include file contents and a file
+# tree of 369,548 lines (#702).
 .tolower_long <- function(x) stringi::stri_trans_tolower(x)
 
 # A text made safe to paste into a regular expression: a backslash is put
