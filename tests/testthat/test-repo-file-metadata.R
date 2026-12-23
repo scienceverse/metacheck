@@ -494,6 +494,15 @@ test_that("each repository's licence: the one it states, else the LICENSE file a
   expect_equal(root_licence(licence = c("http://github.com/u/r" = "MIT")), "MIT")
   # one licence for the whole folder (ResearchBox's, from its Zenodo record)
   expect_equal(root_licence(licence = "cc-by-4.0"), "cc-by-4.0")
+  # one licence spelled differently by two platforms: once, as found first
+  expect_equal(root_licence(licence = c("https://github.com/u/r" = "MIT",
+                                        "https://zenodo.org/records/123" = "mit-license")), "MIT")
+  expect_equal(root_licence(licence = c("https://github.com/u/r" = "CC-BY-4.0",
+                                        "https://zenodo.org/records/123" = "cc-by-4.0")), "CC-BY-4.0")
+  # two licences stay two
+  expect_equal(root_licence(licence = c("https://github.com/u/r" = "MIT",
+                                        "https://zenodo.org/records/123" = "cc-by-4.0")),
+               list("MIT", "cc-by-4.0"))
   expect_error(repo_file_metadata(repo, withr::local_tempdir(), licence = 1, quiet = TRUE),
                "`licence` must be a character vector")
 
