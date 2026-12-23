@@ -484,3 +484,38 @@ test_that("open_practices counts a repository registered at re3data, named or li
   expect_false(own("Structures were obtained from the Protein Data Bank.")$summary_table$data_open)
   expect_true(own("Structures are available at the Protein Data Bank under 6JNX.")$summary_table$data_open)
 })
+
+test_that("open_practices: data that were 'analysed' are not analysis code", {
+  # the sentence that many publishers give their authors for the data
+  for (s in c("The datasets generated and/or analysed during the current study are available in the OSF repository, https://osf.io/abcde.",
+              "The datasets used and analyzed during the current study are available at https://osf.io/abcde.",
+              "All data generated or analysed during this study are available at https://osf.io/abcde.")) {
+    mo <- module_run(test_paper(s), "open_practices")
+    expect_true(mo$summary_table$data_open, info = s)
+    expect_false(mo$summary_table$code_open, info = s)
+    expect_true(is.na(mo$summary_table$code_sharing), info = s)
+  }
+  mo <- module_run(test_paper("The datasets used and/or analysed during the current study are available from the corresponding author on reasonable request."), "open_practices")
+  expect_equal(mo$summary_table$data_sharing, "on_request")
+  expect_true(is.na(mo$summary_table$code_sharing))
+  # the nouns are about analysis code, as before
+  for (s in c("All data and analysis files are available at https://osf.io/abcde.",
+              "The analyses are available at https://osf.io/abcde.",
+              "The analytic syntax is available at https://osf.io/abcde.",
+              "The data were analysed in R, and the scripts are available at https://osf.io/abcde.")) {
+    mo <- module_run(test_paper(s), "open_practices")
+    expect_true(mo$summary_table$code_open, info = s)
+  }
+})
+
+test_that("open_practices: the accession code of a database is not analysis code", {
+  s <- "The structure is available in the Protein Data Bank under accession code 9X0E, https://www.rcsb.org/structure/9X0E."
+  mo <- module_run(test_paper(s), "open_practices")
+  expect_false(mo$summary_table$code_open)
+  expect_true(is.na(mo$summary_table$code_sharing))
+  # beside real code it changes nothing
+  s <- "Data are available in GEO under accession code GSE1234, and the code is available at https://github.com/user/repo."
+  expect_true(module_run(test_paper(s), "open_practices")$summary_table$code_open)
+  expect_equal(.open_practices_names_code(c("PDB code 9X0E", "Accession codes: 1ABC", "ICD-10 codes", "R code", "the R package", "r(68) = .58", "code")),
+               c(FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE))
+})

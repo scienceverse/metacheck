@@ -75,13 +75,6 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
                   on_request)
 
   data_words <- c("data")
-  # a capital R only (searched separately, below): ignoring case, the
-  # statistic "r(68) = .58" counted as code (U107)
-  code_words <- c("\\bcode\\b",
-                  "\\bsoftware\\b",
-                  "\\bscript",
-                  "\\banaly",
-                  "\\bpython\\b")
   materials_words <- c("\\bmaterials?\\b",
                        "\\bquestionnaires?\\b",
                        "\\binstruments?\\b",
@@ -94,10 +87,12 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   data <- paper |>
     text_search(data_words) |>
     text_search(availability)
-  code <- dplyr::bind_rows(text_search(paper, code_words),
+  # the capital R of the language is searched separately, with its case
+  code <- dplyr::bind_rows(text_search(paper, .open_practices_code_words),
                            text_search(paper, "\\bR\\b", ignore.case = FALSE)) |>
     dplyr::distinct() |>
     text_search(availability)
+  code <- code[.open_practices_names_code(code$text), , drop = FALSE]
   materials <- paper |>
     text_search(materials_words) |>
     text_search(availability)
