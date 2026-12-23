@@ -714,8 +714,7 @@ test_that("only a heading that names the reference list makes a section one", {
   expect_equal(section_types(c("Method", "Reference standard method")), rep("method", 2))
 
   for (h in c("References", "7. REFERENCES", "R E FE R E N C E S", "Reference list", "Bibliography",
-              "References and Notes", "Literature cited", "Appendix references",
-              "References in appendices")) {
+              "References and Notes", "Literature cited")) {
     expect_equal(section_types(c("Results", h)), c("results", "references"), info = h)
   }
 })

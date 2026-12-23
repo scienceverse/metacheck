@@ -860,10 +860,9 @@
   "dep_creator_families", "dep_n_creators")
 
 # The heading of a reference list, without its spaces ("References",
-# "7. References", "Bibliography", "Literature cited", "Appendix references",
-# "References in appendices"); not a heading that only
+# "7. References", "Bibliography", "Literature cited"); not a heading that only
 # holds the word ("Preferences", "Reference group").
-.ref_list_header_rx <- "^([0-9]+|[ivx]+)?[.:]?((appendix)?references?(list)?|referencesandnotes|referencesin(the)?append(ix|ices)|bibliography|literaturecited|citedliterature|workscited)$"
+.ref_list_header_rx <- "^([0-9]+|[ivx]+)?[.:]?(references?(list)?|referencesandnotes|bibliography|literaturecited|citedliterature|workscited)$"
 
 # Whether each link stands only under the heading of a reference list.
 # `sections`: per link, the sections of its sentences as "type:header",
