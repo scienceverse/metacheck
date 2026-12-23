@@ -47,6 +47,15 @@ test_that("each paper of a list goes by its own schema version, also under the s
   }
 })
 
+test_that("the columns below the title P-value hold p-values", {
+  p <- header_paper(c(list(c("Item", "Cutting height / 1", "Cutting height / 2", "P-value / Cut", "P-value / Linear")),
+                      list(c("Dry matter", "249.3", "238.4", "0.017", "<0.001"),
+                           c("Protein", "89.6", "68.6", "0.405", "0.003"))), 2L)
+  expect_equal(extract_p_values(p)$p_value, c(.017, .001, .405, .003))
+  expect_equal(extract_p_values(p)$p_comp, c("=", "<", "=", "="))
+  expect_length(.table_tests(p), 2L)
+})
+
 test_that("a joined header is one row, also when html has as many rows as contents", {
   # bibr reads a row whose <tr> the text recognition left out
   html <- paste0("<table><tr><td rowspan=\"2\">Item</td><td colspan=\"2\">Unadjusted</td>",

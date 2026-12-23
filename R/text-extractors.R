@@ -202,8 +202,7 @@ extract_p_values <- function(paper) {
     if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
     split_tbl <- .table_split_header(ct, depths[[i]])
     if (is.null(split_tbl)) next
-    header <- sub("^.* / ", "", split_tbl$header)
-    p_col <- which(.stat_family(header) %in% "p")
+    p_col <- which(.table_header_family(split_tbl$header) %in% "p")
     found <- character(0)
     for (row in split_tbl$data) {
       for (k in seq_along(row)) {
