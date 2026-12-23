@@ -186,6 +186,9 @@
 #' between a statistic and a number somewhere in it; a real quarter was only
 #' found in files without this. "6 \u00BC" stays, as that is how "\u2260" is read.
 #'
+#' The eta and chi of a squared statistic are read as other letters or left out
+#' in many journals; `.repair_squared()` puts them back.
+#'
 #' @param text the raw text of a TEI file, as one string
 #'
 #' @returns the text with the signs
@@ -238,6 +241,7 @@
     # not with "<" or after a hyphen: "h 2 p < 0.01" and "cis-h 2 p = 0.03" can be
     # a heritability with its p-value
     fix("(?<![-\u2010])\\bh\\s*2\\s*([pG])(?=\\s*=\\s*0?\\.\\d)", "\u03B7\\12", x = _)
+  text <- .repair_squared(text)
   if (!has_font) return(text)
 
   # no letter before it, as in "G 2 (1) = 5.1"
@@ -255,4 +259,78 @@
     fix(paste0(alone, "(", effect, ")\\s?2", share), "\u03B7\\12", x = _) |>
     # also without a comma, or the 2 would become a digit of the p-value
     fix(paste0("(\\bp", compare, "0?\\.\\d+(?:\\s*[,;]\\s*|\\s+))2", share), "\\1\u03B72", x = _)
+}
+
+#' Put back the eta and chi of squared statistics that Grobid misreads
+#'
+#' Fonts of several publishers give eta as "g", "Z" or "h", omega as "v" and chi
+#' as "c", "v" or "x", or no letter at all, so a partial eta squared arrives as
+#' "g 2 p = .21", which was read as a p-value of .21. The letters are ordinary
+#' ones, so they are put back only where the statistic can be nothing else: eta
+#' after an F-test, before or after its p-value, with a value below 1; chi
+#' before degrees of freedom and a value, or before a value and a p-value. A
+#' letter that stands for eta after an F-test does so in the rest of the file.
+#'
+#' Without a letter, omega squared looks the same as eta squared, so nothing is
+#' put back for a missing letter in a file that mentions omega squared, and
+#' for a "2" alone (without "p" or "G") only in a file that has an eta.
+#'
+#' @param text the raw text of a TEI file, as one string
+#'
+#' @returns the text with the letters
+#' @noRd
+.repair_squared <- function(text) {
+  fix <- function(pattern, replacement, x) {
+    gsub(paste0("(*UCP)", pattern), replacement, x = x, perl = TRUE)
+  }
+  has <- function(pattern) grepl(paste0("(*UCP)", pattern), text, perl = TRUE)
+  compare <- "\\s*(?:=|&lt;|&gt;|\u2264|\u2265)\\s*"
+  share <- paste0("(?=", compare, "0?\\.\\d)") # a share of variance is below 1
+  sep <- "\\s*[,;]?\\s*"
+  p_value <- paste0("\\b[pP]", compare, "[01]?\\.\\d+")
+
+  # Letters that are an eta or a chi in themselves: those of mathematical
+  # alphabets, and three that look like eta (as in .stat_eta_lookalike())
+  eta <- "[\U0001D6C8\U0001D702\U0001D73C\U0001D776\U0001D7B0\u019E\u0220\u0273\u014B]"
+  chi <- "[\U0001D6D8\U0001D712\U0001D74C\U0001D786\U0001D7C0]"
+  sub_p <- "([pPG]|\U0001D45D)"
+  text <- text |>
+    fix(paste0(eta, "+\\s*2\\s*", sub_p, share), "\u03B7\\12", x = _) |>
+    fix(paste0(eta, "+(?=\\s*(?:", sub_p, "\\s*)?[2\u00B2]", share, ")"), "\u03B7", x = _) |>
+    fix(paste0(chi, "+\\s*[2\u00B2](?=\\s*(?:\\(|", compare, "\\.?\\d))"), "\u03C72", x = _) |>
+    # the letter after its marks: "2 p \u03B7 = .47"
+    fix(paste0("(?<![\\w.)])2\\s*([pPG])\\s*\u03B7", share), "\u03B7\\12", x = _)
+
+  # Eta or omega after an F-test. \\K leaves what stands before it as it is.
+  f_test <- paste0("\\bF\\s*[(\\[]\\s*\\d[\\d.]*\\s*,\\s*\\d[\\d.,\\s]*[)\\]]", compare, "\\d[\\d,]*\\.?\\d*", sep,
+                   "(?:MS[Ee]", compare, "[\\d.,]*\\d", sep, ")?")
+  after_f <- paste0(f_test, "(?:", p_value, sep, ")?\\K")
+  for (letter in c("g", "Z", "\u1E90", "h", "v", "n")) {
+    # the fonts that print chi as "v" print omega as "v" too
+    greek <- if (letter == "v") "\u03C9" else "\u03B7"
+    marks <- paste0(letter, "\\s*(?:2\\s*([pPG])|([pPG])\\s*2|2)")
+    if (!has(paste0(after_f, marks, share))) next
+    text <- fix(paste0(after_f, marks, share), paste0(greek, "\\1\\22"), x = text)
+    # an n with a 2 can be the size of a second group, h2 a heritability
+    if (letter %in% c("n", "h")) next
+    text <- fix(paste0("(?<![\\w-])", marks, share), paste0(greek, "\\1\\22"), x = text)
+  }
+  if (!has("\u03C9\\s*[pPG]?\\s*[2\u00B2]|(?i)omega[\\s-]squared")) {
+    # only after the p-value: right after F the 2 can belong to F's value
+    after_p <- paste0(f_test, p_value, "\\s*[,;]\\s*\\K")
+    text <- fix(paste0(after_p, "(?:2\\s*([pPG])|([pPG])\\s*2)", share), "\u03B7\\1\\22", x = text)
+    # a 2 alone was omega squared in one of the papers this was checked on
+    if (has("\u03B7|(?i)\\beta[\\s-]squared")) {
+      text <- fix(paste0(after_p, "2", share), "\u03B72", x = text)
+    }
+  }
+
+  # Chi. "R 2 (1) =" and "G 2 (1) =" keep their letter.
+  df <- "\\s*\\(\\s*\\d+(?:\\s*[,;]\\s*[Nn]\\s*=\\s*[\\d,\\s]+)?\\s*\\)"
+  value <- paste0(compare, "\\d[\\d,]*\\.?\\d*")
+  then_p <- paste0("(?=", value, sep, "[pP]", compare, "[01]?\\.\\d)")
+  text |>
+    fix(paste0("(?<![\\w-])[cvx]\\s*2(?=", df, compare, "\\d)"), "\u03C72", x = _) |>
+    fix(paste0("(?<![\\w-])[cvx]\\s*2", then_p), "\u03C72", x = _) |>
+    fix(paste0("(?<=[,;:(\\[])(\\s*)2(?=", df, value, sep, "[pP]", compare, "[01]?\\.\\d)"), "\\1\u03C72", x = _)
 }

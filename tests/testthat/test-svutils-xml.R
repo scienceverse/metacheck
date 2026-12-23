@@ -185,6 +185,55 @@ test_that(".xml_read_grobid puts back a \"=\" that is read as one quarter", {
   expect_equal(p$p_value, .02)
 })
 
+test_that(".xml_read_grobid puts back the eta of a squared effect size after an F-test", {
+  after_f <- function(name) read_p(paste0("F(1, 40) = 10.5, p = .002, ", name, " = .21, as expected"))
+  partial <- "F(1, 40) = 10.5, p = .002, \u03b7p\u00b2 = .21, as expected"
+  for (name in c("g 2 p", "g p 2", "Z 2 p", "Z p 2", "h 2 p", "n 2 p", "2 p", "p 2",
+                 "\U0001D702 2 p", "\U0001D702p2", "\u019e p 2", "2 p \u03b7")) {
+    expect_equal(after_f(name), partial, info = name)
+  }
+  expect_equal(after_f("g 2"), "F(1, 40) = 10.5, p = .002, \u03b7\u00b2 = .21, as expected")
+  expect_equal(after_f("Z 2 G"), "F(1, 40) = 10.5, p = .002, \u03b7G\u00b2 = .21, as expected")
+  expect_equal(after_f("v 2"), "F(1, 40) = 10.5, p = .002, \u03c92 = .21, as expected")
+  # before the p-value, and with the mean squared error
+  expect_equal(
+    read_p("F(1, 40) = 10.5, MSE = 1.2, g 2 p = .21, p &lt; .001"),
+    "F(1, 40) = 10.5, MSE = 1.2, \u03b7p\u00b2 = .21, p < .001"
+  )
+  # the letter in the rest of the file
+  expect_equal(
+    read_p("F(1, 40) = 10.5, p = .002, g 2 p = .21; the effect was small (g 2 p = .01)"),
+    "F(1, 40) = 10.5, p = .002, \u03b7p\u00b2 = .21; the effect was small (\u03b7p\u00b2 = .01)"
+  )
+  # one p-value, not two
+  p <- extract_p_values(after_f("g 2 p"))
+  expect_equal(p$p_value, .002)
+
+  # a 2 alone, without and with an eta in the file
+  expect_no_match(after_f("2"), "\u03b7")
+  expect_match(read_p("Eta squared: F(1, 40) = 10.5, p = .002, 2 = .21"), "\u03b7\u00b2 = .21", fixed = TRUE)
+  # other statistics, a second p-value, and a file with omega squared
+  for (same in c("F(1, 40) = 10.5, p = .002, R\u00b2 = .21", "F(1, 40) = 10.5, p = .002, f\u00b2 = .21",
+                 "F(1, 40) = 10.5, p = .002, d = .21", "Study 2 p = .03", "t(40) = 2.5, p = .02, g = .21")) {
+    expect_equal(read_p(same), same)
+  }
+  expect_no_match(read_p("\u03c9\u00b2 is used. F(1, 40) = 10.5, p = .002, 2 p = .21"), "\u03b7")
+})
+
+test_that(".xml_read_grobid puts back the chi of a chi-squared test", {
+  for (name in c("c 2", "v 2", "x 2", "\U0001D712 2")) {
+    expect_equal(read_p(paste0("differed, ", name, " (1, N = 90) = 4.1, p = .043")),
+                 "differed, \u03c72 (1, N = 90) = 4.1, p = .043", info = name)
+    expect_equal(read_p(paste0("differed, ", name, " = 9.33, p = .002")),
+                 "differed, \u03c72 = 9.33, p = .002", info = name)
+  }
+  expect_equal(read_p("differed, 2 (1) = 4.1, p = .043"), "differed, \u03c72 (1) = 4.1, p = .043")
+  for (same in c("Study 2 (1) = 4.1, p = .043", "G 2 (1) = 4.1, p = .043", "c2 = 9.33 mm")) {
+    expect_equal(read_p(same), same)
+  }
+  expect_equal(nrow(extract_eq(read_p("differed, v 2 (1) = 4.1, p = .043"))), 2)
+})
+
 test_that("the starred note of an APA article is no result of a test (U281)", {
   note <- read_p("\u202b\u0621\u202c p \u03fd .05, \u202b\u0621\u0621\u202c p \u03fd .01.")
   p <- extract_p_values(note)
