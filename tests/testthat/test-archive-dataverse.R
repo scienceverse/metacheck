@@ -221,6 +221,7 @@ test_that("dataverse_info() does not crash on dataverse_links()'s own output for
   # c("dataverse_host", "dataverse_doi")) -- confirmed live 2026-09-19, and
   # the same shape in 6 other archive-*.R files (see their own test files).
   testthat::local_mocked_bindings(
+    online = \(...) TRUE,
     .batch_query = function(urls, msg = NULL, req_func = identity) {
       list(structure(list(status = 404), class = "httr2_response"))
     }

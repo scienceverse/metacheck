@@ -127,12 +127,31 @@ test_that(".figshare_id handles the 4 institutional DOI-prefix hosts added in #4
 })
 
 
+# api.figshare.com for the tests below, in place of .batch_query(): the search
+# for an article by DOI, the articles of project 133332, and single articles.
+# The three DOIs have their real article ids (checked live 2026-10-06).
+figshare_api <- function(urls, ...) {
+  article <- \(id) list(id = id, title = paste("Article", id), files = list(),
+                        doi = paste0("10.6084/m9.figshare.", id))
+  dois <- c("10.7294/WSDX-AJ44" = 14096975L, "10.15482/USDA.ADC/1402049" = 24852405L,
+            "10.25909/5b581a5a151da" = 6859511L)
+  body <- if (grepl("/v2/articles?doi=", urls, fixed = TRUE)) {
+    doi <- utils::URLdecode(sub("^.*[?]doi=", "", urls))
+    lapply(unname(dois[names(dois) == doi]), article)
+  } else if (grepl("/v2/projects/133332/articles?page=1&", urls, fixed = TRUE)) {
+    lapply(c(18093368L, 18093371L), article)
+  } else if (grepl("/v2/articles/[0-9]+$", urls)) {
+    article(as.integer(sub("^.*/", "", urls)))
+  }
+  list(if (is.null(body)) httr2::response(404) else httr2::response_json(body = body))
+}
+
 test_that("figshare_info resolves VTechData/USDA/Adelaide DOIs with no parseable id via DOI lookup (issue #465)", {
   # These three DOIs all return NA from .figshare_id() itself (see the test
   # above); figshare_info() must still resolve each to its real article id
   # via the API's own GET /v2/articles?doi= lookup rather than leaving it
-  # unresolved, confirmed live 2026-10-06 against each DOI's real,
-  # independently-checked article id.
+  # unresolved.
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = figshare_api)
   info <- figshare_info(c(
     "https://doi.org/10.7294/WSDX-AJ44",
     "10.15482/USDA.ADC/1402049",
@@ -208,33 +227,19 @@ test_that(".figshare_group_articles asks the project or the collection address, 
   expect_equal(ids, character(0))
 }))
 
-test_that(".figshare_group_articles lists a real project's articles", {
-  expect_true(is.function(metacheck:::.figshare_group_articles))
-
-  # PERICLES Heritage values project, verified live 2026-08-30 to hold 8
-  # articles via GET https://api.figshare.com/v2/projects/133332/articles
-  article_ids <- .figshare_group_articles("project", "133332")
-
-  expect_true(length(article_ids) >= 1)
-  expect_true(all(grepl("^[0-9]+$", article_ids)))
-  expect_true(!anyDuplicated(article_ids))
-})
-
-
 test_that("figshare_info expands a project url into one row per article", {
   expect_true(is.function(metacheck::figshare_info))
   expect_no_error(helplist <- help(figshare_info, metacheck))
 
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = figshare_api)
   info <- figshare_info("https://figshare.com/projects/PERICLES_-_Heritage_values/133332")
 
   # every row shares the same source url (traceable back to what the paper
   # actually cited) but has its own resolved article id/title/doi
-  expect_true(nrow(info) >= 1)
+  expect_equal(info$figshare_id, c("18093368", "18093371"))
+  expect_equal(info$doi, paste0("10.6084/m9.figshare.", info$figshare_id))
   expect_true(all(info$figshare_url ==
                  "https://figshare.com/projects/PERICLES_-_Heritage_values/133332"))
-  expect_false(anyNA(info$figshare_id))
-  expect_false(anyNA(info$doi))
-  expect_true(!anyDuplicated(info$figshare_id))
 })
 
 
@@ -244,9 +249,10 @@ test_that("figshare_info on a single article still returns exactly one row", {
   # early version of the expansion left a stray NA-id row alongside the
   # real ones for a PROJECT url -- this test covers the non-project path
   # staying unaffected).
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = figshare_api)
   info <- figshare_info("https://doi.org/10.6084/m9.figshare.18093368")
   expect_equal(nrow(info), 1)
-  expect_false(is.na(info$figshare_id))
+  expect_equal(unname(info$figshare_id), "18093368")
 })
 
 

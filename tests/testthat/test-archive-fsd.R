@@ -90,7 +90,25 @@ test_that(".fsd_info reports unfound for an unparseable study id, no network", {
 })
 
 
-test_that(".fsd_info retrieves real metadata for FSD2653", {
+# FSD's server for the tests below: the record of FSD2653, cut down to the parts
+# .fsd_info() reads, and 404 for any other study. The record's own title
+# (docDscr) comes before the study's, and its elements are in a namespace.
+fsd_server <- function(req) {
+  if (req$url != "https://services.fsd.tuni.fi/catalogue/FSD2653/DDI/FSD2653_eng.xml")
+    return(httr2::response(404))
+  httr2::response(200, headers = list(`Content-Type` = "application/xml"), body = charToRaw(paste0(
+    '<codeBook xmlns="ddi:codebook:2_5" version="2.5"><docDscr><citation><titlStmt>',
+    '<titl>DDI description: Finnish National Election Study 2011</titl></titlStmt></citation></docDscr>',
+    '<stdyDscr><citation><titlStmt><titl>Finnish National Election Study 2011</titl>',
+    '<IDNo agency="FSD">FSD2653</IDNo><IDNo agency="DOI">10.60686/t-fsd2653</IDNo></titlStmt></citation>',
+    '<dataAccs><useStmt><restrctn>The dataset is (B) available for research, teaching and study.</restrctn>',
+    '</useStmt></dataAccs></stdyDscr><fileDscr><fileTxt><fileName>daF2653e.por</fileName>',
+    '<dimensns><caseQnty>1298</caseQnty><varQnty>492</varQnty></dimensns>',
+    '<fileType>SPSS Portable</fileType></fileTxt></fileDscr></codeBook>')))
+}
+
+test_that(".fsd_info reads the metadata of FSD2653", {
+  httr2::local_mocked_responses(fsd_server)
   info <- metacheck:::.fsd_info("https://services.fsd.tuni.fi/catalogue/FSD2653")
 
   expect_false("error" %in% names(info))
@@ -111,6 +129,8 @@ test_that(".fsd_info retrieves real metadata for FSD2653", {
 
 
 test_that("fsd_info returns error=unfound for a nonexistent study id", {
+  local_mocked_bindings(online = \(...) TRUE)
+  httr2::local_mocked_responses(fsd_server)
   expect_warning(
     result <- fsd_info("https://services.fsd.tuni.fi/catalogue/FSD99999999"),
     "could not be found"

@@ -405,6 +405,32 @@ test_that("paper_write converts bib_match rows from add_bib_match()", {
   expect_in("METACHECK_MATCH_SCORE_NOT_0_1", codes)
 })
 
+test_that("paper_write keeps the authors of a match added beside bibr's own (#245)", {
+  paper <- read(bibr12("full"))
+  own <- paper$bib_match
+  paper$bib <- paper$bib[c(1, 1), ]
+  paper$bib$bib_id <- 1:2
+  local_mocked_bindings(crossref_doi = \(doi, ...) {
+    out <- data.frame(DOI = "10.1234/new", title = "New")
+    out$author <- list(data.frame(given = "Jane", family = "Smith"))
+    out
+  })
+  paper$bib$doi[2] <- "10.1234/new"
+  paper <- add_bib_match(paper, replace = FALSE)
+  expect_equal(paper$bib_match$title, c(own$title, "New"))
+
+  json_path <- paper_write(paper, save_path = withr::local_tempdir(),
+                           schema_version = "12.0")
+  match <- jsonlite::read_json(json_path)$bib_match
+  expect_equal(match[[1]]$author, lapply(own$author[[1]], \(p) p[lengths(p) > 0]))
+  expect_equal(match[[2]]$author, list(list(given = "Jane", family = "Smith")))
+
+  # a reference list made from the records has its authors too
+  csl <- paper_to_csl_json(paper, prefer = "record")
+  expect_equal(csl[[2]]$title, "New")
+  expect_equal(csl[[2]]$author, list(list(family = "Smith", given = "Jane")))
+})
+
 test_that("paper_write(schema_version = '12.0') keeps long decimals exactly (U22)", {
   # 15 significant digits changed 0.9411764705882353 into 0.941176470588235
   p <- suppressWarnings(.grobid_to_bibr(demofile("xml"), schema_version = "12.0"))

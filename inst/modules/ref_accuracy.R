@@ -2007,13 +2007,13 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   #                 record for it; we compare the cited details against that
   #                 exact record. Firm.
   #  "unresolved" - the reference printed a DOI, but there is no record for
-  #                 it. Flagged as a DOI that could not be found. bib_match
-  #                 does not record why a lookup found nothing, so this also
-  #                 catches a lookup that failed for network reasons (which
-  #                 add_bib_match() only reports as a message at the time) and
-  #                 a DOI that is not valid as printed and whose title search
-  #                 found nothing. doi.org is then asked whether the DOI
-  #                 exists; only a DOI it reports as not existing stays here.
+  #                 it. Flagged as a DOI that could not be found. The rows of
+  #                 bib_match do not say why a lookup found nothing, so this
+  #                 also catches a lookup that failed (which add_bib_match()
+  #                 reports as a message at the time) and a DOI that is not
+  #                 valid as printed and whose title search found nothing.
+  #                 doi.org is then asked whether the DOI exists; only a DOI
+  #                 it reports as not existing stays here.
   #  "registered" - an unresolved DOI that doi.org knows but whose record it
   #                 did not return, so it is not checked. (A record doi.org
   #                 returns is compared, as tier "provided".)

@@ -165,9 +165,15 @@ github_info <- function(repo, recursive = FALSE) {
 #' @export
 #'
 #' @examples
-#' github_repo("scienceverse/metacheck")
-#' github_repo("https://github.com/scienceverse/metacheck/")
-#' github_repo("https://github.com/scienceverse/metacheck.git")
+#' \donttest{
+#' if (online("github.com")) {
+#'   # GitHub can be slow or refuse to answer; then this says why
+#'   tryCatch(github_repo(c("scienceverse/metacheck",
+#'                          "https://github.com/scienceverse/metacheck/",
+#'                          "https://github.com/scienceverse/metacheck.git")),
+#'            error = function(e) message(conditionMessage(e)))
+#' }
+#' }
 github_repo <- function(repo) {
   if (length(repo) == 0) {
     return(NULL)

@@ -8,8 +8,7 @@ test_that(".osf_pat_validate", {
   #   expect_false(obs)
   # })
 
-  skip_if_quick() # validates a token against the OSF API
-  skip_if_not(online("https://api.osf.io/v2/preprints/khbvy/"))
+  skip_osf() # validates a token against the OSF API
 
   # real PAT (if set)
   if (osf_pat != "") {
@@ -286,8 +285,7 @@ test_that(".osf_headers takes an explicit token", {
 
 
 test_that(".osf_expand_user_ids leaves non-user ids alone", {
-  skip_if_quick() # queries the OSF API
-  skip_if_not(online("api.osf.io"))
+  skip_osf() # queries the OSF API
 
   # a project id passes through untouched
   expect_equal(.osf_expand_user_ids("6nt4v"), "6nt4v")
@@ -303,9 +301,7 @@ test_that(".osf_expand_user_ids leaves non-user ids alone", {
 
 
 test_that(".osf_user_nodes reduces components to their projects", {
-  skip_if_quick() # pages through a real user profile
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
+  skip_osf() # pages through a real user profile
 
   # A user profile lists every node the user contributes to, components
   # included. Downloading a component separately would duplicate files already
@@ -324,9 +320,7 @@ test_that(".osf_user_nodes reduces components to their projects", {
 
 
 test_that(".osf_expand_user_ids expands a user id", {
-  skip_if_quick() # pages through a real user profile
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
+  skip_osf() # pages through a real user profile
 
   expect_equal(osf_type("4i578"), "users")
 
@@ -391,9 +385,7 @@ test_that(".osf_verify_downloads checks the file system", {
 
 
 test_that("osf_user_projects lists projects to choose from", {
-  skip_if_quick() # queries a real user profile
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
+  skip_osf() # queries a real user profile
 
   expect_true(is.function(metacheck::osf_user_projects))
   expect_no_error(helplist <- help(osf_user_projects, metacheck))

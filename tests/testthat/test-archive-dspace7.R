@@ -118,32 +118,20 @@ test_that("dspace7_links finds real hyperlinks and bare mentions, deduplicated",
 })
 
 
-test_that(".dspace7_info retrieves a real Georgia Tech item by uuid and by handle", {
-  # Live test against the file's own documented reference item (verified
-  # live again 2026-10-05, still resolves identically).
-  by_uuid <- .dspace7_info("repository.gatech.edu", uuid = "bac086e5-c606-474b-af1e-4a6122694af5")
-  by_handle <- .dspace7_info("repository.gatech.edu", handle = "1853/67239")
-
-  expect_equal(by_uuid$dspace7_uuid, "bac086e5-c606-474b-af1e-4a6122694af5")
-  expect_equal(by_handle$dspace7_uuid, "bac086e5-c606-474b-af1e-4a6122694af5")
-  expect_equal(by_uuid$files[[1]]$name, "ALVARADOGARCIA-DISSERTATION-2022.pdf")
-})
-
-
-test_that(".dspace7_info resolves a real Cambridge item through the UI-host alias", {
-  # Live test confirming the alias added for issue #461 actually produces a
-  # working end-to-end request, not just a correct-looking parse.
+test_that(".dspace7_info asks a Cambridge item's API host, not its UI host (#461)", {
   parsed <- .dspace7_parse("https://www.repository.cam.ac.uk/items/00000000-0000-0000-0000-000000000000")
   expect_equal(parsed$host[[1]], "api.repository.cam.ac.uk")
 
-  # A syntactically valid but nonexistent uuid against the real (aliased)
-  # API host should cleanly report "unfound", not fail outright by hitting
-  # the wrong (UI) host.
-  expect_warning(
-    info <- .dspace7_info("api.repository.cam.ac.uk", uuid = "00000000-0000-0000-0000-000000000000"),
-    "could not be found"
-  )
+  # an item the host does not have is "unfound"
+  asked <- character(0)
+  httr2::local_mocked_responses(function(req) {
+    asked <<- c(asked, req$url)
+    httr2::response(404)
+  })
+  expect_warning(info <- .dspace7_info(parsed$host[[1]], uuid = parsed$uuid[[1]]),
+                 "could not be found")
   expect_equal(info$error, "unfound")
+  expect_match(asked, "^https://api.repository.cam.ac.uk/.*/00000000-0000-0000-0000-000000000000")
 })
 
 

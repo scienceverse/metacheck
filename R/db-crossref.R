@@ -943,8 +943,20 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
 
 #' Match table from bib table
 #'
+#' A reference whose lookup failed keeps the match it has. A lookup failed when
+#' Crossref could not be reached, or gave an error or an answer that cannot be
+#' read. Only a DOI that Crossref does not have (HTTP 404), or a search that
+#' finds nothing, removes a match.
+#'
 #' @param paper a paper or paperlist object
 #' @param min_score minimal score that is taken to be a reliable match
+#' @param replace `TRUE` (the default) looks up every reference and replaces
+#'   the matches the paper has. `FALSE` looks up only the references without a
+#'   match, with one that scores below `min_score`, or whose last lookup
+#'   failed, and keeps the other matches; a weak match stays when no better one
+#'   is found. A score of 1 or less is on bibr's 0-1 scale, where `min_score`
+#'   counts as a percentage. The paper object remembers which lookups failed; a
+#'   file written with [paper_write()] does not.
 #'
 #' @returns the paper or paperlist with bib_match table added
 #' @export
@@ -958,9 +970,23 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
 #'   paper2$bib_match
 #' }
 #' }
-add_bib_match <- function(paper, min_score = 50) {
+add_bib_match <- function(paper, min_score = 50, replace = TRUE) {
   page <- paper_id <- bib_id <- NULL
   bib <- paper_table(paper, "bib")
+
+  if (!replace) {
+    # leave out the references with a good match (one found by its DOI has no
+    # score), unless their last lookup failed
+    old <- paper_table(paper, "bib_match")
+    score <- old[["score"]] %||% NA_real_
+    weak <- score < ifelse(score > 1, min_score, min_score / 100)
+    ref_id <- \(paper_id, bib_id) paste(paper_id, bib_id, sep = "\001")
+    papers <- if (.is_paper(paper)) list(paper) else paper
+    failed <- lapply(papers, \(p) ref_id(p$paper_id, attr(p$bib_match, "failed_bib_ids")))
+    done <- setdiff(ref_id(old[["paper_id"]], old[["bib_id"]])[!weak %in% TRUE],
+                    unlist(failed))
+    bib <- bib[!ref_id(bib[["paper_id"]], bib[["bib_id"]]) %in% done, , drop = FALSE]
+  }
 
   if (nrow(bib) == 0) {
     return(paper)
@@ -989,15 +1015,15 @@ add_bib_match <- function(paper, min_score = 50) {
 
   cr_data <- dplyr::bind_rows(cr_data_doi, cr_data_no)
 
-  # Warn about lookups that did not complete for network reasons (offline,
-  # dropped connection, timeout, or a 5xx server error), as opposed to a DOI
-  # CrossRef genuinely could not find ("Not Found"). A network failure means the
-  # bib_match table is incomplete, so downstream checks that treat a missing
-  # match as a problem (e.g. flagging an unresolvable DOI) could misfire. We do
-  # not store this in bib_match; we surface it here, at lookup time.
+  # Warn about lookups that did not complete (offline, dropped connection,
+  # timeout, a server error, a refusal such as 429, or an answer that is not
+  # Crossref's, such as a login page), as opposed to a DOI CrossRef genuinely
+  # could not find (404). Such a failure means the bib_match table is
+  # incomplete, so downstream checks that treat a missing match as a problem
+  # (e.g. flagging an unresolvable DOI) could misfire. We surface it here, at
+  # lookup time; the paper keeps the bib_ids for `replace = FALSE`.
   net_err_vec <- if (!is.null(cr_data$error)) {
-    grepl("offline|connection|timeout|failed|http 5",
-          tolower(cr_data$error)) %in% TRUE
+    !is.na(cr_data$error) & !grepl("^HTTP 404", cr_data$error)
   } else {
     rep(FALSE, nrow(cr_data))
   }
@@ -1005,7 +1031,7 @@ add_bib_match <- function(paper, min_score = 50) {
     n_net <- sum(net_err_vec, na.rm = TRUE)
     if (n_net > 0) {
       msg <- sprintf(
-        "%d of %d reference lookups did not complete (network error); the bib_match table may be incomplete. Re-run add_bib_match() with a stable connection for full data.",
+        "%d of %d reference lookups did not complete (no connection, or no usable answer from Crossref); the bib_match table may be incomplete. Run add_bib_match(paper, replace = FALSE) with a stable connection to look them up again.",
         n_net, nrow(cr_data))
       message(msg)
       logger("add_bib_match", list(network_errors = n_net,
@@ -1075,28 +1101,44 @@ add_bib_match <- function(paper, min_score = 50) {
 
   # add bib_match table to paper object(s), recording lookup provenance per paper
   # so a network failure on one paper is not masked by another paper's success
-  paper_looked_up <- \(pid) {
-    pi <- cr_data$paper_id == pid
-    any(pi) && !all(net_err_vec[pi])
+  add_to_paper <- \(p) {
+    pi <- cr_data$paper_id == p$paper_id
+    looked_up <- any(pi) && !all(net_err_vec[pi])
+    failed <- cr_data$bib_id[pi & net_err_vec]
+    old <- p$bib_match
+    if (!looked_up && is.data.frame(old)) {
+      if (length(failed)) attr(p$bib_match, "failed_bib_ids") <- failed
+      return(p)
+    }
+
+    new <- bib_match_table[bib_match_table$paper_id == p$paper_id, ]
+    new$paper_id <- NULL
+    doi_ids <- bib$bib_id[bib$paper_id == p$paper_id & has_doi]
+    # a reference whose lookup failed keeps the match it has; without `replace`
+    # also one that was not looked up, or whose weak match has no better one
+    kept <- old$bib_id %in% failed
+    if (!replace)
+      kept <- kept | !old$bib_id %in% c(new$bib_id, attr(old, "failed_bib_ids"))
+    if (any(kept)) {
+      # their matches were found as before: by DOI, or by title with a score
+      ids <- old$bib_id[kept]
+      old_doi_ids <- attr(old, "doi_bib_ids") %||% old$bib_id[is.na(old[["score"]] %||% NA)]
+      doi_ids <- union(intersect(old_doi_ids, ids), setdiff(doi_ids, ids))
+      new <- dplyr::bind_rows(old[kept, , drop = FALSE], new) |>
+        dplyr::arrange(bib_id)
+    }
+    if (looked_up) {
+      attr(new, "looked_up") <- TRUE
+      attr(new, "doi_bib_ids") <- doi_ids
+      attr(new, "failed_bib_ids") <- if (length(failed)) failed
+    }
+    p$bib_match <- new
+    p
   }
   if (.is_paper(paper)) {
-    bib_match_table$paper_id <- NULL
-    if (paper_looked_up(paper$paper_id)) {
-      attr(bib_match_table, "looked_up") <- TRUE
-      attr(bib_match_table, "doi_bib_ids") <- bib$bib_id[bib$paper_id == paper$paper_id & has_doi]
-    }
-    paper$bib_match <- bib_match_table
+    paper <- add_to_paper(paper)
   } else if (.is_paper_list(paper)) {
-    paper <- lapply(paper, \(p) {
-      bib_match_i <- bib_match_table[bib_match_table$paper_id == p$paper_id, ]
-      bib_match_i$paper_id <- NULL
-      if (paper_looked_up(p$paper_id)) {
-        attr(bib_match_i, "looked_up") <- TRUE
-        attr(bib_match_i, "doi_bib_ids") <- bib$bib_id[bib$paper_id == p$paper_id & has_doi]
-      }
-      p$bib_match <- bib_match_i
-      p
-    }) |> paperlist()
+    paper <- lapply(paper, add_to_paper) |> paperlist()
   }
 
   paper

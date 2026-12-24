@@ -111,22 +111,42 @@ test_that("eprints_links finds links, mentions and DOIs on every EPrints reposit
 }))
 
 
-test_that(".reshare_info retrieves real metadata for a known public deposit", {
+# ReShare's server for the tests below: the parts of deposit 854001 that
+# .reshare_info() reads, with a made-up creator and made-up files. A nonexistent
+# eprint gets HTTP 401, not 404 (confirmed live 2026-10-05).
+reshare_server <- function(req) {
+  if (req$url != "https://reshare.ukdataservice.ac.uk/id/eprint/854001")
+    return(httr2::response(401))
+  httr2::response_json(body = list(
+    eprintid = 854001L, type = "data_collection", doi = "10.5255/UKDA-SN-854001",
+    title = "Architectures of displacement",
+    creators = list(list(name = list(given = "Ada", family = "Smith"))),
+    documents = list(
+      list(content = "data", files = list(list(filename = "interviews.zip"))),
+      list(content = "readme", files = list(list(filename = "readme.txt"))))))
+}
+
+test_that(".reshare_info reads the metadata of a public deposit", {
+  httr2::local_mocked_responses(reshare_server)
   info <- metacheck:::.reshare_info("854001")
 
   expect_false("error" %in% names(info))
   expect_equal(info$reshare_id, "854001")
   expect_equal(info$doi, "10.5255/UKDA-SN-854001")
-  expect_true(grepl("Architectures of displacement", info$title))
+  expect_equal(info$title, "Architectures of displacement")
+  expect_equal(info$authors[[1]], "Ada Smith")
+  # one entry per file, with the kind of the document it is in
+  expect_equal(vapply(info$files[[1]], \(f) f$filename, ""), c("interviews.zip", "readme.txt"))
+  expect_equal(vapply(info$files[[1]], \(f) f$content, ""), c("data", "readme"))
 })
 
 
 test_that("reshare_info warns and marks error for a nonexistent eprint", {
-  # A nonexistent eprint returns HTTP 401, not 404 (confirmed live
-  # 2026-10-05) -- .reshare_info()'s `!= 200` check treats any non-200
-  # identically, so this is already handled correctly; this test pins down
-  # that real status code so a future refactor that special-cased "404
-  # means not found" would not silently mishandle it.
+  # .reshare_info()'s `!= 200` check treats any non-200 identically; this
+  # test pins down ReShare's real status code (401) so a future refactor that
+  # special-cased "404 means not found" would not silently mishandle it.
+  local_mocked_bindings(online = \(...) TRUE)
+  httr2::local_mocked_responses(reshare_server)
   expect_warning(
     info <- reshare_info("999999999"),
     "could not be found"
@@ -140,6 +160,8 @@ test_that("reshare_info drops a stale pre-existing reshare_id column before reco
   # comment describes: passing reshare_links()'s own output (which already
   # has a reshare_id column) back into reshare_info() must not leave a
   # stale value, or a .x/.y suffix column, in the result.
+  local_mocked_bindings(online = \(...) TRUE)
+  httr2::local_mocked_responses(reshare_server)
   table <- data.frame(
     reshare_url = "https://reshare.ukdataservice.ac.uk/854001",
     reshare_id = "WRONG_STALE_VALUE",

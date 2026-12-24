@@ -111,6 +111,11 @@ check_orcid <- function(orcid) {
 }
 
 
+# Opens the answer of ORCID's public API at `path`; apart from the two functions
+# below so that the tests can replace it
+.orcid_open <- function(path) url(paste0("https://pub.orcid.org/v3.0/", path), "rb")
+
+
 #' Get ORCiD from Name
 #'
 #' @param family The family (last) name to search for
@@ -137,7 +142,7 @@ get_orcid <- function(family, given = "*") {
     given <- "*"
   }
 
-  query <- "https://pub.orcid.org/v3.0/search/?q=family-name:%s+AND+given-names:%s"
+  query <- "search/?q=family-name:%s+AND+given-names:%s"
 
   given2 <- given |>
     trimws() |>
@@ -148,7 +153,7 @@ get_orcid <- function(family, given = "*") {
     utils::URLencode()
 
   family2 <- trimws(family) |> utils::URLencode()
-  url <- sprintf(query, family2, given2) |> url("rb")
+  url <- sprintf(query, family2, given2) |> .orcid_open()
   on.exit(close(url))
 
   xml <- tryCatch(xml2::read_xml(url), error = function(e) {})
@@ -187,11 +192,11 @@ get_orcid <- function(family, given = "*") {
 #' }
 orcid_person <- function(orcid) {
   details <- lapply(orcid, \(x) {
-    path <- file.path("https://pub.orcid.org/v3.0", x, "person")
+    path <- file.path(x, "person")
 
     xml <- tryCatch(
       {
-        url <- suppressWarnings(url(path, "rb"))
+        url <- suppressWarnings(.orcid_open(path))
         on.exit(close(url))
         xml2::read_xml(url)
       },

@@ -18,7 +18,13 @@ project does not exist / is not reachable
 Get Short GitLab Project Path
 }
 \examples{
-gitlab_repo("gitlab-org/gitlab")
-gitlab_repo("https://gitlab.com/gitlab-org/gitlab/")
-gitlab_repo("https://gitlab.com/gitlab-org/gitlab.git")
+\donttest{
+if (online("gitlab.com")) {
+  # GitLab can be slow or refuse to answer; then this says why
+  tryCatch(gitlab_repo(c("gitlab-org/gitlab",
+                         "https://gitlab.com/gitlab-org/gitlab/",
+                         "https://gitlab.com/gitlab-org/gitlab.git")),
+           error = function(e) message(conditionMessage(e)))
+}
+}
 }

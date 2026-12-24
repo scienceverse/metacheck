@@ -561,7 +561,8 @@
     }
   }
 
-  # match rows made by metacheck's add_bib_match() have the older columns
+  # match rows made by metacheck's add_bib_match() have the older columns, also
+  # when it added them beside bibr's own
   for (tbl in c("bib_match", "metadata_match")) {
     df <- paper[[.bibr12_tables[[tbl]]]]
     rows <- tables[[tbl]]
@@ -569,8 +570,10 @@
 
     for (who in c("author", "editor")) {
       older <- df[[paste0(who, "s")]]
-      if (is.null(df[[who]]) && is.list(older)) {
-        rows[[who]] <- lapply(older, \(p) {
+      if (is.list(older)) {
+        only_older <- lengths(df[[who]] %||% vector("list", nrow(df))) == 0 &
+          vapply(older, NROW, integer(1)) > 0
+        rows[[who]][only_older] <- lapply(older[only_older], \(p) {
           if (!is.data.frame(p) || !nrow(p)) return(NULL)
           lapply(seq_len(nrow(p)), \(i) {
             person <- list(given = p$given[[i]], family = p$family[[i]])

@@ -62,11 +62,14 @@ test_that("dryad_info() does not crash on dryad_links()'s own output for an unfo
   # dryad_doi.x/.y suffixes that broke the SECOND join further down
   # (by = "dryad_doi") -- confirmed live 2026-09-19, and the same shape
   # in 6 other archive-*.R files (see their own test files / commit).
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = \(...) list(httr2::response(404)))
   paper <- test_paper(url = "https://doi.org/10.5061/dryad.notarealdataset999")
   links <- dryad_links(paper)
   expect_warning(
-    expect_no_error(dryad_info(links))
+    expect_no_error(info <- dryad_info(links)),
+    "could not be found on Dryad"
   )
+  expect_equal(info$error, "unfound")
 })
 
 test_that(".dryad_download_one_file reports a 401 distinctly from other failures (issue #456.6)", {

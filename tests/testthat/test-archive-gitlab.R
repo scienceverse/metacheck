@@ -69,8 +69,13 @@ test_that("gitlab_pat gets and sets the token", {
 })
 
 
-test_that("gitlab_repo normalizes a real public project's URL/path forms", {
+test_that("gitlab_repo normalizes a public project's URL/path forms", {
   expect_true(is.function(metacheck::gitlab_repo))
+
+  # gitlab.com has the page of these two projects and no other
+  pages <- paste0("https://gitlab.com/gitlab-org/", c("gitlab-test", "quality/triage-ops"))
+  httr2::local_mocked_responses(
+    \(req) httr2::response(if (req$method == "HEAD" && req$url %in% pages) 200 else 404))
 
   expect_equal(gitlab_repo("gitlab-org/gitlab-test"), "gitlab-org/gitlab-test")
   expect_equal(
@@ -85,7 +90,7 @@ test_that("gitlab_repo normalizes a real public project's URL/path forms", {
     gitlab_repo("https://gitlab.com/gitlab-org/gitlab-test.git"),
     "gitlab-org/gitlab-test"
   )
-  # a real public subgroup project (3 path segments), unlike GitHub's
+  # a public subgroup project (3 path segments), unlike GitHub's
   # exactly-two-segment github_repo()
   expect_equal(
     gitlab_repo("gitlab-org/quality/triage-ops"),
@@ -98,7 +103,7 @@ test_that("gitlab_repo normalizes a real public project's URL/path forms", {
   # length-0 guard, no network call
   expect_null(gitlab_repo(character(0)))
 
-  # a real 404
+  # a project without a page
   expect_null(gitlab_repo("gitlab-org/nonexistent-repo-xyz-should-404"))
 
   # vectorized
@@ -115,25 +120,6 @@ test_that("gitlab_tree_files reports gated=TRUE for an invalid repo with no netw
   expect_null(result$files)
   expect_true(is.na(result$default_branch))
   expect_true(is.na(result$license))
-})
-
-
-test_that("gitlab_tree_files lists a real, small, stable public project", {
-  # gitlab-org/gitlab-test is GitLab's own long-lived internal test fixture
-  # project (used in GitLab's own test suite for years): small (59 entries,
-  # single tree page, confirmed live 2026-10-05), extremely unlikely to be
-  # deleted or restructured.
-  result <- gitlab_tree_files("gitlab-org/gitlab-test")
-
-  expect_false(result$gated)
-  expect_true(is.na(result$reason))
-  expect_equal(result$license, "mit")
-  expect_true("README.md" %in% result$files$path)
-  expect_true(result$files$size[result$files$path == "README.md"] > 0)
-  expect_equal(
-    names(result$files),
-    c("repo", "clean_repo", "name", "path", "download_url", "size", "type")
-  )
 })
 
 
@@ -268,7 +254,14 @@ test_that("gitlab_tree_files does not give a cut-off or failed listing as comple
   # without a failure every file is listed
   all_files <- listed()
   expect_false(all_files$gated)
+  expect_true(is.na(all_files$reason))
+  expect_equal(all_files$license, "mit")
   expect_equal(nrow(all_files$files), 150)
+  expect_equal(all_files$files$size[all_files$files$path == "data/f001.csv"], 12)
+  expect_equal(
+    names(all_files$files),
+    c("repo", "clean_repo", "name", "path", "download_url", "size", "type")
+  )
 })
 
 test_that("gitlab_tree_files leaves a symbolic link out of the files (#700)", {

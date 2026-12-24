@@ -14,9 +14,7 @@ test_that("osf_file_download accepts the mode names", {
 
 
 test_that("mode = 'files' is still accepted as a name for 'select'", {
-  skip_if_quick() # downloads from OSF for real
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
+  skip_osf() # downloads from OSF for real
 
   # "files" named a transport rather than an intent, but callers used it, so
   # it keeps working.
@@ -31,9 +29,7 @@ test_that("mode = 'files' is still accepted as a name for 'select'", {
 
 
 test_that(".osf_walk_nodes finds every component and its title", {
-  skip_if_quick() # walks the real OSF node tree
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
+  skip_osf() # walks the real OSF node tree
 
   nodes <- .osf_walk_nodes("pngda")
 
@@ -55,9 +51,7 @@ test_that(".osf_walk_nodes finds every component and its title", {
 
 
 test_that("mode = 'all' downloads a whole single-node project", {
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
-  skip_if_quick()
+  skip_osf()
 
   # Not mocked: the archive is streamed to a file path, and httptest2 does not
   # replay req_perform(path = ) (the same limitation the zip tests work around
@@ -93,9 +87,7 @@ test_that("mode = 'all' downloads a whole single-node project", {
 
 
 test_that("mode = 'all' retrieves as much as mode = 'select'", {
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
-  skip_if_quick()
+  skip_osf()
 
   # pngda is the hard case: 9 nodes, 57 files, and 29 of those on a linked
   # GitHub add-on that no OSF archive can contain. "all" has to fetch those
@@ -121,9 +113,7 @@ test_that("mode = 'all' retrieves as much as mode = 'select'", {
 
 
 test_that("mode = 'all' unpacks a name the OSF stores in the old DOS characters (#680)", {
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
-  skip_if_quick()
+  skip_osf()
 
   # The OSF's zip of 9gju4 (about 10 MB) stores the dissertation PDF's name,
   # with an "o" with two dots, in CP437; a whole-zip utils::unzip() stopped on
@@ -141,9 +131,7 @@ test_that("mode = 'all' unpacks a name the OSF stores in the old DOS characters 
 
 
 test_that("mode = 'all' names folders after component titles", {
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
-  skip_if_quick()
+  skip_osf()
 
   download_to <- withr::local_tempdir()
   osf_cache_clear()

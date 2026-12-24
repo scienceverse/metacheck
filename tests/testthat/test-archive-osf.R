@@ -756,7 +756,7 @@ test_that("osf_preprint_list warns when the OSF refused the list", {
 })
 
 test_that("osf_info - view_only", {
-  skip_if_offline("api.osf.io")
+  skip_osf()
 
   osf_id <- "iywec?view_only=f171281f212f4435917b16a9e581a73b"
   self <- "https://api.osf.io/v2/nodes/iywec/?view_only=f171281f212f4435917b16a9e581a73b"
@@ -764,8 +764,6 @@ test_that("osf_info - view_only", {
   obs <- osf_info(osf_id)
   expect_equal(obs$osf_type, "nodes")
   expect_equal(obs$self, self)
-
-  skip_if_quick()
 
   obs <- osf_info(osf_id, recursive = TRUE)
   exp <- c("Objects", "osfstorage", "comb.jpg")

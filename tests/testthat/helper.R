@@ -104,6 +104,9 @@ test_that <- function(desc, code, mock = "none") {
   if (mock == "mock") {
     httptest2::use_mock_api()
     on.exit(httptest2::stop_mocking())
+    # recorded answers need no connection
+    testthat::local_mocked_bindings(online = \(...) TRUE, .package = "metacheck")
+    testthat::local_mocked_bindings(has_internet = \() TRUE, .package = "curl")
   } else if (mock == "capture") {
     Sys.setenv("MOCK_CAPTURE" = "TRUE")
     httptest2::start_capturing()
@@ -161,13 +164,12 @@ skip_llm <- function() {
   skip_if(!nzchar(Sys.getenv("GROQ_API_KEY")), "No GROQ_API_KEY set")
 }
 
-# skip if requires OSF API
+# skip if requires OSF API, also when it answers with an error
 skip_osf <- function() {
   if (quick) skip("OSF")
   skip_on_cran()
-  skip_on_covr()
   skip_if_offline("api.osf.io")
-  skip_if_not(osf_api_check() == "ok", "OSF API unavailable")
+  skip_if_not(osf_api_check(on_error = "ignore") == "OK", "OSF API unavailable")
 }
 
 # skip when running quick checks

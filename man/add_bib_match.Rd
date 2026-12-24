@@ -4,18 +4,29 @@
 \alias{add_bib_match}
 \title{Match table from bib table}
 \usage{
-add_bib_match(paper, min_score = 50)
+add_bib_match(paper, min_score = 50, replace = TRUE)
 }
 \arguments{
 \item{paper}{a paper or paperlist object}
 
 \item{min_score}{minimal score that is taken to be a reliable match}
+
+\item{replace}{\code{TRUE} (the default) looks up every reference and replaces
+the matches the paper has. \code{FALSE} looks up only the references without a
+match, with one that scores below \code{min_score}, or whose last lookup
+failed, and keeps the other matches; a weak match stays when no better one
+is found. A score of 1 or less is on bibr's 0-1 scale, where \code{min_score}
+counts as a percentage. The paper object remembers which lookups failed; a
+file written with \code{\link[=paper_write]{paper_write()}} does not.}
 }
 \value{
 the paper or paperlist with bib_match table added
 }
 \description{
-Match table from bib table
+A reference whose lookup failed keeps the match it has. A lookup failed when
+Crossref could not be reached, or gave an error or an answer that cannot be
+read. Only a DOI that Crossref does not have (HTTP 404), or a search that
+finds nothing, removes a match.
 }
 \examples{
 \donttest{

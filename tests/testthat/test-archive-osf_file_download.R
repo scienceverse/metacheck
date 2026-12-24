@@ -473,7 +473,7 @@ test_that("osf_file_download github", {
   osf_cache_clear()
   withr::defer(osf_cache_clear())
 
-  skip_if_quick() # won't be mocked
+  skip_osf() # won't be mocked
 
   osf_id <- "mc45x"
   download_to <- withr::local_tempdir()
@@ -512,7 +512,7 @@ test_that("osf_file_download ignore_folder_structure", {
   osf_cache_clear()
   withr::defer(osf_cache_clear())
 
-  skip_if_quick() # won't be mocked
+  skip_osf() # won't be mocked
 
   # https://github.com/scienceverse/metacheck/issues/100
   osf_id <- c("mjrpy")
@@ -560,9 +560,7 @@ test_that("osf_file_download registrations", {
 
 
 test_that("downloads are verified against the file system", {
-  skip_if_quick() # downloads from OSF for real
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
+  skip_osf() # downloads from OSF for real
 
   # A small single-file project, not pngda: this test only needs the
   # verification columns to be right, and downloading 57 files over the network
@@ -594,9 +592,7 @@ test_that("downloads are verified against the file system", {
 
 
 test_that("files skipped by a size limit are not reported as failures", {
-  skip_if_quick() # downloads 57 files from OSF for real
-  skip_if_not(online("api.osf.io"))
-  skip_on_cran()
+  skip_osf() # downloads 57 files from OSF for real
 
   download_to <- withr::local_tempdir()
 

@@ -398,19 +398,45 @@ test_that(".crossref_parse_item reads a record with null fields (U13)", {
 })
 
 test_that("doi_ra tells registered from missing DOIs", {
-  skip_if_not(online("doi.org"))
+  asked <- NULL
+  local_mocked_bindings(online = \(...) TRUE)
+  httr2::local_mocked_responses(function(req) {
+    asked <<- c(asked, utils::URLdecode(req$url))
+    httr2::response_json(body = list(
+      list(DOI = "10.1037/0033-2909.126.1.78", RA = "Crossref"),
+      list(DOI = "10.1037/0033-2909.1261.7", status = "DOI does not exist"),
+      list(DOI = "10.48550/arxiv.1706.03762", RA = "DataCite")))
+  })
   ra <- doi_ra(c("10.1037/0033-2909.126.1.78", "10.1037/0033-2909.1261.7",
                  NA, "https://doi.org/10.48550/arxiv.1706.03762"))
+  # one request for all of them
+  expect_equal(asked, paste0(
+    "https://doi.org/ra/10.1037/0033-2909.126.1.78,10.1037/0033-2909.1261.7,",
+    "10.48550/arxiv.1706.03762"))
   expect_equal(ra$ra, c("Crossref", NA, NA, "DataCite"))
   expect_equal(ra$exists, c(TRUE, FALSE, NA, TRUE))
 })
 
-test_that("datacite_query finds a title misread from the PDF", {
-  skip_if_not(online("api.datacite.org"))
+test_that("datacite_query searches for any word of a title misread from the PDF", {
+  asked <- NULL
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = \(urls, ...) {
+    asked <<- c(asked, utils::URLdecode(urls))
+    list(httr2::response_json(body = list(data = list(list(
+      id = "10.48550/arxiv.1512.03385",
+      attributes = list(
+        titles = list(list(title = "Deep Residual Learning for Image Recognition")),
+        publicationYear = 2015L, types = list(resourceTypeGeneral = "Preprint"),
+        creators = list(list(familyName = "He", givenName = "Kaiming"))))))))
+  })
   dc <- datacite_query(c("Deep residual learning for image recog- nition", NA))
-  expect_true("10.48550/arxiv.1512.03385" %in% dc$doi[dc$query == 1])
-  expect_false(2 %in% dc$query)
-  expect_true(all(c("title", "year", "authors", "type") %in% names(dc)))
+  # nothing is asked for the title that is NA
+  expect_length(asked, 1)
+  expect_match(asked, fixed = TRUE,
+               "titles.title:(deep OR residual OR learning OR for OR image OR recog OR nition)")
+  expect_equal(dc, data.frame(
+    query = 1L, doi = "10.48550/arxiv.1512.03385",
+    title = "Deep Residual Learning for Image Recognition", year = 2015L,
+    authors = "He, Kaiming", type = "Preprint", error = FALSE))
 })
 
 test_that("datacite_query reads a record without a title, and searches operators as words", {
@@ -531,6 +557,130 @@ test_that("add_bib_match records looked_up provenance per paper in a batch", {
   expect_null(attr(out[[2]]$bib_match, "looked_up"))
 })
 
+test_that("add_bib_match keeps the match of a reference whose lookup failed (#245)", {
+  # one is found again, Crossref does not have one, and the others get no
+  # usable answer
+  errors <- c(NA, "HTTP 404", "HTTP 403", "HTTP 407", "HTTP 408", "HTTP 429",
+              "HTTP 503", "connection error")
+  id <- seq_along(errors)
+  paper <- test_paper("Matched before")
+  paper$bib <- data.frame(bib_id = id, doi = paste0("10.1098/", id), title = "T",
+                          container = "J", authors = "A")
+  local_mocked_bindings(crossref_doi = \(doi, ...) data.frame(DOI = doi, title = "old", year = 2001L))
+  paper <- add_bib_match(paper)
+  expect_equal(paper$bib_match$title, rep("old", 8))
+
+  local_mocked_bindings(crossref_doi = \(doi, ...) data.frame(
+    DOI = doi, title = ifelse(is.na(errors), "new", NA),
+    year = ifelse(is.na(errors), 2002L, NA), error = errors))
+  expect_message(again <- add_bib_match(paper), "6 of 8 reference lookups did not complete")
+  expect_equal(again$bib_match$bib_id, c(1, 3:8))
+  expect_equal(again$bib_match$title, c("new", rep("old", 6)))
+  expect_equal(again$bib_match$year, c(2002, rep(2001, 6)))
+  expect_true(attr(again$bib_match, "looked_up"))
+  expect_setequal(attr(again$bib_match, "doi_bib_ids"), id)
+
+  # replace = FALSE finishes this: it asks for what failed, and for the DOI
+  # Crossref does not have; bib 8 fails again
+  asked <- NULL
+  local_mocked_bindings(crossref_doi = \(doi, ...) {
+    asked <<- c(asked, doi)
+    data.frame(DOI = doi, title = c(NA, "new", NA, "new", "new", "new", NA),
+               error = c("HTTP 404", NA, "HTTP 404", NA, NA, NA, "offline"))
+  })
+  suppressMessages(done <- add_bib_match(again, replace = FALSE))
+  expect_equal(asked, paste0("10.1098/", 2:8))
+  expect_equal(done$bib_match$bib_id, c(1, 3, 5:8))
+  expect_equal(done$bib_match$title, c(rep("new", 5), "old"))
+  asked <- NULL
+  local_mocked_bindings(crossref_doi = \(doi, ...) {
+    asked <<- c(asked, doi)
+    data.frame(DOI = doi, title = c(NA, NA, "new"))
+  })
+  done <- add_bib_match(done, replace = FALSE)
+  expect_equal(asked, paste0("10.1098/", c(2, 4, 8)))
+  expect_equal(done$bib_match$title, rep("new", 6))
+
+  # without a connection the paper keeps its matches, also in a list
+  other <- test_paper("Never matched")
+  other$bib <- paper$bib
+  local_mocked_bindings(crossref_doi = \(doi, ...) data.frame(DOI = doi, error = "offline"))
+  out <- suppressMessages(add_bib_match(paperlist(paper, other)))
+  expect_equal(out[[1]]$bib_match, paper$bib_match, ignore_attr = "failed_bib_ids")
+  expect_equal(NROW(out[[2]]$bib_match), 0)
+  expect_null(attr(out[[2]]$bib_match, "looked_up"))
+})
+
+test_that("add_bib_match keeps the matches when the answer is not Crossref's (#245)", {
+  # a login page, for the references with a DOI and those searched by title
+  paper <- demopaper()
+  asked <- 0
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = \(urls, ...) {
+    asked <<- asked + length(urls)
+    lapply(urls, \(u) httr2::response(200, headers = list(`Content-Type` = "text/html"),
+                                      body = charToRaw("<html>Please log in</html>")))
+  })
+  expect_message(out <- add_bib_match(paper), "5 of 5 reference lookups did not complete")
+  expect_equal(nrow(paper$bib_match), 3)
+  expect_equal(out$bib_match, paper$bib_match, ignore_attr = "failed_bib_ids")
+  # all of them are asked for again
+  asked <- 0
+  suppressMessages(add_bib_match(out, replace = FALSE))
+  expect_equal(asked, 5)
+})
+
+test_that("add_bib_match(replace = FALSE) looks up only what has no good match (#245)", {
+  paper <- test_paper("Partly matched")
+  paper$bib <- data.frame(
+    bib_id = 1:6,
+    doi = c("10.1098/a", NA, NA, NA, "10.1098/e", NA),
+    title = paste("Title", 1:6), container = "J", authors = "A"
+  )
+  # found by its DOI (no score); by title: good, weak, good on bibr's scale; none
+  paper$bib_match <- data.frame(
+    bib_id = 1:4, service = "crossref", score = c(NA, 80, 30, 0.98),
+    doi = c("10.1098/a", "10.1/b", "10.1/c", "10.1/d"), title = "old"
+  )
+  asked <- c()
+  local_mocked_bindings(
+    crossref_doi = \(doi, ...) {
+      asked <<- c(asked, doi)
+      data.frame(DOI = doi, title = "new")
+    },
+    crossref_query = \(ref, ...) {
+      asked <<- c(asked, ref$title)
+      found <- ref$title == "Title 6"
+      data.frame(ref = ref$title, DOI = ifelse(found, "10.1/f", NA),
+                 title = ifelse(found, "new", NA), score = ifelse(found, 90, NA))
+    }
+  )
+  out <- add_bib_match(paper, replace = FALSE)
+  expect_equal(asked, c("10.1098/e", "Title 3", "Title 6"))
+  # the weak match stays, as nothing better was found
+  expect_equal(out$bib_match$bib_id, 1:6)
+  expect_equal(out$bib_match$title, c("old", "old", "old", "old", "new", "new"))
+  expect_equal(out$bib_match$score, c(NA, 80, 30, 0.98, NA, 90))
+  expect_setequal(attr(out$bib_match, "doi_bib_ids"), c(1, 5))
+
+  # a higher min_score makes more matches weak: 0.98 counts as 98
+  asked <- c()
+  add_bib_match(paper, min_score = 85, replace = FALSE)
+  expect_equal(asked, c("10.1098/e", "Title 2", "Title 3", "Title 6"))
+
+  # a paper without matches: every reference is looked up
+  asked <- c()
+  none <- paper
+  none$bib_match <- NULL
+  expect_no_warning(add_bib_match(none, replace = FALSE))
+  expect_length(asked, 6)
+
+  # nothing left to look up
+  paper$bib <- paper$bib[c(1, 2, 4), ]
+  asked <- c()
+  expect_identical(add_bib_match(paper, replace = FALSE), paper)
+  expect_null(asked)
+})
+
 test_that("crossref_query offline returns one row per structured reference and add_bib_match does not error", {
   local_mocked_bindings(online = \(...) FALSE)
   p <- test_paper("Offline test")
@@ -566,8 +716,16 @@ test_that("crossref_query and add_bib_match without a connection (M-1)", {
   expect_equal(nrow(obs), nrow(paper$bib))
 
   # two or more references without a DOI stopped add_bib_match()
+  matches <- paper$bib_match
+  paper$bib_match <- NULL
   suppressMessages(paper_bm <- add_bib_match(paper))
   expect_equal(nrow(paper_bm$bib_match), 0)
+
+  # the matches the paper has are not lost (#245)
+  expect_equal(nrow(matches), 3)
+  paper$bib_match <- matches
+  suppressMessages(paper_bm <- add_bib_match(paper))
+  expect_equal(paper_bm$bib_match, matches, ignore_attr = "failed_bib_ids")
 })
 
 test_that("a DOI or reference given more than once is requested once (M-8)", {

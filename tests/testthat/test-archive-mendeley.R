@@ -53,7 +53,20 @@ test_that("mendeley_links builds a NA link for an unresolvable id, not a malform
 })
 
 
-test_that(".mendeley_info retrieves real metadata for a known public dataset", {
+test_that(".mendeley_info reads the metadata of a public dataset", {
+  # this dataset's record, cut down to the fields the function reads, with a
+  # made-up author
+  httr2::local_mocked_responses(function(req) {
+    if (req$url != "https://data.mendeley.com/public-api/datasets/vjtxybrc28")
+      return(httr2::response(404))
+    httr2::response_json(body = list(
+      id = "vjtxybrc28",
+      name = "Reference group influences and campaign exposure effects on rhino horn demand",
+      doi = list(id = "10.17632/vjtxybrc28.1"),
+      contributors = list(list(first_name = "Ada", last_name = "Smith")),
+      data_licence = list(short_name = "CC BY 4.0"),
+      files = list(list(filename = "rhusers1.csv"))))
+  })
   info <- metacheck:::.mendeley_info("vjtxybrc28")
 
   expect_false("error" %in% names(info))
@@ -63,7 +76,7 @@ test_that(".mendeley_info retrieves real metadata for a known public dataset", {
   )
   expect_equal(info$doi, "10.17632/vjtxybrc28.1")
   expect_equal(info$license, "CC BY 4.0")
-  expect_true(grepl("Dang Vu", info$authors[[1]]))
+  expect_equal(info$authors[[1]], "Ada Smith")
   # files is the raw parsed-JSON list (rec$files), not a data frame, unlike
   # several sibling archive-*.R files' own `files` columns -- confirmed
   # directly rather than assumed.
@@ -72,7 +85,8 @@ test_that(".mendeley_info retrieves real metadata for a known public dataset", {
 })
 
 
-test_that(".mendeley_info marks a malformed id as unfound (real HTTP 400)", {
+test_that(".mendeley_info marks a malformed id as unfound (HTTP 400)", {
+  httr2::local_mocked_responses(function(req) httr2::response(400))
   expect_warning(
     info <- metacheck:::.mendeley_info("zzzzznope"),
     "could not be found"
@@ -84,16 +98,10 @@ test_that(".mendeley_info marks a malformed id as unfound (real HTTP 400)", {
 test_that(".mendeley_info reports a well-formed but nonexistent id as unfound", {
   # Mendeley has answered this two ways: HTTP 200 with only an error in the
   # body ({"error":{"message":"error - dataset not found","status":404}},
-  # 2026-10-05), and HTTP 400 (2026-10-14). Both are reported as "unfound";
-  # the live request below covers whichever Mendeley gives today, and the
-  # mocked one the 200-with-error answer.
+  # 2026-10-05), and HTTP 400 (2026-10-14; the test above). Both are reported
+  # as "unfound".
+  httr2::local_mocked_responses(function(req) httr2::response_json(
+    body = list(error = list(message = "error - dataset not found", status = 404))))
   info <- suppressWarnings(metacheck:::.mendeley_info("doesnotexist12345xyz"))
   expect_equal(info$error, "unfound")
-
-  local({
-    httr2::local_mocked_responses(function(req) httr2::response_json(
-      body = list(error = list(message = "error - dataset not found", status = 404))))
-    info2 <- suppressWarnings(metacheck:::.mendeley_info("doesnotexist12345xyz"))
-    expect_equal(info2$error, "unfound")
-  })
 })

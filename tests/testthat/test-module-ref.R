@@ -1085,6 +1085,8 @@ test_that("ref_accuracy counts references without a DOI and suggests a DOI for c
   # counted neither as checked nor as without a DOI, and no DOI was suggested
   # bib 3 printed no DOI; CrossRef found one. The demo cites only its first
   # author, which would be flagged
+  mock_no_search()
+  local_mocked_bindings(doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = FALSE))
   demo3 <- \() {
     p <- demopaper0()
     p$bib$authors[p$bib$bib_id == 3] <- "Lakens, Daniël; Scheel, Anne M; Isager, Peder M"

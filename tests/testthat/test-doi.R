@@ -209,7 +209,7 @@ test_that("doi_lookup and openalex_doi keep the other DOIs when one fails (U12)"
   # return() inside tryCatch() returned from the function: one 404 gave NULL
   ok <- list(DOI = "10.1/ok", title = "Fine",
              author = list(list(family = "Smith", given = "A"), list(name = "The Lab")))
-  local_mocked_bindings(.batch_query = function(urls, ...) {
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = function(urls, ...) {
     lapply(urls, function(u) if (grepl("bad", u)) httr2::response(404) else
       httr2::response(200, headers = list(`Content-Type` = "application/json"),
                       body = charToRaw(jsonlite::toJSON(ok, auto_unbox = TRUE))))

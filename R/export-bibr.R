@@ -648,7 +648,8 @@ write_bibr_jsonl <- function(paper,
       authors <- list()
       et_al <- FALSE
       if (!is.null(match_row)) {
-        raw_ma <- if ("author" %in% names(match_row)) {
+        # a match add_bib_match() added beside bibr's own has only `authors`
+        raw_ma <- if (length(unlist(match_row[["author"]]))) {
           match_row$author[[1L]]
         } else if ("authors" %in% names(match_row)) {
           match_row$authors[[1L]]
