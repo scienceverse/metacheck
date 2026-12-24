@@ -79,6 +79,7 @@
   xml_text <- readLines(path, warn = FALSE) |>
     paste(collapse = "\n") |>
     gsub("(https?://)\\s+", "\\1", x = _) # whitespace in url
+  xml_text <- .plain_signs(xml_text)
   mark <- c(intToUtf8(0xE000), intToUtf8(0xE001))
   at <- gregexpr("(?:https?|ftp)://[^\\s<>\"']+", xml_text, perl = TRUE)
   addresses <- regmatches(xml_text, at)[[1]]
@@ -139,6 +140,41 @@
 }
 
 
+#' Write special spaces, hyphens and comparison signs as the ordinary ones
+#'
+#' Publishers print "p < .05" with no-break, thin or other special spaces, which
+#' `\\s` does not match, so a statistic in a legend or a table cell was not
+#' found. Wiley's files write "p-value" with the hyphen U+2010, so a column with
+#' this heading did not count as one with p-values. Some print a full-width or
+#' raised sign for "<", or the slanted form of "\u2264". The text of a paper gets ordinary spaces and signs, so that every
+#' function that searches it needs to know only those.
+#'
+#' @param text a character vector
+#' @param lt,gt how "<" and ">" are written: as in raw XML, or as themselves
+#'
+#' @returns the text with ordinary spaces, hyphens and signs
+#' @noRd
+.plain_signs <- function(text, lt = "&lt;", gt = "&gt;") {
+  text |>
+    gsub("[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]", " ", x = _, perl = TRUE) |>
+    gsub("[\u2010\u2011]", "-", x = _, perl = TRUE) |>
+    gsub("\u00AD", "", x = _, fixed = TRUE) |> # where a word may be broken
+    gsub("[\uFF1C\u02C2]", lt, x = _, perl = TRUE) |>
+    gsub("[\uFF1E\u02C3]", gt, x = _, perl = TRUE) |>
+    gsub("\uFF1D", "=", x = _, fixed = TRUE) |>
+    gsub("[\u2A7D\u2266]", "\u2264", x = _, perl = TRUE) |>
+    gsub("[\u2A7E\u2267]", "\u2265", x = _, perl = TRUE)
+}
+
+# The same for all texts in a list, such as the one .jats_extras() returns, and
+# for the names in it: affiliations and headings are looked up by their text.
+.plain_signs_all <- function(x) {
+  if (is.list(x)) x[] <- lapply(x, .plain_signs_all)
+  if (is.character(x)) x[] <- .plain_signs(x, lt = "<", gt = ">")
+  if (!is.null(names(x))) names(x) <- .plain_signs(names(x), lt = "<", gt = ">")
+  x
+}
+
 # The signs of the font "Mathematical Pi" by the numbers of their glyphs, for
 # .repair_signs(). Each was looked up on printed pages, but for 14 of the
 # capital Greek letters: these follow from their order, which is the alphabet's.
@@ -181,10 +217,26 @@
 #' back next to p-values and, for "<", after F and t. In other fonts a minus is
 #' read as "\u00C0", and the eta of a partial or generalized eta squared as "h".
 #'
+#' The same keys, without the spaces, are read in articles of other publishers
+#' ("P,0.05", "P.0.05", "P50.032"), with "f" for "\u2264". Another font, of Nature's
+#' journals, has "o" for "<" and "4" for ">" ("Po0.05", "P40.05"). With the keys of
+#' the first font in the same file, "o" is "\u2265". "!" is "\u2265" as well. Compared
+#' with the publishers' XML, these stand for no other sign, but in one article
+#' "5" is "<": its "=" is read correctly, and it has none of the other keys.
+#'
+#' In files with the keys of the first font, "5" is also "=" after n, df, F, t, r
+#' and other statistics. A t or z whose value starts with "2" and another digit is
+#' left as it is, as this font has the minus on "2". "6" is "\u00B1" there and in
+#' files with the quarter (see below), as in "mean 6 SD" and "2.67 6 0.38", if
+#' the file has no "\u00B1" of its own. "3" can be "\u00D7", but is a number too often.
+#'
 #' In other articles, mostly of Elsevier's journals, "=" is read as the fraction
 #' one quarter ("p \u00BC .81"). It is put back in the whole file when it stands
 #' between a statistic and a number somewhere in it; a real quarter was only
 #' found in files without this. "6 \u00BC" stays, as that is how "\u2260" is read.
+#' The same font has "\u00C2" for "\u00D7" and "\u00C1" for the raised decimal point of
+#' some journals ("0\u00C105" is "0\u00B705"), and in formulas a colon for the decimal
+#' point and "\u00F0" and "\u00DE" for the brackets ("F\u00F02; 36\u00DE = 7:56, p = 0:0018").
 #'
 #' The eta and chi of a squared statistic are read as other letters or left out
 #' in many journals; `.repair_squared()` puts them back.
@@ -215,8 +267,15 @@
       fix("[\u202A-\u202C]", "", x = _)
   }
 
+  # which fonts the file has; before the signs that show it are replaced
+  p <- "(\\b[Pp]s?(?:[\\s-]values?)?\\s+)"
+  p_alone <- "((?<![\\w.-])[Pp]s?(?:[\\s-]values?)?)"
+  spaced <- has(paste0(p, ",\\s*0?\\.\\d"))
+  keys <- has(paste0(p_alone, "(?:[,.]0?\\.\\d|\\s*f\\s*0\\.\\d)"))
+  quarter <- has("(?:\\b(?:[pPtTFrRnNdMbBzZ]|S[DE]|df)|[\u03B1-\u03C9]|\\))\\s*\u00BC\\s*[\u00C0\u2212-]?\\s*[.:]?\\d")
+
   # "=" read as one quarter. This comes first: the rules below look for a "=".
-  if (has("(?:\\b(?:[pPtTFrRnNdMbBzZ]|S[DE]|df)|[\u03B1-\u03C9]|\\))\\s*\u00BC\\s*[\u00C0\u2212-]?\\s*[.:]?\\d")) {
+  if (quarter) {
     text <- fix("(?<!6)(?<!6\\s)\u00BC", "=", x = text)
   }
 
@@ -225,15 +284,28 @@
   # (".001"), and after p, F and t. Before other numbers it can be a comma, as in
   # "CaCl 2 , 0.5 mol" or "2015 , 2016". In such a file "P 5 0.04" is "P = 0.04";
   # in others it can be a row or a participant with this number.
-  p <- "(\\b[Pp]s?(?:[\\s-]values?)?\\s+)"
-  if (has(paste0(p, ",\\s*0?\\.\\d"))) {
+  if (spaced) {
     text <- text |>
       fix(paste0(p, ",(?=\\s*0?\\.\\d)"), "\\1&lt;", x = _) |>
       fix("(\\s|<cell[^>]*>),(?=\\s*\\.\\d)", "\\1&lt;", x = _) |>
       fix("(\\b[Ft]s?(?:\\s*[(\\[][\\d\\s.,]+[)\\]])?\\s+),(?=\\s*\\d{1,3}(?![\\w%]|\\.\\d+%))", "\\1&lt;", x = _) |>
       fix(paste0(p, "5(?=\\s+0?\\.\\d)"), "\\1=", x = _)
   }
+  # The signs written against the P. A number has to follow the comma or the
+  # full stop at once: "Cas-P, 0.33" and "i.p. 0.02 ml" are text. "o", "4" and
+  # "5" need a zero before the point, as "Po.6", "P4.2" and "P5.1" are labels.
+  if (keys) {
+    text <- text |>
+      fix(paste0(p_alone, ",(?=0?\\.\\d)"), "\\1 &lt; ", x = _) |>
+      fix(paste0(p_alone, "\\.\\s?(?=0?\\.\\d)"), "\\1 &gt; ", x = _) |>
+      fix(paste0(p_alone, "\\s*5\\s*(?=0\\.\\d|1\\.0+(?!\\d))"), "\\1 = ", x = _) |>
+      fix(paste0(p_alone, "\\s*f\\s*(?=0\\.\\d)"), "\\1 \u2264 ", x = _)
+  } else if (has(paste0(p_alone, "\\s*o\\s*0\\.\\d"))) {
+    text <- fix(paste0(p_alone, "\\s*4\\s*(?=0\\.\\d)"), "\\1 &gt; ", x = text)
+  }
   text <- text |>
+    fix(paste0(p_alone, "\\s*o\\s*(?=0\\.\\d)"), if (keys) "\\1 \u2265 " else "\\1 &lt; ", x = _) |>
+    fix(paste0(p_alone, "\\s*!\\s*(?=0?\\.\\d)"), "\\1 \u2265 ", x = _) |>
     fix(paste0(p, "\\.(?=\\s*0?\\.\\d)"), "\\1&gt;", x = _) |>
     fix(paste0(p, "#(?=\\s*0?\\.\\d)"), "\\1\u2264", x = _) |>
     fix("\u00C0(?=\\.?\\d)", "\u2212", x = _) |> # the French word has a space after it
@@ -241,7 +313,9 @@
     # not with "<" or after a hyphen: "h 2 p < 0.01" and "cis-h 2 p = 0.03" can be
     # a heritability with its p-value
     fix("(?<![-\u2010])\\bh\\s*2\\s*([pG])(?=\\s*=\\s*0?\\.\\d)", "\u03B7\\12", x = _)
-  text <- .repair_squared(text)
+  text <- text |>
+    .repair_other_signs(five = keys || spaced, six = keys || spaced || quarter) |>
+    .repair_squared()
   if (!has_font) return(text)
 
   # no letter before it, as in "G 2 (1) = 5.1"
@@ -261,6 +335,74 @@
     fix(paste0("(\\bp", compare, "0?\\.\\d+(?:\\s*[,;]\\s*|\\s+))2", share), "\\1\u03B72", x = _)
 }
 
+# The signs of other statistics than p-values, for .repair_signs(), which says
+# what they are read as. `five` and `six`: the file has a font with "=" on "5",
+# or with "\u00B1" on "6". Compared with the publishers' XML of 40 journals.
+.repair_other_signs <- function(text, five, six) {
+  fix <- function(pattern, replacement, x) {
+    gsub(paste0("(*UCP)", pattern), replacement, x = x, perl = TRUE)
+  }
+  has <- function(pattern) grepl(paste0("(*UCP)", pattern), text, perl = TRUE)
+
+  if (grepl("\u00C2", text, fixed = TRUE)) {
+    text <- fix("(?<=[\\s\\d)>])\u00C2(?=[\\s\\d(<])", "\u00D7", x = text)
+  }
+
+  # a raised decimal point, as in "p = 0\u00B705"
+  if (grepl("\u00C1", text, fixed = TRUE)) {
+    text <- fix("(?<=\\d)\u00C1(?=\\d)", "\u00B7", x = text)
+  }
+
+  df <- "(?:\\s*[(\\[][\\d\\s.,]+[)\\]])"
+  if (five) {
+    text <- text |>
+      fix("((?<![\\w.-])(?:[nN]s?|df))(?:\\s+5\\s+|5)(?=[1-9][\\d,]*(?!\\w|\\.\\d))", "\\1 = ", x = _) |>
+      fix(paste0("((?<![\\w.-])F", df, "?)\\s+5\\s+(?=\\d*\\.\\d)"), "\\1 = ", x = _) |>
+      fix(paste0("((?<![\\w.-])F", df, ")5(?=\\d*\\.\\d)"), "\\1 = ", x = _) |>
+      fix(paste0("((?<![\\w.-])[tz]", df, "?)\\s+5\\s+(?=(?!2\\d)\\d*\\.\\d)"), "\\1 = ", x = _) |>
+      fix(paste0("((?<![\\w.-])[tz]", df, ")5(?=(?!2\\d)\\d*\\.\\d)"), "\\1 = ", x = _) |>
+      fix("((?<![\\w.-])(?:r|R\\s?2))\\s*5\\s*(?=0?\\.\\d)", "\\1 = ", x = _) |>
+      fix("((?<![\\w.-])(?:SD|SEM?|OR|HR|RR|CI))\\s*5\\s*(?=(?!2\\d)\\d*\\.\\d)", "\\1 = ", x = _)
+  }
+
+  if (six && !grepl("\u00B1", text, fixed = TRUE)) {
+    # A row of numbers can hold a 6 as well, so the file has to show the sign
+    # where no such row can stand: after "mean", or after "=" or a bracket.
+    mean_sd <- "(\\b(?i:means?|average|median)\\s*(?:\\([^()<>]{0,20}\\)\\s*)?)6(?=\\s*(?:S\\.?\\s?[DE]|s\\.?\\s?[de]\\.|s\\.?e\\.?m|standard))"
+    if (has(mean_sd) || has("[=(\\[]\\s*[\u00C0\u2212-]?\\d+\\.\\d+ 6 \\d+\\.\\d")) {
+      text <- text |>
+        fix(mean_sd, "\\1\u00B1", x = _) |>
+        fix("((?<![\\d.])\\d+\\.\\d+\\s)6(?=\\s\\d+\\.\\d+(?!\\.?\\d))", "\\1\u00B1", x = _) |>
+        # whole numbers, but not in a row of numbers
+        fix("((?<![\\d.])(?<!\\d\\s)\\d+\\s)6(?=\\s\\d+(?:\\.\\d+)?(?!\\.?\\d|\\s\\d))", "\\1\u00B1", x = _)
+    }
+    if (five) {
+      # "37.268.6": both numbers have as many decimals
+      for (n in 1:3) {
+        text <- fix(sprintf("((?<![\\d.])\\d+\\.\\d{%d})6(?=\\d+\\.\\d{%d}(?!\\.?\\d))", n, n),
+                    "\\1 \u00B1 ", x = text)
+      }
+    }
+  }
+
+  # A p-value cannot have a colon, so a file with "p = 0:05" has it for the point
+  is <- "\\s*(?:=|&lt;|&gt;|\u2264|\u2265)\\s*[\u00C0\u2212-]?\\s?"
+  if (has(paste0("(?<!\\w)[pP]", is, "0?:\\d"))) {
+    text <- text |>
+      fix(paste0("((?<!\\w)(?:[pPtFrdMbz\u03B2]|SD|SE)(?:\\s?\\(?\\d[\\d.,;:\\s]*\\)?|\\s?\u00F0[\\d.,;:\\s]+\u00DE)?",
+                 is, "\\d*):(?=\\d+(?![\\d:]))"), "\\1.", x = _)
+  }
+  # the brackets around degrees of freedom, with ";" for the comma
+  f_test <- paste0("(?<!\\w)[Ftr]\\s?\u00F0\\s?\\d[\\d.,;:\\s]*\u00DE(?=", is, "[.:]?\\d)")
+  at <- gregexpr(paste0("(*UCP)", f_test), text, perl = TRUE)
+  if (at[[1]][1] > 0) {
+    regmatches(text, at) <- list(
+      chartr("\u00F0\u00DE;:", "(),.", regmatches(text, at)[[1]])
+    )
+  }
+  text
+}
+
 #' Put back the eta and chi of squared statistics that Grobid misreads
 #'
 #' Fonts of several publishers give eta as "g", "Z" or "h", omega as "v" and chi
@@ -270,7 +412,8 @@
 #' after an F-test, before or after its p-value, with a value below 1; chi
 #' before degrees of freedom and a value, or before a value and a p-value. The
 #' symbol for a tab (U+2429), which stands for eta in APA's journals, is put back
-#' everywhere. A letter that stands for eta after an F-test does so in the rest
+#' everywhere, and "g", "Z" and "h" are eta after "partial" ("partial Z2 = .576").
+#' A letter that stands for eta after an F-test does so in the rest
 #' of the file.
 #'
 #' Without a letter, omega squared looks the same as eta squared, so nothing is
@@ -307,6 +450,8 @@
     fix(paste0(eta, "+\\s*2\\s*", sub_p, share), "\u03B7\\12", x = _) |>
     fix(paste0(eta, "+(?=\\s*(?:", sub_p, "\\s*)?[2\u00B2]", share, ")"), "\u03B7", x = _) |>
     fix(paste0(chi, "+\\s*[2\u00B2](?=\\s*(?:\\(|", compare, "\\.?\\d))"), "\u03C72", x = _) |>
+    # "partial" leaves no doubt, also where no F-test stands before it
+    fix(paste0("(\\b[Pp]artial\\s+)[gZh](?=\\s*(?:[pP]\\s*)?2", share, ")"), "\\1\u03B7", x = _) |>
     # the letter after its marks: "2 p \u03B7 = .47"
     fix(paste0("(?<![\\w.)])2\\s*([pPG])\\s*\u03B7", share), "\u03B7\\12", x = _)
 
