@@ -44,7 +44,8 @@
   fam <- if (is.data.frame(raw) && "family" %in% names(raw)) as.character(raw$family) else character(0)
   # without Grobid's noise ("Hecker -Orcid"; #682)
   fam <- .own_fam_clean(fam[!is.na(fam)])
-  fam <- fam[nzchar(fam)]
+  # nor the "And" of a byline that Grobid took for an author (#720)
+  fam <- fam[nzchar(fam) & !tolower(fam) %in% "and"]
   orc <- au$orcid %||% character(0)
   orc <- unlist(regmatches(orc, gregexpr("\\d{4}-\\d{4}-\\d{4}-\\d{3}[0-9X]", orc)))
   aff <- unlist(strsplit(au$affiliation[!is.na(au$affiliation)], "[;\n\t]+"))
@@ -672,13 +673,14 @@
 # particles only ("Van Der", a name Grobid cut short) keeps the whole name,
 # written together ("vander"), which matches no particle on its own. With
 # `joined`, each name written together ("vanaert") is added, as a name runs
-# together in an account name or a README ("rbmvanaert").
+# together in an account name or a README ("rbmvanaert"). "And" and "the" are
+# left out as well, as Grobid can write a name as "And Proctor" (#720).
 .own_fam_keys <- function(family, joined = FALSE) {
   family <- .own_fam_clean(as.character(family[!is.na(family)]))
   unique(unlist(lapply(family, \(f) {
     w <- unlist(strsplit(.own_ascii(f), "[^a-z]+"))
     w <- w[nchar(w) >= 3]
-    k <- w[!w %in% .own_particles]
+    k <- w[!w %in% c(.own_particles, "and", "the")]
     whole <- gsub("[^a-z]", "", .own_ascii(f))
     if (!length(k) && nchar(whole) >= 3) k <- whole
     if (joined && nchar(whole) >= 3) k <- c(k, whole)
@@ -692,12 +694,13 @@
 # .own_fam_keys() must be a whole word of `x`. With `inside`, for an account
 # name or a README, where names run together ("carabrook", "cjvanlissa"), a
 # key of five letters or more, or a name written together, may also be part
-# of a word. NA when either side has no names. Lists of people are compared
+# of a word. The family name "The" is not looked for, as nearly every README
+# has the word. NA when either side has no names. Lists of people are compared
 # with .own_people_author().
 .own_names_author <- function(x, family, inside = FALSE) {
   if (length(x) != 1 || is.na(x) || !length(family)) return(NA)
   wx <- .own_fam_words(x)
-  wa <- .own_fam_keys(family)
+  wa <- setdiff(.own_fam_keys(family), "the")
   if (!length(wx) || !length(wa)) return(NA)
   if (any(wa %in% wx)) return(TRUE)
   if (!inside) return(FALSE)
@@ -708,9 +711,11 @@
 # The family part of each person in a list of people ("Name; Name"): the part
 # before the comma of "Family, Given"; otherwise every word after the first
 # ("Given Family", with any middle names), the first word when every other
-# word is an initial ("Smith AB"), or the name itself when it is one word
+# word is an initial ("Smith AB"), or the name itself when it is one word.
+# Of "Hertzog et al." the family name is "Hertzog" (#720).
 .own_person_family <- function(people) {
   p <- trimws(unlist(strsplit(as.character(people), ";")))
+  p <- sub("[,[:space:]]+et al[.]?$", "", p)
   p <- p[!is.na(p) & nzchar(p)]
   vapply(p, \(q) {
     if (grepl(",", q, fixed = TRUE)) return(trimws(sub(",.*$", "", q)))
@@ -728,9 +733,17 @@
 # Lewis"), a particle ("van" in "van Assen") or part of a word is no match
 # (#682). `families` gives each person's family name where the source says
 # it (the OSF does, as "Family; Family"); otherwise it is read from the
-# names. NA when either side has no names.
+# names. A Zenodo record made from a GitHub release often names an account as
+# its creator ("johngodlee"), in which a family name may be part of the word
+# (#720). A word written as a name ("McDonald", "Garcia-Martinez") is no
+# account, and beside a person named in full an account shows only who made the
+# release ("danstowell; Thomas Grill"). NA when either side has no names.
 .own_people_author <- function(people, family, families = NA_character_) {
   if (length(people) != 1 || is.na(people) || !length(family)) return(NA)
+  p <- trimws(unlist(strsplit(people, ";")))
+  account <- !grepl("^((Mc|Mac|De|Di|Du|La|Le|O')?[[:upper:]][[:lower:]]+|[[:upper:]]+)(-[[:upper:]][[:alpha:]]+)*$", p)
+  if (!any(grepl("[[:space:],]", p)) &&
+      any(vapply(p[account], .own_names_author, NA, family = family, inside = TRUE) %in% TRUE)) return(TRUE)
   fp <- if (length(families) == 1 && !is.na(families) && nzchar(trimws(families)))
     trimws(unlist(strsplit(families, ";"))) else .own_person_family(people)
   wp <- unique(unlist(lapply(fp, .own_fam_words)))
@@ -739,6 +752,37 @@
   wa <- .own_fam_keys(family)
   if (!length(wp) || !any(nchar(wp) >= 3) || !length(wa)) return(NA)
   any(wa %in% wp)
+}
+
+# TRUE when a reference's authors are people and none of them is an author of
+# the paper (#737). The family names, short ones too ("Li"), are looked for
+# anywhere in the list, as bibr gives it as printed ("Lopez M, Smith A"), of
+# which .own_people_author() reads the first person only. A project named as the
+# author ("ViXeN Developers") says nothing about whose it is.
+.own_ref_others <- function(authors, family) {
+  people <- "[,;]\\s*[[:alpha:]]|[[:lower:]] [[:upper:]]{1,3}$|^([[:upper:]][.][ -]?)+[^ ]+$"
+  if (is.na(authors) || !length(family) || !grepl(people, trimws(authors))) return(FALSE)
+  keys <- c(.own_fam_keys(family), gsub("[^a-z]", "", .own_ascii(family)))
+  !any(keys %in% unlist(strsplit(.own_ascii(authors), "[^a-z]+")))
+}
+
+# TRUE when a sentence says that code is available at the link `href` ("Code
+# developed for data analysis can be found at ..."; #720). The link, which a PDF
+# may break with spaces, comes after these words, alone or in a list of links.
+# "On request", or another link with more text after it, in between means that
+# the words are not about this link.
+.own_code_at <- function(said, href) {
+  m <- gregexpr(paste0("\\b(codes?|scripts?|notebooks?)\\b[^.]{0,80}\\b(can be (found|accessed|downloaded)|",
+                       "(is|are) ((?!not )[a-z]+ ){0,2}(available|deposited|archived|provided))\\b"),
+                said, ignore.case = TRUE, perl = TRUE)[[1]]
+  if (m[[1]] < 0) return(FALSE)
+  link <- paste0("\\Q", strsplit(.own_needle(href), "")[[1]], "\\E", collapse = "\\s*")
+  any(vapply(m + attr(m, "match.length"), \(k) {
+    after <- substring(said, k)
+    at <- regexpr(link, after, ignore.case = TRUE, perl = TRUE)
+    at > 0 && !grepl("request|corresponding author|[|][|]|://\\S+\\s[^:]*[a-z]{6}", substr(after, 1, at - 1),
+                     ignore.case = TRUE, perl = TRUE)
+  }, NA))
 }
 
 # A paper author's full name (first and last word) among a list of people
@@ -1005,9 +1049,12 @@
                    " ", rt, ignore.case = TRUE, perl = TRUE)
   deposit_words <- grepl("\\[(data ?set|computer software|software|code)\\]|\\bversion\\b|\\bv[0-9]+\\.[0-9]|\\b(zenodo|figshare|dryad|dataverse|github|gitlab|software heritage|swh:|osf\\b|open science framework|repository|data repository)\\b",
                          rt_words, ignore.case = TRUE, perl = TRUE)
-  publication <- x$osf_type %in% "preprints" |
-    (dep_type %in% c("Preprint", "JournalArticle", "ConferencePaper", "Book", "BookChapter", "Dissertation", "Report") &
-       few_files) |
+  # a record that holds data or code is a deposit, also when its author gave
+  # it the type of an article (#737)
+  as_article <- few_files &
+    dep_type %in% c("Preprint", "JournalArticle", "ConferencePaper", "Book", "BookChapter", "Dissertation", "Report")
+  holds_data <- T_(x$has_data) | T_(x$has_code)
+  publication <- x$osf_type %in% "preprints" | (as_article & !holds_data) |
     (ref & !T_(x$listed) & !dc_kind %in% c("data", "software") & !osf_project & !osf_node & !repo_doi & !deposit_words)
 
   # 2. made for this paper: the README or the record names the paper (its DOI,
@@ -1082,7 +1129,7 @@
     .own_full_match(chr(x$osf_contributors)[[i]], pf$full) || .own_full_match(creators[[i]], pf$full), logical(1))
   # (H) a code-host account named after a paper author ("WonLab") or one of
   # the paper's institutes ("AllenNeuralDynamics")
-  fam3 <- gsub("[^a-z]", "", .own_ascii(fam)); fam3 <- fam3[nchar(fam3) >= 3]
+  fam3 <- gsub("[^a-z]", "", .own_ascii(fam)); fam3 <- fam3[nchar(fam3) >= 3 & fam3 != "the"]
   tok <- function(o) { w <- unlist(strsplit(gsub("([a-z])([A-Z])", "\\1 \\2", o), "[^A-Za-z]+")); tolower(w[nzchar(w)]) }
   owner_raw <- ifelse(x$repo_type %in% c("github", "gitlab"),
     sub("^(?:https?://)?(?:www\\.)?git(?:hub|lab)[^/]*/([^/?#]+).*$", "\\1", href, perl = TRUE, ignore.case = TRUE), NA)
@@ -1203,7 +1250,10 @@
     "|\\b(source code|code) of [A-Za-z0-9-]+ is (freely |publicly |openly )?available"), said, ignore.case = TRUE, perl = TRUE))
   ref_tool <- ref & grepl("\\[computer software\\]|\\b(r|python|matlab|julia) package\\b", rt, ignore.case = TRUE, perl = TRUE)
   publication <- (publication | ref_publication) & !statement_ref & !avail_cite
-  tool <- (tool & !(avail_text & !popular)) | ref_tool
+  # the authors' code that the sentence says is available at the link is the
+  # paper's code, also when it looks like a package (#720)
+  avail_code <- x$source == "text" & author & vapply(seq_len(n), \(i) .own_code_at(said[[i]], href[[i]]), NA)
+  tool <- (tool & !((avail_text | avail_code) & !popular)) | ref_tool
 
   # a preprint server's DOI, or an OSF preprint, is a publication
   osf_id <- ifelse(x$repo_type %in% "osf", tolower(sub("^.*osf\\.io/([a-z0-9]{5}).*$", "\\1", href, ignore.case = TRUE)), NA)
@@ -1231,6 +1281,11 @@
   avail_cite <- avail_cite & !(names_creator & !author)
   publication <- publication | preprint_pub
 
+  # a reference whose authors are others is not made the paper's own by the
+  # sentence that cites it ("we created the matrix in the corrplot package") or
+  # by a word its name shares with the title ("effectiveness", "Python") (#737)
+  ref_others <- ref & !author & vapply(chr(x$ref_authors), .own_ref_others, NA, family = fam, USE.NAMES = FALSE)
+
   e <- paste0("own_earlier_", kind); o <- paste0("others_", kind)
   steps <- list(
     list(publication, "not_data", "a publication: a preprint, an article or a manuscript, not a deposit"),
@@ -1240,10 +1295,10 @@
     list(cran & author, "own_earlier_code", "an R package on CRAN by the paper's authors, used in the paper"),
     list(statement_ref, "own_this", "the reference is the paper's own data statement"),
     list(names_paper, "own_this", "the deposit names this paper (its DOI, its title, or a link to it)"),
-    list(title_names_repo, "own_this", "the paper's title names the repository: a tool the paper presents"),
+    list(title_names_repo & !ref_others, "own_this", "the paper's title names the repository: a tool the paper presents"),
     list(archived_by, "own_this", "eLife's archived copy is credited to a paper author"),
     list(elife_copy, "own_this", "eLife archived it as this paper's code"),
-    list(made_here & !other_paper, "own_this", "the paper says it was made for this study"),
+    list(made_here & !other_paper & !ref_others, "own_this", "the paper says it was made for this study"),
     list(avail_cite & !tool & !popular & !other_paper, "own_this", "the citing sentence is an availability statement"),
     list(from_earlier & author, e, "the paper says it comes from the authors' earlier work"),
     list(from_earlier & known_not_author, o, "the paper says it comes from earlier work by others"),
@@ -1257,6 +1312,8 @@
     list(old_last & author, e, "the authors' deposit last changed more than 3 years before the paper"),
     # not the authors' own: theirs is judged by its last change, above (#710)
     list(old & !(author %in% TRUE), o, "a deposit more than 3 years older than the paper, by others"),
+    # the data of another article, cited here (zenodo.4088174; #737)
+    list(ref & author & as_article & holds_data, e, "a record by the authors that is typed as an article and does not name this paper"),
     list(ref & author & recent, "own_this", "a reference by the authors, from about the paper's time"),
     list(ref & author, e, "an older reference by the authors"),
     list(ref, o, "a reference by others"),

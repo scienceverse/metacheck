@@ -858,3 +858,124 @@ test_that("Zenodo's copy of a GitHub release by others is others' code, unless p
   y <- rel("Our code is available at https://doi.org/10.5281/zenodo.7199437.", "data_availability:Data availability")
   expect_equal(y$ownership_group, "own")
 })
+
+test_that("a creator given as an account name or with 'et al.' is a paper author by the family name in it (#720)", {
+  # 10.1111/1365-2664.14013, 10.1111/1365-2745.14366 and 10.1111/2041-210X.13541
+  expect_true(.own_people_author("Hertzog et al.", c("Hertzog", "Lens")))
+  expect_true(.own_people_author("johngodlee", c("Godlee", "Ryan")))
+  expect_true(.own_people_author("emanuelmfonseca; P2C2M", c("Fonseca", "Carstens")))
+  expect_equal(.own_person_family(c("Hertzog et al.", "Lionel Hertzog et al", "Hertzog, L. et al.")), rep("Hertzog", 3))
+  # an account name that spells no author, or names another person
+  expect_false(.own_people_author("alexology", c("Laini", "Guareschi")))
+  expect_false(.own_people_author("Garcia et al.", c("Hertzog", "Lens")))
+  # a person's name is still compared as a whole word
+  expect_false(.own_people_author("John McDonald; Johnson", c("Donald", "Johns")))
+  expect_false(.own_people_author("McDonald, J.", "Donald"))
+  expect_false(.own_people_author("McDonald", "Donald"))
+  expect_false(.own_people_author("Garcia-Martinez; MARTINEZ", "Martin"))
+  # 10.1111/2041-210X.13103: Grill's detector, released by a co-author's account
+  expect_false(.own_people_author("danstowell; Thomas Grill", c("Stowell", "Wood")))
+  expect_true(.own_people_author("julj; danstowell", c("Stowell", "Wood")))
+  # the paper's own code, called others' as its sentence also cites R
+  x <- own1(source = "text", repo_url = "https://doi.org/10.5281/zenodo.3516971", repo_type = "zenodo",
+            context = "All analyses were performed using R (R Core Team, 2019) and can be reproduced from https://doi.org/10.5281/zenodo.3516971.",
+            sections = "method:Modelling framework", cites_others = TRUE, dep_creators = "Smith et al.",
+            dep_type = "Software", dep_date = "2023-05-01", listed = TRUE, n_files = 5, has_code = TRUE)
+  expect_equal(x$ownership, "own_this")
+})
+
+test_that("the authors' code that a sentence says is available at the link is not their earlier tool (#720)", {
+  # 10.1111/1365-2745.14366 from its PDF: the data statement was read as part of the funding section
+  code <- function(context, creators, ...) own1(source = "text", repo_url = "https://doi.org/10.5281/zenodo.12514970",
+    repo_type = "zenodo", context = context, dep_creators = creators, dep_type = "Software", dep_date = "2023-06-24",
+    listed = TRUE, n_files = 27, has_code = TRUE, pkg_layout = TRUE, ...)$ownership
+  found <- "Code developed for data analysis can be found at the following DOI: https://doi.org/10.5281/zenodo.https://doi.org/10.5281/zenodo.12514970."
+  expect_equal(code(found, "chidiokafor"), "own_this")
+  # 10.1111/2041-210X.13324
+  expect_equal(code("The r package code is available on GitHub and deposited in Zenodo: https ://doi.org/10.5281/zenodo.12514970", "Anna Smith"), "own_this")
+  # 10.1111/2041-210X.13438: the last of a list of links
+  expect_equal(code("Code is available for each part at: (a) http://github.com/a/monitor, (b) http://github.com/b/server and (c) https://doi.org/10.5281/zenodo.12514970", "Anna Smith"), "own_this")
+  # someone else's tool, the authors' tool the paper only uses, or one that is widely used
+  expect_equal(code(found, "Maria Garcia"), "others_code")
+  expect_equal(code("Models were fitted with our toolbox.", "Anna Smith"), "own_earlier_code")
+  # the words are about other code: it is on request, not public, or at another link
+  tool <- "Models were fitted with memfit (https://doi.org/10.5281/zenodo.12514970; Smith, 2017)"
+  for (s in c(paste0(tool, "; analysis scripts are available on request."),
+              paste0(tool, "; the analysis code is available at https://osf.io/abcde."),
+              paste0("The task code is not available. ", tool, "."),
+              paste0("Analysis scripts are available on request, and models were ", sub("^Models were ", "", tool), "."),
+              paste0("The analysis code is available at https://osf.io/abcde, and models were ", sub("^Models were ", "", tool), "."),
+              "The analysis code is available at https://osf.io/abcde and uses our package memfit (https://doi.org/10.5281/zenodo.12514970)."))
+    expect_equal(code(!!s, "Anna Smith"), "own_earlier_code")
+  expect_equal(code(found, "Anna Smith", gh_stars = "400"), "own_earlier_code")
+})
+
+test_that("'And' and 'The' among the family names match no README and no account (#720)", {
+  used <- function(family, url = "https://github.com/codelucas/newspaper") {
+    p <- paper("p1")
+    p$author <- data.frame(author_id = seq_along(family), given = NA_character_, family = family)
+    .repo_ownership(data.frame(source = "text", repo_url = url, repo_type = "github",
+      context = paste0("Articles were read with ", url, "."), gh_stars = "13000",
+      readme = "Newspaper3k: The article scraping and curation library"), .own_paper_facts(p))$ownership
+  }
+  # 10.1111/2041-210X.13608 ("Kulkarni, Minin, And, Minin"), 10.5334/joc.235 ("And Proctor")
+  # and 10.1371/journal.pone.0158135 (Hong The)
+  expect_equal(used(c("Kulkarni", "Minin", "And", "Minin")), "others_code")
+  expect_equal(used(c("Proctor", "And Proctor", "Han")), "others_code")
+  expect_equal(used(c("The", "Nguyen")), "others_code")
+  expect_equal(used(c("The", "Nguyen"), "https://github.com/the-newspaper-lab/newspaper"), "others_code")
+  expect_equal(used(c("The", "Lucas")), "own_earlier_code")
+  # a person of that name is still found among the creators of a deposit
+  expect_true(.own_people_author("The, H.C.", c("The", "Baker")))
+})
+
+test_that("a record typed as an article is a deposit when it holds data or code (#737)", {
+  # 10.1111/1365-2664.13580 (code) and 10.1111/1365-2656.12906 (data)
+  rec <- function(..., url = "https://doi.org/10.5281/zenodo.3605605") own1(source = "text", repo_url = url, repo_type = "zenodo",
+    context = paste("The data and code are at", url), dep_type = "JournalArticle",
+    dep_creators = "Anna Smith", dep_date = "2023-05-01", listed = TRUE, ...)
+  expect_equal(rec(n_files = 2, has_data = FALSE, has_code = TRUE)$ownership, "own_this")
+  expect_equal(rec(n_files = 1, has_data = TRUE, has_code = FALSE)$ownership, "own_this")
+  # an article, and a preprint server's record whatever it holds
+  expect_equal(rec(n_files = 1, has_data = FALSE, has_code = FALSE)$ownership, "not_data")
+  expect_equal(rec(n_files = 2, has_data = TRUE, url = "https://doi.org/10.31234/osf.io/abcde")$ownership, "not_data")
+  # 10.1111/1365-2656.13848: in the reference list, the data of the authors' other article
+  cited <- function(title, authors = "Smith, A.; Petr, P.") own1(source = "reference", repo_url = "https://doi.org/10.5281/zenodo.4088174",
+    repo_type = "zenodo", ref_text = paste0("(2022). ", title, ". Zenodo."), ref_authors = authors, ref_year = "2022",
+    citing = "We employed three publicly available isotopic datasets (2022).", dep_title = title, dep_creators = authors,
+    dep_type = "JournalArticle", dep_date = "2022-10-14", listed = TRUE, n_files = 2, has_data = TRUE)$ownership
+  expect_equal(cited("Carry-over effects in a migratory songbird"), "own_earlier_data")
+  expect_equal(cited("Carry-over effects in a migratory songbird", "Hahn, S.; Petr, P."), "others_data")
+  expect_equal(cited(pf$title), "own_this")
+})
+
+test_that("a tool or dataset whose reference names other people is not the paper's own (#737)", {
+  # 10.1111/1365-2656.13512: "we created" is about the matrix, not corrplot
+  ref <- function(authors) own1(source = "reference", repo_url = "https://github.com/taiyun/corrplot", repo_type = "github",
+    ref_text = "R package corrplot: Visualization of a correlation matrix (2017). https://github.com/taiyun/corrplot",
+    ref_authors = authors, ref_year = "2017", citing = "We created the correlation matrix with corrplot (2017).",
+    dep_date = "2011-12-04", listed = TRUE, n_files = 45, has_code = TRUE, pkg_layout = TRUE)
+  expect_equal(ref("Wei, T.; Simko, V.")$ownership, "others_code")
+  expect_equal(ref("Smith, A.; Simko, V.")$ownership, "own_this")
+  expect_equal(ref(NA)$ownership, "own_this")
+  # lists as bibr gives them, a paper author not the first
+  for (a in c("Wei T, Simko V", "Wei, T., & Simko, V.", "T. Wei, V. Simko", "Wei T", "T. Wei"))
+    expect_equal(ref(!!a)$ownership, "others_code")
+  for (a in c("Wei T, Smith A", "Wei, T., & Smith, A.", "T. Wei, A. Smith"))
+    expect_equal(ref(!!a)$ownership, "own_this")
+  # a family name of two letters, and a project named as the author
+  expect_false(.own_ref_others("Li, J.; Chen, K.", c("Li", "Zhang")))
+  expect_true(.own_ref_others("Liu, J.; Chen, K.", c("Li", "Zhang")))
+  expect_false(.own_ref_others("ViXeN Developers", "Ramachandran"))
+  expect_false(.own_ref_others("Hackuarium GitHub, ", "Erismann"))
+  # 10.1111/1365-2656.13005: a word of the paper's title in the repository's name
+  tool <- function(authors, owner) .repo_ownership(data.frame(source = "reference",
+    repo_url = paste0("https://github.com/", owner, "/effectiveness_pckg"), repo_type = "github",
+    ref_text = "An R package for plots of effectiveness landscapes (2014).", ref_authors = authors,
+    citing = "Plots follow the package (2014).", listed = TRUE, n_files = 12, has_code = TRUE),
+    utils::modifyList(pf, list(title = "Large frugivores matter: insights from seed dispersal effectiveness")))
+  expect_equal(tool("Jordano, P.", "pedroj")$ownership, "others_code")
+  expect_equal(tool("Smith, A.", "asmith")$ownership, "own_this")
+  # the reference names the account, the account a paper author
+  expect_equal(tool("effectlab", "asmith")$ownership, "own_this")
+})

@@ -1176,6 +1176,38 @@ test_that("a publication whose only other file is a zip is read inside the zip (
   expect_equal(mo$summary_table$repo_n, 1)
 }))
 
+test_that("the files of the authors' own deposit in the reference list are checked, those of a cited tool are not (#785, #737)", {
+  tree <- function(url, ...) list(
+    gated = FALSE, license = "MIT", info = list(owner = "taiyun", description = "A tool on correlation matrix"),
+    files = data.frame(repo = url, name = "corrplot.R", path = "R/corrplot.R", size = 100, type = "file",
+                       download_url = paste0(url, "/corrplot.R")))
+  record <- function(zenodo_url, ...) {
+    out <- data.frame(zenodo_url = zenodo_url, zenodo_id = "123", title = "Beetle traits", resource_type = "dataset",
+                      creators = "Smith, Anna", doi = "10.5281/zenodo.123", license = "cc-by-4.0")
+    out$files <- list(list(list(key = "traits.csv", size = 200, links = list(self = "https://zenodo.org/traits.csv"))))
+    out
+  }
+  local_mocked_bindings(online = \(...) TRUE, github_tree_files = tree, zenodo_info = record,
+                        .github_owner_names = \(owners, ...) rep(NA_character_, length(owners)))
+  p <- paper("p1")
+  p$info <- data.frame(title = "Extinction risk of beetles", doi = "10.1234/abc")
+  p$author <- data.frame(author_id = 1L, given = "Anna", family = "Smith")
+  p$text <- data.frame(
+    text = c("Data are available on Zenodo (Smith, 2021).", "We created the correlation matrix in corrplot (Wei, 2017).",
+             "Smith, A. (2021). Beetle traits. Zenodo. https://doi.org/10.5281/zenodo.123",
+             "Wei, T. (2017). R package corrplot. https://github.com/taiyun/corrplot"),
+    text_id = 1:4, paragraph_id = 1:4, section_id = c(1L, 1L, 2L, 2L), paper_id = "p1")
+  p$section <- data.frame(section_id = 1:2, header = c("Methods", "References"), section_type = c("method", "references"))
+  p$bib <- data.frame(bib_id = c("b1", "b2"), authors = c("Smith, A", "Wei, T"), year = c("2021", "2017"),
+                      title = c("Beetle traits", "R package corrplot"), doi = NA_character_, text_id = 3:4)
+  p$xref <- data.frame(xref_id = c("b1", "b2"), xref_type = "bibr", contents = c("Smith, 2021", "Wei, 2017"), text_id = 1:2)
+  mo <- module_run(p, "repo_check", peek_zips = FALSE)
+  expect_setequal(mo$ownership$ownership, c("own_this", "others_code"))
+  expect_equal(mo$table$file_name, "traits.csv")
+  expect_equal(mo$summary_table$ref_own, 1L)
+  expect_true(any(grepl("https://doi.org/10.5281/zenodo.123", mo$summary_text, fixed = TRUE)))
+})
+
 test_that("a GitHub listing stored without the repository's description is asked for again (#634)", local({
   withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
   n_calls <- 0
