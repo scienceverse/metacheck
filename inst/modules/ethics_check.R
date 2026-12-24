@@ -62,6 +62,9 @@
 #' - Ethics review that was not needed: `Ethics review was not required`,
 #'   `did not require further ethical review`, `exempt from formal human
 #'   research ethics review`, `no new institutional ethics review`
+#' - `Not applicable`, `N/A` or `None` under a heading that names the approval
+#'   ("Ethics approval and consent to participate", "Institutional Review Board
+#'   Statement")
 #'
 #' A template line the authors have not filled in ("[Add ethics approval ...
 #' here.]") is not a statement.
@@ -215,8 +218,6 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
                          table$text, ignore.case = TRUE, perl = TRUE)
     table <- table[!placeholder, ]
   }
-  table$ethics <- TRUE
-  if (!"text" %in% names(table)) table$text <- character(0)
 
   # where the data came from ----
   # read from the text, and from the results of the modules that ran before
@@ -230,6 +231,17 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   }
   ds <- .data_source(paper, prev = prev)
   source_table <- ds$evidence
+
+  # "Not applicable." in a section of its own under a heading such as "Ethics
+  # approval and consent to participate". In one sentence ("Ethics approval: Not
+  # applicable.") the words above find it when the heading has "approval",
+  # "clearance" or a review board. Not for data that the authors collected
+  # themselves: these need an approval, or a reason why none was needed.
+  own <- ds$summary$paper_id[ds$summary$data_source %in% "own"]
+  table <- dplyr::bind_rows(table, .ethics_not_applicable(paper, c(table$paper_id, own)))
+  table$ethics <- TRUE
+  if (!"text" %in% names(table)) table$text <- character(0)
+
   # the sentences that show the authors' own data collection, under the
   # name the run scripts of the preprint repositories count (totals.py)
   source_table$live_data <- source_table$sign %in% "own"
@@ -409,6 +421,33 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     summary_text = summary_text,
     report = report
   )
+}
+
+#' "Not applicable." as the whole answer under an ethics heading
+#'
+#' @param paper a paper object or paperlist object
+#' @param found the `paper_id`s to leave out: those that already have a
+#'   statement, and those with data that the authors collected themselves
+#' @returns the rows of `text_search()` for such answers, one per paper, with
+#'   the heading before the answer in `text`
+#' @noRd
+.ethics_not_applicable <- function(paper, found = character(0)) {
+  # "None." or "None required" only as the whole sentence or before a comma, not
+  # "None of the participants ..."
+  answer <- paste0("^\\W*((not (applicable|required|needed|necessary))\\b|",
+                   "(n\\W*a|none( (required|needed|necessary|applicable|declared))?)\\W*($|,))")
+  rows <- text_search(paper, answer)
+  # the heading must be about the approval; "Consent for publication" and
+  # "Ethical considerations in AI" are not
+  heading <- paste0(
+    "\\b(ethics|ethical)\\s+((committee|board)\\s+)?(approval|clearance|statement|declarations?|review|permission)\\b",
+    "|\\bethics\\s+(and|&)\\s+consent\\b|^\\W*ethics\\W*$",
+    "|\\binstitutional\\s+review\\s+board\\b|\\birb\\s+(approval|statement)\\b")
+  keep <- grepl(heading, rows$header, ignore.case = TRUE, perl = TRUE) & !rows$paper_id %in% found
+  rows <- rows[keep, , drop = FALSE]
+  rows <- rows[!duplicated(rows$paper_id), , drop = FALSE]
+  rows$text <- paste0(sub("\\W+$", "", rows$header, perl = TRUE), ": ", rows$text)
+  rows
 }
 
 #' The ethics statement an article declares

@@ -44,7 +44,7 @@ stats <- function(text, ...) {
   pb <- pb(n, "Checking stats [:bar] :current/:total :elapsedfull")
 
   subchecks <- lapply(seq_along(text$text), \(i) {
-    subtext <- text$text[[i]]
+    subtext <- .statcheck_text(text$text[[i]])
 
     # statcheck uses cat() to output messages :(
     # A warning is muffled, not caught: catching it returned nothing for
@@ -63,6 +63,8 @@ stats <- function(text, ...) {
     if (is.null(sc)) {
       return(data.frame())
     }
+    # the test as the paper prints it
+    if (!is.null(sc$raw)) sc$raw <- .statcheck_raw(sc$raw, text$text[[i]])
     sc$source <- i
 
     return(sc)
@@ -79,6 +81,31 @@ stats <- function(text, ...) {
   rownames(stat_table) <- NULL
 
   stat_table[, 2:ncol(stat_table)]
+}
+
+# A sentence in the form statcheck reads:
+# - the 2 of a chi-squared as a plain "2". statcheck does not know the sign for
+#   it, so "\u03c7\u00b2(1) = 3.20, p = .07" was no test;
+# - the p of a partial eta (or omega, or epsilon) squared before its 2.
+#   statcheck takes every "p = .11" for a p-value, also the end of
+#   "\u03b72 p = .11", so a sentence with one test and its effect size had two
+#   p-values, and the `apa_factor` of the test was 0.5. Some papers print the
+#   mathematical letter, or a Latin one that looks like eta.
+.statcheck_text <- function(x) {
+  if (is.na(x)) return(x)
+  x |>
+    gsub(paste0(.chi_letter, "(\\s?)\u00b2"), "\\1\\22", x = _, perl = TRUE) |>
+    gsub(paste0("([\u03b7\u019e\u0220\u0273\U0001D702\u03c9\U0001D714\u03b5])",
+                "\\s?([2\u00b2])\\s?_?[pP](?=\\s?[<>=\u2264\u2265])"), "\\1p\\2", x = _, perl = TRUE)
+}
+.chi_letter <- "([\u03c7\u03a7Xx\uab53\U0001D712\U0001D6D8\U0001D74C]|[Cc]hi)"
+
+# statcheck's `raw` with the sign that the paper prints
+.statcheck_raw <- function(raw, printed) {
+  back <- gsub(paste0(.chi_letter, "(\\s?)2"), "\\1\\2\u00b2", raw, perl = TRUE)
+  in_print <- vapply(raw, \(r) grepl(r, printed, fixed = TRUE), logical(1), USE.NAMES = FALSE)
+  back_in_print <- vapply(back, \(r) grepl(r, printed, fixed = TRUE), logical(1), USE.NAMES = FALSE)
+  ifelse(!in_print & back_in_print, back, raw)
 }
 
 # For statcheck's rows (t- and F-tests): whether the reported p fits when

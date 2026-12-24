@@ -308,3 +308,53 @@ test_that("ethics_check: the statement an article declares wins over a search th
   q$info$ethics_statement <- "The study was approved by the ethics committee of Test University."
   expect_equal(module_run(q, "ethics_check")$summary_table$ethics_source, "both")
 })
+
+test_that("ethics_check: 'Not applicable.' under an ethics heading is a statement", {
+  # found as "Ethics approval: Not applicable." in one sentence, and missed
+  # when the heading was a section of its own
+  p <- ds_paper(body = "Not applicable.", header = "Ethics approval and consent to participate")
+  mo <- module_run(p, "ethics_check")
+  expect_true(mo$summary_table$ethics_approved)
+  expect_equal(mo$summary_table$ethics_source, "text")
+  expect_equal(mo$summary_table$ethics_statements[[1]],
+               "Ethics approval and consent to participate: Not applicable.")
+  for (h in c("ETHICS APPROVAL STATEMENT", "Ethical approval:", "Institutional Review Board Statement",
+              "Ethics and Consent", "Ethics", "Ethics Committee Approval", "Ethics clearance",
+              "Ethics declarations", "Ethics review", "Ethical permission", "IRB approval", "IRB statement")) {
+    for (s in c("Not applicable.", "N/A", "None.")) {
+      mo <- module_run(ds_paper(body = s, header = h), "ethics_check")
+      expect_true(mo$summary_table$ethics_approved, info = paste(h, s))
+    }
+  }
+  for (s in c("Not required.", "Not needed.", "Not necessary.", "N.A.", "NA", "None required.",
+              "None required, as the study is model based in vitro.")) {
+    mo <- module_run(ds_paper(body = s, header = "Ethics approval"), "ethics_check")
+    expect_true(mo$summary_table$ethics_approved, info = s)
+  }
+  # two such answers in one paper: the first
+  p <- ds_paper(abstract = "Not applicable.", body = "Not applicable.", header = "Institutional Review Board Statement")
+  p$section$header[1] <- "Ethics approval"
+  mo <- module_run(p, "ethics_check")
+  expect_equal(mo$summary_table$ethics_statements[[1]], "Ethics approval: Not applicable.")
+  # the same answer under another heading, and another sentence under this one
+  for (h in c("Consent for publication", "Ethical considerations in artificial intelligence", "Funding")) {
+    mo <- module_run(ds_paper(body = "Not applicable.", header = h), "ethics_check")
+    expect_false(mo$summary_table$ethics_approved, info = h)
+  }
+  for (s in c("None of the participants withdrew.", "The authors have no conflicts of interest to disclose.")) {
+    mo <- module_run(ds_paper(body = s, header = "Ethical statement"), "ethics_check")
+    expect_false(mo$summary_table$ethics_approved, info = s)
+  }
+  # a statement in a sentence of its own comes first, and nothing is added to it
+  p <- ds_paper(abstract = "This study was approved by the institutional review board.",
+                body = "Not applicable.", header = "Ethics approval")
+  mo <- module_run(p, "ethics_check")
+  expect_equal(mo$summary_table$ethics_statements[[1]], "This study was approved by the institutional review board.")
+  # data that the authors collected need an approval, or a reason why none was needed
+  p <- ds_paper(abstract = "We recruited 40 patients at our clinic. All patients gave written informed consent.",
+                body = "Not applicable.", header = "Ethics approval and consent to participate")
+  mo <- module_run(p, "ethics_check")
+  expect_equal(mo$summary_table$data_source, "own")
+  expect_false(mo$summary_table$ethics_approved)
+  expect_equal(mo$traffic_light, "yellow")
+})

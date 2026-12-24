@@ -297,3 +297,19 @@ test_that(".tolower_long() gives tolower()'s result, long texts a line at a time
   f <- .key_find(s)
   expect_equal(substr(s, f$start, f$end), k)
 })
+
+test_that("a key is removed whatever the system language, and after many letters \u0130", {
+  k <- fake_keys(11)[["aws-access-token"]]
+  line <- paste0("token <- '", k, "'")
+  # in Turkish the small letter of I has no dot, so "AKIA" was not found
+  old <- stringi::stri_locale_get()
+  withr::defer(suppressMessages(stringi::stri_locale_set(old)))
+  suppressMessages(stringi::stri_locale_set("tr_TR"))
+  expect_equal(.tolower_long("AKIA"), "akia")
+  expect_false(grepl(k, .key_remove(list(line))[[1]], fixed = TRUE))
+  suppressMessages(stringi::stri_locale_set(old))
+  # one letter each, so that the key is looked for at its place in the text
+  expect_equal(nchar(.tolower_long("A\u0130B")), 3)
+  long <- paste0(strrep("\u0130STANBUL,34,1\n", 5200), line, "\n", strrep("a,1,2\n", 3000))
+  expect_false(grepl(k, .key_remove(list(long))[[1]], fixed = TRUE))
+})

@@ -291,6 +291,15 @@ test_that("extract_eq reads the Unicode minus, and 'and z' is z (U205, U218)", {
   expect_equal(eq$rhs, c("-2.15", "-.32", "-0.12", "3.1"))
 })
 
+test_that("extract_eq reads a leading en dash as a minus", {
+  # the Journal of Cognition prints its negative numbers so, and bibr keeps the sign
+  eq <- extract_eq("They differed, t(92) = \u20135.33, p < .001, d = \u2013 0.40, r(614) = \u2013.07.")
+  expect_equal(eq$lhs, c("t", "p", "d", "r"))
+  expect_equal(eq$rhs, c("-5.33", ".001", "-0.40", "-.07"))
+  # the en dash of a range is none
+  expect_equal(extract_eq("with k = 4\u20136 trials")$rhs, "4")
+})
+
 test_that("extract_eq", {
   expect_true(is.function(metacheck::extract_eq))
   expect_no_error(helplist <- help(extract_eq, metacheck))
@@ -524,4 +533,46 @@ test_that("extract_p_values: where each p-value stands, and the p-values in the 
   # a character vector or a text table has no tables: everything is body
   expect_equal(unique(extract_p_values(c("p = .03", "and p < .05"))$place), "body")
   expect_equal(unique(extract_p_values(test_paper(c("p = .03", "p < .05")))$place), "body")
+})
+
+test_that("extract_p_values: a note stored as a footnote, and a table without a caption", {
+  # the notes below a table are often read as footnotes
+  p <- test_paper(c("Groups differed at p < .05.", "Means with no superscript letter in common differ significantly at p < .05.",
+                    "A caption, p < .01.", "Note. Correlations above .20 are significant at p < .05.",
+                    "In this analysis the two groups differed at p < .05."))
+  p$text$section_id <- c(1L, NA, NA, NA, NA)
+  p$footnote <- dplyr::tibble(footnote_id = 1:3, label = NA_character_, text_id = c(2L, 4L, 5L))
+  p$table <- dplyr::tibble(table_id = 1L, text_id = 3L, section_id = 1L)
+  x <- extract_p_values(p)
+  expect_equal(x$place[order(x$text_id)], c("body", "footnote", "table_note", "footnote", "footnote"))
+  # and are read as one: these are legends, not results. The last footnote
+  # reports a result
+  x$expanded <- p$text$text[match(x$text_id, p$text$text_id)]
+  expect_equal(.p_not_test(x[order(x$text_id), ]), c(NA_character_, "legend", NA_character_, "legend", NA_character_))
+
+  # a table for which no caption was found has no line of its own; its
+  # section_id is the section it is printed in, whose p-values stay in the body
+  p$table <- dplyr::tibble(table_id = 1L, text_id = NA_integer_, section_id = 1L)
+  p$section <- dplyr::tibble(section_id = 1L, header = "Results", section_type = "results")
+  x <- extract_p_values(p)
+  expect_equal(x$place[x$text_id == 1], "body")
+  # an older file, in which the table is a section
+  p$section$section_type <- "table"
+  x <- extract_p_values(p)
+  expect_equal(x$place[x$text_id == 1], "table_note")
+})
+
+test_that("extract_p_values: the section of a table, figure or footnote without a line of its own", {
+  p <- test_paper("Groups differed at p < .05.")
+  p$text$section_id <- 1L
+  place <- function(type, float) {
+    p$section <- dplyr::tibble(section_id = 1L, header = "x", section_type = type)
+    p[[float]] <- dplyr::tibble(text_id = NA_integer_, section_id = 1L)
+    extract_p_values(p)$place
+  }
+  expect_equal(place("figure", "figure"), "figure_caption")
+  expect_equal(place(NA_character_, "table"), "table_note")
+  expect_equal(place("foot", "footnote"), "footnote")
+  expect_equal(place("footnote", "footnote"), "footnote")
+  expect_equal(place("results", "figure"), "body")
 })

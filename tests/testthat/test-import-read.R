@@ -397,6 +397,13 @@ test_that(".repair_bib_dois joins a reference's DOI with the DOI the reader foun
   s <- "Ann (1994). Med Biol Eng. 10.1007/BF025 10705 10.1007/BF02510705"
   bib <- data.frame(doi = "10.1007/BF0251070510.1007/BF02510705", text_id = 1L)
   expect_equal(metacheck:::.repair_bib_dois(s, 1L, bib), s)
+  # the DOI of an old Wiley article, percent-encoded in print and decoded in the
+  # bib table
+  s <- "Lee (1999). Int J Cancer. 10 . 1 0 0 2 / ( s i c i ) 1 0 9 7 - 0 2 1 5 ( 1 9 9 9 ) 8 1 : 5 % 3 C 8 2 9 : : a i d - i j c 2 6 % 3 E 3 . 0 . c o ; 2 - 3."
+  bib <- data.frame(doi = "10.1002/(sici)1097-0215(1999)81:5<829::aid-ijc26>3.0.co;2-3", text_id = 1L)
+  expect_equal(metacheck:::.repair_bib_dois(s, 1L, bib),
+               "Lee (1999). Int J Cancer. 10.1002/(sici)1097-0215(1999)81:5%3C829::aid-ijc26%3E3.0.co;2-3.")
+  s <- "Ann (1994). Med Biol Eng. 10.1007/BF025 10705 10.1007/BF02510705"
   # no bib table, or one without DOIs
   expect_equal(metacheck:::.repair_bib_dois(s, 1L, NULL), s)
   expect_equal(metacheck:::.repair_bib_dois(s, 1L, data.frame(doi = NA, text_id = 1L)), s)

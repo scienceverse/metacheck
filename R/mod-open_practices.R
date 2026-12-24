@@ -62,6 +62,43 @@
   "|(Source|Supplementa(l|ry)|Supporting|Underlying) (Data|Dataset)s? ?S?[0-9]+",
   "|(Data|Dataset)s? ?S[0-9]+|(Data|Dataset) (File|Set) S?[0-9]+)\\b")
 
+# The words that make a sentence about availability one about analysis code. Of
+# "analy..." only the nouns count ("the analysis files", "these analyses can be
+# found at"), not the verb: "The datasets generated and/or analysed during the
+# current study are available ...", the sentence that Springer Nature and other
+# publishers give their authors for the data, says nothing about code. The code
+# of SPSS is called syntax, and that of Stata a do-file.
+.open_practices_code_words <- c("\\bcodes?\\b",
+                                "\\bsyntax\\b",
+                                "\\bdo[- ]?files?\\b",
+                                "\\bsoftware\\b",
+                                "\\bscript",
+                                "\\banaly(sis|ses|tic)",
+                                "\\bpython\\b")
+
+# A code that names an entry of a database ("in the Protein Data Bank under
+# accession code 9X0E") or of a classification ("ICD-10 code") is no analysis code
+.open_practices_other_code <- paste0(
+  "\\b(accession|PDB( ID)?|ICD(-?[0-9]+)?|diagnosis|billing|CPT|postal|zip|QR)\\s+codes?\\b",
+  # in the plural only: "the model diagnostic code" is a program. "codes/" as in
+  # "item meaning codes/definitions"
+  "|\\b(diagnostic|procedure)\\s+codes\\b|\\bcodes(?=/)",
+  # only when the entry follows ("under code 7XYZ"): "our open-access code" is a program
+  "|\\b(access|entry|identification|under|under the|with the)\\s+codes?:?\\s+(?=[\\w-]*[0-9])")
+
+#' Whether a sentence is about analysis code
+#'
+#' @param text the sentences
+#' @returns logical, per sentence
+#' @noRd
+.open_practices_names_code <- function(text) {
+  text <- gsub(.open_practices_other_code, " ", text, ignore.case = TRUE, perl = TRUE)
+  grepl(paste(.open_practices_code_words, collapse = "|"), text, ignore.case = TRUE) |
+    # a capital R only: ignoring case, the statistic "r(68) = .58" counted as
+    # code (U107)
+    grepl("\\bR\\b", text)
+}
+
 # The places a sentence can name for data, code or materials, in the order in
 # which they decide the answer for a paper:
 # - "repository";

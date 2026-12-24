@@ -84,7 +84,7 @@ extract_urls <- function(paper) {
 #'
 #' @param paper a paper object or paperlist object
 #'
-#' A p-value in a figure caption, a table caption or a table note is read like one in the body; the column `place` says where each stands ("body", "figure_caption", "table_note", "table_cell"), so a check can treat them apart. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).
+#' A p-value in a figure caption, a table caption or a table note is read like one in the body; the column `place` says where each stands ("body", "figure_caption", "table_note", "footnote", "table_cell"), so a check can treat them apart. The notes below a table are often read as footnotes. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).
 #'
 #' @returns a table with one row per p-value: the matched text (`text`), its location, where it stands (`place`), the comparison (`p_comp`), the value (`p_value`) and the name after the p (`p_name`, NA for a plain p)
 #' @export
@@ -112,14 +112,22 @@ extract_p_values <- function(paper) {
   "|\u00B2\\s*|[\u0394\u2206]")                               # against the p
 
 # Where each p-value stands (#736): "body", "figure_caption", "table_note"
-# (a table's caption and notes, one line of the text) or "table_cell". A
-# figure's or table's line is its `text_id`; a paper read before 12.x (an
-# older bibr file) has only its `section_id`. A text table or a character
-# vector has no figures or tables: every p-value is in the body.
+# (a table's caption and notes, one line of the text), "footnote" or
+# "table_cell". A figure's or table's line is its `text_id`; a paper read
+# before 12.x (an older bibr file) has only its `section_id`. A text table or a
+# character vector has no figures or tables: every p-value is in the body.
 .p_place <- function(p, paper) {
   place <- rep("body", nrow(p))
   if (!nrow(p) || !(.is_paper(paper) || .is_paper_list(paper))) return(place)
   col <- function(rows, name) if (name %in% names(rows)) rows[[name]] else rep(NA_integer_, nrow(rows))
+  # A table or figure for which bibr found no caption has no `text_id` either,
+  # and its `section_id` is the section it stands in: every p-value of the
+  # Results then stood in a table note. Only a section of its own is a float's.
+  sec <- paper_table(paper, "section")
+  prose <- if (nrow(sec) && all(c("section_id", "section_type") %in% names(sec))) {
+    own <- is.na(sec$section_type) | tolower(sec$section_type) %in% c("table", "figure", "foot", "footnote")
+    paste(sec$paper_id, sec$section_id)[!own]
+  }
   mark <- function(rows, label) {
     if (!nrow(rows)) return()
     tid <- col(rows, "text_id")
@@ -127,12 +135,15 @@ extract_p_values <- function(paper) {
     by_text <- !is.na(tid)
     at <- paste(p$paper_id, p$text_id) %in% paste(rows$paper_id[by_text], tid[by_text])
     if (any(!by_text & !is.na(sid)) && "section_id" %in% names(p)) {
-      at <- at | paste(p$paper_id, p$section_id) %in% paste(rows$paper_id[!by_text], sid[!by_text])
+      sections <- setdiff(paste(rows$paper_id[!by_text], sid[!by_text]), prose)
+      at <- at | paste(p$paper_id, p$section_id) %in% sections
     }
     place[at & place == "body"] <<- label
   }
   mark(paper_table(paper, "table"), "table_note")
   mark(paper_table(paper, "figure"), "figure_caption")
+  # the notes below a table are often read as footnotes
+  mark(paper_table(paper, "footnote"), "footnote")
   place
 }
 
@@ -532,8 +543,9 @@ extract_eq <- function(paper) {
     "[", op , "]{1,3}\\s*", # 1-3 operators
     # valid numbers or anything in [] or NS; a number may have the Unicode
     # minus, a leading one with a space after it ("r = \u2212 0.12"): those
-    # statistics were lost (U205)
-    "((?:\u2212\\s?)?[0-9\\.,+\u2212-]*[0-9]|\\[[^\\]]+\\]|n\\.?\\s*s\\.?)",
+    # statistics were lost (U205). A leading en dash is a minus too: the Journal
+    # of Cognition prints "t(92) = \u20135.33", and bibr keeps the sign
+    "((?:[\u2212\u2013]\\s?)?[0-9\\.,+\u2212-]*[0-9]|\\[[^\\]]+\\]|n\\.?\\s*s\\.?)",
     # 10 to a power with nothing before it, "p < 10 -15", was "10": kept
     # below only for a p-value, as elsewhere "10 -15" can be a range (#642)
     "((?<=(?<![\\d.])10)\\s*\\^?\\s*", eq_minus, "\\s*", eq_digits, ")?",
@@ -586,9 +598,10 @@ extract_eq <- function(paper) {
   s <- strsplit(eq$text, paste0("\\s*[", op, "]{1,2}\\s*"))
   eq$lhs <- sapply(s, \(x) x[[1]]) |> trimws()
 
-  # the Unicode minus as "-" ("\u2212 0.12" gives "-0.12"; U205)
+  # the Unicode minus, and a leading en dash, as "-" ("\u2212 0.12" gives "-0.12"; U205)
   eq$rhs <- sapply(s, \(x) x[[2]]) |> trimws() |>
-    gsub("\u2212\\s?", "-", x = _)
+    gsub("\u2212\\s?", "-", x = _) |>
+    sub("^\u2013\\s?", "-", x = _)
   # "10 -15" is 10 to a power only for a p-value; for another statistic the
   # value stays "10", as before (#642)
   is_p <- grepl(paste0("^[pP](?:s|-?values?|['\u2019]s)?(?:[\\s_-]?", .p_subscripts, ")?$"),

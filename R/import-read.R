@@ -501,8 +501,7 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     r <- rows[[k]]
     s <- text[[r]]
     if (is.na(s) || grepl(tolower(doi[[k]]), tolower(s), fixed = TRUE)) next
-    pat <- paste(.regex_escape(strsplit(doi[[k]], "")[[1]]),
-                 collapse = "\\s*")
+    pat <- paste(.doi_character_patterns(doi[[k]]), collapse = "\\s*")
     m <- regexpr(pat, s, perl = TRUE, ignore.case = TRUE)
     if (m < 0) next
     end <- m + attr(m, "match.length")
@@ -510,6 +509,19 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     text[[r]] <- paste0(substr(s, 1, m - 1), joined, substr(s, end, nchar(s)))
   }
   text
+}
+
+# A pattern for each character of a DOI as a reference can print it: the
+# character itself or, for a sign, its percent-encoded form. The DOI the reader
+# found is decoded ("...81:5<829::aid-ijc26>3.0.co;2-3"), and the reference of an
+# old Wiley article prints "...81:5%3C829::aid-ijc26%3E3.0.co;2-3".
+.doi_character_patterns <- function(doi) {
+  chars <- strsplit(doi, "")[[1]]
+  pat <- .regex_escape(chars)
+  sign <- grepl("[!-,/:-@\\[-^`{-}]", chars, perl = TRUE)
+  hex <- sprintf("%02X", vapply(chars[sign], utf8ToInt, integer(1)))
+  pat[sign] <- sprintf("(?:%s|%%\\s*%s\\s*%s)", pat[sign], substr(hex, 1, 1), substr(hex, 2, 2))
+  pat
 }
 
 # Line numbers ----

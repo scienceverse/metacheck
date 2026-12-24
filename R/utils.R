@@ -565,8 +565,12 @@ path_sanitize <- function(path, replacement = "_",
 # instead, a line at a time, and a line over `max_chars` in pieces of that
 # many characters (44 MB in 1.4 seconds). Two functions of this name, one in
 # keys.R and one here, replaced each other until 2026-12-24.
+# In a Turkish locale the small letter of "I" has no dot, so that the key
+# "AKIA..." is not found: the text is lowered as English, and "\u0130" as "i",
+# without tolower(), which follows the computer's language.
 .tolower_long <- function(texts, max_chars = 10000L) {
-  low <- stringi::stri_trans_tolower(texts)
+  low <- stringi::stri_trans_tolower(
+    stringi::stri_replace_all_fixed(texts, "\u0130", "i"), locale = "en")
   # (a text that is not valid UTF-8 has no number of characters: stringi's
   # result is kept)
   n_low <- nchar(low, allowNA = TRUE)
