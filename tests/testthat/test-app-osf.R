@@ -122,6 +122,43 @@ test_that("bad or unreadable IDs are reported rather than downloaded", {
   })
 })
 
+test_that("a refusal by the OSF is not blamed on the ID or the token", {
+  skip_shiny()
+
+  env <- stub_osf(load_app_env("osf_app.R"), type = "unreachable")
+  shiny::testServer(env$server, {
+    session$setInputs(osf_id = "zzzzz", search_term = "", private_only = FALSE)
+    session$setInputs(find_projects = 1)
+    expect_match(list_error(), "did not answer .* or refused the request")
+  })
+
+  # the list of a user's projects was refused: that is not "no projects"
+  env <- stub_osf(load_app_env("osf_app.R"),
+                  projects = structure(fake_projects()[0, ], osf_error = "refused"))
+  shiny::testServer(env$server, {
+    session$setInputs(osf_id = "4i578", search_term = "", private_only = FALSE)
+    session$setInputs(find_projects = 1)
+    expect_match(list_error(), "refused the request")
+    expect_null(projects())
+  })
+
+  # the token: the reason when the OSF did not check it, else the advice
+  env <- stub_osf(load_app_env("osf_app.R"))
+  shown <- character(0)
+  env$showNotification <- function(ui, ...) shown <<- c(shown, ui)
+  why <- "The OSF_PAT could not be validated because the OSF refused the request; try again later."
+  env$.osf_pat_validate <- function(pat, ...) {
+    warning(if (pat == "unchecked") why else "This OSF token blocks access to public files, so it is not used.")
+    FALSE
+  }
+  suppressWarnings(shiny::testServer(env$server, {
+    session$setInputs(osf_pat = "unchecked", pat_check = 1)
+    session$setInputs(osf_pat = "badly-copied", pat_check = 2)
+  }))
+  expect_equal(shown[1], why)
+  expect_match(shown[2], "Check that it was copied in full")
+})
+
 test_that("the search box and the private-only box filter the listing", {
   skip_shiny()
   env <- stub_osf(load_app_env("osf_app.R"))

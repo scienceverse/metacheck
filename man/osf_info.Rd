@@ -27,10 +27,11 @@ osf_info(
 separate from, and in addition to, this function's own in-memory,
 session-only cache described above. With \code{recursive = TRUE} this is the
 whole listing, components and files included, kept only when every part
-of it was read. A listing that stopped at \code{max_requests} is kept with the
-folders still to be opened, and the next call with \code{cache = TRUE} goes on
-from there with up to \code{max_requests} more requests, until the listing is
-complete. Off by default.}
+of it was read; a private link in it is asked for again each time. A
+listing that stopped at \code{max_requests} is kept with the folders still to
+be opened, and the next call with \code{cache = TRUE} goes on from there with up
+to \code{max_requests} more requests, until the listing is complete. Off by
+default.}
 
 \item{max_requests}{with \code{recursive = TRUE}, the largest number of requests
 to the OSF API for listing components and folders (the records of the

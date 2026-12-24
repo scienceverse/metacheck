@@ -229,8 +229,9 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   # identically as "no registration was linked".
   inaccessible_ids <- osf_ids[link_types %in% "inaccessible"]
   # A link the OSF did not answer for (no connection, a server error, too
-  # many requests) could not be checked at all: it may be a registration, and
-  # it is not known to be private or withdrawn (#541)
+  # many requests, or a refusal without a reason) could not be checked at all:
+  # it may be a registration, and it is not known to be private or withdrawn
+  # (#541)
   unreachable_ids <- osf_ids[link_types %in% "unreachable"]
 
   # the registrations: those the article links, then those made from a
@@ -322,7 +323,7 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
       length(inaccessible_regs), length(inaccessible_regs) |> plural()
     ),
     if (length(unreachable_regs) > 0) sprintf(
-      "%d OSF link%s could not be checked, because the OSF did not answer.",
+      "%d OSF link%s could not be checked, because the OSF did not answer or refused the request.",
       length(unreachable_regs), length(unreachable_regs) |> plural()
     ),
     if (length(inaccessible_ap) > 0) sprintf(
@@ -337,7 +338,7 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
       paste(inaccessible_regs, collapse = ", ")
     ),
     if (length(unreachable_regs) > 0) sprintf(
-      "The OSF did not answer for the following link%s (no connection, a server error, or too many requests), so %s could not be checked; it may be a registration. Run the check again later, or open the link%s: %s.",
+      "The OSF did not answer for the following link%s (no connection, a server error, or too many requests) or refused the request, so %s could not be checked; it may be a registration. Run the check again later, or open the link%s: %s.",
       length(unreachable_regs) |> plural(),
       plural(length(unreachable_regs), "it", "they"),
       length(unreachable_regs) |> plural(),

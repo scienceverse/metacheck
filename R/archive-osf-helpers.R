@@ -110,10 +110,15 @@ osf_pat <- function(pat = NULL) {
     )
 
   # try anonymously
-  sc_anon <- tryCatch(
-    req |> httr2::req_perform() |> httr2::resp_status(),
-    error = \(e) NA
-  )
+  anon <- tryCatch(req |> httr2::req_perform(), error = \(e) NULL)
+  sc_anon <- if (is.null(anon)) NA else httr2::resp_status(anon)
+
+  # refused without a reason, which says nothing about the token
+  refused <- "The OSF_PAT could not be validated because the OSF refused the request; try again later."
+  if (.osf_refused(anon)) {
+    warning(refused, call. = FALSE)
+    return(FALSE)
+  }
 
   # public file not available - something wrong
   if (!sc_anon %in% 200L) {
@@ -125,13 +130,18 @@ osf_pat <- function(pat = NULL) {
   }
 
   # try with PAT authorisation
-  sc_auth <- tryCatch(
+  auth <- tryCatch(
     req |>
       httr2::req_headers(Authorization = sprintf("Bearer %s", osf_pat)) |>
-      httr2::req_perform() |>
-      httr2::resp_status(),
-    error = \(e) NA
+      httr2::req_perform(),
+    error = \(e) NULL
   )
+  sc_auth <- if (is.null(auth)) NA else httr2::resp_status(auth)
+
+  if (.osf_refused(auth)) {
+    warning(refused, call. = FALSE)
+    return(FALSE)
+  }
 
   # authorised access success; remembered, so .osf_headers() does not check
   # the key a second time (see .key_use())
@@ -255,8 +265,8 @@ osf_pat <- function(pat = NULL) {
       if (is.data.frame(hit) && any(hit$osf_type %in% c("nodes", "registrations", "preprints")) &&
           !"license_id" %in% names(hit))
         hit <- NULL
-      # a refusal (401/403, "private") is not kept any more (see below); one
-      # stored before that is asked for again
+      # a private item (401, or 403 with a reason) is not kept any more (see
+      # below); one stored before that is asked for again
       if (is.data.frame(hit) && any(hit$osf_type %in% "private")) hit <- NULL
       if (!is.null(hit)) {
         results[[i]] <- hit
@@ -313,11 +323,11 @@ osf_pat <- function(pat = NULL) {
   changed <- which(!vapply(seq_along(results), \(i) identical(completed[[i]], results[[i]]), NA))
   results <- completed
 
-  # A refusal (401/403, read as "private") is not kept: the OSF also
-  # refuses public projects for a while, as on 2026-11-13, when 147 were
-  # refused between 09:00 and 09:20, and 22 of 30 of them answered again
-  # later. Kept, the refusal made a paper's own project look empty in
-  # every later run.
+  # "private" (401, or 403 with a reason) is not kept: its authors can make
+  # the project public later, and the OSF also refuses public projects for a
+  # while, as on 2026-11-13, when 147 were refused between 09:00 and 09:20,
+  # and 22 of 30 of them answered again later. Kept, the refusal made a
+  # paper's own project look empty in every later run.
   if (isTRUE(cache)) {
     for (i in sort(union(fetch_idx, changed))) {
       if (.repo_info_ok(results[[i]]) && !any(results[[i]]$osf_type %in% "private"))
@@ -521,6 +531,30 @@ osf_pat <- function(pat = NULL) {
   paste(unique(d[nzchar(d)]), collapse = "; ")
 }
 
+# Whether the OSF turned a request away without looking at it: HTTP 403 with
+# no reason of the OSF's own. For a project that is not public the OSF
+# answers 401, or 403 with a key that may not see it, and names the reason in
+# "errors". A 403 without one ('{"code":"403","message":"Forbidden",
+# "RequestId":...}') says nothing about the project: on 23 and 24 December
+# 2026 every request of metacheck from one computer got it for hours, also
+# for public projects.
+.osf_refused <- function(resp) {
+  inherits(resp, "httr2_response") && httr2::resp_status(resp) == 403 &&
+    is.null(.osf_errors(resp))
+}
+
+# Warn that `what` could not be listed, when osf_get_all_pages() gave `res`
+# because the OSF refused the request or it failed: without a word, that
+# reads as a list with nothing on it. TRUE when it warned.
+.osf_warn_not_listed <- function(res, what) {
+  err <- attr(res, "osf_error")
+  if (!isTRUE(err %in% c("refused", "request_failed"))) return(invisible(FALSE))
+  warning(what, " could not be listed: ",
+          if (err == "refused") "the OSF refused the request (HTTP 403)"
+          else "the request to the OSF failed", "; try again later.", call. = FALSE)
+  invisible(TRUE)
+}
+
 # Whether the OSF refused a request because of its `embed` parameter (HTTP
 # 400 with an error whose source is "embed"): an item without contributors,
 # such as a single file, cannot have them added (#672).
@@ -550,6 +584,13 @@ osf_pat <- function(pat = NULL) {
     if (sc == 200) {
       content <- httr2::resp_body_json(resp, simplifyVector = TRUE)
       all_data <- content$data
+    } else if (.osf_refused(resp)) {
+      # public projects were reported as private (see .osf_refused())
+      warning(if (is.na(id)) "An OSF resource" else id,
+              ": the OSF refused the request (HTTP 403) without a reason, which it ",
+              "at times does for public projects too. Try again later.", call. = FALSE)
+      return(data.frame(osf_id = id, osf_type = "error",
+                        error = "the OSF refused the request (HTTP 403); try again later"))
     } else if (sc %in% c(401, 403)) {
       return(data.frame(osf_id = id,
                         osf_type = "private",
@@ -979,7 +1020,9 @@ osf_pat <- function(pat = NULL) {
 #'
 #' @returns a data frame with one row per project: `osf_id`, `name`,
 #'   `category`, `public`, and `osf_url`. Zero rows when the user has no
-#'   projects that could be listed.
+#'   projects that could be listed; when the OSF refused the request or it
+#'   failed, there is a warning, and the attribute `osf_error` says which
+#'   (`"refused"` or `"request_failed"`).
 #' @export
 #'
 #' @examples
@@ -1009,6 +1052,8 @@ osf_user_projects <- function(user_id, pb = NULL) {
   nodes <- osf_get_all_pages(url)
 
   if (!is.null(attr(nodes, "osf_error")) || length(nodes) == 0) {
+    if (.osf_warn_not_listed(nodes, paste("The projects of OSF user", user_id[[1]])))
+      attr(empty, "osf_error") <- attr(nodes, "osf_error")
     return(empty)
   }
 
@@ -1055,7 +1100,7 @@ osf_user_projects <- function(user_id, pb = NULL) {
       if (is.null(resp) || inherits(resp, "error")) next
       if (httr2::resp_status(resp) != 200) {
         # 401/403 means the project exists but this token cannot read it
-        if (httr2::resp_status(resp) %in% c(401, 403)) {
+        if (httr2::resp_status(resp) %in% c(401, 403) && !.osf_refused(resp)) {
           out$public[unnamed[i]] <- FALSE
         }
         next
@@ -1084,10 +1129,12 @@ osf_user_projects <- function(user_id, pb = NULL) {
 #' @param pb a progress bar passed from another function
 #'
 #' @returns a character vector of unique project IDs, or `character(0)` when the
-#'   user has no visible projects
+#'   user has no visible projects; with the attribute `osf_error` of
+#'   [osf_user_projects()] when they could not be listed
 #' @keywords internal
 .osf_user_nodes <- function(user_id, pb = NULL) {
-  osf_user_projects(user_id, pb = pb)$osf_id
+  projects <- osf_user_projects(user_id, pb = pb)
+  structure(projects$osf_id, osf_error = attr(projects, "osf_error"))
 }
 
 #' Expand OSF user IDs into their project IDs
@@ -1120,9 +1167,12 @@ osf_user_projects <- function(user_id, pb = NULL) {
   expanded <- lapply(user_ids, \(uid) {
     projects <- .osf_user_nodes(uid, pb = pb)
     if (length(projects) == 0) {
-      warning("OSF user ", uid, " has no projects that could be listed. ",
-              "Private projects need an OSF token; see ?osf_pat",
-              call. = FALSE)
+      # osf_user_projects() has said why a list was refused or failed
+      if (is.null(attr(projects, "osf_error"))) {
+        warning("OSF user ", uid, " has no projects that could be listed. ",
+                "Private projects need an OSF token; see ?osf_pat",
+                call. = FALSE)
+      }
       return(character(0))
     }
     message(sprintf("OSF user %s has %d project%s to download",

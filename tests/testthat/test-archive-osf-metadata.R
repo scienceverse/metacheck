@@ -137,6 +137,31 @@ test_that(".osf_metadata_download states when a project has no wiki", {
 }, "mock")
 
 
+test_that(".osf_metadata_download says what the OSF refused to show", {
+  # it wrote "Visibility: private", "License: none recorded on the OSF" and
+  # "this project has no wiki" for a public project
+  refused <- httr2::response(
+    status_code = 403, headers = list(`Content-Type` = "application/json"),
+    body = charToRaw('{"code":"403","message":"Forbidden","RequestId":"x"}'))
+  httr2::local_mocked_responses(function(req) refused)
+  meta_dir <- .osf_metadata_download("abcde", withr::local_tempdir())
+  readme <- readLines(file.path(meta_dir, "README.md"), warn = FALSE)
+  expect_contains(readme, c("- Visibility: unknown", "- License: could not be read",
+                            "- Wiki pages: could not be read"))
+  meta <- jsonlite::read_json(file.path(meta_dir, "metadata.json"))
+  expect_length(meta$wikis, 0)
+  expect_length(meta$files_written$wiki_pages, 0)
+
+  # a project that is private, and one without a licence
+  for (public in c(TRUE, FALSE)) {
+    path <- .osf_write_readme(list(osf_id = "abcde", public = public, license = NA), NULL, NULL,
+                              withr::local_tempdir())
+    expect_contains(readLines(path), c(if (public) "- Visibility: public" else "- Visibility: private",
+                                       "- License: none recorded on the OSF",
+                                       "- Wiki pages: none (this project has no wiki)"))
+  }
+})
+
 test_that(".osf_metadata_download handles an unreachable project", {
   download_to <- withr::local_tempdir()
 

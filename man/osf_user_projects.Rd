@@ -15,7 +15,9 @@ osf_user_projects(user_id, pb = NULL)
 \value{
 a data frame with one row per project: \code{osf_id}, \code{name},
 \code{category}, \code{public}, and \code{osf_url}. Zero rows when the user has no
-projects that could be listed.
+projects that could be listed; when the OSF refused the request or it
+failed, there is a warning, and the attribute \code{osf_error} says which
+(\code{"refused"} or \code{"request_failed"}).
 }
 \description{
 Every project an OSF user contributes to, as a table you can read and filter

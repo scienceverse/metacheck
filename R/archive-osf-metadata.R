@@ -21,12 +21,14 @@
 #'
 #' @param url the API URL
 #'
-#' @returns the parsed `data` element, or NULL when it could not be read
+#' @returns the parsed `data` element, or NULL when there is none or it could not
+#'   be read; an empty `list()` with an `osf_error` attribute when the OSF
+#'   refused the request or it failed (see [osf_get_all_pages()])
 #' @keywords internal
 .osf_meta_get <- function(url) {
-  out <- tryCatch(osf_get_all_pages(url), error = \(e) NULL)
-  if (is.null(out) || !is.null(attr(out, "osf_error"))) return(NULL)
-  if (length(out) == 0) return(NULL)
+  out <- tryCatch(osf_get_all_pages(url), error = \(e) .osf_error_result("request_failed"))
+  if (isTRUE(attr(out, "osf_error") %in% c("refused", "request_failed"))) return(out)
+  if (!is.null(attr(out, "osf_error")) || length(out) == 0) return(NULL)
   out
 }
 
@@ -40,11 +42,13 @@
 #' @param osf_id the OSF node ID
 #' @param meta_dir the folder to write into
 #'
-#' @returns a data frame of the wikis written, or NULL when the node has none
+#' @returns a data frame of the wikis written, or NULL when the node has none; a
+#'   data frame without rows when the OSF did not answer for the list of wikis
 #' @keywords internal
 .osf_download_wikis <- function(osf_id, meta_dir) {
   osf_api <- getOption("metacheck.osf.api")
   wikis <- .osf_meta_get(sprintf("%s/nodes/%s/wikis/", osf_api, osf_id))
+  if (!is.null(attr(wikis, "osf_error"))) return(data.frame(file = character(0)))
   if (is.null(wikis) || !is.data.frame(wikis) || nrow(wikis) == 0) return(NULL)
 
   att <- wikis$attributes
@@ -337,13 +341,16 @@
     ln <- c(ln, "## Description", "", desc, "")
   }
 
+  # A record the OSF did not show has no `public`; that is not a private
+  # project, nor one without a licence.
+  unread <- is.na(meta$public)
   details <- c(
     sprintf("- OSF ID: %s", meta$osf_id),
     sprintf("- Category: %s", said(meta$category, "unknown")),
-    sprintf("- Visibility: %s", if (isTRUE(meta$public)) "public" else "private"),
+    sprintf("- Visibility: %s", if (unread) "unknown" else if (meta$public) "public" else "private"),
     sprintf("- Created: %s", said(meta$date_created, "unknown")),
     sprintf("- Last modified: %s", said(meta$date_modified, "unknown")),
-    sprintf("- License: %s", said(meta$license, "none recorded on the OSF"))
+    sprintf("- License: %s", said(meta$license, if (unread) "could not be read" else "none recorded on the OSF"))
   )
   if (length(meta$tags) > 0) {
     details <- c(details, sprintf("- Tags: %s", paste(meta$tags, collapse = ", ")))
@@ -367,8 +374,10 @@
     sprintf("- %d wiki page%s: %s", sum(nzchar(wikis$file)),
             plural(sum(nzchar(wikis$file))),
             paste(wikis$file[nzchar(wikis$file)], collapse = ", "))
-  } else {
+  } else if (is.null(wikis)) {
     "- Wiki pages: none (this project has no wiki)"
+  } else {
+    "- Wiki pages: could not be read"
   }
 
   contents <- c(contents, if (!is.null(logs) && nrow(logs) > 0) {

@@ -12,7 +12,8 @@
 \item{meta_dir}{the folder to write into}
 }
 \value{
-a data frame of the wikis written, or NULL when the node has none
+a data frame of the wikis written, or NULL when the node has none; a
+data frame without rows when the OSF did not answer for the list of wikis
 }
 \description{
 Each wiki page is written as its own Markdown file, named after the page.

@@ -265,7 +265,11 @@ test_that("a link the OSF did not answer for is not called private (#541)", {
     .package = "metacheck"
   )
   expect_false(grepl("no registrations", mo$summary_text))
-  expect_match(mo$summary_text, "could not be checked, because the OSF did not answer")
+  # the type is the same when the OSF refused the request
+  expect_match(mo$summary_text, "could not be checked, because the OSF did not answer or refused the request.",
+               fixed = TRUE)
+  expect_true(any(grepl("too many requests) or refused the request, so it could not be checked",
+                        mo$report, fixed = TRUE)))
   expect_false(any(grepl("private, embargoed, or withdrawn", mo$report)))
   expect_false(grepl("could not be accessed", mo$summary_text))
   expect_true(any(grepl(guid, mo$report)))
