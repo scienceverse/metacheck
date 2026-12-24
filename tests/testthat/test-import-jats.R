@@ -887,3 +887,44 @@ test_that("read - JATS: a table note keeps its label, the marker of a significan
   expect_match(p$table$caption, "Note: Robust standard errors. ** p < .01. ***p < .001. a Means with different subscripts differ at p < .05.",
                fixed = TRUE)
 })
+
+test_that("read - Elsevier: a box is read where the text refers to it", {
+  box <- function(id, label, title, body) {
+    paste0("<ce:textbox id=\"", id, "\"><ce:label>", label, "</ce:label><ce:caption><ce:simple-para>", title,
+           "</ce:simple-para></ce:caption><ce:textbox-body><ce:sections>", body, "</ce:sections></ce:textbox-body></ce:textbox>")
+  }
+  x <- paste(readLines(fmt("elsevier_cases.xml"), warn = FALSE), collapse = "\n")
+  before <- read(fmt("elsevier_cases.xml"))
+  x <- sub("</ce:para>", "<ce:float-anchor refid=\"b1\"/></ce:para>", x, fixed = TRUE)
+  x <- sub("</ce:floats>", paste0(
+    box("b1", "Box 1", "A box without sections", "<ce:para>The first box, p = .012.</ce:para>"),
+    box("b2", "Box 2", "A box with sections", paste0(
+      "<ce:section><ce:section-title>Inside</ce:section-title><ce:para>The second box.</ce:para></ce:section>",
+      "<ce:para><ce:display><ce:figure id=\"figI\"><ce:label>Fig. I</ce:label><ce:caption><ce:simple-para>A figure in a box.",
+      "</ce:simple-para></ce:caption></ce:figure></ce:display></ce:para>")),
+    "</ce:floats>"), x, fixed = TRUE)
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(x, f)
+  p <- read(f)
+  expect_true(paper_validate(p))
+  expect_true(all(before$text$text %in% p$text$text))
+  expect_equal(sum(grepl("The first box, p = .012.", p$text$text, fixed = TRUE)), 1)
+  at <- match("The second box.", p$text$text)
+  expect_equal(p$section$header[match(p$text$section_id[at], p$section$section_id)], "Inside")
+  expect_true(any(grepl("A box with sections", p$section$header, fixed = TRUE)))
+  # a figure in a box is a figure, and its caption stands once in the text
+  expect_equal(nrow(p$figure), nrow(before$figure) + 1)
+  expect_equal(sum(grepl("A figure in a box.", p$text$text, fixed = TRUE)), 1)
+})
+
+test_that("read - Wiley: the text of a letter is read", {
+  before <- read(fmt("wiley_cases.xml"))
+  x <- paste(readLines(fmt("wiley_cases.xml"), warn = FALSE), collapse = "\n")
+  x <- sub("(<body[^>]*>)", "\\1<letter xml:id=\"l1\">", x)
+  x <- sub("</body>", "</letter></body>", x, fixed = TRUE)
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(x, f)
+  p <- read(f)
+  expect_equal(p$text$text, before$text$text)
+  expect_equal(p$section$header, before$section$header)
+})

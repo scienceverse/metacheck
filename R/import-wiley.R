@@ -475,6 +475,13 @@
   refs <- character(0)
   sections <- ""
   if (!inherits(body, "xml_missing")) {
+    # an element around the sections (<letter>, with opening and closing
+    # sections) is no part of the text's structure: its contents take its
+    # place, or the whole letter would be left out
+    for (w in .xml_all(body, "./*[section and not(self::section or self::appendix)]")) {
+      for (k in xml2::xml_children(w)) xml2::xml_add_sibling(w, k, .where = "before")
+      xml2::xml_remove(w)
+    }
     # floats as JATS elements, in their place
     for (f in .xml_all(body, ".//figure")) xml2::xml_replace(f, xml2::read_xml(.wly_figure(f)))
     for (tb in .xml_all(body, ".//tabular | .//tabularFixed")) {

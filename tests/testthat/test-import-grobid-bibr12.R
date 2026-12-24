@@ -253,3 +253,27 @@ test_that("the publication date of the header is stored (#716)", {
   part <- xml2::read_xml("<TEI><teiHeader><fileDesc><publicationStmt><date type='published' when='2015-05'/></publicationStmt></fileDesc></teiHeader></TEI>")
   expect_equal(.grobid_published_date(part), "2015-05")
 })
+
+test_that("the notes below a table are read with its caption", {
+  f <- withr::local_tempfile(fileext = ".tei.xml")
+  writeLines(paste0(
+    "<TEI xmlns=\"http://www.tei-c.org/ns/1.0\"><teiHeader/><text><body><div><head>Results</head>",
+    "<p>The groups differed, t(45) = 2.90, p = .006.</p></div>",
+    "<figure type=\"table\" xml:id=\"tab_0\"><head>Table 1</head><label>1</label><figDesc>Means per group.</figDesc>",
+    "<table><row><cell>A</cell><cell>2*</cell></row></table>",
+    "<note><p>* p &lt; .05, ** p &lt; .01. Data: <ref type=\"url\" target=\"https://osf.io/abc12\">https://osf.io/abc12</ref></p></note></figure>",
+    "<figure type=\"table\" xml:id=\"tab_1\"><head>Table 2</head><label>2</label><figDesc/>",
+    "<table><row><cell>B</cell><cell>3</cell></row></table><note><p>N = 20.</p></note></figure>",
+    "</body></text></TEI>"), f)
+  paper <- .grobid_to_bibr(f)
+  expect_true(paper_validate(paper))
+  expect_equal(paper$table$caption, c(
+    "Table 1 Means per group. * p < .05, ** p < .01. Data: https://osf.io/abc12", "Table 2 N = 20."))
+  expect_equal(paper$text$text[match(paper$table$text_id, paper$text$text_id)], paper$table$caption)
+  expect_equal(paper$url$text_id, paper$table$text_id[[1]])
+  # the thresholds are known as such, and are no results
+  p <- extract_p_values(paper)
+  expect_equal(p$place, c("body", "table_note", "table_note"))
+  p <- module_run(paper, "stat_p_exact")$table
+  expect_equal(p$not_a_test %in% "marker", c(FALSE, TRUE, TRUE))
+})
