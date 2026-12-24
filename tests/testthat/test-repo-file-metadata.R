@@ -404,6 +404,65 @@ test_that("every variable has a level, its counts and, where values repeat, thei
   expect_equal(context$categoryStatistic, "ddi:CategoryStatistic")
 })
 
+test_that("the values of a column that data_check flags as personal are not copied (#368)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  # several rows per person, so every name and address repeats
+  who <- c("Annabel", "Bertrand", "Cornelia", "Dominik", "Eleonore",
+           "Ferdinand", "Gwendolyn", "Hendrika", "Isabella", "Joachim")
+  person <- rep(1:10, each = 6)
+  repo <- withr::local_tempdir()
+  utils::write.csv(data.frame(
+    person,
+    first_name = who[person],
+    team = LETTERS[person],
+    contact = paste0(tolower(who), "@example.org")[person],
+    address = sprintf("145.10.7.%d", 1:10)[person],
+    phone = 31612345600 + 7 * person,
+    bsn = 123456700 + 7 * person,
+    age = 20 + person,
+    cond = rep(c("low", "middle", "high"), 20),
+    # questions about e-mail: their names hold a personal word, their values do not
+    email_use = rep(c("Never", "Rarely", "Sometimes", "Often", "Always"), 12),
+    email_overload = rep(1:5, 12),
+    recipient_email = "*******",
+    remarks = c(paste("I live next to the", c("bakery", "church", "station", "school", "harbour", "library"),
+                      "and I walked over this morning"), rep("no", 54))),
+    file.path(repo, "trials.csv"), row.names = FALSE)
+  out <- withr::local_tempdir()
+  suppressMessages(repo_file_metadata(repo, out, quiet = TRUE))
+  file <- file.path(out, "ro-crate-metadata.json")
+  txt <- paste(readLines(file, warn = FALSE), collapse = "\n")
+  for (value in c("Annabel", "@example.org", "145.10.7.", "bakery", "316123456", "1234567"))
+    expect_false(grepl(value, txt, fixed = TRUE), info = value)
+  # they are described and counted, and other columns keep their values
+  graph <- jsonlite::fromJSON(file, simplifyVector = FALSE)[["@graph"]]
+  vars <- Filter(function(e) identical(e[["@type"]], "PropertyValue") && !is.null(e$name), graph)
+  v <- stats::setNames(vars, vapply(vars, `[[`, "", "name"))
+  expect_equal(v$contact$summaryStatistic$n_unique, 10)
+  expect_equal(v$first_name$summaryStatistic$n, 60)
+  expect_setequal(names(v$cond$categoryStatistic), c("low", "middle", "high"))
+  expect_equal(length(v$age$categoryStatistic), 10)
+  expect_equal(v$email_use$classificationLevel, "ordinal")
+  expect_equal(names(v$email_use$categoryStatistic), c("Never", "Rarely", "Sometimes", "Often", "Always"))
+  expect_equal(v$email_overload$summaryStatistic$mean, 3)
+  expect_equal(length(v$email_overload$categoryStatistic), 5)
+  expect_equal(names(v$recipient_email$categoryStatistic), "*******")
+})
+
+test_that("two columns with one name do not get each other's example values (#368)", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  repo <- withr::local_tempdir()
+  # (more than 20 different values, so they are not counted one by one)
+  writeLines(c("cond,score,score", sprintf("%s,%d,%d", c("a", "b"), rep(101:130, 2), rep(501:530, 2))),
+             file.path(repo, "two.csv"))
+  out <- withr::local_tempdir()
+  suppressMessages(repo_file_metadata(repo, out, quiet = TRUE))
+  graph <- jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"), simplifyVector = FALSE)[["@graph"]]
+  scores <- Filter(function(e) identical(e$name, "score"), graph)
+  expect_equal(vapply(scores, function(e) e$minValue, numeric(1)), c(101, 501))
+  for (e in scores) expect_null(e[["metacheck:sampleValues"]])
+})
+
 test_that("a folder without files gets a description without files", {
   withr::local_options(metacheck.llm.use = FALSE)
   repo <- withr::local_tempdir()

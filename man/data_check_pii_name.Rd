@@ -41,7 +41,9 @@ previous substring rule caught.
 Some words name a kind of value with a shape of its own. When the column's
 values \code{x} are given, such a word counts only when a value has that shape: a
 phone number for "phone", "mobile" or "fax"; an IP address for "ip"; a MAC
-address for "mac"; a date or a year of birth for "dob" and the like.
+address for "mac"; a date or a year of birth for "dob" and the like; a letter
+for "nombre" (a name in Spanish, a number in French); seven digits for "dni"
+(an identity number in Spanish, days in Polish and Czech).
 Coordinates ("lat", "gps", "geolocation") are left to
 \code{\link[=data_check_pii_geo]{data_check_pii_geo()}}, which checks their values. Without that, "phone"
 holding the kind of device, "hosp_ward_IP" (inpatient), "SiPhy_29way_logOdds"

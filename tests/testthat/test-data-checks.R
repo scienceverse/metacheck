@@ -737,6 +737,10 @@ test_that("data_check_pii_values detects value patterns without false positives"
   expect_false(data_check_pii_values(c("1", "2", "3", "4", "5", "3", "2"))$problem)
   expect_false(data_check_pii_values(as.character(seq(10, 30, length.out = 40)))$problem)
   expect_false(data_check_pii_values(c("yes", "no", "maybe", "yes", "no"))$problem)
+  # One identifier is enough, also when only one or two people left theirs (#368).
+  expect_true(data_check_pii_values(c(NA, "", NA, "a@b.com", NA))$problem)
+  expect_true(data_check_pii_values(c("a@b.com", "no"))$problem)
+  expect_false(data_check_pii_values(c(NA, "", "no"))$problem)
   # The report names the pattern, not the matching value (no PII leak).
   r <- data_check_pii_values(c("a@b.com", "c@d.org", "e@f.net"))
   expect_false(grepl("@", r$message))
@@ -777,6 +781,13 @@ test_that("data_check_pii_values does not flag phone-shaped or timestamp data", 
   expect_false(data_check_pii_values(rep("2019-01-15 14:32:07", 10))$problem)  # was the main FP
   expect_false(data_check_pii_values(rep("+31612345678", 5))$problem)          # a real phone: no longer detected
   expect_false(data_check_pii_values(rep("040-247 1234", 8))$problem)
+})
+
+test_that("a browser's version is not taken for an IP address (#368)", {
+  # Qualtrics keeps the browser's version in a column of its own; Chrome and
+  # Edge have given it as "<major>.0.0.0" since 2022
+  expect_false(data_check_pii_values(c("115.0.0.0", "116.0.0.0", "17.4", "115.0.1901.203"))$problem)
+  expect_true(data_check_pii_values(c("115.0.0.0", "145.10.0.7", "31.20.114.9"))$problem)
 })
 
 test_that("data_check_pii_name flags identifying column names only", {
@@ -896,6 +907,96 @@ test_that("data_check_pii_freetext leaves out prose that describes things, and p
   r <- data_check_pii_freetext(ans)
   expect_true(r$problem)
   expect_match(r$message, "10% written in the first person")
+})
+
+test_that("long answers in a comment field that most people leave short are free text (#368)", {
+  long <- c("My name is Jane and I live near the central station in Utrecht",
+            "The second part was hard for me because my son was ill that week",
+            "I did this on my phone and one of the pictures did not load for me",
+            "Great study, thank you for letting me take part in this research",
+            "It was not clear to me which button I had to press in the first block")
+  short <- c(rep(c("no", "None", "n/a", "nope"), 10), "fun!", "too long", "good study")
+  r <- data_check_pii_freetext(c(short, long))
+  expect_true(r$problem)
+  expect_match(r$message, "5 of 48 values are long", fixed = TRUE)
+  # four are too few to tell
+  expect_false(data_check_pii_freetext(c(short, long[1:4]))$problem)
+  # the texts of an interface: short, with some long ones, few in the first person
+  ui <- c("Save", "Save", "Cancel", "Print", "Delete", "Add a row", "New folder", "Settings",
+          "The file could not be opened because it is in use by a program",
+          "This action cannot be undone and removes all rows of the table",
+          "Please contact us when the payment has not arrived within a week",
+          "Select the columns that the report shows in the overview of sales",
+          "The changes are saved when the window is closed by the reader")
+  expect_false(data_check_pii_freetext(ui)$problem)
+  # the same few sentences in every trial are stimuli, not answers
+  expect_false(data_check_pii_freetext(c(rep("no", 100), rep(long, 20)))$problem)
+  # items of questionnaires, some in two scales: the shorter ones are sentences too
+  items <- c("I feel others' emotions.", "I make a mess of things.", "I am the life of the party.",
+             "I have a vivid imagination.", "I get upset easily.", "I feel blue.")
+  long_items <- c("I sympathize with the feelings of other people.",
+                  "I am not interested in the problems of others.",
+                  "I have difficulty understanding abstract ideas.",
+                  "I am not really interested in other people at all.",
+                  "I keep in the background when I am at a party.")
+  expect_false(data_check_pii_freetext(c(items, items[1:3], long_items))$problem)
+  # the labels of a table of variables: short ones, but each occurs once
+  expect_false(data_check_pii_freetext(c("Age", "Gender", "Country", "Condition", "Date",
+                                         "Duration", long_items))$problem)
+})
+
+test_that("open answers are free text in more languages and alphabets, and with a curly apostrophe (#368)", {
+  answers <- list(
+    fr = c("J\u2019habite pr\u00e8s de la gare, donc le laboratoire \u00e9tait tout pr\u00e8s",
+           "J\u2019ai trouv\u00e9 la deuxi\u00e8me t\u00e2che bien plus difficile que la premi\u00e8re"),
+    es = c("Vivo cerca de la estaci\u00f3n con mi hermano y su hija peque\u00f1a",
+           "La segunda parte fue dif\u00edcil para mi hermana, que tambi\u00e9n vino"),
+    it = c("Abito vicino alla stazione e la strada mi \u00e8 sembrata molto corta",
+           "La seconda parte mi sembrava molto pi\u00f9 difficile della prima"),
+    pt = c("Eu vim com o meu irm\u00e3o, que tamb\u00e9m participou no estudo",
+           "A minha irm\u00e3 ajudou com o computador durante a segunda parte"),
+    sv = c("Jag bor n\u00e4ra stationen, s\u00e5 det var inte l\u00e5ngt till labbet",
+           "Jag tyckte att den andra uppgiften var mycket sv\u00e5rare"),
+    da = c("Jeg bor t\u00e6t p\u00e5 stationen, s\u00e5 der var ikke langt til laboratoriet",
+           "Den anden opgave var sv\u00e6r, og jeg blev tr\u00e6t til sidst"),
+    fi = c("Asun aseman l\u00e4hell\u00e4, joten matka oli minulle hyvin lyhyt",
+           "Toinen teht\u00e4v\u00e4 oli minusta paljon vaikeampi kuin ensimm\u00e4inen"),
+    pl = c("Mieszkam blisko dworca, a m\u00f3j brat te\u017c bra\u0142 udzia\u0142 w badaniu",
+           "Drugie zadanie by\u0142o dla mnie du\u017co trudniejsze ni\u017c pierwsze"),
+    tr = c("Bence ikinci b\u00f6l\u00fcm birincisinden \u00e7ok daha zordu",
+           "Karde\u015fim de benim gibi bu ara\u015ft\u0131rmaya kat\u0131ld\u0131"),
+    # "I live near the station, so it was not far for me", "The second task was
+    # much harder for me than the first"
+    ru = c("\u042f \u0436\u0438\u0432\u0443 \u0440\u044f\u0434\u043e\u043c \u0441 \u0432\u043e\u043a\u0437\u0430\u043b\u043e\u043c, \u043f\u043e\u044d\u0442\u043e\u043c\u0443 \u043c\u043d\u0435 \u0431\u044b\u043b\u043e \u043d\u0435\u0434\u0430\u043b\u0435\u043a\u043e",
+           "\u0412\u0442\u043e\u0440\u043e\u0435 \u0437\u0430\u0434\u0430\u043d\u0438\u0435 \u0431\u044b\u043b\u043e \u0434\u043b\u044f \u043c\u0435\u043d\u044f \u0433\u043e\u0440\u0430\u0437\u0434\u043e \u0442\u0440\u0443\u0434\u043d\u0435\u0435 \u043f\u0435\u0440\u0432\u043e\u0433\u043e"),
+    el = c("\u039c\u03ad\u03bd\u03c9 \u03ba\u03bf\u03bd\u03c4\u03ac \u03c3\u03c4\u03bf\u03bd \u03c3\u03c4\u03b1\u03b8\u03bc\u03cc \u03bc\u03b1\u03b6\u03af \u03bc\u03b5 \u03c4\u03bf\u03bd \u03b1\u03b4\u03b5\u03bb\u03c6\u03cc \u03bc\u03bf\u03c5",
+           "\u0397 \u03b4\u03b5\u03cd\u03c4\u03b5\u03c1\u03b7 \u03ac\u03c3\u03ba\u03b7\u03c3\u03b7 \u03bc\u03bf\u03c5 \u03c6\u03ac\u03bd\u03b7\u03ba\u03b5 \u03c0\u03bf\u03bb\u03cd \u03b4\u03cd\u03c3\u03ba\u03bf\u03bb\u03b7"))
+  for (l in names(answers)) {
+    r <- data_check_pii_freetext(paste(rep(answers[[l]], 3), 1:6))
+    expect_true(r$problem, info = l)
+    expect_match(r$message, "100% written in the first person", info = l)
+  }
+  # abbreviations, miles and other words that look like one of the first person
+  other <- c("Interview led by a nurse at the health centre of the town",
+             "Oak woodland near the ranger station in the high mountains",
+             "Edge of a stock pond west of the village, on private land",
+             "Powder heated in a mixture of nitrogen and hydrogen for a day")
+  for (term in c("Acute MI of the anterior wall following surgery on the heart",
+                 "Law of the EU on the protection of the data of its citizens",
+                 "Sandy wash 5 mi south of Ajo, on the west side of the highway",
+                 "Rocky slope a few mi E of Portal, in the Chiricahua Mountains",
+                 "Below the bridge at the river south of Smithfield, NC, US",
+                 "Along the coast near the harbour of Portland, ME, on sand",
+                 "Roadside near the campus in the north of Amherst, MA, on clay",
+                 "Parking lot at the service road of I-91, north of the exit",
+                 "Red phosphor Sr2Si5N8:Eu2+ made at a high temperature",
+                 "Luminescence of glass with Eu ions at a low temperature",
+                 "L'accident a eu lieu sur la route nationale au nord de la ville"))
+    expect_false(data_check_pii_freetext(c(term, other))$problem, info = term)
+  # "we" with a verb, with either apostrophe
+  for (we in c("We've", "We\u2019ve"))
+    expect_true(data_check_pii_freetext(c(paste(we, "done a study like this one before, some years ago"),
+                                          other))$problem, info = we)
 })
 
 # ── Demographic-column detection ──────────────────────────────────────────────
@@ -1990,6 +2091,40 @@ test_that("a column name that suggests personal data is confirmed by its values 
   expect_false(data_check_pii_values(rep("06.04.2026 15.34.46.182", 5))$problem)
   expect_false(data_check_pii_values(rep("Mozilla/5.0 AppleWebKit/537.36 Chrome/84.0.4147.89", 3))$problem)
   expect_true(data_check_pii_values(c("192.168.0.1", "10.0.0.2", "10.0.0.3"))$problem)
+})
+
+test_that("a column name is matched with the accents its language writes (#368)", {
+  f <- function(nm, x = NULL) data_check_pii_name(nm, x)$problem
+  for (nm in c("Pr\u00e9nom", "Stra\u00dfe", "direcci\u00f3n", "tel\u00e9fono", "C\u00f3digoPostal",
+               "endere\u00e7o", "telem\u00f3vel", "correo electr\u00f3nico", "henkil\u00f6tunnus",
+               "num\u00e9ro de s\u00e9curit\u00e9 sociale", "pre\u0301nom"))
+    expect_true(f(nm), info = nm)
+  # "Date of birth" as it is written in French, Spanish, Portuguese and the
+  # Nordic languages; a date of birth is confirmed by its values
+  for (nm in c("date_de_naissance", "fecha de nacimiento", "data_nascimento",
+               "data de nascimento",
+               "f\u00f8dselsdato", "f\u00f6delsedatum", "syntym\u00e4aika")) {
+    expect_true(f(nm, c("12.03.1985", "02.11.1990")), info = nm)
+    expect_false(f(nm, c("a", "b")), info = nm)
+  }
+  # a longitude in German, next to its latitude
+  expect_true(data_check_pii_geo("L\u00e4ngengrad", c(8.68, 8.71, 8.55),
+                                 c("Breitengrad", "L\u00e4ngengrad"))$problem)
+  expect_false(data_check_pii_geo("L\u00e4ngengrad", c(8.68, 8.71, 8.55), c("L\u00e4nge", NA))$problem)
+  # (as for "longitude", only that check looks at the values)
+  expect_true(f("L\u00e4ngengrad"))
+  expect_false(f("L\u00e4ngengrad", c(8.68, 8.71, 8.55)))
+  # "nombre" is a name in Spanish and a number in French
+  expect_true(f("nombre", c("Ana", "Luis")))
+  expect_false(f("nombre_enfants", c(0, 1, 2, 3)))
+  expect_false(f("nombre_habitants", 1e5))
+  # "dni" is an identity number in Spanish and days in Polish and Czech
+  expect_true(f("dni", c("12.345.678-Z", "X1234567L")))
+  expect_false(f("liczba_dni", c(3, 5, 2, 7)))
+  expect_false(f("po\u010det_dn\u00ed", c(3, 5, 2, 7)))
+  # other words with accents are not identifying
+  for (nm in c("r\u00e9ponse", "a\u00f1os", "Gr\u00f6\u00dfe", "\u00e9tat", "\u5e74\u9f62"))
+    expect_false(f(nm), info = nm)
 })
 
 test_that("a study number in a path ends there, and a pilot study is a pilot (#648, K7)", {

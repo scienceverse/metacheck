@@ -25,7 +25,8 @@ the matching values themselves (so the report does not leak the PII).
 }
 \details{
 All current patterns are \emph{specific}: they flag on a single validated match,
-because for disclosure one real identifier is already a problem. A raw regex
+also in a text column with only one or two values (a column of numbers needs
+three), because for disclosure one real identifier is already a problem. A raw regex
 match is necessary but not sufficient -- the credit-card pattern must also pass
 a Luhn checksum, which keeps ordinary numbers from tripping the flag. (A
 broad-pattern path with a per-column fraction threshold, \code{broad_min_frac}, is

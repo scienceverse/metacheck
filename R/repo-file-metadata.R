@@ -97,6 +97,9 @@
   src <- ifelse(cols$source_file %in% names(path_of), path_of[cols$source_file], cols$source_file)
   samples <- stats::setNames(cols$sample_values %||% rep(NA_character_, nrow(cols)),
                              paste(src, cols$column_name, sep = "\r"))
+  # Two columns of a table with the same name get none: looked up by name, both
+  # got those of the first.
+  samples[names(samples) %in% names(samples)[duplicated(names(samples))]] <- NA
   sheets <- .repo_metadata_sheets(cols, path_of)
   # what data_check says of the table a column is in (see .table_relations()),
   # which .rocrate_variables() moves from the variables to their file

@@ -844,6 +844,8 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   role <- getc("role")
   rep_ <- getc("representation")
   free <- vapply(cls, function(c) isTRUE(c$free_text), logical(1))
+  # whose values are not to be copied (see .pii_column())
+  personal <- vapply(cls, function(c) isTRUE(c$personal), logical(1))
   n <- stats$n
   k <- stats$n_unique
   # Numbers with value labels (SPSS and Stata files read by haven) are the
@@ -857,8 +859,8 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   # 1. a number column that pairs one to one with a text column
   # (also a column that its name makes an identifier, "cond_nr" or "CondNR":
   # with a label for each value it holds codes, and is not the table's unit)
-  num_c <- which(plain & whole & k >= .pair_min_values & k <= .value_counts_max)
-  txt_c <- which(!plain & rep_ %in% "text" & !free & k >= .pair_min_values &
+  num_c <- which(plain & whole & !personal & k >= .pair_min_values & k <= .value_counts_max)
+  txt_c <- which(!plain & rep_ %in% "text" & !free & !personal & k >= .pair_min_values &
                    k <= .value_counts_max)
   for (a in num_c) for (b in txt_c[k[txt_c] == k[a]]) {
     ok <- !is.na(df[[a]]) & !is.na(df[[b]])
@@ -880,7 +882,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   # 1b. a column that is a recoded copy of another column (a reversed item
   # 6 - x, a shift x - 1, a centred column, the answers as text beside their
   # codes, or any other one-to-one recoding): see .recoded_copies()
-  cp <- .recoded_copies(df, (plain | rep_ %in% "text") & !role %in% "identifier", k, n_row)
+  cp <- .recoded_copies(df, (plain | rep_ %in% "text") & !role %in% "identifier" & !personal, k, n_row)
   out$copy_of <- cp$copy_of
   out$copy_how <- cp$copy_how
 

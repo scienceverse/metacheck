@@ -18,7 +18,9 @@
 #' a file with several such sheets has its columns under `source_file =
 #' "file.xlsx [sheet]"`, and the `sheet` column names the sheet of any
 #' spreadsheet with several sheets; a sheet of notes or a codebook is treated
-#' as documentation when the file has another table.
+#' as documentation when the file has another table. A column whose name or
+#' values point to personal information (coordinates aside) or open answers is
+#' described and counted, but the table holds no values or statistics of it.
 #' Following DDI, a column is described by orthogonal facets
 #' rather than a single type: `representation` (numeric/text/datetime/code — how
 #' it is stored), `measurement_level` (nominal/ordinal/interval/ratio, "continuous" for interval or ratio, "empty", "constant" and "unknown"),
@@ -1436,7 +1438,14 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       qualtrics_display_order <- file_is_qualtrics &
         .qualtrics_is_display_order(names(df))
 
+      # (.table_relations() reads it too)
+      for (j in seq_along(df)) cls[[j]]$personal <- .pii_column(names(df)[j], df[[j]])
+      personal <- vapply(cls, function(c) c$personal, logical(1))
+
       stats_mat <- do.call(rbind, lapply(seq_along(df), function(j) {
+        # no statistics of personal values either: the lowest and the highest of
+        # a column of telephone numbers are two of the numbers
+        if (personal[j]) return(data_col_stats(NULL, df[[j]], counts = FALSE))
         c <- cls[[j]]
         x_for_stats <- c$numeric_values
         if (is.null(x_for_stats) && isTRUE(c$ambiguous) && isTRUE(c$is_numeric))
@@ -1455,6 +1464,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         v <- as.character(utils::head(col[!is.na(col)], 5))
         if (length(v) == 0) "" else paste(v, collapse = " | ")
       }, character(1))
+      sample_vals[personal] <- ""
 
       # Values data_read_head had to re-interpret as Latin-1 because their
       # bytes were not valid UTF-8 (see the "utf8_repaired" attribute): the
@@ -2989,7 +2999,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         "code; a card-number pattern requires both a real issuer prefix and a ",
         "checksum, but a long numeric ID can still coincide.\n",
         "- **Free text** is flagged when a column holds long, mostly-distinct ",
-        "prose — the shape open-ended answers take. Most such columns contain ",
+        "prose — the shape open-ended answers take — or at least five such ",
+        "answers among short ones like \"no\". Most such columns contain ",
         "no names at all.\n\n",
         "A flag means *look at this column*. Where the data is already ",
         "de-identified (an `ip` column reading `Anonymized`, a `name` column ",
