@@ -27,33 +27,6 @@
   .key_env$rules
 }
 
-# tolower() of each text, the long ones a line at a time: on a text with any
-# letter outside ASCII, tolower() takes time in the square of the text's length
-# (1 MB 7 seconds, 2 MB 27 seconds; split into lines, a fraction of a second),
-# and the texts searched for keys include file contents and a file tree of
-# 369,548 lines (#702). A line over `max_chars` is lowercased in pieces of
-# that many characters. The result is the same as tolower()'s.
-.tolower_long <- function(texts, max_chars = 10000L) {
-  long <- !is.na(texts) & nchar(texts, type = "bytes") > max_chars
-  low <- texts
-  low[!long] <- tolower(texts[!long])
-  for (i in which(long)) {
-    s <- texts[[i]]
-    lines <- strsplit(s, "\n", fixed = TRUE)[[1]]
-    big <- nchar(lines, type = "bytes") > max_chars
-    lines[!big] <- tolower(lines[!big])
-    for (j in which(big)) {
-      n <- nchar(lines[[j]])
-      at <- seq(1L, n, by = max_chars)
-      lines[[j]] <- paste(tolower(substring(lines[[j]], at, pmin(at + max_chars - 1L, n))),
-                          collapse = "")
-    }
-    # strsplit() drops the empty text after a last "\n"
-    low[[i]] <- paste0(paste(lines, collapse = "\n"), if (endsWith(s, "\n")) "\n" else "")
-  }
-  low
-}
-
 # The keywords that may be in `texts` (in lower case). The texts are split at
 # every character that is in no keyword, and each keyword is looked for once in
 # their unique pieces, joined: a keyword can only be inside one piece, and text
@@ -278,6 +251,7 @@
   n_removed <- 0L
   seen <- character(0)       # texts that hold a key ...
   cleaned <- character(0)    # ... and the same with the keys replaced
+  keys <- character(0)       # the keys found
   if (length(idx)) {
     hits <- vapply(present, function(k) grepl(k, lt[idx], fixed = TRUE), logical(length(idx)))
     if (!is.matrix(hits)) hits <- matrix(hits, nrow = length(idx))
@@ -296,11 +270,38 @@
       if (nrow(f)) {
         n_removed <- n_removed + nrow(f)
         found[[j]] <- .key_replace(todo[[idx[j]]], f)
+        keys <- c(keys, f$key)
       }
     }
     keep <- !vapply(found, is.null, logical(1))
     seen <- todo[idx[keep]]
     cleaned <- unlist(found[keep], use.names = FALSE)
+  }
+  # Every other copy of a key found, in any text of the result. A rule finds
+  # a key only where the rule's own ending follows it (a space, a quote, ";"
+  # or the end of the text for a token like a JWT), so the same key in a
+  # Markdown link ("[...token=KEY](...token=KEY)") or in a link's visible
+  # text ("token=KEY</a>") was left in the report: the visible text of
+  # repo_check's link to a Zenodo draft showed its whole token (44nea_v1).
+  # Longest first, so that a key inside a longer one does not split it.
+  keys <- unique(keys[nchar(keys) >= 8L])
+  if (length(keys)) {
+    keys <- keys[order(-nchar(keys))]
+    now <- todo
+    at <- match(seen, todo)
+    now[at] <- cleaned
+    has <- Reduce(`|`, lapply(keys, function(k) grepl(k, now, fixed = TRUE)))
+    for (i in which(has)) {
+      for (k in keys) {
+        m <- gregexpr(k, now[[i]], fixed = TRUE)[[1]]
+        if (m[[1]] == -1) next
+        n_removed <- n_removed + length(m)
+        now[[i]] <- gsub(k, "[key removed]", now[[i]], fixed = TRUE)
+      }
+    }
+    changed <- now != todo
+    seen <- todo[changed]
+    cleaned <- now[changed]
   }
   if (length(seen)) {
     clean <- function(s) {
