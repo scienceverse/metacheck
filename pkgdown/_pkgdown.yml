@@ -162,6 +162,7 @@ reference:
   - '`json_expand`'
   - '`llm_cache`'
   - '`llm_cache_clear`'
+  - '`llm_max_active`'
   - '`llm_max_tokens`'
   - '`llm_reasoning`'
   - '`llm_timeout`'

@@ -55,6 +55,9 @@ You will need to get your own API key from \url{https://console.groq.com/keys}. 
 GROQ_API_KEY="key_value_asdf"
 
 See \url{https://console.groq.com/docs} for more information
+
+Each text is one request, and the requests are sent one after the other. Use
+\code{\link[=llm_max_active]{llm_max_active()}} to send several at once.
 }
 \examples{
 \dontrun{

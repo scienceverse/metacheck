@@ -12,11 +12,12 @@
   options = list(),
   base_url = rep_if(Sys.getenv("OLLAMA_BASE_URL"), "http://localhost:11434", replace =
     ""),
-  timeout = llm_timeout()
+  timeout = llm_timeout(),
+  max_active = 1L
 )
 }
 \arguments{
-\item{text}{The text to send to the LLM (vector of strings, or data frame with the text in a column)}
+\item{text}{The text to send to the LLM (vector of strings)}
 
 \item{system_prompt}{A system prompt to set the behavior of the assistant}
 
@@ -32,10 +33,14 @@
 stuck/overloaded local Ollama server otherwise blocks here with no log
 output for as long as curl is willing to wait -- this turns that into a
 visible, retriable per-call failure instead.}
+
+\item{max_active}{how many requests to keep running at the same time when
+there are several texts}
 }
 \value{
 the model's answer (character), without leading or trailing
-white space
+white space; for several texts a list, with NULL for a text without an
+answer
 }
 \description{
 ellmer routes ollama via the OpenAI-compatible /v1/ endpoint, which ignores

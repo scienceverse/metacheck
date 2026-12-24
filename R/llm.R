@@ -11,6 +11,9 @@
 #'
 #' See <https://console.groq.com/docs> for more information
 #'
+#' Each text is one request, and the requests are sent one after the other. Use
+#' [llm_max_active()] to send several at once.
+#'
 #' @param text The text to send to the LLM (vector of strings, or data frame with the text in a column)
 #' @param system_prompt A system prompt to set the behavior of the assistant
 #' @param type An optional ellmer type specification for structured extraction
@@ -154,6 +157,10 @@ llm <- function(text, system_prompt,
     if (use_ollama_native) {
       ollama_options <- params_list
       ollama_options$think <- NULL
+      # Ollama's own name for the length limit; it ignores max_tokens here
+      ollama_options$num_predict <- ollama_options$num_predict %||%
+        ollama_options$max_tokens
+      ollama_options$max_tokens <- NULL
     }
     ollama_base_url <- rep_if(Sys.getenv("OLLAMA_BASE_URL"), "http://localhost:11434", replace = "")
 
@@ -200,9 +207,13 @@ llm <- function(text, system_prompt,
         base_url = paste0(sub("/+$", "", ollama_base_url), "/v1"),
         credentials = function() "ollama",
         system_prompt = system_prompt,
-        params = v1_params
+        params = v1_params,
+        # ellmer sends the length limit as max_completion_tokens, which Ollama
+        # reads only since version 0.40.23; an answer went on for 13,679 tokens
+        # (#643). max_tokens is read by older versions as well.
+        api_args = c(reasoning_api_args,
+                     list(max_tokens = params_list$max_tokens))
       )
-      if (length(reasoning_api_args) > 0) v1_call_args$api_args <- reasoning_api_args
       return(do.call(ellmer::chat_vllm, v1_call_args))
     }
 
@@ -259,12 +270,32 @@ llm <- function(text, system_prompt,
   # lasts only for the session, llm_cache(TRUE) keeps it between sessions, and
   # llm_cache(FALSE) turns it off. See R/llm-cache.R.
   use_cache <- !isFALSE(getOption("metacheck.llm.cache"))
+  cache_key <- function(i) {
+    .llm_cache_key(unique_text[i], system_prompt, type, model, params,
+                   reasoning_api_args)
+  }
+
+  # several requests at once ----
+  # With llm_max_active() above 1, the texts without a stored answer (`ahead`)
+  # are asked before their turn in the loop below, in blocks (#696). The loop
+  # then handles these answers (`early`) as its own, and asks a text that got
+  # none again, with its retries and error messages. The first text is asked on
+  # its own: when the server cannot answer at all, the loop goes on one at a
+  # time. ellmer's parallel call returns no reasoning, so capture_reasoning asks
+  # one at a time.
+  max_active <- if (isTRUE(capture_reasoning)) 1L else llm_max_active()
+  early <- vector("list", ncalls)
+  ahead <- integer(0)
+  if (max_active > 1) {
+    ahead <- which(!duplicated(unique_text))
+    if (use_cache)
+      ahead <- Filter(\(i) is.null(.llm_cache_get(cache_key(i))), ahead)
+    ahead <- ahead[-1]
+  }
 
   # iterate over the text ----
   responses <- lapply(seq_along(unique_text), function(i) {
-    key <- if (use_cache)
-      .llm_cache_key(unique_text[i], system_prompt, type, model, params,
-                     reasoning_api_args) else NULL
+    key <- if (use_cache) cache_key(i) else NULL
     if (!is.null(key)) {
       hit <- .llm_cache_get(key)
       if (!is.null(hit)) {
@@ -289,10 +320,38 @@ llm <- function(text, system_prompt,
     # function ends; the native Ollama route does not use ellmer.
     old_timeout <- options(ellmer_timeout_s = llm_timeout())
     on.exit(options(old_timeout), add = TRUE)
+    if (length(ahead) > 1 && i %in% ahead) {
+      # In blocks: the answers of a block are stored before the next block is
+      # sent, so a run that is stopped keeps them. The time limit is for a
+      # server that goes on refusing a text (HTTP 429 or 503): httr2 sends such
+      # a request again without end when it has several. The limit is enough for
+      # 10 requests in a row that each take llm_timeout().
+      block <- utils::head(ahead, 10 * max_active)
+      ahead <<- setdiff(ahead, block)
+      limit <- 10 * llm_timeout()
+      started <- Sys.time()
+      setTimeLimit(elapsed = limit, transient = TRUE)
+      answers <- tryCatch(
+        if (use_ollama_native) {
+          .llm_ollama_native(unique_text[block], system_prompt, ollama_model,
+                             think = FALSE, options = ollama_options,
+                             max_active = max_active)
+        } else {
+          .llm_ask_parallel(suppressMessages(make_chat()), unique_text[block],
+                            type, max_active)
+        },
+        error = \(e) NULL, finally = setTimeLimit())
+      if (!is.null(answers)) {
+        early[block] <<- answers
+      } else if (difftime(Sys.time(), started, units = "secs") >= limit) {
+        pb$message("Asking several texts at once took too long; going on one at a time")
+        ahead <<- integer(0)
+      }
+    }
     tryCatch({
       if (use_ollama_native) {
         # native ollama API: think=FALSE is honoured here, unlike /v1/
-        answer <- .llm_ollama_native(
+        answer <- early[[i]] %||% .llm_ollama_native(
           unique_text[i], system_prompt, ollama_model,
           think = FALSE, options = ollama_options
         )
@@ -317,7 +376,8 @@ llm <- function(text, system_prompt,
           # gets a fresh chat so the failed exchange cannot pollute the next
           # attempt.
           started <- Sys.time()
-          for (attempt in 1:5) {
+          result <- early[[i]]
+          for (attempt in if (is.null(result)) 1:5) {
             result <- tryCatch(
               chat$chat_structured(unique_text[i], type = type),
               error = function(e) e
@@ -349,7 +409,7 @@ llm <- function(text, system_prompt,
           if (!is.null(key)) .llm_cache_put(key, df, raw = result, thinking = thinking)
           df
         } else {
-          answer <- chat$chat(unique_text[i], echo = FALSE)
+          answer <- early[[i]] %||% chat$chat(unique_text[i], echo = FALSE)
           pb$tick()
           # plain text: bind_rows() could not combine an ellmer_output answer
           # with a failed call's NA, so one failure stopped the whole call (U19)
@@ -365,11 +425,15 @@ llm <- function(text, system_prompt,
       # every call this run will fail and checks fall back to rules only. Say so
       # loudly and immediately, once per session, so the run is not silently
       # label-blind -- the per-row warnings below still record each failure.
-      if (.llm_is_systemic_error(e))
+      if (.llm_is_systemic_error(e)) {
+        # go on one at a time, unless texts that were asked together have
+        # answers: then the server works, and only this text fails
+        if (all(vapply(early, is.null, NA))) ahead <<- integer(0)
         .llm_systemic_notice$trip(paste0(
           "LLM appears unavailable this run -- checks will fall back to ",
           "RULES ONLY (no LLM inference). Check the endpoint and API key ",
           "(vllm reads Sys.getenv(\"VLLM_API_KEY\")).\n  First error: ", msg))
+      }
       if (structured) {
         df <- data.frame(.error = TRUE, .error_msg = msg)
         df$.join_key. <- orig_text[i]
@@ -385,6 +449,17 @@ llm <- function(text, system_prompt,
 
   # join responses back to input ----
   if (structured) {
+    # A field with a list of values is a list column, but .unnest_result() makes
+    # it a plain column in an answer with exactly one value (NA for a missing
+    # list), and bind_rows() cannot combine a list with a plain value.
+    lists <- unlist(lapply(responses, \(df) names(Filter(is.list, df))))
+    responses <- lapply(responses, function(df) {
+      for (field in intersect(lists, names(df))) {
+        if (!is.list(df[[field]]))
+          df[[field]] <- I(lapply(df[[field]], \(v) if (!is.na(v)) v))
+      }
+      df
+    })
     response_df <- dplyr::bind_rows(responses)
     text$.join_key. <- text[[text_col]]
     # When every response was empty (the model found nothing in any input),
@@ -443,12 +518,57 @@ llm <- function(text, system_prompt,
   return(answer_df)
 }
 
+# Ask several texts at once, up to `max_active` at a time (#696). Returns a list
+# with, for each text, what chat_structured() or chat() returns for it, or NULL
+# when it got no answer or one that was cut off; llm() asks such a text again.
+.llm_ask_parallel <- function(chat, text, type, max_active) {
+  # these warnings are about texts that are asked again
+  quietly <- function(expr) {
+    again <- "did not complete|errored|Failed to extract data"
+    withCallingHandlers(expr, warning = function(w) {
+      if (grepl(again, conditionMessage(w))) invokeRestart("muffleWarning")
+    })
+  }
+
+  if (is.null(type)) {
+    chats <- quietly(ellmer::parallel_chat(
+      chat, as.list(text), max_active = max_active, on_error = "continue"))
+    return(lapply(chats, function(one) {
+      if (!inherits(one, "Chat")) return(NULL)
+      turn <- one$last_turn()
+      # chat() warns about an answer that ended for another reason
+      # ("max_tokens", "content_filter", ...); the parallel call does not
+      complete <- turn@finish_reason %in% c("success", "stop_sequence", NA)
+      if (complete) turn@text
+    }))
+  }
+
+  # The parallel call does not say why a structured answer ended. Most providers
+  # send JSON text, which cannot be read when it was cut off. Claude and Bedrock
+  # can send the part that was ready as if it were the whole answer, so with
+  # them every text is left to llm()'s loop, which sees the reason.
+  if (inherits(chat$get_provider(),
+               c("ellmer::ProviderAnthropic", "ellmer::ProviderAWSBedrock")))
+    return(vector("list", length(text)))
+
+  # convert = FALSE gives NULL for an answer that is missing or cannot be read;
+  # the converted table has the same empty row for it as for an answer in which
+  # the model found nothing. So the answers are converted here, with the function
+  # that chat_structured() uses; ellmer does not export it.
+  convert <- utils::getFromNamespace("convert_from_type", "ellmer")
+  quietly(ellmer::parallel_chat_structured(
+    chat, as.list(text), type = type, convert = FALSE,
+    max_active = max_active, on_error = "continue")) |>
+    lapply(\(data) if (!is.null(data))
+      tryCatch(convert(data, type), error = \(e) NULL))
+}
+
 #' Call ollama native API with think support
 #'
 #' ellmer routes ollama via the OpenAI-compatible /v1/ endpoint, which ignores
 #' think=FALSE. This helper calls /api/chat directly where think is honoured.
 #'
-#' @param text The text to send to the LLM (vector of strings, or data frame with the text in a column)
+#' @param text The text to send to the LLM (vector of strings)
 #' @param system_prompt A system prompt to set the behavior of the assistant
 #' @param model the ollama model
 #' @param think whether to use thinking mode (very slow)
@@ -458,36 +578,53 @@ llm <- function(text, system_prompt,
 #'   stuck/overloaded local Ollama server otherwise blocks here with no log
 #'   output for as long as curl is willing to wait -- this turns that into a
 #'   visible, retriable per-call failure instead.
+#' @param max_active how many requests to keep running at the same time when
+#'   there are several texts
 #'
 #' @returns the model's answer (character), without leading or trailing
-#'   white space
+#'   white space; for several texts a list, with NULL for a text without an
+#'   answer
 #' @keywords internal
 .llm_ollama_native <- function(text, system_prompt,
                                model = NULL,
                                think = FALSE,
                                options = list(),
                                base_url = rep_if(Sys.getenv("OLLAMA_BASE_URL"), "http://localhost:11434", replace = ""),
-                               timeout = llm_timeout()) {
+                               timeout = llm_timeout(),
+                               max_active = 1L) {
 
   if (isFALSE(think)) {
     system_prompt <- paste0("/nothink\n\n", system_prompt)
   }
 
-  body <- list(
-    model = model,
-    think = think,
-    stream = FALSE,
-    options = if (length(options)) options else NULL,
-    messages = list(
-      list(role = "system", content = system_prompt),
-      list(role = "user", content = text)
+  reqs <- lapply(text, function(one) {
+    body <- list(
+      model = model,
+      think = think,
+      stream = FALSE,
+      options = if (length(options)) options else NULL,
+      messages = list(
+        list(role = "system", content = system_prompt),
+        list(role = "user", content = one)
+      )
     )
-  )
-  resp <- httr2::request(paste0(base_url, "/api/chat")) |>
-    httr2::req_timeout(timeout) |>
-    httr2::req_body_json(body) |>
-    httr2::req_perform()
-  trimws(httr2::resp_body_json(resp)$message$content)
+    httr2::request(paste0(base_url, "/api/chat")) |>
+      httr2::req_timeout(timeout) |>
+      httr2::req_body_json(body)
+  })
+  answer <- function(resp) {
+    reply <- httr2::resp_body_json(resp)
+    # as ellmer warns on the other routes
+    if (identical(reply$done_reason, "length"))
+      warning("Response was truncated because it hit the length limit. ",
+              "Raise the limit with llm_max_tokens().", call. = FALSE)
+    trimws(reply$message$content)
+  }
+  if (length(reqs) == 1) return(answer(httr2::req_perform(reqs[[1]])))
+
+  # a failed request is an error object here, and stops in answer() as well
+  .http_perform_parallel(reqs, max_active = max_active) |>
+    lapply(\(resp) tryCatch(answer(resp), error = \(e) NULL))
 }
 
 # Build the message recorded for a failed LLM call. ellmer/httr2 HTTP errors
@@ -871,6 +1008,60 @@ llm_max_calls <- function(n = NULL) {
   }
 
   invisible(getOption("metacheck.llm_max_calls"))
+}
+
+#' Set how many requests are sent to the LLM at once
+#'
+#' `llm()` sends one request for each text. By default it waits for each answer
+#' before it sends the next request. With `llm_max_active(8)` it keeps about 8
+#' requests running at the same time, which makes a call with many texts faster
+#' when the server can answer several requests at once. The answers stand in the
+#' same rows as with one request at a time.
+#'
+#' The first text is asked on its own, so that a wrong key or a server that is
+#' down shows at once. A text that gets no answer with the others is asked again
+#' on its own. `llm()` always sends one request at a time with
+#' `capture_reasoning = TRUE`, and when it asks Claude or Amazon Bedrock for a
+#' structured answer (`type`). ellmer sends at most 500 requests a minute.
+#'
+#' The texts are sent in groups of 10 times `n`, and the progress bar moves when
+#' a group is done. Interrupting the call (Ctrl-C) first ends only the running
+#' group, whose other texts are then asked one at a time; interrupt it again to
+#' stop the call.
+#'
+#' Ollama answers only as many requests at once as its setting
+#' `OLLAMA_NUM_PARALLEL` allows, so set it to at least `n` on the server. With a
+#' lower value the other requests wait on the server, and this time counts for
+#' [llm_timeout()]: a request that waits too long is sent again, and the call can
+#' take longer than with one request at a time. A cloud provider can refuse
+#' requests above its rate limit; they are sent again later, and a lower `n` can
+#' then be as fast.
+#'
+#' @param n how many requests to keep running at the same time, or `NULL` to
+#'   read the current value without changing it
+#'
+#' @returns the current value (integer; 1 by default); invisibly when setting it
+#' @export
+#'
+#' @examples
+#' llm_max_active()
+#' old <- llm_max_active()
+#' llm_max_active(8)
+#' llm_max_active(old)
+llm_max_active <- function(n = NULL) {
+  if (is.null(n)) {
+    return(getOption("metacheck.llm_max_active", 1L))
+  }
+  if (!is.numeric(n)) stop("n must be a number")
+
+  n <- as.integer(n)
+  if (n < 1) {
+    warning("n must be greater than 0; it was not changed from ", llm_max_active())
+  } else {
+    options(metacheck.llm_max_active = n)
+  }
+
+  invisible(llm_max_active())
 }
 
 #' Set the per-call timeout for LLM requests
