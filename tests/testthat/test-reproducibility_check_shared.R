@@ -143,7 +143,7 @@ test_that(".repro_missing_inputs_text says what is missing, before and after a r
                    detail = c("not there", "too large", "similar"), similar_to = c(NA, NA, "C.csv"))
   static <- .repro_missing_inputs_text(mi, FALSE)
   expect_match(static$text, "3 input files the code reads are not available.", fixed = TRUE)
-  expect_match(static$text, "repository \u2014 the former are a size-cap issue", fixed = TRUE)
+  expect_match(static$text, "The table says of each whether it is absent from the repository", fixed = TRUE)
   expect_equal(static$table, data.frame(File = mi$basename, Status = mi$status, Reason = mi$detail))
   # after a run: only what the deposit holds but the code could not use
   ran <- .repro_missing_inputs_text(mi, TRUE)
@@ -446,4 +446,34 @@ test_that(".repro_rewrite_rows gives no row for a path that works as written (E-
   no_names <- data.frame(file_name = character(0), name_in_code = character(0), name_in_deposit = character(0))
   expect_equal(.repro_rewrite_rows(rewrites, no_names),
                data.frame(file_name = "a.R", change_type = "path_rewrite", detail = "\"C:/x/y.csv\" -> \"data/y.csv\""))
+})
+
+test_that(".repro_drop_identical_files keeps a copy in the folder of another study", {
+  # study2/run.R was dropped as a copy of study1/run.R, though it reads other data
+  d <- withr::local_tempdir()
+  writeLines("x <- read.csv('data.csv')", file.path(d, "run.R"))
+  paths <- c("study1/run.R", "study2/run.R", "study1/old/run.R", "study1_run.R", "study2_run.R")
+  files <- data.frame(file_name = basename(paths), file_location = file.path(d, "run.R"),
+                      file_url = NA_character_, file_path = paths)
+  out <- .repro_drop_identical_files(files, character(0), readLines)
+  # beside each other, or in one study, they read the same data
+  expect_equal(out$files$file_path, c("study1/run.R", "study2/run.R", "study1_run.R"))
+  expect_match(out$report[2], "(same as `study1_run.R`", fixed = TRUE)
+  # a second repository with the same files holds the same data
+  files <- files[c(1, 2, 1, 2, 1), ]
+  files$file_path[5] <- "run.R"
+  files$repo_url <- c("osf", "osf", "git", "git", "git")
+  out <- .repro_drop_identical_files(files, character(0), readLines)
+  expect_equal(out$files$file_path, c("study1/run.R", "study2/run.R"))
+  expect_equal(out$files$repo_url, c("osf", "osf"))
+  expect_equal(out$n_dup, 3)
+})
+
+test_that(".repro_definer_lookup gives the other scripts that define a name", {
+  rr <- run_rows(c("a.R", "b.R", "c.R"), "errored", error_type = "undefined_variable", undefined_var = c("x", "y", "z"))
+  defs <- repro_defined_vars(list(a.R = "x", b.R = c("x <- 1", "y"), c.R = c("x <- 2", "z <- 1")))
+  expect_equal(.repro_definer_lookup(rr, defs), list("a.R||x" = "b.R, c.R"))
+  # no run, or no script
+  expect_equal(.repro_definer_lookup(NULL, defs), list())
+  expect_equal(.repro_definer_lookup(rr, repro_defined_vars(list())), list())
 })

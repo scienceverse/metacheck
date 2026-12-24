@@ -719,7 +719,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # was deposited but not the code that produced the results — so that analysis
   # cannot be reproduced from the deposit. This forces the light red (part of the
   # analysis is unreproducible), and we recommend jamovi (.omv) / JASP (.jasp),
-  # which bundle data + analyses together and so are self-reproducible. Detected
+  # which bundle data + analyses together and so are self-reproducible. Not red
+  # when the deposit has such a file too: it can open .sav and .dta files, so the
+  # analysis of the data may be in it. Detected
   # from the file inventory (data_check's structure) so it works even when the
   # paper has no R code at all.
   #
@@ -749,7 +751,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   } else character(0)
   sav_files <- fnames_all[grepl("\\.(sav|zsav|por)$", fnames_all, ignore.case = TRUE)]
   sav_unread <- length(sav_files) > 0 && !all(.repro_named_in_code(sav_files, read_code_txt))
-  spss_red <- sav_unread && !has_sps
+  spss_red <- sav_unread && !has_sps && !has_selfcontained
+  maybe_in_bundle <- paste0(
+    "A jamovi/JASP/SPSS-Viewer file is also present, which may hold the analysis ",
+    "of these data; this check did not look whether it does.")
   spss_report <- if (has_sav) {
     rec <- if (!has_selfcontained)
       paste0(" Consider depositing the analysis in **jamovi** (`.omv`) or ",
@@ -762,6 +767,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       "The SPSS data file", plural(length(sav_files)), " (`.sav`/`.por`) ",
       plural(length(sav_files), "is", "are"), " read by the deposit's own code, so the ",
       "analysis is in that code, not in SPSS syntax."))
+    else if (!has_sps && has_selfcontained) c("#### SPSS data without syntax", paste(
+      "An SPSS data file (`.sav`/`.por`) is present but **no SPSS syntax file",
+      "(`.sps`) was found**.", maybe_in_bundle))
     else if (!has_sps) c("#### SPSS data without syntax", paste0(
       "An SPSS data file (`.sav`/`.por`) is present but **no SPSS syntax file ",
       "(`.sps`) was found**, so the analysis that produced the results cannot be ",
@@ -785,12 +793,15 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   has_do  <- any(grepl("\\.(do|ado)$", c(fnames_all, code_fnames), ignore.case = TRUE))
   dta_files <- fnames_all[grepl("\\.dta$", fnames_all, ignore.case = TRUE)]
   dta_unread <- length(dta_files) > 0 && !all(.repro_named_in_code(dta_files, read_code_txt))
-  stata_red <- dta_unread && !has_do
+  stata_red <- dta_unread && !has_do && !has_selfcontained
   stata_report <- if (has_dta) {
     if (!has_do && !dta_unread) c("#### Stata data", paste0(
       "The Stata data file", plural(length(dta_files)), " (`.dta`) ",
       plural(length(dta_files), "is", "are"), " read by the deposit's own code, so the ",
       "analysis is in that code, not in a Stata do-file."))
+    else if (!has_do && has_selfcontained) c("#### Stata data without syntax", paste(
+      "A Stata data file (`.dta`) is present but **no Stata syntax file (`.do`)",
+      "or output log (`.smcl`) was found**.", maybe_in_bundle))
     else if (!has_do) c("#### Stata data without syntax", paste0(
       "A Stata data file (`.dta`) is present but **no Stata syntax file (`.do`) ",
       "or output log (`.smcl`) was found**, so the analysis that produced the ",
@@ -1575,7 +1586,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   candidate_missing <- candidate_missing[!.code_name_match(candidate_missing, c(produced, written_by_code))]
   missing_inputs <- repro_missing_inputs(candidate_missing, plan, structure_df)
   n_missing_inputs <- nrow(missing_inputs)
-  n_withheld <- sum(missing_inputs$status == "withheld_size")
 
   # Parse status carried over from code_check (a file that will not parse cannot
   # run). code_check stored parse_error per file.
@@ -2075,21 +2085,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                              drop = FALSE]
     reran <- FALSE
     reran_for_reorder <- FALSE
-    # Where each pass-1 undefined symbol is actually defined, keyed on
-    # "<user_file>||<symbol>" — kept around (not just used to decide whether to
-    # reorder) so the FINAL report's undefined-variable table can say "defined
-    # in <file>" even for a symbol that did not get an unambiguous reorder edge
-    # (0 or >1 definers), and even after `run_results` is replaced by the
-    # corrective re-run below.
-    # A list, not character(0): `[[` on a named character vector throws
-    # "subscript out of bounds" for a missing key instead of returning NULL,
-    # which breaks the `definer_lookup[[key]] %||% ""` lookup below whenever
-    # a symbol has 0 or >1 definers (see metacheck#402).
-    definer_lookup <- list()
     # library() injections this pass decided on, file_name -> package(s) — kept
     # around (not just applied) so the final report / `modifications` output
-    # (see #391) can say what was injected and why, the same way
-    # definer_lookup survives for the reorder case. A list, since a script
+    # (see #391) can say what was injected and why. A list, since a script
     # can get several packages (see .repro_missing_fn_pkgs()).
     library_injections <- list()
     # file_name -> the scripts to load first in the re-run
@@ -2122,8 +2120,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       for (i in seq_len(nrow(undef_err))) {
         user <- undef_err$file_name[i]; v <- undef_err$undefined_var[i]
         definers <- setdiff(def_of(v), user)
-        if (length(definers) > 0)
-          definer_lookup[[paste0(user, "||", v)]] <- paste(definers, collapse = ", ")
         # Of several, the one in the user's own folder, when that is one file.
         if (length(definers) > 1) {
           near <- definers[dirname(r_script_paths[match(definers, r_files$file_name)]) ==
@@ -2828,10 +2824,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # Undefined-variable errors, called out explicitly: an "object 'X' not found"
     # usually means the script is a snippet expecting a variable another script
     # defines, rather than a standalone program. "Defined in <file>" per row
-    # comes from the definer_lookup built during the corrective re-run step
-    # above; it covers a symbol left unresolved there too (0 or >1 definers, so
-    # no reorder edge was added), not just the ones that got reordered.
-    report_undef <- .repro_undefined_report(run_results, definer_lookup, "R")
+    # is looked up from the final results: a script can stop on a name in the
+    # corrective re-run above that it did not reach in the first run.
+    report_undef <- .repro_undefined_report(
+      run_results, .repro_definer_lookup(run_results, repro_defined_vars(code_text_list)), "R")
 
     # Dependency-unavailable errors, called out explicitly: a script that
     # library()/require()s a package neither live CRAN nor the CRAN Archive
@@ -2988,8 +2984,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # be checked automatically (#580)
     if (isTRUE(execute) && n_run_own > 0) .repro_groups_sentence(run_results),
     if (nrow(reported_inputs) > 0) sprintf(
-      "%d referenced input%s unavailable (%d withheld due to size).",
-      nrow(reported_inputs), plural(nrow(reported_inputs)), n_withheld),
+      "%d referenced input%s unavailable.",
+      nrow(reported_inputs), plural(nrow(reported_inputs))),
     sprintf("%d installable dependenc%s detected.", n_deps,
             if (n_deps == 1) "y" else "ies"),
     .repro_recorded_summary(recorded, install_results, version_pin, sandbox, docker_use_declared_version),
@@ -3297,7 +3293,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                                                                  c(py_produced, written_by_code))]
   py_missing_inputs <- repro_missing_inputs(py_candidate_missing, plan, structure_df)
   n_py_missing_inputs <- nrow(py_missing_inputs)
-  n_py_withheld <- sum(py_missing_inputs$status == "withheld_size")
 
   # code_check only checks R files for syntax errors, so Python files are
   # checked here, with Python's own parser (.repro_py_parses(): reads the code
@@ -3685,24 +3680,14 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # corrected order: every Python script runs in its own `python` process,
     # so a name another script defines is never available to it, whatever the
     # order. The report names the script that defines the name instead.
-    py_definer_lookup <- list()
-    py_undef_err <- if (!is.null(py_run_results))
-      py_run_results[py_run_results$error_type %in% "undefined_variable", , drop = FALSE]
-    if (NROW(py_undef_err) > 0) {
-      py_defs <- .repro_py_defined_vars(py_code_text_list)
-      for (i in seq_len(nrow(py_undef_err))) {
-        user <- py_undef_err$file_name[i]; v <- py_undef_err$undefined_var[i]
-        hit <- vapply(py_defs$defines, function(dd) v %in% dd, logical(1))
-        definers <- setdiff(py_defs$file_name[hit], user)
-        if (length(definers) > 0)
-          py_definer_lookup[[paste0(user, "||", v)]] <- paste(definers, collapse = ", ")
-      }
-    }
+    py_definer_lookup <- .repro_definer_lookup(py_run_results, .repro_py_defined_vars(py_code_text_list))
 
     py_tl <- .repro_static_light(
       .repro_inputs_after_run(py_missing_inputs, py_unresolved_list, py_files$file_name, py_run_results),
       py_tl_clean)
     py_tl <- .repro_run_light(py_tl, py_run_results)
+    # green in a run is read as "the code ran", and here none of it did
+    if (!is.null(py_exec_error) && py_tl == "green") py_tl <- "yellow"
 
     # ── Statistical output extraction from Python stdout ─────────────────────
     # Mirrors the R path's own r_stat_output block (see "Statistical output
@@ -4054,8 +4039,8 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         sum(!py_run_results$outcome %in% .repro_not_own_outcomes) > 0)
       .repro_groups_sentence(py_run_results),
     if (nrow(py_reported_inputs) > 0) sprintf(
-      "%d referenced Python input%s unavailable (%d withheld due to size).",
-      nrow(py_reported_inputs), plural(nrow(py_reported_inputs)), n_py_withheld),
+      "%d referenced Python input%s unavailable.",
+      nrow(py_reported_inputs), plural(nrow(py_reported_inputs))),
     sprintf("%d installable Python dependenc%s detected.", n_py_deps,
             if (n_py_deps == 1) "y" else "ies")
   ) |> paste("\n- ", x = _, collapse = "")
@@ -4267,7 +4252,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # script, the problems in the files and the comparison with the paper
     # (see .repro_checklist_section()). NULL when no code was run.
     checklist_section = if (isTRUE(execute)) .repro_checklist_section(
-      table, run_results,
+      cbind(table, language = rep(c("R", "Python"), c(NROW(r_table), NROW(py_table)))), run_results,
       missing_inputs = dplyr::bind_rows(r_missing_inputs, py_missing_inputs),
       n_dup = r_n_dup + n_py_dup,
       n_tests = shared_match$summary$n_tests %||% NA_integer_,

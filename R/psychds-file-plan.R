@@ -15,8 +15,10 @@
 #' where path/repository/code-reference evidence allows, and via an LLM only
 #' for the residual cases (see [data_group_llm()]). A multi-study repository
 #' is modelled with a `study-<group>/` directory per study (each a complete
-#' Psych-DS dataset); only the root readme and licence sit at the collection
-#' root beside them.
+#' Psych-DS dataset); only the files at the top of the repository that are about
+#' all studies (README, licence, list of changes, `dataset_description.json`,
+#' `ro-crate-metadata.json` and `renv.lock`) sit at the collection root beside
+#' them.
 #'
 #' A tabular data file whose source is not already `.csv` (`.xlsx`/`.sav`/
 #' `.dta`/...) is planned to be converted to `.csv` at its target path, with
@@ -134,6 +136,22 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
   # GitHub sits in "<name>-<commit>/"): with that folder, the repository's
   # own README counted as one in a subfolder.
   rel <- .plan_relative_paths(path_given)
+  # A folder can be the top of a dataset: one that only names a study
+  # ("study1/"), or one with its own dataset_description.json and data/. A
+  # README or a file of .plan_top_files in it stays at the top. In a repository
+  # without several studies that is the top of the repository, unless it has a
+  # file of that name.
+  top_folder <- ifelse(grepl("^[^/]+/[^/]+$", rel), dirname(rel), NA)
+  dataset_folders <- intersect(
+    top_folder[tolower(basename(rel)) %in% "dataset_description.json"],
+    sub("/.*", "", grep("^[^/]+/data/", rel, ignore.case = TRUE, value = TRUE)))
+  is_study <- multi_study & !is.na(groups)
+  in_study_top <- is_study & (top_folder %in% dataset_folders | grepl(
+    "^((study|experiment|expt?|ex)[ ._-]?[0-9]{1,2}[a-z]?|pilot[ ._-]?[0-9]{0,2}[a-z]?)$",
+    top_folder, ignore.case = TRUE))
+  in_top <- in_study_top |
+    (!is_study & length(dataset_folders) == 1 & top_folder %in% dataset_folders & !basename(rel) %in% rel)
+  top_rel <- ifelse(in_top, basename(rel), rel)
 
   # A file keeps its folders below the folder its study's files of the same
   # kind share ("Code/utils/helpers.py" next to "Code/a.R" becomes
@@ -147,7 +165,7 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
   # "README" (any extension), or the only README at that top.
   is_readme <- !is.na(data_type) & data_type == "documentation" &
     doc_role %in% "readme"
-  at_top <- is_readme & vapply(rel, function(p) is.na(.plan_readme_folder(p)),
+  at_top <- is_readme & vapply(top_rel, function(p) is.na(.plan_readme_folder(p)),
                                logical(1))
   plain <- tolower(tools::file_path_sans_ext(basename(
     gsub("\\\\", "/", structure_df$file_name)))) %in% "readme"
@@ -222,7 +240,7 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
       # A README in a subfolder describes that folder, so it goes to
       # documentation/ named after the folder: every README went to the top,
       # where they replaced each other and lost what they described.
-      folder <- .plan_readme_folder(rel[i])
+      folder <- .plan_readme_folder(top_rel[i])
       if (!is.na(folder)) return(paste0(prefix, "documentation/", folder, "_", name))
       # At the top, the README is a file named just "README", or the only
       # README there is; one about a single file ("README_for_snowmelt.txt"
@@ -309,14 +327,17 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
     if (isTRUE(is_raw_data[i])) same_dir_real_name(target_path[i], i) else NA_character_,
     character(1))
   target_path <- ifelse(is_raw_data, raw_target, target_path)
-  # A file that programs look for at the top of a dataset stays there (the
-  # Psych-DS description of the dataset, and renv's list of package
-  # versions): the repository's own dataset_description.json went to data/
-  # and renv.lock to analysis/.
+  # A file that programs or readers look for at the top of a dataset stays there
+  # (the Psych-DS and RO-Crate descriptions of the dataset, renv's list of
+  # package versions, and the list of changes): the repository's own
+  # dataset_description.json went to data/ and renv.lock to analysis/. At the
+  # top of a repository that holds several studies it is no one study's own.
   top_file <- tolower(basename(gsub("\\\\", "/", structure_df$file_name))) %in% .plan_top_files &
-    !is.na(rel) & !grepl("/", rel, fixed = TRUE) & !no_name
+    !is.na(rel) & !grepl("/", top_rel, fixed = TRUE) & !no_name
+  of_study <- multi_study & !is.na(groups) &
+    (in_study_top | length(unique(structure_df$repo_url)) > 1)
   target_path[top_file] <- paste0(
-    ifelse(multi_study & !is.na(groups[top_file]), paste0("study-", groups[top_file], "/"), ""),
+    ifelse(of_study[top_file], paste0("study-", groups[top_file], "/"), ""),
     basename(gsub("\\\\", "/", structure_df$file_name[top_file])))
   needs_convert[top_file] <- FALSE
   original_target[top_file] <- NA_character_
@@ -369,7 +390,8 @@ psychds_file_plan <- function(structure_df, group_no_evidence = FALSE) {
 }
 
 # Files that stay at the top of a dataset, by name in small letters.
-.plan_top_files <- c("dataset_description.json", "renv.lock")
+.plan_top_files <- c("dataset_description.json", "ro-crate-metadata.json", "renv.lock",
+                     "changes", "changes.md", "changes.txt")
 
 # Folder names that only say what kind of file is in them, as the copy's own
 # data/, analysis/, materials/, documentation/ and outputs/ folders do.

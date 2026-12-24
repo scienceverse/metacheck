@@ -26,9 +26,9 @@ produced by one script can be recognised as the input another script
 consumes.}
 
 \item{writes_only}{return only the files the code writes or downloads, in R,
-Python, MATLAB, Stata and SAS (see \code{.code_write_regex()}), so that
+Python, MATLAB, Stata, SAS and SPSS (see \code{.code_write_regex()}), so that
 \code{code_check} does not report a file a script of the deposit makes as
-missing (#648)}
+missing (#648). A file an SPSS script opens before it saves it is left out}
 
 \item{comments_removed}{set to TRUE when \code{code_text} is the result of
 \code{\link[=code_remove_comments]{code_remove_comments()}} for this language, so that the comments are not

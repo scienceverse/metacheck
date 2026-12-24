@@ -38,8 +38,10 @@ file/folder organisation -- it does not check Psych-DS compliance (that is
 where path/repository/code-reference evidence allows, and via an LLM only
 for the residual cases (see \code{\link[=data_group_llm]{data_group_llm()}}). A multi-study repository
 is modelled with a \verb{study-<group>/} directory per study (each a complete
-Psych-DS dataset); only the root readme and licence sit at the collection
-root beside them.
+Psych-DS dataset); only the files at the top of the repository that are about
+all studies (README, licence, list of changes, \code{dataset_description.json},
+\code{ro-crate-metadata.json} and \code{renv.lock}) sit at the collection root beside
+them.
 
 A tabular data file whose source is not already \code{.csv} (\code{.xlsx}/\code{.sav}/
 \code{.dta}/...) is planned to be converted to \code{.csv} at its target path, with

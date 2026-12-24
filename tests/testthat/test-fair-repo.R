@@ -1060,3 +1060,17 @@ test_that(".FAIR_repo_r_data_kind does not stop on an object whose R package is 
   save(nested, file = file.path(d, "nested.RData"))
   expect_equal(.FAIR_repo_r_data_kind(file.path(d, "nested.RData")), "other")
 })
+
+test_that("FAIR_repo keeps the authors' own RO-Crate, and adds to their CHANGES.md", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  d <- fair_fixture()
+  writeLines('{"own": true}', file.path(d, "ro-crate-metadata.json"))
+  writeLines("Version 2: a typo.", file.path(d, "CHANGES.md"))
+  out <- fair_run(d)$output_dir
+  # the copy's own description of its files takes the place at the top
+  expect_equal(readLines(file.path(out, "documentation", "ro-crate-metadata.json")), '{"own": true}')
+  expect_true("@graph" %in% names(jsonlite::fromJSON(file.path(out, "ro-crate-metadata.json"))))
+  changes <- readLines(file.path(out, "CHANGES.md"))
+  expect_equal(changes[1], "Version 2: a typo.")
+  expect_gt(length(changes), 1)
+})

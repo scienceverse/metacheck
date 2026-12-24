@@ -14,15 +14,18 @@
 #' `results/`, `materials/`, `documentation/`). This module
 #' compares those
 #' expectations against the repository's actual files, using the classification
-#' and columns from `data_check` and the variable documentation from
-#' `codebook_check`.
+#' and columns from `data_check` and, when `codebook_check` ran before it, the
+#' variable documentation from `codebook_check`. The light is green when every
+#' study with data has them under `data/` in a folder that holds a
+#' `dataset_description.json` and a data file with a Psych-DS name, such as
+#' `data/study-1_data.csv`.
 #'
 #' Each repository file is mapped to its Psych-DS destination by type: data →
 #' `data/`, code → `analysis/`, materials → `materials/`, documentation →
-#' `documentation/`, output → `outputs/`, unknown → `unknown/` (a
-#' visible junk drawer for files `data_check` could not place at all — rename
-#' the file to include a data/code/materials/output/documentation keyword to
-#' get it classified), the root readme (`doc_role == "readme"`) → root
+#' `documentation/`, output → `results/`; a file `data_check` could not
+#' classify stays where it is (rename it to include a
+#' data/code/materials/output/documentation keyword to get it classified); the
+#' root readme (`doc_role == "readme"`) → root
 #' `README`. The module then
 #' renders the target tree, marking files that are **present**, **missing**
 #' (absent — shown in red; `dataset_description.json` is required, `README` and
@@ -116,12 +119,19 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
   group_no_evidence <- isTRUE(group_no_evidence)
   labels_df <- get_prev_outputs("codebook_check", "table")
+  labels_known <- !is.null(labels_df)
 
   # repositories data_check refused for their number of files (#706)
   count_refused <- get_prev_outputs("data_check", "count_refused") %||%
     if (exists("mo", inherits = FALSE)) mo$count_refused
-  empty <- function(text, pid = .pid(structure_df, columns_df)) {
-    refused_note <- .count_refused_note(text, count_refused)
+  # repositories repo_check could not list in full (#681)
+  listing_partial <- get_prev_outputs("repo_check", "partial_repos") %||%
+    if (exists("mo", inherits = FALSE)) mo$partial_repos
+  listing_gated <- get_prev_outputs("repo_check", "gated_repos") %||%
+    if (exists("mo", inherits = FALSE)) mo$gated_repos
+  empty <- function(text, pid = .pid(structure_df, columns_df), refused = count_refused,
+                    partial = listing_partial, gated = listing_gated) {
+    unseen <- c(.repos_not_listed_text(partial, gated, NULL)$summary, refused$message)
     list(
       table = data.frame(),
       summary_table = data.frame(
@@ -133,8 +143,8 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
       na_replace = c(required_met = 0, required_missing = 0,
                      recommended_met = 0, recommended_missing = 0,
                      misplaced_n = 0),
-      traffic_light = refused_note$traffic_light %||% "na",
-      summary_text = refused_note$summary_text %||% text
+      traffic_light = if (length(unseen)) "yellow" else "na",
+      summary_text = if (length(unseen)) paste("\n- ", c(text, unseen), collapse = "") else text
     )
   }
 
@@ -144,7 +154,8 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
   # One paper's files are checked by check_one(); a paper list is checked
   # paper by paper below. Checked together, a list got one summary row for the
   # first paper and 0 for the others (U113).
-  check_one <- function(structure_df, columns_df, labels_df, group_no_evidence, pid) {
+  check_one <- function(structure_df, columns_df, labels_df, group_no_evidence, pid,
+                        partial = listing_partial, gated = listing_gated) {
   # ── 2. File-to-target-path plan (the file/folder organisation logic lives in
   # psychds_file_plan(), shared with reproducibility_check) ────────────────────
   plan <- psychds_file_plan(structure_df, group_no_evidence)
@@ -156,7 +167,30 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   current_path <- plan_table$current_path
   target_path  <- plan_table$target_path
-  misplaced    <- plan_table$status == "move"
+  # Psych-DS recommends results/ for output, and lets a file it has no folder for
+  # lie anywhere (the plan's outputs/ and unknown/ are FAIR_repo()'s)
+  target_path <- sub("^((study-[^/]+/)?)outputs/", "\\1results/", target_path)
+  stays <- plan_table$data_type %in% c("unknown", NA) |
+    (startsWith(target_path, "results/") & grepl("^results/", current_path, ignore.case = TRUE))
+  stays <- stays & !is.na(target_path)
+  target_path[stays] <- current_path[stays]
+  # Two files with one target ("results.csv" and "results.xlsx"): the second
+  # would replace the first, so it gets a number. A file in its place keeps its
+  # name, and a second file for the top, such as the licence of other people's
+  # code, stays in its folder.
+  key <- paste(current_path, target_path)
+  at <- which(!is.na(target_path) & !duplicated(key))
+  at <- at[order(current_path[at] != target_path[at])]
+  stem <- sub("(_data)?(\\.[^./]*)?$", "", target_path[at])
+  tail <- substring(target_path[at], nchar(stem) + 1L)
+  numbered <- paste0(
+    substring(make.unique(paste0(tail, "|", stem), sep = ""), nchar(tail) + 2L), tail)
+  for_top <- grepl("^(study-[^/]+/)?[^/]+$", target_path[at])
+  target_path[at] <- ifelse(numbered != target_path[at] & for_top, current_path[at], numbered)
+  target_path <- target_path[match(key, key)]
+  misplaced <- current_path != target_path &
+    (plan_table$status == "move" | target_path != plan_table$target_path)
+  misplaced <- misplaced %in% TRUE
   doc_role <- if ("doc_role" %in% names(structure_df))
     structure_df$doc_role else rep(NA_character_, nrow(structure_df))
   groups   <- plan_table$group
@@ -168,21 +202,41 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # ── 3. Required / recommended compliance items ───────────────────────────────
   file_names_lc <- tolower(basename(current_path))
-  has_dataset_desc <- any(file_names_lc == "dataset_description.json")
   has_data_files   <- any(is_data)
   # The standard's data/ folder: a data file under "data/" at the top of the
   # dataset, which may sit in one folder (a study's folder, or the folder a zip
   # of the deposit unpacks into). Any data file anywhere met it, so 56 of 64
   # Meta-Psychology papers with data files met it with none under data/ (#695,
-  # point 33).
-  in_data_dir <- grepl("^(?:[^/]+/)?data/", tolower(gsub("\\\\", "/", current_path %||% "")))
+  # point 33). A path inside an archive is read without the archive's name,
+  # unless the archive itself lies in data/.
+  full_lc <- tolower(gsub("\\\\", "/", current_path %||% ""))
+  in_archive <- substr(full_lc, 1, nchar(full_lc) - nchar(.plan_strip_archive(full_lc)))
+  in_archive[grepl("^(?:[^/]+/)?data/", in_archive)] <- ""
+  path_lc <- substring(full_lc, nchar(in_archive) + 1L)
+  in_data_dir <- grepl("^(?:[^/]+/)?data/", path_lc)
   has_data_dir     <- any(is_data & in_data_dir)
-  has_readme       <- any(!is.na(doc_role) & doc_role == "readme")
+  # The top of a dataset is the top of the repository, the folder data/ is in, or
+  # where the plan puts a file: a dataset_description.json (BIDS has one too) or
+  # README elsewhere is not the dataset's own. Folders are compared within one
+  # repository and one archive.
+  place <- paste(structure_df$repo_url %||% rep("", n_files), in_archive)
+  own_folder <- paste(place, sub("[^/]*$", "", path_lc))
+  data_top <- paste(place, sub("^((?:[^/]+/)??)data/.*$", "\\1", path_lc, perl = TRUE))
+  at_top <- !grepl("/", .plan_relative_paths(current_path), fixed = TRUE) |
+    grepl("^(study-[^/]+/)?[^/]+$", target_path) |
+    own_folder %in% data_top[is_data & in_data_dir]
+  is_desc <- at_top & file_names_lc %in% "dataset_description.json"
+  has_dataset_desc <- any(is_desc)
+  has_readme       <- any(at_top & doc_role %in% "readme" &
+    !file_names_lc %in% c("dataset_description.json", "ro-crate-metadata.json"))
   has_changes      <- any(grepl("^changes(\\.|$)", file_names_lc))
 
   # Are the data columns describable (so a valid variableMeasured could exist)?
   n_columns   <- if (!is.null(columns_df)) nrow(columns_df) else 0L
   describable <- n_columns > 0
+  # no columns, but data files that were not downloaded: they may have them
+  n_not_read <- if (describable) 0L else sum(is.na(structure_df$file_location[is_data]))
+  not_read <- n_not_read > 0
 
   # Documentation coverage from codebook_check, if available. As there, a column
   # that survey or experiment software probably added is not counted.
@@ -207,19 +261,34 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
       detail = "A README at the repository root (recommended)."),
     c(item = "CHANGES", met = has_changes,
       detail = "A CHANGES file logging dataset versions (recommended)."),
-    c(item = "variable descriptions", met = n_documented > 0,
+    if (labels_known) c(item = "variable descriptions", met = n_documented > 0,
       detail = "Codebook descriptions for variables improve reuse (recommended; see codebook_check).")
   )
+  recommended <- recommended[lengths(recommended) > 0]
 
   req_met  <- vapply(required,    function(x) isTRUE(as.logical(x[["met"]])), logical(1))
   rec_met  <- vapply(recommended, function(x) isTRUE(as.logical(x[["met"]])), logical(1))
-  n_req_missing <- sum(!req_met)
+  req_status <- ifelse(req_met, "present", "missing")
+  if (not_read) req_status[3] <- "not checked"
+  n_req_missing <- sum(req_status == "missing")
   n_rec_missing <- sum(!rec_met)
   n_misplaced   <- sum(misplaced)
 
   # ── 5. Traffic light ─────────────────────────────────────────────────────────
-  tl <- if (has_dataset_desc && n_req_missing == 0) "green"     # already compliant
-        else if (has_data_files && describable) "yellow"        # convertible
+  # A complete dataset has, in one folder, a dataset_description.json and a data/
+  # folder with a data file whose name Psych-DS accepts (not one inside an archive
+  # in data/). One dataset may hold several studies, but every study with data
+  # must have some in a complete one.
+  valid <- is_data & in_data_dir & data_top %in% own_folder[is_desc] &
+    path_lc == .plan_strip_archive(path_lc) &
+    grepl("^([a-z]+-[a-zA-Z0-9]+_)+data\\.(csv|tsv)$", basename(current_path))
+  in_complete <- is_data & in_data_dir & data_top %in% data_top[valid]
+  with_data <- if (multi_study) stats::na.omit(groups[is_data])
+  compliant <- all(req_met) && any(valid) && all(with_data %in% groups[in_complete])
+  not_listed <- .repos_not_listed_text(partial, gated, structure_df$repo_url)
+  tl <- if (!is.null(not_listed$summary)) "yellow"              # files went unseen (#681)
+        else if (compliant) "green"                             # already compliant
+        else if (has_data_files && (describable || not_read)) "yellow"  # convertible
         else "red"                                              # not convertible yet
 
   # ── 6. Build the required-vs-present tree ────────────────────────────────────
@@ -238,6 +307,12 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
   # root that is a real Psych-DS dataset (needs dataset_description.json); the
   # collection root of a multi-study repository is NOT a dataset, so it gets only
   # the BIDS-style root README/CHANGES, no dataset_description.json.
+  # With several studies, a study lacks the file when none is in its folder or in
+  # the folder that holds its data/.
+  lacks_desc <- function(prefix) {
+    own <- paste0("study-", groups, "/") %in% prefix
+    !any(is_desc & (own | own_folder %in% data_top[is_data & in_data_dir & own]))
+  }
   scaffold <- function(prefix = "", is_dataset = TRUE) {
     rows <- list(
       c(path = paste0(prefix, "README"),  req = !has_readme),
@@ -245,7 +320,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     )
     if (is_dataset)
       rows <- c(list(c(path = paste0(prefix, "dataset_description.json"),
-                       req = !has_dataset_desc)), rows)
+                       req = if (multi_study) lacks_desc(prefix) else !has_dataset_desc)), rows)
     do.call(rbind, lapply(rows, function(r) data.frame(
       path = r[["path"]],
       status = if (isTRUE(as.logical(r[["req"]]))) "missing" else "present-scaffold",
@@ -267,7 +342,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # ── 7. Suggestions ───────────────────────────────────────────────────────────
   suggestions <- character(0)
-  for (r in required) if (!isTRUE(as.logical(r[["met"]])))
+  for (r in required[req_status == "missing"])
     suggestions <- c(suggestions, paste0("**Add** ", r[["item"]], " — ", r[["detail"]]))
   if (n_misplaced > 0) {
     mv <- which(misplaced)
@@ -283,7 +358,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
         sprintf("...and %d more file%s to relocate.", length(mv) - 5,
                 plural(length(mv) - 5)))
   }
-  if (describable && n_documented < n_counted)
+  if (labels_known && describable && n_documented < n_counted)
     suggestions <- c(suggestions, sprintf(
       "**Document** the %d of %d data column%s without a codebook description (see codebook_check).",
       n_counted - n_documented, n_counted, plural(n_counted)))
@@ -291,12 +366,18 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     suggestions <- c(suggestions, paste0("**Add** ", r[["item"]], " — ", r[["detail"]]))
 
   # ── 8. Report ────────────────────────────────────────────────────────────────
-  summary_text <- if (has_dataset_desc && n_req_missing == 0) {
+  summary_text <- if (compliant) {
     "This repository already contains the files required for a Psych-DS dataset."
   } else {
     c(
       sprintf("%d of %d required Psych-DS item%s present; %d missing.",
               sum(req_met), length(req_met), plural(length(req_met)), n_req_missing),
+      if (all(req_met)) paste(
+        if (any(valid)) "Not every study has its data under `data/` in a folder with" else "No folder has",
+        "both a `dataset_description.json` and a data file with a Psych-DS name, such as `data/study-1_data.csv`."),
+      if (not_read) sprintf(
+        "%d of %d data file%s %s not downloaded, so we could not check that the data have columns. Run the check on a local copy of the repository (`local_path`).",
+        n_not_read, sum(is_data), plural(sum(is_data)), plural(n_not_read, "was", "were")),
       if (n_misplaced > 0) sprintf(
         "%d file%s %s not where the suggested Psych-DS layout puts %s.",
         n_misplaced, plural(n_misplaced), plural(n_misplaced, "is", "are"),
@@ -312,6 +393,10 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (have_groups) sprintf(" across %d study group%s", length(study_groups),
                              plural(length(study_groups))) else ""
   ))
+  if (!is.null(not_listed$summary)) {
+    summary_text <- paste0("\n- ", not_listed$summary, if (compliant) "\n- ", summary_text)
+    report <- c(report, not_listed$report)
+  }
 
   # Compliance checklist table.
   checklist <- data.frame(
@@ -319,7 +404,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
                     vapply(recommended, `[[`, character(1), "item")),
     Level  = c(rep("required", length(required)),
                rep("recommended", length(recommended))),
-    Status = c(ifelse(req_met, "present", "missing"),
+    Status = c(req_status,
                ifelse(rec_met, "present", "missing")),
     Detail = c(vapply(required, `[[`, character(1), "detail"),
                vapply(recommended, `[[`, character(1), "detail"))
@@ -399,9 +484,17 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
   per <- lapply(all_ids, function(id) {
     s <- own_rows(structure_df, id)
-    if (!nrow(s)) return(empty("We found no repository files to check for Psych-DS compliance.", id))
-    check_one(s, own_rows(columns_df, id), own_rows(labels_df, id), group_no_evidence, id)
+    partial <- own_rows(listing_partial, id)
+    gated <- own_rows(listing_gated, id)
+    if (!nrow(s)) return(empty("We found no repository files to check for Psych-DS compliance.", id, NULL,
+                               partial, gated))
+    check_one(s, own_rows(columns_df, id), own_rows(labels_df, id), group_no_evidence, id, partial, gated)
   })
+  # papers with a repository that was not listed in full: yellow, but what was
+  # seen does not say whether they could be converted
+  partly <- vapply(all_ids, function(id) !is.null(.repos_not_listed_text(
+    own_rows(listing_partial, id), own_rows(listing_gated, id), own_rows(structure_df, id)$repo_url)$summary),
+    logical(1))
 
   table <- dplyr::bind_rows(lapply(seq_along(per), function(k) {
     tb <- per[[k]]$table
@@ -413,7 +506,12 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
   summary_text <- sprintf(
     "Of %d papers, %d already contain%s the files required for a Psych-DS dataset, %d could be converted, %d could not be converted yet, and %d had no repository files to check.",
     length(per), sum(lights == "green"), plural(sum(lights == "green"), "s", ""),
-    sum(lights == "yellow"), sum(lights == "red"), sum(lights == "na"))
+    sum(lights == "yellow" & !partly), sum(lights == "red"), sum(lights == "na"))
+  if (any(partly)) summary_text <- sprintf(
+    "%s For %d paper%s, not every file of the repositories could be listed.",
+    summary_text, sum(partly), plural(sum(partly)))
+  # named once: a refused repository's record does not say which paper has it
+  summary_text <- .count_refused_note(summary_text, count_refused)$summary_text %||% summary_text
   # one section per paper; its own headings one level down
   report <- unlist(lapply(seq_along(per), function(k) {
     r <- per[[k]]$report %||% per[[k]]$summary_text

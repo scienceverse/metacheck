@@ -905,7 +905,7 @@ test_that("parse errors", {
     code_install_packages = rep(0L, 8),
     install_packages_calls = rep("", 8),
     library_lines = c(1L, 1L, 1L, 1L, 0L, 3L, 0L, 0L),
-    library_max_between = c(NA, NA, NA, NA, NA, 5L, NA, NA),
+    library_max_between = c(NA, NA, NA, NA, NA, 4L, NA, NA),
     # packages/packages_n are alphabetical by file_name (see arrange() below):
     # error-ok.qmd, error.R, error.Rmd, error.qmd each load dplyr (the malformed
     # `library(dplyr` still yields the name); knit-error.Rmd/ok.Rmd/ok.qmd load
@@ -1162,4 +1162,153 @@ test_that("code_check does not read from the web a file left out by a download l
   expect_equal(unique(fetched), "small.R")
   expect_equal(mo$table$error[mo$table$file_name == "big.R"], why)
   expect_true(is.na(mo$table$error[mo$table$file_name == "small.R"]))
+})
+
+# a repo_check result with the given files, for a check on files with no local copy
+listed_files <- function(file_name, file_location = NA_character_, repo_url = "https://github.com/a/b") {
+  paper <- test_paper()
+  structure(list(module = "repo_check", paper = paper,
+                 summary_table = data.frame(paper_id = paper_id(paper)),
+                 table = data.frame(paper_id = paper_id(paper), repo_url = repo_url, file_name = file_name,
+                                    file_path = file_name, file_url = paste0("file:///does/not/exist/", file_name),
+                                    file_location = file_location, file_size = 10)),
+            class = "metacheck_module_output")
+}
+download_fails <- function(files, ...) {
+  attr(files, "failed") <- data.frame(repo_url = files$repo_url, file_name = files$file_name,
+                                      file_url = files$file_url, paper_id = files$paper_id,
+                                      error = "HTTP 503 Service Unavailable.")
+  files
+}
+
+test_that("code_check does not call an renv.lock or sessionInfo file that was not downloaded absent", {
+  # the report said that none "was found anywhere in the repository"
+  d <- withr::local_tempdir()
+  writeLines(c("# c", "x <- 1"), file.path(d, "a.R"))
+  local_mocked_bindings(download_repo_files = download_fails)
+  run <- function(other) suppressWarnings(module_run(
+    listed_files(c("a.R", other), c(file.path(d, "a.R"), NA)), "code_check"))
+  for (f in c("renv.lock", "sessionInfo.txt", "session_info.md"))
+    expect_true(run(f)$summary_table$code_version_pinned, info = f)
+  # a script or a table of that name says nothing without its text
+  for (f in c("sessionInfo.R", "session_info.csv"))
+    expect_false(run(f)$summary_table$code_version_pinned, info = f)
+})
+
+test_that("code_check is not green when a code file or a repository was not checked", {
+  d <- withr::local_tempdir()
+  renv <- '{"R": {"Version": "4.4.1"}, "Packages": {}}'
+  writeLines(renv, file.path(d, "renv.lock"))
+  writeLines(c("# c", "x <- 1"), file.path(d, "a.R"))
+  run <- function(...) suppressMessages(module_run(test_paper(), "code_check", local_path = d, local_only = TRUE, ...))
+  # a JAGS model is no R code, and its authors can do nothing about it
+  writeLines(c("model{", "  for (i in 1:N) { y[i] ~ dnorm(mu, tau) }", "  mu ~ dnorm(0, 0.001)", "}"),
+             file.path(d, "model.R"))
+  expect_equal(run()$traffic_light, "green")
+  writeLines(c("version https://git-lfs.github.com/spec/v1", "oid sha256:ab", "size 99"), file.path(d, "b.R"))
+  mo <- run()
+  expect_match(mo$summary_text, "2 code files were not checked")
+  expect_equal(mo$traffic_light, "yellow")
+
+  # a repository refused for its number of files, beside a clean one
+  clean <- listed_files(c("a.R", "renv.lock"), file.path(d, c("a.R", "renv.lock")))
+  big <- listed_files(sprintf("x%d.csv", 1:5), repo_url = "https://github.com/a/big")$table
+  clean$table <- rbind(clean$table, big)
+  local_mocked_bindings(download_repo_files = function(files, ...) files)
+  said <- character(0)
+  mo <- withCallingHandlers(module_run(clean, "code_check", max_files_per_repo = 4), warning = function(w) {
+    said <<- c(said, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  expect_match(mo$summary_text, "https://github.com/a/big")
+  expect_equal(mo$traffic_light, "yellow")
+  # the refusal was warned about twice
+  expect_equal(sum(grepl("https://github.com/a/big", said, fixed = TRUE)), 1)
+})
+
+test_that("code_check does not ask for recorded package versions without R or Python code", {
+  # yellow, with no fault named in the report
+  d <- withr::local_tempdir()
+  writeLines(c("* read the data.", "FREQUENCIES VARIABLES=a."), file.path(d, "a.sps"))
+  mo <- suppressMessages(module_run(test_paper(), "code_check", local_path = d, local_only = TRUE))
+  expect_equal(mo$traffic_light, "green")
+})
+
+test_that("code_check does not say that a file was not downloaded when a later attempt got it", {
+  d <- withr::local_tempdir()
+  writeLines(c("# c", "x <- 1"), file.path(d, "a.R"))
+  run <- function(gets) {
+    n <- 0
+    local_mocked_bindings(download_repo_files = function(files, ...) {
+      n <<- n + 1
+      if (n == 1) return(download_fails(files))
+      files$file_location <- ifelse(files$file_path %in% gets, file.path(d, "a.R"), NA)
+      files
+    })
+    fake <- listed_files(c("a.R", "a.R"))
+    fake$table$file_path <- c("s1/a.R", "s2/a.R")
+    paste(suppressWarnings(module_run(fake, "code_check"))$report, collapse = "\n")
+  }
+  expect_no_match(run(c("s1/a.R", "s2/a.R")), "could not be downloaded", fixed = TRUE)
+  # another file of that name was not read
+  expect_match(run("s1/a.R"), "could not be downloaded", fixed = TRUE)
+})
+
+test_that("code_check counts the lines between imports, and not those of one import in brackets", {
+  d <- withr::local_tempdir()
+  between <- function(lines, name) {
+    writeLines(c("# c", lines), file.path(d, name))
+    mo <- suppressMessages(module_run(test_paper(), "code_check", local_path = d, local_only = TRUE))
+    unlink(file.path(d, name))
+    c(mo$table$library_max_between, grepl("multiple places", mo$summary_text))
+  }
+  # 3 lines were flagged, and the report says "more than 3"
+  expect_equal(between(c("library(a)", paste("x <-", 1:3), "library(b)"), "a.R"), c(3, 0))
+  expect_equal(between(c("library(a)", paste("x <-", 1:4), "library(b)"), "a.R"), c(4, 1))
+  expect_equal(between(c("p_load(", paste0("  ", letters[1:6], ","), "  g)", "library(b)"), "a.R"), c(0, 0))
+  expect_equal(between(c("from x import (", paste0("    ", letters[1:6], ","), ")", "import os"), "a.py"), c(0, 0))
+})
+
+test_that("code_check counts a missing file once, however many scripts load it", {
+  d <- withr::local_tempdir()
+  writeLines(c("# c", "x <- read.csv('data.csv')"), file.path(d, "a.R"))
+  writeLines(c("# c", "x <- read.csv('Data.csv')", "y <- read.csv('other.csv')"), file.path(d, "b.R"))
+  mo <- suppressMessages(module_run(test_paper(), "code_check", local_path = d, local_only = TRUE))
+  expect_match(paste(mo$report, collapse = "\n"), "2 scripts loaded 2 files that could not", fixed = TRUE)
+  # the summary table keeps the count for each script
+  expect_equal(mo$summary_table$code_missing_files, 3)
+})
+
+test_that("code_check names the code of a deposit that has only code it does not check", {
+  # "We found 0 R, 0 Python, ... files", with no word about the Julia code
+  d <- withr::local_tempdir()
+  writeLines("x = 1", file.path(d, "analysis.jl"))
+  mo <- suppressMessages(module_run(test_paper(), "code_check", local_path = d, local_only = TRUE))
+  expect_equal(mo$traffic_light, "na")
+  expect_match(mo$summary_text, "1 file of a kind this check does not read (Julia): analysis.jl.", fixed = TRUE)
+})
+
+test_that("code_check has no section on the environment for a deposit with only JASP files", {
+  # the heading had nothing under it, and the section on packages pointed to it
+  d <- withr::local_tempdir()
+  writeBin(as.raw(c(0x50, 0x4b, 3, 4)), file.path(d, "a.jasp"))
+  mo <- suppressMessages(module_run(test_paper(), "code_check", local_path = d, local_only = TRUE))
+  expect_no_match(paste(mo$report, collapse = "\n"), "Reproducible Environment", fixed = TRUE)
+})
+
+test_that("code_check does not add the code of an output file whose script is in the deposit", {
+  d <- withr::local_tempdir()
+  out <- c("Mplus VERSION 8.4", "MUTHEN & MUTHEN", "", "INPUT INSTRUCTIONS", "",
+           "  TITLE: one factor;", "  DATA: FILE IS d.dat;", "  MODEL: f BY y1-y4;", "", "",
+           "INPUT READING TERMINATED NORMALLY", "", "MODEL FIT INFORMATION")
+  writeLines(out, file.path(d, "m1.out"))
+  run <- function() suppressMessages(module_run(test_paper(), "code_check", local_path = d, local_only = TRUE))
+  # alone, the output file gives the script
+  expect_equal(run()$table$file_name, "m1.inp")
+  writeLines(out[6:8], file.path(d, "M1.inp"))
+  expect_equal(run()$table$file_name, "M1.inp")
+  # a script of that name in another folder is another one
+  dir.create(file.path(d, "study2"))
+  writeLines(sub("d.dat", "e.dat", out, fixed = TRUE), file.path(d, "study2", "m1.out"))
+  expect_setequal(run()$table$file_name, c("M1.inp", "m1.inp"))
 })

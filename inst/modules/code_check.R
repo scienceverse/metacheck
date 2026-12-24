@@ -4,7 +4,7 @@
 #' This module retrieves information from repositories checked by repo_check about code files (R, Python, SAS, SPSS, Stata, Mplus, MATLAB).
 #'
 #' @details
-#' The Code Check module checks R (also R Markdown and Quarto), Python (also Jupyter notebooks), SAS, SPSS, Stata, Mplus, and MATLAB files, using regular expressions to check the code; JASP files are listed but not read. The language of a Quarto document or a notebook is read from the downloaded file (its engine or kernel), not from its extension; with `download = FALSE`, an online notebook counts as Python and an online Quarto document as R. The regular expression search will detect the number of comments, the lines at which libraries/imports are loaded, attempts to detect absolute paths to files, `setwd()` and `install.packages()` calls, and lists files that are loaded, and checks if these files are in the repository; R code is also parsed. The module will return suggestions to improve the code if there are no comments, if libraries/imports are loaded in lines further than 4 lines apart, if files that are loaded are not in the repository, if absolute file paths, `setwd()` or `install.packages()` are found, and if R code cannot be parsed.
+#' The Code Check module checks R (also R Markdown and Quarto), Python (also Jupyter notebooks), SAS, SPSS, Stata, Mplus, and MATLAB files, using regular expressions to check the code; JASP files are listed but not read. The language of a Quarto document or a notebook is read from the downloaded file (its engine or kernel), not from its extension; with `download = FALSE`, an online notebook counts as Python and an online Quarto document as R. The regular expression search will detect the number of comments, the lines at which libraries/imports are loaded, attempts to detect absolute paths to files, `setwd()` and `install.packages()` calls, and lists files that are loaded, and checks if these files are in the repository; R code is also parsed. The module will return suggestions to improve the code if there are no comments, if libraries/imports are loaded with more than 3 lines between them, if files that are loaded are not in the repository, if absolute file paths, `setwd()` or `install.packages()` are found, and if R code cannot be parsed.
 #'
 #' The regular expressions can miss information in code files, or falsely detect parts of the code as a fixed file path. Libraries/imports might be loaded in one block, even if there are more than 3 intermittent lines. The module was tried out internally on papers published in Psychological Science, but has not been formally validated. There might be valid reasons why some loaded files can’t be shared, but the module can’t evaluate these reasons, and always gives a warning.
 #'
@@ -267,9 +267,18 @@ code_check <- function(paper, local_path = NULL,
   )
 
   checked_files <- code_files[code_files$language %in% checked_langs, , drop = FALSE]
+  # code in a language metacheck recognises but does not check (Julia, NetLogo)
+  other_lang <- all_files[!is.na(all_files$language) & !all_files$language %in% listed_langs &
+                            !.in_renv_folder(all_files) & !.in_others_code_folder(all_files), , drop = FALSE]
 
   # no relevant code files found ----
   if (nrow(code_files) == 0) {
+    # named here too, or a deposit with only such code reads as one without code
+    if (nrow(other_lang)) summary_code <- paste(summary_code, sprintf(
+      "%d file%s of a kind this check does not read (%s): %s.", nrow(other_lang), plural(nrow(other_lang)),
+      paste(unique(other_lang$language), collapse = ", "),
+      paste0(paste(utils::head(other_lang$file_name, 10), collapse = ", "),
+             if (nrow(other_lang) > 10) sprintf(", and %d more", nrow(other_lang) - 10) else "")))
     info <- list(
       # code_files here is all_files filtered down to zero rows -- returning
       # it (rather than omitting `table`) keeps the real base columns
@@ -355,7 +364,8 @@ code_check <- function(paper, local_path = NULL,
   if (!is.null(predl_gated) && nrow(predl_gated) > 0) {
     for (m in unique(predl_gated$message)) {
       summary_code <- paste(summary_code, m)
-      warning(m, call. = FALSE)
+      # the ones refused before the downloads were warned about there
+      if (!m %in% count_refused$message) warning(m, call. = FALSE)
     }
   }
 
@@ -518,10 +528,19 @@ code_check <- function(paper, local_path = NULL,
       # Find lines where libraries/imports/includes are loaded
       library_lines <- code_library_lines(file_nc, the_file$language, comments_removed = TRUE)
 
-      # If the import statements are at most 3 lines apart, we consider it OK
+      # If at most 3 lines are between the import statements, we consider it OK
       the_file$library_lines <- nrow(library_lines)
       if (nrow(library_lines) > 1) {
-        the_file$library_max_between <- diff(library_lines$line) |> max()
+        # the lines over which a call in brackets goes on belong to it
+        # (Python's `from x import (`, R's `p_load(`); none goes on past the next
+        open_call <- switch(the_file$language,
+          R = "\\b(library|require|p_load)\\s*\\(",
+          Python = "^\\s*from\\s+[A-Za-z_][A-Za-z0-9_.]*\\s+import\\s*\\(", "(?!)")
+        parts <- split(seq_along(file_nc), cumsum(grepl(open_call, file_nc, perl = TRUE)))
+        open_lines <- unlist(lapply(parts, \(i)
+          i[.code_open_calls(file_nc[i], open_call, max_lines = 100L)$lines]))
+        the_file$library_max_between <-
+          max(diff(sort(union(library_lines$line, open_lines)))) - 1L
       } else {
         the_file$library_max_between <- NA_integer_
       }
@@ -610,8 +629,6 @@ code_check <- function(paper, local_path = NULL,
                       ifelse(code_files$language %in% "JASP",
                              "JASP files are listed, not checked: a .jasp file is a binary archive",
                              NA_character_))
-  other_lang <- all_files[!is.na(all_files$language) & !all_files$language %in% listed_langs &
-                            !.in_renv_folder(all_files) & !.in_others_code_folder(all_files), , drop = FALSE]
   not_checked <- data.frame(
     File = c(shown_path(code_files)[!is.na(nc_reason)], shown_path(other_lang)),
     Reason = c(nc_reason[!is.na(nc_reason)],
@@ -802,7 +819,10 @@ code_check <- function(paper, local_path = NULL,
       "We could not read any code file, so we could not check which files the code loads."
     report_table_files_missing <- NULL
   } else {
-    n_missing <- sum(code_files$loaded_files_missing, na.rm = TRUE)
+    # a file that several scripts of a paper load is one missing file (known by
+    # its name alone, as in the table below)
+    n_missing <- sum(vapply(split(code_files$loaded_files_missing_names, paste(code_files$paper_id)), \(x)
+      length(unique(tolower(unlist(strsplit(x[!is.na(x)], ", ", fixed = TRUE))))), integer(1)))
     summary_missingfiles <- sprintf(
       "%d file%s loaded in the code %s missing in the repository.",
       n_missing, plural(n_missing), plural(n_missing, "was", "were")
@@ -932,8 +952,12 @@ code_check <- function(paper, local_path = NULL,
   pkg_union <- function(rows) code_packages(code_files$packages[rows])
 
   all_packages <- pkg_union(seq_len(nrow(code_files)))
+  # JASP files get no section on the environment, so no text points to it
+  jasp_only <- all(code_files$language %in% "JASP")
   if (length(all_packages) == 0) {
-    report_packages <- "No packages/libraries were detected as loaded in the code files. (This check reads R and Python imports; other languages are not scanned for packages.) Even when no imports are detected, it is good practice to record the exact package versions the analysis depended on — see \"Reproducible Environment\" below."
+    report_packages <- paste0(
+      "No packages/libraries were detected as loaded in the code files. (This check reads R and Python imports; other languages are not scanned for packages.)",
+      if (!jasp_only) " Even when no imports are detected, it is good practice to record the exact package versions the analysis depended on — see \"Reproducible Environment\" below.")
     summary_packages <- "No packages/libraries were detected in the code."
   } else {
     report_packages <- sprintf(
@@ -1062,10 +1086,14 @@ code_check <- function(paper, local_path = NULL,
   # failures are ever recorded. Deduplicated by (repo_url, file_name): the
   # same file can be attempted twice (once in .code_predownload(), again by
   # the catch-up pass above) if it failed the first time and file_location is
-  # still NA.
+  # still NA. A file that a later attempt did get is left out, unless another
+  # file of that name was not read.
   if (!is.null(code_failed_files) && nrow(code_failed_files) > 0) {
+    key <- paste(code_failed_files$repo_url, code_failed_files$file_name)
+    row_key <- paste(code_files$repo_url, code_files$file_name)
+    was_read <- code_files$language %in% checked_langs & is.na(err)
     code_failed_files <- code_failed_files[
-      !duplicated(paste(code_failed_files$repo_url, code_failed_files$file_name)), ]
+      !duplicated(key) & !key %in% setdiff(row_key[was_read], row_key[!was_read]), ]
   }
   # code_check() is called ONCE per module_run() -- for a paperlist (e.g. one
   # batch of a corpus run), all_packages/code_failed_files hold every paper's
@@ -1160,7 +1188,7 @@ code_check <- function(paper, local_path = NULL,
     report_library,
     "#### Packages / Dependencies",
     report_packages,
-    "#### Reproducible Environment",
+    if (!jasp_only) "#### Reproducible Environment",
     report_version_pin,
     scroll_table(report_table_version_pin, maxrows = 10),
     "#### Parsable code",
@@ -1184,15 +1212,19 @@ code_check <- function(paper, local_path = NULL,
       length(install_packages_issues) == 0 &&
       length(library_issue) == 0 &&
       parse_issues == 0 &&
-      env_pinned) {
+      # asked of R and Python code only, as in the report
+      (env_pinned || !any(c("R", "Python") %in% code_langs))) {
     tl <- "green"
   } else {
     tl <- "yellow"
   }
-  # at least yellow when a repository was listed only in part or not at all:
-  # files went unchecked, so neither "no issues" nor "nothing to check" holds
-  # (#681)
-  if (!is.null(not_listed$summary) && tl %in% c("na", "green")) tl <- "yellow"
+  # at least yellow when a repository was listed only in part or not at all, or
+  # refused for its number of files: files went unchecked, so neither "no
+  # issues" nor "nothing to check" holds (#681, #706)
+  if ((!is.null(not_listed$summary) || nrow(count_refused)) && tl %in% c("na", "green")) tl <- "yellow"
+  # nor is it green when a code file was not checked. A JAGS or BUGS model is
+  # no R code, so it does not count, as a JASP file does not.
+  if (tl == "green" && any(!is.na(err) & !grepl("JAGS or BUGS model", err, fixed = TRUE))) tl <- "yellow"
 
   # Aggregate by paper
   # Every code_* column below except code_n/code_checked is only set inside

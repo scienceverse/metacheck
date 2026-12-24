@@ -65,15 +65,26 @@
 # and the same script would run once for each. Gives list(files, n_dup,
 # report): the rows kept, how many were dropped, and the lines for the report
 # (NULL when none was dropped), which name each dropped copy and the copy kept
-# by its link or its path in the repository. Used for R and Python files.
+# by its link or its path in the repository. A copy in the folder of another
+# study of the same repository ("study1/run.R" and "study2/run.R") can read that
+# study's data, so it is kept. Used for R and Python files.
 .repro_drop_identical_files <- function(files, loc_lookup, read) {
   hashes <- vapply(seq_len(nrow(files)), function(i)
     .repro_row_hash(files, i, loc_lookup, read), character(1))
-  dup <- !is.na(hashes) & duplicated(hashes)
+  none <- rep(NA_character_, nrow(files))
+  repo <- files$repo_url %||% none
+  study <- .data_group_from_path(dirname(gsub("\\\\", "/", files$file_path %||% none)))
+  copy_of <- rep(NA_integer_, nrow(files))
+  for (i in which(!is.na(hashes) & duplicated(hashes))) {
+    kept <- which(hashes == hashes[i] & is.na(copy_of) & seq_along(hashes) < i)
+    same_study <- study[kept] %in% study[i]
+    copy_of[i] <- c(kept[same_study], kept[!same_study & !repo[kept] %in% repo[i]])[1]
+  }
+  dup <- !is.na(copy_of)
   n_dup <- sum(dup)
   if (n_dup == 0) return(list(files = files, n_dup = n_dup, report = NULL))
 
-  kept_idx <- vapply(which(dup), function(i) which(hashes == hashes[i])[1], integer(1))
+  kept_idx <- copy_of[dup]
   # never the place on the computer that runs the check, which on a server is
   # the server's job folder (Lakens/tue_datamanager_check#5, item 2)
   dup_loc <- .repro_shown_location(files, which(dup))
@@ -162,9 +173,25 @@
   n <- nrow(missing_inputs)
   list(reported = reported,
        text = sprintf(
-         "%d input file%s the code reads %s not available. Files withheld only because of their size are distinguished from files absent from the repository \u2014 the former are a size-cap issue, not a reproducibility failure.",
+         "%d input file%s the code reads %s not available. The table says of each whether it is absent from the repository, only inside an archive there, or listed there but not downloaded.",
          n, plural(n), plural(n, "is", "are")),
        table = data.frame(File = missing_inputs$basename, Status = missing_inputs$status, Reason = missing_inputs$detail))
+}
+
+# Which scripts define each name another script stopped on, by
+# "<script>||<name>", for .repro_undefined_report(). `defs` is the table of
+# repro_defined_vars() or .repro_py_defined_vars(). A list, not a character
+# vector: `[[` on that stops for a name that no script defines (#402).
+.repro_definer_lookup <- function(run_results, defs) {
+  undef <- run_results[run_results$error_type %in% "undefined_variable", , drop = FALSE]
+  out <- list()
+  for (i in seq_len(NROW(undef))) {
+    v <- undef$undefined_var[i]
+    hit <- vapply(defs$defines, function(dd) v %in% dd, logical(1))
+    definers <- setdiff(defs$file_name[hit], undef$file_name[i])
+    if (length(definers)) out[[paste0(undef$file_name[i], "||", v)]] <- paste(definers, collapse = ", ")
+  }
+  out
 }
 
 # The lines of the report on scripts that stopped on a name that is not

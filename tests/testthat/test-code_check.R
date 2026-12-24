@@ -1713,3 +1713,29 @@ test_that("code_read replaces the two code points that tolower() stops on", {
   expect_equal(obs, c("x = \"A\uFFFDB\"", "y = \"\uFFFD\""))
   expect_no_error(tolower(obs))
 })
+
+test_that("a file an SPSS script saves is a file it writes, not one that is missing", {
+  code <- c("GET FILE='raw.sav'.", "SAVE OUTFILE='out/clean.sav'.", "GET FILE='out/clean.sav'.")
+  expect_equal(code_file_refs(code, "SPSS", writes_only = TRUE), "out/clean.sav")
+  # a name in a comment does not count as opening it
+  code <- c("* This makes 'temp.sav'.", "ADD FILES /FILE='temp.sav' /FILE=*.", "SAVE OUTFILE='temp.sav'.")
+  expect_equal(code_file_refs(code, "SPSS", writes_only = TRUE), "temp.sav")
+  # a file it opens before it saves over it has to be in the repository
+  code <- c("ERASE FILE='tmp.sav'.", "GET FILE='C:\\x\\Data.sav'.", "SAVE OUTFILE='tmp.sav'.", "SAVE OUTFILE='data.sav'.")
+  expect_equal(code_file_refs(code, "SPSS", writes_only = TRUE), "tmp.sav")
+})
+
+test_that("Stata's do, run and cd, SPSS's SET and SAS's options load no library", {
+  # a master script was told to move its imports to the top
+  expect_equal(nrow(code_library_lines(c("cd data", "do 01_clean.do", "run 02_model.do"), "Stata")), 0)
+  expect_equal(code_library_lines(c("ssc install estout", "do a.do", "net install x"), "Stata")$line, c(1, 3))
+  expect_equal(nrow(code_library_lines(c("SET SEED=1.", "INSERT FILE='a.sps'."), "SPSS")), 0)
+  expect_equal(code_library_lines(c("options ls=80;", "%include 'a.sas';", "libname d 'x';"), "SAS")$line, 3)
+})
+
+test_that("Stata's line continuation /// is not a comment", {
+  n <- function(x) code_line_stats(x, "Stata")$comment_lines
+  expect_equal(n(c("regress y ///", "  x1 x2", "summarize y")), 0)
+  expect_equal(n(c("regress y /// the outcome", "  x1 x2", "summarize y // all")), 2)
+  expect_equal(n(c("// a comment ///", "/////////", "summarize y")), 2)
+})

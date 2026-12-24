@@ -534,6 +534,9 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
     plan$convert[i] <- FALSE
     plan$original_target[i] <- NA_character_
   }
+  # the folder's own RO-Crate is kept: this copy gets a new one at the top
+  plan$target_path[plan$target_path %in% "ro-crate-metadata.json"] <-
+    "documentation/ro-crate-metadata.json"
   r_data <- which(ext %in% c("rds", "rdata", "rda") & !is.na(plan$target_path) &
                     !startsWith(sub("^study-[^/]+/", "", plan$target_path), "outputs/"))
   csv_here <- tolower(paste0(dirname(plan$current_path %||% name), "/",

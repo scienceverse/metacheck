@@ -624,6 +624,12 @@ code_lang <- function(file_name) {
     if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
     code_path <- tryCatch(export(loc), error = function(e) NA_character_)
     if (is.na(code_path)) next
+    # not when that code file is there itself ("m1.inp" beside "m1.out", as
+    # Mplus names its output): it was counted and listed twice
+    beside <- all_files$repo_url %in% out_files$repo_url[i] &
+      dirname(all_files$file_path %||% all_files$file_name) %in%
+        dirname(out_files$file_path[i] %||% out_files$file_name[i])
+    if (tolower(basename(code_path)) %in% tolower(basename(all_files$file_name[beside]))) next
 
     row <- out_files[i, , drop = FALSE]
     row$file_name <- basename(code_path)
@@ -1828,6 +1834,8 @@ code_remove_comments <- function(code_text, lang = c("R", "Python", "SPSS", "SAS
       was_in_block <- in_block
       if (!in_block && starts_block) in_block <- TRUE
       line_comment <- grepl("^\\s*\\*", L)
+      # "///" at the end of a line only joins the next line to it
+      L <- sub("(^|\\s)///\\s*$", "", L)
       trailing <- !was_in_block && !line_comment && grepl("//", L) &&
         !identical(.code_strip_inline_comment(L, "//"), L)
       has_comment[ln] <- was_in_block || line_comment || (!was_in_block && starts_block) || trailing
@@ -2005,9 +2013,13 @@ code_library_lines <- function(code_text, lang = c("R", "Python", "SPSS", "SAS",
       "^\\s*import\\s+[A-Za-z_][A-Za-z0-9_.]*",
       "(\\s*,\\s*[A-Za-z_][A-Za-z0-9_.]*)*(\\s+as\\s+\\w+)?\\s*$"
     ),
-    SAS    = "\\b(%include|libname|filename|options)\\b",
-    SPSS   = "\\b(INSERT|BEGIN\\s+PROGRAM|SET)\\b",
-    Stata  = "\\b(do|run|cd|adopath|net\\s+install|ssc\\s+install)\\b",
+    # Commands that run another script, change the folder or change a setting
+    # (Stata's do, run and cd, SPSS's INSERT and SET, SAS's %include and options)
+    # load no library, as R's source() and setwd() do not: their place is part of
+    # the analysis.
+    SAS    = "\\b(libname|filename)\\b",
+    SPSS   = "(?!)",
+    Stata  = "\\b(adopath|net\\s+install|ssc\\s+install)\\b",
     Mplus  = "(?!)",
     MATLAB = "\\b(addpath|import)\\s*\\("
   )
@@ -2550,11 +2562,12 @@ code_packages <- function(packages) {
       renv_rows$file_location, renv_rows$file_name))
     for (i in seq_len(nrow(renv_rows))) {
       loc <- renv_rows$file_location[i]
+      # the file is there, also when it could not be downloaded or read
+      out$renv_files <- c(out$renv_files, renv_rows$file_name[i])
       if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
       lock <- tryCatch(jsonlite::fromJSON(loc, simplifyVector = FALSE),
                        error = function(e) NULL)
       if (is.null(lock)) next
-      out$renv_files <- c(out$renv_files, renv_rows$file_name[i])
       rv <- lock$R$Version
       if (!is.null(rv)) out$r_versions <- c(out$r_versions, as.character(rv))
       pkgs <- lock$Packages
@@ -2613,7 +2626,13 @@ code_packages <- function(packages) {
     rv_pat <- "R version ([0-9]+\\.[0-9]+\\.[0-9]+)"
     for (i in seq_len(nrow(si_rows))) {
       loc <- si_rows$file_location[i]
-      if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) next
+      if (is.na(loc) || !nzchar(loc) || !file.exists(loc)) {
+        # a text file named sessionInfo that could not be downloaded counts by
+        # its name, as an renv.lock does
+        if (grepl("session[_-]?info[^.]*\\.(txt|md|log)$", base_nm[si_candidates][i], ignore.case = TRUE))
+          out$mechanisms <- c(out$mechanisms, "sessionInfo")
+        next
+      }
       txt <- tryCatch(code_read(loc), error = function(e) NULL)
       if (is.null(txt) || !length(txt)) next
       # code_read() is documented to return one element per line, but is not
@@ -3120,8 +3139,8 @@ code_packages <- function(packages) {
 # MATLAB: save, writetable/writematrix/writecell, csvwrite, dlmwrite,
 # xlswrite, saveas, exportgraphics, imwrite, websave. Stata: save, export
 # delimited/excel, outsheet, graph export, esttab/estout/outreg2, putexcel set.
-# SAS: PROC EXPORT, ODS ... FILE=. The Stata, MATLAB and SAS ones are new
-# (#648): a file a .do or .m file writes was reported as missing.
+# SAS: PROC EXPORT, ODS ... FILE=. SPSS: OUTFILE=. The Stata, MATLAB and SAS
+# ones are new (#648): a file a .do or .m file writes was reported as missing.
 .code_write_calls <- list(
   R = c("write[\\._][A-Za-z\\._0-9]*", "saveRDS", "save", "save\\.image", "ggsave", "export", "fwrite",
         "download\\.file", "curl_download"),
@@ -3135,6 +3154,7 @@ code_packages <- function(packages) {
     return(paste0("\\b(", paste(.code_write_calls[[lang]], collapse = "|"), ")\\s*\\("))
   switch(lang,
     Stata = "^\\s*(?:save|saveold|export\\s+(?:delimited|excel)|outsheet|graph\\s+export|esttab|estout|outreg2|putexcel\\s+set)\\b",
+    SPSS = "\\boutfile\\s*=",
     SAS = "\\bproc\\s+export\\b|\\boutfile\\s*=|\\bods\\s+[a-z]+\\s+file\\s*=",
     NA_character_)
 }
@@ -3151,9 +3171,9 @@ code_packages <- function(packages) {
 #'   produced by one script can be recognised as the input another script
 #'   consumes.
 #' @param writes_only return only the files the code writes or downloads, in R,
-#'   Python, MATLAB, Stata and SAS (see `.code_write_regex()`), so that
+#'   Python, MATLAB, Stata, SAS and SPSS (see `.code_write_regex()`), so that
 #'   `code_check` does not report a file a script of the deposit makes as
-#'   missing (#648)
+#'   missing (#648). A file an SPSS script opens before it saves it is left out
 #' @param comments_removed set to TRUE when `code_text` is the result of
 #'   [code_remove_comments()] for this language, so that the comments are not
 #'   searched for a second time
@@ -3403,6 +3423,15 @@ code_file_refs <- function(code_text,
   }
   extra <- extra[!is.na(extra)]
   loaded_file <- c(loaded_file, extra) |> unique()
+
+  # A file that an SPSS script opens before it saves over it has to be there
+  # before the script runs, so the script does not make it.
+  if (isTRUE(writes_only) && lang == "SPSS") {
+    first_line <- function(command) vapply(basename(gsub("\\", "/", loaded_file, fixed = TRUE)), function(f)
+      min(Inf, grep(paste0(command, "\\s*=.*[\"'/\\\\]\\Q", f, "\\E[\"']"), code_text,
+                    perl = TRUE, ignore.case = TRUE)), numeric(1))
+    loaded_file <- loaded_file[first_line("^\\s*GET\\s+FILE") >= first_line("\\bOUT[A-Z]*")]
+  }
 
   return(loaded_file)
 }

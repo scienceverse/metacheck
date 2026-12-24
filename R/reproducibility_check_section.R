@@ -59,7 +59,7 @@
 .repro_advice <- function(tbl, rr, outcome, mi, install_results = NULL, versions_recorded = FALSE,
                           timeout = 600, other_writes = NULL) {
   name <- tbl$file_name
-  is_py <- grepl("\\.(py|ipynb)$", name, ignore.case = TRUE)
+  is_py <- .repro_is_python(tbl)
   msg <- paste(ifelse(is.na(rr$error), "", rr$error), ifelse(is.na(rr$stderr), "", rr$stderr))
   reason <- if ("reason" %in% names(rr) && any(!is.na(rr$reason))) rr$reason else
     .repro_failure_reason(outcome, msg)
@@ -392,6 +392,14 @@
   x
 }
 
+# Which rows of the module's per-script table are Python code. The extension
+# does not say it for a notebook with an R kernel or a .qmd with Python code, so
+# the module gives the language; without that column the extension is used.
+.repro_is_python <- function(tbl) {
+  if ("language" %in% names(tbl)) return(tbl$language %in% "Python")
+  grepl("\\.(py|ipynb)$", tbl$file_name, ignore.case = TRUE)
+}
+
 # The section, as R Markdown. `table` is the module's per-script table,
 # `run_results` its per-script run results, `missing_inputs` the rows of
 # repro_missing_inputs() for both languages, `n_dup` the number of identical
@@ -416,7 +424,7 @@
     return(NULL)
   }
   tbl <- table[order(is.na(table$run_order), table$run_order), , drop = FALSE]
-  is_py <- grepl("\\.(py|ipynb)$", tbl$file_name, ignore.case = TRUE)
+  is_py <- .repro_is_python(tbl)
   rr <- run_results[match(tbl$file_name, run_results$file_name), , drop = FALSE]
   outcome <- ifelse(is.na(rr$outcome), tbl$outcome, rr$outcome)
   # a file that was not handed to R or Python: why, from the static check

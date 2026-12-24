@@ -1815,14 +1815,14 @@ test_that("the duplicate note gives each copy's path in the package, not its pla
   code_tbl <- dplyr::bind_rows(
     code_tbl_row(paper, "ok.R", repro_fixture("ok.R")),
     code_tbl_row(paper, "ok.R", repro_fixture("ok.R")))
-  code_tbl$file_path <- c("study1/ok.R", "study2/ok.R")
+  code_tbl$file_path <- c("copy1/ok.R", "copy2/ok.R")
   structure_df <- data.frame(paper_id = paper_id(paper), file_name = "data.csv",
                              file_location = repro_fixture("data.csv"))
   fake_code <- fake_module_output("code_check", code_tbl, paper)
   fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
   mo <- module_run(fake_code, "reproducibility_check")
   txt <- paste(mo$report, collapse = "\n")
-  expect_match(txt, "`ok.R` at `study2/ok.R` (same as `ok.R` at `study1/ok.R`)", fixed = TRUE)
+  expect_match(txt, "`ok.R` at `copy2/ok.R` (same as `ok.R` at `copy1/ok.R`)", fixed = TRUE)
   expect_false(grepl(dirname(repro_fixture("ok.R")), txt, fixed = TRUE))
 })
 
@@ -2073,4 +2073,82 @@ test_that("execute = TRUE: after repo_check and code_check on a local folder, th
   expect_setequal(list.files(mo$sandbox, recursive = TRUE), c("code/clean.R", "data/clean.csv", "data/raw.csv"))
   p <- paper()
   expect_identical(.repro_chain_paper(p, list()), p)
+})
+
+test_that("static analysis: SPSS or Stata data beside a JASP file is not red, and the text does not contradict itself", {
+  # "cannot be reproduced from the deposit", and then "which is self-reproducible"
+  paper <- test_paper()
+  for (f in c("data.sav", "data.dta")) {
+    fake_data <- fake_module_output("data_check", data.frame(), paper, extra = list(structure = data.frame(
+      paper_id = paper_id(paper), file_name = c(f, "analysis.jasp"), file_location = NA_character_)))
+    mo <- module_run(fake_data, "reproducibility_check")
+    report <- paste(mo$report, collapse = "\n")
+    expect_equal(mo$traffic_light, "yellow", info = f)
+    expect_match(report, "syntax file", fixed = TRUE)
+    expect_match(report, "which may hold the analysis of these data", fixed = TRUE)
+    expect_no_match(report, "cannot be reproduced|self-reproducible")
+  }
+})
+
+test_that("static analysis: the same script in the folders of two studies is assessed twice", {
+  d <- withr::local_tempdir()
+  for (s in c("study1", "study2")) {
+    dir.create(file.path(d, s))
+    writeLines(c("d <- read.csv('data.csv')", "mean(d$x)"), file.path(d, s, "analysis.R"))
+  }
+  writeLines(c("x", "1"), file.path(d, "study1", "data.csv"))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, local_only = TRUE))
+  expect_equal(nrow(mo$table), 2)
+  expect_no_match(paste(mo$report, collapse = "\n"), "Duplicate files", fixed = TRUE)
+})
+
+test_that("static analysis: the summary does not count files withheld for their size, which it never knows", {
+  d <- withr::local_tempdir()
+  writeLines("d <- read.csv('gone.csv')", file.path(d, "a.R"))
+  writeLines(c("import pandas as pd", "d = pd.read_csv('gone2.csv')"), file.path(d, "a.py"))
+  mo <- suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, local_only = TRUE))
+  expect_match(mo$summary_text, "1 referenced input unavailable.", fixed = TRUE)
+  expect_match(mo$summary_text, "1 referenced Python input unavailable.", fixed = TRUE)
+})
+
+test_that("execute = TRUE: a name a script stops on only in the second run is looked up in the other scripts", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  skip_if_not_installed("magrittr")
+  # use.R first lacks %>%, and with magrittr added stops on dat
+  d <- withr::local_tempdir()
+  writeLines(c("1:3 %>% sum()", "print(dat)"), file.path(d, "a_use.R"))
+  writeLines("dat <- 1", file.path(d, "b_define.R"))
+  mo <- suppressWarnings(suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, local_only = TRUE,
+                                    execute = TRUE, sandbox = "process", timeout = 60)))
+  expect_equal(mo$run_results$undefined_var[mo$run_results$file_name == "a_use.R"], "dat")
+  expect_no_match(paste(mo$report, collapse = "\n"), "not defined anywhere", fixed = TRUE)
+})
+
+test_that("execute = TRUE: an R notebook is described as R code", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  # "the Python package notapkgqq", with advice on pip
+  d <- withr::local_tempdir()
+  writeLines(jsonlite::toJSON(list(
+    nbformat = 4, nbformat_minor = 5,
+    metadata = list(kernelspec = list(name = "ir", language = "R", display_name = "R")),
+    cells = list(list(cell_type = "code", source = "library(notapkgqq)\nx <- 1", metadata = NULL, outputs = list()))),
+    auto_unbox = TRUE, null = "list"), file.path(d, "a.ipynb"))
+  mo <- suppressWarnings(suppressMessages(module_run(test_paper(), "reproducibility_check", local_path = d, local_only = TRUE,
+                                    execute = TRUE, sandbox = "process", timeout = 60)))
+  expect_match(mo$checklist_section, "the R package notapkgqq", fixed = TRUE)
+  expect_no_match(mo$checklist_section, "Python (package|script)|pip ")
+})
+
+test_that("execute = TRUE: Python code that was not run gives no green light", {
+  d <- withr::local_tempdir()
+  writeLines(c("import csv", "d = list(csv.reader(open('data.csv')))"), file.path(d, "a.py"))
+  writeLines(c("x", "1"), file.path(d, "data.csv"))
+  run <- function(...) suppressWarnings(suppressMessages(module_run(
+    test_paper(), "reproducibility_check", local_path = d, local_only = TRUE, ...)))
+  local_mocked_bindings(.repro_find_python = function(...) "")
+  mo <- run(execute = TRUE, sandbox = "process")
+  expect_match(paste(mo$report, collapse = "\n"), "The Python code was not run.", fixed = TRUE)
+  expect_equal(mo$traffic_light, "yellow")
 })

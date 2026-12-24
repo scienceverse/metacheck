@@ -5900,3 +5900,11 @@ test_that("an install that fails for a missing system library is classified syst
     "compile_failure")
   expect_equal(.repro_classify_install_message("installation of package 'x' had non-zero exit status"), "compile_failure")
 })
+
+test_that(".repro_is_python takes the language the module gives, else the extension", {
+  tb <- data.frame(file_name = c("a.R", "b.ipynb", "c.qmd", "d.py"))
+  expect_equal(.repro_is_python(tb), c(FALSE, TRUE, FALSE, TRUE))
+  # an R notebook, and a Quarto file with Python code
+  tb$language <- c("R", "R", "Python", "Python")
+  expect_equal(.repro_is_python(tb), c(FALSE, FALSE, TRUE, TRUE))
+})
