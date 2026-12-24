@@ -80,7 +80,8 @@
   }
   row$research_questions_registered <- first_text("research_questions")
   row$primary_outcomes_registered <- first_text("primary_outcomes")
-  changed <- unique(fields$field[fields$path %in% changed])
+  # (the first field of a path that fills two, such as the sample size)
+  changed <- unique(fields$field[match(changed, fields$path)])
   row$changed_since_registration <- if (length(changed)) paste(changed, collapse = "; ") else NA_character_
   # ISRCTN calls a trial prospectively registered when its number was
   # assigned before recruitment started
@@ -98,7 +99,8 @@
 #' "metacheck")`: `title`, `research_questions` (the study hypothesis),
 #' `study_type`, `study_design_overview`, `interventions`,
 #' `primary_outcomes`, `secondary_outcomes`, `eligibility_inclusion`,
-#' `sample_size` (the target number of participants), `ethics_approval`,
+#' `sample_size` (the target number of participants: the first number of the
+#' answer, which `sample_size_text` gives as written), `ethics_approval`,
 #' `data_sharing`, `documents` (attached files, such as the protocol),
 #' `contact` (the name, role and e-mail address of each contact ISRCTN makes
 #' public) and others, with the current text.
@@ -168,7 +170,7 @@ isrctn_info <- function(id, id_col = "id", cache = FALSE) {
     registered = ir$date_registered,
     recruitment_start = ir$date_start,
     registered_when = when,
-    sample_size = ir$sample_size,
+    sample_size = .prereg_sample_shown(ir),
     changed_since = ifelse(is.na(ir$changed_since_registration), "nothing",
                            gsub("_", " ", ir$changed_since_registration)),
     primary_outcomes_registered = outcomes

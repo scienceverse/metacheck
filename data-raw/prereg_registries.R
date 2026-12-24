@@ -27,8 +27,9 @@
 #              registry has no address made from the number
 #   read_via   how its records can be read: the registry's API ("ctgov",
 #              "isrctn", "ctis", "prospero"), its downloadable text ("euctr"),
-#              the WHO ICTRP's copy ("ictrp"), or "none"; metacheck reads
-#              "ctgov" and "prospero" (ctgov_info(), prospero_info())
+#              its pages ("aea", "drks", "inplasy", ...), the WHO ICTRP's
+#              copy ("ictrp"), or "none"; the names are those of the readers
+#              (.prereg_readers(): ctgov_info(), prospero_info(), ...)
 #   field      clinical, systematic review, social science or animal research
 #
 # The forms of the numbers follow the registries' own descriptions, and for
@@ -76,7 +77,7 @@ reg <- tibble::tribble(
   "nl", "Netherlands Trial Register (NTR)", "NL(\\d{4,5})", "NL\\1",
     "Netherlands Trial Regist|Dutch Trial Regist|Nederlands Trial Register|trialregister\\.nl|\\bNTR\\b|onderzoekmetmensen", "NL7254",
     ictrp, "ictrp", "clinical",
-  "rebec", "Brazilian Clinical Trials Registry (ReBEC)", "RBR-([0-9a-z]{6,8})", "RBR-\\1", NA, "RBR-7j4wbk",
+  "rebec", "Brazilian Clinical Trials Registry (ReBEC)", "RBR-([0-9][0-9A-Za-z]{5,7})", "RBR-\\L\\1", NA, "RBR-7j4wbk",
     "https://ensaiosclinicos.gov.br/rg/{id}", "ictrp", "clinical",
   "rpcec", "Cuban Public Registry of Clinical Trials (RPCEC)", "RPCEC(\\d{8})", "RPCEC\\1", NA, "RPCEC00000320",
     ictrp, "ictrp", "clinical",
@@ -167,7 +168,7 @@ links <- tibble::tribble(
   "aea_record", "AEA RCT Registry",
     "socialscienceregistry\\.org/trials/(\\d{1,7})", "AEARCTR-\\1",
     "https://www.socialscienceregistry.org/trials/1234",
-    "https://www.socialscienceregistry.org/trials/{num}", "none", "social science", 7L
+    "https://www.socialscienceregistry.org/trials/{num}", "aea", "social science", 7L
 )
 links$pattern <- paste0("(?i:", links$pattern, ")")
 links$context <- NA_character_
@@ -197,7 +198,7 @@ for (i in which(reg$kind == "number")) {
 }
 # the space and hyphen variants a paper writes come out in the usual form
 variants <- c(ctgov = "NCT 01234567", isrctn = "ISRCTN 12345678", isrctn = "ISRCTN-12345678",
-              anzctr = "ACTRN 12618000123456", prospero = "CRD 42020123456")
+              anzctr = "ACTRN 12618000123456", prospero = "CRD 42020123456", rebec = "RBR-7J4WBK")
 for (k in seq_along(variants)) {
   i <- match(names(variants)[k], reg$registry)
   m <- regmatches(variants[[k]], regexpr(wrap(reg$pattern[i]), variants[[k]], perl = TRUE))

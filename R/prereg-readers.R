@@ -183,6 +183,15 @@
   as.data.frame(row, check.names = FALSE)
 }
 
+# The sample size as a report shows it: the answer as it was written, for a
+# registry whose answer is text ("Control:50;Probiotics:50;", #889), else the
+# number (a record stored before the text was kept has only that)
+.prereg_sample_shown <- function(x) {
+  number <- as.character(x$sample_size)
+  text <- x[["sample_size_text"]] %||% number
+  ifelse(is.na(text), number, text)
+}
+
 # The first whole number in a text ("1500 (500 per arm)": 1500), with
 # thousands separators ("1,200") read as part of it
 .prereg_first_number <- function(x) {
@@ -202,6 +211,12 @@
   row
 }
 
+# What went wrong with a request that failed: httr2's message has several
+# lines, and the last one says it ("Could not resolve host: www.isrctn.com")
+.prereg_request_error <- function(e) {
+  utils::tail(strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1]], 1)
+}
+
 # A request to a registry, identified as metacheck; gives the response, or
 # an error message
 .prereg_get <- function(url, name, accept = "application/json", headers = list(), quick = FALSE) {
@@ -215,7 +230,7 @@
     req |>
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_perform(),
-    error = \(e) conditionMessage(e))
+    error = .prereg_request_error)
   if (is.character(resp)) return(paste(name, "could not be reached:", resp))
   if (httr2::resp_status(resp) == 404) return(paste("not found on", name))
   if (httr2::resp_status(resp) != 200)
@@ -334,7 +349,8 @@
 # contact information, so `contact` (and any other column a file lacks) is
 # empty in a record found there. With `file_columns`, only those columns of a
 # file are read and kept (the OSF's files have hundreds of columns, one for
-# each question of each template).
+# each question of each template). The attribute `unread` names the keys whose
+# file could not be read, for a reader with no registry to ask instead (ICTRP).
 .prereg_snapshot_url <- "https://raw.githubusercontent.com/scienceverse/snapshots/data"
 
 .prereg_snapshot_online <- function(registry, keys, key, columns, file_columns = NULL, ids = keys) {
@@ -353,9 +369,13 @@
   changed <- .prereg_snapshot_changes(entry, key)
   now <- unname(changed[keys])
   out <- list()
+  unread <- character(0)
   take <- function(r, ks) {
     tab <- .prereg_snapshot_part(r, key, file_columns)
-    if (is.null(tab)) return()
+    if (is.null(tab)) {
+      unread <<- c(unread, ks)
+      return()
+    }
     for (k in ks) {
       i <- match(k, tab$key)
       if (is.na(i)) next
@@ -369,6 +389,8 @@
     ks <- setdiff(keys[rel %in% r], names(out))
     if (length(ks)) take(r, ks)
   }
+  unread <- setdiff(unread, names(out))
+  if (length(unread)) attr(out, "unread") <- unread
   out
 }
 
@@ -474,14 +496,14 @@
 # Where the online snapshots' crosswalk puts numbers of `registry` given as
 # another registry's secondary id: a data frame of key, registry and id (the
 # record's registry and number), from crosswalk/<registry>.parquet; NULL when
-# there is none
+# there is none, FALSE when it cannot be read
 .prereg_snapshot_crosswalk <- function(registry) {
   manifest <- .prereg_snapshot_manifest()
   rel <- file.path("registries", "crosswalk", paste0(registry, ".parquet"))
   have <- vapply(manifest$crosswalk %||% list(), \(f) f$path %||% NA_character_, character(1))
   if (!rel %in% have) return(NULL)
   tab <- .prereg_snapshot_part(rel)
-  if (is.null(tab) || !all(c("key", "registry", "id") %in% names(tab))) return(NULL)
+  if (is.null(tab) || !all(c("key", "registry", "id") %in% names(tab))) return(FALSE)
   tab
 }
 

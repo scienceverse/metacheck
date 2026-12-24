@@ -60,4 +60,6 @@ test_that("prereg_check reads the study's PreclinicalTrials.eu registration", {
   report <- paste(unlist(mo$report), collapse = "\n")
   expect_match(report, "registration on PreclinicalTrials.eu was read", fixed = TRUE)
   expect_match(report, "the primary readout parameter was changed after registration", fixed = TRUE)
+  # the sample size as written, of which sample_size is the first number (#889)
+  expect_match(report, "n = 9 animals per group are required", fixed = TRUE)
 }, mock = "mock")

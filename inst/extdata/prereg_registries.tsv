@@ -16,7 +16,7 @@ irct	Iranian Registry of Clinical Trials (IRCT)	IRCT(\d{6,16}N\d{1,3})	IRCT\1		I
 omon	Overview of Medical Research in the Netherlands (OMON)	NL-OMON(\d{3,6})	NL-OMON\1		NL-OMON12345	https://onderzoekmetmensen.nl/en/trial/{digits}	ictrp	clinical	number	
 ntr	Netherlands Trial Register (NTR)	NTR\s?(\d{3,5})	NTR\1		NTR1234	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
 nl	Netherlands Trial Register (NTR)	NL(\d{4,5})	NL\1	Netherlands Trial Regist|Dutch Trial Regist|Nederlands Trial Register|trialregister\.nl|\bNTR\b|onderzoekmetmensen	NL7254	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
-rebec	Brazilian Clinical Trials Registry (ReBEC)	RBR-([0-9a-z]{6,8})	RBR-\1		RBR-7j4wbk	https://ensaiosclinicos.gov.br/rg/{id}	ictrp	clinical	number	
+rebec	Brazilian Clinical Trials Registry (ReBEC)	RBR-([0-9][0-9A-Za-z]{5,7})	RBR-\L\1		RBR-7j4wbk	https://ensaiosclinicos.gov.br/rg/{id}	ictrp	clinical	number	
 rpcec	Cuban Public Registry of Clinical Trials (RPCEC)	RPCEC(\d{8})	RPCEC\1		RPCEC00000320	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
 repec	Peruvian Clinical Trial Registry (REPEC)	PER-(\d{3}-\d{2})	PER-\1	REPEC|Peru|ensayosclinicos	PER-012-19	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	number	
 tctr	Thai Clinical Trials Registry (TCTR)	TCTR(\d{11})	TCTR\1		TCTR20200101001	https://www.thaiclinicaltrials.org/show/{id}	ictrp	clinical	number	
@@ -43,4 +43,4 @@ ctri_record	Clinical Trials Registry - India (CTRI)	(?i:ctri\.nic\.in/\S*?triali
 umin_record	UMIN Clinical Trials Registry (UMIN-CTR)	(?i:umin\.ac\.jp/\S*?recptno=(R\d{9}))	UMIN-CTR record \1		https://center6.umin.ac.jp/cgi-open-bin/ctr_e/ctr_view.cgi?recptno=R000012345	{match}	none	clinical	link	
 irct_record	Iranian Registry of Clinical Trials (IRCT)	(?i:irct\.(?:ir|behdasht\.gov\.ir)/trial/(\d+))	IRCT record \1		https://www.irct.ir/trial/12345	{match}	none	clinical	link	
 nl_record	Netherlands Trial Register (NTR)	(?i:trialregister\.nl/trial/(\d{3,5}))	NL\1		https://www.trialregister.nl/trial/7254	https://trialsearch.who.int/Trial2.aspx?TrialID={id}	ictrp	clinical	link	
-aea_record	AEA RCT Registry	(?i:socialscienceregistry\.org/trials/(\d{1,7}))	AEARCTR-\1		https://www.socialscienceregistry.org/trials/1234	https://www.socialscienceregistry.org/trials/{num}	none	social science	link	7
+aea_record	AEA RCT Registry	(?i:socialscienceregistry\.org/trials/(\d{1,7}))	AEARCTR-\1		https://www.socialscienceregistry.org/trials/1234	https://www.socialscienceregistry.org/trials/{num}	aea	social science	link	7

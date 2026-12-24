@@ -125,6 +125,16 @@ test_that("ClinicalTrials.gov cannot be reached", {
   expect_equal(r$error, rep("ClinicalTrials.gov could not be reached: timeout", 2))
 })
 
+test_that("a request that fails gives its reason in one line", {
+  # httr2's message, without a connection
+  local_mocked_bindings(req_perform = function(req, ...) stop(paste0(
+    "Failed to perform HTTP request.\nCaused by error in `curl::curl_fetch_memory()`:\n",
+    "! Could not resolve hostname [www.isrctn.com]:\nCould not resolve host: www.isrctn.com")), .package = "httr2")
+  why <- "could not be reached: Could not resolve host: www.isrctn.com"
+  expect_equal(metacheck:::.prereg_get("https://www.isrctn.com", "ISRCTN"), paste("ISRCTN", why))
+  expect_equal(metacheck:::.ctgov_fetch("NCT01234567"), paste("ClinicalTrials.gov", why))
+})
+
 test_that("prereg_check reads the study's ClinicalTrials.gov registration", {
   metacheck:::.prereg_session_clear()
   p <- test_paper(c("This trial was registered at ClinicalTrials.gov (NCT03052504).",
@@ -141,7 +151,8 @@ test_that("prereg_check reads the study's ClinicalTrials.gov registration", {
   expect_match(report, "registration on ClinicalTrials.gov was read", fixed = TRUE)
   expect_match(report, "162 days after it started", fixed = TRUE)
   # the ISRCTN registration is named as not read; the mentioned trial is not read
-  expect_match(report, "1 registration in a registry that metacheck cannot read yet", fixed = TRUE)
+  expect_match(report, "The following registration could not be read, for the reason given", fixed = TRUE)
+  expect_match(report, "ISRCTN could not be reached", fixed = TRUE)
   expect_false(grepl("Congenital Adrenal", report))
 }, mock = "mock")
 

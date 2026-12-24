@@ -43,6 +43,31 @@ test_that("the ISRCTN rows of the fields table", {
   expect_equal(f$type[f$field == "sample_size"], "integer")
 })
 
+test_that("the sample size as written is kept beside the number (#889)", {
+  trial <- xml2::read_xml(paste0(
+    "<fullTrial><trial><isrctn>12345678</isrctn><participants>",
+    "<targetEnrolment>500 per arm, 1500 in total</targetEnrolment></participants></trial></fullTrial>"))
+  row <- metacheck:::.isrctn_record_row(trial, metacheck:::.isrctn_fields())
+  expect_equal(row$sample_size, 500L)
+  expect_equal(row$sample_size_text, "500 per arm, 1500 in total")
+  # a changed sample size is one changed item, though it fills two fields
+  changed <- xml2::read_xml(paste0(
+    "<fullTrial><trial><isrctn>12345678</isrctn><participants><targetEnrolment>",
+    "Current target number of participants as of 01/02/2024: 160 (80 per arm)\n_____\n",
+    "Previous target number of participants: 200</targetEnrolment></participants></trial></fullTrial>"))
+  changed <- metacheck:::.isrctn_record_row(changed, metacheck:::.isrctn_fields())
+  expect_equal(changed$sample_size_text, "160 (80 per arm)")
+  expect_equal(changed$changed_since_registration, "sample_size")
+  row$paper_id <- "a"
+  row$url <- "https://www.isrctn.com/ISRCTN12345678"
+  report <- paste(unlist(metacheck:::.prereg_isrctn_report(row)), collapse = "\n")
+  expect_match(report, "500 per arm, 1500 in total", fixed = TRUE)
+  # a record stored before the text was kept shows the number
+  row$sample_size_text <- NULL
+  report <- paste(unlist(metacheck:::.prereg_isrctn_report(row)), collapse = "\n")
+  expect_match(report, "\\b500\\b")
+})
+
 test_that("isrctn_info reads several trials in one request", {
   metacheck:::.prereg_session_clear()
   n <- 0

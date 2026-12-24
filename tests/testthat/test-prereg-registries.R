@@ -53,6 +53,16 @@ test_that("numbers in the text and in links, in their usual form", {
   expect_equal(r$field[r$id == "CRD42020123456"], "systematic review")
 })
 
+test_that("a ReBEC number written in capitals is found (#662)", {
+  r <- registration_ids(test_paper("Registered in the Brazilian Clinical Trials Registry (ReBEC RBR-2GH23P)."))
+  expect_equal(r$id, "RBR-2gh23p")
+  expect_equal(r$url, "https://ensaiosclinicos.gov.br/rg/RBR-2gh23p")
+  expect_equal(metacheck:::.ictrp_key("RBR-2GH23P"), "RBR-2gh23p")
+  # six digits before the first letter: the whole number, not the digits only
+  expect_equal(registration_ids(test_paper("Registered in ReBEC (RBR-553495P)."))$id, "RBR-553495p")
+  expect_equal(nrow(registration_ids(test_paper("The RBR-PROTEIN was expressed."))), 0)
+})
+
 test_that("a number of a general form counts only with its registry named", {
   ids <- function(s) registration_ids(test_paper(s))$id
   expect_equal(ids("Patients were seen from 2004-001234-12 onwards, see NL7254 and 20150708AA."), character(0))

@@ -65,6 +65,20 @@ test_that("euctr_info reads several trials in one request", {
   expect_true(all(is.na(r$registered_prospectively)))
 }, mock = "mock")
 
+test_that("a trial on a page that does not come is not called not found", {
+  metacheck:::.prereg_session_clear()
+  # a first page of 20 protocols, all of one trial; the second page fails
+  protocol <- "Summary\nEudraCT Number: 2015-001314-10\nA.1 Member State Concerned: Portugal - INFARMED"
+  local_mocked_bindings(
+    .prereg_get = function(url, name, ...) {
+      if (grepl("&page=2", url, fixed = TRUE)) return(paste(name, "answered with status 503"))
+      httr2::response(body = charToRaw(paste(rep(protocol, 20), collapse = "\n")))
+    }, .package = "metacheck")
+  r <- euctr_info(c("2015-001314-10", "2012-002776-14"))
+  expect_equal(r$error, c(NA, "the EU Clinical Trials Register answered with status 503"))
+  expect_equal(r$protocols[1], 20L)
+})
+
 test_that("prereg_check reads the trial's EudraCT registration", {
   metacheck:::.prereg_session_clear()
   p <- test_paper("The trial was registered in the EU Clinical Trials Register (EudraCT 2015-001314-10).")

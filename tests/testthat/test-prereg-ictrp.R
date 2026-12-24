@@ -98,6 +98,8 @@ test_that("ictrp_info reads trials from the snapshot", {
   expect_equal(r$primary_outcomes[3], "Muscle strain:\no Before PFMT\no After PFMT")
   expect_equal(as.character(r$date_processed[1]), "2026-12-17 05:01:48")
   expect_true(all(c("secondary_ids", "ethics_approval", "date_last_update") %in% names(r)))
+  # a date, as in the other registries
+  expect_equal(r$date_last_update[1:4], c("2026-06-01", "2026-06-29", "2025-09-08", NA))
 
   # a table of registration_ids(): the rows of registries read through ICTRP
   tbl <- data.frame(paper_id = c("a", "a", "b"), id = c("ACTRN12624000206527", "NCT01234567", "NTR4321"),
@@ -111,6 +113,17 @@ test_that("ictrp_info reads trials from the snapshot", {
   r$paper_id <- c("a", "b")
   report <- metacheck:::.prereg_ictrp_report(r, list = TRUE)
   expect_match(report[1], "registrations were read from the WHO International Clinical Trials Registry Platform (ICTRP) (data processed by WHO ICTRP on 2026-12-17)", fixed = TRUE)
+  # the sample size as written: 50 per arm, not 50 (#889)
+  r <- ictrp_info("ChiCTR2400081437")
+  expect_equal(r$sample_size, 50L)
+  expect_match(paste(unlist(metacheck:::.prereg_ictrp_report(r)), collapse = "\n"), "Control:50;Probiotics:50;", fixed = TRUE)
+  # long outcomes are shown from their start, also when the sample size, now
+  # text, is named further on: a long cell is cut around the text of another
+  # cell of its row
+  r$sample_size_text <- "200"
+  r$primary_outcomes <- paste0("Data extraction. ", strrep("Interviews with reviewers. ", 20), "The 200 participants.")
+  report <- paste(unlist(metacheck:::.prereg_ictrp_report(r)), collapse = "\n")
+  expect_match(report, "Data extraction. Interviews", fixed = TRUE)
 })
 
 test_that("prereg_check reads the study's ICTRP registration from the snapshot", {
@@ -202,6 +215,45 @@ test_that("ictrp_info reads trials from the online snapshots", {
   withr::local_options(metacheck.snapshot.dir = NULL, metacheck.snapshot.url = FALSE)
   metacheck:::.prereg_session_clear()
   expect_equal(ictrp_info("PACTR202510891836729")$error, "no WHO ICTRP snapshot (see ?ictrp_info)")
+})
+
+test_that("a trial whose online file cannot be read is not called not found", {
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+  withr::local_options(metacheck.snapshot.dir = NULL)
+  file <- \(r, f) list(prefix_length = 9, files = list(list(path = f)))
+  local_mocked_bindings(
+    .prereg_snapshot_manifest = function() list(registries = list(
+      pactr = file("pactr", "registries/pactr/PACTR2025.parquet"),
+      umin = file("umin", "registries/umin/UMIN00001.parquet"))),
+    # PACTR's file does not come; UMIN's comes
+    .prereg_snapshot_part = function(rel, key = identity, file_columns = NULL) {
+      if (grepl("umin", rel)) data.frame(id = "UMIN000012345", key = "UMIN000012345", title = "A trial",
+                                         date_last_update = "7 September 2026")
+    },
+    # an old Dutch number stands in PACTR's file
+    .prereg_snapshot_crosswalk = function(registry) if (registry == "ntr")
+      data.frame(key = "NTR4321", registry = "pactr", id = "PACTR202510891836729"),
+    .package = "metacheck")
+  r <- ictrp_info(c("PACTR202510891836729", "UMIN000012345", "UMIN000019999", "PACTR202699999999999", "NTR4321"))
+  expect_equal(r$error, c("the WHO ICTRP snapshot could not be read", NA, "not found on WHO ICTRP", "not found on WHO ICTRP",
+                          "the WHO ICTRP snapshot could not be read"))
+  expect_equal(r$date_last_update[2], "2026-09-07")
+})
+
+test_that("a trial is not called not found when the crosswalk cannot be read", {
+  metacheck:::.prereg_session_clear()
+  withr::defer(metacheck:::.prereg_session_clear())
+  withr::local_options(metacheck.snapshot.dir = NULL)
+  # the manifest names a crosswalk of NTR numbers, which does not come, and
+  # none of UMIN numbers
+  local_mocked_bindings(
+    .prereg_snapshot_manifest = function() list(registries = list(), crosswalk = list(
+      list(path = "registries/crosswalk/ntr.parquet"))),
+    .prereg_snapshot_part = function(...) NULL,
+    .package = "metacheck")
+  r <- ictrp_info(c("NTR1000", "UMIN000019999"))
+  expect_equal(r$error, c("the WHO ICTRP snapshot could not be read", "not found on WHO ICTRP"))
 })
 
 test_that("ictrp_info reads trials from a snapshot in Parquet", {

@@ -64,6 +64,7 @@ test_that("chained after prereg_check", {
   # the recorded AsPredicted web page, not the API
   withr::local_options(metacheck.researchbox.token = "")
   testthat::local_mocked_bindings(
+    online = function(...) TRUE,
     regcheck_compare = function(...) mock_regcheck_table,
     .package = "metacheck"
   )
@@ -160,6 +161,7 @@ test_that("all comparisons failing returns an error light", {
 test_that("partial failure: successful comparisons are still returned", {
   calls <- 0
   testthat::local_mocked_bindings(
+    online = function(...) TRUE,
     regcheck_compare = function(...) {
       calls <<- calls + 1
       if (calls == 1) mock_regcheck_table else stop("second prereg failed")
@@ -179,6 +181,28 @@ test_that("partial failure: successful comparisons are still returned", {
   expect_equal(mo$traffic_light, "info")
   expect_equal(nrow(mo$table), 3)
   expect_equal(length(unique(mo$table$prereg_id)), 1)
+}, "mock")
+
+test_that("a preregistration on AsPredicted that could not be read is named, not called absent (#662)", {
+  withr::local_options(metacheck.researchbox.token = "")
+  testthat::local_mocked_bindings(
+    online = function(...) FALSE,
+    regcheck_compare = function(...) mock_regcheck_table,
+    .package = "metacheck"
+  )
+  p1 <- test_paper("Preregistered at https://aspredicted.org/by8i8v.pdf.")
+  p2 <- test_paper("There are no links here.")
+  mo <- module_run(paperlist(p1, p2), "reg_check")
+  expect_equal(mo$traffic_light, "fail")
+  expect_match(mo$summary_text, "We found 1 AsPredicted link that could not be read", fixed = TRUE)
+  expect_equal(mo$summary_table$regcheck_deviations, c(NA, 0))
+
+  # the demo paper also has a registration on the OSF, which is compared
+  mo <- demopaper() |>
+    module_run("prereg_check") |>
+    module_run("reg_check")
+  expect_equal(unique(mo$table$prereg_id), "48ncu")
+  expect_match(mo$summary_text, "1 AsPredicted link could not be read and was not compared.", fixed = TRUE)
 }, "mock")
 
 test_that("a missing judgement is left out of the counts, and shared preregistrations get a section per paper (U120)", {

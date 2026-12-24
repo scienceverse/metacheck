@@ -94,17 +94,22 @@
   for (r in unique(stats::na.omit(registry))) {
     k <- keys[registry %in% r]
     got <- .prereg_snapshot_online(r, k, identity, columns)
+    unread <- attr(got, "unread")
     # the others by the crosswalk: the record that gives them as secondary id
     rest <- setdiff(k, names(got))
     cw <- if (length(rest)) .prereg_snapshot_crosswalk(r) else NULL
-    if (!is.null(cw)) {
+    if (isFALSE(cw)) unread <- c(unread, rest)
+    if (is.data.frame(cw)) {
       cw <- cw[cw$key %in% rest & cw$registry %in% reg$registry, , drop = FALSE]
       cw <- cw[!duplicated(cw$key), , drop = FALSE]
       for (j in seq_len(nrow(cw))) {
         rec <- .prereg_snapshot_online(cw$registry[j], cw$id[j], identity, columns)
-        if (length(rec)) got[[cw$key[j]]] <- rec[[1]]
+        if (length(rec)) got[[cw$key[j]]] <- rec[[1]] else if (length(attr(rec, "unread")))
+          unread <- c(unread, cw$key[j])
       }
     }
+    # not "not found": a file that may hold the trial could not be read
+    for (kk in setdiff(unread, names(got))) out[[kk]] <- "the WHO ICTRP snapshot could not be read"
     for (kk in names(got)) {
       row <- got[[kk]]
       # the types of ictrp_info()'s own rows (the snapshot stores the sample
@@ -272,6 +277,8 @@ ictrp_info <- function(id, id_col = "id", cache = FALSE) {
   # the record on the registry's own site, when ICTRP gives it
   own <- !is.na(info$registry_url)
   info$url[own] <- info$registry_url[own]
+  # "7 September 2026" in ICTRP's items, also in the online snapshots
+  info$date_last_update <- .ictrp_date(info$date_last_update)
   info
 }
 
@@ -285,13 +292,14 @@ ictrp_info <- function(id, id_col = "id", cache = FALSE) {
                                sprintf("%d days after it started", ic$days_registered_after_start))))
   outcomes <- ifelse(is.na(ic$primary_outcomes), NA_character_,
                      gsub("\n", "; ", ic$primary_outcomes, fixed = TRUE))
+  outcomes <- ifelse(nchar(outcomes) > 300, paste0(substr(outcomes, 1, 297), "..."), outcomes)
   shown <- data.frame(
     registration = link(ic$url, ic$id),
     registry = ic$source_register,
     registered = ic$date_registered,
     study_start = ic$date_start,
     registered_when = when,
-    sample_size = ic$sample_size,
+    sample_size = .prereg_sample_shown(ic),
     primary_outcomes = outcomes
   )
   if (list) shown <- cbind(paper_id = ic$paper_id, shown)

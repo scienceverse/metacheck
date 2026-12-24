@@ -35,7 +35,8 @@ for again.
 The fields are read from the current version: \code{title}, \code{description}
 (the abstract), \code{interventions}, \code{primary_outcomes}, \code{secondary_outcomes},
 \code{study_design_overview} (the experimental design), \code{randomization},
-\code{sample_size} (the planned number of observations), \code{power_analysis} (the
+\code{sample_size} (the planned number of observations: the first number of the
+answer, which \code{sample_size_text} gives as written), \code{power_analysis} (the
 minimum detectable effect size), \code{statistical_tests} (the documents of a
 pre-analysis plan, when it is public; \code{analysis_plan} says whether there
 is one, and whether it is public or given on request), \code{contact} (the principal investigator) and

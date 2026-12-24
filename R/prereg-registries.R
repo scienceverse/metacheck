@@ -133,8 +133,8 @@
 #' @returns a table with one row per registration number per paper: the
 #'   paper_id, the number in its usual form (`id`), the `registry` (a short
 #'   key) and its name (`registry_name`), the address of the record (`url`, NA
-#'   when it cannot be made from the number), `read_via` (how the record
-#'   could be read; metacheck does not read these registries yet), the
+#'   when it cannot be made from the number), `read_via` (what metacheck
+#'   reads the record with, such as "ctgov" for [ctgov_info()], or "none"), the
 #'   `field`, the `role` ("registration" when a sentence it is in speaks of
 #'   registration or holds little besides the number, so that it is the
 #'   paper's own registration; "mentioned" for a trial the paper only names,

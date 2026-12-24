@@ -1,5 +1,6 @@
 test_that("multiple prereg", {
   # the recorded AsPredicted web page, not the API
+  local_mocked_bindings(online = \(...) TRUE)
   withr::local_options(metacheck.researchbox.token = "")
   paper <- demopaper()
   mo <- module_run(paper, "prereg_check")
@@ -145,6 +146,7 @@ test_that("AsPredicted-on-OSF extraction maps to canonical fields", {
 
 test_that("multiple papers", {
   # the recorded AsPredicted web page, not the API
+  local_mocked_bindings(online = \(...) TRUE)
   withr::local_options(metacheck.researchbox.token = "")
   guid1 <- "48ncu"
   text1 <- paste0("https://osf.io/", guid1)
@@ -509,6 +511,11 @@ test_that("an AsPredicted link that could not be read is named with its reason, 
                "^We found 1 OSF or AsPredicted link, but no accessible registrations")
   expect_equal(mo$summary_table$preregistration, 0)
   expect_true(any(grepl("zzz99.pdf (Not Found)", mo$report, fixed = TRUE)))
+  # told apart from a paper without a link: with a section in the full report,
+  # and kept in the brief report (#662)
+  expect_equal(mo$summary_table$aspredicted_not_read, 1)
+  expect_equal(mo$traffic_light, "info")
+  expect_true(mo$brief)
 })
 
 test_that("without a ResearchBox key, the report says AsPredicted's web pages were read", {
@@ -569,7 +576,10 @@ test_that("registration numbers of other registries are named, not counted", {
   expect_match(mo$summary_text, "2 registrations in other registries (ClinicalTrials.gov, PROSPERO)", fixed = TRUE)
   report <- paste(unlist(mo$report), collapse = "\n")
   expect_match(report, "https://clinicaltrials.gov/study/NCT01234567", fixed = TRUE)
-  expect_match(report, "cannot read yet", fixed = TRUE)
+  # metacheck reads both registries, and neither has the number
+  expect_match(report, "not found on ClinicalTrials.gov", fixed = TRUE)
+  expect_match(report, "not found on PROSPERO", fixed = TRUE)
+  expect_no_match(report, "cannot read yet", fixed = TRUE)
 
   # none: as before
   mo <- module_run(test_paper("We ran a study."), "prereg_check")
@@ -598,6 +608,98 @@ test_that("registration numbers of other registries are named, not counted", {
   mo <- module_run(ps, "prereg_check")
   expect_equal(mo$summary_table$registrations_other, c(0, 2))
   expect_equal(mo$summary_table$registration_ids, c("", "DRKS00012345; NCT01234567"))
+})
+
+test_that("a registry that does not answer is named with the reason, apart from one metacheck cannot read (#662)", {
+  metacheck:::.prereg_session_clear()
+  withr::local_options(metacheck.prereg.wait = 0)
+  # one of the two DRKS trials is read, DRKS does not answer for the other
+  drks <- metacheck:::.drks_record_row(NULL, metacheck:::.prereg_registry_fields("drks"))
+  drks$date_registered <- "2020-11-03"
+  drks$date_start <- "2021-03-01"
+  drks$registered_prospectively <- TRUE
+  local_mocked_bindings(
+    .drks_fetch = function(id) if (id == "DRKS00012345") list() else "DRKS answered with status 503",
+    .drks_record_row = function(doc, fields) drks,
+    .isrctn_fetch = function(keys) "ISRCTN could not be reached: timeout",
+    .package = "metacheck")
+  p <- test_paper(c("The trials were registered at DRKS (DRKS00012345 and DRKS00054321).",
+                    "The follow-up was registered as ISRCTN12345678.",
+                    "The register study was registered as EUPAS12345."))
+  mo <- module_run(p, "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, 4)
+  expect_equal(mo$registration_info$id, "DRKS00012345")
+  expect_match(mo$summary_text, "2 registrations could not be read.", fixed = TRUE)
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "The study's registration on DRKS was read", fixed = TRUE)
+  expect_match(report, "The following registrations could not be read, for the reason given", fixed = TRUE)
+  expect_match(report, "DRKS answered with status 503", fixed = TRUE)
+  expect_match(report, "ISRCTN could not be reached: timeout", fixed = TRUE)
+  # only the EU PAS Register has no reader
+  expect_match(report, "The article names 1 registration in a registry that metacheck cannot read yet", fixed = TRUE)
+  # and with each number
+  expect_equal(mo$registrations$id, c("DRKS00012345", "DRKS00054321", "ISRCTN12345678", "EUPAS12345"))
+  expect_equal(mo$registrations$error, c(NA, "DRKS answered with status 503", "ISRCTN could not be reached: timeout", NA))
+
+  # none could be read, in a list of papers
+  metacheck:::.prereg_session_clear()
+  mo <- module_run(paperlist(test_paper("We ran a study."), test_paper("Registered as ISRCTN12345678.")), "prereg_check")
+  expect_null(mo$registration_info)
+  expect_match(mo$summary_text, "1 registration could not be read.", fixed = TRUE)
+  expect_match(paste(unlist(mo$report), collapse = "\n"), "ISRCTN could not be reached: timeout", fixed = TRUE)
+})
+
+test_that("a paper's other registrations are read when AsPredicted is offline (#662)", {
+  metacheck:::.prereg_session_clear()
+  withr::local_options(metacheck.researchbox.token = "")
+  reg <- list(id = "reg01", type = "registrations",
+              attributes = list(title = "Registration reg01", registration_supplement = "OSF Preregistration"))
+  local_mocked_bindings(
+    online = function(...) FALSE,
+    .osf_lookup = function(guid) list(type = "registrations", info = reg, registrations = list()),
+    .ctgov_fetch = function(ids) "ClinicalTrials.gov could not be reached: timeout",
+    .package = "metacheck")
+  p <- test_paper(c("Study 1 was preregistered (https://aspredicted.org/by8i8v.pdf).",
+                    "Study 2 was preregistered (https://osf.io/reg01).",
+                    "Study 3 was registered at ClinicalTrials.gov (NCT01234567)."))
+  mo <- module_run(p, "prereg_check")
+  expect_equal(mo$summary_table$preregistration, 1)
+  expect_equal(mo$table$id, "reg01")
+  expect_equal(mo$summary_table$registrations_other, 1)
+  expect_match(mo$summary_text, "1 AsPredicted link could not be read.", fixed = TRUE)
+  report <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(report, "https://aspredicted.org/by8i8v.pdf (AsPredicted.org seems to be offline)", fixed = TRUE)
+  expect_no_match(report, "were read from AsPredicted's web pages", fixed = TRUE)
+
+  # not kept in the brief report, which would list the whole registration
+  # that was read as things to improve
+  expect_null(mo$brief)
+
+  # only the AsPredicted link, in a list with a paper without a link: the
+  # summary table tells the two apart
+  p1 <- test_paper("Preregistered at https://aspredicted.org/by8i8v.pdf.")
+  p2 <- test_paper("We ran a study.")
+  mo <- module_run(paperlist(p1, p2), "prereg_check")
+  expect_equal(mo$summary_table$preregistration, c(0, 0))
+  expect_equal(mo$summary_table$aspredicted_not_read, c(1, 0))
+  expect_equal(mo$aspredicted_not_read, data.frame(
+    paper_id = mo$summary_table$paper_id[1], link = "https://aspredicted.org/by8i8v.pdf",
+    error = "AsPredicted.org seems to be offline"))
+  expect_match(mo$summary_text, "We found 1 OSF or AsPredicted link, but no accessible registrations", fixed = TRUE)
+
+  # the reports of that paper: the full one names the link with the reason,
+  # the brief one lists the check
+  withr::local_options(metacheck.report_type = "full")
+  qmd <- report_qmd(report_module_run(p1, "prereg_check"), p1)
+  expect_match(qmd, "https://aspredicted.org/by8i8v.pdf (AsPredicted.org seems to be offline)", fixed = TRUE)
+  withr::local_options(metacheck.report_type = "brief")
+  qmd <- report_qmd(report_module_run(p1, "prereg_check"), p1)
+  expect_match(qmd, "1 AsPredicted link could not be read.", fixed = TRUE)
+  expect_no_match(qmd, "Nothing flagged", fixed = TRUE)
+
+  # any other error still stops the check
+  local_mocked_bindings(aspredicted_info = function(...) stop("subscript out of bounds"), .package = "metacheck")
+  expect_error(module_run(p1, "prereg_check"), "subscript out of bounds")
 })
 
 test_that("a trial the article only mentions is shown apart and not counted", {

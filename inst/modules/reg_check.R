@@ -60,13 +60,28 @@ reg_check <- function(paper,
   # get prereg info ----
   # from a chained prereg_check run, or by running prereg_check now
   prereg_info <- get_prev_outputs("prereg_check", "table")
+  not_read <- get_prev_outputs("prereg_check", "aspredicted_not_read")
   if (is.null(prereg_info)) {
     prereg_out <- module_run(paper, "prereg_check", llm = llm)
     prereg_info <- prereg_out$table
+    not_read <- prereg_out$aspredicted_not_read
   }
+  # AsPredicted links that could not be read (offline, or after its captcha):
+  # told apart from no preregistration
+  n_not_read <- NROW(not_read)
 
   ## no preregistrations ----
   if (is.null(prereg_info) || nrow(prereg_info) == 0) {
+    # as when all comparisons failed (below): unknown (NA), not zero
+    if (n_not_read > 0) return(list(
+      traffic_light = "fail",
+      summary_text = sprintf(
+        "We found %d AsPredicted link%s that could not be read, so no preregistration was compared with the paper.",
+        n_not_read, plural(n_not_read)),
+      summary_table = .per_paper_table(paper,
+                regcheck_deviations = ifelse(paper_id(paper) %in% not_read$paper_id, NA_real_, 0)
+      )
+    ))
     resp <- list(
       traffic_light = "na",
       summary_text = "No preregistrations were found to compare with the paper.",
@@ -172,6 +187,9 @@ reg_check <- function(paper,
     n_dev, plural(n_dev),
     n_unclear, plural(n_unclear)
   )
+  if (n_not_read > 0) summary_text <- paste(summary_text, sprintf(
+    "%d AsPredicted link%s could not be read and %s not compared.",
+    n_not_read, plural(n_not_read), plural(n_not_read, "was", "were")))
 
   # report ----
   report_intro <- paste(

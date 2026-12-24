@@ -142,7 +142,7 @@ pcte_info <- function(id, id_col = "id", cache = FALSE) {
     registered = pc$date_registered,
     study_start = pc$date_start_registered,
     registered_when = when,
-    sample_size = pc$sample_size,
+    sample_size = .prereg_sample_shown(pc),
     changed_since = ifelse(is.na(pc$changed_since_registration), "nothing",
                            gsub("_", " ", pc$changed_since_registration)),
     primary_outcomes_registered = outcomes

@@ -52,7 +52,8 @@
 #' The fields are read from the current version: `title`, `description`
 #' (the abstract), `interventions`, `primary_outcomes`, `secondary_outcomes`,
 #' `study_design_overview` (the experimental design), `randomization`,
-#' `sample_size` (the planned number of observations), `power_analysis` (the
+#' `sample_size` (the planned number of observations: the first number of the
+#' answer, which `sample_size_text` gives as written), `power_analysis` (the
 #' minimum detectable effect size), `statistical_tests` (the documents of a
 #' pre-analysis plan, when it is public; `analysis_plan` says whether there
 #' is one, and whether it is public or given on request), `contact` (the principal investigator) and
@@ -113,7 +114,7 @@ aea_info <- function(id, id_col = "id", cache = FALSE) {
     registered = ae$date_registered,
     study_start = ae$date_start,
     registered_when = when,
-    sample_size = ae$sample_size,
+    sample_size = .prereg_sample_shown(ae),
     primary_outcomes = outcomes,
     analysis_plan = ae$analysis_plan
   )

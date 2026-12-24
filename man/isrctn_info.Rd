@@ -34,7 +34,8 @@ The items of the registration and the fields they are read into are in
 \code{system.file("extdata", "prereg_registry_fields.tsv", package = "metacheck")}: \code{title}, \code{research_questions} (the study hypothesis),
 \code{study_type}, \code{study_design_overview}, \code{interventions},
 \code{primary_outcomes}, \code{secondary_outcomes}, \code{eligibility_inclusion},
-\code{sample_size} (the target number of participants), \code{ethics_approval},
+\code{sample_size} (the target number of participants: the first number of the
+answer, which \code{sample_size_text} gives as written), \code{ethics_approval},
 \code{data_sharing}, \code{documents} (attached files, such as the protocol),
 \code{contact} (the name, role and e-mail address of each contact ISRCTN makes
 public) and others, with the current text.

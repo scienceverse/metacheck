@@ -70,7 +70,7 @@
       .http_req_retry() |>
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_perform(),
-    error = \(e) conditionMessage(e))
+    error = .prereg_request_error)
   if (is.character(resp))
     return(paste("ClinicalTrials.gov could not be reached:", resp))
   if (httr2::resp_status(resp) != 200)

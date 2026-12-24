@@ -50,9 +50,11 @@
 }
 
 # The trials with these numbers: a list of the protocols of each, named by
-# number, or an error message. A search gives 20 protocols a page.
+# number (or an error message for a trial), or an error message for all. A
+# search gives 20 protocols a page.
 .euctr_fetch <- function(keys) {
   protocols <- list()
+  failed <- NULL
   for (page in 1:20) {
     url <- paste0("https://www.clinicaltrialsregister.eu/ctr-search/rest/download/full?query=",
                   utils::URLencode(paste(keys, collapse = " OR "), reserved = TRUE),
@@ -60,6 +62,7 @@
     resp <- .prereg_get(url, "the EU Clinical Trials Register", accept = "text/plain")
     if (is.character(resp)) {
       if (page == 1) return(resp)
+      failed <- resp
       break
     }
     got <- .euctr_parse(httr2::resp_body_string(resp, encoding = "UTF-8"))
@@ -68,7 +71,10 @@
   }
   num <- vapply(protocols, \(p) p[["EudraCT Number"]] %||% NA_character_, character(1))
   out <- split(protocols, num)
-  out[names(out) %in% keys]
+  out <- out[names(out) %in% keys]
+  # a trial not on the pages before one that did not come is not "not found"
+  if (!is.null(failed)) out[setdiff(keys, names(out))] <- failed
+  out
 }
 
 # One row of fields from the protocols of one trial (or NULL for the empty
@@ -160,7 +166,7 @@ euctr_info <- function(id, id_col = "id", cache = FALSE) {
     fetch = \(keys, given) {
       trials <- .euctr_fetch(keys)
       if (is.character(trials)) return(trials)
-      lapply(trials, .euctr_record_row, fields = fields)
+      lapply(trials, \(t) if (is.character(t)) t else .euctr_record_row(t, fields))
     },
     empty = .euctr_record_row(list(), fields),
     url = \(id) paste0("https://www.clinicaltrialsregister.eu/ctr-search/search?query=eudract_number:", id),
