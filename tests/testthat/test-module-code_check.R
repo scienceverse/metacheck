@@ -536,6 +536,17 @@ test_that("code_check does not download files of installed software one by one (
     expect_true(all(c("analysis.py", "model.out", "task.zip/task/run.py") %in% asked))
     expect_false(any(grepl("node_modules|site-packages", asked)))
   }
+
+  # nor a zip or code in such a folder
+  tbl$file_path[7:8] <- c("node_modules/less/task.zip", "study1/jspm_packages/less/build.py")
+  tbl$file_name <- basename(tbl$file_path)
+  tbl$file_url <- paste0("https://raw.githubusercontent.com/a/b/HEAD/", tbl$file_path)
+  fake$table <- tbl
+  asked <- character(0)
+  mo <- suppressWarnings(module_run(fake, "code_check"))
+  expect_true("task.zip/task/run.py" %in% asked)
+  expect_false(any(grepl("node_modules|site-packages|jspm_packages", asked)))
+  expect_equal(mo$table$file_path, "analysis.py")
 })
 
 test_that("code_check keeps where a GitHub package in renv.lock came from", {

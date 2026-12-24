@@ -46,8 +46,11 @@
   doctype <- if (length(doctype)) doctype else NA_character_
   # the first tag that is no declaration, processing instruction or DOCTYPE.
   # These, and comments of several lines, are passed over as a whole, as they
-  # can hold tags of their own
-  no_element <- "<!--.*?-->|<!DOCTYPE[^>\\[]*\\[.*?\\]\\s*>|<[?!][^>]*>"
+  # can hold tags of their own. The declarations of a DOCTYPE start at a "["
+  # outside quotes: the address of its DTD can hold one too ("jats[1].dtd")
+  no_element <- paste0("<!--.*?-->|",
+                       "<!DOCTYPE(?:[^>\\[\"']|\"[^\"]*\"|'[^']*')*\\[.*?\\]\\s*>|",
+                       "<[?!][^>]*>")
   first <- regmatches(txt, regexpr(paste0("(?s)(?:", no_element, ")(*SKIP)(*FAIL)|<[^>]+>"), txt, perl = TRUE))
   root <- if (length(first)) sub("^<([^[:space:]>/]+).*$", "\\1", first) else NA_character_
   local <- sub("^.*:", "", root %NA% "")

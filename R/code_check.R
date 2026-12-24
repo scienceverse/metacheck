@@ -475,7 +475,8 @@ code_lang <- function(file_name) {
   p <- files$file_path %||% rep(NA_character_, nrow(files))
   .is_others_code_path(ifelse(is.na(p) | !nzchar(p), files$file_name %||% NA_character_, p),
                        is_code = !is.na(files$language %||% rep(NA_character_, nrow(files))),
-                       group = files$repo_url %||% files$paper_id)
+                       group = files$repo_url %||% files$paper_id) |
+    .in_installed_software_rows(files)
 }
 
 # Whether each file (a row of a code_check/repo_check table) is in a folder
@@ -824,7 +825,9 @@ code_lang <- function(file_name) {
   # (`similar_to`, #864) holds no code: the sample is only trusted when its
   # zips held no code file and no zip (.zip_sample_similar()).
   similar <- !is.na(all_files$similar_to %||% rep(NA_character_, nrow(all_files)))
-  is_zip <- grepl("\\.zip$", all_files$file_name, ignore.case = TRUE) & has_url & !similar
+  # nor one in a folder whose code is left out below
+  is_zip <- grepl("\\.zip$", all_files$file_name, ignore.case = TRUE) & has_url & !similar &
+    !.in_renv_folder(all_files) & !.in_installed_software_rows(all_files)
   if (!any(is_zip)) return(all_files)
 
   req <- list()

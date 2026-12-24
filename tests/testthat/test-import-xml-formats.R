@@ -67,6 +67,20 @@ test_that(".xml_format: a tag inside a comment, an instruction or a DOCTYPE is n
   expect_equal(nrow(read(f)$text), 3)
 })
 
+test_that(".xml_format: a '[' in the address of the DTD does not start the declarations of the DOCTYPE", {
+  # everything up to the "]>" in the text was passed over, the first element too
+  jats <- paste0("<article><front><article-meta><title-group><article-title>T</article-title></title-group>",
+                 "</article-meta></front><body><sec><title>Results</title><p>", body_text, " It held <![CDATA[a < b]]>.</p></sec></body></article>")
+  doctypes <- c('<!DOCTYPE article SYSTEM "http://[::1]/jats.dtd">',
+                "<!DOCTYPE article PUBLIC '-//NLM//DTD JATS//EN' 'jats[1].dtd'>",
+                '<!DOCTYPE article SYSTEM "jats[1].dtd" [\n<!ENTITY logo "<b>x</b>">\n]>')
+  for (doctype in doctypes) {
+    f <- write_xml_file(c('<?xml version="1.0"?>', doctype, jats))
+    expect_equal(.xml_format(f)[c("format", "root")], list(format = "jats", root = "article"))
+    expect_equal(read(f)$text$text[4], "It held a < b.")
+  }
+})
+
 test_that("read - files that are no article stop with what they are", {
   expect_error(.read_xml_fulltext(write_xml_file("<h1>404 Not Found</h1>")), "error page")
   expect_error(.read_xml_fulltext(write_xml_file(

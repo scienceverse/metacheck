@@ -542,6 +542,9 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 
 # The rows of a repository listing (data_check's `structure`) that are not on
 # disk but can be fetched: a file address, or an archive and the member in it.
+# Not the files of installed software, which are not fetched for a run
+# (.run_download_want(), #920): a script that reads "data/*.json" does not mean
+# the package.json of each package in node_modules.
 .repro_fetchable <- function(structure_df) {
   if (is.null(structure_df) || !nrow(structure_df)) return(logical(0))
   loc <- structure_df$file_location %||% rep(NA_character_, nrow(structure_df))
@@ -549,7 +552,8 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   arc <- structure_df$archive_url %||% rep(NA_character_, nrow(structure_df))
   mem <- structure_df$archive_member %||% rep(NA_character_, nrow(structure_df))
   (is.na(loc) | !nzchar(loc)) &
-    ((!is.na(url) & nzchar(url)) | (!is.na(arc) & nzchar(arc) & !is.na(mem)))
+    ((!is.na(url) & nzchar(url)) | (!is.na(arc) & nzchar(arc) & !is.na(mem))) &
+    !.in_installed_software_rows(structure_df)
 }
 
 # Before a run: the files the repository lists, but that were not downloaded,
@@ -574,7 +578,9 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 # Which of the file names `base` the code `code_text` names, by file name, or,
 # with `by_extension`, by extension in a pattern such as
 # `list.files(pattern = "\\.wav$")` or `glob("*.tif")`, or in a name the code
-# builds, such as `sprintf("face%02d.png", i)` or `f"face{i}.png"`. A name
+# builds, such as `sprintf("face%02d.png", i)` or `f"face{i}.png"`. An extension
+# without its dot ("png$") counts from three characters on: "s$" or "m$" is mostly
+# the end of a word (`sub("s$", "", words)`), not of a file's name. A name
 # counts only where the code does more than save a file by it (.repro_unsaved_code()):
 # `ggsave("Figures/Figure6.png")` makes the figure, and of 930 MB of images and
 # sound the code named in 164 preprints with code that was run, about 300 MB
@@ -604,8 +610,9 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # the extension is escaped: what follows the last dot of a name such as
   # "README (v1.2)" ("2)") made the pattern invalid
   ext_named <- exts[vapply(exts, function(e)
-    grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.|\\}\\.|%[-+0-9.]*[a-z]\\.)", .regex_escape(e), "\\b|['\"]",
-                 .regex_escape(e), "\\$['\"]"), txt, perl = TRUE), logical(1))]
+    grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.|\\}\\.|%[-+0-9.]*[a-z]\\.)", .regex_escape(e), "\\b",
+                 if (nchar(e) >= 3) paste0("|['\"]", .regex_escape(e), "\\$['\"]")),
+          txt, perl = TRUE), logical(1))]
   by_name | ext %in% ext_named
 }
 

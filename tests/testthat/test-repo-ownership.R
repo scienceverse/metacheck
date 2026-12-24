@@ -880,6 +880,21 @@ test_that("a creator given as an account name or with 'et al.' is a paper author
   # 10.1111/2041-210X.13103: Grill's detector, released by a co-author's account
   expect_false(.own_people_author("danstowell; Thomas Grill", c("Stowell", "Wood")))
   expect_true(.own_people_author("julj; danstowell", c("Stowell", "Wood")))
+  # an account with capitals is read as the name it spells (10.1111/1365-2435.14644,
+  # 10.1111/1365-2435.14350), not as any word that begins like one
+  for (a in c("KyleCoblentz", "JPGibert; DanWieczynski", "KHMacphie", "ManuelHidalgoIEO", "VanAert"))
+    expect_true(.own_people_author(!!a, c("Coblentz", "Gibert", "Macphie", "Hidalgo", "Van Aert")))
+  for (a in c("FieldTrip", "Martinez-de-la-Cruz", "FitzPatrick", "McDONALD", "O\u2019Martinez", "J.McDonald"))
+    expect_false(.own_people_author(!!a, c("Field", "Martin", "Patrick", "Donald")))
+  # one named after the author's lab, and one without capitals
+  for (a in c("PoldrackLab", "PoldrackLab-Stanford", "poldracklab", "russpoldrack", "poldrackr", "poldrack2"))
+    expect_true(.own_people_author(!!a, "Poldrack"))
+  for (a in c("fieldtrip", "martinezlab", "brownian-motion"))
+    expect_false(.own_people_author(!!a, c("Field", "Martin", "Brown")))
+  # where the OSF gives the family name, that name counts; for an account that
+  # names none, .osf_contributors() gives the account
+  expect_false(.own_people_author("j_browning", "Brown", families = "Browning"))
+  expect_true(.own_people_author("johngodlee", "Godlee", families = "johngodlee"))
   # the paper's own code, called others' as its sentence also cites R
   x <- own1(source = "text", repo_url = "https://doi.org/10.5281/zenodo.3516971", repo_type = "zenodo",
             context = "All analyses were performed using R (R Core Team, 2019) and can be reproduced from https://doi.org/10.5281/zenodo.3516971.",
@@ -909,9 +924,27 @@ test_that("the authors' code that a sentence says is available at the link is no
               paste0("The task code is not available. ", tool, "."),
               paste0("Analysis scripts are available on request, and models were ", sub("^Models were ", "", tool), "."),
               paste0("The analysis code is available at https://osf.io/abcde, and models were ", sub("^Models were ", "", tool), "."),
-              "The analysis code is available at https://osf.io/abcde and uses our package memfit (https://doi.org/10.5281/zenodo.12514970)."))
+              "The analysis code is available at https://osf.io/abcde and uses our package memfit (https://doi.org/10.5281/zenodo.12514970).",
+              paste0("The analysis code is available at osf.io/abcde, and models were ", sub("^Models were ", "", tool), "."),
+              "The analysis code is available at https://osf.io/abcde; we ran our R tool (https://doi.org/10.5281/zenodo.12514970).",
+              paste0("All analysis code is available in the Supplementary Material. ", tool, "."),
+              paste0("All analysis code is available in the Supplementary Material.12,13 ", tool, "."),
+              paste0("The analysis code is available at gitlab.gwdg.de/lab/study, and models were ", sub("^Models were ", "", tool), "."),
+              paste0("The analysis code is no longer available, but models were ", sub("^Models were ", "", tool), ".")))
     expect_equal(code(!!s, "Anna Smith"), "own_earlier_code")
   expect_equal(code(found, "Anna Smith", gh_stars = "400"), "own_earlier_code")
+  # a list of links without "https://"
+  expect_true(.own_code_at("Code is available at: (a) github.com/a/monitor, (b) github.com/b/server", "https://github.com/b/server"))
+  # 10.1111/2041-210X.13451: the link is only the beginning of the one that holds the code
+  s <- "Code for the figures can be found at https://github.com/thompsonsed/rcoalescence_examples"
+  expect_true(.own_code_at(s, "https://github.com/thompsonsed/rcoalescence_examples"))
+  expect_false(.own_code_at(s, "https://github.com/thompsonsed/rcoalescence"))
+  s <- "Code is available in the repository of A. Smith (https://github.com/asmith/memfit.jl)."
+  expect_true(.own_code_at(s, "https://github.com/asmith/memfit.jl"))
+  expect_false(.own_code_at(s, "https://github.com/asmith/memfit"))
+  # a row without a link
+  expect_false(.own_code_at("The code is available in the national archive.", NA_character_))
+  expect_false(.own_code_at("The code is available in the national archive.", ""))
 })
 
 test_that("'And' and 'The' among the family names match no README and no account (#720)", {
@@ -929,6 +962,10 @@ test_that("'And' and 'The' among the family names match no README and no account
   expect_equal(used(c("The", "Nguyen")), "others_code")
   expect_equal(used(c("The", "Nguyen"), "https://github.com/the-newspaper-lab/newspaper"), "others_code")
   expect_equal(used(c("The", "Lucas")), "own_earlier_code")
+  # nor a repository whose name holds "the" and the year
+  expect_equal(.repo_ownership(data.frame(source = "text", repo_url = "https://github.com/codelucas/weather-2023",
+    repo_type = "github", context = "Weather was read with https://github.com/codelucas/weather-2023.", gh_stars = "13000"),
+    replace(pf, "family", list(c("The", "Nguyen"))))$ownership, "others_code")
   # a person of that name is still found among the creators of a deposit
   expect_true(.own_people_author("The, H.C.", c("The", "Baker")))
 })
@@ -951,6 +988,12 @@ test_that("a record typed as an article is a deposit when it holds data or code 
   expect_equal(cited("Carry-over effects in a migratory songbird"), "own_earlier_data")
   expect_equal(cited("Carry-over effects in a migratory songbird", "Hahn, S.; Petr, P."), "others_data")
   expect_equal(cited(pf$title), "own_this")
+  # the same when no reference list was read and the link stands under its heading
+  expect_equal(own1(source = "text", repo_url = "https://doi.org/10.5281/zenodo.4088174", repo_type = "zenodo",
+    context = "Smith, A., & Petr, P. (2022). Carry-over effects. Zenodo. https://doi.org/10.5281/zenodo.4088174",
+    sections = "references:References", dep_title = "Carry-over effects in a migratory songbird",
+    dep_creators = "Smith, A.; Petr, P.", dep_type = "JournalArticle", dep_date = "2022-10-14", listed = TRUE,
+    n_files = 2, has_data = TRUE)$ownership, "own_earlier_data")
 })
 
 test_that("a tool or dataset whose reference names other people is not the paper's own (#737)", {
@@ -972,6 +1015,19 @@ test_that("a tool or dataset whose reference names other people is not the paper
   expect_true(.own_ref_others("Liu, J.; Chen, K.", c("Li", "Zhang")))
   expect_false(.own_ref_others("ViXeN Developers", "Ramachandran"))
   expect_false(.own_ref_others("Hackuarium GitHub, ", "Erismann"))
+  for (a in c("ViXeN Developers, Inc.", "Development, Stan; , Team", "U.S. Geological Survey",
+              "National Academies of Sciences, Engineering, and Medicine", "National Center for PTSD"))
+    expect_false(.own_ref_others(!!a, "Smith"))
+  # initials are no family name, and one without Latin letters is in no list
+  for (a in c("Cheepala SB, Yin W, Kleiner HE", "Cyders MA, Smith GT", "\u00c9. Wei, T. Simko", "Najjar R.",
+              "R. Wang and L. D. Negro", "S. La Bella, M. Attanasi, A. Di Ludovico", "Lo, W.-Y; Girshick, R"))
+    expect_true(.own_ref_others(!!a, c("He", "Ma", "\u674e")))
+  # an article by others is a publication, also when the paper "created" something with it
+  expect_equal(own1(source = "reference", repo_url = "https://doi.org/10.5281/zenodo.99900", repo_type = "zenodo",
+    ref_text = "Wei, T., & Simko, V. (2017). Visualizing correlations. Zenodo. https://doi.org/10.5281/zenodo.99900",
+    ref_authors = "Wei, T.; Simko, V.", ref_year = "2017", citing = "We created the correlation matrix following Wei & Simko (2017).",
+    dep_creators = "Wei, T.; Simko, V.", dep_type = "JournalArticle", dep_date = "2017-05-01", listed = TRUE, n_files = 1,
+    has_data = FALSE, has_code = FALSE)$ownership, "not_data")
   # 10.1111/1365-2656.13005: a word of the paper's title in the repository's name
   tool <- function(authors, owner) .repo_ownership(data.frame(source = "reference",
     repo_url = paste0("https://github.com/", owner, "/effectiveness_pckg"), repo_type = "github",
@@ -982,4 +1038,36 @@ test_that("a tool or dataset whose reference names other people is not the paper
   expect_equal(tool("Smith, A.", "asmith")$ownership, "own_this")
   # the reference names the account, the account a paper author
   expect_equal(tool("effectlab", "asmith")$ownership, "own_this")
+})
+
+test_that("a family name with an accent is found with and without it, on every computer (#737)", {
+  # iconv() gives "Lazarevi'c" on some computers, which was read as "lazarevi" and "c"
+  expect_equal(.own_fam_keys(c("Lazarevi\u0107", "Fern\u00e1ndez-L\u00f3pez", "M\u00fcller")), c("lazarevic", "fernandez", "lopez", "muller"))
+  # 10.5334/jopd.144
+  expect_true(.own_people_author("Scherhag, J G; Lazarevic, L B; Knezevic, G", c("Lazarevi\u0107", "Kne\u017eevi\u0107")))
+  # "Sch\"ulke" and "Sch\"oneweis" had "sch" in common
+  expect_false(.own_people_author("Cornelius, C; Sch\u00f6neweis, K", "Sch\u00fclke"))
+  expect_false(.own_ref_others("Jones A, Pe\u00f1a M", "Pe\u00f1a"))
+  expect_false(.own_ref_others("Jones A, Fernandez-Lopez M", "Fern\u00e1ndez-L\u00f3pez"))
+  expect_false(.own_ref_others("Jones A, Mueller M", "M\u00fcller"))
+  expect_false(.own_ref_others("Jones A, M\u00fcller M", "Mueller"))
+  expect_true(.own_ref_others("Jones A, Xue M", "Xu"))
+  expect_true(.own_org_match("EPF", "\u00c9cole Polytechnique F\u00e9d\u00e9rale de Lausanne"))
+  # 10.1111/1365-2656.12686: a name that the PDF broke at its accents
+  expect_true(.own_people_author("Sebasti An-Gonz Alez, E", "Sebasti\u00e1n\u2010Gonz\u00e1lez"))
+})
+
+test_that("a paper author who is not the first in a list as bibr gives it is found (#737)", {
+  norms <- function(by) own1(source = "reference", repo_url = "https://osf.io/abcde", repo_type = "osf",
+    ref_text = paste(by, "(2023). Word norms. OSF. https://osf.io/abcde"), ref_authors = by, ref_year = "2023",
+    osf_category = "project", citing = "Stimuli came from a set of norms (Wang et al., 2023).", listed = TRUE,
+    n_files = 4, has_data = TRUE)$ownership
+  expect_equal(norms("Wang, A., Smith, A., & G\u00fcnther, F."), "own_this")
+  expect_equal(norms("Wang, A., Brysbaert, M., & G\u00fcnther, F."), "others_data")
+  # 10.3758/s13428-026-03257-w
+  expect_true(.own_ref_author("Wang, A., Brysbaert, M., & G\u00fcnther, F.", "Brysbaert"))
+  expect_true(.own_ref_author("Wei T, Smith AB", "Smith"))
+  expect_true(.own_ref_author("R. Wang and A. Smith", "Smith"))
+  expect_false(.own_ref_author("Wang, A., Brysbaert, M., & G\u00fcnther, F.", "Smith"))
+  expect_true(is.na(.own_ref_author(NA_character_, "Smith")))
 })

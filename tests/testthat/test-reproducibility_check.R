@@ -3911,6 +3911,16 @@ test_that(".run_download_want leaves out media when the repository's archive is 
   # the media in the project's own storage do not come in that archive
   own <- transform(osf, file_url = paste0("https://osf.io/download/", file_name))
   expect_equal(.run_download_want(rbind(osf[1:4, ], own), 499), c(rep(TRUE, 4), all_but_media))
+  # each GitHub repository behind one OSF project by its own size and number of
+  # such files: the 5 of a large one were left out for the 101 of a small one
+  small <- transform(osf, storage_size = 1024^2)
+  large <- transform(osf[1:8, ], file_url = sub("/a/b/", "/a/large/", file_url, fixed = TRUE))
+  expect_equal(.run_download_want(rbind(small, large), 499), rep(TRUE, n + 8))
+  # the same repository behind two OSF projects is fetched for each of them, and
+  # one that two papers link is listed twice: 60 images each time, not 120
+  some <- osf[1:63, ]
+  expect_equal(.run_download_want(rbind(some, transform(some, repo_url = "https://osf.io/fghij")), 499), rep(TRUE, 126))
+  expect_equal(.run_download_want(rbind(some, some), 499), rep(TRUE, 126))
 
   # the budget counts what will be asked for
   withr::local_options(metacheck.download_for_run = TRUE)
@@ -3919,6 +3929,11 @@ test_that(".run_download_want leaves out media when the repository's archive is 
     .repo_budget(files$repo_url[1], files, max_file_size = 1000, max_download_size = limit)$pick
   expect_equal(sum(picked(499)[!all_but_media]), 0)
   expect_equal(sum(picked(500)[!all_but_media]), 101)
+  # also when the same files are listed with other sizes later
+  listed <- files
+  files$file_size[3] <- 898 * 1024^2
+  expect_equal(sum(picked(500)[!all_but_media]), 0)
+  files <- listed
 
   # code_check and data_check ask for no such file
   paper <- test_paper()
@@ -3974,6 +3989,21 @@ test_that(".repro_named_files finds the files the code names, by name or extensi
               "imread('stim/%s.png' % name)", "list.files('stim', pattern = 'png$')"))
     expect_equal(.repro_named_files(s, x), c(TRUE, FALSE, FALSE, FALSE, FALSE), info = x)
   expect_equal(.repro_named_files(s, "ggsave(sprintf('fig%d.png', i))"), rep(FALSE, 5))
+  # one or two letters are the end of a word, not of a file's name
+  short <- data.frame(file_name = c("notes.s", "helper.m", "plot.ps"), file_url = paste0("u", 1:3),
+                      file_location = NA_character_)
+  expect_equal(.repro_named_files(short, c("sub('s$', '', words)", "grepl(\"m$\", id)", "grepl('ps$', col)")),
+               rep(FALSE, 3))
+  expect_equal(.repro_named_files(short, "list.files(pattern = '\\\\.ps$')"), c(FALSE, FALSE, TRUE))
+})
+
+test_that(".repro_named_files does not fetch the files of installed software (#920)", {
+  # each package in a committed node_modules folder has a package.json
+  s <- data.frame(file_path = c("data/s1.json", "node_modules/a/package.json", "env/site-packages/b/data.json"),
+                  file_url = paste0("u", 1:3), file_location = NA_character_)
+  s$file_name <- basename(s$file_path)
+  expect_equal(.repro_named_files(s, "glob.glob('data/*.json')"), c(TRUE, FALSE, FALSE))
+  expect_equal(.repro_named_files(s, "open('data.json')"), rep(FALSE, 3))
 })
 
 test_that(".repro_named_files does not fetch a file the code only saves", {

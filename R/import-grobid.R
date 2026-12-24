@@ -391,10 +391,13 @@ grobid_to_bibr <- function(xml_path,
       gsub("</figDesc>$", "", x = _) |>
       trimws()
 
+    # references are set aside, each under a key, while the text is split into
+    # sentences. An empty <ref/> has no end tag, so it is set aside on its own.
+    # A text of the paper that looks like a key is set aside too, so that every
+    # key found afterwards is one of these
+    key <- "\\{\\{ref[0-9]+-[0-9]+\\}\\}"
+    pattern <- paste0("<ref[^>]*/>|<ref[^>]*>(?:(?!</ref>).)*</ref>|", key)
     tryCatch({
-      # not from an empty <ref/>, which would take in the text up to the end
-      # of the next reference
-      pattern <- "<ref[^>]*(?<!/)>(?:(?!</ref>).)*</ref>"
       fmt <- full_text$formatted
       pull_refs <- regmatches(fmt, gregexpr(pattern, fmt, perl = TRUE))
       keys <- lapply(seq_along(pull_refs), \(i) {
@@ -414,11 +417,8 @@ grobid_to_bibr <- function(xml_path,
       fmt <- ft$formatted
 
       refs <- stats::setNames(unlist(pull_refs), unlist(keys))
-      at <- gregexpr("\\{\\{ref[0-9]+-[0-9]+\\}\\}", fmt, perl = TRUE)
-      regmatches(fmt, at) <- lapply(regmatches(fmt, at), \(key) {
-        ours <- key %in% names(refs) # the paper itself can hold such a text
-        replace(key, ours, refs[key[ours]])
-      })
+      at <- gregexpr(key, fmt, perl = TRUE)
+      regmatches(fmt, at) <- lapply(regmatches(fmt, at), \(found) refs[found])
       ft$formatted <- fmt
     }, error = \(e) {
       logger(".process_full_text", list(msg = e$message))

@@ -143,7 +143,8 @@ first, then the other files, the smallest first in both. Files of installed
 software (\code{node_modules}, \code{site-packages}, \code{renv}) are never chosen. The
 same listing and limits give the same choice in every call, whichever check
 calls and in whatever order, so code files cannot be crowded out by data
-files fetched earlier.
+files fetched earlier. A file that does not fit beside what the folder
+already holds is not chosen.
 A requested file outside that choice (another kind, or one of unknown size)
 is downloaded only from what is left of the budget after the whole choice.
 Whatever the choice, nothing is downloaded once the folder holds

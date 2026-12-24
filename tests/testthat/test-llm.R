@@ -547,7 +547,8 @@ test_that("llm() bounds each request by llm_timeout() and stops retrying after i
 # they were sent. An answer names its text, so an answer in the wrong row shows.
 # By the text: "bad" is refused, "crash" gets a server error, "odd" a reply
 # without a body, "cut" is cut off the first time, "long" always and "null"
-# before it said anything, "none" has nothing to report.
+# before it said anything, "blocked" is stopped by the provider's filter, "none"
+# has nothing to report. What "long" and "blocked" said can be read as JSON.
 local_fake_provider <- function(env = parent.frame()) {
   log <- new.env()
   log$sent <- character(0)
@@ -582,7 +583,8 @@ local_fake_provider <- function(env = parent.frame()) {
     if (grepl("cut", text) && first) answer <- substr(answer, 1, 30)
     message <- list(role = "assistant", content = as.character(answer))
     if (grepl("null", text)) message$content <- NULL
-    reason <- if (grepl("long|null", text)) "length" else "stop"
+    reason <- if (grepl("long|null", text)) "length" else
+      if (grepl("blocked", text)) "content_filter" else "stop"
     httr2::response_json(body = list(
       choices = list(list(message = message, finish_reason = reason)),
       message = message, done_reason = reason))
@@ -600,36 +602,49 @@ test_that("llm_max_active", {
   expect_equal(llm_max_active(), 8)
 })
 
+test_that("the settings for numbers refuse what is not one number", {
+  withr::local_options(metacheck.llm_max_active = 8, metacheck.llm_max_calls = 8,
+                       metacheck.llm_max_tokens = 8)
+  for (setting in list(llm_max_active, llm_max_calls, llm_max_tokens)) {
+    for (n in list(NA_integer_, Inf, 1e10, c(2, 4), numeric(0)))
+      expect_error(setting(n), "n must be a number")
+    expect_equal(setting(), 8)
+  }
+})
+
 test_that("llm() with several requests at once gives the same rows (#696)", {
   log <- local_fake_provider()
   type <- ellmer::type_object(items = ellmer::type_array(ellmer::type_object(
     name = ellmer::type_string(),
     kind = ellmer::type_enum(c("a", "b")),
     note = ellmer::type_string(required = FALSE))))
-  text <- c("t1", "cut", "none", "bad", "null", NA, "t1", "t2")
+  text <- c("t1", "cut", "none", "bad", "null", "long", "blocked", NA, "t1", "t2")
   ask <- function(text, ...) {
     log$sent <- character(0)
     suppressWarnings(llm(text, "List", type = type, model = "vllm/m", ...))
   }
 
   one <- ask(text)
-  expect_equal(log$sent, c("t1", "cut", "cut", "none", "bad", "null", "t2"))
+  expect_equal(log$sent, c("t1", "cut", "cut", "none", "bad", "null", "long",
+                           "blocked", "t2"))
 
   # the first text is asked on its own, the others together; then those
   # without an answer, one at a time
   withr::local_options(metacheck.llm_max_active = 3)
   several <- ask(text)
   expect_equal(several, one)
-  expect_equal(log$sent, c("t1", "cut", "none", "bad", "null", "t2",
-                           "cut", "bad", "null"))
+  expect_equal(log$sent, c("t1", "cut", "none", "bad", "null", "long", "blocked",
+                           "t2", "cut", "bad", "null", "long", "blocked"))
   expect_equal(several$items.name[several$text %in% "cut"], c("cut", "CUT"))
-  # an answer that was cut off is not taken for "nothing found"
-  expect_equal(several$text[several$.error %in% TRUE], c("bad", "null"))
-  expect_match(several$.error_msg[several$text %in% "null"], "max_tokens")
-  expect_equal(is.na(several$items.name),
-               several$text %in% c("none", "bad", "null", NA))
+  # an answer that was cut off or blocked is not taken for a whole one, also when
+  # it can be read
+  failed <- c("bad", "null", "long", "blocked")
+  expect_equal(several$text[several$.error %in% TRUE], failed)
+  expect_match(several$.error_msg[several$text %in% c("null", "long")], "max_tokens")
+  expect_match(several$.error_msg[several$text %in% "blocked"], "filtered")
+  expect_equal(is.na(several$items.name), several$text %in% c("none", failed, NA))
 
-  # ellmer's parallel call returns no reasoning: one at a time
+  # the early answers have no reasoning: one at a time
   reasoning <- ask(c("t1", "cut", "t2"), capture_reasoning = TRUE)
   expect_equal(log$sent, c("t1", "cut", "cut", "t2"))
   expect_true(".reasoning" %in% names(reasoning))
@@ -720,51 +735,94 @@ test_that("llm() with several requests at once: one text that goes wrong (#696)"
   expect_equal(log$sent, c(text[1:21], "crash", "bad", "v1", "bad"))
   expect_equal(which(is.na(r$answer)), c(2, 22))
 
-  # ellmer's parallel call stops: its 20 texts are asked again one at a time,
-  # and the next block goes together
+  # the same for a reply that cannot be read
   log$sent <- character(0)
-  text <- c("t1", "odd", paste0("u", 1:19), "bad", "v1", "v2")
+  text[2] <- "odd"
   expect_warning(r <- llm(text, "Say", model = "vllm/m"), "following rows: 2, 22")
-  expect_equal(log$sent, c("t1", text[2:21], text[2:21], text[22:24], "bad"))
+  expect_equal(log$sent, c(text[1:21], "odd", "bad", "v1", "bad"))
   expect_equal(which(is.na(r$answer)), c(2, 22))
 })
 
-test_that("llm() goes on one at a time when several at once take too long (#696)", {
+test_that("llm() goes on one at a time when no text of a block has an answer (#696)", {
+  # the server stops working after the first block of 20 texts
   log <- local_fake_provider()
-  withr::local_options(metacheck.llm_max_active = 2, metacheck.llm_timeout = 0.05)
-  calls <- 0
-  local_mocked_bindings(.http_perform_parallel = function(...) {
-    calls <<- calls + 1
-    end <- Sys.time() + 5
-    while (Sys.time() < end) Sys.sleep(0.05)
-    list(NULL)
-  })
-  # more than one block, of which only the first is tried
-  text <- paste0("t", 1:25)
-  r <- llm(text, "Say", model = "ollama/m")
-  expect_equal(calls, 1)
-  expect_equal(log$sent, text)
-  expect_equal(r$answer, paste("answer to", text))
+  withr::local_options(metacheck.llm_max_active = 2, metacheck.llm_max_calls = 44)
+  withr::defer(.llm_systemic_notice$reset())
+  text <- c(paste0("t", 1:21), paste0("crash", 1:23))
+  r <- suppressMessages(suppressWarnings(llm(text, "Say", model = "ollama/m")))
+  expect_equal(log$sent, c(text[1:41], text[22:44]))
+  expect_equal(which(is.na(r$answer)), 22:44)
 })
 
-test_that("llm() asks Claude for structured answers one at a time (#696)", {
+test_that("llm() repeats a refused request only within llm_timeout() (#696)", {
+  # httr2 repeats it without end when it has several requests
+  withr::local_options(metacheck.llm_timeout = 0.5)
+  local_mocked_bindings(.http_perform_parallel = \(reqs, ...) reqs)
+  req <- .llm_send_parallel(list(httr2::request("https://example.test")), 2)[[1]]
+  again <- req$policies$retry_is_transient
+  expect_true(again(httr2::response(429)))
+  expect_false(again(httr2::response(500)))
+  # nor when the server asks to wait longer: httr2 waited for hours
+  expect_false(again(httr2::response(429, headers = list("Retry-After" = "3600"))))
+  expect_true(again(httr2::response(429, headers = list("Retry-After" = "0"))))
+  Sys.sleep(0.6)
+  expect_false(again(httr2::response(429)))
+})
+
+test_that("llm() with several requests at once leaves the caller's time limit (#696)", {
+  local_fake_provider()
+  withr::local_options(metacheck.llm_max_active = 2)
+  ask <- \() llm(c("t1", "t2", "t3"), "Say", model = "ollama/m")
+  ask() # the first call can be slow
+  withr::defer(setTimeLimit())
+  setTimeLimit(elapsed = 3, transient = TRUE)
+  r <- ask()
+  expect_equal(r$answer, paste("answer to", r$text))
+  end <- Sys.time() + 5
+  expect_error(while (Sys.time() < end) Sys.sleep(0.05))
+})
+
+test_that("llm() sees when a structured answer of Claude was cut off (#696)", {
   # Claude can answer through a tool. When the answer is cut off, the part that
   # was ready looks like a whole answer; only the stop reason shows it.
   withr::local_options(metacheck.llm.use = TRUE, metacheck.llm.cache = FALSE,
                        metacheck.llm_max_active = 2)
   withr::local_envvar(ANTHROPIC_API_KEY = "x")
+  sent <- character(0)
   httr2::local_mocked_responses(function(req) {
+    text <- req$body$data$messages[[1]]$content[[1]]$text
+    sent <<- c(sent, text)
+    cut <- text == "cut"
     httr2::response_json(body = list(
       content = list(list(type = "tool_use", id = "1", name = "_structured_tool_call",
-                          input = list(data = list(items = list())))),
-      stop_reason = "max_tokens", usage = list(input_tokens = 1, output_tokens = 1)))
+                          input = list(data = list(items = if (cut) list() else
+                            list(list(name = text)))))),
+      stop_reason = if (cut) "max_tokens" else "tool_use",
+      usage = list(input_tokens = 1, output_tokens = 1)))
   })
   type <- ellmer::type_object(items = ellmer::type_array(ellmer::type_object(
     name = ellmer::type_string())))
-  r <- suppressWarnings(llm(c("t1", "t2", "t3"), "List", type = type,
+  r <- suppressWarnings(llm(c("t1", "cut", "t2"), "List", type = type,
                             model = "anthropic/claude-3-haiku-20240307"))
-  expect_equal(r$.error, c(TRUE, TRUE, TRUE))
-  expect_match(r$.error_msg, "max_tokens")
+  expect_equal(sent, c("t1", "cut", "t2", "cut"))
+  expect_equal(r$name, c("t1", NA, "t2"))
+  expect_equal(r$.error, c(NA, TRUE, NA))
+  expect_match(r$.error_msg[2], "max_tokens")
+})
+
+test_that("llm() with Ollama: no model named, and a reply without an answer", {
+  local_fake_provider()
+  # with `think` the name went to ellmer without a model, and every text failed
+  r <- suppressMessages(llm("t1", "Say", model = "ollama", params = list(think = TRUE)))
+  expect_equal(r$answer, "answer to t1")
+
+  # one such reply stopped the whole call
+  for (n in c(1, 2)) {
+    withr::local_options(metacheck.llm_max_active = n)
+    expect_warning(r <- llm(c("t1", "null", "t2"), "Say", model = "ollama/m"),
+                   "following rows: 2")
+    expect_equal(r$answer, c("answer to t1", NA, "answer to t2"))
+  }
 })
 
 test_that("llm() asks one at a time when the server cannot answer (#696)", {
@@ -774,10 +832,10 @@ test_that("llm() asks one at a time when the server cannot answer (#696)", {
   withr::local_envvar(VLLM_API_KEY = "x")
   withr::defer(.llm_systemic_notice$reset())
   several <- 0
-  local_mocked_bindings(parallel_chat = function(...) {
+  local_mocked_bindings(.http_perform_parallel = function(...) {
     several <<- several + 1
     list(NULL)
-  }, .package = "ellmer")
+  })
   sent <- 0
   httr2::local_mocked_responses(function(req) {
     sent <<- sent + 1

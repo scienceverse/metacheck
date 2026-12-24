@@ -425,6 +425,46 @@ test_that("of many code files, those in fewer folders are asked for first (#839)
                       file_size = c(rep(100, 101), 5000, 10), file_location = NA_character_)
   dl <- suppressWarnings(suppressMessages(download_repo_files(files)))
   expect_equal(asked[c(1, 2, 103)], c("analysis.R", "f001.m", "data.csv"))
+
+  # a file listed without a path is in no folder
+  asked <- character(0)
+  files$repo_url <- "https://example.org/depth-na"
+  files$file_path[102] <- NA
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files)))
+  expect_equal(asked[c(1, 2, 103)], c("analysis.R", "f001.m", "data.csv"))
+})
+
+test_that("the order of many files is told from the full listing (#839)", {
+  # that jspsych-6.3.1/ holds code by others is seen from the authors' script
+  # beside it, which an earlier call has downloaded
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+  asked <- character(0)
+  priority <- NULL
+  local_mocked_bindings(
+    .download_one = function(url, ...) {
+      asked <<- c(asked, basename(url))
+      NA_character_
+    },
+    .zip_fetch_members = function(url, names, priority = NULL, ...) {
+      priority <<- priority
+      NULL
+    },
+    .package = "metacheck")
+  path <- c("main.R", sprintf("jspsych-6.3.1/p%03d.R", 1:101), "study/docs/codebook.csv", "data/d1.csv")
+  files <- data.frame(repo_url = "https://example.org/listed", file_name = basename(path), file_path = path,
+                      file_url = paste0("https://example.org/listed/", path),
+                      file_size = 100, file_location = NA_character_)
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files[-1, ], repo_listing = files)))
+  expect_equal(asked[1], "codebook.csv")
+
+  # the members of a zip too
+  zipped <- files
+  zipped$repo_url <- "https://example.org/listed-zip"
+  zipped$file_url[-1] <- NA
+  zipped$archive_url <- c(NA, rep("https://example.org/listed-zip/all.zip", 103))
+  zipped$archive_member <- c(NA, path[-1])
+  dl <- suppressWarnings(suppressMessages(download_repo_files(zipped[-1, ], repo_listing = zipped)))
+  expect_equal(priority, c(rep(2L, 101), 1L, 2L))
 })
 
 test_that("hundreds of files wanted from GitHub take the archive (#890)", {
@@ -553,6 +593,31 @@ test_that("code, readmes and codebooks come first in a repository's budget (#839
     download_repo_files(files, max_download_size = budget, repo_listing = files)))
   expect_equal(is.na(dl$file_location), c(FALSE, TRUE, TRUE, FALSE, FALSE))
   expect_match(attr(dl, "gated")$message, "code, readmes and codebooks of up to 5 MB were taken first", fixed = TRUE)
+
+  # also when the files are listed by their path only
+  files$repo_url <- paste0(files$repo_url, "-path")
+  files$file_name <- NULL
+  dl <- suppressMessages(suppressWarnings(
+    download_repo_files(files, max_download_size = budget, repo_listing = files)))
+  expect_equal(is.na(dl$file_location), c(FALSE, TRUE, TRUE, FALSE, FALSE))
+})
+
+test_that("the budget's choice is made beside what the repository's folder holds (#839)", {
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+  # the first file is on disk, from an earlier call or run
+  fetch <- function(name, sizes) {
+    files <- make_dl_files(sizes = sizes)
+    files$file_name <- files$file_path <- name
+    download_repo_files(files[1, ])
+    dl <- suppressMessages(suppressWarnings(
+      download_repo_files(files, max_download_size = 5100 / 1024^2, repo_listing = files)))
+    dl$file_name[!is.na(dl$file_location)]
+  }
+  # a script that does not fit any more took the room of a table that does
+  expect_equal(fetch(c("old.csv", "d2.csv", "analysis.R"), c(3000, 2000, 4000)), c("old.csv", "d2.csv"))
+  # and one that does fit comes before the tables
+  expect_equal(fetch(c("fig.png", "d1.csv", "d2.csv", "analysis.ipynb"), c(2000, 1000, 1000, 3000)),
+               c("fig.png", "analysis.ipynb"))
 })
 
 test_that("code that is not read does not go before the tables in a repository's budget (#839)", {

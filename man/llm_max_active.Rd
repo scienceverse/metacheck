@@ -22,13 +22,14 @@ same rows as with one request at a time.
 }
 \details{
 The first text is asked on its own, so that a wrong key or a server that is
-down shows at once. A text that gets no answer with the others is asked again
-on its own. \code{llm()} always sends one request at a time with
-\code{capture_reasoning = TRUE}, and when it asks Claude or Amazon Bedrock for a
-structured answer (\code{type}). ellmer sends at most 500 requests a minute.
+down shows at once. A text that gets no answer with the others, or one that is
+cut off or blocked, is asked again on its own. \code{llm()} always sends one request
+at a time with \code{capture_reasoning = TRUE}, and when ellmer is older than
+version 0.5.0 (except to Ollama for answers in plain text).
 
 The texts are sent in groups of 10 times \code{n}, and the progress bar moves when
-a group is done. Interrupting the call (Ctrl-C) first ends only the running
+a group is done. When a group gets no answer at all, the other texts are asked
+one at a time. Interrupting the call (Ctrl-C) first ends only the running
 group, whose other texts are then asked one at a time; interrupt it again to
 stop the call.
 

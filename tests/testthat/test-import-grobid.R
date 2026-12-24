@@ -568,6 +568,17 @@ test_that(".process_full_text leaves a text that only looks like the key of a re
   # without any reference
   full_text <- data.frame(p = 1, div = 1, section = 1, header = "demo", formatted = "<p>It used {{ref1-1}} there.</p>")
   expect_equal(.process_full_text(full_text)$text, "It used {{ref1-1}} there.")
+
+  # the very key of a reference, after it, before it and inside it
+  ref <- '<ref type="bibr" target="#b0">(A, 2020)</ref>'
+  full_text <- data.frame(p = 1:3, div = 1, section = 1, header = "demo", formatted = c(
+    sprintf("<p>See %s for the template {{ref1-1}}.</p>", ref),
+    sprintf("<p>The template {{ref2-1}} is by %s.</p>", ref),
+    '<p>It is <ref type="bibr" target="#b0">{{ref3-2}}</ref> or {{ref3-1}}.</p>'
+  ))
+  expect_equal(.process_full_text(full_text)$text,
+               c("See (A, 2020) for the template {{ref1-1}}.", "The template {{ref2-1}} is by (A, 2020).",
+                 "It is {{ref3-2}} or {{ref3-1}}."))
 })
 
 test_that(".process_full_text: an empty reference does not take in the text up to the next one", {
@@ -582,6 +593,30 @@ test_that(".process_full_text: an empty reference does not take in the text up t
   expect_equal(text_of(empty), exp)
   # with the same reference in a paragraph before it
   expect_equal(text_of(c(sprintf("<p>First %s.</p>", ref), empty)), c("First (A, 2020).", exp))
+})
+
+test_that("read: an empty link is not cut at the question mark of its address", {
+  # the end of the address became text, and the link was missing from the url table
+  address <- "https://dataverse.harvard.edu/dataset.xhtml?PersistentId=doi:10.7910/DVN/ABC"
+  xml <- c(
+    tei = paste0(
+      '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><div><head>Data</head>',
+      '<p>The data are here <ref type="url" target="', address, '"/> for all. They are complete.</p>',
+      '<p>See also <ref type="url" target="', address, '"/> and <ref type="bibr" target="#b0">(A, 2020)</ref>.</p>',
+      "</div></body></text></TEI>"),
+    jats = paste0(
+      '<article xmlns:xlink="http://www.w3.org/1999/xlink"><front/><body><sec><title>Data</title>',
+      '<p>The data are here <ext-link xlink:href="', address, '"/> for all. They are complete.</p>',
+      '<p>See also <ext-link xlink:href="', address, '"/> and <xref ref-type="bibr" rid="r1">(A, 2020)</xref>.</p>',
+      "</sec></body></article>")
+  )
+  for (x in xml) {
+    f <- withr::local_tempfile(fileext = ".xml")
+    writeLines(x, f)
+    paper <- read(f)
+    expect_equal(paper$text$text, c("The data are here for all.", "They are complete.", "See also and (A, 2020)."))
+    expect_equal(paper$url$href, c(address, address))
+  }
 })
 
 test_that(".process_full_text collapses GROBID's doi.org/https line-wrap whitespace (issue #411)", {
