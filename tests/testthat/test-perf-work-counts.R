@@ -157,3 +157,67 @@ test_that(".dv_careless_block skips IRV when unflagged and matches full IRV when
   expect_equal(res$respondent, c("p5", "p6"))
   expect_equal(res$irv, c(0, 0))
 })
+
+# a copy of a function that counts how often it calls these functions of base R
+count_calls <- function(fun, names) {
+  calls <- stats::setNames(integer(length(names)), names)
+  counters <- lapply(stats::setNames(names, names), \(name) {
+    original <- get(name, baseenv())
+    function(...) {
+      calls[[name]] <<- calls[[name]] + 1L
+      original(...)
+    }
+  })
+  environment(fun) <- list2env(counters, parent = environment(fun))
+  list(run = fun, calls = \() calls)
+}
+
+tei_file <- function(paragraphs, env = parent.frame()) {
+  f <- withr::local_tempfile(fileext = ".xml", .local_envir = env)
+  writeLines(c(
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc><titleStmt><title level="a" type="main">A title</title></titleStmt></fileDesc></teiHeader>',
+    '<text><body><div><head>Results</head>', paste0("<p>", paragraphs, "</p>"), "</div></body></text></TEI>"), f, useBytes = TRUE)
+  f
+}
+
+test_that("references are set aside and put back at once, not one by one", {
+  calls <- vapply(c(3, 30), \(n) {
+    ft <- data.frame(p = 1, div = 1, section = 1, header = "demo", formatted = paste0(
+      "<p>", paste(sprintf('It was so <ref type="bibr" target="#b%d">(A, %d)</ref>.', 1:n, 2000 + 1:n), collapse = " "), "</p>"))
+    counted <- count_calls(.process_full_text, "sub")
+    expect_equal(nrow(counted$run(ft)), n)
+    counted$calls()[["sub"]]
+  }, 1L)
+  expect_equal(calls[[1]], calls[[2]])
+})
+
+test_that("the cross-references of a Grobid file are collected without a tibble for each sentence", {
+  made <- 0L
+  tibble <- dplyr::tibble
+  local_mocked_bindings(tibble = function(...) {
+    made <<- made + 1L
+    tibble(...)
+  }, .package = "dplyr")
+  calls <- vapply(c(3, 30), \(n) {
+    made <<- 0L
+    paper <- read(tei_file(paste(sprintf('It was so <ref type="bibr" target="#b%d">(A, %d)</ref>.', 1:n, 2000 + 1:n), collapse = " ")))
+    expect_equal(nrow(paper$text), n)
+    made
+  }, 1L)
+  expect_equal(calls[[1]], calls[[2]])
+})
+
+test_that("web addresses are found by their places in bytes", {
+  # places in characters make R read the text from its start for each address
+  in_bytes <- logical(0)
+  f <- .xml_read_grobid
+  environment(f) <- list2env(list(gregexpr = function(...) {
+    at <- gregexpr(...)
+    in_bytes <<- c(in_bytes, isTRUE(attr(at[[1]], "useBytes")))
+    at
+  }), parent = environment(f))
+  xml <- f(tei_file("caf\u00e9 https://example.org/caf\u00e9 and https://example.org/b."))
+  expect_match(xml2::xml_text(xml), "caf\u00e9 https://example.org/caf\u00e9 and https://example.org/b.", fixed = TRUE)
+  expect_equal(in_bytes, c(TRUE, TRUE))
+})

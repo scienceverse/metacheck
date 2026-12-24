@@ -535,6 +535,55 @@ test_that("OSF view_only links", {
   expect_equal(text$text, exp)
 })
 
+test_that(".process_full_text puts every reference back where it stood, and parses only sentences with markup", {
+  ref <- function(n) sprintf('<ref type="bibr" target="#b%d">(Same, 2020)</ref>', n)
+  full_text <- data.frame(p = 1:2, div = 1, section = 1, header = "demo", formatted = c(
+    sprintf("<p>First %s. Then %s and %s again.</p>", ref(1), ref(2), ref(1)),
+    sprintf("<p>Other %s here. This &amp; that. No reference  here. Nor there.</p>", ref(1))
+  ))
+
+  parsed <- 0L
+  read_html <- xml2::read_html
+  local_mocked_bindings(read_html = function(...) {
+    parsed <<- parsed + 1L
+    read_html(...)
+  }, .package = "xml2")
+  obs <- .process_full_text(full_text)
+
+  expect_equal(obs$text, c("First (Same, 2020).", "Then (Same, 2020) and (Same, 2020) again.",
+                           "Other (Same, 2020) here.", "This & that.", "No reference  here.", "Nor there."))
+  expect_equal(obs$formatted, c(sprintf("First %s.", ref(1)), sprintf("Then %s and %s again.", ref(2), ref(1)),
+                                sprintf("Other %s here.", ref(1)), "This &amp; that.", NA, NA))
+  expect_equal(parsed, 4)
+})
+
+test_that(".process_full_text leaves a text that only looks like the key of a reference as it is", {
+  full_text <- data.frame(p = 1:2, div = 1, section = 1, header = "demo", formatted = c(
+    '<p>See <ref type="bibr" target="#b0">(A, 2020)</ref> and {{ref9-9}} here. The page used {{ref9-8}} there.</p>',
+    '<p>Then <ref type="bibr" target="#b1">(B, 2021)</ref> came.</p>'
+  ))
+  expect_equal(.process_full_text(full_text)$text,
+               c("See (A, 2020) and {{ref9-9}} here.", "The page used {{ref9-8}} there.", "Then (B, 2021) came."))
+
+  # without any reference
+  full_text <- data.frame(p = 1, div = 1, section = 1, header = "demo", formatted = "<p>It used {{ref1-1}} there.</p>")
+  expect_equal(.process_full_text(full_text)$text, "It used {{ref1-1}} there.")
+})
+
+test_that(".process_full_text: an empty reference does not take in the text up to the next one", {
+  # the sentences between the two became one row
+  text_of <- function(formatted) {
+    .process_full_text(data.frame(p = seq_along(formatted), div = 1, section = 1,
+                                  header = "demo", formatted = formatted))$text
+  }
+  ref <- '<ref type="bibr" target="#b0">(A, 2020)</ref>'
+  empty <- sprintf('<p>We saw it <ref type="bibr"/>. The second sentence is here. And a third %s.</p>', ref)
+  exp <- c("We saw it .", "The second sentence is here.", "And a third (A, 2020).")
+  expect_equal(text_of(empty), exp)
+  # with the same reference in a paragraph before it
+  expect_equal(text_of(c(sprintf("<p>First %s.</p>", ref), empty)), c("First (A, 2020).", exp))
+})
+
 test_that(".process_full_text collapses GROBID's doi.org/https line-wrap whitespace (issue #411)", {
   # GROBID's PDF-to-text extraction sometimes re-flows a PDF column/line-wrap
   # boundary as a literal space, splitting a repository DOI/URL right where

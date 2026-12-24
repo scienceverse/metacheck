@@ -246,11 +246,11 @@
       xml2::read_html() |>
       .xml_all("//ref")
     if (length(r) == 0) return(NULL)
-    dplyr::tibble(
+    list( # a tibble per sentence took a tenth of the time of reading a file
       type = xml2::xml_attr(r, "type"),
       target = xml2::xml_attr(r, "target"),
       contents = squish(xml2::xml_text(r)),   # as the text is (U27)
-      text_id = tid
+      text_id = rep(tid, length(r))
     )
   }, markup, text_id, SIMPLIFY = FALSE) |>
     dplyr::bind_rows()

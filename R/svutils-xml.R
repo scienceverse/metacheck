@@ -78,12 +78,18 @@
   # cannot match, and put back at the end.
   xml_text <- readLines(path, warn = FALSE) |>
     paste(collapse = "\n") |>
-    gsub("(https?://)\\s+", "\\1", x = _) # whitespace in url
+    gsub("(https?://)\\s+", "\\1", x = _) |> # whitespace in url
+    enc2utf8()
   mark <- c(intToUtf8(0xE000), intToUtf8(0xE001))
-  at <- gregexpr("(?:https?|ftp)://[^\\s<>\"']+", xml_text, perl = TRUE)
+  # useBytes = TRUE: with places counted in characters, R reads the text from
+  # its start for every address, which took a fifth of the time of reading a
+  # file. The places are the same, as every end of an address is ASCII
+  at <- gregexpr("(?:https?|ftp)://[^ \t\r\n\f\v<>\"']+", xml_text, perl = TRUE, useBytes = TRUE)
   addresses <- regmatches(xml_text, at)[[1]]
   if (length(addresses)) {
+    Encoding(addresses) <- "UTF-8"
     regmatches(xml_text, at) <- list(paste0(mark[1], seq_along(addresses), mark[2]))
+    Encoding(xml_text) <- "UTF-8"
   }
 
   if (pdf_repairs) xml_text <- .repair_signs(xml_text)
@@ -124,14 +130,16 @@
     gsub("</ref><ref", "</ref> <ref", x = _, fixed = TRUE)
 
   if (length(addresses)) {
-    # perl = TRUE: R's default search counts a character outside the basic
-    # plane (a mathematical letter, an emoji) as two on Windows, so after
-    # such a character the marks were found one place off, and an address
-    # was put back over the "<" of the next tag
-    at <- gregexpr(paste0(mark[1], "[0-9]+", mark[2]), xml_text, perl = TRUE)
+    # R's default search counts a character outside the basic plane (a
+    # mathematical letter, an emoji) as two on Windows, so after such a
+    # character the marks were found one place off, and an address was put
+    # back over the "<" of the next tag. Bytes count the same everywhere
+    xml_text <- enc2utf8(xml_text)
+    at <- gregexpr(paste0(mark[1], "[0-9]+", mark[2]), xml_text, perl = TRUE, useBytes = TRUE)
     marks <- regmatches(xml_text, at)[[1]]
-    n <- as.integer(gsub("[^0-9]", "", marks))
+    n <- as.integer(gsub("[^0-9]", "", marks, useBytes = TRUE))
     regmatches(xml_text, at) <- list(addresses[n])
+    Encoding(xml_text) <- "UTF-8"
   }
 
   xml2::read_xml(xml_text) |>
