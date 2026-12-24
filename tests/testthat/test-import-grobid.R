@@ -718,3 +718,77 @@ test_that("only a heading that names the reference list makes a section one", {
     expect_equal(section_types(c("Results", h)), c("results", "references"), info = h)
   }
 })
+
+# sentences ----
+test_that(".process_full_text does not split a sentence after an abbreviation", {
+  split <- function(x) {
+    .process_full_text(data.frame(
+      p = seq_along(x), div = 1, section = NA_character_, header = "demo",
+      formatted = paste0("<p>", x, "</p>")
+    ))$text
+  }
+
+  # one sentence each, followed by another
+  one <- c(
+    "The rate did not differ (10.0% vs. 8.2%, p = .310; Table 4).",
+    "Planned contrasts compared Far vs. No competitor.",
+    "Some species (e.g. Iberian magpie) were seen.",
+    "The scores (i.e. No records of 1) were low.",
+    "The effect was small (cf. Table 2 and Figure 3).",
+    "The results are shown in Supplementary Fig. 2A.",
+    "The predictors are in the supplement (Figs. S1 and S2).",
+    "This was the case in the last study (Exp. 2).",
+    "Quotes are on several pages (Smith, 1998, pp. 3-4).",
+    "It was approved by the committee (protocol no. 1234-5).",
+    "Models were fitted in lme4 (v. 1.1 and ver. 2.0).",
+    "This replicates the study of Adam et al. (2017) in full.",
+    "This was found before (Grossman et al. 2008).",
+    "The groups had the same age (M = 4.25, s.d. = 1.46).",
+    "The mean was low (M = 80.3%, s.d. 10.3%, s.e.m. \u00b1 2).",
+    "The test was significant (F = 51.18, d.f. = 1,24).",
+    "The error was small (s.e. &lt; 0.2).",
+    "The slope was positive (std. coef. = 0.33, p &lt; .001).",
+    "The electrode contained 80 wt. % of it.",
+    "The antibody (cat. #555997) was used."
+  )
+  plain <- gsub("&lt;", "<", one, fixed = TRUE)
+  expect_equal(split(paste(one, "The next one is short.")),
+               c(rbind(plain, "The next one is short.")))
+
+  # a tag around the abbreviation, or in the text that follows
+  expect_equal(
+    split("Far <hi rend=\"italic\">vs.</hi> Near and Smith <hi>et al</hi>. <hi>(2014)</hi> agree. We stop."),
+    c("Far vs. Near and Smith et al. (2014) agree.", "We stop.")
+  )
+  # inside a reference
+  expect_equal(
+    split("See <ref type=\"bibr\">Smith et al. (2014) vs. Jones</ref> here. We stop."),
+    c("See Smith et al. (2014) vs. Jones here.", "We stop.")
+  )
+})
+
+test_that(".process_full_text still splits where an abbreviation ends a sentence", {
+  split <- function(x) {
+    .process_full_text(data.frame(
+      p = 1, div = 1, section = NA_character_, header = "demo",
+      formatted = paste0("<p>", x, "</p>")
+    ))$text
+  }
+  two <- list(
+    c("This follows the study of Pavan et al.", "Additionally, it was stiff."),
+    c("The profiles are shown in S10 Fig.", "The protein was estimated."),
+    c("The tree is shown in S1 Fig.", "S2 Fig shows the other."),
+    c("Data are presented as mean \u00b1 s.e.m.", "Normality was assessed."),
+    c("Error bars show the s.e.m.", "(B) Same as in A."),
+    c("All 15 subjects said no.", "The average was low."),
+    c("It was sonicated for 20 sec.", "1% Triton was added."),
+    c("It was not significant, n.s.", "This was expected."),
+    c("They used a mobile app.", "12.5% of them stopped."),
+    # the axis of a chart
+    c("These were the least and the greatest.", "% 0 20 40")
+  )
+  for (x in two) expect_equal(split(paste(x, collapse = " ")), x)
+
+  # the last word of a paragraph
+  expect_equal(split("This is A vs."), "This is A vs.")
+})
