@@ -422,6 +422,9 @@ test_that("stat_p_exact: a value above 1 is not imprecise, and 'one-tailed' is n
   expect_true(run("t(28) = 9.1, p (one-tailed) = .000")$zero)
   expect_false(run("z = 40, p = 1e\u2013400")$zero)
   expect_false(run("z = 40, p < 10\u207b\u00b3\u00b2\u2074")$zero)
+  # a statistic with a minus printed as a dash is one
+  expect_true(run("It differed, t(92) = \u20135.33, p = 2.5.")$impossible)
+  expect_true(run("It differed, t(92) = \u20135.33, * p < .05.")$imprecise)
   # the statistic before the second pFWE is found
   mo <- run("We used a threshold of pFWE < .05; the insula was more active, t(37) = 7.17, pFWE < .05.")
   expect_equal(mo$not_a_test, c("threshold", NA))

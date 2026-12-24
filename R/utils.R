@@ -575,6 +575,10 @@ path_sanitize <- function(path, replacement = "_",
   # result is kept)
   n_low <- nchar(low, allowNA = TRUE)
   n_text <- suppressWarnings(nchar(texts, allowNA = TRUE))
+  # stringi drops the mark (U+FEFF) that Windows writes at the start of a file
+  mark <- which(startsWith(texts, "\ufeff") & n_low == n_text - 1L)
+  low[mark] <- paste0("\ufeff", low[mark])
+  n_low[mark] <- n_text[mark]
   for (i in which(!is.na(n_low) & !is.na(n_text) & n_low != n_text)) {
     low[[i]] <- .tolower_lines(texts[[i]], max_chars)
   }

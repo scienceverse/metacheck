@@ -686,9 +686,10 @@ data_check_colname_collisions <- function(col_names) {
   email = list(
     regex = "(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
     kind  = "specific"),
-  # IPv4 with each octet 0-255; see .pii_ip_ok() for what is not one.
+  # IPv4 with each octet 0-255; see .pii_ip_ok() for what is not one. "0.0.0.0"
+  # stands for no address, and is not looked at.
   ip_address = list(
-    regex = "\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b",
+    regex = "\\b(?!0\\.0\\.0\\.0\\b)(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b",
     kind  = "specific",
     validate = ".pii_ip_ok"),
   # US SSN: 3-2-4 with separators, excluding obvious non-SSN (000/666/9xx area,
@@ -1008,9 +1009,11 @@ data_check_pii_values <- function(x, broad_min_frac = 0.30) {
 #' Some words name a kind of value with a shape of its own. When the column's
 #' values `x` are given, such a word counts only when a value has that shape: a
 #' phone number for "phone", "mobile" or "fax"; an IP address for "ip"; a MAC
-#' address for "mac"; a date or a year of birth for "dob" and the like; a letter
-#' for "nombre" (a name in Spanish, a number in French); seven digits for "dni"
-#' (an identity number in Spanish, days in Polish and Czech).
+#' address for "mac"; a date or a year of birth for "dob" and the like; letters
+#' and no digit for "nombre" (a name in Spanish, a number in French); seven digits
+#' for "dni" (an identity number in Spanish, days in Polish and Czech). A number
+#' with decimals is no phone or identity number ("phone_use_hours"), and no word
+#' counts for a column of `TRUE` and `FALSE` ("email_sent") or without any value.
 #' Coordinates ("lat", "gps", "geolocation") are left to
 #' [data_check_pii_geo()], which checks their values. Without that, "phone"
 #' holding the kind of device, "hosp_ward_IP" (inpatient), "SiPhy_29way_logOdds"
@@ -1051,6 +1054,8 @@ data_check_pii_name <- function(col_name, x = NULL) {
   matched <- unique(cand[cand %in% .pii_name_tokens])
   if (!length(matched)) return(none)
   if (!is.null(x)) {
+    # TRUE and FALSE ("email_sent"), or no value at all, name nobody
+    if (is.logical(x) || (is.atomic(x) && all(unique(x) %in% c("", NA)))) return(none)
     shape <- .pii_token_shape(matched)
     ok <- vapply(seq_along(matched), function(i)
       is.na(shape[[i]]) || .pii_values_have_shape(x, shape[[i]]), logical(1))
@@ -1085,7 +1090,7 @@ data_check_pii_name <- function(col_name, x = NULL) {
 .pii_values_have_shape <- function(x, shape) {
   if (shape == "geo") return(FALSE)
   if (inherits(x, c("Date", "POSIXt"))) return(shape == "birth")
-  v <- trimws(as.character(x))
+  v <- if (shape %in% c("phone", "dni")) .pii_text(x) else trimws(as.character(x))
   v <- v[!is.na(v) & nzchar(v)]
   if (!length(v)) return(FALSE)
   switch(shape,
@@ -1095,8 +1100,8 @@ data_check_pii_name <- function(col_name, x = NULL) {
     ip = any(grepl("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$", v) |
                grepl("^[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}$", v, ignore.case = TRUE)),
     mac = any(grepl("^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}$", v, ignore.case = TRUE)),
-    # (not the "e" of a number written as "1e+05")
-    letter = !is.numeric(x) && any(grepl("\\p{L}", v, perl = TRUE)),
+    # (a name has no digit: "4 ou plus" is a number of children)
+    letter = !is.numeric(x) && any(grepl("^[^0-9]*\\p{L}[^0-9]*$", v, perl = TRUE)),
     # "12345678Z", "12.345.678-Z", "X1234567L"
     dni = any(grepl("[0-9]{7}", gsub("[ .-]", "", v))),
     # a date, however it is written: in numbers ("15/03/1985"), with a year a
@@ -1111,6 +1116,19 @@ data_check_pii_name <- function(col_name, x = NULL) {
                   grepl(paste0("^(?:(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])|",
                                "(?:0[1-9]|[12][0-9]|3[01])(?:0[1-9]|1[0-2])(?:19|20)[0-9]{2})$"), v)),
     FALSE)
+}
+
+# The different values of a column as text, without the numbers that have
+# decimals ("3.6667", "0,12345"), which are no telephone, identity or postal
+# number, and with whole numbers in full ("10000000", not "1e+07").
+# "06.12345678" and "12345.0" are not taken for numbers with decimals.
+.pii_text <- function(x) {
+  if (is.numeric(x)) {
+    x <- suppressWarnings(as.numeric(x))   # (a long number can be an integer64)
+    return(sprintf("%.0f", unique(x[is.finite(x) & x == trunc(x)])))
+  }
+  v <- unique(trimws(as.character(x[!is.na(x)])))
+  v[!grepl("^[+-]?(?:0|[1-9][0-9]*)?[.,][0-9]*[1-9][0-9]*$", v, perl = TRUE)]
 }
 
 #' Flag a column that holds geographic coordinates
@@ -1259,12 +1277,6 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
   n <- tc$n[keep]
   if (sum(n) < 5) return(none)
 
-  # A file path or a web address is not writing, however long and varied it is
-  # and even when its folder names hold spaces (#648).
-  addr <- grepl("^\\s*(?:[A-Za-z]:[\\\\/]|[/~]|[.]{1,2}[\\\\/]|https?://|www[.])", x, perl = TRUE) |
-    grepl("[\\\\/][^\\\\/]*[.][A-Za-z0-9]{2,4}\\s*$", x, perl = TRUE)
-  if (sum(n[addr]) > 0.5 * sum(n)) return(none)
-
   chars <- nchar(x)
   med <- stats::median(rep(chars, n))
   uniq_frac <- length(x) / sum(n)
@@ -1285,8 +1297,15 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
   }
   if (med < min_median_chars || uniq_frac < min_unique_frac) return(none)
 
+  # A file path or a web address is not writing, however long and varied it is
+  # and even when its folder names hold spaces (#648).
+  addr <- grepl("^\\s*(?:[A-Za-z]:[\\\\/]|[/~]|[.]{1,2}[\\\\/]|https?://|www[.])", x, perl = TRUE) |
+    grepl("[\\\\/][^\\\\/]*[.][A-Za-z0-9]{2,4}\\s*$", x, perl = TRUE)
+  if (sum(n[addr]) > 0.5 * sum(n)) return(none)
+
   # Real prose is multi-word: most values have a space between word characters.
-  multiword_frac <- sum(n[grepl("\\w\\s+\\w", x)]) / sum(n)
+  # (*UCP): \w goes by the letters and digits of all scripts, in every locale.
+  multiword_frac <- sum(n[grepl("(*UCP)\\w\\s+\\w", x, perl = TRUE)]) / sum(n)
   if (multiword_frac < min_multiword_frac) return(none)
 
   # And it is mostly letters, not digits/punctuation (rejects numeric matrices,
@@ -1315,14 +1334,16 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
 # Norwegian, Finnish, Polish, Turkish, Russian and Greek. Used by
 # data_check_pii_freetext(). Left out are words that are common in another
 # language or as something else ("min", "mit", "ben"; "eu", which is "I" in
-# Portuguese, "had" in French and europium). "us", "me" and "ma" do not count in
-# capitals (the country, Maine, Massachusetts), nor does "mi" (Spanish and
-# Italian) in capitals or after a number ("2 mi east of the bridge"), nor "I" in
-# "i.e." or the name of a road ("I-95").
+# Portuguese, "had" in French and europium). A word with a capital after its
+# first letter is mostly an abbreviation ("US", "ME" for Maine, "NOS", "JEG-3",
+# "mA") and does not count, nor does a part of a word or of a code ("Hawai'i",
+# "Jag1", "I2"), "ma" and "mi" as a unit after a number ("66 Ma", "2 mi east of
+# the bridge"), nor "I" in "i.e." or the name of a road ("I-95").
 # (Phones and Word write the apostrophe of "J'ai" as a curly one.)
 .first_person_rx <- paste0(
-  "(?i)(?<![\\p{L}'])(?:j['\u2019]|(?:i(?![.]e|-[0-9])|(?:i|we)'(?:m|re|ve|d|ll)|my|mine|myself|",
-  "we|our|ours|ourselves|(?-i:[Uu]s|[Mm]e|[Mm]a|(?<![0-9])(?<![0-9] )[Mm]i(?= \\p{Ll}))|",
+  "(?i)(?<![\\p{L}\\p{N}'\u2019])(?-i:(?!\\p{L}+\\p{Lu}))(?:j['\u2019](?=\\p{L})|(?:",
+  "i(?![.]e|-[0-9])|(?:i|we)['\u2019](?:m|re|ve|d|ll)|me|my|mine|myself|",
+  "we|us|our|ours|ourselves|(?<![0-9] )(?:ma|mi(?-i:(?= \\p{Ll})))|",
   "ik|mij|mijn|wij|ons|onze|ich|mich|mir|mein|meine|meinen|meiner|wir|uns|unser|unsere|",
   "je|moi|mon|mes|nous|notre|nos|yo|mis|nosotros|nuestro|nuestra|",
   "io|mio|mia|miei|noi|nostro|meu|meus|minha|minhas|nosso|nossa|",
@@ -1334,7 +1355,7 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
   "\u043c\u044b|\u043d\u0430[\u0441\u043c\u0448]|",
   # ego, mou, emena, mas
   "\u03b5\u03b3\u03ce|\u03bc\u03bf\u03c5|\u03b5\u03bc\u03ad\u03bd\u03b1|\u03bc\u03b1\u03c2",
-  ")(?![\\p{L}']))")
+  ")(?![\\p{L}\\p{N}']|\u2019\\p{L}))")
 
 # Whether the values of a column are not to be copied into its description (the
 # most frequent value, counts, statistics, example values and recodings), which
@@ -1349,11 +1370,7 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
   xt <- .text_precount(x)
   if (data_check_pii_values(xt)$problem || data_check_pii_freetext(xt)$problem) return(TRUE)
   if (!data_check_pii_name(col_name, x)$problem) return(FALSE)
-  if (is.numeric(x)) {
-    v <- suppressWarnings(as.numeric(x))   # (a long number can be an integer64)
-    return(any(abs(v) >= 1e4 & v == trunc(v), na.rm = TRUE))
-  }
-  v <- unique(as.character(x[!is.na(x)]))
+  v <- .pii_text(x)
   any(grepl("\\p{L}", v, perl = TRUE) | nchar(gsub("[^0-9]", "", v)) >= 5) &&
     is.na(.col_ordered_text(v))
 }

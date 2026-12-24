@@ -580,10 +580,13 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   # the sentence of each equation row
   eq_text <- if (nrow(eq)) text_tbl$text[match(paste(eq$paper_id, eq$text_id),
                                                paste(text_tbl$paper_id, text_tbl$text_id))] else character(0)
-  # changed as extract_eq() changes it before it reads the equations
+  # changed as extract_eq() changes it before it reads the equations, and with
+  # the minus of the values it gives: "-5.33" for "\u22125.33" and "\u20135.33"
   eq_text <- data.frame(text = eq_text) |>
     .stat_decimal_point() |> .stat_chi_join() |> .stat_eta_lookalike() |>
-    dplyr::pull("text") |> .df_brackets()
+    dplyr::pull("text") |> .df_brackets() |>
+    gsub("\u2212\\s?", "-", x = _) |>
+    gsub("(?<=[=<>~\u2248\u2260\u2264\u2265\u226a\u226b])(\\s*)\u2013\\s?(?=[\\d.,])", "\\1-", x = _, perl = TRUE)
   # the names as printed, which are changed below
   eq$printed <- eq$lhs
   # "eta squared" written in words: extract_eq() names the value "squared"
@@ -664,7 +667,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   # is no test or effect size can have a word more than extract_eq() reads:
   # "mean difference = 1.34", "standard error = 0.08", "Holm-adjusted p = .012".
   text_before <- function(rows) {
-    rest <- gsub("\u2212\\s?", "-", rows$sentence[1]) # as in the values
+    rest <- rows$sentence[1]
     rx <- function(x) gsub("\\s+", "\\\\s+", rx_esc(x))
     eqs <- paste0(ifelse(is.na(rows$kind), "(?:[\\p{L}-]+\\s+)?", ""), rx(rows$printed),
                   "\\s*(?:\\([^)]*\\)\\s*)?", rx(rows$comp), "\\s*", rx(rows$rhs))

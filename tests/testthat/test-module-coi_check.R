@@ -61,8 +61,10 @@ test_that("coi_check: nothing to disclose, under a heading of only 'Disclosure'"
     p
   }
   for (s in c("The authors report no relevant disclosures.", "The authors have no disclosures.",
-              "The authors have nothing to disclose.", "None.", "Nil.", "Nothing.",
-              "None of the authors have anything to disclose.")) {
+              "The authors have nothing to disclose.", "None.", "Nil.", "Nothing.", "None declared.",
+              "Nil to declare.", "None known.", "None for all authors.", "None of the authors have disclosures.",
+              "None of the authors have anything to disclose.", "None for either author.",
+              "None relevant to this article.")) {
     mo <- suppressMessages(module_run(coi_paper("Disclosure", s), "coi_check"))
     expect_equal(mo$traffic_light, "green", info = s)
     expect_equal(mo$table$text, paste("Disclosure", s), info = s)
@@ -70,10 +72,17 @@ test_that("coi_check: nothing to disclose, under a heading of only 'Disclosure'"
   # another statement under that heading still does not count
   for (s in c("Nonetheless, our study brings together authors from several countries.",
               "None of the participants withdrew.", "None of the data in this paper have been published before.",
-              "None of the authors used AI tools in writing.", "Nothing in this article was written by AI.")) {
+              "None of the authors used AI tools in writing.", "Nothing in this article was written by AI.",
+              "Nothing was generated using artificial intelligence tools.",
+              "None of the authors disclosed information about patients.")) {
     mo <- suppressMessages(module_run(coi_paper("Disclosure", s), "coi_check"))
     expect_equal(mo$traffic_light, "red", info = s)
   }
+  # and does not hide the statement in another section
+  p <- coi_paper("Disclosure", "Nothing was written using generative AI tools.")
+  p$text$text[1] <- "Dr. Smith received speaker fees from PharmaCorp; all other authors declare no conflict of interest."
+  mo <- suppressMessages(module_run(p, "coi_check"))
+  expect_match(mo$table$text, "speaker fees from PharmaCorp", fixed = TRUE)
 })
 
 test_that("coi_check's report shows at most 5 sentences and 1,000 characters (#695, point 19)", {

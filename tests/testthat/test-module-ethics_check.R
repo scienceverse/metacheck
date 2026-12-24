@@ -326,7 +326,7 @@ test_that("ethics_check: 'Not applicable.' under an ethics heading is a statemen
       expect_true(mo$summary_table$ethics_approved, info = paste(h, s))
     }
   }
-  for (s in c("Not required.", "Not needed.", "Not necessary.", "N.A.", "NA", "None required.",
+  for (s in c("Not required.", "Not needed.", "Not necessary.", "N.A.", "NA", "N/A (review article).", "None required.",
               "This article does not contain any studies with human participants or animals.",
               "No human or animal samples were used.",
               "None required, as the study is model based in vitro.")) {
@@ -347,6 +347,20 @@ test_that("ethics_check: 'Not applicable.' under an ethics heading is a statemen
     mo <- module_run(ds_paper(body = s, header = "Ethical statement"), "ethics_check")
     expect_false(mo$summary_table$ethics_approved, info = s)
   }
+  # the initials of an author are not "N.A."
+  mo <- module_run(ds_paper(body = "N. A., J. B., and C. D. collected the data.", header = "Ethics declarations"), "ethics_check")
+  expect_false(mo$summary_table$ethics_approved)
+  # an answer to another item of the section
+  for (item in c("Consent for publication", "Conflict of interest")) {
+    for (s in c("Not applicable.", "None.")) {
+      mo <- module_run(ds_paper(body = c(item, s), header = "Ethics declarations"), "ethics_check")
+      expect_false(mo$summary_table$ethics_approved, info = paste(item, s))
+    }
+  }
+  # a whole sentence about people counts anywhere in the section
+  s <- "This article does not contain any studies with human participants."
+  mo <- module_run(ds_paper(body = c("Conflict of interest", "None.", s), header = "Ethics declarations"), "ethics_check")
+  expect_equal(mo$summary_table$ethics_statements[[1]], paste("Ethics declarations:", s))
   # a statement in a sentence of its own comes first, and nothing is added to it
   p <- ds_paper(abstract = "This study was approved by the institutional review board.",
                 body = "Not applicable.", header = "Ethics approval")

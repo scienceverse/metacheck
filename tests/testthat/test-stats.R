@@ -155,14 +155,20 @@ test_that("stats reads a chi-squared printed with the sign \u00b2, and a p after
   # the letter as a word, as in "chi2(1)"
   s <- c("It differed, Chi\u00b2(1) = 3.20, p = .07.", "It differed, chi\u00b2(1, N = 90) = 3.20, p = .07.")
   expect_equal(stats(s)$test_type, c("Chi2", "Chi2"))
+  # the end of another word is no chi
+  expect_equal(nrow(stats("The model had index\u00b2(1) = 4.00, p = .25.")), 0)
   # the end of a partial eta squared is not a second p-value
   s <- c("F(1, 48) = 5.68, p = .021, \u03b72 p = .11.", "F(1, 48) = 5.68, p = .021, \u03b7\u00b2p = .11.",
          "F(1, 48) = 5.68, p = .021, \u03b7p2 = .11.")
   expect_equal(stats(s)$apa_factor, c(1, 1, 1))
   # nor that of omega and epsilon squared, of the mathematical letters, and of
   # the letters that look like eta
-  for (eta in c("\u03c9", "\u03b5", "\U0001D702", "\U0001D714", "\u019e", "\u0220", "\u0273"))
+  for (eta in c("\u03c9", "\U0001D702", "\U0001D714", "\u019e", "\u0220", "\u0273"))
     expect_equal(stats(sprintf("F(1, 48) = 5.68, p = .021, %s2 p = .11.", eta))$apa_factor, 1, info = eta)
+  for (eps in c("\u03b52p", "\u03b5\u00b2p", "\u03b5\u00b2 p"))
+    expect_equal(stats(sprintf("F(1, 48) = 5.68, p = .021, %s = .11.", eps))$apa_factor, 1, info = eps)
+  # an allele of APOE and its p-value
+  expect_equal(stats("F(1, 48) = 5.68, p = .021, and for APOE \u03b52 p = .043.", AllPValues = TRUE)$reported_p, c(.021, .043))
   # a real second p-value still counts
   expect_equal(stats("F(1, 48) = 5.68, p = .021, and later p = .11.")$apa_factor, 0.5)
 })

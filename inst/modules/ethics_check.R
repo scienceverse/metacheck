@@ -70,7 +70,7 @@
 #' - Ethics review that was not needed: `Ethics review was not required`,
 #'   `did not require further ethical review`, `exempt from formal human
 #'   research ethics review`, `no new institutional ethics review`
-#' - `Not applicable`, `N/A` or `None` under a heading that names the approval
+#' - `Not applicable`, `N/A` or `None` right under a heading that names the approval
 #'   ("Ethics approval and consent to participate", "Institutional Review Board
 #'   Statement"), or a sentence there that no human participants were studied
 #' - Under such a heading, when the paper has no other statement: a sentence about an
@@ -270,12 +270,15 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   # themselves: these need an approval, or a reason why none was needed.
   own <- ds$summary$paper_id[ds$summary$data_source %in% "own"]
   # "None." or "None required" only as the whole sentence or before a comma, not
-  # "None of the participants ..."
-  not_applicable <- paste0("^\\W*((not (applicable|required|needed|necessary))\\b|",
-                           "(n\\W*a|none( (required|needed|necessary|applicable|declared))?)\\W*($|,))|",
-                           # "This article does not contain any studies with human participants"
-                           "\\b(does|do|did) not (contain|include|involve)\\b.{0,50}\\bhuman|\\b(no|neither) human")
-  table <- dplyr::bind_rows(table, .ethics_under_heading(paper, not_applicable, c(table$paper_id, own)))
+  # "None of the participants ...", and "N.A." not as the initials of an author.
+  # Only the first sentence of the section: a later one can be the answer to
+  # another item ("Consent for publication", "Conflict of interest")
+  not_applicable <- paste0("^\\W*(not (applicable|required|needed|necessary)\\b|n/a\\b|n\\W*a\\W*$|",
+                           "none( (required|needed|necessary|applicable|declared))?\\W*($|,))")
+  table <- dplyr::bind_rows(table, .ethics_under_heading(paper, not_applicable, c(table$paper_id, own), first = TRUE))
+  # "This article does not contain any studies with human participants"
+  no_people <- "\\b(does|do|did) not (contain|include|involve)\\b.{0,50}\\bhuman|\\b(no|neither) human"
+  table <- dplyr::bind_rows(table, .ethics_under_heading(paper, no_people, c(table$paper_id, own)))
   table$ethics <- TRUE
   if (!"text" %in% names(table)) table$text <- character(0)
 
@@ -468,11 +471,17 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
 #' @param answer a pattern for the answer, e.g. "Not applicable."
 #' @param found the `paper_id`s to leave out: those that already have a
 #'   statement, and those with data that the authors collected themselves
+#' @param first whether the answer must be the first sentence of its section
 #' @returns the rows of `text_search()` for such answers, one per paper, with
 #'   the heading before the answer in `text`
 #' @noRd
-.ethics_under_heading <- function(paper, answer, found = character(0)) {
+.ethics_under_heading <- function(paper, answer, found = character(0), first = FALSE) {
   rows <- text_search(paper, answer)
+  if (first) {
+    tx <- paper_table(paper, "text")
+    tx <- tx[!duplicated(paste(tx$paper_id, tx$section_id)), , drop = FALSE]
+    rows <- rows[paste(rows$paper_id, rows$text_id) %in% paste(tx$paper_id, tx$text_id), , drop = FALSE]
+  }
   # the heading must be about the approval; "Consent for publication" and
   # "Ethical considerations in AI" are not
   heading <- paste0(

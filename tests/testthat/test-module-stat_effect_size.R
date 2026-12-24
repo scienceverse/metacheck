@@ -883,3 +883,15 @@ test_that("the implied d_rm, whole people in two groups, and both problems in th
   expect_match(summary_of(s), "without an effect size.*also appear inconsistent")
   expect_no_match(summary_of(s[1:2]), "inconsistent")
 })
+
+test_that("a minus printed as a dash does not part a test from its effect size", {
+  for (minus in c("-", "\u2212", "\u2212 ", "\u2013", "\u2013 ")) {
+    t <- es_table(sprintf("t(92) = 2.10, p = .04, M = %s1.20, d = 0.44; t(92) = 5.33, p < .001.", minus))
+    expect_equal(t$es, c("d = 0.44", NA), info = minus)
+    expect_equal(t$d_coherence, c("match_under_assumptions", "indeterminate"), info = minus)
+    # and keeps the word before the name
+    t <- es_table(sprintf("Adjusted R\u00b2 = %s0.04, F(2, 40) = 0.12, p = .89.", minus))
+    expect_equal(t$es, "adjusted R\u00b2 = -0.04", info = minus)
+    expect_equal(t$eta_coherence, "indeterminate", info = minus)
+  }
+})

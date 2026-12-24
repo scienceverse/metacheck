@@ -790,6 +790,10 @@ test_that("a browser's version is not taken for an IP address (#368)", {
   # Edge have given it as "<major>.0.0.0" since 2022
   expect_false(data_check_pii_values(c("115.0.0.0", "116.0.0.0", "17.4", "115.0.1901.203"))$problem)
   expect_true(data_check_pii_values(c("115.0.0.0", "145.10.0.7", "31.20.114.9"))$problem)
+  # "0.0.0.0" stands for no address: no address itself, it hides no other either
+  expect_false(data_check_pii_values(rep("0.0.0.0", 5))$problem)
+  expect_equal(data_check_pii_values(c(rep("0.0.0.0", 40), "145.10.7.3"))$message,
+               "Values look like personal information: ip_address (1 value, 2%). Review before sharing.")
 })
 
 test_that("data_check_pii_name flags identifying column names only", {
@@ -933,6 +937,9 @@ test_that("long answers in a comment field that most people leave short are free
   expect_false(data_check_pii_freetext(ui)$problem)
   # the same few sentences in every trial are stimuli, not answers
   expect_false(data_check_pii_freetext(c(rep("no", 100), rep(long, 20)))$problem)
+  # file paths and web addresses among short values are no answers either
+  expect_false(data_check_pii_freetext(
+    c(rep("none", 40), paste0("C:/Users/lab/My Drive/Road Hazards/Final Set/clip ", 1:5, ".mp4")))$problem)
   # items of questionnaires, some in two scales: the shorter ones are sentences too
   items <- c("I feel others' emotions.", "I make a mess of things.", "I am the life of the party.",
              "I have a vivid imagination.", "I get upset easily.", "I feel blue.")
@@ -993,12 +1000,26 @@ test_that("open answers are free text in more languages and alphabets, and with 
                  "Parking lot at the service road of I-91, north of the exit",
                  "Red phosphor Sr2Si5N8:Eu2+ made at a high temperature",
                  "Luminescence of glass with Eu ions at a low temperature",
-                 "L'accident a eu lieu sur la route nationale au nord de la ville"))
+                 "L'accident a eu lieu sur la route nationale au nord de la ville",
+                 # initials, abbreviations, genes, cell lines and statistics
+                 "Ashton JL, Argent L, Smith JEG, plasticity in cardiac nerves",
+                 "Disease of the lower respiratory tract with fever, NOS",
+                 "Trophoblast invasion measured in JEG-3 cell culture assays",
+                 "Expression of Jag1 in the epithelial cells of the mouse lung",
+                 "Heterogeneity between the trials was high, with I2 above 75%",
+                 "Tube of the scanner set to 80 kV and 400 mA for all of them",
+                 "Marine shale of the Late Cretaceous, dated to about 66 Ma",
+                 "Lava field on the south coast of the island of Hawai'i, dry",
+                 "Lava field on the south coast of the island of Hawai\u2019i, dry"))
     expect_false(data_check_pii_freetext(c(term, other))$problem, info = term)
   # "we" with a verb, with either apostrophe
   for (we in c("We've", "We\u2019ve"))
     expect_true(data_check_pii_freetext(c(paste(we, "done a study like this one before, some years ago"),
                                           other))$problem, info = we)
+  # also where the locale knows only English letters
+  withr::local_locale(c(LC_CTYPE = "C"))
+  for (l in c("ru", "el"))
+    expect_true(data_check_pii_freetext(paste(rep(answers[[l]], 3), 1:6))$problem, info = l)
 })
 
 # ── Demographic-column detection ──────────────────────────────────────────────
@@ -2119,6 +2140,16 @@ test_that("a column name that suggests personal data is confirmed by its values 
   expect_false(f("HLA-DOB", c(1985.34, 2001.7, 12.5)))
   expect_false(f("GEO_LOCATION_VILLAGE", c("Kibera", "Mathare")))
   expect_true(f("first_name", c("Anna", "Ben")))
+  # a number with decimals is no telephone number, a mean of answers for one
+  expect_false(f("phone_use_mean", c(11, 8, 13) / 3))
+  expect_false(f("phone_use_mean", c("3,66666667", "2,66666667")))
+  expect_true(f("phone", c("06.12345678", "0475.123456")))
+  expect_true(f("phone", "31612345678.0"))
+  # TRUE and FALSE, or no value at all, name nobody, whatever the column is called
+  expect_false(f("email_sent", c(TRUE, FALSE, NA)))
+  expect_false(f("RecipientEmail", c(NA, NA)))
+  expect_false(f("RecipientEmail", c("", NA)))
+  expect_true(f("RecipientEmail", c("", "ann")))
   # without values, as before
   expect_true(data_check_pii_name("phone")$problem)
   # a time after a date, or a browser's version, is not an IP address
@@ -2151,14 +2182,36 @@ test_that("a column name is matched with the accents its language writes (#368)"
   # "nombre" is a name in Spanish and a number in French
   expect_true(f("nombre", c("Ana", "Luis")))
   expect_false(f("nombre_enfants", c(0, 1, 2, 3)))
+  expect_false(f("nombre_enfants", c("1", "2", "3", "4 ou plus")))
   expect_false(f("nombre_habitants", 1e5))
   # "dni" is an identity number in Spanish and days in Polish and Czech
   expect_true(f("dni", c("12.345.678-Z", "X1234567L")))
+  expect_true(f("dni", c(10000000, 12000000)))
   expect_false(f("liczba_dni", c(3, 5, 2, 7)))
+  expect_false(f("liczba_dni", c(1, 2, 5) / 3))
   expect_false(f("po\u010det_dn\u00ed", c(3, 5, 2, 7)))
   # other words with accents are not identifying
   for (nm in c("r\u00e9ponse", "a\u00f1os", "Gr\u00f6\u00dfe", "\u00e9tat", "\u5e74\u9f62"))
     expect_false(f(nm), info = nm)
+})
+
+test_that("what is wrong with the values of a personal column is told without them (#368)", {
+  d <- withr::local_tempdir()
+  utils::write.csv(data.frame(
+    home_address = rep(c("Main Street 1", "main street 1", " Side Street 2"), 20),
+    phone = c(rep(c("0612345678", "0687654321"), 29), "0612345678 (home)", "unknown"),
+    city = rep(c("Utrecht", "utrecht", " Delft"), 20)),
+    file.path(d, "visits.csv"), row.names = FALSE)
+  f <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)$findings
+  detail <- function(col, check) f$detail[f$column == col & f$check == check]
+  hidden <- "(not shown, as they can be personal)"
+  expect_equal(detail("home_address", "Case issues"), paste("Categories differing only by case", hidden))
+  expect_equal(detail("home_address", "Whitespace"), paste("1 value with leading/trailing whitespace", hidden))
+  expect_equal(detail("phone", "Numeric as text"),
+               paste("Column is 96% numeric but 2 values cannot be parsed", hidden))
+  # other columns still quote theirs
+  expect_match(detail("city", "Case issues"), "Utrecht")
+  expect_match(detail("city", "Whitespace"), "Delft")
 })
 
 test_that("a study number in a path ends there, and a pilot study is a pilot (#648, K7)", {

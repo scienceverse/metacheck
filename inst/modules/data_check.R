@@ -1455,9 +1455,6 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       personal <- vapply(cls, function(c) c$personal, logical(1))
 
       stats_mat <- do.call(rbind, lapply(seq_along(df), function(j) {
-        # no statistics of personal values either: the lowest and the highest of
-        # a column of telephone numbers are two of the numbers
-        if (personal[j]) return(data_col_stats(NULL, df[[j]], counts = FALSE))
         c <- cls[[j]]
         x_for_stats <- c$numeric_values
         if (is.null(x_for_stats) && isTRUE(c$ambiguous) && isTRUE(c$is_numeric))
@@ -1468,7 +1465,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         identifier <- identical(c$role, "identifier")
         if (is.null(x_for_stats) && !identifier && .plain_number(df[[j]]))
           x_for_stats <- df[[j]]
-        data_col_stats(x_for_stats, df[[j]], counts = !identifier)
+        data_col_stats(x_for_stats, df[[j]], counts = !identifier && !personal[j])
       }))
 
       # (only the five values shown are turned into text, not the whole column)
@@ -1516,6 +1513,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         ambiguous         = vapply(cls, function(c) isTRUE(c$ambiguous), logical(1)),
         free_text         = vapply(cls, function(c) isTRUE(c$free_text), logical(1)),
         is_numeric        = is_numeric,
+        personal          = personal,
         is_qualtrics      = file_is_qualtrics,
         qualtrics_display_order = qualtrics_display_order,
         sample_values     = sample_vals,
@@ -1681,6 +1679,12 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       # (codes, numbers in the answers, batteries of items), before the level
       columns_df <- .col_answer_order(columns_df)
       columns_df <- .col_shape_level(columns_df)
+      # The statistics of personal values tell their shape and are then left out:
+      # the lowest and the highest of a column of telephone numbers are two of
+      # the numbers.
+      columns_df[columns_df$personal, c("mean", "sd", "se", "median", "min", "max", "range",
+                                        "p25", "p75", "iqr", "skewness", "kurtosis")] <- NA_real_
+      columns_df$personal <- NULL
       columns_df$free_text <- NULL
       columns_df$ambiguous <- NULL
       columns_df$is_numeric <- NULL
@@ -2608,6 +2612,10 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         pf <- data_check_pii_freetext(xt)
         if (pf$problem) col_finds[["Free-text (may hold PII)"]] <- pf$message
       }
+      # what is wrong with the values of a personal column is said without them
+      quoted <- intersect(names(col_finds), c("Numeric as text", "Case issues", "Whitespace"))
+      if (length(quoted) && .pii_column(col, x))
+        col_finds[quoted] <- sub(":.*", " (not shown, as they can be personal)", unlist(col_finds[quoted]))
 
       for (chk in names(col_finds)) {
         findings[[length(findings) + 1L]] <- data.frame(

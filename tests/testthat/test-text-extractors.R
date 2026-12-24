@@ -601,6 +601,15 @@ test_that("extract_p_values: a note stored as a footnote, and a table without a 
   # reports a result
   x$expanded <- p$text$text[match(x$text_id, p$text$text_id)]
   expect_equal(.p_not_test(x[order(x$text_id), ]), c(NA_character_, "legend", NA_character_, "legend", NA_character_))
+  # letters that mark groups, and letters in the study itself
+  notes <- c("Within a column, means that do not share a letter differ at p < .05." = "legend",
+             "Means with the same lowercase letter are not significantly different at p > .05." = "legend",
+             "In the letter-naming task, the two groups differed significantly at p < .05." = NA,
+             "After the consent letters were sent, the two groups differed at p < .05." = NA)
+  x <- extract_p_values(names(notes))
+  x$expanded <- names(notes)
+  x$place <- "footnote"
+  expect_equal(.p_not_test(x), unname(notes))
 
   # a table for which no caption was found has no line of its own; its
   # section_id is the section it is printed in, whose p-values stay in the body

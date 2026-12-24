@@ -424,7 +424,12 @@ test_that("the values of a column that data_check flags as personal are not copi
     # questions about e-mail: their names hold a personal word, their values do not
     email_use = rep(c("Never", "Rarely", "Sometimes", "Often", "Always"), 12),
     email_overload = rep(1:5, 12),
+    email_share = rep(c("0,12345", "0,23456", "0,34567"), 20),
+    email_ratio = rep(c(0.5, 2, Inf), 20),
+    email_sent = rep(c(TRUE, FALSE), 30),
     recipient_email = "*******",
+    # a whole number that differs in every row is no identifier when there are gaps
+    email_rt = 10000 + 37 * 1:60,
     remarks = c(paste("I live next to the", c("bakery", "church", "station", "school", "harbour", "library"),
                       "and I walked over this morning"), rep("no", 54))),
     file.path(repo, "trials.csv"), row.names = FALSE)
@@ -447,6 +452,17 @@ test_that("the values of a column that data_check flags as personal are not copi
   expect_equal(v$email_overload$summaryStatistic$mean, 3)
   expect_equal(length(v$email_overload$categoryStatistic), 5)
   expect_equal(names(v$recipient_email$categoryStatistic), "*******")
+  expect_equal(names(v$email_share$categoryStatistic), c("0,12345", "0,23456", "0,34567"))
+  expect_equal(length(v$email_ratio$categoryStatistic), 3)
+  expect_equal(v$email_sent$categoryStatistic, list(`TRUE` = 30L, `FALSE` = 30L))
+  # numbers that are left out are still described as numbers
+  expect_equal(v$phone[["metacheck:shape"]], "few whole numbers")
+  expect_equal(v$email_rt[["metacheck:shape"]], "whole numbers")
+  expect_equal(v$email_rt[["metacheck:role"]], "measure")
+  for (e in v[c("phone", "bsn", "email_rt")]) {
+    expect_null(e$minValue)
+    expect_null(e$summaryStatistic$mean)
+  }
 })
 
 test_that("two columns with one name do not get each other's example values (#368)", {

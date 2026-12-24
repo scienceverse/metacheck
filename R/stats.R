@@ -93,7 +93,8 @@ stats <- function(text, ...) {
 #   statcheck takes every "p = .11" for a p-value, also the end of
 #   "\u03b72 p = .11", so a sentence with one test and its effect size had two
 #   p-values, and the `apa_factor` of the test was 0.5. Some papers print the
-#   mathematical letter, or a Latin one that looks like eta;
+#   mathematical letter, or a Latin one that looks like eta. "\u03b52 p = .04"
+#   with a plain 2 and a space is left: it can be the p-value of an allele of APOE;
 # - the degrees of freedom in brackets (.df_brackets());
 # - a small p, a comma before it, and no "MSE = 0.02" between the test and its p;
 # - a decimal comma ("t(89) = 2,35, p = .021") as a point;
@@ -105,7 +106,7 @@ stats <- function(text, ...) {
   x <- gsub("[,;]\\s*MS[Ee]?\\s*=\\s*[\\d.,]*\\d(?=\\s*[,;])", "", x, perl = TRUE) |>
     .df_brackets() |>
     gsub(paste0(.chi_letter, "(\\s?)\u00b2"), "\\1\\22", x = _, perl = TRUE) |>
-    gsub(paste0("([\u03b7\u019e\u0220\u0273\U0001D702\u03c9\U0001D714\u03b5])",
+    gsub(paste0("([\u03b7\u019e\u0220\u0273\U0001D702\u03c9\U0001D714]|\u03b5(?!\\s?2\\s))",
                 "\\s?([2\u00b2])\\s?_?[pP](?=\\s?[<>=\u2264\u2265])"), "\\1p\\2", x = _, perl = TRUE) |>
     gsub("(?<=\\d)\\s*;\\s*(?=[pP]\\s?[<>=])", ", ", x = _, perl = TRUE) |>
     gsub("(?<![\\w.])P(?=\\s?[<>=])", "p", x = _, perl = TRUE) |>
@@ -120,7 +121,8 @@ stats <- function(text, ...) {
   })
   x
 }
-.chi_letter <- "([\u03c7\u03a7Xx\uab53\U0001D712\U0001D6D8\U0001D74C]|[Cc]hi)"
+# (not the x of "index\u00b2(1)")
+.chi_letter <- "([\u03c7\u03a7\uab53\U0001D712\U0001D6D8\U0001D74C]|(?<![a-z])(?:[Xx]|[Cc]hi))"
 
 # statcheck's `raw` with the sign that the paper prints
 .statcheck_raw <- function(raw, printed) {

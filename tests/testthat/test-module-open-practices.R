@@ -532,7 +532,9 @@ test_that("open_practices: the accession code of a database is not analysis code
   for (s in c("The coordinates have been deposited in the Protein Data Bank (PDB ID code 7XYZ).",
               "The structure has been deposited in the Protein Data Bank under code 7XYZ.",
               "The map is available in the EMDB under the code EMD-12345.",
-              "Raw data are available in GEO with the access code GSE12345."))
+              "Raw data are available in GEO with the access code GSE12345.",
+              "The sequences are available in GenBank under code V01234.",
+              "The data are deposited in Dryad under the code 10.5061/dryad.abc12."))
     expect_false(.open_practices_names_code(s), info = s)
 })
 
@@ -548,7 +550,43 @@ test_that("open_practices: the codes of a classification are not analysis code, 
               "The model diagnostic code is available at https://osf.io/abcde.",
               "The particle identification code is available at https://github.com/a/b.",
               "The image acquisition procedure code is available at https://osf.io/abcde.",
-              "The data are available with the code: https://github.com/a/b1."))
+              "The data are available with the code: https://github.com/a/b1.",
+              # a version is no entry of a database
+              "Our open-access code v1.0 is available at https://github.com/a/b.",
+              "Our open access code 2.1 is available at https://github.com/a/b."))
+    expect_true(module_run(test_paper(s), "open_practices")$summary_table$code_open, info = s)
+})
+
+test_that("open_practices: the plural 'codes' with a word that says what they code is not analysis code", {
+  for (s in c(# joc.194
+              'The mapping between meaning codes and definitions for each item can be found in the file "Definitions.csv" (https://osf.io/abcde/).',
+              "The ICD-10-CM codes and the dataset are available at https://osf.io/abcde.",
+              "The CPT-4 codes for each procedure are available at https://osf.io/abcde.",
+              "Data and country codes are available at https://osf.io/abcde.",
+              "The ICD-10-CM code of each patient is in the data at https://osf.io/abcde.")) {
+    mo <- module_run(test_paper(s), "open_practices")
+    expect_false(mo$summary_table$code_open, info = s)
+    expect_true(is.na(mo$summary_table$code_sharing), info = s)
+  }
+  for (s in c("Codes are available on the following public repository: https://github.com/a/b.",
+              "All field data and simulation codes are available from DRYAD: https://doi.org/10.5061/dryad.kprr4xhb9.",
+              "The trial-level data and the codes for the modeling process are available at https://osf.io/abcde.",
+              "The MATLAB codes are available at https://osf.io/abcde."))
+    expect_true(module_run(test_paper(s), "open_practices")$summary_table$code_open, info = s)
+  for (s in c("the associated codes are available", "Data & codes", "data/codes", "the numerical codes", "the C++ codes", "R codes",
+              "our customised codes", "the experiment codes"))
+    expect_true(.open_practices_names_code(s), info = s)
+})
+
+test_that("open_practices: the syntax that a study is about is not analysis code", {
+  for (s in c("All data and stimuli for the syntax experiments are available at https://osf.io/abcde.",
+              "Data on syntax and vocabulary are available at https://osf.io/abcde.")) {
+    mo <- module_run(test_paper(s), "open_practices")
+    expect_true(mo$summary_table$data_open, info = s)
+    expect_false(mo$summary_table$code_open, info = s)
+  }
+  for (s in c("Data, materials, and syntax for Studies 1 and 2 are available on OSF at https://osf.io/abcde.",
+              "More information can be found in the syntax file at https://osf.io/abcde."))
     expect_true(module_run(test_paper(s), "open_practices")$summary_table$code_open, info = s)
 })
 

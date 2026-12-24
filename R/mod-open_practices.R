@@ -68,7 +68,19 @@
 # current study are available ...", the sentence that Springer Nature and other
 # publishers give their authors for the data, says nothing about code. The code
 # of SPSS is called syntax, and that of Stata a do-file.
-.open_practices_code_words <- c("\\bcodes?\\b",
+# "Codes" are also those of a classification, which the word before them names
+# ("country codes", "item meaning codes"): the plural counts only without such a
+# word ("data and codes", "the associated codes") or with one about programs.
+.open_practices_codes <- paste0(
+  "(^|[.,;:(&/]|\\b(and|or|as|with|the|all|any|some|both|our|its|these|their|own|new|",
+  "related|relevant|associated|corresponding|accompanying|supporting|underlying|",
+  "necessary|required|following|original|full|complete|custom(i[sz]ed)?|in-house|",
+  "source|computer|computational|numerical|program(ming)?|simulation|model+ing|",
+  "implementation|experiment|",
+  "processing|learning|training|evaluation|plotting|replication|reproduction|statistical|",
+  "matlab|stata|sas|spss|mplus|stan|java|julia|fortran|c\\+\\+|github))\\s*\\bcodes\\b")
+.open_practices_code_words <- c("\\bcode\\b",
+                                .open_practices_codes,
                                 "\\bsyntax\\b",
                                 "\\bdo[- ]?files?\\b",
                                 "\\bsoftware\\b",
@@ -77,14 +89,18 @@
                                 "\\bpython\\b")
 
 # A code that names an entry of a database ("in the Protein Data Bank under
-# accession code 9X0E") or of a classification ("ICD-10 code") is no analysis code
+# accession code 9X0E") or of a classification ("ICD-10-CM code") is no analysis
+# code, and neither is the syntax that a study is about ("the syntax
+# experiments", "data on syntax")
 .open_practices_other_code <- paste0(
-  "\\b(accession|PDB( ID)?|ICD(-?[0-9]+)?|diagnosis|billing|CPT|postal|zip|QR)\\s+codes?\\b",
-  # in the plural only: "the model diagnostic code" is a program. "codes/" as in
-  # "item meaning codes/definitions"
-  "|\\b(diagnostic|procedure)\\s+codes\\b|\\bcodes(?=/)",
-  # only when the entry follows ("under code 7XYZ"): "our open-access code" is a program
-  "|\\b(access|entry|identification|under|under the|with the)\\s+codes?:?\\s+(?=[\\w-]*[0-9])")
+  "\\b(accession|PDB( ID)?|(ICD|CPT)([- ]?[0-9]+)?(-[A-Z]+)?|diagnosis|billing|postal|zip|QR)\\s+codes?\\b",
+  # as in "Diagnostic terminology/codes/system"
+  "|\\bcodes(?=/)",
+  # only when the entry follows ("under code 7XYZ", "under the code
+  # 10.5061/dryad.1ab"), not a version ("our open-access code v1.0 is available")
+  "|\\b(access|entry|identification|under|under the|with the)\\s+codes?:?\\s+",
+  "(?!(v[0-9]{1,2}|[0-9]{1,2}[.][0-9]{1,3})([.][0-9]{1,3}){0,2}(?![.]?[\\w/]))(?=[\\w-]*[0-9])",
+  "|\\bsyntax\\s+(experiment|stud(y|ies)|task|test|trial|condition|stimul|item|sentence|measure|score)|\\bon\\s+syntax\\b")
 
 #' Whether a sentence is about analysis code
 #'

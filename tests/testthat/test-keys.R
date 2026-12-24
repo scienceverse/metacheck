@@ -310,6 +310,11 @@ test_that("a key is removed whatever the system language, and after many letters
   suppressMessages(stringi::stri_locale_set(old))
   # one letter each, so that the key is looked for at its place in the text
   expect_equal(nchar(.tolower_long("A\u0130B")), 3)
+  # nor do these letters, or the mark that Windows writes at the start of a file,
+  # leave the text to tolower(), which follows the computer's language
+  testthat::with_mocked_bindings(.tolower_lines = function(...) stop("tolower() was used"), {
+    expect_equal(.tolower_long(c("\ufeffAK\u0130A", NA, "\ufeff")), c("\ufeffakia", NA, "\ufeff"))
+  })
   long <- paste0(strrep("\u0130STANBUL,34,1\n", 5200), line, "\n", strrep("a,1,2\n", 3000))
   expect_false(grepl(k, .key_remove(list(long))[[1]], fixed = TRUE))
 })

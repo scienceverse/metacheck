@@ -472,7 +472,7 @@
   "\u03c7\\s?[\u00b22\u2082]?|X\\s?[2\u00b2]|chi[- ]?squared?|chi\\s?[2\u00b2]|\u03c1|rho|\u03c4|\u03b2|\u03b7\u00b2?p?|\u03c9\u00b2?)",
   # a closing bar of an absolute value ("|t(68)| < 2") may stand before the comparison (#647)
   "[0-9]{0,4}\\s*(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])?\\s*\\|?\\s*",
-  "(?:=|<|>|\u2264|\u2265|\u00bc)\\s*[-\u2212\u00c0]?\\s*")
+  "(?:=|<|>|\u2264|\u2265|\u00bc)\\s*[-\u2212\u2013\u00c0]?\\s*")
 .test_stat_pattern <- paste0(.test_stat_head, "\\.?\\d")
 # the same, with a value that is not 0 ("d = 0", "T = 0.00" are left out):
 # a p-value of exactly 0 needs a large statistic (#642)
@@ -648,8 +648,8 @@
     "(?!\u03b1(?![\\w\u0370-\u03ff]))",
     "(?:[A-Za-z\u0370-\u03ff][A-Za-z\u0370-\u03ff0-9\u00b2_]{0,5}|\u03c7\\s?[\u00b22\u2082]?|X\\s[2\u00b2])",
     "\\s*(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])?\\s*",
-    "(?:=|<|>|\u2264|\u2265|\u00bc)\\s*[-\u2212\u00c0]?\\s*\\.?\\d")
-  ci <- "\\bCI\\b\\s*[\\[(=:]?\\s*[-\u2212\u00c0]?\\.?\\d|\\d+\\s*%\\s*CI\\b"
+    "(?:=|<|>|\u2264|\u2265|\u00bc)\\s*[-\u2212\u2013\u00c0]?\\s*\\.?\\d")
+  ci <- "\\bCI\\b\\s*[\\[(=:]?\\s*[-\u2212\u2013\u00c0]?\\.?\\d|\\d+\\s*%\\s*CI\\b"
   test_stat <- .test_stat_pattern
   # a p with a correction name is a p-value too ("pFWE < .05", #642)
   p_value <- paste0("(?<![\\w])", .p_word, "(?:[\\s_-]?", .p_subscripts, ")?",
@@ -711,12 +711,15 @@
   # "means with different subscripts differ". In the body the same words
   # report a result against the level ("the groups differed at p < .05").
   # A footnote can do so too: it is a legend only when it is the note of a table
-  # ("Note. ...") or names the letters.
+  # ("Note. ...") or names the letters that mark the groups ("share a letter",
+  # not "the letter-naming task").
   place <- p$place %||% rep("body", nrow(p))
+  marks <- paste0("\\b(?:super|sub)scripts?\\b|\\bletters?\\s+in\\s+common\\b|",
+                  "\\b(?:shar\\w+|same|common|different|differing|distinct|(?:lower|upper)-?\\s?case)\\s+",
+                  "(?:\\w+\\s+){0,2}letters?\\b(?!-)")
   in_note <- place %in% c("table_note", "figure_caption") |
     (place %in% "footnote" &
-       grepl("^\\W*notes?\\s*[.:]|\\b(?:super|sub)scripts?\\b|\\bletters?\\b", sentence,
-             perl = TRUE, ignore.case = TRUE))
+       grepl(paste0("^\\W*notes?\\s*[.:]|", marks), sentence, perl = TRUE, ignore.case = TRUE))
   note_before <- paste0("\\b(?:differ(?:s|ed)?|different|significan(?:t|ce|tly))\\s+(?:significantly\\s+)?",
                         "(?:at|from\\s+(?:zero|0|chance|each\\s+other)\\s+at)\\s*(?:the\\s+)?",
                         "(?:\\(?\\s*(?:two|one)-tailed\\s*\\)?\\s*)?(?:level\\s+of\\s+)?$")

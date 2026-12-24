@@ -90,9 +90,9 @@
     # its sister journals; "None.")
     if (grepl("^disclosures?(?:statement)?$", gsub("[^a-z]", "", tolower(head)), perl = TRUE) &&
         !grepl(paste0(.coi_interest_words, "|", .coi_nothing_to_disclose, "|",
-                      # not "None of the participants withdrew."
-                      "^\\W*(?:none|nil|nothing)\\b(?!\\s+(?:of|in)\\b)|",
-                      "^\\W*none of the authors\\b.{0,60}\\b(?:disclos|declar)"),
+                      # not "None of the participants withdrew." or "Nothing was written by AI."
+                      "^\\W*(?:none|nil|nothing)\\b(?!\\s+(?:of|in|is|are|was|were|has|have)\\b)|",
+                      "^\\W*none of the authors\\b.{0,60}\\b(?:to (?:disclose|declare|report)|disclosures?)\\b"),
                paste(body, collapse = " "), ignore.case = TRUE, perl = TRUE))
       return(NULL)
     txt <- trimws(paste(c(if (nzchar(head)) head, body[!is.na(body)]), collapse = " "))
