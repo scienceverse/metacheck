@@ -12,7 +12,7 @@
 #' @returns a list: `paper_id`, `prereg_claim` (logical), `not_preregistered`
 #'   (the sentence, or NA) and `registered_report` (logical), one value per
 #'   paper; `claim_sentences`, "paper_id text_id" of each sentence that says
-#'   something was registered
+#'   something was registered, and `claim_text`, the sentence
 #' @noRd
 .prereg_statements <- function(paper) {
   ids <- paper_id(paper) %||% character(0)
@@ -65,7 +65,8 @@
     prereg_claim = prereg_claim,
     not_preregistered = not_preregistered,
     registered_report = unname(registered_report[seq_along(ids)]),
-    claim_sentences = paste(sent$paper_id, sent$text_id)[claim]
+    claim_sentences = paste(sent$paper_id, sent$text_id)[claim],
+    claim_text = text[claim]
   )
 }
 
@@ -486,8 +487,7 @@ ap_schema <- function(table_ap) {
     return(data.frame())
   }
 
-  ap_id <- table_ap$ap_url |>
-    sub("^https://aspredicted\\.org/", "", x = _) |>
+  ap_id <- .ap_path(table_ap$ap_url) |>
     sub("\\.pdf.*", "", x = _) |>
     sub("blind\\.php\\?x\\=", "", x = _)
 
@@ -805,7 +805,7 @@ prereg_schema <- data.frame(
 # one "field_name\nvalue" block per non-empty schema field, so RegCheck
 # receives the full structured content of the preregistration
 prereg_row_text <- function(row) {
-  skip <- c("paper_id", "link", "ia_url")
+  skip <- c("paper_id", "link", "ia_url", "via_project", "counted")
   out <- character(0)
   for (nm in setdiff(names(row), skip)) {
     val <- row[[nm]]
@@ -817,3 +817,11 @@ prereg_row_text <- function(row) {
   paste(out, collapse = "\n\n")
 }
 
+# whether a prereg_info row has any answer, besides the title, template and
+# dates that every registration has (not when the plan is in an attached
+# document)
+prereg_row_has_answers <- function(row) {
+  about <- c("id", "title", "template_name", "date_created", "date_modified",
+             "date_registered", "embargo_end_date")
+  nzchar(prereg_row_text(row[setdiff(names(row), about)]))
+}

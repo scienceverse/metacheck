@@ -378,6 +378,110 @@ test_that("a project's registration is found, a project called registered is fla
   expect_equal(mo$summary_table$not_preregistered, c(TRUE, FALSE))
 })
 
+test_that("what a link, a project and a registration count for", {
+  reg <- function(id, ...) {
+    list(id = id, type = "registrations",
+         attributes = list(title = paste("Registration", id), registration_supplement = "OSF Preregistration", ...))
+  }
+  answer <- \(type, info = NULL, registrations = list()) list(type = type, info = info, registrations = registrations)
+  osf <- list(
+    proj1 = answer("nodes", registrations = list(reg("reg01"))),
+    proj2 = answer("nodes"),
+    reg01 = answer("registrations", reg("reg01")),
+    gone1 = answer("registrations", reg("gone1", withdrawn = TRUE)),
+    priv1 = answer("inaccessible"),
+    "priv1?view_only=1e70" = answer("registrations", reg("priv1")),
+    priv2 = answer("inaccessible"),
+    "priv2?view_only=1e70" = answer("nodes")
+  )
+  local_mocked_bindings(
+    .osf_lookup = function(guid) osf[[guid]],
+    aspredicted_info = function(urls, ...) {
+      data.frame(ap_url = unique(urls), title = "Study A", AP_hypotheses = "H1", error = NA_character_)
+    },
+    .ctgov_fetch = function(ids) list(),
+    .package = "metacheck"
+  )
+  run <- function(...) module_run(test_paper(c(...)), "prereg_check")
+  report <- function(mo) paste(unlist(mo$report), collapse = "\n")
+
+  # 1. the project a sentence gives for the data, beside the registration, is
+  # not called registered; the number may have been given before
+  for (given in c("https://osf.io/reg01", "https://osf.io/priv1", "https://aspredicted.org/abc12.pdf",
+                  "AsPredicted #45678", "ClinicalTrials.gov", "NCT01234567")) {
+    mo <- run("We ran a trial (NCT01234567).",
+              sprintf("The study was preregistered (%s), and the data are at https://osf.io/proj2.", given))
+    expect_equal(mo$summary_table$project_without_registration, 0, info = given)
+    expect_false(mo$traffic_light == "yellow", info = given)
+  }
+  # but one in a sentence of its own, or beside another project, is, also when
+  # it was read with its view-only key and cannot be read without
+  for (s in list(c("Study 1 was preregistered (https://osf.io/reg01).", "Study 2 was preregistered (https://osf.io/proj2)."),
+                 "The studies were preregistered (https://osf.io/proj1 and https://osf.io/proj2).",
+                 "The study was registered (UTN U1111-1234-5678) at https://osf.io/proj2.",
+                 "As predicted, the preregistered effect was larger (https://osf.io/proj2).",
+                 c("The study was preregistered (https://osf.io/priv2/?view_only=1e70).", "Files: https://osf.io/priv2."))) {
+    mo <- run(s)
+    expect_equal(mo$summary_table$project_without_registration, 1)
+    expect_equal(mo$traffic_light, "yellow")
+  }
+
+  # 2. links work in the report, however the article writes them
+  mo <- run("The protocol was registered on OSF (osf.io/proj2).")
+  expect_match(report(mo), "href='https://osf.io/proj2'", fixed = TRUE)
+  linked <- function(url) report(module_run(test_paper("We ran a study.", url = url), "prereg_check"))
+  for (u in c("osf.io/proj1", "doi:10.17605/OSF.IO/PROJ1", "http://http://osf.io/proj1")) {
+    expect_match(linked(u), "links the OSF project <a href='https://osf.io/proj1'", fixed = TRUE, info = u)
+  }
+  for (u in c("https://doi.org/10.17605/OSF.IO/PROJ1", "http://osf.io/proj1")) {
+    expect_match(linked(u), paste0("links the OSF project <a href='", u, "'"), fixed = TRUE)
+  }
+  expect_match(linked("aspredicted.org/abc12.pdf"), "href='https://aspredicted.org/abc12.pdf'", fixed = TRUE)
+
+  # 3. a registration read with its view-only key is not also inaccessible
+  mo <- run("We preregistered the study (https://osf.io/priv1/?view_only=1e70).", "See osf.io/priv1.")
+  expect_equal(mo$summary_text, "We found 1 preregistration.")
+  mo <- run("We preregistered the study (https://osf.io/priv1).")
+  expect_match(mo$summary_text, "1 OSF link could not be accessed", fixed = TRUE)
+
+  # 4. a withdrawn registration is named as withdrawn, without the advice to
+  # check its full text
+  mo <- run("We preregistered the study (https://osf.io/gone1).")
+  expect_equal(mo$summary_table$preregistration, 1)
+  expect_match(report(mo), "</a> was withdrawn: the OSF no longer shows the answers", fixed = TRUE)
+  expect_no_match(report(mo), "manually checking the full preregistration", fixed = TRUE)
+  mo <- run("We preregistered the studies (https://osf.io/gone1 and https://osf.io/reg01).")
+  expect_match(report(mo), "manually checking the full preregistration", fixed = TRUE)
+  expect_no_match(report(run("Preregistered: https://osf.io/reg01.")), "withdrawn", fixed = TRUE)
+
+  # 5. in a list, a paper that links the project counts its registration also
+  # when another paper links the registration itself
+  mo <- module_run(paperlist(test_paper("Preregistered: https://osf.io/reg01."),
+                             test_paper("Preregistered: https://osf.io/proj1."),
+                             test_paper("Preregistered: https://osf.io/reg01, see https://osf.io/proj1.")), "prereg_check")
+  expect_equal(mo$summary_table$preregistration, c(1, 1, 1))
+  expect_equal(mo$table$via_project[match(mo$summary_table$paper_id, mo$table$paper_id)], c(NA, "proj1", NA))
+
+  # 6. one AsPredicted preregistration given with http:// and https:// is one
+  ap <- c("http://aspredicted.org/abc12.pdf", "https://aspredicted.org/abc12.pdf")
+  for (urls in list(ap, sub("//", "//www.", ap[1]), c(ap[2], sub("//", "//www.", ap[2])))) {
+    mo <- module_run(test_paper(url = urls), "prereg_check")
+    expect_equal(mo$summary_table$preregistration, 1)
+    expect_equal(mo$table$id, "abc12")
+  }
+  expect_no_warning(mo <- module_run(paperlist(test_paper(url = ap[1]), test_paper(url = ap[2])), "prereg_check"))
+  expect_equal(mo$summary_table$preregistration, c(1, 1))
+})
+
+test_that("a WHO Universal Trial Number is not a registration", {
+  mo <- module_run(test_paper("The Universal Trial Number (UTN) is U1111-1234-5678."), "prereg_check")
+  expect_equal(mo$summary_table$registrations_other, 0)
+  expect_equal(mo$summary_text, "No preregistration links were found.")
+  local_mocked_bindings(.ctgov_fetch = function(ids) list(), .package = "metacheck")
+  mo <- module_run(test_paper("The trial was registered (NCT01234567; UTN U1111-1234-5678)."), "prereg_check")
+  expect_equal(mo$summary_table$registration_ids, "NCT01234567")
+})
+
 test_that("osf_type() tells a failed request from a refusal (#541)", {
   types <- testthat::with_mocked_bindings(
     c(osf_type("abcde"), osf_type("fghij")),

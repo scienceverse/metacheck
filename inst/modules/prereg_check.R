@@ -9,7 +9,7 @@
 #'
 #' The module can’t extract information from non-structured preregistration templates (i.e., where the preregistration is uploaded in a single text field) and it can’t retrieve information in preregistrations that are stored as text documents on the OSF.
 #'
-#' When the article links an OSF project and not the registration, the registrations made from that project are read, and the report says that the article links the project. When the sentence with the link says the study was registered, and no registration was made from the project, the report says so and the check is yellow: a project can be changed after the fact. An Open-Ended Registration, the OSF's free-text template that is also used to store a fixed copy of files, counts as a preregistration only when the article says, without denying it, that the study was preregistered, or the sentence with the link says it was registered; otherwise it is named in the report and not counted (`open_ended_not_counted`). When the arrow package is installed, registrations on the OSF, ClinicalTrials.gov, PROSPERO and the registries of the WHO network are first looked up in metacheck's online snapshots (github.com/scienceverse/snapshots, at the European Open Science Cloud or else GitHub). The OSF, ClinicalTrials.gov and PROSPERO are asked only for what is not found there, the OSF once per linked id. A snapshot can be some time behind; `options(metacheck.snapshot.url = FALSE)` turns this off. The answers are kept for the session (`osf_cache_clear()`).
+#' When the article links an OSF project and not the registration, the registrations made from that project are read, and the report says that the article links the project. When the sentence with the link says the study was registered, no registration was made from the project, and the sentence links no registration and names no other registry, the report says so and the check is yellow: a project can be changed after the fact. An Open-Ended Registration, the OSF's free-text template that is also used to store a fixed copy of files, counts as a preregistration only when the article says, without denying it, that the study was preregistered, or the sentence with the link says it was registered; otherwise it is named in the report and not counted (`open_ended_not_counted`). When the arrow package is installed, registrations on the OSF, ClinicalTrials.gov, PROSPERO and the registries of the WHO network are first looked up in metacheck's online snapshots (github.com/scienceverse/snapshots, at the European Open Science Cloud or else GitHub). The OSF, ClinicalTrials.gov and PROSPERO are asked only for what is not found there, the OSF once per linked id. A snapshot can be some time behind; `options(metacheck.snapshot.url = FALSE)` turns this off. The answers are kept for the session (`osf_cache_clear()`).
 #'
 #' The module also finds the registration numbers of other study registries in the text and links of the article (`registration_ids()`): ClinicalTrials.gov, ISRCTN, the EU registers (EudraCT, CTIS), the WHO's primary clinical trial registries (ANZCTR, ChiCTR, DRKS, CTRI, jRCT and UMIN, PACTR, IRCT, the Netherlands Trial Register, ReBEC, CRiS, TCTR and others), PROSPERO and INPLASY, Research Registry, the EU PAS Register, the HKU Clinical Trials Registry, the AEA RCT Registry, EGAP, RIDIE, PreclinicalTrials.eu and the Animal Study Registry. These are named in the report with a link to the record where one can be made, and returned as `registrations`; they are not counted in `preregistration`. The summary table gives their number (`registrations_other`) and the numbers themselves (`registration_ids`). The study's own registrations on ClinicalTrials.gov (`ctgov_info()`, up to 100 in one request), ISRCTN (`isrctn_info()`, up to 40 in one request), DRKS (`drks_info()`, one request every 10 seconds), the EU Clinical Trials Register (`euctr_info()`, up to 5 in one request), CTIS (`ctis_info()`, one request each), the AEA RCT Registry (`aea_info()`, one request each), PreclinicalTrials.eu (`pcte_info()`, all in one request), the Animal Study Registry (`asr_info()`, its DataCite metadata), INPLASY (`inplasy_info()`, the protocol's PDF) , PROSPERO (`prospero_info()`, one request each) and, from a snapshot of the WHO ICTRP when there is one (`ictrp_info()`, no requests to the registries), the other registries of the WHO network (ANZCTR, ChiCTR, CRiS, CTRI, jRCT and UMIN, IRCT, PACTR, the Dutch register and others) are read. For ClinicalTrials.gov the report gives when each was registered and the study started, the sample size and the primary outcomes; ClinicalTrials.gov gives the current version of a registration, which may have been changed since the study started. For ISRCTN, which keeps the earlier text of a changed item, it gives when the trial was registered and recruitment started, which items have changed, and the primary outcomes as registered. For PROSPERO, which keeps every version, it gives when the review was registered and started, how far the review was when it was registered, which items have changed since, and the main outcomes as registered. They are returned as `registration_info`, and `registered_after_start` in the summary table counts those registered after the study started (for a review on PROSPERO: after data extraction had started, or, when the record does not give the stage of the review, after its start date), which makes the check yellow. A registration that could not be read, because the registry did not answer or does not have the number, is named with the reason, which is also in the column `error` of `registrations`. The content of the other registries is not read yet.
 #'
@@ -45,9 +45,18 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   # table ----
   links_ap <- aspredicted_links(paper)
   links_osf <- osf_links(paper)
+  # addresses that work in the report: an article also writes "osf.io/abcde",
+  # "doi:10.17605/OSF.IO/ABCDE" or "http://http://osf.io/abcde". An AsPredicted
+  # link with http:// and with https:// is one
+  links_osf$href <- sub("^(?!https?://[a-z][a-z0-9.-]*/).*?((www\\.)?osf\\.io/?[^/]*)", "https://\\L\\1\\E",
+                        links_osf$href, ignore.case = TRUE, perl = TRUE)
+  links_ap$href <- sub("^(?!https://[a-z]).*?(?=(www\\.)?aspredicted\\.org)", "https://",
+                       links_ap$href, ignore.case = TRUE, perl = TRUE)
   # registration numbers of the other registries (ClinicalTrials.gov, ISRCTN,
   # the WHO's primary registries, PROSPERO, ...): found and named, not read
   regs_other <- registration_ids(paper)
+  # a WHO Universal Trial Number identifies a trial and is no registration of it
+  regs_other <- regs_other[!regs_other$registry %in% "utn", , drop = FALSE]
 
   # what the article itself says ----
   # Whether it says the study was (not) preregistered, and whether it is a
@@ -277,15 +286,18 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   # withdrawn, or deleted) is a different finding from "not a registration at
   # all" (see #361), so keep that distinction instead of letting both read
   # identically as "no registration was linked".
-  inaccessible_ids <- osf_ids[link_types %in% "inaccessible"]
+  # Not an id that was read through another link to it, with its view-only key.
+  was_read <- bare_id(osf_ids) %in% bare_id(osf_ids[link_types %in% c("registrations", "nodes")])
+  inaccessible_ids <- osf_ids[link_types %in% "inaccessible" & !was_read]
   # A link the OSF did not answer for (no connection, a server error, too
   # many requests, or a refusal without a reason) could not be checked at all:
   # it may be a registration, and it is not known to be private or withdrawn
   # (#541)
-  unreachable_ids <- osf_ids[link_types %in% "unreachable"]
+  unreachable_ids <- osf_ids[link_types %in% "unreachable" & !was_read]
 
   # the registrations: those the article links, then those made from a
-  # project it links; each once
+  # project it links, also when another article of the list links the
+  # registration itself; each is kept once per article below
   regs <- list()
   for (id in osf_ids[link_types %in% "registrations"]) {
     info <- lookups[[id]]$info
@@ -295,8 +307,8 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   project_ids <- osf_ids[link_types %in% "nodes"]
   for (id in project_ids) {
     for (info in lookups[[id]]$registrations) {
-      if (is.null(info$id) || !is.null(regs[[info$id]])) next
-      regs[[info$id]] <- list(info = info, via = bare_id(id))
+      if (is.null(info$id)) next
+      regs[[paste(info$id, bare_id(id))]] <- list(info = info, via = bare_id(id))
     }
   }
 
@@ -309,9 +321,21 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
 
   # A project the article calls registered, from which no registration was
   # made: an OSF project can be changed at any time, so it does not do what
-  # the article says (#749)
+  # the article says (#749). Not when the same sentence gives the registration
+  # elsewhere, as the project is then the place of the data ("was preregistered
+  # at <link>, and the data are at <link>"): it links a registration, or a page
+  # that could not be read and may be one, or it names another registry
   no_reg <- vapply(project_ids, \(id) length(lookups[[id]]$registrations) == 0, logical(1))
-  project_only <- links_osf[links_osf$id %in% bare_id(project_ids[no_reg]) & links_osf$claim, , drop = FALSE]
+  sentence <- \(x) paste(x$paper_id, x$text_id)
+  may_be_reg <- c(osf_ids[link_types %in% "registrations"], inaccessible_ids, unreachable_ids)
+  numbers <- .prereg_numbers_in(said$claim_text)
+  names_registry <- grepl("(?i:aspredicted|clinicaltrials\\.gov|\\bprospero\\b)|As Predicted", said$claim_text, perl = TRUE) |
+    seq_along(said$claim_text) %in% numbers$i[!numbers$registry %in% "utn"]
+  reg_given <- c(sentence(links_ap), sentence(regs_other[regs_other$role == "registration", ]),
+                 sentence(links_osf[links_osf$id %in% bare_id(may_be_reg), ]),
+                 said$claim_sentences[names_registry])
+  project_only <- links_osf[links_osf$id %in% bare_id(project_ids[no_reg]) & links_osf$claim &
+                              !sentence(links_osf) %in% reg_given, , drop = FALSE]
   project_only <- project_only[!duplicated(paste(project_only$paper_id, project_only$id)), , drop = FALSE]
   project_only_text <- if (nrow(project_only) > 0) sprintf(
     "The article says the study was registered, but the linked OSF %s; a project can be changed after the fact: %s.",
@@ -467,8 +491,11 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
     prereg_info$key <- link_key(prereg_info$link)
     via <- !is.na(prereg_info$via_project)
     prereg_info$key[via] <- paste0("osf:", prereg_info$via_project[via])
-    prereg_info <- dplyr::left_join(prereg_info, paper_ids, by = "key")
+    prereg_info <- dplyr::left_join(prereg_info, paper_ids, by = "key", relationship = "many-to-many")
     prereg_info$key <- NULL
+    # each once per article: also when it links a registration and the project
+    # it was made from, or an AsPredicted page with and without "www."
+    prereg_info <- prereg_info[!duplicated(paste(prereg_info$paper_id, tolower(prereg_info$id))), , drop = FALSE]
   }
 
   # An Open-Ended Registration is the OSF's free-text template, which is
@@ -498,6 +525,12 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
             plural(length(found), "is", "are"),
             paste(link(found), collapse = ", "))
   }, character(1))
+  # the OSF removes the answers of a registration that is withdrawn
+  withdrawn <- unique(counted$link[counted[["description"]] %in% "WITHDRAWN"])
+  withdrawn_text <- if (length(withdrawn) > 0) sprintf(
+    "%s %s withdrawn: the OSF no longer shows the answers, so %s cannot be compared with the article.",
+    paste(link(withdrawn), collapse = ", "), plural(length(withdrawn), "was", "were"),
+    plural(length(withdrawn), "it", "they"))
 
   # traffic light ----
   # yellow when the article calls a project registered that has no
@@ -543,7 +576,7 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
 
   # report ----
   has_sample_size <- "sample_size_text" %in% names(counted)
-  report_text <- sprintf(
+  report_text <- if (!all(counted$link %in% withdrawn)) sprintf(
     "Meta-scientific research has shown that deviations from preregistrations are often not reported or checked, and that they often concern the sample size, the exclusion criteria and the statistical analysis. We recommend manually checking the full preregistration at the link%s above%s.",
     nrow(counted) |> plural(),
     ifelse(has_sample_size, ", and have provided the preregistered sample size", "")
@@ -595,6 +628,7 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
     summary_text,
     scroll_table(prereg_link_table),
     via_text,
+    withdrawn_text,
     report_text,
     open_ended_text,
     project_only_text,

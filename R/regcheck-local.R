@@ -108,6 +108,8 @@ regcheck_setup_local <- function(python = NULL) {
 #'
 #' **Python path** (`method = "python"`):
 #' Requires Python 3.12+ and Ollama. Run [regcheck_setup_local()] once first.
+#' The server does not get an `OPENAI_API_KEY` you have set, as it would then
+#' send the texts to OpenAI.
 #'
 #' In both cases, Ollama must be running with the required models pulled.
 #' The embedding model is fixed; the language model can be any Ollama model
@@ -208,6 +210,10 @@ regcheck_start_local <- function(method = c("docker", "python"),
     }
     message("Starting local RegCheck server (Python) at http://localhost:", port,
             " (model: ", model, ") ...")
+    # With an OpenAI key the server sends all passages of both texts to OpenAI
+    # to find the ones that match, also with client = "ollama". Empty, and not
+    # only left out, so that a .env file does not set it either.
+    env <- Sys.getenv()
     proc <- processx::process$new(
       command = uvicorn,
       args    = c("backend.main:create_app", "--factory",
@@ -215,7 +221,8 @@ regcheck_start_local <- function(method = c("docker", "python"),
                   "--port", as.character(port)),
       wd      = app_dir,
       env     = c(
-        Sys.getenv(),
+        env[names(env) != "OPENAI_API_KEY"],
+        OPENAI_API_KEY     = "",
         OLLAMA_MODEL       = model,
         REGCHECK_API_TOKEN = Sys.getenv("REGCHECK_API_TOKEN")
       ),
