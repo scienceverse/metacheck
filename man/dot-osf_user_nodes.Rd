@@ -13,7 +13,8 @@
 }
 \value{
 a character vector of unique project IDs, or \code{character(0)} when the
-user has no visible projects
+user has no visible projects; with the attribute \code{osf_error} of
+\code{\link[=osf_user_projects]{osf_user_projects()}} when they could not be listed
 }
 \description{
 The IDs from \code{\link[=osf_user_projects]{osf_user_projects()}}, for callers that only need the vector.

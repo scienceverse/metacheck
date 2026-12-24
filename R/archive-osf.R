@@ -211,10 +211,11 @@ osf_cache_clear <- function() {
 #'   separate from, and in addition to, this function's own in-memory,
 #'   session-only cache described above. With `recursive = TRUE` this is the
 #'   whole listing, components and files included, kept only when every part
-#'   of it was read. A listing that stopped at `max_requests` is kept with the
-#'   folders still to be opened, and the next call with `cache = TRUE` goes on
-#'   from there with up to `max_requests` more requests, until the listing is
-#'   complete. Off by default.
+#'   of it was read; a private link in it is asked for again each time. A
+#'   listing that stopped at `max_requests` is kept with the folders still to
+#'   be opened, and the next call with `cache = TRUE` goes on from there with up
+#'   to `max_requests` more requests, until the listing is complete. Off by
+#'   default.
 #' @param max_requests with `recursive = TRUE`, the largest number of requests
 #'   to the OSF API for listing components and folders (the records of the
 #'   projects themselves are not counted). The OSF needs one request per folder,
@@ -277,9 +278,14 @@ osf_info <- function(osf_url, id_col = 1,
   if (!is.null(disk_key) && nchar(disk_key) > 150) disk_key <- NULL
   if (!is.null(disk_key)) {
     hit <- .repo_info_cache_get("osf_listing", disk_key)
-    # "private" is not kept any more (see the end of this function); one
-    # stored before that is asked for again
-    if (is.data.frame(hit) && any(.col_chr(hit, "osf_type") %in% "private")) hit <- NULL
+    # A private link is asked for again, and when it is private no longer the
+    # listing is made anew: it was kept for good, also after the authors had
+    # made the project public.
+    if (is.data.frame(hit)) {
+      private <- .col_chr(hit, "osf_type") %in% "private"
+      if (any(private) && (all(private) ||
+          !all(.osf_info(unique(hit$osf_id[private]), pb = pb)$osf_type %in% "private"))) hit <- NULL
+    }
     if (is.data.frame(hit)) {
       # a listing stored with a project's first 10 contributors only gets the
       # full list, and is stored again with it (#682)
@@ -382,10 +388,11 @@ osf_info <- function(osf_url, id_col = 1,
     # that answers with a failed or short page (a refusal under load) is noted
     # too (`failed_urls`): such a listing is not kept in any cache, because it
     # lacks files the project has. A folder the OSF calls not found or gone
-    # is a settled answer, not a short listing; so is one it calls forbidden,
-    # except an OSF Storage folder or a component listing in a project the
-    # OSF has already shown to be public, as the OSF also refuses public
-    # projects for a while under load (see .osf_info()). Each stage asks for
+    # is a settled answer, not a short listing; so is one it calls forbidden
+    # (a 401, or a 403 with a reason, see .osf_refused()), except an OSF
+    # Storage folder or a component listing in a project the OSF has already
+    # shown to be public, as the OSF also refuses public projects for a while
+    # under load (see .osf_info()). Each stage asks for
     # its failed folders once more after waiting (.osf_retry_wait()), and
     # what still fails makes the listing short (`short`, the column
     # `listing_short`): in a corpus run, a project's listing lacked the files
@@ -449,16 +456,20 @@ osf_info <- function(osf_url, id_col = 1,
       rows[is.na(rows$osf_id) | !rows$osf_id %in% seen$osf_id, , drop = FALSE]
     }
 
+    is_container <- info$osf_type %in% c("nodes", "registrations") &
+      !is.na(info$children %||% NA_character_)
+    roots <- info$osf_id[is_container]
     st <- if (!is.null(disk_key)) .repo_info_cache_get("osf_listing_part", disk_key) else NULL
+    # progress made while one of the links was private has none of its files:
+    # when that has changed, the listing starts again
+    if (is.list(st) && !is.null(st$roots) && !setequal(st$roots, roots)) st <- NULL
     if (is.list(st) && !is.null(st$stage)) {
       sprintf("Going on with the listing a previous run stopped (%d file%s so far)",
               sum(st$files$kind %in% "file"), plural(sum(st$files$kind %in% "file"))) |>
         list(what = _) |>
         pb$tick(0, tokens = _)
     } else {
-      is_container <- info$osf_type %in% c("nodes", "registrations") &
-        !is.na(info$children %||% NA_character_)
-      st <- list(stage = "trees", trees = info$osf_id[is_container],
+      st <- list(stage = "trees", trees = roots, roots = roots,
                  child = data.frame(), providers = data.frame(),
                  missing = character(0), covered = character(0),
                  walked = data.frame(), urls = character(0),
@@ -628,16 +639,18 @@ osf_info <- function(osf_url, id_col = 1,
   # for the next run to go on with (see `st` above); the progress file is
   # removed once the listing is complete. After a failed or short folder
   # nothing new is stored, so a gap is never kept as part of a listing; a
-  # stored progress file then stays as it was. A private item is not kept in
-  # the lasting cache, as in .osf_info(): it can be made public later.
+  # stored progress file then stays as it was. A private link can be made
+  # public later, so alone it is not kept in the lasting cache, as in
+  # .osf_info(); beside others it is kept, and asked for again in the next run.
   failed <- !is.na(.col_chr(data, "error"))
   if (!any(failed) && !short) {
     if (use_cache) assign(if (cut) cut_key else cache_key, data, envir = .osf_listing_cache)
-    if (!is.null(disk_key) && !any(.col_chr(data, "osf_type") %in% "private")) {
+    if (!is.null(disk_key)) {
       if (cut) {
         .repo_info_cache_put("osf_listing_part", disk_key, st)
       } else {
-        .repo_info_cache_put("osf_listing", disk_key, data)
+        if (!all(.col_chr(data, "osf_type") %in% "private"))
+          .repo_info_cache_put("osf_listing", disk_key, data)
         unlink(.repo_info_cache_path("osf_listing_part", disk_key))
       }
     }
@@ -834,12 +847,13 @@ osf_type <- function(guid) {
   else NULL
 }
 
-# Whether a refusal (HTTP 403) of this listing url, in a project the OSF has
-# shown to be public, is a refusal under load rather than a settled answer
-# (see osf_info()): a component listing (/children/), a node's list of
-# storages (/files/), or an OSF Storage folder. A linked storage such as
-# Google Drive or Dropbox can refuse for good when its link to the account
-# has lapsed, so its folders keep a 403 as settled.
+# Whether a refusal (HTTP 401, or 403 with a reason) of this listing url, in a
+# project the OSF has shown to be public, is a refusal under load rather than
+# a settled answer (see osf_info()): a component listing (/children/), a
+# node's list of storages (/files/), or an OSF Storage folder. A linked
+# storage such as Google Drive or Dropbox can refuse for good when its link to
+# the account has lapsed, so its folders keep a 403 with a reason as settled.
+# A 403 without a reason is never settled (.osf_refused()).
 .osf_refusable_url <- function(url) {
   url <- sub("\\?.*$", "", url)
   grepl("/children/?$|/files/?$|/files/osfstorage(/[^/]*)?/?$", url)
@@ -2346,7 +2360,8 @@ osf_file_download <- function(osf_id,
 #' @param page_start the first page of 10 entries
 #' @param page_end the last page of 10 entires to read
 #'
-#' @returns a table of preprint info
+#' @returns a table of preprint info; no rows, with a warning, when the OSF
+#'   refused the request or it failed
 #' @export
 #' @examples
 #' \donttest{
@@ -2403,6 +2418,7 @@ osf_preprint_list <- function(provider = NULL,
     paste0(getOption("metacheck.osf.api"), "/preprints/", "?", x = _)
 
   pp <- osf_get_all_pages(url, page_end = page_end)
+  .osf_warn_not_listed(pp, "The preprints")
 
   .osf_preprint_data(pp)
 }

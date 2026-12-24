@@ -203,8 +203,13 @@
 }
 
 # Keys already checked in this R process (in memory only, never on disk):
-# each key is checked once per process, see .key_use().
+# each key is checked once per process, and again only when the check got no
+# answer, see .key_use().
 .key_checked <- new.env(parent = emptyenv())
+
+# How long .key_use() waits before it makes a check again that got no answer
+# (seconds), so a service that is down is not asked before every request.
+.key_check_wait <- function() 60
 
 # The key to send to `service`: its current key, or "" when there is none or
 # the service refused it. A key the service refuses makes it answer 401 even
@@ -213,14 +218,17 @@
 # is therefore checked once per R process with `check` (a function of the key
 # returning TRUE, FALSE for refused, or NA when the check itself failed),
 # and a refused key is left out, with a warning, so requests go without a key.
+# A check that failed says nothing about the key: it is used for now, and
+# checked again after .key_check_wait(). Kept in use for good, an expired OSF
+# key made public projects look private for the rest of the session.
 .key_use <- function(service, key = .key_get(service), check = NULL,
                      id = service) {
   if (!nzchar(key %||% "") || is.null(check)) return(key %||% "")
   memo <- paste(id, key)
   ok <- .key_checked[[memo]]
-  if (is.null(ok)) {
+  if (is.null(ok) || (is.na(ok) && Sys.time() >= attr(ok, "at") + .key_check_wait())) {
     ok <- tryCatch(check(key), error = \(e) NA)
-    assign(memo, ok, envir = .key_checked)
+    assign(memo, structure(ok, at = Sys.time()), envir = .key_checked)
     known <- service %in% names(.key_services)
     if (isFALSE(ok) && known) {
       source <- .key_source(service)

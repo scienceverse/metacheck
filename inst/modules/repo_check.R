@@ -560,6 +560,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # OSF projects part of whose listing the OSF refused, also when asked
   # again (`listing_short`, see osf_info(); #681)
   osf_short_urls <- character(0)
+  # OSF projects that are listed in part when files of their registration were
+  # refused, and why a link could not be read, by its address (see below)
+  osf_via_reg_urls <- character(0)
+  osf_unread <- character(0)
   # Dryad datasets and LDbase projects whose host could not list every file
   # (`files_incomplete`, see dryad_info() and ldbase_info())
   host_short_urls <- character(0)
@@ -706,6 +710,13 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       # all, with nothing in gated_repos. Now it is a repository that could
       # not be checked, like a failed link on any other platform (#476).
       osf_failed_types <- c("unfound", "error", "too many requests")
+      # why the OSF could not look up each of `urls`, by its address
+      failed_why <- function(info, urls, types = osf_failed_types) {
+        info <- info[info$osf_type %in% types & info$osf_url %in% urls, , drop = FALSE]
+        why <- .col_chr(info, "error")
+        why[is.na(why)] <- "the OSF could not look this link up"
+        stats::setNames(why, info$osf_url)
+      }
       # A link whose id is not a valid OSF id gets no osf_type: with only
       # such links the column was missing and filter(osf_type ...) below
       # found the exported osf_type() function, so dplyr's error text became
@@ -716,15 +727,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                                         osf_info$osf_url %in% osf_urls]
       fill <- repos$repo_url %in% invalid_osf & is.na(repos$repo_error)
       repos$repo_error[fill] <- "not a valid OSF link"
-      osf_failed <- osf_info[osf_info$osf_type %in% osf_failed_types &
-                               osf_info$osf_url %in% osf_urls, , drop = FALSE]
-      if (nrow(osf_failed) > 0) {
-        why <- .col_chr(osf_failed, "error")
-        why[is.na(why)] <- "the OSF could not look this link up"
-        hit <- match(repos$repo_url, osf_failed$osf_url)
-        fill <- !is.na(hit) & is.na(repos$repo_error)
-        repos$repo_error[fill] <- why[hit[fill]]
-      }
+      osf_failed <- failed_why(osf_info, osf_urls)
+      fill <- repos$repo_url %in% names(osf_failed) & is.na(repos$repo_error)
+      repos$repo_error[fill] <- osf_failed[repos$repo_url[fill]]
+      # (a link the OSF does not have was answered)
+      not_answered <- setdiff(osf_failed_types, "unfound")
+      osf_unread <- failed_why(osf_info, osf_urls, not_answered)
       # which paper links which OSF address, before the registrations are
       # removed: the project a registration was made from belongs to the
       # paper that links the registration
@@ -844,19 +852,15 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                         is.na(osf_type) | osf_type %in% "private") |>
           _$osf_url |>
           unique()
-        # A parent osf_info() could not resolve at all (e.g. request failed)
-        # never gets its own row in parent_info; still flag it as closed
-        # rather than silently listing nothing for it.
+        # A parent without a row of its own in parent_info is flagged as
+        # closed too, rather than silently listing nothing for it.
         closed_parent_urls <- union(closed_parent_urls,
           setdiff(parent_urls_new, parent_info$osf_url))
         # A parent whose lookup failed or was refused is not known to be
         # closed. It is reported as not checked, with the reason, as a link in
         # the paper is (#501), and not as an empty repository.
-        failed <- parent_info[parent_info$osf_url %in% parent_urls_new &
-                                parent_info$osf_type %in% osf_failed_types, , drop = FALSE]
-        failed_parents <- .col_chr(failed, "error")
-        failed_parents[is.na(failed_parents)] <- "the OSF could not look this link up"
-        names(failed_parents) <- failed$osf_url
+        failed_parents <- failed_why(parent_info, parent_urls_new)
+        osf_unread <- c(osf_unread, failed_why(parent_info, parent_urls_new, not_answered))
       }
 
       # A project and a registration made from it, both with files under the
@@ -878,7 +882,17 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         }
         osf_files_df <- osf_files_df[!drop, , drop = FALSE]
       }
-      if ("reg_source" %in% names(osf_files_df)) osf_files_df$reg_source <- NULL
+      # When the OSF refused files of a registration, its project is listed in
+      # part if the files under the project's address are the registration's,
+      # or if the project is closed, as its files may be among those refused.
+      # Not a project whose own files were listed, nor one that could not be
+      # looked up, which is reported as not checked.
+      osf_via_reg_urls <- c(private_repos, closed_parent_urls)
+      if ("reg_source" %in% names(osf_files_df)) {
+        osf_via_reg_urls <- c(osf_via_reg_urls,
+                              osf_files_df$repo_url[!is.na(osf_files_df$reg_source)])
+        osf_files_df$reg_source <- NULL
+      }
 
       # Every parent needs exactly one repos row: closed ones flagged, public
       # ones plain (their files were just added above, or already existed if
@@ -904,8 +918,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
             "closed registration source (files retrieved from registration: ",
             regs[paste(new$paper_id, new$parent)][is_closed & has_files], ")")
           repo_err[is_closed & !has_files] <- "closed registration source"
-          is_failed <- new$parent %in% names(failed_parents) & !has_files
-          repo_err[is_failed] <- failed_parents[new$parent[is_failed]]
+          # with the registration, as the paper does not link the project
+          is_failed <- new$parent %in% names(failed_parents)
+          repo_err[is_failed] <- paste0(
+            ifelse(has_files, "source project not checked, files retrieved from its registration ",
+                   "source project of the registration "),
+            regs[paste(new$paper_id, new$parent)], ": ", failed_parents[new$parent])[is_failed]
           repos <- dplyr::bind_rows(
             repos,
             data.frame(paper_id = new$paper_id, repo_url = new$parent,
@@ -2276,14 +2294,15 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # part of the listing refused by the OSF, `listing_short`): what their row
   # says about files describes only the folders that were listed. A
   # registration's files are kept under the project it was registered from,
-  # so that project counts as listed in part as well.
+  # so that project counts as listed in part as well (after a refusal, only
+  # when what is listed depends on the registration, see above).
   if (length(osf_cut_urls)) {
     osf_cut_urls <- unique(c(osf_cut_urls,
       unname(reg_url_to_parent[intersect(osf_cut_urls, names(reg_url_to_parent))])))
   }
   if (length(osf_short_urls)) {
-    osf_short_urls <- unique(c(osf_short_urls,
-      unname(reg_url_to_parent[intersect(osf_short_urls, names(reg_url_to_parent))])))
+    osf_short_urls <- unique(c(osf_short_urls, intersect(osf_via_reg_urls,
+      reg_url_to_parent[intersect(osf_short_urls, names(reg_url_to_parent))])))
   }
   if (is.data.frame(ownership) && nrow(ownership)) {
     ownership$listing_cut <- ownership$repo_url %in% osf_cut_urls
@@ -2296,6 +2315,21 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (isFALSE(check_ownership)) {
     ownership <- .own_keep_all(ownership)
   }
+  # For a link set aside as a preregistration: that no data or code was reached
+  # through it says nothing when the OSF did not show it, or its source project
+  osf_unread <- c(
+    stats::setNames(sprintf("could not be read: %s", osf_unread), names(osf_unread)),
+    stats::setNames(rep("could not be listed in full: the OSF refused part of it", length(osf_short_urls)),
+                    osf_short_urls))
+  unread_note <- function(urls) {
+    from <- unname(reg_url_to_parent[urls])
+    why <- ifelse(is.na(osf_unread[urls]) & !is.na(osf_unread[from]),
+                  paste("its source project", from, osf_unread[from]), osf_unread[urls])
+    ifelse(is.na(why), "", sprintf(" (%s)", why))
+  }
+  is_prereg <- ownership$ownership %in% "preregistration"
+  if (any(is_prereg)) ownership$ownership_reason[is_prereg] <- paste0(
+    ownership$ownership_reason[is_prereg], unread_note(ownership$repo_url[is_prereg]))
   # the links that were checked: those in the text, and the authors' own
   # deposits cited in the reference list (see above)
   checked_ref <- ownership$source %in% "reference" &
@@ -2762,7 +2796,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     n_pl <- nrow(prereg_links)
     summary_prereg_links <- sprintf(
       "We did not check %d linked preregistration%s or protocol%s as a deposit of data and code: %s.",
-      n_pl, plural(n_pl), plural(n_pl), paste(prereg_links$repo_url, collapse = "; "))
+      n_pl, plural(n_pl), plural(n_pl),
+      paste0(prereg_links$repo_url, unread_note(prereg_links$repo_url), collapse = "; "))
     report_prereg_links <- c(
       "#### Preregistrations and protocols",
       paste(
@@ -2813,9 +2848,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
             collapse = "; "))
     report_unchecked <- c(
       "#### Repositories that could not be checked",
-      paste("These repositories are linked in the paper, but their contents could",
-            "not be retrieved, so nothing below describes them. When the reason is",
-            "that the platform did not answer, running the check again later may work."),
+      paste("These repositories are linked in the paper, or are the source of a",
+            "registration it links, but their contents could not be retrieved, so",
+            "nothing below describes them. When the reason is that the platform did",
+            "not answer or refused the request, running the check again later may work."),
       paste0("- ", repos$repo_url[unchecked], ": ", repos$repo_error[unchecked]))
   }
 
@@ -2864,7 +2900,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   ## empty repos ----
-  repo_no_files <- sum(repos$files_n == 0 & !unchecked)
+  # A project all of whose folders the OSF refused is not known to be empty or
+  # without a README either; it is named as listed in part, below.
+  not_listed <- unchecked | (repos$files_n == 0 & repos$repo_url %in% osf_short_urls)
+  repo_no_files <- sum(repos$files_n == 0 & !not_listed)
   summary_repo <- NULL
   report_repo <- NULL
 
@@ -2882,8 +2921,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   ## missing READMEs ----
   readme_n <- sum(repos$files_readme)
-  # only repositories that were listed (see `unchecked` above)
-  repo_no_readme <- sum(repos$files_readme == 0 & !unchecked)
+  # only repositories that were listed (see `not_listed` above)
+  repo_no_readme <- sum(repos$files_readme == 0 & !not_listed)
   summary_readme <- sprintf(
     "We found %d README file%s and %d %s without READMEs.",
     readme_n,
@@ -2896,8 +2935,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   if (repo_no_readme > 0) {
     report_readme <- "#### README Files\n\nREADME files are a way to document the contents and structure of a folder, helping users locate the information they need. You can use a README to document changes to a repository, and explain how files are named. Please consider adding a README to each repository or including 'README' in the name of your overview document."
+  } else if (all(not_listed)) {
+    report_readme <- NULL
   } else {
-    report_readme <- "README files were found in all repositories."
+    report_readme <- paste0("README files were found in all repositories",
+                            if (any(not_listed)) " that could be listed", ".")
   }
 
   ## zip files ----
@@ -3070,8 +3112,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # An OSF registration is a locked snapshot; several "Open-Ended Registration"
   # entries hold only a description of what was shared, with the actual files
   # living in the project it was registered from. repo_error was set in the
-  # OSF block above when that origin project could not be reached (private,
-  # or the request failed): "...(files retrieved from registration: <url>)"
+  # OSF block above when that origin project is private:
+  # "...(files retrieved from registration: <url>)"
   # when the registration itself still held a working copy of the files (the
   # files came from the REGISTRATION's own storage, not the closed project —
   # nothing was actually lost, just the project's permanent home is
@@ -3126,6 +3168,18 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       plural(length(closed_reg_mirrored), "project", "projects"),
       if (length(closed_reg_mirrored) == 1) "is" else "are",
       if (length(closed_reg_mirrored) == 1) "its" else "their"))
+  }
+  # A source project that could not be looked up is not known to be closed
+  source_unread <- unique(repos[grepl("^source project not checked, files retrieved from its registration ",
+                                      repos$repo_error), c("repo_url", "repo_error")])
+  if (nrow(source_unread) > 0) {
+    report_closed_reg <- c(report_closed_reg, paste(c(
+      "#### Registration's Source Project Was Not Checked\n\nThe files metacheck lists for these projects were not read from the project. They were retrieved from the copy in an OSF registration made from it, and the project may hold other files. When the reason is that the OSF did not answer or refused the request, running the check again later may work.\n",
+      sprintf("- %s: %s", source_unread$repo_url, source_unread$repo_error)), collapse = "\n"))
+    summary_closed_reg <- c(summary_closed_reg, sprintf(
+      "We could not look up %d registration-linked OSF %s: %s.",
+      nrow(source_unread), plural(nrow(source_unread), "project", "projects"),
+      paste(sprintf("%s (%s)", source_unread$repo_url, source_unread$repo_error), collapse = "; ")))
   }
 
   ## unclassifiable files ----
@@ -3420,7 +3474,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     tl <- "red"
   } else if (zip_n == 0 && repo_no_readme == 0 &&
       is.null(report_roster) && n_naming_bad == 0 &&
-      length(closed_reg_unreachable) == 0 && !any(unchecked) &&
+      length(closed_reg_unreachable) == 0 && !any(not_listed) &&
       n_useless_suggestion == 0 && !length(view_only_projects)) {
     tl <- "green"
   } else {

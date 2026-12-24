@@ -24,7 +24,8 @@ osf_preprint_list(
 \item{page_end}{the last page of 10 entires to read}
 }
 \value{
-a table of preprint info
+a table of preprint info; no rows, with a warning, when the OSF
+refused the request or it failed
 }
 \description{
 Get A list of preprints from the OSF

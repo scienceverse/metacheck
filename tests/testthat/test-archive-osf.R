@@ -541,6 +541,42 @@ test_that("osf_info asks again for a folder the OSF refused, and marks the listi
   expect_equal(waits, 0)
 }, "mock")
 
+test_that("osf_info: a folder refused without a reason makes the listing short", {
+  waits <- 0
+  local_mocked_bindings(.osf_retry_wait = \() { waits <<- waits + 1; 0 }, .osf_tree = \(...) NULL)
+  folder <- "685a46eb8c103f8ab307047f"
+  real <- metacheck::osf_get_all_pages
+  full <- osf_info("j3gcx", recursive = TRUE)
+  asked <- 0
+  n_refused <- 2
+  local_mocked_bindings(osf_get_all_pages = \(url, page_end = Inf) {
+    if (!grepl(folder, url, fixed = TRUE)) return(real(url, page_end))
+    asked <<- asked + 1
+    if (asked <= n_refused) metacheck:::.osf_error_result("refused") else real(url, page_end)
+  })
+  # refused twice: asked for once more after a wait, then the listing is short
+  expect_warning(x <- osf_info("j3gcx", recursive = TRUE), "refused part of the listing")
+  expect_equal(asked, 2)
+  expect_equal(waits, 1)
+  expect_true(all(x$listing_short))
+  # refused once: complete
+  asked <- 0
+  n_refused <- 1
+  expect_no_warning(x <- osf_info("j3gcx", recursive = TRUE))
+  expect_false("listing_short" %in% names(x))
+  expect_setequal(x$osf_id, full$osf_id)
+}, "mock")
+
+test_that("pages asked for in parallel tell a refusal without a reason from a private item", {
+  json <- function(body) httr2::response(
+    status_code = 403, headers = list(`Content-Type` = "application/json"), body = charToRaw(body))
+  local_mocked_bindings(.http_perform_parallel = function(...) list(
+    json('{"code":"403","message":"Forbidden","RequestId":"x"}'),
+    json('{"errors":[{"detail":"You do not have permission to perform this action."}]}')))
+  out <- metacheck:::.osf_get_pages_parallel(paste0("https://api.osf.io/v2/nodes/abcde/files/?page=", 2:3))
+  expect_equal(vapply(out, attr, "", "osf_error"), c("refused", "forbidden"))
+})
+
 test_that("only a refusal of a component, storage list or OSF Storage folder can be one under load (#681)", {
   api <- "https://api.osf.io/v2/nodes/j3gcx"
   expect_true(metacheck:::.osf_refusable_url(paste0(api, "/children/?page[size]=100")))
@@ -653,6 +689,70 @@ test_that("osf_info does not keep a private project in the lasting cache of list
   # a public one is kept
   expect_equal(osf_info("abcde", recursive = TRUE, cache = TRUE)$osf_type, "files")
   expect_equal(asked, 2)
+})
+
+test_that("osf_info: a private link does not keep the listing of the others out of the lasting cache", {
+  # nothing was stored for a call with a private link, so with `max_requests`
+  # every run listed the same first folders
+  withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
+  ids <- c("j3gcx", "yt32c")
+  real <- metacheck:::.osf_info
+  private <- "yt32c"
+  local_mocked_bindings(.osf_tree = \(...) NULL, .osf_info = \(osf_id, pb = NULL, cache = FALSE) {
+    lapply(osf_id, \(id) {
+      if (id %in% private) data.frame(osf_id = id, osf_type = "private", public = FALSE)
+      else real(id, pb = pb, cache = cache)
+    }) |> dplyr::bind_rows()
+  })
+  n_files <- function(x) sum(x$kind %in% "file")
+  run <- function() suppressWarnings(osf_info(ids, recursive = TRUE, cache = TRUE, max_requests = 2))
+  whole <- osf_info("j3gcx", recursive = TRUE)
+
+  # each run goes on where the one before it stopped, until it is complete
+  files <- integer(0)
+  repeat {
+    x <- run()
+    files <- c(files, n_files(x))
+    if (!"listing_cut" %in% names(x) || length(files) > 20) break
+  }
+  expect_gt(length(files), 2)
+  expect_false("listing_cut" %in% names(x))
+  expect_false(is.unsorted(files))
+  expect_setequal(x$osf_id, c(whole$osf_id, "yt32c"))
+  # a complete one is read from the cache
+  n0 <- metacheck:::.osf_requests$n
+  expect_equal(run()$osf_id, x$osf_id)
+  expect_equal(metacheck:::.osf_requests$n, n0)
+
+  # the private project is made public: the listing is made anew, with its files
+  private <- character(0)
+  both <- osf_info(ids, recursive = TRUE)
+  expect_gt(n_files(both), n_files(whole))
+  for (i in 1:20) if (!"listing_cut" %in% names(x <- run())) break
+  expect_setequal(x$osf_id, both$osf_id)
+
+  # also when that happens between two parts of a listing
+  repo_info_cache_clear()
+  private <- "yt32c"
+  expect_true(all(run()$listing_cut))
+  private <- character(0)
+  for (i in 1:20) if (!"listing_cut" %in% names(x <- run())) break
+  expect_setequal(x$osf_id, both$osf_id)
+}, "mock")
+
+test_that("osf_preprint_list warns when the OSF refused the list", {
+  # an empty table was given without a word
+  local_mocked_bindings(osf_get_all_pages = \(...) metacheck:::.osf_error_result("refused"))
+  expect_warning(pp <- osf_preprint_list("psyarxiv"),
+                 "The preprints could not be listed: the OSF refused the request (HTTP 403); try again later.",
+                 fixed = TRUE)
+  expect_equal(nrow(pp), 0)
+  local_mocked_bindings(osf_get_all_pages = \(...) metacheck:::.osf_error_result("request_failed"))
+  expect_warning(osf_preprint_list("psyarxiv"),
+                 "could not be listed: the request to the OSF failed; try again later.", fixed = TRUE)
+  # none on that day
+  local_mocked_bindings(osf_get_all_pages = \(...) list())
+  expect_no_warning(osf_preprint_list("psyarxiv"))
 })
 
 test_that("osf_info - view_only", {

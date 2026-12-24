@@ -1411,16 +1411,154 @@ test_that("repo_check reports the project of a registration that could not be lo
   paper <- test_paper(text = "Data: https://osf.io/bbbbb")
   mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
   expect_equal(mo$gated_repos$repo_url, "https://osf.io/ccccc")
-  expect_equal(mo$gated_repos$repo_error, reason)
+  # with the registration, as the paper does not link the project itself
+  expect_equal(mo$gated_repos$repo_error,
+               paste0("source project of the registration https://osf.io/bbbbb: ", reason))
   expect_match(mo$summary_text, "We could not check 1 repository", fixed = TRUE)
+  expect_match(module_report(mo), "linked in the paper, or are the source of a registration it links", fixed = TRUE)
   expect_false(grepl("empty repositor|closed", mo$summary_text))
   expect_equal(mo$traffic_light, "yellow")
 
-  # the registration's own files are listed, as before
+  # the registration's own files are listed, as before, and the report says
+  # that they are not read from the project, and why
   reg_file <- TRUE
-  mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
-  expect_equal(mo$table$file_name, "data.csv")
-  expect_equal(mo$table$repo_url, "https://osf.io/ccccc")
+  for (reason in c(reason, "the OSF API did not answer (HTTP 503)")) {
+    mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
+    expect_equal(mo$table$file_name, "data.csv")
+    expect_equal(mo$table$repo_url, "https://osf.io/ccccc")
+    why <- paste0("source project not checked, files retrieved from its registration https://osf.io/bbbbb: ", reason)
+    expect_equal(mo$gated_repos$repo_error, why)
+    expect_match(module_report(mo), paste0("https://osf.io/ccccc: ", why), fixed = TRUE)
+    expect_match(mo$summary_text, paste0(
+      "We could not look up 1 registration-linked OSF project: https://osf.io/ccccc (", why, ")."), fixed = TRUE)
+    expect_false(grepl("closed", mo$summary_text))
+    # its files were listed, so it is not a repository that could not be checked
+    expect_equal(mo$summary_table$repo_unchecked, 0)
+  }
+})
+
+# osf_info() with made-up answers, one for each OSF id: a list with the `type`
+# and, where they apply, the `parent` project, the `files` (their names), the
+# `error`, and `short` for a listing the OSF refused part of
+osf_answers <- function(...) {
+  answers <- list(...)
+  function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE, ...) {
+    a <- answers[[osf_check_id(osf_url)]]
+    n <- length(a$files)
+    file <- rep(c(FALSE, TRUE), c(1, n))
+    name <- c(NA_character_, a$files)
+    of_file <- function(x) ifelse(file, x, NA_character_)
+    data.frame(osf_url = osf_url, osf_type = ifelse(file, "files", a$type),
+               parent = ifelse(file, NA_character_, a$parent %||% NA_character_),
+               kind = of_file("file"), public = !a$type %in% "private",
+               name = name, path = of_file(paste0("/", name)),
+               download_url = of_file(paste0(osf_url, "/", name)),
+               size = ifelse(file, 10, NA_real_), filetype = of_file(filetype(name)),
+               provider = "osfstorage",
+               error = ifelse(file, NA_character_, a$error %||% NA_character_),
+               listing_short = isTRUE(a$short))
+  }
+}
+
+test_that("repo_check: files refused for a registration do not make a listing of its project short", {
+  run <- function(...) {
+    local_mocked_bindings(online = \(...) TRUE, osf_info = osf_answers(...))
+    module_run(test_paper(text = "Data and code: https://osf.io/bbbbb"), "repo_check",
+               peek_zips = FALSE, references = FALSE)
+  }
+  reg <- list(type = "registrations", parent = "ccccc", short = TRUE)
+  refused <- list(type = "error", error = "the OSF refused the request (HTTP 403); try again later")
+
+  # every file of the project was listed
+  mo <- run(bbbbb = reg, ccccc = list(type = "nodes", files = c("README.md", "data.csv", "analysis.R")))
+  expect_equal(nrow(mo$table), 3)
+  expect_equal(nrow(mo$partial_repos), 0)
+  expect_false(grepl("refused", mo$summary_text))
+  # the project could not be looked up either: named once, as not checked
+  mo <- run(bbbbb = reg, ccccc = refused)
+  expect_equal(nrow(mo$partial_repos), 0)
+  expect_match(mo$summary_text, "We could not check 1 repository", fixed = TRUE)
+
+  # still listed in part: what is listed under the project's address is what
+  # was read of the registration
+  reg$files <- c("README.md", "data.csv")
+  for (project in list(refused, list(type = "nodes", files = "README.md"))) {
+    mo <- run(bbbbb = reg, ccccc = project)
+    expect_equal(mo$partial_repos$repo_url, "https://osf.io/ccccc")
+    expect_equal(mo$partial_repos$files_listed, 2)
+  }
+  # and a closed project, whose files may be in the part that was refused
+  reg$files <- NULL
+  mo <- run(bbbbb = reg, ccccc = list(type = "private"))
+  expect_equal(mo$partial_repos$repo_url, "https://osf.io/ccccc")
+})
+
+test_that("repo_check says that the OSF did not show a link the paper calls a preregistration", {
+  # the report only said that no data or code file was reached through it
+  run <- function(...) {
+    local_mocked_bindings(online = \(...) TRUE, osf_info = osf_answers(...))
+    module_run(test_paper(text = "The study was preregistered at https://osf.io/bbbbb."), "repo_check",
+               peek_zips = FALSE, references = FALSE)
+  }
+  refused <- list(type = "error", error = "the OSF refused the request (HTTP 403); try again later")
+  reg <- list(type = "registrations", parent = "ccccc")
+  said <- "as a deposit of data and code: https://osf.io/bbbbb"
+  # the link itself, the project it was made from, or some of its files
+  mo <- run(bbbbb = refused)
+  why <- paste0(" (could not be read: ", refused$error, ")")
+  expect_match(mo$summary_text, paste0(said, why), fixed = TRUE)
+  expect_match(module_report(mo), paste0("no data or code file was reached through it", why), fixed = TRUE)
+  mo <- run(bbbbb = reg, ccccc = refused)
+  why <- paste0(" (its source project https://osf.io/ccccc could not be read: ", refused$error, ")")
+  expect_match(mo$summary_text, paste0(said, why), fixed = TRUE)
+  why <- "could not be listed in full: the OSF refused part of it)"
+  mo <- run(bbbbb = c(reg, short = TRUE), ccccc = list(type = "nodes", files = "plan.pdf"))
+  expect_match(mo$summary_text, paste0(said, " (", why), fixed = TRUE)
+  mo <- run(bbbbb = reg, ccccc = list(type = "nodes", short = TRUE))
+  expect_match(mo$summary_text, paste0(said, " (its source project https://osf.io/ccccc ", why), fixed = TRUE)
+  # nothing is added for a link the OSF answered for: one it does not have,
+  # and one that was read
+  mo <- run(bbbbb = list(type = "unfound", error = "not found on the OSF (HTTP 404)"))
+  expect_match(mo$summary_text, paste0(said, "."), fixed = TRUE)
+  mo <- run(bbbbb = reg, ccccc = list(type = "nodes", files = "plan.pdf"))
+  expect_match(mo$summary_text, paste0(said, "."), fixed = TRUE)
+  # the light stays as it was
+  expect_equal(mo$traffic_light, "na")
+})
+
+test_that("repo_check does not call a project empty whose folders the OSF refused, nor say that READMEs were found when nothing was listed", {
+  run <- function(...) {
+    local_mocked_bindings(online = \(...) TRUE, osf_info = osf_answers(...))
+    ids <- names(list(...))
+    module_run(test_paper(text = paste("Data and code:", paste0("https://osf.io/", ids, collapse = " and "))),
+               "repo_check", peek_zips = FALSE, references = FALSE)
+  }
+  refused <- list(type = "error", error = "the OSF refused the request (HTTP 403); try again later")
+  read <- list(type = "nodes", files = c("README.md", "data.csv", "analysis.R"))
+  found <- "README files were found in all repositories"
+
+  # the project was looked up, but all its folders were refused
+  mo <- run(ccccc = list(type = "nodes", short = TRUE))
+  expect_match(mo$summary_text, "We listed only part of 1 OSF project", fixed = TRUE)
+  expect_false(grepl("empty repositor", mo$summary_text))
+  expect_match(mo$summary_text, "0 repositories without READMEs", fixed = TRUE)
+  expect_false(grepl(found, module_report(mo), fixed = TRUE))
+  expect_equal(mo$traffic_light, "yellow")
+  # an empty project is still called empty
+  mo <- run(ccccc = list(type = "nodes"))
+  expect_match(mo$summary_text, "We found 1 empty repository", fixed = TRUE)
+  expect_match(mo$summary_text, "1 repository without READMEs", fixed = TRUE)
+
+  # no repository could be read
+  for (project in list(refused, list(type = "private"))) {
+    mo <- run(ccccc = project)
+    expect_false(grepl(found, module_report(mo), fixed = TRUE))
+  }
+  # one was read, the other not
+  mo <- run(ccccc = read, ddddd = refused)
+  expect_match(module_report(mo), paste(found, "that could be listed."), fixed = TRUE)
+  mo <- run(ccccc = read, ddddd = read)
+  expect_match(module_report(mo), paste0(found, "."), fixed = TRUE)
 })
 
 test_that("an invalid OSF link is reported, and a nameless file does not stop the naming check (U122)", {

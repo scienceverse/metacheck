@@ -257,14 +257,23 @@ server <- function(input, output, session) {
       return(NULL)
     }
     osf_pat(pat)
-    ok <- tryCatch(.osf_pat_validate(pat), error = function(e) FALSE)
+    # .osf_pat_validate() warns with the reason when the OSF did not check it,
+    # which is no fault of the token
+    unchecked <- NULL
+    ok <- withCallingHandlers(
+      tryCatch(.osf_pat_validate(pat), error = function(e) FALSE),
+      warning = function(w) {
+        if (grepl("could not be validated because", conditionMessage(w), fixed = TRUE))
+          unchecked <<- conditionMessage(w)
+      })
     if (isTRUE(ok)) {
       showNotification("The token works. Private projects you can read will be listed.",
                        type = "message")
     } else {
       showNotification(
-        paste("The token could not be validated. Check that it was copied in",
-              "full and has the osf.full_read scope."),
+        unchecked %||%
+          paste("The token could not be validated. Check that it was copied in",
+                "full and has the osf.full_read scope."),
         type = "error", duration = NULL)
     }
   })
@@ -296,6 +305,10 @@ server <- function(input, output, session) {
 
     list_running(TRUE)
     on.exit(list_running(FALSE))
+    # says nothing about the ID (#541)
+    no_answer <- paste("The OSF did not answer (no connection, a server error,",
+                       "or too many requests) or refused the request. Please",
+                       "try again later.")
 
     tryCatch({
       withProgress(message = "Asking the OSF", value = 0.3, {
@@ -304,6 +317,7 @@ server <- function(input, output, session) {
 
         if (identical(type, "users")) {
           tbl <- osf_user_projects(checked)
+          if (!is.null(attr(tbl, "osf_error"))) stop(no_answer, call. = FALSE)
         } else if (is.na(type)) {
           stop("The OSF did not recognise that ID.", call. = FALSE)
         } else if (identical(type, "inaccessible")) {
@@ -311,10 +325,7 @@ server <- function(input, output, session) {
                      "read. If it is private, enter a token above."),
                call. = FALSE)
         } else if (identical(type, "unreachable")) {
-          # the request failed, which says nothing about the project (#541)
-          stop(paste("The OSF did not answer (no connection, a server error,",
-                     "or too many requests). Please try again later."),
-               call. = FALSE)
+          stop(no_answer, call. = FALSE)
         } else {
           # A single project: show it as a one-row listing so that stage 2
           # works the same way whether the user started from a profile or a

@@ -510,6 +510,48 @@ test_that("a refusal of the OSF without a reason does not make a project private
   expect_false(ok)
   expect_equal(Sys.getenv("OSF_PAT"), "a-token-not-checked-before")
   expect_null(metacheck:::.key_checked[["osf a-token-not-checked-before"]])
+  # the same when every request is refused; "the OSF may be down" is for an
+  # OSF that does not answer
+  answer <- refused
+  httr2::local_mocked_responses(function(req) answer)
+  expect_warning(ok <- metacheck:::.osf_pat_validate(), "the OSF refused the request")
+  expect_false(ok)
+  answer <- json(500, "")
+  expect_warning(metacheck:::.osf_pat_validate(), "the OSF may be down")
+})
+
+test_that("a refused list of a user's projects is not reported as a user without projects", {
+  json <- function(status, body) httr2::response(
+    status_code = status, headers = list(`Content-Type` = "application/json"), body = charToRaw(body))
+  answer <- json(403, '{"code":"403","message":"Forbidden","RequestId":"x"}')
+  httr2::local_mocked_responses(function(req) answer)
+  local_mocked_bindings(osf_type = function(guid) rep("users", length(guid)))
+  why <- "The projects of OSF user 4i578 could not be listed: the OSF refused the request (HTTP 403); try again later."
+  expect_warning(x <- osf_user_projects("4i578"), why, fixed = TRUE)
+  expect_equal(nrow(x), 0)
+  # said once, and without the advice to use a token
+  expect_equal(testthat::capture_warnings(ids <- .osf_expand_user_ids("4i578")), why)
+  expect_equal(ids, character(0))
+  # that advice is for a list the OSF does not show
+  answer <- json(401, '{"errors":[{"detail":"Authentication credentials were not provided."}]}')
+  expect_no_warning(osf_user_projects("4i578"))
+  expect_match(testthat::capture_warnings(.osf_expand_user_ids("4i578")), "Private projects need an OSF token")
+})
+
+test_that("osf_user_projects does not call a project private that the OSF refused without a reason", {
+  json <- function(status, body) httr2::response(
+    status_code = status, headers = list(`Content-Type` = "application/json"), body = charToRaw(body))
+  local_mocked_bindings(
+    osf_get_all_pages = function(url, ...) data.frame(id = c("comp1", "comp2")),
+    .osf_parse_response = function(...) data.frame(
+      osf_id = c("comp1", "comp2"), name = c("One", "Two"), category = "data", public = TRUE,
+      project = c("refus", "priva")),
+    .batch_query = function(urls, ...) list(
+      json(403, '{"code":"403","message":"Forbidden","RequestId":"x"}'),
+      json(401, '{"errors":[{"detail":"Authentication credentials were not provided."}]}')))
+  x <- osf_user_projects("4i578")
+  expect_equal(x$osf_id, c("refus", "priva"))
+  expect_equal(x$public, c(NA, FALSE))
 })
 
 test_that("a refused OSF request is not reported as not found, and a file is asked for without contributors (#672)", {

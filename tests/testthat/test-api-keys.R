@@ -170,6 +170,29 @@ test_that("a refused key is checked once and then left out", local({
   expect_equal(.key_use("gitlab", key = ""), "")
 }))
 
+test_that("a key whose check got no answer is checked again later", local({
+  # it was kept for the rest of the session: an expired OSF token whose check
+  # the OSF refused stayed in use, and public projects were called private
+  local_no_keys()
+  withr::local_envvar(GITLAB_PAT = "unanswered-key-for-test")
+  n <- 0
+  answer <- NA
+  check <- function(key) { n <<- n + 1; answer }
+  expect_equal(.key_use("gitlab", check = check), "unanswered-key-for-test")
+  # not before every request, while the service does not answer
+  expect_equal(.key_use("gitlab", check = check), "unanswered-key-for-test")
+  expect_equal(n, 1)
+
+  # after the wait it is asked again, and once the service answers that is kept
+  local_mocked_bindings(.key_check_wait = \() 0)
+  expect_equal(.key_use("gitlab", check = check), "unanswered-key-for-test")
+  answer <- FALSE
+  expect_warning(k <- .key_use("gitlab", check = check), "was rejected by GitLab")
+  expect_equal(k, "")
+  expect_equal(.key_use("gitlab", check = check), "")
+  expect_equal(n, 3)
+}))
+
 test_that(".gitlab_config sends a token only when GitLab accepts it", local({
   local_no_keys()
   local_mocked_bindings(.key_check_request = function(url, headers) {

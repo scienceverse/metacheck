@@ -10,7 +10,9 @@
 \item{url}{the API URL}
 }
 \value{
-the parsed \code{data} element, or NULL when it could not be read
+the parsed \code{data} element, or NULL when there is none or it could not
+be read; an empty \code{list()} with an \code{osf_error} attribute when the OSF
+refused the request or it failed (see \code{\link[=osf_get_all_pages]{osf_get_all_pages()}})
 }
 \description{
 A thin wrapper so every metadata call reports a failure the same way, and so
