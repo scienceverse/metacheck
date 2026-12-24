@@ -21,6 +21,8 @@
 #' Each data column is then matched against the parsed variable definitions with
 #' `match_column_labels()`, using normalised-name matching with experiment-group
 #' scoping, haven-label priority, and rule-based label-equivalence merging.
+#' Columns that survey or experiment software probably added, such as
+#' `StartDate`, and that no codebook describes are not counted.
 #'
 #' Beyond the variable label, the module harvests the DDI-style per-variable
 #' properties a source supplies: the **value labels / code list** (the
@@ -418,6 +420,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   # ── 4. Match columns against codebook variables (rules, then optional LLM) ───
+  # (a row for a range, "V1-V10", counts as ten variables, each used or not)
+  codebook_vars_df <- .expand_variable_ranges(codebook_vars_df, columns_df$column_name)
   labels_df <- match_column_labels(columns_df, codebook_vars_df)
 
   # Self-label export MACHINERY columns (paradata channels, survey-platform
@@ -594,7 +598,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     tkr <- .identify_tasks_rules(scale_previews, labels_df, paper)
     if (nrow(tkr) > 0) {
       apply_scale(tkr, source = "task_matched")
-      n_tasks_found <- length(unique(paste(tkr$source_file, tkr$scale)))
+      n_tasks_found <- length(unique(tkr$scale))
     }
     n_task_files <- attr(tkr, "n_detected") %||% 0L
   }
@@ -835,7 +839,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       # the values (probably codes attached to the wrong column), the column
       # is skipped rather than checked against a range guessed from the data
       # (#480).
-      sv <- data_check_scale_values(x, declared = declared, valid_values = valid,
+      # A missing code that the codebook declares is a value it lists, but no
+      # point of the scale.
+      sv <- data_check_scale_values(x[!x %in% declared], declared = declared, valid_values = valid,
                                     infer = FALSE)
       if (!isTRUE(sv$problem)) next
       scale_violations[[length(scale_violations) + 1L]] <- data.frame(
@@ -860,14 +866,19 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   #   clean    — did the column also get a single usable label? (label quality)
   # A conflicting/ambiguous column IS matched (it appears in the codebook) but
   # its label needs resolution, so it counts toward coverage but not clean.
-  clean      <- labels_df$label_status %in% c("labelled", "llm")
+  # A column that only .codebook_label_machinery() labelled is in no codebook:
+  # it counts neither as documented nor as undocumented.
+  software   <- labels_df$label_method %in% "paradata_rule"
+  clean      <- labels_df$label_status %in% c("labelled", "llm") & !software
   conflicted <- labels_df$label_status %in% c("conflicting_definition",
                                               "ambiguous_experiment")
   matched    <- clean | conflicted
 
   n_columns    <- nrow(labels_df)
+  n_software   <- sum(software)
+  n_counted    <- n_columns - n_software
   n_matched    <- sum(matched)
-  n_unmatched  <- n_columns - n_matched
+  n_unmatched  <- n_counted - n_matched
   n_clean      <- sum(clean)
   n_conflicted <- sum(conflicted)
 
@@ -877,19 +888,20 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # rather than a corpus-wide scalar repeated on every paper's row.
   coverage_by_paper <- data.frame(
     paper_id = labels_df$paper_id, matched = matched, clean = clean,
-    conflicted = conflicted
+    conflicted = conflicted, software = software
   ) |>
     dplyr::summarise(
       column_n = dplyr::n(),
       matched_n = sum(matched),
-      unmatched_n = dplyr::n() - sum(matched),
+      unmatched_n = sum(!matched & !software),
       clean_n = sum(clean),
       conflicted_n = sum(conflicted),
       .by = paper_id
     )
 
   # A codebook variable is "used" if any data column matched its name — whether
-  # or not the resulting label was clean. This keeps a conflicted-but-present
+  # or not the resulting label was clean, or there was a label at all (an SPSS
+  # variable can have value labels only). This keeps a conflicted-but-present
   # variable out of the "unused" list. Conflicting/ambiguous rows can list
   # several codebook variables (" | "-joined), so split before normalising.
   #
@@ -902,9 +914,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # a local folder checked without a paper has paper_id NA (#651): split()
   # drops the NA group and a list has no element named NA, so NA gets a key
   pid_key <- function(x) ifelse(is.na(x), "_NA", as.character(x))
+  has_var <- matched & !is.na(labels_df$codebook_variable)
   matched_by_paper <- split(
-    labels_df$codebook_variable[matched & !is.na(labels_df$codebook_variable)],
-    pid_key(labels_df$paper_id[matched & !is.na(labels_df$codebook_variable)]))
+    c(labels_df$codebook_variable[has_var], labels_df$column_name),
+    pid_key(c(labels_df$paper_id[has_var], labels_df$paper_id)))
   matched_norm_by_paper <- lapply(matched_by_paper, function(x)
     unique(normalize_varname(unlist(strsplit(x, " | ", fixed = TRUE)))))
 
@@ -934,8 +947,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     data.frame(paper_id = character(0), unused_var_n = integer(0))
   }
 
-  pct_matched <- if (n_columns > 0)
-    round(100 * n_matched / n_columns) else 0L
+  pct_matched <- if (n_counted > 0)
+    round(100 * n_matched / n_counted) else 0L
 
   # A codebook that WAS parsed but almost none of whose variables line up with
   # the data columns: the documentation exists but cannot be linked automatically
@@ -944,11 +957,11 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # Flag it so the author knows their codebook was found but not usable as-is, and
   # how to organise it so it can be. Require a codebook of real size and a very
   # low match rate, so an ordinary partial-coverage codebook is not flagged.
-  codebook_misaligned <- n_codebook_vars >= 5L && n_columns > 0 &&
+  codebook_misaligned <- n_codebook_vars >= 5L && n_counted > 0 &&
     pct_matched < 20 && n_unused >= 0.8 * n_codebook_vars
   misalign_msg <- if (isTRUE(codebook_misaligned)) {
     ex_cb  <- utils::head(codebook_vars_df$codebook_variable[!used_var], 3)
-    ex_col <- utils::head(labels_df$column_name[!matched], 3)
+    ex_col <- utils::head(labels_df$column_name[!matched & !software], 3)
     sprintf(paste0(
       "A codebook was found and parsed (%d variable definition%s), but its ",
       "variable names do not match the data columns, so the documentation could ",
@@ -1007,10 +1020,14 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     summary_text <- c(
       sprintf("We read %d variable definition%s from codebook files, README files or the labels in the data files.",
               n_codebook_vars, plural(n_codebook_vars)),
-      sprintf("%d of %d data column%s (%d%%) %s documented in a codebook; %d %s not.",
-              n_matched, n_columns, plural(n_columns), pct_matched,
-              if (n_matched == 1) "is" else "are",
-              n_unmatched, if (n_unmatched == 1) "is" else "are"),
+      if (n_counted > 0) sprintf(
+        "%d of %d data column%s (%d%%) %s documented in a codebook; %d %s not.",
+        n_matched, n_counted, plural(n_counted), pct_matched,
+        if (n_matched == 1) "is" else "are",
+        n_unmatched, if (n_unmatched == 1) "is" else "are"),
+      if (n_software > 0) sprintf(
+        "%d column%s that survey or experiment software probably added %s not counted.",
+        n_software, plural(n_software), if (n_software == 1) "is" else "are"),
       if (n_conflicted > 0) sprintf(
         "%d matched column%s %s a conflicting or ambiguous label that needs resolution.",
         n_conflicted, plural(n_conflicted), if (n_conflicted == 1) "has" else "have"),
@@ -1044,9 +1061,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   } else {
     if (!is.null(misalign_msg))
       report <- c(report, paste0("**", misalign_msg, "**"))
-    # Coverage table, one tab per data file. Documented is three-state:
-    # "yes" (clean label), "conflict" (matched but unresolved), "no" (unmatched).
-    doc_state <- ifelse(clean, "yes", ifelse(conflicted, "conflict", "no"))
+    # Coverage table, one tab per data file. Documented is "yes" (clean label),
+    # "conflict" (matched but unresolved), "no" (unmatched), or "not counted"
+    # (a column that the software probably added).
+    doc_state <- ifelse(clean, "yes", ifelse(conflicted, "conflict", ifelse(software, "not counted", "no")))
     label_tbl <- labels_df |>
       dplyr::mutate(Documented = doc_state) |>
       dplyr::transmute(
@@ -1298,7 +1316,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # column names counted 600, one per file and name)
     if (n_tasks_found > 0 && !length(trial_tasks))
       task_lines <- c("#### Tasks", sprintf(
-        "The names of the columns in the data files name %d task%s.", n_tasks_found, plural(n_tasks_found)))
+        "The names of the columns in the data files name %d task%s.", n_tasks_found, plural(n_tasks_found)),
+        setdiff(task_lines, "#### Tasks"))
     if (isTRUE(scale_report)) report <- c(report, task_lines)
   }
 

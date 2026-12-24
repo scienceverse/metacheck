@@ -199,7 +199,10 @@
                 if (identical(t$standard_name_confidence, "low")) " (the task the paper names; the files do not name it)" else
                   if (!is.null(t$name)) sprintf(" (`%s`, from %s)", t$name, t$name_source %||% "the files") else "")
       } else if (!is.null(t$name_in_paper)) {
-        sprintf("**%s** (the task the paper names; the files do not name it)", t$name_in_paper)
+        # ("medium": the files are named after this task of the paper)
+        sprintf("**%s**%s", t$name_in_paper,
+                if (!identical(t$name_in_paper_confidence, "medium")) " (the task the paper names; the files do not name it)" else
+                  if (!is.null(t[["name"]])) sprintf(" (`%s`, from %s)", t[["name"]], t$name_source %||% "the files") else "")
       } else if (!is.null(t$name) && .task_check_named(t)) {
         sprintf("`%s` (from %s)", t$name, t$name_source %||% "the files")
       } else "a task that its files do not name"

@@ -184,9 +184,12 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
   n_columns   <- if (!is.null(columns_df)) nrow(columns_df) else 0L
   describable <- n_columns > 0
 
-  # Documentation coverage from codebook_check, if available.
+  # Documentation coverage from codebook_check, if available. As there, a column
+  # that survey or experiment software probably added is not counted.
+  n_software <- sum(labels_df$label_method %in% "paradata_rule")
+  n_counted <- n_columns - n_software
   n_documented <- if (!is.null(labels_df) && "label_status" %in% names(labels_df))
-    sum(labels_df$label_status %in% c("labelled", "llm")) else 0L
+    sum(labels_df$label_status %in% c("labelled", "llm")) - n_software else 0L
 
   required <- list(
     c(item = "dataset_description.json",
@@ -280,10 +283,10 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
         sprintf("...and %d more file%s to relocate.", length(mv) - 5,
                 plural(length(mv) - 5)))
   }
-  if (describable && n_documented < n_columns)
+  if (describable && n_documented < n_counted)
     suggestions <- c(suggestions, sprintf(
       "**Document** the %d of %d data column%s without a codebook description (see codebook_check).",
-      n_columns - n_documented, n_columns, plural(n_columns)))
+      n_counted - n_documented, n_counted, plural(n_counted)))
   for (r in recommended) if (!isTRUE(as.logical(r[["met"]])))
     suggestions <- c(suggestions, paste0("**Add** ", r[["item"]], " — ", r[["detail"]]))
 

@@ -224,7 +224,7 @@ test_that("author_check reads bibr 12.6 affiliation$ror and figure_table_refs ig
   expect_true(is.na(res_f$table$found_by))
 })
 
-test_that("all_urls(use_bibr = TRUE) merges paper$url and filters bare non-URLs while FALSE stays legacy (D82)", {
+test_that("all_urls(use_bibr = TRUE) merges paper$url while FALSE lists only what is in the text (D82)", {
   p <- paper()
   p$text <- data.frame(
     text_id = c(1L, 2L),
@@ -247,17 +247,50 @@ test_that("all_urls(use_bibr = TRUE) merges paper$url and filters bare non-URLs 
     stringsAsFactors = FALSE
   )
 
-  # Default (use_bibr = FALSE): legacy text-regex only (misses anchor-only link)
+  # Default (use_bibr = FALSE): the text only (misses anchor-only link)
   r_def <- module_run(p, "all_urls")
   expect_false(any(grepl("osf.io/abcde", r_def$table$text, fixed = TRUE)))
   expect_false("source" %in% names(r_def$table))
+  expect_equal(r_def$table$text, "https://zenodo.org/records/12345")
 
-  # Opt-in (use_bibr = TRUE): merges paper$url link and excludes non-URL tokens
+  # Opt-in (use_bibr = TRUE): merges paper$url link
   r_bibr <- module_run(p, "all_urls", use_bibr = TRUE)
   expect_true("source" %in% names(r_bibr$table))
   expect_true(any(grepl("osf.io/abcde", r_bibr$table$url, fixed = TRUE)))
   expect_true(any(grepl("zenodo.org/records/12345", r_bibr$table$url, fixed = TRUE)))
   expect_false(any(grepl("pwr\\.t\\.test|data\\.csv", r_bibr$table$url, perl = TRUE)))
+  expect_equal(r_bibr$summary_text, "We found 2 possible URLs.")
+  expect_match(paste(r_bibr$report, collapse = "\n"), "https://osf.io/abcde", fixed = TRUE)
+})
+
+test_that("all_urls(use_bibr = TRUE) keeps an address printed beside a link to the site's home page", {
+  run <- function(text, href, link_text) {
+    p <- test_paper(text, url = href)
+    p$url$link_text <- link_text
+    p$url$text_id <- 1L
+    module_run(p, "all_urls", use_bibr = TRUE)$table$url
+  }
+  expect_setequal(run("The data are on the Open Science Framework: https://osf.io/abcde.",
+                      "https://osf.io/", "Open Science Framework"),
+                  c("https://osf.io/", "https://osf.io/abcde"))
+  # the same in the other order of links, and with a link for each
+  expect_setequal(run("The Open Science Framework has https://osf.io/abcde.",
+                      c("https://osf.io/", "https://osf.io/abcde"),
+                      c("Open Science Framework", "https://osf.io/abcde")),
+                  c("https://osf.io/", "https://osf.io/abcde"))
+  # not the text of a link with the next word glued to it
+  expect_equal(run("See https://osf.io/abcde/The data.", "https://osf.io/abcde", "https://osf.io/abcde/"),
+               "https://osf.io/abcde")
+})
+
+test_that("all_urls(use_bibr = TRUE) gives a DOI and its link as one address", {
+  p <- test_paper("Data: doi:10.5281/zenodo.123, code: 10.17605/OSF.IO/AB12C, site: https://www.max\u2010planck.org/a.",
+                  url = c("https://doi.org/10.5281/zenodo.123", "https://www.max-planck.org/a"))
+  p$url$text_id <- 1L
+  t <- module_run(p, "all_urls", use_bibr = TRUE)$table
+  expect_setequal(t$url, c("https://doi.org/10.5281/zenodo.123", "https://doi.org/10.17605/OSF.IO/AB12C",
+                           "https://www.max-planck.org/a"))
+  expect_setequal(t$domain, c("doi.org", "max-planck.org"))
 })
 
 test_that("funding_check(use_bibr = TRUE) falls back to info$funding_statement and bibr notices (D84)", {

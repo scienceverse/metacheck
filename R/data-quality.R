@@ -518,8 +518,9 @@ data_check_numeric_in_text <- function(x, threshold = 0.8, n_max = 10) {
   if (frac_num < threshold || frac_num >= 1) return(none)
   bad <- x[is.na(num)]
   list(problem = TRUE,
-       message = sprintf("Column is %.0f%% numeric but %d value%s cannot be parsed: %s",
-                         100 * frac_num, length(bad), plural(length(bad)),
+       # (rounded down: 999 numbers of 1,000 values are not "100%")
+       message = sprintf("Column is %d%% numeric but %d value%s cannot be parsed: %s",
+                         as.integer(floor(100 * frac_num)), length(bad), plural(length(bad)),
                          paste(utils::head(sprintf('"%s"', bad), n_max),
                                collapse = ", ")),
        values = bad)

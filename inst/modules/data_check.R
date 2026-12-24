@@ -1274,9 +1274,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # An R file that yielded no table is an analysis workspace or a saved
         # model, not reusable shared data — record it for a sharing
         # recommendation; one whose object needs a package that is not
-        # installed is reported as that instead (#826)
-        if (rds_ws || f_ext %in% c("rdata", "rda") ||
-            (f_ext == "rds" && !is.null(robj) && !length(robj$missing)))
+        # installed is reported as that instead (#826), and of one that could
+        # not be opened (no robj) nothing is said about what it holds
+        if (!is.null(robj) && !length(robj$missing))
           workspace_files <<- c(workspace_files, f$source_file)
         return(NULL)
       }
@@ -2324,6 +2324,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
                                                        n_spreadsheet_files))
     if (nrow(space_csv_findings_df) > 0)
       text <- paste(text, .dv_space_csv_summary_text(space_csv_findings_df))
+    if (nrow(rds_ws_findings_df) > 0)
+      text <- paste(text, .dv_rds_workspace_summary_text(rds_ws_findings_df))
     if (nrow(r_object_findings_df) > 0)
       text <- paste(text, .dv_r_object_summary_text(r_object_findings_df))
     dv_report <- c(
@@ -2378,6 +2380,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
+      download_failed = failed_files,
+      download_oversize = oversize_files,
       manifest_path = manifest_path,
       group_no_evidence = group_no_evidence
     )

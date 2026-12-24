@@ -194,6 +194,8 @@
   sec <- if (is.data.frame(se)) se[match(tx$section_id, se$section_id), , drop = FALSE] else
     data.frame(section_type = rep(NA_character_, nrow(tx)), header = NA_character_)
   squeezed <- tolower(gsub("[[:space:]]", "", tx$text))
+  # (github_links() gives the repository for the address of one of its files)
+  squeezed <- gsub("raw.githubusercontent.com/", "github.com/", squeezed, fixed = TRUE)
   refs <- sec$section_type %in% "references"
   fam <- .own_paper_facts(paper)$family
   b <- paper$bib; x <- .own_citations(paper)
@@ -310,7 +312,9 @@
 .own_preprint_link <- function(href, ref_text = NA_character_) {
   osf_id <- ifelse(grepl("osf\\.io/[a-z0-9]{5}", href, ignore.case = TRUE),
                    tolower(sub("^.*osf\\.io/([a-z0-9]{5}).*$", "\\1", href, ignore.case = TRUE)), NA)
-  grepl(.own_preprint_rx, href, ignore.case = TRUE) |
+  # an OSF address that names the preprint's server or version
+  grepl("osf\\.io/(preprints/[a-z]+/[a-z0-9]|[a-z0-9]{5}_v[0-9])", href, ignore.case = TRUE) |
+    grepl(.own_preprint_rx, href, ignore.case = TRUE) |
     (!is.na(osf_id) & mapply(\(id, r) !is.na(id) && !is.na(r) &&
       # "osf.io/" is optional: PsyArXiv's own site gives 10.31234/<id>_v1
       grepl(paste0(sub("/$", "", .own_preprint_rx), "/(osf\\.io/)?", id), tolower(r)), osf_id, ref_text))
@@ -1256,11 +1260,7 @@
   tool <- (tool & !((avail_text | avail_code) & !popular)) | ref_tool
 
   # a preprint server's DOI, or an OSF preprint, is a publication
-  osf_id <- ifelse(x$repo_type %in% "osf", tolower(sub("^.*osf\\.io/([a-z0-9]{5}).*$", "\\1", href, ignore.case = TRUE)), NA)
-  preprint_pub <- grepl(.own_preprint_rx, href, ignore.case = TRUE) |
-    x$osf_type %in% "preprints" |
-    (!is.na(osf_id) & mapply(\(id, r) !is.na(id) && grepl(paste0("10\\.(", .own_preprint_prefixes, ")/(osf\\.io/)?", id), tolower(r)),
-                             osf_id, rt))
+  preprint_pub <- .own_preprint_link(href, rt) | x$osf_type %in% "preprints"
   # eLife's "copy archived at <name>" with a paper author's family name
   archived_by <- vapply(said, \(sd) {
     m <- regmatches(sd, gregexpr("copy archived at ([^,;)]+)", sd, ignore.case = TRUE))[[1]]

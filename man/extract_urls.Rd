@@ -13,7 +13,7 @@ extract_urls(paper)
 a table
 }
 \description{
-Get a table of URLs from a paper or paperlist. Matches text that has the form of a web address, with or without http ("osf.io/48ncu"), so other names with a dot, such as "data.csv", are matched too. The reference list is not searched.
+Get a table of URLs from a paper or paperlist. Matches text that has the form of a web address, with or without http ("osf.io/48ncu"), so other names with a dot, such as "data.csv", are matched too. A DOI is also matched without "https://doi.org/" ("doi:10.5281/zenodo.123"), but not the paper's own. The reference list is not searched.
 }
 \examples{
 paper <- demopaper()

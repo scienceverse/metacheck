@@ -10,6 +10,11 @@
 .task_paper_words <- c("task", "test", "paradigm", "procedure", "game")
 # Names of the dictionary that end like this are questionnaires, not tasks.
 .task_paper_not_task <- "(inventory|scales?|questionnaire|profile|index|survey|checklist|interview|battery)$"
+# Whether a name of the dictionary is one of these or a measure ("Reaction Time").
+.task_name_no_task <- function(name) {
+  name <- sub("\\s*\\([^)]*\\)\\s*$", "", name)   # (an acronym in brackets is not part of it)
+  grepl(.task_paper_not_task, name, ignore.case = TRUE) | tolower(name) %in% .task_name_not_tasks
+}
 # After "task", these make another term ("task load", "task switching").
 .task_paper_not_after <- c("load", "switch", "difficult", "demand", "performance", "instruction", "set\\b", "force",
                            "order", "type", "condition", "version", "block", "rule", "goal", "relevan", "irrelevan",
@@ -83,8 +88,7 @@
   function(dict = .task_dictionary()) {
     if (!is.null(cached) && identical(cached$names, dict$name)) return(cached)
     core <- lapply(dict$name, .task_paper_core)
-    no_task <- grepl(.task_paper_not_task, dict$name, ignore.case = TRUE) |
-      tolower(dict$name) %in% .task_name_not_tasks | lengths(core) == 0
+    no_task <- .task_name_no_task(dict$name) | lengths(core) == 0
     words <- vapply(core, paste, "", collapse = "[^a-z0-9]{0,3}")
     pat <- paste0("(?<![a-z])", words, "s?[^a-z0-9]{1,3}(?:[a-z]+[^a-z0-9]{1,2})?(?:",
                   paste(.task_paper_words, collapse = "|"), ")s?(?![a-z])")

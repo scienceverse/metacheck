@@ -1,6 +1,6 @@
 #' Extract URLs
 #'
-#' Get a table of URLs from a paper or paperlist. Matches text that has the form of a web address, with or without http ("osf.io/48ncu"), so other names with a dot, such as "data.csv", are matched too. The reference list is not searched.
+#' Get a table of URLs from a paper or paperlist. Matches text that has the form of a web address, with or without http ("osf.io/48ncu"), so other names with a dot, such as "data.csv", are matched too. A DOI is also matched without "https://doi.org/" ("doi:10.5281/zenodo.123"), but not the paper's own. The reference list is not searched.
 #'
 #' @param paper a paper object or paperlist object
 #'
@@ -14,13 +14,39 @@ extract_urls <- function(paper) {
   pattern <- "\\b((?:doi:)?(?:https?://)?(?:(?:www\\.)?(?:[\\da-z\\.-]+)\\.(?:[a-z]{2,6})|(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)|(?:(?:[0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:|(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,5}(?::[0-9a-fA-F]{1,4}){1,2}|(?:[0-9a-fA-F]{1,4}:){1,4}(?::[0-9a-fA-F]{1,4}){1,3}|(?:[0-9a-fA-F]{1,4}:){1,3}(?::[0-9a-fA-F]{1,4}){1,4}|(?:[0-9a-fA-F]{1,4}:){1,2}(?::[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:(?:(?::[0-9a-fA-F]{1,4}){1,6})|:(?:(?::[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(?::[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(?:ffff(?::0{1,4}){0,1}:){0,1}(?:(?:25[0-5]|(?:2[0-4]|1{0,1}[0-9]){0,1}[0-9])\\.){3,3}(?:25[0-5]|(?:2[0-4]|1{0,1}[0-9]){0,1}[0-9])|(?:[0-9a-fA-F]{1,4}:){1,4}:(?:(?:25[0-5]|(?:2[0-4]|1{0,1}[0-9]){0,1}[0-9])\\.){3,3}(?:25[0-5]|(?:2[0-4]|1{0,1}[0-9]){0,1}[0-9])))(?::[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])?(?:/[\\w\\.-]*)*/?)\\b"
   # simplified version without strict IPv4 validation or IPv6 support
   # these are very unlikely to be in papers
-  pattern <- "\\b((doi:)?(https?://)?(([\\w.-]+\\.[a-z]{2,})|(\\d{1,3}(\\.\\d{1,3}){3}))(:\\d+)?(/[^\\s]*)?)\\b"
+  # A bracket in the path belongs to the address only as a pair, which may hold
+  # another ("wiki/Bias_(statistics)", not "(https://osf.io/48ncu)"). Some publishers
+  # print a hyphen in a host name as U+2010 or U+2011. A DOI also counts
+  # without "https://doi.org/" ("DOI: 10.5281/zenodo.123"), but not one that a
+  # space cuts before the number of its record ("10.5061/dryad. 7r7812c").
+  path <- "/(?:[^\\s()]|\\((?:[^\\s()]|\\([^\\s()]*\\))*\\))*"
+  cut <- "(?:m9(?:\\.figshare)?|zenodo|dryad|osf(?:\\.io)?|dvn|pangaea|kaggle)[^\\w\\s]*(?:\\s|$)"
+  pattern <- paste0(
+    "\\b((doi:)?(https?://)?(([\\w.\u2010\u2011-]+\\.[a-z]{2,})|(\\d{1,3}(\\.\\d{1,3}){3}))(:\\d+)?(", path, ")?",
+    "|(?<![\\w/.])(doi:)?10\\.\\d{4,9}(?!/", cut, ")", path, ")(?:\\b|(?<=\\)))")
   # An e-mail address is matched whole and skipped, so neither its local
   # part nor its domain is listed as a URL (U206); a host name right after
   # "et " is "et al." glued to the next word ("et al.Inhibitory"; U158).
-  pattern <- paste0("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+(*SKIP)(*FAIL)|(?<!\\bet\\s)",
+  # (looked for from its first letter only: without that, 100,000 letters
+  # without a space take 10 seconds)
+  pattern <- paste0("(?<![\\w.+-])[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+(*SKIP)(*FAIL)|(?<!\\bet\\s)",
                     pattern)
   table <- text_search(paper, pattern, return = "match", "perl" = TRUE)
+
+  # The paper's own DOI, which journals print on each page and under figures
+  # ("doi:10.1371/journal.pone.0012345.g001"), is no link in the paper. It
+  # stays where it is written as a web address.
+  if (.is_paper(paper) || .is_paper_list(paper)) {
+    info <- paper_table(paper, "info", "doi")
+    own <- (info[["doi"]] %||% NA_character_)[match(table$paper_id, info$paper_id)]
+    own <- tolower(doi_clean(as.character(own)))
+    doi <- sub("^doi:", "", tolower(table$text))
+    # (also cut at a space after a full stop: "DOI: 10.5334/joc. 249")
+    is_own <- nzchar(own) & grepl("^10\\.", doi) &
+      ((startsWith(doi, own) & !grepl("^[0-9]", substring(doi, nchar(own) + 1))) |
+         (startsWith(own, doi) & grepl("^[^a-z0-9]", substring(own, nchar(doi) + 1))))
+    table <- table[!is_own %in% TRUE, , drop = FALSE]
+  }
 
   return(table)
 }

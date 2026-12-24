@@ -1951,3 +1951,87 @@ test_that("a repository registered at re3data is listed but not read, and leaves
   expect_match(report_of(mo), "We found no links to repositories", fixed = TRUE)
   expect_match(report_of(mo), "registered at re3data.org", fixed = TRUE)
 })
+
+test_that("repo_check does not call a preprint a repository that it could not check", {
+  no_answer <- list(type = "error", error = "the OSF API did not answer (HTTP 503)")
+  local_mocked_bindings(online = \(...) TRUE, osf_info = osf_answers(
+    k5qe8_v1 = no_answer, tfybu = no_answer, bbbbb = no_answer))
+  run <- function(...) module_run(test_paper(c(...)), "repo_check", peek_zips = FALSE, references = FALSE)
+  preprint <- "A preprint is at https://osf.io/preprints/psyarxiv/k5qe8_v1."
+  mo <- run(preprint, "Another is at https://doi.org/10.31234/osf.io/tfybu.", "Also: https://osf.io/tfybu.",
+            "Data: https://osf.io/bbbbb.")
+  expect_equal(mo$gated_repos$repo_url, "https://osf.io/bbbbb")
+  expect_equal(mo$summary_table$repo_n, 1)
+  own <- stats::setNames(mo$ownership$ownership, mo$ownership$repo_url)
+  expect_equal(own[["https://osf.io/preprints/psyarxiv/k5qe8_v1"]], "not_data")
+  # (known by its DOI in another sentence)
+  expect_equal(own[["https://osf.io/tfybu"]], "not_data")
+  # alone: no repository
+  mo <- run(preprint)
+  expect_equal(mo$summary_table$repo_n, 0)
+  expect_equal(mo$ownership$ownership, "not_data")
+  expect_equal(mo$traffic_light, "na")
+})
+
+test_that("repo_check names an empty repository also beside one with files", {
+  local_mocked_bindings(online = \(...) TRUE, osf_info = osf_answers(
+    aaaaa = list(type = "nodes", files = c("README.md", "data.csv")), bbbbb = list(type = "nodes")))
+  mo <- module_run(test_paper(c("Data: https://osf.io/aaaaa", "Our code is at https://osf.io/bbbbb")), "repo_check",
+                   peek_zips = FALSE, references = FALSE)
+  expect_equal(mo$summary_table$repo_n, 2)
+  expect_match(mo$summary_text, "We found 1 empty repository.", fixed = TRUE)
+  expect_equal(mo$traffic_light, "yellow")
+})
+
+test_that("two papers of a list that link one deposit in two forms both keep its files", {
+  local_mocked_bindings(online = \(...) TRUE, osf_info = function(osf_url, ...) {
+    # one project: the same files, whatever the form of its address
+    x <- osf_answers(aaaaa = list(type = "nodes", files = c("README.md", "data.csv")))(osf_url, ...)
+    x$download_url <- ifelse(x$osf_type %in% "files", paste0("https://osf.io/download/", x$name), NA)
+    x
+  })
+  a <- test_paper("Our data: https://osf.io/aaaaa"); a$paper_id <- a$info$paper_id <- "a"
+  b <- test_paper("Our data: https://doi.org/10.17605/OSF.IO/AAAAA"); b$paper_id <- b$info$paper_id <- "b"
+  mo <- module_run(paperlist(a, b), "repo_check", peek_zips = FALSE, references = FALSE)
+  st <- mo$summary_table
+  expect_equal(st$repo_n[match(c("a", "b"), st$paper_id)], c(1, 1))
+  expect_equal(st$files_n[match(c("a", "b"), st$paper_id)], c(2, 2))
+  # one paper that links both forms has the files once
+  both <- test_paper(c("Our data: https://osf.io/aaaaa", "Our data: https://osf.io/aaaaa/files/osfstorage"))
+  mo <- module_run(both, "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_equal(mo$summary_table$files_n, 2)
+})
+
+test_that("a preregistration without files is reported beside the publisher's supplementary files", {
+  doi_url <- "https://doi.org/10.1371/journal.pbio.0000001"
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    osf_info = osf_answers(bbbbb = list(type = "nodes")),
+    supplement_files = function(paper, lookup = TRUE, cache = FALSE) data.frame(
+      paper_id = paper_id(paper), repo_url = doi_url, file_name = "S1_Data.csv", file_path = "S1_Data.csv",
+      file_url = paste0(doi_url, ".s001"), file_size = 1000, label = "S1 Data", caption = "Raw counts",
+      source = "address in the XML", page_url = doi_url, holds = NA_character_),
+    data_group_llm = function(...) NULL)
+  mo <- module_run(test_paper("The hypotheses were preregistered: https://osf.io/bbbbb."), "repo_check",
+                   peek_zips = FALSE, references = FALSE)
+  expect_equal(mo$ownership$ownership, "preregistration")
+  report <- paste(unlist(mo$report), collapse = " ")
+  expect_no_match(report, "We found no links to repositories", fixed = TRUE)
+  expect_match(report, "Preregistrations and protocols", fixed = TRUE)
+  expect_equal(mo$summary_table$supplement_n, 1L)
+})
+
+test_that("symbolic links in a deposit of other people are not reported", {
+  local_mocked_bindings(
+    online = \(...) TRUE,
+    github_tree_files = function(repo) list(
+      gated = FALSE, reason = NA_character_, default_branch = "main", license = NA_character_,
+      files = data.frame(repo = "a/b", clean_repo = "a/b", name = "tool.R", path = "tool.R",
+                         download_url = "https://raw.githubusercontent.com/a/b/main/tool.R", size = 10, type = "code"),
+      info = list(full_name = "a/b", stars = "5000"),
+      links = data.frame(path = "data.csv", target = "../big/data.csv", broken = TRUE)))
+  mo <- module_run(test_paper("We used the toolbox at https://github.com/a/b."), "repo_check", references = FALSE)
+  expect_equal(mo$ownership$ownership, "others_code")
+  expect_equal(NROW(mo$symlinks), 0)
+  expect_false(any(grepl("symbolic link", c(mo$report, mo$summary_text), fixed = TRUE)))
+})

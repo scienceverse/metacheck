@@ -370,6 +370,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     x <- .own_facts(paper, own_links, meta, files, osf_desc)
     x$source <- rep("text", nrow(x))
     if (nrow(x)) {
+      x$osf_type[x$repo_url %in% osf_preprints] <- "preprints"
       ctx <- dplyr::bind_rows(lapply(unique(own_links$paper_id), function(id) {
         p <- if (.is_paper_list(paper)) paper[[id]] else paper
         cbind(paper_id = id, .own_text_context(p, unique(own_links$repo_url[own_links$paper_id %in% id])))
@@ -586,6 +587,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # refused, and why a link could not be read, by its address (see below)
   osf_via_reg_urls <- character(0)
   osf_unread <- character(0)
+  osf_preprints <- character(0)
   # Dryad datasets and LDbase projects whose host could not list every file
   # (`files_incomplete`, see dryad_info() and ldbase_info())
   host_short_urls <- character(0)
@@ -763,6 +765,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         dplyr::filter(!is.na(osf_type),
                       !osf_type %in% c("nodes", "files", "private", osf_failed_types)) |>
         _$osf_url
+      # A preprint is no repository, also when the OSF could not look it up:
+      # its address says it, or its DOI in the text
+      in_text <- grep(.own_preprint_rx, paper_table(paper, "text", cols = "text")$text, value = TRUE)
+      osf_preprints <- osf_urls[.own_preprint_link(osf_urls, paste(in_text, collapse = " "))]
+      osf_to_remove <- c(osf_to_remove, osf_preprints)
       repos <- repos[!repos$repo_url %in% osf_to_remove, ]
 
       # note private repos
@@ -2072,15 +2079,18 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                         paste("url", all_files$file_url, file_path_dedup, sep = "\x01"),
                  ifelse(!is.na(loc), paste("loc", loc, sep = "\x01"),
                         paste("path", all_files$repo_url, file_path_dedup, sep = "\x01")))
-    dupes <- duplicated(dedup_key)
-    all_files <- all_files[!dupes, ]
-    # keep repos with explicit errors (e.g. gated/private) in summary/reporting,
-    # and the deposits whose files are not listed by design (sequence and
-    # expression archives, CRAN, ICPSR), which have sections of their own
-    # below: dropped here beside the publisher's supplementary files, the
-    # paper counted as one with supplementary files and nothing else
-    unlisted <- repos$repo_type %in% c("geo", "ena", "arrayexpress", "cran", "icpsr", "registry")
-    in_files <- repos$repo_url %in% all_files$repo_url | !is.na(repos$repo_error) | unlisted
+    # Within each paper: two papers can give one deposit in two forms
+    had_files <- repos$repo_url %in% all_files$repo_url
+    of_paper <- data.frame(row = seq_len(nrow(all_files)), repo_url = all_files$repo_url, key = dedup_key) |>
+      dplyr::left_join(unique(repos[, c("paper_id", "repo_url")]), by = "repo_url", relationship = "many-to-many")
+    of_paper <- of_paper[!duplicated(of_paper[, c("paper_id", "key")]), ]
+    all_files <- all_files[unique(of_paper$row), ]
+    # A link all of whose files are another link's is left out, not one that
+    # had none: an empty repository, one with an error (gated, private), or a
+    # deposit whose files are not listed by design (sequence and expression
+    # archives, CRAN, ICPSR), which has a section of its own below
+    in_files <- !had_files | !is.na(repos$repo_error) |
+      paste(repos$paper_id, repos$repo_url) %in% paste(of_paper$paper_id, of_paper$repo_url)
     repos <- repos[in_files, ]
   }
 
@@ -2387,6 +2397,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   all_files <- all_files[!all_files$repo_url %in% set_aside_urls, , drop = FALSE]
   if (nrow(useless_files))
     useless_files <- useless_files[!useless_files$repo_url %in% set_aside_urls, , drop = FALSE]
+  if (NROW(symlinks))
+    symlinks <- symlinks[!symlinks$repo_url %in% set_aside_urls, , drop = FALSE]
 
   n_useless <- nrow(useless_files)
   is_problem <- useless_files$severity == "problem"
@@ -2567,7 +2579,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # supplementary files and nothing else (no repository, no archive, CRAN or
   # ICPSR deposit -- these are still in `repos` here --, no local folder, no
   # deposit set aside): as for a paper without links to repositories
-  if (any(is_supp_repo) && nrow(repos) == 0 && nrow(all_files) == 0 && nrow(files_not_checked) == 0) {
+  if (any(is_supp_repo) && nrow(repos) == 0 && nrow(all_files) == 0 && nrow(not_this) == 0) {
     return(no_repo_info(list(files = supp_listed, to_check = supp_to_check, n_of = supp_n_of,
                              summary = supp_text$summary, report = supp_text$report)))
   }

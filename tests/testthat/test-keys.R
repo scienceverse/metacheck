@@ -313,3 +313,15 @@ test_that("a key is removed whatever the system language, and after many letters
   long <- paste0(strrep("\u0130STANBUL,34,1\n", 5200), line, "\n", strrep("a,1,2\n", 3000))
   expect_false(grepl(k, .key_remove(list(long))[[1]], fixed = TRUE))
 })
+
+test_that("a .json file of settings is searched for keys, although it has the type of a data file", {
+  llm_use(FALSE)
+  k <- fake_keys(3)[["github-pat"]]
+  d <- withr::local_tempdir()
+  writeLines(sprintf('{"token": "%s"}', k), file.path(d, "credentials.json"))
+  utils::write.csv(data.frame(id = 1:5, x = 1:5), file.path(d, "data.csv"), row.names = FALSE)
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_equal(mo$structure$data_type[mo$structure$file_name == "credentials.json"], "data")
+  expect_equal(mo$keys$file, "credentials.json")
+  expect_equal(mo$traffic_light, "red")
+})

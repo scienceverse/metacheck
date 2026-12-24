@@ -99,12 +99,6 @@ osf_links <- function(paper) {
                            "(?:\\?view_only=[A-Za-z0-9]+)?")
   other_osf <- text_search(paper, osf_bare_regex, return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))
-  # a page of the OSF's own, named without an id ("osf.io/preprints",
-  # "osf.io/registries"), is no project
-  osf_pages <- "^(preprints|registries|institutions|meetings|search|dashboard|support|collections|myprojects|login|register)$"
-  page_only <- grepl(osf_pages, sub("^(?:https?://)?osf\\.io/([^/?]+)/?$", "\\1", other_osf$href, perl = TRUE),
-                     ignore.case = TRUE)
-  other_osf <- other_osf[!page_only, , drop = FALSE]
 
   # A real hyperlink and a bare body-text mention of the SAME project commonly
   # differ only by a trailing slash (e.g. a hyperlink "osf.io/e6hps" vs. a
@@ -113,9 +107,14 @@ osf_links <- function(paper) {
   # which then gets queried, listed, and reported as two separate rows
   # downstream (repo_check's own dedup only matches identical strings). Strip
   # trailing slashes here, before dedup, so both spellings collapse to one row.
-  dplyr::bind_rows(found_href, other_osf) |>
+  links <- dplyr::bind_rows(found_href, other_osf) |>
     dplyr::mutate(href = sub("/+$", "", href)) |>
     unique()
+  # the OSF's home page, or a page of its own named without an id
+  # ("osf.io/preprints", "osf.io/registries"), is no project
+  osf_pages <- paste0("^(https?://)?(www\\.)?osf\\.io(/(preprints|registries|institutions|meetings|search|",
+                      "dashboard|support|collections|myprojects|login|register))?$")
+  links[!grepl(osf_pages, links$href, ignore.case = TRUE), , drop = FALSE]
 }
 
 

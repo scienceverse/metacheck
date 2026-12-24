@@ -2450,6 +2450,7 @@
   # dictionary
   with_name <- function(t, row, confidence) {
     t$name_in_paper <- row$name
+    t$name_in_paper_confidence <- confidence
     if (isTRUE(row$listed)) {
       t$standard_name <- row$name
       if (isTRUE(nzchar(dict$url[row$i]))) t$standard_name_url <- dict$url[row$i]

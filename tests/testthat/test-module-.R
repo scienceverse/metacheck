@@ -310,6 +310,18 @@ test_that("all_urls", {
   expect_contains(urls$table$text, "https://osf.io/48ncu")
   expect_equal(urls$module, module)
 
+  # the report has their number and the list
+  n <- nrow(urls$table)
+  expect_equal(urls$summary_text, sprintf("We found %d possible URLs.", n))
+  expect_match(module_report(urls), "https://osf.io/48ncu", fixed = TRUE)
+  none <- module_run(test_paper("No address here."), module)
+  expect_equal(none$summary_text, "We found no URLs.")
+  expect_equal(none$traffic_light, "na")
+
+  # names with a dot that are no address are left out
+  names_only <- test_paper(c("We ran pwr.t.test in version 1.9.12.31 on data.csv.", "See osf.io/48ncu."))
+  expect_equal(module_run(names_only, module)$table$text, "osf.io/48ncu")
+
   # iteration
   skip_no_psychsci()
   paper <- psychsci[1:5]

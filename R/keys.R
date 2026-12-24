@@ -440,7 +440,9 @@
 # The keys in a module's file table (data_check's all_files: paper_id,
 # repo_url, file_name, file_path, file_location, data_type): .key_scan_files()
 # on each file on disk, with paper_id and repo_url. A tabular data file
-# (data_type "data") is left out: see .key_scan_tables(). A file without a
+# (data_type "data") is left out: see .key_scan_tables(). A .json file has that
+# type too, but is not read as a table and often holds settings
+# ("credentials.json"), so it is searched. A file without a
 # file_location of its own is looked for where download_repo_files() keeps it
 # for the same `cache` setting, so a file code_check downloaded earlier in the
 # chain is searched too, without downloading anything.
@@ -464,7 +466,7 @@
     if (file.exists(p) && !dir.exists(p)) loc[[i]] <- p
   }
   pid <- col("paper_id")
-  is_data <- col("data_type") %in% "data"
+  is_data <- col("data_type") %in% "data" & !grepl("\\.json$", shown_name, ignore.case = TRUE)
   # A local folder's hidden files, which local_files() leaves out (except
   # junk such as .DS_Store): keys are usually kept in one (.env). Of .git/
   # only its config, which can hold a token in a remote's address; the rest is

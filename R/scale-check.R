@@ -11,8 +11,9 @@
 # may be there under names that are not recognised); yellow when something could be a
 # scale but was not recognised as one (a set without a name, or named with
 # medium or low confidence, or after what it measures and not after an
-# instrument (#850), a score without its items, or a file with rating
-# columns in no scale); green otherwise.
+# instrument (#850), or by the language model in its own words, a score
+# without its items, or a file with rating columns in no scale); green
+# otherwise.
 # The experimental tasks that codebook_check found in the trial-level files
 # (its `tasks`, `task_report`, `task_feedback` and `task_problems_n`, with
 # extract_tasks) are reported under the scales. Tasks whose files do not
@@ -37,6 +38,9 @@
   n_columns <- NROW(found$table) - sum(found$table$source_file %in% found$outlined_files)
   n_task_files <- sum(found$task_files_n, na.rm = TRUE)
   chr <- function(x, n) if (is.null(x)) rep(NA_character_, n) else as.character(x)
+  # the paper of a data file (scale_groups and scale_unassigned do not name it)
+  or_first <- function(id) ifelse(is.na(id), .first_paper_id(paper, groups), as.character(id))
+  paper_of <- function(file) or_first(chr(found$table$paper_id, NROW(found$table))[match(file, found$table$source_file)])
 
   table <- data.frame(paper_id = character(0), source_file = character(0), abbreviation = character(0),
                       n_columns = integer(0), scale = character(0), confidence = character(0),
@@ -44,31 +48,35 @@
   n_named <- 0L
   n_unsure <- 0L
   n_topic <- 0L
+  n_made <- 0L
   n_orphan <- 0L
   if (n_groups > 0) {
     named <- !is.na(chr(groups$scale, n_groups)) & nzchar(chr(groups$scale, n_groups))
     unsure <- named & chr(groups$confidence, n_groups) %in% c("medium", "low")
     # named after what the paper says is measured, not an instrument (#850)
     topic <- named & !unsure & chr(groups$scale_source, n_groups) %in% "topic"
+    # named by the language model, not from the paper or the dictionary (#859)
+    made <- named & !unsure & chr(groups$scale_source, n_groups) %in% "self_generated"
     # a score whose scale has no set of item columns (as codebook_check reports it)
     totals <- if ("totals_only" %in% names(groups)) groups$totals_only %in% TRUE & named else rep(FALSE, n_groups)
     orphan <- totals & !(tolower(groups$scale) %in% unique(tolower(groups$scale[!totals & named])))
     table <- data.frame(
-      paper_id = if ("paper_id" %in% names(groups)) as.character(groups$paper_id) else .first_paper_id(paper, groups),
+      paper_id = if ("paper_id" %in% names(groups)) as.character(groups$paper_id) else paper_of(groups$source_file),
       source_file = chr(groups$source_file, n_groups),
       abbreviation = chr(groups$prefix, n_groups),
       n_columns = as.integer(groups$n_columns %||% lengths(groups$columns)),
       scale = chr(groups$scale, n_groups),
       confidence = chr(groups$confidence, n_groups),
       scale_source = chr(groups$scale_source, n_groups),
-      recognised = named & !unsure & !topic & !orphan)
+      recognised = named & !unsure & !topic & !made & !orphan)
     n_named <- sum(named)
-    n_unsure <- sum(unsure)
+    n_unsure <- sum(unsure & !orphan)
     n_topic <- sum(topic & !orphan)
+    n_made <- sum(made & !orphan)
     n_orphan <- sum(orphan)
   }
   n_unnamed <- n_groups - n_named
-  could_be <- n_unnamed + n_unsure + n_topic + n_orphan + n_left
+  could_be <- n_unnamed + n_unsure + n_topic + n_made + n_orphan + n_left
 
   s <- function(n) if (n == 1) "" else "s"
   if (n_groups == 0 && n_left == 0) {
@@ -97,6 +105,7 @@
       if (n_topic > 0) sprintf("%d scale%s named after what %s measure%s, not after an instrument",
                                n_topic, s(n_topic), if (n_topic == 1) "it" else "they",
                                if (n_topic == 1) "s" else ""),
+      if (n_made > 0) sprintf("%d scale%s named by the language model, not from the paper", n_made, s(n_made)),
       if (n_orphan > 0) sprintf("%d score%s without item columns", n_orphan, s(n_orphan)),
       if (n_left > 0) sprintf("%d file%s with rating columns in no scale", n_left, s(n_left)))
     n_ok <- sum(table$recognised)
@@ -117,17 +126,18 @@
     "Not searched for scales or experimental tasks, because of the very many columns: %s.",
     paste(found$outlined_files, collapse = ", "))), collapse = " ")
 
-  ids <- unique(table$paper_id)
+  ids <- unique(c(paper_id(paper), table$paper_id))
   if (!length(ids)) ids <- .first_paper_id(paper, groups)
-  per <- function(x) vapply(ids, function(i) sum(x[table$paper_id %in% i]), numeric(1), USE.NAMES = FALSE)
+  per <- function(id) vapply(ids, function(i) sum(id %in% i), numeric(1), USE.NAMES = FALSE)
   summary_table <- data.frame(paper_id = ids)
-  summary_table$scales_n <- if (n_groups) per(rep(1, n_groups)) else 0
-  summary_table$scales_recognised_n <- if (n_groups) per(table$recognised) else 0
+  summary_table$scales_n <- per(table$paper_id)
+  summary_table$scales_recognised_n <- per(table$paper_id[table$recognised])
   summary_table$scales_not_recognised_n <- summary_table$scales_n - summary_table$scales_recognised_n
-  # (codebook_check gives these per run, not per paper)
-  summary_table$rating_files_no_scale_n <- n_left
-  summary_table$tasks_n <- n_tasks
-  summary_table$task_naming_findings_n <- n_task_problems
+  summary_table$rating_files_no_scale_n <- per(paper_of(unassigned$source_file))
+  task_papers <- or_first(found$tasks$paper_id)
+  summary_table$tasks_n <- per(task_papers)
+  naming <- found$task_feedback$kind %in% c("no name", "split by name")
+  summary_table$task_naming_findings_n <- per(task_papers[found$task_feedback$task[naming]])
 
   list(
     table = table,

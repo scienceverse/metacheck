@@ -41,6 +41,14 @@ test_that("github_links", {
   )
   obs <- github_links(paper)
   expect_setequal(obs$href, exp)
+
+  # the address of one file leads to its repository, also as a link
+  raw <- "https://raw.githubusercontent.com/a/b10/main/sheet1.xlsx"
+  said <- sprintf('df = pd.read_excel("%s")', raw)
+  expect_equal(github_links(test_paper(said))$href, "https://github.com/a/b10")
+  paper <- test_paper(said, raw)
+  expect_equal(unique(github_links(paper)$href), "https://github.com/a/b10")
+  expect_equal(.own_text_context(paper, "https://github.com/a/b10")$context, said)
 }, "mock")
 
 

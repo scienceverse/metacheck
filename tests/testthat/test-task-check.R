@@ -117,3 +117,19 @@ test_that("the files of a report are read from where they are on disk", {
   expect_length(.task_check_find(NULL), 0)
   expect_equal(.task_at("root", "a/b.csv"), "root/a/b.csv")
 })
+
+test_that("a task whose files are named after the paper's task is not said to lack its name", {
+  llm_use(FALSE)
+  run <- function(files) {
+    d <- withr::local_tempdir()
+    for (i in seq_along(files)) tc_file(file.path(d, "data", files[i]), paste0("p", i))
+    paper <- test_paper(c("Participants performed the metabites task.", "In the metabites task, they pressed a key.",
+                          "Accuracy in the metabites task was high.", "The metabites task lasted ten minutes."))
+    paste(module_run(paper, "scale_check", local_path = d, local_only = TRUE)$report, collapse = "\n")
+  }
+  named <- run(c("metabites_01.csv", "metabites_02.csv"))
+  expect_match(named, "**metabites task** (`metabite`, from the names of the files)", fixed = TRUE)
+  expect_no_match(named, "the files do not name it", fixed = TRUE)
+  expect_match(run(c("sub-01.csv", "sub-02.csv")), "**metabites task** (the task the paper names; the files do not name it)",
+               fixed = TRUE)
+})

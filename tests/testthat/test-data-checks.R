@@ -311,6 +311,8 @@ test_that("data_check_numeric_in_text flags contaminated numeric columns", {
   expect_false(data_check_numeric_in_text(c("apple", "pear", "kiwi", "plum", "fig"))$problem)
   # fully numeric text → not flagged (readers auto-type these)
   expect_false(data_check_numeric_in_text(as.character(1:20))$problem)
+  # one value that is no number: never "100% numeric"
+  expect_match(data_check_numeric_in_text(c(1:999, "n/a"))$message, "Column is 99% numeric but 1 value", fixed = TRUE)
 })
 
 # ── File classification ───────────────────────────────────────────────────────
@@ -1269,6 +1271,38 @@ test_that("data_check recommends sharing data when an .RData holds no data", {
   st <- paste(mo$summary_text, collapse = "\n")
   expect_match(st, "R workspace file")
   expect_match(st, "analysis_workspace.RData")
+})
+
+test_that("data_check says nothing about what an R file that could not be opened holds", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  # a damaged file, and one whose object needs a package that is not installed
+  writeLines("this is not an R file", file.path(d, "data", "damaged.RData"))
+  methods::setClass("Thing", representation(x = "numeric"), where = environment())
+  thing <- methods::new("Thing", x = 1)
+  cl <- class(thing); attr(cl, "package") <- "notapkgxyz"; class(thing) <- cl
+  save(thing, file = file.path(d, "data", "thing.RData"))
+  utils::write.csv(data.frame(id = 1:5, x = c(2, 4, 3, 5, 1)), file.path(d, "data", "study.csv"), row.names = FALSE)
+
+  mo <- suppressWarnings(module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE))
+  st <- paste(mo$summary_text, collapse = "\n")
+  expect_false(grepl("R workspace file", st))
+  expect_match(st, "1 R file could not be checked")
+  expect_warning(expect_null(.read_rdata_isolated(file.path(d, "data", "damaged.RData"))),
+                 "Could not read damaged.RData", fixed = TRUE)
+})
+
+test_that("without a readable table, data_check still names an .rds file made with save() and the failed downloads", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  model <- lm(mpg ~ wt, mtcars)
+  save(model, file = file.path(d, "model.rds"))
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_match(mo$summary_text, "readable tabular data", fixed = TRUE)
+  expect_equal(mo$findings$check, "R workspace named .rds")
+  expect_match(mo$summary_text, "readRDS()", fixed = TRUE)
+  expect_true(all(c("download_failed", "download_oversize") %in% names(mo)))
 })
 
 test_that("data_check does not flag an .RData that holds a data frame", {

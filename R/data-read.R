@@ -1346,8 +1346,9 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
 # model/session objects that reference uninstalled packages prints C-level
 # diagnostics and can crash the process -- none of which must reach the caller.
 # A NULL return means the workspace holds no reusable tabular data (only models
-# / session objects, or it could not be restored at all); data_check turns that
-# into a sharing recommendation.
+# / session objects), or that it could not be restored; only in the first case
+# is what was found kept as the file's "r_object", which data_check turns into
+# a sharing recommendation.
 .read_rdata_isolated <- function(path, n_rows = 5) {
   out_rds <- tempfile(fileext = ".rds")
   on.exit(unlink(out_rds), add = TRUE)
@@ -1390,7 +1391,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     "      if (is.null(attr(df[[j]], a, exact = TRUE))) try(attr(df[[j]], a) <- v, silent = TRUE) }",
     "    if (length(conv)) attr(df, 's4_converted') <- conv } }",
     # what was found, without the tables themselves
-    "info <- list(n_tables = length(found$tables), classes = found$classes,",
+    "info <- list(loaded = ok, n_tables = length(found$tables), classes = found$classes,",
     "  chosen = if (!is.null(chosen)) chosen[c('where', 'kind', 'depth')])",
     # not compressed: the file is read back at once and then removed, and
     # compressing a table of 160,000 rows took 3 to 4 of the 7 seconds
@@ -1412,6 +1413,10 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   if (!file.exists(out_rds)) return(NULL)
   res <- tryCatch(readRDS(out_rds), error = function(e) NULL)
   if (is.null(res)) return(NULL)
+  if (isFALSE(res$info$loaded)) {
+    warning("Could not read ", basename(path), ": load() could not open it")
+    return(NULL)
+  }
   # what was found, for data_check (#826)
   info <- res$info
   .file_facts_put(path, "r_object", .r_object_info(

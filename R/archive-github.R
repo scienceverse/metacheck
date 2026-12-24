@@ -65,7 +65,8 @@ github_links <- function(paper) {
   strip_text <- text_search(paper, ".*[^\\.$]", return = "match", perl = TRUE)
   #
   # # search for github URLS
-  github_regex <- "(?:https?://)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*"
+  # (raw.githubusercontent.com is the address of one file in a repository)
+  github_regex <- "(?:https?://)?(?:github|raw\\.githubusercontent)\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*"
   # found_gh <- text_search(strip_text, github_regex, return = "match", perl = TRUE)
 
   found_gh <- .url_hrefs(paper) |>
@@ -119,6 +120,9 @@ github_links <- function(paper) {
                        drop = FALSE]
 
   all_gh <- dplyr::bind_rows(found_gh, other_gh)
+  # the address of one file leads to its repository
+  all_gh$href <- sub("^(?:https?://)?raw\\.githubusercontent\\.com/([^/]+/[^/]+).*$", "https://github.com/\\1",
+                     all_gh$href, ignore.case = TRUE, perl = TRUE)
 
   return(all_gh)
 }

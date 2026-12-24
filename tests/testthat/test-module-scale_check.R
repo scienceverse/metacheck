@@ -234,3 +234,46 @@ test_that("report_module_run() has codebook_check find the scales that scale_che
   defaults <- eval(formals(report)$modules)
   expect_equal(defaults[match("data_check", defaults) + 0:2], both)
 })
+
+test_that("a name the language model made up is no named instrument (#859)", {
+  groups <- data.frame(source_file = "s.csv", prefix = "q", n_columns = 6L, scale = "Attitudes to Trains",
+                       confidence = "high", scale_source = "self_generated")
+  groups$columns <- list(paste0("q", 1:6))
+  made <- .sc$.scale_check_result(test_paper("x"), list(scale_groups = groups))
+  expect_equal(made$traffic_light, "yellow")
+  expect_false(made$table$recognised)
+  expect_match(made$summary_text, "1 scale named by the language model, not from the paper", fixed = TRUE)
+  groups$scale_source <- "manuscript"
+  expect_equal(.sc$.scale_check_result(test_paper("x"), list(scale_groups = groups))$traffic_light, "green")
+})
+
+test_that("a score without item columns and with an uncertain name is told once", {
+  groups <- data.frame(source_file = "s.csv", prefix = "Depression", n_columns = 3L, scale = "Depression",
+                       confidence = "low", scale_source = "column_names", totals_only = TRUE)
+  groups$columns <- list(paste0("Depression_", 1:3))
+  res <- .sc$.scale_check_result(test_paper("x"), list(scale_groups = groups))
+  expect_equal(res$traffic_light, "yellow")
+  expect_match(res$summary_text, "recognised as one: 1 score without item columns.", fixed = TRUE)
+})
+
+test_that("in a list of papers, each scale and task belongs to the paper of its data", {
+  papers <- paperlist(test_paper("x"), test_paper("y"))
+  ids <- paper_id(papers)
+  groups <- data.frame(source_file = "b.csv", prefix = "dass", n_columns = 7L, scale = "Depression Anxiety Stress Scales",
+                       confidence = "high", scale_source = "dictionary")
+  groups$columns <- list(paste0("dass_", 1:7))
+  left <- data.frame(source_file = "a.csv", n = 6L)
+  left$columns <- list(paste0("v", 1:6))
+  res <- .sc$.scale_check_result(papers, list(
+    scale_groups = groups, scale_unassigned = left,
+    table = data.frame(paper_id = ids, source_file = c("a.csv", "b.csv"), column_name = c("v1", "dass_1")),
+    tasks = data.frame(paper_id = ids[c(1, 2, 2)]), task_problems_n = 1L,
+    task_feedback = data.frame(kind = c("no name", "same trials"), task = c(3L, 1L), files = "t.csv")))
+  expect_equal(res$table$paper_id, ids[2])
+  st <- res$summary_table
+  expect_equal(st$paper_id, ids)
+  expect_equal(st$scales_recognised_n, c(0, 1))
+  expect_equal(st$rating_files_no_scale_n, c(1, 0))
+  expect_equal(st$tasks_n, c(1, 2))
+  expect_equal(st$task_naming_findings_n, c(0, 1))
+})

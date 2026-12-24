@@ -464,6 +464,10 @@ test_that("every preprint server is known at each place that asks (EdArXiv, SSRN
   expect_true(all(.own_preprint_link(c("https://doi.org/10.31234/sb2cy_v1", "https://doi.org/10.26434/chemrxiv-2024-abcde",
                                        "https://doi.org/10.31223/X5ABCD", "https://doi.org/10.36227/techrxiv.1234567.v1",
                                        "https://doi.org/10.7287/peerj.preprints.1234v1"))))
+  # an OSF address that names the preprint's server or version
+  expect_true(all(.own_preprint_link(c("https://osf.io/preprints/psyarxiv/k5qe8_v1/", "osf.io/preprints/osf/abcde",
+                                       "https://osf.io/abcde_v2"))))
+  expect_false(any(.own_preprint_link(c("https://osf.io/preprints", "https://osf.io/abcde/files/x1y2z"))))
   # a journal article and an OSF project are not preprints
   expect_false(any(.own_preprint_link(c("https://doi.org/10.1016/j.cognition.2019.01.001", "https://doi.org/10.17605/OSF.IO/ABCDE"))))
   # an OSF link whose reference gives the preprint's new form of DOI

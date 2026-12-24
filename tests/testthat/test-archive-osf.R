@@ -22,6 +22,9 @@ test_that("osf_links", {
   paper <- test_paper(c("Preprint: https://osf.io/preprints/psyarxiv/x7k2m.",
                         "Search on https://osf.io/preprints/ or https://osf.io/registries."))
   expect_equal(osf_links(paper)$href, "https://osf.io/preprints/psyarxiv/x7k2m")
+  # also as links
+  paper <- test_paper(url = c("https://osf.io/", "http://www.osf.io", "https://osf.io/registries/", "https://osf.io/abcde/"))
+  expect_equal(osf_links(paper)$href, "https://osf.io/abcde")
 })
 
 test_that("osf_type", {

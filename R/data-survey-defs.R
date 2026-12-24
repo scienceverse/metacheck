@@ -459,6 +459,31 @@ parse_lss <- function(path) {
   }, character(1), USE.NAMES = FALSE)
 }
 
+# A codebook row for a range of variables ("V1-V10") as one row for each of
+# them. With `columns` (the names of the data columns) only a range that names
+# one of them: a row "18-65" would give 48 variables.
+.expand_variable_ranges <- function(codebook_vars_df, columns = NULL) {
+  # The second number may repeat the prefix ("V1-V10") or not ("V1-10"); only
+  # the second form was expanded, though the comment named the first (U58).
+  range_pat <- "^([A-Za-z]*)\\s*(\\d+)\\s*[-\u2013]\\s*(?:\\1)?(\\d+)$"
+  range_rows <- grep(range_pat, codebook_vars_df$codebook_variable, perl = TRUE)
+  if (!length(range_rows)) return(codebook_vars_df)
+  vars <- as.list(codebook_vars_df$codebook_variable)
+  for (i in range_rows) {
+    parts <- regmatches(vars[[i]], regexec(range_pat, vars[[i]], perl = TRUE))[[1]]
+    start <- as.integer(parts[3]); end <- as.integer(parts[4])
+    if (is.na(start) || is.na(end) || start > end) next
+    each <- paste0(parts[2], seq(start, end))
+    if (is.null(columns) || any(normalize_varname(each) %in% normalize_varname(columns)))
+      vars[[i]] <- each
+  }
+  # a variable's own row stays before that of a range that holds it
+  rows <- order(lengths(vars) > 1)
+  out <- codebook_vars_df[rep(rows, lengths(vars)[rows]), , drop = FALSE]
+  out$codebook_variable <- unlist(vars[rows])
+  out
+}
+
 #' Match data columns against codebook variable definitions (rules only)
 #'
 #' For each column in `columns_df`, find codebook variables whose normalised
@@ -514,31 +539,7 @@ match_column_labels <- function(columns_df, codebook_vars_df) {
 
   norm_col <- normalize_varname(columns_df$column_name)
 
-  # Expand range notation (e.g. "V1-V10") into individual variable rows.
-  # The second number may repeat the prefix ("V1-V10") or not ("V1-10"); only
-  # the second form was expanded, though the comment named the first (U58).
-  range_pat  <- "^([A-Za-z]*)\\s*(\\d+)\\s*[-\u2013]\\s*(?:\\1)?(\\d+)$"
-  range_rows <- grep(range_pat, codebook_vars_df$codebook_variable, perl = TRUE)
-  if (length(range_rows) > 0) {
-    expanded <- Filter(Negate(is.null), lapply(range_rows, function(i) {
-      parts <- regmatches(
-        codebook_vars_df$codebook_variable[i],
-        regexec(range_pat, codebook_vars_df$codebook_variable[i], perl = TRUE)
-      )[[1]]
-      prefix <- parts[2]; start <- as.integer(parts[3]); end <- as.integer(parts[4])
-      if (is.na(start) || is.na(end) || start > end) return(NULL)
-      row <- codebook_vars_df[i, , drop = FALSE]
-      do.call(rbind, lapply(seq(start, end), function(nn) {
-        row$codebook_variable <- paste0(prefix, nn)
-        row
-      }))
-    }))
-    if (length(expanded) > 0)
-      codebook_vars_df <- rbind(
-        codebook_vars_df[-range_rows, , drop = FALSE],
-        do.call(rbind, expanded)
-      )
-  }
+  codebook_vars_df <- .expand_variable_ranges(codebook_vars_df)
 
   norm_var <- normalize_varname(codebook_vars_df$codebook_variable)
   n <- nrow(columns_df)

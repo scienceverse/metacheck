@@ -87,6 +87,92 @@ test_that("codebook variables absent from the data are reported as unused", {
   expect_match(rpt, "region")
 })
 
+test_that("a variable that is in the data under its own name is not reported as unused", {
+  llm_use(FALSE)
+  # value labels and no variable label, as in many SPSS files
+  d <- cbc_dir("value_labels")
+  answers <- function() haven::labelled(c(1, 2, 2, 1, 2), c(No = 1, Yes = 2))
+  haven::write_sav(data.frame(a = answers(), b = answers(), c = answers(), d = answers(), e = answers()),
+                   file.path(d, "data", "s.sav"))
+  cc <- cbc_run(d)
+  expect_equal(cc$summary_table$unused_var_n, 0)
+  expect_no_match(cc$summary_text, "do not match the data columns", fixed = TRUE)
+
+  # a row for a range of variables
+  d <- cbc_dir("range")
+  x <- as.data.frame(matrix(1:50, 5)); names(x) <- paste0("V", 1:10)
+  utils::write.csv(x, file.path(d, "data", "s.csv"), row.names = FALSE)
+  writeLines(c("varname,description", "V1-V10,Item", "18-65,Age range"), file.path(d, "codebook.csv"))
+  cc <- cbc_run(d)
+  expect_equal(cc$summary_table$matched_n, 10)
+  expect_equal(cc$summary_table$codebook_var_n, 11)
+  # (a range that names no column stays one row)
+  expect_equal(cc$summary_table$unused_var_n, 1)
+})
+
+test_that(".expand_variable_ranges writes out the ranges that name a column", {
+  cb <- data.frame(codebook_variable = c("age", "V1-V3", "18-20", "5-2"), label = c("Age", "Item", "Range", "Odd"))
+  expect_equal(.cbc$.expand_variable_ranges(cb)$codebook_variable,
+               c("age", "5-2", "V1", "V2", "V3", "18", "19", "20"))
+  out <- .cbc$.expand_variable_ranges(cb, columns = c("age", "v2"))
+  expect_equal(out$codebook_variable, c("age", "18-20", "5-2", "V1", "V2", "V3"))
+  expect_equal(out$label, c("Age", "Range", "Odd", "Item", "Item", "Item"))
+  expect_equal(.cbc$.expand_variable_ranges(cb[0, ]), cb[0, ])
+  # a variable's own row counts before that of a range that holds it
+  cb <- data.frame(codebook_variable = c("V1-V3", "V2"), label = "Item", value_labels = c("1=no; 2=yes", "0=no; 1=yes"),
+                   group = NA_character_, codebook_source = "codebook.csv")
+  cols <- data.frame(paper_id = "p", source_file = "s.csv", column_name = c("V1", "V2"))
+  expect_equal(match_column_labels(cols, cb)$value_labels, c("1=no; 2=yes", "0=no; 1=yes"))
+})
+
+# ── Columns that the software added ───────────────────────────────────────────
+
+test_that("a column that only the software explains counts neither as documented nor as undocumented", {
+  llm_use(FALSE)
+  d <- cbc_dir("software")
+  utils::write.csv(data.frame(id = 1:5, condition = 1:5, reaction_time = c(512, 498, 700, 630, 555),
+                              why_TEXT = letters[1:5]),
+                   file.path(d, "data", "s.csv"), row.names = FALSE)
+  writeLines(c("varname,description", "id,Participant", "condition,Condition"), file.path(d, "codebook.csv"))
+  cc <- cbc_run(d)
+  # the response time is the study's own column, and is not documented
+  expect_match(cc$summary_text, "2 of 3 data columns (67%) are documented in a codebook; 1 is not.", fixed = TRUE)
+  expect_match(cc$summary_text, "1 column that survey or experiment software probably added is not counted.",
+               fixed = TRUE)
+  expect_equal(cc$traffic_light, "yellow")
+  expect_equal(cc$summary_table[, c("column_n", "matched_n", "unmatched_n")],
+               data.frame(column_n = 4L, matched_n = 2L, unmatched_n = 1L), ignore_attr = TRUE)
+  text <- cc$table[cc$table$column_name == "why_TEXT", ]
+  expect_equal(text$label_method, "paradata_rule")
+  expect_true(is.na(text$codebook_variable))
+  expect_match(paste(cc$report, collapse = "\n"), "not counted", fixed = TRUE)
+  # psychds_check counts them in the same way
+  ps <- report_module_run(test_paper("x"), c("data_check", "codebook_check", "psychds_check"),
+                          args = list(data_check = list(local_path = d, local_only = TRUE)))[["psychds_check"]]
+  expect_match(paste(ps$report, collapse = "\n"), "**Document** the 1 of 3 data columns", fixed = TRUE)
+
+  # a file with no other columns
+  utils::write.csv(data.frame(why_TEXT = letters[1:5], Q1_Click.Count = 1:5), file.path(d, "data", "s.csv"),
+                   row.names = FALSE)
+  none <- cbc_run(d)$summary_text
+  expect_match(none, "2 columns that survey or experiment software probably added are not counted.", fixed = TRUE)
+  expect_no_match(none, "documented in a codebook", fixed = TRUE)
+})
+
+test_that("status, progress and finished are the software's columns only in a Qualtrics export", {
+  own <- function(cols) {
+    labels_df <- data.frame(source_file = "s.csv", column_name = cols, label = NA_character_,
+                            codebook_variable = NA_character_, label_status = "unlabelled", label_method = NA_character_)
+    df <- stats::setNames(as.data.frame(matrix(1, 1, length(cols))), cols)
+    cols[.cbc$.codebook_label_machinery(labels_df, list(s.csv = df))$label_status == "unlabelled"]
+  }
+  expect_equal(own(c("id", "status", "progress", "finished")), c("id", "status", "progress", "finished"))
+  expect_equal(own(c("StartDate", "EndDate", "Status", "IPAddress", "Progress", "Finished", "ResponseId", "q1")), "q1")
+  # a response time of one item stays the software's
+  expect_equal(own(c("stroop_reaction_time", "response_time", "psqi_1_response_time")),
+               c("stroop_reaction_time", "response_time"))
+})
+
 # ── Codebook misalignment ─────────────────────────────────────────────────────
 # A codebook that WAS parsed but whose names do not line up with the data. The
 # gate needs >= 5 codebook variables, < 20% of columns matched, and >= 80% of
@@ -456,6 +542,14 @@ test_that("a task named in the paper is found by the task dictionary", {
                     "Reaction times were recorded."))
   found <- .cbc$.scan_paper_for_tasks(p)
   expect_true(any(grepl("stroop", found, ignore.case = TRUE)))
+})
+
+test_that("a measure or a questionnaire of the task dictionary is no task the paper names", {
+  p <- test_paper(c("Reaction time was measured in ms in the Stroop task.",
+                    "They filled in the Patient health questionnaire (PHQ-9) and the Dickman Impulsivity Inventory."))
+  found <- .cbc$.scan_paper_for_tasks(p)
+  expect_true(any(grepl("stroop", found, ignore.case = TRUE)))
+  expect_false(any(grepl("reaction time|questionnaire|inventory", found, ignore.case = TRUE)))
 })
 
 test_that("scanning a paper with no text returns nothing rather than erroring", {
@@ -1142,4 +1236,40 @@ test_that("a set of subscale totals scored in a script is a score without its it
                                     local_only = TRUE, extract_scales = TRUE))
   expect_true(all(mo$scale_groups$totals_only))
   expect_equal(mo$scales_osd[[1]][["_metacheck"]]$kind, "scale_total_only")
+})
+
+test_that("a missing code that the codebook declares is not reported as a value it does not list", {
+  llm_use(FALSE)
+  run <- function(missing_code, more = NULL) {
+    d <- cbc_dir("declared_missing")
+    utils::write.csv(data.frame(q1 = c(1, 2, 3, 2, 1, 3, -99, more)), file.path(d, "data", "s.csv"), row.names = FALSE)
+    writeLines(c("varname,description,values,missing values",
+                 paste0("q1,Agreement,1=Low; 2=Mid; 3=High,", missing_code)), file.path(d, "codebook.csv"))
+    cbc_run(d)
+  }
+  declared <- run("-99")
+  expect_equal(declared$traffic_light, "green")
+  expect_no_match(paste(declared$report, collapse = "\n"), "Values Outside the Documented Range", fixed = TRUE)
+  expect_match(paste(run("")$report, collapse = "\n"), "Values Outside the Documented Range", fixed = TRUE)
+  # (nor does it widen the range: 4 stands next to the scale)
+  sv <- run("-99; 4", c(4, 5))$scale_violations
+  expect_equal(sv$documented, "[1, 3]")
+  expect_equal(sv$values, "5")
+})
+
+test_that("a task that the columns of two files name is counted once", {
+  llm_use(FALSE)
+  d <- cbc_dir("task_twice")
+  set.seed(5)
+  for (f in c("study1.csv", "study2.csv"))
+    utils::write.csv(data.frame(id = 1:30, stroop_rt_congruent = round(stats::runif(30, 400, 900)),
+                                stroop_rt_incongruent = round(stats::runif(30, 400, 900))),
+                     file.path(d, "data", f), row.names = FALSE)
+  p <- test_paper(c("Participants completed a colour-word Stroop task.", "They also did an n-back task."))
+  cc <- cbc_run(d, paper = p, extract_scales = TRUE)
+  report <- paste(cc$report, collapse = "\n")
+  expect_match(report, "The names of the columns in the data files name 1 task.", fixed = TRUE)
+  # and the task that only the paper names is still listed
+  expect_equal(cc$summary_table$task_paper_only_n, 1)
+  expect_match(report, "- n-back", fixed = TRUE)
 })

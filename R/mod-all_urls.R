@@ -65,16 +65,19 @@
   if (is.na(u)) return("")
   k <- .all_urls_strip_trailing(trimws(u))
   k <- sub("^(?:doi:|[a-z][a-z0-9+.-]*://)", "", k, ignore.case = TRUE, perl = TRUE)
-  k <- tolower(k)
+  k <- tolower(chartr("\u2010\u2011", "--", k))
   if (startsWith(k, "www.")) k <- substring(k, 5L)
+  # "doi:10.1234/x" and "https://doi.org/10.1234/x" are one address
+  k <- sub("^(?:dx\\.)?doi\\.org/(?=10\\.)", "", k, perl = TRUE)
   sub("/+$", "", k)
 }
 
 .all_urls_absolute <- function(u) {
   if (is.na(u) || !nzchar(u)) return(NA_character_)
-  u <- .all_urls_strip_trailing(trimws(u))
-  if (grepl("^doi:", u, ignore.case = TRUE)) {
-    return(paste0("https://doi.org/", trimws(substring(u, 5L), which = "left")))
+  # (a hyphen printed as U+2010 or U+2011 is a plain one in the address)
+  u <- chartr("\u2010\u2011", "--", .all_urls_strip_trailing(trimws(u)))
+  if (grepl("^(?:doi:|10\\.\\d{4,9}/)", u, ignore.case = TRUE, perl = TRUE)) {
+    return(paste0("https://doi.org/", sub("^doi:\\s*", "", u, ignore.case = TRUE)))
   }
   if (grepl("^[a-z][a-z0-9+.-]*://", u, ignore.case = TRUE)) {
     return(u)
@@ -144,6 +147,20 @@
     return(NA_character_)
   }
   text
+}
+
+# .all_urls_repair() for each row that extract_urls() found, with the sentence
+# it stands in: NA for a name with a dot that is no address ("data.csv")
+.all_urls_repaired <- function(found, sentences) {
+  key <- \(x) paste(x$paper_id, x$text_id, sep = "\u001f")
+  sentence <- sentences$text[match(key(found), key(sentences))]
+  as.character(mapply(.all_urls_repair, found$text, sentence,
+                      MoreArgs = list(tlds = .all_urls_tlds())))
+}
+
+.all_urls_summary <- function(n) {
+  if (n == 0) return("We found no URLs.")
+  sprintf("We found %d possible URL%s.", n, plural(n))
 }
 
 .all_urls_link_target <- function(href, link_text) {
@@ -294,7 +311,10 @@
     same <- NA_integer_
     if (length(cand)) {
       bare <- .all_urls_is_bare_host(written)
-      for (i in cand) {
+      # the same address first, then the longest: a link to the site's home
+      # page must not stand in for the link to the address itself
+      keys <- vapply(url[cand], .all_urls_key, "")
+      for (i in cand[order(keys != k, -nchar(keys))]) {
         lk <- .all_urls_key(url[[i]])
         if (identical(k, lk) ||
             startsWith(k, lk) ||
@@ -308,7 +328,10 @@
     if (is.na(same)) {
       keep_found[[j]] <- TRUE
     } else if (!is.na(shown[[same]]) && nzchar(shown[[same]]) && !identical(.all_urls_key(shown[[same]]), k)) {
-      next
+      # a longer path than the link's own is another address, unless it is the
+      # text of the link with the next word glued to it
+      keep_found[[j]] <- startsWith(k, paste0(.all_urls_key(url[[same]]), "/")) &&
+        !startsWith(k, .all_urls_key(shown[[same]]))
     } else if (nchar(k) > nchar(.all_urls_key(url[[same]]))) {
       text[[same]] <- written
       url[[same]] <- .all_urls_absolute(written)
@@ -326,7 +349,6 @@
 .all_urls_run <- function(paper) {
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
-  tlds <- .all_urls_tlds()
   sentences <- text_search(paper)
   sent_keys <- paste(sentences$paper_id, sentences$text_id, sep = "\u001f")
   uniq_idx <- !duplicated(sent_keys)
@@ -334,16 +356,8 @@
 
   found <- extract_urls(paper)
   base_cols <- names(found)
-  if (nrow(found)) {
-    f_keys <- paste(found$paper_id, found$text_id, sep = "\u001f")
-    f_ctx <- unname(ctx_map[f_keys])
-    repaired <- mapply(.all_urls_repair, found$text, f_ctx,
-                       MoreArgs = list(tlds = tlds),
-                       SIMPLIFY = TRUE, USE.NAMES = FALSE)
-    keep <- !is.na(repaired)
-    found <- found[keep, , drop = FALSE]
-    found$text <- repaired[keep]
-  }
+  found$text <- .all_urls_repaired(found, sentences)
+  found <- found[!is.na(found$text), , drop = FALSE]
   found$source <- rep("text", nrow(found))
 
   links <- .all_urls_link_rows(paper, sentences)
@@ -401,6 +415,8 @@
     table = table,
     summary_table = summary_table,
     na_replace = 0,
-    traffic_light = tl
+    traffic_light = tl,
+    summary_text = .all_urls_summary(nrow(table)),
+    report = scroll_table(data.frame(URL = table$url), escape = TRUE)
   )
 }

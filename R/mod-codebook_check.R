@@ -296,7 +296,8 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 # from the data is exactly the "measured but not shared" signal codebook_check
 # already reports for scales.
 .scan_paper_for_tasks <- function(paper) {
-  .scan_paper_with_dict(paper, .task_dictionary())
+  found <- .scan_paper_with_dict(paper, .task_dictionary())
+  found[!.task_name_no_task(found)]
 }
 
 # Common words to exclude from "distinctive item word" searches.
@@ -1157,7 +1158,8 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 # housekeeping), and for every still-`unlabelled` machinery column sets a
 # deterministic label. `label_status = "labelled"` removes it from the LLM tiers
 # (which only see `unlabelled`/`conflicting_definition`); `label_method` records
-# it was a rule, not the model. A column the codebook actually documented is left
+# it was a rule, not the model, and tells codebook_check not to count the column
+# as documented. A column the codebook actually documented is left
 # untouched. Files with no preview are skipped (nothing to detect from).
 .codebook_label_machinery <- function(labels_df, previews) {
   if (is.null(labels_df) || nrow(labels_df) == 0 ||
@@ -1169,17 +1171,22 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
     df <- previews[[f]]
     if (is.null(df) || ncol(df) == 0) next
     mask <- .scale_is_nonanalytic_col(df)
+    # Not a response time without an item number, which is often what the study
+    # measured ("stroop_reaction_time"), nor status, progress and finished
+    # outside a Qualtrics export ("status" can be marital status)
+    nm <- tolower(names(df))
+    mask <- mask & (grepl("[0-9]", nm) |
+      !grepl("(^|[_. -])(response_time|reaction[_ ]?time)([_. -]|$)", nm))
+    if (!data_check_is_qualtrics(df)) mask <- mask & !nm %in% c("status", "progress", "finished")
     machine_cols <- names(df)[mask]
     if (!length(machine_cols)) next
     rows <- labels_df$source_file == f &
       labels_df$column_name %in% machine_cols &
       labels_df$label_status == "unlabelled"
     if (!any(rows)) next
-    labels_df$label[rows]        <- "Export machinery / paradata column (not a measured variable)."
+    labels_df$label[rows]        <- "Column that the survey or experiment software probably added."
     labels_df$label_status[rows] <- "labelled"
     labels_df$label_method[rows] <- "paradata_rule"
-    if ("codebook_variable" %in% names(labels_df))
-      labels_df$codebook_variable[rows] <- labels_df$column_name[rows]
   }
   labels_df
 }
