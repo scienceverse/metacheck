@@ -555,8 +555,8 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 # Before a run: the files the repository lists, but that were not downloaded,
 # which the code names, by file name, or by extension in a pattern such as
 # `list.files(pattern = "\\.wav$")` or `glob("*.tif")`. The first download leaves
-# out images, sound, video and documents from hosts that send files one by one
-# (see .run_download_want()); a script that reads one gets it here (#568).
+# out images, sound, video and documents that would come one by one (see
+# .run_download_want()); a script that reads one gets it here (#568).
 # With `by_extension = FALSE` only names count: for the files of deposits that
 # are not the paper's own (#648), where a pattern such as "\\.csv$" fetched all
 # 1,327 files of another team's repository (10.1101/2026.11.02.26367118).
@@ -573,8 +573,9 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 
 # Which of the file names `base` the code `code_text` names, by file name, or,
 # with `by_extension`, by extension in a pattern such as
-# `list.files(pattern = "\\.wav$")` or `glob("*.tif")`. A name counts only
-# where the code does more than save a file by it (.repro_unsaved_code()):
+# `list.files(pattern = "\\.wav$")` or `glob("*.tif")`, or in a name the code
+# builds, such as `sprintf("face%02d.png", i)` or `f"face{i}.png"`. A name
+# counts only where the code does more than save a file by it (.repro_unsaved_code()):
 # `ggsave("Figures/Figure6.png")` makes the figure, and of 930 MB of images and
 # sound the code named in 164 preprints with code that was run, about 300 MB
 # were such figures, which were downloaded before the run only to be made
@@ -603,7 +604,8 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # the extension is escaped: what follows the last dot of a name such as
   # "README (v1.2)" ("2)") made the pattern invalid
   ext_named <- exts[vapply(exts, function(e)
-    grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.)", .regex_escape(e), "\\b"), txt, perl = TRUE), logical(1))]
+    grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.|\\}\\.|%[-+0-9.]*[a-z]\\.)", .regex_escape(e), "\\b|['\"]",
+                 .regex_escape(e), "\\$['\"]"), txt, perl = TRUE), logical(1))]
   by_name | ext %in% ext_named
 }
 

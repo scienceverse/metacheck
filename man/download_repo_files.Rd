@@ -137,10 +137,13 @@ individually (the rest of the repository still downloads); \code{max_download_si
 is a budget per repository, for everything its download folder holds. From
 the repository's full listing (\code{repo_listing}, else the rows of \code{files}),
 the files of the kinds the checks download (code, tabular data, codebooks
-and readmes, text files, archives) are chosen smallest first, none over
-\code{max_file_size}, until the budget is reached. The same listing and limits
-give the same choice in every call, whichever check calls and in whatever
-order, so code files cannot be crowded out by data files fetched earlier.
+and readmes, text files, archives) are chosen, none over \code{max_file_size},
+until the budget is reached: code, codebooks and readmes of up to 5 MB each
+first, then the other files, the smallest first in both. Files of installed
+software (\code{node_modules}, \code{site-packages}, \code{renv}) are never chosen. The
+same listing and limits give the same choice in every call, whichever check
+calls and in whatever order, so code files cannot be crowded out by data
+files fetched earlier.
 A requested file outside that choice (another kind, or one of unknown size)
 is downloaded only from what is left of the budget after the whole choice.
 Whatever the choice, nothing is downloaded once the folder holds
@@ -157,7 +160,8 @@ reported like the files over the budget. With more than 100 files to fetch
 one by one, code, readmes and codebooks are asked for first, then tables of
 data, then the rest, so that the files left out are those the checks need
 least. From GitHub and GitLab, more than 500 wanted files are fetched as
-the repository's archive, whatever else it holds (#890).
+the repository's archive, whatever else it holds (#890), also from a GitHub
+repository linked to an OSF project.
 }
 \examples{
 \donttest{

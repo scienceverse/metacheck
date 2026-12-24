@@ -1297,11 +1297,10 @@ rbox_file_download <- function(rb_url, pb = NULL, file_ids = "all",
 
 # Which files of a ResearchBox box the download limits allow, from the sizes
 # in its file list (bytes): the smallest files first, until the next would
-# pass max_download_size (MB), and none over max_file_size (MB), as
-# download_repo_files() chooses (#699). Returns the reason a file is left
-# out, NA for each file that is downloaded. A file without a listed size
-# cannot be held to the limits and is left out, as download_repo_files()
-# does for an archive member without a size.
+# pass max_download_size (MB), and none over max_file_size (MB) (#699).
+# Returns the reason a file is left out, NA for each file that is downloaded.
+# A file without a listed size cannot be held to the limits and is left out,
+# as download_repo_files() does for an archive member without a size.
 .rbox_limit_choice <- function(size, max_file_size = Inf, max_download_size = Inf) {
   mb <- 1024^2
   size <- suppressWarnings(as.numeric(size))

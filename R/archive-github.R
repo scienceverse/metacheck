@@ -436,7 +436,7 @@ github_files <- function(repo, dir = "",
 #' to protect against at this stage. What a repository's size does limit is how
 #' much of it is DOWNLOADED, and that is handled downstream by
 #' \code{download_repo_files()}'s per-file and per-repository budgets, which
-#' fill smallest-file-first up to the cap and report what was omitted.
+#' fill up to the cap and report what was omitted.
 #'
 #' The one case that still refuses is GitHub's own hard API limit: a tree with
 #' more than 100,000 entries comes back flagged \code{truncated}, meaning the

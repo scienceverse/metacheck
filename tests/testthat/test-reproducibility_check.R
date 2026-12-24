@@ -3883,6 +3883,62 @@ test_that(".run_download_want leaves out media from hosts that send files one by
   expect_equal(.run_download_want(dryad), c(TRUE, TRUE, FALSE, FALSE))
 })
 
+test_that(".run_download_want leaves out media when the repository's archive is too large to take (#828)", {
+  # StimTool3 (9,929 files, 4.6 GB): its images and sounds were wanted because
+  # the archive brings them anyway, but the archive is refused above twice the
+  # budget, and they were asked for one by one
+  media <- c(sprintf("stim%03d.png", 1:98), "call.wav", "beep.aiff", "tone.wma")
+  files <- data.frame(file_name = c("a.R", "x.csv", "raw.bin", media),
+                      repo_url = "https://github.com/a/b",
+                      file_size = c(1, 1, 897, rep(1, 101)) * 1024^2)
+  files$file_path <- files$file_name
+  n <- nrow(files)
+  all_but_media <- rep(c(TRUE, FALSE), c(3, 101))
+  expect_equal(.run_download_want(files, 500), rep(TRUE, n))
+  expect_equal(.run_download_want(files, 499), all_but_media)
+  # each repository by its own size
+  two <- rbind(files, transform(files, repo_url = "https://github.com/a/small", file_size = 1))
+  expect_equal(.run_download_want(two, 499), c(all_but_media, rep(TRUE, n)))
+  # up to 100 are still fetched: code may read them by listing their folder
+  few <- files[-n, ]
+  few$file_size[3] <- 1000 * 1024^2
+  expect_equal(.run_download_want(few, 499), rep(TRUE, n - 1))
+  # a GitHub repository behind an OSF project by the size of that storage
+  osf <- transform(files, repo_url = "https://osf.io/abcde", storage_size = 1000 * 1024^2,
+                   file_url = paste0("https://raw.githubusercontent.com/a/b/main/", file_name))
+  expect_equal(.run_download_want(osf, 500), rep(TRUE, n))
+  expect_equal(.run_download_want(osf, 499), all_but_media)
+  # the media in the project's own storage do not come in that archive
+  own <- transform(osf, file_url = paste0("https://osf.io/download/", file_name))
+  expect_equal(.run_download_want(rbind(osf[1:4, ], own), 499), c(rep(TRUE, 4), all_but_media))
+
+  # the budget counts what will be asked for
+  withr::local_options(metacheck.download_for_run = TRUE)
+  files$file_url <- paste0("https://raw.githubusercontent.com/a/b/HEAD/", files$file_name)
+  picked <- function(limit) .budget_row_key(files) %in%
+    .repo_budget(files$repo_url[1], files, max_file_size = 1000, max_download_size = limit)$pick
+  expect_equal(sum(picked(499)[!all_but_media]), 0)
+  expect_equal(sum(picked(500)[!all_but_media]), 101)
+
+  # code_check and data_check ask for no such file
+  paper <- test_paper()
+  asked <- character(0)
+  local_mocked_bindings(download_repo_files = function(files, ...) {
+    asked <<- c(asked, files$file_name)
+    files
+  })
+  fake <- structure(list(module = "repo_check", paper = paper,
+                         table = cbind(paper_id = paper_id(paper), files, file_location = NA_character_),
+                         summary_table = data.frame(paper_id = paper_id(paper))),
+                    class = "metacheck_module_output")
+  for (m in c("code_check", "data_check")) for (limit in c(499, 500)) {
+    asked <- character(0)
+    suppressMessages(suppressWarnings(module_run(fake, m, max_download_size = limit)))
+    expect_true(all(c("a.R", "x.csv", "raw.bin") %in% asked))
+    expect_equal(any(media %in% asked), limit == 500, info = paste(m, limit))
+  }
+})
+
 test_that("code_check fetches what a run needs in its own first download (#568)", {
   paper <- test_paper()
   tbl <- data.frame(paper_id = paper_id(paper), repo_url = "https://zenodo.org/records/1",
@@ -3913,6 +3969,11 @@ test_that(".repro_named_files finds the files the code names, by name or extensi
   expect_equal(.repro_named_files(s, 'x <- 1'), rep(FALSE, 5))
   expect_equal(.repro_named_files(s, 'glob.glob("*.wav")'), c(FALSE, TRUE, TRUE, FALSE, FALSE))
   expect_equal(.repro_named_files(s, 're.search(r"\\.wav$", f)'), c(FALSE, TRUE, TRUE, FALSE, FALSE))
+  # in a name the code builds, or as the end of a name
+  for (x in c("Image.open(f'stim/face{i:02d}.png')", "readPNG(sprintf('stim/face%02d.png', i))",
+              "imread('stim/%s.png' % name)", "list.files('stim', pattern = 'png$')"))
+    expect_equal(.repro_named_files(s, x), c(TRUE, FALSE, FALSE, FALSE, FALSE), info = x)
+  expect_equal(.repro_named_files(s, "ggsave(sprintf('fig%d.png', i))"), rep(FALSE, 5))
 })
 
 test_that(".repro_named_files does not fetch a file the code only saves", {

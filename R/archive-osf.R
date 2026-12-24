@@ -2172,9 +2172,9 @@ osf_file_download <- function(osf_id,
       wanted <- left[!is.na(files$download_url[left]) &
                        nzchar(files$download_url[left])]
       # Only as many as fit in what is left of the per-repository budget:
-      # smallest first, as download_repo_files() does, so as many files as
-      # possible arrive. A file with no listed size cannot be counted against
-      # the budget, so it is left out while a limit is set.
+      # smallest first, so as many files as possible arrive. A file with no
+      # listed size cannot be counted against the budget, so it is left out
+      # while a limit is set.
       if (is.finite(budget) && length(wanted) > 0) {
         ord <- wanted[order(files$size[wanted], na.last = TRUE)]
         s <- files$size[ord]

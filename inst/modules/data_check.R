@@ -138,8 +138,9 @@
 #'   still downloaded. Set `Inf` for no cap.
 #' @param max_download_size largest total download per repository, in MB
 #'   (default 500), used as a budget: files already in the cache count first,
-#'   then the smallest missing files are added until the next one would not
-#'   fit. A file whose size cannot be found out is downloaded only up to
+#'   then missing files are added until the next one would not fit: code,
+#'   readmes and codebooks of up to 5 MB each first, then the smallest of the
+#'   other files. A file whose size cannot be found out is downloaded only up to
 #'   `max_file_size` or what is left of the budget, whichever is smaller, and
 #'   left out if it is larger. Skipped
 #'   files are named in the summary text, with the size to lift the limit. Set
@@ -587,7 +588,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # (tabular data + codebook/readme); with download = "all" fetch every file, for
   # building a complete data archive. The size caps skip files one by one (over
   # max_file_size, or of unknown size), and fill max_download_size as a
-  # budget with the smallest files first (see download_repo_files()).
+  # budget, code and documentation first, then the smallest files (see
+  # download_repo_files()).
   # (the repositories refused above for their number of files first)
   gated_repos <- if (nrow(count_refused)) count_refused[c("repo_url", "message")]
   oversize_files <- NULL
@@ -725,7 +727,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # When the code will run, every file the run could need is fetched too (see
   # .download_for_run()); code_check, which runs first in a chain, has usually
   # fetched them already, and download_repo_files() then finds them on disk.
-  if (download != "none" && .download_for_run()) want <- want | .run_download_want(all_files)
+  if (download != "none" && .download_for_run()) want <- want | .run_download_want(all_files, max_download_size)
 
   # Peek inside zips (HTTP range request, no full download) and only keep those
   # that hold actual data/documentation content; a zip of only materials is

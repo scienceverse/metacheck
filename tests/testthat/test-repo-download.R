@@ -398,6 +398,33 @@ test_that(".download_priority() puts code and documentation before tables, and t
   )
   expect_equal(metacheck:::.download_priority(files), c(3L, 2L, 1L, 1L, 1L, 3L))
   expect_equal(metacheck:::.download_priority(files[0, ]), integer(0))
+  prio <- function(path) metacheck:::.download_priority(
+    data.frame(repo_url = "https://example.org/prio", file_name = basename(path), file_path = path))
+  # by what a file is, not by the name of its folder; what a run needs besides
+  # the scripts goes with the tables
+  expect_equal(prio(c("results/fig.png", "code/trials.txt", "renv.lock", "code/lib.cpp",
+                      "code/run.R", "results/model.out")), c(3L, 2L, 1L, 2L, 1L, 1L))
+  # code by others, which code_check does not read, is not among the first
+  expect_equal(prio(c("run.m", "toolboxes/spm/spm.m", "node_modules/a/b.py")), c(1L, 2L, 2L))
+  # a knitted report in a folder of output is: its code is recovered
+  expect_equal(prio(c("output/analysis.html", "results/a.htm")), c(1L, 1L))
+})
+
+test_that("of many code files, those in fewer folders are asked for first (#839)", {
+  # by size, hundreds of functions of two toolboxes were asked for before 22 of
+  # the authors' 31 scripts, and the time was used up
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+  asked <- character(0)
+  local_mocked_bindings(.download_one = function(url, ...) {
+    asked <<- c(asked, basename(url))
+    NA_character_
+  }, .package = "metacheck")
+  path <- c(sprintf("Code/Tools/net/f%03d.m", 1:101), "Code/Scripts/analysis.R", "data.csv")
+  files <- data.frame(repo_url = "https://example.org/depth", file_name = basename(path), file_path = path,
+                      file_url = paste0("https://example.org/depth/", path),
+                      file_size = c(rep(100, 101), 5000, 10), file_location = NA_character_)
+  dl <- suppressWarnings(suppressMessages(download_repo_files(files)))
+  expect_equal(asked[c(1, 2, 103)], c("analysis.R", "f001.m", "data.csv"))
 })
 
 test_that("hundreds of files wanted from GitHub take the archive (#890)", {
@@ -451,6 +478,98 @@ test_that("hundreds of files wanted from GitHub take the archive (#890)", {
                                              repo_listing = listing_of(files))))
   expect_equal(archive_n, 1L)
   expect_equal(one_n, 60L)
+})
+
+test_that("hundreds of files wanted from a GitHub repository behind an OSF project take its archive (#890)", {
+  # as for a repository the paper links itself (above): 501 files wanted of a
+  # storage of 50 MB were fetched one request each
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+  behind <- function(n, osf) data.frame(
+    repo_url = osf, file_name = sprintf("f%04d.csv", seq_len(n)),
+    file_path = sprintf("data/f%04d.csv", seq_len(n)),
+    file_url = sprintf("https://raw.githubusercontent.com/lab/big/main/data/f%04d.csv", seq_len(n)),
+    file_size = 1024, provider = "github", osf_node = basename(osf),
+    storage_size = 50 * 1024 * 1024, storage_n = 2000L, file_location = NA_character_)
+  archives <- character(0)
+  one_n <- 0L
+  local_mocked_bindings(
+    .download_zip_to_cache = function(files, row_idx, zip_url, ...) {
+      archives <<- c(archives, zip_url)
+      files$file_location[row_idx] <- files$.cache_path[row_idx]
+      files
+    },
+    .download_one = function(url, dest, ...) {
+      one_n <<- one_n + 1L
+      dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
+      writeBin(raw(1), dest)
+      NA_character_
+    },
+    .package = "metacheck"
+  )
+  fetch <- function(files, budget = 100) suppressWarnings(suppressMessages(
+    download_repo_files(files, max_file_size = 10, max_download_size = budget)))
+  dl <- fetch(behind(501, "https://osf.io/gbig1"))
+  expect_equal(archives, "https://api.github.com/repos/lab/big/zipball/main")
+  expect_equal(one_n, 0L)
+  expect_equal(sum(!is.na(dl$file_location)), 501)
+
+  # 60 files wanted of so large an archive: one request each, as before
+  dl <- fetch(behind(60, "https://osf.io/gbig2"))
+  expect_length(archives, 1)
+  expect_equal(one_n, 60L)
+
+  # an archive of more than twice the budget is still not taken
+  one_n <- 0L
+  dl <- fetch(behind(501, "https://osf.io/gbig3"), budget = 20)
+  expect_length(archives, 1)
+  expect_equal(one_n, 501L)
+})
+
+test_that("installed software takes no room in a repository's budget (#920)", {
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+  # 19,426 of a repository's 24,021 files were in a committed node_modules
+  # folder, and they counted for its budget
+  files <- make_dl_files(sizes = c(3000, 1000, 1000, 1000))
+  files$file_path <- c("analysis.ipynb", "node_modules/gyp/a.py",
+                       "node_modules/gyp/README.md", "env/site-packages/pkg/iris.csv")
+  files$file_name <- basename(files$file_path)
+  expect_equal(metacheck:::.budget_counted(files), c(TRUE, FALSE, FALSE, FALSE))
+  dl <- download_repo_files(files[1, ], max_download_size = 4000 / 1024^2, repo_listing = files)
+  expect_false(is.na(dl$file_location))
+  # nor when the code will run
+  withr::local_options(metacheck.download_for_run = TRUE)
+  expect_equal(metacheck:::.budget_counted(files), c(TRUE, FALSE, FALSE, FALSE))
+})
+
+test_that("code, readmes and codebooks come first in a repository's budget (#839, #920)", {
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+  # by size alone the three small tables filled the budget, and the notebook
+  # that analyses them was not checked
+  files <- make_dl_files(sizes = c(1000, 1000, 1000, 2500, 1500))
+  files$file_name <- c("d1.csv", "d2.csv", "d3.csv", "analysis.ipynb", "codebook.csv")
+  files$file_path <- files$file_name
+  budget <- (sum(files$file_size) - 1500) / 1024^2
+  dl <- suppressMessages(suppressWarnings(
+    download_repo_files(files, max_download_size = budget, repo_listing = files)))
+  expect_equal(is.na(dl$file_location), c(FALSE, TRUE, TRUE, FALSE, FALSE))
+  expect_match(attr(dl, "gated")$message, "code, readmes and codebooks of up to 5 MB were taken first", fixed = TRUE)
+})
+
+test_that("code that is not read does not go before the tables in a repository's budget (#839)", {
+  withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+  picked <- function(path, mb, budget) {
+    L <- data.frame(repo_url = "https://example.org/unread", file_name = basename(path), file_path = path,
+                    file_url = paste0("https://example.org/unread/", path), file_size = mb * 1024^2)
+    path[metacheck:::.budget_row_key(L) %in%
+           metacheck:::.repo_budget(L$repo_url[1], L, max_download_size = budget)$pick]
+  }
+  # over 5 MB (max_code_size of code_check)
+  expect_equal(picked(c("analysis.ipynb", "a.csv", "b.csv"), c(6, 3, 3), 9), c("a.csv", "b.csv"))
+  expect_equal(picked(c("analysis.ipynb", "a.csv", "b.csv"), c(5, 3, 3), 9), c("analysis.ipynb", "a.csv"))
+  # by others
+  expect_equal(picked(c("toolboxes/spm/spm.m", "a.csv", "b.csv"), c(4, 3, 3), 7), c("a.csv", "b.csv"))
+  # web pages: most are plots
+  expect_equal(picked(c("results/plot.html", "a.csv", "b.csv"), c(4, 3, 3), 7), c("a.csv", "b.csv"))
 })
 
 test_that("the budget is not worked out for files that are all on disk (#839)", {

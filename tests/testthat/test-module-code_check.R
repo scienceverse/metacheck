@@ -519,6 +519,23 @@ test_that("code_check does not download files of installed software one by one (
   mo <- suppressWarnings(module_run(fake, "code_check"))
   expect_true(all(c("analysis.py", "README.md", "report.html") %in% asked))
   expect_false(any(grepl("node_modules|site-packages", asked)))
+
+  # nor when the code will run, nor an output file or the code in a zip of
+  # such a folder
+  tbl <- rbind(tbl, tbl[1:3, ])
+  tbl$file_path[7:9] <- c("model.out", "node_modules/less/test/expected.out", "task.zip")
+  tbl$file_name <- basename(tbl$file_path)
+  tbl$file_url <- paste0("https://raw.githubusercontent.com/a/b/HEAD/", tbl$file_path)
+  fake$table <- tbl
+  local_mocked_bindings(zip_peek = function(...)
+    data.frame(name = c("task/run.py", "task/node_modules/node-gyp/gyp_main.py"), size = 100))
+  for (run in c(FALSE, TRUE)) {
+    withr::local_options(metacheck.download_for_run = run)
+    asked <- character(0)
+    mo <- suppressWarnings(module_run(fake, "code_check"))
+    expect_true(all(c("analysis.py", "model.out", "task.zip/task/run.py") %in% asked))
+    expect_false(any(grepl("node_modules|site-packages", asked)))
+  }
 })
 
 test_that("code_check keeps where a GitHub package in renv.lock came from", {

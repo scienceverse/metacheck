@@ -314,7 +314,7 @@ check_tab <- tabItem(
       tags$p(class = "upload-hint",
         "Nothing is uploaded from your computer: the server fetches the public ",
         "files from the repository itself. ",
-        sprintf("Files over %d MB are skipped, and at most %d MB is fetched per repository (the smallest files first).",
+        sprintf("Files over %d MB are skipped, and at most %d MB is fetched per repository (code, readmes and codebooks first, then the smallest files).",
                 MAX_FILE_MB, MAX_DOWNLOAD_MB)),
       actionButton("run_url", "Check Repository", icon = icon("magnifying-glass"),
                    class = "btn-options-done")

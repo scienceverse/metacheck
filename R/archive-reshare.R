@@ -388,8 +388,8 @@ reshare_info <- function(reshare_url, id_col = 1, pb = NULL, cache = FALSE) {
 #'
 #' You can limit downloads to only files under a specific size (defaults to
 #' 100 MB) and to a maximum download size (defaults to 500 MB): the smallest
-#' files are kept while they fit and the rest omitted, as in
-#' [download_repo_files()]. Omitted files will be listed as messages in
+#' files are kept while they fit and the rest omitted.
+#' Omitted files will be listed as messages in
 #' verbose mode, and included in the returned data frame with the `downloaded`
 #' column value set to FALSE.
 #'

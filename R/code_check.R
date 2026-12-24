@@ -537,7 +537,7 @@ code_lang <- function(file_name) {
   # When the code will run, this first download also fetches what the run needs
   # (data, models, configuration), so no host is asked for the repository twice
   # (see .download_for_run())
-  if (.download_for_run()) is_candidate <- is_candidate | .run_download_want(all_files)
+  if (.download_for_run()) is_candidate <- is_candidate | .run_download_want(all_files, max_download_size)
   # A row has a real file_url, OR (for a member of a zip repo_check's own peek
   # already expanded) an archive_url + archive_member pair instead --
   # download_repo_files() fetches that member on its own via a byte-range
@@ -596,7 +596,9 @@ code_lang <- function(file_name) {
                                 max_file_size, max_download_size,
                                 cache, skip_on_api_limit = FALSE,
                                 max_files_per_repo = Inf) {
-  is_out <- grepl(ext_regex, all_files$file_name, ignore.case = TRUE)
+  # not in renv's folder or in other installed software (as in .code_expand_html())
+  is_out <- grepl(ext_regex, all_files$file_name, ignore.case = TRUE) &
+    !.in_renv_folder(all_files) & !.in_installed_software_rows(all_files)
   if (!any(is_out)) return(all_files)
 
   out_files <- all_files[is_out, , drop = FALSE]
@@ -836,11 +838,13 @@ code_lang <- function(file_name) {
                      error = function(e) NULL)
     if (is.null(peek) || nrow(peek) == 0) next   # host/host-state can't be peeked
 
-    # renv's own files are left out of code_check, so they are not fetched.
+    # renv's own files are left out of code_check, so they are not fetched,
+    # nor is other installed software the zip holds (node_modules, #920).
     # A zip inside the zip is fetched too, and its code files are taken out
     # of it below (zips inside zips were not opened, #700).
-    in_renv <- .in_renv_folder(data.frame(file_path = peek$name))
-    is_code <- (!is.na(code_lang(peek$name)) | .is_zip(peek$name)) & !in_renv
+    others <- .in_renv_folder(data.frame(file_path = peek$name)) |
+      .in_installed_software_folder(peek$name)
+    is_code <- (!is.na(code_lang(peek$name)) | .is_zip(peek$name)) & !others
     if (!any(is_code)) next
 
     # One row per code file in the zip, as repo_check makes for the zips it
