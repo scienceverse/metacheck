@@ -112,7 +112,7 @@
 # - "supplement": in the article or its supplement, without a data file
 #   named (also the publisher's sentence for any supplement, whose only link
 #   leads to the article itself);
-# - "later": promised, without a place;
+# - "later": promised, also in a named repository when no link is given;
 # - "no_data": the article has no data of its own.
 .open_practices_kinds <- c("repository", "supplement_data", "third_party", "on_request",
                            "not_shared", "supplement", "later", "no_data")
@@ -153,7 +153,7 @@
 # A sentence that denies that data are available or shared: a word of denial
 # shortly before a word of availability, or restrictions that apply
 .open_practices_denial <- paste0(
-  "\\b(not|cannot|can't|can not|unable|no longer|never|nor)\\b[^.;]{0,50}",
+  "\\b(not(?! only)|cannot|can't|can not|unable|no longer|never|nor)\\b[^.;]{0,50}",
   "\\b(availab|accessib|share\\b|shared|sharing|provided|deposit|releas|disclos|public)",
   "|\\brestrictions? appl",
   "|\\bno (additional |further |other |more )?(data|datasets?|data sets?) (are|is|will be|were) (made )?(available|shared)\\b")
@@ -189,7 +189,9 @@
 
 # Promised for later
 .open_practices_later <- paste0(
-  "\\bwill be (made )?(publicly |openly |freely )?(available|deposited|shared|released|uploaded|published)\\b",
+  "\\bwill be (made )?(publicly |openly |freely )?",
+  "(available|deposited|shared|released|uploaded|published|archived|stored|posted)\\b",
+  "|\\bwill (deposit|share|release|upload|publish|post)\\b",
   "|\\b(up)?on (publication|acceptance)\\b|\\bafter (publication|acceptance)\\b|\\bembargo")
 
 # No data of the article's own: the sentence says so in as many words
@@ -205,11 +207,26 @@
 # Something else than data is named before the first word of availability
 # in the sentence
 .open_practices_other_first <- paste0(
-  "^(?:(?!\\b(availab|deposit|found|access|provid|shar|upload|stor|releas|includ|https?:)).)*",
+  # "access the code" is what the reader does; "access them" is about the data
+  "^(?:(?!\\b(availab|deposit|found|access(?!\\s+(the|our|all)\\b)|provid|shar|upload|stor|releas|includ|https?:)).)*",
   # not the supplement ("Supplementary material")
   "\\b(code|codes|scripts?|software|packages?|algorithms?|(?<!supplementary )(?<!supplemental )materials?|",
   "stimuli|questionnaires?|",
-  "protocols?|documents?|forms?|pre-?regist\\w*|analysis plans?)\\b")
+  "protocols?|documents?|forms?|pre-?regist\\w*|pre-?print\\w*|analysis plans?)\\b")
+
+# The part of a sentence that says something is not in a repository
+.open_practices_denied_repo <- paste0(
+  "\\b(not|never|nor)\\s+(?!only\\b)(\\w+\\s+){0,3}",
+  "(available|accessible|deposited|shared|stored|archived|uploaded|posted|placed|published|provided)",
+  "\\s+(in|on|at|to|through|via)\\s+(a|an|any|the|our)\\s+([\\w-]+\\s+){0,3}(repositor|archive)",
+  "[^,;.]*?(?=\\s(but|however|while|whereas)\\b|[,;.]|$)")
+
+# Something is in a repository already
+.open_practices_there_already <- paste0(
+  "\\b(is|are|was|were|been) (\\w+ly )?",
+  "(available|deposited|shared|stored|archived|uploaded|published|in|on|at)\\b",
+  "|\\bcan be (\\w+ly )?(found|accessed|downloaded|obtained|viewed)\\b",
+  "|\\bwe (have |also )*(deposited|shared|stored|archived|uploaded|published|posted)\\b")
 
 # A reason for not sharing data
 .open_practices_reason <- paste0(
@@ -222,7 +239,9 @@
 #' used two datasets (GSE25099, GSE139869) from the GEO database" is not the
 #' authors' shared data. (2) A repository: a link, or a repository word in a
 #' sentence that denies nothing ("The consent does not open for storage of
-#' data in repositories" names no place). (3) A numbered data file of the
+#' data in repositories" names no place). A repository that is only promised
+#' ("will be deposited in a public repository upon acceptance"), without a
+#' link, is "later". (3) A numbered data file of the
 #' supplement. (4) A request. (5) A denial. (6) The article or its
 #' supplement. (7) Later. (8) No data.
 #'
@@ -240,7 +259,11 @@
   request <- .open_practices_on_request(text)
   denial <- has(.open_practices_denial, ignore.case = TRUE) & !request
   third <- is_data & (has(.open_practices_third_party, ignore.case = TRUE) |
-                        (has(.open_practices_from_party) & !in_repo))
+                        (has(.open_practices_from_party) & !in_repo)) &
+    # "we share the data set we analyzed at the OSF" is the authors', also
+    # when the data came from others
+    !(in_repo & has(paste0("\\bwe (have |also )*(share|shared|deposit|deposited|upload|uploaded|post|posted)\\b",
+                           "((?!\\b(code|scripts?|syntax|materials?)\\b)[^.;]){0,30}\\bdata"), ignore.case = TRUE))
   out <- rep(NA_character_, length(text))
   set <- function(which, kind) out[is.na(out) & which] <<- kind
   # first of all a sentence that says no data were produced: "Data sharing
@@ -248,6 +271,8 @@
   # data of others ("apply to") nor data in the article ("this article")
   set(is_data & has(.open_practices_no_data_said, ignore.case = TRUE) & !in_repo, "no_data")
   set(third, "third_party")
+  set(in_repo & !has_link & !request & has(.open_practices_later, ignore.case = TRUE) &
+        !has(.open_practices_there_already, ignore.case = TRUE), "later")
   set(in_repo & (has_link | !denial), "repository")
   set(is_data & has(.open_practices_data_item, ignore.case = TRUE), "supplement_data")
   set(request, "on_request")
@@ -389,7 +414,8 @@
 #'   \item author contributions: roles declared per author, or a section
 #'     whose heading names the authors' contributions; in CRediT when the
 #'     roles are declared in that vocabulary, or the section uses at least
-#'     two of its 14 role names.
+#'     two of its 14 role names, one of them a name that other lists of
+#'     contributions do not use ("data curation", not "supervision").
 #' }
 #'
 #' @param paper a paper object or paperlist object
@@ -450,7 +476,8 @@
 #' @returns a list: `meta` (roles declared per author in the CRediT
 #'   vocabulary), `text` (a section whose heading names the authors'
 #'   contributions) and `credit` (the roles are CRediT's: declared so, or the
-#'   section uses at least two of its role names)
+#'   section uses at least two of its role names, one of them a name that
+#'   other lists of contributions do not use)
 #' @noRd
 .contributions_declared <- function(p) {
   au <- p$author
@@ -465,7 +492,10 @@
     if (any(is_con)) {
       text <- TRUE
       words <- tolower(paste(tx$text[tx$section_id %in% se$section_id[is_con]], collapse = " "))
-      credit_text <- sum(vapply(.credit_role_names, grepl, logical(1), x = words, perl = TRUE)) >= 2
+      role <- vapply(.credit_role_names, grepl, logical(1), x = words, perl = TRUE)
+      # "methodology", "supervision", "resources", "software", "investigation",
+      # "validation" and "visualization" are in other lists of contributions too
+      credit_text <- sum(role) >= 2 && any(role[c(1:4, 7, 13:14)])
     }
   }
   list(meta = meta, text = text, credit = meta || credit_text)

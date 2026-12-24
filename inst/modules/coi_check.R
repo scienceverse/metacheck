@@ -4,11 +4,11 @@
 #' Identify and extract Conflicts of Interest (COI) statements.
 #'
 #' @details
-#' The COI Check module searches the sentences for words used in conflict of interest statements, and returns the sentences it found. When a section's heading names a conflict of interest ("Conflict of interest", "Competing interests", "Declaration of interest", "Duality of interest"), the heading and the section's first paragraph are returned instead: the words are often only in the heading, above "None declared.". A section headed only "Disclosure" counts when its first paragraph has a word about interests, money or employment. The statement in the article's metadata (`info$coi_statement`) is used when the search finds nothing.
+#' The COI Check module searches the sentences for words used in conflict of interest statements, and returns the sentences it found. When a section's heading names a conflict of interest ("Conflict of interest", "Competing interests", "Declaration of interest", "Duality of interest"), the heading and the section's first paragraph are returned instead: the words are often only in the heading, above "None declared.". A heading that goes on with a subject ("Conflicts of interest between parents and offspring") is not one. Later paragraphs of the section count when the statement in the article's metadata holds them, and that statement is used when it goes on where the section ends. A section headed only "Disclosure" counts when its first paragraph has a word about interests, money or employment. The statement in the article's metadata (`info$coi_statement`) is used when the search finds nothing.
 #'
 #' A notice about another article (a correction, an addendum, a retraction or an expression of concern, from the article type a publisher's XML declares) without a statement gets the light "na", not red.
 #'
-#' With `overinclusive = TRUE` the sentence search is looser: every sentence with "interest" or "COI" and one of "conflict", "compet", "disclosure" or "declaration", in the sentence itself or in its section's heading, is returned, one row per section; sentences with "financial disclosure" are left out. A section whose heading names a conflict of interest is then used only when this search finds nothing. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `coi_check_oi`.)
+#' With `overinclusive = TRUE` the sentence search is looser: every sentence with "interest" or "COI" and one of "conflict", "compet", "disclosure" or "declaration", in the sentence itself or in its section's heading, is returned, one row per section; sentences with "financial disclosure" are left out. What the normal search finds is then used only for a paper where this search finds nothing. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `coi_check_oi`.)
 #'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
@@ -36,17 +36,12 @@ coi_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = llm_
 
   # table ----
 
-  if (isTRUE(overinclusive)) {
-    # the looser search: every section that names an interest and a conflict
-    table <- .coi_overinclusive(paper)
-  } else {
-    # get text and send to rtransparent function (defined below)
-    table <- paper |>
-      text_search() |>
-      dplyr::select(paper_id, text) |>
-      dplyr::summarise(text = rtransparent_coi(text), .by = paper_id) |>
-      dplyr::filter(!is.na(text) & nzchar(text))
-  }
+  # get text and send to rtransparent function (defined below)
+  table <- paper |>
+    text_search() |>
+    dplyr::select(paper_id, text) |>
+    dplyr::summarise(text = rtransparent_coi(text), .by = paper_id) |>
+    dplyr::filter(!is.na(text) & nzchar(text))
   # A section whose heading names a conflict of interest is the statement, with
   # its heading (see .coi_section_statement()): the words "conflict of
   # interest" are often only in the heading, above "None." or "All three
@@ -54,15 +49,17 @@ coi_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = llm_
   # (#695, point 19: 7 Meta-Psychology papers; in mp20202601 it took a sentence
   # about "selective disclosure" from the body instead). A paper without such a
   # section keeps the sentence search's statement.
-  # The looser search keeps all it found: the section is added only for a
-  # paper where it found nothing.
   from_section <- .coi_section_statement(paper)
-  if (isTRUE(overinclusive)) {
-    from_section <- from_section[!from_section$paper_id %in% table$paper_id, , drop = FALSE]
-  }
   if (nrow(from_section)) {
     table <- dplyr::bind_rows(table[!table$paper_id %in% from_section$paper_id, , drop = FALSE],
                               from_section)
+  }
+  # The looser search: every section that names an interest and a conflict. A
+  # paper where it finds nothing keeps what the normal search found, so that
+  # the looser search never finds less than the normal one.
+  if (isTRUE(overinclusive)) {
+    loose <- .coi_overinclusive(paper)
+    table <- dplyr::bind_rows(loose, table[!table$paper_id %in% loose$paper_id, , drop = FALSE])
   }
 
   # The statement the article declares (a paper read from a publisher's XML
@@ -89,7 +86,7 @@ coi_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = llm_
   if (tl == "green") {
     report <- c(
       "The following conflict of interest statement was detected.",
-      scroll_table(.coi_short_text(table$text))
+      scroll_table(.coi_short_text(table$text), maxchars = 1000)
     )
     summary_text <- "A conflict of interest statement was detected."
   } else if (tl == "red") {
@@ -109,6 +106,13 @@ coi_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = llm_
                                     summary_table, by = "paper_id")
   summary_table$coi_found <- summary_table$coi_found %in% TRUE
   summary_table$notice <- unname(notice[summary_table$paper_id])
+  # a list: in how many of the papers, without the notices that have none
+  if (tl == "green" && nrow(summary_table) > 1) {
+    summary_text <- sprintf("A conflict of interest statement was detected in %d of %d papers.",
+                            sum(summary_table$coi_found),
+                            sum(summary_table$coi_found | is.na(summary_table$notice)))
+    report[1] <- summary_text
+  }
   if (tl == "red" && length(notice) && all(!is.na(notice))) {
     tl <- "na"
     summary_text <- if (length(notice) == 1)

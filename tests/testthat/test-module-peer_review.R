@@ -43,6 +43,7 @@ test_that("peer_review: the report has a row per address", {
   expect_equal(nrow(mo$table), 4)
   expect_match(mo$summary_text, "The peer review of this article is public: we found 4 documents. PubPeer has 2 comments on it.", fixed = TRUE)
   rep <- paste(mo$report, collapse = "\n")
+  expect_match(rep, "Reviewer or editor", fixed = TRUE)
   expect_match(rep, "1 reviewer report, 2 decision letters, 1 author response", fixed = TRUE)
   expect_match(rep, "1 to 2", fixed = TRUE)
   expect_match(rep, "2025-01-10 to 2025-03-15", fixed = TRUE)
@@ -107,7 +108,7 @@ test_that("peer_review asks PubPeer once for a list of papers (M-9)", {
                  users = ifelse(second, "statcheck, A Person", NA_character_))
     },
     crossref_peer_reviews = \(...) data.frame(),
-    .europepmc_peer_reviews = \(...) NULL
+    .europepmc_peer_reviews = \(...) list(review = data.frame(), review_text = data.frame())
   )
   papers <- lapply(1:5, \(j) {
     p <- test_paper("This article was peer reviewed.")
@@ -134,7 +135,7 @@ test_that("peer_review says so when PubPeer does not answer (M-9)", {
   local_mocked_bindings(
     pubpeer_comments = \(doi) NULL,
     crossref_peer_reviews = \(...) data.frame(),
-    .europepmc_peer_reviews = \(...) NULL
+    .europepmc_peer_reviews = \(...) list(review = data.frame(), review_text = data.frame())
   )
   p <- test_paper("This article was peer reviewed.")
   p$info$doi <- "10.1234/abc1"
@@ -156,10 +157,70 @@ test_that("peer_review: a review in Europe PMC's XML is not listed twice (E-4)",
   local_mocked_bindings(
     pubpeer_comments = \(doi) data.frame(doi = doi, total_comments = 0, url = NA_character_, users = NA_character_),
     crossref_peer_reviews = \(...) cr,
-    .europepmc_peer_reviews = \(...) NULL
+    .europepmc_peer_reviews = \(...) list(review = data.frame(), review_text = data.frame())
   )
   mo <- suppressMessages(module_run(p, "peer_review"))
   expect_equal(nrow(mo$table), 3)
   expect_equal(mo$table$source, rep("xml, crossref", 3))
   expect_match(mo$summary_text, "we found 3 documents, 3 with their text")
+})
+
+test_that("peer_review: a sentence about other reviews is not this article's peer review", {
+  links <- function(s) metacheck:::.peer_review_sentence_links(test_paper(s))
+  for (s in c("This systematic review reports its methods following the PRISMA 2020 statement (http://www.prisma-statement.org).",
+              "We collected 500 peer review reports from PeerJ (https://github.com/a/b).",
+              "We searched PubMed (https://pubmed.ncbi.nlm.nih.gov) for peer-reviewed reports.")) {
+    expect_equal(links(s), character(0), info = s)
+  }
+  expect_equal(links("Peer Review History. DOI: https://doi.org/10.5334/jopd.144.pr"), "https://doi.org/10.5334/jopd.144.pr")
+  for (s in c("The peer review reports for this article are available at https://example.org/reviews/12.",
+              "Peer review reports: https://example.org/reviews/12.")) {
+    expect_equal(links(s), "https://example.org/reviews/12", info = s)
+  }
+})
+
+test_that("crossref_peer_reviews: the authors of an article are not its reviewers", {
+  item <- function(doi, type, ...) list(DOI = doi, review = list(type = type), ...)
+  person <- function(given, family) list(list(given = given, family = family))
+  httr2::local_mocked_responses(function(req) {
+    body <- if (grepl("works/", req$url, fixed = TRUE)) list(message = list(DOI = "10.1234/x")) else
+      list(message = list(items = list(
+        item("10.1234/x.r1", "referee-report", author = person("Rita", "Reviewer")),
+        item("10.1234/x.d1", "editor-report", editor = person("Ed", "Itor")),
+        item("10.1234/x.a1", "author-comment", author = person("Ann", "Author")))))
+    httr2::response_json(body = body)
+  })
+  cr <- crossref_peer_reviews("10.1234/x")
+  expect_equal(cr$review_type[match(paste0("10.1234/x.", c("r1", "d1", "a1")), cr$doi)],
+               c("referee_report", "editor_report", "author_response"))
+  expect_equal(cr$reviewer[match(paste0("10.1234/x.", c("r1", "d1", "a1")), cr$doi)],
+               c("Rita Reviewer", "Ed Itor", NA))
+})
+
+test_that("peer_review says when Europe PMC did not answer", {
+  p <- test_paper("This article was peer reviewed.")
+  p$info$doi <- "10.1234/abc1"
+  local_mocked_bindings(
+    pubpeer_comments = \(doi) data.frame(doi = doi, total_comments = 0, url = NA_character_, users = NA_character_),
+    crossref_peer_reviews = \(...) data.frame()
+  )
+  status <- 503
+  httr2::local_mocked_responses(function(req) {
+    if (grepl("fullTextXML", req$url, fixed = TRUE)) return(httr2::response(status_code = status))
+    if (status == 503) return(httr2::response(status_code = 503, body = charToRaw("<html>")))
+    httr2::response_json(body = list(resultList = list(result = list(list(doi = "10.1234/ABC1", pmcid = "PMC1")))))
+  })
+  mo <- suppressMessages(module_run(p, "peer_review"))
+  expect_equal(mo$traffic_light, "fail")
+  expect_match(mo$summary_text, "We could not ask Europe PMC", fixed = TRUE)
+  # it answered that it has no XML of the article
+  status <- 404
+  mo <- suppressMessages(module_run(p, "peer_review"))
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_text, "We found no public peer review for this article.")
+
+  local_mocked_bindings(pubpeer_comments = \(doi) NULL, crossref_peer_reviews = \(...) NULL,
+                        .europepmc_peer_reviews = \(...) NULL)
+  mo <- suppressMessages(module_run(p, "peer_review"))
+  expect_match(mo$summary_text, "We could not ask Crossref, Europe PMC and PubPeer", fixed = TRUE)
 })

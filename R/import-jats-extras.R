@@ -312,8 +312,9 @@
   for (sa in .xml_all(art, "//sub-article | //response")) {
     # a sub-article is a peer review document only when its type says so: a
     # translation of the article (the most common sub-article, in journals
-    # that print two languages) or a companion article is not one
-    if (xml2::xml_name(sa) == "sub-article" && type_of_review(sa) == "other" &&
+    # that print two languages) or a companion article is not one, and a
+    # <response> is a reply or a commentary printed with the article
+    if (type_of_review(sa) == "other" &&
         !grepl("review|report|decision|comment|respon|reply|letter",
                tolower(or_empty(xml2::xml_attr(sa, "article-type"))))) next
     stub <- .xml_first(sa, "./front-stub | ./front")
@@ -406,7 +407,9 @@
     term <- sub("^.*/contributor-roles/([a-z-]+)/?$", "\\1", uri[!is.na(uri) & grepl("credit.*contributor-roles", uri)])
     list(role = role[nzchar(role)],
          credit = unique(paste0("https://credit.niso.org/contributor-roles/", term, "/")),
-         corresponding = identical(xml2::xml_attr(cb, "corresp"), "yes"))
+         # marked by the attribute, or by a link to the correspondence note
+         corresponding = identical(xml2::xml_attr(cb, "corresp"), "yes") ||
+           length(.xml_all(cb, "./xref[@ref-type='corresp']")) > 0)
   })
   affs <- .xml_all(art, paste0("//aff[not(ancestor::ref-list)]", own))
   aff_ror <- stats::setNames(vapply(affs, \(a) {

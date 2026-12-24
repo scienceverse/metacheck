@@ -291,3 +291,8 @@ test_that("a label is the number behind the word Figure or Table of the heading"
     "</body></text></TEI>"), f)
   expect_equal(.grobid_to_bibr(f)$figure$label, c("2", "11", "10", "10", "3", "3", "S1", "12", NA))
 })
+
+test_that("the corresponding author GROBID marks is kept", {
+  p <- read(test_path("fixtures", "problems", "0956797615569889.xml"))
+  expect_equal(p$author$family[p$author$corresponding], "Catarino")
+})

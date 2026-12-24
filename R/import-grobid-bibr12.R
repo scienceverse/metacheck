@@ -338,7 +338,7 @@
     given = na_if_empty(au_col("given")),
     family = na_if_empty(au_col("family")),
     email = na_if_empty(au_col("email")),
-    corresponding = rep(FALSE, n_au),
+    corresponding = au_col("corresponding") %in% TRUE,
     orcid = orcid,
     role = rep(list(character(0)), n_au),
     credit_roles = rep(list(character(0)), n_au)

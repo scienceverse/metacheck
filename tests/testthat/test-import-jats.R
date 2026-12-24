@@ -945,3 +945,23 @@ test_that("read - JATS: a label in another language stays whole", {
   expect_equal(p$figure$label, c("Figura1", "Abbildung2", "3", "S4"))
   expect_equal(p$table$label, c("Tabla1", "Tabelle2", "3"))
 })
+
+test_that("read - JATS: a link to the correspondence note marks an author, and a reply is no peer review", {
+  author <- function(name, more = "") sprintf(
+    '<contrib contrib-type="author"><name><surname>%s</surname><given-names>A</given-names></name>%s</contrib>', name, more)
+  response <- function(title) sprintf(
+    '<response><front-stub><title-group><article-title>%s</article-title></title-group></front-stub><body><p>We thank them.</p></body></response>', title)
+  f <- withr::local_tempfile(fileext = ".xml")
+  write <- function(title) writeLines(paste0(
+    '<?xml version="1.0"?><article article-type="letter"><front><article-meta><article-id pub-id-type="doi">10.1234/x.1</article-id>',
+    '<title-group><article-title>A letter</article-title></title-group><contrib-group>',
+    author("Bo", '<xref ref-type="corresp" rid="cor1">*</xref>'), author("Cy"), '</contrib-group>',
+    '<author-notes><corresp id="cor1">Mail</corresp></author-notes></article-meta></front>',
+    '<body><sec><title>Intro</title><p>We ran a study.</p></sec></body>', response(title), '</article>'), f)
+  write("Authors' reply")
+  p <- read(f)
+  expect_equal(p$author$corresponding, c(TRUE, FALSE))
+  expect_equal(NROW(p$review), 0)
+  write("Author response")
+  expect_equal(read(f)$review$review_type, "author_response")
+})

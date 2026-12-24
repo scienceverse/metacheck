@@ -10,7 +10,7 @@
 #' author, their email address, their number of affiliations (and how many
 #' matched a ROR record or have a ROR identifier in the file), and their number
 #' of CRediT roles. For a single paper, the check is yellow when no ORCID was
-#' found for a person author, no affiliation was found for an author, an ORCID
+#' found for a person author, no affiliation was found for a person author, an ORCID
 #' has an invalid check digit, or no corresponding author was found.
 #'
 #' @keywords general

@@ -551,3 +551,96 @@ test_that("open_practices: the codes of a classification are not analysis code, 
               "The data are available with the code: https://github.com/a/b1."))
     expect_true(module_run(test_paper(s), "open_practices")$summary_table$code_open, info = s)
 })
+
+test_that("open_practices quotes the statement that decided, also without the search words", {
+  llm_use(FALSE)
+  statement <- function(...) {
+    p <- test_paper(c("We ran a study.", ...))
+    p$text$section_id <- c(1, rep(2, length(c(...))))
+    p$section <- dplyr::tibble(section_id = 1:2, header = c("Method", "Data availability"), parent_section_id = NA_integer_,
+                               section_type = c("method", "data_availability"), classification_score = 0)
+    module_run(p, "open_practices")
+  }
+  s <- "All sequencing files can be obtained from GEO under accession GSE298325."
+  mo <- statement(s)
+  expect_true(mo$summary_table$data_open)
+  expect_match(mo$report[1], paste0("following text:\n\n> ", s), fixed = TRUE)
+
+  # red, with the reason and the sentence
+  s <- "The dataset can be obtained from the corresponding author."
+  mo <- statement(s)
+  expect_equal(mo$traffic_light, "red")
+  expect_match(mo$report[1], "is quoted below", fixed = TRUE)
+  expect_equal(sum(grepl(s, mo$report, fixed = TRUE)), 1)
+  p <- test_paper("We ran a study.")
+  p$info$data_availability <- "Data are available from the authors on request."
+  mo <- module_run(p, "open_practices")
+  expect_equal(mo$traffic_light, "red")
+  expect_equal(sum(grepl("Data are available from the authors on request.", mo$report, fixed = TRUE)), 1)
+
+  # a link to the code or a preprint is not one to the data
+  mo <- statement("Readers may access the code for the analytical routines on OSF (https://osf.io/axrtv/).",
+                  "Data will be made available upon request to the first author.")
+  expect_equal(mo$summary_table$data_statement_kind, "on_request")
+  expect_false(mo$summary_table$data_open)
+  expect_false(statement("Earlier versions of this article were pre-printed at https://osf.io/preprints/psyarxiv/epzgy.")$summary_table$data_open)
+  mo <- statement("The data are deidentified.", "Readers can access them, together with the code, at https://osf.io/axrtv/.")
+  expect_true(mo$summary_table$data_open)
+
+  # the authors' own deposit of data that came from others
+  mo <- statement("Our study uses publicly available data from the ECLS-K:2011 study, and we share the data set we analyzed at the OSF (https://osf.io/brdyt).")
+  expect_equal(mo$summary_table$data_statement_kind, "repository")
+  mo <- statement("We used publicly available data from the ESS, and we share the analysis code at https://osf.io/brdyt.")
+  expect_equal(mo$summary_table$data_statement_kind, "third_party")
+})
+
+test_that("open_practices: a repository that is promised or denied is not shared", {
+  llm_use(FALSE)
+  st <- function(s) module_run(test_paper(s), "open_practices")$summary_table
+  for (s in c("Upon acceptance, all data will be deposited in a public repository.",
+              "The data will be made available on Zenodo after publication.")) {
+    expect_false(st(s)$data_open, info = s)
+    expect_equal(st(s)$data_sharing, "later", info = s)
+  }
+  for (s in c("The analysis scripts will be deposited in a public repository upon acceptance.",
+              "The analysis code is not available in a public repository.",
+              "The data and the analysis code are not available in a public repository.")) {
+    expect_false(st(s)$code_open, info = s)
+  }
+  # a promised repository is more than "only on request", and the report quotes the promise
+  s <- "The anonymised dataset and the analysis code will be deposited in an institutional repository at the time of publication."
+  mo <- module_run(test_paper(c("The data will be made available upon reasonable request.", s)), "open_practices")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_false(mo$summary_table$data_on_request)
+  expect_equal(sum(grepl(s, mo$report, fixed = TRUE)), 2)
+  # something is there already
+  expect_true(st("The data will be available upon acceptance at https://osf.io/hk4yq/.")$data_open)
+  expect_true(st("The data are in the Dryad Digital Repository, and the materials will be made available on request.")$data_open)
+  expect_true(st("The analysis code is available on GitHub, but the stimuli cannot be shared.")$code_open)
+  expect_true(st("The data are not available in a public repository, but the analysis code is available on GitHub.")$code_open)
+  for (s in c("Not only the code but also the data are available in a public repository.",
+              "The data can be found in Zenodo; the scripts will be shared on GitHub.",
+              "We deposited the data in Zenodo, which will be available upon acceptance.")) {
+    expect_true(st(s)$data_open, info = s)
+  }
+})
+
+test_that("open_practices: 'not formally preregistered' is no preregistration", {
+  prereg <- function(s) module_run(test_paper(s), "open_practices")$summary_table$prereg_open
+  expect_false(prereg("The hypotheses were not formally preregistered but were uploaded to OSF (https://osf.io/4u3sm)."))
+  expect_false(prereg("This study was neither preregistered nor funded; see https://osf.io/hk4yq/."))
+  expect_false(prereg("The study has not been preregistered; see https://osf.io/hk4yq/."))
+  expect_true(prereg("We did not deviate from the preregistered plans (https://osf.io/hk4yq/)."))
+})
+
+test_that("open_practices: two ordinary words are not the CRediT taxonomy", {
+  credit <- function(s) {
+    p <- test_paper(c("We ran a study.", s))
+    p$text$section_id <- 1:2
+    p$section <- dplyr::tibble(section_id = 1:2, header = c("Method", "Author contributions"), parent_section_id = NA_integer_,
+                               section_type = c("method", "author_contributions"), classification_score = 0)
+    module_run(p, "open_practices")$summary_table$contributions_credit
+  }
+  expect_false(credit("Conception and design: A. Bo. Development of methodology: C. Dy. Study supervision: G. Ha."))
+  expect_true(credit("A.B.: Conceptualization, Methodology. C.D.: Software, Supervision."))
+})

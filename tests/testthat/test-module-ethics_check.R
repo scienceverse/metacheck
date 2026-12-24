@@ -327,6 +327,8 @@ test_that("ethics_check: 'Not applicable.' under an ethics heading is a statemen
     }
   }
   for (s in c("Not required.", "Not needed.", "Not necessary.", "N.A.", "NA", "None required.",
+              "This article does not contain any studies with human participants or animals.",
+              "No human or animal samples were used.",
               "None required, as the study is model based in vitro.")) {
     mo <- module_run(ds_paper(body = s, header = "Ethics approval"), "ethics_check")
     expect_true(mo$summary_table$ethics_approved, info = s)
@@ -384,4 +386,87 @@ test_that("words about plots, plants and texts are not signs of research with pe
   body <- "Participants were asked to rate the words."
   expect_equal(signs(body, "Comments on the study of Smith")$data_source,
                signs(body, "Comment on the study of Smith")$data_source)
+})
+
+test_that("ethics_check: short names count only as written and near an ethics word", {
+  own <- "Participants were recruited online and gave informed consent."
+  found <- function(s, header = "Participants") {
+    module_run(ds_paper(body = c(own, s), header = header), "ethics_check")$summary_table$ethics_approved
+  }
+  for (s in c("The study protocol was registered on 14 Dec 2020.",
+              "IVD degeneration was graded on MRI by two radiologists.",
+              "Health workers gave out information, education and communication (IEC) materials.",
+              "The filter panel conformed to IEC 61260.",
+              "We used an IEC-approved plug.",
+              # a paper about papers, a game and a figure
+              "Most of the research reviewed by Kahneman (2011) used student samples.",
+              "The child placed the toy animals on the game board.",
+              "The same animals as in panel B are shown.",
+              "The animals used in the experiments of panel B are shown.")) {
+    expect_false(found(s), info = s)
+  }
+  for (s in c("IEC clearance was obtained.",
+              "APPROVED BY THE IEC OF THE HOSPITAL.",
+              "Permission was given by the IEC (ref 12).",
+              "O estudo foi aprovado pelo Comit\u00ea de \u00c9tica em Pesquisa.",
+              "The Animal Health and Welfare Board agreed.",
+              "The protocol was approved by the DEC and the IvD of the university.",
+              "This research was reviewed by the University of X.",
+              "Experiments were approved by the University of Oxford Animal Welfare and Ethical Review Body.",
+              "El estudio fue aprobado por el Comit\u00e9 de \u00c9tica de la Universidad de Valencia.",
+              "Procedures were in line with the Administrative Panel on Laboratory Animal Care of Stanford.",
+              "The work was permitted by the Board for Animal Experiments.",
+              "The Animal Care and Use Review Board permitted the work.")) {
+    expect_true(found(s), info = s)
+  }
+})
+
+test_that("ethics_check: a statement under an ethics heading need not say ethics", {
+  own <- "We recruited 40 patients at our clinic. All patients gave written informed consent."
+  s <- "Approval was granted by the University of Leeds School of Psychology (ref. PSYC-123)."
+  mo <- module_run(ds_paper(abstract = own, body = s, header = "Ethics approval"), "ethics_check")
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$summary_table$ethics_statements[[1]], paste("Ethics approval:", s))
+  cpp <- "The study received a favourable opinion from the Committee for the Protection of Persons."
+  mo <- module_run(ds_paper(abstract = own, body = cpp, header = "Ethics statement"), "ethics_check")
+  expect_equal(mo$traffic_light, "green")
+  ministry <- "The study was authorised by the ministry of health."
+  mo <- module_run(ds_paper(abstract = own, body = ministry, header = "Ethics approval"), "ethics_check")
+  expect_equal(mo$traffic_light, "green")
+  for (h in c("Ethical considerations", "Statement of Ethics", "Compliance with ethical standards")) {
+    mo <- module_run(ds_paper(abstract = own, body = s, header = h), "ethics_check")
+    expect_equal(mo$traffic_light, "green", info = h)
+  }
+  for (h in c("Informed consent", "Procedure")) {
+    mo <- module_run(ds_paper(abstract = own, body = s, header = h), "ethics_check")
+    expect_false(mo$summary_table$ethics_approved, info = h)
+  }
+  for (a in c("Not required.", "All participants gave informed consent.")) {
+    mo <- module_run(ds_paper(abstract = own, body = a, header = "Ethics approval"), "ethics_check")
+    expect_false(mo$summary_table$ethics_approved, info = a)
+  }
+})
+
+test_that("ethics_check quotes future work only where it decided", {
+  own <- "Participants were recruited online and gave informed consent."
+  mo <- module_run(ds_paper(abstract = "Further analyses will be conducted in a later paper.",
+                            body = own, header = "Participants"), "ethics_check")
+  expect_equal(mo$summary_table$data_source_statements[[1]], own)
+  # a protocol: the plan is what decides
+  plan <- "Participants will be recruited from three schools."
+  mo <- module_run(ds_paper(body = plan, header = "Participants"), "ethics_check")
+  expect_equal(mo$summary_table$data_source, "own")
+  expect_equal(mo$summary_table$data_source_statements[[1]], plan)
+})
+
+test_that("ethics_check: 'no new data' does not hide a study of patient records", {
+  abstract <- "This retrospective cohort study used electronic health records."
+  body <- c("We retrospectively reviewed the records of 412 patients treated at the university hospital.",
+            "Consent was waived because the data were anonymised.", "No new data were generated for this study.")
+  mo <- module_run(ds_paper(abstract = abstract, body = body), "ethics_check")
+  expect_equal(mo$summary_table$data_source, "existing_records")
+  expect_equal(mo$traffic_light, "yellow")
+  # nor does it make a paper without signs of records one about people
+  mo <- module_run(ds_paper(abstract = "This paper reviews theories of memory.", body = body[3]), "ethics_check")
+  expect_equal(mo$summary_table$data_source, "none")
 })

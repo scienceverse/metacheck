@@ -10,7 +10,7 @@
 #' **Human research committee names**
 #' - `Institutional Review Board` / IRB (US standard), also `Internal Review Board`
 #' - `Independent Ethics Committee` / IEC (ICH-GCP international clinical trial
-#'   term); not `IEC` followed by a number, which is a technical standard
+#'   term); see the abbreviations below
 #' - `Ethical/Ethics Review Board` (generic)
 #' - `Ethics (Advisory/Review) Committee/Board/Panel/Sub-committee/Commission`,
 #'   in the singular or plural
@@ -22,32 +22,39 @@
 #' - `Committee for/on the Protection of Human Subjects`
 #' - `Committee(s) on/for (Medical and Health) Research Ethics`
 #' - `Office of Research Ethics`
-#' - Abbreviations: IEC, REC, REB, ERB, METC, DEC. REC/REB/ERB/DEC are short
-#'   enough to collide with unrelated jargon (e.g. `REC` as a recognition-heuristic
-#'   model abbreviation, `DEC` as a decision-task label, `Reb` as an author surname),
-#'   so these four require an ethics/approval/committee/board/panel/institutional/
-#'   protocol word within ~30 characters in the same sentence. IRB and METC count
-#'   wherever they stand, and IEC does unless a number follows it.
+#' - Abbreviations: IRB, METC, IEC, REC, REB, ERB, DEC. IRB and METC count wherever
+#'   they stand. The others are short enough to collide with unrelated words (e.g.
+#'   `REC` as a recognition-heuristic model abbreviation, `Dec` as the month, `Reb` as
+#'   an author surname, `IEC` as a standard or as health information material), so
+#'   they count only in capitals and with an ethics/approval/clearance/permission/
+#'   committee/board/panel/institutional/protocol word within ~30 characters in the
+#'   same sentence. `IEC` followed by a number is a technical standard and does not count.
 #' - Dutch: `Medisch-ethische toetsingscommissie` (METC)
 #' - French: `Comité d'éthique` / `Comité d'Ethique`
 #'
 #' **Animal research committee names**
 #' - `Institutional Animal Care and Use Committee` / IACUC (US standard)
-#' - Any sentence containing `animal(s)` and `committee` (or `board`/`panel`) within ~5 words
-#'   of each other — catches `Experimental Animal Care and Use Committee`,
-#'   `Animal Ethics Committee`, `Animal Welfare Board`, `Animal Welfare Ethical Review Body`, etc.
-#' - UK: `Animal Welfare Ethical Review Body` / AWERB
-#' - Dutch: `Dierexperimentencommissie` / DEC (see DEC constraint above); `Instantie voor Dierenwelzijn` / IvD
+#' - Any sentence containing `animal(s)` and `committee` within ~5 words of each other
+#'   — catches `Experimental Animal Care and Use Committee`, `Animal Ethics Committee`, etc.
+#' - `Animal ... Board/Panel` and `Board/Panel for/of/on ... Animal` with a word such as
+#'   care, welfare, ethics, research or experiments, e.g. `Animal Welfare Board`; not the
+#'   panels of a figure or a game board
+#' - UK: `Animal Welfare (and) Ethical Review Body` / AWERB
+#' - Dutch: `Dierexperimentencommissie` / DEC; `Instantie voor Dierenwelzijn` / IvD (written
+#'   so, and with the same words near it as DEC; `IVD` is a spinal disc or a test kit)
 #' - German: `Tierversuchskommission` / TvK (advisory committee under §15 Tierschutzgesetz)
 #' - French: `Comité d'éthique en expérimentation animale` / CEEA; `Comité d'éthique animale`
-#' - Spanish: `Comité de ética en experimentación animal` / CEEA
+#' - Spanish and Portuguese: `Comité de ética` / `Comitê de ética`, also `en
+#'   experimentación animal` / CEEA
 #'
 #' **Approval phrasing**
 #' - `Ethics/Ethical (approval|clearance)`, with or without a verb such as granted or
 #'   obtained; a sentence that only mentions ethics approval is therefore found too
 #' - `Ethically approved`
 #' - `Approved by the (ethics|irb|institutional|independent|local|review|research) ...`
-#' - `This/The study/protocol/experiment/procedures/methods/research [was] (approved|reviewed) by`
+#' - `This/The study/protocol/experiment/procedures/research was (approved|reviewed) by`, and
+#'   without "was" only `approved by` ("the research reviewed by Smith" is about papers);
+#'   `methods [were] approved by`
 #' - `Study was ethically approved`
 #' - `(Followed|met|follow) the ethical (guidelines|standards|requirements)`
 #' - `In accordance with ... ethical (guidelines|standards)`
@@ -65,7 +72,10 @@
 #'   research ethics review`, `no new institutional ethics review`
 #' - `Not applicable`, `N/A` or `None` under a heading that names the approval
 #'   ("Ethics approval and consent to participate", "Institutional Review Board
-#'   Statement")
+#'   Statement"), or a sentence there that no human participants were studied
+#' - Under such a heading, when the paper has no other statement: a sentence about an
+#'   approval, a permission, a waiver or a favourable opinion, also without the word
+#'   ethics ("Approval was granted by the University of Leeds.")
 #'
 #' A template line the authors have not filled in ("[Add ethics approval ...
 #' here.]") is not a statement.
@@ -148,21 +158,22 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     "committees?\\s+(for|on)\\s+(\\w+\\s+){0,4}research\\s+ethics",
     "office\\s+of\\s+research\\s+ethics",
     "\\birb\\b",
-    # not a technical standard ("IEC 62471")
-    "\\biec\\b($|[^ 0-9-]| +[^ 0-9])",
-    "\\b(rec|reb|erb|dec)\\b.{0,30}\\b(ethic|approv|committee|board|panel|institutional|protocol)",
-    "\\b(ethic|approv|committee|board|panel|institutional|protocol).{0,30}\\b(rec|reb|erb|dec)\\b",
     "\\bmetc\\b",
     "medisch[- ]ethische\\s+toetsingscommissie",
     "comit[eé]\\s+d.[ée]thique",
+    "comit[eéê]\\s+de\\s+[ée]tica",
     # committee name variants — animal research
     "\\biacuc\\b",
     "\\bawerb\\b",
-    "animals?\\s+(\\w+\\s+){0,4}(committee|board|panel)",
-    "(committee|board|panel)\\s+(\\w+\\s+){0,4}animals?",
+    "animal\\s+welfare\\s+(and\\s+)?ethical\\s+review\\s+bod(y|ies)",
+    "animals?\\s+(\\w+\\s+){0,4}committee",
+    "committee\\s+(\\w+\\s+){0,4}animals?",
+    # a board or a panel only for the care of animals, not "the toy animals on
+    # the game board" or "the animals used in the experiments of panel B"
+    "animals?\\s+((and\\s+)?(care|use|ethic\\w*|welfare|protection|health|research|experiment\\w*|review|advisory|oversight|management)\\s+){1,5}(board|panel)\\b",
+    "(board|panel)\\s+(for|of|on)\\s+(\\w+\\s+){0,3}animals?\\s+(\\w+\\s+){0,2}(care|ethic\\w*|welfare|research|experiment\\w*)",
     "dierexperimentencommissie",
     "instantie\\s+voor\\s+dierenwelzijn",
-    "\\bivd\\b",
     "tierversuchskommission",
     "\\btvk\\b",
     "comit[eé]\\s+d.[ée]thique\\s+(en\\s+exp[eé]rimentation\\s+animale|animale)",
@@ -177,13 +188,15 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     "approved\\s+by\\s+.{0,80}(ethics|research)\\s+.{0,30}(committees?|boards?|panels?|sub-?committees?|council|office|commission)",
     "approved\\s+by\\s+.{0,80}(committees?|boards?|panels?|sub-?committees?|council|commission)\\s+.{0,40}(ethic|research)",
     "(received|obtained)\\s+(ethics|ethical)?\\s*(approval|clearance)\\s+from\\s+.{0,80}(ethics|irb|institutional|research|review)\\s+.{0,30}(committees?|boards?|panels?|sub-?committees?|office|commission)",
-    "this\\s+study\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "the\\s+study\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "the\\s+protocol\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "experiment\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "procedures?\\s+(was\\s+|were\\s+)?(approved|reviewed)\\s+by",
+    # "reviewed" only with "was": "the research reviewed by Kahneman (2011)" is
+    # about papers
+    "this\\s+study\\s+(was\\s+(approved|reviewed)|approved)\\s+by",
+    "the\\s+study\\s+(was\\s+(approved|reviewed)|approved)\\s+by",
+    "the\\s+protocol\\s+(was\\s+(approved|reviewed)|approved)\\s+by",
+    "experiment\\s+(was\\s+(approved|reviewed)|approved)\\s+by",
+    "procedures?\\s+((was|were)\\s+(approved|reviewed)|approved)\\s+by",
     "methods?\\s+(was\\s+|were\\s+|reported\\s+in\\s+.{0,30})?approved\\s+by",
-    "research\\s+(was\\s+)?(approved|reviewed)\\s+by",
+    "research\\s+(was\\s+(approved|reviewed)|approved)\\s+by",
     "study\\s+was\\s+ethically\\s+approved",
     "(followed|met|follow)\\s+(the\\s+)?ethical\\s+(guidelines|standards|requirements)",
     "in\\s+accordance\\s+with\\s+.{0,40}ethical\\s+(guidelines|standards)",
@@ -208,8 +221,18 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     "helsinki\\s+declaration"
   )
 
-  table <- paper |>
-    text_search(ethics_words)
+  # short names that are other words too (the month Dec, IVD for a spinal disc
+  # or a test kit) count only as written here and near an ethics word; "IEC
+  # 62471" is a technical standard
+  short_name <- "\\b(REC|REB|ERB|DEC|IEC(?!-| *[0-9])|IvD)\\b"
+  ethics_near <- "\\b(?i:ethic|approv|clearance|cleared|permission|permit|committee|board|panel|institutional|protocol)"
+  short_names <- c(paste0(short_name, ".{0,30}", ethics_near),
+                   paste0(ethics_near, ".{0,30}", short_name))
+
+  table <- dplyr::bind_rows(
+    text_search(paper, ethics_words),
+    text_search(paper, short_names, ignore.case = FALSE, perl = TRUE)
+  ) |> unique()
   # a template line the authors have not filled in yet ("[Add ethics
   # approval, recruitment, and stimulus details here.]") is not a statement;
   # an anonymised one ("approved by the XXX University ethics committee") is,
@@ -233,13 +256,26 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   ds <- .data_source(paper, prev = prev)
   source_table <- ds$evidence
 
+  # under a heading such as "Ethics approval", a sentence about an approval, a
+  # permission, a waiver or a favourable opinion (France, UK) is a statement
+  # without the word ethics too
+  approval <- paste0("\\b(approv|permission|permits?\\b|clearance|waive|exempt|favou?rable opinion|",
+                     "(authori[sz]ed|cleared|reviewed) by\\b)")
+  table <- dplyr::bind_rows(table, .ethics_under_heading(paper, approval, table$paper_id))
+
   # "Not applicable." in a section of its own under a heading such as "Ethics
   # approval and consent to participate". In one sentence ("Ethics approval: Not
   # applicable.") the words above find it when the heading has "approval",
   # "clearance" or a review board. Not for data that the authors collected
   # themselves: these need an approval, or a reason why none was needed.
   own <- ds$summary$paper_id[ds$summary$data_source %in% "own"]
-  table <- dplyr::bind_rows(table, .ethics_not_applicable(paper, c(table$paper_id, own)))
+  # "None." or "None required" only as the whole sentence or before a comma, not
+  # "None of the participants ..."
+  not_applicable <- paste0("^\\W*((not (applicable|required|needed|necessary))\\b|",
+                           "(n\\W*a|none( (required|needed|necessary|applicable|declared))?)\\W*($|,))|",
+                           # "This article does not contain any studies with human participants"
+                           "\\b(does|do|did) not (contain|include|involve)\\b.{0,50}\\bhuman|\\b(no|neither) human")
+  table <- dplyr::bind_rows(table, .ethics_under_heading(paper, not_applicable, c(table$paper_id, own)))
   table$ethics <- TRUE
   if (!"text" %in% names(table)) table$text <- character(0)
 
@@ -426,25 +462,23 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   )
 }
 
-#' "Not applicable." as the whole answer under an ethics heading
+#' The first sentence with an answer under an ethics heading
 #'
 #' @param paper a paper object or paperlist object
+#' @param answer a pattern for the answer, e.g. "Not applicable."
 #' @param found the `paper_id`s to leave out: those that already have a
 #'   statement, and those with data that the authors collected themselves
 #' @returns the rows of `text_search()` for such answers, one per paper, with
 #'   the heading before the answer in `text`
 #' @noRd
-.ethics_not_applicable <- function(paper, found = character(0)) {
-  # "None." or "None required" only as the whole sentence or before a comma, not
-  # "None of the participants ..."
-  answer <- paste0("^\\W*((not (applicable|required|needed|necessary))\\b|",
-                   "(n\\W*a|none( (required|needed|necessary|applicable|declared))?)\\W*($|,))")
+.ethics_under_heading <- function(paper, answer, found = character(0)) {
   rows <- text_search(paper, answer)
   # the heading must be about the approval; "Consent for publication" and
   # "Ethical considerations in AI" are not
   heading <- paste0(
-    "\\b(ethics|ethical)\\s+((committee|board)\\s+)?(approval|clearance|statement|declarations?|review|permission)\\b",
-    "|\\bethics\\s+(and|&)\\s+consent\\b|^\\W*ethics\\W*$",
+    "\\b(ethics|ethical)\\s+((committee|board)\\s+)?(approval|clearance|statements?|declarations?|review|permission)\\b",
+    "|\\bethics\\s+(and|&)\\s+consent\\b|\\bethics\\W*$",
+    "|\\b(ethics|ethical)\\s+(considerations?|standards|aspects)\\W*$",
     "|\\binstitutional\\s+review\\s+board\\b|\\birb\\s+(approval|statement)\\b")
   keep <- grepl(heading, rows$header, ignore.case = TRUE, perl = TRUE) & !rows$paper_id %in% found
   rows <- rows[keep, , drop = FALSE]

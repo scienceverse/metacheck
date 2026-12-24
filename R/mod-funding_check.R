@@ -14,7 +14,12 @@
     "funding(?! acquisition)",
     "financed",
     "supported (in part |partly |partially |jointly |financially |generously )?(by|from|through)",
-    "support (from|of|for|through)",
+    "support (from|through)",
+    # "the support of the city", not "in support of the hypothesis"; "support
+    # for" only with the work or money ("support for MP was provided by a grant")
+    "(?<!in )support of",
+    "support (of|for) (this|the|our|the present|the current) (work|study|studies|research|project|manuscript|paper|article)",
+    "support for ([^.;]|\\b[A-Z][.]){0,100}\\b(funds?|funding|grants?|awards?|fellowships?|scholarships?|stipends?)\\b",
     "financial(ly)? support",
     "(fellowship|scholarship|grant) support",
     "sponsored by"
@@ -45,8 +50,9 @@
 
   # if more than 1 per ID, favour those in specific sections
   # metacheck's section type is "acknowledgment"; with only the British
-  # spelling, acknowledgment sections were not favoured (U105)
-  likely_section <- c("funding", "annex", "acknowledgement", "acknowledgment")
+  # spelling, acknowledgment sections were not favoured (U105). "appendix" was
+  # called "annex" in papers read by earlier versions
+  likely_section <- c("funding", "annex", "appendix", "acknowledgement", "acknowledgment")
 
   paper |>
     # one pattern, so that the text is searched once
@@ -168,8 +174,8 @@
   if (is.null(sec) || !nrow(sec) || !all(c("header", "section_id") %in% names(sec))) return(none)
   head_flat <- gsub("[^a-z]", "", tolower(sec$header))
   head_flat[is.na(sec$header)] <- ""
-  fund <- paste0("(?:(?:declaration|statement|disclosure|sources?|roleofthe)of)?",
-                 "(?:funding|financialsupport|financialdisclosures?|funders?|grantsupport)",
+  fund <- paste0("(?:(?:declaration|statement|disclosure|sources?)of|roleof(?:the)?)?",
+                 "(?:funding|financialsupport|financialdisclosures?|funders?(?:sponsors?)?|grantsupport)",
                  "(?:sources?|information|statements?|details|disclosures?|declarations?)?")
   other <- paste0("(?:(?:declarations?|statements?|disclosures?)of)?",
                   "(?:conflicts?of(?:competing)?interests?|(?:competing|conflicting)interests?|",
@@ -270,6 +276,8 @@ rtransparent_funding <- function(text, collapse = TRUE) {
     is_absent <- negate_absence_1(text[index])
     index <- index[!is_absent]
   }
+  # "is supported by neuroscientific evidence" is about a finding, not money
+  index <- index[!negate_evidence_1(text[index])]
 
   # Identify potentially missed signals within Acknowledgements
   index_fund <- list()
@@ -405,13 +413,23 @@ rtransparent_funding <- function(text, collapse = TRUE) {
     "F(?i)unding and (|potential )(conflict(|s)|competing) (|of )interest(|s)(?-i)"
   )
 
+  # "Grant" before another word with a capital is a person or a place ("Grant
+  # Smith", "Grant Island"), unless that word goes with a grant or a number
+  # follows ("Grant Horizon 2020 ...")
+  not_a_name <- paste0(
+    "(?! (?!(No|Nos|Nr|Numbers?|Ref|Reference|Agreement|Contract|Awards?|Holders?|Recipients?|",
+    "Programs?|Programme|Projects?|Scheme|Agency|Council|Commission|Foundation|Funds?|Funding|",
+    "Challenges?|Support|Sponsor|Sponsorship|Assistance|Aid|In|From|By)\\b)",
+    "[A-Z][a-z]+\\b(?!( \\w+){0,3}[ -][A-Z]{0,4}[0-9]{2}))")
+
   synonyms[["financial"]] <- c(
     "[Ff]inancial support(|s)", "[Ff]inancial source(|s)",
     "[Ff]inancial or other support(|s)", "[Ff]inancial assistance",
     "[Ff]inancial aid(|s)", "[Ff]inancial sponsorship(|s)",
     "[Ff]inancial support(|s) and sponsorship(|s)",
-    "[Gg]rant support(|s)", "[Gg]rant assistance", "[Gg]rant aid(|s)",
-    "[Gg]rant sponsorship(|s)"
+    # \\b: not "immigrant support"
+    "\\b[Gg]rant support(|s)", "\\b[Gg]rant assistance", "\\b[Gg]rant aid(|s)",
+    "\\b[Gg]rant sponsorship(|s)"
   )
 
   synonyms[["financial_title"]] <- c(
@@ -427,8 +445,8 @@ rtransparent_funding <- function(text, collapse = TRUE) {
 
   synonyms[["any_title"]] <- c(
     synonyms[["funding_title"]], synonyms[["financial_title"]],
-    "G(?i)rant(|s)(?-i)", "G(?i)rant sponsor(|s|ship(|s))(?-i)",
-    "G(?i)rant support(|s)(?-i)", "G(?i)rant assistance(?-i)", "G(?i)rant aid(|s)(?-i)"
+    "\\bG(?i)rants(?-i)", paste0("\\bG(?i)rant(?-i)", not_a_name), "\\bG(?i)rant sponsor(|s|ship(|s))(?-i)",
+    "\\bG(?i)rant support(|s)(?-i)", "\\bG(?i)rant assistance(?-i)", "\\bG(?i)rant aid(|s)(?-i)"
   )
 
   synonyms[["disclosure_title"]] <- c(
@@ -443,9 +461,12 @@ rtransparent_funding <- function(text, collapse = TRUE) {
   synonyms[["support_only"]] <- c("[Ss]upport(|s)")
   synonyms[["Supported"]] <- c("Supported")
 
+  # a "Scholar" is an award only with a capital ("Eastern Scholar"): "scholars
+  # should test this theory"
   synonyms[["award"]] <- c(
-    "[Gg]rant(|s)", "(?<![Ss]pecialty) [Ff]ellowship(|s)", "[Aa]ward(|s|ing)",
-    "[Ss]cholar(|s|ship|ships)", "[Ee]ndowment(|s)", "[Ss]tipend(|s)", "[Bb]ursar(y|ies)"
+    "\\b[Gg]rants", "\\bgrant", paste0("\\bGrant", not_a_name),
+    "(?<![Ss]pecialty) [Ff]ellowship(|s)", "[Aa]ward(|s|ing)",
+    "(?<!Google )(?<!Semantic )Scholar(|s)", "[Ss]cholarship(|s)", "[Ee]ndowment(|s)", "[Ss]tipend(|s)", "[Bb]ursar(y|ies)"
   )
 
   synonyms[["grant_title"]] <- c(
@@ -1066,7 +1087,9 @@ get_disclosure_2 <- function(article) {
   stopifnot(is.character(article))
   synonyms <- .create_synonyms()
   words <- c("disclosure_title", "funding_financial_award")
-  disclosure <- lapply(synonyms[words[1]], .title, within_text = TRUE)
+  # a title ("Disclosure:", "Disclosure of funding:"), not "the Declaration of
+  # Helsinki, and ... support"
+  disclosure <- lapply(synonyms[words[1]], \(x) .title(paste0(x, "(?=( \\w+){0,4}(:|\\.))"), within_text = TRUE))
   funding <- lapply(synonyms[words[2]], .bound)
   pats <- lapply(c(disclosure, funding), .encase)
   pattern <- paste(unlist(pats), collapse = synonyms$txt)
@@ -1085,7 +1108,7 @@ get_grant_1 <- function(article) {
   if (length(a) > 0) {
     return(.title_lines_with_next(a, article))
   } else {
-    grant <- c("G(?i)rant ", "^[A-Z](?i)\\w+ grant ", "Contract grant ")
+    grant <- c("\\bG(?i)rant ", "^[A-Z](?i)\\w+ grant ", "Contract grant ")
 
     support <- c(unlist(lapply(synonyms[c("support", "funder")], function(v) .title(v, within_text = TRUE))))
     combos <- unlist(lapply(grant, function(g) paste0(g, support)))
@@ -1258,6 +1281,21 @@ negate_absence_1 <- function(article) {
   pats <- lapply(pats, .encase)
   pattern <- paste(unlist(pats), collapse = synonyms$txt)
   return(grepl(pattern, article, perl = TRUE))
+}
+
+# A sentence in which findings or studies support a claim ("is also supported
+# by neuroscientific evidence"), and that has no word for money or a funder
+negate_evidence_1 <- function(article) {
+  stopifnot(is.character(article))
+  # the first "by" after "support": not "supported by Pfizer and analysed by
+  # data managers"
+  by_evidence <- paste0("\\b[Ss]upport(ed)?\\b((?!\\bby\\b)[^.;]){0,80}\\bby\\s+((?!(for|to)\\b)[a-z'-]+,?\\s+){0,4}?",
+                        "(evidence|findings?|results|data|studies|analys[ie]s|simulations?|comparisons?|literature|scholars)\\b",
+                        "(?!\\s+(was|were)\\b)")
+  money <- paste0("\\b(fund\\w*|grants?|financ\\w*|sponsor\\w*|award\\w*|fellowships?|scholarships?|stipends?|",
+                  "foundation|council|universit\\w*|institut\\w*|minist\\w*|agency|society|trust|cent(er|re)|",
+                  "program\\w*|project|department|faculty|school|college|government)\\b")
+  grepl(by_evidence, article, perl = TRUE) & !grepl(money, article, perl = TRUE, ignore.case = TRUE)
 }
 
 ## Acknowledgements section ----

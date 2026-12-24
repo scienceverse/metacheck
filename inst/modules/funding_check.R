@@ -12,7 +12,7 @@
 #'
 #' A section whose heading names funding ("Funding", "Financial support", "Conflict of Interest and Funding") is a statement too, given with its heading: the words about funding are often only in the heading, above "None." or the name of a funder. Under a heading that also names another statement, the section counts only when its first paragraph names money or says that there is nothing to state. The funding statement a publisher's XML declares, or bibr read from the paper (`info$funding_statement`), is used when the search finds nothing. A list of author roles with "Funding acquisition" is not a funding statement.
 #'
-#' With `overinclusive = TRUE` the sentence search is looser: besides what the normal search finds, every sentence with a word for funding ("funded", "funding", "supported by", "financial support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those of them are kept. The word "support" alone is not a word for funding. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
+#' With `overinclusive = TRUE` the sentence search is looser: besides what the normal search finds, every sentence with a word for funding ("funded", "funding", "supported by", "financial support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, appendix or acknowledgment section, only those of them are kept. The word "support" alone is not a word for funding. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
 #'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
@@ -115,7 +115,9 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = 
   # the funders the article declares ("metadata"), or "both"; NA when neither
   summary_table$funding_source <- ifelse(in_text & in_meta, "both",
                                          ifelse(in_meta, "metadata", ifelse(in_text, "text", NA_character_)))
-  summary_table$funder_n <- vapply(ids, \(id) sum(funders$paper_id %in% id), integer(1), USE.NAMES = FALSE)
+  # a funder with several awards can have a row for each
+  summary_table$funder_n <- vapply(ids, \(id) length(unique(funders$funder[funders$paper_id %in% id])),
+                                   integer(1), USE.NAMES = FALSE)
   summary_table$award_n <- vapply(ids, \(id) sum(lengths(funders$award_ids[funders$paper_id %in% id])),
                                   integer(1), USE.NAMES = FALSE)
 
@@ -143,6 +145,7 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = 
   # summary_text ----
   report_funders <- NULL
   if (nrow(funders_shown)) {
+    n_funders <- length(unique(funders_shown$funder))
     shown <- data.frame(
       Funder = funders_shown$funder,
       "Funder Registry" = ifelse(is.na(funders_shown$funder_doi), "",
@@ -151,7 +154,7 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = 
       "Award numbers" = vapply(funders_shown$award_ids, \(a) paste(a, collapse = ", "), character(1)),
       check.names = FALSE)
     report_funders <- c(
-      sprintf("%d funder%s named in the article's metadata or read from its text:", nrow(funders_shown), plural(nrow(funders_shown))),
+      sprintf("%d funder%s named in the article's metadata or read from its text:", n_funders, plural(n_funders)),
       scroll_table(shown, maxrows = 10))
   }
   if (nrow(table_shown)) {

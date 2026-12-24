@@ -503,3 +503,79 @@ test_that("figure_table_refs tells a scheme or an extended data figure from a fi
   expect_equal(not_mentioned("All are in the key resources table.", table = key), "green")
   expect_equal(not_mentioned("The table is below.", table = key), "Key resources table")
 })
+
+test_that("author_check: a group author needs no affiliation", {
+  p <- test_paper(text = "Body text.")
+  p$author <- data.frame(author_id = 1:2, given = c("Ada", NA), family = c("Lovelace", NA),
+                         literal = c(NA, "The Open Consortium"), orcid = c("0000-0002-1825-0097", NA),
+                         corresponding = c(TRUE, FALSE), email = NA_character_)
+  p$affiliation <- data.frame(affiliation_id = "aff1", name = "Uni")
+  p$affiliation$author_ids <- list(1L)
+  expect_equal(module_run(p, "author_check")$traffic_light, "green")
+  p$affiliation$author_ids <- list(2L)
+  expect_match(module_run(p, "author_check")$summary_text, "for 1 of 1 authors: Ada Lovelace.", fixed = TRUE)
+})
+
+test_that("license_check reads any dash or space in the name of a license", {
+  license <- function(s) metacheck:::.license_from_text(s)
+  expect_equal(license("Creative Commons Attribution\u2010NonCommercial\u2010NoDerivs License"), "CC-BY-NC-ND")
+  expect_equal(license("Creative Commons Attribution Non Commercial License"), "CC-BY-NC")
+  expect_equal(license("under CC BY--NC"), "CC-BY-NC")
+  expect_equal(license("under CC BY\u2013NC\u2013ND."), "CC-BY-NC-ND")
+  expect_equal(license("under CC BY- NC- ND 4.0"), "CC-BY-NC-ND-4.0")
+  expect_equal(license("under CC BY 4.0"), "CC-BY-4.0")
+  expect_equal(license("Creative Commons Attribution, NonCommercial, NoDerivs"), "CC-BY-NC-ND")
+  # a number is no license
+  expect_equal(license("Rats received 2 cc 0.9% saline."), NA_character_)
+  expect_equal(license("The CC 0.85 was high."), NA_character_)
+  expect_equal(license("released as CC0 1.0"), "CC0-1.0")
+})
+
+test_that("license_check takes the license of the article, not of its data or figures", {
+  own <- "This is an open-access article distributed under the terms of the Creative Commons Attribution 4.0 International License (CC-BY 4.0)."
+  data <- "All data are licensed under a Creative Commons license (CC BY-NC 4.0)."
+  mo <- module_run(test_paper(c(data, own)), "license_check")
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$table$license, "CC-BY-4.0")
+  expect_equal(mo$table$statement, own)
+  for (s in c(data, "Performed the experiments: YT CC BY YW.",
+              "Reprinted from ref. 26 under the Creative Commons Attribution (CC BY) license.",
+              "All data are available under a CC BY 4.0 license by citing this article.",
+              "Supplementary data to this article are under CC BY 4.0.",
+              "The figure is from an open-access article under the terms of CC BY-NC 4.0.",
+              "The author has applied a CC BY public copyright licence to any Author Accepted Manuscript version arising from this article.")) {
+    expect_equal(module_run(test_paper(s), "license_check")$traffic_light, "na", info = s)
+  }
+  # as publishers print it
+  for (s in c("Published by the Royal Society under the terms of the Creative Commons Attribution License.",
+              "All article content, except where otherwise noted, is licensed under a Creative Commons Attribution (CC BY) license.",
+              "The article is published under a CC BY 4.0 license.", "Open access under CC BY 4.0 license.",
+              "Este es un art\u00edculo de acceso abierto bajo la licencia CC BY 4.0.",
+              "Dieser Artikel ist lizenziert unter CC\u00a0BY 4.0.")) {
+    expect_equal(module_run(test_paper(s), "license_check")$traffic_light, "green", info = s)
+  }
+  # a Creative Commons license before "all rights reserved"
+  mo <- module_run(test_paper(c("Copyright 2026 Publisher. All rights reserved.", own)), "license_check")
+  expect_equal(mo$table$license, "CC-BY-4.0")
+  # as the Royal Society of Chemistry prints it
+  mo <- module_run(test_paper("Published on 02 December 2026 Licensed under CC-BY-NC 4.0"), "license_check")
+  expect_equal(mo$table$license, "CC-BY-NC-4.0")
+})
+
+test_that("license_check: the address fits the license, and open is NA when no license was found", {
+  p <- test_paper("Text.")
+  p$info$license_url <- "https://www.example.org/terms"
+  p$info_match <- data.frame(paper_id = p$paper_id, service = "crossref",
+                             license_url = "https://creativecommons.org/licenses/by-nc/4.0/")
+  mo <- module_run(p, "license_check")
+  expect_equal(mo$table$license, "CC-BY-NC-4.0")
+  expect_equal(mo$table$license_url, "https://creativecommons.org/licenses/by-nc/4.0/")
+  expect_equal(mo$table$statement, mo$table$license_url)
+  p$info_match <- NULL
+  p$text$text <- "This article is published under CC BY 4.0."
+  expect_equal(module_run(p, "license_check")$table$license_url, NA_character_)
+
+  papers <- paperlist(test_paper("Nothing."), test_paper("This article is published under CC BY 4.0."),
+                      test_paper("Copyright 2026 Publisher. All rights reserved."))
+  expect_equal(module_run(papers, "license_check")$summary_table$open, c(NA, TRUE, FALSE))
+})

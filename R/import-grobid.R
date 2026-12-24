@@ -677,7 +677,7 @@ grobid_to_bibr <- function(xml_path,
       family = family,
       affiliation = affiliation,
       email = email,
-      corresponding = FALSE,
+      corresponding = xml2::xml_attr(a, "role") %in% "corresp",
       orcid = orcid,
       role = list(character(0))
     )

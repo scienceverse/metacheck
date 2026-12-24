@@ -27,9 +27,10 @@
 #' @returns a data frame with a row per document: `article_doi`, `doi` (the
 #'   document's own DOI), `review_type` ("referee_report", "decision_letter",
 #'   "editor_report", "author_response", "other"), `stage` ("pre-publication" or
-#'   "post-publication"), `round`, `date`, `reviewer` (the names given, NA
-#'   for an anonymous review), `title` and `url`; no rows when Crossref has
-#'   none, NULL when Crossref could not be asked
+#'   "post-publication"), `round`, `date`, `reviewer` (the reviewers or
+#'   editors named, NA for an anonymous review and for an author response),
+#'   `title` and `url`; no rows when Crossref has none, NULL when Crossref
+#'   could not be asked
 #' @export
 #' @examples
 #' \donttest{
@@ -93,7 +94,8 @@ crossref_peer_reviews <- function(doi) {
             "author-comment" = "author_response", "community-comment" = "other",
             "manuscript" = "other", "aggregate" = "other", "recommendation" = "editor_report")
   rows <- lapply(items, function(it) {
-    people <- c(it$author, it$editor)
+    # an author response is by the paper's own authors, who are no reviewers
+    people <- if (identical(it$review$type, "author-comment")) list() else c(it$author, it$editor)
     names <- vapply(people, function(a) {
       n <- trimws(paste(a$given %||% "", a$family %||% a$name %||% ""))
       if (nzchar(n)) n else NA_character_
@@ -129,30 +131,35 @@ crossref_peer_reviews <- function(doi) {
 #'
 #' @param doi the article's DOI
 #' @returns a list: `review` and `review_text` (data frames as a paper's
-#'   tables of those names), or NULL when the article is not in PubMed
-#'   Central, prints no reviews, or Europe PMC could not be asked
+#'   tables of those names); no rows when the article is not in PubMed Central
+#'   or prints no reviews, NULL when Europe PMC could not be asked
 #' @noRd
 .europepmc_peer_reviews <- function(doi) {
+  none <- list(review = data.frame(), review_text = data.frame(), pmcid = NA_character_)
   tryCatch({
     base <- "https://www.ebi.ac.uk/europepmc/webservices/rest/"
     hit <- .mc_request(paste0(base, "search")) |>
       httr2::req_url_query(query = paste0("DOI:", dQuote(doi, FALSE)), format = "json", resultType = "lite") |>
       httr2::req_error(is_error = function(resp) FALSE) |>
-      httr2::req_perform() |>
-      httr2::resp_body_json()
+      httr2::req_perform()
+    if (httr2::resp_status(hit) != 200) return(NULL)
+    hit <- httr2::resp_body_json(hit)
     r <- Filter(function(x) identical(tolower(x$doi %||% ""), tolower(doi)) && !is.null(x$pmcid), hit$resultList$result)
-    if (!length(r)) return(NULL)
+    if (!length(r)) return(none)
     txt <- .mc_request(paste0(base, r[[1]]$pmcid, "/fullTextXML")) |>
       httr2::req_error(is_error = function(resp) FALSE) |>
-      httr2::req_perform() |>
-      httr2::resp_body_string()
+      httr2::req_perform()
+    # 404: Europe PMC has no XML of this article
+    if (httr2::resp_status(txt) == 404) return(none)
+    if (httr2::resp_status(txt) != 200) return(NULL)
+    txt <- httr2::resp_body_string(txt)
     # only an XML that prints reviews is read
-    if (!grepl("<sub-article", txt, fixed = TRUE)) return(NULL)
+    if (!grepl("<sub-article", txt, fixed = TRUE)) return(none)
     xml <- xml2::read_xml(txt, options = "HUGE")
     xml2::xml_ns_strip(xml)
     art <- .xml_first(xml, "//article")
     ex <- .jats_extras(art, list(bib = character(0), fig = character(0), tab = character(0), foot = character(0)))
-    if (!length(ex$review)) return(NULL)
+    if (!length(ex$review)) return(none)
     one <- function(x) if (is.null(x) || !length(x)) NA else x[[1]]
     review <- do.call(rbind, lapply(seq_along(ex$review), function(i) {
       v <- ex$review[[i]]

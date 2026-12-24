@@ -24,6 +24,15 @@
     text_search(return = "section")
 }
 
+# Words about interests, and the words that say there is nothing to disclose:
+# what makes a mention of "disclosure" a statement
+.coi_interest_words <- paste0(
+  "conflict|competing|interest|financial|funding|funded|honorari|consult|shares|stock|",
+  "\\bemploy(?:ees?|ers?|ment|ed (?:by|at))\\b|\\bfees?\\b|\\bgrants?\\b(?! numbers?\\b)|royalt|patent|",
+  "inventor|speaker|\\badvis[eo]r|(?<!review )\\bboard\\b|\\b(?:owns|owner|founder|paid)\\b|payment")
+.coi_nothing_to_disclose <- paste0(
+  "\\bno (?:\\w+ ){0,3}disclosures?\\b|\\b(?:nothing|none) to (?:disclose|declare|report)\\b")
+
 # The statement of each paper with a section whose heading names a conflict of
 # interest ("Conflict of Interest", "Competing interests", "Declaration of
 # conflicting interests", "Duality of interest", "Disclosure"): the heading and
@@ -37,23 +46,42 @@
   sec <- tryCatch(paper_table(paper, "section"), error = function(e) NULL)
   if (is.null(sec) || !nrow(sec) || !all(c("header", "section_id") %in% names(sec))) return(none)
   head_flat <- gsub("[^a-z]", "", tolower(sec$header))
+  # a heading that goes on is one of the paper's subject ("Conflicts of interest
+  # between parents and offspring"), unless it goes on with the authors or with
+  # another statement ("Conflict of interest and funding")
+  subject <- paste0("\\binterests?\\s+(?:",
+                    "(?:of|for)\\b(?!\\s+(?:the\\s+|all\\s+)*authors?\\b)|",
+                    "and\\b(?!\\s+(?:sources?\\s+of\\s+)?(?:fund|financ|disclos|declar|ethic|acknowledg|author|",
+                    "data\\s+avail|consent|informed|conflict|competing|use\\s+of|generative|ai\\b))|",
+                    "(?:between|among|amongst|in|on|as|at|within|from|during|across|under|with)\\b)")
   names_coi <- grepl(paste0("conflicts?of(?:competing)?interests?|competinginterests?|",
                             "declarationsof(?:conflicting)?interests?|declarationof(?:conflicting)?interests?|",
                             "dualit(?:y|ies)ofinterests?|^disclosures?(?:statement)?$"), head_flat, perl = TRUE) &
-    !grepl("financialdisclosure", head_flat, fixed = TRUE)
+    !grepl("financialdisclosure", head_flat, fixed = TRUE) &
+    !grepl(subject, sec$header, ignore.case = TRUE, perl = TRUE)
   sec <- sec[names_coi, , drop = FALSE]
   if (!nrow(sec)) return(none)
   tx <- paper_table(paper, "text")
+  declared <- .coi_declared(paper)
   out <- lapply(seq_len(nrow(sec)), function(i) {
-    rows <- tx$paper_id == sec$paper_id[i] & tx$section_id %in% sec$section_id[i]
+    rows <- which(tx$paper_id == sec$paper_id[i] & tx$section_id %in% sec$section_id[i])
+    said <- c(declared$text[declared$paper_id %in% sec$paper_id[i]], "")[1]
     # the section's first paragraph only: the reading often lets the section run
     # on into a publisher's notice or an appendix's tables (up to 8,592
-    # characters in Ecology and Evolution)
-    if ("paragraph_id" %in% names(tx) && any(rows)) {
-      first_par <- min(tx$paragraph_id[rows], na.rm = TRUE)
-      if (is.finite(first_par)) rows <- rows & tx$paragraph_id %in% first_par
+    # characters in Ecology and Evolution). A later paragraph (one per author)
+    # counts when the statement the article declares holds it.
+    if ("paragraph_id" %in% names(tx) && length(rows)) {
+      first <- tx$paragraph_id[rows] %in% min(tx$paragraph_id[rows], na.rm = TRUE)
+      declares <- vapply(tx$text[rows], \(x) grepl(x, said, fixed = TRUE) %in% TRUE, logical(1))
+      if (any(first)) rows <- rows[first | declares]
     }
     body <- tx$text[rows]
+    # the section can also end too early, at a page break: the declared
+    # statement goes on
+    start <- paste(body, collapse = " ")
+    if (nzchar(start) && startsWith(said, start) && sum(sec$paper_id == sec$paper_id[i]) == 1) {
+      body <- sub("\n\n.*", "", said)
+    }
     head <- trimws(sec$header[i] %||% "")
     # a heading of only "Disclosure(s)" holds other statements too ("Statement
     # of Inclusion", "Benefit Sharing" in Ecology and Evolution): it counts only
@@ -61,8 +89,7 @@
     # disclose ("The authors report no relevant disclosures.", in Neurology and
     # its sister journals; "None.")
     if (grepl("^disclosures?(?:statement)?$", gsub("[^a-z]", "", tolower(head)), perl = TRUE) &&
-        !grepl(paste0("conflict|competing|interest|financial|funding|funded|honorari|consult|employ|shares|stock|",
-                      "\\bno (?:\\w+ ){0,3}disclosures?\\b|\\b(?:nothing|none) to (?:disclose|declare|report)\\b|",
+        !grepl(paste0(.coi_interest_words, "|", .coi_nothing_to_disclose, "|",
                       # not "None of the participants withdrew."
                       "^\\W*(?:none|nil|nothing)\\b(?!\\s+(?:of|in)\\b)|",
                       "^\\W*none of the authors\\b.{0,60}\\b(?:disclos|declar)"),
@@ -87,7 +114,8 @@
 .coi_short_text <- function(x, max_sentences = 5, max_chars = 1000) {
   vapply(x, function(s) {
     if (is.na(s)) return(s)
-    parts <- strsplit(trimws(s), "(?<=[.!?])\\s+(?=\\S)", perl = TRUE)[[1]]
+    # not after an initial ("J. A. Smith"), nor before a small letter ("Inc. and")
+    parts <- strsplit(trimws(s), "(?<=[.!?])(?<!\\b[A-Z]\\.)\\s+(?=[^a-z\\s])", perl = TRUE)[[1]]
     cut <- length(parts) > max_sentences
     out <- paste(utils::head(parts, max_sentences), collapse = " ")
     if (nchar(out) > max_chars) {
@@ -130,21 +158,20 @@ rtransparent_coi <- function(splitted) {
 
   if (length(the_conflicts) > 0) {
     for (j in seq_along(the_conflicts)) {
-      # No capital C
-      is_capital_1 <- agrepl("Conflict", splitted[the_conflicts[j]])
-      is_capital_2 <- agrepl("CONFLICT", splitted[the_conflicts[j]])
-      is_capital_3 <- agrepl("Compet", splitted[the_conflicts[j]])
-      is_capital_4 <- agrepl("COMPET", splitted[the_conflicts[j]])
-      is_capital <- any(c(is_capital_1, is_capital_2, is_capital_3, is_capital_4))
+      # No capital C (grepl(), not agrepl(): that allows one other letter, so
+      # "conflict" passed as "Conflict", and reads a pattern as plain text).
+      # Without spaces, as the reading can split a word ("Confl ict")
+      is_capital <- grepl("Conflict|CONFLICT|Compet|COMPET", gsub("\\s", "", splitted[the_conflicts[j]]))
       # No mention of "no"
-      is_no <- agrepl("no.{0,20}conflict", splitted[the_conflicts[j]], ignore.case = T)
+      is_no <- grepl("no.{0,20}(conflict|compet)", splitted[the_conflicts[j]], ignore.case = T)
       # No mention of authors (needed for 0245)
       is_author <- agrepl("author", splitted[the_conflicts[j]], ignore.case = T)
       # No punctuation after interests
       is_punctuation <-
-        agrepl("interest.{0,1}[.:;,]", splitted[the_conflicts[j]], ignore.case = T)
+        grepl("interest.{0,1}[.:;,]", splitted[the_conflicts[j]], ignore.case = T)
       # No mention of reporting after interests
-      is_report <- grepl("disclosed|reported|mentioned|declared|communicated|revealed|divulged|aired|voiced|expressed", splitted[the_conflicts[j]], ignore.case = T)
+      # ("I have a conflict of interest with ...", "we wish to disclose ...")
+      is_report <- grepl("disclos|declar|\\b(I|we) have\\b|reported|mentioned|communicated|revealed|divulged|aired|voiced|expressed", splitted[the_conflicts[j]], ignore.case = T)
 
       if (!is_capital & !is_no & !is_punctuation & !is_report & !is_author) {
         the_conflicts[j] <- NA
@@ -224,7 +251,18 @@ rtransparent_coi <- function(splitted) {
     # Mention of author
     is_author <- grepl("Author.{0,2} [dD]isclo", coi_text)
 
-    if (!is_capital & !is_compconf & !is_no & !is_punctuation & !is_author) {
+    # Not the disclosure a study is about ("Disclosure of a concealed stigma
+    # improved well-being."): a statement has a title ("Disclosures: ...",
+    # "Disclosure The authors ..."), says that there is nothing to disclose, or
+    # is about an author's interests
+    says <- function(pattern) grepl(pattern, coi_text, ignore.case = TRUE, perl = TRUE)
+    is_statement <- length(c(is_finance, is_declare, is_dual)) > 0 ||
+      says(paste0("^\\W*(?:authors?\\W{0,2}s?\\s+)?disclosures?(?:\\s+statements?)?",
+                  "\\s*(?:[:.]|$|(?-i:\\b(?:The|All|Both|None|No|Dr|Prof)\\b))")) ||
+      says(paste0(.coi_nothing_to_disclose, "|\\b(?:none|nothing|nil)\\W*(?:[.;]|$)")) ||
+      (says("\\b(?:authors?|drs?)\\b") && says(.coi_interest_words))
+
+    if ((!is_capital & !is_compconf & !is_no & !is_punctuation & !is_author) | !is_statement) {
       index <- c()
       coi_text <- ""
     }
@@ -256,7 +294,7 @@ rtransparent_coi <- function(splitted) {
   # statement was dropped (U95).
   coi_text <-
     gsub(
-      "^(.+(None|None disclosed|None reported|None declared|None mentioned|None aired|None communicated|None revealed|Nothing to declare|No|Nil)\\.).*$",
+      "^(.+\\b(None|None disclosed|None reported|None declared|None mentioned|None aired|None communicated|None revealed|Nothing to declare|No|Nil)\\.).*$",
       "\\1",
       coi_text,
       fixed = F, ignore.case = T

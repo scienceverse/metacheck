@@ -301,3 +301,78 @@ test_that("funding_check finds thanks for money in other words, in both searches
   # help, not money
   expect_false(found("We are indebted to the teachers for their support."))
 })
+
+# a paper with a section per heading; texts: a character vector per section
+fund_sections <- function(headers, texts, paragraphs = TRUE, type = "unknown") {
+  p <- test_paper(unlist(texts))
+  p$text$section_id <- rep(seq_along(texts), lengths(texts))
+  p$text$paragraph_id <- if (paragraphs) seq_along(unlist(texts)) else p$text$section_id
+  p$section <- dplyr::tibble(section_id = seq_along(headers), header = headers, parent_section_id = NA_integer_,
+                             section_type = rep(type, length.out = length(headers)), classification_score = 0)
+  p
+}
+
+test_that("funding_check: 'grant' inside another word or as a name is no grant", {
+  llm_use(FALSE)
+  found <- function(s) module_run(test_paper(s), "funding_check")$traffic_light == "green"
+  for (s in c("The authors interviewed 20 immigrants.", "MIGRANT SUPPORT GROUPS IN JAPAN",
+              "We thank Grant Smith for comments on a draft.", "Life Technologies, Grant Island, NY")) {
+    expect_false(found(s), info = s)
+  }
+  for (s in c("Grant Agency of the Czech Republic 123", "W. T. Grant Foundation funded this work.",
+              "Grant No. 123 to A.B.", "This work was supported by Grant Number 5R01.",
+              "European Union Grant Horizon 2020 number 1234", "Grant Norte-01-0145-FEDER-000001 to J.S.")) {
+    expect_true(found(s), info = s)
+  }
+})
+
+test_that("funding_check: support by evidence, and scholars, are no funding", {
+  llm_use(FALSE)
+  found <- function(s, ...) module_run(test_paper(s), "funding_check", ...)$traffic_light == "green"
+  for (s in c("The validity of self-reports is also supported by neuroscientific evidence.",
+              "Support for the idea of strategic task selection is also provided by studies of older adults.",
+              "The authors argue that scholars should test this theory.",
+              "The authors searched PubMed and Google Scholar.")) {
+    expect_false(found(s), info = s)
+  }
+  expect_true(found("The study was supported by the Data Science Lab."))
+  expect_true(found("This study was supported by Pfizer and analysed by data managers of the hospital."))
+  # the looser search asks for "support for" the work, or for money
+  expect_false(found("Three studies provide support for our interpretation.", overinclusive = TRUE))
+  expect_true(found("We thank the university for support for this study.", overinclusive = TRUE))
+  expect_true(found("Support for M.P. was provided by a fellowship to the author.", overinclusive = TRUE))
+})
+
+test_that("funding_check: the Declaration of Helsinki is no disclosure of funding", {
+  llm_use(FALSE)
+  s <- "The study was conducted in line with the Declaration of Helsinki, and participants had access to support."
+  expect_equal(module_run(test_paper(s), "funding_check")$traffic_light, "red")
+  expect_equal(module_run(test_paper("Disclosure of funding: None."), "funding_check")$traffic_light, "green")
+})
+
+test_that("funding_check: a section on the role of the funder is a statement", {
+  llm_use(FALSE)
+  for (h in c("Role of the funding source", "Role of the Funder/Sponsor")) {
+    p <- fund_sections(c("Method", h), list("We ran a study.", "The sponsors were not involved in the study."))
+    expect_equal(module_run(p, "funding_check")$table$text, paste(h, "The sponsors were not involved in the study."))
+  }
+})
+
+test_that("funding_check, overinclusive, favours an appendix as it did an annex", {
+  p <- fund_sections(c("Intro", "Appendix"), list("This study was funded by the NSF grant 123.",
+                                                  "This research was supported by NIH grant 456."),
+                     type = c("intro", "appendix"))
+  expect_equal(metacheck:::.funding_overinclusive(p)$text, "This research was supported by NIH grant 456.")
+})
+
+test_that("funding_check counts a funder with several awards once", {
+  llm_use(FALSE)
+  p <- test_paper("We ran a study.")
+  p$funding <- data.frame(paper_id = p$paper_id, funder = c("National Institutes of Health", "National Institutes of Health", "Wellcome"),
+                          funder_doi = NA_character_)
+  p$funding$award_ids <- list("R01 1", "R01 2", "W3")
+  mo <- module_run(p, "funding_check")
+  expect_equal(mo$summary_table$funder_n, 2)
+  expect_equal(mo$summary_table$award_n, 3)
+  expect_match(paste(mo$report, collapse = " "), "2 funders named in the article's metadata", fixed = TRUE)
+})

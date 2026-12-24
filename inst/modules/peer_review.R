@@ -7,7 +7,7 @@
 #' The Peer Review module looks for the documents of an article's peer review (reviewer reports, decision letters and editors' reports, author responses) in four places:
 #'
 #' 1. the publisher's XML, when the paper was read from it and the publisher prints the reviews with the article (eLife, F1000, part of PLOS): these come with their text;
-#' 2. Crossref, where publishers register a review as a record of its own, linked to the article (Wiley, Copernicus, the Royal Society of Chemistry, eLife, F1000, PeerJ, the Royal Society and others): what each document is, its round, date and reviewer when named, and an address; not its text (see [crossref_peer_reviews()]);
+#' 2. Crossref, where publishers register a review as a record of its own, linked to the article (Wiley, Copernicus, the Royal Society of Chemistry, eLife, F1000, PeerJ, the Royal Society and others): what each document is, its round and date, the reviewer or editor when named, and an address; not its text (see [crossref_peer_reviews()]);
 #' 3. Europe PMC's XML of the article, for an article in PubMed Central whose publisher printed the reviews, also when the paper was read from a PDF: with their text;
 #' 4. the paper's own text: a sentence that says where the peer review history, reports or file can be found, with a link.
 #'
@@ -17,7 +17,7 @@
 #'
 #' A single paper's report says whether the peer review is public, lists the addresses where it can be read with the documents at each, and shows each review whose text is available in a box that folds out. For reviews on Web of Science (earlier on Publons: Wiley, the Royal Society, the Royal Society of Chemistry, SAGE, IOP and others) the address is given and the text is not shown.
 #'
-#' The module does not judge the paper: the traffic light is "info" when a review or a comment was found, "fail" when none was and Crossref or PubPeer did not answer, and "na" otherwise.
+#' The module does not judge the paper: the traffic light is "info" when a review or a comment was found, "fail" when none was and one of these services did not answer, and "na" otherwise.
 #'
 #' @keywords general
 #'
@@ -48,7 +48,8 @@ peer_review <- function(paper, lookup = TRUE, llm = llm_use()) {
   # table: one row per document ----
   table <- dplyr::bind_rows(lapply(found, `[[`, "docs"))
   texts <- dplyr::bind_rows(lapply(found, `[[`, "texts"))
-  not_asked <- unlist(lapply(found, `[[`, "not_asked"))
+  not_asked <- unique(unlist(lapply(found, `[[`, "not_asked")))
+  if (length(not_asked) > 2) not_asked <- c(paste(not_asked[1:2], collapse = ", "), not_asked[-(1:2)])
 
   # summary_table ----
   summary_table <- dplyr::bind_rows(lapply(seq_along(found), \(i) {
@@ -87,7 +88,7 @@ peer_review <- function(paper, lookup = TRUE, llm = llm_use()) {
     paste0(sprintf("%d of %d papers have public peer review.", n_open, n),
            if (length(not_asked)) sprintf(
              " We could not ask %s for every paper, so reviews or comments may be missing.",
-             paste(unique(not_asked), collapse = " and ")))
+             paste(not_asked, collapse = " and ")))
   }
   pp_n <- sum(summary_table$pubpeer_comments, na.rm = TRUE)
   if (pp_n > 0) {
@@ -113,10 +114,11 @@ peer_review <- function(paper, lookup = TRUE, llm = llm_use()) {
           Documents = .peer_review_count(d$review_type),
           Round = span(d$round),
           Date = span(d$date),
-          Reviewer = paste(unique(d$reviewer[!is.na(d$reviewer)]), collapse = "; "),
+          "Reviewer or editor" = paste(unique(d$reviewer[!is.na(d$reviewer)]), collapse = "; "),
           Where = if (grepl("^https?://", w)) {
             sprintf("<a href='%s' target='_blank'>%s</a>", w, sub("^https?://", "", w))
-          } else w)
+          } else w,
+          check.names = FALSE)
       }))
       report <- c(report, scroll_table(shown, maxrows = 12))
       if (any(grepl("publons\\.com|webofscience\\.com", table$where))) {

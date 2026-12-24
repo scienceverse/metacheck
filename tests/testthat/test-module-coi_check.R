@@ -210,3 +210,115 @@ test_that("coi_check takes eLife's statement as Europe PMC writes it (E-6)", {
   expect_equal(mo$traffic_light, "green")
   expect_equal(mo$table$text, "Competing interests No competing interests declared.")
 })
+
+# a paper with a section per heading; texts: a character vector per section
+coi_sections <- function(headers, texts, paragraphs = TRUE, type = "unknown") {
+  p <- test_paper(unlist(texts))
+  p$text$section_id <- rep(seq_along(texts), lengths(texts))
+  p$text$paragraph_id <- if (paragraphs) seq_along(unlist(texts)) else p$text$section_id
+  p$section <- dplyr::tibble(section_id = seq_along(headers), header = headers, parent_section_id = NA_integer_,
+                             section_type = rep(type, length.out = length(headers)), classification_score = 0)
+  p
+}
+
+test_that("coi_check: the disclosure a study measures is no statement", {
+  llm_use(FALSE)
+  for (s in c("Participants rated their self-disclosure, trust and liking.",
+              "Disclosure of a concealed stigma improved well-being.",
+              "Disclosure concerns and perceptions of employers add to this issue.",
+              "Disclosure of HIV status to employees was rare.",
+              "Voluntary disclosure, employee ownership and stock prices were related.",
+              "Disclosure 809 86.7 Educational level None Ref Primary 1.42 0.81")) {
+    expect_equal(module_run(test_paper(s), "coi_check")$traffic_light, "red", info = s)
+  }
+  for (s in list("The authors report no relevant disclosures.", c("Disclosure", "None."),
+                 "Disclosures: A.B. reported personal fees from Pfizer during the conduct of the study.",
+                 "Author disclosures: R.G. serves on the advisory board of Pfizer.",
+                 "Disclosure The authors are members of the editorial board of this journal.",
+                 "The first author's disclosure: he owns the company that sells the device.",
+                 "Mr. Lee reports no disclosures.")) {
+    expect_equal(module_run(test_paper(s), "coi_check")$traffic_light, "green", info = s[1])
+  }
+})
+
+test_that("coi_check: a conflict of interest that a study is about is no statement", {
+  # agrepl() allows one other letter, so "conflict" passed as "Conflict"
+  llm_use(FALSE)
+  mo <- module_run(test_paper("We modelled a conflict of interest between parents and offspring."), "coi_check")
+  expect_equal(mo$traffic_light, "red")
+  for (s in c("We have no competing interests to declare.", "I have a conflict of interest with Pfizer.",
+              # split by the reading of a PDF
+              "Confl ict of interest The writers work for Pfizer.")) {
+    expect_equal(module_run(test_paper(s), "coi_check")$traffic_light, "green", info = s)
+  }
+
+  # nor is a section about it: the heading goes on after the words
+  p <- coi_sections(c("Method", "Conflicts of interest between parents and offspring", "End"),
+                    list("We ran a study.", "Offspring demand more food than parents provide.",
+                         "The authors declare no conflict of interest."))
+  expect_equal(module_run(p, "coi_check")$table$text, "The authors declare no conflict of interest.")
+  for (h in c("Conflicts of Interest/Competing interests", "Conflict of interest statement",
+              "Conflicts of interest and sources of funding", "Declaration of competing interest",
+              "Conflict of interest of the authors", "Competing interests and consent for publication",
+              "Conflict of Interest, Funding")) {
+    p <- coi_sections(c("Method", h), list("We ran a study.", "None."))
+    expect_equal(module_run(p, "coi_check")$table$text, paste(h, "None."), info = h)
+  }
+})
+
+test_that("coi_check: a statement with a paragraph per author is whole", {
+  llm_use(FALSE)
+  one <- "Ann Smith received consulting fees from Pfizer."
+  two <- "Bob Jones declares no competing interests."
+  p <- coi_sections(c("Method", "Competing interests"),
+                    list("We ran a study.", c(one, two, "Publisher's note: maps.")))
+  # without the declared statement the later paragraphs can be anything
+  expect_equal(module_run(p, "coi_check")$table$text, paste("Competing interests", one))
+  p$info$coi_statement <- paste(one, two)
+  expect_equal(module_run(p, "coi_check")$table$text, paste("Competing interests", one, two))
+  p$info$coi_statement <- paste0(one, " ", two, "\n\nPublisher's note: maps.")
+  p$text <- p$text[1:2, ]
+  expect_equal(module_run(p, "coi_check")$table$text, paste("Competing interests", one, two))
+})
+
+test_that("coi_check: initials are no sentence ends, and the report shows the statement whole", {
+  s <- "J. A. Smith is a consultant for Pfizer Inc. and M. B. Jones owns stock in Bayer. The others declare none."
+  expect_equal(unname(metacheck:::.coi_short_text(s, max_sentences = 2)), s)
+  expect_match(metacheck:::.coi_short_text(s, max_sentences = 1), "stock in Bayer\\.\\W*$")
+
+  # the table of the report cut each cell at 300 characters
+  llm_use(FALSE)
+  s <- paste("Conflict of interest: Ann Smith received consulting fees from a company that makes the drug studied",
+             "here, and she holds shares in that company, which were given to her in 2019 and which she has not sold.",
+             "Bob Jones received travel support from the same company for two meetings in Berlin and in Paris, where",
+             "he presented the first results. The other authors declare no conflict of interest in this matter.")
+  mo <- module_run(test_paper(s), "coi_check")
+  expect_match(paste(mo$report, collapse = " "), "in this matter", fixed = TRUE)
+})
+
+test_that("coi_check: a name that ends in 'no' does not end the statement", {
+  llm_use(FALSE)
+  s <- c("Conflict of interest: A. Rossi is employed by the University of Milano.",
+         "B. Bianchi received fees from Pfizer.", "The other authors declare no conflict of interest.")
+  mo <- module_run(test_paper(s), "coi_check")
+  expect_match(mo$table$text, "B. Bianchi received fees from Pfizer.", fixed = TRUE)
+})
+
+test_that("coi_check: the looser search finds what the normal search finds", {
+  llm_use(FALSE)
+  for (s in c("The authors declare that there is no duality of interest associated with this manuscript.",
+              "Disclosures: None.")) {
+    mo <- module_run(test_paper(s), "coi_check", overinclusive = TRUE)
+    expect_equal(mo$traffic_light, "green", info = s)
+    expect_equal(mo$table$text, s)
+  }
+})
+
+test_that("coi_check: a list says how many papers have a statement", {
+  llm_use(FALSE)
+  papers <- paperlist(test_paper("The researchers state no conflict of interest."),
+                      test_paper("There is a conflict between X and Y."))
+  mo <- module_run(papers, "coi_check")
+  expect_equal(mo$summary_text, "A conflict of interest statement was detected in 1 of 2 papers.")
+  expect_match(mo$report[1], "in 1 of 2 papers", fixed = TRUE)
+})

@@ -9,7 +9,9 @@
 #' the check knows, it takes the one in the Crossref or OpenAlex record that
 #' bibr matched to the paper, and after that searches the text for a Creative
 #' Commons license ("CC BY 4.0", a creativecommons.org link, "Creative Commons
-#' Attribution License") or "all rights reserved". An open license (CC BY,
+#' Attribution License") or "all rights reserved", in a sentence about the
+#' article itself ("This is an open access article under ..."), not about its
+#' data, a figure or a cited report. An open license (CC BY,
 #' CC BY-SA, CC0, PDDL, ODC-BY, or the Public Domain Mark) is green; a license
 #' that restricts commercial reuse or derivatives, "all rights reserved", or
 #' any other SPDX identifier is yellow. When no license the check knows was

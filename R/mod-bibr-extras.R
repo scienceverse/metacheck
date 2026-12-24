@@ -145,7 +145,7 @@
   people <- ifelse(is.na(tbl$person), TRUE, tbl$person)
   no_orcid <- tbl$name[people & is.na(tbl$orcid)]
   bad <- tbl$name[tbl$orcid_valid %in% FALSE]
-  no_aff <- tbl$name[tbl$affiliations %in% 0L]
+  no_aff <- tbl$name[people & tbl$affiliations %in% 0L]
   if (length(bad)) {
     out <- c(out, sprintf("The ORCID%s of %s %s an invalid check digit.", plural(length(bad)),
                           paste(bad, collapse = ", "), plural(length(bad), "has", "have")))
@@ -156,7 +156,7 @@
   }
   if (length(no_aff)) {
     out <- c(out, sprintf("No affiliation was found in the paper for %d of %d authors: %s.",
-                          length(no_aff), n, paste(no_aff, collapse = ", ")))
+                          length(no_aff), sum(people), paste(no_aff, collapse = ", ")))
   }
   if (!any(tbl$corresponding %in% TRUE)) {
     out <- c(out, "No corresponding author was found in the paper.")
@@ -237,6 +237,34 @@
 
 .license_open_prefixes <- c("CC-BY", "CC-BY-SA", "CC0", "PDDL", "ODC-BY")
 
+# whether each sentence is about the license of the article itself, not of its
+# data, a figure, a map, a questionnaire or its accepted manuscript
+.license_of_article <- function(s) {
+  has <- function(...) grepl(paste0("(?s)", ...), s, ignore.case = TRUE, perl = TRUE)
+  other <- paste0(
+    "\\b(?:data(?! mining)|datasets?|codes?|scripts?|software|fig(?:ures?|s)?|images?|photo\\w*|map(?:s|ping)?|",
+    "openstreetmap|stimuli|materials|questionnaires?|scales?|items|supplement\\w*|accepted manuscript|",
+    "reprinted|reproduced|republished|redrawn|adapted|modified|igo)\\b")
+  article <- paste0(
+    "(?<!\\bin |\\bfor |\\bwith |\\bciting )\\bthis (?:is an? )?(?:open[- ]access )?",
+    "(?:article|paper|work|publication|preprint|manuscript)\\b|",
+    "\\b(?:the (?:article|paper)|this (?:document|contribution|review|report|chapter|letter|study)) is ",
+    "(?:published|licen[cs]ed|distributed)\\b|\\barticle content\\b|",
+    "\\b(?:este|cet|dieser|dieses|questo) (?:\\S+ ){0,3}(?:art[\u00edi]culo|artigo|article|artikel|articolo|werk)\\b|",
+    "\\bopen[- ]access article|\\bre-?use (?:permitted|allowed)|",
+    "\\bpermits (?:unrestricted )?use, (?:sharing, adaptation, )?distribution|",
+    "\\bit is made available under\\b")
+  # how a publisher's line about the license starts
+  start <- paste0(
+    "^\\W{0,3}(?:copyright\\b|\u00a9|the author\\(s\\) [0-9]{4}\\b|open access\\b|licen[cs]e:|",
+    "(?:published|distributed|licen[cs]ed|available) under\\b|",
+    "published (?:on|by) .{1,80}?\\b(?:under|open access)\\b|",
+    "(?:see|to view a copy of this licen[cs]e,? visit) https?://creativecommons|",
+    "weitere details zur lizenz\\b)")
+  # nothing else may be named before the article
+  has("^(?:(?!", other, ").)*?(?:", article, ")") | (has(start) & !has(other))
+}
+
 .license_spdx <- function(kind, version = NULL) {
   kind <- gsub(" ", "-", toupper(kind), fixed = TRUE)
   base <- if (kind %in% c("0", "ZERO")) "CC0" else paste0("CC-", kind)
@@ -245,7 +273,9 @@
 
 .license_from_text <- function(text) {
   if (is.na(text) || !nzchar(text)) return(NA_character_)
-  s <- as.character(text)
+  # any dash, with or without spaces, joins the parts of a license's name:
+  # Wiley prints U+2010, Science Advances "BY--NC", a line break "BY- NC"
+  s <- gsub("\\s*[-\u2010-\u2015\u2212]+\\s*", "-", as.character(text), perl = TRUE)
 
   m <- regexec(
     "creativecommons\\.org/(?:licenses/(by(?:-(?:nc|sa|nd)){0,2})|publicdomain/(zero|mark))/(?:([0-9](?:\\.[0-9])?))?",
@@ -260,7 +290,8 @@
   }
 
   m <- regexec(
-    "\\bCC[- ]?(BY(?:[- ](?:NC|SA|ND)){0,2}|0)\\b(?:[- ]([0-9]\\.[0-9]))?",
+    # not a number ("CC 0.85", "2 cc 0.9% saline")
+    "\\bCC[- ]?(BY(?:[- ](?:NC|SA|ND)){0,2}|0(?![.,][0-9]))\\b(?:[- ]([0-9]\\.[0-9]))?",
     s, ignore.case = TRUE, perl = TRUE
   )
   h <- regmatches(s, m)[[1L]]
@@ -269,7 +300,7 @@
   }
 
   m <- regexec(
-    "Creative Commons (Attribution(?:[- ](?:Non-?Commercial|Share-?Alike|No-?Deriv(?:atives|s)?)){0,2})(?: License)?(?:,? (?:version )?([0-9]\\.[0-9]))?",
+    "Creative Commons (Attribution(?:(?:[- ]|, )(?:Non[- ]?Commercial|Share[- ]?Alike|No[- ]?Deriv(?:atives|s)?)){0,2})(?: License)?(?:,? (?:version )?([0-9]\\.[0-9]))?",
     s, ignore.case = TRUE, perl = TRUE
   )
   h <- regmatches(s, m)[[1L]]
@@ -335,9 +366,9 @@
         im_url <- if ("license_url" %in% names(im)) im$license_url[[i]] else NA_character_
         if (!is.na(im_spdx) && is.character(im_spdx) && nzchar(trimws(im_spdx))) {
           spdx <- trimws(im_spdx)
-          if (is.na(url) && !is.na(im_url) && is.character(im_url) && nzchar(trimws(im_url))) {
-            url <- trimws(im_url)
-          }
+          # the address of this record, not one of the paper's that names no
+          # license the check knows
+          url <- if (!is.na(im_url) && is.character(im_url) && nzchar(trimws(im_url))) trimws(im_url) else NA_character_
           statement <- if (!is.na(url)) url else spdx
           break
         }
@@ -345,7 +376,7 @@
           got <- .license_from_text(trimws(im_url))
           if (!is.na(got)) {
             spdx <- got
-            if (is.na(url)) url <- trimws(im_url)
+            url <- trimws(im_url)
             statement <- url
             break
           }
@@ -357,17 +388,19 @@
     found_by <- NA_character_
     statement <- NA_character_
     sents <- tryCatch(text_search(p)$text, error = \(e) character(0))
-    sents <- as.character(sents[!is.na(sents)])
-    mention <- grepl("creative ?commons|\\bCC[- ]?(?:BY|0)\\b|all rights reserved",
+    sents <- gsub("\u00a0", " ", as.character(sents[!is.na(sents)]), fixed = TRUE)
+    mention <- grepl("creative ?commons|\\bCC[- \u2010-\u2015]?(?:BY|0)\\b|all rights reserved",
                      sents, ignore.case = TRUE, perl = TRUE)
-    for (s in sents[mention]) {
-      got <- .license_from_text(s)
-      if (!is.na(got)) {
-        spdx <- got
-        found_by <- "text"
-        statement <- s
-        break
-      }
+    own <- sents[mention]
+    own <- own[.license_of_article(own)]
+    got <- vapply(own, .license_from_text, character(1), USE.NAMES = FALSE)
+    # a Creative Commons license before "all rights reserved"
+    first <- c(which(!got %in% c(NA, "all-rights-reserved")), which(got %in% "all-rights-reserved"))[1]
+    if (!is.na(first)) {
+      spdx <- got[first]
+      found_by <- "text"
+      statement <- own[first]
+      url <- NA_character_
     }
   }
   if (identical(spdx, "all-rights-reserved")) spdx <- NA_character_
@@ -405,12 +438,12 @@
     tl <- if (nrow(table)) "info" else "na"
     n_open <- sum(summary_table$open %in% TRUE)
     summary_text <- sprintf(
-      "%d of %d papers have an open license; for %d we found no license that this check knows.",
+      "%d of %d papers have an open license; for %d we found no license of the paper that this check knows.",
       n_open, length(papers), length(papers) - nrow(table)
     )
   } else if (!nrow(table)) {
     tl <- "na"
-    summary_text <- "We found no license that this check knows."
+    summary_text <- "We found no license of the paper that this check knows."
   } else {
     name <- if (!is.na(table$license[[1L]])) table$license[[1L]] else "All rights reserved"
     kind <- table$license_kind[[1L]]
@@ -439,7 +472,6 @@
   list(
     table = table,
     summary_table = summary_table,
-    na_replace = list(open = FALSE),
     traffic_light = tl,
     summary_text = summary_text,
     report = report

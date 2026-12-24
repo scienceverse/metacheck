@@ -367,7 +367,7 @@
   src_head <- .ds_has(.ds_head_source, header)
   src_abs <- src_head | is_abstract
 
-  own_rows <- logical(length(txt))
+  own_rows <- future_rows <- logical(length(txt))
   f <- list()
   for (k in names(.ds_kinds)) {
     hit <- .ds_has(.ds_kinds[[k]], txt) & !no_recruit
@@ -379,7 +379,10 @@
     f[[paste0(k, "_meth")]] <- cnt(own & meth_head)
     f[[paste0(k, "_first")]] <- cnt(own & first)
     f[[paste0(k, "_fut")]] <- cnt(fut)
-    if (k %in% .ds_people_kinds) own_rows <- own_rows | own
+    if (k %in% .ds_people_kinds) {
+      own_rows <- own_rows | own
+      future_rows <- future_rows | fut
+    }
   }
   open_hit <- .ds_has(paste(.ds_open_resources, collapse = "|"), txt, ignore.case = FALSE)
   public_hit <- .ds_has(.ds_public, txt)
@@ -399,6 +402,7 @@
   f$records <- cnt(records_hit)
   f$no_recruit <- cnt(no_recruit)
   f$no_data <- cnt(no_data_hit)
+  f$no_new_data <- cnt(no_data_hit & .ds_has(r"---(\bno\s+(new|primary|original)\s+(data|datasets?)\s)---", txt))
   f$earlier <- cnt(earlier_hit)
   f$existing <- cnt(existing_hit)
   f$existing_src <- cnt(existing_hit & src_head)
@@ -460,7 +464,9 @@
   out[ex_weak & !typed & out == "none" & (d$sample_own > 0 | results)] <- "existing"
   # figures about groups or things, or the paper's statement that it has no
   # data, overrule all but the authors' own contact with people
-  agg <- (d$aggregate >= 2 & d$individual == 0) | d$no_data > 0
+  # ("no new data were generated" does not say so in a study of records)
+  no_data <- d$no_data > d$no_new_data | (d$no_new_data > 0 & d$records == 0 & d$individual == 0)
+  agg <- (d$aggregate >= 2 & d$individual == 0) | no_data
   out[agg & !contact] <- "none"
   out[d$aggregate >= 2 & d$individual > 0 & !contact & !typed & out == "none"] <- "existing"
   # the other modules: a preregistration about participants, an a-priori
@@ -472,7 +478,8 @@
   out[out == "uncertain" & own_mod >= 1 & people >= 1] <- "own"
   out[out == "uncertain" & own_mod == 0 & (d$sim_cols > 0 | d$sim_files > 0)] <- "none"
   # protocols: collection in the future tense and no results
-  out[(future_n >= 1 | d$protocol_ta > 0 & d$future >= 2) & !results & out != "own"] <- "own"
+  by_future <- (future_n >= 1 | d$protocol_ta > 0 & d$future >= 2) & !results & out != "own"
+  out[by_future] <- "own"
   # open resources and obtained records
   open <- d$open_title > 0 | d$open_src > 0 | d$open_any >= 3
   out[out == "own" & open & !own_contact & d$records == 0] <- "open_resource"
@@ -525,7 +532,8 @@
   # the sentences behind each decision ----
   cls <- stats::setNames(out, ids)[pid]
   sign <- rep(NA_character_, length(txt))
-  sign[cls %in% "own" & (own_rows | future)] <- "own"
+  # "further analyses will be conducted" only where the future tense decided
+  sign[cls %in% "own" & (own_rows | future_rows | (future & pid %in% ids[by_future]))] <- "own"
   sign[cls %in% c("existing_records", "existing_unclear") & (existing_hit | earlier_hit | no_recruit | (named & !others & src_head))] <- "existing"
   sign[cls %in% "existing_records" & records_hit] <- "records"
   sign[cls %in% "open_resource" & (open_hit | (public_hit & src_abs))] <- "open"

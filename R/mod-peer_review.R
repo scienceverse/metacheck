@@ -119,7 +119,9 @@
     # 4. the reviews Europe PMC's XML prints, when no text is at hand
     if (!nrow(texts)) {
       ep <- .europepmc_peer_reviews(article_doi)
-      if (!is.null(ep) && nrow(ep$review)) {
+      if (is.null(ep)) {
+        not_asked <- c(not_asked, "Europe PMC")
+      } else if (nrow(ep$review)) {
         for (k in seq_len(nrow(ep$review))) {
           e <- ep$review[k, ]
           at <- if (!is.na(e$doi)) match(tolower(e$doi), docs$doi) else NA_integer_
@@ -192,10 +194,17 @@
   type <- if (is.data.frame(se) && "section_id" %in% names(tx)) {
     se$section_type[match(tx$section_id, se$section_id)]
   } else rep(NA_character_, nrow(tx))
-  record <- paste0(
-    "peer[- ]review(ed|ers?)?[^.]{0,40}\\b(histor(y|ies)|reports?|files?|records?|comments|information)\\b|",
-    "\\b(referee|reviewer|review)s?'? reports?\\b")
-  hit <- which(grepl(record, tx$text, ignore.case = TRUE, perl = TRUE) & !type %in% "references")
+  has <- function(pattern) grepl(pattern, tx$text, ignore.case = TRUE, perl = TRUE)
+  # "peer review history", "peer review file": the record of this article.
+  # Reports, comments and information count only when the sentence says where
+  # they can be read: other papers write about peer review reports too
+  record <- has("\\bpeer[- ]review (history|file|record)\\b")
+  reports <- has(paste0(
+    "\\bpeer[- ]review(ers?)?\\b[^.]{0,40}\\b(histor(y|ies)|reports?|files?|records?|comments|information)\\b|",
+    "\\b(referee|reviewer)s?'? reports?\\b"))
+  readable <- has(paste0("\\bavailable\\b|\\bcan be (accessed|found|read|seen|viewed)\\b|",
+                         "\\bare (published |posted )?at\\b|reports?\\s*(:\\s*\\(?)?https?://"))
+  hit <- which((record | (reports & readable)) & !type %in% "references")
   if (!length(hit)) return(character(0))
   u <- p$url
   linked <- if (is.data.frame(u) && nrow(u) && all(c("href", "text_id") %in% names(u))) {
