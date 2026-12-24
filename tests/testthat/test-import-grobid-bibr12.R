@@ -167,7 +167,7 @@ test_that("the same PDF through bibr and Grobid has the same source.sha256", {
                read(bibr_path)$info$title)
 })
 
-test_that("a URL's link text is replaced only in its own row, and body text is squished (U27, U28)", {
+test_that("a URL is printed only in its own row, and body text is squished (U27, U28)", {
   # the link text "osf" was replaced in every row, also inside other links
   # ("https://https://osf.io/q2.io/48ncu"), a link without a target made every
   # row printing its text NA, and 12.0 body rows kept runs of spaces
@@ -185,10 +185,54 @@ test_that("a URL's link text is replaced only in its own row, and body text is s
     txt <- suppressWarnings(.grobid_to_bibr(f, schema_version = sv))$text$text
     expect_false(any(is.na(txt)))
     expect_false(any(grepl("https://https://", txt, fixed = TRUE)))
-    expect_true("Data are on https://osf.io/q2" %in% txt)
+    expect_true("Data are on osf (https://osf.io/q2)" %in% txt)
   }
   txt12 <- suppressWarnings(.grobid_to_bibr(f, schema_version = "12.0"))$text$text
   expect_true("The osf project has spaces and a link here" %in% txt12)
+})
+
+test_that("the text of a link is not lost", {
+  # Grobid can take whole sentences for a link; they were replaced by its
+  # address, with the statistics in them
+  link <- function(target, text) {
+    sprintf("<ref type=\"url\" target=\"%s\">%s</ref>", target, text)
+  }
+  f <- withr::local_tempfile(fileext = ".tei.xml")
+  writeLines(paste0(
+    "<TEI xmlns=\"http://www.tei-c.org/ns/1.0\"><teiHeader/><text><body><div><head>Results</head>",
+    "<p>There was ", link("https://doi.org/10.1162/a.34", "no effect, t(45) = 0.11, p = .742, in the test"), ".</p>",
+    "<p>See ", link("https://osf.io/abc12", "https://osf.io/ abc12"), " for the data.</p>",
+    "<p>See ", link("https://osf.io/abc12", "osf.io/abc12)."), "</p>",
+    "<p>See ", link("https://osf.io/abc12", "Fig"), " 3 and ", link("https://osf.io/abc12", "the supplement"), ".</p>",
+    "</div></body></text></TEI>"), f)
+  paper <- .grobid_to_bibr(f)
+  expect_equal(paper$text$text, c(
+    "There was no effect, t(45) = 0.11, p = .742, in the test (https://doi.org/10.1162/a.34).",
+    "See https://osf.io/abc12 for the data.",
+    "See https://osf.io/abc12).",
+    "See Fig (https://osf.io/abc12) 3 and the supplement."))
+  expect_equal(paper$url$link_text, c(
+    "no effect, t(45) = 0.11, p = .742, in the test", NA, NA, "Fig", "the supplement"))
+  expect_equal(extract_p_values(paper)$p_value, 0.742)
+})
+
+test_that("the text of a link that is its address is recognised", {
+  url <- "https://doi.org/10.1234/abc.5"
+  expect_true(all(.link_text_is_url(
+    c(url, "doi:10.1234/abc.5", "10.1234/abc. 5", "http://dx.doi.org/10.1234/ABC.5.", "https://doi.org/10.1234/"), url)))
+  expect_false(any(.link_text_is_url(c("Figure", "abc", "", NA, "see 10.1234/abc.5 for more", "10.1234/abc.55"), url)))
+  expect_false(.link_text_is_url("here", NA))
+  expect_true(.link_text_is_url("https://www.lets- wave.org/", "https://www.letswave.org"))
+  expect_true(.link_text_is_url("a.b@tue.nl", "mailto:a.b@tue.nl"))
+  # a link that ends inside a number
+  expect_equal(.print_link_urls("p = .03 here", "p = .0", "https://osf.io/abc12", FALSE),
+               "p = .03 (https://osf.io/abc12) here")
+  expect_equal(.print_link_urls("See the supplement. Next", "the supplement.", "https://osf.io/abc12", FALSE),
+               "See the supplement (https://osf.io/abc12). Next")
+  # what Grobid takes for an address, but is none
+  expect_equal(.print_link_urls("OFC: F(2, 74) = 6.04", "F(2, 74", "https://F(2,74", TRUE), "OFC: F(2, 74) = 6.04")
+  expect_true(.url_is_printed("https://osf.io/abc12", "at osf.io/abc12."))
+  expect_false(.url_is_printed("https://osf.io/abc12", "at osf.io/abc123."))
 })
 
 test_that(".bibr12_utc writes four-digit years and works on a vector (U26)", {

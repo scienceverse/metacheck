@@ -271,15 +271,13 @@
   # URLs, cleaned up as .grobid_to_bibr() does ----
   href <- gsub("\\s", "", urls$target) |> gsub("\\.$", "", x = _)
   link_text <- urls$contents
-  same <- gsub("^https?://", "", href) ==
-    gsub("^https?://", "", gsub("\\s", "", link_text))
+  same <- .link_text_is_url(link_text, href)
   # only in the URL's own row, once: replaced in every row, a short link text
   # ("osf") was also replaced inside other links, and a link without a target
   # made every row printing its text NA (U28)
-  for (i in seq_along(same)) {
-    tid <- urls$text_id[[i]]
-    if (is.na(href[[i]]) || is.na(link_text[[i]]) || !nzchar(link_text[[i]])) next
-    text[tid] <- sub(link_text[[i]], href[[i]], text[tid], fixed = TRUE)
+  for (tid in unique(urls$text_id)) {
+    i <- which(urls$text_id == tid)
+    text[tid] <- .print_link_urls(text[tid], link_text[i], href[i], same[i])
   }
   link_text[same] <- NA_character_
 
@@ -479,4 +477,98 @@
                  lt$mday, lt$hour, lt$min, as.integer(floor(lt$sec)))
   out[is.na(time) | year < 0 | year > 9999] <- NA_character_
   out
+}
+
+#' Is the text of a link its web address?
+#'
+#' Spaces, hyphens, the protocol, "www." and "doi:" do not count, nor does
+#' punctuation at the end; the first part of the address, as printed before a
+#' line break, is the address too.
+#'
+#' @param link_text the text of each link
+#' @param href the web address of each link
+#' @returns a logical vector, FALSE where either is missing
+#' @noRd
+.link_text_is_url <- function(link_text, href) {
+  key <- function(x) {
+    # without hyphens, as an address can be broken by one at the end of a line
+    x <- tolower(gsub("[\\s-]", "", x, perl = TRUE))
+    x <- sub("^((https?|ftp)://|mailto:)", "", x)
+    x <- sub("^(doi:|(dx\\.)?doi\\.org/(doi:)?|www\\.)", "", x)
+    sub("[].,;:)/]+$", "", x)
+  }
+  shown <- key(link_text)
+  url <- key(href)
+  same <- shown == url | (grepl("[./]", shown) & startsWith(url, shown))
+  same & nzchar(shown) & !is.na(same)
+}
+
+#' Print the web addresses of the links of a sentence in it
+#'
+#' A link text that is its address becomes the full address. Any other link
+#' text stays, as Grobid can take whole sentences for a link; its address
+#' follows in brackets, unless the sentence prints it already. The text of a
+#' link to something that is no web address stays as it is.
+#'
+#' @param text one sentence
+#' @param link_text,href,same per link of the sentence, in order: its text,
+#'   its address and whether the text is the address
+#' @returns the sentence
+#' @noRd
+.print_link_urls <- function(text, link_text, href, same) {
+  done <- ""
+  todo <- text
+  after <- list() # an address to add, and the position it follows
+  # Grobid can take a statistic for an address ("https://F(2386.74"), or cut
+  # one off ("https://osf"): a host without a domain name is no address
+  no_host <- grepl("^(https?|ftp)://", href, ignore.case = TRUE) &
+    !grepl("^[a-z]+://[^/?#]*[[:alnum:]]\\.[[:alpha:]][[:alnum:]-]*\\.?(:[0-9]+)?([/?#]|$)",
+           href, ignore.case = TRUE)
+  use <- !is.na(href) & nzchar(href) & !no_host &
+    !is.na(link_text) & nzchar(link_text)
+  for (i in which(use)) {
+    shown <- link_text[[i]]
+    at <- regexpr(shown, todo, fixed = TRUE)
+    if (is.na(at) || at < 1) next
+    done <- paste0(done, substr(todo, 1L, at - 1L))
+    todo <- substr(todo, at + nchar(shown), nchar(todo))
+    if (same[[i]]) {
+      # punctuation after the address is the sentence's
+      close <- sub("^.*?([].,;:)]*)$", "\\1", shown, perl = TRUE)
+      if (endsWith(href[[i]], close)) close <- ""
+      shown <- paste0(href[[i]], close)
+    } else {
+      # a link can end inside a word or a number
+      rest <- regexpr("^([[:alnum:]]|[.,](?=[0-9]))+", todo, perl = TRUE)
+      inside <- max(0L, attr(rest, "match.length"))
+      stop <- if (inside) 0L else nchar(sub("^.*?([.,;:]*)$", "\\1", shown, perl = TRUE))
+      at <- nchar(done) + nchar(shown) + inside - stop
+      after <- c(after, list(list(at = at, href = href[[i]])))
+    }
+    done <- paste0(done, shown)
+  }
+  text <- paste0(done, todo)
+  shift <- 0L
+  for (a in after) {
+    if (.url_is_printed(a$href, text)) next
+    add <- paste0(" (", a$href, ")")
+    at <- a$at + shift
+    text <- paste0(substr(text, 1L, at), add, substr(text, at + 1L, nchar(text)))
+    shift <- shift + nchar(add)
+  }
+  text
+}
+
+#' Is a web address printed in a sentence?
+#'
+#' @param href one web address
+#' @param text one sentence
+#' @returns TRUE or FALSE; an address that goes on is another address
+#' @noRd
+.url_is_printed <- function(href, text) {
+  bare <- sub("^https?://", "", href)
+  at <- gregexpr(bare, text, fixed = TRUE)[[1]]
+  if (at[[1]] < 1) return(FALSE)
+  rest <- substring(text, at + nchar(bare))
+  any(!grepl("^/?[[:alnum:]_=&?%-]", rest))
 }
