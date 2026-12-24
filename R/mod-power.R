@@ -169,11 +169,13 @@
     # appears in `table` at all. dplyr::any_of() below silently skips a column
     # that does not exist rather than counting it as unextracted, which would
     # make `complete` wrongly TRUE. Guarantee every llm_cols column exists
-    # (NA where absent) before computing `complete`.
+    # (NA where absent) before computing `complete`. An analysis of unknown
+    # type is not complete either.
     for (col in setdiff(llm_cols, names(table))) table[[col]] <- rep(NA, nrow(table))
     table <- table |>
       dplyr::rowwise() |>
-      dplyr::mutate(complete = !any(dplyr::across(dplyr::all_of(llm_cols), is.na))) |>
+      dplyr::mutate(complete = !any(dplyr::across(dplyr::all_of(llm_cols), is.na)) &
+                      !.data$power_type %in% "unknown") |>
       dplyr::ungroup()
 
     return(list(
@@ -208,7 +210,8 @@
   table <- .power_canonicalise(table)
   table <- table |>
     dplyr::rowwise() |>
-    dplyr::mutate(complete = !any(dplyr::across(dplyr::any_of(llm_cols), is.na))) |>
+    dplyr::mutate(complete = !any(dplyr::across(dplyr::any_of(llm_cols), is.na)) &
+                    !.data$power_type %in% "unknown") |>
     dplyr::ungroup()
 
   # A row whose call errored outright (llm() sets answer = NA) or whose
@@ -279,7 +282,7 @@
   c(
     "unpaired t-test"   = paste0(t, "(?=.*(unpaired|independent|two[- ]?samples?|between[- ]?(subjects?|groups?)|welch))"),
     "one-sample t-test" = paste0(t, "(?=.*(one|1|single)[- ]?sample)"),
-    "paired t-test"     = paste0(t, "(?=.*(paired|dependent|within[- ]?subjects?|repeated[- ]?measures?|matched))"),
+    "paired t-test"     = paste0(t, "(?=.*(paired|dependent|correlated|within[- ]?subjects?|repeated[- ]?measures?|matched))"),
     "MANOVA"            = "\\bmanova\\b|multivariate analysis of variance",
     "3-way ANOVA"       = paste0(anova, "(?=.*((3|three)[- ]?way|\\d+\\s*[x\u00d7]\\s*\\d+\\s*[x\u00d7]\\s*\\d+))"),
     "2-way ANOVA"       = paste0(anova, "(?=.*((2|two)[- ]?way|\\d+\\s*[x\u00d7]\\s*\\d+))"),
@@ -292,7 +295,8 @@
 
 .power_es_rules <- function() c(
   "partial eta squared" = "partial\\s*(eta|\u03b7)|\u03b7\\s*_?\\s*p\\b|\\beta[ _-]?p(\\b|[ _-]?sq)",
-  "eta squared"         = "\\beta[ _-]?(sq|\\^?2)|\u03b7",
+  # generalized eta squared is a different metric, so it stays "other"
+  "eta squared"         = "^(?!.*generali[sz]ed).*(\\beta[ _-]?(sq|\\^?2)|\u03b7)",
   "unstandardised"      = "unstandardi[sz]ed|\\braw\\b",
   "Hedges' g"           = "hedges|^g$",
   # The apostrophe may be the typographic one a PDF gives. d_z, d_av and d_rm
@@ -354,7 +358,8 @@
   c(
     by_name,
     # software that is not an R package, or written in other ways
-    "G*Power"        = "\\bg\\s*[*-]?\\s*power\\b",
+    # also "G*Power3" and with the star of a formula ("G\u2217Power")
+    "G*Power"        = "\\bg\\s*[*\u2217\u204e-]?\\s*power(?![a-z])",
     "Superpower"     = "\\bsuper\\s+power\\b",
     "Morepower"      = "\\bmore\\s*power\\b",
     "Pangea"         = "\\bpangea\\b",

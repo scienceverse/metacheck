@@ -376,9 +376,40 @@
 # ("\u019ep2 = .03", "partial \u02732 = 0.53"; in the publisher's XML of 15 of
 # 180 articles of a sports science journal that report eta-squared, #748).
 # They are not Greek, so extract_eq() dropped them ("p2 = .03") or did not
-# read the equation at all. In a result they are never anything else.
+# read the equation at all. In a result they are never anything else. Some
+# PDFs of the Journal of Cognition give eta as h, after its marks: "2 p h = .32".
+# A space inside the name ("\u03b7 p2 = .05", "\u03b7 p 2 = .05") left only "p2" or "2",
+# and the F test was listed as one without an effect size. A Delta before R or t
+# is often the sign for an increment, U+2206 ("\u2206R2 = .05"), which was not read:
+# the change was taken for R-squared, and "\u2206t = 1.25" for a t test.
 .stat_eta_lookalike <- function(paper) {
-  .stat_text_apply(paper, function(x) gsub("[\u019e\u0220\u0273]", "\u03b7", x, perl = TRUE))
+  .stat_text_apply(paper, function(x) {
+    x |>
+      gsub("[\u019e\u0220\u0273]", "\u03b7", x = _, perl = TRUE) |>
+      gsub("(?<![\\w.,])2\\s?p\\s?h(?=\\s*[=<>]\\s*0?\\.\\d)", "\u03b7p2", x = _, perl = TRUE) |>
+      gsub("([\u03b7\u03c9])\\s*([pP]?)\\s*([2\u00b2])(?=\\s*[=<>\u2248\u2264\u2265])", "\\1\\2\\3", x = _, perl = TRUE) |>
+      gsub("[\u2206\u0394]\\s?(?=(?:R|t)\\b|R2)", "\u0394", x = _, perl = TRUE)
+  })
+}
+
+# Degrees of freedom in brackets, "F(1, 97) = 3.20", where a paper prints them
+# as a subscript ("F1,97 = 3.20", "t60.2 = 4.09") or after the value ("F = 11.12,
+# df = 1/87"). Only before a p-value: "t2 = 30" is otherwise a time point.
+# "t1 = 2.5" and "t2 = 3.1" are mostly the first and the second of several tests,
+# as is every t of a sentence with a t1; the 0.05 of "t0.05 = 2.1" is an alpha
+# level; and the p of a "pseudo-F" is found by permutation, not from the F
+# distribution.
+.df_brackets <- function(x) {
+  num <- "([1-9]\\d{0,4}(?:\\.\\d+)?)"
+  value <- "\\s*[=<>]\\s*[-\u2212\u2013]?\\s*[\\d.,]*\\d"
+  df <- "\\s*[,;]\\s*d\\.?f\\.?\\s*=\\s*"
+  p <- "(?=\\s*[,;]\\s*[pP]\\s*[<>=\u2264\u2265])"
+  counted <- grepl("(?<![\\w.])t\\s?1\\s*[=<>]", x, perl = TRUE)
+  x[!counted] <- gsub(paste0("(?<![\\w.])t\\s?(?![12]\\s*[=<>])", num, "(", value, p, ")"),
+                      "t(\\1)\\2", x[!counted], perl = TRUE)
+  x |>
+    gsub(paste0("(?<![\\w.])(?<!pseudo[- ])F\\s?", num, "\\s?,\\s?", num, "(", value, p, ")"), "F(\\1, \\2)\\3", x = _, perl = TRUE) |>
+    gsub(paste0("(?<![\\w.])F(", value, ")", df, num, "\\s*[/,]\\s*", num, p), "F(\\2, \\3)\\1", x = _, perl = TRUE)
 }
 
 # Apply `fix` to the text of a paper, of each paper of a paper list, or of a

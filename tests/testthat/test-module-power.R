@@ -847,3 +847,50 @@ test_that("power: the llm argument sets the model for this module only (#894)", 
   expect_true(out$power$llm)
   expect_false(out$ethics_check$llm)
 })
+
+test_that("power: a sample size of four digits is a number, a year is not", {
+  text <- c("An a priori power analysis showed that 1200 participants were needed to detect a small effect.",
+            "An a priori power analysis was done to detect a small effect (Cohen, 1988; Lakens, 2022).")
+  expect_equal(.power_rows(text)$table$text, text[[1]])
+})
+
+test_that("power: an analysis of unknown type is not complete", {
+  llm_use(TRUE)
+  llm_model("groq/llama-3.3-70b-versatile")
+  withr::local_options(metacheck.llm.cache = FALSE)
+  paper <- test_paper("A power analysis indicated 64 participants per group, d = 0.5, alpha = .05, power = 80%, for a t-test, run with pwr.")
+  answer <- list(power_type = "unknown", statistical_test = "unpaired t-test", sample_size = 128, alpha_level = 0.05,
+                 power = 0.8, effect_size = 0.5, effect_size_metric = "Cohen's d", software = "pwr")
+  testthat::local_mocked_bindings(
+    chat = .mock_structured_chat(list("64 participants" = list(power_analyses = list(answer)))), .package = "ellmer")
+  mo <- module_run(paper, "power")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_false(mo$table$complete)
+  expect_true(any(grepl("could not be detected: power_type", mo$report, fixed = TRUE)))
+  # the brief report lists it
+  tbl <- as.data.frame(mo$table[c("text", names(answer))])
+  expect_equal(nrow(.report_table_filters$power(tbl)), 1)
+  tbl$power_type <- "apriori"
+  expect_equal(nrow(.report_table_filters$power(tbl)), 0)
+
+  # the same without structured output
+  testthat::local_mocked_bindings(
+    chat = function(...) structure(list(
+      chat_structured = function(text, type) stop("HTTP 400: json_validate_failed"),
+      chat = function(text, echo = FALSE) paste0("```json\n", jsonlite::toJSON(list(answer), auto_unbox = TRUE), "\n```")
+    ), class = "Chat"), .package = "ellmer")
+  mo <- suppressWarnings(module_run(paper, "power"))
+  expect_equal(mo$traffic_light, "yellow")
+  expect_false(mo$table$complete)
+})
+
+test_that("power keeps what the model answered: G*Power3, correlated samples, generalized eta squared", {
+  expect_equal(.power_canonical(c("G*Power3", "G*Power3.1", "GPower3.1", "G\u2217Power", "MLPowSim", "ggpower"),
+                                .power_software_rules()),
+               c(rep("G*Power", 4), "MLPowSim", "ggpower"))
+  expect_equal(.power_canonical(c("correlated samples t-test", "Pearson correlation"), .power_test_rules()),
+               c("paired t-test", "correlation"))
+  expect_equal(.power_canonical(c("generalized eta squared", "generalised \u03b7\u00b2", "eta squared", "partial eta squared"),
+                                .power_es_rules()),
+               c("other", "other", "eta squared", "partial eta squared"))
+})

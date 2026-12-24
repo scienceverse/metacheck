@@ -503,6 +503,21 @@ test_that("p-values written with a minus are found apart, and not by extract_p_v
   expect_equal(neg$p_value, c(-.13, -.001, -.05, -.41))
 })
 
+test_that("extract_eq reads degrees of freedom in a subscript or after the value", {
+  eq <- extract_eq(c("F1,97=393.17; P<.001.", "t60.2 = \u20134.09, p < .001.", "F = 11.12, df = 1/87, p = 0.001."))
+  eq <- eq[eq$lhs != "p" & eq$lhs != "P", ]
+  expect_equal(eq$lhs, c("F", "t", "F"))
+  expect_equal(eq$df, c("(1, 97)", "(60.2)", "(1, 87)"))
+  expect_equal(eq$rhs, c("393.17", "-4.09", "11.12"))
+  # without a p-value they are something else
+  expect_true(all(is.na(extract_eq(c("At t3 = 30 it was over.", "They differed, t1 = 2.5, p = .01; t3 = 2.0, p = .05."))$df)))
+})
+
+test_that("extract_eq reads eta squared with a space in it, and the sign for an increment", {
+  eq <- extract_eq(c("\u03b7 p2 = .05", "\u03b7p 2 = .06", "\u03c9 \u00b2 = .07", "\u2206R2 = .08", "\u2206 R\u00b2 = .09", "\u2206t = 2"))
+  expect_equal(eq$lhs, c("\u03b7p2", "\u03b7p2", "\u03c9\u00b2", "\u0394R2", "\u0394R\u00b2", "\u0394t"))
+})
+
 test_that("chi-squared is read with a space before its 2 (#351)", {
   x <- c("χ 2 (10) = 9.61, p = .02", "χ ² (1) = 3.20, p = .07", "X 2 (1) = 3.20, p = .07",
          "χ 2 (1, N = 200) = 4.10, p = .04", "Pearson's χ 2 test (χ 2 = 3.9, p = .048)",

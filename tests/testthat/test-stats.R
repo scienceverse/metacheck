@@ -104,6 +104,39 @@ test_that("stats keeps a sentence's results after a statcheck warning, and check
   expect_error(stats(test_paper(s), alfa = .01), "named statcheck() arguments", fixed = TRUE)
 })
 
+test_that("stats reads a capital P, subscripted or later degrees of freedom, and past the mean square error", {
+  s <- c("It differed, t(28) = 2.80, P = .009.", "It differed, F(1, 28) = 7.80, MSE = 1,250.3, p = .009.",
+         "It differed, F1,97 = 7.80, p = .006.", "It differed, F(1, 97) = 7.80; P = .006.",
+         "It differed, t60.2 = 2.80, p = .007.", "It differed (F = 11.12, d.f. = 1/87, p = 0.001).",
+         "It differed, F2,97 = 7.80, MSE = 0.02, p = .001.")
+  st <- stats(s)
+  expect_equal(st$text, s)
+  expect_equal(st$df1, c(NA, 1, 1, 1, NA, 1, 2))
+  expect_equal(st$df2, c(28, 28, 97, 97, 60.2, 87, 97))
+  expect_equal(st$error, rep(FALSE, 7))
+  # a comma before one or two digits is a decimal one
+  expect_equal(stats("It differed, t(89) = 2,35, p = .021.")$test_value, 2.35)
+  expect_equal(stats("It differed, F(1, 89) = 2,350, p < .001.")$test_value, 2350)
+  # the end of a word is no t, but that of "t-test" is
+  expect_equal(nrow(stats(c("They differed, chi-square test(4) = 10.2; P = 0.037.", "It was at (5) = 0.40, p = .02."))), 0)
+  for (s in c("They differed, t-test(28) = 2.80, p = .009.", "They differed, T\u2011Test(28) = 2.80, p = .009."))
+    expect_equal(stats(s)$df2, 28, info = s)
+  # the number of one of several tests, a time point and an alpha level are no
+  # degrees of freedom, nor is a P in a word; the p of a pseudo-F comes from
+  # permutations
+  s <- c("They differed (pseudo-F1,28 = 11.48, P < .001).", "They differed (t1 = 2.5, p = .01; t2 = 3.1, p = .004; t3 = 2.0, p = .05).",
+         "At t2 = 30, it was over.", "It rose at t2 = 30, p < .05.", "It was above t0.05 = 2.10, p < .05.", "The SNP = 3, and F1 = 2.5.")
+  expect_equal(nrow(stats(s)), 0)
+})
+
+test_that("stats checks a p-value in scientific notation with all its digits", {
+  s <- c("It differed, t(100) = 4.60, p = 1.23e-05.", "It differed, F(1, 58) = 31.20, p = 6.5E\u221207.",
+         "It differed, t(100) = 4.60, p < 1e-04.", "It differed, t(100) = 4.60, p = 9.9e-04.")
+  st <- stats(s)
+  expect_equal(st$reported_p, c(1.23e-05, 6.5e-07, 1e-04, 9.9e-04))
+  expect_equal(st$error, c(FALSE, FALSE, FALSE, TRUE))
+})
+
 test_that("stats reads a chi-squared printed with the sign \u00b2, and a p after the 2 of eta squared", {
   # statcheck knows the 2 only as a plain "2": the test was not found
   s <- c("It differed, \u03c7\u00b2(1) = 3.20, p = .07.", "It differed, \u03c7 \u00b2(1, N = 90) = 3.20, p = .07.",

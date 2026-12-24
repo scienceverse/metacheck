@@ -452,6 +452,8 @@ extract_eq <- function(paper) {
   paper <- .stat_chi_join(paper)
   # "\u019ep2 = .03": a letter that looks like eta read as eta (#748)
   paper <- .stat_eta_lookalike(paper)
+  # "F1,97 = 3.20" read as "F(1, 97) = 3.20"
+  paper <- .stat_text_apply(paper, .df_brackets)
 
   # set up pattern
   operators <- c(

@@ -12,7 +12,7 @@ stats(text, ...)
 \item{...}{arguments to pass to statcheck()}
 }
 \value{
-a table of statistics
+a table of statistics. \code{raw} is the test as statcheck reads it: some tests are put into APA style first, such as "F1,97 = 7.80; P = .006" into "F(1, 97) = 7.80, p = .006"
 }
 \description{
 Check Stats

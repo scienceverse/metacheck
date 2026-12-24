@@ -4,7 +4,7 @@
 #' The Effect Size module checks if effect sizes are correctly reported in t-tests and F-tests.
 #'
 #' @details
-#' The Effect Size check searches for regular expressions that match typical ways in which effect sizes are reported. It subsequently checks different ways in which Cohen's d, g, and ηp2 can be computed against the reported value, and the R² of a regression model against its F test. Omega squared (ω2, ωp2) is found but not checked, because it depends on the total sample size. Eta-squared that is not partial, Cohen's f, r, b and β are also found but not checked. An effect size is found only when it is in the same sentence as the test. R² (or "42% of the variance") counts as the effect size of an F test only, not of a t test in the same sentence; an adjusted R² or a change in R² is not checked. An effect size belongs to the test it stands next to, after it ("t(20) = 2.3, p = .03, d = 0.5") or before it ("b = 0.19, SE = 0.06, t(166) = 3.29"). Between two tests, it is of the one that no words separate from it, or of the first one when each test of the sentence is followed by an effect size. In a row of tests, η², ω² and Cohen's f go to the F tests and d and g to the t tests, as many effect sizes as tests go by their order, and one for all of them ("all ds < 0.20") counts for each. A test without an effect size next to it is listed as having none, and one that words separate from every test counts only for a test that has no other. Partial eta-squared that does not fit an F test with a whole first and a decimal second number of degrees of freedom is not called a mismatch, because Welch's ANOVA and mixed models do not follow the formula. Partial eta-squared is also read when it is written with a letter that looks like η (ƞ, Ƞ, ɳ) or as "np2" or "n2p". If effect sizes are missing, or might be incorrect, the module provides a warning. The module was validated on APA reported statistical tests, and might miss effect sizes that were reported in other reporting styles. It was validated by the Metacheck team on papers published in Psychological Science.
+#' The Effect Size check searches for regular expressions that match typical ways in which effect sizes are reported. It subsequently checks different ways in which Cohen's d, g, and ηp2 can be computed against the reported value, and the R² of a regression model against its F test. Omega squared (ω2, ωp2) is found but not checked, because it depends on the total sample size. Eta-squared that is not partial, Cohen's f, r, b and β are also found but not checked. An effect size is found only when it is in the same sentence as the test. R² (or "42% of the variance") counts as the effect size of an F test only, not of a t test in the same sentence; an adjusted R² or a change in R² ("an additional 5% of the variance") is not checked, and neither is a percentage of the variance when it is not clear which of several F tests it belongs to. An R² that fits as an adjusted R² counts as a match. An effect size belongs to the test it stands next to, after it ("t(20) = 2.3, p = .03, d = 0.5") or before it ("b = 0.19, SE = 0.06, t(166) = 3.29"). Between two tests, it is of the one that no words separate from it, or of the first one when each test of the sentence is followed by an effect size. In a row of tests, η², ω² and Cohen's f go to the F tests and d and g to the t tests, as many effect sizes as tests go by their order, and one for all of them ("all ds < 0.20") counts for each. A test without an effect size next to it is listed as having none, and one that words separate from every test counts only for a test that has no other. Partial eta-squared that does not fit an F test with a whole first and a decimal second number of degrees of freedom is not called a mismatch, because Welch's ANOVA and mixed models do not follow the formula. An effect size given as a bound ("ηp² < .05") matches when a value computed from the test is on its side of the bound. Partial eta-squared is also read when it is written with a letter that looks like η (ƞ, Ƞ, ɳ) or as "np2" or "n2p". Degrees of freedom are also read as a subscript ("F1,97 = 7.80, p = .006") or after the value ("F = 11.12, df = 1/87, p = .001"), and a t that is a time ("t = 30 min") is no test. If effect sizes are missing, or might be incorrect, the module provides a warning. The module was validated on APA reported statistical tests, and might miss effect sizes that were reported in other reporting styles. It was validated by the Metacheck team on papers published in Psychological Science.
 #'
 #' This module only checks statistical results reported in the running text of the manuscript. It cannot (yet) process statistics reported only in tables.
 #'
@@ -56,9 +56,9 @@ stat_effect_size <- function(paper, llm = llm_use()) {
 
     patt <- paste0(
       "(?i)\\b",
-      "(hedge(?:'|’)?s\\s+g[\\s_]*(?:av|z|rm)?|cohen(?:'|’)?s\\s+d[\\s_]*z|cohen(?:'|’)?s\\s+d|",
-      "d[\\s_]*z|d|ds|g[\\s_]*(?:av|z|rm)?|gs)",
-      "\\b\\s*[=≈<>≤≥]{1,3}\\s*",
+      "(hedge(?:'|’)?s\\s+g[\\s_]*(?:av|z|rm|s)?|cohen(?:'|’)?s\\s+d[\\s_]*[zs]|cohen(?:'|’)?s\\s+d|",
+      "d[\\s_]*[zs]|d|g[\\s_]*(?:av|z|rm|s)?)",
+      "\\b\\s*([=≈<>≤≥]{1,3})\\s*",
       "([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?)"
     )
     m <- gregexpr(patt, es_text, perl = TRUE)
@@ -72,7 +72,8 @@ stat_effect_size <- function(paper, llm = llm_use()) {
       g <- regmatches(x, mm)[[1]]
       data.frame(
         label = tolower(trimws(g[2])),
-        d_value = as.numeric(g[3]),
+        comp = g[3],
+        d_value = as.numeric(g[4]),
         d_text = x
       )
     })
@@ -121,9 +122,9 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     patt <- paste0(
       "(?i)^\\s*",
       "([^=≈<>≤≥;]+?)",
-      "\\s*[=≈<>≤≥]{1,3}\\s*",
+      "\\s*([=≈<>≤≥]{1,3})\\s*",
       "([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?)",
-      "\\s*$"
+      "(%?)\\s*$"
     )
 
     vals <- lapply(parts, function(x) {
@@ -137,12 +138,12 @@ stat_effect_size <- function(paper, llm = llm_use()) {
       raw_label <- gsub("²", "2", raw_label)
       label <- if (grepl("^ξ|^bf", raw_label)) {
         "non_checkable"
-      } else if (grepl("^f2?$", raw_label) || grepl("cohen", raw_label)) {
+      } else if (grepl("^f2?$", es_name(raw_label))) {
         "cohens_f"
       } else if (grepl("ω", raw_label) || grepl("omega", raw_label)) {
         # Omega squared (partial or not) depends on the total sample size N which cannot yet be recovered. 
         "non_checkable"
-      } else if (grepl("^(r\\^?2|varianceexplained)$", raw_label)) {
+      } else if (es_name(raw_label) %in% c("r2", "varianceexplained")) {
         # R-squared of a regression model, checked against its F test (#748);
         # an adjusted R-squared or a change in R-squared is not checkable
         "r_squared"
@@ -158,7 +159,8 @@ stat_effect_size <- function(paper, llm = llm_use()) {
       }
       data.frame(
         label = label,
-        eta_value = as.numeric(g[3]),
+        comp = g[3],
+        eta_value = as.numeric(g[4]) / ifelse(g[5] == "%", 100, 1),
         eta_text = x
       )
     })
@@ -166,6 +168,20 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     dplyr::bind_rows(vals)
   }
 
+  # A bound ("all ds < 0.20") next to an exact effect size is mostly that of
+  # other tests
+  exact_first <- function(stats) {
+    exact <- !grepl("[<>≤≥]", stats$comp)
+    if (any(exact)) stats[exact, , drop = FALSE] else stats
+  }
+
+  # Does a reported effect size fit an implied one between `lo` and `hi`? A
+  # bound fits when a value between them is on its side.
+  fits <- function(comp, value, lo, hi = lo, tol) {
+    any(ifelse(grepl("[<≤]", comp), lo <= value + tol,
+               ifelse(grepl("[>≥]", comp), hi >= value - tol,
+                      value >= lo - tol & value <= hi + tol)))
+  }
 
   # tol = 0.01 rationale: for 2dp reporting, rounding of reported d contributes ±0.005 and
   # propagated rounding of t (dd/dt = d/t) adds at most ~0.003 at small n — combined max ~0.008.
@@ -201,7 +217,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
       return(out)
     }
 
-    d_stats <- parse_d_stats(es_text)
+    d_stats <- exact_first(parse_d_stats(es_text))
     if (nrow(d_stats) == 0) {
       out$d_coherence <- "indeterminate"
       out$d_coherence_assumption <- "none"
@@ -233,9 +249,9 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     # Paired-samples dz
     d_paired_dz <- abs_t / sqrt(df + 1)
 
-    # Paired-samples drm assuming r = 0.5
+    # Paired-samples drm assuming r = 0.5 (and then equal to dz)
     r_assumed <- 0.5
-    d_paired_drm <- d_paired_dz / sqrt(1 - r_assumed)
+    d_paired_drm <- d_paired_dz * sqrt(2 * (1 - r_assumed))
 
     # Independent-samples equal-n
     d_equal <- 2 * abs_t / sqrt(df + 2)
@@ -271,21 +287,21 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     out$d_reported <- as.character(d_stats$d_value[1])
     out$d_reported_text <- d_stats$d_text[1]
 
-    paired_match <- any(abs(d_stats$abs_d - d_paired_dz) <= tol)
-    equal_match <- any(abs(d_stats$abs_d - d_equal) <= tol)
-    unequal_match <- FALSE
-    if (use_unequal) {
-      unequal_match <- any(
-        d_stats$abs_d >= (d_unequal_min - tol) &
-          d_stats$abs_d <= (d_unequal_max + tol)
-      )
-    }
+    # without the sign, "d < -0.80" is a d above 0.80
+    d_comp <- ifelse(d_stats$d_value < 0, chartr("<>≤≥", "><≥≤", d_stats$comp), d_stats$comp)
+    d_fits <- function(lo, hi = lo) fits(d_comp, d_stats$abs_d, lo, hi, tol)
+    paired_match <- d_fits(d_paired_dz)
+    equal_match <- d_fits(d_equal)
+    unequal_match <- use_unequal && d_fits(d_unequal_min, d_unequal_max)
     # the same with Hedges' correction, tried after the uncorrected d
-    paired_g_match <- !is.na(hedges_j) && any(abs(d_stats$abs_d - g_paired_z) <= tol)
-    equal_g_match <- !is.na(hedges_j) && any(abs(d_stats$abs_d - g_equal) <= tol)
-    unequal_g_match <- use_unequal && !is.na(hedges_j) && any(
-      d_stats$abs_d >= (d_unequal_min * hedges_j - tol) &
-        d_stats$abs_d <= (d_unequal_max * hedges_j + tol))
+    paired_g_match <- !is.na(hedges_j) && d_fits(g_paired_z)
+    equal_g_match <- !is.na(hedges_j) && d_fits(g_equal)
+    unequal_g_match <- use_unequal && !is.na(hedges_j) &&
+      d_fits(d_unequal_min * hedges_j, d_unequal_max * hedges_j)
+
+    # two groups as equal as an odd total allows
+    n_equal <- if (df %% 2 == 0) sprintf("n1 = n2 = %s", format((df + 2) / 2)) else
+      sprintf("n1 = %s, n2 = %s", format((df + 1) / 2), format((df + 3) / 2))
 
     if (paired_match) {
       # Within-subjects design: n = df + 1. This is obvious from the df, so it
@@ -298,13 +314,9 @@ stat_effect_size <- function(paper, llm = llm_use()) {
       # Two equal-sized independent groups: N = df + 2, so n1 = n2 = (df + 2) / 2.
       out$d_coherence <- "match_under_assumptions"
       out$d_coherence_assumption <- "independent_equal_n"
-      n_total_eq <- df + 2
-      n_each <- n_total_eq / 2
-      out$d_implied_n <- sprintf("n1 = n2 = %s, N = %s", format(n_each), format(n_total_eq))
+      out$d_implied_n <- sprintf("%s, N = %s", n_equal, format(df + 2))
       out$d_coherence_note <- sprintf(
-        "Match under independent-samples equal-n assumption (n1 = n2 = %s, N = %s).",
-        format(n_each), format(n_total_eq)
-      )
+        "Match under independent-samples equal-n assumption (%s).", out$d_implied_n)
     } else if (unequal_match) {
       # Report the single group-size split whose implied d is closest to the
       # reported d, so users can manually check the assumed sample sizes.
@@ -327,10 +339,10 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     } else if (equal_g_match) {
       out$d_coherence <- "match_under_assumptions"
       out$d_coherence_assumption <- "independent_equal_n_g"
-      out$d_implied_n <- sprintf("n1 = n2 = %s, N = %s", format((df + 2) / 2), format(df + 2))
+      out$d_implied_n <- sprintf("%s, N = %s", n_equal, format(df + 2))
       out$d_coherence_note <- sprintf(
-        "Match under independent-samples Hedges' g_s, equal n (d with the small-sample correction; n1 = n2 = %s).",
-        format((df + 2) / 2))
+        "Match under independent-samples Hedges' g_s, equal n (d with the small-sample correction; %s).",
+        n_equal)
     } else if (unequal_g_match) {
       out$d_coherence <- "match_under_assumptions"
       out$d_coherence_assumption <- "independent_unequal_n_range_g"
@@ -352,7 +364,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
       # just as checkable as d_z itself) -- #455's own confirmed example is
       # always explicitly subscripted, so only that narrower shape is exempt.
       # (g_z, dz with Hedges' correction, is checked above, #695 point 10)
-      grepl("^(g[ _](av|rm)|gs)$", g_label)
+      grepl("^(g[ _](av|rm|s)|gs)$", g_label)
     }) {
       # Hedges' g_av (Cumming, 2012's bias-corrected average-variance
       # standardizer) also depends on the individual condition SDs and the
@@ -454,7 +466,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     # test is then often the test of the change, which R-squared does not
     # give (#748)
     r2_change <- any(eta_stats$label == "non_checkable" &
-                       grepl("(?i)(\u0394|\u03b4|delta|adj(usted)?)\\s*r", eta_stats$eta_text, perl = TRUE))
+                       grepl("(?i)(\u0394|\u03b4|delta|adj(usted)?)\\s*r|additional variance", eta_stats$eta_text, perl = TRUE))
     eta_stats <- eta_stats[!eta_stats$label %in% c("cohens_f", "non_checkable"), , drop = FALSE]
     if (nrow(eta_stats) == 0) {
       out$eta_coherence <- "indeterminate"
@@ -477,16 +489,24 @@ stat_effect_size <- function(paper, llm = llm_use()) {
 
     # Evaluate coherence for partial eta squared (omega squared is labelled
     # "non_checkable" in parse_eta_stats() and was removed above)
-    eta_partial <- eta_stats[eta_stats$label == "partial_eta_squared", , drop = FALSE]
-    r_sq <- eta_stats[eta_stats$label == "r_squared", , drop = FALSE]
+    eta_partial <- exact_first(eta_stats[eta_stats$label == "partial_eta_squared", , drop = FALSE])
+    r_sq <- exact_first(eta_stats[eta_stats$label == "r_squared", , drop = FALSE])
 
     # R-squared of a regression model, when no partial eta-squared is given: for the F test of the whole model it is df1 F / (df1 F + df2),
-    # the formula of partial eta-squared (#748)
+    # the formula of partial eta-squared (#748). Some authors give the adjusted
+    # one without saying so, which follows from it and the degrees of freedom
     if (nrow(eta_partial) == 0 && nrow(r_sq) > 0) {
+      adjusted <- 1 - (1 - eta_implied) * (df1 + df2) / df2
       out$eta_coherence_assumption <- "r_squared"
-      if (any(abs(abs(r_sq$eta_value) - eta_implied) <= tol)) {
+      if (fits(r_sq$comp, abs(r_sq$eta_value), eta_implied, tol = tol)) {
         out$eta_coherence <- "match_under_assumptions"
         out$eta_coherence_note <- "Match under R-squared of the whole model from F and dfs."
+      } else if (isTRUE(fits(r_sq$comp, r_sq$eta_value, adjusted, tol = tol))) {
+        out$eta_coherence <- "match_under_assumptions"
+        out$eta_coherence_note <- "Match under adjusted R-squared of the whole model from F and dfs, although it is not called adjusted."
+      } else if (any(r_sq$eta_value < 0)) {
+        out$eta_coherence <- "indeterminate"
+        out$eta_coherence_note <- "An R-squared below 0 is an adjusted one, which cannot be checked from F and dfs."
       } else if (r2_change) {
         out$eta_coherence <- "indeterminate"
         out$eta_coherence_note <- paste(
@@ -521,8 +541,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
 
     # Check partial eta squared coherence
     if (nrow(eta_partial) > 0) {
-      eta_partial$abs_eta <- abs(eta_partial$eta_value)
-      if (any(abs(eta_partial$abs_eta - eta_implied) <= tol)) {
+      if (fits(eta_partial$comp, abs(eta_partial$eta_value), eta_implied, tol = tol)) {
         out$eta_coherence <- "match_under_assumptions"
         out$eta_coherence_assumption <- "partial_eta_squared"
         out$eta_coherence_note <- "Match under partial eta-squared formula from F and dfs."
@@ -564,7 +583,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   # changed as extract_eq() changes it before it reads the equations
   eq_text <- data.frame(text = eq_text) |>
     .stat_decimal_point() |> .stat_chi_join() |> .stat_eta_lookalike() |>
-    dplyr::pull("text")
+    dplyr::pull("text") |> .df_brackets()
   # the names as printed, which are changed below
   eq$printed <- eq$lhs
   # "eta squared" written in words: extract_eq() names the value "squared"
@@ -572,7 +591,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   # before it are taken from the sentence ("partial eta squared").
   sq <- which(tolower(eq$lhs) %in% "squared")
   for (k in sq) {
-    w <- regmatches(eq_text[k], regexpr("(?i)\\b(?:partial\\s+)?(?:eta|omega)[\\s-]+squared\\b",
+    w <- regmatches(eq_text[k], regexpr("(?i)\\b(?:(?:partial\\s+)?(?:eta|omega)|(?:adjusted\\s+)?R)[\\s-]+squared\\b",
                                         eq_text[k] %||% "", perl = TRUE))
     if (length(w)) eq$lhs[k] <- tolower(gsub("\\s+", " ", w))
   }
@@ -585,24 +604,30 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   # value by its letters only, so the word before them is taken from the
   # sentence, where it stands before this name, comparison and value, as for
   # "partial eta squared" above (#748). Without it, a partial eta-squared was
-  # not checked and an adjusted R-squared was checked as R-squared.
+  # not checked and an adjusted R-squared, or a change in R-squared ("change in
+  # R² = .05", "R² change = .05"), was checked as R-squared.
   rx_esc <- function(x) gsub("([][\\^$.|?*+(){}])", "\\\\\\1", x)
   word_before <- function(rows, word) vapply(rows, function(k) grepl(
     paste0("(?i)\\b", word, "\\s+", rx_esc(eq$lhs[k]), "\\s*", rx_esc(eq$comp[k]), "\\s*", rx_esc(eq$rhs[k])),
     eq_text[k] %||% "", perl = TRUE), logical(1))
-  k <- which(grepl("^(\u03b7|eta)\\s*(2|\u00b2)$", eq$lhs, ignore.case = TRUE))
+  k <- which(grepl("^(\u03b7|eta)[-\\s^]*(2|\u00b2|squared)$", eq$lhs, ignore.case = TRUE, perl = TRUE))
   k <- k[word_before(k, "partial")]
   eq$lhs[k] <- paste("partial", eq$lhs[k])
-  k <- which(grepl("^R\\s*(2|\u00b2)$", eq$lhs))
+  r2 <- "R(?:\\s*\\^?[2\u00b2]|-?sq(?:uared)?)"
+  k <- which(grepl(paste0("^", r2, "$"), eq$lhs, perl = TRUE))
+  change <- k[word_before(k, "(?:change|increase) in")]
   k <- k[word_before(k, "adj(?:usted|\\.)?")]
   eq$lhs[k] <- paste("adjusted", eq$lhs[k])
+  k <- which(tolower(eq$lhs) %in% "change")
+  change <- c(change, k[word_before(k, r2)], grep(paste0("^", r2, "[\\W_]*change$"), eq$lhs, ignore.case = TRUE, perl = TRUE))
+  eq$lhs[change] <- "\u0394R\u00b2"
 
   # One form for the names of effect sizes: "Hedges's g" and "g", "ds" and "d",
   # "d_z" and "dz", "beta" and "β", "partial η²", "η²p" and "ηp2".
   es_name <- function(x) {
     x <- gsub("[^\\p{L}\\p{N}]", "", gsub("²", "2", tolower(x)), perl = TRUE)
     x <- sub("^(?:cohen|hedge)s{0,2}(?=[dfg])", "", x, perl = TRUE)
-    x <- sub("squared$", "2", sub("^(partial)?eta", "\\1η", sub("^betas?$", "β", x)))
+    x <- sub("(?<=r)sq$|squared$", "2", sub("^(partial)?eta", "\\1η", sub("^betas?$", "β", x)), perl = TRUE)
     x <- sub("^([dg]|ηp?2)s$", "\\1", x)
     sub("^(?:partialηp?2|η2p)$", "ηp2", x)
   }
@@ -783,17 +808,25 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     test_text <- paste0(tests$lhs, df_part, " ", tests$comp, " ", rhs)
     is_f <- tests$kind %in% "F-test"
 
-    text <- paste0(rows$lhs, " ", rows$comp, " ", rows$rhs)
+    text <- paste0(rows$lhs, " ", rows$comp, " ", rows$rhs, rows$percent)
     es_col <- vapply(assign_es(rows)[is_test], function(e) {
       if (length(e)) paste(text[e], collapse = "; ") else NA_character_
     }, character(1))
     # the share of variance a model explains, in words ("F(3, 40) = 9.83,
-    # p < 0.001, accounting for 42% of the variance")
-    pct <- regmatches(rows$sentence[1] %||% "", regexpr(
-      "(?i)\\b\\d+(?:\\.\\d+)?(?=\\s*%\\s+of\\s+(?:the\\s+)?(?:total\\s+)?variance\\b)",
-      rows$sentence[1] %||% "", perl = TRUE))
+    # p < 0.001, accounting for 42% of the variance"). "An additional 5% of the
+    # variance" and "5% of the variance above and beyond age" are a change in
+    # R-squared, which is not checked
+    pct <- regmatches(rows$sentence[1] %||% "", gregexpr(paste0(
+      "(?i)(?:\\b(?:additional|further|extra|incremental|unique|uniquely\\s+\\w+)\\s+)?\\b\\d+(?:\\.\\d+)?\\s*%\\s+of\\s+",
+      "(?:the\\s+)?(?:total\\s+)?variance\\b(?:[^.,;(]*\\b(?:above|beyond)\\b)?"),
+      rows$sentence[1] %||% "", perl = TRUE))[[1]]
     if (length(pct) && any(is_f)) {
-      ve <- sprintf("variance explained = %s", format(as.numeric(pct) / 100))
+      ve <- paste0(ifelse(grepl("^\\D|above|beyond", pct, ignore.case = TRUE), "additional ", ""), "variance explained = ",
+                   as.numeric(sub("^\\D*(\\d+(?:\\.\\d+)?).*$", "\\1", pct)) / 100)
+      # one for each F test, in their order, or all of them for the only F test.
+      # Otherwise it is not known which test each belongs to, and none is checked
+      if (sum(is_f) > 1 && length(ve) != sum(is_f)) ve <- sub("explained", "explained (by one of these tests)", ve, fixed = TRUE)
+      if (length(ve) != sum(is_f)) ve <- paste(ve, collapse = "; ")
       es_col[is_f] <- ifelse(is.na(es_col[is_f]), ve, paste(es_col[is_f], ve, sep = "; "))
     }
 
@@ -812,15 +845,18 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     eq$kind <- label_lhs(eq$lhs, eq$df)
     # "t = 1, ..., T" counts, it reports no test: a t without degrees of
     # freedom and with a whole number, followed by a list (mp20191615; #695,
-    # point 10). The pattern holds the number itself, so it is built only for a
-    # whole number: a value such as "[0.53-1.12]" made the pattern invalid and
-    # stopped the module (psyarxiv_metacheck#5).
-    whole_t <- eq$kind %in% "t-test" & is.na(eq$df) & grepl("^\\d+$", eq$rhs)
-    counter <- whole_t &
-      vapply(seq_len(nrow(eq)), function(k) whole_t[k] && grepl(
-        paste0("(?i)\\bt\\s*=\\s*", eq$rhs[k], "\\s*(?:,\\s*(?:\\.\\.\\.|\u2026|\\d+\\s*,)|\\.\\.\\.|\u2026|to\\s+[A-Z]\\b)"),
-        eq_text[k] %||% "", perl = TRUE), logical(1))
-    eq$kind[counter] <- NA_character_
+    # point 10). Nor does a time: "t = 30 min", "t = 1.0 × 10^7 generations".
+    # The pattern holds the number itself, which can be a value such as
+    # "[0.53-1.12]" (psyarxiv_metacheck#5).
+    no_df <- eq$kind %in% "t-test" & is.na(eq$df)
+    whole_t <- no_df & grepl("^\\d+$", eq$rhs)
+    followed_by <- function(k, after) grepl(
+      paste0("(?i)\\bt\\s*=\\s*", rx_esc(eq$rhs[k]), "\\s*(?:", after, ")"), eq_text[k] %||% "", perl = TRUE)
+    for (k in which(no_df)) {
+      if (whole_t[k] && followed_by(k, ",\\s*(?:\\.\\.\\.|\u2026|\\d+\\s*,)|\\.\\.\\.|\u2026|to\\s+[A-Z]\\b") ||
+          followed_by(k, "(?:ms|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?)\\b|[\u00d7x*]\\s*10"))
+        eq$kind[k] <- NA_character_
+    }
     # nor is a t with a whole number, without degrees of freedom, in a
     # sentence without a p value: a time point or a count ("(t = 0)",
     # "(t = 697)", "∀t ≥ 1", "∑t = 1"; 17 tests in 8 articles,
@@ -829,6 +865,12 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     has_p <- paste(eq$paper_id, eq$text_id) %in%
       paste(eq$paper_id, eq$text_id)[tolower(eq$lhs) %in% c("p", "p-value", "pvalue")]
     eq$kind[whole_t & !has_p & !eq$comp %in% c("<", "\u2264")] <- NA_character_
+    # an effect size in percent ("R² = 46%")
+    eq$percent <- ""
+    for (k in which(startsWith(eq$kind, "es"))) {
+      if (grepl(paste0(rx_esc(eq$printed[k]), "\\s*", rx_esc(eq$comp[k]), "\\s*", rx_esc(eq$rhs[k]), "\\s?%"), eq_text[k], perl = TRUE))
+        eq$percent[k] <- "%"
+    }
     # the sentence, for the share of variance a model explains (build_rows())
     eq$sentence <- eq_text
     # process each sentence in turn (split preserves within-sentence row order),
@@ -995,7 +1037,8 @@ stat_effect_size <- function(paper, llm = llm_use()) {
           nrow(table_missing), ifelse(nrow(table_missing) == 1, "", "s"),
           ifelse(nrow(table_missing) == 1, "or", "and/or"),
           ifelse(nrow(table_missing) == 1, "this test", "these tests")
-        )
+        ) |>
+          paste0(if (has_nomatch) " Some reported effect sizes also appear inconsistent with the test statistic.")
       } else {
         "All effect sizes were reported, but some appear inconsistent with the test statistic. This can be because the effect size is not clearly labeled (e.g., d, instead of d_rm), because the effect size is not reported with enough precision (e.g., 0.3 instead of 0.32), or because the effect size is incorrectly reported."
       }

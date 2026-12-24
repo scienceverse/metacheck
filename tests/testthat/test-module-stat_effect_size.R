@@ -688,7 +688,7 @@ test_that("effect sizes and their tests in sentences of real papers", {
            "participant on-task thought (Adjusted R² change = -0.0071, F(3, 111) = 0.57, p = ",
            "0.57) nor change in otherfocused thought (Adjusted R² = -0.0078, F(2, 111) = 0.56, ",
            "p = 0.57)."),
-    c(NA, "adjusted R² = -0.0078"))
+    c("ΔR² = -0.0071", "adjusted R² = -0.0078"))
   expect_owners(
     paste0("Similar results were obtained when fitting the dependent variables in two ",
            "exhaustive GLMMs that considered RT (early: β = -.022, t = -1.56, p = .12; late: β ",
@@ -783,4 +783,103 @@ test_that("semicolons, limits and names", {
   # a minus of Unicode, and a sentence in which an equation stands twice
   expect_owners(paste("A was negative, b = \u2212 0.12, t(50) = \u22122.10, p = .04, and so was B,",
                       "b = \u22120.12, t(50) = \u22122.10, p = .04."), rep("b = -0.12", 2))
+})
+
+# the table of the module for these sentences, a row for each test
+es_table <- function(...) as.data.frame(module_run(test_paper(c(...)), "stat_effect_size")$table)
+
+test_that("an effect size given as a bound fits when an implied value is on its side", {
+  t <- es_table("F(1, 50) = 0.50, p = .48, ηp² < .05.", "F(1, 50) = 20.50, p < .001, ηp² < .05.",
+                "F(1, 50) = 20.50, p < .001, ηp² ≥ .20.", "F(1, 50) = 0.50, p = .48, R² < .05.",
+                # an exact one counts more
+                "F(1, 50) = 0.50, p = .48, ηp² = .10, ηp² < .15.")
+  expect_equal(t$eta_coherence == "match_under_assumptions", c(TRUE, FALSE, TRUE, TRUE, FALSE))
+  t <- es_table("t(40) = 0.20, p = .84, d < 0.20.", "t(40) = 0.20, p = .84, d > 0.80.",
+                "t(40) = 3.20, p = .003, d > 0.80.", "t(40) = 0.20, p = .84, d = 0.50, ds < 0.60.",
+                "t(40) = -0.20, p = .84, d > -0.20.", "t(40) = -0.20, p = .84, d < -0.80.")
+  expect_equal(t$d_coherence == "match_under_assumptions", c(TRUE, FALSE, TRUE, FALSE, TRUE, FALSE))
+})
+
+test_that("each F test gets its own share of variance, and an additional share is not checked", {
+  t <- es_table(paste("Step 1 explained 23% of the variance, F(2, 97) = 14.49, p < .001, and Step 2 explained",
+                      "31% of the variance, F(3, 96) = 14.38, p < .001."),
+                "It explained 23% and not 31% of the variance or 40% of the variance, F(3, 96) = 14.38, p < .001.",
+                "Anxiety explained an additional 5% of the variance, F(1, 95) = 6.80, p = .01.",
+                "R² = .30, a further 5% of variance, F(1, 95) = 6.80, p = .01.",
+                "It explained 5% of the variance over and above age, F(1, 95) = 6.80, p = .01.")
+  expect_equal(t$es, c("variance explained = 0.23", "variance explained = 0.31",
+                       "variance explained = 0.31; variance explained = 0.4",
+                       "additional variance explained = 0.05",
+                       "R² = .30; additional variance explained = 0.05", "additional variance explained = 0.05"))
+  expect_equal(t$eta_coherence, c(rep("match_under_assumptions", 3), rep("indeterminate", 3)))
+  # one share for two tests: it is not known whose it is
+  t <- es_table("The model explained 42% of the variance, F(3, 40) = 9.83, p < .001, and so did age, F(1, 40) = 5.10, p = .03.")
+  expect_equal(t$es, rep("variance explained (by one of these tests) = 0.42", 2))
+  expect_equal(t$eta_coherence, rep("indeterminate", 2))
+})
+
+test_that("a change in R squared in words, and 'adjusted R^2', are not checked as R squared", {
+  t <- es_table("R² = .30, R² change = .05, F(1, 95) = 6.80, p = .01.", "The change in R² = .05, F(1, 95) = 6.80, p = .01.",
+                "R2change = .05, F(1, 95) = 6.80, p = .01.", "R2_change = .05, F(1, 95) = 6.80, p = .01.",
+                "\u2206R2 = .05, F(1, 95) = 6.80, p = .01.", "F(11, 67) = 9.31, p < .001, adjusted R^2 = .54.",
+                "The change = .05, F(1, 95) = 6.80, p = .01.", "F(11, 67) = 9.31, p < .001, R^2 = .30.")
+  expect_equal(t$es, c("R² = .30; ΔR² = .05", rep("ΔR² = .05", 3), "ΔR2 = .05", "adjusted R^2 = .54", NA, "R^2 = .30"))
+  expect_equal(t$eta_coherence, c(rep("indeterminate", 7), "no_match"))
+})
+
+test_that("R squared fits as a percentage, or as an adjusted one that is not called so", {
+  t <- es_table("F(1, 28) = 24, p < .001, R² = 46%.", "F(1, 28) = 24, p < .001, R-sq = 46 %.", "F(1, 28) = 24, p < .001, ηp² = 46%.",
+                # a point is missing here
+                "F(1, 28) = 24, p < .001, ηp² = 46.", "t(39) = 3.00, p = .005, d = 0.47, SEM = 0.47%.",
+                "F(1, 11) = 6.48, p = .03, R² = .313.", "F1,11 = 0.59, P = 0.46, R² = -0.036.", "F(1, 11) = 0.59, p = .46, R² = -0.36.")
+  expect_equal(t$es, c("R² = 46%", "R-sq = 46%", "ηp² = 46%", "ηp² = 46", "d = 0.47", "R² = .313", "R² = -0.036", "R² = -0.36"))
+  expect_equal(t$eta_coherence, c(rep("match_under_assumptions", 3), "no_match", NA, rep("match_under_assumptions", 2), "indeterminate"))
+  expect_equal(grepl("adjusted R-squared of the whole model", t$eta_coherence_note), c(rep(FALSE, 5), TRUE, TRUE, FALSE))
+})
+
+test_that("eta squared is read with spaces in its name", {
+  t <- es_table("F(1, 52) = 4.17, p = .046, η p2 = .07.", "F(1, 52) = 4.17, p = .046, ɳ p 2 = .07.",
+                "F(1, 52) = 4.17, p = .046, ηP 2 = .07.", "F(1, 52) = 4.17, p = .046, η 2 = .07.")
+  expect_equal(t$es, c("ηp2 = .07", "ηp2 = .07", "ηP2 = .07", "η2 = .07"))
+  expect_equal(t$eta_coherence, c(rep("match_under_assumptions", 3), "indeterminate"))
+})
+
+test_that("names of effect sizes: Cohen's d is not f, 'partial eta-squared', d_s and g_s", {
+  t <- es_table("F(1, 40) = 6.20, p = .02, Cohen's d = 0.79.", "F(1, 40) = 6.20, p = .02, Cohen's f² = 0.15.",
+                "F(1, 40) = 6.20, p = .02, Cohen's f^2 = 0.15.")
+  expect_equal(grepl("Cohen's f not checked", t$eta_coherence_note), c(FALSE, TRUE, TRUE))
+  t <- es_table("F(1, 40) = 6.50, p = .015, partial eta-squared = .40.", "F(1, 40) = 6.50, p = .015, partial η^2 = .14.",
+                "F(1, 40) = 6.50, p = .015, eta-squared = .14.")
+  expect_equal(t$eta_coherence, c("no_match", "match_under_assumptions", "indeterminate"))
+  t <- es_table("t(20) = 1.00, p = .33, d_s = 3.00.", "t(20) = 1.00, p = .33, d_s = 0.43.",
+                "t(20) = 1.00, p = .33, g_s = 3.00.", "t(20) = 1.00, p = .33, g_s = 0.43.")
+  expect_equal(t$d_coherence, c("no_match", "match_under_assumptions", "indeterminate", "match_under_assumptions"))
+})
+
+test_that("a time is no t test", {
+  expect_null(es_table("At t = 30 min, it was higher, p < .05.", "The signal peaked at t = 2.5 s.",
+                       "It grew until t = 1.0 × 10^7 generations (p < .05).", "The step was ∆t = 1.25, p < .05.")$test)
+  expect_equal(es_table("They differed, t = 2.5, p = .01.", "They differed, t = 2.5 (see Table 2).")$test,
+               rep("t-test", 2))
+})
+
+test_that("tests with their degrees of freedom elsewhere, and eta read as h, are found", {
+  t <- es_table("F1,97 = 393.17, p < .001, ηp2 = .80.", "t30 = 4.09, p < .001, d = 0.73.",
+                "It differed (F = 11.12, df = 1/87, p = 0.001).", "F(1, 35) = 16.47, p < .001, 2 p h = .320.")
+  expect_equal(t$test_text, c("F(1, 97) = 393.17", "t(30) = 4.09", "F(1, 87) = 11.12", "F(1, 35) = 16.47"))
+  expect_equal(t$es, c("ηp2 = .80", "d = 0.73", NA, "ηp2 = .320"))
+  expect_equal(c(t$eta_coherence[c(1, 4)], t$d_coherence[2]), rep("match_under_assumptions", 3))
+})
+
+test_that("the implied d_rm, whole people in two groups, and both problems in the summary", {
+  t <- es_table("t(23) = 2.73, p = .01, d = 1.09.", "t(23) = 2.73, p = .01, g = 1.06.")
+  # d_rm = d_z * sqrt(2 * (1 - r)), which is d_z for r = .5
+  expect_equal(t$d_implied_paired_drm_r05, t$d_implied_paired_dz)
+  expect_equal(t$d_implied_n, rep("n1 = 12, n2 = 13, N = 25", 2))
+  for (i in 1:2) expect_match(t$d_coherence_note[i], "n1 = 12, n2 = 13", fixed = TRUE)
+
+  s <- c("t(23) = 2.73, p = .01, d = 0.56.", "t(20) = 1.00, p = .33.", "t(20) = 1.00, p = .33, d = 3.00.")
+  summary_of <- function(s) module_run(test_paper(s), "stat_effect_size")$summary_text
+  expect_match(summary_of(s), "without an effect size.*also appear inconsistent")
+  expect_no_match(summary_of(s[1:2]), "inconsistent")
 })

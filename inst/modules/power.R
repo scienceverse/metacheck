@@ -4,7 +4,7 @@
 #' This module uses regular expressions to identify paragraphs that contain a statistical power analysis. If specified by the user, it also uses a large language model (LLM) to extract information reported in power analyses, including the statistical test, sample size, alpha level, desired level of power, and magnitude and type of effect size.
 #'
 #' @details
-#' The Power Analysis Check module uses regular expressions to identify paragraphs that contain a statistical power analysis. Without the use of an LLM, the module uses regular expressions to classify the power analysis as a-priori, sensitivity, compromise or post-hoc, or as unknown if it cannot tell the type. With the use of an LLM, it checks if the power analysis is reported with all required information.
+#' The Power Analysis Check module uses regular expressions to identify paragraphs that contain a statistical power analysis. Without the use of an LLM, the module uses regular expressions to classify the power analysis as a-priori, sensitivity, compromise or post-hoc, or as unknown if it cannot tell the type. With the use of an LLM, it checks if the power analysis is reported with all required information. An analysis of unknown type counts as incomplete.
 #'
 #' The regular expressions can miss power analyses, or fail to classify them correctly. The type of power analysis is often difficult to classify, which can easily be solved by explicitly specifying the type of power analysis as 'a-priori', 'sensitivity', or 'post-hoc'. Note that 'post-hoc' or 'observed' power is rarely useful. The LLM can fail to identify information in the paper, and will not have access to information in paragraphs in the paper other than those that contain the word 'power'. This module was validated by the Metacheck team on articles in Psychological Science.
 #'
@@ -73,7 +73,7 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
 
   # only keep paragraphs with a number
   # Pattern for digits, but not years
-  numeric_pattern <- "\\b(?!\\d{4}\\b)\\d+(?:[.,]\\d+)?\\b"
+  numeric_pattern <- "\\b(?!(?:19|20)\\d{2}\\b)\\d+(?:[.,]\\d+)?\\b"
 
   # search for paragraphs with "power" and at least one power word
   # perl = TRUE for the power words: without it, R finds the patterns with
@@ -119,10 +119,11 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
         "(Structured output did not work for this request; used prompt-based extraction instead.)")
     }
 
-    # check for NAs in LLM columns
+    # check for NAs in LLM columns; "unknown" is a missing type
     has_na <- dplyr::select(table, dplyr::any_of(llm_cols)) |>
       is.na() |>
       apply(2, any)
+    has_na["power_type"] <- any(table$power_type %in% c(NA, "unknown"))
 
     if (nrow(table) == 0) {
       # do nothing -- handle later

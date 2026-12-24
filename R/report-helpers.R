@@ -453,7 +453,7 @@ report_type <- function(report_type = NULL) {
 #    power.R's own `llm_cols` (statistical_test, sample_size, alpha_level,
 #    power, effect_size, effect_size_metric, software, as well as
 #    power_type again) from the text -- here a row's issue is whichever of
-#    those came back NA, not its power_type value specifically.
+#    those came back NA, or a power_type of "unknown".
 # There is no data in the table itself that marks either case (regex
 # mode's values are all equally plain strings; LLM mode's NAs look like any
 # other missing value), so this is named here instead. Checked against
@@ -481,9 +481,9 @@ report_type <- function(report_type = NULL) {
     }
 
     # LLM mode: any of these columns being NA for a row is the issue,
-    # regardless of which one(s). Rows with no NA among them had every
-    # essential detail and are not a to-do item.
-    has_na <- Reduce(`|`, lapply(tbl[present], is.na))
+    # regardless of which one(s), and so is an unknown type. Rows without
+    # either had every essential detail and are not a to-do item.
+    has_na <- Reduce(`|`, lapply(tbl[present], is.na)) | tbl[["power_type"]] %in% "unknown"
     tbl[has_na, , drop = FALSE]
   }
 )
