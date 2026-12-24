@@ -369,3 +369,418 @@ test_that("extract_eq reads a letter that looks like eta as eta (#748)", {
   pv <- extract_p_values(c("F(1, 20) = 5, ɳ²p = .20", "Ƞ² p = .06, p = .03"))
   expect_equal(pv$p_value, .03)
 })
+
+test_that("F tests with decimal degrees of freedom", {
+  s <- c("There was an effect of time, F(1.80, 161.94) = 12.4, p < .001, ηp² = .12.",
+         "The effect of time, F(1.66, 30) = 15.268, p < .001, ηp² = .337, was large.",
+         "The model was significant, F(6, 16177.8) = 7.31, p < .001.",
+         "In Figure F(1.2) we show the data, p = .03.")
+  mo <- module_run(test_paper(s), "stat_effect_size")
+  t <- as.data.frame(mo$table)
+  expect_equal(t$text_id, 1:3)
+  expect_equal(t$test, rep("F-test", 3))
+  expect_equal(t$test_text[1], "F(1.80, 161.94) = 12.4")
+  expect_equal(t$es, c("ηp² = .12", "ηp² = .337", NA))
+  # 1.66 * 15.268 / (1.66 * 15.268 + 30) = .458
+  expect_equal(t$eta_coherence, c("match_under_assumptions", "no_match", "indeterminate"))
+})
+
+# the effect sizes of each test in a sentence, named by the value of the test
+es <- function(...) {
+  t <- as.data.frame(module_run(test_paper(paste0(...)), "stat_effect_size")$table)
+  stats::setNames(t$es, sub("^([Ft][^=<]*[=<] ).*?([-0-9.]+)$", "\\2", t$test_text))
+}
+
+# the same in the order of the tests
+expect_owners <- function(s, expected) expect_equal(unname(es(s)), expected)
+
+test_that("each test of a sentence gets its own effect sizes", {
+  # eta squared belongs to the F test, d to the t test
+  expect_equal(
+    es("The interaction, F(1, 34) = 3.456, p = .072, ηp² = .092, was due to a change in ",
+       "one condition, t(17) = 4.134, p = .001, but not in the other, t(17) = 1.506, p = .15."),
+    c("3.456" = "ηp² = .092", "4.134" = NA, "1.506" = NA))
+  expect_equal(
+    es("The factors interacted, F(1, 110) = 34.04, p < .001: interference was significant in ",
+       "one group, t(55) = 7.35, p < .001, d = .98, and not in the other, t(55) = .25, ",
+       "p = .40, d = .03."),
+    c("34.04" = NA, "7.35" = "d = .98", ".25" = "d = .03"))
+  # an effect size is not one of the test after it
+  s <- paste("The interaction was significant in younger adults, F(1, 49) = 41.38, p < .001,",
+             "ηp² = .458, but not older adults, F(1, 49) = 1.95, p = .169.")
+  expect_equal(es(s), c("41.38" = "ηp² = .458", "1.95" = NA))
+  mo <- module_run(test_paper(s), "stat_effect_size")
+  expect_equal(mo$table$eta_coherence, c("match_under_assumptions", "indeterminate"))
+  expect_equal(mo$traffic_light, "yellow")
+  # after two tests, it is of the second
+  expect_equal(
+    es("Accuracy did not differ, F(1, 40) = 0.5, p = .48, but speed did, F(1, 40) = 8.1, ",
+       "p = .007, ηp² = .40."),
+    c("0.5" = NA, "8.1" = "ηp² = .40"))
+  # a test and its effect size in turn, also with eta squared for a t test
+  expect_equal(
+    es("Accuracy differed, t(17) = 4.12, p < .001, η² = .50, and so did speed, ",
+       "F(1, 17) = 5.08, p = .04, η² = .23."),
+    c("4.12" = "η² = .50", "5.08" = "η² = .23"))
+  # only F tests: a d is kept
+  expect_equal(
+    es("Both effects were small, F(1, 40) = 4.2, p = .047, d = 0.6, and F(1, 40) = 4.4, ",
+       "p = .042, d = 0.7."),
+    c("4.2" = "d = 0.6", "4.4" = "d = 0.7"))
+})
+
+test_that("an effect size belongs to the test it stands next to", {
+  # tests in a row, then their effect sizes: by kind
+  expect_equal(
+    es("Both were significant, F(1, 34) = 12.5, p = .001, and t(17) = 4.13, p < .001 ",
+       "(d = 0.98, ηp² = .27)."),
+    c("12.5" = "ηp² = .27", "4.13" = "d = 0.98"))
+  # two effect sizes of one test
+  expect_equal(
+    es("The effect was significant, F(1, 34) = 12.5, p = .001; a follow-up showed ",
+       "t(17) = 4.13, p < .001, d = 0.98, g = 0.93."),
+    c("12.5" = NA, "4.13" = "d = 0.98; g = 0.93"))
+  expect_equal(
+    es("The effect was significant, F(1, 34) = 12.5, p = .001, ωp² = .25, ηp² = .90, and ",
+       "pairwise t(17) = 4.13, p < .001."),
+    c("12.5" = "ωp² = .25; ηp² = .90", "4.13" = NA))
+  # an effect size is not moved to a later test whose value it fits by chance
+  expect_equal(
+    es("Model 1 was significant, F(1, 95) = 6.8, p = .01, R² = .30, ΔR² = .05, as was the ",
+       "predictor, t(95) = 2.6, p = .01; Model 2 was not, F(1, 95) = 1.1, p = .30."),
+    c("6.8" = "R² = .30; ΔR² = .05", "2.6" = NA, "1.1" = NA))
+  expect_equal(
+    es("Group A improved, t(38.4) = 2.50, p = .017, d = 0.78, while Group B showed ",
+       "t(40) = 2.52, p = .016."),
+    c("2.50" = "d = 0.78", "2.52" = NA))
+  s <- paste("Younger adults did not differ, F(1, 49) = 1.95, p = .169, ηp² = .458, while older",
+             "adults did, F(1, 49) = 41.38, p < .001.")
+  expect_equal(es(s), c("1.95" = "ηp² = .458", "41.38" = NA))
+  mo <- module_run(test_paper(s), "stat_effect_size")
+  expect_equal(mo$table$eta_coherence, c("no_match", "indeterminate"))
+  expect_equal(mo$traffic_light, "red")
+  # tests after one without an effect size keep their own
+  expect_equal(
+    es("We found A, t(20) = 2.30, p = .032, d = 0.51, B, t(20) = 0.40, p = .69, C, ",
+       "t(20) = 2.70, p = .014, d = 0.60, and D, t(20) = 3.10, p = .006, d = 0.69."),
+    c("2.30" = "d = 0.51", "0.40" = NA, "2.70" = "d = 0.60", "3.10" = "d = 0.69"))
+  # a bound is of all tests before it
+  expect_equal(
+    es("There was no effect, t(40) = 1.25, p = .22, and t(40) = 0.30, p = .77, all ds < 0.20."),
+    c("1.25" = "ds < 0.20", "0.30" = "ds < 0.20"))
+})
+
+test_that("an effect size can stand before its test", {
+  expect_equal(
+    es("Distress was related to well-being within subjects, b = -0.14, SE = 0.01, ",
+       "t(1152) = -9.71, p < .001, and between subjects, b = -0.39, SE = 0.06, ",
+       "t(222) = -6.89, p < .001."),
+    c("-9.71" = "b = -0.14", "-6.89" = "b = -0.39"))
+  expect_equal(
+    es("Accuracy differed, η² = .50, t(17) = 4.12, p < .001, and so did speed, η² = .23, ",
+       "F(1, 17) = 5.08, p = .04."),
+    c("4.12" = "η² = .50", "5.08" = "η² = .23"))
+  # the coefficients of a regression are not those of the F test of the model
+  expect_equal(
+    es("In the final model, F(5, 559) = 7.96, p < .001, sex was related to the scores ",
+       "(β = .10, t = 2.42, p = .016), and so was discrepancy (β = -.22, t = -5.16, p < .001)."),
+    c("7.96" = NA, "2.42" = "β = .10", "-5.16" = "β = -.22"))
+  # once after and once before
+  expect_equal(
+    es("The groups differed, t(20) = 2.3, p = .03, d = 0.5, and d = 0.6, t(20) = 2.7, p = .01."),
+    c("2.3" = "d = 0.5", "2.7" = "d = 0.6"))
+  # with words in between, in front of the first of two tests
+  expect_equal(
+    es("The correlation was r = .48 in the whole sample, t(80) = 4.90, p < .001, and in women, ",
+       "t(38) = 3.10, p = .004."),
+    c("4.90" = "r = .48", "3.10" = NA))
+})
+
+test_that("the words between them decide, for each effect size on its own", {
+  # a coefficient after its test, in a sentence that ends with a test
+  expect_equal(
+    es("Predictor A predicted Y, t(100) = 3.45, p < .001, β = 0.32, and groups differed, ",
+       "t(100) = 2.50, p = .014, d = 0.50."),
+    c("3.45" = "β = 0.32", "2.50" = "d = 0.50"))
+  expect_equal(
+    es("Age predicted Y, t(100) = 3.45, p < .001, b = 0.32, sex did as well, t(100) = 2.50, ",
+       "p = .014, b = 0.50, but income did not, t(100) = 0.50, p = .62."),
+    c("3.45" = "b = 0.32", "2.50" = "b = 0.50", "0.50" = NA))
+  # a sentence that begins and ends with an effect size
+  expect_equal(
+    es("Model 1 was significant, R² = .25, F(2, 50) = 8.33, p < .001, and Model 2 was also ",
+       "significant, F(3, 49) = 8.79, p < .001, R² = .35."),
+    c("8.33" = "R² = .25", "8.79" = "R² = .35"))
+  expect_equal(
+    es("Model 1 explained variance, R² = .25, F(2, 50) = 8.33, p < .001, and adding Z ",
+       "improved fit, ΔR² = .10, F(1, 49) = 7.54, p = .008, R² = .35."),
+    c("8.33" = "R² = .25", "7.54" = "ΔR² = .10; R² = .35"))
+  # the d before a t test is not one of the F test before it
+  s <- paste("The interaction was significant, F(1, 40) = 12.5, p = .001, ηp² = .24; simple effects",
+             "showed d = 1.08, t(40) = 3.5, p = .001, and d = 0.15, t(40) = 0.5, p = .62.")
+  expect_equal(es(s), c("12.5" = "ηp² = .24", "3.5" = "d = 1.08", "0.5" = "d = 0.15"))
+  expect_equal(module_run(test_paper(s), "stat_effect_size")$traffic_light, "green")
+  # first after the test, then before it
+  expect_equal(
+    es("Group A differed, t(20) = 2.30, p = .03, d = 0.50, while for Group B, d = 0.59, ",
+       "t(20) = 2.70, p = .01, and Group C showed t(20) = 3.10, p = .005."),
+    c("2.30" = "d = 0.50", "2.70" = "d = 0.59", "3.10" = NA))
+  expect_equal(
+    es("Group A had t(20) = 2.30, p = .03, d = 0.50, Group B had d = 0.59, t(20) = 2.70, ",
+       "p = .01, and Group C had d = 0.68, t(20) = 3.10, p = .005."),
+    c("2.30" = "d = 0.50", "2.70" = "d = 0.59", "3.10" = "d = 0.68"))
+  # an effect size with words on both sides is not one of a test without any
+  expect_owners(
+    paste0("Age and speed were related, r = .42, p = .001, and older adults were slower, t(54) = ",
+           "2.60, p = .012, but not less accurate, t(54) = 0.80, p = .427, d = 0.22."),
+    c(NA, "d = 0.22"))
+  # brackets and semicolons do not separate
+  expect_owners(
+    paste0("The groups differed at baseline, t(60) = 2.50, p = .015, d = 0.63, and at follow-up ",
+           "the difference was larger (d = 0.91), t(60) = 3.60, p < .001."),
+    c("d = 0.63", "d = 0.91"))
+  expect_owners(
+    paste0("Trust rose after contact (t(48) = 2.90; p = .006; d = 0.41), and so did liking ",
+           "(d = 0.52; t(48) = 3.68; p < .001) and closeness (d = 0.35; t(48) = 2.48; p = .017)."),
+    c("d = 0.41", "d = 0.52", "d = 0.35"))
+})
+
+test_that("words within a result do not separate", {
+  expect_owners(
+    paste0("Both groups improved, t(24) = 4.10, p < .001, with an effect size of d = 0.82, and ",
+           "t(23) = 2.20, p = .038, respectively."),
+    c("d = 0.82", NA))
+  expect_owners(
+    paste0("The cue sped up responses, t(23) = 4.41, p < .001, mean difference = 34 ms, dz = 0.90, ",
+           "and t(23) = 2.10, p = .047, in the first and in the second block."),
+    c("dz = 0.90", NA))
+  expect_owners(
+    paste0("Two contrasts were significant, t(40) = 2.90, Holm-adjusted p = .012, d = 0.91, and ",
+           "t(40) = 2.60, Holm-adjusted p = .013."),
+    c("d = 0.91", NA))
+  expect_owners(
+    paste0("Accuracy and speed differed, F(1, 38) = 9.20, p = .004 (Bonferroni corrected), ηp² = .19, ",
+           "and F(1, 38) = 4.40, p = .043 (Bonferroni corrected)."),
+    c("ηp² = .19", NA))
+  expect_owners(
+    paste0("Income and education predicted trust, β = 0.32 (SE 0.08), t(211) = 4.00, p < .001, and ",
+           "β = 0.21, standard error = 0.07, t(211) = 3.00, p = .003."),
+    c("β = 0.32", "β = 0.21"))
+  expect_owners(
+    paste0("Pain and disability fell, d = 0.46, 95% CI 0.13 to 0.79, t(142) = 2.78, p = .006, and ",
+           "d = 0.38, 95% credible interval [0.05, 0.71], t(142) = 2.27, p = .025."),
+    c("d = 0.46", "d = 0.38"))
+})
+
+test_that("tests and effect sizes in turn", {
+  # whatever the words, and the kind of test
+  expect_owners(
+    paste0("Men scored higher in both, t(310) = 4.52, p < .001, a difference of 1.34 points, ",
+           "d = 0.51, and t(310) = 2.48, p = .014, a difference of 0.71 points, d = 0.28."),
+    c("d = 0.51", "d = 0.28"))
+  expect_owners(
+    paste0("Speed and accuracy showed the effect, t(23) = 3.10, p = .005, ηp² = .29, and ",
+           "F(2, 46) = 4.40, p = .018, ηp² = .16."),
+    c("ηp² = .29", "ηp² = .16"))
+  # one name before and one after each test
+  expect_owners(
+    paste0("Reading and vocabulary predicted recall, b = 0.32, SE = 0.08, t(211) = 4.00, p < .001, ",
+           "β = 0.28, and b = 0.21, SE = 0.07, t(211) = 3.00, p = .003, β = 0.20."),
+    c("b = 0.32; β = 0.28", "b = 0.21; β = 0.20"))
+  # the first effect size is of a test that is not read
+  expect_owners(
+    paste0("Men and women differed (d = 0.40), but older adults did not, t(60) = 0.80, p = .427, ",
+           "d = 0.20, and neither did students, t(60) = 0.60, p = .551."),
+    c("d = 0.20", NA))
+})
+
+test_that("as many effect sizes as tests go by their order", {
+  # also when one of them is a limit
+  s <- paste("Two tests were run, F(1, 40) = 0.10, p = .75, and F(1, 40) = 0.15, p = .70",
+             "(ηp² < .01 and ηp² = .50).")
+  expect_equal(es(s), c("0.10" = "ηp² < .01", "0.15" = "ηp² = .50"))
+  expect_equal(module_run(test_paper(s), "stat_effect_size")$traffic_light, "red")
+  # the same name, written in two ways
+  expect_equal(
+    es("Both differed, t(23) = 2.73, p = .012, and t(23) = 2.98, p = .007 (Hedges's g = 0.56 ",
+       "and g = 0.61)."),
+    c("2.73" = "Hedges's g = 0.56", "2.98" = "g = 0.61"))
+  expect_equal(
+    es("Both differed, t(23) = 2.73, p = .012, and t(23) = 2.98, p = .007 (d_z = 0.56 and dz = 0.61)."),
+    c("2.73" = "d_z = 0.56", "2.98" = "dz = 0.61"))
+  expect_equal(
+    es("Both differed, F(1, 40) = 8.2, p = .007, and F(1, 40) = 12.6, p = .001 (partial η² = .17 ",
+       "and ηp² = .24)."),
+    c("8.2" = "partial η² = .17", "12.6" = "ηp² = .24"))
+  expect_equal(
+    es("Both predicted Y, t(40) = 2.2, p = .034, and t(40) = 3.6, p = .001 (beta = .17 and β = .24)."),
+    c("2.2" = "beta = .17", "3.6" = "β = .24"))
+  # Cohen's f is of the F test
+  expect_equal(
+    es("Main effect A, F(1, 40) = 8.1, p = .007, and comparison B, t(40) = 2.5, p = .017, had ",
+       "f = 0.45 and d = 0.78."),
+    c("8.1" = "f = 0.45", "2.5" = "d = 0.78"))
+})
+
+test_that("partial eta squared of Welch's ANOVA is not checked", {
+  s <- c("Welch's ANOVA showed a significant group difference, F(2, 43.34) = 6.17, p = .004, ηp² = .15.",
+         "The groups differed, F(2, 43.34) = 6.17, p = .004, ηp² = .22.")
+  mo <- module_run(test_paper(s), "stat_effect_size")
+  expect_equal(mo$table$eta_coherence, c("indeterminate", "match_under_assumptions"))
+  expect_match(mo$table$eta_coherence_note[1], "Welch")
+  expect_equal(mo$traffic_light, "green")
+})
+
+test_that("effect sizes and their tests in sentences of real papers", {
+  # from papers in Psychological Science, the Journal of Cognition, PLOS ONE
+  # and BMC journals, as metacheck reads them
+  # effect sizes after their tests
+  expect_owners(
+    paste0("The congruency effect was significant for both faces, F(1, 21) = 14.64, p < .001, ",
+           "ηp² = .41, and dot patterns, F(1, 21) = 14.53, p = .001, ηp² = .41, as was the ",
+           "interaction between congruency and alignment, F(1, 21) = 9.17, p = .006, ηp² = .30, ",
+           "and F(1, 21) = 6.39, p = .020, ηp² = .23, respectively."),
+    c("ηp² = .41", "ηp² = .41", "ηp² = .30", "ηp² = .23"))
+  expect_owners(
+    paste0("At pretest, the groups did not differ, F(2, 72) = 0.65, p = .526; ηp² = .02, ",
+           "whereas they did differ at posttest, F(2, 72) = 3.13, p = .0497, ηp² = .08."),
+    c("ηp² = .02", "ηp² = .08"))
+  expect_owners(
+    paste0("Finally, significant effects of Age (t = 4.22; p < 0.0001; ηp² = 0.029) and Gender ",
+           "(t = 5.31; p < 0.0001; ηp² = 0.046) were observed."),
+    c("ηp² = 0.029", "ηp² = 0.046"))
+  expect_owners(
+    paste0("ANOVA indicated a main effect of Set 2 rotation (F(5,20) = 44.71, p < .001, η² p = ",
+           ".92) and a main effect of proportion (F(3,12) = 62.18, p < .001, η² p = .94)."),
+    c("η² p = .92", "η² p = .94"))
+  # before them
+  expect_owners(
+    paste0("Contrary to our prediction, results showed that neither classifier's performance ",
+           "was significantly correlated with performance on the touch-communication ",
+           "task-sender: r = -.05, 95% CI = [-.41, .33], t(27) = -0.24, p = .8153; receiver: r ",
+           "= -.19, 95% CI = [-.52, .19], t(27) = -1.02, p = .3166 (including only those ",
+           "individuals with classifier data for at least 10 trials; Fig. 2e)."),
+    c("r = -.05", "r = -.19"))
+  expect_owners(
+    paste0("In other words, veracity had a much bigger impact on accuracy judgments, Cohen's d ",
+           "= 0.657, 95% confidence interval (CI) = [0.477, 0.836], F(1, 25586) = 42.24, p < ",
+           ".0001, than on sharing intentions, d = 0.121, 95% CI = [0.030, 0.212], F(1, 25586) ",
+           "= 6.74, p = .009."),
+    c("Cohen's d = 0.657", "d = 0.121"))
+  expect_owners(
+    paste0("Examining resilience factors individually revealed an identical pattern of for ",
+           "social support and mastery, b = -0.58, SE = 0.21, β = -0.121, t(182) = 2.73, p = ",
+           ".007, and b = -0.27, SE = 0.09, β = -0.150, t(170) = 3.18, p = .002, respectively."),
+    c("b = -0.58; β = -0.121", "b = -0.27; β = -0.150"))
+  expect_owners(
+    paste0("Current trial type did not interact with prior trial type (b = -8.67, 95% CI = ",
+           "[-23.05, 5.71], d = 0.05, t = -1.18, p = .237) or with trial order (b = 5.55, 95% ",
+           "CI = [-0.71, 11.8], d = 0.03, t = 1.74, p = .082)."),
+    c("b = -8.67; d = 0.05", "b = 5.55; d = 0.03"))
+  expect_owners(
+    paste0(": corrugator, b = -0.05, 95% CI [-0.14, 0.03], F(1, 82.1) = 1.64; levator, b = ",
+           "0.01, 95% CI [-0.06, 0.07], F(1, 82.0) = 0.05; zygomaticus, b = 0.00, 95% CI ",
+           "[-0.07, 0.06], F(1, 81.9) = 0.01; depressor b = -0.03, 95% CI [-0.21, 0.16], F(1, ",
+           "47.8) = 0.07; all p > .204."),
+    c("b = -0.05", "b = 0.01", "b = 0.00", "b = -0.03"))
+  expect_owners(
+    paste0("No significant effect of intervention type was found for pre-post change in ",
+           "participant on-task thought (Adjusted R² change = -0.0071, F(3, 111) = 0.57, p = ",
+           "0.57) nor change in otherfocused thought (Adjusted R² = -0.0078, F(2, 111) = 0.56, ",
+           "p = 0.57)."),
+    c(NA, "adjusted R² = -0.0078"))
+  expect_owners(
+    paste0("Similar results were obtained when fitting the dependent variables in two ",
+           "exhaustive GLMMs that considered RT (early: β = -.022, t = -1.56, p = .12; late: β ",
+           "= -.019, t = -3.22, **p = .001) and accuracy (early: β = .023, z = .26, p = .79; ",
+           "late: β = -.07, z = -.84, p = .4) as the dependent variables and participants as a ",
+           "random effect (see Methods for details)."),
+    c("β = -.022", "β = -.019"))
+  # a second one behind the p value
+  expect_owners(
+    paste0("There was also a significant effect of avatar-age (β = 86.91, t(4042) = 2.23, p = ",
+           "0.026; Std. β = 0.11) with slower response times for child avatars."),
+    "β = 86.91; β = 0.11")
+  # words within a result, but tests and effect sizes in turn
+  expect_owners(
+    paste0("Next, we compared these data with those obtained from Experiment 1 and found that ",
+           "the strength of motion perception induced by the predictive cues was equivalent to ",
+           "those induced by 10%-or 20%-motion signals-10%: t(38) = 0.11, false discovery rate ",
+           "(FDR)-corrected p = .913, Cohen's d = 0.03; 20%: t(38) = -1.13, FDR-corrected p = ",
+           ".308, Cohen's d = 0.35, independent-samples t tests."),
+    c("Cohen's d = 0.03", "Cohen's d = 0.35"))
+  # with effect sizes of other results, or of tests that are not read
+  expect_owners(
+    paste0("There was a significant effect of Frequency in error rates (b = 0.88; SE = 0.18; z ",
+           "= 4.87) and RTs (b = 0.04; SE = 0.00; t = 4.88)."),
+    "b = 0.04")
+  expect_owners(
+    paste0("The PE-ANOVA only yielded a significant main effect of transition (i.e., overall ",
+           "switch costs of 4.41%), F(1, 69) = 73.96, p < .001, ηp² = .52 (with all other ps > ",
+           ".342, ηp² < .02)."),
+    c("ηp² = .52"))
+  expect_owners(
+    paste0("Although the means of the two liking ratings did not differ significantly, t(617) = ",
+           "1.27, p = .20, d = 0.05, the baseline and postconversation liking measures were ",
+           "only moderately correlated (r = .48, p < .001)."),
+    c("d = 0.05"))
+  expect_owners(
+    paste0("This was expressed both in RTs (b = 76.23, SE = 28.69, t = 2.66) and errors (b = ",
+           "0.76, SE = 0.16, z = 4.65)."),
+    c("b = 76.23"))
+  expect_owners(
+    paste0("Unsurprisingly given that the two instruction groups had so far had identical ",
+           "experiences, there was no main effect of instruction group, F < 1, p = .808, ηp² = ",
+           "0.01, nor interaction between instruction group and distractor type, F (1,183) = ",
+           "1.96, p = .164, ηp² =0.01."),
+    c("ηp² = 0.01"))
+  expect_owners(
+    paste0("As expected, the implementation based on the usage of four different task sets for ",
+           "the four task-dimension combinations, revealed the preparation and task switch ",
+           "reduction effects: F(1,18) = 165.41, p < 0.001, ηp² = 0.90 for the factor CTI, ",
+           "F(1,18 = 29.07, p < 0.001, ηp² = 0.62 for the task switch cost, and F(1,18) = ",
+           "55.99, p < 0.001, ηp² = 0.77 for their interaction."),
+    c("ηp² = 0.90", "ηp² = 0.77"))
+  expect_owners(
+    paste0("An ANOVA parallel to the one conducted on median RTs revealed only (marginal) ",
+           "significant main effects of transition, F(1, 31) = 3.37, p = .076, ηp² = .10, and ",
+           "mapping, F(1, 31) = 4.58, p = .040, ηp² = .13, but no significant interaction (with ",
+           "p = .458 and ηp² = .02)."),
+    c("ηp² = .10", "ηp² = .13"))
+  expect_owners(
+    paste0("F(1, 78.0) = 0.35, p = .557; levator, b = 0.00, 95% CI [-0.03, 0.03], F(1, 77.9) = ",
+           "0.05, p = .829; zygomaticus, b = 0.01, 95% CI [-0.01, 0.04], F(1, 77.8) = 0.90, p = ",
+           ".345; depressor, b = 0.00, 95% CI [-0.07, 0.07], F(1, 67.2) = 0.00, p = 996."),
+    c(NA, "b = 0.00", "b = 0.01", "b = 0.00"))
+  # sentences that begin in the middle of a result
+  expect_owners(") = 4.15, p < .001, d = 0.85; 330 ms: t(47) = 4.46, p < .001, d = 0.85.", "d = 0.85")
+  expect_owners(
+    paste0(",176) = 150.48, MSe = 309.2, 2 p η = .46, showed that all participants repeated the ",
+           "same strategy more often on repeated (78.3%) than on neutral (60.3%; F(1,88) = 71.20, ",
+           "MSe = 208.7, or than on unrepeated targets (33.6%; F(1,88) = 181.65, MSe = 505.8, 2 p ",
+           "η = .67), and more often on neutral than on unrepeated targets (F(1,88) = 154.15, MSe ",
+           "= 213.0, 2 p η = .64)."),
+    c(NA, "η = .67", "η = .64"))
+})
+
+test_that("semicolons, limits and names", {
+  # a semicolon within a result
+  expect_owners("In accuracy, t(20) = 2.30; p = .03; d = 0.50, and t(20) = 2.70; p = .01; d = 0.59.",
+                c("d = 0.50", "d = 0.59"))
+  # a limit in the plural, or one after "both", is of all tests of the row, another one is not
+  expect_owners(paste("There was no effect, t(40) = 1.25, p = .22, and t(40) = 0.30, p = .77,",
+                      "both Cohen's d < 0.20."), rep("Cohen's d < 0.20", 2))
+  expect_owners("Both groups improved, t(24) = 2.25, p = .034, and t(24) = 2.27, p = .032, both ds = 0.45.",
+                rep("ds = 0.45", 2))
+  expect_owners("A differed, F(1, 19) = 14.36, p = .001, but B did not, F(1, 19) = 0.01, p = .93, ηp² < .001.",
+                c(NA, "ηp² < .001"))
+  # an effect size of the next test, with words between it and both
+  expect_owners(paste("Group A differed, t(20) = 2.30, p = .03, generalized η² = .21, and Group B did not,",
+                      "t(20) = 0.30, p = .77, generalized η² = .01."), c("η² = .21", "η² = .01"))
+  # F is a test, f an effect size
+  expect_owners("Position mattered, F(2, 58) = 517.05, p < .001, f = 4.22, size did not, F(2, 58) = 3.09, p = .053.",
+                c("f = 4.22", NA))
+  # a minus of Unicode, and a sentence in which an equation stands twice
+  expect_owners(paste("A was negative, b = \u2212 0.12, t(50) = \u22122.10, p = .04, and so was B,",
+                      "b = \u22120.12, t(50) = \u22122.10, p = .04."), rep("b = -0.12", 2))
+})
