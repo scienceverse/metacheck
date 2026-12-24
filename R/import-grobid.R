@@ -414,6 +414,22 @@ grobid_to_bibr <- function(xml_path,
 }
 
 
+# The full stop of an initial does not end a sentence. That of another single
+# capital can: "in R. The", "vitamin D. This", "in the U.S. We". It does when a
+# word follows that is no name, which was so in all examples read. At the start
+# of a sentence the letter is the label of a list or panel ("B. The ...").
+.hide_initials <- function(x) {
+  words <- paste0(
+    "The|This|These|Those|We|Our|For|In|To|However|When|Because|Thus|Therefore|",
+    "While|Although|Both|Each|It|They|There|After|If|From|With|As|All|",
+    "Participants|At|On|By"
+  )
+  paste0("(*UCP)(?:(?<=[\\p{L}\\p{N}]\\s)|(?<=\\b[A-Z]\\.))[A-Z]\\.",
+         "(?=(?:<[^<>]*>)*\\s+(?:", words, ")\\s)(*SKIP)(*F)|\\b([A-Z])\\.") |>
+    gsub("\\1$%", x, perl = TRUE)
+}
+
+
 #' Process full text table
 #'
 #' @param full_text a table of the full text
@@ -428,7 +444,7 @@ grobid_to_bibr <- function(xml_path,
     # stop initials and abbreviations getting parsed as sentences
     full_text$formatted <- full_text$formatted |>
 
-      gsub("\\b([A-Z])\\.", "\\1$%", x = _) |> # initials (put back later)
+      .hide_initials() |> # J. Smith (put back later)
       gsub("\\bp\\.\\s+(\\d)", "p$% \\1", x = _) |> # p. # (put back later)
       gsub("^<p>", "", x = _) |>
       gsub("</p>$", "", x = _) |>

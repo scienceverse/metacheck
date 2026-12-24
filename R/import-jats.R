@@ -1442,8 +1442,10 @@
                  foot = character(0))
   # PubMed Central's statement footnotes get their title back (#745)
   .jats_fn_titles(art)
-  extras <- .jats_extras(art, no_ids)
+  # what does not pass .xml_read_grobid() gets ordinary spaces and signs here
+  extras <- .plain_signs_all(.jats_extras(art, no_ids))
   conv <- .jats_to_tei(xml)
+  conv$meta <- .plain_signs_all(conv$meta)
 
   # the TEI under the same file name, so the paper keeps its id
   dir <- tempfile("jats")
