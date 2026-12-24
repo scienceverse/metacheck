@@ -153,6 +153,37 @@ invenio_links <- function(paper) {
   return(links)
 }
 
+# A draft on Zenodo, not yet published, opens only through the link its owner
+# shares for review: zenodo.org/records/<id>?preview=1&token=<token>. The
+# record's address alone answers "not found" (preprint 44nea_v1). Zenodo's API
+# gives the draft and its files at /api/records/<id>/draft with the same token,
+# and each file at its links$self with the token added (checked 2026-12-24).
+# The token of each record whose link has one is kept for the session, so a
+# link to the same record without it reads the draft too.
+.zenodo_draft_tokens <- new.env(parent = emptyenv())
+
+# The draft token in each Zenodo link, NA for a link without one
+.zenodo_draft_token <- function(url) {
+  url <- gsub("&amp;", "&", as.character(url), fixed = TRUE)
+  url[is.na(url)] <- ""
+  rx <- "(?i)^(?:https?://)?(?:www\\.)?zenodo\\.org/(?:records?|uploads)/[0-9]+/?\\?(?:[^#\\s]*&)?token=([A-Za-z0-9._~-]+)"
+  m <- regmatches(url, regexec(rx, url, perl = TRUE))
+  vapply(m, \(x) if (length(x) >= 2) x[[2]] else NA_character_, character(1))
+}
+
+# Keep the draft tokens of the links given, under their record's id
+.zenodo_draft_note <- function(urls) {
+  urls <- as.character(urls)
+  urls <- urls[!is.na(urls)]
+  if (!length(urls)) return(invisible(NULL))
+  tok <- .zenodo_draft_token(urls)
+  ids <- .zenodo_id(urls)
+  for (i in which(!is.na(tok) & !is.na(ids) & !grepl("/", ids, fixed = TRUE))) {
+    assign(ids[[i]], tok[[i]], envir = .zenodo_draft_tokens)
+  }
+  invisible(NULL)
+}
+
 #' Get zenodo ID from URL
 #'
 #' @param zenodo_url a vector of URLs to zenodo repos
@@ -230,6 +261,7 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
   # only Zenodo's own records need Zenodo; a record on another Invenio
   # installation that does not answer gets an error row (.zenodo_info())
   urls <- if (is.data.frame(zenodo_url)) zenodo_url[[id_col]] else zenodo_url
+  .zenodo_draft_note(urls)
   ids0 <- .zenodo_id(urls)
   if (any(!is.na(ids0) & !grepl("/", ids0, fixed = TRUE)) && !online("zenodo.org")) {
     stop("Zenodo.org seems to be offline")
@@ -244,7 +276,10 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
   .repo_info_table(zenodo_url, id_col, url_col = "zenodo_url", id_name = "zenodo_id",
                    id_fun = .zenodo_id, fetch = .zenodo_info, label = "Zenodo",
                    unit = "file", cache = cache, pb = pb, cache_host = "zenodo",
-                   need = "related")
+                   need = "related",
+                   # a draft is not stored: it can still change, and its
+                   # listing is not the published record's
+                   key = \(zenodo_id) if (is.null(.zenodo_draft_tokens[[zenodo_id]])) zenodo_id else NA_character_)
 }
 
 # The frame .zenodo_info() returns for a record it could not read, with the
@@ -309,6 +344,7 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
     on.exit(pb$terminate())
   }
 
+  .zenodo_draft_note(zenodo_id)
   zenodo_id <- .zenodo_id(zenodo_id)
   paste0("* Retrieving info from Zenodo ID ", zenodo_id, "...") |>
     list(what = _) |>
@@ -318,7 +354,19 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
   host <- if (grepl("/", zenodo_id, fixed = TRUE)) sub("/.*$", "", zenodo_id) else "zenodo.org"
   zenodo_api_url <- sprintf("https://%s/api/records/%s", host, sub("^.*/", "", zenodo_id))
 
-  resp <- .batch_query(zenodo_api_url, msg = NULL)[[1]]
+  # a draft shared for review (see .zenodo_draft_tokens); when its link no
+  # longer opens it (it may have been published since), the record itself
+  token <- if (host == "zenodo.org") .zenodo_draft_tokens[[zenodo_id]] else NULL
+  resp <- NULL
+  if (!is.null(token)) {
+    resp <- .batch_query(paste0(zenodo_api_url, "/draft?token=", utils::URLencode(token, reserved = TRUE)),
+                         msg = NULL)[[1]]
+    if (is.null(resp) || httr2::resp_status(resp) != 200) {
+      token <- NULL
+      resp <- NULL
+    }
+  }
+  if (is.null(resp)) resp <- .batch_query(zenodo_api_url, msg = NULL)[[1]]
 
   # a connection failure comes back from .batch_query() as NULL (U33)
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
@@ -375,6 +423,10 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
   obj$downloads <-        .field(stats, "downloads") %empty_or% NA_real_
   obj$unique_downloads <- .field(stats, "unique_downloads") %empty_or% NA_real_
   obj$views <-            .field(stats, "views") %empty_or% NA_real_
+  # a draft's files (.../draft/files/<name>/content) open with its token too,
+  # which the download adds (.auth_for_url()): written into their addresses,
+  # it would be replaced by "[key removed]" in repo_check's result before
+  # data_check and code_check download from them
   obj$files <-            list(.invenio_files(.field(rec, "files")))
 
   return(obj)

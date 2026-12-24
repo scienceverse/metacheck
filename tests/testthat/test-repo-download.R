@@ -2181,6 +2181,19 @@ test_that(".auth_for_url never sends a token to every redirect (#508)", local({
   req <- .auth_for_url(httr2::request("https://zenodo.org/records/1/files/a.csv"))
   expect_equal(httr2::req_get_headers(req, "reveal")$Authorization, "Bearer ztok")
   expect_null(req$options$unrestricted_auth)
+
+  # a draft's file opens with the draft's token, kept when its link was
+  # read, and with that alone: Zenodo refuses it when the user's token comes
+  # along (403)
+  state <- metacheck:::.zenodo_draft_tokens
+  withr::defer(rm(list = ls(state, all.names = TRUE), envir = state))
+  assign("7", "eyJ.a.b", envir = state)
+  req <- .auth_for_url(httr2::request("https://zenodo.org/api/records/7/draft/files/a.csv/content"))
+  expect_equal(req$url, "https://zenodo.org/api/records/7/draft/files/a.csv/content?token=eyJ.a.b")
+  expect_null(httr2::req_get_headers(req, "reveal")$Authorization)
+  # a published record's file still gets the user's token
+  req <- .auth_for_url(httr2::request("https://zenodo.org/api/records/8/files/a.csv/content"))
+  expect_equal(httr2::req_get_headers(req, "reveal")$Authorization, "Bearer ztok")
 }))
 
 # An OSF Storage file's listing names its file server (links$upload), so a
