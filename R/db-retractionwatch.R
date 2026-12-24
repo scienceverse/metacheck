@@ -42,7 +42,12 @@
     }
   }
 
-  doi_lower <- tolower(df$doi)
+  # a few DOIs are percent-encoded ("%3c" for "<") or end in a piece of a web
+  # address ("#..."); only these are cleaned, as cleaning all takes seconds
+  doi_lower <- df$doi
+  coded <- grepl("[%#]", doi_lower)
+  doi_lower[coded] <- doi_clean(doi_lower[coded])
+  doi_lower <- tolower(doi_lower)
   .rw_cache$sig <- sig
   .rw_cache$df <- df
   .rw_cache$doi_lower <- doi_lower

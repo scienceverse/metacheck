@@ -6,7 +6,7 @@
 #' @details
 #' The Replication Check module compares the reference list against original studies in the FLoRA (FORRT Library of Reproduction and Replication Attempts) database based on the DOI. If a study in the database is found, a reminder is provided that a replication or reproduction of the original study exists, and that it should be cited where appropriate.
 #'
-#' No reminder is given when the paper already cites that replication or reproduction, or is that replication. A reference matches when it has the replication's DOI or another DOI FLoRA gives for it (a preprint, the individual report of a study in a project paper, or that project paper), or when its text contains both the replication's title (of at least 20 characters, compared as words in lower case) and the surname of its first author. The title and surname also find a replication cited without a DOI or as another version, and keep apart replications with the same title by different authors. The paper itself counts as the replication when it has the replication's DOI or its title.
+#' No reminder is given when the paper already cites that replication or reproduction, or is that replication. A reference matches when it has the replication's DOI or another DOI FLoRA gives for it (a preprint, the individual report of a study in a project paper, or that project paper), or when its text contains both the replication's title (of at least 20 characters, compared as words in lower case) and the surname of its first author. The title and surname also find a replication cited without a DOI or as another version, and keep apart replications with the same title by different authors. When the original's own reference has both, it does not count. The paper itself counts as the replication when it has the replication's DOI or its title.
 #'
 #' No reminder is given either for a replication or reproduction published two or more calendar years after the paper, which the authors could not have cited: the year in brackets in FLoRA's reference is compared with the year of the paper's publication date (`published_date` in `info`). A paper without a publication date, such as a manuscript, gets every reminder.
 #'
@@ -46,6 +46,8 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     )
     return(norefs)
   }
+  # (a reference with several bib_match rows is in bib several times)
+  n_doi <- nrow(unique(bib[, c("paper_id", "bib_id")]))
 
   ## join to flora table
   flora <- FLoRA() |>
@@ -57,8 +59,12 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
       replication_title = title_r,
       replication_alt = alt_identifier_r,
       replication_outcome = outcome,
-      replication_type = type
+      replication_type = type,
+      original_ref = apa_ref_o
     )
+  # FLoRA gives a few DOIs as the URL, without "https://doi.org/"
+  bare <- flora$replication_doi %in% c(NA, "") & grepl("^10\\.", flora$replication_url)
+  flora$replication_doi[bare] <- flora$replication_url[bare]
 
   # DOIs compared without a resolver prefix, with percent-encoding undone
   # ("%3c" for "<"), and in lower case, as DOIs are; the reference keeps its
@@ -118,12 +124,19 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
   rep_title <- words(table$replication_title)
   rep_author <- paste0(" ", first_author(table$replication_ref), " ")
   by_title <- nchar(rep_title) >= 22 & nchar(rep_author) >= 4  # title of 20+ characters
+  in_text <- \(i, txt) by_title[i] & grepl(rep_title[i], txt, fixed = TRUE) &
+    grepl(rep_author[i], txt, fixed = TRUE)
+  # (two originals have the first author of their replication and its title
+  # within their own: their own reference is not that of the replication)
+  ref_dois <- split(doi_key(refs$doi), refs$paper_id)
+  orig_doi <- doi_key(table$doi)
+  orig_words <- words(table$original_ref)
+  table$original_ref <- NULL
   already_cited <- vapply(seq_len(nrow(table)), \(i) {
     pid <- as.character(table$paper_id[i])
     txt <- ref_words[[pid]]
-    any(rep_ids[[i]] %in% cited[[pid]]) ||
-      (by_title[i] && any(grepl(rep_title[i], txt, fixed = TRUE) &
-                            grepl(rep_author[i], txt, fixed = TRUE)))
+    if (in_text(i, orig_words[i])) txt <- txt[!ref_dois[[pid]] %in% orig_doi[i]]
+    any(rep_ids[[i]] %in% cited[[pid]]) || any(in_text(i, txt))
   }, logical(1))
   table <- table[!already_cited, ]
   rep_ids <- rep_ids[!already_cited]
@@ -146,6 +159,14 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     logical(1))
   table <- table[!is_self, ]
 
+  ## FLoRA has a few pairs in two rows, which differ only in the replication's
+  ## other identifiers or in the quote
+  rep_link <- ifelse(table$replication_doi %in% c(NA, ""),
+                     table$replication_url, table$replication_doi)
+  table <- table[!duplicated(data.frame(
+    table[c("paper_id", "bib_id", "replication_ref", "replication_type", "replication_outcome")],
+    rep_link)), ]
+
   ## remove rows whose replication came out more than a year after the paper:
   ## the authors could not have cited it (#716: a replication of 2023 was
   ## suggested to a paper of 2021). The replication's year is the one in
@@ -156,7 +177,11 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
   own_year <- .ref_replication_year(own$published_date[match(table$paper_id, own$paper_id)])
   rep_year <- .ref_replication_year(table$replication_ref, in_brackets = TRUE)
   is_later <- !is.na(own_year) & !is.na(rep_year) & rep_year > own_year + 1L
-  n_later <- sum(is_later)
+  # each pair of an original and a replication counts once, also when a paper
+  # cites the original twice (e.g. its DOI in two spellings) or two papers do
+  pair <- \(t) paste(doi_key(t$doi), t$replication_doi, t$replication_url,
+                     t$replication_ref, t$replication_type)
+  n_later <- dplyr::n_distinct(pair(table[is_later, ]))
   table <- table[!is_later, ]
 
   # Remove trailing URLs from reference text to avoid duplication with link,
@@ -173,15 +198,10 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
   # traffic_light ----
   tl <- if (nrow(table)) "info" else "na"
 
-  # each pair of an original and a replication counts once per paper, also
-  # when the paper cites the original twice (e.g. its DOI in two spellings)
-  pair <- paste(table$paper_id, doi_key(table$doi), table$replication_doi,
-                table$replication_url, table$replication_ref, table$replication_type)
-  first <- !duplicated(pair)
-
   # summary_table ----
+  # (each pair once per paper)
   summary_table <- dplyr::summarise(
-    table[first, ],
+    table[!duplicated(paste(table$paper_id, pair(table))), ],
     .by = "paper_id",
     replications = dplyr::n(),
   )
@@ -200,12 +220,13 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     }
     report <- sprintf(
       "%s %s%s",
-      .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text, later_text
+      .ref_checked_text(n_doi, n_refs), summary_text, later_text
     )
   } else {
     ## summary_text ----
-    n_replications <- sum(table$replication_type[first] == "replication", na.rm = TRUE)
-    n_reproductions <- sum(table$replication_type[first] == "reproduction", na.rm = TRUE)
+    types <- table$replication_type[!duplicated(pair(table))]
+    n_replications <- sum(types == "replication", na.rm = TRUE)
+    n_reproductions <- sum(types == "reproduction", na.rm = TRUE)
     n_originals <- dplyr::n_distinct(doi_key(table$doi))
 
     if (n_reproductions == 0) {
@@ -228,7 +249,6 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     }
 
     ## report_text ----
-    n_doi <- sum(!is.na(bib$doi))
     has_both_types <- n_replications > 0 && n_reproductions > 0
 
     if (n_reproductions == 0) {
@@ -265,9 +285,10 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     has_doi <- !is.na(table$replication_doi) & table$replication_doi != ""
     # Format DOI links with doi: prefix to match format_ref() output
     rep_doi <- no_prefix(table$replication_doi)
+    # an older DOI can hold "<" and ">", which would break the link
     doi_links <- link(
-      url = paste0("https://doi.org/", rep_doi),
-      text = paste0("doi:", rep_doi)
+      url = paste0("https://doi.org/", gsub(">", "%3E", gsub("<", "%3C", rep_doi, fixed = TRUE), fixed = TRUE)),
+      text = paste0("doi:", .report_html_escape_text(rep_doi))
     )
     replication_links <- ifelse(has_doi, doi_links, link(table$replication_url))
 

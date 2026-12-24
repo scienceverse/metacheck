@@ -7,7 +7,9 @@
 #' Lists the figures and tables of the paper, the number of references found
 #' for each, and the `text_id` of the first sentence with one. References are read from bibr's `xref` cross-reference table first;
 #' when a figure or table has no linked cross-reference, the body text outside
-#' captions is searched for its label ("Figure 2", "Fig. 2a", "Tables 1 and 2").
+#' captions is searched for its label ("Figure 2", "Fig. 2a", "Tables 1 and 2",
+#' "Figures 1-3"). A line that only marks where one goes ("[Insert Table 2 about
+#' here]") does not count.
 #' The traffic light is yellow when a figure or table is never referred to in
 #' the text. One that has neither a label nor a linked cross-reference cannot be
 #' checked and does not turn the light yellow. For several papers the light is

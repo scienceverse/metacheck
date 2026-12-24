@@ -385,3 +385,88 @@ test_that("open_practices and coi_check honor use_bibr = TRUE for paper_type and
   expect_equal(r_ops_bibr$summary_table$data_statement_kind, "repository")
   expect_true(r_ops_bibr$summary_table$data_open)
 })
+
+# figure_table_refs on a paper with these sentences and figures and tables
+# (named by label, with their captions)
+float_paper <- function(text, figure = NULL, table = NULL) {
+  captions <- c(figure, table)
+  p <- test_paper(text = c(text, unname(captions)))
+  ids <- length(text) + seq_along(captions)
+  rows <- \(x, id, text_id) {
+    out <- data.frame(id = seq_along(x), label = names(x), text_id = text_id, caption = unname(x))
+    names(out)[1] <- id
+    out
+  }
+  if (length(figure)) p$figure <- rows(figure, "figure_id", ids[seq_along(figure)])
+  if (length(table)) p$table <- rows(table, "table_id", utils::tail(ids, length(table)))
+  p
+}
+not_mentioned <- \(...) {
+  mo <- module_run(float_paper(...), "figure_table_refs")
+  if (mo$traffic_light == "yellow") sub("^.* in the text: (.*?)\\.?$", "\\1", mo$summary_text) else mo$traffic_light
+}
+
+test_that("figure_table_refs reads lists and ranges of figures and tables", {
+  figs <- c("1" = "Figure 1 A.", "2" = "Figure 2 B.", "3" = "Figure 3 C.")
+  tabs <- c("1" = "Table 1 A.", "2" = "Table 2 B.")
+  expect_equal(not_mentioned("Figures 1, 2, and 3 show the means.", figs), "green")
+  expect_equal(not_mentioned("Figures 1, 2, & 3 show the means.", figs), "green")
+  expect_equal(not_mentioned("Figures 1\u20133 show the means.", figs), "green")
+  expect_equal(not_mentioned("Figures 1 to 3 show the means.", figs), "green")
+  expect_equal(not_mentioned("Figures 1 through 3 show the means.", figs), "green")
+  expect_equal(not_mentioned("Figures 1a\u20133b show the means.", figs), "green")
+  expect_equal(not_mentioned("Figures 1\u22123 show the means.", figs), "green")
+  supp <- c("S1" = "Figure S1 A.", "S2" = "Figure S2 B.", "S3" = "Figure S3 C.")
+  expect_equal(not_mentioned("Figures S1\u2013S3 show the means.", supp), "green")
+  expect_equal(not_mentioned("Figures S1-3 show the means.", supp), "green")
+  expect_equal(not_mentioned("Tables 1,2 show the means.", table = tabs), "green")
+  expect_equal(not_mentioned("Tab. 1 and Tab. 2 show the means.", table = tabs), "green")
+  # no range, and other numbers
+  expect_equal(not_mentioned("Figure 1 shows 3 to 5 points, and Figure 3 more.", figs), "Figure 2")
+  expect_equal(not_mentioned("Figure 1 shows the 95% range, 1.2-3.4, as Figure 3 does.", figs), "Figure 2")
+  expect_equal(not_mentioned("Table 1.2 and Table 25 are in the supplement.", table = tabs), "Table 1, Table 2")
+})
+
+test_that("figure_table_refs does not take a part of a word for a label", {
+  roman <- c("I" = "Table I A.")
+  expect_equal(not_mentioned("Table II shows the means.", table = roman), "Table I")
+  expect_equal(not_mentioned("The table is printed below.", table = roman), "Table I")
+  expect_equal(not_mentioned("Table I shows the means.", table = roman), "green")
+  expect_equal(not_mentioned("We split the table into 2 parts.", table = c("2" = "Table 2 B.")), "Table 2")
+  # a letter behind a number is a panel
+  expect_equal(not_mentioned("See Figure 2a.", c("2" = "Figure 2 B.")), "green")
+})
+
+test_that("figure_table_refs does not count a note on where a table goes", {
+  tab <- c("2" = "Table 2 B.")
+  expect_equal(not_mentioned("[Insert Table 2 about here]", table = tab), "Table 2")
+  expect_equal(not_mentioned("Please insert Tables 1 and 2 approximately here.", table = tab), "Table 2")
+  expect_equal(not_mentioned("Table 2 here", table = tab), "Table 2")
+  expect_equal(not_mentioned("Table 2 goes here", table = tab), "Table 2")
+  expect_equal(not_mentioned("[Insert Table 2]", table = tab), "Table 2")
+  expect_equal(not_mentioned("Table 2 lists the items used here.", table = tab), "green")
+})
+
+test_that("figure_table_refs tells a scheme or an extended data figure from a figure", {
+  # the readers list "Scheme 1" as the figure "1", which hid it behind Figure 1
+  both <- c("1" = "Figure 1 The means.", "1" = "Scheme 1 The synthesis.")
+  expect_equal(not_mentioned("Figure 1 shows the means.", both), "Scheme 1")
+  expect_equal(not_mentioned("Figure 1 and Scheme 1 show it.", both), "green")
+  # a caption that begins with such a word but is no scheme or box
+  expect_equal(not_mentioned("See Figure 1.", c("1" = "Box plots of 1 group.")), "green")
+  # a label with words, of which the readers remove the spaces
+  worded <- c("ExtendedDataFig.1" = "Extended Data Fig. 1 The means.")
+  expect_equal(not_mentioned("(see Extended Data Fig. 1)", worded), "green")
+  expect_equal(not_mentioned("Figure 1 shows the means.", worded), "Extended Data Fig. 1")
+  # the same with another word, or another language's
+  for (caption in c("Algorithm 1 The steps.", "Graph 1 The means.", "Figura 1 The means.",
+                    "\u0420\u0438\u0441. 1 The means.")) {
+    name <- sub("^(\\S+ 1) .*$", "\\1", caption)
+    worded <- stats::setNames(caption, sub(" ", "", name))
+    expect_equal(not_mentioned(paste("We show it in", name), worded), "green")
+    expect_equal(not_mentioned("We show it below.", worded), name)
+  }
+  key <- c("Keyresourcestable" = "Key resources table")
+  expect_equal(not_mentioned("All are in the key resources table.", table = key), "green")
+  expect_equal(not_mentioned("The table is below.", table = key), "Key resources table")
+})

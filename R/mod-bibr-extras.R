@@ -452,15 +452,59 @@
   gsub("([][{}()+*^$.|\\\\?])", "\\\\\\1", x)
 }
 
-.ftr_mention_pattern <- function(kind, label) {
-  word <- if (identical(kind, "figure")) "fig(?:ure)?s?\\.?" else "tables?"
-  lab <- .ftr_escape_regex(label)
-  paste0("\\b", word, "\\s*(?:[\\w.]+\\s*(?:,|and|&|-|\u2013|to)\\s*)*", lab, "(?!\\d)(?![.,]\\d)")
+# The parts of a label that holds a word ("Scheme1", "ExtendedDataFig.1" or
+# "Keyresourcestable", as the readers remove spaces): the words before "figure" or
+# "table", that word, and the number. NULL for the number alone ("1", "S1", "III").
+.ftr_label_words <- function(label) {
+  own <- regmatches(label, regexec(paste0(
+    "^((?:(?!(?:fig(?:ure)?|table)(?!\\p{L}))[\\p{L} .])*)(fig(?:ure)?|table|)\\.?\\s*",
+    "([A-Z]?[0-9][0-9A-Z.-]*|)$"), label, ignore.case = TRUE, perl = TRUE))[[1L]][-1L]
+  if (length(own) && (nzchar(own[[2L]]) || (grepl("\\p{L}{3}", own[[1L]], perl = TRUE) && nzchar(own[[3L]])))) own
 }
 
-.ftr_float_name <- function(kind, label) {
-  word <- if (identical(kind, "figure")) "Figure" else "Table"
-  if (startsWith(tolower(label), substr(tolower(word), 1L, 3L))) label else paste(word, label)
+.ftr_mention_pattern <- function(kind, label) {
+  words <- c(figure = "fig(?:ure)?s?\\.?", table = "(?:tables?|tabs?\\.)")
+  word <- words[[kind]]
+  own <- .ftr_label_words(label)
+  if (length(own)) {
+    word <- if (nzchar(own[[2L]])) words[[if (grepl("^fig", own[[2L]], ignore.case = TRUE)) "figure" else "table"]] else
+      "(?:e?s\\b)?"  # "Schemes 1 and 2"
+    before <- gsub("[ .]", "", own[[1L]])
+    if (nzchar(before)) word <- paste0(gsub("(.)", "\\1[\\\\s.]*", before), word)
+    label <- own[[3L]]
+  }
+  # "2" is not in "25" or "2.5", and "I" not in "II" or "table is"
+  end <- if (grepl("[0-9]$", label)) "(?!\\d)(?!\\.\\d)" else "(?!\\w)"
+  # (no "\\b" at the start: it does not know the letters of other alphabets)
+  paste0("(?<![\\p{L}\\p{N}_])", word,
+         "\\s*(?:[\\w.]+\\s*(?:,\\s*(?:and\\b|&)|,|\\band\\b|&|-|\u2013|\\bto\\b)\\s*)*",
+         .ftr_escape_regex(label), end)
+}
+
+# "Figures 1-3" as "Figures 1, 2, 3", which names Figure 2 too; also "S1-S3" and "1a-3b"
+.ftr_spell_ranges <- function(x) {
+  at <- gregexpr(paste0("(?<![\\w.])([A-Z]?)[0-9]{1,2}[a-z]?\\s*(?:\\p{Pd}|\u2212|(?:to|through)\\b)\\s*",
+                        "\\1?[0-9]{1,2}(?![0-9%]|[A-Za-z]{2}|\\.[0-9])"), x, perl = TRUE)
+  regmatches(x, at) <- lapply(regmatches(x, at), \(found) vapply(found, \(range) {
+    n <- as.integer(regmatches(range, gregexpr("[0-9]+", range))[[1L]])
+    if (n[[1L]] < n[[2L]]) paste0(sub("[0-9].*$", "", range), n[[1L]]:n[[2L]], collapse = ", ") else range
+  }, character(1)))
+  x
+}
+
+# A row that only marks where a figure or table goes ("[Insert Table 2 about here]",
+# "Figure 1 here", "Insert Table 2")
+.ftr_place_note <- local({
+  floats <- "(?:fig(?:ure)?s?\\.?|tables?)\\s*\\w+(?:\\s*(?:,|and|&)\\s*\\w+)*"
+  here <- "\\s+(?:goes\\s+)?(?:(?:about|near|around|approximately)\\s+)?here"
+  paste0("^\\W*(?:please\\s+)?(?:(?:insert|place)\\s+", floats, "(?:", here, ")?|", floats, here, ")\\W*$")
+})
+
+.ftr_float_name <- function(kind, label, caption) {
+  if (!length(.ftr_label_words(label))) return(paste(if (identical(kind, "figure")) "Figure" else "Table", label))
+  # as printed, with its spaces
+  printed <- regexpr(paste0("^", .ftr_mention_pattern(kind, label)), caption, ignore.case = TRUE, perl = TRUE)
+  if (printed %in% 1L) regmatches(caption, printed) else label
 }
 
 .ftr_paper_rows <- function(p) {
@@ -487,8 +531,17 @@
   }
   if (!length(parts)) return(empty)
   floats <- dplyr::bind_rows(parts)
+  # the readers list "Scheme 1" as the figure "1"; its caption has the word
+  printed <- "(?s)^(scheme|chart|plate|box)\\.?\\s*([A-Z]?[0-9]+)\\b.*$"
+  other <- grepl(printed, floats$caption, ignore.case = TRUE, perl = TRUE) &
+    (sub(printed, "\\2", floats$caption, ignore.case = TRUE, perl = TRUE) == floats$label) %in% TRUE
+  floats$label[other] <- sub(printed, "\\1 \\2", floats$caption[other], ignore.case = TRUE, perl = TRUE)
 
-  captions <- unique(floats$caption_text_id[!is.na(floats$caption_text_id)])
+  # rows that do not refer to a figure or table: captions, and notes for its place
+  sents <- tryCatch(text_search(p), error = \(e) data.frame(text_id = integer(0), text = character(0)))
+  notes <- grepl(.ftr_place_note, sents$text, ignore.case = TRUE, perl = TRUE)
+  captions <- unique(c(floats$caption_text_id[!is.na(floats$caption_text_id)],
+                       suppressWarnings(as.integer(sents$text_id[notes]))))
 
   xref_map <- list()
   xref <- .field(p, "xref")
@@ -497,7 +550,7 @@
     ok <- xref$xref_type %in% c("figure", "table") & !is.na(xref$target_id)
     if (any(ok)) {
       tids <- if ("text_id" %in% names(xref)) suppressWarnings(as.integer(xref$text_id[ok])) else rep(NA_integer_, sum(ok))
-      # Exclude cross-references sitting inside caption rows, matching the text fallback
+      # Exclude cross-references sitting inside these rows, matching the text fallback
       in_cap <- !is.na(tids) & (tids %in% captions)
       keys <- paste(xref$xref_type[ok], as.character(xref$target_id[ok]), sep = "\u001f")
       for (i in which(!in_cap)) {
@@ -506,10 +559,10 @@
     }
   }
 
-  sents <- tryCatch(text_search(p), error = \(e) data.frame(text_id = integer(0), text = character(0)))
   body_mask <- if (nrow(sents)) !(sents$text_id %in% captions) & !is.na(sents$text) else logical(0)
   body_tids <- if (nrow(sents)) suppressWarnings(as.integer(sents$text_id[body_mask])) else integer(0)
   body_txt <- if (nrow(sents)) as.character(sents$text[body_mask]) else character(0)
+  body_spelled <- .ftr_spell_ranges(body_txt)
 
   n <- nrow(floats)
   refs <- rep(NA_integer_, n)
@@ -523,7 +576,8 @@
     lab <- floats$label[[i]]
     if (!length(hits) && !is.na(lab) && nzchar(lab) && length(body_txt)) {
       pat <- .ftr_mention_pattern(floats$kind[[i]], lab)
-      matched <- grepl(pat, body_txt, ignore.case = TRUE, perl = TRUE)
+      matched <- grepl(pat, body_txt, ignore.case = TRUE, perl = TRUE) |
+        grepl(pat, body_spelled, ignore.case = TRUE, perl = TRUE)
       if (any(matched)) {
         hits <- body_tids[matched]
         how <- "text"
@@ -586,7 +640,7 @@
   missing <- table[table$references %in% 0L, , drop = FALSE]
   checked <- sum(!is.na(table$references))
   names_miss <- if (nrow(missing)) {
-    mapply(.ftr_float_name, missing$kind, missing$label, SIMPLIFY = TRUE, USE.NAMES = FALSE)
+    mapply(.ftr_float_name, missing$kind, missing$label, missing$caption, SIMPLIFY = TRUE, USE.NAMES = FALSE)
   } else character(0)
 
   # a figure or table with neither a label nor a linked reference is in the

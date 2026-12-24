@@ -99,12 +99,15 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
     to_warn <- xrefs[, c("doi", "warning", "reftext")] |>
       unique()
 
-    summary_text <- sprintf("We found %d citation%s to papers that are commonly miscited.", nrow(table), plural(nrow(table)))
+    # papers, not rows of the table: a paper has a row for each sentence and
+    # warning, and one row without a sentence when no citation of it was found
+    n_papers <- dplyr::n_distinct(tolower(table$doi))
+    summary_text <- sprintf("We found %d commonly miscited paper%s among the references.", n_papers, plural(n_papers))
 
     report <- character(0)
     for (i in seq_along(to_warn$doi)) {
       warn_doi <- to_warn$doi[[i]]
-      all_instances <- xrefs$citation[xrefs$doi == warn_doi]
+      all_instances <- unique(xrefs$citation[xrefs$doi == warn_doi & !is.na(xrefs$citation)])
       instances <- head(all_instances, 5)
 
       n_head <- length(instances)
@@ -115,13 +118,13 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
       )
 
       report[[i]] <- sprintf(
-        "**%s**\n\n%s\n\n%s\n\n*%s Instance%s:*\n\n%s",
+        "**%s**\n\n%s\n\n%s\n\n%s",
         warn_doi,
         to_warn$reftext[[i]],
         to_warn$warning[[i]],
-        instance_n,
-        plural(length(all_instances)),
-        paste(">", instances, collapse = "\n\n")
+        if (n_all == 0) "We found no sentence that cites this paper." else
+          sprintf("*%s Instance%s:*\n\n%s", instance_n, plural(n_all),
+                  paste(">", instances, collapse = "\n\n"))
       )
     }
     report <- c(paste(checked_text, "Check that your text describes each paper below correctly. This module does not judge how a paper is cited, so correct citations are listed too."), report)

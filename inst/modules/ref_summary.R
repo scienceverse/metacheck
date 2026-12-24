@@ -19,7 +19,7 @@
 #' @returns report list
 ref_summary <- function(paper, ..., llm = llm_use()) {
   # if all tables null, quit here
-  table <- ref_table(paper)
+  refs <- table <- ref_table(paper)
   if (nrow(table) == 0) {
     to_return <- list(
       traffic_light = "na",
@@ -54,9 +54,11 @@ ref_summary <- function(paper, ..., llm = llm_use()) {
 
   # create return items ----
 
-  # one row per reference: several replications or PubPeer rows for a
-  # reference repeated it, so the summary counted 7 references for a paper
-  # with 6 (U119); their values are combined
+  # one row per reference: ref_table() repeats a reference that has several
+  # bib_match rows. Several replications or PubPeer rows for a reference
+  # repeated it too, so the summary counted 7 references for a paper with 6
+  # (U119); their values are combined
+  table <- table[!duplicated(table[, c("paper_id", "bib_id")]), , drop = FALSE]
   one_per_ref <- function(tbl) {
     keys <- c("paper_id", "bib_id")
     vals <- setdiff(names(tbl), keys)
@@ -75,10 +77,16 @@ ref_summary <- function(paper, ..., llm = llm_use()) {
     if (!"no_match" %in% names(acc)) acc$no_match <- NA
     acc <- acc[!duplicated(acc[, c("paper_id", "bib_id")]), , drop = FALSE]
     mm <- grep("_mismatch$", names(acc), value = TRUE)
+    # ref_accuracy searches no titles for a paper that was not looked up at Crossref
+    papers <- if (.is_paper_list(paper)) paper else list(paper)
+    not_looked_up <- unlist(lapply(papers, \(p)
+      if (NROW(p$bib_match) == 0 && !isTRUE(attr(p$bib_match, "looked_up"))) as.character(p$paper_id)))
     acc$accuracy_mismatch <- vapply(seq_len(nrow(acc)), \(i) {
       # a title search found the work nowhere, or failed
       if (isTRUE(acc$not_found[[i]])) return("not found")
       if (isTRUE(acc$search_failed[[i]])) return("not checked")
+      # an entry that was not read reliably is not compared, also when it has a record
+      if (isTRUE(acc$tier[[i]] == "unreadable")) return("not read")
       if (isTRUE(acc$no_match[[i]])) {
         # ref_accuracy's tier says why there is no record: a cited DOI that
         # does not exist is not the same as one that was not looked up
@@ -86,8 +94,7 @@ ref_summary <- function(paper, ..., llm = llm_use()) {
                       unresolved = "DOI not found",
                       registered = , unconfirmed = "not checked",
                       not_checked = "not looked up",
-                      unreadable = "not read",
-                      "no match"))
+                      if (acc$paper_id[[i]] %in% not_looked_up) "not looked up" else "no match"))
       }
       hit <- mm[vapply(mm, \(m) isTRUE(acc[[m]][[i]]), logical(1))]
       if (length(hit)) paste(sub("_mismatch$", "", hit), collapse = ", ") else NA_character_
@@ -98,8 +105,11 @@ ref_summary <- function(paper, ..., llm = llm_use()) {
 
   ## pubpeer ----
   if (!is.null(tables$pubpeer) && nrow(tables$pubpeer) > 0) {
-    cols <- intersect(c("paper_id", "bib_id", "url"), names(tables$pubpeer))
-    tbl <- tables$pubpeer[, cols]
+    # joined by DOI, as ref_pubpeer lists a DOI that is cited twice once
+    cols <- intersect(c("paper_id", "doi", "url"), names(tables$pubpeer))
+    tbl <- dplyr::inner_join(refs[, c("paper_id", "bib_id", "doi")],
+                             tables$pubpeer[, cols], by = c("paper_id", "doi"))
+    tbl$doi <- NULL
     if ("url" %in% names(tbl)) {
       tbl$pubpeer <- ifelse(is.na(tbl$url), NA_character_, link(tbl$url, "Link"))
       tbl$url <- NULL

@@ -44,16 +44,19 @@ ref_retraction <- function(paper, llm = llm_use()) {
     )
     return(norefs)
   }
+  # (a reference with several bib_match rows is in bib several times)
+  n_doi <- nrow(unique(bib[, c("paper_id", "bib_id")]))
 
   ## join to rw table
   # DOIs compared in lower case: a fifth of the RetractionWatch DOIs have
   # capitals (the Wakefield paper, 10.1016/S0140-6736(97)11096-0), while
   # reference DOIs are lower case, so they were never flagged (U157). A DOI
   # listed under two spellings gets both notices; the reference keeps its DOI.
+  # Percent-encoding is undone on both sides ("%3c" for "<").
   # Only the rows for this paper's DOIs are grouped: grouping all 61,000 rows
   # of the database took about two seconds on every run.
   rw_idx <- .rw_index()
-  bib$.doi_key <- tolower(bib$doi)
+  bib$.doi_key <- tolower(doi_clean(bib$doi))
   keep_rw <- rw_idx$doi_lower %in% bib$.doi_key
   rw_lower <- rw_idx$df[keep_rw, , drop = FALSE]
   rw_lower$.doi_key <- rw_idx$doi_lower[keep_rw]
@@ -100,7 +103,9 @@ ref_retraction <- function(paper, llm = llm_use()) {
   summary_table <- dplyr::summarise(
     table,
     .by = "paper_id",
-    retractionwatch = sum(!is.na(retractionwatch)),
+    # an article that is in the reference list twice counts once, also with its
+    # DOI in two spellings
+    retractionwatch = dplyr::n_distinct(tolower(doi_clean(doi))),
   )
 
   # summary_text & report ----
@@ -108,18 +113,18 @@ ref_retraction <- function(paper, llm = llm_use()) {
     summary_text <- "No citations to articles in the RetractionWatch database were found."
     report <- sprintf(
       "%s %s",
-      .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text
+      .ref_checked_text(n_doi, n_refs), summary_text
     )
   } else {
     ## sumary_text ----
+    n_articles <- dplyr::n_distinct(tolower(doi_clean(table$doi)))
     summary_text <- sprintf(
       "You cited %d article%s in the RetractionWatch database.",
-      nrow(table),
-      plural(nrow(table))
+      n_articles,
+      plural(n_articles)
     )
 
     ## report_text ----
-    n_doi <- sum(!is.na(bib$doi))
     report_text <- sprintf(
       "%s %s\n\nCheck if you are aware of the retraction, correction, expression of concern, or reinstatement for each reference, and consider whether it still supports your claims.",
       .ref_checked_text(n_doi, n_refs), summary_text

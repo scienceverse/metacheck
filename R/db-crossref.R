@@ -289,8 +289,10 @@ doi_csl <- function(doi) {
                         accept = "application/vnd.citationstyles.csl+json",
                         max_tries = 2, timeout_s = 30)
   first <- \(x) if (length(x)) as.character(unlist(x)[[1]]) else NA_character_
-  # CSL types, as bib_match names them (see .bibtype_convert())
-  csl_type <- c("article-journal" = "article", "book" = "book",
+  # CSL types, as bib_match names them (see .bibtype_convert()); "article" is a
+  # preprint or another text that is in no journal
+  csl_type <- c("article-journal" = "article", "article" = "misc", "book" = "book",
+                "dataset" = "dataset", "software" = "software",
                 "chapter" = "incollection", "paper-conference" = "inproceedings",
                 "report" = "techreport", "thesis" = "phdthesis",
                 "entry-encyclopedia" = "incollection", "entry-dictionary" = "incollection")

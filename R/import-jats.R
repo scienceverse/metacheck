@@ -1164,7 +1164,9 @@
   }
   float_tei <- function(node, i, is_table) {
     label <- m1(node, "./label")
-    number <- .tei_squish(sub("^(fig(ure)?|tab(le)?|scheme|chart|plate|box)\\.?", "", label, ignore.case = TRUE))
+    # (not the start of another word, as in "Figura 1" and "Tabla 1")
+    number <- .tei_squish(sub("^(fig(ure)?|tab(le)?|scheme|chart|plate|box)(?!\\p{L}{2})\\.?", "", label,
+                              ignore.case = TRUE, perl = TRUE))
     number <- sub("[.:]$", "", number)
     desc <- caption_markup(node)
     if (is_table) {

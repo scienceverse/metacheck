@@ -166,6 +166,17 @@
   float_label <- vapply(floats, \(f) {
     gsub("\\s", "", .xml_find1_text(f, "./label"))
   }, character(1)) |> na_if_empty()
+  # Grobid puts every number of the heading into the label ("5 Figure 2" gives
+  # "52"): the number is the first one behind the word. In a heading in spaced
+  # letters it can have a space ("F I G U R E 1 0"). Without the word, numbers
+  # joined into one ("2 4" gives "24") are no label
+  number <- stringi::stri_match_first_regex(float_head, paste0(
+    "(?i)\\b(?:(?:fig(?:ure)?s?|tab(?:le)?)\\b\\.?\\s*([0-9]+)|",
+    "(?:f i g u r e|t a b l e)\\s*([0-9](?: ?[0-9])?)\\b)"))
+  number <- gsub(" ", "", dplyr::coalesce(number[, 2], number[, 3]))
+  joined <- grepl("^[0-9]+$", float_label) & nzchar(float_head) &
+    (!is.na(number) | !stringi::stri_detect_fixed(float_head, float_label))
+  float_label[joined] <- number[joined]
   float_page <- vapply(floats, \(f) {
     coords <- xml2::xml_attr(f, "coords")
     if (is.na(coords)) {

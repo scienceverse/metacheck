@@ -485,6 +485,18 @@ report_type <- function(report_type = NULL) {
     # either had every essential detail and are not a to-do item.
     has_na <- Reduce(`|`, lapply(tbl[present], is.na)) | tbl[["power_type"]] %in% "unknown"
     tbl[has_na, , drop = FALSE]
+  },
+  # bib_id is empty for a citation without an entry and contents for an entry
+  # without a citation: neither is a status, but both were shown as "NA". Rows
+  # are grouped by type, and a citation is shown before its sentence. A row
+  # without a type is a reference that could not be checked (merged in from the
+  # second table), which is nothing to correct.
+  ref_consistency = function(tbl) {
+    tbl <- tbl[!is.na(tbl$type), , drop = FALSE]
+    shown <- tbl[["reference or sentence"]]
+    cited <- ifelse(is.na(tbl$contents), "", sprintf("\"%s\"", tbl$contents))
+    shown <- ifelse(is.na(shown), cited, paste0(cited, ifelse(nzchar(cited), " in: ", ""), shown))
+    unique(data.frame(type = tbl$type, "reference or sentence" = shown, check.names = FALSE))
   }
 )
 

@@ -970,3 +970,15 @@ test_that("crossref_doi asks one at a time for what a request for several did no
   expect_equal(obs$DOI, doi)
   expect_equal(obs$error, rep("connection error", 5))
 })
+
+test_that("doi_csl keeps the type of data, software and preprints", {
+  # CSL's "article" is a preprint or another text that is in no journal
+  type <- NULL
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = \(u, ...) list(httr2::response(
+    200, headers = list(`Content-Type` = "application/vnd.citationstyles.csl+json"),
+    body = charToRaw(sprintf('{"DOI":"10.7910/DVN/X","title":"T","type":"%s"}', type)))))
+  expected <- c(dataset = "dataset", software = "software", article = "misc", "article-journal" = "article")
+  for (type in names(expected)) {
+    expect_equal(doi_csl("10.7910/DVN/X")$bib_type, expected[[type]], label = type)
+  }
+})

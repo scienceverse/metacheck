@@ -277,3 +277,17 @@ test_that("the notes below a table are read with its caption", {
   p <- module_run(paper, "stat_p_exact")$table
   expect_equal(p$not_a_test %in% "marker", c(FALSE, TRUE, TRUE))
 })
+
+test_that("a label is the number behind the word Figure or Table of the heading", {
+  # Grobid's label holds every number of the heading
+  heads <- c("5 Figure 2" = "52", "Figure 11 :Figure 12 :" = "1112", "F I G U R E 1 0" = "10",
+             "47 F I G U R E 1 0" = "4710", "Figure 3 0 10 20" = "301020",
+             "Fig. 3" = "3", "Figure S1" = "S1", "12" = "12", "2 4" = "24")
+  f <- withr::local_tempfile(fileext = ".tei.xml")
+  writeLines(c(
+    "<TEI xmlns=\"http://www.tei-c.org/ns/1.0\"><teiHeader/><text><body><div><p>Some text.</p></div>",
+    sprintf("<figure xml:id=\"fig_%d\"><head>%s</head><label>%s</label><figDesc>Means.</figDesc></figure>",
+            seq_along(heads), names(heads), heads),
+    "</body></text></TEI>"), f)
+  expect_equal(.grobid_to_bibr(f)$figure$label, c("2", "11", "10", "10", "3", "3", "S1", "12", NA))
+})

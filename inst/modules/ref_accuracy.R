@@ -12,20 +12,20 @@
 #'
 #' **References without a DOI** are compared with Crossref's match when its title is almost the cited title (a character similarity of at least 0.9), or is similar and has a Crossref score of at least `suggest_score`; the others are searched by their title in Crossref, DataCite and Semantic Scholar. A record whose title, authors, journal or year differ flags the reference. A record that agrees has its DOI suggested, if it is the only work with a DOI, that title and that year among the records found. A reference found in none of the sources is listed as not found, not flagged: most are books, reports and web pages that these sources do not hold, but a journal article that cannot be found may have a wrong title or may not exist. Each reference without a suggested DOI is listed with the reason. Titles of fewer than three words, and works the reference calls unpublished, are not searched.
 #'
-#' **Books** and other works not cited as articles (as the PDF reader classifies the reference) are never flagged when they have no DOI, because the record found by their title is often not the cited work. They can still get a suggested DOI, when the record lists the cited authors or lists no authors (as publishers' records of books often do). A journal article is not suggested for a cited book, as a journal article with a book's title is usually a review of it; the exception is a reference that names the journal outside the title, which is probably an article that the PDF reader wrongly classified as a book.
+#' **Books** and other works not cited as articles or conference papers (as the PDF reader classifies the reference) are never flagged when they have no DOI, because the record found by their title is often not the cited work. They can still get a suggested DOI, when the record lists the cited authors or lists no authors (as publishers' records of books often do). A journal article is not suggested for a cited book, as a journal article with a book's title is usually a review of it; the exception is a reference that names the journal outside the title, which is probably an article that the PDF reader wrongly classified as a book. A conference paper without a DOI is compared only with the record of a conference paper, as the same work in a journal is another version of it.
 #'
 #' **Fields.** Differences that are usually harmless are tolerated:
 #'
 #' - **DOI**: URL wrappers, spaces, punctuation, the old double slash (`10.1037//`), and DOIs truncated or split by a PDF line-break hyphen when the intact DOI is recoverable. A cited DOI that the registry lists as an alias of the record's DOI is a note.
 #' - **Year**: up to `year_tolerance` years, or the year of the record's online, print or issue date. A year off by one more year is a note when it is near the year the DOI was created or the work accepted.
 #' - **Authors**: the record's first `max_authors` surnames must all be cited, its first author first. Surnames are compared on their letters (accents, spacing and case are ignored), allowing shortened compound surnames, particles, ASCII umlaut/Nordic transliterations (`ue`, `oe`, `ae`, `aa`), and corrupted replacement characters in the registry record. A list truncated with "et al." needs only the authors it cites, and given and family names swapped on one side are a note (as they are often metadata errors).
-#' - **Journal**: ISO 4 abbreviations and common contractions (`Jt.`, `Natl.`, `Compost`), acronyms, a journal code in capitals as the record's name (`QUAGEO`), "&" for "and", British and American spellings, European stopwords, bilingual `=` titles, publisher journal codes, a missing subtitle, a 1-character tail or transposition typo in a long word of a multi-word name, and a conference's proceedings cited without "Proceedings of" or by its acronym ("AAAI"). No word may be skipped. A journal cited by another of its names is accepted when Wikidata gives that name for the journal or for its predecessor or successor (including aliases with a city or subtitle); other names may be flagged. Only journal articles are compared.
+#' - **Journal**: ISO 4 abbreviations and common contractions (`Jt.`, `Natl.`, `Compost`), acronyms, a journal code in capitals as the record's name (`QUAGEO`), "&" for "and", British and American spellings, European stopwords, bilingual `=` titles, publisher journal codes, a missing subtitle, a 1-character tail or transposition typo in a long word of a multi-word name, and a conference's proceedings cited without "Proceedings of" or by its acronym ("AAAI"). No word may be skipped. A journal cited by another of its names is accepted when Wikidata gives that name for the journal or for its predecessor or successor (including aliases with a city or subtitle); other names may be flagged. Only references to journal articles are compared; when Semantic Scholar has the work as a conference paper, the name of its conference may stand inside the cited one ("Advances in Neural Information Processing Systems"), also as an acronym ("Proc. of ICML").
 #' - **Title**: case, punctuation, Unicode forms, a missing subtitle, a translation in square brackets, corrupted replacement characters in the registry record, and British, Canadian and Australian spellings (folded to the American from VarCon's list of spelling variants). Any other difference, even of one word, is flagged; for a record known to be of software or data, a different title or year is a note.
-#' - **Preprints**: a cited preprint is not compared on its year, journal or title with its published version, which is a note. A reference cited in a journal whose work is found only as a preprint is flagged, unless its venue is a conference.
+#' - **Preprints**: a cited preprint is not compared on its year, journal or title with its published version, which is a note. A cited arXiv preprint may have a later year than its record, as arXiv's own citation gives the year of the latest version, and an SSRN preprint any other year. A reference cited in a journal whose work is found only as a preprint is flagged, unless its venue is a conference.
 #'
 #' Each limit errs towards not flagging, to keep false alarms few; they are judgement calls set on the papers described under validation. Raising `title_similarity` or `suggest_score` compares fewer records, so it gives fewer flags but also fewer suggested DOIs. Entries that were not read reliably from the PDF (two references read as one, a DOI read without its reference) are listed and not compared. The report shows each difference as a diff of the printed reference and the record.
 #'
-#' <validation>In the earlier 30-paper Psychological Science development benchmark (1,269 references), the module flagged 29 references (24 citation errors by hand), suggested 561 DOIs (63/64 checked correct), and caught 140/141 synthetic errors in references with a DOI; on CiteTracer, it flagged or listed as not found 68% of fabricated citations (including 197/197 fabricated venues on the current code) and flagged 0.7% of real ones. In a held-out multi-discipline sample of 160 papers across 8 journals (480 sampled references, `semantic_scholar = FALSE`), it flagged 5.8% of references (28/480): 36% were genuine citation errors (10/28, 95% CI 21-54%), with 25% PDF-reading artifacts, 18% registry or preprint-revision differences, and 21% overly strict rules or title-search mismatches, while 30/30 sampled suggested DOIs were correct. In 24 separate full-bibliography papers (1,622 references), median flags per paper was 2.0 (range 0-15; 25/50 audited flags were citation errors, 50%, 95% CI 37-63%). Precision is highest on cleanly typeset APA papers with full English journal names and lower (~35-50%) on heterogeneous biomedical or preprint-heavy PDFs; check every flag against the original source.</validation>
+#' <validation>In the earlier 30-paper Psychological Science development benchmark (1,269 references), the module flagged 29 references (24 citation errors by hand), suggested 561 DOIs (63/64 checked correct), and caught 140/141 synthetic errors in references with a DOI; on CiteTracer, it flagged or listed as not found 68% of fabricated citations (including 197/197 fabricated venues, measured before the name of a conference was accepted inside that of its proceedings) and flagged 0.7% of real ones. In a held-out multi-discipline sample of 160 papers across 8 journals (480 sampled references, `semantic_scholar = FALSE`), it flagged 5.8% of references (28/480): 36% were genuine citation errors (10/28, 95% CI 21-54%), with 25% PDF-reading artifacts, 18% registry or preprint-revision differences, and 21% overly strict rules or title-search mismatches, while 30/30 sampled suggested DOIs were correct. In 24 separate full-bibliography papers (1,622 references), median flags per paper was 2.0 (range 0-15; 25/50 audited flags were citation errors, 50%, 95% CI 37-63%). Precision is highest on cleanly typeset APA papers with full English journal names and lower (~35-50%) on heterogeneous biomedical or preprint-heavy PDFs; check every flag against the original source.</validation>
 #'
 #' @keywords reference
 #'
@@ -81,8 +81,9 @@
 #'     but doi.org returned no record; "unconfirmed": doi.org could not be asked; "not_checked":
 #'     its paper was not looked up (these three are not checked). "crossref": no
 #'     DOI, and `add_bib_match()` found a record. "search": no DOI, and a title
-#'     search found a record that disagrees (flagged). "none": no DOI and no
-#'     record. "unreadable": not read reliably from the PDF (see
+#'     search found a record that disagrees (flagged). "none": no DOI, and no
+#'     record from `add_bib_match()`; a title search may still have found the
+#'     work (see `doi_suggested` and `published_doi`). "unreadable": not read reliably from the PDF (see
 #'     `read_problem`). "fragment": a DOI read as an entry of its own.
 #'   - `incoherent`: the reference is flagged.
 #'   - `doi_mismatch`, `title_mismatch`, `author_mismatch`, `year_mismatch`,
@@ -96,8 +97,8 @@
 #'     citation or the record (a note).
 #'   - `record_note`: a difference that comes from the record and not from
 #'     the citation, so it is a note and not a flag: a publisher, repository
-#'     or university in place of the journal, or the title and year of a
-#'     software or data record.
+#'     or university in place of the journal, the title and year of a
+#'     software or data record, or the year of a preprint's record.
 #'   - `preprint_only`: the reference is cited in a journal, but only a
 #'     preprint with its title was found (flagged).
 #'   - `published_doi`: the cited preprint has a published version with this
@@ -109,7 +110,8 @@
 #'   - `search_failed`: for a reference without a DOI, the title search failed,
 #'     or Semantic Scholar was not searched, so it is not known whether the work
 #'     exists.
-#'   - `no_match`: no record was retrieved, for whatever reason (see `tier`).
+#'   - `no_match`: no record was found for the reference, for whatever reason
+#'     (see `tier`), or only one that did not fit well enough to suggest its DOI.
 #'   - `doi_exists`, `doi_ra`: doi.org's answer for a DOI without a Crossref record.
 #'   - `record_source`: where the compared record comes from (for a DOI, the agency that registered it).
 #'
@@ -1120,6 +1122,21 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       FALSE
     }
   })
+  # Semantic Scholar's name of a conference is often not the one that is cited:
+  # it is not compared for a reference that was read as a conference paper, and
+  # may stand inside the cited name of the proceedings ("Advances in Neural
+  # Information Processing Systems", "Proceedings of the 34th International
+  # Conference on Machine Learning"), in full or as an acronym ("Proc. of ICML",
+  # "KDD '16" for "Knowledge Discovery and Data Mining")
+  conference_named <- \(i, rec) {
+    rec$type %in% "Conference" & (table$bib_type.orig[i] %in% "conference_paper" | mapply(\(a, b) {
+      ta <- journal_tokens(a); tb <- journal_tokens(b)
+      initials <- toupper(paste(substr(tb, 1, 1), collapse = ""))
+      acronyms <- regmatches(a, gregexpr("\\b[A-Z]{3,}\\b", a))[[1]]
+      length(tb) > 1 && (any(vapply(seq_along(ta), \(k) tokens_at(tb, ta, k), logical(1))) ||
+                           any(vapply(acronyms, grepl, logical(1), x = initials, fixed = TRUE)))
+    }, table$container.orig[i], rec$container, USE.NAMES = FALSE))
+  }
   jmm <- which(table$container_mismatch)
   for (k in jmm) {
     if (journal_succeeds(table$container.orig[k], table$container.match[k])) {
@@ -1522,6 +1539,36 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   # is noted (`published_doi`), so that a reviewer can see that it has been
   # superseded.
   preprint_words <- "(?i)\\b(arxiv|corr|biorxiv|medrxiv|psyarxiv|socarxiv|edarxiv|chemrxiv|ssrn|research square|preprints?)\\b"
+  # Is an article's journal one that the printed reference does not name? The
+  # journal's words are looked for outside the title ("Language" in "... early
+  # language comprehension" names no journal), abbreviated or split at a line
+  # break as in the journal comparison. The record's title is taken out when it
+  # is in the printed reference, else the cited title, which may hold the
+  # journal when the reference was misread as a book. A preprint server
+  # registered as a journal ("SSRN Electronic Journal") is none.
+  other_journal <- \(journal, text, record_title, cited_title) {
+    join <- \(x) gsub("(?<=[a-z])- (?=[a-z])", "", x, perl = TRUE)
+    named <- vapply(seq_along(journal), \(i) {
+      if (blank(journal[i]) || is.na(text[i])) return(FALSE)
+      tb <- journal_tokens(journal[i])
+      tt <- journal_tokens(join(text[i]))
+      for (title in stats::na.omit(c(record_title[i], cited_title[i]))) {
+        ti <- journal_tokens(join(title))
+        if (!length(ti) || length(tt) < length(ti)) next
+        pos <- which(vapply(seq_len(length(tt) - length(ti) + 1L),
+                            \(k) identical(as.character(tt[k + seq_along(ti) - 1L]), as.character(ti)), logical(1)))
+        if (length(pos)) {
+          mask <- pos[1] + seq_along(ti) - 1L
+          tt[mask] <- "\001"
+          if (!is.null(attr(tt, "raw"))) attr(tt, "raw")[mask] <- "\001"
+          break
+        }
+      }
+      length(tb) > 0 && length(tt) >= length(tb) &&
+        any(vapply(seq_len(length(tt) - length(tb) + 1L), \(k) tokens_at(tb, tt, k), logical(1)))
+    }, logical(1))
+    !named & !grepl(preprint_words, journal, perl = TRUE)
+  }
   cited_preprint <- table$bib_type.orig %in% "preprint" |
     (!blank(table$container.orig) & grepl(preprint_words, table$container.orig, perl = TRUE)) |
     (blank(table$container.orig) & grepl(preprint_words, table$text, perl = TRUE))
@@ -1595,9 +1642,9 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   listed <- if (length(check)) check[vapply(check, listed_journal, logical(1))] else character(0)
   journal_cited <- !cited_preprint & !blank(table$container.orig) &
     (!looks_like_conference | table$container.orig %in% listed) &
-    !table$bib_type.orig %in% c("inproceedings", "proceedings", "conference",
-                                "book", "inbook", "incollection", "techreport",
-                                "phdthesis", "mastersthesis", "misc", "preprint")
+    !table$bib_type.orig %in% c("inproceedings", "proceedings", "conference", "conference_paper",
+                                "book", "inbook", "incollection", "book_chapter", "techreport", "report",
+                                "phdthesis", "mastersthesis", "thesis", "misc", "preprint")
   table$preprint_only <- FALSE
 
 
@@ -2070,7 +2117,19 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   # A cited preprint whose DOI leads to the published article is not compared
   # on its year or journal either.
   article_set <- c("article", "journal_article", "inproceedings")
-  provided_pub <- table$tier %in% "provided" & cited_preprint &
+  # a preprint record: Crossref's posted content, Semantic Scholar's and
+  # DataCite's preprints, and the DOIs of arXiv (prefix 10.48550) and of SSRN,
+  # whose preprints Crossref has as articles in the "SSRN Electronic Journal"
+  is_ssrn <- \(doi) grepl("^10\\.2139/ssrn", doi, ignore.case = TRUE)
+  is_preprint_rec <- \(type, doi) type %in% c("posted-content", "Preprint") |
+    grepl("^10\\.48550/", doi, ignore.case = TRUE) | is_ssrn(doi)
+  # its record has the year in which it was posted: a later version has a later
+  # year (arXiv's own citation gives the latest), and a paper on SSRN can be older
+  other_version <- \(cited, record, doi) (cited > record | is_ssrn(doi)) %in% TRUE
+  # the cited preprint itself is no published version of it, and has no journal
+  own_preprint <- cited_preprint & is_preprint_rec(table$bib_type.match, table$doi.match)
+  table$container_mismatch[own_preprint] <- FALSE
+  provided_pub <- table$tier %in% "provided" & cited_preprint & !own_preprint &
     table$bib_type.match %in% article_set &
     (table$title_agrees | table$title_starts_same) %in% TRUE
   table$year_mismatch[provided_pub] <- FALSE
@@ -2103,6 +2162,12 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
            "The record is of software or data: its title can be the name of the deposit and its year that of another version, so these were not compared.")
   table$year_mismatch[soft_year] <- FALSE
   table$title_mismatch[soft_title] <- FALSE
+  posted <- own_preprint & (table$year_mismatch %in% TRUE) &
+    other_version(table$year.orig, table$year.match, table$doi.match)
+  add_note(which(posted), sprintf(
+    "The record is of a preprint posted in %s, and another version of it can have another year, so the year was not compared.",
+    table$year.match[posted]))
+  table$year_mismatch[posted] <- FALSE
   # A record whose title ends in the article's pages was made when older
   # volumes were put online, and has the year of that work ("2010" for an
   # article of 1996).
@@ -2173,25 +2238,36 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   # names, and a DOI is not suggested for one whose record has another year.
   # A book whose authors disagree is not flagged on this match: the title
   # search below looks for a work with the title by the cited authors.
+  # A conference paper is compared like an article, but only with a conference
+  # paper: the same work in a journal is another version of it.
   article_pair <- (is.na(table$bib_type.match) | table$bib_type.match %in% article_set) &
-    (is.na(table$bib_type.orig) | table$bib_type.orig %in% article_set)
+    (is.na(table$bib_type.orig) | table$bib_type.orig %in% article_set) |
+    (table$bib_type.orig %in% "conference_paper" &
+       table$bib_type.match %in% c("inproceedings", "conference_paper"))
   near_same <- (!is.na(title_charsim) & title_charsim >= 0.9) | tc$same
   # A cited journal article whose same-title match is a preprint, a dataset
   # or another record bib_match calls "misc" is not judged on that match: the
   # title search below looks for a published version among several records.
   misc_match <- cr_same_title & journal_cited &
-    table$bib_type.match %in% c("misc", "preprint")
+    (table$bib_type.match %in% c("misc", "preprint") |
+       is_preprint_rec(table$bib_type.match, table$doi.match))
   table$doi_suggested[misc_match] <- FALSE
   compared <- cr_same_title & !misc_match & article_pair & (table$doi_suggested | near_same)
   # a book or report is suggested when it has the cited title and both list
   # authors, which agree; any other is searched
   listed <- vapply(last_names, \(a) any(!is.na(a) & nzchar(a)), logical(1)) &
     !blank(table$authors.orig)
+  # (an article for a cited book only when the reference names its journal, as
+  # it may be a review of the book)
   authors_compared <- cr_same_title & !article_pair & tc$same & listed &
     !table$author_mismatch %in% TRUE
+  chk <- which(authors_compared & !cited_preprint &
+                 table$bib_type.match %in% c("article", "journal_article"))
+  authors_compared[chk] <- !other_journal(table$container.match[chk], table$text[chk],
+                                          table$title.match[chk], table$title.orig[chk])
   book_search <- cr_same_title & !article_pair & !authors_compared
   # a cited preprint whose match is a published version: authors only
-  preprint_pub <- ((compared | authors_compared) & cited_preprint &
+  preprint_pub <- ((compared | authors_compared) & cited_preprint & !own_preprint &
     table$bib_type.match %in% article_set) | provided_pub
   table$year_mismatch[preprint_pub] <- FALSE
   table$container_mismatch[preprint_pub] <- FALSE
@@ -2216,12 +2292,13 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   # a year note stands only for a record that was compared
   note_record[!(table$tier %in% "provided" | compared) | preprint_pub] <- NA
 
-  # A reference without a DOI whose title is not that of Crossref's match is
-  # searched by its title alone, in Crossref (whose title search for
-  # add_bib_match() also uses the authors and journal, and keeps a match only
-  # above a minimum score, which short titles do not reach) and then in
-  # DataCite (arXiv, Zenodo, OSF, data repositories), and then in Semantic
-  # Scholar (conference papers without DOIs). The titles of the first five
+  # A reference without a DOI whose title is not that of Crossref's match, or
+  # that is not compared with it (above), is searched by its title alone, in
+  # Crossref (whose title search for add_bib_match() also uses the authors and
+  # journal, and keeps a match only above a minimum score, which short titles
+  # do not reach) and then in DataCite (arXiv, Zenodo, OSF, data
+  # repositories), and then in Semantic Scholar (conference papers without
+  # DOIs). The titles of the first five
   # records (Semantic Scholar's best match) are compared with the cited
   # title. A reference found in none is listed as not found: a work these
   # sources do not hold (a
@@ -2239,7 +2316,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     "(?i)\\b(unpublished|in preparation|manuscript (submitted|under review)|",
     "submitted for publication|under review|personal communication)\\b"),
     paste(table$text, table$container.orig, table$bib_type.orig), perl = TRUE)
-  searched <- which(!unpublished & (table$tier %in% c("crossref", "none") & (!cr_same_title | misc_match | book_search) |
+  searched <- which(!unpublished & (table$tier %in% c("crossref", "none") &
+                                      (!cr_same_title | misc_match | book_search | (article_pair & !compared)) |
                        table$tier %in% "unresolved") &
                       !blank(table$title.orig) & n_words >= 3 & looked_up)
   table$not_found <- FALSE
@@ -2254,10 +2332,6 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   # the types of records that are articles, preprints or conference papers
   record_article_types <- c("journal-article", "proceedings-article", "posted-content",
                             "JournalArticle", "Conference", "Preprint")
-  # a preprint record: Crossref's posted content, Semantic Scholar's and
-  # DataCite's preprints, and arXiv's DOIs (prefix 10.48550)
-  is_preprint_rec <- \(type, doi) type %in% c("posted-content", "Preprint") |
-    grepl("^10\\.48550/", doi, ignore.case = TRUE)
   table$record_source <- ifelse(table$tier %in% c("provided", "crossref"),
                                 dplyr::coalesce(table$service, "crossref"),
                                 NA_character_)
@@ -2604,7 +2678,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       table$title.orig[ih], rec_hyphen$title,
       (rec_hyphen$type %in% "journal-article" |
          (rec_hyphen$source == "semanticscholar" & !rec_hyphen$type %in% "Preprint")) &
-        !article_number[ih] & !cited_preprint[ih],
+        !article_number[ih] & !cited_preprint[ih] & !conference_named(ih, rec_hyphen),
       USE.NAMES = FALSE)
       flag_h <- amis_h | tmis_h | ymis_h | cmis_h
       if (any(flag_h)) {
@@ -2636,7 +2710,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       logical(1)) | title_check(table$title.orig[rec$i], rec$title, table$text[rec$i],
                                 table$container.orig[rec$i])$same
     rec <- rec[rec$type %in% article_types & near_same &
-                 (is.na(cited_type) | cited_type %in% c("article", "journal_article", "inproceedings")), ]
+                 (is.na(cited_type) | cited_type %in% article_set |
+                    (cited_type %in% "conference_paper" & rec$type %in% c("proceedings-article", "Conference"))), ]
     if (nrow(rec)) {
       search_compared <- TRUE
       i <- rec$i
@@ -2655,14 +2730,15 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       amis <- !is.na(note) & parsing
       tmis <- tmis & parsing
       # a cited preprint is not compared on its year with a published
-      # version; a cited published version may appear up to a year more
+      # version or, when that can be the year of another version, with its
+      # own record; a cited published version may appear up to a year more
       # than `year_tolerance` after its preprint
       pub_of_preprint <- !cited_preprint[i] & rec_preprint
       later <- table$year.orig[i] - rec$year
       # Semantic Scholar gives the year of a work's earliest version
       early <- pub_of_preprint | rec$source == "semanticscholar"
       ymis <- !is.na(ydiff) & ydiff > year_tolerance &
-        !(cited_preprint[i] & !rec_preprint) &
+        !(cited_preprint[i] & (!rec_preprint | other_version(table$year.orig[i], rec$year, rec$doi))) &
         !(early & later > 0 & later <= year_tolerance + 1) &
         # a record made when older volumes were put online (its title ends
         # in the article's pages) has the year of that work
@@ -2686,20 +2762,21 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
           !journal_succeeds(a, b) && !title_spill_in_container(a, b, ct, rt, text)
       }, table$container.orig[i], rec$container, table$text[i], rec$doi,
       table$title.orig[i], rec$title,
-      (rec$type %in% "journal-article" |
-         (rec$source == "semanticscholar" & !rec$type %in% "Preprint")) &
-        !article_number[i] & !cited_preprint[i],
+      (rec$type %in% "journal-article" | rec$source == "semanticscholar") & !rec_preprint &
+        !article_number[i] & !cited_preprint[i] & !conference_named(i, rec),
       USE.NAMES = FALSE)
       pmis <- pub_of_preprint & journal_cited[i] & !rec$pre_unsure
       # For a no-DOI bare title search, do not flag a candidate when zero
       # corroborating metadata fields agree (authors, year, AND journal all
       # disagree or journal is absent): that is usually a different paper that
       # happens to share a short or generic title (e.g. "Memory and consciousness").
+      # A preprint's record says nothing about the cited journal; and SSRN's
+      # preprints, unlike arXiv's, often have generic titles.
       has_au_info <- !blank(table$authors.orig[i]) &
         vapply(rec$authors, \(a) any(!is.na(a) & nzchar(a)), logical(1))
       has_yr_info <- !is.na(table$year.orig[i]) & !is.na(rec$year)
-      has_ct_info <- !blank(table$container.orig[i]) & !blank(rec$container)
-      zero_corrob <- !pmis & has_au_info & amis & has_yr_info & ymis & (!has_ct_info | cmis)
+      has_ct_info <- !blank(table$container.orig[i]) & !blank(rec$container) & !pub_of_preprint
+      zero_corrob <- (!pmis | is_ssrn(rec$doi)) & has_au_info & amis & has_yr_info & ymis & (!has_ct_info | cmis)
       flag <- (amis | tmis | ymis | cmis | pmis) & !zero_corrob
       named <- !is.na(an$swapped)
       table$name_note[i[named]] <- an$swapped[named]
@@ -2709,6 +2786,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       # a published version without a DOI (a conference paper) is not noted
       pub <- !flag & cited_preprint[i] & !rec_preprint & !is.na(rec$doi)
       table$published_doi[i[pub]] <- rec$doi[pub]
+      table$no_match[i[pub]] <- FALSE
       if (any(flag)) {
         f <- i[flag]
         table$tier[f] <- "search"
@@ -2792,35 +2870,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
             jn[ask] <- dplyr::coalesce(cr_rec$`container-title` %||% NA_character_, jn[ask])
           }
         }
-        # the journal's words in the printed reference outside the title
-        # ("Language" in "... early language comprehension" names no
-        # journal), abbreviated or split at a line break as in the journal
-        # comparison. The record's title is taken out when it is in the
-        # printed reference, else the cited title, which may hold the journal
-        # when the reference was misread as a book.
-        join <- \(x) gsub("(?<=[a-z])- (?=[a-z])", "", x, perl = TRUE)
-        named <- !blank(jn) & mapply(\(j, text, titles) {
-          if (is.na(text)) return(FALSE)
-          tb <- journal_tokens(j)
-          tt <- journal_tokens(join(text))
-          for (title in titles[!is.na(titles)]) {
-            ti <- journal_tokens(join(title))
-            if (!length(ti) || length(tt) < length(ti)) next
-            pos <- which(vapply(seq_len(length(tt) - length(ti) + 1L),
-                                \(k) identical(as.character(tt[k + seq_along(ti) - 1L]), as.character(ti)), logical(1)))
-            if (length(pos)) {
-              mask <- pos[1] + seq_along(ti) - 1L
-              tt[mask] <- "\001"
-              if (!is.null(attr(tt, "raw"))) attr(tt, "raw")[mask] <- "\001"
-              break
-            }
-          }
-          length(tb) > 0 && length(tt) >= length(tb) &&
-            any(vapply(seq_len(length(tt) - length(tb) + 1L), \(k) tokens_at(tb, tt, k), logical(1)))
-        }, jn, table$text[i[chk]], Map(c, c1$title[chk], table$title.orig[i[chk]]))
-        # a preprint server registered as a journal ("SSRN Electronic Journal")
-        server <- grepl(preprint_words, jn, perl = TRUE)
-        review[chk] <- typ %in% c("journal-article", "JournalArticle") & !named & !server
+        review[chk] <- typ %in% c("journal-article", "JournalArticle") &
+          other_journal(jn, table$text[i[chk]], c1$title[chk], table$title.orig[i[chk]])
         c1$container[chk] <- ifelse(blank(c1$container[chk]), jn, c1$container[chk])
       }
       ok <- one & has_authors & is.na(note) & !pre & !review
@@ -2846,6 +2897,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
         f <- i[ok]
         c1 <- c1[ok, ]
         table$doi_suggested[f] <- TRUE
+        table$no_match[f] <- FALSE
         table$record_source[f] <- c1$source
         table$doi.match[f] <- c1$doi
         table$record_url[f] <- c1$url
@@ -2893,10 +2945,10 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   n_pub      <- sum(!is.na(table$published_doi))
   n_ynote    <- sum(!is.na(table$year_note))
   n_nnote    <- sum(!is.na(table$name_note))
-  n_refs     <- nrow(table)
+  n_refs     <- sum(table$tier != "fragment")
   n_diff     <- n_inc + n_inc_nodoi
   n_doi      <- n_checked + n_reg + n_unconf + n_unlooked
-  any_compared <- n_checked > 0 || any(compared | authors_compared) ||
+  any_compared <- any(table$tier == "provided") || any(compared | authors_compared) ||
     any(table$doi_suggested)
   summary_text <- paste0(
     if (!any(looked_up))
@@ -3286,7 +3338,6 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       weak & (r$year.match != r$year.orig) %in% TRUE ~ sprintf(
         "Crossref's closest record has the cited title but another year (%s): it may be another edition or version.",
         r$year.match),
-      weak ~ "Crossref's closest record has the cited title but is a book, chapter or report, whose editions share titles, and it is not clear that it is the cited one.",
       .default = "No record found that could be checked against the reference.")
     rec_cell <- ifelse(!is.na(f$source), record_link(f$doi, f$url),
                        ifelse(weak, paste(record_link(r$doi.match, NA), "(?)"), ""))

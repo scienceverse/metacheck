@@ -928,3 +928,20 @@ test_that("read - Wiley: the text of a letter is read", {
   expect_equal(p$text$text, before$text$text)
   expect_equal(p$section$header, before$section$header)
 })
+
+test_that("read - JATS: a label in another language stays whole", {
+  # "Figura 1" was read as the label "ura1"
+  labels <- c("Figura 1", "Abbildung 2", "Fig. 3", "Figure S4")
+  tables <- c("Tabla 1", "Tabelle 2", "Table 3")
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group><article-title>T</article-title></title-group>",
+    "</article-meta></front><body><sec><title>Intro</title><p>Some text here.</p>",
+    paste0("<fig id=\"f", seq_along(labels), "\"><label>", labels, "</label><caption><p>Means.</p></caption></fig>", collapse = ""),
+    paste0("<table-wrap id=\"t", seq_along(tables), "\"><label>", tables, "</label><caption><p>Means.</p></caption>",
+           "<table><tbody><tr><td>1</td></tr></tbody></table></table-wrap>", collapse = ""),
+    "</sec></body></article>"), f)
+  p <- read(f)
+  expect_equal(p$figure$label, c("Figura1", "Abbildung2", "3", "S4"))
+  expect_equal(p$table$label, c("Tabla1", "Tabelle2", "3"))
+})

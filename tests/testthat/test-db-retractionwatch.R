@@ -210,3 +210,11 @@ test_that("Crossref's file on GitLab is read only when it changed", {
   attr(current, "source_sha256") <- h[["x-gitlab-content-sha256"]]
   expect_equal(.rw_from_gitlab(src$url, src$api, current), "current")
 })
+
+test_that("the DOIs that notices are looked up by are not percent-encoded", {
+  idx <- .rw_index()
+  expect_false(any(grepl("%3c|%3e|#", idx$doi_lower, ignore.case = TRUE)))
+  expect_true("10.1002/1521-4095(20020219)14:4<323::aid-adma323>3.0.co;2-5" %in% idx$doi_lower)
+  # the table itself keeps them as RetractionWatch has them
+  expect_equal(nrow(idx$df), length(idx$doi_lower))
+})

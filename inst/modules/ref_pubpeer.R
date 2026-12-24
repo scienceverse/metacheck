@@ -37,6 +37,8 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
     )
     return(norefs)
   }
+  # (a reference with several bib_match rows is in bib several times)
+  n_doi <- nrow(unique(bib[, c("paper_id", "bib_id")]))
 
   ## join to  pubpeer ----
   pp <- pubpeer_comments(bib$doi)
@@ -84,7 +86,7 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
     summary_text <- "No references with comments in PubPeer were found (comments by 'Statcheck' are not counted)."
     report <- sprintf(
       "%s %s",
-      .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text
+      .ref_checked_text(n_doi, n_refs), summary_text
     )
   } else {
     ## summary_text ----
@@ -95,7 +97,6 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
     )
 
     ## report_text ----
-    n_doi <- sum(!is.na(bib$doi))
     report_text <- sprintf(
       "%s %s\n\nPubPeer is a platform for post-publication peer review. We have filtered out PubPeer comments by 'Statcheck'. The table below links to the comments:",
       .ref_checked_text(n_doi, n_refs), summary_text

@@ -883,3 +883,20 @@ test_that(".report_table_limits truncates HTML diff cells without breaking tags"
   lim4 <- .report_table_limits(data.frame(d = ent_cell, stringsAsFactors = FALSE))
   expect_equal(lim4$table$d, paste0(strrep("x", 38), "&amp;&amp;\u2026"))
 })
+
+test_that("the brief report groups ref_consistency's rows by type, without an NA", {
+  # a citation without an entry, and an entry without a citation
+  p <- demopaper()
+  x <- p$xref[p$xref$xref_type == "bib", ][1, ]
+  x$xref_id <- max(p$xref$xref_id) + 1L
+  x$target_id <- 99L
+  x$contents <- "(Nobody, 1900)"
+  p$xref <- rbind(p$xref, x)
+  mo <- module_run(p, "ref_consistency")
+  expect_equal(mo$summary_table$n_missing, 1)
+  expect_gt(mo$summary_table$n_extra, 1)
+  bullets <- .report_flagged_bullets(mo)
+  expect_length(bullets, 2)
+  expect_no_match(bullets, "\\bNA\\b")
+  expect_match(bullets, "(Nobody, 1900)", fixed = TRUE, all = FALSE)
+})
