@@ -1,5 +1,6 @@
 # metacheck 0.6.1
 
+* A RegCheck server on your own computer (`regcheck_start_local()`) now gives the language model the text of the paper. Before, it turned the text into a PDF file and read the code of that file as text, so the model compared the preregistration with something nobody can read; with a dash or a curly quote in the paper, the comparison failed.
 * `prereg_check` no longer turns yellow for an OSF project when the same sentence gives the registration elsewhere ("was preregistered at <link>, and the data are at <link>"): it links a registration, an AsPredicted page or an OSF page that could not be read, or it names another registry. In our collections (3,191 entries) this takes away a wrong yellow light from three papers and adds none.
 * Links to the OSF and AsPredicted work in the report of `prereg_check` also when the article writes them as "osf.io/abcde", "doi:10.17605/OSF.IO/ABCDE" or "http://http://osf.io/abcde".
 * `prereg_check` counts better in rare cases: a paper in a list that links only the OSF project gets its registration also when another paper links the registration itself; an AsPredicted link given with `http://` and with `https://` is one preregistration; a registration read with its view-only key is not also named as one that could not be accessed; and a WHO Universal Trial Number is no longer counted as a registration.

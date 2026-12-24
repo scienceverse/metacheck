@@ -101,10 +101,10 @@ def read_file(file_path: str, file_extension: str) -> str:
 
 
 def read_file_as_pdf(filename: str, file_extension: str) -> str:
-    """Return a path to a PDF representation of the provided document."""
+    """Return the path the parsers read: a PDF, or a text or Word file as it is."""
     file_extension = file_extension.lower()
     if file_extension == ".txt":
-        return convert_txt_to_pdf(filename)
+        return filename
     if file_extension == ".docx":
         return filename
     if file_extension == ".pdf":
