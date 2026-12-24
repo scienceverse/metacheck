@@ -8,9 +8,9 @@
 #'
 #' For a paper read from a publisher's XML, the summary table also gives the open-science badges the journal awarded (`badge_data`, `badge_materials`, `badge_prereg`); they are NA for a paper read from a PDF.
 #'
-#' The summary table also says under which licence the article is published (`license`, `license_open`), and whether the authors' contributions are declared, and in the CRediT taxonomy (`contributions`, `contributions_credit`; from what the article declares, from its text, or from both: `contributions_source`). Whether the peer review is public is the peer_review module's.
+#' The summary table also says under which licence the article is published (`license`, `license_open`, which is TRUE for every Creative Commons licence, also one with NC or ND), and whether the authors' contributions are declared, and in the CRediT taxonomy (`contributions`, `contributions_credit`; from what the article declares, from its text, or from both: `contributions_source`). Whether the peer review is public is the peer_review module's.
 #'
-#' A link to the article itself (an address that holds the article's own DOI, or one the publisher's XML lists as a supplement) is not a repository; a repository is found by its words, or by a link that the finders of repo_check recognise. Each sentence in the table has a `sharing` category: "repository", "supplement_data" (it names a numbered data file of the supplement, such as "S1 Data"), "on_request" or "supplement". Data count as shared in a repository or as a data file of the supplement. The summary table gives the answer per paper (`data_sharing`, `code_sharing`, `materials_sharing`) and whether a data file is among the supplements the publisher's XML lists (`supplement_data_file`). A paper whose data are available only on request is red.
+#' A link to the article itself (an address that holds the article's own DOI, or one the publisher's XML lists as a supplement) is not a repository; a repository is found by its words, or by a link that the finders of repo_check recognise (not an R package on CRAN). Some DOIs show their repository only when they are looked up on the internet (at DataCite, doi.org or hdl.handle.net); such a DOI does not count when these do not answer. Each sentence in the table has a `sharing` category: one of the kinds listed below for the data availability statement, from "repository" to "no_data", or NA when it names no place ("supplement_data" means that it names a numbered data file of the supplement, such as "S1 Data"). Data count as shared in a repository or as a data file of the supplement. The summary table gives the answer per paper (`data_sharing`, `code_sharing`, `materials_sharing`) and whether a data file is among the supplements the publisher's XML lists (`supplement_data_file`). A paper whose data are available only on request is red.
 #'
 #' The data availability statement of the article (the sentences of a section of that type, or the statement the publisher's XML declares) is sorted into one kind, `data_statement_kind`: "repository", "supplement_data", "third_party" (the data come from, or are held by, someone else), "on_request", "not_shared", "supplement" (in the article or its supplement), "later", "no_data" (the article has no data of its own), "other" (none of these) or "none" (no statement). `data_statement` holds its text, and `data_statement_reason` says whether a statement of kind "not_shared" or "third_party" gives a reason. When an article has a statement, the statement alone decides whether the data are only on request (`data_on_request`). A statement that the data are not shared, and an article without a statement, do not change the colour.
 #'
@@ -345,20 +345,24 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     tl <- "info"
     # summary for a paperlist
     summary_text <- sprintf(
-      "%d papers shared both data and code, %d only data, %d only code, and %d neither.",
+      "%d paper%s shared both data and code, %d only data, %d only code, and %d neither.",
       sum(summary_table$data_open & summary_table$code_open),
+      plural(sum(summary_table$data_open & summary_table$code_open)),
       sum(summary_table$data_open & !summary_table$code_open),
       sum(!summary_table$data_open & summary_table$code_open),
       sum(!summary_table$data_open & !summary_table$code_open & !notice_neither)
     )
+    # with use_bibr, a commentary is among them, which is no notice
+    comments <- any(summary_table$notice[notice_neither] %in% "a commentary")
     if (all(notice_neither)) {
       tl <- "na"
-      summary_text <- sprintf("Neither shared data nor code detected; all %d papers are notices about another article, where none is expected.",
-                              nrow(summary_table))
+      summary_text <- sprintf("Neither shared data nor code detected; all %d papers are notices about another article%s, where none is expected.",
+                              nrow(summary_table), if (comments) " or commentaries" else "")
     } else if (any(notice_neither)) {
       summary_text <- paste(summary_text, sprintf(
-        "Not counted: %d notice%s about another article (a correction, a retraction) that shared neither, where none is expected.",
-        sum(notice_neither), plural(sum(notice_neither))))
+        "Not counted: %d notice%s about another article (a correction, a retraction)%s that shared neither, where none is expected.",
+        sum(notice_neither), plural(sum(notice_neither)),
+        if (comments) plural(sum(notice_neither), " or commentary", " or commentaries") else ""))
     }
   } else if (nrow(summary_table) == 0) {
       summary_text <- "Neither shared data nor code detected."
@@ -402,7 +406,12 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   if (nrow(summary_table) == 1) {
     # data_report
     if (!summary_table$data_open) {
-      data_report <- "We did not detect open sharing of data, which could be because there is no data related to this article, or the repository is not recognized by our code. If there is data, please consider sharing it in a repository."
+      # the article says why, and the report quotes it below
+      quoted_below <- (summary_table$data_on_request && summary_table$on_request) ||
+        summary_table$data_statement_kind %in% c("third_party", "not_shared", "later", "no_data")
+      data_report <- if (quoted_below)
+        "We did not detect open sharing of data. What the article says about its data is quoted below." else
+        "We did not detect open sharing of data, which could be because there is no data related to this article, or the repository is not recognized by our code. If there is data, please consider sharing it in a repository."
       # a sentence whose only link leads to the article itself (#751)
       in_supplement <- unique(table$text[table$data & table$sharing %in% "supplement"])
       if (length(in_supplement)) {
@@ -439,7 +448,7 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
         "%s This is based on the following text:\n\n> %s",
         if (summary_table$data_on_request && !summary_table$data_open)
           "Data available upon request is too often not available after some years have passed. Upload the data to a repository, under restriction if need be, so that files are stored and in principle accessible in the future."
-        else "Some materials are shared on request, which is not an acceptable method of sharing.",
+        else "Some of the data, code or materials are shared on request. Please consider a repository instead, under restriction if need be, so that the files are stored and in principle accessible in the future.",
         # each sentence once, in one paragraph: sprintf() over the sentences
         # repeated the whole paragraph for each one (U107)
         paste(gsub("\n\n", "\n\n> ", unique(table$text[table$on_request])),
@@ -457,14 +466,14 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
       summary_table$data_statement_kind,
       not_shared = sprintf(
         "The data availability statement says that the data are not shared, %s:%s",
-        if (summary_table$data_statement_reason %in% TRUE) "and gives a reason" else "without giving a reason",
+        if (summary_table$data_statement_reason %in% TRUE) "and gives a reason" else "and we did not recognise a reason",
         quoted),
       third_party = sprintf(
         "The data availability statement says that the data come from, or are held by, someone else:%s", quoted),
       supplement = sprintf(
         "The data availability statement says that the data are in the article or its supplement:%s", quoted),
       later = sprintf(
-        "The data availability statement says that the data will be shared later, without a link:%s", quoted),
+        "The data availability statement says that the data will be shared later, and we found no link to them in a repository that we recognise:%s", quoted),
       no_data = sprintf(
         "The data availability statement says that there are no data to share:%s", quoted),
       other = sprintf(
@@ -487,8 +496,11 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   indicator_report <- NULL
   if (nrow(summary_table) == 1) {
     indicator_report <- c(
+      # NC and ND licences limit reuse, so they are not called open here
       if (summary_table$license_open %in% TRUE) sprintf(
-        "The article is published under an open licence: %s (%s).",
+        "The article is published under %s: %s (%s).",
+        if (grepl("\\b(NC|ND)\\b", summary_table$license))
+          "a Creative Commons licence that limits reuse" else "an open licence",
         summary_table$license, summary_table$license_url),
       if (summary_table$contributions %in% TRUE) sprintf(
         "The article declares what each author contributed%s.",

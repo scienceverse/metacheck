@@ -2859,15 +2859,15 @@ test_that("ref_accuracy gives a note, not a flag, for a difference that comes fr
   # flags of a paper read from a PDF: the report says how often they are real
   pdf <- run(\(p) { p$bib$year[i] <- 1990L; p })
   expect_true(pdf$incoherent)
-  expect_match(pdf$report, "about one in three was a real citation error", fixed = TRUE)
+  expect_match(pdf$report, "about six in ten were real citation errors", fixed = TRUE)
   xml <- run(\(p) { p$bib$year[i] <- 1990L; p$info$input_format <- "xml"; p })
   expect_true(xml$incoherent)
-  expect_no_match(xml$report, "about one in three", fixed = TRUE)
+  expect_no_match(xml$report, "about six in ten", fixed = TRUE)
 })
 
 test_that("the reference checks say how many references have no DOI (#716, point 17)", {
   expect_equal(.ref_checked_text(3, 3), "We checked 3 references with DOIs.")
-  expect_equal(.ref_checked_text(1, 1), "We checked 1 reference with DOIs.")
+  expect_equal(.ref_checked_text(1, 1), "We checked 1 reference with a DOI.")
   expect_equal(.ref_checked_text(3, 5), "We checked 3 of 5 references; 2 had no DOI.")
 
   # the demo paper: 5 references, 1 without a DOI in the list or from Crossref

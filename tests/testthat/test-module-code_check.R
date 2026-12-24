@@ -823,7 +823,7 @@ test_that("files a download or unpacking in the code may make are not missing (#
   expect_equal(mo$table$loaded_files_missing, c(0L, 0L))
   expect_equal(mo$table$loaded_files_fetched_names[mo$table$file_name == "1_fit.R"], "VIA.Rda")
   rep <- paste(mo$report, collapse = "\n")
-  expect_match(rep, "All other files loaded in the code were present", fixed = TRUE)
+  expect_match(rep, "All other files that the code loads by name (web addresses left out) were present", fixed = TRUE)
   expect_match(rep, "is not counted as missing: VIA.Rda", fixed = TRUE)
   # without the script that downloads, the file is missing
   file.remove(file.path(d, "0_fetch.R"))

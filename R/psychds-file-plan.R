@@ -3,9 +3,9 @@
 #' @description
 #' Maps every file `data_check` found to the location it would occupy in a
 #' Psych-DS-shaped layout: data files under `data/`, code under `analysis/`,
-#' materials under `materials/`, documentation under `documentation/` (or
-#' `documentation/codebooks/` for codebooks), the root readme/licence at the
-#' collection root, and anything unclassified under `unknown/`. This is pure
+#' materials under `materials/`, output under `outputs/`, documentation under
+#' `documentation/`, the root readme/licence at the collection root, and
+#' anything unclassified under `unknown/`. This is pure
 #' file/folder organisation -- it does not check Psych-DS compliance (that is
 #' `psychds_check()`) and it does not write anything to disk.
 #'

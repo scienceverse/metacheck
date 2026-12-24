@@ -102,7 +102,7 @@ test_that("open resources need no statement; obtained records do", {
                                        "Participants had a mean age of 56 years.")), module)
     expect_equal(mo$summary_table$data_source, "open_resource", info = src)
     expect_equal(mo$summary_table$needs_ethics, FALSE, info = src)
-    expect_match(mo$report, "open resource, which needs no ethics statement", fixed = TRUE)
+    expect_match(mo$report, "open resource, which usually needs no ethics statement", fixed = TRUE)
   }
 
   mo <- module_run(ds_paper(abstract = "This retrospective cohort study used electronic health records.",
@@ -119,7 +119,7 @@ test_that("open resources need no statement; obtained records do", {
                                      "The analytic sample comprised 2,004 students.")), module)
   expect_equal(mo$summary_table$data_source, "existing_unclear")
   expect_equal(mo$summary_table$needs_ethics, TRUE)
-  expect_match(mo$report, "we could not tell where the data came from", fixed = TRUE)
+  expect_match(mo$report, "we could not tell whether these data need an ethics statement", fixed = TRUE)
   expect_match(mo$report, "UK Biobank or NHANES", fixed = TRUE)
 })
 

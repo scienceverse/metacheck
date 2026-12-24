@@ -215,8 +215,8 @@
   n_red <- sum(tls == "red")
   n_err <- sum(tls == "error")
   summary_text <- sprintf(
-    "Ran the reproducibility check on %d paper%s (up to %d at a time): %d ok, %d red, %d error%s.",
-    n, plural(n), workers, n_ok, n_red, n_err, plural(n_err))
+    "Ran the reproducibility check on %d paper%s (up to %d at a time): %d ok, %d red, %d error%s, %d without code to check.",
+    n, plural(n), workers, n_ok, n_red, n_err, plural(n_err), sum(tls == "na"))
 
   list(
     table = table,

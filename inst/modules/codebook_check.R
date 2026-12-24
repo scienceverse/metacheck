@@ -11,9 +11,11 @@
 #' The Codebook Check module consumes the columns and file classification
 #' produced by `data_check` (and, transitively, `repo_check`). Files classified
 #' as `codebook` or `readme` are parsed with `parse_codebook()`, which reads
-#' structured tables (CSV/TSV/Excel with a variable-name column and a label
-#' column), embedded labels in haven files (SPSS/Stata/SAS), and plain text from
-#' rich-text formats (docx/pdf/rtf/odt). Embedded haven labels from data files
+#' structured tables (CSV/TSV/Excel/ODS, or a table in a Markdown file, with a
+#' variable-name column and a label column), JSON files that give each variable
+#' a name and a label, embedded labels in SPSS, Stata, SAS, JASP and jamovi
+#' files, and Qualtrics (.qsf) and LimeSurvey (.lss) survey files. Plain text
+#' (txt/docx/pdf/rtf/odt) gives definitions only with `llm_use(TRUE)`. Embedded haven labels from data files
 #' are also harvested directly.
 #'
 #' Each data column is then matched against the parsed variable definitions with
@@ -25,8 +27,8 @@
 #' 1="Strongly disagree"…5="Strongly agree" mapping — from SPSS/Stata value
 #' labels and from a codebook "values"/"coding" column), the **missing-value
 #' scheme** (which codes denote missingness, from haven declared missings and
-#' labels that read as "refused"/"n/a"), and **question text** and
-#' columns when present. These are carried onto the matched
+#' labels that read as "refused"/"n/a"), and **question text**
+#' when present. These are carried onto the matched
 #' data columns and exported into the Psych-DS `variableMeasured` (as a
 #' schema.org code list plus namespaced `metacheck:` fields).
 #'
@@ -60,8 +62,8 @@
 #'   found, against 78% without the wording.
 #' - Define the instrument in the paper with its abbreviation ("the
 #'   Depression Anxiety Stress Scales (DASS-21)"), and begin the item columns
-#'   with that same abbreviation. Only then does metacheck name a scale
-#'   without an LLM: 81% of such scales with numbered columns were found and
+#'   with that same abbreviation. This is the surest way to have metacheck
+#'   name a scale without an LLM: 81% of such scales with numbered columns were found and
 #'   named correctly, 25% of those without numbered columns (16 scales), and
 #'   1% or less of the scales the paper gives no abbreviation for. With the
 #'   item wording as well, 10 of 10 scales (in 4 data files) were found and
@@ -89,8 +91,8 @@
 #' @param local_only if TRUE, skip online repository lookups (see `repo_check`)
 #' @param extract_scales if TRUE, also identify psychometric scales and
 #'   behavioural tasks represented in the data (column-prefix grouping,
-#'   dictionary/manuscript matching, and -- with `llm_use(TRUE)` -- an LLM
-#'   fallback for unmatched blocks), and report them in a "Scales"/"Tasks"
+#'   dictionary/manuscript matching; with `llm_use(TRUE)` the LLM only names
+#'   the scales found), and report them in a "Scales"/"Tasks"
 #'   section. This part of the module is experimental and has not been
 #'   validated, so it defaults to FALSE; set TRUE to opt in.
 #' @param extract_tasks if TRUE, also find the experimental tasks in the
@@ -113,16 +115,18 @@
 #'   few complete rows or an alpha below .3.
 #' @param codebook_max_calls the maximum number of LLM calls a single tier will
 #'   make (default 40): the number of 100-line text blocks per unstructured
-#'   codebook file, the number of requests that match unlabelled columns to
+#'   codebook file, and the number of requests that match unlabelled columns to
 #'   codebook variables (one per 50 columns by 50 variables) or merge
-#'   conflicting labels, and the number of distinct survey layouts sent for
-#'   scale identification (only relevant when `extract_scales = TRUE`). This is an
-#'   upfront gate: if a tier would need more calls than this, the whole tier is
-#'   skipped (not truncated) with a message naming `codebook_max_calls` and the
-#'   number needed.
+#'   conflicting labels. This is an upfront gate: a codebook file or a tier
+#'   that would need more calls than this is skipped (not truncated) with a
+#'   message naming `codebook_max_calls` and the number needed. Naming the
+#'   scales with the LLM (one call per data file with scales to name, only when
+#'   `extract_scales = TRUE`) is different: it stops after this many data
+#'   files, without a message.
 #' @param model the LLM model name (see `llm_model_list()`) used only when
-#'   `llm_use(TRUE)`
+#'   `llm_use(TRUE)` or `llm_scale_names = TRUE`
 #' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
+#'   or `llm_scale_names = TRUE`
 #' @param llm_scale_names use the LLM to name the scales found (from the
 #'   paper, the item wording and the column names) also when `llm_use()` is
 #'   FALSE, so that this is the only step of this and the other checks that
@@ -985,7 +989,15 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     else if (n_codebook_vars > 0) " A codebook describes the other columns as well.")
 
   # ── 7. Report ────────────────────────────────────────────────────────────────
-  if (n_codebook_vars == 0) {
+  # codebook and README files found, also those no definitions could be read from
+  n_doc_files <- sum(structure_df$doc_role %in% .codebook_roles) + n_doc_sheet_files
+  if (n_codebook_vars == 0 && n_doc_files > 0) {
+    summary_text <- sprintf(
+      "We found %d codebook or README file%s, but could not read variable definitions from %s for the %d extracted data column%s.",
+      n_doc_files, plural(n_doc_files), plural(n_doc_files, "it", "them"),
+      n_columns, plural(n_columns)
+    )
+  } else if (n_codebook_vars == 0) {
     summary_text <- sprintf(
       "We found no codebook or README documentation for the %d extracted data column%s.",
       n_columns, plural(n_columns)
@@ -993,7 +1005,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (!is.null(outlined_note)) summary_text <- paste(summary_text, outlined_note)
   } else {
     summary_text <- c(
-      sprintf("We parsed %d variable definition%s from codebook/README files.",
+      sprintf("We read %d variable definition%s from codebook files, README files or the labels in the data files.",
               n_codebook_vars, plural(n_codebook_vars)),
       sprintf("%d of %d data column%s (%d%%) %s documented in a codebook; %d %s not.",
               n_matched, n_columns, plural(n_columns), pct_matched,
@@ -1026,7 +1038,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   ), outlined_note)
 
   if (n_codebook_vars == 0) {
-    report <- c(report,
+    report <- c(report, if (n_doc_files > 0)
+      "No variable definitions could be read from the codebook or README files, so no data columns could be matched. The files may still describe the variables: without a language model, metacheck reads a table with a column of variable names and a column of labels (for example a .csv file), but no running text and no .txt, PDF or Word files." else
       "No codebook or README documentation was found, so no data columns could be matched to variable definitions.")
   } else {
     if (!is.null(misalign_msg))
@@ -1068,7 +1081,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
         )
       report <- c(
         report,
-        sprintf("#### Conflicting or Ambiguous Definitions\n\n%d matched column%s %s more than one codebook definition, or a definition scoped to a different experiment. These are matched to a codebook but need manual resolution before the label can be trusted.",
+        sprintf("#### Conflicting or Ambiguous Definitions\n\n%d matched column%s %s more than one codebook definition, or a definition scoped to a different experiment. Each is matched to a codebook but needs manual resolution before its label can be trusted.",
                 n_conflicted, plural(n_conflicted),
                 if (n_conflicted == 1) "has" else "have"),
         scroll_table(conflict_tbl, maxrows = 15)
@@ -1107,9 +1120,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     report <- c(report,
       "#### Values Outside the Documented Range",
       sprintf(paste0(
-        "%d column%s %s %d value%s the codebook does not list. Each is either an ",
-        "unrecoded missing code (a stray -99 or 999), a keying error (a 55 where ",
-        "5 was meant), or unexplained — the `Kind` column says which. Only ",
+        "%d column%s %s %d value%s the codebook does not list. The `Kind` column ",
+        "gives the likely causes: a missing code that was not recoded (a stray -99 ",
+        "or 999), a keying error (`typo:5`: a 55 where 5 may have been meant), or ",
+        "unexplained. A value can also be an answer that the codebook leaves out. Only ",
         "columns whose codebook documents a value range are checked, so every ",
         "row here is a discrepancy between what the authors declared and what ",
         "the data contains."),
@@ -1154,9 +1168,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                          (sg$scale_source %||% rep(NA_character_, nrow(sg))) %in%
                          c("dictionary", "matched", "task_matched", "manuscript"))
       report <- c(report, "#### Scales",
-        sprintf("We detected %d column group%s (%s) that look like scales; %d %s matched to a named instrument from the paper text or dictionary. Groups we could not name are listed too — they are real scale-like column families whose instrument the manuscript did not identify. Identified scales are exported in the OpenScales OSD structure.",
+        sprintf("We detected %d column group%s (%s) that %s; %d %s matched to a named instrument from the paper text or dictionary. Groups we could not name are listed too: we could not link them to an instrument named in the paper or in the dictionary. Identified scales are exported in the OpenScales OSD structure.",
                 n_grp, plural(n_grp),
                 if (scale_method == "rule") "judged from their names, answers, labels and the authors' scripts" else "by shared abbreviation",
+                if (n_grp == 1) "looks like a scale" else "look like scales",
                 n_matched, if (n_matched == 1) "was" else "were"),
         scroll_table(inv_tbl, maxrows = 40))
       # Orphan totals: a totals-only block whose scale has no genuine item block
@@ -1217,8 +1232,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                 if (length(cols) > 6) ", ..." else "")
       }, character(1))
       report <- c(report, paste0(
-        "**Rating columns in no scale.** These files hold many columns of ",
-        "ratings that we could not place in a scale. If they are the items ",
+        "**Rating columns in no scale.** Each file below holds five or more ",
+        "columns of ratings that we could not place in a scale. If they are the items ",
         "of scales, name each item with the scale's abbreviation and its ",
         "number (for example `bfi_1`, `bfi_2`), or add a codebook that lists ",
         "the items of each scale:"), lines)
@@ -1245,7 +1260,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       task_lines <- character(0)
       if (n_task_files > 0)
         task_lines <- c(task_lines, sprintf(
-          "%d data file%s contain%s columns that look like a behavioural task (reaction times, accuracy, or a block of correct/incorrect items). %s named to a known task.",
+          "%d data file%s contain%s columns that look like a behavioural task (reaction times, accuracy, or a block of correct/incorrect items). %s matched to a known task.",
           n_task_files, plural(n_task_files),
           if (n_task_files == 1) "s" else "",
           if (n_tasks_found > 0)
@@ -1257,8 +1272,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
           sprintf("**%d task%s named in the manuscript %s no matching data.** ",
                   n_tasks_paper_only, plural(n_tasks_paper_only),
                   if (n_tasks_paper_only == 1) "has" else "have"),
-          "The trial-level data may not be shared, may live in a file we could ",
-          "not read, or may use column names we did not recognise. Sharing ",
+          "The paper may only mention the task, or the trial-level data may not ",
+          "be shared, may live in a file we could not read, or may use column ",
+          "names we did not recognise. Sharing ",
           "trial-level data (one row per trial, with condition, response time ",
           "and accuracy) would let the task be verified:"),
           paste0("- ", tasks_paper_only))
@@ -1286,7 +1302,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (isTRUE(scale_report)) report <- c(report, task_lines)
   }
 
-  if (llm_use()) {
+  # only when a model answered: the setting alone does not say that it did
+  if (llm_use() && (!is.na(llm_model_used) ||
+                    llm_parse_files + llm_match_cols + llm_merge_cols > 0)) {
     llm_text <- sprintf(
       "%sreviewed ambiguous cases (parsed %d file%s, matched %d column%s, merged %d label%s).",
       if (!is.na(llm_model_used)) sprintf("LLM model '%s' ", llm_model_used) else "LLM ",

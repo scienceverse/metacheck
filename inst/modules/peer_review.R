@@ -13,9 +13,11 @@
 #'
 #' It also asks PubPeer for comments on the article itself, as review after publication (Statcheck's automatic comments are left out).
 #'
+#' Crossref, Europe PMC and PubPeer are asked by the article's DOI; for a paper without a DOI only the paper itself is searched.
+#'
 #' A single paper's report says whether the peer review is public, lists the addresses where it can be read with the documents at each, and shows each review whose text is available in a box that folds out. For reviews on Web of Science (earlier on Publons: Wiley, the Royal Society, the Royal Society of Chemistry, SAGE, IOP and others) the address is given and the text is not shown.
 #'
-#' The module does not judge the paper: the traffic light is "info" when a review or a comment was found, and "na" when none was.
+#' The module does not judge the paper: the traffic light is "info" when a review or a comment was found, "fail" when none was and Crossref or PubPeer did not answer, and "na" otherwise.
 #'
 #' @keywords general
 #'
@@ -76,11 +78,16 @@ peer_review <- function(paper, lookup = TRUE, llm = llm_use()) {
                                               plural(sum(table$has_text), "its", "their")) else "")
     } else if (length(not_asked)) {
       sprintf("We could not ask %s, and the paper itself shows no public peer review.", paste(not_asked, collapse = " and "))
+    } else if (isTRUE(lookup) && !length(dois)) {
+      "The paper has no DOI, so we could not look up its peer review; the paper itself shows none."
     } else {
       "We found no public peer review for this article."
     }
   } else {
-    sprintf("%d of %d papers have public peer review.", n_open, n)
+    paste0(sprintf("%d of %d papers have public peer review.", n_open, n),
+           if (length(not_asked)) sprintf(
+             " We could not ask %s for every paper, so reviews or comments may be missing.",
+             paste(unique(not_asked), collapse = " and ")))
   }
   pp_n <- sum(summary_table$pubpeer_comments, na.rm = TRUE)
   if (pp_n > 0) {
@@ -132,7 +139,7 @@ peer_review <- function(paper, lookup = TRUE, llm = llm_use()) {
                                   summary_table$pubpeer_url))
     }
     if (length(not_asked) && n_open) {
-      report <- c(report, sprintf("We could not ask %s, so documents may be missing.", paste(not_asked, collapse = " and ")))
+      report <- c(report, sprintf("We could not ask %s, so documents, their text or comments may be missing.", paste(not_asked, collapse = " and ")))
     }
   }
 

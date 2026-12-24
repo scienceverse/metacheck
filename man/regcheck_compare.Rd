@@ -66,13 +66,14 @@ leaves your machine. Set \code{client} to \code{"groq"}, \code{"openai"} or \cod
 hosted RegCheck app instead; note that this sends the full paper and
 registration text to that server and the corresponding LLM provider.
 
-All RegCheck servers (including a local one) require an API token. Set it
-in your \code{.Renviron} (use \code{usethis::edit_r_environ()}) as:
+The hosted app requires an API key. Set it in your \code{.Renviron} (use
+\code{usethis::edit_r_environ()}) as:
 
 \code{REGCHECK_API_TOKEN="your_token"}
 
-For a local server this must match the \code{REGCHECK_API_TOKEN} you configured
-when starting the server.
+For the local server you need not set one: start it with
+\code{regcheck_start_local()}. If the variable is set, it must match the
+\code{REGCHECK_API_TOKEN} of the local server.
 
 A comparison makes one LLM call per dimension and can take several minutes.
 The function polls the server until the comparison completes.

@@ -4,7 +4,7 @@
 #' This module retrieves information from repositories.
 #'
 #' @details
-#' The Repository Check module lists files on the OSF, GitHub, ResearchBox, DSpace (PsychArchives and other legacy- and DSpace 7-based installations), Zenodo, Dataverse, Figshare, Dryad, ReShare, 4TU.ResearchData, Mendeley Data, DataONE (Arctic Data Center, KNB, and other member nodes), and LDbase based on links in the manuscript.
+#' The Repository Check module lists files on the OSF, GitHub, GitLab, ResearchBox, DSpace (PsychArchives and other legacy- and DSpace 7-based installations), Zenodo and other Invenio repositories, Dataverse, Figshare, Dryad, ReShare and other EPrints repositories, 4TU.ResearchData, Mendeley Data, DataONE (Arctic Data Center, KNB, and other member nodes), LDbase, and CKAN data portals based on links in the manuscript. Deposits at ICPSR and openICPSR, and in other repositories registered at re3data.org, are named in the report, but their files cannot be read.
 #'
 #' A link to a file-sharing service (Google Drive, Dropbox, OneDrive, Box,
 #' WeTransfer, MEGA, iCloud Drive, Baidu Netdisk, SURFdrive; see
@@ -24,7 +24,8 @@
 #' the files are not counted among the repositories' files, get no advice
 #' about READMEs, zip files or file names, and do not change the traffic
 #' light. A supplementary file that is also in a repository the paper links
-#' to (the same name and size) is marked as a copy. The others that can be
+#' to (the same name, and the same size where both sizes are known) is marked
+#' as a copy. The others that can be
 #' downloaded (a file with its own DOI, or Europe PMC's zip of the
 #' supplementary files of an article in PubMed Central) are added to `table`,
 #' so that data_check and code_check read them; all are in
@@ -52,10 +53,10 @@
 #' `cache` below). Dryad is a special case beyond rate limits: listing a
 #' Dryad dataset's files works without a key, but actually downloading file
 #' CONTENTS from Dryad fails with HTTP 401 unless a key is set, even for a
-#' fully public dataset (see [dryad_pat()] or [dryad_auth()]). Since this
-#' module only lists files and never downloads their contents itself, that
-#' limitation applies to `data_check` and `code_check` (which do download
-#' content), not here -- see their own documentation.
+#' fully public dataset (see [dryad_pat()] or [dryad_auth()]). Without a
+#' key, this module can list a Dryad dataset's files but cannot look inside its
+#' `.zip` and `.tar` files; `data_check` and `code_check`, which download the
+#' files, need the key too -- see their own documentation.
 #'
 #' When a linked OSF page is a registration, its `registered_from` project (the
 #' one it was registered from, which the manuscript itself may never link
@@ -105,8 +106,8 @@
 #' Open-Ended Registration, which is also used to keep a fixed copy of files,
 #' unless the sentence calls it a preregistration. When every linked deposit
 #' is set aside, the traffic light is "na". A deposit that is the paper's own
-#' is counted as such when its README, title or description names the paper
-#' (its title or DOI).
+#' is counted as such when its title or description, or its README on GitHub
+#' and GitLab, names the paper (its title or DOI).
 #'
 #' If you want to extend the package to be able to download files from additional data repositories reach out to the Metacheck development team.
 #'
@@ -120,21 +121,31 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
+#' @param local_path optional path (or paths) to a local directory. When
+#'   provided, all files in it (recursively) are checked alongside the files
+#'   found online.
+#' @param local_only if TRUE, check only the files in `local_path` and skip the
+#'   links in the paper
 #' @param peek_zips if TRUE (default), read each `.zip`'s file listing over HTTP
 #'   without downloading it (one Range request per archive, see [zip_peek()]) and
 #'   list its contents in place of the archive row. Set FALSE to leave archives
-#'   as single opaque entries and make no per-archive request. Only `.zip` can be
-#'   inspected this way; other archive formats have no tail index. A plain
+#'   as single opaque entries and make no per-archive request (except for a
+#'   record typed as a publication, whose zips, three at most, are still read
+#'   to see whether they hold data). Only `.zip` can be
+#'   inspected this way; metacheck cannot list the other archive formats
+#'   without downloading them. A plain
 #'   (uncompressed) `.tar` of known size up to 50 MB is listed too, by
 #'   downloading it once; its files are later taken from that copy. Of 10 or
-#'   more zips of the same kind and similar size in one folder (one per
-#'   participant, say), only 3 are read; when these hold files of the same
-#'   kind and number, and no code, the others are taken to hold the same,
+#'   more zips of the same kind and similar size in one folder or its
+#'   subfolders (one per participant, say), only a sample is read (at least
+#'   3); when these hold files of the same kind and number, and no code, the others are taken to hold the same,
 #'   are not read, and keep one row each, with `similar_to` naming the first
 #'   zip read. `options(metacheck.sample_similar = FALSE)` reads every zip.
-#' @param cache if TRUE, reuse a previously cached Dryad/Zenodo listing (see
-#'   [repo_info_cache_clear()]) instead of re-querying the host's API for a
-#'   repository already looked up. FALSE (the default) always queries fresh.
+#' @param cache if TRUE, reuse a repository listing that an earlier run stored
+#'   (every platform except DSpace 7; see [repo_info_cache_clear()]) instead of
+#'   re-querying the host's API for a repository already looked up. FALSE (the
+#'   default) queries fresh, except that a listing of an OSF project made
+#'   earlier in the same R session is used again.
 #'   This is a SEPARATE cache from the downloaded-file-bytes cache
 #'   ([repo_cache_dir()]) -- listing a repository and downloading its files
 #'   are different costs. Worth enabling for a corpus build likely to be
@@ -146,7 +157,8 @@
 #'   `llm_use(TRUE)` for study grouping the deterministic passes cannot place;
 #'   unused for now: this language model step is blocked, as it does not add
 #'   enough to run it currently (#893), and the rules place every file
-#' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
+#' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`;
+#'   unused for now, like `model`
 #' @param skip_on_api_limit if TRUE, a confirmed exhausted rate-limit bucket
 #'   hit while peeking a zip's contents (`peek_zips = TRUE`) skips that
 #'   archive instead of waiting out the host's own reset. Default FALSE
@@ -168,8 +180,9 @@
 #'   many components or folders, or one the OSF answers slowly for, can take
 #'   an hour to list in full. A project that reaches the limit is listed in
 #'   part: it is named in `partial_repos` and in the report, and its row in
-#'   `ownership` has `listing_cut` TRUE. With `cache = TRUE`, the next run
-#'   goes on where the listing stopped (see [osf_info()]). A project part of
+#'   `ownership` has `listing_cut` TRUE. With `cache = TRUE`, a run in
+#'   a new R session goes on where the last run with `cache = TRUE` stopped
+#'   (see [osf_info()]). A project part of
 #'   whose listing the OSF refused, also when asked again, is named there too
 #'   (`reason` "refused by the OSF" in `partial_repos`, `listing_short` TRUE
 #'   in `ownership`). A Dryad dataset or LDbase project whose host could not
@@ -252,6 +265,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   report_file_share <- NULL
   summary_file_share <- NULL
   if (n_file_share > 0) {
+    # two links to one service are one service
+    n_services <- length(unique(file_share$service))
     fs_list <- paste(sprintf("%s: %s", file_share$service, file_share$href), collapse = "; ")
     report_file_share <- c(
       "#### File-sharing services",
@@ -259,12 +274,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         "The paper links to %s (%s). Such services are not repositories: files can be changed or",
         "deleted at any time, they get no DOI, and the link stops working when the account is closed.",
         "Share data and code in a stable repository such as Zenodo."),
-        plural(n_file_share, "a file-sharing service", "file-sharing services"), fs_list))
+        plural(n_services, "a file-sharing service", "file-sharing services"), fs_list))
     summary_file_share <- sprintf(
       "The paper links to %s (%s), which %s; share data and code in a stable repository such as Zenodo.",
-      plural(n_file_share, "a file-sharing service", sprintf("%d file-sharing services", n_file_share)),
+      plural(n_services, "a file-sharing service", sprintf("%d file-sharing services", n_services)),
       paste(unique(file_share$service), collapse = ", "),
-      plural(n_file_share, "is not a repository", "are not repositories"))
+      plural(n_services, "is not a repository", "are not repositories"))
   }
   file_share_n_of <- function(ids) vapply(ids, \(id) sum(file_share$paper_id %in% id), integer(1), USE.NAMES = FALSE)
 
@@ -1961,7 +1976,11 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   # `supp`: the publisher's supplementary files of a paper without links to
   # repositories (see "the publisher's supplementary files: listed apart")
   no_repo_info <- function(supp = NULL) {
-    no_repo_text <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository), and no link to or name of another repository registered at re3data.org."
+    no_repo_text <- "We found no links to repositories on the Open Science Framework, GitHub, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository), and no link to or name of another repository registered at re3data.org."
+    n_pub <- length(repo_publications)
+    if (n_pub > 0) no_repo_text <- paste(no_repo_text, sprintf(
+      "We did not count %d link%s to a publication in a repository, such as a report or preprint.",
+      n_pub, plural(n_pub)))
     st <- .per_paper_table(paper,
                 repo_n = 0,
         files_n = NA,
@@ -2405,7 +2424,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     "#### Files that do not belong in the repository",
     sprintf(paste(
       "We left out %d file%s that software creates by itself, not the",
-      "authors: %s. They hold nothing a reader can use, but they clutter the",
+      "authors: %s. Such files are seldom of use to a reader, they clutter the",
       "repository, and software can mistake them for real files (for example",
       "a `._` copy of a `.csv` for data)."),
       n_useless, plural(n_useless), kinds_of(useless_files$kind)),
@@ -2413,8 +2432,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       "*Remove these:*",
       "*Operating system* files: macOS adds a `__MACOSX` folder and a `._` copy of",
       "every file it puts in a zip, and `.DS_Store` files to folders; Windows",
-      "adds `Thumbs.db` and `desktop.ini`. On a Mac, create zips from the",
-      "command line with `zip -r -X`, or remove them afterwards with",
+      "adds `Thumbs.db` and `desktop.ini`. On a Mac, create zips from the command line with",
+      "`zip -r -X archive.zip folder -x \"*.DS_Store\"`, or remove them afterwards with",
       "`zip -d archive.zip \"__MACOSX/*\" \"*.DS_Store\"`.",
       "*RStudio session files* (`.Rproj.user/`) hold open tabs and unsaved",
       "edits; *R history* (`.Rhistory`, `.Rapp.history`) lists the commands typed in a session",
@@ -2637,11 +2656,14 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     reg_name <- col("registry_name")
     reg_name[is.na(reg_name)] <- registry_own$repo_url[is.na(reg_name)]
     controlled <- !grepl("open", col("access") %||% "", ignore.case = TRUE) & !is.na(col("access"))
+    # re3data's access types describe the whole repository, not this deposit
+    mixed <- !controlled & grepl("restricted|closed", col("access") %||% "", ignore.case = TRUE)
     named <- col("named") %in% TRUE
     registry_tbl <- data.frame(
       Repository = sprintf("<a href='%s' target='_blank'>%s</a>", registry_own$repo_url, reg_name),
       Found = ifelse(named, "named in the text", "linked"),
-      Access = ifelse(controlled, "controlled access", "open"), check.names = FALSE)
+      Access = ifelse(controlled, "controlled access",
+                      ifelse(mixed, "open or controlled access", "open")), check.names = FALSE)
     n_r <- nrow(registry_own)
     reg_lead <- if (isFALSE(check_ownership)) {
       sprintf("This check includes %s registered at re3data.org that metacheck does not read.",
@@ -2655,7 +2677,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       paste(reg_lead,
             sprintf("We list %s, but cannot check %s files or whose deposit %s.",
                     plural(n_r, "it", "them"), plural(n_r, "its", "their"), plural(n_r, "it is", "each is")),
-            if (any(controlled)) {
+            if (any(controlled | mixed)) {
               if (isFALSE(check_ownership)) {
                 "Data under controlled access cannot be opened; documentation should say how readers apply for them."
               } else {
@@ -2738,19 +2760,20 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     report_archives <- c(
       "#### Sequence and expression archives",
       paste(arch_lead,
-            "We list them, but do not download them or check them as data and code: these archives keep",
+            sprintf("We list %1$s, but do not download %1$s or check %1$s as data and code: these archives keep",
+                    plural(n_a, "it", "them")),
             "raw data, such as sequencing reads, in their own formats."),
       scroll_table(arch_tbl, maxrows = 10))
     arch_out <- data.frame(paper_id = arch_own$paper_id, accession = acc, archive = archive_name,
                            repo_url = arch_own$repo_url)
     attr(arch_out, "standalone") <- isFALSE(check_ownership)
     summary_archives <- if (isFALSE(check_ownership)) {
-      sprintf("This check includes %s in archives for sequence and expression data (%s), which we list but do not check.",
-              plural(n_a, "a data set", sprintf("%d data sets", n_a)),
+      sprintf("This check includes %s in %s for sequence and expression data (%s), which we list but do not check.",
+              plural(n_a, "a data set", sprintf("%d data sets", n_a)), plural(n_a, "an archive", "archives"),
               paste(sprintf("%s: %s", archive_name, acc), collapse = "; "))
     } else {
-      sprintf("The paper deposited %s in archives for sequence and expression data (%s), which we list but do not check.",
-              plural(n_a, "a data set", sprintf("%d data sets", n_a)),
+      sprintf("The paper deposited %s in %s for sequence and expression data (%s), which we list but do not check.",
+              plural(n_a, "a data set", sprintf("%d data sets", n_a)), plural(n_a, "an archive", "archives"),
               paste(sprintf("%s: %s", archive_name, acc), collapse = "; "))
     }
   }
@@ -2778,11 +2801,15 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   ref_checked <- ref_checked[paste(ref_checked$paper_id, ref_checked$repo_url) %in%
                                paste(repos$paper_id, repos$repo_url), , drop = FALSE]
   report_ref_checked <- NULL
-  if (nrow(ref_checked)) {
-    n_rc <- nrow(ref_checked)
+  # the sentence names only those that could be read
+  ref_read <- ref_checked[paste(ref_checked$paper_id, ref_checked$repo_url) %in%
+                            paste(repos$paper_id, repos$repo_url)[is.na(repos$repo_error) | repos$files_n > 0], ,
+                          drop = FALSE]
+  if (nrow(ref_read)) {
+    n_rc <- nrow(ref_read)
     report_ref_checked <- sprintf(
       "The paper cites %s only in its reference list; we checked %s as the authors' deposit for this paper. Linking %s in the data availability statement as well makes %s easier to find.",
-      paste(ref_checked$repo_url, collapse = ", "),
+      paste(ref_read$repo_url, collapse = ", "),
       plural(n_rc, "it", "them"), plural(n_rc, "it", "them"), plural(n_rc, "it", "them"))
     summary_files <- paste(summary_files, report_ref_checked)
   }
@@ -2833,8 +2860,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         "The paper links these deposits, but the paper or the deposit itself shows that they hold other people's",
         "work or the authors' earlier work, so we did not check them as the data and code of this paper (the",
         "table Whose Deposits gives the reason for each). If one of them is where you shared the data or code of",
-        "this paper, name this paper in it: its title or DOI in the deposit's description or README. Metacheck",
-        "then checks it."),
+        "this paper, name this paper in it: its title or DOI in the deposit's title or description, or in the",
+        "README on GitHub and GitLab. Metacheck then checks it."),
       scroll_table(data.frame(Repository = link(not_checked$repo_url),
                               Whose = unname(whose_of[not_checked$ownership]),
                               Why = not_checked$ownership_reason,
@@ -2857,10 +2884,10 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
             collapse = "; "))
     report_unchecked <- c(
       "#### Repositories that could not be checked",
-      paste("These repositories are linked in the paper, or are the source of a",
-            "registration it links, but their contents could not be retrieved, so",
-            "nothing below describes them. When the reason is that the platform did",
-            "not answer or refused the request, running the check again later may work."),
+      paste(plural(sum(unchecked), "The contents of this repository could", "The contents of these repositories could"),
+            "not be retrieved, so nothing below describes them. When the reason is",
+            "that the platform did not answer or refused the request, running the",
+            "check again later may work."),
       paste0("- ", repos$repo_url[unchecked], ": ", repos$repo_error[unchecked]))
   }
 
@@ -2876,12 +2903,12 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     osf_fmt <- if (isFALSE(check_ownership)) {
       "The OSF project %s is private. Metacheck examined the files through the view_only link. Make the OSF project public when you are ready to share it openly."
     } else {
-      "The OSF project %s is private. Metacheck examined the files through the view_only link. As the preprint is public, and the OSF Files are accessible to anyone, consider making the OSF project public."
+      "The OSF project %s is private. Metacheck examined the files through the view_only link. If the paper is public, consider making the OSF project public: anyone with this link can already open the files."
     }
     rb_fmt <- if (isFALSE(check_ownership)) {
       "The ResearchBox box %s is private. Metacheck examined the files through the peer-review link. Make the box public when you are ready to share it openly."
     } else {
-      "The ResearchBox box %s is private. Metacheck examined the files through the peer-review link. As the preprint is public, consider making the box public."
+      "The ResearchBox box %s is private. Metacheck examined the files through the peer-review link. If the paper is public, consider making the box public."
     }
     summary_view_only <- paste(c(
       sprintf(osf_fmt, unique(osf_view_only$project)),
@@ -2902,7 +2929,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     np_fmt <- if (isFALSE(check_ownership)) {
       "The ResearchBox box %s does not exist or is not public, so it could not be opened. If the box is private, check it with its full peer-review link (%s&PEER_REVIEW_passcode=...), or make the box public when ready to share."
     } else {
-      "The ResearchBox box %s does not exist or is not public, so readers who follow the link cannot open it. As the preprint is public, consider making the box public. If the box has to stay private for now, link to its full peer-review link (%s&PEER_REVIEW_passcode=...), so that the link itself opens the box."
+      "The ResearchBox box %s does not exist or is not public, so readers who follow the link cannot open it. If the paper is public, consider making the box public. If the box has to stay private for now, link to its full peer-review link (%s&PEER_REVIEW_passcode=...), so that the link itself opens the box."
     }
     summary_not_public <- paste(sprintf(np_fmt, box, box), collapse = " ")
     report_not_public <- c("#### Repositories that readers cannot open", summary_not_public)
@@ -2969,7 +2996,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
                     listed_tars)
   report_zip <- if (length(nonzip_files) > 0) {
     sprintf(
-      "#### Archive Files\n\nThe following files are not ZIP archives: %s. We recommend the `.zip` format for archives: only ZIP stores its file listing in a way that lets a tool inspect the contents without downloading the whole archive, so a `.zip` is more discoverable and re-usable than a `.7z`, `.rar`, `.tar` or `.tar.gz`.",
+      "#### Archive Files\n\nThe following files are not ZIP archives: %s. We recommend the `.zip` format for archives: metacheck can read the file listing of a `.zip` without downloading the whole archive, which it cannot do for a `.7z`, `.rar`, `.tar` or `.tar.gz`, so a `.zip` is more discoverable and re-usable.",
       paste(nonzip_files, collapse = ", ")
     )
   } else NULL
@@ -2987,7 +3014,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (n_similar > 0) {
     n_sampled <- length(unique(all_files$similar_to[!is.na(all_files$similar_to)]))
     similar_text <- sprintf(
-      "%d ZIP file%s %s not opened. %s to %s of many ZIP files of the same kind and similar size in one folder; we opened 3 of each group, and as these held files of the same kind and number, we took the others to hold the same.",
+      "%d ZIP file%s %s not opened. %s to %s of many ZIP files of the same kind and similar size in one folder or its subfolders; we opened a sample of each group (at least 3), and as these held files of the same kind and number, we took the others to hold the same.",
       n_similar, plural(n_similar), if (n_similar == 1) "was" else "were",
       if (n_similar == 1) "It belongs" else "They belong",
       if (n_sampled == 1) "a group" else sprintf("%d groups", n_sampled))
@@ -3035,7 +3062,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     !is.na(repos$repo_error) & repos$repo_error == "restricted access"]
   if (length(restricted_repos) > 0) {
     report_restricted <- sprintf(
-      "#### Restricted-Access Files\n\n%d %s (%s) %s files behind restricted or embargoed access. These files require a login and cannot be downloaded programmatically, so metacheck cannot examine them and other researchers cannot reuse them without requesting access. Consider making the files openly available to improve their reusability.",
+      "#### Restricted-Access Files\n\n%d %s (%s) %s files behind restricted or embargoed access. These files require a login and cannot be downloaded programmatically, so metacheck cannot examine them and other researchers cannot reuse them without requesting access. If consent, privacy rules and licences allow it, consider making the files openly available. If not, say in the paper why access is restricted and how readers can ask for it.",
       length(restricted_repos),
       plural(length(restricted_repos), "repository", "repositories"),
       paste(restricted_repos, collapse = ", "),
@@ -3082,7 +3109,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     report_partial <- c(
       "#### Partly Listed Repositories",
       if (nrow(cut_part) > 0) sprintf(
-        "%s %s (%s) %s more folders than metacheck lists by default, so only part of %s files %s listed (%s), and what this report says about %s files describes only that part. Run the check again with `cache = TRUE` to list the next part, or raise `osf_max_requests`.",
+        "%s %s (%s) %s more folders than the limit `osf_max_requests` allows, so only part of %s files %s listed (%s), and what this report says about %s files describes only that part. Raise `osf_max_requests` to list more. With `cache = TRUE`, a run in a new R session goes on where the last run with `cache = TRUE` stopped.",
         nrow(cut_part),
         plural(nrow(cut_part), "OSF project", "OSF projects"),
         paste(cut_part$repo_url, collapse = ", "),
@@ -3144,7 +3171,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   summary_closed_reg <- NULL
   if (length(closed_reg_unreachable) > 0) {
     report_closed_reg <- c(report_closed_reg, sprintf(
-      "#### Registration Points to a Closed Project\n\n%d OSF %s (%s) %s referenced by a registration in this manuscript, but %s closed or inaccessible, and no copy of %s files could be found anywhere else. Some OSF registrations only describe what was shared, while the actual files live in the project they were registered from — if that project is closed and the registration holds no copy, metacheck cannot list or download its files, and other researchers cannot access them either. Consider making the source project openly available, or re-uploading its files directly into the registration.",
+      "#### Registration Points to a Closed Project\n\n%d OSF %s (%s) %s referenced by a registration in this manuscript, but %s closed or inaccessible, and no copy of %s files could be found anywhere else. Some OSF registrations only describe what was shared, while the actual files live in the project they were registered from — if that project is closed and the registration holds no copy, metacheck cannot list or download its files, and other researchers cannot access them either. Consider making the source project openly available, or putting its files in a public project and linking to that project in the paper.",
       length(closed_reg_unreachable),
       plural(length(closed_reg_unreachable), "project", "projects"),
       paste(closed_reg_unreachable, collapse = ", "),
@@ -3337,7 +3364,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       sprintf(
         "%s We found %d naming problem%s that %s, and %d file%s with a naming suggestion (not required, but a good habit).",
         if (n_naming_bad > 0)
-          "File names should be machine-parseable: no spaces or special characters, and every file should be classifiable by name or extension."
+          "File names should be machine-parseable: no spaces or special characters."
         else
           "File names are broadly machine-parseable.",
         n_naming_bad, plural(n_naming_bad),

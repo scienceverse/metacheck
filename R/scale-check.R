@@ -79,13 +79,16 @@
     tl <- if (length(lines)) "info" else "na"
     summary_text <- if (advise) {
       "We found no scales and no experimental tasks in the shared data. If the data hold them, the report says how to make them findable."
-    } else if (n_columns > 0 || !length(found$outlined_files)) {
+    } else if (n_columns > 0) {
       "We found no columns in the shared data that could be the items of a scale."
+    } else if (!length(found$outlined_files)) {
+      # no data, a failed download, or a repository that was not read
+      "We found no data columns in which to look for scales and experimental tasks."
     }
   } else if (could_be == 0) {
     tl <- "green"
-    summary_text <- sprintf("We found %d scale%s in the shared data, each matched to a named instrument.",
-                            n_groups, s(n_groups))
+    summary_text <- sprintf("We found %d scale%s in the shared data, %smatched to a named instrument.",
+                            n_groups, s(n_groups), if (n_groups == 1) "" else "each ")
   } else {
     tl <- "yellow"
     what <- c(
@@ -96,8 +99,9 @@
                                if (n_topic == 1) "s" else ""),
       if (n_orphan > 0) sprintf("%d score%s without item columns", n_orphan, s(n_orphan)),
       if (n_left > 0) sprintf("%d file%s with rating columns in no scale", n_left, s(n_left)))
-    summary_text <- sprintf("We found %d scale%s in the shared data, and columns that could be a scale but were not recognised as one: %s.",
-                            n_groups - n_unnamed, s(n_groups - n_unnamed), paste(what, collapse = ", "))
+    n_ok <- sum(table$recognised)
+    summary_text <- sprintf("We recognised %d scale%s in the shared data, and found columns that could be a scale but were not recognised as one: %s.",
+                            n_ok, s(n_ok), paste(what, collapse = ", "))
   }
 
   # the tasks, under the scales
@@ -106,7 +110,7 @@
     summary_text <- paste(
       if (n_groups == 0 && n_left == 0) "We found no columns in the shared data that could be the items of a scale." else summary_text,
       sprintf("We found %d experimental task%s in the trial-level data files%s.", n_tasks, s(n_tasks),
-              if (n_task_problems > 0) ", and the names of some of their files do not say which task they hold or keep the files of one task apart" else ""))
+              if (n_task_problems > 0) ", but the names of some files do not make clear which task they hold or which files belong to one task" else ""))
     if (n_task_problems > 0) tl <- "yellow" else if (tl %in% c("na", "info")) tl <- "green"
   } else if (length(task_lines) && tl == "na") tl <- "info"
   if (length(found$outlined_files)) summary_text <- paste(c(summary_text, sprintf(
@@ -160,14 +164,14 @@
       sep = ""),
     paste(
       "**Experimental tasks:**",
-      "\n- **Share the data of the single trials**, one row per trial, and not only the averages per participant. The file that the experiment program wrote (PsychoPy, jsPsych, Inquisit, E-Prime, OpenSesame, Gorilla, lab.js) is read as it is.",
+      "\n- **Share the data of the single trials**, one row per trial, and not only the averages per participant. The file that the experiment program wrote (PsychoPy, jsPsych, Inquisit, E-Prime, OpenSesame, Gorilla, lab.js) is read as it is, but of E-Prime only the text file (.txt), not .edat or .edat2.",
       "\n- **Store them as a table with one header row of column names**, in a csv, tsv or Excel file. A file without column names, a table with one column per participant, or data stored only as a list in an R or MATLAB file are often not read as trials.",
       "\n- **Name the response time column `rt`**, or `response_time` or `reaction_time`, and use it for the time of one answer. Do not use these names for averages, totals or transformed times (`mean_rt`, `log_rt`).",
       "\n- **Name the column that says whether the answer was right `correct` or `accuracy`**, with 1 for right and 0 for wrong. A column of points, a score or a share of right answers is not read as right and wrong.",
       "\n- **Add a column that names the participant** (`participant`, `subject`), or store one file per participant, all in one folder and with the same columns.",
       "\n- **Give each condition a column of its own, with words as values**: a column `condition` or `congruency` with `congruent` and `incongruent`, not 1 and 2.",
       "\n- **Name the task** in the file name or in a column `task` (`stroop_sub01.csv`), with the name the paper uses, and mark the practice trials in a column (`practice`).",
-      "\n- **Share the experiment program and the analysis script.** The variables the program declares, and the columns the script groups by, tell metacheck which columns are the conditions.",
+      "\n- **Share the experiment program and the analysis script.** The columns the script groups by, and the variables of a PsychoPy Builder program (.psyexp), tell metacheck which columns are the conditions.",
       sep = ""))
 }
 

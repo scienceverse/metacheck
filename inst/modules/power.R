@@ -1,12 +1,12 @@
 #' Power Analysis Check
 #'
 #' @description
-#' This module uses regular expressions to identify sentences that contain a statistical power analysis. If specified by the user, it also uses a large language model (LLM) to extract information reported in power analyses, including the statistical test, sample size, alpha level, desired level of power, and magnitude and type of effect size.
+#' This module uses regular expressions to identify paragraphs that contain a statistical power analysis. If specified by the user, it also uses a large language model (LLM) to extract information reported in power analyses, including the statistical test, sample size, alpha level, desired level of power, and magnitude and type of effect size.
 #'
 #' @details
-#' The Power Analysis Check module uses regular expressions to identify sentences that contain a statistical power analysis. Without the use of an LLM, the module uses regular expressions to classify the power analysis as a-priori, sensitivity or post-hoc. With the use of an LLM, it checks if the power analysis is reported with all required information.
+#' The Power Analysis Check module uses regular expressions to identify paragraphs that contain a statistical power analysis. Without the use of an LLM, the module uses regular expressions to classify the power analysis as a-priori, sensitivity, compromise or post-hoc, or as unknown if it cannot tell the type. With the use of an LLM, it checks if the power analysis is reported with all required information.
 #'
-#' The regular expressions can miss power analyses, or fail to classify them correctly. The type of power analysis is often difficult to classify, which can easily be solved by explicitly specifying the type of power analysis as 'a-priori', 'sensitivity', or 'post-hoc'. Note that 'post-hoc' or 'observed' power is rarely useful. The LLM can fail to identify information in the paper, and will not have access to information in paragraphs in the paper other than those that contain the word 'power'. This package was validated by the Metacheck team on articles in Psychological Science.
+#' The regular expressions can miss power analyses, or fail to classify them correctly. The type of power analysis is often difficult to classify, which can easily be solved by explicitly specifying the type of power analysis as 'a-priori', 'sensitivity', or 'post-hoc'. Note that 'post-hoc' or 'observed' power is rarely useful. The LLM can fail to identify information in the paper, and will not have access to information in paragraphs in the paper other than those that contain the word 'power'. This module was validated by the Metacheck team on articles in Psychological Science.
 #'
 #' <validation>In a sample of 128 papers with 246 instances of power statements, 203 were correctly detected (true positives), 22 were missed (false negatives) and 21 were incorrectly detected (false positives). Overall, among all instances flagged as power statements, 90.6% were correct (positive predictive value).</validation>
 #'
@@ -116,7 +116,7 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
                            plural(nrow(potential_power)))
     if (!extraction$structured) {
       report_text <- c(report_text,
-        "(The provider does not support structured outputs for this schema; used prompt-based extraction instead.)")
+        "(Structured output did not work for this request; used prompt-based extraction instead.)")
     }
 
     # check for NAs in LLM columns
@@ -175,7 +175,7 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
 
     tl <- "yellow"
 
-    report_text <- "You chose to not use an LLM to assess if all information was reported, so please check for all required information manually."
+    report_text <- "No LLM was used to assess if all information was reported, so please check for all required information manually."
   } else {
     table <- potential_power
   }
@@ -186,9 +186,9 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
   guidance <- c(
     "Power analyses need to contain the following information to be interpretable: the type of power analysis, the statistical test, the software used, sample size, critical alpha criterion, power level, effect size, and an effect size metric. In addition, it is recommended to make sure the power analysis is reproducible (by sharing the code, or a screenshot, of the power analysis), and to provide good arguments for why the study was designed to detect an effect of this size.",
     "For an a-priori power analysis, where the sample size is determined, reporting all information would look like:",
-    "> An a priori power analysis for an independent samples t-test, conducted using the pwr.t.test function from pwr (Champely, 2020), indicated that for a Cohen's d = 0.5, an alpha level of 0.05, and a desired power level of 80% required at least 64 participants in each group.",
+    "> An a priori power analysis for a two-sided independent samples t-test, conducted using the pwr.t.test function from pwr (Champely, 2020), indicated that for a Cohen's d = 0.5, an alpha level of 0.05, and a desired power level of 80%, at least 64 participants are required in each group.",
     "For a sensitivity power analysis, this sentence would look like:",
-    "> A sensitivity power analysis for an independent samples t-test, conducted using the pwr.t.test function from pwr (Champely, 2020), indicated that with 64 participants in each group, and an alpha level of 0.05, a desired power level of 80% was reached for an effect size of d = 0.5."
+    "> A sensitivity power analysis for a two-sided independent samples t-test, conducted using the pwr.t.test function from pwr (Champely, 2020), indicated that with 64 participants in each group, and an alpha level of 0.05, a desired power level of 80% was reached for an effect size of d = 0.5."
   )
 
   if (nrow(table) == 0) {
@@ -246,10 +246,15 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
       gsub("<strong>\\1</strong>", text_table$text, ignore.case = TRUE)
 
     # summary_text ----
-    summary_text <- sprintf(
+    # without an LLM the table has a row per paragraph, which can hold
+    # several power analyses
+    summary_text <- if (llm_use()) sprintf(
       "We detected %d potential power %s.",
       nrow(table),
       plural(nrow(table), "analysis", "analyses")
+    ) else sprintf(
+      "We detected %d paragraph%s that may contain a power analysis.",
+      nrow(table), plural(nrow(table))
     )
 
     # summary_table ----

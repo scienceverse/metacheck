@@ -4304,7 +4304,7 @@ test_that("advice is in the script's language, code from a knitted report is not
   # paths to files the deposit does not hold are named, not "every path works"
   expect_match(.repro_path_fix_text(list(), absent = "x.csv"), "1 path names a file the repository does not hold: `x.csv`",
                fixed = TRUE)
-  expect_equal(.repro_path_fix_text(list()), "Every data path in the code works in the repository as deposited.")
+  expect_equal(.repro_path_fix_text(list()), "Every data path written out in the code works in the repository as deposited.")
 })
 
 test_that("a pattern of names gets the folder of the file it matched, not the file (#648)", {
@@ -5074,7 +5074,7 @@ test_that("how to make the code run is given per problem, in the order to fix th
                fixed = TRUE, all = FALSE)
   expect_match(adv, "1. Add the file to the deposit.", fixed = TRUE, all = FALSE)
   expect_match(adv, "**Your code was written for older versions of its packages.**", fixed = TRUE, all = FALSE)
-  expect_match(adv, "<code>rgdal</code> was removed from CRAN in 2023 and can no longer be installed. Replace it with <code>sf</code> or <code>terra</code>",
+  expect_match(adv, "<code>rgdal</code> was removed from CRAN in 2023, so <code>install.packages()</code> no longer finds it. Replace it with <code>sf</code> or <code>terra</code>",
                fixed = TRUE, all = FALSE)
   expect_match(adv, "- <code>c.R</code>: <code>z</code>", fixed = TRUE, all = FALSE)
   expect_match(adv, "**A script runs longer than our limit of 50 minutes.**", fixed = TRUE, all = FALSE)

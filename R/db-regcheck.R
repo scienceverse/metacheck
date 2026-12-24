@@ -56,13 +56,14 @@ regcheck_base_url <- function(client = "ollama", base_url = NULL) {
 #' hosted RegCheck app instead; note that this sends the full paper and
 #' registration text to that server and the corresponding LLM provider.
 #'
-#' All RegCheck servers (including a local one) require an API token. Set it
-#' in your `.Renviron` (use `usethis::edit_r_environ()`) as:
+#' The hosted app requires an API key. Set it in your `.Renviron` (use
+#' `usethis::edit_r_environ()`) as:
 #'
 #' `REGCHECK_API_TOKEN="your_token"`
 #'
-#' For a local server this must match the `REGCHECK_API_TOKEN` you configured
-#' when starting the server.
+#' For the local server you need not set one: start it with
+#' `regcheck_start_local()`. If the variable is set, it must match the
+#' `REGCHECK_API_TOKEN` of the local server.
 #'
 #' A comparison makes one LLM call per dimension and can take several minutes.
 #' The function polls the server until the comparison completes.

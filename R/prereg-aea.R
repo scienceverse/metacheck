@@ -106,7 +106,8 @@ aea_info <- function(id, id_col = "id", cache = FALSE) {
 # `list` adds the paper_id column.
 .prereg_aea_report <- function(ae, list = FALSE) {
   when <- ifelse(is.na(ae$registered_prospectively), "no start date",
-                 ifelse(ae$registered_prospectively, "before it started",
+                 ifelse(ae$registered_prospectively,
+                        ifelse(ae$days_registered_after_start %in% 0, "on the day it started", "before it started"),
                         sprintf("%d days after it started", ae$days_registered_after_start)))
   outcomes <- gsub("\n", " ", ae$primary_outcomes, fixed = TRUE)
   outcomes <- ifelse(nchar(outcomes) > 300, paste0(substr(outcomes, 1, 297), "..."), outcomes)

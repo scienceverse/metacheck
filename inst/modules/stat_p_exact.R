@@ -4,13 +4,13 @@
 #' List any p-values reported with insufficient precision (e.g., p < .05 or p = n.s.), reported as exactly zero (e.g., p = .000), or impossible (below 0 or above 1, e.g., p = -.22).
 #'
 #' @details
-#' This module uses regular expressions to identify p-values. It will flag any values reported as p > ? or p < numbers greater than .001. It will also flag p-values reported as exactly zero (e.g., p = .000, p = 0.00), which are mathematically impossible — p-values are never exactly zero and should instead be reported as p < .001.
+#' This module uses regular expressions to identify p-values. It will flag any values reported as p > ? or p < numbers greater than .001. It will also flag p-values reported as exactly zero (e.g., p = .000, p = 0.00). A p-value is never exactly zero: it should be reported exactly, or as p < .001 when it is smaller than .001.
 #'
 #' A p-value that is not the result of a test is not flagged: a table note ("* p < .05, ** p < .01"), a figure legend ("Asterisks indicate significant differences (p < .05)", "Values in bold are significant at p < .05") or a stated threshold ("p < .05 was considered significant", "thresholded at p < .001"). GROBID often puts such notes into the running text, so each p-value is judged by the words in its own clause (the text up to a ";" or a full stop), and never left out when a test statistic belongs to it ("F(1, 7) = 8.03, # p < .05"). The column `not_a_test` of the table says why a p-value was left out ("marker", "threshold", "legend" or "named").
 #'
-#' A p-value with the name of a correction or a test after the p ("pFWE < .05", "padj < 0.05", "p Wilcoxon = .02") is flagged only when a test statistic comes before it in its clause ("t(37) = 7.17, p FWE < .05"). Without one it is mostly the rule that decided what was significant ("genes with padj < 0.05 were selected"); such a p-value is "named" in `not_a_test`. Notes in other forms, such as a marker after the p-value ("p < .05 (*)"), are still flagged.
+#' A p-value with the name of a correction or a test after the p ("pFWE < .05", "padj < 0.05", "p Wilcoxon = .02") is flagged as imprecise only when a test statistic comes before it in its clause ("t(37) = 7.17, p FWE < .05"). Without one it is mostly the rule that decided what was significant ("genes with padj < 0.05 were selected"); such a p-value is "named" in `not_a_test`. Notes in other forms, such as a marker without brackets after the p-value ("p < .05*"), are still flagged.
 #'
-#' A p-value below 0 or above 1 is impossible; it is listed apart and not also as imprecise. Often the statistic before it, or its minus sign, was copied into it ("t(134) = -2.32, p = -.13", "Z = 3.091, P = 3.091"). A value above 1 is listed only after a test statistic in its clause: without one, a "P" above 1 was nearly always another quantity (a proportion, pH, a group's mean, a model parameter). A number in scientific notation whose power of ten was lost when the PDF was read ("p = 2.4 x 10 -9" read as 2.4) is not listed. A "p" that is the subscript of another symbol ("r p = .64", "²p = .02" for partial eta squared, "Δp = .33"), or a quantity with a unit, a logarithm or a ratio ("P = 2.9 µm", "-log10 P = 7.5", "Ca/P = 1.67"), is not read as a p-value at all (see `extract_p_values()`). Each p-value has its own row, also when the same one is written twice in a sentence.
+#' A p-value below 0 or above 1 is impossible; it is listed apart and not also as imprecise. Often the statistic before it, or its minus sign, was copied into it ("t(134) = -2.32, p = -.13", "Z = 3.091, P = 3.091"). A value above 1 is listed only after a test statistic in its clause: without one, a "P" above 1 was nearly always another quantity (a proportion, pH, a group's mean, a model parameter). A number in scientific notation whose power of ten was garbled when the PDF was read ("p = 2.4 9 10 -9" for 2.4 x 10^-9) is not listed as impossible. When nothing of the power is left after the number ("p = 2.4"), it is listed as impossible if a test statistic comes before it. A "p" that is the subscript of another symbol ("r p = .64", "²p = .02" for partial eta squared, "Δp = .33"), or a quantity with a unit, a logarithm or a ratio with a value below 0 or above 1 ("P = 2.9 µm", "-log10 P = 7.5", "Ca/P = 1.67"), is not read as a p-value at all (see `extract_p_values()`). Each p-value has its own row, also when the same one is written twice in a sentence.
 #'
 #' This module sometimes flags false positives when sentences discuss how p-value thresholds were set. It can also miss an imprecise p-value that is reported against a threshold ("decreased at the p < .05 significance threshold").
 #'
@@ -89,7 +89,7 @@ stat_p_exact <- function(paper, llm = llm_use()) {
   # of the statistic before it, copied into the p-value), or above 1 after a
   # test statistic in its clause ("Z = 3.091, P = 3.091", "t(18) = 0.466,
   # p = 2.5872"). Not above 1 when the power of ten of a number in
-  # scientific notation was lost after it ("p = 2.4 x 10 -9" read as 2.4),
+  # scientific notation was garbled after it ("p = 2.4 9 10 -9", read as 2.4),
   # and not below 0 when the number is part of a longer one, a formula or a
   # row of numbers ("N: P = -0.23*P concentration", "p < -0.6 -0.4 -0.2" on
   # a figure's axis). In 18 corpora (16,847 papers) this found 9 values below
@@ -190,7 +190,7 @@ stat_p_exact <- function(paper, llm = llm_use()) {
       author = person("American Psychological Association"),
       year = 2020,
       title = "Publication manual of the American Psychological Association",
-      edition = "7",
+      edition = "Seventh",
       subtitle = "The official guide to APA style",
       publisher = "American Psychological Association"
     )
@@ -199,7 +199,7 @@ stat_p_exact <- function(paper, llm = llm_use()) {
 
     if (nrow(impossible_table) > 0) {
       # (#351)
-      impossible_text <- "*P* values lie between 0 and 1, so a negative *p* value or one above 1 cannot be right. Often the value of the test statistic before it, or its minus sign, was copied into the *p* value. Check the analysis output and report the *p* value it gives."
+      impossible_text <- "*P* values lie between 0 and 1, so a negative *p* value or one above 1 cannot be right. Often the value of the test statistic before it, or its minus sign, was copied into the *p* value. Check the analysis output and report the *p* value it gives. If the paper itself gives another number here, such as one with a power of ten, the file was read wrongly and nothing needs to change."
       report <- c(
         report,
         impossible_text,
@@ -211,7 +211,7 @@ stat_p_exact <- function(paper, llm = llm_use()) {
       report_text <- "Reporting *p* values imprecisely (e.g., *p* < .05) reduces transparency, reproducibility, and re-use (e.g., in *p* value meta-analyses). Best practice is to report exact p-values with three decimal places (e.g., *p* = .032) unless *p* values are smaller than 0.001, in which case you can use *p* < .001."
 
       guidance <- c(
-        "The APA manual states: Report exact *p* values (e.g., *p* = .031) to two or three decimal places. However, report *p* values less than .001 as *p* < .001. However, 2 decimals is too imprecise for many use-cases (e.g., a *p* value meta-analysis), so report *p* values with three digits.",
+        "The APA manual states: Report exact *p* values (e.g., *p* = .031) to two or three decimal places. However, report *p* values less than .001 as *p* < .001. Metacheck advises three decimal places, because two are too imprecise for many use-cases (e.g., a *p* value meta-analysis).",
         format_ref(apa)
       )
 
@@ -229,7 +229,7 @@ stat_p_exact <- function(paper, llm = llm_use()) {
     }
 
     if (nrow(zero_table) > 0) {
-      zero_text <- "*P* values are never exactly zero. A *p* value of .000 is a rounding artifact \u2014 the actual value is simply smaller than the reported precision. Very small *p* values should be reported as *p* < .001 rather than *p* = .000. A *p* = 0 can also be a model parameter, such as an ARIMA order; check that it is a *p* value."
+      zero_text <- "*P* values are never exactly zero. A *p* value of .000 is a rounding artifact \u2014 the actual value is simply smaller than the reported precision. Report the exact *p* value from the analysis output, or *p* < .001 when it is smaller than .001: a *p* value written as .00 can be anything below .005. A *p* = 0 can also be a model parameter, such as an ARIMA order; check that it is a *p* value."
 
       zero_guidance <- c(
         "The APA manual states: report *p* values less than .001 as *p* < .001.",

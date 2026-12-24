@@ -161,7 +161,8 @@ isrctn_info <- function(id, id_col = "id", cache = FALSE) {
 # with the article. `list` adds the paper_id column.
 .prereg_isrctn_report <- function(ir, list = FALSE) {
   when <- ifelse(is.na(ir$registered_prospectively), "no start date",
-                 ifelse(ir$registered_prospectively, "before recruitment started",
+                 ifelse(ir$registered_prospectively,
+                        ifelse(ir$days_registered_after_start %in% 0, "on the day recruitment started", "before recruitment started"),
                         sprintf("%d days after recruitment started", ir$days_registered_after_start)))
   outcomes <- gsub("\n", " ", ir$primary_outcomes_registered, fixed = TRUE)
   outcomes <- ifelse(nchar(outcomes) > 300, paste0(substr(outcomes, 1, 297), "..."), outcomes)

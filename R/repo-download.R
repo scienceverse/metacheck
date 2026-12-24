@@ -225,7 +225,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   report <- c(
     "#### Files that could not be downloaded",
     sprintf(paste("%d file%s could not be downloaded, so the checks did not see %s: %s%s.",
-                  "The reason%s given: %s. Re-running the check fetches only the missing files."),
+                  "The reason%s given: %s. Re-running the check in the same R session fetches only the missing files. In a later session, that needs `cache = TRUE` in both runs."),
             n, plural(n), plural(n, "it", "them"), paste(sprintf("`%s`", shown), collapse = ", "),
             if (n > 10) sprintf(", and %d more", n - 10) else "", plural(length(kinds), "", "s"), why))
   summary <- sprintf("%d file%s could not be downloaded, so the checks did not see %s.",

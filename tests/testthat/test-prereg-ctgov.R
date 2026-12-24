@@ -151,7 +151,7 @@ test_that("prereg_check reads the study's ClinicalTrials.gov registration", {
   expect_match(report, "registration on ClinicalTrials.gov was read", fixed = TRUE)
   expect_match(report, "162 days after it started", fixed = TRUE)
   # the ISRCTN registration is named as not read; the mentioned trial is not read
-  expect_match(report, "The following registration could not be read, for the reason given", fixed = TRUE)
+  expect_match(report, "1 registration could not be read, for the reason given", fixed = TRUE)
   expect_match(report, "ISRCTN could not be reached", fixed = TRUE)
   expect_false(grepl("Congenital Adrenal", report))
 }, mock = "mock")

@@ -11,7 +11,7 @@
 #' Psych-DS 1.5 expects, at minimum, a root `dataset_description.json` metadata
 #' file, a `data/` directory, and at least one `*_data.csv` file; it recommends
 #' a `README`, a `CHANGES` file, and conventional subdirectories (`analysis/`,
-#' `materials/`, `documentation/`, `documentation/codebooks/`). This module
+#' `results/`, `materials/`, `documentation/`). This module
 #' compares those
 #' expectations against the repository's actual files, using the classification
 #' and columns from `data_check` and the variable documentation from
@@ -19,32 +19,36 @@
 #'
 #' Each repository file is mapped to its Psych-DS destination by type: data →
 #' `data/`, code → `analysis/`, materials → `materials/`, documentation →
-#' `documentation/` (or `documentation/codebooks/` for `documentation` rows
-#' whose fine-grained `doc_role` is `"codebook"`), unknown → `unknown/` (a
+#' `documentation/`, output → `outputs/`, unknown → `unknown/` (a
 #' visible junk drawer for files `data_check` could not place at all — rename
 #' the file to include a data/code/materials/output/documentation keyword to
 #' get it classified), the root readme (`doc_role == "readme"`) → root
 #' `README`. The module then
 #' renders the target tree, marking files that are **present**, **missing**
-#' (required but absent — shown in red), or **misplaced** (present but at the
+#' (absent — shown in red; `dataset_description.json` is required, `README` and
+#' `CHANGES` are recommended), or **misplaced** (present but at the
 #' wrong path — shown at the target location annotated with their current
 #' location).
 #'
-#' `data_check` assigns every file except the collection-level root README/
-#' `ro-crate-metadata.json` to exactly one study group — deterministically
-#' where path/repository/code-reference evidence allows, and via an LLM only
-#' for the residual cases (see `data_group_llm()`). A multi-study repository is
-#' modelled with a `study-<group>/` directory per study (each a complete
-#' Psych-DS dataset); only the root readme and ro-crate metadata sit at the
-#' collection root beside them. When no evidence at all names a study (no
-#' path/repository split and no LLM), a single-rooted tree is shown together
-#' with a note that subgrouping could not be detected. A materials or
+#' `data_check` assigns files to studies by rules: the path that names a study,
+#' the repository when a paper has several, and the scripts that read or write
+#' the file. A data, code, materials or documentation file that no rule places
+#' goes to the first study found, or to `ex1` (a file unpacked from an archive
+#' can stay without a study). An output file or a file of unknown type gets a
+#' study only from its repository or a script, and the root README, licence,
+#' `dataset_description.json` and `ro-crate-metadata.json` get none. The
+#' language model step for the other files is blocked for now. A multi-study
+#' repository is modelled with a `study-<group>/` directory per study (each a
+#' complete Psych-DS dataset); files without a study stay outside these
+#' folders. When no path or repository split names a study, a single-rooted
+#' tree is shown together with a note that subgrouping could not be detected. A materials or
 #' documentation file genuinely reused across studies is still owned by
 #' exactly one study; a future converter could write the others a reference
 #' to it (not a copy) instead of duplicating it.
 #'
 #' This module only *checks* compliance; it does not modify the repository.
-#' Generating a compliant copy is not yet implemented.
+#' `FAIR_repo()` writes a copy of a local folder in the Psych-DS layout, with a
+#' `dataset_description.json`.
 #'
 #' @keywords results
 #'
@@ -58,8 +62,15 @@
 #'   `data_check` / `repo_check` when their output is not already available
 #' @param local_only if TRUE, skip online repository lookups (see `repo_check`)
 #' @param model the LLM model name (see `llm_model_list()`) used only when
-#'   `llm_use(TRUE)`
-#' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
+#'   `llm_use(TRUE)`; unused while the language model steps of `data_check`
+#'   are blocked
+#' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`;
+#'   unused while these steps are blocked
+#' @param cache if TRUE, keep downloaded files in a persistent on-disk cache;
+#'   passed through to `data_check` when its output is not already available
+#' @param skip_on_api_limit if TRUE, skip a file when the host's request limit
+#'   is used up instead of waiting for the reset; passed through to `data_check`
+#'   in the same case
 #' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
 #'
 #' @returns a list
@@ -186,7 +197,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
       detail = "At least one machine-readable data file under data/ (required)."),
     c(item = "describable variables (variableMeasured)",
       met = describable,
-      detail = "Data files must have extractable, typed columns to populate variableMeasured (required).")
+      detail = "Data files must have columns that can be read, so that variableMeasured can list them (required). This check does not read dataset_description.json, so it cannot say whether they are listed there.")
   )
   recommended <- list(
     c(item = "README", met = has_readme,
@@ -209,11 +220,14 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
         else "red"                                              # not convertible yet
 
   # ── 6. Build the required-vs-present tree ────────────────────────────────────
+  # a file whose table is to be saved as CSV, with the original kept beside it:
+  # moving it to a name that ends in .csv would give a broken CSV file
+  to_csv <- plan_table$convert %in% TRUE & grepl("\\.csv$", target_path)
   # Each node carries a status used for colour: present / missing / move.
   present_nodes <- data.frame(
     path    = target_path,
     status  = ifelse(misplaced, "move", "present"),
-    note    = ifelse(misplaced, paste0("move from ", current_path), ""),
+    note    = ifelse(misplaced, paste0(ifelse(to_csv, "save as CSV from ", "move from "), current_path), ""),
     stringsAsFactors = FALSE
   )
 
@@ -257,7 +271,10 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
     ex <- utils::head(mv, 5)
     for (i in ex)
       suggestions <- c(suggestions,
-        sprintf("**Move** `%s` → `%s`.", current_path[i], target_path[i]))
+        if (to_csv[i])
+          sprintf("**Save** the table in `%s` as a CSV file, `%s`, and keep the original next to it.",
+                  current_path[i], target_path[i])
+        else sprintf("**Move** `%s` → `%s`.", current_path[i], target_path[i]))
     if (length(mv) > 5)
       suggestions <- c(suggestions,
         sprintf("...and %d more file%s to relocate.", length(mv) - 5,
@@ -278,8 +295,9 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
       sprintf("%d of %d required Psych-DS item%s present; %d missing.",
               sum(req_met), length(req_met), plural(length(req_met)), n_req_missing),
       if (n_misplaced > 0) sprintf(
-        "%d file%s would need to move to a Psych-DS location.",
-        n_misplaced, plural(n_misplaced)),
+        "%d file%s %s not where the suggested Psych-DS layout puts %s.",
+        n_misplaced, plural(n_misplaced), plural(n_misplaced, "is", "are"),
+        plural(n_misplaced, "it", "them")),
       if (n_rec_missing > 0) sprintf(
         "%d recommended item%s missing.", n_rec_missing, plural(n_rec_missing))
     ) |> paste("\n- ", x = _, collapse = "")
@@ -308,7 +326,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # Target tree.
   report <- c(report, "#### Target Psych-DS Structure",
-              "The tree below shows the Psych-DS layout this repository should have. Files in <span style=\"color:#c0392b\">red</span> are required but missing; files annotated *(move from ...)* exist but need relocating.",
+              "The tree below shows the Psych-DS layout this repository should have. Files in <span style=\"color:#c0392b\">red</span> are missing (`dataset_description.json` is required, `README` and `CHANGES` are recommended); files annotated *(move from ...)* or *(save as CSV from ...)* exist but are in another place or format.",
               tree_html)
   if (group_no_evidence) {
     # Every file always resolves to a real study group now (there is no
@@ -326,7 +344,7 @@ psychds_check <- function(paper, local_path = NULL, local_only = FALSE,
              ". Every file was placed in a single default study (`ex1`) rather ",
              "than from real evidence. If this repository contains multiple ",
              "studies, name the study in the file or folder names ",
-             "(`study1/`, `experiment2_data.csv`)",
+             "(`study1/`, `study-2_data.csv`)",
              if (.data_llm_classify() && !llm_use()) " or run with `llm_use(TRUE)`" else "",
              " so a multi-study Psych-DS layout can be modelled.*"))
   }

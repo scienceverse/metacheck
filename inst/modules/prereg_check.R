@@ -9,9 +9,9 @@
 #'
 #' The module can’t extract information from non-structured preregistration templates (i.e., where the preregistration is uploaded in a single text field) and it can’t retrieve information in preregistrations that are stored as text documents on the OSF.
 #'
-#' When the article links an OSF project and not the registration, the registrations made from that project are read, and the report says that the article links the project. When the sentence with the link says the study was registered, and no registration was made from the project, the report says so and the check is yellow: a project can be changed after the fact. An Open-Ended Registration, the OSF's free-text template that is also used to store a fixed copy of files, counts as a preregistration only when the article says, without denying it, that the study was preregistered, or the sentence with the link says it was registered; otherwise it is named in the report and not counted (`open_ended_not_counted`). The OSF is asked once per linked id, and the answers are kept for the session (`osf_cache_clear()`).
+#' When the article links an OSF project and not the registration, the registrations made from that project are read, and the report says that the article links the project. When the sentence with the link says the study was registered, and no registration was made from the project, the report says so and the check is yellow: a project can be changed after the fact. An Open-Ended Registration, the OSF's free-text template that is also used to store a fixed copy of files, counts as a preregistration only when the article says, without denying it, that the study was preregistered, or the sentence with the link says it was registered; otherwise it is named in the report and not counted (`open_ended_not_counted`). When the arrow package is installed, registrations on the OSF, ClinicalTrials.gov, PROSPERO and the registries of the WHO network are first looked up in metacheck's online snapshots (github.com/scienceverse/snapshots, at the European Open Science Cloud or else GitHub). The OSF, ClinicalTrials.gov and PROSPERO are asked only for what is not found there, the OSF once per linked id. A snapshot can be some time behind; `options(metacheck.snapshot.url = FALSE)` turns this off. The answers are kept for the session (`osf_cache_clear()`).
 #'
-#' The module also finds the registration numbers of other study registries in the text and links of the article (`registration_ids()`): ClinicalTrials.gov, ISRCTN, the EU registers (EudraCT, CTIS), the WHO's primary clinical trial registries (ANZCTR, ChiCTR, DRKS, CTRI, jRCT and UMIN, PACTR, IRCT, the Netherlands Trial Register, ReBEC, CRiS, TCTR and others), PROSPERO and INPLASY, the AEA RCT Registry, EGAP, RIDIE, PreclinicalTrials.eu and the Animal Study Registry. These are named in the report with a link to the record where one can be made, and returned as `registrations`; they are not counted in `preregistration`. The summary table gives their number (`registrations_other`) and the numbers themselves (`registration_ids`). The study's own registrations on ClinicalTrials.gov (`ctgov_info()`, up to 100 in one request), ISRCTN (`isrctn_info()`, up to 40 in one request), DRKS (`drks_info()`, one request every 10 seconds), the EU Clinical Trials Register (`euctr_info()`, up to 5 in one request), CTIS (`ctis_info()`, one request each), the AEA RCT Registry (`aea_info()`, one request each), PreclinicalTrials.eu (`pcte_info()`, all in one request), the Animal Study Registry (`asr_info()`, its DataCite metadata), INPLASY (`inplasy_info()`, the protocol's PDF) , PROSPERO (`prospero_info()`, one request each) and, from a snapshot of the WHO ICTRP when there is one (`ictrp_info()`, no requests), the other registries of the WHO network (ANZCTR, ChiCTR, CRiS, CTRI, jRCT and UMIN, IRCT, PACTR, the Dutch register and others) are read. For ClinicalTrials.gov the report gives when each was registered and the study started, the sample size and the primary outcomes; ClinicalTrials.gov gives the current version of a registration, which may have been changed since the study started. For ISRCTN, which keeps the earlier text of a changed item, it gives when the trial was registered and recruitment started, which items have changed, and the primary outcomes as registered. For PROSPERO, which keeps every version, it gives when the review was registered and started, how far the review was when it was registered, which items have changed since, and the main outcomes as registered. They are returned as `registration_info`, and `registered_after_start` in the summary table counts those registered after the study started (for a review on PROSPERO: after data extraction had started), which makes the check yellow. A registration that could not be read, because the registry did not answer or does not have the number, is named with the reason, which is also in the column `error` of `registrations`. The content of the other registries is not read yet.
+#' The module also finds the registration numbers of other study registries in the text and links of the article (`registration_ids()`): ClinicalTrials.gov, ISRCTN, the EU registers (EudraCT, CTIS), the WHO's primary clinical trial registries (ANZCTR, ChiCTR, DRKS, CTRI, jRCT and UMIN, PACTR, IRCT, the Netherlands Trial Register, ReBEC, CRiS, TCTR and others), PROSPERO and INPLASY, Research Registry, the EU PAS Register, the HKU Clinical Trials Registry, the AEA RCT Registry, EGAP, RIDIE, PreclinicalTrials.eu and the Animal Study Registry. These are named in the report with a link to the record where one can be made, and returned as `registrations`; they are not counted in `preregistration`. The summary table gives their number (`registrations_other`) and the numbers themselves (`registration_ids`). The study's own registrations on ClinicalTrials.gov (`ctgov_info()`, up to 100 in one request), ISRCTN (`isrctn_info()`, up to 40 in one request), DRKS (`drks_info()`, one request every 10 seconds), the EU Clinical Trials Register (`euctr_info()`, up to 5 in one request), CTIS (`ctis_info()`, one request each), the AEA RCT Registry (`aea_info()`, one request each), PreclinicalTrials.eu (`pcte_info()`, all in one request), the Animal Study Registry (`asr_info()`, its DataCite metadata), INPLASY (`inplasy_info()`, the protocol's PDF) , PROSPERO (`prospero_info()`, one request each) and, from a snapshot of the WHO ICTRP when there is one (`ictrp_info()`, no requests to the registries), the other registries of the WHO network (ANZCTR, ChiCTR, CRiS, CTRI, jRCT and UMIN, IRCT, PACTR, the Dutch register and others) are read. For ClinicalTrials.gov the report gives when each was registered and the study started, the sample size and the primary outcomes; ClinicalTrials.gov gives the current version of a registration, which may have been changed since the study started. For ISRCTN, which keeps the earlier text of a changed item, it gives when the trial was registered and recruitment started, which items have changed, and the primary outcomes as registered. For PROSPERO, which keeps every version, it gives when the review was registered and started, how far the review was when it was registered, which items have changed since, and the main outcomes as registered. They are returned as `registration_info`, and `registered_after_start` in the summary table counts those registered after the study started (for a review on PROSPERO: after data extraction had started, or, when the record does not give the stage of the review, after its start date), which makes the check yellow. A registration that could not be read, because the registry did not answer or does not have the number, is named with the reason, which is also in the column `error` of `registrations`. The content of the other registries is not read yet.
 #'
 #' The summary table also says what the article itself states: `not_preregistered` (with the sentence in `not_preregistered_statement`) when it says the study was not preregistered, and `registered_report` when the article type or the title names a Registered Report.
 #'
@@ -28,9 +28,11 @@
 #' @import dplyr
 #'
 #' @param paper a paper object or paperlist object
-#' @param cache if TRUE, reuse a previously cached AsPredicted preregistration
-#'   (see `aspredicted_info()` and `repo_info_cache_clear()`) instead of asking
-#'   again
+#' @param cache if TRUE, reuse a previously cached AsPredicted preregistration,
+#'   or registration in another registry (such as ClinicalTrials.gov or
+#'   PROSPERO), instead of asking again, and store the ones read (see
+#'   `aspredicted_info()` and `repo_info_cache_clear()`). OSF registrations are
+#'   kept for the session only
 #' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
@@ -124,7 +126,11 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
         if (nrow(late) > 0) resp$summary_text <- paste(resp$summary_text, sprintf(
           "%d %s registered after the study started%s.",
           nrow(late), plural(nrow(late), "was", "were"),
-          if (any(late$id %in% info_by$prospero$id)) " (for a review: after data extraction had started)" else ""))
+          # a record without the stage of the review was judged by its start date
+          if (any(late$id %in% info_by$prospero$id) &&
+              all(info_by$prospero$data_extraction_started_at_registration[
+                info_by$prospero$registered_prospectively %in% FALSE] %in% TRUE))
+            " (for a review: after data extraction had started)" else ""))
         for (rv in names(info_by))
           other_text <- c(other_text, .prereg_readers()[[rv]]$report(info_by[[rv]], nrow(st) > 1))
         # a registry that did not answer, or does not have the number: told
@@ -134,9 +140,9 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
           resp$summary_text <- paste(resp$summary_text, sprintf(
             "%d registration%s could not be read.", nrow(failed), plural(nrow(failed))))
           other_text <- c(other_text,
-            sprintf("The following registration%s could not be read, for the reason given. Check %s by hand, and compare %s with the article:",
-                    plural(nrow(failed)), plural(nrow(failed), "it", "them"),
-                    plural(nrow(failed), "it", "them")),
+            sprintf("%d registration%s could not be read, for the reason given. Check %s by hand, and check the number%s in the article:",
+                    nrow(failed), plural(nrow(failed)), plural(nrow(failed), "it", "them"),
+                    plural(nrow(failed))),
             scroll_table(as_table(failed))
           )
         }
@@ -185,18 +191,19 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
     said_text <- NULL
     if (nrow(st) == 1) {
       if (st$not_preregistered) said_text <- c(said_text, sprintf(
-        "The article states that the study was not preregistered:\n\n> %s",
+        "The article seems to say that a study, or a part of one, was not preregistered:\n\n> %s",
         st$not_preregistered_statement))
       if (st$registered_report) said_text <- c(said_text,
-        "The article is a Registered Report.")
+        "The article type or the title names a Registered Report.")
     } else if (nrow(st) > 1) {
       n_not <- sum(st$not_preregistered)
       n_rr <- sum(st$registered_report)
       if (n_not > 0) said_text <- c(said_text, sprintf(
-        "%d article%s state%s that the study was not preregistered.",
+        "%d article%s seem%s to say that a study, or a part of one, was not preregistered.",
         n_not, plural(n_not), plural(n_not, "s", "")))
       if (n_rr > 0) said_text <- c(said_text, sprintf(
-        "%d article%s %s a Registered Report.", n_rr, plural(n_rr), plural(n_rr, "is", "are")))
+        "%d article%s %s a Registered Report in the article type or the title.",
+        n_rr, plural(n_rr), plural(n_rr, "names", "name")))
     }
     if (length(said_text) > 0) {
       if (is.null(resp$report)) resp$report <- resp$summary_text
@@ -307,7 +314,9 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   project_only <- links_osf[links_osf$id %in% bare_id(project_ids[no_reg]) & links_osf$claim, , drop = FALSE]
   project_only <- project_only[!duplicated(paste(project_only$paper_id, project_only$id)), , drop = FALSE]
   project_only_text <- if (nrow(project_only) > 0) sprintf(
-    "The article says the study was registered, but the linked OSF page is a project, not a registration; a project can be changed after the fact: %s.",
+    "The article says the study was registered, but the linked OSF %s; a project can be changed after the fact: %s.",
+    plural(length(unique(project_only$href)), "page is a project, not a registration",
+           "pages are projects, not registrations"),
     paste(link(unique(project_only$href)), collapse = ", "))
   flagged <- list(
     project_without_registration = c(table(project_only$paper_id)),
@@ -363,7 +372,7 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   # The sentences naming the links that could not be read, used below
   inaccessible_summary <- c(
     if (length(inaccessible_regs) > 0) sprintf(
-      "%d registration link%s could not be accessed (private, embargoed, or withdrawn).",
+      "%d OSF link%s could not be accessed (private, embargoed, withdrawn or deleted, or a wrong address).",
       length(inaccessible_regs), length(inaccessible_regs) |> plural()
     ),
     if (length(unreachable_regs) > 0) sprintf(
@@ -377,14 +386,15 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   )
   inaccessible_text <- c(
     if (length(inaccessible_regs) > 0) sprintf(
-      "The following registration link%s could not be accessed and may be private, embargoed, or withdrawn: %s.",
+      "The following OSF link%s could not be accessed and may be private, embargoed, withdrawn or deleted, or the address may be wrong: %s.",
       length(inaccessible_regs) |> plural(),
       paste(inaccessible_regs, collapse = ", ")
     ),
     if (length(unreachable_regs) > 0) sprintf(
-      "The OSF did not answer for the following link%s (no connection, a server error, or too many requests) or refused the request, so %s could not be checked; it may be a registration. Run the check again later, or open the link%s: %s.",
+      "The OSF did not answer for the following link%s (no connection, a server error, or too many requests) or refused the request, so %s could not be checked; %s may be a registration. Run the check again later, or open the link%s: %s.",
       length(unreachable_regs) |> plural(),
       plural(length(unreachable_regs), "it", "they"),
+      plural(length(unreachable_regs), "it", "any of them"),
       length(unreachable_regs) |> plural(),
       paste(unreachable_regs, collapse = ", ")
     ),
@@ -400,8 +410,8 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   # key field instead of rbox_token().
   no_key_text <- if (nrow(links_ap) > 0 && !ap_offline && !nzchar(rbox_token())) {
     paste0(
-      "These AsPredicted preregistrations were read from AsPredicted's web ",
-      "pages, because no ResearchBox API key is set. AsPredicted asks for a ",
+      "No ResearchBox API key is set, so AsPredicted preregistrations are read ",
+      "from AsPredicted's web pages. AsPredicted asks for a ",
       "captcha after several pages, after which no more are read. ",
       if (isTRUE(getOption("metacheck.keys.shared"))) {
         "You can enter your own ResearchBox key under \"Your own API keys\""
@@ -534,7 +544,7 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   # report ----
   has_sample_size <- "sample_size_text" %in% names(counted)
   report_text <- sprintf(
-    "Meta-scientific research has shown that deviations from preregistrations are often not reported or checked, and that the most common deviations concern the sample size. We recommend manually checking the full preregistration at the link%s above%s.",
+    "Meta-scientific research has shown that deviations from preregistrations are often not reported or checked, and that they often concern the sample size, the exclusion criteria and the statistical analysis. We recommend manually checking the full preregistration at the link%s above%s.",
     nrow(counted) |> plural(),
     ifelse(has_sample_size, ", and have provided the preregistered sample size", "")
   )
@@ -576,6 +586,7 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
   guidance <- c(
     "For metascientific articles demonstrating the rate of deviations from preregistrations, see:",
     format_ref(vandenAkker2024),
+    format_ref(Claesen2021),
     "For educational material on how to report deviations from preregistrations, see:",
     format_ref(Lakens2024)
   )

@@ -264,8 +264,9 @@ prospero_info <- function(id, id_col = "id", cache = FALSE) {
 # `list` adds the paper_id column.
 .prereg_prospero_report <- function(pr, list = FALSE) {
   when <- ifelse(is.na(pr$days_registered_after_start), "no start date",
-                 ifelse(pr$days_registered_after_start <= 0, "before it started",
-                        sprintf("%d days after it started", pr$days_registered_after_start)))
+                 ifelse(pr$days_registered_after_start < 0, "before it started",
+                        ifelse(pr$days_registered_after_start == 0, "on the day it started",
+                               sprintf("%d days after it started", pr$days_registered_after_start))))
   changed <- ifelse(pr$versions <= 1, "one version",
                     ifelse(is.na(pr$changed_since_registration), "nothing",
                            gsub("_", " ", pr$changed_since_registration)))
@@ -284,7 +285,7 @@ prospero_info <- function(id, id_col = "id", cache = FALSE) {
   n_extract <- sum(pr$data_extraction_started_at_registration %in% TRUE)
   n_out <- sum(grepl("\\bprimary_outcomes\\b", pr$changed_since_registration))
   notes <- c(
-    if (n_extract > 0) sprintf("For %d, data extraction had started when the review was registered; PROSPERO registers a review before data extraction starts.", n_extract),
+    if (n_extract > 0) sprintf("For %d, data extraction had started when the review was registered.", n_extract),
     if (n_out > 0) sprintf("For %d, the main outcomes were changed after registration: compare the outcomes the article reports with the registered ones.", n_out))
   c(paste(sprintf("The review's registration%s on PROSPERO %s read. PROSPERO keeps every version of a registration; the stage of the review and the main outcomes are those of the first version, as registered.",
                   plural(nrow(pr)), plural(nrow(pr), "was", "were")),

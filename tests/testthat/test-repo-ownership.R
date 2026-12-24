@@ -725,8 +725,8 @@ test_that("standalone mode uses neutral wording for private boxes, downstream co
     .package = "metacheck"
   )
   rc_rb <- module_run(p_rb, "repo_check", references = FALSE, peek_zips = FALSE, check_ownership = FALSE)
-  expect_false(any(grepl("As the preprint is public", rc_rb$report, fixed = TRUE)))
-  expect_false(grepl("As the preprint is public", rc_rb$summary_text, fixed = TRUE))
+  expect_false(any(grepl("If the paper is public", rc_rb$report, fixed = TRUE)))
+  expect_false(grepl("If the paper is public", rc_rb$summary_text, fixed = TRUE))
   expect_true(any(grepl("does not exist or is not public, so it could not be opened", rc_rb$report, fixed = TRUE)))
 
   # 3. Private OSF view-only project in standalone mode does not assume a public preprint
@@ -753,8 +753,8 @@ test_that("standalone mode uses neutral wording for private boxes, downstream co
     .package = "metacheck"
   )
   rc_osf_vo <- module_run(p_osf_vo, "repo_check", references = FALSE, peek_zips = FALSE, check_ownership = FALSE)
-  expect_false(any(grepl("As the preprint is public", rc_osf_vo$report, fixed = TRUE)))
-  expect_false(grepl("As the preprint is public", rc_osf_vo$summary_text, fixed = TRUE))
+  expect_false(any(grepl("If the paper is public", rc_osf_vo$report, fixed = TRUE)))
+  expect_false(grepl("If the paper is public", rc_osf_vo$summary_text, fixed = TRUE))
   expect_true(any(grepl("Make the OSF project public when you are ready to share it openly", rc_osf_vo$report, fixed = TRUE)))
   expect_true(grepl("Make the OSF project public when you are ready to share it openly", rc_osf_vo$summary_text, fixed = TRUE))
 

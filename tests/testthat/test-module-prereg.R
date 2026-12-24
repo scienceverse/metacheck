@@ -193,7 +193,7 @@ test_that("inaccessible registration link is reported, not dropped silently", {
   # not the "no registrations" branch -- this is a real, distinct finding
   expect_false(grepl("no registrations", mo$summary_text))
   expect_match(mo$summary_text, "could not be accessed")
-  expect_true(any(grepl("private, embargoed, or withdrawn", mo$report)))
+  expect_true(any(grepl("private, embargoed, withdrawn or deleted", mo$report)))
   expect_true(any(grepl(guid, mo$report)))
 })
 
@@ -272,7 +272,7 @@ test_that("a link the OSF did not answer for is not called private (#541)", {
                fixed = TRUE)
   expect_true(any(grepl("too many requests) or refused the request, so it could not be checked",
                         mo$report, fixed = TRUE)))
-  expect_false(any(grepl("private, embargoed, or withdrawn", mo$report)))
+  expect_false(any(grepl("private, embargoed, withdrawn or deleted", mo$report)))
   expect_false(grepl("could not be accessed", mo$summary_text))
   expect_true(any(grepl(guid, mo$report)))
 })
@@ -327,7 +327,7 @@ test_that("a project's registration is found, a project called registered is fla
   mo <- run("This study was not preregistered.")
   expect_true(mo$summary_table$not_preregistered)
   expect_equal(mo$summary_table$not_preregistered_statement, "This study was not preregistered.")
-  expect_true(any(grepl("states that the study was not preregistered", mo$report, fixed = TRUE)))
+  expect_true(any(grepl("seems to say that a study, or a part of one, was not preregistered", mo$report, fixed = TRUE)))
   expect_true(run("A review protocol was not pre-registered for this review.")$summary_table$not_preregistered)
   expect_true(run("The review protocol was not registered.")$summary_table$not_preregistered)
   expect_true(run("None of the experiments was preregistered.")$summary_table$not_preregistered)
@@ -530,7 +530,7 @@ test_that("without a ResearchBox key, the report says AsPredicted's web pages we
     },
     osf_type = function(ids, ...) rep("nodes", length(ids))
   )
-  note <- "were read from AsPredicted's web pages, because no ResearchBox API key is set"
+  note <- "No ResearchBox API key is set, so AsPredicted preregistrations are read from AsPredicted's web pages"
   urls <- c("https://aspredicted.org/abc12.pdf", "https://aspredicted.org/zzz99.pdf")
 
   # in R: set a key with rbox_token()
@@ -577,6 +577,7 @@ test_that("registration numbers of other registries are named, not counted", {
   report <- paste(unlist(mo$report), collapse = "\n")
   expect_match(report, "https://clinicaltrials.gov/study/NCT01234567", fixed = TRUE)
   # metacheck reads both registries, and neither has the number
+  expect_match(report, "2 registrations could not be read, for the reason given", fixed = TRUE)
   expect_match(report, "not found on ClinicalTrials.gov", fixed = TRUE)
   expect_match(report, "not found on PROSPERO", fixed = TRUE)
   expect_no_match(report, "cannot read yet", fixed = TRUE)
@@ -632,7 +633,7 @@ test_that("a registry that does not answer is named with the reason, apart from 
   expect_match(mo$summary_text, "2 registrations could not be read.", fixed = TRUE)
   report <- paste(unlist(mo$report), collapse = "\n")
   expect_match(report, "The study's registration on DRKS was read", fixed = TRUE)
-  expect_match(report, "The following registrations could not be read, for the reason given", fixed = TRUE)
+  expect_match(report, "2 registrations could not be read, for the reason given", fixed = TRUE)
   expect_match(report, "DRKS answered with status 503", fixed = TRUE)
   expect_match(report, "ISRCTN could not be reached: timeout", fixed = TRUE)
   # only the EU PAS Register has no reader

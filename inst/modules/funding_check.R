@@ -10,16 +10,16 @@
 #'
 #' A notice about another article (a correction, an addendum, a retraction or an expression of concern, from the article type a publisher's XML declares) has no funding of its own: its light is "na", also when it contains funding text, since that text is about the article the notice concerns.
 #'
-#' A section whose heading names funding ("Funding", "Financial support", "Conflict of Interest and Funding") is a statement too, given with its heading: the words about funding are often only in the heading, above "None." or the name of a funder. Under a heading that also names another statement, the section counts only when its first paragraph names money or says that there is nothing to state. The funding statement a publisher's XML declares (`info$funding_statement`) is used when the search finds nothing. A list of author roles with "Funding acquisition" is not a funding statement.
+#' A section whose heading names funding ("Funding", "Financial support", "Conflict of Interest and Funding") is a statement too, given with its heading: the words about funding are often only in the heading, above "None." or the name of a funder. Under a heading that also names another statement, the section counts only when its first paragraph names money or says that there is nothing to state. The funding statement a publisher's XML declares, or bibr read from the paper (`info$funding_statement`), is used when the search finds nothing. A list of author roles with "Funding acquisition" is not a funding statement.
 #'
 #' With `overinclusive = TRUE` the sentence search is looser: besides what the normal search finds, every sentence with a word for funding ("funded", "funding", "supported by", "financial support", ...) and a word for the work or the people ("study", "grant", "thank", ...) is returned; when a paper has such sentences in a funding, annex or acknowledgment section, only those of them are kept. The word "support" alone is not a word for funding. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `funding_check_oi`.)
 #'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
 #' @references
-#' Serghiou, S., Contopoulos-Ioannidis, D. G., Boyack, K. W., Riedel, N., Wallach, J. D., & Ioannidis, J. P. (2021). Assessment of transparency indicators across the biomedical literature: How open is open?. PLoS biology, 19(3), e3001107. doi: 10.1371/journal.pbio.3001107
+#' Serghiou, S., Contopoulos-Ioannidis, D. G., Boyack, K. W., Riedel, N., Wallach, J. D., & Ioannidis, J. P. A. (2021). Assessment of transparency indicators across the biomedical literature: How open is open? PLOS Biology, 19(3), e3001107. doi: 10.1371/journal.pbio.3001107
 #'
-#' Serghiou S (2025). _rtransparent: Identifies indicators of transparency_. R package version 0.2.5, commit d0d5dfe4b6c4e519d54e341436d4263fb05d84be, <https://github.com/serghiou/rtransparent>.
+#' Serghiou S (2024). _rtransparent: Identifies indicators of transparency_. R package version 0.2.5, commit d0d5dfe4b6c4e519d54e341436d4263fb05d84be, <https://github.com/serghiou/rtransparent>.
 #'
 #' @keywords general
 #'
@@ -151,16 +151,18 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = 
       "Award numbers" = vapply(funders_shown$award_ids, \(a) paste(a, collapse = ", "), character(1)),
       check.names = FALSE)
     report_funders <- c(
-      sprintf("The article's metadata names %d funder%s:", nrow(funders_shown), plural(nrow(funders_shown))),
+      sprintf("%d funder%s named in the article's metadata or read from its text:", nrow(funders_shown), plural(nrow(funders_shown))),
       scroll_table(shown, maxrows = 10))
   }
   if (nrow(table_shown)) {
     report <- c(
-      "The following funding statement was detected:",
+      "The following text about funding was detected:",
       scroll_table(table_shown$text),
       report_funders
     )
-    summary_text <- "A funding statement was detected."
+    summary_text <- if (length(counted) == 1) "A funding statement was detected." else
+      sprintf("A funding statement was detected in %d of %d papers.",
+              length(unique(table_shown$paper_id)), length(counted))
   } else if (nrow(funders_shown)) {
     report <- c(
       "No funding statement was detected in the text, but the article's metadata names its funders.",

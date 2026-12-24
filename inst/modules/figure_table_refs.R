@@ -4,11 +4,15 @@
 #' Check that every figure and table is referred to in the text.
 #'
 #' @details
-#' Lists the figures and tables of the paper and the sentences that refer to
-#' them. References are read from bibr's `xref` cross-reference table first;
+#' Lists the figures and tables of the paper, the number of references found
+#' for each, and the `text_id` of the first sentence with one. References are read from bibr's `xref` cross-reference table first;
 #' when a figure or table has no linked cross-reference, the body text outside
 #' captions is searched for its label ("Figure 2", "Fig. 2a", "Tables 1 and 2").
-#' Any figure or table never referred to in the text is flagged yellow.
+#' The traffic light is yellow when a figure or table is never referred to in
+#' the text. One that has neither a label nor a linked cross-reference cannot be
+#' checked and does not turn the light yellow. For several papers the light is
+#' "info", and the summary table gives the number of such figures and tables in
+#' each paper.
 #'
 #' @keywords general
 #'

@@ -42,7 +42,7 @@ pps_tortured <- function() {
 
 #' Get the date of the tortured phrases list
 #'
-#' @returns the date the list of tortured phrases that `pps_tortured()` uses was got from the Problematic Paper Screener (for metacheck's daily copy, the last day it was found to be the Screener's current list)
+#' @returns the date the list of tortured phrases that `pps_tortured()` uses was got from the Problematic Paper Screener (for metacheck's daily copy, the day on which the copy had last been found to be the Screener's current list when it was downloaded)
 #' @export
 #'
 #' @examples

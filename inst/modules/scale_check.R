@@ -21,11 +21,14 @@
 #' the scales are reported once, by this module. Otherwise this module runs
 #' `codebook_check` itself, which reads the data again.
 #'
-#' The result is "na" when no set of columns could be a scale ("info", with
-#' the general advice, when the data files hold columns and `codebook_check`
-#' also saw no file with the columns of an experimental task), green when
-#' every scale found was matched with high confidence to a named instrument
-#' and no file has rating columns left over, and yellow when something could
+#' The result is "na" when no set of columns could be a scale and no
+#' experimental task was found ("info" when the data files hold columns and
+#' either `codebook_check` saw no file with the columns of an experimental
+#' task, then with the general advice, or only the paper or the names of
+#' columns name a task), green when every scale found was matched with high
+#' confidence to a named instrument and no file has rating columns left over,
+#' or when only tasks were found and their file names give neither of the
+#' first two findings below, and yellow when something could
 #' be a scale but was not recognised as one: a set of columns without a name
 #' or with a name of medium or low confidence, a set named after what the
 #' paper says it measures and not after an instrument (scale_source "topic"),
@@ -66,7 +69,7 @@
 #' @param deposit_files names of files of the deposit that are not among the
 #'   files checked, when this module runs `codebook_check` itself (see
 #'   `codebook_check`)
-#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, but when it runs `codebook_check`, that check gets the same value: with TRUE it may send column names, codebook texts and sentences of the paper to the model
 #'
 #' @returns a list
 scale_check <- function(paper, local_path = NULL, local_only = FALSE,

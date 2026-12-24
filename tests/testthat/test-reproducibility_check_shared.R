@@ -61,7 +61,7 @@ test_that(".repro_drop_identical_files keeps the first of identical files and re
   out <- .repro_drop_identical_files(files, character(0), readLines)
   expect_equal(out$n_dup, 1L)
   expect_equal(out$files$file_path, c("a/run.R", "c/run.R", "lost.R"))
-  expect_equal(out$report[1], "#### Duplicate files across repo mirrors")
+  expect_equal(out$report[1], "#### Duplicate files")
   expect_match(out$report[2], "1 file is byte-identical to another file already in the run", fixed = TRUE)
   expect_match(out$report[2], "It was only run once", fixed = TRUE)
   expect_match(out$report[2], "`run.R` at `b/run.R` (same as `run.R` at `a/run.R`)", fixed = TRUE)
@@ -133,7 +133,7 @@ test_that(".repro_file_table has a row for each file, with the run's results whe
 test_that(".repro_missing_inputs_text says what is missing, before and after a run", {
   none <- data.frame(basename = character(0), status = character(0), detail = character(0), similar_to = character(0))
   out <- .repro_missing_inputs_text(none, FALSE)
-  expect_match(out$text, "Every data file the code reads is either produced", fixed = TRUE)
+  expect_match(out$text, "Every data file whose name is written out in the code is either produced", fixed = TRUE)
   expect_null(out$table)
   expect_equal(nrow(out$reported), 0L)
   # after a run with nothing to report there is no sentence

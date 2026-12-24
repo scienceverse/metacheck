@@ -4,7 +4,7 @@
 #' Check if all references are cited and all citations are referenced
 #'
 #' @details
-#' This module is currently under development and should not be relied on until we have increased the accuracy of the reference labeling while importing papers. It has a high false-positive rate because grobid (the PDF-importing tool) tends to miss some references and falsely identify some text as citations.
+#' This module is currently under development and should not be relied on until we have increased the accuracy of the reference labeling while importing papers. It has a high false-positive rate because the conversion of a PDF (by Grobid or bibr) can miss a reference, leave a citation without a link to its reference, or take other text for a citation.
 #'
 #' @keywords reference
 #'
@@ -78,7 +78,7 @@ ref_consistency <- function(paper, llm = llm_use()) {
 
   # report ----
   report <- c(
-    yellow = "There are cross-references that are not in the bibliography and/or bibliography entries not cross-referenced in the text",
+    yellow = "At least one citation could not be linked to a bibliography entry, or at least one bibliography entry has no citation linked to it",
     green = "All cross-references were in the bibliography and bibliography entries were cross-referenced in the text",
     na = "No bibliography entries were detected"
   )
@@ -89,9 +89,11 @@ ref_consistency <- function(paper, llm = llm_use()) {
   report_table$reference <- .ref_shown(table$reference, table, paper)
   report_table$reference <- ifelse(is.na(report_table$reference), report_table$text, report_table$reference)
   report_table <- report_table[, cols]
+  # a citation without an entry has no reference: the column shows its sentence
+  names(report_table)[4] <- "reference or sentence"
 
   report_text <- c(
-    "This module relies on Grobid correctly parsing the references. There are likely to be some false positives.",
+    "This module relies on the references and citations having been read correctly from the file. Anything it flags may be a false positive, so check it against the paper.",
     scroll_table(report_table)
   )
 

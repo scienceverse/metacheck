@@ -23,7 +23,7 @@ test_that("repo_check offline", {
                     icpsr_own_n = 0L, cran_own_n = 0L, archive_own_n = 0L,
                     ref_own = 0L, repo_view_only = 0L, roster_mismatch = FALSE)
   expect_equal(mod_output$summary_table, exp)
-  exp <- "We found no links to repositories on the Open Science Framework, Github, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository), and no link to or name of another repository registered at re3data.org."
+  exp <- "We found no links to repositories on the Open Science Framework, GitHub, GitLab, ResearchBox, DSpace, EPrints (ReShare and others), Invenio (Zenodo and others), Dataverse, Figshare, Dryad, 4TU.ResearchData, Mendeley Data, DataONE, LDbase, CKAN data portals, GEO, SRA, ENA, DDBJ, ArrayExpress, CRAN, or ICPSR (openICPSR, AEA Data and Code Repository), and no link to or name of another repository registered at re3data.org."
   expect_equal(mod_output$summary_text, exp)
   expect_equal(mod_output$report, exp)
 })
@@ -964,14 +964,14 @@ test_that("code_check says a missing file may be in a repository not listed in f
                     class = "metacheck_module_output")
   mo <- module_run(prev, "code_check", download = FALSE)
   report <- paste(unlist(mo$report), collapse = " ")
-  expect_match(report, "could not be automatically identified in the repository. This may be because a repository was listed only in part or not at all", fixed = TRUE)
+  expect_match(report, "could not be automatically identified in the same repository as the script (a file you share in another repository is listed here too). This may be because a repository was listed only in part or not at all", fixed = TRUE)
   expect_match(mo$summary_text, "We could not list every file of 1 repository", fixed = TRUE)
 
   # listed in full: the sentence is as before
   prev$partial_repos <- NULL
   mo <- module_run(prev, "code_check", download = FALSE)
   report <- paste(unlist(mo$report), collapse = " ")
-  expect_match(report, "could not be automatically identified in the repository. Check if", fixed = TRUE)
+  expect_match(report, "could not be automatically identified in the same repository as the script (a file you share in another repository is listed here too). Check whether", fixed = TRUE)
   expect_false(grepl("not listed in full", report, fixed = TRUE))
 })
 
@@ -1330,7 +1330,7 @@ test_that("repo_check advises on a ResearchBox box that readers cannot open (#62
     mo <- suppressWarnings(module_run(test_paper(url = box), "repo_check"))
     expect_match(mo$summary_text, paste(
       "The ResearchBox box https://researchbox.org/8285 does not exist or is not public, so",
-      "readers who follow the link cannot open it. As the preprint is public, consider making",
+      "readers who follow the link cannot open it. If the paper is public, consider making",
       "the box public. If the box has to stay private for now, link to its full peer-review",
       "link (https://researchbox.org/8285&PEER_REVIEW_passcode=...), so that the link itself",
       "opens the box."), fixed = TRUE)
@@ -1385,7 +1385,7 @@ test_that("repo_check names a private ResearchBox box read through its peer-revi
       expect_equal(mo$summary_table$repo_view_only, 1, info = status)
       expect_match(mo$summary_text, paste(
         "The ResearchBox box https://researchbox.org/8285 is private. Metacheck examined the",
-        "files through the peer-review link. As the preprint is public, consider making the box",
+        "files through the peer-review link. If the paper is public, consider making the box",
         "public."), fixed = TRUE)
       expect_match(module_report(mo), "Private repositories checked through a view-only or peer-review link",
                    fixed = TRUE)
@@ -1447,7 +1447,8 @@ test_that("repo_check reports the project of a registration that could not be lo
   expect_equal(mo$gated_repos$repo_error,
                paste0("source project of the registration https://osf.io/bbbbb: ", reason))
   expect_match(mo$summary_text, "We could not check 1 repository", fixed = TRUE)
-  expect_match(module_report(mo), "linked in the paper, or are the source of a registration it links", fixed = TRUE)
+  expect_match(module_report(mo), "The contents of this repository could not be retrieved, so nothing below describes them.", fixed = TRUE)
+  expect_match(module_report(mo), "source project of the registration https://osf.io/bbbbb", fixed = TRUE)
   expect_false(grepl("empty repositor|closed", mo$summary_text))
   expect_equal(mo$traffic_light, "yellow")
 

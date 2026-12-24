@@ -1106,7 +1106,10 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
                    length(absent), plural(length(absent)), plural(length(absent), "s", ""),
                    paste(sprintf("`%s`", utils::head(absent, 10)), collapse = ", "),
                    if (length(absent) > 10) sprintf(", and %d more", length(absent) - 10) else ""))
-  if (!n) return("Every data path in the code works in the repository as deposited.")
+  # a name that several files have was not resolved: it is not a path that works
+  n_amb <- sum(vapply(rewrite_list, function(d) if (NROW(d)) sum(d$ambiguous %in% TRUE) else 0L, numeric(1)))
+  if (!n) return(sprintf("Every data path written out in the code works in the repository as deposited%s.",
+                         if (n_amb) sprintf(", apart from %d that fit%s several files", n_amb, plural(n_amb, "s", "")) else ""))
   shown <- utils::head(fixes, 10)
   sprintf(paste0("**%d data path%s in the code %s not work in the repository as deposited.** ",
                  "%s %s to where the file is, so the code could run: %s%s. ",

@@ -13,9 +13,10 @@ registration_ids(paper)
 a table with one row per registration number per paper: the
 paper_id, the number in its usual form (\code{id}), the \code{registry} (a short
 key) and its name (\code{registry_name}), the address of the record (\code{url}, NA
-when it cannot be made from the number), \code{read_via} (what metacheck
-reads the record with, such as "ctgov" for \code{\link[=ctgov_info]{ctgov_info()}}, or "none"), the
-\code{field}, the \code{role} ("registration" when a sentence it is in speaks of
+when it cannot be made from the number), \code{read_via} (the reader
+metacheck uses for the record, such as "ctgov" for \code{\link[=ctgov_info]{ctgov_info()}}; "none"
+when it has none), the \code{field}, the \code{role} ("registration" when a
+sentence it is in speaks of
 registration or holds little besides the number, so that it is the
 paper's own registration; "mentioned" for a trial the paper only names,
 such as an earlier trial or the trials of a review), and where the number

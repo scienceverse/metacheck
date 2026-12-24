@@ -1813,7 +1813,8 @@ collapse_section <- function(text, title = "Learn More",
 .ref_checked_text <- function(n_doi, n_all) {
   n_all <- max(n_all, n_doi)
   if (n_all == n_doi) {
-    return(sprintf("We checked %d reference%s with DOIs.", n_doi, plural(n_doi)))
+    return(sprintf("We checked %d reference%s with %s.", n_doi, plural(n_doi),
+                   plural(n_doi, "a DOI", "DOIs")))
   }
   sprintf("We checked %d of %d references; %d had no DOI.", n_doi, n_all, n_all - n_doi)
 }

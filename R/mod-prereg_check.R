@@ -94,11 +94,42 @@ vandenAkker2024 <- utils::bibentry(
     utils::person("M.", "Korbmacher"),
     utils::person("Y.", "Yamada"),
     utils::person("N.", "Albayrak-Aydemir"),
+    utils::person("S.", "Alzahawi"),
+    utils::person("A.", "Sarafoglou"),
+    utils::person("M. M.", "Sitnikov"),
+    utils::person("F.", "D\u011bcht\u011brenko"),
+    utils::person("S.", "Wingen"),
+    utils::person("S.", "Grinschgl"),
+    utils::person("H.", "Hartmann"),
+    utils::person("S. L. K.", "Stewart"),
+    utils::person("C. M. F.", "de Oliveira"),
+    utils::person("S.", "Ashcroft-Jones"),
+    utils::person("B. J.", "Baker"),
     utils::person("J. M.", "Wicherts")
   ),
   journal = "Psychological Methods",
-  year = 2024,
+  year = 2026,
+  volume = 31,
+  number = 6,
+  pages = "1392-1407",
   doi = "10.1037/met0000687"
+)
+
+Claesen2021 <- utils::bibentry(
+  bibtype = "Article",
+  title = "Comparing dream to reality: an assessment of adherence of the first generation of preregistered studies",
+  author = c(
+    utils::person("A.", "Claesen"),
+    utils::person("S.", "Gomes"),
+    utils::person("F.", "Tuerlinckx"),
+    utils::person("W.", "Vanpaemel")
+  ),
+  journal = "Royal Society Open Science",
+  year = 2021,
+  volume = 8,
+  number = 10,
+  pages = "211037",
+  doi = "10.1098/rsos.211037"
 )
 
 Lakens2024 <- utils::bibentry(

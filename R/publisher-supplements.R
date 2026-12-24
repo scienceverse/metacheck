@@ -352,18 +352,18 @@ figure_files <- function(paper, lookup = TRUE, cache = FALSE) {
     sprintf("The publisher hosts %d supplementary file%s with the article (%s).", n, plural(n), types),
     if (any(copy)) sprintf("%d of them %s also in a repository the paper links to, and %s not checked a second time.",
                            sum(copy), plural(sum(copy), "is", "are"), plural(sum(copy), "is", "are")),
-    if (any(no_address)) sprintf("%d could not be downloaded automatically: the publisher's website refuses automatic downloads.",
+    if (any(no_address)) sprintf("%d could not be downloaded automatically: we found no address for automatic download.",
                                  sum(no_address)))
   shown <- data.frame(
     File = ifelse(is.na(supp$page_url), supp$file_path,
                   sprintf("<a href='%s' target='_blank'>%s</a>", supp$page_url, supp$file_path)),
     Type = ifelse(is.na(supp$file_type), "", supp$file_type),
     Status = ifelse(copy, paste("also in", supp$copy_of),
-                    ifelse(no_address, "not downloaded: the publisher refuses automatic downloads", "checked")))
+                    ifelse(no_address, "not downloaded: no address for automatic download", "checked")))
   list(summary = paste(parts, collapse = " "),
        report = c("#### Supplementary files hosted by the publisher",
                   paste(parts, collapse = " "),
-                  paste("Files a publisher hosts get no DOI of their own and cannot be found or cited apart from the article.",
+                  paste("Files a publisher hosts often get no DOI of their own, and are then hard to find or cite apart from the article.",
                         "Data and code are easier to find and reuse in a repository such as Zenodo or the OSF."),
                   scroll_table(shown, maxrows = 10)))
 }

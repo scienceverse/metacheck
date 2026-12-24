@@ -174,7 +174,7 @@ test_that("static analysis: Stata .do with no data or output names the gap expli
   mo <- module_run(fake_code, "reproducibility_check")
 
   expect_equal(mo$traffic_light, "info")
-  expect_match(paste(mo$report, collapse = "\n"), "Stata code without data or output")
+  expect_match(paste(mo$report, collapse = "\n"), "Stata code without an output log (.smcl)", fixed = TRUE)
 })
 
 test_that("static analysis: the code in a zip given as local_path is assessed (#757)", {
@@ -215,7 +215,7 @@ test_that("static analysis: byte-identical duplicate mirrors are only run once",
   mo <- module_run(fake_code, "reproducibility_check")
 
   expect_equal(nrow(mo$table), 1)
-  expect_match(paste(mo$report, collapse = "\n"), "Duplicate files across repo mirrors")
+  expect_match(paste(mo$report, collapse = "\n"), "#### Duplicate files")
 })
 
 
@@ -1514,7 +1514,7 @@ test_that("static analysis: Python-only byte-identical duplicate mirrors are onl
   mo <- module_run(fake_code, "reproducibility_check")
 
   expect_equal(nrow(mo$table), 1)
-  expect_match(paste(mo$report, collapse = "\n"), "Duplicate files across repo mirrors")
+  expect_match(paste(mo$report, collapse = "\n"), "#### Duplicate files")
 })
 
 test_that("static analysis: a Python file with no R code at all is not na (has its own section)", {

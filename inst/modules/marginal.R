@@ -4,7 +4,7 @@
 #' List all sentences that describe an effect as 'marginally significant'.
 #'
 #' @details
-#' The marginal module searches for regular expressions that match a predefined pattern. The list of terms is a subset of those listed in a [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/). The module returns all sentences that match terms describing ‘marginally significant’ results.
+#' The marginal module searches for sentences that match a predefined pattern (a regular expression). The list of terms is a subset of those listed in a [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/). The module returns all sentences that match terms describing ‘marginally significant’ results.
 #'
 #' Some of the terms identified might not be problematic in some contexts, and there are ways to describe ‘marginal significance’ that are not detected by the module.
 #'
@@ -58,22 +58,22 @@ marginal <- function(paper, llm = llm_use()) {
 
   # summary_text ----
   summary_text <- if (tl == "na") {
-    "No effects were described with terms related to 'marginally significant'."
+    "We found no terms related to 'marginally significant'."
   } else {
-    sprintf("You described %d effect%s with terms related to 'marginally significant'.", nrow(table), ifelse(nrow(table) == 1, "", "s"))
+    sprintf("We found %d sentence%s with terms related to 'marginally significant'.", nrow(table), ifelse(nrow(table) == 1, "", "s"))
   }
 
 
   # report ----
   if (tl == "na") {
-    report <- "No effects were described with terms related to 'marginally significant'."
+    report <- "We found no terms related to 'marginally significant'."
   } else if (tl == "red") {
-    report_text <- "You described effects with terms related to 'marginally significant'. If *p* values above 0.05 are interpreted as an effect, you inflate the alpha level, and increase the Type 1 error rate. If a *p* value is higher than the prespecified alpha level, it should be interpreted as a non-significant result."
+    report_text <- "You used terms related to 'marginally significant'. If *p* values above the alpha level are interpreted as an effect, the Type 1 error rate increases. If a *p* value is higher than the prespecified alpha level, it should be interpreted as a non-significant result."
 
     guidance <- c(
-      "For metascientific articles demonstrating the rate at which non-significant p-values are interpreted as marginally significant, see:",
+      "For a metascientific article demonstrating the rate at which non-significant p-values are interpreted as marginally significant, see:",
       format_ref(marg_ref),
-      "For the list of terms used to identifify marginally significant results, see this [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/)."
+      "The terms this module searches for are based on the longer list in this [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/)."
     )
 
     cols <- c("text", "header")

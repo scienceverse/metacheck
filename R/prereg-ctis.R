@@ -112,7 +112,8 @@ ctis_info <- function(id, id_col = "id", cache = FALSE) {
 .prereg_ctis_report <- function(ct, list = FALSE) {
   when <- ifelse(ct$transitioned %in% TRUE, paste("moved from EudraCT", ct$eudract_number),
                  ifelse(is.na(ct$registered_prospectively), "no start date",
-                        ifelse(ct$registered_prospectively, "before it started",
+                        ifelse(ct$registered_prospectively,
+                               ifelse(ct$days_registered_after_start %in% 0, "on the day it started", "before it started"),
                                sprintf("%d days after it started", ct$days_registered_after_start))))
   outcomes <- gsub("\n", " ", ct$primary_outcomes, fixed = TRUE)
   outcomes <- ifelse(nchar(outcomes) > 300, paste0(substr(outcomes, 1, 297), "..."), outcomes)

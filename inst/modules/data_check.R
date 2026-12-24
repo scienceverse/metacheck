@@ -2,17 +2,18 @@
 #'
 #' @description
 #' This module classifies the files in a repository into semantic types
-#' (data, codebook, code, software, output, supplemental, readme, asset,
-#' other) and, for tabular data files, extracts each column's type and summary
+#' (data, code, documentation, materials, output, unknown) and, for tabular data files, extracts each column's type and summary
 #' statistics.
 #'
 #' @details
 #' The Data Check module consumes the file list produced by `repo_check` (or
 #' any files added via `local_path`). Each file is classified with rule-based
-#' heuristics layered over metacheck's `file_category()` and `file_types`: file
-#' names matching README / codebook patterns win first, then an extension
-#' crosswalk, then format-locked extension overrides. For every file classified
-#' as tabular `data` that is available locally, the module reads the file head,
+#' heuristics layered over metacheck's `file_category()` and `file_types`: a
+#' fixed extension (such as `.sav` or `.R`) wins first, then a README /
+#' codebook file name, then any other data or code extension (such as `.csv`),
+#' then a word in the name or folder (such as `Materials/`), then an extension
+#' crosswalk. For every file classified
+#' as tabular `data` that is available locally, the module reads the whole file,
 #' describes each column with `data_col_facets()` and computes summary statistics
 #' for numeric columns. Every sheet of a spreadsheet that holds a table is read:
 #' a file with several such sheets has its columns under `source_file =
@@ -22,10 +23,10 @@
 #' values point to personal information (coordinates aside) or open answers is
 #' described and counted, but the table holds no values or statistics of it.
 #' Following DDI, a column is described by orthogonal facets
-#' rather than a single type: `representation` (numeric/text/datetime/code — how
+#' rather than a single type: `representation` (numeric/text/datetime/code/empty — how
 #' it is stored), `measurement_level` (nominal/ordinal/interval/ratio, "continuous" for interval or ratio, "empty", "constant" and "unknown"),
 #' `concept` (what it measures: reaction_time/age/gender/likert/id/…), `role`
-#' (identifier/measure/condition/timestamp), `unit`, and a `quality` state
+#' (identifier/measure/condition/timestamp/design), `unit`, and a `quality` state
 #' (ok/empty/constant). Concepts are detected by name+value rules (the demographic
 #' concepts via `data_check_demographic()`); when `llm_use(TRUE)` the model fills
 #' concepts and measurement levels the rules left blank. Qualtrics
@@ -39,19 +40,21 @@
 #' (#893), so everything described below as done with `llm_use(TRUE)` is done
 #' by the rules alone.
 #'
-#' The module defaults to **rules-only** when `llm_use(FALSE)`: columns the
-#' rules cannot resolve (ambiguous 3–20-unique integers, ambiguous character
-#' columns) fall back to `continuous` / `text` respectively. When
-#' `llm_use(TRUE)`, ambiguous columns and unresolved file types (`other`) are
-#' sent to `llm()` for optional refinement, and every file is assigned a study
-#' group (`ex1`, `pilot2`, `shared`, ...) so that multi-study repositories can
-#' be recognised (used by `psychds_check`). Without an LLM the study `group` is
-#' left `NA` (unknown).
+#' The module defaults to **rules-only** when `llm_use(FALSE)`: a column
+#' whose level the rules cannot tell (a few whole numbers, say, which can be a
+#' rating, a category code or a count) has `measurement_level` `unknown`. When
+#' `llm_use(TRUE)`, ambiguous columns and unresolved file types (`unknown`) are
+#' sent to `llm()` for optional refinement. Data, code, documentation and
+#' materials files are assigned a study group (`ex1`, `pilot2`, ...), also
+#' without an LLM, so that multi-study repositories can be recognised (used by
+#' `psychds_check`); a README or licence for the whole repository has none
+#' (`NA`), and an output or a file of unknown type may have none.
 #'
-#' Column extraction requires files to be readable from disk. Files fetched by
-#' `repo_check` from OSF/GitHub/etc. without a local copy (`file_location` is
-#' `NA`) are classified but not column-extracted; pass `local_path` to point at
-#' a downloaded copy of the repository.
+#' Column extraction requires files to be readable from disk. Data files
+#' that `repo_check` lists on OSF/GitHub/etc. are downloaded first (see
+#' `download`). A file that was not downloaded (`file_location` is `NA`) is
+#' classified but not column-extracted; pass `local_path` to point at a
+#' downloaded copy of the repository.
 #'
 #' For a paper whose repository is on Dryad, this means column extraction
 #' never happens unless a Dryad API key is set: Dryad requires one to
@@ -95,15 +98,20 @@
 #'   found via `repo_check`, and give the module local copies to column-extract.
 #' @param local_only if TRUE, skip online repository lookups (see `repo_check`)
 #' @param download what to download from online repositories (OSF/GitHub/Zenodo)
-#'   into the shared cache:
+#'   into a temporary folder, or the lasting cache with `cache = TRUE`:
 #'   * `"data"` (the default) fetches only the machine-readable files the checks
-#'     analyse — tabular data plus codebook/README files.
-#'   * `"all"` fetches **every** file in the repository (code, materials, PDFs,
-#'     assets, ...), the right choice when building a complete local mirror of
-#'     the repository. Still subject to the size caps below.
+#'     analyse — tabular data, codebook/README files, `.txt` and `.iqdat`
+#'     files, and archives that may hold these.
+#'   * `"all"` fetches the files of every type not in `skip_types`, which by
+#'     default leaves out materials and files of unknown type. For a local
+#'     mirror of the repository, also set `skip_types = character(0)` and
+#'     `options(metacheck.sample_similar = FALSE)` (see `peek_zips`). Files of
+#'     installed software are never fetched. Still subject to the size caps
+#'     below.
 #'   * `FALSE` (or `"none"`) downloads nothing — files are only classified by
 #'     name. `TRUE` is accepted as a synonym for `"data"`.
-#'   Downloads are reused on later runs.
+#'   Downloads are reused later in the same R session, and in later sessions
+#'   with `cache = TRUE`.
 #' @param skip_types an optional character vector of `data_type`s never to
 #'   download even under `download = "all"` — e.g. `"materials"` for stimuli/
 #'   media a release links to rather than mirrors. When `NULL` (the default),
@@ -121,7 +129,8 @@
 #'   are classified and listed as their own rows. On by default (with it off,
 #'   data inside zip archives was never found, see issue #424). Of 10 or more
 #'   data files from a repository of the same kind and similar size in one
-#'   folder (one per participant, say), only 3 are downloaded and read first;
+#'   folder (one per participant, say), only 3 are downloaded and read first
+#'   (and the first file of up to 10 of its subfolders, if it has any);
 #'   when these have the same columns, the others are taken to have the same
 #'   and are neither downloaded nor read (`similar_to` in `structure` names
 #'   the first file read). Of the data files that are on disk (a local
@@ -144,8 +153,10 @@
 #'   readmes and codebooks of up to 5 MB each first, then the smallest of the
 #'   other files. A file whose size cannot be found out is downloaded only up to
 #'   `max_file_size` or what is left of the budget, whichever is smaller, and
-#'   left out if it is larger. Skipped
-#'   files are named in the summary text, with the size to lift the limit. Set
+#'   left out if it is larger. The
+#'   summary text says how many files the budget left out and which limit to
+#'   raise; files over `max_file_size` are listed in `download_oversize` (when
+#'   at least one data file was read). Set
 #'   `Inf` for no cap. Time is limited too: downloading the files of one
 #'   repository may take 15 minutes (`options(metacheck.max_download_time = )`,
 #'   in minutes), and reading the data files of one paper 15 minutes
@@ -174,10 +185,10 @@
 #'   left free (by default 10 percent of the memory, of the computer or of a
 #'   container's limit, at least 2 GB but at most a quarter of it); the file is
 #'   then named in the report and listed in `memory_stopped`.)
-#'   The checks that read the kept tables (outliers, missing-value codes,
-#'   constant columns, keys, careless responding, codebook_check's scales)
-#'   then see only those rows of it. Without a limit, the 147 eBird tables of
-#'   one Dryad deposit (10.1111/1365-2656.13345) filled the memory of a 32 GB
+#'   The checks that read the kept tables (empty columns, numbers stored as
+#'   text, personal information, careless responding, codebook_check's
+#'   scales, ...) then see only those rows of it. Without a limit, the 147 eBird tables of
+#'   one Dryad deposit (10.5061/dryad.hmgqnk9f3) filled the memory of a 32 GB
 #'   computer. Set `Inf` for no limit.
 #'   A table with more than 5,000 columns (option `metacheck.data_max_cols`,
 #'   `Inf` for no limit) is described only in outline: the columns whose names
@@ -1810,16 +1821,17 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   n_similar <- sum(sim_rows)
   n_similar_groups <- length(unique(all_files$similar_to[sim_rows]))
   summary_similar <- if (n_similar > 0) sprintf(
-    paste0("%d data file%s %s not read. %s to %s of many data files of the same ",
-           "kind and similar size in one folder; we read 3 of each group, and as ",
-           "these had the same columns, we took the others to have the same."),
+    paste0("%d data file%s %s not read in full. %s to %s of many data files of the ",
+           "same kind and similar size; we read at least 3 of each group in full, ",
+           "and as the files we compared had the same columns, we took the others ",
+           "to be like them."),
     n_similar, plural(n_similar), if (n_similar == 1) "was" else "were",
     if (n_similar == 1) "It belongs" else "They belong",
     if (n_similar_groups == 1) "a group" else sprintf("%d groups", n_similar_groups)
   ) else NULL
   if (n_zip_similar > 0) summary_similar <- c(summary_similar, sprintf(
     paste0("%d ZIP file%s %s not downloaded. %s to %s of many ZIP files of the same ",
-           "kind and similar size in one folder; we downloaded 3 of each group, and as ",
+           "kind and similar size; we downloaded at least 3 of each group, and as ",
            "these held the same (tables with the same columns, other files of the same ",
            "kind), we took the others to hold the same."),
     n_zip_similar, plural(n_zip_similar), if (n_zip_similar == 1) "was" else "were",
@@ -1827,8 +1839,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (n_zip_similar_groups == 1) "a group" else sprintf("%d groups", n_zip_similar_groups)))
   if (n_gz_similar > 0) summary_similar <- c(summary_similar, sprintf(
     paste0("%d compressed file%s (.gz, .bz2 or .xz) %s not downloaded. %s to %s of many ",
-           "compressed files of the same kind and similar size in one folder; we ",
-           "downloaded and unpacked 3 of each group, and as these held the same (a table ",
+           "compressed files of the same kind and similar size; we downloaded and ",
+           "unpacked at least 3 of each group, and as these held the same (a table ",
            "with the same columns, or another file of the same kind), we took the others ",
            "to hold the same."),
     n_gz_similar, plural(n_gz_similar), if (n_gz_similar == 1) "was" else "were",
@@ -1848,7 +1860,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     n_no_local, plural(n_no_local),
     if (n_no_local == 1) "it was" else "they were",
     if (download != "none")
-      "This can happen for private repositories or failed downloads; you can also pass `local_path` to point at a local copy."
+      "This can happen for private repositories, failed downloads or files over the size limits (`max_file_size`, `max_download_size`); you can also pass `local_path` to point at a local copy."
     else
       "Set `download = \"data\"`, or pass `local_path` to point at a local copy, to analyse them."
   ) else NULL
@@ -1857,9 +1869,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   n_workspace <- length(unique(workspace_files))
   summary_workspace <- if (n_workspace > 0) sprintf(
     paste0("%d R workspace file%s (`.RData`/`.rda`/`.rds`) contain%s no reusable ",
-           "tabular data — only fitted models or saved session objects. Such ",
-           "files need R (and the exact packages used) to open and are not ",
-           "machine-readable. Share the underlying data as CSV (or a documented ",
+           "tabular data — only fitted models or saved session objects. Opening ",
+           "such files usually needs R, and often the packages that made the ",
+           "objects. Share the underlying data as CSV (or a documented ",
            "`.sav`/`.dta`) with a codebook so it can be reused without R: %s."),
     n_workspace, plural(n_workspace),
     if (n_workspace == 1) "s" else "",
@@ -1873,7 +1885,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   n_nontab <- length(non_tabular_files)
   summary_nontabular <- if (n_nontab > 0) sprintf(
     paste0("%d file%s read as a table but %s not a usable rectangular dataset ",
-           "(%s). No columns were extracted and they were not sent to the LLM. ",
+           "(%s). No columns were extracted. ",
            "Share the underlying data as a plain rectangular table (one header ",
            "row, one column per variable) with a codebook: %s."),
     n_nontab, plural(n_nontab),
@@ -1893,7 +1905,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   summary_trial_level <- if (n_trial_level > 0) paste0(sprintf(
     paste0("%d trial-level data file%s (E-Prime / Inquisit / jsPsych / Behaverse) ",
            "%s recognised. These are per-participant records of a behavioural task; ",
-           "they are checked like other data files."),
+           "they are checked like other data files when we can read them as a table."),
     n_trial_level, plural(n_trial_level),
     if (n_trial_level == 1) "was" else "were"),
     if (n_trial_unread > 0) sprintf(
@@ -2072,7 +2084,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     n_keys <- length(unique(key_found$key))
     n_key_files <- nrow(unique(key_found[c("repo_url", "file")]))
     summary_keys <- sprintf(
-      "**We found %d key%s** (such as an API key or an access token) in %d file%s. Anyone who downloads %s can use the service at the authors' cost.",
+      "**We found %d key%s** (such as an API key or an access token) in %d file%s. Anyone who downloads %s may be able to use the service at the authors' cost.",
       n_keys, plural(n_keys), n_key_files, plural(n_key_files),
       if (n_key_files == 1) "this file" else "these files")
     # one row per key and file, with the lines it is on
@@ -2918,8 +2930,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
               length(qualtrics_specs), plural(length(qualtrics_specs)),
               if (length(qualtrics_specs) == 1) "is" else "are",
               if (n_drop > 0)
-                sprintf(" (%d row%s look like previews/unfinished responses to review)",
-                        n_drop, plural(n_drop)) else ""))
+                sprintf(" (%d row%s %s to review)", n_drop, plural(n_drop),
+                        plural(n_drop, "looks like a preview or unfinished response",
+                               "look like previews or unfinished responses")) else ""))
   }
   if (nrow(spreadsheet_findings_df) > 0) {
     dv_summary_text <- paste(dv_summary_text,
@@ -2938,7 +2951,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   dv_report <- c(
     sprintf("This module runs automated data-quality checks (empty columns, SPSS filter variables, category casing, stray whitespace, numbers stored as text, problematic and colliding column names, mixed text encodings, personal information, %s) on the extracted data files.",
             if (isTRUE(careless)) "spreadsheet formatting, and careless responding" else "and spreadsheet formatting"),
-    sprintf("We examined %d column%s across %d data file%s.",
+    sprintf("We examined %d column%s across %d data table%s.",
             n_columns, plural(n_columns),
             length(previews), plural(length(previews)))
   )
@@ -2946,10 +2959,10 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # not opened (#864, see 2c); the summary gives the counts per kind.
   n_sampled_out <- n_similar + n_zip_similar + n_gz_similar
   if (n_sampled_out > 0) dv_report <- c(dv_report, sprintf(
-    paste0("Not every file was opened: %d file%s belong%s to groups of many ",
-           "similar files in one folder, and opening all of them would take too ",
-           "long. We opened a sample of each group; the column counts and the ",
-           "traffic light are based on the files opened."),
+    paste0("Not every file was read in full: %d file%s belong%s to groups of many ",
+           "similar files, and reading all of them would take too long. We read a ",
+           "sample of each group; the column counts and the traffic light are ",
+           "based on the files read."),
     n_sampled_out, plural(n_sampled_out), if (n_sampled_out == 1) "s" else ""))
   if (n_outlined > 0) dv_report <- c(dv_report, sprintf(
     "Not every column was checked in full: of %s, only the columns described above. For the traffic light, the others are taken to have a problem as often as these.",
@@ -2991,20 +3004,22 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         "rather than miss something. Expect false positives:\n\n",
         "- **Column names** are matched against identifying words in English ",
         "and other European languages (`email`, `telefoonnummer`, ",
-        "`geboortedatum`, ...). A column called `phone_number` flags whether ",
-        "or not it holds one, and an empty or already-anonymised column flags ",
-        "on its name alone.\n",
+        "`geboortedatum`, ...). A column called `email` or `surname` flags ",
+        "whatever it holds, also when it is empty or already anonymised; a word ",
+        "for a phone number, an IP address or a date of birth flags only when a ",
+        "value looks like one.\n",
         "- **Values** are matched against the shape of an identifier. An IP ",
         "address pattern also matches a version string or a dotted numeric ",
         "code; a card-number pattern requires both a real issuer prefix and a ",
         "checksum, but a long numeric ID can still coincide.\n",
         "- **Free text** is flagged when a column holds long, mostly-distinct ",
-        "prose — the shape open-ended answers take — or at least five such ",
-        "answers among short ones like \"no\". Most such columns contain ",
-        "no names at all.\n\n",
+        "prose and at least 10% of its values are in the first person — the ",
+        "shape open-ended answers take — or at least five such answers stand ",
+        "among short ones like \"no\", half of them in the first person. Most ",
+        "such columns contain no names at all.\n\n",
         "A flag means *look at this column*. Where the data is already ",
-        "de-identified (an `ip` column reading `Anonymized`, a `name` column ",
-        "the authors emptied), no action is needed.")
+        "de-identified (an `email` or `surname` column reading `Anonymized`), ",
+        "no action is needed.")
     ) else NULL
 
     dv_report <- c(dv_report, "#### Issues Identified",
@@ -3074,8 +3089,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
               n_car, plural(n_car), plural(n_car, "was", "were"),   # "1 respondent were" (U82)
               .dv_careless_min_items),
       if (n_short > 0) sprintf(
-        "Of these, **%d were flagged *only* by short-scale straightlining** (a run of identical answers on a scale of %d items or fewer). On a short, one-directional scale, answering consistently is often normal, coherent responding rather than carelessness — treat these as weak signals and inspect the actual responses before excluding anyone.",
-        n_short, .dv_short_scale_max) else NULL,
+        "Of these, **%d %s flagged *only* by short-scale straightlining** (a run of identical answers on a scale of %d items or fewer). On a short, one-directional scale, answering consistently is often normal, coherent responding rather than carelessness — treat these as weak signals and inspect the actual responses before excluding anyone.",
+        n_short, plural(n_short, "was", "were"), .dv_short_scale_max) else NULL,
       "These are prompts to inspect those rows, not definitive judgements.",
       scroll_table(car_tbl, maxrows = 20),
       .dv_careless_coverage_text(careless_scored, careless_skipped))

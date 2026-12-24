@@ -4,11 +4,11 @@
 #' This module checks references and warns for citations of original studies for which replication or reproduction studies exist in the FLoRA database.
 #'
 #' @details
-#' The Replication Check module compares the reference list against original studies in the FLoRA (FORRT Library of Reproduction and Replication Attempts) database based on the DOI. If a study in the database is found, a reminder is provided that a replication or reproduction of the original study exists, and should be cited.
+#' The Replication Check module compares the reference list against original studies in the FLoRA (FORRT Library of Reproduction and Replication Attempts) database based on the DOI. If a study in the database is found, a reminder is provided that a replication or reproduction of the original study exists, and that it should be cited where appropriate.
 #'
 #' No reminder is given when the paper already cites that replication or reproduction, or is that replication. A reference matches when it has the replication's DOI or another DOI FLoRA gives for it (a preprint, the individual report of a study in a project paper, or that project paper), or when its text contains both the replication's title (of at least 20 characters, compared as words in lower case) and the surname of its first author. The title and surname also find a replication cited without a DOI or as another version, and keep apart replications with the same title by different authors. The paper itself counts as the replication when it has the replication's DOI or its title.
 #'
-#' No reminder is given either for a replication or reproduction published more than a year after the paper, which the authors could not have cited: the year in brackets in FLoRA's reference is compared with the year of the paper's publication date (`published_date` in `info`). A paper without a publication date, such as a manuscript, gets every reminder.
+#' No reminder is given either for a replication or reproduction published two or more calendar years after the paper, which the authors could not have cited: the year in brackets in FLoRA's reference is compared with the year of the paper's publication date (`published_date` in `info`). A paper without a publication date, such as a manuscript, gets every reminder.
 #'
 #' Original studies are found only by DOI: the DOI in the paper's reference list, or one looked up with `add_bib_match()` before the module runs (see `ref_table()`). A cited original without a DOI is not checked.
 #'
@@ -196,7 +196,7 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     summary_text <- if (n_matched > 0) {
       "We found no replications or reproductions in the FLoRA database to add for the originals you cited."
     } else {
-      "No citations to articles in the FLoRA database were found."
+      "No citations to original studies in the FLoRA database were found."
     }
     report <- sprintf(
       "%s %s%s",
@@ -232,10 +232,10 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     has_both_types <- n_replications > 0 && n_reproductions > 0
 
     if (n_reproductions == 0) {
-      study_type_text <- "replication studies"
+      study_type_text <- plural(n_replications, "replication study", "replication studies")
       col_header <- "Replication"
     } else if (n_replications == 0) {
-      study_type_text <- "reproduction studies"
+      study_type_text <- plural(n_reproductions, "reproduction study", "reproduction studies")
       col_header <- "Reproduction"
     } else {
       study_type_text <- "replication/reproduction studies"
@@ -243,8 +243,9 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     }
 
     report_text <- sprintf(
-      "%s %s%s\n\nCheck if you are aware of the %s, and cite them where appropriate.",
-      .ref_checked_text(n_doi, n_refs), summary_text, later_text, study_type_text
+      "%s %s%s\n\nCheck if you are aware of the %s, and cite %s where appropriate.",
+      .ref_checked_text(n_doi, n_refs), summary_text, later_text, study_type_text,
+      plural(n_replications + n_reproductions, "it", "them")
     )
 
     ## report_table ----

@@ -1,7 +1,7 @@
 #' Miscitation
 #'
 #' @description
-#' Check for frequently miscited papers. This module is just a proof of concept -- the miscite database is not yet populated with real examples.
+#' Check for frequently miscited papers. This module is just a proof of concept -- the miscite database lists only three papers so far.
 #'
 #' @keywords reference
 #'
@@ -93,7 +93,7 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
 
   # report text for each possible traffic light ----
   if (nrow(table) == 0) {
-    summary_text <- "We detected no miscited papers"
+    summary_text <- "No citations to papers in the miscitation database were found."
     report <- paste(checked_text, summary_text)
   } else {
     to_warn <- xrefs[, c("doi", "warning", "reftext")] |>
@@ -124,7 +124,7 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
         paste(">", instances, collapse = "\n\n")
       )
     }
-    report <- c(checked_text, report)
+    report <- c(paste(checked_text, "Check that your text describes each paper below correctly. This module does not judge how a paper is cited, so correct citations are listed too."), report)
   }
 
   # return a list ----

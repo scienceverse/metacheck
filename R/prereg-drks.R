@@ -92,7 +92,8 @@ drks_info <- function(id, id_col = "id", cache = FALSE) {
 # paper_id column.
 .prereg_drks_report <- function(dr, list = FALSE) {
   when <- ifelse(is.na(dr$registered_prospectively), "no start date",
-                 ifelse(dr$registered_prospectively, "before it started",
+                 ifelse(dr$registered_prospectively,
+                        ifelse(dr$days_registered_after_start %in% 0, "on the day it started", "before it started"),
                         sprintf("%d days after it started", dr$days_registered_after_start)))
   outcomes <- gsub("\n", " ", dr$primary_outcomes, fixed = TRUE)
   outcomes <- ifelse(nchar(outcomes) > 300, paste0(substr(outcomes, 1, 297), "..."), outcomes)

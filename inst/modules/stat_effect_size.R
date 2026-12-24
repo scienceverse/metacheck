@@ -4,7 +4,7 @@
 #' The Effect Size module checks if effect sizes are correctly reported in t-tests and F-tests.
 #'
 #' @details
-#' The Effect Size check searches for regular expressions that match typical ways in which effect sizes are reported. It subsequently checks different ways in which Cohen's d, g, and ηp2 can be computed against the reported value, and the R² of a regression model against its F test. Omega squared (ω2, ωp2) is found but not checked, because it depends on the total sample size. R² (or "42% of the variance") counts as the effect size of an F test only, not of a t test in the same sentence; an adjusted R² or a change in R² is not checked. An effect size belongs to the test it stands next to, after it ("t(20) = 2.3, p = .03, d = 0.5") or before it ("b = 0.19, SE = 0.06, t(166) = 3.29"). Between two tests, it is of the one that no words separate from it, or of the first one when each test of the sentence is followed by an effect size. In a row of tests, η², ω² and Cohen's f go to the F tests and d and g to the t tests, as many effect sizes as tests go by their order, and one for all of them ("all ds < 0.20") counts for each. A test without an effect size next to it is listed as having none, and one that words separate from every test counts only for a test that has no other. Partial eta-squared that does not fit an F test with a whole first and a decimal second number of degrees of freedom is not called a mismatch, because Welch's ANOVA and mixed models do not follow the formula. Partial eta-squared is also read when it is written with a letter that looks like η (ƞ, Ƞ, ɳ) or as "np2" or "n2p". If effects are missing, or might be incorrect, you the module provides a warning. The module was validated on APA reported statistical tests, and might miss effect sizes that were reported in other reporting styles. It was validated by the Metacheck team on papers published in Psychological Science.
+#' The Effect Size check searches for regular expressions that match typical ways in which effect sizes are reported. It subsequently checks different ways in which Cohen's d, g, and ηp2 can be computed against the reported value, and the R² of a regression model against its F test. Omega squared (ω2, ωp2) is found but not checked, because it depends on the total sample size. Eta-squared that is not partial, Cohen's f, r, b and β are also found but not checked. An effect size is found only when it is in the same sentence as the test. R² (or "42% of the variance") counts as the effect size of an F test only, not of a t test in the same sentence; an adjusted R² or a change in R² is not checked. An effect size belongs to the test it stands next to, after it ("t(20) = 2.3, p = .03, d = 0.5") or before it ("b = 0.19, SE = 0.06, t(166) = 3.29"). Between two tests, it is of the one that no words separate from it, or of the first one when each test of the sentence is followed by an effect size. In a row of tests, η², ω² and Cohen's f go to the F tests and d and g to the t tests, as many effect sizes as tests go by their order, and one for all of them ("all ds < 0.20") counts for each. A test without an effect size next to it is listed as having none, and one that words separate from every test counts only for a test that has no other. Partial eta-squared that does not fit an F test with a whole first and a decimal second number of degrees of freedom is not called a mismatch, because Welch's ANOVA and mixed models do not follow the formula. Partial eta-squared is also read when it is written with a letter that looks like η (ƞ, Ƞ, ɳ) or as "np2" or "n2p". If effect sizes are missing, or might be incorrect, the module provides a warning. The module was validated on APA reported statistical tests, and might miss effect sizes that were reported in other reporting styles. It was validated by the Metacheck team on papers published in Psychological Science.
 #'
 #' This module only checks statistical results reported in the running text of the manuscript. It cannot (yet) process statistics reported only in tables.
 #'
@@ -224,7 +224,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     if (abs(df - round(df)) > 1e-8) {
       out$d_coherence <- "indeterminate"
       out$d_coherence_assumption <- "none"
-      out$d_coherence_note <- "Non-integer df indicates Welch's t-test (unequal variances); sample sizes cannot be determined."
+      out$d_coherence_note <- "Non-integer df, as in Welch's t-test (unequal variances) or a mixed-effects model; sample sizes cannot be determined."
       return(out)
     }
 
@@ -366,7 +366,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
       out$d_coherence <- "indeterminate"
       out$d_coherence_assumption <- "none"
       out$d_coherence_note <- paste0(
-        "Hedges' g (subscripted) reported; not checked against the tested formulas. g_av depends ",
+        "Hedges' g (subscripted) reported; no match under the tested formulas. g_av depends ",
         "on the individual condition SDs and the true observed correlation, neither of which t(df) ",
         "preserves, so a correctly-computed g_av can differ from the implied d_z/d_rm/equal-n/",
         "unequal-n values without being an error."
@@ -951,9 +951,9 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     }
 
     coherence_text   <- format_coherence_text(t_match, t_nomatch, t_indet,
-                                              "t-tests", "d")
+                                              "t-tests", "effect size")
     f_coherence_text <- format_coherence_text(f_match, f_nomatch, f_indet,
-                                              "F-tests", "eta-squared or R-squared effect size")
+                                              "F-tests", "effect size")
 
     has_missing  <- nrow(table_missing) > 0
     has_nomatch  <- (t_nomatch + f_nomatch) > 0
@@ -991,15 +991,17 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     } else {
       summary_text <- if (has_missing) {
         sprintf(
-          "We found %1$d t-test%2$s and/or F-test%2$s where effect sizes are not reported. Check these tests in the table below, and consider adding effect sizes.",
-          nrow(table_missing), ifelse(nrow(table_missing) == 1, "", "s")
+          "We found %1$d t-test%2$s %3$s F-test%2$s without an effect size in the same sentence. Check %4$s in the table below, and consider adding effect sizes that are not given elsewhere.",
+          nrow(table_missing), ifelse(nrow(table_missing) == 1, "", "s"),
+          ifelse(nrow(table_missing) == 1, "or", "and/or"),
+          ifelse(nrow(table_missing) == 1, "this test", "these tests")
         )
       } else {
-        "All effect sizes were reported, but some appear inconsistent with the test statistic. This can be because the effect size is not clearly labeled (e.g., d, instead of d_rm), because the effect sizes is not reported with enough precisions (e.g., 0.3 instead of 0.32), or because the effect size is incorrectly reported."
+        "All effect sizes were reported, but some appear inconsistent with the test statistic. This can be because the effect size is not clearly labeled (e.g., d, instead of d_rm), because the effect size is not reported with enough precision (e.g., 0.3 instead of 0.32), or because the effect size is incorrectly reported."
       }
 
       report_text <- if (has_missing) {
-        "We recommend checking the sentences below, and add any missing effect sizes."
+        "We recommend checking the sentences below, and adding any missing effect sizes."
       } else {
         "All tests had effect sizes, but some effect sizes do not match the reported test statistic."
       }

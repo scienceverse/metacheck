@@ -319,7 +319,7 @@ test_that("data_check downloads 3 of the zips repo_check took from a sample (#86
   expect_length(unique(mo$table$source_file), 6)
   expect_false(grepl("could not be read because", mo$summary_text, fixed = TRUE))
   # the data section of the report says the results rest on a sample
-  expect_true(any(grepl("Not every file was opened: 14 files belong", mo$report, fixed = TRUE)))
+  expect_true(any(grepl("Not every file was read in full: 14 files belong", mo$report, fixed = TRUE)))
 
   # a downloaded zip with other columns: every zip is downloaded
   rm(list = ls(.zip_peek_cache), envir = .zip_peek_cache)
@@ -330,7 +330,7 @@ test_that("data_check downloads 3 of the zips repo_check took from a sample (#86
   expect_length(unique(downloaded[grepl("[.]zip$", downloaded)]), 17)
   expect_false(grepl("not downloaded", mo$summary_text, fixed = TRUE))
   # of the 15 tables on disk with the same columns 3 are read in full, and the 5 others
-  expect_true(any(grepl("Not every file was opened: 12 files belong", mo$report, fixed = TRUE)))
+  expect_true(any(grepl("Not every file was read in full: 12 files belong", mo$report, fixed = TRUE)))
   expect_length(unique(mo$table$source_file), 8)
 }))
 
@@ -374,7 +374,7 @@ test_that("data_check downloads 3 of 12 similar compressed files (#864)", local(
   expect_setequal(unique(downloaded), c("p01.csv.gz", "p06.csv.gz", "p12.csv.gz"))
   expect_match(mo$summary_text, "9 compressed files (.gz, .bz2 or .xz) were not downloaded",
                fixed = TRUE)
-  expect_true(any(grepl("Not every file was opened: 9 files belong", mo$report, fixed = TRUE)))
+  expect_true(any(grepl("Not every file was read in full: 9 files belong", mo$report, fixed = TRUE)))
   expect_length(unique(mo$table$source_file), 3)
   expect_false(grepl("could not be read because", mo$summary_text, fixed = TRUE))
 

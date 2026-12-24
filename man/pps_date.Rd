@@ -7,7 +7,7 @@
 pps_date()
 }
 \value{
-the date the list of tortured phrases that \code{pps_tortured()} uses was got from the Problematic Paper Screener (for metacheck's daily copy, the last day it was found to be the Screener's current list)
+the date the list of tortured phrases that \code{pps_tortured()} uses was got from the Problematic Paper Screener (for metacheck's daily copy, the day on which the copy had last been found to be the Screener's current list when it was downloaded)
 }
 \description{
 Get the date of the tortured phrases list

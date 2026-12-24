@@ -26,8 +26,8 @@
 #'   enough to collide with unrelated jargon (e.g. `REC` as a recognition-heuristic
 #'   model abbreviation, `DEC` as a decision-task label, `Reb` as an author surname),
 #'   so these four require an ethics/approval/committee/board/panel/institutional/
-#'   protocol word within ~30 characters in the same sentence. IRB and IEC are kept
-#'   unconstrained as they are not observed to collide in practice.
+#'   protocol word within ~30 characters in the same sentence. IRB and METC count
+#'   wherever they stand, and IEC does unless a number follows it.
 #' - Dutch: `Medisch-ethische toetsingscommissie` (METC)
 #' - French: `Comité d'éthique` / `Comité d'Ethique`
 #'
@@ -43,7 +43,8 @@
 #' - Spanish: `Comité de ética en experimentación animal` / CEEA
 #'
 #' **Approval phrasing**
-#' - `Ethics/Ethical (approval|clearance) [was] (granted|obtained|received|given|secured)`
+#' - `Ethics/Ethical (approval|clearance)`, with or without a verb such as granted or
+#'   obtained; a sentence that only mentions ethics approval is therefore found too
 #' - `Ethically approved`
 #' - `Approved by the (ethics|irb|institutional|independent|local|review|research) ...`
 #' - `This/The study/protocol/experiment/procedures/methods/research [was] (approved|reviewed) by`
@@ -88,8 +89,8 @@
 #'   in an earlier study of their own, or (a protocol) will collect them;
 #' - `existing_records`: records about individual people that the authors
 #'   obtained for this study, such as hospital records or a cohort;
-#' - `existing_unclear`: existing data about people from a source the module
-#'   could not identify;
+#' - `existing_unclear`: existing data about people that the module could not
+#'   identify as an open resource or as records obtained for this study;
 #' - `open_resource`: an open resource any researcher can use, such as UK
 #'   Biobank or NHANES;
 #' - `none`: no data about people or animals (a review, simulation,
@@ -353,7 +354,9 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
         n_unsure, n, plural(n), if (n_unsure == 1) "it reports" else "they report")
     )
   } else if (n_check > 0) {
-    "All papers that appeared to report data about people or animals that need an ethics statement contained one."
+    "All papers that appeared to report, or may report, data about people or animals that need an ethics statement contained one."
+  } else if (n > 0 && all(summary_table$data_source %in% "no_text")) {
+    "We found no text to check for an ethics statement."
   } else {
     "No papers appeared to report data about people or animals that need an ethics statement."
   }
@@ -375,9 +378,9 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
 
     main <- switch(src,
       own = if (is_approved) {
-        "The paper appears to report data that the authors collected from people or animals, and it has an ethics statement."
+        "The paper appears to report data that the authors plan to collect or have collected from people or animals, and it has an ethics statement."
       } else {
-        "The paper appears to report data that the authors collected from people or animals, but we found no ethics statement. Such data need one: approval by an ethics committee, or a reason why none was needed. We based this on the sentences below. A paper can describe someone else's study in the same words; if these data are not the authors' own, no statement is needed."
+        "The paper appears to report data that the authors plan to collect or have collected from people or animals, but we found no ethics statement. Such data need one: approval by an ethics committee, or a reason why none was needed. A paper can describe someone else's study in the same words as its own; if the authors only describe that study and did not analyse its data, no statement is needed."
       },
       existing_records = if (is_approved) {
         "The paper appears to analyse records about individual people that the authors obtained for this study, and it has an ethics statement."
@@ -385,18 +388,18 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
         "The paper appears to analyse records about individual people that the authors obtained for this study, such as hospital records or a cohort, but we found no ethics statement. Such analyses usually need an approval or a waiver from an ethics committee."
       },
       existing_unclear = if (is_approved) {
-        "The paper appears to analyse data about people, from a source we could not identify, and it has an ethics statement."
+        "The paper appears to analyse existing data about people, and it has an ethics statement."
       } else {
-        "The paper appears to analyse data about people, but we could not tell where the data came from. If the authors collected them, or obtained records for this study, an ethics statement is needed. If they come from an open resource such as UK Biobank or NHANES, it is not. We found no ethics statement."
+        "The paper appears to analyse existing data about people, but we could not tell whether these data need an ethics statement. If the authors collected them, or obtained records for this study, an ethics statement is needed. If they come from an open resource such as UK Biobank or NHANES, it usually is not. We found no ethics statement."
       },
-      open_resource = "The paper appears to analyse an open resource, which needs no ethics statement of its own.",
+      open_resource = "The paper appears to analyse an open resource, which usually needs no ethics statement of its own.",
       none = sprintf("The paper does not appear to report data about individual people or animals (%s), so we do not expect an ethics statement.",
                      if (nzchar(signs)) paste("we found:", signs) else
-                       "we found no method part, no sample description and no statistical results, and at most one sign that the authors collected data"),
+                       "we found no method part, no sample description and no p-values, and at most one sign that the authors collected data"),
       uncertain = if (is_approved) {
         "We could not tell whether this paper reports data about people or animals, but it has an ethics statement."
       } else {
-        "We could not tell whether this paper reports data about people or animals: the signs we look for were missing or pointed both ways. If it does, it needs an ethics statement, and we found none."
+        "We could not tell whether this paper reports data about people or animals: the signs we look for were missing or pointed both ways. If the authors collected such data, or obtained records for this study, it needs an ethics statement, and we found none."
       },
       no_text = "The paper has too little text to check."
     )

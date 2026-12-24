@@ -287,7 +287,8 @@ ictrp_info <- function(id, id_col = "id", cache = FALSE) {
 # `list` adds the paper_id column.
 .prereg_ictrp_report <- function(ic, list = FALSE) {
   when <- ifelse(is.na(ic$registered_prospectively), "no start date",
-                 ifelse(ic$registered_prospectively, "before it started",
+                 ifelse(ic$registered_prospectively,
+                        ifelse(ic$days_registered_after_start %in% 0, "on the day it started", "before it started"),
                         ifelse(is.na(ic$days_registered_after_start), "after it started (WHO)",
                                sprintf("%d days after it started", ic$days_registered_after_start))))
   outcomes <- ifelse(is.na(ic$primary_outcomes), NA_character_,

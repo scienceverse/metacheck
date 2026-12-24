@@ -1,10 +1,10 @@
 #' List All URLs
 #'
 #' @description
-#' List all the URLs in the main text.
+#' List the URLs written out in the text, leaving out the reference list. Links behind words are added only with `use_bibr = TRUE`.
 #'
 #' @details
-#' Checks for valid URLs using a regular expression.
+#' Looks for text that has the form of a web address, using a regular expression. It does not check that an address works. By default, other names with a dot in them, such as `pwr.t.test` or `data.csv`, are listed too.
 #'
 #' @keywords general
 #'
@@ -12,9 +12,10 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param use_bibr logical; when `TRUE`, merges hyperlinks from bibr's
-#'   `paper$url` table with plain-text URLs and filters bare dotted non-URLs
-#'   using the Public Suffix List (opt-in pending validation; default `FALSE`
-#'   keeps legacy text-regex extraction)
+#'   `paper$url` table with plain-text URLs and leaves out names with a dot
+#'   whose ending is not in the Public Suffix List, such as `data.csv`; a name
+#'   such as `analysis.py` stays, because `.py` is also a domain ending (opt-in
+#'   pending validation; default `FALSE` keeps legacy text-regex extraction)
 #' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list

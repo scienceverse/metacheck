@@ -1,7 +1,7 @@
 #' PubPeer Comments
 #'
 #' @description
-#' This module checks references and warns for citations that have comments on pubpeer (excluding Statcheck comments).
+#' This module checks references and lists those that have comments on PubPeer (excluding Statcheck comments).
 #'
 #' @details
 #' The PubPeer module uses the PubPeer API to check for each reference that has a DOI whether there are comments on the post-publication peer review platform. If comments are found, a link to the comments is provided. Comments by ‘Statcheck’ on PubPeer are ignored, see https://retractionwatch.com/2016/09/02/heres-why-more-than-50000-psychology-studies-are-about-to-have-pubpeer-entries/.
@@ -45,7 +45,7 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
   if (is.null(pp)) {
     return(list(
       traffic_light = "fail",
-      summary_text = "PubPeer could not be reached (the request failed), so the references were not checked for comments."
+      summary_text = "PubPeer could not be reached, or it answered with an error, so the references were not checked for comments."
     ))
   }
   # Statcheck posted one automatic comment on each paper it scanned. Where others
@@ -81,7 +81,7 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
 
   # summary_text & report ----
   if (nrow(table) == 0) {
-    summary_text <- "No references with comments in PubPeer were found."
+    summary_text <- "No references with comments in PubPeer were found (comments by 'Statcheck' are not counted)."
     report <- sprintf(
       "%s %s",
       .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text
@@ -97,7 +97,7 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
     ## report_text ----
     n_doi <- sum(!is.na(bib$doi))
     report_text <- sprintf(
-      "%s %s\n\nPubpeer is a platform for post-publication peer review. We have filtered out Pubpeer comments by 'Statcheck'. You can check out the comments by visiting the URLs below:",
+      "%s %s\n\nPubPeer is a platform for post-publication peer review. We have filtered out PubPeer comments by 'Statcheck'. The table below links to the comments:",
       .ref_checked_text(n_doi, n_refs), summary_text
     )
 

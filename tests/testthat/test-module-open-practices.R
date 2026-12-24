@@ -426,7 +426,7 @@ test_that("open_practices: the data availability statement is sorted into a kind
   expect_equal(mo$summary_table$data_statement, "The research data from this study is not publicly available.")
   expect_false(mo$summary_table$data_statement_reason)
   expect_false(mo$traffic_light == "red")
-  expect_true(any(grepl("without giving a reason", mo$report, fixed = TRUE)))
+  expect_true(any(grepl("and we did not recognise a reason", mo$report, fixed = TRUE)))
   mo <- module_run(statement_paper("Due to commercial restrictions, supporting data is not available."), "open_practices")
   expect_true(mo$summary_table$data_statement_reason)
   expect_true(any(grepl("and gives a reason", mo$report, fixed = TRUE)))
