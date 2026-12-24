@@ -9,7 +9,8 @@ scroll_table(
   colwidths = "auto",
   maxrows = 2,
   escape = FALSE,
-  column = "body"
+  column = "body",
+  maxchars = NULL
 )
 }
 \arguments{
@@ -22,6 +23,8 @@ scroll_table(
 \item{escape}{whether or not to escape HTML special characters in table cells and headers}
 
 \item{column}{which quarto column to show tables in}
+
+\item{maxchars}{cut text cells longer than this; \code{Inf} shows all text, and the default \code{NULL} uses the option \code{metacheck.report_max_cell_chars} (300 characters if it is not set)}
 }
 \value{
 a raw HTML markdown block (\verb{```\{=html\}}) rendering this table without R execution

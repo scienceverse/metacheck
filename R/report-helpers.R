@@ -187,16 +187,18 @@ report_type <- function(report_type = NULL) {
 # variables and survey answers of several thousand characters per cell gave
 # reports of 15 to 25 MB of markdown that could not be turned into HTML within
 # the server's 15 minutes (PsyArXiv, November 2026). A cell holding a link
-# (<a ...>) is left whole, as a cut link breaks the page. Only the report is
+# (<a ...>) is left whole, as a cut link breaks the page. `max_chars` gives a
+# table a number of its own (Inf: no text is cut), for text the reader needs
+# in full, such as power's paragraphs (#936). Only the report is
 # shortened: the module's own output keeps every row, column and character.
 # The brief report's to-do list reads its tables back from the report text
 # (.report_extract_tables()), so it lists at most this many rows per table.
 # Returns list(table, note): note is the line telling the reader what is left
 # out, or NULL when the table is shown whole.
-.report_table_limits <- function(table) {
+.report_table_limits <- function(table, max_chars = NULL) {
   max_rows  <- .report_limit_option("metacheck.report_max_rows", 100L)
   max_cols  <- .report_limit_option("metacheck.report_max_cols", 100L)
-  max_chars <- .report_limit_option("metacheck.report_max_cell_chars", 300L)
+  max_chars <- max_chars %||% .report_limit_option("metacheck.report_max_cell_chars", 300L)
   n_rows <- nrow(table)
   n_cols <- ncol(table)
   # the names are put back as they were: subsetting a data frame makes blank
@@ -460,6 +462,9 @@ report_type <- function(report_type = NULL) {
 # case from an ordinary status column.
 .report_table_filters <- list(
   power = function(tbl) {
+    # the report shows whole paragraphs (#936), this list the start of each
+    tbl <- .report_table_limits(tbl)$table
+
     llm_cols <- c("power_type", "statistical_test", "sample_size",
                   "alpha_level", "power", "effect_size",
                   "effect_size_metric", "software")
@@ -1194,6 +1199,7 @@ report_type <- function(report_type = NULL) {
 #' @param maxrows if the table has more rows than this, paginate
 #' @param escape whether or not to escape HTML special characters in table cells and headers
 #' @param column which quarto column to show tables in
+#' @param maxchars cut text cells longer than this; `Inf` shows all text, and the default `NULL` uses the option `metacheck.report_max_cell_chars` (300 characters if it is not set)
 #'
 #' @returns a raw HTML markdown block (` ```{=html} `) rendering this table without R execution
 #' @export
@@ -1204,7 +1210,8 @@ scroll_table <- function(table,
                          colwidths = "auto",
                          maxrows = 2,
                          escape = FALSE,
-                         column = "body") {
+                         column = "body",
+                         maxchars = NULL) {
   # convert vectors to a table
   if (is.atomic(table)) {
     table <- data.frame(table)
@@ -1219,7 +1226,7 @@ scroll_table <- function(table,
   # the rows, columns and characters the report shows (.report_table_limits());
   # cut before line breaks become <br>, so no <br> is cut in two
   n_cols <- ncol(table)
-  limited <- .report_table_limits(table)
+  limited <- .report_table_limits(table, max_chars = maxchars)
   table <- limited$table
   # widths for columns left out are dropped with them
   if (ncol(table) < n_cols && length(colwidths) > ncol(table)) {

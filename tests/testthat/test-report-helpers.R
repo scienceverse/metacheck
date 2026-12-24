@@ -172,6 +172,13 @@ test_that("scroll_table writes only what the report shows", {
   tbl <- .report_extract_tables(obs)[[1]]
   expect_equal(tbl$t, paste0(strrep("x", 299), "<br>…"))
 
+  # a table can have its own number of characters, or show all text (#936)
+  long <- data.frame(t = c(strrep("w", 400), paste0("<strong>", strrep("w", 400), "</strong>")))
+  expect_identical(.report_extract_tables(scroll_table(long, maxchars = Inf))[[1]]$t, long$t)
+  expect_no_match(scroll_table(long, maxchars = Inf), "are cut", fixed = TRUE)
+  expect_match(scroll_table(long, maxchars = 350),
+               "*Cells longer than 350 characters are cut (…).*", fixed = TRUE)
+
   # widths of columns left out are dropped
   obs <- scroll_table(as.data.frame(matrix(1:101, nrow = 1)), rep(10, 101))
   cols_m <- gregexpr('<col style="width:10px"/>', obs, fixed = TRUE)[[1L]]

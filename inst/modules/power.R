@@ -30,25 +30,44 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
   # will not match e.g., powerful
   power_pattern <- "\\bpower(ed|s)?\\b"
 
+  # words for a sensitivity analysis; "sensitivity" alone is often that of a
+  # test, a person or a tooth (#715)
+  sensitivity_pattern <- paste0(
+    "\\bsensitivity (analys|curve",
+    "|to detect .{0,30}(effect|interaction|difference))",
+    # e.g., sensitivity power analysis, sensitivity was calculated with G*Power
+    "|\\bsensitivity[^\\w.;]+([a-z]+[^\\w.;]+){0,6}(g\\W?)?power"
+  )
+
+  # a value of statistical power, e.g., power (1-beta) was set to at least 80%
+  power_value <- paste0(
+    "power(ed)?( \\([^)]{1,30}\\))?",
+    "( (was|is|be|level|set|at|of|to|the|test|about|approximately|equal|at least",
+    "|over|above|below|more than|greater than))*",
+    "\\W{0,3}(0?\\.[5-9]|[0-9.]+ ?%)"
+  )
+
   # phrases that should also be in the paragraph
   power_words <- c(
     "power analy",
     "effect size",
     "sized? effect",
     "sample[- ]size",
-    "g[-* ]?power",
+    "\\bg[-* ]?power", # not e.g., reducing-power
     "a[- ]?priori",
     "a[- ]?posteriori",
     "post[- ]?hoc",
-    "sensitivity",
+    sensitivity_pattern,
     "pwr",
     "statistical power",
     "to detect",
-    "achieve",
+    "achiev\\w* .{0,15}power",
     "(small|medium|large) effect",
-    "observed power",
+    "(observed|retrospective) power",
     "a power of",
-    "%",
+    "power[- ](was |is )?(calculat|estimat)",
+    "(%|\\.[0-9]+) power", # e.g., 80% power
+    power_value,
     "power\\s*="
   )
 
@@ -57,9 +76,11 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
   numeric_pattern <- "\\b(?!\\d{4}\\b)\\d+(?:[.,]\\d+)?\\b"
 
   # search for paragraphs with "power" and at least one power word
+  # perl = TRUE for the power words: without it, R finds the patterns with
+  # groups in groups also in some paragraphs that do not have them
   potential_power <- paper |>
     text_search(power_pattern, return = "paragraph") |>
-    text_search(power_words, return = "paragraph") |>
+    text_search(power_words, return = "paragraph", perl = TRUE) |>
     text_search(numeric_pattern, return = "paragraph", perl = TRUE)
 
 
@@ -126,16 +147,27 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
   } else if (nrow(potential_power) > 0) {
     ## use regex ----
 
+    # "post hoc" or "retrospective" with "power" a few words before or after it
+    # in the same sentence, or "post hoc sample size", but not post hoc tests or
+    # a retrospective study (#715)
+    posthoc <- paste0(
+      "(a[- ]?posteriori",
+      "|post[- ]?hoc(?! [\\w-]* ?(test|comparison))",
+      "|retrospective(ly)?(?! [\\w-]* ?(stud|cohort|design|chart|review|data)))"
+    )
+    words <- "[^\\w.;]+(\\w+[^\\w.;]+)"
+    posthoc_power <- paste0(
+      posthoc, words, "{0,3}power|power", words, "{0,5}", posthoc,
+      "|post[- ]?hoc sample[- ]size"
+    )
+
     table <- dplyr::mutate(
       potential_power,
       power_type = dplyr::case_when(
-        grepl("a[- ]?priori", tolower(text)) ~ "apriori",
-        grepl("sensitivity", tolower(text)) ~ "sensitivity",
+        grepl("a[- ]?priori\\b", tolower(text)) ~ "apriori",
+        grepl(sensitivity_pattern, tolower(text), perl = TRUE) ~ "sensitivity",
         grepl("compromise power", tolower(text)) ~ "compromise",
-        grepl(
-          "a[- ]?posteriori|post[- ]?hoc|retrospective",
-          tolower(text)
-        ) ~ "posthoc",
+        grepl(posthoc_power, tolower(text), perl = TRUE) ~ "posthoc",
         TRUE ~ "unknown"
       ),
       complete = NA
@@ -238,7 +270,8 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
       report_text,
       scroll_table(info_table, maxrows = 5),
       observed_power_text,
-      scroll_table(text_table, maxrows = 5),
+      # the whole paragraph, however long (#936)
+      scroll_table(text_table, maxrows = 5, maxchars = Inf),
       collapse_section(guidance)
     )
   }

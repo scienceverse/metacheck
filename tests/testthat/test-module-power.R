@@ -81,6 +81,120 @@ test_that("power, no LLM", {
   expect_equal(mo$summary_table$power_n, 1)
 })
 
+# the module's result for a paper with each of these texts as its own
+# paragraph, with the table in the order of the texts
+.power_rows <- function(text) {
+  paper <- test_paper(text)
+  paper$text$paragraph_id <- seq_along(text)
+  mo <- module_run(paper, "power", llm = FALSE)
+  mo$table <- dplyr::arrange(mo$table, paragraph_id)
+  mo
+}
+
+test_that("power, no LLM: 'power' in another sense is not reported (#715)", {
+  # wording of real papers
+  other <- c(
+    # a word that ends in "g" before "power" is not G*Power
+    "The reducing-power response of the 12 samples was measured at 700 nm.",
+    "A network was built with a soft-thresholding power of 14.",
+    # "%" and "achieve" elsewhere in the paragraph
+    "The model with p-tau181 had the highest discriminatory power (AUC = 0.82, 95% CI 0.75 to 0.87).",
+    "A pump power of 19.6 kW is required to achieve the lowest scattering.",
+    "The interactive power brush removed 38.1% of the plaque.",
+    "The teeth were treated with 0.25 W power for 30 s.",
+    # found by a search without perl = TRUE
+    "The rate rose when the power was 1 W (P < 0.05). When the power was 1.5 W, it fell (P < 0.05; \u00b1 0.2).",
+    # not a sensitivity analysis
+    "The explanatory power of the 3 scales differed for dentine hypersensitivity."
+  )
+  mo <- .power_rows(other)
+  expect_equal(nrow(mo$table), 0)
+  expect_equal(mo$traffic_light, "na")
+
+  # real power analyses without another of the module's phrases are found
+  real <- c(
+    "The inclusion of 40 patients yielded 90% power for the study.",
+    "In total 32 patients were enrolled, with 86.5% statistical power.",
+    "The 40 patients gave .85 power for the main comparison.",
+    "The effect of 0.388 was above the threshold, with 98.6% retrospective power.",
+    "The group size of 12 was chosen for a study power of approximately 80%.",
+    "We recruited 64 participants to achieve sufficient power.",
+    "A power calculation showed that 45 patients were needed.",
+    "With 48 clusters, the power was estimated as 0.898.",
+    "The following assumptions were made. Power of the test = 0.8, and 32 patients.",
+    "Power was set at 0.80 and alpha at 5%, which gave 64 participants per group.",
+    "The study was powered at 80% with an alpha of 5%, for which 128 patients were needed.",
+    "The alpha was 5%, power: 80%, and d = 0.5, so 64 patients per arm were needed.",
+    "With an alpha of 5%, power (1-beta) of 0.80 and a dropout of 10%, 64 patients were needed.",
+    "The shaded band shows odds ratios of 0.61 to 1.65 (power below 80%).",
+    "We aimed for power \u2265 80% and recruited 64 patients per arm."
+  )
+  mo <- .power_rows(real)
+  expect_equal(mo$table$text, real)
+})
+
+test_that("power, no LLM: the type comes from words about the power analysis (#715)", {
+  text <- c(
+    "This retrospective cohort study needed 60 patients for a power of 95% (G*Power).",
+    "Groups were compared with ANOVA and Tukey post-hoc tests. Power analysis gave a sample size of 24.",
+    "Dentine hypersensitivity was the outcome, and a sample size of 30 gives 80% power.",
+    "The test had a sensitivity of 82%, and a sample size of 90 gives 80% power.",
+    "The test had a sensitivity of 82%. Power was 80% with a sample size of 90.",
+    "Oral hygiene is not a priority for all, and a sample size of 30 gives 80% power.",
+    "This was a retrospective study with a power of 80% for a sample size of 64.",
+    "We used Tukey post hoc tests with 80% power for a sample size of 64.",
+    "Groups were compared post hoc; power was 80% for a sample size of 64."
+  )
+  mo <- .power_rows(text)
+  expect_equal(mo$table$power_type, rep("unknown", length(text)))
+  # so nobody is told that they reported a post-hoc power analysis
+  expect_false(any(grepl("almost never useful", mo$report, fixed = TRUE)))
+
+  text <- c(
+    "A post hoc power analysis showed 87% power with 64 participants.",
+    "Statistical power was estimated a posteriori, and was .89 with 64 participants.",
+    "Observed (post hoc) statistical power was 80% with 64 participants.",
+    "We retrospectively calculated the power for a sample size of 64, which was 80%.",
+    "A post-hoc sample size analysis showed that 88 participants give 90% power for the observed effect.",
+    "A sensitivity analysis in G*Power showed that 64 participants give 80% power for d = 0.5.",
+    "In a sensitivity analysis, 64 participants and an alpha of 5% gave d = 0.5 for 80% power.",
+    "A post hoc sensitivity power analysis gave d = 0.5 for 80% power.",
+    "Sensitivity power simulations informed our sample size (N = 94).",
+    "The sensitivity curves in Figure 1 show that 64 participants give 95% power.",
+    "The sensitivity was calculated by post hoc power analyses using G*Power (two-tailed, 64 participants).",
+    "A sensitivity test a posteriori was performed with GPower 3.1 and gave f = 0.47 with a power of 95%.",
+    "Post-hoc simulations of power suggest that we had 90% sensitivity to detect an interaction.",
+    "The sample size of 64 was set a-priori for 80% power."
+  )
+  mo <- .power_rows(text)
+  expect_equal(mo$table$power_type,
+               c(rep("posthoc", 5), rep("sensitivity", 8), "apriori"))
+  expect_true(any(grepl("almost never useful", mo$report, fixed = TRUE)))
+})
+
+test_that("the report shows a power analysis's whole paragraph (#936)", {
+  # long and not cut in the report, with the default for other tables set
+  withr::local_options(metacheck.llm.use = FALSE,
+                       metacheck.report_max_cell_chars = NULL)
+  power_text <- c(
+    "An a priori power analysis for an independent samples t-test, conducted using the pwr.t.test function from pwr (Champely, 2020), indicated that for a Cohen's d = 0.5, an alpha level of 0.05, and a desired power level of 80% required at least 64 participants in each group.",
+    "We expected that one in five participants would not finish the second session, and therefore recruited 160 participants, which is the last number of this paragraph."
+  )
+  mo <- module_run(test_paper(power_text), "power")
+  shown <- .report_extract_tables(mo$report)
+  shown <- shown[[length(shown)]]$text
+  expect_gt(nchar(paste(power_text, collapse = " ")), 300)
+  expect_equal(gsub("</?strong>", "", shown), paste(power_text, collapse = " "))
+  expect_false(any(grepl("are cut", mo$report, fixed = TRUE)))
+
+  # the brief report's to-do list still quotes the first 300 characters
+  todo <- .report_flagged_bullets(module_run(test_paper(sub("a priori ", "", power_text)), "power"))
+  quote <- grep("independent samples t-test", todo, fixed = TRUE, value = TRUE)
+  expect_length(quote, 1)
+  expect_match(quote, "\u2026", fixed = TRUE)
+  expect_no_match(quote, "160 participants", fixed = TRUE)
+})
+
 test_that("power, with LLM (structured)", {
   module <- "power"
   llm_use(TRUE)
@@ -579,6 +693,35 @@ test_that("power maps free-text answers onto the known values (#475)", {
                              .pw$.power_type_rules(), other = "unknown")
   expect_equal(pt, c("apriori", "sensitivity", "posthoc", "posthoc", "unknown", NA))
 
+  # "sample size calculation" and the like: the sample size is the result, so
+  # a priori, unless the answer names another type (#715)
+  pt <- .pw$.power_canonical(c("sample_size_calculation", "sample size estimation",
+                               "sample_size", "post-hoc sample size analysis",
+                               "sensitivity for the achieved sample size", "power analysis",
+                               "required_sample_size", "power for the given sample size",
+                               "effect size detectable with this sample size"),
+                             .pw$.power_type_rules(), other = "unknown")
+  expect_equal(pt, c("apriori", "apriori", "apriori", "posthoc", "sensitivity", "unknown",
+                     "apriori", "unknown", "unknown"))
+  expect_equal(.pw$.power_canonical(c("TOSTER", "the TOSTER R package (Lakens, 2017)"),
+                                    .pw$.power_software_rules()),
+               c("TOSTER", "TOSTER"))
+
+  # power and alpha answered as a percentage are written as a proportion (#715)
+  tbl <- .pw$.power_canonicalise(data.frame(
+    power_type = "apriori", power = c(80, 0.9, 1, NA, 850), alpha_level = c(5, 0.05, 1, NA, 0.1)))
+  expect_equal(tbl$power, c(0.8, 0.9, 1, NA, 850))
+  expect_equal(tbl$alpha_level, c(0.05, 0.05, 0.01, NA, 0.1))
+
+  # "not specified" is a missing value, but as a type it is an unknown type (#715)
+  tbl <- .pw$.power_canonicalise(data.frame(
+    power_type = "not specified", software = c("not specified", "unspecified", "G*Power"),
+    effect_size_metric = c("Not stated", "not_reported", "Cohen's d")))
+  expect_equal(tbl$power_type, rep("unknown", 3))
+  expect_equal(tbl$software, c(NA, NA, "G*Power"))
+  expect_equal(tbl$effect_size_metric, c(NA, NA, "Cohen's d"))
+  expect_equal(tbl$software_other, rep(NA_character_, 3))
+
   # an answer that becomes "other" is kept in the *_other column
   tbl <- .pw$.power_canonicalise(data.frame(
     power_type = "a priori", software = c("POWSIM", "a custom R script"),
@@ -655,6 +798,20 @@ test_that("power's fallback uses the module's own schema, and a field no answer 
   expect_equal(mo$table$power_type, "apriori")
   expect_false(isTRUE(mo$table$complete))    # alpha, power and software were not given
   expect_true(any(grepl("\"title\": \"Power Analyses\"", prompts, fixed = TRUE)))
+
+  # all fields are given, but the software as "not specified": not complete (#715)
+  testthat::local_mocked_bindings(
+    chat = function(...) structure(list(
+      chat_structured = function(text, type) stop("HTTP 400: json_validate_failed"),
+      chat = function(text, echo = FALSE) paste0(
+        "```json\n[{\"power_type\":\"apriori\",\"statistical_test\":\"unpaired t-test\",",
+        "\"sample_size\":128,\"alpha_level\":0.05,\"power\":0.8,\"effect_size\":0.5,",
+        "\"effect_size_metric\":\"Cohen's d\",\"software\":\"not specified\"}]\n```")
+    ), class = "Chat"), .package = "ellmer")
+  mo <- suppressWarnings(module_run(paper, "power"))
+  expect_equal(nrow(mo$table), 1)
+  expect_false(mo$table$complete)
+  expect_equal(mo$traffic_light, "yellow")
 })
 
 test_that("power: the llm argument sets the model for this module only (#894)", {

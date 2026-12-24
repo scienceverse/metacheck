@@ -204,6 +204,8 @@
   # a field missing from every answer is missing information, not complete:
   # any_of() skipped it, which could give a wrong green (U108)
   for (col in setdiff(llm_cols, names(table))) table[[col]] <- rep(NA, nrow(table))
+  # before `complete`: an answer such as "null" or "not specified" is missing
+  table <- .power_canonicalise(table)
   table <- table |>
     dplyr::rowwise() |>
     dplyr::mutate(complete = !any(dplyr::across(dplyr::any_of(llm_cols), is.na))) |>
@@ -220,8 +222,7 @@
 
   if ("power_type" %in% names(table)) {
     # "none" is this schema's "no power analysis here"; mapped onto the known
-    # values like the structured path's answers, it becomes NA.
-    table <- .power_canonicalise(table)
+    # values like the structured path's answers, it became NA.
     table <- dplyr::filter(table, !is.na(.data$power_type) & !row_failed)
   } else {
     table <- table[0, , drop = FALSE]
@@ -265,7 +266,11 @@
 .power_type_rules <- function() c(
   apriori     = "a[- ]?priori|prospective",
   sensitivity = "sensitivity|minim(al|um) detectable|smallest detectable",
-  posthoc     = "post[- ]?hoc|observed|retrospective|a[- ]?posteriori|achieved"
+  posthoc     = "post[- ]?hoc|observed|retrospective|a[- ]?posteriori|achieved",
+  # last: "sample size calculation" and the like name no type, but an analysis
+  # whose result is the sample size is a priori (#715). Only at the start: in
+  # "power for the given sample size" the sample size is not the result
+  apriori     = "^(required[-_ ]|minimum[-_ ])?sample[-_ ]?size"
 )
 
 .power_test_rules <- function() {
@@ -305,8 +310,8 @@
 # 121 packages, less five whose name is a common abbreviation or that are not
 # about planning studies: CP, RCT, abima, CAISEr, TrendInTrend), plus
 # widely-used packages whose title does not say so (MBESS, faux, simglm,
-# paramtest, BUCSS, pmsampsize, simsem, SampleSizeProportions, pwrFDR, ssanv)
-# and ones no longer on CRAN or from Bioconductor that papers still cite
+# paramtest, BUCSS, pmsampsize, simsem, SampleSizeProportions, pwrFDR, ssanv,
+# TOSTER) and ones no longer on CRAN or from Bioconductor that papers still cite
 # (PowerUpR, powerlmm, mixedpower, powsimR, PROPER, RNASeqPower). Matched by
 # whole name, longest name first, so "pwrss" is not read as "pwr" and
 # "pass.lme" not as PASS.
@@ -334,7 +339,7 @@
   "twoCoprimary", "WebPower", "WMWssp",
   # widely used, title does not mention power or sample size
   "MBESS", "faux", "simglm", "paramtest", "BUCSS", "pmsampsize", "simsem",
-  "SampleSizeProportions", "pwrFDR", "ssanv",
+  "SampleSizeProportions", "pwrFDR", "ssanv", "TOSTER",
   # no longer on CRAN, or on Bioconductor, still cited
   "PowerUpR", "powerlmm", "mixedpower", "powsimR", "PROPER", "RNASeqPower"
 )
@@ -402,6 +407,11 @@
   )
   for (col in intersect(names(fields), names(table))) {
     raw <- as.character(table[[col]])
+    # "not specified" is a missing value (#715), but a power analysis whose type
+    # is not specified is one of unknown type
+    if (col != "power_type") {
+      raw[grepl("^(un|not[ _])(specified|stated|reported)$", tolower(trimws(raw)))] <- NA
+    }
     canon <- .power_canonical(raw, fields[[col]]$rules, fields[[col]]$other)
     if (col != "power_type") {
       other_col <- paste0(col, "_other")
@@ -412,6 +422,13 @@
                                    NA_character_)
     }
     table[[col]] <- canon
+  }
+  # "80% power" answered as 80 is the proportion .8 the schema asks for (#715).
+  # A power of 1 can be a proportion, an alpha of 1 can only be 1%
+  for (col in intersect(c("power", "alpha_level"), names(table))) {
+    x <- table[[col]]
+    pct <- if (col == "power") x > 1 else x >= 1
+    if (is.numeric(x)) table[[col]] <- ifelse(pct & x <= 100, x / 100, x)
   }
   table
 }
