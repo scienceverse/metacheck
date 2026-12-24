@@ -158,7 +158,7 @@
     # behind a name with a number: "COVID-19 [7, 13]". Two or more numbers also not
     # behind a word for a range: "95% CI [5, 6]"
     b <- if (square) c("\\[\\s*", "\\s*\\]") else c("(?<![A-Za-z])\\(\\s*", "\\s*\\)")
-    behind <- paste0("(?<=\\b(?:19|20)[0-9]{2} ",
+    behind <- paste0("(?<=\\b19[0-9]{2} |\\b20[0-9]{2} ",
                      if (square) "|[A-Za-z]-[0-9] |[A-Za-z]-[0-9]{2} |[A-Za-z][0-9] |[A-Za-z][0-9]{2} ", ")")
     form <- paste0("(?:(?<![0-9%=:])(?<![0-9%=:] )|", behind, ")(?:", b[1], one, b[2], "|",
                    "(?<!CI )(?<!IQR )(?i)(?<!range )(?<!age )(?<!aged )(?<!years )(?<!scale )(?-i)", b[1], more, b[2], ")")
