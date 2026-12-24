@@ -103,6 +103,8 @@
   table_fields <- c(table_kind = "metacheck:tableKind", unit_column = "metacheck:unitVariable",
                     rows_per_unit = "metacheck:rowsPerUnit", unit_evidence = "metacheck:unitEvidence")
   has_kind <- all(names(table_fields) %in% names(cols))
+  # (the number of columns of a table described only in outline)
+  if ("table_columns" %in% names(cols)) table_fields <- c(table_fields, table_columns = "metacheck:columnCount")
   row_of <- stats::setNames(seq_len(nrow(cols)), paste(src, cols$column_name, sep = "\r"))
   both <- lapply(seq_along(vars), function(i) {
     v <- vars[[i]]

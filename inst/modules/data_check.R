@@ -176,6 +176,11 @@
 #'   then see only those rows of it. Without a limit, the 147 eBird tables of
 #'   one Dryad deposit (10.1111/1365-2656.13345) filled the memory of a 32 GB
 #'   computer. Set `Inf` for no limit.
+#'   A table with more than 5,000 columns (option `metacheck.data_max_cols`,
+#'   `Inf` for no limit) is described only in outline: the columns whose names
+#'   or values point to personal information, or whose names point to
+#'   coordinates or demographics, and up to 100 others. `outlined_tables`
+#'   lists it with the names of all its columns.
 #' @param osf_max_requests the largest number of requests to the OSF for
 #'   listing one OSF project, passed to `repo_check()` when this module runs it
 #'   (default 50; `Inf` for no limit). A project listed only in part is named
@@ -247,6 +252,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   download <- if (isTRUE(download)) "data"
               else if (isFALSE(download)) "none"
               else match.arg(as.character(download), c("data", "all", "none"))
+  max_cols <- .data_max_cols()
 
   # The file tree ("#### Data Tree") is drawn by .file_tree_block() in
   # R/file-tree.R, which the repository apps and external modules use too.
@@ -1192,6 +1198,19 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   previews_mb <- 0
   previews_partial <- data.frame(paper_id = character(0), source_file = character(0),
                                  n_rows = integer(0), kept_rows = integer(0))
+  # tables with more columns than metacheck.data_max_cols, described only in
+  # outline (#908), with the names of all their columns and the number of
+  # columns found by their name or values (.wide_table_keep_cols())
+  outlined_tables <- data.frame(paper_id = character(0), source_file = character(0),
+                                n_rows = integer(0), n_cols = integer(0),
+                                found_cols = integer(0),
+                                described_cols = integer(0),
+                                column_types = character(0),
+                                column_names = I(list()))
+  # what the checks below need of these tables besides: the first rows with all
+  # columns, and the names of the columns that stand for those not described
+  outline_top <- list()
+  outline_other <- list()
   # files whose reading was stopped before the computer ran out of memory (a
   # file that can only be read whole, see .run_memory_guarded())
   memory_stopped <- data.frame(paper_id = character(0), source_file = character(0),
@@ -1255,7 +1274,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       # What one table (a file, or one sheet of a spreadsheet) is, before its
       # columns are extracted.
       prepare_table <- function(df) {
-        if (data_is_manifest(df, other_files)) return(list(manifest = TRUE))
+        if (ncol(df) <= max_cols && data_is_manifest(df, other_files))
+          return(list(manifest = TRUE))
 
         # Qualtrics writes TWO extra rows under the header — the full question
         # text, then a {"ImportId":...} JSON row — before any real response. Left
@@ -1275,12 +1295,26 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         if (nrow(df) == 0)
           return(list(manifest = FALSE, df = df, cls = list(), usable = .tabular_usable(list(), df)))
 
+        # Of a table with a great many columns only some are described (#908).
+        # They are a sample, so they are not searched for rating scales. Partly
+        # they are chosen for their names or values, so whether the table is a
+        # dataset is judged by other columns, spread over all of it.
+        all_names <- outline <- NULL
+        if (ncol(df) > max_cols) {
+          all_names <- names(df)
+          spread <- .wide_table_slice(df, .spread_over(seq_along(df), 200))
+          usable <- .tabular_usable(Map(data_col_facets, names(spread), spread), spread)
+          outline <- .wide_table_keep_cols(df, max_cols)
+          outline$top <- utils::head(df, .key_table_rows)
+          df <- .wide_table_slice(df, outline$keep)
+        }
+
         # Which columns form a rating-scale block (a run of consecutive
         # same-prefix columns sharing a response range)? Computed once per table
         # here, because it needs the whole data frame — a single column cannot
         # tell a rating item from a trial counter. This is what makes a column
         # `likert` in data_col_facets() below.
-        blocks <- .detect_scale_blocks(df)
+        blocks <- if (is.null(all_names)) .detect_scale_blocks(df) else list()
         scale_cols <- names(df)[unlist(blocks, use.names = FALSE)]
 
         # Describe each column as orthogonal facets (DDI-style) instead of a single
@@ -1297,7 +1331,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         # stays classified as data so data_validate's spreadsheet-formatting
         # checks still check its formatting.
         list(manifest = FALSE, df = df, cls = cls, blocks = blocks,
-             usable = .tabular_usable(cls, df))
+             usable = if (is.null(all_names)) .tabular_usable(cls, df) else usable,
+             all_names = all_names, outline = outline)
       }
 
       first <- prepare_table(df)
@@ -1361,6 +1396,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       dplyr::bind_rows(lapply(seq_along(tables), function(tb) {
       df <- tables[[tb]]$df
       cls <- tables[[tb]]$cls
+      all_names <- tables[[tb]]$all_names
       # Every table kept whole stayed in memory until the module ended, so a
       # deposit of many large tables ran out of memory (#733). The columns below
       # are still described from the whole table.
@@ -1426,6 +1462,19 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       utf8_fixed <- ifelse(names(df) %in% names(rep_counts),
                            as.integer(rep_counts[names(df)]), 0L)
 
+      if (!is.null(all_names)) {
+        outline <- tables[[tb]]$outline
+        outline_top[[table_keys[tb]]] <<- outline$top
+        outline_other[[table_keys[tb]]] <<- names(df)[outline$other]
+        outlined_tables <<- rbind(outlined_tables, data.frame(
+          paper_id = as.character(f$paper_id %||% .pid(all_files)),
+          source_file = table_keys[tb],
+          n_rows = nrow(df), n_cols = length(all_names),
+          found_cols = outline$found_n, described_cols = ncol(df),
+          column_types = .wide_table_types(getf("representation"), is_numeric),
+          column_names = I(list(all_names))))
+      }
+
       data.frame(
         paper_id          = f$paper_id %||% .pid(all_files),
         repo_url          = f$repo_url,
@@ -1452,7 +1501,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         stats_mat,
         # what the columns say about each other: codes that pair with a text
         # column, scores of item blocks, and the unit of the table
-        .table_relations(df, cls, stats_mat, tables[[tb]]$blocks %||% list())
+        .table_relations(df, cls, stats_mat, tables[[tb]]$blocks %||% list(),
+                         all_names = all_names)
       )
       }))
     }), metacheck_out_of_memory = function(w) {
@@ -1661,6 +1711,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       structure = all_files,
       previews = file_previews,
       previews_partial = previews_partial,
+      outlined_tables = outlined_tables,
       memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
@@ -1772,6 +1823,13 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (n_gz_similar == 1) "It belongs" else "They belong",
     if (n_gz_similar_groups == 1) "a group" else sprintf("%d groups", n_gz_similar_groups)))
 
+  n_outlined <- nrow(outlined_tables)
+  summary_outlined <- if (n_outlined > 0) sprintf(
+    "%d table%s more than %s columns and %s described only in outline: %s.",
+    n_outlined, plural(n_outlined, " has", "s have"), .cap_num(max_cols),
+    plural(n_outlined, "was", "were"),
+    paste(outlined_tables$source_file, collapse = ", "))
+
   summary_nolocal <- if (n_no_local > 0) sprintf(
     paste0("%d tabular data file%s could not be read because %s not downloaded. ",
            "%s"),
@@ -1863,6 +1921,24 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         n_part, plural(n_part), .cap_num(max_previews_size),
         paste(previews_partial$source_file, collapse = ", "),
         plural(n_part, "this table", "these tables")))
+    }
+    if (n_outlined > 0) {
+      report <- c(report, sprintf(
+        "%d table%s more than %s columns (`options(metacheck.data_max_cols = )`) and %s described only in outline. In every column we looked for personal information, by its name and its values, and for a name that points to coordinates, demographics or Qualtrics. The columns found this way are described, as far as the limit allows, and up to 100 others.",
+        n_outlined, plural(n_outlined, " has", "s have"), .cap_num(max_cols),
+        plural(n_outlined, "was", "were")),
+        sprintf("- %s: %s columns (%s to %s), %s rows; %s column%s found this way%s; of the %d columns described, %s",
+                outlined_tables$source_file,
+                vapply(outlined_tables$n_cols, .cap_num, ""),
+                vapply(outlined_tables$column_names, utils::head, "", 1),
+                vapply(outlined_tables$column_names, utils::tail, "", 1),
+                vapply(outlined_tables$n_rows, .cap_num, ""),
+                vapply(outlined_tables$found_cols, .cap_num, ""),
+                plural(outlined_tables$found_cols, " was", "s were"),
+                ifelse(outlined_tables$found_cols > outlined_tables$described_cols,
+                       sprintf(", %d of them described", outlined_tables$described_cols),
+                       ifelse(outlined_tables$found_cols > 0, ", all of them described", "")),
+                outlined_tables$described_cols, outlined_tables$column_types))
     }
   }
   if (length(time_stopped) > 0) {
@@ -1966,7 +2042,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   key_not_searched <- attr(key_found, "not_searched")
   attr(key_found, "not_searched") <- NULL
   key_found$row <- rep(NA_integer_, nrow(key_found))
-  key_tab <- .key_scan_tables(file_previews, seen = key_seen)
+  # (with all columns, also of a table described only in outline)
+  key_tab <- .key_scan_tables(replace(file_previews, names(outline_top), outline_top), seen = key_seen)
   if (nrow(key_tab)) {
     src <- all_files$source_file %||% all_files$file_name
     at <- match(sub(" \\[[^]]*\\]$", "", key_tab$table), src)
@@ -2102,7 +2179,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # .report_brief_summary_text().
   summary_text <- c(failed_text$summary, not_listed$summary, unpack_text$summary, lfs_text$summary,
                     summary_keys, summary_files,
-                     summary_data, summary_similar, summary_studies,
+                     summary_data, summary_similar, summary_outlined, summary_studies,
                      summary_ungrouped, summary_nolocal, summary_omitted,
                      summary_workspace, summary_nontabular, summary_trial_level) |>
     paste("\n- ", x = _, collapse = "")
@@ -2273,6 +2350,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       structure = all_files,
       previews = file_previews,
       previews_partial = previews_partial,
+      outlined_tables = outlined_tables,
       memory_stopped = memory_stopped,
       gated_repos = listing_gated,
       count_refused = count_refused,
@@ -2312,8 +2390,15 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     df <- previews[[file]]
     if (is.null(df) || ncol(df) == 0) next
     # Names that become identical once special characters are sanitized away
-    # (computed per file: collisions are between sibling columns).
-    coll <- data_check_colname_collisions(names(df))
+    # (computed per file: collisions are between sibling columns, also those
+    # of a table described only in outline that are not in df).
+    outlined <- match(file, outlined_tables$source_file)
+    all_names <- if (is.na(outlined)) names(df) else outlined_tables$column_names[[outlined]]
+    coll <- data_check_colname_collisions(all_names)
+    # The words in these names that can make a column the partner of a latitude
+    # or longitude: once per table, as splitting all names again for each of
+    # 1,000 coordinates took most of a minute.
+    geo_words <- intersect(.pii_split_name(paste(all_names, collapse = " ")), .pii_name_tokens)
     file_cols <- cols_of_table(file, df)
     # by position: df[[name]] is the first column of that name, so the second
     # of two columns with one name was never checked
@@ -2486,7 +2571,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
       # sibling_names lets the geo check require a partner column: a latitude is
       # only a coordinate when a longitude sits beside it, which is what tells a
       # real `lat` apart from latency or a lateralisation index.
-      pg <- data_check_pii_geo(col, x, sibling_names = names(df))
+      pg <- data_check_pii_geo(col, x, sibling_names = geo_words)
       if (pg$problem) col_finds[["Geographic coordinates"]] <- pg$message
       if (!is.numeric(x)) {
         pf <- data_check_pii_freetext(xt)
@@ -2573,7 +2658,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   for (file in if (isTRUE(careless)) names(previews) else character(0)) {
     df <- previews[[file]]
     if (is.null(df) || ncol(df) < .dv_careless_min_items ||
-        nrow(df) < .dv_careless_min_rows) {
+        nrow(df) < .dv_careless_min_rows ||
+        file %in% outlined_tables$source_file) {
       careless_skipped <- careless_skipped + 1L; next
     }
     # Only blocks of at least .dv_careless_min_items items can flag anyone
@@ -2737,7 +2823,26 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   )
 
   # ── 3. Traffic light ─────────────────────────────────────────────────────────
-  frac_flagged <- if (n_columns > 0) n_flagged / n_columns else 0
+  # (of all columns. Those of an outlined table that are not described are taken
+  # to have a problem as often as those described that were not chosen for their
+  # name or values. When all were chosen for these, only the columns found but
+  # not described are, and nothing is assumed of the rest. A name that several
+  # columns share counts once, as in n_flagged.)
+  n_flagged_all <- n_flagged
+  for (i in seq_len(n_outlined)) {
+    tab <- outlined_tables[i, ]
+    shown <- columns_df$column_name[columns_df$source_file %in% tab$source_file]
+    flagged <- column_findings_df$column[column_findings_df$source_file %in% tab$source_file]
+    like <- outline_other[[tab$source_file]]
+    n_left <- length(setdiff(tab$column_names[[1]], shown))
+    if (!length(like)) {
+      like <- shown
+      n_left <- min(n_left, tab$found_cols - tab$described_cols)
+    }
+    n_flagged_all <- n_flagged_all + n_left * mean(like %in% flagged)
+  }
+  frac_flagged <- if (n_columns > 0)
+    n_flagged_all / (n_columns + sum(outlined_tables$n_cols - outlined_tables$described_cols)) else 0
   dv_tl <- if (n_flagged == 0) "green"
         else if (frac_flagged < 0.25) "yellow"
         else "red"
@@ -2834,6 +2939,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
            "long. We opened a sample of each group; the column counts and the ",
            "traffic light are based on the files opened."),
     n_sampled_out, plural(n_sampled_out), if (n_sampled_out == 1) "s" else ""))
+  if (n_outlined > 0) dv_report <- c(dv_report, sprintf(
+    "Not every column was checked in full: of %s, only the columns described above. For the traffic light, the others are taken to have a problem as often as these.",
+    paste(outlined_tables$source_file, collapse = ", ")))
 
   # Single "Issues identified" table: one row per (file, column) that has at
   # least one issue, one cell listing every issue found for it (icon + short
@@ -3038,6 +3146,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     previews = file_previews,       # full read data frames
     # tables kept with their first rows only (max_previews_size, #733)
     previews_partial = previews_partial,
+    outlined_tables = outlined_tables,
     # files whose reading was stopped before the computer ran out of memory
     memory_stopped = memory_stopped,
     gated_repos = listing_gated,    # repos found but not listable (size gate, ...)

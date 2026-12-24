@@ -2,8 +2,9 @@
 # `found` holds codebook_check's scale results (its extract_scales = TRUE):
 # scale_groups (one row per set of columns kept as a scale), scale_report
 # (what its report says about them), scales_osd, scale_unassigned and
-# scale_groups_dropped, and its table (one row per column of the data files)
-# and task_files_n (the files with the columns of a task).
+# scale_groups_dropped, and its table (one row per column of the data files),
+# task_files_n (the files with the columns of a task) and outlined_files (the
+# tables with very many columns, which it did not search).
 # Returns the module's output: nothing to report ("na") when no set of
 # columns could be a scale ("info", with .scale_task_advice(), when the data
 # files hold columns and no file has the columns of a task: scales or tasks
@@ -31,8 +32,9 @@
   task_lines <- as.character(found$task_report %||% character(0))
   n_tasks <- NROW(found$tasks)
   n_task_problems <- sum(found$task_problems_n, na.rm = TRUE)
-  # columns in the data files, and files with the columns of a task
-  n_columns <- NROW(found$table)
+  # columns in the data files that were searched, and files with the columns of
+  # a task
+  n_columns <- NROW(found$table) - sum(found$table$source_file %in% found$outlined_files)
   n_task_files <- sum(found$task_files_n, na.rm = TRUE)
   chr <- function(x, n) if (is.null(x)) rep(NA_character_, n) else as.character(x)
 
@@ -77,7 +79,7 @@
     tl <- if (length(lines)) "info" else "na"
     summary_text <- if (advise) {
       "We found no scales and no experimental tasks in the shared data. If the data hold them, the report says how to make them findable."
-    } else {
+    } else if (n_columns > 0 || !length(found$outlined_files)) {
       "We found no columns in the shared data that could be the items of a scale."
     }
   } else if (could_be == 0) {
@@ -107,6 +109,9 @@
               if (n_task_problems > 0) ", and the names of some of their files do not say which task they hold or keep the files of one task apart" else ""))
     if (n_task_problems > 0) tl <- "yellow" else if (tl %in% c("na", "info")) tl <- "green"
   } else if (length(task_lines) && tl == "na") tl <- "info"
+  if (length(found$outlined_files)) summary_text <- paste(c(summary_text, sprintf(
+    "Not searched for scales or experimental tasks, because of the very many columns: %s.",
+    paste(found$outlined_files, collapse = ", "))), collapse = " ")
 
   ids <- unique(table$paper_id)
   if (!length(ids)) ids <- .first_paper_id(paper, groups)

@@ -1184,6 +1184,31 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
   labels_df
 }
 
+# How many columns no codebook describes among those that data_check left out of
+# its table, in the tables it described only in outline (#908). The rules are
+# those for the other columns, match_column_labels() and
+# .codebook_label_machinery(). A column that a codebook labels under its own
+# name is set apart first: those rules go through the columns one by one, which
+# takes minutes for tens of thousands of them.
+.codebook_other_unmatched <- function(outlined_tables, columns_df, codebook_vars_df) {
+  labelled <- codebook_vars_df[!is.na(codebook_vars_df$label) & nzchar(trimws(codebook_vars_df$label)), , drop = FALSE]
+  n <- vapply(seq_len(NROW(outlined_tables)), function(i) {
+    all_names <- outlined_tables$column_names[[i]]
+    described <- columns_df[columns_df$source_file %in% outlined_tables$source_file[i], , drop = FALSE]
+    known <- labelled$codebook_variable[labelled$paper_id %in% outlined_tables$paper_id[i]]
+    left <- setdiff(all_names, described$column_name)
+    left <- left[!normalize_varname(left) %in% normalize_varname(known)]
+    if (!length(left)) return(0L)
+    left <- match_column_labels(data.frame(
+      paper_id = outlined_tables$paper_id[i], source_file = outlined_tables$source_file[i],
+      column_name = left, group = described$group[1]), labelled)
+    header <- stats::setNames(as.data.frame(matrix(NA, 0, length(all_names))), all_names)
+    left <- .codebook_label_machinery(left, stats::setNames(list(header), outlined_tables$source_file[i]))
+    sum(left$label_status == "unlabelled")
+  }, integer(1))
+  sum(n)
+}
+
 # Per-file warning for DUPLICATED column names. A survey export whose loop/merge
 # iterations are not encoded into the column name repeats the same header many
 # times (e.g. POWER.PP1_1 appearing 171×, once per stimulus). The reader keeps
@@ -1192,14 +1217,15 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
 # data-quality signal for the authors, not a metacheck error — so it is surfaced
 # as a warning naming the worst-repeated columns, never a hard failure. Returns a
 # character vector of warning lines (one per affected file), empty when none.
-# `min_repeat` is the count at which a repeated name is worth flagging.
+# `min_repeat` is the count at which a repeated name is worth flagging. In place
+# of a data frame, `previews` can hold the names of its columns.
 .codebook_duplicate_name_warnings <- function(previews, min_repeat = 2L) {
   if (is.null(previews) || length(previews) == 0) return(character(0))
   out <- character(0)
   for (f in names(previews)) {
-    df <- previews[[f]]
-    if (is.null(df) || ncol(df) == 0) next
-    tab <- table(names(df))
+    nm <- if (is.data.frame(previews[[f]])) names(previews[[f]]) else previews[[f]]
+    if (length(nm) == 0) next
+    tab <- table(nm)
     dup <- tab[tab >= min_repeat]
     if (!length(dup)) next
     dup <- sort(dup, decreasing = TRUE)
@@ -1208,7 +1234,7 @@ codebook_parse_llm <- function(lines, src, model, params, max_chunks = 10L) {
       "**Duplicated column names in `%s`.** %d column name%s appear%s more than once (worst: %s), so %d of the file's %d columns share a name with another. This usually means a survey loop/merge exported repeated blocks without numbering each iteration; the repeats cannot be told apart and can only be documented once. Consider re-exporting with per-iteration column names.",
       f, length(dup), plural(length(dup)), if (length(dup) == 1) "s" else "",
       paste(sprintf("`%s`\u00d7%d", ex, as.integer(dup[ex])), collapse = ", "),
-      sum(as.integer(dup)), ncol(df)))
+      sum(as.integer(dup)), length(nm)))
   }
   out
 }

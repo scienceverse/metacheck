@@ -399,8 +399,11 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
     # did not read (a sheet of notes it left out): Psych-DS requires it
     csvs <- all_written[startsWith(all_written, paste0(prefix, "data/")) &
                           grepl("\\.csv$", all_written)]
+    # (nor most columns of a table with a great many, which data_check described
+    # only in outline, #908: these keep the codebook's labels)
     variables <- c(variables, .FAIR_repo_missing_columns(
-      file.path(output_dir, csvs), csvs, vapply(variables, `[[`, "", "name")))
+      file.path(output_dir, csvs), csvs, vapply(variables, `[[`, "", "name"),
+      if (NROW(ops[["data_check"]]$outlined_tables)) ops[["codebook_check"]]$codebook_vars))
     desc <- .FAIR_repo_dataset_description(
       paper, info$title, .FAIR_repo_label(root$grp), variables,
       if (is.null(root$grp)) character(0) else reused[[root$grp]] %||% character(0))
@@ -446,15 +449,26 @@ FAIR_repo <- function(path, output_dir, paper = NULL,
 }
 
 # A PropertyValue for each column of the CSV files (`paths`, written as
-# `rel` in the copy) whose name is not in `known`, taken from the header row.
-.FAIR_repo_missing_columns <- function(paths, rel, known) {
+# `rel` in the copy) whose name is not in `known`, taken from the header row,
+# with its label when `codebook` (codebook_check's codebook_vars) has one label
+# for that name.
+.FAIR_repo_missing_columns <- function(paths, rel, known, codebook = NULL) {
   out <- list()
+  # (a header can be in another encoding, on which normalize_varname() stops)
+  key_of <- function(x) normalize_varname(iconv(x, "UTF-8", "UTF-8", sub = "byte"))
+  labels <- unique(data.frame(key = key_of(as.character(codebook$codebook_variable)),
+                              label = as.character(codebook$label)))
+  labels <- labels[!is.na(labels$label) & nzchar(labels$label), , drop = FALSE]
+  labels <- labels[!labels$key %in% labels$key[duplicated(labels$key)], , drop = FALSE]
   for (k in seq_along(paths)) {
     cols <- tryCatch(names(utils::read.csv(paths[k], nrows = 1, check.names = FALSE)),
                      error = function(e) character(0))
-    for (cl in setdiff(cols, c(known, vapply(out, `[[`, "", "name")))) {
-      out[[length(out) + 1]] <- list(`@type` = "PropertyValue", name = cl,
-                                     `metacheck:sourceFile` = rel[k])
+    cols <- setdiff(cols, c(known, vapply(out, `[[`, "", "name")))
+    label <- labels$label[match(key_of(cols), labels$key)]
+    for (i in seq_along(cols)) {
+      out[[length(out) + 1]] <- c(list(`@type` = "PropertyValue", name = cols[i]),
+                                  if (!is.na(label[i])) list(description = label[i]),
+                                  list(`metacheck:sourceFile` = rel[k]))
     }
   }
   out

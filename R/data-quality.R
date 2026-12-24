@@ -631,25 +631,30 @@ data_check_colname <- function(col_name, max_chars = 64L) {
 data_check_colname_collisions <- function(col_names) {
   nms <- as.character(col_names)
   key <- gsub("[^\\p{L}\\p{N}]", "_", nms, perl = TRUE)
-  out <- list()
-  for (k in unique(key[duplicated(key)])) {
-    members <- nms[key == k]
-    for (i in which(key == k)) {
-      others <- unique(members[members != nms[i]])
-      # setNames(), not out[[name]]: a blank name "" could be stored that way
-      # but never read back, so a blank column's collision was lost (U56)
-      out <- c(out, stats::setNames(list(sprintf(
+  keys <- unique(key[duplicated(key)])
+  # one text per name, not per column: a survey's loop can give the same 30
+  # names to 49,000 columns (#908)
+  groups <- split(nms, factor(key, keys))
+  out <- lapply(seq_along(groups), function(g) {
+    members <- groups[[g]]
+    u <- unique(members)
+    text <- lapply(u, function(nm) {
+      others <- u[u != nm]
+      sprintf(
         "Column name becomes \"%s\" when special characters are replaced, the same as %s: tools that sanitize names (R's make.names(), SPSS/SAS/Stata import, codebook section links) cannot tell these columns apart.",
-        k,
+        keys[g],
         if (length(others) == 0)
           sprintf("%d other identically named column%s",
-                  sum(members == nms[i]) - 1L,
-                  plural(sum(members == nms[i]) - 1L))
+                  length(members) - 1L,
+                  plural(length(members) - 1L))
         else
-          paste(sprintf('"%s"', utils::head(others, 5)), collapse = ", "))), nms[i]))
-    }
-  }
-  out
+          paste(sprintf('"%s"', utils::head(others, 5)), collapse = ", "))
+    })
+    # setNames(), not out[[name]]: a blank name "" could be stored that way
+    # but never read back, so a blank column's collision was lost (U56)
+    stats::setNames(text[match(members, u)], members)
+  })
+  as.list(unlist(out, recursive = FALSE))
 }
 
 # -- Personal / disclosure information -----------------------------------------
@@ -1109,7 +1114,8 @@ data_check_pii_name <- function(col_name, x = NULL) {
 #' partner.
 #'
 #' @param col_name the column name
-#' @param x the column's values
+#' @param x optional: the column's values; when `NULL`, checks only the column
+#'   name and partner column
 #' @param sibling_names the other column names in the same file, used to find
 #'   the partner column. When `NULL` (a caller checking one column with no file
 #'   context) the partner requirement is skipped, so the check behaves as it did
@@ -1120,10 +1126,14 @@ data_check_pii_name <- function(col_name, x = NULL) {
 #' @examples
 #' data_check_pii_geo("latitude", c(51.44, 52.37, 50.85),
 #'                    sibling_names = c("latitude", "longitude"))$problem
-data_check_pii_geo <- function(col_name, x, sibling_names = NULL) {
+data_check_pii_geo <- function(col_name, x = NULL, sibling_names = NULL) {
   none <- list(problem = FALSE, message = "", values = NULL)
+  if (length(col_name) != 1 || is.na(col_name)) return(none)
+  # Guard against a non-UTF-8 name reaching the perl regexes below.
+  if (is.na(iconv(col_name, "UTF-8", "UTF-8")))
+    col_name <- iconv(col_name, "latin1", "UTF-8", sub = "")
 
-  words <- .pii_split_name(col_name %||% "")
+  words <- .pii_split_name(col_name)
   if (!length(words)) return(none)
 
   lat_words <- c("lat", "latitude", "breitengrad")
@@ -1356,7 +1366,8 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
 #' the LLM classifier's job.
 #'
 #' @param col_name the column's name
-#' @param x the column's values
+#' @param x optional: the column's values; when `NULL`, checks only the column
+#'   name
 #'
 #' @returns `"age"`, `"gender"`, or `"race"` when the column matches one of
 #'   them, else `NA_character_`.
@@ -1367,7 +1378,7 @@ data_check_pii_freetext <- function(x, min_median_chars = 40,
 #' data_check_demographic("age", c(23, 45, 31, 29))
 #' data_check_demographic("gender", c("Male", "Female", "Female", "Male"))
 #' data_check_demographic("condition", c(1, 2, 1, 2))   # NA (name does not match)
-data_check_demographic <- function(col_name, x) {
+data_check_demographic <- function(col_name, x = NULL) {
   if (is.null(col_name) || length(col_name) != 1 || is.na(col_name) ||
       !nzchar(col_name)) return(NA_character_)
   # Guard against a non-UTF-8 name reaching the perl regexes below.
@@ -1376,7 +1387,7 @@ data_check_demographic <- function(col_name, x) {
 
   for (kind in names(.demographic_name_regex)) {
     if (grepl(.demographic_name_regex[[kind]], col_name, perl = TRUE) &&
-        .demographic_values_ok(kind, x))
+        (is.null(x) || .demographic_values_ok(kind, x)))
       return(kind)
   }
   NA_character_

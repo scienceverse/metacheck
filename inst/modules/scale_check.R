@@ -81,6 +81,7 @@ scale_check <- function(paper, local_path = NULL, local_only = FALSE,
     found <- list(
       scale_groups = get_prev_outputs("codebook_check", "scale_groups"),
       scale_report = get_prev_outputs("codebook_check", "scale_report"),
+      outlined_files = get_prev_outputs("codebook_check", "outlined_files"),
       scales_osd = get_prev_outputs("codebook_check", "scales_osd"),
       scale_unassigned = get_prev_outputs("codebook_check", "scale_unassigned"),
       table = get_prev_outputs("codebook_check", "table"),

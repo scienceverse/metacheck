@@ -4,12 +4,13 @@
 \alias{data_check_demographic}
 \title{Detect whether a column holds participant age, gender/sex, or race/ethnicity}
 \usage{
-data_check_demographic(col_name, x)
+data_check_demographic(col_name, x = NULL)
 }
 \arguments{
 \item{col_name}{the column's name}
 
-\item{x}{the column's values}
+\item{x}{optional: the column's values; when \code{NULL}, checks only the column
+name}
 }
 \value{
 \code{"age"}, \code{"gender"}, or \code{"race"} when the column matches one of

@@ -125,6 +125,7 @@
     download_for_run = getOption("metacheck.download_for_run"),
     metadata_cache = getOption("metacheck.metadata_cache"),
     skip_on_api_limit = getOption("metacheck.skip_on_api_limit"),
+    data_max_cols = getOption("metacheck.data_max_cols"),
     wd = getwd()
   )
 }

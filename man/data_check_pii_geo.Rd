@@ -4,12 +4,13 @@
 \alias{data_check_pii_geo}
 \title{Flag a column that holds geographic coordinates}
 \usage{
-data_check_pii_geo(col_name, x, sibling_names = NULL)
+data_check_pii_geo(col_name, x = NULL, sibling_names = NULL)
 }
 \arguments{
 \item{col_name}{the column name}
 
-\item{x}{the column's values}
+\item{x}{optional: the column's values; when \code{NULL}, checks only the column
+name and partner column}
 
 \item{sibling_names}{the other column names in the same file, used to find
 the partner column. When \code{NULL} (a caller checking one column with no file

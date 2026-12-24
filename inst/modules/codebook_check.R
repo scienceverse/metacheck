@@ -179,6 +179,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   structure_df <- get_prev_outputs("data_check", "structure")
   previews   <- get_prev_outputs("data_check", "previews")
   doc_sheets <- get_prev_outputs("data_check", "doc_sheets")
+  outlined_tables <- get_prev_outputs("data_check", "outlined_tables")
   if (is.null(columns_df) || is.null(structure_df)) {
     mo <- if (!is.null(local_path)) {
       module_run(paper, "data_check", local_path = local_path,
@@ -190,6 +191,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     structure_df <- mo$structure
     previews     <- mo$previews
     doc_sheets   <- mo$doc_sheets
+    outlined_tables <- mo$outlined_tables
   }
 
   # What the scale steps know of the deposit's files besides the data: where
@@ -428,8 +430,16 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # as in scale detection.
   labels_df <- .codebook_label_machinery(labels_df, previews)
 
+  # Of a table described only in outline (#908), data_check's table has some of
+  # the columns: a codebook variable with the name of any other is matched too.
+  names_outlined <- rep(FALSE, nrow(codebook_vars_df))
+  for (i in seq_len(NROW(outlined_tables))) names_outlined <- names_outlined |
+    (codebook_vars_df$paper_id %in% outlined_tables$paper_id[i] &
+       normalize_varname(codebook_vars_df$codebook_variable) %in%
+         normalize_varname(outlined_tables$column_names[[i]]))
+
   if (llm_use() && nrow(codebook_vars_df) > 0) {
-    merged <- codebook_match_llm(labels_df, columns_df, codebook_vars_df,
+    merged <- codebook_match_llm(labels_df, columns_df, codebook_vars_df[!names_outlined, , drop = FALSE],
                                  model, params, max_calls = codebook_max_calls)
     for (g in merged$gates) .cap_report(g)
     gate_msgs      <- c(gate_msgs, merged$gates)
@@ -504,6 +514,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # participants the same questions many times (experience sampling) has a
   # row per occasion with a response time, and held 86 scales in the files
   # of PsyArXiv preprint svx6u_v1.
+  # Nor is a table that data_check described only in outline (#908): the
+  # columns it has are a sample.
+  outlined_files <- unique(outlined_tables$source_file)
   if (isTRUE(extract_tasks))
     trial_tasks <- tryCatch(.task_check_find(structure_df, paper), error = function(e) list())
   trial_keys <- .task_check_tables(trial_tasks, structure_df, names(previews))
@@ -511,10 +524,11 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     n_rating <- table(columns_df$source_file[columns_df$concept %in% "likert"])
     trial_keys <- setdiff(trial_keys, names(n_rating)[n_rating >= 3])
   }
-  not_trials <- function(d) d[!d$source_file %in% trial_keys, , drop = FALSE]
+  not_scales <- c(trial_keys, outlined_files)
+  others <- function(d) d[!d$source_file %in% not_scales, , drop = FALSE]
   scale_input <- if (have_previews)
-    .scale_numbers_from_answers(previews[!names(previews) %in% trial_keys],
-                                if (is.data.frame(columns_df)) not_trials(columns_df) else columns_df) else
+    .scale_numbers_from_answers(previews[!names(previews) %in% not_scales],
+                                if (is.data.frame(columns_df)) others(columns_df) else columns_df) else
     list(previews = previews, columns = columns_df)
   scale_columns_df <- scale_input$columns
   scale_previews <- if (have_previews) .drop_derived_columns(scale_input$previews, columns_df) else previews
@@ -896,7 +910,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # USE.NAMES = FALSE: the names would become the row names of the
     # data.frame() below, which stops on a variable whose normalised name is
     # NA ("row names contain missing values", #523, item 1)
-    mapply(function(varname, mn_set) varname %in% (mn_set %||% character(0)),
+    names_outlined | mapply(function(varname, mn_set) varname %in% (mn_set %||% character(0)),
            normalize_varname(codebook_vars_df$codebook_variable), mn,
            USE.NAMES = FALSE)
   } else {
@@ -956,6 +970,19 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # discrepancy, so a repository with a complete, cleanly-matched codebook is
   # not "green" while its data contradicts that codebook.
   if (nrow(scale_violation_df) > 0 && tl == "green") tl <- "yellow"
+  # Nor is one with columns that no codebook describes in a table that
+  # data_check described only in outline (#908).
+  n_other_unmatched <- if (n_codebook_vars > 0)
+    .codebook_other_unmatched(outlined_tables, columns_df, codebook_vars_df) else 0L
+  if (n_other_unmatched > 0 && tl == "green") tl <- "yellow"
+
+  n_outlined <- length(outlined_files)
+  outlined_note <- if (n_outlined > 0) paste0(sprintf(
+    "%s %s very many columns, of which `data_check` described only some (`options(metacheck.data_max_cols = )`): only these are counted here as data columns, and %s not searched for scales or experimental tasks.",
+    paste(outlined_files, collapse = ", "), plural(n_outlined, "has", "have"),
+    plural(n_outlined, "it was", "they were")),
+    if (n_other_unmatched > 0) sprintf(" No codebook describes %s of the other columns.", .cap_num(n_other_unmatched))
+    else if (n_codebook_vars > 0) " A codebook describes the other columns as well.")
 
   # ── 7. Report ────────────────────────────────────────────────────────────────
   if (n_codebook_vars == 0) {
@@ -963,6 +990,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       "We found no codebook or README documentation for the %d extracted data column%s.",
       n_columns, plural(n_columns)
     )
+    if (!is.null(outlined_note)) summary_text <- paste(summary_text, outlined_note)
   } else {
     summary_text <- c(
       sprintf("We parsed %d variable definition%s from codebook/README files.",
@@ -980,7 +1008,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       # (.report_module_bullets$codebook_check, report-helpers.R), which
       # already names every one of those variables individually right below
       # this summary.
-      misalign_msg
+      misalign_msg,
+      outlined_note
     ) |> paste("\n- ", x = _, collapse = "")
   }
 
@@ -994,7 +1023,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     n_cb_files, plural(n_cb_files),
     n_columns, plural(n_columns),
     length(unique(labels_df$source_file)), plural(length(unique(labels_df$source_file)))
-  ))
+  ), outlined_note)
 
   if (n_codebook_vars == 0) {
     report <- c(report,
@@ -1200,6 +1229,9 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # abbreviation, so scales whose columns are item-content words are invisible to
     # every stage above no matter how well the data is documented.
     report <- c(report,
+                if (n_outlined > 0) sprintf(
+                  "Not searched for scales or experimental tasks, because `data_check` described only some of the columns: %s.",
+                  paste(outlined_files, collapse = ", ")),
                 .scale_text_report(text_scales,
                                    matched = unique(labels_df$scale[named])))
     scale_lines <- report
@@ -1267,8 +1299,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
 
   # Data-quality warning: files whose column names are duplicated (a survey
   # loop/merge export that did not number its repeated blocks). Surfaced per file
-  # so authors can re-export; never a hard failure.
-  dup_warnings <- .codebook_duplicate_name_warnings(previews)
+  # so authors can re-export; never a hard failure. (The preview of a table that
+  # data_check described only in outline has some of its columns: all names.)
+  dup_warnings <- .codebook_duplicate_name_warnings(
+    replace(previews, outlined_tables$source_file, outlined_tables$column_names))
   if (length(dup_warnings) > 0)
     report <- c(report, "#### Duplicated Column Names",
                 paste0("- ", dup_warnings))
@@ -1329,6 +1363,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     scales_extracted = isTRUE(extract_scales),
     scale_groups = if (exists("scale_groups", inherits = FALSE)) scale_groups,
     scale_report = scale_lines,
+    # the tables not searched for scales or tasks (outlined by data_check, #908)
+    outlined_files = outlined_files,
     # groups of columns removed because their answers show they are not scales
     scale_groups_dropped = scale_groups_dropped,
     # per data file, the rating columns that are in no scale (5 or more)

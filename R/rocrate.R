@@ -68,7 +68,12 @@
   }
   no_names <- vapply(variables, function(v)
     identical(v[["metacheck:table"]][["metacheck:tableKind"]], "no column names"), logical(1))
-  unnamed <- table(file[no_names & !is.na(file)])
+  sheet <- vapply(variables, function(v) v[["metacheck:sheet"]] %||% "", character(1))
+  tables <- split(which(no_names & !is.na(file)), paste(file, sheet, sep = "\r")[no_names & !is.na(file)])
+  # (of a table described only in outline, the number of all its columns)
+  n_cols <- vapply(tables, function(i)
+    as.integer(variables[[i[1]]][["metacheck:table"]][["metacheck:columnCount"]] %||% length(i)), integer(1))
+  unnamed <- tapply(n_cols, sub("\r.*$", "", names(tables)), sum)
   variables <- variables[!no_names]
   file <- file[!no_names]
   # Empty variables: paste0("#variable-", integer(0)) would recycle to "#variable-" (U271)
@@ -79,7 +84,7 @@
     v[["metacheck:sourceFile"]] <- if (!is.na(file[i])) list(`@id` = file[i])
     c(list(`@id` = ids[i]), v)
   })
-  list(entities = entities, ids = ids, file = file,
+  list(entities = entities, ids = ids, file = file, sheet = sheet[!no_names],
        table = lapply(variables, function(v) v[["metacheck:table"]]),
        unnamed = unnamed)
 }
@@ -332,6 +337,9 @@
   # the file is one table: the sheets of a spreadsheet each have their own
   table <- unique(vars$table[vars$file %in% id])
   table <- if (length(table) == 1) table[[1]]
+  # (a number of columns is that of one table, not of a file with several)
+  if (length(unique(vars$sheet[vars$file %in% id])) > 1 || id %in% names(vars$unnamed))
+    table[["metacheck:columnCount"]] <- NULL
   # a file whose columns have no names: said of the file, with their number
   if (!length(mine) && id %in% names(vars$unnamed))
     table <- list(`metacheck:tableKind` = "no column names",

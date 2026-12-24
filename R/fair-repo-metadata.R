@@ -1391,9 +1391,11 @@
              "| Variable | Label | Missing-value codes |", "|---|---|---|",
              sprintf("| %s | %s | %s |", esc(cols$column_name[show]),
                      esc(label[show]), esc(mv[show])))
-    if (n > max)
+    # (of a table that data_check described only in outline, all its columns)
+    if (!is.na(cols$table_columns[1] %||% NA)) n <- cols$table_columns[1]
+    if (n > length(show))
       out <- c(out, "", sprintf("... and %d more variables; see `dataset_description.json`.",
-                                n - max))
+                                n - length(show)))
   }
   out
 }

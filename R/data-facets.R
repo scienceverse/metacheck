@@ -534,7 +534,7 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   # "predictable"). On 100 studies not used to write the rule it found 1,777
   # such columns in 23 studies, and 32 of 34 runs read were rating items.
   item <- shape == "few whole numbers" & lo %in% c(0, 1) & hi - lo <= 10 &
-    k >= 3 & !design
+    k >= 3 & !design & is.na(col("table_columns", NA_integer_))
   # (the same walk along neighbouring columns as .detect_scale_blocks(), with
   # the table and the range as what neighbours must share instead of the name)
   key <- ifelse(item %in% TRUE, paste(col("source_file", ""), col("sheet", ""),
@@ -704,8 +704,10 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   }
 
   # 3. batteries: columns of one table with the same set of answers
+  # (not in a table described only in outline: these are a sample of its columns)
+  outlined <- !is.na(col("table_columns", NA_integer_))
   set_key <- vapply(seq_len(nrow(cols)), function(i) {
-    if (k[i] < 3 || k[i] > .answer_set_max_values) return(NA_character_)
+    if (outlined[i] || k[i] < 3 || k[i] > .answer_set_max_values) return(NA_character_)
     v <- tolower(trimws(keys[[i]]))
     v <- v[!.answer_neutral(v)]
     paste(c(table[i], sort(v)), collapse = "\r")
@@ -795,31 +797,42 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
 #'   nothing (a row number, or a measure). A table of fewer than 30 rows is
 #'   "few rows", and one of which half or more of the columns have no name
 #'   ("...4", "col_4", "V4") has "no column names": it has no relations.
+#' * a table of which data_check describes only some columns, as it has more
+#'   than `metacheck.data_max_cols` (`all_names`), is "outline only", unless it
+#'   has "no column names", and has no relations either; `table_columns` gives
+#'   the number of its columns in both cases.
 #'
 #' @param df the table
 #' @param cls the list of data_col_facets() results, one per column
 #' @param stats data_col_stats() of the columns, one row per column
 #' @param blocks the item blocks of the table, as .detect_scale_blocks() gives them
+#' @param all_names the names of all columns of the table, when `df` holds only some
 #' @returns a data frame with one row per column: `labels_from`,
 #'   `paired_labels`, `score_of`, `copy_of`, `copy_how`, and, the same in
 #'   every row, `table_kind`,
-#'   `unit_column`, `rows_per_unit` and `unit_evidence`
+#'   `unit_column`, `rows_per_unit`, `unit_evidence` and `table_columns` (NA
+#'   for a table described in full)
 #' @noRd
-.table_relations <- function(df, cls, stats, blocks = list()) {
+.table_relations <- function(df, cls, stats, blocks = list(), all_names = NULL) {
   p <- ncol(df)
   na <- rep(NA_character_, p)
   out <- data.frame(labels_from = na, paired_labels = na, score_of = na,
                     copy_of = na, copy_how = na,
                     table_kind = rep("unknown", p), unit_column = na,
                     rows_per_unit = rep(NA_real_, p), unit_evidence = na,
+                    table_columns = rep(if (is.null(all_names)) NA_integer_ else length(all_names), p),
                     stringsAsFactors = FALSE)
   if (!p) return(out)
   # A table of which half or more of the columns have no name of their own
   # (a file without a header row, a formatted table of results with a title
   # in its first cell, a header of two rows): nothing is said of its columns,
   # as "col_3" names no variable. Such tables were found in 13 of 109 studies.
-  if (mean(grepl(.unnamed_col_re, trimws(names(df)), perl = TRUE)) >= .unnamed_table_share) {
+  if (mean(grepl(.unnamed_col_re, trimws(all_names %||% names(df)), perl = TRUE)) >= .unnamed_table_share) {
     out$table_kind <- "no column names"
+    return(out)
+  }
+  if (!is.null(all_names)) {
+    out$table_kind <- "outline only"
     return(out)
   }
   n_row <- nrow(df)
@@ -1123,11 +1136,114 @@ data_col_facets <- function(col_name, values, in_scale_block = NA) {
   none <- rep(FALSE, ncol(items))
   sds <- apply(items, 2, stats::sd)
   if (ncol(items) < 3 || any(!is.finite(sds)) || any(sds == 0)) return(none)
-  r <- suppressWarnings(stats::cor(items))
-  if (anyNA(r)) return(none)
-  v <- eigen(r, symmetric = TRUE)$vectors[, 1]
+  if (ncol(items) > max(nrow(items), 500L)) {
+    # The same vector without all the eigenvectors, whose time grows with the
+    # cube of the number of columns (#908). Its sign can differ from eigen()'s,
+    # which decides when half of the items are reversed: here the first item
+    # then counts as not reversed, and shorter blocks keep eigen()'s result.
+    z <- scale(items)
+    if (any(!is.finite(z))) return(none)
+    v <- svd(z, nu = 0L, nv = 1L)$v[, 1]
+    if (v[1] < 0) v <- -v
+  } else {
+    r <- suppressWarnings(stats::cor(items))
+    if (anyNA(r)) return(none)
+    v <- eigen(r, symmetric = TRUE)$vectors[, 1]
+  }
   if (sum(v > 0) < sum(v < 0)) v <- -v
   v < 0
+}
+
+# data_check describes a table with more columns than this only in outline
+# (#908: two tables of 49,000 columns each took more than two hours).
+# options(metacheck.data_max_cols = ) changes the number; Inf means no limit.
+.data_max_cols <- function() {
+  n <- getOption("metacheck.data_max_cols", 5000)
+  if (!is.numeric(n) || length(n) != 1 || is.na(n) || n < 1) return(5000)
+  floor(n)
+}
+
+# At most n elements of x, always the same ones: the first, the last, and one
+# from each of n equal parts of x, at irregular distances. Evenly spaced columns
+# can all be the same column of a block that the table repeats (one block of 6
+# columns per trial).
+.spread_over <- function(x, n) {
+  if (length(x) <= n) return(x)
+  if (n < 1) return(x[0])
+  part <- floor(0:n * length(x) / n)
+  at <- part[-(n + 1)] + 1 + floor((seq_len(n)^2 * 0.6180339887) %% 1 * diff(part))
+  at[n] <- length(x)
+  at[1] <- 1
+  x[at]
+}
+
+# The columns of a wide table that are described: those found by their name
+# (coordinates, Qualtrics, personal information, demographics) or by their
+# values (personal information), and up to 100 others, spread over the table.
+# Returns their places (`keep`), which of them are others (`other`), and the
+# number of columns found (`found_n`), which can be more than are described.
+.wide_table_keep_cols <- function(df, max_cols, sample_n = 100) {
+  all_names <- names(df)
+  u <- unique(all_names)
+  named <- function(f) vapply(u, f, logical(1))
+  at <- function(kind) which(all_names %in% u[kind])
+
+  personal <- named(function(nm) {
+    found <- data_check_pii_name(nm)
+    found$problem && !all(.pii_token_shape(found$values) %in% "geo")
+  })
+  demographic <- named(function(nm) !is.na(data_check_demographic(nm)))
+  qualtrics <- data_check_is_qualtrics(df) & !is.na(.qualtrics_tag_cols(u))
+
+  # a latitude counts only next to a longitude: "lat_001" can be a latency
+  geo <- named(function(nm) data_check_pii_geo(nm)$problem)
+  siblings <- intersect(unlist(lapply(u[geo], .pii_split_name)), .pii_name_tokens)
+  geo[geo] <- vapply(u[geo], function(nm) data_check_pii_geo(nm, sibling_names = siblings)$problem, logical(1))
+
+  # a name can say nothing of what the values are ("contact", "Q77_TEXT")
+  by_value <- mapply(function(nm, x) {
+    xt <- .text_precount(x)
+    data_check_pii_values(xt)$problem || data_check_pii_freetext(xt)$problem ||
+      data_check_spss_filter(nm, x)$problem
+  }, all_names, df, USE.NAMES = FALSE)
+
+  # When more columns are found than max_cols: Qualtrics' own columns come
+  # first, as they are recognised only together. The others share the places by
+  # their names without the numbers, the rarest first (and first those found by
+  # their values), so that thousands of "phone_1", "phone_2" leave room for one
+  # "lastname", and of the coordinates the rarer kind is kept: a latitude counts
+  # only with a longitude.
+  found <- at(qualtrics)
+  keep <- .spread_over(found, max_cols)
+  rest <- setdiff(which(by_value | all_names %in% u[geo | personal | demographic]), found)
+  sets <- split(rest, paste(!by_value, gsub("[0-9]+", "", all_names))[rest])
+  sets <- sets[order(lengths(sets))]
+  for (i in seq_along(sets))
+    keep <- c(keep, .spread_over(sets[[i]], ceiling((max_cols - length(keep)) / (length(sets) - i + 1))))
+
+  other <- .spread_over(setdiff(seq_along(all_names), c(found, rest)), min(sample_n, max_cols - length(keep)))
+  keep <- sort(c(keep, other))
+  list(keep = keep, other = keep %in% other, found_n = length(found) + length(rest))
+}
+
+# Some columns of a table, with their names as they are (also when two columns
+# have the same name) and with the number of values whose encoding was repaired
+.wide_table_slice <- function(df, idx) {
+  out <- df[, idx, drop = FALSE]
+  names(out) <- names(df)[idx]
+  repaired <- attr(df, "utf8_repaired", exact = TRUE)
+  if (any(names(repaired) %in% names(out)))
+    attr(out, "utf8_repaired") <- repaired[names(repaired) %in% names(out)]
+  out
+}
+
+# "80% numeric, 20% text"
+.wide_table_types <- function(representation, is_numeric) {
+  type <- ifelse(is.na(representation), ifelse(is_numeric, "numeric", "text"),
+                 as.character(representation))
+  n <- sort(table(type), decreasing = TRUE)
+  share <- as.integer(round(100 * n / sum(n)))
+  paste(sprintf("%d%% %s", share, names(n)), collapse = ", ")
 }
 
 # Thresholds for the "is this a usable rectangular dataset?" test below. Named

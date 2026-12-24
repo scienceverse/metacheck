@@ -702,7 +702,9 @@
   } else if (min_tables <= 1 && (ext %in% .task_json_exts || isTRUE(.text_holds_json(path)))) {
     frames <- list(json = .task_json_table(path))
   } else return(NULL)
-  frames <- Filter(function(d) is.data.frame(d) && nrow(d) > 0 && ncol(d) > 0, frames)
+  # (a table with a great many columns is not read as one of trials, #908)
+  frames <- Filter(function(d) is.data.frame(d) && nrow(d) > 0 && ncol(d) > 0 &&
+                     ncol(d) <= .data_max_cols(), frames)
   if (!length(frames)) return(NULL)
   lapply(frames, function(d) tryCatch(.plain_table(d), error = function(e) d))
 }
@@ -1650,7 +1652,8 @@
         # (an R workspace without columns holds no data frame)
         if (length(columns) || tolower(tools::file_ext(at[i])) %in% c("rdata", "rda"))
           seen[i] <<- paste(columns, collapse = "\t")
-        if (!.task_columns_screen(columns)) return(list())
+        # (a table with a great many columns is not read as one of trials, #908)
+        if (length(columns) > .data_max_cols() || !.task_columns_screen(columns)) return(list())
       }
       res <- tryCatch(.task_file_tables(at[i], if (is.data.frame(whole)) whole), error = function(e) NULL)
       if (!is.null(res)) results <- list(res)
