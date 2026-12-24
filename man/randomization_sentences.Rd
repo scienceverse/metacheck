@@ -15,7 +15,8 @@ a data frame of sentences, with the columns of \code{\link[=text_search]{text_se
 \description{
 Finds the sentences of a paper that describe random assignment to
 conditions, with regular expressions. Sentences about random effects,
-random sampling or a randomized order of trials are left out, as are
+random sampling, a randomized order of trials or randomized trials in
+general ("randomized controlled trials are needed") are left out, as are
 negated statements ("not randomized"). The regular expressions can miss
 statements about randomization, or take a sentence for one that is not.
 }

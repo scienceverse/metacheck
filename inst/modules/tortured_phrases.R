@@ -48,8 +48,9 @@ tortured_phrases <- function(paper, llm = llm_use()) {
   table <- dplyr::relocate(table, tortured_phrase, expected, fingerprint, .after = text)
 
   # summary_table ----
-  # the number of different fingerprints, as the PPS counts them
-  summary_table <- dplyr::distinct(table, paper_id, fingerprint) |>
+  # the number of different phrases: one phrase can be in several fingerprints
+  # ("delicate information", alone and with "sensitive data")
+  summary_table <- dplyr::distinct(data.frame(paper_id = table$paper_id, term = hits$term)) |>
     dplyr::count(paper_id, name = "tortured_phrases")
 
   # traffic light ----
@@ -59,7 +60,7 @@ tortured_phrases <- function(paper, llm = llm_use()) {
 
   # summary_text ----
   # sentences, not phrases: a sentence with two phrases is counted once
-  n_fp <- nrow(dplyr::distinct(table, fingerprint))
+  n_fp <- length(unique(hits$term))
   n_sent <- length(unique(hits$row))
   found <- sprintf("We found %d sentence%s that include%s words in the 'tortured phrases' database.",
                    n_sent, ifelse(n_sent == 1, "", "s"), ifelse(n_sent == 1, "s", ""))
@@ -115,7 +116,11 @@ tortured_phrases <- function(paper, llm = llm_use()) {
     )
 
     cols <- c("tortured_phrase", "expected", "text", "header")
-    report_table <- table[, cols, drop = FALSE]
+    # a phrase in two fingerprints with the same established term is shown once
+    once <- !duplicated(data.frame(hits$row, hits$term, table$expected))
+    report_table <- table[once, cols, drop = FALSE]
+    # for some phrases the database gives no term, only "???" or "(?)"
+    report_table$expected <- sub("^[?()]+$", "not given in the database", report_table$expected)
     names(report_table) <- c("Phrase in the Database", "Established Term", "Text", "Section Header")
 
     report <- c(

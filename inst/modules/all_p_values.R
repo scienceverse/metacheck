@@ -4,13 +4,13 @@
 #' List all p-values in the text, returning the matched text (e.g., 'p = 0.04') and document location in a table.
 #'
 #' @details
-#' Note that this will not catch p-values reported like "the p-value is 0.03" because that results in a ton of false positives when papers discuss p-value thresholds. If you need to detect text like that, use the `text_search()` function with a custom pattern, like `text_search(paper, "\\bp(-| )?values?\\s+.{1,20}\\s+[0-9\\.]+")`
+#' A p-value given in words is read too ("the p-value was 0.14", "a p value of .077"), unless it can be a level: not after words such as "critical" or "corrected" ("a critical p value of .017"), not before words such as "or smaller", "considered" or "was used", and not .05, .01, .001, .10, .15, .20 or .25. Each p-value of a list is read ("p = .88, .37 and .54"). Both are returned written with their sign ("p-value = 0.14", "p = .37"). To find other forms, use the `text_search()` function with a custom pattern, like `text_search(paper, "\\bp(-| )?values?\\s+.{1,20}\\s+[0-9\\.]+")`
 #'
 #' This will catch most comparators like =<>~≈≠≤≥≪≫ and most versions of scientific notation like 5.0 x 10^-2, 5.0e-2, 5E-2 or 10^-15, and a p with a correction name such as pFWE or p adj. If you find any formats that are not correctly handled by this function, please contact the author.
 #'
 #' A p-value written with a minus (e.g., 'p = -.13'), which no p-value can be, is listed too.
 #'
-#' This module checks the p-values in the running text of the manuscript and in the cells of its tables: a p-value written out in a cell, and the values in a column whose heading names a p-value (except a bare 0 or 1). In cells, p-values written with a minus are not listed. The cells of tables for which no caption was found are skipped. P-values in captions, table notes and footnotes are listed too, and so are significance levels ("* p < .05", "p < .05 was considered significant").
+#' This module checks the p-values in the running text of the manuscript and in the cells of its tables: a p-value written out in a cell, and the values in a column or row whose name is that of a p-value (except a bare 0 or 1). A cell over several columns or rows counts once. The report shows the caption of the table with these. In cells, p-values written with a minus are not listed. The cells of tables for which no caption was found are skipped. P-values in captions, table notes and footnotes are listed too, and so are significance levels ("* p < .05", "p < .05 was considered significant").
 #'
 #' @keywords results
 #'

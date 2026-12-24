@@ -634,3 +634,45 @@ test_that("extract_tests takes the statistics of a bibr paper in the order of th
   paper$stat$start <- vapply(paste(paper$stat$lhs, "=", paper$stat$rhs), regexpr, 1L, text = s, fixed = TRUE)
   expect_equal(extract_tests(paper)$reported, c("F = 11.12, p = .001", "F = 9.04, p = .003"))
 })
+
+test_that("extract_p_values reads 'p value' with a space, in any case", {
+  found <- extract_p_values(test_paper(c(
+    "The groups differed (p value = .03).", "All p values < .05.", "It was P-Value = .04.",
+    "The p value adj = .02 was small.")))
+  expect_equal(found$p_value, c(.03, .05, .04, .02))
+  expect_equal(found$p_name, c(NA, NA, NA, "adj"))
+  expect_equal(extract_p_values(test_paper("The groups did not differ (p = NS)."))$p_value, NA_real_)
+  expect_equal(nrow(extract_p_values(test_paper("We set p = NSim."))), 0)
+})
+
+test_that("extract_p_values reads a p-value given in words, not a level", {
+  found <- extract_p_values(test_paper(c(
+    "The p-value was 0.14.", "This gave a p value of .012 for age.", "The P values were 0.003 and .021.")))
+  expect_equal(found$p_value, c(.14, .012, .003, .021))
+
+  levels <- c("A p-value of 0.05 was used.", "The p value was .001.", "We kept items with a p-value of 0.20.",
+              "A p value of .0125 or smaller counted.", "A p-value of 0.03 was considered significant.",
+              "The critical p value was .017.", "The threshold p value of .0071 was used.",
+              "The Bonferroni corrected P-value of 0.004 was used.", "A p value of .03% was found.",
+              "A p value of .008 was adopted.", "We tested this using a p value of .017.",
+              "Tests were run at a p value of .017 (.05/3).")
+  expect_equal(nrow(extract_p_values(test_paper(levels))), 0)
+})
+
+test_that("extract_p_values reads every p-value of a list", {
+  found <- extract_p_values(test_paper(c(
+    "Neither effect was significant (p = .88 and .37).",
+    "The ages did not differ, ps = .88, .37 and .54, respectively.",
+    "The three tests (p = 0.41, 0.13, 0.76) agreed.")))
+  expect_equal(found$p_value, c(.88, .37, .88, .37, .54, .41, .13, .76))
+  expect_equal(unique(found$p_comp), "=")
+
+  # another number behind the p-value
+  one <- c("The effect (p = .03 and .45 of the variance) was small.", "It fell, p = .009, and 0.1% stayed.",
+           "It rose, p = .022 and 0.52 [0.33 to 0.84].", "The effect, p = .105, .06 at most, was small.",
+           "The slope (b = .21, p = .003, .08, .34) was small.", "The slopes were .21, p = .04, and .13, SE = .05.")
+  expect_equal(extract_p_values(test_paper(one))$p_value, c(.03, .009, .022, .105, .003, .04))
+  expect_equal(extract_p_values(test_paper("Both fell (P = 0.92, and 0.39, respectively)."))$p_value, c(.92, .39))
+  # a list may be followed by its effect sizes
+  expect_equal(extract_p_values(test_paper("Both fell, ps = .04 and .03, ds = 0.30 and 0.41."))$p_value, c(.04, .03))
+})

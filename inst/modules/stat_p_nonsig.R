@@ -4,13 +4,13 @@
 #' This module checks for non-significant p values. If p > .05 is detected, it warns for misinterpretations.
 #'
 #' @details
-#' The nonsignificant p-value check uses regular expressions to find p-values written with a comparison sign ("p = .20", "p > .05"), and selects those that are not reported to be smaller than or equal to 0.05. It returns these p-values, and the sentence of each one that stands in the text. A p-value written in the text without such a sign ("the p-value was 0.20") is not found.
+#' The nonsignificant p-value check uses regular expressions to find p-values written with a comparison sign ("p = .20", "p > .05"), and selects those that are not reported to be smaller than or equal to 0.05. It returns these p-values, and the sentence of each one (for a p-value in a table, the caption). A p-value given in words is found when it can be no level ("the p-value was 0.14", not "a p-value of 0.20"; see `extract_p_values()`). A value above 1 is left out: it does not say whether a result is significant.
 #'
 #' In the future, the Metacheck team aims to incorporate a machine learning classifier to only return sentences likely to contain misinterpretations. If you want to help to improve the module, reach out to the Metacheck development team.
 #'
-#' A p-value that only explains a symbol or a mark, in a table note ("† p < .10, * p < .05") or a figure legend ("dashed lines indicate non-significant paths (p > .05)"), is left out, as in stat_p_exact, where the column `not_a_test` says why. The module tries to keep results reported in table notes and figure captions. A p-value next to words that state a threshold is kept, because such sentences often report a result against that level ("not significant at the conventional threshold (p = .054)").
+#' A p-value that only explains a symbol or a mark, in a table note ("† p < .10, * p < .05") or a figure legend ("dashed lines indicate non-significant paths (p > .05)"), is left out, as in stat_p_exact, where the column `not_a_test` says why. So is a "p value" that names a level ("variables with a p value < 0.25 were entered"). The module tries to keep results reported in table notes and figure captions. A p-value next to words that state a threshold is kept, because such sentences often report a result against that level ("not significant at the conventional threshold (p = .054)").
 #'
-#' This module checks the p-values in the running text of the manuscript and in the cells of its tables: a p-value written out in a cell, and the values in a column whose heading names a p-value. Tables for which no caption was found are skipped.
+#' This module checks the p-values in the running text of the manuscript and in the cells of its tables: a p-value written out in a cell, and the values in a column or row whose name is that of a p-value. Tables for which no caption was found are skipped.
 #'
 #' <validation>Validated on three hand-coded sets of papers (scienceverse/validation: 249 Psychological Science, 250 Economics and 250 MDPI papers). Of 1,783 non-significant p-values in the ground truth, version 0.4.4.3 found 1,719 (3.6% missed), and 94.8% of its 1,814 detections were in the ground truth. Some differences come from the ground truth: it lacks p-values with a correction name ("p Bonf = .061"), and counts partial eta squared written with its subscript after it ("η 2 p = .05"), "p = .05", and some table notes and figure legends ("† p < .10, *p < .05"), which this module leaves out, as non-significant p-values. These figures measure agreement with the hand-coding, which has known errors in both directions (scienceverse/validation#48).</validation>
 #'
@@ -41,11 +41,16 @@ stat_p_nonsig <- function(paper, llm = llm_use()) {
   cond <- !is.na(table$p_value) &
     table$p_value <= 0.05 &
     !is.na(table$p_comp) &
-    # "==" is "=" (U127); "p \u2248 0" or "p ~ .01" is significant too (#642)
-    table$p_comp %in% c("<", "=", "==", "\u2264", "<=", "=<", "\u2248", "~")
+    # "==" is "=" (U127); "p \u2248 0" or "p ~ .01" is significant too (#642),
+    # and so is "p << .001"
+    table$p_comp %in% c("<", "=", "==", "\u2264", "<=", "=<", "\u2248", "~", "\u226a", "<<")
 
   table$significance <- ifelse(cond, "significant", "nonsignificant")
-  table <- subset(table, significance == "nonsignificant")
+  # A value above 1 does not say whether a result is significant: its power of
+  # ten was lost ("p = 1.6 10 -5"), the statistic was copied into it ("Z =
+  # 3.945, P = 3.945"), or it is no p-value (a pH). stat_p_exact lists the
+  # impossible ones
+  table <- subset(table, significance == "nonsignificant" & (is.na(p_value) | p_value <= 1))
 
   # Expand the sentences so the full sentence can be seen
   table <- text_expand(
@@ -56,9 +61,10 @@ stat_p_nonsig <- function(paper, llm = llm_use()) {
 
   # A p-value in a table note or a figure legend is not a result whose
   # interpretation can be checked ("\u2020 p < .10, * p < .05", "dashed lines
-  # indicate non-significant paths (p > .05)"): left out, as stat_p_exact does
-  # (.p_not_test(), R/stat_helpers.R; #604, #642). A "threshold" is kept: in
-  # 40 that .p_not_test() took for one, 14 were results reported against the
+  # indicate non-significant paths (p > .05)"), nor is the level of a rule
+  # ("variables with a p value < 0.25 were entered"): left out, as stat_p_exact
+  # does (.p_not_test(), R/stat_helpers.R; #604, #642). A "threshold" is kept:
+  # in 40 that .p_not_test() took for one, 14 were results reported against the
   # level ("significant when the categorical measure was used (p = .003) but
   # not when the continuous measure was used (p = .08)"); markers and legends
   # were results in 3 and 2 of 40.

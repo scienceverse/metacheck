@@ -213,7 +213,12 @@ pps_update <- function() {
     return(list(df = .pps_cache$df, terms = .pps_cache$terms))
   }
 
-  df <- readRDS(path)
+  # a damaged file, such as after R was stopped while saving it, is got again
+  df <- tryCatch(readRDS(path), error = \(e) NULL)
+  if (is.null(df)) {
+    pps_update()
+    df <- readRDS(path)
+  }
   cols <- c("fingerprint", "expected", "n_papers")
   if (!all(cols %in% names(df))) {
     stop("The list of tortured phrases in ", path,
@@ -235,7 +240,10 @@ pps_update <- function() {
   # a fingerprint that cannot be read is skipped, not an error: a download
   # leaves these out already, this guards a list saved by other means
   terms_other <- lapply(which(!plain), \(i) {
-    t <- tryCatch(.pps_parse(df$fingerprint[[i]]), error = \(e) NULL)
+    q <- df$fingerprint[[i]]
+    # the one fingerprint with the ordinary word before the tortured phrase
+    if (q == '"transient" AND "enduring state"') q <- '"enduring state" AND "transient"'
+    t <- tryCatch(.pps_parse(q), error = \(e) NULL)
     if (!is.null(t) && nrow(t)) t$fp_id <- i
     t
   })
@@ -344,6 +352,8 @@ pps_update <- function() {
     }
     words <- .pps_term_words(gsub('"', "", tok, fixed = TRUE))[[1]]
     if (!any(grepl("[\\p{L}\\p{N}]", words, perl = TRUE))) stop("Empty term in ", query, call. = FALSE)
+    # "optimiz*" stands for every word that starts with "optimiz"
+    if (length(words) == 1 && grepl('\\*"?$', tok)) words <- paste0(words, "*")
 
     if (in_brackets) {
       g <- if (brackets_not) 0L else group
@@ -415,6 +425,7 @@ pps_update <- function() {
   lookup <- list(
     keys = keys,
     first = lapply(keys, \(x) unique(sub(" .*$", "", x))),
+    starts = grep("^[^ ]+\\*$", phr$term, value = TRUE),
     n_groups = tapply(terms$group[pos], terms$fp_id[pos], \(g) length(unique(g)))
   )
 
@@ -504,6 +515,14 @@ pps_update <- function() {
     if (any(hit)) {
       found[[length(found) + 1]] <- data.frame(term = grams[hit], slop = NA_integer_,
                                                row = sid[start[hit]])
+    }
+  }
+
+  # words that start with the letters before a "*" ("optimiz*")
+  for (w in lookup$starts) {
+    hit <- startsWith(tok, sub("*", "", w, fixed = TRUE))
+    if (any(hit)) {
+      found[[length(found) + 1]] <- data.frame(term = w, slop = NA_integer_, row = unique(sid[hit]))
     }
   }
 

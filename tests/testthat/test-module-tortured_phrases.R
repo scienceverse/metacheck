@@ -142,3 +142,18 @@ test_that("the report says where the list came from", {
   report <- paste(unlist(mo$report), collapse = " ")
   expect_match(report, "its former [backup on GitHub]", fixed = TRUE)
 })
+
+test_that("a phrase in two fingerprints counts once, and a missing term is named", {
+  local_pps_list(c("\"delicate information\"", "\"delicate information\" AND \"sensitive data\"", "\"raw walnut shell\"", "\"client delight\""),
+                 c("sensitive data", "sensitive data", "???", "(?)"))
+  mo <- module_run(test_paper(c("They shared delicate information.", "We kept sensitive data.")), "tortured_phrases")
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$summary_table$tortured_phrases, 1)
+  expect_match(mo$report[1], "This sentence contains 1 phrase from the database.", fixed = TRUE)
+  expect_equal(lengths(regmatches(mo$report[2], gregexpr("They shared", mo$report[2]))), 1)
+
+  mo <- module_run(test_paper(c("We report the raw walnut shell.", "It was a client delight.")), "tortured_phrases")
+  expect_false(any(grepl("(?)", mo$report, fixed = TRUE)))
+  expect_false(any(grepl("???", mo$report, fixed = TRUE)))
+  expect_true(any(grepl("not given in the database", mo$report)))
+})

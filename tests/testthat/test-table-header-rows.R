@@ -100,3 +100,63 @@ test_that("bibr's example export gives the tables and p-values bibr expects", {
   # every row of these tables has a statistic
   expect_length(.table_tests(p), sum(vapply(expected$tables, `[[`, integer(1), "data_rows")))
 })
+
+# the p-values of a table with the column names "header"
+cell_values <- function(header, ...) extract_p_values(header_paper(list(header, ...), 1L))
+
+test_that("a p-value in a cell stands in the section and paragraph of the caption", {
+  p <- header_paper(c(header_joined, header_results), 2L)
+  found <- extract_p_values(p)
+  caption <- p$text[p$text$text_id == 2, ]
+  expect_equal(unique(found$paragraph_id), caption$paragraph_id)
+  expect_equal(unique(found$section_id), caption$section_id)
+  for (module in c("all_p_values", "stat_p_nonsig"))
+    expect_true(any(grepl("Table 2. Comparisons.", module_run(p, module)$report, fixed = TRUE)))
+})
+
+test_that("a p-value in a cell is read as in the text", {
+  cells <- c("0\u00b70079", "<0\u00b70001", "0,037", "1.2 \u00d7 10\u22125", "1.2 \u00d7 10\u207b\u2075", "10\u22124", "1.2E-05")
+  found <- do.call(cell_values, c(list(c("Item", "p")), lapply(seq_along(cells), \(i) c(letters[i], cells[i]))))
+  expect_equal(found$p_value, c(.0079, .0001, .037, 1.2e-5, 1.2e-5, 1e-4, 1.2e-5))
+  expect_equal(nrow(cell_values(c("Item", "p"), c("a", "1,000"), c("b", "3-4"))), 0)
+})
+
+test_that("more names of a column of p-values are known", {
+  for (name in c("P-value2 / Treat", "Holm-ad- justed P", "Raw P", "BLRTp", "BLRT p", "Model 1 p", "Fisher's exact p",
+                 "Logistic model p", "p\uFFFEvalue"))
+    expect_equal(cell_values(c("Item", "b", name), c("a", "1.2", ".04"))$p_value, .04, info = name)
+  for (name in c("Soil P", "Macro-P", "Cp", "\u03b72 p", "R2 p", "Emotion u/p", "log10 p", "Partial eta p",
+                 "Item difficulty p", "Grou p"))
+    expect_equal(nrow(cell_values(c("Item", "b", name), c("a", "1.2", ".04"))), 0, info = name)
+  # a column with a number that no p-value can be
+  expect_equal(nrow(cell_values(c("Item", "Model 1 p"), c("a", ".04"), c("b", "3.1"))), 0)
+  for (minus in c("-", "\u2212", "\u2013"))
+    expect_equal(nrow(cell_values(c("Item", "Model 1 p"), c("a", ".04"), c("b", paste0(minus, ".31")))), 0, info = minus)
+  # but not a power of ten, a decimal comma or the number of a heading
+  expect_equal(cell_values(c("Item", "Model 1 p"), c("Study 2", "Study 2"), c("a", "0,037"), c("b", "10\u207b\u2075"))$p_value,
+               c(.037, 1e-5))
+})
+
+test_that("a row of p-values is read", {
+  header <- c("Item", "Cut 1", "Cut 2", "Cut 3")
+  found <- cell_values(header, c("Mean", "3.1", "2.0", ".62"), c("P-value", ".92", "<.001", "0.41"))
+  expect_equal(found$p_value, c(.92, .001, .41))
+  expect_equal(found$p_comp, c("=", "<", "="))
+  expect_equal(cell_values(header, c("", "p", ".02", ".03"))$p_value, c(.02, .03))
+  expect_equal(cell_values(header, c("Anxiety", "Sig.", ".02", ".03"))$p_value, c(.02, .03))
+  # phosphorus, and a row with a number that no p-value can be
+  expect_equal(nrow(cell_values(header, c("P", ".92", ".80", ".41"))), 0)
+  expect_equal(nrow(cell_values(header, c("p", ".92", "8.0", ".41"))), 0)
+  expect_equal(cell_values(header, c("p", "0,92", "1.2 \u00d7 10\u207b\u2075", ".41"))$p_value, c(.92, 1.2e-5, .41))
+  # a list of the parameters of a model
+  expect_equal(nrow(cell_values(header, c("p", "Dropout rate", "0.3", "0.1"))), 0)
+})
+
+test_that("a cell over several columns or rows counts once", {
+  note <- "Main effect of group: F(1, 20) = 5.1, p = .03"
+  expect_equal(cell_values(c("Item", "b", "SE"), c(note, note, note), c("a", "1.2", "0.3"))$p_value, .03)
+  expect_equal(cell_values(c("Item", "p", "Level"), c("Age", ".03", "low"), c("Age", ".03", "high"))$p_value, .03)
+  # two results that are the same
+  expect_equal(cell_values(c("Item", "p"), c("Age", ".03"), c("Sex", ".03"))$p_value, c(.03, .03))
+  expect_equal(cell_values(c("Item", "A", "B"), c("Age", "p = .03", "p = .03"))$p_value, c(.03, .03))
+})

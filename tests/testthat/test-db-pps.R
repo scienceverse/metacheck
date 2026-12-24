@@ -325,3 +325,33 @@ test_that("metacheck's copy of the list can be downloaded", {
   expect_equal(names(df), c("fingerprint", "expected", "n_papers"))
   expect_true(nrow(df) > 8000)
 })
+
+test_that("a word with * stands for every word that starts so", {
+  local_pps_list("\"enhancement calculation\" AND optimiz*", "optimization algorithm")
+  find <- function(...) .pps_match(data.frame(paper_id = "a", text = c(...)), .pps_index()$terms)
+  hits <- find("The enhancement calculation converged.", "We used an optimization algorithm.")
+  expect_equal(hits$term, "enhancement calculation")
+  expect_equal(hits$row, 1)
+  expect_equal(nrow(find("The enhancement calculation converged.", "It was optimal.")), 0)
+})
+
+test_that("'enduring state' is the tortured phrase, not 'transient'", {
+  local_pps_list("\"transient\" AND \"enduring state\"", "steady state")
+  hits <- .pps_match(data.frame(paper_id = "a", text = c("Moods were transient.", "It is an enduring state.")),
+                     .pps_index()$terms)
+  expect_equal(hits$term, "enduring state")
+  expect_equal(hits$row, 2)
+})
+
+test_that("a damaged list is downloaded again", {
+  path <- local_pps_list()
+  good <- readRDS(path)
+  writeBin(readBin(path, "raw", 50), path)
+  calls <- 0
+  testthat::local_mocked_bindings(pps_update = function() {
+    calls <<- calls + 1
+    saveRDS(good, path)
+  })
+  expect_equal(pps_tortured()$fingerprint, good$fingerprint)
+  expect_equal(calls, 1)
+})

@@ -9,7 +9,7 @@ extract_p_values(paper)
 \arguments{
 \item{paper}{a paper object or paperlist object
 
-A p-value in a figure caption, a table caption or a table note is read like one in the body; the column \code{place} says where each stands ("body", "figure_caption", "table_note", "footnote", "table_cell"), so a check can treat them apart. The notes below a table are often read as footnotes. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).}
+A p-value in a figure caption, a table caption or a table note is read like one in the body; the column \code{place} says where each stands ("body", "figure_caption", "table_note", "footnote", "table_cell"), so a check can treat them apart. The notes below a table are often read as footnotes. The cells of a table are read too: a p-value written out in a cell, and the value in a column or row whose name is that of a p-value ("p", "p value", "Holm-adjusted p"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell over several columns or rows counts once. A cell's row stands at its table's line in the text (its caption).}
 }
 \value{
 a table with one row per p-value: the matched text (\code{text}), its location, where it stands (\code{place}), the comparison (\code{p_comp}), the value (\code{p_value}) and the name after the p (\code{p_name}, NA for a plain p)
@@ -18,7 +18,7 @@ a table with one row per p-value: the matched text (\code{text}), its location, 
 List all p-values in the text, returning the matched text (e.g., 'p = 0.04') and document location in a table.
 }
 \details{
-Note that this will not catch p-values reported like "the p-value is 0.03" because that results in a ton of false positives when papers discuss p-value thresholds. If you need to detect text like that, use the \code{text_search()} function and a custom pattern.
+A p-value given in words is read too ("the p-value was 0.14", "a p value of .077"), unless it can be a level: not after words such as "critical" or "corrected" ("a critical p value of .017"), not before words such as "or smaller", "considered" or "was used", and not .05, .01, .001, .10, .15, .20 or .25. Each p-value of a list is read ("p = .88, .37 and .54"). Both are returned written with their sign ("p-value = 0.14", "p = .37").
 
 This will catch most comparators like =<>~ and most versions of scientific notation like 5.0 x 10^-2, 5.0e-2, 5E-2, 1e-10 and 10^-15 written as "10 -15". If you find any formats that are not correctly handled by this function, please contact the author.
 

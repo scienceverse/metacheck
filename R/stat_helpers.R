@@ -331,13 +331,17 @@
 # column's own name, decides, as the wording of a title misled the patterns
 # ("Association with ..." was read as a CI). Where that name is no statistic,
 # a title that is nothing but the name of a p-value decides: "P-value" printed
-# over the columns "Cut", "Linear" and "Quad" (the contrasts of one test).
+# over the columns "Cut", "Linear" and "Quad" (the contrasts of one test), also
+# with the number of a note behind it ("P-value2").
 .table_header_family <- function(header) {
+  # U+FFFE stands for a hyphen in exports of bibr before 0.10.0; tolower() stops
+  # with an error at it
+  header <- gsub("\uFFFE", "-", header, fixed = TRUE)
   parts <- strsplit(header, " / ", fixed = TRUE)
   last <- vapply(parts, function(p) if (length(p)) p[[length(p)]] else "", character(1))
   fam <- vapply(last, .stat_family, character(1), USE.NAMES = FALSE)
   below_p <- vapply(parts, function(p) {
-    any(grepl("^(p|p[-. ]?values?|sig\\.?)$", trimws(tolower(p[-length(p)]))))
+    any(grepl("^(p|p[-. ]?values?( ?[0-9])?|sig\\.?)$", trimws(tolower(p[-length(p)]))))
   }, logical(1))
   fam[is.na(fam) & below_p] <- "p"
   fam
@@ -487,7 +491,7 @@
   stat <- grepl(.test_stat_pattern, sentence, perl = TRUE)
   stat[nonzero] <- grepl(.test_stat_nonzero, sentence[nonzero], perl = TRUE)
   other_p <- paste0(
-    "(?<![\\w])[pP]s?(?:-?values?)?\\s*[=<>\u2264\u2265\u2248~\u00bc]\\s*",
+    "(?<![\\w])", .p_word, "\\s*[=<>\u2264\u2265\u2248~\u00bc]\\s*",
     "(?:\\d?\\.\\d|0,\\d|\\d+\\s*(?:[eE]|[x\u00d7*\u00c2\u00c3]\\s*10)\\s*[-\u2212\u2013\u2014\u00c0\u207b]|10\\s*\\^?\\s*[-\u2212\u2013\u2014\u00c0\u207b]\\s*[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079])")
   words <- paste0(
     "\\btest(?:s|ed|ing)?\\b|significan|\\bdiffer|Fisher|Wilcoxon|Mann.?Whitney|",
@@ -616,11 +620,17 @@
 #              indicate", "Red dots denote", "Bold values represent"), the
 #              passive ("indicated by an asterisk", "highlighted in bold"), or
 #              "in bold" / "in grey"
+#   level      "p value" with a space, "<" or "\u2264" and more than .001, outside
+#              brackets: "variables with a p value < 0.25 were entered", "a p
+#              value < .05 indicated a difference". A result written so stands
+#              in brackets; there, only "adjusted" or "corrected p value < .05"
+#              is a level, as "padj < .05" is. "p-value" is judged by the
+#              words above alone
 #
 # `p` is the table of extract_p_values() with `expanded` (the sentence):
 # columns `paper_id`, `text_id`, `text` (the p-value as matched) and
 # `expanded`. Returns a character vector, one per row: "marker",
-# "threshold", "legend", or NA for a p-value that may be a result.
+# "threshold", "legend", "level", or NA for a p-value that may be a result.
 .p_not_test <- function(p) {
   out <- rep(NA_character_, nrow(p))
   if (!nrow(p)) return(out)
@@ -633,7 +643,7 @@
   # thresholds and notes use too. The fraction one quarter and A with a grave accent are how GROBID reads "=" and
   # the minus sign in some journals.
   stat_name <- paste0(
-    "(?<![\\w.\u0370-\u03ff-])(?!(?:p|P|ps|Ps|q|n|N|k|K|df|alpha|value|values|pvalue|pvalues)(?![\\w\u0370-\u03ff]))",
+    "(?<![\\w.\u0370-\u03ff-])(?!(?:p|P|ps|Ps|q|n|N|k|K|df|alpha|(?i:p?values?))(?![\\w\u0370-\u03ff]))",
     "(?![pP]_?", .p_subscripts, ")",   # pFWE, padj: a p-value (#642)
     "(?!\u03b1(?![\\w\u0370-\u03ff]))",
     "(?:[A-Za-z\u0370-\u03ff][A-Za-z\u0370-\u03ff0-9\u00b2_]{0,5}|\u03c7\\s?[\u00b22\u2082]?|X\\s[2\u00b2])",
@@ -642,7 +652,7 @@
   ci <- "\\bCI\\b\\s*[\\[(=:]?\\s*[-\u2212\u00c0]?\\.?\\d|\\d+\\s*%\\s*CI\\b"
   test_stat <- .test_stat_pattern
   # a p with a correction name is a p-value too ("pFWE < .05", #642)
-  p_value <- paste0("(?<![\\w])[pP]s?\\s*(?:-?values?)?(?:[\\s_-]?", .p_subscripts, ")?",
+  p_value <- paste0("(?<![\\w])", .p_word, "(?:[\\s_-]?", .p_subscripts, ")?",
                     "\\s*", .p_sides, "?",   # "p one-sided =" (#695)
                     "(?:=|<|>|\u2264|\u2265|\u00bc)")
   symbol <- .p_note_symbol
@@ -655,13 +665,15 @@
   ns_plain <- "(?<![\\w.])n\\.?s\\.?\\s*,?\\s*$"
   # threshold words, each in a form that states a threshold: "threshold" or
   # "alpha" alone also name perception thresholds and alpha power
+  not_name <- "(?<![\\w-])(?<!-\\s)"
   thresh <- paste0(
     "thresholded|threshold(?:s|ing)?\\s+(?:of|at|was|were|is|set|for\\s+(?:statistical\\s+)?significance|level)\\b|",
     "(?:significance|statistical|voxel-?(?:wise|level)|cluster(?:-|\\s)?(?:level|wise|forming|extent)?|",
     "height|extent|uncorrected|corrected|FWE|FDR|peak|whole-?brain|lenient|liberal|conservative|stringent)",
     "\\s+thresholds?\\b|threshold-free|",
     "significance\\s+(?:level|criterion|cut-?off)|levels?\\s+of\\s+(?:statistical\\s+)?significance|",
-    "\\balpha\\s*(?:level|value|criterion|of|was|is|=|set|\\()|\u03b1\\s*(?:level|value|=|<|\\()|",
+    # not the alpha in the name of a substance ("TNF-\u03b1 levels")
+    not_name, "alpha\\s*(?:level|value|criterion|of|was|is|=|set|\\()|", not_name, "\u03b1\\s*(?:level|value|=|<|\\()|",
     "(?:corrected|adjusted|Bonferroni|nominal)\\s+(?:alpha|\u03b1)\\b|",
     "(?:considered|regarded|accepted|deemed|defined|taken|treated|interpreted)\\s+(?:as\\s+)?(?:to\\s+be\\s+)?",
     "(?:statistically\\s+)?significan|(?:set|fixed)\\s+(?:at|to)\\s+(?:an?\\s+|the\\s+)?(?:alpha|\u03b1|p\\b|P\\b|two|one|\\.|0)|",
@@ -672,7 +684,10 @@
   # levels", "was found above the level of statistical significance"
   reach <- "\\b(?:reach|exceed|surpass|surviv)\\w*|\\bpass(?:ed|es|ing)?\\b|\\b(?:above|below|beyond)\\s+(?:the\\s+)?(?:\\w+\\s+)?(?:level|threshold|significan)"
   vis <- paste0(
-    "asterisks?|stars?|daggers?|symbols?|markers?|letters|superscripts?|",
+    # "markers" only with a word that explains a legend: "inflammatory markers
+    # were significantly higher" is a result
+    "asterisks?|stars?|daggers?|symbols?|letters|superscripts?|",
+    "markers?(?=\\s*:|\\s+(?:\\S+\\s+){0,3}?(?:indicat|denot|represent|depict|correspond))|",
     "(?:(?:filled|open|solid|dashed|dotted|horizontal|vertical|black|white|gr[ae]y|red|blue|green|",
     "orange|yellow|purple|pink|colou?red|bold|thick|shaded)\\s+)+",
     "(?:dots?|circles?|squares?|triangles?|diamonds?|lines?|bars?|arrows?|symbols?|markers?|",
@@ -751,9 +766,16 @@
     if (grepl(stat_name, clause, perl = TRUE) || grepl(ci, clause, perl = TRUE)) next
     if (grepl("^[pP]\\s*['\u2019]?s\\b", ptext[[i]], perl = TRUE) ||
         grepl("\\b(?:all|both|each)\\s*\\(?\\s*$", before, perl = TRUE, ignore.case = TRUE)) next
+    # "variables with a p value < 0.25 were entered"
+    if (grepl("^[pP][\\s\u2010\u2011](?i:values?)\\s*[<\u2264]\\s*+(?!0?\\.00[01])", ptext[[i]], perl = TRUE) &&
+        (!grepl("[(\\[][^()\\[\\]]*$", before, perl = TRUE) ||
+         grepl("(?:\\badjust(?:ed)?|\\bcorrected)\\s*$", before, perl = TRUE, ignore.case = TRUE))) {
+      out[[i]] <- "level"
+      next
+    }
     # the p-value is the threshold itself: "a threshold of p < .05", "the
     # p < .05 uncorrected threshold", even where clusters "survived" it
-    attached <- grepl(paste0("(?:threshold(?:ed|s)?|alpha|\u03b1|cut-?off|criterion|significance\\s+level)",
+    attached <- grepl(paste0("(?:threshold(?:ed|s)?|", not_name, "(?:alpha|\u03b1)|cut-?off|criterion|significance\\s+level)",
                              "\\s*(?:of|at|=|:|\\(|was\\s+set\\s+(?:at|to)|set\\s+(?:at|to))?\\s*",
                              "(?:an?\\s+|the\\s+)?(?:(?:two|one)-?\\s*tailed\\s+|(?:un)?corrected\\s+)?$"),
                       before, perl = TRUE, ignore.case = TRUE) ||
@@ -763,9 +785,13 @@
     # exit threshold (P < 0.05)", "lower thresholds for CA than DYS"
     # A threshold that is set can be "lower" too ("using a lower statistical
     # threshold of P < .005"): a measured one is compared ("than") or someone
-    # has it ("showed a higher threshold").
+    # has it ("showed a higher threshold"). The comparison may also follow
+    # ("the pain threshold was lower in patients than in controls").
     comparative <- "(?:higher|lower|greater|smaller|larger|increased|decreased|elevated|reduced|raised)"
-    measured <- grepl(paste0("\\b", comparative, "\\s+(?:\\w+\\s+){0,2}thresholds?\\b"),
+    measured <- grepl(paste0("\\b", comparative, "\\s+(?:\\w+\\s+){0,2}thresholds?\\b|",
+                             "(?<!significance\\s|statistical\\s|alpha\\s|value\\s|cluster\\s|voxel\\s|forming\\s|level\\s)",
+                             "\\bthresholds?\\s+(?:was|were|is|are)\\s+",
+                             "(?:\\w+\\s+){0,2}", comparative, "\\b"),
                       clause, perl = TRUE, ignore.case = TRUE) &&
       (grepl("\\bthan\\b", clause, perl = TRUE, ignore.case = TRUE) ||
        grepl(paste0("\\b(?:showed|shows?|had|has|have|exhibited|displayed|revealed|demonstrated|yielded)\\s+",

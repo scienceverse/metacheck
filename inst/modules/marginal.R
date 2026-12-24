@@ -6,9 +6,11 @@
 #' @details
 #' The marginal module searches for sentences that match a predefined pattern (a regular expression). The list of terms is a subset of those listed in a [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/). The module returns all sentences that match terms describing ‘marginally significant’ results.
 #'
+#' "Marginally" with another word ("marginally better") is found only when the first p-value after it in its part of the sentence is one from .05 to .10, and not when the sentence calls the result not significant before that p-value. "Trend-level" is found before "significant" and before words such as "effect" or "association". Statements that say the opposite are left out: a term right after "no", "not", "not even" or "never" ("did not approach significance"), and "none of the effects approached significance".
+#'
 #' Some of the terms identified might not be problematic in some contexts, and there are ways to describe ‘marginal significance’ that are not detected by the module.
 #'
-#' <validation>In a sample of 51 papers with 87 statements, this module correctly identified 38 statements (true positives) and incorrectly flagged 22 statements (false positives). It failed to detect 27 statements. Thus, among all statements flagged by the module, 63% were genuine cases (positive predictive value). However, the module missed 42% of all true statements (false negative rate). This validation was made with an earlier, looser pattern; the pattern now requires "significant" or "significance" to follow the trigger word closely (#695).</validation>
+#' <validation>In a sample of 51 papers with 87 statements, this module correctly identified 38 statements (true positives) and incorrectly flagged 22 statements (false positives). It failed to detect 27 statements. Thus, among all statements flagged by the module, 63% were genuine cases (positive predictive value). However, the module missed 42% of all true statements (false negative rate). This validation was made with an earlier, looser pattern; the pattern now requires "significant" or "significance" to follow the trigger word closely (#695), except in the forms with "marginally" and "trend-level" named above, which are newer than the validation.</validation>
 #'
 #' @keywords results
 #'
@@ -31,22 +33,44 @@ marginal <- function(paper, llm = llm_use()) {
   # not about a nearly significant result, and finds 71 more ("marginally
   # non-significant", "trend-level significance"), which the hyphen hid. Four more
   # corpora gave the same picture, and two forms found there were added.
+  # Right after "not", "not even" and the like the words say the opposite: "did
+  # not approach significance", "no trend toward significance". So they do with
+  # "no", "none" or "neither" as the subject and no other verb between: "none of
+  # the effects approached significance", not "no effect was found, but age
+  # approached significance".
   stat <- "(?:statistical(?:ly)?\\s+)?"
+  p <- paste0("\\b", .p_word, "\\s*")
   pattern <- paste0(
+    "\\b(?:no|none|neither)\\b(?=.{1,200}?\\bapproach)",
+    "(?:(?!\\b(?:but|while|whereas|although|though|however|was|were|is|are|had|has|have|and\\s+(?:the|an?))\\b)",
+    "(?:[^.;]|\\.\\d))+?",
+    "\\bapproach(?:ed|es|ing)?\\s+", stat, "significance\\b(*SKIP)(*FAIL)|",
+    "(?<!\\bnot\\s|\\bnot\\seven\\s|\\bnot\\squite\\s|\\bnever\\s|n['\u2019]t\\s|\\bno\\s)(?:",
     "(?<!sub)marginal(?:ly)?\\s+(?:(?:above\\s+the\\s+threshold\\s+for|failed\\s+to\\s+(?:be|reach)|",
     "and\\s+probably\\s+not|short\\s+of|or\\s+not|or\\s+non-?|but\\s+not|and\\s+not|above|below|over|",
     "under|outside|not)\\s*)?(?:the\\s+)?(?:levels?\\s+of\\s+)?", stat, "(?:non-?)?significan\\w*|",
-    "\\btrend(?:s|ed|ing)?\\s+(?:towards?|to)\\s+", stat, "significan\\w*|",
+    # "marginally better (p = .07)": without a p-value from .05 to .10 the words
+    # often stand for a small but significant effect. "The marginally employed"
+    # are a group of people
+    "\\bmarginally\\b(?!\\s+(?:employed|housed|attached)\\b)(?=.{1,150}?", p, "[=<])",
+    "(?:(?!", p, "[=<>]|\\b(?:not|non-?|in)\\s*", stat, "significan)(?:[^.;]|\\.\\d))+?",
+    p, "(?:=\\s*0?\\.(?:0[5-9]\\d*|10*\\b)|<\\s*0?\\.10*\\b)|",
+    "\\btrend(?:s|ed|ing)?\\s+(?:towards?|to)\\s+(?:a\\s+)?", stat, "significan\\w*|",
+    "\\btendenc(?:y|ies)\\s+(?:towards?|to)\\s+(?:a\\s+)?", stat, "significan(?:t|ce)\\b|",
     "\\b(?:a|the)\\s+trend\\s+(?:of|for)\\s+", stat, "significan\\w*|",
-    "\\btrend(?:-|\\s)?level\\s+", stat, "significan\\w*|\\btrending\\s+(?:towards?\\s+)?", stat, "significan\\w*|",
+    "\\btrend(?:-|\\s)?level\\s+(?:", stat, "significan\\w*|(?:associations?|effects?|differences?|interactions?|",
+    "increases?|decreases?|reductions?|correlations?|relationships?)\\b)|\\btrending\\s+(?:towards?\\s+)?", stat, "significan\\w*|",
     "\\bapproach(?:ed|ing)\\s+(?:a\\s+|the\\s+)?(?:(?:conventional|nominal|genome-?wide|traditional)\\s+)?",
     "(?:levels?\\s+of\\s+)?", stat, "significan\\w*|",
     "\\bapproach(?:es)?\\s+", stat, "significance\\b(?!\\s+test)|",
     "\\bborderline\\s+(?:of\\s+)?(?:the\\s+)?", stat, "(?:non-?)?significan\\w*|",
     "\\bborder(?:ed|ing)?\\s+(?:on|at|of|to)\\s+(?:the\\s+)?(?:level\\s+of\\s+)?", stat, "significan\\w*|",
     "\\bborder(?:ed|ing)\\s+", stat, "significance\\b|",
-    "\\balmost\\s+(?:reach(?:ed|ing)?\\s+|achiev(?:ed|ing)\\s+|attain(?:ed|ing)\\s+)?", stat, "significan\\w*|",
-    "\\bclose\\s+to\\s+(?:reaching\\s+|achieving\\s+|being\\s+|be\\s+)?(?:the\\s+)?", stat, "significan\\w*")
+    "\\bjust\\s+(?:missed|short\\s+of|failed\\s+to\\s+reach)\\s+", stat, "significance\\b|",
+    "\\b(?:almost|nearly)\\s+(?:reach(?:ed|ing)?\\s+|achiev(?:ed|ing)\\s+|attain(?:ed|ing)\\s+)?", stat, "significan\\w*|",
+    "\\bclose\\s+to\\s+(?:reaching\\s+|achieving\\s+|being\\s+|be\\s+)?(?:the\\s+)?", stat, "significan\\w*)")
+  # "signifcant" is a common typing error
+  pattern <- gsub("significan", "signifi?can", pattern, fixed = TRUE)
   table <- text_search(paper, pattern, perl = TRUE)
 
   # summary_table ----

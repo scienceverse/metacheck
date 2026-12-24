@@ -382,3 +382,82 @@ test_that("stat_p_exact: the legend forms of a table note or figure caption are 
   ns <- module_run(p, "stat_p_nonsig")$table
   expect_true(all(ns$place %in% c("body", "table_cell")))
 })
+
+test_that("stat_p_exact: markers, thresholds and alpha that are measured are no legend and no level", {
+  imprecise <- function(x) module_run(test_paper(x), "stat_p_exact")$table$imprecise
+  for (x in c("Inflammatory markers were significantly higher in patients (p < .05).",
+              "Both markers showed a decrease (p < .05).",
+              "TNF-\u03b1 levels were higher in patients than in controls (p < .05).",
+              "Treatment lowered IL-6 and TNF-\u03b1 (p < .05).",
+              "The pain threshold was significantly lower in patients than in controls (p < .05)."))
+    expect_true(imprecise(x), info = x)
+  for (x in c("Markers indicate significant effects (p < .05).", "Markers: p < .05",
+              "An \u03b1 level of p < .05 was used.", "The alpha level was p < .05.",
+              "The threshold was reduced to p < .005.",
+              "The statistical threshold was lower than in earlier work (p < .005).",
+              "The voxel threshold was lower than in earlier work (p < .005)."))
+    expect_false(imprecise(x), info = x)
+})
+
+test_that("'p value < .05' outside brackets is a level, unless a statistic stands with it", {
+  levels <- c("Variables with a p value < 0.25 were entered.", "A P value \u2264 0.05 indicated a difference.",
+              "Heterogeneity was defined as a P value <0.10.", "We filtered the genes (adjusted p value < .05).",
+              "These pathways were chosen (FDR-corrected P value < .01).")
+  expect_equal(module_run(test_paper(levels), "stat_p_exact")$table$not_a_test, rep("level", 5))
+  expect_equal(module_run(test_paper(levels), "stat_p_exact")$traffic_light, "green")
+  expect_equal(module_run(test_paper(levels), "stat_p_nonsig")$traffic_light, "na")
+
+  results <- c("The groups differed (p value < .05).", "They differed, t(20) = 2.4, p value < .05.",
+               "It fell in both groups, all p values < .05.")
+  expect_true(all(module_run(test_paper(results), "stat_p_exact")$table$imprecise))
+  small <- module_run(test_paper("More boys came with p value < .001."), "stat_p_exact")$table
+  expect_equal(small$not_a_test, NA_character_)
+  expect_equal(nrow(module_run(test_paper("They did not differ (p value < .25)."), "stat_p_nonsig")$table), 1)
+})
+
+test_that("stat_p_exact: a value above 1 is not imprecise, and 'one-tailed' is no exponent", {
+  run <- function(x) module_run(test_paper(x), "stat_p_exact")$table
+  expect_false(run("The groups differed, z = 8.68, p < 2.2 9 10 -16.")$imprecise)
+  expect_false(run("The model held for P < 2.5 in the wet sites.")$imprecise)
+  expect_true(run("t(28) = 9.1, p (one-tailed) = .000")$zero)
+  expect_false(run("z = 40, p = 1e\u2013400")$zero)
+  expect_false(run("z = 40, p < 10\u207b\u00b3\u00b2\u2074")$zero)
+  # the statistic before the second pFWE is found
+  mo <- run("We used a threshold of pFWE < .05; the insula was more active, t(37) = 7.17, pFWE < .05.")
+  expect_equal(mo$not_a_test, c("threshold", NA))
+  expect_equal(mo$imprecise, c(FALSE, TRUE))
+})
+
+test_that("p << .001 is a small p-value, and a value above 1 is not non-significant", {
+  small <- test_paper(c("They differed, t(52) = 6.92, p << 0.001.", "It fell (p \u226a .001)."))
+  expect_false(any(module_run(small, "stat_p_exact")$table$imprecise))
+  expect_equal(module_run(small, "stat_p_nonsig")$traffic_light, "na")
+  above <- test_paper(c("It differed (p = 1.6 10 -5).", "It rose (Z = 3.945, P = 3.945)."))
+  expect_equal(module_run(above, "stat_p_nonsig")$traffic_light, "na")
+  expect_equal(module_run(test_paper("They did not differ (p >> .05)."), "stat_p_nonsig")$traffic_light, "yellow")
+})
+
+test_that("marginal: more forms are found, and 'did not approach significance' is not", {
+  found <- function(x) nrow(module_run(test_paper(x), "marginal")$table) == 1
+  for (x in c("There was a trend toward a significant interaction (p = .054).",
+              "There was a tendency toward significance.", "The difference was nearly significant.",
+              "It just missed significance, F(1, 66) = 3.29.", "It just failed to reach significance.",
+              "A trend-level association was found.", "Age was marginally associated with mood (p = .06).",
+              "They were marginally more likely to stay (OR = 1.2, p < .10).",
+              "The effect was marginally signifcant.", "The effect was not significant but approached significance.",
+              "They were marginally faster (p-value = .07).", "It fell in A (p < .001) and (marginally) in B (p = .05).",
+              "No effect was found, but age approached significance.",
+              "There was no effect of sex and the effect of age approached significance."))
+    expect_true(found(x), info = x)
+  for (x in c("The interaction did not approach significance (F < 1).", "It was not close to significance.",
+              "It was not even marginally significant (p = .45).",
+              "They had a tendency to significantly overestimate.",
+              "Their weight was marginally higher (p = .04).", "Their weight was marginally higher (p = .001 and p = .06).",
+              "Their weight was marginally higher (p-value = .01 and p = .06).",
+              "Their weight was marginally higher but the difference was not significant (p = .08).",
+              "The marginally employed earned less (p = .06).",
+              "The effect didn't approach significance.", "There was no trend toward significance.",
+              "None of the interactions approached significance.",
+              "Neither the effect of age nor the interaction (all p > .2) approached significance."))
+    expect_false(found(x), info = x)
+})

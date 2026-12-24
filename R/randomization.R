@@ -2,7 +2,8 @@
 #'
 #' Finds the sentences of a paper that describe random assignment to
 #' conditions, with regular expressions. Sentences about random effects,
-#' random sampling or a randomized order of trials are left out, as are
+#' random sampling, a randomized order of trials or randomized trials in
+#' general ("randomized controlled trials are needed") are left out, as are
 #' negated statements ("not randomized"). The regular expressions can miss
 #' statements about randomization, or take a sentence for one that is not.
 #'
@@ -40,7 +41,9 @@ randomization_sentences <- function(paper) {
   | \\brandom\\s+generator\\b
 
   # order / trial / block randomized (either side of the word)
-  | (?:\\border\\b[^\\n]{0,60}\\brandom(?:ly|ized)?\\b)|(?:\\brandom(?:ly|ized)?\\b[^\\n]{0,60}\\border\\b)
+  # ('randomised to groups in order to compare them' is no order)
+  | (?:(?<!\\bin\\s)\\border\\b[^\\n]{0,60}\\brandom(?:ly|i[sz]ed)?\\b)|(?:\\border\\b(?!\\s+to\\b)[^\\n]{0,60}\\brandom(?:ly|i[sz]ed)?\\b)
+  | (?:\\brandom(?:ly|i[sz]ed)?\\b[^\\n]{0,60}(?:(?<!\\bin\\s)\\border\\b|\\border\\b(?!\\s+to\\b)))
   | (?:\\btrial\\b[^\\n]{0,60}\\brandom(?:ly|ized)?\\b)|(?:\\brandom(?:ly|ized)?\\b[^\\n]{0,60}\\btrial\\b)
   | (?:\\bblock\\b[^\\n]{0,60}\\brandom(?:ly|ized)?\\b)|(?:\\brandom(?:ly|ized)?\\b[^\\n]{0,60}\\bblock\\b)
   | \\brandom\\s+jitter(?:ed|ing)?\\b
@@ -55,6 +58,11 @@ randomization_sentences <- function(paper) {
   | \\brandom\\s+distribut(?:ion|ed)\\b
   | \\brandom\\s+locations?\\b
   | \\brandom(?:ly)?\\s+intermixed\\b
+
+  # trials in the plural: those of others, or those that are needed ('patients
+  # were randomized in both trials' and 'we ran two randomized trials' stay)
+  | \\bwe\\s+(?:conducted|ran|performed|carried\\s+out|report(?:ed)?)\\s+(?:(?!of\\b)[\\w-]+\\s+){0,5}randomi[sz]ed\\b(*SKIP)(*FAIL)
+  | \\brandomi[sz]ed(?:[\\s,-]+(?!(?:in|to|into|across|for|by|at|between|within|from|over|with|on|and|or|before|after|during)\\b)[\\w-]+){0,4}[\\s,-]+(?:trials|studies|RCTs|evidence)\\b
 
   # diagnostic mentions rather than the assignment sentence itself
   | \\bsuccessful\\s+random\\s+assignment\\b

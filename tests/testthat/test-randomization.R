@@ -36,3 +36,17 @@ test_that("randomization_sentences gives no rows for a paper without such senten
   both <- randomization_sentences(paperlist(p1, p2))
   expect_equal(both$paper_id, "p1")
 })
+
+test_that("randomization_sentences leaves out a randomised order and randomized trials in general", {
+  s <- c("The order of the blocks was randomised.", "Items were shown in a randomised order to all.",
+         "Randomized trials have shown that it works.",
+         "Evidence from randomised, double-blind, placebo-controlled trials is scarce.",
+         "In order to compare them, participants were randomised to two groups.",
+         "This was a two-arm randomised controlled trial.",
+         "Patients were randomized in both trials.",
+         "In both randomized studies, participants were randomly assigned to groups.",
+         "Participants were randomised to groups in order to balance their age.",
+         "We conducted two phase 1 randomized trials of the ring.",
+         "We performed a meta-analysis of randomized trials.")
+  expect_equal(randomization_sentences(test_paper(s))$text, s[5:10])
+})

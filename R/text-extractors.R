@@ -48,6 +48,9 @@ extract_urls <- function(paper) {
   "\u03c7\u00b2?2?|lrt|wald|log.?rank|t.?test|welch|dunn|games.?howell|",
   "spearman|pearson)(?![\\w])")
 
+# The ways to write p: "p", "ps", "p's", "p-value", "p values", "P-Value"
+.p_word <- "[pP](?:[-\u2010\u2011\\s]?(?i:values?)|s|['\u2019]s)?"
+
 # The sides of a test, written after the p, in brackets or not: "p one-sided
 # = .014", "p (two-tailed) = .048" (#695). extract_p_values() gave no row for
 # them, and the statistics reader took "one-sided = .014" for a statistic.
@@ -57,7 +60,7 @@ extract_urls <- function(paper) {
 # extract_p_values() matched it ("FWE" in "pFWE < .05", "adj" in "p adj =
 # .03"); NA for a plain p (#642)
 .p_name <- function(text) {
-  re <- paste0("^[pP](?:-?values?|s|['\u2019]s)?[\\s_-]?(", .p_subscripts, ").*$")
+  re <- paste0("^", .p_word, "[\\s_-]?(", .p_subscripts, ").*$")
   text <- trimws(text)
   out <- rep(NA_character_, length(text))
   named <- grepl(re, text, perl = TRUE)
@@ -70,7 +73,7 @@ extract_urls <- function(paper) {
 #' List all p-values in the text, returning the matched text (e.g., 'p = 0.04') and document location in a table.
 #'
 #' @details
-#' Note that this will not catch p-values reported like "the p-value is 0.03" because that results in a ton of false positives when papers discuss p-value thresholds. If you need to detect text like that, use the `text_search()` function and a custom pattern.
+#' A p-value given in words is read too ("the p-value was 0.14", "a p value of .077"), unless it can be a level: not after words such as "critical" or "corrected" ("a critical p value of .017"), not before words such as "or smaller", "considered" or "was used", and not .05, .01, .001, .10, .15, .20 or .25. Each p-value of a list is read ("p = .88, .37 and .54"). Both are returned written with their sign ("p-value = 0.14", "p = .37").
 #'
 #' This will catch most comparators like =<>~ and most versions of scientific notation like 5.0 x 10^-2, 5.0e-2, 5E-2, 1e-10 and 10^-15 written as "10 -15". If you find any formats that are not correctly handled by this function, please contact the author.
 #'
@@ -84,7 +87,7 @@ extract_urls <- function(paper) {
 #'
 #' @param paper a paper object or paperlist object
 #'
-#' A p-value in a figure caption, a table caption or a table note is read like one in the body; the column `place` says where each stands ("body", "figure_caption", "table_note", "footnote", "table_cell"), so a check can treat them apart. The notes below a table are often read as footnotes. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).
+#' A p-value in a figure caption, a table caption or a table note is read like one in the body; the column `place` says where each stands ("body", "figure_caption", "table_note", "footnote", "table_cell"), so a check can treat them apart. The notes below a table are often read as footnotes. The cells of a table are read too: a p-value written out in a cell, and the value in a column or row whose name is that of a p-value ("p", "p value", "Holm-adjusted p"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell over several columns or rows counts once. A cell's row stands at its table's line in the text (its caption).
 #'
 #' @returns a table with one row per p-value: the matched text (`text`), its location, where it stands (`place`), the comparison (`p_comp`), the value (`p_value`) and the name after the p (`p_name`, NA for a plain p)
 #' @export
@@ -190,51 +193,152 @@ extract_p_values <- function(paper) {
   list(header = header, data = content[seq.int(h + 1L, length(content))])
 }
 
+# Whether the name of a column or row that .table_header_family() does not know
+# ends in a p that stands for p-values: a small p after a word or a number
+# ("Holm-adjusted p", "Model 1 p"), not after a symbol ("r p", "\u03b72 p") or a
+# word for another quantity ("log10 p", "Item difficulty p"). A capital P is
+# also phosphorus or a precision ("Soil P", "Macro-P"), so it counts only after
+# the name of a test or a correction ("Raw P", "BLRT P").
+.p_ends_name <- function(name) {
+  # the last part of a header of several rows, "title / name"; and "Holm-ad-
+  # justed P", a word cut at the end of a line
+  name <- gsub("(?<=[a-z])- (?=[a-z])", "", sub("^.* / ", "", name), perl = TRUE)
+  test <- paste0("(?:^|[\\s-])(?:(?i:raw|exact|unadjusted|b?lrt)|", .p_subscripts, ")[\\s-]*[pP]$")
+  other <- "\\b(?:log(?:10|2)?|eta|omega|epsilon|difficulty|proportion)\\b"
+  # "Grou p", "Relationshi p": a word that lost its p when the PDF was read
+  cut <- "(?:grou|shi|ste)\\s+p$"
+  grepl(paste0("[A-Za-z]{2}[.)]?\\s+(?:\\d+\\s+)?p$|", test), name, perl = TRUE) &
+    !grepl(paste0(other, "|", cut), name, ignore.case = TRUE, perl = TRUE)
+}
+
 # The p-values in the cells of a paper's tables (#736): a p-value written
 # out ("p = .03"), found with `pattern`, and the value in a column whose
 # header names a p-value (typed "p" by .stat_family(), as the table reader of
-# reproducibility_check types it), written as "p = .03" or "p < .001" with
-# the cell's own comparison. A bare 0 or 1 is left out: in a p column it is
-# as often a count. Each row stands at its table's line in the text
-# (`text_id`, the caption) with place "table_cell".
+# reproducibility_check types it, or .p_ends_name()), or in a row with such a
+# name in its first or second cell, written as "p = .03" or "p < .001" with the
+# cell's own comparison. A bare 0 or 1 is left out: in a p column it is as often a count.
+# Each row stands at its table's line in the text (its caption) with place
+# "table_cell".
 .p_table_cells <- function(paper, pattern) {
   if (!(.is_paper(paper) || .is_paper_list(paper))) return(NULL)
   tb <- paper_table(paper, "table")
   # (a paper read before 12.x has no contents or no line for its tables)
   if (!nrow(tb) || !all(c("contents", "text_id") %in% names(tb))) return(NULL)
   comp <- "[<>=~\u2248\u2264\u2265]{1,2}"
-  number <- paste0("(?:0?\\.\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]\\s*-\\s*\\d+|[x\u00d7]\\s*10\\s*\\^?\\s*-\\s*\\d+)|",
-                   "(?i:n\\.?s\\.?))")
+  # the exponents and the decimal comma that .p_extract() reads
+  power <- "\\s*[-\u2212\u2013\u2014\u00c0\u207b]\\s*[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+"
+  number <- paste0("(?:0?\\.\\d+|0,\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]", power, "|[x\u00d7]\\s*10\\s*\\^?", power, ")|",
+                   "10\\s*\\^?", power, "|(?i:n\\.?s\\.?))")
   cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
+  # a number that no p-value can be; the number of a heading between the rows
+  # ("Study 2") does not count
+  no_p <- function(cells) {
+    cells <- cells[!grepl(paste0(cell_value, "|^[A-Za-z]{2}"), cells, perl = TRUE)]
+    x <- gsub("[^\\d.,eE\u2212\u2013-]", "", cells, perl = TRUE)
+    x <- suppressWarnings(as.numeric(gsub(",", ".", gsub("[\u2212\u2013]", "-", x), fixed = TRUE)))
+    any(x < 0 | x > 1, na.rm = TRUE)
+  }
+  names_p <- \(name) .table_header_family(name) %in% "p" | .p_ends_name(name)
   depths <- .table_contents_depths(paper)
+  tx <- paper_table(paper, "text")
+  line <- match(paste(tb$paper_id, tb$text_id), paste(tx$paper_id, tx$text_id))
   out <- list()
   for (i in seq_len(nrow(tb))) {
     ct <- tb$contents[[i]]
     if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
     split_tbl <- .table_split_header(ct, depths[[i]])
     if (is.null(split_tbl)) next
-    p_col <- which(.table_header_family(split_tbl$header) %in% "p")
+    # "0\u00b70079", in the style of The Lancet (#648)
+    rows <- lapply(split_tbl$data, \(row) {
+      row <- vapply(row, \(v) as.character(v %NA% ""), "", USE.NAMES = FALSE)
+      gsub("(?<=\\d)[\u00b7\u2022\u2219](?=\\d)", ".", trimws(row), perl = TRUE)
+    })
+    fam <- .table_header_family(split_tbl$header)
+    ends_p <- which(is.na(fam) & .p_ends_name(split_tbl$header))
+    column <- \(k) vapply(rows, \(row) if (k <= length(row)) row[[k]] else "", "")
+    p_col <- c(which(fam %in% "p"), Filter(\(k) !no_p(column(k)), ends_p))
     found <- character(0)
-    for (row in split_tbl$data) {
-      for (k in seq_along(row)) {
-        cell <- trimws(row[[k]] %NA% "")
-        if (!nzchar(cell)) next
-        if (k %in% p_col && grepl(cell_value, cell, perl = TRUE)) {
+    above <- character(0)
+    for (row in rows) {
+      # "p | .92 | .80 | .41", "Anxiety | Sig. | .02 | .31": the row holds the
+      # p-values of its columns. Not with "P" alone, which is phosphorus as
+      # well, nor with "p" and words after it ("p | Dropout rate | 0.3")
+      label <- row[seq_len(min(2, length(row)))]
+      at <- which(label != "P" & names_p(label))[1]
+      p_row <- !is.na(at) && !no_p(row[-seq_len(at)]) &&
+        !(label[[at]] == "p" && any(grepl("[A-Za-z]{3}", row[-seq_len(at)])))
+      for (k in which(nzchar(row))) {
+        cell <- row[[k]]
+        # A cell over several columns or rows stands in the export once for
+        # each: a p-value that repeats the row above from its first cell on, a
+        # text that repeats the cell to its left or above it
+        same_row <- k > 1 && k <= length(above) && any(nzchar(row[seq_len(k - 1)])) &&
+          identical(row[seq_len(k)], above[seq_len(k)])
+        if (same_row) next
+        if ((k %in% p_col || (p_row && k > at)) && grepl(cell_value, cell, perl = TRUE)) {
           m <- regmatches(cell, regexec(cell_value, cell, perl = TRUE))[[1]]
           found <- c(found, paste0("p ", if (nzchar(m[[2]])) m[[2]] else "=", " ", m[[3]]))
         } else {
           hit <- regmatches(cell, gregexpr(pattern, cell, perl = TRUE))[[1]]
+          repeated <- cell %in% c(if (k > 1) row[[k - 1]], if (k <= length(above)) above[[k]])
+          if (length(hit) && repeated && nchar(cell) > nchar(hit[[1]]) + 10) next
           found <- c(found, hit)
         }
       }
+      above <- row
     }
     if (!length(found)) next
+    at <- line[[i]]
     out[[length(out) + 1L]] <- data.frame(
-      paper_id = tb$paper_id[[i]], section_id = tb$section_id[[i]], text_id = tb$text_id[[i]],
-      text = found, place = "table_cell")
+      paper_id = tb$paper_id[[i]], section_id = tx[["section_id"]][at], paragraph_id = tx[["paragraph_id"]][at],
+      text_id = tb$text_id[[i]], text = found, place = "table_cell")
   }
   if (!length(out)) return(NULL)
   do.call(rbind, out)
+}
+
+# A p-value given in words, "the p-value was 0.14" or "a p value of .077",
+# written with "=", so that it is found. Such words often name a level instead,
+# so the usual levels (.05, .01, .001, .10, ...) are left as they are, and so is
+# a number after or before words that state a level ("a critical p value of
+# .017", "a p value of .0125 or smaller", "a p-value of .008 was used", "a p
+# value of .017 (.05/3)")
+.p_in_words <- function(x) {
+  p <- "[pP][-\u2010\u2011\\s]?(?i:values?)"
+  gsub(paste0(
+    "\\b(?i:critical|threshold|corrected|set|us(?:e|ed|ing)|adopt(?:ed|ing)|appl(?:ied|ying)|requir(?:ed|es|ing))\\s+",
+    "(?:(?:an?|the|our|\\w+ed)\\s+){0,3}", p, "(*SKIP)(*FAIL)|",
+    "(?<![\\w.'\u2019/-])(", p, ")\\s+(?:(?:(?:was|is|were|are)\\s+)?equal\\s+to|equals|was|is|were|are|of)\\s+",
+    "(?!0?\\.(?:0*10*|0+50*|0*250*|150*|20*)(?!\\d))(0?\\.\\d+)(?!\\d|\\s*[%/]|\\s*\\(\\s*0?\\.05\\s*/)",
+    "(?!(?:[^.;]|\\.\\d){0,60}?\\b(?:or\\s+(?:smaller|less|lower|below)|considered|regarded|",
+    "level|threshold|cut-?off|criterion|as\\s+(?:statistically\\s+)?significant|",
+    "(?:was|were|is|are)\\s+(?:used|applied|adopted|set|chosen|required|needed))\\b)"),
+    "\\1 = \\2", x, perl = TRUE)
+}
+
+# A list of p-values, "p = .88, .37 and .54", with "p =" before each. The list
+# ends at a bracket, a comma, "respectively" or the like, not at a unit or a
+# word ("p = .03 and .45 of the variance"). A comma and "and" after one value
+# can start another statistic ("p = .04, and .13, SE = .05"), and so can a
+# further number without "and" ("p = .105, .06", "b = .21, p = .003, .08, .34"):
+# that needs "respectively", or three numbers in brackets that hold no other
+# statistic
+.p_lists <- function(x) {
+  value <- "0?\\.\\d+"
+  first <- paste0("(?<![\\w.])", .p_word, "\\s*=\\s*", value)
+  more <- paste0("(?:\\s*,\\s*", value, "(?!\\d))")
+  pattern <- paste0(
+    first, "(?:", more, "+\\s*,?)?\\s+and\\s+", value,
+    "(?=\\s*(?:[);]|,(?!\\s*[pP]\\b)|\\.(?!\\d)|$|(?:respectively|in|for|at)\\b))|",
+    first, "(?:\\s*,\\s*(?:and\\s+)?", value, ")+(?=\\s*\\)?\\s*,?\\s*respectively\\b)|",
+    "[(\\[][^()\\[\\]=<>\u2264\u2265]*", first, more, "{2,}(?=\\s*[);\\]])")
+  at <- grep(pattern, x, perl = TRUE)
+  if (!length(at)) return(x)
+  hits <- gregexpr(pattern, x[at], perl = TRUE)
+  regmatches(x[at], hits) <- lapply(regmatches(x[at], hits), \(h) {
+    gsub(paste0("(,\\s*|\\band\\s+)(", value, ")"), "\\1p = \\2", h, perl = TRUE)
+  })
+  x
 }
 
 # The p-values of a paper, as extract_p_values() returns them; with
@@ -250,6 +354,8 @@ extract_p_values <- function(paper) {
     paper <- data.frame(text = paper, text_id = seq_along(paper))
   # "p = 0\u00B70079" in the style of The Lancet (#648)
   paper <- .stat_decimal_point(paper)
+  # "the p-value was 0.14", "p = .88, .37 and .54"
+  if (!negative) paper <- .stat_text_apply(paper, \(x) .p_lists(.p_in_words(x)))
 
   # set up pattern
   operators <- c(
@@ -294,7 +400,7 @@ extract_p_values <- function(paper) {
   # changed first (.stat_decimal_point(); #648)
   end01 <- "\\s*(?:[)\\];]|,(?!\\s*\\d(?!\\d*\\s*%)))"
   number <- paste0(
-    "n\\.?s\\.?",                                   # ns
+    "[nN]\\.?[sS]\\.?(?!\\w)",                       # ns, NS
     "|\\d?\\.\\d+",                                 # a number with a decimal point
     "|[1-9](?=\\s*(?:", sci_e, "|", sci_x, "))",    # 1e-10, 5 x 10^-8
     "|10\\s*\\^?\\s*", minus, "\\s*", digits,      # 10^-15, written "10 -15"
@@ -310,7 +416,7 @@ extract_p_values <- function(paper) {
   if (negative) number <- paste0(sign, "\\s*\\d?\\.\\d+")
   pattern <- paste0(
     "(?:", .eta_p_prefix, "|", .p_symbol_prefix, ")?",
-    "\\b[pP](?:-?values?|s|['\u2019]s)?", # ways to write p (or P)
+    "\\b", .p_word,
     "(?:[\\s_-]?", .p_subscripts, ")?\\s*", # pFWE, p adj
     .p_sides, "?", # "p one-sided", "p (two-tailed)" (#695)
     "[", operators, "]{1,2}\\s*", # 1-2 operators
