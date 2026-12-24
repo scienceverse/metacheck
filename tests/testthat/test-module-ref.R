@@ -34,7 +34,8 @@ test_that("ref_consistency", {
 
   mod_output <- module_run(paper, module)
   expect_equal(mod_output$traffic_light, "yellow")   # yellow, not red (#695, point 2)
-  expect_equal(nrow(mod_output$table), 4)
+  # not Debruine (2025), which the text cites without a link (#716)
+  expect_setequal(mod_output$table$bib_id, c(2, 4, 5))
   expect_equal(mod_output$module, module)
 
   # iteration
@@ -323,6 +324,161 @@ test_that("ref_consistency reports a citation to a missing reference, and reads 
   n_cited <- module_run(p2, "ref_consistency")$summary_table$n_xrefs
   p2$xref$xref_type[p2$xref$xref_type == "bibr"] <- "bib"
   expect_equal(module_run(p2, "ref_consistency")$summary_table$n_xrefs, n_cited)
+})
+
+# a paper for ref_consistency: its sentences, its references (authors and year),
+# the citations the reader found, with the reference each is linked to (NA for
+# none), and the rows of a table
+ref_paper <- function(text, authors, year, cite = character(0), link = rep(NA_integer_, length(cite)),
+                      cells = NULL) {
+  p <- test_paper(text)
+  n <- length(authors)
+  tables <- list(
+    text = list(text = text, text_id = seq_along(text), paragraph_id = rep(1L, length(text)),
+                section_id = rep(1L, length(text)), formatted = text),
+    section = list(section_id = 1L, header = "Test", section_type = "unknown"),
+    bib = list(bib_id = seq_len(n), authors = authors, year = year,
+               title = paste("The title of reference number", seq_len(n))),
+    xref = list(xref_id = seq_along(cite), xref_type = rep("bib", length(cite)), contents = cite,
+                target_id = link,
+                text_id = vapply(cite, \(x) c(grep(x, text, fixed = TRUE), NA)[1], 1L, USE.NAMES = FALSE))
+  )
+  p <- .bibr12_paper(p$paper_id, p$info, tables, p$extraction)
+  if (!is.null(cells)) p$table <- dplyr::tibble(table_id = 1L, contents = list(cells))
+  p
+}
+
+test_that("ref_consistency looks for the authors and year before it reports a citation or reference (#716)", {
+  p <- ref_paper(
+    text = c("This is known (Debruine, 2025; Müller et al., 2019).",
+             "Nicholls and colleagues (2007, 2008) disagree.",
+             "It was measured twice (Open Science Collaboration, 2015).",
+             "Lee & Lang (2006) and Nobody (1900) found the same, see also p. 191."),
+    authors = c("DeBruine, L.", "Muller, A., Weber, B., & Koch, C.", "Nicholls, M. E. R., & Orr, C. A.",
+                "Open Science Collaboration", "Lang, A.", "Uncited, U."),
+    year = c("2025", "2019", "2008", "2015", "2006", "2011"),
+    cite = c("(Debruine, 2025;", "Nobody (1900)", "p. 191"))
+  mo <- module_run(p, "ref_consistency")
+  # Lang (2006) is not "Lee & Lang (2006)"
+  expect_setequal(stats::na.omit(mo$table$bib_id), c(5L, 6L))
+  # "p. 191" is not a citation
+  expect_equal(mo$table$contents[is.na(mo$table$bib_id)], "Nobody (1900)")
+  expect_equal(mo$summary_table$n_missing, 1)
+  expect_equal(mo$summary_table$n_extra, 2)
+  expect_equal(mo$summary_table$n_matched, 5)
+  expect_equal(mo$traffic_light, "yellow")
+  expect_match(paste(mo$report, collapse = " "), "1 citation and 4 references", fixed = TRUE)
+
+  # all found: green
+  p <- ref_paper("This is known (Debruine, 2025).", "DeBruine, L.", "2025", cite = "(Debruine, 2025)")
+  mo <- module_run(p, "ref_consistency")
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(nrow(mo$table), 0)
+})
+
+test_that("ref_consistency settles a reference only with a citation of its own authors (#716)", {
+  # reports of a paper with one citation, which the reader did not link
+  uncited <- \(cite, authors) module_run(ref_paper(paste0("This is known (", cite, ", 2013)."), authors,
+    rep("2013", length(authors)), cite = paste0("(", cite, ", 2013)")), "ref_consistency")$table$bib_id
+  two <- "Szpunar, K. K., & Schacter, D. L."
+  four <- "Szpunar, K. K., Addis, D. R., McLelland, V. C., & Schacter, D. L."
+  expect_equal(uncited("Szpunar & Schacter", c(four, two)), 1L)
+  expect_equal(uncited("Szpunar et al.", c(four, two)), 2L)
+  expect_equal(uncited("Szpunar, Addis, et al.", c(four, two)), 2L)
+  # nothing fits: the reference and the citation (NA) are both reported
+  expect_equal(uncited("Szpunar", four), c(1L, NA))
+  expect_equal(uncited("Szpunar & Addis", two), c(1L, NA))
+
+  # the ways the readers write the authors
+  for (who in c("O'Brien, K., & Van der Berg, J.", "O'Brien K, van der Berg J", "O'Brien, K; Van Der Berg, J",
+                "K. O'Brien and J. van der Berg", "O'Brien, K., III, & Van der Berg, J.")) {
+    expect_length(uncited("O'Brien & Van der Berg", who), 0)
+    expect_length(uncited("O'Brien and colleagues", who), 0)
+    expect_equal(uncited("O'Brien et al.", who), c(1L, NA), info = who)
+  }
+  expect_length(uncited("Davies", "Davies, Mark"), 0)
+  expect_length(uncited("RStudio Team", "Team, Rstudio"), 0)
+  expect_length(uncited("R Core Team", "Core, Team"), 0)
+  expect_length(uncited("WHO", "World Health Organization"), 0)
+
+  # the year in front, and the list of references printed as text
+  p <- ref_paper(c("In 2011, Ash and colleagues saw this.", "Birch, B., & Elm, E. (2002)."),
+                 c("Ash, A., & Fir, F.", "Birch, B., & Elm, E."), c("2011", "2002"))
+  expect_equal(module_run(p, "ref_consistency")$table$bib_id, 2L)
+})
+
+test_that("ref_consistency keeps references of the same author and year apart (#716)", {
+  # the first citation is linked to the first of the two; nothing cites the
+  # second. The reader also marked a citation without its text.
+  authors <- c("Smith, A., Jones, B., & Lee, C.", "Smith, A., Brown, C., & Lee, C.")
+  p <- ref_paper("This is known (Smith et al., 2010).", authors, c("2010", "2010"),
+                 cite = c("(Smith et al., 2010)", ""), link = c(1L, 1L))
+  p$xref$contents[2] <- NA
+  p$xref$text_id[2] <- 1L
+  expect_equal(module_run(p, "ref_consistency")$table$bib_id, 2L)
+  # with a letter, the second is cited
+  p <- ref_paper("This is known (Smith et al., 2010a, b).", authors, c("2010", "2010"),
+                 cite = "(Smith et al., 2010a", link = 1L)
+  p$bib$year_suffix <- c("a", "b")
+  expect_equal(module_run(p, "ref_consistency")$traffic_light, "green")
+})
+
+test_that("ref_consistency reports a citation without a year that is not in the list (#716)", {
+  cite <- c("(Nobody, n.d.)", "(Nobody, In press)", "(Nobody et al., manuscript under review)",
+            "(Elm, in press)", "submitted)", "(Fig 3B)", "(Nobody, personal communication)")
+  p <- ref_paper(paste("This is known", c(cite[1:4], "(Ash, 2001; submitted)", cite[6:7])),
+                 c("Ash, A.", "Elm, E."), c("2001", NA), cite = c("(Ash, 2001;", cite), link = c(1L, rep(NA, 7)))
+  mo <- module_run(p, "ref_consistency")
+  expect_equal(mo$table$contents, cite[1:3])
+  expect_equal(mo$summary_table$n_matched, 2)   # Elm (in press), from both sides
+  expect_match(paste(mo$report, collapse = " "), "We left out 3 texts marked as a citation", fixed = TRUE)
+})
+
+test_that("ref_consistency looks for the number in papers that cite by number (#716)", {
+  a <- c("Ash, A.", "Birch, B.", "Cedar, C.", "Date, D.", "Elm, E.", "Fir, F.")
+  y <- as.character(2001:2006)
+  extra <- \(...) module_run(ref_paper(..., authors = a, year = y), "ref_consistency")$table$bib_id
+  p <- ref_paper(c("This is known [1].", "This too [2-4].", "The mean was 5 (95% CI [5, 6]).", "Birch et al. [2] and Yew et al. [9]."),
+                 a, y, cite = c("[1]", "[2-4]", "[2]", "[9]", "Birch et al. [2]", "Yew et al. [9]"),
+                 link = c(1L, 2L, 2L, NA, NA, NA))
+  mo <- module_run(p, "ref_consistency")
+  expect_setequal(stats::na.omit(mo$table$bib_id), c(5L, 6L))
+  expect_equal(mo$table$contents[is.na(mo$table$bib_id)], c("[9]", "Yew et al. [9]"))
+
+  # results in brackets are not citations; "in 2017 [4, 5]", "COVID-19 [4, 5]" and
+  # "IL-10 [5]" are
+  square <- c("This is known [1].", "This too [2].", "And that [3].")
+  expect_equal(extra(c(square, "It took 5 [4-6] days.", "Ages were 58 [1-841].", "The scale [1-6] was new."),
+                     cite = c("[1]", "[2]", "[3]"), link = 1:3), 4:6)
+  for (s in c("Date did so in 2017 [4, 5].", "They had COVID-19 [4, 5].")) {
+    expect_equal(extra(c(square, s), cite = c("[1]", "[2]", "[3]"), link = 1:3), 6L, info = s)
+  }
+  expect_equal(extra(c(square, "It lowered IL-10 [5]."), cite = c("[1]", "[2]", "[3]"), link = 1:3), c(4L, 6L))
+  expect_equal(extra(c("This is known (1).", "This too (2).", "So F(1, 6) = 5.2 and M = 4 (5).", "And that (3, 4)."),
+                     cite = c("(1)", "(2)"), link = 1:2), 5:6)
+
+  # raised numbers, which stand right behind a word
+  raised <- c("This is known1.", "This too2,3.")
+  expect_length(extra(c(raised, "And this4-6."), cite = c("1", "2,3"), link = 1:2), 0)
+  # in a table, only there or in the column of references
+  cells <- list(c("Dose", "n", "Refs."), c("1-6 mg", "4, 5", "4"), c("4,001-6,000", "6", "5"))
+  expect_equal(extra(raised, cite = c("1", "2,3"), link = 1:2, cells = cells), 6L)
+})
+
+test_that("ref_consistency names references it could not look for (#716)", {
+  p <- ref_paper("This is known (Ash, 2001).", c("Ash, A.", NA), c("2001", "2002"),
+                 cite = "(Ash, 2001)", link = 1L)
+  mo <- module_run(p, "ref_consistency")
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$summary_table$n_extra, 0)
+  expect_equal(mo$summary_table$n_unread, 1)
+  expect_match(mo$summary_text, "entries that could be checked were cross-referenced", fixed = TRUE)
+  expect_match(paste(mo$report, collapse = " "), "We could not check whether 1 reference is cited", fixed = TRUE)
+
+  # none could be looked for: not green
+  mo <- module_run(ref_paper("This is known.", c(NA_character_, NA), c("2001", NA)), "ref_consistency")
+  expect_equal(mo$traffic_light, "na")
+  expect_match(mo$summary_text, "could not be checked", fixed = TRUE)
 })
 
 test_that("ref_accuracy counts a reference with several bib_match rows once, and ignores footnote markers in titles (U114)", {

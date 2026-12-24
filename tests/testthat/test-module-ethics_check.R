@@ -358,3 +358,30 @@ test_that("ethics_check: 'Not applicable.' under an ethics heading is a statemen
   expect_false(mo$summary_table$ethics_approved)
   expect_equal(mo$traffic_light, "yellow")
 })
+
+test_that("words about plots, plants and texts are not signs of research with people (#738)", {
+  signs <- \(body, title = "Test Paper") module_run(ds_paper(body = body, title = title), "ethics_check")$summary_table
+  not_people <- c("In total, we surveyed 59 transects, mapping over 700 plant populations.",
+                  "Plots were randomly assigned to one of two treatments.",
+                  "Early flowering and prolific pollen production were seen in all plants.",
+                  "The loss of water was compensated for by adding rain water.")
+  for (s in not_people) expect_equal(signs(c(s, "Data were collected in June."))$data_source_signs, "", info = s)
+
+  people <- c("We surveyed 523 Americans in June.",
+              "We surveyed 1,000 individuals about their diets.",
+              "We surveyed 310 veterans.",
+              "Seventy students were randomly assigned to one of two conditions.",
+              "Twenty schools were randomly assigned to the programme or the waiting list.",
+              "Forty newborns were randomly assigned to formula or breast milk.",
+              "The study ran on Prolific and took ten minutes.",
+              "They were compensated for their time.")
+  for (s in people) expect_equal(signs(c(s, "Data were collected in June."))$data_source, "own", info = s)
+  # animals are assigned at random, too
+  expect_equal(signs(c("Fourteen female guppies were randomly assigned to one of two diets.",
+                       "Data were collected in June."))$data_source, "own")
+
+  # "Comments on" in a title, like "Comment on"
+  body <- "Participants were asked to rate the words."
+  expect_equal(signs(body, "Comments on the study of Smith")$data_source,
+               signs(body, "Comment on the study of Smith")$data_source)
+})

@@ -64,14 +64,25 @@
 .ds_kinds <- list(
   consent = r"---(\b(gave|give|provided|obtained|signed)\s+(their\s+)?(written|verbal|oral|electronic|online|digital)?\s*(and\s+\w+\s+)?(informed\s+)?(consent|assent)|consent\s+(was|were)\s+obtained)---",
   recruit = r"---(\b(were|was|been)\s+recruited\b|\brecruited\s+(via|through|from|using|on)\b|\brecruitment\s+(took place|was|occurred)|\bwe\s+(recruited|enrolled)\b)---",
-  pay = paste0(r"---(\bprolific\b|\bm-?turk\b|mechanical turk|\bsona\b|cloudresearch|course credits?|\b(were|was)\s+(paid|compensated|reimbursed)\b|\bmonetary\s+(compensation|reward)|gift\s+(cards?|vouchers?)|\bhonorarium\b|received\s+[$)---",
+  pay = paste0(r"---((?-i:\bProlific\b)|\bprolific\.(co|com|ac)\b|\bm-?turk\b|mechanical turk|\bsona\b|cloudresearch|course credits?|\b(were|was)\s+(paid|compensated(?!\s+for\s+by\b)|reimbursed)\b|\bmonetary\s+(compensation|reward)|gift\s+(cards?|vouchers?)|\bhonorarium\b|received\s+[$)---",
                "\u00a3\u20ac", r"---(]\s?\d)---"),
   sample = r"---(\bM\s?age\b|\bmean\s+age\b|\bage\s+range\b|\baged\s+(between\s+)?\d|\b\d+(\.\d+)?\s?%\s+(were\s+)?(female|women|male|men)\b|\(\s?\d+\s+(female|women|males?|men)\b|\b\d+\s+(women|men|females|males)\s+(and|,))---",
-  procedure = r"---(\bparticipants\s+(completed|were\s+(asked|instructed|presented|shown|randomly|randomized|told|seated|tested))|\bwere\s+randomly\s+assigned)---",
+  procedure = r"---(\bparticipants\s+(completed|were\s+(asked|instructed|presented|shown|randomly|randomized|told|seated|tested)))---",
   generic = r"---(\b(data|responses)\s+(were|was)\s+collected\b|\bwe\s+(collected|tested|measured)\b|\bdata\s+collection\s+(took\s+place|was\s+(conducted|carried|completed)|began|started|lasted)|\bwere\s+excluded\s+(from|because|due))---",
-  interview = r"---(semi-?structured\s+interviews?|focus\s+groups?\s+(were|was)|\binterviews\s+(were|lasted)|\bwe\s+(surveyed|interviewed)\b)---",
+  interview = r"---(semi-?structured\s+interviews?|focus\s+groups?\s+(were|was)|\binterviews\s+(were|lasted)|\bwe\s+interviewed\b)---",
   animal = r"---(\b(mice|rats|monkeys|macaques|zebrafish|animals|pigs|dogs)\s+were\s+(housed|kept|maintained|trained|tested|bred|purchased|obtained)|\banimal\s+care\b|\bhoused\s+(in|under|individually))---"
 )
+# signs of two of these kinds that do not say who: transects and plants are
+# surveyed, and plots and teeth are assigned at random (#738). They count only in
+# a sentence that names people (or, for the second, animals), and "we surveyed"
+# also with what was asked ("about their diets")
+.ds_unnamed <- list(
+  procedure = r"---(\bwere\s+randomly\s+assigned\b)---",
+  interview = r"---(\bwe\s+surveyed\b)---"
+)
+.ds_people_words <- r"---(\b(participants?|subjects?|respondents?|volunteers?|people|persons?|adults?|adolescents?|teenagers|youths?|children|twins|siblings|infants|newborns|neonates|toddlers|boys|girls|women|men|mothers|fathers|parents|caregivers|couples|dyads|families|households|students?|undergraduates|freshmen|alumni|trainees|pupils|classes|classrooms|schools|teachers|patients?|clinicians|physicians|doctors|dentists|nurses|researchers|scholars|academics|scientists|\w+ologists|authors|reviewers|editors|experts|practitioners|professionals|employees|workers|managers|officers|members|staff|farmers|fishers|hunters|athletes|players|observers|listeners|speakers|residents|citizens|villagers|villages|consumers|customers|users|voters|veterans|smokers|prisoners|inmates|drivers|stakeholders|mturkers|americans|general public|nationally representative|they|who|whom)\b)---"
+.ds_animal_words <- r"---(\b(animals|individuals|(?:fe)?males?|mice|rats|monkeys|macaques|hamsters|gerbils|ferrets|zebrafish|fish|salmon|trout|frogs|tadpoles|lizards|birds|finches|chicks|chickens|pigs|piglets|dogs|cats|rabbits|sheep|lambs|goats|cows|calves|cattle|horses)\b)---"
+.ds_asked <- r"---(\babout\s+(their|how|what|whether|why)\b)---"
 # the kinds that name people or animals, as the rule counts them
 .ds_people_kinds <- c("consent", "recruit", "pay", "sample", "procedure", "interview", "animal")
 
@@ -124,7 +135,7 @@
   tutorial = r"---(\btutorial\b|\bprimer\b|\bR\s+package\b|\bintroduc\w+\s+(a|an|the)\s+(new\s+)?(method|tool|package|approach|framework))---",
   protocol = r"---(\bprotocol\b|registered\s+report|stage\s+1)---"
 )
-.ds_comment_title <- r"---(^\s*(a\s+)?(comment|commentary|reply|response|rejoinder|editorial)\b|\b(comment\s+on|reply\s+to|response\s+to|rejoinder\s+to)\b)---"
+.ds_comment_title <- r"---(^\s*(a\s+)?(comment|commentary|reply|response|rejoinder|editorial)\b|\b(comments?\s+on|reply\s+to|response\s+to|rejoinder\s+to)\b)---"
 # the same kinds of paper, suggested only by sentences in the body
 .ds_body <- list(
   simulation = r"---(simulation\s+stud|monte\s+carlo|\bwe\s+simulated\b|\bsimulated\s+(data|datasets?|samples|participants)|\bdata\s+(were|was)\s+(simulated|generated)|number\s+of\s+(simulations|iterations|replications|repetitions)|\b\d[\d,]*\s+(simulations|simulated|iterations|replications|repetitions)\b|simulation\s+conditions|set\.seed|data[- ]generating)---",
@@ -188,6 +199,15 @@
   if (!length(x)) return(logical(0))
   x[is.na(x)] <- ""
   .search_kept(pattern, x, "sentence", ignore.case = ignore.case, perl = TRUE)
+}
+
+# which texts have a sign of `kind` that does not say who (.ds_unnamed) and also the
+# words that do
+.ds_has_unnamed <- function(kind, x) {
+  who <- c(.ds_people_words, if (kind == "procedure") .ds_animal_words else .ds_asked)
+  hit <- .ds_has(.ds_unnamed[[kind]], x)
+  hit[hit] <- .ds_has(paste(who, collapse = "|"), x[hit])
+  hit
 }
 
 # the number of TRUE values per paper, in the order of `ids`
@@ -351,6 +371,7 @@
   f <- list()
   for (k in names(.ds_kinds)) {
     hit <- .ds_has(.ds_kinds[[k]], txt) & !no_recruit
+    if (k %in% names(.ds_unnamed)) hit <- hit | (.ds_has_unnamed(k, txt) & !no_recruit)
     oth <- hit & (others | (k == "recruit" & cohort & !first) | (named & !first))
     fut <- hit & !oth & future
     own <- hit & !oth & !fut
