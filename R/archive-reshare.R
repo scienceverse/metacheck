@@ -303,9 +303,10 @@ reshare_info <- function(reshare_url, id_col = 1, pb = NULL, cache = FALSE) {
   resp <- .batch_query(api_url, msg = NULL, req_func = .reshare_headers)[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(reshare_id, " could not be found on ",
-            if (host == "reshare.ukdataservice.ac.uk") "ReShare" else host, call. = FALSE)
-    obj$error <- "unfound"
+    # EPrints answers 401 for an eprint it does not have (seen 2026-10-05)
+    obj$error <- .unread_reason(resp, host, gone = c(401L, 404L, 410L))
+    warning(reshare_id, .unread_text(obj$error, paste(" could not be found on",
+              if (host == "reshare.ukdataservice.ac.uk") "ReShare" else host)), call. = FALSE)
     return(obj)
   }
 

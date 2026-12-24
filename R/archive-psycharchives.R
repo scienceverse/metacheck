@@ -389,8 +389,8 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
                               host = host)
   item_id <- item$uuid %||% item$id
   if (is.null(item) || is.null(item_id)) {
-    warning(pa_url, " could not be found", call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- attr(item, "unread") %||% "unfound"
+    warning(pa_url, .unread_text(obj$error), call. = FALSE)
     return(obj)
   }
 
@@ -474,12 +474,13 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
   return(obj)
 }
 
-# One DSpace legacy-REST request returning parsed JSON, or NULL on any failure
-# / non-200. `host` defaults to PsychArchives so any pre-existing call site
-# that never passed one keeps its exact prior behaviour. Kept internal and
-# unexported; mirrors the httr2 error handling used elsewhere.
+# One DSpace legacy-REST request returning parsed JSON, or on any failure /
+# non-200 an empty list that gives the reason (see .json_get()). `host`
+# defaults to PsychArchives so any pre-existing call site that never passed one
+# keeps its exact prior behaviour. Kept internal and unexported; mirrors the
+# httr2 error handling used elsewhere.
 .psycharchives_rest <- function(path, host = "www.psycharchives.org") {
-  .json_get(paste0("https://", host, "/rest", path))
+  .json_get(paste0("https://", host, "/rest", path), host = host)
 }
 
 # TRUE for a dc.rights value that is one of the standard words for the level
@@ -513,22 +514,29 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 # dspace7_file_download() return, which was written out in both: one row per
 # file of each link (`url_col`, name, file_url, file_location, size, isdir,
 # ext, type), for several links the links as given with the files joined.
-# `info_of(url)` gives the record of one link, or NULL (also a record with an
-# `error` column counts as not read: NULL is returned for that link).
-# `fields` names, for each attribute the result carries (a value per link,
-# named by the link), the column of the record that holds it. `say_empty`:
-# whether the progress bar is told that a record has no files.
+# `info_of(url)` gives the record of one link, or NULL. `fields` names, for
+# each attribute the result carries (a value per link, named by the link), the
+# column of the record that holds it. A record with an `error` column was not
+# read: it has no rows, and the attribute `error` gives the reason (#541).
+# `say_empty`: whether the progress bar is told that a record has no files.
 .dspace_file_listing <- function(urls, url_col, info_of, fields, pb, say_empty = FALSE) {
   with_attrs <- function(x, values) {
     for (k in names(values)) attr(x, k) <- values[[k]]
     x
   }
+  empty <- data.frame(
+    url = character(0), name = character(0), file_url = character(0),
+    file_location = character(0), size = numeric(0), isdir = logical(0),
+    ext = character(0), type = character(0))
+  names(empty)[[1]] <- url_col
   one <- function(url) {
     paste0("* Listing files from ", url, "...") |>
       list(what = _) |>
       pb$tick(0, tokens = _)
     info <- info_of(url)
-    if (is.null(info) || "error" %in% names(info)) return(NULL)
+    if (is.null(info)) return(NULL)
+    if ("error" %in% names(info))
+      return(with_attrs(empty, list(error = stats::setNames(info$error, url))))
     values <- lapply(fields, \(col) stats::setNames(info[[col]] %||% NA_character_, url))
 
     file_list <- info$files[[1]]
@@ -538,11 +546,6 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
           list(what = _) |>
           pb$tick(0, tokens = _)
       }
-      empty <- data.frame(
-        url = character(0), name = character(0), file_url = character(0),
-        file_location = character(0), size = numeric(0), isdir = logical(0),
-        ext = character(0), type = character(0))
-      names(empty)[[1]] <- url_col
       return(with_attrs(empty, values))
     }
 
@@ -569,9 +572,10 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
   # as given
   file_lists <- lapply(unique(urls) |> setdiff(NA), one)
   info <- do.call(dplyr::bind_rows, args = file_lists)
-  if (nrow(info) == 0) return(NULL)
-  df <- dplyr::left_join(stats::setNames(data.frame(urls), url_col), info, by = url_col)
-  with_attrs(df, lapply(stats::setNames(nm = names(fields)),
+  # without a file: no row, but still what is known of each record
+  df <- if (nrow(info) == 0) empty else
+    dplyr::left_join(stats::setNames(data.frame(urls), url_col), info, by = url_col)
+  with_attrs(df, lapply(stats::setNames(nm = c(names(fields), "error")),
                         \(k) unlist(lapply(file_lists, \(x) attr(x, k)))))
 }
 
@@ -589,7 +593,9 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
 #'   same item instead of re-querying PsychArchives (see
 #'   [repo_info_cache_clear()]); default `FALSE`
 #'
-#' @returns a data frame of file information (one row per public bitstream)
+#' @returns a data frame of file information (one row per public bitstream). A
+#'   link whose record could not be read has no files; the attribute `error`
+#'   gives the reason, by link
 #' @export
 #' @examples
 #' \donttest{

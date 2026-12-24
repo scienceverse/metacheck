@@ -167,8 +167,9 @@ mendeley_info <- function(mendeley_url, id_col = 1, pb = NULL, cache = FALSE) {
   resp <- .batch_query(api_url, msg = NULL)[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(mendeley_id, " could not be found", call. = FALSE)
-    obj$error <- "unfound"
+    # Mendeley answers 400 for a dataset it does not have (see below)
+    obj$error <- .unread_reason(resp, "data.mendeley.com", gone = c(400L, 404L, 410L))
+    warning(mendeley_id, .unread_text(obj$error), call. = FALSE)
     return(obj)
   }
 

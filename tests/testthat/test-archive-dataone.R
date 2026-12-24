@@ -255,6 +255,14 @@ test_that(".dataone_info asks for a DOI in upper case after a 404 (#476)", local
   seen <- character(0)
   expect_warning(metacheck:::.dataone_info("urn:uuid:abc", host = "knb.ecoinformatics.org"))
   expect_length(seen, 1)
+
+  # the second request fails: nothing is known about the dataset (#541)
+  testthat::local_mocked_bindings(.batch_query = function(urls, ...) {
+    list(if (grepl("NOPE", urls)) NULL else httr2::response(status_code = 404))
+  })
+  expect_warning(info <- metacheck:::.dataone_info("doi:10.5063/nope", host = "knb.ecoinformatics.org"),
+                 "could not be read")
+  expect_equal(info$error, "knb.ecoinformatics.org did not answer")
 }))
 
 test_that("DataONE: creators without a name part, a PID's final full stop, one fetch per dataset (U35, U40)", local({

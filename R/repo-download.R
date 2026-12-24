@@ -460,11 +460,14 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # NULL for any other status; "body", the parsed body whatever the status (the
 # Handle System gives its answer code in the body of a 404); "response", the
 # response itself. NULL in each case when the request failed or the body
-# could not be read.
+# could not be read; with `host`, the name of the server, an empty list that
+# gives the reason instead (.unread(), R/repo-info-cache.R).
 .json_get <- function(url, get = c("json", "body", "response"), plain = FALSE,
-                      timeout = NULL, accept = TRUE, follow = TRUE, check_type = TRUE) {
+                      timeout = NULL, accept = TRUE, follow = TRUE, check_type = TRUE,
+                      host = NULL) {
   get <- match.arg(get)
-  tryCatch({
+  resp <- NULL
+  out <- tryCatch({
     req <- if (plain) httr2::request(url) else .mc_request(url)
     if (accept) req <- httr2::req_headers(req, Accept = "application/json")
     if (!is.null(timeout)) req <- httr2::req_timeout(req, timeout)
@@ -472,10 +475,11 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     resp <- req |>
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_perform()
-    if (get == "response") return(resp)
-    if (get == "json" && httr2::resp_status(resp) != 200) return(NULL)
-    httr2::resp_body_json(resp, check_type = check_type)
+    if (get == "response") resp
+    else if (get == "json" && httr2::resp_status(resp) != 200) NULL
+    else httr2::resp_body_json(resp, check_type = check_type)
   }, error = \(e) NULL)
+  if (is.null(out) && !is.null(host)) .unread(resp, host) else out
 }
 
 # TRUE when one or more of `hosts` can be found on the web (see online()).

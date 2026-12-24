@@ -451,12 +451,10 @@ figshare_links <- function(paper) {
   resp <- .batch_query(api_url, msg = NULL,
                        req_func = \(req) .figshare_headers(req, host = host))[[1]]
 
-  if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    return(NA_character_)
-  }
-
-  rec <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
-  if (is.null(rec) || length(rec) == 0) return(NA_character_)
+  rec <- if (is.null(resp) || httr2::resp_status(resp) != 200) NULL else
+    tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
+  if (is.null(rec)) return(structure(NA_character_, unread = .unread_reason(resp, host)))
+  if (length(rec) == 0) return(structure(NA_character_, unread = "unfound"))
 
   as.character(rec[[1]]$id %empty_or% NA_character_)
 }
@@ -517,15 +515,18 @@ figshare_links <- function(paper) {
                        host, kind, group_id, page)
     resp <- .batch_query(api_url, msg = NULL,
                          req_func = \(req) .figshare_headers(req, host = host))[[1]]
-    if (is.null(resp) || httr2::resp_status(resp) != 200) {
+    rec <- if (is.null(resp) || httr2::resp_status(resp) != 200) NULL else
+      tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
+    if (is.null(rec)) {
       if (length(all_ids) == 0) {
-        warning("Figshare ", kind, " ", group_id, " could not be found on ", host,
-                call. = FALSE)
+        reason <- .unread_reason(resp, host)
+        warning("Figshare ", kind, " ", group_id,
+                .unread_text(reason, paste(" could not be found on", host)), call. = FALSE)
+        return(structure(all_ids, unread = reason))
       }
       break
     }
-    rec <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
-    if (is.null(rec) || length(rec) == 0) break
+    if (length(rec) == 0) break
 
     # %empty_or% (not %||%) because a$id can come back as a length-zero
     # value rather than NULL; vapply(..., character(1)) requires exactly
@@ -633,6 +634,13 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     on.exit(pb$terminate())
   }
 
+  # Why the article of a link could not be looked up, by link: such a link has
+  # no record that could give the reason
+  unread <- character(0)
+  note_unread <- function(url, found) {
+    if (!is.null(attr(found, "unread"))) unread[[url]] <<- attr(found, "unread")
+  }
+
   # The links that name no article: a project or a collection is replaced by
   # its articles, and a DOI without a readable id is looked up
   expand <- function(ids) {
@@ -644,6 +652,7 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
       if (any(has_project)) {
         project_rows <- Map(function(url, proj_id) {
           article_ids <- .figshare_group_articles("project", proj_id, host = host, pb = pb)
+          note_unread(url, article_ids)
           if (length(article_ids) == 0) return(NULL)
           data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
         }, project_urls[has_project], project_ids[has_project])
@@ -673,6 +682,7 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
       if (any(has_collection)) {
         collection_rows <- Map(function(url, coll_id) {
           article_ids <- .figshare_group_articles("collection", coll_id, host = host, pb = pb)
+          note_unread(url, article_ids)
           if (length(article_ids) == 0) return(NULL)
           data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
         }, collection_urls[has_collection], collection_ids[has_collection])
@@ -698,8 +708,10 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
       lookup_dois <- .figshare_doi_lookup_doi(lookup_urls)
       has_doi <- !is.na(lookup_dois)
       if (any(has_doi)) {
-        resolved_ids <- vapply(lookup_dois[has_doi], function(doi) {
-          .figshare_doi_lookup(doi, host = host, pb = pb) %||% NA_character_
+        resolved_ids <- vapply(which(has_doi), function(i) {
+          id <- .figshare_doi_lookup(lookup_dois[[i]], host = host, pb = pb) %||% NA_character_
+          note_unread(lookup_urls[[i]], id)
+          id
         }, character(1))
         doi_rows <- data.frame(
           figshare_url = lookup_urls[has_doi],
@@ -727,6 +739,16 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     ids_step = expand,
     key = function(id) paste(host, id),
     after = .info_error_col,
+    finish = function(data) {
+      hit <- data$figshare_url %in% names(unread) & is.na(data$figshare_id)
+      if (!any(hit)) return(data)
+      # a table that already has a column `error` keeps it, as in the join
+      own <- is.data.frame(figshare_url) && "error" %in% names(figshare_url)
+      col <- if (own) "error.figshare" else "error"
+      if (!col %in% names(data)) data[[col]] <- NA_character_
+      data[[col]][hit] <- unread[data$figshare_url[hit]]
+      if (own) data else .info_same_columns(data, .figshare_info_cols)
+    },
     cols = .figshare_info_cols)
 }
 
@@ -756,8 +778,9 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
                        req_func = \(req) .figshare_headers(req, host = host))[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(figshare_id, " could not be found on ", host, call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp, host)
+    warning(figshare_id, .unread_text(obj$error, paste(" could not be found on", host)),
+            call. = FALSE)
     return(obj)
   }
 

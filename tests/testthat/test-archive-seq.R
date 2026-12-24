@@ -125,6 +125,16 @@ test_that("a record whose archive did not answer is 'unreachable', not 'unfound'
                         .package = "httr2")
   expect_true(.seq_fetch("https://www.ebi.ac.uk/x")$unreachable)
 
+  # the archive refused the request (#541)
+  status <- 403L
+  local_mocked_bindings(req_perform = function(req, ...) httr2::response(status_code = status),
+                        .package = "httr2")
+  for (status in c(401L, 403L, 406L, 429L, 451L))
+    expect_true(.seq_fetch("https://www.ebi.ac.uk/x")$unreachable, label = status)
+  # no such record
+  for (status in c(204L, 400L, 410L))
+    expect_false(.seq_fetch("https://www.ebi.ac.uk/x")$unreachable, label = status)
+
   # the archive answered that it has no such record
   local_mocked_bindings(req_perform = function(req, ...) httr2::response(status_code = 404),
                         .package = "httr2")

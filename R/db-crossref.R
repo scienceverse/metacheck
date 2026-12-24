@@ -1022,13 +1022,15 @@ add_bib_match <- function(paper, min_score = 50, replace = TRUE) {
   # incomplete, so downstream checks that treat a missing match as a problem
   # (e.g. flagging an unresolvable DOI) could misfire. We surface it here, at
   # lookup time; the paper keeps the bib_ids for `replace = FALSE`.
-  net_err_vec <- if (!is.null(cr_data$error)) {
-    !is.na(cr_data$error) & !grepl("^HTTP 404", cr_data$error)
-  } else {
-    rep(FALSE, nrow(cr_data))
-  }
+  net_err_vec <- no_answer <- rep(FALSE, nrow(cr_data))
   if (!is.null(cr_data$error)) {
-    n_net <- sum(net_err_vec, na.rm = TRUE)
+    net_err_vec <- !is.na(cr_data$error) & !grepl("^HTTP 404", cr_data$error)
+    # A refusal by Crossref (such as HTTP 403 or 429, or a web page in place of
+    # the record) does not make a paper "not looked up" below: ref_accuracy asks
+    # doi.org only about the DOIs of papers that were looked up.
+    no_answer <- net_err_vec &
+      grepl("offline|connection|timeout|failed|http 5", tolower(cr_data$error))
+    n_net <- sum(net_err_vec)
     if (n_net > 0) {
       msg <- sprintf(
         "%d of %d reference lookups did not complete (no connection, or no usable answer from Crossref); the bib_match table may be incomplete. Run add_bib_match(paper, replace = FALSE) with a stable connection to look them up again.",
@@ -1103,10 +1105,11 @@ add_bib_match <- function(paper, min_score = 50, replace = TRUE) {
   # so a network failure on one paper is not masked by another paper's success
   add_to_paper <- \(p) {
     pi <- cr_data$paper_id == p$paper_id
-    looked_up <- any(pi) && !all(net_err_vec[pi])
+    looked_up <- any(pi) && !all(no_answer[pi])
     failed <- cr_data$bib_id[pi & net_err_vec]
     old <- p$bib_match
-    if (!looked_up && is.data.frame(old)) {
+    # no lookup of this paper succeeded: it keeps its table
+    if (is.data.frame(old) && all(net_err_vec[pi]) && (nrow(old) > 0 || !looked_up)) {
       if (length(failed)) attr(p$bib_match, "failed_bib_ids") <- failed
       return(p)
     }
@@ -1280,11 +1283,12 @@ openalex_doi <- function(doi, select = NULL) {
     i <- valid_idx[j]
     resp <- resps[[j]]
     failed <- is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400
-    limit <- if (!failed) NULL else .openalex_limit(resp)
-    oa[[i]] <- if (!is.null(limit)) list(DOI = doi[i], error = limit) else
-      if (failed) list(DOI = doi[i], error = "not found") else
+    # "not found" only when OpenAlex said so, else why there is no record (#541)
+    reason <- .openalex_limit(resp) %||%
+      sub("^unfound$", "not found", .unread_reason(resp, "OpenAlex"))
+    oa[[i]] <- if (failed) list(DOI = doi[i], error = reason) else
       tryCatch(.openalex_add_abstract(httr2::resp_body_json(resp)),
-               error = \(e) list(DOI = doi[i], error = "not found"))
+               error = \(e) list(DOI = doi[i], error = reason))
   }
   return(oa)
 }

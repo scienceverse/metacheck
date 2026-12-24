@@ -386,8 +386,9 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
       resp_upper <- .batch_query(
         paste0("https://", host, api_base, "object/",
                utils::URLencode(upper, reserved = TRUE)), msg = NULL)[[1]]
+      # the second answer counts, also when it failed
+      resp <- resp_upper
       if (!is.null(resp_upper) && httr2::resp_status(resp_upper) == 200) {
-        resp <- resp_upper
         pid <- upper
         epid <- utils::URLencode(pid, reserved = TRUE)
         obj_url <- paste0("https://", host, api_base, "object/", epid)
@@ -396,8 +397,8 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   }
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(pid, " could not be found on ", host, call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp, host)
+    warning(pid, .unread_text(obj$error, paste(" could not be found on", host)), call. = FALSE)
     return(obj)
   }
 

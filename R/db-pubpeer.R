@@ -36,8 +36,12 @@ pubpeer_comments <- function(doi) {
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_perform(),
     error = \(e) NULL)
-  if (!is.null(resp) && httr2::resp_status(resp) == 200) {
-    data <- httr2::resp_body_json(resp)
+  data <- if (!is.null(resp) && httr2::resp_status(resp) == 200) {
+    tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
+  }
+  # an answer without `feedbacks` (a web page, an error message) says nothing
+  # about comments: it is a failed request, not "no comments" (#541)
+  if (is.list(data) && !is.null(data$feedbacks)) {
     # feedback without an id cannot be matched to a DOI; when none had one,
     # the table had no doi column and the join below stopped (U14)
     feedbacks <- Filter(\(fb) length(fb$id) == 1, data$feedbacks)

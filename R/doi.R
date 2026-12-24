@@ -186,8 +186,9 @@ doi_resolves <- function(doi, timeout = 10) {
       # a connection failure comes back from .batch_query() as NULL (U33)
       if (is.null(resp) || inherits(resp, "error")) return(NA)
       status <- httr2::resp_status(resp)
-      if (status == 429L || status >= 500L) return(NA)
-      if (status != 200L) return(FALSE)
+      # doi.org answers 404 for a DOI that does not exist; any other answer
+      # says nothing about the DOI
+      if (status != 200L) return(if (status == 404L) FALSE else NA)
 
       body <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
       code <- if (is.list(body)) body[["responseCode"]] else NULL

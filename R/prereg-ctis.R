@@ -14,7 +14,9 @@
   resp <- .prereg_get(paste0("https://euclinicaltrials.eu/ctis-public-api/retrieve/", id), "CTIS")
   if (is.character(resp)) return(resp)
   body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE), error = \(e) NULL)
-  if (is.null(body) || is.null(body$ctNumber)) return("not found on CTIS")
+  if (is.null(body)) return("CTIS's answer could not be read")
+  # CTIS answers {} for a number it does not have
+  if (is.null(body$ctNumber)) return("not found on CTIS")
   body
 }
 

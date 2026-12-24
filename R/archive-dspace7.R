@@ -437,12 +437,13 @@ dspace7_links <- function(paper) {
   resolved
 }
 
-# One DSpace 7 REST request returning parsed JSON, or NULL on any failure /
-# non-200. Mirrors .psycharchives_rest()'s error handling. `path` is
-# relative to the installation's /server/api; `url` instead takes a full
-# address, for following a `_links.next` page link as given.
-.dspace7_rest <- function(path, host, url = paste0("https://", host, "/server/api", path)) {
-  .json_get(url)
+# One DSpace 7 REST request returning parsed JSON, or on any failure / non-200
+# an empty list that gives the reason. Mirrors .psycharchives_rest()'s error
+# handling. `path` is relative to the installation's /server/api; `url`
+# instead takes a full address, for following a `_links.next` page link as
+# given (NULL when it fails).
+.dspace7_rest <- function(path, host = NULL, url = paste0("https://", host, "/server/api", path)) {
+  .json_get(url, host = host)
 }
 
 # The uuid of the item a handle names, from /pid/find without following its
@@ -453,12 +454,15 @@ dspace7_links <- function(paper) {
 # second time anyway, because query parameters such as `embed` do not
 # survive the redirect. Reading the uuid from the Location header instead
 # saves that download. A 200 answer (an installation that does not
-# redirect) is read the same way the followed redirect used to be.
+# redirect) is read the same way the followed redirect used to be. NA when
+# there is none, with the reason in the attribute `unread` when the server
+# gave no answer to read.
 .dspace7_find_uuid <- function(host, handle) {
   url <- paste0("https://", host, "/server/api/pid/find?id=",
                 utils::URLencode(handle, reserved = TRUE))
   resp <- .json_get(url, get = "response", follow = FALSE)
-  if (is.null(resp)) return(NA_character_)
+  unread <- structure(NA_character_, unread = .unread_reason(resp, host))
+  if (is.null(resp)) return(unread)
 
   status <- httr2::resp_status(resp)
   uuid_pat <- "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -469,9 +473,9 @@ dspace7_links <- function(paper) {
   }
   if (status == 200) {
     found <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
-    return(found$uuid %empty_or% NA_character_)
+    return(found$uuid %empty_or% unread)
   }
-  NA_character_
+  unread
 }
 
 # One item, with its bundles and their bitstreams embedded, in a single
@@ -546,15 +550,14 @@ dspace7_links <- function(paper) {
   if (!is.na(uuid) && nzchar(uuid)) {
     item <- .dspace7_item(host, uuid)
   }
-  if (is.null(item) && !is.na(handle) && nzchar(handle)) {
+  if (is.null(item$uuid) && !is.na(handle) && nzchar(handle)) {
     found_uuid <- .dspace7_find_uuid(host, handle)
-    if (!is.na(found_uuid)) {
-      item <- .dspace7_item(host, found_uuid)
-    }
+    item <- if (!is.na(found_uuid)) .dspace7_item(host, found_uuid) else
+      structure(list(), unread = attr(found_uuid, "unread"))
   }
-  if (is.null(item) || is.null(item$uuid)) {
-    warning(host, " (", item_label, ") could not be found", call. = FALSE)
-    obj$error <- "unfound"
+  if (is.null(item$uuid)) {
+    obj$error <- attr(item, "unread") %||% "unfound"
+    warning(host, " (", item_label, ")", .unread_text(obj$error), call. = FALSE)
     return(obj)
   }
   obj$dspace7_uuid <- item$uuid
@@ -628,7 +631,9 @@ dspace7_links <- function(paper) {
 #' @param dspace7_url a vector of DSpace 7 item URLs
 #' @param pb a progress bar passed from another function
 #'
-#' @returns a data frame of file information (one row per public file)
+#' @returns a data frame of file information (one row per public file). A link
+#'   whose record could not be read has no files; the attribute \code{error}
+#'   gives the reason, by link
 #' @export
 #' @examples
 #' \donttest{

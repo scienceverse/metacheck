@@ -16,7 +16,9 @@ same item instead of re-querying PsychArchives (see
 \code{\link[=repo_info_cache_clear]{repo_info_cache_clear()}}); default \code{FALSE}}
 }
 \value{
-a data frame of file information (one row per public bitstream)
+a data frame of file information (one row per public bitstream). A
+link whose record could not be read has no files; the attribute \code{error}
+gives the reason, by link
 }
 \description{
 Lists the publicly retrievable bitstreams of one or more PsychArchives items

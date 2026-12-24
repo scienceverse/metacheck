@@ -171,9 +171,9 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
   }
 
   doc <- .fsd_ddi_xml(study_id)
-  if (is.null(doc)) {
-    warning(fsd_url, " could not be found", call. = FALSE)
-    obj$error <- "unfound"
+  if (!inherits(doc, "xml_document")) {
+    obj$error <- attr(doc, "unread") %||% "unfound"
+    warning(fsd_url, .unread_text(obj$error), call. = FALSE)
     return(obj)
   }
 
@@ -230,16 +230,19 @@ fsd_info <- function(fsd_url, id_col = 1, pb = NULL, cache = FALSE) {
 # document declares a default namespace, xmlns="ddi:codebook:2_5", which
 # would otherwise make every plain-tag-name XPath below match nothing --
 # xml_ns_strip() is xml2's documented way to make a namespaced document
-# queryable with plain XPath). Returns NULL on any failure / non-200.
+# queryable with plain XPath). NULL when the answer cannot be read as XML, and
+# without an answer / non-200 an empty list that gives the reason (.unread(),
+# R/repo-info-cache.R).
 .fsd_ddi_xml <- function(study_id) {
   url <- sprintf("%s/%s/DDI/%s_eng.xml", .FSD_DDI_BASE, study_id, study_id)
+  resp <- NULL
   tryCatch({
     resp <- .mc_request(url) |>
       httr2::req_error(is_error = \(resp) FALSE) |>
       httr2::req_perform()
-    if (httr2::resp_status(resp) != 200) return(NULL)
+    if (httr2::resp_status(resp) != 200) return(.unread(resp, "services.fsd.tuni.fi"))
     doc <- xml2::read_xml(httr2::resp_body_string(resp))
     xml2::xml_ns_strip(doc)
     doc
-  }, error = \(e) NULL)
+  }, error = \(e) if (is.null(resp)) .unread(resp, "services.fsd.tuni.fi"))
 }

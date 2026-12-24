@@ -221,10 +221,15 @@ test_that(".figshare_group_articles asks the project or the collection address, 
     "https://data.4tu.nl/v2/collections/8/articles?page=1&page_size=100",
     "https://data.4tu.nl/v2/collections/8/articles?page=2&page_size=100"))
 
-  local_mocked_bindings(.batch_query = function(urls, ...) list(NULL))
+  local_mocked_bindings(.batch_query = function(urls, ...) list(httr2::response(404)))
   expect_warning(ids <- .figshare_group_articles("collection", "9"),
                  "Figshare collection 9 could not be found on api.figshare.com")
-  expect_equal(ids, character(0))
+  expect_length(ids, 0)
+  # no answer is not "not found" (#541)
+  local_mocked_bindings(.batch_query = function(urls, ...) list(NULL))
+  expect_warning(ids <- .figshare_group_articles("collection", "9"),
+                 "Figshare collection 9 could not be read: api.figshare.com did not answer")
+  expect_length(ids, 0)
 }))
 
 test_that("figshare_info expands a project url into one row per article", {

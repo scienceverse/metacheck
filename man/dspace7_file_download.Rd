@@ -12,7 +12,9 @@ dspace7_file_download(dspace7_url, pb = NULL)
 \item{pb}{a progress bar passed from another function}
 }
 \value{
-a data frame of file information (one row per public file)
+a data frame of file information (one row per public file). A link
+whose record could not be read has no files; the attribute \code{error}
+gives the reason, by link
 }
 \description{
 Lists the publicly retrievable files (the item's ORIGINAL bundle) of one or

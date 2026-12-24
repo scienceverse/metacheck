@@ -13,7 +13,7 @@ gitlab_tree_files(repo)
 a list with:
 \describe{
 \item{\code{gated}}{logical; \code{TRUE} only when the project could
-not be listed at all (invalid/inaccessible)}
+not be listed at all (invalid/inaccessible, or no answer from GitLab)}
 \item{\code{reason}}{character reason, or \code{NA}}
 \item{\code{files}}{data.frame with repo/clean_repo/name/path/
 download_url/size/type, or \code{NULL} when the tree could not be

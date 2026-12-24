@@ -294,8 +294,8 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
   resp <- .batch_query(api_url, msg = NULL, req_func = .dryad_headers)[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(dryad_doi, " could not be found on Dryad", call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp, "datadryad.org")
+    warning(dryad_doi, .unread_text(obj$error, " could not be found on Dryad"), call. = FALSE)
     return(obj)
   }
 

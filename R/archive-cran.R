@@ -90,7 +90,8 @@ cran_links <- function(paper) {
 #' @returns a data frame with a row per address: `cran_url`, `package`,
 #'   `title`, `creators` (names separated by "; "), `version`,
 #'   `publication_date`, `description`, `resource_type` ("Software"), and
-#'   `error` ("unfound" when CRAN has no such package). Given a table, that
+#'   `error` ("unfound" when CRAN has no such package, "unreachable" when the
+#'   database did not answer or refused the request). Given a table, that
 #'   table with these columns joined to it: one row per row of the table, all
 #'   its columns kept, the addresses under the name they have in the table; a
 #'   column the table already has gets `.cran` after its name in the record
@@ -120,10 +121,10 @@ cran_info <- function(cran_url, id_col = 1, pb = NULL, cache = FALSE) {
     obj <- data.frame(cran_url = u, package = pkg, title = NA_character_, creators = NA_character_,
                       version = NA_character_, publication_date = NA_character_, description = NA_character_,
                       resource_type = "Software", error = NA_character_)
-    txt <- .seq_get(paste0("https://crandb.r-pkg.org/", pkg))
-    j <- tryCatch(jsonlite::fromJSON(txt %||% ""), error = \(e) NULL)
+    got <- .seq_fetch(paste0("https://crandb.r-pkg.org/", pkg))
+    j <- tryCatch(jsonlite::fromJSON(got$text %||% ""), error = \(e) NULL)
     if (is.null(j) || is.null(j$Package)) {
-      obj$error <- "unfound"
+      obj$error <- .seq_not_read(got)
     } else {
       obj$title <- gsub("\\s+", " ", j$Title %||% NA_character_)
       obj$creators <- .cran_people(j$Author %||% j$Maintainer %||% NA_character_)

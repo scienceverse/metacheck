@@ -209,6 +209,11 @@ test_that(".dspace7_info resolves a handle in two requests and follows bitstream
   info2 <- .dspace7_info("repository.gatech.edu", uuid = uuid)
   expect_equal(info2$files[[1]]$name, c("a.csv", "b.csv", "c.csv"))
   expect_length(seen$urls, 2)
+
+  # a uuid that names no item: the handle is used
+  info3 <- .dspace7_info("repository.gatech.edu", uuid = "00000000-0000-0000-0000-000000000000",
+                         handle = "1853/67239")
+  expect_equal(info3$dspace7_uuid, uuid)
 }))
 
 test_that(".dspace7_info warns when a bitstream page cannot be read", local({

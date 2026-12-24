@@ -66,7 +66,7 @@
   resp <- .prereg_get(url, "PROSPERO", headers = list(`prospero-auth-token` = token))
   if (is.character(resp)) return(resp)
   body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE), error = \(e) NULL)
-  if (is.null(body)) return("PROSPERO's answer could not be read")
+  if (is.null(body$json)) return("PROSPERO's answer could not be read")
   if (!length(body$json)) return("not found on PROSPERO")
   body
 }

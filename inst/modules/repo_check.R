@@ -495,6 +495,13 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
     repo_error
   }
 
+  # The same for the two DSpace blocks, whose file table carries the reasons
+  # as an attribute: a value per link, named by the link (#541)
+  listing_errors <- function(repo_error, repo_url, files) {
+    err <- attr(files, "error")
+    link_errors(repo_error, repo_url, data.frame(url = names(err), error = unname(err)), "url")
+  }
+
   # For a platform's tryCatch(): a failure anywhere in its block stops it
   # before its links are flagged, so every link of the platform that has no
   # reason yet gets the error's message; otherwise the link would look like
@@ -1383,6 +1390,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (length(pa_urls) > 0) {
     tryCatch({
       pa_file_list <- psycharchives_file_download(pa_urls, pb = pb, cache = cache)
+      repos$repo_error <- listing_errors(repos$repo_error, repos$repo_url, pa_file_list)
 
       # Flag items whose DSpace rights are restricted/embargoed. The REST API
       # only lists publicly retrievable bitstreams, so restricted files never
@@ -1449,6 +1457,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (length(dspace7_urls) > 0) {
     tryCatch({
       dspace7_file_list <- dspace7_file_download(dspace7_urls, pb = pb)
+      repos$repo_error <- listing_errors(repos$repo_error, repos$repo_url, dspace7_file_list)
 
       # doi/license (dc.identifier.doi / dc.rights*) carried as attributes by
       # dspace7_file_download() rather than columns, same as pa_doi/pa_rights

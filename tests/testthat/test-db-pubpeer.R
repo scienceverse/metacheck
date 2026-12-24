@@ -69,6 +69,19 @@ test_that("pubpeer_comments: one DOI is sent as an array; feedback without id or
   expect_equal(r$total_comments, c(3, 0))   # one row per DOI, first feedback
 })
 
+test_that("pubpeer_comments: an answer that is not PubPeer's is a failed request, not no comments (#541)", {
+  answer <- httr2::response(200, headers = "Content-Type: text/html",
+                            body = charToRaw("<html><body>Checking your browser</body></html>"))
+  local_mocked_bindings(req_perform = function(req, ...) answer, .package = "httr2")
+  # stopped with "Unexpected content type"
+  expect_null(pubpeer_comments("10.1/abc"))
+  # gave 0 comments
+  answer <- httr2::response_json(body = list(status = "error", message = "Too many requests"))
+  expect_null(pubpeer_comments("10.1/abc"))
+  answer <- httr2::response_json(body = list(feedbacks = list()))
+  expect_equal(pubpeer_comments("10.1/abc")$total_comments, 0)
+})
+
 test_that("check_orcid is FALSE for NA or an X before the check digit (U14)", {
   withr::local_options(scienceverse.verbose = FALSE)
   expect_false(check_orcid(NA))

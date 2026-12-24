@@ -140,3 +140,27 @@ test_that("the paper's own registration or a trial it mentions", {
   p$section$header <- "Trial registration"
   expect_equal(registration_ids(p)$role, "registration")
 })
+
+test_that("a registry's answer that is not a record is 'not found' only when it says so (#541)", {
+  answer <- \(body, type) function(req) httr2::response(200, url = req$url, headers = paste("Content-Type:", type), body = charToRaw(body))
+  fetched <- \(answer) httr2::with_mocked_responses(answer, c(
+    .drks_fetch("DRKS00023505"), .aea_fetch("AEARCTR-0001234"), .ctis_fetch("2023-507164-39-00"),
+    .prospero_fetch("CRD42018089581"), .inplasy_fetch("INPLASY202050001")))
+  # a page in place of the record, such as a check of the browser
+  expect_equal(fetched(answer("<html><body>Checking your browser</body></html>", "text/html")), c(
+    "DRKS's answer could not be read", "the AEA RCT Registry's answer could not be read",
+    "CTIS's answer could not be read", "PROSPERO's answer could not be read",
+    "INPLASY's page gives no protocol"))
+  # what each registry answers for a number it does not have
+  gone <- \(answer, fetch, id) httr2::with_mocked_responses(answer, fetch(id))
+  expect_equal(gone(answer('<p>No study data for the given DRKS ID "DRKS00000000" found.</p>', "text/html"),
+                    .drks_fetch, "DRKS00000000"), "not found on DRKS")
+  expect_equal(gone(answer("<p>Trial not found.</p>", "text/html"), .aea_fetch, "AEARCTR-9999999"),
+               "not found on the AEA RCT Registry")
+  expect_equal(gone(answer("{}", "application/json"), .ctis_fetch, "2023-599999-99-00"), "not found on CTIS")
+  expect_equal(gone(answer('{"record": {}, "json": []}', "application/json"), .prospero_fetch, "CRD420251000000"),
+               "not found on PROSPERO")
+  # an answer without the list of records does not say so
+  expect_equal(gone(answer('{"message": "Try again later"}', "application/json"), .prospero_fetch, "CRD42018089581"),
+               "PROSPERO's answer could not be read")
+})

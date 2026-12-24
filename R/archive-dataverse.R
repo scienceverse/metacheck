@@ -726,8 +726,8 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
   resp <- .batch_query(api_url, msg = NULL, req_func = .dataverse_headers)[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(doi, " could not be found on ", host, call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp, host)
+    warning(doi, .unread_text(obj$error, paste(" could not be found on", host)), call. = FALSE)
     return(obj)
   }
 

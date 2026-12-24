@@ -681,6 +681,48 @@ test_that("add_bib_match(replace = FALSE) looks up only what has no good match (
   expect_null(asked)
 })
 
+test_that("add_bib_match counts a refusal by CrossRef as a lookup that did not complete (#541)", {
+  p <- test_paper("Refused")
+  p$bib <- data.frame(bib_id = 1:2, doi = c("10.1098/a", "10.1098/b"), title = c("T1", "T2"),
+                      container = "J", authors = "Smith, A")
+  answer <- httr2::response(429)
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = \(urls, ...) lapply(urls, \(u) answer))
+  expect_message(out <- add_bib_match(p), "2 of 2 reference lookups did not complete")
+  # the DOIs can still be checked: ref_accuracy asks doi.org about a paper that
+  # was looked up
+  expect_true(attr(out$bib_match, "looked_up"))
+  expect_equal(attr(out$bib_match, "failed_bib_ids"), 1:2)
+  # also when the paper has a table without rows
+  empty <- p
+  empty$bib_match <- data.frame(bib_id = integer(0))
+  expect_true(attr(suppressMessages(add_bib_match(empty))$bib_match, "looked_up"))
+  answer <- httr2::response(403)
+  expect_message(out <- add_bib_match(p), "2 of 2 reference lookups did not complete (no connection, or no usable answer from Crossref)", fixed = TRUE)
+  expect_true(attr(out$bib_match, "looked_up"))
+  # a web page in place of the record
+  answer <- httr2::response(200, headers = "Content-Type: text/html", body = charToRaw("<html></html>"))
+  expect_message(add_bib_match(p), "2 of 2 reference lookups did not complete")
+  # CrossRef does not have the DOIs
+  answer <- httr2::response(404)
+  expect_no_message(out <- add_bib_match(p))
+  expect_true(attr(out$bib_match, "looked_up"))
+})
+
+test_that("openalex_doi says 'not found' only when OpenAlex said so (#541)", {
+  answer <- NULL
+  local_mocked_bindings(online = \(...) TRUE, .batch_query = \(urls, ...) lapply(urls, \(u) answer))
+  error <- \() openalex_doi("10.1098/a")[[1]]$error
+  expect_equal(error(), "OpenAlex did not answer")
+  answer <- httr2::response(503)
+  expect_equal(error(), "OpenAlex did not answer (HTTP 503)")
+  answer <- httr2::response(403)
+  expect_equal(error(), "OpenAlex refused the request (HTTP 403)")
+  answer <- httr2::response(404)
+  expect_equal(error(), "not found")
+  answer <- httr2::response(200, headers = "Content-Type: text/html", body = charToRaw("<html></html>"))
+  expect_equal(error(), "parse_error")
+})
+
 test_that("crossref_query offline returns one row per structured reference and add_bib_match does not error", {
   local_mocked_bindings(online = \(...) FALSE)
   p <- test_paper("Offline test")

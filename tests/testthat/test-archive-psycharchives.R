@@ -217,6 +217,33 @@ test_that("psycharchives_info looks up every link, also after one that fails (A2
   expect_false(any(is.na(info$PA_title[2:3])))
 }))
 
+test_that("psycharchives_file_download says why a record could not be read (#541)", local({
+  url <- paste0("https://hdl.handle.net/20.500.12034/", 1:3)
+  files <- list()
+  httr2::local_mocked_responses(function(req) {
+    if (grepl("/1?", req$url, fixed = TRUE)) return(httr2::response(503))
+    httr2::response_json(body = list(
+      uuid = "u", name = "An item", bitstreams = if (grepl("/3?", req$url, fixed = TRUE)) files else list(),
+      metadata = list(list(key = "dc.rights", value = "restrictedAccess"))))
+  })
+  down <- stats::setNames("www.psycharchives.org did not answer (HTTP 503)", url[1])
+  one <- suppressWarnings(psycharchives_file_download(url[1]))
+  expect_equal(nrow(one), 0)
+  expect_equal(attr(one, "error"), down)
+
+  # beside records that were read, but list no file
+  some <- suppressWarnings(psycharchives_file_download(url))
+  expect_equal(nrow(some), 0)
+  expect_equal(attr(some, "error"), down)
+  expect_equal(attr(some, "rights"), stats::setNames(rep("restrictedAccess", 2), url[2:3]))
+
+  # and beside one with a file
+  files <- list(list(name = "data.csv", sizeBytes = 1, retrieveLink = "/rest/bitstreams/b/retrieve"))
+  some <- suppressWarnings(psycharchives_file_download(url))
+  expect_equal(some$name, c(NA, NA, "data.csv"))
+  expect_equal(attr(some, "error"), down)
+}))
+
 test_that("psycharchives_file_download gives NULL for no link (A2-9)", {
   expect_null(psycharchives_file_download(character(0)))
 })

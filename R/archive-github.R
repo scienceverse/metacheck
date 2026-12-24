@@ -448,7 +448,8 @@ github_files <- function(repo, dir = "",
 #' @returns a list with:
 #' \describe{
 #'   \item{\code{gated}}{logical; \code{TRUE} only when the repository could
-#'     not be listed at all (invalid/inaccessible, or a truncated tree)}
+#'     not be listed at all (invalid/inaccessible, no answer from GitHub, or a
+#'     truncated tree)}
 #'   \item{\code{reason}}{character reason, or \code{NA}}
 #'   \item{\code{files}}{data.frame shaped like \code{github_files()} output
 #'     (\code{repo}, \code{clean_repo}, \code{name}, \code{path},
@@ -512,7 +513,7 @@ github_tree_files <- function(repo) {
                 default_branch = NA_character_, license = NA_character_))
   }
   if (is.null(meta_resp) || httr2::resp_status(meta_resp) != 200) {
-    return(.github_crawl(repo, "main", NA_character_))
+    return(.github_crawl(repo, "main", NA_character_, meta_resp))
   }
 
   meta           <- httr2::resp_body_json(meta_resp)
@@ -553,7 +554,7 @@ github_tree_files <- function(repo) {
                 default_branch = default_branch, license = license, info = info))
   }
   if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
-    crawled <- .github_crawl(repo, default_branch, license)
+    crawled <- .github_crawl(repo, default_branch, license, tree_resp)
     crawled$info <- info
     return(crawled)
   }
@@ -673,14 +674,20 @@ github_tree_files <- function(repo) {
 
 # The /contents/ crawl of github_files(), for when the tree could not be
 # fetched. A crawl that GitHub's limit stopped is "not listed", like the tree
-# requests above, rather than a repository without files.
-.github_crawl <- function(repo, default_branch, license) {
+# requests above, rather than a repository without files. So is one that found
+# nothing after the request before it (`resp`, NULL without an answer) failed:
+# only 409 ("Git Repository is empty.") and 404 say that there are no files.
+.github_crawl <- function(repo, default_branch, license, resp) {
   files_df <- tryCatch(github_files(repo, recursive = TRUE), error = \(e) NULL)
   problem <- .key_problem("github")
   if (is.null(files_df) && identical(problem$problem, "limit")) {
     return(list(gated = TRUE, files = NULL,
                 reason = paste0("API rate limit exhausted: ",
                                 .key_problem_message("github", "limit", problem$until)),
+                default_branch = default_branch, license = license))
+  }
+  if (is.null(files_df) && (is.null(resp) || !httr2::resp_status(resp) %in% c(404L, 409L))) {
+    return(list(gated = TRUE, files = NULL, reason = .unread_reason(resp, "GitHub"),
                 default_branch = default_branch, license = license))
   }
   list(gated = FALSE, reason = NA_character_, files = files_df,

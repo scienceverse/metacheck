@@ -270,7 +270,7 @@ gitlab_pat <- function(pat = NULL) {
 #' @returns a list with:
 #' \describe{
 #'   \item{\code{gated}}{logical; \code{TRUE} only when the project could
-#'     not be listed at all (invalid/inaccessible)}
+#'     not be listed at all (invalid/inaccessible, or no answer from GitLab)}
 #'   \item{\code{reason}}{character reason, or \code{NA}}
 #'   \item{\code{files}}{data.frame with repo/clean_repo/name/path/
 #'     download_url/size/type, or \code{NULL} when the tree could not be
@@ -327,8 +327,10 @@ gitlab_tree_files <- function(repo) {
                 default_branch = NA_character_, license = NA_character_))
   }
   if (is.null(meta_resp) || httr2::resp_status(meta_resp) != 200) {
+    # only 404 says that there is no such repository (or a private one)
+    reason <- .unread_reason(meta_resp, "GitLab")
     return(list(gated = TRUE,
-                reason = "invalid or inaccessible GitLab repository",
+                reason = if (reason == "unfound") "invalid or inaccessible GitLab repository" else reason,
                 files  = NULL, default_branch = NA_character_,
                 license = NA_character_))
   }
@@ -367,10 +369,11 @@ gitlab_tree_files <- function(repo) {
                   default_branch = default_branch, license = license))
     }
     if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
-      # no answer, a server error, or a later page that fails says nothing
-      # about the files: not listed, rather than listed in part or as empty
+      # no answer, an error other than 404, or a later page that fails says
+      # nothing about the files: not listed, rather than listed in part or as
+      # empty
       if (page > 1L || is.null(tree_resp) ||
-          httr2::resp_status(tree_resp) >= 500) {
+          httr2::resp_status(tree_resp) != 404) {
         return(list(gated = TRUE,
                     reason = "GitLab did not send the whole file list",
                     files = NULL, default_branch = default_branch,
