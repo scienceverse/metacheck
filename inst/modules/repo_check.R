@@ -793,6 +793,7 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       parent_urls_new <- setdiff(parent_urls_all, osf_urls)
 
       closed_parent_urls <- character(0)
+      failed_parents <- character(0)
       if (length(parent_urls_new) > 0) {
         parent_info <- suppressWarnings(
           lapply(parent_urls_new, \(x) {
@@ -848,6 +849,14 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
         # rather than silently listing nothing for it.
         closed_parent_urls <- union(closed_parent_urls,
           setdiff(parent_urls_new, parent_info$osf_url))
+        # A parent whose lookup failed or was refused is not known to be
+        # closed. It is reported as not checked, with the reason, as a link in
+        # the paper is (#501), and not as an empty repository.
+        failed <- parent_info[parent_info$osf_url %in% parent_urls_new &
+                                parent_info$osf_type %in% osf_failed_types, , drop = FALSE]
+        failed_parents <- .col_chr(failed, "error")
+        failed_parents[is.na(failed_parents)] <- "the OSF could not look this link up"
+        names(failed_parents) <- failed$osf_url
       }
 
       # A project and a registration made from it, both with files under the
@@ -895,6 +904,8 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
             "closed registration source (files retrieved from registration: ",
             regs[paste(new$paper_id, new$parent)][is_closed & has_files], ")")
           repo_err[is_closed & !has_files] <- "closed registration source"
+          is_failed <- new$parent %in% names(failed_parents) & !has_files
+          repo_err[is_failed] <- failed_parents[new$parent[is_failed]]
           repos <- dplyr::bind_rows(
             repos,
             data.frame(paper_id = new$paper_id, repo_url = new$parent,

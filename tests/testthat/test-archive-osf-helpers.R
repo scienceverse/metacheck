@@ -446,7 +446,70 @@ test_that(".osf_parse_response keeps the reason a lookup failed (#501)", {
   # a failed lookup is not kept in the listing cache
   expect_false(metacheck:::.repo_info_ok(r))
   # a private project is not a failure
-  expect_equal(parse(403)$osf_type, "private")
+  expect_equal(parse(401)$osf_type, "private")
+})
+
+test_that("a refusal of the OSF without a reason does not make a project private", {
+  json <- function(status, body, url = "https://api.osf.io/v2/") httr2::response(
+    status_code = status, url = url, body = charToRaw(body),
+    headers = list(`Content-Type` = "application/json"))
+  # what the OSF answers for a private project, and what it answered for every
+  # project on 24 December 2026
+  private <- json(401, '{"errors":[{"detail":"Authentication credentials were not provided."}],"meta":{"version":"2.0"}}')
+  no_access <- json(403, '{"errors":[{"detail":"You do not have permission to perform this action."}]}')
+  refused <- json(403, '{"code":"403","message":"Forbidden","RequestId":"34a9c4e3"}')
+  expect_false(metacheck:::.osf_refused(private))
+  expect_false(metacheck:::.osf_refused(no_access))
+  expect_true(metacheck:::.osf_refused(refused))
+  expect_true(metacheck:::.osf_refused(httr2::response(status_code = 403)))
+  expect_false(metacheck:::.osf_refused(simpleError("no answer")))
+
+  expect_equal(metacheck:::.osf_parse_response(private, osf_id = "abcde")$osf_type, "private")
+  expect_equal(metacheck:::.osf_parse_response(no_access, osf_id = "abcde")$osf_type, "private")
+  expect_warning(r <- metacheck:::.osf_parse_response(refused, osf_id = "abcde"),
+                 "abcde: the OSF refused the request")
+  expect_equal(r$osf_type, "error")
+  expect_equal(r$error, "the OSF refused the request (HTTP 403); try again later")
+  expect_false(metacheck:::.repo_info_ok(r))
+
+  # a link the OSF gave no answer about, asked for once and not kept
+  asked <- 0
+  answer <- refused
+  httr2::local_mocked_responses(function(req) {
+    asked <<- asked + 1
+    answer
+  })
+  withr::local_options(metacheck.osf.delay = 0, metacheck.osf.cache = TRUE)
+  osf_cache_clear()
+  testthat::local_mocked_bindings(.osf_snapshot_registration = function(...) NULL)
+  expect_equal(osf_type("abcde"), "unreachable")
+  expect_equal(asked, 1)
+  expect_equal(metacheck:::.osf_lookup("abcde")$type, "unreachable")
+  expect_equal(asked, 2)
+  expect_false(exists("abcde|", envir = metacheck:::.osf_lookup_cache))
+  answer <- private
+  expect_equal(osf_type("abcde"), "inaccessible")
+  expect_equal(metacheck:::.osf_lookup("abcde")$type, "inaccessible")
+  osf_cache_clear()
+
+  # it says nothing about a key either
+  answer <- refused
+  check <- function(url) metacheck:::.key_check_request(url, list(Authorization = "Bearer x"))
+  expect_equal(check("https://api.osf.io/v2/preprints/khbvy/"), NA)
+  expect_false(check("https://gitlab.com/api/v4/projects/278964"))
+  answer <- private
+  expect_false(check("https://api.osf.io/v2/preprints/khbvy/"))
+
+  # nor when a token is validated: public without the token, refused with it
+  httr2::local_mocked_responses(function(req) {
+    if ("Authorization" %in% names(req$headers)) refused else json(200, '{"data":[]}')
+  })
+  testthat::local_mocked_bindings(online = function(...) TRUE)
+  withr::local_envvar(OSF_PAT = "a-token-not-checked-before")
+  expect_warning(ok <- metacheck:::.osf_pat_validate(), "the OSF refused the request")
+  expect_false(ok)
+  expect_equal(Sys.getenv("OSF_PAT"), "a-token-not-checked-before")
+  expect_null(metacheck:::.key_checked[["osf a-token-not-checked-before"]])
 })
 
 test_that("a refused OSF request is not reported as not found, and a file is asked for without contributors (#672)", {
@@ -483,18 +546,24 @@ test_that("a refused OSF request is not reported as not found, and a file is ask
 test_that("an OSF refusal (private) is not kept in the lasting cache, and an old one is asked again", local({
   withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
   n_calls <- 0
+  status <- 403
   local_mocked_bindings(.batch_query = function(urls, ...) {
     n_calls <<- n_calls + length(urls)
-    lapply(urls, \(u) httr2::response(status_code = 403))
+    lapply(urls, \(u) httr2::response(status_code = status))
   })
-  # a refusal is given, but not stored
+  # a refusal is given, but not stored: neither one without a reason, nor
+  # that of a private project
+  expect_warning(r <- metacheck:::.osf_info("abcde", cache = TRUE), "refused the request")
+  expect_equal(r$osf_type, "error")
+  expect_null(metacheck:::.repo_info_cache_get("osf", "abcde"))
+  status <- 401
   r <- metacheck:::.osf_info("abcde", cache = TRUE)
   expect_equal(r$osf_type, "private")
   expect_null(metacheck:::.repo_info_cache_get("osf", "abcde"))
   # one stored before is not reused: the OSF is asked again
   metacheck:::.repo_info_cache_put("osf", "fghij", data.frame(osf_id = "fghij", osf_type = "private", public = FALSE))
   metacheck:::.osf_info("fghij", cache = TRUE)
-  expect_equal(n_calls, 2)
+  expect_equal(n_calls, 3)
 }))
 
 test_that("osf_file_download on a folders-only project, and osf_api_check offline (U53)", {

@@ -250,6 +250,7 @@ test_that(".osf_status_error classifies OSF's HTTP error statuses", {
   # when tried that way).
   expect_equal(metacheck:::.osf_status_error(403), "forbidden")
   expect_equal(metacheck:::.osf_status_error(401), "forbidden")
+  expect_equal(metacheck:::.osf_status_error(403, refused = TRUE), "refused")
   expect_equal(metacheck:::.osf_status_error(404), "not_found")
   expect_equal(metacheck:::.osf_status_error(410), "gone")
   expect_equal(metacheck:::.osf_status_error(500), "request_failed")
@@ -627,6 +628,31 @@ test_that("osf_info: the result kept for the session depends on id_col", {
   withr::local_envvar(OSF_PAT = "")
   expect_equal(metacheck:::.osf_cache_key(c("b", "a", "b"), TRUE),
                "a|b::recursive=TRUE")
+})
+
+test_that("osf_info does not keep a private project in the lasting cache of listings", {
+  # it was kept for good: also a public project that the OSF had refused to
+  # show for a while, and a private one that its authors made public later
+  withr::local_options(metacheck.osf.cache = FALSE,
+                       metacheck.repo_info_cache.dir = withr::local_tempdir())
+  asked <- 0
+  type <- "private"
+  local_mocked_bindings(.osf_info = function(osf_id, pb = NULL, cache = FALSE) {
+    asked <<- asked + 1
+    data.frame(osf_id = osf_id, osf_type = type, public = type != "private")
+  })
+  key <- metacheck:::.osf_cache_key("abcde", TRUE)
+  expect_equal(osf_info("abcde", recursive = TRUE, cache = TRUE)$osf_type, "private")
+  expect_null(metacheck:::.repo_info_cache_get("osf_listing", key))
+  # one stored before is asked for again
+  metacheck:::.repo_info_cache_put("osf_listing", key,
+                                   data.frame(osf_id = "abcde", osf_type = "private", public = FALSE))
+  type <- "files"
+  expect_equal(osf_info("abcde", recursive = TRUE, cache = TRUE)$osf_type, "files")
+  expect_equal(asked, 2)
+  # a public one is kept
+  expect_equal(osf_info("abcde", recursive = TRUE, cache = TRUE)$osf_type, "files")
+  expect_equal(asked, 2)
 })
 
 test_that("osf_info - view_only", {

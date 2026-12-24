@@ -125,13 +125,22 @@ osf_pat <- function(pat = NULL) {
   }
 
   # try with PAT authorisation
-  sc_auth <- tryCatch(
+  auth <- tryCatch(
     req |>
       httr2::req_headers(Authorization = sprintf("Bearer %s", osf_pat)) |>
-      httr2::req_perform() |>
-      httr2::resp_status(),
-    error = \(e) NA
+      httr2::req_perform(),
+    error = \(e) NULL
   )
+  sc_auth <- if (is.null(auth)) NA else httr2::resp_status(auth)
+
+  # refused without a reason, which says nothing about the token
+  if (.osf_refused(auth)) {
+    warning(
+      "The OSF_PAT could not be validated because the OSF refused the request; try again later.",
+      call. = FALSE
+    )
+    return(FALSE)
+  }
 
   # authorised access success; remembered, so .osf_headers() does not check
   # the key a second time (see .key_use())
@@ -521,6 +530,18 @@ osf_pat <- function(pat = NULL) {
   paste(unique(d[nzchar(d)]), collapse = "; ")
 }
 
+# Whether the OSF turned a request away without looking at it: HTTP 403 with
+# no reason of the OSF's own. For a project that is not public the OSF
+# answers 401, or 403 with a key that may not see it, and names the reason in
+# "errors". A 403 without one ('{"code":"403","message":"Forbidden",
+# "RequestId":...}') says nothing about the project: on 23 and 24 December
+# 2026 every request of metacheck from one computer got it for hours, also
+# for public projects.
+.osf_refused <- function(resp) {
+  inherits(resp, "httr2_response") && httr2::resp_status(resp) == 403 &&
+    is.null(.osf_errors(resp))
+}
+
 # Whether the OSF refused a request because of its `embed` parameter (HTTP
 # 400 with an error whose source is "embed"): an item without contributors,
 # such as a single file, cannot have them added (#672).
@@ -550,6 +571,13 @@ osf_pat <- function(pat = NULL) {
     if (sc == 200) {
       content <- httr2::resp_body_json(resp, simplifyVector = TRUE)
       all_data <- content$data
+    } else if (.osf_refused(resp)) {
+      # public projects were reported as private (see .osf_refused())
+      warning(if (is.na(id)) "An OSF resource" else id,
+              ": the OSF refused the request (HTTP 403) without a reason, which it ",
+              "at times does for public projects too. Try again later.", call. = FALSE)
+      return(data.frame(osf_id = id, osf_type = "error",
+                        error = "the OSF refused the request (HTTP 403); try again later"))
     } else if (sc %in% c(401, 403)) {
       return(data.frame(osf_id = id,
                         osf_type = "private",
@@ -1055,7 +1083,7 @@ osf_user_projects <- function(user_id, pb = NULL) {
       if (is.null(resp) || inherits(resp, "error")) next
       if (httr2::resp_status(resp) != 200) {
         # 401/403 means the project exists but this token cannot read it
-        if (httr2::resp_status(resp) %in% c(401, 403)) {
+        if (httr2::resp_status(resp) %in% c(401, 403) && !.osf_refused(resp)) {
           out$public[unnamed[i]] <- FALSE
         }
         next

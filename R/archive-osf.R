@@ -277,6 +277,9 @@ osf_info <- function(osf_url, id_col = 1,
   if (!is.null(disk_key) && nchar(disk_key) > 150) disk_key <- NULL
   if (!is.null(disk_key)) {
     hit <- .repo_info_cache_get("osf_listing", disk_key)
+    # "private" is not kept any more (see the end of this function); one
+    # stored before that is asked for again
+    if (is.data.frame(hit) && any(.col_chr(hit, "osf_type") %in% "private")) hit <- NULL
     if (is.data.frame(hit)) {
       # a listing stored with a project's first 10 contributors only gets the
       # full list, and is stored again with it (#682)
@@ -414,7 +417,8 @@ osf_info <- function(osf_url, id_col = 1,
         if (budget_left() < 1) { cut <<- TRUE; break }
         res <- osf_get_all_pages(urls[k])
         err <- attr(res, "osf_error")
-        if (identical(err, "request_failed") || !is.null(attr(res, "osf_incomplete")) ||
+        if (isTRUE(err %in% c("request_failed", "refused")) ||
+            !is.null(attr(res, "osf_incomplete")) ||
             (identical(err, "forbidden") && is_public && .osf_refusable_url(urls[k])))
           failed_urls <<- c(failed_urls, urls[k])
         out[[k]] <- res
@@ -624,11 +628,12 @@ osf_info <- function(osf_url, id_col = 1,
   # for the next run to go on with (see `st` above); the progress file is
   # removed once the listing is complete. After a failed or short folder
   # nothing new is stored, so a gap is never kept as part of a listing; a
-  # stored progress file then stays as it was.
+  # stored progress file then stays as it was. A private item is not kept in
+  # the lasting cache, as in .osf_info(): it can be made public later.
   failed <- !is.na(.col_chr(data, "error"))
   if (!any(failed) && !short) {
     if (use_cache) assign(if (cut) cut_key else cache_key, data, envir = .osf_listing_cache)
-    if (!is.null(disk_key)) {
+    if (!is.null(disk_key) && !any(.col_chr(data, "osf_type") %in% "private")) {
       if (cut) {
         .repo_info_cache_put("osf_listing_part", disk_key, st)
       } else {
@@ -743,9 +748,9 @@ osf_check_id <- function(osf_id) {
 #' @returns the type, or `"inaccessible"` when the GUID is a validly-formed
 #'   OSF ID but the OSF refused it or does not have it (private, embargoed,
 #'   withdrawn, or deleted), or `"unreachable"` when the request itself failed
-#'   (no connection, a server error, or too many requests), so nothing is
-#'   known about the link -- both distinct from `NA`, which means the input
-#'   was not a valid OSF ID at all
+#'   (no connection, a server error, too many requests, or a refusal without a
+#'   reason), so nothing is known about the link -- both distinct from `NA`,
+#'   which means the input was not a valid OSF ID at all
 #' @export
 #'
 #' @examples
@@ -783,10 +788,11 @@ osf_type <- function(guid) {
   info <- osf_get_all_pages(url)
 
   # A request that failed (no connection, a server error, too many requests)
-  # says nothing about the link: "inaccessible" made prereg_check call such a
-  # link private, embargoed or withdrawn (#541)
+  # or was turned away says nothing about the link: "inaccessible" made
+  # prereg_check call such a link private, embargoed or withdrawn (#541)
   err <- attr(info, "osf_error")
-  if (!is.null(err)) return(if (identical(err, "request_failed")) "unreachable" else "inaccessible")
+  if (!is.null(err))
+    return(if (err %in% c("request_failed", "refused")) "unreachable" else "inaccessible")
 
   otype <- info$relationships$referent$links$related$meta$type
 
@@ -814,8 +820,14 @@ osf_type <- function(guid) {
 # a status that is not an error (2xx, or a transient one already retried by
 # req_retry()). Pulled out of osf_get_all_pages() as a pure function so the
 # status -> kind mapping is directly testable without mocking HTTP at all.
-.osf_status_error <- function(status) {
-  if (status %in% c(401, 403)) "forbidden"
+# `refused`: the OSF turned the request away without a reason
+# (.osf_refused()), so nothing is known about the item. A lookup that was
+# refused is not asked again, as a failed one is: the OSF may refuse all for
+# hours. A folder that was refused is asked for once more, after a wait, as
+# the folders of a public project were before (see osf_info()).
+.osf_status_error <- function(status, refused = FALSE) {
+  if (refused) "refused"
+  else if (status %in% c(401, 403)) "forbidden"
   else if (status == 404) "not_found"
   else if (status == 410) "gone"
   else if (status >= 400) "request_failed"
@@ -867,9 +879,10 @@ osf_type <- function(guid) {
 #' @returns a table of the returned data. When the request could not be
 #'   completed (e.g. a private, embargoed, withdrawn, or deleted resource, or
 #'   a network failure), this is an empty `list()` with an `osf_error`
-#'   attribute set to `"forbidden"`, `"not_found"`, `"gone"`, or
-#'   `"request_failed"` (a bare `NULL` cannot carry attributes in R, so it
-#'   would silently discard this) -- callers that only check
+#'   attribute set to `"forbidden"`, `"not_found"`, `"gone"`, `"refused"` (the
+#'   OSF turned the request away without a reason, which it at times does for
+#'   public items too), or `"request_failed"` (a bare `NULL` cannot carry
+#'   attributes in R, so it would silently discard this) -- callers that only check
 #'   `length(result) == 0` keep working unchanged, and callers that need to
 #'   tell "inaccessible" apart from "genuinely empty" can check
 #'   `attr(result, "osf_error")`.
@@ -1076,7 +1089,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     # rather than parsing whatever body the error page happens to carry as if
     # it were real data (which used to silently look identical to "this
     # resource genuinely has no data").
-    err <- .osf_status_error(sc)
+    err <- .osf_status_error(sc, .osf_refused(resp))
     if (!is.null(err)) {
       logger("osf_get_all_pages", list(url = url, status = sc))
       if (sc == 429) .key_limit_reached("osf")
@@ -1184,9 +1197,9 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     }
     return(answer("unreachable"))
   }
-  # a failed request says nothing about the link (#541), and is asked again
-  # the next time
-  if (identical(err, "request_failed")) return(answer("unreachable"))
+  # a request that failed or was turned away says nothing about the link
+  # (#541), and is asked again the next time
+  if (isTRUE(err %in% c("request_failed", "refused"))) return(answer("unreachable"))
   if (!is.null(err)) {
     out <- answer("inaccessible")
   } else {
@@ -1297,7 +1310,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     r <- resps[[i]]
     if (inherits(r, "error")) return(.osf_error_result("request_failed"))
     sc <- httr2::resp_status(r)
-    err <- .osf_status_error(sc)
+    err <- .osf_status_error(sc, .osf_refused(r))
     if (!is.null(err)) {
       logger("osf_get_all_pages", list(url = urls[i], status = sc))
       if (sc == 429) .key_limit_reached("osf")

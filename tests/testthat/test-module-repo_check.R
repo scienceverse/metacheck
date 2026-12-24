@@ -1389,6 +1389,40 @@ test_that("repo_check reports OSF links it could not check, instead of dropping 
   osf_cache_clear()
 })
 
+test_that("repo_check reports the project of a registration that could not be looked up as not checked", {
+  # it was reported as an empty repository without a README, although nothing
+  # was known about it
+  reason <- "the OSF refused the request (HTTP 403); try again later"
+  reg_file <- FALSE
+  osf_info_mock <- function(osf_url, recursive = TRUE, pb = NULL, cache = FALSE, ...) {
+    row <- function(type, ...) utils::modifyList(
+      data.frame(osf_url = osf_url, osf_type = type, parent = NA_character_, kind = NA_character_,
+                 public = NA, name = NA_character_, path = NA_character_, download_url = NA_character_,
+                 size = NA_real_, filetype = NA_character_, provider = NA_character_,
+                 error = NA_character_), list(...))
+    if (!grepl("bbbbb", osf_url)) return(row("error", error = reason))
+    reg <- row("registrations", parent = "ccccc", public = TRUE)
+    if (!reg_file) return(reg)
+    rbind(reg, row("files", kind = "file", public = TRUE, name = "data.csv", path = "/data.csv",
+                   download_url = "https://osf.io/download/data", size = 10, filetype = "data",
+                   provider = "osfstorage"))
+  }
+  local_mocked_bindings(online = \(...) TRUE, osf_info = osf_info_mock)
+  paper <- test_paper(text = "Data: https://osf.io/bbbbb")
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_equal(mo$gated_repos$repo_url, "https://osf.io/ccccc")
+  expect_equal(mo$gated_repos$repo_error, reason)
+  expect_match(mo$summary_text, "We could not check 1 repository", fixed = TRUE)
+  expect_false(grepl("empty repositor|closed", mo$summary_text))
+  expect_equal(mo$traffic_light, "yellow")
+
+  # the registration's own files are listed, as before
+  reg_file <- TRUE
+  mo <- module_run(paper, "repo_check", peek_zips = FALSE, references = FALSE)
+  expect_equal(mo$table$file_name, "data.csv")
+  expect_equal(mo$table$repo_url, "https://osf.io/ccccc")
+})
+
 test_that("an invalid OSF link is reported, and a nameless file does not stop the naming check (U122)", {
   # with only invalid OSF ids, filter(osf_type ...) found the osf_type()
   # function and dplyr's error text became the reason; beside valid links the
