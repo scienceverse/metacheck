@@ -423,6 +423,101 @@ test_that("ref_consistency keeps references of the same author and year apart (#
   expect_equal(module_run(p, "ref_consistency")$traffic_light, "green")
 })
 
+test_that("ref_consistency reads short names, names in capitals and given names (#716)", {
+  # whether the paper's only reference is found in its sentence
+  cited <- \(text, who) nrow(module_run(ref_paper(text, who, "2020"), "ref_consistency")$table) == 0
+  expect_true(cited("Shown by Li & Zhang (2020).", "Li J, Zhang Y"))
+  expect_false(cited("Group J (2020) scored higher.", "Li J"))
+  for (who in c("SMITH, J., LI, K., & LEE, M.", "SMITH J, LI K, LEE M")) {
+    expect_true(cited("Shown by Smith, Li, and Lee (2020).", who), info = who)
+    expect_false(cited("Shown by Smith (2020).", who), info = who)
+  }
+  expect_true(cited("Shown by Li (2020).", "LI, A."))
+  # "Jr." is no name, and a double name can be written with or without a hyphen
+  expect_true(cited("Shown by Behmer and Fournier (2020).", "Behmer, L P; Jr, ; Fournier, L R"))
+  expect_true(cited("Shown by Reales-Avilés (2020).", "Reales Avilés, J. M."))
+  expect_true(cited("Shown by Reales Avilés (2020).", "Reales-Avilés, J. M."))
+  expect_true(cited("Gezeigt von Müller und Schmidt (2020).", "Müller, A., & Schmidt, B."))
+  # one author, not two
+  for (who in c("DeBruine, Lisa M", "DeBruine, Lisa Marie")) {
+    expect_true(cited("Shown by DeBruine (2020).", who), info = who)
+    expect_false(cited("Shown by DeBruine and colleagues (2020).", who), info = who)
+  }
+  # an organisation's capitals, but not those of "R Core Team"
+  expect_true(cited("The NHS (2020) recommends it.", "National Health Service"))
+  expect_false(cited("We conducted an RCT (2020) in five hospitals.", "R Core Team"))
+})
+
+test_that("ref_consistency takes no citation of another reference for one of this reference (#716)", {
+  # a paper that cites the first of its two references, and what is reported of it
+  reported <- \(cite, authors, link = 1L) module_run(ref_paper(paste0("Shown by ", cite, "."), authors,
+    c("2020", "2020"), cite = cite, link = link), "ref_consistency")$table$bib_id
+  expect_equal(reported("Berg (2020)", c("Berg, A.", "van der Berg, J.")), 2L)
+  expect_equal(reported("American Heart Association (2020)",
+                        c("American Heart Association", "American Psychological Association")), 2L)
+  three <- c("Lee, A., Lang, B., & Kim, C.", "Lang, B., & Kim, C.")
+  expect_equal(reported("Lee, Lang, & Kim (2020)", three), 2L)
+  # linked to the wrong one of the two: the names count
+  expect_length(reported("Lang & Kim (2020)", three), 0)
+  # double names, also when the reader made no link
+  for (link in c(1L, NA)) {
+    expect_equal(reported("Smith-Brown (2020)", c("Smith-Brown, A.", "Brown, B."), link), 2L)
+    expect_equal(reported("O'Brien (2020)", c("O'Brien, K.", "Brien, M."), link), 2L)
+  }
+  # but a dash can also stand before a name
+  expect_length(reported("one theory\u2014Brown (2020)", c("Brown, B.", "Brown, B."), NA), 0)
+  # two authors of the same name, linked to the reference of one of them
+  expect_length(reported("Hartigan & Hartigan (2020)", c("Hartigan, J., & Hartigan, P.", "Hartigan, P."), 2L), 0)
+
+  # the letter of another citation in the sentence
+  p <- ref_paper("Both Smith (2010) and Jones (2010b) found this.", c("Smith, A.", "Smith, A.", "Jones, B."),
+                 rep("2010", 3), cite = c("Smith (2010)", "Jones (2010b)"), link = c(1L, 3L))
+  p$bib$year_suffix <- c("a", "b", "b")
+  expect_equal(module_run(p, "ref_consistency")$table$bib_id, 2L)
+  # "" for no letter, as in papers from Grobid
+  p <- ref_paper("This is known (Smith et al., 2010).",
+                 c("Smith, A., Jones, B., & Lee, C.", "Smith, A., Brown, C., & Lee, C."), c("2010", "2010"),
+                 cite = "(Smith et al., 2010)", link = 1L)
+  p$bib$year_suffix <- c("", "")
+  expect_equal(module_run(p, "ref_consistency")$table$bib_id, 2L)
+  p <- ref_paper("This is known (Smith, 2010a).", "Smith, A.", "2010")
+  p$bib$year_suffix <- ""
+  expect_equal(module_run(p, "ref_consistency")$traffic_light, "green")
+})
+
+test_that("ref_consistency looks at the place of a citation in its sentence (#716)", {
+  # both are marked as "(2020)", and only Smith is in the list
+  p <- ref_paper("Smith (2020) found one thing, while Jones (2020) found another.", "Smith, A.", "2020",
+                 cite = c("(2020)", "(2020)"), link = c(1L, NA))
+  mo <- module_run(p, "ref_consistency")
+  expect_equal(mo$summary_table$n_missing, 1)
+  expect_equal(mo$summary_table$n_matched, 0)
+  p <- ref_paper("Jones (2020) found one thing, while Smith (2020) found another.", "Smith, A.", "2020",
+                 cite = c("(2020)", "(2020)"))
+  mo <- module_run(p, "ref_consistency")
+  expect_equal(mo$summary_table$n_missing, 1)
+  expect_equal(mo$summary_table$n_matched, 2)   # the citation and the reference
+  expect_named(mo$table, c("paper_id", "bib_id", "reference", "contents", "text"))
+})
+
+test_that("ref_consistency takes no date for a citation (#716)", {
+  extra <- \(text, who, year) module_run(ref_paper(text, who, year), "ref_consistency")$summary_table$n_extra
+  expect_equal(extra("The study was done in May 2020.", "May, R. M.", "2020"), 1)
+  expect_equal(extra("This is known (May 2020).", "May, R. M.", "2020"), 0)
+  expect_equal(extra("May (2020) says so.", "May, R. M.", "2020"), 0)
+  expect_equal(extra("In 2020, Smith (2019) was replicated.", c("Smith, A.", "Smith, A."), c("2019", "2020")), 1)
+  expect_equal(extra("In 2020, Smith et al. (2019) were replicated.", "Smith, A., Jones, B., & Lee, C.", "2020"), 1)
+  expect_equal(extra("In 2020, Smith replicated this.", "Smith, A.", "2020"), 0)
+
+  # what is reported of a text that is marked as a citation
+  missing <- \(cite) module_run(ref_paper(paste("Known", cite), "Ash, A.", "2001", cite = cite),
+                                "ref_consistency")$summary_table$n_missing
+  for (cite in c("April 13, 2004)", "August 11,2017.", "(31 December 2013)", "to May 3, 2021)", "May 26, 2017,190"))
+    expect_equal(missing(cite), 0, info = cite)
+  for (cite in c("May 2020)", "(April & May, 2020)", "Poort and Rodd (2017, May 30)", "(Smith, May 5, 2020)"))
+    expect_equal(missing(cite), 1, info = cite)
+})
+
 test_that("ref_consistency reports a citation without a year that is not in the list (#716)", {
   cite <- c("(Nobody, n.d.)", "(Nobody, In press)", "(Nobody et al., manuscript under review)",
             "(Elm, in press)", "submitted)", "(Fig 3B)", "(Nobody, personal communication)")
@@ -457,12 +552,34 @@ test_that("ref_consistency looks for the number in papers that cite by number (#
   expect_equal(extra(c("This is known (1).", "This too (2).", "So F(1, 6) = 5.2 and M = 4 (5).", "And that (3, 4)."),
                      cite = c("(1)", "(2)"), link = 1:2), 5:6)
 
+  # the numbers of equations and pages are none, either
+  expect_equal(extra(c("This is known (1).", "This too (2).", "It follows from Eq. (3) and equation (4)."),
+                     cite = c("(1)", "(2)"), link = 1:2), 3:6)
+
   # raised numbers, which stand right behind a word
   raised <- c("This is known1.", "This too2,3.")
   expect_length(extra(c(raised, "And this4-6."), cite = c("1", "2,3"), link = 1:2), 0)
+  expect_equal(extra(c(raised, "They say so (p.4, pp.5-6)."), cite = c("1", "2,3"), link = 1:2), 4:6)
   # in a table, only there or in the column of references
   cells <- list(c("Dose", "n", "Refs."), c("1-6 mg", "4, 5", "4"), c("4,001-6,000", "6", "5"))
   expect_equal(extra(raised, cite = c("1", "2,3"), link = 1:2, cells = cells), 6L)
+})
+
+test_that("ref_consistency reads the numbers of a citation without a link (#716)", {
+  # what is reported of a citation without a link, in a paper with four references
+  missing <- \(cite, known = c("[1]", "[2]", "[3]", "[4]")) module_run(
+    ref_paper(c(paste0("Known ", known, "."), paste0("See ", cite, ".")), c("Ash, A.", "Birch, B.", "Cedar, C.", "Date, D."),
+              as.character(2001:2004), cite = c(known, cite), link = c(1:4, NA)), "ref_consistency")$table$contents
+  for (cite in c("[2-4]", "[1-2-3]", "[2--4]", "[3-", "Buschman et al. [4]")) expect_length(missing(cite), 0)
+  for (cite in c("[2-9]", "[3-4-5]", "Buschman et al. [9]")) expect_equal(missing(cite), cite)
+  # a number of more than three figures is no citation, and neither is a date
+  for (cite in c("See [1-9999999999]", "See [2020-01-01]", "[30-11-2017]", "[19-6-30]")) expect_length(missing(cite), 0)
+  # in round brackets only behind a name
+  for (cite in c("Buschman et al. (999)", "Tapki (70)")) {
+    expect_equal(missing(cite), cite)
+    expect_equal(missing(cite, c("(1)", "(2)", "(3)", "(4)")), cite)
+  }
+  for (cite in c("Buschman et al. (4)", "patients (120)", "BRCA (949)")) expect_length(missing(cite), 0)
 })
 
 test_that("ref_consistency names references it could not look for (#716)", {
@@ -1232,6 +1349,13 @@ test_that("ref_accuracy discovers synthetic errors and ignores cosmetic differen
   # a paper that lost its scores (a record without a score for a reference
   # that cites no DOI): the record may come from a title search, so a flag
   r <- run(\(p) { p$bib_match$doi[m] <- "10.1037/alias-of-the-cited"; p })
+  expect_false(r$doi_alias)
+  expect_true(r$doi_mismatch)
+  # also after a new lookup that kept this record
+  r <- run(\(p) {
+    p$bib_match$doi[m] <- "10.1037/alias-of-the-cited"
+    add_bib_match(p, replace = FALSE)
+  })
   expect_false(r$doi_alias)
   expect_true(r$doi_mismatch)
 })

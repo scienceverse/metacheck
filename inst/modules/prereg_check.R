@@ -52,6 +52,8 @@ prereg_check <- function(paper, cache = FALSE, llm = llm_use()) {
                         links_osf$href, ignore.case = TRUE, perl = TRUE)
   links_ap$href <- sub("^(?!https://[a-z]).*?(?=(www\\.)?aspredicted\\.org)", "https://",
                        links_ap$href, ignore.case = TRUE, perl = TRUE)
+  # AsPredicted's home page is no preregistration
+  links_ap <- links_ap[!.ap_path(links_ap$href) %in% "", , drop = FALSE]
   # registration numbers of the other registries (ClinicalTrials.gov, ISRCTN,
   # the WHO's primary registries, PROSPERO, ...): found and named, not read
   regs_other <- registration_ids(paper)

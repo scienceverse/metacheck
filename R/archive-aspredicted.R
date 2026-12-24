@@ -19,8 +19,8 @@ aspredicted_links <- function(paper) {
   in_text <- text_search(paper, "(?:https?://)?aspredicted\\.org/[A-Za-z0-9_./?=&-]*[A-Za-z0-9_/]",
                          return = "match", perl = TRUE) |>
     dplyr::select(href = text, dplyr::any_of(c("text_id", "paper_id")))
-  in_text$href <- sub("^(?!https?://)", "https://", in_text$href, perl = TRUE)
-  key <- function(h) tolower(sub("^https?://(www\\.)?", "", sub("/+$", "", h)))
+  in_text$href <- sub("^(?!https?://)", "https://", in_text$href, ignore.case = TRUE, perl = TRUE)
+  key <- function(h) sub("^https?://(www\\.)?", "", tolower(sub("/+$", "", h)))
   in_text <- in_text[!paste(in_text$paper_id, key(in_text$href)) %in%
                        paste(found$paper_id, key(found$href)), , drop = FALSE]
   in_text <- in_text[!duplicated(paste(in_text$paper_id, key(in_text$href))), , drop = FALSE]
@@ -443,16 +443,23 @@ aspredicted_info <- function(ap_url, id_col = 1, wait = 1, cache = FALSE, pb = N
     return(obj)
   }
 
-  # Read the content with specified encoding
-  html <- httr2::resp_body_string(resp) |>
-    xml2::read_html()
-
-  body <- .xml_all(html, "//body") |>
-    rvest::html_text2() # xml2::xml_text()
+  # Read the content with specified encoding; an answer that is no web page, or
+  # an empty one, has no text
+  body <- tryCatch({
+    html <- xml2::read_html(charToRaw(httr2::resp_body_string(resp)), encoding = "UTF-8")
+    paste(rvest::html_text2(.xml_all(html, "//body")), collapse = "\n")
+  }, error = \(e) "")
 
   if (grepl("CLICK after solving captcha", body, fixed = TRUE)) {
     warning("Log in to AsPredicted to bypass the CAPTCHA", call. = FALSE)
     obj$error <- "captcha"
+    return(obj)
+  }
+
+  # a page with none of AsPredicted's questions is a notice or an error page
+  if (!any(vapply(.ap_questions, grepl, logical(1), x = tolower(body), fixed = TRUE))) {
+    obj$error <- "the page shows no preregistration"
+    warning(ap_url, " error: ", obj$error, call. = FALSE)
     return(obj)
   }
 

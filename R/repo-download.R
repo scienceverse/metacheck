@@ -478,6 +478,8 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     else if (get == "json" && httr2::resp_status(resp) != 200) NULL
     else httr2::resp_body_json(resp, check_type = check_type)
   }, error = \(e) NULL)
+  # a text or a number alone ("Too many requests") is not an answer to read
+  if (!is.list(out)) out <- NULL
   if (is.null(out) && !is.null(host)) .unread(resp, host) else out
 }
 

@@ -57,6 +57,18 @@ test_that("prereg_check reads the study's AEA registration", {
   expect_match(report, "4,197 individuals", fixed = TRUE)
 }, mock = "mock")
 
+test_that("a long sample size is shown from its start", {
+  # a long cell is cut around the text of another cell of its row, here "public"
+  ae <- data.frame(
+    id = "AEARCTR-0001234", url = "https://www.socialscienceregistry.org/trials/1234",
+    date_registered = "2016-07-26", date_start = "2016-09-01",
+    registered_prospectively = TRUE, days_registered_after_start = -37L, sample_size = 1200L,
+    sample_size_text = paste0("1,200 pupils. ", strrep("The power is 80%. ", 20), "All are in public schools."),
+    primary_outcomes = "Test score", analysis_plan = "public")
+  report <- paste(unlist(metacheck:::.prereg_aea_report(ae)), collapse = "\n")
+  expect_match(report, "1,200 pupils", fixed = TRUE)
+})
+
 test_that("a registration given as a link to its page is read (#662)", {
   metacheck:::.prereg_session_clear()
   p <- test_paper("The experiment was registered: https://www.socialscienceregistry.org/trials/1234.")

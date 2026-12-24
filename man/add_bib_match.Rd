@@ -13,11 +13,13 @@ add_bib_match(paper, min_score = 50, replace = TRUE)
 
 \item{replace}{\code{TRUE} (the default) looks up every reference and replaces
 the matches the paper has. \code{FALSE} looks up only the references without a
-match, with one that scores below \code{min_score}, or whose last lookup
-failed, and keeps the other matches; a weak match stays when no better one
-is found. A score of 1 or less is on bibr's 0-1 scale, where \code{min_score}
-counts as a percentage. The paper object remembers which lookups failed; a
-file written with \code{\link[=paper_write]{paper_write()}} does not.}
+match, with one that scores below \code{min_score}, or whose lookup failed with
+\code{TRUE}, and keeps the other matches. When nothing better is found, a weak
+match stays, but a match whose lookup failed with \code{TRUE} is removed, as
+\code{TRUE} would have done. A score of 1 or less is on bibr's 0-1 scale, where
+\code{min_score} counts as a percentage (100 at most). The paper object
+remembers which lookups failed; a file written with \code{\link[=paper_write]{paper_write()}} does
+not.}
 }
 \value{
 the paper or paperlist with bib_match table added

@@ -638,7 +638,7 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
   # no record that could give the reason
   unread <- character(0)
   note_unread <- function(url, found) {
-    if (!is.null(attr(found, "unread"))) unread[[url]] <<- attr(found, "unread")
+    if (!is.null(attr(found, "unread"))) unread[[as.character(url)]] <<- attr(found, "unread")
   }
 
   # The links that name no article: a project or a collection is replaced by
@@ -742,12 +742,14 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     finish = function(data) {
       hit <- data$figshare_url %in% names(unread) & is.na(data$figshare_id)
       if (!any(hit)) return(data)
+      # no article was looked up, so no record brought its columns
+      if (all(is.na(data$figshare_id))) data <- .info_add_columns(data, .figshare_info_cols)
       # a table that already has a column `error` keeps it, as in the join
       own <- is.data.frame(figshare_url) && "error" %in% names(figshare_url)
       col <- if (own) "error.figshare" else "error"
       if (!col %in% names(data)) data[[col]] <- NA_character_
-      data[[col]][hit] <- unread[data$figshare_url[hit]]
-      if (own) data else .info_same_columns(data, .figshare_info_cols)
+      data[[col]][hit] <- unread[as.character(data$figshare_url[hit])]
+      data
     },
     cols = .figshare_info_cols)
 }

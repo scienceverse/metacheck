@@ -97,6 +97,7 @@ test_that("power, no LLM: 'power' in another sense is not reported (#715)", {
     # a word that ends in "g" before "power" is not G*Power
     "The reducing-power response of the 12 samples was measured at 700 nm.",
     "A network was built with a soft-thresholding power of 14.",
+    "The soft-thresholding power = 12 was selected for the network.",
     # "%" and "achieve" elsewhere in the paragraph
     "The model with p-tau181 had the highest discriminatory power (AUC = 0.82, 95% CI 0.75 to 0.87).",
     "A pump power of 19.6 kW is required to achieve the lowest scattering.",
@@ -105,7 +106,28 @@ test_that("power, no LLM: 'power' in another sense is not reported (#715)", {
     # found by a search without perl = TRUE
     "The rate rose when the power was 1 W (P < 0.05). When the power was 1.5 W, it fell (P < 0.05; \u00b1 0.2).",
     # not a sensitivity analysis
-    "The explanatory power of the 3 scales differed for dentine hypersensitivity."
+    "The explanatory power of the 3 scales differed for dentine hypersensitivity.",
+    # a power with a unit
+    "The results showed that a power of 1 W combined with NaOCl caused the greatest reduction.",
+    "The laser (power: 0.5, 1 and 1.5 W) was used for 30 s.",
+    "The spherical lens power was -0.50 D in 40 eyes.",
+    "Delta spectral power at 0.5-4 Hz was measured in 30 people.",
+    "The probe had a power of 30 nW, and the output a power of 10 dBm.",
+    "The lens had a power of 21.5 dioptres in 30 eyes.",
+    "Alpha power was 0.8 \u00b5V\u00b2 in 30 people.",
+    "Beta power of the 30 people is shown in Figure 2.",
+    # the number is in the next sentence
+    "The party lost power. 0.8 million people did not vote.",
+    # an exponent, a magnification, the number of a section
+    "Metabolic rate scales with the 0.75 power of body mass across 50 species.",
+    "Mass was scaled with a 0.75 power law in 50 species.",
+    "The microscope had a 2.5 power objective lens.",
+    "Section 2.3 Power supply",
+    # any power can be calculated or estimated
+    "Theta power was calculated for each epoch of 500 ms.",
+    "The intraocular lens (IOL) power calculation used the Barrett formula for 45 eyes.",
+    # not a priori
+    "Oral health is a priority for power companies serving 50 towns."
   )
   mo <- .power_rows(other)
   expect_equal(nrow(mo$table), 0)
@@ -127,7 +149,15 @@ test_that("power, no LLM: 'power' in another sense is not reported (#715)", {
     "The alpha was 5%, power: 80%, and d = 0.5, so 64 patients per arm were needed.",
     "With an alpha of 5%, power (1-beta) of 0.80 and a dropout of 10%, 64 patients were needed.",
     "The shaded band shows odds ratios of 0.61 to 1.65 (power below 80%).",
-    "We aimed for power \u2265 80% and recruited 64 patients per arm."
+    "We aimed for power \u2265 80% and recruited 64 patients per arm.",
+    "We aimed for power >= 80% and recruited 64 patients per arm.",
+    "The 64 patients per arm gave good power (> 90%) for the main comparison.",
+    "With 50 patients per arm, we had 80% overall power at an alpha of 5%.",
+    "We powered the study at 80% with an alpha of 5%, for which 128 patients were needed.",
+    "Power reached 80% with 64 patients per arm.",
+    "With 64 patients per arm, power would be 80%.",
+    "With 64 patients per arm, the .80 power level was met.",
+    "With 64 patients per arm and d = 0.5, power was .80, d being the smallest difference of interest."
   )
   mo <- .power_rows(real)
   expect_equal(mo$table$text, real)
@@ -143,7 +173,14 @@ test_that("power, no LLM: the type comes from words about the power analysis (#7
     "Oral hygiene is not a priority for all, and a sample size of 30 gives 80% power.",
     "This was a retrospective study with a power of 80% for a sample size of 64.",
     "We used Tukey post hoc tests with 80% power for a sample size of 64.",
-    "Groups were compared post hoc; power was 80% for a sample size of 64."
+    "Groups were compared post hoc; power was 80% for a sample size of 64.",
+    "In this retrospective, single-center study, power was 80% for a sample size of 64.",
+    "This retrospective analysis had 80% power for a sample size of 64.",
+    "For post-hoc Tukey's tests, power was 80% with a sample size of 64.",
+    "Power was 80% for post hoc pairwise t tests with a sample size of 64.",
+    "The study had 80% power for post hoc analyses with a sample size of 64.",
+    "A sample size of 64 was needed for a posteriori comparisons with 80% power.",
+    "Age was a retrospective powerful predictor, and a sample size of 64 gives 80% power."
   )
   mo <- .power_rows(text)
   expect_equal(mo$table$power_type, rep("unknown", length(text)))
@@ -156,6 +193,11 @@ test_that("power, no LLM: the type comes from words about the power analysis (#7
     "Observed (post hoc) statistical power was 80% with 64 participants.",
     "We retrospectively calculated the power for a sample size of 64, which was 80%.",
     "A post-hoc sample size analysis showed that 88 participants give 90% power for the observed effect.",
+    "Post-hoc determination of the power revealed an 89% chance with 64 participants.",
+    "Statistical power was 0.89, estimated a posteriori, with 64 participants.",
+    "Achieved power (0.87) was calculated post hoc for 64 participants.",
+    "We measured the observed power of each model in a post-hoc analysis of 64 participants.",
+    "A post hoc .80 power analysis was conducted with 64 participants.",
     "A sensitivity analysis in G*Power showed that 64 participants give 80% power for d = 0.5.",
     "In a sensitivity analysis, 64 participants and an alpha of 5% gave d = 0.5 for 80% power.",
     "A post hoc sensitivity power analysis gave d = 0.5 for 80% power.",
@@ -164,11 +206,15 @@ test_that("power, no LLM: the type comes from words about the power analysis (#7
     "The sensitivity was calculated by post hoc power analyses using G*Power (two-tailed, 64 participants).",
     "A sensitivity test a posteriori was performed with GPower 3.1 and gave f = 0.47 with a power of 95%.",
     "Post-hoc simulations of power suggest that we had 90% sensitivity to detect an interaction.",
+    "A post-hoc power sensitivity-analysis with 64 participants gave d = 0.5.",
+    "A post-hoc power sensitivity calculation with 64 participants gave d = 0.5.",
+    "The post hoc power analysis gave 80% sensitivity to detect d = 0.5 with 64 participants.",
+    "The effect size detectable with 80% power was estimated post hoc for 64 participants.",
     "The sample size of 64 was set a-priori for 80% power."
   )
   mo <- .power_rows(text)
   expect_equal(mo$table$power_type,
-               c(rep("posthoc", 5), rep("sensitivity", 8), "apriori"))
+               c(rep("posthoc", 10), rep("sensitivity", 12), "apriori"))
   expect_true(any(grepl("almost never useful", mo$report, fixed = TRUE)))
 })
 
@@ -254,6 +300,11 @@ test_that("power, with LLM (structured)", {
   expect_equal(mo$table$effect_size_metric, c("Cohen's d", "Cohen's f"))
   expect_equal(mo$table$software, c("G*Power", "G*Power"))
   expect_equal(mo$table$complete, c(T, F))
+  # the brief report's to-do list has only the second, with its paragraph
+  todo <- .report_flagged_bullets(mo)
+  expect_length(todo, 1)
+  expect_match(todo, "1-way ANOVA", fixed = TRUE)
+  expect_match(todo, "a total sample size of 300 participants", fixed = TRUE)
 
   # no relevant text
   paper <- test_paper("I love to power pose.")
@@ -712,6 +763,11 @@ test_that("power maps free-text answers onto the known values (#475)", {
     power_type = "apriori", power = c(80, 0.9, 1, NA, 850), alpha_level = c(5, 0.05, 1, NA, 0.1)))
   expect_equal(tbl$power, c(0.8, 0.9, 1, NA, 850))
   expect_equal(tbl$alpha_level, c(0.05, 0.05, 0.01, NA, 0.1))
+  # a column without any answer stays a number
+  tbl <- .pw$.power_canonicalise(data.frame(
+    power_type = "apriori", power = NA_real_, alpha_level = NA_real_))
+  expect_type(tbl$power, "double")
+  expect_type(tbl$alpha_level, "double")
 
   # "not specified" is a missing value, but as a type it is an unknown type (#715)
   tbl <- .pw$.power_canonicalise(data.frame(

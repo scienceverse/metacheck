@@ -136,8 +136,11 @@ researchdata4tu_links <- function(paper) {
 #   (keeps the previous, sometimes-working behaviour as a fallback rather
 #   than turning a resolvable article into an unresolvable one)
 .researchdata4tu_resolve_uuid <- function(uuid) {
-  resolved <- .handle_registered_url(paste0("10.4121/uuid:", uuid))$url
+  registered <- .handle_registered_url(paste0("10.4121/uuid:", uuid))
+  resolved <- registered$url
 
+  # without an answer from doi.org the attribute `unread` says so
+  if (!registered$ok) return(structure(uuid, unread = "doi.org did not answer"))
   if (is.na(resolved)) return(uuid)
 
   # data.4tu.nl article URLs carry the numeric id as their last path segment
@@ -210,15 +213,24 @@ researchdata4tu_info <- function(researchdata4tu_url, id_col = 1, pb = NULL,
   # (issue #431). Only the former is resolved, BEFORE dedup/lookup so every
   # downstream join and cache key sees the real numeric id, matching what
   # .figshare_info() will actually query.
+  unread <- list()
   resolve_uuids <- function(ids) {
     is_uuid <- grepl("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                      ids$researchdata4tu_id, ignore.case = TRUE) &
       grepl("uuid:", ids$researchdata4tu_url, ignore.case = TRUE)
-    if (any(is_uuid)) {
-      resolved <- vapply(ids$researchdata4tu_id[is_uuid], .researchdata4tu_resolve_uuid, character(1))
-      ids$researchdata4tu_id[is_uuid] <- resolved
+    for (i in which(is_uuid)) {
+      id <- .researchdata4tu_resolve_uuid(ids$researchdata4tu_id[[i]])
+      unread[[id]] <<- attr(id, "unread")
+      ids$researchdata4tu_id[[i]] <- id
     }
     ids
+  }
+  # 4TU does not know a record by the uuid of such a DOI: when doi.org gave no
+  # answer, it is not asked, as its 404 would read as a record that is not there
+  fetch <- function(id, pb) {
+    if (is.null(unread[[id]])) return(.figshare_info(id, host = "data.4tu.nl", pb = pb))
+    warning(id, .unread_text(unread[[id]]), call. = FALSE)
+    data.frame(figshare_id = id, error = unread[[id]])
   }
 
   # As the other *_info() functions: a table keeps its columns, a vector is
@@ -231,7 +243,7 @@ researchdata4tu_info <- function(researchdata4tu_url, id_col = 1, pb = NULL,
   .repo_info_table(
     researchdata4tu_url, id_col, url_col = "researchdata4tu_url",
     id_name = "researchdata4tu_id", id_fun = .researchdata4tu_id,
-    fetch = function(id, pb) .figshare_info(id, host = "data.4tu.nl", pb = pb),
+    fetch = fetch,
     label = "4TU.ResearchData", unit = "article",
     cache = cache, pb = pb, cache_host = "figshare", need = "related", as_text = FALSE,
     ids_step = resolve_uuids,

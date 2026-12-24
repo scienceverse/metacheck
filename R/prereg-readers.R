@@ -185,11 +185,14 @@
 
 # The sample size as a report shows it: the answer as it was written, for a
 # registry whose answer is text ("Control:50;Probiotics:50;", #889), else the
-# number (a record stored before the text was kept has only that)
+# number (a record stored before the text was kept has only that). A long
+# answer is shown from its start, where the number mostly is: scroll_table()
+# would cut it around the text of another cell of its row ("public", "nothing")
 .prereg_sample_shown <- function(x) {
   number <- as.character(x$sample_size)
   text <- x[["sample_size_text"]] %||% number
-  ifelse(is.na(text), number, text)
+  shown <- ifelse(is.na(text), number, text)
+  ifelse(nchar(shown) > 300, paste0(substr(shown, 1, 297), "..."), shown)
 }
 
 # The first whole number in a text ("1500 (500 per arm)": 1500), with
@@ -235,7 +238,19 @@
   if (httr2::resp_status(resp) == 404) return(paste("not found on", name))
   if (httr2::resp_status(resp) != 200)
     return(sprintf("%s answered with status %d", name, httr2::resp_status(resp)))
+  # nothing, or a web page where none was asked for, is not the registry's
+  # answer but a fault, a login page or a notice, which says nothing about the number
+  if (!httr2::resp_has_body(resp) ||
+      (!accept %in% c("text/html", "*/*") && httr2::resp_content_type(resp) %in% "text/html"))
+    return(paste0(name, "'s answer could not be read"))
   resp
+}
+
+# The JSON of an answer as a list, NULL when it is none or only a text or a
+# number ("Too many requests")
+.prereg_json <- function(resp) {
+  body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE), error = \(e) NULL)
+  if (is.list(body)) body
 }
 
 # A text that keeps its history inline, as ISRCTN does ("Current primary

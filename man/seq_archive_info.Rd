@@ -26,7 +26,7 @@ a data frame with a row per address: \code{seq_url}, \code{accession},
 each paper the record belongs to), and \code{error} ("unfound" when the
 archive has no such record, "unreachable" when the archive did not
 answer: no connection, a time-out, a refusal, too many requests or a
-server error)
+server error; for ArrayExpress also something else than a record)
 }
 \description{
 Reads the record of each deposit \code{\link[=seq_archive_links]{seq_archive_links()}} finds: a GEO

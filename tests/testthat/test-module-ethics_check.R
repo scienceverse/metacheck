@@ -365,6 +365,7 @@ test_that("words about plots, plants and texts are not signs of research with pe
   signs <- \(body, title = "Test Paper") module_run(ds_paper(body = body, title = title), "ethics_check")$summary_table
   not_people <- c("In total, we surveyed 59 transects, mapping over 700 plant populations.",
                   "Plots were randomly assigned to one of two treatments.",
+                  "Forty-two extracted human teeth were randomly assigned to one of three groups.",
                   "Early flowering and prolific pollen production were seen in all plants.",
                   "The loss of water was compensated for by adding rain water.")
   for (s in not_people) expect_equal(signs(c(s, "Data were collected in June."))$data_source_signs, "", info = s)
@@ -372,6 +373,9 @@ test_that("words about plots, plants and texts are not signs of research with pe
   people <- c("We surveyed 523 Americans in June.",
               "We surveyed 1,000 individuals about their diets.",
               "We surveyed 310 veterans.",
+              "We surveyed 200 Canadians in June.",
+              "Fifty outpatients were randomly assigned to one of two groups.",
+              "The data were collected via PROLIFIC.",
               "Seventy students were randomly assigned to one of two conditions.",
               "Twenty schools were randomly assigned to the programme or the waiting list.",
               "Forty newborns were randomly assigned to formula or breast milk.",
@@ -386,6 +390,9 @@ test_that("words about plots, plants and texts are not signs of research with pe
   body <- "Participants were asked to rate the words."
   expect_equal(signs(body, "Comments on the study of Smith")$data_source,
                signs(body, "Comment on the study of Smith")$data_source)
+  expect_equal(signs(body, "The study of Smith: Comments on a debate")$data_source, "none")
+  # but not comments that a study is about
+  expect_equal(signs(body, "An analysis of student comments on peer feedback")$data_source, "own")
 })
 
 test_that("ethics_check: short names count only as written and near an ethics word", {

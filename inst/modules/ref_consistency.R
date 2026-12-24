@@ -6,7 +6,7 @@
 #' @details
 #' This module is currently under development and should not be relied on until we have increased the accuracy of the reference labeling while importing papers. Reading a PDF loses some references and some links between citations and references, and takes some text for citations.
 #'
-#' Before a citation or a reference without a link is reported, the module looks for its other half: by the authors' names and the year, or by the number in papers that cite by number. A reference is also looked for in the tables and footnotes. Text that is marked as a citation but has no year or number, nor words such as "in press" or "n.d.", and personal communications are left out. The summary table gives the number of citations not in the bibliography (`n_missing`), of references not cited (`n_extra`), of citations and references found in this way (`n_matched`), and of references that could not be looked for because the year, or an author's name in Latin letters, was not read (`n_unread`). The result is "na" when the paper has no bibliography, or when none of its entries could be checked and no citation is reported.
+#' Before a citation or a reference without a link is reported, the module looks for its other half: by the authors' names and the year, or by the number in papers that cite by number. A reference is also looked for in the tables and footnotes. Text that is marked as a citation but has no year or number (a date such as "2017-11-30" is none), nor words such as "in press" or "n.d.", and personal communications are left out. The summary table gives the number of citations not in the bibliography (`n_missing`), of references not cited (`n_extra`), of citations and references found in this way (`n_matched`), and of references that could not be looked for because the year, or an author's name in Latin letters, was not read (`n_unread`). The result is "na" when the paper has no bibliography, or when none of its entries could be checked and no citation is reported.
 #'
 #' @keywords reference
 #'
@@ -45,15 +45,14 @@ ref_consistency <- function(paper, llm = llm_use()) {
   # reported it (U115)
   table <- dplyr::full_join(
     dplyr::mutate(bibs, .in_bib = TRUE),
-    dplyr::mutate(xrefs, .cited = TRUE),
+    dplyr::mutate(xrefs, xref = dplyr::row_number(), .by = paper_id),
     by = c("paper_id", "bib_id")
   ) |>
-    dplyr::filter(is.na(.cited) | is.na(.in_bib)) |>
+    dplyr::filter(is.na(xref) | is.na(.in_bib)) |>
     dplyr::left_join(text, by = c("paper_id", "text_id"))
   table$text_id <- NULL
   is_missing <- is.na(table$.in_bib)
   table$.in_bib <- NULL
-  table$.cited <- NULL
 
   # A row is a missing link, which can be a fault of the reading: look for the
   # authors and the year, or the number, before it is reported (#716, point 12)
@@ -65,6 +64,7 @@ ref_consistency <- function(paper, llm = llm_use()) {
     status[at] <- .ref_unlinked(p, table[at, , drop = FALSE], is_missing[at],
                                 xrefs[xrefs$paper_id == p$paper_id, , drop = FALSE])
   }
+  table$xref <- NULL
   matched <- table[status == "found", , drop = FALSE]
   unread <- table[status == "unread", , drop = FALSE]
   n_cites <- sum(status == "found" & is_missing)
@@ -125,7 +125,7 @@ ref_consistency <- function(paper, llm = llm_use()) {
       "The link between citation and reference was not read for %d citation%s and %d reference%s, but we found the other half by authors and year, or by number; these are not listed.",
       n_cites, plural(n_cites), nrow(matched) - n_cites, plural(nrow(matched) - n_cites)),
     if (n_left_out > 0) sprintf(
-      "We left out %d text%s marked as a citation: without a year or a number, or a personal communication.",
+      "We left out %d text%s marked as a citation: a date, a personal communication, or without a year or a number.",
       n_left_out, plural(n_left_out)),
     scroll_table(report_table),
     if (nrow(unread) > 0) c(

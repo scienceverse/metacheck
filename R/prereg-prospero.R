@@ -65,8 +65,8 @@
   token <- base64enc::base64encode(charToRaw(format(round(as.numeric(Sys.time()) * 1000), scientific = FALSE)))
   resp <- .prereg_get(url, "PROSPERO", headers = list(`prospero-auth-token` = token))
   if (is.character(resp)) return(resp)
-  body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE), error = \(e) NULL)
-  if (is.null(body$json)) return("PROSPERO's answer could not be read")
+  body <- .prereg_json(resp)
+  if (!is.list(body$json)) return("PROSPERO's answer could not be read")
   if (!length(body$json)) return("not found on PROSPERO")
   body
 }

@@ -166,13 +166,18 @@ repo_info_cache_clear <- function() {
 .info_same_columns <- function(info, cols) {
   if (is.null(cols) || !is.data.frame(info) || !nrow(info)) return(info)
   if (!"error" %in% names(info) || anyNA(info$error)) return(info)
-  missing <- setdiff(names(cols), names(info))
-  if (!length(missing)) return(info)
-  for (col in missing) {
+  if (all(names(cols) %in% names(info))) return(info)
+  info <- .info_add_columns(info, cols)
+  info[c(setdiff(names(info), "error"), "error")]
+}
+
+# `info` with the columns of `cols` that it does not have, empty
+.info_add_columns <- function(info, cols) {
+  for (col in setdiff(names(cols), names(info))) {
     info[[col]] <- if (cols[[col]] == "list") vector("list", nrow(info)) else
       as.vector(rep(NA, nrow(info)), mode = cols[[col]])
   }
-  info[c(setdiff(names(info), "error"), "error")]
+  info
 }
 
 # The records of rbox_info(), aspredicted_info() and fsd_info() with the

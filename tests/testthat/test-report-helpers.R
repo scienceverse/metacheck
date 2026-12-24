@@ -178,6 +178,11 @@ test_that("scroll_table writes only what the report shows", {
   expect_no_match(scroll_table(long, maxchars = Inf), "are cut", fixed = TRUE)
   expect_match(scroll_table(long, maxchars = 350),
                "*Cells longer than 350 characters are cut (…).*", fixed = TRUE)
+  expect_equal(scroll_table(long, maxchars = 350.5), scroll_table(long, maxchars = 350))
+  # one that cannot be used is not used, as for the settings
+  for (bad in list(0, -1, NA, "x", c(100, 200))) {
+    expect_equal(scroll_table(long, maxchars = bad), scroll_table(long))
+  }
 
   # widths of columns left out are dropped
   obs <- scroll_table(as.data.frame(matrix(1:101, nrow = 1)), rep(10, 101))

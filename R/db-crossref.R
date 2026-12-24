@@ -954,11 +954,13 @@ crossref_query <- function(ref, min_score = 50, rows = 1,
 #' @param min_score minimal score that is taken to be a reliable match
 #' @param replace `TRUE` (the default) looks up every reference and replaces
 #'   the matches the paper has. `FALSE` looks up only the references without a
-#'   match, with one that scores below `min_score`, or whose last lookup
-#'   failed, and keeps the other matches; a weak match stays when no better one
-#'   is found. A score of 1 or less is on bibr's 0-1 scale, where `min_score`
-#'   counts as a percentage. The paper object remembers which lookups failed; a
-#'   file written with [paper_write()] does not.
+#'   match, with one that scores below `min_score`, or whose lookup failed with
+#'   `TRUE`, and keeps the other matches. When nothing better is found, a weak
+#'   match stays, but a match whose lookup failed with `TRUE` is removed, as
+#'   `TRUE` would have done. A score of 1 or less is on bibr's 0-1 scale, where
+#'   `min_score` counts as a percentage (100 at most). The paper object
+#'   remembers which lookups failed; a file written with [paper_write()] does
+#'   not.
 #'
 #' @returns the paper or paperlist with bib_match table added
 #' @export
@@ -978,10 +980,10 @@ add_bib_match <- function(paper, min_score = 50, replace = TRUE) {
 
   if (!replace) {
     # leave out the references with a good match (one found by its DOI has no
-    # score), unless their last lookup failed
+    # score), unless their lookup failed with `replace`
     old <- paper_table(paper, "bib_match")
     score <- old[["score"]] %||% NA_real_
-    weak <- score < ifelse(score > 1, min_score, min_score / 100)
+    weak <- score < ifelse(score > 1, min_score, min(min_score, 100) / 100)
     ref_id <- \(paper_id, bib_id) paste(paper_id, bib_id, sep = "\001")
     papers <- if (.is_paper(paper)) list(paper) else paper
     failed <- lapply(papers, \(p) ref_id(p$paper_id, attr(p$bib_match, "failed_bib_ids")))
@@ -1110,9 +1112,12 @@ add_bib_match <- function(paper, min_score = 50, replace = TRUE) {
     looked_up <- any(pi) && !all(no_answer[pi])
     failed <- cr_data$bib_id[pi & net_err_vec]
     old <- p$bib_match
+    # the matches that `replace` could not look up yet: only these may still
+    # be removed without `replace`
+    unfinished <- if (replace) failed else intersect(failed, attr(old, "failed_bib_ids"))
     # no lookup of this paper succeeded: it keeps its table
     if (is.data.frame(old) && all(net_err_vec[pi]) && (nrow(old) > 0 || !looked_up)) {
-      if (length(failed)) attr(p$bib_match, "failed_bib_ids") <- failed
+      if (length(unfinished)) attr(p$bib_match, "failed_bib_ids") <- unfinished
       return(p)
     }
 
@@ -1122,12 +1127,18 @@ add_bib_match <- function(paper, min_score = 50, replace = TRUE) {
     # a reference whose lookup failed keeps the match it has; without `replace`
     # also one that was not looked up, or whose weak match has no better one
     kept <- old$bib_id %in% failed
-    if (!replace)
-      kept <- kept | !old$bib_id %in% c(new$bib_id, attr(old, "failed_bib_ids"))
+    if (!replace) kept <- kept | !old$bib_id %in% attr(old, "failed_bib_ids")
+    kept <- kept & !old$bib_id %in% new$bib_id
     if (any(kept)) {
-      # their matches were found as before: by DOI, or by title with a score
+      # their matches were found as before: by DOI, or by title with a score.
+      # A file in bibr's form has no Crossref scores: a match without a score
+      # for a reference that cites no DOI shows this, and then it is not known
+      # which matches were found by DOI (ref_accuracy goes by the same rule)
       ids <- old$bib_id[kept]
-      old_doi_ids <- attr(old, "doi_bib_ids") %||% old$bib_id[is.na(old[["score"]] %||% NA)]
+      no_score <- old$bib_id[is.na(old[["score"]] %||% NA)]
+      no_doi <- p$bib$bib_id[is.na(p$bib$doi) | !nzchar(trimws(p$bib$doi))]
+      scores_lost <- .is_bibr12(p) && any(no_score %in% no_doi)
+      old_doi_ids <- attr(old, "doi_bib_ids") %||% if (!scores_lost) no_score
       doi_ids <- union(intersect(old_doi_ids, ids), setdiff(doi_ids, ids))
       new <- dplyr::bind_rows(old[kept, , drop = FALSE], new) |>
         dplyr::arrange(bib_id)
@@ -1135,7 +1146,7 @@ add_bib_match <- function(paper, min_score = 50, replace = TRUE) {
     if (looked_up) {
       attr(new, "looked_up") <- TRUE
       attr(new, "doi_bib_ids") <- doi_ids
-      attr(new, "failed_bib_ids") <- if (length(failed)) failed
+      attr(new, "failed_bib_ids") <- if (length(unfinished)) unfinished
     }
     p$bib_match <- new
     p

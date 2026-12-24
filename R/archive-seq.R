@@ -128,9 +128,11 @@ seq_archive_links <- function(paper, max_n = 25) {
 .seq_get <- function(url) .seq_fetch(url)$text
 
 # The error of a record that could not be read: "unreachable" when the
-# archive did not answer, else "unfound"
-.seq_not_read <- function(fetched) {
-  if (isTRUE(fetched$unreachable)) "unreachable" else "unfound"
+# archive did not answer, else "unfound". With `by_status`, for an archive
+# that answers 404 when it has no such record, a text without the record (a
+# web page) is no answer either.
+.seq_not_read <- function(fetched, by_status = FALSE) {
+  if (isTRUE(fetched$unreachable) || (by_status && !is.null(fetched$text))) "unreachable" else "unfound"
 }
 
 # PubMed ids -> DOIs (one request for all)
@@ -236,7 +238,7 @@ seq_archive_links <- function(paper, max_n = 25) {
                     error = NA_character_)
   got <- .seq_fetch(paste0("https://www.ebi.ac.uk/biostudies/api/v1/studies/", acc))
   j <- tryCatch(jsonlite::fromJSON(got$text %||% "", simplifyVector = FALSE), error = \(e) NULL)
-  if (is.null(j)) { obj$error <- .seq_not_read(got); return(obj) }
+  if (!is.list(j)) { obj$error <- .seq_not_read(got, by_status = TRUE); return(obj) }
   # attributes are name/value pairs, on the study and in its subsections
   attrs <- function(a) vapply(a %||% list(), \(x) paste0(x$name %||% "", "\r", x$value %||% ""), "")
   val <- function(a, nm) { a <- attrs(a); sub("^[^\r]*\r", "", a[startsWith(a, paste0(nm, "\r"))]) }
@@ -288,7 +290,7 @@ seq_archive_links <- function(paper, max_n = 25) {
 #'   each paper the record belongs to), and `error` ("unfound" when the
 #'   archive has no such record, "unreachable" when the archive did not
 #'   answer: no connection, a time-out, a refusal, too many requests or a
-#'   server error)
+#'   server error; for ArrayExpress also something else than a record)
 #' @export
 #'
 #' @examples

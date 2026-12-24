@@ -364,7 +364,9 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
   handle <- parsed$handle[[1]]
   if (is.na(handle)) {
     warning(pa_url, " is not a valid PsychArchives handle", call. = FALSE)
-    obj$error <- "unfound"
+    # nothing was asked, so nothing is known about the item (an address such as
+    # psycharchives.org/en/item/<uuid> gives no handle)
+    obj$error <- "no handle in the link"
     return(obj)
   }
 
@@ -389,7 +391,8 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
                               host = host)
   item_id <- item$uuid %||% item$id
   if (is.null(item) || is.null(item_id)) {
-    obj$error <- attr(item, "unread") %||% "unfound"
+    # an answer without an item does not say that there is none
+    obj$error <- attr(item, "unread") %||% "parse_error"
     warning(pa_url, .unread_text(obj$error), call. = FALSE)
     return(obj)
   }

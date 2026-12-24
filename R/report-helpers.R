@@ -107,7 +107,11 @@ report_type <- function(report_type = NULL) {
 # A whole number from a report setting, or `default` when the setting is not
 # one number of at least 1.
 .report_limit_option <- function(name, default) {
-  n <- suppressWarnings(as.integer(getOption(name, default)))
+  .report_limit(getOption(name, default), default)
+}
+
+.report_limit <- function(n, default) {
+  n <- suppressWarnings(as.integer(n))
   if (length(n) != 1 || is.na(n) || n < 1L) n <- default
   n
 }
@@ -189,7 +193,8 @@ report_type <- function(report_type = NULL) {
 # the server's 15 minutes (PsyArXiv, November 2026). A cell holding a link
 # (<a ...>) is left whole, as a cut link breaks the page. `max_chars` gives a
 # table a number of its own (Inf: no text is cut), for text the reader needs
-# in full, such as power's paragraphs (#936). Only the report is
+# in full, such as power's paragraphs (#936); one that is not a number of at
+# least 1 is not used. Only the report is
 # shortened: the module's own output keeps every row, column and character.
 # The brief report's to-do list reads its tables back from the report text
 # (.report_extract_tables()), so it lists at most this many rows per table.
@@ -198,7 +203,10 @@ report_type <- function(report_type = NULL) {
 .report_table_limits <- function(table, max_chars = NULL) {
   max_rows  <- .report_limit_option("metacheck.report_max_rows", 100L)
   max_cols  <- .report_limit_option("metacheck.report_max_cols", 100L)
-  max_chars <- max_chars %||% .report_limit_option("metacheck.report_max_cell_chars", 300L)
+  if (!identical(max_chars, Inf)) {
+    max_chars <- .report_limit(
+      max_chars, .report_limit_option("metacheck.report_max_cell_chars", 300L))
+  }
   n_rows <- nrow(table)
   n_cols <- ncol(table)
   # the names are put back as they were: subsetting a data frame makes blank
@@ -352,6 +360,13 @@ report_type <- function(report_type = NULL) {
       # rather than failing silently on a type mismatch.
       last[[key]] <- as.character(last[[key]])
       tbl[[key]] <- as.character(tbl[[key]])
+      # a paragraph with several power analyses is one row of power.R's second
+      # table ("1;2"); here each analysis gets its paragraph
+      if (key == "power_id") {
+        ids <- strsplit(tbl[[key]], ";", fixed = TRUE)
+        tbl <- tbl[rep(seq_along(ids), lengths(ids)), , drop = FALSE]
+        tbl[[key]] <- unlist(ids)
+      }
       joined <- tryCatch(merge(last, tbl, by = key, all = TRUE),
                          error = \(e) NULL)
       if (!is.null(joined)) {
@@ -1161,6 +1176,22 @@ report_type <- function(report_type = NULL) {
     }
 
     c(missing_bullets, coherence_bullets)
+  },
+  # prereg_check.R's report names an AsPredicted link that could not be read
+  # in a sentence, not in a table. The trials the article only mentions have a
+  # table, but are nothing to do for its authors.
+  prereg_check = function(module_output) {
+    ap <- unique(module_output$aspredicted_not_read[c("link", "error")])
+    ap_bullets <- if (NROW(ap) > 0) {
+      by_reason <- split(link(ap$link), ap$error)
+      sprintf("- Could not be read (%s): %s", names(by_reason),
+              vapply(by_reason, paste, character(1), collapse = ", "))
+    }
+
+    mentioned <- grepl("Other registered studies named in the article",
+                       module_output$report, fixed = TRUE)
+    tbls <- .report_extract_tables(module_output$report[!mentioned])
+    c(ap_bullets, unlist(lapply(.report_merge_tables(tbls), .report_group_table)))
   }
 )
 

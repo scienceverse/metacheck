@@ -59,10 +59,47 @@ test_that("a repository whose host is down or refuses is not reported as unfound
   expect_equal(error_of(401, readers$reshare.ukdataservice.ac.uk), "unfound")
   # LDbase: an answer without a page
   expect_equal(error_of(200, readers$ldbase.org), "parse_error")
-  # DSpace: a web page in place of the record
-  page <- \(req) httr2::response(200, url = req$url, headers = "Content-Type: text/html", body = charToRaw("<html></html>"))
-  for (read in readers[names(readers) %in% c("ecommons.cornell.edu", "www.psycharchives.org")])
-    expect_equal(httr2::with_mocked_responses(page, suppressWarnings(read()))$error, "parse_error")
+  # DSpace and FSD: something else in place of the record
+  not_the_record <- list(
+    page = \(req) httr2::response(200, url = req$url, headers = "Content-Type: text/html", body = charToRaw("<html><br></html>")),
+    xhtml = \(req) httr2::response(200, url = req$url, headers = "Content-Type: text/html", body = charToRaw("<html></html>")),
+    message = \(req) httr2::response_json(url = req$url, body = list(message = "Try again later")),
+    text = \(req) httr2::response_json(url = req$url, body = "Too many requests"),
+    empty = \(req) httr2::response_json(url = req$url, body = list()),
+    login = \(req) httr2::response(302, url = req$url, headers = "Location: /login"))
+  for (answer in names(not_the_record)) {
+    for (host in c("ecommons.cornell.edu", "www.psycharchives.org", "services.fsd.tuni.fi")) {
+      for (read in readers[names(readers) == host])
+        expect_equal(httr2::with_mocked_responses(not_the_record[[answer]], suppressWarnings(read()))$error,
+                     "parse_error", label = paste(host, answer))
+    }
+  }
+})
+
+test_that("a DSpace link that names no item is not reported as unfound (#541)", {
+  # nothing is asked, or the server has no item under the number in the link
+  uuid <- "11111111-2222-3333-4444-555555555555"
+  asked <- character(0)
+  answer <- function(req) {
+    asked <<- c(asked, req$url)
+    if (grepl("/pid/find", req$url))
+      return(httr2::response(302, headers = paste0("Location: https://conservancy.umn.edu/server/api/core/collections/", uuid)))
+    httr2::response(404)
+  }
+  error <- \(url, read) unname(attr(httr2::with_mocked_responses(answer, suppressWarnings(read(url))), "error"))
+  for (path in c("bitstreams/%s/download", "collections/%s", "communities/%s", "drum"))
+    expect_equal(error(paste0("https://conservancy.umn.edu/", sub("%s", uuid, path)), dspace7_file_download),
+                 "the link names no item", label = path)
+  # the address of an item in PsychArchives' present pages
+  expect_equal(error(paste0("https://www.psycharchives.org/en/item/", uuid), psycharchives_file_download),
+               "no handle in the link")
+  expect_length(asked, 0)
+  # the handle of a collection
+  expect_equal(error("https://conservancy.umn.edu/handle/11299/166578", dspace7_file_download), "parse_error")
+  # items: the server is asked, and does not have them
+  for (path in c("items/%s", "items/%s/full", "entities/publication/%s"))
+    expect_equal(error(paste0("https://conservancy.umn.edu/", sub("%s", uuid, path)), dspace7_file_download),
+                 "unfound", label = path)
 })
 
 test_that("CRAN: a database that is down or refuses is not a package that does not exist (#541)", {
@@ -70,6 +107,26 @@ test_that("CRAN: a database that is down or refuses is not a package that does n
   expect_equal(error(status_answer(404)), "unfound")
   expect_equal(error(status_answer(403)), "unreachable")
   expect_equal(error(no_answer), "unreachable")
+  # a web page or a message in place of the record; so for ArrayExpress
+  for (text in c("<html></html>", '"Too many requests"')) {
+    other <- \(req) httr2::response(200, body = charToRaw(text))
+    expect_equal(error(other), "unreachable", label = text)
+    expect_equal(httr2::with_mocked_responses(other, seq_archive_info(
+      "https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-6487"))$error, "unreachable", label = text)
+  }
+})
+
+test_that("4TU: a DOI that doi.org gave no answer for is not a record that does not exist (#541)", {
+  local_mocked_bindings(online = \(...) TRUE)
+  url <- "https://doi.org/10.4121/uuid:04b25e70-ca3e-489f-9510-36385c1a4104"
+  # 4TU does not have a record under the uuid of such a DOI
+  info <- \(doi_org) httr2::with_mocked_responses(
+    \(req) if (grepl("^https://doi.org/", req$url)) doi_org else httr2::response(404),
+    suppressMessages(suppressWarnings(researchdata4tu_info(url))))
+  expect_equal(info(httr2::response_json(404, body = list(responseCode = 100)))$error, "unfound")
+  down <- info(httr2::response(503))
+  expect_equal(down$error, "doi.org did not answer")
+  expect_true(all(names(.figshare_info_cols) %in% names(down)))
 })
 
 test_that("Figshare: a link whose article could not be looked up says why (#541)", {
@@ -104,6 +161,14 @@ test_that("Figshare: a link whose article could not be looked up says why (#541)
   own <- info(status_answer(503), data.frame(figshare_url = links[1:2], error = c("a", "b")))
   expect_equal(own$error, c("a", "b"))
   expect_equal(own$error.figshare, rep("api.figshare.com did not answer (HTTP 503)", 2))
+  expect_true(all(names(.figshare_info_cols) %in% names(own)))
+  # links given as a factor
+  factors <- info(status_answer(503), data.frame(figshare_url = factor(links, levels = rev(links))))
+  expect_equal(factors$error, down$error)
+  # beside a project without an article: no record was read either
+  half <- info(\(req) if (grepl("133332", req$url)) httr2::response(503) else httr2::response_json(body = list()), links[1:2])
+  expect_equal(half$error, c("api.figshare.com did not answer (HTTP 503)", NA))
+  expect_true(all(names(.figshare_info_cols) %in% names(half)))
 })
 
 test_that("GitHub and GitLab: a repository is not empty or missing when they are down or refuse (#541)", {

@@ -156,6 +156,16 @@ test_that("an AsPredicted page answering an error, or no connection, is recorded
   expect_equal(info$error, "the connection failed")
 })
 
+test_that("a page without AsPredicted's questions is not taken for a preregistration", {
+  withr::local_options(metacheck.researchbox.token = "") # the web page, not the API
+  # a notice, an empty answer and one that is no web page, sent with status 200
+  for (body in c("<html><body><p>Down for maintenance.</p></body></html>", "", " ", "<html></html>", "Too many requests")) {
+    local_mocked_bindings(req_perform = function(req, ...) httr2::response(200, body = charToRaw(body)), .package = "httr2")
+    info <- suppressMessages(suppressWarnings(aspredicted_info("https://aspredicted.org/abc.pdf", wait = 0)))
+    expect_equal(info$error, "the page shows no preregistration", info = body)
+  }
+})
+
 test_that("a version 1.05 web page is cut at the headings it has", {
   # each section was cut only at the next heading in the list: the analyses
   # took in questions 6 to 8 and the page's scripts, the sample size the
@@ -409,6 +419,9 @@ test_that("without a ResearchBox key, a message says so once per session", {
 test_that("aspredicted_links() reads AsPredicted links from the text, also broken by a line-end hyphen (#695, point 4)", {
   p <- test_paper("Data collection and analyses plans were preregistered (see https://aspre-dicted.org/BUC_HUQ).")
   expect_equal(aspredicted_links(p)$href, "https://aspredicted.org/BUC_HUQ")
+  # written in capitals
+  p <- test_paper("Preregistered at HTTPS://ASPREDICTED.ORG/by8i8v.pdf.")
+  expect_equal(aspredicted_links(p)$href, "HTTPS://ASPREDICTED.ORG/by8i8v.pdf")
   # a link both marked and written in the text is listed once
   expect_length(aspredicted_links(demopaper())$href, 1)
 })

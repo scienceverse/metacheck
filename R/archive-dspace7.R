@@ -134,6 +134,15 @@
   c("www.repository.cam.ac.uk" = "api.repository.cam.ac.uk")
 }
 
+# The uuid in the address of an item (".../items/<uuid>", or
+# ".../entities/<type>/<uuid>" on DSpace-CRIS), NA for any other address: the
+# page of a file, a collection or a community carries the uuid of that, and
+# the server has no item under it. Vectorised.
+.dspace7_item_uuid <- function(url) {
+  tolower(.id_from_patterns(
+    url, "/(?:items|entities/[^/]+)/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"))
+}
+
 # Extract (host, uuid, handle) from a URL referencing a known DSpace 7 host.
 # A citation may link either the item's uuid-based page (.../items/<uuid>) or
 # its persistent handle (.../handle/<prefix>/<suffix>, still served as a
@@ -149,14 +158,11 @@
   url <- as.character(url)
   n <- length(url)
   host <- rep(NA_character_, n)
-  uuid <- rep(NA_character_, n)
+  uuid <- .dspace7_item_uuid(url)
   handle <- rep(NA_character_, n)
   has_url <- !is.na(url) & nzchar(url)
-  if (!any(has_url))
-    return(data.frame(host = host, uuid = uuid, handle = handle, stringsAsFactors = FALSE))
 
   host_regex <- .dspace7_host_regex()
-  uuid_pat <- "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
   handle_pat <- "(?<=/handle/)[0-9]{1,5}(?:\\.[0-9]+){0,2}/[0-9A-Za-z.]+"
 
   aliases <- .dspace7_api_host_aliases()
@@ -171,9 +177,6 @@
       # /server/api request -- the UI host itself would 404 on every call.
       host[i] <- if (h %in% names(aliases)) aliases[[h]] else h
     }
-
-    um <- regmatches(u, regexpr(uuid_pat, u, ignore.case = TRUE, perl = TRUE))
-    if (length(um) > 0) uuid[i] <- tolower(um)
 
     hd <- regmatches(u, regexpr(handle_pat, u, perl = TRUE))
     if (length(hd) > 0) handle[i] <- sub("[.,;]+$", "", hd)
@@ -455,8 +458,9 @@ dspace7_links <- function(paper) {
 # survive the redirect. Reading the uuid from the Location header instead
 # saves that download. A 200 answer (an installation that does not
 # redirect) is read the same way the followed redirect used to be. NA when
-# there is none, with the reason in the attribute `unread` when the server
-# gave no answer to read.
+# there is none, with the reason in the attribute `unread`; a redirect to
+# something else than an item (a collection, a login page) does not say that
+# the item does not exist.
 .dspace7_find_uuid <- function(host, handle) {
   url <- paste0("https://", host, "/server/api/pid/find?id=",
                 utils::URLencode(handle, reserved = TRUE))
@@ -465,15 +469,13 @@ dspace7_links <- function(paper) {
   if (is.null(resp)) return(unread)
 
   status <- httr2::resp_status(resp)
-  uuid_pat <- "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
   if (status >= 300 && status < 400) {
-    loc <- httr2::resp_header(resp, "location") %||% ""
-    m <- regmatches(loc, regexpr(uuid_pat, loc, ignore.case = TRUE))
-    return(if (length(m) > 0) tolower(m) else NA_character_)
+    uuid <- .dspace7_item_uuid(httr2::resp_header(resp, "location") %||% "")
+    return(if (is.na(uuid)) unread else uuid)
   }
   if (status == 200) {
-    found <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
-    return(found$uuid %empty_or% unread)
+    found <- tryCatch(httr2::resp_body_json(resp)$uuid, error = \(e) NULL)
+    return(found %empty_or% unread)
   }
   unread
 }
@@ -556,7 +558,10 @@ dspace7_links <- function(paper) {
       structure(list(), unread = attr(found_uuid, "unread"))
   }
   if (is.null(item$uuid)) {
-    obj$error <- attr(item, "unread") %||% "unfound"
+    # nothing was asked when the link names no item, and an answer without an
+    # item does not say that there is none
+    obj$error <- if (is.null(item)) "the link names no item" else
+      attr(item, "unread") %||% "parse_error"
     warning(host, " (", item_label, ")", .unread_text(obj$error), call. = FALSE)
     return(obj)
   }

@@ -33,18 +33,28 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
   # words for a sensitivity analysis; "sensitivity" alone is often that of a
   # test, a person or a tooth (#715)
   sensitivity_pattern <- paste0(
-    "\\bsensitivity (analys|curve",
-    "|to detect .{0,30}(effect|interaction|difference))",
+    "\\bsensitivity[- ](analys|calculat|curve",
+    "|to detect .{0,30}(effect|interaction|difference|\\b[dfr] ?=))",
     # e.g., sensitivity power analysis, sensitivity was calculated with G*Power
-    "|\\bsensitivity[^\\w.;]+([a-z]+[^\\w.;]+){0,6}(g\\W?)?power"
+    "|\\bsensitivity[^\\w.;]+([a-z]+[^\\w.;]+){0,6}(g\\W?)?power",
+    "|\\beffect( size)?s? detectable" # e.g., with 80% power
+  )
+
+  # statistical power is a number without a unit, unlike the power of a laser
+  # (0.5 to 1 W), a lens (0.75 D) or a brain signal (0.5-4 Hz)
+  no_unit <- paste0(
+    "(?![\\d.]*(([^\\w.;]|and|or|to)+[\\d.]+)*",
+    " ?([kmgn\u00b5\u03bc]?(w(atts?)?|v|hz)|dbm?|d|diopt(re|er)s?|hp)",
+    "[2\u00b2]?(?![a-z0-9])(?! ?=))"
   )
 
   # a value of statistical power, e.g., power (1-beta) was set to at least 80%
   power_value <- paste0(
     "power(ed)?( \\([^)]{1,30}\\))?",
-    "( (was|is|be|level|set|at|of|to|the|test|about|approximately|equal|at least",
-    "|over|above|below|more than|greater than))*",
-    "\\W{0,3}(0?\\.[5-9]|[0-9.]+ ?%)"
+    "( (was|is|be|would|will|level|set|fixed|estimated?|calculated|reached|exceeded",
+    "|as|at|of|to|the|study|trial|test|about|approximately|around|equal",
+    "|at least|over|above|below|more than|greater than))*",
+    "[^\\w.;]{0,5}(0?\\.[5-9]", no_unit, "|[0-9.]+ ?%)"
   )
 
   # phrases that should also be in the paragraph
@@ -54,7 +64,7 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
     "sized? effect",
     "sample[- ]size",
     "\\bg[-* ]?power", # not e.g., reducing-power
-    "a[- ]?priori",
+    "a[- ]?priori\\b", # not e.g., a priority
     "a[- ]?posteriori",
     "post[- ]?hoc",
     sensitivity_pattern,
@@ -64,11 +74,15 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
     "achiev\\w* .{0,15}power",
     "(small|medium|large) effect",
     "(observed|retrospective) power",
-    "a power of",
-    "power[- ](was |is )?(calculat|estimat)",
-    "(%|\\.[0-9]+) power", # e.g., 80% power
+    paste0("\\ba power of", no_unit), # not e.g., "beta power of"
+    # only the noun, as any power can be calculated; that of a lens has the noun
+    # too ("IOL power calculation")
+    "(?<!lens |iol |iol\\) )power[- ](calculation|estimation)",
+    # e.g., 80% power, but not an exponent ("the 0.75 power of body mass")
+    "(%|(?<![0-9]|the )0?\\.[5-9][0-9]*) ((overall|study|test) )?power(ed)?\\b(?! law)",
+    "(?<![0-9])0?\\.[5-9][0-9]* power level", # also "the .80 power level"
     power_value,
-    "power\\s*="
+    paste0("(?<!threshold |thresholding )power\\s*=", no_unit)
   )
 
   # only keep paragraphs with a number
@@ -148,17 +162,21 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
   } else if (nrow(potential_power) > 0) {
     ## use regex ----
 
-    # "post hoc" or "retrospective" with "power" a few words before or after it
-    # in the same sentence, or "post hoc sample size", but not post hoc tests or
-    # a retrospective study (#715)
-    posthoc <- paste0(
-      "(a[- ]?posteriori",
-      "|post[- ]?hoc(?! [\\w-]* ?(test|comparison))",
-      "|retrospective(ly)?(?! [\\w-]* ?(stud|cohort|design|chart|review|data)))"
-    )
-    words <- "[^\\w.;]+(\\w+[^\\w.;]+)"
+    # "post hoc" and the like count only when they are said of the power itself,
+    # not of tests or of the study (#715)
+    posthoc <- "(post[- ]?hoc|a[- ]?posteriori|retrospectively)"
+    gap <- "[^\\w.,;]{1,3}"
+    # up to five words of one sentence; the point in 0.89 does not end it
+    words <- "(([^\\w.;]|\\.(?=\\d))+\\w+){0,5}([^\\w.;]|\\.(?=\\d))+"
     posthoc_power <- paste0(
-      posthoc, words, "{0,3}power|power", words, "{0,5}", posthoc,
+      # e.g., post hoc (observed) power, post hoc analysis of the power,
+      # retrospectively calculated power, retrospective power
+      "(", posthoc, ",?(", gap, "(the|our|of|statistical|observed|achieved|[\\d.]+",
+      "|(analys|assess|calculat|comput|determin|estimat|evaluat|simulat)\\w*))*",
+      "|\\bretrospective( statistical| observed| achieved)?)", gap, "(g\\W?)?power\\b",
+      # e.g., power was 0.89, estimated a posteriori; power in a post hoc analysis
+      "|\\bpower\\b", words, posthoc, "(?=[^\\w -]|$| (analysis|and|as|at|based",
+      "|by|for|from|in|is|on|to|using|was|were|with)\\b)",
       "|post[- ]?hoc sample[- ]size"
     )
 

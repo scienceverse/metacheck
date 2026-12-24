@@ -432,8 +432,9 @@
   # A power of 1 can be a proportion, an alpha of 1 can only be 1%
   for (col in intersect(c("power", "alpha_level"), names(table))) {
     x <- table[[col]]
-    pct <- if (col == "power") x > 1 else x >= 1
-    if (is.numeric(x)) table[[col]] <- ifelse(pct & x <= 100, x / 100, x)
+    if (!is.numeric(x)) next
+    pct <- which((if (col == "power") x > 1 else x >= 1) & x <= 100)
+    table[[col]][pct] <- x[pct] / 100
   }
   table
 }

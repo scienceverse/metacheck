@@ -13,8 +13,8 @@
 .pcte_fetch <- function() {
   resp <- .prereg_get("https://preclinicaltrials.eu/api/protocols", "PreclinicalTrials.eu")
   if (is.character(resp)) return(resp)
-  body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE), error = \(e) NULL)
-  if (is.null(body$protocols)) return("PreclinicalTrials.eu's answer could not be read")
+  body <- .prereg_json(resp)
+  if (!is.list(body$protocols)) return("PreclinicalTrials.eu's answer could not be read")
   protocols <- body$protocols
   names(protocols) <- vapply(protocols, \(p) p$pct_id %||% NA_character_, character(1))
   protocols

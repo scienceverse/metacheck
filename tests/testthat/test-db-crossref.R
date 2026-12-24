@@ -609,6 +609,16 @@ test_that("add_bib_match keeps the match of a reference whose lookup failed (#24
   expect_equal(out[[1]]$bib_match, paper$bib_match, ignore_attr = "failed_bib_ids")
   expect_equal(NROW(out[[2]]$bib_match), 0)
   expect_null(attr(out[[2]]$bib_match, "looked_up"))
+
+  # an old match is not kept beside a new one when two references have the same
+  # bib_id and only one of them could not be looked up
+  paper$bib <- paper$bib[1:2, ]
+  paper$bib$bib_id <- 1
+  paper$bib_match <- paper$bib_match[1, ]
+  local_mocked_bindings(crossref_doi = \(doi, ...)
+    data.frame(DOI = doi, title = c("new", NA), error = c(NA, "offline")))
+  suppressMessages(out <- add_bib_match(paper))
+  expect_equal(out$bib_match$title, "new")
 })
 
 test_that("add_bib_match keeps the matches when the answer is not Crossref's (#245)", {
@@ -667,6 +677,13 @@ test_that("add_bib_match(replace = FALSE) looks up only what has no good match (
   add_bib_match(paper, min_score = 85, replace = FALSE)
   expect_equal(asked, c("10.1098/e", "Title 2", "Title 3", "Title 6"))
 
+  # Crossref's scores can be above 100, bibr's best is 1
+  exact <- paper
+  exact$bib_match$score[4] <- 1
+  asked <- c()
+  add_bib_match(exact, min_score = 120, replace = FALSE)
+  expect_equal(asked, c("10.1098/e", "Title 2", "Title 3", "Title 6"))
+
   # a paper without matches: every reference is looked up
   asked <- c()
   none <- paper
@@ -679,6 +696,63 @@ test_that("add_bib_match(replace = FALSE) looks up only what has no good match (
   asked <- c()
   expect_identical(add_bib_match(paper, replace = FALSE), paper)
   expect_null(asked)
+})
+
+test_that("add_bib_match gives the same when it is finished after a failure (#245)", {
+  # a weak match, a match found by its DOI, and a reference without a match
+  paper <- test_paper("Weak match")
+  paper$bib <- data.frame(
+    bib_id = 1:3, doi = c(NA, "10.1098/b", "10.1098/c"),
+    title = paste("Title", 1:3), container = "J", authors = "A"
+  )
+  paper$bib_match <- data.frame(
+    bib_id = 1:2, service = "crossref", score = c(30, NA),
+    doi = c("10.1/a", "10.1098/b"), title = "old"
+  )
+  # the title search finds nothing, the DOIs are found
+  query_error <- doi_error <- NA_character_
+  local_mocked_bindings(
+    crossref_query = \(ref, ...) data.frame(ref = ref$title, DOI = NA_character_, error = query_error),
+    crossref_doi = \(doi, ...) data.frame(DOI = doi, title = if (is.na(doi_error)) "new" else NA,
+                                          error = doi_error)
+  )
+  titles <- \(p) stats::setNames(p$bib_match$title, p$bib_match$bib_id)
+  kept <- c("1" = "old", "2" = "old", "3" = "new")
+  expect_equal(titles(add_bib_match(paper, replace = FALSE)), kept)
+  replaced <- c("2" = "new", "3" = "new")
+  expect_equal(titles(add_bib_match(paper)), replaced)
+
+  # the same when only the search fails at first, or everything does
+  for (e in c(NA, "offline")) {
+    query_error <- "offline"
+    doi_error <- e
+    suppressMessages(to_keep <- add_bib_match(paper, replace = FALSE))
+    suppressMessages(to_replace <- add_bib_match(paper) |> add_bib_match(replace = FALSE))
+    query_error <- doi_error <- NA_character_
+    expect_equal(titles(add_bib_match(to_keep, replace = FALSE)), kept)
+    expect_equal(titles(add_bib_match(to_replace, replace = FALSE)), replaced)
+  }
+})
+
+test_that("add_bib_match does not say that a match was found by its DOI when the scores were lost (#245)", {
+  # paper_write() leaves out Crossref's scores: the match of the demo's
+  # reference 4, which cites no DOI, has none
+  paper <- demopaper()
+  expect_true(is.na(paper$bib$doi[4]))
+  expect_equal(paper$bib_match$bib_id, 2:4)
+  expect_equal(paper$bib_match$score, rep(NA_real_, 3))
+  local_mocked_bindings(
+    crossref_doi = \(doi, ...) data.frame(DOI = doi),
+    crossref_query = \(ref, ...) data.frame(ref = ref$title, DOI = NA_character_)
+  )
+  out <- add_bib_match(paper, replace = FALSE)$bib_match
+  expect_equal(out$doi, paper$bib_match$doi)
+  expect_setequal(attr(out, "doi_bib_ids"), c(1, 5))
+
+  # with that score, the matches without one were found by their DOI
+  paper$bib_match$score[3] <- 80
+  out <- add_bib_match(paper, replace = FALSE)$bib_match
+  expect_setequal(attr(out, "doi_bib_ids"), c(1, 2, 3, 5))
 })
 
 test_that("add_bib_match counts a refusal by CrossRef as a lookup that did not complete (#541)", {

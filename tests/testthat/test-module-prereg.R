@@ -807,6 +807,45 @@ test_that("a paper's other registrations are read when AsPredicted is offline (#
   expect_error(module_run(p1, "prereg_check"), "subscript out of bounds")
 })
 
+test_that("a link to AsPredicted's home page is not a preregistration that could not be read", {
+  local_mocked_bindings(aspredicted_info = function(...) stop("no request expected"), .package = "metacheck")
+  p <- test_paper("Studies can be preregistered at AsPredicted.", url = "https://aspredicted.org/")
+  mo <- module_run(p, "prereg_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_text, "No preregistration links were found.")
+  expect_equal(mo$summary_table$aspredicted_not_read, 0)
+  mo <- module_run(p, "reg_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_equal(mo$summary_table$regcheck_deviations, 0)
+})
+
+test_that("the brief report names what to look at, not a trial the article only mentions", {
+  metacheck:::.prereg_session_clear()
+  local_mocked_bindings(
+    aspredicted_info = function(urls, ...) data.frame(ap_url = urls, error = "Not Found"),
+    .ctgov_fetch = function(ids) list(), .package = "metacheck")
+  text <- c("Preregistered at https://aspredicted.org/zzz99.pdf and https://aspredicted.org/zzz98.pdf.",
+            "A previous phase II trial (NCT07654321) found a large effect.")
+  mo <- module_run(test_paper(text), "prereg_check")
+  expect_true(mo$brief)
+  bullets <- .report_flagged_bullets(mo)
+  expect_length(bullets, 1)
+  expect_match(bullets, "- Could not be read (Not Found): <a href='https://aspredicted.org/zzz99.pdf'", fixed = TRUE)
+  expect_match(bullets, "zzz98.pdf", fixed = TRUE)
+  # a link in two papers is named once
+  two <- list(test_paper(text), test_paper(text))
+  two[[2]]$paper_id <- "second"
+  mo <- module_run(paperlist(two[[1]], two[[2]]), "prereg_check")
+  expect_equal(nrow(mo$aspredicted_not_read), 4)
+  expect_equal(.report_flagged_bullets(mo), bullets)
+
+  # beside a registration of the paper's own
+  mo <- module_run(test_paper(c("The trial was registered as NCT01234567.", text[2])), "prereg_check")
+  bullets <- .report_flagged_bullets(mo)
+  expect_match(bullets, "NCT01234567", fixed = TRUE)
+  expect_no_match(bullets, "NCT07654321", fixed = TRUE)
+})
+
 test_that("a trial the article only mentions is shown apart and not counted", {
   # made-up numbers: the registries are not asked, and find none of them
   local_mocked_bindings(.ctgov_fetch = function(ids) list(),
