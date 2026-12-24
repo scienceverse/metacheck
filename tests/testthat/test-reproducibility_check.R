@@ -5420,6 +5420,218 @@ test_that("a test none of whose values is evidence takes no part in the comparis
   expect_match(m$reported, "alpha=0.86", fixed = TRUE)
 })
 
+test_that("match_reported_output finds odds ratios and tests with a subscript (#569)", {
+  out <- function(stat, value) data.frame(source_file = "a.R", analysis = "a1", statistic = stat, value = value)
+  found <- function(text, o) match_reported_output(test_paper(text), o)$found
+  # an odds ratio, printed as such, as exp(coef) or as the estimate of tidy(exponentiate = TRUE)
+  for (name in c("OR", "exp(coef)", "Exp(B)", "estimate"))
+    expect_true(found("Exposure (OR = 2.54, p = .027).", out(c(name, "p.value"), c("2.5387", "0.02713"))))
+  expect_true(found("Death (HR = 1.61, P = 0.087).", out(c("exp(coef)", "Pr(>|z|)"), c("1.6131", "0.0874"))))
+  # the coefficient itself is not the odds ratio
+  expect_false(found("Exposure (OR = 2.54, p = .027).", out(c("OR", "estimate", "p.value"), c("1.91", "2.5387", "0.02713"))))
+  # the style of ecology journals
+  aov <- out(c("Df", "F value", "Pr(>F)", "Df"), c("1", "24.381", "0.00712", "55"))
+  m <- match_reported_output(test_paper("Growth rose (F1,55 = 24.38, P = 0.007)."), aov)
+  expect_equal(c(m$n_components, m$n_matched), c(4L, 4L))
+  # another test's table does not show it
+  expect_false(found("Growth rose (F1,55 = 24.38, P = 0.007).", out(c("F value", "Pr(>F)"), c("9.02", "0.0031"))))
+})
+
+# One place of an output: the statistics that one statement prints in one row.
+# "d" is the data frame that the statements of a script share.
+output_place <- function(id, row, ..., model_ref = "d") {
+  v <- c(...)
+  data.frame(source_file = "a.R", test_id = id, analysis = id, row_label = row,
+             statistic = names(v), value = unname(v), model_ref = model_ref)
+}
+
+test_that("a value that differs at the test's own place is given as not matched (#569)", {
+  # two t-tests of one data frame
+  t_y <- output_place("t_y", "y by g", t = "3.771", df = "58", p = "0.0004")
+  t_w <- output_place("t_w", "w by g", t = "2.214", df = "57.91", p = "0.0412")
+  match <- function(text, ...) match_reported_output(test_paper(text), rbind(...))
+  expect_equal(match("They differed, t(58) = 3.77, p = .0004.", t_y, t_w)$confidence, "full")
+  # the p of the other test: the row said "t=3.77 df=58 p=0.04", fully matched
+  m <- match("They differed, t(58) = 3.77, p = .04.", t_y, t_w)
+  expect_equal(m$confidence, "partial")
+  expect_equal(m$not_matched, "p=0.04")
+  # also when a third statement on the data frame prints neither a t nor a p
+  mean_y <- output_place("m_y", "", mean = "4.31")
+  expect_equal(match("They differed, t(58) = 3.77, p = .04.", t_y, t_w, mean_y)$not_matched, "p=0.04")
+  # without the other test: the p was left out, and the rest fully matched
+  m <- match("They differed, t(58) = 3.77, p = .04.", t_y)
+  expect_equal(m$n_components, 3L)
+  expect_equal(m$not_matched, "p=0.04")
+  expect_equal(match("They differed, t(57) = 3.77, p = .0004.", t_y)$not_matched, "df=57")
+  # the t alone in the output: found, but not with its p
+  m <- match("They differed, t(58) = 3.77, p = .041.", t_y[1, ])
+  expect_equal(m$confidence, "partial")
+  expect_equal(m$not_matched, "p=0.041")
+  # a t of two digits is not enough
+  expect_equal(match("They differed, t(58) = 3.7, p = .041.", transform(t_y[1, ], value = "3.7"))$confidence, "none")
+  # a wrong p goes to the t-test, not to its effect size, printed elsewhere
+  d_y <- output_place("d_y", "", d = "0.973", conf.low = "0.431", conf.high = "1.509", model_ref = NA)
+  m <- match("They differed, t(58) = 3.77, p = .04, d = 0.97, 95% CI = [0.43, 1.51].", transform(t_y, model_ref = NA), d_y)
+  expect_equal(m$not_matched[grepl("t=3.77", m$reported)], "p=0.04")
+  # another effect size than the output has
+  d_y <- output_place("d_y", "", d = "0.973", conf.low = "0.431", conf.high = "1.509")
+  expect_equal(match("They differed, t(58) = 3.77, p = .0004, d = 0.55.", t_y, d_y)$not_matched, "d=0.55")
+  # an F-test that is not in the output is not found through its effect size
+  m <- match("The groups differed, F(1, 49) = 15.45, p = .0003, \u03b7p2 = .240.",
+             output_place("f", "x", F = "3.214", p = "0.0791", "\u03b7\u00b2" = "0.2401"))
+  expect_false(m$found[grepl("F=15.45", m$reported)])
+})
+
+test_that("a value of a kind that the place does not show says nothing against a match (#569)", {
+  match <- function(text, ...) match_reported_output(test_paper(text), rbind(...))
+  # cor.test() prints no sample size
+  r <- output_place("r", "x and y", t = "5.009", df = "58", p = "0.0000055", cor = "0.5494")
+  m <- match("They correlated, r = .55, p < .001, N = 60.", r)
+  expect_equal(m$confidence, "full")
+  # nor does a table with the size of one group speak against the size of both
+  m_y <- output_place("m_y", "y", mean = "4.312", sd = "1.441", n = "30")
+  expect_equal(match("Scores were moderate (M = 4.31, SD = 1.44, N = 60).", m_y)$confidence, "full")
+  # R squared stands in another part of a summary() whose model has no name
+  b <- output_place("b", "x", Estimate = "0.2600", "Pr(>|t|)" = "0.0000073", model_ref = NA)
+  r2 <- output_place("r2", "", "R-squared" = "0.4373", model_ref = NA)
+  expect_equal(match("x predicted y, b = 0.26, p < .001, R2 = .44.", b, r2)$confidence, "full")
+  # Cohen's d is not in the output, so the interval is not that of the t-test
+  t_y <- output_place("t", "y by g", t = "3.771", df = "58", p = "0.0004", conf.low = "0.593", conf.high = "1.936")
+  m <- match("They differed, t(58) = 3.77, p = .0004, d = 0.97, 95% CI = [0.43, 1.51].", t_y)
+  expect_equal(m$confidence, c("full", "none"))
+  expect_equal(m$reported[1], "t=3.77 df=58 p=4e-04")
+  # the second df of an F-test in a row of its own, which is not read with it (SPSS)
+  f <- output_place("f", "Between Groups", df = "2", F = "5.741", Sig. = "0.0051", model_ref = NA)
+  within <- output_place("w", "Within Groups", df = "57", model_ref = NA)
+  expect_equal(match("They differed, F(2, 57) = 5.74, p = .005.", f, within)$confidence, "full")
+  # a second p-value, corrected for the number of tests, is not the test's own
+  m <- match("They differed, t(58) = 3.77, p = .0004, corrected p = .0012.", t_y)
+  expect_equal(m$confidence[1], "full")
+  # where the place shows both, another one is not matched
+  f <- output_place("f", "h", "Df" = "2", "F value" = "5.741", "Pr(>F)" = "0.0051", "Df" = "57", model_ref = NA)
+  expect_equal(match("They differed, F(2, 75) = 5.74, p = .005.", f)$not_matched, "df2=75")
+})
+
+test_that("a test that the paper reports twice is found twice, and a bound takes no place (#569)", {
+  # two correlations of -.34 in the output
+  out <- rbind(output_place("r1", "a", cor = "-0.341", p = "0.0104"), output_place("r2", "b", cor = "-0.338", p = "0.0212"))
+  m <- match_reported_output(test_paper(c("They were related (r = -.34, p = .010).",
+                                          "Again, they were related (r = -.34, p = .010).")), out)
+  expect_equal(m$confidence, c("full", "full"))
+  # "BF10 \u2265 3" fits the place of the F-test, which must stay free for it
+  out <- rbind(output_place("f", "x", F = "34.512", p = "0.00003", df1 = "2", "\u03b7\u00b2" = "0.4973", BF10 = "594.2"),
+               output_place("g", "w", F = "9.127", p = "0.0002", df1 = "2", "\u03b7\u00b2" = "0.5028", BF10 = "15.3"))
+  m <- match_reported_output(test_paper(c("Evidence was called meaningful at BF10 \u2265 3 in all analyses.",
+                                          "The effect was large, F(2, 68) = 34.51, p < .001, \u03b7p2 = .50, BF10 > 10.")), out)
+  expect_true(any(grepl("F=34.51", m$reported) & m$found))
+})
+
+test_that("a paper with ratios only still has its other p-values looked up (#569)", {
+  out <- data.frame(source_file = "a.R", analysis = c("a1", "a1", "a2"), statistic = c("OR", "p", "p"),
+                    value = c("2.541", "0.0272", "0.9187"))
+  paper <- test_paper(c("Women used it more (OR = 2.54, p = .027).", "Age did not differ (70.9% and 70.8%, p = .919)."))
+  paper$eq <- extract_eq(paper)
+  m <- match_reported_output(paper, out)
+  expect_equal(m$reported, c("OR=2.54 p=0.027", "p=0.919"))
+  expect_equal(m$confidence, c("full", "full"))
+})
+
+test_that("statements on one model or data frame are united (#569)", {
+  match <- function(text, ...) match_reported_output(test_paper(text), rbind(...))
+  # summary(m), confint(m) and r.squaredGLMM(m), one row per coefficient
+  coefs <- rbind(
+    output_place("s_age", "age", Estimate = "0.261", "Std. Error" = "0.052", "t value" = "4.941", "Pr(>|t|)" = "0.00031"),
+    output_place("s_sex", "sex", Estimate = "0.482", "Std. Error" = "0.231", "t value" = "2.087", "Pr(>|t|)" = "0.0412"),
+    output_place("r2", "", R2m = "0.443"),
+    output_place("ci_age", "age", "2.5 %" = "0.153", "97.5 %" = "0.372"),
+    output_place("ci_sex", "sex", "2.5 %" = "0.021", "97.5 %" = "0.944"))
+  m <- match("Age (t = 4.94, p = .0003, b = 0.26, 95% CI = [0.15, 0.37], R2 = .443).", coefs)
+  expect_equal(c(m$confidence, m$n_components), c("full", "6"))
+  # the interval of the other coefficient
+  expect_equal(match("Age (t = 4.94, p = .0003, b = 0.26, 95% CI = [0.02, 0.94]).", coefs)$not_matched,
+               "ci_lower=0.02, ci_upper=0.94")
+
+  # t.test() and cohens_d() for two outcomes: d with its interval, not the
+  # interval of the t-test, which is for the mean difference
+  tests <- rbind(
+    output_place("t_y", "y by g", t = "3.771", df = "58", p = "0.0004", conf.low = "0.593", conf.high = "1.936"),
+    output_place("d_y", "", d = "0.973", conf.low = "0.431", conf.high = "1.509"),
+    output_place("t_w", "w by g", t = "1.112", df = "58", p = "0.2708", conf.low = "-0.631", conf.high = "2.197"),
+    output_place("d_w", "", d = "0.287", conf.low = "-0.222", conf.high = "0.795"))
+  m <- match("They differed, t(58) = 3.77, p = .0004, d = 0.97, 95% CI = [0.43, 1.51].", tests)
+  expect_equal(c(m$confidence, m$n_components), c("full", "6"))
+
+  # summary(m1), summary(m2), anova(m1, m2) and anova(m2): each F with its own
+  # df, and the R squared of the model
+  models <- rbind(
+    output_place("s1", "model", F = "14.204", df1 = "1", df2 = "58", p = "0.00039", "R-squared" = "0.1967"),
+    output_place("s2", "model", F = "22.152", df1 = "2", df2 = "57", p = "0.000000076", "R-squared" = "0.4373"),
+    output_place("a12", "", Res.Df = "57", Df = "1", F = "24.375", "Pr(>F)" = "0.0000073"),
+    output_place("a2_x", "x", Df = "1", "F value" = "24.375", "Pr(>F)" = "0.0000073"),
+    output_place("a2_residuals", "Residuals", Df = "57"))
+  m <- match("Adding x improved the fit, F(1, 57) = 24.38, p < .001, R2 = .44.", models)
+  expect_equal(c(m$confidence, m$n_components), c("full", "5"))
+  expect_equal(match("The model was significant, F(2, 57) = 22.15, p < .001.", models)$confidence, "full")
+})
+
+test_that("the forms in which R gives a model's results are compared with the paper (#569)", {
+  # broom's tidy() calls the t, z or F "statistic"
+  tidy <- data.frame(source_file = "a.R", analysis = "a1", statistic = c("estimate", "std.error", "statistic", "p.value"),
+                     value = c("0.2614", "0.0529", "-4.9412", "0.00031"))
+  match <- function(text, o) match_reported_output(test_paper(text), o)
+  expect_equal(match("Age mattered (t = 4.94, p = .0003).", tidy)$confidence, "full")
+  expect_equal(match("Age mattered (z = 3.12, p = .0003).", tidy)$n_matched, 1L)
+  # a column that says which statistic it is comes first
+  expect_equal(match("Age mattered (t = 4.94, p = .0003).", rbind(tidy, transform(tidy[3, ], statistic = "t", value = "2.2")))$n_matched, 1L)
+
+  set.seed(1)
+  d <- data.frame(x = rnorm(50))
+  d$y <- 0.5 * d$x + rnorm(50)
+  d$z <- as.integer(d$y > 0)
+  # the t of a coefficient has the residual degrees of freedom
+  rec <- .r_capture_value(summary(lm(y ~ x, d)), "summary(m)")
+  expect_equal(rec$rows[[2]]$stats$df, 48)
+  # confint(), alone and beside the odds ratios
+  m <- glm(z ~ x, binomial, d)
+  ci <- stats::confint.default(m)
+  rec <- .r_capture_value(ci, "confint(m)")
+  expect_equal(rec$rows[[2]], list(label = "x", stats = list("2.5 %" = ci[[2, 1]], "97.5 %" = ci[[2, 2]])))
+  rec <- .r_capture_value(exp(cbind(OR = stats::coef(m), ci)), "exp(cbind(OR = coef(m), confint(m)))")
+  expect_equal(names(rec$rows[[2]]$stats), c("OR", "2.5 %", "97.5 %"))
+  expect_equal(names(.r_capture_value(cbind(stats::coef(m), ci), "cbind(coef(m), confint(m))")$rows[[2]]$stats),
+               c("2.5 %", "97.5 %"))
+  # exp(coef(m)), a vector with the names of the coefficients
+  or <- exp(stats::coef(m))
+  rec <- .r_capture_value(or, "exp(coef(m))")
+  expect_equal(rec$rows[[2]], list(label = "x", stats = list("exp(coef)" = or[["x"]])))
+  expect_null(.r_capture_value(or, "exp(z)"))
+  # both name the model, inside another call, so its p-values belong to them
+  expect_equal(.r_call_object_ref("exp(coef(m))"), "m")
+  expect_equal(.r_call_object_ref("exp(cbind(OR = coef(m), confint(m, level = 0.9)))"), "m")
+  expect_equal(.r_call_object_ref("cbind(coef(m1), coef(m2))"), NA_character_)
+  # any other matrix is not a result
+  expect_null(.r_capture_value(as.matrix(d), "as.matrix(d)"))
+  expect_null(.r_capture_value(t(apply(d, 2, stats::quantile)), "t(apply(d, 2, quantile))"))
+})
+
+test_that("match_reported_output reads p \u2264 .001 as a bound, not as p = .001 (#569)", {
+  out <- function(p) data.frame(source_file = "a.R", analysis = "a1", statistic = c("t", "p"), value = c("4.512", p))
+  n <- function(text, p) match_reported_output(test_paper(text), out(p))$n_matched
+  expect_equal(n("They differed (t = 4.51, p \u2264 .001).", "0.00004"), 2L)
+  expect_equal(n("They differed (t = 4.51, p \u2264 .001).", "0.001"), 2L)
+  expect_equal(n("They differed (t = 4.51, p \u2264 .001).", "0.004"), 1L)
+  # .0541 rounds to .05, but is not at most .05
+  expect_equal(n("They differed (t = 4.51, p \u2264 .05).", "0.0541"), 1L)
+  expect_equal(n("They did not differ (t = 4.51, p \u2265 .32).", "0.61"), 2L)
+  expect_equal(n("They did not differ (t = 4.51, p \u2265 .32).", "0.04"), 1L)
+  # the same in a table of equations, where "or > 550" is not an odds ratio
+  eq <- data.frame(text_id = 1, grp_id = c(1, 1, 2, 2), lhs = c("t", "p", "or", "OR"), df = NA,
+                   comp = c("=", "\u2264", ">", "="), rhs = c("4.51", ".001", "550", "2.541"))
+  m <- match_reported_output(eq, out("0.00004"))
+  expect_equal(m$reported, c("t=4.51 p=\u22640.001", "OR=2.541"))
+  expect_equal(m$n_matched, c(2L, 0L))
+})
+
 test_that("the per-paper counts and the table by repository count the same scripts (P-12)", {
   # a Docker failure, an unread file and files that were only inspected are
   # not scripts with a result of their own in either place

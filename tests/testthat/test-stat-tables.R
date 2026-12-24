@@ -877,7 +877,7 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   expect_setequal(unique(patterns$tried_on), c("as written", "without bracket"))
 
   # each key once, with an identifier that has a label
-  expect_equal(nrow(keys), 340L)
+  expect_equal(nrow(keys), 341L)
   expect_equal(anyDuplicated(keys$key), 0L)
   expect_false(anyNA(keys$label))
   stato <- startsWith(keys$id, "STATO:")
@@ -890,7 +890,7 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   # the two maps are the keys of the table, in its order
   expect_identical(.STATO_MAP, stats::setNames(keys$id[stato], keys$key[stato]))
   expect_identical(.MC_STAT_MAP, stats::setNames(sub("^mcSTAT:", "", keys$id[!stato]), keys$key[!stato]))
-  expect_length(.STATO_MAP, 271L)
+  expect_length(.STATO_MAP, 272L)
   expect_length(.MC_STAT_MAP, 69L)
 
   # the families are the known ones; 121 keys have none
@@ -1080,6 +1080,8 @@ test_that("the spellings of a statistic that had no family have the one of the o
                rep("n", 8))
   expect_equal(fam("meandiff", "est", "coef", "Coef.", "std.all", "Exp(B)", "partEta", "partialEta", "ges"),
                c("meandiff", "b", "b", "b", "beta", "or", "eta2", "eta2", "eta2"))
+  # ratios (#569): exponentiated coefficients, one family
+  expect_equal(fam("OR", "aOR", "HR", "RR", "IRR", "exp(coef)", "odds.ratio"), rep("or", 7))
   # names that are no key of the table
   expect_equal(fam("g", "Hedges' g", "Cohens_d", "cohen-d", "Cohen d"), c("g", "g", "d", "d", "d"))
   expect_equal(fam("p.adj", "p adj", "p-val", "p-unc", "padj", "Exact Sig. (2-sided)", "Asymp. Sig. (2-tailed)",

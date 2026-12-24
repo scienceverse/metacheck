@@ -141,7 +141,8 @@
   split(eq, key) |> lapply(function(g) {
     comps <- lapply(seq_len(nrow(g)), function(i) {
       fam <- .stat_family(g$lhs[i])
-      if (is.na(fam)) return(NULL)   # drop junk components
+      # drop junk components
+      if (is.na(fam) || .is_word_or(g$lhs[i])) return(NULL)
       # The COMPARATOR lives in eq's own `comp` column, not in the value text:
       # extract_eq() splits "p < .001" into lhs="p", comp="<", rhs=".001", so
       # reading only rhs loses the censoring and turns every "p < .001" into
@@ -170,7 +171,7 @@
       nv <- .norm_value(g$rhs[i], ten_power = identical(fam, "p"))
       if (is.na(nv$num)) return(NULL)
       cens <- nv$censored
-      if (!nzchar(cens) && !is.na(cc) && cc %in% c("<", ">")) cens <- cc
+      if (!nzchar(cens) && !is.na(cc) && cc %in% c("<", ">", "\u2264", "\u2265")) cens <- cc
       main <- list(family = fam, name = g$lhs[i], value = nv$num,
                   dec = nv$dec, censored = cens)
       # The anchor's OWN parenthetical df ("t(309) = 8.31" -> df "(309)",
@@ -242,7 +243,7 @@
       if (is.na(nv$num)) return(NULL)
       cens <- nv$censored
       cc <- trimws(as.character(c$comp %||% ""))
-      if (!nzchar(cens) && cc %in% c("<", ">")) cens <- cc
+      if (!nzchar(cens) && cc %in% c("<", ">", "\u2264", "\u2265")) cens <- cc
       main <- list(family = fam, name = c$name, value = nv$num,
                   dec = nv$dec, censored = cens, is_anchor = is_anch, pos = pos)
       # The anchor's own parenthetical df -- see .recompose_eq()'s identical
@@ -324,7 +325,10 @@
 # used only when extract_tests() itself produced nothing) are left
 # untouched: regrouping needs extract_tests()'s own anchor tagging, so a
 # test built the legacy way keeps its original, ungrouped-by-evidence shape.
-.regroup_by_evidence <- function(tests, by_site, val_in, text_proximity = NULL) {
+#
+# `shows`: a function of a place of the output and a family of statistics, TRUE
+# when the output shows a statistic of that family for the place.
+.regroup_by_evidence <- function(tests, by_site, val_in, shows, text_proximity = NULL) {
   if (!length(tests)) return(tests)
   has_tags <- vapply(tests, function(t)
     length(t$components) > 0 &&
@@ -370,10 +374,11 @@
   # sentence was then "not found" at the wrong analysis.
   best_site_for <- function(comp, others = list(), exclude_used = FALSE) {
     best_s <- NULL; best_n <- -1L
-    for (s in names(by_site)) {
+    for (i in seq_along(by_site)) {
+      s <- names(by_site)[i]; cell <- by_site[[i]]
       if (exclude_used && !is.null(used_sites[[s]])) next
-      if (!val_in(by_site[[s]], comp)) next
-      n <- sum(vapply(others, function(c) val_in(by_site[[s]], c), logical(1)))
+      if (!val_in(cell, comp)) next
+      n <- sum(vapply(others, function(c) val_in(cell, c), logical(1)))
       if (n > best_n) { best_s <- s; best_n <- n }
     }
     best_s
@@ -411,7 +416,9 @@
         abs((c$pos %||% Inf) - (pool[[ai]]$pos %||% -Inf)) <= text_proximity, logical(1))
       site_name <- best_site_for(pool[[ai]], pool[!claimed & near], exclude_used = TRUE)
       if (is.null(site_name)) next   # no (unused) evidence at all for this anchor; leave for fallback
-      used_sites[[site_name]] <- TRUE
+      # a bound ("BF10 \u2265 3", "F < 1") fits many places and takes none from
+      # the other tests of the paper
+      if (!nzchar(pool[[ai]]$censored %||% "")) used_sites[[site_name]] <- TRUE
       cell <- by_site[[site_name]]
       candidate <- vapply(seq_along(pool), function(j) {
         if (claimed[j]) return(FALSE)
@@ -461,17 +468,44 @@
     # original per-test membership with the leftover set, so a satellite
     # that WAS correctly grouped by the text heuristic (and no evidence
     # contradicts) keeps that grouping rather than becoming a stray single.
+    #
+    # A value goes back to the group with its test's own statistic, marked
+    # `absent`, when the place of that group shows another value of its kind (d =
+    # 0.97 for a reported d = 0.55), and a p-value also when it shows none. As a
+    # piece of its own, the "p = .04" of a t-test whose output says p = .0004 was
+    # left out of the result as too weak (drop_weak()), and the test was called
+    # fully matched (#569). A value of a kind that the place does not show says
+    # nothing against the match ("N = 60" beside a correlation, an R2 beside a
+    # coefficient) and stays apart.
     leftover <- which(!claimed)
-    if (length(leftover)) {
-      offset <- 0L
-      for (t in grp) {
-        n <- length(t$components)
-        keep <- (offset + seq_len(n)) %in% leftover   # local mask, same length as t$components
-        if (any(keep)) {
-          new_groups[[length(new_groups) + 1L]] <- t$components[keep]
-          new_sites <- c(new_sites, NA_character_)   # no output evidence at all for this piece
-        }
-        offset <- offset + n
+    fam_of <- function(j) vapply(pool[j], function(c) c$family %||% NA_character_, character(1))
+    is_primary <- vapply(pool, function(c) .is_primary_anchor(c$name %||% ""), logical(1))
+    ci <- c("ci_lower", "ci_upper")
+    for (oi in unique(orig_test[leftover])) {
+      piece <- leftover[orig_test[leftover] == oi]
+      # the group with this test's own statistic, or else with its effect size
+      # or mean; none when the statistic itself was not found
+      rank <- vapply(new_groups, function(g) {
+        own <- match(g, pool)
+        own <- own[orig_test[own] == oi]
+        if (any(is_primary[own])) 1000L + length(own) else if (any(is_anch[own])) length(own) else 0L
+      }, integer(1))
+      home <- which.max(rank)
+      if (length(home) && rank[home] > 0L && !any(is_primary[piece])) {
+        there <- match(new_groups[[home]], pool)
+        fam <- fam_of(piece)
+        site <- by_site[[new_sites[home]]]
+        back <- !fam %in% c("n", "alpha", fam_of(there)) &
+          (fam == "p" | vapply(fam, function(f) shows(site, f), logical(1)))
+        # an interval belongs to the effect size it follows
+        if (any(is_anch[piece] & !back)) back <- back & !fam %in% ci
+        pool[piece[back]] <- lapply(pool[piece[back]], function(c) c(c, absent = TRUE))
+        new_groups[[home]] <- pool[sort(c(there, piece[back]))]
+        piece <- piece[!back]
+      }
+      if (length(piece)) {
+        new_groups[[length(new_groups) + 1L]] <- pool[piece]
+        new_sites <- c(new_sites, NA_character_)   # no output evidence at all for this piece
       }
     }
     # PLAUSIBILITY: a group's claim is "confirmed" (no flag) when either (a)
@@ -551,8 +585,9 @@
 #'   such as `p < .001`) with at least 2 significant digits or at least 3
 #'   decimals (`p = .007`, `df = 163`, not `df1 = 2` or `d = 0.5`); a test
 #'   with several values is found when at least two such values match at one
-#'   place of the output, and a test of one value takes part only when that
-#'   value has at least 3 decimals or 3 significant digits, is not a whole
+#'   place of the output, or when the place has only one of its values (t =
+#'   3.77, with another p) and that one would be found as a test of one value;
+#'   a test of one value takes part only when that value has at least 3 decimals or 3 significant digits, is not a whole
 #'   number or a conventional threshold (p = .05, .01, .001, .10, .005), and
 #'   occurs once among the paper's reported values; other tests of one value
 #'   are left out of the result and the summary. Matched against other
@@ -616,8 +651,16 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   } else if (inherits(paper, "scivrs_paper")) {
     tt <- tryCatch(extract_tests(paper), error = function(e) NULL)
     stat_tbl <- if (is.data.frame(paper$stat) && nrow(paper$stat)) paper$stat else paper$eq
-    if (!is.null(tt) && nrow(tt)) tests <- .tests_from_extract(tt)
-    else tests <- .recompose_eq(stat_tbl)
+    if (!is.null(tt) && nrow(tt)) {
+      tests <- .tests_from_extract(tt)
+      # A paper whose only tests are ratios ("OR = 2.54, p = .027") gives its
+      # other results as p-values without a statistic ("p = .919"), which
+      # .recompose_eq() reads, as in a paper without any test (#569)
+      anchors <- unlist(lapply(tests, function(t)
+        lapply(t$components, function(c) if (isTRUE(c$is_anchor)) c$family)))
+      if (length(anchors) && all(anchors == "or"))
+        tests <- c(tests, .recompose_eq(stat_tbl[!stat_tbl$text_id %in% tt$text_id, , drop = FALSE]))
+    } else tests <- .recompose_eq(stat_tbl)
   }
   if (is.null(tests)) tests <- .recompose_eq(if (inherits(paper, "scivrs_paper")) {
     if (is.data.frame(paper$stat) && nrow(paper$stat)) paper$stat else paper$eq
@@ -661,13 +704,14 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   # A test of several values none of which is evidence (.match_informative())
   # can never be found either, and takes no part: a power analysis's
   # "alpha = 0.05, N = 55, N = 68", "p < .05" with "p < 2e-04" (#648).
+  once <- character(0)
+  single_ok <- function(comp) .match_single_ok(comp) && .match_value_key(comp) %in% once
   drop_weak <- function(tests) {
     if (!identical(evidence, "informative") || !length(tests)) return(tests)
     keys <- unlist(lapply(tests, function(t) vapply(t$components, .match_value_key, character(1))))
-    once <- names(which(table(keys) == 1))
+    once <<- names(which(table(keys) == 1))
     Filter(function(t) {
-      if (length(t$components) == 1)
-        return(.match_single_ok(t$components[[1]]) && .match_value_key(t$components[[1]]) %in% once)
+      if (length(t$components) == 1) return(single_ok(t$components[[1]]))
       any(vapply(t$components, .match_informative, logical(1)))
     }, tests)
   }
@@ -697,6 +741,9 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
     miss <- is.na(ofam)
     ofam[miss] <- unname(.stato_label_family[out_long$stato_label[miss]])
   }
+  # broom's tidy() heads the t, z, F or chi-squared of a model "statistic"
+  # without saying which it is; see fits() below (#569)
+  ofam[is.na(ofam) & tolower(trimws(out_long$statistic)) == "statistic"] <- "statistic"
   # row_label is carried into every site cell for .regroup_by_evidence()'s
   # cross-site plausibility check: when a sentence's components end up
   # confirmed at TWO DIFFERENT sites, row_label is the one signal available
@@ -719,39 +766,10 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
     paste(sf[keep], an[keep], sep = "")
   # a site named "" cannot be looked up (by_site[[""]] stopped, U142)
   site[!is.na(site) & site == ""] <- "\x01empty"
-  by_site <- split(data.frame(val = ovals[keep], fam = ofam[keep],
-                              sf = sf[keep], an = an[keep], rl = rl[keep],
-                              lt = olt[keep],
-                              stringsAsFactors = FALSE), site)
-
-  # ADDITIONAL, BROADER sites: several SEPARATE R statements often each carry
-  # only PART of a reported result's signature -- a model is fit once, then
-  # summary() prints its estimate/p, a hand-written helper prints its
-  # standardised beta, and r.squaredGLMM()/CI.Rsq() print its R2 and CI, three+
-  # calls that share no test_id but all describe the SAME fitted model. When
-  # read_r_output() recognised the object each call operated on (resolved
-  # through simple assignment chains, e.g. "r2_vid" back to "m_vid" -- see
-  # .r_call_object_ref()/.r_root_ref_map() in R/r-output.R), stat_results_long()
-  # carries it as `model_ref`. Union every row sharing a (model_ref, source_
-  # file) into ONE extra candidate site, tried ALONGSIDE (not instead of) each
-  # narrower test_id site in the best-site search below -- a real per-statement
-  # site still wins on its own when a test's whole signature genuinely came
-  # from one call, and the broader model site only helps when it does not.
-  if ("model_ref" %in% names(out_long)) {
-    mref <- out_long$model_ref[keep]
-    has_ref <- !is.na(mref) & nzchar(mref)
-    if (any(has_ref)) {
-      model_site <- paste0("\x02model\x02", mref[has_ref], "\x02", sf[keep][has_ref])
-      by_model <- split(data.frame(val = ovals[keep][has_ref],
-                                   fam = ofam[keep][has_ref],
-                                   sf = sf[keep][has_ref],
-                                   an = an[keep][has_ref],
-                                   rl = rl[keep][has_ref],
-                                   lt = olt[keep][has_ref],
-                                   stringsAsFactors = FALSE), model_site)
-      by_site <- c(by_site, by_model)
-    }
-  }
+  cells <- data.frame(val = ovals[keep], fam = ofam[keep],
+                      sf = sf[keep], an = an[keep], rl = rl[keep],
+                      lt = olt[keep], at = seq_len(sum(keep)), stringsAsFactors = FALSE)
+  by_site <- split(cells, site)
 
   # jamovi's own ANOVA table gives its "residuals" row (the denominator df,
   # SS, MS the whole table shares) a SEPARATE test_id from each effect row
@@ -763,17 +781,14 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   # paper's jamovi one-way-ANOVA output: F/p/etaSq sat at
   # "..._a92_gender", the SAME table's denominator df=2159 at
   # "..._a92_residuals" -- a reported "F(2, 2159)" could match its own F/p
-  # but never its own df2, because 2159 sat at a DIFFERENT site. Same fix
-  # shape as model_ref just above: union the residuals row into EACH sibling
-  # effect test_id sharing its (source_file, analysis) prefix, as an
-  # ADDITIONAL site tried alongside the narrow one -- a real per-row site
-  # still wins on its own when a test's whole signature came from one row.
+  # but never its own df2, because 2159 sat at a DIFFERENT site. So
+  # the residuals row is added to EACH sibling effect test_id sharing its
+  # (source_file, analysis) prefix.
   # Matched by STRING PREFIX on test_id (the same opaque, sanitized id
   # .stat_test_id() built, "_residuals" being jamovi's own fixed row label,
   # confirmed identical across every ANOVA table in the same real paper) --
   # not by re-deriving analysis_id, which match_reported_output() has no
-  # access to; this carries the same string-matching caveat model_ref's own
-  # site key already accepts.
+  # access to.
   if (!is.null(tid)) {
     tid_keep <- as.character(tid)[keep]
     is_resid <- grepl("_residuals$", tid_keep)
@@ -796,19 +811,75 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
         if (!length(sib_rows)) next
         for (sib_tid in unique(tid_keep[sib_rows])) {
           rows <- c(which(tid_keep == sib_tid), resid_rows)
-          by_site[[sib_tid]] <- data.frame(val = ovals[keep][rows],
-                                           fam = ofam[keep][rows],
-                                           sf = sf[keep][rows],
-                                           an = an[keep][rows],
-                                           rl = rl[keep][rows],
-                                           lt = olt[keep][rows],
-                                           stringsAsFactors = FALSE)
+          by_site[[sib_tid]] <- cells[rows, ]
         }
       }
     }
   }
 
+  # Several SEPARATE R statements often each carry only PART of a reported
+  # result's signature -- a model is fit once, then summary() prints its
+  # estimate/p, a hand-written helper prints its standardised beta, and
+  # r.squaredGLMM()/CI.Rsq() print its R2 and CI, three+ calls that share no
+  # test_id but all describe the SAME fitted model. When read_r_output()
+  # recognised the object each call operated on (resolved through simple
+  # assignment chains, e.g. "r2_vid" back to "m_vid" -- see
+  # .r_call_object_ref()/.r_root_ref_map() in R/r-output.R), stat_results_long()
+  # carries it as `model_ref`. A statistic that a place lacks is looked up in the
+  # other statements on its object: in the row of the same name when there is one
+  # (the row "age" of confint(m) for the row "age" of summary(m)), else in all of
+  # them. All rows of an object as one more place took the t of one test and the
+  # p of another for one result, as the object is often the data frame that all
+  # tests of a script use, and called it fully matched (#569). So a place keeps
+  # its own t and p, and one without them gets them only from a row of the same
+  # name or from the one statement that has them.
+  obj <- NULL
+  if ("model_ref" %in% names(out_long)) {
+    ref <- out_long$model_ref[keep]
+    ref <- ifelse(is.na(ref) | !nzchar(ref), NA, paste(ref, cells$sf, sep = "\x02"))
+    obj <- match(ref, unique(ref[!is.na(ref)]))
+    # the rows of each object by the family of their statistic, whether one
+    # statement has them all, and the rows by family and name of the row
+    obj_rows <- lapply(split(seq_along(obj), obj), function(i) split(i, cells$fam[i]))
+    obj_one <- lapply(obj_rows, vapply, function(i) all(site[i] == site[i[1]]), logical(1))
+    label <- match(tolower(cells$rl), unique(tolower(cells$rl[!is.na(cells$rl) & nzchar(cells$rl)])))
+    named <- which(!is.na(obj) & !is.na(label) & !is.na(cells$fam))
+    row_rows <- list2env(split(named, paste(obj, label, cells$fam)[named]))
+  }
+  of_test <- c("t", "z", "F", "chisq", "W", "Q", "statistic", "p", "df", "df1", "df2")
+  with_es <- unique(site[cells$fam %in% c("d", "g", "eta2", "omega2", "r", "rb", "rho", "rsq", "or")])
+  # the rows of the other statements in which a statistic of this family is
+  # looked up for a place
+  elsewhere <- function(cell, fam) {
+    at <- cell$at[1]
+    if (is.null(obj) || is.na(obj[at]) || is.na(fam)) return(integer(0))
+    has <- fam %in% cell$fam || (fam %in% c("df1", "df2") && "df" %in% cell$fam) ||
+      (fam %in% c("t", "z", "F", "chisq", "W") && "statistic" %in% cell$fam)
+    # the interval of a t-test is for the mean difference, and the reported one
+    # can be for Cohen's d, which another statement gives with its interval
+    is_ci <- fam %in% c("ci_lower", "ci_upper")
+    if (has && !(is_ci && !site[at] %in% with_es)) return(integer(0))
+    same <- if (!is.na(label[at])) row_rows[[paste(obj[at], label[at], fam)]]
+    same <- same[site[same] != site[at]]
+    if (length(same)) return(same)
+    rows <- obj_rows[[obj[at]]][[fam]]
+    if (is.null(rows) || (fam %in% of_test && !obj_one[[obj[at]]][[fam]])) return(integer(0))
+    if (has) rows[site[rows] %in% with_es] else rows
+  }
+  # Does the output show a statistic of this family for a place? One "df" is
+  # the first of an F-test; its second can stand in a row that is not read as
+  # part of the test ("Within Groups" in SPSS).
+  shows <- function(cell, fam) {
+    n_df <- sum(cell$fam %in% "df")
+    fam %in% c(cell$fam, if (n_df) "df1", if (n_df > 1) "df2") || length(elsewhere(cell, fam)) > 0
+  }
+
   val_in <- function(cell, comp) {
+    if (fits(cell, comp)) return(TRUE)
+    i <- elsewhere(cell, comp$family)
+    length(i) > 0 && fits(list(val = cells$val[i], fam = cells$fam[i], lt = cells$lt[i]), comp)
+  }
+  fits <- function(cell, comp) {
     tol <- 0.5 / (10^comp$dec)
     # Does an output value round to the reported one: is it within half a
     # unit of the reported last decimal, both ends included? A value exactly
@@ -845,10 +916,14 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
       # reported "p < .0001" does not, since the cell may hold .0005. The
       # small margin absorbs floating-point error.
       below <- cell$lt[sel] & cell_vals <= comp$value * (1 + 1e-9)
+      # "p \u2264 .001" was compared as "p = .001" (#569): it is a bound that
+      # may itself be reached
+      at_bound <- comp$censored %in% c("\u2264", "\u2265") & abs(cell_vals - comp$value) <= abs(comp$value) * 1e-9
+      below <- below | at_bound
       # na.rm: Inf - Inf and NA compare as NA, and if (NA) stopped the call
       # (U142); an infinite value simply does not match
-      if (comp$censored == "<") any(cell_vals < comp$value | below, na.rm = TRUE) else
-        any(cell_vals > comp$value, na.rm = TRUE)
+      if (comp$censored %in% c("<", "\u2264")) any(cell_vals < comp$value | below, na.rm = TRUE) else
+        any(cell_vals > comp$value | at_bound, na.rm = TRUE)
     } else if (!is.na(comp$family)) {
       # A component with a KNOWN type must match an output cell of that SAME
       # type -- no fallback to "any value in the site" for a typed statistic.
@@ -887,11 +962,18 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
       # match, and never across sites (a "b" at an UNRELATED site is never
       # reachable, since this still filters by `cell`, the one candidate site
       # already chosen).
-      if (comp$family %in% c("beta", "d") &&
+      # An odds ratio ("or") is the "estimate" of broom's tidy(exponentiate =
+      # TRUE), in the same way.
+      if (comp$family %in% c("beta", "d", "or") &&
           !any(!is.na(cell$fam) & cell$fam == comp$family)) {
         b_cells <- cell$val[!is.na(cell$fam) & cell$fam == "b"]
         return(any(rounds_to(b_cells)))
       }
+      # The "statistic" of a tidy() table is the test statistic of its row,
+      # whichever the paper calls it.
+      if (comp$family %in% c("t", "z", "F", "chisq", "W") &&
+          !any(!is.na(cell$fam) & cell$fam == comp$family))
+        return(any(rounds_to(cell$val[!is.na(cell$fam) & cell$fam == "statistic"]), na.rm = TRUE))
       # Same SAFE-fallback shape as beta/d -> b just above, for df1/df2 -> the
       # GENERIC "df" family: an F-test's own reported numerator/denominator
       # df ("F(2, 2159)", split into df1/df2 by .norm_df()) is typically
@@ -948,7 +1030,7 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   # site resembles it) falls back to extract_tests()'s original text-only
   # grouping for its own components -- so this only ever REFINES a boundary
   # using evidence, never removes the text-only fallback when there is none.
-  if (length(by_site) > 0) tests <- .regroup_by_evidence(tests, by_site, val_in)
+  if (length(by_site) > 0) tests <- .regroup_by_evidence(tests, by_site, val_in, shows)
   tests <- drop_weak(tests)
   # every test weak: the empty result, as above. bind_rows() of no rows gave a
   # data frame without columns, and the summary stopped on `!out$found` ("invalid
@@ -1008,32 +1090,42 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
     strong <- if (identical(evidence, "informative"))
       vapply(comps, function(c) .match_strong(c) && .is_primary_anchor(c$name %||% ""), logical(1))
       else rep(TRUE, nc)
-    best_n <- 0L; best_inf <- 0L; best_strong <- 0L; best_site <- NULL
+    hits <- lapply(by_site, function(cell) vapply(comps, function(c) val_in(cell, c), logical(1)))
+    # The values that the test's own place does not show
+    # (.regroup_by_evidence()) take no part in the search, nor in the decision
+    # below whether the test is found: they are only listed as not matched. But
+    # a test that the paper reports twice can stand with all its values at the
+    # place that its first report was given.
+    there <- !vapply(comps, function(c) isTRUE(c$absent), logical(1))
+    if (any(vapply(hits, all, logical(1)))) there[] <- TRUE
+    n_there <- sum(there)
+    best_n <- 0L; best_inf <- 0L; best_strong <- 0L; best_site <- NULL; matched <- rep(FALSE, nc)
     n_sites <- 0L   # places that match exactly as well as the best one
-    for (s in names(by_site)) {
-      cell <- by_site[[s]]
-      hit <- vapply(comps, function(c) val_in(cell, c), logical(1))
+    for (i in seq_along(by_site)) {
+      hit <- there & hits[[i]]
       w <- weight
       if (identical(evidence, "informative") && any(est) && !any(hit & est)) w <- w & !is_se
       ni <- sum(hit & w); nm <- sum(hit)
       if (ni > best_inf || (ni == best_inf && nm > best_n)) {
-        best_inf <- ni; best_n <- nm; best_strong <- sum(hit & strong); best_site <- cell
+        best_inf <- ni; best_n <- nm; best_strong <- sum(hit & strong); best_site <- by_site[[i]]
+        matched <- hits[[i]]
         n_sites <- 1L
       } else if (nm > 0L && ni == best_inf && nm == best_n) {
         n_sites <- n_sites + 1L
       }
     }
     res$n_sites <- n_sites
-    if (best_n == 0L) best_site <- NULL
-    # For a test of one value: the different output numbers it matches, over
+    if (best_n == 0L) { best_site <- NULL; matched[] <- FALSE }
+    # For a test of one value (or of which one value is there: t = 3.77, where
+    # the output has another p): the different output numbers it matches, over
     # all places. A model printed twice gives one number at two places; two
     # numbers that round alike (p = 0.0075 and 0.0070 for p = .007) give two.
     n_numbers <- NA_integer_
-    if (nc == 1L && identical(evidence, "informative") && best_n > 0L) {
-      c1 <- comps[[1]]
+    c1 <- if (n_there == 1L) comps[[which(there)]]
+    if (!is.null(c1) && identical(evidence, "informative") && best_n > 0L && (nc == 1L || single_ok(c1))) {
       tol1 <- 0.5 / (10^(c1$dec %||% 0L))
       vals <- unlist(lapply(by_site, function(cell) {
-        if (!val_in(cell, c1)) return(NULL)
+        if (!fits(cell, c1)) return(NULL)
         same <- !is.na(cell$fam) & cell$fam == c1$family
         v <- cell$val[if (any(same)) same else rep(TRUE, length(cell$val))]
         d <- if ((c1$family %||% "") %in% c("t", "z")) abs(abs(v) - abs(c1$value)) else abs(v - c1$value)
@@ -1053,7 +1145,7 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
     # so a near-miss (one component of three) is visible rather than hidden as
     # a flat zero - that distinction matters when diagnosing WHY a reported
     # result could not be reproduced.
-    res$n_matched <- best_n
+    res$n_matched <- sum(matched)
     # With evidence = "informative" (#648), a test of several values is found
     # when at one place of the output
     # - two informative values match (.match_informative()), or
@@ -1066,19 +1158,18 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
     # place or at several where the same model is printed again: in an output
     # with hundreds of p-values, a lone p = .007 also matched p = 0.0075 of
     # another analysis.
-    found_now <- if (!identical(evidence, "informative")) best_n >= min(2L, nc)
-      else if (nc == 1L) best_inf >= 1L && identical(n_numbers, 1L)
-      else best_inf >= 2L || (best_strong >= 1L && best_n >= 2L) || (best_n == nc && best_inf >= 1L)
+    found_now <- if (!identical(evidence, "informative")) best_n >= min(2L, n_there)
+      else if (n_there == 1L) best_inf >= 1L && identical(n_numbers, 1L)
+      else best_inf >= 2L || (best_strong >= 1L && best_n >= 2L) || (best_n == n_there && best_inf >= 1L)
     if (found_now && !is.null(best_site)) {
       res$found <- TRUE
       res$source_file <- best_site$sf[1]
       res$analysis <- best_site$an[1]
-      res$confidence <- if (best_n == nc) "full" else "partial"
+      res$confidence <- if (all(matched)) "full" else "partial"
       # Record every component's outcome at the best site -- matched AND
       # unmatched -- as "name=value" pairs, so a partial match shows exactly
       # which of the test's own values were found and which were not, rather
       # than a bare count that hides which specific claim failed to reproduce.
-      matched <- vapply(comps, function(c) val_in(best_site, c), logical(1))
       # Same censored-comparator fix as `reported` above, for the per-component
       # match_values/not_matched breakdown.
       fmt <- function(cs) paste(vapply(cs, function(c)

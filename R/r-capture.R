@@ -72,7 +72,7 @@
     st <- list()
     for (j in seq_along(cn)) {
       v <- cf[i, j]
-      if (!is.na(v)) st[[cn[j]]] <- unname(v)
+      if (!is.na(v) && nzchar(cn[j])) st[[cn[j]]] <- unname(v)
     }
     if (!length(st)) return(NULL)
     list(label = if (!is.null(rn)) rn[i] else as.character(i), stats = st)
@@ -279,6 +279,10 @@
   if (inherits(v, "summary.lm") || inherits(v, "summary.glm")) {
     an <- if (inherits(v, "summary.glm")) "glm" else "lm"
     rec <- .r_cap_coef_matrix(v$coefficients, an)
+    # the t of a coefficient has the residual degrees of freedom, which R prints
+    # below the table ("t(56) = 4.87"; #569)
+    if (!is.null(rec) && inherits(v, "summary.lm"))
+      rec$rows <- lapply(rec$rows, function(r) { r$stats$df <- v$df[[2]]; r })
     f <- v$fstatistic
     if (!is.null(rec) && inherits(v, "summary.lm") && !is.null(f)) {
       # the line under the coefficients: F, its degrees of freedom, p and R squared
@@ -295,6 +299,17 @@
   if (inherits(v, "anova") || inherits(v, "summary.aov"))
     return(.r_cap_anova(if (is.list(v) && !is.data.frame(v) && length(v))
                           v[[1]] else v, "anova"))
+
+  # confint(m), and exp(cbind(OR = coef(m), confint(m))): a matrix with the
+  # bounds in columns "2.5 %" and "97.5 %" (quantile() writes "2.5%"), a row per
+  # coefficient. The printed form is not read as a table, for its header has
+  # numbers (#569).
+  if (is.matrix(v) && is.numeric(v) && any(grepl("^[0-9.]+ %$", colnames(v))))
+    return(.r_cap_coef_matrix(v, "confidence intervals"))
+  # exp(coef(m)): the odds, hazard or rate ratios, as a vector with the names of
+  # the coefficients
+  if (is.numeric(v) && !is.null(names(v)) && grepl("^exp\\(coef\\([^()]+\\)\\)$", call_text %||% ""))
+    return(.r_cap_coef_matrix(cbind("exp(coef)" = v), "exponentiated coefficients"))
 
   # LAST RESORT: the value's class said nothing, so ask the CALL. This is where
   # aggregate()/tapply()/sapply() results are typed — from their FUN — and it

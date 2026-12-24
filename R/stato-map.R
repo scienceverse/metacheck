@@ -286,7 +286,7 @@
 #               err" beside "se"), and the keys that had a family only through
 #               the label of their type ("sig.", "num df", "pholm"), so that a
 #               header "Sig." of a table in a paper is read as a p-value too.
-#               121 of the 340 keys have none.
+#               121 of the 341 keys have none.
 .STAT_VOCAB_KEY_ROWS <- c(
   # ---- keys of a STATO class --------------------------------------------------
   # test statistics
@@ -320,6 +320,7 @@
   "\u03b7\u00b2", "STATO:0000317", "eta2",   # eta-squared
   "\u03c9\u00b2", "STATO:0000318", "omega2",   # omega-squared
   "odds ratio", "STATO:0000182", "or",
+  "or", "STATO:0000182", "or",
   "exp(b)", "STATO:0000182", "or",   # SPSS logistic regression's own label
   # descriptives / dispersion
   "mean", "STATO:0000401", "mean",
@@ -899,7 +900,9 @@
   # McDonald's omega is a reliability coefficient, not omega-squared.
   "mcdonald", NA, "without bracket",
   "\u03c9|omega", "omega2", "without bracket",
-  "odds", "or", "without bracket",
+  # A hazard, risk or rate ratio is an exponentiated coefficient like the odds
+  # ratio, and R prints any of them as "exp(coef)": one family (#569).
+  "odds|^a?or$|^a?hr$|^a?rr$|^a?irr$|^exp\\((coef|est)\\)$", "or", "without bracket",
   "^rb$|rank.?biserial|biserial", "rb", "without bracket",
   # The Bayesian information criterion ("Bayesian (BIC)", "Schwarz's Bayesian
   # Criterion (BIC)") is not a Bayes factor.

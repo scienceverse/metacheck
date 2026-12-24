@@ -392,24 +392,31 @@
   })
 }
 
-# Degrees of freedom in brackets, "F(1, 97) = 3.20", where a paper prints them
-# as a subscript ("F1,97 = 3.20", "t60.2 = 4.09") or after the value ("F = 11.12,
-# df = 1/87"). Only before a p-value: "t2 = 30" is otherwise a time point.
-# "t1 = 2.5" and "t2 = 3.1" are mostly the first and the second of several tests,
-# as is every t of a sentence with a t1; the 0.05 of "t0.05 = 2.1" is an alpha
-# level; and the p of a "pseudo-F" is found by permutation, not from the F
-# distribution.
+# Degrees of freedom in round brackets, "F(1, 97) = 3.20", where a paper prints
+# them as a subscript ("F1,97 = 3.20", "t60.2 = 4.09"), in square brackets
+# ("F[1, 62] = 4.31", "t[59] = 3.67") or after the value ("F = 11.12, df = 1/87").
+# Ecology journals write them so, and extract_eq() read a statistic named "97"
+# or "t43", or none (#569). In "\u03c7 23 = 5.758" the 2 is the square and the 3 the
+# degrees of freedom. A subscript of t counts only before a p-value: "t10 = 10
+# min" is a time point. "t1 = 2.5" and "t2 = 3.1" are mostly the first and the
+# second of several tests, as is every t of a sentence with a t1; the 0.05 of
+# "t0.05 = 2.1" is an alpha level; and the p of a "pseudo-F" is found by
+# permutation, not from the F distribution.
 .df_brackets <- function(x) {
   num <- "([1-9]\\d{0,4}(?:\\.\\d+)?)"
+  op <- "(?=\\s*[=<>\u2264\u2265])"
   value <- "\\s*[=<>]\\s*[-\u2212\u2013]?\\s*[\\d.,]*\\d"
   df <- "\\s*[,;]\\s*d\\.?f\\.?\\s*=\\s*"
-  p <- "(?=\\s*[,;]\\s*[pP]\\s*[<>=\u2264\u2265])"
+  p <- "(?=\\s*[,;]?\\s*[pP]\\s*[<>=\u2264\u2265])"
+  F_name <- "(?<![\\w.])(?<!pseudo[- ])F"
   counted <- grepl("(?<![\\w.])t\\s?1\\s*[=<>]", x, perl = TRUE)
   x[!counted] <- gsub(paste0("(?<![\\w.])t\\s?(?![12]\\s*[=<>])", num, "(", value, p, ")"),
                       "t(\\1)\\2", x[!counted], perl = TRUE)
   x |>
-    gsub(paste0("(?<![\\w.])(?<!pseudo[- ])F\\s?", num, "\\s?,\\s?", num, "(", value, p, ")"), "F(\\1, \\2)\\3", x = _, perl = TRUE) |>
-    gsub(paste0("(?<![\\w.])F(", value, ")", df, num, "\\s*[/,]\\s*", num, p), "F(\\2, \\3)\\1", x = _, perl = TRUE)
+    gsub(paste0("(?<![\\w.])t\\s?\\[\\s*", num, "\\s*\\]", op), "t(\\1)", x = _, perl = TRUE) |>
+    gsub(paste0(F_name, "\\s*\\[?\\s*", num, "\\s*[,;]\\s*", num, "\\s*\\]?", op), "F(\\1, \\2)", x = _, perl = TRUE) |>
+    gsub(paste0(F_name, "(", value, ")", df, num, "\\s*[/,]\\s*", num, p), "F(\\2, \\3)\\1", x = _, perl = TRUE) |>
+    gsub(paste0("\u03c7\\s*([\u00b22])\\s*\\[?(\\d{1,3})\\]?", op), "\u03c7\\1(\\2)", x = _, perl = TRUE)
 }
 
 # Apply `fix` to the text of a paper, of each paper of a paper list, or of a

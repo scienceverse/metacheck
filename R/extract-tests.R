@@ -71,8 +71,11 @@
 # notation for a sample mean with no other common meaning in a results
 # sentence, unlike "g" (Hedges' g, or a units label, or a subscript) or "w"
 # (Shapiro-Wilk vs Wilcoxon, already documented as ambiguous above).
+# "or"/"aor": an odds ratio with its interval and p is reported as a result of
+# its own, like "hr" and "rr" (#569). Only in capitals, see .is_word_or().
 .TEST_ANCHORS <- c("t", "f", "z", "chi2", "chisq", "x2", "r", "rho", "tau",
-                   "u", "w", "h", "q", "beta", "b", "rr", "hr", "d",
+                   "u", "w", "h", "q", "beta", "b", "rr", "hr", "irr",
+                   "or", "aor", "d",
                    "cohens d", "cohens ds", "cohens dz",
                    "hedges g", "hedges gs",
                    "eta2", "etap2", "etap 2", "omega2", "delta", "deltam",
@@ -90,11 +93,15 @@
 # Names that ARE statistics in general but are not evidence for a reported
 # test, so they must not keep a run alive on their own. `range` and `mode` are
 # real STATO classes (so stato_type_column recognises them) yet in a results
-# sentence they describe a sample, not a test; `or` is far more often the
-# English word than an odds ratio, and admitting it turned "< 80 ms or > 550
-# ms" into a reported test.
-.TEST_NONEVIDENCE <- c("range", "mode", "or", "and", "min", "max", "sum",
+# sentence they describe a sample, not a test.
+.TEST_NONEVIDENCE <- c("range", "mode", "and", "min", "max", "sum",
                        "count", "total", "height", "width", "age")
+
+# Is this name the English word "or"? Admitting it turned "< 80 ms or > 550 ms"
+# into a reported test; an odds ratio is written in capitals ("OR", "aOR").
+.is_word_or <- function(nm) {
+  .norm_stat_name(nm) == "or" && !grepl("OR", nm, fixed = TRUE)
+}
 
 # .norm_stat_name() is defined in R/stat_helpers.R (one copy only, #482).
 
@@ -105,14 +112,14 @@
 .is_stat_name <- function(nm) {
   key <- .norm_stat_name(nm)
   if (!nzchar(key)) return(FALSE)
-  if (key %in% .TEST_NONEVIDENCE) return(FALSE)
+  if (key %in% .TEST_NONEVIDENCE || .is_word_or(nm)) return(FALSE)
   if (key %in% .TEST_ANCHORS || key %in% .TEST_SATELLITES) return(TRUE)
   nzchar(stato_type_column(key)$termSource)
 }
 
 .is_anchor <- function(nm) {
   key <- .norm_stat_name(nm)
-  !(key %in% .TEST_NONEVIDENCE) && key %in% .TEST_ANCHORS
+  !(key %in% .TEST_NONEVIDENCE || .is_word_or(nm)) && key %in% .TEST_ANCHORS
 }
 
 # A PRIMARY test statistic — anchor-eligible but NEVER also listed as a
@@ -332,6 +339,9 @@ extract_tests <- function(paper) {
   rows <- list(); test_no <- 0L
   for (tid in unique(eq$text_id)) {
     sub <- eq[eq$text_id == tid, , drop = FALSE]
+    # bibr lists a sentence's statistics by kind (every p before the first F);
+    # what belongs to one test is told by the order of the text (#569)
+    if ("start" %in% names(sub)) sub <- sub[order(sub$start), , drop = FALSE]
     # `sentence_pos` is this component's index in the WHOLE sentence's
     # original reporting order, tagged BEFORE .split_into_tests() cuts
     # `comps` apart — match-reported.R's .regroup_by_evidence() needs this

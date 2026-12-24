@@ -409,7 +409,11 @@ read_r_output <- function(text, source_label = NA_character_, code_lines = NULL)
     r <- leading_ident(val)
     if (!is.na(r)) return(r)
   }
-  NA_character_
+  # The exception: coef(m) and confint(m) are m's own, whatever they are put in,
+  # as in exp(cbind(OR = coef(m), confint(m))) (#569)
+  m <- regmatches(args_text, gregexpr("\\b(coef|confint|confint\\.default)\\([A-Za-z.][\\w.]*(?=[,)])", args_text, perl = TRUE))[[1]]
+  m <- unique(sub("^.*\\(", "", m))
+  if (length(m) == 1) m else NA_character_
 }
 
 # .repro_split_args() is defined in R/reproducibility_check.R (one copy only, #482).

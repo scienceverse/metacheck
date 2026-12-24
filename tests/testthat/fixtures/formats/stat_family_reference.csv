@@ -964,7 +964,7 @@
 "Guessing",
 "H",
 "H0 Value",
-"HR",
+"HR","or"
 "HRs",
 "H^2",
 "Haz. ratio",
@@ -977,7 +977,7 @@
 "ICC",
 "ICCs",
 "IQR",
-"IRR",
+"IRR","or"
 "I^2",
 "Initial Eigenvalues / Total",
 "Intercept",
@@ -1060,7 +1060,7 @@
 "Number of Free Parameters",
 "Number of obs",
 "OP",
-"OR",
+"OR","or"
 "Obs",
 "Observed Power",
 "Other",
@@ -1097,7 +1097,7 @@
 "RMSE",
 "RMSEA",
 "RMSEAs",
-"RR",
+"RR","or"
 "RRR",
 "RSS",
 "RT",
@@ -1345,7 +1345,7 @@
 "excl",
 "excluded cases",
 "exp",
-"exp(coef)",
+"exp(coef)","or"
 "expected",
 "expected cell frequency",
 "expected count",
@@ -1393,7 +1393,7 @@
 "height",
 "hf",
 "high",
-"hr",
+"hr","or"
 "human",
 "humidity",
 "hurvich tsai ic",
@@ -1525,7 +1525,7 @@
 "of",
 "on",
 "onset",
-"or",
+"or","or"
 "other",
 "others",
 "p(excl)",
@@ -1618,7 +1618,7 @@
 "right",
 "rpb",
 "rp²",
-"rr",
+"rr","or"
 "rss",
 "s",
 "sad",

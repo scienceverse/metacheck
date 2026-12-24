@@ -433,7 +433,7 @@ extract_p_values <- function(paper) {
 #'
 #' @param paper a paper object or paperlist object
 #'
-#' @returns a data frame with one row per equation and the columns `lhs` (the statistic name, e.g. "t", "F", "p"), `df` (parenthetical degrees of freedom such as "(28)" or "(2, 57)", otherwise NA), `comp` (the comparator, e.g. "="), `rhs` (the reported value as text), `grp_id` (groups equations in the same sentence), `text_id`, and `paper_id`.
+#' @returns a data frame with one row per equation and the columns `lhs` (the statistic name, e.g. "t", "F", "p"), `df` (parenthetical degrees of freedom such as "(28)" or "(2, 57)", also where the paper writes "F2,57" or "t[28]", otherwise NA), `comp` (the comparator, e.g. "="), `rhs` (the reported value as text), `grp_id` (groups equations in the same sentence), `text_id`, and `paper_id`.
 #' @export
 #'
 #' @examples
@@ -452,7 +452,7 @@ extract_eq <- function(paper) {
   paper <- .stat_chi_join(paper)
   # "\u019ep2 = .03": a letter that looks like eta read as eta (#748)
   paper <- .stat_eta_lookalike(paper)
-  # "F1,97 = 3.20" read as "F(1, 97) = 3.20"
+  # "F1,97 = 393.17" read as "F(1, 97) = 393.17" (#569)
   paper <- .stat_text_apply(paper, .df_brackets)
 
   # set up pattern

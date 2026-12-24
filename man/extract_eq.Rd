@@ -10,7 +10,7 @@ extract_eq(paper)
 \item{paper}{a paper object or paperlist object}
 }
 \value{
-a data frame with one row per equation and the columns \code{lhs} (the statistic name, e.g. "t", "F", "p"), \code{df} (parenthetical degrees of freedom such as "(28)" or "(2, 57)", otherwise NA), \code{comp} (the comparator, e.g. "="), \code{rhs} (the reported value as text), \code{grp_id} (groups equations in the same sentence), \code{text_id}, and \code{paper_id}.
+a data frame with one row per equation and the columns \code{lhs} (the statistic name, e.g. "t", "F", "p"), \code{df} (parenthetical degrees of freedom such as "(28)" or "(2, 57)", also where the paper writes "F2,57" or "t[28]", otherwise NA), \code{comp} (the comparator, e.g. "="), \code{rhs} (the reported value as text), \code{grp_id} (groups equations in the same sentence), \code{text_id}, and \code{paper_id}.
 }
 \description{
 List all equations in the text, returning the matched text (e.g., 't(28) = 2.4', 'p = 0.04') and document location in a table. This is the canonical extractor for reported statistics and effect sizes; modules that need statistics should read from this table rather than re-scanning the text.

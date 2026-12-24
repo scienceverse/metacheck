@@ -45,8 +45,9 @@ found (#648). \code{"informative"} (default): only an exact value (not a bound
 such as \code{p < .001}) with at least 2 significant digits or at least 3
 decimals (\code{p = .007}, \code{df = 163}, not \code{df1 = 2} or \code{d = 0.5}); a test
 with several values is found when at least two such values match at one
-place of the output, and a test of one value takes part only when that
-value has at least 3 decimals or 3 significant digits, is not a whole
+place of the output, or when the place has only one of its values (t =
+3.77, with another p) and that one would be found as a test of one value;
+a test of one value takes part only when that value has at least 3 decimals or 3 significant digits, is not a whole
 number or a conventional threshold (p = .05, .01, .001, .10, .005), and
 occurs once among the paper's reported values; other tests of one value
 are left out of the result and the summary. Matched against other

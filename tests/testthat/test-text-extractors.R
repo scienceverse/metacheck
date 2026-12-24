@@ -591,3 +591,46 @@ test_that("extract_p_values: the section of a table, figure or footnote without 
   expect_equal(place("footnote", "footnote"), "footnote")
   expect_equal(place("results", "figure"), "body")
 })
+
+test_that("degrees of freedom as a subscript or in square brackets are read (#569)", {
+  read_df <- function(x) {
+    eq <- extract_eq(x)
+    paste0(eq$lhs, ifelse(is.na(eq$df), "", eq$df), eq$comp, eq$rhs)
+  }
+  # as ecology journals write them, and as GROBID gives the subscript
+  expect_equal(read_df("Yield differed (F1,97=393.17; P<.001; η²=0.80)."), c("F(1, 97)=393.17", "P<.001", "η²=0.80"))
+  expect_equal(read_df("time (F 1,131 =0.07; P=.80)"), c("F(1, 131)=0.07", "P=.80"))
+  expect_equal(read_df("layer (F 2,9 = 378.2, P < 0.005)"), c("F(2, 9)=378.2", "P<0.005"))
+  expect_equal(read_df("warming (F[1, 62] = 4.31, p = .042)"), c("F(1, 62)=4.31", "p=.042"))
+  expect_equal(read_df("Welch t60.2 = 4.09, p < .001"), c("t(60.2)=4.09", "p<.001"))
+  expect_equal(read_df("SD = 27.9; t 43 = \u22122.94, p = 0.005"), c("SD=27.9", "t(43)=-2.94", "p=0.005"))
+  expect_equal(read_df("(t[59] = 3.67, d = 0.48)"), c("t(59)=3.67", "d=0.48"))
+  # the 2 of chi-squared is not one of them
+  expect_equal(read_df("depth: χ 23 = 5.758, p = 0.124"), c("χ2(3)=5.758", "p=0.124"))
+  expect_equal(read_df("sex: χ²1 = 4.29, p = 0.038"), c("χ²(1)=4.29", "p=0.038"))
+  expect_equal(read_df("sex: χ2 = 4.29, p = 0.038"), c("χ2=4.29", "p=0.038"))
+  # a point in time, a score and brackets as before
+  expect_equal(read_df("at time t10 = 10 min, t60 = 60 min"), c("t10=10", "t60=60"))
+  expect_equal(read_df("at the end, t2 = 2.5 h, p < .05"), c("t2=2.5", "p<.05"))
+  expect_equal(read_df("the F1 = 0.85"), "F1=0.85")
+  expect_equal(read_df("F(1, 62) = 4.31, t(20) = 2.10"), c("F(1, 62)=4.31", "t(20)=2.10"))
+})
+
+test_that("extract_tests reads odds ratios, but not the word or (#569)", {
+  tests <- extract_tests(test_paper(c(
+    "Members were more often exposed (OR = 2.54, p = .027).",
+    "The odds rose (aOR = 1.80, p = .041) or fell (aOR = 0.62, p = .33).",
+    "Trials with latencies < 80 ms or > 550 ms were left out.")))
+  expect_equal(tests$reported, c("OR = 2.54, p = .027", "aOR = 1.80, p = .041", "aOR = 0.62, p = .33"))
+  expect_equal(tests$anchor, c("or", "aor", "aor"))
+})
+
+test_that("extract_tests takes the statistics of a bibr paper in the order of the text (#569)", {
+  # bibr lists them by kind: every p-value of the sentence before the first F
+  s <- "Neglect (F = 11.12, p = .001) and abuse (F = 9.04, p = .003) were higher."
+  paper <- test_paper(s)
+  paper$stat <- data.frame(text_id = paper$text$text_id[1], lhs = c("p", "p", "F", "F"), df = NA_character_,
+                           comp = "=", rhs = c(".001", ".003", "11.12", "9.04"))
+  paper$stat$start <- vapply(paste(paper$stat$lhs, "=", paper$stat$rhs), regexpr, 1L, text = s, fixed = TRUE)
+  expect_equal(extract_tests(paper)$reported, c("F = 11.12, p = .001", "F = 9.04, p = .003"))
+})
