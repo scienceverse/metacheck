@@ -842,7 +842,15 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     }
   } else if (.url_host_is(url, "zenodo.org")) {
     sandbox <- .url_host_is(url, "sandbox.zenodo.org")
-    pat <- tryCatch(zenodo_pat(sandbox = sandbox), error = \(e) "")
+    # A file of a draft shared for review (.../api/records/<id>/draft/files/)
+    # opens with the draft's token, kept when its link was read (see
+    # .zenodo_draft_tokens), and with that alone: with the user's own token
+    # as well, Zenodo answers 403 (checked 2026-12-24)
+    draft_id <- regmatches(url, regexec("zenodo\\.org/api/records/([0-9]+)/draft/", url))[[1]]
+    draft_token <- if (length(draft_id) >= 2) .zenodo_draft_tokens[[draft_id[[2]]]]
+    if (!is.null(draft_token) && !grepl("[?&]token=", url)) req <- httr2::req_url_query(req, token = draft_token)
+    draft <- !is.null(draft_token) || grepl("[?&]token=", url)
+    pat <- if (draft) "" else tryCatch(zenodo_pat(sandbox = sandbox), error = \(e) "")
     if (nzchar(pat %||% "")) {
       # Zenodo serves a file itself (HTTP 200, no redirect; checked
       # 2026-10-19), so the token reaches it without unrestricted_auth, which
