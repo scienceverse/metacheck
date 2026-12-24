@@ -128,6 +128,16 @@
     startsWith(tolower(caption), tolower(float_head))
   add_head <- !is.na(caption) & nzchar(float_head) & !labelled
   caption[add_head] <- paste(float_head[add_head], caption[add_head])
+  # the notes below a table, which Grobid keeps apart from figDesc ("* p < .05"):
+  # they follow the caption in its row, as in papers read from a publisher's XML
+  float_notes <- lapply(floats, .xml_all, "./note[not(@place='foot')]")
+  below <- vapply(float_notes, \(n) {
+    n <- squish(xml2::xml_text(n))
+    paste(n[nzchar(n)], collapse = " ")
+  }, character(1))
+  add_note <- nzchar(below)
+  start <- ifelse(is.na(caption), float_head, caption)
+  caption[add_note] <- trimws(paste(start[add_note], below[add_note]))
   has_caption <- !is.na(caption)
   note_text <- squish(xml2::xml_text(notes))
 
@@ -139,7 +149,8 @@
   text <- c(squish(body$text), bib$bib_text %||% character(0), caption[has_caption],
             note_text)
   markup <- c(body$formatted, rep(NA_character_, n_bib),
-              vapply(desc[has_caption], as.character, character(1)),
+              mapply(\(d, n) paste(c(as.character(d), as.character(n)), collapse = " "),
+                     desc[has_caption], float_notes[has_caption]) |> as.character(),
               vapply(notes, as.character, character(1)))
   text_id <- seq_along(text)
   para <- max(c(0L, body$paragraph_id))
