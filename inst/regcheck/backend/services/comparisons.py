@@ -28,6 +28,7 @@ from .embeddings import (
     _ollama_embedding_available,
     _ollama_embedding_model,
     _openai_key_available,
+    _use_openai_embeddings,
     build_corpus,
     get_embedding,
     ollama_embed_segments,
@@ -1329,9 +1330,11 @@ def run_comparison(
         },
     )
 
+    use_openai_emb = _use_openai_embeddings(client_choice)
+    embed_backend = "openai" if use_openai_emb else ("ollama" if _ollama_embedding_available() else "tfidf")
     cache = corpus_cache if corpus_cache is not None else {}
-    prereg_key = f"prereg:{hashlib.sha256(preregistration_input.encode('utf-8')).hexdigest()}"
-    paper_key = f"paper:{hashlib.sha256(extracted_paper_sections.encode('utf-8')).hexdigest()}"
+    prereg_key = f"prereg:{embed_backend}:{hashlib.sha256(preregistration_input.encode('utf-8')).hexdigest()}"
+    paper_key = f"paper:{embed_backend}:{hashlib.sha256(extracted_paper_sections.encode('utf-8')).hexdigest()}"
 
     max_segments = _max_embedding_segments()
     embedding_model = _embedding_model()
@@ -1346,6 +1349,7 @@ def run_comparison(
             chunk_prefix="PREREG",
             max_segments=max_segments,
             max_chunk_tokens=max_chunk_tokens,
+            client_choice=client_choice,
         )
         cache[prereg_key] = prereg_corpus
 
@@ -1358,6 +1362,7 @@ def run_comparison(
             chunk_prefix="PAPER",
             max_segments=max_segments,
             max_chunk_tokens=max_chunk_tokens,
+            client_choice=client_choice,
         )
         cache[paper_key] = paper_corpus
 
@@ -1381,7 +1386,7 @@ def run_comparison(
         len(paper_corpus.segments), max(paper_top_k * candidate_factor, paper_top_k + 5)
     )
 
-    if _openai_key_available():
+    if use_openai_emb:
         query_embedding = get_embedding(augmented_query, model=embedding_model)
         prereg_candidates = retrieve_relevant_chunks(
             query_embedding, prereg_corpus, top_k=prereg_candidate_k

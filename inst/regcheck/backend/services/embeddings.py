@@ -321,6 +321,12 @@ def _openai_key_available() -> bool:
     return bool(os.environ.get("OPENAI_API_KEY", "").strip())
 
 
+def _use_openai_embeddings(client_choice: str | None = None) -> bool:
+    if (client_choice or "").strip().lower() == "ollama":
+        return False
+    return _openai_key_available()
+
+
 def _ollama_embedding_available() -> bool:
     return bool(os.environ.get("OLLAMA_EMBEDDING_MODEL", "").strip())
 
@@ -340,12 +346,13 @@ def build_corpus(
     chunk_prefix: str | None = None,
     max_segments: int | None = None,
     max_chunk_tokens: int = 300,
+    client_choice: str | None = None,
 ) -> EmbeddingCorpus:
     segments: list[str]
     embeddings: np.ndarray
     vectorizer: Any = None
 
-    if _openai_key_available():
+    if _use_openai_embeddings(client_choice):
         # OpenAI path (supports cached embeddings on disk)
         if embeddings_path and os.path.exists(embeddings_path):
             segments, embeddings = load_embeddings(embeddings_path)

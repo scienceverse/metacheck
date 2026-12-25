@@ -33,6 +33,8 @@ No Python installation needed.
 
 \strong{Python path} (\code{method = "python"}):
 Requires Python 3.12+ and Ollama. Run \code{\link[=regcheck_setup_local]{regcheck_setup_local()}} once first.
+The server does not get an \code{OPENAI_API_KEY} you have set, as it would then
+send the texts to OpenAI.
 
 In both cases, Ollama must be running with the required models pulled.
 The embedding model is fixed; the language model can be any Ollama model
