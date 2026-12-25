@@ -5,6 +5,7 @@
 # Lakens/llm_p_ci_interpretation (folder validation_report). They were compared
 # with 924 sentences coded by a person, using gpt-oss:120b at low reasoning
 # effort. Do not change their wording without validating them again.
+# Two rules were added after 5w: .p_nonsig_not_reliable() and .p_nonsig_denial().
 
 # Words that show that a phrase is about statistical significance
 .p_nonsig_sig_words <- "signific|statistic|reliab|robust|reject"
@@ -112,6 +113,29 @@ Answer each field, in this order:
 .p_nonsig_is_sig <- function(comp, value) {
   ifelse((comp %in% c("<", "\u2264") & value <= .05) | (comp == "=" & value < .05), TRUE,
          ifelse((comp == "=" & value >= .05) | (comp %in% c(">", "\u2265") & value >= .05), FALSE, NA))
+}
+
+# TRUE when `phrase` says that a result is not reliable or not robust ("did not
+# reliably differ", "no robust effect"). The prompt treats these words like
+# 'significant', but the LLM often calls such a phrase a claim of absence. Not
+# for a claim of sameness, nor for "no evidence for a reliable effect".
+.p_nonsig_not_reliable <- function(phrase) {
+  negated <- paste0(
+    "(\\b(not|no|nor|neither|never|none|without|cannot|far from|failed to)\\b|n't)",
+    "[^.;]{0,60}\\b(reliabl[ey]|robust(ly)?)\\b")
+  grepl(negated, phrase, ignore.case = TRUE, perl = TRUE) &
+    !grepl("same|similar|comparabl|equal|identical|\\bevidence\\b|\\bsupport", phrase, ignore.case = TRUE)
+}
+
+# TRUE when `phrase` is a short denial such as "but not in B", and `sentence` has
+# no word about significance that it could continue ("A predicted recall, but not
+# in B"). The LLM often reads 'significant' into such a phrase. "n.s." counts as
+# such a word.
+.p_nonsig_denial <- function(sentence, phrase) {
+  denial <- "^\\W*((but|and|whereas|while|although|though|except|or)\\b[ ,]*)?(\\w+ )?(not|nor)\\b"
+  words <- paste0(.p_nonsig_sig_words, "|\\bn\\.? ?s\\b")
+  grepl(denial, phrase, ignore.case = TRUE, perl = TRUE) &
+    !grepl(words, paste(sentence, phrase), ignore.case = TRUE, perl = TRUE)
 }
 
 # TRUE when 'significant' carries over to `phrase`: earlier in the same sentence
@@ -297,6 +321,16 @@ Answer each field, in this order:
     grepl(no_evidence, paste(table$reported_result, table$conclusion, sep = " | "),
           ignore.case = TRUE)
   table$claim_form[no_evid_sig] <- "absence"
+  # a denial in a sentence without any word about significance is no report of
+  # significance
+  denied <- table$claim_form %in% "significance" &
+    .p_nonsig_denial(table$sentence, table$reported_result)
+  table$claim_form[denied] <- "absence"
+  # 'not reliably' and 'not robust' are words about significance; a further
+  # conclusion that the effect is absent is still flagged
+  reliable <- table$claim_form %in% c("absence", "not_found") &
+    !grepl("[A-Za-z]", table$conclusion) & .p_nonsig_not_reliable(table$reported_result)
+  table$claim_form[reliable] <- "significance"
   # 'significant' carries over from a result earlier in the sentence
   # ('a significant effect of A, but no effect of B'); a further conclusion that
   # the effect is absent is still flagged

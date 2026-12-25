@@ -161,6 +161,28 @@ test_that(".p_nonsig_verdict: rules in code", {
   # no evidence for a significant effect
   x <- verdict("There was no evidence for a significant effect (p = .41).", "significance", "no evidence for a significant effect")
   expect_equal(x$misinterpretation_type, "p_no_evidence")
+  # 'not reliably' and 'not robust' are words about significance
+  x <- verdict("Recall did not reliably differ (p = .41).", "absence", "Recall did not reliably differ")
+  expect_false(x$misinterpreted)
+  x <- verdict("There was no robust effect (p = .41).", "not_found", "There was no robust effect")
+  expect_false(x$misinterpreted)
+  # not in a name, a claim of sameness, a claim of no evidence, or with a further conclusion
+  x <- verdict("The reliable group improved, the unreliable group did not (p = .41).", "absence", "the unreliable group did not")
+  expect_true(x$misinterpreted)
+  x <- verdict("Recall did not reliably differ and was similar (p = .41).", "absence", "did not reliably differ and was similar")
+  expect_true(x$misinterpreted)
+  x <- verdict("There was no evidence for a reliable effect (p = .41).", "absence", "no evidence for a reliable effect")
+  expect_true(x$misinterpreted)
+  x <- verdict("Recall did not reliably differ (p = .41), so age plays no role.", "conclusion", "did not reliably differ", "age plays no role")
+  expect_true(x$misinterpreted)
+  # 'but not B' without a word about significance in the sentence
+  x <- verdict("Age predicted recall in A (p = .01), but not in B (p = .41).", "significance", "but not in B")
+  expect_true(x$misinterpreted)
+  expect_equal(x$certainty, "clear")
+  x <- verdict("Age significantly predicted recall in A (p = .01), but not in B (p = .41).", "significance", "but not in B")
+  expect_false(x$misinterpreted)
+  x <- verdict("Recall was higher in A (p = .01), but not in B (n.s., p = .41).", "significance", "but not in B")
+  expect_false(x$misinterpreted)
   # a trend is not judged; no answer is no verdict
   expect_false(verdict("There was a trend (p = .07).", "absence", "a trend")$misinterpreted)
   expect_true(is.na(verdict("X (p = .41).", NA, NA)$misinterpreted))
