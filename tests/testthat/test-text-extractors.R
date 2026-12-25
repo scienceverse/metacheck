@@ -45,6 +45,43 @@ test_that("extract_urls skips e-mail addresses and 'et al.' glued to a word (U15
   expect_equal(extract_urls(paper)$text, c("site.com", "twitter.com/@user"))
 })
 
+test_that("extract_urls reads DOIs without an address, brackets in an address and printed hyphens", {
+  paper <- test_paper(c("Data: DOI: 10.5281/zenodo.123, code doi:10.17605/OSF.IO/AB12C.",
+                        "See 10.1016/S0140-6736(20)30183-5 (https://osf.io/48ncu), or https://en.wikipedia.org/wiki/Bias_(statistics).",
+                        "It is at https://aspredicted.org/i9vw6.pdf).foot_2 and https://www.max\u2010planck.org/a."))
+  expect_equal(extract_urls(paper)$text, c(
+    "10.5281/zenodo.123", "doi:10.17605/OSF.IO/AB12C", "10.1016/S0140-6736(20)30183-5",
+    "https://osf.io/48ncu", "https://en.wikipedia.org/wiki/Bias_(statistics)",
+    "https://aspredicted.org/i9vw6.pdf", "https://www.max\u2010planck.org/a"))
+  # a bracket in a bracket, and one that is never closed
+  paper <- test_paper(c("(https://a.org/x_(b_(c))_d)", "https://osf.io/abcde(Supplement"))
+  expect_equal(extract_urls(paper)$text, c("https://a.org/x_(b_(c))_d", "https://osf.io/abcde"))
+
+  # a DOI without the number of its record leads nowhere
+  text <- c("doi:10.5061/dryad. 7r7812c and 10.7910/DVN/ IVQ2ZK (DOI 10.6084/m9.figshare.)",
+            "10.5061/dryad.835s6, 10.6084/m9.figshare.5226166")
+  expect_equal(grep("10\\.", extract_urls(text), value = TRUE),
+               c("10.5061/dryad.835s6", "10.6084/m9.figshare.5226166"))
+
+  # the paper's own DOI, in a page footer or under a figure, is no link in it;
+  # written as an address it stays, and so does a DOI that only begins alike
+  paper <- test_paper(c("Journal of Cognition DOI: 10.5334/joc.50", "doi:10.5334/JOC.50.g001",
+                        "https://doi.org/10.5334/joc.50", "See doi:10.5334/joc.501."))
+  own_kept <- c("https://doi.org/10.5334/joc.50", "doi:10.5334/joc.501")
+  for (doi in c("https://doi.org/10.5334/joc.50", "doi:10.5334/JOC.50", "10.5334/joc.50")) {
+    paper$info$doi <- doi
+    expect_equal(extract_urls(paper)$text, own_kept)
+  }
+  # (a space after a full stop in it cuts it; another record's number may begin it)
+  cut <- test_paper(c("DOI: 10.5334/joc. 50", "See 10.5334/joc.5."))
+  cut$info$doi <- "10.5334/joc.50"
+  expect_equal(extract_urls(cut)$text, "10.5334/joc.5")
+  other <- test_paper("doi:10.5334/joc.50")
+  expect_equal(extract_urls(paperlist(paper, other))$text, c(own_kept, "doi:10.5334/joc.50"))
+  # text without a paper has no DOI of its own
+  expect_equal(extract_urls("doi:10.5334/joc.50"), "doi:10.5334/joc.50")
+})
+
 
 test_that("extract_p_values", {
   expect_true(is.function(metacheck::extract_p_values))
