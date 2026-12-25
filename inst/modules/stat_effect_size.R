@@ -4,7 +4,7 @@
 #' The Effect Size module checks if effect sizes are correctly reported in t-tests and F-tests.
 #'
 #' @details
-#' The Effect Size check searches for regular expressions that match typical ways in which effect sizes are reported. It subsequently checks different ways in which Cohen's d, g, and ηp2 can be computed against the reported value, and the R² of a regression model against its F test. Omega squared (ω2, ωp2) is found but not checked, because it depends on the total sample size. R² (or "42% of the variance") counts as the effect size of an F test only, not of a t test in the same sentence; an adjusted R² or a change in R² is not checked. Partial eta-squared is also read when it is written with a letter that looks like η (ƞ, Ƞ, ɳ) or as "np2" or "n2p". If effects are missing, or might be incorrect, you the module provides a warning. The module was validated on APA reported statistical tests, and might miss effect sizes that were reported in other reporting styles. It was validated by the Metacheck team on papers published in Psychological Science.
+#' The Effect Size check searches for regular expressions that match typical ways in which effect sizes are reported. It subsequently checks different ways in which Cohen's d, g, and ηp2 can be computed against the reported value, and the R² of a regression model against its F test. Omega squared (ω2, ωp2) is found but not checked, because it depends on the total sample size. R² (or "42% of the variance") counts as the effect size of an F test only, not of a t test in the same sentence; an adjusted R² or a change in R² is not checked. An effect size belongs to the test it stands next to, after it ("t(20) = 2.3, p = .03, d = 0.5") or before it ("b = 0.19, SE = 0.06, t(166) = 3.29"). Between two tests, it is of the one that no words separate from it, or of the first one when each test of the sentence is followed by an effect size. In a row of tests, η², ω² and Cohen's f go to the F tests and d and g to the t tests, as many effect sizes as tests go by their order, and one for all of them ("all ds < 0.20") counts for each. A test without an effect size next to it is listed as having none, and one that words separate from every test counts only for a test that has no other. Partial eta-squared that does not fit an F test with a whole first and a decimal second number of degrees of freedom is not called a mismatch, because Welch's ANOVA and mixed models do not follow the formula. Partial eta-squared is also read when it is written with a letter that looks like η (ƞ, Ƞ, ɳ) or as "np2" or "n2p". If effects are missing, or might be incorrect, you the module provides a warning. The module was validated on APA reported statistical tests, and might miss effect sizes that were reported in other reporting styles. It was validated by the Metacheck team on papers published in Psychological Science.
 #'
 #' This module only checks statistical results reported in the running text of the manuscript. It cannot (yet) process statistics reported only in tables.
 #'
@@ -526,6 +526,14 @@ stat_effect_size <- function(paper, llm = llm_use()) {
         out$eta_coherence <- "match_under_assumptions"
         out$eta_coherence_assumption <- "partial_eta_squared"
         out$eta_coherence_note <- "Match under partial eta-squared formula from F and dfs."
+      } else if (abs(df1 - round(df1)) < 1e-8 && abs(df2 - round(df2)) > 1e-8) {
+        # a correction for sphericity gives both of them decimals and cancels
+        # out of the formula
+        out$eta_coherence <- "indeterminate"
+        out$eta_coherence_assumption <- "none"
+        out$eta_coherence_note <- paste(
+          "Whole df1 and non-integer df2 indicate Welch's ANOVA or a mixed model;",
+          "partial eta-squared cannot be computed from its F and dfs.")
       } else {
         out$eta_coherence <- "no_match"
         out$eta_coherence_assumption <- "partial_eta_squared"
@@ -553,8 +561,12 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   # the sentence of each equation row
   eq_text <- if (nrow(eq)) text_tbl$text[match(paste(eq$paper_id, eq$text_id),
                                                paste(text_tbl$paper_id, text_tbl$text_id))] else character(0)
-  # with a letter that looks like eta read as eta, as extract_eq() reads it
-  eq_text <- .stat_eta_lookalike(data.frame(text = eq_text))$text
+  # changed as extract_eq() changes it before it reads the equations
+  eq_text <- data.frame(text = eq_text) |>
+    .stat_decimal_point() |> .stat_chi_join() |> .stat_eta_lookalike() |>
+    dplyr::pull("text")
+  # the names as printed, which are changed below
+  eq$printed <- eq$lhs
   # "eta squared" written in words: extract_eq() names the value "squared"
   # only, so it was no effect size (mp20212803; #695, point 10). The words
   # before it are taken from the sentence ("partial eta squared").
@@ -585,45 +597,183 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   k <- k[word_before(k, "adj(?:usted|\\.)?")]
   eq$lhs[k] <- paste("adjusted", eq$lhs[k])
 
-  # label each equation row as a test, an effect size, or neither. The specific
-  # effect-size type (d vs eta) is re-derived from the text by the coherence
-  # checks below, so here we only need "test or effect size?". F-tests are only
-  # recognised with a two-integer (df1, df2), matching the validated detection.
-  label_lhs <- function(lhs, df) {
-    if (grepl("^t$", lhs)) return("t-test")
-    if (grepl("^F$", lhs)) {
-      return(if (!is.na(df) && grepl("^\\(\\s*[0-9]+\\s*,\\s*[0-9]+\\s*\\)$", df)) {
-        "F-test"
-      } else {
-        NA_character_
-      })
-    }
-    raw <- gsub("[[:space:]]+", "", tolower(lhs))
-    raw <- gsub("²", "2", raw) # squared symbol to 2
-    # R-squared, adjusted or its change: the effect size of a regression's
-    # F test, and only of an F test (build_rows(), #748)
-    if (grepl("^(adj(usted)?)?(\u03b4|\u0394|delta)?r\\^?2(_?adj(usted)?)?$", raw)) return("es_r2")
-    is_es <-
-      grepl("^(cohen.{0,3})?d(_?(z|s|av|rm))?$", raw) || # Cohen's d / dz / ds / dav / drm
-      grepl("^(hedge.{0,3})?g(_?(av|z|rm|s))?$", raw) || # Hedges' g / gav / gz / grm / gs
-      grepl("^f2?$", raw) || grepl("cohen", raw) ||      # Cohen's f
-      grepl("ω|omega", raw) ||                           # omega
-      grepl("η|eta", raw) ||                             # eta family
-      grepl("^ξ$|^β$|^b$|^r$", raw)                      # xi, beta, b, r
-    if (is_es) "es" else NA_character_ # p, df, and anything else: ignore
+  # One form for the names of effect sizes: "Hedges's g" and "g", "ds" and "d",
+  # "d_z" and "dz", "beta" and "β", "partial η²", "η²p" and "ηp2".
+  es_name <- function(x) {
+    x <- gsub("[^\\p{L}\\p{N}]", "", gsub("²", "2", tolower(x)), perl = TRUE)
+    x <- sub("^(?:cohen|hedge)s{0,2}(?=[dfg])", "", x, perl = TRUE)
+    x <- sub("squared$", "2", sub("^(partial)?eta", "\\1η", sub("^betas?$", "β", x)))
+    x <- sub("^([dg]|ηp?2)s$", "\\1", x)
+    sub("^(?:partialηp?2|η2p)$", "ηp2", x)
   }
 
-  # build one row per test from the equations in a single sentence.
-  # When a sentence lists several tests and the same number of effect sizes
-  # (e.g. "t(23)=2.7; t(23)=3.0, d=.56; d=.61"), they are paired by position.
-  # Otherwise every test carries all the effect sizes in the sentence.
+  # label each equation row as a test, an effect size, or neither. The specific
+  # effect-size type (d vs eta) is re-derived from the text by the coherence
+  # checks below, so here we only need "test or effect size?" and the kind of
+  # test an effect size is for. F-tests are only recognised with two degrees of
+  # freedom, which have decimals after a correction for sphericity
+  # ("F(1.80, 161.94)") or in a mixed model.
+  label_lhs <- function(lhs, df) {
+    name <- es_name(lhs)
+    num <- "[0-9]+(?:\\.[0-9]+)?"
+    dplyr::case_when(
+      lhs == "t" ~ "t-test",
+      lhs == "F" & grepl(paste0("^\\(\\s*", num, "\\s*,\\s*", num, "\\s*\\)$"), df) ~ "F-test",
+      lhs == "F" ~ NA_character_,
+      # R-squared, adjusted or its change: of an F test only (#748)
+      grepl("^(adj(usted)?)?(δ|Δ|delta)?r2(adj(usted)?)?$", name) ~ "es_r2",
+      # eta squared, omega squared and Cohen's f: of the F test, if there is one
+      grepl("^f2?$|ω|omega|η|(?<!b|th|z)eta", name, perl = TRUE) ~ "es_eta",
+      # Cohen's d and Hedges' g: of the t test, if there is one
+      grepl("^[dg](z|av|rm)?$", name) ~ "es_d",
+      # a regression coefficient, which often stands before its t test
+      name %in% c("β", "b") ~ "es_b",
+      name %in% c("ξ", "r") | grepl("beta|theta|zeta", name) |
+        grepl("cohen", lhs, ignore.case = TRUE) ~ "es",
+      .default = NA_character_ # p, df, and anything else: ignore
+    )
+  }
+
+  # The text in front of each equation of a sentence, from the end of the
+  # equation before it, without its own name and degrees of freedom. A name that
+  # is no test or effect size can have a word more than extract_eq() reads:
+  # "mean difference = 1.34", "standard error = 0.08", "Holm-adjusted p = .012".
+  text_before <- function(rows) {
+    rest <- gsub("\u2212\\s?", "-", rows$sentence[1]) # as in the values
+    rx <- function(x) gsub("\\s+", "\\\\s+", rx_esc(x))
+    eqs <- paste0(ifelse(is.na(rows$kind), "(?:[\\p{L}-]+\\s+)?", ""), rx(rows$printed),
+                  "\\s*(?:\\([^)]*\\)\\s*)?", rx(rows$comp), "\\s*", rx(rows$rhs))
+    vapply(eqs, function(q) {
+      m <- regexpr(q, rest, perl = TRUE)
+      if (is.na(m) || m < 0) return("not found")
+      before <- substr(rest, 1, m - 1)
+      rest <<- substring(rest, m + attr(m, "match.length"))
+      before
+    }, character(1), USE.NAMES = FALSE)
+  }
+
+  # Does this text hold a word of two or more letters, other than "and", "with",
+  # "or", "all" and "both" and those of a result ("95% CI", "two-tailed",
+  # "partial", "an effect size of")?
+  has_words <- function(x) {
+    x <- gsub(paste0(
+      "(?i)\\b(?:and|with|or|all|both|an|of|to|ms|se|cr?i|hdi|(?:confidence|credible) intervals?|n\\.?s|",
+      "(?:one|two)[- ]?(?:tailed|sided)|bonferroni|corrected|adj(?:usted)?|partial|generali[sz]ed|",
+      "std|(?:un)?standardi[sz]ed|cohen|hedges?|eta|omega|squared|effect sizes?)(?!\\p{L})"),
+      " ", x, perl = TRUE)
+    grepl("\\p{L}{2}", x, perl = TRUE)
+  }
+
+  # The effect sizes of each test: a list with their rows for each row of the
+  # sentence. An effect size belongs to the test it stands next to, after it
+  # ("t(41) = 3.60, p < .001, d = 0.56") or before it ("b = 0.19, SE = 0.06,
+  # t(166) = 3.29"); between two tests, to the one that no words separate from
+  # it: "F(1, 49) = 41.38, p < .001, ηp² = .458, but not older adults, F(1, 49) =
+  # 1.95, p = .169".
+  assign_es <- function(rows) {
+    kind <- rows$kind
+    gap <- text_before(rows)
+    name <- ifelse(startsWith(kind, "es"), es_name(rows$lhs), NA)
+    own <- rep(list(integer(0)), nrow(rows))
+    # Is effect size `e` separated from test `t`, by words or by an effect size
+    # of the same name?
+    apart <- function(e, t) {
+      is.na(t) || has_words(paste(gap[(min(e, t) + 1):max(e, t)], collapse = " ")) ||
+        name[e] %in% name[setdiff(e:t, e)]
+    }
+    # one of `a`, one of `b`, one of `a`, one of `b` and so on
+    in_turn <- function(a, b) {
+      length(a) == length(b) && all(a < b) && all(b[-length(b)] < a[-1])
+    }
+    # effect sizes in a row are of one test ("η² = .15, ηp² = .20") until a
+    # name comes again ("d = .56; d = .61")
+    bundles <- function(e) {
+      out <- list()
+      for (i in e) {
+        k <- length(out)
+        if (k && !name[i] %in% name[out[[k]]]) out[[k]] <- c(out[[k]], i) else out[[k + 1]] <- i
+      }
+      out
+    }
+    # tests in a row and the effect sizes that stand before and after the row
+    share <- function(t, e) {
+      if (!length(t) || !length(e)) return(invisible())
+      f <- kind[t] == "F-test"
+      if (any(f) && !all(f)) {
+        # η², ω² and f are of the F tests, d, g and others of the t tests
+        eta <- kind[e] == "es_eta"
+        share(t[f], e[eta])
+        return(share(t[!f], e[!eta]))
+      }
+      b <- bundles(e[e < t[1]])
+      a <- bundles(e[e > t[1]])
+      none <- length(t) - length(b) - length(a)
+      # one for all tests: "all ds < 0.20", "both ds = 0.45"
+      for_all <- length(e) == 1 &&
+        (grepl("[<>\u2264\u2265]", rows$comp[e]) && grepl("s$", rows$printed[e]) ||
+           grepl("(?i)\\b(all|both)\\s*$", gap[e], perl = TRUE))
+      at <- if (none < 0 || for_all) {
+        rep(list(e), length(t))
+      } else { # by their order: "t(23) = 2.7; t(23) = 3.0, d = .56; d = .61"
+        c(b, rep(list(integer(0)), none), a)
+      }
+      own[t] <<- Map(c, own[t], at)
+    }
+    for (set in list("es_r2", c("es_eta", "es_d", "es"), "es_b")) {
+      # R-squared is the effect size of an F test only (#748), and a regression
+      # coefficient is not that of an F test when the sentence has a t test
+      of <- if (set[1] == "es_r2") "F-test" else
+        if (set[1] == "es_b" && "t-test" %in% kind) "t-test" else c("t-test", "F-test")
+      t <- which(kind %in% of)
+      e <- which(kind %in% set)
+      if (!length(t) || !length(e)) next
+      # The test before and the test after each effect size. In front of the
+      # first test, a p value stands for one that was cut off or is not read:
+      # ") = 4.15, p < .001, d = 0.85; 330 ms: t(47) = 4.46".
+      last <- function(x) c(NA, x)[findInterval(e, x) + 1]
+      before <- dplyr::coalesce(last(t), last(which(tolower(rows$lhs) == "p")))
+      after <- c(t, NA)[findInterval(e, t) + 1]
+      far_before <- mapply(apart, e, before)
+      far_after <- mapply(apart, e, after)
+      to_next <- ifelse(far_before == far_after, NA, far_before)
+      # When an effect size of the same name stands after each test, the words do
+      # not matter. When one stands before each test, they do, because the first
+      # one can be of a test that is not read.
+      for (n in unique(name[e])) {
+        i <- which(name[e] == n)
+        if (in_turn(t, e[i])) to_next[i] <- FALSE
+        if (in_turn(e[i], t)) to_next[i] <- dplyr::coalesce(to_next[i], TRUE)
+      }
+      # The others are as the effect size before them in the sentence (the first
+      # ones as the one after them), else of the test before them, unless the
+      # sentence begins with an effect size and ends with a test
+      known <- which(!is.na(to_next))
+      to_next <- if (length(known)) {
+        to_next[known[pmax(1, findInterval(seq_along(e), known))]]
+      } else {
+        rep(e[1] < t[1] && max(t) > max(e), length(e))
+      }
+      to <- ifelse(to_next, after, before)
+      # tests in a row, without an effect size between them
+      for (row in split(t, findInterval(t, e))) {
+        mine <- to %in% row
+        # one with words on both sides is of another result, unless the tests
+        # have too few without it
+        take <- mine & !(far_before & far_after)
+        if (length(bundles(e[take])) < length(row)) take <- mine
+        share(row, e[take])
+      }
+    }
+    lapply(own, sort)
+  }
+
+  # build one row per test from the equations in a single sentence, with its
+  # effect sizes (assign_es()).
   # R-squared, and "42% of the variance" in the sentence, is the effect size
   # of an F test only: next to a t test it belongs to another result (#748).
   build_rows <- function(rows) {
     is_test <- rows$kind %in% c("t-test", "F-test")
-    is_es   <- !is.na(rows$kind) & !is_test
     tests   <- rows[is_test, , drop = FALSE]
-    es      <- rows[is_es, , drop = FALSE]
     if (nrow(tests) == 0) return(NULL)
 
     df_part <- ifelse(is.na(tests$df), "", tests$df)
@@ -631,23 +781,12 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     # 473) = 3,193" was read as F = 3 (#748)
     rhs <- gsub("(?<=\\d),(?=\\d{3}(?!\\d))", "", tests$rhs, perl = TRUE)
     test_text <- paste0(tests$lhs, df_part, " ", tests$comp, " ", rhs)
-    es_text   <- if (nrow(es) == 0) {
-      character(0)
-    } else {
-      paste0(es$lhs, " ", es$comp, " ", es$rhs)
-    }
-    is_r2 <- es$kind %in% "es_r2"
     is_f <- tests$kind %in% "F-test"
 
-    paired <- nrow(tests) > 1 && nrow(tests) == length(es_text)
-    es_col <- if (paired) {
-      ifelse(is_r2 & !is_f, NA_character_, es_text)
-    } else if (length(es_text) == 0) {
-      rep(NA_character_, nrow(tests))
-    } else {
-      not_r2 <- if (any(!is_r2)) paste(es_text[!is_r2], collapse = "; ") else NA_character_
-      ifelse(is_f, paste(es_text, collapse = "; "), not_r2)
-    }
+    text <- paste0(rows$lhs, " ", rows$comp, " ", rows$rhs)
+    es_col <- vapply(assign_es(rows)[is_test], function(e) {
+      if (length(e)) paste(text[e], collapse = "; ") else NA_character_
+    }, character(1))
     # the share of variance a model explains, in words ("F(3, 40) = 9.83,
     # p < 0.001, accounting for 42% of the variance")
     pct <- regmatches(rows$sentence[1] %||% "", regexpr(
@@ -670,7 +809,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   if (nrow(eq) == 0) {
     table <- data.frame()
   } else {
-    eq$kind <- mapply(label_lhs, eq$lhs, eq$df, USE.NAMES = FALSE)
+    eq$kind <- label_lhs(eq$lhs, eq$df)
     # "t = 1, ..., T" counts, it reports no test: a t without degrees of
     # freedom and with a whole number, followed by a list (mp20191615; #695,
     # point 10). The pattern holds the number itself, so it is built only for a
