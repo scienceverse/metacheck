@@ -260,8 +260,7 @@ server <- function(input, output, session) {
 
     files <- input$upload_pdf
     report_filename(files$name)
-    qmdpath  <- tempfile(fileext = ".qmd")
-    htmlpath <- sub("qmd$", "html", qmdpath)
+    htmlpath <- tempfile(fileext = ".html")
     tmp <- tempfile()
     dir.create(tmp, showWarnings = FALSE)
 
@@ -314,17 +313,13 @@ server <- function(input, output, session) {
         } else list()
         report(paper,
                modules       = modules,
-               output_file   = qmdpath,
-               output_format = "qmd",
+               output_file   = htmlpath,
+               output_format = "html",
                args          = module_args)
+        # report() only warns when the page could not be made
+        if (!file.exists(htmlpath)) stop("The report could not be created.")
 
-        incProgress(0.2, detail = "Rendering HTML...")
-        quarto::quarto_render(input = qmdpath,
-                              quiet = TRUE,
-                              output_format = "html",
-                              metadata = list(html = list(theme = NULL)))
-
-        incProgress(0.2, detail = "Done!")
+        incProgress(0.4, detail = "Done!")
 
         # Anonymous usage statistics: one finished report, and how many check
         # modules produced it. Recorded here, after the render succeeded, so a
