@@ -3093,4 +3093,11 @@ test_that("data_check does not download the files of installed software (#920)",
     module_run(fake, "data_check", download = "all", skip_types = character(0))))
   expect_true("data.csv" %in% asked)
   expect_false(any(grepl("node_modules", asked)))
+
+  # nor when the code will run
+  withr::local_options(metacheck.download_for_run = TRUE)
+  asked <- character(0)
+  mo <- suppressMessages(suppressWarnings(module_run(fake, "data_check")))
+  expect_true("data.csv" %in% asked)
+  expect_false(any(grepl("node_modules", asked)))
 })

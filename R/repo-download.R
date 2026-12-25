@@ -398,11 +398,10 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # Which files of a dataset the size limits leave out (MB), for the
 # *_file_download() functions: over `max_file_size` each, then the largest
 # until the rest fits `max_download_size`. What is kept is the smallest files
-# that fit, the same files download_repo_files() keeps (#699). A file of
-# unknown size is not left out. `exempt` (zips read member by member) are
-# never left out. Returns a logical vector; the files stay in the caller's
-# table with downloaded = FALSE, as documented -- they were removed from it
-# (U36). Each omission is reported on `pb`, as before.
+# that fit (#699). A file of unknown size is not left out. `exempt` (zips
+# read member by member) are never left out. Returns a logical vector; the
+# files stay in the caller's table with downloaded = FALSE, as documented --
+# they were removed from it (U36). Each omission is reported on `pb`, as before.
 .omit_for_size <- function(size, name, exempt, max_file_size, max_download_size, pb) {
   size <- suppressWarnings(as.numeric(size))
   omit <- rep(FALSE, length(size))
@@ -700,7 +699,10 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # or not worth it (.archive_worth_it()). Used for the storages of an OSF
 # project, whose size and number of files repo_check records
 # (`storage_size`, `storage_n`; else those of the rows passed).
-.storage_archive_skip <- function(files, idx, max_download_size, mb) {
+# `many`: more files wanted than this take the archive whatever else it holds,
+# as from a repository the paper links itself (few_wanted() in
+# download_repo_files(), #890).
+.storage_archive_skip <- function(files, idx, max_download_size, mb, many = Inf) {
   # Without the storage's own totals, the archive's size is not known: the
   # rows passed are only the files wanted, and when the paper linked single
   # files they are not the storage either (#679: 6 linked files, 35 KB, of a
@@ -714,6 +716,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   size_why <- .archive_size_refusal(archive_bytes, max_download_size, mb)
   if (!is.na(size_why)) return(size_why)
   n_wanted <- length(idx)
+  if (n_wanted > many) return(NA_character_)
   record_n <- suppressWarnings(max(as.numeric(files$storage_n[idx]), na.rm = TRUE))
   if (!is.finite(record_n)) record_n <- n_wanted
   wanted_bytes <- sum(as.numeric(files$file_size[idx]), na.rm = TRUE)
@@ -1736,20 +1739,33 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 .download_time_error <- "the time for downloading was used up"
 
 # The order in which files are fetched one by one when there are many, so
-# that what the time limit leaves out is what the checks need least: code,
-# readmes and codebooks first, then tables of data, then the rest. The order
-# within each kind is kept (smallest first).
+# that what the time limit leaves out is what the checks need least. First (1)
+# the code code_check reads, renv.lock, the output files it recovers code from
+# (of web pages, those whose folder or name says code or output), readmes and
+# codebooks; then (2) tables of data and the other code a run may need (in a
+# language code_check does not read, or by others, .is_others_code_path());
+# then (3) the rest. Other files are not among the first for their folder's
+# name: a folder "Code_package/" held 930 MB of data in .txt files, and the
+# figures in "results/" came before the tables. A repository's budget begins
+# with files of the first kind too (.repo_budget()), so the answer is kept for
+# the session, as .budget_counted() keeps its own.
 .download_priority <- function(files) {
   if (is.null(files) || !nrow(files)) return(integer(0))
   name <- as.character(files$file_name %||% basename(files$file_path))
   path <- as.character(files$file_path %||% name)
+  key <- digest::digest(list("priority", name, path, as.character(files$repo_url)), algo = "sha1")
+  if (!is.null(.budget_counted_memo[[key]])) return(.budget_counted_memo[[key]])
   type <- tryCatch(data_classify_files(name, path, group = files$repo_url),
                    error = function(e) rep(NA_character_, length(name)))
   ext <- tolower(tools::file_ext(name))
-  first <- type %in% c("code", "output") | !is.na(code_lang(name)) |
+  is_code <- !is.na(code_lang(name))
+  first <- (is_code & !.is_others_code_path(path, is_code, files$repo_url)) |
+    ext %in% c("spv", "smcl", "out") | name %in% "renv.lock" |
+    (type %in% c("code", "output") & ext %in% c("html", "htm")) |
     (type %in% "documentation" & .data_doc_role(name) %in% c("codebook", "readme"))
-  second <- type %in% "data" & data_format(ext) %in% "tabular"
-  unname(ifelse(first, 1L, ifelse(second, 2L, 3L)))
+  second <- is_code | type %in% "code" | (type %in% "data" & data_format(ext) %in% "tabular")
+  .budget_counted_memo[[key]] <- unname(ifelse(first, 1L, ifelse(second, 2L, 3L)))
+  .budget_counted_memo[[key]]
 }
 
 # Images, sound, video and documents, by the extension of their names: the
@@ -1757,7 +1773,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # unless the code names them (.run_download_want()), and that are not stored
 # unless the code reads them (repo_files_to_store()).
 .media_file_re <- paste0("\\.(png|jpe?g|gif|bmp|svg|eps|ps|ico|webp|heic|",
-                         "wav|mp3|flac|ogg|m4a|aac|mp4|avi|mov|mkv|wmv|webm|",
+                         "wav|aiff?|wma|mp3|flac|ogg|m4a|aac|mp4|avi|mov|mkv|wmv|webm|",
                          "pdf|docx?|pptx?|odt|odp|key|pages)$")
 
 # The files of a listing a run of the code could need: every file, except
@@ -1765,11 +1781,17 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # such file is a request of its own and a script rarely reads one; a script that
 # names one gets it from reproducibility_check() before the run. From a host that
 # download_repo_files() fetches as one archive of the whole repository (GitHub,
-# GitLab, Dryad), every file is kept: its bytes arrive anyway (#568). renv's own
-# library is left out, as in code_check. The size limits of download_repo_files()
-# still apply.
-.run_download_want <- function(files) {
+# GitLab, Dryad), every file is kept: its bytes arrive anyway (#568). When that
+# archive is refused because it is larger than twice `max_download_size`
+# (.archive_size_refusal()), its files come one by one as well (#828), so more
+# than 100 such files are left out here too. Up to 100 are kept: they take
+# less than two minutes, and code that lists a folder does not name them. They
+# are counted per archive, as each is taken or refused on its own.
+# renv's own library and other installed software (node_modules, #920) are left
+# out, as in code_check. The size limits of download_repo_files() still apply.
+.run_download_want <- function(files, max_download_size = Inf) {
   if (is.null(files) || !nrow(files)) return(logical(0))
+  ours <- !.in_renv_folder(files) & !.in_installed_software_rows(files)
   media <- grepl(.media_file_re, files$file_name %||% "", ignore.case = TRUE)
   # a GitHub repository linked to an OSF project is fetched as one archive too,
   # known by its files' addresses (#675)
@@ -1783,11 +1805,23 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     doi <- tryCatch(.dryad_doi(r), error = \(e) NA_character_)
     length(doi) == 1 && !is.na(doi) && nzchar(doi)
   }, logical(1), USE.NAMES = FALSE)]
-  whole_archive <- grepl("github\\.com|gitlab\\.com|datadryad\\.org", repo, ignore.case = TRUE) |
-    repo %in% dryad |
+  own_archive <- grepl("github\\.com|gitlab\\.com|datadryad\\.org", repo, ignore.case = TRUE) |
+    repo %in% dryad
+  whole_archive <- own_archive |
     grepl("^https?://raw\\.githubusercontent\\.com/", files$file_url %||% "",
           ignore.case = TRUE)
-  (!media | whole_archive) & !.in_renv_folder(files)
+  # the archive's size: of the whole repository, or of the storage of an OSF
+  # project that a GitHub repository is linked to (an OSF project can have several)
+  bytes <- vapply(repos, \(r) .archive_size_estimate(files, r), numeric(1))[match(repo, repos)]
+  storage <- suppressWarnings(as.numeric(files$storage_size %||% rep(NA_real_, nrow(files))))
+  bytes <- ifelse(own_archive, bytes, storage)
+  archive <- paste(repo, ifelse(own_archive, "", sub("^(https?://([^/]+/){3}).*", "\\1", files$file_url %||% "")))
+  at <- match(archive, archive)
+  # a repository that two papers link is listed once for each
+  once <- !duplicated(.budget_row_key(files))
+  n_media <- tabulate(at[media & ours & whole_archive & once], length(at))[at]
+  refused <- (bytes > 2 * (max_download_size %||% Inf) * 1024^2 & n_media > 100) %in% TRUE
+  ours & (!media | (whole_archive & !refused))
 }
 
 # The files of a listing that count for a repository's download budget: the
@@ -1798,18 +1832,23 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # readmes, .txt and .iqdat, archives that can be opened) and, when the code
 # will run, what the run needs. Without the language-model step of
 # data_check: a file it later calls data is downloaded from what is left of
-# the budget after these. renv's own folder is left out, as in code_check.
+# the budget after these. renv's own folder and other installed software
+# (node_modules, #920) are left out, as in code_check: no check needs them.
 # Kept for the session per listing: download_repo_files() asks for it in each
 # call, code_check makes about ten, and sorting repo_from_hell's 10,158
 # entries takes 5 seconds.
 .budget_counted_memo <- new.env(parent = emptyenv())
-.budget_counted <- function(listing) {
+.budget_counted <- function(listing, max_download_size = Inf) {
   if (is.null(listing) || !nrow(listing)) return(logical(0))
   name <- as.character(listing$file_name %||% basename(listing$file_path))
   path <- as.character(listing$file_path %||% name)
   similar <- as.character(listing$similar_to %||% rep(NA_character_, nrow(listing)))
+  # what the run needs depends on the listed sizes too (.run_download_want())
+  sizes <- if (.download_for_run()) lapply(c("file_size", "repo_size", "storage_size"),
+                                           \(x) suppressWarnings(as.numeric(listing[[x]])))
   key <- digest::digest(list(name, path, as.character(listing$repo_url),
-                             as.character(listing$file_url), .download_for_run(), similar),
+                             as.character(listing$file_url), .download_for_run(), similar,
+                             max_download_size, sizes),
                         algo = "sha1")
   if (!is.null(.budget_counted_memo[[key]])) return(.budget_counted_memo[[key]])
   type <- data_classify_files(name, path, group = listing$repo_url)
@@ -1826,8 +1865,8 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   # 41 and 65 MB. A zip data_check downloads after all, when its own sample
   # disagrees, comes from what is left.
   counted <- counted & is.na(similar)
-  if (.download_for_run()) counted <- counted | .run_download_want(listing)
-  counted <- unname(counted & !.in_renv_folder(listing))
+  if (.download_for_run()) counted <- counted | .run_download_want(listing, max_download_size)
+  counted <- unname(counted & !.in_renv_folder(listing) & !.in_installed_software_rows(listing))
   .budget_counted_memo[[key]] <- counted
   counted
 }
@@ -1874,7 +1913,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # for the run (report_module_run() or a top-level module_run(), see
 # session.R); without a run it is worked out each time. Each place costs a
 # look at its folder and at the full path's length (.safe_write_path()), and
-# .repo_budget() asks for the place of every chosen file of a repository in
+# .repo_budget() asks for the place of every file that counts for the budget in
 # every call of download_repo_files(). data_check downloads a sample of each
 # group of similar files with a call of its own (#864): for a repository of
 # 10,726 files (github.com/JClingo/decanalization) that took over 40 minutes
@@ -1896,8 +1935,17 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # The download budget of one repository (#699): from its full listing
 # (`listing`, repo_check()'s table), the files of the kinds the checks
 # download (.budget_counted()), with a known size and none over
-# `max_file_size`, are chosen smallest first until `max_download_size` is
-# reached. Returns an environment, changed in place as files are taken
+# `max_file_size`, are chosen until `max_download_size` is reached: code,
+# readmes and codebooks (.download_priority()) of up to 5 MB first, then the
+# other files, the smallest first in both. By size alone, thousands of small
+# tables left the larger notebooks that analyse them unchecked (#839, #920).
+# Code over 5 MB is not read (max_code_size of code_check, by default), so it
+# does not go before the tables; nor do web pages, as many are plots of
+# several MB, not code. What the repository's folder holds counts first: a
+# missing file that does not fit beside it (beside the files of an earlier run
+# with `cache = TRUE`, say) is not chosen, as it would keep its room from files
+# that do fit.
+# Returns an environment, changed in place as files are taken
 # (.budget_take()): `pick` (the keys of the chosen files, .budget_row_key()),
 # `reserve` (the bytes of the chosen files not yet on disk), `disk` (the bytes
 # the repository's folder holds, .repo_disk_bytes(), plus what was taken
@@ -1923,45 +1971,53 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   has_target <- (!is.na(url_col) & nzchar(url_col)) | is_mem
   restricted <- (L$file_restricted %||% rep(FALSE, n)) %in% TRUE
   ok <- has_target & !restricted & !is.na(size) & size <= max_file_size * mb &
-    .budget_counted(L)
-  pick <- logical(n)
-  used <- 0
-  keys <- .budget_row_key(L)
-  for (j in which(ok)[order(size[ok], keys[ok])]) {
-    if (used + size[j] <= st$cap) {
-      pick[j] <- TRUE
-      used <- used + size[j]
-    }
-  }
-  # which chosen files are on disk: at their ordinary place, or, for a file
-  # inside an archive, in the folder its archive's members are kept in
+    .budget_counted(L, max_download_size)
+  # Which of them are on disk: at their ordinary place, or, for a file inside
+  # an archive, in the folder its archive's members are kept in
   rel <- L$file_path %||% L$file_name
   rel <- ifelse(is.na(rel), L$file_name, rel)
   # under the names download_repo_files() stores them by (#700)
   rel <- .case_clash_rename(rep(repo, n), rel)
   storage_col <- L$provider %||% rep(NA_character_, n)
-  # Where a chosen file is kept, and where a member of an archive is: the
-  # same in every call of a run, so worked out once per run (.budget_place()).
   root <- .repo_cache_subdir(repo, cache)
-  picked <- which(pick)
-  place <- vapply(picked, function(j)
-    .budget_place(paste("file", root, storage_col[j], rel[j], sep = "\r"), function()
-      suppressWarnings(.safe_write_path(
-        .repo_cache_path(repo, rel[j], cache = cache, storage = storage_col[j]),
-        root = root))), character(1))
-  # the sizes of all of them in one question to the disk
-  on_disk <- (file.size(place) > 0) %in% TRUE
-  in_archive <- which(!on_disk & is_mem[picked])
-  if (length(in_archive)) {
-    member <- vapply(picked[in_archive], function(j)
-      .budget_place(paste("member", root, arc_col[j], mem_col[j], sep = "\r"), function()
-        .zip_member_target(mem_col[j], .budget_place(paste("archive", root, arc_col[j], sep = "\r"), function()
-          .archive_member_paths(arc_col[j], repo, cache)$member_dest))), character(1))
-    on_disk[in_archive] <- (file.size(member) > 0) %in% TRUE
+  st$disk <- .repo_disk_bytes(root)
+  on_disk <- logical(n)
+  if (st$disk > 0) {
+    # Where a file is kept, and where a member of an archive is: the same in
+    # every call of a run, so worked out once per run (.budget_place()).
+    place <- vapply(which(ok), function(j)
+      .budget_place(paste("file", root, storage_col[j], rel[j], sep = "\r"), function()
+        suppressWarnings(.safe_write_path(
+          .repo_cache_path(repo, rel[j], cache = cache, storage = storage_col[j]),
+          root = root))), character(1))
+    # the sizes of all of them in one question to the disk
+    on_disk[ok] <- (file.size(place) > 0) %in% TRUE
+    in_archive <- which(ok & !on_disk & is_mem)
+    if (length(in_archive)) {
+      member <- vapply(in_archive, function(j)
+        .budget_place(paste("member", root, arc_col[j], mem_col[j], sep = "\r"), function()
+          .zip_member_target(mem_col[j], .budget_place(paste("archive", root, arc_col[j], sep = "\r"), function()
+            .archive_member_paths(arc_col[j], repo, cache)$member_dest))), character(1))
+      on_disk[in_archive] <- (file.size(member) > 0) %in% TRUE
+    }
+  }
+  # What the folder holds counts first, and the missing files are chosen while
+  # they fit beside it (their order only matters when not all of them fit)
+  miss <- which(ok & !on_disk)
+  first <- if (st$disk + sum(size[miss]) <= st$cap) rep(TRUE, n) else
+    .download_priority(L) == 1L & size <= 5 * mb &
+      !grepl("[.]html?$", L$file_name %||% L$file_path, ignore.case = TRUE)
+  pick <- on_disk
+  used <- st$disk
+  keys <- .budget_row_key(L)
+  for (j in miss[order(!first[miss], size[miss], keys[miss])]) {
+    if (used + size[j] <= st$cap) {
+      pick[j] <- TRUE
+      used <- used + size[j]
+    }
   }
   st$pick <- keys[pick]
-  st$reserve <- sum(size[pick][!on_disk])
-  st$disk <- .repo_disk_bytes(.repo_cache_subdir(repo, cache))
+  st$reserve <- used - st$disk
   st
 }
 
@@ -2006,10 +2062,14 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 #' is a budget per repository, for everything its download folder holds. From
 #' the repository's full listing (`repo_listing`, else the rows of `files`),
 #' the files of the kinds the checks download (code, tabular data, codebooks
-#' and readmes, text files, archives) are chosen smallest first, none over
-#' `max_file_size`, until the budget is reached. The same listing and limits
-#' give the same choice in every call, whichever check calls and in whatever
-#' order, so code files cannot be crowded out by data files fetched earlier.
+#' and readmes, text files, archives) are chosen, none over `max_file_size`,
+#' until the budget is reached: code, codebooks and readmes of up to 5 MB each
+#' first, then the other files, the smallest first in both. Files of installed
+#' software (`node_modules`, `site-packages`, `renv`) are never chosen. The
+#' same listing and limits give the same choice in every call, whichever check
+#' calls and in whatever order, so code files cannot be crowded out by data
+#' files fetched earlier. A file that does not fit beside what the folder
+#' already holds is not chosen.
 #' A requested file outside that choice (another kind, or one of unknown size)
 #' is downloaded only from what is left of the budget after the whole choice.
 #' Whatever the choice, nothing is downloaded once the folder holds
@@ -2026,7 +2086,8 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 #' one by one, code, readmes and codebooks are asked for first, then tables of
 #' data, then the rest, so that the files left out are those the checks need
 #' least. From GitHub and GitLab, more than 500 wanted files are fetched as
-#' the repository's archive, whatever else it holds (#890).
+#' the repository's archive, whatever else it holds (#890), also from a GitHub
+#' repository linked to an OSF project.
 #'
 #' @param files a data.frame of files (as returned by `repo_check()`'s
 #'   `table`): needs `repo_url`, `file_url`, and `file_path` or `file_name`
@@ -2255,8 +2316,9 @@ download_repo_files <- function(files,
   #
   # Now each repository's files are chosen once, from its full listing
   # (repo_listing, else `files`): the kinds the checks download
-  # (.budget_counted()), with a known size and none over max_file_size,
-  # smallest first, until the budget is reached. Every call makes the same
+  # (.budget_counted()), with a known size and none over max_file_size, code
+  # and documentation first, then the smallest (.repo_budget()), until the
+  # budget is reached. Every call makes the same
   # choice, so the order of the checks does not matter. A file of the choice
   # is downloaded as long as the folder stays within the budget; any other
   # file (another kind, a file the listing does not hold, a file of unknown
@@ -2281,6 +2343,14 @@ download_repo_files <- function(files,
   }
   free_bytes <- .budget_free
   take_bytes <- .budget_take
+  # What the checks need the files `rows` for (.download_priority()), told from
+  # the full listing: that "jspsych-6.3.1/" holds code by others is seen from the
+  # authors' scripts beside it, which are no longer in `files` once on disk
+  priority_of <- function(rows) {
+    L <- listing[listing$repo_url %in% files$repo_url[rows], , drop = FALSE]
+    kind <- .download_priority(L)[match(files_key[rows], .budget_row_key(L))]
+    ifelse(is.na(kind), .download_priority(files[rows, , drop = FALSE]), kind)
+  }
   # Where the members of an archive are kept. A member's cache destination
   # must NOT reuse .cache_path (built from the display file_path, which embeds
   # the archive's own file name as a path component, e.g. ".../SharpRT/
@@ -2428,7 +2498,8 @@ download_repo_files <- function(files,
         msg <- sprintf(
           paste0("Repository %s exceeds the %s MB per-repository budget: ",
                  "fetched the smallest archive members up to the cap, %d member%s ",
-                 "omitted. Raise `max_download_size` to include more."),
+                 "omitted; code, readmes and codebooks of up to 5 MB were taken first. ",
+                 "Raise `max_download_size` to include more."),
           repo, .cap_num(max_download_size), n_omitted, plural(n_omitted))
         .cap_report(msg)
         gated <- rbind(gated, data.frame(repo_url = repo, message = msg,
@@ -2515,7 +2586,7 @@ download_repo_files <- function(files,
                               request_bytes = request_bytes, size = arc_size,
                               deadline = arc_deadline,
                               priority = if (!is.null(arc_deadline) && length(idx) > 100L)
-                                .download_priority(files[idx, , drop = FALSE])),
+                                priority_of(idx)),
           error = function(e) conditionMessage(e))
         time_spend(repo, arc_t0)
         # a whole copy of the archive kept by this fetch counts against the
@@ -2594,7 +2665,7 @@ download_repo_files <- function(files,
   # the rest of the repo still downloads. max_download_size is a REPO BUDGET on
   # everything the repository's folder holds, NOT on a single run's increment
   # (see budget_of() above, #699). A repo whose chosen files fit the budget
-  # downloads them all; a larger one downloads its smallest files up to the
+  # downloads them all; a larger one downloads the chosen files up to the
   # cap (partial fill), the same set every run and every call.
   for (repo in unique(files$repo_url[has_url])) {
     idx <- which(files$repo_url == repo & has_url)
@@ -2698,7 +2769,8 @@ download_repo_files <- function(files,
     if (length(omitted) > 0 && is.finite(cap_bytes)) {
       msg <- sprintf(
         paste0("Repository %s exceeds the %s MB per-repository budget: ",
-               "downloaded the smallest files up to the cap, %d file%s omitted. ",
+               "downloaded the smallest files up to the cap, %d file%s omitted; ",
+               "code, readmes and codebooks of up to 5 MB were taken first. ",
                "Raise `max_download_size` to include more."),
         repo, .cap_num(repo_total_cap),
         length(omitted), plural(length(omitted)))
@@ -2895,7 +2967,8 @@ download_repo_files <- function(files,
       archive_bytes <- .archive_size_estimate(listing, repo)
       if (.archive_worth_it(n_wanted, record_n, wanted_bytes, archive_bytes))
         return(NA_character_)
-      # hundreds of files wanted: the archive, whatever else it holds. One by
+      # hundreds of files wanted: the archive, whatever else it holds (as for a
+      # GitHub repository behind an OSF project, .storage_archive_skip()). One by
       # one they take a request each, about one a second: 7,243 files of a
       # repository of 700 MB were not fetched in 70 minutes (#890). The
       # archive's size was held to twice the budget before this is asked
@@ -3002,7 +3075,7 @@ download_repo_files <- function(files,
                   sprintf("github.com/%s (linked to %s)", repo_name, files$repo_url[ridx[1]]),
                   sprintf("https://api.github.com/repos/%s/zipball/%s", repo_name,
                           utils::URLencode(gh_raw$ref[sel[1]], reserved = TRUE)),
-                  .storage_archive_skip(files, ridx, max_download_size, mb),
+                  .storage_archive_skip(files, ridx, max_download_size, mb, many = 500L),
                   strip_dir = TRUE, req_func = .github_config,
                   # the archive holds the whole repository, not only the files wanted (#679)
                   expected_bytes = .storage_size_estimate(files, ridx),
@@ -3056,10 +3129,16 @@ download_repo_files <- function(files,
       # unthrottled path too. is_osfstorage() (defined above) already makes
       # this per-file distinction; reuse it here.
       # With many files to fetch, those the checks need most come first, so
-      # that the time limit leaves out the others (.download_priority(), #839)
+      # that the time limit leaves out the others (.download_priority(), #839).
+      # Of the first kind, those in fewer folders come first: toolboxes put
+      # beside the authors' scripts keep their functions in folders of their
+      # own. By size, the functions of two toolboxes left 22 of the authors' 31
+      # scripts unread (HenrikeJungeblut/connectivity-based-predictors-of-general-intelligence).
       if (is.finite(time_limit) && length(remaining) > 100L) {
         repo_order <- match(files$repo_url[remaining], unique(files$repo_url[remaining]))
-        remaining <- remaining[order(repo_order, .download_priority(files[remaining, , drop = FALSE]))]
+        kind <- priority_of(remaining)
+        depth <- ifelse(kind == 1L, nchar(gsub("[^/\\\\]", "", rel_path[remaining], useBytes = TRUE), "bytes"), 0L)
+        remaining <- remaining[order(repo_order, kind, depth)]
       }
       is_zenodo_file <- grepl("zenodo\\.org", files$file_url[remaining], ignore.case = TRUE)
       # a file of unknown size is fetched one at a time with its byte limit

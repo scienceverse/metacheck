@@ -475,7 +475,8 @@ code_lang <- function(file_name) {
   p <- files$file_path %||% rep(NA_character_, nrow(files))
   .is_others_code_path(ifelse(is.na(p) | !nzchar(p), files$file_name %||% NA_character_, p),
                        is_code = !is.na(files$language %||% rep(NA_character_, nrow(files))),
-                       group = files$repo_url %||% files$paper_id)
+                       group = files$repo_url %||% files$paper_id) |
+    .in_installed_software_rows(files)
 }
 
 # Whether each file (a row of a code_check/repo_check table) is in a folder
@@ -537,7 +538,7 @@ code_lang <- function(file_name) {
   # When the code will run, this first download also fetches what the run needs
   # (data, models, configuration), so no host is asked for the repository twice
   # (see .download_for_run())
-  if (.download_for_run()) is_candidate <- is_candidate | .run_download_want(all_files)
+  if (.download_for_run()) is_candidate <- is_candidate | .run_download_want(all_files, max_download_size)
   # A row has a real file_url, OR (for a member of a zip repo_check's own peek
   # already expanded) an archive_url + archive_member pair instead --
   # download_repo_files() fetches that member on its own via a byte-range
@@ -596,7 +597,9 @@ code_lang <- function(file_name) {
                                 max_file_size, max_download_size,
                                 cache, skip_on_api_limit = FALSE,
                                 max_files_per_repo = Inf) {
-  is_out <- grepl(ext_regex, all_files$file_name, ignore.case = TRUE)
+  # not in renv's folder or in other installed software (as in .code_expand_html())
+  is_out <- grepl(ext_regex, all_files$file_name, ignore.case = TRUE) &
+    !.in_renv_folder(all_files) & !.in_installed_software_rows(all_files)
   if (!any(is_out)) return(all_files)
 
   out_files <- all_files[is_out, , drop = FALSE]
@@ -822,7 +825,9 @@ code_lang <- function(file_name) {
   # (`similar_to`, #864) holds no code: the sample is only trusted when its
   # zips held no code file and no zip (.zip_sample_similar()).
   similar <- !is.na(all_files$similar_to %||% rep(NA_character_, nrow(all_files)))
-  is_zip <- grepl("\\.zip$", all_files$file_name, ignore.case = TRUE) & has_url & !similar
+  # nor one in a folder whose code is left out below
+  is_zip <- grepl("\\.zip$", all_files$file_name, ignore.case = TRUE) & has_url & !similar &
+    !.in_renv_folder(all_files) & !.in_installed_software_rows(all_files)
   if (!any(is_zip)) return(all_files)
 
   req <- list()
@@ -836,11 +841,13 @@ code_lang <- function(file_name) {
                      error = function(e) NULL)
     if (is.null(peek) || nrow(peek) == 0) next   # host/host-state can't be peeked
 
-    # renv's own files are left out of code_check, so they are not fetched.
+    # renv's own files are left out of code_check, so they are not fetched,
+    # nor is other installed software the zip holds (node_modules, #920).
     # A zip inside the zip is fetched too, and its code files are taken out
     # of it below (zips inside zips were not opened, #700).
-    in_renv <- .in_renv_folder(data.frame(file_path = peek$name))
-    is_code <- (!is.na(code_lang(peek$name)) | .is_zip(peek$name)) & !in_renv
+    others <- .in_renv_folder(data.frame(file_path = peek$name)) |
+      .in_installed_software_folder(peek$name)
+    is_code <- (!is.na(code_lang(peek$name)) | .is_zip(peek$name)) & !others
     if (!any(is_code)) next
 
     # One row per code file in the zip, as repo_check makes for the zips it

@@ -51,8 +51,8 @@ Creates a directory for the dataset and downloads all of its files. Returns
 \details{
 You can limit downloads to only files under a specific size (defaults to
 100 MB) and to a maximum download size (defaults to 500 MB): the smallest
-files are kept while they fit and the rest omitted, as in
-\code{\link[=download_repo_files]{download_repo_files()}}. Omitted files will be listed as messages in
+files are kept while they fit and the rest omitted.
+Omitted files will be listed as messages in
 verbose mode, and included in the returned data frame with the \code{downloaded}
 column value set to FALSE.
 

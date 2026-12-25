@@ -38,7 +38,7 @@ Returns \code{NULL} when within the cap.
 Note this is a COUNT cap, and skipping is the right response because the
 items are not independently useful — half a codebook's LLM chunks describe
 half its variables. Download SIZE limits behave differently: they fill to
-the budget smallest-file-first and report what was omitted (see
+the budget with as many files as fit and report what was omitted (see
 \code{download_repo_files()}).
 }
 \examples{
