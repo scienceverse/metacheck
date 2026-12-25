@@ -4,11 +4,13 @@
 #' List all sentences that describe an effect as 'marginally significant'.
 #'
 #' @details
-#' The marginal module searches for regular expressions that match a predefined pattern. The list of terms is a subset of those listed in a [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/). The module returns all sentences that match terms describing ‘marginally significant’ results.
+#' The marginal module searches for regular expressions that match a predefined pattern. The terms are based on those listed in a [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/). The module returns all sentences that match terms describing ‘marginally significant’ results.
 #'
-#' Some of the terms identified might not be problematic in some contexts, and there are ways to describe ‘marginal significance’ that are not detected by the module.
+#' Terms such as "marginally significant", "approached significance", "nearly significant" and "non-significant trend" are always listed. Terms that often mean something else, such as "marginal effect", "a trend towards" and "tended to", are only listed when the first *p* value after them is from .05 to .10. Sentences that deny such a result ("no other effects approached significance") are not listed, and neither is "fell short of significance", which reports a non-significant result as such. "Tended to" is also not listed when the sentence says that this same result was not significant ("women tended to score higher, but this was not significant, p = .08"), because it can then simply describe the means.
 #'
-#' <validation>In a sample of 51 papers with 87 statements, this module correctly identified 38 statements (true positives) and incorrectly flagged 22 statements (false positives). It failed to detect 27 statements. Thus, among all statements flagged by the module, 63% were genuine cases (positive predictive value). However, the module missed 42% of all true statements (false negative rate). This validation was made with an earlier, looser pattern; the pattern now requires "significant" or "significance" to follow the trigger word closely (#695).</validation>
+#' Some of the terms identified might not be problematic in some contexts, for example when a sentence is about the results of another paper, and there are ways to describe ‘marginal significance’ that are not detected by the module. It does not detect non-significant results that are presented as an effect without such a term ("the groups differed, p = .06").
+#'
+#' <validation>The module was run on 50,651 papers, in which it lists about 17,200 sentences in 8,300 papers. Of these sentences, 9,411 were read, and an estimated 94% of all listed sentences describe a result as marginally significant (positive predictive value, 95% CI 93% to 95%). Most of the others are about the reporting of such results in general, such as the legend of a table, or about the results of another paper. In a random sample of 600 sentences with an exact *p* value above .05 and up to .10, each from a different paper, 240 described the result as marginally significant, and the module found 231 of these (96%, 95% CI 93% to 98%). Descriptions without such a *p* value are missed more often: an estimated 8,000 sentences in these papers, about half of them with the word "trend", which often only describes a pattern in the data. The sentences were coded by a large language model (Claude), not by people.</validation>
 #'
 #' @keywords results
 #'
@@ -23,31 +25,10 @@ marginal <- function(paper, llm = llm_use()) {
   if (.paper_is_empty(paper)) return(.empty_input_result(paper))
 
   # table ----
-  # "significan..." has to follow the trigger word closely (#695, point 9): the
-  # pattern allowed up to five words between them, so "approach is a significant
-  # contribution", "almost certainly significant", "trends were significant" and
-  # "margins had significantly" were found. Compared on 16 corpora (15,685 papers
-  # across disciplines), this pattern leaves out 243 sentences, all but about 5
-  # not about a nearly significant result, and finds 71 more ("marginally
-  # non-significant", "trend-level significance"), which the hyphen hid. Four more
-  # corpora gave the same picture, and two forms found there were added.
-  stat <- "(?:statistical(?:ly)?\\s+)?"
-  pattern <- paste0(
-    "(?<!sub)marginal(?:ly)?\\s+(?:(?:above\\s+the\\s+threshold\\s+for|failed\\s+to\\s+(?:be|reach)|",
-    "and\\s+probably\\s+not|short\\s+of|or\\s+not|or\\s+non-?|but\\s+not|and\\s+not|above|below|over|",
-    "under|outside|not)\\s*)?(?:the\\s+)?(?:levels?\\s+of\\s+)?", stat, "(?:non-?)?significan\\w*|",
-    "\\btrend(?:s|ed|ing)?\\s+(?:towards?|to)\\s+", stat, "significan\\w*|",
-    "\\b(?:a|the)\\s+trend\\s+(?:of|for)\\s+", stat, "significan\\w*|",
-    "\\btrend(?:-|\\s)?level\\s+", stat, "significan\\w*|\\btrending\\s+(?:towards?\\s+)?", stat, "significan\\w*|",
-    "\\bapproach(?:ed|ing)\\s+(?:a\\s+|the\\s+)?(?:(?:conventional|nominal|genome-?wide|traditional)\\s+)?",
-    "(?:levels?\\s+of\\s+)?", stat, "significan\\w*|",
-    "\\bapproach(?:es)?\\s+", stat, "significance\\b(?!\\s+test)|",
-    "\\bborderline\\s+(?:of\\s+)?(?:the\\s+)?", stat, "(?:non-?)?significan\\w*|",
-    "\\bborder(?:ed|ing)?\\s+(?:on|at|of|to)\\s+(?:the\\s+)?(?:level\\s+of\\s+)?", stat, "significan\\w*|",
-    "\\bborder(?:ed|ing)\\s+", stat, "significance\\b|",
-    "\\balmost\\s+(?:reach(?:ed|ing)?\\s+|achiev(?:ed|ing)\\s+|attain(?:ed|ing)\\s+)?", stat, "significan\\w*|",
-    "\\bclose\\s+to\\s+(?:reaching\\s+|achieving\\s+|being\\s+|be\\s+)?(?:the\\s+)?", stat, "significan\\w*")
+  # the terms, and the rule for sentences that deny them, are in R/mod-marginal.R
+  pattern <- .marginal_pattern()
   table <- text_search(paper, pattern, perl = TRUE)
+  table <- table[!.marginal_denied(table$text, pattern), , drop = FALSE]
 
   # summary_table ----
   summary_table <- dplyr::count(table, paper_id, name = "marginal")
