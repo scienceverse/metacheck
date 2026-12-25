@@ -15,13 +15,13 @@
 #'   validation note. This is the "brief" setting, for getting to "what to
 #'   improve" as fast as possible.
 #'
-#' These two axes combine into four values: `"full"` (default), `"brief"`,
+#' These two axes combine into four values: `"full"`, `"brief"`,
 #' `"simple"`, and `"simple_brief"`. [report_table()] and any module building
 #' tabbed output (e.g. `data_check`'s per-file table tabset) check this
 #' setting themselves, since they build their markdown/HTML while a module
 #' runs -- before [report()] ever selects a template.
 #'
-#' A fifth value, `"checklist"`, lays the report out by check instead of by
+#' The default, `"checklist"`, lays the report out by check instead of by
 #' module: every check of every module is sorted into to fix, to check,
 #' decide by hand, for information, fine and not applicable, and each check
 #' that needs work says what was found and what to do on separate lines. It is
@@ -59,14 +59,14 @@
 #'
 #' @examples
 #' report_type()
+#' report_type("full")
 #' report_type("simple")
 #' report_type("brief")
 #' report_type("simple_brief")
 #' report_type("checklist")
-#' report_type("full")
 report_type <- function(report_type = NULL) {
   if (is.null(report_type)) {
-    return(getOption("metacheck.report_type", "full"))
+    return(getOption("metacheck.report_type", "checklist"))
   }
 
   report_type <- tolower(report_type[[1]])

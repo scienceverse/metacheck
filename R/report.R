@@ -75,17 +75,18 @@
 #'   folder, which R removes when the session ends (CRAN does not allow
 #'   writing elsewhere unless you ask for it); a message says where.
 #' @param output_format the format to create the report in
-#' @param report_type `"full"` (the default) for the normal interactive
-#'   report (theme toggle, sortable/paginated JavaScript tables, tabbed
-#'   sections), or `"simple"` for a static report with none of that -- plain
-#'   tables, stacked headings instead of tabs, a single theme, no embedded
-#'   JavaScript at all. Use `"simple"` for a report you plan to email: mail
-#'   clients and scanners routinely flag the JavaScript a full report embeds
-#'   (even though it is inert without a browser). `"brief"` and
-#'   `"simple_brief"` show only the modules that need attention (red, yellow
-#'   or failed), in the full and the simple layout. `"checklist"` sorts every
-#'   check by its result (to fix, to check, ...), with what was found and
-#'   what to do on separate lines; it is static too. See [report_type()].
+#' @param report_type `"checklist"` (the default) sorts every check by its
+#'   result (to fix, to check, ...), with what was found and what to do on
+#'   separate lines, as the reports on metacheck's website do. It is static:
+#'   it has no embedded JavaScript, so it can be emailed. `"full"` gives an
+#'   interactive report with a section for every module (theme toggle,
+#'   sortable/paginated JavaScript tables, tabbed sections), and `"simple"`
+#'   the same sections in a static report -- plain tables, stacked headings
+#'   instead of tabs, a single theme. Mail clients and scanners routinely
+#'   flag the JavaScript a full report embeds (even though it is inert
+#'   without a browser). `"brief"` and `"simple_brief"` show only the modules
+#'   that need attention (red, yellow or failed), in the full and the simple
+#'   layout. See [report_type()].
 #' @param args a list of arguments to pass to modules (see Details)
 #'
 #' @return the module output, invisibly, with the report's file path in its
@@ -101,7 +102,7 @@
 #' \dontrun{
 #' # the default modules use the internet, and HTML needs Quarto
 #' report(paper, output_file = "my_report.html")
-#' report(paper, report_type = "simple") # email-safe, no embedded JS
+#' report(paper, report_type = "full") # interactive, a section per module
 #' }
 report <- function(paper,
                    modules = c(
@@ -129,8 +130,8 @@ report <- function(paper,
                                                              "_report.",
                                                              output_format)),
                    output_format = c("html", "qmd"),
-                   report_type = c("full", "brief", "simple",
-                                   "simple_brief", "checklist"),
+                   report_type = c("checklist", "full", "brief", "simple",
+                                   "simple_brief"),
                    args = list()) {
   # no file name given: the report goes to the temporary folder, and a message
   # says where (see .report_temp_message())
@@ -153,13 +154,6 @@ report <- function(paper,
   report_type <- tolower(report_type[[1]])
   if (!report_type %in% c("full", "brief", "simple", "simple_brief", "checklist")) {
     stop("The report_type must be one of 'full', 'brief', 'simple', 'simple_brief', or 'checklist'.",
-      call. = FALSE
-    )
-  }
-  if (.report_is_static(report_type) && output_format != "qmd" &&
-      !requireNamespace("rmarkdown", quietly = TRUE)) {
-    stop("report_type = '", report_type, "' needs the 'rmarkdown' package. ",
-      "Install it with install.packages('rmarkdown').",
       call. = FALSE
     )
   }
@@ -384,11 +378,11 @@ report <- function(paper,
 #'   in that path must already exist.
 #' @param output_format the format to create the report in, `"html"` (the
 #'   default) or `"qmd"`
-#' @param report_type `"full"` (the default), `"brief"` (only the modules
-#'   that need attention), `"simple"` (a static, email-safe report with no
-#'   embedded JavaScript), `"simple_brief"` (both) or `"checklist"` (every
-#'   check sorted by its result, also static) -- see [report()] and
-#'   [report_type()].
+#' @param report_type `"checklist"` (the default; every check sorted by its
+#'   result, static), `"full"` (interactive, a section for every module),
+#'   `"brief"` (only the modules that need attention), `"simple"` (a static,
+#'   email-safe report with no embedded JavaScript) or `"simple_brief"`
+#'   (both) -- see [report()] and [report_type()].
 #' @param modules the modules to run. Defaults to the four repository modules,
 #'   in the order they depend on each other. Change it to run fewer.
 #' @param args a list of extra arguments to pass to modules, named by module
@@ -408,8 +402,8 @@ report <- function(paper,
 report_repository <- function(path,
                               output_file = NULL,
                               output_format = c("html", "qmd"),
-                              report_type = c("full", "brief", "simple",
-                                              "simple_brief", "checklist"),
+                              report_type = c("checklist", "full", "brief",
+                                              "simple", "simple_brief"),
                               modules = c("repo_check", "code_check",
                                           "data_check", "codebook_check"),
                               args = list()) {

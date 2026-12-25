@@ -1,6 +1,6 @@
 Package: metacheck
 Title: Check Research Outputs for Best Practices
-Version: 0.6.1.34
+Version: 0.6.1.35
 Date: 2026-12-06
 Authors@R: c(
   person(  given = "Lisa",
@@ -73,7 +73,6 @@ Suggests:
     processx,
     ps,
     remotes,
-    rmarkdown,
     sf,
     archive (>= 1.1.14),
     arrow,
@@ -102,6 +101,7 @@ Imports:
     readr,
     knitr,
     quarto,
+    rmarkdown,
     DT,
     bibtex,
     ellmer (>= 0.4.2),
