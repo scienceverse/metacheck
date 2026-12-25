@@ -23,11 +23,11 @@
 #'
 #' @returns the parsed `data` element, or NULL when there is none or it could not
 #'   be read; an empty `list()` with an `osf_error` attribute when the OSF
-#'   refused the request or it failed (see [osf_get_all_pages()])
+#'   blocked the request or it failed (see [osf_get_all_pages()])
 #' @keywords internal
 .osf_meta_get <- function(url) {
   out <- tryCatch(osf_get_all_pages(url), error = \(e) .osf_error_result("request_failed"))
-  if (isTRUE(attr(out, "osf_error") %in% c("refused", "request_failed"))) return(out)
+  if (isTRUE(attr(out, "osf_error") %in% c("blocked", "request_failed"))) return(out)
   if (!is.null(attr(out, "osf_error")) || length(out) == 0) return(NULL)
   out
 }

@@ -134,7 +134,7 @@ test_that("a refusal by the OSF is not blamed on the ID or the token", {
 
   # the list of a user's projects was refused: that is not "no projects"
   env <- stub_osf(load_app_env("osf_app.R"),
-                  projects = structure(fake_projects()[0, ], osf_error = "refused"))
+                  projects = structure(fake_projects()[0, ], osf_error = "blocked"))
   shiny::testServer(env$server, {
     session$setInputs(osf_id = "4i578", search_term = "", private_only = FALSE)
     session$setInputs(find_projects = 1)
@@ -146,7 +146,7 @@ test_that("a refusal by the OSF is not blamed on the ID or the token", {
   env <- stub_osf(load_app_env("osf_app.R"))
   shown <- character(0)
   env$showNotification <- function(ui, ...) shown <<- c(shown, ui)
-  why <- "The OSF_PAT could not be validated because the OSF refused the request; try again later."
+  why <- "The OSF_PAT could not be validated because the OSF blocked the request; try again later."
   env$.osf_pat_validate <- function(pat, ...) {
     warning(if (pat == "unchecked") why else "This OSF token blocks access to public files, so it is not used.")
     FALSE

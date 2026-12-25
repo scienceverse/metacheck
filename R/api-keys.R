@@ -247,16 +247,18 @@
 }
 
 # One request to `url` with `headers`: TRUE for 200, FALSE for 401/403, NA
-# for anything else (no connection, the service down, or a refusal of the OSF
-# that is not about the key, see .osf_refused()).
+# for anything else (no connection, the service down, or a request the OSF
+# blocked, see .osf_blocked()). No User-Agent of our own (httr2's is sent):
+# the OSF refuses one that contains "metacheck" (see .osf_headers()), and
+# GitHub, GitLab, OpenAlex and Dataverse accept httr2's.
 .key_check_request <- function(url, headers) {
   resp <- httr2::request(url) |>
-    httr2::req_headers(!!!headers, `User-Agent` = "metacheck") |>
+    httr2::req_headers(!!!headers) |>
     httr2::req_timeout(15) |>
     httr2::req_error(is_error = \(r) FALSE) |>
     httr2::req_perform()
   status <- httr2::resp_status(resp)
-  if (.url_host_is(url, "osf.io") && .osf_refused(resp)) return(NA)
+  if (.url_host_is(url, "osf.io") && .osf_blocked(resp)) return(NA)
   if (status == 200L) TRUE else if (status %in% c(401L, 403L)) FALSE else NA
 }
 

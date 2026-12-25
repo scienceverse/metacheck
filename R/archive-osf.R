@@ -388,7 +388,7 @@ osf_info <- function(osf_url, id_col = 1,
     # too (`failed_urls`): such a listing is not kept in any cache, because it
     # lacks files the project has. A folder the OSF calls not found or gone
     # is a settled answer, not a short listing; so is one it calls forbidden
-    # (a 401, or a 403 with a reason, see .osf_refused()), except an OSF
+    # (a 401 or 403 with a reason, see .osf_blocked()), except an OSF
     # Storage folder or a component listing in a project the OSF has already
     # shown to be public, as the OSF also refuses public projects for a while
     # under load (see .osf_info()). Each stage asks for
@@ -423,7 +423,7 @@ osf_info <- function(osf_url, id_col = 1,
         if (budget_left() < 1) { cut <<- TRUE; break }
         res <- osf_get_all_pages(urls[k])
         err <- attr(res, "osf_error")
-        if (isTRUE(err %in% c("request_failed", "refused")) ||
+        if (isTRUE(err %in% c("request_failed", "blocked")) ||
             !is.null(attr(res, "osf_incomplete")) ||
             (identical(err, "forbidden") && is_public && .osf_refusable_url(urls[k])))
           failed_urls <<- c(failed_urls, urls[k])
@@ -804,7 +804,7 @@ osf_type <- function(guid) {
   # prereg_check call such a link private, embargoed or withdrawn (#541)
   err <- attr(info, "osf_error")
   if (!is.null(err))
-    return(if (err %in% c("request_failed", "refused")) "unreachable" else "inaccessible")
+    return(if (err %in% c("request_failed", "blocked")) "unreachable" else "inaccessible")
 
   otype <- info$relationships$referent$links$related$meta$type
 
@@ -832,13 +832,13 @@ osf_type <- function(guid) {
 # a status that is not an error (2xx, or a transient one already retried by
 # req_retry()). Pulled out of osf_get_all_pages() as a pure function so the
 # status -> kind mapping is directly testable without mocking HTTP at all.
-# `refused`: the OSF turned the request away without a reason
-# (.osf_refused()), so nothing is known about the item. A lookup that was
-# refused is not asked again, as a failed one is: the OSF may refuse all for
-# hours. A folder that was refused is asked for once more, after a wait, as
+# `blocked`: the OSF turned the request away without looking at it
+# (.osf_blocked()), so nothing is known about the item. A lookup that was
+# blocked is not asked again, as a failed one is: the OSF may block all for
+# hours. A folder that was blocked is asked for once more, after a wait, as
 # the folders of a public project were before (see osf_info()).
-.osf_status_error <- function(status, refused = FALSE) {
-  if (refused) "refused"
+.osf_status_error <- function(status, blocked = FALSE) {
+  if (blocked) "blocked"
   else if (status %in% c(401, 403)) "forbidden"
   else if (status == 404) "not_found"
   else if (status == 410) "gone"
@@ -846,13 +846,13 @@ osf_type <- function(guid) {
   else NULL
 }
 
-# Whether a refusal (HTTP 401, or 403 with a reason) of this listing url, in a
+# Whether a refusal (HTTP 401 or 403 with a reason) of this listing url, in a
 # project the OSF has shown to be public, is a refusal under load rather than
 # a settled answer (see osf_info()): a component listing (/children/), a
 # node's list of storages (/files/), or an OSF Storage folder. A linked
 # storage such as Google Drive or Dropbox can refuse for good when its link to
 # the account has lapsed, so its folders keep a 403 with a reason as settled.
-# A 403 without a reason is never settled (.osf_refused()).
+# A blocked request is never settled (.osf_blocked()).
 .osf_refusable_url <- function(url) {
   url <- sub("\\?.*$", "", url)
   grepl("/children/?$|/files/?$|/files/osfstorage(/[^/]*)?/?$", url)
@@ -892,9 +892,9 @@ osf_type <- function(guid) {
 #' @returns a table of the returned data. When the request could not be
 #'   completed (e.g. a private, embargoed, withdrawn, or deleted resource, or
 #'   a network failure), this is an empty `list()` with an `osf_error`
-#'   attribute set to `"forbidden"`, `"not_found"`, `"gone"`, `"refused"` (the
-#'   OSF turned the request away without a reason, which it at times does for
-#'   public items too), or `"request_failed"` (a bare `NULL` cannot carry
+#'   attribute set to `"forbidden"`, `"not_found"`, `"gone"`, `"blocked"` (the
+#'   OSF turned the request away without looking at it, which it at times does
+#'   for public items too), or `"request_failed"` (a bare `NULL` cannot carry
 #'   attributes in R, so it would silently discard this) -- callers that only check
 #'   `length(result) == 0` keep working unchanged, and callers that need to
 #'   tell "inaccessible" apart from "genuinely empty" can check
@@ -1102,7 +1102,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     # rather than parsing whatever body the error page happens to carry as if
     # it were real data (which used to silently look identical to "this
     # resource genuinely has no data").
-    err <- .osf_status_error(sc, .osf_refused(resp))
+    err <- .osf_status_error(sc, .osf_blocked(resp))
     if (!is.null(err)) {
       logger("osf_get_all_pages", list(url = url, status = sc))
       if (sc == 429) .key_limit_reached("osf")
@@ -1212,7 +1212,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
   }
   # a request that failed or was turned away says nothing about the link
   # (#541), and is asked again the next time
-  if (isTRUE(err %in% c("request_failed", "refused"))) return(answer("unreachable"))
+  if (isTRUE(err %in% c("request_failed", "blocked"))) return(answer("unreachable"))
   if (!is.null(err)) {
     out <- answer("inaccessible")
   } else {
@@ -1323,7 +1323,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     r <- resps[[i]]
     if (inherits(r, "error")) return(.osf_error_result("request_failed"))
     sc <- httr2::resp_status(r)
-    err <- .osf_status_error(sc, .osf_refused(r))
+    err <- .osf_status_error(sc, .osf_blocked(r))
     if (!is.null(err)) {
       logger("osf_get_all_pages", list(url = urls[i], status = sc))
       if (sc == 429) .key_limit_reached("osf")
@@ -2360,7 +2360,7 @@ osf_file_download <- function(osf_id,
 #' @param page_end the last page of 10 entires to read
 #'
 #' @returns a table of preprint info; no rows, with a warning, when the OSF
-#'   refused the request or it failed
+#'   blocked the request or it failed
 #' @export
 #' @examples
 #' \donttest{

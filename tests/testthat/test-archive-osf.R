@@ -253,7 +253,7 @@ test_that(".osf_status_error classifies OSF's HTTP error statuses", {
   # when tried that way).
   expect_equal(metacheck:::.osf_status_error(403), "forbidden")
   expect_equal(metacheck:::.osf_status_error(401), "forbidden")
-  expect_equal(metacheck:::.osf_status_error(403, refused = TRUE), "refused")
+  expect_equal(metacheck:::.osf_status_error(403, blocked = TRUE), "blocked")
   expect_equal(metacheck:::.osf_status_error(404), "not_found")
   expect_equal(metacheck:::.osf_status_error(410), "gone")
   expect_equal(metacheck:::.osf_status_error(500), "request_failed")
@@ -544,7 +544,7 @@ test_that("osf_info asks again for a folder the OSF refused, and marks the listi
   expect_equal(waits, 0)
 }, "mock")
 
-test_that("osf_info: a folder refused without a reason makes the listing short", {
+test_that("osf_info: a blocked folder makes the listing short", {
   waits <- 0
   local_mocked_bindings(.osf_retry_wait = \() { waits <<- waits + 1; 0 }, .osf_tree = \(...) NULL)
   folder <- "685a46eb8c103f8ab307047f"
@@ -555,14 +555,14 @@ test_that("osf_info: a folder refused without a reason makes the listing short",
   local_mocked_bindings(osf_get_all_pages = \(url, page_end = Inf) {
     if (!grepl(folder, url, fixed = TRUE)) return(real(url, page_end))
     asked <<- asked + 1
-    if (asked <= n_refused) metacheck:::.osf_error_result("refused") else real(url, page_end)
+    if (asked <= n_refused) metacheck:::.osf_error_result("blocked") else real(url, page_end)
   })
-  # refused twice: asked for once more after a wait, then the listing is short
+  # blocked twice: asked for once more after a wait, then the listing is short
   expect_warning(x <- osf_info("j3gcx", recursive = TRUE), "refused part of the listing")
   expect_equal(asked, 2)
   expect_equal(waits, 1)
   expect_true(all(x$listing_short))
-  # refused once: complete
+  # blocked once: complete
   asked <- 0
   n_refused <- 1
   expect_no_warning(x <- osf_info("j3gcx", recursive = TRUE))
@@ -577,7 +577,7 @@ test_that("pages asked for in parallel tell a refusal without a reason from a pr
     json('{"code":"403","message":"Forbidden","RequestId":"x"}'),
     json('{"errors":[{"detail":"You do not have permission to perform this action."}]}')))
   out <- metacheck:::.osf_get_pages_parallel(paste0("https://api.osf.io/v2/nodes/abcde/files/?page=", 2:3))
-  expect_equal(vapply(out, attr, "", "osf_error"), c("refused", "forbidden"))
+  expect_equal(vapply(out, attr, "", "osf_error"), c("blocked", "forbidden"))
 })
 
 test_that("only a refusal of a component, storage list or OSF Storage folder can be one under load (#681)", {
@@ -743,11 +743,11 @@ test_that("osf_info: a private link does not keep the listing of the others out 
   expect_setequal(x$osf_id, both$osf_id)
 }, "mock")
 
-test_that("osf_preprint_list warns when the OSF refused the list", {
+test_that("osf_preprint_list warns when the OSF blocked the list", {
   # an empty table was given without a word
-  local_mocked_bindings(osf_get_all_pages = \(...) metacheck:::.osf_error_result("refused"))
+  local_mocked_bindings(osf_get_all_pages = \(...) metacheck:::.osf_error_result("blocked"))
   expect_warning(pp <- osf_preprint_list("psyarxiv"),
-                 "The preprints could not be listed: the OSF refused the request (HTTP 403); try again later.",
+                 "The preprints could not be listed: the OSF blocked the request (HTTP 403); try again later.",
                  fixed = TRUE)
   expect_equal(nrow(pp), 0)
   local_mocked_bindings(osf_get_all_pages = \(...) metacheck:::.osf_error_result("request_failed"))

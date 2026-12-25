@@ -25,7 +25,7 @@ osf_preprint_list(
 }
 \value{
 a table of preprint info; no rows, with a warning, when the OSF
-refused the request or it failed
+blocked the request or it failed
 }
 \description{
 Get A list of preprints from the OSF
