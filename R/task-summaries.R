@@ -543,7 +543,7 @@
 .task_code_files <- function(full, paths, max_files = 100L, max_size = 2e6, max_bytes = 1e7) {
   paths <- paths[!is.na(paths) & tolower(tools::file_ext(paths)) %in% .task_code_exts]
   paths <- paths[!.is_others_code_path(paths) & !.in_installed_software_folder(paths)]
-  at <- file.path(full, paths)
+  at <- .task_at(full, paths)
   size <- file.size(at)
   keep <- !is.na(size) & size > 0 & size <= max_size
   at <- at[keep][order(size[keep])]

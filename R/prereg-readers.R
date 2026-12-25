@@ -62,8 +62,12 @@
 # wait      seconds between calls of `fetch` (the option metacheck.prereg.wait
 #           overrides it, for tests)
 # cache     store and reuse records between sessions (repo_info cache)
+# snapshot_id  function: the numbers given for one key -> the id as it stands
+#           in the online snapshot, whose files are named by the start of
+#           the id (NA: not looked up there); needed when the key is not the
+#           id (PROSPERO's key is the record number, its id CRD42018088609)
 .prereg_read <- function(id, id_col, registry, name, key, fetch, empty, url,
-                         batch = 1, wait = 0, cache = FALSE) {
+                         batch = 1, wait = 0, cache = FALSE, snapshot_id = NULL) {
   table <- NULL
   if (is.data.frame(id)) {
     table <- id
@@ -86,7 +90,7 @@
   wanted <- unique(keys[!is.na(keys)])
   records <- list()
   failed <- character(0)
-  snapshot <- if (length(wanted)) .prereg_snapshot(registry, key) else NULL
+  snapshot <- if (length(wanted)) .prereg_snapshot(registry, key, wanted) else NULL
   for (k in wanted) {
     rec <- session[[k]]
     if (is.null(rec) && isTRUE(cache)) rec <- .repo_info_cache_get(registry, k)
@@ -99,7 +103,9 @@
   }
   ask <- setdiff(wanted, names(records))
   # the online snapshot of the registry (see .prereg_snapshot_online())
-  online <- if (length(ask)) .prereg_snapshot_online(registry, ask, key, names(empty)) else list()
+  ids <- if (is.null(snapshot_id)) ask else
+    vapply(ask, \(k) snapshot_id(unique(given[keys %in% k])), character(1), USE.NAMES = FALSE)
+  online <- if (length(ask)) .prereg_snapshot_online(registry, ask, key, names(empty), ids = ids) else list()
   for (k in names(online)) {
     records[[k]] <- online[[k]]
     session[[k]] <- online[[k]]
@@ -247,17 +253,56 @@
   doc
 }
 
-# A snapshot of a whole registry, made by data-raw/<registry>_snapshot.R:
-# the table <dir>/<registry>/<registry>.rds, where <dir> is
-# getOption("metacheck.snapshot.dir"). Records found in it are not asked
-# for; it is read once per session, with the key of each record. NULL when
-# there is none.
-.prereg_snapshot <- function(registry, key) {
+# The rows of `ids` in a Parquet file (the column `column` holds them). The
+# range lets arrow skip the row groups that hold none of them, in a file
+# sorted by that column; arrow compares text by its bytes, hence the sort by
+# bytes (radix)
+.prereg_parquet_rows <- function(path, ids, column = "id") {
+  ids <- sort(unique(ids), method = "radix")
+  lo <- ids[1]
+  hi <- ids[length(ids)]
+  ds <- arrow::open_dataset(path, format = "parquet")
+  col <- as.name(column)
+  # !!: the values themselves, since a file may have a column of the same
+  # name (ICTRP's table has a column ids)
+  as.data.frame(dplyr::collect(dplyr::filter(ds, !!col >= !!lo, !!col <= !!hi, !!col %in% !!ids)))
+}
+
+# A snapshot of a whole registry, made by data-raw/<registry>_snapshot.R, in
+# <dir>/<registry>/, where <dir> is getOption("metacheck.snapshot.dir").
+# Records found in it are not asked for. With <registry>.parquet (and arrow
+# installed) only the ids are read, once per session, and then the rows of
+# `keys` (all rows when NULL): a whole registry takes gigabytes of memory
+# (PROSPERO 3.5 GB in December 2026). Else <registry>.rds is read whole, once
+# per session. Gives the rows with the key of each record; NULL when there is
+# no snapshot.
+.prereg_snapshot <- function(registry, key, keys = NULL) {
   dir <- getOption("metacheck.snapshot.dir")
   if (is.null(dir)) return(NULL)
+  env <- .prereg_session_env("snapshots")
+  path <- file.path(path.expand(dir), registry, paste0(registry, ".parquet"))
+  if (file.exists(path) && requireNamespace("arrow", quietly = TRUE)) {
+    if (!identical(env[[paste0(registry, "_path")]], path)) {
+      ids <- tryCatch(as.data.frame(arrow::read_parquet(path, col_select = dplyr::any_of("id"))), error = \(e) NULL)
+      if ("id" %in% names(ids)) {
+        ids$key <- key(ids$id)
+        env[[registry]] <- ids[!is.na(ids$key) & !duplicated(ids$key), , drop = FALSE]
+        env[[paste0(registry, "_path")]] <- path
+      }
+    }
+    if (identical(env[[paste0(registry, "_path")]], path)) {
+      index <- env[[registry]]
+      if (!is.null(keys)) index <- index[index$key %in% keys, , drop = FALSE]
+      if (!nrow(index)) return(index)
+      snap <- tryCatch(.prereg_parquet_rows(path, index$id), error = \(e) NULL)
+      if (!is.null(snap)) {
+        snap$key <- index$key[match(snap$id, index$id)]
+        return(snap[!duplicated(snap$key), , drop = FALSE])
+      }
+    }
+  }
   path <- file.path(path.expand(dir), registry, paste0(registry, ".rds"))
   if (!file.exists(path)) return(NULL)
-  env <- .prereg_session_env("snapshots")
   if (!identical(env[[paste0(registry, "_path")]], path)) {
     snap <- tryCatch(readRDS(path), error = \(e) NULL)
     if (is.null(snap) || !"id" %in% names(snap)) return(NULL)
@@ -292,13 +337,16 @@
 # each question of each template).
 .prereg_snapshot_url <- "https://raw.githubusercontent.com/scienceverse/snapshots/data"
 
-.prereg_snapshot_online <- function(registry, keys, key, columns, file_columns = NULL) {
+.prereg_snapshot_online <- function(registry, keys, key, columns, file_columns = NULL, ids = keys) {
   manifest <- .prereg_snapshot_manifest()
   entry <- manifest$registries[[registry]]
   if (is.null(entry$prefix_length) || !length(entry$files)) return(list())
   have <- vapply(entry$files, \(f) f$path %||% NA_character_, character(1))
+  # a file is named by the start of the ids it holds (`ids`: the id of each
+  # key, when the key is not the id itself)
   rel <- sprintf("registries/%s/%s.parquet", registry,
-                 gsub("[^A-Za-z0-9-]", "_", substr(keys, 1, entry$prefix_length)))
+                 gsub("[^A-Za-z0-9-]", "_", substr(ids, 1, entry$prefix_length)))
+  rel[is.na(ids)] <- NA_character_
   # a record that changed after the registry's files were written is in a
   # file of changes (see .prereg_snapshot_changes()); when that file cannot
   # be read, the record in the registry's file is used
@@ -318,7 +366,7 @@
   }
   for (r in unique(now[!is.na(now)])) take(r, keys[now %in% r])
   for (r in unique(rel[rel %in% have])) {
-    ks <- setdiff(keys[rel == r], names(out))
+    ks <- setdiff(keys[rel %in% r], names(out))
     if (length(ks)) take(r, ks)
   }
   out

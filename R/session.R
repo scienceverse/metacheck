@@ -99,6 +99,21 @@
   val
 }
 
+# What .session_file_memo() holds for a file under `tag` and `extra`, or NULL:
+# for a reader that uses a table read earlier in the session when there is
+# one, without keeping its own tables (the task search reads every trial
+# file of a repository, see .task_read_table()).
+.session_file_cached <- function(tag, path, extra) {
+  sess <- .mc_session_env$current
+  if (is.null(sess) || length(path) != 1L || is.na(path) || !nzchar(path)) return(NULL)
+  fi <- file.info(path)
+  if (is.na(fi$mtime) || isTRUE(fi$isdir)) return(NULL)
+  norm <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  key <- paste(tag, norm, format(as.numeric(fi$mtime), digits = 17), fi$size, sep = "|")
+  for (entry in sess$files[[key]]) if (identical(entry$extra, extra)) return(entry$value)
+  NULL
+}
+
 # Built-in modules whose raw results can be safely memoized across nested
 # calls within one run session (when their upstream prev_outputs were not
 # manually overridden by a caller).

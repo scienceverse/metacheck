@@ -58,6 +58,57 @@
   xml2::xml_set_name(tgroup, "table")
 }
 
+#' Put Elsevier's boxes in the text, in the form of a JATS box
+#'
+#' A box stands among the floats, and `<float-anchor>` marks its place in the
+#' text; only figures and tables were read from there. The box goes after the
+#' paragraph with its first anchor, or at the end of the text when it has none.
+#' A figure or table inside a box joins the other floats.
+#'
+#' @param art the Elsevier article element (prefixes removed), changed in place
+#' @param body,floats its body and floats elements
+#' @noRd
+.els_boxes <- function(art, body, floats) {
+  if (inherits(body, "xml_missing")) return(invisible(art))
+  if (!inherits(floats, "xml_missing")) {
+    for (box in .xml_all(floats, "./textbox")) {
+      anchors <- .xml_all(body, ".//float-anchor")
+      at <- anchors[xml2::xml_attr(anchors, "refid") %in% xml2::xml_attr(box, "id")]
+      if (length(at)) {
+        para <- .xml_first(at[[1]], "ancestor::*[self::para or self::display][last()]")
+        xml2::xml_add_sibling(if (inherits(para, "xml_missing")) at[[1]] else para, box)
+      } else {
+        end <- .xml_first(body, "./sections")
+        if (inherits(end, "xml_missing")) next
+        xml2::xml_add_child(end, box)
+      }
+      xml2::xml_remove(box)
+    }
+    for (f in .xml_all(art, ".//textbox//figure | .//textbox//table[caption or label]")) {
+      xml2::xml_add_child(floats, f)
+      xml2::xml_remove(f)
+    }
+  }
+  for (box in .xml_all(art, ".//textbox")) {
+    # the caption is the box's title
+    cap <- .xml_first(box, "./caption")
+    if (!inherits(cap, "xml_missing")) {
+      title <- .tei_squish(xml2::xml_text(cap))
+      for (k in xml2::xml_children(cap)) xml2::xml_remove(k)
+      t <- xml2::xml_add_child(cap, "title")
+      xml2::xml_text(t) <- title
+    }
+    # its paragraphs and sections stand in it directly
+    repeat {
+      wrap <- .xml_first(box, "./textbox-body | ./sections")
+      if (inherits(wrap, "xml_missing")) break
+      for (k in xml2::xml_children(wrap)) xml2::xml_add_sibling(wrap, k, .where = "before")
+      xml2::xml_remove(wrap)
+    }
+  }
+  invisible(art)
+}
+
 #' Rename Elsevier's body elements to their JATS names, in place
 #'
 #' @param art the Elsevier article element (prefixes removed)
@@ -293,6 +344,7 @@
   }, character(1))
 
   # the article's own elements, renamed to JATS ----
+  .els_boxes(art, body, floats)
   .els_rename(art, kind)
   for (a in main) {
     xml2::xml_remove(.xml_all(a, "./title")) # "Abstract"

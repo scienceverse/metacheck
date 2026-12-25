@@ -106,6 +106,7 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
     # without a url were left out, and without a url column this stopped (U118)
     cols <- c("text", "total_comments", "users", "url")
     report_table <- table[, cols]
+    report_table$text <- .ref_shown(table$text, table, paper)
     report_table$url <- ifelse(is.na(report_table$url), "",
                                link(report_table$url, "link"))
     # who commented, so a reader can tell a discussion from a single remark (#695)

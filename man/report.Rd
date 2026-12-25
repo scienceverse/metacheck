@@ -12,7 +12,7 @@ report(
     "ref_retraction", "ref_pubpeer", "ref_summary", "peer_review"),
   output_file = file.path(tempdir(), paste0(paper$paper_id, "_report.", output_format)),
   output_format = c("html", "qmd"),
-  report_type = c("full", "brief", "simple", "simple_brief", "checklist"),
+  report_type = c("checklist", "full", "brief", "simple", "simple_brief"),
   args = list()
 )
 }
@@ -28,17 +28,18 @@ writing elsewhere unless you ask for it); a message says where.}
 
 \item{output_format}{the format to create the report in}
 
-\item{report_type}{\code{"full"} (the default) for the normal interactive
-report (theme toggle, sortable/paginated JavaScript tables, tabbed
-sections), or \code{"simple"} for a static report with none of that -- plain
-tables, stacked headings instead of tabs, a single theme, no embedded
-JavaScript at all. Use \code{"simple"} for a report you plan to email: mail
-clients and scanners routinely flag the JavaScript a full report embeds
-(even though it is inert without a browser). \code{"brief"} and
-\code{"simple_brief"} show only the modules that need attention (red, yellow
-or failed), in the full and the simple layout. \code{"checklist"} sorts every
-check by its result (to fix, to check, ...), with what was found and
-what to do on separate lines; it is static too. See \code{\link[=report_type]{report_type()}}.}
+\item{report_type}{\code{"checklist"} (the default) sorts every check by its
+result (to fix, to check, ...), with what was found and what to do on
+separate lines, as the reports on metacheck's website do. It is static:
+it has no embedded JavaScript, so it can be emailed. \code{"full"} gives an
+interactive report with a section for every module (theme toggle,
+sortable/paginated JavaScript tables, tabbed sections), and \code{"simple"}
+the same sections in a static report -- plain tables, stacked headings
+instead of tabs, a single theme. Mail clients and scanners routinely
+flag the JavaScript a full report embeds (even though it is inert
+without a browser). \code{"brief"} and \code{"simple_brief"} show only the modules
+that need attention (red, yellow or failed), in the full and the simple
+layout. See \code{\link[=report_type]{report_type()}}.}
 
 \item{args}{a list of arguments to pass to modules (see Details)}
 }
@@ -74,6 +75,6 @@ attr(res, "save_path")
 \dontrun{
 # the default modules use the internet, and HTML needs Quarto
 report(paper, output_file = "my_report.html")
-report(paper, report_type = "simple") # email-safe, no embedded JS
+report(paper, report_type = "full") # interactive, a section per module
 }
 }

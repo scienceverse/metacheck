@@ -70,7 +70,7 @@ prospero	PROSPERO record (2025-)	TemplateFunding	Funding source	funding	characte
 prospero	PROSPERO record (2025-)	TemplateConflict	Review conflict of interest	conflicts_of_interest	character	
 prospero	PROSPERO record (2025-)	TemplateCountry	Country	country	character	
 prospero	PROSPERO record (2025-)	TemplateReviewTimeline	Review timeline	review_timeline	character	"Start date: 02 May 2016. End date: 31 August 2018"; read into date_start and date_end
-prospero	PROSPERO record (2025-)	TemplateFirstSubmitted	Date of first submission to PROSPERO	date_registered	character	read as a date (2018-02-12); in some older records it is later than the date of registration, which is then taken
+prospero	PROSPERO record (2025-)	TemplateFirstSubmitted	Date of first submission to PROSPERO	date_registered	character	read as a date (2018-02-12); in some older records it is later than the date of registration, or not shown ("The record has not been submitted"), or before PROSPERO opened (01 January 1900); the date of registration is then taken
 prospero	PROSPERO record (2025-)	TemplateFirstPublished	Date of registration in PROSPERO	date_first_posted	character	read as a date (2018-02-14)
 prospero	PROSPERO record (2025-)	TemplateReviewStage	Stage of the review at this submission	review_stage	character	which stages had started or were completed when the version was submitted
 prospero	PROSPERO record (2025-)	TemplateReviewPublication	Publication of review results	review_publication	character	

@@ -3915,6 +3915,33 @@ test_that(".repro_named_files finds the files the code names, by name or extensi
   expect_equal(.repro_named_files(s, 're.search(r"\\.wav$", f)'), c(FALSE, TRUE, TRUE, FALSE, FALSE))
 })
 
+test_that(".repro_named_files does not fetch a file the code only saves", {
+  s <- data.frame(file_name = c("Figure6.png", "photo_01.png", "MhN.mp3", "x.svg", "fig_a.png"),
+                  file_url = paste0("u", 1:5), file_location = NA_character_)
+  # a figure the code makes
+  expect_equal(.repro_named_files(s, 'ggsave("Figures/Figure6.png", fig6, width = 5)'), rep(FALSE, 5))
+  expect_equal(.repro_named_files(s, 'plt.savefig(FIG + "Figure6.png", dpi=300)'), rep(FALSE, 5))
+  expect_equal(.repro_named_files(s, c('ggsave(', '  filename = file.path("plots", "x.svg"),', '  p)')),
+               rep(FALSE, 5))
+  # the path kept in a variable that only a save uses
+  expect_equal(.repro_named_files(s, c('fig_path <- paste0("Figure_", nm, ".png")', 'ggsave(fig_path, p)')),
+               rep(FALSE, 5))
+  expect_equal(.repro_named_files(s, c("f = strcat(outdir, base, num2str(i), '.wav');", "audiowrite(f, y, fs)")),
+               rep(FALSE, 5))
+  # files the code reads, also when it saves others (psyarxiv eafsm_v2, 5v7y3)
+  expect_equal(.repro_named_files(s, "files = dir([image_location '*.png']);"),
+               c(TRUE, TRUE, FALSE, FALSE, TRUE))
+  expect_equal(.repro_named_files(s, "audioFiles = dir(fullfile(audioFolderPath, '*.mp3'));"),
+               c(FALSE, FALSE, TRUE, FALSE, FALSE))
+  expect_equal(.repro_named_files(s, c('fig_path <- paste0("Figure_", nm, ".png")', 'ggsave(fig_path, p)',
+                                       'knitr::include_graphics(fig_path)')),
+               c(TRUE, TRUE, FALSE, FALSE, TRUE))
+  expect_equal(.repro_named_files(s, c('ggsave("Figure6.png")', 'knitr::include_graphics("Figure6.png")')),
+               c(TRUE, FALSE, FALSE, FALSE, FALSE))
+  # a name in a comment still counts
+  expect_equal(.repro_named_files(s, "# the photos: photo_01.png"), c(FALSE, TRUE, FALSE, FALSE, FALSE))
+})
+
 test_that("code and messages with bytes that are not UTF-8 do not stop the module (#568)", {
   # 10_1111_2041_210x_13721 stopped with "invalid multibyte string 1": a script
   # in Latin-1, as many written on Windows are

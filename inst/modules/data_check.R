@@ -122,7 +122,11 @@
 #'   folder (one per participant, say), only 3 are downloaded and read first;
 #'   when these have the same columns, the others are taken to have the same
 #'   and are neither downloaded nor read (`similar_to` in `structure` names
-#'   the first file read). Likewise, of 10 or more such zips that repo_check
+#'   the first file read). Of the data files that are on disk (a local
+#'   folder, or the files unpacked from a downloaded zip) the first rows of
+#'   each are read, and of 10 or more with the same columns, sheets and a
+#'   similar size, wherever they lie, only 3 are read in full and
+#'   described. Likewise, of 10 or more such zips that repo_check
 #'   did not open, and of 10 or more such single compressed files (.gz, .bz2,
 #'   .xz), 3 are downloaded and unpacked first, and when these hold the same
 #'   (tables with the same columns, other files of the same kind) the others
@@ -440,6 +444,16 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     keep_rc <- sim_zip & !is.na(rc_type)
     all_files$data_type[keep_rc] <- rc_type[keep_rc]
   }
+  # A file in a folder of installed software (node_modules, site-packages,
+  # renv/library; .in_installed_software_folder()) is the software's own,
+  # never the authors' data or documentation, also when it reads as such (a
+  # package's package.json, README or test .csv): materials, which are not
+  # downloaded. One repository with a committed node_modules folder (19,426
+  # of its 24,021 files) spent data_check's 15 minutes of downloading on it
+  # (#920). A local folder and an unpacked archive leave such folders out
+  # already (archive-local.R, .archive_keep()).
+  installed_sw <- .in_installed_software_rows(all_files)
+  all_files$data_type[installed_sw] <- "materials"
   # Fine-grained documentation role (readme / codebook / supplemental), NA for
   # non-documentation rows. Drives root-vs-per-study placement (readme is
   # collection-level) and which files codebook_check parses.
@@ -633,6 +647,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     keep_archive <- .is_readable_archive(all_files$file_name) & !.in_renv_folder(all_files)
     want <- (want & !(all_files$data_type %in% never_fetch)) | keep_archive
   }
+  # not the files of installed software, also with download = "all" or
+  # skip_types = character(0) (see installed_sw above, #920)
+  want[installed_sw] <- FALSE
   # A zip repo_check did not open because a sample of its group was
   # (`similar_to`, #864) is downloaded only when that sample holds a file the
   # checks read. Without sampling, repo_check opens every zip and each of its
@@ -659,9 +676,10 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # sample of each group is downloaded and read first, and when the sampled
   # files have the same columns the others are taken to be the same and are
   # neither downloaded nor read (#864, .data_sample_similar(),
-  # R/similar-files.R). Only files from a repository: a folder of the user's
-  # own (`local_path`) costs no download and is read whole. A zip repo_check
-  # did not open (`similar_to` already set) is decided further below.
+  # R/similar-files.R). Only files from a repository: the files on disk are
+  # sampled by their own columns in section 3 (.data_similar_on_disk()). A
+  # zip repo_check did not open (`similar_to` already set) is decided further
+  # below.
   # (options(metacheck.sample_similar = FALSE) reads every file)
   similar_to <- all_files$similar_to %||% rep(NA_character_, nrow(all_files))
   # downloads the rows idx of all_files for a sample (a file already on disk
@@ -1107,6 +1125,23 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # "trial_level" is kept only for a file that is not read as a table (an
   # .iqdat): the manifest then says what it is, where it said "raw".
   all_files$data_format[is_trial_level & !is_tabular_data] <- "trial_level"
+
+  # Many data files with the same columns that are on disk already (a folder
+  # of the user's own, the files unpacked from a downloaded zip) are not all
+  # read in full and described: reading and describing each of the 996
+  # tables of ResearchBox 7299, some per participant and session, took 4
+  # minutes. The first rows of each are read, and of 10 or more with the
+  # same columns 3 are read in full (.data_similar_on_disk(),
+  # R/similar-files.R).
+  if (.sample_similar_on() && nrow(all_files)) {
+    similar_to <- all_files$similar_to %||% rep(NA_character_, nrow(all_files))
+    cand <- which(is_tabular_data & has_local & !is_json_text & is.na(similar_to))
+    like <- .data_similar_on_disk(all_files, cand)
+    if (any(!is.na(like))) {
+      similar_to[!is.na(like)] <- like[!is.na(like)]
+      all_files$similar_to <- similar_to
+    }
+  }
 
   # A file taken to be like a sampled one (`similar_to`, #864, see 2c) is not
   # read, also when it is on disk (fetched for running the code), and is not

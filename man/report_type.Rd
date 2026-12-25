@@ -33,13 +33,13 @@ improve" as fast as possible.
 }
 }
 \details{
-These two axes combine into four values: \code{"full"} (default), \code{"brief"},
+These two axes combine into four values: \code{"full"}, \code{"brief"},
 \code{"simple"}, and \code{"simple_brief"}. \code{\link[=report_table]{report_table()}} and any module building
 tabbed output (e.g. \code{data_check}'s per-file table tabset) check this
 setting themselves, since they build their markdown/HTML while a module
 runs -- before \code{\link[=report]{report()}} ever selects a template.
 
-A fifth value, \code{"checklist"}, lays the report out by check instead of by
+The default, \code{"checklist"}, lays the report out by check instead of by
 module: every check of every module is sorted into to fix, to check,
 decide by hand, for information, fine and not applicable, and each check
 that needs work says what was found and what to do on separate lines. It is
@@ -72,9 +72,9 @@ report then leaves the tree out.
 }
 \examples{
 report_type()
+report_type("full")
 report_type("simple")
 report_type("brief")
 report_type("simple_brief")
 report_type("checklist")
-report_type("full")
 }

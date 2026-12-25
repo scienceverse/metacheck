@@ -12,6 +12,11 @@
 # medium or low confidence, or after what it measures and not after an
 # instrument (#850), a score without its items, or a file with rating
 # columns in no scale); green otherwise.
+# The experimental tasks that codebook_check found in the trial-level files
+# (its `tasks`, `task_report`, `task_feedback` and `task_problems_n`, with
+# extract_tasks) are reported under the scales. Tasks whose files do not
+# name them, or that the names of their files keep apart, make the result
+# yellow; tasks without such findings make a result without scales green.
 .scale_check_result <- function(paper, found) {
   groups <- found$scale_groups
   unassigned <- found$scale_unassigned
@@ -22,6 +27,10 @@
   if (length(note)) lines <- lines[-c(note, (note - 1)[lines[note - 1] %in% "#### Scales"])]
   n_groups <- NROW(groups)
   n_left <- NROW(unassigned)
+  # the tasks in the trial-level files, and the findings on their file names
+  task_lines <- as.character(found$task_report %||% character(0))
+  n_tasks <- NROW(found$tasks)
+  n_task_problems <- sum(found$task_problems_n, na.rm = TRUE)
   # columns in the data files, and files with the columns of a task
   n_columns <- NROW(found$table)
   n_task_files <- sum(found$task_files_n, na.rm = TRUE)
@@ -63,7 +72,7 @@
   if (n_groups == 0 && n_left == 0) {
     # the paper may still describe instruments whose items are not in the data
     # data without a scale or a task that was recognised: how to make them findable
-    advise <- n_columns > 0 && n_task_files == 0
+    advise <- n_columns > 0 && n_task_files == 0 && n_tasks == 0
     if (advise) lines <- c(lines, .scale_task_advice())
     tl <- if (length(lines)) "info" else "na"
     summary_text <- if (advise) {
@@ -89,6 +98,16 @@
                             n_groups - n_unnamed, s(n_groups - n_unnamed), paste(what, collapse = ", "))
   }
 
+  # the tasks, under the scales
+  lines <- c(lines, task_lines)
+  if (n_tasks > 0) {
+    summary_text <- paste(
+      if (n_groups == 0 && n_left == 0) "We found no columns in the shared data that could be the items of a scale." else summary_text,
+      sprintf("We found %d experimental task%s in the trial-level data files%s.", n_tasks, s(n_tasks),
+              if (n_task_problems > 0) ", and the names of some of their files do not say which task they hold or keep the files of one task apart" else ""))
+    if (n_task_problems > 0) tl <- "yellow" else if (tl %in% c("na", "info")) tl <- "green"
+  } else if (length(task_lines) && tl == "na") tl <- "info"
+
   ids <- unique(table$paper_id)
   if (!length(ids)) ids <- .first_paper_id(paper, groups)
   per <- function(x) vapply(ids, function(i) sum(x[table$paper_id %in% i]), numeric(1), USE.NAMES = FALSE)
@@ -98,15 +117,19 @@
   summary_table$scales_not_recognised_n <- summary_table$scales_n - summary_table$scales_recognised_n
   # (codebook_check gives these per run, not per paper)
   summary_table$rating_files_no_scale_n <- n_left
+  summary_table$tasks_n <- n_tasks
+  summary_table$task_naming_findings_n <- n_task_problems
 
   list(
     table = table,
     scales_osd = found$scales_osd,
     scale_unassigned = unassigned,
     scale_groups_dropped = found$scale_groups_dropped,
+    tasks = found$tasks,
+    task_feedback = found$task_feedback,
     summary_table = summary_table,
     na_replace = c(scales_n = 0, scales_recognised_n = 0, scales_not_recognised_n = 0,
-                   rating_files_no_scale_n = 0),
+                   rating_files_no_scale_n = 0, tasks_n = 0, task_naming_findings_n = 0),
     traffic_light = tl,
     report = lines,
     summary_text = summary_text

@@ -89,12 +89,13 @@
   # a confidence interval. Typed on the LAST segment only (the specific
   # column name closest to the data, e.g. "β11 (SE)"), which is what a
   # single-row header would have been in the first place; earlier segments
-  # (super-header context) are kept in `header` for display/caption purposes
-  # only, never handed to the family classifier.
+  # (super-header context) are kept in `header` for display/caption purposes.
+  # Only a title that is nothing but the name of a p-value also gives a type
+  # (.table_header_family()).
   hdr_last <- vapply(strsplit(header, " / ", fixed = TRUE),
                      function(p) if (length(p)) p[[length(p)]] else "",
                      character(1))
-  hdr_fam <- vapply(hdr_last, .stat_family, character(1), USE.NAMES = FALSE)
+  hdr_fam <- .table_header_family(header)
   ambiguous <- vapply(hdr_last, .table_header_ambiguous, logical(1), USE.NAMES = FALSE)
   cap_fam <- .table_caption_family(caption)
 
@@ -269,6 +270,7 @@
   if (is.null(paper$table) || nrow(paper$table) == 0 ||
       !"contents" %in% names(paper$table)) return(list())
 
+  depths <- .table_contents_depths(paper)
   out <- lapply(seq_len(nrow(paper$table)), function(i) {
     content <- paper$table$contents[[i]]
     if (is.null(content)) return(list())
@@ -281,8 +283,7 @@
     } else {
       .table_caption(paper, paper$table$section_id[[i]])
     }
-    hr <- if ("header_rows" %in% names(paper$table)) paper$table$header_rows[[i]] else NA_integer_
-    .table_tests_one(paper$table$table_id[[i]], content, caption, header_rows = hr)
+    .table_tests_one(paper$table$table_id[[i]], content, caption, header_rows = depths[[i]])
   })
   unlist(out, recursive = FALSE)
 }

@@ -1076,7 +1076,9 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     # rather than parsing whatever body the error page happens to carry as if
     # it were real data (which used to silently look identical to "this
     # resource genuinely has no data").
-    err <- .osf_status_error(sc)
+    # a request the OSF blocked (.osf_blocked()) failed; it is not an answer
+    # that the folder is private
+    err <- if (.osf_blocked(resp)) "request_failed" else .osf_status_error(sc)
     if (!is.null(err)) {
       logger("osf_get_all_pages", list(url = url, status = sc))
       if (sc == 429) .key_limit_reached("osf")
@@ -1297,7 +1299,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     r <- resps[[i]]
     if (inherits(r, "error")) return(.osf_error_result("request_failed"))
     sc <- httr2::resp_status(r)
-    err <- .osf_status_error(sc)
+    err <- if (.osf_blocked(r)) "request_failed" else .osf_status_error(sc)
     if (!is.null(err)) {
       logger("osf_get_all_pages", list(url = urls[i], status = sc))
       if (sc == 429) .key_limit_reached("osf")

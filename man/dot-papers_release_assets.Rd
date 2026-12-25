@@ -16,7 +16,8 @@ Queries all releases (not just the latest) so corpora can be spread across
 multiple releases. Release tags follow a \code{{corpus}-{date}} convention
 (e.g. \code{collabra-2026-06-18}); if a corpus has been re-released under a new
 tag (e.g. to fix a mistake in an older, now-immutable release), only the
-most recently published release for that corpus family is kept. Returns
-one row per .rds asset.
+most recently published release for that corpus family is kept. Drafts,
+which GitHub shows to people who can change the repository, are left out.
+Returns one row per .rds asset.
 }
 \keyword{internal}

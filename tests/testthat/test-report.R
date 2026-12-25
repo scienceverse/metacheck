@@ -52,13 +52,25 @@ test_that("rendering error", {
   local_mocked_bindings(quarto_render = function(...) stop("rendering failed"),
                         .package = "quarto")
   output_file <- withr::local_tempfile(fileext = paste0(".", output_format))
-  expect_warning(rep <- report(paper, modules, output_file, output_format),
+  expect_warning(rep <- report(paper, modules, output_file, output_format,
+                               report_type = "full"),
                  "There was an error rendering your report")
 
   exp <- sub("html$", "qmd", output_file)
   save_path <- attr(rep, "save_path")
   expect_equal(save_path, exp)
   # no file is left at the place of the report that was not made (R-2)
+  expect_false(file.exists(output_file))
+
+  # the default layout is rendered by rmarkdown
+  local_mocked_bindings(render = function(...) stop("rendering failed"),
+                        .package = "rmarkdown")
+  expect_warning(rep <- report(paper, modules, output_file, output_format),
+                 "There was an error rendering your report")
+  exp <- sub("html$", "Rmd", output_file)
+  withr::defer(unlink(exp))
+  expect_equal(attr(rep, "save_path"), exp)
+  expect_true(file.exists(exp))
   expect_false(file.exists(output_file))
   # browseURL(report_file)
 })
@@ -89,6 +101,18 @@ test_that(".report_move", {
   # nothing rendered: an error, not the placeholder
   expect_error(.report_move(from, to, rename = function(from, to) FALSE),
                "rendered report was not found")
+})
+
+test_that("the checklist report is the default", {
+  expect_equal(eval(formals(report)$report_type)[[1]], "checklist")
+  expect_equal(eval(formals(report_repository)$report_type)[[1]], "checklist")
+  withr::with_options(list(metacheck.report_type = NULL), {
+    expect_equal(report_type(), "checklist")
+  })
+
+  output_file <- withr::local_tempfile(fileext = ".qmd")
+  report(demopaper(), "stat_p_exact", output_file, "qmd")
+  expect_match(paste(readLines(output_file), collapse = "\n"), "## To fix", fixed = TRUE)
 })
 
 test_that("report return list", {
@@ -363,7 +387,8 @@ test_that("report pass args", {
     "modules/no_error.R" = list(demo_arg = "Look for me in the text!",
                                 irrelevant_arg = 1:10)
   )
-  r <- report(paper, modules, output_file, output_format, args = args)
+  r <- report(paper, modules, output_file, output_format,
+              report_type = "full", args = args)
   save_path <- attr(r, "save_path")
   # browseURL(r)
 
@@ -532,6 +557,7 @@ test_that("report_module_run", {
 })
 
 test_that("report_qmd", {
+  withr::local_options(metacheck.report_type = "full")
   expect_true(is.function(metacheck::report_qmd))
   expect_no_error(helplist <- help(report_qmd, metacheck))
 
@@ -551,6 +577,8 @@ test_that("report_qmd copes with a split summary, no paper and an unknown light 
     module = "demo_mod", title = "Demo Module", traffic_light = tl,
     summary_text = summary, report = "Details here.", table = NULL),
     class = "metacheck_module_output")
+
+  withr::local_options(metacheck.report_type = "full")
 
   # a summary of several parts stopped the whole report (R >= 4.3)
   txt <- report_qmd(list(demo_mod = mo(c("Part one.", "Part two."))), demopaper())

@@ -100,6 +100,11 @@ code_read <- function(file_path) {
   text <- to_utf8(enc)
   if (is.na(text)) text <- to_utf8("latin1")   # an encoding name iconv() does not know
   text <- sub("^\uFEFF", "", text)             # a byte order mark
+  # U+FFFE and U+FFFF are no characters, and tolower() and toupper() stop on
+  # them ("invalid input in 'utf8towcs'"): in a string of the spaCy sources of
+  # a Zenodo record, one stopped the whole reproducibility check (EdArXiv
+  # dbm8w_v1). They become U+FFFD, the replacement character.
+  text <- gsub("[\uFFFE\uFFFF]", "\uFFFD", text)
   file_lines <- strsplit(text, "\r\n|\r|\n")[[1]]
   # Remove any NA entries resulting from failed conversions
   file_lines <- file_lines[!is.na(file_lines)]
@@ -473,6 +478,18 @@ code_lang <- function(file_name) {
                        group = files$repo_url %||% files$paper_id)
 }
 
+# Whether each file (a row of a code_check/repo_check table) is in a folder
+# that a package manager fills (.in_installed_software_folder()): its README,
+# .html help or coverage pages and code are the installed software's, never
+# the authors'. code_check does not download them one by one: one deposit
+# had 380 READMEs and 16 .html pages in node_modules, each fetched to look for
+# a sessionInfo() or an analysis report, at one file a second (#920).
+.in_installed_software_rows <- function(files) {
+  if (!nrow(files)) return(logical(0))
+  p <- files$file_path %||% rep(NA_character_, nrow(files))
+  .in_installed_software_folder(ifelse(is.na(p) | !nzchar(p), files$file_name %||% NA_character_, p))
+}
+
 # Whether each file is in a folder of this name, at any depth.
 .in_folder <- function(files, folder) {
   if (!nrow(files)) return(logical(0))
@@ -532,8 +549,10 @@ code_lang <- function(file_name) {
        !is.na(all_files$archive_member %||% NA_character_))
   # renv's own files are left out of code_check, so they are not downloaded
   # either: a shared renv/library/ would otherwise spend the repository's
-  # download budget before the paper's own code
+  # download budget before the paper's own code. Nor the files of a folder of
+  # installed software such as node_modules (#920)
   need_dl <- is_candidate & !.in_renv_folder(all_files) &
+    !.in_installed_software_rows(all_files) &
     (is.na(all_files$file_location) | !nzchar(all_files$file_location %||% "")) &
     has_target
   if (!any(need_dl)) return(all_files)
@@ -663,8 +682,9 @@ code_lang <- function(file_name) {
                               max_files_per_repo = Inf) {
   # not the help pages and vignettes of the packages in a shared renv/library/:
   # renv's own files are left out of code_check (see .in_renv_folder())
+  # nor those of a folder of installed software such as node_modules (#920)
   is_html <- grepl("\\.html?$", all_files$file_name, ignore.case = TRUE) &
-    !.in_renv_folder(all_files)
+    !.in_renv_folder(all_files) & !.in_installed_software_rows(all_files)
   if (!any(is_html)) return(all_files)
 
   html_files <- all_files[is_html, , drop = FALSE]
@@ -2553,8 +2573,12 @@ code_packages <- function(packages) {
   # every name .is_readme_name() accepts: each candidate may be downloaded.
   is_readme  <- grepl("^read[ _.-]?me", base_nm, ignore.case = TRUE)
   # revdep/ holds a package's tests of other packages; its README names the R
-  # version of those tests, not of the analysis (found in real repositories)
-  si_candidates <- (is_si_name | is_readme) & !.in_folder(all_files, "revdep")
+  # version of those tests, not of the analysis (found in real repositories).
+  # A README in a folder of installed software (node_modules) is a package's
+  # own, never the authors' sessionInfo() (#920: 380 of 381 READMEs in one
+  # deposit, downloaded one by one)
+  si_candidates <- (is_si_name | is_readme) & !.in_folder(all_files, "revdep") &
+    !.in_installed_software_rows(all_files)
   if (any(si_candidates)) {
     si_rows <- all_files[si_candidates, , drop = FALSE]
     need_dl <- (is.na(si_rows$file_location) | !nzchar(si_rows$file_location %||% "")) &

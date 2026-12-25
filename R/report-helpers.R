@@ -15,13 +15,13 @@
 #'   validation note. This is the "brief" setting, for getting to "what to
 #'   improve" as fast as possible.
 #'
-#' These two axes combine into four values: `"full"` (default), `"brief"`,
+#' These two axes combine into four values: `"full"`, `"brief"`,
 #' `"simple"`, and `"simple_brief"`. [report_table()] and any module building
 #' tabbed output (e.g. `data_check`'s per-file table tabset) check this
 #' setting themselves, since they build their markdown/HTML while a module
 #' runs -- before [report()] ever selects a template.
 #'
-#' A fifth value, `"checklist"`, lays the report out by check instead of by
+#' The default, `"checklist"`, lays the report out by check instead of by
 #' module: every check of every module is sorted into to fix, to check,
 #' decide by hand, for information, fine and not applicable, and each check
 #' that needs work says what was found and what to do on separate lines. It is
@@ -59,14 +59,14 @@
 #'
 #' @examples
 #' report_type()
+#' report_type("full")
 #' report_type("simple")
 #' report_type("brief")
 #' report_type("simple_brief")
 #' report_type("checklist")
-#' report_type("full")
 report_type <- function(report_type = NULL) {
   if (is.null(report_type)) {
-    return(getOption("metacheck.report_type", "full"))
+    return(getOption("metacheck.report_type", "checklist"))
   }
 
   report_type <- tolower(report_type[[1]])
@@ -1809,6 +1809,32 @@ collapse_section <- function(text, title = "Learn More",
     return(sprintf("We checked %d reference%s with DOIs.", n_doi, plural(n_doi)))
   }
   sprintf("We checked %d of %d references; %d had no DOI.", n_doi, n_all, n_all - n_doi)
+}
+
+# The references as the report of a reference check shows them: their text
+# (`text`, one for each row of `refs`, which has their paper_id and bib_id), or,
+# for a reference without text (see ref_table()), what the paper's bib table
+# has of "Authors (year). Title. Container. https://doi.org/...". An empty cell
+# would not say which reference the row is about.
+.ref_shown <- function(text, refs, paper) {
+  gap <- which(is.na(text) | !nzchar(trimws(text)))
+  if (!length(gap)) return(text)
+  bib <- paper_table(paper, "bib")
+  # ([[: a bib table that could not be read has no columns, and $ would warn)
+  row <- match(paste(refs$paper_id, refs$bib_id)[gap],
+               paste(bib[["paper_id"]], bib[["bib_id"]]))
+  known <- \(col) {
+    x <- trimws(as.character(bib[[col]] %||% NA)[row])
+    ifelse(is.na(x), "", x)
+  }
+  end <- \(x) sub("([^.?!])$", "\\1.", x)
+  shown <- paste(
+    end(trimws(paste(known("authors"), sub("(.+)", "(\\1)", known("year"))))),
+    end(known("title")), end(known("container")),
+    sub("(.+)", "https://doi.org/\\1", doi_clean(known("doi"))))
+  shown <- trimws(gsub("\\s+", " ", shown))
+  text[gap] <- ifelse(nzchar(shown), shown, text[gap])
+  text
 }
 
 #' Pluralise

@@ -662,7 +662,7 @@
           ]
         },
         "header_rows": {
-          "description": "bibr 12.6: how many of the first rows of contents the input marks as header rows",
+          "description": "bibr 12.6: how many of the first rows of contents the input marks as header rows; since 12.7: how many rows of html are header rows, joined in the first row of contents",
           "type": [
             "integer",
             "null"

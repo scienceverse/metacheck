@@ -64,8 +64,10 @@
   # checks run as before, without the paper
   args <- list(repo_check = list(local_path = path, local_only = TRUE),
                data_check = list(local_only = TRUE, describe_only = TRUE),
+               # (the tasks of the RO-Crate are found by repo_file_metadata()
+               # itself, in every file of the folder: not here a second time)
                codebook_check = list(local_only = TRUE, extract_scales = isTRUE(scales),
-                                     deposit_files = deposit_files))
+                                     extract_tasks = FALSE, deposit_files = deposit_files))
   tryCatch(report_module_run(if (isTRUE(scales)) paper %||% test_paper() else test_paper(),
                              names(args), args = args),
            error = function(e) list())
@@ -645,7 +647,13 @@
   # a LICENSE at the top of the whole folder, when nothing else is known
   if (!length(out) && any(at_top & depth == 0))
     out <- list(list(`@id` = ids[at_top & depth == 0][1]))
-  out <- unique(out)
+  # one licence that two platforms spell differently (GitHub's "MIT" and
+  # Zenodo's "mit-license", "CC-BY-4.0" and "cc-by-4.0") is written once,
+  # as it was found first: names are compared in small letters, without a
+  # last word "license" and without spaces, dashes and underscores
+  same <- function(x) if (is.character(x))
+    gsub("[ _-]", "", sub("[ _-]*licen[cs]e$", "", tolower(x))) else x
+  out <- out[!duplicated(lapply(out, same))]
   if (!length(out)) .FAIR_repo_unknown else if (length(out) == 1) out[[1]] else out
 }
 
@@ -1007,6 +1015,13 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
   if (!is.null(results) && !(is.list(results) && any(c("repo_check", "data_check") %in% names(results))))
     stop("`results` must be the results of repo_check and data_check, as report_module_run() returns them",
          call. = FALSE)
+  # one session for the checks and the search for tasks, so that the tasks
+  # are found in the tables the data checks read, where they read them in
+  # full (.task_read_table()), and those files are not read twice
+  if (isTRUE(tasks) && isTRUE(checks)) {
+    session_owned <- .session_enter()
+    on.exit(.session_exit(session_owned), add = TRUE)
+  }
   step <- function(what, expr) {
     t0 <- Sys.time()
     out <- expr

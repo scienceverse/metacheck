@@ -126,3 +126,70 @@ test_that("prereg_check reads the review's PROSPERO registration", {
   expect_match(report, "the main outcomes were changed after registration", fixed = TRUE)
   expect_match(report, "65 days after it started", fixed = TRUE)
 }, mock = "mock")
+
+test_that("the id is read from a citation with characters outside the basic plane", {
+  # bold mathematical letters in an author's name (CRD420261338806): on
+  # Windows the match was cut 3 characters too early without perl = TRUE
+  name <- intToUtf8(c(0x1D403, 0x1D422, 0x1D427))
+  cite <- paste0("<p><span>", name, "</span>. A review. PROSPERO 2026 CRD420261338806 Available from: ",
+                 "<a href=\"https://www.crd.york.ac.uk/PROSPERO/view/CRD420261338806\">link</a></p>")
+  body <- list(record = list(), json = list(list(blockcontent = list(list(
+    TemplateSection = "TemplateProsperoFullCitation",
+    PublishedHTML = list(list(VersionID = 1, MinorVersionID = 0, PublishedHTML = cite)))))))
+  row <- metacheck:::.prospero_record_row(body, metacheck:::.prospero_fields())
+  expect_equal(row$id, "CRD420261338806")
+})
+
+test_that("a record without a date of submission is registered on the day it was published", {
+  # CRD42016047186: "The record has not been submitted", published 29 November 2016
+  section <- function(key, html) list(TemplateSection = key, PublishedHTML = list(list(
+    VersionID = 1, MinorVersionID = 0, PublishedHTML = html)))
+  body <- list(record = list(), json = list(list(blockcontent = list(
+    section("TemplateFirstSubmitted", "<p>The record has not been submitted</p>"),
+    section("TemplateFirstPublished", "<p>29 November 2016</p>"),
+    section("TemplateReviewTimeline", "<p>Start date: 01 September 2016. End date: 30 January 2017</p>")))))
+  row <- metacheck:::.prospero_record_row(body, metacheck:::.prospero_fields())
+  expect_equal(row$date_registered, "2016-11-29")
+  expect_equal(row$date_first_posted, "2016-11-29")
+  expect_equal(row$days_registered_after_start, 89)
+})
+
+test_that("a date of submission before PROSPERO opened is not used", {
+  # CRD42018038040: "01 January 1900", published 22 May 2018
+  section <- function(key, html) list(TemplateSection = key, PublishedHTML = list(list(
+    VersionID = 1, MinorVersionID = 0, PublishedHTML = html)))
+  body <- list(record = list(), json = list(list(blockcontent = list(
+    section("TemplateFirstSubmitted", "01 January 1900"),
+    section("TemplateFirstPublished", "<p>22 May 2018</p>"),
+    section("TemplateReviewTimeline", "<p>Start date: 18 February 2018. End date: 30 January 2019</p>")))))
+  row <- metacheck:::.prospero_record_row(body, metacheck:::.prospero_fields())
+  expect_equal(row$date_registered, "2018-05-22")
+  expect_equal(row$days_registered_after_start, 93)
+})
+
+test_that("a review is read from the online snapshot by its CRD number", {
+  skip_if_not_installed("arrow")
+  # the files are named by the start of the CRD number, the key is the record number
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "registries", "prospero"), recursive = TRUE)
+  rows <- data.frame(id = c("CRD42018088609", "CRD42018088700"),
+                     title = c("An online review", "Another online review"),
+                     date_registered = c("2018-02-12", "2018-03-01"),
+                     registry = "prospero", snapshot_date = "2026-12-21")
+  arrow::write_parquet(rows, file.path(dir, "registries", "prospero", "CRD42018088.parquet"))
+  manifest <- list(topic = "registries", registries = list(prospero = list(
+    registry = "prospero", prefix_length = 11,
+    files = list(list(path = "registries/prospero/CRD42018088.parquet", records = 2)))))
+  jsonlite::write_json(manifest, file.path(dir, "registries", "manifest.json"), auto_unbox = TRUE)
+  withr::local_options(metacheck.snapshot.dir = NULL, metacheck.snapshot.url = dir)
+  metacheck:::.prereg_session_clear()
+  asked <- character(0)
+  local_mocked_bindings(.prospero_fetch = function(id, ...) { asked <<- c(asked, id); "not found on PROSPERO" },
+                        .package = "metacheck")
+  r <- prospero_info(c("crd 42018088609", "CRD42018088700", "CRD42018088999", "12345"))
+  expect_equal(r$title[1:2], c("An online review", "Another online review"))
+  expect_equal(r$date_registered[1], "2018-02-12")
+  # only the review that is not in the file, and the record number alone, are asked for
+  expect_equal(asked, c("CRD42018088999", "12345"))
+  expect_equal(r$error, c(NA, NA, "not found on PROSPERO", "not found on PROSPERO"))
+})
