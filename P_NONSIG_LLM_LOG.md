@@ -21,6 +21,9 @@ Branch `p_nonsig_llm`, made from `origin/dev` (0.6.1.30, 1076bb29).
 - P-values in table cells are listed but not judged.
 - The check of confidence intervals and of definitions of p-values is left out: it was not validated.
 
+- Two rules were added after 5w (`.p_nonsig_not_reliable()`, `.p_nonsig_denial()`); on the 924 sentences they correct 4 verdicts and spoil none.
+- Texts rewritten with Daniel (0.6.1.35, branch `p_nonsig_texts`): no "clear" or "possible misinterpretation", but the percentage of such flags that were right in the validation; advice with examples of wording instead of the explanation of the model, which could contradict the verdict. Column `certainty` is now `flag` ("red", "yellow"); `explanation` is gone.
+
 ## Preexisting bugs fixed
 
 None.

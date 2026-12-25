@@ -4,7 +4,7 @@
 #' This module finds sentences that report a nonsignificant p value. With a language model, it checks whether they misinterpret the result, for example by concluding that there is no effect. Without one, it lists the sentences to check.
 #'
 #' @details
-#' The nonsignificant p-value check searches for regular expressions that match a predefined pattern. The module identifies all p-values in a manuscript and selects those that are not reported to be smaller than or equal to 0.05. It returns all sentences containing non-significant p-values.
+#' The module searches the manuscript for p-values with regular expressions, and selects the sentences with a p-value that is not reported to be smaller than or equal to 0.05.
 #'
 #' When a large language model is used (`llm_use(TRUE)`, or `llm = TRUE` for this module), it is asked about each sentence with a nonsignificant p value, together with the next sentence. The model quotes the words that describe the result and any conclusion, and classifies the claim; fixed rules turn these answers into a verdict. Three kinds of misinterpretation are reported (column `misinterpretation_type`):
 #'
@@ -12,7 +12,7 @@
 #' - **p_no_evidence**: the result is read as no evidence or no support for a hypothesis (Lakens, 2022).
 #' - **nonsig_not_found**: the study is said not to have found an effect, without the word 'significant' ("no difference was found"). This is a milder misinterpretation.
 #'
-#' A flagged sentence is a "clear" misinterpretation when it has no word related to significance (such as 'significant', 'statistical' or 'reliable'), and a "possible" one when it has such a word (column `certainty`): the model then had to decide which result the word belongs to, and it makes more mistakes there. The traffic light is red when there is a clear misinterpretation, yellow when there are only possible ones or when a sentence got no usable answer, and green otherwise. P values in the cells of tables are listed, but not judged. When there are more sentences than `llm_max_calls()` allows, the module lists the sentences without judging them.
+#' A flagged sentence is not always a misinterpretation. The flag is "red" when the sentence has no word related to significance (such as 'significant', 'statistical' or 'reliable'), and "yellow" when it has such a word (column `flag`): the model then had to decide which result the word belongs to, and it makes more mistakes there. The traffic light is red when there is a red flag, yellow when there are only yellow flags or when a sentence got no usable answer, and green otherwise. The column `feedback` gives advice on how to write down the result. P values in the cells of tables are listed, but not judged. When there are more sentences than `llm_max_calls()` allows, the module lists the sentences without judging them.
 #'
 #' If you want to help to improve the module, reach out to the Metacheck development team.
 #'
@@ -20,7 +20,7 @@
 #'
 #' This module checks the p-values in the running text of the manuscript and in the cells of its tables: a p-value written out in a cell, and the values in a column whose heading names a p-value. Tables for which no caption was found are skipped.
 #'
-#' <validation>Validated on three hand-coded sets of papers (scienceverse/validation: 249 Psychological Science, 250 Economics and 250 MDPI papers). Of 1,783 non-significant p-values in the ground truth, version 0.4.4.3 found 1,719 (3.6% missed), and 94.8% of its 1,814 detections were in the ground truth. Some differences come from the ground truth: it lacks p-values with a correction name ("p Bonf = .061"), and counts partial eta squared written with its subscript after it ("η 2 p = .05"), "p = .05", and some table notes and figure legends ("† p < .10, *p < .05"), which this module leaves out, as non-significant p-values. These figures measure agreement with the hand-coding, which has known errors in both directions (scienceverse/validation#48). The check with a language model was compared with 924 sentences coded by a person, many of them chosen because they are difficult, using gpt-oss:120b: 89.5% were judged correctly (98% of 627 clear and 71% of 297 ambiguous sentences). Of the flags called clear 94% were right (336 of 356), and of those called possible 79% (74 of 94). About 93% of ordinary sentences are expected to be judged correctly. Other models have not been validated. See Lakens/llm_p_ci_interpretation.</validation>
+#' <validation>Validated on three hand-coded sets of papers (scienceverse/validation: 249 Psychological Science, 250 Economics and 250 MDPI papers). Of 1,783 non-significant p-values in the ground truth, version 0.4.4.3 found 1,719 (3.6% missed), and 94.8% of its 1,814 detections were in the ground truth. Some differences come from the ground truth: it lacks p-values with a correction name ("p Bonf = .061"), and counts partial eta squared written with its subscript after it ("η 2 p = .05"), "p = .05", and some table notes and figure legends ("† p < .10, *p < .05"), which this module leaves out, as non-significant p-values. These figures measure agreement with the hand-coding, which has known errors in both directions (scienceverse/validation#48). The check with a language model was compared with 924 sentences that we coded, many of them chosen because they are difficult, using gpt-oss:120b: 89.5% were judged correctly (98% of 627 clear and 71% of 297 ambiguous sentences). With two rules that were added later, 89.9% were judged correctly, and 94% of the red flags (339 of 359) and 80% of the yellow flags (74 of 93) were right. About 93% of ordinary sentences are expected to be judged correctly. Other models have not been validated. See Lakens/llm_p_ci_interpretation.</validation>
 #'
 #'
 #' @keywords results
@@ -99,8 +99,8 @@ stat_p_nonsig <- function(paper, seed = 8675309, llm = llm_use()) {
       } else {
         # the verdict about a sentence stands with each of its p values
         keys <- c("paper_id", "section_id", "paragraph_id", "text_id")
-        verdict_cols <- c("misinterpreted", "certainty", "misinterpretation_type",
-                          "claim_form", "quoted_claim", "explanation", "feedback")
+        verdict_cols <- c("misinterpreted", "flag", "misinterpretation_type",
+                          "claim_form", "quoted_claim", "feedback")
         cells <- table$place %in% "table_cell"
         table <- dplyr::bind_rows(
           dplyr::left_join(table[!cells, ], judged[c(keys, verdict_cols)], by = keys),
@@ -119,8 +119,8 @@ stat_p_nonsig <- function(paper, seed = 8675309, llm = llm_use()) {
   )
   if (!is.null(judged) && nrow(judged) > 0) {
     verdicts <- dplyr::summarise(judged,
-      n_clear_misinterpretation = sum(certainty %in% "clear"),
-      n_possible_misinterpretation = sum(certainty %in% "possible"),
+      n_red_flags = sum(flag %in% "red"),
+      n_yellow_flags = sum(flag %in% "yellow"),
       n_unchecked = sum(is.na(misinterpreted)),
       .by = paper_id
     )
@@ -141,34 +141,32 @@ stat_p_nonsig <- function(paper, seed = 8675309, llm = llm_use()) {
     report <- "We detected nonsignificant p values only in the cells of tables, so there were no sentences to check."
     summary_text <- report
   } else if (!is.null(judged)) {
-    n_clear <- sum(judged$certainty %in% "clear")
-    n_possible <- sum(judged$certainty %in% "possible")
-    n_mild <- sum(judged$misinterpretation_type %in% "nonsig_not_found")
+    n_red <- sum(judged$flag %in% "red")
+    n_yellow <- sum(judged$flag %in% "yellow")
+    n_flagged <- n_red + n_yellow
     n_unchecked <- sum(is.na(judged$misinterpreted))
+    n_checked <- nrow(judged) - n_unchecked
 
-    tl <- if (n_clear > 0) "red" else if (n_possible + n_unchecked > 0) "yellow" else "green"
+    tl <- if (n_red > 0) "red" else if (n_yellow + n_unchecked > 0) "yellow" else "green"
 
-    found <- c(
-      if (n_clear > 0) sprintf("%d clear misinterpretation%s", n_clear, plural(n_clear)),
-      if (n_possible > 0) sprintf("%d possible misinterpretation%s", n_possible, plural(n_possible))
-    )
     summary_text <- c(
-      sprintf("We checked %d sentence%s with a nonsignificant p value, and %s.",
-              nrow(judged) - n_unchecked, plural(nrow(judged) - n_unchecked),
-              if (length(found) > 0) paste("found", paste(found, collapse = " and ")) else
-                "none appeared to misinterpret it"),
-      if (n_mild > 0) sprintf("Of these, %d %s mild: the wording ('no difference was found') could be read as saying the effect is absent.",
-                              n_mild, plural(n_mild, "is", "are")),
-      if (n_unchecked > 0) sprintf("The LLM gave no usable answer for %d other sentence%s; please check %s manually.",
+      sprintf("We checked %d sentence%s with a nonsignificant p value%s", n_checked, plural(n_checked),
+              if (n_flagged > 0) "." else ", and detected no misinterpretations."),
+      if (n_flagged > 0) sprintf("We flagged %d that might misinterpret it.", n_flagged),
+      if (n_unchecked > 0) sprintf("The model gave no usable answer for %d other sentence%s; please check %s manually.",
                                    n_unchecked, plural(n_unchecked), plural(n_unchecked, "it", "them"))
     ) |> paste(collapse = " ")
 
     explanation <- c(
-      "It is incorrect to infer that there is 'no effect', 'no difference', or that groups are 'the same' after p > 0.05. It is possible that there is a true non-zero effect, but that the study did not detect it. It is correct to say that an effect is 'not significantly' different.",
-      sprintf("We used the LLM model '%s' to check %d sentence%s that report%s a nonsignificant p value.",
-              answers$model, nrow(judged), plural(nrow(judged)), plural(nrow(judged), "s", "")),
-      if (!answers$structured) "(The provider does not support structured outputs for this schema; used prompt-based extraction instead.)",
-      "This check makes mistakes. In our validation with the model gpt-oss:120b, about 94% of the flags called 'clear misinterpretation' and 79% of those called 'possible misinterpretation' were right. Check each flagged sentence yourself. The check can miss a conclusion that follows correct wording ('did not differ significantly, so the groups were equal')."
+      "It is incorrect to infer that there is 'no effect', 'no difference', or that groups are 'the same' after p > 0.05, because there can be a true non-zero effect that the study did not detect. To conclude that an effect is absent or too small to matter, specify the smallest effect size of interest and perform an equivalence test.",
+      "This module checks the sentence that reports a statistical test and the sentence immediately following it. It does not check whether the test is misinterpreted in other places in the article, such as the abstract or discussion. This should be checked manually.",
+      paste(c(
+        sprintf("We used the LLM model '%s'.", answers$model),
+        if (!answers$structured) "The provider does not support structured outputs for this schema, so prompt-based extraction was used instead.",
+        "We coded 924 sentences to validate this check with the model gpt-oss:120b.",
+        if (n_flagged > 0) "The percentages in the table come from that validation, and do not apply to other models. It is possible that a flagged sentence is not a misinterpretation, but it might still benefit from a more formal statement of the test result.",
+        "The check also misses some misinterpretations, especially a conclusion that follows correct wording ('did not differ significantly, so the groups were equal')."
+      ), collapse = " ")
     )
 
     guidance <- c(
@@ -180,9 +178,14 @@ stat_p_nonsig <- function(paper, seed = 8675309, llm = llm_use()) {
       "For educational material on preventing the misinterpretation of p values, see [Improving Your Statistical Inferences](https://lakens.github.io/statistical_inferences/01-pvalue.html#sec-misconception1)."
     )
 
+    # the advice is longer than the 300 characters a cell shows by default
+    chars <- max(1000, getOption("metacheck.report_max_cell_chars", 300))
+    old <- options(metacheck.report_max_cell_chars = chars)
+    on.exit(options(old), add = TRUE)
+
     report <- c(
       explanation,
-      scroll_table(.p_nonsig_report_table(judged), colwidths = c(.1, .45, .15, .3), maxrows = 10),
+      scroll_table(.p_nonsig_report_table(judged), colwidths = c(.1, .4, .15, .35), maxrows = 10),
       collapse_section(guidance)
     ) |> paste(collapse = "\n\n")
   } else {
