@@ -90,10 +90,117 @@ test_that("marginal", {
   found <- module_run(test_paper(txt), module)$table$text
   expect_equal(found, txt[1:3])
 
+  # other terms for the same
+  txt <- c("The effect was close to significance.", "The effect just missed significance.",
+           "This was not quite significant.", "The effect was on the verge of significance.",
+           "We found two (marginally) significant effects.",
+           "There was a non-significant trend towards more errors.",
+           "There was a (non-significant) trend towards more errors.",
+           "There was a non-significant tendency to make more errors.",
+           "The effect approached, but did not reach, significance.",
+           "The effect approaches conventional levels of significance.",
+           "The effect neared significance.", "The effect was just not significant.",
+           "Age was marginally associated with accuracy.",
+           "There was a marginal three-way interaction.",
+           "The interaction between age and group was only marginal.")
+  found <- module_run(test_paper(txt), module)$table$text
+  expect_equal(found, txt)
+
+  # reports a non-significant result as such
+  txt <- c("The effect fell short of significance (p = .06).",
+           "The effect was not significant (p = .06).")
+  expect_equal(nrow(module_run(test_paper(txt), module)$table), 0)
+
   # iteration
   skip_no_psychsci()
   mod_output <- module_run(psychsci, module)
   # expect_true(unique(mod_output$table$id) |> length() > 1)
+})
+
+test_that("marginal, terms that need a p-value", {
+  module <- "marginal"
+
+  # the first p-value after the term is from .05 to .10
+  txt <- c("There was a marginal effect of age, F(1, 30) = 3.20, p = .07.",
+           "Women scored marginally higher, t(40) = 1.80, p < .10.",
+           "There was a trend towards more errors, p = 0.051.",
+           "Women tended to score higher, p = .08.",
+           "Women tended (p = .08) to score higher.",
+           "Only a statistical trend was found, p = .08.",
+           "The interaction was trending, p = .06.",
+           "The effect missed significance, p = .06.")
+  found <- module_run(test_paper(txt), module)$table$text
+  expect_equal(found, txt)
+
+  # no p-value, another p-value, or first another p-value
+  txt <- c("The marginal effect of income was large.",
+           "There was a marginal effect of age, p = .012.",
+           "There was a marginal effect of age, p < .05.",
+           "Women tended to score higher, p = .03.",
+           "The effect missed significance, p = .40.",
+           "The marginal effect of income is 0.4, p < .001, and that of age 0.1, p = .07.",
+           # p of a partial eta squared
+           "There was a marginal effect, F(1, 3) = 2.00, \u03b7\u00b2 p = 0.06, p = .20.",
+           "The marginal means differed, p = .06.",
+           "The average marginal effects differed, p = .06.",
+           # what was measured, a tested trend, and a note about symbols
+           "The groups differed in their tendency to share news, p = .06.",
+           "The linear trend was tested, p = .06.",
+           "The table shows marginal effects. * p < .10, ** p < .05.",
+           # a p-value in the next sentence of a caption
+           "Figure 1 shows the marginal effects of income. Age was not significant, p = .06.")
+  expect_equal(nrow(module_run(test_paper(txt), module)$table), 0)
+})
+
+test_that("marginal, denials", {
+  module <- "marginal"
+
+  txt <- c("No other effects approached significance.",
+           "None of the interactions was close to significance.",
+           "The interaction was nowhere near significant.",
+           "The effect was not even marginally significant.",
+           "The effect did not reach the level of marginal significance.",
+           "There were no significant or marginally significant effects.",
+           "There was no significant (or near-significant) interaction.")
+  mod_output <- module_run(test_paper(txt), module)
+  expect_equal(nrow(mod_output$table), 0)
+  expect_equal(mod_output$traffic_light, "na")
+
+  # the denial is about something else, or only about one of two terms
+  txt <- c("There was no main effect of age and a marginally significant interaction.",
+           "No interaction approached significance, but age was marginally significant.",
+           "Effects that were not significant approached significance.",
+           # "no" in the name of a condition, and a denial before a bracket
+           "The effect in the no-task condition approached significance.",
+           "The effect for no responses approached significance.",
+           "There were no main effects (congruency nearing significance: p = .06).",
+           "Age had no effects other than a nearly significant effect on speed.",
+           # "without" and "or not" that belong to other words
+           "The groups without any training in the first week approached significance.",
+           "Whether or not they were trained, the effect approached significance.",
+           "The effect was not merely close to significance, but also large.")
+  found <- module_run(test_paper(txt), module)$table$text
+  expect_equal(found, txt)
+
+  # "tended to" describes the means when the same result is not significant
+  txt <- c("Women tended to score higher, but this was not significant, p = .08.",
+           "Women tended to score higher (p = .08), although the difference did not reach significance.",
+           "Even though not significant, women tended to score higher, p = .08.",
+           "Although women tended to score higher, this difference was not significant (p = .07).",
+           "There was a tendency to score higher, which was, however, non-significant, p = .07.")
+  expect_equal(nrow(module_run(test_paper(txt), module)$table), 0)
+
+  # another result is not significant, or it is also called nearly significant
+  txt <- c("Women tended to score higher, p = .08, but no other effect was significant.",
+           "Women tended to score higher, p = .08, but the effect of age was not significant.",
+           "Women tended to score higher, p = .08, but did not differ significantly in age.",
+           "Women tended to score higher, but this was not quite significant, p = .08.",
+           "The effect tended towards but did not reach significance, p = .08.",
+           "There was a marginal effect, but this was not significant, p = .08.")
+  found <- module_run(test_paper(txt), module)$table$text
+  expect_equal(found, txt)
+
+  expect_equal(.marginal_denied(character(0)), logical(0))
 })
 
 # test_that("sample-size", {
