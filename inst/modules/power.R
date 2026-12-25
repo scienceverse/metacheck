@@ -238,7 +238,8 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
       report_text,
       scroll_table(info_table, maxrows = 5),
       observed_power_text,
-      scroll_table(text_table, maxrows = 5),
+      # the full paragraphs (#936)
+      scroll_table(text_table, maxrows = 5, maxchars = 10000),
       collapse_section(guidance)
     )
   }

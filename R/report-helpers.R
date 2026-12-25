@@ -183,6 +183,9 @@ report_type <- function(report_type = NULL) {
 # getOption("metacheck.report_max_cols", 100) columns, and each text cell cut
 # to getOption("metacheck.report_max_cell_chars", 300) characters followed by
 # "...", so a report's size does not grow with the size of a deposit's files.
+# A module that shows sentences or paragraphs of the paper sets a higher number
+# of characters (`max_chars`, the `maxchars` of scroll_table()): these add
+# little to a report, and readers need them whole (#957, #936).
 # A data preview of 100 rows by 1,190 columns, a list of 13,562 codebook
 # variables and survey answers of several thousand characters per cell gave
 # reports of 15 to 25 MB of markdown that could not be turned into HTML within
@@ -193,10 +196,10 @@ report_type <- function(report_type = NULL) {
 # (.report_extract_tables()), so it lists at most this many rows per table.
 # Returns list(table, note): note is the line telling the reader what is left
 # out, or NULL when the table is shown whole.
-.report_table_limits <- function(table) {
+.report_table_limits <- function(table, max_chars = NULL) {
   max_rows  <- .report_limit_option("metacheck.report_max_rows", 100L)
   max_cols  <- .report_limit_option("metacheck.report_max_cols", 100L)
-  max_chars <- .report_limit_option("metacheck.report_max_cell_chars", 300L)
+  max_chars <- max(max_chars, .report_limit_option("metacheck.report_max_cell_chars", 300L))
   n_rows <- nrow(table)
   n_cols <- ncol(table)
   # the names are put back as they were: subsetting a data frame makes blank
@@ -1106,10 +1109,9 @@ report_type <- function(report_type = NULL) {
 
     c(missing_bullets, exec_bullets, match_bullets)
   },
-  # stat_effect_size.R's report has two tables that genuinely overlap: a
-  # bare one-column vector of sentences missing an effect size entirely
-  # (scroll_table(table_missing$text) -- unnamed, since it is a plain
-  # character vector, not a data frame), and "detail_table" (explicitly
+  # stat_effect_size.R's report has two tables that genuinely overlap: the
+  # tests missing an effect size entirely, each with its sentence ("Reported
+  # Test" and "Sentence"), and "detail_table" (explicitly
   # titled "All detected and assessed stats" in the module's own text --
   # EVERY detected test, matched and unmatched alike, inventory like
   # data_check's/repo_check's full-audit tables), which repeats those same
@@ -1125,9 +1127,12 @@ report_type <- function(report_type = NULL) {
   stat_effect_size = function(module_output) {
     tbls <- .report_extract_tables(module_output$report)
 
-    missing_tbl <- Filter(\(tbl) identical(names(tbl), ""), tbls)
+    # reports made before 0.6.1.37 have the sentences only, without a name
+    missing_tbl <- Filter(\(tbl) identical(names(tbl), "") ||
+                            identical(names(tbl), c("Reported Test", "Sentence")), tbls)
     missing_bullets <- if (length(missing_tbl) > 0) {
-      sprintf('- missing effect size, namely "%s"', missing_tbl[[1]][[1]])
+      # a sentence with several of these tests is listed once
+      sprintf('- missing effect size, namely "%s"', unique(missing_tbl[[1]][[ncol(missing_tbl[[1]])]]))
     } else {
       character(0)
     }
@@ -1194,6 +1199,7 @@ report_type <- function(report_type = NULL) {
 #' @param maxrows if the table has more rows than this, paginate
 #' @param escape whether or not to escape HTML special characters in table cells and headers
 #' @param column which quarto column to show tables in
+#' @param maxchars cut text cells longer than this number of characters; `NULL` for the option `metacheck.report_max_cell_chars` (300). Set it higher for a table of sentences from the paper. The option is used when it is higher than `maxchars`
 #'
 #' @returns a raw HTML markdown block (` ```{=html} `) rendering this table without R execution
 #' @export
@@ -1204,7 +1210,8 @@ scroll_table <- function(table,
                          colwidths = "auto",
                          maxrows = 2,
                          escape = FALSE,
-                         column = "body") {
+                         column = "body",
+                         maxchars = NULL) {
   # convert vectors to a table
   if (is.atomic(table)) {
     table <- data.frame(table)
@@ -1219,7 +1226,7 @@ scroll_table <- function(table,
   # the rows, columns and characters the report shows (.report_table_limits());
   # cut before line breaks become <br>, so no <br> is cut in two
   n_cols <- ncol(table)
-  limited <- .report_table_limits(table)
+  limited <- .report_table_limits(table, maxchars)
   table <- limited$table
   # widths for columns left out are dropped with them
   if (ncol(table) < n_cols && length(colwidths) > ncol(table)) {

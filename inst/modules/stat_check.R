@@ -149,7 +149,7 @@ stat_check <- function(paper, llm = llm_use()) {
 
     report <- c(
       report_text,
-      scroll_table(report_table, colwidths = c("10em", NA, NA, NA)),
+      scroll_table(report_table, colwidths = c("10em", NA, NA, NA), maxchars = 1000),
       collapse_section(guidance)
     )
   }

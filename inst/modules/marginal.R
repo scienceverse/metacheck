@@ -82,7 +82,7 @@ marginal <- function(paper, llm = llm_use()) {
 
     report <- c(
       report_text,
-      scroll_table(report_table),
+      scroll_table(report_table, maxchars = 1000),
       collapse_section(guidance)
     )
   }

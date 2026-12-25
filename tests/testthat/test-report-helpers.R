@@ -876,3 +876,19 @@ test_that(".report_table_limits truncates HTML diff cells without breaking tags"
   lim4 <- .report_table_limits(data.frame(d = ent_cell, stringsAsFactors = FALSE))
   expect_equal(lim4$table$d, paste0(strrep("x", 38), "&amp;&amp;\u2026"))
 })
+
+test_that("scroll_table cuts sentences later than other cells with maxchars (#957)", {
+  op <- options(metacheck.report_max_cell_chars = NULL)
+  withr::defer(options(op))
+
+  s <- paste0(strrep("word ", 100), "end")
+  expect_match(scroll_table(data.frame(a = s)), "Cells longer than 300 characters are cut", fixed = TRUE)
+  long <- scroll_table(data.frame(a = s), maxchars = 1000)
+  expect_no_match(long, "are cut", fixed = TRUE)
+  expect_match(long, s, fixed = TRUE)
+  expect_match(scroll_table(data.frame(a = strrep(s, 3)), maxchars = 1000),
+               "Cells longer than 1000 characters are cut", fixed = TRUE)
+  # a higher number set by the reader is kept
+  options(metacheck.report_max_cell_chars = 5000)
+  expect_no_match(scroll_table(data.frame(a = strrep(s, 3)), maxchars = 1000), "are cut", fixed = TRUE)
+})

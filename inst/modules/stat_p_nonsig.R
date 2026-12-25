@@ -178,14 +178,9 @@ stat_p_nonsig <- function(paper, seed = 8675309, llm = llm_use()) {
       "For educational material on preventing the misinterpretation of p values, see [Improving Your Statistical Inferences](https://lakens.github.io/statistical_inferences/01-pvalue.html#sec-misconception1)."
     )
 
-    # the advice is longer than the 300 characters a cell shows by default
-    chars <- max(1000, getOption("metacheck.report_max_cell_chars", 300))
-    old <- options(metacheck.report_max_cell_chars = chars)
-    on.exit(options(old), add = TRUE)
-
     report <- c(
       explanation,
-      scroll_table(.p_nonsig_report_table(judged), colwidths = c(.1, .4, .15, .35), maxrows = 10),
+      scroll_table(.p_nonsig_report_table(judged), colwidths = c(.1, .4, .15, .35), maxrows = 10, maxchars = 1000),
       collapse_section(guidance)
     ) |> paste(collapse = "\n\n")
   } else {
@@ -215,7 +210,7 @@ stat_p_nonsig <- function(paper, seed = 8675309, llm = llm_use()) {
     # report text
     report <- c(
       explanation,
-      scroll_table(report_table, colwidths = c(.1, .9), maxrows = 10),
+      scroll_table(report_table, colwidths = c(.1, .9), maxrows = 10, maxchars = 1000),
       collapse_section(guidance)
     ) |> paste(collapse = "\n\n")
   }

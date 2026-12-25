@@ -369,3 +369,16 @@ test_that("extract_eq reads a letter that looks like eta as eta (#748)", {
   pv <- extract_p_values(c("F(1, 20) = 5, ɳ²p = .20", "Ƞ² p = .06, p = .03"))
   expect_equal(pv$p_value, .03)
 })
+
+test_that("a test without an effect size is shown when its sentence is long (#957)", {
+  for (n in c(80, 400)) {
+    s <- paste0("The groups ", strrep("word ", n), "differed, t(38) = 2.35, p = .024.")
+    mo <- module_run(test_paper(s), "stat_effect_size")
+    report <- paste(mo$report, collapse = "\n")
+    first <- .report_extract_tables(mo$report)[[1]]
+    expect_equal(names(first), c("Reported Test", "Sentence"))
+    expect_match(first$Sentence, "t(38) = 2.35", fixed = TRUE)
+    # the brief report lists the sentence
+    expect_match(.report_flagged_bullets(mo), "missing effect size, namely", fixed = TRUE, all = FALSE)
+  }
+})
