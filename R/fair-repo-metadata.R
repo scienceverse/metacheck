@@ -165,7 +165,8 @@
 
     # How often each value occurs (DDI CategoryStatistic), for a column with
     # at most 20 distinct values: data_check's `value_counts`, which leaves
-    # out identifiers, free text and columns in which every value differs.
+    # out identifiers, free text, personal values and columns in which every
+    # value differs.
     freq <- NULL
     if (has(field(row, "value_counts")))
       freq <- tryCatch(jsonlite::fromJSON(row$value_counts, simplifyVector = FALSE),

@@ -31,7 +31,7 @@ one word (a space between word characters)}
 value (screens out numeric/ID/hash/URL columns)}
 
 \item{min_first_person_frac}{minimum share of values written in the first
-person}
+person (at least half when only the long values are looked at)}
 }
 \value{
 list(problem, message, values)
@@ -55,10 +55,19 @@ typical value actually reads like written language:
 \item \strong{not file paths or web addresses} (fewer than half of the values), and
 \item \strong{written in the first person} -- at least \code{min_first_person_frac} of the
 values contain "I", "my", "we" or a like word (also in Dutch, German,
-French, Spanish and Italian). People write about themselves in the first
-person, which is where personal detail comes in; a code list's terms,
+French, Spanish, Italian, Portuguese, Swedish, Danish, Norwegian, Finnish,
+Polish, Turkish, Russian and Greek). People write about themselves in the
+first person, which is where personal detail comes in; a code list's terms,
 titles or rules are prose that describes things.
 }
+
+In a comment field most people write "no" or "great study" and a few write
+more. The values of \code{min_median_chars} or more are therefore looked at alone
+when there are at least five of them, the typical shorter value has less than
+half that length, and a shorter value occurs more than once. At least half of
+the long values must then be in the first person. (In a list of questionnaire
+items or variable labels, the shorter ones are longer than that, or each
+occurs once.)
 }
 \examples{
 x <- c("I found the task long and I lost focus near the end of it",
