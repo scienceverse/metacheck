@@ -203,7 +203,7 @@ stat_p_exact <- function(paper, llm = llm_use()) {
       report <- c(
         report,
         impossible_text,
-        scroll_table(impossible_table, colwidths = c(.1, .9))
+        scroll_table(impossible_table, colwidths = c(.1, .9), maxchars = 1000)
       )
     }
 
@@ -223,7 +223,7 @@ stat_p_exact <- function(paper, llm = llm_use()) {
         report,
         report_text,
         caution,
-        scroll_table(report_table, colwidths = c(.1, .9)),
+        scroll_table(report_table, colwidths = c(.1, .9), maxchars = 1000),
         collapse_section(guidance)
       )
     }
@@ -239,7 +239,7 @@ stat_p_exact <- function(paper, llm = llm_use()) {
       report <- c(
         report,
         zero_text,
-        scroll_table(zero_table, colwidths = c(.1, .9)),
+        scroll_table(zero_table, colwidths = c(.1, .9), maxchars = 1000),
         collapse_section(zero_guidance)
       )
     }
