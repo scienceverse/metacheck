@@ -203,8 +203,8 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
   obj$ldbase_type <- .ldbase_type(page)
 
   html <- .ldbase_get(page)
-  if (is.null(html)) {
-    obj$error <- "unfound"
+  if (!inherits(html, "xml_document")) {
+    obj$error <- attr(html, "unread") %||% "unfound"
     return(obj)
   }
   meta <- .ldbase_page_meta(html)
@@ -217,7 +217,7 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
   unread <- 0L
   files <- lapply(items, function(item) {
     item_html <- if (identical(item, page)) html else .ldbase_get(item)
-    if (is.null(item_html)) {
+    if (!inherits(item_html, "xml_document")) {
       unread <<- unread + 1L
       return(NULL)
     }
@@ -252,7 +252,8 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
   obj
 }
 
-# GET one LDbase page as an xml2 document, or NULL on failure. .batch_query()
+# GET one LDbase page as an xml2 document, or on failure an empty list that
+# gives the reason (.unread(), R/repo-info-cache.R). .batch_query()
 # retries LDbase's occasional 500/503 answers. Paced to one request per
 # second (httr2's throttle is shared by every request to the host in the
 # session): LDbase's firewall answers with a browser check (see
@@ -261,12 +262,12 @@ ldbase_info <- function(ldbase_url, id_col = 1, pb = NULL, cache = FALSE) {
 .ldbase_get <- function(url) {
   resp <- .batch_query(url, msg = NULL, accept = "text/html",
                        throttle_capacity = 1, throttle_fill_time_s = 1)[[1]]
-  if (is.null(resp)) return(NULL)
+  if (is.null(resp)) return(.unread(resp, "ldbase.org"))
   if (.waf_challenge_check(resp, url))
     stop("firewall browser check (AWS WAF challenge); try again later", call. = FALSE)
-  if (httr2::resp_status(resp) != 200) return(NULL)
+  if (httr2::resp_status(resp) != 200) return(.unread(resp, "ldbase.org"))
   tryCatch(xml2::read_html(httr2::resp_body_string(resp), encoding = "UTF-8"),
-           error = \(e) NULL)
+           error = \(e) .unread(resp, "ldbase.org"))
 }
 
 # Title, DOI and licence of an LDbase page, from its schema.org JSON-LD

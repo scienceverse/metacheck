@@ -370,8 +370,9 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   # a connection failure comes back from .batch_query() as NULL (U33)
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(zenodo_id, " could not be found", call. = FALSE)
-    return(.zenodo_unread(zenodo_id, "unfound"))
+    reason <- .unread_reason(resp, host)
+    warning(zenodo_id, .unread_text(reason), call. = FALSE)
+    return(.zenodo_unread(zenodo_id, reason))
   }
 
   rec <- tryCatch(

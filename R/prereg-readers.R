@@ -220,7 +220,19 @@
   if (httr2::resp_status(resp) == 404) return(paste("not found on", name))
   if (httr2::resp_status(resp) != 200)
     return(sprintf("%s answered with status %d", name, httr2::resp_status(resp)))
+  # nothing, or a web page where none was asked for, is not the registry's
+  # answer but a fault, a login page or a notice, which says nothing about the number
+  if (!httr2::resp_has_body(resp) ||
+      (!accept %in% c("text/html", "*/*") && httr2::resp_content_type(resp) %in% "text/html"))
+    return(paste0(name, "'s answer could not be read"))
   resp
+}
+
+# The JSON of an answer as a list, NULL when it is none or only a text or a
+# number ("Too many requests")
+.prereg_json <- function(resp) {
+  body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE), error = \(e) NULL)
+  if (is.list(body)) body
 }
 
 # A text that keeps its history inline, as ISRCTN does ("Current primary

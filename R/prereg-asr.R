@@ -16,9 +16,10 @@
                 "&page%5Bsize%5D=", length(keys))
   resp <- .prereg_get(url, "DataCite", accept = "application/vnd.api+json")
   if (is.character(resp)) return(resp)
-  body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE), error = \(e) NULL)
-  if (is.null(body)) return("DataCite's answer could not be read")
-  recs <- lapply(body$data %||% list(), \(d) d$attributes)
+  body <- .prereg_json(resp)
+  # the list of records is there, but empty, when none has these DOIs
+  if (!is.list(body$data)) return("DataCite's answer could not be read")
+  recs <- lapply(body$data, \(d) d$attributes)
   names(recs) <- tolower(vapply(recs, \(a) a$doi %||% NA_character_, character(1)))
   recs[names(recs) %in% keys]
 }

@@ -299,4 +299,7 @@ test_that("doi_resolves treats 429 and 5xx as NA and forwards timeout", {
   res <- doi_resolves(c("10.1038/a", "10.1038/b", "10.1038/c"), timeout = 7)
   expect_equal(seen_timeout, 7)
   expect_equal(res, c(NA, NA, FALSE))
+  # a refusal says nothing about the DOI either (#541)
+  local_mocked_bindings(.batch_query = function(urls, ...) list(httr2::response(403)))
+  expect_equal(doi_resolves("10.1038/a"), NA)
 })

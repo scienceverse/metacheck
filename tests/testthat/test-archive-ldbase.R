@@ -164,7 +164,7 @@ test_that("ldbase_info warns and marks a project of which an item page cannot be
   local_mocked_bindings(
     online = function(...) TRUE,
     .ldbase_get = function(url) if (grepl("projects", url)) proj else
-      if (grepl("1111", url)) item else NULL)
+      if (grepl("1111", url)) item else .unread(NULL, "ldbase.org"))
   expect_warning(x <- ldbase_info(url, cache = TRUE), "1 of 2 items")
   expect_true(x$files_incomplete)
   expect_equal(x$files[[1]]$file_name, "d1.csv")

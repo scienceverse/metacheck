@@ -178,7 +178,7 @@ ckan_info <- function(ckan_url, id_col = 1, pb = NULL, cache = FALSE) {
                  utils::URLencode(sub("^[^/]+/", "", id), reserved = TRUE))
   resp <- .batch_query(api, msg = NULL)[[1]]
   if (is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) != 200) {
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp, host)
     return(obj)
   }
   rec <- tryCatch(httr2::resp_body_json(resp)$result, error = \(e) NULL)

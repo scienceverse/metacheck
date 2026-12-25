@@ -75,10 +75,10 @@
     return(paste("ClinicalTrials.gov could not be reached:", resp))
   if (httr2::resp_status(resp) != 200)
     return(sprintf("ClinicalTrials.gov answered with status %d", httr2::resp_status(resp)))
-  body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE),
-                   error = \(e) NULL)
-  if (is.null(body)) return("ClinicalTrials.gov's answer could not be read")
-  studies <- body$studies %||% list()
+  body <- .prereg_json(resp)
+  # the list of studies is there, but empty, when none has these numbers
+  if (!is.list(body$studies)) return("ClinicalTrials.gov's answer could not be read")
+  studies <- body$studies
   names(studies) <- vapply(studies, \(s)
     s$protocolSection$identificationModule$nctId %||% NA_character_, character(1))
   studies

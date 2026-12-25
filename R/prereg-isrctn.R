@@ -23,7 +23,7 @@
   if (is.character(resp)) return(resp)
   doc <- tryCatch(xml2::read_xml(httr2::resp_body_string(resp, encoding = "UTF-8")),
                   error = \(e) NULL)
-  if (is.null(doc)) return("ISRCTN's answer could not be read")
+  if (is.null(doc) || xml2::xml_name(doc) != "allTrials") return("ISRCTN's answer could not be read")
   xml2::xml_ns_strip(doc)
   trials <- xml2::xml_find_all(doc, "//fullTrial")
   nums <- xml2::xml_text(xml2::xml_find_first(trials, "trial/isrctn"))

@@ -130,3 +130,48 @@ test_that("the paper's own registration or a trial it mentions", {
   p$section$header <- "Trial registration"
   expect_equal(registration_ids(p)$role, "registration")
 })
+
+test_that("a registry's answer that is not a record is 'not found' only when it says so (#541)", {
+  answer <- \(body, type) function(req) httr2::response(200, url = req$url, headers = paste("Content-Type:", type), body = charToRaw(body))
+  fetched <- \(answer) httr2::with_mocked_responses(answer, c(
+    .drks_fetch("DRKS00023505"), .aea_fetch("AEARCTR-0001234"), .ctis_fetch("2023-507164-39-00"),
+    .prospero_fetch("CRD42018089581"), .inplasy_fetch("INPLASY202050001")))
+  # a page in place of the record, such as a check of the browser
+  expect_equal(fetched(answer("<html><body>Checking your browser</body></html>", "text/html")), c(
+    "DRKS's answer could not be read", "the AEA RCT Registry's answer could not be read",
+    "CTIS's answer could not be read", "PROSPERO's answer could not be read",
+    "INPLASY's page gives no protocol"))
+  # what each registry answers for a number it does not have
+  gone <- \(answer, fetch, id) httr2::with_mocked_responses(answer, fetch(id))
+  expect_equal(gone(answer('<p>No study data for the given DRKS ID "DRKS00000000" found.</p>', "text/html"),
+                    .drks_fetch, "DRKS00000000"), "not found on DRKS")
+  expect_equal(gone(answer("<p>Trial not found.</p>", "text/html"), .aea_fetch, "AEARCTR-9999999"),
+               "not found on the AEA RCT Registry")
+  expect_equal(gone(answer("{}", "application/json"), .ctis_fetch, "2023-599999-99-00"), "not found on CTIS")
+  expect_equal(gone(answer('{"record": {}, "json": []}', "application/json"), .prospero_fetch, "CRD420251000000"),
+               "not found on PROSPERO")
+  # an answer without the record or the list of records does not say so
+  later <- answer('{"message": "Try again later"}', "application/json")
+  expect_equal(gone(later, .prospero_fetch, "CRD42018089581"), "PROSPERO's answer could not be read")
+  expect_equal(gone(later, .ctis_fetch, "2023-507164-39-00"), "CTIS's answer could not be read")
+  expect_equal(gone(later, .ctgov_fetch, "NCT01234567"), "ClinicalTrials.gov's answer could not be read")
+  expect_equal(gone(later, .asr_fetch, "10.17590/asr.0000274"), "DataCite's answer could not be read")
+  # nor does one that is only a text
+  busy <- answer('"Too many requests"', "application/json")
+  expect_equal(gone(busy, .prospero_fetch, "CRD42018089581"), "PROSPERO's answer could not be read")
+  expect_equal(gone(busy, .ctis_fetch, "2023-507164-39-00"), "CTIS's answer could not be read")
+  expect_equal(gone(busy, .ctgov_fetch, "NCT01234567"), "ClinicalTrials.gov's answer could not be read")
+  expect_equal(gone(busy, .asr_fetch, "10.17590/asr.0000274"), "DataCite's answer could not be read")
+  expect_equal(gone(busy, \(id) .pcte_fetch(), ""), "PreclinicalTrials.eu's answer could not be read")
+  page <- answer("<html><body>Maintenance</body></html>", "text/html")
+  expect_equal(gone(page, .isrctn_fetch, "17573805"), "ISRCTN's answer could not be read")
+  expect_equal(gone(page, .euctr_fetch, "2015-001314-10"), "the EU Clinical Trials Register's answer could not be read")
+  # nor an empty one
+  expect_equal(gone(\(req) httr2::response(200), .euctr_fetch, "2015-001314-10"),
+               "the EU Clinical Trials Register's answer could not be read")
+  # an empty list does: no record is given back, which the readers call "not found"
+  expect_length(gone(answer('{"studies": []}', "application/json"), .ctgov_fetch, "NCT99999999"), 0)
+  expect_length(gone(answer('{"data": []}', "application/json"), .asr_fetch, "10.17590/asr.0000999"), 0)
+  expect_length(gone(answer('<allTrials totalCount="0" xmlns="http://www.67bricks.com/isrctn"/>', "application/xml"),
+                     .isrctn_fetch, "17573805"), 0)
+})

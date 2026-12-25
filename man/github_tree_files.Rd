@@ -13,7 +13,8 @@ github_tree_files(repo)
 a list with:
 \describe{
 \item{\code{gated}}{logical; \code{TRUE} only when the repository could
-not be listed at all (invalid/inaccessible, or a truncated tree)}
+not be listed at all (invalid/inaccessible, no answer from GitHub, or a
+truncated tree)}
 \item{\code{reason}}{character reason, or \code{NA}}
 \item{\code{files}}{data.frame shaped like \code{github_files()} output
 (\code{repo}, \code{clean_repo}, \code{name}, \code{path},

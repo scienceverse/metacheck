@@ -74,7 +74,7 @@ test_that("a deposit on another EPrints data repository is '<host>/<id>' (#637)"
 
 test_that(".reshare_info asks the deposit's own EPrints host (#637)", local({
   asked <- character(0)
-  testthat::local_mocked_bindings(.batch_query = function(url, ...) { asked <<- c(asked, url); list(NULL) })
+  testthat::local_mocked_bindings(.batch_query = function(url, ...) { asked <<- c(asked, url); list(httr2::response(404)) })
   x <- suppressWarnings(.reshare_info("datacompass.lshtm.ac.uk/4333"))
   y <- suppressWarnings(.reshare_info("854001"))
   expect_equal(asked, c("https://datacompass.lshtm.ac.uk/id/eprint/4333",
@@ -123,10 +123,8 @@ test_that(".reshare_info retrieves real metadata for a known public deposit", {
 
 test_that("reshare_info warns and marks error for a nonexistent eprint", {
   # A nonexistent eprint returns HTTP 401, not 404 (confirmed live
-  # 2026-10-05) -- .reshare_info()'s `!= 200` check treats any non-200
-  # identically, so this is already handled correctly; this test pins down
-  # that real status code so a future refactor that special-cased "404
-  # means not found" would not silently mishandle it.
+  # 2026-10-05), which .reshare_info() takes for "not found"; this test pins
+  # down that real status code.
   expect_warning(
     info <- reshare_info("999999999"),
     "could not be found"

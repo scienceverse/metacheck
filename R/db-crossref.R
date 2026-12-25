@@ -989,23 +989,24 @@ add_bib_match <- function(paper, min_score = 50) {
 
   cr_data <- dplyr::bind_rows(cr_data_doi, cr_data_no)
 
-  # Warn about lookups that did not complete for network reasons (offline,
-  # dropped connection, timeout, or a 5xx server error), as opposed to a DOI
-  # CrossRef genuinely could not find ("Not Found"). A network failure means the
-  # bib_match table is incomplete, so downstream checks that treat a missing
-  # match as a problem (e.g. flagging an unresolvable DOI) could misfire. We do
-  # not store this in bib_match; we surface it here, at lookup time.
-  net_err_vec <- if (!is.null(cr_data$error)) {
-    grepl("offline|connection|timeout|failed|http 5",
-          tolower(cr_data$error)) %in% TRUE
-  } else {
-    rep(FALSE, nrow(cr_data))
-  }
+  # Warn about lookups that did not complete (offline, dropped connection,
+  # timeout, a server error, a refusal such as 429, or an answer that is not
+  # Crossref's, such as a login page), as opposed to a DOI CrossRef genuinely
+  # could not find (404). Such a failure means the bib_match table is
+  # incomplete, so downstream checks that treat a missing match as a problem
+  # (e.g. flagging an unresolvable DOI) could misfire.
+  net_err_vec <- no_answer <- rep(FALSE, nrow(cr_data))
   if (!is.null(cr_data$error)) {
-    n_net <- sum(net_err_vec, na.rm = TRUE)
+    net_err_vec <- !is.na(cr_data$error) & !grepl("^HTTP 404", cr_data$error)
+    # A refusal by Crossref (such as HTTP 403 or 429, or a web page in place of
+    # the record) does not make a paper "not looked up" below: ref_accuracy asks
+    # doi.org only about the DOIs of papers that were looked up.
+    no_answer <- net_err_vec &
+      grepl("offline|connection|timeout|failed|http 5", tolower(cr_data$error))
+    n_net <- sum(net_err_vec)
     if (n_net > 0) {
       msg <- sprintf(
-        "%d of %d reference lookups did not complete (network error); the bib_match table may be incomplete. Re-run add_bib_match() with a stable connection for full data.",
+        "%d of %d reference lookups did not complete (no connection, or no usable answer from Crossref); the bib_match table may be incomplete. Re-run add_bib_match() with a stable connection for full data.",
         n_net, nrow(cr_data))
       message(msg)
       logger("add_bib_match", list(network_errors = n_net,
@@ -1077,7 +1078,7 @@ add_bib_match <- function(paper, min_score = 50) {
   # so a network failure on one paper is not masked by another paper's success
   paper_looked_up <- \(pid) {
     pi <- cr_data$paper_id == pid
-    any(pi) && !all(net_err_vec[pi])
+    any(pi) && !all(no_answer[pi])
   }
   if (.is_paper(paper)) {
     bib_match_table$paper_id <- NULL
@@ -1238,11 +1239,12 @@ openalex_doi <- function(doi, select = NULL) {
     i <- valid_idx[j]
     resp <- resps[[j]]
     failed <- is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400
-    limit <- if (!failed) NULL else .openalex_limit(resp)
-    oa[[i]] <- if (!is.null(limit)) list(DOI = doi[i], error = limit) else
-      if (failed) list(DOI = doi[i], error = "not found") else
+    # "not found" only when OpenAlex said so, else why there is no record (#541)
+    reason <- .openalex_limit(resp) %||%
+      sub("^unfound$", "not found", .unread_reason(resp, "OpenAlex"))
+    oa[[i]] <- if (failed) list(DOI = doi[i], error = reason) else
       tryCatch(.openalex_add_abstract(httr2::resp_body_json(resp)),
-               error = \(e) list(DOI = doi[i], error = "not found"))
+               error = \(e) list(DOI = doi[i], error = reason))
   }
   return(oa)
 }

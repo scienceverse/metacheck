@@ -111,6 +111,33 @@ repo_info_cache_clear <- function() {
   TRUE
 }
 
+# Why a record was not read, for the column `error` of the *_info() functions,
+# from the answer of its host (`resp`, NULL when none came). "unfound" only
+# when the host said that it has no such record, with one of the statuses in
+# `gone`. A host that is down, that refuses the request or whose limit is
+# reached says nothing about the record: every such deposit was reported as
+# "unfound", as if its link were wrong (#541).
+.unread_reason <- function(resp, host, gone = c(404L, 410L)) {
+  status <- if (inherits(resp, "httr2_response")) httr2::resp_status(resp) else NA_integer_
+  if (status %in% gone) return("unfound")
+  if (is.na(status)) return(paste(host, "did not answer"))
+  # an answer that is not the record, such as a web page
+  if (status < 400L) return("parse_error")
+  if (status == 429L) return(sprintf("the rate limit of %s was reached (HTTP 429)", host))
+  sprintf(if (status == 408L || status >= 500L) "%s did not answer (HTTP %d)" else
+    "%s refused the request (HTTP %d)", host, status)
+}
+
+# What a request gives in place of a record that was not read: an empty list
+# with the reason in the attribute `unread`
+.unread <- function(resp, host) structure(list(), unread = .unread_reason(resp, host))
+
+# The end of the warning about such a record: `unfound` when its host does not
+# have it, else the reason
+.unread_text <- function(reason, unfound = " could not be found") {
+  if (identical(reason, "unfound")) unfound else paste0(" could not be read: ", reason)
+}
+
 # The records of an *_info() function with the column `error` that every
 # such function returns: NA for a record that was read. The single-record
 # functions add `error` only after a failure, so a call in which nothing
@@ -139,13 +166,18 @@ repo_info_cache_clear <- function() {
 .info_same_columns <- function(info, cols) {
   if (is.null(cols) || !is.data.frame(info) || !nrow(info)) return(info)
   if (!"error" %in% names(info) || anyNA(info$error)) return(info)
-  missing <- setdiff(names(cols), names(info))
-  if (!length(missing)) return(info)
-  for (col in missing) {
+  if (all(names(cols) %in% names(info))) return(info)
+  info <- .info_add_columns(info, cols)
+  info[c(setdiff(names(info), "error"), "error")]
+}
+
+# `info` with the columns of `cols` that it does not have, empty
+.info_add_columns <- function(info, cols) {
+  for (col in setdiff(names(cols), names(info))) {
     info[[col]] <- if (cols[[col]] == "list") vector("list", nrow(info)) else
       as.vector(rep(NA, nrow(info)), mode = cols[[col]])
   }
-  info[c(setdiff(names(info), "error"), "error")]
+  info
 }
 
 # The records of rbox_info(), aspredicted_info() and fsd_info() with the
