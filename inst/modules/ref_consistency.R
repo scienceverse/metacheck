@@ -44,10 +44,11 @@ ref_consistency <- function(paper, llm = llm_use()) {
   table <- dplyr::full_join(
     dplyr::mutate(bibs, .in_bib = TRUE),
     dplyr::mutate(xrefs, .cited = TRUE),
-    by = c("paper_id", "bib_id")
+    by = c("paper_id", "bib_id"),
+    na_matches = "never"
   ) |>
     dplyr::filter(is.na(.cited) | is.na(.in_bib)) |>
-    dplyr::left_join(text, by = c("paper_id", "text_id"))
+    dplyr::left_join(text, by = c("paper_id", "text_id"), na_matches = "never")
   table$text_id <- NULL
   is_missing <- is.na(table$.in_bib)
   table$.in_bib <- NULL

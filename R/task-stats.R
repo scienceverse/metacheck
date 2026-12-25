@@ -73,15 +73,21 @@
 # answer itself ("correct response", "corr_ans"); and words that make it a
 # count or share of right answers, or something else.
 .task_acc_words <- c("acc", "accuracy", "correct", "corr", "correctness", "crct", "iscorrect",
-                     "corrects", "hit", "error", "errors", "incorrect")
+                     "corrects", "hit", "error", "errors", "iserror", "incorrect")
 .task_answer_words <- c("resp", "response", "responses", "key", "keys", "ans", "answer", "button",
                         "side", "choice", "option", "word", "image", "stim", "stimulus", "location",
                         "position", "path", "action", "state", "item", "value", "letter")
 .task_acc_not_words <- c("rate", "prop", "proportion", "pct", "percent", "perc", "mean", "avg",
                          "average", "total", "sum", "count", "n", "num", "number", "feedback",
                          "eligible", "sd", "trials")
-# A column of wrong answers (1 is an error), by its name.
-.task_error_re <- "(^|[^a-z])(error|errors|incorrect)([^a-z]|$)"
+# A column of wrong answers (1 is an error), by its name (including camelCase
+# names such as isError / trialError, U297).
+.task_error_re <- "(^|[^a-z]|^(?:is|trial|resp|response|choice|key))(error|errors|incorrect)([^a-z]|$)"
+.task_is_error_col <- function(nm) {
+  if (!length(nm) || is.na(nm)) return(FALSE)
+  any(.task_name_words(nm)[[1]] %in% c("error", "errors", "incorrect", "iserror")) ||
+    grepl(.task_error_re, tolower(trimws(nm)), perl = TRUE)
+}
 .task_trial_re <- paste0(
   "^(trial|trials)([._ ]?(n|nr|num|number|no|index|idx|id|count|counter|in[._ ]?block))?$|",
   "^trialnum|thisn$|^event[._ ]index$|^count_trial")
@@ -488,7 +494,7 @@
   kind <- which(low %in% .task_kind_cols)
   kind <- kind[vapply(kind, filled, numeric(1)) > 0]
   if (length(kind)) roles[[".kind"]] <- nm[kind[1]]
-  attr(roles, "error") <- length(acc) > 0 && grepl(.task_error_re, low[acc], perl = TRUE)
+  attr(roles, "error") <- length(acc) > 0 && .task_is_error_col(nm[acc])
   if (length(acc_one_value)) attr(roles, "correct_one_value") <- nm[acc_one_value]
   roles
 }
@@ -1529,7 +1535,7 @@
                  .task_label_stem(r$label), r$frame, sep = "\x01")
     if (!key %in% keys) next
     correct <- .task_as_correct(r$table[[cn]])
-    error <- grepl(.task_error_re, tolower(trimws(cn)), perl = TRUE)
+    error <- .task_is_error_col(cn)
     r$table$.correct <- if (error) !correct else correct
     r$roles[[".correct"]] <- cn
     attr(r$roles, "error") <- error

@@ -592,11 +592,13 @@ grobid_to_bibr <- function(xml_path,
   tab_divs <- ft[first_s & no_header & tab_n, "div"]
   ft[ft$div %in% tab_divs, "section"] <- "table"
 
-  # assume sections are the same class as previous if unclassified (after abstract)
+  # assume sections are the same class as previous if unclassified (after abstract),
+  # but never carry "references" onto trailing sections such as appendices (U377)
   for (i in seq_along(ft$section)) {
     if (i > 1 &
         !abstract[i] &
         isFALSE(abstract[i - 1]) &
+        !identical(ft$section[i - 1], "references") &
         is.na(ft$section[i])) {
       ft$section[i] <- ft$section[i - 1]
     }

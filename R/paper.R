@@ -757,6 +757,16 @@ ref_table <- function(paper) {
     if (nrow(bib_match) == 0) {
       bib <- bib_orig
     } else {
+      # Preserve an existing reference DOI when the matched record has none (U363)
+      if ("doi" %in% names(bib_orig) && "doi" %in% names(bib_match)) {
+        miss <- is.na(bib_match$doi) | !nzchar(trimws(bib_match$doi))
+        if (any(miss)) {
+          idx <- match(paste0(bib_match$paper_id[miss], "\r", bib_match$bib_id[miss]),
+                       paste0(bib_orig$paper_id, "\r", bib_orig$bib_id))
+          keep <- !is.na(idx)
+          bib_match$doi[which(miss)[keep]] <- bib_orig$doi[idx[keep]]
+        }
+      }
       bib <- dplyr::anti_join(bib_orig, bib_match,
                               by = c("paper_id", "bib_id")) |>
         dplyr::bind_rows(bib_match) |>

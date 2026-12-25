@@ -112,7 +112,7 @@ test_that("convert_behaverse reads an Inquisit iqdat file", {
   expect_true("generalization_1" %in% names(docs))
   doc <- docs[["generalization_1"]]
   expect_true(behaverse_validate(doc)$valid)
-  expect_equal(doc$Response[[1]]$response_time, 845)
+  expect_equal(doc$Response[[1]]$response_time, 0.845)
 })
 
 test_that("convert_behaverse reads a jsPsych file and maps rt", {
@@ -156,7 +156,7 @@ test_that("convert_behaverse reads an E-Prime text export", {
   expect_true("naming" %in% names(docs))
   doc <- docs[["naming"]]
   expect_true(behaverse_validate(doc)$valid)
-  expect_equal(doc$Response[[1]]$response_time, 500)
+  expect_equal(doc$Response[[1]]$response_time, 0.5)
 })
 
 # ── text_peek + file classification ───────────────────────────────────────────

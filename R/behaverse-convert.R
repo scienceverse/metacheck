@@ -254,6 +254,10 @@
   machinery
 }
 
+# Convert millisecond response times (Inquisit, jsPsych, E-Prime) to seconds,
+# as required by the Behaverse schema (U334).
+.bh_ms_to_s <- function(x) if (is.null(x) || is.na(x)) NULL else x / 1000
+
 # ── Reader: Inquisit .iqdat ───────────────────────────────────────────────────
 # Trial-level, one row per trial. subject/blocknum/blockcode/trialcode/response/
 # correct/latency/stimulusitem1/stimulusonset1. blockcode identifies the
@@ -272,7 +276,7 @@
       stimulus_description = .bh_str(g("stimulusitem1")[i]),
       stimulus_onset       = .bh_num(g("stimulusonset1")[i]),
       response_description = .bh_str(g("response")[i]),
-      response_time        = .bh_num(g("latency")[i]),
+      response_time        = .bh_ms_to_s(.bh_num(g("latency")[i])),
       correct              = .bh_bool(g("correct")[i])),
       rid = i)
   })
@@ -298,7 +302,7 @@
       trial_index          = g("trial_index")[i],
       stimulus_description = .bh_str(g("stimulus")[i]),
       response_description = .bh_str(g("response")[i]),
-      response_time        = .bh_num(g("rt")[i]),
+      response_time        = .bh_ms_to_s(.bh_num(g("rt")[i])),
       correct              = .bh_bool(g("correct")[i])),
       rid = i)
   })
@@ -372,7 +376,7 @@
       stimulus_type        = .bh_str(t[["stimulus_TYPE"]] %||% t[["trial_TYPE"]]),
       stimulus_description = .bh_str(t[["image"]] %||% t[["stimulus"]]),
       response_description = .bh_str(.bh_eprime_field(t, ".RESP")),
-      response_time        = rt,
+      response_time        = .bh_ms_to_s(rt),
       correct              = .bh_bool(acc)),
       rid = i)
   })
