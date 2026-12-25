@@ -3,12 +3,17 @@
 # The prompt, the type specification and the rules that turn the answers into a
 # verdict are version 5w of the check developed and validated in the repository
 # Lakens/llm_p_ci_interpretation (folder validation_report). They were compared
-# with 924 sentences coded by a person, using gpt-oss:120b at low reasoning
+# with 924 sentences that we coded, using gpt-oss:120b at low reasoning
 # effort. Do not change their wording without validating them again.
 # Two rules were added after 5w: .p_nonsig_not_reliable() and .p_nonsig_denial().
 
 # Words that show that a phrase is about statistical significance
 .p_nonsig_sig_words <- "signific|statistic|reliab|robust|reject"
+
+# Percentage of the flags that a person also classified as a misinterpretation, in
+# the 924 sentences of the validation with gpt-oss:120b (339 of 359 red flags, 74 of
+# 93 yellow ones)
+.p_nonsig_flags_right <- c(red = 94, yellow = 80)
 
 # Prompt ----
 
@@ -285,11 +290,14 @@ Answer each field, in this order:
 
 # Turns the answers of the LLM into a verdict for each sentence:
 # - misinterpreted: TRUE, FALSE, or NA when there is no usable answer
-# - certainty: "clear" when the sentence has no word about significance. When it
-#   has one, the LLM had to decide which result the word belongs to, and it makes
-#   more mistakes there: "possible".
+# - flag: "red" when the sentence has no word about significance. When it has one,
+#   the LLM had to decide which result the word belongs to, and it makes more
+#   mistakes there: "yellow". NA when the sentence is not flagged.
 # - misinterpretation_type: "nonsig_absence", "nonsig_not_found" (milder) or
 #   "p_no_evidence"
+# - feedback: advice for a flagged sentence. It gives examples and does not quote the
+#   sentence, because the quote of the LLM is not always literal. The explanation of
+#   the LLM is not used: a rule below can change the verdict it explains.
 .p_nonsig_verdict <- function(table) {
   as_text <- function(x) trimws(as.character(x))
   table$claim_form <- tolower(as_text(table$claim_form))
@@ -346,9 +354,12 @@ Answer each field, in this order:
   flagged <- table$misinterpreted %in% TRUE
 
   sig_word <- grepl(.p_nonsig_sig_words, table$sentence, ignore.case = TRUE)
-  table$certainty <- ifelse(flagged, ifelse(sig_word, "possible", "clear"), NA_character_)
+  table$flag <- ifelse(flagged, ifelse(sig_word, "yellow", "red"), NA_character_)
 
-  evidence <- grepl("\\bevidence\\b|\\bsupport", table$quoted_claim, ignore.case = TRUE)
+  # with a negation: "supporting the assumption" is a claim that something holds
+  evidence <- grepl("\\bevidence\\b|\\bsupport", table$quoted_claim, ignore.case = TRUE) &
+    grepl("\\b(no|not|nor|neither|without|cannot|lack\\w*|little|fail\\w*)\\b|n't\\b",
+          table$quoted_claim, ignore.case = TRUE, perl = TRUE)
   table$misinterpretation_type <- dplyr::case_when(
     !flagged ~ NA_character_,
     evidence ~ "p_no_evidence",
@@ -357,51 +368,57 @@ Answer each field, in this order:
   )
 
   similar <- grepl("similar|comparabl|equally", table$quoted_claim, ignore.case = TRUE)
-  table$feedback <- dplyr::case_when(
+  undetected <- function(what) {
+    sprintf(", without clearly indicating that there can be %s that the statistical test did not detect.", what)
+  }
+  advice <- dplyr::case_when(
     table$misinterpretation_type %in% "p_no_evidence" ~
-      "Non-significant p-values do provide some evidence or support for a hypothesis. P-values are not useful measures of evidence, and if you want to quantify evidence or support, consider reporting a likelihood-based statistic.",
-    table$misinterpretation_type %in% "nonsig_not_found" ~
-      "Saying that no effect or difference was found can be defensible, because it describes the outcome of the test. But readers often take it to mean that there is no effect. Write 'no statistically significant difference was found', so it is clear that the test did not reject the null hypothesis, not that the effect is absent.",
-    table$misinterpretation_type %in% "nonsig_absence" & similar ~
-      "Using words such as similar or comparable stresses the possibility that two numbers are the same, when their confidence intervals often do not exclude more substantial differences. Replace the statement with one that does more justice to the remaining uncertainty in the data.",
+      "Misinterpretations like these often contain statements such as 'there was no evidence for an effect'. A p value is not a measure of evidence, and there can be an effect that the statistical test did not detect. Write 'the effect was not statistically significant' instead.",
+    table$misinterpretation_type %in% "nonsig_not_found" ~ paste0(
+      "Misinterpretations like these often contain statements such as 'no effect was found'", undetected("an effect"),
+      " Write 'no statistically significant effect was found' instead."),
+    flagged & table$claim_form %in% "conclusion" ~ paste0(
+      "Misinterpretations like these often contain conclusions, for example 'so the groups were equally skilled' or 'so the assumption was met'", undetected("a difference or a violation"),
+      " Leave out conclusions that are only true if there is no difference or no violation."),
+    flagged & similar ~ paste0(
+      "Misinterpretations like these often contain statements such as 'accuracy was similar in both groups'", undetected("a difference"),
+      " Write 'accuracy did not differ statistically significantly' instead, and report the confidence interval to show which differences remain possible."),
+    flagged ~ paste0(
+      "Misinterpretations like these often contain statements, for example 'the groups did not differ' or 'the assumption was met'", undetected("a difference or a violation"),
+      " Write, for example, 'there was no statistically significant difference' or 'there was no statistically significant violation of the assumption' instead."),
     TRUE ~ NA_character_
   )
+  table$feedback <- advice
 
   table
 }
 
 # Report ----
 
-# The table of judged sentences for the report: clear misinterpretations first,
-# then possible ones, then sentences without an answer, then the rest
+# The table of judged sentences for the report: red flags first, then yellow ones,
+# then sentences without an answer, then the rest
 .p_nonsig_report_table <- function(judged) {
   rank <- dplyr::case_when(
-    judged$certainty %in% "clear" ~ 1,
-    judged$certainty %in% "possible" ~ 2,
+    judged$flag %in% "red" ~ 1,
+    judged$flag %in% "yellow" ~ 2,
     is.na(judged$misinterpreted) ~ 3,
     TRUE ~ 4
   )
   judged <- judged[order(rank), , drop = FALSE]
   rank <- sort(rank)
 
+  flagged <- "In our validation, %d%% of sentences flagged like this were classified as misinterpretations."
   verdict <- c(
-    "<span style=\"color:#c00\">clear misinterpretation</span>",
-    "<span style=\"color:#a15c00\">possible misinterpretation</span>",
-    "not checked: no usable answer",
-    "<span style=\"color:#080\">correctly interpreted</span>"
+    sprintf("<span style=\"color:#c00\">%s</span>", sprintf(flagged, .p_nonsig_flags_right[["red"]])),
+    sprintf("<span style=\"color:#a15c00\">%s</span>", sprintf(flagged, .p_nonsig_flags_right[["yellow"]])),
+    "Not checked: the model gave no usable answer.",
+    "<span style=\"color:#080\">No misinterpretation detected.</span>"
   )[rank]
-  explanation <- ifelse(is.na(judged$explanation), "", judged$explanation)
-  has_feedback <- !is.na(judged$feedback)
-  explanation[has_feedback] <- paste(explanation[has_feedback], judged$feedback[has_feedback])
-  explanation[rank == 2] <- paste(
-    explanation[rank == 2],
-    "The sentence contains a word related to significance, so check which result that word refers to."
-  )
 
   data.frame(
     Statistic = gsub(" \\[(non)?significant\\]", "", judged$statistic),
     Sentence = judged$expanded,
     Verdict = verdict,
-    Explanation = explanation
+    Advice = ifelse(is.na(judged$feedback), "", judged$feedback)
   )
 }
