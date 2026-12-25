@@ -16,11 +16,11 @@
 #' @returns the modified request
 #' @keywords internal
 .osf_headers <- function(req, pat = .key_use("osf", check = .osf_key_check)) {
+  # No User-Agent of our own: since 24 December 2026 the OSF refuses (403)
+  # every request whose User-Agent contains "metacheck", a block the OSF
+  # says starts by itself after many downloads; httr2's own name is sent.
   req <- req |>
-    httr2::req_headers(
-      `User-Agent` = "metacheck",
-      Accept = "application/vnd.api+json"
-    )
+    httr2::req_headers(Accept = "application/vnd.api+json")
   pat <- pat %||% ""
   if (!nzchar(pat)) {
     return(req)
@@ -104,10 +104,8 @@ osf_pat <- function(pat = NULL) {
     httr2::req_error(is_error = \(r) FALSE)  |>
     httr2::req_timeout(15) |>
     httr2::req_retry(max_tries = 2, retry_on_failure = TRUE) |>
-    httr2::req_headers(
-      `User-Agent` = "metacheck",
-      Accept = "application/vnd.api+json"
-    )
+    # no User-Agent of our own, as in .osf_headers()
+    httr2::req_headers(Accept = "application/vnd.api+json")
 
   # try anonymously
   sc_anon <- tryCatch(
@@ -530,6 +528,30 @@ osf_pat <- function(pat = NULL) {
     identical(e$source$parameter, "embed"), logical(1)))
 }
 
+# Whether an OSF refusal (HTTP 401 or 403) is a block of the request, not
+# the OSF API's answer about the item. The API answers a private, embargoed
+# or withdrawn item, and a refused token, with its list of errors
+# ({"errors": [{"detail": ...}]}). When the OSF blocks a client, as it did
+# from 24 December 2026 for every request whose User-Agent contained
+# "metacheck" after many downloads, it answers {"code": "403", "message":
+# "Forbidden", "RequestId": ...}, without that list (both checked
+# 2026-12-25). Such a refusal says nothing about the item: it was reported as
+# "private", also for public projects (PsyArXiv pzmer_v1, osf.io/us4mb).
+.osf_blocked <- function(resp) {
+  if (is.null(resp) || inherits(resp, "error")) return(FALSE)
+  if (!httr2::resp_status(resp) %in% c(401L, 403L)) return(FALSE)
+  body <- tryCatch(httr2::resp_body_json(resp, simplifyVector = FALSE),
+                   error = \(e) NULL)
+  # an empty or unreadable answer is not taken for a block: only the answer
+  # seen is
+  is.list(body) && !is.null(body$code) && is.null(body$errors)
+}
+
+# The reason given for an item whose request the OSF blocked (.osf_blocked());
+# "did not answer", as for a server error, so that it is read as worth trying
+# again later
+.osf_blocked_reason <- "the OSF API did not answer: it blocked the request (HTTP 403, without the reason it gives for a private item), as it does after many requests; try again later"
+
 #' Parse an OSF API response into a data frame
 #'
 #' @param resp an httr2 response
@@ -550,6 +572,10 @@ osf_pat <- function(pat = NULL) {
     if (sc == 200) {
       content <- httr2::resp_body_json(resp, simplifyVector = TRUE)
       all_data <- content$data
+    } else if (sc %in% c(401, 403) && .osf_blocked(resp)) {
+      warning(if (is.na(id)) "An OSF resource" else id, ": ", .osf_blocked_reason,
+              call. = FALSE)
+      return(data.frame(osf_id = id, osf_type = "error", error = .osf_blocked_reason))
     } else if (sc %in% c(401, 403)) {
       return(data.frame(osf_id = id,
                         osf_type = "private",
@@ -1054,8 +1080,9 @@ osf_user_projects <- function(user_id, pb = NULL) {
       resp <- resps[[i]]
       if (is.null(resp) || inherits(resp, "error")) next
       if (httr2::resp_status(resp) != 200) {
-        # 401/403 means the project exists but this token cannot read it
-        if (httr2::resp_status(resp) %in% c(401, 403)) {
+        # 401/403 means the project exists but this token cannot read it,
+        # unless the OSF blocked the request (.osf_blocked())
+        if (httr2::resp_status(resp) %in% c(401, 403) && !.osf_blocked(resp)) {
           out$public[unnamed[i]] <- FALSE
         }
         next

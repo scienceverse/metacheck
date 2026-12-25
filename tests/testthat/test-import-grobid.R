@@ -792,3 +792,22 @@ test_that(".process_full_text still splits where an abbreviation ends a sentence
   # the last word of a paragraph
   expect_equal(split("This is A vs."), "This is A vs.")
 })
+
+test_that(".process_full_text splits after a single capital that is no initial", {
+  split <- function(x) {
+    .process_full_text(data.frame(
+      p = 1, div = 1, section = NA_character_, header = "demo",
+      formatted = paste0("<p>", x, "</p>")
+    ))$text
+  }
+  two <- list(
+    c("We used the lme4 package in R.", "The model was linear."),
+    c("The rats got vitamin D.", "This was mixed in <b>food</b>."),
+    c("It is common in the U.S.", "We asked adults."),
+    c("Values are in Appendix B.", "For each site we took one.")
+  )
+  for (x in two) expect_equal(split(paste(x, collapse = " ")), gsub("</?b>", "", x))
+  one <- c("This is by J. Smith and R. A. Fisher.", "It grows with S. Typhimurium.",
+           "B. The panel shows the mean.")
+  for (x in one) expect_equal(split(x), x)
+})

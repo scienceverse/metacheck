@@ -141,7 +141,7 @@ test_that(".xml_read_grobid puts back the signs of some later APA articles (U281
   expect_equal(read_p("p # .002, P , 0.05 and P 5 0.035"), "p \u2264 .002, P < 0.05 and P = 0.035")
   expect_equal(
     read_p("p = .02, h p 2 = .16, h 2 p = .25; cis-h 2 p&lt;0.01, cis\u2010h 2 p = 0.03"),
-    "p = .02, \u03b7p\u00b2 = .16, \u03b7p\u00b2 = .25; cis-h 2 p<0.01, cis\u2010h 2 p = 0.03"
+    "p = .02, \u03b7p\u00b2 = .16, \u03b7p\u00b2 = .25; cis-h 2 p<0.01, cis-h 2 p = 0.03"
   )
   expect_equal(
     read_p("t(60) = \u00c05.5, p , .001, h G 2 = .06, h p 2 , .001"),
@@ -164,6 +164,112 @@ test_that(".xml_read_grobid puts back the signs of some later APA articles (U281
     "CaCl 2 , 0.5 mol, in 85% N 2 ,10% H 2 (P value < 0.05; 2015 , 2016), h2 = .45"
   )
   expect_equal(read_p("\u00c0 18 mois"), "\u00c0 18 mois")
+})
+
+test_that(".xml_read_grobid puts back the signs written against a p", {
+  # one font: the keys of the signs
+  expect_equal(
+    read_p("(P,0.05), P.0.05, P50.032, *P,0.01, P51.000, Pf0.01 and P. 0.05"),
+    "(P < 0.05), P > 0.05, P = 0.032, *P < 0.01, P = 1.000, P \u2264 0.01 and P > 0.05"
+  )
+  expect_equal(read_p("Pf0.05, Po0.292"), "P \u2264 0.05, P \u2265 0.292")
+  # another font: "o" is "<" and "4" is ">"
+  expect_equal(
+    read_p("*Po0.05, **Po0.01, P o 0.001; P40.05"),
+    "*P < 0.05, **P < 0.01, P < 0.001; P > 0.05"
+  )
+  expect_equal(read_p("p ! 0.05, P!.2"), "p \u2265 0.05, P \u2265 .2")
+  expect_equal(read_p("95% CI for p [.05, .10]"), "95% CI for p [.05, .10]")
+  # labels, a time point, a protein and an injection, also in files with the fonts
+  text <- "P5 and P4.2, P5.1, P50 of 0.3; at Po.6 m; Cas-P, 0.334; i.p. 0.02 ml; the p, 0.5"
+  expect_equal(read_p(text), text)
+  expect_equal(read_p(paste("P,0.05;", text)), paste("P < 0.05;", text))
+  expect_equal(read_p(paste("Po0.05;", text)), paste("P < 0.05;", text))
+  # "P40.05" and "P50.05" only with other signs of their font
+  expect_equal(read_p("P40.05, P50.05"), "P40.05, P50.05")
+  # not in a publisher's XML
+  expect_equal(read_p("P,0.05, Po0.05", pdf_repairs = FALSE), "P,0.05, Po0.05")
+
+  p <- extract_p_values(read_p("(P50.032), (Po0.292), Pf0.01"))
+  expect_equal(p$p_comp, c("=", "\u2265", "\u2264"))
+  expect_equal(p$p_value, c(.032, .292, .01))
+})
+
+test_that(".xml_read_grobid puts back the signs of other statistics than p-values", {
+  # "5" is "=" and "6" is "\u00b1" in the font with the comma for "<"
+  expect_equal(
+    read_p("P,0.05 (n530), n510, n 5 12, df 5 24, t(20) 5 2.87, F(1, 20)54.31, r 5 .35, r5.40, OR51.5"),
+    paste("P < 0.05 (n = 30), n = 10, n = 12, df = 24, t(20) = 2.87, F(1, 20) = 4.31,",
+          "r = .35, r = .40, OR = 1.5")
+  )
+  expect_equal(
+    read_p("P,0.05; mean 6 SD (2.67 6 0.38), 37.268.6 year, 126 6 16 ms, 0 2 4 6 8 10"),
+    "P < 0.05; mean \u00b1 SD (2.67 \u00b1 0.38), 37.2 \u00b1 8.6 year, 126 \u00b1 16 ms, 0 2 4 6 8 10"
+  )
+  # the "2" can be a minus; a genome's N50, a strain and a label
+  text <- "t 5 22.87, N50 of 1 Mb, strain N5, W50, group 5 6"
+  expect_equal(read_p(paste("P,0.05;", text)), paste("P < 0.05;", text))
+  text <- "n530, n 5 12, mean 6 SD (2.67 6 0.38), 37.268.6"
+  expect_equal(read_p(text), text)
+
+  # with the quarter for "=", "6" is "\u00b1", unless the file has that sign
+  expect_equal(read_p("p \u00bc .04, age \u00bc 20.65 6 2.09"), "p = .04, age = 20.65 \u00b1 2.09")
+  expect_equal(read_p("p \u00bc .04, 1.2 \u00b1 0.3, (0.11 6 0.02)"), "p = .04, 1.2 \u00b1 0.3, (0.11 6 0.02)")
+  # a row of a table is no reason to change a 6
+  expect_equal(read_p("p \u00bc .04; Spread 4.368 6 0.728 102.48"), "p = .04; Spread 4.368 6 0.728 102.48")
+
+  expect_equal(read_p("3 \u00c2 3 mm, 2.0\u00c22.0, 2.8 \u00c2 10 \u00c03, \u00c2ge"),
+               "3 \u00d7 3 mm, 2.0\u00d72.0, 2.8 \u00d7 10 \u22123, \u00c2ge")
+
+  # a raised decimal point, which extract_p_values() reads
+  expect_equal(read_p("p = 0\u00c10007, \u00c0 1\u00c165, \u00c1lvarez"), "p = 0\u00b70007, \u00c0 1\u00b765, \u00c1lvarez")
+  expect_equal(extract_p_values(read_p("p = 0\u00c10007"))$p_value, .0007)
+
+  # a colon for the decimal point, and other brackets
+  expect_equal(
+    read_p("F\u00f02; 36\u00de \u00bc 7:56, p \u00bc 0:0018, r\u00f034\u00de \u00bc :40, b \u00bc \u00c02:19, n = 8:8:8, 1:3"),
+    "F(2, 36) = 7.56, p = 0.0018, r(34) = .40, b = \u22122.19, n = 8:8:8, 1:3"
+  )
+  expect_equal(read_p("d = 1:3, \u00de\u00f3r\u00f0ard\u00f3ttir"), "d = 1:3, \u00de\u00f3r\u00f0ard\u00f3ttir")
+})
+
+test_that(".xml_read_grobid puts back the eta after \"partial\"", {
+  expect_equal(
+    read_p("large (partial Z2 = .576; partial h 2 = 0.38, Partial g p 2 &lt; .01), partial r 2 = .06, partial R 2 = .08"),
+    "large (partial \u03b7\u00b2 = .576; partial \u03b7\u00b2 = 0.38, Partial \u03b7p\u00b2 < .01), partial r\u00b2 = .06, partial R\u00b2 = .08"
+  )
+})
+
+test_that(".xml_read_grobid writes special spaces and signs as ordinary ones", {
+  for (repairs in c(TRUE, FALSE)) {
+    expect_equal(
+      read_p("p\u00a0&lt;\u00a0.05, p\u2009=\u2009.03, p\u202f&gt;\u202f.1", pdf_repairs = repairs),
+      "p < .05, p = .03, p > .1"
+    )
+    expect_equal(
+      read_p("p \uff1c .05, p \u02c2 .01, p \uff1e .1, p \u02c3 .2, p \uff1d .3, p \u2a7d .4, p \u2267 .5",
+             pdf_repairs = repairs),
+      "p < .05, p < .01, p > .1, p > .2, p = .3, p \u2264 .4, p \u2265 .5"
+    )
+    expect_equal(read_p("p\u2010value = .03, non\u2011word, signi\u00adficant", pdf_repairs = repairs),
+                 "p-value = .03, non-word, significant")
+  }
+})
+
+test_that("a p-value with special spaces or hyphens is found in the legends and tables of a publisher's XML", {
+  jats <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group><article-title>A title</article-title></title-group>",
+    "</article-meta></front><body><sec><title>Results</title><p>An effect, p\u00a0=\u00a0.04.</p>",
+    "<fig id='f1'><label>Figure 1</label><caption><p>Means. *p\u00a0&lt;\u00a0.05.</p></caption></fig>",
+    "<table-wrap id='t1'><label>Table 1</label><caption><p>Tests.</p></caption><table>",
+    "<thead><tr><th>Region</th><th>Test</th><th>P\u2010value</th></tr></thead>",
+    "<tbody><tr><td>A</td><td>F\u00a0=\u00a083.75, p\u2009&lt;\u2009.001</td><td>0.020</td></tr></tbody>",
+    "</table></table-wrap></sec></body></article>"
+  ), jats, useBytes = TRUE)
+  p <- extract_p_values(read(jats))
+  expect_setequal(paste(p$place, p$p_comp, p$p_value),
+                  c("body = 0.04", "figure_caption < 0.05", "table_cell < 0.001", "table_cell = 0.02"))
 })
 
 test_that(".xml_read_grobid puts back a \"=\" that is read as one quarter", {
