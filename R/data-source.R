@@ -20,6 +20,29 @@
 # live-data search: 83.4%); on the 150 Meta-Psychology papers with hand labels
 # of new data from people, wrong red results went from 34 to 8.
 #
+# In December 2026 the rule was revised on journal articles, which it had not been
+# made for: it took papers about companies, plants, insects or old books for
+# studies with people. The revision used 5,327 articles from 34 collections (most
+# with the ethics statement the publisher lists apart from the text as a label,
+# hidden from the rule) and 1,500 articles that language-model readers read
+# (title, abstract, method and every sentence with a word about ethics).
+# The rule was then fixed and used once on 2,100 articles drawn at random from
+# all 51,081, which nobody had looked at, and which were read in the same way.
+# In the 2,013 that are in English:
+# - of 1,331 articles with the authors' own data or obtained records, 1,264 (95%)
+#   were judged to need a statement (the earlier rule: 1,148, 86%);
+# - of 672 other articles, 549 (82%) were judged to need none (earlier: 355, 53%);
+# - of 535 articles reported as lacking a statement, 472 (88%, 95% CI 85 to 91)
+#   lacked one (earlier: 463 of 728, 64%);
+# - of 498 articles that lacked one, 472 (95%, 95% CI 92 to 96) were reported.
+# Of these, 210 were read twice, and the readings differed on one. As both
+# readers were the same language model, this does not show that they were right.
+# The 87 articles in other languages were judged badly (22 of 520 missing
+# statements were in these), so the rule no longer judges them. That, and
+# repairs for causes of error that several of the 2,100 articles shared (museum
+# specimens, more open resources), were made after the test and have not been
+# measured on new articles.
+#
 # What the signs mean:
 #
 # - own collection: consent given, people recruited, paid or sent through a
@@ -30,8 +53,19 @@
 #   included, a named cohort or survey without "we" or "our") and not in the
 #   future tense (a protocol, counted separately). "Data were collected", a
 #   power analysis and participant columns in the authors' own deposit name no
-#   people, and only add to these.
-# - paper type, named in the title or abstract: review or meta-analysis,
+#   people, and only add to these. A sign counts only in a sentence that names
+#   people or animals with a backbone (or octopuses and squid), or that stands
+#   under a heading about participants: samples, plants and companies are also
+#   "recruited", "aged" or "surveyed". Not in the acknowledgements, the author
+#   contributions or the funding, and not about helpers who coded the data.
+# - other living things: a paper about insects, plants, microbes or cell lines
+#   also writes of "adults", "females" and "animals"; there only words that nobody
+#   uses for those count as people or animals.
+# - how often the paper names people: a paper that hardly names participants or
+#   patients is about something else; one that names them throughout its method
+#   is a study with them.
+# - paper type, named in the title or abstract, or declared by the publisher
+#   (`info$article_type`: "editorial", "review-article"): review or meta-analysis,
 #   tutorial or software, simulation study, commentary. Such a paper needs
 #   more own-collection signs before it counts as collecting data: a review
 #   at least three, one of them in the first person; the others at least two,
@@ -52,8 +86,9 @@
 #   "aggregate data", surveillance data, language models tested) without
 #   records of individuals, or the paper's statement that it has no data.
 #
-# The rule answers "uncertain" when the signs do not decide, and "no text"
-# for a paper without text. (The evaluation left out 185 preprints whose
+# The rule answers "uncertain" when the signs do not decide, "other language"
+# for an article that is not in English, as the signs are English words, and
+# "no text" for a paper without text. (The evaluation left out 185 preprints whose
 # report page held one line of at most 80 characters instead of the text.)
 
 # months and seasons followed by a year are dates, not citations
@@ -62,18 +97,50 @@
 # the signs that the authors collected data from people or animals; each but
 # `generic` names people or animals
 .ds_kinds <- list(
-  consent = r"---(\b(gave|give|provided|obtained|signed)\s+(their\s+)?(written|verbal|oral|electronic|online|digital)?\s*(and\s+\w+\s+)?(informed\s+)?(consent|assent)|consent\s+(was|were)\s+obtained)---",
+  consent = r"---(\b(gave|give|provided|obtained|signed)\s+(their\s+)?(written|verbal|oral|electronic|online|digital)?\s*(and\s+\w+\s+)?(informed\s+)?(consent|assent)|consent\s+(was|were)\s+obtained|\bconsenting\s+(\w+\s+)?(patients|adults|donors|volunteers|participants|parents)|\b(with|after|following)\s+(the\s+|their\s+)?(prior\s+)?(written\s+)?informed\s+consent\b|\bverbal\s+consent\b)---",
   recruit = r"---(\b(were|was|been)\s+recruited\b|\brecruited\s+(via|through|from|using|on)\b|\brecruitment\s+(took place|was|occurred)|\bwe\s+(recruited|enrolled)\b)---",
-  pay = paste0(r"---(\bprolific\b|\bm-?turk\b|mechanical turk|\bsona\b|cloudresearch|course credits?|\b(were|was)\s+(paid|compensated|reimbursed)\b|\bmonetary\s+(compensation|reward)|gift\s+(cards?|vouchers?)|\bhonorarium\b|received\s+[$)---",
+  pay = paste0(r"---((?-i:\bProlific\b)|\bm-?turk\b|mechanical turk|(?-i:\bS(ona|ONA)\b)|cloudresearch|course credits?|\b(were|was)\s+(paid|compensated|reimbursed)\b|\bmonetary\s+compensation|gift\s+(cards?|vouchers?)|\bhonorarium\b|received\s+[$)---",
                "\u00a3\u20ac", r"---(]\s?\d)---"),
   sample = r"---(\bM\s?age\b|\bmean\s+age\b|\bage\s+range\b|\baged\s+(between\s+)?\d|\b\d+(\.\d+)?\s?%\s+(were\s+)?(female|women|male|men)\b|\(\s?\d+\s+(female|women|males?|men)\b|\b\d+\s+(women|men|females|males)\s+(and|,))---",
-  procedure = r"---(\bparticipants\s+(completed|were\s+(asked|instructed|presented|shown|randomly|randomized|told|seated|tested))|\bwere\s+randomly\s+assigned)---",
+  procedure = r"---(\b(participants|subjects|patients|volunteers|respondents|children|students|adults)\s+(\w+ly\s+)?(completed|performed|viewed|rated|listened|took\s+part|participated|were\s+(\w+\s+)?(asked|instructed|presented|shown|randomly|randomi[sz]ed|told|seated|tested|habituated|familiari[sz]ed|invited|trained|informed))|\b(participants|subjects|respondents|volunteers|players)\s+(\w+ly\s+)?(decided|chose|earned|received|played|answered|read|saw|heard|judged|indicated|responded|reported|learned|filled|pressed|gave|provided|were\s+(\w+\s+)?(paired|matched|assigned|exposed|required|given|recorded|measured|assessed|scanned|fitted))\b|\bwe\s+(tested|recruited|asked|invited)\s+([\w-]+\s+){0,4}(participants|adults|infants|children|speakers|students|patients|volunteers)|\bwere\s+randomly\s+(assigned|allocated|divided))---",
   generic = r"---(\b(data|responses)\s+(were|was)\s+collected\b|\bwe\s+(collected|tested|measured)\b|\bdata\s+collection\s+(took\s+place|was\s+(conducted|carried|completed)|began|started|lasted)|\bwere\s+excluded\s+(from|because|due))---",
   interview = r"---(semi-?structured\s+interviews?|focus\s+groups?\s+(were|was)|\binterviews\s+(were|lasted)|\bwe\s+(surveyed|interviewed)\b)---",
-  animal = r"---(\b(mice|rats|monkeys|macaques|zebrafish|animals|pigs|dogs)\s+were\s+(housed|kept|maintained|trained|tested|bred|purchased|obtained)|\banimal\s+care\b|\bhoused\s+(in|under|individually))---"
+  animal = r"---(\bwere\s+(\w+\s+){0,2}(housed|bred|reared|caught|trapped|netted|ringed|banded|tagged|collared|weighed|an(a)?esthe\w+|sedated|euthani[sz]ed|sacrificed|killed|perfused|darted|immobili[sz]ed|immuni[sz]ed|hatched|electrofished|trawled|noosed|radio-?tagged|radio-?collared)\b|\bwe\s+(\w+\s+){0,2}(housed|captured|caught|trapped|ringed|banded|tagged|collared|an(a)?esthe\w+|euthani[sz]ed|sacrificed|injected|implanted)\b|\bhoused\s+(in|under|individually|singly)|\beuthanasia\b|\bear[- ]?tag\w*|\bmarked\s+with\s+([\w-]+\s+){0,3}(tags?|rings?|bands?|transponders?)|\bmist[- ]?nets?\b|\belectro-?fish(ed|ing)\b|\btrawl(ed|ing)\b|\bhand-?caught\b|\b(caught|captured)\s+(by\s+hand|with\s+(a\s+)?(\w+\s+)?(nets?|traps?|noose))|\bseine\s+net\w*|\blive-?trap\w*|\bplayback\s+(experiments?|trials?|sessions?)|\b(transmitters?|collars?|loggers?|geolocators?|(PIT|satellite|radio|GPS)[- ]?tags?)\s+(were|was)\s+(\w+\s+){0,2}(implanted|attached|fitted|deployed|inserted|glued)|\bblood\s+samples?\s+(were|was)\b|\bC57BL|\b(wild-?type|transgenic|knock-?out)\s+(mice|rats|animals))---",
+  survey = r"---(\b(questionnaires?|surveys?|scales)\s+(\w+\s+){0,3}(was|were|has\s+been|have\s+been)\s+(\w+\s+){0,2}(distributed|sent|administered|handed|collected|completed|returned|filled|conducted|issued|posted|mailed|carried\s+out|recovered|given)|\b(distributed|administered|collected|sent|issued|recovered|obtained|received|returned)\s+(\w+\s+){0,3}(questionnaires|surveys)\b|\bvalid\s+(questionnaires|responses|samples|surveys)|\b(questionnaire|online|web-based|telephone|paper|cross-sectional|field)\s+survey\s+(was|of|among|with)\b|\bwe\s+(\w+\s+){0,2}(conducted|administered|ran|carried\s+out|distributed)\s+(a|an|the|two|three|our)?\s*(\w+[\s-]+){0,3}(survey|questionnaire)|\bresponse\s+rate\s+(was|of)|\bconvenience\s+sampl|\bsnowball\s+sampl|\bself-(administered|report)\s+(questionnaire|survey|measures?|scales?)\b|\bfilled\s+(in|out)\s+(\w+\s+){0,3}questionnaire)---",
+  specimen = r"---(\b(blood|serum|plasma|urine|saliva|salivary|tissue|biops\w+|tumou?r|stool|f(a)?ecal|skin|plaque|sputum|swabs?|semen|hair|milk|cord|bone\s+marrow|teeth|tooth|molars|premolars)\s*(samples?|specimens?|tissues?)?\s+(were|was)\s+(\w+\s+){0,2}(collected|obtained|taken|drawn|sampled|extracted|harvested|acquired)\b|\b(blood|serum|plasma|urine|saliva|tissue|tumou?r|stool|f(a)?ecal|sputum)\s+(samples?|specimens?)\s+(were\s+)?collected\s+(between|from|during|in|at)\b|\b(teeth|molars|premolars|incisors|canines)\b[^.;]{0,40}\bextracted\s+(for|due|because|from|during)\b|\bextracted\s+(human\s+)?(\w+\s+){0,2}(teeth|molars|premolars|incisors|canines)\b|\b(isolated|obtained|derived|harvested|extracted|collected)\s+from\s+(\w+\s+){0,8}(teeth|molars|premolars|patients|donors)\b|\b(samples|specimens|tissues|cells)\s+(were\s+)?(\w+\s+){0,3}from\s+(\w+\s+){0,4}(patients|donors|volunteers|participants|children|women))---"
 )
 # the kinds that name people or animals, as the rule counts them
-.ds_people_kinds <- c("consent", "recruit", "pay", "sample", "procedure", "interview", "animal")
+.ds_people_kinds <- c("consent", "recruit", "pay", "sample", "procedure", "interview", "animal", "survey", "specimen")
+# said of animals, but also of images, cells and data: only with the animals as
+# the subject ("the dogs were kept")
+.ds_animal_verbs <- r"---([^.;,(]{0,50}\bwere\s+(\w+\s+){0,2}(kept|maintained|trained|tested|purchased|obtained|captured|injected|dissected|bled|implanted|fitted|equipped|observed\s+in\s+captivity)\b)---"
+# data that others collected, or remains from long ago
+.ds_not_specimen <- r"---(\b(data\s?sets?|databases?|corpus|archaeolog\w*|fossils?|museums?|excavat\w*|collagen|images?|proteins?|knock-?out\s+mice\s+(are|show|exhibit|display))\b)---"
+.ds_museum <- r"---(\b(museums?|herbari(um|a)|(study\s+)?skins|fossils?|archaeolog\w*)\b)---"
+# signs that stand on their own; the others need a word for people or animals
+.ds_not_consent <- r"---(\b(all\s+)?(the\s+)?(co-?)?authors?\b[^.]{0,60}\bconsent|consent\s+(for|to)\s+(publi|the\s+publi))---"
+
+# words for people, and for animals with a backbone (work with insects and most
+# other invertebrates needs no approval). "Recruited", "aged", "surveyed",
+# "randomly assigned" and "housed" are also said of proteins, sites, plants,
+# plots and paintings, so a sign counts only in a sentence that has one of
+# these, or that stands under a heading about participants ("They were paid")
+.ds_human <- r"---(\b(participants?|respondents?|interviewees?|informants?|volunteers?|subjects|observers?|listeners|raters|patients?|clients|children|child|infants?|toddlers|babies|newborns|neonates|kindergart\w+|preschool\w*|pupils|students?|undergraduates?|adolescents?|teenagers|youths?|adults?|elderly|women|woman|men|man|girls?|boys?|females?|males?|mothers?|fathers?|parents?|caregivers?|couples?|dyads|twins|siblings|spouses|people|persons?|individuals|humans?|volunteered|workers|m-?turkers|turkers|employees|managers|teachers|nurses|physicians|dentists|clinicians|doctors|athletes|players|runners|soldiers|users|consumers|customers|citizens|residents|villagers|farmers|households|famil(y|ies)|native\s+speakers|speakers|bilinguals|\d+-year-olds?|M\s?age|controls|survivors|migrants|refugees|voters|gamers|musicians|experts)\b)---"
+.ds_vertebrate <- r"---(\b(mice|mouse|rats?|rodents?|voles?|squirrels?|hamsters?|guinea\s+pigs?|gerbils?|ferrets?|rabbits?|hares?|monkeys?|macaques?|rhesus|marmosets?|baboons?|lemurs?|chimpanzees?|bonobos?|gorillas?|orang-?utans?|apes|primates|dogs?|pupp(y|ies)|wolves|wolf|cats?|horses?|cattle|cows?|calves|sheep|lambs?|goats?|pigs?|piglets?|deer|elk|bears?|bats?|seals?|dolphins?|whales?|elephants?|birds?|chicks?|chickens?|hens?|pigeons?|finch(es)?|songbirds?|sparrows?|tits?|warblers?|crows?|ravens?|jays?|parrots?|owls?|eagles?|penguins?|gulls?|ducks?|geese|nestlings?|fledglings?|fish(es)?|zebrafish|salmon|trout|sticklebacks?|guppies|sharks?|frogs?|toads?|tadpoles?|salamanders?|xenopus|amphibians?|lizards?|geckos?|snakes?|turtles?|tortoises?|reptiles?|mammals?|vertebrates?|fox(es)?|lynx(es)?|otters?|badgers?|beavers?|raccoons?|boars?|moose|bison|reindeer|caribou|alpacas?|llamas?|camels?|donkeys?|livestock|ungulates?|carnivores?|hyenas?|meerkats?|lions?|tigers?|leopards?|kangaroos?|wallab(y|ies)|possums?|marsupials?|shrews?|hedgehogs?|marmots?|chipmunks?|hawks?|falcons?|kestrels?|vultures?|swans?|quails?|starlings?|magpies?|cockatoos?|corvids?|passerines?|seabirds?|shorebirds?|waterfowl|raptors?|hatchlings?|alligators?|crocodiles?|iguanas?|skinks?|newts?|eels?|minnows?|cichlids?|lampreys?|herring|tuna|carp|octopus(es)?|cuttlefish|animals?)\b)---"
+# the same without the words also used for other animals
+.ds_species <- sub("|animals?", "", .ds_vertebrate, fixed = TRUE)
+# "goat anti-mouse antibody" names a reagent
+.ds_reagent <- r"---(\banti-?(mouse|rabbit|rat|goat|human|donkey|chicken|sheep)|\bantibod|\b(polyclonal|monoclonal)\b|\b(bovine|horse|goat)\s+serum)---"
+# other living things: a paper about these also writes of "animals", "adults",
+# "females" and "individuals"
+.ds_other_life <- r"---(\b(insects?|arthropods?|invertebrates?|drosophila|fruit\s?fl(y|ies)|fl(y|ies)|mosquito(es)?|beetles?|weevils?|ants?|(honey|bumble)?\s?bees?|bumblebees?|honeybees?|wasps?|termites?|butterfl(y|ies)|moths?|caterpillars?|aphids?|crickets?|grasshoppers?|locusts?|cockroach(es)?|dragonfl(y|ies)|larvae|spiders?|spiderlings|mites?|ticks?|crabs?|crayfish|lobsters?|shrimps?|daphnia|copepods?|barnacles?|snails?|slugs?|mussels?|oysters?|clams?|molluscs?|corals?|sponges?|jellyfish|hydra|anemones?|urchins?|starfish|sea\s+cucumbers?|nematodes?|c\.\s?elegans|elegans|worms?|earthworms?|planarians?|plants?|seedlings?|trees?|shrubs?|grasses|leaves|crops?|arabidopsis|fung(i|us)|mycorrhiza\w*|yeasts?|cerevisiae|bacteri(a|um|al)|coli|microb\w+|virus(es)?|phages?|plankton|phytoplankton|zooplankton|algae?|cell\s+lines?|HeLa|HEK\s?293\w*|organoids?)\b)---"
+# people as the unit of a study, which papers about companies, texts, regions
+# or plants hardly name
+.ds_unit <- r"---(\b(participants?|respondents?|interviewees?|informants?|volunteers?|subjects|patients?|undergraduates?|infants?|toddlers|preschoolers|\d+-year-olds?|years\s+(old|of\s+age)|M\s?age|mean\s+age|observers|listeners|M-?Turk\w*)\b)---"
+# people who helped with the work, not the people studied
+.ds_helpers <- r"---(\b(coders?|annotators?|research\s+assistants?|(were|was)\s+(recruited|hired)\s+(and\s+trained|to\s+(code|label|annotate|transcribe))|trained\s+(in|on|to)\s+(the\s+)?(\w+\s+)?(cod(e|ing)|label+ing|annotat\w+))\b)---"
+# parts that say who did the work or who is thanked, not how
+.ds_head_credit <- r"---(acknowledg|contribut|conflict|competing|disclosure|funding|availab|supplement|publisher|consent\s+for\s+publication|abbreviations)---"
 
 .ds_future <- r"---(\bwill\s+be\s+(recruited|collected|enrolled|invited|asked|randomi[sz]ed|conducted|obtained)|\bwe\s+will\s+(recruit|collect|enrol|invite|conduct|obtain)|\bparticipants\s+will\b|\bplanned\s+sample\s+size)---"
 .ds_first <- r"---(\b(we|our)\b)---"
@@ -88,9 +155,9 @@
   r"---(|(?i:\bmeta-?analy)|(?i:\b(in|of|by|from)\s+the\s+(original|parent|primary|main)\s+(study|trial|survey|cohort|authors)))---"
 )
 # figures about groups or things, not about individual people
-.ds_aggregate <- r"---(\baggregated?\s+(data|statistics|counts|rates|estimates|level|figures)|\b(country|national|state|county|regional|population|website|tract|area|district)-level\b|\bno\s+individual-level|\bsurveillance\s+data|\bmortality\s+(database|statistics|data)\b|global\s+burden\s+of\s+disease|\bgoogle\s+trends\b|\blanguage\s+models?\s+(were|was)\s+(tested|evaluated|prompted|queried))---"
+.ds_aggregate <- r"---(\baggregated?\s+(data|statistics|counts|rates|estimates|level|figures)|\b(country|national|state|county|city|regional|province|provincial|firm|website|tract|area|district)-level\s+(\w+\s+){0,2}(data|variables?|statistics|rates?|figures|estimates|panel|dataset|indicators?|analys[ie]s|counts|observations)\b|\bno\s+individual-level|\bsurveillance\s+data|\bmortality\s+(database|statistics|data)\b|global\s+burden\s+of\s+disease|\bgoogle\s+trends\b|\blanguage\s+models?\s+(were|was)\s+(tested|evaluated|prompted|queried))---"
 # the paper says itself that it has no data from people
-.ds_no_data <- r"---(\bno\s+(new\s+|primary\s+|original\s+)?(data|datasets?)\s+(were|was)\s+(collected|generated|created|gathered|analy[sz]ed)|\bno\s+(human\s+)?(participants|subjects)\s+(were|was)\s+(recruited|involved|tested)|\b(did|does)\s+not\s+involve\s+(any\s+)?(human|participants|new\s+data)|\bthis\s+(paper|article|manuscript)\s+is\s+(a\s+)?(purely\s+)?(theor|conceptual)|\bdata\s+sharing\s+(is\s+)?not\s+applicable)---"
+.ds_no_data <- r"---(\bno\s+(new\s+|primary\s+|original\s+)?(data|datasets?)\s+(were|was)\s+(collected|generated|created|gathered|analy[sz]ed)(?!\s+(in|on|from|at|during|for)\s+(?!(this|the\s+(present|current))\b))|\bno\s+(human\s+)?(participants|subjects)\s+(were|was)\s+(recruited|involved|tested)|\b(did|does)\s+not\s+involve\s+(any\s+)?(human|participants|new\s+data)|\bthis\s+(paper|article|manuscript)\s+is\s+(a\s+)?(purely\s+)?(theor|conceptual)|\bdata\s+sharing\s+(is\s+)?not\s+applicable)---"
 # the authors' own earlier data
 .ds_earlier <- r"---(\bdata\s+(were|was)\s+(collected|drawn|taken)\s+(as\s+part\s+of|from)\s+(a|an|the|our)\s+(larger|ongoing|broader|previous|earlier|prior|parent)\b|\bpreviously\s+(published|reported|described|collected)\s+(data|dataset|sample|cohort)|\bas\s+part\s+of\s+(a|an|the)\s+(larger|ongoing|broader)\s+(study|project|trial)|\bbaseline\s+data\s+(from|of)\b|\bsecondary\s+analysis\s+of\s+(our|a|the)\s+(\w+\s+){0,3}(trial|study)|\bdata\s+from\s+(our|a)\s+(previous|earlier|prior)\s+(study|trial))---"
 # existing data about people: wording that names the source of the data
@@ -108,6 +175,8 @@
 .ds_head_source <- r"---(method|data|sample|participant|cohort|population|design|setting|subjects)---"
 # an open resource
 .ds_public <- r"---(publicly\s+(available|accessible)|public(ly)?[- ]use\b|open[- ]access\s+(data|dataset|database|resource)|(freely|openly)\s+(available|accessible)|available\s+(to|for)\s+(all\s+)?(bona\s+fide\s+|qualified\s+|approved\s+|registered\s+)?researchers|(downloaded|obtained|accessed|retrieved)\s+from\s+(https?://|the\s+[\w-]+\s+(website|repository|portal))|\bno\s+(additional\s+|further\s+|separate\s+)?(ethic\w*|irb|institutional)\s+(approval|review)\s+(was|is)\s+(required|needed|necessary)|\bexempt(ed)?\s+from\b|\bopen\s+(data|dataset|resource)\b)---"
+# not such a resource: data that cannot be shared, or that the authors share
+.ds_not_public <- r"---(\b(not|n't|cannot|never|unable|permission)\b[^.]{0,60}\b(public|openly|freely)|\bwe\s+(have\s+)?(made|make|share|deposited)\b)---"
 # records obtained for this study
 .ds_records <- r"---((cannot|can\s+not|not)\s+be\s+(shared|made\s+(public|available))|not\s+publicly\s+available|due\s+to\s+(privacy|legal|ethical|confidentiality|data\s+protection)\s+(restrictions|reasons|regulations|concerns)|(hospital|medical\s+cent(er|re)|clinic|health\s+system|health\s+service)\S*\s+(records|database|data)\b|\b(this|the\s+present|the\s+current)\s+study\s+was\s+approved|\bwaiver\s+of\s+(informed\s+)?consent|consent\s+was\s+waived)---"
 # records of individual people
@@ -118,13 +187,22 @@
 .ds_cohort <- r"---(\b(cohort|biobank|registry|consortium|panel|release\s+\d|longitudinal\s+study|(?-i:[A-Z]{3,})(\s+study)?)\b)---"
 # the paper type, named in the title or abstract
 .ds_type <- list(
-  review = r"---(systematic\s+review|scoping\s+review|meta-?analy|umbrella\s+review|literature\s+review|narrative\s+review|review\s+of\s+the\s+literature|\bprisma\b)---",
-  commentary = r"---(\bin\s+this\s+(commentary|essay|perspective|opinion|viewpoint|piece|comment)\b|\b(we|I)\s+argue\b)---",
-  simulation = r"---(simulation\s+stud|monte\s+carlo|\bwe\s+simulate|\bsimulated\s+(data|datasets)|\bsimulations\s+(show|showed|reveal|demonstrate|indicate))---",
+  review = r"---(systematic\s+review|scoping\s+review|meta-?analy|umbrella\s+review|narrative\s+review|\bprisma\b)---",
+  literature = r"---(literature\s+review|review\s+of\s+the\s+literature)---",
+  commentary = r"---(\bin\s+this\s+(commentary|essay|perspective|opinion|viewpoint|piece|comment)\b|\bthis\s+(commentary|essay|perspective|editorial|viewpoint)\b)---",
+  argue = r"---(\b(we|I)\s+argue\b)---",
+  simulation = r"---(simulation\s+stud|monte\s+carlo|\bwe\s+simulate|\bsimulated\s+(data|datasets)|\bsimulations\s+(show|showed|reveal|demonstrate|indicate)|\b(mathematical|compartmental|agent-based|transmission|microsimulation|deterministic|stochastic)\s+(transmission\s+)?model|(?<!equation\s)\bmodell?ing\s+study\b)---",
   tutorial = r"---(\btutorial\b|\bprimer\b|\bR\s+package\b|\bintroduc\w+\s+(a|an|the)\s+(new\s+)?(method|tool|package|approach|framework))---",
   protocol = r"---(\bprotocol\b|registered\s+report|stage\s+1)---"
 )
-.ds_comment_title <- r"---(^\s*(a\s+)?(comment|commentary|reply|response|rejoinder|editorial)\b|\b(comment\s+on|reply\s+to|response\s+to|rejoinder\s+to)\b)---"
+.ds_case <- r"---(\bcase\s+(report|series)|\b(a|an\s+unusual|a\s+rare)\s+case\s+of\b|\bin\s+an?\s+([\w-]+\s+){0,3}patient\s+with\b|\bwe\s+(report|present|describe)\s+(a|the|an|two|three)\s+(\w+\s+){0,3}(case|patient)s?\b)---"
+.ds_review_title <- r"---(^\W*((a|an|the)\s+)?(\w+\s+){0,2}review\b|\breview\s+of\b|\b(a|an)\s+([\w-]+\s+){0,3}(review|overview)\b|\breview\W*$)---"
+.ds_comment_title <- r"---(\bcommentary\b|^\s*(a\s+)?(comment|reply|rejoinder|editorial)\b|(^|[.:?!]\s+)(a\s+)?response\s+to\b|\b(comment\s+on|reply\s+to|rejoinder\s+to)\b|\b(perspective\s+on|viewpoint|manifesto|position\s+(paper|statement)|consensus\s+statement|a\s+call\s+(for|to)|special\s+issue|book\s+review)\b)---"
+# the type of the article, as the publisher declares it (`info$article_type`)
+.ds_declared <- list(
+  comment = r"---(comment|editorial|discussion|letter|book-?\s?review|opinion|perspective|viewpoint|introduction|obituary|news|reply|response)---",
+  review = r"---(^review|review-article|systematic|meta-?analy|literature)---"
+)
 # the same kinds of paper, suggested only by sentences in the body
 .ds_body <- list(
   simulation = r"---(simulation\s+stud|monte\s+carlo|\bwe\s+simulated\b|\bsimulated\s+(data|datasets?|samples|participants)|\bdata\s+(were|was)\s+(simulated|generated)|number\s+of\s+(simulations|iterations|replications|repetitions)|\b\d[\d,]*\s+(simulations|simulated|iterations|replications|repetitions)\b|simulation\s+conditions|set\.seed|data[- ]generating)---",
@@ -133,7 +211,7 @@
   theory = r"---(\btheorem\b|\blemma\b|\bcorollary\b)---"
 )
 .ds_head_participants <- r"---(^\s*([0-9.]+\s*)?(participants?|subjects|sample|procedures?|apparatus|stimuli|participants\s+and\s+procedures?|recruitment|study\s+population|animals)\s*$)---"
-.ds_head_method <- r"---(method|participant|subject|\bsample\b|procedure|\bdesign\b|material|measure|recruit|study\s+population|data\s+collection|setting|(study|experiment)\s*\d)---"
+.ds_head_method <- r"---(method|participant|subject|\bpatients?\b|\banimals?\b|\bsamples?\b|procedure|\bdesign\b|material|measure|recruit|study\s+population|data\s+collection|setting|(study|experiment)\s*\d)---"
 
 #' Well-known open resources
 #'
@@ -172,7 +250,10 @@
   r"---(Monitoring\s+the\s+Future)---", r"---(China\s+Family\s+Panel\s+Studies)---", r"---(China\s+Health\s+and\s+Nutrition\s+Survey)---",
   r"---(\bKNHANES\b)---", r"---(Longitudinal\s+Aging\s+Study\s+in\s+India)---", r"---(\bICPSR\b)---", r"---(UK\s+Data\s+Service)---",
   r"---(Human\s+Mortality\s+Database)---", r"---(\bGWAS\s+Catalog\b)---", r"---(\bOpenAlex\b)---",
-  r"---(Violence\s+Against\s+Children\s+(and\s+Youth\s+)?Surveys?)---"
+  r"---(Violence\s+Against\s+Children\s+(and\s+Youth\s+)?Surveys?)---", r"---(\b[Pp]airfam\b)---", r"---(\bCILS4EU\b)---",
+  r"---(\bTwinLife\b)---", r"---(Gallup\s+World\s+Poll)---", r"---(\bSOEP\b)---", r"---(\bEVS\b|European\s+Values\s+Study)---",
+  r"---(International\s+Social\s+Survey)---", r"---(Latinobar[^ ]metro)---", r"---(\bFAERS\b|Adverse\s+Event\s+Reporting\s+System)---",
+  r"---(Household,?\s+Income\s+and\s+Labour\s+Dynamics)---", r"---(German\s+Family\s+Panel)---", r"---(National\s+Educational\s+Panel\s+Study)---"
 )
 
 # signs in the results of other modules
@@ -282,6 +363,131 @@
   out
 }
 
+#' Where the data came from, decided from the counts of the signs
+#'
+#' @param d the table of counts `.data_source()` makes, one row per paper
+#' @returns a table with the class of each paper (`out`), and what it rested on
+#' @keywords internal
+#' @noRd
+.ds_rule <- function(d) {
+  nk <- \(suffix, ks = .ds_people_kinds) rowSums(d[, paste0(ks, suffix), drop = FALSE] > 0)
+  # a heading such as "Sample" or "Procedure" also stands in papers about
+  # companies or plants
+  head <- d$head_participants > 0 & (d$unit > 0 | d$vert_src > 0 | d$human_src >= 3)
+  people <- nk("_own") + head
+  own_n <- people + (d$generic_own > 0) + (d$power_n > 0) + (d$people_cols > 0)
+  meth_n <- nk("_meth") + head
+  first_n <- nk("_first", c("consent", "recruit", "interview"))
+  contact <- d$recruit_own > 0 | d$pay_own > 0 | d$consent_own > 0
+  future_n <- nk("_fut")
+  results <- d$p_n > 0 | d$test_n > 0
+  # (many empirical papers write that they began with a literature review)
+  # and a "review" of patient records is no review of studies
+  review <- (d$review_ta > 0 | (d$literature_ta > 0 & people < 2)) & !(d$existing_src > 0 & d$individual > 0 & results)
+  method <- d$tutorial_ta > 0 | d$simulation_ta > 0
+  # ("we argue" is also said in the abstract of an empirical paper)
+  comment <- d$comment_title > 0 | d$commentary_ta > 0 | (d$argue_ta > 0 & people == 0 & !results)
+  typed <- review | method | comment
+  typed_body <- d$review_body >= 2 | d$simulation_body >= 3 | d$theory_body > 0 | d$papers_body > 0
+  bare <- d$head_method == 0 & d$consent_own == 0 & d$sample_own == 0 & d$procedure_first == 0 & !results
+  # animals handled, in a paper that names them throughout
+  handled <- d$animal_own > 0 & d$vert >= 10
+  # the own-collection evidence the paper type asks for
+  own_ok <- ifelse(review, first_n >= 1 & own_n >= 3,
+            ifelse(method | comment, contact & own_n >= 2,
+                   people >= 1 & (own_n >= 2 | meth_n >= 1)))
+  # a paper that reports an experiment, survey or trial of its own beside its
+  # review, simulation or argument: many signs, in the method part
+  strong <- meth_n >= 3 | (contact & meth_n >= 2) | (people >= 2 & d$unit_src >= 5)
+  # (a review named in the title describes the participants of its studies)
+  own_ok <- own_ok | (typed & ((strong & (d$review_title == 0 | first_n >= 1)) | d$interview_meth >= 2 | d$survey_meth >= 2 |
+    (d$head_participants > 0 & d$procedure_meth >= 2)))
+  out <- rep("uncertain", nrow(d))
+  out[typed & !own_ok] <- "none"
+  out[!typed & (typed_body | bare) & own_n <= 1 & d$unit_src < 5 & !handled] <- "none"
+  out[own_ok] <- "own"
+  # existing data: strong signs win unless the authors recruited or paid
+  # people themselves; weak signs decide only when nothing else did
+  ex_strong <- d$existing_ta > 0 | d$existing_src > 0 | d$no_recruit > 0 | d$dep_others_text > 0 |
+    d$named_ta > 0 | d$named_src >= 2 | d$named_head > 0
+  ex_weak <- d$existing > 0 | d$earlier > 0 | d$dep_earlier_text > 0
+  # (a paper named after an open resource says who that resource recruited)
+  own_contact <- (d$recruit_own > 0 & !(d$open_title > 0 & d$recruit_meth == 0)) | d$pay_own > 0 |
+    (d$animal_own >= 3 & d$animal_meth > 0)
+  out[ex_strong & !own_contact & !typed] <- "existing"
+  out[ex_weak & !typed & out == "uncertain"] <- "existing"
+  out[ex_weak & !typed & out == "none" & (d$sample_own > 0 | results)] <- "existing"
+  # figures about groups or things, or the paper's statement that it has no
+  # data, overrule all but the authors' own contact with people
+  agg <- (d$aggregate >= 2 & d$individual == 0 & d$unit < 10) | d$no_data > 0
+  out[agg & !contact & !strong & d$unit_src < 5 & !(d$survey_own > 0 & people >= 2)] <- "none"
+  out[d$aggregate >= 2 & d$individual > 0 & !contact & !typed & out == "none"] <- "existing"
+  # the other modules: a preregistration about participants, an a-priori
+  # power analysis, participant-number columns or study materials in the
+  # authors' own deposit, t- or F-tests, or an earlier deposit of their own
+  own_mod <- (d$prereg_people > 0) + (d$power_apriori > 0) + (d$id_cols > 0) + (d$material_files > 0) +
+    (d$test_n > 0) + (d$dep_earlier > 0)
+  out[out == "existing" & own_mod >= 1 & people >= 1 & d$existing_ta == 0 & d$no_recruit == 0] <- "own"
+  out[out == "uncertain" & own_mod >= 1 & people >= 1] <- "own"
+  out[out == "uncertain" & own_mod == 0 & (d$sim_cols > 0 | d$sim_files > 0)] <- "none"
+  # protocols: collection in the future tense and no results
+  out[(future_n >= 1 | d$protocol_ta > 0 & d$future >= 2) & !results & out != "own"] <- "own"
+  # open resources and obtained records
+  # (named once, it is not the source: "a sample matched to the American
+  # Community Survey")
+  open <- d$open_title > 0 | (d$open_src > 0 & (d$open_any >= 2 | people == 0 | out == "existing" & d$recruit_own == 0 & d$sample_own == 0)) |
+    d$open_any >= 3
+  # beside an open resource, the authors' own animals or participants
+  own_too <- d$consent_meth > 0 | d$procedure_meth > 0 | d$interview_meth > 0 |
+    d$animal_own > 0 | d$specimen_own > 0 | d$survey_meth > 0
+  # (unless the resource is named throughout and no sentence says "we": then
+  # these say how the resource was made)
+  own_too <- own_too & !(d$open_any >= 5 & d$animal_own == 0 & d$specimen_own == 0 &
+    first_n == 0 & d$survey_first == 0 & d$procedure_first == 0)
+  out[out == "own" & open & !own_contact & !own_too & d$records == 0] <- "open_resource"
+  ex <- out == "existing"
+  out[ex & d$records > 0] <- "existing_records"
+  out[ex & d$records == 0 & (d$public_src > 0 | open)] <- "open_resource"
+  out[ex & d$records == 0 & !(d$public_src > 0 | open)] <- "existing_unclear"
+  # papers about people name them often: existing data in a paper that hardly
+  # does are about companies, regions, texts, plants or the weather
+  few <- d$n_sent >= 30 & d$unit <= 2 & d$human_src <= 4 & d$individual == 0 & !contact &
+    !((d$animal_own > 0 | d$specimen_own > 0) & d$vert >= 5) & d$specimen_own == 0
+  out[out == "existing_unclear" & (few | (d$n_sent >= 30 & people == 0 & d$unit <= 3 & d$unit_src == 0)) & d$vert_src < 2] <- "none"
+  out[out == "uncertain" & few & people <= 1 & d$vert_src < 2 & d$animal_own == 0] <- "none"
+  # animals from a museum: nobody caught them for the study
+  out[out %in% c("own", "existing_unclear", "uncertain") & d$museum >= 3 & !contact & d$animal_own == 0 &
+        d$unit <= 2 & (d$vert_ta > 0 | d$vert > d$human)] <- "none"
+  # and one that names participants or patients throughout its method is a
+  # study with them
+  out[out == "uncertain" & d$unit >= 6 & d$unit_src >= 3 & !typed &
+        (own_n > 0 | results | (d$unit >= 10 & d$unit_src >= 6))] <- "own"
+  # animals handled, in a paper that names them throughout
+  out[out == "uncertain" & d$animal_own > 0 & d$vert >= 5] <- "own"
+  # one sign that they collected data, and results of tests: a study with people
+  # or animals; no sign and no results: a text about people
+  # (an age or a percentage of women alone can be about anyone, as in the
+  # introduction: it must be in the method, or in a text that names
+  # participants)
+  thin <- people == 1 & ((d$sample_own > 0 & d$sample_meth == 0 & d$unit < 8) |
+    (d$animal_own == 1 & d$animal_meth == 0 & d$vert_ta == 0 & d$vert_src < 2 & d$vert < 5))
+  out[out == "own" & thin & own_n <= 2 & own_mod == 0] <- "uncertain"
+  out[out == "uncertain" & ((people >= 1 & results & !thin) | d$animal_own >= 2 | d$animal_meth > 0)] <- "own"
+  out[out == "uncertain" & d$vert_ta > 0 & results &
+        (d$vert_src >= 5 | (d$vert >= 10 & (d$generic_own > 0 | d$animal_own > 0)) | d$vert >= 20)] <- "own"
+  people <- people - thin
+  silent <- out == "uncertain" & people == 0 & !results & d$individual == 0 & d$unit_src <= 2 & d$n_sent >= 30
+  out[silent] <- "none"
+  # a case report is about a patient of the authors
+  # (some journals publish these as letters)
+  out[d$case_ta > 0 & (!comment | (d$declared_comment > 0 & d$unit >= 5))] <- "own"
+  # the signs are English words
+  out[d$other_language > 0] <- "other_language"
+  out[d$n_chars == 0] <- "no_text"
+  data.frame(out = out, review = review, comment = comment, open = open, future_n = future_n,
+             own_mod = own_mod, few = few, silent = silent)
+}
+
 #' Where a paper's data came from
 #'
 #' Sorts each paper by where its data came from, to decide whether an ethics
@@ -303,8 +509,9 @@
 #'   authors collected the data, now or earlier, or will: a protocol),
 #'   "existing_records" (existing records obtained for this study),
 #'   "existing_unclear" (existing data, neither open nor obtained wording),
-#'   "open_resource", "none" (no data about people), "uncertain" or
-#'   "no_text". `needs_ethics` is TRUE for the first three, FALSE for
+#'   "open_resource", "none" (no data about people), "uncertain",
+#'   "other_language" (an article that is not in English) or "no_text".
+#'   `needs_ethics` is TRUE for the first three, FALSE for
 #'   "open_resource" and "none", and NA otherwise.
 #' @keywords internal
 .data_source <- function(paper, info = NULL, prev = list()) {
@@ -326,6 +533,10 @@
     t[is.na(t)] <- ""
     title[as.character(info$paper_id)[as.character(info$paper_id) %in% ids]] <- t[as.character(info$paper_id) %in% ids]
   }
+  type <- rep("", length(ids))
+  if (is.data.frame(info) && "article_type" %in% names(info)) {
+    type <- as.character(info$article_type)[match(ids, as.character(info$paper_id))]
+  }
   pid <- sent$paper_id
   txt <- as.character(sent$text)
   txt[is.na(txt)] <- ""
@@ -334,6 +545,14 @@
   is_abstract <- sent$section_type %in% "abstract" | tolower(trimws(header)) == "abstract"
   cnt <- \(flag) .ds_count(flag, pid, ids)
 
+  # each paper's sentences, found once: comparing every sentence with every
+  # paper took 47 seconds for 4,000 papers
+  by_paper <- split(seq_along(pid), factor(pid, levels = ids))
+  abstract <- vapply(by_paper, \(r) paste(txt[r[is_abstract[r]]], collapse = " "), character(1))
+  # recycle0: an empty paper list has no ids, and paste() would still give
+  # one " . ", so the table of signs could not be made
+  ta <- paste(title, ".", abstract, recycle0 = TRUE)
+
   # each sentence: whose study, and when
   first <- .ds_has(.ds_first, txt)
   others <- .ds_has(.ds_others, txt, ignore.case = FALSE)
@@ -341,16 +560,60 @@
   future <- .ds_has(.ds_future, txt)
   no_recruit <- .ds_has(.ds_no_recruit, txt)
   cohort <- .ds_has(.ds_cohort, txt)
+  simulated <- .ds_has("\\bsimulat", txt)
   meth_head <- .ds_has(.ds_head_method, header)
   # a part about the data or the method; open-resource wording also counts
   # in the abstract
-  src_head <- .ds_has(.ds_head_source, header)
+  # (not in the statement on the availability of the authors' own data)
+  credit <- .ds_has(.ds_head_credit, header) |
+    sent$section_type %in% c("acknowledgment", "author_contributions", "funding", "coi", "data_availability")
+  src_head <- .ds_has(.ds_head_source, header) & !credit
   src_abs <- src_head | is_abstract
+
+  # a sign counts in a sentence about people or animals, outside the parts
+  # that thank people or say who did what
+  human <- .ds_has(.ds_human, txt)
+  vertebrate <- .ds_has(.ds_vertebrate, txt)
+  unit <- .ds_has(.ds_unit, txt)
+  # (in a paper about insects, plants or cells, only the words that nobody
+  # uses for those)
+  species <- vertebrate & .ds_has(.ds_species, txt) & !.ds_has(.ds_reagent, txt)
+  other_life <- cnt(.ds_has(.ds_other_life, txt))
+  other_paper <- other_life >= 10 & (other_life > 3 * cnt((unit | species) & !others) |
+    (.ds_has(.ds_other_life, ta) & !.ds_has(.ds_species, ta) & !.ds_has(.ds_human, ta)))
+  loose <- unname(other_paper[pid])
+  human[loose] <- unit[loose]
+  vertebrate[loose] <- species[loose]
+  under_people <- .ds_has(r"---(participant|subjects|patients|respondents|recruit)---", header)
+  not_consent <- .ds_has(.ds_not_consent, txt)
+  f_unit <- cnt(unit & !others & !credit)
+  f_unit_src <- cnt(unit & !others & src_head)
+  f_human <- cnt(human & !others & !credit)
+  f_human_src <- cnt(human & !others & src_head)
+  f_vert <- cnt(species & !others & !credit)
+  vert_paper <- f_vert >= 8 & .ds_has(.ds_species, ta)
+  f_vert_src <- cnt(vertebrate & !others & (src_head | meth_head))
 
   own_rows <- logical(length(txt))
   f <- list()
   for (k in names(.ds_kinds)) {
-    hit <- .ds_has(.ds_kinds[[k]], txt) & !no_recruit
+    hit <- .ds_has(.ds_kinds[[k]], txt)
+    if (k == "animal") hit <- hit | (vertebrate & .ds_has(paste0(.ds_vertebrate, .ds_animal_verbs), txt))
+    hit <- hit & !no_recruit & !credit & !simulated
+    hit <- hit & switch(k,
+      consent = !not_consent,
+      # (not the people who coded the data)
+      recruit = (human | under_people) & !.ds_has(.ds_helpers, txt),
+      pay = human | under_people | .ds_has(r"---((?-i:Prolific|MTurk|Mechanical\s+Turk|CloudResearch))---", txt),
+      sample = human | vertebrate | under_people,
+      procedure = human | vertebrate | under_people,
+      interview = human | under_people | .ds_has("interviews?|interviewed|focus\\s+groups?", txt),
+      # (a paper about one species often gives only its Latin name)
+      animal = (vertebrate | (unname(vert_paper[pid]) & !.ds_has(.ds_other_life, txt))) & !.ds_has(.ds_not_specimen, txt),
+      # "surveys were conducted at 40 plots", "tissue was taken from the leaf"
+      survey = human | under_people | .ds_has("questionnaire|respondent|online\\s+survey", txt),
+      specimen = !.ds_has(.ds_not_specimen, txt) & (human | vertebrate | .ds_has("\\b(teeth|molars|premolars|donors?|blood|serum|saliva)\\b", txt)),
+      TRUE)
     oth <- hit & (others | (k == "recruit" & cohort & !first) | (named & !first))
     fut <- hit & !oth & future
     own <- hit & !oth & !fut
@@ -360,17 +623,22 @@
     f[[paste0(k, "_fut")]] <- cnt(fut)
     if (k %in% .ds_people_kinds) own_rows <- own_rows | own
   }
-  open_hit <- .ds_has(paste(.ds_open_resources, collapse = "|"), txt, ignore.case = FALSE)
-  public_hit <- .ds_has(.ds_public, txt)
+  # (not a deposit the authors made: "deposited in the Gene Expression Omnibus")
+  open_hit <- .ds_has(paste(.ds_open_resources, collapse = "|"), txt, ignore.case = FALSE) &
+    !credit & !.ds_has(r"---(\b(deposited|accession)\b)---", txt)
+  public_hit <- .ds_has(.ds_public, txt) & !.ds_has(.ds_not_public, txt)
   records_hit <- .ds_has(.ds_records, txt)
   existing_hit <- .ds_has(.ds_existing, txt) & !others
   earlier_hit <- .ds_has(.ds_earlier, txt)
   aggregate_hit <- .ds_has(.ds_aggregate, txt)
-  no_data_hit <- .ds_has(.ds_no_data, txt)
+  # (not "No datasets were generated or analysed during the current study",
+  # which authors choose from a list when they share nothing)
+  no_data_hit <- .ds_has(.ds_no_data, txt) & !credit
   individual_hit <- .ds_has(.ds_individual, txt) & !others
   f$future <- cnt(future)
   f$aggregate <- cnt(aggregate_hit)
   f$individual <- cnt(individual_hit)
+  f$museum <- cnt(.ds_has(.ds_museum, txt) & !others)
   f$public_src <- cnt(public_hit & src_abs)
   f$open_src <- cnt(open_hit & src_abs)
   f$open_any <- cnt(open_hit)
@@ -384,17 +652,31 @@
   f$named_src <- cnt(named & !others & src_head)
   for (k in names(.ds_body)) f[[paste0(k, "_body")]] <- cnt(.ds_has(.ds_body[[k]], txt))
   f$n_chars <- cnt(nchar(txt))
+  f$unit <- f_unit
+  f$unit_src <- f_unit_src
+  f$vert <- f_vert
+  f$vert_src <- f_vert_src
+  f$human <- f_human
+  f$human_src <- f_human_src
+  f$n_sent <- cnt(rep(TRUE, length(txt)))
+  # an article in another language: fewer than half of its sentences hold one
+  # of the most common English words (95% or more do in an English article)
+  sentence <- nchar(txt) >= 40
+  n_sentence <- cnt(sentence)
+  f$other_language <- as.integer(n_sentence >= 10 &
+    cnt(sentence & .ds_has(r"---(\b(the|of|and|was|were|is|are|with)\b)---", txt)) < n_sentence / 2)
+  f$other_life <- other_life
 
   # title and abstract, and the headings
-  # each paper's sentences, found once: comparing every sentence with every
-  # paper took 47 seconds for 4,000 papers
-  by_paper <- split(seq_along(pid), factor(pid, levels = ids))
-  abstract <- vapply(by_paper, \(r) paste(txt[r[is_abstract[r]]], collapse = " "), character(1))
-  # recycle0: an empty paper list has no ids, and paste() would still give
-  # one " . ", so the table of signs could not be made
-  ta <- paste(title, ".", abstract, recycle0 = TRUE)
   for (k in names(.ds_type)) f[[paste0(k, "_ta")]] <- as.integer(.ds_has(.ds_type[[k]], ta))
   f$comment_title <- as.integer(.ds_has(.ds_comment_title, title))
+  f$review_title <- as.integer(.ds_has(.ds_review_title, title) | .ds_has(.ds_type$review, title))
+  declared_comment <- .ds_has(.ds_declared$comment, type)
+  f$declared_comment <- as.integer(declared_comment & f$comment_title == 0)
+  f$comment_title <- as.integer(f$comment_title > 0 | declared_comment)
+  f$review_ta <- as.integer(f$review_ta > 0 | .ds_has(.ds_review_title, title) | (.ds_has(.ds_declared$review, type) & !declared_comment))
+  f$vert_ta <- as.integer(.ds_has(.ds_species, ta))
+  f$case_ta <- as.integer(.ds_has(.ds_case, ta))
   f$existing_ta <- as.integer(.ds_has(.ds_existing, ta))
   f$named_ta <- as.integer(.ds_has(.ds_named, ta, ignore.case = FALSE))
   heads <- lapply(unname(by_paper), \(r) { h <- unique(header[r]); h[nzchar(h)] })
@@ -406,60 +688,8 @@
   d$paper_id <- ids
 
   # the rule ----
-  nk <- \(suffix, ks = .ds_people_kinds) rowSums(d[, paste0(ks, suffix), drop = FALSE] > 0)
-  people <- nk("_own") + (d$head_participants > 0)
-  own_n <- people + (d$generic_own > 0) + (d$power_n > 0) + (d$people_cols > 0)
-  meth_n <- nk("_meth") + (d$head_participants > 0)
-  first_n <- nk("_first", c("consent", "recruit", "interview"))
-  contact <- d$recruit_own > 0 | d$pay_own > 0 | d$consent_own > 0
-  future_n <- nk("_fut")
-  results <- d$p_n > 0 | d$test_n > 0
-  review <- d$review_ta > 0
-  method <- d$tutorial_ta > 0 | d$simulation_ta > 0
-  comment <- d$comment_title > 0 | d$commentary_ta > 0
-  typed <- review | method | comment
-  typed_body <- d$review_body >= 2 | d$simulation_body >= 3 | d$theory_body > 0 | d$papers_body > 0
-  bare <- d$head_method == 0 & d$sample_own == 0 & !results
-  # the own-collection evidence the paper type asks for
-  own_ok <- ifelse(review, first_n >= 1 & own_n >= 3,
-            ifelse(method | comment, contact & own_n >= 2,
-                   people >= 1 & (own_n >= 2 | meth_n >= 1)))
-  out <- rep("uncertain", nrow(d))
-  out[typed & !own_ok] <- "none"
-  out[!typed & (typed_body | bare) & own_n <= 1] <- "none"
-  out[own_ok] <- "own"
-  # existing data: strong signs win unless the authors recruited or paid
-  # people themselves; weak signs decide only when nothing else did
-  ex_strong <- d$existing_ta > 0 | d$existing_src > 0 | d$no_recruit > 0 | d$dep_others_text > 0 |
-    d$named_ta > 0 | d$named_src >= 2 | d$named_head > 0
-  ex_weak <- d$existing > 0 | d$earlier > 0 | d$dep_earlier_text > 0
-  own_contact <- d$recruit_own > 0 | d$pay_own > 0
-  out[ex_strong & !own_contact & !typed] <- "existing"
-  out[ex_weak & !typed & out == "uncertain"] <- "existing"
-  out[ex_weak & !typed & out == "none" & (d$sample_own > 0 | results)] <- "existing"
-  # figures about groups or things, or the paper's statement that it has no
-  # data, overrule all but the authors' own contact with people
-  agg <- (d$aggregate >= 2 & d$individual == 0) | d$no_data > 0
-  out[agg & !contact] <- "none"
-  out[d$aggregate >= 2 & d$individual > 0 & !contact & !typed & out == "none"] <- "existing"
-  # the other modules: a preregistration about participants, an a-priori
-  # power analysis, participant-number columns or study materials in the
-  # authors' own deposit, t- or F-tests, or an earlier deposit of their own
-  own_mod <- (d$prereg_people > 0) + (d$power_apriori > 0) + (d$id_cols > 0) + (d$material_files > 0) +
-    (d$test_n > 0) + (d$dep_earlier > 0)
-  out[out == "existing" & own_mod >= 1 & people >= 1 & d$existing_ta == 0 & d$no_recruit == 0] <- "own"
-  out[out == "uncertain" & own_mod >= 1 & people >= 1] <- "own"
-  out[out == "uncertain" & own_mod == 0 & (d$sim_cols > 0 | d$sim_files > 0)] <- "none"
-  # protocols: collection in the future tense and no results
-  out[(future_n >= 1 | d$protocol_ta > 0 & d$future >= 2) & !results & out != "own"] <- "own"
-  # open resources and obtained records
-  open <- d$open_title > 0 | d$open_src > 0 | d$open_any >= 3
-  out[out == "own" & open & !own_contact & d$records == 0] <- "open_resource"
-  ex <- out == "existing"
-  out[ex & d$records > 0] <- "existing_records"
-  out[ex & d$records == 0 & (d$public_src > 0 | open)] <- "open_resource"
-  out[ex & d$records == 0 & !(d$public_src > 0 | open)] <- "existing_unclear"
-  out[d$n_chars == 0] <- "no_text"
+  rule <- .ds_rule(d)
+  out <- rule$out
 
   needs <- ifelse(out %in% c("own", "existing_records", "existing_unclear"), TRUE,
            ifelse(out %in% c("open_resource", "none"), FALSE, NA))
@@ -468,7 +698,8 @@
   # the paper got, so that outweighed signs are not listed as reasons ----
   sign_words <- c(consent = "consent", recruit = "recruitment", pay = "payment or a recruitment platform",
                   sample = "a sample description", procedure = "what participants did",
-                  interview = "interviews or focus groups", animal = "animal housing")
+                  interview = "interviews or focus groups", animal = "animals kept, caught or handled",
+                  survey = "a questionnaire or survey", specimen = "samples taken from people or animals")
   signs <- vapply(seq_along(ids), \(i) {
     people_s <- c(sign_words[unlist(d[i, paste0(.ds_people_kinds, "_own")]) > 0],
                   if (d$head_participants[i] > 0) "a Participants or Procedure heading")
@@ -476,23 +707,25 @@
                     if (d$earlier[i] > 0 || d$dep_earlier_text[i] > 0) "an earlier study",
                     if (d$named_ta[i] + d$named_src[i] + d$named_head[i] > 0) "a named study, survey or cohort",
                     if (d$no_recruit[i] > 0) "a statement that nobody was recruited")
-    type_s <- c(if (review[i]) "a review or meta-analysis named in the title or abstract",
+    type_s <- c(if (rule$review[i]) "a review or meta-analysis named in the title or abstract",
                 if (d$tutorial_ta[i] > 0) "a tutorial or software paper named in the title or abstract",
                 if (d$simulation_ta[i] > 0) "a simulation study named in the title or abstract",
-                if (comment[i]) "a commentary",
+                if (rule$comment[i]) "a commentary",
                 if (d$review_body[i] >= 2) "a literature search",
                 if (d$simulation_body[i] >= 3) "simulations",
                 if (d$theory_body[i] > 0) "theorems or proofs",
                 if (d$papers_body[i] > 0) "coding of published papers",
                 if (d$aggregate[i] >= 2 && d$individual[i] == 0) "figures about groups or things",
                 if (d$no_data[i] > 0) "a statement that there are no data",
-                if (d$sim_cols[i] + d$sim_files[i] > 0 && own_mod[i] == 0) "simulation files in the authors' deposit")
+                if (d$sim_cols[i] + d$sim_files[i] > 0 && rule$own_mod[i] == 0) "simulation files in the authors' deposit",
+                if (rule$few[i]) "a text that hardly names participants or patients",
+                if (rule$silent[i]) "no sign that the authors collected data and no statistical results")
     s <- switch(out[i],
-      own = c(people_s, if (future_n[i] > 0) "collection in the future tense",
-              if (own_mod[i] > 0) "results of other modules (preregistration, power analysis, tests or shared data)"),
+      own = c(people_s, if (rule$future_n[i] > 0) "collection in the future tense",
+              if (rule$own_mod[i] > 0) "results of other modules (preregistration, power analysis, tests or shared data)"),
       existing_records = c(existing_s, "signs of records obtained for this study"),
       existing_unclear = c(existing_s, people_s),
-      open_resource = c(if (open[i]) "a well-known open resource",
+      open_resource = c(if (rule$open[i]) "a well-known open resource",
                         if (d$public_src[i] > 0) "wording that the data are openly available"),
       none = type_s,
       uncertain = c(people_s, existing_s, type_s),
@@ -508,7 +741,7 @@
   sign[cls %in% c("existing_records", "existing_unclear") & (existing_hit | earlier_hit | no_recruit | (named & !others & src_head))] <- "existing"
   sign[cls %in% "existing_records" & records_hit] <- "records"
   sign[cls %in% "open_resource" & (open_hit | (public_hit & src_abs))] <- "open"
-  sign[cls %in% "none" & (no_data_hit | aggregate_hit | (is_abstract & .ds_has(paste(unlist(.ds_type[1:4]), collapse = "|"), txt)))] <- "none"
+  sign[cls %in% "none" & (no_data_hit | aggregate_hit | (is_abstract & .ds_has(paste(unlist(.ds_type[names(.ds_type) != "protocol"]), collapse = "|"), txt)))] <- "none"
   evidence <- sent[!is.na(sign), , drop = FALSE]
   evidence$sign <- sign[!is.na(sign)]
 

@@ -5,76 +5,32 @@
 #' institutional review board approval, and related terms.
 #'
 #' @details
-#' Patterns are designed to capture:
+#' The module looks in every sentence for a statement about ethics, and gives
+#' its kind (`ethics_kind`; the patterns are in `R/ethics-statements.R`):
+#' - `approval`: an ethics committee approved or reviewed the study. The names
+#'   of committees differ: institutional review board (IRB), research ethics
+#'   committee, "Committee on Activities Involving Human Subjects", "Human
+#'   Investigation Committee", animal care and use committee (IACUC), "Comité
+#'   d'éthique", "Ethikkommission". Short abbreviations (REC, REB, DEC, IEC,
+#'   IvD, CEEA) count only beside a word such as "approved" or "ethics", as
+#'   they also stand for other things (IEC is a technical standard, a type of
+#'   cell and a French grant);
+#' - `not_needed`: no approval was needed, the study was exempt, or the paper
+#'   says that it had no human participants or animals;
+#' - `permit`: another authority approved the study (a ministry, a university,
+#'   a data protection agency), or the authors had a permit or licence;
+#' - `rules`: the study followed ethical rules (the Declaration of Helsinki,
+#'   the guidelines of the American Psychological Association) or the law on
+#'   animal research, and the sentence names no approval.
 #'
-#' **Human research committee names**
-#' - `Institutional Review Board` / IRB (US standard), also `Internal Review Board`
-#' - `Independent Ethics Committee` / IEC (ICH-GCP international clinical trial
-#'   term); not `IEC` followed by a number, which is a technical standard
-#' - `Ethical/Ethics Review Board` (generic)
-#' - `Ethics (Advisory/Review) Committee/Board/Panel/Sub-committee/Commission`,
-#'   in the singular or plural
-#' - `Research Ethics Committee/Board/Panel` (UK/Canada/Australia)
-#' - `Medical Ethics Committee`, `Bioethics Committee/Commission`, `Ethikkommission`
-#' - `Ethical Review Authority/Unit/Office/Agency`
-#' - `Human Subjects/Research Committee` / `Human Research Ethics (Advisory) Panel`
-#' - `Human Research Protection Office/Program`, `Office for Human Subjects Protection`
-#' - `Committee for/on the Protection of Human Subjects`
-#' - `Committee(s) on/for (Medical and Health) Research Ethics`
-#' - `Office of Research Ethics`
-#' - Abbreviations: IEC, REC, REB, ERB, METC, DEC. REC/REB/ERB/DEC are short
-#'   enough to collide with unrelated jargon (e.g. `REC` as a recognition-heuristic
-#'   model abbreviation, `DEC` as a decision-task label, `Reb` as an author surname),
-#'   so these four require an ethics/approval/committee/board/panel/institutional/
-#'   protocol word within ~30 characters in the same sentence. IRB and IEC are kept
-#'   unconstrained as they are not observed to collide in practice.
-#' - Dutch: `Medisch-ethische toetsingscommissie` (METC)
-#' - French: `Comité d'éthique` / `Comité d'Ethique`
+#' Under a heading about ethics, short sentences count too ("Not applicable.",
+#' "This study was approved by MIT.").
 #'
-#' **Animal research committee names**
-#' - `Institutional Animal Care and Use Committee` / IACUC (US standard)
-#' - Any sentence containing `animal(s)` and `committee` (or `board`/`panel`) within ~5 words
-#'   of each other — catches `Experimental Animal Care and Use Committee`,
-#'   `Animal Ethics Committee`, `Animal Welfare Board`, `Animal Welfare Ethical Review Body`, etc.
-#' - UK: `Animal Welfare Ethical Review Body` / AWERB
-#' - Dutch: `Dierexperimentencommissie` / DEC (see DEC constraint above); `Instantie voor Dierenwelzijn` / IvD
-#' - German: `Tierversuchskommission` / TvK (advisory committee under §15 Tierschutzgesetz)
-#' - French: `Comité d'éthique en expérimentation animale` / CEEA; `Comité d'éthique animale`
-#' - Spanish: `Comité de ética en experimentación animal` / CEEA
-#'
-#' **Approval phrasing**
-#' - `Ethics/Ethical (approval|clearance) [was] (granted|obtained|received|given|secured)`
-#' - `Ethically approved`
-#' - `Approved by the (ethics|irb|institutional|independent|local|review|research) ...`
-#' - `This/The study/protocol/experiment/procedures/methods/research [was] (approved|reviewed) by`
-#' - `Study was ethically approved`
-#' - `(Followed|met|follow) the ethical (guidelines|standards|requirements)`
-#' - `In accordance with ... ethical (guidelines|standards)`
-#' - `Ethics protocol`
-#' - `Approved under (protocol|reference|number)`
-#'
-#' **Waiver / exemption**
-#' - `Ethics/Ethical (waiver|exemption)`
-#' - `IRB (waiver|exemption|exempt)`
-#' - `Exempted from (ethics|irb|institutional review)`
-#' - `Waived by the (ethics|irb|institutional|review) (committee|board)`
-#' - `Deemed exempt`
-#' - Ethics review that was not needed: `Ethics review was not required`,
-#'   `did not require further ethical review`, `exempt from formal human
-#'   research ethics review`, `no new institutional ethics review`
-#'
-#' A template line the authors have not filled in ("[Add ethics approval ...
-#' here.]") is not a statement.
-#'
-#' **Declaration of Helsinki**
-#' - `Declaration of Helsinki` / `Helsinki Declaration`
-#'
-#' Patterns are NOT designed to capture:
-#' - General ethical considerations or ethical dilemmas in study content
-#' - Mentions of "ethics" in theoretical or philosophical contexts
-#' - Author approval of a manuscript (e.g. "all authors approved the final version")
-#' - Ethical behaviour as a measured variable (e.g. "ethical decision-making")
-#' - URLs containing "ethics" in path components
+#' Not counted: ethics as a topic, the editorial board of a journal, the
+#' Committee on Publication Ethics, approval of the manuscript by its authors
+#' or of a drug by an agency, and a template line the authors have not filled
+#' in ("[Add ethics approval ... here.]"). Informed consent alone is no
+#' statement either; the report says so when it is all the paper mentions.
 #'
 #' **When a statement is expected**
 #'
@@ -93,6 +49,8 @@
 #'   commentary, theory, tutorial, coding of published papers, or figures
 #'   about groups);
 #' - `uncertain`: the signs were missing or pointed both ways;
+#' - `other_language`: the article is not in English, and the module, which
+#'   looks for English words, does not judge it;
 #' - `no_text`: the paper has no text.
 #'
 #' A statement is expected for `own`, `existing_records` and
@@ -102,11 +60,40 @@
 #' `prereg_check` when they ran before it (run it after them); without
 #' `stat_p_exact`, it finds the p-values in the text.
 #'
-#' On 199 PsyArXiv and medRxiv preprints labelled after the rule was fixed,
-#' the module decided right whether a statement is needed for 86.9% (the
-#' earlier live-data search: 83.4%). Its main errors: other people's studies
-#' described in the words of a new study, records and specimens described
-#' only as counts, and open resources the paper does not call open.
+#' On 2,013 journal articles in English, drawn at random from 34 collections
+#' and not used to make the rules, the module reported 535 as lacking a
+#' statement, and 472 of these (88%) did lack one (the earlier version: 463 of
+#' 728, 64%). It reported 472 of the 498 articles (95%) that needed a statement
+#' and had none. Whether an article needed and had a statement was judged by
+#' language-model readers, not by people. The main errors: people's data in an
+#' open resource the module does not know, articles that describe other studies
+#' in the words of a new one, plants or insects that were "recruited", and tissue
+#' or animals mentioned only once.
+#'
+#' **With a language model**
+#'
+#' When a large language model is used (`llm_use(TRUE)`, or `llm = TRUE` for
+#' this module), it gets one question about each paper that would be flagged:
+#' who or what was studied, how the authors got the data, and whether there is
+#' a statement. It reads the title, the abstract, the method and other sentences
+#' that may matter. The paper stays flagged only when the model also says that
+#' it needs a statement and finds none. A statement the model finds counts only
+#' when the words it quotes are in the paper (`ethics_source` is then "llm").
+#' Papers that are not in English, which the rules do not judge, are judged by
+#' the model alone. Papers that the rules do not flag are not sent to the model.
+#'
+#' The columns `llm_studied`, `llm_origin` and `llm_statement` give its answers,
+#' and `data_source_rules` the class of the rules. `data_source` can then also be
+#' `animals_observed`: animals that were only watched or counted, for which no
+#' statement is expected. When more papers need a question than `llm_max_calls()`
+#' allows, or the model gives no usable answer, the result of the rules is used.
+#'
+#' On the 2,013 articles in English, with the model gpt-oss:120b, 469 of 493
+#' reports (95%) were right, and 469 of the 498 missing statements (94%) were
+#' reported. The requirement that the quoted words are in the paper was added
+#' after this test. Of 87 articles in other languages, the model reported 29, 18
+#' of them rightly, and 18 of the 22 missing statements. Other models have not
+#' been validated. See scienceverse/validation, folder ethics_check.
 #'
 #' @keywords general
 #'
@@ -118,104 +105,17 @@
 #'   `meta_analysis`, `commentary`, `corrigendum`, `erratum`, `retraction`),
 #'   treating them as `data_source = "none"` / `needs_ethics = FALSE` (opt-in
 #'   pending validation; default `FALSE`)
-#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself (it reads the result of the power check), so the value has no effect yet
+#' @param seed a seed for the LLM
+#' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`
 #'
 #' @returns a list
-ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
+ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use()) {
 
-  ## patterns ----
-  ethics_words <- c(
-    # committee name variants — human research
-    "(institutional|internal)\\s+review\\s+boards?",
-    "independent\\s+ethics\\s+committee",
-    "ethical?\\s+review\\s+boards?",
-    "ethics\\s+(advisory\\s+|review\\s+)?(committees?|boards?|panels?|sub-?committees?|commission)",
-    "ethical\\s+(advisory\\s+|review\\s+)?(committees?|boards?|panels?|sub-?committees?|commission)",
-    "research\\s+ethics\\s+(committees?|boards?|panels?)",
-    "medical\\s+ethics\\s+committee",
-    "bioethic(s|al)?\\s+(committee|commission|board)",
-    "ethik-?kommission",
-    "ethic(s|al)\\s+review\\s+(authority|unit|office|agency)",
-    "human\\s+(subjects?|research)\\s+(committee|review\\s+board)",
-    "human\\s+research\\s+ethics\\s+(advisory\\s+)?(panel|committee|board)",
-    "human\\s+(subjects?|research)\\s+protections?\\s+(office|program|programme|committee)",
-    "office\\s+(for|of)\\s+(the\\s+)?(protection\\s+of\\s+)?human\\s+(subjects?|research)(\\s+protections?)?",
-    "committee\\s+(for|on)\\s+(the\\s+)?protection\\s+of\\s+human\\s+subjects",
-    "committees?\\s+(for|on)\\s+(\\w+\\s+){0,4}research\\s+ethics",
-    "office\\s+of\\s+research\\s+ethics",
-    "\\birb\\b",
-    # not a technical standard ("IEC 62471")
-    "\\biec\\b($|[^ 0-9-]| +[^ 0-9])",
-    "\\b(rec|reb|erb|dec)\\b.{0,30}\\b(ethic|approv|committee|board|panel|institutional|protocol)",
-    "\\b(ethic|approv|committee|board|panel|institutional|protocol).{0,30}\\b(rec|reb|erb|dec)\\b",
-    "\\bmetc\\b",
-    "medisch[- ]ethische\\s+toetsingscommissie",
-    "comit[eé]\\s+d.[ée]thique",
-    # committee name variants — animal research
-    "\\biacuc\\b",
-    "\\bawerb\\b",
-    "animals?\\s+(\\w+\\s+){0,4}(committee|board|panel)",
-    "(committee|board|panel)\\s+(\\w+\\s+){0,4}animals?",
-    "dierexperimentencommissie",
-    "instantie\\s+voor\\s+dierenwelzijn",
-    "\\bivd\\b",
-    "tierversuchskommission",
-    "\\btvk\\b",
-    "comit[eé]\\s+d.[ée]thique\\s+(en\\s+exp[eé]rimentation\\s+animale|animale)",
-    "\\bceea\\b",
-    # approval phrasing
-    "ethics\\s+(approval|clearance)",
-    "ethical\\s+(approval|clearance)",
-    "ethically\\s+approved",
-    "received\\s+ethical?\\s+approval",
-    "approved\\s+by\\s+(the\\s+)?(ethics|irb|institutional|independent|local|review|research)",
-    "approved\\s+by\\s+.{0,60}ethics\\s+(committee|board|panel|sub-?committee)",
-    "approved\\s+by\\s+.{0,80}(ethics|research)\\s+.{0,30}(committees?|boards?|panels?|sub-?committees?|council|office|commission)",
-    "approved\\s+by\\s+.{0,80}(committees?|boards?|panels?|sub-?committees?|council|commission)\\s+.{0,40}(ethic|research)",
-    "(received|obtained)\\s+(ethics|ethical)?\\s*(approval|clearance)\\s+from\\s+.{0,80}(ethics|irb|institutional|research|review)\\s+.{0,30}(committees?|boards?|panels?|sub-?committees?|office|commission)",
-    "this\\s+study\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "the\\s+study\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "the\\s+protocol\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "experiment\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "procedures?\\s+(was\\s+|were\\s+)?(approved|reviewed)\\s+by",
-    "methods?\\s+(was\\s+|were\\s+|reported\\s+in\\s+.{0,30})?approved\\s+by",
-    "research\\s+(was\\s+)?(approved|reviewed)\\s+by",
-    "study\\s+was\\s+ethically\\s+approved",
-    "(followed|met|follow)\\s+(the\\s+)?ethical\\s+(guidelines|standards|requirements)",
-    "in\\s+accordance\\s+with\\s+.{0,40}ethical\\s+(guidelines|standards)",
-    "ethics\\s+protocol",
-    "approved\\s+under\\s+(protocol|reference|number)",
-    # waiver / exemption
-    "ethics\\s+(waiver|exemption)",
-    "ethical\\s+(waiver|exemption)",
-    "\\birb\\s+(waiver|exemption|exempt)",
-    "exempt(ed)?\\s+from\\s+(ethics|irb|institutional\\s+review)",
-    "waived?\\s+(by\\s+)?(the\\s+)?(ethics|irb|institutional|review)\\s+(committee|board|review)?",
-    "deemed\\s+exempt",
-    # ethics review that was not needed ("did not require further ethical
-    # review", "exempt from formal human research ethics review")
-    "(ethics|ethical|irb|institutional)\\s+review\\s+(was|is)\\s+(not\\s+(required|needed|necessary|sought)|waived)",
-    "not\\s+(require|requiring|required|need|needed)\\s+(an?\\s+)?(further\\s+|formal\\s+|additional\\s+|separate\\s+)?(ethics|ethical|irb)\\s+(review|approval|clearance)",
-    "exempt(ed|ion)?\\s+from\\s+(formal\\s+|further\\s+)?(\\w+\\s+){0,3}(ethics|ethical|irb)\\s+review",
-    "\\bno\\s+(new\\s+|further\\s+)?(institutional\\s+)?ethics\\s+review",
-    "scope\\s+of\\s+.{0,40}ethical\\s+review",
-    # Helsinki
-    "declaration\\s+of\\s+helsinki",
-    "helsinki\\s+declaration"
-  )
-
-  table <- paper |>
-    text_search(ethics_words)
-  # a template line the authors have not filled in yet ("[Add ethics
-  # approval, recruitment, and stimulus details here.]") is not a statement;
-  # an anonymised one ("approved by the XXX University ethics committee") is,
-  # and so is one followed by a layout note ("[INSERT TABLE 1 HERE]")
-  if (nrow(table) > 0) {
-    placeholder <- grepl("\\[\\s*(add|insert)\\b[^]]*(ethic|approv|irb|committee|board)",
-                         table$text, ignore.case = TRUE, perl = TRUE)
-    table <- table[!placeholder, ]
-  }
-  table$ethics <- TRUE
+  ## ethics statements ----
+  table <- text_search(paper)
+  table$ethics_kind <- .ethics_kind(table$text, table$header)
+  table <- table[!is.na(table$ethics_kind), ]
+  table$ethics <- rep(TRUE, nrow(table))
   if (!"text" %in% names(table)) table$text <- character(0)
 
   # where the data came from ----
@@ -247,6 +147,8 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     ethics_summary <- table |>
       summarise(
         ethics_approved = any(ethics),
+        # the strongest kind the paper has
+        ethics_kind = intersect(.es_kinds, ethics_kind)[1],
         ethics_statements = list(unique(text[ethics])),
         .by = paper_id
       )
@@ -256,6 +158,7 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     ethics_summary <- dplyr::tibble(
       paper_id = character(0),
       ethics_approved = logical(0),
+      ethics_kind = character(0),
       ethics_statements = list()
     )
   }
@@ -310,6 +213,57 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   only_meta <- in_meta & !in_text
   summary_table$ethics_approved[only_meta] <- TRUE
   summary_table$ethics_statements[only_meta] <- as.list(declared$text[k[only_meta]])
+  summary_table$ethics_kind[only_meta] <- .ethics_kind(declared$text[k[only_meta]], rep("Ethics statement", sum(only_meta)))
+
+  # ask an LLM about the papers that would be flagged ----
+  # and about those in another language, which the rules do not judge
+  answers <- NULL   # one row per paper the LLM was asked about
+  llm_note <- NULL  # why the LLM gave no answers
+  if (llm_use()) {
+    ask <- !summary_table$ethics_approved &
+      (summary_table$needs_ethics %in% TRUE | summary_table$data_source %in% c("uncertain", "other_language"))
+    n_ask <- sum(ask)
+    if (n_ask > llm_max_calls()) {
+      llm_note <- sprintf(
+        "The papers were not checked by the LLM: this needs %d calls, but the maximum number of calls is set to %d. Set `llm_max_calls(%d)` (or higher) to allow it.",
+        n_ask, llm_max_calls(), n_ask
+      )
+    } else if (n_ask > 0) {
+      asked <- .ethics_ask(.ethics_questions(paper, summary_table$paper_id[ask]), seed)
+      if (!is.null(asked)) answers <- .ethics_verdict(asked$table)
+      n_failed <- if (is.null(answers)) n_ask else sum(!answers$answered)
+      if (n_failed == n_ask) {
+        answers <- NULL
+        llm_note <- "The LLM check failed to run, so this result comes from the search rules alone."
+      } else if (n_failed > 0) {
+        llm_note <- sprintf("The LLM gave no usable answer for %d paper%s; the result for %s comes from the search rules alone.",
+                            n_failed, plural(n_failed), plural(n_failed, "it", "them"))
+      }
+    }
+  }
+  if (!is.null(answers)) {
+    a <- answers[match(summary_table$paper_id, answers$paper_id), ]
+    answered <- a$answered %in% TRUE
+    summary_table$data_source_rules <- summary_table$data_source
+    summary_table$llm_studied <- a$studied
+    summary_table$llm_origin <- a$origin
+    summary_table$llm_statement <- a$statement
+
+    # the class of the rules stays when the LLM cannot tell where the data came from
+    changed <- answered & a$data_source != summary_table$data_source &
+      !(a$data_source %in% "existing_unclear" & summary_table$needs_ethics %in% TRUE)
+    summary_table$data_source[changed] <- a$data_source[changed]
+    summary_table$needs_ethics[changed] <- a$data_source[changed] %in% c("own", "existing_records", "existing_unclear")
+    summary_table$data_source_signs[changed] <- "the answer of a language model"
+    summary_table$data_source_statements[changed] <- as.list(ifelse(nzchar(a$data_quote), a$data_quote, NA_character_)[changed])
+    source_table <- source_table[!source_table$paper_id %in% summary_table$paper_id[changed], , drop = FALSE]
+
+    found <- answered & !is.na(a$ethics_kind)
+    summary_table$ethics_approved[found] <- TRUE
+    summary_table$ethics_kind[found] <- a$ethics_kind[found]
+    summary_table$ethics_statements[found] <- as.list(a$statement_quote[found])
+    summary_table$ethics_source[found] <- "llm"
+  }
 
   # traffic_light + summary_text ----
   # A statement is expected for the authors' own data and for records
@@ -345,6 +299,12 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   } else {
     "No papers appeared to report data about people or animals that need an ethics statement."
   }
+  n_language <- sum(summary_table$data_source %in% "other_language")
+  if (n_language > 0) {
+    not_read <- sprintf("%d of %d paper%s appeared not to be in English, and could not be checked.", n_language, n, plural(n))
+    summary_text <- if (n_language == n) not_read else paste(summary_text, not_read)
+  }
+  summary_text <- paste(c(summary_text, llm_note), collapse = " ")
 
   # report ----
   # each statement quoted once: one found at several text_ids was quoted
@@ -359,6 +319,9 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     # the declared statement, when the search found none
     if (!length(statements) && is_approved) statements <- unlist(summary_table$ethics_statements[[1]])
     evidence <- source_table$text
+    judged <- !is.null(answers)
+    changed <- judged && !identical(src, summary_table$data_source_rules[[1]])
+    if (changed) evidence <- answers$data_quote[nzchar(answers$data_quote)]
     signs <- summary_table$data_source_signs[[1]]
 
     main <- switch(src,
@@ -378,7 +341,10 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
         "The paper appears to analyse data about people, but we could not tell where the data came from. If the authors collected them, or obtained records for this study, an ethics statement is needed. If they come from an open resource such as UK Biobank or NHANES, it is not. We found no ethics statement."
       },
       open_resource = "The paper appears to analyse an open resource, which needs no ethics statement of its own.",
-      none = sprintf("The paper does not appear to report data about individual people or animals (%s), so we do not expect an ethics statement.",
+      animals_observed = "The paper appears to report data about animals that were only watched, counted or recorded, so we do not expect an ethics statement.",
+      none = if (changed) {
+        "The paper does not appear to report data about individual people or animals, so we do not expect an ethics statement."
+      } else sprintf("The paper does not appear to report data about individual people or animals (%s), so we do not expect an ethics statement.",
                      if (nzchar(signs)) paste("we found:", signs) else
                        "we found no method part, no sample description and no statistical results, and at most one sign that the authors collected data"),
       uncertain = if (is_approved) {
@@ -386,6 +352,7 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
       } else {
         "We could not tell whether this paper reports data about people or animals: the signs we look for were missing or pointed both ways. If it does, it needs an ethics statement, and we found none."
       },
+      other_language = "The article does not appear to be in English. This check looks for English words, so it cannot tell whether an ethics statement is needed.",
       no_text = "The paper has too little text to check."
     )
     parts <- main
@@ -394,6 +361,17 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     } else if (nzchar(signs) && !src %in% "none") {
       parts <- c(parts, paste0("We based this on: ", signs, "."))
     }
+    if (judged) parts <- c(parts, .ethics_llm_text(summary_table, answers, asked))
+    if (!is.null(llm_note)) parts <- c(parts, llm_note)
+    if (is_approved && summary_table$ethics_kind[[1]] %in% "rules" && summary_table$needs_ethics[[1]] %in% TRUE) {
+      parts <- c(parts, "The statement says that the study followed ethical rules, but not that an ethics committee approved it or that no approval was needed.")
+    }
+    if (is_approved && summary_table$ethics_kind[[1]] %in% "not_needed" && src %in% "own") {
+      parts <- c(parts, "The statement says that no approval was needed, or that the study had no human participants or animals. Check that this is right for these data.")
+    }
+    if (!is_approved && summary_table$needs_ethics[[1]] %in% TRUE && grepl("consent", signs, fixed = TRUE)) {
+      parts <- c(parts, "The paper mentions informed consent. That is not an approval by an ethics committee.")
+    }
     if (is_approved) {
       parts <- c(parts, paste0("Ethics statement:\n\n", quote(statements, Inf)))
     }
@@ -401,7 +379,7 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   }
 
   # return a list ----
-  list(
+  result <- list(
     table = dplyr::bind_rows(table, source_table),
     summary_table = summary_table,
     na_replace = list(ethics_approved = FALSE),
@@ -409,6 +387,48 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     summary_text = summary_text,
     report = report
   )
+  # the full answers of the LLM, with its quotes and explanations
+  if (!is.null(answers)) result$llm_answers <- answers[setdiff(names(answers), "input")]
+  result
+}
+
+#' What the LLM added, for the report about one paper
+#'
+#' @param summary_table the summary table of ethics_check, one row
+#' @param answers the output of `.ethics_verdict()`, one row
+#' @param asked the output of `.ethics_ask()`
+#' @returns a string
+#' @noRd
+.ethics_llm_text <- function(summary_table, answers, asked) {
+  language <- summary_table$data_source_rules %in% "other_language"
+  reason <- if (language) {
+    "because our search rules only work for articles in English"
+  } else {
+    "because our search rules found no ethics statement and could not rule out that one is needed"
+  }
+  outcome <- if (summary_table$ethics_source %in% "llm") {
+    "It found the statement below. Check that this statement is about this study."
+  } else if (!summary_table$needs_ethics %in% TRUE) {
+    "It judged that no statement is needed. A language model can be wrong; if the authors did collect data from people or animals, or obtained records about them, a statement is needed."
+  } else {
+    paste(
+      if (answers$quote_missing) {
+        "It also judged that a statement is needed. It named one, but the words it quoted are not in the text it read, so we did not count it."
+      } else {
+        "It also judged that a statement is needed, and found none."
+      },
+      if (language) {
+        "In our validation with the model gpt-oss:120b, 18 of 29 such reports about articles in other languages were right, so please check this yourself."
+      } else {
+        "In our validation with the model gpt-oss:120b, 95% of such reports were right (469 of 493)."
+      }
+    )
+  }
+  paste(c(
+    sprintf("We asked the LLM model '%s' about this paper, %s.", asked$model, reason),
+    outcome,
+    if (!asked$structured) "The provider does not support structured outputs for this schema, so prompt-based extraction was used instead."
+  ), collapse = " ")
 }
 
 #' The ethics statement an article declares
@@ -422,5 +442,10 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   info <- tryCatch(paper_table(paper, "info"), error = function(e) NULL)
   if (!is.data.frame(info) || !all(c("paper_id", "ethics_statement") %in% names(info))) return(empty)
   has <- !is.na(info$ethics_statement) & nzchar(info$ethics_statement)
-  data.frame(paper_id = as.character(info$paper_id[has]), text = as.character(info$ethics_statement[has]))
+  # some publishers list any text here: "The authors have nothing to report.",
+  # or only that consent was given
+  text <- as.character(info$ethics_statement)
+  has <- has & (!is.na(.ethics_kind(text, rep("Ethics statement", length(text)))) |
+    !.ds_has("nothing to report|consent", text))
+  data.frame(paper_id = as.character(info$paper_id[has]), text = text[has])
 }

@@ -25,8 +25,9 @@ behind it, with a \code{sign} column). \code{data_source} is one of "own" (the
 authors collected the data, now or earlier, or will: a protocol),
 "existing_records" (existing records obtained for this study),
 "existing_unclear" (existing data, neither open nor obtained wording),
-"open_resource", "none" (no data about people), "uncertain" or
-"no_text". \code{needs_ethics} is TRUE for the first three, FALSE for
+"open_resource", "none" (no data about people), "uncertain",
+"other_language" (an article that is not in English) or "no_text".
+\code{needs_ethics} is TRUE for the first three, FALSE for
 "open_resource" and "none", and NA otherwise.
 }
 \description{

@@ -233,7 +233,7 @@ test_that("approval phrasing without a leading ethics/irb/institutional word", {
   # near-miss phrasing that should NOT match
   not_approved <- paperlist(
     test_paper("Approved the submitted version for publication: FGH, JDH, MP, AR, and FAS."),
-    test_paper("The current research was performed in compliance with ethical guidelines at the Faculty of Psychology, University of Bergen."),
+    test_paper("Researchers should perform studies in compliance with the wishes of the faculty."),
     test_paper("CloudResearch approved participants for high-quality survey responses.")
   )
   mo2 <- module_run(not_approved, module)
@@ -307,4 +307,287 @@ test_that("ethics_check: the statement an article declares wins over a search th
   expect_equal(module_run(q, "ethics_check")$summary_table$ethics_source, "text")
   q$info$ethics_statement <- "The study was approved by the ethics committee of Test University."
   expect_equal(module_run(q, "ethics_check")$summary_table$ethics_source, "both")
+})
+
+test_that("ethics_check gives the kind of statement", {
+  kinds <- c(
+    "The study was approved by the Human Investigation Committee of the university." = "approval",
+    "The Eye Research Institute Review Board approved this study." = "approval",
+    "Animal experiments were conducted under the guidance of the Animal Commission of the university." = "approval",
+    "A pesquisa foi aprovada pelo Comit\u00ea de \u00c9tica em Pesquisa da universidade." = "approval",
+    "Ethical review and approval were waived for this study." = "not_needed",
+    "No permits were required for collecting the beetles." = "not_needed",
+    "This article does not contain any studies with human participants or animals performed by any of the authors." = "not_needed",
+    "Neither humans nor animals have been handled in this study." = "not_needed",
+    "Field work was carried out under permit number 16823-2 issued by the ministry." = "permit",
+    "We thank the landowners for permission to work on their land." = "permit",
+    "Participants were treated in accordance with the ethical standards of the American Psychological Association." = "rules",
+    "All procedures followed the Declaration of Helsinki." = "rules"
+  )
+  expect_equal(.ethics_kind(names(kinds)), unname(kinds))
+
+  # ethics as a topic, and approval of something else
+  not <- c("Robots require addressing ethical challenges through ethics by design and clinical ethics committees.",
+           "The model must respect the ethical challenges of autonomy, agency and virtue.",
+           "To view a copy of this license, visit http://creativecommons.org/licenses/by/4.0/.",
+           "All authors read and approved the final manuscript.",
+           "Verteporfin is an FDA-approved drug.",
+           "We did not require approval from the company to disseminate the findings.",
+           "Managers followed ethical guidelines more often when observed.",
+           "Patients who did not need approval from their insurer were excluded.",
+           "No human participants could detect the difference.",
+           "Ethics approval and consent to participate.")
+  expect_true(all(is.na(.ethics_kind(not))))
+  expect_equal(.ethics_kind(character(0)), character(0))
+})
+
+test_that("a short sentence counts under a heading about ethics", {
+  s <- c("Not applicable.", "This study was approved by MIT.", "Parental consent was not required.")
+  expect_true(all(is.na(.ethics_kind(s))))
+  expect_equal(.ethics_kind(s, rep("Ethics approval and consent to participate", 3)),
+               c("not_needed", "approval", NA))
+  expect_true(all(is.na(.ethics_kind(s, rep("Consent for publication", 3)))))
+
+  own <- "Participants were recruited online and gave informed consent."
+  p <- ds_paper(body = own, header = "Participants")
+  p$text <- rbind(p$text, p$text)
+  p$text$text[2] <- s[2]
+  p$text$text_id <- 1:2
+  p$text$section_id <- 1:2
+  p$section <- rbind(p$section, p$section[2, ])
+  p$section$section_id <- 0:2
+  p$section$header[3] <- "Ethics statement"
+  mo <- module_run(p, "ethics_check")
+  expect_true(mo$summary_table$ethics_approved)
+  expect_equal(mo$summary_table$ethics_kind, "approval")
+})
+
+test_that("the report says when a paper only names rules, or only consent", {
+  own <- "Participants were recruited online and gave informed consent."
+  mo <- module_run(ds_paper(body = own, header = "Participants"), "ethics_check")
+  expect_match(mo$report, "mentions informed consent. That is not an approval", fixed = TRUE)
+  mo <- module_run(ds_paper(body = c(own, "The study followed the Declaration of Helsinki."),
+                            header = "Participants"), "ethics_check")
+  expect_equal(mo$summary_table$ethics_kind, "rules")
+  expect_equal(mo$traffic_light, "green")
+  expect_match(mo$report, "but not that an ethics committee approved it", fixed = TRUE)
+})
+
+test_that("words for data collection count only for people and vertebrates", {
+  source_of <- \(...) module_run(ds_paper(...), "ethics_check")$summary_table$data_source
+  expect_equal(source_of(body = c("The mice were housed in groups of four.", "The mice were euthanized."),
+                         header = "Animals"), "own")
+  expect_equal(source_of(body = "Questionnaires were distributed to 300 employees.", header = "Data collection"), "own")
+  expect_equal(source_of(abstract = "We report a rare case of a tumour in the jaw."), "own")
+
+  # proteins, flies and vines
+  expect_false(source_of(body = "The protein was recruited to the membrane.", header = "Methods") == "own")
+  flies <- rep("Drosophila larvae were kept on food and adult flies were caught at 25 degrees.", 12)
+  expect_false(source_of(body = c(flies, "The animals were housed in vials."), header = "Fly stocks",
+                         title = "Gut signals in Drosophila") == "own")
+  # helpers, and the people thanked
+  expect_false(source_of(body = "Three graduate students were recruited and trained in the coding of posts.",
+                         header = "Coding") == "own")
+  expect_false(source_of(body = "We thank the participants, who were recruited online.",
+                         header = "Acknowledgements") == "own")
+})
+
+test_that("the article type a publisher declares counts", {
+  p <- ds_paper(body = rep("Patients often ask their doctors about the disease.", 3), header = "Text")
+  p$info$article_type <- "editorial"
+  mo <- module_run(p, "ethics_check")
+  expect_equal(mo$summary_table$data_source, "none")
+  expect_match(mo$summary_table$data_source_signs, "a commentary", fixed = TRUE)
+})
+
+test_that("an article that is not in English is not judged", {
+  text <- c("Se realizaron entrevistas semiestructuradas con doce profesores de la universidad.",
+            "Los participantes completaron un cuestionario sobre su experiencia docente.")
+  paper <- ds_paper(body = rep(text, 6), header = "M\u00e9todo", title = "Impacto de la docencia en doce profesores")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$summary_table$data_source, "other_language")
+  expect_equal(mo$summary_table$needs_ethics, NA)
+  expect_equal(mo$traffic_light, "na")
+  expect_match(mo$summary_text, "not to be in English", fixed = TRUE)
+  expect_match(mo$report, "does not appear to be in English", fixed = TRUE)
+})
+
+test_that("a declared statement about consent or about nothing is no statement", {
+  for (x in c("The authors have nothing to report.",
+              "Written informed consent was obtained from the patient for the publication of this case report.")) {
+    paper <- ds_paper(body = "We recruited 40 participants, who gave informed consent.", header = "Participants")
+    paper$info$ethics_statement <- x
+    mo <- module_run(paper, "ethics_check")
+    expect_false(mo$summary_table$ethics_approved, info = x)
+  }
+})
+
+test_that("statements in a page of credits, and committees as a topic", {
+  credits <- paste(c(rep("Conceptualization (lead); data curation (equal); writing - review and editing (equal).", 8),
+                     "Fieldwork was conducted under the permit ABC-123 issued by the Ministry of Environment."), collapse = " ")
+  kinds <- .ethics_kind(c(
+    credits,
+    "The same proposal must also be submitted to ethics committees.",
+    "Institutional review boards can also impede the plans of researchers.",
+    "The study was approved by the ethics committees of both universities.",
+    "All owls were caught and handled under license.",
+    "The work was done after the appropriate bioethics approval."
+  ))
+  expect_equal(kinds, c("permit", NA, NA, "approval", "permit", "approval"))
+})
+
+# With an LLM ----
+
+# Mocked ellmer::chat() constructor: chat_structured() returns `answer`, or
+# stops when it is "error". The texts it was asked about are added to `seen$text`.
+.mock_ethics_chat <- function(answer = list(), seen = new.env()) {
+  function(...) structure(list(
+    chat_structured = function(text, type) {
+      seen$text <- c(seen$text, text)
+      if (identical(answer, "error")) stop("HTTP 400 Bad Request")
+      utils::modifyList(list(
+        data_quote = "", studied = "people", origin = "collected",
+        statement_quote = "", statement = "none", explanation = "Because."
+      ), answer)
+    },
+    chat = function(...) stop("HTTP 400 Bad Request")
+  ), class = "Chat")
+}
+
+# llm_use() etc. are set back after each test
+.local_ethics_llm <- function(max_calls = 30, env = parent.frame()) {
+  withr::local_options(
+    metacheck.llm.use = TRUE, metacheck.llm.model = "groq/openai/gpt-oss-120b",
+    metacheck.llm.cache = FALSE, metacheck.llm_max_calls = max_calls,
+    .local_envir = env
+  )
+  withr::local_envvar(GROQ_API_KEY = "test", .local_envir = env)
+}
+
+own_data <- "Participants were recruited online and gave informed consent."
+
+test_that("LLM: asked only about papers that would be flagged", {
+  .local_ethics_llm()
+  seen <- new.env()
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(seen = seen), .package = "ellmer")
+
+  mo <- module_run(ds_paper(body = c(own_data, "This study was approved by the institutional review board."),
+                            header = "Participants"), "ethics_check")
+  expect_equal(mo$traffic_light, "green")
+  mo <- module_run(test_paper("This paper presents a theoretical model of decision-making."), "ethics_check")
+  expect_equal(mo$traffic_light, "na")
+  expect_null(seen$text)
+  expect_false("llm_statement" %in% names(mo$summary_table))
+
+  mo <- module_run(ds_paper(abstract = "We studied choices.", body = own_data, header = "Participants"), "ethics_check")
+  expect_length(seen$text, 1)
+  expect_match(seen$text, "TITLE: Test Paper\n\nABSTRACT: We studied choices.\n\nMETHOD AND NOTES: Participants were", fixed = TRUE)
+  # the LLM agrees: still flagged
+  expect_equal(mo$traffic_light, "yellow")
+  expect_equal(mo$summary_table$data_source, "own")
+  expect_equal(mo$summary_table$llm_statement, "none")
+  expect_match(mo$report, "95% of such reports were right", fixed = TRUE)
+  expect_equal(mo$llm_answers$explanation, "Because.")
+
+  # llm = FALSE keeps the module from asking
+  mo <- module_run(ds_paper(body = own_data, header = "Participants"), "ethics_check", llm = FALSE)
+  expect_length(seen$text, 1)
+  expect_no_match(mo$report, "LLM")
+})
+
+test_that("LLM: a paper that needs no statement", {
+  .local_ethics_llm()
+  paper <- ds_paper(body = own_data, header = "Participants")
+  cases <- list(
+    none = list(studied = "other", origin = "not_applicable"),
+    open_resource = list(origin = "open"),
+    animals_observed = list(studied = "vertebrates", origin = "observed")
+  )
+  for (class in names(cases)) {
+    testthat::local_mocked_bindings(chat = .mock_ethics_chat(cases[[class]]), .package = "ellmer")
+    mo <- module_run(paper, "ethics_check")
+    expect_equal(mo$summary_table$data_source, class)
+    expect_equal(mo$summary_table$data_source_rules, "own", info = class)
+    expect_false(mo$summary_table$needs_ethics, info = class)
+    expect_equal(mo$traffic_light, "na", info = class)
+    expect_match(mo$report, "It judged that no statement is needed", fixed = TRUE, info = class)
+    # the sentences behind the class of the rules are not shown as evidence
+    expect_no_match(mo$report, own_data, fixed = TRUE, info = class)
+  }
+
+  # the LLM cannot tell where the data came from: the class of the rules stays
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(list(origin = "unclear")), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$summary_table$data_source, "own")
+  expect_equal(mo$traffic_light, "yellow")
+})
+
+test_that("LLM: a statement counts only when its words are in the paper", {
+  .local_ethics_llm()
+  paper <- ds_paper(body = c(own_data, "All steps were vetted by the Riverside panel."), header = "Participants")
+  expect_equal(module_run(paper, "ethics_check", llm = FALSE)$traffic_light, "yellow")
+
+  # capitals, spaces and punctuation may differ
+  answer <- list(statement = "approval", statement_quote = "all steps were vetted  by the Riverside panel")
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(answer), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$traffic_light, "green")
+  expect_true(mo$summary_table$ethics_approved)
+  expect_equal(mo$summary_table$ethics_source, "llm")
+  expect_equal(mo$summary_table$ethics_kind, "approval")
+  expect_match(mo$report, "> all steps were vetted", fixed = TRUE)
+
+  answer$statement_quote <- "The ethics committee approved the study."
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(answer), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_false(mo$summary_table$ethics_approved)
+  expect_match(mo$report, "are not in the text it read", fixed = TRUE)
+  expect_no_match(mo$report, "The ethics committee approved", fixed = TRUE)
+
+  # consent alone is no statement
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(
+    list(statement = "consent", statement_quote = "gave informed consent")), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_match(mo$report, "mentions informed consent", fixed = TRUE)
+})
+
+test_that("LLM: an article in another language is judged", {
+  .local_ethics_llm()
+  text <- c("Se realizaron entrevistas semiestructuradas con doce profesores de la universidad.",
+            "Los participantes completaron un cuestionario sobre su experiencia docente.")
+  paper <- ds_paper(body = rep(text, 6), header = "M\u00e9todo", title = "Impacto de la docencia en doce profesores")
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(
+    list(data_quote = "entrevistas semiestructuradas con doce profesores")), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$summary_table$data_source, "own")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_no_match(mo$summary_text, "not to be in English", fixed = TRUE)
+  expect_match(mo$report, "> entrevistas semiestructuradas", fixed = TRUE)
+  expect_match(mo$report, "18 of 29", fixed = TRUE)
+})
+
+test_that("LLM: too many calls, failed calls and unusable answers", {
+  papers <- paperlist(ds_paper(body = own_data, header = "Participants"),
+                      ds_paper(body = paste(own_data, "They were paid."), header = "Participants"))
+  .local_ethics_llm(max_calls = 1)
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(), .package = "ellmer")
+  mo <- module_run(papers, "ethics_check")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_match(mo$summary_text, "llm_max_calls(2)", fixed = TRUE)
+  expect_null(mo$llm_answers)
+
+  .local_ethics_llm()
+  mo <- module_run(papers, "ethics_check")
+  expect_equal(mo$summary_table$llm_statement, c("none", "none"))
+
+  for (answer in list("error", list(studied = "robots"))) {
+    testthat::local_mocked_bindings(chat = .mock_ethics_chat(answer), .package = "ellmer")
+    mo <- suppressWarnings(module_run(papers[[1]], "ethics_check"))
+    expect_equal(mo$traffic_light, "yellow")
+    expect_equal(mo$summary_table$data_source, "own")
+    expect_match(mo$summary_text, "failed to run", fixed = TRUE)
+    expect_match(mo$report, "failed to run", fixed = TRUE)
+  }
 })
