@@ -103,7 +103,10 @@ stats <- function(text, ...) {
 # And a t at the end of a word is taken out of its reach: "chi-square test(4) =
 # 10.2" is no t(4).
 .statcheck_text <- function(x) {
-  x <- gsub("[,;]\\s*MS[Ee]?\\s*=\\s*[\\d.,]*\\d(?=\\s*[,;])", "", x, perl = TRUE) |>
+  # statcheck stops at an exponent with a true minus, and every other result of
+  # the sentence was lost with it
+  x <- .plain_exponent(x) |>
+    gsub("[,;]\\s*MS[Ee]?\\s*=\\s*[\\d.,]*\\d(?=\\s*[,;])", "", x = _, perl = TRUE) |>
     .df_brackets() |>
     gsub(paste0(.chi_letter, "(\\s?)\u00b2"), "\\1\\22", x = _, perl = TRUE) |>
     gsub(paste0("([\u03b7\u019e\u0220\u0273\U0001D702\u03c9\U0001D714]|\u03b5(?!\\s?2\\s))",
@@ -112,24 +115,39 @@ stats <- function(text, ...) {
     gsub("(?<![\\w.])P(?=\\s?[<>=])", "p", x = _, perl = TRUE) |>
     gsub("([=<>]\\s?[-\u2212\u2013]?\\d+),(?=\\d{1,2}\\s*,\\s*p\\s?[<>=])", "\\1.", x = _, perl = TRUE) |>
     gsub("(?<=[a-z])(?<![tT][- \u2010-\u2013][tT]es)t(?=\\s?\\()", "t:", x = _, perl = TRUE)
-  sci <- "(?<![\\w.])p\\s?[<>=]\\s?\\K\\d(?:\\.\\d+)?[eE][-\u2212\u2013]\\d{1,3}(?!\\d)"
-  i <- grep(sci, x, perl = TRUE)
-  m <- gregexpr(sci, x[i], perl = TRUE)
-  regmatches(x[i], m) <- lapply(regmatches(x[i], m), \(p) {
-    p <- as.numeric(sub("[\u2212\u2013]", "-", p))
-    vapply(p, format, character(1), scientific = FALSE)
-  })
+  i <- grep(.sci_p, x, perl = TRUE)
+  m <- gregexpr(.sci_p, x[i], perl = TRUE)
+  regmatches(x[i], m) <- lapply(regmatches(x[i], m), .sci_decimal)
   x
 }
 # (not the x of "index\u00b2(1)")
 .chi_letter <- "([\u03c7\u03a7\uab53\U0001D712\U0001D6D8\U0001D74C]|(?<![a-z])(?:[Xx]|[Cc]hi))"
 
-# statcheck's `raw` with the sign that the paper prints
+# a p-value in scientific notation, after its sign
+.sci_p <- "(?<![\\w.])[pP]\\s?[<>=]\\s?\\K\\d(?:\\.\\d+)?[eE]-\\d{1,3}(?!\\d)"
+
+# an exponent with a true minus or a dash, "6.46e\u22123", as "6.46e-3"
+.plain_exponent <- function(x) {
+  gsub("(?<=\\d)\\s?([eE])\\s?[\u2212\u2013\u2010\u2011]\\s?(?=\\d)", "\\1-", x, perl = TRUE)
+}
+
+# "6.46e-3" as "0.00646"
+.sci_decimal <- function(p) {
+  vapply(as.numeric(p), format, character(1), scientific = FALSE)
+}
+
+# statcheck's `raw` with the sign, and the small p, that the paper prints
 .statcheck_raw <- function(raw, printed) {
   back <- gsub(paste0(.chi_letter, "(\\s?)2"), "\\1\\2\u00b2", raw, perl = TRUE)
   in_print <- vapply(raw, \(r) grepl(r, printed, fixed = TRUE), logical(1), USE.NAMES = FALSE)
   back_in_print <- vapply(back, \(r) grepl(r, printed, fixed = TRUE), logical(1), USE.NAMES = FALSE)
-  ifelse(!in_print & back_in_print, back, raw)
+  raw <- ifelse(!in_print & back_in_print, back, raw)
+  printed <- .plain_exponent(printed)
+  for (p in regmatches(printed, gregexpr(.sci_p, printed, perl = TRUE))[[1]]) {
+    decimal <- gsub(".", "\\.", .sci_decimal(p), fixed = TRUE)
+    raw <- sub(paste0("([<>=]\\s?)", decimal, "$"), paste0("\\1", p), raw, perl = TRUE)
+  }
+  raw
 }
 
 # For statcheck's rows (t- and F-tests): whether the reported p fits when
@@ -162,7 +180,7 @@ stats <- function(text, ...) {
     tv <- abs(suppressWarnings(as.numeric(table$test_value[i])))
     rp <- suppressWarnings(as.numeric(table$reported_p[i]))
     if (is.na(tv) || rp %in% c(NA, 0) || is.na(df2) || !type %in% c("t", "F") || (type == "F" && is.na(df1))) next
-    raw <- as.character(table$raw[i])
+    raw <- .statcheck_text(as.character(table$raw[i]))
     tcomp <- as.character(table$test_comp[i] %||% "=")
     bound <- tcomp %in% c("<", ">")
     variance <- type == "F" && grepl(var_sentence, as.character(table$text[i] %||% ""), ignore.case = TRUE, perl = TRUE)
@@ -259,7 +277,7 @@ stats <- function(text, ...) {
     tv <- abs(suppressWarnings(as.numeric(table$test_value[i])))
     rp <- suppressWarnings(as.numeric(table$reported_p[i]))
     if (is.na(tv) || rp %in% c(NA, 0) || is.na(df2) || !(type == "t" || (type == "F" && isTRUE(df1 == 1)))) next
-    raw <- as.character(table$raw[i])
+    raw <- .statcheck_text(as.character(table$raw[i]))
     test_txt <- sub("^.*?[=<>]\\s*", "", sub(",\\s*[pP]\\s*[=<>].*$", "", raw), perl = TRUE)
     p_txt <- sub("^.*[pP]\\s*[=<>]\\s*", "", raw, perl = TRUE)
     d_t <- decimals(test_txt); d_p <- decimals(p_txt)
@@ -287,7 +305,7 @@ stats <- function(text, ...) {
   end <- "(?<=[.!?])(?<!\\bvs\\.|\\bcf\\.|\\bal\\.|\\bFigs?\\.|\\bExps?\\.|\\b[A-Z]\\.)\\s+(?=[A-Z])"
   vapply(seq_len(nrow(table)), function(i) {
     s <- strsplit(table$text[[i]], end, perl = TRUE)[[1]]
-    own <- grepl(table$raw[[i]], .statcheck_text(s), fixed = TRUE)
+    own <- grepl(.statcheck_text(table$raw[[i]]), .statcheck_text(s), fixed = TRUE)
     if (any(own)) paste(s[own], collapse = " ") else table$text[[i]]
   }, character(1))
 }

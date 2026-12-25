@@ -368,6 +368,68 @@ grobid_to_bibr <- function(xml_path,
 }
 
 
+#' Hide the full stops of abbreviations from the sentence splitter
+#'
+#' tidytext takes the full stop of "vs.", "s.e." or "Fig." for the end of a
+#' sentence, so "(10.0% vs. 8.2%, p = .310)" became two sentences. These full
+#' stops are replaced by `{{DOT}}`, which `.process_full_text()` puts back after
+#' splitting. An abbreviation that can also end a sentence ("et al.", "Fig.",
+#' "s.d.", "No.") only counts before something that cannot start one. "sec.",
+#' "n.s.", "etc." and "Inc." are left out: they end sentences too often. The
+#' placeholder is in capitals because the splitter does not split before a
+#' small letter.
+#'
+#' @param x a character vector of paragraphs, with their tags
+#'
+#' @returns the paragraphs with `{{DOT}}` for these full stops
+#' @keywords internal
+.hide_abbr_stops <- function(x) {
+  tags <- "(?:<[^<>]*>)*"
+  hide <- function(x, abbr, before, start = "(?<![\\p{L}\\p{N}.])") {
+    sprintf("(*UCP)%s((?:%s)%s)\\.(?=%s\\s+%s(?:%s))",
+            start, abbr, tags, tags, tags, before) |>
+      gsub("\\1{{DOT}}", x, perl = TRUE)
+  }
+
+  x |>
+    # never the end of a sentence
+    hide("[Vv]s|[Ee]\\.g|[Ii]\\.e|[Cc]f|[Vv]iz|[Aa]pprox", "\\S") |>
+    # before a number
+    hide(paste0("[Ff]igs?|[Ee]qs?|[Rr]efs?|[Ee]xps?|Tabs?|[Cc]h|[Cc]haps?|",
+                "[Pp]aras?|[Nn]os?|[Nn]rs?|pp|v|[Vv]er|ca"), "[0-9]") |>
+    # before S1, but not in "shown in S1 Fig. S2 Fig shows"
+    hide("[Ff]igs?|Tabs?", "S[0-9]",
+         "(?<![\\p{L}\\p{N}.])(?<!S[0-9] )(?<!S[0-9][0-9] )") |>
+    # before the year or the number of the reference
+    hide("et al", "[0-9]{4}|\\((?:19|20)[0-9]{2}|\\[[0-9]") |>
+    # before their value
+    hide("[Ss]\\.[Dd]|[Ss]\\.[Ee]|[Ss]\\.[Ee]\\.[Mm]|[Dd]\\.[Ff]",
+         "[0-9.=\u00b1]|&[lg]t;|\\([Nn]\\s*=") |>
+    # before the number of a product
+    hide("[Cc]at|[Nn]o|[Ll]ot", "#") |>
+    # a unit before "%" ("13 wt. %")
+    hide("[Ww]t|[Aa]t|[Vv]ol|[Mm]ol", "%") |>
+    # any word before a sign that cannot start a sentence ("Est. = 0.18")
+    hide("[\\p{L}\\p{N}]", "[=\u00b1]", "")
+}
+
+
+# The full stop of an initial does not end a sentence. That of another single
+# capital can: "in R. The", "vitamin D. This", "in the U.S. We". It does when a
+# word follows that is no name, which was so in all examples read. At the start
+# of a sentence the letter is the label of a list or panel ("B. The ...").
+.hide_initials <- function(x) {
+  words <- paste0(
+    "The|This|These|Those|We|Our|For|In|To|However|When|Because|Thus|Therefore|",
+    "While|Although|Both|Each|It|They|There|After|If|From|With|As|All|",
+    "Participants|At|On|By"
+  )
+  paste0("(*UCP)(?:(?<=[\\p{L}\\p{N}]\\s)|(?<=\\b[A-Z]\\.))[A-Z]\\.",
+         "(?=(?:<[^<>]*>)*\\s+(?:", words, ")\\s)(*SKIP)(*F)|\\b([A-Z])\\.") |>
+    gsub("\\1$%", x, perl = TRUE)
+}
+
+
 #' Process full text table
 #'
 #' @param full_text a table of the full text
@@ -376,19 +438,19 @@ grobid_to_bibr <- function(xml_path,
 #' @keywords internal
 .process_full_text <- function(full_text) {
   ## tokenize sentences ----
-  # TODO: get tidytext to stop breaking sentences at "S.E. ="
   text <- formatted <- NULL # hack to stop cmdcheck warning :(
 
   if (!is.null(full_text) && nrow(full_text) > 0) {
     # stop initials and abbreviations getting parsed as sentences
     full_text$formatted <- full_text$formatted |>
 
-      gsub("\\b([A-Z])\\.", "\\1$%", x = _) |> # initials (put back later)
+      .hide_initials() |> # J. Smith (put back later)
       gsub("\\bp\\.\\s+(\\d)", "p$% \\1", x = _) |> # p. # (put back later)
       gsub("^<p>", "", x = _) |>
       gsub("</p>$", "", x = _) |>
       gsub("^<figDesc>", "", x = _) |>
       gsub("</figDesc>$", "", x = _) |>
+      .hide_abbr_stops() |> # vs., e.g., Fig. 2 (put back later)
       trimws()
 
     # references are set aside, each under a key, while the text is split into
@@ -412,11 +474,16 @@ grobid_to_bibr <- function(xml_path,
     ft <- full_text |>
       tidytext::unnest_sentences(formatted, formatted, to_lower = FALSE)
 
+    # return the full stops of abbreviations
+    ft$formatted <- gsub("{{DOT}}", ".", ft$formatted, fixed = TRUE)
+
     # return refs
     tryCatch({
       fmt <- ft$formatted
 
       refs <- stats::setNames(unlist(pull_refs), unlist(keys))
+      # the hidden full stops in a reference
+      refs[] <- gsub("{{DOT}}", ".", refs, fixed = TRUE)
       at <- gregexpr(key, fmt, perl = TRUE)
       regmatches(fmt, at) <- lapply(regmatches(fmt, at), \(found) refs[found])
       ft$formatted <- fmt

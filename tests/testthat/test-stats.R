@@ -135,6 +135,9 @@ test_that("stats checks a p-value in scientific notation with all its digits", {
   st <- stats(s)
   expect_equal(st$reported_p, c(1.23e-05, 6.5e-07, 1e-04, 9.9e-04))
   expect_equal(st$error, c(FALSE, FALSE, FALSE, TRUE))
+  # and shows it as printed, with a plain minus
+  expect_equal(st$raw, c("t(100) = 4.60, p = 1.23e-05", "F(1, 58) = 31.20, p = 6.5E-07",
+                         "t(100) = 4.60, p < 1e-04", "t(100) = 4.60, p = 9.9e-04"))
 })
 
 test_that("stats reads a chi-squared printed with the sign \u00b2, and a p after the 2 of eta squared", {
@@ -171,4 +174,11 @@ test_that("stats reads a chi-squared printed with the sign \u00b2, and a p after
   expect_equal(stats("F(1, 48) = 5.68, p = .021, and for APOE \u03b52 p = .043.", AllPValues = TRUE)$reported_p, c(.021, .043))
   # a real second p-value still counts
   expect_equal(stats("F(1, 48) = 5.68, p = .021, and later p = .11.")$apa_factor, 0.5)
+})
+
+test_that("stats reads a sentence with an exponent that has a true minus sign", {
+  s <- "An effect, F(1,41) = 5.95, p = 0.019, and a difference, t(41) = 2.98, p = 6.46e\u22123, d = 0.46."
+  res <- stats(s)
+  expect_equal(res$raw, c("F(1,41) = 5.95, p = 0.019", "t(41) = 2.98, p = 6.46e-3"))
+  expect_equal(res$reported_p, c(.019, .00646))
 })
