@@ -47,7 +47,7 @@ test_that("stat_p_nonsig, no LLM", {
   expect_equal(mo$summary_text, "We found 1 non-significant p value that should be checked for appropriate interpretation.")
 })
 
-test_that("stat_p_nonsig, LLM: clear, possible, mild and correct", {
+test_that("stat_p_nonsig, LLM: red, yellow and not flagged", {
   .local_nonsig_llm()
   seen <- new.env()
   testthat::local_mocked_bindings(chat = .mock_nonsig_chat(list(
@@ -56,35 +56,56 @@ test_that("stat_p_nonsig, LLM: clear, possible, mild and correct", {
     "No effect was found" = list(claim_form = "not_found", reported_result = "No effect was found")
   ), seen), .package = "ellmer")
 
-  # no word about significance: clear, red
+  # no word about significance: red
   paper <- test_paper(c("The groups did not differ, p = .41.", "They differed, p = .01."))
   mo <- module_run(paper, "stat_p_nonsig")
   expect_equal(mo$traffic_light, "red")
-  expect_equal(mo$table$certainty, "clear")
+  expect_equal(mo$table$flag, "red")
   expect_equal(mo$table$misinterpretation_type, "nonsig_absence")
-  expect_equal(mo$summary_table$n_clear_misinterpretation, 1)
-  expect_match(mo$summary_text, "found 1 clear misinterpretation.", fixed = TRUE)
-  expect_match(paste(mo$report, collapse = " "), "clear misinterpretation</span>", fixed = TRUE)
+  expect_equal(mo$summary_table$n_red_flags, 1)
+  expect_equal(mo$summary_text, "We checked 1 sentence with a nonsignificant p value. We flagged 1 that might misinterpret it.")
   # only the sentence with a nonsignificant p-value was sent
   expect_length(seen$text, 1)
+  report <- paste(mo$report, collapse = " ")
+  expect_match(report, "94% of sentences flagged like this were classified as misinterpretations", fixed = TRUE)
+  # the advice is not cut
+  expect_match(report, "or 'there was no statistically significant violation of the assumption' instead.", fixed = TRUE)
+  expect_match(report, "It is possible that a flagged sentence is not a misinterpretation", fixed = TRUE)
+  expect_match(report, "such as the abstract or discussion", fixed = TRUE)
+  expect_no_match(report, "are cut", fixed = TRUE)
+  # the reader's option is put back
+  withr::with_options(list(metacheck.report_max_cell_chars = 50), {
+    module_run(paper, "stat_p_nonsig")
+    expect_equal(getOption("metacheck.report_max_cell_chars"), 50)
+  })
 
-  # a word about significance: possible, yellow
+  # a word about significance: yellow
   paper <- test_paper("Scores did not differ significantly, p = .41, so accuracy was equal.")
   mo <- module_run(paper, "stat_p_nonsig")
   expect_equal(mo$traffic_light, "yellow")
-  expect_equal(mo$table$certainty, "possible")
-  expect_match(paste(mo$report, collapse = " "), "check which result that word refers to", fixed = TRUE)
+  expect_equal(mo$table$flag, "yellow")
+  expect_match(paste(mo$report, collapse = " "), "80% of sentences flagged like this", fixed = TRUE)
 
   paper <- test_paper("No effect was found, p = .41.")
   mo <- module_run(paper, "stat_p_nonsig")
   expect_equal(mo$table$misinterpretation_type, "nonsig_not_found")
-  expect_match(mo$summary_text, "1 is mild", fixed = TRUE)
+  expect_match(mo$table$feedback, "'no effect was found'", fixed = TRUE)
+
+  # red and yellow in one paper
+  paper <- test_paper(c("The groups did not differ, p = .41.", "Scores did not differ significantly, p = .41, so accuracy was equal."))
+  mo <- module_run(paper, "stat_p_nonsig")
+  expect_equal(mo$traffic_light, "red")
+  expect_match(mo$summary_text, "We flagged 2 that might misinterpret it.", fixed = TRUE)
+  expect_match(paste(mo$report, collapse = " "), "94% of sentences.*80% of sentences")
 
   paper <- test_paper("Scores did not differ significantly, p = .41.")
   mo <- module_run(paper, "stat_p_nonsig")
   expect_equal(mo$traffic_light, "green")
   expect_equal(mo$table$misinterpreted, FALSE)
-  expect_match(mo$summary_text, "none appeared to misinterpret it", fixed = TRUE)
+  expect_match(mo$summary_text, "detected no misinterpretations", fixed = TRUE)
+  # nothing is said about percentages that are not there
+  expect_no_match(paste(mo$report, collapse = " "), "percentages in the table", fixed = TRUE)
+  expect_match(paste(mo$report, collapse = " "), "such as the abstract or discussion", fixed = TRUE)
 
   # nothing to check
   mo <- module_run(test_paper("They differed, p = .01."), "stat_p_nonsig")
@@ -157,10 +178,11 @@ test_that(".p_nonsig_verdict: rules in code", {
   expect_true(x$misinterpreted)
   x <- verdict("A had a significant effect (p = .01), but B was similar (p = .41).", "absence", "but B was similar")
   expect_true(x$misinterpreted)
-  expect_match(x$feedback, "similar or comparable")
+  expect_match(x$feedback, "accuracy was similar in both groups")
   # no evidence for a significant effect
   x <- verdict("There was no evidence for a significant effect (p = .41).", "significance", "no evidence for a significant effect")
   expect_equal(x$misinterpretation_type, "p_no_evidence")
+  expect_match(x$feedback, "no evidence for an effect")
   # 'not reliably' and 'not robust' are words about significance
   x <- verdict("Recall did not reliably differ (p = .41).", "absence", "Recall did not reliably differ")
   expect_false(x$misinterpreted)
@@ -175,14 +197,19 @@ test_that(".p_nonsig_verdict: rules in code", {
   expect_true(x$misinterpreted)
   x <- verdict("Recall did not reliably differ (p = .41), so age plays no role.", "conclusion", "did not reliably differ", "age plays no role")
   expect_true(x$misinterpreted)
+  expect_match(x$feedback, "Leave out conclusions")
+  expect_match(x$feedback, "'so the assumption was met'", fixed = TRUE)
   # 'but not B' without a word about significance in the sentence
   x <- verdict("Age predicted recall in A (p = .01), but not in B (p = .41).", "significance", "but not in B")
   expect_true(x$misinterpreted)
-  expect_equal(x$certainty, "clear")
+  expect_equal(x$flag, "red")
   x <- verdict("Age significantly predicted recall in A (p = .01), but not in B (p = .41).", "significance", "but not in B")
   expect_false(x$misinterpreted)
   x <- verdict("Recall was higher in A (p = .01), but not in B (n.s., p = .41).", "significance", "but not in B")
   expect_false(x$misinterpreted)
+  # "supporting" without a negation is no claim about missing support
+  x <- verdict("The test (p = .41) supports the assumption.", "conclusion", "", "supports the assumption")
+  expect_equal(x$misinterpretation_type, "nonsig_absence")
   # a trend is not judged; no answer is no verdict
   expect_false(verdict("There was a trend (p = .07).", "absence", "a trend")$misinterpreted)
   expect_true(is.na(verdict("X (p = .41).", NA, NA)$misinterpreted))
