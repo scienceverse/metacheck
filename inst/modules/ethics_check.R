@@ -85,13 +85,30 @@
 #' The columns `llm_studied`, `llm_origin` and `llm_statement` give its answers,
 #' and `data_source_rules` the class of the rules. `data_source` can then also be
 #' `animals_observed`: animals that were only watched or counted, for which no
-#' statement is expected. When more papers need a question than `llm_max_calls()`
+#' statement is expected. The model gives one answer about a paper that analyses
+#' an open dataset and also has participants of its own. When the rules find that
+#' people were paid, or recruited on a platform such as Prolific, the paper
+#' therefore stays flagged when the model says that the data are open or not
+#' about people. When more papers need a question than `llm_max_calls()`
 #' allows, or the model gives no usable answer, the result of the rules is used.
+#'
+#' The traffic light is red when the rules and the model both say, each on their
+#' own, that the authors collected data from people, and neither finds a
+#' statement. It is yellow for every other paper that may lack one: records about
+#' people, animals or tissue, articles in other languages, papers the rules were
+#' not sure about, and papers for which the two disagree. Without a model it is
+#' never red. The column `ethics_flag` gives the color of each paper. On the
+#' validation articles and on 454 articles of Collabra: Psychology, Open Mind and
+#' the Journal of Sports Sciences, 690 of 700 red reports (99%) were right, and 34
+#' of 73 yellow reports about articles in English (47%). On the three journals
+#' alone, which were not used to make the rules, this was 239 of 245 and 12 of 36.
 #'
 #' On the 2,013 articles in English, with the model gpt-oss:120b, 469 of 493
 #' reports (95%) were right, and 469 of the 498 missing statements (94%) were
 #' reported. The requirement that the quoted words are in the paper was added
-#' after this test. Of 87 articles in other languages, the model reported 29, 18
+#' after this test. After repairs of mistakes in *Psychological Science* (#961),
+#' 473 of 492 reports were right, and 473 of the 498 missing statements were
+#' reported; these articles had by then also been used to improve the rules. Of 87 articles in other languages, the model reported 30, 18
 #' of them rightly, and 18 of the 22 missing statements. Other models have not
 #' been validated. See scienceverse/validation, folder ethics_check.
 #'
@@ -249,8 +266,14 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
     summary_table$llm_origin <- a$origin
     summary_table$llm_statement <- a$statement
 
-    # the class of the rules stays when the LLM cannot tell where the data came from
-    changed <- answered & a$data_source != summary_table$data_source &
+    # the class of the rules stays when the LLM cannot tell where the data came
+    # from, and when the paper says that people were paid or recruited on a
+    # platform: the LLM gives one answer, and can choose an open dataset the
+    # paper also analyses
+    paid <- summary_table$data_source %in% "own" &
+      grepl("payment or a recruitment platform", summary_table$data_source_signs, fixed = TRUE)
+    kept <- answered & paid & !a$data_source %in% c("own", "existing_records")
+    changed <- answered & a$data_source != summary_table$data_source & !kept &
       !(a$data_source %in% "existing_unclear" & summary_table$needs_ethics %in% TRUE)
     summary_table$data_source[changed] <- a$data_source[changed]
     summary_table$needs_ethics[changed] <- a$data_source[changed] %in% c("own", "existing_records", "existing_unclear")
@@ -272,11 +295,24 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
   needs     <- summary_table$needs_ethics %in% TRUE
   uncertain <- summary_table$data_source %in% "uncertain"
   approved  <- summary_table$ethics_approved
+  # red: the search rules and the LLM both say, each on their own, that the
+  # authors collected data from people, and neither found a statement. Nearly
+  # all of these reports are right; of the other reports about half are
+  missing <- (needs | uncertain) & !approved
+  certain <- if (is.null(answers)) rep(FALSE, length(missing)) else {
+    missing & answered & summary_table$data_source_rules %in% "own" &
+      a$studied %in% "people" & a$origin %in% "collected" & !a$quote_missing %in% TRUE
+  }
+  summary_table$ethics_flag <- ifelse(certain, "red", ifelse(missing, "yellow", NA_character_))
   n_check   <- sum(needs | uncertain)
   n_missing <- sum(needs & !approved)
   n_unsure  <- sum(uncertain & !approved)
-  tl <- if (n_missing + n_unsure > 0) {
-    # yellow, not red, until a validation shows people agree with most of its red findings (#695, point 2)
+  n_red     <- sum(certain)
+  n_yellow  <- sum(missing) - n_red
+  tl <- if (n_red > 0) {
+    "red"
+  } else if (n_yellow > 0) {
+    # without an LLM never red: too many reports of the search rules alone are wrong (#695, point 2)
     "yellow"
   } else if (n_check > 0) {
     "green"
@@ -284,7 +320,16 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
     "na"
   }
   n <- nrow(summary_table)
-  summary_text <- if (n_missing + n_unsure > 0) {
+  summary_text <- if (!is.null(answers) && n_red + n_yellow > 0) {
+    paste(c(
+      if (n_red > 0) sprintf(
+        "%d of %d paper%s reported data that the authors collected from people, and lacked an ethics statement.",
+        n_red, n, plural(n)),
+      if (n_yellow > 0) sprintf(
+        "%d of %d paper%s might need an ethics statement, and we found none.",
+        n_yellow, n, plural(n))
+    ), collapse = " ")
+  } else if (n_missing + n_unsure > 0) {
     paste0(
       if (n_missing > 0) sprintf(
         "%d of %d paper%s appeared to report data about people or animals that need an ethics statement, and lacked one.",
@@ -327,6 +372,8 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
     main <- switch(src,
       own = if (is_approved) {
         "The paper appears to report data that the authors collected from people or animals, and it has an ethics statement."
+      } else if (certain) {
+        "The paper reports data that the authors collected from people, but we found no ethics statement. Such data need one: approval by an ethics committee, or a reason why none was needed. The study may have been approved; if so, add the approval to the paper. This report can be wrong when the paper reviews or analyses the studies of others."
       } else {
         "The paper appears to report data that the authors collected from people or animals, but we found no ethics statement. Such data need one: approval by an ethics committee, or a reason why none was needed. We based this on the sentences below. A paper can describe someone else's study in the same words; if these data are not the authors' own, no statement is needed."
       },
@@ -408,21 +455,27 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
   }
   outcome <- if (summary_table$ethics_source %in% "llm") {
     "It found the statement below. Check that this statement is about this study."
+  } else if (answers$answered && !answers$data_source %in% c("own", "existing_records", "existing_unclear") &&
+             summary_table$needs_ethics %in% TRUE) {
+    "It judged that the data are not about people or animals, or come from an open resource. The paper also says that people were paid or recruited on a platform, so we still expect a statement about them."
   } else if (!summary_table$needs_ethics %in% TRUE) {
     "It judged that no statement is needed. A language model can be wrong; if the authors did collect data from people or animals, or obtained records about them, a statement is needed."
   } else {
-    paste(
+    paste(c(
       if (answers$quote_missing) {
         "It also judged that a statement is needed. It named one, but the words it quoted are not in the text it read, so we did not count it."
       } else {
         "It also judged that a statement is needed, and found none."
       },
       if (language) {
-        "In our validation with the model gpt-oss:120b, 18 of 29 such reports about articles in other languages were right, so please check this yourself."
-      } else {
-        "In our validation with the model gpt-oss:120b, 95% of such reports were right (469 of 493)."
+        "In our validation with the model gpt-oss:120b, 60% of such reports about articles in other languages were right (18 of 30), so please check this yourself."
+      } else if (summary_table$ethics_flag %in% "red") {
+        "In our validation with the model gpt-oss:120b, 99% of such reports were right (690 of 700)."
       }
-    )
+    ), collapse = " ")
+  }
+  if (!language && summary_table$ethics_flag %in% "yellow") {
+    outcome <- paste(outcome, "This report is uncertain. In our validation with the model gpt-oss:120b, 47% of such reports were right (34 of 73), so please check yourself whether the study needed an ethics statement, and whether the paper has one.")
   }
   paste(c(
     sprintf("We asked the LLM model '%s' about this paper, %s.", asked$model, reason),

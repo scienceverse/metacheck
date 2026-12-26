@@ -482,11 +482,13 @@ test_that("LLM: asked only about papers that would be flagged", {
   mo <- module_run(ds_paper(abstract = "We studied choices.", body = own_data, header = "Participants"), "ethics_check")
   expect_length(seen$text, 1)
   expect_match(seen$text, "TITLE: Test Paper\n\nABSTRACT: We studied choices.\n\nMETHOD AND NOTES: Participants were", fixed = TRUE)
-  # the LLM agrees: still flagged
-  expect_equal(mo$traffic_light, "yellow")
+  # the LLM agrees: red
+  expect_equal(mo$traffic_light, "red")
+  expect_equal(mo$summary_table$ethics_flag, "red")
+  expect_match(mo$summary_text, "1 of 1 paper reported data that the authors collected from people", fixed = TRUE)
   expect_equal(mo$summary_table$data_source, "own")
   expect_equal(mo$summary_table$llm_statement, "none")
-  expect_match(mo$report, "95% of such reports were right", fixed = TRUE)
+  expect_match(mo$report, "of such reports were right (", fixed = TRUE)
   expect_equal(mo$llm_answers$explanation, "Because.")
 
   # llm = FALSE keeps the module from asking
@@ -549,7 +551,7 @@ test_that("LLM: a statement counts only when its words are in the paper", {
   testthat::local_mocked_bindings(chat = .mock_ethics_chat(
     list(statement = "consent", statement_quote = "gave informed consent")), .package = "ellmer")
   mo <- module_run(paper, "ethics_check")
-  expect_equal(mo$traffic_light, "yellow")
+  expect_equal(mo$traffic_light, "red")
   expect_match(mo$report, "mentions informed consent", fixed = TRUE)
 })
 
@@ -565,7 +567,7 @@ test_that("LLM: an article in another language is judged", {
   expect_equal(mo$traffic_light, "yellow")
   expect_no_match(mo$summary_text, "not to be in English", fixed = TRUE)
   expect_match(mo$report, "> entrevistas semiestructuradas", fixed = TRUE)
-  expect_match(mo$report, "18 of 29", fixed = TRUE)
+  expect_match(mo$report, "60% of such reports about articles in other languages were right (18 of 30)", fixed = TRUE)
 })
 
 test_that("LLM: too many calls, failed calls and unusable answers", {
@@ -590,4 +592,93 @@ test_that("LLM: too many calls, failed calls and unusable answers", {
     expect_match(mo$summary_text, "failed to run", fixed = TRUE)
     expect_match(mo$report, "failed to run", fixed = TRUE)
   }
+})
+
+test_that("ethics as what participants judged or read is no statement (#961)", {
+  kind <- \(x) .ethics_kind(x)
+  no <- c(
+    "Participants indicated how ethical and moral they thought the man was, and how much they approved of his behavior.",
+    "Participants then rated the company on the following dimensions: moral, ethical, and selfish.",
+    "According to their condition, participants were reminded of the code of conduct they had read.",
+    "All staff including study participants are expected to behave according to the highest ethical standards.",
+    "In our study, collectivism permits the use of dominance to reinforce the hierarchy."
+  )
+  expect_equal(kind(no), rep(NA_character_, length(no)))
+  expect_equal(kind("An ethics review of the study was conducted by the research ethics committee."), "approval")
+  expect_equal(kind("Fish were caught with a collections permit."), "permit")
+  expect_equal(kind("The study was conducted according to the ethical standards of the university."), "rules")
+})
+
+test_that("a study of the authors' own beside other signs (#961)", {
+  # a multisite study with a meta-analysis of its own results
+  body <- c("Participants were randomly assigned to a condition.", "The mean age of participants was 21 years.",
+            "We conducted a survey among participants.", rep("Participants completed the task, F(1, 30) = 5.2, p = .03.", 20))
+  mo <- module_run(ds_paper(abstract = "A Bayesian meta-analysis of our sites showed no effect.", body = body, header = "Results"), "ethics_check")
+  expect_equal(mo$summary_table$data_source, "own")
+  # a sentence that compares the authors' sample with that of another study
+  text <- "As in Jones et al. (2010), subjects were recruited from Mechanical Turk, although our sample was larger, p = .02."
+  mo <- module_run(ds_paper(body = text, header = "The Current Research"), "ethics_check")
+  expect_equal(mo$summary_table$data_source, "own")
+})
+
+test_that("LLM: the rest of a short article fills the space of the method (#961)", {
+  long <- paste(rep("word", 700), collapse = " ")
+  input <- \(text, header) .ethics_input("T", text, header, rep("", length(text)))
+  x <- input(c("Memory matters.", "We tested 20 observers.", "The authors declare no conflict of interest."),
+             c("Introduction", "Results", "Declaration of Conflicting Interests"))
+  expect_match(x, "METHOD AND NOTES: The authors declare no conflict of interest.\n\nREST OF THE ARTICLE", fixed = TRUE)
+  expect_match(x, "Memory matters. We tested 20 observers.", fixed = TRUE)
+  # sentences about who was studied come first when there is no room for all
+  x <- input(c(rep(paste("Theory", long), 3), "We tested 20 observers.", "None."), c(rep("Introduction", 3), "Results", "Declaration of Conflicting Interests"))
+  expect_match(x, "We tested 20 observers.", fixed = TRUE)
+  # enough text on the method: nothing is added
+  x <- input(c("Memory matters.", long), c("Introduction", "Method"))
+  expect_no_match(x, "REST OF THE ARTICLE", fixed = TRUE)
+  expect_no_match(x, "Memory matters.", fixed = TRUE)
+})
+
+test_that("LLM: paid participants beside an open dataset, and approval of the manuscript (#961)", {
+  .local_ethics_llm()
+  paper <- ds_paper(body = c("Participants were recruited online and were paid $2.", "We also analyzed the World Values Survey.",
+                             "All authors approved the final version of the manuscript."), header = "Participants")
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(list(origin = "open")), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_equal(mo$summary_table$data_source, "own")
+  expect_equal(mo$summary_table$llm_origin, "open")
+  expect_match(mo$report, "so we still expect a statement about them", fixed = TRUE)
+  expect_no_match(mo$report, "It also judged that a statement is needed", fixed = TRUE)
+
+  answer <- list(statement = "approval", statement_quote = "All authors approved the final version of the manuscript.")
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(answer), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$traffic_light, "red")
+  expect_false(mo$summary_table$ethics_approved)
+  expect_match(mo$report, "and found none", fixed = TRUE)
+})
+
+test_that("LLM: red only when the rules and the LLM agree on people's data of the authors' own", {
+  .local_ethics_llm()
+  paper <- ds_paper(body = own_data, header = "Participants")
+  # records, animals, samples, and an origin the LLM cannot tell: to check
+  for (answer in list(list(origin = "records"), list(studied = "vertebrates"), list(studied = "human_samples"), list(origin = "unclear"))) {
+    testthat::local_mocked_bindings(chat = .mock_ethics_chat(answer), .package = "ellmer")
+    mo <- module_run(paper, "ethics_check")
+    expect_equal(mo$traffic_light, "yellow", info = paste(answer))
+    expect_equal(mo$summary_table$ethics_flag, "yellow", info = paste(answer))
+    expect_match(mo$summary_text, "1 of 1 paper might need an ethics statement", fixed = TRUE)
+    expect_match(mo$report, "This report is uncertain", fixed = TRUE)
+  }
+
+  # a red and a paper that needs no statement in one list
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(), .package = "ellmer")
+  papers <- paperlist(paper, ds_paper(body = "Memory is a topic of debate.", header = "Introduction"))
+  mo <- module_run(papers, "ethics_check")
+  expect_equal(mo$traffic_light, "red")
+  expect_equal(mo$summary_table$ethics_flag, c("red", NA))
+
+  # without an LLM never red
+  mo <- module_run(paper, "ethics_check", llm = FALSE)
+  expect_equal(mo$traffic_light, "yellow")
+  expect_equal(mo$summary_table$ethics_flag, "yellow")
 })

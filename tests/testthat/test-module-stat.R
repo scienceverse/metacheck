@@ -152,6 +152,49 @@ test_that("marginal, terms that need a p-value", {
   expect_equal(nrow(module_run(test_paper(txt), module)$table), 0)
 })
 
+test_that("marginal, red and yellow flags", {
+  module <- "marginal"
+
+  # a p-value from .05 to .10 in the sentence
+  red <- c("The effect was marginally significant (p = .065).",
+           "The effect was marginally significant, p < .10.",
+           "The effect approached significance, p = 0.05.",
+           "The effect approached significance, p \u2264 .10.",
+           "With a p-value of .08, age was marginally significant.")
+  mod_output <- module_run(test_paper(red), module)
+  expect_equal(mod_output$table$flag, rep("red", 5))
+  expect_equal(mod_output$traffic_light, "red")
+  expect_match(paste(mod_output$report, collapse = " "), "98% of such sentences", fixed = TRUE)
+  expect_no_match(paste(mod_output$report, collapse = " "), "Please check them", fixed = TRUE)
+
+  # no p-value, or another one
+  yellow <- c("The effect was marginally significant.",
+              "The effect approached significance (p = 0.34).",
+              "The effect was marginally significant, p < .05.",
+              "The effect was marginally significant, p = .012.",
+              "The effect was marginally significant, p = .105.")
+  mod_output <- module_run(test_paper(yellow), module)
+  expect_equal(mod_output$table$flag, rep("yellow", 5))
+  expect_equal(mod_output$traffic_light, "yellow")
+  expect_match(mod_output$summary_text, "5 sentences", fixed = TRUE)
+  expect_match(paste(mod_output$report, collapse = " "), "88% of such sentences", fixed = TRUE)
+  expect_no_match(paste(mod_output$report, collapse = " "), "98% of such sentences", fixed = TRUE)
+
+  # both: red, with each group under its own text
+  mod_output <- module_run(test_paper(c(yellow[[1]], red[[1]])), module)
+  expect_equal(mod_output$table$flag, c("yellow", "red"))
+  expect_equal(mod_output$traffic_light, "red")
+  report <- paste(mod_output$report, collapse = " ")
+  expect_match(report, "98% of such sentences.*88% of such sentences")
+
+  # every outcome says that the check can be wrong, with the validation result
+  expect_match(report, "can be wrong.*98% of.*can be wrong.*88% of")
+  mod_output <- module_run(test_paper("This effect is absent."), module)
+  expect_match(mod_output$report, "can be wrong.*96% of")
+
+  expect_equal(.marginal_flag(character(0)), character(0))
+})
+
 test_that("marginal, denials", {
   module <- "marginal"
 

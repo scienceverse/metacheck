@@ -8,9 +8,11 @@
 #'
 #' Terms such as "marginally significant", "approached significance", "nearly significant" and "non-significant trend" are always listed. Terms that often mean something else, such as "marginal effect", "a trend towards" and "tended to", are only listed when the first *p* value after them is from .05 to .10. Sentences that deny such a result ("no other effects approached significance") are not listed, and neither is "fell short of significance", which reports a non-significant result as such. "Tended to" is also not listed when the sentence says that this same result was not significant ("women tended to score higher, but this was not significant, p = .08"), because it can then simply describe the means.
 #'
+#' A listed sentence that gives a *p* value from .05 to .10 gets a red flag, and every other listed sentence a yellow flag (column `flag` of the table). The traffic light is red when at least one sentence has a red flag, and yellow when all flags are yellow.
+#'
 #' Some of the terms identified might not be problematic in some contexts, for example when a sentence is about the results of another paper, and there are ways to describe ‘marginal significance’ that are not detected by the module. It does not detect non-significant results that are presented as an effect without such a term ("the groups differed, p = .06").
 #'
-#' <validation>The module was run on 50,651 papers, in which it lists about 17,200 sentences in 8,300 papers. Of these sentences, 9,411 were read, and an estimated 94% of all listed sentences describe a result as marginally significant (positive predictive value, 95% CI 93% to 95%). Most of the others are about the reporting of such results in general, such as the legend of a table, or about the results of another paper. In a random sample of 600 sentences with an exact *p* value above .05 and up to .10, each from a different paper, 240 described the result as marginally significant, and the module found 231 of these (96%, 95% CI 93% to 98%). Descriptions without such a *p* value are missed more often: an estimated 8,000 sentences in these papers, about half of them with the word "trend", which often only describes a pattern in the data. The sentences were coded by a large language model (Claude), not by people.</validation>
+#' <validation>The module was run on 50,651 papers, in which it lists about 17,200 sentences in 8,300 papers. Of these sentences, 9,411 were read, and an estimated 94% of all listed sentences describe a result as marginally significant (positive predictive value, 95% CI 93% to 95%). Most of the others are about the reporting of such results in general, such as the legend of a table, or about the results of another paper. In a random sample of 600 sentences with an exact *p* value above .05 and up to .10, each from a different paper, 240 described the result as marginally significant, and the module found 231 of these (96%, 95% CI 93% to 98%). Descriptions without such a *p* value are missed more often: an estimated 8,000 sentences in these papers, about half of them with the word "trend", which often only describes a pattern in the data. In all 9,769 listed sentences that were read during the development of the module, 98% of those with a red flag (7,661 of 7,797) and 88% of those with a yellow flag (1,731 of 1,972) described a result as marginally significant. The sentences were coded by a large language model (Claude), not by people.</validation>
 #'
 #' @keywords results
 #'
@@ -29,27 +31,32 @@ marginal <- function(paper, llm = llm_use()) {
   pattern <- .marginal_pattern()
   table <- text_search(paper, pattern, perl = TRUE)
   table <- table[!.marginal_denied(table$text, pattern), , drop = FALSE]
+  # red with a p value from .05 to .10 in the sentence, otherwise yellow
+  table$flag <- .marginal_flag(table$text)
 
   # summary_table ----
   summary_table <- dplyr::count(table, paper_id, name = "marginal")
 
   # traffic light ----
   # no such terms: nothing to check, so "na" (not applicable), not green
-  tl <- ifelse(nrow(table), "red", "na")
+  tl <- if ("red" %in% table$flag) "red" else if (nrow(table) > 0) "yellow" else "na"
 
   # summary_text ----
   summary_text <- if (tl == "na") {
     "No effects were described with terms related to 'marginally significant'."
-  } else {
+  } else if (tl == "red") {
     sprintf("You described %d effect%s with terms related to 'marginally significant'.", nrow(table), ifelse(nrow(table) == 1, "", "s"))
+  } else {
+    sprintf("We found %d sentence%s with terms related to 'marginally significant' that should be checked.", nrow(table), ifelse(nrow(table) == 1, "", "s"))
   }
 
 
   # report ----
   if (tl == "na") {
-    report <- "No effects were described with terms related to 'marginally significant'."
-  } else if (tl == "red") {
-    report_text <- "You described effects with terms related to 'marginally significant'. If *p* values above 0.05 are interpreted as an effect, you inflate the alpha level, and increase the Type 1 error rate. If a *p* value is higher than the prespecified alpha level, it should be interpreted as a non-significant result."
+    report <- "No effects were described with terms related to 'marginally significant'. This check can be wrong, because there are ways to describe such a result that it does not recognize. In our validation, it found 96% of the descriptions with an exact *p* value above .05 and up to .10 (231 of 240). It misses descriptions without such a *p* value more often."
+  } else {
+    red_text <- "You described effects with a *p* value from .05 to .10 with terms related to 'marginally significant'. If *p* values above 0.05 are interpreted as an effect, you inflate the alpha level, and increase the Type 1 error rate. If a *p* value is higher than the prespecified alpha level, it should be interpreted as a non-significant result. This check can be wrong: a sentence can also be about how such results are reported, or about the results of another paper. In our validation, 98% of such sentences did describe a result as marginally significant (7,661 of 7,797)."
+    yellow_text <- "These sentences use terms related to 'marginally significant', but do not give a *p* value from .05 to .10. Please check them. This check can be wrong: a sentence can also be about how such results are reported, or about the results of another paper. In our validation, 88% of such sentences did describe a result as marginally significant (1,731 of 1,972)."
 
     guidance <- c(
       "For metascientific articles demonstrating the rate at which non-significant p-values are interpreted as marginally significant, see:",
@@ -57,13 +64,18 @@ marginal <- function(paper, llm = llm_use()) {
       "For the list of terms used to identifify marginally significant results, see this [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/)."
     )
 
-    cols <- c("text", "header")
-    report_table <- table[, cols, drop = FALSE]
-    names(report_table) <- c("Text", "Section Header")
+    # the text about a flag, and the table of its sentences
+    flagged <- function(flag, text) {
+      rows <- table$flag %in% flag
+      if (!any(rows)) return(NULL)
+      report_table <- table[rows, c("text", "header"), drop = FALSE]
+      names(report_table) <- c("Text", "Section Header")
+      c(text, scroll_table(report_table, maxchars = 1000))
+    }
 
     report <- c(
-      report_text,
-      scroll_table(report_table, maxchars = 1000),
+      flagged("red", red_text),
+      flagged("yellow", yellow_text),
       collapse_section(guidance)
     )
   }

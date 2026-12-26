@@ -180,3 +180,17 @@
                      (grepl(opposed, before, ignore.case = TRUE, perl = TRUE) &
                         grepl(then, after, ignore.case = TRUE, perl = TRUE)))
 }
+
+# Flags ----
+
+# "red" for a sentence that gives a p-value from .05 to .10, "yellow" for any
+# other: of the listed sentences that were read, 98% and 88% described a result
+# as marginally significant
+.marginal_flag <- function(text) {
+  p <- "\\bp(?:s|[-\\s]*values?|[-_]?(?:adj|corr|fdr))?\\s*"
+  exact <- paste0(p, "(?:=|\u2264|of|was)\\s*0?\\s?\\.\\s?(?:050*(?!\\d)|0[6-9]\\d*|05\\d*[1-9]\\d*|10*(?!\\d))")
+  below <- paste0(p, "<\\s*0?\\s?\\.\\s?(?:0[6-9]|10)")
+  red <- grepl(exact, text, ignore.case = TRUE, perl = TRUE) |
+    grepl(below, text, ignore.case = TRUE, perl = TRUE)
+  c("yellow", "red")[red + 1]
+}

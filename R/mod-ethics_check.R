@@ -51,8 +51,11 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
 
 # Input ----
 
+# Words in a sentence that says who or what was studied
+.ethics_studied_words <- r"---(\b(participants?|subjects|observers|volunteers|respondents|patients|students|undergraduates|children|infants|adults|raters|animals|mice|rats|monkeys|birds|sample|recruited|years\s+old|data\s?sets?|we\s+(\w+\s+)?(asked|tested|measured|collected|recruited|analy[sz]ed|reanaly[sz]ed|obtained|surveyed|observed|recorded|used))\b|(?-i:\bN)\s*=)---"
+
 # What the model reads: title, abstract, method, and the other sentences that may matter
-.ethics_input <- function(title, text, header, section_type, max_method = 7000, max_other = 4000) {
+.ethics_input <- function(title, text, header, section_type, max_method = 7000, max_other = 4000, min_method = 3000) {
   h <- tolower(paste(header, section_type)); text <- substr(gsub("\\s+", " ", text), 1, 3000)
   cut <- function(v, n) v[cumsum(nchar(v) + 1) <= n]
   ab <- grepl("abstract", h)
@@ -60,8 +63,26 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
   hint <- grepl("ethic|consent|approv|permi(t|ssion)|licen[cs]|guideline|committee|\\bboard\\b|animal (care|welfare)|anonym|voluntar|regulation|legislation|IRB|accordance|exempt|helsinki|participants (were|completed)|recruited|interview|questionnaire|tica\\b|aprob|aprov|consentim|encuesta|entrevist|questionn?[a\u00e1]rio|cuestionario", text, ignore.case = TRUE, perl = TRUE)
   first <- grepl("ethic|approv|permit|permission|licen[cs]e|IRB|review board|helsinki|exempt|comit", text, ignore.case = TRUE)
   body <- if (any(me)) text[me] else text[!ab]
-  shown <- cut(body, max_method); left <- setdiff(text[hint], c(shown, text[ab])); left <- left[order(!first[match(left, text)])]
-  paste0("TITLE: ", title, "\n\nABSTRACT: ", paste(cut(text[ab], 2000), collapse = " "), "\n\nMETHOD AND NOTES: ", paste(shown, collapse = " "), "\n\nOTHER SENTENCES: ", paste(cut(left, max_other), collapse = " | "))
+  shown <- cut(body, max_method)
+  # Little text on the method (a short article without a heading for it): the
+  # rest of the body fills the space, first the sentences that say who or what
+  # was studied, under a heading of its own, as an introduction also describes
+  # the studies of others. A note on interests or funding is not about the
+  # method, though its heading can look like it ("Declaration of Conflicting
+  # Interests").
+  note <- grepl("declar|statement|acknowledg|note|conflict|interest|funding|contribut", h) & !grepl("ethic|method|participant", h)
+  more <- character(0)
+  if (any(me) && sum(nchar(text[me & !note])) < min_method) {
+    rest <- which(!me & !ab & !note)
+    about <- grepl(.ethics_studied_words, text[rest], ignore.case = TRUE, perl = TRUE)
+    rest <- rest[order(!about)]
+    room <- max_method - sum(nchar(shown) + 1)
+    more <- text[sort(rest[cumsum(nchar(text[rest]) + 1) <= room])]
+  }
+  left <- setdiff(text[hint], c(shown, more, text[ab])); left <- left[order(!first[match(left, text)])]
+  paste0("TITLE: ", title, "\n\nABSTRACT: ", paste(cut(text[ab], 2000), collapse = " "), "\n\nMETHOD AND NOTES: ", paste(shown, collapse = " "),
+         if (length(more)) paste0("\n\nREST OF THE ARTICLE (can also describe the studies of others): ", paste(more, collapse = " ")),
+         "\n\nOTHER SENTENCES: ", paste(cut(left, max_other), collapse = " | "))
 }
 
 # One row per article in `ids`, with the text the model gets in `input`
@@ -165,7 +186,9 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
 
   table$data_quote[!.ethics_quoted(table$data_quote, table$input)] <- ""
   quoted <- .ethics_quoted(table$statement_quote, table$input)
-  found <- table$answered & table$statement %in% .es_kinds
+  # (the authors' approval of the manuscript is no statement for the search,
+  # and none from a model either)
+  found <- table$answered & table$statement %in% .es_kinds & !.ds_has(.es_not, table$statement_quote)
   table$ethics_kind <- ifelse(found & quoted, table$statement, NA_character_)
   table$quote_missing <- found & !quoted
   table

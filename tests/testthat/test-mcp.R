@@ -116,7 +116,7 @@ test_that("check_paper gives an error for a file it cannot read, not an empty re
   expect_false(r$result$isError)
   out <- jsonlite::fromJSON(text_of(r), simplifyVector = FALSE)
   expect_equal(out$results[[1]]$module, "marginal")
-  expect_equal(out$results[[1]]$traffic_light, "red")
+  expect_equal(out$results[[1]]$traffic_light, "yellow")
 })
 
 test_that("the mcptools server is started without mcptools' tools for R sessions", {
