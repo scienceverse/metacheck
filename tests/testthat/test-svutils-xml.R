@@ -256,6 +256,35 @@ test_that(".xml_read_grobid writes special spaces and signs as ordinary ones", {
   }
 })
 
+test_that(".xml_read_grobid writes mathematical letters and digits as ordinary ones", {
+  for (repairs in c(TRUE, FALSE)) {
+    # italic r, p, F and t, a bold digit, and the italic h among the letterlike symbols
+    expect_equal(
+      read_p("\U0001D45F(111) = .17, \U0001D45D = .071, \U0001D439(\U0001D7CF, 20) = 4.1, \U0001D461 = 2, \u210E",
+             pdf_repairs = repairs),
+      "r(111) = .17, p = .071, F(1, 20) = 4.1, t = 2, h"
+    )
+    # Greek: italic alpha
+    expect_equal(read_p("\U0001D6FC = .05", pdf_repairs = repairs), "\u03B1 = .05")
+  }
+  expect_equal(.plain_letters(c("\U0001D45D = .03", NA, "p = .03", "")), c("p = .03", NA, "p = .03", ""))
+  expect_equal(.plain_letters(character(0)), character(0))
+})
+
+test_that("a p-value written with a mathematical letter is found, and a marginal one is red", {
+  jats <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group><article-title>A title</article-title></title-group>",
+    "</article-meta></front><body><sec><title>Results</title>",
+    "<p>The association was trending towards significance, \U0001D45F(111) = .17, \U0001D45D = .071.</p>",
+    "</sec></body></article>"
+  ), jats, useBytes = TRUE)
+  paper <- read(jats)
+  p <- extract_p_values(paper)
+  expect_equal(paste(p$p_comp, p$p_value), "= 0.071")
+  expect_equal(module_run(paper, "marginal")$table$flag, "red")
+})
+
 test_that("a p-value with special spaces or hyphens is found in the legends and tables of a publisher's XML", {
   jats <- withr::local_tempfile(fileext = ".xml")
   writeLines(paste0(

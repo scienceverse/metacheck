@@ -55,7 +55,9 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
 .ethics_studied_words <- r"---(\b(participants?|subjects|observers|volunteers|respondents|patients|students|undergraduates|children|infants|adults|raters|animals|mice|rats|monkeys|birds|sample|recruited|years\s+old|data\s?sets?|we\s+(\w+\s+)?(asked|tested|measured|collected|recruited|analy[sz]ed|reanaly[sz]ed|obtained|surveyed|observed|recorded|used))\b|(?-i:\bN)\s*=)---"
 
 # What the model reads: title, abstract, method, and the other sentences that may matter
-.ethics_input <- function(title, text, header, section_type, max_method = 7000, max_other = 4000, min_method = 3000) {
+# `parts = TRUE` gives, in place of the text, the parts of the article that are
+# in it, in words for the report
+.ethics_input <- function(title, text, header, section_type, max_method = 7000, max_other = 4000, min_method = 3000, parts = FALSE) {
   h <- tolower(paste(header, section_type)); text <- substr(gsub("\\s+", " ", text), 1, 3000)
   cut <- function(v, n) v[cumsum(nchar(v) + 1) <= n]
   ab <- grepl("abstract", h)
@@ -80,6 +82,16 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
     more <- text[sort(rest[cumsum(nchar(text[rest]) + 1) <= room])]
   }
   left <- setdiff(text[hint], c(shown, more, text[ab])); left <- left[order(!first[match(left, text)])]
+  if (parts) {
+    sent <- c(
+      "the title",
+      if (length(cut(text[ab], 2000))) "the abstract",
+      if (length(shown)) if (any(me)) "the method part with its notes" else "the start of the article (it has no heading for its method)",
+      if (length(more)) "other parts of the article about who or what was studied",
+      if (length(cut(left, max_other))) "other sentences that may be about ethics"
+    )
+    return(paste0(paste(utils::head(sent, -1), collapse = ", "), if (length(sent) > 1) " and ", utils::tail(sent, 1)))
+  }
   paste0("TITLE: ", title, "\n\nABSTRACT: ", paste(cut(text[ab], 2000), collapse = " "), "\n\nMETHOD AND NOTES: ", paste(shown, collapse = " "),
          if (length(more)) paste0("\n\nREST OF THE ARTICLE (can also describe the studies of others): ", paste(more, collapse = " ")),
          "\n\nOTHER SENTENCES: ", paste(cut(left, max_other), collapse = " | "))
@@ -99,7 +111,11 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
     s <- sentences[sentences$paper_id == ids[i], , drop = FALSE]
     .ethics_input(title[i], s$text, s$header, s$section_type)
   }, character(1))
-  data.frame(paper_id = ids, input = input)
+  sent <- vapply(seq_along(ids), \(i) {
+    s <- sentences[sentences$paper_id == ids[i], , drop = FALSE]
+    .ethics_input(title[i], s$text, s$header, s$section_type, parts = TRUE)
+  }, character(1))
+  data.frame(paper_id = ids, input = input, sent = sent)
 }
 
 # LLM ----
@@ -155,6 +171,10 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
 # - ethics_kind: the kind of statement the model found, or NA. Only a statement
 #   whose words are in the text counts (`quote_missing` when they are not): a
 #   model can make up a quote
+# - data_quote: the words that show who was studied. When the model's words are
+#   not in the text (it translated or changed them), the sentence of the text
+#   that shares most words with them (`data_quote_closest` is then TRUE), or "".
+#   The words as the model gave them stay in `data_quote_model`, for the report
 .ethics_verdict <- function(table) {
   as_choice <- function(x, choices) {
     x <- tolower(trimws(as.character(x)))
@@ -184,7 +204,10 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
     TRUE ~ "existing_unclear"
   )
 
-  table$data_quote[!.ethics_quoted(table$data_quote, table$input)] <- ""
+  table$data_quote_model <- table$data_quote
+  loose <- nzchar(table$data_quote) & !.ethics_quoted(table$data_quote, table$input)
+  for (i in which(loose)) table$data_quote[i] <- .ethics_closest(table$data_quote[i], table$input[i])
+  table$data_quote_closest <- loose & nzchar(table$data_quote)
   quoted <- .ethics_quoted(table$statement_quote, table$input)
   # (the authors' approval of the manuscript is no statement for the search,
   # and none from a model either)
@@ -192,6 +215,25 @@ Quote words from the text, copied literally as one unbroken piece of at most 30 
   table$ethics_kind <- ifelse(found & quoted, table$statement, NA_character_)
   table$quote_missing <- found & !quoted
   table
+}
+
+# The sentence of the text that shares most words with a quote that is not in
+# it word for word, or "" when no sentence has at least 60% of the quote's
+# words (of four letters or more; a quote with fewer than three such words says
+# too little to match)
+.ethics_closest <- function(quote, text) {
+  words <- function(x) unique(regmatches(tolower(x), gregexpr("[[:alpha:]]{4,}", tolower(x)))[[1]])
+  q <- words(quote)
+  if (length(q) < 3) return("")
+  text <- sub("(?s)^.*?\\n\\nMETHOD AND NOTES: ", "", text, perl = TRUE) # not the title and abstract
+  text <- gsub("\\n\\n(REST OF THE ARTICLE \\(can also describe the studies of others\\)|OTHER SENTENCES): ", " | ", text)
+  s <- trimws(unlist(strsplit(text, "(?<=[.!?])\\s+(?=[^[:lower:][:space:]])|\\s+\\|\\s+", perl = TRUE)))
+  s <- trimws(sub("^\\|", "", s))
+  s <- s[nchar(s) > 20]
+  if (!length(s)) return("")
+  share <- vapply(s, \(x) mean(q %in% words(x)), numeric(1), USE.NAMES = FALSE)
+  if (max(share) < 0.6) return("")
+  substr(s[which.max(share)], 1, 500)
 }
 
 # Whether the words of each quote are in the text, without regard to capitals,

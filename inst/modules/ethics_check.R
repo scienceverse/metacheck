@@ -96,7 +96,10 @@
 #' own, that the authors collected data from people, and neither finds a
 #' statement. It is yellow for every other paper that may lack one: records about
 #' people, animals or tissue, articles in other languages, papers the rules were
-#' not sure about, and papers for which the two disagree. Without a model it is
+#' not sure about, papers for which the two disagree, and papers for which no
+#' sentence can be shown that the rules found or that the model quoted word for
+#' word. The report then shows the sentence closest to the words of the model,
+#' or names the parts of the paper that the model read. Without a model it is
 #' never red. The column `ethics_flag` gives the color of each paper. On the
 #' validation articles and on 454 articles of Collabra: Psychology, Open Mind and
 #' the Journal of Sports Sciences, 690 of 700 red reports (99%) were right, and 34
@@ -246,8 +249,14 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
         n_ask, llm_max_calls(), n_ask
       )
     } else if (n_ask > 0) {
-      asked <- .ethics_ask(.ethics_questions(paper, summary_table$paper_id[ask]), seed)
-      if (!is.null(asked)) answers <- .ethics_verdict(asked$table)
+      # the parts of each article that the model reads (`sent`) are kept
+      # apart from the question, so that the question stays as it was
+      questions <- .ethics_questions(paper, summary_table$paper_id[ask])
+      asked <- .ethics_ask(questions[c("paper_id", "input")], seed)
+      if (!is.null(asked)) {
+        answers <- .ethics_verdict(asked$table)
+        answers$sent <- questions$sent[match(answers$paper_id, questions$paper_id)]
+      }
       n_failed <- if (is.null(answers)) n_ask else sum(!answers$answered)
       if (n_failed == n_ask) {
         answers <- NULL
@@ -301,7 +310,10 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
   missing <- (needs | uncertain) & !approved
   certain <- if (is.null(answers)) rep(FALSE, length(missing)) else {
     missing & answered & summary_table$data_source_rules %in% "own" &
-      a$studied %in% "people" & a$origin %in% "collected" & !a$quote_missing %in% TRUE
+      a$studied %in% "people" & a$origin %in% "collected" & !a$quote_missing %in% TRUE &
+      # and a sentence of the paper can be shown: one the search rules found, or
+      # the words of the model when they are in the paper
+      (summary_table$paper_id %in% source_table$paper_id | (nzchar(a$data_quote) & !a$data_quote_closest %in% TRUE))
   }
   summary_table$ethics_flag <- ifelse(certain, "red", ifelse(missing, "yellow", NA_character_))
   n_check   <- sum(needs | uncertain)
@@ -367,6 +379,13 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
     judged <- !is.null(answers)
     changed <- judged && !identical(src, summary_table$data_source_rules[[1]])
     if (changed) evidence <- answers$data_quote[nzchar(answers$data_quote)]
+    # no sentence from the search rules: the words of the model, or the
+    # sentence closest to them
+    if (judged && !length(evidence)) evidence <- answers$data_quote[nzchar(answers$data_quote)]
+    closest <- judged && length(evidence) && answers$data_quote_closest %in% TRUE && identical(evidence, answers$data_quote)
+    # the words of the model when they are not in the paper word for word
+    said <- if (judged) substr(gsub("\\s+", " ", answers$data_quote_model), 1, 300) else ""
+    loose <- judged && nzchar(said) && (closest || !length(evidence))
     signs <- summary_table$data_source_signs[[1]]
 
     main <- switch(src,
@@ -402,10 +421,17 @@ ethics_check <- function(paper, use_bibr = FALSE, seed = 8675309, llm = llm_use(
       other_language = "The article does not appear to be in English. This check looks for English words, so it cannot tell whether an ethics statement is needed.",
       no_text = "The paper has too little text to check."
     )
+    if (!length(evidence) || loose) main <- sub(" We based this on the sentences below.", "", main, fixed = TRUE)
     parts <- main
-    if (length(evidence) > 0) {
+    if (length(evidence) > 0 && closest) {
+      parts <- c(parts, paste0("The language model based this on words such as \"", said, "\". These are not in the paper word for word. This is the sentence of the paper closest to them:\n\n", quote(evidence)))
+    } else if (loose) {
+      parts <- c(parts, paste0("The language model based this on words such as \"", said, "\". We could not find these words, or a sentence like them, in the parts of the paper that it read (", answers$sent, "), so please check them."))
+    } else if (length(evidence) > 0) {
       parts <- c(parts, paste0("We based this on:\n\n", quote(evidence)))
-    } else if (nzchar(signs) && !src %in% "none") {
+    } else if (judged && src %in% c("own", "existing_records", "existing_unclear", "uncertain")) {
+      parts <- c(parts, paste0("We cannot show a sentence of the paper for this: the language model did not point to one. It read ", answers$sent, "."))
+    } else if (nzchar(signs) && !src %in% "none" && !identical(signs, "the answer of a language model")) {
       parts <- c(parts, paste0("We based this on: ", signs, "."))
     }
     if (judged) parts <- c(parts, .ethics_llm_text(summary_table, answers, asked))

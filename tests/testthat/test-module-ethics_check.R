@@ -682,3 +682,40 @@ test_that("LLM: red only when the rules and the LLM agree on people's data of th
   expect_equal(mo$traffic_light, "yellow")
   expect_equal(mo$summary_table$ethics_flag, "yellow")
 })
+
+test_that("LLM: a sentence of the paper is shown, or the parts that the LLM read", {
+  .local_ethics_llm()
+  text <- c("Se realizaron entrevistas semiestructuradas con doce profesores de la universidad.",
+            "Los participantes completaron un cuestionario sobre su experiencia docente.")
+  paper <- ds_paper(body = rep(text, 6), header = "M\u00e9todo", title = "Impacto de la docencia en doce profesores")
+
+  # words that are not in the paper word for word (here translated): the closest sentence
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(
+    list(data_quote = "entrevistas semiestructuradas with twelve profesores of the universidad")), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_true(mo$llm_answers$data_quote_closest)
+  expect_match(mo$report, "based this on words such as \"entrevistas semiestructuradas with twelve profesores of the universidad\". These are not in the paper word for word. This is the sentence of the paper closest to them:\n\n> Se realizaron entrevistas", fixed = TRUE)
+  expect_no_match(mo$report, "the sentences below", fixed = TRUE)
+
+  # words that are like no sentence of the paper: the words themselves
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(list(data_quote = "the authors interviewed twelve teachers")), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_equal(mo$llm_answers$data_quote, "")
+  expect_equal(mo$llm_answers$data_quote_model, "the authors interviewed twelve teachers")
+  expect_match(mo$report, "based this on words such as \"the authors interviewed twelve teachers\". We could not find these words, or a sentence like them, in the parts of the paper that it read (the title and the method part with its notes), so please check them.", fixed = TRUE)
+  expect_no_match(mo$report, "the sentences below", fixed = TRUE)
+
+  # no words: the parts that the LLM read
+  testthat::local_mocked_bindings(chat = .mock_ethics_chat(list(data_quote = "")), .package = "ellmer")
+  mo <- module_run(paper, "ethics_check")
+  expect_match(mo$report, "We cannot show a sentence of the paper for this: the language model did not point to one. It read the title and the method part with its notes.", fixed = TRUE)
+  expect_no_match(mo$report, "the sentences below", fixed = TRUE)
+  expect_no_match(mo$report, "the answer of a language model", fixed = TRUE)
+
+  # red needs a sentence that can be shown: the search rules find none in a
+  # paper they class by its structure alone
+  expect_equal(.ethics_closest("too few", "TITLE: a\n\nABSTRACT: \n\nMETHOD AND NOTES: Some sentence of the method part."), "")
+  expect_equal(.ethics_closest("children were tested online by their parents",
+                               "TITLE: a\n\nABSTRACT: \n\nMETHOD AND NOTES: We thank the lab. Children were tested at home by their parents.\n\nOTHER SENTENCES: Nothing | Else here to see"),
+               "Children were tested at home by their parents.")
+})
