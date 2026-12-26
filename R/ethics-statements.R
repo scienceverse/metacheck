@@ -36,7 +36,7 @@
 
 # what a committee did, or what was put before it; a committee can also be the
 # topic of a sentence ("robots need the advice of clinical ethics committees")
-.es_act <- r"---(\b(?:approv\w*|appro?u?v\w*|aprob\w*|aprov\w*|genehmig\w*|goedgekeurd|review(?:ed|ing)|permi\w+|authori[sz]\w+|clear(?:ed|ance)|exempt\w*|waive\w*|grant\w*|accept\w*|endors\w+|sanctioned|submitted|registered|obtained|given|received|issued|passed|evaluated|assessed|examined|certif\w+|consent\w*|accord\w*|compl(?:y|ied|ies|ian\w+)|adher\w+|follow\w*|guidelines?|regulations?|standards|under|protocols?|procedures?|experiments?|stud(?:y|ies)|project|number|no|nr|ref\w*|code|id|participants|subjects|vote|decision|opinion|requirements?|conform\w*)\b|\d{3,}|^\W*(?:\S+\s+){0,9}\S+\W*$)---"
+.es_act <- r"---(\b(?:approv\w*|appro?u?v\w*|aprob\w*|aprov\w*|genehmig\w*|goedgekeurd|review(?:ed|ing)|permi\w+|authori[sz]\w+|clear(?:ed|ance)|exempt\w*|waive\w*|grant\w*|accept\w*|endors\w+|sanctioned|submitted|registered|obtained|given|received|issued|passed|conducted\s+by|evaluated|assessed|examined|certif\w+|consent\w*|accord\w*|compl(?:y|ied|ies|ian\w+)|adher\w+|follow\w*|guidelines?|regulations?|standards|under|protocols?|procedures?|experiments?|stud(?:y|ies)|project|number|no|nr|ref\w*|code|id|participants|subjects|vote|decision|opinion|requirements?|conform\w*)\b|\d{3,}|^\W*(?:\S+\s+){0,9}\S+\W*$)---"
 
 .es_patterns <- list(
   approval = c(
@@ -80,7 +80,7 @@
     paste0(.es_approved, r"---(\s+by\s+(?:the\s+)?(?:[\w-]+\s+){0,5}?(?:universit\w+|institut\w+|minist\w+|regierungspr\w+|data\s+protection\s+agency|health\s+service|(?:social\s+science\s+)?data\s+services?|cent(?:re|er)\s+for\s+research\s+data|regierung|sub-?committee)[^.]{0,200}\b(?:study|protocol|experiment|procedure|research)\w*)---"),
     paste0(r"---(\b(?:permits?|licen[cs]es?|authori[sz]ation)\b[^.]{0,40}?(?:\b(?:nos?|nr|numbers?|ref|id)\b\.?|#|)---", "\u2116", r"---(|:)(?:\s*[^.]{0,8}[A-Z0-9][\w/.-]*\d|\s*$))---"),
     r"---(\bunder\s+(?:[\w-]+\s+){0,4}?(?:permits?|licen[cs]es?)\s+[A-Z0-9][\w/-]*\d|\b(?:caught|captured|trapped|handled|ringed|banded|tagged|collected|sampled|bled|performed|conducted|carried\s+out)\b[^.]{0,60}\bunder\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+)?(?:permits?|licen[cs]es?)\b)---",
-    r"---(\b(?:research|collecti\w+|capture|trapping|ringing|banding|field\s?work|field|sampling|scientific|handling|wildlife|project|personal)\s+(?:permits?|licen[cs]es?)\b)---",
+    r"---(\b(?:research|collecti(?:ons?|ng)|capture|trapping|ringing|banding|field\s?work|field|sampling|scientific|handling|wildlife|project|personal)\s+(?:permits?|licen[cs]es?)\b)---",
     r"---(\b(?:under|with|had)\s+(?:the\s+)?(?:appropriate|necessary|relevant|required|all)\s+(?:[\w-]+\s+){0,2}(?:permits?|permissions?|licen[cs]es?)\b|\b(?:necessary|required|relevant|appropriate)\s+(?:permits?|permissions?)\b[^.]{0,40}\bobtained)---",
     # "We thank the landowners for permission to work on their land"
     r"---(\b(?:thank\w*|grateful|gave|given|grant\w*|obtain\w*|receiv\w*|had|with|provid\w*)\b[^.]{0,200}\bper(?:missions?|mits?)\s+(?:to|for)\s+(?:us\s+to\s+)?(?:work\s+(?:on|in|at|with)|conduct\w*|collect\w*|carry\w*|captur\w*|catch\w*|study\w*|sampl\w*|undertak\w*|perform\w*|fieldwork|field\s+work)|\bthank\w*\b[^.]{0,140}\bfor\s+(?:\w+\s+){0,3}?(?:permitting|authori[sz]ing)\b[^.]{0,40}\b(?:study|research|work|sampling|collection|access))---"
@@ -107,13 +107,17 @@
 
 # not a statement, whatever else the sentence says: the editorial board, the
 # committee on publication ethics, approval of the manuscript, of a drug or
-# device, approval as a topic, and a template line not filled in
+# device, approval as a topic, a template line not filled in, and ethics as
+# what the participants judged or read ("how ethical the company was", "they
+# were reminded of the code of conduct", "staff are expected to ...")
 .es_not <- paste0(
   r"---(\beditorial\s+(?:board|committee)|\bcommittee\s+(?:on|for)\s+publication\s+ethics\b|\bpublication\s+ethics\s+(?:statement|polic)|(?-i:\bCOPE\b)|\b(?:FDA|EMA|USDA|EPA|MHRA)[- ]?(?:approved|cleared|approval)\b|\bapproved\s+(?:by\s+)?(?:the\s+)?(?:U\.?S\.?\s+)?(?:FDA|EMA|food\s+and\s+drug)|marketing\s+authori[sz]ation)---",
   r"---(|\bauthors?\b[^.]{0,80}\bapproved\b[^.]{0,60}\b(?:manuscript|version|article|submission|publication)|\bapprov(?:ed|e|al\s+of)\b[^.]{0,40}\b(?:final\s+(?:version|draft|manuscript|article)|the\s+manuscript|the\s+article|version\s+to\s+be|(?:the\s+)?publication)\b)---",
   r"---(|\b(?:social|parental|peer|need\s+for|gain|job|public)\s+approval\b|\bapproval\s+(?:ratings?|motiv\w*|voting)\b|\bwork\s+ethic\b|\bcreative\s?commons\b|\bcreativecom|\bcc[- ]by|\b(?:MIT|GPL|apache|BSD)\W+licen|\bopen\s+access\s+licen|\bdata\s+curation\s*\(|\bapproval\b[^.]{0,60}\bto\s+(?:publish|disseminate))---",
   r"---(|^\W*(?:ethic\w*\s+(?:approval|statement|declaration)s?|ethics)(?:\s+and\s+(?:informed\s+)?consent(?:\s+to\s+participate)?)?\W*$)---",
-  r"---(|\[\s*(?:add|insert)\b[^\]]*(?:ethic|approv|irb|committee|board))---"
+  r"---(|\[\s*(?:add|insert)\b[^\]]*(?:ethic|approv|irb|committee|board))---",
+  r"---(|\b(?:how|more|less|very|perceived\s+as|rated\s+as)\s+(?:(?:im)?moral\s+(?:and|or)\s+)?(?:un)?ethical\b(?!\s+(?:approv|review|guideline|standard|committee|board|principle|rule))|\b(?:moral|fair|honest|trustworthy|responsible|acceptable),\s+(?:and\s+|or\s+)?(?:un)?ethical\b,?)---",
+  r"---(|\b(?:remind\w*|read|sign(?:ed|ing)|shown|violat\w+)\b[^.]{0,40}\bcode\s+of\s+(?:conduct|ethics|honou?r)\b|\b(?:staff|employees|members|everyone|participants)\b[^.]{0,40}\b(?:are|were)\s+expected\s+to\b[^.]{0,120}\bethical\s+standards\b)---"
 )
 
 # committees or approval in general, in a text that discusses ethics review

@@ -144,6 +144,10 @@
 
 .ds_future <- r"---(\bwill\s+be\s+(recruited|collected|enrolled|invited|asked|randomi[sz]ed|conducted|obtained)|\bwe\s+will\s+(recruit|collect|enrol|invite|conduct|obtain)|\bparticipants\s+will\b|\bplanned\s+sample\s+size)---"
 .ds_first <- r"---(\b(we|our)\b)---"
+# such a sentence can also be about people the authors recruited ("as in
+# Jones et al. (2010), subjects were recruited online, although our sample was
+# larger")
+.ds_ours <- r"---(\bour\s+(own\s+)?(sample|participants|subjects|respondents|patients)\b|\bwe\s+(also\s+)?recruited\b)---"
 # a sentence about other people's study (matched with case): an author and
 # year, "et al.", a numbered reference, the studies a review included, a
 # meta-analysis, or the original study of a secondary analysis
@@ -398,7 +402,7 @@
                    people >= 1 & (own_n >= 2 | meth_n >= 1)))
   # a paper that reports an experiment, survey or trial of its own beside its
   # review, simulation or argument: many signs, in the method part
-  strong <- meth_n >= 3 | (contact & meth_n >= 2) | (people >= 2 & d$unit_src >= 5)
+  strong <- meth_n >= 3 | (contact & meth_n >= 2) | (people >= 2 & d$unit_src >= 5) | (people >= 3 & d$unit >= 20)
   # (a review named in the title describes the participants of its studies)
   own_ok <- own_ok | (typed & ((strong & (d$review_title == 0 | first_n >= 1)) | d$interview_meth >= 2 | d$survey_meth >= 2 |
     (d$head_participants > 0 & d$procedure_meth >= 2)))
@@ -419,7 +423,8 @@
   out[ex_weak & !typed & out == "none" & (d$sample_own > 0 | results)] <- "existing"
   # figures about groups or things, or the paper's statement that it has no
   # data, overrule all but the authors' own contact with people
-  agg <- (d$aggregate >= 2 & d$individual == 0 & d$unit < 10) | d$no_data > 0
+  # (or two of the signs in the method: a study of their own beside the figures)
+  agg <- (d$aggregate >= 2 & d$individual == 0 & d$unit < 10 & !(people >= 2 & meth_n >= 2)) | d$no_data > 0
   out[agg & !contact & !strong & d$unit_src < 5 & !(d$survey_own > 0 & people >= 2)] <- "none"
   out[d$aggregate >= 2 & d$individual > 0 & !contact & !typed & out == "none"] <- "existing"
   # the other modules: a preregistration about participants, an a-priori
@@ -451,7 +456,8 @@
   out[ex & d$records == 0 & !(d$public_src > 0 | open)] <- "existing_unclear"
   # papers about people name them often: existing data in a paper that hardly
   # does are about companies, regions, texts, plants or the weather
-  few <- d$n_sent >= 30 & d$unit <= 2 & d$human_src <= 4 & d$individual == 0 & !contact &
+  # (not when the method gives the age or sex of a sample, and there are results)
+  few <- !(d$sample_meth > 0 & results) & d$n_sent >= 30 & d$unit <= 2 & d$human_src <= 4 & d$individual == 0 & !contact &
     !((d$animal_own > 0 | d$specimen_own > 0) & d$vert >= 5) & d$specimen_own == 0
   out[out == "existing_unclear" & (few | (d$n_sent >= 30 & people == 0 & d$unit <= 3 & d$unit_src == 0)) & d$vert_src < 2] <- "none"
   out[out == "uncertain" & few & people <= 1 & d$vert_src < 2 & d$animal_own == 0] <- "none"
@@ -556,6 +562,7 @@
   # each sentence: whose study, and when
   first <- .ds_has(.ds_first, txt)
   others <- .ds_has(.ds_others, txt, ignore.case = FALSE)
+  ours <- .ds_has(.ds_ours, txt)
   named <- .ds_has(.ds_named, txt, ignore.case = FALSE)
   future <- .ds_has(.ds_future, txt)
   no_recruit <- .ds_has(.ds_no_recruit, txt)
@@ -614,7 +621,7 @@
       survey = human | under_people | .ds_has("questionnaire|respondent|online\\s+survey", txt),
       specimen = !.ds_has(.ds_not_specimen, txt) & (human | vertebrate | .ds_has("\\b(teeth|molars|premolars|donors?|blood|serum|saliva)\\b", txt)),
       TRUE)
-    oth <- hit & (others | (k == "recruit" & cohort & !first) | (named & !first))
+    oth <- hit & ((others & !(k %in% c("recruit", "pay") & ours)) | (k == "recruit" & cohort & !first) | (named & !first))
     fut <- hit & !oth & future
     own <- hit & !oth & !fut
     f[[paste0(k, "_own")]] <- cnt(own)
