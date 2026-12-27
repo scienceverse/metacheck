@@ -453,17 +453,19 @@ grobid_to_bibr <- function(xml_path,
       .hide_abbr_stops() |> # vs., e.g., Fig. 2 (put back later)
       trimws()
 
+    # references are set aside, each under a key, while the text is split into
+    # sentences. An empty <ref/> has no end tag, so it is set aside on its own.
+    # A text of the paper that looks like a key is set aside too, so that every
+    # key found afterwards is one of these
+    key <- "\\{\\{ref[0-9]+-[0-9]+\\}\\}"
+    pattern <- paste0("<ref[^>]*/>|<ref[^>]*>(?:(?!</ref>).)*</ref>|", key)
     tryCatch({
-      pattern <- "<ref[^>]*>(?:(?!</ref>).)*</ref>"
       fmt <- full_text$formatted
       pull_refs <- regmatches(fmt, gregexpr(pattern, fmt, perl = TRUE))
-      for (i in seq_along(pull_refs)) {
-        for (j in seq_along(pull_refs[[i]])) {
-          url <- pull_refs[[i]][[j]]
-          ref <- sprintf("{{ref%d-%d}}", i, j)
-          fmt <- sub(url, ref, fmt, fixed = TRUE)
-        }
-      }
+      keys <- lapply(seq_along(pull_refs), \(i) {
+        sprintf("{{ref%d-%d}}", i, seq_along(pull_refs[[i]]))
+      })
+      regmatches(fmt, gregexpr(pattern, fmt, perl = TRUE)) <- keys
       full_text$formatted <- fmt
     }, error = \(e) {
       logger(".process_full_text", list(msg = e$message))
@@ -479,21 +481,19 @@ grobid_to_bibr <- function(xml_path,
     tryCatch({
       fmt <- ft$formatted
 
-      for (i in seq_along(pull_refs)) {
-        for (j in seq_along(pull_refs[[i]])) {
-          url <- pull_refs[[i]][[j]]
-          ref <- sprintf("{{ref%d-%d}}", i, j)
-          url <- gsub("{{DOT}}", ".", url, fixed = TRUE)
-          fmt <- sub(ref, url,fmt, fixed = TRUE)
-        }
-      }
+      refs <- stats::setNames(gsub("{{DOT}}", ".", unlist(pull_refs), fixed = TRUE), unlist(keys))
+      at <- gregexpr(key, fmt, perl = TRUE)
+      regmatches(fmt, at) <- lapply(regmatches(fmt, at), \(found) refs[found])
       ft$formatted <- fmt
     }, error = \(e) {
       logger(".process_full_text", list(msg = e$message))
     })
 
 
-    ft$text <- sapply(ft$formatted, \(x) {
+    # only a sentence with a tag or an entity has to be parsed
+    ft$text <- trimws(ft$formatted)
+    markup <- grepl("[<&\r]", ft$formatted)
+    ft$text[markup] <- vapply(ft$formatted[markup], \(x) {
       tryCatch({
         x |> paste("<p>", x = _, "<p>") |>
           xml2::read_html(options = c("RECOVER", "NOERROR", "HUGE")) |>
@@ -502,7 +502,7 @@ grobid_to_bibr <- function(xml_path,
       }, error = \(e) {
         return(x)
       })
-    }, USE.NAMES = FALSE)
+    }, character(1), USE.NAMES = FALSE)
 
     # GROBID's PDF-to-text extraction sometimes re-flows a PDF column/line-wrap
     # boundary as a literal space instead of removing it, splitting a URL

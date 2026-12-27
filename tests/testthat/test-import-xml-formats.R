@@ -39,6 +39,34 @@ test_that(".xml_format: the formats", {
   expect_equal(.xml_format(pdf)$format, "pdf")
 })
 
+test_that(".xml_format: a tag inside a comment, an instruction or a DOCTYPE is not the first element", {
+  tei <- paste0('<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader/><text><body><div>',
+                "<head>Results</head><p>", body_text, "</p></div></body></text></TEI>")
+  jats <- paste0("<article><front><article-meta><title-group><article-title>T</article-title></title-group>",
+                 "</article-meta></front><body><sec><title>Results</title><p>", body_text, "</p></sec></body></article>")
+  before <- c("<!--\n  by A. Person <a.person@example.org>\n-->",
+              "<!--\n  <p>made by hand</p>\n-->",
+              "<?note made from <book> files?>",
+              '<!DOCTYPE %s [\n<!ENTITY logo "<graphic/>">\n]>',
+              '<!DOCTYPE %s [\n<!ENTITY logo "<b>x</b>">\n]>')
+  formats <- character(0)
+  sentences <- integer(0)
+  for (x in before) {
+    for (f in c(write_xml_file(c('<?xml version="1.0"?>', sub("%s", "TEI", x), tei)),
+                write_xml_file(c('<?xml version="1.0"?>', sub("%s", "article", x), jats)))) {
+      formats <- c(formats, .xml_format(f)$format)
+      sentences <- c(sentences, NROW(suppressWarnings(read(f))$text))
+    }
+  }
+  expect_equal(formats, rep(c("tei", "jats"), 5))
+  expect_equal(sentences, rep(3, 10))
+
+  # a comment of several lines before the declaration is left out, as a notice is
+  f <- write_xml_file(c(before[1], '<?xml version="1.0"?>', tei))
+  expect_equal(.xml_format(f)$format, "junk_prefix")
+  expect_equal(nrow(read(f)$text), 3)
+})
+
 test_that("read - files that are no article stop with what they are", {
   expect_error(.read_xml_fulltext(write_xml_file("<h1>404 Not Found</h1>")), "error page")
   expect_error(.read_xml_fulltext(write_xml_file(

@@ -27,6 +27,13 @@ stats <- function(text, ...) {
   # lines with stats must have at least one number
   text <- text_search(text, "[0-9]")
 
+  # statcheck finds a test only where a number, a comma and a p-value (or "ns")
+  # follow each other: its pattern, RGX_NHST, ends with this. Most sentences with
+  # a number have no such place, and calling statcheck for each of them took half
+  # of the time or more. It gives all p-values unless AllPValues equals FALSE
+  if (isFALSE(args$AllPValues %||% FALSE)) {
+    text <- text[grepl("\\d\\s?,\\s?([^a-z]n\\.?s|p\\s?[<>=])", text$text, perl = TRUE), ]
+  }
 
   n <- nrow(text)
   if (n == 0) {
