@@ -16,7 +16,7 @@
 #'
 #' If you want to help to improve the module, reach out to the Metacheck development team.
 #'
-#' A p-value in a table note ("† p < .10, * p < .05") or a figure legend ("dashed lines indicate non-significant paths (p > .05)") is left out, as in stat_p_exact; the column `not_a_test` says why. A p-value next to words that state a threshold is kept, because such sentences often report a result against that level ("not significant at the conventional threshold (p = .054)").
+#' A p-value that only explains a symbol or a mark, in a table note ("† p < .10, * p < .05") or a figure legend ("dashed lines indicate non-significant paths (p > .05)"), is left out, as in stat_p_exact, where the column `not_a_test` says why. The module tries to keep results reported in table notes and figure captions. A p-value next to words that state a threshold is kept, because such sentences often report a result against that level ("not significant at the conventional threshold (p = .054)").
 #'
 #' This module checks the p-values in the running text of the manuscript and in the cells of its tables: a p-value written out in a cell, and the values in a column whose heading names a p-value. Tables for which no caption was found are skipped.
 #'

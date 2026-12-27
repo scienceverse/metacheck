@@ -26,9 +26,9 @@ data.frame when \code{structure_df} is NULL or has no rows.
 \description{
 Maps every file \code{data_check} found to the location it would occupy in a
 Psych-DS-shaped layout: data files under \verb{data/}, code under \verb{analysis/},
-materials under \verb{materials/}, documentation under \verb{documentation/} (or
-\verb{documentation/codebooks/} for codebooks), the root readme/licence at the
-collection root, and anything unclassified under \verb{unknown/}. This is pure
+materials under \verb{materials/}, output under \verb{outputs/}, documentation under
+\verb{documentation/}, the root readme/licence at the collection root, and
+anything unclassified under \verb{unknown/}. This is pure
 file/folder organisation -- it does not check Psych-DS compliance (that is
 \code{psychds_check()}) and it does not write anything to disk.
 }

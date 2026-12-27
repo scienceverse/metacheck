@@ -1,7 +1,7 @@
 #' List All URLs
 #'
 #' @description
-#' List all the URLs in the main text.
+#' List the URLs written out in the text, leaving out the reference list. Links behind words are added only with `use_bibr = TRUE`.
 #'
 #' @details
 #' Looks for text that has the form of a web address or a DOI, using a regular expression. It does not check that an address works. Other names with a dot in them are left out when their ending is not in the Public Suffix List, such as `pwr.t.test` or `data.csv`; a name such as `analysis.py` stays, because `.py` is also a domain ending. The paper's own DOI is listed only where it is written as a web address.

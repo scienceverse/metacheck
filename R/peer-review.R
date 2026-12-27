@@ -25,8 +25,8 @@
 #' @param doi the DOI of an article (one DOI)
 #'
 #' @returns a data frame with a row per document: `article_doi`, `doi` (the
-#'   document's own DOI), `review_type` ("referee_report", "editor_report",
-#'   "author_response", "other"), `stage` ("pre-publication" or
+#'   document's own DOI), `review_type` ("referee_report", "decision_letter",
+#'   "editor_report", "author_response", "other"), `stage` ("pre-publication" or
 #'   "post-publication"), `round`, `date`, `reviewer` (the names given, NA
 #'   for an anonymous review), `title` and `url`; no rows when Crossref has
 #'   none, NULL when Crossref could not be asked

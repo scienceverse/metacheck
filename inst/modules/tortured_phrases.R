@@ -6,7 +6,7 @@
 #' @details
 #' Tortured phrases are typically produced by software that rewrites text to hide plagiarism, and are a sign that a paper may come from a paper mill. The module searches the text of the paper, without the reference list, for the tortured phrases that the [Problematic Paper Screener](https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::) (PPS) uses (see `pps_tortured()`). The list is downloaded the first time the module runs, from metacheck's [daily copy](https://github.com/scienceverse/snapshots) of the PPS's lists or, when that cannot be reached, from the PPS itself; a newer list is looked for once a day, and `pps_update()` gets it now.
 #'
-#' Phrases are matched as whole words within one sentence, in any letter case. Commas, slashes and brackets must be the same as in the phrase, so 'Material preparation, data collection' does not match 'preparation data'. A hyphen between the words of the phrase counts as a space ('pre-handling' matches 'pre handling'), but a phrase hyphenated to a word outside it does not match ('self-regulated learning' does not match 'regulated learning'). Some fingerprints combine phrases: they also require another phrase in the paper (AND, OR), or are not counted when another word is in the paper (NOT), such as 'surface highlights' when the paper mentions 'specular' highlights. These are applied to the whole paper.
+#' Phrases are matched as whole words within one sentence, in any letter case. Commas, slashes and brackets must be the same as in the phrase, so 'Material preparation, data collection' does not match 'preparation data'. A hyphen between the words of the phrase counts as a space ('pre-handling' matches 'pre handling'), but a phrase hyphenated to a word outside it does not match ('self-regulated learning' does not match 'regulated learning'). A few fingerprints ask for words near each other instead of a phrase (such as 'oblivious' and 'blind'): these words match in any order within one sentence, with up to 20 other words between them, and commas, slashes and brackets do not matter. Some fingerprints combine phrases: they also require another phrase in the paper (AND, OR), or are not counted when another word is in the paper (NOT), such as 'surface highlights' when the paper mentions 'specular' highlights. These are applied to the whole paper.
 #'
 #' The PPS lists a paper when it has 5 or more different tortured phrases, or 1 or more 'obvious' ones. The PPS list does not say which phrases are obvious, and some phrases on the list are ordinary terms in some fields (such as 'feedback processing' and 'neural organization' in psychology and neuroscience). The module therefore gives a red light for 5 or more different phrases, a yellow light for 2 to 4, and a green light for 1, which is still listed in the table.
 #'
@@ -34,7 +34,7 @@ tortured_phrases <- function(paper, llm = llm_use()) {
   if (is.null(pps)) {
     return(list(
       traffic_light = "fail",
-      summary_text = "The 'tortured phrases' database could not be downloaded from the Problematic Paper Screener or from its backup, so the text was not checked."
+      summary_text = "The 'tortured phrases' database could not be downloaded from metacheck's daily copy or from the Problematic Paper Screener, so the text was not checked."
     ))
   }
   sentences <- text_search(paper)
@@ -73,7 +73,7 @@ tortured_phrases <- function(paper, llm = llm_use()) {
   if (n_fp == 0) {
     report <- c(
       "No sentences include words in the 'tortured phrases' database of the Problematic Paper Screener.",
-      sprintf("The database was downloaded on %s.", format(attr(pps$df, "date")))
+      sprintf("We used the database as it was on %s.", format(attr(pps$df, "date")))
     )
   } else {
     # what the database holds, the same for every light
@@ -90,7 +90,8 @@ tortured_phrases <- function(paper, llm = llm_use()) {
             "Some phrases in the database are also ordinary terms in some fields. Check each sentence, and use the established term where the phrase replaces one.")
     } else {
       paste(found, contain, about,
-            "A single phrase is usually an ordinary use of the words, as some phrases in the database are ordinary terms in some fields. Check the sentence, and use the established term if the phrase replaces one.")
+            sprintf("A single phrase is usually an ordinary use of the words, as some phrases in the database are ordinary terms in some fields. Check %s sentence, and use the established term if the phrase replaces one.",
+                    ifelse(n_sent == 1, "the", "each")))
     }
 
     guidance <- c(
@@ -98,7 +99,7 @@ tortured_phrases <- function(paper, llm = llm_use()) {
       format_ref(tortured_ref),
       "For the Problematic Paper Screener, which keeps the 'tortured phrases' database, see:",
       format_ref(pps_ref),
-      sprintf("The 'tortured phrases' database was downloaded on %s from %s. New tortured phrases can be reported on the [Fingerprints page of the Problematic Paper Screener](https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::). Update the database with `pps_update()`.",
+      sprintf("We used the 'tortured phrases' database as it was on %s, downloaded from %s. New tortured phrases can be reported on the [Fingerprints page of the Problematic Paper Screener](https://dbrech.irit.fr/pls/apex/f?p=9999:5::::::). Update the database with `pps_update()`.",
               format(attr(pps$df, "date")),
               local({
                 source <- attr(pps$df, "source") %||% ""

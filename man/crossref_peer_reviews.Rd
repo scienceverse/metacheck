@@ -11,8 +11,8 @@ crossref_peer_reviews(doi)
 }
 \value{
 a data frame with a row per document: \code{article_doi}, \code{doi} (the
-document's own DOI), \code{review_type} ("referee_report", "editor_report",
-"author_response", "other"), \code{stage} ("pre-publication" or
+document's own DOI), \code{review_type} ("referee_report", "decision_letter",
+"editor_report", "author_response", "other"), \code{stage} ("pre-publication" or
 "post-publication"), \code{round}, \code{date}, \code{reviewer} (the names given, NA
 for an anonymous review), \code{title} and \code{url}; no rows when Crossref has
 none, NULL when Crossref could not be asked

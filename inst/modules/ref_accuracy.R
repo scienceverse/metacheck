@@ -6,7 +6,7 @@
 #' @details
 #' A flagged reference is a *possible citation error* (`incoherent` in the tables): its cited details differ from the record. The difference may come from a citation mistake, an error in reading the reference list from the PDF, an error in the record, or an AI-generated reference, so check the original source. Only possible citation errors make the traffic light yellow.
 #'
-#' **Sources and time.** The module uses the Crossref records in the `bib_match` table (see `add_bib_match()`). It also asks doi.org for the record of a cited DOI that Crossref did not return (from DataCite, mEDRA or another agency), Crossref for the dates of records whose year differs, and Crossref, DataCite and Semantic Scholar for the titles of references without a DOI. Semantic Scholar holds many books and conference papers that have no DOI but has strict rate limits. Therefore, it is only queried when the other two did not find the cited work, at about one title a second. A free key in the environment variable `SEMANTIC_SCHOLAR_API_KEY` makes refused requests rarer. With `semantic_scholar = FALSE` it is not queried, and the references it would have been asked about are counted as not checked, not as not found.
+#' **Sources and time.** The module uses the Crossref records in the `bib_match` table (see `add_bib_match()`). It also asks doi.org for the record of a cited DOI that Crossref did not return (from DataCite, mEDRA or another agency), Crossref for the dates of records whose year differs, and Crossref, DataCite and Semantic Scholar for the titles of references without a DOI or with one that is not registered. At most once a day, it also looks for newer lists of journal names in metacheck's online snapshots or, when these cannot be used and the lists are more than a week old, in Wikidata, which takes about a minute (`options(metacheck.journals.check = FALSE)` turns this off). Semantic Scholar holds many books and conference papers that have no DOI but has strict rate limits. Therefore, it is only queried when the other two did not find the cited work, at about one title a second. A free key in the environment variable `SEMANTIC_SCHOLAR_API_KEY` makes refused requests rarer. With `semantic_scholar = FALSE` it is not queried, and references without a DOI that the other two did not find are counted as not checked, not as not found; a reference with an unregistered DOI that they did not find stays flagged.
 #'
 #' **References with a DOI** are compared field by field with the record of their DOI, after `doi_clean()` has removed the URLs, spaces and punctuation that reading the PDF adds. A cited DOI without a Crossref record is looked up at doi.org, which returns the record from the agency that registered it, and the reference is compared with that record. If the DOI is not registered, the reference is flagged and searched by its title: the work found is shown, and a reference found in no source is listed as not found instead. Any other cited DOI without a record is listed as not checked.
 #'
@@ -20,12 +20,12 @@
 #' - **Year**: up to `year_tolerance` years, or the year of the record's online, print or issue date. A year off by one more year is a note when it is near the year the DOI was created or the work accepted.
 #' - **Authors**: the record's first `max_authors` surnames must all be cited, its first author first. Surnames are compared on their letters (accents, spacing and case are ignored), allowing shortened compound surnames, particles, ASCII umlaut/Nordic transliterations (`ue`, `oe`, `ae`, `aa`), and corrupted replacement characters in the registry record. A list truncated with "et al." needs only the authors it cites, and given and family names swapped on one side are a note (as they are often metadata errors).
 #' - **Journal**: ISO 4 abbreviations and common contractions (`Jt.`, `Natl.`, `Compost`), acronyms, a journal code in capitals as the record's name (`QUAGEO`), "&" for "and", British and American spellings, European stopwords, bilingual `=` titles, publisher journal codes, a missing subtitle, a 1-character tail or transposition typo in a long word of a multi-word name, and a conference's proceedings cited without "Proceedings of" or by its acronym ("AAAI"). No word may be skipped. A journal cited by another of its names is accepted when Wikidata gives that name for the journal or for its predecessor or successor (including aliases with a city or subtitle); other names may be flagged. Only journal articles are compared.
-#' - **Title**: case, punctuation, Unicode forms, a missing subtitle, a translation in square brackets, corrupted replacement characters in the registry record, and British, Canadian and Australian spellings (folded to the American from VarCon's list of spelling variants). Any other difference, even of one word, is flagged.
+#' - **Title**: case, punctuation, Unicode forms, a missing subtitle, a translation in square brackets, corrupted replacement characters in the registry record, and British, Canadian and Australian spellings (folded to the American from VarCon's list of spelling variants). Any other difference, even of one word, is flagged; for a record known to be of software or data, a different title or year is a note.
 #' - **Preprints**: a cited preprint is not compared on its year, journal or title with its published version, which is a note. A reference cited in a journal whose work is found only as a preprint is flagged, unless its venue is a conference.
 #'
 #' Each limit errs towards not flagging, to keep false alarms few; they are judgement calls set on the papers described under validation. Raising `title_similarity` or `suggest_score` compares fewer records, so it gives fewer flags but also fewer suggested DOIs. Entries that were not read reliably from the PDF (two references read as one, a DOI read without its reference) are listed and not compared. The report shows each difference as a diff of the printed reference and the record.
 #'
-#' <validation>In the earlier 30-paper Psychological Science development benchmark (1,269 references), the module flagged 29 references (24 citation errors by hand), suggested 561 DOIs (63/64 checked correct), and caught 140/141 synthetic errors; on CiteTracer, it flagged or listed as not found 68% of fabricated citations (including 197/197 fabricated venues on the current code) and flagged 0.7% of real ones. In a held-out multi-discipline sample of 160 papers across 8 journals (480 sampled references, `semantic_scholar = FALSE`), it flagged 5.8% of references (28/480): 36% were genuine citation errors (10/28, 95% CI 21-54%), with 25% PDF-reading artifacts, 18% registry or preprint-revision differences, and 21% overly strict rules or title-search mismatches, while 30/30 sampled suggested DOIs were correct. In 24 separate full-bibliography papers (1,622 references), median flags per paper was 2.0 (range 0-15; 25/50 audited flags were citation errors, 50%, 95% CI 37-63%). Precision is highest on cleanly typeset APA papers with full English journal names and lower (~35-50%) on heterogeneous biomedical or preprint-heavy PDFs; check every flag against the original source.</validation>
+#' <validation>In the earlier 30-paper Psychological Science development benchmark (1,269 references), the module flagged 29 references (24 citation errors by hand), suggested 561 DOIs (63/64 checked correct), and caught 140/141 synthetic errors in references with a DOI; on CiteTracer, it flagged or listed as not found 68% of fabricated citations (including 197/197 fabricated venues on the current code) and flagged 0.7% of real ones. In a held-out multi-discipline sample of 160 papers across 8 journals (480 sampled references, `semantic_scholar = FALSE`), it flagged 5.8% of references (28/480): 36% were genuine citation errors (10/28, 95% CI 21-54%), with 25% PDF-reading artifacts, 18% registry or preprint-revision differences, and 21% overly strict rules or title-search mismatches, while 30/30 sampled suggested DOIs were correct. In 24 separate full-bibliography papers (1,622 references), median flags per paper was 2.0 (range 0-15; 25/50 audited flags were citation errors, 50%, 95% CI 37-63%). Precision is highest on cleanly typeset APA papers with full English journal names and lower (~35-50%) on heterogeneous biomedical or preprint-heavy PDFs; check every flag against the original source.</validation>
 #'
 #' @keywords reference
 #'
@@ -66,9 +66,9 @@
 #'   are compared with `suggest_score / 100`.
 #' @param semantic_scholar whether to search Semantic Scholar for works that
 #'   Crossref and DataCite did not find (default TRUE). Its requests are paced
-#'   at about one a second, so FALSE is faster; the references it would have
-#'   been asked about are then counted as not checked (`search_failed`), not
-#'   as not found.
+#'   at about one a second, so FALSE is faster; references without a DOI that
+#'   the other two did not find are then counted as not checked
+#'   (`search_failed`), not as not found.
 #' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a module output list. Its `table` has one row per reference, with
@@ -106,8 +106,9 @@
 #'   - `no_doi`, `doi_suggested`: no DOI was cited; a DOI is suggested.
 #'   - `not_found`: the title search found the work in none of Crossref,
 #'     DataCite and Semantic Scholar.
-#'   - `search_failed`: the title search failed, or Semantic Scholar was not
-#'     searched, so it is not known whether the work exists.
+#'   - `search_failed`: for a reference without a DOI, the title search failed,
+#'     or Semantic Scholar was not searched, so it is not known whether the work
+#'     exists.
 #'   - `no_match`: no record was retrieved, for whatever reason (see `tier`).
 #'   - `doi_exists`, `doi_ra`: doi.org's answer for a DOI without a Crossref record.
 #'   - `record_source`: where the compared record comes from (for a DOI, the agency that registered it).
@@ -299,7 +300,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
       alnum(text_doi) == alnum(sub("^[^/]*/", "", table$doi.match)))
   table$doi.orig[in_text_doi & same_doi] <- text_doi[in_text_doi & same_doi]
   table$read_problem[in_text_doi & !same_doi] <- sprintf(
-    "A DOI is printed in this reference (%s), but it was not read from the PDF, so it was not looked up.",
+    "A DOI is printed in this reference (%s), but it was not read as its DOI, so it was not looked up.",
     text_doi[in_text_doi & !same_doi])
 
   # Only a DOI was read (possibly with a stray number read as year from the
@@ -331,7 +332,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     blank(table$title.orig) & blank(table$authors.orig) &
     nchar(gsub("[^\\p{L}]", "", text_no_url, perl = TRUE)) < 15L
   table$read_problem[bare_frag] <-
-    "This entry is a fragment split from another reference when reading the PDF, so it was not checked."
+    "This entry is a fragment split from another reference when the file was read, so it was not checked."
 
   # Publisher download footers (Wiley Online Library, JSTOR, etc.) merged into
   # a reference across a page break. Strip trailing boilerplate so unaffected
@@ -386,7 +387,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   merged <- lengths(gregexpr(apa_start, table$text, perl = TRUE)) >= 2 &
     grepl(apa_start, table$text, perl = TRUE)
   table$read_problem[merged & is.na(table$read_problem)] <-
-    "This entry contains two references, which were read from the PDF as one, so it was not checked."
+    "This entry contains two references, which were read as one, so it was not checked."
 
   # DOI: only flag when the reference itself printed a DOI that differs from
   # the matched record. A blank reference DOI is not a mismatch (the citer just
@@ -2244,6 +2245,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   table$not_found <- FALSE
   table$search_failed <- FALSE
   skipped <- rep(FALSE, nrow(table))
+  # whether a record found by a title search was compared with its reference
+  search_compared <- FALSE
   search_named <- rep(FALSE, nrow(table))
   # For each title q[i], the first record with the same title (a row of
   # hits), NA when there is none, and NA_integer_ - 1 (-1) when the search
@@ -2635,6 +2638,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     rec <- rec[rec$type %in% article_types & near_same &
                  (is.na(cited_type) | cited_type %in% c("article", "journal_article", "inproceedings")), ]
     if (nrow(rec)) {
+      search_compared <- TRUE
       i <- rec$i
       an <- split_swap(author_check(rec$authors, table$authors.orig[i], bibr[i],
                                     table$text[i], table$title.orig[i]))
@@ -2826,7 +2830,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
         (pick < 0) %in% TRUE ~ sprintf(
           "The searches found %d records with this title and year (such as a book and a review of it), so it is not clear which is the cited work.", -pick),
         pre ~ sprintf("Cited in a journal; the closest record in %s is a preprint.", where),
-        review ~ sprintf("Cited as a book; the closest record in %s is an article in %s, which the reference does not name: it may be a review of the book.",
+        review ~ sprintf("Not cited as a journal article; the closest record in %s is an article in %s, which the reference does not name: if a book is cited, it may be a review of the book.",
                          where, ifelse(blank(c1$container), "a journal", c1$container)),
         one & !has_authors ~ sprintf(
           "The closest record in %s may be the cited work, but it or the reference lists no authors to confirm it.", where),
@@ -2892,6 +2896,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   n_refs     <- nrow(table)
   n_diff     <- n_inc + n_inc_nodoi
   n_doi      <- n_checked + n_reg + n_unconf + n_unlooked
+  any_compared <- n_checked > 0 || any(compared | authors_compared) ||
+    any(table$doi_suggested)
   summary_text <- paste0(
     if (!any(looked_up))
       "The references were not looked up at Crossref, so their accuracy was not checked."
@@ -2901,7 +2907,8 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
         sprintf("%d differ%s from %s record (possible citation error%s)",
                 n_diff, if (n_diff == 1) "s" else "", if (n_diff == 1) "its" else "their",
                 if (n_diff == 1) "" else "s")
-      else "none differs from its record",
+      else if (any_compared || search_compared) "none differs from its record"
+      else "none could be compared with a record",
       if (n_nf > 0)
         sprintf(" and %d %s not found in Crossref, DataCite or Semantic Scholar (check that %s)",
                 n_nf, if (n_nf == 1) "was" else "were",
@@ -2922,7 +2929,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
                              n_ynote, plural(n_ynote), if (n_ynote == 1) "is" else "are") else "",
     if (n_nnote > 0) sprintf(" In %d reference%s, an author's given and family names are swapped, in the reference or in the record.",
                              n_nnote, plural(n_nnote)) else "",
-    if (n_unread > 0) sprintf(" %d entr%s could not be read reliably from the PDF and %s listed in the report.",
+    if (n_unread > 0) sprintf(" %d entr%s could not be read reliably and %s listed in the report.",
                               n_unread, if (n_unread == 1) "y" else "ies",
                               if (n_unread == 1) "is" else "are") else "",
     if (n_reg > 0)
@@ -2944,18 +2951,16 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
 
   # traffic_light ----
   # Only differences from a record make the light yellow. It is green when a
-  # reference was compared with a record, and "na" when none was. References
-  # not found and reading problems are listed but do not change the light.
-  any_compared <- n_checked > 0 || any(compared | authors_compared) ||
-    any(table$doi_suggested)
+  # reference was compared with a record (`any_compared`, above), and "na" when
+  # none was. References not found and reading problems are listed but do not change the light.
   tl <- if (any(table$incoherent %in% TRUE)) "yellow" else if (!any_compared) "na" else "green"
 
   guidance <- "Check each possible citation error against the original source before changing the reference. A difference may come from a citation mistake, an error in reading the PDF, an error in the registry's record, a search that found another work, or an AI-generated reference."
 
-  # References of a paper that was not read from a publisher's XML file are
-  # flagged in error more often, because reading a PDF adds faults of its own:
-  # on publisher XML 68 of 95 checked flags were real errors, on PDFs 18 of 50
-  # and 10 of 28 (pull request #693). The report says so.
+  # How often a flag is a real citation error, for a paper that was not read
+  # from a publisher's XML file: in 24 papers drawn at random, 35 of 60 flags
+  # on PDFs and 36 of 58 on publisher XML were real errors (pull request #693,
+  # merged version). The report says so.
   from_xml <- vapply(paper_list, \(p) {
     isTRUE(as.character(p$info[["input_format"]])[1] %in% c("jats", "xml"))
   }, logical(1))
@@ -2963,7 +2968,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
   flagged_not_xml <- any(table$incoherent %in% TRUE & !as.character(table$paper_id) %in% xml_ids)
   if (flagged_not_xml) guidance <- paste(
     guidance,
-    "These references were read from a PDF or a Word file, not from the publisher's XML file. When we checked such flags by hand, about one in three was a real citation error, against about three in four for papers read from publisher XML.")
+    "Some or all of these references were not read from a publisher's XML file but, for example, from a PDF. When we last checked flags by hand, in 24 papers drawn at random, about six in ten were real citation errors, for PDFs and for publisher XML.")
 
   if (n_inc + n_inc_nodoi == 0) guidance <- ""
 
@@ -3274,7 +3279,7 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     why <- dplyr::case_when(
       !looked_up[rest] ~ "Not searched: this paper's references were not looked up in Crossref.",
       unpublished[rest] ~ "Cited as unpublished: not searched.",
-      blank(r$title.orig) | n_w < 3 ~ "Not searched: no title was read from the PDF, or it has fewer than three words.",
+      blank(r$title.orig) | n_w < 3 ~ "Not searched: no title was read, or it has fewer than three words.",
       skipped[rest] ~ "Not found in Crossref or DataCite; Semantic Scholar was not searched (`semantic_scholar = FALSE`).",
       r$search_failed ~ "The title search failed: run the module again.",
       !is.na(found_why[rest]) ~ found_why[rest],
@@ -3297,11 +3302,11 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
     guidance,
     if (!is.null(incoherent_report))
       c("### Possible citation errors\n",
-        "The details of these references differ from the record of the work. For a reference with a DOI, the record is that of its DOI (from Crossref or doi.org). For a reference without a DOI, or with a DOI that is not registered, it is the work found by the cited title in Crossref, DataCite or Semantic Scholar, which may be another work or version: its DOI is linked but not suggested. The differences show text that is only in the printed reference <del style=\"color:#c00\">struck through in red</del>, and text that is only in the record <ins style=\"color:#1a7f37\">underlined in green</ins>.\n",
+        "The details of these references differ from the record of the work. For a reference with a DOI, the record is that of its DOI (from Crossref or doi.org). For a reference without a DOI, or with a DOI that is not registered, it is the work found by the cited title in Crossref, DataCite or Semantic Scholar, which may be another work or version: its DOI is linked but not suggested. A reference with a DOI that is not registered is also listed when its title was not searched or the search failed: then only the DOI is known to be wrong. The differences show text that is only in the printed reference <del style=\"color:#c00\">struck through in red</del>, and text that is only in the record <ins style=\"color:#1a7f37\">underlined in green</ins>.\n",
         incoherent_report),
     if (!is.null(notes_report))
       c("### Preprints, years and names to check\n",
-        "These notes are not citation errors, and a reference with a note may also be listed above. Each note is one of three kinds: a cited preprint that has a published version, which may be the better one to cite; a cited year that is near the year the DOI was created or the work accepted, not the year it was published (check which year to cite); or an author whose given and family names are swapped in the reference or in the record (check which order is right).\n",
+        "These notes are not citation errors, and a reference with a note may also be listed above. Each note is one of four kinds: a cited preprint that has a published version, which may be the better one to cite; a cited year that is near the year the DOI was created or the work accepted, not the year it was published (check which year to cite); an author whose given and family names are swapped in the reference or in the record (check which order is right); or a difference that comes from the record, so that a detail was not compared (check it yourself).\n",
         notes_report),
     if (!is.null(alias_report))
       c("### DOIs with another registered form\n",
@@ -3313,11 +3318,11 @@ ref_accuracy <- function(paper, max_authors = 6, title_similarity = 0.7,
         reg_report),
     if (!is.null(unread_report))
       c("### Entries that could not be read reliably\n",
-        "These entries were not read correctly from the PDF, so they were not checked: check them by hand against the original source. A reading problem is usually a limitation of the PDF reading, not an error in the reference list.\n",
+        "These entries were not read correctly, so they were not checked: check them by hand against the original source. A reading problem is usually a limitation of reading the file, not an error in the reference list.\n",
         unread_report),
     if (!is.null(nf_report))
       c("### References not found\n",
-        "These references have no DOI, or one that is not registered, and no work with the cited title was found in Crossref, DataCite (which includes arXiv, Zenodo and OSF) or Semantic Scholar (which includes conference papers without DOIs). Books, reports, theses, software and web pages are often missing from these sources, and a title misread from the PDF is not found either. For a journal article or a preprint, check the title and that the work exists.\n",
+        "These references have no DOI, or one that is not registered, and no work with the cited title was found in Crossref, DataCite (which includes arXiv, Zenodo and OSF) or Semantic Scholar (which includes conference papers without DOIs). Books, reports, theses, software and web pages are often missing from these sources, and a misread title is not found either. For a journal article or a preprint, check the title and that the work exists.\n",
         nf_report),
     if (!is.null(suggested_report))
       c("### Suggested DOIs\n",

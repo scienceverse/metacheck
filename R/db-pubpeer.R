@@ -4,7 +4,7 @@
 #'
 #' @param doi a vector of paper DOIs
 #'
-#' @returns a dataframe with information from pubpeer
+#' @returns a data frame with one row for each value of `doi` and the columns `doi`, `total_comments`, `url` and `users`, or NULL when PubPeer did not answer or answered with an error
 #' @export
 #'
 #' @examples

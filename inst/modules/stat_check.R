@@ -4,15 +4,15 @@
 #' Check consistency of p-values and test statistics
 #'
 #' @details
-#' The Statcheck module runs Statcheck. Statcheck searches for regular expressions that match a predefined pattern, and identifies APA reported statistical tests. More information on the package can be found at <https://github.com/cran/statcheck>. The module only returns Statcheck results for t-tests and F-tests, as these are the only tests which have been validated, see <https://osf.io/preprints/psyarxiv/tcxaj_v1/>.
+#' The Statcheck module runs Statcheck. Statcheck uses regular expressions to find text that matches a predefined pattern, and so identifies statistical tests reported in APA style. More information on the package can be found at <https://github.com/cran/statcheck>. The module only returns Statcheck results for t-tests and F-tests, as these are the only tests which have been validated, see <https://osf.io/preprints/psyarxiv/tcxaj_v1/>.
 #'
-#' Statcheck was developed by Michèle Nuijten and Sascha Epskamp.
+#' Statcheck was developed by Michèle Nuijten and Sacha Epskamp.
 #'
-#' Statcheck considers p = 0.000 an error, as you should report p < 0.001. Furthermore, p < 0.03 is an error if the p-value was 0.031, and one should simply report exact p-values (p = 0.031). When the sentence of a test says it is one-sided ("one-tailed", "one-sided" or "directional"), a p-value that fits a one-sided test counts as consistent (statcheck's `OneTailedTxt` setting; #695). When the paper says anywhere that its tests are one-sided, a p-value that fits a one-sided test in either direction counts as consistent too: half the two-sided p, or 1 minus that half for an effect against the predicted direction. Equivalence tests (TOST) are left out, as their p-values do not test the difference. A statistic written with "<" or ">" is read as a bound, and in a sentence about equal variances an F-test's two-sided p (twice the one-tailed p) counts as consistent. For more information, see [StatCheck](https://statcheck.io/).
+#' Statcheck considers p = 0.000 an error, as you should report p < 0.001. Furthermore, p < 0.03 is an error if the p-value was 0.031, and one should simply report exact p-values (p = 0.031). When the sentence of a test says it is one-sided ("one-tailed", "one-sided" or "directional"), a p-value that fits a one-sided test counts as consistent (statcheck's `OneTailedTxt` setting; #695). When the paper mentions a one-sided test or a directional hypothesis anywhere outside its reference list, this holds for all its t-tests and its F-tests with 1 numerator degree of freedom, and in both directions: a p-value counts as consistent when it is half the two-sided p, or 1 minus that half for an effect against the predicted direction. A test in a sentence with a phrase such as "equivalence test", "TOST" or "two one-sided tests" is left out, as the p-value of an equivalence test does not test the difference. An equivalence test described in other words can still be flagged. A statistic written with "<" or ">" is read as a bound, and in a sentence about equal variances an F-test's two-sided p (twice the one-tailed p) counts as consistent. For more information, see [StatCheck](https://statcheck.io/).
 #'
 #' This module only checks statistical results reported in the running text of the manuscript. It cannot (yet) process statistics reported only in tables.
 #'
-#' <validation>In a sample of 685 tests with 34 instances of inconsistent reporting, Statcheck correctly detected 34 of them, and incorrectly identified 26. Therefore 0% of true instances were missed, and 43% of detections were false positives. See <https://osf.io/preprints/psyarxiv/tcxaj_v1/> for more details of the validation.</validation>
+#' <validation>In a sample of 685 tests with 34 instances of inconsistent reporting, Statcheck correctly detected 34 of them, and incorrectly identified 26. Therefore 0% of true instances were missed, and 43% of detections were false positives. These figures are for Statcheck itself. They were measured before this module added its rules for one-sided tests, equivalence tests, bounds and tests of equal variances, so the module's own error rates can differ. See <https://osf.io/preprints/psyarxiv/tcxaj_v1/> for more details of the validation.</validation>
 #'
 #'
 #' @keywords results
@@ -94,8 +94,8 @@ stat_check <- function(paper, llm = llm_use()) {
                                        statcheck_decision_errors = 0L),
       table = data.frame(),
       traffic_light = "na",
-      report = "No t-tests or F-tests detected.\n\nThe accuracy of StatCheck has only been validated for *t*-tests and *F*-tests.",
-      summary_text = "No t-tests or F-tests detected"
+      report = "No t-tests or F-tests to check were detected.\n\nThe accuracy of StatCheck has only been validated for *t*-tests and *F*-tests. Tests in a sentence about equivalence testing are left out.",
+      summary_text = "No t-tests or F-tests to check were detected"
     )
 
     return(ret)
@@ -119,7 +119,7 @@ stat_check <- function(paper, llm = llm_use()) {
     summary_text <- report
   } else if (tl == "red") {
     n_errors <- sum(table$error, na.rm = TRUE)
-    report_text <- "We detected possible errors in test statistics. Note that as the accuracy of statcheck has only been validated for *t*-tests and *F*-tests. As Metacheck only uses validated modules, we only provide statcheck results for *t* tests and *F*-tests."
+    report_text <- "We detected possible errors in *t*-tests or *F*-tests: the reported p-value does not fit the test statistic and the degrees of freedom, or it is given as p = .000. We only check *t*-tests and *F*-tests, because the accuracy of StatCheck has only been validated for these tests."
     summary_text <- sprintf(
       "%d possible error%s in t-tests or F-tests",
       n_errors, ifelse(n_errors == 1, "", "s")
@@ -142,9 +142,9 @@ stat_check <- function(paper, llm = llm_use()) {
     colnames(report_table) <- label_map[cols]
 
     guidance <- c(
-      "For metascientific research on the validity of statcheck, and it's usefulness to prevent statistical reporting errors, see:",
+      "For metascientific research on the validity of statcheck, and its usefulness to prevent statistical reporting errors, see:",
       format_ref(Nuijten2017),
-      format_ref(Nuijten2023)
+      format_ref(Nuijten2024)
     )
 
     report <- c(
@@ -178,19 +178,21 @@ Nuijten2017 <- bibentry(
   ),
   year = 2017,
   journal = "PsyArXiv",
-  doi = "10.31234/osf.io/tcxaja",
+  doi = "10.31234/osf.io/tcxaj",
   note = "Preprint"
 )
 
-Nuijten2023 <- bibentry(
-  bibtype = "Misc",
-  title = "The effectiveness of implementing statcheck in the peer review process to avoid statistical reporting errors",
+Nuijten2024 <- bibentry(
+  bibtype = "Article",
+  title = "Implementing statcheck during peer review is related to a steep decline in statistical-reporting inconsistencies",
   author = c(
     person("M. B.", "Nuijten"),
-    person("J.", "Wicherts")
+    person("J. M.", "Wicherts")
   ),
-  year = 2023,
-  journal = "PsyArXiv",
-  doi = "10.31234/osf.io/bxau9",
-  note = "Preprint"
+  year = 2024,
+  journal = "Advances in Methods and Practices in Psychological Science",
+  volume = 7,
+  number = 2,
+  pages = "25152459241258945",
+  doi = "10.1177/25152459241258945"
 )

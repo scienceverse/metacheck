@@ -5,12 +5,13 @@
 #' corresponding author is named.
 #'
 #' @details
-#' Lists the authors bibr extracted with their ORCID (and whether its ISO 7064
-#' MOD 11-2 check digit is valid), whether they are marked as corresponding
+#' Lists the authors found in the paper with their ORCID (and whether its ISO
+#' 7064 MOD 11-2 check digit is valid), whether they are marked as corresponding
 #' author, their email address, their number of affiliations (and how many
-#' matched a ROR record), and their number of CRediT roles. The check is yellow
-#' when a person author has no ORCID or no affiliation, an ORCID has an invalid
-#' check digit, or no corresponding author is marked.
+#' matched a ROR record or have a ROR identifier in the file), and their number
+#' of CRediT roles. For a single paper, the check is yellow when no ORCID was
+#' found for a person author, no affiliation was found for an author, an ORCID
+#' has an invalid check digit, or no corresponding author was found.
 #'
 #' @keywords general
 #'

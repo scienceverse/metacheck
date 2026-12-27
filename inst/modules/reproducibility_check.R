@@ -21,11 +21,13 @@
 #' It reports what *would* be installed and run rather than doing it.
 #'
 #' When `execute = TRUE`, the module additionally **runs the downloaded code on
-#' your machine** — a deliberate, opt-in action gated behind that argument
-#' (`callr` is required for R code). Each script runs in an isolated subprocess so a crash
-#' cannot take down the R session; note this isolates crashes, **not** the
-#' filesystem or network. Installs (when `install_missing = TRUE`) and the
-#' throwaway run library never touch your main R library. Each script's outcome
+#' your machine** — a deliberate, opt-in action gated behind that argument.
+#' By default (`sandbox = "docker"`) each script runs in a Docker container
+#' without network (unless `internet = TRUE`) and with a filesystem that is
+#' read-only outside the run folder. With `sandbox = "process"` (`callr` is
+#' required for R code) it runs in a subprocess, which isolates crashes,
+#' **not** the filesystem or network. Installs go into a throwaway library and
+#' never touch your main R library, unless you set `cran_install_main = TRUE`. Each script's outcome
 #' is one of `ran_ok`, `errored`, `timed_out`,
 #' `dependency_unavailable`, `not_parsed`, `run_by_source` (an R script
 #' another script runs with `source()`, which is run only inside that script,
@@ -70,8 +72,8 @@
 #' A timeout means "still running at
 #' the cutoff", not a failure, so raise `timeout` for legitimately long-running
 #' (e.g. Bayesian) scripts. `dependency_unavailable` means the script's own
-#' package could not be installed from live CRAN, the CRAN Archive, or a named
-#' GitHub/URL source — an infrastructure limitation, not a defect in the
+#' package was not there and was not installed (see `install_missing`), or could
+#' not be installed from live CRAN, the CRAN Archive, or a named GitHub/URL source — an infrastructure limitation, not a defect in the
 #' paper's code. The full stdout/stderr of every run is kept in the
 #' result's `run_results` (the report shows it in per-script dropdowns, capped
 #' for readability).
@@ -137,7 +139,7 @@
 #' script, files that are not an analysis, files not read, and a Docker failure.
 #' `summary_table` counts each group (`repro_ran_n`, `repro_code_error_n`,
 #' `repro_dependency_n`, `repro_time_n`, `repro_not_checkable_n`), and the
-#' report's first sentence gives them. The traffic light reflects the static
+#' summary gives them. The traffic light reflects the static
 #' readiness signals by default; a script in `code_error` that stopped with an
 #' error makes it red, as a script that crashes on its own analysis is a
 #' genuine reproduction failure, and a script in one of the other three groups
@@ -151,8 +153,8 @@
 #' magrittr for `%>%`), and a script that then runs is reported as
 #' reproducible only after that repair.
 #'
-#' Dependencies are reported name-only, with the source (CRAN, GitHub, or a base
-#' package already shipped with R) — static analysis of the code cannot know which
+#' Dependencies are counted, without the packages shipped with R and without
+#' versions — static analysis of the code cannot know which
 #' *version* was used, and running against current package versions is itself
 #' informative: a break argues the authors should have pinned versions. When the
 #' repository does record versions, a run with `recorded_versions = TRUE` installs
@@ -191,9 +193,9 @@
 #' @param local_path optional path to a local directory, passed through to
 #'   `data_check` / `code_check` when their output is not already available
 #' @param local_only if TRUE, skip online repository lookups (see `repo_check`)
-#' @param model the LLM model name used only when `llm_use(TRUE)` (passed to the
-#'   upstream modules whose study grouping the path rewrite relies on)
-#' @param params a named list passed to `llm()`, used only when `llm_use(TRUE)`
+#' @param model has no effect at present: this check and the checks it starts
+#'   do not use a language model
+#' @param params has no effect at present, like `model`
 #' @param execute if TRUE, actually RUN the paper's code, in a throwaway copy
 #'   of the repository as the authors organised it: every file the run has
 #'   (every file of a local folder; of a repository, every file that was
@@ -227,8 +229,10 @@
 #'   the R version `code_check`'s version-pinning detection found declared in
 #'   the repository (an `renv.lock`/`sessionInfo()` record) instead of the
 #'   pre-built `metacheck_r_large` image — `rocker/r-ver:<declared version>`, a
-#'   bare image with no packages pre-installed. Slower (every dependency is
-#'   installed from scratch, from source, in that run — see
+#'   bare image with no packages pre-installed. Without an install
+#'   (`install_missing = TRUE`, or `recorded_versions = TRUE` when the
+#'   repository records versions) scripts that load packages cannot run. Slower
+#'   (every dependency is installed from scratch in that run — see
 #'   [repro_install_deps_docker()]) but matches the R version the paper's
 #'   authors actually used. Default FALSE: always use the fast pre-built
 #'   image regardless of what a paper declared. When FALSE and a paper DID
@@ -240,7 +244,8 @@
 #'   `install.packages`, GitHub/URL via `remotes`; Python packages via
 #'   `pip install --prefix` with `sandbox = "docker"`, and `pip install
 #'   --target` with `sandbox = "process"`). If FALSE, nothing is installed: a script
-#'   needing an absent package simply errors, recorded as its outcome. If `NULL`
+#'   that stops because a package is absent gets the outcome
+#'   `dependency_unavailable`. If `NULL`
 #'   (the default), this is FALSE, except that the R packages the scripts load
 #'   are installed when `recorded_versions = TRUE` and the repository records
 #'   versions for them.
@@ -267,9 +272,10 @@
 #' @param cran_install_main if TRUE (and `install_missing` and `execute` are
 #'   both TRUE, and `sandbox = "process"`), CRAN-source dependencies are
 #'   installed into your DEFAULT R library instead of the throwaway one, and so
-#'   persist after the run — see [repro_install_deps()]. Useful when calling
+#'   persist after the run — see [repro_install_deps()].
 #'   A recorded version (see `recorded_versions`) always goes into the throwaway
-#'   library, so it cannot replace a version in your own library. Useful when calling
+#'   library, so it cannot replace a version in your own library. This argument is useful
+#'   when calling
 #'   `reproducibility_check()` over many papers in one script: a CRAN package
 #'   installed for an early paper is already present (and skipped) for every
 #'   later paper needing it, instead of being reinstalled into a fresh
@@ -301,8 +307,8 @@
 #'   stopped, so a package with many slow scripts still gets a report.
 #' @param keep_sandbox if TRUE, do not delete the temp materialised layout
 #'   (data/, statistical_output/, and — when `execute = TRUE` — the rewritten
-#'   scripts + temp library) after the run, and return its path as attribute
-#'   `"sandbox"` on the result — so you can inspect exactly what ran. Default
+#'   scripts + temp library) after the run, and return its path as element
+#'   `sandbox` of the result — so you can inspect exactly what ran. Default
 #'   FALSE (cleaned up). A materialised layout (and so `statistical_output/`) is
 #'   built whenever there is any extracted statistical output (a `.jasp`/`.omv`
 #'   file, or — with `execute = TRUE` — executed R code that printed results),
@@ -323,13 +329,7 @@
 #'   for this paper (its output is reused when this module comes after it in a
 #'   chain of `module_run()` calls or in `report()`); if you ran it
 #'   yourself first with different arguments, that run's file set is reused
-#'   as-is. Matching these to whatever built a paper's on-disk archive matters
-#'   for more than just speed: `data_check`'s LLM-refined column/file
-#'   classification is cached by exact call inputs (see [llm_cache()]), and
-#'   the file set these arguments select is part of that batched input — a
-#'   different `download`/`peek_zips`/etc. here silently produces a different
-#'   file set, and so a cache miss, even for an identical paper and an
-#'   identical underlying question.
+#'   as-is.
 #' @param skip_on_api_limit if `TRUE`, a download that the repository refuses
 #'   because its request limit is used up (a 429 with a confirmed
 #'   rate-limit signal, e.g. Dryad's daily quota) skips that file instead of
@@ -338,15 +338,13 @@
 #'   module fetches itself; see [download_repo_files()].
 #' @param tables_dir optional directory of per-paper `<paper_id>.rds` files
 #'   written by `capture_module_tables()` (e.g. a prior full corpus build).
-#'   When set, `data_check`/`code_check`/`psychds_check` outputs that no
-#'   earlier module in the chain has given are read from this paper's saved
-#'   file, before falling back to actually running the module (or, for
-#'   the file/folder plan `psychds_check` would have supplied, building it
-#'   directly from `structure_df` via `psychds_file_plan()`) -- so a
+#'   When set, `data_check`/`code_check` outputs that no earlier module in the
+#'   chain has given are read from this paper's saved file, before falling back
+#'   to actually running the module -- so a
 #'   `reproducibility_check`-only retest of an already-built paper (e.g.
 #'   `report(paper, "reproducibility_check")`, with nothing else chained) can
 #'   reuse a previous full build's already-computed results and skip
-#'   `data_check`/`code_check` (and their downloads/LLM calls) entirely.
+#'   `data_check`/`code_check` (and their downloads) entirely.
 #'   `NULL` (the default) disables this and behaves exactly as before.
 #' @param workers when `paper` is a paperlist AND `execute = TRUE` AND
 #'   `sandbox = "docker"`, the number of papers to run CONCURRENTLY, each in
@@ -375,7 +373,7 @@
 #'   and a crashed/killed run does not lose the papers that already
 #'   completed. `NULL` (the default) does not write anything; every paper's
 #'   result is still returned in memory either way.
-#' @param llm whether this check may use the language model (TRUE or FALSE). The default copies the global setting `llm_use()`; give TRUE or FALSE to set it for this check only. A check that this check starts itself gets the same value
+#' @param llm has no effect at present: this check does not use a language model, and it starts `data_check` and `code_check` with `llm = FALSE`
 #'
 #' @returns a list
 reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
@@ -804,7 +802,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       "Stata data and syntax (`.dta` + `.do`, or a `.smcl` output log with the ",
       "syntax recovered from it) are present. This module does not execute Stata ",
       "syntax itself — the syntax is at least documented, but not run here. If a ",
-      "`.smcl`/`.log` output file is also deposited, its results are extracted ",
+      "`.smcl` output file is also deposited, its results are extracted ",
       "directly (no Stata needed); consider adding one if not."))
   } else NULL
 
@@ -879,7 +877,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         "individual statistic%s), typed with the STATO ontology. The commands' ",
         "own syntax was also recovered as a `.do` file for `code_check`, but ",
         "actually re-running it would require Stata itself, which this module ",
-        "does not do (it runs only R)."),
+        "does not do (it runs only R and Python)."),
         n_files, plural(n_files), plural(n_files, "is", "are"),
         n_tables, plural(n_tables), n_stats, plural(n_stats)))
   }
@@ -988,7 +986,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           # parses .smcl's own markup codes ({com}/{txt}/...) -- a .log has
           # none of those, so it is not something this reads. Only .smcl is
           # ever recommended.
-          if (!has_smcl_out) block <- c("#### Stata code without data or output", sprintf(
+          if (!has_smcl_out) block <- c("#### Stata code without an output log (.smcl)", sprintf(
             paste0(
               "%d Stata syntax file%s (`.do`) %s present, but no output log ",
               "(`.smcl`) was found. Without output, we cannot compare the ",
@@ -1002,16 +1000,16 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         if (has_sav) skip <- TRUE   # already covered by spss_report above
         else {
           has_spv_out <- any(grepl("\\.spv$", fnames_all, ignore.case = TRUE))
-          if (!has_spv_out) block <- c("#### SPSS syntax without data or output", sprintf(
+          if (!has_spv_out) block <- c("#### SPSS syntax without output (.spv)", sprintf(
             paste0(
               "%d SPSS syntax file%s (`.sps`) %s present, but no output ",
               "(`.spv`) was found. Without output, we cannot compare the ",
               "results from the software against those reported in the ",
               "manuscript to check whether all results can be reproduced ",
               "based on the shared data, code, and results. Consider ",
-              "depositing an `.spv` file instead of (or alongside) the ",
-              "`.sav`/`.sps` pair — it bundles the data and analyses together ",
-              "and is fully self-reproducible from the file itself."),
+              "depositing an `.spv` file alongside the data and the `.sps` ",
+              "file — it holds the output of the analyses, so the results can ",
+              "be compared with the paper without running SPSS."),
             n, plural(n), plural(n, "is", "are")))
         }
       } else if (identical(lang, "SAS")) {
@@ -1088,7 +1086,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (is.null(matched) || nrow(matched) == 0) return(out)
     ms <- attr(matched, "summary")
     match_report <- sprintf(
-      paste0("%d statistical test%s reported in the manuscript text %s ",
+      paste0("%d statistical test%s reported in the manuscript %s ",
              "checked against the extracted analysis output: %d matched ",
              "(%d fully, %d partially) — %s%% found."),
       ms$n_tests, plural(ms$n_tests), plural(ms$n_tests, "was", "were"),
@@ -1153,9 +1151,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # above" while the ACTUAL finding — Stata code without output — sat
     # below it in a section the summary bullet never named.
     headline <- if (has_self_repro_here) sprintf(
-      "We assessed %d self-reproducible output file%s (JASP/jamovi/SPSS-Viewer/Mplus) instead of R code.",
+      "We assessed %d output file%s (JASP/jamovi/SPSS-Viewer/notebook/Stata log/Mplus) instead of R or Python code.",
       length(stat_output), plural(length(stat_output))) else if (!is.null(nonr_report))
-      "We found no R code to run, but did find other code with no reproducible output to check it against — see below." else text
+      "We found no R or Python code to run, but did find other code with no reproducible output to check it against — see below." else text
     # `text` (the generic "we found no R code files..." line) is dropped
     # entirely, not just demoted, when nonr_report exists: unlike the
     # has_self_repro_here case (where `text`'s "no R code" fact is still new
@@ -1551,6 +1549,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (nrow(d) && "is_call" %in% names(d)) d[d$is_call, , drop = FALSE] else d[0, ]))
   n_call_paths     <- nrow(call_rows_all)
   n_call_unresolved <- if (n_call_paths) sum(!call_rows_all$matched) else 0L
+  # a relative path built at runtime is kept as written and counts as matched,
+  # whether or not its file is there: only these were matched to a file
+  n_call_matched <- if (n_call_paths) sum(call_rows_all$matched %in% TRUE & !(call_rows_all$ambiguous %in% TRUE) &
+                                            !((call_rows_all$as_written %||% FALSE) %in% TRUE)) else 0L
 
   # ── 5. Run order ────────────────────────────────────────────────────────────
   cycle     <- attr(order_tbl, "cycle") %||% character(0)
@@ -1833,9 +1835,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
           "version ", declared_v[[1]], ", but docker_use_declared_version = FALSE ",
           "(the default), so the run uses the pre-built metacheck_r_large image's own ",
           "R version instead, for speed. Set docker_use_declared_version = TRUE ",
-          "to match the paper's declared version exactly -- slower, since every ",
-          "dependency then installs from scratch rather than using the ",
-          "pre-built image.", call. = FALSE)
+          "together with install_missing = TRUE to match the paper's declared ",
+          "version exactly -- slower, since every dependency then installs from ",
+          "scratch rather than using the pre-built image.", call. = FALSE)
       }
       .repro_docker_image_for(declared_v, use_declared_version = docker_use_declared_version)
     } else NULL
@@ -2517,7 +2519,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # ── 9. Report ───────────────────────────────────────────────────────────────
   intro <- if (isTRUE(execute))
     paste0("This module assesses whether the paper's code could be run on its ",
-           "data, and — because `execute = TRUE` — **actually ran it**. We ",
+           "data, and — because `execute = TRUE` — **also tried to run it**. We ",
            "examined %d R code file%s.") else
     paste0("This module assesses whether the paper's code could be run on its ",
            "data. It performs static analysis only here: **no code is run**. We ",
@@ -2568,17 +2570,17 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   if (n_call_paths > 0)
     report_paths <- paste(report_paths, sprintf(
       paste0("**%d data path%s %s built at runtime** with `sprintf()`/`paste()`",
-             "/`file.path()` instead of written as a literal path — this is ",
-             "fragile authoring practice (it silently breaks if the code is ",
-             "run from a different working directory than the author's own). ",
-             "We resolved %s on a best-effort basis%s."),
+             "/`file.path()` instead of written as a literal path — so which ",
+             "file is read may be known only when the code runs. ",
+             "We matched %s%s."),
       n_call_paths, plural(n_call_paths), plural(n_call_paths, "was", "were"),
-      if (n_call_unresolved == 0) "all of these" else sprintf(
-        "%d of %d", n_call_paths - n_call_unresolved, n_call_paths),
+      if (n_call_matched == n_call_paths) "all of these to a file in the repository" else sprintf(
+        "%d of %d to a file in the repository; the others are left as written, and we did not check whether the files they name exist",
+        n_call_matched, n_call_paths),
       if (n_call_unresolved > 0) sprintf(
         "; %d could not be resolved and %s left unrewritten (the script runs ",
         n_call_unresolved, plural(n_call_unresolved, "was", "were")) |>
-        paste0("against the original, un-rewritten call and will likely fail") else ""))
+        paste0("against the original, un-rewritten call and will likely fail)") else ""))
   report_names <- .repro_name_report(name_corrections, execute)
 
   ## Missing inputs ----
@@ -2611,7 +2613,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     sniff_rows <- which(sniff_type %in% c("not_r_content", "jags_model"))
     report <- c(report, "#### Non-R content detected",
       if (n_not_r_content > 0) sprintf(
-        "%d file%s that failed to parse %s not actually R content (a JSON/HTML/XML dump saved with an R-type extension) -- this is informational, not a reproducibility defect.",
+        "%d file%s with an R-type extension %s not R code (for example saved R data, or a JSON/HTML/XML file) -- this is informational, not a reproducibility defect.",
         n_not_r_content, plural(n_not_r_content), plural(n_not_r_content, "is", "are")),
       if (n_jags_model > 0) sprintf(
         "%d file%s %s a JAGS/BUGS model definition (`model { ... }`), not standalone R -- these are meant to be passed to `rjags::jags.model()`/`R2jags::jags()`/`runjags::run.jags()`, not run directly, and are not a reproducibility defect.",
@@ -2954,6 +2956,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # of software or of functions only were counted as scripts run (#648)
   n_run_own <- if (!is.null(run_results)) sum(!run_results$outcome %in% .repro_not_own_outcomes) else 0L
   n_started <- if (!is.null(run_results)) sum(run_results$outcome %in% .repro_started_outcomes) else 0L
+  # the scripts that ran once the order was corrected, not all that were tried
+  ran_after_order <- if (!is.null(run_results) && exists("run_after", inherits = FALSE))
+    intersect(names(run_after), run_results$file_name[run_results$outcome %in% "ran_ok"]) else character(0)
   summary_text <- c(
     if (isTRUE(execute)) sprintf(
       "We assessed %d R code file%s for reproducibility and ran %s (each in an isolated %s).",
@@ -2964,7 +2969,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     if (!isTRUE(execute)) sprintf("%d file%s appear%s runnable so far (parses, inputs resolve, placeable in the run order).",
             n_runnable, plural(n_runnable), if (n_runnable == 1) "s" else ""),
     if (n_dup > 0) sprintf(
-      "%d file%s skipped as byte-identical duplicate%s of another file already in the run (the paper links more than one repository/component).",
+      "%d file%s skipped as byte-identical duplicate%s of another file already in the run.",
       n_dup, plural(n_dup), plural(n_dup)),
     # Scripts run only inside the script that sources them are not counted
     # here: their outcome is part of that script's.
@@ -2976,9 +2981,9 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
         plural(n_by_src_sum, "is", "are")) else ""),
     # the light can be green after a corrected order: say that it was needed (P2-15)
     if (isTRUE(execute) && !is.null(run_results) && isTRUE(attr(run_results, "reran_for_reorder")) &&
-        exists("run_after", inherits = FALSE) && length(run_after) > 0) sprintf(
+        length(ran_after_order) > 0) sprintf(
       "%d script%s ran only after we corrected the order of the scripts, which the deposit does not state.",
-      length(run_after), plural(length(run_after))),
+      length(ran_after_order), plural(length(ran_after_order))),
     # did not reproduce, lacked a package or program, out of time, or could not
     # be checked automatically (#580)
     if (isTRUE(execute) && n_run_own > 0) .repro_groups_sentence(run_results),
@@ -3066,7 +3071,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       hit <- run_tbl$env_calls_replaced > 0
       if (any(hit)) data.frame(file_name = run_tbl$file_name[hit],
                                change_type = "env_call_replaced",
-                               detail = sprintf("%d groundhog, checkpoint or renv call%s",
+                               detail = sprintf("%d call%s to install.packages(), groundhog, checkpoint, renv, pacman and the like",
                                                 run_tbl$env_calls_replaced[hit],
                                                 plural(run_tbl$env_calls_replaced[hit]))) else NULL
     } else NULL
@@ -3769,7 +3774,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   ## ── Report ────────────────────────────────────────────────────────────
   py_intro <- if (isTRUE(execute))
     paste0("This module also assesses whether the paper's Python code could be ",
-           "run on its data, and — because `execute = TRUE` — **actually ran ",
+           "run on its data, and — because `execute = TRUE` — **also tried to run ",
            "it**. We examined %d Python code file%s.") else
     paste0("This module also assesses whether the paper's Python code could be ",
            "run on its data. It performs static analysis only here: **no code ",
@@ -4267,6 +4272,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       n_dup = r_n_dup + n_py_dup,
       n_tests = shared_match$summary$n_tests %||% NA_integer_,
       n_found = shared_match$summary$n_found %||% NA_integer_,
+      has_output = length(stat_output) > 0,
       sandbox = sandbox, timeout = timeout, install_missing = install_r,
       recorded_note = c(.repro_recorded_summary(recorded, install_results, version_pin, sandbox, docker_use_declared_version), recorded_advice),
       net = net, source_unknown = .repro_source_unknown(install_results),

@@ -194,7 +194,7 @@
               "with its version, in <code>renv.lock</code> (R) or <code>requirements.txt</code> (Python), and load",
               "each one at the top of the script with <code>library()</code> or <code>import</code>."))
 
-  # A package that could not be installed.
+  # A package that was not there: not installed, or it could not be installed.
   ir <- install_results
   failed <- if (!is.null(ir) && nrow(ir) && all(c("package", "installed") %in% names(ir)))
     ir[!ir$installed %in% TRUE, , drop = FALSE] else data.frame(package = character(0), category = character(0))
@@ -211,17 +211,21 @@
       k <- match(p, failed$package)
       if (is.na(k) || !"category" %in% names(failed)) NA_character_ else failed$category[[k]]
     }
+    # by default nothing is installed, so nothing failed to install
+    absent <- function(p, tried) if (p %in% failed$package) sprintf(tried, code(p)) else
+      sprintf("%s is not installed on the computer we run the code on.", code(p))
     explain <- vapply(pkgs, \(p) {
       py <- any(is_py[dep[dp %in% p]])
       cat_p <- category_of(p)
       if (!py && p %in% names(.repro_retired_packages))
-        sprintf(paste("%s was removed from CRAN in 2023 and can no longer be installed. Replace it with %s,",
+        sprintf(paste("%s was removed from CRAN in 2023, so <code>install.packages()</code> no longer finds it. Replace it with %s,",
                       "which do the same work, and check that your results stay the same."),
                 code(p), paste(code(strsplit(.repro_retired_packages[[p]], " or ", fixed = TRUE)[[1]]), collapse = " or "))
       else if (py)
-        sprintf(paste("%s could not be installed with <code>pip</code>. List it with its version in",
-                      "<code>requirements.txt</code>. If it is not on PyPI, or its name there differs from the",
-                      "name the code imports, say in the README how to install it."), code(p))
+        paste(absent(p, "%s could not be installed with <code>pip</code>."),
+              "List it with its version in",
+              "<code>requirements.txt</code>. If it is not on PyPI, or its name there differs from the",
+              "name the code imports, say in the README how to install it.")
       else if (cat_p %in% c("compile_failure", "system_library"))
         sprintf(paste("%s could not be built, because it needs software outside R that our computer does not",
                       "have. Name that software in the README; a Docker image can include it."), code(p))
@@ -232,11 +236,12 @@
                 code(p), code(sprintf("remotes::install_github(\"user/%s\")", p)),
                 code(sprintf("BiocManager::install(\"%s\")", p)))
       else
-        sprintf(paste("%s could not be installed in our run. Record the versions you used (in R,",
-                      "<code>renv::init()</code> writes them to a <code>renv.lock</code> file) and your R version, and",
-                      "say in the README where any package that is not on CRAN comes from."), code(p))
+        paste(absent(p, "%s could not be installed in our run."),
+              "Record the versions you used (in R,",
+              "<code>renv::init()</code> writes them to a <code>renv.lock</code> file) and your R version, and",
+              "say in the README where any package that is not on CRAN comes from.")
     }, character(1))
-    block("dep", dep, "A package could not be installed.",
+    block("dep", dep, "A package was not available.",
           ifelse(is.na(dp), code(name[dep]), sprintf("%s needs %s.", code(name[dep]), code(dp))),
           unname(explain))
   }
@@ -320,7 +325,10 @@
         "Run each script once in a fresh session before you deposit it; the error message shows the line to fix.")
   slow <- which(outcome %in% c("timed_out", "skipped_time_limit"))
   minutes <- format(round(timeout / 60, 1))
-  block("slow", slow, sprintf("A script runs longer than our limit of %s minute%s.", minutes, plural(as.numeric(minutes))),
+  block("slow", slow,
+        # a script that was never started has not run longer than the limit
+        if (!any(outcome[slow] %in% "timed_out")) "The time for all scripts together ran out." else
+          sprintf("A script runs longer than our limit of %s minute%s.", minutes, plural(as.numeric(minutes))),
         ifelse(outcome[slow] %in% "skipped_time_limit",
                sprintf("%s was not started, or was stopped early, because the time for all scripts together had run out.", code(name[slow])),
                code(name[slow])),
@@ -395,14 +403,15 @@
 # package versions, both for what would make the code run (see .repro_advice()),
 # and `other_writes` the code files in languages that are not run, with the
 # files each writes (`file_name`, `files_written`), so a file a Stata script
-# makes is not called missing (#648). NULL when no script was run.
+# makes is not called missing (#648); `has_output` whether the code or a file
+# of the deposit gave statistical results to compare. NULL when no script was run.
 .repro_checklist_section <- function(table, run_results, missing_inputs = NULL,
                                      n_dup = 0, n_tests = NA, n_found = NA,
                                      sandbox = "docker", timeout = 600,
                                      install_missing = FALSE, recorded_note = NULL,
                                      net = NULL, source_unknown = character(0),
                                      install_results = NULL, versions_recorded = FALSE,
-                                     other_writes = NULL) {
+                                     other_writes = NULL, has_output = TRUE) {
   if (is.null(table) || !nrow(table) || is.null(run_results) || !nrow(run_results)) {
     return(NULL)
   }
@@ -542,7 +551,7 @@
   if (length(recorded_note) > 0) intro <- paste(intro, recorded_note)
   if (n_dup > 0) {
     intro <- paste(intro, sprintf(
-      "%d identical cop%s of these scripts, which other links in the paper lead to, %s not run again.",
+      "%d identical cop%s of these scripts %s not run again.",
       n_dup, plural(n_dup, "y", "ies"), plural(n_dup, "was", "were")))
   }
 
@@ -598,7 +607,8 @@
     # setwd(here::here("S3", "data")) and a folder next to the script work
     # anywhere, and were called so (#648, 7 of 132 preprints)
     sprintf(paste0("- %s calls %s, which sets the folder the script runs in. We replaced the call ",
-                   "with one that does nothing, so the script ran from the top folder of the project. ",
+                   "with one that does nothing, and ran the script from the folder of the project in which ",
+                   "most of its paths work. ",
                    "A folder on your own computer does not exist on another; paths written from the ",
                    "project's top folder work everywhere."),
             .repro_cell(tbl$file_name[[i]]), fun)
@@ -621,10 +631,11 @@
   # the comparison with the paper
   if (is.null(n_found) || is.na(n_found)) n_found <- 0L
   comparison <- if (is.null(n_tests) || is.na(n_tests) || n_tests == 0) {
-    "We found no statistical tests in the paper to compare with the output of the code."
+    if (isTRUE(has_output)) "We found no statistical tests in the paper to compare with the output of the code."
+    else "The code gave no statistical results that we could read, so there was nothing to compare with the paper."
   } else {
     paste0(
-      sprintf("Of the %d statistical test%s reported in the paper, %d %s found in the output of the code.",
+      sprintf("Of the %d statistical test%s reported in the paper, %d %s found in the output of the code or in output files of the deposit.",
               n_tests, plural(n_tests), n_found, plural(n_found, "was", "were")),
       if (n_ok == 0) " No script ran to the end, so the results the scripts would have printed after the point where they stopped are missing from the comparison." else "")
   }

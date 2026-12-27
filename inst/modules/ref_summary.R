@@ -4,7 +4,7 @@
 #' Summarise information about each reference in a paper.
 #'
 #' @details
-#' This module summarises previously-run reference section modules: ref_accuracy, ref_pubpeer, ref_replication, and ref_retraction.
+#' This module summarises the results of these reference section modules, if they were run before it: ref_accuracy (which the default report does not run), ref_pubpeer, ref_replication, and ref_retraction. A missing column means that the module was not run, failed, or found nothing. ref_pubpeer, ref_replication and ref_retraction check only references with a DOI.
 #'
 #' @keywords reference
 #'
@@ -127,21 +127,28 @@ ref_summary <- function(paper, ..., llm = llm_use()) {
   ## traffic light ----
   tl <- "info"
 
-  ## summary_text ----
-  summary_text <- sprintf(
-    "Summary information provided for %d reference%s",
-    nrow(table), plural(nrow(table))
-  )
-
-  ## report ----
   cols <- grep("^(pubpeer.*|replication.*|retractionwatch|.*_mismatch)$",
                names(table), value = TRUE)
   cols <- c("text", cols)
+
+  ## summary_text ----
+  # the references that a check reported something about
+  n_info <- sum(rowSums(!is.na(table[, setdiff(cols, "text"), drop = FALSE])) > 0)
+  summary_text <- sprintf(
+    "The reference checks gave information on %d of %d reference%s",
+    n_info, nrow(table), plural(nrow(table))
+  )
+
+  ## report ----
   report_table <- table[, cols]
   report_table$text <- .ref_shown(table$text, table, paper)
+  names(report_table) <- unname(c(
+    text = "Reference", accuracy_mismatch = "Mismatch or not checked",
+    pubpeer = "PubPeer", replication_type = "In FLoRA",
+    retractionwatch = "RW Type")[cols])
   colwidths <- c(0.75, rep(NA, length(cols) - 1))
   report <- c(
-    "See the specific reports above for details.",
+    if (n_info > 0) "See the specific reports above for details.",
     scroll_table(report_table, maxrows = 10, colwidths = colwidths)
   )
 

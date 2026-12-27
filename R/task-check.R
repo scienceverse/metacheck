@@ -163,7 +163,7 @@
           "Put the name of the task, as the paper calls it, in the file name or in the name of the folder,",
           "for example `stroop_sub-01.csv` or `stroop/sub-01.csv`.")),
   "split by name" = c(
-    "**These files lie in one folder and have the same columns, but their names differ, so we describe them as separate tasks (each name with its first file).**",
+    "**These files lie in one folder and have the same response time and accuracy columns, but their names differ, so we describe them as separate tasks (each name with its first file).**",
     paste("If they are one task (for example its blocks, its conditions, or the versions of the program that ran it),",
           "give them one shared name and put what differs behind it: `nback_block-1_sub-01.csv`, `nback_block-2_sub-01.csv`.",
           "If they are different tasks, give each the name of its task.")),
@@ -186,7 +186,8 @@
 # problems (the number of findings on naming that the authors can act on:
 # "no name" and "split by name")).
 .task_check_report <- function(tasks, paper_only = character(0), max_tasks = 15L, max_findings = 10L) {
-  first <- function(x, n, what) c(utils::head(x, n), if (length(x) > n) sprintf("- and %d more %s", length(x) - n, what))
+  first <- function(x, n, what) c(utils::head(x, n), if (length(x) > n)
+    sprintf("- and %d more %s", length(x) - n, if (length(x) - n == 1) sub("s( |$)", "\\1", what) else what))
   feedback <- .task_check_feedback(tasks)
   table <- .task_check_table(tasks)
   lines <- character(0)
@@ -222,8 +223,8 @@
   if (length(paper_only)) lines <- c(lines, paste0(
     sprintf("**%d task%s named in the manuscript %s no matching data.** ", length(paper_only),
             if (length(paper_only) == 1) "" else "s", if (length(paper_only) == 1) "has" else "have"),
-    "The trial-level data may not be shared, may be in a file we could not read, or the files and columns may not ",
-    "carry the name of the task:"), paste0("- ", paper_only))
+    "The paper may only mention the task, the trial-level data may not be shared or may be in a file we could not ",
+    "read, or the files and columns may not carry the name of the task:"), paste0("- ", paper_only))
   if (length(lines)) lines <- c("#### Tasks", lines)
   list(lines = lines, feedback = feedback, table = table,
        problems = sum(feedback$kind %in% c("no name", "split by name")))

@@ -147,18 +147,19 @@
   bad <- tbl$name[tbl$orcid_valid %in% FALSE]
   no_aff <- tbl$name[tbl$affiliations %in% 0L]
   if (length(bad)) {
-    out <- c(out, sprintf("The ORCID of %s has an invalid check digit.", paste(bad, collapse = ", ")))
+    out <- c(out, sprintf("The ORCID%s of %s %s an invalid check digit.", plural(length(bad)),
+                          paste(bad, collapse = ", "), plural(length(bad), "has", "have")))
   }
   if (length(no_orcid)) {
-    out <- c(out, sprintf("%d of %d authors have no ORCID: %s.",
+    out <- c(out, sprintf("No ORCID was found in the paper for %d of %d authors: %s.",
                           length(no_orcid), sum(people), paste(no_orcid, collapse = ", ")))
   }
   if (length(no_aff)) {
-    out <- c(out, sprintf("%d of %d authors have no affiliation: %s.",
+    out <- c(out, sprintf("No affiliation was found in the paper for %d of %d authors: %s.",
                           length(no_aff), n, paste(no_aff, collapse = ", ")))
   }
   if (!any(tbl$corresponding %in% TRUE)) {
-    out <- c(out, "No corresponding author is marked.")
+    out <- c(out, "No corresponding author was found in the paper.")
   }
   out
 }
@@ -190,7 +191,10 @@
       g <- table[table$paper_id == id, , drop = FALSE]
       nrow(g) > 0L && length(.author_problems(g)) > 0L
     }, logical(1)))
-    summary_text <- sprintf("%d of %d papers lack some author information.", flagged, length(ids))
+    summary_text <- sprintf(
+      "Authors were found in %d of %d papers. For %d of these, some author information was not found or is not valid.",
+      sum(summary_table$authors > 0L), length(ids), flagged
+    )
   } else if (!nrow(table)) {
     tl <- "na"
     summary_text <- "No authors were found."
@@ -201,15 +205,20 @@
       summary_text <- paste(problems, collapse = " ")
       report <- paste0(
         summary_text,
-        " ORCIDs and affiliations (ideally with a ROR identifier) let readers and ",
-        "indexing services tell authors apart and credit their work."
+        if (any(grepl("ORCID|affiliation", problems))) paste0(
+          " ORCIDs and affiliations (ideally with a ROR identifier) let readers and ",
+          "indexing services tell authors apart and credit their work."
+        ),
+        if (!any(table$corresponding)) " Naming a corresponding author tells readers whom to contact."
       )
     } else {
       tl <- "green"
-      summary_text <- sprintf(
-        "All %d authors have an ORCID and an affiliation, and a corresponding author is marked.",
-        nrow(table)
-      )
+      # the number of affiliations is NA when they are not linked to the authors
+      summary_text <- if (anyNA(table$affiliations)) {
+        "Every person named as an author has an ORCID, and a corresponding author is marked. It could not be read which author has which affiliation."
+      } else {
+        "Every person named as an author has an ORCID and an affiliation, and a corresponding author is marked."
+      }
       report <- summary_text
     }
   }
@@ -396,12 +405,12 @@
     tl <- if (nrow(table)) "info" else "na"
     n_open <- sum(summary_table$open %in% TRUE)
     summary_text <- sprintf(
-      "%d of %d papers have an open license; %d have no license that could be found.",
+      "%d of %d papers have an open license; for %d we found no license that this check knows.",
       n_open, length(papers), length(papers) - nrow(table)
     )
   } else if (!nrow(table)) {
     tl <- "na"
-    summary_text <- "No license was found."
+    summary_text <- "We found no license that this check knows."
   } else {
     name <- if (!is.na(table$license[[1L]])) table$license[[1L]] else "All rights reserved"
     kind <- table$license_kind[[1L]]
@@ -414,13 +423,15 @@
       summary_text <- sprintf("The paper's license restricts reuse: %s.", name)
       report <- paste0(
         summary_text,
-        " A license that forbids commercial reuse or derivatives (or all rights ",
-        "reserved) keeps the paper from being reused in teaching material, ",
-        "reviews and text mining; consider CC BY."
+        " A license with NC does not allow commercial reuse, one with ND does not ",
+        "allow sharing changed or translated versions, and \"all rights reserved\" ",
+        "allows little reuse without permission; consider CC BY, if you can choose ",
+        "the license."
       )
     } else {
       tl <- "yellow"
-      summary_text <- sprintf("The paper's license is not a Creative Commons one: %s.", name)
+      summary_text <- sprintf(
+        "This check does not know the paper's license (%s), so look up whether it allows reuse.", name)
       report <- summary_text
     }
   }
@@ -578,12 +589,21 @@
     mapply(.ftr_float_name, missing$kind, missing$label, SIMPLIFY = TRUE, USE.NAMES = FALSE)
   } else character(0)
 
+  # a figure or table with neither a label nor a linked reference is in the
+  # table, but could not be checked: say so
+  left_out <- nrow(table) - checked
+  left_text <- if (left_out > 0L) sprintf(
+    " %d more %s no label and no linked reference, so %s could not be checked.",
+    left_out, plural(left_out, "has", "have"), plural(left_out, "it", "they")
+  ) else ""
+
   report <- ""
   if (length(papers) > 1L) {
     tl <- if (nrow(table)) "info" else "na"
+    n_papers <- sum(summary_table$unreferenced > 0L)
     summary_text <- sprintf(
-      "%d of %d papers have a figure or table that is not referred to in the text.",
-      sum(summary_table$unreferenced > 0L), length(ids)
+      "%d of %d papers %s a figure or table that is not referred to in the text.",
+      n_papers, length(ids), plural(n_papers, "has", "have")
     )
   } else if (!nrow(table)) {
     tl <- "na"
@@ -596,7 +616,11 @@
     )
   } else if (!length(names_miss)) {
     tl <- "green"
-    summary_text <- sprintf("All %d figures and tables are referred to in the text.", checked)
+    summary_text <- paste0(
+      if (checked == 1L) "The only figure or table" else sprintf("All %d figures and tables", checked),
+      if (left_out > 0L) " that could be checked" else "",
+      plural(checked, " is", " are"), " referred to in the text.", left_text
+    )
     report <- summary_text
   } else {
     tl <- "yellow"
@@ -606,6 +630,7 @@
       if (length(names_miss) == 1L) "is" else "are",
       paste(names_miss, collapse = ", ")
     )
+    summary_text <- paste0(summary_text, left_text)
     report <- paste0(
       summary_text,
       " Refer to every figure and table in the text, so readers know ",

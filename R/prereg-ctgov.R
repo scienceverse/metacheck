@@ -187,7 +187,8 @@ ctgov_info <- function(nct, id_col = "id", cache = FALSE) {
 .prereg_ctgov_report <- function(ct, list = FALSE) {
   when <- ifelse(is.na(ct$registered_prospectively),
                  ifelse(is.na(ct$date_start), "no start date", "the month it started"),
-                 ifelse(ct$registered_prospectively, "before it started",
+                 ifelse(ct$registered_prospectively,
+                        ifelse(ct$days_registered_after_start %in% 0, "on the day it started", "before it started"),
                         sprintf("%d days after it started", ct$days_registered_after_start)))
   start <- ifelse(ct$date_start_type %in% "ESTIMATED",
                   paste(ct$date_start, "(planned)"), ct$date_start)

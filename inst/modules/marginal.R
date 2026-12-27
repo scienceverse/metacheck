@@ -59,9 +59,9 @@ marginal <- function(paper, llm = llm_use()) {
     yellow_text <- "These sentences use terms related to 'marginally significant', but do not give a *p* value from .05 to .10. Please check them. This check can be wrong: a sentence can also be about how such results are reported, or about the results of another paper. In our validation, 88% of such sentences did describe a result as marginally significant (1,731 of 1,972)."
 
     guidance <- c(
-      "For metascientific articles demonstrating the rate at which non-significant p-values are interpreted as marginally significant, see:",
+      "For a metascientific article demonstrating the rate at which non-significant p-values are interpreted as marginally significant, see:",
       format_ref(marg_ref),
-      "For the list of terms used to identifify marginally significant results, see this [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/)."
+      "The terms this module searches for are based on the longer list in this [blog post by Matthew Hankins](https://web.archive.org/web/20251001114321/https://mchankins.wordpress.com/2013/04/21/still-not-significant-2/)."
     )
 
     # the text about a flag, and the table of its sentences

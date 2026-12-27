@@ -4,15 +4,15 @@
 #' This module checks references and warns for citations in the RetractionWatch Database.
 #'
 #' @details
-#' The RetractionWatch Check module compares the reference list against studies in the RetractionWatch database based on the DOI. If a study in the database is found, a reminder is provided that the study was retracted, has an expression of concern, or a correction.
+#' The RetractionWatch Check module compares the reference list against studies in the RetractionWatch database based on the DOI. If a study in the database is found, a reminder is provided that the study was retracted, has an expression of concern or a correction, or was reinstated.
 #'
 #' The module requires that the reference has a DOI: the DOI in the paper's reference list, or one looked up with `add_bib_match()` before the module runs (see `ref_table()`). References without a DOI are not checked.
 #'
 #' It is possible the authors are already aware that a study was retracted, but the module can't evaluate this.
 #'
-#' The table gives the date of each notice (`retraction_date`, in the order of the notices in `retractionwatch`). For a paper with a publication date (`published_date` in `info`), `notice_after_paper` says whether every notice of a reference is dated after it: the authors could not have known of such a notice when they wrote the paper.
+#' The table gives the date of each kind of notice (`retraction_date`, in the order of the kinds in `retractionwatch`; the earliest date when a study has several notices of one kind). For a paper with a publication date (`published_date` in `info`), `notice_after_paper` says whether every notice of a reference is dated after it: the authors could not have known of such a notice when they wrote the paper.
 #'
-#' The database can be manually updated with the rw_update function. For more information, see https://gitlab.com/crossref/retraction-watch-data.
+#' metacheck looks for a newer copy of the database once a day (see `retractionwatch()`), and `rw_update()` looks at once. For more information, see https://gitlab.com/crossref/retraction-watch-data.
 #'
 #' @keywords reference
 #'
@@ -121,14 +121,14 @@ ref_retraction <- function(paper, llm = llm_use()) {
     ## report_text ----
     n_doi <- sum(!is.na(bib$doi))
     report_text <- sprintf(
-      "%s %s\n\nCheck if you are aware of the retraction, correction, or expression of concern for each reference, and consider whether it still supports your claims.",
+      "%s %s\n\nCheck if you are aware of the retraction, correction, expression of concern, or reinstatement for each reference, and consider whether it still supports your claims.",
       .ref_checked_text(n_doi, n_refs), summary_text
     )
 
     n_after <- sum(table$notice_after_paper %in% TRUE)
     if (n_after > 0) report_text <- paste0(report_text, sprintf(
-      "\n\nFor %d of these references every notice is dated after your paper was published. A notice dated after your paper could not have been known to you.",
-      n_after))
+      "\n\nFor %d reference%s every notice is dated after your paper was published. A notice dated after your paper could not have been known to you.",
+      n_after, plural(n_after)))
 
     ## report_table ----
     report_table <- table[, c("text", "retractionwatch", "retraction_date")]

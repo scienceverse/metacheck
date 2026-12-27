@@ -4,16 +4,18 @@
 #' Identify and extract Conflicts of Interest (COI) statements.
 #'
 #' @details
-#' The COI Check module uses regular expressions to check sentences for words related to conflict of interest statements. It will return the sentences in which the conflict of interest statement was found.
+#' The COI Check module searches the sentences for words used in conflict of interest statements, and returns the sentences it found. When a section's heading names a conflict of interest ("Conflict of interest", "Competing interests", "Declaration of interest", "Duality of interest"), the heading and the section's first paragraph are returned instead: the words are often only in the heading, above "None declared.". A section headed only "Disclosure" counts when its first paragraph has a word about interests, money or employment. The statement in the article's metadata (`info$coi_statement`) is used when the search finds nothing.
 #'
-#' With `overinclusive = TRUE` the sentence search is looser: every section with "interest" or "COI" and one of "conflict", "compet", "disclosure" or "declaration" is returned. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `coi_check_oi`.)
+#' A notice about another article (a correction, an addendum, a retraction or an expression of concern, from the article type a publisher's XML declares) without a statement gets the light "na", not red.
+#'
+#' With `overinclusive = TRUE` the sentence search is looser: every sentence with "interest" or "COI" and one of "conflict", "compet", "disclosure" or "declaration", in the sentence itself or in its section's heading, is returned, one row per section; sentences with "financial disclosure" are left out. A section whose heading names a conflict of interest is then used only when this search finds nothing. This gives more false positives, but is less likely to miss a statement. (Until version 0.5.1 this was the separate module `coi_check_oi`.)
 #'
 #' The function incorporates code from [rtransparent](https://github.com/serghiou/rtransparent), which is no longer maintained. For their validation, see [the paper](https://doi.org/10.1371/journal.pbio.3001107).
 #'
 #' @references
-#' Serghiou, S., Contopoulos-Ioannidis, D. G., Boyack, K. W., Riedel, N., Wallach, J. D., & Ioannidis, J. P. (2021). Assessment of transparency indicators across the biomedical literature: How open is open?. PLoS biology, 19(3), e3001107. doi: 10.1371/journal.pbio.3001107
+#' Serghiou, S., Contopoulos-Ioannidis, D. G., Boyack, K. W., Riedel, N., Wallach, J. D., & Ioannidis, J. P. A. (2021). Assessment of transparency indicators across the biomedical literature: How open is open? PLOS Biology, 19(3), e3001107. doi: 10.1371/journal.pbio.3001107
 #'
-#' Serghiou S (2025). _rtransparent: Identifies indicators of transparency_. R package version 0.2.5, commit d0d5dfe4b6c4e519d54e341436d4263fb05d84be, <https://github.com/serghiou/rtransparent>.
+#' Serghiou S (2024). _rtransparent: Identifies indicators of transparency_. R package version 0.2.5, commit d0d5dfe4b6c4e519d54e341436d4263fb05d84be, <https://github.com/serghiou/rtransparent>.
 #'
 #' @keywords general
 #'

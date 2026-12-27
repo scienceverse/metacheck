@@ -4,11 +4,11 @@
 #' This module retrieves information from repositories checked by repo_check about code files (R, Python, SAS, SPSS, Stata, Mplus, MATLAB).
 #'
 #' @details
-#' The Code Check module checks R (also R Markdown and Quarto), Python (also Jupyter notebooks), SAS, SPSS, Stata, Mplus, and MATLAB files, using regular expressions to check the code; JASP files are listed but not read. The language of a Quarto document or a notebook is read from the file itself (its engine or kernel), not from its extension. The regular expression search will detect the number of comments, the lines at which libraries/imports are loaded, attempts to detect absolute paths to files, `setwd()` and `install.packages()` calls, and lists files that are loaded, and checks if these files are in the repository; R code is also parsed. The module will return suggestions to improve the code if there are no comments, if libraries/imports are loaded in lines further than 4 lines apart, if files that are loaded are not in the repository, if absolute file paths, `setwd()` or `install.packages()` are found, and if R code cannot be parsed.
+#' The Code Check module checks R (also R Markdown and Quarto), Python (also Jupyter notebooks), SAS, SPSS, Stata, Mplus, and MATLAB files, using regular expressions to check the code; JASP files are listed but not read. The language of a Quarto document or a notebook is read from the downloaded file (its engine or kernel), not from its extension; with `download = FALSE`, an online notebook counts as Python and an online Quarto document as R. The regular expression search will detect the number of comments, the lines at which libraries/imports are loaded, attempts to detect absolute paths to files, `setwd()` and `install.packages()` calls, and lists files that are loaded, and checks if these files are in the repository; R code is also parsed. The module will return suggestions to improve the code if there are no comments, if libraries/imports are loaded in lines further than 4 lines apart, if files that are loaded are not in the repository, if absolute file paths, `setwd()` or `install.packages()` are found, and if R code cannot be parsed.
 #'
 #' The regular expressions can miss information in code files, or falsely detect parts of the code as a fixed file path. Libraries/imports might be loaded in one block, even if there are more than 3 intermittent lines. The module was tried out internally on papers published in Psychological Science, but has not been formally validated. There might be valid reasons why some loaded files can’t be shared, but the module can’t evaluate these reasons, and always gives a warning.
 #'
-#' The module also checks whether the repository pins the R/package versions the analysis actually depended on: an `renv.lock` file (parsed for the R version and every locked package + its version/source), a `sessionInfo()`/`sessioninfo::session_info()` text dump (matched by filename — `sessionInfo.txt`/`session_info.txt` and similar, or embedded in a README), or a `groundhog::groundhog.library()`/`checkpoint::checkpoint()` date-pin call in the code (a bare `library(groundhog)`/`library(checkpoint)` does not count — the pinning call itself must be present). When none of these is found, the report flags it as a reproducibility gap: package versions may drift between when the analysis was run and any later reproduction attempt.
+#' The module also checks whether the repository pins the R/package versions the analysis actually depended on: an `renv.lock` file (parsed for the R version and every locked package + its version/source), a `sessionInfo()`/`sessioninfo::session_info()` text dump (matched by filename — `sessionInfo.txt`/`session_info.txt` and similar, or embedded in a README or an R script), or a `groundhog::groundhog.library()`/`checkpoint::checkpoint()` date-pin call in the code (a bare `library(groundhog)`/`library(checkpoint)` does not count — the pinning call itself must be present). For Python code, it looks for a list of packages by file name (such as `requirements.txt`, `environment.yml`, `Pipfile.lock`, `poetry.lock`, `uv.lock` or `pyproject.toml`). When R or Python code has no such record, the report flags it as a reproducibility gap: package versions may drift between when the analysis was run and any later reproduction attempt. For code in other languages, the report asks to state the software version in the README.
 #'
 #' If you want to extend the package to perform additional checks on code files, or make the checks work on other types of code files, reach out to the Metacheck development team.
 #'
@@ -16,9 +16,9 @@
 #' repository is on Dryad, this never succeeds unless a Dryad API key is
 #' set: Dryad requires one to download file bytes, even from a fully public
 #' dataset (listing the repository's files does not need one). Without a
-#' key, every Dryad-hosted code file is listed but unchecked, and a warning
-#' naming Dryad and `?dryad_pat`/`?dryad_auth` is included among the
-#' download failures recorded in the manifest.
+#' key, every Dryad-hosted code file is listed but unchecked, and the
+#' reason, which names Dryad and `?dryad_pat`, is given in the report and, with
+#' `manifest`, among the download failures recorded there.
 #'
 #' <validation>This module has not been validated. All checks in the code_check module have unknown error rates. Carefully evaluate the output of this module. You can help improve this module by reporting an issue on GitHub.</validation>
 #'
@@ -628,6 +628,17 @@ code_check <- function(paper, local_path = NULL,
 
   # Reporting ----
 
+  # A file that was not read supports no "none were found": say how many were
+  # read, as for the missing files below (#648)
+  n_code <- nrow(code_files)
+  n_ok <- sum(is.na(nc_reason))
+  none_found <- function(all_read, some_read) {
+    if (n_ok == n_code) return(all_read)
+    if (n_ok == 0) return("None of the code files could be read, so this was not checked.")
+    if (!grepl("%", some_read, fixed = TRUE)) return(some_read)
+    sprintf(some_read, n_ok, n_code)
+  }
+
   ## library ----
   # vapply(), not sapply(): sapply() on a zero-length input (every checked
   # file errored before ever setting library_max_between -- e.g. every
@@ -640,8 +651,13 @@ code_check <- function(paper, local_path = NULL,
   library_sep <- vapply(code_files$library_max_between > 3, isTRUE, logical(1))
   library_issue <- code_files$file_name[library_sep]
   if (length(library_issue) == 0) {
-    report_library <- "Best programming practice is to load all required libraries/imports in one block near the top of the code. In all code files, libraries/imports were loaded in one block."
-    summary_library <- "All libraries/imports were loaded in one block."
+    report_library <- paste(
+      "Best programming practice is to load all required libraries/imports in one block near the top of the code.",
+      none_found("In all code files, libraries/imports were loaded in one block.",
+                 "In the %d of %d code files we could read, libraries/imports were loaded in one block."))
+    summary_library <- if (n_ok > 0 || n_code == 0) none_found(
+      "All libraries/imports were loaded in one block.",
+      "In the %d of %d code files we could read, libraries/imports were loaded in one block.")
     report_table_library <- NULL
   } else {
     report_library <- sprintf(
@@ -660,12 +676,15 @@ code_check <- function(paper, local_path = NULL,
   # (inflating their length and filling the report tables with NA rows).
   absolute_issues <- code_files$file_name[which(code_files$code_abs_path > 0)]
   if (length(absolute_issues) == 0) {
-    report_absolute <- "Best programming practice is to use relative file paths (e.g., './files') instead of absolute file paths (e.g., 'C://Lakens/project_dir/files') as these folder names do not exist on other computers. No absolute file paths were found in any of the code files."
+    report_absolute <- paste(
+      "Best programming practice is to use relative file paths (e.g., './files') instead of absolute file paths (e.g., 'C://Lakens/project_dir/files') as these folder names do not exist on other computers.",
+      none_found("No absolute file paths were found in any of the code files.",
+                 "No absolute file paths were found in the %d of %d code files we could read."))
     summary_absolute <- "No absolute file paths were found."
     report_table_absolute <- NULL
   } else {
     report_absolute <- sprintf(
-      "Best programming practice is to use relative file paths (e.g., './files') instead of absolute file paths (e.g., 'C://Lakens/project_dir/files') as these folder names do not exist on other computers. The following absolute file paths were found in %d code file%s. However, these may be false positives in code like `paste0(dir, '/file.csv')`. ",
+      "Best programming practice is to use relative file paths (e.g., './files') instead of absolute file paths (e.g., 'C://Lakens/project_dir/files') as these folder names do not exist on other computers. The following absolute file paths were found in %d code file%s. However, some of these may be false positives, such as a path inside a Docker container, or a piece of a path that the code adds to a folder. ",
       length(absolute_issues),
       plural(length(absolute_issues))
     )
@@ -680,12 +699,15 @@ code_check <- function(paper, local_path = NULL,
   setwd_issues <- if ("code_setwd" %in% names(code_files))
     code_files$file_name[which(code_files$code_setwd > 0)] else character(0)
   if (length(setwd_issues) == 0) {
-    report_setwd <- "Best programming practice is to avoid `setwd()` in analysis code: it hardcodes an assumption about the working directory (often an absolute path on the author's own machine), so the code breaks when run anywhere else. Keep the working directory as the caller sets it and use relative paths. No `setwd()` calls were found in any of the code files."
+    report_setwd <- paste(
+      "Best programming practice is to avoid `setwd()` in analysis code: it hardcodes an assumption about the working directory (often an absolute path on the author's own machine), so the code can break when run anywhere else. Keep the working directory as the caller sets it and use relative paths.",
+      none_found("No `setwd()` calls were found in any of the code files.",
+                 "No `setwd()` calls were found in the %d of %d code files we could read."))
     summary_setwd <- "No setwd() calls were found."
     report_table_setwd <- NULL
   } else {
     report_setwd <- sprintf(
-      "Best programming practice is to avoid `setwd()` in analysis code: it hardcodes an assumption about the working directory (often an absolute path on the author's own machine), so the code breaks when run anywhere else. Keep the working directory as the caller sets it and use relative paths. `setwd()` calls were found in %d code file%s.",
+      "Best programming practice is to avoid `setwd()` in analysis code: it hardcodes an assumption about the working directory (often an absolute path on the author's own machine), so the code can break when run anywhere else. Keep the working directory as the caller sets it and use relative paths. `setwd()` calls were found in %d code file%s.",
       length(setwd_issues),
       plural(length(setwd_issues))
     )
@@ -700,7 +722,10 @@ code_check <- function(paper, local_path = NULL,
   install_packages_issues <- if ("code_install_packages" %in% names(code_files))
     code_files$file_name[which(code_files$code_install_packages > 0)] else character(0)
   if (length(install_packages_issues) == 0) {
-    report_install_packages <- "Best programming practice is to avoid `install.packages()` in analysis code: it installs software on whoever runs the script without asking, which is at minimum disruptive (an unexpected install, network access, a package version the author never tested against) and at worst a security risk if it points at an untrusted repository. Document required packages instead (a README, or a list of them: an `renv.lock`/`DESCRIPTION` for R, a `requirements.txt` for Python). No `install.packages()` calls were found in any of the code files."
+    report_install_packages <- paste(
+      "Best programming practice is to avoid `install.packages()` in analysis code: it installs software on whoever runs the script without asking, which is at minimum disruptive (an unexpected install, network access, a package version the author never tested against) and at worst a security risk if it points at an untrusted repository. Document required packages instead (a README, or a list of them: an `renv.lock`/`DESCRIPTION` for R, a `requirements.txt` for Python).",
+      none_found("No `install.packages()` calls were found in any of the code files.",
+                 "No `install.packages()` calls were found in the %d of %d code files we could read."))
     summary_install_packages <- "No install.packages() calls were found."
     report_table_install_packages <- NULL
   } else {
@@ -738,14 +763,22 @@ code_check <- function(paper, local_path = NULL,
     report_comments <- "Best programming practice is to add comments to code, to explain what the code does (to yourself in the future, or peers who want to re-use your code). None of the files found could be checked for comments."
     summary_comments <- "No code files could be checked for comments."
   } else if (length(comment_issue) == 0) {
-    report_comments <- "Best programming practice is to add comments to code, to explain what the code does (to yourself in the future, or peers who want to re-use your code). All your code files had comments."
-    summary_comments <- "All your code files had comments."
+    summary_comments <- none_found("All your code files had comments.",
+                                   "The %d of %d code files we could read had comments.")
+    report_comments <- paste("Best programming practice is to add comments to code, to explain what the code does (to yourself in the future, or peers who want to re-use your code).", summary_comments)
   } else {
     docstring_note <- if (n_docstring_only > 0) sprintf(
-      " Note: this percentage counts only `#` comments; %d of these Python file%s %s documented via docstrings (`\"\"\"...\"\"\"`), which are not counted as comments here since they are string literals, not comment syntax.",
-      n_docstring_only, plural(n_docstring_only), plural(n_docstring_only, "is", "are")
+      " Note: in Python code, only `#` comments are counted. Of these files, %d Python file%s %s text in triple quotes (`\"\"\"...\"\"\"`), such as a docstring, which is not counted.",
+      n_docstring_only, plural(n_docstring_only), plural(n_docstring_only, "has", "have")
     ) else ""
-    report_comments <- paste0("Best programming practice is to add comments to code, to explain what the code does (to yourself in the future, or peers who want to re-use your code).", docstring_note)
+    # the text around the code is not read, so it cannot count as comments
+    document_note <- if (any(grepl("\\.(rmd|qmd|ipynb)$", comment_issue, ignore.case = TRUE)))
+      " In R Markdown, Quarto and notebook files, only comments inside the code are counted, not the text around it." else ""
+    report_comments <- paste0(
+      "Best programming practice is to add comments to code, to explain what the code does (to yourself in the future, or peers who want to re-use your code).",
+      sprintf(" %d code file%s had no comments: %s.", length(comment_issue), plural(length(comment_issue)),
+              paste(comment_issue, collapse = ", ")),
+      docstring_note, document_note)
     summary_comments <- sprintf(
       "%d code file%s (%s) had no comments.",
       length(comment_issue),
@@ -760,11 +793,10 @@ code_check <- function(paper, local_path = NULL,
   # did not parse or was not downloaded was not looked at (#648, "all files
   # present" for code the check could not look at, 7 preprints)
   n_read <- sum(!is.na(code_files$loaded_files_missing %||% NA))
-  n_code <- nrow(code_files)
   if (length(missingfiles_issue) == 0) {
     summary_missingfiles <- if (n_read == 0) NULL else if (n_read == n_code)
-      "All files loaded in the code were present in the repository." else
-      sprintf("All files loaded in the %d of %d code files we could read were present in the repository.",
+      "All files that the code loads by name (web addresses left out) were present in the repository." else
+      sprintf("All files loaded by name (web addresses left out) in the %d of %d code files we could read were present in the repository.",
               n_read, n_code)
     report_missingfiles <- summary_missingfiles %||%
       "We could not read any code file, so we could not check which files the code loads."
@@ -777,7 +809,7 @@ code_check <- function(paper, local_path = NULL,
     )
 
     report_missingfiles <- sprintf(
-      "The scripts load files, but %d script%s loaded %d file%s that could not be automatically identified in the repository.%s Check if the following files are made available, so that others can reproduce your code, or that the files are missing:",
+      "The scripts load files, but %d script%s loaded %d file%s that could not be automatically identified in the same repository as the script (a file you share in another repository is listed here too).%s Check whether the following files are available, so that others can run your code:",
       length(missingfiles_issue),
       plural(length(missingfiles_issue)),
       n_missing,
@@ -802,7 +834,8 @@ code_check <- function(paper, local_path = NULL,
       "made by it and %s not counted as missing: %s."),
       length(fetched), plural(length(fetched)), plural(length(fetched), "is", "are"),
       plural(length(fetched), "it", "they"), plural(length(fetched), "is", "are"),
-      paste(utils::head(fetched, 10), collapse = ", "))
+      paste0(paste(utils::head(fetched, 10), collapse = ", "),
+             if (length(fetched) > 10) sprintf(", and %d more", length(fetched) - 10) else ""))
     if (!length(missingfiles_issue)) {
       summary_missingfiles <- sub("^All files", "All other files", summary_missingfiles)
       report_missingfiles <- sub("^All files", "All other files", report_missingfiles)
@@ -876,12 +909,14 @@ code_check <- function(paper, local_path = NULL,
   ## Parsable Code ----
   parse_issues <- sum(code_files$parse_error, na.rm = TRUE)
   if (parse_issues == 0) {
-    report_parse <- "All R-type code files (.R, .Rmd, .qmd) could be read in. There were no parsing issues."
+    report_parse <- none_found(
+      "All R-type code files (.R, .Rmd, .qmd) could be read in. There were no parsing issues.",
+      "No parsing issues were found in the R-type code files we could read.")
     summary_parse <- "No parsing issues of R-type files were found."
     report_table_parse <- NULL
   } else {
     report_parse <- sprintf(
-      "We encountered parsing issues when trying to read in R-type code files. The following errors were found in %d code file%s:",
+      "We encountered parsing issues when trying to read in R-type code files. The following errors were found in %d code file%s (for .Rmd, .qmd and notebook files, the line number counts the lines of R code taken out of the file, not the lines of the file itself):",
       parse_issues,
       plural(parse_issues)
     )
@@ -948,11 +983,17 @@ code_check <- function(paper, local_path = NULL,
   show_r <- "R" %in% code_langs
   other_langs <- setdiff(unique(code_langs[!is.na(code_langs)]), c("R", "Python", "JASP"))
   if (!version_pin$pinned) {
-    report_version_pin <- "No `renv.lock` file, `sessionInfo()`/`session_info()` record, or `groundhog`/`checkpoint` date-pin call was found anywhere in the repository. Without one of these, the exact R and package versions used for the analysis are not recoverable, and package versions may drift between when this analysis was run and any later reproduction attempt. Consider depositing an `renv.lock` (via the `renv` package), a `sessionInfo()` text dump, or a `groundhog`/`checkpoint` date-pin alongside the code."
+    report_version_pin <- "No `renv.lock` file, `sessionInfo()`/`session_info()` record, or `groundhog`/`checkpoint` date-pin call was found anywhere in the repository. Without one of these, the exact R and package versions used for the analysis may not be recoverable, and package versions may drift between when this analysis was run and any later reproduction attempt. Consider depositing an `renv.lock` (via the `renv` package), a `sessionInfo()` text dump, or a `groundhog` date-pin alongside the code."
     summary_version_pin <- "No pinned R/package environment (renv.lock, sessionInfo(), or groundhog/checkpoint) was found. Consider adding a solution to improve computational reproducibility."
     report_table_version_pin <- NULL
   } else {
-    mech_labels <- c(renv.lock = "an `renv.lock` file", sessionInfo = "a `sessionInfo()` record",
+    # a README or session file that names the R version, but lists no packages
+    si_files <- unique(version_pin$sessioninfo_files)
+    r_only <- nrow(version_pin$session_packages) == 0 && length(si_files) > 0
+    mech_labels <- c(renv.lock = "an `renv.lock` file",
+                     sessionInfo = if (!r_only) "a `sessionInfo()` record" else sprintf(
+                       "the R version named in `%s` (no package versions are listed there)",
+                       paste(basename(si_files), collapse = "`, `")),
                      groundhog = "a `groundhog` date-pin", checkpoint = "a `checkpoint` date-pin")
     found_txt <- paste(mech_labels[version_pin$mechanisms], collapse = ", ")
     rv_txt <- if (length(version_pin$r_versions) > 0)
@@ -976,7 +1017,9 @@ code_check <- function(paper, local_path = NULL,
         paste(sort(unique(version_pin$pin_dates$date)), collapse = ", ")) else "")
     summary_version_pin <- sprintf(
       "A pinned R/package environment was found (%s).",
-      paste(version_pin$mechanisms, collapse = ", "))
+      paste(ifelse(version_pin$mechanisms == "sessionInfo" & r_only,
+                   paste("R version in", paste(basename(si_files), collapse = ", ")),
+                   version_pin$mechanisms), collapse = ", "))
     report_table_version_pin <- if (nrow(version_pin$renv_packages) > 0) {
       tb <- version_pin$renv_packages[, c("file_name", "package", "version", "source")]
       colnames(tb) <- c("Lockfile", "Package", "Version", "Source")
@@ -996,7 +1039,7 @@ code_check <- function(paper, local_path = NULL,
         "A list of Python packages was found (%s).",
         paste(basename(version_pin$python_files), collapse = ", ")))
     } else {
-      report_version_pin <- c(report_version_pin, "No list of the Python packages the code needs (a `requirements.txt`, `environment.yml`, `Pipfile.lock`, `poetry.lock`, `uv.lock` or `pyproject.toml`) was found anywhere in the repository. Without one, the package versions used for the analysis are not recoverable, and they may drift between when this analysis was run and any later reproduction attempt. Consider depositing a `requirements.txt` that lists each package with its version (for example the output of `pip freeze`).")
+      report_version_pin <- c(report_version_pin, "No list of the Python packages the code needs (a `requirements.txt`, `environment.yml`, `Pipfile.lock`, `poetry.lock`, `uv.lock` or `pyproject.toml`) was found anywhere in the repository. Without one, the package versions used for the analysis may not be recoverable, and they may drift between when this analysis was run and any later reproduction attempt. Consider depositing a `requirements.txt` that lists each package with its version (for example the output of `pip freeze`).")
       summary_version_pin <- c(summary_version_pin, "No list of Python package versions (requirements.txt or similar) was found. Consider adding one to improve computational reproducibility.")
     }
   }

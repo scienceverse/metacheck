@@ -84,11 +84,10 @@
     ifelse(!is.na(dup_loc) & nzchar(dup_loc), paste0(" at `", dup_loc, "`"), ""),
     files$file_name[kept_idx],
     ifelse(!is.na(kept_loc) & nzchar(kept_loc), paste0(" at `", kept_loc, "`"), ""))
-  report <- c("#### Duplicate files across repo mirrors", sprintf(
+  report <- c("#### Duplicate files", sprintf(
     paste0(
-      "%d file%s %s byte-identical to another file already in the run ",
-      "(the paper links more than one repository/component that mirrors ",
-      "the same materials). %s only run once, from its first occurrence, ",
+      "%d file%s %s byte-identical to another file already in the run. ",
+      "%s only run once, from its first occurrence, ",
       "to avoid wasted duplicate execution: %s."),
     n_dup, plural(n_dup), plural(n_dup, "is", "are"),
     plural(n_dup, "It was", "They were"),
@@ -153,7 +152,7 @@
   reported <- .repro_inputs_to_report(missing_inputs, execute)
   if (nrow(reported) == 0)
     return(list(reported = reported, table = NULL,
-                text = if (!isTRUE(execute)) "Every data file the code reads is either produced by an earlier script or present in the repository."))
+                text = if (!isTRUE(execute)) "Every data file whose name is written out in the code is either produced by a script or present in the repository. Names built while the code runs, and web addresses, were not checked."))
   if (isTRUE(execute))
     return(list(reported = reported,
                 text = sprintf(
@@ -219,11 +218,13 @@
   if (nrow(nodep) == 0) return(NULL)
   sentence <- if (lang == "Python")
     paste0("**%d script%s could not run because %s own dependency is ",
-           "unavailable** \u2014 the package failed to `pip install`. This is an ",
+           "unavailable** \u2014 the package is not installed where the code ran, or ",
+           "it failed to `pip install`. This is an ",
            "infrastructure limitation, not a defect in the paper's code, so ",
            "it does **not** force the traffic light red.") else
     paste0("**%d script%s could not run because %s own dependency is ",
-           "unavailable** \u2014 the package failed to install from both live ",
+           "unavailable** \u2014 the package is not installed where the code ",
+           "ran, or it failed to install from both live ",
            "CRAN and the CRAN Archive (or a GitHub/URL source could not be ",
            "resolved). This is an infrastructure limitation, not a defect in ",
            "the paper's code, so it does **not** force the traffic light red.")

@@ -10,7 +10,7 @@ pubpeer_comments(doi)
 \item{doi}{a vector of paper DOIs}
 }
 \value{
-a dataframe with information from pubpeer
+a data frame with one row for each value of \code{doi} and the columns \code{doi}, \code{total_comments}, \code{url} and \code{users}, or NULL when PubPeer did not answer or answered with an error
 }
 \description{
 Takes a DOI, and retrieves information from pubpeer related to post-publication peer review comments.

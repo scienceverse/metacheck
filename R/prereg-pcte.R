@@ -133,7 +133,8 @@ pcte_info <- function(id, id_col = "id", cache = FALSE) {
 # `list` adds the paper_id column.
 .prereg_pcte_report <- function(pc, list = FALSE) {
   when <- ifelse(is.na(pc$registered_prospectively), "no start date",
-                 ifelse(pc$registered_prospectively, "before it started",
+                 ifelse(pc$registered_prospectively,
+                        ifelse(pc$days_registered_after_start %in% 0, "on the day it started", "before it started"),
                         sprintf("%d days after it started", pc$days_registered_after_start)))
   outcomes <- gsub("\n", " ", pc$primary_outcomes_registered, fixed = TRUE)
   outcomes <- ifelse(nchar(outcomes) > 300, paste0(substr(outcomes, 1, 297), "..."), outcomes)

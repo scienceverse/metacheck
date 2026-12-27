@@ -4,13 +4,17 @@
 #' Check under which license the paper is published.
 #'
 #' @details
-#' Reads the license bibr extracted from the document (its SPDX identifier,
-#' link, or statement) and, when none is present, searches the text for a
-#' Creative Commons license ("CC BY 4.0", a creativecommons.org link,
-#' "Creative Commons Attribution License") or "all rights reserved". An open
-#' license (CC BY, CC BY-SA, CC0, PDDL, ODC-BY) is green; a license that
-#' restricts commercial reuse or derivatives, or "all rights reserved", is
-#' yellow; no license found is na.
+#' Reads the license in the paper's information (its SPDX identifier, link, or
+#' statement, from bibr or the publisher's XML). When that gives no license
+#' the check knows, it takes the one in the Crossref or OpenAlex record that
+#' bibr matched to the paper, and after that searches the text for a Creative
+#' Commons license ("CC BY 4.0", a creativecommons.org link, "Creative Commons
+#' Attribution License") or "all rights reserved". An open license (CC BY,
+#' CC BY-SA, CC0, PDDL, ODC-BY, or the Public Domain Mark) is green; a license
+#' that restricts commercial reuse or derivatives, "all rights reserved", or
+#' any other SPDX identifier is yellow. When no license the check knows was
+#' found, the light is na, also when the paper gives a publisher's own license.
+#' A list of papers gives info, or na when no license was found in any of them.
 #'
 #' @keywords general
 #'

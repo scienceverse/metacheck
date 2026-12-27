@@ -122,7 +122,7 @@ utils::globalVariables(".data")
 # An absence of flags is therefore never evidence that a dataset is clean.
 .dv_careless_coverage_text <- function(n_scored, n_skipped) {
   scope <- if (n_skipped > 0)
-    sprintf("Only %d of %d data file%s could be screened: the rest had no detectable multi-item scale block, or too few respondents. ",
+    sprintf("Only %d of %d data file%s could be screened: the rest had no detectable multi-item scale block, too few respondents, or no identifier column. ",
             n_scored, n_scored + n_skipped, plural(n_scored + n_skipped)) else ""
   paste0(
     "**What this does not cover.** ", scope,
@@ -329,7 +329,7 @@ utils::globalVariables(".data")
   n_files <- length(specs)
   total_drop <- sum(vapply(specs, function(s) s$n_drop, integer(1)))
   intro <- sprintf(
-    "%d of the %d data file%s %s a Qualtrics survey export. The table below summarises the response metadata Qualtrics records for every survey (not the substantive question columns): how many rows look like previews or unfinished responses that usually need dropping before analysis, the typical completion time (with a count of implausibly fast responses), the data-collection window, and which Qualtrics fields carry personal information to review before sharing.",
+    "%d of the %d data table%s %s a Qualtrics survey export. The table below summarises the response metadata Qualtrics records for every survey (not the substantive question columns): how many rows look like previews or unfinished responses that usually need dropping before analysis, the typical completion time (with a count of implausibly fast responses), the data-collection window, and which Qualtrics fields carry personal information to review before sharing.",
     n_files, n_previews, plural(n_previews),
     if (n_files == 1) "is" else "are")
   note <- if (total_drop > 0)
@@ -786,9 +786,9 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
         findings[[length(findings) + 1L]] <- data.frame(
           source_file = fname, column = NA_character_, label = s$name,
           check = "Colour coding",
-          detail = sprintf("%d cell%s %s fill colour to encode information; colour is lost on CSV export.",
+          detail = sprintf("%d cell%s %s a fill colour; if the colour carries information, it is lost on CSV export.",
                            s$color_cells, plural(s$color_cells),
-                           plural(s$color_cells, "uses", "use")))
+                           plural(s$color_cells, "has", "have")))
       }
       if (length(s$merges) > 0) {
         findings[[length(findings) + 1L]] <- data.frame(
@@ -825,16 +825,33 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
 # Human-readable rollup of the spreadsheet findings, appended to data_validate's
 # summary_text. Mirrors the former spreadsheet_check module's summary wording.
 .dv_spreadsheet_summary_text <- function(findings_df, n_files) {
-  n_flagged_files <- length(unique(findings_df$source_file))
-  sprintf("%d of %d spreadsheet file%s %s at least one formatting issue (colour coding, merged cells, empty rows/columns, or an offset header).",
+  n_flagged_files <- .dv_spreadsheet_flagged_n(findings_df)
+  paste(c(
+    if (n_flagged_files > 0) sprintf("%d of %d spreadsheet file%s %s at least one formatting issue (colour coding, merged cells, empty rows/columns, or an offset header).",
           n_flagged_files, n_files, plural(n_files),
-          if (n_flagged_files == 1) "has" else "have")
+          if (n_flagged_files == 1) "has" else "have"),
+    .dv_spreadsheet_unseen_text(findings_df)), collapse = " ")
+}
+
+# The findings that only say that the colour, merged cells and empty rows and
+# columns of a file could not be looked at: that is no formatting issue.
+.dv_spreadsheet_unseen <- c("Un-inspectable (.xls)", "Unreadable")
+
+.dv_spreadsheet_flagged_n <- function(findings_df) {
+  length(unique(findings_df$source_file[!findings_df$check %in% .dv_spreadsheet_unseen]))
+}
+
+# NULL when every file could be looked at
+.dv_spreadsheet_unseen_text <- function(findings_df) {
+  n <- length(unique(findings_df$source_file[findings_df$check %in% .dv_spreadsheet_unseen]))
+  if (n > 0) sprintf("Colour, merged cells and empty rows/columns could not be inspected in %d spreadsheet file%s (an old .xls file, or one that could not be parsed).",
+                     n, plural(n))
 }
 
 # Report section for spreadsheet-formatting findings, appended after the
 # per-column "Potential Issues" table.
 .dv_spreadsheet_report <- function(findings_df, n_files) {
-  n_flagged_files <- length(unique(findings_df$source_file))
+  n_flagged_files <- .dv_spreadsheet_flagged_n(findings_df)
   tbl <- findings_df |>
     dplyr::transmute(File = .data$source_file, Sheet = .data$label,
                      Issue = .data$check, Detail = .data$detail)
@@ -842,6 +859,7 @@ data_validate_dist_facets <- function(plot_specs, max_facets = .dv_max_facets) {
     sprintf("We examined %d spreadsheet file%s in the repository; %d %s at least one formatting issue.",
             n_files, plural(n_files), n_flagged_files,
             if (n_flagged_files == 1) "has" else "have"),
+    .dv_spreadsheet_unseen_text(findings_df),
     scroll_table(tbl, maxrows = 20),
     "Spreadsheet formatting such as colour, merged cells, and blank rows/columns is not preserved when data are read programmatically or exported to CSV. Store data as a plain rectangular table (one header row, one column per variable, no colour-encoded meaning) so it is machine-readable.")
 }
