@@ -182,3 +182,21 @@ test_that("stats reads a sentence with an exponent that has a true minus sign", 
   expect_equal(res$raw, c("F(1,41) = 5.95, p = 0.019", "t(41) = 2.98, p = 6.46e-3"))
   expect_equal(res$reported_p, c(.019, .00646))
 })
+
+test_that("stats keeps a separated t sign and raised decimals / scientific p-values at printed precision", {
+  parts <- c("t(35)=− 4.36, p = 1.09e-4", "t(20) = - 2.00, p = .059", "t(20) = −2.00, p = .059")
+  tab <- stats(paste(parts, collapse = "; "))
+  expect_identical(tab$raw, parts)
+  expect_equal(tab$test_value, c(-4.36, -2, -2))
+  expect_equal(tab$error, c(FALSE, FALSE, FALSE))
+
+  sci <- c("t(35) = 4.36, p = 1.09e-4", "t(35) = 4.36, p = 1.09 \u00d7 10\u22124",
+           "t(35) = 4.36, p = 1.32e-5", "t(35) = 4\u22c536, p < 0\u22c5001")
+  sentence <- paste(sci, collapse = "; ")
+  tab2 <- stats(sentence, OneTailedTxt = TRUE)
+  expect_equal(tab2$raw, sci)
+  expect_equal(tab2$reported_p, c(1.09e-4, 1.09e-4, 1.32e-5, .001))
+  expect_equal(tab2$error, c(FALSE, FALSE, TRUE, FALSE))
+  expect_identical(.statcheck_text("p = 1.20e\u22124"), "p = 0.000120")
+  expect_identical(.statcheck_text("p = 2e\u2212999"), "p = 2e-999")
+})

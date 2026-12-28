@@ -45,6 +45,22 @@ test_that("coi_check takes the statement under a conflict-of-interest heading (#
   expect_equal(mo$traffic_light, "red")
   mo <- suppressMessages(module_run(coi_paper("Financial disclosure", "None."), "coi_check"))
   expect_equal(mo$traffic_light, "red")
+
+  # A detached answer must also be present verbatim in this paper.
+  answer <- "The authors declare that they have no conflicts of interest."
+  p <- coi_paper("Conflict of interest", answer)
+  p$text$section_id <- c(1, 1)
+  p$info$coi_statement <- answer
+  expect_equal(.coi_section_statement(p)$text, paste("Conflict of interest", answer))
+  p$info$coi_statement <- "A different author's conflicts of interest."
+  expect_equal(.coi_section_statement(p)$text, "Conflict of interest")
+
+  p <- coi_paper("Competing interests", "None declared.")
+  p$section$header[1] <- "Competing interest: See page 12"
+  p$text$section_id[1] <- NA
+  expect_equal(.coi_section_statement(p)$text, "Competing interests None declared.")
+  p$section$header[1] <- "Competing interest: A consults for a company. See page 12"
+  expect_match(.coi_section_statement(p)$text, "A consults")
 })
 
 test_that("coi_check: nothing to disclose, under a heading of only 'Disclosure'", {

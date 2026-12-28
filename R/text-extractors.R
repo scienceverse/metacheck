@@ -56,7 +56,10 @@ extract_urls <- function(paper) {
 # with an optional squared sign: before a p, it is partial eta squared
 # written with its subscript after it ("eta-squared p = .06"), which
 # extract_p_values() and extract_eq() do not read as a p-value (#336)
-.eta_p_prefix <- "[\u03b7\u019e\u0220\u0273]\\s*[\u00b22\u2082]?\\s*"
+# Mathematical bold, italic and sans-serif eta occur in both PDF and XML.
+.eta_variants <- "\u019e\u0220\u0273\U0001d6c8\U0001d702\U0001d73c\U0001d776\U0001d7b0"
+.eta_letter <- paste0("[\u03b7", .eta_variants, "]")
+.eta_p_prefix <- paste0(.eta_letter, "\\s*[\u00b22\u2082]?\\s*")
 
 # Names written after p, glued or after a space, hyphen or underscore, that
 # make it a corrected or otherwise named p-value ("pFWE = .006", "p adj =
@@ -255,7 +258,9 @@ extract_p_values <- function(paper) {
   power <- "\\s*[-\u2212\u2013\u2014\u00c0\u207b]\\s*[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+"
   number <- paste0("(?:0?\\.\\d+|0,\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]", power, "|[x\u00d7]\\s*10\\s*\\^?", power, ")|",
                    "10\\s*\\^?", power, "|(?i:n\\.?s\\.?))")
-  cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
+  cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z\\p{Lm}]*\\s*$")
+  named <- "(?i)^(?:adjusted\\s+)?p\\s*[-\u2010\u2011\u2013\u2212]?\\s*values?\\b"
+  trailing <- "(?:^|\\s)[<>\u2264\u2265]$"
   # a number that no p-value can be; the number of a heading between the rows
   # ("Study 2") does not count
   no_p <- function(cells) {
@@ -271,29 +276,43 @@ extract_p_values <- function(paper) {
   out <- list()
   for (i in seq_len(nrow(tb))) {
     ct <- tb$contents[[i]]
-    if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
+    if (!is.list(ct) || length(ct) < 2) next
     split_tbl <- .table_split_header(ct, depths[[i]])
     if (is.null(split_tbl)) next
-    # "0\u00b70079", in the style of The Lancet (#648)
+    # "0\u00b70079", in the style of The Lancet (#648), plus fullwidth/small
+    # comparators and raised-dot powers of ten
     rows <- lapply(split_tbl$data, \(row) {
       row <- vapply(row, \(v) as.character(v %NA% ""), "", USE.NAMES = FALSE)
-      gsub("(?<=\\d)[\u00b7\u2022\u2219](?=\\d)", ".", trimws(row), perl = TRUE)
+      .stat_numeric_text(chartr("\ufe64\ufe65\uff1c\uff1e", "<><>", trimws(row)))
     })
-    fam <- .table_header_family(split_tbl$header)
-    ends_p <- which(is.na(fam) & .p_ends_name(split_tbl$header))
-    column <- \(k) vapply(rows, \(row) if (k <= length(row)) row[[k]] else "", "")
-    p_col <- c(which(fam %in% "p"), Filter(\(k) !no_p(column(k)), ends_p))
+    # A PDF can break the heading at the hyphen ("P- value"). Without a
+    # caption, require an explicit p-value heading, since a bare "p" can also
+    # label a probability. Leave the absent text_id missing.
+    no_caption <- is.na(tb$text_id[[i]])
+    last_hdr <- sub("^.* / ", "", split_tbl$header)
+    p_named <- grep(named, last_hdr, perl = TRUE)
+    if (no_caption) {
+      p_col <- p_named
+    } else {
+      fam <- .table_header_family(split_tbl$header)
+      ends_p <- which(is.na(fam) & .p_ends_name(split_tbl$header))
+      column <- \(k) vapply(rows, \(row) if (k <= length(row)) row[[k]] else "", "")
+      p_col <- union(p_named, c(which(fam %in% "p"), Filter(\(k) !no_p(column(k)), ends_p)))
+    }
     found <- character(0)
     above <- character(0)
+    previous <- rep("=", length(split_tbl$header))
     for (row in rows) {
+      pending <- rep("=", length(split_tbl$header))
       # "p | .92 | .80 | .41", "Anxiety | Sig. | .02 | .31": the row holds the
       # p-values of its columns. Not with "P" alone, which is phosphorus as
       # well, nor with "p" and words after it ("p | Dropout rate | 0.3")
       label <- row[seq_len(min(2, length(row)))]
-      at <- which(label != "P" & names_p(label))[1]
-      p_row <- !is.na(at) && !no_p(row[-seq_len(at)]) &&
-        !(label[[at]] == "p" && any(grepl("[A-Za-z]{3}", row[-seq_len(at)])))
+      at_lbl <- which(label != "P" & names_p(label))[1]
+      p_row <- !no_caption && !is.na(at_lbl) && !no_p(row[-seq_len(at_lbl)]) &&
+        !(label[[at_lbl]] == "p" && any(grepl("[A-Za-z]{3}", row[-seq_len(at_lbl)])))
       for (k in which(nzchar(row))) {
+        if (no_caption && !k %in% p_col) next
         cell <- row[[k]]
         # A cell over several columns or rows stands in the export once for
         # each: a p-value that repeats the row above from its first cell on, a
@@ -301,10 +320,18 @@ extract_p_values <- function(paper) {
         same_row <- k > 1 && k <= length(above) && any(nzchar(row[seq_len(k - 1)])) &&
           identical(row[seq_len(k)], above[seq_len(k)])
         if (same_row) next
-        if ((k %in% p_col || (p_row && k > at)) && grepl(cell_value, cell, perl = TRUE)) {
+        if (k %in% p_col && grepl(trailing, cell, perl = TRUE)) {
+          # A comparison may wrap above its value in a narrow column.
+          # Only carry it to the very next row of that column.
+          pending[k] <- substring(cell, nchar(cell))
+          cell <- trimws(sub(trailing, "", cell, perl = TRUE))
+          if (!nzchar(cell)) next
+        }
+        if ((k %in% p_col || (p_row && k > at_lbl)) && grepl(cell_value, cell, perl = TRUE)) {
           m <- regmatches(cell, regexec(cell_value, cell, perl = TRUE))[[1]]
-          found <- c(found, paste0("p ", if (nzchar(m[[2]])) m[[2]] else "=", " ", m[[3]]))
-        } else {
+          op <- if (nzchar(m[[2]])) m[[2]] else if (grepl("^[nN]", m[[3]])) "=" else if (k %in% p_col) previous[k] else "="
+          found <- c(found, paste0("p ", op, " ", m[[3]]))
+        } else if (!no_caption) {
           hit <- regmatches(cell, gregexpr(pattern, cell, perl = TRUE))[[1]]
           repeated <- cell %in% c(if (k > 1) row[[k - 1]], if (k <= length(above)) above[[k]])
           if (length(hit) && repeated && nchar(cell) > nchar(hit[[1]]) + 10) next
@@ -312,11 +339,14 @@ extract_p_values <- function(paper) {
         }
       }
       above <- row
+      previous <- pending
     }
     if (!length(found)) next
     at <- line[[i]]
+    sec_id <- if (!is.na(at)) tx[["section_id"]][at] else if ("section_id" %in% names(tb)) tb$section_id[[i]] else NA_integer_
+    para_id <- if (!is.na(at)) tx[["paragraph_id"]][at] else NA_integer_
     out[[length(out) + 1L]] <- data.frame(
-      paper_id = tb$paper_id[[i]], section_id = tx[["section_id"]][at], paragraph_id = tx[["paragraph_id"]][at],
+      paper_id = tb$paper_id[[i]], section_id = sec_id, paragraph_id = para_id,
       text_id = tb$text_id[[i]], text = found, place = "table_cell")
   }
   if (!length(out)) return(NULL)
@@ -378,6 +408,8 @@ extract_p_values <- function(paper) {
   # operator is invalid for atomic vectors" (U150)
   if (is.character(paper))
     paper <- data.frame(text = paper, text_id = seq_along(paper))
+  # repair bibr text$formatted superscripts/subscripts before reading statistics
+  paper <- .stat_formatted_text(paper)
   # "p = 0\u00B70079" in the style of The Lancet (#648)
   paper <- .stat_decimal_point(paper)
   # "the p-value was 0.14", "p = .88, .37 and .54"
@@ -457,7 +489,6 @@ extract_p_values <- function(paper) {
     return = "match",
     perl = TRUE, ignore.case = FALSE
   )
-  p <- p[!grepl("^[\u03b7\u019e\u0220\u0273]", p$text), , drop = FALSE]
 
   # where each p-value stands, and the p-values in the cells of the tables,
   # which are no sentence of the text (#736)
@@ -466,6 +497,8 @@ extract_p_values <- function(paper) {
     cells <- .p_table_cells(paper, pattern)
     if (!is.null(cells)) p <- dplyr::bind_rows(p, cells)
   }
+  # In sentences and table cells the p in "𝜂2 p = .06" belongs to eta (#336).
+  p <- p[!grepl(paste0("^", .eta_letter), p$text), , drop = FALSE]
 
   # get operator
   op_pattern <- paste0("[", operators, "]{1,2}")
@@ -578,6 +611,8 @@ extract_eq <- function(paper) {
   # below (U150)
   if (is.character(paper))
     paper <- data.frame(text = paper, text_id = seq_along(paper))
+  # repair bibr text$formatted superscripts/subscripts before reading statistics
+  paper <- .stat_formatted_text(paper)
   # "p = 0\u00B70079" in the style of The Lancet (#648)
   paper <- .stat_decimal_point(paper)
   # "\u03C7 2 (10) = 9.61": the chi joined to its 2 (#351)

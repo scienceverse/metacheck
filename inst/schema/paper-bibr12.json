@@ -399,6 +399,13 @@
             "integer",
             "null"
           ]
+        },
+        "where": {
+          "description": "bibr 13.x location of the link, including running headers and footers (furniture)",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

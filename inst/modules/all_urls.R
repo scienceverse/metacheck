@@ -15,11 +15,16 @@
 #'   `paper$url` table with plain-text URLs and gives each its full address
 #'   (opt-in pending validation; default `FALSE` lists only what is written
 #'   in the text)
+#' @param scope with `use_bibr = TRUE`, `"main"` (default) reports main text and
+#'   table links, `"article"` omits publication notices and `"with_furniture"`
+#'   adds running header and footer links recorded by bibr.
 #' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-all_urls <- function(paper, use_bibr = FALSE, llm = llm_use()) {
-  if (isTRUE(use_bibr)) return(.all_urls_run(paper))
+all_urls <- function(paper, use_bibr = FALSE, scope = "main", llm = llm_use()) {
+  scope <- match.arg(scope, c("main", "article", "with_furniture"))
+  if (isTRUE(use_bibr)) return(.all_urls_run(paper, scope))
+  if (scope != "main") stop("Set use_bibr = TRUE to select an alternative scope.", call. = FALSE)
 
   # detailed table of results ----
   table <- extract_urls(paper)

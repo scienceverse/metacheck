@@ -722,3 +722,72 @@ test_that("extract_p_values reads every p-value of a list", {
   # a list may be followed by its effect sizes
   expect_equal(extract_p_values(test_paper("Both fell, ps = .04 and .03, ds = 0.30 and 0.41."))$p_value, c(.04, .03))
 })
+
+test_that("raised decimals and multiplication by a power of ten stay distinct", {
+  txt <- c("F(2, 45) = 3\u22c541, p = 0\u22c5040", "p = 6\u22c510\u22124", "p < 3\u00b710^-4",
+           "p = 2.3 10\u22125", "p = 1.2 10^-3")
+  expect_equal(extract_p_values(txt)$p_value, c(.04, .0006, .0003, .000023, .0012))
+  expect_equal(extract_eq(txt)$rhs, c("3.41", "0.040", "6\u00d710-4", "3\u00d710^-4",
+                                       "2.3\u00d710-5", "1.2\u00d710^-3"))
+  expect_identical(.stat_numeric_text("0\u22c510\u20130\u22c520"), "0.10\u20130.20")
+  other <- c("2 \u22c5 3", "p = .4 10\u201314", "p = 0.4 10\u22124", "n = 2.5 10\u22124")
+  expect_identical(.stat_numeric_text(other), other)
+})
+
+test_that("mathematical eta keeps its subscript and the next p-value survives", {
+  for (eta in c("\U0001d6c8", "\U0001d702", "\U0001d73c", "\U0001d776", "\U0001d7b0")) {
+    text <- paste0("F(1, 20) = 5, ", eta, "2 p = .20, p = .037.")
+    paper <- test_paper(text)
+    expect_equal(extract_p_values(paper)$p_value, 0.037)
+    expect_equal(extract_eq(paper)$lhs, c("F", "\u03b72 p", "p"))
+    paper$text$formatted <- sub(paste0(eta, "2 p"),
+                                paste0("<i>", eta, "</i><sup>2</sup> <sub>p</sub>"), text)
+    expect_equal(extract_p_values(paper)$p_value, 0.037)
+    expect_equal(module_run(paper, "stat_effect_size")$table$es, "\u03b7p\u00b2 = .20")
+    expect_equal(paper$text$text, text)
+  }
+})
+
+test_that("partial eta in a table cell cannot contribute a p-value", {
+  p <- test_paper("Table 1. Effects.")
+  p$table <- data.frame(table_id = 1L, section_id = 1L, text_id = 1L)
+  p$table$contents <- list(list(
+    c("Group", "Results"),
+    c("A", "\U0001d7022 p < .001, p = .42"),
+    c("B", "\u03b7\u00b2 p = .12")
+  ))
+  expect_equal(extract_p_values(p)$p_value, 0.42)
+})
+
+test_that("a captionless table needs a p-value heading and keeps its missing text_id", {
+  p <- test_paper("We observed p = .41.")
+  p$table <- data.frame(table_id = 1L, section_id = 1L, text_id = NA_integer_)
+  p$table$contents <- list(list(
+    c("Group", "Model / P- value", "Adjusted p\u2010value", "p", "Rate"),
+    c("A", "8.0 \u00d7 10\u22127", "0\u00b7012", "0.32", "0.5"),
+    c("B", "1.3e\u2212 04", "2\u00d710\u207b\u2075", "0.62", "0.2"),
+    c("C", "\ufe640.05\u1d43", "10^-7", "0.11", "0.1"),
+    c("D", "0.1\u20130.2", "1", "0.22", "0.9")
+  ))
+  pv <- extract_p_values(p)
+  expect_equal(pv$place, c("body", rep("table_cell", 6L)))
+  expect_true(all(is.na(pv$text_id[-1L])))
+  expect_equal(pv$p_value, c(0.41, 8e-7, 0.012, 1.3e-4, 2e-5, 0.05, 1e-7), tolerance = 1e-14)
+  expect_equal(pv$p_comp[6], "<")
+  expect_equal(nrow(module_run(p, "stat_p_exact")$table), 7L)
+})
+
+test_that("a comparison wraps only to the next row in the same p column", {
+  p <- test_paper("Table 1. Effects.")
+  p$table <- data.frame(table_id = 1L, section_id = 1L, text_id = 1L)
+  p$table$contents <- list(list(
+    c("Group", "p", "P-value"),
+    c("A", "<", "0.03 <"),
+    c("B", ".02", ".005"),
+    c("C", ">", "<"),
+    c("D", "", "\u2264.004"),
+    c("E", ".15", "n.s.")
+  ))
+  expect_equal(extract_p_values(p)$text,
+               c("p = 0.03", "p < .02", "p < .005", "p \u2264 .004", "p = .15", "p = n.s."))
+})

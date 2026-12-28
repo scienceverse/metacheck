@@ -44,20 +44,19 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = 
 
   # table ----
 
+  candidates <- .funding_sentences(paper)
   if (isTRUE(overinclusive)) {
     # the looser search: every sentence with a funding and a study term, and
     # every sentence the normal search finds, so that the looser search never
     # finds less than the normal one (#719)
-    sentences <- paper |>
-      text_search() |>
+    sentences <- candidates |>
       dplyr::select(paper_id, text) |>
       dplyr::reframe(text = rtransparent_funding(text, collapse = FALSE), .by = paper_id)
     table <- dplyr::bind_rows(.funding_overinclusive(paper), sentences) |>
       dplyr::filter(!is.na(text) & nzchar(text)) |>
       dplyr::distinct()
   } else {
-    table <- paper |>
-      text_search() |>
+    table <- candidates |>
       dplyr::select(paper_id, text) |>
       dplyr::summarise(text = rtransparent_funding(text), .by = paper_id) |>
       dplyr::filter(!is.na(text) & nzchar(text))
@@ -207,4 +206,27 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = 
     summary_text = summary_text,
     report = report
   )
+}
+
+# Keep a contributor named Grant from matching the detector's 'Grant X' heading.
+.funding_sentences <- function(paper) {
+  tx <- text_search(paper)
+  if (!"section_type" %in% names(tx)) return(tx)
+  suspect <- tx$section_type %in% c("title", "author_contributions") &
+    grepl("\\bGrant [A-Z]", tx$text)
+  if (!any(suspect)) return(tx)
+  authors <- paper_table(paper, "author")
+  if (!all(c("paper_id", "given", "family") %in% names(authors))) return(tx)
+  full_names <- paste(authors$given, authors$family)
+  complete <- nzchar(trimws(authors$given), keepNA = TRUE) & nzchar(trimws(authors$family), keepNA = TRUE)
+  for (j in which(complete & grepl("Grant ", full_names, fixed = TRUE))) {
+    rows <- which(suspect & tx$paper_id == authors$paper_id[j] & grepl(full_names[j], tx$text, fixed = TRUE))
+    rest <- gsub(full_names[j], "", tx$text[rows], fixed = TRUE)
+    rest <- gsub("\\bfunding\\s+acquisition\\b", "", rest, ignore.case = TRUE)
+    other <- grepl("\\b(fund|grant|financ|award|support|sponsor|scholarship|fellowship|contract)|\\d{3}",
+                   rest, ignore.case = TRUE)
+    # Keep the position so neighbouring title lines still refer to the same rows.
+    tx$text[rows[!other]] <- ""
+  }
+  tx
 }

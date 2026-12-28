@@ -54,9 +54,11 @@
                     "and\\b(?!\\s+(?:sources?\\s+of\\s+)?(?:fund|financ|disclos|declar|ethic|acknowledg|author|",
                     "data\\s+avail|consent|informed|conflict|competing|use\\s+of|generative|ai\\b))|",
                     "(?:between|among|amongst|in|on|as|at|within|from|during|across|under|with)\\b)")
-  names_coi <- grepl(paste0("conflicts?of(?:competing)?interests?|competinginterests?|",
-                            "declarationsof(?:conflicting)?interests?|declarationof(?:conflicting)?interests?|",
-                            "dualit(?:y|ies)ofinterests?|^disclosures?(?:statement)?$"), head_flat, perl = TRUE) &
+  heading <- paste0("conflicts?of(?:competing)?interests?|competinginterests?|",
+                    "declarationsof(?:conflicting)?interests?|declarationof(?:conflicting)?interests?|",
+                    "dualit(?:y|ies)ofinterests?")
+  bare <- paste0("^(?:", heading, ")(?:statement)?$")
+  names_coi <- grepl(paste0(heading, "|^disclosures?(?:statement)?$"), head_flat, perl = TRUE) &
     !grepl("financialdisclosure", head_flat, fixed = TRUE) &
     !grepl(subject, sec$header, ignore.case = TRUE, perl = TRUE)
   sec <- sec[names_coi, , drop = FALSE]
@@ -83,6 +85,20 @@
       body <- sub("\n\n.*", "", said)
     }
     head <- trimws(sec$header[i] %||% "")
+    if (!any(nzchar(trimws(body[!is.na(body)])))) {
+      flat <- gsub("[^a-z]", "", tolower(head))
+      # A front-page pointer sometimes precedes the actual declaration.
+      if (grepl("\\bsee\\s+page\\s+\\d+\\.?$", head, ignore.case = TRUE, perl = TRUE) &&
+          grepl(bare, sub("seepage$", "", flat), perl = TRUE) &&
+          sum(sec$paper_id == sec$paper_id[i], na.rm = TRUE) > 1L) return(NULL)
+      # Columns or footnotes can detach the answer from a bare heading.
+      # Require the declared statement verbatim in this paper's text.
+      if (grepl(bare, flat, perl = TRUE)) {
+        printed <- tx$text[tx$paper_id == sec$paper_id[i]]
+        about <- grepl(heading, gsub("[^a-z]", "", tolower(declared$text)), perl = TRUE)
+        body <- declared$text[declared$paper_id == sec$paper_id[i] & declared$text %in% printed & about]
+      }
+    }
     # a heading of only "Disclosure(s)" holds other statements too ("Statement
     # of Inclusion", "Benefit Sharing" in Ecology and Evolution): it counts only
     # when its paragraph is about interests, or says that there is nothing to

@@ -66,7 +66,8 @@
   url = c(
     url_id = "int", href = "chr", link_text = "chr", text_id = "int",
     start = "int", end = "int",
-    table_id = "int" # 12.5: a link printed in a table cell
+    table_id = "int", # 12.5: a link printed in a table cell
+    where = "chr" # 13.0: body, references, table, furniture
   ),
   bib = c(
     bib_id = "int", text_id = "int", bib_type = "chr", doi = "chr",
@@ -694,7 +695,8 @@
 # Columns added in bibr 13.0 (stripped when writing 12.0 or 12.6)
 .bibr13_only <- list(
   cols = list(
-    text = "kind"
+    text = "kind",
+    url = "where"
   ),
   tables = c("bib_author", "equation", "stat")
 )

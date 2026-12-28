@@ -62,6 +62,20 @@ test_that(".jats_table_grid: the cells of a table, with spans filled in, and the
   expect_equal(.jats_table_tei(xml2::read_xml("<table/>"), character(0)), "")
 })
 
+test_that("a JATS funder identifier does not absorb the institution name", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group>",
+    "<article-title>Test</article-title></title-group></article-meta></front>",
+    "<body><sec><title>Funding</title><p><funding-source><institution-wrap>",
+    '<institution-id institution-id-type="ror">https://ror.org/00abc1234</institution-id>',
+    "<institution>Example Research Institute</institution>",
+    "</institution-wrap></funding-source></p></sec></body></article>"), f)
+  p <- read(f)
+  expect_true("https://ror.org/00abc1234 Example Research Institute" %in% p$text$text)
+  expect_equal(module_run(p, "all_urls", use_bibr = TRUE)$table$url, "https://ror.org/00abc1234")
+})
+
 test_that("read - JATS: the text of a structured reference has a space between given name and surname", {
   f <- withr::local_tempfile(fileext = ".xml")
   writeLines(paste0(

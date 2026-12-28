@@ -422,6 +422,12 @@
       "inline-formula" = ,
       "disp-formula" = .tei_esc(.jats_math_text(ch)),
       "break" = " ",
+      # Keep a structured funder's ROR URL or registry DOI separate from
+      # the adjacent institution name, even without intervening whitespace.
+      "institution-id" = {
+        id <- .jats_inline(ch, ids)
+        if (identical(xml2::xml_name(node), "institution-wrap")) paste0(" ", id, " ") else id
+      },
       "list-item" = ,
       p = paste0(" ", .jats_inline(ch, ids), " "),
       # floats, footnotes and labels inside a paragraph are read on their own

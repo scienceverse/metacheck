@@ -32,7 +32,9 @@ test_that("write_bibr_jsonl, read_bibr_corpus, list_bibr_corpus, and read() hand
       bib = list(),
       bib_author = list(),
       xref = list(),
-      url = list(),
+      url = list(list(
+        url_id = 1L, href = "https://example.org/page", where = "furniture"
+      )),
       figure = list(),
       table = list(),
       footnote = list(),
@@ -86,6 +88,7 @@ test_that("write_bibr_jsonl, read_bibr_corpus, list_bibr_corpus, and read() hand
   expect_equal(loaded_plain$p1$stat$df, "(20)")
   expect_equal(loaded_plain$p1$eq$df, "(20)")
   expect_equal(loaded_plain$p1$equation$latex, "y = ax + b")
+  expect_equal(loaded_plain$p1$url$where, "furniture")
 
   # 2. `bibr batch --format jsonl-zst` root dir with --force shard deduplication
   can_zst <- requireNamespace("archive", quietly = TRUE) ||

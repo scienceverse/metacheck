@@ -74,6 +74,17 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
                   "ourworldindata",
                   on_request)
 
+  # A printed doi: or www. address can name a location without a scheme.
+  # Require a sharing clause, excluding survey hosts and figure or citation
+  # DOIs. As with http, the address alone is no evidence of a repository.
+  bare_address <- "\\b(doi:\\s*10[.][0-9]{4,9}/[a-z0-9]|www[.][a-z0-9-]+[.][a-z])"
+  bare_share <- paste0(
+    "\\b(data(sets?)?|code|scripts?|software|materials?|questionnaires?|instruments?)\\b",
+    "[^.;!?]{0,90}\\b(available|accessible|deposited|(can|may) be (accessed|downloaded|obtained|found))\\b",
+    "[^.;!?]{0,45}\\b(at|from|via|on|through|in)\\b[^.;!?]{0,80}", bare_address
+  )
+  bare_prereg <- paste0("\\bpre-?regist(ered|ration)\\s+(on|at|via)\\s+", bare_address)
+
   data_words <- c("data")
   materials_words <- c("\\bmaterials?\\b",
                        "\\bquestionnaires?\\b",
@@ -110,8 +121,9 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   linked <- .open_practices_repo_sentences(paper, candidates)
   named_item <- function(x) grepl(.open_practices_data_item, x$text, ignore.case = TRUE)
   with_place <- function(x, items = FALSE) {
+    bare <- grepl(bare_share, x$text, ignore.case = TRUE, perl = TRUE)
     dplyr::bind_rows(text_search(x, repo_words),
-                     x[key(x) %in% linked | (items & named_item(x)), , drop = FALSE]) |>
+                     x[key(x) %in% linked | bare | (items & named_item(x)), , drop = FALSE]) |>
       dplyr::distinct()
   }
   data <- with_place(data, items = TRUE)
@@ -125,7 +137,7 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     text_search(prereg_words) |>
     text_search("non-?pre-?regist", exclude = TRUE) |>
     text_search("\\b(not|neither|nor|never)\\s+(been\\s+)?((formally|officially|publicly)\\s+)?pre-?regist", exclude = TRUE) |>
-    text_search(repo_words)
+    text_search(c(repo_words, bare_prereg))
   prereg$prereg <- TRUE
 
   # table ----

@@ -183,7 +183,9 @@ ethics_check <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     "ethical\\s+(approval|clearance)",
     "ethically\\s+approved",
     "received\\s+ethical?\\s+approval",
-    "approved\\s+by\\s+(the\\s+)?(ethics|irb|institutional|independent|local|review|research)",
+    # A university's initials can be printed directly before IRB or IACUC.
+    # Only allow this attached form after explicit approval wording.
+    "approved\\s+by\\s+(the\\s+)?(ethics|irb|institutional|independent|local|review|research|[a-z]{1,6}(irb|iacuc)\\b)",
     "approved\\s+by\\s+.{0,60}ethics\\s+(committee|board|panel|sub-?committee)",
     "approved\\s+by\\s+.{0,80}(ethics|research)\\s+.{0,30}(committees?|boards?|panels?|sub-?committees?|council|office|commission)",
     "approved\\s+by\\s+.{0,80}(committees?|boards?|panels?|sub-?committees?|council|commission)\\s+.{0,40}(ethic|research)",

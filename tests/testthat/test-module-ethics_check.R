@@ -186,6 +186,17 @@ test_that("Declaration of Helsinki", {
   expect_true(any(mo$table$ethics))
 })
 
+test_that("institution-prefixed boards require approval wording", {
+  papers <- paperlist(
+    test_paper("All protocols were approved by the ABCIACUC."),
+    test_paper("Recruitment was approved by XYZIRB-14."),
+    test_paper("The ABCIACUC data file contained dates."),
+    test_paper("The release was approved by ABCIRBsoftware.")
+  )
+  mo <- module_run(papers, "ethics_check")
+  expect_equal(mo$summary_table$ethics_approved, c(TRUE, TRUE, FALSE, FALSE))
+})
+
 test_that("animal research committee", {
   module <- "ethics_check"
   paper <- test_paper("All procedures were approved by the Animal Ethics Committee.")

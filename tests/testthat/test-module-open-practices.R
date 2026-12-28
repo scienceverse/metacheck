@@ -203,6 +203,25 @@ test_that("open_practices: the notice rule holds for each paper of a list (E-13b
   expect_equal(mo$traffic_light, "na")
 })
 
+test_that("open_practices: printed addresses name locations only in sharing statements", {
+  statements <- c(
+    "Supplementary data can be found online at doi:10.1000/paper.",
+    "Study data can be accessed via the study site (www.example.org/data).",
+    "Our experiment was preregistered on www.AsPredicted.org.",
+    "The online questionnaire used a web survey host (www.example.org).",
+    "Smith AB. Analysis of online data access. J Methods. doi:10.1000/article.",
+    "Figure 2. Distribution of shared data. Full-size DOI: 10.1000/paper/fig-2.",
+    "Data analysis in daily life. Available online at doi:10.1000/paper."
+  )
+  p <- test_paper(statements)
+  p$info$doi <- "10.1000/paper"
+  mo <- module_run(p, "open_practices")
+  expect_equal(mo$table$text, statements[1:3])
+  expect_equal(mo$table$sharing[1], "supplement")
+  expect_equal(mo$table$prereg, c(FALSE, FALSE, TRUE))
+  expect_false(mo$summary_table$data_open)
+})
+
 test_that("open_practices: a link to the article itself is no repository (#751)", {
   # the sentence a publisher adds to every article with a supplement counted
   # as openly shared data, as any web address was taken as a repository

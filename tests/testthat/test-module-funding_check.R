@@ -1,3 +1,13 @@
+test_that("a contributor named Grant is not a funding heading", {
+  credit <- "Grant Taylor: methodology, funding acquisition."
+  funded <- "Grant Taylor was supported by the Science Foundation, grant 4155."
+  p <- test_paper(c(credit, funded))
+  p$section$section_type <- "author_contributions"
+  p$author <- data.frame(author_id = 1L, given = "Grant", family = "Taylor")
+  expect_equal(module_run(p, "funding_check")$table$text, funded)
+  expect_equal(p$text$text, c(credit, funded))
+})
+
 test_that("funding_check with two funding title lines (U103)", {
   # the if() on a vector of title lines stopped the module for the whole list
   llm_use(FALSE)

@@ -574,7 +574,8 @@ stat_effect_size <- function(paper, llm = llm_use()) {
   by <- c("paper_id", "section_id", "paragraph_id", "text_id")
   text_tbl <- paper |>
     text_search("[0-9]") |>
-    dplyr::select(dplyr::all_of(c(by, "text")))
+    .stat_formatted_text()
+  text_tbl <- text_tbl[, c(by, "text"), drop = FALSE]
 
   eq <- extract_eq(paper)
   # the sentence of each equation row

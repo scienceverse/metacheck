@@ -26,6 +26,7 @@ stats <- function(text, ...) {
 
   # lines with stats must have at least one number
   text <- text_search(text, "[0-9]")
+  text <- .stat_formatted_text(text)
 
   # statcheck finds a test only where a number, a comma and a p-value (or "ns")
   # follow each other: its pattern, RGX_NHST, ends with this. Most sentences with
@@ -105,35 +106,48 @@ stats <- function(text, ...) {
 .statcheck_text <- function(x) {
   # statcheck stops at an exponent with a true minus, and every other result of
   # the sentence was lost with it
-  x <- .plain_exponent(x) |>
+  x <- .stat_numeric_text(x) |>
+    .plain_exponent() |>
+    gsub("(\\bt\\s*\\(\\s*\\d+(?:\\.\\d+)?\\s*\\)\\s*=\\s*)([\u2212-])([ \t]+)(?=\\d)",
+         "\\1\\3\\2", x = _, perl = TRUE) |>
     gsub("[,;]\\s*MS[Ee]?\\s*=\\s*[\\d.,]*\\d(?=\\s*[,;])", "", x = _, perl = TRUE) |>
     .df_brackets() |>
     gsub(paste0(.chi_letter, "(\\s?)\u00b2"), "\\1\\22", x = _, perl = TRUE) |>
-    gsub(paste0("([\u03b7\u019e\u0220\u0273\U0001D702\u03c9\U0001D714]|\u03b5(?!\\s?2\\s))",
+    gsub(paste0("([\u03b7\u019e\u0220\u0273\U0001D6C8\U0001D702\U0001D73C\U0001D776\U0001D7B0\u03c9\U0001D714]|\u03b5(?!\\s?2\\s))",
                 "\\s?([2\u00b2])\\s?_?[pP](?=\\s?[<>=\u2264\u2265])"), "\\1p\\2", x = _, perl = TRUE) |>
     gsub("(?<=\\d)\\s*;\\s*(?=[pP]\\s?[<>=])", ", ", x = _, perl = TRUE) |>
     gsub("(?<![\\w.])P(?=\\s?[<>=])", "p", x = _, perl = TRUE) |>
     gsub("([=<>]\\s?[-\u2212\u2013]?\\d+),(?=\\d{1,2}\\s*,\\s*p\\s?[<>=])", "\\1.", x = _, perl = TRUE) |>
     gsub("(?<=[a-z])(?<![tT][- \u2010-\u2013][tT]es)t(?=\\s?\\()", "t:", x = _, perl = TRUE)
   i <- grep(.sci_p, x, perl = TRUE)
-  m <- gregexpr(.sci_p, x[i], perl = TRUE)
-  regmatches(x[i], m) <- lapply(regmatches(x[i], m), .sci_decimal)
+  if (length(i)) {
+    m <- gregexpr(.sci_p, x[i], perl = TRUE)
+    regmatches(x[i], m) <- lapply(regmatches(x[i], m), .sci_decimal)
+  }
   x
 }
 # (not the x of "index\u00b2(1)")
 .chi_letter <- "([\u03c7\u03a7\uab53\U0001D712\U0001D6D8\U0001D74C]|(?<![a-z])(?:[Xx]|[Cc]hi))"
 
 # a p-value in scientific notation, after its sign
-.sci_p <- "(?<![\\w.])[pP]\\s?[<>=]\\s?\\K\\d(?:\\.\\d+)?[eE]-\\d{1,3}(?!\\d)"
+.sci_p <- paste0(
+  "(?i)(?<![\\w.])[pP]\\s*[<=>\u2264\u2265]\\s*\\K[1-9](?:\\.\\d+)?\\s*",
+  "(?:e|[x\u00d7*]\\s*10\\s*\\^?)\\s*[-\u2212\u2013]\\s*\\d{1,3}(?![\\da-z]|\\.\\d)"
+)
 
 # an exponent with a true minus or a dash, "6.46e\u22123", as "6.46e-3"
 .plain_exponent <- function(x) {
   gsub("(?<=\\d)\\s?([eE])\\s?[\u2212\u2013\u2010\u2011]\\s?(?=\\d)", "\\1-", x, perl = TRUE)
 }
 
-# "6.46e-3" as "0.00646"
+# "1.20e-4" or "1.09 × 10−4" as "0.000120" / "0.000109", keeping trailing zeros
 .sci_decimal <- function(p) {
-  vapply(as.numeric(p), format, character(1), scientific = FALSE)
+  power <- suppressWarnings(as.integer(sub("^.*[-\u2212\u2013]\\s*", "", p, perl = TRUE)))
+  digits <- sub("\\.", "", sub("^([1-9](?:\\.\\d+)?).*$", "\\1", p, perl = TRUE))
+  use <- !is.na(power) & power >= 1L & power <= 307L
+  out <- p
+  if (any(use)) out[use] <- paste0("0.", strrep("0", power[use] - 1L), digits[use])
+  out
 }
 
 # statcheck's `raw` with the sign, and the small p, that the paper prints
@@ -142,10 +156,41 @@ stats <- function(text, ...) {
   in_print <- vapply(raw, \(r) grepl(r, printed, fixed = TRUE), logical(1), USE.NAMES = FALSE)
   back_in_print <- vapply(back, \(r) grepl(r, printed, fixed = TRUE), logical(1), USE.NAMES = FALSE)
   raw <- ifelse(!in_print & back_in_print, back, raw)
-  printed <- .plain_exponent(printed)
-  for (p in regmatches(printed, gregexpr(.sci_p, printed, perl = TRUE))[[1]]) {
-    decimal <- gsub(".", "\\.", .sci_decimal(p), fixed = TRUE)
-    raw <- sub(paste0("([<>=]\\s?)", decimal, "$"), paste0("\\1", p), raw, perl = TRUE)
+  printed_norm <- .plain_exponent(printed)
+  sci_hits <- regmatches(printed_norm, gregexpr(.sci_p, printed_norm, perl = TRUE))[[1]]
+  sci_map <- list()
+  for (p in unique(sci_hits)) {
+    dec <- .sci_decimal(p)
+    if (!identical(dec, p)) sci_map[[dec]] <- c(sci_map[[dec]], p)
+  }
+  escape_re <- function(s) gsub("([][\\\\^$.|?*+(){}])", "\\\\\\1", s)
+  cursor <- 0L
+  for (idx in seq_along(raw)) {
+    r <- raw[[idx]]
+    if (is.na(r)) next
+    m_dec <- regexec("^(.*[<=>\u2264\u2265]\\s*)(0\\.\\d+)$", r, perl = TRUE)
+    parts <- regmatches(r, m_dec)[[1]]
+    if (length(parts) == 3L && parts[[3L]] %in% names(sci_map)) {
+      alts <- c(parts[[3L]], sci_map[[parts[[3L]]]])
+      p_pat <- paste0("(?:", paste(vapply(alts, escape_re, ""), collapse = "|"), ")")
+      prefix_esc <- escape_re(parts[[2L]])
+      prefix_esc <- gsub("\\.", "[.\u00b7\u2022\u2219\u22c5]", prefix_esc, fixed = TRUE)
+      prefix_esc <- sub("=\\s*([-\u2212])", "=\\\\s*[-\u2212]\\\\s*", prefix_esc, perl = TRUE)
+      esc <- paste0(prefix_esc, p_pat)
+    } else {
+      esc <- escape_re(r)
+      esc <- gsub("\\.", "[.\u00b7\u2022\u2219\u22c5]", esc, fixed = TRUE)
+      esc <- sub("=\\s*([-\u2212])", "=\\\\s*[-\u2212]\\\\s*", esc, perl = TRUE)
+    }
+    m <- regexpr(esc, substring(printed_norm, cursor + 1L), perl = TRUE)
+    if (m > 0L) {
+      start <- cursor + m
+      len <- attr(m, "match.length")
+      raw[[idx]] <- substr(printed_norm, start, start + len - 1L)
+      cursor <- start + len - 1L
+    } else if (length(parts) == 3L && parts[[3L]] %in% names(sci_map)) {
+      raw[[idx]] <- paste0(parts[[2L]], sci_map[[parts[[3L]]]][[1L]])
+    }
   }
   raw
 }

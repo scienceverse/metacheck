@@ -357,7 +357,21 @@
 # `paper` is a paper, a paper list, or a data frame with a `text` column; it
 # is returned with that text changed.
 .stat_decimal_point <- function(paper) {
-  .stat_text_apply(paper, function(x) gsub("(?<=\\d)[\u00b7\u2022\u2219](?=\\d)", ".", x, perl = TRUE))
+  .stat_text_apply(paper, .stat_numeric_text)
+}
+
+.stat_numeric_text <- function(x) {
+  # A dot before a power of ten multiplies it. An exponent is an integer,
+  # so the first dot in "0.10–0.20" (printed with raised dots) stays decimal.
+  dot <- "[\u00b7\u2022\u2219\u22c5]"
+  power <- "10(?:\\^?[-\u2212\u2013]\\d+(?!\\d|[.,\u00b7\u2219\u22c5]\\d)|\u207b[\u2070\u00b9\u00b2\u00b3\u2074-\u2079])"
+  x <- gsub(paste0("(?<=\\d)", dot, "(?=", power, ")"), "\u00d7", x, perl = TRUE)
+  x <- gsub(paste0("(?<=\\d)", dot, "(?=\\d)"), ".", x, perl = TRUE)
+
+  # A PDF can lose the multiplication sign: p = 3.2 10^-5. Require a
+  # decimal coefficient, a space and a true minus or explicit exponent.
+  gsub("(?i)(\\b[pq]\\s*[=~<>\u2264\u2265]{1,2}\\s*[1-9]\\.\\d+)\\s(?=\\s*10(?:\\^[-\u2212\u2013]|\u2212)\\d+(?!\\d|\\.\\d))",
+       "\\1\u00d7", x, perl = TRUE)
 }
 
 # A paper's text with the chi of a chi-squared test joined to its 2: reading
@@ -386,14 +400,123 @@
 # and the F test was listed as one without an effect size. A Delta before R or t
 # is often the sign for an increment, U+2206 ("\u2206R2 = .05"), which was not read:
 # the change was taken for R-squared, and "\u2206t = 1.25" for a t test.
+.stat_plain_eta <- function(x) {
+  gsub(paste0("[", .eta_variants, "]"), "\u03b7", x, perl = TRUE)
+}
+
 .stat_eta_lookalike <- function(paper) {
   .stat_text_apply(paper, function(x) {
     x |>
-      gsub("[\u019e\u0220\u0273]", "\u03b7", x = _, perl = TRUE) |>
+      .stat_plain_eta() |>
       gsub("(?<![\\w.,])2\\s?p\\s?h(?=\\s*[=<>]\\s*0?\\.\\d)", "\u03b7p2", x = _, perl = TRUE) |>
       gsub("([\u03b7\u03c9])\\s*([pP]?)\\s*([2\u00b2])(?=\\s*[=<>\u2248\u2264\u2265])", "\\1\\2\\3", x = _, perl = TRUE) |>
       gsub("[\u2206\u0394]\\s?(?=(?:R|t)\\b|R2)", "\u0394", x = _, perl = TRUE)
   })
+}
+
+# Repair statistical superscripts/subscripts flattened in plain text using
+# bibr's `text$formatted` column (`<sup>` / `<sub>` inline HTML). Mirrors
+# pytacheck's `_stat_formatted_text()` so scientific exponents (`10<sup>-4</sup>`
+# -> `10^-4`), squared statistics/effect sizes (`η<sub>p</sub><sup>2</sup>`,
+# `η<sup>2</sup><sub>p</sub>`, `ηp<sup>2</sup>` -> `ηp²`; `R<sup>2</sup>` -> `R²`;
+# `χ<sup>2</sup>` -> `χ²`), and subscripted effect sizes / p-values
+# (`g<sub>av</sub>` -> `g_av`, `p<sub>adj</sub>` -> `p_adj`) are preserved.
+.normalize_formatted_stat_str <- function(plain, formatted) {
+  if (is.na(formatted) || !grepl("<(?:sup|sub)\\b", formatted, ignore.case = TRUE, perl = TRUE)) {
+    return(plain)
+  }
+  s <- gsub("&lt;", "<", formatted, fixed = TRUE)
+  s <- gsub("&gt;", ">", s, fixed = TRUE)
+  s <- gsub("&amp;", "&", s, fixed = TRUE)
+  s <- gsub("</?(?:i|b|em|strong)>", "", s, ignore.case = TRUE, perl = TRUE)
+  s <- .stat_plain_eta(s)
+  orig <- s
+
+  # 10<sup>-4</sup> -> 10^-4
+  m_ten <- gregexpr("(?<!\\d)10\\s*<sup>\\s*([\u2212\u2013+-]?\\s*\\d+)\\s*</sup>", s, ignore.case = TRUE, perl = TRUE)
+  if (m_ten[[1L]][1L] != -1L) {
+    hits <- regmatches(s, m_ten)[[1L]]
+    repls <- vapply(hits, function(h) {
+      exp_part <- sub("(?i)^10\\s*<sup>\\s*([\u2212\u2013+-]?\\s*\\d+)\\s*</sup>$", "\\1", h, perl = TRUE)
+      exp_part <- gsub("\\s+", "", exp_part, perl = TRUE)
+      exp_part <- gsub("[\u2212\u2013]", "-", exp_part, perl = TRUE)
+      paste0("10^", exp_part)
+    }, character(1L))
+    regmatches(s, m_ten) <- list(repls)
+  }
+
+  # Both script orders give the same partial (p) or generalized (G) label.
+  squared <- function(sym, script, bare = FALSE) {
+    if (sym %in% c("\u03b7", "\u0397", "\u03c9", "\u03a9")) {
+      if (tolower(script) == "p") return(paste0(sym, "p\u00b2"))
+      if (tolower(script) == "g") bare <- TRUE
+    }
+    paste0(sym, if (bare) "" else "_", script, "\u00b2")
+  }
+
+  # η<sup>2</sup><sub>p</sub> -> ηp², R<sup>2</sup><sub>adj</sub> -> R_adj²
+  m_sq_sub <- gregexpr("([\u03b7\u0397\u03c7\u03a7Rr\u03c9\u03a9\u03b5\u0395])\\s*<sup>\\s*2\\s*</sup>\\s*<sub>\\s*([A-Za-z0-9.,+-]{1,6})\\s*</sub>", s, perl = TRUE)
+  if (m_sq_sub[[1L]][1L] != -1L) {
+    hits <- regmatches(s, m_sq_sub)[[1L]]
+    repls <- vapply(hits, function(h) {
+      sym <- sub("^([\u03b7\u0397\u03c7\u03a7Rr\u03c9\u03a9\u03b5\u0395]).*$", "\\1", h, perl = TRUE)
+      sub_txt <- sub("^.*<sub>\\s*([A-Za-z0-9.,+-]{1,6})\\s*</sub>$", "\\1", h, perl = TRUE)
+      squared(sym, sub_txt)
+    }, character(1L))
+    regmatches(s, m_sq_sub) <- list(repls)
+  }
+
+  # η<sub>p</sub><sup>2</sup>, ηp<sup>2</sup>, R<sup>2</sup>, χ<sup>2</sup>
+  m_sq <- gregexpr("([\u03b7\u0397\u03c7\u03a7Rr\u03c9\u03a9\u03b5\u0395])(?:\\s*<sub>\\s*([A-Za-z0-9.,+-]{1,6})\\s*</sub>|([pPgG]))?\\s*<sup>\\s*2\\s*</sup>", s, perl = TRUE)
+  if (m_sq[[1L]][1L] != -1L) {
+    hits <- regmatches(s, m_sq)[[1L]]
+    repls <- vapply(hits, function(h) {
+      sym <- sub("^([\u03b7\u0397\u03c7\u03a7Rr\u03c9\u03a9\u03b5\u0395]).*$", "\\1", h, perl = TRUE)
+      if (grepl("<sub>", h, fixed = TRUE)) {
+        sub_txt <- sub("^.*<sub>\\s*([A-Za-z0-9.,+-]{1,6})\\s*</sub>.*$", "\\1", h, perl = TRUE)
+        squared(sym, sub_txt)
+      } else if (grepl("^[\u03b7\u0397\u03c7\u03a7Rr\u03c9\u03a9\u03b5\u0395][pPgG]\\s*<sup>", h, perl = TRUE)) {
+        bare_sub <- sub("^[\u03b7\u0397\u03c7\u03a7Rr\u03c9\u03a9\u03b5\u0395]([pPgG])\\s*<sup>.*$", "\\1", h, perl = TRUE)
+        squared(sym, bare_sub, bare = TRUE)
+      } else {
+        paste0(sym, "\u00b2")
+      }
+    }, character(1L))
+    regmatches(s, m_sq) <- list(repls)
+  }
+
+  # g<sub>av</sub> -> g_av, d<sub>z</sub> -> d_z
+  s <- gsub("(?<![A-Za-z])([gdGD])\\s*<sub>\\s*(av|rm|z|s|p|w|g)\\s*</sub>", "\\1_\\2", s, ignore.case = TRUE, perl = TRUE)
+  # p<sub>adj</sub> -> p_adj
+  s <- gsub("(?<![A-Za-z])([pP])\\s*<sub>\\s*([A-Za-z0-9]{1,8})\\s*</sub>", "\\1_\\2", s, perl = TRUE)
+
+  if (identical(s, orig)) return(plain)
+  gsub("</?(?:i|b|sup|sub|em|strong)>", "", s, ignore.case = TRUE, perl = TRUE)
+}
+
+.stat_formatted_text_df <- function(df) {
+  if (!is.data.frame(df) || !all(c("text", "formatted") %in% names(df))) return(df)
+  fmts <- df$formatted
+  has_tag <- !is.na(fmts) & grepl("<(?:sup|sub)\\b", fmts, ignore.case = TRUE, perl = TRUE)
+  if (!any(has_tag)) return(df)
+  idx <- which(has_tag)
+  tx <- df$text
+  for (i in idx) {
+    tx[[i]] <- .normalize_formatted_stat_str(tx[[i]], fmts[[i]])
+  }
+  df$text <- tx
+  df
+}
+
+.stat_formatted_text <- function(paper) {
+  if (is.data.frame(paper)) {
+    return(.stat_formatted_text_df(paper))
+  } else if (inherits(paper, "scivrs_paperlist")) {
+    paper[] <- lapply(paper, .stat_formatted_text)
+  } else if (is.list(paper) && is.data.frame(paper$text)) {
+    paper$text <- .stat_formatted_text_df(paper$text)
+  }
+  paper
 }
 
 # Degrees of freedom in round brackets, "F(1, 97) = 3.20", where a paper prints
