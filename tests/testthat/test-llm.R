@@ -541,3 +541,94 @@ test_that("llm() bounds each request by llm_timeout() and stops retrying after i
   expect_equal(attempts, 1)
   expect_equal(unique(seen), 0.5)
 })
+
+test_that("llm() asks again when Ollama stops an answer that repeats itself (#956)", {
+  repeat_error <- function() {
+    e <- simpleError("HTTP 500 Internal Server Error.")
+    e$resp <- httr2::response(
+      status_code = 500, headers = list(`Content-Type` = "application/json"),
+      body = charToRaw('{"error":{"message":"prediction aborted, token repeat limit reached"}}'))
+    e
+  }
+  expect_true(.llm_json_retryable(repeat_error()))
+  # one failed answer, not a server that does not work
+  expect_false(.llm_is_systemic_error(repeat_error()))
+  # another HTTP 500 still is, and is not asked again
+  other <- simpleError("HTTP 500 Internal Server Error.")
+  other$resp <- httr2::response(status_code = 500, body = charToRaw("out of memory"))
+  expect_true(.llm_is_systemic_error(other))
+  expect_false(.llm_json_retryable(other))
+
+  llm_use(TRUE)
+  withr::defer(llm_use(FALSE))
+  withr::local_options(metacheck.llm.cache = FALSE)
+  withr::local_envvar(GROQ_API_KEY = "x")
+  .llm_systemic_notice$reset()
+  withr::defer(.llm_systemic_notice$reset())
+  type <- ellmer::type_object(a = ellmer::type_string())
+  attempts <- 0
+  fails <- 2
+  local_mocked_bindings(chat = function(...) list(
+    chat_structured = function(...) {
+      attempts <<- attempts + 1
+      if (attempts <= fails) stop(repeat_error())
+      list(a = "answer")
+    }), .package = "ellmer")
+  r <- llm("text", "system", type = type, model = "groq/x")
+  expect_equal(attempts, 3)
+  expect_equal(r$a, "answer")
+
+  # at most five attempts, and no message that the model is unavailable
+  attempts <- 0
+  fails <- Inf
+  expect_no_message(
+    r <- suppressWarnings(llm("text", "system", type = type, model = "groq/x")),
+    message = "LLM appears unavailable")
+  expect_equal(attempts, 5)
+  expect_true(r$.error)
+  expect_match(r$.error_msg, "token repeat limit reached", fixed = TRUE)
+})
+
+test_that("llm(max_chars) limits the text fields of an Ollama answer (#956)", {
+  type <- ellmer::type_object(
+    found = ellmer::type_array(ellmer::type_object(
+      name = ellmer::type_string("a name", required = FALSE),
+      n = ellmer::type_number(),
+      kind = ellmer::type_enum(c("a", "b"))
+    )),
+    note = ellmer::type_string()
+  )
+  expect_equal(.llm_string_limits(type, 100), list(properties = list(
+    found = list(items = list(properties = list(name = list(maxLength = 100L)))),
+    note = list(maxLength = 100L)
+  )))
+  expect_null(.llm_string_limits(ellmer::type_object(n = ellmer::type_number()), 100))
+
+  llm_use(TRUE)
+  withr::defer(llm_use(FALSE))
+  withr::local_options(metacheck.llm.cache = FALSE)
+  expect_error(llm("text", "system", type = type, model = "groq/x", max_chars = bad_arg))
+  expect_error(llm("text", "system", type = type, model = "groq/x", max_chars = "a"), "max_chars")
+  expect_error(llm("text", "system", type = type, model = "groq/x", max_chars = 0), "max_chars")
+
+  # what is sent: a limit for Ollama, none for another provider
+  withr::local_envvar(OLLAMA_BASE_URL = "http://127.0.0.1:1", GROQ_API_KEY = "x")
+  sent <- list()
+  fake <- function(...) {
+    sent <<- list(...)$api_args
+    list(chat_structured = function(...) list(note = "x"))
+  }
+  local_mocked_bindings(
+    chat = fake, chat_vllm = fake,
+    models_ollama = function(...) data.frame(id = "gpt-oss:120b"), .package = "ellmer")
+  local_mocked_bindings(
+    req_perform = function(...) httr2::response(status_code = 200), .package = "httr2")
+  r <- llm("text", "system", type = type, model = "ollama/gpt-oss:120b", max_chars = 100)
+  expect_equal(r$note, "x")
+  expect_equal(sent$response_format$json_schema$schema, .llm_string_limits(type, 100))
+  expect_equal(sent$reasoning_effort, "low")
+  llm("text", "system", type = type, model = "ollama/gpt-oss:120b")
+  expect_null(sent$response_format)
+  llm("text", "system", type = type, model = "groq/gpt-oss-120b", max_chars = 100)
+  expect_null(sent$response_format)
+})
