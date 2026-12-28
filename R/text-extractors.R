@@ -82,6 +82,8 @@ extract_urls <- function(paper) {
 #'
 #' A p-value written with a minus ("p = -.22") is not returned: no p-value is negative. `stat_p_exact` lists those as impossible.
 #'
+#' A result may report "n.s." (also "n. s.", "N.S.", "ns" or "NS") after its test statistic without writing "p =". This is returned as an imprecise p-value (`p_value` is `NA`) when it follows a statistic with its value and the punctuation or spacing shows that it belongs to that result. If the same result also gives an exact p-value, the nonsignificance marker is not counted again.
+#'
 #' @param paper a paper object or paperlist object
 #'
 #' A p-value in a figure caption, a table caption or a table note is read like one in the body; the column `place` says where each stands ("body", "figure_caption", "table_note", "table_cell"), so a check can treat them apart. The cells of a table are read too: a p-value written out in a cell, and the value in a column whose header names a p-value ("p", "p value"), written as "p = .03" or "p < .001" with the cell's own comparison. A cell's row stands at its table's line in the text (its caption).
@@ -226,6 +228,44 @@ extract_p_values <- function(paper) {
   do.call(rbind, out)
 }
 
+# A nonsignificance marker after a test statistic is an imprecise p-value
+# when punctuation or the statistic's degrees of freedom tie it to that
+# result. Keep this separate from .test_stat_head: that pattern has other
+# callers whose behavior should not change.
+.p_ns_alone <- function(paper) {
+  ns <- "(?:[nN]\\.\\s?[sS]\\.?+|ns|NS)(?!\\w)"
+  comp <- "[=<>\u2264\u2265\u00bc]"
+  value <- paste0("[-\u2212\u00c0]?\\s*(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\.\\d+)")
+  plural <- paste0("(?<![\\w\u0370-\u03ff-])(?:[tFzZrUWHQBbd]|\u03b2|\u03c7\\s?[\u00b22])",
+                   "[0-9]{0,2}['\u2019]?s\\s*(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])?\\s*", comp, "\\s*[-\u2212\u00c0]?\\s*")
+  stat <- paste0("(?:", .test_stat_head, "|", plural, ")(?:\\d+(?:\\.\\d+)?|\\.\\d+)")
+  item <- paste0("(?:\\s*[,;]\\s*(?!(?:[A-Za-z]+\\s+){0,3}[pP]s?\\b)[^\\s,;()=<>][^,;()=<>]{0,18}", comp,
+                 "\\s*(?:", value, "|\\[[^][]{0,30}\\]))")
+  no_p_after <- "(?!\\s*[,;(]?\\s*(?:(?:all|both|with)\\s+){0,2}[pP]s?\\s*[=<>\u2264\u2265]\\s*\\d*\\.\\d)"
+  mark <- paste0(stat, item, "{0,3}\\s*[)\\]]?\\s*[,;(\\[]\\s*\\K", ns, no_p_after)
+  dots <- paste0(stat, "\\s+\\K[nN]\\.\\s?[sS]\\.?+(?!\\w)", no_p_after)
+  df <- paste0("(?<![\\w\u0370-\u03ff-])(?:t|F|z|Z|r|\u03c7\\s?[\u00b22\u2082]?|X\\s?[2\u00b2]|H|U|W|Q)",
+               "[0-9]{0,4}(?:['\u2019]?s)?\\s*(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])\\s*\\|?\\s*",
+               comp, "\\s*", value, "\\s+\\K", ns, no_p_after)
+  p_before <- paste0("(?<!\\w)[pP]s?\\s*[=<>\u2264\u2265]\\s*\\d*\\.\\d+",
+                     "(?:\\s*[,;]\\s*(?!(?:[A-Za-z]+\\s+){0,3}(?:t|F|z|Z|r|H|U|W|Q|\u03b2|\u03c7|X)[0-9]{0,2}(?:['\u2019]?s)?\\b)[^\\s,;()=<>][^,;()=<>]{0,18}[=<>]\\s*", value,
+                     "){1,3}\\s*[,;]\\s*$")
+  sent <- text_search(paper, "(?<!\\w)(?:[nN]\\.\\s?[sS]|ns|NS)(?!\\w)",
+                      return = "sentence", perl = TRUE, ignore.case = FALSE)
+  if (!nrow(sent)) return(NULL)
+  at <- lapply(c(mark, dots, df), \(x) gregexpr(x, sent$text, perl = TRUE))
+  n <- vapply(seq_len(nrow(sent)), \(i) {
+    h <- sort(unique(unlist(lapply(at, \(g) as.integer(g[[i]])))))
+    h <- h[h > 0]
+    if (!length(h)) return(0L)
+    sum(!grepl(p_before, substring(sent$text[[i]], 1, h - 1L), perl = TRUE))
+  }, 0L)
+  out <- sent[rep(seq_len(nrow(sent)), n), , drop = FALSE]
+  if (!nrow(out)) return(NULL)
+  out$text <- "p = n.s."
+  out
+}
+
 # The p-values of a paper, as extract_p_values() returns them; with
 # `negative` TRUE, only the p-values written with a minus ("p = -.22"), which
 # no p-value can be: the minus of a statistic copied into it, or a typing
@@ -322,6 +362,14 @@ extract_p_values <- function(paper) {
   if (!negative) {
     cells <- .p_table_cells(paper, pattern)
     if (!is.null(cells)) p <- dplyr::bind_rows(p, cells)
+    q <- .p_ns_alone(paper)
+    if (!is.null(q)) {
+      q$place <- .p_place(q, paper)
+      q$p_comp <- "="
+      q$p_value <- NA_real_
+      q$p_name <- NA_character_
+      p <- dplyr::bind_rows(p, q[intersect(names(q), names(p))])
+    }
   }
 
   # get operator

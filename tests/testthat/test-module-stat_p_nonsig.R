@@ -47,6 +47,14 @@ test_that("stat_p_nonsig, no LLM", {
   expect_equal(mo$summary_text, "We found 1 non-significant p value that should be checked for appropriate interpretation.")
 })
 
+test_that("stat_p_nonsig includes n.s. after a test statistic", {
+  withr::local_options(metacheck.llm.use = FALSE)
+  paper <- test_paper("There was no interaction, F(1, 47) = 0.02, n.s.")
+  out <- module_run(paper, "stat_p_nonsig")
+  expect_equal(out$traffic_light, "yellow")
+  expect_equal(out$table$text, "p = n.s.")
+})
+
 test_that("stat_p_nonsig, LLM: red, yellow and not flagged", {
   .local_nonsig_llm()
   seen <- new.env()

@@ -63,6 +63,14 @@ test_that("stat_p_exact", {
   expect_equal(mod_output$table$p_value[[1]], 0.001)
 })
 
+test_that("stat_p_exact lists n.s. after a statistic once", {
+  paper <- test_paper("There was no interaction, F(1, 47) = 0.02, n.s.")
+  out <- module_run(paper, "stat_p_exact")
+  expect_equal(nrow(out$table), 1L)
+  expect_true(out$table$imprecise)
+  expect_equal(out$table$text, "p = n.s.")
+})
+
 test_that("marginal", {
   module <- "marginal"
 

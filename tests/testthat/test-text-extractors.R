@@ -133,6 +133,52 @@ test_that("extract_p_values reads ps, p's, x 10 and the Unicode minus (U204, U20
   expect_equal(pv$p_value, c(.05, .10, .10, .001, 1.8e-6, 6.1e-5, 2.14e-213, .05))
 })
 
+test_that("extract_p_values reads n.s. after a test statistic (#949)", {
+  yes <- c(
+    "No interaction, F(1, 47) = 0.02, n.s.",
+    "t(115) = 0.58 ns.",
+    "F < 1, ns.",
+    "(F1(1,42)=2.25, NS, MSe=37,289)",
+    "F(1, 84) = 2.806, MSE = 133,716, ns",
+    "(\u03b2 = .03, ns)",
+    "r(68) = \u2212.15, ns, therefore",
+    "\u03c72(6, N = 175) = 0.850, n.s.",
+    "(B = \u22120.08 n.s.)",
+    "t(39) = .72; NS",
+    "t(5) = 0.66 (n.s.)",
+    "t(18) = .84, n. s.",
+    "t(20) = 1.1, 95% CI = [-0.2, 0.9], ns",
+    "all Fs < 1.7, ns",
+    "ts(19) \u2264 1.5, ns",
+    "(ts < 1.55, n.s.)",
+    "(F\u2019s<1, ns)",
+    "both t's < 1, ns",
+    "all \u03b2s < .10, ns",
+    "ts (23) < 1, ns",
+    "Fs(1, 20) < 1 ns"
+  )
+  p <- extract_p_values(yes)
+  expect_equal(nrow(p), length(yes))
+  expect_equal(p$text, rep("p = n.s.", length(yes)))
+  expect_true(all(is.na(p$p_value)))
+  expect_equal(nrow(.p_extract(yes, negative = TRUE)), 0)
+
+  both <- c("both conditions, F(1, 20) < 1, ns, and F(1, 20) = 1.2, ns",
+            "F1(1, 20) = 5, p = .03, F2 < 1, ns",
+            "F(1, 20) = 5, p = .03, all other Fs < 1, ns")
+  p <- extract_p_values(both)
+  expect_equal(p$text_id, c(2L, 3L, 1L, 1L, 2L, 3L))
+  expect_equal(p$p_value[1:2], c(.03, .03))
+  expect_true(all(is.na(p$p_value[3:6])))
+
+  no <- c("At t = 200 ns the tubes", "T2 = 1.62 ns fits", "Z = .39 ns",
+          "The NS group", "F(1, 38) = 0.5, p = 0.47, \u03b72 = 0.0138, ns.",
+          "t(49) = 1.15, n.s. (p > 0.25)", "t(49) = 1.15, ns, p = .26",
+          "t(20) = 1.2, p = .24, n.s.", "t(20) = 1.2, p = n.s.",
+          "t(20) = 2.4, p = .03, but B did not, ns", "Fs < 1, ps > .20, ns")
+  expect_equal(nrow(extract_p_values(no)), 7L)
+})
+
 test_that("extract_p_values reads a p with the sides of its test (#695)", {
   txt <- c("the effect was significant, p one-sided = .014.", "t(20) = 2.1, p (two-tailed) = .048",
            "t(20) = 2.1, p (one-sided) = .024", "t(20) = 2.1, p one-tailed < .05", "t(20) = 2.1, p 2-tailed = .03")

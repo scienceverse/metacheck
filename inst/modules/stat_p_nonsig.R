@@ -6,6 +6,8 @@
 #' @details
 #' The module searches the manuscript for p-values with regular expressions, and selects the sentences with a p-value that is not reported to be smaller than or equal to 0.05.
 #'
+#' It also selects "n.s." (including "n. s.", "N.S.", "ns" and "NS") when it follows a test statistic with its value and punctuation or degrees of freedom show that it belongs to the result. A result with an exact p-value is not counted twice.
+#'
 #' When a large language model is used (`llm_use(TRUE)`, or `llm = TRUE` for this module), it is asked about each sentence with a nonsignificant p value, together with the next sentence. The model quotes the words that describe the result and any conclusion, and classifies the claim; fixed rules turn these answers into a verdict. Three kinds of misinterpretation are reported (column `misinterpretation_type`):
 #'
 #' - **nonsig_absence**: the result is read as showing that there is no effect or no difference, or that groups or conditions are the same ("the groups did not differ, p = .41"). Claims that a model fits or that an assumption holds, and claims that there is no large difference, are included.

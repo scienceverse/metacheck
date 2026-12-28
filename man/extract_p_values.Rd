@@ -29,6 +29,8 @@ A p-value written as a whole 0 or 1 ("p = 1", "p = 0") is found only after "=", 
 A "p" that is the subscript of another symbol is not a p-value: after a standing r or R, or a Greek letter, with "=" ("r p = .64" for a correlation, "R p = 3.83\%", "alpha p = .95"), and written against a superscript 2 or a Delta with any comparison ("2p = .02" for partial eta squared whose eta was lost, "Delta p = .33" for a contingency). With "<" or ">" such a letter marks a significance level in a note ("a p < 0.05", "alpha p < 0.05"), and the p-value is kept. A value below 0 or above 1 is not a p-value when a unit follows it ("P = 2.9 um", "P = 6.02 MPa"), a logarithm comes before it ("-log10 P = 7.5") or the p is part of a ratio or a formula ("Ca/P = 1.67", "1-p").
 
 A p-value written with a minus ("p = -.22") is not returned: no p-value is negative. \code{stat_p_exact} lists those as impossible.
+
+A result may report "n.s." (also "n. s.", "N.S.", "ns" or "NS") after its test statistic without writing "p =". This is returned as an imprecise p-value (\code{p_value} is \code{NA}) when it follows a statistic with its value and the punctuation or spacing shows that it belongs to that result. If the same result also gives an exact p-value, the nonsignificance marker is not counted again.
 }
 \examples{
 paper <- demopaper()
