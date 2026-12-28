@@ -13,7 +13,9 @@
 .drks_fetch <- function(id) {
   doc <- .prereg_get_html(paste0("https://drks.de/search/en/trial/", id), "DRKS")
   if (is.character(doc)) return(doc)
-  if (!length(xml2::xml_find_all(doc, "//dt[normalize-space()='DRKS-ID:']"))) return("not found on DRKS")
+  # a number it does not have leads to its error page (checked 2026-12-28)
+  if (!length(xml2::xml_find_all(doc, "//dt[normalize-space()='DRKS-ID:']")))
+    return(.prereg_no_record(doc, "DRKS", "No study data for the given DRKS ID"))
   doc
 }
 

@@ -478,6 +478,17 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   }, error = \(e) NULL)
 }
 
+# One JSON record: `json`, the parsed body of a 200 answer (else NULL), and
+# `error`, NA or why there is none (see .unread_reason()).
+.json_answer <- function(url) {
+  resp <- .json_get(url, get = "response")
+  if (is.null(resp) || httr2::resp_status(resp) != 200) {
+    return(list(json = NULL, error = .unread_reason(resp)))
+  }
+  json <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
+  list(json = json, error = if (is.null(json)) "parse_error" else NA_character_)
+}
+
 # TRUE when one or more of `hosts` can be found on the web (see online()).
 # The *_info() functions that ask several hosts stop only when none of them
 # can be found, which is what a computer without a connection gives; one host

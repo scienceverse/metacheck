@@ -202,6 +202,33 @@
   }
 }
 
+# Why a record could not be read, from the archive's answer: "unfound" when
+# the archive says that it has no such record (a status in `gone`),
+# "unreachable" when there was no answer, and otherwise the status ("HTTP
+# 403", as researchbox_info() gives), because an archive that refuses a
+# request or is out of order says nothing about the record. All of these were
+# "unfound": with Harvard Dataverse offline (December 2026, every request
+# answered 403 by its status page) each of its datasets was reported as one
+# that could not be found (#974).
+.unread_reason <- function(resp, gone = c(404L, 410L)) {
+  if (!inherits(resp, "httr2_response")) return("unreachable")
+  status <- httr2::resp_status(resp)
+  if (status %in% gone) "unfound" else paste("HTTP", status)
+}
+
+# The warning that goes with .unread_reason(). `what` names the record and
+# `where` the archive.
+.unread_warning <- function(what, reason, where = NULL) {
+  archive <- where %||% "the archive"
+  warning(what, switch(reason,
+    unfound = paste0(" could not be found", if (!is.null(where)) paste0(" on ", where)),
+    unreachable = paste0(" could not be read: ", archive, " did not answer"),
+    parse_error = paste0(" could not be read: the answer of ", archive, " was not in the expected form"),
+    paste0(" could not be read: ", archive, " answered ", reason,
+           ", which does not mean that the record does not exist")),
+    call. = FALSE)
+}
+
 #' Batch query
 #'
 #' @param urls A vector of URLs
