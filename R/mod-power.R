@@ -60,9 +60,8 @@
           "What the sample_size number is: 'total' (the whole sample), 'per group' (per group, condition, cell or arm) or 'unclear' (the text does not say).",
           required = FALSE
         ),
-        # asked, and not used: the alpha level comes from the rule
-        # (.power_apply_rules()). Without this field the model repeated itself
-        # until the server stopped it, in 30 of 500 paragraphs.
+        # without this field the model repeated itself until the server
+        # stopped it, in 30 of 500 paragraphs
         alpha_level = ellmer::type_number(
           "The alpha level of the power analysis, as a number between 0 and 1.",
           required = FALSE
@@ -380,7 +379,10 @@
   "PowerUpR", "powerlmm", "mixedpower", "powsimR", "PROPER", "RNASeqPower",
   # named in hand-coded power analyses and in none of the groups above
   "TOSTER", "pwrSEM", "EMAtools", "DeclareDesign", "semTools",
-  "PowerAnalysisIL", "MedPower", "APIMPower", "conflictPower"
+  "PowerAnalysisIL", "MedPower", "APIMPower", "conflictPower",
+  # met in the reports of whole collections (seven collections, December 2026)
+  "pwr2", "rpact", "gsDesign", "GroupSeq", "powerly", "sjstats",
+  "MRTSampleSizeBinary"
 )
 
 .power_software_rules <- function() {
@@ -419,6 +421,7 @@
     "MedCalc"        = "\\bmedcalc\\b",
     "Epi Info"       = "\\bepi\\s*info\\b",
     "power1d"        = "\\bpower1d\\b",
+    "StatistikGuru"  = "\\bstatistikguru\\b",
     "mc_power_med"   = "\\bmc_power_med\\b",
     "PowerUp"        = "\\bpowerup(?![a-z0-9])",
     "StatsDirect"    = "\\bstatsdirect\\b",
@@ -749,6 +752,10 @@
   for (k in which(grepl("[\U0001D400-\U0001D7FF]", text, perl = TRUE))) {
     for (j in seq_along(from)) text[k] <- gsub(intToUtf8(from[j]), to[j], text[k], fixed = TRUE)
   }
+  # the German sharp s, printed for beta: "1 - \u00df = 0.8"
+  text <- gsub("(?<![A-Za-z\u00c0-\u024f])\u00df(?![A-Za-z\u00c0-\u024f])", "\u03b2", text, perl = TRUE)
+  # letters that look like eta and are printed for it
+  text <- gsub("[\u019e\u0273\u014b]", "\u03b7", text, perl = TRUE)
   gsub("[\u2212\u2013]", "-", text)
 }
 
@@ -786,111 +793,259 @@
 # one value, or NA when the text gives none or more than one
 .power_one <- function(v) if (length(v) == 1) v else NA_real_
 
+# Reading alpha, power and effect size: one mechanism. Every number in the
+# sentences about the power analysis gets one label (alpha, power, type II
+# error, effect size, sample size, or something else), from the kind of
+# number it is (a decimal below 1, a percentage, a whole number) and from the
+# nearest word or symbol that says what it is: first one standing directly
+# before the number, then what follows the number, then a word further back
+# in the same part of the sentence. A number has one label only, so the power
+# is never also read as the effect size. Years of citations, versions of
+# software, numbers of studies and tables, and counts of groups, trials or
+# simulations are set aside. Sentences that report the result of a test and
+# do not speak of power are left out.
+
+.power_label_person <- function() "(?:participants?|subjects?|people|persons?|individuals?|children|students?|adults?|patients?|respondents?|infants?|volunteers?|athletes?|players?|dyads?|pairs?|couples?|animals?|mice|rats|dogs|women|men|workers|users|teachers|employees|completers?|runners?|undergraduates?|adolescents?|girls|boys|speakers?|raters?|learners?|caregivers?|parents?|families|twins|females|males|controls|carriers|recruits|members|listeners?|readers?|drivers?|nurses?|clients?|veterans?|smokers?|pupils?|applicants?|mothers?|fathers?|consumers?|voters?|residents?|physicians?|managers?|customers?|observations?|cases|data\\s?sets|swimmers?|cyclists?|sprinters?|footballers?|soldiers?|officers?|musicians?|dancers?|toddlers?|babies|youths?|seniors?|elders|survivors?|donors?|twins|siblings|teams?|responses)"
+.power_label_counted <- function() "(?:groups?|measurements?|predictors?|covariates?|levels?|conditions?|factors?|variables?|items|trials|sessions|blocks|studies|experiments?|repetitions|time\\s?points|measures|waves|classes|sites|labs|simulations|iterations|replications|runs|years|months|weeks|days|hours|minutes|min|ms|s|seconds|points?|degrees|tests|comparisons|cells|arms|clusters|schools|stimuli|words|pictures|images|scenes|sets|times|df|kg|cm|mm|m|ml|mg|Hz|SDs?|standard\\s+deviations?|percentage)"
+# the symbols and names of effect sizes, with the name of the measure
+.power_label_symbols <- function() c(
+  "partial eta squared" = "(?:partial\\s+(?:eta|\u03b7)[- ]?(?:squared|2|\u00b2)?|\u03b7\\s*(?:2|\u00b2)?\\s*_?\\s*p\\s*(?:2|\u00b2)?|\u03b7\\s*p\\s*(?:2|\u00b2))",
+  "eta squared" = "(?:eta[- ]squared|\u03b7\\s*(?:2|\u00b2)?)",
+  "Hedges' g" = "(?:hedges['\u2019]?s?\\s*g|(?-i:\\bg))",
+  "Cohen's d" = "(?:cohen['\u2019]?s?\\s*d(?:[ _]?(?:z|av|rm|s))?|(?-i:\\bd)(?:[ _]?(?:z|av|rm))?)",
+  "f2" = "(?:cohen['\u2019]?s?\\s*f|(?-i:\\bf))\\s*(?:\\^?2|\u00b2)",
+  "Cohen's f" = "(?:cohen['\u2019]?s?\\s*f|(?-i:\\bf))",
+  "r" = "(?:\\|?(?-i:\\br|\u03c1)\\|?|\\brho)",
+  "odds ratio" = "(?:odds\\s+ratio(?:\\s*\\(OR\\))?|(?-i:\\bOR\\b))",
+  "hazard ratio" = "(?:hazard\\s+ratio(?:\\s*\\(HR\\))?|(?-i:\\bHR\\b))",
+  "log odds" = "log[- ]odds(?:\\s+ratio)?",
+  "unstandardised" = "(?:unstandardi[sz]ed\\s+(?:regression\\s+)?(?:coefficient|effect|estimate|slope)s?|(?-i:\\bb)(?!['\u2032\u2019]))",
+  "w" = "(?:cohen['\u2019]?s?\\s*w|(?-i:\\bw)|\u03c9|\\bomega)",
+  "phi" = "(?:\u03c6|\u03d5|\\bphi\\b)",
+  "Cramer's V" = "cram[e\u00e9]r['\u2019]?s?\\s*V",
+  "standardised mean difference" = "(?:standardi[sz]ed\\s+mean\\s+differences?|(?-i:\\bSMD\\b))",
+  "RMSEA" = "(?-i:\\bRMSEA\\b)",
+  "R2" = "(?-i:\\bR)\\s*(?:2|\u00b2)",
+  "delta" = "\u03b4",
+  "beta weight" = "(?:(?-i:\\bb)['\u2032\u2019]|standardi[sz]ed\\s+(?:regression\\s+)?(?:coefficient|beta|\u03b2)|(?:detect\\w*|effects?(?:\\s+sizes?)?|SESOI(?:\\s+values?)?|coefficients?|slopes?|paths?|weights?|\u0394)\\s*(?:\\(\\s*)?(?:(?!power|alpha)[\\w-]+\\s+){0,3}?\\|?(?:\u03b2|beta\\b)\\|?)")
+# class, pattern, largest distance to the number
+.power_label_keys <- function() list(
+  c("type2", "(?:\u03b2|\\bbeta|type\\s+(?:II|2|two))[\\s-]*err(?:or)?\\.?(?:\\s+(?:prob\\w*\\.?|rate))?|type\\s+(?:II|2|two)\\b", 30),
+  c("power", "\\bPWR\\b|\\bpower(?:ed)?\\b|chance\\s+(?:of|to)\\s+(?:correctly\\s+)?(?:detect|reject|find|observ)\\w*|probability\\s+(?:of|to)\\s+(?:detect|identify|find|observ)\\w*", 32),
+  c("alpha", "\\balpha\\b|\u03b1|\u0251|significance(?:\\s+(?:level|threshold|criterion|value))?|type\\s+(?:I|1|one)\\b(?:\\s+error(?:\\s+(?:rate|probability))?)?|false[- ]positive(?:\\s+rate)?|\\berror(?:\\s+rate)?\\s+prob\\w*\\.?|\\balpha\\s+risk|(?-i:\\bp)[- ]levels?", 40),
+  c("beta", "\u03b2|\\bbeta\\b", 14),
+  c("pval", "(?-i:\\bp)(?:[- ]values?)?(?=\\s*[<=\u2264>])", 4),
+  c("other", "\\bdf\\b|degrees\\s+of\\s+freedom|(?-i:\\b(?:M|SD|SE|SEM|Mdn|BF|BFs|CI|ICC|AUC|Mz|SDz|MSE)\\b)|(?-i:\\b[tFzZ])\\s*(?:\\([^)]*\\))?(?=\\s*[=<>])|\u03c7\\s*(?:2|\u00b2)?(?:\\s*\\([^)]*\\))?|bayes\\s+factors?|\u03bb|lambda|non-?centrality|critical\\s+(?:F|t|z|values?)\\b|\\bage[sd]?\\b|intraclass|reliab\\w+|cronbach\\S*(?:\\s+(?:alpha|\u03b1))?|non-?sphericity(?:\\s+correction)?|\u03b5|epsilon|attrition|drop-?outs?|exclu\\w+|missing|response\\s+rate|confidence|interval|bounds?|range[sd]?|standard\\s+deviation|variance|\\bmeans?\\b|allocation\\s+ratio|number\\s+of\\s+(?:groups|measurements|predictors|covariates|tests|comparisons|simulations|iterations|samples|levels|conditions|trials|items|studies)|correlations?\\s+(?:among|between|across)\\b|\u03c3\\w*|\u03bc\\w*|\\bversion\\b|\\bk\\b(?=\\s*=)", 30),
+  c("n", "(?<![\\w])N(?:\\s+(?:required|needed))?(?=\\s*(?:=|of\\b|>|\u2265))|\\bsample\\s+sizes?\\b|\\bsample\\b|\\btotal\\s+of\\b|\\bminimum\\s+of\\b", 40),
+  c("es", "effect\\s+sizes?(?:\\s*\\(\\s*(?-i:F)(?=\\s*=))?|\\bES\\b|SESOI|smallest\\s+effect(?:\\s+sizes?)?(?:\\s+of\\s+interest)?", 26),
+  c("esweak", "\\beffects?\\b|\\bdifferences?\\b|\\bcoefficients?\\b|\\bestimates?\\b", 20),
+  c("corr", "\\bcorrelations?(?:\\s+coefficients?)?\\b", 20))
+.power_label_is_result <- function(s) .power_has("\\b(?:[tFzr]|\u03c7\\s*(?:2|\u00b2)?)\\s*\\(\\s*\\d[^)]{0,14}\\)\\s*[=<>]", s) & !.power_has("power", s)
+.power_label_blank <- function(pattern, x) { m <- gregexpr(pattern, x, perl = TRUE, ignore.case = TRUE); regmatches(x, m) <- lapply(regmatches(x, m), \(h) strrep("#", nchar(h))); x }
+# what is no value of the analysis: years of citations, versions of software, numbers of studies and tables
+.power_label_mask <- function(x) {
+  # a symbol between asterisks or bars: "*f*2 = 0.25", "(|dz|) of 0.23"
+  x <- gsub("\\*([A-Za-z\u03b1-\u03c9]{1,2})\\*", " \\1 ", x, perl = TRUE)
+  x <- gsub("\\|([A-Za-z\u03b1-\u03c9][a-z]{0,2})\\|", " \\1 ", x, perl = TRUE)
+  x <- gsub("\\(?\\s*1\\s*-?\\s*(?:\u03b2|beta|(?-i:b)\\b)(?:\\s+err(?:or)?\\.?\\s+prob(?:ability)?\\.?)?\\s*\\)?", " PWR ", x, perl = TRUE, ignore.case = TRUE)
+  x <- .power_label_blank("G\\s?[*-]?\\s?Power(?:\\s*\\(?(?:version\\s*)?\\d+(?:\\.\\d+)*)?|\\b(?:version|v\\.|ver\\.)\\s*\\d+(?:\\.\\d+)*|\\d+(?:\\.\\d+){2,}", x)
+  x <- .power_label_blank("(?<!=\\s)(?<!=)\\b(?:19|20)\\d{2}[a-z]?\\b(?!\\s+(?:[\\w-]+\\s+){0,2}?(?:participants|subjects|people|individuals|respondents|students|adults|children|patients))", x)
+  x <- .power_label_blank("\\[\\d+(?:\\s*[,\u2013-]\\s*\\d+)*\\]|\\b(?:Stud(?:y|ies)|Experiments?|Exp\\.|Tables?|Figures?|Fig\\.|Hypothes[ie]s|Models?|Equations?|Box|Steps?|Phases?|Sections?|Appendix|Wave|Sample|Aim)\\s+\\d+[a-z]?(?:\\s*(?:and|&|,|-|\u2013|to)\\s*\\d+[a-z]?)*|\\bH\\d+[a-z]?\\b|\\d+\\s*(?:\\([^)]*\\)\\s*)?[x\u00d7]\\s*\\d+(?:\\s*[x\u00d7]\\s*\\d+)*|\\d+(?:\\.\\d+)?\\s*%\\s*(?:CIs?|confidence|credib)", x)
+  x
+}
+.power_label_find <- function(x) {
+  m <- gregexpr("(?<![\\w.,/#])-?(?:\\d{1,3}(?:,\\d{3})+|\\d*\\.\\d+|\\d+)(?![\\w#]|,\\d|\\.\\d{2}|\\s*/\\s*\\d|\\s*:\\s*\\d)", x, perl = TRUE)[[1]]
+  if (m[1] < 0) return(NULL)
+  d <- data.frame(at = as.integer(m), end = as.integer(m) + attr(m, "match.length") - 1L)
+  d$txt <- substring(x, d$at, d$end); d$pct <- grepl("^\\s*%", substring(x, d$end + 1, d$end + 3))
+  d$value <- abs(as.numeric(gsub(",", "", d$txt))); d$int <- !grepl("\\.", d$txt) & !d$pct; d
+}
+.power_label_keywords <- function(x) {
+  out <- NULL
+  add <- function(class, pattern, far, name = NA) {
+    m <- gregexpr(pattern, x, perl = TRUE, ignore.case = TRUE)[[1]]
+    if (m[1] > 0) out <<- rbind(out, data.frame(at = as.integer(m), end = as.integer(m) + attr(m, "match.length") - 1L, class = class, far = as.numeric(far), name = name))
+  }
+  for (k in .power_label_keys()) add(k[1], k[2], k[3])
+  for (nm in names(.power_label_symbols())) add("symbol", paste0("(?<![\\w\u03b7])", .power_label_symbols()[[nm]], "s?(?![A-Za-z])(?=\\s*(?:\\([^)]{0,12}\\)\\s*)?\\)?\\s*(?:=|\u2248|\u2245|~|\u2265|>|<|\u2264|of\\b|at\\b|was\\b|is\\b|equal|greater|larger|above|as\\s+(?:small|low)|between|from|,\\s+of))"), 22, nm)
+  if (is.null(out)) return(out)
+  # a longer keyword goes before a shorter one that lies inside it; the order above settles ties
+  out <- out[order(out$at, -(out$end - out$at)), ]
+  keep <- rep(TRUE, nrow(out))
+  for (i in seq_len(nrow(out))) if (keep[i]) keep[seq_len(nrow(out)) > i & out$at <= out$end[i] & out$end <= out$end[i] & !(out$class == "symbol" & out$class[i] %in% c("es", "esweak", "corr", "other"))] <- FALSE
+  out[keep, ]
+}
+.power_label_fits <- function(class, n) switch(class,
+  alpha = (!n$pct && !n$int && n$value > 0 && n$value <= .2) || (n$pct && n$value > 0 && n$value <= 20),
+  pval = !n$pct && !n$int && n$value <= .2,
+  power = (!n$pct && !n$int && n$value > .05 && n$value <= 1) || (n$pct && n$value > 5 && n$value <= 100),
+  beta = , type2 = (!n$pct && !n$int && n$value < 1) || (n$pct && n$value < 100),
+  n = n$int && n$value >= 4,
+  symbol = , es = , esweak = !n$pct || TRUE, other = TRUE, FALSE)
+# the label of every number of one sentence
+.power_label_kind <- function() "(?:statistical\\s+|a\\s+priori\\s+|two-tailed\\s+|one-tailed\\s+|observed\\s+|achieved\\s+|actual\\s+|estimated\\s+|post[- ]hoc\\s+|level\\s+of\\s+)*"
+.power_label_tight <- function() "^\\s*(?:\\([^)]{0,40}\\)\\s*)?\\)?\\s*(?:(?:ha[sd]\\s+|with\\s+)?(?:an?\\s+)?(?:levels?|values?|rates?)\\s+)?(?:(?:=|:|of|at|to|was|is|were|equal(?:s|\\s+to)?|(?:was\\s+|is\\s+|were\\s+)?(?:set|fixed)\\s+(?:at|to)|\u2265|>=?|<=?|\u2264|~|\u2248|,|as\\s+(?:small|low|large|high)\\s+as|(?:greater|larger|smaller|less)\\s+than|above|below|between|from|around)\\s*){0,2}(?:about\\s+|approximately\\s+|at\\s+least\\s+|around\\s+|roughly\\s+|a\\s+minimum\\s+of\\s+)?[(\\[|~\u2248>\u2265<\u2264]?\\s*(?:i\\.e\\.,?\\s*)?$"
+.power_label_copula <- function() "(?:\\bwas|\\bis|\\bare|\\bwere|\\bbe|\\bequals?|\\bequal\\s+to|\\bto\\s+equal|\\babout|\\bapproximately|\\bthan|\\bat|\\bof|:|=|>|\u2265|~)\\s*(?:about\\s+|approximately\\s+|only\\s+|at\\s+least\\s+)?[(~]?\\s*$"
+.power_label_sentence <- function(x) {
+  y <- .power_label_mask(x); n <- .power_label_find(y); if (is.null(n)) return(NULL)
+  k <- .power_label_keywords(y)
+  if (!is.null(k)) n <- n[!vapply(seq_len(nrow(n)), \(i) any(k$at <= n$at[i] & k$end >= n$end[i]), TRUE), , drop = FALSE]
+  if (!nrow(n)) return(NULL)
+  n$label <- NA_character_; n$name <- NA_character_; n$per <- FALSE; n$sentence <- x; n$masked <- y; n$how <- ""
+  for (i in seq_len(nrow(n))) {
+    after <- substr(y, n$end[i] + 1, n$end[i] + 60)
+    left_edge <- max(c(0L, n$end[seq_len(i - 1)], unlist(gregexpr(";", substr(y, 1, n$at[i]), fixed = TRUE))))
+    between <- substr(y, left_edge + 1, n$at[i] - 1)
+    one <- n[i, ]
+    set <- function(lab, how, nm = NA_character_) { n$label[i] <<- lab; n$name[i] <<- nm; n$how[i] <<- how }
+    n$per[i] <- one$int && .power_has("^\\s*(?:[\\w-]+\\s+){0,3}?(?:per|in\\s+each|for\\s+each|each)\\b|^\\s*/\\s?group", after)
+    # a range or a list: the label of the number before
+    if (i > 1 && grepl("^\\s*%?\\s*(?:-|\u2013|to|and|or)\\s*$", between, perl = TRUE) && !is.na(n$label[i - 1]) && n$label[i - 1] %in% c("symbol", "es", "esweak", "other") && n$pct[i] == n$pct[i - 1] && n$int[i] == n$int[i - 1]) { set(n$label[i - 1], "list", n$name[i - 1]); next }
+    # a whole number that counts something
+    if (one$int && one$value >= 4 && .power_has(paste0("^\\s*(?:(?!per\\b|each\\b|of\\b|to\\b|and\\b|or\\b)[\\w-]+\\s+){0,2}?", .power_label_person(), "\\b"), after)) { set("n", "unit"); next }
+    if (one$int && .power_has(paste0("^\\s*-?(?:(?!per\\b|each\\b|of\\b|to\\b|and\\b|or\\b)[\\w-]+\\s+){0,1}?", .power_label_counted(), "\\b"), after)) { set("other", "unit"); next }
+    # the nearest word or symbol before the number, within its reach
+    found <- NULL
+    if (!is.null(k)) {
+      c0 <- k[k$end < n$at[i] & k$end > left_edge & (n$at[i] - k$end - 1) <= k$far, , drop = FALSE]
+      c0 <- c0[order(-c0$end), , drop = FALSE]
+      for (j in seq_len(nrow(c0))) {
+        gap <- substr(y, c0$end[j] + 1, n$at[i] - 1); cl <- c0$class[j]
+        if (cl == "corr") { cl <- "esweak"; c0$name[j] <- "r" }
+        near <- grepl(.power_label_tight(), gap, perl = TRUE, ignore.case = TRUE)
+        if (!.power_label_fits(cl, one)) next
+        if (cl != "symbol" && grepl("(?<![A-Za-z])[A-Za-z]{1,2}\\s*=\\s*$", gap, perl = TRUE) && !grepl("(?<![A-Za-z])(?:[Nn]|of|is|at|to)\\s*=\\s*$", gap, perl = TRUE)) next
+        if (cl %in% c("symbol", "es", "esweak") && one$int && (!near || one$value > 5)) next
+        if (cl == "other" && !near && nchar(gap) > 14) next
+        if (cl == "power" && .power_has("detect|effect|differen|correl|alpha|\u03b1|sample|signific|analys|calculat", gap)) next
+        if (cl %in% c("alpha", "n") && .power_has("power|effect|\u03b2|beta", gap)) next
+        if (cl == "n" && .power_has("\\b(?:in|from|with|and|for|the)\\s*$", gap) && !.power_has("sample\\s+sizes?\\s+for", substr(y, c0$at[j], n$at[i]))) next
+        if (cl == "esweak" && !near) next
+        if (cl == "esweak" && one$pct) {
+          pk <- k[k$class == "power" & k$end < c0$at[j] & k$end > left_edge, , drop = FALSE]
+          if (nrow(pk) && .power_has("^\\s*(?:for|of|to\\s+detect)\\s+(?:th\\w+|an?|each|our)\\s+(?:[\\w-]+\\s+){0,3}$", substr(y, max(pk$end) + 1, c0$at[j] - 1))) next
+        }
+        # the symbol in parentheses after the words: "the smallest effect size (f) that ... was .12"
+        if (cl %in% c("es", "esweak") && is.na(c0$name[j])) c0$name[j] <- .power_label_in_parentheses(substr(y, c0$end[j] + 1, c0$end[j] + 30))
+        # the name before the words ("a Cohen's d effect size of 0.16") or in parentheses after the value ("an effect size of 0.40 (Cohen's f)")
+        if (cl == "es" && is.na(c0$name[j])) c0$name[j] <- .power_label_before(substr(y, max(1, c0$at[j] - 30), c0$at[j] - 1))
+        if (cl %in% c("es", "esweak") && is.na(c0$name[j])) c0$name[j] <- .power_label_in_parentheses(sub("^\\s*%?", "", after))
+        if (cl == "pval" && grepl("\\d\\s*\\]?\\)?\\s*,\\s*$", substr(y, max(1, c0$at[j] - 6), c0$at[j] - 1), perl = TRUE)) { cl <- "other" }
+        found <- list(class = cl, name = c0$name[j], near = near); break
+      }
+    }
+    if (!is.null(found) && found$near) { set(found$class, "near", found$name); next }
+    # what stands just after the number
+    if (.power_has(paste0("^\\s*%?\\s*\\)?\\s*(?:\\([^)]{0,60}\\)\\s*)?", .power_label_kind(), "(?:power\\b|chance\\s+(?:of|to)\\s+(?:correctly\\s+)?(?:detect|reject|find|observ|identif)|probability\\s+(?:of|to)\\s+(?:detect|identif|find|observ))"), after) && .power_label_fits("power", one)) { set("power", "after"); next }
+    if (.power_has("^\\s*%?\\s*(?:\\(\\s*)?(?:two-(?:sided|tailed)\\s+|one-(?:sided|tailed)\\s+)?(?:alpha\\b|\u03b1|significance\\b|criterion\\s+(?:of|for)\\s+(?:statistical\\s+)?significance|type\\s+I\\b|level\\s+of\\s+significance)", after) && .power_label_fits("alpha", one)) { set("alpha", "after"); next }
+    if (.power_has("^\\s*%?\\s*(?:for\\s+(?:the\\s+)?)?(?:correlations?\\s+(?:among|between|across)|of\\s+(?:the\\s+)?variance|SDs?\\b|standard\\s+deviations?|attrition|drop|more\\b|response)", after)) { set("other", "after"); next }
+    if (!is.null(found)) { set(found$class, "far", found$name); next }
+    if (one$int && n$per[i] && one$value >= 4) { set("n", "per"); next }
+    if (one$int && one$value >= 4 && .power_has("^\\s*(?:\\w+\\s+)?(?:(?:was|were|is|are|would\\s+be|will\\s+be)\\s+)?(?:needed|required|necessary|sufficient)\\b", after)) { set("n", "after"); next }
+  }
+  # a range of sample sizes ("41 to 67 subjects", "between 25 and 30 participants"): its start counts
+  for (i in seq_len(nrow(n))[-1]) if (n$int[i] && n$int[i - 1] && n$label[i] %in% "n" && (is.na(n$label[i - 1]) || n$label[i - 1] %in% "n") && n$value[i - 1] >= 4 && n$value[i - 1] < n$value[i]) {
+    b <- substr(y, n$end[i - 1] + 1, n$at[i] - 1)
+    if (grepl("^\\s*(?:-|\u2013|to)\\s*$", b, perl = TRUE) || (grepl("^\\s*and\\s*$", b, perl = TRUE) && grepl("between\\s+(?:N\\s*=\\s*)?$", substr(y, 1, n$at[i - 1] - 1), perl = TRUE, ignore.case = TRUE))) {
+      n$label[i - 1] <- "n"; n$per[i - 1] <- n$per[i]; n$label[i] <- "other"; n$how[i] <- "range end" }
+  }
+  # "a power and an alpha level of 0.80 and 0.05, respectively": the words in their order
+  for (i in seq_len(nrow(n))[-1]) if (grepl("^\\s*%?\\s*\\)?,?\\s*respectively", substr(y, n$end[i] + 1, n$end[i] + 20), perl = TRUE) && grepl("^\\s*%?\\s*,?\\s*and\\s*$", substr(y, n$end[i - 1] + 1, n$at[i] - 1), perl = TRUE) && !is.null(k)) {
+    kk <- k[k$end < n$at[i - 1] & k$class %in% c("power", "alpha", "symbol", "es", "n"), , drop = FALSE]; kk <- utils::tail(kk[order(kk$at), ], 2)
+    if (nrow(kk) == 2) for (j in 1:2) if (.power_label_fits(kk$class[j], n[i - 2 + j, ])) { n$label[i - 2 + j] <- kk$class[j]; n$name[i - 2 + j] <- kk$name[j]; n$how[i - 2 + j] <- "list" }
+  }
+  # values set side by side: "a power of .78 for Study 1, .75 for Study 2, and .69 for Study 3"
+  for (i in seq_len(nrow(n))[-1]) if (is.na(n$label[i]) && n$label[i - 1] %in% c("power", "alpha", "symbol", "es") && n$pct[i] == n$pct[i - 1] && n$int[i] == n$int[i - 1] && .power_label_fits(n$label[i - 1], n[i, ])) {
+    b <- regmatches(substr(y, n$end[i - 1] + 1, n$at[i] - 1), regexec("^\\s*%?\\s*(for|in|at|with|when)\\b[^;]{1,40}?,\\s*(?:and\\s+)?$", substr(y, n$end[i - 1] + 1, n$at[i] - 1), perl = TRUE))[[1]]
+    if (length(b) == 2 && grepl(paste0("^\\s*%?\\s*", b[2], "\\b"), substr(y, n$end[i] + 1, n$end[i] + 12), perl = TRUE)) { n$label[i] <- n$label[i - 1]; n$name[i] <- n$name[i - 1]; n$how[i] <- "side by side" }
+  }
+  # what is left: "Observed power for the analysis was .98", "the required sample size to ... would be 202"
+  for (cl in c("power", "n", "es")) if ((cl == "n" || !any(n$label %in% c(cl, if (cl == "es") c("symbol", "esweak")))) && !is.null(k) && any(k$class %in% c(cl, if (cl == "es") "symbol"))) {
+    start <- min(k$end[k$class %in% c(cl, if (cl == "es") "symbol")])
+    for (i in which(is.na(n$label) & n$at > start)) {
+      left_edge <- max(c(start, n$end[seq_len(i - 1)])); between <- substr(y, left_edge + 1, n$at[i] - 1)
+      if (!.power_label_fits(cl, n[i, ]) || !grepl(.power_label_copula(), between, perl = TRUE, ignore.case = TRUE)) next
+      if (cl == "n" && n$value[i] < 4) next
+      if (any(k$class %in% c("alpha", "other", "type2", "beta", if (cl != "es") "symbol", if (cl != "power") "power", if (cl == "power") "n") & k$at > left_edge & k$end < n$at[i])) next
+      if (cl == "es") n$name[i] <- utils::tail(k$name[k$class == "symbol" & k$end <= left_edge + 0 | k$class == "symbol" & k$end < n$at[i]], 1)[1]
+      if (cl == "es" && is.na(n$name[i])) n$name[i] <- .power_label_in_parentheses(substr(y, start + 1, start + 30))
+      n$label[i] <- cl; n$how[i] <- "left over"; break
+    }
+  }
+  n
+}
+# the symbol of an effect size in parentheses at the start of `x`: "(f) that could be detected"
+.power_label_in_parentheses <- function(x) {
+  sy <- .power_label_symbols()
+  for (nm in names(sy)) if (grepl(paste0("^\\s*\\(\\s*", sy[[nm]], "s?\\s*\\)"), x, perl = TRUE, ignore.case = TRUE)) return(nm)
+  NA_character_
+}
+# the name or symbol of an effect size at the end of `x`: "a Cohen's d" before "effect size"
+.power_label_before <- function(x) {
+  sy <- .power_label_symbols()
+  for (nm in names(sy)) if (grepl(paste0("(?<![\\w\u03b7])", sy[[nm]], "\\s*$"), x, perl = TRUE, ignore.case = TRUE)) return(nm)
+  NA_character_
+}
+.power_labelled <- function(text) {
+  s <- .power_number_words(.power_sentences(.power_plain(gsub("[\u200b-\u200d\u2060\ufeff]", "", text))))
+  s <- s[!.power_label_is_result(s)]
+  about <- .power_has("power|detect|sensitiv|sample[- ]sizes?|a[- ]?priori|requir|needed|effect\\s+sizes?|alpha|\u03b1|1\\s*-\\s*(?:\u03b2|beta)|SESOI|smallest\\s+effect|(?:anticipat|expect|assum)\\w+\\s+(?:an?\\s+)?(?:\\w+[- ]){0,6}?effect|significance\\s+(?:level|threshold|criterion)|level\\s+of\\s+significance|type\\s+(?:I|1|one|II|2|two)\\s+(?:\\([^)]*\\)\\s+)?(?:and\\s+type\\s+\\w+\\s+(?:\\([^)]*\\)\\s+)?)?error", s)
+  # a sentence that the next one points back to ("to detect such an effect", "assuming this effect size")
+  back <- .power_has("\\b(?:this|these|that|those|such(?:\\s+an?)?)\\s+(?:[\\w-]+\\s+)?(?:effects?|values?|estimates?|correlations?|differences?)\\b", s) & about
+  s <- s[about | c(back[-1], FALSE)]
+  out <- do.call(rbind, lapply(seq_along(s), \(i) { d <- .power_label_sentence(s[i]); if (!is.null(d)) d$s <- i; d }))
+  if (is.null(out)) return(NULL)
+  out$num <- ifelse(out$pct, out$value / 100, out$value); out
+}
+.power_label_values <- function(text) {
+  d <- .power_labelled(text); u <- function(v) unique(round(v, 6))
+  res <- list(alpha = numeric(), power = numeric(), es = numeric(), metric = character(), es_first = NA_real_, power_first = NA_real_)
+  if (is.null(d)) return(res)
+  res$alpha <- u(d$num[d$label %in% "alpha"])
+  # without a named alpha level, a p value in a sentence about the planning ("to detect d = 0.5 at p < .05"), and not one of a result ("was significant, p < .05")
+  if (!length(res$alpha)) {
+    p <- d[d$label %in% "pval" & .power_has("power|detect|requir|needed|sample[- ]sizes?", d$sentence) & round(d$num, 6) %in% c(.05, .01, .005, .001), ]
+    p <- p[!.power_has("signific\\w*\\s*[,;(]?\\s*\\(?\\s*p\\s*[<=\u2264]\\s*$", substr(p$masked, pmax(1, p$at - 40), p$at - 1)), ]
+    res$alpha <- u(p$num)
+  }
+  with_alpha <- grepl("alpha|\u03b1|\u0251|type\\s+I\\b", d$sentence, ignore.case = TRUE)
+  pw <- ifelse(d$label %in% "power", d$num, ifelse(d$label %in% "type2" & d$num < .5, 1 - d$num, ifelse(d$label %in% "beta" & d$num < .5 & with_alpha, 1 - d$num,
+    ifelse(d$label %in% "beta" & d$num >= .5 & (with_alpha | round(d$num, 2) %in% c(.8, .85, .9, .95, .99)), d$num, NA))))
+  res$power <- u(pw[!is.na(pw)]); res$power_first <- if (any(!is.na(pw))) pw[!is.na(pw)][1] else NA_real_
+
+  # a beta that is not the power or the type II error is a regression weight
+  d$name[d$label %in% "beta" & is.na(pw)] <- "beta weight"
+  e <- d[d$label %in% c("symbol", "es", "esweak") | (d$label %in% "beta" & is.na(pw)), ]
+  # conventions ("f = .25 is a medium effect by Cohen's rule of thumb") are not the effect size of the analysis
+  e <- e[!.power_has("rule[- ]of[- ]thumb|convention(?!al\\s+(?:level|alpha|power))|classified|benchmarks?|=\\s*(?:small|medium|large)\\b|(?:is|as)\\s+(?:a\\s+)?(?:small|medium|large|trivial)\\b", e$sentence) | .power_has("detect|requir|needed|\\d\\s*%\\s+power|power\\s+(?:of|=)", e$sentence), ]
+  # a second value that restates the first in another measure: "f = .31, which is equivalent to eta squared = .09"
+  if (nrow(e) > 1) {
+    restated <- c(FALSE, vapply(2:nrow(e), \(i) e$s[i] == e$s[i - 1] && .power_has("equivalent|correspond|convert|i\\.e\\.|which\\s+is|that\\s+is|\\bor\\b|derived|based\\s+on|^\\s*[,;]?\\s*\\(?\\s*$", substr(e$sentence[i], e$end[i - 1] + 1, e$at[i] - 1)) && !identical(e$name[i], e$name[i - 1]), TRUE))
+    e <- e[!restated, ]
+  }
+  # effect sizes that earlier studies found are set aside when the paragraph gives another one
+  earlier <- .power_has("\\b(?:reported|found|obtained|observed|rang(?:ed|ing)|meta-?analy\\w+|original|previous|prior|earlier|pilot)\\b|et\\s+al\\.", e$sentence) & !.power_has("detect|sensitiv|\\d\\s*%\\s+power|power\\s+(?:of|=)", e$sentence)
+  if (any(earlier) && !all(earlier)) e <- e[!earlier, ]
+  # next to an effect size for an analysis of variance, an r is the correlation among the repeated measures
+  if (any(e$name %in% c("Cohen's f", "f2", "partial eta squared", "eta squared")) && any(e$name %in% "r")) e <- e[!e$name %in% "r", ]
+  res$es <- u(e$num); res$metric <- unique(stats::na.omit(e$name))
+  res$unnamed <- anyNA(e$name)
+  res$es_signed <- suppressWarnings(as.numeric(gsub(",", "", e$txt)))[!duplicated(round(e$num, 6))]
+  res
+}
+
 # The alpha level stated in one paragraph (NA when none, or more than one).
 .power_rule_alpha <- function(text, all = FALSE) {
-  text <- .power_plain(text)
-  # Cronbach's alpha is a reliability, not an alpha level
-  text <- gsub("(?:cronbach(?:['\u2019]s)?|coefficient)\\s+(?:alpha|\u03b1)", "reliability", text, perl = TRUE, ignore.case = TRUE)
-  num <- "(0?\\.\\d+|\\d+(?:\\.\\d+)?)"
-  between <- paste0(
-    "(?<!cronbach's\\s)(?<!cronbach\u2019s\\s)(?<!cronbach\\s)(?<!coefficient\\s)(?:\\balpha|\u03b1|\u0251)",
-    "(?:(?!power|effect|beta|\u03b2|sample|size|reliab|consisten|band|oscillat|frequen)[^.;\\d]){0,30}?")
-  v <- c(
-    .power_numbers(paste0(
-      # \U0001D6FC: the italic alpha of mathematical type, in papers stored before these were made plain on import
-      "(?:\\balpha|\u03b1|\u0251|\U0001D6FC|significance\\s+(?:level|value|threshold|criterion)|type\\s+I\\s+error(?:\\s+rate)?|false[- ]positive\\s+rate)[\\s-]*(?:level|error(?:\\s+probability)?|rate|criterion|threshold|value|probability)?\\s*(?:\\(\u03b1\\)\\s*)?(?:(?:is|was|were)\\s+)?(?:=|<|\u2264|of|at|to|equal\\s+to|set\\s+(?:at|to)|:|\\()?\\s*(?:p\\s*[<=]\\s*)?",
-      num, "(?!\\d)(?!\\s*%)"), text),
-    .power_numbers(
-      "(?:\\balpha|\u03b1|significance\\s+level|type\\s+I\\s+error|false[- ]positive\\s+rate)\\s*(?:level|error|rate|value|probability)?\\s*(?:(?:is|was|were)\\s+)?(?:=|of|at|to|set\\s+(?:at|to))?\\s*(\\d+(?:\\.\\d+)?)\\s*%",
-      text) / 100,
-    .power_numbers("(\\d+(?:\\.\\d+)?)\\s*%\\s+(?:alpha|\u03b1|significance\\s+level|type\\s+I\\s+error)", text) / 100,
-    # alpha and the number with a few words in between: "an alpha risk of 5%",
-    # "alpha error prob = 0.05", "an alpha-level (.05)"; not Cronbach's alpha,
-    # and not the number of something else that is named in between
-    .power_numbers(paste0(between, "(0?\\.\\d+)(?!\\d)(?!\\s*%)"), text),
-    .power_numbers(paste0(between, "(\\d+(?:\\.\\d+)?)\\s*%"), text) / 100,
-    # "80% power at p = .05", "a .05 criterion for significance"
-    .power_numbers("power\\s+at\\s+(?:an?\\s+)?p\\s*[=<]\\s*(0?\\.\\d+)", text),
-    .power_numbers("(0?\\.\\d+)\\s+(?:criterion|level)\\s+(?:for|of)\\s+(?:statistical\\s+)?significance", text),
-    # "Type I error probability associated with the test of this null hypothesis, 0.05"
-    .power_numbers("type\\s+I\\s+error\\s+(?:rate|probability)(?:(?!power|effect|beta|\u03b2|sample|type\\s+II)[^.;\\d]){0,80}?,\\s*(0?\\.\\d+)", text),
-    # "at a 0.05 significance level", "the standard 0.05 alpha value"
-    .power_numbers("(0?\\.\\d+)\\s+(?:alpha|\u03b1|significance)[\\s-]+(?:level|value|threshold|criterion)", text),
-    # "to detect significance at p < .05", "to find an effect size of d = 0.2 at p < .05"
-    .power_numbers("(?:detect|find)(?:[^.;]|\\.\\d){0,80}?\\bat\\s+(?:an?\\s+)?p(?:[- ](?:level|value))?\\s*(?:[<=]|of)\\s*(0?\\.\\d+)", text),
-    # "type I (0.05) and type II (0.20) error"
-    .power_numbers("type\\s+I\\s*\\(\\s*(0?\\.\\d+)\\s*\\)", text),
-    # next to the power, in a list of the values of the analysis: "with 95%
-    # power, and p < 0.05", "(1 - \u03b2 = 0.80; p = 0.05)"
-    .power_numbers("(?:power|1\\s*-\\s*(?:\u03b2|beta))\\)?\\s*(?:=|of|:)?\\s*(?:0?\\.\\d+|\\d{2}(?:\\.\\d+)?\\s*%)\\s*(?:,|;|and|,\\s*and)\\s*(?:an?\\s+)?p\\s*[<=]\\s*(0?\\.\\d+)", text),
-    .power_numbers("\\d{2}(?:\\.\\d+)?\\s*%\\s+power\\s*(?:,|;|and|,\\s*and)\\s*(?:an?\\s+)?p\\s*[<=]\\s*(0?\\.\\d+)", text)
-  )
-  v <- v[v > 0 & v <= .2]
-  if (all) return(unique(v))
-  .power_one(unique(v))
+  v <- .power_label_values(text)$alpha
+  if (all) return(v)
+  .power_one(v)
 }
 
 # The power stated in one paragraph, between 0 and 1.
 .power_rule_power <- function(text, all = FALSE) {
-  text <- .power_plain(text)
-  beta <- "(?:\\(1\\s*[-\u2212\u2013]\\s*(?:\u03b2|beta)\\)\\s*)?"
-  is <- "(?:=|of|was|at|is|to|(?:was\\s+|is\\s+)?(?:set|fixed)\\s+(?:at|to)|equal\\s+to|:|>|\u2265|greater\\s+than|above|exceed\\w*)"
-  about <- "(?:at\\s+least\\s+|approximately\\s+|about\\s+)?"
-  v <- c(
-    .power_numbers("(\\d{2}(?:\\.\\d+)?)\\s*%\\s*(?:statistical\\s+)?(?:power|chance\\s+(?:of|to)\\s+detect|probability\\s+(?:of|to)\\s+detect)", text) / 100,
-    .power_numbers(paste0("power\\s*", beta, "(?:level|criterion|value)?\\s*", is, "?\\s*", about, "(\\d{2,3}(?:\\.\\d+)?)\\s*%"), text) / 100,
-    .power_numbers(paste0("power\\s*", beta, "(?:level|criterion|value)?\\s*(?:=|of|was|at|is|to|(?:was\\s+|is\\s+)?(?:set|fixed)\\s+(?:at|to)|equal\\s+to|:|>|\u2265|greater\\s+than|above)\\s*", about, "(0?\\.\\d+|1(?:\\.0+)?)(?![\\d.]*\\d)(?!\\s*[%-])"), text),
-    # "sufficient (80%) power", "sufficiently powered (80%)", "100% power",
-    # "the desired power (1 - \u03b2 error probability) at 0.80"
-    .power_numbers("\\(\\s*(\\d{2,3}(?:\\.\\d+)?)\\s*%\\s*\\)\\s+power", text) / 100,
-    .power_numbers("\\bpowered\\s*\\(\\s*(\\d{2,3}(?:\\.\\d+)?)\\s*%\\s*\\)", text) / 100,
-    .power_numbers("\\b(100)\\s*%\\s*(?:statistical\\s+)?power", text) / 100,
-    .power_numbers("power\\s*\\(1\\s*-\\s*(?:\u03b2|beta)[^)]{0,30}\\)\\s*(?:=|of|:|(?:was\\s+|is\\s+)?(?:set\\s+)?(?:at|to)|was|is)\\s*(0?\\.\\d+)(?!\\d)", text),
-    # the power written as beta: "a moderate-high power (\u03b2 = 0.90)"
-    .power_numbers("power\\s*\\(\\s*(?:\u03b2|beta)\\s*=\\s*(0?\\.[5-9]\\d*)\\s*\\)", text),
-    .power_numbers("1\\s*[-\u2212\u2013]\\s*(?:\u03b2|beta)\\)?\\s*(?:=|of|:|>|\u2265)\\s*(0?\\.\\d+)(?!\\d)", text),
-    .power_numbers("1\\s*[-\u2212\u2013]\\s*(?:\u03b2|beta)\\)?\\s*(?:=|of|:|>|\u2265)\\s*(\\d{2}(?:\\.\\d+)?)\\s*%", text) / 100,
-    # ".80 power", "94% two-tailed power", "power (80%)", "power (1-b) = 0.8"
-    .power_numbers("(?<![\\d.])(0?\\.\\d+)\\s+(?:statistical\\s+|a\\s+priori\\s+)?power\\b", text),
-    .power_numbers("(\\d{2}(?:\\.\\d+)?)\\s*%\\s*(?:two-tailed\\s+|one-tailed\\s+|a\\s+priori\\s+)power", text) / 100,
-    .power_numbers("power\\s*\\(\\s*[>\u2265]?\\s*(\\d{2}(?:\\.\\d+)?)\\s*%", text) / 100,
-    .power_numbers("power\\s*\\(\\s*[>\u2265]?\\s*(0?\\.\\d+)\\s*\\)", text),
-    .power_numbers("power\\s*\\(1\\s*[-\u2212\u2013]\\s*b\\)\\s*(?:=|of)\\s*(0?\\.\\d+)(?!\\d)", text),
-    # "the estimated power to observe an effect with 24 participants was 95%"
-    .power_numbers("power\\s+to\\s+(?:\\w+\\s+){1,12}?(?:was|is|equals?)\\s+(\\d{2}(?:\\.\\d+)?)\\s*%", text) / 100,
-    # "observed power for the between-subjects analysis was .98"
-    .power_numbers("power\\s+(?:for|of|in)\\s+(?:[\\w-]+\\s+){1,8}?(?:was|is|equals?)\\s+(0?\\.\\d+)(?!\\d)", text),
-    .power_numbers("power\\s+(?:for|of|in)\\s+(?:[\\w-]+\\s+){1,8}?(?:was|is|equals?)\\s+(\\d{2}(?:\\.\\d+)?)\\s*%", text) / 100,
-    # "power at the recommended .80 level", "power at the level of .90",
-    # "82% (95% confidence interval = [78.5, 85.5]) power"
-    .power_numbers("power\\s+at\\s+(?:the\\s+|an?\\s+)?(?:\\w+\\s+){0,2}?(0?\\.\\d+)\\s+level", text),
-    .power_numbers("power\\s+at\\s+(?:the|a)\\s+level\\s+of\\s+(0?\\.\\d+)(?!\\d)", text),
-    .power_numbers("(\\d{2}(?:\\.\\d+)?)\\s*%\\s*\\([^)]{0,60}\\)\\s+power", text) / 100,
-    # "1 - beta err prob = 0.8", "1 - beta error probability = 0.8"
-    .power_numbers("1\\s*-\\s*(?:\u03b2|beta)\\s+err(?:or)?\\.?\\s+prob(?:ability)?\\.?\\s*(?:=|of|:)\\s*(0?\\.\\d+)(?!\\d)", text),
-    # the type II error next to alpha, or named: the power is one minus it
-    # ("alpha = 0.05 and beta = 0.20", "beta = 0.20, alpha = 0.05", "a type II
-    # error of 0.20")
-    1 - .power_numbers("(?:alpha|\u03b1)\\s*(?:=|of)\\s*0?\\.\\d+\\s*(?:,|;|and|,\\s*and)\\s*(?:\u03b2|beta)\\s*(?:=|of)\\s*(0?\\.[0-4]\\d*|0?\\.50*)(?!\\d)", text),
-    1 - .power_numbers("(?<!1 )(?<!1 - )(?<!1-)(?:\u03b2|\\bbeta)\\s*(?:=|of)\\s*(0?\\.[0-4]\\d*|0?\\.50*)\\s*(?:,|;|and|,\\s*and)\\s*(?:alpha|\u03b1)", text),
-    1 - .power_numbers("type\\s+II\\s+error(?:\\s+(?:rate|probability))?\\s*(?:\\(\\s*(?:\u03b2|beta)\\s*\\)\\s*)?(?:=|of|at|:|was|is|(?:was\\s+|is\\s+)?set\\s+(?:at|to))\\s*(0?\\.[0-4]\\d*|0?\\.50*)(?!\\d)", text),
-    # the power written as beta before alpha: "beta = .80, alpha = .05"
-    .power_numbers("(?<!1 )(?<!1 - )(?<!1-)(?:\u03b2|\\bbeta)\\s*(?:=|of)\\s*(0?\\.[5-9]\\d*)\\s*(?:,|;|and|,\\s*and)\\s*(?:alpha|\u03b1)", text),
-    # the power written as beta next to alpha: "alpha = 0.05 and beta = 0.8"
-    .power_numbers("(?:alpha|\u03b1)\\s*=\\s*0?\\.\\d+\\s*(?:,|;|and|,\\s*and)\\s*(?:1\\s*)?(?:\u03b2|beta)\\s*=\\s*(0?\\.[5-9]\\d*)", text)
-  )
-  # "0?\\.50*" also reads .5: a type II error of .5 and a power of .5 are the same
-  # a list after the word power: "a power of .78 for Study 1, .75 for Study 2,
-  # and .69 for Study 3"
-  item <- "(?:0?\\.\\d+|\\d{2}(?:\\.\\d+)?\\s*%)\\s+for\\s+[^,;.]{1,40}"
-  lists <- regmatches(text, gregexpr(paste0("power[^.;]{0,60}?", item, "(?:,\\s*(?:and\\s+)?", item, ")+"), text, perl = TRUE, ignore.case = TRUE))[[1]]
-  for (one in lists) {
-    n <- regmatches(one, gregexpr("(?:0?\\.\\d+|\\d{2}(?:\\.\\d+)?\\s*%)(?=\\s+for\\s)", one, perl = TRUE))[[1]]
-    v <- c(v, ifelse(grepl("%", n), as.numeric(sub("\\s*%", "", n)) / 100, suppressWarnings(as.numeric(n))))
-  }
-  v <- v[!is.na(v) & v > .05 & v <= 1]
-  if (all) return(unique(round(v, 4)))
-  .power_one(unique(round(v, 4)))
+  v <- round(.power_label_values(text)$power, 4)
+  if (all) return(v)
+  .power_one(v)
 }
 
 # The sample size of the power analysis in one paragraph. Returns
@@ -907,7 +1062,7 @@
   none <- list(value = NA_real_, status = "none", per_group = NA_real_)
   if (length(s) == 0) return(none)
 
-  unit <- "(?:participants?|subjects?|people|persons?|individuals?|children|students?|adults?|patients?|respondents?|observations?|infants?|volunteers?|athletes?|players?|dyads?|pairs?|couples?|cases?|animals?|mice|rats|dogs|women|men|workers|users|teachers|employees|trials|data\\s?points|samples|completers?|runners?|undergraduates?|adolescents?|girls|boys|speakers?|raters?|learners?|caregivers?|parents?|families|twins|females|males|controls|carriers|recruits|members|listeners?|readers?|drivers?|nurses?|clients?|veterans?|smokers?|pupils?)"
+  unit <- "(?:participants?|subjects?|people|persons?|individuals?|children|students?|adults?|patients?|respondents?|observations?|infants?|volunteers?|athletes?|players?|dyads?|pairs?|couples?|cases?|animals?|mice|rats|dogs|women|men|workers|users|teachers|employees|trials|data\\s?points|samples|completers?|data\\s?sets|responses|surveys|runners?|undergraduates?|adolescents?|girls|boys|speakers?|raters?|learners?|caregivers?|parents?|families|twins|females|males|controls|carriers|recruits|members|listeners?|readers?|drivers?|nurses?|clients?|veterans?|smokers?|pupils?)"
   int <- "(\\d{1,3}(?:,\\d{3})+|\\d{1,6})(?![\\d.,]*\\d|\\s*%)"
   per <- "(?:per|in\\s+each|for\\s+each|each)\\s+(?:\\w+[- ]){0,2}?(?:group|condition|cell|arm|sample|experiment|study|cohort|block|sex|gender|site|country|lab|class|level|age)|per\\s+(?:group|condition|cell|arm)|/\\s?group|\\bn\\s*=\\s*\\d+\\s+(?:per|each)|\\beach\\s+group"
   # "26 individuals per between-subjects cell would be sufficient"
@@ -915,10 +1070,10 @@
   about <- "(?:at\\s+least\\s+|approximately\\s+|about\\s+|around\\s+|roughly\\s+|a\\s+minimum\\s+(?:number\\s+|sample\\s+)?of\\s+|a\\s+total\\s+(?:number\\s+)?of\\s+|only\\s+|minimally\\s+|~\\s*)?"
   # a number of extra, recruited or excluded participants is not the sample size
   skip <- "(?:additional|another|extra|more|further|recruited|excluded|oversampl\\w+|dropped|removed|invited|enrolled)\\s+(?:\\w+\\s+){0,2}?$"
-  gives <- "(?:(?:would|will|was|were|are|is|to)\\s+(?:be\\s+)?(?:required|needed|necessary|sufficient|enough|provide|give|yield|achieve|have|allow|afford|permit|enable)|(?:provide[sd]?|gives?|gave|yield(?:s|ed)?|afford(?:s|ed)?|ha[sd]|allow(?:s|ed)?|permit(?:s|ted)?|enable[sd]?)\\s)"
+  gives <- "(?:(?:would|will|was|were|are|is|to)\\s+(?:be\\s+)?(?:required|needed|necessary|sufficient|enough|provide|give|yield|achieve|have|allow|afford|permit|enable|offer|ensure)|(?:provide[sd]?|gives?|gave|yield(?:s|ed)?|afford(?:s|ed)?|ha[sd]|allow(?:s|ed)?|permit(?:s|ted)?|enable[sd]?|achieve[sd]?|offer(?:s|ed)?|ensure[sd]?)\\s)"
   gives2 <- sub("|ha[sd]", "", gives, fixed = TRUE)
   # "participants were required to complete two sessions" is not a sample size
-  needed <- "(?:(?:would|will)\\s+(?:be\\s+)?(?:considered\\s+)?(?:required|needed|necessary|sufficient|enough|suffice)|had\\s+to\\s+be\\s+(?:tested|recruited|included)|(?:was|were|are|is)\\s+(?:required|needed|necessary|sufficient|essential|estimated)(?!\\s+to\\s+(?!detect|achieve|reach|obtain|have|ensure|provide|yield|find|observe|test|power)\\w))"
+  needed <- "(?:(?:would|will)\\s+(?:be\\s+)?(?:considered\\s+)?(?:required|needed|necessary|sufficient|enough|suffice)|(?:had\\s+to|must|should)\\s+be\\s+(?:tested|recruited|included|collected)|(?:was|were)\\s+(?:determined|deemed|considered)\\s+(?:to\\s+be\\s+)?(?:needed|required|necessary|sufficient|adequate|appropriate)|(?:was|were|are|is)\\s+(?:required|needed|necessary|sufficient|essential|estimated)(?!\\s+to\\s+(?!detect|achieve|reach|obtain|have|ensure|provide|yield|find|observe|test|power)\\w))"
   kind <- "(?:required|needed|necessary|minimum|minimal|estimated|projected|calculated|target(?:ed)?|planned|suggested|recommended)"
   strong <- c(
     paste0(kind, "\\s+(?:total\\s+|final\\s+|required\\s+|minimum\\s+)?(?:sample\\s+size|sample|size|N\\b|number\\s+of\\s+", unit, ")\\s*(?:[\\w.%]+\\s+){0,8}?(?:of|=|was|is|:|would\\s+be|to\\s+be|equal\\s+to|\\()\\s*(?:(?:therefore\\s+|thus\\s+)?(?:estimated|calculated|computed|determined)\\s+(?:in|as|at|to\\s+be)\\s+)?", about, "(?:N\\s*[=>\u2265]\\s*)?", int),
@@ -931,12 +1086,28 @@
     paste0("\\brequir(?:e|es|ed|ing)\\s+(?:an?\\s+|the\\s+)?(?:total\\s+|minimum\\s+|minimal\\s+)?sample(?:\\s+size)?\\s+of\\s+", about, "(?:N\\s*=\\s*)?", int),
     paste0("(?:which|this|that|it|calculation|analys[ie]s|test|effect)\\s+(?:would\\s+|will\\s+)?requir(?:e|es|ed)\\s+", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit),
     paste0("requirement\\s+of\\s+", about, int),
+    # "we needed a sample size of 90 participants", "we would need to recruit
+    # 273 participants", "we should recruit 310 participants"
+    paste0("\\b(?:we|one)\\s+(?:would\\s+|will\\s+|should\\s+)?need(?:ed)?\\s+(?:to\\s+(?:collect|recruit|test|include)\\s+)?(?:a\\s+(?:total\\s+|minimum\\s+)?sample\\s+(?:size\\s+)?of\\s+)?", about, "(?:N\\s*=\\s*)?", int, "(?=\\s+(?:(?:\\w+[- ]){0,2}?", unit, "|per\\b|in\\s+each|to\\b|for\\b)|\\s*[.,;(])"),
+    paste0("\\bwe\\s+should\\s+(?:recruit|collect|test|include)\\s+", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit),
+    # "the total sample size suggested was n = 115", "requiring 64
+    # participants", "the analysis gave as output a sample size of 15"
+    paste0("sample\\s+size\\s+(?:suggested|estimated|calculated|recommended|indicated)\\s+(?:was|is)\\s+", about, "(?:N\\s*=\\s*)?", int),
+    paste0("\\brequiring\\s+", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit),
+    paste0("(?:gave|returned|produced)\\s+(?:as\\s+(?:an?\\s+)?(?:output|result)\\s+)?a\\s+(?:\\w+\\s+){0,2}?sample(?:\\s+size)?\\s+of\\s+", about, "(?:N\\s*=\\s*)?", int),
+    paste0("calculated?\\s+(?:the|a)\\s+sample\\s+size\\s+of\\s+", about, int),
+    # what it is needed for stands between: "the required sample size to
+    # achieve 90% power with equivalence bounds of -.20 and .20 is 267"
+    paste0(kind, "\\s+(?:total\\s+|required\\s+|minimum\\s+)?(?:sub)?sample\\s+size\\s+(?:to|for)\\s+(?:[^.;]|\\.\\d){1,160}?\\s(?:was|is|would\\s+be)\\s+", about, "(?:N\\s*=\\s*)?", int, "(?=\\s*(?:[.,;(]|$)|\\s+", unit, ")"),
+    # "a total sample size of 236 would be required", "a sample size of 19
+    # participants was deemed appropriate"
+    paste0("sample\\s+(?:size\\s+)?of\\s+", about, "(?:N\\s*=\\s*)?", int, "\\s+(?:(?:\\w+[- ]){0,2}?", unit, per_unit, "\\s+)?(?:\\([^)]*\\)\\s+)?", needed),
     # "our target, based on a priori power analyses, was 35", "until the
     # target number (160) was reached", "the sample should include
     # approximately 34 participants"
     paste0("\\btarget(?:\\s+sample(?:\\s+size)?)?,[^.;]{0,60}?,\\s+(?:was|is)\\s+", about, int),
     paste0("(?:target|required|planned)\\s+number\\s*\\(\\s*", int, "\\s*\\)"),
-    paste0("sample\\s+(?:size\\s+)?(?:should|must|needed\\s+to|had\\s+to|would\\s+need\\s+to)\\s+(?:include|comprise|consist\\s+of|contain|be)\\s+", about, "(?:N\\s*=\\s*)?", int),
+    paste0("sample\\s+(?:size\\s+)?(?:\\([^)]*\\)\\s+)?(?:should|must|needed\\s+to|had\\s+to|would\\s+need\\s+to)\\s+(?:include|comprise|consist\\s+of|contain|be)\\s+", about, "(?:N\\s*=\\s*)?", int),
     paste0("\\ban?\\s+N\\s+of\\s+", int, "\\s+", needed),
     # the analysis gave the number: "which suggested the total sample size of
     # 1046", "indicated a sample of 64", "resulting in a total sample size of
@@ -947,14 +1118,19 @@
     paste0("\\bwe\\s+needed\\s+(?:to\\s+(?:collect|recruit|test|include)\\s+)?", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit),
     paste0("\\b(?:study|analysis|design|experiment)\\s+required\\s+", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit),
     paste0("(?:indicated|suggested|showed|revealed|determined|estimated|recommended|yielded|calculated)\\s+(?:that\\s+)?(?:we\\s+(?:would\\s+)?(?:need(?:ed)?|required?)\\s+(?:to\\s+(?:collect|recruit|test|include)\\s+)?)?", about, "(?:a\\s+(?:total\\s+|minimum\\s+|target\\s+)?(?:sample\\s+(?:size\\s+)?)?of\\s+)?", about, "(?:N\\s*=\\s*)?", int, "\\s+(?:\\w+[- ]){0,2}?", unit),
-    paste0("sample\\s+(?:size\\s+)?of\\s+", about, "(?:N\\s*=\\s*)?", int, "\\s+(?:(?:\\w+[- ]){0,2}?", unit, per_unit, "\\s+)?(?:\\([^)]*\\)\\s+)?(?:was|is|were)\\s+(?:suggested|determined|required|needed|calculated|selected|chosen|estimated|recommended|sufficient|adequate|considered\\s+(?:adequate|sufficient)|found\\s+to\\s+be)"),
+    paste0("sample\\s+(?:size\\s+)?of\\s+", about, "(?:N\\s*=\\s*)?", int, "\\s+(?:(?:\\w+[- ]){0,2}?", unit, per_unit, "\\s+)?(?:\\([^)]*\\)\\s+)?(?:was|is|were)\\s+(?:suggested|determined|required|needed|calculated|selected|chosen|estimated|recommended|sufficient|adequate|considered\\s+(?:adequate|sufficient)|found\\s+to\\s+be|predetermined)"),
     paste0("\\b", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit, per_unit, "\\s+(?:\\([^)]*\\)\\s+)?", needed),
     paste0("(?:would|will)\\s+(?:require|need)\\s+(?:a\\s+(?:total\\s+|minimum\\s+)?sample\\s+(?:size\\s+)?of\\s+)?", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit),
     paste0("(?:indicated|suggested|showed|revealed|determined|estimated|recommended|yielded|calculated)\\s+(?:that\\s+)?an?\\s+(?:\\w+\\s+){0,2}?sample(?:\\s+size)?\\s+of\\s+", about, "(?:N\\s*=\\s*)?", int)
   )
   weak <- c(
     # "with the final sample size of 17, the study could detect ..."
-    paste0("(?:final|given|current|obtained|actual|achieved|available)\\s+sample(?:\\s+size)?\\s*(?:of|was|=|:)?\\s*\\(?(?:N\\s*=\\s*)?", int, "(?![\\d.,]*\\d)(?!\\s*%)"),
+    paste0("(?:final|given|current|obtained|actual|achieved|available|analysis|analytic|effective|proposed|planned)\\s+(?:effective\\s+|analysis\\s+)?(?:sample(?:\\s+size)?|(?<=proposed\\s|planned\\s)N\\b)\\s*(?:of|was|=|:)?\\s*\\(?(?:N\\s*=\\s*)?", int, "(?![\\d.,]*\\d)(?!\\s*%)"),
+    # "a sample size of 40 in each group would enable us to", "is about 0.88
+    # when N = 600", "(based on alpha = .05, df = 34, and N = 162)"
+    paste0("sample\\s+(?:size\\s+)?of\\s+", about, "(?:N\\s*=\\s*)?", int, "\\s+(?:per|in\\s+each)\\s+\\w+\\s+", gives),
+    paste0("\\b(?:when|at|given)\\s+N\\s*=\\s*", int),
+    paste0("\\((?:[^()]{0,80}?(?:alpha|\u03b1|power|\u03b2)[^()]{0,80}[,;]\\s*)and\\s+N\\s*=\\s*", int, "\\s*\\)"),
     paste0("sample\\s+(?:size\\s+)?of\\s+", about, "(?:N\\s*=\\s*)?", int, "\\s+(?:\\w+[- ]){0,2}?(?:", unit, "\\s+)?(?:\\([^)]*\\)\\s+)?", sub("|are", "", gives, fixed = TRUE)),
     paste0("\\b", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit, per_unit, "\\s+(?:\\([^)]*\\)\\s+)?", gives2),
     paste0("\\bN\\s*=\\s*", int, "\\s*,?\\s+(?:\\w+\\s+){0,1}?", gives2),
@@ -980,6 +1156,7 @@
     # "a minimum of 100 participants (50 per group)"
     paste0(int, "\\s+(?:\\w+[- ]){0,2}?", unit, "\\s+\\(\\s*(?:i\\.e\\.,?\\s*)?(?:n\\s*=\\s*)?\\d+\\s+(?:per|in\\s+each|each)\\b"),
     paste0("\\((?:total\\s+)?N\\s*=\\s*", int, "\\)"),
+    paste0("yielding\\s+a\\s+total\\s+sample(?:\\s+size)?\\s+of\\s+", int),
     paste0("\\(total\\s+(?:of\\s+)?", int, "(?:\\s+", unit, ")?\\)")
   )
 
@@ -995,8 +1172,11 @@
         start <- substr(x, m[j], m[j] + 10)
         if (.power_has(skip, before) &&
             !.power_has("^(?:required|needed|with|sample|N)", start)) next
-        hit <- substr(x, m[j], m[j] + attr(m, "match.length")[j] - 1)
-        v <- c(v, as.numeric(gsub(",", "", sub(p, "\\1", hit, perl = TRUE, ignore.case = TRUE))))
+        # the number is the one captured part of every pattern
+        from <- attr(m, "capture.start")[j, 1]
+        # the second number of a range ("between 160-200 individuals") is not one sample size
+        if (.power_has("\\d\\s?-$", substr(x, max(1, from - 3), from - 1))) next
+        v <- c(v, as.numeric(gsub(",", "", substr(x, from, from + attr(m, "capture.length")[j, 1] - 1))))
       }
     }
     v <- unique(v[v >= 4])
@@ -1031,10 +1211,49 @@
       "|sufficient\\s+sample\\s+size\\s+to\\s+achieve\\s+(?:a\\s+)?power"), text)
     stated <- unique(c(
       .power_numbers(paste0("(?:recruited|analy[sz]ed|tested|collected\\s+data\\s+from|sampled|enrolled)\\s+(?:data\\s+from\\s+)?(?:a\\s+total\\s+of\\s+)?", int, "\\s+(?:[\\w-]+,?\\s+){0,4}?", unit), text),
-      .power_numbers(paste0("(?:^|[.!?]\\s+|\\ba\\s+total\\s+of\\s+|\\ba\\s+group\\s+of\\s+)", int, "\\s+(?:[\\w-]+,?\\s+){0,4}?", unit, "\\s+(?:\\([^)]*\\)\\s+)?(?:[\\w-]+\\s+){0,6}?(?:participated|were\\s+(?:tested|recruited|included|enrolled)|took\\s+part|completed|volunteered)"), text),
+      .power_numbers(paste0("(?:^|[.!?]\\s+|\\ba\\s+total\\s+of\\s+|\\ba\\s+group\\s+of\\s+)(?:N\\s*=\\s*)?", int, "\\s+(?:[\\w-]+,?\\s+){0,4}?", unit, "\\s+(?:\\([^)]*\\)\\s+)?(?:[\\w-]+\\s+){0,6}?(?:participated|were\\s+(?:tested|recruited|included|enrolled)|took\\s+part|completed|volunteered)"), text),
       final))
     stated <- stated[stated >= 4]
     if (refers && length(stated) == 1) return(list(value = stated, status = "value", per_group = NA_real_))
+    one <- function(v) {
+      v <- unique(v[v >= 4])
+      if (length(v) == 1) list(value = v, status = "value", per_group = NA_real_) else NULL
+    }
+    every <- function(patterns, x = s) unlist(lapply(patterns, \(p) unlist(lapply(x, \(y) .power_numbers(p, y)))))
+    # the sample is said, in the same sentence, to follow from the analysis:
+    # "on the basis of this analysis, we aimed to collect data from 800
+    # participants", "the sample size was set at 360 participants based on
+    # power analyses", "based on the power analysis, we recruited 1700
+    # respondents"
+    basis <- "(?:based\\s+on|on\\s+the\\s+basis\\s+of|according\\s+to|following)\\s+(?:an?\\s+|the\\s+|our\\s+)?(?:\\w+\\s+){0,3}?(?:power\\s+analys[ie]s|power\\s+calculations?|sample\\s+size\\s+calculations?|th(?:is|ese)\\s+(?:analys[ie]s|calculations?)|simulations?)"
+    planned <- one(every(c(
+      paste0("(?:aimed|planned|intended|preregistered|pre-registered|goal\\s+was|aim\\s+was(?:\\s+set)?|sought|decided|targeted)\\s+(?:to\\s+(?:recruit|collect|test|achieve|enrol+|include|sample|run|have)\\s+|for\\s+)?(?:data\\s+from\\s+)?(?:an?\\s+)?(?:\\w+\\s+){0,2}?(?:sample\\s+(?:size\\s+)?of\\s+|target\\s+of\\s+)?", about, "(?:N\\s*=\\s*)?", int, "\\s+(?:\\w+[- ]){0,2}?", unit),
+      paste0("\\bwe\\s+will\\s+(?:recruit|collect|test|include|enrol+)\\s+", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit),
+      paste0("(?:set|chose|decided\\s+on|settled\\s+on)\\s+(?:the\\s+|a\\s+|our\\s+)?(?:target\\s+)?sample\\s+size\\s+(?:at|of|to|as)\\s+", about, "(?:N\\s*=\\s*)?", int),
+      paste0("sample\\s+size[^.;]{0,120}?\\b(?:was|were)\\s+(?:set|fixed|chosen)\\s+(?:at|to\\s+be|to|as)\\s+", about, "(?:N\\s*=\\s*)?", int),
+      paste0("\\btarget\\s+(?:minimum\\s+)?(?:of|to|was)\\s+", about, int, "\\s+(?:\\w+[- ]){0,2}?", unit)), s[.power_has(basis, s)]))
+    if (!is.null(planned)) return(planned)
+    # also "we therefore recruited 104 participants"
+    follows <- .power_has(paste0(basis, "|^(?:we\\s+)?(?:therefore|thus|accordingly|hence|consequently)\\b|\\bwe\\s+(?:therefore|thus)\\b"), s)
+    recruit <- c(
+      paste0("(?:recruited|collected|tested|included|enrolled)\\s+(?:data\\s+from\\s+)?(?:a\\s+total\\s+of\\s+)?", int, "\\s+(?:[\\w-]+,?\\s+){0,4}?", unit),
+      paste0("\\b", int, "\\s+(?:[\\w-]+,?\\s+){0,4}?", unit, "\\s+(?:\\([^)]*\\)\\s+)?were\\s+(?:recruited|tested|included|enrolled)"))
+    recruited <- one(every(recruit, s[follows]))
+    if (!is.null(recruited)) return(recruited)
+    # a sensitivity or post hoc analysis is about the sample that was
+    # collected: the final sample when the paragraph states one, or else the
+    # one number of participants it states
+    if (.power_rule_type(text) %in% c("sensitivity", "posthoc")) {
+      last <- one(c(final, every(c(
+        paste0("(?:left|leaving|resulting\\s+in|yielding)\\s+(?:us\\s+with\\s+)?(?:an?\\s+)?(?:total\\s+|final\\s+)?(?:\\w+\\s+){0,2}?(?:sample\\s+|data\\s?set\\s+)?(?:of\\s+)?", int, "\\s+(?:\\w+[- ]){0,2}?", unit),
+        paste0("(?:on|of)\\s+the\\s+remaining\\s+", int, "\\s+", unit),
+        paste0("sample\\s+(?:\\w+\\s+)?(?:consisted\\s+of|comprised|included|contained)\\s+(?:data\\s+(?:of|from)\\s+)?", int, "\\s+(?:[\\w-]+,?\\s+){0,4}?", unit)))))
+      if (!is.null(last)) return(last)
+      all_stated <- one(c(stated, every(c(recruit,
+        paste0("\\b(?:participants|subjects)\\s+were\\s+", int, "\\s+(?:[\\w-]+,?\\s+){0,4}?", unit),
+        paste0("\\b(?:participants|subjects)\\s+\\(N\\s*=\\s*", int)))))
+      if (!is.null(all_stated)) return(all_stated)
+    }
     return(none)
   }
   if (length(per_group) > 0 && length(total) == 0)
@@ -1042,159 +1261,25 @@
   list(value = NA_real_, status = "several", per_group = NA_real_)
 }
 
-# The effect size of the power analysis in one paragraph, from sentences
-# about power or effect size: list(value, metric). A value counts when it is
-# written with its symbol or name ("d = 0.5", "Cohen's f of .25", "an effect
-# size of 0.3"). NA when the paragraph gives none or more than one value;
-# `metric` is one of the known measures, "other", or NA when no symbol is
-# written.
+# The effect size of the power analysis in one paragraph: list(value,
+# metric, name). A value counts when it is written with its symbol or name
+# ("d = 0.5", "Cohen's f of .25", "an effect size of 0.3"). NA when the
+# paragraph gives none or more than one value; `name` is the measure as the
+# rule knows it, `metric` one of the known measures, "other" for a measure
+# outside them, or NA when no symbol is written. With `all`, every value.
 .power_rule_es <- function(text, all = FALSE) {
   none <- list(value = NA_real_, metric = NA_character_, name = NA_character_)
-  # `name`: the measure as the rule knows it; `metric`: the known measure, or
-  # "other" for a measure outside the known ones
   known <- c("partial eta squared", "eta squared", "Hedges' g", "Cohen's d", "Cohen's f", "unstandardised")
-  result <- function(value, name) {
-    if (length(name) != 1 || is.na(name)) return(list(value = value, metric = NA_character_, name = NA_character_))
-    list(value = value, metric = if (name %in% known) name else "other", name = name)
-  }
-  # characters without width, which some publishers put around "="
-  text <- gsub("[\u200b-\u200d\u2060\ufeff]", "", text)
-  # the typographic minus sign
-  text <- .power_plain(text)
-  every <- .power_sentences(text)
-  s <- every[.power_has("power|detect|effect\\s+sizes?|sample[- ]size|sensitiv|SESOI|smallest\\s+effect|(?:anticipat|expect|assum)\\w+\\s+(?:an?\\s+)?(?:\\w+[- ]){0,3}?effect", every)]
-  if (length(s) == 0) return(none)
-  num <- "(-?(?:\\d+)?\\.\\d+|-?\\d+(?:\\.\\d+)?)(?![\\d.]*\\d)(?!\\s*%)"
-  is <- "\\s*(?:=|\u2248|\u2245|~|\u2265|>|of|at|equal\\s+to)\\s*(?:about\\s+|approximately\\s+|at\\s+least\\s+|[~\u2248\u2265>]\\s*)?\\|?"
-  symbols <- c(
-    "partial eta squared" = "(?:partial\\s+(?:eta|\u03b7)[- ]?(?:squared|2|\u00b2)?|\u03b7\\s*(?:2|\u00b2)?\\s*_?\\s*p\\s*(?:2|\u00b2)?|\u03b7\\s*p\\s*(?:2|\u00b2))",
-    "eta squared" = "(?<!partial\\s)(?:eta[- ]squared|\u03b7\\s*(?:2|\u00b2)(?!\\s*_?\\s*p))",
-    "Hedges' g" = "(?:hedges['\u2019]?s?\\s*g|\\bg)",
-    "Cohen's d" = "(?:cohen['\u2019]?s?\\s*d(?:[ _]?(?:z|av|rm|s))?|\\bd(?:[ _]?(?:z|av|rm|s))?)",
-    "f2" = "(?:cohen['\u2019]?s?\\s*)?\\bf\\s*(?:\\^?2|\u00b2)",
-    "Cohen's f" = "(?:cohen['\u2019]?s?\\s*f|\\bf)(?!\\s*(?:\\^?2|\u00b2))",
-    "r" = "(?:\\|?(?:r|\u03c1)\\|?|\\brho)",
-    "odds ratio" = "(?:odds\\s+ratio(?:\\s*\\(OR\\))?|\\bOR)",
-    "hazard ratio" = "(?:hazard\\s+ratio(?:\\s*\\(HR\\))?|\\bHR)",
-    "log odds" = "log[- ]odds(?:\\s+ratio)?",
-    "unstandardised" = "unstandardi[sz]ed\\s+(?:regression\\s+)?(?:coefficient|effect|estimate|slope)s?",
-    "w" = "(?:cohen['\u2019]?s?\\s*w|\\bw)",
-    "R2" = "\\bR\\s*(?:2|\u00b2)",
-    "delta" = "\u03b4",
-    # a regression weight: "a small effect (\u03b2 = .10)", "an effect of b' = 0.15"
-    "beta" = "(?:\u03b2|\\bb['\u2032\u2019]|\\bbeta\\b)"
+  v <- .power_label_values(text)
+  if (length(v$es) == 0) return(none)
+  if (all) return(v$es_signed)
+  name <- if (length(v$metric) == 1 && !(length(v$es) > 1 && v$unnamed)) v$metric else NA_character_
+  list(
+    # several values of one measure ("dz = 0.35-0.45"): no single value, but the measure is known
+    value = if (length(v$es) == 1) v$es_signed[1] else NA_real_,
+    metric = if (is.na(name)) NA_character_ else if (name %in% known) name else "other",
+    name = name
   )
-  # not the beta of the power ("1 - \u03b2 = .80") or of the type II error
-  # ("\u03b1 = .05, \u03b2 = .20")
-  not_beta <- "1\\s*[-\u2212\u2013]?\\s*$|\u03b1|alpha|power|type\\s+II"
-  # the second number of a range: "\u03b2 = .16-.27", "effects (d) between 0.51 and 0.55"
-  upto <- function(pattern) {
-    paste0(substr(pattern, 1, nchar(pattern) - nchar(num)),
-           "(?:-?(?:\\d+)?\\.\\d+|-?\\d+(?:\\.\\d+)?)\\s*(?:[-\u2013]|to|and)\\s*", num)
-  }
-  # every effect size in these sentences, with the sentence it is in and its
-  # place in that sentence
-  found <- list()
-  # `not_after`: words just before the match that make it something else
-  add <- function(pattern, x, i, metric, not_after = NULL) {
-    m <- gregexpr(pattern, x, perl = TRUE, ignore.case = TRUE)[[1]]
-    if (m[1] == -1) return(invisible())
-    hit <- regmatches(x, list(m))[[1]]
-    v <- suppressWarnings(as.numeric(sub(pattern, "\\1", hit, perl = TRUE, ignore.case = TRUE)))
-    if (!is.null(not_after)) v[.power_has(not_after, substr(rep(x, length(m)), pmax(1, m - 30), m - 1))] <- NA
-    for (k in which(!is.na(v))) {
-      found[[length(found) + 1]] <<- list(value = v[k], metric = metric, sentence = i, at = m[k] + attr(m, "match.length")[k])
-    }
-  }
-  some <- "(?:about\\s+|roughly\\s+|approximately\\s+|at\\s+least\\s+)?"
-  for (i in seq_along(s)) {
-    for (name in names(symbols)) {
-      skip <- if (name == "beta") not_beta else NULL
-      plain <- paste0("(?<![\\w\u03b7])", symbols[[name]], "(?:\\s*\\([^)]{0,12}\\))?", is, num)
-      add(plain, s[i], i, name, skip)
-      add(upto(plain), s[i], i, name, skip)
-      # the symbol in parentheses: "the smallest effect size (f) that could be
-      # detected was .12", "effects (fs) greater than .09", "a small
-      # correlation (r) of 0.15", "effects (d) between 0.51 and 0.55"
-      inside <- paste0("(?:effects?(?:\\s+sizes?)?|correlations?)\\s*\\(\\s*", symbols[[name]], "s?\\s*\\)[^.;=]{0,80}?\\b(?:was|is|of|=|than|between|as\\s+(?:small|low|large)\\s+as|from)\\s*", some, num)
-      add(inside, s[i], i, name, skip)
-      add(upto(inside), s[i], i, name, skip)
-      # "an effect size, or d, of .30"
-      add(paste0("effect\\s+sizes?,\\s+or\\s+", symbols[[name]], ",\\s+of\\s*", some, num), s[i], i, name, skip)
-    }
-    # not "the sample size needed to achieve the predicted effect size was 24 individuals"
-    add(paste0("effect\\s+sizes?\\s+(?:\\((?:[^)]{0,20})\\)\\s+)?(?:of|=|was|is|at)\\s*(?:about\\s+|approximately\\s+|at\\s+least\\s+)?", num, "(?!\\s+(?:participants|subjects|individuals|people|persons|patients|students|children|adults))"), s[i], i, NA_character_)
-    # "based on ES of 0.50"; an unstandardised weight "b = 0.12"; "a smaller
-    # coefficient of 0.15" (not a correlation or reliability coefficient)
-    add(paste0("\\bES\\s+(?:of|=)\\s*", num), s[i], i, NA_character_)
-    add(paste0("\\bestimate\\s*[=\u2248\u2245]\\s*", num), s[i], i, NA_character_)
-    add(paste0("(?<![\\w'\u2019])b\\s*=\\s*", num), s[i], i, "unstandardised")
-    add(paste0("(?<!correlation\\s)(?<!reliability\\s)(?<!alpha\\s)(?<!unstandardized\\s)(?<!unstandardised\\s)\\bcoefficient\\s+of\\s+", some, num), s[i], i, NA_character_)
-    # "a moderate correlation (i.e., 0.40)"
-    add(paste0("correlations?\\s*\\(\\s*(?:i\\.e\\.,?\\s*)?", num, "\\s*\\)"), s[i], i, "r")
-    # "a slightly larger effect size (0.72; ...)", and a symbol lost when the paper was read: "an effect of = .06"
-    add(paste0("effect\\s+sizes?\\s*\\(\\s*(?:ES\\s*=\\s*)?[\u2265>~\u2248]?\\s*", num, "\\s*[;,)]"), s[i], i, NA_character_)
-    add(paste0("effects?\\s+(?:sizes?\\s+)?of\\s*=\\s*", num), s[i], i, NA_character_)
-    # in words: "a correlation of roughly .30", "standardized mean differences
-    # of 0.31", "a medium-size effect of 0.3", "effect sizes with magnitudes
-    # of .06", "effect sizes ... of a minimum size of .19-.20"
-    add(paste0("\\ba\\s+(?:\\w+\\s+)?correlation\\s+of\\s+", some, num), s[i], i, "r")
-    # "to detect any correlation greater than |.17|", "correlations > .10",
-    # and in a list of the values of the analysis: "correlation = 0.7"
-    add(paste0("detect\\s+(?:\\w+\\s+){0,2}?correlations?\\s*(?:>|\u2265|greater\\s+than|above|of\\s+at\\s+least|as\\s+small\\s+as)\\s*\\|?", num), s[i], i, "r")
-    add(paste0("parameters:?\\s+(?:[^.;]{0,40}?[,;]\\s*)?correlation\\s*=\\s*", num), s[i], i, "r")
-    add(paste0("standardi[sz]ed\\s+mean\\s+differences?\\s+of\\s+", some, num), s[i], i, "Cohen's d")
-    worded <- c(
-      paste0("(?:small|medium|moderate|large)(?:[- ]to[- ](?:medium|moderate|large))?[- ]?(?:sized?\\s+)?effects?\\s+of\\s+", some, num),
-      paste0("effect\\s+sizes?\\s+with\\s+(?:a\\s+)?magnitudes?\\s+of\\s+", some, num),
-      paste0("effect\\s+sizes?[^.;]{0,60}?\\bminimum\\s+size\\s+of\\s+", some, num))
-    for (w in worded) {
-      add(w, s[i], i, NA_character_)
-      add(upto(w), s[i], i, NA_character_)
-    }
-  }
-  # no effect size in the sentences about power, and they point back to one
-  # ("to detect such an effect", "on the basis of this effect size"): the
-  # effect sizes written with their symbol in the other sentences
-  if (length(found) == 0 && any(.power_has("(?:such\\s+an|this|that)\\s+effect|effects?\\s+of\\s+(?:this|that)\\s+(?:size|magnitude)", s))) {
-    for (i in seq_along(every)) for (name in setdiff(names(symbols), "beta")) {
-      add(paste0("(?<![\\w\u03b7])", symbols[[name]], "(?:\\s*\\([^)]{0,12}\\))?", is, num), every[i], i, name)
-      # "this correlation (r) had a value of -.36"
-      add(paste0("(?:effects?(?:\\s+sizes?)?|correlations?)\\s*\\(\\s*", symbols[[name]], "s?\\s*\\)[^.;=]{0,80}?\\b(?:was|is|of|=)\\s*", some, num), every[i], i, name)
-    }
-    if (length(found) == 0) return(none)
-    values <- unique(abs(vapply(found, \(f) f$value, 1)))
-    metric <- unique(vapply(found, \(f) f$metric, ""))
-    if (length(values) != 1) return(none)
-    return(result(found[[1]]$value, metric))
-  }
-  if (length(found) == 0) return(none)
-  value <- function(f) abs(vapply(f, \(x) x$value, 1))
-  # effect sizes that other studies found are set aside when the paragraph
-  # also gives an effect size in a sentence that is not about earlier findings
-  earlier <- .power_has("\\b(?:reported|found|obtained|observed|rang(?:ed|ing)|meta-?analy\\w+|original|previous|prior|earlier)\\b|et\\s+al\\.", s) &
-    !.power_has("detect|required|needed|sensitiv|\\d\\s*%\\s+power|power\\s+(?:of|=)", s)
-  own <- !earlier[vapply(found, \(f) f$sentence, 1L)]
-  if (any(own) && !all(own)) found <- found[own]
-  # next to an effect size for an analysis of variance, an r is the
-  # correlation among the repeated measures, an input of the analysis
-  measures <- vapply(found, \(f) f$metric, "")
-  if (any(measures %in% c("Cohen's f", "f2", "partial eta squared", "eta squared")) && any(measures %in% "r")) {
-    found <- found[!measures %in% "r"]
-  }
-  # "f = 0.15, corresponding to eta squared = .02": the first of the two
-  if (length(unique(value(found))) == 2 && length(unique(vapply(found, \(f) f$sentence, 1L))) == 1 &&
-      .power_has("equivalent|correspond|convert|(?:assum|estimat|anticipat|expect|predict)\\w+\\s+an?\\s+[^.;]{0,40}?effect(?:[^.;]|\\.\\d){0,120}?based\\s+on", s[found[[1]]$sentence])) {
-    first <- found[[which.min(vapply(found, \(f) f$at, 1))]]
-    found <- found[value(found) == abs(first$value)]
-  }
-  if (all) return(unique(vapply(found[order(vapply(found, \(f) f$sentence * 1e4 + f$at, 1))], \(f) f$value, 1)))
-  metric <- unique(stats::na.omit(vapply(found, \(f) f$metric, "")))
-  # several values of one measure ("dz = 0.35-0.45"): no single value, but the measure is known
-  if (length(unique(value(found))) != 1) {
-    return(result(NA_real_, if (anyNA(vapply(found, \(f) f$metric, ""))) NA_character_ else metric))
-  }
-  result(found[[1]]$value, metric)
 }
 
 
@@ -1246,6 +1331,10 @@
 .power_rule_type <- function(text) {
   text <- .power_plain(text)
   text <- gsub("sample-size", "sample size", text, ignore.case = TRUE)
+  # "a minimum of twelve participants"
+  text <- .power_number_words(text)
+  # a pointer to something reported elsewhere: "(see OSF for the sensitivity power analysis)"
+  text <- gsub("\\(\\s*see\\s+[^()]*\\)", " ", text, perl = TRUE, ignore.case = TRUE)
   has <- function(pattern) .power_has(pattern, text)
   have <- "(?:provide[sd]?|gave|gives?|yield(?:s|ed)?|afford(?:s|ed)?|ha[sd]|have|offer(?:s|ed)?|allow(?:s|ed|ing)?|giving|providing|yielding|achieve[sd]?|ensure[sd]?|result(?:s|ed)?\\s+in)"
   people <- "(?:participants?|subjects?|children|observers?|students?|people|adults?|patients?|respondents?|individuals?|infants?|dyads?|pairs?|cases|animals?|mice|rats|dogs)"
@@ -1257,15 +1346,21 @@
     "|smallest\\s+(?:detectable\\s+)?effect(?:\\s+sizes?)?\\s+(?:\\w+\\s+){0,4}?(?:could|can|detect)|smallest\\s+effect\\s+(?:size\\s+)?(?:we|that)\\s+(?:could|can)",
     "|minim\\w+\\s+effect\\s+sizes?\\s+(?!of\\s+interest)(?:required|needed|that|we|detectable)|power\\s+only\\s+(?:near|for|to|when|if|at)"))
   # "not determined a priori" is not a sign of an a priori analysis
-  not_negated <- gsub("(?:\\bnot?|\\bnever|\\bwithout|n't|\\binstead\\s+of|\\brather\\s+than)\\s+(?:\\w+\\s+){0,5}?a[- ]?priori", " ",
+  not_negated <- gsub("(?:\\bnot?|\\bnever|\\bwithout|n't|\\binstead\\s+of|\\brather\\s+than)\\s+(?:[\\w-]+,?\\s+){0,10}?a[- ]?priori", " ",
                       text, perl = TRUE, ignore.case = TRUE)
+  # "an a priori sample size estimation could not be performed", "an a priori
+  # power calculation was not performed"
+  not_negated <- gsub("a[- ]?priori\\s+(?:[\\w-]+\\s+){0,8}?(?:(?:could|can|did|was|were|had|has|have)\\s+not|couldn['\u2019]t|wasn['\u2019]t)\\b", " ",
+                      not_negated, perl = TRUE, ignore.case = TRUE)
   # "determined a priori based on available funding" is not a power analysis
   not_negated <- gsub("a[- ]?priori,?\\s+(?:based\\s+on|by|according\\s+to|given)\\s+(?:\\w+\\s+){0,3}?(?:funding|resources?|budget|feasib\\w+|availab\\w+|practical\\w*|convenience)", " ",
                       not_negated, perl = TRUE, ignore.case = TRUE)
+  # the paragraph says that no a priori analysis was done
+  denied <- !identical(not_negated, text)
   named_apriori <- .power_has("a[- ]?priori", not_negated)
   # "the current sample size is sufficient to detect" says what the sample
   # that is there can do, not that the analysis gave the sample size
-  derived_text <- gsub("(?:this|our|the|current|present|final|obtained)\\s+(?:\\w+\\s+){0,2}?sample(?:\\s+sizes?)?\\s+(?:is|was|were)\\s+(?:sufficient|adequate|large\\s+enough)", " ",
+  derived_text <- gsub("(?:this|our|the|current|present|final|obtained)\\s+(?:\\w+\\s+){0,2}?sample(?:\\s+sizes?)?\\s+(?:is|was|were|would\\s+be)\\s+(?:sufficient|adequate|large\\s+enough)", " ",
                        text, perl = TRUE, ignore.case = TRUE)
   # the analysis gave the sample size
   derived <- .power_has(paste0(
@@ -1292,22 +1387,31 @@
     "|number\\s+of\\s+(?:required|needed|necessary)\\s+", people,
     "|power\\s+analys[ie]s\\s+(?:was|were)\\s+(?:conducted|performed|run|carried\\s+out|done)\\s+(?:prior\\s+to|before)\\s+(?:data\\s+collection|recruit\\w*|the\\s+study|collecting|testing)",
     "|sample\\s+sizes?\\s+(?:was|were|is)\\s+(?:\\([^)]*\\)|[^.;(]){0,160}?based\\s+on\\s+(?:an?\\s+|the\\s+)?(?:\\w+\\s+){0,2}?power\\s+analys",
+    # "we aimed for a minimum of 28 participants per group based on rough
+    # power estimates", "was set at 360 participants based on power
+    # analyses", "was determined so that there was an 80% chance of detecting"
+    "|aimed\\s+(?:for|to\\s+\\w+)\\s+[^.;]{0,80}?based\\s+on\\s+(?:\\w+\\s+){0,3}?power|(?:set|fixed|chosen|determined)\\s+(?:at|to|as)\\s+[\\w,]+\\s+(?:\\w+\\s+)?based\\s+on\\s+(?:\\w+\\s+){0,3}?power\\s+analys",
+    "|sample\\s+sizes?\\s+(?:was|were|is)\\s+(?:determined|chosen|selected|set|calculated)\\s+so\\s+that",
     "|(?:chosen|selected|recruited|determined)\\s+(?:on\\s+the\\s+basis\\s+of|based\\s+on)\\s+(?:\\w+\\s+){0,3}?power\\s+(?:analys|calculation)",
     "|(?:chose|selected)\\s+(?:this|our|the|a)\\s+sample\\s+sizes?",
     "|sample\\s+sizes?\\s+of\\s+\\S+\\s+(?:\\w+\\s+){0,2}?(?:was|were|is)\\s+(?:determined|calculated|estimated|required|needed)(?!\\s+(?:by|based|on|from|according|in|as))|sample\\s+sizes?\\s+(?:sufficient|needed|required|necessary)\\s+(?:for|to)\\b"), derived_text)
   # the sample was there first. A sample that was chosen or planned to give
   # the power is not a sample that was there first.
-  planned <- gsub("(?:chose|selected|planned|determined|set)\\s+(?:this|our|the)\\s+sample\\s+sizes?\\s+(?:\\w+\\s+){0,3}?to\\b|to\\s+be\\s+able\\s+to\\s+detect|(?:target(?:ed)?|planned|required|estimated)\\s+sample", " ", text, perl = TRUE, ignore.case = TRUE)
+  planned <- gsub("(?:chose|selected|planned|determined|set)\\s+(?:this|our|the)\\s+sample\\s+sizes?\\s+(?:\\w+\\s+){0,3}?to\\b|to\\s+be\\s+able\\s+to\\s+detect|would\\s+be\\s+able\\s+to\\s+detect|so\\s+that\\s+we\\s+(?:could|can)\\s+detect|(?:target(?:ed)?|planned|required|estimated)\\s+sample", " ", text, perl = TRUE, ignore.case = TRUE)
   fixed <- .power_has(paste0(
     "(?:this|our|the\\s+(?:final|current|present|resulting|obtained|achieved|available|actual|analy[sz]ed)|current|final|achieved|present)\\s+(?:\\w+\\s+){0,2}?(?:sample(?:\\s+sizes?)?|N\\b|data\\s?set)\\s+(?:\\([^)]*\\)\\s+)?(?:\\w+\\s+){0,3}?", have, "\\s+(?:[\\w%.>~]+\\s+){0,6}?(?:power|sensitiv|detect)",
     "|given\\s+(?:our|the|this)\\s+(?:\\w+\\s+){0,2}?sample|(?:with|for)\\s+(?:our|this|the\\s+(?:final|current|present|obtained|achieved|available))\\s+(?:\\w+\\s+){0,2}?sample|\\bwe\\s+(?:had|have|achieved)\\s+(?:\\w+\\s+){0,6}?power\\s+to\\s+detect",
-    "|(?:study|design|sample|analysis|we)\\s+(?:was|were|is|are)\\s+(?:\\w+\\s+){0,2}?powered\\s+to\\s+detect|(?:effects?|differences?|correlations?)\\s+(?:sizes?\\s+)?as\\s+small\\s+as|(?:could|can|able\\s+to)\\s+(?:reliably\\s+)?detect",
-    "|(?:limited|determined|constrained|dictated|set)\\s+by\\s+(?:\\w+\\s+){0,4}?(?:resources?|budget|funding|time|availab\\w+|feasib\\w+|practical\\w*|pool)|as\\s+many\\s+(?:\\w+\\s+){0,2}?as\\s+(?:possible|we\\s+could)|resource\\s+constraints?|rule\\s+of\\s+thumb",
+    "|(?:study|design|sample|analysis|we)\\s+(?:was|were|is|are)\\s+(?:\\w+\\s+){0,2}?powered\\s+(?:at\\s+[\\w.%]+\\s+)?to\\s+detect|(?:effects?|differences?|correlations?)\\s+(?:sizes?\\s+)?as\\s+small\\s+as|(?:could|can|able\\s+to)\\s+(?:reliably\\s+)?detect",
+    "|based\\s+on\\s+(?:our|the\\s+(?:final|current|available))\\s+sample(?:\\s+size)?\\b|(?:a\\s+)?sample\\s+of\\s+this\\s+size",
     "|(?:this|our|the\\s+(?:final|current|present|resulting|obtained|achieved|available|actual|analy[sz]ed))\\s+(?:\\w+\\s+){0,2}?sample(?:\\s+sizes?)?\\s+(?:\\w+\\s+){0,4}?(?:is|was|were)\\s+(?:sufficient(?:ly\\s+(?:large|powered))?|large\\s+enough|adequate(?:ly\\s+powered)?|well\\s+powered)\\s+to\\s+detect",
     "|(?<!that the )(?<!that our )(?:study|design|experiment|sample|analys[ie]s|\\bit)\\s+(?:had|has|have|retained|detects?)\\s+(?:[\\w%.>~()-]+\\s+){0,6}?(?:power|sensitivity)\\s+to\\s+detect|design\\s+detects\\s+effects",
     "|(?:study|design|sample|analysis|we)\\s+(?:was|were|is|are)\\s+(?:\\w+\\s+){0,2}?powered\\s+to\\s+(?:find|observe)|with\\s+the\\s+observed\\s+sample\\s+size",
     "|(?:final|current|present|resulting|obtained|achieved|available|actual|analy[sz]ed)\\s+(?:\\w+\\s+){0,2}?sample\\s+sizes?\\s+(?:was|of|=)\\s*[\\d,]+,?\\s+", have, "\\s+(?:[\\w%.>~-]+\\s+){0,6}?power",
     "|allowed\\s+us\\s+to\\s+detect"), planned)
+  # the sample was set by what was at hand; next to an analysis that gave a
+  # sample size this is a remark, not a second analysis
+  constraint <- has("(?:limited|determined|constrained|dictated|set)\\s+by\\s+(?:\\w+\\s+){0,4}?(?:resources?|budget|funding|time|availab\\w+|feasib\\w+|practical\\w*|pool)|as\\s+many\\s+(?:\\w+\\s+){0,2}?as\\s+(?:possible|we\\s+could)|resource\\s+constraints?|rule\\s+of\\s+thumb")
+  fixed <- fixed || (constraint && !derived)
   post <- has(paste0(
     "post[- ]?hoc\\s+(?:statistical\\s+)?power|observed\\s+(?:statistical\\s+)?power|achieved\\s+power|retrospective\\s+power|a\\s+posteriori\\s+power|\\bpower\\s*=\\s*0?\\.\\d+\\s*[,;)\\]]",
     "|power\\s+to\\s+detect\\s+(?:the|an?)\\s+(?:\\w+\\s+){0,3}?(?:observed|obtained)\\s+effect|of\\s+the\\s+observed\\s+(?:magnitude|size)"))
@@ -1327,6 +1431,9 @@
   if ((post && post_named || with_result) && !named_apriori && !derived && !named_sensitivity) return("posthoc")
   apriori <- named_apriori || derived
   sensitivity <- named_sensitivity || fixed
+  # no a priori analysis was done, says the paragraph, and it gives the power
+  # of the sample: a sensitivity analysis
+  if (denied && !apriori && (sensitivity || gives_power)) return("sensitivity")
   # both types are named, and not as one analysis ("an a priori sensitivity
   # analysis"): the paragraph reports more than one
   if (named_apriori && named_sensitivity && !derived &&
@@ -1588,10 +1695,14 @@
   table$type_unclear <- single & read$rule_type == "unclear"
   table$power_type[table$type_unclear] <- "unknown"
 
-  # the alpha level is not asked from the model: the rule reads it, also in a
-  # paragraph with several power analyses, where every analysis gets the one
-  # alpha level of the paragraph (none when the paragraph gives two)
-  table$alpha_level <- read$rule_alpha
+  # the alpha level: the model's answer stays, and the rule's answer fills in
+  # where the model gave none, also in a paragraph with several power
+  # analyses, where the one alpha level of the paragraph (none when the
+  # paragraph gives two) holds for each analysis
+  if (!"alpha_level" %in% names(table)) table$alpha_level <- rep(NA_real_, nrow(table))
+  table$alpha_level <- suppressWarnings(as.numeric(table$alpha_level))
+  alpha <- is.na(table$alpha_level) & !is.na(read$rule_alpha)
+  table$alpha_level[alpha] <- read$rule_alpha[alpha]
   power <- single & !is.na(read$rule_power)
   table$power[power] <- read$rule_power[power]
 
@@ -1644,7 +1755,7 @@
   }
   none <- rep(NA_character_, nrow(table))
   table$sample_size <- .power_value_text(table$sample_size, ifelse(single, read$rule_n_all, none))
-  table$alpha_level <- .power_value_text(table$alpha_level, read$rule_alpha_all)
+  table$alpha_level <- .power_value_text(table$alpha_level, ifelse(single, read$rule_alpha_all, none))
   table$power <- .power_value_text(table$power, ifelse(single, read$rule_power_all, none))
   table$effect_size <- .power_value_text(table$effect_size, ifelse(single, read$rule_es_all, none))
   table
@@ -2022,3 +2133,163 @@ Answer each field, in this order: quote, whose_study, role, explanation (one sen
   .power_has(.power_none_pattern(), text) &
     !.power_has("\\byou(?:r)?\\b|\\bresearchers\\b|\\brespondents\\b|\\bstudies\\s+(?:that|which|in)\\b", text)
 }
+
+
+# The light of each power analysis and the texts of the report --------------
+#
+# Each power analysis is judged on its own (Daniel Lakens, 28 December 2026):
+# - red: a clear power analysis (.power_is_clear()) that does not state the
+#   alpha level, the power or the effect size, and a power analysis classified
+#   as post-hoc. A missing power or effect size is red only when the values
+#   were read with the model: on 995 read paragraphs a value that the module
+#   with the model called missing was missing in 99% (alpha level), 98%
+#   (power) and 94% (effect size); for the rules alone in 96%, 76% and 78%.
+# - yellow: what is recommended and not held against the authors, and what
+#   the rules alone could not find.
+# - green: none of these.
+# The statistical test and the software never change the light.
+# `read_by` says how the values of a row were read ("model" or "rules").
+.power_judge <- function(table) {
+  none <- function(col) {
+    if (!col %in% names(table)) return(rep(TRUE, nrow(table)))
+    is.na(table[[col]]) | table[[col]] %in% c("", "unknown")
+  }
+  by_model <- table$read_by %in% "model"
+  clear <- .power_is_clear(table$text, table$header, table$section_type)
+  core <- cbind("the alpha level" = none("alpha_level"), "the power" = none("power"),
+                "the effect size" = none("effect_size"))
+  listed <- function(m) apply(m, 1, \(x) .power_and(colnames(m)[x]))
+  # missing and held against the authors
+  missing <- core & clear
+  missing[!by_model, c("the power", "the effect size")] <- FALSE
+  # not found by the rules alone in a clear power analysis
+  not_found <- core & clear & !missing
+  # a briefly described power analysis without one of the three
+  brief <- core & !clear
+  posthoc <- table$power_type %in% "posthoc"
+  # for a post-hoc power analysis nothing else is asked: adding values to it
+  # does not make it useful
+  missing[posthoc, ] <- FALSE
+  not_found[posthoc, ] <- FALSE
+  brief[posthoc, ] <- FALSE
+  asked <- !posthoc
+  type_grey <- table$type_unclear %in% TRUE
+  type_unknown <- none("power_type") & !type_grey
+  n_none <- none("sample_size") & asked
+  n_unclear <- table$sample_size_is %in% "unclear" & asked
+  no_measure <- !none("effect_size") & none("effect_size_metric") & asked
+  red <- rowSums(missing) > 0 | posthoc
+  yellow <- rowSums(not_found) > 0 | rowSums(brief) > 0 | type_grey | type_unknown |
+    n_none | n_unclear | no_measure
+  data.frame(
+    described = ifelse(clear, "clear", "brief"),
+    light = ifelse(red, "red", ifelse(yellow, "yellow", "green")),
+    missing = listed(missing), not_found = listed(not_found), brief = listed(brief),
+    posthoc = posthoc, type_grey = type_grey, type_unknown = type_unknown,
+    n_none = n_none, n_unclear = n_unclear, no_measure = no_measure,
+    no_test = none("statistical_test") & asked, no_software = none("software") & asked,
+    sensitivity = table$power_type %in% "sensitivity",
+    complete = rowSums(core) == 0
+  )
+}
+
+# "a", "a and b", "a, b and c"
+.power_and <- function(x) {
+  if (length(x) < 2) return(paste(x, collapse = ""))
+  paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+}
+
+# The findings as text: list(red, yellow, recommend), one sentence per finding.
+# `llm`: whether the check ran with the model.
+.power_judge_text <- function(judged, llm) {
+  n <- nrow(judged)
+  who <- function(i) if (n == 1) "The power analysis" else sprintf("Power analysis %d", i)
+  whose <- function(i) if (n == 1) "the power analysis" else sprintf("power analysis %d", i)
+  each <- function(keep, fun) unlist(lapply(which(keep), fun))
+  count <- function(keep, text) {
+    k <- sum(keep)
+    if (k == 0) return(NULL)
+    sprintf(text, k, plural(k, "analysis", "analyses"))
+  }
+  several <- function(x) grepl(" and ", x, fixed = TRUE)
+  red <- c(
+    each(judged$missing != "", \(i) sprintf("%s does not state %s.", who(i), judged$missing[i])),
+    each(judged$posthoc, \(i) sprintf(
+      "%s has been classified as a post-hoc power analysis: the power for the effect size that was observed. Calculating observed power is [almost never useful](https://lakens.github.io/statistical_inferences/08-samplesizejustification.html#sec-posthocpower). This part of the check makes more mistakes than the rest: in our validation %s of the power analyses that it classified as post-hoc were post-hoc according to independent readers, and most of the others were sensitivity power analyses. We flag it nevertheless, because this mistake is difficult to detect and important to prevent. If you performed a sensitivity power analysis, label it as such explicitly.",
+      who(i), if (llm) "24 of 40 (60%)" else "20 of 29 (69%)"))
+  )
+  yellow <- c(
+    each(judged$not_found != "", \(i) sprintf(
+      "We could not find %s of %s. The rules do not read every wording, so please check that %s stated.",
+      judged$not_found[i], whose(i), if (several(judged$not_found[i])) "they are" else "it is")),
+    each(judged$brief != "", \(i) sprintf(
+      "%s is described briefly, and we found no %s. If %s reported elsewhere (a preregistration, a supplement, an earlier study), say where. Otherwise, please add %s.",
+      who(i), sub(" and ", " or ", gsub("the ", "", judged$brief[i], fixed = TRUE), fixed = TRUE),
+      if (several(judged$brief[i])) "these values are" else "this value is",
+      if (several(judged$brief[i])) "them" else "it")),
+    each(judged$n_none, \(i) sprintf(
+      "We could not find the sample size of %s. Please check that the sample size that the power analysis gave, or the sample size it was computed for, is stated.", whose(i))),
+    count(judged$n_unclear, "For %d power %s we could not tell whether the sample size is the total sample size or the sample size per group. Please clarify this."),
+    each(judged$no_measure, \(i) sprintf(
+      "For %s the effect size is given without its measure (for example Cohen's d, Cohen's f or a correlation). Please name the measure.", whose(i))),
+    count(judged$type_grey, "For %d power %s we could not tell the type: the statement gives a sample size and the power it provides, but not whether the sample size was derived from the power analysis (a-priori) or was already fixed when the power was computed (sensitivity). Please state which of the two it is."),
+    count(judged$type_unknown, "For %d power %s we could not tell the type. This is easily solved by stating explicitly whether the power analysis is 'a-priori' or a 'sensitivity' analysis.")
+  )
+  recommend <- c(
+    each(judged$no_test, \(i) sprintf(
+      "The statistical test is not named for %s. Naming the test that the power analysis was computed for (for example \"an independent samples t-test\") lets readers repeat the calculation.", whose(i))),
+    each(judged$no_software, \(i) sprintf(
+      "The software used for %s is not named. Naming the program or package, with its version, lets readers repeat the calculation.", whose(i))),
+    if (any(judged$sensitivity)) "You reported a sensitivity power analysis. The effect size that a study can detect is most informative when it is compared with a [smallest effect size of interest](https://lakens.github.io/statistical_inferences/09-equivalencetest.html#sec-sesoi): explain which effect sizes would be large enough to matter, and whether the study could detect them."
+  )
+  list(red = red, yellow = yellow, recommend = recommend)
+}
+
+# The line that sums up the findings of one or more papers.
+.power_judge_summary <- function(judged) {
+  n <- nrow(judged)
+  text <- sprintf("We found %d power %s.", n, plural(n, "analysis", "analyses"))
+  k_missing <- sum(judged$missing != "")
+  k_posthoc <- sum(judged$posthoc)
+  k_yellow <- sum(judged$light == "yellow")
+  if (n == 1) {
+    text <- c(text,
+              if (k_missing > 0) sprintf("It does not state %s.", judged$missing),
+              if (k_posthoc > 0) "It was classified as post-hoc.",
+              if (k_yellow > 0) "We recommend additions.",
+              if (judged$light == "green") "It states the alpha level, the power and the effect size.")
+    return(paste(text, collapse = " "))
+  }
+  if (k_missing > 0) {
+    text <- c(text, sprintf("%d %s not state the alpha level, the power or the effect size.",
+                            k_missing, plural(k_missing, "does", "do")))
+  }
+  if (k_posthoc > 0) {
+    text <- c(text, sprintf("%d %s classified as post-hoc.", k_posthoc, plural(k_posthoc, "was", "were")))
+  }
+  if (k_yellow > 0) text <- c(text, sprintf("For %d we recommend additions.", k_yellow))
+  if (all(judged$light == "green")) {
+    text <- c(text, "All state the alpha level, the power and the effect size.")
+  }
+  paste(text, collapse = " ")
+}
+
+# What a power analysis must and should state, and wordings that the check
+# reads (each was tested with the rules).
+.power_guidance <- function(llm) c(
+  "A power analysis can only be interpreted and repeated when it states the alpha level, the power and the effect size. We also recommend stating the type of power analysis, the sample size and whether it is the total or the number per group, the measure of the effect size, the statistical test and the software. In addition, it is recommended to make the power analysis reproducible (by sharing the code, or a screenshot, of the power analysis), and to give good arguments for why the study was designed to detect an effect of this size.",
+  if (llm) "This check reads the values with a language model and fixed rules, which cannot detect every wording. Reporting each value unambiguously helps the check, and your readers, to find all important information. Wordings that are read reliably:" else
+    "This check reads the values by fixed rules, and the rules cannot detect every wording. Reporting each value unambiguously helps the rules, and your readers, to find all important information. Wordings that the rules read:",
+  paste(c(
+    "- **Type:** \"An a priori power analysis was performed.\" or \"A sensitivity power analysis was performed.\"",
+    "- **Alpha level:** \"We used an alpha level of 0.05.\"",
+    "- **Power:** \"The desired power was 80%.\"",
+    "- **Effect size and its measure:** \"The effect size was Cohen's d = 0.5.\"",
+    "- **Sample size:** \"The required total sample size was 128 participants (64 per group).\"",
+    "- **Statistical test:** \"The power analysis was computed for an independent samples t-test.\"",
+    "- **Software:** \"The power analysis was performed in G*Power 3.1.\""), collapse = "\n"),
+  "In one sentence, for an a priori power analysis:",
+  "> An a priori power analysis for an independent samples t-test, conducted in G*Power 3.1, indicated that a total sample size of 128 participants (64 per group) is required to detect an effect size of Cohen's d = 0.5 with 80% power at an alpha level of 0.05.",
+  "And for a sensitivity power analysis:",
+  "> A sensitivity power analysis for a paired t-test, conducted with the pwr package in R, indicated that with a total sample size of 90 participants and an alpha level of 0.05, the study had 80% power to detect an effect size of Cohen's d = 0.3."
+)

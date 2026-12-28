@@ -79,7 +79,8 @@ test_that("power, no LLM", {
   expect_equal(mo$table$power, c("0.8", "0.8"))
   expect_equal(nrow(mo$summary_table), 1)
   expect_equal(mo$summary_table$power_n, 2)
-  expect_equal(mo$summary_table$power_complete, NA_integer_)
+  # complete: the alpha level, the power and the effect size were found
+  expect_equal(mo$summary_table$power_complete, 2)
 
   # multiple paragraphs
   paper$text$paragraph_id <- 0:1
@@ -89,7 +90,8 @@ test_that("power, no LLM", {
   expect_equal(mo$table$power_type, c("apriori", "sensitivity"))
   expect_equal(nrow(mo$summary_table), 1)
   expect_equal(mo$summary_table$power_n, 2)
-  expect_equal(mo$summary_table$power_complete, NA_integer_)
+  # complete: the alpha level, the power and the effect size were found
+  expect_equal(mo$summary_table$power_complete, 2)
 
   # multiple papers
   paper <- paperlist(
@@ -102,7 +104,7 @@ test_that("power, no LLM", {
   expect_equal(mo$table$power_type, c("apriori", "sensitivity"))
   expect_equal(nrow(mo$summary_table), 2)
   expect_equal(mo$summary_table$power_n, c(1, 1))
-  expect_equal(mo$summary_table$power_complete, rep(NA_integer_, 2))
+  expect_equal(mo$summary_table$power_complete, c(1, 1))
 
   # a sentence with the word power that reports no power analysis: its
   # wording gives it too few points to be reported without an LLM
@@ -717,11 +719,11 @@ test_that("power: the llm argument sets the model for this module only (#894)", 
     ))), .package = "ellmer")
 
   # the model is off globally: only llm = TRUE asks it (without it the rules
-  # read the number per group, and completeness is not judged)
+  # read the number per group; the paragraph gives no alpha level)
   mo <- module_run(paper, module)
   expect_equal(mo$table$sample_size, "15")
   expect_equal(mo$table$sample_size_is, "per group")
-  expect_true(is.na(mo$table$complete))
+  expect_false(mo$table$complete)
   mo <- module_run(paper, module, llm = TRUE)
   expect_equal(mo$table$sample_size, "30")
   expect_false(llm_use())
@@ -866,7 +868,10 @@ test_that("power: the rules' answers go before the model's, and unclear statemen
     ))), .package = "ellmer")
   mo <- module_run(paper, "power")
   expect_equal(mo$table$power_type, "unknown")
-  expect_false(mo$table$complete)
+  # the alpha level, the power and the effect size are there; the light is
+  # yellow because the type cannot be told
+  expect_true(mo$table$complete)
+  expect_equal(mo$table$light, "yellow")
   expect_equal(mo$traffic_light, "yellow")
   expect_true(mo$table$type_unclear)
   expect_true(any(grepl("gives a sample size and the power it provides", mo$report, fixed = TRUE)))
@@ -898,7 +903,8 @@ test_that("power: the rules' answers go before the model's, and unclear statemen
   expect_equal(mo$table$verdict, "clear")
   expect_equal(mo$table$power_type, "apriori")
   expect_equal(mo$table$sample_size, "128")
-  expect_equal(mo$traffic_light, "yellow")
+  # every value was found by the rules: green
+  expect_equal(mo$traffic_light, "green")
 
   # the same paragraph outside the Method section: the model decides
   paper$section$section_type <- "discussion"
@@ -1475,4 +1481,186 @@ test_that("power: wordings met in a second new batch of papers", {
   expect_equal(ty("The sample size was selected based on the ability to detect a moderate effect size (f = 0.33)."), "apriori")
   expect_equal(ty("A sensitivity analysis conducted in G*Power indicated that the current sample size is sufficient to detect a medium effect (r = 0.27) at 80% power."), "sensitivity")
   expect_equal(ty("Sample size was determined a priori based on available funding. A sensitivity power analysis indicated that the sample provided 80% power to detect associations as small as r = .12."), "sensitivity")
+})
+
+test_that("power: wordings met in a third new batch of papers", {
+  # power
+  pw <- .power_rule_power
+  expect_equal(pw("The sample size was set so that there was an 80% chance of detecting the effect."), 0.8)
+  expect_equal(pw("The analysis sample was powered at 80% to detect correlations of r = .28."), 0.8)
+  expect_equal(pw("We could detect a medium effect size of .30 with a .90 level of power."), 0.9)
+  expect_equal(pw("The calculation used a power and an alpha level of 0.80 and 0.05, respectively."), 0.8)
+  expect_equal(pw("With the original sample size we achieved good power (around 80 %) for the main effect."), 0.8)
+  expect_equal(pw("We assumed an alpha level of 0.05 and a beta level of 0.2."), 0.8)
+  expect_equal(pw("The sample was sufficient to detect r = .27 at an alpha-rate of 5% and a beta-rate of 20%."), 0.8)
+  expect_equal(pw("A sample of 30 would detect it with a power of only about 36%."), 0.36)
+
+  # sample size
+  n <- function(text) .power_rule_n(text)$value
+  expect_equal(n("With an alpha of .05 and 80% power, we needed a sample size of 90 participants."), 90)
+  expect_equal(n("The analysis indicated that we would need to recruit 273 participants."), 273)
+  expect_equal(n("The power analysis suggested that we should recruit 310 participants per country.") %in% NA, TRUE)
+  expect_equal(.power_rule_n("The power analysis suggested that we should recruit 310 participants per group.")$per_group, 310)
+  expect_equal(n("The total sample size suggested was n = 115."), 115)
+  expect_equal(n("The calculation was based on a large effect (f = 0.4), requiring 64 participants given an alpha of 0.05."), 64)
+  expect_equal(n("The required sample size to achieve 90% power with equivalence bounds of -.20 and .20 is 267."), 267)
+  expect_equal(n("Under these assumptions, a total sample size of 28 participants (14 per group) was deemed sufficient."), 28)
+  expect_equal(n("A total sample size of 236 would be required to determine close fit with 80% power."), 236)
+  expect_equal(n("With a power of 0.80, the analysis gave as output a sample size of 15 participants."), 15)
+  expect_equal(n("An a priori power analysis revealed that at least 265 data sets must be collected to detect d = 0.2."), 265)
+  expect_equal(n("This left an analysis sample of 545, which offered over 80% power to detect effects of f = .15."), 545)
+  expect_equal(n("The estimated power to detect an effect of 0.30 is high when N = 600."), 600)
+  # the second number of a range is not one sample size
+  expect_true(is.na(n("A sample of between 160-200 individuals would ensure a statistical power of 80%.")))
+  # the sample follows from the analysis, in the same sentence
+  expect_equal(n("A power analysis was run. On the basis of this analysis, we aimed to collect data from 800 participants."), 800)
+  expect_equal(n("A power analysis was run. Based on the power analysis, we recruited 1700 respondents."), 1700)
+  expect_equal(n("The sample size for the validation was set at 360 participants based on power analyses."), 360)
+  expect_equal(n("To achieve 90% power a larger sample was called for. We therefore recruited 104 participants."), 104)
+  # an aim without the analysis as its basis is not taken
+  expect_true(is.na(n("A power analysis was run. Based on the available budget, we aimed to recruit about 500 participants.")))
+  # a sensitivity analysis is about the sample that was collected
+  expect_equal(n("The final sample consisted of 141 participants. A sensitivity power analysis showed that we could detect effects of d = 0.24 with 80% power."), 141)
+
+  # type
+  ty <- .power_rule_type
+  expect_equal(ty("There was no formal sample size planning, stopping rule, or a priori power analysis. A sample size of 1,192 gave us 99% power to detect an effect of d = .12."), "sensitivity")
+  expect_equal(ty("We aimed for a minimum of 28 participants per group based on rough power estimates from our earlier study."), "apriori")
+  expect_equal(ty("Sample size was determined so that there was at least an 80% chance of detecting the estimated effect size (d = 0.37)."), "apriori")
+  expect_equal(ty("Based on our sample size, a maximum of eight predictors were included, resulting in 80% power to detect a medium effect size."), "sensitivity")
+  expect_equal(ty("The analysis sample was powered at 80% to detect correlations of r = .28."), "sensitivity")
+})
+
+test_that("power: measure in further wordings, several power values, more software", {
+  es <- function(x) .power_rule_es(x)$name
+  # the name before the words, and in parentheses after the value
+  expect_equal(es("Our sample of 527 would allow us to detect a Cohen's d effect size of 0.16 with a probability of .95."), "Cohen's d")
+  expect_equal(es("A power analysis for an effect size of 0.40 (Cohen's f) and 80% power gave 52 participants."), "Cohen's f")
+  # the symbol between bars or asterisks
+  expect_equal(es("The smallest effect size (|dz|) of 0.23 could be detected with 80% power."), "Cohen's d")
+  expect_equal(es("We assumed a medium effect size (Cohen's *f*2 = 0.25) for the interaction and 80% power."), "f2")
+  # another character printed for eta, and further measures
+  expect_equal(es("A power analysis based on \u019ep2 = .18 and 80% power indicated 40 participants."), "partial eta squared")
+  expect_equal(es("We assumed a large effect size (Cramer's V = .50), and a power analysis indicated 80 participants."), "Cramer's V")
+  expect_equal(es("With standardized mean differences of 0.31 we achieved 80% power."), "standardised mean difference")
+
+  # several power values are all listed, none is chosen
+  expect_true(is.na(.power_rule_power("We aimed for 80% power to detect d = 0.5. The achieved power was 85%.")))
+  expect_equal(.power_rule_power("We aimed for 80% power to detect d = 0.5. The achieved power was 85%.", all = TRUE), c(0.8, 0.85))
+
+  expect_equal(.power_rule_software("Power analysis was done using the R package pwr2 (Version 1.0)."), "pwr2")
+  expect_equal(.power_rule_software("The sample size was planned using rpact or gsDesign."), "gsDesign, rpact")
+  expect_equal(.power_rule_software("A power analysis with the website StatistikGuru gave 90 participants."), "StatistikGuru")
+  # "powerAnalysis" is not taken as the name of a package: too close to the words
+  expect_true(is.na(.power_rule_software("The power was calculated with the powerAnalysis package.")))
+})
+
+
+test_that("power: the light of each power analysis and its texts", {
+  full <- "An a priori power analysis for an independent samples t-test, conducted in G*Power 3.1, indicated that a total sample size of 128 participants (64 per group) is required to detect an effect size of Cohen's d = 0.5 with 80% power at an alpha level of 0.05."
+  run <- function(text, section = "method") {
+    paper <- test_paper(text = text)
+    paper$section$section_type <- section
+    module_run(paper, "power")
+  }
+  has <- function(mo, text) any(grepl(text, mo$report, fixed = TRUE))
+
+  # without the model ----
+  llm_use(FALSE)
+
+  # every value is found: green, also without the model
+  mo <- run(full)
+  expect_equal(mo$traffic_light, "green")
+  expect_equal(mo$table$described, "clear")
+  expect_equal(mo$table$light, "green")
+  expect_true(mo$table$complete)
+  expect_equal(mo$summary_text, "We found 1 power analysis. It states the alpha level, the power and the effect size.")
+  expect_true(has(mo, "read a value wrongly in about 1 of 100 cases"))
+  # the test and the software never change the light
+  mo <- run("An a priori power analysis indicated that a total sample size of 128 participants is required to detect an effect size of Cohen's d = 0.5 with 80% power at an alpha level of 0.05.")
+  expect_equal(mo$traffic_light, "green")
+  expect_true(has(mo, "The statistical test is not named for the power analysis."))
+  expect_true(has(mo, "The software used for the power analysis is not named."))
+
+  # a clear power analysis without the alpha level: red, and the text only
+  # names what is missing
+  mo <- run("An a priori power analysis in G*Power indicated that a total sample size of 128 participants is required to detect an effect size of Cohen's d = 0.5 with 80% power.")
+  expect_equal(mo$traffic_light, "red")
+  expect_false(mo$table$complete)
+  expect_true("The power analysis does not state the alpha level." %in% mo$report)
+  expect_equal(mo$summary_text, "We found 1 power analysis. It does not state the alpha level.")
+
+  # without the model a power or effect size that the rules do not find is
+  # yellow: the rules do not read every wording
+  mo <- run("An a priori power analysis in G*Power indicated that a total sample size of 128 participants is required for 80% power at an alpha level of 0.05.")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_true(has(mo, "We could not find the effect size of the power analysis. The rules do not read every wording, so please check that it is stated."))
+  expect_equal(mo$summary_text, "We found 1 power analysis. We recommend additions.")
+
+  # the same paragraph outside the Method section is described briefly
+  mo <- run("An a priori power analysis in G*Power indicated that a total sample size of 128 participants is required to detect an effect size of Cohen's d = 0.5 with 80% power.", "discussion")
+  expect_equal(mo$table$described, "brief")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_true(has(mo, "The power analysis is described briefly, and we found no alpha level. If this value is reported elsewhere"))
+
+  # post-hoc power: red, with the accuracy of this classification, and
+  # nothing else is asked of it
+  mo <- run("Post hoc power analysis showed that the observed power for the main effect was 47%.")
+  expect_equal(mo$table$power_type, "posthoc")
+  expect_equal(mo$traffic_light, "red")
+  expect_true(has(mo, "20 of 29 (69%)"))
+  expect_true(has(mo, "difficult to detect and important to prevent"))
+  expect_false(has(mo, "described briefly"))
+  expect_false(has(mo, "We could not find"))
+  expect_equal(mo$summary_text, "We found 1 power analysis. It was classified as post-hoc.")
+
+  # the guidance and the wordings that are read close the report
+  expect_true(has(mo, "A power analysis can only be interpreted and repeated when it states"))
+  expect_true(has(mo, "Wordings that the rules read:"))
+  expect_true(has(mo, "The desired power was 80%."))
+
+  # with the model ----
+  llm_use(TRUE)
+  withr::defer(llm_use(FALSE))
+  withr::local_options(metacheck.llm.cache = FALSE)
+  mock <- function(...) {
+    testthat::local_mocked_bindings(
+      chat = .classified(.mock_structured_chat(list(
+        "power analysis" = list(power_analyses = list(list(...)))
+      ))), .package = "ellmer", .env = parent.frame())
+  }
+
+  # the model read the values and gives no effect size: red
+  mock(power_type = "apriori", sample_size = 128, sample_size_is = "total",
+       alpha_level = 0.05, power = 0.8)
+  mo <- run("An a priori power analysis in G*Power indicated that a total sample size of 128 participants is required for 80% power at an alpha level of 0.05.")
+  expect_equal(mo$traffic_light, "red")
+  expect_true("The power analysis does not state the effect size." %in% mo$report)
+
+  # several values are missing: they are named in one sentence
+  mock(power_type = "apriori", sample_size = 128, sample_size_is = "total", power = 0.8)
+  mo <- run("An a priori power analysis in G*Power indicated that a total sample size of 128 participants is required for 80% power.")
+  expect_equal(mo$traffic_light, "red")
+  expect_true("The power analysis does not state the alpha level and the effect size." %in% mo$report)
+
+  # an effect size without its measure: yellow
+  mock(power_type = "apriori", sample_size = 128, sample_size_is = "total",
+       alpha_level = 0.05, power = 0.8, effect_size = 0.5)
+  mo <- run("An a priori power analysis in G*Power indicated that a total sample size of 128 participants is required to detect an effect of 0.5 with 80% power at an alpha level of 0.05.")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_true(has(mo, "the effect size is given without its measure"))
+
+  # everything is there: green
+  mock(power_type = "apriori", statistical_test = "independent samples t-test",
+       sample_size = 128, sample_size_is = "total", alpha_level = 0.05, power = 0.8,
+       effect_size = 0.5, effect_size_metric = "Cohen's d", software = "G*Power")
+  mo <- run(full)
+  expect_equal(mo$traffic_light, "green")
+  expect_true("The alpha level, the power and the effect size are stated for every power analysis." %in% mo$report)
+
+  # post-hoc with the model: the accuracy of the version with the model
+  mock(power_type = "posthoc", power = 0.47)
+  mo <- run("Post hoc power analysis showed that the observed power for the main effect was 47%.")
+  expect_equal(mo$traffic_light, "red")
+  expect_true(has(mo, "24 of 40 (60%)"))
 })

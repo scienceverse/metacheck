@@ -144,6 +144,66 @@ Conclusion: the wordings read from one batch raise the figures on that batch a g
 
 Files: `E:/power_review/fresh3/` (scripts, sheets, readers' output, `scored.rds`, `split4_out.txt`, `mod-power_before_round7.R`, `now.R`, `old.R`, `diff.R`).
 
+## Eighth round (27 December 2026): recurring wordings from all sets, tested on a fourth batch
+
+Daniel: "there are many ways to say things. But we can also cover many ways of saying things, so let's keep going."
+
+This round every sample size the rules still missed was read in all four sets together (247 paragraphs: batch 3 62, batch 2 24, batch 1 44, earlier set 117), and only wordings that recur were added.
+
+- Sample size, stated as needed: "we needed a sample size of 90 participants", "we would need to recruit 273", "we should recruit 310", "the total sample size suggested was n = 115", "requiring 64 participants", "the required sample size to achieve ... is 267", "a total sample size of 236 would be required", "was deemed sufficient/appropriate", "was predetermined", "gave as output a sample size of 15", "at least 265 data sets must be collected", "an analysis sample of 545, which offered", "when N = 600", "(..., and N = 162)". The second number of a range ("between 160-200") is not taken.
+- Sample size, when no number is said to be needed (in this order): (1) the planned sample in a sentence that names the analysis as its basis ("on the basis of this analysis, we aimed to collect data from 800 participants", "was set at 360 participants based on power analyses"); (2) the recruited sample in such a sentence, or after "therefore/thus" ("based on the power analysis, we recruited 1700 respondents", "we therefore recruited 104 participants"); (3) for a paragraph the type rule calls sensitivity or post hoc: the final sample, or else the one number of participants the paragraph states.
+- Power: "an 80% chance of detecting", "powered at 80%", "a .90 level of power", "a power and an alpha level of 0.80 and 0.05, respectively", "power (around 80 %)", "power of only about 36%", "an alpha level of 0.05 and a beta level of 0.2", "an alpha-rate of 5% and a beta-rate of 20%".
+- Type: a paragraph that says no a priori analysis was done and gives the power of the sample is a sensitivity analysis; "based on our sample size", "a sample of this size", "powered at 80% to detect" are signs that the sample was there first; "would be able to detect" and "so that we could detect" are not; resource limits next to an analysis that gave a sample size are a remark, not a second analysis; "aimed for ... based on power estimates", "set at ... based on power analyses", "determined so that" are a priori.
+- The numbers in the sample size rule are now taken from the captured part of the match (needed for patterns that look ahead).
+
+Tried and removed (wrong values on the earlier sets): the planned sample ("we aimed to recruit N") from any sentence, without the analysis named as its basis in the same sentence: 17 wrong.
+
+Without the model, same value as the reader (before round 7 -> before round 8 -> now):
+
+| | batch 4 (106, unseen) | batch 3 (169) | batch 2 (170) | batch 1 (184) | earlier 367 |
+|---|---|---|---|---|---|
+| type | 70 -> 70 -> 70 of 100 | 121 -> 122 -> 128 of 161 | 123 -> 135 -> 137 of 161 | 150 -> 150 -> 152 of 180 | 280 -> 280 -> 281 of 348 |
+| alpha | 53 -> 53 -> 53 of 57 | 83 of 93 | 75 of 81 | 94 of 101 | 172 of 182 |
+| power | 77 -> 77 -> 78 of 91 | 125 -> 125 -> 134 of 148 | 120 -> 133 -> 133 of 137 | 142 -> 143 -> 144 of 149 | 276 -> 278 -> 279 of 307 |
+| sample size | 51 -> 55 -> 57 of 89 | 82 -> 86 -> 107 of 148 | 78 -> 114 -> 116 of 138 | 111 -> 112 -> 116 of 156 | 169 -> 174 -> 212 of 291 |
+| effect size | 50 -> 51 -> 51 of 70 | 95 of 128 | 84 -> 93 -> 93 of 120 | 107 -> 108 -> 108 of 133 | 215 of 274 |
+| measure | 32 of 41 | 61 of 76 | 65 of 76 | 59 of 69 | 143 of 167 |
+| named test | 14 -> 16 -> 16 of 20 | 37 -> 39 -> 39 of 51 | 22 -> 31 -> 31 of 39 | 45 of 55 | 57 of 78 |
+
+Batch 4: 600 unused papers (Glasgow, Journal of Sports Sciences, PsyArXiv, Psychological Science, 150 each; Collabra, Animal Cognition and Open Mind have no unused papers left), 143 reported paragraphs in 120 papers, 106 with one power analysis by reader and module; the run had no errors and no repeated answers. With the model on batch 4: type 80 of 100, alpha 54 of 57, power 89 of 91, sample size 82 of 89, effect size 67 of 70, measure 40 of 41, named test 19 of 20, software 64 of 66. Values other than the reader's without the model: 8 types, 1 power, 3 sample sizes, 1 effect size.
+
+Reading: on unseen papers the sample size without the model went from 57% (rules before round 7) to 64% (now) in two rounds, with no rise in wrong values (4 -> 3). Each round adds a few points on unseen papers and many more on the papers it was written from.
+
+Files: `E:/power_review/fresh4/` (as fresh3), `E:/power_review/fresh3/ssmiss.txt` (the 247 missed sample sizes), `mod-power_before_round8.R`.
+
+## Ninth round (27 December 2026): one mechanism for alpha, power and effect size
+
+- Daniel judged 114 of the 130 values that the module got wrong in batch 4 (stored in `scienceverse/validation`, `power/human_codes/errors_round/`). A first set of changes, one per judged case, raised batch 4 only and left the four other sets unchanged; Daniel: "You are making too specific fixes. Fix the general pattern". Those changes were taken out.
+- New: `.power_label_values()` and the functions `.power_label_*()`. Every number in the sentences about the power analysis gets one label (alpha, power, type II error, beta, p value, effect size, sample size, other) from the kind of number (decimal, percentage, whole number) and the nearest word or symbol: first a word directly before the number, then what follows it ("80% power", "34 participants", "3 groups"), then a word further back within its reach. Years of citations, versions of software, numbers of studies and tables, designs ("2 x 2") and confidence levels are covered before the labelling. `.power_rule_alpha()`, `.power_rule_power()` and `.power_rule_es()` are now short functions that take their values from these labels. The sample size, the type and the test keep their rules (Daniel: the sample size is too complex to optimise without a model).
+- Effect size: conventions ("f = .25 is a medium effect"), values restated in another measure, effect sizes of earlier studies (when the paragraph gives another one) and the correlation among repeated measures next to an f or eta squared are set aside.
+- The alpha level comes from the model again when a model is used (Daniel, 27 December: it is in the same answer anyway); the rule fills in where the model gave none. This reverses the decision of the fifth round.
+- Tried and not built in: the largest number when several sample sizes remain (26 right, 71 wrong); the first effect size when several remain (618 right, 34 wrong).
+- Rules alone, same value as the reader, all five sets (996 paragraphs; the mechanism was written on these sets, so none is unseen), before -> now: alpha 477 -> 490 of 514 (other value 4 -> 1), power 768 -> 784 of 832 (2 -> 1), effect size 562 -> 597 of 725 (8 -> 6), measure 360 -> 369 of 429, type 768 -> 771 of 950; sample size (608 of 822) and test (188 of 243) unchanged.
+- Time: the rules take about 0.2 seconds per paragraph with a power analysis (0.1 to 0.5 seconds per paper on average in the journal collections).
+- After the runs on whole collections (28 December; 2,575 paragraphs with one power analysis in both versions): the measure is also read when its name stands before the words ("a Cohen's d effect size of 0.16"), in parentheses after the value ("0.40 (Cohen's f)"), between bars or asterisks ("(|dz|)", "*f*2"), with another character for eta, and for Cramer's V and the standardised mean difference (measure 369 -> 373 of 429 on the five sets). The first of several power values in different sentences was built and taken out again (Daniel, 28 December): it gained 6 right values and added 3 wrong ones on the five sets; several values stay listed. Software added (not powerAnalysis, which Daniel judged too close to the words "power analysis"): pwr2, rpact, gsDesign, GroupSeq, powerly, sjstats, MRTSampleSizeBinary, StatistikGuru.
+- Explored and not built (risk of overfitting): more rules for the type (the best general sign, a needed sample size without a sensitivity or post hoc word, was right 30 times and wrong 16 times where the rules give no type) and for the test (a correlation as effect size: 6 right, 44 where the readers name no test; "regression": 5 and 16; "interaction": 9 and 95).
+- Runs of this version on whole collections, without and with gpt-oss:120b: `E:/power_review/corpus/`, scripts in `git_repos/validation_tools/power/corpus_run/`.
+
+## Tenth round (28 December 2026): lights and texts of the report
+
+Decisions by Daniel on 28 December 2026.
+
+- Each power analysis is judged on its own (`.power_judge()`), and the paper gets the most serious light. New columns `light` and `described` ("clear" when `.power_is_clear()` holds, else "brief").
+- Red: a clear power analysis that does not state the alpha level, the power or the effect size. Reason: with the model a value called missing was truly missing in 99% (alpha level), 98% (power) and 94% (effect size) of 995 read paragraphs. Without the model only a missing alpha level is red (96%); power (76%) and effect size (78%) are yellow there, with a text that says the rules do not read every wording. Rows that the model did not read (kept on their wording) are treated as read by the rules.
+- Red, new: a power analysis classified as post-hoc. The text gives the accuracy of this classification (with the model 24 of 40, without 20 of 29; most others are sensitivity analyses) and says that this part makes more mistakes, and is flagged because the mistake is difficult to detect and important to prevent. Nothing else is asked of a post-hoc power analysis.
+- Yellow: a briefly described power analysis without one of the three values, a sample size that was not found or is unclear, an effect size without its measure, a type that cannot be told.
+- No effect on the light: statistical test, software, and the advice for a sensitivity power analysis.
+- Green is possible without the model; the text then says that rules read a value wrongly in about 1 of 100 cases.
+- The texts about findings only name what is missing. Why the values matter is said once, in the guidance at the end, which is no longer folded and is followed by wordings that the check reads (each tested with the rules).
+- `complete` / `power_complete` now mean: alpha level, power and effect size all found (before: all eight items, and only with the model).
+- Summary line: "We found 3 power analyses. 1 does not state the alpha level, the power or the effect size. For 1 we recommend additions."
+- Own choices (shown to Daniel): a missing sample size is yellow; the sensitivity advice no longer makes a paper yellow.
+
 ## Open
 
 - The validation text in the module gives the figures of the reading sample; the full validation document for `scienceverse/validation` is not written yet.
