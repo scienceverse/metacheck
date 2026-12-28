@@ -1,14 +1,24 @@
 #' Power Analysis Check
 #'
 #' @description
-#' This module uses regular expressions to identify sentences that contain a statistical power analysis. If specified by the user, it also uses a large language model (LLM) to extract information reported in power analyses, including the statistical test, sample size, alpha level, desired level of power, and magnitude and type of effect size.
+#' This module searches for paragraphs in which the authors set out a statistical power analysis for their own study, and reads the type of power analysis, the alpha level, the power, the sample size, the effect size and its measure, the statistical test and the software from the text. If specified by the user, it also uses a large language model (LLM) to decide which paragraphs set out a power analysis, and to read the values that the rules could not read.
 #'
 #' @details
-#' The Power Analysis Check module uses regular expressions to identify sentences that contain a statistical power analysis. Without the use of an LLM, the module uses regular expressions to classify the power analysis as a-priori, sensitivity or post-hoc. With the use of an LLM, it checks if the power analysis is reported with all required information.
+#' A power analysis is counted where the authors set it out for their own study: an a-priori, sensitivity or post-hoc power analysis, also when some of its values are missing or are given elsewhere (a supplement, a preregistration, an earlier study of the same paper). Not counted are later references to the power analysis (in the Results or Discussion, in the caption of a table or figure), remarks about power without a calculation, the power of other people's studies, and power in papers about statistical methods or in teaching examples.
 #'
-#' The regular expressions can miss power analyses, or fail to classify them correctly. The type of power analysis is often difficult to classify, which can easily be solved by explicitly specifying the type of power analysis as 'a-priori', 'sensitivity', or 'post-hoc'. Note that 'post-hoc' or 'observed' power is rarely useful. The LLM can fail to identify information in the paper, and will not have access to information in paragraphs in the paper other than those that contain the word 'power'. This package was validated by the Metacheck team on articles in Psychological Science.
+#' The Power Analysis Check module gives each paragraph points for words that occur in reports of power analyses (a power value next to the word 'power', 'power analysis', 'to detect', a sample size, software such as G*Power), and takes points away for words that point to something else (physical power, the power of an original study, teaching text). The caption or note of a table or figure is never counted. Without an LLM, paragraphs with 8 points or more are reported.
 #'
-#' <validation>In a sample of 128 papers with 246 instances of power statements, 203 were correctly detected (true positives), 22 were missed (false negatives) and 21 were incorrectly detected (false positives). Overall, among all instances flagged as power statements, 90.6% were correct (positive predictive value).</validation>
+#' With an LLM, the model classifies each paragraph with 3 points or more: whose study the power is about (the authors' own study, other studies, a methods paper or example), and what the paragraph does (it sets the power analysis out, refers back to it, or only remarks on power). A paragraph is reported when it sets out a power analysis of the authors' own study. Before the paragraph the model reads its heading and a few facts about the manuscript that are counted by rules: the title, the number of p-values and test results, how often the text speaks of participants and of simulations, how many separate studies the headings name, and the study the paragraph is in. A paragraph in the Method section whose wording leaves no doubt (10 points or more, a type that the rules can read, and at least two of the values) is reported whatever the model answers. The model is then asked for the values of the reported paragraphs.
+#'
+#' The values are read from the text by rules where the wording leaves no doubt. The software always comes from the rules. With an LLM, the model's answer is used for the type, the power and the sample size where the rules give none, and for the alpha level, the effect size, its measure and the statistical test, where the rules only fill in what the model did not give. The sample size, alpha level, power and effect size are text columns: a paragraph that gives several values of one kind that cannot be told apart ('a power of .78 for Study 1, .75 for Study 2') gets all of them ('0.78, 0.75'), and `as.numeric()` gives the number of a single value. Without an LLM, a paragraph is parted into several power analyses when a later sentence names another type, gives the sample that was obtained, or announces a further analysis. A power analysis for which the sample size was derived is 'a-priori'. A power analysis for a sample size that was already fixed is a 'sensitivity' analysis, whether it reports the effect size that can be detected or the power for an assumed effect size. Only power for the effect size that the study itself observed is 'post-hoc', which is rarely useful. A statement that only gives a sample size and the power it provides cannot be classified, and the module asks the authors to state the type.
+#'
+#' In a paper with separate studies or experiments, the table names the study that each power analysis belongs to, from the headings of the paper, and the report names the studies in whose text no power analysis was found (`power_studies` and `power_studies_without` in the summary table). When no power analysis is found and the paper states that none was performed, the module reports that statement.
+#'
+#' Each power analysis gets its own light (column `light`), and the paper gets the most serious one. Red: a power analysis that is set out clearly (in the Method section, with a type the rules can read and at least two of its values; column `described` says 'clear' or 'brief') and does not state the alpha level, the power or the effect size, and a power analysis that is classified as post-hoc. Without an LLM only a missing alpha level is red, because a power or an effect size that the rules do not find is often stated in words they do not read. Yellow: a power or effect size that the rules alone did not find, a briefly described power analysis without one of the three values, a sample size that was not found or of which it is unclear whether it is the total or per group, an effect size without its measure, and a type that cannot be told. Green: none of these. A missing statistical test or software gives a recommendation and never changes the light. `complete` says whether the alpha level, the power and the effect size were all found.
+#'
+#' The module can miss power analyses, report text that is not a power analysis, or read a value wrongly. The LLM sees one paragraph at a time, not the rest of the paper.
+#'
+#' <validation>On 500 paragraphs from 7 collections of articles and preprints that were not used to build the module, weighted by how often such paragraphs occur: with an LLM (gpt-oss:120b), 94% of the reported paragraphs set out a power analysis (12 of 209 did not) and 97% of the power analyses were found (197 of 204); without an LLM, 90% and 88%. Whether a paragraph sets out a power analysis was judged by automated readers, with instructions that agreed with the coding of 60 paragraphs by one of the authors in 93%. In paragraphs with one power analysis, the rules were right in 401 of the 441 types they named (91%). The reading of the values was last checked on 106 reported paragraphs with one power analysis, from 600 papers that were not used to write the rules (psychology, neuroscience and sport science journals, and preprints). There the module with an LLM gave the same value as an automated reader for 80 of 100 types (80%), 54 of 57 alpha levels (95%), 89 of 91 power values (98%), 82 of 89 sample sizes (92%), 67 of 70 effect sizes (96%), 40 of 41 effect size measures (98%) and 19 of the 20 statistical tests that the paragraph names (95%), and named the same software in 64 of 66 paragraphs. Without an LLM the rules gave the same value for 70 types (70%), 53 alpha levels (93%), 78 power values (86%), 57 sample sizes (64%), 51 effect sizes (73%), 32 measures (78%) and 16 tests (80%); where the rules give no single value the module shows none, or all the values the paragraph gives, and they gave a value other than the reader's for 8 types, 1 power value, 3 sample sizes and 1 effect size. On the paragraphs that were used to write the rules these shares are higher (the sample size without an LLM: 73% instead of 64%), so only figures from unused papers are given here. In 75 papers with several studies, automated readers found no power analysis either in 109 of the 116 studies in whose text the module found none (94%).</validation>
 #'
 #' @keywords method
 #'
@@ -24,48 +34,25 @@
 #'
 #' @returns a list
 power <- function(paper, seed = 8675309, llm = llm_use()) {
-  # find potential power anlayses ----
+  # find potential power analyses ----
 
-  # select paragraphs with power/powers/powered
-  # will not match e.g., powerful
-  power_pattern <- "\\bpower(ed|s)?\\b"
+  # paragraphs that may be about a power analysis, with the points that their
+  # wording gives them (see .power_points() in R/mod-power.R)
+  potential_power <- text_search(paper, .power_wide_pattern(),
+                                 return = "paragraph", perl = TRUE)
+  potential_power$points <- .power_points(potential_power$text,
+                                          potential_power$header)
 
-  # phrases that should also be in the paragraph
-  power_words <- c(
-    "power analy",
-    "effect size",
-    "sized? effect",
-    "sample[- ]size",
-    "g[-* ]?power",
-    "a[- ]?priori",
-    "a[- ]?posteriori",
-    "post[- ]?hoc",
-    "sensitivity",
-    "pwr",
-    "statistical power",
-    "to detect",
-    "achieve",
-    "(small|medium|large) effect",
-    "observed power",
-    "a power of",
-    "%",
-    "power\\s*="
-  )
-
-  # only keep paragraphs with a number
-  # Pattern for digits, but not years
-  numeric_pattern <- "\\b(?!\\d{4}\\b)\\d+(?:[.,]\\d+)?\\b"
-
-  # search for paragraphs with "power" and at least one power word
-  potential_power <- paper |>
-    text_search(power_pattern, return = "paragraph") |>
-    text_search(power_words, return = "paragraph") |>
-    text_search(numeric_pattern, return = "paragraph", perl = TRUE)
-
+  # With 3 points or more a paragraph is worth asking the model about: this
+  # keeps 98% of the reported power analyses. With 8 points or more the
+  # wording alone says that it reports one (right in 94%), so such a
+  # paragraph is kept without the model, and also when the model finds none.
+  points_ask <- 3
+  points_sure <- 8
 
   # classify paragraphs ----
 
-  # columns to be defined by LLM
+  # columns of a power analysis
   llm_cols <- c(
     "power_type", # also defined by regex
     "statistical_test",
@@ -79,112 +66,189 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
 
   llm_failed <- FALSE
   unchecked <- NULL   # paragraphs the LLM could not check, per paper (#475)
+  candidates <- potential_power   # every paragraph found, whatever its points
+  not_own <- character(0)         # paragraphs that the model says are not about the study itself
+  # the caption or note of a table or figure never sets out a power analysis
+  potential_power <- potential_power[!.power_is_caption(potential_power$text,
+                                                        potential_power$header), , drop = FALSE]
+  if (llm_use()) {
+    potential_power <- potential_power[potential_power$points >= points_ask, , drop = FALSE]
+  } else {
+    potential_power <- potential_power[potential_power$points >= points_sure, , drop = FALSE]
+  }
+
   if (nrow(potential_power) > 0 && llm_use()) {
     ## use LLM ----
 
-    extraction <- .power_llm_extract(potential_power, seed)
-    llm_model_used <- extraction$model
-    table <- extraction$table
-    llm_failed <- isTRUE(extraction$failed)
-    unchecked <- extraction$unchecked
+    # First the model classifies each paragraph: whose study the power is
+    # about, and whether the paragraph sets the power analysis out or only
+    # refers to it. The verdict follows from its answers by rule (see
+    # "classification" in R/mod-power.R). Then the values are read, only in
+    # the paragraphs that report a power analysis.
+    known <- .power_facts(paper, potential_power)
+    potential_power$study <- known$study
+    classified <- .power_classify(potential_power, known$facts, seed)
+
+    if (is.null(classified)) {
+      # no paragraph got an answer: the check is reported as failed
+      llm_failed <- TRUE
+      llm_model_used <- llm_model()
+      structured <- TRUE
+      unchecked <- .power_unchecked(potential_power, rep(TRUE, nrow(potential_power)))
+      table <- .power_apply_rules(potential_power[0, , drop = FALSE])
+    } else {
+      llm_model_used <- classified$model
+      structured <- classified$structured
+      checked <- classified$table
+      checked$verdict <- .power_verdict(checked, points_sure)
+      unchecked <- .power_unchecked(checked, checked$unanswered)
+      not_own <- .power_key(checked)[checked$whose_study %in% c("other_studies", "methods_or_example")]
+      checked$unanswered <- NULL
+      reported <- checked[!is.na(checked$verdict), , drop = FALSE]
+
+      # read the values, where the model classified the paragraph
+      to_read <- reported[!reported$verdict %in% "unchecked", , drop = FALSE]
+      if (nrow(to_read) > 0) {
+        extraction <- .power_llm_extract(to_read, seed)
+        structured <- structured && extraction$structured
+        # the rules' answers go before the model's where the rules give one
+        table <- .power_apply_rules(extraction$table)
+        table$read_by <- rep("model", nrow(table))
+        # a paragraph whose values the model could not read is still reported
+        # (below, with what the rules read), and counted as not checked
+        unchecked <- dplyr::bind_rows(unchecked, extraction$unchecked) |>
+          dplyr::summarise(power_unchecked = sum(power_unchecked), .by = paper_id)
+      } else {
+        table <- .power_apply_rules(reported[0, , drop = FALSE])
+      }
+
+      # A paragraph that reports a power analysis for which the second call
+      # gave no values (it found none to read, or failed), and a paragraph
+      # that the model could not classify while its wording says that it
+      # reports one: kept, with what the rules read.
+      rest <- reported[!.power_key(reported) %in% .power_key(table), , drop = FALSE]
+      if (nrow(rest) > 0) {
+        add <- .power_rules_table(rest)
+        # the values of these rows come from the rules alone
+        add$read_by <- rep("rules", nrow(add))
+        if (!"read_by" %in% names(table)) table$read_by <- rep("model", nrow(table))
+        # a column in which the model gave no value at all is logical (all NA),
+        # which cannot be joined to the same column with values
+        for (col in intersect(names(table), names(add))) {
+          if (is.logical(table[[col]]) && all(is.na(table[[col]]))) {
+            storage.mode(table[[col]]) <- typeof(add[[col]])
+          } else if (is.logical(add[[col]]) && all(is.na(add[[col]]))) {
+            storage.mode(add[[col]]) <- typeof(table[[col]])
+          }
+        }
+        # the four values are text in both (.power_value_text())
+        for (col in intersect(c("sample_size", "alpha_level", "power", "effect_size"), names(table))) {
+          table[[col]] <- .power_value_text(table[[col]])
+        }
+        table <- dplyr::bind_rows(table, add)
+      }
+    }
+
+    for (col in setdiff(llm_cols, names(table))) table[[col]] <- rep(NA, nrow(table))
 
     # set up report text
-    report_text <- sprintf("We used the LLM model '%s' to check the contents of %d paragraph%s that contained words suggesting they might contain power analyses.",
+    report_text <- sprintf("We searched for paragraphs whose wording suggests a power analysis, and used the LLM model '%s' to check %d paragraph%s: whether the paragraph sets out a power analysis of the study itself, and not one of other studies, an example, or a later reference to the power analysis. The values of each power analysis were read from the text by the model and by fixed rules.",
                            llm_model_used,
                            nrow(potential_power),
                            plural(nrow(potential_power)))
-    if (!extraction$structured) {
+    if (!structured) {
       report_text <- c(report_text,
         "(The provider does not support structured outputs for this schema; used prompt-based extraction instead.)")
-    }
-
-    # check for NAs in LLM columns
-    has_na <- dplyr::select(table, dplyr::any_of(llm_cols)) |>
-      is.na() |>
-      apply(2, any)
-
-    if (nrow(table) == 0) {
-      # do nothing -- handle later
-    } else if (!any(has_na)) {
-      # LLM found only complete power analyses
-      tl <- "green"
-      report_text <- c(report_text, "All essential information could be detected.")
-    } else {
-      # LLM found incomplete power analyses; yellow, not red, until a validation shows people agree with most of its red findings (#695, point 2)
-      tl <- "yellow"
-
-      cols_with_na <- names(has_na)[has_na]
-
-      report_text <- c(
-        report_text,
-        sprintf(
-          "Some essential information could not be detected: %s",
-          paste(cols_with_na, collapse = ", ")
-        )
-      )
     }
   } else if (nrow(potential_power) > 0) {
     ## use regex ----
 
-    table <- dplyr::mutate(
-      potential_power,
-      power_type = dplyr::case_when(
-        grepl("a[- ]?priori", tolower(text)) ~ "apriori",
-        grepl("sensitivity", tolower(text)) ~ "sensitivity",
-        grepl("compromise power", tolower(text)) ~ "compromise",
-        grepl(
-          "a[- ]?posteriori|post[- ]?hoc|retrospective",
-          tolower(text)
-        ) ~ "posthoc",
-        TRUE ~ "unknown"
-      ),
-      complete = NA
-    )
+    table <- .power_rules_table(potential_power)
 
-    tl <- "yellow"
+    table$read_by <- rep("rules", nrow(table))
 
-    report_text <- "You chose to not use an LLM to assess if all information was reported, so please check for all required information manually."
+    report_text <- "You chose to not use an LLM, so the power analyses were found from their wording alone and their values were read by fixed rules. The rules do not read every wording: a value that is missing below may be stated in the paper in words that the rules do not recognise. Where a paragraph gives several values of one kind, all of them are shown."
   } else {
     table <- potential_power
   }
 
+  # a statement that no power analysis was done ----
+  # Only in a paper for which no power analysis is reported, and not in a
+  # paragraph that the model says is about other studies or is teaching text.
+  none_stated <- candidates[.power_none_stated(candidates$text), , drop = FALSE]
+  none_stated <- none_stated[!none_stated$paper_id %in% table$paper_id &
+                               !.power_key(none_stated) %in% not_own, , drop = FALSE]
+  if (llm_failed) none_stated <- none_stated[0, , drop = FALSE]
+
   # generate report ----
 
-  # general guidance to insert in report later
-  guidance <- c(
-    "Power analyses need to contain the following information to be interpretable: the type of power analysis, the statistical test, the software used, sample size, critical alpha criterion, power level, effect size, and an effect size metric. In addition, it is recommended to make sure the power analysis is reproducible (by sharing the code, or a screenshot, of the power analysis), and to provide good arguments for why the study was designed to detect an effect of this size.",
-    "For an a-priori power analysis, where the sample size is determined, reporting all information would look like:",
-    "> An a priori power analysis for an independent samples t-test, conducted using the pwr.t.test function from pwr (Champely, 2020), indicated that for a Cohen's d = 0.5, an alpha level of 0.05, and a desired power level of 80% required at least 64 participants in each group.",
-    "For a sensitivity power analysis, this sentence would look like:",
-    "> A sensitivity power analysis for an independent samples t-test, conducted using the pwr.t.test function from pwr (Champely, 2020), indicated that with 64 participants in each group, and an alpha level of 0.05, a desired power level of 80% was reached for an effect size of d = 0.5."
-  )
+  # what a power analysis must and should state, and wordings that are read
+  guidance <- .power_guidance(llm_use())
 
   if (nrow(table) == 0) {
     ## no power detected ----
     tl <- "na"
     summary_text <- if (llm_failed) {
       "The LLM check for power analyses failed to run; no results could be extracted. This is not the same as finding no power analyses -- please check manually or re-run the check."
+    } else if (nrow(none_stated) > 0) {
+      "No power analyses were detected. The manuscript states that no power analysis was performed."
     } else {
       "No power analyses were detected."
     }
     report <- c(summary_text, collapse_section(guidance))
+    if (nrow(none_stated) > 0) {
+      tl <- "info"
+      report <- c(
+        summary_text,
+        "Not every study needs an a-priori power analysis, but readers do need to know how the sample size was decided, and which effect sizes the study could detect. Consider reporting a sensitivity power analysis for the sample that was collected, and comparing the effect size that could be detected with a [smallest effect size of interest](https://lakens.github.io/statistical_inferences/09-equivalencetest.html#sec-sesoi). Other ways to justify a sample size are described in this [chapter on sample size justification](https://lakens.github.io/statistical_inferences/08-samplesizejustification.html).",
+        # the paragraphs, with the words that say so in bold
+        scroll_table(
+          data.frame(text = gsub(paste0("(", .power_none_pattern(), ")"), "<strong>\\1</strong>",
+                                 unique(none_stated$text), perl = TRUE, ignore.case = TRUE)),
+          maxrows = 5, maxchars = 10000),
+        collapse_section(guidance)
+      )
+    }
 
     # no rows for an empty paper or list ("replacement has 1 row", U79)
     summary_table <- .per_paper_table(paper, power_n = 0,
                                       power_complete = NA_integer_)
   } else {
     ## power detected ----
-    # check for observed power and add text/type
-    observed_power_text <- ifelse(
-      any(table$power_type == "posthoc"),
-      observed_power_text <- "You reported a power analysis that has been classified as 'post-hoc'. Calculating observed power is [almost never useful](https://lakens.github.io/statistical_inferences/08-samplesizejustification.html#sec-posthocpower). If you actually performed a sensitivity power analysis, label it as such explicitly.",
-      ""
-    )
+    # the light of each power analysis, and the paper's light: the most
+    # serious one (see .power_judge() in R/mod-power.R)
+    if (!"read_by" %in% names(table)) table$read_by <- rep(if (llm_use()) "model" else "rules", nrow(table))
+    judged <- .power_judge(table)
+    table$described <- judged$described
+    table$light <- judged$light
+    table$complete <- judged$complete
+    table$read_by <- NULL
+    tl <- if (any(judged$light == "red")) "red" else if (any(judged$light == "yellow")) "yellow" else "green"
+    findings <- .power_judge_text(judged, llm_use())
+    if (tl == "green") {
+      findings$green <- if (llm_use()) {
+        "The alpha level, the power and the effect size are stated for every power analysis."
+      } else {
+        "The alpha level, the power and the effect size were found for every power analysis. These values were read by fixed rules, which read a value wrongly in about 1 of 100 cases, so please compare the table below with your manuscript."
+      }
+    }
 
     # report tables
     table$power_id <- seq_along(table$text)
 
-    info_table <- dplyr::select(table, power_id, dplyr::any_of(llm_cols))
+    info_cols <- append(llm_cols, "sample_size_is", after = match("sample_size", llm_cols))
+    # whether the power analysis is set out clearly or described briefly
+    info_cols <- c("described", info_cols)
+    # the study each power analysis is in (known already when the model was
+    # asked), and the studies of the paper without a power analysis
+    if (!"study" %in% names(table)) table$study <- .power_facts(paper, table)$study
+    per_study <- .power_per_study(paper, table)
+    # the study a power analysis belongs to, in a paper with separate studies
+    if ("study" %in% names(table) && any(!is.na(table$study))) {
+      info_cols <- c("study", info_cols)
+    }
+    info_table <- dplyr::select(table, power_id, dplyr::any_of(info_cols))
+    if ("study" %in% names(info_table)) info_table$study <- .study_label(info_table$study)
     text_table <- table |>
       dplyr::summarise(
         power_id = paste(power_id, collapse = ";"),
@@ -214,11 +278,7 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
       gsub("<strong>\\1</strong>", text_table$text, ignore.case = TRUE)
 
     # summary_text ----
-    summary_text <- sprintf(
-      "We detected %d potential power %s.",
-      nrow(table),
-      plural(nrow(table), "analysis", "analyses")
-    )
+    summary_text <- .power_judge_summary(judged)
 
     # summary_table ----
     summary_table <- dplyr::summarise(
@@ -236,13 +296,30 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
     # report ----
     report <- c(
       report_text,
+      findings$green,
       scroll_table(info_table, maxrows = 5),
-      observed_power_text,
+      .power_per_study_text(per_study),
+      findings$red,
+      findings$yellow,
+      findings$recommend,
       # the full paragraphs (#936)
       scroll_table(text_table, maxrows = 5, maxchars = 10000),
-      collapse_section(guidance)
+      guidance
     )
   }
+
+  # the number of separate studies, and of studies without a power analysis,
+  # in papers with several studies and a reported power analysis
+  summary_table$power_studies <- NA_integer_
+  summary_table$power_studies_without <- NA_integer_
+  if (nrow(table) > 0) {
+    at <- match(summary_table$paper_id, per_study$paper_id)
+    summary_table$power_studies <- per_study$power_studies[at]
+    summary_table$power_studies_without <- per_study$power_studies_without[at]
+  }
+
+  # papers that say that no power analysis was done, and report none
+  summary_table$power_none_stated <- as.integer(summary_table$paper_id %in% none_stated$paper_id)
 
   # paragraphs the LLM could not check ----
   # Reported rather than dropped without a word (#475): a power analysis in
@@ -256,7 +333,7 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
     n_unchecked <- sum(unchecked$power_unchecked)
     if (n_unchecked > 0 && !llm_failed) {
       msg <- sprintf(
-        "%d of %d paragraph%s could not be checked by the LLM, so power analyses in %s are not counted. Re-run the check, or check %s manually.",
+        "%d of %d paragraph%s could not be checked by the LLM. A power analysis in %s is only counted when the wording alone leaves no doubt, and then without its statistical test and effect size. Re-run the check, or check %s manually.",
         n_unchecked, nrow(potential_power), plural(nrow(potential_power)),
         plural(n_unchecked, "it", "them"), plural(n_unchecked, "it", "them"))
       summary_text <- paste(summary_text, msg)
@@ -269,7 +346,7 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
   list(
     table = table,
     summary_table = summary_table,
-    na_replace = c(power_n = 0, power_unchecked = 0),
+    na_replace = c(power_n = 0, power_unchecked = 0, power_none_stated = 0),
     traffic_light = tl,
     report = report,
     summary_text = summary_text
