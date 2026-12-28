@@ -2196,12 +2196,6 @@ Answer each field, in this order: quote, whose_study, role, explanation (one sen
   )
 }
 
-# "a", "a and b", "a, b and c"
-.power_and <- function(x) {
-  if (length(x) < 2) return(paste(x, collapse = ""))
-  paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
-}
-
 # The findings as text: list(red, yellow, recommend), one sentence per finding.
 # `llm`: whether the check ran with the model.
 .power_judge_text <- function(judged, llm) {

@@ -532,3 +532,18 @@ test_that("stat_p_exact: the legend forms of a table note or figure caption are 
   ns <- module_run(p, "stat_p_nonsig")$table
   expect_true(all(ns$place %in% c("body", "table_cell")))
 })
+
+test_that("\"n.s.\" after a statistic is imprecise and nonsignificant (#949)", {
+  paper <- test_paper("There was no interaction, F(1, 47) = 0.02, n.s.")
+  mo <- module_run(paper, "stat_p_exact")
+  expect_equal(mo$traffic_light, "red")
+  expect_equal(nrow(mo$table), 1)
+  expect_equal(mo$summary_table$n_imprecise, 1)
+
+  llm_use(FALSE)
+  mo <- module_run(paper, "stat_p_nonsig")
+  expect_equal(mo$traffic_light, "yellow")
+  expect_equal(mo$summary_table$n_nonsignificant, 1)
+
+  expect_equal(nrow(module_run(paper, "all_p_values")$table), 1)
+})
