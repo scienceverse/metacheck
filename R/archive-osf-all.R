@@ -258,7 +258,7 @@
       resp <- httr2::request(zip_url) |>
         .osf_headers() |>
         httr2::req_timeout(1800) |>
-        httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
+        .req_retry(max_tries = 3, retry_on_failure = TRUE,
                          is_transient = .storage_is_transient,
                          backoff = .storage_backoff) |>
         httr2::req_error(is_error = \(r) FALSE) |>

@@ -1003,6 +1003,18 @@ test_that(".data_source_keys", {
   expect_equal(.data_source_keys(character(0)), character(0))
 })
 
+test_that("a long text on one line is reported as no table (#908)", {
+  llm_use(FALSE)
+  local <- withr::local_tempdir()
+  writeLines(strrep("once upon a time there was a cat ", 5000), file.path(local, "corpus.dat"), sep = "")
+  write.csv(data.frame(id = 1:5, score = c(2, 4, 3, 5, 1)), file.path(local, "scores.csv"), row.names = FALSE)
+  mo <- module_run(test_paper("Data are shared."), "data_check", local_path = local, local_only = TRUE)
+  row <- mo$structure[mo$structure$file_name == "corpus.dat", ]
+  expect_false(row$tabular_usable)
+  expect_match(row$non_tabular_reason, "one long text on a single line")
+  expect_equal(unique(mo$table$source_file), "scores.csv")
+})
+
 test_that("a table with column names but no rows is set aside without describing its columns (#756)", {
   llm_use(FALSE)
   d <- withr::local_tempdir()

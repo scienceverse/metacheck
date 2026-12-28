@@ -166,6 +166,45 @@
   TRUE
 }
 
+# How many seconds metacheck waits at most when a service refuses a request
+# and says when to ask again (the Retry-After header). httr2 waits as long as
+# the service asks: OpenAlex, whose budget starts again at midnight UTC, can
+# ask for hours, and a run stood still for that time without a message.
+.max_retry_wait <- function() {
+  wait <- suppressWarnings(as.numeric(getOption("metacheck.max_retry_wait", 300)))
+  if (length(wait) != 1L || is.na(wait) || wait < 0) 300 else wait
+}
+
+# The hosts that asked for a longer wait, with the time at which it ends, so
+# that the message is given once and not for every request.
+.long_wait_told <- new.env(parent = emptyenv())
+
+# TRUE when a service asks for a longer wait than .max_retry_wait(); a message
+# says so, once for each host until its wait is over.
+.retry_wait_too_long <- function(resp) {
+  wait <- tryCatch(httr2::resp_retry_after(resp), error = \(e) NA_real_)
+  if (length(wait) != 1L || is.na(wait) || wait <= .max_retry_wait()) return(FALSE)
+  host <- tryCatch(httr2::url_parse(httr2::resp_url(resp))$hostname, error = \(e) NULL) %||%
+    "A web service"
+  until <- .long_wait_told[[host]]
+  if (is.null(until) || until < Sys.time()) {
+    .long_wait_told[[host]] <- Sys.time() + wait
+    message(sprintf(
+      "%s refused a request and asks to wait %s; not waited for, so this information is missing (to wait up to n seconds, set options(metacheck.max_retry_wait = n)).",
+      host, .format_wait_duration(wait)))
+  }
+  TRUE
+}
+
+# httr2::req_retry() for requests for information, without the waits that are
+# longer than .max_retry_wait(): the refusal is then the answer. The default
+# of `is_transient` is httr2's own. File downloads use .http_req_retry(), which
+# announces the wait and can be told to skip the file.
+.req_retry <- function(req, ..., is_transient = \(resp) httr2::resp_status(resp) %in% c(429, 503)) {
+  httr2::req_retry(req, ...,
+                   is_transient = \(resp) isTRUE(is_transient(resp)) && !.retry_wait_too_long(resp))
+}
+
 # Attach metacheck's shared storage retry policy to an httr2 request.
 .http_req_retry <- function(req, skip_on_api_limit = FALSE, max_tries = 3L,
                             is_transient = NULL) {
@@ -272,7 +311,7 @@
                                           fill_time_s = throttle_fill_time_s)
       }
       req |>
-        httr2::req_retry(
+        .req_retry(
           max_tries = max_tries,
           retry_on_failure = TRUE,
           is_transient = \(resp) {

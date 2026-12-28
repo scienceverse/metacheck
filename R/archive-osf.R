@@ -16,9 +16,11 @@
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' # warn, not stop, when the OSF is down: an outage of the OSF (an "Error 500"
 #' # on 2026-11-18) made this example, and so R CMD check, fail
 #' osf_api_check(on_error = "warn")
+#' }
 osf_api_check <- function(osf_api = getOption("metacheck.osf.api"),
                           on_error = c("stop", "warn", "ignore")) {
   on_error <- match.arg(on_error)
@@ -1067,7 +1069,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     resp <- .mc_request(.osf_max_page_size(url)) |>
       .osf_headers() |>
       httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_retry(max_tries = 3, is_transient = .osf_is_transient) |>
+      .req_retry(max_tries = 3, is_transient = .osf_is_transient) |>
       httr2::req_perform()
     sc <- httr2::resp_status(resp)
     # A private, embargoed, withdrawn, or deleted OSF resource is a normal
@@ -1291,7 +1293,7 @@ osf_get_all_pages <- function(url, page_end = Inf) {
     .mc_request(.osf_max_page_size(url)) |>
       .osf_headers() |>
       httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_retry(max_tries = 3, is_transient = .osf_is_transient)
+      .req_retry(max_tries = 3, is_transient = .osf_is_transient)
   })
   resps <- .http_perform_parallel(reqs, on_error = "continue", progress = FALSE)
 
@@ -1790,7 +1792,7 @@ osf_file_download <- function(osf_id,
       # Same retry policy as every other file-bytes download: Waterbutler
       # serves the archive from a storage host that answers 403 when it
       # refuses a request, which is not permanent. See .storage_is_transient().
-      httr2::req_retry(max_tries = 3, retry_on_failure = !is.finite(max_bytes),
+      .req_retry(max_tries = 3, retry_on_failure = !is.finite(max_bytes),
                        is_transient = .storage_is_transient,
                        backoff = .storage_backoff) |>
       httr2::req_progress(type = "down")
