@@ -19,6 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      # RSQLite sometimes arrives as source code instead of ready-made, and pak
+      # then stopped because cpp11, needed to build it, was not in its plan
+      PKG_INCLUDE_LINKINGTO: 'TRUE'
     permissions:
       contents: read
     steps:

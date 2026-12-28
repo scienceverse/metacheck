@@ -98,6 +98,9 @@ jobs:
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      # RSQLite sometimes arrives as source code instead of ready-made, and pak
+      # then stopped because cpp11, needed to build it, was not in its plan
+      PKG_INCLUDE_LINKINGTO: 'TRUE'
       R_KEEP_PKG_SOURCE: yes
       # R CMD check then offers the package only what it requires
       _R_CHECK_DEPENDS_ONLY_: ${{ matrix.config.depends-only && 'true' || 'false' }}
@@ -141,6 +144,9 @@ jobs:
     name: Web addresses in the documentation
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      # RSQLite sometimes arrives as source code instead of ready-made, and pak
+      # then stopped because cpp11, needed to build it, was not in its plan
+      PKG_INCLUDE_LINKINGTO: 'TRUE'
     steps:
       - uses: actions/checkout@v4
 
