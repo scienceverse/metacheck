@@ -729,7 +729,7 @@ data_promote_header_row <- function(df, raw_rows = NULL, max_scan = 4L) {
   # "documentation" in .ext_registry (R/data_check_helpers.R) instead of
   # guessed at.
   .bh_sniff_exts <- c("csv", "tsv", "dat", "iqdat", "txt")
-  if (!ext %in% .bh_sniff_exts) return(FALSE)
+  if (!ext %in% .bh_sniff_exts || .is_one_line_text(path)) return(FALSE)
   # The detectors only read the column NAMES, so only the header line is read
   # and split. read.csv(nrows = 1) took time quadratic in the number of
   # columns when the names are long: about 1.5 hours for one 12,110-column
