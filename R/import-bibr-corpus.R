@@ -1,6 +1,8 @@
 # bibr corpus & archive readers ----
 #
 # Direct readers for bibr v13.0+ corpus archive formats:
+# - .bibr v1 archives (single paper, multi-paper corpus, or sharded
+#   shards/part-NNNNN.bibr from `bibr batch --format bibr`).
 # - Relational Zstd Parquet directories (flat <table>.parquet or chunk-sharded
 #   <table>/part-NNNNN.parquet), either directly or inside a `bibr batch`
 #   output directory (<out>/tables/).
@@ -45,8 +47,11 @@
 #' Read papers from a bibr corpus archive
 #'
 #' Reads papers directly from any `bibr` corpus output layout:
+#' - A `.bibr` v1 archive file (single paper or corpus) or a directory of
+#'   `part-NNNNN.bibr` shards (`<out>/shards/` from `bibr batch --format bibr`).
 #' - A `bibr batch` output directory (auto-resolving `<out>/tables/` for the
-#'   default Zstd Parquet format or `<out>/shards/` for `--format jsonl-zst`).
+#'   default Zstd Parquet format or `<out>/shards/` for `--format bibr` and
+#'   `--format jsonl-zst`).
 #' - A relational Parquet tables directory (flat `<table>.parquet` or
 #'   chunk-sharded `<table>/part-NNNNN.parquet`), optionally filtering by
 #'   `paper_ids` and re-attaching binary `figure_image` rows when
@@ -56,11 +61,12 @@
 #' - A `.jsonl` or `.jsonl.zst` file or shard directory.
 #'
 #' Parquet archives require the suggested `arrow` package. Zstandard-compressed
-#' `.jsonl.zst` files use the suggested `archive` or `arrow` package, or a
-#' `zstd` command-line binary if installed.
+#' `.bibr` and `.jsonl.zst` files use the suggested `archive` or `arrow`
+#' package, or a `zstd` command-line binary if installed.
 #'
-#' @param path path to a `bibr batch` output directory, a `tables/` or
-#'   `shards/` directory, a `.parquet` file, or a `.jsonl` / `.jsonl.zst` file
+#' @param path path to a `.bibr` archive, a `bibr batch` output directory, a
+#'   `tables/` or `shards/` directory, a `.parquet` file, or a `.jsonl` /
+#'   `.jsonl.zst` file
 #' @param paper_ids optional character vector of `paper_id` values to read;
 #'   pushed down to Parquet scans when reading relational Parquet tables
 #' @param include_images whether to keep figure images (re-attaching binary
@@ -68,8 +74,12 @@
 #' @param deduplicate if `TRUE` (the default), when the same `paper_id` appears
 #'   in multiple shards (e.g. after `bibr batch --force`), keep the newest
 #'   shard's record while preserving first-seen order
+#' @param raw if `TRUE`, return a named list of lossless raw `bibr` export
+#'   lists (preserving all 13.x extension fields) instead of converting to
+#'   `scivrs_paper` objects
 #'
-#' @returns a `paperlist` object
+#' @returns a `paperlist` object, or a named list of raw export lists when
+#'   `raw = TRUE`
 #' @export
 #'
 #' @examples
@@ -81,11 +91,15 @@
 read_bibr_corpus <- function(path,
                              paper_ids = NULL,
                              include_images = FALSE,
-                             deduplicate = TRUE) {
+                             deduplicate = TRUE,
+                             raw = FALSE) {
+  if (missing(include_images) && isTRUE(raw)) {
+    include_images <- TRUE
+  }
   resolved <- .bibr_resolve_corpus_source(path)
   if (is.null(resolved)) {
-    stop("No bibr Parquet tables, nested Parquet archive, or JSONL(+Zstd) ",
-         "shards found at: ", path, call. = FALSE)
+    stop("No bibr archive (.bibr), Parquet tables, nested Parquet archive, or ",
+         "JSONL(+Zstd) shards found at: ", path, call. = FALSE)
   }
   if (!is.null(paper_ids)) {
     paper_ids <- as.character(paper_ids)
@@ -93,22 +107,32 @@ read_bibr_corpus <- function(path,
   }
   switch(
     resolved$kind,
+    bibr = read_bibr_archive(
+      resolved$path,
+      paper_ids = paper_ids,
+      include_images = include_images,
+      deduplicate = deduplicate,
+      raw = raw
+    ),
     parquet = .bibr_read_parquet_corpus(
       resolved$path,
       paper_ids = paper_ids,
-      include_images = include_images
+      include_images = include_images,
+      raw = raw
     ),
     nested_parquet = .bibr_read_nested_parquet(
       resolved$path,
       paper_ids = paper_ids,
       include_images = include_images,
-      deduplicate = deduplicate
+      deduplicate = deduplicate,
+      raw = raw
     ),
     jsonl = .bibr_read_jsonl_corpus(
       resolved$path,
       paper_ids = paper_ids,
       include_images = include_images,
-      deduplicate = deduplicate
+      deduplicate = deduplicate,
+      raw = raw
     )
   )
 }
@@ -120,8 +144,9 @@ read_bibr_corpus <- function(path,
 #' archive file. For Parquet tables and nested Parquet archives, only the
 #' `paper_id` column is read.
 #'
-#' @param path path to a `bibr batch` output directory, `tables/` or `shards/`
-#'   directory, `.parquet` file, or `.jsonl` / `.jsonl.zst` file
+#' @param path path to a `.bibr` archive, a `bibr batch` output directory,
+#'   `tables/` or `shards/` directory, `.parquet` file, or `.jsonl` /
+#'   `.jsonl.zst` file
 #'
 #' @returns character vector of distinct `paper_id` values in corpus order
 #' @export
@@ -136,6 +161,7 @@ list_bibr_corpus <- function(path) {
   if (is.null(resolved)) return(character(0))
   switch(
     resolved$kind,
+    bibr = .bibr_list_archive_ids(resolved$path),
     parquet = .bibr_list_parquet_ids(resolved$path),
     nested_parquet = {
       .bibr_require_arrow()
@@ -164,7 +190,8 @@ list_bibr_corpus <- function(path) {
   if (!length(files)) return(FALSE)
   low <- tolower(basename(files))
   low <- low[!low %in% .bibr_batch_meta_files]
-  any(grepl("\\.(json|xml|docx)$", low))
+  any(grepl("\\.(json|xml|docx)$", low) |
+        (grepl("\\.bibr$", low) & !grepl("^part-[0-9]+\\.bibr$", low)))
 }
 
 .bibr_is_batch_run_info <- function(fp) {
@@ -224,6 +251,9 @@ list_bibr_corpus <- function(path) {
   if (!file.exists(target)) return(NULL)
   if (!dir.exists(target)) {
     low <- tolower(basename(target))
+    if (grepl("\\.bibr$", low) || is_bibr_archive(target)) {
+      return(list(kind = "bibr", path = target))
+    }
     if (grepl("\\.parquet$", low)) return(list(kind = "nested_parquet", path = target))
     if (grepl("\\.jsonl(\\.zst)?$", low)) return(list(kind = "jsonl", path = target))
     return(NULL)
@@ -236,8 +266,16 @@ list_bibr_corpus <- function(path) {
     return(list(kind = "parquet", path = tables_sub))
   }
   shards_sub <- file.path(target, "shards")
-  if (dir.exists(shards_sub) && length(.bibr_sorted_jsonl_shards(shards_sub)) > 0L) {
-    return(list(kind = "jsonl", path = shards_sub))
+  if (dir.exists(shards_sub)) {
+    if (length(.bibr_sorted_archive_files(shards_sub)) > 0L) {
+      return(list(kind = "bibr", path = shards_sub))
+    }
+    if (length(.bibr_sorted_jsonl_shards(shards_sub)) > 0L) {
+      return(list(kind = "jsonl", path = shards_sub))
+    }
+  }
+  if (length(.bibr_sorted_archive_files(target)) > 0L) {
+    return(list(kind = "bibr", path = target))
   }
   if (length(.bibr_sorted_jsonl_shards(target)) > 0L) {
     return(list(kind = "jsonl", path = target))
@@ -255,14 +293,16 @@ list_bibr_corpus <- function(path) {
     return(TRUE)
   }
   shards_sub <- file.path(target, "shards")
-  if (dir.exists(shards_sub) && length(.bibr_sorted_jsonl_shards(shards_sub)) > 0L) {
-    return(TRUE)
+  if (dir.exists(shards_sub)) {
+    if (length(.bibr_sorted_archive_files(shards_sub)) > 0L) return(TRUE)
+    if (length(.bibr_sorted_jsonl_shards(shards_sub)) > 0L) return(TRUE)
   }
+  if (length(.bibr_sorted_part_archive_files(target)) > 0L) return(TRUE)
   length(.bibr_sorted_jsonl_shards(target)) > 0L
 }
 
 .bibr_is_corpus_file <- function(fp) {
-  grepl("\\.(jsonl|jsonl\\.zst|parquet)$", tolower(basename(fp)))
+  grepl("\\.(bibr|jsonl|jsonl\\.zst|parquet)$", tolower(basename(fp)))
 }
 
 
@@ -285,7 +325,7 @@ list_bibr_corpus <- function(path) {
     on.exit(close(con), add = TRUE)
     return(readLines(con, warn = FALSE, encoding = "UTF-8"))
   }
-  if (requireNamespace("arrow", quietly = TRUE)) {
+  if (.bibr_arrow_has_zstd()) {
     stream <- arrow::CompressedInputStream$create(path, codec = "zstd")
     on.exit(stream$close(), add = TRUE)
     chunks <- list()
@@ -314,12 +354,13 @@ list_bibr_corpus <- function(path) {
 
 .bibr_write_bytes_zst <- function(raw_bytes, dest) {
   if (requireNamespace("archive", quietly = TRUE)) {
-    con <- archive::file_write(dest, filter = "zstd")
-    on.exit(close(con), add = TRUE)
+    con <- archive::file_write(dest, mode = "wb", filter = "zstd")
+    open(con, "wb")
+    on.exit(try(close(con), silent = TRUE), add = TRUE)
     writeBin(raw_bytes, con)
     return(invisible(dest))
   }
-  if (requireNamespace("arrow", quietly = TRUE)) {
+  if (.bibr_arrow_has_zstd()) {
     stream <- arrow::CompressedOutputStream$create(dest, codec = "zstd")
     on.exit(stream$close(), add = TRUE)
     stream$write(raw_bytes)
@@ -348,7 +389,19 @@ list_bibr_corpus <- function(path) {
     for (i in seq_along(lines)) {
       line <- trimws(lines[[i]])
       if (!nzchar(line)) next
-      obj <- jsonlite::fromJSON(line, simplifyVector = FALSE)
+      obj <- tryCatch(
+        .bibr_parse_json_strict(line, label = paste0(basename(fp), ":", i), preserve_bigints = TRUE),
+        error = \(e) {
+          if (grepl("NUL", conditionMessage(e), fixed = TRUE)) {
+            warning(basename(fp), ":", i,
+                    ": skipping JSONL record containing embedded NUL (\\u0000)",
+                    call. = FALSE)
+            return(NULL)
+          }
+          stop(e)
+        }
+      )
+      if (is.null(obj)) next
       if (!is.list(obj) || is.null(names(obj))) {
         stop(basename(fp), ":", i, ": expected a JSON object", call. = FALSE)
       }
@@ -361,38 +414,55 @@ list_bibr_corpus <- function(path) {
 .bibr_select_payloads <- function(payloads, paper_ids = NULL, deduplicate = TRUE) {
   if (!length(payloads)) return(list())
   wanted <- if (!is.null(paper_ids)) as.character(paper_ids) else NULL
+  wanted_env <- if (!is.null(wanted)) {
+    env <- new.env(hash = TRUE, parent = emptyenv())
+    for (w in wanted) assign(w, TRUE, envir = env)
+    env
+  } else {
+    NULL
+  }
   get_pid <- function(p) {
     pid <- p[["paper_id"]]
     if (length(pid) >= 1L && !is.na(pid[[1L]])) as.character(pid[[1L]]) else ""
   }
   if (!isTRUE(deduplicate)) {
     if (is.null(wanted)) return(payloads)
-    keep <- Filter(\(p) get_pid(p) %in% wanted, payloads)
+    keep <- Filter(\(p) exists(get_pid(p), envir = wanted_env, inherits = FALSE), payloads)
     ord <- match(vapply(keep, get_pid, character(1)), wanted)
     return(keep[order(ord)])
   }
 
-  by_id <- list()
-  order_ids <- character(0)
+  by_id_env <- new.env(hash = TRUE, parent = emptyenv())
+  order_ids <- list()
   anonymous <- list()
   for (p in payloads) {
     pid <- get_pid(p)
-    if (!is.null(wanted) && !pid %in% wanted) next
+    if (!is.null(wanted_env) && !exists(pid, envir = wanted_env, inherits = FALSE)) next
     if (!nzchar(pid)) {
       anonymous[[length(anonymous) + 1L]] <- p
       next
     }
-    if (!pid %in% names(by_id)) order_ids <- c(order_ids, pid)
-    by_id[[pid]] <- p # latest shard wins (--force re-runs)
+    if (!exists(pid, envir = by_id_env, inherits = FALSE)) {
+      order_ids[[length(order_ids) + 1L]] <- pid
+    }
+    assign(pid, p, envir = by_id_env) # latest shard wins (--force re-runs)
   }
   if (!is.null(wanted)) {
-    found <- wanted[wanted %in% names(by_id)]
-    return(unname(by_id[found]))
+    res <- list()
+    for (w in wanted) {
+      if (exists(w, envir = by_id_env, inherits = FALSE)) {
+        res[[length(res) + 1L]] <- get(w, envir = by_id_env, inherits = FALSE)
+      }
+    }
+    return(res)
   }
-  c(unname(by_id[order_ids]), anonymous)
+  ord_vec <- if (length(order_ids)) unlist(order_ids, use.names = FALSE) else character(0)
+  named_res <- lapply(ord_vec, \(id) get(id, envir = by_id_env, inherits = FALSE))
+  c(named_res, anonymous)
 }
 
 .bibr_payload_to_paper <- function(payload, include_images = FALSE, label = "<corpus>") {
+  payload <- .bibr_untag_bigints(payload)
   if (!is.null(payload[["schema_version"]])) {
     return(.read_bibr12_from_list(payload, include_images = include_images, label = label))
   }
@@ -406,10 +476,17 @@ list_bibr_corpus <- function(path) {
 .bibr_read_jsonl_corpus <- function(path_or_dir,
                                     paper_ids = NULL,
                                     include_images = FALSE,
-                                    deduplicate = TRUE) {
+                                    deduplicate = TRUE,
+                                    raw = FALSE) {
   payloads <- .bibr_read_jsonl_payloads(path_or_dir)
   selected <- .bibr_select_payloads(payloads, paper_ids = paper_ids, deduplicate = deduplicate)
-  if (!length(selected)) return(paperlist())
+  if (!length(selected)) {
+    return(if (isTRUE(raw)) stats::setNames(list(), character(0)) else paperlist())
+  }
+  if (isTRUE(raw)) {
+    ids <- vapply(selected, \(p) as.character(p[["paper_id"]] %||% ""), character(1))
+    return(stats::setNames(selected, ids))
+  }
   label <- basename(path_or_dir)
   papers <- lapply(selected, \(p) {
     .bibr_payload_to_paper(p, include_images = include_images, label = label)
@@ -434,7 +511,17 @@ list_bibr_corpus <- function(path) {
   if (is.raw(v)) return(v)
   if (inherits(v, "POSIXt")) {
     if (length(v) == 1L && is.na(v)) return(NULL)
-    return(format(as.POSIXct(v, tz = "UTC"), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
+    sec <- as.numeric(as.POSIXct(v, tz = "UTC"))
+    us_total <- round(sec * 1e6)
+    whole_sec <- floor(us_total / 1e6)
+    frac_us <- as.integer(round(us_total - whole_sec * 1e6))
+    if (frac_us >= 1000000L) {
+      whole_sec <- whole_sec + 1
+      frac_us <- 0L
+    }
+    base <- format(as.POSIXct(whole_sec, origin = "1970-01-01", tz = "UTC"),
+                   "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+    return(if (frac_us == 0L) paste0(base, "Z") else sprintf("%s.%06dZ", base, frac_us))
   }
   if (is.data.frame(v)) {
     return(.bibr_df_to_records(v))
@@ -445,7 +532,7 @@ list_bibr_corpus <- function(path) {
       out <- lapply(v, .bibr_arrow_val)
       return(out)
     }
-    return(lapply(as.list(v), .bibr_arrow_val))
+    return(lapply(as.list(v), .bibr_arrow_cell))
   }
   if (length(v) == 1L) {
     if (is.na(v)) return(NULL)
@@ -453,6 +540,15 @@ list_bibr_corpus <- function(path) {
   }
   if (!length(v)) return(list())
   as.list(v)
+}
+
+# A cell of an Arrow list column is always a JSON array, even with one element
+.bibr_arrow_cell <- function(x) {
+  if (is.atomic(x) && !is.null(x) && !is.raw(x)) {
+    lapply(as.list(x), .bibr_arrow_val)
+  } else {
+    .bibr_arrow_val(x)
+  }
 }
 
 .bibr_df_to_records <- function(df) {
@@ -470,6 +566,8 @@ list_bibr_corpus <- function(path) {
       col <- col_data[[j]]
       cell <- if (is.data.frame(col)) {
         .bibr_df_to_records(col[i, , drop = FALSE])[[1L]]
+      } else if (is.list(col)) {
+        .bibr_arrow_cell(col[[i]])
       } else {
         .bibr_arrow_val(col[[i]])
       }
@@ -507,7 +605,8 @@ list_bibr_corpus <- function(path) {
   if (!is.null(col_select)) {
     q <- dplyr::select(q, dplyr::all_of(col_select))
   }
-  as.data.frame(dplyr::collect(q))
+  # Scanner$create()$ToTable() preserves file/row-group row order for filtered reads
+  as.data.frame(arrow::Scanner$create(q)$ToTable())
 }
 
 .bibr_list_parquet_ids <- function(tables_dir) {
@@ -528,7 +627,10 @@ list_bibr_corpus <- function(path) {
   seen
 }
 
-.bibr_read_table_by_paper <- function(tables_dir, table_name, paper_ids = NULL) {
+.bibr_read_table_by_paper <- function(tables_dir,
+                                      table_name,
+                                      paper_ids = NULL,
+                                      winning_shards = NULL) {
   src <- .bibr_table_source_path(tables_dir, table_name)
   if (is.null(src)) return(list())
   group_records <- function(df) {
@@ -543,7 +645,14 @@ list_bibr_corpus <- function(path) {
   }
   by_paper <- list()
   for (part in .bibr_sorted_parquet_parts(src)) {
-    df <- .bibr_read_parquet_file(part, paper_ids = paper_ids)
+    shard_bn <- basename(part)
+    shard_pids <- if (!is.null(winning_shards)) {
+      names(winning_shards)[winning_shards == shard_bn]
+    } else {
+      paper_ids
+    }
+    if (!is.null(winning_shards) && !length(shard_pids)) next
+    df <- .bibr_read_parquet_file(part, paper_ids = shard_pids)
     if (!NROW(df)) next
     shard_groups <- group_records(df)
     for (pid in names(shard_groups)) {
@@ -553,10 +662,176 @@ list_bibr_corpus <- function(path) {
   by_paper
 }
 
+.bibr_read_paper_table_with_shards <- function(tables_dir, paper_ids = NULL) {
+  src <- .bibr_table_source_path(tables_dir, "paper")
+  if (is.null(src)) return(list(by_paper = list(), winning_shards = NULL))
+  group_records <- function(df) {
+    if (!NROW(df)) return(list())
+    recs <- .bibr_df_to_records(df)
+    pids <- as.character(df$paper_id)
+    split(recs, factor(pids, levels = unique(pids)))
+  }
+  if (!dir.exists(src)) {
+    df <- .bibr_read_parquet_file(src, paper_ids = paper_ids)
+    return(list(by_paper = group_records(df), winning_shards = NULL))
+  }
+  by_paper <- list()
+  winning <- character(0)
+  for (part in .bibr_sorted_parquet_parts(src)) {
+    shard_bn <- basename(part)
+    df <- .bibr_read_parquet_file(part, paper_ids = paper_ids)
+    if (!NROW(df)) next
+    shard_groups <- group_records(df)
+    for (pid in names(shard_groups)) {
+      by_paper[[pid]] <- shard_groups[[pid]]
+      winning[[pid]] <- shard_bn
+    }
+  }
+  list(by_paper = by_paper, winning_shards = winning)
+}
+
+.bibr_extraction_table_paths <- list(
+  extraction_pages = c("extraction", "pages"),
+  extraction_float_parts = c("extraction", "float_parts"),
+  extraction_text_regions = c("extraction", "text_regions"),
+  extraction_section_classification = c("extraction", "diagnostics", "section_classification"),
+  extraction_xref_tier = c("extraction", "diagnostics", "xref_tier"),
+  extraction_consolidation = c("extraction", "diagnostics", "consolidation"),
+  extraction_verification = c("extraction", "diagnostics", "verification"),
+  extraction_validation_issues = c("extraction", "validation", "issues"),
+  extraction_warnings = c("extraction", "warnings")
+)
+
+.bibr_apply_model_extras <- function(obj, extra) {
+  if (!is.list(obj) || is.null(names(obj)) || !is.list(extra)) return(obj)
+  unk <- extra[["u"]]
+  if (is.list(unk) && !is.null(names(unk))) {
+    for (k in names(unk)) {
+      if (is.null(unk[[k]])) obj[k] <- list(NULL) else obj[[k]] <- unk[[k]]
+    }
+  }
+  nested <- extra[["n"]]
+  if (is.list(nested) && !is.null(names(nested))) {
+    for (fname in names(nested)) {
+      sub_extra <- nested[[fname]]
+      target <- obj[[fname]]
+      if (is.list(target) && is.null(names(target)) && is.list(sub_extra) && !is.null(names(sub_extra))) {
+        for (idx_str in names(sub_extra)) {
+          idx <- suppressWarnings(as.integer(idx_str)) + 1L
+          if (!is.na(idx) && idx >= 1L && idx <= length(target) &&
+              is.list(target[[idx]]) && !is.null(names(target[[idx]]))) {
+            target[[idx]] <- .bibr_apply_model_extras(target[[idx]], sub_extra[[idx_str]])
+          }
+        }
+        obj[[fname]] <- target
+      } else if (is.list(target) && !is.null(names(target)) && is.list(sub_extra)) {
+        obj[[fname]] <- .bibr_apply_model_extras(target, sub_extra)
+      }
+    }
+  }
+  obj
+}
+
+.bibr_apply_paper_extras <- function(payload, extras) {
+  if (!is.list(extras) || is.null(names(extras))) return(payload)
+
+  root_unk <- extras[["root"]]
+  if (is.list(root_unk) && !is.null(names(root_unk))) {
+    for (k in names(root_unk)) {
+      if (is.null(root_unk[[k]])) payload[k] <- list(NULL) else payload[[k]] <- root_unk[[k]]
+    }
+  }
+
+  if (is.list(extras[["source"]]) && is.list(payload[["source"]])) {
+    payload[["source"]] <- .bibr_apply_model_extras(payload[["source"]], extras[["source"]])
+  }
+  if (is.list(extras[["metadata"]]) && is.list(payload[["metadata"]])) {
+    payload[["metadata"]] <- .bibr_apply_model_extras(payload[["metadata"]], extras[["metadata"]])
+  }
+
+  tbl_extras <- extras[["tables"]]
+  if (is.list(tbl_extras) && !is.null(names(tbl_extras))) {
+    for (tname in names(tbl_extras)) {
+      rows <- payload[[tname]]
+      row_map <- tbl_extras[[tname]]
+      if (is.list(rows) && is.null(names(rows)) && is.list(row_map) && !is.null(names(row_map))) {
+        for (idx_str in names(row_map)) {
+          idx <- suppressWarnings(as.integer(idx_str)) + 1L
+          if (!is.na(idx) && idx >= 1L && idx <= length(rows) &&
+              is.list(rows[[idx]]) && !is.null(names(rows[[idx]]))) {
+            rows[[idx]] <- .bibr_apply_model_extras(rows[[idx]], row_map[[idx_str]])
+          }
+        }
+        payload[[tname]] <- rows
+      }
+    }
+  }
+
+  ext <- payload[["extraction"]]
+  if (!is.list(ext) || is.null(names(ext))) return(payload)
+
+  ext_nested <- extras[["ext_nested"]]
+  if (is.list(ext_nested) && !is.null(names(ext_nested))) {
+    for (key in names(ext_nested)) {
+      unk <- ext_nested[[key]]
+      if (!is.list(unk) || is.null(names(unk))) next
+      if (identical(key, "diagnostics.paper_classification")) {
+        if (is.list(ext[["diagnostics"]]) && is.list(ext[["diagnostics"]][["paper_classification"]])) {
+          for (uk in names(unk)) {
+            if (is.null(unk[[uk]])) {
+              ext[["diagnostics"]][["paper_classification"]][uk] <- list(NULL)
+            } else {
+              ext[["diagnostics"]][["paper_classification"]][[uk]] <- unk[[uk]]
+            }
+          }
+        }
+      } else if (is.list(ext[[key]]) && !is.null(names(ext[[key]]))) {
+        for (uk in names(unk)) {
+          if (is.null(unk[[uk]])) ext[[key]][uk] <- list(NULL) else ext[[key]][[uk]] <- unk[[uk]]
+        }
+      }
+    }
+  }
+
+  ext_fields <- extras[["ext_fields"]]
+  if (is.list(ext_fields) && !is.null(names(ext_fields)) && is.list(ext[["fields"]])) {
+    for (fname in names(ext_fields)) {
+      rec <- ext[["fields"]][[fname]]
+      if (is.list(rec) && !is.null(names(rec))) {
+        ext[["fields"]][[fname]] <- .bibr_apply_model_extras(rec, ext_fields[[fname]])
+      }
+    }
+  }
+
+  payload[["extraction"]] <- ext
+
+  ext_tables <- extras[["ext_tables"]]
+  if (is.list(ext_tables) && !is.null(names(ext_tables))) {
+    for (tname in names(ext_tables)) {
+      path <- .bibr_extraction_table_paths[[tname]]
+      row_map <- ext_tables[[tname]]
+      if (is.null(path) || !is.list(row_map) || is.null(names(row_map))) next
+      rows <- .bibr_get_nested(payload, path)
+      if (is.list(rows) && is.null(names(rows))) {
+        for (idx_str in names(row_map)) {
+          idx <- suppressWarnings(as.integer(idx_str)) + 1L
+          if (!is.na(idx) && idx >= 1L && idx <= length(rows) &&
+              is.list(rows[[idx]]) && !is.null(names(rows[[idx]]))) {
+            rows[[idx]] <- .bibr_apply_model_extras(rows[[idx]], row_map[[idx_str]])
+          }
+        }
+        payload <- .bibr_set_nested(payload, path, rows)
+      }
+    }
+  }
+
+  payload
+}
+
 .bibr_reconstruct_paper_list <- function(paper_row, table_rows, include_images = FALSE) {
   extra_raw <- paper_row[["extraction_extra_json"]]
   extra <- if (is.character(extra_raw) && length(extra_raw) == 1L && nzchar(extra_raw)) {
-    jsonlite::fromJSON(extra_raw, simplifyVector = FALSE)
+    .bibr_parse_json_strict(extra_raw, label = "extraction_extra_json", preserve_bigints = TRUE)
   } else {
     list()
   }
@@ -630,8 +905,12 @@ list_bibr_corpus <- function(path) {
       extraction["converter"] <- list(NULL)
     }
   }
-  if (!is.null(paper_row[["completed_at"]])) {
-    extraction$completed_at <- as.character(paper_row[["completed_at"]])
+  completed_at <- extra[["_completed_at_raw"]]
+  if (!is.character(completed_at) || length(completed_at) != 1L || !nzchar(completed_at)) {
+    completed_at <- if (!is.null(paper_row[["completed_at"]])) as.character(paper_row[["completed_at"]]) else NULL
+  }
+  if (!is.null(completed_at)) {
+    extraction$completed_at <- completed_at
   }
   if (any(!vapply(paper_row[c("ocr_backend", "ocr_model", "ocr_profile")], is.null, logical(1)))) {
     extraction$ocr <- list(
@@ -705,7 +984,19 @@ list_bibr_corpus <- function(path) {
     for (sub_k in names(diag_map)) {
       raw_sub <- table_rows[[diag_map[[sub_k]]]] %||% list()
       if (length(raw_sub) || paste0("diagnostics.", sub_k) %in% present) {
-        diag[[sub_k]] <- lapply(raw_sub, \(r) { r[["paper_id"]] <- NULL; r })
+        diag[[sub_k]] <- lapply(raw_sub, \(r) {
+          r[["paper_id"]] <- NULL
+          if (identical(sub_k, "section_classification") && !isTRUE(r[["header_supplied"]])) {
+            r[["header_supplied"]] <- NULL
+          } else if (identical(sub_k, "consolidation")) {
+            for (opt in c("expected", "receipt")) if (is.null(r[[opt]])) r[[opt]] <- NULL
+          } else if (identical(sub_k, "verification")) {
+            for (opt in c("volume", "issue", "first_page", "last_page")) {
+              if (is.null(r[[opt]])) r[[opt]] <- NULL
+            }
+          }
+          r
+        })
       }
     }
     if ("diagnostics.paper_classification" %in% present ||
@@ -718,7 +1009,11 @@ list_bibr_corpus <- function(path) {
     }
     if (is.list(extra[["diagnostics_extra"]])) {
       for (dk in names(extra[["diagnostics_extra"]])) {
-        diag[[dk]] <- extra[["diagnostics_extra"]][[dk]]
+        if (is.null(extra[["diagnostics_extra"]][[dk]])) {
+          diag[dk] <- list(NULL)
+        } else {
+          diag[[dk]] <- extra[["diagnostics_extra"]][[dk]]
+        }
       }
     }
     extraction$diagnostics <- diag
@@ -772,7 +1067,13 @@ list_bibr_corpus <- function(path) {
   for (ek in names(ext_map)) {
     raw_ext <- table_rows[[ext_map[[ek]]]] %||% list()
     if (length(raw_ext) || ek %in% present) {
-      extraction[[ek]] <- lapply(raw_ext, \(r) { r[["paper_id"]] <- NULL; r })
+      extraction[[ek]] <- lapply(raw_ext, \(r) {
+        r[["paper_id"]] <- NULL
+        if (identical(ek, "pages")) {
+          for (opt in c("source", "ocr_backend", "read_as")) if (is.null(r[[opt]])) r[[opt]] <- NULL
+        }
+        r
+      })
     }
   }
 
@@ -781,55 +1082,89 @@ list_bibr_corpus <- function(path) {
   }
   if (is.list(extra[["unknown"]])) {
     for (uk in names(extra[["unknown"]])) {
-      extraction[[uk]] <- extra[["unknown"]][[uk]]
+      if (is.null(extra[["unknown"]][[uk]])) {
+        extraction[uk] <- list(NULL)
+      } else {
+        extraction[[uk]] <- extra[["unknown"]][[uk]]
+      }
     }
   }
 
   payload$extraction <- extraction
+  if (is.list(extra[["_paper_extras"]])) {
+    payload <- .bibr_apply_paper_extras(payload, extra[["_paper_extras"]])
+  }
   payload
 }
 
-.bibr_read_parquet_corpus <- function(tables_dir, paper_ids = NULL, include_images = FALSE) {
-  paper_by_id <- .bibr_read_table_by_paper(tables_dir, "paper", paper_ids = paper_ids)
-  if (!length(paper_by_id)) return(paperlist())
+.bibr_read_parquet_corpus <- function(tables_dir,
+                                      paper_ids = NULL,
+                                      include_images = FALSE,
+                                      raw = FALSE) {
+  parent <- .bibr_read_paper_table_with_shards(tables_dir, paper_ids = paper_ids)
+  paper_by_id <- parent$by_paper
+  winning_shards <- parent$winning_shards
+  if (!length(paper_by_id)) {
+    return(if (isTRUE(raw)) stats::setNames(list(), character(0)) else paperlist())
+  }
 
   ordered_ids <- if (!is.null(paper_ids)) {
     paper_ids[paper_ids %in% names(paper_by_id)]
   } else {
     names(paper_by_id)
   }
-  if (!length(ordered_ids)) return(paperlist())
+  if (!length(ordered_ids)) {
+    return(if (isTRUE(raw)) stats::setNames(list(), character(0)) else paperlist())
+  }
+
+  if (!is.null(winning_shards)) {
+    winning_shards <- winning_shards[ordered_ids]
+  }
 
   table_names <- c(.bibr_corpus_content_tables, .bibr_corpus_extraction_tables)
   if (isTRUE(include_images)) table_names <- c(table_names, "figure_image")
 
   all_tables <- stats::setNames(
     lapply(table_names, \(tn) {
-      .bibr_read_table_by_paper(tables_dir, tn, paper_ids = ordered_ids)
+      .bibr_read_table_by_paper(
+        tables_dir,
+        tn,
+        paper_ids = ordered_ids,
+        winning_shards = winning_shards
+      )
     }),
     table_names
   )
 
+  payloads <- stats::setNames(
+    lapply(ordered_ids, \(pid) {
+      rows_for_p <- paper_by_id[[pid]]
+      paper_row <- rows_for_p[[length(rows_for_p)]]
+      per_paper <- stats::setNames(
+        lapply(table_names, \(tn) all_tables[[tn]][[pid]] %||% list()),
+        table_names
+      )
+      .bibr_reconstruct_paper_list(paper_row, per_paper, include_images = include_images)
+    }),
+    ordered_ids
+  )
+  if (isTRUE(raw)) return(payloads)
+
   label <- basename(tables_dir)
-  papers <- lapply(ordered_ids, \(pid) {
-    rows_for_p <- paper_by_id[[pid]]
-    paper_row <- rows_for_p[[length(rows_for_p)]]
-    per_paper <- stats::setNames(
-      lapply(table_names, \(tn) all_tables[[tn]][[pid]] %||% list()),
-      table_names
-    )
-    payload <- .bibr_reconstruct_paper_list(paper_row, per_paper, include_images = include_images)
+  papers <- lapply(unname(payloads), \(payload) {
     .read_bibr12_from_list(payload, include_images = include_images, label = label)
   })
   paperlist(papers)
 }
 
 .bibr_normalize_nested_row <- function(row) {
+  extra_raw <- row[["extra_json"]]
+  row[["extra_json"]] <- NULL
   if ("extraction_json" %in% names(row)) {
     raw_ext <- row[["extraction_json"]]
     row[["extraction_json"]] <- NULL
     row[["extraction"]] <- if (is.character(raw_ext) && length(raw_ext) == 1L && nzchar(raw_ext)) {
-      jsonlite::fromJSON(raw_ext, simplifyVector = FALSE)
+      .bibr_parse_json_strict(raw_ext, label = "extraction_json", preserve_bigints = TRUE)
     } else {
       NULL
     }
@@ -837,7 +1172,7 @@ list_bibr_corpus <- function(path) {
     for (jc in c("source", "metadata", "extraction")) {
       v <- row[[jc]]
       if (is.character(v) && length(v) == 1L && nzchar(v)) {
-        row[[jc]] <- jsonlite::fromJSON(v, simplifyVector = FALSE)
+        row[[jc]] <- .bibr_parse_json_strict(v, label = jc, preserve_bigints = TRUE)
       }
     }
   }
@@ -849,18 +1184,33 @@ list_bibr_corpus <- function(path) {
       row[[tk]] <- lapply(items, \(it) if (is.list(it)) .bibr_clean_match_row(it) else it)
     }
   }
+  if (is.character(extra_raw) && length(extra_raw) == 1L && nzchar(extra_raw)) {
+    parsed_extra <- .bibr_parse_json_strict(extra_raw, label = "extra_json", preserve_bigints = TRUE)
+    if (is.list(parsed_extra)) {
+      row <- .bibr_apply_paper_extras(row, parsed_extra)
+    }
+  }
   row
 }
 
 .bibr_read_nested_parquet <- function(path,
                                       paper_ids = NULL,
                                       include_images = FALSE,
-                                      deduplicate = TRUE) {
+                                      deduplicate = TRUE,
+                                      raw = FALSE) {
   df <- .bibr_read_parquet_file(path, paper_ids = paper_ids)
-  if (!NROW(df)) return(paperlist())
+  if (!NROW(df)) {
+    return(if (isTRUE(raw)) stats::setNames(list(), character(0)) else paperlist())
+  }
   rows <- lapply(.bibr_df_to_records(df), .bibr_normalize_nested_row)
   selected <- .bibr_select_payloads(rows, paper_ids = paper_ids, deduplicate = deduplicate)
-  if (!length(selected)) return(paperlist())
+  if (!length(selected)) {
+    return(if (isTRUE(raw)) stats::setNames(list(), character(0)) else paperlist())
+  }
+  if (isTRUE(raw)) {
+    ids <- vapply(selected, \(p) as.character(p[["paper_id"]] %||% ""), character(1))
+    return(stats::setNames(selected, ids))
+  }
   label <- basename(path)
   papers <- lapply(selected, \(p) {
     .bibr_payload_to_paper(p, include_images = include_images, label = label)

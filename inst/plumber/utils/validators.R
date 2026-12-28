@@ -1,12 +1,12 @@
 # validators.R
-# Validation functions for plumber API (bibr JSON input)
+# Validation functions for plumber API (bibr JSON and .bibr archive input)
 
 # Sized against bibr JSON *output* (text-heavy JSON from a 30MB PDF), not the
 # platform's PDF upload cap. The platform strips base64 figures before
 # POSTing, so real payloads stay in single-digit MB.
 MAX_UPLOAD_BYTES <- 50 * 1024 * 1024
 
-#' Validate file upload (bibr JSON)
+#' Validate file upload (bibr JSON or .bibr archive)
 #'
 #' Cheap structural checks only — JSON validity is established by the single
 #' parse inside read_paper() (parsing a 50MB body twice in a single-threaded
@@ -52,6 +52,7 @@ validate_file_upload <- function(file_path, max_bytes = MAX_UPLOAD_BYTES) {
     ))
   }
 
-  logger::log_info("File uploaded: size={file.size(file_path)} bytes, type=JSON")
+  file_type <- if (metacheck::is_bibr_archive(file_path)) ".bibr" else "JSON"
+  logger::log_info("File uploaded: size={file.size(file_path)} bytes, type={file_type}")
   list(valid = TRUE)
 }

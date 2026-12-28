@@ -240,22 +240,43 @@ info_fields <- function(paper, fields) {
 }
 
 
-#' Read a paper from a bibr JSON file
+#' Read a paper from a bibr JSON or single-paper .bibr archive file
 #'
-#' @param file_path Path to bibr JSON file
+#' @param file_path Path to bibr JSON or .bibr archive file
 #' @param request_id Request ID for logging
 #' @return List with success status and either paper object or error message
 read_paper <- function(file_path, request_id) {
   logger::log_info("Reading paper: {request_id}")
 
-  # .read_bibr directly, NOT read(): read() swallows per-file errors into
-  # NULL, after which paperlist() throws a misleading error and print()s the
-  # parsed structure into the logs. The internal reader surfaces the real
-  # parse error so error_response() can return it to the client.
+  # .read_bibr / read_bibr_archive directly, NOT read(): read() swallows
+  # per-file errors into NULL, after which paperlist() throws a misleading
+  # error and print()s the parsed structure into the logs. The direct readers
+  # surface the real parse error so error_response() can return it to the client.
   result <- tryCatch(
     {
-      logger::log_info("Reading bibr JSON file")
-      metacheck:::.read_bibr(file_path)
+      if (metacheck::is_bibr_archive(file_path)) {
+        logger::log_info("Reading .bibr archive file")
+        meta <- metacheck:::.bibr_open_archive_meta(
+          file_path,
+          verify = TRUE,
+          max_papers = 1L,
+          max_index_bytes = 1024 * 1024,
+          max_block_bytes = 50 * 1024 * 1024
+        )
+        if (!identical(length(meta$entries), 1L)) {
+          stop("Expected a single-paper .bibr archive, got ", length(meta$entries), " papers",
+               call. = FALSE)
+        }
+        papers <- metacheck::read_bibr_archive(file_path, verify = TRUE, deduplicate = FALSE)
+        if (length(papers) != 1L) {
+          stop("Expected a single-paper .bibr archive, got ", length(papers), " papers",
+               call. = FALSE)
+        }
+        papers[[1L]]
+      } else {
+        logger::log_info("Reading bibr JSON file")
+        metacheck:::.read_bibr(file_path)
+      }
     },
     error = function(e) {
       logger::log_error("Error reading paper: {conditionMessage(e)}")

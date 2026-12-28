@@ -7,8 +7,9 @@
 list_bibr_corpus(path)
 }
 \arguments{
-\item{path}{path to a \verb{bibr batch} output directory, \verb{tables/} or \verb{shards/}
-directory, \code{.parquet} file, or \code{.jsonl} / \code{.jsonl.zst} file}
+\item{path}{path to a \code{.bibr} archive, a \verb{bibr batch} output directory,
+\verb{tables/} or \verb{shards/} directory, \code{.parquet} file, or \code{.jsonl} /
+\code{.jsonl.zst} file}
 }
 \value{
 character vector of distinct \code{paper_id} values in corpus order

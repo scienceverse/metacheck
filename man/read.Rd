@@ -2,17 +2,17 @@
 % Please edit documentation in R/import-read.R
 \name{read}
 \alias{read}
-\title{Read in bibr JSON, grobid XML or a publisher's XML}
+\title{Read in bibr JSON, \code{.bibr} archives, grobid XML or a publisher's XML}
 \usage{
 read(file_path, include_images = FALSE, recursive = FALSE)
 }
 \arguments{
-\item{file_path}{path to a single directory containing XML, JSON and/or
-DOCX files, a \code{bibr} corpus directory (\verb{bibr batch} output, \verb{tables/}, or
-\verb{shards/}), or a vector of paper / corpus archive paths (\code{.json}, \code{.xml},
-\code{.docx}, \code{.jsonl}, \code{.jsonl.zst}, \code{.parquet}). Other documents in a
-directory (a PDF, a web page, a .doc or .txt file) are not read, and a
-warning names them}
+\item{file_path}{path to a single directory containing XML, JSON, \code{.bibr}
+and/or DOCX files, a \code{bibr} corpus directory (\verb{bibr batch} output,
+\verb{tables/}, or \verb{shards/}), or a vector of paper / corpus archive paths
+(\code{.json}, \code{.bibr}, \code{.xml}, \code{.docx}, \code{.jsonl}, \code{.jsonl.zst}, \code{.parquet}).
+Other documents in a directory (a PDF, a web page, a .doc or .txt file)
+are not read, and a warning names them}
 
 \item{include_images}{whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)}
 
@@ -22,8 +22,8 @@ warning names them}
 a paper or paperlist
 }
 \description{
-Reads the JSON bibr writes, the TEI XML Grobid writes, and the full-text
-XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
+Reads the JSON and \code{.bibr} archives bibr writes, the TEI XML Grobid writes,
+and the full-text XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
 versions and the older NLM DTDs, as PLOS, Frontiers, eLife, SAGE, Taylor &
 Francis, APA, MDPI, Springer Nature, PubMed Central and many others
 deliver it, and as CERMINE writes it), Elsevier's XML (from its Article

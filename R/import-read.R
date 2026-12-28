@@ -1,7 +1,7 @@
-#' Read in bibr JSON, grobid XML or a publisher's XML
+#' Read in bibr JSON, `.bibr` archives, grobid XML or a publisher's XML
 #'
-#' Reads the JSON bibr writes, the TEI XML Grobid writes, and the full-text
-#' XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
+#' Reads the JSON and `.bibr` archives bibr writes, the TEI XML Grobid writes,
+#' and the full-text XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
 #' versions and the older NLM DTDs, as PLOS, Frontiers, eLife, SAGE, Taylor &
 #' Francis, APA, MDPI, Springer Nature, PubMed Central and many others
 #' deliver it, and as CERMINE writes it), Elsevier's XML (from its Article
@@ -14,12 +14,12 @@
 #' (Zotero, Mendeley, EndNote, Word's own "Manage Sources") wrote it, when
 #' one did (see `.docx_to_bibr12()`).
 #'
-#' @param file_path path to a single directory containing XML, JSON and/or
-#'   DOCX files, a `bibr` corpus directory (`bibr batch` output, `tables/`, or
-#'   `shards/`), or a vector of paper / corpus archive paths (`.json`, `.xml`,
-#'   `.docx`, `.jsonl`, `.jsonl.zst`, `.parquet`). Other documents in a
-#'   directory (a PDF, a web page, a .doc or .txt file) are not read, and a
-#'   warning names them
+#' @param file_path path to a single directory containing XML, JSON, `.bibr`
+#'   and/or DOCX files, a `bibr` corpus directory (`bibr batch` output,
+#'   `tables/`, or `shards/`), or a vector of paper / corpus archive paths
+#'   (`.json`, `.bibr`, `.xml`, `.docx`, `.jsonl`, `.jsonl.zst`, `.parquet`).
+#'   Other documents in a directory (a PDF, a web page, a .doc or .txt file)
+#'   are not read, and a warning names them
 #' @param include_images whether to include images in the figures table of the paper object (they make object size larger, only relevant to bibr imports)
 #' @param recursive whether to read files in subfolders (files should have unique paper_ids, or errors can occur)
 #'
@@ -38,7 +38,7 @@ read <- function(file_path, include_images = FALSE, recursive = FALSE) {
     }
     dir_path <- file_path
     in_dir <- list.files(dir_path, recursive = recursive)
-    readable <- grepl("\\.(json|xml|docx)$", in_dir, ignore.case = TRUE)
+    readable <- grepl("\\.(json|xml|docx|bibr)$", in_dir, ignore.case = TRUE)
     file_path <- file.path(dir_path, in_dir[readable])
     if (length(file_path)) {
       file_path <- file_path[!vapply(file_path, .bibr_is_batch_run_info, logical(1))]

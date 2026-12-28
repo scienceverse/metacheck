@@ -8,12 +8,14 @@ read_bibr_corpus(
   path,
   paper_ids = NULL,
   include_images = FALSE,
-  deduplicate = TRUE
+  deduplicate = TRUE,
+  raw = FALSE
 )
 }
 \arguments{
-\item{path}{path to a \verb{bibr batch} output directory, a \verb{tables/} or
-\verb{shards/} directory, a \code{.parquet} file, or a \code{.jsonl} / \code{.jsonl.zst} file}
+\item{path}{path to a \code{.bibr} archive, a \verb{bibr batch} output directory, a
+\verb{tables/} or \verb{shards/} directory, a \code{.parquet} file, or a \code{.jsonl} /
+\code{.jsonl.zst} file}
 
 \item{paper_ids}{optional character vector of \code{paper_id} values to read;
 pushed down to Parquet scans when reading relational Parquet tables}
@@ -24,15 +26,23 @@ pushed down to Parquet scans when reading relational Parquet tables}
 \item{deduplicate}{if \code{TRUE} (the default), when the same \code{paper_id} appears
 in multiple shards (e.g. after \verb{bibr batch --force}), keep the newest
 shard's record while preserving first-seen order}
+
+\item{raw}{if \code{TRUE}, return a named list of lossless raw \code{bibr} export
+lists (preserving all 13.x extension fields) instead of converting to
+\code{scivrs_paper} objects}
 }
 \value{
-a \code{paperlist} object
+a \code{paperlist} object, or a named list of raw export lists when
+\code{raw = TRUE}
 }
 \description{
 Reads papers directly from any \code{bibr} corpus output layout:
 \itemize{
+\item A \code{.bibr} v1 archive file (single paper or corpus) or a directory of
+\code{part-NNNNN.bibr} shards (\verb{<out>/shards/} from \verb{bibr batch --format bibr}).
 \item A \verb{bibr batch} output directory (auto-resolving \verb{<out>/tables/} for the
-default Zstd Parquet format or \verb{<out>/shards/} for \verb{--format jsonl-zst}).
+default Zstd Parquet format or \verb{<out>/shards/} for \verb{--format bibr} and
+\verb{--format jsonl-zst}).
 \item A relational Parquet tables directory (flat \verb{<table>.parquet} or
 chunk-sharded \verb{<table>/part-NNNNN.parquet}), optionally filtering by
 \code{paper_ids} and re-attaching binary \code{figure_image} rows when
@@ -44,8 +54,8 @@ chunk-sharded \verb{<table>/part-NNNNN.parquet}), optionally filtering by
 }
 \details{
 Parquet archives require the suggested \code{arrow} package. Zstandard-compressed
-\code{.jsonl.zst} files use the suggested \code{archive} or \code{arrow} package, or a
-\code{zstd} command-line binary if installed.
+\code{.bibr} and \code{.jsonl.zst} files use the suggested \code{archive} or \code{arrow}
+package, or a \code{zstd} command-line binary if installed.
 }
 \examples{
 tmp <- tempfile(fileext = ".jsonl")

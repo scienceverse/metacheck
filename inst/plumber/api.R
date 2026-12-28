@@ -1,6 +1,6 @@
 # api.R
 # Plumber API for metacheck
-# Accepts bibr JSON uploads for single-paper analysis
+# Accepts bibr JSON and single-paper .bibr archive uploads for single-paper analysis
 
 library(plumber)
 library(metacheck)
@@ -30,7 +30,7 @@ if (nzchar(Sys.getenv("GEMINI_API_KEY"))) {
 }
 
 #* @apiTitle metacheck API
-#* @apiDescription API for analyzing academic papers. Upload bibr JSON (from the bibr extraction pipeline) to extract metadata, authors, references, and run metacheck modules.
+#* @apiDescription API for analyzing academic papers. Upload bibr JSON or a single-paper .bibr archive (from the bibr extraction pipeline) to extract metadata, authors, references, and run metacheck modules.
 
 #* @plumber
 function(pr) {
