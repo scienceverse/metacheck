@@ -303,9 +303,12 @@ reshare_info <- function(reshare_url, id_col = 1, pb = NULL, cache = FALSE) {
   resp <- .batch_query(api_url, msg = NULL, req_func = .reshare_headers)[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(reshare_id, " could not be found on ",
-            if (host == "reshare.ukdataservice.ac.uk") "ReShare" else host, call. = FALSE)
-    obj$error <- "unfound"
+    # EPrints answers 401 at this address for a deposit that does not exist
+    # (ReShare, datacompass.lshtm.ac.uk and eprints.soton.ac.uk, checked
+    # 2026-12-28)
+    obj$error <- .unread_reason(resp, gone = c(401L, 404L, 410L))
+    .unread_warning(reshare_id, obj$error,
+                    if (host == "reshare.ukdataservice.ac.uk") "ReShare" else host)
     return(obj)
   }
 

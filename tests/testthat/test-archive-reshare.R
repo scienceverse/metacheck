@@ -79,8 +79,12 @@ test_that(".reshare_info asks the deposit's own EPrints host (#637)", local({
   y <- suppressWarnings(.reshare_info("854001"))
   expect_equal(asked, c("https://datacompass.lshtm.ac.uk/id/eprint/4333",
                         "https://reshare.ukdataservice.ac.uk/id/eprint/854001"))
-  expect_equal(x$error, "unfound")
-  expect_warning(.reshare_info("datacompass.lshtm.ac.uk/4333"), "could not be found on datacompass.lshtm.ac.uk")
+  # no answer says nothing about the deposit (#974); 401 is what EPrints
+  # answers for one that does not exist
+  expect_equal(x$error, "unreachable")
+  testthat::local_mocked_bindings(.batch_query = function(url, ...) list(httr2::response(401)))
+  expect_warning(z <- .reshare_info("datacompass.lshtm.ac.uk/4333"), "could not be found on datacompass.lshtm.ac.uk")
+  expect_equal(z$error, "unfound")
 }))
 
 test_that("eprints_links finds links, mentions and DOIs on every EPrints repository (#637)", local({

@@ -106,7 +106,7 @@ seq_archive_links <- function(paper, max_n = 25) {
 
 # A text answer from an archive: `text` (NULL when it fails) and
 # `unreachable`, TRUE when the archive did not answer (no connection, a
-# time-out, too many requests or a server error) rather than answering that
+# time-out, a refusal, too many requests or a server error) rather than answering that
 # it has no such record. A deposit whose archive did not answer was recorded
 # as "unfound", which reads as a deposit that does not exist.
 .seq_fetch <- function(url) {
@@ -116,7 +116,7 @@ seq_archive_links <- function(paper, max_n = 25) {
   status <- if (is.null(r)) NA_integer_ else httr2::resp_status(r)
   if (is.na(status) || status != 200) {
     return(list(text = NULL,
-                unreachable = is.na(status) || status %in% c(408L, 429L) || status >= 500L))
+                unreachable = is.na(status) || status %in% c(401L, 403L, 408L, 429L) || status >= 500L))
   }
   # an answer without a body ("Can't retrieve empty body") is an answer
   # without the record

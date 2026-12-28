@@ -599,7 +599,7 @@ osf_pat <- function(pat = NULL) {
       # the listing cache does not keep it (.repo_info_ok(), #501)
       return(data.frame(osf_id = id, osf_type = "too many requests",
                         error = limit))
-    } else if (sc >= 500) {
+    } else if (!sc %in% c(404, 410)) {
       # The OSF API is down or overloaded (an outage answered every request
       # with HTTP 503 on 2026-10-17): that says nothing about whether the
       # project exists, so it is not reported as "could not be found", and is
