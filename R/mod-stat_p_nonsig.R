@@ -113,11 +113,12 @@ Answer each field, in this order:
   )
 }
 
-# TRUE when a p-value is significant at .05 ("p < .05", "p = .049"), FALSE when
-# it is not ("p = .05", "p > .05"), NA when the text cannot tell ("p > .01")
+# TRUE when a p-value is significant at .05 ("p < .05", "p = .05", "p = .049"),
+# FALSE when it is not ("p = .051", "p > .05"), NA when the text cannot tell ("p > .01").
+# Matches inst/modules/stat_p_nonsig.R, which treats p_value <= 0.05 with "=" as significant.
 .p_nonsig_is_sig <- function(comp, value) {
-  ifelse((comp %in% c("<", "\u2264") & value <= .05) | (comp == "=" & value < .05), TRUE,
-         ifelse((comp == "=" & value >= .05) | (comp %in% c(">", "\u2265") & value >= .05), FALSE, NA))
+  ifelse((comp %in% c("<", "\u2264") & value <= .05) | (comp == "=" & value <= .05), TRUE,
+         ifelse((comp == "=" & value > .05) | (comp %in% c(">", "\u2265") & value >= .05), FALSE, NA))
 }
 
 # TRUE when `phrase` says that a result is not reliable or not robust ("did not

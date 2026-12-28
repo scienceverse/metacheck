@@ -12,7 +12,7 @@
 #'
 #' This module only checks statistical results reported in the running text of the manuscript. It cannot (yet) process statistics reported only in tables.
 #'
-#' <validation>In a sample of 685 tests with 34 instances of inconsistent reporting, Statcheck correctly detected 34 of them, and incorrectly identified 26. Therefore 0% of true instances were missed, and 43% of detections were false positives. See <https://osf.io/preprints/psyarxiv/tcxaj_v1/> for more details of the validation.</validation>
+#' <validation>External validation of the underlying R `statcheck` package (Nuijten et al., 2017; <https://osf.io/preprints/psyarxiv/tcxaj_v1/>) on a sample of 685 tests with 34 instances of inconsistent reporting found 34 true positives, 0 false negatives, and 26 false positives (43% false-positive rate). These figures reflect the external `statcheck` study rather than a Metacheck team re-validation of this wrapper (which restricts output to t- and F-tests and applies one-sided, TOST, and equal-variance adjustments from #695).</validation>
 #'
 #'
 #' @keywords results

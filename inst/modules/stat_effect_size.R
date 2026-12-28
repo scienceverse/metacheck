@@ -8,7 +8,7 @@
 #'
 #' This module only checks statistical results reported in the running text of the manuscript. It cannot (yet) process statistics reported only in tables.
 #'
-#' <validation>In a sample of 161 papers with 1469 tests, this module correctly detected 1106 reported effect sizes (true positives) and correctly identified 295 cases where no effect size was present (true negatives). However, it missed 23 that were reported (false negatives), and incorrectly identified 45 effect sizes when none were reported (false positives). Among all instances detected by the module, 96% were true cases (positive predictive value). In a validation against 221 reported Cohen's d effect sizes, it correctly indicated coherence in 218 cases (99%). In a validation against 485 partial eta-squared effect sizes, it correctly indicated coherence in 480 (99%) </validation>
+#' <validation>Validated on metacheck 0.0.0.9103 in a sample of 161 Psychological Science papers with 1,469 tests (`scienceverse/validation`): the module detected 1,106 reported effect sizes (true positives), correctly identified 295 cases where no effect size was present (true negatives), missed 23 reported effect sizes (false negatives; 98.0% sensitivity), and flagged 45 false positives (96.1% positive predictive value). Coherence checks agreed on 218 of 221 Cohen's d values (99%) and 480 of 485 partial eta-squared values (99%). Subsequent additions (such as R² regression checks and ω² detection) were not part of that historical validation.</validation>
 #'
 #' @keywords results
 #'

@@ -214,3 +214,12 @@ test_that(".p_nonsig_verdict: rules in code", {
   expect_false(verdict("There was a trend (p = .07).", "absence", "a trend")$misinterpreted)
   expect_true(is.na(verdict("X (p = .41).", NA, NA)$misinterpreted))
 })
+
+test_that(".p_nonsig_is_sig agrees with stat_p_nonsig on the p = .05 boundary", {
+  expect_true(.p_nonsig_is_sig("=", 0.05))
+  expect_true(.p_nonsig_is_sig("=", 0.049))
+  expect_true(.p_nonsig_is_sig("<", 0.05))
+  expect_false(.p_nonsig_is_sig("=", 0.051))
+  expect_false(.p_nonsig_is_sig(">", 0.05))
+  expect_true(is.na(.p_nonsig_is_sig(">", 0.01)))
+})
