@@ -478,16 +478,23 @@
       identical(zst_bytes, .bibr_zstd_empty_frame_cksum)) {
     raw_out <- raw(0)
   } else if (requireNamespace("archive", quietly = TRUE)) {
-    if (!is.null(exp_len) && exp_len == 0) {
+    arch_res <- tryCatch(
+      list(ok = TRUE, val = .bibr_decompress_zst_archive_pkg(zst_bytes, limit, label)),
+      error = \(e) list(ok = FALSE, err = e)
+    )
+    if (isTRUE(arch_res$ok)) {
+      raw_out <- arch_res$val
+    } else if (grepl("unsupported|not supported|no such filter|unknown filter",
+                     conditionMessage(arch_res$err), ignore.case = TRUE)) {
       if (.bibr_arrow_has_zstd()) {
         raw_out <- .bibr_decompress_zst_arrow_pkg(zst_bytes, limit, label)
       } else if (nzchar(Sys.which("zstd"))) {
         raw_out <- .bibr_decompress_zst_cli(zst_bytes, limit, label, Sys.which("zstd"))
       } else {
-        raw_out <- .bibr_decompress_zst_archive_pkg(zst_bytes, limit, label)
+        stop(arch_res$err)
       }
     } else {
-      raw_out <- .bibr_decompress_zst_archive_pkg(zst_bytes, limit, label)
+      stop(arch_res$err)
     }
   } else if (.bibr_arrow_has_zstd()) {
     raw_out <- .bibr_decompress_zst_arrow_pkg(zst_bytes, limit, label)
@@ -773,7 +780,7 @@
          cd_entries, ", got ", length(entries), ")", call. = FALSE)
   }
 
-  # Reject overlapping local headers/payloads
+  # Reject overlapping local headers/payloads using actual local extra-field lengths
   if (length(entries) > 1L) {
     starts <- vapply(entries, \(e) e$lho, numeric(1))
     ord <- order(starts)
@@ -783,7 +790,17 @@
       if (e$lho < prev_end) {
         stop(basename(path), ": overlapping ZIP entries detected at '", e$name, "'", call. = FALSE)
       }
-      prev_end <- e$lho + 30 + nchar(enc2utf8(e$name), type = "bytes") + e$comp_size
+      seek(con, where = e$lho, origin = "start")
+      lh30 <- readBin(con, what = "raw", n = 30L)
+      if (length(lh30) != 30L || !identical(lh30[1:4], as.raw(c(0x50, 0x4b, 0x03, 0x04)))) {
+        stop(basename(path), ": corrupt ZIP local header at '", e$name, "'", call. = FALSE)
+      }
+      le_len <- .bibr_read_u16_le(lh30, 29L)
+      entry_end <- e$lho + 30 + nchar(enc2utf8(e$name), type = "bytes") + le_len + e$comp_size
+      if (entry_end > cd_offset) {
+        stop(basename(path), ": ZIP member '", e$name, "' extends past central directory", call. = FALSE)
+      }
+      prev_end <- entry_end
     }
   }
 
@@ -810,8 +827,20 @@
   }
   l_flags <- .bibr_read_u16_le(lh, 7L)
   l_method <- .bibr_read_u16_le(lh, 9L)
-  if (bitwAnd(l_flags, 1L) != 0L || !identical(l_method, 0L)) {
-    stop("ZIP local header mismatch for '", name, "'", call. = FALSE)
+  if (bitwAnd(l_flags, 1L) != 0L || !identical(l_method, 0L) || !identical(l_flags, entry$flags)) {
+    stop("ZIP local header flags/method mismatch for '", name, "'", call. = FALSE)
+  }
+  if (bitwAnd(l_flags, 8L) == 0L) {
+    l_crc <- lh[15:18]
+    l_comp <- .bibr_read_u32_le(lh, 19L)
+    l_uncomp <- .bibr_read_u32_le(lh, 23L)
+    if (!identical(l_crc, entry$crc32)) {
+      stop("ZIP local header CRC-32 mismatch for '", name, "'", call. = FALSE)
+    }
+    if ((l_comp != 4294967295 && l_comp != entry$comp_size) ||
+        (l_uncomp != 4294967295 && l_uncomp != entry$uncomp_size)) {
+      stop("ZIP local header size mismatch for '", name, "'", call. = FALSE)
+    }
   }
   ln_len <- .bibr_read_u16_le(lh, 27L)
   le_len <- .bibr_read_u16_le(lh, 29L)
@@ -867,8 +896,9 @@
 
 .bibr_zip_stream_add <- function(st, name, data) {
   .bibr_validate_member_name(name)
-  if (length(st$cd_records) >= 65535L) {
-    stop("ZIP32 archive limit exceeded (> 65535 members); use shard_size for large corpora",
+  # 65535 (0xFFFF) is the ZIP64 sentinel, so ZIP32 safely holds at most 65534 members
+  if (length(st$cd_records) >= 65534L) {
+    stop("ZIP32 archive limit exceeded (> 65534 members); use shard_size for large corpora",
          call. = FALSE)
   }
   name_raw <- charToRaw(enc2utf8(name))
@@ -928,7 +958,7 @@
 .bibr_zip_stream_close <- function(st) {
   cd_offset <- st$offset
   n_entries <- length(st$cd_records)
-  if (n_entries > 65535L || cd_offset >= 4294967295) {
+  if (n_entries >= 65535L || cd_offset >= 4294967295) {
     stop("Pure-R ZIP_STORED writer exceeded ZIP32 limits; use shard_size", call. = FALSE)
   }
   cd_size <- sum(vapply(st$cd_records, length, integer(1)))
@@ -969,6 +999,86 @@
 
 # ---- Vectorized Canonical JSON & dual digests (Python-exact on all CPUs) ----
 
+.bibr_format_double_exact <- function(val) {
+  neg <- val < 0
+  av <- abs(val)
+  e25 <- sprintf("%.25e", av)
+  parts <- strsplit(e25, "e", fixed = TRUE)[[1L]]
+  mant26 <- sub(".", "", parts[[1L]], fixed = TRUE)
+  exp_val <- as.integer(parts[[2L]])
+  e16 <- sprintf("%.16e", av)
+  p16 <- strsplit(e16, "e", fixed = TRUE)[[1L]]
+  mant17 <- sub(".", "", p16[[1L]], fixed = TRUE)
+  exp17 <- as.integer(p16[[2L]])
+
+  inc_dec <- function(ds) {
+    digs <- as.integer(strsplit(ds, "")[[1L]])
+    carry <- 1L
+    for (j in length(digs):1L) {
+      s <- digs[[j]] + carry
+      if (s == 10L) {
+        digs[[j]] <- 0L
+        carry <- 1L
+      } else {
+        digs[[j]] <- s
+        carry <- 0L
+        break
+      }
+    }
+    if (carry == 1L) c(1L, digs) else digs
+  }
+
+  fmt_digits <- function(digs_str, e_adj) {
+    d_trim <- sub("0+$", "", digs_str)
+    if (!nzchar(d_trim)) d_trim <- "0"
+    sign_p <- if (neg) "-" else ""
+    if (e_adj >= -4L && e_adj < 16L) {
+      if (e_adj < 0L) {
+        paste0(sign_p, "0.", strrep("0", -e_adj - 1L), d_trim)
+      } else {
+        k <- nchar(d_trim)
+        if (k <= e_adj + 1L) {
+          paste0(sign_p, d_trim, strrep("0", e_adj + 1L - k), ".0")
+        } else {
+          paste0(sign_p, substr(d_trim, 1L, e_adj + 1L), ".", substr(d_trim, e_adj + 2L, k))
+        }
+      }
+    } else {
+      e_str <- sprintf("%+03d", e_adj)
+      if (nchar(d_trim) == 1L) {
+        paste0(sign_p, d_trim, "e", e_str)
+      } else {
+        paste0(sign_p, substr(d_trim, 1L, 1L), ".", substr(d_trim, 2L, nchar(d_trim)), "e", e_str)
+      }
+    }
+  }
+
+  for (sig in c(15L, 16L)) {
+    m_lo <- substr(mant26, 1L, sig)
+    cand_lo <- fmt_digits(m_lo, exp_val)
+    inc <- inc_dec(m_lo)
+    if (length(inc) > sig) {
+      cand_hi <- fmt_digits(paste(inc[seq_len(sig)], collapse = ""), exp_val + 1L)
+    } else {
+      cand_hi <- fmt_digits(paste(inc, collapse = ""), exp_val)
+    }
+    parsed <- jsonlite::parse_json(paste0("[", cand_lo, ",", cand_hi, "]"), simplifyVector = FALSE)
+    lo_ok <- identical(parsed[[1L]], val)
+    hi_ok <- identical(parsed[[2L]], val)
+    if (lo_ok && !hi_ok) return(cand_lo)
+    if (hi_ok && !lo_ok) return(cand_hi)
+    if (lo_ok && hi_ok) {
+      rem <- substr(mant26, sig + 1L, nchar(mant26))
+      mid <- paste0("5", strrep("0", nchar(rem) - 1L))
+      if (rem < mid) return(cand_lo)
+      if (rem > mid) return(cand_hi)
+      last_d <- as.integer(substr(m_lo, sig, sig))
+      return(if (last_d %% 2L == 0L) cand_lo else cand_hi)
+    }
+  }
+  fmt_digits(mant17, exp17)
+}
+
 .bibr_format_doubles_canonical <- function(v) {
   if (any(is.nan(v) | is.infinite(v))) {
     stop("Canonical JSON does not allow NaN or Inf", call. = FALSE)
@@ -994,8 +1104,8 @@
     if (length(sub_i)) {
       for (k in sub_i) {
         val <- vn[[k]]
-        got <- sprintf("%.17g", val)
-        for (d in 1:17) {
+        got <- .bibr_format_double_exact(val)
+        for (d in 1:14) {
           cand <- sprintf(paste0("%.", d, "g"), val)
           if (identical(jsonlite::parse_json(paste0("[", cand, "]"), simplifyVector = FALSE)[[1L]], val)) {
             got <- cand
@@ -1006,38 +1116,32 @@
       }
     }
 
-    big_i <- which(av >= 1e16)
-    if (length(big_i)) {
-      bv <- vn[big_i]
-      bs <- sprintf("%.14e", bv)
-      for (d in 15:16) {
-        back <- unlist(jsonlite::parse_json(paste0("[", paste(bs, collapse = ","), "]"),
-                                            simplifyVector = FALSE))
-        bad <- back != bv
-        if (!any(bad)) break
-        bs[bad] <- sprintf(paste0("%.", d, "e"), bv[bad])
+    norm_i <- which(av >= 2.2250738585072014e-308)
+    if (length(norm_i)) {
+      rv <- vn[norm_i]
+      big_m <- abs(rv) >= 1e16
+      rs <- character(length(rv))
+      if (any(big_m)) {
+        bs <- sprintf("%.14e", rv[big_m])
+        bs <- sub("(\\.[0-9]*?[1-9])0+e", "\\1e", bs, perl = TRUE)
+        bs <- sub("\\.0+e", "e", bs, perl = TRUE)
+        rs[big_m] <- bs
       }
-      bs <- sub("(\\.[0-9]*?[1-9])0+e", "\\1e", bs, perl = TRUE)
-      bs <- sub("\\.0+e", "e", bs, perl = TRUE)
-      sn[big_i] <- bs
-    }
-
-    reg_i <- which(av >= 2.2250738585072014e-308 & av < 1e16)
-    if (length(reg_i)) {
-      rv <- vn[reg_i]
-      rs <- sprintf("%.15g", rv)
-      for (d in 16:17) {
-        back <- unlist(jsonlite::parse_json(paste0("[", paste(rs, collapse = ","), "]"),
-                                            simplifyVector = FALSE))
-        bad <- back != rv
-        if (!any(bad)) break
-        rs[bad] <- sprintf(paste0("%.", d, "g"), rv[bad])
+      if (any(!big_m)) {
+        rs_s <- sprintf("%.15g", rv[!big_m])
+        w15 <- abs(rv[!big_m]) >= 1e15 & rv[!big_m] == trunc(rv[!big_m])
+        if (any(w15)) rs_s[w15] <- sprintf("%.1f", rv[!big_m][w15])
+        no_dot <- !grepl("[.eE]", rs_s)
+        if (any(no_dot)) rs_s[no_dot] <- paste0(rs_s[no_dot], ".0")
+        rs[!big_m] <- rs_s
       }
-      w15 <- abs(rv) >= 1e15 & abs(rv) < 1e16 & rv == trunc(rv)
-      if (any(w15)) rs[w15] <- sprintf("%.1f", rv[w15])
-      no_dot <- !grepl("[.eE]", rs)
-      if (any(no_dot)) rs[no_dot] <- paste0(rs[no_dot], ".0")
-      sn[reg_i] <- rs
+      back <- unlist(jsonlite::parse_json(paste0("[", paste(rs, collapse = ","), "]"),
+                                          simplifyVector = FALSE))
+      bad <- which(back != rv)
+      for (b in bad) {
+        rs[[b]] <- .bibr_format_double_exact(rv[[b]])
+      }
+      sn[norm_i] <- rs
     }
     so[nz] <- sn
   }
@@ -1586,6 +1690,37 @@
   m
 }
 
+.bibr_json_size_est <- function(x) {
+  if (is.null(x)) return(4)
+  if (inherits(x, "bibr_int")) return(nchar(unclass(x), type = "bytes"))
+  if (is.list(x)) {
+    nm <- names(x)
+    s <- 2 + if (is.null(nm)) 0 else sum(nchar(nm, type = "bytes")) + 4 * length(nm)
+    for (v in x) s <- s + .bibr_json_size_est(v) + 1
+    return(s)
+  }
+  sum(nchar(as.character(x), type = "bytes")) + 2
+}
+
+.bibr_charge_bytes <- function(budget, bytes) {
+  if (is.null(budget)) return(invisible(NULL))
+  budget$bytes <- budget$bytes + as.numeric(bytes)
+  if (budget$bytes > budget$max_bytes) {
+    stop("Archive paper expands to more than ", budget$max_bytes, " bytes", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+.bibr_charge_col_spec <- function(budget, spec, n) {
+  if (is.null(budget) || !is.list(spec) || length(spec) < 2L) return(invisible(NULL))
+  if (spec[[1L]] %in% c("c", "sp")) {
+    .bibr_charge_bytes(budget, as.numeric(n) * .bibr_json_size_est(spec[[2L]]))
+  } else if (identical(spec[[1L]], "seq")) {
+    .bibr_charge_bytes(budget, as.numeric(n) * 8)
+  }
+  invisible(NULL)
+}
+
 .bibr_decode_table <- function(spec, text_by_id, budget = NULL) {
   if (!is.list(spec) || is.null(names(spec))) {
     stop("Malformed columnar table specification", call. = FALSE)
@@ -1624,6 +1759,7 @@
     }
   }
 
+  .bibr_charge_bytes(budget, as.numeric(n) * (2 + sum(nchar(keys, type = "bytes") + 5)))
   if (n == 0L) return(list())
   if (!length(keys)) {
     empty_obj <- structure(list(), names = character(0))
@@ -1649,6 +1785,7 @@
       if (length(col_spec) < 3L) stop("Malformed opt column '", k, "'", call. = FALSE)
       positions <- .bibr_validate_index_list(col_spec[[2L]], n, paste0("opt indices for ", k),
                                              require_unique = TRUE)
+      .bibr_charge_col_spec(budget, col_spec[[3L]], length(positions))
       p_vals <- .bibr_decode_value_list(col_spec[[3L]], length(positions))
       col_arr <- vector("list", n)
       for (m in seq_along(positions)) {
@@ -1660,6 +1797,7 @@
       if (length(positions)) mask[positions] <- TRUE
       present_masks[[k]] <- mask
     } else {
+      .bibr_charge_col_spec(budget, col_spec, n)
       decoded_cols[[k]] <- .bibr_decode_value_list(col_spec, n)
     }
   }
@@ -1685,6 +1823,7 @@
           if (!is.character(sv) || length(sv) != 1L || is.na(sv)) {
             stop("dfmt source value must be a string", call. = FALSE)
           }
+          .bibr_charge_bytes(budget, nchar(sv, type = "bytes"))
           out_col[[i]] <- .bibr_strip_inline_markup(sv)
         } else {
           val <- rem[[r_i]]
@@ -1713,6 +1852,7 @@
             stop("dref references missing text_id ", tid, call. = FALSE)
           }
           out_col[[i]] <- get(tkey, envir = text_by_id, inherits = FALSE)
+          .bibr_charge_bytes(budget, nchar(out_col[[i]], type = "bytes"))
         } else {
           val <- rem[[r_i]]
           r_i <- r_i + 1L
@@ -1749,6 +1889,7 @@
           tlen <- nchar(txt, type = "chars")
           st <- .bibr_strict_int(starts[[i]], "dslice start", min_val = 0L, max_val = tlen)
           en <- .bibr_strict_int(ends[[i]], "dslice end", min_val = st, max_val = tlen)
+          .bibr_charge_bytes(budget, en - st)
           out_col[[i]] <- substr(txt, st + 1L, en)
         } else {
           val <- rem[[r_i]]
@@ -1784,6 +1925,7 @@
       r_i <- 1L
       for (i in seq_len(n)) {
         if (!is.na(var_map[[i]])) {
+          .bibr_charge_bytes(budget, 2 * .bibr_json_size_est(contents_vals[[i]]))
           out_col[[i]] <- .bibr_render_canonical_table_html(contents_vals[[i]], var_map[[i]])
         } else {
           val <- rem[[r_i]]
@@ -2001,9 +2143,16 @@
   if (length(blob_refs)) record[["$b"]] <- blob_refs
 
   if (isTRUE(verify_roundtrip)) {
-    # Verify against only this paper's staged_blobs (O(paper) instead of O(corpus))
+    # Verify against staged_blobs only AND under the reader's exact decode caps
+    enc_len <- as.numeric(length(.bibr_compact_json_bytes(record)))
     ok <- tryCatch({
-      decoded <- .bibr_decode_paper(record, blobs_env = staged_blobs, restore_images = TRUE)
+      decoded <- .bibr_decode_paper(
+        record,
+        blobs_env = staged_blobs,
+        restore_images = TRUE,
+        max_cells = min(.bibr_archive_max_table_cells, max(10000, 10 * enc_len)),
+        max_bytes = min(.bibr_archive_max_block, max(1e6, 10 * enc_len))
+      )
       identical(.bibr_canonical_json_bytes(decoded), .bibr_canonical_json_bytes(payload))
     }, error = \(e) FALSE)
     if (!isTRUE(ok)) {
@@ -2026,7 +2175,8 @@
 .bibr_decode_paper <- function(record,
                                blobs_env = NULL,
                                restore_images = TRUE,
-                               max_cells = .bibr_archive_max_table_cells) {
+                               max_cells = .bibr_archive_max_table_cells,
+                               max_bytes = .bibr_archive_max_block) {
   ver <- .bibr_strict_int(record[["$v"]], "codec version ($v)")
   if (!identical(ver, .bibr_archive_codec_version)) {
     stop("Unsupported archive codec version: ", ver, call. = FALSE)
@@ -2063,6 +2213,8 @@
   budget <- new.env(parent = emptyenv())
   budget$cells <- 0
   budget$max_cells <- as.numeric(max_cells)
+  budget$bytes <- 0
+  budget$max_bytes <- as.numeric(max_bytes)
 
   if ("text" %in% encoded_root_tables) {
     doc[["text"]] <- .bibr_decode_table(doc[["text"]], new.env(parent = emptyenv()),
@@ -2256,7 +2408,11 @@ is_bibr_archive <- function(path) {
   identical(buf[dstart:(dstart + mlen - 1L)], mime_raw)
 }
 
-.bibr_open_archive_meta <- function(path, verify = TRUE) {
+.bibr_open_archive_meta <- function(path,
+                                    verify = TRUE,
+                                    max_papers = Inf,
+                                    max_index_bytes = .bibr_archive_max_index,
+                                    max_block_bytes = .bibr_archive_max_block) {
   entries <- .bibr_zip_index(path)
   if (!length(entries) || !identical(entries[[1L]]$name, "mimetype")) {
     stop(basename(path), " is not a valid .bibr archive (missing leading 'mimetype' member)",
@@ -2292,12 +2448,38 @@ is_bibr_archive <- function(path) {
     stop("Unsupported archive codec_version: ", cdc_ver, call. = FALSE)
   }
 
+  if (!is.null(manifest[["papers"]])) {
+    declared_papers_pre <- .bibr_strict_int(manifest[["papers"]], "manifest papers", min_val = 0L)
+    if (declared_papers_pre > max_papers) {
+      stop("Archive exceeds allowed paper limit (declared ", declared_papers_pre,
+           ", limit ", max_papers, ")", call. = FALSE)
+    }
+  }
+
   idx_meta <- manifest[["index"]]
   if (!is.list(idx_meta) || is.null(names(idx_meta))) {
     stop("manifest.json is missing 'index' descriptor", call. = FALSE)
   }
+  if (!is.null(idx_meta[["raw_bytes"]])) {
+    idx_rb <- .bibr_strict_whole_num(idx_meta[["raw_bytes"]], "index raw_bytes", min_val = 0)
+    if (idx_rb > max_index_bytes) {
+      stop("Archive index exceeds size limit (", max_index_bytes, " bytes)", call. = FALSE)
+    }
+  }
+  for (bm in manifest[["blocks"]] %||% list()) {
+    if (!is.list(bm) || is.null(names(bm))) {
+      stop("Malformed block descriptor in manifest.json", call. = FALSE)
+    }
+    if (!is.null(bm[["raw_bytes"]])) {
+      brb <- .bibr_strict_whole_num(bm[["raw_bytes"]], "block raw_bytes", min_val = 0)
+      if (brb > max_block_bytes) {
+        stop("Archive block exceeds size limit (", max_block_bytes, " bytes)", call. = FALSE)
+      }
+    }
+  }
+
   idx_name <- .bibr_strict_nonempty_str(idx_meta[["name"]] %||% "index.jsonl.zst", "index name")
-  idx_zst <- .bibr_zip_read_stored(con, idx_map, idx_name, max_bytes = .bibr_archive_max_index)
+  idx_zst <- .bibr_zip_read_stored(con, idx_map, idx_name, max_bytes = max_index_bytes)
   if (isTRUE(verify)) {
     exp_z <- .bibr_strict_sha256_str(idx_meta[["zstd_sha256"]], "index zstd")
     actual_z <- .bibr_sha256_raw(idx_zst)
@@ -2312,7 +2494,7 @@ is_bibr_archive <- function(path) {
   }
   idx_raw <- .bibr_decompress_zst_raw(
     idx_zst,
-    max_bytes = .bibr_archive_max_index,
+    max_bytes = max_index_bytes,
     expected_raw_bytes = idx_meta[["raw_bytes"]],
     expected_raw_sha256 = exp_idx_sha,
     label = "index"
@@ -2334,9 +2516,14 @@ is_bibr_archive <- function(path) {
       .bibr_strict_int(e[["line"]], "index line", min_val = 0L)
       if (isTRUE(verify)) {
         .bibr_strict_sha256_str(e[["export_sha256"]], paste0("paper '", e[["paper_id"]], "' export"))
+        .bibr_strict_sha256_str(e[["content_sha256"]], paste0("paper '", e[["paper_id"]], "' content"))
       }
       idx_entries[[length(idx_entries) + 1L]] <- e
     }
+  }
+  if (length(idx_entries) > max_papers) {
+    stop("Archive exceeds allowed paper limit (", length(idx_entries),
+         " > ", max_papers, ")", call. = FALSE)
   }
   if (!is.null(manifest[["papers"]])) {
     declared_papers <- .bibr_strict_int(manifest[["papers"]], "manifest papers", min_val = 0L)
@@ -2532,9 +2719,11 @@ inspect_bibr_archive <- function(path) {
       if (l_idx < 0L || l_idx >= length(lines)) {
         stop("Archive index references missing line ", l_idx, " in block ", b_idx, call. = FALSE)
       }
-      rec <- .bibr_parse_json_strict(lines[[l_idx + 1L]],
+      line_str <- lines[[l_idx + 1L]]
+      line_bytes <- as.numeric(nchar(line_str, type = "bytes"))
+      rec <- .bibr_parse_json_strict(line_str,
                                      label = paste0("paper '", entry[["paper_id"]], "'"),
-                                     preserve_bigints = isTRUE(verify))
+                                     preserve_bigints = TRUE)
       if (!is.list(rec) || is.null(names(rec))) {
         stop("Malformed encoded paper record for '", entry[["paper_id"]], "'", call. = FALSE)
       }
@@ -2560,18 +2749,21 @@ inspect_bibr_archive <- function(path) {
           }
         }
       }
-      # Bound per-paper decoded cell budget against entry raw_json_bytes when declared
-      entry_max_cells <- .bibr_archive_max_table_cells
-      if (!is.null(entry[["raw_json_bytes"]])) {
-        rjb <- .bibr_strict_whole_num(entry[["raw_json_bytes"]], "entry raw_json_bytes", min_val = 0)
-        entry_max_cells <- min(entry_max_cells, max(10000, rjb * 2))
-      }
+      # Bound per-paper decoded cells & expanded bytes against actual encoded line size
+      entry_max_cells <- min(.bibr_archive_max_table_cells, max(10000, 10 * line_bytes))
+      entry_max_bytes <- min(.bibr_archive_max_block, max(1e6, 10 * line_bytes))
       decoded <- .bibr_decode_paper(rec, blobs_env = blob_cache,
                                     restore_images = need_blobs,
-                                    max_cells = entry_max_cells)
+                                    max_cells = entry_max_cells,
+                                    max_bytes = entry_max_bytes)
       if (!identical(as.character(decoded[["paper_id"]]), as.character(entry[["paper_id"]]))) {
         stop("Decoded paper_id '", decoded[["paper_id"]], "' does not match index entry '",
              entry[["paper_id"]], "'", call. = FALSE)
+      }
+      if (!identical(as.character(decoded[["schema_version"]]),
+                     as.character(entry[["schema_version"]]))) {
+        stop("Decoded schema_version '", decoded[["schema_version"]],
+             "' does not match index entry '", entry[["schema_version"]], "'", call. = FALSE)
       }
       if (isTRUE(verify)) {
         exp_sha <- .bibr_strict_sha256_str(entry[["export_sha256"]],
@@ -2606,13 +2798,15 @@ inspect_bibr_archive <- function(path) {
 #'   output directory
 #' @param paper_ids optional character vector of `paper_id` values to read
 #' @param include_images whether to re-attach figure images as data URIs
+#'   (defaults to `FALSE` for `paperlist` reads, or `TRUE` when `raw = TRUE`
+#'   so raw exports stay lossless and match `export_sha256`)
 #' @param verify if `TRUE` (the default), verify SHA-256 digests of the index,
 #'   blocks, figure blobs, and decoded exports, as well as ZIP CRC-32 checksums
 #' @param deduplicate if `TRUE` (the default), keep the newest shard's record
 #'   when a `paper_id` appears in multiple shards, preserving first-seen order
 #' @param raw if `TRUE`, return a named list of lossless raw `bibr` export
-#'   lists (preserving all 13.x extension fields and exact canonical JSON)
-#'   instead of converting to `scivrs_paper` objects
+#'   lists (preserving images by default, all 13.x extension fields, and exact
+#'   canonical JSON) instead of converting to `scivrs_paper` objects
 #'
 #' @returns a `paperlist` object, or a named list of raw export lists when
 #'   `raw = TRUE`
@@ -2633,6 +2827,9 @@ read_bibr_archive <- function(path,
                               verify = TRUE,
                               deduplicate = TRUE,
                               raw = FALSE) {
+  if (missing(include_images) && isTRUE(raw)) {
+    include_images <- TRUE
+  }
   target <- path.expand(path)
   if (!file.exists(target)) {
     stop("No .bibr archive or shard directory at: ", path, call. = FALSE)
@@ -2966,8 +3163,8 @@ write_bibr_archive <- function(paper,
   } else if (is.list(paper) && !is.data.frame(paper) && !is.null(names(paper)) &&
              "paper_id" %in% names(paper)) {
     list(paper)
-  } else if (is.list(paper) && !is.data.frame(paper) && is.null(names(paper))) {
-    paper
+  } else if (is.list(paper) && !is.data.frame(paper)) {
+    unname(paper)
   } else {
     stop("paper must be a paper, paperlist, or list of bibr exports (simplifyVector = FALSE)",
          call. = FALSE)

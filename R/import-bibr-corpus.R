@@ -93,6 +93,9 @@ read_bibr_corpus <- function(path,
                              include_images = FALSE,
                              deduplicate = TRUE,
                              raw = FALSE) {
+  if (missing(include_images) && isTRUE(raw)) {
+    include_images <- TRUE
+  }
   resolved <- .bibr_resolve_corpus_source(path)
   if (is.null(resolved)) {
     stop("No bibr archive (.bibr), Parquet tables, nested Parquet archive, or ",
@@ -386,7 +389,19 @@ list_bibr_corpus <- function(path) {
     for (i in seq_along(lines)) {
       line <- trimws(lines[[i]])
       if (!nzchar(line)) next
-      obj <- .bibr_parse_json_strict(line, label = paste0(basename(fp), ":", i))
+      obj <- tryCatch(
+        .bibr_parse_json_strict(line, label = paste0(basename(fp), ":", i), preserve_bigints = TRUE),
+        error = \(e) {
+          if (grepl("NUL", conditionMessage(e), fixed = TRUE)) {
+            warning(basename(fp), ":", i,
+                    ": skipping JSONL record containing embedded NUL (\\u0000)",
+                    call. = FALSE)
+            return(NULL)
+          }
+          stop(e)
+        }
+      )
+      if (is.null(obj)) next
       if (!is.list(obj) || is.null(names(obj))) {
         stop(basename(fp), ":", i, ": expected a JSON object", call. = FALSE)
       }
@@ -399,35 +414,51 @@ list_bibr_corpus <- function(path) {
 .bibr_select_payloads <- function(payloads, paper_ids = NULL, deduplicate = TRUE) {
   if (!length(payloads)) return(list())
   wanted <- if (!is.null(paper_ids)) as.character(paper_ids) else NULL
+  wanted_env <- if (!is.null(wanted)) {
+    env <- new.env(hash = TRUE, parent = emptyenv())
+    for (w in wanted) assign(w, TRUE, envir = env)
+    env
+  } else {
+    NULL
+  }
   get_pid <- function(p) {
     pid <- p[["paper_id"]]
     if (length(pid) >= 1L && !is.na(pid[[1L]])) as.character(pid[[1L]]) else ""
   }
   if (!isTRUE(deduplicate)) {
     if (is.null(wanted)) return(payloads)
-    keep <- Filter(\(p) get_pid(p) %in% wanted, payloads)
+    keep <- Filter(\(p) exists(get_pid(p), envir = wanted_env, inherits = FALSE), payloads)
     ord <- match(vapply(keep, get_pid, character(1)), wanted)
     return(keep[order(ord)])
   }
 
-  by_id <- list()
-  order_ids <- character(0)
+  by_id_env <- new.env(hash = TRUE, parent = emptyenv())
+  order_ids <- list()
   anonymous <- list()
   for (p in payloads) {
     pid <- get_pid(p)
-    if (!is.null(wanted) && !pid %in% wanted) next
+    if (!is.null(wanted_env) && !exists(pid, envir = wanted_env, inherits = FALSE)) next
     if (!nzchar(pid)) {
       anonymous[[length(anonymous) + 1L]] <- p
       next
     }
-    if (!pid %in% names(by_id)) order_ids <- c(order_ids, pid)
-    by_id[[pid]] <- p # latest shard wins (--force re-runs)
+    if (!exists(pid, envir = by_id_env, inherits = FALSE)) {
+      order_ids[[length(order_ids) + 1L]] <- pid
+    }
+    assign(pid, p, envir = by_id_env) # latest shard wins (--force re-runs)
   }
   if (!is.null(wanted)) {
-    found <- wanted[wanted %in% names(by_id)]
-    return(unname(by_id[found]))
+    res <- list()
+    for (w in wanted) {
+      if (exists(w, envir = by_id_env, inherits = FALSE)) {
+        res[[length(res) + 1L]] <- get(w, envir = by_id_env, inherits = FALSE)
+      }
+    }
+    return(res)
   }
-  c(unname(by_id[order_ids]), anonymous)
+  ord_vec <- if (length(order_ids)) unlist(order_ids, use.names = FALSE) else character(0)
+  named_res <- lapply(ord_vec, \(id) get(id, envir = by_id_env, inherits = FALSE))
+  c(named_res, anonymous)
 }
 
 .bibr_payload_to_paper <- function(payload, include_images = FALSE, label = "<corpus>") {
@@ -480,8 +511,17 @@ list_bibr_corpus <- function(path) {
   if (is.raw(v)) return(v)
   if (inherits(v, "POSIXt")) {
     if (length(v) == 1L && is.na(v)) return(NULL)
-    s <- format(as.POSIXct(v, tz = "UTC"), "%Y-%m-%dT%H:%M:%OS6Z", tz = "UTC")
-    return(sub("\\.000000Z$", "Z", s))
+    sec <- as.numeric(as.POSIXct(v, tz = "UTC"))
+    us_total <- round(sec * 1e6)
+    whole_sec <- floor(us_total / 1e6)
+    frac_us <- as.integer(round(us_total - whole_sec * 1e6))
+    if (frac_us >= 1000000L) {
+      whole_sec <- whole_sec + 1
+      frac_us <- 0L
+    }
+    base <- format(as.POSIXct(whole_sec, origin = "1970-01-01", tz = "UTC"),
+                   "%Y-%m-%dT%H:%M:%S", tz = "UTC")
+    return(if (frac_us == 0L) paste0(base, "Z") else sprintf("%s.%06dZ", base, frac_us))
   }
   if (is.data.frame(v)) {
     return(.bibr_df_to_records(v))
@@ -492,7 +532,7 @@ list_bibr_corpus <- function(path) {
       out <- lapply(v, .bibr_arrow_val)
       return(out)
     }
-    return(lapply(as.list(v), .bibr_arrow_val))
+    return(lapply(as.list(v), .bibr_arrow_cell))
   }
   if (length(v) == 1L) {
     if (is.na(v)) return(NULL)
@@ -500,6 +540,15 @@ list_bibr_corpus <- function(path) {
   }
   if (!length(v)) return(list())
   as.list(v)
+}
+
+# A cell of an Arrow list column is always a JSON array, even with one element
+.bibr_arrow_cell <- function(x) {
+  if (is.atomic(x) && !is.null(x) && !is.raw(x)) {
+    lapply(as.list(x), .bibr_arrow_val)
+  } else {
+    .bibr_arrow_val(x)
+  }
 }
 
 .bibr_df_to_records <- function(df) {
@@ -517,6 +566,8 @@ list_bibr_corpus <- function(path) {
       col <- col_data[[j]]
       cell <- if (is.data.frame(col)) {
         .bibr_df_to_records(col[i, , drop = FALSE])[[1L]]
+      } else if (is.list(col)) {
+        .bibr_arrow_cell(col[[i]])
       } else {
         .bibr_arrow_val(col[[i]])
       }
@@ -780,7 +831,7 @@ list_bibr_corpus <- function(path) {
 .bibr_reconstruct_paper_list <- function(paper_row, table_rows, include_images = FALSE) {
   extra_raw <- paper_row[["extraction_extra_json"]]
   extra <- if (is.character(extra_raw) && length(extra_raw) == 1L && nzchar(extra_raw)) {
-    .bibr_parse_json_strict(extra_raw, label = "extraction_extra_json")
+    .bibr_parse_json_strict(extra_raw, label = "extraction_extra_json", preserve_bigints = TRUE)
   } else {
     list()
   }
@@ -933,7 +984,19 @@ list_bibr_corpus <- function(path) {
     for (sub_k in names(diag_map)) {
       raw_sub <- table_rows[[diag_map[[sub_k]]]] %||% list()
       if (length(raw_sub) || paste0("diagnostics.", sub_k) %in% present) {
-        diag[[sub_k]] <- lapply(raw_sub, \(r) { r[["paper_id"]] <- NULL; r })
+        diag[[sub_k]] <- lapply(raw_sub, \(r) {
+          r[["paper_id"]] <- NULL
+          if (identical(sub_k, "section_classification") && !isTRUE(r[["header_supplied"]])) {
+            r[["header_supplied"]] <- NULL
+          } else if (identical(sub_k, "consolidation")) {
+            for (opt in c("expected", "receipt")) if (is.null(r[[opt]])) r[[opt]] <- NULL
+          } else if (identical(sub_k, "verification")) {
+            for (opt in c("volume", "issue", "first_page", "last_page")) {
+              if (is.null(r[[opt]])) r[[opt]] <- NULL
+            }
+          }
+          r
+        })
       }
     }
     if ("diagnostics.paper_classification" %in% present ||
@@ -1004,7 +1067,13 @@ list_bibr_corpus <- function(path) {
   for (ek in names(ext_map)) {
     raw_ext <- table_rows[[ext_map[[ek]]]] %||% list()
     if (length(raw_ext) || ek %in% present) {
-      extraction[[ek]] <- lapply(raw_ext, \(r) { r[["paper_id"]] <- NULL; r })
+      extraction[[ek]] <- lapply(raw_ext, \(r) {
+        r[["paper_id"]] <- NULL
+        if (identical(ek, "pages")) {
+          for (opt in c("source", "ocr_backend", "read_as")) if (is.null(r[[opt]])) r[[opt]] <- NULL
+        }
+        r
+      })
     }
   }
 
@@ -1095,7 +1164,7 @@ list_bibr_corpus <- function(path) {
     raw_ext <- row[["extraction_json"]]
     row[["extraction_json"]] <- NULL
     row[["extraction"]] <- if (is.character(raw_ext) && length(raw_ext) == 1L && nzchar(raw_ext)) {
-      .bibr_parse_json_strict(raw_ext, label = "extraction_json")
+      .bibr_parse_json_strict(raw_ext, label = "extraction_json", preserve_bigints = TRUE)
     } else {
       NULL
     }
@@ -1103,7 +1172,7 @@ list_bibr_corpus <- function(path) {
     for (jc in c("source", "metadata", "extraction")) {
       v <- row[[jc]]
       if (is.character(v) && length(v) == 1L && nzchar(v)) {
-        row[[jc]] <- .bibr_parse_json_strict(v, label = jc)
+        row[[jc]] <- .bibr_parse_json_strict(v, label = jc, preserve_bigints = TRUE)
       }
     }
   }
@@ -1116,7 +1185,7 @@ list_bibr_corpus <- function(path) {
     }
   }
   if (is.character(extra_raw) && length(extra_raw) == 1L && nzchar(extra_raw)) {
-    parsed_extra <- .bibr_parse_json_strict(extra_raw, label = "extra_json")
+    parsed_extra <- .bibr_parse_json_strict(extra_raw, label = "extra_json", preserve_bigints = TRUE)
     if (is.list(parsed_extra)) {
       row <- .bibr_apply_paper_extras(row, parsed_extra)
     }

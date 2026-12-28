@@ -256,13 +256,16 @@ read_paper <- function(file_path, request_id) {
     {
       if (metacheck::is_bibr_archive(file_path)) {
         logger::log_info("Reading .bibr archive file")
-        insp <- metacheck::inspect_bibr_archive(file_path)
-        if (!identical(insp$papers, 1L)) {
-          stop("Expected a single-paper .bibr archive, got ", insp$papers, " papers",
+        meta <- metacheck:::.bibr_open_archive_meta(
+          file_path,
+          verify = TRUE,
+          max_papers = 1L,
+          max_index_bytes = 1024 * 1024,
+          max_block_bytes = 50 * 1024 * 1024
+        )
+        if (!identical(length(meta$entries), 1L)) {
+          stop("Expected a single-paper .bibr archive, got ", length(meta$entries), " papers",
                call. = FALSE)
-        }
-        if (is.numeric(insp$raw_json_bytes) && insp$raw_json_bytes > 128 * 1024 * 1024) {
-          stop("Archive raw JSON payload exceeds API limit (128MB)", call. = FALSE)
         }
         papers <- metacheck::read_bibr_archive(file_path, verify = TRUE, deduplicate = FALSE)
         if (length(papers) != 1L) {

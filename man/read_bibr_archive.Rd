@@ -19,7 +19,9 @@ output directory}
 
 \item{paper_ids}{optional character vector of \code{paper_id} values to read}
 
-\item{include_images}{whether to re-attach figure images as data URIs}
+\item{include_images}{whether to re-attach figure images as data URIs
+(defaults to \code{FALSE} for \code{paperlist} reads, or \code{TRUE} when \code{raw = TRUE}
+so raw exports stay lossless and match \code{export_sha256})}
 
 \item{verify}{if \code{TRUE} (the default), verify SHA-256 digests of the index,
 blocks, figure blobs, and decoded exports, as well as ZIP CRC-32 checksums}
@@ -28,8 +30,8 @@ blocks, figure blobs, and decoded exports, as well as ZIP CRC-32 checksums}
 when a \code{paper_id} appears in multiple shards, preserving first-seen order}
 
 \item{raw}{if \code{TRUE}, return a named list of lossless raw \code{bibr} export
-lists (preserving all 13.x extension fields and exact canonical JSON)
-instead of converting to \code{scivrs_paper} objects}
+lists (preserving images by default, all 13.x extension fields, and exact
+canonical JSON) instead of converting to \code{scivrs_paper} objects}
 }
 \value{
 a \code{paperlist} object, or a named list of raw export lists when

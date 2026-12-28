@@ -20,8 +20,8 @@ test_that("Committed Python-generated v13_full.bibr matches golden SHA-256 diges
   expect_equal(insp$entries$export_sha256, golden_export_sha)
   expect_equal(insp$entries$content_sha256, golden_content_sha)
 
-  # Raw read matches original JSON byte-for-byte in canonical JSON & digests
-  raw_list <- read_bibr_archive(py_arch, include_images = TRUE, verify = TRUE, raw = TRUE)
+  # Raw read defaults include_images = TRUE and matches original JSON byte-for-byte
+  raw_list <- read_bibr_archive(py_arch, verify = TRUE, raw = TRUE)
   expect_equal(names(raw_list), "demo")
   ref_doc <- .bibr_parse_json_strict(
     paste(readLines(py_json, warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
@@ -30,6 +30,12 @@ test_that("Committed Python-generated v13_full.bibr matches golden SHA-256 diges
   expect_identical(.bibr_compute_export_sha256(raw_list$demo), golden_export_sha)
   expect_identical(.bibr_compute_content_sha256(raw_list$demo), golden_content_sha)
   expect_identical(.bibr_canonical_json_bytes(raw_list$demo), .bibr_canonical_json_bytes(ref_doc))
+
+  # write_bibr_archive accepts the named raw-export list directly and stays bit-exact
+  rt_path <- tempfile(fileext = ".bibr")
+  on.exit(unlink(rt_path), add = TRUE)
+  write_bibr_archive(raw_list, rt_path, compression_level = 3L)
+  expect_identical(inspect_bibr_archive(rt_path)$entries$export_sha256, golden_export_sha)
 
   # Default read returns scivrs_paper
   p <- read(py_arch)
@@ -61,6 +67,7 @@ test_that("Canonical JSON formatting matches Python across numeric boundaries, b
     list(val = 0.0, exp = "0.0"),
     list(val = -0.0, exp = "-0.0"),
     list(val = 1.0, exp = "1.0"),
+    list(val = 2^-24, exp = "5.960464477539063e-08"),
     list(val = 0.9012798070907593, exp = "0.9012798070907593"),
     list(val = 1e-4, exp = "0.0001"),
     list(val = 1e-5, exp = "1e-05"),
@@ -280,10 +287,16 @@ test_that("Hostile, corrupt, and edge-case inputs are safely rejected", {
   expect_error(.bibr_parse_json_strict("/etc/passwd"), "Malformed JSON")
   expect_error(.bibr_parse_json_strict("http://127.0.0.1:1/never"), "Malformed JSON")
 
-  # C2 / H5: huge n bomb and bad indices rejected before allocating
+  # C2 / H5: huge n bomb, byte-expansion bomb, and bad indices rejected before allocating
   env0 <- new.env(parent = emptyenv())
   bomb_n <- list(`$c` = 1L, n = 20000000L, k = list("a"), d = list(a = list("c", 1L)))
   expect_error(.bibr_decode_table(bomb_n, env0), "row count|cell limit")
+
+  bomb_bytes <- list(
+    `$v` = 1L, `$t` = list("text"),
+    p = list(text = list(`$c` = 1L, n = 5000L, k = list("a"), d = list(a = list("c", strrep("A", 10000)))))
+  )
+  expect_error(.bibr_decode_paper(bomb_bytes, max_bytes = 1e6), "expands to more than")
 
   bad_neg <- list(`$c` = 1L, n = 4L, k = list("a"), d = list(a = list("sp", 0L, list(-2L), list(1L))))
   expect_error(.bibr_decode_table(bad_neg, env0), ">= 0")
@@ -493,21 +506,30 @@ test_that("write_bibr_archive, read_bibr_archive, sharded append, recursive read
                              allow_duplicate_ids = TRUE)
   expect_error(.mcp_read_paper(dup_id_path), "single-paper .bibr archive, got 2 papers")
 
-  # Plumber helpers::read_paper rejects multi-paper .bibr via inspect_bibr_archive without reading blocks
+  # Plumber helpers::read_paper rejects multi-paper .bibr via .bibr_open_archive_meta without reading blocks
   helpers_fp <- system.file("plumber/utils/helpers.R", package = "metacheck")
   if (nzchar(helpers_fp) && requireNamespace("logger", quietly = TRUE)) {
     penv <- new.env(parent = globalenv())
     sys.source(helpers_fp, envir = penv)
     res_multi <- penv$read_paper(corpus_path, "req-multi")
     expect_false(res_multi$success)
-    expect_match(res_multi$error, "single-paper .bibr archive, got 2 papers")
+    expect_match(res_multi$error, "paper limit|single-paper")
     res_dup <- penv$read_paper(dup_id_path, "req-dup")
     expect_false(res_dup$success)
-    expect_match(res_dup$error, "single-paper .bibr archive, got 2 papers")
+    expect_match(res_dup$error, "paper limit|single-paper")
     res_one <- penv$read_paper(single_path, "req-one")
     expect_true(res_one$success)
     expect_equal(res_one$paper$paper_id, "arch-1")
   }
+
+  # JSONL record with embedded \u0000 warns and skips only the bad paper
+  jsonl_nul <- file.path(td, "mixed_nul.jsonl")
+  writeLines(c(
+    '{"paper_id":"bad-nul","schema_version":"13.0","metadata":{"title":"a\\u0000b"}}',
+    .bibr_compact_json_str(doc1)
+  ), jsonl_nul)
+  expect_warning(j_raw <- read_bibr_corpus(jsonl_nul, raw = TRUE), "embedded NUL")
+  expect_equal(names(j_raw), "arch-1")
 
   # 3. profile = "core" + drop_table_html = TRUE
   core_path <- file.path(td, "core.bibr")
@@ -559,11 +581,17 @@ test_that("write_bibr_archive, read_bibr_archive, sharded append, recursive read
 
 
 test_that("Parquet 13.x extras, NULL preservation, microsecond POSIXt, raw = TRUE, and winning-shard binding work", {
-  # Microsecond POSIXt formatting matches Python datetime.isoformat()
+  # Exact microsecond POSIXt formatting matches Python datetime.isoformat() without 1-us truncation
   t_whole <- as.POSIXct("2026-06-01 12:00:00", tz = "UTC")
   expect_equal(.bibr_arrow_val(t_whole), "2026-06-01T12:00:00Z")
   t_us <- as.POSIXct("2026-06-01 12:00:00.123456", tz = "UTC")
-  expect_match(.bibr_arrow_val(t_us), "^2026-06-01T12:00:00\\.12345[56]Z$")
+  expect_equal(.bibr_arrow_val(t_us), "2026-06-01T12:00:00.123456Z")
+
+  # Arrow 1-element list column stays a JSON array (not unboxed scalar)
+  list_df <- data.frame(paper_id = "p1", stringsAsFactors = FALSE)
+  list_df$keywords <- I(list("single-kw"))
+  list_recs <- .bibr_df_to_records(list_df)
+  expect_identical(list_recs[[1L]]$keywords, list("single-kw"))
 
   paper_row <- list(
     paper_id = "pq-ext-1",
@@ -608,7 +636,10 @@ test_that("Parquet 13.x extras, NULL preservation, microsecond POSIXt, raw = TRU
       paper_id = "pq-ext-1", bib_id = 1L, service = "crossref",
       author = list(list(given = "Ada", family = "Lovelace"))
     )),
-    extraction_pages = list(list(paper_id = "pq-ext-1", page = 1L, width = 612, height = 792))
+    extraction_pages = list(list(paper_id = "pq-ext-1", page = 1L, width = 612, height = 792,
+                                 source = NULL, ocr_backend = NULL, read_as = NULL)),
+    extraction_section_classification = list(list(paper_id = "pq-ext-1", section_id = 1L,
+                                                  header_supplied = NULL))
   )
 
   rec <- .bibr_reconstruct_paper_list(paper_row, table_rows, include_images = FALSE)
@@ -621,6 +652,8 @@ test_that("Parquet 13.x extras, NULL preservation, microsecond POSIXt, raw = TRU
   expect_equal(rec$extraction$completed_at, "2026-06-01T14:00:00+02:00")
   expect_equal(rec$extraction$producer$channel, "beta")
   expect_equal(rec$extraction$pages[[1L]]$dpi, 300L)
+  expect_false("source" %in% names(rec$extraction$pages[[1L]]))
+  expect_false("header_supplied" %in% names(rec$extraction$diagnostics$section_classification[[1L]]))
   # Explicit NULLs in diagnostics_extra and unknown are preserved
   expect_true("explicit_null_diag" %in% names(rec$extraction$diagnostics))
   expect_null(rec$extraction$diagnostics$explicit_null_diag)

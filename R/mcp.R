@@ -34,7 +34,7 @@ NULL
   module_help = "Return documentation and metadata for a metacheck module.",
   check_paper = paste(
     "Run one or more metacheck modules on a paper in a local file: a JSON, single-paper .bibr archive, XML or Word (.docx) file.",
-    "A PDF or a web page cannot be read; it must first be converted to JSON or .bibr with metacheck's convert() in R."),
+    "A PDF or a web page cannot be read; it must first be converted to JSON with metacheck's convert() in R (or to .bibr with bibr)."),
   check_text = "Run one or more metacheck modules directly on raw manuscript text."
 )
 .mcp_path_description <- "Path to the manuscript file (.json, .bibr, .xml or .docx)."

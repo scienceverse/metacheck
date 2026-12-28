@@ -2,7 +2,7 @@
 
 This directory contains the Plumber API for the metacheck package.
 
-The API wraps metacheck functionality to provide endpoints that can be accessed via HTTP requests, accepting bibr JSON files and mostly optional parameters.
+The API wraps metacheck functionality to provide endpoints that can be accessed via HTTP requests, accepting bibr JSON or single-paper `.bibr` archive files and mostly optional parameters.
 
 This enables the use metacheck as a web service, as part of various pipelines, with other services, or a with a frontend.
 
@@ -50,7 +50,7 @@ inst/plumber/
 
 ### Paper Analysis (`/paper/*`)
 
-All `POST` endpoints accept **uploaded bibr JSON files** for analysis:
+All `POST` endpoints accept **uploaded bibr JSON or single-paper `.bibr` archive files** for analysis:
 
 - `GET  /paper/modules` - List the metacheck modules this API can run (no upload)
 - `POST /paper/info` - Extract paper information (title, keywords, DOI, etc.)
@@ -64,13 +64,13 @@ All `POST` endpoints accept **uploaded bibr JSON files** for analysis:
 
 ## Key Features
 
-### bibr JSON Input
+### bibr JSON and `.bibr` Archive Input
 
-Paper analysis endpoints accept **bibr JSON files** — the output of the
-[bibr](https://github.com/scienceverse/bibr) extraction pipeline
-(`POST /papers/extract`). They are read with metacheck's internal bibr
-reader. GROBID XML is no longer accepted by the API (the metacheck R package
-still reads it via `read()`).
+Paper analysis endpoints accept **bibr JSON** and **single-paper `.bibr` archive**
+files — the output of the [bibr](https://github.com/scienceverse/bibr) extraction
+pipeline (`POST /papers/extract`). They are read with metacheck's bibr reader.
+GROBID XML is no longer accepted by the API (the metacheck R package still reads
+it via `read()`).
 
 ### JSON Response Format (D79)
 
