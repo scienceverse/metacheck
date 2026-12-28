@@ -208,8 +208,11 @@
 # The cells of a paper's tables: `text`, and the `header` of their column
 .ref_table_cells <- function(paper) {
   tb <- paper_table(paper, "table")
-  out <- lapply(tb[["contents"]], \(ct) {
-    if (!is.list(ct) || length(ct) < 2) return(NULL)
+  if (!nrow(tb)) return(data.frame(text = character(0), header = character(0)))
+  out <- lapply(seq_len(nrow(tb)), \(i) {
+    eff <- .table_effective_contents(tb, i)
+    if (is.null(eff)) return(NULL)
+    ct <- eff$contents
     do.call(rbind, lapply(ct[-1], \(row) {
       data.frame(text = .ref_plain(row), header = .ref_plain(ct[[1]])[seq_along(row)])
     }))

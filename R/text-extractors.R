@@ -251,8 +251,8 @@ extract_p_values <- function(paper) {
 .p_table_cells <- function(paper, pattern) {
   if (!(.is_paper(paper) || .is_paper_list(paper))) return(NULL)
   tb <- paper_table(paper, "table")
-  # (a paper read before 12.x has no contents or no line for its tables)
-  if (!nrow(tb) || !all(c("contents", "text_id") %in% names(tb))) return(NULL)
+  # (a paper read before 12.x has no contents/html or no line for its tables)
+  if (!nrow(tb) || !"text_id" %in% names(tb) || !any(c("contents", "html") %in% names(tb))) return(NULL)
   comp <- "[<>=~\u2248\u2264\u2265]{1,2}"
   # the exponents and the decimal comma that .p_extract() reads
   power <- "\\s*[-\u2212\u2013\u2014\u00c0\u207b]\\s*[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+"
@@ -275,9 +275,9 @@ extract_p_values <- function(paper) {
   line <- match(paste(tb$paper_id, tb$text_id), paste(tx$paper_id, tx$text_id))
   out <- list()
   for (i in seq_len(nrow(tb))) {
-    ct <- tb$contents[[i]]
-    if (!is.list(ct) || length(ct) < 2) next
-    split_tbl <- .table_split_header(ct, depths[[i]])
+    eff <- .table_effective_contents(tb, i, default_depth = depths[[i]])
+    if (is.null(eff)) next
+    split_tbl <- .table_split_header(eff$contents, eff$header_rows)
     if (is.null(split_tbl)) next
     # "0\u00b70079", in the style of The Lancet (#648), plus fullwidth/small
     # comparators and raised-dot powers of ten

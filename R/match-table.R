@@ -266,14 +266,134 @@
 #'
 #' @returns a list of test elements, `match_reported_output()`'s internal shape
 #' @keywords internal
+# Parse an HTML <table> fragment into the row-list structure of table$contents,
+# expanding colspan/rowspan and folding multi-level <thead> headers. Repeated
+# <thead> rows from continued multi-page tables are dropped from body rows.
+.table_html_contents <- function(html) {
+  if (!is.character(html) || length(html) != 1L || is.na(html) ||
+      !grepl("<tr\\b", html, ignore.case = TRUE)) {
+    return(NULL)
+  }
+  doc <- tryCatch(
+    xml2::read_html(paste0("<html><body>", html, "</body></html>")),
+    error = \(e) NULL
+  )
+  if (is.null(doc)) return(NULL)
+  trs <- xml2::xml_find_all(doc, ".//tr")
+  if (length(trs) < 2L) return(NULL)
+
+  spans <- list()
+  rows <- list()
+  in_thead <- logical(0)
+  all_th <- logical(0)
+  seen_body <- FALSE
+
+  for (ri in seq_along(trs)) {
+    tr <- trs[[ri]]
+    tr_thead <- length(xml2::xml_find_all(tr, "ancestor::thead")) > 0L
+    # Skip repeated <thead> rows in continued multi-page HTML tables
+    if (tr_thead && seen_body) {
+      spans <- list()
+      next
+    }
+    if (!tr_thead) seen_body <- TRUE
+    cells <- xml2::xml_find_all(tr, "./th|./td")
+    if (!length(cells)) next
+
+    row <- character(0)
+    col <- 1L
+    advance_spans <- function() {
+      while (as.character(col) %in% names(spans)) {
+        k <- as.character(col)
+        row[col] <<- spans[[k]]$text
+        rem <- spans[[k]]$remaining - 1L
+        if (rem <= 0L) spans[[k]] <<- NULL else spans[[k]]$remaining <<- rem
+        col <<- col + 1L
+      }
+    }
+    advance_spans()
+    for (cell in cells) {
+      advance_spans()
+      txt <- gsub("\\s+", " ", trimws(xml2::xml_text(cell)))
+      cs <- suppressWarnings(as.integer(xml2::xml_attr(cell, "colspan")))
+      rs <- suppressWarnings(as.integer(xml2::xml_attr(cell, "rowspan")))
+      if (is.na(cs) || cs < 1L) cs <- 1L
+      if (is.na(rs) || rs < 1L) rs <- 1L
+      for (off in seq_len(cs) - 1L) {
+        c_idx <- col + off
+        row[c_idx] <- txt
+        if (rs > 1L) {
+          spans[[as.character(c_idx)]] <- list(remaining = rs - 1L, text = txt)
+        }
+      }
+      col <- col + cs
+    }
+    if (length(spans)) {
+      max_sp <- max(as.integer(names(spans)))
+      while (col <= max_sp) {
+        k <- as.character(col)
+        if (k %in% names(spans)) {
+          row[col] <- spans[[k]]$text
+          rem <- spans[[k]]$remaining - 1L
+          if (rem <= 0L) spans[[k]] <- NULL else spans[[k]]$remaining <- rem
+        } else {
+          row[col] <- ""
+        }
+        col <- col + 1L
+      }
+    }
+    row[is.na(row)] <- ""
+    idx <- length(rows) + 1L
+    rows[[idx]] <- row
+    in_thead[[idx]] <- tr_thead
+    all_th[[idx]] <- all(tolower(xml2::xml_name(cells)) == "th")
+  }
+  if (length(rows) < 2L) return(NULL)
+  w <- max(lengths(rows))
+  if (w == 0L) return(NULL)
+  rows <- lapply(rows, \(r) if (length(r) < w) c(r, rep("", w - length(r))) else r)
+
+  n_hdr <- if (in_thead[[1L]]) {
+    rle(in_thead)$lengths[[1L]]
+  } else if (all_th[[1L]]) {
+    rle(all_th)$lengths[[1L]]
+  } else {
+    1L
+  }
+  if (n_hdr >= length(rows)) n_hdr <- 1L
+  list(contents = rows, header_rows = as.integer(n_hdr))
+}
+
+# Effective row grid and header depth for table row `i`: prefers table$contents
+# when non-empty, falling back to parsing table$html when contents is empty.
+.table_effective_contents <- function(tb, i, default_depth = 1L) {
+  ct <- if ("contents" %in% names(tb)) tb$contents[[i]] else NULL
+  if (is.list(ct) && length(ct) >= 2L) {
+    return(list(contents = ct, header_rows = default_depth))
+  }
+  if ("html" %in% names(tb)) {
+    parsed <- .table_html_contents(tb$html[[i]])
+    if (!is.null(parsed)) {
+      depth <- if ("header_rows" %in% names(tb) && !is.na(tb$header_rows[[i]]) &&
+                   tb$header_rows[[i]] >= 1L && tb$header_rows[[i]] < length(parsed$contents)) {
+        as.integer(tb$header_rows[[i]])
+      } else {
+        parsed$header_rows
+      }
+      return(list(contents = parsed$contents, header_rows = depth))
+    }
+  }
+  NULL
+}
+
 .table_tests <- function(paper) {
   if (is.null(paper$table) || nrow(paper$table) == 0 ||
-      !"contents" %in% names(paper$table)) return(list())
+      !any(c("contents", "html") %in% names(paper$table))) return(list())
 
   depths <- .table_contents_depths(paper)
   out <- lapply(seq_len(nrow(paper$table)), function(i) {
-    content <- paper$table$contents[[i]]
-    if (is.null(content)) return(list())
+    eff <- .table_effective_contents(paper$table, i, default_depth = depths[[i]])
+    if (is.null(eff)) return(list())
     # the table's own caption whenever it has one (U143); the text rows that
     # share its section_id only for an older-format paper without one
     own <- if ("caption" %in% names(paper$table)) paper$table$caption[[i]] else NA_character_
@@ -283,7 +403,7 @@
     } else {
       .table_caption(paper, paper$table$section_id[[i]])
     }
-    .table_tests_one(paper$table$table_id[[i]], content, caption, header_rows = depths[[i]])
+    .table_tests_one(paper$table$table_id[[i]], eff$contents, caption, header_rows = eff$header_rows)
   })
   unlist(out, recursive = FALSE)
 }

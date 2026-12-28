@@ -354,6 +354,10 @@
 #' @noRd
 .read_bibr12 <- function(file_path, include_images = FALSE) {
   x <- jsonlite::read_json(file_path, simplifyVector = FALSE)
+  sidecar_path <- .bibr13_sidecar_path(file_path)
+  if (file.exists(sidecar_path)) {
+    x <- .bibr13_merge_sidecar(x, sidecar_path)
+  }
   .read_bibr12_from_list(x, include_images = include_images, label = basename(file_path))
 }
 
@@ -622,12 +626,28 @@
   })
 
   info <- paper$info
-  metadata <- .bibr12_df(as.list(info), .bibr12_cols$metadata, n = 1L) |>
+  metadata_full <- .bibr12_df(as.list(info), .bibr12_cols$metadata, n = 1L) |>
     as.list() |>
     lapply(\(v) if (is.list(v)) I(v[[1]]) else v[[1]])
+  metadata <- metadata_full
+  v126_extras <- NULL
   if (identical(version, "12.0")) {
     metadata <- metadata[setdiff(names(metadata), .bibr12_v126$cols$metadata)]
   } else if (identical(version, "13.0")) {
+    dropped <- .bibr13_collect_dropped_126(paper, metadata_full)
+    if (length(dropped$fields)) {
+      msg <- sprintf(
+        "Strict bibr 13.0 export omitted populated 12.6 field(s): %s",
+        paste(dropped$fields, collapse = ", ")
+      )
+      warn("METACHECK_V13_DROPPED_FIELDS", msg)
+      warning(
+        msg, " (paper '", paper$paper_id, "'). Pass sidecar = TRUE to paper_write() ",
+        "or write_bibr_jsonl() to preserve them losslessly.",
+        call. = FALSE
+      )
+      v126_extras <- dropped$extras
+    }
     metadata <- metadata[.bibr13_metadata_cols]
   }
 
@@ -680,7 +700,7 @@
       "bib_match")
   }
 
-  c(
+  out <- c(
     list(
       paper_id = as.character(paper$paper_id),
       schema_version = version,
@@ -690,6 +710,111 @@
     tables[table_order],
     list(extraction = extraction)
   )
+  if (!is.null(v126_extras)) attr(out, "v126_extras") <- v126_extras
+  out
+}
+
+# Companion sidecar path for lossless preservation of 12.6 fields dropped by
+# strict bibr 13.0 export.
+.bibr13_sidecar_path <- function(file_path) {
+  paste0(sub("\\.json$", "", file_path, ignore.case = TRUE), ".v126-extras.json")
+}
+
+# Collect populated 12.6 fields that strict bibr 13.0 cannot hold.
+.bibr13_collect_dropped_126 <- function(paper, metadata_full) {
+  fields <- character(0)
+  extras <- list(
+    paper_id = as.character(paper$paper_id),
+    schema_version = "13.0-extras"
+  )
+
+  # 1. Dropped 12.6 metadata fields (14 fields)
+  drop_meta <- setdiff(names(.bibr12_cols$metadata), .bibr13_metadata_cols)
+  meta_extras <- list()
+  for (k in drop_meta) {
+    v <- metadata_full[[k]]
+    if (length(v) && !all(is.na(v))) {
+      if (is.character(v) && !any(nzchar(trimws(v[!is.na(v)])))) next
+      fields <- c(fields, paste0("metadata.", k))
+      meta_extras[[k]] <- v
+    }
+  }
+  if (length(meta_extras)) extras$metadata <- meta_extras
+
+  # 2. Dropped 12.6 table columns (funding.recipients, bib.relation, figure.alt_text/image_file)
+  id_cols <- c(funding = "funding_id", bib = "bib_id", figure = "figure_id")
+  tbl_extras <- list()
+  for (tbl in names(.bibr13_drop_126$cols)) {
+    df <- paper[[.bibr12_tables[[tbl]]]]
+    if (!is.data.frame(df) || !nrow(df)) next
+    id_col <- id_cols[[tbl]]
+    for (col in .bibr13_drop_126$cols[[tbl]]) {
+      if (!col %in% names(df)) next
+      vals <- df[[col]]
+      has_val <- if (is.list(vals)) {
+        vapply(vals, \(x) length(x) > 0L && any(!is.na(x) & nzchar(as.character(x))), logical(1))
+      } else {
+        !is.na(vals) & nzchar(trimws(as.character(vals)))
+      }
+      if (!any(has_val)) next
+      fields <- c(fields, paste0(tbl, ".", col))
+      ids <- if (id_col %in% names(df)) df[[id_col]][has_val] else which(has_val)
+      kept_vals <- if (is.list(vals)) lapply(vals[has_val], I) else as.list(vals[has_val])
+      entries <- Map(\(id, val) {
+        rec <- list(val)
+        names(rec) <- col
+        c(stats::setNames(list(id), id_col), rec)
+      }, ids, kept_vals)
+      tbl_extras[[tbl]] <- c(tbl_extras[[tbl]], unname(entries))
+    }
+  }
+  if (length(tbl_extras)) extras$tables <- tbl_extras
+
+  # 3. Dropped 12.6 `related` table
+  rel <- paper[["related"]]
+  if (is.data.frame(rel) && nrow(rel) > 0L) {
+    fields <- c(fields, "related")
+    rel_df <- .bibr12_df(as.list(rel), .bibr12_cols$related, n = nrow(rel))
+    extras$related <- lapply(seq_len(nrow(rel_df)), \(i) as.list(rel_df[i, , drop = FALSE]))
+  }
+
+  list(fields = fields, extras = if (length(fields)) extras else NULL)
+}
+
+# Merge a lossless .v126-extras.json sidecar back into a parsed v13 JSON list.
+.bibr13_merge_sidecar <- function(x, sidecar_path) {
+  sc <- tryCatch(jsonlite::read_json(sidecar_path, simplifyVector = FALSE), error = \(e) NULL)
+  if (!is.list(sc)) return(x)
+  if (!is.null(sc$paper_id) && !is.null(x$paper_id) && !identical(as.character(sc$paper_id), as.character(x$paper_id))) {
+    return(x)
+  }
+  if (is.list(sc$metadata) && is.list(x$metadata)) {
+    for (k in names(sc$metadata)) {
+      if (is.null(x$metadata[[k]])) x$metadata[[k]] <- sc$metadata[[k]]
+    }
+  }
+  if (is.list(sc$related) && (is.null(x$related) || !length(x$related))) {
+    x$related <- sc$related
+  }
+  id_cols <- c(funding = "funding_id", bib = "bib_id", figure = "figure_id")
+  if (is.list(sc$tables)) {
+    for (tbl in names(sc$tables)) {
+      rows <- x[[tbl]]
+      if (!is.list(rows) || !length(rows)) next
+      id_col <- id_cols[[tbl]]
+      row_ids <- vapply(rows, \(r) as.character(r[[id_col]] %||% NA_character_), character(1))
+      for (entry in sc$tables[[tbl]]) {
+        eid <- as.character(entry[[id_col]] %||% NA_character_)
+        at <- which(row_ids == eid)
+        if (!length(at)) next
+        for (col in setdiff(names(entry), id_col)) {
+          rows[[at[[1L]]]][[col]] <- entry[[col]]
+        }
+      }
+      x[[tbl]] <- rows
+    }
+  }
+  x
 }
 
 # Columns added in bibr 13.0 (stripped when writing 12.0 or 12.6)

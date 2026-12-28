@@ -825,7 +825,7 @@ ref_table <- function(paper) {
 #' json <- paper_write(paper, "new_paper", tempdir())
 #' read(json)$info$title
 paper_write <- function(paper, file_name = NULL, save_path,
-                        schema_version = NULL) {
+                        schema_version = NULL, sidecar = FALSE) {
   if (!is.null(schema_version) && !schema_version %in% c("12.0", "13.0")) {
     stop("schema_version must be NULL, \"12.0\", or \"13.0\"", call. = FALSE)
   }
@@ -839,7 +839,7 @@ paper_write <- function(paper, file_name = NULL, save_path,
     pb <- pb(length(paper), ":what [:bar] :current/:total")
     pb$tick(0, list(what = "Saving..."))
     json_paths <- mapply(\(p, f, s) {
-      jp <- paper_write(p, f, s, schema_version)
+      jp <- paper_write(p, f, s, schema_version, sidecar = sidecar)
       pb$tick(1, list(what = f))
       jp
     }, paper, file_name, save_path)
@@ -855,13 +855,20 @@ paper_write <- function(paper, file_name = NULL, save_path,
     # digits = NA writes 15 significant digits, so rewriting a bibr export
     # changed values such as 0.9411764705882353 (U22); those are written with
     # the digits they need
-    jsonlite::write_json(.json_exact_doubles(.paper_to_bibr12(paper, schema_version)), json_path,
+    payload <- .paper_to_bibr12(paper, schema_version)
+    extras <- attr(payload, "v126_extras")
+    attr(payload, "v126_extras") <- NULL
+    jsonlite::write_json(.json_exact_doubles(payload), json_path,
                          na = "null",
                          null = "null",
                          auto_unbox = TRUE,
                          pretty = TRUE,
                          digits = NA,
                          json_verbatim = TRUE)
+    if (isTRUE(sidecar) && !is.null(extras)) {
+      jsonlite::write_json(extras, .bibr13_sidecar_path(json_path),
+                           na = "null", null = "null", auto_unbox = TRUE, pretty = TRUE)
+    }
     return(invisible(json_path))
   }
 

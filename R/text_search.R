@@ -64,8 +64,11 @@ text_search <- function(paper, pattern = ".*",
   if (include_refs) {
     ft <- text_tbl
   } else {
-    section_filter <- !text_tbl$section_type %in% "references"
-    ft <- text_tbl[section_filter, , drop = FALSE]
+    is_ref <- text_tbl$section_type %in% "references"
+    if ("kind" %in% names(text_tbl)) {
+      is_ref <- is_ref | (tolower(as.character(text_tbl$kind)) %in% "reference")
+    }
+    ft <- text_tbl[!is_ref, , drop = FALSE]
   }
 
   all_cols <- names(ft)

@@ -200,15 +200,23 @@ write_bibr_jsonl <- function(paper,
                              path,
                              schema_version = "13.0",
                              compress = NULL,
-                             shard_size = NULL) {
+                             shard_size = NULL,
+                             sidecar = FALSE) {
   if (!schema_version %in% c("12.0", "13.0")) {
     stop("schema_version must be \"12.0\" or \"13.0\"", call. = FALSE)
   }
   papers <- if (.is_paper(paper)) list(paper) else if (.is_paper_list(paper)) unclass(paper) else {
     stop("paper must be a paper or paperlist object", call. = FALSE)
   }
+  extras_by_id <- list()
   lines <- vapply(papers, \(p) {
-    obj <- .json_exact_doubles(.paper_to_bibr12(p, schema_version))
+    payload <- .paper_to_bibr12(p, schema_version)
+    extras <- attr(payload, "v126_extras")
+    attr(payload, "v126_extras") <- NULL
+    if (isTRUE(sidecar) && !is.null(extras)) {
+      extras_by_id[[as.character(p$paper_id)]] <<- extras
+    }
+    obj <- .json_exact_doubles(payload)
     as.character(jsonlite::toJSON(
       obj,
       na = "null",
@@ -242,6 +250,10 @@ write_bibr_jsonl <- function(paper,
       }
       written[[k]] <- dest
     }
+    if (isTRUE(sidecar) && length(extras_by_id)) {
+      jsonlite::write_json(extras_by_id, file.path(path, "v126-extras.json"),
+                           na = "null", null = "null", auto_unbox = TRUE, pretty = TRUE)
+    }
     return(invisible(written))
   }
 
@@ -253,6 +265,10 @@ write_bibr_jsonl <- function(paper,
     .bibr_write_bytes_zst(raw_bytes, path)
   } else {
     writeBin(raw_bytes, path)
+  }
+  if (isTRUE(sidecar) && length(extras_by_id)) {
+    jsonlite::write_json(extras_by_id, paste0(path, ".v126-extras.json"),
+                         na = "null", null = "null", auto_unbox = TRUE, pretty = TRUE)
   }
   invisible(path)
 }
