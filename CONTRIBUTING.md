@@ -1,4 +1,4 @@
-# Contributing to MetaCheck
+# Contributing to Metacheck
 
 We welcome human contributions to metacheck (we do not accept pull requests with a bot or agent as a named contributor). Small bug fixes can be made as a simple pull request, but contributing a new built-in module or function to the package needs to follow the guidance below.
 

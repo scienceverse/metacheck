@@ -1,5 +1,5 @@
 ---
-title: MetaCheck Report
+title: Metacheck Report
 subtitle: "%s"
 metacheck:
   version: "%s"
@@ -109,7 +109,7 @@ engine: markdown
 </style>
 
 ::: {#info}
-[MetaCheck](http://www.scienceverse.org/metacheck) version {{< meta metacheck.version >}}  
+[Metacheck](http://www.scienceverse.org/metacheck) version {{< meta metacheck.version >}}  
 Report Created: {{< meta metacheck.report-created >}}  
 %s <!-- doi, if exists -->
 :::
