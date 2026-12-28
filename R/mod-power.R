@@ -129,7 +129,10 @@
       type = .power_type_spec(),
       text_col = "text",
       model = llm_model(),
-      params = list(seed = seed)
+      params = list(seed = seed),
+      # every text field is a name or a category: without a limit the model
+      # sometimes repeated a software name thousands of times (#956)
+      max_chars = 100
     ),
     error = function(e) NULL
   )

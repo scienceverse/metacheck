@@ -12,7 +12,8 @@ llm(
   model = llm_model(),
   params = list(),
   phase = NULL,
-  capture_reasoning = FALSE
+  capture_reasoning = FALSE,
+  max_chars = NULL
 )
 }
 \arguments{
@@ -39,6 +40,12 @@ chain-of-thought text for that row (via ellmer's \code{ContentThinking},
 e.g. from \code{reasoning_effort}/\code{think}), or \code{NA} when the provider/call
 returned none. Off by default since most callers never look at it and
 it costs nothing extra to skip; every existing caller is unaffected.}
+
+\item{max_chars}{optional maximum number of characters of each text field of
+a structured answer. A model sometimes repeats the same words in a text
+field without end; the limit stops that. Use it for fields with a short
+answer, such as a name: a longer answer is cut. Only Ollama models get the
+limit; for other providers it is ignored.}
 }
 \value{
 a data frame of results

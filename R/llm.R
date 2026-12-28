@@ -27,6 +27,11 @@
 #'   e.g. from `reasoning_effort`/`think`), or `NA` when the provider/call
 #'   returned none. Off by default since most callers never look at it and
 #'   it costs nothing extra to skip; every existing caller is unaffected.
+#' @param max_chars optional maximum number of characters of each text field of
+#'   a structured answer. A model sometimes repeats the same words in a text
+#'   field without end; the limit stops that. Use it for fields with a short
+#'   answer, such as a name: a longer answer is cut. Only Ollama models get the
+#'   limit; for other providers it is ignored.
 #'
 #' @return a data frame of results
 #'
@@ -50,7 +55,8 @@ llm <- function(text, system_prompt,
                 model = llm_model(),
                 params = list(),
                 phase = NULL,
-                capture_reasoning = FALSE) {
+                capture_reasoning = FALSE,
+                max_chars = NULL) {
   ## error detection ----
   if (!llm_use()) {
     stop("Set llm_use(TRUE) to use LLM functions")
@@ -65,6 +71,11 @@ llm <- function(text, system_prompt,
 
   if (!is.list(params)) {
     stop("params must be a named list", call. = FALSE)
+  }
+
+  if (!is.null(max_chars) &&
+      (!is.numeric(max_chars) || length(max_chars) != 1 || is.na(max_chars) || max_chars < 1)) {
+    stop("max_chars must be a single number of at least 1", call. = FALSE)
   }
 
   params_list <- params
@@ -136,6 +147,16 @@ llm <- function(text, system_prompt,
   reasoning <- .llm_apply_reasoning(params_list, model, api_args = list())
   params_list <- reasoning$params_list
   reasoning_api_args <- reasoning$api_args
+
+  # the maximum length of the text fields (#956), added to the schema that
+  # ellmer sends (type_string() has no such argument). Ollama keeps the model to
+  # it; some other providers refuse a schema with maxLength, so they do not get it.
+  if (structured && !is.null(max_chars) && startsWith(model, "ollama")) {
+    limits <- .llm_string_limits(type, max_chars)
+    if (!is.null(limits)) {
+      reasoning_api_args$response_format <- list(json_schema = list(schema = limits))
+    }
+  }
 
   # check params early so malformed params fail before provider/network work
   params <- tryCatch({
@@ -501,11 +522,18 @@ llm <- function(text, system_prompt,
 # is not deterministic server-side the same request usually succeeds on a
 # second attempt. Genuine request errors (bad key, oversized prompt, rate
 # limit) do not match and fail immediately as before.
+# Also Ollama's HTTP 500 "token repeat limit reached" (#956): the model wrote
+# the same piece of text more than 100 times in a row and Ollama stopped it. The
+# same question sometimes succeeds the next time, but one paragraph failed in all
+# five attempts; `max_chars` in llm() prevents the error. It is asked again with
+# the same settings: with gpt-oss:120b a higher temperature got stuck more often
+# (0 of 42 at temperature 0, 6 of 42 at 0.2), and another seed changed nothing.
 .llm_json_retryable <- function(e) {
   msg <- .llm_error_message(e)
   grepl(
     paste(
       "Failed to (generate|validate) JSON",
+      "token repeat limit reached",
       # jsonlite lexical/parse errors: the model returned text that is not valid
       # JSON (a prose list, a truncated object, a bare number). Generation is not
       # deterministic, so a fresh attempt usually yields schema-valid JSON. Covers
@@ -553,6 +581,8 @@ llm <- function(text, system_prompt,
   resp <- e$resp %||% e$parent$resp
   status <- tryCatch(httr2::resp_status(resp), error = function(e2) NA_integer_)
   if (isTRUE(status %in% c(401L, 403L))) return(TRUE)   # auth: every call fails
+  # Ollama stopped one answer that repeated itself (HTTP 500): per-call (#956)
+  if (grepl("token repeat limit reached", .llm_error_message(e), fixed = TRUE)) return(FALSE)
   if (isTRUE(status >= 500L)) return(TRUE)              # server down / erroring
   if (!is.null(resp)) return(FALSE)                     # got a response: per-call
   if (inherits(e$parent, "curl_error_operation_timedout") ||
@@ -567,6 +597,25 @@ llm <- function(text, system_prompt,
     "failed to connect", "empty reply from server", "handshake", "ssl",
     sep = "|")
   grepl(transport, conditionMessage(e), ignore.case = TRUE)
+}
+
+# The part of a JSON schema that limits each text field of an ellmer type to
+# `max_chars` characters, in the same nested form as the schema, so that it can
+# be merged into it. NULL when the type has no text field.
+.llm_string_limits <- function(type, max_chars) {
+  if (inherits(type, "ellmer::TypeObject")) {
+    fields <- lapply(type@properties, .llm_string_limits, max_chars = max_chars)
+    fields <- fields[!vapply(fields, is.null, logical(1))]
+    return(if (length(fields)) list(properties = fields))
+  }
+  if (inherits(type, "ellmer::TypeArray")) {
+    items <- .llm_string_limits(type@items, max_chars)
+    return(if (!is.null(items)) list(items = items))
+  }
+  if (inherits(type, "ellmer::TypeBasic") && identical(type@type, "string")) {
+    return(list(maxLength = as.integer(max_chars)))
+  }
+  NULL
 }
 
 # Emit an explicit, immediate notice the FIRST time the LLM looks systemically
