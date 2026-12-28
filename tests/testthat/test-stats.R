@@ -200,3 +200,36 @@ test_that("stats keeps a separated t sign and raised decimals / scientific p-val
   expect_identical(.statcheck_text("p = 1.20e\u22124"), "p = 0.000120")
   expect_identical(.statcheck_text("p = 2e\u2212999"), "p = 2e-999")
 })
+
+test_that("stats parses Unicode \u2264 and \u2265 comparators cleanly", {
+  s <- c(
+    "Follow-up confirmed t(42) = \u22122.35, p \u2264 .05.",
+    "Inconsistent lower bound t(42) = \u22122.35, p \u2264 .01.",
+    "Decision error t(42) = \u22121.50, p \u2264 .05.",
+    "Consistent upper bound t(42) = 1.00, p \u2265 .05.",
+    "Inconsistent upper bound t(42) = 3.00, p \u2265 .05."
+  )
+  st <- stats(s)
+  expect_equal(nrow(st), 5)
+  expect_equal(st$test_type, rep("t", 5))
+  expect_equal(st$df2, rep(42, 5))
+  expect_equal(st$test_value, c(-2.35, -2.35, -1.5, 1.0, 3.0))
+  expect_equal(st$p_comp, c("<", "<", "<", ">", ">"))
+  expect_equal(st$reported_p, c(0.05, 0.01, 0.05, 0.05, 0.05))
+  expect_equal(st$error, c(FALSE, TRUE, TRUE, FALSE, TRUE))
+  expect_equal(st$decision_error, c(FALSE, FALSE, TRUE, FALSE, TRUE))
+  expect_equal(
+    st$raw,
+    c(
+      "t(42) = \u22122.35, p \u2264 .05",
+      "t(42) = \u22122.35, p \u2264 .01",
+      "t(42) = \u22121.50, p \u2264 .05",
+      "t(42) = 1.00, p \u2265 .05",
+      "t(42) = 3.00, p \u2265 .05"
+    )
+  )
+  sc <- module_run(test_paper(s[1]), "stat_check")
+  expect_equal(sc$traffic_light, "green")
+  expect_equal(nrow(sc$table), 1)
+  expect_equal(sc$table$raw, "t(42) = \u22122.35, p \u2264 .05")
+})

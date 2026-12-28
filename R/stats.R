@@ -90,6 +90,8 @@ stats <- function(text, ...) {
 # Sentences in the form statcheck reads:
 # - the 2 of a chi-squared as a plain "2". statcheck does not know the sign for
 #   it, so "\u03c7\u00b2(1) = 3.20, p = .07" was no test;
+# - Unicode "\u2264" and "\u2265" as "<" and ">", so statcheck parses them and
+#   .statcheck_raw() restores the printed operator;
 # - the p of a partial eta (or omega, or epsilon) squared before its 2.
 #   statcheck takes every "p = .11" for a p-value, also the end of
 #   "\u03b72 p = .11", so a sentence with one test and its effect size had two
@@ -107,6 +109,7 @@ stats <- function(text, ...) {
   # statcheck stops at an exponent with a true minus, and every other result of
   # the sentence was lost with it
   x <- .stat_numeric_text(x) |>
+    chartr("\u2264\u2265", "<>", x = _) |>
     .plain_exponent() |>
     gsub("(\\bt\\s*\\(\\s*\\d+(?:\\.\\d+)?\\s*\\)\\s*=\\s*)([\u2212-])([ \t]+)(?=\\d)",
          "\\1\\3\\2", x = _, perl = TRUE) |>
@@ -175,12 +178,16 @@ stats <- function(text, ...) {
       p_pat <- paste0("(?:", paste(vapply(alts, escape_re, ""), collapse = "|"), ")")
       prefix_esc <- escape_re(parts[[2L]])
       prefix_esc <- gsub("\\.", "[.\u00b7\u2022\u2219\u22c5]", prefix_esc, fixed = TRUE)
-      prefix_esc <- sub("=\\s*([-\u2212])", "=\\\\s*[-\u2212]\\\\s*", prefix_esc, perl = TRUE)
+      prefix_esc <- sub("([=<>])\\s*([-\u2212])", "\\1\\\\s*[-\u2212]\\\\s*", prefix_esc, perl = TRUE)
+      prefix_esc <- gsub("<", "[<\u2264]", prefix_esc, fixed = TRUE)
+      prefix_esc <- gsub(">", "[>\u2265]", prefix_esc, fixed = TRUE)
       esc <- paste0(prefix_esc, p_pat)
     } else {
       esc <- escape_re(r)
       esc <- gsub("\\.", "[.\u00b7\u2022\u2219\u22c5]", esc, fixed = TRUE)
-      esc <- sub("=\\s*([-\u2212])", "=\\\\s*[-\u2212]\\\\s*", esc, perl = TRUE)
+      esc <- sub("([=<>])\\s*([-\u2212])", "\\1\\\\s*[-\u2212]\\\\s*", esc, perl = TRUE)
+      esc <- gsub("<", "[<\u2264]", esc, fixed = TRUE)
+      esc <- gsub(">", "[>\u2265]", esc, fixed = TRUE)
     }
     m <- regexpr(esc, substring(printed_norm, cursor + 1L), perl = TRUE)
     if (m > 0L) {
