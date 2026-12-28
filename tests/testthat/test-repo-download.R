@@ -126,7 +126,7 @@ test_that("max_files_per_repo gates a repository by file COUNT, not size", {
   expect_equal(sum(!is.na(dl2$file_location)), 2)
 })
 
-test_that(".omit_for_size() keeps the smallest files that fit, as download_repo_files() does (#699)", {
+test_that(".omit_for_size() keeps the smallest files that fit (#699)", {
   pb <- list(tick = function(...) invisible(NULL))
   mb <- 1024 * 1024
   size <- c(4, 1, 3, 2, NA, 30) * mb
@@ -805,7 +805,7 @@ test_that("archive members share one budget per repository with its other files 
     }
   )
   expect_message(suppressWarnings(first <- download_repo_files(files, max_download_size = 1)),
-                 "Repository .* exceeds the 1 MB per-repository budget: fetched the smallest archive members up to the cap, 6 members omitted")
+                 "Repository .* exceeds the 1 MB per-repository budget: fetched archive members up to the cap .*, 6 members omitted")
   expect_length(fetched, 3)
   expect_equal(sum(!is.na(first$file_location)), 3)
 
@@ -824,7 +824,7 @@ test_that("archive members share one budget per repository with its other files 
                     file_location = NA_character_, archive_url = NA_character_,
                     archive_member = NA_character_, paper_id = "p", stringsAsFactors = FALSE)
   expect_message(suppressWarnings(third <- download_repo_files(rbind(files, own), max_download_size = 1)),
-                 "downloaded the smallest files up to the cap, 1 file omitted")
+                 "downloaded files up to the cap .*, 1 file omitted")
   expect_true(is.na(third$file_location[10]))
   unlink(metacheck:::.repo_cache_subdir(repo), recursive = TRUE)
 })
@@ -919,6 +919,56 @@ test_that(".budget_counted() counts the kinds of files the checks download (#699
   expect_equal(metacheck:::.budget_counted(listing),
                c(rep(TRUE, 10), FALSE, FALSE, FALSE, FALSE))
   expect_equal(metacheck:::.budget_counted(listing[0, ]), logical(0))
+  # code and documentation come first, then tables, output files and code no
+  # check reads, such as JavaScript (#920)
+  expect_equal(metacheck:::.budget_group(listing),
+               c(1, 2, 2, 1, 1, 3, 3, 2, 3, 3, 0, 0, 0, 0))
+  js <- data.frame(repo_url = "r", file_name = "task.js", file_path = "task.js")
+  expect_equal(metacheck:::.budget_group(js), 2)
+  expect_equal(metacheck:::.budget_group(listing[0, ]), integer(0))
+})
+
+test_that("files in folders of installed software do not count for the budget (#920)", {
+  listing <- data.frame(
+    repo_url = "https://github.com/a/b",
+    file_name = c("a.R", "index.js", "package.json", "README.md", "mod.py", "b.csv"),
+    file_path = c("a.R", "exp/node_modules/x/index.js", "exp/node_modules/x/package.json",
+                  "node_modules/README.md", "env/site-packages/mod.py", "node_modules_data/b.csv"))
+  expected <- c(TRUE, FALSE, FALSE, FALSE, FALSE, TRUE)
+  expect_equal(metacheck:::.budget_counted(listing), expected)
+  # also when the authors' code will be run, which needs nearly every file
+  withr::local_options(metacheck.download_for_run = TRUE)
+  expect_equal(metacheck:::.budget_counted(listing), expected)
+  expect_equal(metacheck:::.run_download_want(listing), expected)
+})
+
+test_that("code is chosen before tables and tables before the rest, whatever their size (#920)", {
+  withr::local_options(
+    metacheck.repo_cache.dir = withr::local_tempdir(),
+    metacheck.repo_cache.session_dir = withr::local_tempdir())
+  files <- make_dl_files(sizes = c(100, 200, 3000, 4000, 9000))
+  # the smallest files are texts, the largest is a script
+  files$file_name <- c("t1.txt", "t2.txt", "small.csv", "large.csv", "analysis.R")
+  files$file_path <- files$file_name
+  chosen <- function(kb) {
+    st <- metacheck:::.repo_budget(files$repo_url[1], files, max_download_size = kb / 1024)
+    files$file_name[metacheck:::.budget_row_key(files) %in% st$pick]
+  }
+  # what is left after the script holds the smallest text, not a table
+  expect_equal(chosen(9), c("t1.txt", "analysis.R"))
+  # the smaller table first; the texts fill what is left
+  expect_equal(chosen(12.5), c("t1.txt", "t2.txt", "small.csv", "analysis.R"))
+  expect_equal(chosen(100), files$file_name)
+  # a script larger than the whole budget leaves the room to the others
+  expect_equal(chosen(8), files$file_name[1:4])
+
+  # the script is downloaded although every other file is asked for first
+  dl <- suppressWarnings(suppressMessages(
+    download_repo_files(files[1:4, ], max_download_size = 9 / 1024, repo_listing = files)))
+  expect_equal(is.na(dl$file_location), c(FALSE, TRUE, TRUE, TRUE))
+  dl <- suppressWarnings(suppressMessages(
+    download_repo_files(files, max_download_size = 9 / 1024, repo_listing = files)))
+  expect_false(is.na(dl$file_location[5]))
 })
 
 test_that("a successful archive-member fetch still populates file_location (#429)", {

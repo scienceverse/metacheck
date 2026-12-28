@@ -463,7 +463,7 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
 #'
 #' Creates a directory for the Zenodo ID and downloads all of the files using a folder structure from the Zenodo project nodes and file storage structure. Returns (invisibly) a data frame with file info.
 #'
-#' You can limit downloads to only files under a specific size (defaults to 100 MB) and to a maximum download size (defaults to 500 MB): the smallest files are kept while they fit and the rest omitted, as in [download_repo_files()]. Omitted files will be listed as messages in verbose mode, and included in the returned data frame with the downloaded column value set to FALSE.
+#' You can limit downloads to only files under a specific size (defaults to 100 MB) and to a maximum download size (defaults to 500 MB): the smallest files are kept while they fit and the rest omitted. Omitted files will be listed as messages in verbose mode, and included in the returned data frame with the downloaded column value set to FALSE.
 #'
 #' A `.zip` in the record is normally fetched whole and left as a zip. Set
 #' `unzip_types` to pull only the files you want out of it instead: Zenodo
