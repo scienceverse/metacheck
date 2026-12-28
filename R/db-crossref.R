@@ -231,7 +231,7 @@ doi_ra <- function(doi) {
                   paste(utils::URLencode(dois, reserved = TRUE), collapse = ","))
     tryCatch({
       j <- .mc_request(url) |> httr2::req_timeout(30) |>
-        httr2::req_retry(max_tries = 2) |>
+        .req_retry(max_tries = 2) |>
         httr2::req_perform() |> httr2::resp_body_json()
       if (!is.list(j) || !length(j)) {
         return(data.frame(doi = dois, ra = NA_character_, status = NA_character_))

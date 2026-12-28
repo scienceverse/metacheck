@@ -322,7 +322,7 @@ grobid_to_bibr <- function(xml_path,
         # before and after the failing call, still produced this exact
         # error), so retrying absorbs a one-off blip instead of treating it
         # the same as a genuinely dead server.
-        httr2::req_retry(max_tries = 3, retry_on_failure = TRUE) |>
+        .req_retry(max_tries = 3, retry_on_failure = TRUE) |>
         httr2::req_perform()
     },
     error = function(e) {

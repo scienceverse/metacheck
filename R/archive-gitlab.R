@@ -107,9 +107,11 @@ gitlab_links <- function(paper) {
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' gitlab_repo("gitlab-org/gitlab")
 #' gitlab_repo("https://gitlab.com/gitlab-org/gitlab/")
 #' gitlab_repo("https://gitlab.com/gitlab-org/gitlab.git")
+#' }
 gitlab_repo <- function(repo) {
   if (length(repo) == 0) {
     return(NULL)

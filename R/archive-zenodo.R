@@ -686,7 +686,7 @@ zenodo_file_download <- function(zenodo_id,
       resp <- httr2::request(zip_url) |>
         httr2::req_timeout(600) |>
         httr2::req_error(is_error = \(resp) FALSE) |>
-        httr2::req_retry(max_tries = 3, retry_on_failure = TRUE) |>
+        .req_retry(max_tries = 3, retry_on_failure = TRUE) |>
         httr2::req_perform(path = zip_path)
       # Only a 404 marks the endpoint as gone: the record itself was just
       # found by zenodo_info() above, so a 404 here is about files-archive,

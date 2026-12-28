@@ -281,7 +281,7 @@ osf_schema_labels <- function(info) {
     .mc_request(schema_url) |>
       .osf_headers() |>
       httr2::req_error(is_error = \(resp) FALSE) |>
-      httr2::req_retry(
+      .req_retry(
         max_tries = 3,
         is_transient = \(resp) httr2::resp_status(resp) == 429
       ) |>

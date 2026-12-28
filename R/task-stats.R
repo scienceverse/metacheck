@@ -711,6 +711,7 @@
 # allows (the first line of a delimited text file); character(0) when it
 # cannot be read.
 .task_file_columns <- function(path) {
+  if (.is_one_line_text(path)) return(character(0))   # no table (#908)
   ext <- tolower(tools::file_ext(path))
   if (ext %in% c("csv", "tsv", "dat", "iqdat", "txt", "tab")) {
     return(tryCatch(suppressWarnings({

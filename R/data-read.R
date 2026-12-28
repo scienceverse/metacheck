@@ -128,6 +128,7 @@ text_peek <- function(path, n = 20L) {
 #'              "3	498	congruent"), txt)
 #' txt_classify_content(txt)
 txt_classify_content <- function(path) {
+  if (.is_one_line_text(path)) return(NA_character_)
   head_lines <- text_peek(path, n = 30L)
   if (!length(head_lines)) return(NA_character_)
 
@@ -230,6 +231,25 @@ txt_classify_content <- function(path) {
   n <- lengths(fields)
   if (n[1] < 3 || any(n != n[1])) return(FALSE)
   any(!is.na(suppressWarnings(as.numeric(unlist(fields[-1])))))
+}
+
+# Is a text file one long text instead of a table: does its beginning hold no
+# line break and no comma, semicolon, tab or vertical bar? Collections of texts
+# (books, transcripts) are sometimes written on one line. That line was taken
+# for the header of a table with a single column, whose name was the whole text:
+# up to 196 million characters in 10.1177/0956797620963619, for which every step
+# that works on column names took so long that data_check did not finish in two
+# hours (#908). Only the first `n` bytes are read, and a file smaller than that
+# is never one: it is read fast enough. In 3,737 larger text files of other
+# deposits no file was one. A null byte counts as a break, because a UTF-16 file
+# has one in each of its separators.
+.is_one_line_text <- function(path, n = 100000L) {
+  if (length(path) != 1L || is.na(path) || !file.exists(path)) return(FALSE)
+  if (!tolower(tools::file_ext(path)) %in%
+      c("csv", "txt", "tsv", "dat", "tab", "table", "iqdat")) return(FALSE)
+  if (!isTRUE(file.size(path) >= n)) return(FALSE)
+  start <- tryCatch(readBin(path, "raw", n = n), error = function(e) raw(0))
+  length(start) > 0 && !any(start %in% charToRaw("\n\r\t,;|")) && !any(start == as.raw(0))
 }
 
 # Decide whether a delimited text file has a header row. A file is treated as
@@ -739,6 +759,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
 
 .data_read_head_impl <- function(path, n_rows = 5, sheet = NULL) {
   ext <- tolower(tools::file_ext(path))
+  if (.is_one_line_text(path)) return(NULL)   # no table (#908)
   # a large file is read in a separate process that is stopped before the
   # computer runs out of memory (.run_memory_guarded())
   if (.memory_guard_needed(path)) return(tryCatch({

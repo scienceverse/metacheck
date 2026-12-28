@@ -1244,6 +1244,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         if (rds_ws || f_ext %in% c("rdata", "rda") ||
             (f_ext == "rds" && !is.null(robj) && !length(robj$missing)))
           workspace_files <<- c(workspace_files, f$source_file)
+        # a long text on one line is set aside as no table (#908)
+        if (.is_one_line_text(f$file_location))
+          non_tabular_files[[f$source_file]] <<- "one long text on a single line, not a table"
         return(NULL)
       }
 

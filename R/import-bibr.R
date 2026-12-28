@@ -348,7 +348,7 @@ format_bib_authors <- function(authors) {
         # same failure mode confirmed for the sibling .grobid_isalive()
         # check), so retrying absorbs a one-off blip instead of treating it
         # the same as a genuinely dead server.
-        httr2::req_retry(max_tries = 3, retry_on_failure = TRUE) |>
+        .req_retry(max_tries = 3, retry_on_failure = TRUE) |>
         httr2::req_perform()
     },
     error = function(e) {
@@ -539,7 +539,7 @@ format_bib_authors <- function(authors) {
         httr2::req_timeout(15) |>
         httr2::req_error(is_error = \(resp) FALSE) |>
         # absorb a one-off connection blip (see .bibr_isalive())
-        httr2::req_retry(max_tries = 3, retry_on_failure = TRUE) |>
+        .req_retry(max_tries = 3, retry_on_failure = TRUE) |>
         httr2::req_perform()
     },
     error = function(e) {

@@ -38,7 +38,9 @@
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' FLoRA()
+#' }
 FLoRA <- function() {
   .FLoRA_refresh()
   int <- system.file("databases/FLoRA.Rds", package = "metacheck")

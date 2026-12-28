@@ -103,7 +103,7 @@ osf_pat <- function(pat = NULL) {
   req <- httr2::request(probe) |>
     httr2::req_error(is_error = \(r) FALSE)  |>
     httr2::req_timeout(15) |>
-    httr2::req_retry(max_tries = 2, retry_on_failure = TRUE) |>
+    .req_retry(max_tries = 2, retry_on_failure = TRUE) |>
     # no User-Agent of our own, as in .osf_headers()
     httr2::req_headers(Accept = "application/vnd.api+json")
 
