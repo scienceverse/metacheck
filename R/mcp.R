@@ -53,7 +53,7 @@ NULL
   if (!nzchar(trimws(path))) stop("'path' is required", call. = FALSE)
   if (dir.exists(path)) stop("Give the path of one file, not of a folder: ", path, call. = FALSE)
   if (!file.exists(path)) stop("There is no file at ", path, call. = FALSE)
-  if (!grepl("\\.(json|xml|docx)$", path, ignore.case = TRUE)) {
+  if (!grepl("\\.(json|xml|docx|bibr)$", path, ignore.case = TRUE)) {
     stop("Metacheck reads JSON, XML and Word (.docx) files, not ", basename(path),
          ". Convert a PDF or a web page first with convert(), and check the ",
          "JSON file it saves.", call. = FALSE)

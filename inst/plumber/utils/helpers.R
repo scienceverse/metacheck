@@ -254,8 +254,18 @@ read_paper <- function(file_path, request_id) {
   # parse error so error_response() can return it to the client.
   result <- tryCatch(
     {
-      logger::log_info("Reading bibr JSON file")
-      metacheck:::.read_bibr(file_path)
+      if (metacheck::is_bibr_archive(file_path)) {
+        logger::log_info("Reading .bibr archive file")
+        papers <- metacheck::read_bibr_archive(file_path)
+        if (length(papers) != 1L) {
+          stop("Expected a single-paper .bibr archive, got ", length(papers), " papers",
+               call. = FALSE)
+        }
+        papers[[1L]]
+      } else {
+        logger::log_info("Reading bibr JSON file")
+        metacheck:::.read_bibr(file_path)
+      }
     },
     error = function(e) {
       logger::log_error("Error reading paper: {conditionMessage(e)}")
