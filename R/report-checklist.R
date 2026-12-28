@@ -207,8 +207,8 @@
 
   # title: the module's own title when the report has one module
   title <- if (length(module_output) == 1) {
-    module_output[[1]]$title %||% "MetaCheck Report"
-  } else "MetaCheck Report"
+    module_output[[1]]$title %||% "Metacheck Report"
+  } else "Metacheck Report"
   subtitle <- paper$info$title
   if (length(subtitle) == 0 || is.na(subtitle[[1]])) subtitle <- ""
   subtitle <- subtitle[[1]]
