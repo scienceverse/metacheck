@@ -9,7 +9,8 @@ read_bibr_archive(
   paper_ids = NULL,
   include_images = FALSE,
   verify = TRUE,
-  deduplicate = TRUE
+  deduplicate = TRUE,
+  raw = FALSE
 )
 }
 \arguments{
@@ -21,17 +22,34 @@ output directory}
 \item{include_images}{whether to re-attach figure images as data URIs}
 
 \item{verify}{if \code{TRUE} (the default), verify SHA-256 digests of the index,
-blocks, figure blobs, and decoded exports}
+blocks, figure blobs, and decoded exports, as well as ZIP CRC-32 checksums}
 
 \item{deduplicate}{if \code{TRUE} (the default), keep the newest shard's record
 when a \code{paper_id} appears in multiple shards, preserving first-seen order}
+
+\item{raw}{if \code{TRUE}, return a named list of lossless raw \code{bibr} export
+lists (preserving all 13.x extension fields and exact canonical JSON)
+instead of converting to \code{scivrs_paper} objects}
 }
 \value{
-a \code{paperlist} object
+a \code{paperlist} object, or a named list of raw export lists when
+\code{raw = TRUE}
 }
 \description{
 Reads one or more papers from a single \code{.bibr} archive file, a directory of
 \code{part-NNNNN.bibr} shards, or a \verb{bibr batch --format bibr} output directory
 (\verb{<out>/shards/}). When \code{paper_ids} is provided, only the Zstd blocks
-holding those papers are decompressed.
+holding those papers are decompressed. Requires the suggested \code{archive} or
+\code{arrow} package, or a \code{zstd} command-line binary; \code{verify = TRUE} also
+requires SHA-256 support (\code{digest} or R >= 4.5).
+}
+\examples{
+if (nzchar(Sys.which("zstd")) || requireNamespace("archive", quietly = TRUE) ||
+    requireNamespace("arrow", quietly = TRUE)) {
+  tmp <- tempfile(fileext = ".bibr")
+  on.exit(unlink(tmp), add = TRUE)
+  write_bibr_archive(demopaper(), tmp, compression_level = 3L)
+  papers <- read_bibr_archive(tmp)
+  length(papers)
+}
 }

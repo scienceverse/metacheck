@@ -16,7 +16,17 @@ a named list with archive metadata (\code{format_version},
 \code{figure_bytes}, \code{compression_ratio}, and \code{entries})
 }
 \description{
-Reads \code{manifest.json} and \code{index.jsonl.zst} from a \code{.bibr} v1 archive and
-returns format metadata, compression statistics, and the per-paper index
-table.
+Reads and verifies \code{manifest.json} and \code{index.jsonl.zst} from a \code{.bibr} v1
+archive and returns format metadata, compression statistics, and the
+per-paper index table. Requires the suggested \code{archive} or \code{arrow} package,
+or a \code{zstd} command-line binary, plus SHA-256 support (\code{digest} or R >= 4.5).
+}
+\examples{
+if (nzchar(Sys.which("zstd")) || requireNamespace("archive", quietly = TRUE) ||
+    requireNamespace("arrow", quietly = TRUE)) {
+  tmp <- tempfile(fileext = ".bibr")
+  on.exit(unlink(tmp), add = TRUE)
+  write_bibr_archive(demopaper(), tmp, compression_level = 3L)
+  inspect_bibr_archive(tmp)$papers
+}
 }

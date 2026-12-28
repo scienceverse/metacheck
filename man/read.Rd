@@ -2,7 +2,7 @@
 % Please edit documentation in R/import-read.R
 \name{read}
 \alias{read}
-\title{Read in bibr JSON, grobid XML or a publisher's XML}
+\title{Read in bibr JSON, \code{.bibr} archives, grobid XML or a publisher's XML}
 \usage{
 read(file_path, include_images = FALSE, recursive = FALSE)
 }
@@ -22,8 +22,8 @@ are not read, and a warning names them}
 a paper or paperlist
 }
 \description{
-Reads the JSON bibr writes, the TEI XML Grobid writes, and the full-text
-XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
+Reads the JSON and \code{.bibr} archives bibr writes, the TEI XML Grobid writes,
+and the full-text XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
 versions and the older NLM DTDs, as PLOS, Frontiers, eLife, SAGE, Taylor &
 Francis, APA, MDPI, Springer Nature, PubMed Central and many others
 deliver it, and as CERMINE writes it), Elsevier's XML (from its Article

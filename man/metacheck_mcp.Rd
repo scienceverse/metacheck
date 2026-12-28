@@ -49,7 +49,7 @@ with the same names.
 }
 
 The tool \code{metacheck_check_paper} reads the file with \code{\link[=read]{read()}}, so it takes
-a JSON, XML or Word (.docx) file. A PDF or a web page cannot be read: convert
-it first with \code{\link[=convert]{convert()}}. A file that is not there or cannot be read gives
-an error, not an empty result.
+a JSON, single-paper \code{.bibr} archive, XML or Word (.docx) file. A PDF or a
+web page cannot be read: convert it first with \code{\link[=convert]{convert()}}. A file that is
+not there or cannot be read gives an error, not an empty result.
 }

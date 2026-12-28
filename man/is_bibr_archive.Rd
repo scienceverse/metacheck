@@ -13,8 +13,10 @@ is_bibr_archive(path)
 logical scalar
 }
 \description{
-Performs a fast header check verifying the leading uncompressed \code{mimetype}
-entry (\code{application/vnd.bibr.archive+zip}) of a \code{.bibr} container.
+Performs a fast raw-byte header check verifying the leading uncompressed
+\code{mimetype} entry (\code{application/vnd.bibr.archive+zip}) of a \code{.bibr} container.
+Safe on arbitrary binary files (including EPUBs and files containing NUL
+bytes).
 }
 \examples{
 tmp <- tempfile(fileext = ".bibr")

@@ -1,7 +1,7 @@
-#' Read in bibr JSON, grobid XML or a publisher's XML
+#' Read in bibr JSON, `.bibr` archives, grobid XML or a publisher's XML
 #'
-#' Reads the JSON bibr writes, the TEI XML Grobid writes, and the full-text
-#' XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
+#' Reads the JSON and `.bibr` archives bibr writes, the TEI XML Grobid writes,
+#' and the full-text XML publishers deliver: JATS (the Journal Article Tag Suite, in all its
 #' versions and the older NLM DTDs, as PLOS, Frontiers, eLife, SAGE, Taylor &
 #' Francis, APA, MDPI, Springer Nature, PubMed Central and many others
 #' deliver it, and as CERMINE writes it), Elsevier's XML (from its Article

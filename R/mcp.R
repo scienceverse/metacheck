@@ -19,9 +19,9 @@
 #'   with the same names.
 #'
 #' The tool `metacheck_check_paper` reads the file with [read()], so it takes
-#' a JSON, XML or Word (.docx) file. A PDF or a web page cannot be read: convert
-#' it first with [convert()]. A file that is not there or cannot be read gives
-#' an error, not an empty result.
+#' a JSON, single-paper `.bibr` archive, XML or Word (.docx) file. A PDF or a
+#' web page cannot be read: convert it first with [convert()]. A file that is
+#' not there or cannot be read gives an error, not an empty result.
 #'
 #' @name metacheck_mcp
 NULL
@@ -33,11 +33,11 @@ NULL
   list_modules = "List available metacheck check modules with titles and descriptions.",
   module_help = "Return documentation and metadata for a metacheck module.",
   check_paper = paste(
-    "Run one or more metacheck modules on a paper in a local file: a JSON, XML or Word (.docx) file.",
-    "A PDF or a web page cannot be read; it must first be converted to JSON with metacheck's convert() in R."),
+    "Run one or more metacheck modules on a paper in a local file: a JSON, single-paper .bibr archive, XML or Word (.docx) file.",
+    "A PDF or a web page cannot be read; it must first be converted to JSON or .bibr with metacheck's convert() in R."),
   check_text = "Run one or more metacheck modules directly on raw manuscript text."
 )
-.mcp_path_description <- "Path to the manuscript file (.json, .xml or .docx)."
+.mcp_path_description <- "Path to the manuscript file (.json, .bibr, .xml or .docx)."
 
 # The name of each tool starts with "metacheck_", in both servers, so that an
 # assistant connected to several servers can tell them apart. A name without
@@ -54,9 +54,16 @@ NULL
   if (dir.exists(path)) stop("Give the path of one file, not of a folder: ", path, call. = FALSE)
   if (!file.exists(path)) stop("There is no file at ", path, call. = FALSE)
   if (!grepl("\\.(json|xml|docx|bibr)$", path, ignore.case = TRUE)) {
-    stop("Metacheck reads JSON, XML and Word (.docx) files, not ", basename(path),
+    stop("Metacheck reads JSON, .bibr, XML and Word (.docx) files, not ", basename(path),
          ". Convert a PDF or a web page first with convert(), and check the ",
-         "JSON file it saves.", call. = FALSE)
+         "file it saves.", call. = FALSE)
+  }
+  if (grepl("\\.bibr$", path, ignore.case = TRUE) || is_bibr_archive(path)) {
+    insp <- inspect_bibr_archive(path)
+    if (!identical(insp$papers, 1L)) {
+      stop("metacheck_check_paper requires a single-paper .bibr archive, got ",
+           insp$papers, " papers in ", basename(path), call. = FALSE)
+    }
   }
   warned <- character(0)
   paper <- withCallingHandlers(read(path), warning = function(w) {

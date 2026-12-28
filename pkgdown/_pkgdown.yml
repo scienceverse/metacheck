@@ -78,6 +78,10 @@ reference:
   - '`write_bibr_jsonl`'
   - '`read_bibr_corpus`'
   - '`list_bibr_corpus`'
+  - '`is_bibr_archive`'
+  - '`inspect_bibr_archive`'
+  - '`read_bibr_archive`'
+  - '`write_bibr_archive`'
   - '`paper_validate`'
   - '`extraction_quality`'
 - title: Paper Database Corpora

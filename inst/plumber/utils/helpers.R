@@ -240,23 +240,31 @@ info_fields <- function(paper, fields) {
 }
 
 
-#' Read a paper from a bibr JSON file
+#' Read a paper from a bibr JSON or single-paper .bibr archive file
 #'
-#' @param file_path Path to bibr JSON file
+#' @param file_path Path to bibr JSON or .bibr archive file
 #' @param request_id Request ID for logging
 #' @return List with success status and either paper object or error message
 read_paper <- function(file_path, request_id) {
   logger::log_info("Reading paper: {request_id}")
 
-  # .read_bibr directly, NOT read(): read() swallows per-file errors into
-  # NULL, after which paperlist() throws a misleading error and print()s the
-  # parsed structure into the logs. The internal reader surfaces the real
-  # parse error so error_response() can return it to the client.
+  # .read_bibr / read_bibr_archive directly, NOT read(): read() swallows
+  # per-file errors into NULL, after which paperlist() throws a misleading
+  # error and print()s the parsed structure into the logs. The direct readers
+  # surface the real parse error so error_response() can return it to the client.
   result <- tryCatch(
     {
       if (metacheck::is_bibr_archive(file_path)) {
         logger::log_info("Reading .bibr archive file")
-        papers <- metacheck::read_bibr_archive(file_path)
+        insp <- metacheck::inspect_bibr_archive(file_path)
+        if (!identical(insp$papers, 1L)) {
+          stop("Expected a single-paper .bibr archive, got ", insp$papers, " papers",
+               call. = FALSE)
+        }
+        if (is.numeric(insp$raw_json_bytes) && insp$raw_json_bytes > 128 * 1024 * 1024) {
+          stop("Archive raw JSON payload exceeds API limit (128MB)", call. = FALSE)
+        }
+        papers <- metacheck::read_bibr_archive(file_path, verify = TRUE, deduplicate = FALSE)
         if (length(papers) != 1L) {
           stop("Expected a single-paper .bibr archive, got ", length(papers), " papers",
                call. = FALSE)

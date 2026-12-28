@@ -8,7 +8,8 @@ read_bibr_corpus(
   path,
   paper_ids = NULL,
   include_images = FALSE,
-  deduplicate = TRUE
+  deduplicate = TRUE,
+  raw = FALSE
 )
 }
 \arguments{
@@ -25,9 +26,14 @@ pushed down to Parquet scans when reading relational Parquet tables}
 \item{deduplicate}{if \code{TRUE} (the default), when the same \code{paper_id} appears
 in multiple shards (e.g. after \verb{bibr batch --force}), keep the newest
 shard's record while preserving first-seen order}
+
+\item{raw}{if \code{TRUE}, return a named list of lossless raw \code{bibr} export
+lists (preserving all 13.x extension fields) instead of converting to
+\code{scivrs_paper} objects}
 }
 \value{
-a \code{paperlist} object
+a \code{paperlist} object, or a named list of raw export lists when
+\code{raw = TRUE}
 }
 \description{
 Reads papers directly from any \code{bibr} corpus output layout:
