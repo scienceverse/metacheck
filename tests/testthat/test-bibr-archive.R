@@ -759,3 +759,182 @@ test_that("Parquet 13.x extras, NULL preservation, microsecond POSIXt, raw = TRU
   expect_equal(norm$metadata$extra_meta, "yes")
   expect_equal(norm$text[[1L]]$custom_tag, "ok")
 })
+
+
+test_that("paper_write() and convert_bibr() support opt-in .bibr format while keeping JSON default", {
+  skip_if_not(
+    nzchar(Sys.which("zstd")) ||
+      requireNamespace("archive", quietly = TRUE) ||
+      requireNamespace("arrow", quietly = TRUE),
+    "Zstd backend required for .bibr opt-in tests"
+  )
+
+  td <- withr::local_tempdir()
+  base_doc <- .bibr_parse_json_strict(
+    paste(readLines(test_path("fixtures/bibr12/v13_full.json"), warn = FALSE, encoding = "UTF-8"),
+          collapse = "\n"),
+    preserve_bigints = TRUE
+  )
+  doc1 <- base_doc
+  doc1$paper_id <- "opt-1"
+  doc2 <- base_doc
+  doc2$paper_id <- "opt-2"
+  doc2$metadata$title <- "Second Opt-In Paper"
+  doc2$metadata$title_formatted <- "Second Opt-In Paper"
+  src_arch <- file.path(td, "src_corpus.bibr")
+  write_bibr_archive(list(doc1, doc2), src_arch, compression_level = 3L)
+  papers <- read(src_arch)
+  p1 <- papers[[1L]]
+
+  # 1. paper_write() keeps JSON default
+  default_out <- paper_write(p1, "default_paper", td)
+  expect_true(grepl("\\.json$", default_out))
+  expect_false(is_bibr_archive(default_out))
+
+  # 2. paper_write(..., format = "bibr") and inferred ".bibr" extension
+  explicit_out <- paper_write(p1, "explicit_paper", td, format = "bibr")
+  expect_equal(basename(explicit_out), "explicit_paper.bibr")
+  expect_true(is_bibr_archive(explicit_out))
+  expect_equal(read(explicit_out)$paper_id, "opt-1")
+
+  inferred_out <- paper_write(p1, "inferred.bibr", td)
+  expect_equal(basename(inferred_out), "inferred.bibr")
+  expect_true(is_bibr_archive(inferred_out))
+
+  # 3. paper_write() on paperlist: single file_name -> one corpus .bibr (preserving per-paper
+  #    12.0 vs 13.0 schema versions!); NULL -> per-paper .bibr
+  mixed_papers <- paperlist(list(demopaper(), p1))
+  corpus_out <- paper_write(mixed_papers, "corpus.bibr", td)
+  expect_length(corpus_out, 1L)
+  expect_equal(basename(corpus_out), "corpus.bibr")
+  insp_mixed <- inspect_bibr_archive(corpus_out)
+  expect_equal(insp_mixed$papers, 2L)
+  expect_equal(insp_mixed$entries$schema_version, c("12.0", "13.0"))
+
+  per_dir <- file.path(td, "per_paper")
+  per_out <- paper_write(papers, save_path = per_dir, format = "bibr")
+  expect_length(per_out, 2L)
+  expect_true(all(grepl("\\.bibr$", per_out)))
+  expect_true(all(vapply(per_out, is_bibr_archive, logical(1))))
+
+  # 3b. Path traversal, Windows reserved names, collisions, and mismatched lengths rejected
+  for (bad_nm in c("../escape", "/tmp/abs", "sub/nested", "CON", "trailing.", ".hidden")) {
+    expect_error(paper_write(p1, bad_nm, td, format = "bibr"), "Invalid")
+  }
+  bad_p <- p1
+  bad_p$paper_id <- "../escape"
+  expect_error(paper_write(bad_p, save_path = td, format = "bibr"), "Invalid paper_id")
+  expect_error(paper_write(papers, c("same", "same.json"), td, format = "bibr"), "Filename collision")
+  expect_error(paper_write(papers, c("a", "b", "c"), td, format = "bibr"), "expects either 1 file_name")
+
+  # 4. convert_bibr(..., output_format = "bibr") on selfhosted, legacy server, bibr async, and surf
+  expect_equal(.bibr_output_filename("paper.xhtml", "bibr"), "paper.bibr")
+  expect_equal(.bibr_output_filename("a..pdf", "bibr"), "a..bibr")
+  expect_equal(.bibr_output_filename("a.pdf", "bibr"), "a.bibr")
+  expect_error(
+    convert_bibr(c("dir1/a.pdf", "dir2/a.docx"), save_path = td,
+                 backend = "selfhosted", output_format = "bibr"),
+    "Filename collision"
+  )
+
+  arch1_path <- file.path(td, "srv1.bibr")
+  write_bibr_archive(doc1, arch1_path, compression_level = 3L)
+  arch1_raw <- readBin(arch1_path, what = "raw", n = file.info(arch1_path)$size)
+  doc1_json_raw <- .bibr_compact_json_bytes(doc1)
+  pdf_path <- demofile("pdf")
+  expected_accept <- "application/vnd.bibr.archive+zip, application/json;q=0.9"
+
+  captured_reqs <- list()
+  httr2::local_mocked_responses(function(req) {
+    captured_reqs[[length(captured_reqs) + 1L]] <<- req
+    if (grepl("/papers/extract", req$url, fixed = TRUE)) {
+      if (grepl("format=bibr", req$url, fixed = TRUE)) {
+        return(httr2::response_json(status_code = 400L, body = list(detail = "format must be 'json' or 'parquet'")))
+      }
+      if (grepl("legacy.example", req$url, fixed = TRUE)) {
+        return(httr2::response(
+          status_code = 200L,
+          headers = list("Content-Type" = "application/json"),
+          body = doc1_json_raw
+        ))
+      }
+      return(httr2::response(
+        status_code = 200L,
+        headers = list("Content-Type" = "application/vnd.bibr.archive+zip"),
+        body = arch1_raw
+      ))
+    }
+    if (grepl("/papers/jobs$", req$url)) {
+      return(httr2::response_json(status_code = 202L, body = list(job_id = "j-bibr-1", status = "queued")))
+    }
+    if (grepl("/papers/jobs/j-bibr-1$", req$url)) {
+      return(httr2::response_json(status_code = 200L, body = list(job_id = "j-bibr-1", status = "succeeded")))
+    }
+    if (grepl("/papers/jobs/j-bibr-1/result", req$url, fixed = TRUE)) {
+      return(httr2::response(
+        status_code = 200L,
+        headers = list("Content-Type" = "application/vnd.bibr.archive+zip"),
+        body = arch1_raw
+      ))
+    }
+    if (grepl("/convert$", req$url)) {
+      return(httr2::response(
+        status_code = 200L,
+        headers = list("Content-Type" = "application/json"),
+        body = doc1_json_raw
+      ))
+    }
+    httr2::response(status_code = 404L)
+  })
+
+  # selfhosted via convert() forwarding output_format = "bibr" (negotiates Accept, no ?format=bibr)
+  self_dir <- file.path(td, "conv_self")
+  self_out <- convert(pdf_path, save_path = self_dir, method = "bibr",
+                      backend = "selfhosted", api_url = "http://localhost:8000",
+                      output_format = "bibr")
+  expect_true(grepl("\\.bibr$", self_out))
+  expect_identical(readBin(self_out, "raw", file.info(self_out)$size), arch1_raw)
+  expect_false(grepl("format=bibr", captured_reqs[[1L]]$url, fixed = TRUE))
+  expect_identical(captured_reqs[[1L]]$headers$Accept, expected_accept)
+
+  # Preceding bibr serve release returns JSON -> packed losslessly to .bibr
+  leg_dir <- file.path(td, "conv_legacy")
+  leg_out <- convert_bibr(pdf_path, save_path = leg_dir, backend = "selfhosted",
+                          api_url = "https://legacy.example", output_format = "bibr")
+  expect_true(grepl("\\.bibr$", leg_out))
+  expect_true(is_bibr_archive(leg_out))
+  expect_equal(read(leg_out)$paper_id, "opt-1")
+
+  # async bibr backend
+  bibr_dir <- file.path(td, "conv_bibr")
+  bibr_out <- convert_bibr(pdf_path, save_path = bibr_dir, backend = "bibr",
+                           api_url = "http://localhost:8000", poll_interval = 0.01,
+                           output_format = "bibr")
+  expect_true(grepl("\\.bibr$", bibr_out))
+  expect_identical(readBin(bibr_out, "raw", file.info(bibr_out)$size), arch1_raw)
+  res_req <- captured_reqs[[length(captured_reqs)]]
+  expect_false(grepl("format=bibr", res_req$url, fixed = TRUE))
+  expect_identical(res_req$headers$Accept, expected_accept)
+
+  # surf backend returns JSON and auto-packs losslessly into .bibr
+  surf_dir <- file.path(td, "conv_surf")
+  surf_out <- convert_bibr(pdf_path, save_path = surf_dir, backend = "surf",
+                           api_url = "https://surf.example/api",
+                           output_format = "bibr")
+  expect_true(grepl("\\.bibr$", surf_out))
+  expect_true(is_bibr_archive(surf_out))
+  expect_equal(read(surf_out)$paper_id, "opt-1")
+
+  # Malformed .bibr (mimetype-only) and unsupported schema 11.0 JSON are refused
+  z_bad <- file.path(td, "mime_only.bibr")
+  zst <- .bibr_zip_stream_open(z_bad)
+  .bibr_zip_stream_add(zst, "mimetype", charToRaw(.bibr_archive_mimetype))
+  .bibr_zip_stream_close(zst)
+  bad_raw <- readBin(z_bad, "raw", file.info(z_bad)$size)
+  expect_error(.bibr_save_result(bad_raw, pdf_path, file.path(td, "bad_out"), "bibr"))
+  expect_error(
+    .bibr_save_result(charToRaw('{"paper_id":"old","schema_version":"11.0"}'),
+                      pdf_path, file.path(td, "bad_v11"), "bibr"),
+    "12.x/13.x"
+  )
+})

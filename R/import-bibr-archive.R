@@ -2891,9 +2891,35 @@ read_bibr_archive <- function(path,
   }
 }
 
+.bibr_preflight_archive_writer <- function() {
+  .bibr_sha256_raw(raw(0))
+  has_zstd <- requireNamespace("archive", quietly = TRUE) ||
+    .bibr_arrow_has_zstd() ||
+    nzchar(Sys.which("zstd"))
+  if (!isTRUE(has_zstd)) {
+    stop("Writing .bibr archives requires the `archive` or `arrow` R package, ",
+         "or a `zstd` command-line binary.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 .bibr_paper_to_plain_payload <- function(item, schema_version = "13.0") {
   if (.is_paper(item)) {
-    obj <- .json_exact_doubles(.paper_to_bibr12(item, schema_version))
+    target_sv <- schema_version
+    if (identical(target_sv, "auto")) {
+      if (.is_bibr12(item)) {
+        src_sv <- item$info$schema_version[[1L]]
+        converted <- !identical(item$extraction$producer$name, "bibr")
+        if (identical(src_sv, "12.0") || (identical(src_sv, "12.6") && converted)) {
+          target_sv <- "12.0"
+        } else {
+          target_sv <- "13.0"
+        }
+      } else {
+        target_sv <- "13.0"
+      }
+    }
+    obj <- .json_exact_doubles(.paper_to_bibr12(item, target_sv))
     txt <- as.character(jsonlite::toJSON(
       obj,
       na = "null",
@@ -3117,8 +3143,9 @@ read_bibr_archive <- function(path,
 #' @param path destination `.bibr` file path (or destination directory when
 #'   `shard_size` is provided; new shards continue after any existing
 #'   `part-NNNNN.bibr` files)
-#' @param schema_version `"13.0"` (the default) or `"12.0"` (used when
-#'   converting `scivrs_paper` objects)
+#' @param schema_version `"13.0"` (the default), `"12.0"`, or `"auto"` (selects
+#'   each paper's native `"12.0"` / `"12.6"` / `"13.0"` projection independently
+#'   when converting `scivrs_paper` objects)
 #' @param profile `"full"` (the default, lossless for raw export lists) or
 #'   `"core"` (retains only the portable CC0 `CoreExtractionExport` extraction
 #'   keys)
@@ -3149,8 +3176,8 @@ write_bibr_archive <- function(paper,
                                drop_table_html = FALSE,
                                shard_size = NULL) {
   if (!is.character(schema_version) || length(schema_version) != 1L ||
-      !schema_version %in% c("12.0", "13.0")) {
-    stop("schema_version must be \"12.0\" or \"13.0\"", call. = FALSE)
+      !schema_version %in% c("12.0", "13.0", "auto")) {
+    stop("schema_version must be \"12.0\", \"13.0\", or \"auto\"", call. = FALSE)
   }
   profile <- match.arg(profile)
   compression_level <- .bibr_strict_int(compression_level, "compression_level",

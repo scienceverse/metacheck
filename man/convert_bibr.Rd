@@ -19,7 +19,8 @@ convert_bibr(
   max_retry_wait = 120,
   include_region_meta = NULL,
   enrich_references = NULL,
-  ocr_mode = NULL
+  ocr_mode = NULL,
+  output_format = c("json", "bibr")
 )
 }
 \arguments{
@@ -79,9 +80,18 @@ metadata in the export (default \code{NULL}, server default)}
 \item{ocr_mode}{Optional character string for \code{"bibr"} and
 \code{"selfhosted"} backends selecting the OCR mode (e.g. \code{"auto"},
 \code{"force"}, \code{"off"}; default \code{NULL}, server default)}
+
+\item{output_format}{Output format to save: \code{"json"} (the default) or
+\code{"bibr"} (Zstd-compressed \code{.bibr} v1 archive). With
+\code{"bibr"}, the \code{"bibr"} and \code{"selfhosted"} backends negotiate
+\code{Accept: application/vnd.bibr.archive+zip, application/json;q=0.9} so
+\code{bibr serve} 0.10.0+ returns a native \code{.bibr} archive while older
+servers transparently return JSON that is packed locally with
+\code{\link[=write_bibr_archive]{write_bibr_archive()}}; the \code{"surf"} and \code{"scivrs"} backends
+pack the returned bibr export locally.}
 }
 \value{
-Path(s) to the saved JSON file(s)
+Path(s) to the saved JSON or \code{.bibr} file(s)
 }
 \description{
 Converts document files (PDF, DOC, DOCX) to structured JSON using the bibr

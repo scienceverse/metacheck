@@ -75,8 +75,16 @@
 #' @param ocr_mode Optional character string for \code{"bibr"} and
 #'   \code{"selfhosted"} backends selecting the OCR mode (e.g. \code{"auto"},
 #'   \code{"force"}, \code{"off"}; default \code{NULL}, server default)
+#' @param output_format Output format to save: \code{"json"} (the default) or
+#'   \code{"bibr"} (Zstd-compressed \code{.bibr} v1 archive). With
+#'   \code{"bibr"}, the \code{"bibr"} and \code{"selfhosted"} backends negotiate
+#'   \code{Accept: application/vnd.bibr.archive+zip, application/json;q=0.9} so
+#'   \code{bibr serve} 0.10.0+ returns a native \code{.bibr} archive while older
+#'   servers transparently return JSON that is packed locally with
+#'   [write_bibr_archive()]; the \code{"surf"} and \code{"scivrs"} backends
+#'   pack the returned bibr export locally.
 #'
-#' @return Path(s) to the saved JSON file(s)
+#' @return Path(s) to the saved JSON or \code{.bibr} file(s)
 #' @export
 #'
 #' @examples
@@ -116,8 +124,10 @@ convert_bibr <- function(file_path,
                          max_retry_wait = 120,
                          include_region_meta = NULL,
                          enrich_references = NULL,
-                         ocr_mode = NULL) {
+                         ocr_mode = NULL,
+                         output_format = c("json", "bibr")) {
   backend <- match.arg(backend)
+  output_format <- match.arg(output_format)
   # before any file is sent to a server: there is no default folder
   force(save_path)
 
@@ -212,6 +222,10 @@ convert_bibr <- function(file_path,
   }
 
   # handle directory or multiple files ----
+  if (identical(output_format, "bibr") && backend %in% c("surf", "scivrs")) {
+    .bibr_preflight_archive_writer()
+  }
+
   if (length(file_path) == 1 && dir.exists(file_path)) {
     dir_path <- file_path
     pat <- if (backend %in% c("bibr", "selfhosted")) {
@@ -226,6 +240,18 @@ convert_bibr <- function(file_path,
   }
 
   if (length(file_path) > 1) {
+    if (identical(output_format, "bibr")) {
+      out_names <- vapply(file_path, .bibr_output_filename, character(1),
+                          output_format = "bibr", USE.NAMES = FALSE)
+      dup <- duplicated(tolower(out_names))
+      if (any(dup)) {
+        stop(
+          "Filename collision for output_format = \"bibr\": multiple input files map to '",
+          out_names[which(dup)[[1L]]], "'",
+          call. = FALSE
+        )
+      }
+    }
     pb <- pb(length(file_path), "Converting :current/:total [:bar] (:what)")
     recur_key <- if (suppress_bibr_key) "" else api_key
     json_paths <- sapply(file_path, \(fp) {
@@ -245,7 +271,8 @@ convert_bibr <- function(file_path,
                      max_retry_wait = max_retry_wait,
                      include_region_meta = include_region_meta,
                      enrich_references = enrich_references,
-                     ocr_mode = ocr_mode),
+                     ocr_mode = ocr_mode,
+                     output_format = output_format),
         error = \(e) {
           if (inherits(e, "metacheck_bibr_auth_error")) stop(e)
           logger("convert_bibr", conditionMessage(e))
@@ -273,7 +300,8 @@ convert_bibr <- function(file_path,
       max_retries = max_retries, max_retry_wait = max_retry_wait,
       include_region_meta = include_region_meta,
       enrich_references = enrich_references,
-      ocr_mode = ocr_mode
+      ocr_mode = ocr_mode,
+      output_format = output_format
     ),
     selfhosted = .bibr_request_selfhosted(
       file_path, api_url, include_figures,
@@ -282,12 +310,13 @@ convert_bibr <- function(file_path,
       max_retries = max_retries, max_retry_wait = max_retry_wait,
       include_region_meta = include_region_meta,
       enrich_references = enrich_references,
-      ocr_mode = ocr_mode
+      ocr_mode = ocr_mode,
+      output_format = output_format
     )
   )
 
   # save result ----
-  .bibr_save_result(contents, file_path, save_path)
+  .bibr_save_result(contents, file_path, save_path, output_format = output_format)
 }
 
 #' Format Bib Authors
@@ -806,8 +835,9 @@ format_bib_authors <- function(authors) {
   invisible(NULL)
 }
 
-.bibr_call <- function(sess, req, doing, allow_no_response = FALSE) {
-  req <- httr2::req_headers(req, Accept = "application/json")
+.bibr_call <- function(sess, req, doing, allow_no_response = FALSE,
+                       accept = "application/json") {
+  req <- httr2::req_headers(req, Accept = accept)
   if (!is.null(sess$api_key)) {
     req <- httr2::req_auth_bearer_token(req, sess$api_key)
   }
@@ -918,7 +948,8 @@ format_bib_authors <- function(authors) {
                                 max_retries = 5, max_retry_wait = 120,
                                 include_region_meta = NULL,
                                 enrich_references = NULL,
-                                ocr_mode = NULL) {
+                                ocr_mode = NULL,
+                                output_format = "json") {
   sess <- .bibr_session(api_url, api_key, timeout, max_retries, max_retry_wait,
                         follow_redirects = FALSE)
 
@@ -1003,8 +1034,25 @@ format_bib_authors <- function(authors) {
         res_req <- httr2::request(api_url) |>
           httr2::req_url_path_append("papers", "jobs", job_id_enc, "result") |>
           httr2::req_timeout(300)
-        rresp <- .bibr_call(sess, res_req, fetching, allow_no_response = TRUE)
+        res_accept <- if (identical(output_format, "bibr")) {
+          paste0(.bibr_archive_mimetype, ", application/json;q=0.9")
+        } else {
+          "application/json"
+        }
+        rresp <- .bibr_call(sess, res_req, fetching, allow_no_response = TRUE,
+                            accept = res_accept)
         if (!is.null(rresp) && httr2::resp_status(rresp) == 200L) {
+          raw_body <- httr2::resp_body_raw(rresp)
+          if (identical(output_format, "bibr")) {
+            if (is_bibr_archive(raw_body) || length(.bibr_json_obj(rresp))) {
+              return(raw_body)
+            }
+            stop(
+              "The bibr server answered the .bibr result request with neither a .bibr archive ",
+              "nor a paper JSON object. Is BIBR_URL the address of the bibr API?",
+              call. = FALSE
+            )
+          }
           if (!length(.bibr_json_obj(rresp))) {
             stop(
               "The bibr server answered the result request with something that is not a paper ",
@@ -1012,7 +1060,7 @@ format_bib_authors <- function(authors) {
               call. = FALSE
             )
           }
-          return(httr2::resp_body_raw(rresp))
+          return(raw_body)
         }
         if (is_unavail(rresp)) {
           outage(rresp, fetching)
@@ -1051,11 +1099,17 @@ format_bib_authors <- function(authors) {
                                       max_retries = 5, max_retry_wait = 120,
                                       include_region_meta = NULL,
                                       enrich_references = NULL,
-                                      ocr_mode = NULL) {
+                                      ocr_mode = NULL,
+                                      output_format = "json") {
   sess <- .bibr_session(api_url, api_key, timeout, max_retries, max_retry_wait,
                         follow_redirects = is.null(api_key) || !nzchar(api_key))
   req <- httr2::request(api_url) |>
     httr2::req_url_path_append("papers", "extract")
+  req_accept <- if (identical(output_format, "bibr")) {
+    paste0(.bibr_archive_mimetype, ", application/json;q=0.9")
+  } else {
+    "application/json"
+  }
 
   body <- list(
     .req = req,
@@ -1069,7 +1123,7 @@ format_bib_authors <- function(authors) {
   req <- do.call(httr2::req_body_multipart, body) |>
     httr2::req_timeout(timeout)
 
-  resp <- .bibr_call(sess, req, "extracting the paper")
+  resp <- .bibr_call(sess, req, "extracting the paper", accept = req_accept)
 
   if (httr2::resp_status(resp) != 200L) {
     code <- httr2::resp_status(resp)
@@ -1081,17 +1135,70 @@ format_bib_authors <- function(authors) {
          call. = FALSE)
   }
 
-  httr2::resp_body_raw(resp)
+  raw_body <- httr2::resp_body_raw(resp)
+  if (identical(output_format, "bibr") &&
+      !is_bibr_archive(raw_body) && !length(.bibr_json_obj(resp))) {
+    stop(
+      "The bibr server answered the .bibr extract request with neither a .bibr archive ",
+      "nor a paper JSON object.",
+      call. = FALSE
+    )
+  }
+  raw_body
 }
 
 
-#' Save raw bibr result to a JSON file
+.bibr_output_filename <- function(file_path, output_format = "json") {
+  bn <- basename(file_path)
+  if (identical(output_format, "bibr")) {
+    stem <- sub("(?<=.)\\.[^.]+$", "", bn, perl = TRUE)
+    return(paste0(stem, ".bibr"))
+  }
+  gsub("\\..{1,4}$", "\\.json", x = bn)
+}
+
+
+#' Save raw bibr result to a JSON or .bibr archive file
 #' @noRd
-.bibr_save_result <- function(contents, file_path, save_path) {
+.bibr_save_result <- function(contents, file_path, save_path, output_format = "json") {
   dir.create(save_path, showWarnings = FALSE, recursive = TRUE)
-  json_path <- basename(file_path) |>
-    gsub("\\..{1,4}$", "\\.json", x = _) |>
-    file.path(save_path, x = _)
+  if (identical(output_format, "bibr")) {
+    out_name <- .bibr_output_filename(file_path, "bibr")
+    out_path <- file.path(save_path, out_name)
+    if (is_bibr_archive(contents)) {
+      tmp <- tempfile(pattern = ".bibr-", tmpdir = save_path, fileext = ".tmp")
+      published <- FALSE
+      on.exit(if (!published && file.exists(tmp)) unlink(tmp), add = TRUE)
+      writeBin(contents, tmp)
+      insp <- inspect_bibr_archive(tmp)
+      if (!identical(insp$papers, 1L)) {
+        stop("Expected a single-paper .bibr archive, got ", insp$papers, " papers", call. = FALSE)
+      }
+      read_bibr_archive(tmp, verify = TRUE, raw = TRUE)
+      if (!file.rename(tmp, out_path)) {
+        stop("Failed to publish verified .bibr archive to ", out_path, call. = FALSE)
+      }
+      published <- TRUE
+      return(out_path)
+    }
+    txt <- rawToChar(contents)
+    Encoding(txt) <- "UTF-8"
+    obj <- .bibr_parse_json_strict(txt, label = basename(file_path), preserve_bigints = TRUE)
+    if (!is.list(obj) ||
+        !is.character(obj$schema_version) || length(obj$schema_version) != 1L ||
+        is.na(obj$schema_version) || !grepl("^(12|13)\\.", obj$schema_version) ||
+        !is.character(obj$paper_id) || length(obj$paper_id) != 1L ||
+        is.na(obj$paper_id) || !nzchar(obj$paper_id)) {
+      stop(
+        "Cannot save as .bibr archive: server did not return a .bibr archive or a ",
+        "bibr 12.x/13.x JSON export.",
+        call. = FALSE
+      )
+    }
+    write_bibr_archive(obj, out_path)
+    return(out_path)
+  }
+  json_path <- file.path(save_path, .bibr_output_filename(file_path, "json"))
   writeBin(contents, json_path)
   json_path
 }

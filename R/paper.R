@@ -804,19 +804,28 @@ ref_table <- function(paper) {
 
 #' Write paper
 #'
-#' Save a paper as a JSON file.
+#' Save a paper (or `paperlist`) as a JSON file or a Zstd-compressed `.bibr` v1
+#' archive.
 #'
-#' @param paper a paper object
-#' @param file_name the name of the file (if NULL, defaults to the paper_id)
-#' @param save_path the directory to save the JSON file in; there is no default, because CRAN does not allow writing into the
-#'   working directory unless you ask for it
-#' @param schema_version NULL (the default) saves the paper object as is;
-#'   "12.0" saves a bibr export schema 12.0 (or 12.6 for publisher XML) file;
-#'   "13.0" saves a bibr export schema 13.0 file. The file keeps the paper's
-#'   extraction block (a bibr export keeps bibr as its producer and the time
-#'   bibr extracted it) and names metacheck as the converter.
+#' @param paper a paper object (or `paperlist`)
+#' @param file_name the name of the file (if NULL, defaults to the paper_id).
+#'   When `format` is omitted and `file_name` ends with `.bibr`, `.bibr` output
+#'   is selected automatically. For a `paperlist` in `.bibr` mode, passing a
+#'   single `file_name` writes all papers into one multi-paper `.bibr` archive.
+#' @param save_path the directory to save the file(s) in; there is no default,
+#'   because CRAN does not allow writing into the working directory unless you
+#'   ask for it
+#' @param schema_version NULL (the default) saves the paper object as is in JSON
+#'   mode (or infers `"12.0"` / `"13.0"` in `.bibr` mode); `"12.0"` saves a bibr
+#'   export schema 12.0 (or 12.6 for publisher XML) file; `"13.0"` saves a bibr
+#'   export schema 13.0 file. The file keeps the paper's extraction block (a bibr
+#'   export keeps bibr as its producer and the time bibr extracted it) and names
+#'   metacheck as the converter.
+#' @param format `"json"` (the default) for pretty-printed JSON, or `"bibr"` for
+#'   a Zstd-compressed `.bibr` v1 archive written via [write_bibr_archive()].
+#'   Inferred as `"bibr"` when omitted and `file_name` ends with `.bibr`.
 #'
-#' @returns the path to the JSON file
+#' @returns the path(s) to the written file(s)
 #' @export
 #'
 #' @examples
@@ -825,21 +834,78 @@ ref_table <- function(paper) {
 #' json <- paper_write(paper, "new_paper", tempdir())
 #' read(json)$info$title
 paper_write <- function(paper, file_name = NULL, save_path,
-                        schema_version = NULL) {
+                        schema_version = NULL,
+                        format = c("json", "bibr")) {
   if (!is.null(schema_version) && !schema_version %in% c("12.0", "13.0")) {
     stop("schema_version must be NULL, \"12.0\", or \"13.0\"", call. = FALSE)
+  }
+
+  if (missing(format) && is.character(file_name) && length(file_name) >= 1L &&
+      all(grepl("\\.bibr$", file_name, ignore.case = TRUE))) {
+    format <- "bibr"
+  } else {
+    format <- match.arg(format)
   }
 
   # made before its full path is asked for, which warned for a new folder
   dir.create(save_path, showWarnings = FALSE, recursive = TRUE)
   save_path <- normalizePath(save_path)
 
+  if (identical(format, "bibr")) {
+    target_sv <- schema_version %||% "auto"
+
+    if (.is_paper_list(paper)) {
+      if (!is.null(file_name) && length(file_name) == 1L) {
+        stem <- gsub("\\.(bibr|json|zip)$", "", x = file_name, ignore.case = TRUE)
+        out_path <- .paper_safe_child(save_path, stem, ".bibr")
+        write_bibr_archive(paper, out_path, schema_version = target_sv)
+        return(invisible(out_path))
+      }
+      names_vec <- if (is.null(file_name)) names(paper) else as.character(file_name)
+      if (length(names_vec) != length(paper)) {
+        stop(
+          "paper_write(format = \"bibr\") expects either 1 file_name (for a single ",
+          "corpus archive) or ", length(paper), " names (got ", length(names_vec), ")",
+          call. = FALSE
+        )
+      }
+      lbl <- if (is.null(file_name)) "paper_id" else "file_name"
+      dests <- vapply(names_vec, \(nm) {
+        stem <- gsub("\\.(bibr|json|zip)$", "", x = nm, ignore.case = TRUE)
+        .paper_safe_child(save_path, stem, ".bibr", label = lbl)
+      }, character(1), USE.NAMES = FALSE)
+      dup_idx <- duplicated(tolower(dests))
+      if (any(dup_idx)) {
+        stop(
+          "Filename collision in paper_write(format = \"bibr\"): multiple papers map to '",
+          basename(dests[which(dup_idx)[[1L]]]), "'",
+          call. = FALSE
+        )
+      }
+      pb <- pb(length(paper), ":what [:bar] :current/:total")
+      pb$tick(0, list(what = "Saving..."))
+      for (i in seq_along(paper)) {
+        write_bibr_archive(paper[[i]], dests[[i]], schema_version = target_sv)
+        pb$tick(1, list(what = basename(dests[[i]])))
+      }
+      names(dests) <- names(paper)
+      return(invisible(dests))
+    }
+
+    lbl <- if (is.null(file_name)) "paper_id" else "file_name"
+    raw_name <- if (is.null(file_name)) paper$paper_id else file_name
+    stem <- gsub("\\.(bibr|json|zip)$", "", x = raw_name, ignore.case = TRUE)
+    out_path <- .paper_safe_child(save_path, stem, ".bibr", label = lbl)
+    write_bibr_archive(paper, out_path, schema_version = target_sv)
+    return(invisible(out_path))
+  }
+
   if (.is_paper_list(paper)) {
     if (is.null(file_name)) file_name <- names(paper)
     pb <- pb(length(paper), ":what [:bar] :current/:total")
     pb$tick(0, list(what = "Saving..."))
     json_paths <- mapply(\(p, f, s) {
-      jp <- paper_write(p, f, s, schema_version)
+      jp <- paper_write(p, f, s, schema_version, format = "json")
       pb$tick(1, list(what = f))
       jp
     }, paper, file_name, save_path)
@@ -847,9 +913,10 @@ paper_write <- function(paper, file_name = NULL, save_path,
     return(invisible(json_paths))
   }
 
+  lbl <- if (is.null(file_name)) "paper_id" else "file_name"
   if (is.null(file_name)) file_name <- paper$paper_id
   file_name <- gsub("\\.(json|zip)$", "", x = file_name)
-  json_path <- file.path(save_path, paste0(file_name, ".json"))
+  json_path <- .paper_safe_child(save_path, file_name, ".json", label = lbl)
 
   if (!is.null(schema_version)) {
     # digits = NA writes 15 significant digits, so rewriting a bibr export
@@ -872,6 +939,38 @@ paper_write <- function(paper, file_name = NULL, save_path,
                        pretty = TRUE)
 
   invisible(json_path)
+}
+
+
+.paper_windows_reserved <- c(
+  "con", "prn", "aux", "nul",
+  paste0("com", 1:9), paste0("lpt", 1:9)
+)
+
+.paper_validate_stem <- function(stem, label = "file_name") {
+  if (!is.character(stem) || length(stem) != 1L || is.na(stem) || !nzchar(stem) ||
+      grepl("[/\\\\:]", stem) || grepl("[[:cntrl:]]", stem) ||
+      stem %in% c(".", "..") ||
+      startsWith(stem, ".") ||
+      grepl("[. ]$", stem) ||
+      tolower(sub("\\..*$", "", stem)) %in% .paper_windows_reserved) {
+    stop(
+      "Invalid ", label, " '", stem, "': must be a single safe filename without ",
+      "path separators or traversal components",
+      call. = FALSE
+    )
+  }
+  stem
+}
+
+.paper_safe_child <- function(save_path, stem, ext, label = "file_name") {
+  safe_stem <- .paper_validate_stem(stem, label = label)
+  dest <- file.path(save_path, paste0(safe_stem, ext))
+  parent_norm <- normalizePath(dirname(dest), mustWork = FALSE)
+  if (!identical(parent_norm, save_path)) {
+    stop("Destination path for ", label, " '", stem, "' escapes save_path", call. = FALSE)
+  }
+  dest
 }
 
 

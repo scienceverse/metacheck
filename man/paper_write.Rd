@@ -4,27 +4,43 @@
 \alias{paper_write}
 \title{Write paper}
 \usage{
-paper_write(paper, file_name = NULL, save_path, schema_version = NULL)
+paper_write(
+  paper,
+  file_name = NULL,
+  save_path,
+  schema_version = NULL,
+  format = c("json", "bibr")
+)
 }
 \arguments{
-\item{paper}{a paper object}
+\item{paper}{a paper object (or \code{paperlist})}
 
-\item{file_name}{the name of the file (if NULL, defaults to the paper_id)}
+\item{file_name}{the name of the file (if NULL, defaults to the paper_id).
+When \code{format} is omitted and \code{file_name} ends with \code{.bibr}, \code{.bibr} output
+is selected automatically. For a \code{paperlist} in \code{.bibr} mode, passing a
+single \code{file_name} writes all papers into one multi-paper \code{.bibr} archive.}
 
-\item{save_path}{the directory to save the JSON file in; there is no default, because CRAN does not allow writing into the
-working directory unless you ask for it}
+\item{save_path}{the directory to save the file(s) in; there is no default,
+because CRAN does not allow writing into the working directory unless you
+ask for it}
 
-\item{schema_version}{NULL (the default) saves the paper object as is;
-"12.0" saves a bibr export schema 12.0 (or 12.6 for publisher XML) file;
-"13.0" saves a bibr export schema 13.0 file. The file keeps the paper's
-extraction block (a bibr export keeps bibr as its producer and the time
-bibr extracted it) and names metacheck as the converter.}
+\item{schema_version}{NULL (the default) saves the paper object as is in JSON
+mode (or infers \code{"12.0"} / \code{"13.0"} in \code{.bibr} mode); \code{"12.0"} saves a bibr
+export schema 12.0 (or 12.6 for publisher XML) file; \code{"13.0"} saves a bibr
+export schema 13.0 file. The file keeps the paper's extraction block (a bibr
+export keeps bibr as its producer and the time bibr extracted it) and names
+metacheck as the converter.}
+
+\item{format}{\code{"json"} (the default) for pretty-printed JSON, or \code{"bibr"} for
+a Zstd-compressed \code{.bibr} v1 archive written via \code{\link[=write_bibr_archive]{write_bibr_archive()}}.
+Inferred as \code{"bibr"} when omitted and \code{file_name} ends with \code{.bibr}.}
 }
 \value{
-the path to the JSON file
+the path(s) to the written file(s)
 }
 \description{
-Save a paper as a JSON file.
+Save a paper (or \code{paperlist}) as a JSON file or a Zstd-compressed \code{.bibr} v1
+archive.
 }
 \examples{
 paper <- demopaper()

@@ -22,8 +22,9 @@ write_bibr_archive(
 \code{shard_size} is provided; new shards continue after any existing
 \code{part-NNNNN.bibr} files)}
 
-\item{schema_version}{\code{"13.0"} (the default) or \code{"12.0"} (used when
-converting \code{scivrs_paper} objects)}
+\item{schema_version}{\code{"13.0"} (the default), \code{"12.0"}, or \code{"auto"} (selects
+each paper's native \code{"12.0"} / \code{"12.6"} / \code{"13.0"} projection independently
+when converting \code{scivrs_paper} objects)}
 
 \item{profile}{\code{"full"} (the default, lossless for raw export lists) or
 \code{"core"} (retains only the portable CC0 \code{CoreExtractionExport} extraction
