@@ -716,6 +716,13 @@
         "text_id": {
           "description": "The text row holding the note",
           "type": "integer"
+        },
+        "type": {
+          "description": "metacheck only, not in a bibr export: the type a publisher's XML gives the note, e.g. corresp, equal, present-address, edited-by, other; bio for an author's biography",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

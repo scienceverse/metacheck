@@ -334,24 +334,36 @@
     lines <- vapply(.xml_all(corr, ".//line"), \(l) .tei_squish(xml2::xml_text(l)), character(1))
     lines <- lines[nzchar(lines) & !grepl("^correspondence$", lines, ignore.case = TRUE)]
     emails <- vapply(.xml_all(corr, ".//email"), \(e) .tei_squish(xml2::xml_text(e)), character(1))
-    author_notes <- c(author_notes, paste0("<corresp>", esc(paste(lines, collapse = "; ")),
-                                           paste0(" <email>", esc(emails), "</email>", collapse = ""),
-                                           "</corresp>"))
+    # the lines hold the addresses: each is tagged where it stands
+    corr_text <- esc(paste(lines, collapse = "; "))
+    for (e in unique(esc(emails[nzchar(emails)]))) {
+      tagged <- paste0("<email>", e, "</email>")
+      corr_text <- if (grepl(e, corr_text, fixed = TRUE)) {
+        sub(e, tagged, corr_text, fixed = TRUE)
+      } else {
+        paste(corr_text, tagged)
+      }
+    }
+    author_notes <- c(author_notes, paste0("<corresp>", corr_text, "</corresp>"))
   }
   for (n in .xml_all(header, "./noteGroup/note")) {
     type <- xml2::xml_attr(n, "type") %NA% "other"
     ps <- vapply(.xml_all(n, ".//p"), \(p) .tei_squish(xml2::xml_text(p)), character(1))
     ps <- ps[nzchar(ps)]
+    # half of these notes have their words in no paragraph
+    if (!length(ps)) ps <- .tei_squish(xml2::xml_text(n))
+    if (!nzchar(ps[1])) next
     if (type == "funding") {
       # the first paragraph is the heading "Funding information"
       if (length(ps) > 1 && grepl("^funding( information)?$", ps[1], ignore.case = TRUE)) ps <- ps[-1]
       funding_stmt <- c(funding_stmt, paste(ps, collapse = " "))
     } else if (type == "handlingEditor") {
-      # the editor is also a creator when the file names one
-      if (!has_editor) {
-        t <- sub("\\s*handling editor\\s*$", "", paste(ps, collapse = " "), ignore.case = TRUE)
-        author_notes <- c(author_notes, sprintf("<fn fn-type=\"edited-by\"><p>Handling Editor: %s</p></fn>", esc(t)))
-      }
+      # the editor is also a creator when the file names one: then the note
+      # has a type that is not read as a contributor again
+      t <- gsub("^\\s*handling editor\\s*:?\\s*|\\s*handling editor\\s*$", "",
+                paste(ps, collapse = " "), ignore.case = TRUE)
+      author_notes <- c(author_notes, sprintf("<fn fn-type=\"%s\"><p>Handling Editor: %s</p></fn>",
+                                              if (has_editor) "handling-editor" else "edited-by", esc(t)))
     } else {
       fn_type <- switch(type, equal = "equal", "other")
       author_notes <- c(author_notes, sprintf("<fn fn-type=\"%s\"><p>%s</p></fn>", fn_type,

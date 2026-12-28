@@ -310,8 +310,9 @@ power <- function(paper, seed = 8675309, llm = llm_use()) {
 
   # the number of separate studies, and of studies without a power analysis,
   # in papers with several studies and a reported power analysis
-  summary_table$power_studies <- NA_integer_
-  summary_table$power_studies_without <- NA_integer_
+  # (rep(): an empty paper list has no rows, "replacement has 1 row", U79)
+  summary_table$power_studies <- rep(NA_integer_, nrow(summary_table))
+  summary_table$power_studies_without <- rep(NA_integer_, nrow(summary_table))
   if (nrow(table) > 0) {
     at <- match(summary_table$paper_id, per_study$paper_id)
     summary_table$power_studies <- per_study$power_studies[at]
