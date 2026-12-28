@@ -1240,9 +1240,12 @@ openalex_doi <- function(doi, select = NULL) {
     failed <- is.null(resp) || inherits(resp, "error") || httr2::resp_status(resp) >= 400
     limit <- if (!failed) NULL else .openalex_limit(resp)
     oa[[i]] <- if (!is.null(limit)) list(DOI = doi[i], error = limit) else
-      if (failed) list(DOI = doi[i], error = "not found") else
+      if (failed) {
+        reason <- .unread_reason(resp)
+        list(DOI = doi[i], error = if (reason == "unfound") "not found" else reason)
+      } else
       tryCatch(.openalex_add_abstract(httr2::resp_body_json(resp)),
-               error = \(e) list(DOI = doi[i], error = "not found"))
+               error = \(e) list(DOI = doi[i], error = "parse_error"))
   }
   return(oa)
 }

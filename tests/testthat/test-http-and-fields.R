@@ -97,3 +97,114 @@ test_that("core offline paper modules run without warnPartialMatchDollar warning
   })
   expect_length(partial_warnings, 0L)
 })
+
+test_that("a refused request or an archive that does not answer is not 'unfound' (#974)", {
+  expect_equal(.unread_reason(NULL), "unreachable")
+  expect_equal(.unread_reason(httr2::response(404)), "unfound")
+  expect_equal(.unread_reason(httr2::response(410)), "unfound")
+  expect_equal(.unread_reason(httr2::response(403)), "HTTP 403")
+  expect_equal(.unread_reason(httr2::response(400)), "HTTP 400")
+  expect_equal(.unread_reason(httr2::response(400), gone = 400L), "unfound")
+  expect_warning(.unread_warning("x", "unfound", "Dryad"), "x could not be found on Dryad", fixed = TRUE)
+  expect_warning(.unread_warning("x", "unreachable"), "x could not be read: the archive did not answer", fixed = TRUE)
+  expect_warning(.unread_warning("x", "HTTP 403", "Dryad"), "Dryad answered HTTP 403", fixed = TRUE)
+
+  # every repository function, for a missing record, a refusal, a server error
+  # and no answer. Requests are not repeated and do not leave the computer.
+  local_mocked_bindings(online = function(...) TRUE)
+  withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
+  real_batch <- .batch_query
+  local_mocked_bindings(.batch_query = function(..., max_tries) real_batch(..., max_tries = 1))
+  uuid <- "0a1b2c3d-1111-4222-8333-444455556666"
+  read <- list(
+    zenodo = \() zenodo_info("https://zenodo.org/records/8416391"),
+    figshare = \() figshare_info("https://doi.org/10.6084/m9.figshare.1008334"),
+    fourtu = \() researchdata4tu_info("https://doi.org/10.4121/21257379"),
+    dryad = \() dryad_info("https://doi.org/10.5061/dryad.9ghx3ffmz"),
+    dataverse = \() dataverse_info("https://doi.org/10.7910/DVN/8KH0GB"),
+    mendeley = \() mendeley_info("https://doi.org/10.17632/vjtxybrc28"),
+    reshare = \() reshare_info("https://reshare.ukdataservice.ac.uk/854321"),
+    dataone = \() dataone_info("https://doi.org/10.18739/A2HM52K9N"),
+    ckan = \() ckan_info("https://data.cnra.ca.gov/dataset/statewide-crop-mapping"),
+    dspace7_uuid = \() .dspace7_info("conservancy.umn.edu", uuid = uuid),
+    dspace7_handle = \() .dspace7_info("conservancy.umn.edu", handle = "11299/208294"),
+    psycharchives = \() .psycharchives_info("https://www.psycharchives.org/handle/20.500.12034/17526"),
+    fsd = \() .fsd_info("https://services.fsd.tuni.fi/catalogue/FSD2653"),
+    ldbase = \() .ldbase_info(paste0("https://ldbase.org/datasets/", uuid))
+  )
+  errors <- function(answer, connected = TRUE) {
+    # a lost connection comes back from .batch_query() as NULL
+    if (!connected) local_mocked_bindings(.batch_query = function(...) list(NULL))
+    httr2::local_mocked_responses(answer)
+    vapply(read, \(f) suppressMessages(suppressWarnings(f()))$error, character(1)) |> unique()
+  }
+  expect_equal(errors(\(req) httr2::response(404)), "unfound")
+  expect_equal(errors(\(req) httr2::response(403)), "HTTP 403")
+  expect_equal(errors(\(req) httr2::response(500)), "HTTP 500")
+  expect_equal(errors(\(req) stop("no connection"), connected = FALSE), "unreachable")
+
+  cran <- function(status) {
+    local_mocked_bindings(.seq_fetch = function(url) list(text = NULL, unreachable = status != 404))
+    cran_info("https://CRAN.R-project.org/package=lme4")$error
+  }
+  expect_equal(cran(404), "unfound")
+  expect_equal(cran(403), "unreachable")
+  httr2::local_mocked_responses(\(req) httr2::response(403))
+  expect_true(.seq_fetch("https://www.ebi.ac.uk/x")$unreachable)
+})
+
+test_that("only an answer that says so makes a repository, DOI or registration one that does not exist (#974)", {
+  local_mocked_bindings(online = function(...) TRUE)
+  withr::local_options(metacheck.repo_info_cache.dir = withr::local_tempdir())
+  real_batch <- .batch_query
+  local_mocked_bindings(.batch_query = function(..., max_tries) real_batch(..., max_tries = 1))
+  gives <- function(status, code) suppressMessages(suppressWarnings(
+    httr2::with_mocked_responses(\(req) httr2::response(status), code)))
+
+  # GitHub and GitLab: not listed, and not called invalid
+  expect_equal(gives(404, github_tree_files("owner/repo"))$reason, "invalid or inaccessible GitHub repository")
+  gh <- gives(403, github_tree_files("owner/repo"))
+  expect_true(gh$gated)
+  expect_equal(gh$reason, "GitHub answered HTTP 403")
+  expect_equal(gives(404, gitlab_tree_files("https://gitlab.com/grp/proj"))$reason,
+               "invalid or inaccessible GitLab repository")
+  expect_equal(gives(403, gitlab_tree_files("https://gitlab.com/grp/proj"))$reason, "GitLab answered HTTP 403")
+  expect_warning(httr2::with_mocked_responses(\(req) httr2::response(503), github_repo("owner/repo")),
+                 "github.com answered HTTP 503")
+  # a GitLab file list that is refused is not an empty one
+  tree <- httr2::with_mocked_responses(
+    \(req) if (grepl("/tree", req$url)) httr2::response(403) else httr2::response_json(body = list(default_branch = "main")),
+    gitlab_tree_files("https://gitlab.com/grp/proj"))
+  expect_true(tree$gated)
+
+  # whether a link exists
+  for (type in c("github", "gitlab")) {
+    link <- sprintf("https://%s.com/owner/repo", type)
+    expect_true(gives(200, .repo_link_exists(link, type)))
+    expect_false(gives(404, .repo_link_exists(link, type)))
+    expect_true(is.na(gives(503, .repo_link_exists(link, type))))
+  }
+
+  # DOIs
+  expect_false(gives(404, doi_resolves("10.1038/a")))
+  expect_true(is.na(gives(403, doi_resolves("10.1038/a"))))
+  expect_equal(gives(404, openalex_doi("10.1038/a"))[[1]]$error, "not found")
+  expect_equal(gives(500, openalex_doi("10.1038/a"))[[1]]$error, "HTTP 500")
+
+  # a Figshare project has no record of its own, but its link gets the reason
+  project <- "https://figshare.com/projects/some_name/12345"
+  expect_equal(gives(403, figshare_info(project))$error, "HTTP 403")
+  expect_equal(gives(404, figshare_info(project))$error, "unfound")
+
+  # registries: a page without a registration
+  page <- function(text, code) httr2::with_mocked_responses(
+    \(req) httr2::response(200, headers = "Content-Type: text/html",
+                           body = charToRaw(sprintf("<html><body><p>%s</p></body></html>", text))), code)
+  expect_equal(page("Trial not found.", .aea_fetch("AEARCTR-9999999")), "not found on the AEA RCT Registry")
+  expect_match(page("Maintenance", .aea_fetch("AEARCTR-9999999")), "without a registration")
+  expect_equal(page("No study data for the given DRKS ID \"DRKS99999999\" found.", .drks_fetch("DRKS99999999")), "not found on DRKS")
+  expect_match(page("Maintenance", .drks_fetch("DRKS99999999")), "without a registration")
+  expect_match(page("Maintenance", .ctis_fetch("2023-599999-99-00")), "could not be read")
+  expect_equal(httr2::with_mocked_responses(\(req) httr2::response_json(body = structure(list(), names = character(0))),
+                                            .ctis_fetch("2023-599999-99-00")), "not found on CTIS")
+})
