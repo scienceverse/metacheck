@@ -1,12 +1,68 @@
 # Internal helpers for the open_practices module (compiled into package namespace).
 
+.open_practices_repo_hosts <- c(
+  "osf.io", "github.com", "gitlab.com", "researchbox.org", "zenodo.org",
+  "figshare.com", "figsh.com", "datadryad.org", "dataverse.org",
+  "dataverse.harvard.edu", "dataverse.nl", "data.mendeley.com",
+  "data.4tu.nl", "ldbase.org", "openicpsr.org", "icpsr.umich.edu",
+  "psycharchives.org", "reshare.ukdataservice.ac.uk", "ukdataservice.ac.uk",
+  "ukbiobank.ac.uk", "kaggle.com", "clinicalstudydatarequest.com",
+  "ourworldindata.org", "hdl.handle.net"
+)
+
+.open_practices_repo_doi_prefixes <- paste0(
+  "^(?:10\\.17605/|10\\.5281/|10\\.25592/|10\\.6084/|10\\.5061/|",
+  "10\\.7910/dvn/|10\\.17632/|10\\.4121/|10\\.33009/|10\\.3886/|",
+  "10\\.23668/|20\\.500\\.12034/|10\\.5255/ukda-sn)"
+)
+
+#' Whether each URL or DOI points to a recognised open repository (offline)
+#'
+#' @param x character vector of URLs or DOIs
+#' @returns logical vector of the same length
+#' @noRd
+.is_repo_address <- function(x) {
+  if (!length(x)) return(logical(0))
+  s <- tolower(trimws(as.character(x)))
+  out <- rep(FALSE, length(s))
+  ok <- !is.na(s) & nzchar(s) & !grepl("tvyxz", s, fixed = TRUE)
+  if (!any(ok)) return(out)
+  bare <- sub("^doi:\\s*", "", s[ok], perl = TRUE)
+  bare <- sub("^(?:https?://)?(?:(?:dx\\.)?doi\\.org/)?", "", bare, perl = TRUE)
+  bare <- sub("^www\\.", "", sub("/+$", "", bare, perl = TRUE), perl = TRUE)
+  hit <- grepl(.open_practices_repo_doi_prefixes, bare, perl = TRUE)
+  not_doi <- !hit & !grepl("^(?:10|20)\\.\\d{4,9}/", bare, perl = TRUE)
+  if (any(not_doi)) {
+    u <- bare[not_doi]
+    host <- sub("[/?#].*$", "", u, perl = TRUE)
+    host <- sub(":\\d+$", "", host, perl = TRUE)
+    known <- vapply(host, function(h) {
+      nzchar(h) && (
+        h %in% .open_practices_repo_hosts ||
+          any(endsWith(h, paste0(".", .open_practices_repo_hosts))) ||
+          startsWith(h, "dataverse.")
+      )
+    }, logical(1))
+    rem <- which(!known & grepl(".", host, fixed = TRUE))
+    if (length(rem)) {
+      reg <- tryCatch(.registry_match_hosts(paste0("https://", u[rem])),
+                      error = \(e) rep(NA_integer_, length(rem)))
+      known[rem] <- !is.na(reg)
+    }
+    hit[not_doi] <- known
+  }
+  out[ok] <- hit
+  out
+}
+
 #' Sentences without the links that lead to the article itself
 #'
 #' A link leads to the article when its address holds the article's own DOI
 #' (the article's page, and a supplement the publisher stores under that DOI:
-#' "https://doi.org/10.1371/journal.pone.0123456.s001"), or is an address or
-#' DOI the publisher's XML lists as a supplement (`paper$supplement`). Such a
-#' link is no sign of a repository.
+#' "https://doi.org/10.1371/journal.pone.0123456.s001"), or is a publisher-hosted
+#' address or DOI listed as a supplement (`paper$supplement`) that does not
+#' point to a recognised external repository. Such a link is no sign of a
+#' repository.
 #'
 #' @param text the sentences
 #' @param id the paper each sentence is from
@@ -17,12 +73,31 @@
   if (!length(text)) return(as.character(text))
   papers <- if (.is_paper_list(paper)) paper else list(paper)
   names(papers) <- paper_id(paper)
+  norm_addr <- function(v) {
+    v <- tolower(trimws(as.character(v)))
+    sub("^(https?://)?((dx[.])?doi[.]org/)?", "", v)
+  }
   own <- lapply(papers, function(p) {
+    art <- norm_addr(p$info$doi %||% character(0))
+    art <- art[!is.na(art) & nchar(art) > 6]
     sup <- p$supplement
-    x <- c(p$info$doi, if (is.data.frame(sup)) c(sup[["doi"]], sup[["url"]]))
-    x <- tolower(trimws(as.character(x)))
-    # an address is compared without its scheme and "doi.org/"
-    x <- sub("^(https?://)?((dx[.])?doi[.]org/)?", "", x)
+    sup_vals <- if (is.data.frame(sup)) c(sup[["doi"]], sup[["url"]]) else character(0)
+    sup_vals <- as.character(sup_vals)
+    sup_vals <- sup_vals[!is.na(sup_vals) & nzchar(trimws(sup_vals))]
+    if (length(sup_vals)) {
+      sup_norm <- norm_addr(sup_vals)
+      is_art <- if (length(art)) {
+        Reduce(`|`, lapply(art, function(d) grepl(d, sup_norm, fixed = TRUE)), logical(length(sup_norm)))
+      } else {
+        logical(length(sup_norm))
+      }
+      # External repository links in paper$supplement (OSF, Zenodo, Figshare,
+      # Dryad, GitHub, etc.) are repository deposits, not own article links.
+      sup_norm <- sup_norm[is_art | !.is_repo_address(sup_vals)]
+    } else {
+      sup_norm <- character(0)
+    }
+    x <- c(art, sup_norm)
     unique(x[!is.na(x) & nchar(x) > 6])
   })
   vapply(seq_along(text), function(i) {
@@ -33,6 +108,79 @@
     mine <- Reduce(`|`, lapply(o, function(d) grepl(d, lw, fixed = TRUE)), logical(length(w)))
     paste(w[!mine], collapse = " ")
   }, character(1))
+}
+
+#' Recognised data repository links surfaced in `paper$supplement`
+#'
+#' Returns a named list (one character vector per paper_id) of formatted
+#' repository links from `paper$supplement` whose `url` or `doi` points to
+#' a recognised repository (not holding the article's own DOI) and that
+#' correspond to shared data (a data file by extension, or a repository
+#' link without a single file name whose label/caption does not name a
+#' non-data-only item such as a figure, table, or appendix).
+#'
+#' @param paper a paper object or paperlist object
+#' @returns named list of character vectors, keyed by `paper_id`
+#' @noRd
+.open_practices_supplement_repos <- function(paper) {
+  ids <- paper_id(paper)
+  papers <- if (.is_paper_list(paper)) paper else list(paper)
+  out <- stats::setNames(vector("list", length(ids)), ids)
+  for (i in seq_along(papers)) {
+    p <- papers[[i]]
+    sup <- p$supplement
+    if (!is.data.frame(sup) || !nrow(sup)) {
+      out[[i]] <- character(0)
+      next
+    }
+    art <- tolower(trimws(as.character(p$info$doi %||% NA_character_)[1]))
+    art <- sub("^(https?://)?((dx[.])?doi[.]org/)?", "", art)
+    has_art <- !is.na(art) && nchar(art) > 6
+
+    urls <- if ("url" %in% names(sup)) as.character(sup$url) else rep(NA_character_, nrow(sup))
+    dois <- if ("doi" %in% names(sup)) as.character(sup$doi) else rep(NA_character_, nrow(sup))
+    fnames <- if ("file_name" %in% names(sup)) as.character(sup$file_name) else rep(NA_character_, nrow(sup))
+    labels <- if ("label" %in% names(sup)) as.character(sup$label) else rep(NA_character_, nrow(sup))
+    captions <- if ("caption" %in% names(sup)) as.character(sup$caption) else rep(NA_character_, nrow(sup))
+
+    url_repo <- .is_repo_address(urls)
+    doi_repo <- .is_repo_address(dois)
+    entries <- character(0)
+    seen <- character(0)
+    for (j in seq_len(nrow(sup))) {
+      addr <- if (url_repo[[j]]) {
+        trimws(urls[[j]])
+      } else if (doi_repo[[j]]) {
+        d <- sub("^(?:https?://)?(?:(?:dx\\.)?doi\\.org/)?|^doi:\\s*", "",
+                 trimws(dois[[j]]), ignore.case = TRUE, perl = TRUE)
+        paste0("https://doi.org/", d)
+      } else {
+        NA_character_
+      }
+      if (is.na(addr) || !nzchar(addr)) next
+      norm <- tolower(sub("[/.]+$", "", sub("^(?:https?://)?(?:www\\.)?", "", addr, ignore.case = TRUE, perl = TRUE), perl = TRUE))
+      if (has_art && grepl(art, norm, fixed = TRUE)) next
+
+      fn <- if (is.na(fnames[[j]])) "" else trimws(fnames[[j]])
+      if (nzchar(fn)) {
+        is_data <- data_classify_files(basename(fn)) %in% "data"
+      } else {
+        lbl_s <- if (is.na(labels[[j]])) "" else trimws(labels[[j]])
+        cap_s <- if (is.na(captions[[j]])) "" else trimws(captions[[j]])
+        desc <- trimws(paste(lbl_s, cap_s))
+        is_data <- !nzchar(desc) ||
+          grepl("\\bdata", desc, ignore.case = TRUE) ||
+          !grepl("\\b(fig(ure)?s?|tables?|appendi(x|ces)|checklists?|protocols?|questionnaires?|prism[a]?|consort|strobe|code|scripts?)\\b",
+                 desc, ignore.case = TRUE)
+      }
+      if (!isTRUE(is_data) || norm %in% seen) next
+      seen <- c(seen, norm)
+      lbl <- if (is.na(labels[[j]])) "" else trimws(labels[[j]])
+      entries <- c(entries, if (nzchar(lbl)) paste0(lbl, " (", addr, ")") else addr)
+    }
+    out[[i]] <- entries
+  }
+  out
 }
 
 #' Whether a data file is among the supplements a publisher's XML lists
@@ -362,6 +510,8 @@
     p$text <- p$text[p$text$text_id %in% keep, , drop = FALSE]
     if (is.data.frame(p$url) && "text_id" %in% names(p$url))
       p$url <- p$url[p$url$text_id %in% keep, , drop = FALSE]
+    if (is.data.frame(p$supplement) && "text_id" %in% names(p$supplement))
+      p$supplement <- p$supplement[p$supplement$text_id %in% keep, , drop = FALSE]
     p
   })
   small <- small[!vapply(small, is.null, logical(1))]

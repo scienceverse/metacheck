@@ -160,9 +160,10 @@ test_that("v13 StatExport with null offsets and url.where='furniture' roundtrip 
   expect_equal(p$url$where, c("body", "furniture"))
   expect_true(all(is.na(p$stat$start)))
   expect_equal(text_search(p)$text_id, 1L)
-  expect_equal(module_run(p, "all_urls", use_bibr = TRUE, scope = "main")$table$url, "https://osf.io/abcde")
+  expect_equal(module_run(p, "all_urls")$table$url, "https://osf.io/abcde")
+  expect_equal(module_run(p, "all_urls", scope = "main")$table$url, "https://osf.io/abcde")
   expect_equal(
-    module_run(p, "all_urls", use_bibr = TRUE, scope = "with_furniture")$table$url,
+    module_run(p, "all_urls", scope = "with_furniture")$table$url,
     c("https://osf.io/abcde", "https://publisher.example/terms")
   )
 
@@ -171,4 +172,40 @@ test_that("v13 StatExport with null offsets and url.where='furniture' roundtrip 
   expect_equal(p2$url$where, c("body", "furniture"))
   expect_equal(nrow(p2$stat), 1L)
   expect_true(is.na(p2$stat$start[[1]]))
+})
+
+test_that("open_practices and repository finders surface repo links in supplement[].url without duplicating url[]", {
+  p <- test_paper("We ran an experiment with 50 participants.")
+  p$info$doi <- "10.1234/v13.supp.1"
+  p$info$data_availability <- "All boundary fixtures and code are archived at https://osf.io/abcde."
+  p$url <- data.frame(
+    url_id = 1L, href = "https://osf.io/abcde", link_text = NA_character_,
+    text_id = 1L, start = NA_integer_, end = NA_integer_, table_id = NA_integer_,
+    where = "body", stringsAsFactors = FALSE
+  )
+  p$supplement <- data.frame(
+    supplement_id = 1L, label = "Supplementary Data 1", text_id = NA_integer_,
+    caption = "Boundary test bundle.", doi = "10.17605/osf.io/abcde",
+    url = "https://osf.io/abcde", file_name = "boundary_cases.csv",
+    media_type = "text/csv", stringsAsFactors = FALSE
+  )
+
+  # Does not duplicate url[] entry in osf_links() / .paper_links()
+  expect_equal(nrow(osf_links(p)), 1L)
+  expect_equal(osf_links(p)$href, "https://osf.io/abcde")
+
+  # open_practices detects data_open via supplement[].url
+  mo <- module_run(p, "open_practices")
+  expect_true(mo$summary_table$data_open)
+  expect_equal(mo$summary_table$data_sharing, "repository")
+  expect_true(any(grepl("https://osf.io/abcde", mo$report, fixed = TRUE)))
+
+  # When url[] is empty and link appears ONLY in supplement[].url, both find it
+  p_only <- p
+  p_only$url <- p$url[0, , drop = FALSE]
+  p_only$info$data_availability <- NA_character_
+  expect_equal(osf_links(p_only)$href, "https://osf.io/abcde")
+  mo_only <- module_run(p_only, "open_practices")
+  expect_true(mo_only$summary_table$data_open)
+  expect_equal(mo_only$summary_table$data_sharing, "repository")
 })

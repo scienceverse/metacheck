@@ -577,7 +577,60 @@ paper_table <- function(paper, table, cols = NULL) {
 # from the first column of the links it is given (dataverse_info(
 # dataverse_links(paper)), and the like) read the row number.
 .paper_links <- function(paper) {
-  paper_table(paper, "url", c("href", "link_text", "text_id"))
+  urls <- paper_table(paper, "url", c("href", "link_text", "text_id"))
+  supp <- tryCatch(paper_table(paper, "supplement"), error = \(e) NULL)
+  if (!is.data.frame(supp) || !nrow(supp)) return(urls)
+  has_url <- "url" %in% names(supp)
+  has_doi <- "doi" %in% names(supp)
+  if (!has_url && !has_doi) return(urls)
+
+  s_url <- if (has_url) as.character(supp$url) else rep(NA_character_, nrow(supp))
+  s_doi <- if (has_doi) as.character(supp$doi) else rep(NA_character_, nrow(supp))
+  s_pid <- if ("paper_id" %in% names(supp)) as.character(supp$paper_id) else rep(paper_id(paper)[[1L]], nrow(supp))
+  s_lbl <- if ("label" %in% names(supp)) as.character(supp$label) else rep(NA_character_, nrow(supp))
+  s_tid <- if ("text_id" %in% names(supp)) suppressWarnings(as.integer(supp$text_id)) else rep(NA_integer_, nrow(supp))
+
+  u_ok <- !is.na(s_url) & grepl("^https?://", trimws(s_url), ignore.case = TRUE) & .is_repo_address(s_url)
+  d_ok <- !u_ok & !is.na(s_doi) & .is_repo_address(s_doi)
+  keep <- which(u_ok | d_ok)
+  if (!length(keep)) return(urls)
+
+  href <- ifelse(
+    u_ok[keep],
+    trimws(s_url[keep]),
+    paste0("https://doi.org/", sub("^(?:https?://)?(?:(?:dx\\.)?doi\\.org/)?|^doi:\\s*", "",
+                                   trimws(s_doi[keep]), ignore.case = TRUE, perl = TRUE))
+  )
+  info <- tryCatch(paper_table(paper, "info"), error = \(e) NULL)
+  if (is.data.frame(info) && all(c("paper_id", "doi") %in% names(info))) {
+    art <- tolower(trimws(as.character(info$doi[match(s_pid[keep], info$paper_id)])))
+    art <- sub("^(?:https?://)?(?:(?:dx\\.)?doi\\.org/)?", "", art, perl = TRUE)
+    own_hit <- !is.na(art) & nchar(art) > 6 & mapply(grepl, art, tolower(href), MoreArgs = list(fixed = TRUE))
+    keep <- keep[!own_hit]
+    href <- href[!own_hit]
+  }
+  if (!length(keep)) return(urls)
+
+  norm_key <- function(x) {
+    x <- tolower(trimws(as.character(x)))
+    x <- sub("^(?:https?://)?(?:www\\.)?", "", x, perl = TRUE)
+    sub("[/.]+$", "", x, perl = TRUE)
+  }
+  existing <- if (nrow(urls) && "href" %in% names(urls)) {
+    paste(as.character(urls$paper_id), norm_key(urls$href), sep = "\u001f")
+  } else character(0)
+  cand_keys <- paste(s_pid[keep], norm_key(href), sep = "\u001f")
+  fresh <- !(cand_keys %in% existing) & !duplicated(cand_keys)
+  if (!any(fresh)) return(urls)
+
+  add <- dplyr::tibble(
+    href = href[fresh],
+    link_text = s_lbl[keep[fresh]],
+    text_id = s_tid[keep[fresh]],
+    paper_id = s_pid[keep[fresh]]
+  )
+  for (col in setdiff(names(urls), names(add))) add[[col]] <- NA
+  dplyr::bind_rows(urls, add[, intersect(names(urls), names(add)), drop = FALSE])
 }
 
 # The sites whose links the checks look for: repositories, registries and

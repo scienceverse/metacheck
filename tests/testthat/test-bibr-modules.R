@@ -224,7 +224,7 @@ test_that("author_check reads bibr 12.6 affiliation$ror and figure_table_refs ig
   expect_true(is.na(res_f$table$found_by))
 })
 
-test_that("all_urls(use_bibr = TRUE) merges paper$url while FALSE lists only what is in the text (D82)", {
+test_that("all_urls defaults to use_bibr = TRUE (merges paper$url) while use_bibr = FALSE lists text only (D82)", {
   p <- paper()
   p$text <- data.frame(
     text_id = c(1L, 2L),
@@ -247,20 +247,20 @@ test_that("all_urls(use_bibr = TRUE) merges paper$url while FALSE lists only wha
     stringsAsFactors = FALSE
   )
 
-  # Default (use_bibr = FALSE): the text only (misses anchor-only link)
+  # Default (use_bibr = TRUE): merges paper$url link
   r_def <- module_run(p, "all_urls")
-  expect_false(any(grepl("osf.io/abcde", r_def$table$text, fixed = TRUE)))
-  expect_false("source" %in% names(r_def$table))
-  expect_equal(r_def$table$text, "https://zenodo.org/records/12345")
+  expect_true("source" %in% names(r_def$table))
+  expect_true(any(grepl("osf.io/abcde", r_def$table$url, fixed = TRUE)))
+  expect_true(any(grepl("zenodo.org/records/12345", r_def$table$url, fixed = TRUE)))
+  expect_false(any(grepl("pwr\\.t\\.test|data\\.csv", r_def$table$url, perl = TRUE)))
+  expect_equal(r_def$summary_text, "We found 2 possible URLs.")
+  expect_match(paste(r_def$report, collapse = "\n"), "https://osf.io/abcde", fixed = TRUE)
 
-  # Opt-in (use_bibr = TRUE): merges paper$url link
-  r_bibr <- module_run(p, "all_urls", use_bibr = TRUE)
-  expect_true("source" %in% names(r_bibr$table))
-  expect_true(any(grepl("osf.io/abcde", r_bibr$table$url, fixed = TRUE)))
-  expect_true(any(grepl("zenodo.org/records/12345", r_bibr$table$url, fixed = TRUE)))
-  expect_false(any(grepl("pwr\\.t\\.test|data\\.csv", r_bibr$table$url, perl = TRUE)))
-  expect_equal(r_bibr$summary_text, "We found 2 possible URLs.")
-  expect_match(paste(r_bibr$report, collapse = "\n"), "https://osf.io/abcde", fixed = TRUE)
+  # Opt-out (use_bibr = FALSE): the text only (misses anchor-only link)
+  r_legacy <- module_run(p, "all_urls", use_bibr = FALSE)
+  expect_false(any(grepl("osf.io/abcde", r_legacy$table$text, fixed = TRUE)))
+  expect_false("source" %in% names(r_legacy$table))
+  expect_equal(r_legacy$table$text, "https://zenodo.org/records/12345")
 })
 
 test_that("all_urls(use_bibr = TRUE) keeps an address printed beside a link to the site's home page", {

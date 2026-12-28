@@ -437,8 +437,15 @@
     } else if (!is.na(shown[[same]]) && nzchar(shown[[same]]) &&
                (!identical(.all_urls_key(url[[same]]), k) ||
                 !identical(.all_urls_key(shown[[same]]), k))) {
-      # When a printed address has been corrected, keep the explicit target.
-      next
+      # A longer path under a labelled link (e.g. "Open Science Framework" ->
+      # https://osf.io/ beside printed https://osf.io/abcde) is a separate URL,
+      # unless the label itself is a prefix of the printed token (glued word).
+      if (startsWith(k, paste0(.all_urls_key(url[[same]]), "/")) &&
+          !startsWith(k, .all_urls_key(shown[[same]]))) {
+        keep_found[[j]] <- TRUE
+      } else {
+        next
+      }
     } else if (nchar(k) > nchar(.all_urls_key(url[[same]]))) {
       text[[same]] <- written
       url[[same]] <- .all_urls_absolute(written)
@@ -539,8 +546,6 @@
 }
 
 .all_urls_run <- function(paper, scope = "main") {
-  if (.paper_is_empty(paper)) return(.empty_input_result(paper))
-
   tlds <- .all_urls_tlds()
   sentences <- text_search(paper)
   sent_keys <- paste(sentences$paper_id, sentences$text_id, sep = "\u001f")

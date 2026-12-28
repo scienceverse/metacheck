@@ -1,27 +1,26 @@
 #' List All URLs
 #'
 #' @description
-#' List the URLs written out in the text, leaving out the reference list. Links behind words are added only with `use_bibr = TRUE`.
+#' List all the URLs in the main text, leaving out the reference list. By default (`use_bibr = TRUE`), merges hyperlinks from `paper$url` with plain-text URLs.
 #'
 #' @details
-#' Looks for text that has the form of a web address or a DOI, using a regular expression. It does not check that an address works. Other names with a dot in them are left out when their ending is not in the Public Suffix List, such as `pwr.t.test` or `data.csv`; a name such as `analysis.py` stays, because `.py` is also a domain ending. The paper's own DOI is listed only where it is written as a web address.
+#' Lists hyperlinks recorded in `paper$url` (including links whose visible text is not the URL, and table-cell links) together with URLs written as plain text, found with a regular expression. It does not check that an address works. Dotted names that are not URLs (`pwr.t.test`, `is.na(x)`, `data.csv`) are left out against the Public Suffix List. With `use_bibr = FALSE`, only plain-text matches from `extract_urls()` are returned.
 #'
 #' @keywords general
 #'
 #' @author Daniel Lakens (\email{D.Lakens@tue.nl})
 #'
 #' @param paper a paper object or paperlist object
-#' @param use_bibr logical; when `TRUE`, merges hyperlinks from bibr's
-#'   `paper$url` table with plain-text URLs and gives each its full address
-#'   (opt-in pending validation; default `FALSE` lists only what is written
-#'   in the text)
+#' @param use_bibr logical; when `TRUE` (default), merges hyperlinks from
+#'   `paper$url` with plain-text URLs and gives each its full address, domain,
+#'   and source; set `FALSE` to list only what is written in the text
 #' @param scope with `use_bibr = TRUE`, `"main"` (default) reports main text and
 #'   table links, `"article"` omits publication notices and `"with_furniture"`
 #'   adds running header and footer links recorded by bibr.
 #' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
 #'
 #' @returns a list
-all_urls <- function(paper, use_bibr = FALSE, scope = "main", llm = llm_use()) {
+all_urls <- function(paper, use_bibr = TRUE, scope = "main", llm = llm_use()) {
   scope <- match.arg(scope, c("main", "article", "with_furniture"))
   if (isTRUE(use_bibr)) return(.all_urls_run(paper, scope))
   if (scope != "main") stop("Set use_bibr = TRUE to select an alternative scope.", call. = FALSE)

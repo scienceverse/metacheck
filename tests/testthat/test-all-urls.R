@@ -183,13 +183,13 @@ test_that("only explicit furniture is added on request", {
     where = c("furniture", "references", NA_character_, "furniture")
   )
   expect_equal(nrow(metacheck:::.all_urls_run(p)$table), 0L)
-  out <- module_run(p, "all_urls", use_bibr = TRUE, scope = "with_furniture")
+  out <- module_run(p, "all_urls", scope = "with_furniture")
   expect_equal(out$table$url, "https://example.org/page")
   expect_equal(out$table$section_type, "furniture")
   expect_true(is.na(out$table$text_id))
   expect_equal(out$summary_table$urls, 1L)
-  expect_error(module_run(p, "all_urls", scope = "article"), "use_bibr")
-  expect_error(module_run(p, "all_urls", use_bibr = TRUE, scope = "unknown"))
+  expect_error(module_run(p, "all_urls", use_bibr = FALSE, scope = "article"), "use_bibr")
+  expect_error(module_run(p, "all_urls", scope = "unknown"))
 })
 
 test_that("all_urls keeps explicit destinations when a URL is used as link text", {

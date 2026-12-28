@@ -303,6 +303,19 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
   # sequencing files can be obtained from GEO under accession GSE298325")
   by_statement <- summary_table$data_statement_kind %in% c("repository", "supplement_data")
   summary_table$data_open[by_statement] <- TRUE
+  # a recognised data repository link surfaced in paper$supplement (e.g. bibr
+  # v13 supplement[].url pointing to OSF/Zenodo/Figshare/Dryad), when no
+  # statement denies or restricts sharing
+  supp_repos <- .open_practices_supplement_repos(paper)
+  has_supp_repo <- vapply(summary_table$paper_id, function(pid) length(supp_repos[[pid]]) > 0L, logical(1))
+  by_supp_repo <- !summary_table$data_open & has_supp_repo &
+    summary_table$data_statement_kind %in% c("none", "other", "supplement") &
+    !(summary_table$data_statement_kind %in% "none" &
+        summary_table$data_sharing %in% c("on_request", "not_shared", "third_party", "no_data", "later"))
+  summary_table$data_open[by_supp_repo] <- TRUE
+  summary_table$data_sharing[
+    by_supp_repo & (is.na(summary_table$data_sharing) | summary_table$data_sharing %in% "supplement")
+  ] <- "repository"
   summary_table$data_on_request <- ifelse(has_statement,
                                           summary_table$data_statement_kind %in% "on_request",
                                           summary_table$data_sharing %in% "on_request")
@@ -450,8 +463,10 @@ open_practices <- function(paper, use_bibr = FALSE, llm = llm_use()) {
     } else if (summary_table$data_source %in% "metadata") {
       data_report <- "Data was openly shared for this article, according to the Open Data badge the journal awarded; we did not find a sentence that says where."
     } else {
+      pid0 <- summary_table$paper_id[[1]]
       quotes <- list(table$text[table$data & table$sharing %in% kinds[1:2]], said(kinds[1:2]),
-                     table$text[table$data & table$sharing %in% "supplement"], said("supplement"))
+                     table$text[table$data & table$sharing %in% "supplement"], said("supplement"),
+                     supp_repos[[pid0]])
       quotes <- unique(c(Filter(length, quotes), "")[[1]])
       data_report <- sprintf(
         "Data was openly shared for this article, based on the following text:\n\n> %s",

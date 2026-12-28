@@ -701,3 +701,48 @@ test_that("open_practices: two ordinary words are not the CRediT taxonomy", {
   expect_false(credit("Conception and design: A. Bo. Development of methodology: C. Dy. Study supervision: G. Ha."))
   expect_true(credit("A.B.: Conceptualization, Methodology. C.D.: Software, Supervision."))
 })
+
+test_that("open_practices keeps external repository links in paper$supplement instead of stripping them", {
+  # OSF/Zenodo link in data_availability ALSO listed in supplement[].url/doi
+  p <- test_paper("We ran a study.")
+  p$info$doi <- "10.1234/article.2026.1"
+  p$info$data_availability <- "All data are available at https://zenodo.org/records/999."
+  p$supplement <- data.frame(
+    supplement_id = 1L, label = "S1", text_id = NA_integer_,
+    caption = NA_character_, doi = "10.5281/zenodo.999",
+    url = "https://zenodo.org/records/999",
+    file_name = "README.pdf", media_type = "application/pdf",
+    stringsAsFactors = FALSE
+  )
+  mo <- module_run(p, "open_practices")
+  expect_equal(mo$summary_table$data_statement_kind, "repository")
+  expect_true(mo$summary_table$data_open)
+
+  # A non-data PDF appendix hosted on Figshare in supplement[] does NOT trigger data_open on its own
+  p_doc <- test_paper("We ran a study.")
+  p_doc$info$doi <- "10.1234/article.2026.2"
+  p_doc$supplement <- data.frame(
+    supplement_id = 1L, label = "S1 Appendix", text_id = NA_integer_,
+    caption = "Supplementary tables.", doi = "10.6084/m9.figshare.12345",
+    url = "https://figshare.com/articles/dataset/12345",
+    file_name = "S1_Appendix.pdf", media_type = "application/pdf",
+    stringsAsFactors = FALSE
+  )
+  mo_doc <- module_run(p_doc, "open_practices")
+  expect_false(mo_doc$summary_table$data_open)
+
+  # An explicit on_request statement is NOT overridden by supplement[].url
+  p_req <- test_paper("We ran a study.")
+  p_req$info$doi <- "10.1234/article.2026.3"
+  p_req$info$data_availability <- "Data are available from the corresponding author on reasonable request."
+  p_req$supplement <- data.frame(
+    supplement_id = 1L, label = "Supplementary Data 1", text_id = NA_integer_,
+    caption = NA_character_, doi = "10.17605/osf.io/abcde",
+    url = "https://osf.io/abcde", file_name = "data.csv",
+    media_type = "text/csv", stringsAsFactors = FALSE
+  )
+  mo_req <- module_run(p_req, "open_practices")
+  expect_equal(mo_req$summary_table$data_statement_kind, "on_request")
+  expect_false(mo_req$summary_table$data_open)
+  expect_equal(mo_req$traffic_light, "red")
+})
