@@ -417,6 +417,7 @@
       "disp-formula" = .tei_esc(.jats_math_text(ch)),
       "break" = " ",
       "list-item" = ,
+      title = ,
       p = paste0(" ", .jats_inline(ch, ids), " "),
       # floats, footnotes and labels inside a paragraph are read on their own
       fn = ,
@@ -988,8 +989,18 @@
   figs <- .xml_all(art, paste0("//fig", in_supp, own))
   tabs <- .xml_all(art, paste0("//table-wrap", in_supp, own))
   refs <- .xml_all(art, paste0("//ref-list//ref", own))
-  fns <- .xml_all(art, paste0("//fn[not(ancestor::table-wrap-foot) and not(ancestor::table-wrap)]", own))
+  # every note about the authors is kept too, whatever it says (#972): the
+  # correspondence address (not the one inside an affiliation, which is read
+  # with it) and the biographies, which stand with the authors in the header
+  # or at the end of the article
+  fns <- .xml_all(art, paste0(
+    c("//fn[not(ancestor::table-wrap-foot) and not(ancestor::table-wrap)]",
+      "//corresp[not(ancestor::fn) and not(ancestor::aff)]",
+      "//bio[not(ancestor::fn)]", "//author-notes/note"),
+    own, collapse = " | "))
   fn_type <- tolower(xml2::xml_attr(fns, "fn-type"))
+  is_about <- xml2::xml_name(fns) %in% c("corresp", "bio")
+  fn_type[is_about] <- xml2::xml_name(fns)[is_about]
   fn_label <- vapply(fns, \(f) m1(f, "./label | ./title"), character(1))
   in_notes <- vapply(fns, \(f) {
     length(.xml_all(f, "ancestor::author-notes | ancestor::fn-group[parent::back]")) > 0
@@ -1027,28 +1038,25 @@
     length(.xml_all(f, "ancestor::fn-group[ancestor::back]")) > 0
   }, logical(1))
   is_stmt <- !is.na(fn_stmt_type) & (in_notes | in_back_sec | !is.na(fn_type) | by_group) &
-    !fn_type %in% c("corresp", "equal", "present-address", "current-aff", "deceased", "edited-by")
-  # notes about the authors and editors are not footnotes of the text; the
-  # editors and reviewers they name are contributors (see .jats_extras())
-  about_people <- in_notes & (fn_type %in% c("corresp", "equal", "present-address", "current-aff",
-                                             "deceased", "other", "edited-by") |
-                                !is.na(xml2::xml_attr(fns, "custom-type")))
+    !fn_type %in% c("corresp", "bio", "equal", "present-address", "current-aff", "deceased",
+                    "edited-by")
   # at the end of the article "other" is no note about an author: it is any
   # footnote without a type of its own (SAGE: "Authors' Note", "Supplemental
   # Material", with the addresses of data and code; PLOS and BMJ:
   # "Provenance"; 719 footnotes in 550 of 14,228 files). Under a label in
-  # words it is a section of the back matter, else a footnote of the text. A
-  # list of the authors' ORCIDs stays out: they are given with the authors
-  # (516 of 517 in 265 files).
+  # words it is a section of the back matter, else a footnote of the text.
   in_back <- vapply(fns, \(f) {
     length(.xml_all(f, "ancestor::fn-group[parent::back]")) > 0
   }, logical(1))
-  back_other <- in_back & fn_type %in% "other" & !is_stmt &
-    is.na(xml2::xml_attr(fns, "custom-type")) & !grepl("^orcid", tolower(fn_label))
-  about_people <- about_people & !back_other
-  is_annex <- back_other & grepl("[[:alpha:]]{3}", fn_label)
-  is_note <- !is_stmt & !about_people & !is_annex
+  is_annex <- in_back & fn_type %in% "other" & !is_stmt & grepl("[[:alpha:]]{3}", fn_label)
+  # every other note is a footnote of the text, with the publisher's type
+  # (`paper$footnote$type`), also a note about an author or editor: the link
+  # to the authors' files can stand there (Royal Society, #972). The editors
+  # and reviewers they name are contributors too (see .jats_extras())
+  is_note <- !is_stmt & !is_annex
   is_note[is.na(is_note)] <- TRUE
+  # a correspondence address or biography without words (a photograph)
+  is_note[is_about & !nzchar(vapply(fns, \(f) .tei_squish(xml2::xml_text(f)), character(1)))] <- FALSE
   # the section that held only such statements is left out where it stands,
   # so its heading is not left there without its text
   secs <- lapply(fns[by_group & is_stmt], \(f) .xml_first(f, "ancestor::fn-group[1]/parent::sec"))
@@ -1214,10 +1222,15 @@
   }
   note_tei <- vapply(seq_along(notes), \(i) {
     lab <- m1(notes[[i]], "./label")
+    # the words of its title stand before its text
+    head <- m1(notes[[i]], "./title")
+    if (grepl("[[:alnum:]]$", head)) head <- paste0(head, ":")
     tmp <- without_label(notes[[i]])
-    sprintf("<note place=\"foot\"%s xml:id=\"foot_%d\">%s</note>",
+    type <- fn_type[is_note][[i]] %NA% tolower(xml2::xml_attr(notes[[i]], "custom-type"))
+    sprintf("<note place=\"foot\"%s%s xml:id=\"foot_%d\">%s</note>",
             if (nzchar(lab)) sprintf(" n=\"%s\"", .tei_attr(lab)) else "",
-            i - 1L, .tei_squish(.jats_inline(tmp, ids)))
+            if (is.na(type)) "" else sprintf(" type=\"%s\"", .tei_attr(type)),
+            i - 1L, .tei_squish(paste(.tei_esc(head), .jats_inline(tmp, ids))))
   }, character(1))
 
   # back matter: statements, acknowledgements, appendices ----

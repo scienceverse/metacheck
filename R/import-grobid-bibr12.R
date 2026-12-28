@@ -199,7 +199,8 @@
   footnote <- list(
     footnote_id = seq_along(notes),
     label = na_if_empty(xml2::xml_attr(notes, "n")),
-    text_id = note_text_id
+    text_id = note_text_id,
+    type = na_if_empty(xml2::xml_attr(notes, "type"))
   )
 
   # references ----

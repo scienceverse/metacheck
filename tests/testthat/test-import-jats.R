@@ -190,7 +190,7 @@ test_that("read - JATS", {
   expect_match(p$table$caption, "^Table 1 Participants a One value was missing\\.$")
   expect_equal(nrow(p$figure), 1)
   expect_equal(p$figure$caption, "Figure 1 Mean scores. Error bars show 95% CIs.")
-  expect_equal(nrow(p$footnote), 1)
+  expect_equal(p$footnote$type, c("corresp", NA))
   expect_false(any(grepl("reviewer", p$text$text)))
 
   # statistics
@@ -277,7 +277,7 @@ test_that("read - JATS: footnotes of type other at the end of the article", {
     "<title-group><article-title>End notes</article-title></title-group>",
     "<contrib-group><contrib contrib-type=\"author\"><name><surname>Smith</surname>",
     "<given-names>Anna</given-names></name></contrib></contrib-group>",
-    # in the author notes "other" is a note about an author
+    # a note about an author
     "<author-notes><fn fn-type=\"other\"><p>Anna Smith is now in Leiden.</p></fn></author-notes>",
     "</article-meta></front>",
     "<body><sec><title>Intro</title><p>The text.</p></sec></body>",
@@ -317,10 +317,74 @@ test_that("read - JATS: footnotes of type other at the end of the article", {
   expect_true(any(grepl("This article is a direct submission.", p$text$text, fixed = TRUE)))
   expect_false("1" %in% p$section$header)
 
-  # left out: the authors' ORCIDs, given with the authors, and a note about
-  # an author
-  expect_false(any(grepl("0000-0002-1825-0097", p$text$text, fixed = TRUE)))
-  expect_false(any(grepl("now in Leiden", p$text$text, fixed = TRUE)))
+  # nothing is left out: the authors' ORCIDs and a note about an author
+  expect_equal(sec_of("0000-0002-1825-0097")$header, "ORCID iD")
+  leiden <- p$text$text_id[p$text$text == "Anna Smith is now in Leiden."]
+  expect_equal(p$footnote$type[p$footnote$text_id == leiden], "other")
+})
+
+test_that("read - JATS: every author note is kept, with its type (#972)", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article xmlns:xlink=\"http://www.w3.org/1999/xlink\"><front><article-meta>",
+    "<title-group><article-title>Author notes</article-title></title-group>",
+    "<contrib-group><contrib contrib-type=\"author\"><name><surname>Smith</surname>",
+    "<given-names>Anna</given-names></name>",
+    "<bio><title>Anna Smith</title><p>She studies frogs.</p></bio></contrib>",
+    "<aff><institution>Test University</institution><corresp>inside@example.org</corresp></aff>",
+    "</contrib-group><author-notes>",
+    "<corresp id=\"cor1\"><label>*</label>Write to <email>smith@example.org</email></corresp>",
+    "<fn fn-type=\"other\"><p>Electronic supplementary material is available online at ",
+    "<uri xlink:href=\"https://doi.org/10.6084/m9.figshare.c.4764620\">",
+    "https://doi.org/10.6084/m9.figshare.c.4764620</uri>.</p></fn>",
+    "<fn fn-type=\"equal\"><p>Both contributed equally.</p></fn>",
+    "<fn fn-type=\"present-address\"><p>Present address: Leiden.</p></fn>",
+    "<fn fn-type=\"current-aff\"><title>Now at</title><p>Utrecht.</p></fn>",
+    "<fn fn-type=\"deceased\"><p>Died in 2025.</p></fn>",
+    "<fn fn-type=\"corresp\"><p>Write to Smith.</p></fn>",
+    "<fn fn-type=\"edited-by\"><p>Edited by: Eve Handler</p></fn>",
+    "<fn custom-type=\"reviewer\"><p>Reviewed by: Rob Judge</p></fn>",
+    "<fn><p>A note without a type.</p></fn>",
+    "<fn fn-type=\"conflict\"><p>No conflicts exist.</p></fn>",
+    "</author-notes></article-meta></front>",
+    "<body><sec><title>Intro</title><p>The text.</p></sec></body>",
+    # a biography at the end of the article, and one with only a photograph
+    "<back><bio><p>Bob Jones is a professor.</p></bio>",
+    "<bio><graphic xlink:href=\"photo.jpg\"/></bio></back>",
+    # the notes of a peer review are not the article's
+    "<sub-article><front-stub><author-notes><fn fn-type=\"other\"><p>Not this one.</p></fn>",
+    "</author-notes></front-stub></sub-article></article>"), f)
+
+  p <- read(f)
+  expect_true(paper_validate(p))
+  note <- p$text$text[match(p$footnote$text_id, p$text$text_id)]
+  expect_equal(note, c(
+    "Anna Smith: She studies frogs.", "Write to smith@example.org",
+    "Electronic supplementary material is available online at https://doi.org/10.6084/m9.figshare.c.4764620.",
+    "Both contributed equally.", "Present address: Leiden.", "Now at: Utrecht.",
+    "Died in 2025.", "Write to Smith.", "Edited by: Eve Handler", "Reviewed by: Rob Judge",
+    "A note without a type.", "Bob Jones is a professor."))
+  expect_equal(p$footnote$type, c("bio", "corresp", "other", "equal", "present-address",
+                                  "current-aff", "deceased", "corresp", "edited-by",
+                                  "reviewer", NA, "bio"))
+  expect_equal(p$footnote$label[2], "*")
+  # each note is in the text once
+  expect_true(all(table(p$text$text)[note] == 1))
+
+  expect_true(any(grepl("figshare.c.4764620", figshare_links(p)$href, fixed = TRUE)))
+  # the editor and the reviewer are still contributors, the conflict a statement
+  expect_equal(p$contributor$literal, c("Eve Handler", "Rob Judge"))
+  expect_match(p$info$coi_statement, "No conflicts exist")
+
+  # the type is metacheck's own: in its paper object, not in a bibr export
+  out <- withr::local_tempdir()
+  own <- read(paper_write(p, "own", out, schema_version = NULL))
+  expect_equal(own$footnote$type, p$footnote$type)
+  for (v in c("12.0", "13.0")) {
+    json <- jsonlite::read_json(paper_write(p, paste0("v", v), out, schema_version = v))
+    expect_length(json$footnote, 12)
+    expect_null(json$footnote[[1]]$type)
+  }
 })
 
 test_that("read - links in the cells of a table are in the url table", {
@@ -483,8 +547,46 @@ test_that("read - Elsevier", {
   # the CALS table's spans
   expect_equal(p$table$contents[[1]][[1]], c("Group", "Score / M", "Score / SD"))
   expect_match(p$table$caption, "Scores range from 1 to 5\\.$")
-  expect_equal(nrow(p$footnote), 1)
+  # the notes in the header, then the footnote of the text
+  expect_equal(p$footnote$type, c("corresp", "edited-by", NA))
+  expect_true("Corresponding author." %in% p$text$text)
   expect_equal(p$extraction$producer$name, "elsevier")
+})
+
+test_that("read - Elsevier: every author note is kept (#972)", {
+  # the notes Elsevier's article DTD allows in the header and at the end
+  x <- paste(readLines(fmt("elsevier_cases.xml"), encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  add <- function(x, before, new) {
+    expect_true(grepl(before, x, fixed = TRUE))
+    sub(before, paste0(new, before), x, fixed = TRUE)
+  }
+  x <- add(x, "</ce:author-group>", paste0(
+    "<ce:footnote id=\"fnA\"><ce:label>1</ce:label><ce:note-para>These authors contributed ",
+    "equally.</ce:note-para></ce:footnote>"))
+  x <- sub("<ja:head>", paste0(
+    "<ja:head><ce:article-footnote><ce:label>\u2606</ce:label><ce:note-para>The data are at ",
+    "<ce:inter-ref xlink:href=\"https://osf.io/epf3x/\">https://osf.io/epf3x/</ce:inter-ref>.",
+    "</ce:note-para></ce:article-footnote>"), x, fixed = TRUE)
+  x <- add(x, "</ja:tail>", paste0(
+    "<ce:biography><ce:link locator=\"fx1\"/><ce:simple-para>Dana Lee is a professor.",
+    "</ce:simple-para></ce:biography>"))
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(enc2utf8(x), f, useBytes = TRUE)
+
+  p <- read(f)
+  note <- p$text$text[match(p$footnote$text_id, p$text$text_id)]
+  expect_true(all(c("These authors contributed equally.", "The data are at https://osf.io/epf3x/.",
+                    "Dana Lee is a professor.") %in% note))
+  expect_equal(p$footnote$type[note == "Dana Lee is a professor."], "bio")
+  expect_equal(anyDuplicated(note), 0)
+  expect_true(any(grepl("osf.io/epf3x", osf_links(p)$href, fixed = TRUE)))
+
+  # a short article (an editorial) has another header element
+  x <- gsub("(</?)ja:(head|tail)>", "\\1ja:simple-\\2>", x)
+  writeLines(enc2utf8(x), f, useBytes = TRUE)
+  p2 <- read(f)
+  expect_equal(p2$author$family, p$author$family)
+  expect_equal(p2$footnote$type, p$footnote$type)
 })
 
 test_that("read - an Elsevier response without the article text", {
@@ -526,7 +628,9 @@ test_that("read - Wiley", {
                     "data_availability", "author_contributions", "funding",
                     "references") %in% types))
   # "contributed equally" is a note about the authors, not a statement
-  expect_false(any(grepl("contributed equally", p$text$text)))
+  equal <- p$text[grepl("contributed equally", p$text$text), ]
+  expect_equal(nrow(equal), 1)
+  expect_equal(p$footnote$type[p$footnote$text_id %in% equal$text_id], "equal")
 
   # authors: affiliations by reference, the corresponding author's e-mail;
   # the editor is a contributor, named once although a note names her too
@@ -556,7 +660,19 @@ test_that("read - Wiley", {
   expect_equal(x$contents[x$xref_type == "bib"], c("Smith, 2020", "Jones & Lee, 2019", "Byron, 2026"))
   expect_true("Earlier work tested this (Smith, 2020; Jones & Lee, 2019), as Figure 1 shows." %in% p$text$text)
   expect_true(all(c("figure", "table") %in% x$xref_type))
-  expect_equal(nrow(p$footnote), 1)
+  # the notes in the header, then the footnote of the text
+  expect_equal(p$footnote$type, c("corresp", "handling-editor", "equal", NA))
+  expect_true("Ada Byron; Email: ada.byron@example.org" %in% p$text$text)
+  expect_true("Handling Editor: Cleo Handler" %in% p$text$text)
+
+  # a note in the header whose words are in no paragraph
+  x <- paste(readLines(fmt("wiley_cases.xml"), encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  x <- sub("(<note type=\"handlingEditor\")",
+           "<note numbered=\"no\"><b>Correction:</b> added on 2 July 2021.</note>\\1", x)
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(enc2utf8(x), f, useBytes = TRUE)
+  p2 <- read(f)
+  expect_true("Correction: added on 2 July 2021." %in% p2$text$text)
   expect_true(all(c("https://github.com/example/test", "https://doi.org/10.5061/dryad.test") %in% p$url$href))
 
   # references: a journal article, a book chapter with its editor, a data
