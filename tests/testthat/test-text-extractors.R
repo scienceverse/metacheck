@@ -525,3 +525,88 @@ test_that("extract_p_values: where each p-value stands, and the p-values in the 
   expect_equal(unique(extract_p_values(c("p = .03", "and p < .05"))$place), "body")
   expect_equal(unique(extract_p_values(test_paper(c("p = .03", "p < .05")))$place), "body")
 })
+
+test_that("extract_p_values: \"n.s.\" after a test statistic, without a p (#949)", {
+  ns_rows <- function(x) vapply(x, \(s) sum(extract_p_values(s)$text == "p = n.s."), 0L, USE.NAMES = FALSE)
+  yes <- c(
+    "No interaction, F(1, 47) = 0.02, n.s.",
+    "t(115) = 0.58 ns.",
+    "F < 1, ns.",
+    "(F1(1,42)=2.25, NS, MSe=37,289)",
+    "F(1, 84) = 2.806, MSE = 133,716, ns",
+    "(\u03b2 = .03, ns)",
+    "r(68) = \u2212.15, ns, therefore",
+    "\u03c72(6, N = 175) = 0.850, n.s.",
+    "(B = \u22120.08 n.s.)",
+    "t(39) = .72; NS",
+    "t(5) = 0.66 (n.s.)",
+    "t(18) = .84, n. s.",
+    "t(20) = 1.1, 95% CI = [-0.2, 0.9], ns",
+    "all Fs < 1.7, ns",
+    "ts(19) \u2264 1.5, ns",
+    "(ts < 1.55, n.s.)",
+    "(F\u2019s<1, ns)",
+    "both t's < 1, ns",
+    "all \u03b2s < .10, ns",
+    "ts (23) < 1, ns",
+    "Fs(1, 20) < 1 ns"
+  )
+  expect_equal(yes[ns_rows(yes) != 1], character(0))
+  p <- extract_p_values(yes)
+  expect_equal(nrow(p), length(yes))
+  expect_equal(p$text_id, seq_along(yes))
+  expect_true(all(is.na(p$p_value)))
+  expect_true(all(is.na(p$p_name)))
+  expect_equal(unique(p$p_comp), "=")
+  expect_equal(unique(p$place), "body")
+  # the p-values with a minus are a second call, which must not add them again
+  expect_equal(nrow(.p_extract(yes, negative = TRUE)), 0)
+
+  # "conditions" also ends in "ns"
+  expect_equal(ns_rows("both conditions, F(1, 20) < 1, ns, and F(1, 20) = 1.2, ns"), 2)
+  # a p-value before another statistic belongs to another result
+  expect_equal(extract_p_values("F1(1, 20) = 5, p = .03, F2 < 1, ns")$p_value, c(.03, NA))
+  expect_equal(extract_p_values("F(1, 20) = 5, p = .03, all other Fs < 1, ns")$p_value, c(.03, NA))
+
+  # nanoseconds, a group's name, and results that have a p-value of their own
+  no <- c(
+    "At t = 200 ns the tubes",
+    "T2 = 1.62 ns fits",
+    "\u03c4 = 100 ns and PRF = 1 MHz",
+    "F(1, 20) = 3 nsec",
+    "Z = .39 ns",
+    "The NS group",
+    "F(1, 38) = 0.5, p = 0.47, \u03b72 = 0.0138, ns.",
+    "t(49) = 1.15, n.s. (p > 0.25)",
+    "t(49) = 1.15, ns, p = .26",
+    "t(20) = 1.2, p = .24, n.s.",
+    "t(20) = 1.2, p = n.s.",
+    "t(20) = 2.4, p = .03, but B did not, ns",
+    "* p < .05, ns = not significant",
+    "Fs < 1, ps > .20, ns",
+    "all Fs < 1, ns, ps > .30",
+    "all Fs < 1, ns, all ps > .30",
+    "all Fs(1, 59) < 0.48, all ps > .493, n.s.",
+    "F(1, 20) = 1.1, ns, with p = .31",
+    "at ts = 200 ns the",
+    "The groups < 1, ns"
+  )
+  # "p = n.s." is read as before, once
+  expect_equal(no[ns_rows(no) != (no == "t(20) = 1.2, p = n.s.")], character(0))
+})
+
+test_that("extract_p_values: \"n.s.\" after a statistic in a table note (#949)", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article><front><article-meta><title-group>",
+    "<article-title>Test</article-title></title-group></article-meta></front>",
+    "<body><sec><title>Results</title><p>The groups were compared.</p>",
+    "<table-wrap id=\"t1\"><label>Table 1</label><caption><p>Means</p></caption>",
+    "<table><thead><tr><th>Group</th><th>M</th></tr></thead>",
+    "<tbody><tr><td>A</td><td>2.1</td></tr></tbody></table>",
+    "<table-wrap-foot><fn><p>The interaction was F(1, 47) = 0.02, n.s.</p></fn></table-wrap-foot>",
+    "</table-wrap></sec></body></article>"), f)
+  p <- extract_p_values(read(f))
+  expect_equal(p$text, "p = n.s.")
+  expect_equal(p$place, "table_note")
+})
