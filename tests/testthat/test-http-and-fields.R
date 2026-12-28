@@ -208,3 +208,40 @@ test_that("only an answer that says so makes a repository, DOI or registration o
   expect_equal(httr2::with_mocked_responses(\(req) httr2::response_json(body = structure(list(), names = character(0))),
                                             .ctis_fetch("2023-599999-99-00")), "not found on CTIS")
 })
+
+test_that("a request is not tried again when the service asks for a long wait", {
+  withr::local_options(metacheck.max_retry_wait = NULL)
+  refusal <- \(wait, host, status = 429) httr2::response(
+    status, url = paste0("https://", host, "/x"), headers = list(`Retry-After` = wait))
+  again <- \(req, resp) req$policies$retry_is_transient(resp)
+  req <- .req_retry(httr2::request("https://example.org"), max_tries = 3)
+
+  # up to 5 minutes is waited out, as is a refusal that names no time
+  expect_no_message(expect_true(again(req, refusal("300", "short.example.org"))))
+  expect_true(again(req, httr2::response(429)))
+  expect_true(again(req, httr2::response(503)))
+  expect_false(again(req, httr2::response(404)))
+
+  # longer is not, with one message for each service
+  expect_message(expect_false(again(req, refusal("13604", "long.example.org"))),
+                 "long.example.org refused a request and asks to wait 3.8 hours", fixed = TRUE)
+  expect_no_message(expect_false(again(req, refusal("13604", "long.example.org"))))
+  expect_message(again(req, refusal("13604", "other.example.org")), "other.example.org")
+
+  # a time of day instead of a number of seconds
+  dated <- httr2::response(429, url = "https://dated.example.org/x", headers = list(
+    Date = "Mon, 28 Dec 2026 18:00:00 GMT", `Retry-After` = "Tue, 29 Dec 2026 00:00:00 GMT"))
+  expect_message(expect_false(again(req, dated)), "6.0 hours")
+
+  # a rule of its own is kept
+  own <- .req_retry(httr2::request("https://example.org"), max_tries = 3,
+                    is_transient = \(resp) httr2::resp_status(resp) == 500)
+  expect_true(again(own, httr2::response(500)))
+  expect_false(again(own, httr2::response(429)))
+
+  # the maximum can be set; a value that is no number of seconds is not used
+  withr::local_options(metacheck.max_retry_wait = 20000)
+  expect_true(again(req, refusal("13604", "set.example.org")))
+  withr::local_options(metacheck.max_retry_wait = "x")
+  expect_equal(.max_retry_wait(), 300)
+})

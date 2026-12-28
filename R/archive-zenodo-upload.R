@@ -99,7 +99,7 @@ zenodo_pat <- function(pat = NULL, sandbox = TRUE) {
       `User-Agent` = "metacheck",
       Authorization = sprintf("Bearer %s", token)
     ) |>
-    httr2::req_retry(
+    .req_retry(
       max_tries = 3,
       retry_on_failure = TRUE,
       is_transient = \(resp) httr2::resp_status(resp) %in% c(429, 500, 502, 503, 504)

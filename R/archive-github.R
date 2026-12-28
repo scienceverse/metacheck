@@ -165,9 +165,11 @@ github_info <- function(repo, recursive = FALSE) {
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' github_repo("scienceverse/metacheck")
 #' github_repo("https://github.com/scienceverse/metacheck/")
 #' github_repo("https://github.com/scienceverse/metacheck.git")
+#' }
 github_repo <- function(repo) {
   if (length(repo) == 0) {
     return(NULL)

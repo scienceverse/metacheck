@@ -23,8 +23,11 @@
 # dev requires are this Linux one and the job that decides whether the
 # package changed.
 # The tests are not part of the build (.Rbuildignore), so this checks
-# the package and runs its examples, including the \donttest ones; the tests
-# run in full-tests.yaml.
+# the package and runs its examples; the tests run in full-tests.yaml. The
+# examples in \donttest{} are not run (since 28 December 2026): they ask about
+# 40 web services for information and download files from the OSF, ResearchBox,
+# Zenodo and others, which is too much for every commit of a pull request, and
+# a service that refuses or does not answer held up the check.
 # A change to only the website or text files (.github/scripts/code-changed.sh)
 # skips the package checks; the web address check always runs. A new commit on
 # the same pull request or branch stops the runs for the previous one.
@@ -104,6 +107,8 @@ jobs:
       R_KEEP_PKG_SOURCE: yes
       # R CMD check then offers the package only what it requires
       _R_CHECK_DEPENDS_ONLY_: ${{ matrix.config.depends-only && 'true' || 'false' }}
+      # --as-cran would otherwise run the examples in \donttest{} (see above)
+      _R_CHECK_DONTTEST_EXAMPLES_: 'false'
 
     steps:
       - uses: actions/checkout@v4
@@ -135,8 +140,7 @@ jobs:
         with:
           upload-snapshots: true
           build_args: ${{ matrix.config.manual && '"--compact-vignettes=gs+qpdf"' || 'c("--no-manual", "--compact-vignettes=gs+qpdf")' }}
-          # without --as-cran, the examples in \donttest{} run only when asked
-          args: ${{ matrix.config.manual && '"--as-cran"' || (matrix.config.light && 'c("--no-manual", "--run-donttest")' || 'c("--no-manual", "--as-cran")') }}
+          args: ${{ matrix.config.manual && '"--as-cran"' || (matrix.config.light && '"--no-manual"' || 'c("--no-manual", "--as-cran")') }}
           error-on: ${{ matrix.config.light && '"error"' || '"note"' }}
 
   url-check:
