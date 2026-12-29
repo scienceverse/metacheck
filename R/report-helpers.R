@@ -1818,6 +1818,25 @@ collapse_section <- function(text, title = "Learn More",
   sprintf("We checked %d of %d references; %d had no DOI.", n_doi, n_all, n_all - n_doi)
 }
 
+# The sentence, with a space before it, that the summary of these checks ends
+# with when add_bib_match() could not search for the DOI of a reference
+# without one, because Crossref did not answer; "" otherwise. Such a reference
+# is not checked, and the report read as if it had been searched for: a
+# retracted article cited without its DOI was missed (#541). `refs` has the
+# paper_id, bib_id and doi of ref_table().
+.ref_lookup_failed_text <- function(paper, refs) {
+  papers <- if (.is_paper_list(paper)) paper else list(paper)
+  failed <- unlist(lapply(papers, \(p) {
+    ids <- attr(p$bib_match, "failed_bib_ids")
+    if (length(ids)) paste(p$paper_id, ids, sep = "\001")
+  }), use.names = FALSE)
+  no_doi <- is.na(refs$doi) | !nzchar(refs$doi)
+  n <- length(intersect(failed, paste(refs$paper_id, refs$bib_id, sep = "\001")[no_doi]))
+  if (n == 0) return("")
+  sprintf(" For %d reference%s without a DOI, the search for the DOI in Crossref failed, so %s not checked. Look up the references again and repeat this check.",
+          n, plural(n), if (n == 1) "it was" else "they were")
+}
+
 # The references as the report of a reference check shows them: their text
 # (`text`, one for each row of `refs`, which has their paper_id and bib_id), or,
 # for a reference without text (see ref_table()), what the paper's bib table

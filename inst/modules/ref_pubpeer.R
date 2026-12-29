@@ -26,6 +26,8 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
   refs <- ref_table(paper)
   # the number of references, with and without a DOI
   n_refs <- nrow(unique(refs[, c("paper_id", "bib_id")]))
+  # said when the search for a DOI failed (#541)
+  failed_text <- .ref_lookup_failed_text(paper, refs)
   bib <- refs |>
     dplyr::filter(!is.na(doi), doi != "")
 
@@ -33,7 +35,7 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
   if (nrow(bib) == 0) {
     norefs <- list(
       traffic_light = "na",
-      summary_text = "We found no references with DOIs"
+      summary_text = paste0("We found no references with DOIs.", failed_text)
     )
     return(norefs)
   }
@@ -81,7 +83,7 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
 
   # summary_text & report ----
   if (nrow(table) == 0) {
-    summary_text <- "No references with comments in PubPeer were found."
+    summary_text <- paste0("No references with comments in PubPeer were found.", failed_text)
     report <- sprintf(
       "%s %s",
       .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text
@@ -90,8 +92,8 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
     ## summary_text ----
     n <- sum(table$total_comments > 0, na.rm = TRUE)
     summary_text <- sprintf(
-      "You cited %d reference%s with comments in PubPeer.",
-      n, plural(n)
+      "You cited %d reference%s with comments in PubPeer.%s",
+      n, plural(n), failed_text
     )
 
     ## report_text ----
