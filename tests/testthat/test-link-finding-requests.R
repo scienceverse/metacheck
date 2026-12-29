@@ -252,6 +252,28 @@ test_that("a malformed DataCite entry leaves the valid deposits and reports the 
   expect_match(got$errors$repo_error, "page 1")
 })
 
+test_that("an answer with fewer records than DataCite counts is reported", {
+  p <- test_paper(text = "No deposit link.")
+  p$info$doi <- "10.1111/1365-2664.13961"
+  known <- data.frame(paper_id = character(), repo_url = character())
+  answer <- function(data, total) {
+    local_mocked_bindings(.batch_query = function(urls, ...) {
+      list(httr2::response_json(body = list(data = data, meta = list(total = total, totalPages = 1L))))
+    })
+    .repo_lookup(p, known, TRUE, FALSE)
+  }
+  empty <- answer(list(), 1L)
+  expect_equal(NROW(empty$links), 0L)
+  expect_equal(empty$errors$paper_id, p$paper_id)
+  expect_match(empty$errors$repo_error, "incomplete results after page 1")
+  # the records that did arrive are kept
+  short <- answer(dc_records$dryad, length(dc_records$dryad) + 1L)
+  expect_equal(short$links$deposit_doi, dc_records$dryad[[1]]$id)
+  expect_match(short$errors$repo_error, "incomplete results after page 1")
+  expect_equal(nrow(answer(dc_records$dryad, length(dc_records$dryad))$errors), 0L)
+  expect_equal(nrow(answer(list(), 0L)$errors), 0L)
+})
+
 test_that("a DOI sharing a prefix with a second deposit keeps its own context", {
   p <- test_paper(text = c("Other data at 10.20350/digitalCSIC/138250.",
                            "Data here at 10.20350/digitalCSIC/13825."))
