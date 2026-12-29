@@ -37,10 +37,11 @@ stats <- function(text, ...) {
   pb <- pb(n, "Checking stats [:bar] :current/:total :elapsedfull")
 
   subchecks <- lapply(seq_along(text$text), \(i) {
-    # statcheck stops at an exponent with a true minus ("p = 6.46e\u22123"), and
-    # every other result of the sentence was lost with it
-    subtext <- gsub("(?<=\\d)\\s?([eE])\\s?[\u2212\u2013\u2010\u2011]\\s?(?=\\d)", "\\1-",
-                    text$text[[i]], perl = TRUE)
+    # the numbers as extract_p_values() and the reproducibility check read them:
+    # statcheck knows no decimal comma, raised decimal point or power of ten, and
+    # stops at an exponent with a true minus ("p = 6.46e\u22123"), which lost every
+    # other result of the sentence
+    subtext <- .stat_plain_numbers(text$text[[i]])
 
     # statcheck uses cat() to output messages :(
     # A warning is muffled, not caught: catching it returned nothing for
@@ -69,12 +70,62 @@ stats <- function(text, ...) {
     return(checks)
   }
 
+  # statcheck takes the rounding of a p with an exponent from its first digits
+  # only, so "F(2, 16) = 24.21, p = 1.4e-5" was an error with p = 1.45e-5
+  # (with AllPValues = TRUE, statcheck returns p-values without their test)
+  if ("test_value" %in% names(checks)) {
+    fits <- checks$error %in% TRUE & .stat_exponent_fits(checks) %in% TRUE
+    checks$error[fits] <- FALSE
+    checks$decision_error[fits] <- FALSE
+  }
+
   text$source <- seq_along(text$text)
 
   stat_table <- dplyr::left_join(checks, text, by = "source")
   rownames(stat_table) <- NULL
 
   stat_table[, 2:ncol(stat_table)]
+}
+
+# Half a unit of the last digit in which statcheck's rows give the statistic and
+# the p, so the values that round to them: 0.005 for "t(40) = 2.50", 0.0005 for
+# "p = .028". The decimals are those of .norm_value(), which counts an exponent:
+# "p = 2.0e-13" was read as a p with one decimal, so that every p below .05
+# fitted it. A list with `test` and `p`, one value per row.
+.stat_half_units <- function(raw) {
+  raw <- as.character(raw)
+  decimals <- function(s) vapply(s, \(v) as.numeric(.norm_value(v)$dec), numeric(1), USE.NAMES = FALSE)
+  test_txt <- sub("^.*?[=<>]\\s*", "", sub(",\\s*[pP]\\s*[=<>].*$", "", raw), perl = TRUE)
+  p_txt <- sub("^.*[pP]\\s*[=<>]\\s*", "", raw, perl = TRUE)
+  list(test = 0.5 * 10^-decimals(test_txt), p = 0.5 * 10^-pmax(decimals(p_txt), 1))
+}
+
+# For statcheck's rows with an exponent in the p: whether the p fits the test,
+# within the rounding of the statistic and the p. NA for the other rows, for a
+# statistic that is a bound, and for a test other than t, F, z and chi-squared.
+.stat_exponent_fits <- function(table) {
+  half <- .stat_half_units(table$raw)
+  exponent <- grepl("[pP]\\s*[=<>]\\s*[0-9.]+[eE]-?[0-9]+$", table$raw) & table$test_comp %in% "="
+  exponent <- exponent & !is.na(table$test_value) & !is.na(table$reported_p)
+  vapply(seq_len(nrow(table)), \(i) {
+    if (!exponent[i]) return(NA)
+    df1 <- table$df1[i]
+    df2 <- table$df2[i]
+    p_of <- switch(as.character(table$test_type[i]),
+                   t = \(v) 2 * stats::pt(-v, df2),
+                   F = \(v) stats::pf(v, df1, df2, lower.tail = FALSE),
+                   Z = \(v) 2 * stats::pnorm(-v),
+                   Chi2 = \(v) stats::pchisq(v, df1, lower.tail = FALSE))
+    if (is.null(p_of)) return(NA)
+    v <- abs(table$test_value[i])
+    rp <- table$reported_p[i]
+    lowest <- p_of(v + half$test[i])
+    highest <- p_of(max(0, v - half$test[i]))
+    switch(as.character(table$p_comp[i]),
+           "<" = lowest < rp,
+           ">" = highest > rp,
+           lowest <= rp + half$p[i] && highest >= rp - half$p[i])
+  }, logical(1))
 }
 
 # For statcheck's rows (t- and F-tests): whether the reported p fits when
@@ -91,10 +142,7 @@ stats <- function(text, ...) {
   n <- nrow(table)
   out <- rep(NA, n)
   if (!n) return(out)
-  decimals <- function(s) {
-    s <- sub("^[^0-9.]*", "", s)
-    ifelse(grepl("\\.", s), nchar(sub("^[^.]*\\.", "", sub("[^0-9.].*$", "", s))), 0L)
-  }
+  half <- .stat_half_units(table$raw)
   # the p of a statistic: two-sided for t, upper tail for F
   p_of <- function(type, df1, df2, v) {
     if (type == "t") 2 * stats::pt(-abs(v), df2) else stats::pf(v, df1, df2, lower.tail = FALSE)
@@ -106,15 +154,11 @@ stats <- function(text, ...) {
     tv <- abs(suppressWarnings(as.numeric(table$test_value[i])))
     rp <- suppressWarnings(as.numeric(table$reported_p[i]))
     if (is.na(tv) || is.na(rp) || is.na(df2) || !type %in% c("t", "F") || (type == "F" && is.na(df1))) next
-    raw <- as.character(table$raw[i])
     tcomp <- as.character(table$test_comp[i] %||% "=")
     bound <- tcomp %in% c("<", ">")
     variance <- type == "F" && grepl(var_sentence, as.character(table$text[i] %||% ""), ignore.case = TRUE, perl = TRUE)
     if (!bound && !variance) next
-    test_txt <- sub("^.*?[=<>]\\s*", "", sub(",\\s*[pP]\\s*[=<>].*$", "", raw), perl = TRUE)
-    p_txt <- sub("^.*[pP]\\s*[=<>]\\s*", "", raw, perl = TRUE)
-    d_t <- decimals(test_txt); d_p <- decimals(p_txt)
-    half_t <- 0.5 * 10^-d_t
+    half_t <- half$test[i]
     # the statistic's possible values
     rng <- if (identical(tcomp, "<")) c(0, tv + half_t) else if (identical(tcomp, ">")) c(max(0, tv - half_t), Inf)
            else c(max(0, tv - half_t), tv + half_t)
@@ -124,7 +168,7 @@ stats <- function(text, ...) {
     out[i] <- if (identical(comp, "<")) p_rng[1] < rp
               else if (identical(comp, ">")) p_rng[2] > rp
               else {
-                half_p <- 0.5 * 10^-max(d_p, 1)
+                half_p <- half$p[i]
                 p_rng[1] <= rp + half_p && p_rng[2] >= rp - half_p
               }
   }
@@ -182,22 +226,15 @@ stats <- function(text, ...) {
   n <- nrow(table)
   out <- rep(NA, n)
   if (!n) return(out)
-  decimals <- function(s) {
-    s <- sub("^[^0-9.]*", "", s)
-    ifelse(grepl("\\.", s), nchar(sub("^[^.]*\\.", "", sub("[^0-9.].*$", "", s))), 0L)
-  }
+  half <- .stat_half_units(table$raw)
   for (i in seq_len(n)) {
     type <- table$test_type[i]
     df1 <- suppressWarnings(as.numeric(table$df1[i])); df2 <- suppressWarnings(as.numeric(table$df2[i]))
     tv <- abs(suppressWarnings(as.numeric(table$test_value[i])))
     rp <- suppressWarnings(as.numeric(table$reported_p[i]))
     if (is.na(tv) || is.na(rp) || is.na(df2) || !(type == "t" || (type == "F" && isTRUE(df1 == 1)))) next
-    raw <- as.character(table$raw[i])
-    test_txt <- sub("^.*?[=<>]\\s*", "", sub(",\\s*[pP]\\s*[=<>].*$", "", raw), perl = TRUE)
-    p_txt <- sub("^.*[pP]\\s*[=<>]\\s*", "", raw, perl = TRUE)
-    d_t <- decimals(test_txt); d_p <- decimals(p_txt)
     # the statistic's possible values, given its rounding, and the two-sided p
-    lo <- max(0, tv - 0.5 * 10^-d_t); hi <- tv + 0.5 * 10^-d_t
+    lo <- max(0, tv - half$test[i]); hi <- tv + half$test[i]
     p2 <- if (type == "t") 2 * stats::pt(-c(hi, lo), df2) else
       stats::pf(c(hi, lo), 1, df2, lower.tail = FALSE)
     ranges <- list(p2 / 2, rev(1 - p2 / 2))
@@ -205,8 +242,7 @@ stats <- function(text, ...) {
     fits <- vapply(ranges, function(r) {
       if (identical(comp, "<")) return(r[1] < rp)
       if (identical(comp, ">")) return(r[2] > rp)
-      half <- 0.5 * 10^-max(d_p, 1)
-      r[1] <= rp + half && r[2] >= rp - half
+      r[1] <= rp + half$p[i] && r[2] >= rp - half$p[i]
     }, logical(1))
     out[i] <- any(fits)
   }
