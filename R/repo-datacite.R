@@ -226,8 +226,12 @@ unknown_doi_links <- function(paper, known_urls = character(0)) {
         next
       }
       more[i] <- .json_int(body$meta$totalPages, 0L) > page || nzchar(.json_chr(body$links[["next"]], ""))
-      more[i] <- more[i] || .json_int(body$meta$total, 0L) > page * 100L
-      if (more[i] && (page >= 100L || !length(body$data))) {
+      total <- .json_int(body$meta$total, 0L)
+      more[i] <- more[i] || total > page * 100L
+      # DataCite can count a record and not send it. Without a further page
+      # to read, that would look like a search that found nothing.
+      short <- !more[i] && total > (page - 1L) * 100L + length(body$data)
+      if (short || (more[i] && (page >= 100L || !length(body$data)))) {
         .datacite_problem(ids, d, paste("incomplete results after page", page))
         more[i] <- FALSE
       }
