@@ -79,7 +79,9 @@
 # - open resource: a well-known open resource named in the title, the
 #   abstract or a part about the data or method, or three times anywhere
 #   (.ds_open_resources); or "publicly available", "public-use", "freely
-#   available" there.
+#   available" there. Not when that is said of software, or of the data the
+#   authors share themselves; and it does not decide for a paper whose own
+#   participants gave consent (#991).
 # - obtained records: hospital or clinic records, "this study was approved",
 #   a waiver of consent, data that cannot be shared.
 # - no data about people: figures about groups or things ("country-level",
@@ -180,7 +182,18 @@
 # an open resource
 .ds_public <- r"---(publicly\s+(available|accessible)|public(ly)?[- ]use\b|open[- ]access\s+(data|dataset|database|resource)|(freely|openly)\s+(available|accessible)|available\s+(to|for)\s+(all\s+)?(bona\s+fide\s+|qualified\s+|approved\s+|registered\s+)?researchers|(downloaded|obtained|accessed|retrieved)\s+from\s+(https?://|the\s+[\w-]+\s+(website|repository|portal))|\bno\s+(additional\s+|further\s+|separate\s+)?(ethic\w*|irb|institutional)\s+(approval|review)\s+(was|is)\s+(required|needed|necessary)|\bexempt(ed)?\s+from\b|\bopen\s+(data|dataset|resource)\b)---"
 # not such a resource: data that cannot be shared, or that the authors share
-.ds_not_public <- r"---(\b(not|n't|cannot|never|unable|permission)\b[^.]{0,60}\b(public|openly|freely)|\bwe\s+(have\s+)?(made|make|share|deposited)\b)---"
+.ds_not_public <- r"---(\b(not|n't|cannot|never|unable|permission)\b[^.]{0,60}\b(public|openly|freely)|\bwe\s+(have\s+)?(made|make|share|deposited)\b|\b(data|datasets?|materials?)\b[^.;]{0,40}\b(support(s|ing)?|underl(ies|ie|ying))\b[^.;]{0,40}\b(findings?|results|conclusions?|stud(y|ies)|article|paper|manuscript|work)\b)---"
+# software that is available, not data: "the publicly available workflow",
+# "the code is freely available"
+.ds_public_tool <- local({
+  open <- r"---((publicly|freely|openly)[\s-]+(available|accessible))---"
+  tool <- r"---(\b(?:(soft|middle)ware|code|scripts?|workflows?|pipelines?|packages?|librar(y|ies)|toolbox(es)?|toolkits?|tools?|classifiers?|algorithms?|calculators?|apps?|applications?|web\s?(server|app)s?|plug-?ins?|containers?|(language|foundation|deep\s+learning|machine\s+learning|prediction|predictive|pre-?trained)\s+models?|LLMs?|checkpoints?|weights)\b)---"
+  word <- r"---((?:(?!data|cohorts?\b|samples?\b|records?\b|surveys?\b|resources?\b|repositor)[\w().\/-]+[\s,]+))---"
+  # (not "available from the website", "available in the package")
+  adjective <- sub("(?!", "(?!(from|at|in|via|on|through|for|to|by|under|with)\\b|", word, fixed = TRUE)
+  paste0("(", open, "[\\s,]+", adjective, "{0,5}?", tool, "|", tool, "[\\s,]+", word,
+         "{0,6}?((is|are|was|were|been|be|made)\\s+)+", open, ")")
+})
 # records obtained for this study
 .ds_records <- r"---((cannot|can\s+not|not)\s+be\s+(shared|made\s+(public|available))|not\s+publicly\s+available|due\s+to\s+(privacy|legal|ethical|confidentiality|data\s+protection)\s+(restrictions|reasons|regulations|concerns)|(hospital|medical\s+cent(er|re)|clinic|health\s+system|health\s+service)\S*\s+(records|database|data)\b|\b(this|the\s+present|the\s+current)\s+study\s+was\s+approved|\bwaiver\s+of\s+(informed\s+)?consent|consent\s+was\s+waived)---"
 # records of individual people
@@ -452,6 +465,11 @@
   out[out == "own" & open & !own_contact & !own_too & d$records == 0] <- "open_resource"
   ex <- out == "existing"
   out[ex & d$records > 0] <- "existing_records"
+  # a public dataset beside participants who gave consent for this study: the
+  # public data do not decide (a well-known resource named throughout does)
+  beside <- ex & d$records == 0 & d$public_src > 0 & !open & d$consent_own > 0
+  out[beside] <- ifelse(own_ok[beside], "own", "existing_unclear")
+  ex <- ex & !beside
   out[ex & d$records == 0 & (d$public_src > 0 | open)] <- "open_resource"
   out[ex & d$records == 0 & !(d$public_src > 0 | open)] <- "existing_unclear"
   # papers about people name them often: existing data in a paper that hardly
@@ -633,7 +651,8 @@
   # (not a deposit the authors made: "deposited in the Gene Expression Omnibus")
   open_hit <- .ds_has(paste(.ds_open_resources, collapse = "|"), txt, ignore.case = FALSE) &
     !credit & !.ds_has(r"---(\b(deposited|accession)\b)---", txt)
-  public_hit <- .ds_has(.ds_public, txt) & !.ds_has(.ds_not_public, txt)
+  public_hit <- .ds_has(.ds_public, gsub(.ds_public_tool, " ", txt, ignore.case = TRUE, perl = TRUE)) &
+    !.ds_has(.ds_not_public, txt)
   records_hit <- .ds_has(.ds_records, txt)
   existing_hit <- .ds_has(.ds_existing, txt) & !others
   earlier_hit <- .ds_has(.ds_earlier, txt)
