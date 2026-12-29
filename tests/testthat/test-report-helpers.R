@@ -277,6 +277,17 @@ test_that("scroll_table emits standalone HTML without R chunks (D75)", {
   expect_true(grepl('<colgroup><col/><col style="width:200px"/><col/><col/></colgroup>',
                     obs, fixed = TRUE))
 
+  # numbers are aligned to the right by a short class, as every such cell
+  # repeats it; the report templates and the interactive tables style it
+  num <- scroll_table(data.frame(a = 1.5, b = "x"))
+  expect_match(num, '<th class="n">a</th><th>b</th>', fixed = TRUE)
+  expect_match(num, '<td class="n">1.5</td><td>x</td>', fixed = TRUE)
+  expect_match(.report_datatables_assets(), "table.dataTable .n {", fixed = TRUE)
+  for (f in c("_report_checklist.Rmd", "_report_simple.Rmd")) {
+    css <- readLines(system.file("templates", f, package = "metacheck"), warn = FALSE)
+    expect_true(any(grepl("td.n { text-align: right; }", css, fixed = TRUE)))
+  }
+
   # NA vs empty string, raw HTML spans, and bare '<' round-trip cleanly
   df_rt <- data.frame(
     a_b = c("p < .05", NA, ""),
