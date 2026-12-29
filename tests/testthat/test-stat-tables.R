@@ -877,7 +877,7 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   expect_setequal(unique(patterns$tried_on), c("as written", "without bracket"))
 
   # each key once, with an identifier that has a label
-  expect_equal(nrow(keys), 340L)
+  expect_equal(nrow(keys), 344L)
   expect_equal(anyDuplicated(keys$key), 0L)
   expect_false(anyNA(keys$label))
   stato <- startsWith(keys$id, "STATO:")
@@ -890,7 +890,7 @@ test_that("one table holds the keys, identifiers, labels and families of statist
   # the two maps are the keys of the table, in its order
   expect_identical(.STATO_MAP, stats::setNames(keys$id[stato], keys$key[stato]))
   expect_identical(.MC_STAT_MAP, stats::setNames(sub("^mcSTAT:", "", keys$id[!stato]), keys$key[!stato]))
-  expect_length(.STATO_MAP, 271L)
+  expect_length(.STATO_MAP, 275L)
   expect_length(.MC_STAT_MAP, 69L)
 
   # the families are the known ones; 121 keys have none

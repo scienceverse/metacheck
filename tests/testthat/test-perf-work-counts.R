@@ -47,8 +47,9 @@ test_that("multi-pattern text_search calls paper_table once per table, not once 
   )
 
   res_multi <- text_search(dp, pats)
-  # One call for "text" and one call for "section" across all 6 patterns
-  expect_lte(calls, 2L)
+  # One call for "text" and one for "section" across all 6 patterns, and
+  # three more to read the rows of the tables (.table_lines())
+  expect_lte(calls, 5L)
 
   # Exact equivalence against per-pattern search
   expected <- do.call(dplyr::bind_rows, lapply(pats, \(p) text_search(dp, p))) |> unique()

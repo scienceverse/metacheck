@@ -14,6 +14,7 @@
 #' @param exclude should matches be included or excluded
 #' @param search_header also search the header
 #' @param include_refs whether to include the reference section in the search
+#' @param tables whether to also search the cells of the paper's tables. Each row of a table is searched as one line of text, in which a value in a column headed by a statistic is written as in a sentence ("Conflict, b = 0.41, t = 5.25, p < .001"). The result then has the columns `place` ("table_cell" for a table row; "body", "table_note" or "figure_caption" for the text) and `table_id`. A table row has a `text_id` of 1,000,000,000 or more, so that it comes after the text, and is a paragraph of its own (`paragraph_id` equal to `text_id`). Only a paper or a list of papers has tables.
 #'
 #' @return a data frame of matches
 #' @export
@@ -31,7 +32,8 @@ text_search <- function(paper, pattern = ".*",
                         perl = FALSE,
                         exclude = FALSE,
                         search_header = FALSE,
-                        include_refs = FALSE) {
+                        include_refs = FALSE,
+                        tables = TRUE) {
   return <- match.arg(return)
   text <- NULL # hack to stop cmdcheck warning :(
   if (isTRUE(fixed)) ignore.case <- FALSE
@@ -56,7 +58,7 @@ text_search <- function(paper, pattern = ".*",
   }
 
   # Prepare the joined text+section table once (session-memoized for papers)
-  prep <- .text_search_prepare(paper)
+  prep <- .text_search_prepare(paper, tables = isTRUE(tables))
   text_tbl <- prep$text
   missing_cols <- prep$missing_cols
 
@@ -252,17 +254,29 @@ text_search <- function(paper, pattern = ".*",
 
 # Prepare the joined text+section table for text_search() / text_expand().
 # Memoized per active run session for scivrs_paper / scivrs_paperlist objects.
-.text_search_prepare <- function(paper) {
+.text_search_prepare <- function(paper, tables = FALSE) {
   if (.is_paper(paper) || .is_paper_list(paper)) {
     return(.session_memo("text_search_prep", paper, function() {
       text <- paper_table(paper, "text")
       sections <- paper_table(paper, "section")
       cols <- c("section_id", "paper_id", "header", "section_type")
-      if (all(cols %in% names(sections))) {
-        text <- .text_join_sections(text, sections, cols)
+      with_sections <- function(text) {
+        if (all(cols %in% names(sections))) .text_join_sections(text, sections, cols) else text
+      }
+      text <- with_sections(text)
+      # the rows of the tables, after the text (.table_lines())
+      if (tables) {
+        text$place <- .p_place(text, paper)
+        text$table_id <- rep(NA_integer_, nrow(text))
+        lines <- .table_lines(paper)
+        if (nrow(lines)) {
+          lines <- with_sections(lines[, c("text", "text_id", "paragraph_id", "section_id",
+                                           "paper_id", "place", "table_id")])
+          text <- dplyr::bind_rows(text, lines)
+        }
       }
       .text_ensure_required_cols(text)
-    }))
+    }, extra = tables))
   }
 
   if (is.data.frame(paper)) {

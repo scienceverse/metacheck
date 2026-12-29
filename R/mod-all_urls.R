@@ -233,7 +233,10 @@
   if (!"paper_id" %in% names(links)) links$paper_id <- paper_id(paper)[[1L]]
   # bibr 12.5+/13.0 records links printed inside table cells with text_id = NA
   # and table_id set; resolve them to their table's caption text_id so they are
-  # kept rather than silently dropped.
+  # kept rather than silently dropped. `from_table` keeps the table of such a
+  # link, so that .all_urls_merge() can tell it is the URL that text_search()
+  # found in a row of that table, and move it there.
+  links$from_table <- rep(NA_integer_, nrow(links))
   if ("table_id" %in% names(links) && any(is.na(links$text_id) & !is.na(links$table_id))) {
     tbls <- tryCatch(paper_table(paper, "table", c("paper_id", "table_id", "text_id")),
                      error = \(e) data.frame())
@@ -247,6 +250,7 @@
       ok_res <- !is.na(resolved)
       if (any(ok_res)) {
         links$text_id[which(fill)[ok_res]] <- resolved[ok_res]
+        links$from_table[which(fill)[ok_res]] <- as.integer(links$table_id[which(fill)[ok_res]])
       }
     }
   }
@@ -260,7 +264,7 @@
                  SIMPLIFY = TRUE, USE.NAMES = FALSE)
   keep <- !is.na(urls)
   if (!any(keep)) return(data.frame())
-  links <- links[keep, c("paper_id", "text_id", "link_text", "start", "end"), drop = FALSE]
+  links <- links[keep, c("paper_id", "text_id", "link_text", "start", "end", "from_table"), drop = FALSE]
   links$url <- urls[keep]
 
   sent_u <- sentences[!duplicated(paste(sentences$paper_id, sentences$text_id, sep = "\u001f")),
@@ -284,6 +288,16 @@
 
   link_keys <- paste(links$paper_id, links$text_id, sep = "\u001f")
   by_sent <- split(seq_len(nrow(links)), link_keys)
+  # links from table cells, by table: a URL found in a row of a table is
+  # compared with the links of that table, which stand at its caption. The
+  # link that matches is moved to that row, once (`moved`): the same URL in
+  # another row of the table is a link of its own
+  moved <- logical(nrow(links))
+  place_cols <- setdiff(intersect(names(found), names(links)),
+                        c("text", "url", "link_text", "start", "source"))
+  in_table <- if ("from_table" %in% names(links)) which(!is.na(links$from_table)) else integer(0)
+  by_table <- split(in_table, paste(links$paper_id[in_table], links$from_table[in_table], sep = "\u001f"))
+  found_table <- if ("table_id" %in% names(found)) found$table_id else rep(NA_integer_, nrow(found))
 
   keep_found <- logical(nrow(found))
   for (j in seq_len(nrow(found))) {
@@ -291,6 +305,11 @@
     k <- .all_urls_key(written)
     skey <- paste(found$paper_id[[j]], found$text_id[[j]], sep = "\u001f")
     cand <- by_sent[[skey]]
+    in_row <- length(cand)
+    if (!is.na(found_table[[j]])) {
+      at_caption <- by_table[[paste(found$paper_id[[j]], found_table[[j]], sep = "\u001f")]]
+      cand <- c(cand, at_caption[!moved[at_caption]])
+    }
     same <- NA_integer_
     if (length(cand)) {
       bare <- .all_urls_is_bare_host(written)
@@ -304,6 +323,10 @@
           break
         }
       }
+    }
+    if (!is.na(same) && match(same, cand) > in_row) {
+      for (col in place_cols) links[[col]][[same]] <- found[[col]][[j]]
+      moved[[same]] <- TRUE
     }
     if (is.na(same)) {
       keep_found[[j]] <- TRUE

@@ -14,7 +14,8 @@ text_search(
   perl = FALSE,
   exclude = FALSE,
   search_header = FALSE,
-  include_refs = FALSE
+  include_refs = FALSE,
+  tables = TRUE
 )
 
 search_text(
@@ -26,7 +27,8 @@ search_text(
   perl = FALSE,
   exclude = FALSE,
   search_header = FALSE,
-  include_refs = FALSE
+  include_refs = FALSE,
+  tables = TRUE
 )
 }
 \arguments{
@@ -47,6 +49,8 @@ search_text(
 \item{search_header}{also search the header}
 
 \item{include_refs}{whether to include the reference section in the search}
+
+\item{tables}{whether to also search the cells of the paper's tables. Each row of a table is searched as one line of text, in which a value in a column headed by a statistic is written as in a sentence ("Conflict, b = 0.41, t = 5.25, p < .001"). The result then has the columns \code{place} ("table_cell" for a table row; "body", "table_note" or "figure_caption" for the text) and \code{table_id}. A table row has a \code{text_id} of 1,000,000,000 or more, so that it comes after the text, and is a paragraph of its own (\code{paragraph_id} equal to \code{text_id}). Only a paper or a list of papers has tables.}
 }
 \value{
 a data frame of matches

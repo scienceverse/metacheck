@@ -189,43 +189,18 @@ extract_p_values <- function(paper) {
 # as often a count. Each row stands at its table's line in the text
 # (`text_id`, the caption) with place "table_cell".
 .p_table_cells <- function(paper, pattern) {
-  if (!(.is_paper(paper) || .is_paper_list(paper))) return(NULL)
-  tb <- paper_table(paper, "table")
   # (a paper read before 12.x has no contents or no line for its tables)
-  if (!nrow(tb) || !all(c("contents", "text_id") %in% names(tb))) return(NULL)
-  comp <- "[<>=~\u2248\u2264\u2265]{1,2}"
-  number <- paste0("(?:0?\\.\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]\\s*-\\s*\\d+|[x\u00d7]\\s*10\\s*\\^?\\s*-\\s*\\d+)|",
-                   "(?i:n\\.?s\\.?))")
-  cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
-  depths <- .table_contents_depths(paper)
-  out <- list()
-  for (i in seq_len(nrow(tb))) {
-    ct <- tb$contents[[i]]
-    if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
-    split_tbl <- .table_split_header(ct, depths[[i]])
-    if (is.null(split_tbl)) next
-    p_col <- which(.table_header_family(split_tbl$header) %in% "p")
-    found <- character(0)
-    for (row in split_tbl$data) {
-      for (k in seq_along(row)) {
-        cell <- trimws(row[[k]] %NA% "")
-        if (!nzchar(cell)) next
-        if (k %in% p_col && grepl(cell_value, cell, perl = TRUE)) {
-          m <- regmatches(cell, regexec(cell_value, cell, perl = TRUE))[[1]]
-          found <- c(found, paste0("p ", if (nzchar(m[[2]])) m[[2]] else "=", " ", m[[3]]))
-        } else {
-          hit <- regmatches(cell, gregexpr(pattern, cell, perl = TRUE))[[1]]
-          found <- c(found, hit)
-        }
-      }
-    }
-    if (!length(found)) next
-    out[[length(out) + 1L]] <- data.frame(
-      paper_id = tb$paper_id[[i]], section_id = tb$section_id[[i]], text_id = tb$text_id[[i]],
-      text = found, place = "table_cell")
-  }
-  if (!length(out)) return(NULL)
-  do.call(rbind, out)
+  cells <- .table_cells(paper)
+  cells <- cells[!is.na(cells$text_id), , drop = FALSE]
+  if (!nrow(cells)) return(NULL)
+  found <- regmatches(cells$cell, gregexpr(pattern, cells$cell, perl = TRUE))
+  in_p_col <- cells$family %in% "p" & grepl(.table_p_value_rx, cells$cell, perl = TRUE)
+  found[in_p_col] <- as.list(.table_cell_text(cells[in_p_col, , drop = FALSE]))
+  n <- lengths(found)
+  if (!sum(n)) return(NULL)
+  data.frame(
+    paper_id = rep(cells$paper_id, n), section_id = rep(cells$section_id, n),
+    text_id = rep(cells$text_id, n), text = unlist(found), place = "table_cell")
 }
 
 # The p-values of a paper, as extract_p_values() returns them; with
@@ -312,9 +287,11 @@ extract_p_values <- function(paper) {
   )
 
   p_pattern <- pattern
+  # (without the rows of the tables as lines of text: the p-values in the
+  # cells are read below, by .p_table_cells())
   p <- text_search(paper, pattern,
     return = "match",
-    perl = TRUE, ignore.case = FALSE
+    perl = TRUE, ignore.case = FALSE, tables = FALSE
   )
   p <- p[!grepl("^[\u03b7\u019e\u0220\u0273]", p$text), , drop = FALSE]
 
@@ -366,7 +343,7 @@ extract_p_values <- function(paper) {
   # sentences, and took 13 of 14 seconds for 1,000 papers
   sentence_of <- function(rows) {
     sent <- text_search(paper, p_pattern, return = "sentence",
-                        perl = TRUE, ignore.case = FALSE)
+                        perl = TRUE, ignore.case = FALSE, tables = FALSE)
     by <- intersect(c("paper_id", "section_id", "paragraph_id", "text_id"),
                     intersect(names(p), names(sent)))
     at <- match(do.call(paste, c(as.list(p[rows, by, drop = FALSE]), sep = "\r")),
@@ -456,7 +433,7 @@ extract_p_values <- function(paper) {
   # an exact p-value of the same result before it: "p = 0.47, d = 0.01, ns"
   p_before <- paste0("(?<!\\w)[pP]s?\\s*[=<>\u2264\u2265]\\s*\\d*\\.\\d+",
                      "(?:\\s*[,;]\\s*(?!(?:[A-Za-z]+\\s+){0,3}(?:t|F|z|Z|r|H|U|W|Q|\u03b2|\u03c7|X)[0-9]{0,2}(?:['\u2019]?s)?\\b)[^\\s,;()=<>][^,;()=<>]{0,18}[=<>]\\s*", value, "){1,3}\\s*[,;]\\s*$")
-  sent <- text_search(paper, "(?<!\\w)(?:[nN]\\.\\s?[sS]|ns|NS)(?!\\w)", return = "sentence", perl = TRUE, ignore.case = FALSE)
+  sent <- text_search(paper, "(?<!\\w)(?:[nN]\\.\\s?[sS]|ns|NS)(?!\\w)", return = "sentence", perl = TRUE, ignore.case = FALSE, tables = FALSE)
   if (!nrow(sent)) return(NULL)
   at <- lapply(c(mark, dots, df), \(x) gregexpr(x, sent$text, perl = TRUE))
   n <- vapply(seq_len(nrow(sent)), \(i) {
@@ -480,6 +457,7 @@ extract_p_values <- function(paper) {
 #' This will catch most comparators like =<>~and most versions of scientific notation like 5.0 x 10^-2 or 5.0e-2. If you find any formats that are not correctly handled by this function, please contact the author.
 #'
 #' @param paper a paper object or paperlist object
+#' @param tables whether to also list the equations in the cells of the paper's tables, each table row read as one line of text (see [text_search()]); such a row has a `text_id` of 1,000,000,000 or more
 #'
 #' @returns a data frame with one row per equation and the columns `lhs` (the statistic name, e.g. "t", "F", "p"), `df` (parenthetical degrees of freedom such as "(28)" or "(2, 57)", otherwise NA), `comp` (the comparator, e.g. "="), `rhs` (the reported value as text), `grp_id` (groups equations in the same sentence), `text_id`, and `paper_id`.
 #' @export
@@ -487,7 +465,7 @@ extract_p_values <- function(paper) {
 #' @examples
 #' paper <- demopaper()
 #' equations <- extract_eq(paper)
-extract_eq <- function(paper) {
+extract_eq <- function(paper, tables = TRUE) {
   paper_id <- text_id <- grp_id <- NULL # CMD-check :(
   # a character vector is searched as a text table, one row per string:
   # text_search() returns plain matches for one, which stopped bind_rows()
@@ -604,7 +582,7 @@ extract_eq <- function(paper) {
   )
 
   eq <- paper |>
-    text_search(paste0("[", op, "]")) |>
+    text_search(paste0("[", op, "]"), tables = tables) |>
     text_search(pattern,
                 return = "match",
                 perl = TRUE,

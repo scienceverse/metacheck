@@ -907,11 +907,11 @@
 "CY",
 "Coefficient of Variation",
 "Coefficient of variation",
-"Coefficients",
+"Coefficients","b"
 "Cohen's f",
 "Cohen's κ",
 "Cohens_f",
-"Cohen’s d",
+"Cohen’s d","d"
 "Collinearity Statistics / Tolerance",
 "Collinearity Statistics / VIF",
 "Condition",
@@ -1060,7 +1060,7 @@
 "Number of Free Parameters",
 "Number of obs",
 "OP",
-"OR",
+"OR","or"
 "Obs",
 "Observed Power",
 "Other",
@@ -1200,7 +1200,7 @@
 "Women / n = 30 ( P)",
 "X",
 "Yemen",
-"Z-statistic",
+"Z-statistic","z"
 "Zero-order",
 "[0.025",
 "[95% conf.",
@@ -1262,7 +1262,7 @@
 "coefOfVariation",
 "coefficient of determination",
 "coefficient of variation",
-"coefficients",
+"coefficients","b"
 "coefofvariation",
 "compliance",
 "cond",
@@ -1525,7 +1525,7 @@
 "of",
 "on",
 "onset",
-"or",
+"or","or"
 "other",
 "others",
 "p(excl)",
@@ -1748,8 +1748,8 @@
 "y2",
 "yielding",
 "young",
-"z-score",
-"z-value",
+"z-score","z"
+"z-value","z"
 "z.ratio",
 "zPE",
 "zs",
